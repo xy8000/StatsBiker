@@ -4,7 +4,6 @@ import { t } from "../../src/copy/strings";
 
 export const navRailFixture = {
   active: "workouts",
-  athlete: "A. Rider",
   devices: ["Trainer · Tacx", "Power · Favero"]
 };
 

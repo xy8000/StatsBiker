@@ -20,7 +20,6 @@
 //   activeNav  the active NavRail item id (default `history`, the master's
 //              visible active-bar; the shell sets `workouts` on L01).
 //   devices    rail-foot device lines, passed through to the NavRail.
-//   athlete    rail-foot athlete name, passed through to the NavRail.
 //   linkLabel    optional secondary wide header text action (L04 Summary's
 //                `Details ›`, UI-27), passed through to the ScreenHeader; ""
 //                leaves the slot unattached.
@@ -59,7 +58,6 @@ export class LaptopShell extends SbElement {
     "title",
     "subtitle",
     "active-nav",
-    "athlete",
     "back",
     "link-label",
     "link-name",
@@ -71,7 +69,6 @@ export class LaptopShell extends SbElement {
   #title = t("components.laptopShell.title");
   #subtitle = "";
   #activeNav = "history";
-  #athlete = t("components.navRail.athlete");
   #devices: string[] | null = null;
   #back = false;
   #linkLabel = "";
@@ -124,18 +121,6 @@ export class LaptopShell extends SbElement {
     if (next === this.#activeNav) return;
     this.#activeNav = next;
     this.reflectString("active-nav", next);
-    this.requestRender();
-  }
-
-  get athlete(): string {
-    return this.#athlete;
-  }
-
-  set athlete(value: string) {
-    const next = value ?? "";
-    if (next === this.#athlete) return;
-    this.#athlete = next;
-    this.reflectString("athlete", next);
     this.requestRender();
   }
 
@@ -252,8 +237,7 @@ export class LaptopShell extends SbElement {
     });
     parts.nav.applyProps({
       active: this.#activeNav,
-      collapsed: !this.#expanded,
-      athlete: this.#athlete
+      collapsed: !this.#expanded
     });
     if (this.#devices !== null) parts.nav.devices = this.#devices;
   }

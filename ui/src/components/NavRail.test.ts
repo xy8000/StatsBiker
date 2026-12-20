@@ -1,8 +1,8 @@
 // cmp / nav-rail DOM tests (UI-18): the five nav items in the master's fixed
-// order, the active marker and aria-current, the rail-foot caption, device
-// rows and athlete, the collapsed icon-rail class (labels hidden, accessible
-// names kept), one bubbling sb-action per item press and the stylesheet
-// contract.
+// order, the active marker and aria-current, the rail-foot caption and device
+// rows (no athlete line since v0.1.6), the collapsed icon-rail class (labels
+// hidden, accessible names kept), one bubbling sb-action per item press and the
+// stylesheet contract.
 
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -105,7 +105,7 @@ describe("NavRail structure", () => {
     expect(el.getAttribute("active")).toBe("workouts");
   });
 
-  it("renders the rail-foot caption, the three sample device rows and the athlete", async () => {
+  it("renders the rail-foot caption and the three sample device rows only", async () => {
     const el = create();
     await flush();
 
@@ -119,19 +119,28 @@ describe("NavRail structure", () => {
     const rows = [...el.querySelectorAll(".sb-nav-rail__device-label")];
     expect(rows.map((row) => row.textContent)).toEqual(navRailSampleDevices);
     expect(el.querySelectorAll(".sb-nav-rail__dot")).toHaveLength(3);
-    expect(el.querySelector(".sb-nav-rail__athlete")?.textContent).toBe("Xy8000");
-    expect(el.querySelector(".sb-nav-rail__divider")).not.toBeNull();
+    // The athlete line and its divider are gone (v0.1.6): the foot is caption
+    // plus device rows, so no placeholder name sits in the DOM.
+    expect(el.querySelector(".sb-nav-rail__athlete")).toBeNull();
+    expect(el.querySelector(".sb-nav-rail__divider")).toBeNull();
+    const foot = el.querySelector(".sb-nav-rail__foot");
+    expect([...(foot?.children ?? [])].map((child) => child.className)).toEqual([
+      "sb-nav-rail__caption",
+      "sb-nav-rail__devices"
+    ]);
+    expect(foot?.textContent).toBe("DevicesTrainer · KickrPower · AssiomaHeart rate · HRM");
   });
 
-  it("takes device rows and athlete from its props", async () => {
-    const el = create({ ...navRailFixture });
+  it("takes device rows from its props and ignores a stray athlete attribute", async () => {
+    const el = create({ ...navRailFixture, athlete: "A. Rider" });
     await flush();
 
     expect([...el.querySelectorAll(".sb-nav-rail__device-label")].map((row) => row.textContent)).toEqual(
       navRailFixture.devices
     );
-    expect(el.querySelector(".sb-nav-rail__athlete")?.textContent).toBe("A. Rider");
-    expect(el.getAttribute("athlete")).toBe("A. Rider");
+    expect(el.querySelector(".sb-nav-rail__athlete")).toBeNull();
+    expect(el.getAttribute("athlete")).toBeNull();
+    expect(el.textContent).not.toContain("A. Rider");
 
     el.devices = [];
     await flush();
@@ -166,8 +175,7 @@ describe("NavRail actions and collapse", () => {
     for (const label of labels) expect(label.hidden).toBe(true);
     expect(el.querySelector<HTMLElement>(".sb-nav-rail__caption")?.hidden).toBe(true);
     expect(el.querySelector<HTMLElement>(".sb-nav-rail__devices")?.hidden).toBe(true);
-    expect(el.querySelector<HTMLElement>(".sb-nav-rail__divider")?.hidden).toBe(true);
-    expect(el.querySelector<HTMLElement>(".sb-nav-rail__athlete")?.hidden).toBe(true);
+    expect(el.querySelector(".sb-nav-rail__athlete")).toBeNull();
 
     const buttons = [...el.querySelectorAll<HTMLButtonElement>(".sb-nav-rail__button")];
     expect(buttons).toHaveLength(5);
@@ -177,17 +185,49 @@ describe("NavRail actions and collapse", () => {
     await flush();
     expect(el.classList.contains("sb-nav-rail-collapsed")).toBe(false);
     for (const label of labels) expect(label.hidden).toBe(false);
+    expect(el.querySelector<HTMLElement>(".sb-nav-rail__devices")?.hidden).toBe(false);
+  });
+
+  it("treats equal prop writes as no-ops and coerces nullish / non-array values", async () => {
+    const el = create({ ...navRailFixture });
+    await flush();
+
+    expect(el.devices).toEqual(navRailFixture.devices);
+    // Same list again: the setter early-returns and the rows stay.
+    el.devices = [...navRailFixture.devices];
+    await flush();
+    expect([...el.querySelectorAll(".sb-nav-rail__device-label")].map((row) => row.textContent)).toEqual(
+      navRailFixture.devices
+    );
+    // Same length, different text: not equal, the rows rebuild.
+    el.devices = ["Trainer · X", "Power · Y"];
+    await flush();
+    expect([...el.querySelectorAll(".sb-nav-rail__device-label")].map((row) => row.textContent)).toEqual([
+      "Trainer · X",
+      "Power · Y"
+    ]);
+    // Non-array input clears the rows.
+    el.devices = null as unknown as readonly string[];
+    await flush();
+    expect(el.devices).toEqual([]);
+    expect(el.querySelectorAll(".sb-nav-rail__device")).toHaveLength(0);
+
+    // Equal active write is a no-op; nullish clears the active item.
+    el.active = navRailFixture.active;
+    expect(el.getAttribute("active")).toBe("workouts");
+    el.active = null as unknown as string;
+    await flush();
+    expect(el.active).toBe("");
+    expect(el.querySelectorAll(".sb-nav-rail__button[data-active='true']")).toHaveLength(0);
   });
 
   it("takes props from its attributes", async () => {
     const el = document.createElement("sb-nav-rail") as NavRail;
     el.setAttribute("active", "devices");
-    el.setAttribute("athlete", "B. Rider");
     document.body.appendChild(el);
     await flush();
 
     expect(el.active).toBe("devices");
-    expect(el.athlete).toBe("B. Rider");
     expect(
       el.querySelector<HTMLButtonElement>(".sb-nav-rail__button[data-item='devices']")?.getAttribute(
         "data-active"

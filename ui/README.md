@@ -1340,7 +1340,7 @@ screen's wide block, L01 Workouts, in the shell's content slot.
 
 | Piece | Contract / geometry |
 |---|---|
-| `NavRail` (`<sb-nav-rail>`, `ui/src/components/NavRail.ts`) | five native-button items `Ride · Workouts · History · Devices · Settings` (icon + label), active = 3 px `accent.brand` leading bar alone + `aria-current="page"`; foot caption, device rows (dot + word), divider, athlete; emits `sb-action { name: "nav", item }`; `collapsed` adds `.sb-nav-rail-collapsed` (64 px icon rail, 240 px expanded) |
+| `NavRail` (`<sb-nav-rail>`, `ui/src/components/NavRail.ts`) | five native-button items `Ride · Workouts · History · Devices · Settings` (icon + label), active = 3 px `accent.brand` leading bar alone + `aria-current="page"`; foot caption and device rows (dot + word; the athlete line was removed in v0.1.6 until a Settings name option exists); emits `sb-action { name: "nav", item }`; `collapsed` adds `.sb-nav-rail-collapsed` (64 px icon rail, 240 px expanded) |
 | `LaptopShell` (`<sb-laptop-shell>`, `ui/src/components/LaptopShell.ts`) | nests the `NavRail` and the wide `ScreenHeader` (title, subtitle, menu slot) above its `contentSlot`; collapses the rail below 1440 px from the `(min-width: 1440px)` media query via the rail's class |
 | L01 block (`ui/src/screens/ChooseWorkout.ts`, `data-layout="wide"`) | the library DTO as one full-width block of groups (120 min reads `2 hours` as the frame draws it) with 56 px native-button rows (name + meta + description, thumbnail right; 72 px since v0.1.3); with a row opened the list keeps its 640 px column and the detail panel takes the remaining width (`minmax(0, 640px) minmax(0, 1fr)`; 488 at 1440, 968 at 1920; the 1152 px R2 cap is gone since v0.1.6) with the same `openWorkout` / repeat stepper / `Choose` actions as UI-09; the shell's 24 px content inset is the only side margin |
 
@@ -1348,6 +1348,14 @@ screen's wide block, L01 Workouts, in the shell's content slot.
 wide screen report its header copy (title `Workouts`, subtitle
 `5 sessions · 30 to 120 min` from the library DTO). The compact/medium
 composition below 1200 px is unchanged.
+
+v0.1.6 removes the rail-foot athlete line (`Xy8000`) and the divider that only
+separated it from the device block: the foot is the `Devices` caption plus the
+device rows, and the `athlete` prop and `components.navRail.athlete` string are
+gone. This follows the operator's v0.1.6 feedback; the frozen Penpot master
+(`docs/design-system/component-contract.json`, `rail-foot/athlete`) still lists
+the layer and is not edited while Penpot is out of the infrastructure. A later
+Settings option can bring a user-chosen name back (follow-up card).
 
 Recorded conflicts (PR body): L01 frame rows are 108 px with three text lines,
 the card says 56 px rows (implemented 56 px with the description on the second

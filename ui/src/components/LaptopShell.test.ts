@@ -1,7 +1,7 @@
 // cmp / laptop-shell DOM tests (UI-18): the shell nests the contract NavRail
 // and the contract ScreenHeader in fixed order, the header title/subtitle
 // props (sample title Cluster, subtitle hidden until set), the nav pass-through
-// (active item, athlete, devices), the content slot that survives re-renders,
+// (active item, devices), the content slot that survives re-renders,
 // the 1440 px media-query collapse of the rail to its icon class and the
 // stylesheet contract.
 
@@ -82,7 +82,7 @@ describe("LaptopShell structure", () => {
     expect(el.querySelector<HTMLElement>(".sb-screen-header__subtitle")?.hidden).toBe(true);
   });
 
-  it("passes the active nav item, athlete and device rows to the rail", async () => {
+  it("passes the active nav item and device rows to the rail", async () => {
     resize(1440);
     const el = create(laptopShellFixture);
     await flush();
@@ -93,13 +93,12 @@ describe("LaptopShell structure", () => {
       nav.querySelector(".sb-nav-rail__button[data-item='workouts']")?.getAttribute("data-active")
     ).toBe("true");
 
-    el.athlete = "B. Rider";
     el.devices = ["Trainer · Tacx"];
     await flush();
-    expect(nav.athlete).toBe("B. Rider");
     expect([...nav.querySelectorAll(".sb-nav-rail__device-label")].map((row) => row.textContent)).toEqual([
       "Trainer · Tacx"
     ]);
+    expect(nav.querySelector(".sb-nav-rail__athlete")).toBeNull();
   });
 
   it("keeps the content slot across re-renders and reflects props into attributes", async () => {
@@ -185,8 +184,6 @@ describe("LaptopShell structure", () => {
 
     el.activeNav = "history";
     expect(el.activeNav).toBe("history");
-    el.athlete = "B. Rider";
-    expect(el.athlete).toBe("B. Rider");
     el.linkLabel = "Details ›";
     el.linkName = "details";
     expect(el.linkLabel).toBe("Details ›");
@@ -215,7 +212,6 @@ describe("LaptopShell structure", () => {
     el.title = null as unknown as string;
     el.subtitle = null as unknown as string;
     el.activeNav = null as unknown as string;
-    el.athlete = null as unknown as string;
     el.linkLabel = null as unknown as string;
     el.linkName = null as unknown as string;
     el.actionLabel = null as unknown as string;
@@ -224,7 +220,6 @@ describe("LaptopShell structure", () => {
     expect(el.title).toBe("");
     expect(el.subtitle).toBe("");
     expect(el.activeNav).toBe("");
-    expect(el.athlete).toBe("");
     expect(el.linkLabel).toBe("");
     expect(el.linkName).toBe("");
     expect(el.actionLabel).toBe("");

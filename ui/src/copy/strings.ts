@@ -60,12 +60,11 @@ export const strings = {
       backGlyph: "‹"
     },
     // cmp / nav-rail — the laptop navigation rail (UI-18). The master's five
-    // items (icon + label), its foot caption, the three sample device rows
-    // (type first, then the product, style-guide §19) and the athlete name.
+    // items (icon + label), its foot caption and the three sample device rows
+    // (type first, then the product, style-guide §19).
     navRail: {
       label: "Navigation",
       caption: "Devices",
-      athlete: "Xy8000",
       devices: {
         trainer: "Trainer · Kickr",
         power: "Power · Assioma",
