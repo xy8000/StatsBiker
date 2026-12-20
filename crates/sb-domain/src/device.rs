@@ -224,6 +224,24 @@ impl SourcePriority {
         self.order(metric).iter().position(|entry| entry == device)
     }
 
+    /// Drop `device` from every metric's ordered list (DEV-11, BE-49), keeping
+    /// the order of the remaining ids. Returns `true` when any list changed;
+    /// a device the operator had not listed changes nothing.
+    pub fn remove_device(&mut self, device: &DeviceId) -> bool {
+        let mut changed = false;
+        for list in [
+            &mut self.power,
+            &mut self.cadence,
+            &mut self.heart_rate,
+            &mut self.speed,
+        ] {
+            let before = list.len();
+            list.retain(|entry| entry != device);
+            changed |= list.len() != before;
+        }
+        changed
+    }
+
     /// True when no metric names any device.
     pub fn is_empty(&self) -> bool {
         Metric::ALL
@@ -365,6 +383,47 @@ mod tests {
             priority.set_order(Metric::Cadence, vec![id("")]),
             Err(crate::error::DomainError::InvalidSourcePriority(_))
         ));
+    }
+
+    #[test]
+    fn forgetting_a_device_strips_it_from_every_metric_and_keeps_the_order() {
+        let mut priority = SourcePriority::new();
+        let kickr = id("kickr");
+        let assioma = id("assioma");
+        let strap = id("strap");
+        priority
+            .set_order(Metric::Power, vec![assioma.clone(), kickr.clone()])
+            .unwrap();
+        priority
+            .set_order(Metric::Cadence, vec![kickr.clone(), assioma.clone()])
+            .unwrap();
+        priority
+            .set_order(Metric::HeartRate, vec![strap.clone(), assioma.clone()])
+            .unwrap();
+        priority
+            .set_order(Metric::Speed, vec![assioma.clone()])
+            .unwrap();
+
+        assert!(
+            priority.remove_device(&assioma),
+            "the meter was listed for every metric"
+        );
+        assert_eq!(priority.order(Metric::Power), std::slice::from_ref(&kickr));
+        assert_eq!(
+            priority.order(Metric::Cadence),
+            std::slice::from_ref(&kickr)
+        );
+        assert_eq!(
+            priority.order(Metric::HeartRate),
+            std::slice::from_ref(&strap)
+        );
+        assert!(priority.order(Metric::Speed).is_empty());
+        assert_eq!(priority.rank(Metric::Power, &assioma), None);
+        assert!(
+            !priority.remove_device(&assioma),
+            "a second removal of the same device changes nothing"
+        );
+        assert_eq!(priority.order(Metric::Power), &[kickr]);
     }
 
     #[test]

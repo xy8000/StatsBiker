@@ -49,15 +49,26 @@ impl RememberedDevicesPort for InMemoryRememberedDevices {
         }
         Ok(())
     }
+
+    fn forget_device(&mut self, id: &DeviceId) -> Result<(), PortError> {
+        self.devices.retain(|row| &row.id != id);
+        Ok(())
+    }
 }
 
 /// The `RememberedDevicesPort` contract (DEV-11, BE-17).
 ///
 /// `fresh` returns a new store in its fresh-install state — for the adapter,
 /// a new database file; for the testkit, an empty
-/// [`InMemoryRememberedDevices`]. Every point runs on its own instance so the
-/// checks do not depend on order.
-pub fn remembered_devices_port_contract(mut fresh: impl FnMut() -> Box<dyn RememberedDevicesPort>) {
+/// [`InMemoryRememberedDevices`]. `reopen` returns a new handle over the store
+/// `fresh` last opened (the adapter reopens the same database file; the double
+/// shares its state), so the BE-49 forget points can prove a forgotten device
+/// does not come back across a restart. Every point runs on its own instance
+/// so the checks do not depend on order.
+pub fn remembered_devices_port_contract(
+    mut fresh: impl FnMut() -> Box<dyn RememberedDevicesPort>,
+    mut reopen: impl FnMut() -> Box<dyn RememberedDevicesPort>,
+) {
     // 1. A fresh store has no remembered device.
     {
         let port = fresh();
@@ -192,14 +203,116 @@ pub fn remembered_devices_port_contract(mut fresh: impl FnMut() -> Box<dyn Remem
             "a refused write changes nothing"
         );
     }
+
+    // 6. Forgetting one device removes it and leaves the others in their
+    //    first-remembered order; a second forget of the same id is a no-op.
+    {
+        let mut port = fresh();
+        let trainer = RememberedDevice::new(
+            DeviceId::new("ble:kickr"),
+            "Wahoo Kickr",
+            DeviceRole::Control,
+        );
+        let meter = RememberedDevice::new(
+            DeviceId::new("ble:assioma"),
+            "Assioma Duo",
+            DeviceRole::Power,
+        );
+        let strap = RememberedDevice::new(
+            DeviceId::new("ble:strap"),
+            "Garmin HR",
+            DeviceRole::HeartRate,
+        );
+        port.remember_device(&trainer)
+            .expect("remember the trainer");
+        port.remember_device(&meter).expect("remember the meter");
+        port.remember_device(&strap).expect("remember the strap");
+
+        port.forget_device(&meter.id)
+            .expect("forget the remembered meter");
+        assert_eq!(
+            port.load_remembered_devices().expect("reload after forget"),
+            vec![trainer.clone(), strap.clone()],
+            "only the forgotten device is gone; the others keep their order"
+        );
+
+        port.forget_device(&meter.id)
+            .expect("a second forget is a no-op");
+        assert_eq!(
+            port.load_remembered_devices()
+                .expect("reload after second forget"),
+            vec![trainer, strap],
+            "the second forget changes nothing"
+        );
+    }
+
+    // 7. A forgotten device does not come back after a reopen; the devices
+    //    that were not forgotten are still there in their order.
+    {
+        let mut port = fresh();
+        let trainer = RememberedDevice::new(
+            DeviceId::new("ble:kickr"),
+            "Wahoo Kickr",
+            DeviceRole::Control,
+        );
+        let meter = RememberedDevice::new(
+            DeviceId::new("ble:assioma"),
+            "Assioma Duo",
+            DeviceRole::Power,
+        );
+        port.remember_device(&trainer)
+            .expect("remember the trainer");
+        port.remember_device(&meter).expect("remember the meter");
+        port.forget_device(&trainer.id)
+            .expect("forget the remembered trainer");
+        drop(port);
+
+        let reopened = reopen();
+        assert_eq!(
+            reopened
+                .load_remembered_devices()
+                .expect("reload after reopen"),
+            vec![meter],
+            "the forgotten device does not come back after reopening"
+        );
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    /// A port view over shared in-memory state, so `reopen` hands back a
+    /// second handle over the same data like the SQLite adapter's file reopen.
+    struct SharedRemembered(Rc<RefCell<InMemoryRememberedDevices>>);
+
+    impl RememberedDevicesPort for SharedRemembered {
+        fn load_remembered_devices(&self) -> Result<Vec<RememberedDevice>, PortError> {
+            self.0.borrow().load_remembered_devices()
+        }
+
+        fn remember_device(&mut self, device: &RememberedDevice) -> Result<(), PortError> {
+            self.0.borrow_mut().remember_device(device)
+        }
+
+        fn forget_device(&mut self, id: &DeviceId) -> Result<(), PortError> {
+            self.0.borrow_mut().forget_device(id)
+        }
+    }
 
     #[test]
     fn in_memory_remembered_devices_pass_the_port_contract() {
-        remembered_devices_port_contract(|| Box::new(InMemoryRememberedDevices::new()));
+        let state = Rc::new(RefCell::new(InMemoryRememberedDevices::new()));
+        let fresh_state = Rc::clone(&state);
+        let reopen_state = Rc::clone(&state);
+        remembered_devices_port_contract(
+            move || {
+                *fresh_state.borrow_mut() = InMemoryRememberedDevices::new();
+                Box::new(SharedRemembered(Rc::clone(&fresh_state)))
+            },
+            move || Box::new(SharedRemembered(Rc::clone(&reopen_state))),
+        );
     }
 }

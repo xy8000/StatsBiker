@@ -28,8 +28,9 @@
 //!   (NFR-15).
 
 use sb_domain::{
-    FtpScale, HrZoneBand, MaxHr, PowerBandRange, PowerZoneRange, SourcePriority, Watt,
-    clamp_scale_n, estimate_max_hr, normalize_athlete_name, power_zone_ranges, sweet_spot_range,
+    DeviceId, FtpScale, HrZoneBand, MaxHr, Metric, PowerBandRange, PowerZoneRange, SourcePriority,
+    Watt, clamp_scale_n, estimate_max_hr, normalize_athlete_name, power_zone_ranges,
+    sweet_spot_range,
 };
 use sb_ports::{
     AthleteSettings, AudioCategories, ControlMode, RetentionPolicy, SettingsPatch, SettingsPort,
@@ -238,5 +239,28 @@ impl<'a> Settings<'a> {
         let mut candidate = self.port.load_source_priority()?;
         candidate.set_order(metric, order.to_vec())?;
         Ok(self.port.save_metric_priority(metric, order)?)
+    }
+
+    /// Drop a forgotten device's id from every metric's ordered source list
+    /// and store each metric whose list changed through the port (DEV-11,
+    /// BE-49), one transaction per changed metric (NFR-33). The order of the
+    /// remaining ids is kept. A device the operator had not listed in any
+    /// metric changes nothing and writes nothing; the returned priority is the
+    /// stored one after the last commit.
+    pub fn forget_device(&mut self, device: &DeviceId) -> Result<SourcePriority, AppError> {
+        let before = self.port.load_source_priority()?;
+        let mut stripped = before.clone();
+        if !stripped.remove_device(device) {
+            return Ok(stripped);
+        }
+        let mut stored = stripped.clone();
+        for metric in Metric::ALL {
+            if before.order(metric) == stripped.order(metric) {
+                continue;
+            }
+            let order = stripped.order(metric).to_vec();
+            stored = self.port.save_metric_priority(metric, &order)?;
+        }
+        Ok(stored)
     }
 }

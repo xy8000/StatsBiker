@@ -39,13 +39,27 @@ fn db_path(dir: &TempDir) -> PathBuf {
 
 #[test]
 fn sqlite_store_passes_the_remembered_devices_port_contract() {
-    let dir = TempDir::new("contract");
-    let mut n = 0u32;
-    remembered_devices_port_contract(|| {
-        n += 1;
-        let path = dir.0.join(format!("contract-{n}.db"));
-        Box::new(SqliteStore::open(path).expect("a fresh database opens"))
-    });
+    {
+        let dir = TempDir::new("contract");
+        let latest = std::rc::Rc::new(std::cell::RefCell::new(None::<PathBuf>));
+        let mut n = 0u32;
+        let fresh_latest = std::rc::Rc::clone(&latest);
+        let fresh = move || -> Box<dyn RememberedDevicesPort> {
+            n += 1;
+            let path = dir.0.join(format!("contract-{n}.db"));
+            *fresh_latest.borrow_mut() = Some(path.clone());
+            Box::new(SqliteStore::open(path).expect("a fresh database opens"))
+        };
+        let reopen_latest = std::rc::Rc::clone(&latest);
+        let reopen = move || -> Box<dyn RememberedDevicesPort> {
+            let path = reopen_latest
+                .borrow()
+                .clone()
+                .expect("fresh ran before reopen");
+            Box::new(SqliteStore::open(path).expect("the database reopens"))
+        };
+        remembered_devices_port_contract(fresh, reopen);
+    }
 }
 
 #[test]
