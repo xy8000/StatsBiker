@@ -27,7 +27,7 @@ use sb_ipc::SaveSettingsDto;
 use sb_ports::{
     Capabilities, ClockPort, PortError, RideLogPort, SampleTick, SettingsPort, TrainerPort,
 };
-use sb_shell_laptop::{Runtime, Shell};
+use sb_shell_laptop::{Runtime, Shell, SystemClock, TICK_PERIOD};
 use sb_testkit::{FakeTrainer, ManualClock};
 
 /// A clean application-data directory for one run, removed on drop.
@@ -732,21 +732,135 @@ fn a_tick_clears_the_resume_lead_in() {
         .expect("choose");
     shell.go(None).expect("GO starts the ride");
 
+    // Ride 10 s, then pause: the clock freezes at 10 000 ms.
+    clock.advance_ms(10_000);
     shell.pause().expect("pause");
     clock.advance_ms(1_000);
+    assert_eq!(shell.session_state().elapsed_ms, 10_000);
+
     let resumed = shell.resume().expect("resume");
     assert!(resumed.in_lead_in, "the 5 s lead-in runs");
     assert_eq!(
         resumed.live.as_ref().map(|live| live.lead_in_remaining_ms),
         Some(5_000)
     );
+    assert_eq!(
+        resumed.elapsed_ms, 10_000,
+        "the lead-in is not workout time: the clock is still frozen at Continue"
+    );
 
-    clock.advance_ms(5_000);
-    let cleared = shell.tick().expect("one tick");
-    assert!(!cleared.in_lead_in, "LIVE-12: the tick cleared the lead-in");
+    // The old trap: one millisecond before the end the ride is still in the
+    // lead-in and the clock has not moved; the next tick is the clear tick.
+    clock.advance_ms(4_999);
+    let early = shell.tick().expect("tick at 4 999 ms");
+    assert!(early.in_lead_in, "4 999 ms is still inside the 5 s lead-in");
+    assert_eq!(
+        early.elapsed_ms, 10_000,
+        "still frozen one millisecond before the end"
+    );
+    assert_eq!(
+        early.live.as_ref().map(|live| live.lead_in_remaining_ms),
+        Some(1)
+    );
+
+    // At exactly 5 000 ms one tick clears it, and the clock runs again from
+    // the value the pause froze: the lead-in is never workout time.
+    clock.advance_ms(1);
+    let cleared = shell.tick().expect("tick at 5 000 ms");
+    assert!(
+        !cleared.in_lead_in,
+        "LIVE-12: the tick at exactly 5 000 ms cleared the lead-in"
+    );
     assert_eq!(
         cleared.live.as_ref().map(|live| live.lead_in_remaining_ms),
         Some(0)
+    );
+    assert_eq!(cleared.elapsed_ms, 10_000, "the clear tick is still frozen");
+
+    clock.advance_ms(1_000);
+    let running = shell.tick().expect("tick 1 s after the clear");
+    assert_eq!(
+        running.elapsed_ms, 11_000,
+        "the clock runs on after the lead-in end"
+    );
+
+    let _ = shell.finish_ride();
+    shell.shutdown();
+}
+
+#[test]
+fn the_tick_thread_ends_the_resume_lead_in_five_seconds_after_resume() {
+    // Real clock and the production 1 Hz period: the tick thread clears the
+    // lead-in on its own and `resume` re-plans its wake, so the ride clock
+    // restarts 5 000 ms after Continue instead of up to a second later on the
+    // phase of a former 1 Hz tick (LIVE-12, 2026-12-20).
+    let dir = DataDir::new("lead-in-tick");
+    let runtime = Runtime {
+        clock: Arc::new(SystemClock::new()),
+        log: SqliteStore::open_in_data_dir(&dir.0).expect("the store opens in the temp dir"),
+        trainer: Box::new(SimTrainer::new()),
+        library: WorkoutLibrary::starter(),
+    };
+    let shell = Shell::from_runtime(runtime, TICK_PERIOD).expect("the shell opens");
+    shell.pair_trainer(50).expect("the simulator pairs");
+    shell
+        .choose_workout("starter-sweet-spot-3x20")
+        .expect("choose");
+    shell.go(None).expect("GO starts the ride");
+    assert!(shell.tick_thread_running(), "the 1 Hz thread is alive");
+
+    // Pause and resume right after a periodic tick: wait for the thread's
+    // first sample (the tick at ~1 s), land 40 ms later, so resume is almost
+    // a full period away from the next wakeup and the old code — which waited
+    // for the next periodic tick — would have added nearly a second.
+    wait_until(
+        || shell.session_state().samples >= 1,
+        "the tick thread writes its first sample",
+    );
+    std::thread::sleep(Duration::from_millis(40));
+    shell.pause().expect("pause");
+    let paused_elapsed = shell.session_state().elapsed_ms;
+    let resumed_at = Instant::now();
+    let resumed = shell.resume().expect("resume");
+    assert!(resumed.in_lead_in, "the 5 s lead-in runs");
+    let frozen_elapsed = resumed.elapsed_ms;
+    assert!(frozen_elapsed >= paused_elapsed);
+
+    // Wait for the thread's clear tick and measure it against the resume.
+    let deadline = resumed_at + Duration::from_secs(8);
+    while shell.session_state().in_lead_in {
+        assert!(
+            Instant::now() < deadline,
+            "the tick thread never cleared the lead-in"
+        );
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let lead_in = resumed_at.elapsed();
+    assert!(
+        lead_in >= Duration::from_millis(4_950),
+        "the lead-in ended too early: {lead_in:?}"
+    );
+    // The upper bound keeps room for the shared runner's scheduling and I/O
+    // delay on the clear tick (it commits its sample before publishing); the
+    // phase-based wait of the old loop added close to a full second on top.
+    assert!(
+        lead_in <= Duration::from_millis(5_600),
+        "the lead-in ran {lead_in:?}, not 5 s: a tick phase added up to a second"
+    );
+
+    // The clock restarts at the frozen time and runs on after the clear. The
+    // clear tick itself does its pump before it snapshots, so the published
+    // `elapsed_ms` carries the milliseconds of that work — a scheduling
+    // effect, never a whole second of tick phase.
+    let cleared = shell.session_state();
+    assert!(
+        cleared.elapsed_ms >= frozen_elapsed && cleared.elapsed_ms <= frozen_elapsed + 500,
+        "the clock restarted at {frozen_elapsed} ms, the clear tick published {} ms",
+        cleared.elapsed_ms
+    );
+    wait_until(
+        || shell.session_state().elapsed_ms > frozen_elapsed,
+        "the ride clock runs on after the lead-in",
     );
 
     let _ = shell.finish_ride();

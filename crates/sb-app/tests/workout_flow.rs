@@ -610,6 +610,11 @@ fn pause_and_resume_follow_live_12_including_the_frozen_lead_in() {
         SessionSettings::default(),
     );
     flow.choose("test-steady").unwrap();
+    assert_eq!(
+        flow.lead_in_remaining_ms(),
+        None,
+        "no lead-in before the ride starts"
+    );
     flow.go().unwrap();
 
     clock.advance_ms(10_000);
@@ -632,19 +637,31 @@ fn pause_and_resume_follow_live_12_including_the_frozen_lead_in() {
     assert_eq!(flow.snapshot().elapsed_ms, 10_000);
 
     // Continue restores the full target immediately and starts the 5 s lead-in.
+    assert_eq!(flow.lead_in_remaining_ms(), None, "no lead-in while paused");
     let resumed = flow.resume().unwrap();
     assert!(!resumed.paused);
     assert!(resumed.in_lead_in);
     assert_eq!(resumed.written_target_w, Some(watts(200)));
     assert_eq!(resumed.elapsed_ms, 10_000);
+    assert_eq!(
+        flow.lead_in_remaining_ms(),
+        Some(5_000),
+        "the tick loop reads the same remaining as the snapshot"
+    );
 
     // The lead-in is not workout time: the clock stays frozen until 5 000 ms.
     clock.advance_ms(4_000);
     assert_eq!(flow.tick().unwrap(), None);
     assert_eq!(flow.snapshot().elapsed_ms, 10_000);
+    assert_eq!(flow.lead_in_remaining_ms(), Some(1_000));
     clock.advance_ms(1_000);
     assert_eq!(flow.tick().unwrap(), Some(PauseEvent::LeadInComplete));
     assert_eq!(flow.snapshot().elapsed_ms, 10_000);
+    assert_eq!(
+        flow.lead_in_remaining_ms(),
+        None,
+        "cleared by the tick: nothing left to shorten the shell's wait for"
+    );
     clock.advance_ms(1_000);
     assert_eq!(flow.snapshot().elapsed_ms, 11_000);
     assert!(!flow.snapshot().in_lead_in);
