@@ -6,12 +6,15 @@ use crate::error::DomainError;
 
 /// The athlete's base FTP when none has been set (WKT-16).
 pub const FTP_DEFAULT_W: u16 = 200;
-/// The lower bound of the base FTP the pre-ride check offers (WKT-16; the
-/// `cmp / stepper` master's drawn range `150 – 300 W`, L02).
+/// The lower bound of the base FTP the athlete may enter (WKT-16; operator
+/// decision 2026-12-20: the internal range is `150 – 400 W` and the bounds
+/// are not displayed on screen).
 pub const FTP_MIN_W: u16 = 150;
-/// The upper bound of the base FTP the pre-ride check offers (WKT-16; the
-/// `cmp / stepper` master's drawn range `150 – 300 W`, L02).
-pub const FTP_MAX_W: u16 = 300;
+/// The upper bound of the base FTP the athlete may enter (WKT-16; operator
+/// decision 2026-12-20: raised from 300 to 400 W, internal only — the
+/// pre-ride check draws no bounds line and the Settings dialog hint names no
+/// figures; the bounds only stop the step buttons and validate the entry).
+pub const FTP_MAX_W: u16 = 400;
 
 /// A power value in whole watts. The trainer's own resolution is the floor;
 /// the domain never invents fractions of a watt.
@@ -96,6 +99,15 @@ impl Target {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ftp_bounds_are_150_to_400_watts() {
+        // WKT-16, operator decision 2026-12-20: the internal FTP range is
+        // 150–400 W (upper bound raised from 300 W); it is never displayed.
+        assert_eq!(FTP_MIN_W, 150);
+        assert_eq!(FTP_MAX_W, 400);
+        assert_eq!(FTP_DEFAULT_W, 200);
+    }
 
     #[test]
     fn percent_resolves_against_effective_ftp() {

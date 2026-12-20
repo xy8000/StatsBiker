@@ -42,9 +42,11 @@
 //     disabled at the `ftpMinW` / `ftpMaxW` bounds, one `save_settings` per
 //     click) around the FTP value slot, replacing the contract `Stepper`
 //     (operator report 2026-12-20: ±5 W alone was too coarse) — followed by
-//     the effective FTP line and the MODE block; there is NO SCALE control
-//     (every new ride starts at 100 %, operator rule 2026-12-20) and no
-//     `MAX HR` row in v0.1 (Q19 = a);
+//     the MODE block; neither the bounds line nor an effective-FTP line is
+//     drawn (operator decision 2026-12-20: the internal 150–400 W range stays
+//     invisible, and the effective FTP line is dropped); there is NO SCALE
+//     control (every new ride starts at 100 %, operator rule 2026-12-20) and
+//     no `MAX HR` row in v0.1 (Q19 = a);
 //   - the plan panel and the devices block sit beside the check (488); the
 //     plan summary stays read-only (WKT-07), the devices keep the DeviceRow
 //     lines and the §8.6 sentences;
@@ -187,16 +189,6 @@ export function ftpRowLabel(dto: Pick<PreRideDto, "ftpIsDefault" | "ftpW">): str
   return `${label} · ${t("screens.preRideCheck.defaultsTo")} ${formatWatts(dto.ftpW)}`;
 }
 
-/** The bounds line of the wide FTP control (`150 – 300 W`). */
-export function rangeLine(min: number, max: number, unit: string): string {
-  return `${min} – ${max} ${unit}`;
-}
-
-/** The effective FTP line of the wide check (WKT-19: the recomputed value). */
-export function effectiveFtpLine(dto: Pick<PreRideDto, "effectiveFtpW">): string {
-  return `${t("screens.preRideCheck.effectiveFtp")} ${formatWatts(dto.effectiveFtpW)}`;
-}
-
 /**
  * The wide LaptopShell header subtitle (L02: `4 sensors ready · ERG`): the
  * ready device count and the control mode in force, both from the DTO.
@@ -291,8 +283,6 @@ interface WideParts {
   ftpValue: HTMLSpanElement;
   ftpUnit: HTMLSpanElement;
   ftpButtons: FtpStepButton[];
-  ftpBounds: HTMLParagraphElement;
-  effective: HTMLParagraphElement;
   saveError: HTMLParagraphElement;
   actions: HTMLDivElement;
 }
@@ -464,7 +454,7 @@ export class ScreenPreRideCheck extends SbElement {
     if (this.#wide) this.renderWide(dto);
   }
 
-  /** Fill the wide L02 FTP control, the effective FTP line and the shell header. */
+  /** Fill the wide L02 FTP control and the shell header. */
   private renderWide(dto: PreRideDto): void {
     const wide = this.ensureWideParts();
     const wattUnit = t("components.stepper.unit");
@@ -473,14 +463,11 @@ export class ScreenPreRideCheck extends SbElement {
     wide.ftpLabel.textContent = ftpRowLabel(dto);
     wide.ftpValue.textContent = String(current);
     wide.ftpUnit.textContent = wattUnit;
-    wide.ftpBounds.textContent = rangeLine(dto.ftpMinW, dto.ftpMaxW, wattUnit);
     for (const step of wide.ftpButtons) {
       // Each button is disabled once its delta cannot move the value any more
-      // (the 150 W / 300 W bounds of the DTO — WKT-08: nothing emitted there).
+      // (the 150 W / 400 W bounds of the DTO — WKT-08: nothing emitted there).
       step.button.disabled = clampValue(current + step.delta, dto.ftpMinW, dto.ftpMaxW) === current;
     }
-
-    wide.effective.textContent = effectiveFtpLine(dto);
 
     wide.saveError.hidden = this.#saveError === null;
     wide.saveError.textContent =
@@ -548,12 +535,7 @@ export class ScreenPreRideCheck extends SbElement {
     if (this.#appliedWide === this.#wide) return;
     if (this.#wide) {
       const wide = this.ensureWideParts();
-      wide.check.append(
-        wide.ftpControl,
-        wide.effective,
-        wide.saveError,
-        parts.mode
-      );
+      wide.check.append(wide.ftpControl, wide.saveError, parts.mode);
       wide.side.append(parts.plan, parts.devices);
       wide.actions.append(parts.footer);
       wide.grid.append(wide.check, wide.side);
@@ -707,13 +689,9 @@ export class ScreenPreRideCheck extends SbElement {
     );
     ftpControls.addEventListener("click", this.onFtpStep);
 
-    const ftpBounds = document.createElement("p");
-    ftpBounds.className = "sb-screen-pre-ride-check__ftp-bounds";
-
-    ftpControl.append(ftpLabel, ftpControls, ftpBounds);
-
-    const effective = document.createElement("p");
-    effective.className = "sb-screen-pre-ride-check__effective-ftp";
+    // No bounds line under the control (operator decision 2026-12-20: the
+    // internal 150–400 W range is enforced but never displayed).
+    ftpControl.append(ftpLabel, ftpControls);
 
     const saveError = document.createElement("p");
     saveError.className = "sb-screen-pre-ride-check__save-error";
@@ -735,8 +713,6 @@ export class ScreenPreRideCheck extends SbElement {
       ftpValue,
       ftpUnit,
       ftpButtons,
-      ftpBounds,
-      effective,
       saveError,
       actions
     };

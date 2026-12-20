@@ -516,7 +516,7 @@ pub struct PreRideDto {
 /// The request patch of `save_settings` (UI-19, PLT-15, WKT-16): the one
 /// athlete value the laptop L02 check edits, a partial write with at least
 /// one field set. `ftpW` is the base FTP in whole watts, bounded by the
-/// rebuilt [`PreRideDto`]'s `ftpMinW`/`ftpMaxW` (150–300 W, WKT-16).
+/// rebuilt [`PreRideDto`]'s `ftpMinW`/`ftpMaxW` (150–400 W, WKT-16).
 ///
 /// There is **no start-scale field** (operator rule 2026-12-20): every new
 /// ride starts at 100 % of the base FTP, so a persisted start scale is not a
