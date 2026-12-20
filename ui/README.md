@@ -2942,7 +2942,7 @@ ihn auf ERG, kann ich dann Wattzahl einstellen … mit den gleichen Komponenten
 
 | Piece | Change |
 |---|---|
-| `ride/RideGraph.ts` | The live graph gained a `free` boolean prop (`<sb-ride-graph free>`): it draws the ridden watts only — the screen passes `plan: []` and the scene never draws a plan fill, zone band or target trace; `freeRideRange(elapsedMs)` is a rolling 10-minute window that ends at the ride time (0:00 … 10:00 until the ride passes ten minutes, then it slides; "now" sits at the right edge); the window switch is off (`data-window="off"`, `data-mode="free"`), the x-range follows `freeRideRange`, the playhead is never drawn (`syncPlayhead` skips the free face), and the reserved notice rail stays. The two axes (`Power (W)` / `Heart rate (bpm)`), grid and time labels are the unchanged live graph's. |
+| `ride/RideGraph.ts` | The live graph gained a `free` boolean prop (`<sb-ride-graph free>`): it draws the ridden watts only — the screen passes `plan: []` and the scene never draws a plan fill, zone band or target trace; `freeRideRange(elapsedMs)` is a rolling 10-minute window that ends at the ride time (0:00 … 10:00 until the ride passes ten minutes, then it slides; "now" sits at the right edge); the window switch is off (`data-window="off"`, `data-mode="free"`), the x-range follows `freeRideRange`, the playhead is never drawn (`syncPlayhead` skips the free face; superseded by the v0.1.8 free-ride fix below: the playhead now runs with the ride time), and the reserved notice rail stays. The two axes (`Power (W)` / `Heart rate (bpm)`), grid and time labels are the unchanged live graph's. |
 | `screens/Workout.ts` — wide | The free ride's chart column is the normal composition `ChartPanel` (Wide) + `<sb-ride-graph>` (+ the reserved notice rail) — the "No plan" elapsed panel is gone; `OverviewStrip` stays off. Stats column: `StatPower` + `StatTrio` in SIM (third cell `RESISTANCE`, as before); in ERG the `StatTarget` cell stands in the planned target position (`TARGET · ENFORCED IN ERG`, no zone chip, `TARGET · 20 % HOLD` / `writtenTargetW` while paused) and the trio's third cell reads `ELAPSED` (the core reports no resistance in ERG). `CurrentBlock` stays off on a free ride. |
 | `screens/Workout.ts` — controls | The footer and the compact band reuse the shared contract `<sb-stepper>` (no new control component) as the free ride's one manual control, travelling between band and footer like the `ScaleStepper` (which stays hidden — no plan): in **SIM** it is the manual resistance (`RESISTANCE`, value from `live.resistanceLevel`, unit `%`, step 5, bounds `0 – 100 %` mirroring `sb_domain::resistance`); in **ERG** it is the manual watt target (label hidden, value from `dto.targetW`, unit `W`, bounds `"freeTargetMinW – freeTargetMaxW W"`, `min`/`max`/`step` straight from the DTO's `freeTargetMinW/MaxW/StepW`), and the compact band shows the target readout beside it (`headerTargetLabel` / `targetReadoutW` — the planned band's readout). The compact/phone screen keeps the greyed gauge and draws no graph (LIVE-01, LIVE-02). With no DTO value for the mode's control (e.g. a trainer without resistance), the stepper and its band are detached and the action bar takes the `auto` margin (`data-free-stepper="false"`). Mode switch stays the same `SegmentedControl` (header on the phone, footer on the laptop) and the header sub line follows the mode (`Manual resistance` / `Manual target`); the paused card's context reads `Free ride · Manual target` in ERG. |
 | `app.ts` | `rideCommandFor` maps the screen's `freeTargetUp`/`freeTargetDown` re-emit to `set_free_target { targetW }` and `resistanceUp`/`resistanceDown` to `set_resistance { percent }`. The screen adds the stepper's `delta` (the DTO's step) to the DTO's current value and re-emits the absolute value — the command signature takes an absolute value; the stepper disables the buttons at the DTO bounds and the core validates; the display always follows the DTO (command answer / poll). Non-whole values are dropped, never sent. |
@@ -3024,3 +3024,39 @@ card order incl. title, node carry-over compact ↔ wide, reorder repair),
 `ui/e2e/ride-start.spec.ts` (edge-to-edge at 1200/1440/1920 measured against
 the rail and viewport, 16 px gap, FreeRideStart wide card + centred countdown
 figure measured over a text range).
+
+## Bugfix v0.1.8: Free Ride — Laufzeit in SIM+ERG, Playhead ab 0:00, keine Grenz-Zeile
+
+Operator report 2026-12-20 (voice message, v0.1.8) on the laptop free ride:
+*"dann startet der Graf, aber ich vermisse die Zeit. Wie läuft die, steht
+einfach nirgends, ich vermisse die horizontale Bar, also nein, die vertikale
+Bar, die beschreibt, wo ich mich gerade befinde, der sollte eigentlich bei Null
+direkt loslaufen"* and *"Da steht 25 bis 1500 Watt unten unter der Wattzahl,
+weg damit, das hat da nichts zu suchen, ich weiß nicht, warum Du das wieder
+rein gebaut hast, bitte, mach sowas nicht erneut."*
+
+| Piece | Change |
+|---|---|
+| `screens/Workout.ts` — wide trio | The free ride's third `StatTrio` cell is `ELAPSED` in **SIM and ERG** (it read `RESISTANCE` in SIM, so the ride time stood nowhere on the wide screen). Value is `formatDuration(dto.elapsedMs)` (same guard as ERG: N.A. when not finite), ticked by every poll. The manual resistance is still the footer stepper (`RESISTANCE · − 42 % +`). The compact 04 already showed `ELAPSED` and `RESISTANCE` rows and is unchanged. |
+| `ride/RideGraph.ts` | `syncPlayhead` draws the 2 px line on the free face too (`this.#variant === "live" ? playheadPercent(this.#elapsedMs, range) : null` — `!this.#free` removed). With `freeRideRange` unchanged the playhead starts at 0:00 at the left edge of the rolling 10-minute window (0 %), reaches 50 % at 300 s and stays at the right edge once the window slides past ten minutes. No window switch on the free face. |
+| `screens/Workout.ts` — free steppers | Both free-ride `<sb-stepper>` instances pass `bounds: ""` (the ERG watt target and the SIM resistance): the `25 – 1500 W` / `0 – 100 %` line under the value is gone from the footer and the compact band; the limits stay as `min`/`max` on the stepper (buttons still stop at them). `freeTargetBounds` / `resistanceBounds` (only ever fed that line) are deleted. |
+| Docs | `docs/requirements.md`: sixth-pass revision note; `WKT-26` (playhead on the free graph, `ELAPSED` third cell in both modes, no bounds line on either free stepper) and `LIVE-02` (free-ride playhead sentence). `LIVE-11` is unchanged (the neutral elapsed bar row describes the phone). |
+
+Recorded decisions / deviations: no new component, no CSS change, no DTO
+change. `docs/requirements.md` WKT-26 previously read "no playhead/plan target"
+and "in SIM the manual resistance … is the control and the third stat cell" —
+the operator report overrides both, amended in the same PR. `LIVE-02`'s 10-min
+window semantics on a free ride are unchanged (the window ends at the ride
+time; the playhead therefore sits at the right edge once ten minutes have
+passed). `WKT-07`/`WKT-16` already establish that stepper bounds are not
+displayed; the free-ride steppers now follow the same rule.
+
+Tests: `ui/src/screens/Workout.test.ts` (SIM wide trio ELAPSED 12:41 → 12:42
+after a DTO poll; bounds `""`, `.sb-stepper__bounds` hidden/empty, no
+`0 – 100 %` / `25 – 1500 W` / `40 – 900 W` text; ERG trio ELAPSED; missing
+resistance keeps ELAPSED and drops the stepper; playhead attribute `100`),
+`ui/src/ride/RideGraph.test.ts` (free playhead 0 % at 0:00, 50 % at 300 s, 100 %
+at 11:00 still in the DOM; free scene draws the playhead at the ride time),
+`ui/e2e/free-ride.spec.ts` (wide SIM + ERG and phone: playhead box 2 px wide
+and visible, `data-playhead="100"`, ELAPSED `12:41` in the trio, bounds hidden
+and absent from the bar; layout gate at 1440/390 still clean).
