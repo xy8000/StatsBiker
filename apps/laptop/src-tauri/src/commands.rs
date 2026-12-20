@@ -11,11 +11,11 @@
 //! forwarders hold no behaviour of their own.
 
 use sb_ipc::{
-    AthleteSettingsDto, CapabilitiesDto, DeleteRideResultDto, DuplicateCandidateDto, ErrorDto,
-    EstimateMaxHrDto, ExportFormatDto, ExportPreviewDto, ExportResultDto, HistoryDto,
-    HistoryQueryDto, HomeDto, MergeResultDto, MergeRidesDto, PairedDto, PreRideDto,
-    RetentionPolicyDto, RetentionPreviewDto, RetentionStateDto, SaveAthleteNameDto, SaveMaxHrDto,
-    SaveSettingsDto, SessionStateDto, SummaryDto, WorkoutLibraryDto,
+    AthleteSettingsDto, CapabilitiesDto, DeleteRideResultDto, DevicesDto, DuplicateCandidateDto,
+    ErrorDto, EstimateMaxHrDto, ExportFormatDto, ExportPreviewDto, ExportResultDto, HistoryDto,
+    HistoryQueryDto, HomeDto, MergeResultDto, MergeRidesDto, PreRideDto, RetentionPolicyDto,
+    RetentionPreviewDto, RetentionStateDto, SaveAthleteNameDto, SaveMaxHrDto, SaveSettingsDto,
+    ScanResultDto, SessionStateDto, SummaryDto, WorkoutLibraryDto,
 };
 use tauri::State;
 
@@ -36,11 +36,25 @@ pub fn capabilities(state: State<'_, AppState>) -> CapabilitiesDto {
     }
 }
 
-/// Scan, connect, request control. The UI renders the result; it never learns
-/// what a `PortError` is.
+/// Scan for nearby devices (BE-48, DEV-01): the Pair surface's manual scan.
+/// It lists every advertised peripheral with its kind and paired state and
+/// connects nothing; a scan that finds nothing answers an empty list. The JS
+/// payload is `{ timeoutMs }` (Tauri maps it to `timeout_ms`).
 #[tauri::command]
-pub fn pair_trainer(state: State<'_, AppState>, timeout_ms: u64) -> Result<PairedDto, ErrorDto> {
-    state.0.pair_trainer(timeout_ms)
+pub fn scan_devices(
+    state: State<'_, AppState>,
+    timeout_ms: u64,
+) -> Result<ScanResultDto, ErrorDto> {
+    state.0.scan_devices(timeout_ms)
+}
+
+/// Pair the device the operator picked (BE-48, DEV-01, DEV-02): connects the
+/// named device, requests control only for a trainer with a Control Point and
+/// answers the rebuilt [`DevicesDto`]. The JS payload is `{ deviceId }` (Tauri
+/// maps it to `device_id`); an unknown id is a non-retryable `ErrorDto`.
+#[tauri::command]
+pub fn pair_device(state: State<'_, AppState>, device_id: String) -> Result<DevicesDto, ErrorDto> {
+    state.0.pair_device(&device_id)
 }
 
 #[tauri::command]

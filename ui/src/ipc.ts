@@ -22,7 +22,6 @@ import type {
   HomeDto,
   MergeResultDto,
   MergeRidesDto,
-  PairedDto,
   PreRideDto,
   RetentionPolicyDto,
   RetentionPreviewDto,
@@ -163,9 +162,6 @@ export const capabilities = () => invoke<CapabilitiesDto>("capabilities");
  * the command arrives with the shell surface of BE-06.
  */
 export const homeState = () => invoke<HomeDto>("home_state");
-
-export const pairTrainer = (timeoutMs: number) =>
-  invoke<PairedDto>("pair_trainer", { timeoutMs });
 
 /**
  * The running session's full state. The app shell polls this every 100 ms

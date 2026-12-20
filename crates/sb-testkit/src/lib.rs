@@ -30,7 +30,8 @@ use sb_domain::{DeviceId, DeviceState, ResistancePercent, SourceId, Watt};
 use sb_ports::{
     Ack, Capabilities, ClockPort, Committed, DeviceKind, DiscoveredTrainer, Finalised,
     MissingCharacteristic, MissingCharacteristics, PortError, READ_ONLY_TRAINER_REASON,
-    RideDeletion, RideLogPort, RideMerge, SampleTick, TrainerPort,
+    RememberedDevice, RememberedDevicesPort, RideDeletion, RideLogPort, RideMerge, SampleTick,
+    TrainerPort,
 };
 
 pub use capabilities::FakeProbe;
@@ -319,6 +320,10 @@ pub struct InMemoryLog {
     /// The insert-only `ride_deletions` tombstones written by
     /// `RetentionPort::delete_ride` (BE-42, DATA-09), in delete order.
     pub deletions: Vec<RideDeletion>,
+    /// The remembered-devices store in the same double (BE-48): the pairing
+    /// use case takes one store port that is both the ride log and the
+    /// remembered store, as the SQLite store is. Defaults to empty.
+    pub remembered: crate::remembered::InMemoryRememberedDevices,
 }
 
 impl InMemoryLog {
@@ -585,6 +590,16 @@ impl RideLogPort for InMemoryLog {
             .iter()
             .find(|(id, _)| id == ride)
             .map_or_else(Vec::new, |(_, rows)| rows.clone()))
+    }
+}
+
+impl RememberedDevicesPort for InMemoryLog {
+    fn load_remembered_devices(&self) -> Result<Vec<RememberedDevice>, PortError> {
+        self.remembered.load_remembered_devices()
+    }
+
+    fn remember_device(&mut self, device: &RememberedDevice) -> Result<(), PortError> {
+        self.remembered.remember_device(device)
     }
 }
 

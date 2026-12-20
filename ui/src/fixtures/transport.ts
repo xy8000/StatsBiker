@@ -25,7 +25,6 @@ import exportResultFixture from "../../tests/fixtures/export-result.json";
 import historyFixture from "../../tests/fixtures/history.json";
 import homeStateFixture from "../../tests/fixtures/home-state.json";
 import mergeRidesFixture from "../../tests/fixtures/merge-rides.json";
-import pairedFixture from "../../tests/fixtures/paired.json";
 import preRideCheckFixture from "../../tests/fixtures/pre-ride-check.json";
 import retentionPreviewFixture from "../../tests/fixtures/retention-preview.json";
 import retentionStateFixture from "../../tests/fixtures/retention-state.json";
@@ -58,7 +57,6 @@ const EXPORT_DESTINATION_FIXTURE =
 const DEFAULT_TABLE: Readonly<Record<string, unknown>> = {
   capabilities: capabilitiesFixture,
   home_state: homeStateFixture,
-  pair_trainer: pairedFixture,
   session_state: sessionStateFixture,
   workout_library: workoutLibraryFixture,
   choose_workout: chooseWorkoutFixture,

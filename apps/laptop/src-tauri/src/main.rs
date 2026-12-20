@@ -43,7 +43,8 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             sb_shell_laptop::commands::capabilities,
-            sb_shell_laptop::commands::pair_trainer,
+            sb_shell_laptop::commands::scan_devices,
+            sb_shell_laptop::commands::pair_device,
             sb_shell_laptop::commands::home_state,
             sb_shell_laptop::commands::workout_library,
             sb_shell_laptop::commands::choose_workout,
