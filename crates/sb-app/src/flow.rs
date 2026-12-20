@@ -2494,6 +2494,23 @@ impl SessionHost {
             })
     }
 
+    /// Milliseconds left in the running ride's resume lead-in at the clock's
+    /// current monotonic reading (LIVE-12), or `None` when no lead-in is
+    /// running — no ride, paused, or the lead-in has already cleared.
+    ///
+    /// The same figure the snapshot's `live.leadInRemainingMs` carries, read
+    /// without building a snapshot: the shell's tick loop asks for it to plan
+    /// its next wake on the lead-in end instead of waiting up to a full tick
+    /// period past the 5 s (LIVE-12, 2026-12-20). The lead-in rule itself
+    /// stays in the domain; this is only the read model of it.
+    pub fn lead_in_remaining_ms(&self, clock: &dyn ClockPort) -> Option<i64> {
+        let running = self.running.as_ref()?;
+        running
+            .ride
+            .in_lead_in()
+            .then(|| running.ride.lead_in_remaining_ms(clock))
+    }
+
     /// Pause (LIVE-12): 20 % of the current target, the clock frozen, prompts
     /// suppressed. The flow stays `Running`; the state is the snapshot's
     /// `paused`. In SIM the clock freezes and prompts are suppressed with no
@@ -3294,6 +3311,12 @@ impl<'a> WorkoutFlow<'a> {
 
     pub fn pause(&mut self) -> Result<SessionSnapshot, AppError> {
         self.host.pause(&mut self.ports)
+    }
+
+    /// See [`SessionHost::lead_in_remaining_ms`]: milliseconds left in the
+    /// resume lead-in, `None` when no lead-in is running (LIVE-12).
+    pub fn lead_in_remaining_ms(&self) -> Option<i64> {
+        self.host.lead_in_remaining_ms(self.ports.clock)
     }
 
     pub fn resume(&mut self) -> Result<SessionSnapshot, AppError> {

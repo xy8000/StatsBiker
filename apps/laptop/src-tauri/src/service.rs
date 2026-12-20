@@ -19,6 +19,11 @@
 //! that published snapshot only, so a poll never blocks on the trainer. The
 //! thread stops when the ride finishes, when the shell is shut down and when
 //! the last [`Shell`] handle drops (app exit).
+//!
+//! The 1 Hz rhythm is shortened to the end of a resume lead-in: `resume` wakes
+//! the thread, which then plans its next wake on the lead-in end, so the ride
+//! clock restarts exactly 5 000 ms after `Continue` instead of up to a second
+//! later on the phase of a former tick (LIVE-12, 2026-12-20).
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -141,6 +146,15 @@ impl TickControl {
     fn signal_stop(&self) {
         if let Some(handle) = self.current.lock().unwrap_or_else(poisoned).as_ref() {
             handle.stop.store(true, Ordering::SeqCst);
+            handle.wake.1.notify_all();
+        }
+    }
+
+    /// Wake the thread so it re-plans its next wake without ticking in
+    /// between (`resume` starts a lead-in whose end is the next tick). Never
+    /// blocks and a no-op without a running thread.
+    fn signal_wake(&self) {
+        if let Some(handle) = self.current.lock().unwrap_or_else(poisoned).as_ref() {
             handle.wake.1.notify_all();
         }
     }
@@ -304,6 +318,20 @@ impl ShellInner {
             }
         }
         self.host = host;
+    }
+
+    /// How long the tick loop may sleep before its next tick: the regular
+    /// `period`, shortened to the end of a running resume lead-in so the
+    /// lead-in clears exactly 5 000 ms after `Continue` (LIVE-12, 2026-12-20).
+    /// While the lead-in runs the loop keeps its 1 Hz rhythm and only the last
+    /// wait before the end is shortened (`min(period, remaining)`), so sample
+    /// recording during the lead-in is unchanged.
+    fn next_tick_wait(&mut self, period: Duration) -> Duration {
+        let Self { runtime, host, .. } = self;
+        match host.lead_in_remaining_ms(&*runtime.clock) {
+            Some(remaining) => period.min(Duration::from_millis(remaining.max(0) as u64)),
+            None => period,
+        }
     }
 
     /// The code of one tick: advance the lead-in clock and record at most one
@@ -1219,8 +1247,15 @@ impl Shell {
     /// `resume` (LIVE-12): the full target immediately and the 5 s lead-in.
     /// One `Resume { lead_in_ms }` intervention is stored at `Continue`, the
     /// ride time still frozen at the value the pause stopped at (WKT-12).
+    ///
+    /// The tick thread is woken so it re-plans its next wake from the resume
+    /// instant: the tick at the lead-in end then lands exactly 5 000 ms after
+    /// `Continue` instead of up to a second later on the phase of a former
+    /// 1 Hz tick (LIVE-12, 2026-12-20).
     pub fn resume(&self) -> Result<SessionStateDto, ErrorDto> {
-        self.update_ride(|host, ports| host.resume(ports))
+        let snapshot = self.update_ride(|host, ports| host.resume(ports))?;
+        self.tick.signal_wake();
+        Ok(snapshot)
     }
 
     /// `next_block` (WKT-12): forward only, refused on the last block. One
@@ -1556,8 +1591,10 @@ impl Shell {
     }
 }
 
-/// The 1 Hz loop: wake, tick, publish, stop once the ride is no longer active
-/// or the stop flag is set.
+/// The 1 Hz loop: plan the wait, wake, tick, publish, stop once the ride is no
+/// longer active or the stop flag is set. The wait is the regular period,
+/// shortened to the end of a running resume lead-in (`next_tick_wait`); an
+/// early wake (a `resume` re-planning the wait) loops back without ticking.
 fn tick_loop(
     inner: Weak<Mutex<ShellInner>>,
     published: Arc<Mutex<SessionStateDto>>,
@@ -1566,16 +1603,31 @@ fn tick_loop(
     period: Duration,
 ) {
     loop {
+        let wait = {
+            let Some(source) = inner.upgrade() else {
+                break;
+            };
+            let mut shell = source.lock().unwrap_or_else(poisoned);
+            if stop.load(Ordering::SeqCst) || !shell.ride_active {
+                break;
+            }
+            shell.next_tick_wait(period)
+        };
         {
             let guard = wake.0.lock().unwrap_or_else(poisoned);
             if stop.load(Ordering::SeqCst) {
                 break;
             }
-            let (guard, _) = wake.1.wait_timeout(guard, period).unwrap_or_else(poisoned);
+            let (guard, timed_out) = wake.1.wait_timeout(guard, wait).unwrap_or_else(poisoned);
             let stopped = stop.load(Ordering::SeqCst);
             drop(guard);
             if stopped {
                 break;
+            }
+            if !timed_out.timed_out() && !wait.is_zero() {
+                // Woken early (`resume` started a lead-in): re-plan the wait
+                // instead of ticking in the middle of it.
+                continue;
             }
         }
         let Some(source) = inner.upgrade() else {
