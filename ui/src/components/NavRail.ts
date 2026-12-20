@@ -1,12 +1,12 @@
 // cmp / nav-rail -> NavRail (contract: docs/design-system/component-contract.json;
 // laptop navigation rail, master 240 x 900; five nav items with icon + label,
-// rail-foot with a DEVICES caption, three device rows and the athlete name;
+// rail-foot with a DEVICES caption and three device rows;
 // tokens color.accent.brand, color.bg.subtle, color.bg.surface,
 // color.border.subtle, color.status.success, color.text.secondary).
 //
 // Light DOM, class `.sb-nav-rail` on the host. Regions in fixed order (NFR-30):
 // the five-item list ride, workouts, history, devices, settings, then the
-// foot (caption, device rows, divider, athlete). render() owns the host's
+// foot (caption, device rows). render() owns the host's
 // children and builds the parts once, then updates text, hidden flags and the
 // active marker.
 //
@@ -20,12 +20,11 @@
 //   collapsed  boolean attribute: the 64 px icon rail of responsive.md §3 R4
 //              for the 1200…1439 band. Set by the LaptopShell from its media
 //              query, expressed as the `.sb-nav-rail-collapsed` class — never
-//              from a JS width read. Labels, caption, device rows and athlete
-//              are hidden; every item keeps its aria-label.
+//              from a JS width read. Labels, caption and device rows are
+//              hidden; every item keeps its aria-label.
 //   devices    the rail-foot device lines (default the master's three samples:
 //              `Trainer · Kickr`, `Power · Assioma`, `Heart rate · HRM`, type
 //              first then the product — style-guide §19).
-//   athlete    the athlete name [rail-foot/athlete], default `Xy8000`.
 //
 // Interaction: each item is a native <button type="button"> (tabbable, Enter
 // and Space activate it) emitting ONE bubbling `sb-action` `{ name: "nav",
@@ -89,18 +88,15 @@ interface NavRailParts {
   readonly foot: HTMLElement;
   readonly caption: HTMLSpanElement;
   readonly devices: HTMLUListElement;
-  readonly divider: HTMLHRElement;
-  readonly athlete: HTMLSpanElement;
 }
 
 export class NavRail extends SbElement {
-  static observedAttributes = ["active", "collapsed", "athlete"];
+  static observedAttributes = ["active", "collapsed"];
   static override booleanAttributes = ["collapsed"];
 
   #active = "history";
   #collapsed = false;
   #devices: string[] = defaultNavDevices();
-  #athlete = t("components.navRail.athlete");
   #parts: NavRailParts | null = null;
 
   get active(): string {
@@ -137,18 +133,6 @@ export class NavRail extends SbElement {
       return;
     }
     this.#devices = next;
-    this.requestRender();
-  }
-
-  get athlete(): string {
-    return this.#athlete;
-  }
-
-  set athlete(value: string) {
-    const next = value ?? "";
-    if (next === this.#athlete) return;
-    this.#athlete = next;
-    this.reflectString("athlete", next);
     this.requestRender();
   }
 
@@ -193,9 +177,6 @@ export class NavRail extends SbElement {
         return row;
       })
     );
-    parts.divider.hidden = collapsed;
-    parts.athlete.textContent = this.#athlete;
-    parts.athlete.hidden = collapsed;
   }
 
   private ensureParts(): NavRailParts {
@@ -230,17 +211,13 @@ export class NavRail extends SbElement {
     caption.className = "sb-nav-rail__caption";
     const devices = document.createElement("ul");
     devices.className = "sb-nav-rail__devices";
-    const divider = document.createElement("hr");
-    divider.className = "sb-nav-rail__divider";
-    const athlete = document.createElement("span");
-    athlete.className = "sb-nav-rail__athlete";
-    foot.append(caption, devices, divider, athlete);
+    foot.append(caption, devices);
 
     const nav = document.createElement("div");
     nav.className = "sb-nav-rail__body";
     nav.append(list, foot);
     this.replaceChildren(nav);
-    this.#parts = { nav, list, items, foot, caption, devices, divider, athlete };
+    this.#parts = { nav, list, items, foot, caption, devices };
     return this.#parts;
   }
 }

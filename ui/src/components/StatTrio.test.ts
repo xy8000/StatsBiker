@@ -94,6 +94,33 @@ describe("StatTrio rendering", () => {
     expect(el.cell1Value).toBe("N.A.");
     expect(el.querySelector('[data-cell="1"] .sb-stat-trio__value')?.textContent).toBe("N.A.");
   });
+
+  it("reads all nine cell getters back from the fixture props", async () => {
+    const el = create(statTrioFixture);
+    await flush();
+
+    expect([
+      el.cell0Label,
+      el.cell0Value,
+      el.cell0Sub,
+      el.cell1Label,
+      el.cell1Value,
+      el.cell1Sub,
+      el.cell2Label,
+      el.cell2Value,
+      el.cell2Sub
+    ]).toEqual([
+      statTrioFixture.cell0Label,
+      statTrioFixture.cell0Value,
+      statTrioFixture.cell0Sub,
+      statTrioFixture.cell1Label,
+      statTrioFixture.cell1Value,
+      statTrioFixture.cell1Sub,
+      statTrioFixture.cell2Label,
+      statTrioFixture.cell2Value,
+      statTrioFixture.cell2Sub
+    ]);
+  });
 });
 
 describe("StatTrio stylesheet", () => {
