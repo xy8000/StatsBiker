@@ -1,0 +1,129 @@
+{
+  "capabilities": {
+    "ble": true,
+    "ant": false,
+    "platform": "linux"
+  },
+  "devices": [
+    {
+      "line": {
+        "id": "ble:aa:bb:cc:dd:ee:ff",
+        "name": "Wahoo Kickr",
+        "role": "control",
+        "state": "ready",
+        "control": false,
+        "simulation": false,
+        "resistance": false,
+        "power": true,
+        "cadence": true,
+        "heartRate": false,
+        "speed": false,
+        "missingCharacteristics": ["controlPoint"],
+        "readOnlyReason": "FTMS Control Point missing",
+        "ready": true
+      },
+      "kind": "trainer",
+      "signal": "good"
+    },
+    {
+      "line": {
+        "id": "ble:11:22:33:44:55:66",
+        "name": "Assioma Duo",
+        "role": "power",
+        "state": "ready",
+        "control": false,
+        "simulation": false,
+        "resistance": false,
+        "power": true,
+        "cadence": false,
+        "heartRate": false,
+        "speed": false,
+        "missingCharacteristics": [],
+        "readOnlyReason": null,
+        "ready": true
+      },
+      "kind": "cyclingPower",
+      "signal": "fair"
+    },
+    {
+      "line": {
+        "id": "ble:22:33:44:55:66:77",
+        "name": "Garmin HRM",
+        "role": "heartRate",
+        "state": "idle",
+        "control": false,
+        "simulation": false,
+        "resistance": false,
+        "power": false,
+        "cadence": false,
+        "heartRate": true,
+        "speed": false,
+        "missingCharacteristics": [],
+        "readOnlyReason": null,
+        "ready": false
+      },
+      "kind": "heartRate",
+      "signal": "unknown"
+    },
+    {
+      "line": {
+        "id": "ble:33:44:55:66:77:88",
+        "name": "Wahoo cadence",
+        "role": "cadence",
+        "state": "degraded",
+        "control": false,
+        "simulation": false,
+        "resistance": false,
+        "power": false,
+        "cadence": true,
+        "heartRate": false,
+        "speed": true,
+        "missingCharacteristics": [],
+        "readOnlyReason": null,
+        "ready": false
+      },
+      "kind": "speedCadence",
+      "signal": "poor"
+    }
+  ],
+  "priorities": [
+    {
+      "metric": "power",
+      "deviceIds": ["ble:11:22:33:44:55:66", "ble:aa:bb:cc:dd:ee:ff"]
+    },
+    {
+      "metric": "cadence",
+      "deviceIds": ["ble:33:44:55:66:77:88", "ble:aa:bb:cc:dd:ee:ff"]
+    },
+    {
+      "metric": "heartRate",
+      "deviceIds": ["ble:22:33:44:55:66:77"]
+    },
+    {
+      "metric": "speed",
+      "deviceIds": ["ble:33:44:55:66:77:88"]
+    }
+  ],
+  "resolved": [
+    {
+      "metric": "power",
+      "deviceId": "ble:11:22:33:44:55:66",
+      "deviceName": "Assioma Duo"
+    },
+    {
+      "metric": "cadence",
+      "deviceId": "ble:aa:bb:cc:dd:ee:ff",
+      "deviceName": "Wahoo Kickr"
+    },
+    {
+      "metric": "heartRate",
+      "deviceId": null,
+      "deviceName": null
+    },
+    {
+      "metric": "speed",
+      "deviceId": null,
+      "deviceName": null
+    }
+  ]
+}

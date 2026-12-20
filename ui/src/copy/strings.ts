@@ -1187,11 +1187,120 @@ export const strings = {
         cancel: "Cancel"
       }
     },
-    // The Devices route (UI-32 route scaffolding; UI-34 fills L08 Devices and
-    // `DSN-01 · Devices — roles and states`). The wide LaptopShell header and
-    // the compact ScreenHeaderPhone both read the frame's title.
+    // The L08 Devices screen (UI-34, BLE plan order 12; DEV-01, DEV-02,
+    // DEV-04, DEV-05, DEV-11): the wide device table plus the
+    // `DSN-01 · Devices — roles and states` detail panel, the role sheet, the
+    // per-metric source priority selection and the Forget confirmation. The
+    // fallback strings (empty state, error title, Forget body, panel
+    // breakdown) are the copy this card composes where the frozen record has
+    // no visible text; the frozen words (`Add device`, `Change role`,
+    // `Save role`, `Forget`, `Read-only · FTMS without Control Point`,
+    // `ERG regulates on … · … records only`, `present` / `missing`, `Good` /
+    // `Fair` / `Poor` / `Unknown`, `CONTROL` / `READ-ONLY` / `PRIORITY n`)
+    // are kept verbatim.
     devices: {
-      title: "Devices"
+      title: "Devices",
+      addDevice: "Add device",
+      tableLabel: "Paired devices",
+      columns: {
+        category: "Category",
+        device: "Device",
+        connection: "Connection",
+        signal: "Signal",
+        priority: "Priority"
+      },
+      // The DEV-04 role words the device row's second line and the Change
+      // role sheet render; `control` reads `Control` on this surface (the
+      // pre-ride check's device row names it `Trainer`, a different column).
+      role: {
+        control: "Control",
+        power: "Power",
+        cadence: "Cadence",
+        heartRate: "Heart rate",
+        speed: "Speed"
+      },
+      // S5: the screen copy `Read-only · …` is the catalogue's; the core's
+      // protocol phrase (`FTMS Control Point missing`) stays the reason line
+      // of the detail panel.
+      readOnly: "Read-only · FTMS without Control Point",
+      ergDisabled: "ERG disabled",
+      priority: {
+        control: "CONTROL",
+        readOnly: "READ-ONLY",
+        prefix: "PRIORITY",
+        none: "—"
+      },
+      // A-BLE-3: the signal word beside the three bars, never a number.
+      signal: {
+        good: "Good",
+        fair: "Fair",
+        poor: "Poor",
+        unknown: "Unknown"
+      },
+      // The DEV-04 sentence assembled from `devices` (control role) and
+      // `resolved` (power source).
+      regulation: {
+        prefix: "ERG regulates on",
+        separator: " · ",
+        recordsOnly: "records only"
+      },
+      empty: {
+        title: "No devices yet",
+        body: "Paired devices appear here."
+      },
+      error: {
+        title: "Could not load the devices",
+        retry: "Retry"
+      },
+      // The `DSN-01 · Devices — roles and states` detail panel.
+      panel: {
+        label: "Device details",
+        characteristics: "FTMS characteristics",
+        characteristic: {
+          feature: "Feature · 0x2ACC",
+          indoorBikeData: "Indoor Bike Data · 0x2AD2",
+          controlPoint: "Control Point · 0x2AD9",
+          targetPower: "Power Target Setting",
+          targetResistance: "Resistance Target Setting",
+          simulation: "Indoor Bike Simulation"
+        },
+        verdict: {
+          present: "present",
+          missing: "missing"
+        },
+        erg: "ERG · resistance",
+        ergState: {
+          disabled: "Disabled",
+          enabled: "Enabled"
+        },
+        ergBody: "Target writes cannot be accepted on this trainer. Recording is unaffected.",
+        recording: "Recording",
+        stillRecorded: "still recorded",
+        joinPlus: " + ",
+        joinDot: " · ",
+        sourcePriority: "Source priority",
+        setAsSource: "Set as measurement source",
+        changeRole: "Change role",
+        forget: "Forget"
+      },
+      // `sheet / Change role — laptop`: title, the one-line device caption
+      // (`Assioma Duo · currently Power`) and the actions.
+      roleSheet: {
+        title: "Change role",
+        separator: " · ",
+        currently: "currently",
+        roleLabel: "Role",
+        save: "Save role",
+        cancel: "Cancel"
+      },
+      // `dialog / Forget device — laptop`: title, the one line of consequence
+      // and the consequence-carrying confirm (never `OK`).
+      forgetDialog: {
+        title: "Forget device?",
+        bodySuffix: "is removed from this device and reconnects only after pairing again.",
+        primary: "Forget device",
+        cancel: "Cancel"
+      }
     }
   }
 } as const;

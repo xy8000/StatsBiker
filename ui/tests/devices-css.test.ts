@@ -1,0 +1,126 @@
+// Stylesheet contract for the wide L08 Devices screen (UI-34): no colour
+// literal, every var(--…) resolves in the code token set, no width media
+// query (NFR-63: the breakpoints live only in theme/base.css), no physical
+// width property, no font-size literal, no local custom property — plus the
+// measured `L08 Devices` column plan (capped fill 260/300/auto/220/72), the
+// DSN-01 two-column composition (table | 320 px panel) and the 44 px target
+// floor on every wide control.
+//
+// Tests under ui/tests/ live outside src/, so the token lint does not scan
+// this file (fixtures rule of the plan §2.4).
+
+import { describe, expect, it } from "vitest";
+import { colourLiterals, readCss, stripComments, unresolvedVars } from "./css-contract";
+
+const PATH = "src/screens/Devices.css";
+
+function css(): string {
+  return stripComments(readCss(PATH));
+}
+
+describe("Devices screen stylesheet (UI-34)", () => {
+  it("carries no colour literal and every var() resolves", () => {
+    const source = css();
+    expect(colourLiterals(source)).toEqual([]);
+    expect(unresolvedVars(source)).toEqual([]);
+  });
+
+  it("has no width media query, no physical width property and no font-size literal", () => {
+    const source = css();
+    expect(source).not.toMatch(/@media/);
+    expect(source).not.toMatch(/(?:^|[;{\s])(?:width|min-width|max-width)\s*:/);
+    for (const match of source.matchAll(/font-size\s*:\s*([^;]+)/g)) {
+      expect(match[1], "font-size").toContain("var(--type-");
+    }
+  });
+
+  it("defines no local custom properties and honours [hidden] explicitly", () => {
+    const source = css();
+    expect(source).not.toMatch(/(?:^|[;{\s])--[a-z0-9-]+\s*:/);
+    expect(source).toContain(".sb-screen-devices [hidden]");
+    expect(source).toMatch(/display\s*:\s*none/);
+  });
+
+  it("keeps the compact placeholder skeleton and the wide 1152 content column", () => {
+    const source = css();
+    expect(source).toMatch(
+      /\.sb-screen-devices__header\s*\{[^}]*padding-inline:\s*var\(--grid-margin\)/
+    );
+    expect(source).toMatch(
+      /\.sb-screen-devices__body\s*\{[^}]*padding-inline:\s*var\(--grid-margin\)/
+    );
+    expect(source).toContain('.sb-screen-devices[data-layout="wide"] {');
+    expect(source).toContain("min-block-size: 0");
+    expect(source).toContain("max-inline-size: 1152px");
+  });
+
+  it("carries the measured capped-fill column plan (260 / 300 / auto / 220 / 72)", () => {
+    const source = css();
+    expect(source).toMatch(
+      /\.sb-screen-devices__cell\[data-column="category"\]\s*\{[^}]*flex:\s*1 1 0;[^}]*max-inline-size:\s*260px;/
+    );
+    expect(source).toMatch(
+      /\.sb-screen-devices__cell\[data-column="device"\]\s*\{[^}]*flex:\s*1 1 0;[^}]*max-inline-size:\s*300px;/
+    );
+    expect(source).toMatch(
+      /\.sb-screen-devices__cell\[data-column="connection"\]\s*\{[^}]*flex:\s*1 1 0;/
+    );
+    expect(source).toMatch(
+      /\.sb-screen-devices__cell\[data-column="signal"\]\s*\{[^}]*flex:\s*0 0 220px;/
+    );
+    expect(source).toMatch(
+      /\.sb-screen-devices__cell\[data-column="priority"\]\s*\{[^}]*flex:\s*0 0 72px;/
+    );
+    // The header cells share the same rule so every column edge lines up.
+    expect(source).toMatch(
+      /\.sb-screen-devices__header-cell\[data-column="category"\],\s*\.sb-screen-devices__cell\[data-column="category"\]\s*\{/
+    );
+    // The drawn 40 px header band and 56 px rows (L12 table rhythm).
+    expect(source).toMatch(/\.sb-screen-devices__header-row\s*\{[^}]*block-size:\s*40px;/);
+    expect(source).toMatch(/\.sb-screen-devices__row\s*\{[^}]*min-block-size:\s*56px;/);
+    expect(source).toContain("background-color: var(--color-bg-subtle)");
+  });
+
+  it("draws the DSN-01 detail panel beside the table and the tone / signal tokens", () => {
+    const source = css();
+    expect(source).toMatch(
+      /\.sb-screen-devices__layout\[data-detail="true"\]\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\) 320px;/
+    );
+    expect(source).toMatch(
+      /\.sb-screen-devices__panel\s*\{[^}]*border-inline-start:\s*1px solid var\(--color-border-subtle\)/
+    );
+    expect(source).toContain(
+      '.sb-screen-devices__connection-cell[data-tone="success"] .sb-screen-devices__connection-dot'
+    );
+    expect(source).toContain(
+      '.sb-screen-devices__connection-cell[data-tone="warning"] .sb-screen-devices__connection-dot'
+    );
+    expect(source).toContain(
+      '.sb-screen-devices__connection-cell[data-tone="danger"] .sb-screen-devices__connection-dot'
+    );
+    expect(source).toMatch(
+      /\.sb-screen-devices__signal-bar\[data-lit="true"\]\s*\{[^}]*background-color:\s*var\(--color-status-success\)/
+    );
+    expect(source).toMatch(
+      /\.sb-screen-devices__characteristic\[data-verdict="missing"\]\s+\.sb-screen-devices__characteristic-verdict\s*\{[^}]*color:\s*var\(--color-status-danger\)/
+    );
+  });
+
+  it("keeps the no-highlight-at-rest rule and the sheet / panel action floor", () => {
+    const source = css();
+    expect(source).toMatch(
+      /\.sb-screen-devices__row:hover,\s*\.sb-screen-devices__row:focus-visible\s*\{[^}]*background-color:\s*var\(--color-bg-subtle\)/
+    );
+    expect(source).toContain('.sb-screen-devices__row[data-selected="true"] .sb-screen-devices__cell');
+    expect(source).toContain("var(--color-accent-brand)");
+    expect(source).toMatch(
+      /\.sb-screen-devices__toolbar > \.sb-screen-devices__add\s*\{[^}]*inline-size:\s*160px;[^}]*min-block-size:\s*var\(--density-target-min\)/
+    );
+    expect(source).toMatch(
+      /\.sb-screen-devices__role-option\s*\{[^}]*min-block-size:\s*var\(--density-target-min\)/
+    );
+    expect(source).toContain(".sb-screen-devices__role-sheet {");
+    expect(source).toContain("max-inline-size: 406px");
+    expect(source).toContain(".sb-screen-devices__role-option[data-selected=\"true\"]");
+  });
+});

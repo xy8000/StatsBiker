@@ -21,6 +21,8 @@ import connectionLogPreviewFixture from "../../tests/fixtures/connection-log-pre
 import deleteExpiredRidesFixture from "../../tests/fixtures/delete-expired-rides.json";
 import deleteRideFixture from "../../tests/fixtures/delete-ride.json";
 import devicesStateFixture from "../../tests/fixtures/devices-state.json";
+import devicesEmptyFixture from "../../tests/fixtures/devices-empty.json";
+import devicesFaultFixture from "../../tests/fixtures/devices-fault.json";
 import duplicateCandidatesFixture from "../../tests/fixtures/duplicate-candidates.json";
 import estimateMaxHrFixture from "../../tests/fixtures/estimate-max-hr.json";
 import exportPreviewFixture from "../../tests/fixtures/export-preview.json";
@@ -71,7 +73,9 @@ export const FIXTURE_SETS = [
   "pair-empty",
   "pair-failed",
   "pair-no-ble",
-  "pair-scanning"
+  "pair-scanning",
+  "devices-empty",
+  "devices-fault"
 ] as const;
 
 export type FixtureSetName = (typeof FIXTURE_SETS)[number];
@@ -230,7 +234,17 @@ const FIXTURES: Record<FixtureSetName, Readonly<Record<string, unknown>>> = {
   "pair-empty": { ...fixtureSet(sessionStateFixture), scan_devices: scanResultEmptyFixture },
   "pair-failed": fixtureSet(sessionStateFixture),
   "pair-no-ble": { ...fixtureSet(sessionStateFixture), capabilities: capabilitiesNoBleFixture },
-  "pair-scanning": fixtureSet(sessionStateFixture)
+  "pair-scanning": fixtureSet(sessionStateFixture),
+  // The L08 Devices states (UI-34, BLE plan order 12): `devices-empty`
+  // answers an empty `devices_state` (the EmptyState), `devices-fault` a
+  // read-only trainer (Control Point missing), a power meter, a heart-rate
+  // strap and a speed-and-cadence sensor with both signal and state variants
+  // (the detail panel's `present`/`missing` verdicts and the Disabled ERG
+  // state). The `devices_state` answer is the set's own fixture; the other
+  // device commands keep their static answers (the harness does not advance
+  // state — DOM tests install their own transport for that).
+  "devices-empty": { ...fixtureSet(sessionStateFixture), devices_state: devicesEmptyFixture },
+  "devices-fault": { ...fixtureSet(sessionStateFixture), devices_state: devicesFaultFixture }
 };
 
 export function isFixtureSetName(value: string): value is FixtureSetName {

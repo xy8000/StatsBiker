@@ -3426,3 +3426,89 @@ header, one `BottomBarTwoAction` / actions row, the same surface cards
 `DeviceRow` / `EmptyState` / `DialogForm` components; screenshots beside
 Home (390) and Settings (1440) were checked before the PR.
 
+## Devices (UI-34, BLE plan order 12)
+
+The wide L08 (`sb-screen-devices`) replaces the UI-32 placeholder body inside
+the `LaptopShell` (UI-32 already routed `devices`, the rail item and the
+`devices_state` / `set_device_role` / `set_source_priority` / `forget_device`
+wrappers). Design source is the frozen record — `dsn-01-cap01-cap02-states.md`
+(`DSN-01 · Devices — roles and states`), `laptop-screens.md` §L08,
+`responsive.md` §`L08 Devices`, the L12 History table rhythm and the UI-09
+Choose-Workout detail panel idiom. The screen computes nothing (ADR-0006):
+every word comes out of the `DevicesDto` answer and every mutation is a
+command followed by a `devices_state()` re-read.
+
+| Piece | Where | What it is |
+|---|---|---|
+| Screen | `src/screens/Devices.ts` + `Devices.css` | `ScreenDevices` (`sb-screen-devices`); wide composition at ≥ 1200 px (`data-layout="wide"` from the shell), compact keeps the UI-32 placeholder body (gap S1) |
+| Header / toolbar | `LaptopShell` + `ScreenHeader` | title `Devices` from the shell; the screen body carries the toolbar row with the `Add device` primary (`ButtonPrimary`, 160 px, 44 px floor, opens the `pair` route) |
+| Table | `.sb-screen-devices__table` | five columns `CATEGORY / DEVICE / CONNECTION / SIGNAL / PRIORITY`, measured plan 260 / 300 / 300 / 220 / 72 at the 1152 table (capped fill: extra width goes to CONNECTION, 1200 narrows the three text columns together), 40 px header band over `bg.subtle`, 56 px rows, one row per `DevicesDto.devices` |
+| Row | native `<button>` + five cells | `Category` = `kind` word (`Trainer` / `Power` / `Heart rate` / `Speed and cadence`), `Device` = name over the role word, `Connection` = state word + dot at the `kind`/`control` tone (`Ready` success, `Not ready` warning, `Disconnected`/`Error` danger), `Signal` = three bars + `Good` / `Fair` / `Poor` / `Unknown` (never a number, `signal_word` thresholds), `Priority` = `CONTROL` / `READ-ONLY` / `PRIORITY n`; a read-only line labels `Read-only · FTMS without Control Point` and `ERG disabled` |
+| Detail panel | `.sb-screen-devices__panel` (320 px beside the table) | `DSN-01 · Devices — roles and states`: title, `<kind> · <role>` meta, `FTMS CHARACTERISTICS` with the six entries and `present` / `missing` verdicts from `missingCharacteristics`, `ERG · RESISTANCE` (`Enabled` / `Disabled` + `readOnlyReason` + the reason body), `RECORDING` line (`Power + Cadence · still recorded`), `SOURCE PRIORITY` per measurable metric (`rank n`, resolved source, `Set as measurement source` → `set_source_priority(metric, [id, …rest])`), footer `Change role` + `Forget` |
+| Regulation line | `.sb-screen-devices__regulation` | `ERG regulates on <control device> · <power source> records only` assembled from `devices` + `resolved` (DEV-04); rendered only when a control device exists |
+| Change role sheet | `DialogShell` + `DialogForm` (406 px) | `Change role` / `<name> · currently <role>` / `ROLE` radio list of the roles the device's capability flags support (`power`, `cadence`, `heartRate`, `speed`; pairs hold two), `Save role` disabled until a different role is chosen; Cancel / close / scrim / Escape close without sending; `set_device_role(deviceId, role)` on confirm |
+| Forget dialog | `DialogDanger` in a `DialogShell` | `Forget device?` / `<name> is removed from this device and reconnects only after pairing again.` / Cancel + `Forget device`; `forget_device(deviceId)` only on confirm; Cancel sends nothing |
+| Empty / error | `EmptyState` | `devices-empty`: `No devices yet` / `Paired devices appear here.` with `Add device` still in the toolbar; a failed read is the `EmptyState` error with `Retry` |
+| Fixture sets | `src/fixtures/transport.ts` | `devices-empty` (`tests/fixtures/devices-empty.json`) and `devices-fault` (`tests/fixtures/devices-fault.json`: read-only Kickr, Assioma power meter, HR strap, speed-and-cadence sensor with `good`/`fair`/`unknown`/`poor`) |
+
+Recorded decisions / conflicts (frozen record vs. the DTOs, the gaps of the
+plan §6 and the v0.1.6 style):
+
+- **S1 — no compact Devices surface**: below 1200 px the route keeps the UI-32
+  placeholder body; the frozen record has no phone composition for L08 and
+  the card leaves that to the operator.
+- **S4 — two verdict words only**: the characteristic list renders
+  `present` / `missing` from `missingCharacteristics`; the three-value
+  `advertised` / `read` / `missing` wording of the DSN-01 frame has no DTO
+  backing in the port.
+- **S5 — read-only copy**: the row uses the catalogue's
+  `Read-only · FTMS without Control Point`; the core's protocol phrase
+  (`FTMS Control Point missing`) is the panel's reason line, not the row.
+- **S7 — two-trainer / fallback rows**: the regulation line names the one
+  control device and the power source; the `second trainer` / `fallback`
+  states of the design frame stay open.
+- Signal words are sentence case in the UI (`Good` / `Fair` / `Poor` /
+  `Unknown`) although the DTO carries the lowercase wire words
+  (`good`/`fair`/`poor`/`unknown`); headers and priority cells are uppercased
+  by CSS (`text-transform`), the catalogue keeps the readable casing.
+- Priority editing is the drawn selection (`Set as measurement source` moves
+  the device to the front of the metric's order) — there is no drag handling
+  and no `set_source_priority` payload beyond `{ metric, order }`.
+- The `Change role` sheet lists every role the device's capability flags
+  support except `control` when the device already holds it; the core
+  (`DeviceRegistry::assign_role`) remains the gate for every refusal and its
+  reason lands inline in the sheet.
+- The `Add device` primary sits in the screen's toolbar row (wide `Add
+  device` is the `pair` route inside the LaptopShell, UI-33's decision), not
+  in the header bar.
+- Recorded `follow-up:` items: `DeviceRowDto` carries no transport list,
+  battery level, last-sample time or firmware line (the panel shows the
+  roles/states the DTO has); no `roleOptions` field — the sheet derives the
+  options from the capability flags; the table has no sort/filter because
+  the DTO carries two-to-four rows in registry order.
+
+Tests: `src/screens/Devices.test.ts` (wide/compact composition, five columns
+and cell words, signal bars, priority cell, panel characteristics and
+missing verdicts, ERG enabled/disabled + reason, recording line, regulation
+line, source priority rows and order payload, role sheet options/draft/busy/
+refusal/Save/Cancel/scrim/Escape/close, forget dialog confirm/cancel, empty
+state, error + retry, stale answers and stale rejections for every command,
+`Array.isArray` fallbacks, `deviceMetrics`, unknown actions, Escape stack),
+`src/fixtures/transport.test.ts` (the two new fixture sets),
+`tests/devices-css.test.ts` (token/var contract, no media query, column plan,
+44 px floor, no-at-rest-highlight), `e2e/devices.spec.ts` (wide gate at
+1200 / 1280 / 1440 / 1920 and the forced 1024 wide query — measured column
+widths `260 / 300 / 300 / 220 / 72` and 56 px rows, detail panel 320 px
+beside an 808 px table, `devices-fault` read-only row and verdicts,
+`devices-empty` + `Add device` → pair → back, role sheet, forget dialog,
+priority press, the compact placeholder at 390).
+
+Visual review (built `dist/`, 1440×900 beside Settings and History, plus
+1280 and 1920): header title 24/600 in all three screens; the L08 header
+band is 40 px and the rows 56 px like L12 History; content capped at 1152 px
+and centred (264 px inset at 1440, 268 px at 1280, 504 px at 1920 — same cap
+as History); `scrollWidth === innerWidth` at every width; the detail panel
+is the 320 px surface card beside the table (`808 + 24 + 320 = 1152`) and
+uses the Choose-Workout detail-panel geometry (`bg.surface`,
+`border.surface`, `radius.md`).
+
