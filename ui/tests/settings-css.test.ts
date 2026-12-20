@@ -136,6 +136,19 @@ describe("settings screen stylesheet (UI-30, UI-31, v0.1.6)", () => {
     expect(readCss("src/components/HrZoneRow.css")).not.toContain("--zone-");
   });
 
+  it(`${PATH} keeps both zone lists at a fixed 44 px row pitch — no row grows with the card`, () => {
+    // Operator report 2026-12-20: Power zones (7 rows) and Heart-rate zones
+    // (5 rows) are an equal-height card pair, but the rows keep the same 44 px
+    // pitch — the spare card height stays below the shorter list.
+    expect(css).not.toMatch(/\.sb-screen-settings__power-list\s*\{[^}]*grid-auto-rows:\s*minmax/);
+    expect(css).toMatch(/\.sb-screen-settings__power-list\s*\{[^}]*grid-auto-rows:\s*44px/);
+    expect(css).toMatch(/\.sb-screen-settings__power-list\s*\{[^}]*flex:\s*0 0 auto/);
+    expect(css).toMatch(/\.sb-screen-settings__zone-list\s*\{[^}]*flex:\s*0 0 auto/);
+    expect(css).toMatch(/\.sb-screen-settings__zone-item\s*\{[^}]*flex:\s*0 0 auto/);
+    expect(css).toMatch(/\.sb-screen-settings__zone-item\s*\{[^}]*min-block-size:\s*44px/);
+    expect(css).not.toMatch(/\.sb-screen-settings__zone-item\s*\{[^}]*flex:\s*1 1 0/);
+  });
+
   it(`${PATH} closes the screen with the version footer`, () => {
     expect(css).toContain(".sb-screen-settings__footer");
     expect(css).toMatch(/\.sb-screen-settings__footer\s*\{[^}]*margin-block-start:\s*auto/);

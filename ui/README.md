@@ -3236,3 +3236,34 @@ eingeklappt (64 px) und blendet die Namenszeile laut NavRail-Vertrag aus; die
 Shell ist dort genauso fensterhoch. Nebenbeobachtung (nicht Teil dieses Fixes,
 kein Fehler): im Browser-Harness (nicht in Playwright) nimmt die klassische
 Scrollbar der Inhaltsspalte 15 px Breite — die Spalten sind fluide.
+
+## Bugfix v0.1.8: Settings-Zonen — gleicher Zeilenabstand Power/HR, nicht auseinanderziehen
+
+Operator report 2026-12-20 (voice message, 04:23, v0.1.8): *„Weiterhin in den
+Settings: die Power Zones und die Herz-[Rate-]Zones [sollen] passen, bitte
+liste die Zonen mit gleichem Abstand, das heißt bei den Herz-Zonen sind es
+weniger Zonen. Pass aber trotzdem auf, dass sich die Zonen nicht
+auseinanderziehen.“*
+
+Gemessen (1440 x 900, `?route=settings&fixture=default`, Max HR gemessen 185,
+HR-Zonen-Liste sichtbar): Die Herz-Zonen-Karte ist mit der Power-Zonen-Karte im
+`align-items: stretch`-Paar gleich hoch (400 px). `.sb-screen-settings__zone-list
+{ flex: 1 1 auto }` und `.sb-screen-settings__zone-item { flex: 1 1 0 }` ließen
+die fünf HR-Zeilen die volle Kartenhöhe teilen: 67,6 px pro Zeile (Liste 338 px)
+statt 44 px wie die sieben Power-Zeilen. Die Power-Liste hatte dasselbe Problem
+im Ansatz (`grid-auto-rows: minmax(44px, 1fr)` + `flex: 1 1 auto`): sie wuchs
+mit, sobald die Karte höher war als ihr Inhalt.
+
+| Piece | Change |
+|---|---|
+| `ui/src/screens/Settings.css` | `.sb-screen-settings__power-list { grid-auto-rows: 44px; flex: 0 0 auto }` (feste 44-px-Tracks statt `minmax(44px, 1fr)`), `.sb-screen-settings__zone-list { flex: 0 0 auto }`, `.sb-screen-settings__zone-item { flex: 0 0 auto; min-block-size: 44px }`. Der Karten-Slot (`flex: 1 1 auto`) und die gleich hohe Kartenpaarung bleiben; der freie Platz der kürzeren HR-Liste steht unter der Liste in der Karte (Wert nach dem Fix: HR-Liste 220 px = 5 x 44, 135 px Freiheit unter der Liste), nicht zwischen den Zeilen. |
+| `ui/tests/settings-css.test.ts` | Stylesheet-Vertrag: feste 44-px-Tracks (`grid-auto-rows: 44px`), kein `minmax(...)`/`1fr`, kein `flex: 1 1 0`/`1 1 auto` auf Zone-Liste und Zone-Item. |
+| `ui/e2e/settings.spec.ts` | Der weite Zonen-Test prüft statt „Listen füllen die Karten“ jetzt: alle 7 Power- und 5 HR-Zeilen 44…45 px, Listen 7 x 44 / 5 x 44, Kartenpaar gleich hoch, Freiheit unter der HR-Liste > 24 px. Neuer Test `the zone rows keep one 44 px pitch with Max HR set — wide 1440 and compact 390` misst die Zeilenhöhen bei 1440 und 390 mit gesetztem Max HR (185, fünf HR-Bänder) plus NFR-63-Layout-Gate. |
+
+Recorded conflicts: keine — die kompakte Phone-Ansicht war nie gestreckt
+(HR-Zeilen dort schon 44 px, Kartenhöhe 282 px) und bleibt unverändert; die
+Wide-Kartenpaarung bleibt gleich hoch (Entscheidung 2026-12-20: „gleiche Höhe,
+kein Freiraum“ bezog sich auf die Grid-Zeilen, nicht auf die Zeilen der Liste).
+Der alte Assert `zonesCard.bottom - zonesLastRow.bottom <= 24` (Listen füllen
+die Karte) war die Beschreibung des Fehlers und wurde durch die neuen
+Zeilenmaße ersetzt.

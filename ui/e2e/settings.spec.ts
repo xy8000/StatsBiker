@@ -20,7 +20,9 @@
 //   - wide at 1440 px: each grid row carries its own height (grid-auto-rows:
 //     auto / align-items: stretch), FTP and Max HR sit side by side, the
 //     zones row pairs `Power zones` (left) with `Heart-rate zones` (right) at
-//     one shared height with their band lists stretched to fill it;
+//     one shared height; every row of both lists stays 44 px (the spare card
+//     height sits below the shorter five-band list, never between its rows —
+//     operator report 2026-12-20);
 //   - the FTP dialog: the shared four-button stepper (`<sb-ftp-stepper>`,
 //     −5 / −1 / +1 / +5 around the number field, full card width), inline
 //     validation, Save through save_settings re-rendering the card, Cancel /
@@ -535,30 +537,104 @@ test("the wide Settings: the zones row pairs Power zones | Heart-rate zones of e
   // The power zones stay the seven rows with the stored FTP's watt ranges.
   await expect(page.locator(".sb-screen-settings__power-row")).toHaveCount(7);
   await expect(page.locator(".sb-screen-settings__power-watts").first()).toHaveText("< 126 W");
-  // Both zone cards keep one height and the lists fill their cards (no free
-  // space under the shorter band list).
+  // Both zone cards keep one height, but every row keeps the 44 px pitch of
+  // the master: the spare height of the equal-height pair sits below the
+  // shorter five-band HR list, never between its rows (operator report
+  // 2026-12-20).
   const filled = await page.evaluate(() => {
     const pick = (selector: string): DOMRect => {
       const element = document.querySelector(selector);
       if (element === null) throw new Error(`missing ${selector}`);
       return element.getBoundingClientRect();
     };
+    const rows = (selector: string): DOMRect[] =>
+      [...document.querySelectorAll(selector)].map((element) => element.getBoundingClientRect());
     return {
       powerCard: pick(".sb-screen-settings__power-zones"),
-      powerLastRow: pick(".sb-screen-settings__power-row:last-child"),
+      powerList: pick(".sb-screen-settings__power-list"),
+      powerRows: rows(".sb-screen-settings__power-row"),
       sweetSpot: pick(".sb-screen-settings__sweet-spot"),
       zonesCard: pick(".sb-screen-settings__zones"),
-      zonesLastRow: pick(".sb-screen-settings__zones-host li:last-child")
+      zoneList: pick(".sb-screen-settings__zone-list"),
+      zoneRows: rows(".sb-screen-settings__zone-item")
     };
   });
   expect(Math.abs(filled.powerCard.height - filled.zonesCard.height)).toBeLessThanOrEqual(1);
   expect(filled.sweetSpot.bottom).toBeLessThanOrEqual(filled.powerCard.bottom);
-  expect(filled.zonesCard.bottom - filled.zonesLastRow.bottom).toBeLessThanOrEqual(24);
   expect(filled.powerCard.bottom - filled.sweetSpot.bottom).toBeLessThanOrEqual(24);
-  expect(filled.powerLastRow.top).toBeGreaterThan(filled.powerCard.top);
+  expect(filled.powerRows).toHaveLength(7);
+  expect(filled.zoneRows).toHaveLength(5);
+  for (const row of [...filled.powerRows, ...filled.zoneRows]) {
+    expect(row.height).toBeGreaterThanOrEqual(44);
+    expect(row.height).toBeLessThanOrEqual(45);
+  }
+  // 7 x 44 px and 5 x 44 px lists; the spare card height stays below the list.
+  expect(Math.abs(filled.powerList.height - 7 * 44)).toBeLessThanOrEqual(1);
+  expect(Math.abs(filled.zoneList.height - 5 * 44)).toBeLessThanOrEqual(1);
+  expect(filled.zonesCard.bottom - filled.zoneList.bottom).toBeGreaterThan(24);
 
   const violations = await collectLayoutViolations(page);
   expect(violations, formatViolations("Settings wide at 1440", violations)).toEqual([]);
+});
+
+test("the zone rows keep one 44 px pitch with Max HR set — wide 1440 and compact 390", async ({
+  page
+}) => {
+  for (const width of [390, 1440] as const) {
+    await openSettings(page, width);
+    await page.locator(".sb-screen-settings__max-hr sb-button-secondary").click();
+    const form = dialogForm(page, "sb-screen-settings__max-hr-shell");
+    await form.locator(".sb-screen-settings__measured input").fill("185");
+    await form.locator(".sb-dialog-form__actions sb-button-primary").click();
+    await expect(page.locator("sb-dialog-shell")).toHaveCount(0);
+    await expect(page.locator("sb-hr-zone-row")).toHaveCount(5);
+
+    const boxes = await page.evaluate(() => {
+      const pick = (selector: string): DOMRect => {
+        const element = document.querySelector(selector);
+        if (element === null) throw new Error(`missing ${selector}`);
+        return element.getBoundingClientRect();
+      };
+      const rows = (selector: string): DOMRect[] =>
+        [...document.querySelectorAll(selector)].map((element) =>
+          element.getBoundingClientRect()
+        );
+      return {
+        powerRows: rows(".sb-screen-settings__power-row"),
+        hrRows: rows(".sb-screen-settings__zone-item"),
+        powerList: pick(".sb-screen-settings__power-list"),
+        zoneList: pick(".sb-screen-settings__zone-list"),
+        powerCard: pick(".sb-screen-settings__power-zones"),
+        zonesCard: pick(".sb-screen-settings__zones")
+      };
+    });
+    expect(boxes.powerRows).toHaveLength(7);
+    expect(boxes.hrRows).toHaveLength(5);
+    const heights = [...boxes.powerRows, ...boxes.hrRows].map((row) => row.height);
+    for (const height of heights) {
+      expect(height, `row height at ${width} px`).toBeGreaterThanOrEqual(44);
+      expect(height, `row height at ${width} px`).toBeLessThanOrEqual(45);
+    }
+    expect(Math.max(...heights) - Math.min(...heights)).toBeLessThanOrEqual(1);
+    // The lists end after 7 x 44 px and 5 x 44 px — no row is stretched.
+    expect(Math.abs(boxes.powerList.height - 7 * 44)).toBeLessThanOrEqual(1);
+    expect(Math.abs(boxes.zoneList.height - 5 * 44)).toBeLessThanOrEqual(1);
+    const lastHr = boxes.hrRows[boxes.hrRows.length - 1]!;
+    expect(boxes.zoneList.bottom - lastHr.bottom).toBeLessThanOrEqual(1);
+    expect(boxes.powerList.top).toBeLessThan(boxes.powerRows[0]!.bottom);
+    if (width === 1440) {
+      // The pair stays equal height; the spare height sits below the shorter
+      // HR list, never between its rows.
+      expect(Math.abs(boxes.powerCard.height - boxes.zonesCard.height)).toBeLessThanOrEqual(1);
+      expect(boxes.zonesCard.bottom - boxes.zoneList.bottom).toBeGreaterThan(24);
+    }
+
+    const violations = await collectLayoutViolations(page);
+    expect(
+      violations,
+      formatViolations(`Settings zones with Max HR at ${width}`, violations)
+    ).toEqual([]);
+  }
 });
 
 for (const width of WIDE_WIDTHS) {

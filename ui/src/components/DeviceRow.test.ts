@@ -66,6 +66,15 @@ describe("DeviceRow rendering", () => {
     expect(el.getAttribute("data-tone")).toBe("brand");
   });
 
+  it("exposes the rendered strings through its display getters", async () => {
+    const el = create(deviceRowFixture);
+    await flush();
+
+    expect(el.displayName).toBe(deviceRowFixture.name);
+    expect(el.displayMeta).toBe(deviceRowFixture.meta);
+    expect(el.displayState).toBe(deviceRowFixture.state);
+  });
+
   it("reflects props into attributes and attributes back into props", async () => {
     const el = create(deviceRowFixture);
     await flush();
