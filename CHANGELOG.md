@@ -8,6 +8,38 @@ footer also name.
 
 <!-- Entries are prepended below this line by the release workflow. -->
 
+## v0.1.8 — 2026-12-20
+
+### Features
+
+- **free-ride**: live watt graph, ERG target and shared controls (`119b857`)
+- **free-ride**: switch to ERG and set a manual watt target (`18f7bbb`)
+- **settings**: ANA-11 power zones and Sweet Spot band in the athlete-settings DTO (`551303d`)
+- **settings**: athlete name option and NavRail athlete line (operator request 2026-12-20) (`5c5c847`)
+- **ble**: RC-09 — the connection-log export sb-ipc contract (`d4b0fcc`)
+- **devices**: RC-08 — the device and pairing sb-ipc contract (`953d060`)
+- **ble**: BE-47 — the host capability probe: BLE available on this device (`ad7fdc9`)
+
+### Fixes
+
+- **ui**: ride-start choice cards and one shared lead-in countdown (`8dbddf3`)
+- **ui**: show a refused mode switch as a hint instead of crashing (`a8751da`)
+- **settings**: power zones beside heart-rate zones and shared FTP stepper (`afe50f9`)
+- **ui**: v0.1.7 FTP range 150-400 W internal; drop bounds and effective-FTP lines (`ee108e5`)
+- **ui**: v0.1.7 profile graph — app font sizes at any width, watts only, FTP mark, interval rules (`2491b3d`)
+- **ui**: v0.1.7 workouts — no pre-select highlight, repeat stepper in the segmented-control look (`2c13e86`)
+
+### Tests
+
+- **free-ride**: exercise the shell default build and paused retry paths (`b7a4863`)
+- **free-ride**: cover the free-wrapper and record-only ERG switch lines (`351c1f3`)
+- **ui**: cover the shared FTP stepper bounds and dialog guards (`442ede8`)
+- **ui**: cover PreRideCheck module-update and malformed-action guards (`5f16a43`)
+- **ui**: cover the profile width resize paths; simplify fullMetrics (`5499fe8`)
+
+### Chores
+
+- **docs**: regenerate OpenProject mirror after the PLT-15 amendment (`793376c`)
 ## v0.1.7 — 2026-12-20
 
 ### Features
