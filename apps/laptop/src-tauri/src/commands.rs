@@ -27,10 +27,11 @@ use crate::service::Shell;
 pub struct AppState(pub Shell);
 
 #[tauri::command]
-pub fn capabilities() -> CapabilitiesDto {
+pub fn capabilities(state: State<'_, AppState>) -> CapabilitiesDto {
+    let host = state.0.host_capabilities();
     CapabilitiesDto {
-        ble: cfg!(feature = "ble"),
-        ant: false,
+        ble: host.ble,
+        ant: host.ant,
         platform: std::env::consts::OS.to_owned(),
     }
 }

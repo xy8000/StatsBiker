@@ -51,7 +51,9 @@ use sb_ipc::{
     history_dto, library_dto, merge_result_dto, planned_entry_dto, pre_ride_dto,
     retention_preview_dto, retention_state_dto, ride_detail_dto, session_state, summary_dto,
 };
-use sb_ports::{AthleteSettings, HistoryRange, HistorySort, PortError, RideLogPort};
+use sb_ports::{
+    AthleteSettings, HistoryRange, HistorySort, HostCapabilities, PortError, RideLogPort,
+};
 
 use crate::clock::{local_date, local_stamp};
 use crate::wire::{Runtime, wire};
@@ -516,6 +518,13 @@ impl Shell {
     fn publish(&self, snapshot: SessionStateDto) -> SessionStateDto {
         *self.published.lock().unwrap_or_else(poisoned) = snapshot.clone();
         snapshot
+    }
+
+    /// The host capability answer from the wired probe (BE-47, PLT-12),
+    /// read **per call**: nothing is cached at boot, so a probe whose answer
+    /// flips is answered flipped on the next call without rebuilding the shell.
+    pub fn host_capabilities(&self) -> HostCapabilities {
+        self.lock().runtime.probe.host_capabilities()
     }
 
     /// The latest published snapshot. Never locks the host and never calls

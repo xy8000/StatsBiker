@@ -48,6 +48,7 @@ fn runtime_in(dir: &DataDir, clock: Arc<ManualClock>, trainer: SimTrainer) -> Ru
         clock: clock_port,
         log: SqliteStore::open_in_data_dir(&dir.0).expect("the store opens in the temp dir"),
         trainer: Box::new(trainer),
+        probe: Box::new(sb_testkit::FakeProbe::default()),
         library: WorkoutLibrary::starter(),
     }
 }

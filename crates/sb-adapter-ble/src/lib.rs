@@ -569,6 +569,10 @@ mod radio;
 #[cfg(feature = "ble")]
 pub use ble::BleTrainer;
 
+mod probe;
+
+pub use probe::BleProbe;
+
 /// Test-visible radio seam types only (`fake-radio` on top of `ble`); the
 /// shell wires `BleTrainer::new` and never names one of these.
 #[cfg(feature = "fake-radio")]
@@ -581,6 +585,15 @@ pub use radio::{
 /// call, so a desktop build without Bluetooth is a labelled capability rather
 /// than a panic (PLT-12), and the shell wires it without a conditional graph.
 pub struct NoRadio;
+
+impl sb_ports::HostCapabilitiesPort for NoRadio {
+    fn host_capabilities(&self) -> sb_ports::HostCapabilities {
+        sb_ports::HostCapabilities {
+            ble: false,
+            ant: false,
+        }
+    }
+}
 
 impl sb_ports::TrainerPort for NoRadio {
     fn scan(

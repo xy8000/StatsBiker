@@ -8,6 +8,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod capabilities;
 pub mod duplicates;
 pub mod history;
 pub mod library;
@@ -32,6 +33,7 @@ use sb_ports::{
     RideDeletion, RideLogPort, RideMerge, SampleTick, TrainerPort,
 };
 
+pub use capabilities::FakeProbe;
 pub use duplicates::duplicates_port_contract;
 pub use history::history_port_contract;
 pub use library::InMemoryLibrary;
