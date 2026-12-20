@@ -27,6 +27,10 @@ use crate::{
     HrZoneTimeDto, MergeResultDto, MergeRidesDto, RetentionPolicyDto, RetentionPreviewDto,
     RetentionStateDto,
 };
+use crate::{
+    DeviceRowDto, DevicesDto, DiscoveredDeviceDto, MetricPriorityDto, ResolvedSourceDto,
+    ScanResultDto,
+};
 
 /// Header of the generated file. No timestamp: the output is deterministic so
 /// regeneration produces no diff.
@@ -97,6 +101,12 @@ pub fn typescript() -> String {
         RetentionPreviewDto::decl(&cfg),
         RetentionStateDto::decl(&cfg),
         DeleteRideResultDto::decl(&cfg),
+        DiscoveredDeviceDto::decl(&cfg),
+        ScanResultDto::decl(&cfg),
+        DeviceRowDto::decl(&cfg),
+        MetricPriorityDto::decl(&cfg),
+        ResolvedSourceDto::decl(&cfg),
+        DevicesDto::decl(&cfg),
     ];
     let mut out = String::from(HEADER);
     out.push('\n');

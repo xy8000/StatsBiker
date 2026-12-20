@@ -1,0 +1,7 @@
+{
+  "metric": "power",
+  "deviceIds": [
+    "ble:11:22:33:44:55:66",
+    "ble:aa:bb:cc:dd:ee:ff"
+  ]
+}
