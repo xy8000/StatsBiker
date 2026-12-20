@@ -77,6 +77,7 @@ describe("fixture transport", () => {
       "athlete_settings",
       "save_max_hr",
       "estimate_max_hr",
+      "save_athlete_name",
       "duplicate_candidates",
       "merge_rides",
       "retention_state",
@@ -463,13 +464,31 @@ describe("fixture transport", () => {
     expect(fresh.maxHrBpm).toBeNull();
     expect(fresh.maxHrSource).toBeNull();
     expect(fresh.hrZones).toEqual([]);
+    expect(fresh.athleteName).toBe("");
     const measured = (await transport("save_max_hr", { request: { bpm: 185 } })) as AthleteSettingsDto;
     expect(measured.maxHrBpm).toBe(185);
     expect(measured.maxHrSource).toBe("measured");
     expect(measured.hrZones).toHaveLength(5);
+    expect(measured.athleteName).toBe("");
     const estimated = (await transport("estimate_max_hr", { request: { age: 34 } })) as AthleteSettingsDto;
     expect(estimated.maxHrBpm).toBe(186);
     expect(estimated.maxHrSource).toBe("estimated");
+    const named = (await transport("save_athlete_name", {
+      request: { name: "  Ada Lovelace  " }
+    })) as AthleteSettingsDto;
+    expect(named.athleteName).toBe("Ada Lovelace");
+    // The harness remembers the stored name: every later athlete-settings
+    // answer carries it, and the empty request clears it again.
+    const reread = (await transport("athlete_settings")) as AthleteSettingsDto;
+    expect(reread.athleteName).toBe("Ada Lovelace");
+    const measuredAgain = (await transport("save_max_hr", {
+      request: { bpm: 186 }
+    })) as AthleteSettingsDto;
+    expect(measuredAgain.athleteName).toBe("Ada Lovelace");
+    const cleared = (await transport("save_athlete_name")) as AthleteSettingsDto;
+    expect(cleared.athleteName).toBe("");
+    const rereadCleared = (await transport("athlete_settings")) as AthleteSettingsDto;
+    expect(rereadCleared.athleteName).toBe("");
 
     const candidates = (await transport("duplicate_candidates")) as DuplicateCandidateDto[];
     expect(candidates).toHaveLength(1);

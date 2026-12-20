@@ -14,8 +14,8 @@ use sb_ipc::{
     AthleteSettingsDto, CapabilitiesDto, DeleteRideResultDto, DuplicateCandidateDto, ErrorDto,
     EstimateMaxHrDto, ExportFormatDto, ExportPreviewDto, ExportResultDto, HistoryDto,
     HistoryQueryDto, HomeDto, MergeResultDto, MergeRidesDto, PairedDto, PreRideDto,
-    RetentionPolicyDto, RetentionPreviewDto, RetentionStateDto, SaveMaxHrDto, SaveSettingsDto,
-    SessionStateDto, SummaryDto, WorkoutLibraryDto,
+    RetentionPolicyDto, RetentionPreviewDto, RetentionStateDto, SaveAthleteNameDto, SaveMaxHrDto,
+    SaveSettingsDto, SessionStateDto, SummaryDto, WorkoutLibraryDto,
 };
 use tauri::State;
 
@@ -290,6 +290,18 @@ pub fn estimate_max_hr(
     request: EstimateMaxHrDto,
 ) -> Result<AthleteSettingsDto, ErrorDto> {
     state.0.estimate_max_hr(&request)
+}
+
+/// Store the athlete's own display name typed on the settings screen
+/// (operator request 2026-12-20) and answer the rebuilt
+/// [`AthleteSettingsDto`]. The JS payload is `{ request: { name } }` (the
+/// `SaveAthleteNameDto` shape); the empty name clears it.
+#[tauri::command]
+pub fn save_athlete_name(
+    state: State<'_, AppState>,
+    request: SaveAthleteNameDto,
+) -> Result<AthleteSettingsDto, ErrorDto> {
+    state.0.save_athlete_name(&request)
 }
 
 /// The stored retention settings (DATA-09, RC-07, Q29 = a, BE-42; UI-31):

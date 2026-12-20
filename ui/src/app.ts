@@ -35,6 +35,7 @@ import { NAV_RAIL_ACTION } from "./components/NavRail";
 import { t, type StringKey } from "./copy/strings";
 import { createFixtureTransport } from "./fixtures/transport";
 import {
+  athleteSettings,
   capabilities,
   finishRide,
   go,
@@ -283,6 +284,10 @@ export class SbAppShell extends SbElement {
   // the Ride nav item / tab returns to that ride instead of starting a new
   // free ride.
   #rideActive = false;
+  // The athlete's own display name (operator request 2026-12-20): read once
+  // at boot from `athlete_settings` and updated when the Settings screen
+  // reports a save; the wide navigation rail shows it only while non-empty.
+  #athleteName = "";
 
   #connected = false;
   #fixtureInstalled = false;
@@ -417,6 +422,7 @@ export class SbAppShell extends SbElement {
     this.#unmountScreen();
     this.#error = null;
     this.#booted = false;
+    this.#athleteName = "";
 
     if (!isRoute(this.#route)) {
       const error: ErrorDto = { message: `unknown route: ${this.#route}`, retryable: false };
@@ -442,6 +448,17 @@ export class SbAppShell extends SbElement {
       return;
     }
 
+    if (token !== this.#bootToken || !this.#connected) return;
+    // The athlete name for the wide rail foot: a parallel read that never
+    // fails the boot — a shell without the read simply shows no name line.
+    try {
+      const settings = await athleteSettings();
+      if (token === this.#bootToken && typeof settings.athleteName === "string") {
+        this.#athleteName = settings.athleteName;
+      }
+    } catch {
+      this.#athleteName = "";
+    }
     if (token !== this.#bootToken || !this.#connected) return;
     this.#booted = true;
     this.reflectString("route", this.#route);
@@ -556,6 +573,7 @@ export class SbAppShell extends SbElement {
         subtitle: this.#wideSubtitle,
         activeNav: WIDE_NAV_BY_ROUTE[route] ?? WIDE_NAV_ITEM,
         back: WIDE_BACK_ROUTES.includes(route) || (route === "summary" && openedRide),
+        athlete: this.#athleteName,
         linkLabel: this.#wideLinkLabel,
         linkName: this.#wideLinkName || undefined,
         actionLabel: this.#wideActionLabel,
@@ -980,22 +998,41 @@ export class SbAppShell extends SbElement {
   private readonly onAction = (event: Event): void => {
     const detail = (event as CustomEvent<unknown>).detail;
     if (typeof detail !== "object" || detail === null) return;
-    const { name, route, item, controlMode, mode, delta, noticeId, rideId, mergedFrom } =
-      detail as {
-        name?: unknown;
-        route?: unknown;
-        item?: unknown;
-        controlMode?: unknown;
-        mode?: unknown;
-        delta?: unknown;
-        noticeId?: unknown;
-        rideId?: unknown;
-        mergedFrom?: unknown;
-      };
+    const {
+      name,
+      route,
+      item,
+      controlMode,
+      mode,
+      delta,
+      noticeId,
+      rideId,
+      mergedFrom,
+      athleteName
+    } = detail as {
+      name?: unknown;
+      route?: unknown;
+      item?: unknown;
+      controlMode?: unknown;
+      mode?: unknown;
+      delta?: unknown;
+      noticeId?: unknown;
+      rideId?: unknown;
+      mergedFrom?: unknown;
+      athleteName?: unknown;
+    };
     // The home banner's unfinished ride (DATA-01, BE-27): `Resume` carries
     // the ride id it offers; the pause-resume action of the ride screen
     // carries none, so this interception never swallows it.
     const unfinishedRideId = typeof rideId === "string" ? rideId : null;
+
+    // The Settings screen saved the athlete's own display name: refresh the
+    // wide rail foot at once (empty = no name line).
+    if (name === Settings.SETTINGS_ACTIONS.athleteNameChanged) {
+      this.#athleteName = typeof athleteName === "string" ? athleteName : "";
+      this.#laptopShell?.applyProps({ athlete: this.#athleteName });
+      return;
+    }
 
     // ---- the BE-06 command surface (UI-22) --------------------------------
     // The screens are pure presenters: they emit `sb-action` and the shell,

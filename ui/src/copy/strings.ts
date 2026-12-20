@@ -949,15 +949,25 @@ export const strings = {
       }
     },
     // Minimal v0.2 Settings (UI-30, UI-31, Q28 = a; v0.1.6 read-only cards):
-    // the `settings` route renders four read-only cards built from one
-    // template (FTP, max heart rate, heart-rate zones, privacy & data) and
-    // opens a dialog for every change (FTP, max heart rate, retention). Max HR
-    // has no default (ANA-12) and the five heart-rate bands come from the core
-    // (Q35 = b, DSN-08). No permissions, signals, sync, backup or restore card
+    // the `settings` route renders five read-only cards built from one
+    // template (athlete name, FTP, max heart rate, heart-rate zones, privacy &
+    // data) and opens a dialog for every change (athlete name, FTP, max heart
+    // rate, retention). Max HR has no default (ANA-12) and the five heart-rate
+    // bands come from the core (Q35 = b, DSN-08); the athlete name has no
+    // default either — the empty name means "no name" (operator request
+    // 2026-12-20). No permissions, signals, sync, backup or restore card
     // exists here (v0.4).
     settings: {
       title: "Settings",
       cards: {
+        athleteName: {
+          label: "Athlete name",
+          notSet: "Not set",
+          // Shown while a name is stored: where the name appears (the laptop
+          // navigation rail foot) — never a placeholder default.
+          caption: "shown in the navigation rail",
+          edit: "Edit"
+        },
         ftp: {
           label: "FTP",
           unit: "W",
@@ -987,6 +997,17 @@ export const strings = {
           join: " · ",
           action: "Change…"
         }
+      },
+      athleteNameDialog: {
+        title: "Athlete name",
+        fieldLabel: "Name",
+        aria: "Athlete name",
+        // 40 characters is sb-domain's ATHLETE_NAME_MAX_CHARS; the input's
+        // maxlength enforces it while typing, the inline message guards a
+        // pasted or scripted value.
+        hint: "up to 40 characters · leave empty to show no name",
+        invalid: "Use at most 40 characters with no line breaks.",
+        saveFailed: "Could not save the name"
       },
       ftpDialog: {
         title: "FTP",

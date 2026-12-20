@@ -103,6 +103,15 @@ pub enum DomainError {
     #[error("age {0} is outside 20..=90 years for an estimated max HR")]
     MaxHrAgeOutOfRange(u8),
 
+    /// The athlete name carries a control character (newline, tab, …): the
+    /// rail foot draws the name on one line (operator request 2026-12-20).
+    #[error("athlete name contains a control character")]
+    AthleteNameControlChar,
+
+    /// The athlete name is longer than the accepted character maximum.
+    #[error("athlete name of {length} characters is longer than {max}")]
+    AthleteNameTooLong { length: usize, max: usize },
+
     /// The stored plan snapshot of a ride has no block: an executed plan
     /// always has at least one block (BE-29, WKT-02).
     #[error("the executed plan snapshot has no block")]

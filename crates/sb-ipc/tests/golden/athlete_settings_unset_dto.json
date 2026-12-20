@@ -6,5 +6,6 @@
   "controlMode": "erg",
   "maxHrBpm": null,
   "maxHrSource": null,
+  "athleteName": "",
   "hrZones": []
 }

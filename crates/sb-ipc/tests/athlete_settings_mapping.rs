@@ -26,6 +26,7 @@ fn settings_with_max_hr() -> AthleteSettingsView {
         max_hr_bpm: Some(max_hr.bpm()),
         max_hr_source: Some(max_hr.source().word()),
         hr_zones: max_hr.zones().unwrap().to_vec(),
+        athlete_name: "Ada Lovelace".to_string(),
     }
 }
 
@@ -39,6 +40,7 @@ fn settings_fresh_store() -> AthleteSettingsView {
         max_hr_bpm: None,
         max_hr_source: None,
         hr_zones: Vec::new(),
+        athlete_name: String::new(),
     }
 }
 
@@ -71,6 +73,7 @@ fn the_five_bands_are_be30_hr_zones_in_index_order() {
         max_hr_bpm: Some(max_hr.bpm()),
         max_hr_source: Some(max_hr.source().word()),
         hr_zones: hr_zones(Some(186)).unwrap().to_vec(),
+        athlete_name: "Ada Lovelace".to_string(),
     };
     let dto = athlete_settings_dto(&view);
     assert_eq!(dto.max_hr_bpm, Some(186));

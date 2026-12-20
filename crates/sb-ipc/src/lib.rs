@@ -1505,6 +1505,12 @@ pub struct AthleteSettingsDto {
     /// arithmetic (ADR-0006). The same band definition as UI-27's HR-zone
     /// time block.
     pub hr_zones: Vec<HeartRateZoneDto>,
+    /// The athlete's own display name (operator request 2026-12-20): trimmed,
+    /// at most `ATHLETE_NAME_MAX_CHARS` characters; the empty string means
+    /// "no name" — there is no default and the navigation rail shows no
+    /// athlete line for it. UI-30's `ATHLETE NAME` card and the rail foot read
+    /// it.
+    pub athlete_name: String,
 }
 
 /// One heart-rate band of [`AthleteSettingsDto`]'s `hrZones` (ANA-12,
@@ -1556,10 +1562,24 @@ pub struct EstimateMaxHrDto {
     pub age: u8,
 }
 
-/// The [`AthleteSettingsDto`] of the `athlete_settings`, `save_max_hr` and
-/// `estimate_max_hr` commands (BE-40, UI-30): the use case's read model
-/// mapped one-to-one, with the five HR bands in index order and empty when
-/// the athlete has no max HR.
+/// The request of `save_athlete_name` (operator request 2026-12-20): the
+/// athlete's own display name as typed on UI-30's `ATHLETE NAME` dialog. The
+/// core trims it, refuses control characters and more than
+/// `ATHLETE_NAME_MAX_CHARS` characters, stores it and answers with the rebuilt
+/// [`AthleteSettingsDto`]. The empty string clears the name — "no name", never
+/// a default.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct SaveAthleteNameDto {
+    /// The typed athlete name; `""` clears it.
+    pub name: String,
+}
+
+/// The [`AthleteSettingsDto`] of the `athlete_settings`, `save_max_hr`,
+/// `estimate_max_hr` and `save_athlete_name` commands (BE-40, UI-30): the use
+/// case's read model mapped one-to-one, with the five HR bands in index order
+/// and empty when the athlete has no max HR.
 pub fn athlete_settings_dto(view: &AthleteSettingsView) -> AthleteSettingsDto {
     AthleteSettingsDto {
         ftp_w: view.ftp_w,
@@ -1570,6 +1590,7 @@ pub fn athlete_settings_dto(view: &AthleteSettingsView) -> AthleteSettingsDto {
         max_hr_bpm: view.max_hr_bpm,
         max_hr_source: view.max_hr_source,
         hr_zones: view.hr_zones.iter().map(heart_rate_zone_dto).collect(),
+        athlete_name: view.athlete_name.clone(),
     }
 }
 

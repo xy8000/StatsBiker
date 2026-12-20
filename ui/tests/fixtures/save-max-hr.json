@@ -6,6 +6,7 @@
   "controlMode": "erg",
   "maxHrBpm": 185,
   "maxHrSource": "measured",
+  "athleteName": "",
   "hrZones": [
     { "index": 1, "lowPercent": 50, "highPercent": 60, "lowBpm": 93, "highBpm": 111 },
     { "index": 2, "lowPercent": 60, "highPercent": 70, "lowBpm": 111, "highBpm": 130 },

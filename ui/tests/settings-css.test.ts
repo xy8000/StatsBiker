@@ -77,6 +77,11 @@ describe("settings screen stylesheet (UI-30, UI-31, v0.1.6)", () => {
       /\.sb-screen-settings\[data-layout="wide"\] \.sb-screen-settings__sections\s*\{[^}]*align-items:\s*stretch/
     );
     expect(css).toMatch(/\.sb-screen-settings__zones\s*\{[^}]*grid-column:\s*1 \/ -1/);
+    // The athlete-name card is the wide identity row above the FTP | Max-HR
+    // pair (operator request 2026-12-20); compact stays one column.
+    expect(css).toMatch(
+      /\.sb-screen-settings\[data-layout="wide"\] \.sb-screen-settings__athlete-name\s*\{[^}]*grid-column:\s*1 \/ -1/
+    );
     expect(css).toMatch(
       /\.sb-screen-settings\[data-layout="wide"\] \.sb-screen-settings__body\s*\{[^}]*max-inline-size:\s*1152px/
     );

@@ -71,6 +71,7 @@ fn main() {
             sb_shell_laptop::commands::athlete_settings,
             sb_shell_laptop::commands::save_max_hr,
             sb_shell_laptop::commands::estimate_max_hr,
+            sb_shell_laptop::commands::save_athlete_name,
             sb_shell_laptop::commands::retention_state,
             sb_shell_laptop::commands::retention_preview,
             sb_shell_laptop::commands::save_retention_policy,

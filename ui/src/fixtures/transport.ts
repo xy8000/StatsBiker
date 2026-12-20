@@ -249,7 +249,30 @@ export function createFixtureTransport(name: string): Transport {
     const rideCount = policy === "keepForever" ? 0 : (base?.rideCount ?? 0);
     return { policy, rideCount };
   };
+  // The athlete name (operator request 2026-12-20): the harness remembers the
+  // name `save_athlete_name` stored (trimmed, like the core) so the settings
+  // card, the rail foot after a reload and every athlete-settings answer keep
+  // showing it. The validation refusals stay in the core's tests — the
+  // harness never refuses a name, it stores what was asked for.
+  let athleteName = "";
+  const withAthleteName = (value: unknown): unknown => {
+    const snapshot = structuredClone(value) as Record<string, unknown>;
+    snapshot.athleteName = athleteName;
+    return snapshot;
+  };
   return (command, args) => {
+    if (
+      command === "athlete_settings" ||
+      command === "save_max_hr" ||
+      command === "estimate_max_hr"
+    ) {
+      return Promise.resolve(withAthleteName(table[command]));
+    }
+    if (command === "save_athlete_name") {
+      const request = (args as { request?: { name?: unknown } } | undefined)?.request;
+      athleteName = typeof request?.name === "string" ? request.name.trim() : "";
+      return Promise.resolve(withAthleteName(table.athlete_settings));
+    }
     if (command === "reopen_notice") {
       return Promise.resolve(reopenNoticeAnswer(table.session_state, args));
     }

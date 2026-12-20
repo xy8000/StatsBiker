@@ -1,14 +1,20 @@
-// v0.1.6 Settings — read-only cards of one height + dialogs (FTP, Max HR,
-// Retention) in the browser harness (PW-01, Q28 = a, Q35 = b, ANA-12, DSN-08,
-// DATA-09, NFR-63).
+// v0.1.6 Settings — read-only cards of one height + dialogs (Athlete name,
+// FTP, Max HR, Retention) in the browser harness (PW-01, Q28 = a, Q35 = b,
+// ANA-12, DSN-08, DATA-09, NFR-63; athlete name: operator request 2026-12-20).
 //
 // Runs over the BUILT ui/dist through the `?route=settings&fixture=default`
-// harness (the fixture store is a fresh one: `maxHrBpm: null`, no bands):
-//   - compact at 390 px: the four read-only cards of one template — FTP
-//     (`200 W`, `defaults to 200 W`, `Edit`), Max heart rate (`Not set`,
-//     muted, `Edit`), Heart-rate zones (`Set max heart rate first`, no band),
-//     Privacy & data (`Retention · Keep raw forever`, `Change…`); no Scale row
-//     and no control-mode row; the version line closes the screen;
+// harness (the fixture store is a fresh one: `maxHrBpm: null`, no bands, no
+// athlete name):
+//   - compact at 390 px: the five read-only cards of one template — Athlete
+//     name (`Not set`, muted, `Edit`), FTP (`200 W`, `defaults to 200 W`,
+//     `Edit`), Max heart rate (`Not set`, muted, `Edit`), Heart-rate zones
+//     (`Set max heart rate first`, no band), Privacy & data
+//     (`Retention · Keep raw forever`, `Change…`); no Scale row and no
+//     control-mode row; the version line closes the screen;
+//   - the Athlete-name dialog: text field (empty by default), Save through
+//     save_athlete_name re-rendering the card and the wide rail foot (the
+//     name line appears only while a name is set), Cancel / Escape close;
+//     the over-long inline validation keeps the dialog open;
 //   - wide at 1440 px: the cards share ONE height per row (grid-auto-rows: 1fr
 //     / align-items: stretch), FTP and Max HR sit side by side, the zones card
 //     spans the full 1152 column;
@@ -44,14 +50,14 @@ function dialogForm(page: Page, shellClass: string) {
   return page.locator(`sb-dialog-shell.${shellClass} sb-dialog-form`);
 }
 
-test("the compact Settings shows the four read-only cards: no inline edit, no Scale row", async ({
+test("the compact Settings shows the five read-only cards: no inline edit, no Scale row", async ({
   page
 }) => {
   await openSettings(page, 390);
 
   await expect(page.locator("sb-screen-header-phone h1")).toHaveText("Settings");
   const cards = page.locator("sb-settings-card");
-  await expect(cards).toHaveCount(4);
+  await expect(cards).toHaveCount(5);
 
   // No inline controls on the cards — the action button is the only control.
   await expect(page.locator("sb-settings-card input")).toHaveCount(0);
@@ -60,6 +66,14 @@ test("the compact Settings shows the four read-only cards: no inline edit, no Sc
   const bodyText = (await page.locator("sb-screen-settings").innerText()).toLowerCase();
   expect(bodyText).not.toContain("scale");
   expect(bodyText).not.toContain("control mode");
+
+  // 1. Athlete name: no default — `Not set`, muted, no caption.
+  const athlete = page.locator(".sb-screen-settings__athlete-name");
+  await expect(athlete.locator("sb-section-label")).toHaveText("Athlete name");
+  await expect(athlete.locator(".sb-settings-card__number")).toHaveText("Not set");
+  await expect(athlete.locator(".sb-settings-card__caption")).toBeHidden();
+  await expect(athlete).toHaveAttribute("muted", "");
+  await expect(athlete.locator("sb-button-secondary")).toHaveAttribute("label", "Edit");
 
   const ftp = page.locator(".sb-screen-settings__ftp");
   await expect(ftp.locator("sb-section-label")).toHaveText("FTP");
@@ -116,6 +130,124 @@ test("the compact Settings shows the four read-only cards: no inline edit, no Sc
 
   const violations = await collectLayoutViolations(page);
   expect(violations, formatViolations("Settings compact at 390", violations)).toEqual([]);
+});
+
+test("the Athlete-name dialog: empty field, inline validation, Save re-renders the card, Cancel and Escape close", async ({
+  page
+}) => {
+  await openSettings(page, 390);
+  const athlete = page.locator(".sb-screen-settings__athlete-name");
+  await athlete.locator("sb-button-secondary").click();
+
+  const form = dialogForm(page, "sb-screen-settings__athlete-name-shell");
+  await expect(form).toBeVisible();
+  await expect(form.locator(".sb-dialog-form__title")).toHaveText("Athlete name");
+  const input = form.locator("input");
+  await expect(input).toHaveValue("");
+  await expect(input).toHaveAttribute("maxlength", "40");
+  await expect(input).toHaveAttribute("aria-label", "Athlete name");
+  await expect(form.locator(".sb-screen-settings__hint")).toHaveText(
+    "up to 40 characters · leave empty to show no name"
+  );
+  await expect(form.locator(".sb-screen-settings__error-text")).toBeHidden();
+  await expect(form.locator(".sb-dialog-form__actions sb-button-secondary")).toHaveAttribute(
+    "label",
+    "Cancel"
+  );
+  await expect(form.locator(".sb-dialog-form__actions sb-button-primary")).toHaveAttribute(
+    "label",
+    "Save"
+  );
+
+  const openViolations = await collectLayoutViolations(page);
+  expect(
+    openViolations,
+    formatViolations("Settings athlete-name dialog at 390", openViolations)
+  ).toEqual([]);
+
+  // A pasted or scripted over-long value shows the inline message and saves
+  // nothing — the dialog stays open.
+  await input.evaluate((element: HTMLInputElement) => {
+    element.value = "a".repeat(41);
+    element.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await form.locator(".sb-dialog-form__actions sb-button-primary").click();
+  await expect(form.locator(".sb-screen-settings__error-text")).toHaveText(
+    "Use at most 40 characters with no line breaks."
+  );
+  await expect(form).toBeVisible();
+
+  // A valid name goes through save_athlete_name; the card re-renders.
+  await input.fill("Ada Lovelace");
+  await form.locator(".sb-dialog-form__actions sb-button-primary").click();
+  await expect(page.locator("sb-dialog-shell")).toHaveCount(0);
+  await expect(athlete.locator(".sb-settings-card__number")).toHaveText("Ada Lovelace");
+  await expect(athlete.locator(".sb-settings-card__caption")).toHaveText(
+    "shown in the navigation rail"
+  );
+  await expect(athlete).not.toHaveAttribute("muted", "");
+
+  // Re-open: the stored name is in the field; Cancel changes nothing.
+  await athlete.locator("sb-button-secondary").click();
+  await expect(form).toBeVisible();
+  await expect(form.locator("input")).toHaveValue("Ada Lovelace");
+  await form.locator("input").fill("Grace Hopper");
+  await form.locator(".sb-dialog-form__actions sb-button-secondary").click();
+  await expect(page.locator("sb-dialog-shell")).toHaveCount(0);
+  await expect(athlete.locator(".sb-settings-card__number")).toHaveText("Ada Lovelace");
+
+  // Escape closes a fresh dialog without saving either.
+  await athlete.locator("sb-button-secondary").click();
+  await expect(form).toBeVisible();
+  await form.locator("input").fill("");
+  await form.locator("input").press("Escape");
+  await expect(page.locator("sb-dialog-shell")).toHaveCount(0);
+  await expect(athlete.locator(".sb-settings-card__number")).toHaveText("Ada Lovelace");
+
+  const violations = await collectLayoutViolations(page);
+  expect(violations, formatViolations("Settings athlete-name after save at 390", violations)).toEqual(
+    []
+  );
+});
+
+test("a saved athlete name shows in the wide rail foot — the line and its divider exist only while a name is set", async ({
+  page
+}) => {
+  await openSettings(page, 1440);
+  const rail = page.locator("sb-nav-rail");
+  await expect(rail).toBeVisible();
+  // Fresh store: no name, so neither the athlete line nor its divider is drawn.
+  await expect(rail.locator(".sb-nav-rail__athlete")).toHaveCount(0);
+  await expect(rail.locator(".sb-nav-rail__divider")).toHaveCount(0);
+
+  const athlete = page.locator(".sb-screen-settings__athlete-name");
+  const form = dialogForm(page, "sb-screen-settings__athlete-name-shell");
+  await athlete.locator("sb-button-secondary").click();
+  await form.locator("input").fill("Ada Lovelace");
+  await form.locator(".sb-dialog-form__actions sb-button-primary").click();
+  await expect(page.locator("sb-dialog-shell")).toHaveCount(0);
+
+  // The rail foot shows the name under a 1 px divider right after the save.
+  await expect(rail.locator(".sb-nav-rail__athlete")).toHaveText("Ada Lovelace");
+  await expect(rail.locator(".sb-nav-rail__divider")).toHaveCount(1);
+  await expect(rail.locator(".sb-nav-rail__foot .sb-nav-rail__athlete")).toBeVisible();
+
+  const saveViolations = await collectLayoutViolations(page);
+  expect(
+    saveViolations,
+    formatViolations("Settings wide with the rail athlete line at 1440", saveViolations)
+  ).toEqual([]);
+
+  // Clearing the name (empty = no name) drops the line and its divider again.
+  await athlete.locator("sb-button-secondary").click();
+  await expect(form.locator("input")).toHaveValue("Ada Lovelace");
+  await form.locator("input").fill("");
+  await form.locator(".sb-dialog-form__actions sb-button-primary").click();
+  await expect(page.locator("sb-dialog-shell")).toHaveCount(0);
+  await expect(athlete.locator(".sb-settings-card__number")).toHaveText("Not set");
+  await expect(athlete).toHaveAttribute("muted", "");
+  await expect(rail.locator(".sb-nav-rail__athlete")).toHaveCount(0);
+  await expect(rail.locator(".sb-nav-rail__divider")).toHaveCount(0);
 });
 
 test("the FTP dialog: stepper, inline validation, Save re-renders the card, Escape closes", async ({

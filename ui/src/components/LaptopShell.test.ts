@@ -98,7 +98,15 @@ describe("LaptopShell structure", () => {
     expect([...nav.querySelectorAll(".sb-nav-rail__device-label")].map((row) => row.textContent)).toEqual([
       "Trainer · Tacx"
     ]);
+    // No athlete name set: the rail foot has no name line.
     expect(nav.querySelector(".sb-nav-rail__athlete")).toBeNull();
+
+    // The athlete prop passes through to the rail and shows the name line.
+    el.athlete = "Ada Lovelace";
+    await flush();
+    expect(el.athlete).toBe("Ada Lovelace");
+    expect(el.getAttribute("athlete")).toBe("Ada Lovelace");
+    expect(nav.querySelector(".sb-nav-rail__athlete")?.textContent).toBe("Ada Lovelace");
   });
 
   it("keeps the content slot across re-renders and reflects props into attributes", async () => {
@@ -212,6 +220,7 @@ describe("LaptopShell structure", () => {
     el.title = null as unknown as string;
     el.subtitle = null as unknown as string;
     el.activeNav = null as unknown as string;
+    el.athlete = null as unknown as string;
     el.linkLabel = null as unknown as string;
     el.linkName = null as unknown as string;
     el.actionLabel = null as unknown as string;
@@ -220,6 +229,8 @@ describe("LaptopShell structure", () => {
     expect(el.title).toBe("");
     expect(el.subtitle).toBe("");
     expect(el.activeNav).toBe("");
+    expect(el.athlete).toBe("");
+    expect(el.querySelector(".sb-nav-rail__athlete")).toBeNull();
     expect(el.linkLabel).toBe("");
     expect(el.linkName).toBe("");
     expect(el.actionLabel).toBe("");

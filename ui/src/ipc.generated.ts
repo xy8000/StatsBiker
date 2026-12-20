@@ -817,7 +817,15 @@ maxHrSource: string | null,
  * arithmetic (ADR-0006). The same band definition as UI-27's HR-zone
  * time block.
  */
-hrZones: Array<HeartRateZoneDto>, };
+hrZones: Array<HeartRateZoneDto>, 
+/**
+ * The athlete's own display name (operator request 2026-12-20): trimmed,
+ * at most `ATHLETE_NAME_MAX_CHARS` characters; the empty string means
+ * "no name" — there is no default and the navigation rail shows no
+ * athlete line for it. UI-30's `ATHLETE NAME` card and the rail foot read
+ * it.
+ */
+athleteName: string, };
 
 export type SaveMaxHrDto = { 
 /**
@@ -830,6 +838,12 @@ export type EstimateMaxHrDto = {
  * The athlete's age in whole years.
  */
 age: number, };
+
+export type SaveAthleteNameDto = { 
+/**
+ * The typed athlete name; `""` clears it.
+ */
+name: string, };
 
 export type DuplicateCandidateDto = { 
 /**

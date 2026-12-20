@@ -50,6 +50,7 @@ fn full_patch() -> SettingsPatch {
         }),
         max_hr: None,
         retention_policy: Some(RetentionPolicy::Months12),
+        athlete_name: Some("Ada Lovelace".to_string()),
     }
 }
 
@@ -107,6 +108,10 @@ fn a_write_is_committed_before_it_returns_and_survives_reopening() {
             RetentionPolicy::Months12,
             "BE-42: the retention policy is written and committed with the rest"
         );
+        assert_eq!(
+            saved.athlete_name, "Ada Lovelace",
+            "migration 19: the athlete name is written and committed with the rest"
+        );
 
         // NFR-33: the write is durable when `save` returns — an independent
         // connection reads the committed row immediately, before any close.
@@ -141,7 +146,7 @@ fn the_migration_runner_is_idempotent_on_an_already_migrated_file() {
             .unwrap();
     }
 
-    // Opening twice more sees user_version = 18 and applies no migration again.
+    // Opening twice more sees user_version = 19 and applies no migration again.
     for _ in 0..2 {
         let store = SqliteStore::open(&path).unwrap();
         let settings = store.load().unwrap();
@@ -154,8 +159,8 @@ fn the_migration_runner_is_idempotent_on_an_already_migrated_file() {
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
     assert_eq!(
-        version, 18,
-        "migrations 1 to 18 are recorded in user_version"
+        version, 19,
+        "migrations 1 to 19 are recorded in user_version"
     );
     let rows: i64 = raw
         .query_row("SELECT COUNT(*) FROM settings", [], |row| row.get(0))
@@ -204,6 +209,7 @@ fn a_corrupt_value_is_a_loud_read_error_not_a_default() {
         ("audio_countdown = 7", "audio_countdown"),
         ("audio_workout_end = -1", "audio_workout_end"),
         ("audio_notice = 5", "audio_notice"),
+        ("athlete_name = ' Ada '", "athlete_name"),
     ];
     for (update, column) in cases {
         let dir = TempDir::new("corrupt");
@@ -295,6 +301,7 @@ fn the_settings_table_has_typed_columns_and_no_json_blob() {
         ("max_hr_bpm", "INTEGER"),
         ("max_hr_source", "TEXT"),
         ("retention_policy", "TEXT"),
+        ("athlete_name", "TEXT"),
     ];
     assert_eq!(
         columns,
@@ -319,7 +326,7 @@ fn the_settings_table_has_typed_columns_and_no_json_blob() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 18);
+    assert_eq!(version, 19);
 }
 
 #[test]
@@ -551,4 +558,88 @@ fn a_corrupt_max_hr_is_a_loud_read_error_not_a_default() {
             "{update}: the error names the field {column}: {message}"
         );
     }
+}
+
+/// Migration 19 (operator request 2026-12-20): the athlete name survives a
+/// reopen, the empty name clears it, a name the domain would not accept is
+/// refused before the transaction, and the column's CHECK keeps a 41-character
+/// name out of the table.
+#[test]
+fn athlete_name_survives_reopening_clears_and_keeps_its_limit() {
+    let dir = TempDir::new("athlete-name");
+    let path = db_path(&dir);
+
+    {
+        let mut store = SqliteStore::open(&path).unwrap();
+        assert_eq!(
+            store.load().unwrap().athlete_name,
+            "",
+            "a fresh store has no athlete name"
+        );
+        let saved = store
+            .save(&SettingsPatch {
+                athlete_name: Some("Ada Lovelace".to_string()),
+                ..SettingsPatch::default()
+            })
+            .unwrap();
+        assert_eq!(saved.athlete_name, "Ada Lovelace");
+        assert!(
+            saved.ftp_is_default,
+            "writing the name leaves the FTP default flag alone"
+        );
+    }
+
+    // Reopening reads the stored name back and keeps the other settings.
+    let mut store = SqliteStore::open_in_data_dir(&dir.0).unwrap();
+    assert_eq!(store.load().unwrap().athlete_name, "Ada Lovelace");
+
+    // The longest accepted name is 40 characters, also with multi-byte chars.
+    let longest = "ü".repeat(40);
+    let saved = store
+        .save(&SettingsPatch {
+            athlete_name: Some(longest.clone()),
+            ..SettingsPatch::default()
+        })
+        .unwrap();
+    assert_eq!(saved.athlete_name, longest);
+
+    // A non-normalised name (whitespace, control character, over-long) is
+    // refused before the transaction and changes nothing.
+    for unnormalised in [
+        format!(" {longest}"),
+        "Ada\nLovelace".to_string(),
+        "x".repeat(41),
+    ] {
+        let err = store
+            .save(&SettingsPatch {
+                athlete_name: Some(unnormalised),
+                ..SettingsPatch::default()
+            })
+            .expect_err("a non-normalised athlete name is refused");
+        assert!(matches!(err, PortError::Store(_)), "got {err:?}");
+        assert!(err.is_permanent());
+    }
+    assert_eq!(store.load().unwrap().athlete_name, longest);
+
+    // The empty string clears the name — no name, not a default.
+    let cleared = store
+        .save(&SettingsPatch {
+            athlete_name: Some(String::new()),
+            ..SettingsPatch::default()
+        })
+        .unwrap();
+    assert_eq!(cleared.athlete_name, "");
+
+    // The CHECK itself refuses a 41-character value written past the port.
+    let raw = Connection::open(&path).unwrap();
+    let err = raw
+        .execute(
+            "UPDATE settings SET athlete_name = ?1 WHERE id = 1",
+            [("x".repeat(41))],
+        )
+        .expect_err("the CHECK keeps a 41-character name out of the table");
+    assert!(
+        err.to_string().contains("CHECK constraint"),
+        "expected the CHECK constraint, got {err}"
+    );
 }

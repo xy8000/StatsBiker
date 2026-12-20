@@ -162,12 +162,17 @@ const MIGRATIONS: &[Migration] = &[
         sql: include_str!("../migrations/0018_retention_and_ride_deletions.sql"),
         backfill: None,
     },
+    Migration {
+        version: 19,
+        sql: include_str!("../migrations/0019_athlete_name.sql"),
+        backfill: None,
+    },
 ];
 
 /// The schema version this build migrates to (the newest entry of
 /// [`MIGRATIONS`]) — stored on the open store so a read can tell whether a
 /// table a later migration created exists yet (BE-42: the tombstone guard).
-pub(crate) const CURRENT_SCHEMA_VERSION: u32 = 18;
+pub(crate) const CURRENT_SCHEMA_VERSION: u32 = 19;
 
 /// The local store's database handle.
 ///

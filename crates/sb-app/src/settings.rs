@@ -29,6 +29,7 @@
 
 use sb_domain::{
     FtpScale, HrZoneBand, MaxHr, SourcePriority, Watt, clamp_scale_n, estimate_max_hr,
+    normalize_athlete_name,
 };
 use sb_ports::{
     AthleteSettings, AudioCategories, ControlMode, RetentionPolicy, SettingsPatch, SettingsPort,
@@ -54,6 +55,10 @@ pub struct AthleteSettingsView {
     pub max_hr_bpm: Option<u8>,
     pub max_hr_source: Option<&'static str>,
     pub hr_zones: Vec<HrZoneBand>,
+    /// The athlete's own display name (operator request 2026-12-20): trimmed,
+    /// at most `ATHLETE_NAME_MAX_CHARS` characters; the empty string means
+    /// "no name" and the navigation rail shows no athlete line for it.
+    pub athlete_name: String,
 }
 
 /// Project one stored [`AthleteSettings`] record into the read model: the
@@ -74,6 +79,7 @@ pub fn athlete_settings_view(settings: &AthleteSettings) -> AthleteSettingsView 
             .and_then(MaxHr::zones)
             .map(|bands| bands.to_vec())
             .unwrap_or_default(),
+        athlete_name: settings.athlete_name.clone(),
     }
 }
 
@@ -103,7 +109,7 @@ impl<'a> Settings<'a> {
     /// Apply a partial write in one port call (one transaction, NFR-33). The
     /// stored start scale is clamped to 50–200 % before it reaches the port.
     pub fn apply(&mut self, patch: &SettingsPatch) -> Result<AthleteSettings, AppError> {
-        let mut normalized = *patch;
+        let mut normalized = patch.clone();
         if let Some(n) = normalized.start_scale_n {
             normalized.start_scale_n = Some(clamp_scale_n(n));
         }
@@ -186,6 +192,19 @@ impl<'a> Settings<'a> {
     ) -> Result<AthleteSettings, AppError> {
         self.apply(&SettingsPatch {
             retention_policy: Some(policy),
+            ..SettingsPatch::default()
+        })
+    }
+
+    /// Store the athlete's own display name (operator request 2026-12-20)
+    /// through BE-30's domain rule: trimmed, at most
+    /// `ATHLETE_NAME_MAX_CHARS` characters, control characters refused. The
+    /// empty (or whitespace-only) result clears the name — "no name", never a
+    /// default; every other stored setting keeps its value.
+    pub fn set_athlete_name(&mut self, raw: &str) -> Result<AthleteSettings, AppError> {
+        let name = normalize_athlete_name(raw)?;
+        self.apply(&SettingsPatch {
+            athlete_name: Some(name),
             ..SettingsPatch::default()
         })
     }

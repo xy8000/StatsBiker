@@ -5,8 +5,10 @@
 //! WKT-16 flag that it is still the 200 W default), the stored start scale
 //! `n0` (WKT-19, additive percent offset), the remembered control mode
 //! (WKT-17), the three audio categories (WKT-21), the athlete's max HR with
-//! its source (`Option<MaxHr>`, ANA-12, BE-39) and the retention policy
-//! (`RetentionPolicy`, DATA-09, BE-42 — `keepForever` on a fresh store).
+//! its source (`Option<MaxHr>`, ANA-12, BE-39), the retention policy
+//! (`RetentionPolicy`, DATA-09, BE-42 — `keepForever` on a fresh store) and
+//! the athlete's own display name (empty on a fresh store — there is no
+//! default name).
 //! Max HR has **no default**: a fresh store reads `None` until the athlete
 //! enters one or estimates it from age, and every patch that does not name it
 //! keeps the stored pair; the same holds for the retention policy: a patch
@@ -112,7 +114,7 @@ impl RetentionPolicy {
 }
 
 /// The athlete's stored values as one record (PLT-17).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AthleteSettings {
     pub ftp_w: Watt,
     /// `true` until an FTP is confirmed for the first time (WKT-16): the
@@ -131,12 +133,17 @@ pub struct AthleteSettings {
     /// The durable retention policy (DATA-09, Q29 = a, BE-42): `keepForever`
     /// on a fresh store — nothing is ever deleted automatically (NFR-15).
     pub retention_policy: RetentionPolicy,
+    /// The athlete's own display name as stored (operator request
+    /// 2026-12-20): trimmed, at most `ATHLETE_NAME_MAX_CHARS` characters; the
+    /// empty string means "no name" — there is no default.
+    pub athlete_name: String,
 }
 
 impl Default for AthleteSettings {
     /// The fresh-store defaults of WKT-16, WKT-17, WKT-19, WKT-21 and DATA-09:
     /// FTP 200 W flagged as default, start scale 100 % (`n0 = 0`), mode ERG,
-    /// all three audio categories on, retention `keepForever`.
+    /// all three audio categories on, retention `keepForever` and no athlete
+    /// name.
     fn default() -> Self {
         Self {
             ftp_w: Watt::saturating(200),
@@ -146,6 +153,7 @@ impl Default for AthleteSettings {
             audio_categories: AudioCategories::ALL_ON,
             max_hr: None,
             retention_policy: RetentionPolicy::KeepForever,
+            athlete_name: String::new(),
         }
     }
 }
@@ -154,8 +162,10 @@ impl Default for AthleteSettings {
 /// clears `ftp_is_default` (WKT-16); writing `max_hr` stores the value and its
 /// source together (ANA-12, BE-39), a patch that leaves it `None` keeps the
 /// stored max HR; writing `retention_policy` stores the policy durably
-/// (DATA-09, BE-42) and deletes nothing (NFR-15).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+/// (DATA-09, BE-42) and deletes nothing (NFR-15); writing `athlete_name`
+/// stores the already-normalised name — `Some("")` clears it (no name) while
+/// `None` keeps the stored one.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SettingsPatch {
     pub ftp_w: Option<Watt>,
     pub start_scale_n: Option<i16>,
@@ -163,6 +173,7 @@ pub struct SettingsPatch {
     pub audio_categories: Option<AudioCategories>,
     pub max_hr: Option<MaxHr>,
     pub retention_policy: Option<RetentionPolicy>,
+    pub athlete_name: Option<String>,
 }
 
 pub trait SettingsPort {
