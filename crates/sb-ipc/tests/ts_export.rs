@@ -80,6 +80,8 @@ fn every_dto_is_present() {
         "MetricPriorityDto",
         "ResolvedSourceDto",
         "DevicesDto",
+        "ConnectionLogPreviewDto",
+        "ConnectionLogExportDto",
     ] {
         assert!(
             COMMITTED.contains(&format!("export type {name} = ")),

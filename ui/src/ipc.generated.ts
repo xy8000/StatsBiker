@@ -1044,3 +1044,53 @@ priorities: Array<MetricPriorityDto>,
  * 3 + 1 hint).
  */
 resolved: Array<ResolvedSourceDto>, };
+
+export type ConnectionLogPreviewDto = { 
+/**
+ * The format the preview was requested for: `json` or `text` (UI-35's
+ * `Export JSON` / `Export text` actions).
+ */
+format: string, 
+/**
+ * The newest finalised ride carrying a connection log, or `null` when
+ * none carries one — UI-35's `No ride logged yet` state and the ride id
+ * `export_connection_log { rideId, format, destinationPath }` takes.
+ */
+rideId: string | null, 
+/**
+ * How many entries the ride's connection log carries, `0` in the
+ * no-ride shape (UI-35's `<N> entries` value).
+ */
+entryCount: number, 
+/**
+ * The default file name the core computes for the OS save dialog
+ * (`YYYY-MM-DD_HHMM_connection-log.<json|txt>`), or `null` in the
+ * no-ride shape; UI-35 passes it to `pick_export_destination
+ * { suggestedFileName }` and never builds a name itself.
+ */
+suggestedFileName: string | null, };
+
+export type ConnectionLogExportDto = { 
+/**
+ * The format that was written: `json` or `text` (UI-35's written state).
+ */
+format: string, 
+/**
+ * The file's name — the last component of `place` (UI-35's written
+ * state).
+ */
+fileName: string, 
+/**
+ * The file's size in bytes (UI-35's written state prints the size).
+ */
+byteCount: number, 
+/**
+ * How many entries the exported log carries, equal to the preview's
+ * `entryCount` (UI-35's written state).
+ */
+entryCount: number, 
+/**
+ * The full path actually written — the path the athlete chose in the
+ * OS save dialog; UI-35's written state names it.
+ */
+place: string, };
