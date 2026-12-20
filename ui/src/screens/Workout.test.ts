@@ -52,7 +52,6 @@ import {
   blockDurationMs,
   blockProgressPermille,
   freeRideSubtitle,
-  freeTargetBounds,
   headerBlockName,
   headerTargetLabel,
   isActiveNotice,
@@ -72,7 +71,6 @@ import {
   pauseContext,
   planTotalMs,
   powerDeltaLine,
-  resistanceBounds,
   resumeSeconds,
   standingNotice,
   targetReadoutW,
@@ -1114,7 +1112,8 @@ describe("04 Workout screen — the WKT-26 free-ride variant", () => {
     expect(screen.querySelector("[data-zone]")).toBeNull();
 
     // The band carries the shared contract Stepper as the SIM resistance
-    // control, with the DTO's value and the core's percent bounds.
+    // control, with the DTO's value and the core's percent limits, and no
+    // bounds line under it (operator report 2026-12-20: "0 – 100 %" is gone).
     const band = screen.querySelector(".sb-screen-workout__band");
     expect(band).not.toBeNull();
     const stepper = screen.querySelector("sb-stepper") as Stepper;
@@ -1124,7 +1123,11 @@ describe("04 Workout screen — the WKT-26 free-ride variant", () => {
     expect(stepper.label).toBe("RESISTANCE");
     expect(stepper.value).toBe(42);
     expect(stepper.unit).toBe("%");
-    expect(stepper.bounds).toBe(resistanceBounds());
+    expect(stepper.bounds).toBe("");
+    const boundsLine = stepper.querySelector<HTMLElement>(".sb-stepper__bounds");
+    expect(boundsLine?.hidden).toBe(true);
+    expect(boundsLine?.textContent).toBe("");
+    expect(screen.textContent).not.toContain("0 – 100 %");
     expect(stepper.min).toBe(RESISTANCE_MIN_PERCENT);
     expect(stepper.max).toBe(RESISTANCE_MAX_PERCENT);
     expect(stepper.step).toBe(RESISTANCE_STEP_PERCENT);
@@ -1214,8 +1217,11 @@ describe("04 Workout screen — the WKT-26 free-ride variant", () => {
     expect(stepper.label).toBe("");
     expect(stepper.value).toBe(230);
     expect(stepper.unit).toBe("W");
-    expect(stepper.bounds).toBe(freeTargetBounds(freeRideErgDto()));
-    expect(stepper.bounds).toBe("25 – 1500 W");
+    expect(stepper.bounds).toBe("");
+    const boundsLine = stepper.querySelector<HTMLElement>(".sb-stepper__bounds");
+    expect(boundsLine?.hidden).toBe(true);
+    expect(boundsLine?.textContent).toBe("");
+    expect(screen.textContent).not.toContain("25 – 1500 W");
     expect(stepper.min).toBe(25);
     expect(stepper.max).toBe(1500);
     expect(stepper.step).toBe(5);
@@ -1238,7 +1244,7 @@ describe("04 Workout screen — the WKT-26 free-ride variant", () => {
     expect(screen.querySelector("sb-scale-stepper")).toBeNull();
   });
 
-  it("takes the free-target bounds and step from the DTO and shows the 20 % hold while paused", async () => {
+  it("takes the free-target limits and step from the DTO and shows the 20 % hold while paused", async () => {
     const dto = freeRideErgDto(200);
     dto.freeTargetMinW = 40;
     dto.freeTargetMaxW = 900;
@@ -1248,7 +1254,10 @@ describe("04 Workout screen — the WKT-26 free-ride variant", () => {
     expect(stepper.min).toBe(40);
     expect(stepper.max).toBe(900);
     expect(stepper.step).toBe(10);
-    expect(stepper.bounds).toBe("40 – 900 W");
+    // The DTO's limits stay internal: no `40 – 900 W` line under the value.
+    expect(stepper.bounds).toBe("");
+    expect(stepper.querySelector<HTMLElement>(".sb-stepper__bounds")?.textContent).toBe("");
+    expect(screen.textContent).not.toContain("40 – 900 W");
 
     // Paused: the readout shows the written 20 % hold and the pause context
     // names the manual target; the stepper still shows the DTO's full target.
@@ -1965,14 +1974,11 @@ describe("04 Workout screen — helpers", () => {
     expect(pauseContext({ ...fixtureDto(), blockIndex: null })).toBe("Sweet Spot 3 × 10");
   });
 
-  it("names the free ride's mode and stepper bounds from the catalogue and the DTO", () => {
+  it("names the free ride's mode subtitle from the catalogue", () => {
     expect(freeRideSubtitle("sim")).toBe("Manual resistance");
     expect(freeRideSubtitle("erg")).toBe("Manual target");
-    expect(freeTargetBounds(freeRideDto())).toBe("25 – 1500 W");
-    expect(freeTargetBounds({ freeTargetMinW: 40, freeTargetMaxW: 900 })).toBe("40 – 900 W");
-    expect(freeTargetBounds(null)).toBe("");
-    expect(freeTargetBounds({ freeTargetMinW: 25 })).toBe("");
-    expect(resistanceBounds()).toBe("0 – 100 %");
+    expect(RESISTANCE_MIN_PERCENT).toBe(0);
+    expect(RESISTANCE_MAX_PERCENT).toBe(100);
   });
 
   it("turns leadInRemainingMs into the 1…5 lead-in countdown and its lit segments", () => {
@@ -2754,11 +2760,12 @@ describe("04 Workout screen — wide L03 Ride (UI-20)", () => {
   });
 
   it("renders a free ride as the live graph of the ridden watts, without plan strip or target cell (WKT-26)", async () => {
-    const screen = await renderWideScreen(freeRideDto());
+    const dto = freeRideDto();
+    const screen = await renderWideScreen(dto);
 
     // The normal chart composition: ChartPanel(Wide) + RideGraph, no plan
-    // strip, no zones, no playhead (WKT-26, LIVE-02; operator decision
-    // 2026-12-20).
+    // strip, no zones; the playhead runs with the ride time from 0:00 (WKT-26,
+    // LIVE-02; operator reports 2026-12-20).
     expect(screen.querySelector("sb-chart-panel sb-ride-graph")).not.toBeNull();
     expect(screen.querySelector("sb-overview-strip")).toBeNull();
     expect(screen.querySelector(".sb-screen-workout__wide-target")).toBeNull();
@@ -2783,7 +2790,8 @@ describe("04 Workout screen — wide L03 Ride (UI-20)", () => {
     expect(graph.getAttribute("data-mode")).toBe("free");
     expect(graph.getAttribute("data-window")).toBe("off");
     expect(graph.querySelector<HTMLElement>(".sb-ride-graph__window")?.hidden).toBe(true);
-    expect(graph.hasAttribute("data-playhead")).toBe(false);
+    // The playhead stands at the ride time (12:41 in the 2:41 … 12:41 window).
+    expect(graph.getAttribute("data-playhead")).toBe("100");
     // The reserved notice rail stays inside the free graph (NTC-02, NFR-27).
     const rail = graph.querySelector(".sb-screen-workout__rail");
     expect(rail).not.toBeNull();
@@ -2794,15 +2802,26 @@ describe("04 Workout screen — wide L03 Ride (UI-20)", () => {
     expect(stepper?.label).toBe("RESISTANCE");
     expect(stepper?.value).toBe(42);
     expect(stepper?.unit).toBe("%");
-    expect(stepper?.bounds).toBe(resistanceBounds());
+    // No bounds line under the resistance stepper (operator report 2026-12-20).
+    expect(stepper?.bounds).toBe("");
+    expect(stepper?.querySelector<HTMLElement>(".sb-stepper__bounds")?.hidden).toBe(true);
+    expect(screen.textContent).not.toContain("0 – 100 %");
     expect(stepper?.decreaseName).toBe(WORKOUT_ACTIONS.resistanceDown);
 
+    // Third cell in SIM: the elapsed ride time, from dto.elapsedMs — it ticks
+    // with every poll like the planned ride's cells (operator report
+    // 2026-12-20: the ride time was nowhere on the wide screen in SIM).
     const trio = screen.querySelector(".sb-screen-workout__wide-trio");
-    expect(trio?.querySelector('[data-cell="2"] .sb-stat-trio__label')?.textContent).toBe(
-      "RESISTANCE"
-    );
-    expect(trio?.querySelector('[data-cell="2"] .sb-stat-trio__value')?.textContent).toBe("42");
-    expect(trio?.querySelector('[data-cell="2"] .sb-stat-trio__sub')?.textContent).toBe("%");
+    expect(trio?.querySelector('[data-cell="2"] .sb-stat-trio__label')?.textContent).toBe("ELAPSED");
+    expect(trio?.querySelector('[data-cell="2"] .sb-stat-trio__value')?.textContent).toBe("12:41");
+    expect(trio?.querySelector('[data-cell="2"] .sb-stat-trio__sub')?.textContent).toBe("min");
+    expect(
+      screen.querySelector(".sb-screen-workout__wide-stats")?.textContent
+    ).toContain("ELAPSED");
+
+    screen.dto = { ...dto, elapsedMs: 762_000 };
+    await flush();
+    expect(trio?.querySelector('[data-cell="2"] .sb-stat-trio__value')?.textContent).toBe("12:42");
   });
 
   it("renders the wide free ride in ERG with the target cell and the watt-target stepper (WKT-26)", async () => {
@@ -2823,14 +2842,14 @@ describe("04 Workout screen — wide L03 Ride (UI-20)", () => {
     expect(target?.querySelector(".sb-stat-target__value")?.textContent).toBe("230 W");
     expect(target?.querySelector<HTMLElement>(".sb-stat-target__zone")?.hidden).toBe(true);
 
-    // Third cell in ERG: the elapsed ride time (no resistance in force).
+    // Third cell in ERG: the elapsed ride time (same cell as SIM now).
     const trio = screen.querySelector(".sb-screen-workout__wide-trio");
     expect(trio?.querySelector('[data-cell="2"] .sb-stat-trio__label')?.textContent).toBe("ELAPSED");
     expect(trio?.querySelector('[data-cell="2"] .sb-stat-trio__value')?.textContent).toBe("12:41");
     expect(trio?.querySelector('[data-cell="2"] .sb-stat-trio__sub')?.textContent).toBe("min");
 
-    // Footer: the same shared Stepper is the watt target now, bounds/step
-    // from the DTO, value from the DTO.
+    // Footer: the same shared Stepper is the watt target now, step and value
+    // from the DTO.
     const bar = screen.querySelector(".sb-screen-workout__wide-bar");
     expect([...(bar?.children ?? [])].map((child) => child.tagName.toLowerCase())).toEqual([
       "sb-bottom-bar-two-action",
@@ -2841,7 +2860,10 @@ describe("04 Workout screen — wide L03 Ride (UI-20)", () => {
     expect(stepper?.label).toBe("");
     expect(stepper?.value).toBe(230);
     expect(stepper?.unit).toBe("W");
-    expect(stepper?.bounds).toBe("25 – 1500 W");
+    // No bounds line under the watt stepper (operator report 2026-12-20).
+    expect(stepper?.bounds).toBe("");
+    expect(stepper?.querySelector<HTMLElement>(".sb-stepper__bounds")?.hidden).toBe(true);
+    expect(screen.textContent).not.toContain("25 – 1500 W");
     expect(stepper?.min).toBe(25);
     expect(stepper?.max).toBe(1500);
     expect(stepper?.step).toBe(5);
@@ -2850,24 +2872,20 @@ describe("04 Workout screen — wide L03 Ride (UI-20)", () => {
     // The graph stays the plan-less live watt graph; the panel is the same.
     const graph = wideGraph(screen);
     expect(graph.free).toBe(true);
-    expect(graph.hasAttribute("data-playhead")).toBe(false);
+    expect(graph.getAttribute("data-playhead")).toBe("100");
     expect(screen.querySelector("sb-chart-panel sb-ride-graph")).toBe(graph);
     expect(screen.querySelector(".sb-screen-workout__wide-target")?.textContent).toContain("230 W");
   });
 
-  it("renders the wide free ride's missing resistance as N.A. and keeps the bar without a stepper", async () => {
+  it("keeps ELAPSED in the trio and drops the footer stepper when the SIM resistance is missing", async () => {
     const dto = freeRideDto();
     if (dto.live !== null) dto.live = { ...dto.live, resistanceLevel: null };
     const screen = await renderWideScreen(dto);
 
+    // The ride time does not depend on the resistance readout.
     const trio = screen.querySelector(".sb-screen-workout__wide-trio");
-    expect(trio?.querySelector('[data-cell="2"] .sb-stat-trio__label')?.textContent).toBe(
-      "RESISTANCE"
-    );
-    expect(trio?.querySelector('[data-cell="2"] .sb-stat-trio__value')?.textContent).toBe(
-      t("common.notAvailable")
-    );
-    expect(trio?.querySelector('[data-cell="2"] .sb-stat-trio__sub')?.textContent).toBe("");
+    expect(trio?.querySelector('[data-cell="2"] .sb-stat-trio__label')?.textContent).toBe("ELAPSED");
+    expect(trio?.querySelector('[data-cell="2"] .sb-stat-trio__value')?.textContent).toBe("12:41");
     // No DTO value: no stepper in the footer, the bar keeps its two slots and
     // the mode switch.
     expect(screen.querySelector(".sb-screen-workout__wide-bar sb-stepper")).toBeNull();
@@ -3068,5 +3086,114 @@ describe("04 Workout screen — wide L03 Ride (UI-20)", () => {
     expect(screen.querySelector("sb-chart-panel")?.contains(graph ?? null)).toBe(true);
     expect(screen.querySelector("sb-overview-strip")).toBeNull();
     expect(wideGraph(screen).free).toBe(true);
+  });
+});
+
+// ---- defensive reads and guards (coverage of the fallback arms) ------------
+
+describe("04 Workout screen — fallback arms", () => {
+  it("falls back to the workout name and the bare interval when a block label is blank or missing", () => {
+    const dto = fixtureDto();
+    const plan = dto.plan as unknown as { blocks: Array<Record<string, unknown>> } | null;
+    expect(plan).not.toBeNull();
+    const blocks = (plan?.blocks ?? []).map((block, index) =>
+      index === 0 ? { ...block, label: "   " } : index === 1 ? { ...block, label: undefined } : block
+    );
+    const blank = {
+      ...dto,
+      plan: { ...(plan as Record<string, unknown>), blocks },
+      blockIndex: 0,
+      blockCount: 7,
+      name: "Plan B"
+    } as unknown as SessionStateDto;
+    expect(headerBlockName(blank)).toBe("Plan B");
+    // No workout name either: the block name is empty and the pause line is
+    // the bare interval.
+    const unnamed = { ...blank, name: null } as unknown as SessionStateDto;
+    expect(headerBlockName(unnamed)).toBe("");
+    expect(pauseContext(unnamed)).toBe("interval 1 of 7");
+    // A block whose label is missing reads the same way at interval 2.
+    const missingLabel = { ...unnamed, blockIndex: 1 } as unknown as SessionStateDto;
+    expect(headerBlockName(missingLabel)).toBe("");
+    expect(pauseContext(missingLabel)).toBe("interval 2 of 7");
+  });
+
+  it("draws empty notice title and cause when a notice record carries none", async () => {
+    const bare = (overrides: Partial<NoticeDto> = {}): NoticeDto =>
+      ({ ...notice(overrides), title: undefined, body: undefined } as unknown as NoticeDto);
+
+    // Compact: the standing row and the announcement dialog.
+    const compact = await renderDto(withNotices([bare({ standing: true })], 2_250_000));
+    const row = standingRowOf(compact);
+    expect(row?.querySelector(".sb-notice__label")?.textContent).toBe("");
+    expect(row?.querySelector(".sb-notice__cause")?.textContent).toBe("");
+    const dialog = noticeDialogOf(compact);
+    expect(dialog.querySelector(".sb-notice-dialog__title")?.textContent).toBe("");
+    expect(dialog.querySelector(".sb-notice-dialog__body")?.textContent).toBe("");
+
+    // Wide: the reserved rail draws a non-standing active notice when no
+    // standing one exists, with the same empty guard.
+    document.body.replaceChildren();
+    const wide = await renderWideScreen(withLive({ notices: [bare()] }));
+    const railRow = wide.querySelector(".sb-screen-workout__rail-notice");
+    expect(railRow?.querySelector(".sb-notice__label")?.textContent).toBe("");
+    expect(railRow?.querySelector(".sb-notice__cause")?.textContent).toBe("");
+  });
+
+  it("renders N.A. for an unusable elapsed time on the paused card", async () => {
+    const dto = pausedDto();
+    dto.elapsedMs = Number.NaN;
+    const screen = await renderDto(dto);
+    expect(pauseValue(screen)).toBe(t("common.notAvailable"));
+  });
+
+  it("answers module-level exit and mode-reject requests with false when no screen is mounted", () => {
+    Workout.unmount();
+    expect(Workout.requestExit()).toBe(false);
+    expect(Workout.rejectMode(null)).toBe(false);
+  });
+
+  it("ignores malformed and guard-only actions, and opens the guarded leave only once", async () => {
+    const screen = await renderDto(withLive({ notices: [] }));
+    const own = listenOwn(screen);
+    const host = screen.querySelector(".sb-screen-workout__stats") as HTMLElement;
+    const action = (detail: unknown): void => {
+      host.dispatchEvent(new CustomEvent("sb-action", { detail, bubbles: true }));
+    };
+
+    // A CustomEvent without a detail reads null; a string detail is not an object.
+    action(null);
+    action("mode");
+    // Guard-only actions without their precondition: no open leave dialog, no
+    // mode hint, no standing notice to reopen.
+    action({ name: WORKOUT_ACTIONS.stay });
+    action({ name: WORKOUT_ACTIONS.dismissModeHint });
+    action({ name: WORKOUT_ACTIONS.reopen });
+    // A mode word outside erg / sim never switches the screen.
+    action({ name: WORKOUT_ACTIONS.mode, mode: "bogus" });
+    await flush();
+    expect(own).toEqual([]);
+    expect(screen.leaveOpen).toBe(false);
+    expect(screen.querySelector(".sb-screen-workout__leave-shell")).toBeNull();
+    expect(screen.controlMode).toBe("erg");
+
+    // A second guarded-leave request while the dialog stands is a no-op.
+    screen.requestExit();
+    await flush();
+    expect(screen.leaveOpen).toBe(true);
+    screen.requestExit();
+    await flush();
+    expect(screen.leaveOpen).toBe(true);
+    expect(screen.querySelectorAll(".sb-screen-workout__leave-shell")).toHaveLength(1);
+  });
+
+  it("returns to the empty planned composition when the DTO is cleared back to null", async () => {
+    const screen = await renderDto(freeRideDto());
+    expect(screen.getAttribute("data-ride")).toBe("free");
+    screen.dto = null;
+    await flush();
+    expect(screen.getAttribute("data-ride")).toBe("plan");
+    expect(screen.querySelector("sb-stepper")).toBeNull();
+    expect(rowLabel(screen, "intervalLeft")).toBe(t("screens.workout.metric.intervalLeft"));
   });
 });

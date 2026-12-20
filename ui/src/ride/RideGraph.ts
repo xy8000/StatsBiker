@@ -891,8 +891,9 @@ export class RideGraph extends SbElement {
   /**
    * True on a free ride (WKT-26, operator decision 2026-12-20): the live
    * graph draws the ridden watts only — no plan fill (the screen passes no
-   * plan), no window switch, no playhead and the rolling 10-minute window
-   * ends at the ride time (`freeRideRange`). The element stays stateless.
+   * plan), no window switch, the playhead runs from 0:00 with the ride time
+   * and the rolling 10-minute window ends at the ride time (`freeRideRange`).
+   * The element stays stateless.
    */
   get free(): boolean {
     return this.#free;
@@ -1140,7 +1141,7 @@ export class RideGraph extends SbElement {
   private syncPlayhead(range: GraphTimeRange): void {
     const plot = this.#parts?.plot ?? null;
     const percent =
-      this.#variant === "live" && !this.#free ? playheadPercent(this.#elapsedMs, range) : null;
+      this.#variant === "live" ? playheadPercent(this.#elapsedMs, range) : null;
     if (percent === null) {
       this.#removePlayhead();
       removeAttributeIfPresent(this, "data-playhead");

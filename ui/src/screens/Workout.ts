@@ -124,18 +124,24 @@
 //     scale control beside the mode switch (operator report 2026-12-20);
 //   - the wide paused state: the same DSN-14 card (DialogForm 406 wide,
 //     centred) over the frozen wide screen;
-//   - the free ride (WKT-26, operator decision 2026-12-20): the chart column
-//     is the normal `ChartPanel` + `<sb-ride-graph>` composition showing the
-//     watts actually ridden — no plan band, no zones, no overview strip, no
-//     playhead, no window switch — and the compact/phone screen keeps the
-//     greyed gauge (LIVE-01; no second graph at that width). The mode switch
-//     still flips SIM ↔ ERG: in ERG the stats column carries the `StatTarget`
-//     cell (manual watt target) and the footer the shared `<sb-stepper>` watt
-//     target (bounds/step/value from the DTO) in the ScaleStepper's slot; in
-//     SIM that stepper is the manual resistance and the trio's third cell is
-//     `RESISTANCE` (in ERG it reads `ELAPSED`). The compact 04 puts the same
-//     stepper in its control band, with the target readout beside it in ERG.
-//     No scale control anywhere on a free ride (no plan).
+//   - the free ride (WKT-26, operator decision 2026-12-20; v0.1.8 fix): the
+//     chart column is the normal `ChartPanel` + `<sb-ride-graph>` composition
+//     showing the watts actually ridden — no plan band, no zones, no overview
+//     strip, no window switch — and the compact/phone screen keeps the greyed
+//     gauge (LIVE-01; no second graph at that width). Its playhead runs from
+//     0:00 at the left edge of the rolling 10-minute window with the ride
+//     time (operator report 2026-12-20: „der sollte eigentlich bei Null direkt
+//     loslaufen"). The mode switch still flips SIM ↔ ERG: in ERG the stats
+//     column carries the `StatTarget` cell (manual watt target) and the footer
+//     the shared `<sb-stepper>` watt target (step/value from the DTO) in the
+//     ScaleStepper's slot; in SIM that stepper is the manual resistance. The
+//     trio's third cell is `ELAPSED` in both modes (operator report
+//     2026-12-20: the ride time was nowhere on the wide screen in SIM). Neither
+//     free-ride stepper shows a bounds line (`bounds: ""`, operator report
+//     2026-12-20: „25 bis 1500 Watt unten unter der Wattzahl — weg damit").
+//     The compact 04 puts the same stepper in its control band, with the
+//     target readout beside it in ERG. No scale control anywhere on a free
+//     ride (no plan).
 //
 // The live trace and the plan watts: the read DTO carries both. The wide
 // screen hands `live.graph.samples` (`LiveSampleDto[]`, bounded and already
@@ -720,21 +726,6 @@ export function freeRideSubtitle(mode: ControlMode): string {
   );
 }
 
-/** The bounds line of the free ride's ERG target stepper, from the DTO's own domain limits. */
-export function freeTargetBounds(
-  dto: Partial<Pick<SessionStateDto, "freeTargetMinW" | "freeTargetMaxW">> | null
-): string {
-  const min = dto?.freeTargetMinW;
-  const max = dto?.freeTargetMaxW;
-  if (!isFiniteNumber(min) || !isFiniteNumber(max)) return "";
-  return `${min} – ${max} W`;
-}
-
-/** The bounds line of the free ride's SIM resistance stepper (`0 – 100 %`). */
-export function resistanceBounds(): string {
-  return `${RESISTANCE_MIN_PERCENT} – ${RESISTANCE_MAX_PERCENT} %`;
-}
-
 /**
  * The DSN-14 paused card's one context line: `Sweet Spot · interval 6 of 7`
  * on a planned ride, `Free ride · Manual resistance` in SIM and
@@ -1267,7 +1258,9 @@ export class ScreenWorkout extends SbElement {
         label: "",
         value: dto.targetW,
         unit: t("screens.workout.unit.power"),
-        bounds: freeTargetBounds(dto),
+        // No bounds line under the watt stepper (operator report 2026-12-20:
+        // "25 bis 1500 Watt unten unter der Wattzahl ... weg damit").
+        bounds: "",
         min: dto.freeTargetMinW,
         max: dto.freeTargetMaxW,
         step: dto.freeTargetStepW,
@@ -1279,7 +1272,8 @@ export class ScreenWorkout extends SbElement {
         label: t("screens.workout.metric.resistance"),
         value: resistance,
         unit: t("screens.workout.unit.resistance"),
-        bounds: resistanceBounds(),
+        // No bounds line under the resistance stepper either (same report).
+        bounds: "",
         min: RESISTANCE_MIN_PERCENT,
         max: RESISTANCE_MAX_PERCENT,
         step: RESISTANCE_STEP_PERCENT,
@@ -1399,7 +1393,9 @@ export class ScreenWorkout extends SbElement {
     }
 
     // StatTrio: HEART RATE · CADENCE · INTERVAL LEFT (planned) — the free
-    // ride's third cell is the manual resistance (WKT-26).
+    // ride's third cell is the elapsed ride time in both modes (WKT-26,
+    // operator report 2026-12-20: the ride time was nowhere on the wide
+    // screen in SIM; the resistance stays on the footer stepper).
     const heartRate = live?.heartRateBpm ?? null;
     const cadence = live?.cadenceRpm ?? null;
     const heartRateCell = {
@@ -1421,24 +1417,14 @@ export class ScreenWorkout extends SbElement {
       sub: isFiniteNumber(cadence) ? t("screens.workout.unit.cadence") : ""
     };
     if (freeRide) {
-      const resistance = live?.resistanceLevel ?? null;
-      // The third cell is the manual resistance in SIM; in ERG the resistance
-      // is not in force (the core reports none) and the elapsed ride time
-      // takes the cell (WKT-26, operator decision 2026-12-20).
-      const third =
-        mode === "sim"
-          ? {
-              label: t("screens.workout.metric.resistance"),
-              value: formatMetricValue(resistance),
-              sub: isFiniteNumber(resistance) ? t("screens.workout.unit.resistance") : ""
-            }
-          : {
-              label: t("screens.workout.elapsed"),
-              value: isFiniteNumber(elapsedMs)
-                ? formatDuration(elapsedMs)
-                : t("common.notAvailable"),
-              sub: isFiniteNumber(elapsedMs) ? t("screens.workout.unit.time") : ""
-            };
+      // The third cell is the elapsed ride time in SIM and in ERG (operator
+      // report 2026-12-20: the ride time was nowhere on the wide screen in
+      // SIM; the manual resistance is the footer stepper).
+      const third = {
+        label: t("screens.workout.elapsed"),
+        value: isFiniteNumber(elapsedMs) ? formatDuration(elapsedMs) : t("common.notAvailable"),
+        sub: isFiniteNumber(elapsedMs) ? t("screens.workout.unit.time") : ""
+      };
       wide.trio.applyProps({
         cell0Label: heartRateCell.label,
         cell0Value: heartRateCell.value,
@@ -1480,8 +1466,8 @@ export class ScreenWorkout extends SbElement {
     // The chart column: ChartPanel(Wide) + RideGraph (+ the OverviewStrip on a
     // planned ride — a free ride has no plan strip). A free ride draws the
     // watts actually ridden in the same live graph: no plan band, no zones,
-    // no playhead and no window switch (WKT-26, LIVE-02; operator decision
-    // 2026-12-20).
+    // no window switch, but the playhead follows the ride time from 0:00
+    // (WKT-26, LIVE-02; operator decisions 2026-12-20).
     const plan = freeRide ? [] : planSegments(live?.overview ?? []);
     // One clock for both components (operator report 2026-12-19): the graph
     // playhead and the overview strip cursor read the same plan position — the

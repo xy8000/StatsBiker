@@ -823,7 +823,7 @@ describe("<sb-ride-graph> on a free ride (WKT-26, operator decision 2026-12-20)"
     expect(freeRideRange(761_000)).toEqual({ minS: 161, maxS: 761 });
   });
 
-  it("draws the ridden watts with no plan band, zones, playhead or window switch", async () => {
+  it("draws the ridden watts with no plan band, zones or window switch, and the playhead at the ride time", async () => {
     const graph = createGraph();
     await flush();
 
@@ -846,10 +846,54 @@ describe("<sb-ride-graph> on a free ride (WKT-26, operator decision 2026-12-20)"
     const resolved = typeof range === "function" ? range() : range;
     expect(resolved).toEqual([161, 761]);
 
-    // No playhead line and no playhead attribute (a free ride has no plan
-    // position to mark).
-    expect(graph.querySelector(".sb-ride-graph__playhead")).toBeNull();
-    expect(graph.hasAttribute("data-playhead")).toBe(false);
+    // The playhead marks the ride time (12:41 at the right edge of its
+    // rolling window) — it is drawn on the free face too (operator report
+    // 2026-12-20: "der sollte eigentlich bei Null direkt loslaufen").
+    const head = (): HTMLElement | null =>
+      graph.querySelector<HTMLElement>(".u-over .sb-ride-graph__playhead");
+    expect(head()).not.toBeNull();
+    expect(head()?.style.getPropertyValue("left")).toBe("100%");
+    expect(graph.getAttribute("data-playhead")).toBe("100");
+  });
+
+  it("starts the free ride's playhead at 0 % at 0:00, reaches 50 % at 300 s and stays visible after 10 min", async () => {
+    // 0:00: the rolling window is 0:00 … 10:00 and the playhead sits at the
+    // left edge.
+    const start = createGraph({ elapsedMs: 0, samples: samples([0]) });
+    await flush();
+    expect(start.querySelector(".u-over .sb-ride-graph__playhead")).not.toBeNull();
+    expect(start.getAttribute("data-playhead")).toBe("0");
+    expect(
+      start.querySelector<HTMLElement>(".u-over .sb-ride-graph__playhead")?.style.getPropertyValue("left")
+    ).toBe("0%");
+
+    // 5:00: the window still starts at 0:00, the playhead is half way across.
+    start.elapsedMs = 300_000;
+    await flush();
+    expect(start.getAttribute("data-playhead")).toBe("50");
+    expect(
+      start.querySelector<HTMLElement>(".u-over .sb-ride-graph__playhead")?.style.getPropertyValue("left")
+    ).toBe("50%");
+
+    // Past ten minutes the window slides with the ride; the playhead stays on
+    // the right edge and never leaves the DOM.
+    start.elapsedMs = 660_000;
+    await flush();
+    expect(start.querySelector(".u-over .sb-ride-graph__playhead")).not.toBeNull();
+    expect(start.getAttribute("data-playhead")).toBe("100");
+  });
+
+  it("skips non-finite plan boundaries when building the x grid", () => {
+    const scene = liveGraphScene(
+      input({
+        plan: [{ zone: "z2", tStartMs: 0, tEndMs: Number.POSITIVE_INFINITY, targetW: 150 }]
+      }),
+      600,
+      340
+    );
+    const xs = scene.data[0] as number[];
+    expect(xs[0]).toBe(0);
+    expect(xs.every((value) => Number.isFinite(value))).toBe(true);
   });
 
   it("ignores a plan handed in on top of free and appends samples without a rebuild", async () => {

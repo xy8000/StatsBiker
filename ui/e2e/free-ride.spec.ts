@@ -1,11 +1,15 @@
-// v0.1.7 free ride (WKT-26, LIVE-02, operator decision 2026-12-20): the wide
-// free ride draws the watts actually ridden in the normal chart composition
-// (ChartPanel + RideGraph, no plan fill, no overview strip, no playhead, no
-// window switch) and switches SIM ↔ ERG with the same shared controls as a
-// planned ride: the shared `<sb-stepper>` is the SIM resistance in percent,
-// and in ERG the manual watt target (bounds/step/value from the DTO) with the
-// target read-out in the target position. The compact/phone screen keeps the
-// greyed gauge (LIVE-01) and the same stepper in its band.
+// v0.1.7 free ride (WKT-26, LIVE-02, operator decision 2026-12-20; v0.1.8
+// fix): the wide free ride draws the watts actually ridden in the normal
+// chart composition (ChartPanel + RideGraph, no plan fill, no overview strip,
+// no window switch, the playhead running with the ride time from 0:00) and
+// switches SIM ↔ ERG with the same shared controls as a planned ride: the
+// shared `<sb-stepper>` is the SIM resistance in percent, and in ERG the
+// manual watt target (step/value from the DTO) with the target read-out in
+// the target position. Neither free-ride stepper shows a bounds line
+// (operator report 2026-12-20: "25 bis 1500 Watt unten unter der Wattzahl —
+// weg damit"), and the third stat cell is ELAPSED in both modes (the ride
+// time was nowhere on the wide screen in SIM). The compact/phone screen keeps
+// the greyed gauge (LIVE-01) and the same stepper in its band.
 //
 // Runs over the BUILT ui/dist through `?route=workout&fixture=free` — the
 // free fixture set mirrors the core's SIM ↔ ERG switch, target and resistance
@@ -32,21 +36,27 @@ async function openFreeRide(
   return errors;
 }
 
-test("wide: the free ride draws the ridden watts in the live graph, without plan strip, playhead or window switch", async ({
+test("wide: the free ride draws the ridden watts with a playhead, no plan strip or window switch, ELAPSED in the trio and no stepper bounds", async ({
   page
 }) => {
   const errors = await openFreeRide(page, WIDE);
   await expect(page.locator("sb-screen-workout")).toHaveAttribute("data-layout", "wide");
 
   // The normal chart composition: ChartPanel(Wide) + RideGraph; no overview
-  // strip, no window switch, no playhead, no plan fill.
+  // strip, no window switch, no plan fill — and the playhead marks the ride
+  // time (12:41 at the right edge of its rolling window).
   const graph = page.locator("sb-screen-workout sb-chart-panel sb-ride-graph");
   await expect(graph).toBeVisible();
   await expect(graph).toHaveAttribute("data-mode", "free");
   await expect(graph).toHaveAttribute("data-window", "off");
   await expect(page.locator("sb-screen-workout sb-overview-strip")).toHaveCount(0);
   await expect(graph.locator(".sb-ride-graph__window")).toBeHidden();
-  await expect(graph.locator(".sb-ride-graph__playhead")).toHaveCount(0);
+  await expect(graph).toHaveAttribute("data-playhead", "100");
+  const playhead = graph.locator(".sb-ride-graph__playhead");
+  await expect(playhead).toBeVisible();
+  const playheadBox = await playhead.boundingBox();
+  expect(playheadBox?.width ?? 0).toBeLessThanOrEqual(3);
+  expect(playheadBox?.height ?? 0).toBeGreaterThan(50);
   // The reserved notice rail band stays in the chart (NTC-02, NFR-27).
   await expect(graph.locator(".sb-ride-graph__band")).toBeVisible();
 
@@ -57,11 +67,17 @@ test("wide: the free ride draws the ridden watts in the live graph, without plan
   expect(box?.width ?? 0).toBeGreaterThan(400);
   expect(box?.height ?? 0).toBeGreaterThan(200);
 
-  // SIM: the third stat cell is the manual resistance; the footer carries the
-  // shared Stepper as the resistance control, and no scale stepper exists.
+  // SIM: the third stat cell is the elapsed ride time (the ride time had no
+  // place on the wide screen before — operator report 2026-12-20); the footer
+  // carries the shared Stepper as the resistance control, and no scale
+  // stepper exists.
   const trio = page.locator("sb-screen-workout .sb-screen-workout__wide-trio");
-  await expect(trio.locator('[data-cell="2"] .sb-stat-trio__label')).toHaveText("RESISTANCE");
-  await expect(trio.locator('[data-cell="2"] .sb-stat-trio__value')).toHaveText("42");
+  await expect(trio.locator('[data-cell="2"] .sb-stat-trio__label')).toHaveText("ELAPSED");
+  await expect(trio.locator('[data-cell="2"] .sb-stat-trio__value')).toHaveText("12:41");
+  await expect(trio.locator('[data-cell="2"] .sb-stat-trio__sub')).toHaveText("min");
+  await expect(
+    page.locator("sb-screen-workout .sb-screen-workout__wide-stats")
+  ).toContainText("ELAPSED");
   // No scale control on a free ride: the topbar's contract slot stays hidden
   // and the footer's slot carries the free ride's stepper.
   await expect(page.locator("sb-screen-workout .sb-ride-topbar__scale")).toBeHidden();
@@ -73,16 +89,24 @@ test("wide: the free ride draws the ridden watts in the live graph, without plan
   await expect(stepper.locator(".sb-stepper__label")).toHaveText("RESISTANCE");
   await expect(stepper.locator(".sb-stepper__value")).toHaveText("42");
   await expect(stepper.locator(".sb-stepper__unit")).toHaveText("%");
-  await expect(stepper.locator(".sb-stepper__bounds")).toHaveText("0 – 100 %");
+  // No bounds line under the resistance stepper (operator report 2026-12-20).
+  await expect(stepper.locator(".sb-stepper__bounds")).toBeHidden();
+  await expect(stepper).not.toContainText("0 – 100 %");
+  await expect(page.locator("sb-screen-workout .sb-screen-workout__wide-bar")).not.toContainText(
+    "0 – 100 %"
+  );
 
   const violations = await collectLayoutViolations(page);
   expect(violations, formatViolations("wide free ride at 1440", violations)).toEqual([]);
 
   // The stepper writes the resistance through `set_resistance`; the fixture
-  // answers the new snapshot and the screen follows the DTO.
+  // answers the new snapshot and the screen follows the DTO. The elapsed cell
+  // keeps ticking with the ride clock, not with the resistance.
   await stepper.locator(".sb-stepper__button-plus").click();
   await expect(stepper.locator(".sb-stepper__value")).toHaveText("47");
-  await expect(trio.locator('[data-cell="2"] .sb-stat-trio__value')).toHaveText("47");
+  await expect(trio.locator('[data-cell="2"] .sb-stat-trio__label')).toHaveText("ELAPSED");
+  await expect(trio.locator('[data-cell="2"] .sb-stat-trio__value')).toHaveText("12:41");
+  await expect(stepper).not.toContainText("0 – 100 %");
 
   expect(errors).toEqual([]);
 });
@@ -97,13 +121,14 @@ test("wide: switching the free ride to ERG shows the watt-target stepper and the
   await modeSwitch.locator('[data-option="erg"]').click();
   await expect(modeSwitch).toHaveAttribute("data-mode", "erg");
 
-  // The graph stays the plan-less live watt graph.
+  // The graph stays the plan-less live watt graph, with its playhead.
   const graph = page.locator("sb-screen-workout sb-chart-panel sb-ride-graph");
   await expect(graph).toHaveAttribute("data-mode", "free");
-  await expect(graph.locator(".sb-ride-graph__playhead")).toHaveCount(0);
+  await expect(graph).toHaveAttribute("data-playhead", "100");
+  await expect(graph.locator(".sb-ride-graph__playhead")).toBeVisible();
 
-  // The manual target takes the planned target position; the third cell
-  // becomes the elapsed time (the core reports no resistance in ERG).
+  // The manual target takes the planned target position; the third cell is
+  // the elapsed time in ERG too.
   const target = page.locator("sb-screen-workout .sb-screen-workout__wide-target");
   await expect(target.locator(".sb-stat-target__label")).toHaveText("TARGET · ENFORCED IN ERG");
   await expect(target.locator(".sb-stat-target__value")).toHaveText("225 W");
@@ -112,14 +137,18 @@ test("wide: switching the free ride to ERG shows the watt-target stepper and the
   await expect(trio.locator('[data-cell="2"] .sb-stat-trio__label')).toHaveText("ELAPSED");
   await expect(trio.locator('[data-cell="2"] .sb-stat-trio__value')).toHaveText("12:41");
 
-  // The footer's shared Stepper is the watt target: bounds and step from the
-  // DTO (`25 – 1500 W`, 5 W), value from the DTO — the first SIM → ERG switch
-  // opened at the ride's effective FTP (225 W).
+  // The footer's shared Stepper is the watt target: step and value from the
+  // DTO, value from the DTO — the first SIM → ERG switch opened at the ride's
+  // effective FTP (225 W) — and no bounds line under it.
   const stepper = page.locator("sb-screen-workout .sb-screen-workout__wide-bar sb-stepper");
   await expect(stepper.locator(".sb-stepper__label")).toBeHidden();
   await expect(stepper.locator(".sb-stepper__value")).toHaveText("225");
   await expect(stepper.locator(".sb-stepper__unit")).toHaveText("W");
-  await expect(stepper.locator(".sb-stepper__bounds")).toHaveText("25 – 1500 W");
+  await expect(stepper.locator(".sb-stepper__bounds")).toBeHidden();
+  await expect(stepper).not.toContainText("25 – 1500 W");
+  await expect(page.locator("sb-screen-workout .sb-screen-workout__wide-bar")).not.toContainText(
+    "25 – 1500 W"
+  );
 
   const violations = await collectLayoutViolations(page);
   expect(violations, formatViolations("wide free ride ERG at 1440", violations)).toEqual([]);
@@ -128,14 +157,16 @@ test("wide: switching the free ride to ERG shows the watt-target stepper and the
   await expect(stepper.locator(".sb-stepper__value")).toHaveText("230");
   await expect(target.locator(".sb-stat-target__value")).toHaveText("230 W");
 
-  // Back to SIM: the resistance cell and resistance stepper return; the
-  // target is kept as a reference and leaves the stats column.
+  // Back to SIM: the resistance stepper returns; the target is kept as a
+  // reference and leaves the stats column; the trio stays ELAPSED.
   await modeSwitch.locator('[data-option="sim"]').click();
   await expect(modeSwitch).toHaveAttribute("data-mode", "sim");
   await expect(stepper.locator(".sb-stepper__label")).toHaveText("RESISTANCE");
   await expect(stepper.locator(".sb-stepper__unit")).toHaveText("%");
   await expect(stepper.locator(".sb-stepper__value")).toHaveText("42");
-  await expect(trio.locator('[data-cell="2"] .sb-stat-trio__label')).toHaveText("RESISTANCE");
+  await expect(stepper.locator(".sb-stepper__bounds")).toBeHidden();
+  await expect(trio.locator('[data-cell="2"] .sb-stat-trio__label')).toHaveText("ELAPSED");
+  await expect(trio.locator('[data-cell="2"] .sb-stat-trio__value')).toHaveText("12:41");
   await expect(page.locator("sb-screen-workout .sb-screen-workout__wide-target")).toHaveCount(0);
 
   expect(errors).toEqual([]);
@@ -156,6 +187,8 @@ test("phone: the free ride keeps the greyed gauge and the same shared stepper in
   await expect(stepper.locator(".sb-stepper__label")).toHaveText("RESISTANCE");
   await expect(stepper.locator(".sb-stepper__value")).toHaveText("42");
   await expect(stepper.locator(".sb-stepper__unit")).toHaveText("%");
+  await expect(stepper.locator(".sb-stepper__bounds")).toBeHidden();
+  await expect(stepper).not.toContainText("0 – 100 %");
 
   const violations = await collectLayoutViolations(page);
   expect(violations, formatViolations("phone free ride at 390", violations)).toEqual([]);
