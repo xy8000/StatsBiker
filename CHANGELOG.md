@@ -8,6 +8,39 @@ footer also name.
 
 <!-- Entries are prepended below this line by the release workflow. -->
 
+## v0.1.9 — 2026-12-20
+
+### Features
+
+- **ui**: UI-35 Settings — Devices card and Connection log export (`ccf9f41`)
+- **ui**: UI-34 L08 Devices — table, detail panel, roles, priority, resolved source, read-only and Forget (`cbd3f29`)
+- **ui**: UI-33 pair device — capability state, scan, nearby list and the 3 + 1 entry (`6e96213`)
+- **ui**: UI-32 device routes, nav wiring and the device ipc surface (`406168a`)
+- **ble**: BE-51 connection-log export to a chosen path (`12deabf`)
+- **ble**: BE-50 the devices read — roles, per-metric priority, resolved source (`1007ca3`)
+- **ble**: BE-49 forget a paired device (`a8cf880`)
+- **ble**: BE-48 scan and pair the device the operator picked (`095f6b5`)
+
+### Fixes
+
+- **ui**: Settings zone lists keep a 44 px row pitch, no stretching (v0.1.8) (`5228664`)
+- **ui**: v0.1.8 laptop shell is window-high; NavRail foot stays inside the window (`51b96fb`)
+- **ui**: v0.1.8 resume lead-in shows the countdown figure 5 ... 1 (`441ea36`)
+- **ui**: v0.1.8 mode switch SIM -> ERG is never dropped silently (`6ead793`)
+- **ui**: FTP stepper — ERG/SIM cell typography and the value centred between the ± pairs (`6676e23`)
+- **ui**: workout overview — repeats and duration in one row, drop the caption (`b994b1b`)
+- **ui**: v0.1.8 free ride — ELAPSED in both modes, playhead from 0:00, no stepper bounds (`9453064`)
+- **ui**: v0.1.8 ride-start + free-ride-start edge to edge, centred countdown (`96d456c`)
+
+### Documentation
+
+- regenerate OpenProject mirror after WKT-26/LIVE-02 amendment (`1ee92d7`)
+
+### Tests
+
+- **ui**: cover the row components' display getters (Coveralls top-up) (`773d685`)
+- **ble**: cover the BE-49 forget shell paths in the default build (`14a74a4`)
+- **ble**: cover the device pairing shell paths in the default build (`a434753`)
 ## v0.1.8 — 2026-12-20
 
 ### Features
