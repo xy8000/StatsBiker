@@ -10,9 +10,11 @@
 //     slot keeps its heading and a one-line "Nothing for this slot" (a missing
 //     group reads as a bug, WKT-27);
 //   - one row per workout: a contract ListTile (name, meta line with the real
-//     duration, block count and repeat count, the `Preselected` marker on the
-//     DTO's `preselectedId`) over the generated thumbnail profile of UI-08
-//     (`<sb-workout-profile mode="thumbnail">`, WKT-03/05 — no stored image).
+//     duration, block count and repeat count, the `Preselected` word on the
+//     DTO's `preselectedId` — the word only, no highlight, operator decision
+//     2026-12-20; only the opened row is marked) over the generated thumbnail
+//     profile of UI-08 (`<sb-workout-profile mode="thumbnail">`, WKT-03/05 —
+//     no stored image).
 //
 // Tapping a row opens the detail block in place, under that row. The detail
 // renders from the `PreRideDto` the `choose_workout` command answers with — the
@@ -486,18 +488,14 @@ export class ScreenChooseWorkout extends SbElement {
     const preRide = this.#preRide;
 
     const detail = this.ensureDetail();
-    if (activeId === null || (preRide === null && this.#detailError === null)) {
+    // The mark follows the tap, not the answer: the tapped row highlights as
+    // soon as it is opened and loses the mark the moment nothing is open.
+    const row = activeId === null ? null : this.findRow(activeId);
+    this.markOpen(row === null ? null : activeId);
+    if (row === null || activeId === null || (preRide === null && this.#detailError === null)) {
       this.detachDetail(detail);
       return;
     }
-
-    const row = this.findRow(activeId);
-    if (row === null) {
-      this.detachDetail(detail);
-      return;
-    }
-
-    this.markOpen(activeId);
 
     if (this.#detailError !== null || preRide === null) {
       detail.content.hidden = true;
@@ -565,13 +563,20 @@ export class ScreenChooseWorkout extends SbElement {
     }
   }
 
-  private markOpen(activeId: string): void {
+  /**
+   * Mark the one row whose detail is open (`data-open="true"`); every other
+   * row — the pre-selected one included — stays unmarked. `null` clears the
+   * mark so a closed row keeps no highlight (operator decision 2026-12-20).
+   */
+  private markOpen(activeId: string | null): void {
     const parts = this.#parts;
     if (parts === null) return;
     for (const row of parts.library.querySelectorAll<HTMLElement>(
       ".sb-screen-choose-workout__row"
     )) {
-      row.setAttribute("data-open", row.getAttribute("data-workout-id") === activeId ? "true" : "false");
+      const open =
+        activeId !== null && row.getAttribute("data-workout-id") === activeId;
+      row.setAttribute("data-open", open ? "true" : "false");
     }
   }
 

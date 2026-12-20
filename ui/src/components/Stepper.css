@@ -3,9 +3,20 @@
  * Master 190 x 96: label 11/400 over one control group [− | value slot | +]
  * with the bounds line 11/400 under it (style-guide §16: "a stepper is one
  * group, not three parts on a shelf" — − 44, gap 8, value slot 86, gap 8,
- * + 44 = 190). The − / + hit areas are the 44 x 44 floor of NFR-63, radius
- * sm, transparent fill, color.border.strong outline, glyph 18/600 in
- * color.text.primary.
+ * + 44 = 190). The − / + hit areas are the 44 x 44 floor of NFR-63, glyph
+ * 18/600 in color.text.primary.
+ *
+ * Operator report 2026-12-20 (workout detail): the transparent 44 x 44 square
+ * with the color.border.strong rim read as a foreign body beside the ERG/SIM
+ * segmented control. The cells now carry that control's look (SegmentedControl:
+ * a filled color.bg.subtle block — the #212936 the DSN-04 detail frames draw
+ * for `rep-dec` / `rep-inc` — radius.md, no contrasting rim, accent.brand fill
+ * with the accent.on-brand glyph while pressed, glyph dimmed to
+ * color.text.disabled at a bound). Departure from style-guide §16 (radius.sm,
+ * transparent fill, border.strong outline) recorded in the PR body.
+ *
+ * The label is the panel's overline: 11/400, +1 % tracking, secondary colour,
+ * uppercased like the DSN-04 `REPEATS` caption and the sibling detail blocks.
  *
  * Type sizes resolve from the ramp: the value is --type-metric-medium
  * (32/600, style-guide §16 — the master draws 24/600, recorded in the PR
@@ -13,9 +24,9 @@
  * step), label and bounds --type-caption (11/400). The unit sits on the
  * value's baseline as a trailing run, never as a separate box.
  *
- * At a bound the control is a native disabled button: the glyph dims to
- * color.text.disabled and the border keeps color.border.strong (the master's
- * at-bound variant binds the same three tokens as default).
+ * At a bound the control is a native disabled button: the cell keeps the
+ * color.bg.subtle fill and the glyph dims to color.text.disabled (the
+ * master's at-bound variant dims the glyph and leaves the cell fill).
  *
  * [hidden] is honoured explicitly for the collapsed label/unit/bounds lines.
  */
@@ -42,6 +53,7 @@
   line-height: 1.2728;
   letter-spacing: 0.01em;
   color: var(--color-text-secondary);
+  text-transform: uppercase;
   overflow-wrap: anywhere;
 }
 
@@ -51,21 +63,28 @@
   gap: var(--space-2);
 }
 
-/* 44 x 44 hit area (style-guide §16; NFR-63 target floor). */
+/* 44 x 44 hit area (style-guide §16; NFR-63 target floor) drawn as a
+ * segmented-control cell: filled color.bg.subtle, radius.md, no rim. */
 .sb-stepper__button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   inline-size: 44px;
   block-size: 44px;
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-sm);
-  background-color: transparent;
+  border: 0;
+  border-radius: var(--radius-md);
+  background-color: var(--color-bg-subtle);
   color: var(--color-text-primary);
   cursor: pointer;
   transition:
-    color var(--motion-fast) var(--easing-standard),
-    border-color var(--motion-fast) var(--easing-standard);
+    background-color var(--motion-fast) var(--easing-standard),
+    color var(--motion-fast) var(--easing-standard);
+}
+
+/* The segmented control's active look while the cell is held down. */
+.sb-stepper__button:active:not([disabled]) {
+  background-color: var(--color-accent-brand);
+  color: var(--color-accent-on-brand);
 }
 
 .sb-stepper__button[disabled] {
