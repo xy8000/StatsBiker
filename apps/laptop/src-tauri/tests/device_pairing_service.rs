@@ -5,7 +5,7 @@
 //! them too.
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Barrier, Mutex};
 use std::time::{Duration, Instant};
 
 use sb_adapter_store::SqliteStore;
@@ -13,7 +13,7 @@ use sb_app::{HostCapabilities, WorkoutLibrary};
 use sb_domain::{DeviceId, DeviceState, ResistancePercent, Watt};
 use sb_ports::{
     Ack, BodyLocation, Capabilities, ClockPort, DiscoveredTrainer, PortError, SampleTick,
-    ScanCancel, SensorFacts, TrainerPort,
+    ScanCancel, ScanHandle, SensorFacts, TrainerPort,
 };
 use sb_shell_laptop::{Runtime, Shell};
 use sb_testkit::{FakeProbe, FakeTrainer, ManualClock};
@@ -494,4 +494,219 @@ fn a_strap_link_loss_reaches_home_pre_ride_and_devices_reads_and_reconnects() {
         .expect("the strap is listed");
     assert!(strap.paired && strap.ready);
     shell.shutdown();
+}
+
+/// A trainer double with an out-of-band scan handle (ISSUE-247): its `wait`
+/// holds the window open until it is cancelled — the way the BLE adapter's
+/// `discover()` waits its window out in slices — and records how it ended.
+struct OutOfBandScan {
+    inner: FakeTrainer,
+    started: Arc<Barrier>,
+    outcomes: Arc<Mutex<Vec<&'static str>>>,
+}
+
+impl OutOfBandScan {
+    fn new(inner: FakeTrainer) -> Self {
+        Self {
+            inner,
+            started: Arc::new(Barrier::new(2)),
+            outcomes: Arc::new(Mutex::new(Vec::new())),
+        }
+    }
+}
+
+struct OutOfBandHandle {
+    found: Vec<DiscoveredTrainer>,
+    started: Arc<Barrier>,
+    outcomes: Arc<Mutex<Vec<&'static str>>>,
+}
+
+impl ScanHandle for OutOfBandHandle {
+    fn wait(
+        &self,
+        timeout: Duration,
+        cancel: ScanCancel,
+    ) -> Result<Vec<DiscoveredTrainer>, PortError> {
+        self.started.wait();
+        let deadline = Instant::now() + timeout;
+        let outcome = loop {
+            if cancel.is_cancelled() {
+                break "cancel";
+            }
+            if Instant::now() >= deadline {
+                break "timeout";
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        self.outcomes.lock().expect("outcomes").push(outcome);
+        Ok(self.found.clone())
+    }
+}
+
+impl TrainerPort for OutOfBandScan {
+    fn scan(&mut self, timeout: Duration) -> Result<Vec<DiscoveredTrainer>, PortError> {
+        self.inner.scan(timeout)
+    }
+
+    fn scan_cancellable(
+        &mut self,
+        timeout: Duration,
+        cancel: ScanCancel,
+    ) -> Result<Vec<DiscoveredTrainer>, PortError> {
+        self.inner.scan_cancellable(timeout, cancel)
+    }
+
+    fn scan_handle(&self) -> Option<Arc<dyn ScanHandle>> {
+        Some(Arc::new(OutOfBandHandle {
+            found: self.inner.discoverable.clone(),
+            started: Arc::clone(&self.started),
+            outcomes: Arc::clone(&self.outcomes),
+        }))
+    }
+
+    fn connect(&mut self, id: &DeviceId) -> Result<Capabilities, PortError> {
+        self.inner.connect(id)
+    }
+
+    fn request_control(&mut self) -> Result<(), PortError> {
+        self.inner.request_control()
+    }
+
+    fn set_target(&mut self, target: Watt) -> Result<Ack, PortError> {
+        self.inner.set_target(target)
+    }
+
+    fn release(&mut self) -> Result<(), PortError> {
+        self.inner.release()
+    }
+
+    fn set_resistance(&mut self, percent: ResistancePercent) -> Result<Ack, PortError> {
+        self.inner.set_resistance(percent)
+    }
+
+    fn state(&self) -> DeviceState {
+        self.inner.state()
+    }
+
+    fn poll_sample(&mut self, wait: Duration) -> Result<Option<SampleTick>, PortError> {
+        self.inner.poll_sample(wait)
+    }
+
+    fn disconnect(&mut self) -> Result<(), PortError> {
+        self.inner.disconnect()
+    }
+
+    fn linked_devices(&mut self) -> Vec<DeviceId> {
+        self.inner.linked_devices()
+    }
+}
+
+/// ISSUE-247 — a scan window waits outside the shell lock: `devices_state`,
+/// `home_state`, `device_readings` and `session_state` answer at once while
+/// the window is open, a second scan is refused, and `stop_scan` ends the
+/// window promptly with the devices seen so far.
+#[test]
+fn every_command_answers_while_a_scan_window_is_open_and_stop_scan_ends_it() {
+    let double = OutOfBandScan::new(FakeTrainer::new(controllable()).with_sensor(
+        "fake-hr",
+        "Fake HR",
+        heart_rate_strap(),
+    ));
+    let started = Arc::clone(&double.started);
+    let outcomes = Arc::clone(&double.outcomes);
+    let (_dir, shell, _clock) = world("open-window", double);
+
+    let scanning = {
+        let shell = shell.clone();
+        std::thread::spawn(move || shell.scan_devices(60_000))
+    };
+    // The scan window is open: the handle waits in its slices.
+    started.wait();
+
+    let asked = Instant::now();
+    let devices = shell.devices_state();
+    let home = shell.home_state().expect("home reads");
+    let _readings = shell.device_readings();
+    let _session = shell.session_state();
+    assert!(
+        asked.elapsed() < Duration::from_secs(2),
+        "the reads answered in {:?} while the scan window was open",
+        asked.elapsed()
+    );
+    assert!(devices.capabilities.ble);
+    assert!(home.devices.len() <= 2);
+
+    // Only one window at a time: a second scan answers a retryable error.
+    let refused = shell
+        .scan_devices(50)
+        .expect_err("a second scan is refused while one is open");
+    assert!(refused.retryable);
+
+    let asked = Instant::now();
+    shell.stop_scan();
+    assert!(asked.elapsed() < Duration::from_millis(500));
+    let scan = scanning
+        .join()
+        .expect("the scan thread finishes")
+        .expect("a stopped scan answers its list");
+    assert!(
+        asked.elapsed() < Duration::from_secs(2),
+        "the stopped scan ended after {:?}",
+        asked.elapsed()
+    );
+    assert_eq!(scan.devices.len(), 2);
+    assert_eq!(*outcomes.lock().expect("outcomes"), vec!["cancel"]);
+    shell.shutdown();
+}
+
+/// Runs `run` while a scan window is open and asserts the command cancelled
+/// the window and ended it promptly (ISSUE-247): the BLE worker is FIFO, so
+/// the trainer-near commands release it before taking the shell lock.
+fn assert_command_ends_the_open_scan(tag: &str, run: impl FnOnce(&Shell)) {
+    let double = OutOfBandScan::new(FakeTrainer::new(controllable()));
+    let started = Arc::clone(&double.started);
+    let outcomes = Arc::clone(&double.outcomes);
+    let (_dir, shell, _clock) = world(tag, double);
+    shell.pair_device("fake-kickr").expect("the trainer pairs");
+    let scanning = {
+        let shell = shell.clone();
+        std::thread::spawn(move || shell.scan_devices(60_000))
+    };
+    started.wait();
+    let asked = Instant::now();
+    run(&shell);
+    let scan = scanning
+        .join()
+        .expect("the scan thread finishes")
+        .expect("the cancelled scan answers its list");
+    assert!(
+        asked.elapsed() < Duration::from_secs(2),
+        "{tag}: the command ended the scan window after {:?}",
+        asked.elapsed()
+    );
+    assert_eq!(*outcomes.lock().expect("outcomes"), vec!["cancel"], "{tag}");
+    assert_eq!(scan.devices.len(), 1, "{tag}");
+    shell.shutdown();
+}
+
+#[test]
+fn device_and_start_commands_end_an_open_scan_window_first() {
+    assert_command_ends_the_open_scan("pair-cancel", |shell| {
+        shell.pair_device("fake-kickr").expect("pairs");
+    });
+    assert_command_ends_the_open_scan("connect-cancel", |shell| {
+        shell.connect_device("fake-kickr").expect("connects");
+    });
+    assert_command_ends_the_open_scan("forget-cancel", |shell| {
+        shell.forget_device("fake-kickr").expect("forgets");
+    });
+    assert_command_ends_the_open_scan("go-cancel", |shell| {
+        shell
+            .choose_workout("starter-sweet-spot-3x20")
+            .expect("a workout is chosen");
+        shell.go(None).expect("starts");
+    });
+    assert_command_ends_the_open_scan("free-cancel", |shell| {
+        shell.start_free_ride().expect("starts");
+    });
 }

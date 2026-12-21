@@ -381,6 +381,25 @@ impl ScanCancel {
     }
 }
 
+/// The handle of one scan window that can be waited out without the `&mut
+/// self` borrow of the port (ISSUE-247).
+///
+/// A shell that must not hold its own lock across the scan window takes the
+/// handle, drops every lock and waits here; the adapter keeps its worker and
+/// its queue underneath. Adapters that answer at once (the simulator, test
+/// doubles) return `None` from [`TrainerPort::scan_handle`] and keep the
+/// under-lock path — nothing waits there.
+pub trait ScanHandle: Send + Sync {
+    /// Wait out one scan window of `timeout`, ending early when `cancel`
+    /// fires, and answer the devices seen so far — the same contract as
+    /// [`TrainerPort::scan_cancellable`].
+    fn wait(
+        &self,
+        timeout: Duration,
+        cancel: ScanCancel,
+    ) -> Result<Vec<DiscoveredTrainer>, PortError>;
+}
+
 /// The one port every radio sits behind.
 pub trait TrainerPort {
     /// Scan for `timeout`, returning what advertised. Must not block longer
@@ -399,6 +418,15 @@ pub trait TrainerPort {
     ) -> Result<Vec<DiscoveredTrainer>, PortError> {
         let _ = cancel;
         self.scan(timeout)
+    }
+
+    /// An out-of-band handle for [`TrainerPort::scan_cancellable`], or `None`
+    /// when the adapter has no window to wait out (ISSUE-247). The default
+    /// `None` keeps every at-once adapter (the simulator, test doubles) on
+    /// the under-lock path; a radio whose scan blocks returns a handle so the
+    /// shell can drop its lock for the window and serve every other command.
+    fn scan_handle(&self) -> Option<Arc<dyn ScanHandle>> {
+        None
     }
 
     /// Connect and move to `DeviceState::Ready`. The adapter records every
@@ -454,8 +482,10 @@ pub trait TrainerPort {
 /// contract suite asserts this set of methods is the entire surface. The tenth
 /// method is `scan_cancellable` (ISSUE-235), which has a default body so the
 /// nine-method contract is unchanged for adapters that cannot cancel. The
-/// eleventh is `linked_devices` (HR-Tracker #236, B1).
-pub const PORT_METHODS: usize = 11;
+/// eleventh is `linked_devices` (HR-Tracker #236, B1). The twelfth is
+/// `scan_handle` (ISSUE-247), also defaulted to `None` so an at-once adapter
+/// changes nothing.
+pub const PORT_METHODS: usize = 12;
 
 #[cfg(test)]
 mod tests {

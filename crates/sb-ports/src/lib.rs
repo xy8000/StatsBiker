@@ -62,6 +62,6 @@ pub use settings::{
 pub use store_export::{FULL_STORE_FORMAT_VERSION, StoreExportPort};
 pub use trainer::{
     Ack, BodyLocation, Capabilities, DeviceKind, DiscoveredTrainer, MissingCharacteristic,
-    MissingCharacteristics, READ_ONLY_TRAINER_REASON, SampleTick, ScanCancel, SensorFacts,
-    TrainerPort,
+    MissingCharacteristics, READ_ONLY_TRAINER_REASON, SampleTick, ScanCancel, ScanHandle,
+    SensorFacts, TrainerPort,
 };

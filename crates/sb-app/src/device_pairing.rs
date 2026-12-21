@@ -95,6 +95,21 @@ impl SessionHost {
         let found = trainer
             .scan_cancellable(timeout, cancel)
             .map_err(AppError::Port)?;
+        self.apply_scan_result(store, found)
+    }
+
+    /// Record a finished scan window's answer (BE-48, DEV-01, DEV-02): every
+    /// discovered peripheral enters the device registry and is projected with
+    /// its `paired` and `ready` state. Split from the wait so a shell can drop
+    /// its lock while the radio waits the window out (ISSUE-247).
+    pub fn apply_scan_result<S>(
+        &mut self,
+        store: &mut S,
+        found: Vec<DiscoveredTrainer>,
+    ) -> Result<Vec<DiscoveredDevice>, AppError>
+    where
+        S: RememberedDevicesPort,
+    {
         let remembered = store.load_remembered_devices()?;
         self.devices_mut().observe_discovery(&found);
         Ok(found

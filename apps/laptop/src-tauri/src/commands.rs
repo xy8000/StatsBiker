@@ -41,12 +41,25 @@ pub fn capabilities(state: State<'_, AppState>) -> CapabilitiesDto {
 /// It lists every advertised peripheral with its kind and paired state and
 /// connects nothing; a scan that finds nothing answers an empty list. The JS
 /// payload is `{ timeoutMs }` (Tauri maps it to `timeout_ms`).
+///
+/// `async` behind `spawn_blocking` (ISSUE-247): a synchronous command runs on
+/// the Tauri main thread, which would freeze the whole window for the scan
+/// window. The service drops the shell lock while the radio waits, so every
+/// other command answers meanwhile.
 #[tauri::command]
-pub fn scan_devices(
+pub async fn scan_devices(
     state: State<'_, AppState>,
     timeout_ms: u64,
 ) -> Result<ScanResultDto, ErrorDto> {
-    state.0.scan_devices(timeout_ms)
+    let shell = state.0.clone();
+    tauri::async_runtime::spawn_blocking(move || shell.scan_devices(timeout_ms))
+        .await
+        .unwrap_or_else(|_| {
+            Err(ErrorDto {
+                message: "the device scan task did not finish".to_owned(),
+                retryable: true,
+            })
+        })
 }
 
 /// Stop the scan that is running (`Stop scan`, ISSUE-235): sets the cancel

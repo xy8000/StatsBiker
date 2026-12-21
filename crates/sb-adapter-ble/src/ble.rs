@@ -27,7 +27,8 @@ use std::time::Duration;
 
 use sb_domain::{DeviceId, DeviceState, Metric, Millis, SourceId, Watt};
 use sb_ports::{
-    Ack, Capabilities, DiscoveredTrainer, PortError, SampleTick, ScanCancel, TrainerPort,
+    Ack, Capabilities, DiscoveredTrainer, PortError, SampleTick, ScanCancel, ScanHandle,
+    TrainerPort,
 };
 use tokio::time::{Instant, timeout};
 
@@ -214,20 +215,7 @@ impl BleTrainer {
         let Some(tx) = &self.tx else {
             return Reply::Err(PortError::Unavailable("BLE worker is shut down"));
         };
-        let (reply_tx, reply_rx) = mpsc::channel();
-        if tx
-            .send(Call {
-                command,
-                reply: reply_tx,
-            })
-            .is_err()
-        {
-            return Reply::Err(PortError::Unavailable("BLE worker is gone"));
-        }
-        match reply_rx.recv_timeout(CALL_TIMEOUT) {
-            Ok(reply) => reply,
-            Err(_) => Reply::Err(PortError::Timeout(CALL_TIMEOUT.as_millis() as u64)),
-        }
+        send(tx, command)
     }
 
     /// One scan call through the worker; the cancel handle ends the wait early
@@ -237,11 +225,51 @@ impl BleTrainer {
         wait: Duration,
         cancel: ScanCancel,
     ) -> Result<Vec<DiscoveredTrainer>, PortError> {
-        match self.call(Command::Scan(wait, cancel)) {
-            Reply::Trainers(found) => Ok(found),
-            Reply::Err(e) => Err(e),
-            _ => Err(unexpected()),
-        }
+        scan_reply(self.call(Command::Scan(wait, cancel)))
+    }
+}
+
+/// Queue one call on the BLE worker and wait for its reply (bounded by
+/// [`CALL_TIMEOUT`]).
+fn send(tx: &Sender<Call>, command: Command) -> Reply {
+    let (reply_tx, reply_rx) = mpsc::channel();
+    if tx
+        .send(Call {
+            command,
+            reply: reply_tx,
+        })
+        .is_err()
+    {
+        return Reply::Err(PortError::Unavailable("BLE worker is gone"));
+    }
+    match reply_rx.recv_timeout(CALL_TIMEOUT) {
+        Ok(reply) => reply,
+        Err(_) => Reply::Err(PortError::Timeout(CALL_TIMEOUT.as_millis() as u64)),
+    }
+}
+
+/// The scan reply of the worker: the devices seen, or the adapter's error.
+fn scan_reply(reply: Reply) -> Result<Vec<DiscoveredTrainer>, PortError> {
+    match reply {
+        Reply::Trainers(found) => Ok(found),
+        Reply::Err(e) => Err(e),
+        _ => Err(unexpected()),
+    }
+}
+
+/// The out-of-band scan handle of [`BleTrainer`] (ISSUE-247): it clones the
+/// worker's sender, so the shell can wait the window out with no lock held.
+struct BleScanHandle {
+    tx: Sender<Call>,
+}
+
+impl ScanHandle for BleScanHandle {
+    fn wait(
+        &self,
+        timeout: Duration,
+        cancel: ScanCancel,
+    ) -> Result<Vec<DiscoveredTrainer>, PortError> {
+        scan_reply(send(&self.tx, Command::Scan(timeout, cancel)))
     }
 }
 
@@ -846,6 +874,12 @@ impl TrainerPort for BleTrainer {
         cancel: ScanCancel,
     ) -> Result<Vec<DiscoveredTrainer>, PortError> {
         self.scan_with(wait, cancel)
+    }
+
+    fn scan_handle(&self) -> Option<Arc<dyn ScanHandle>> {
+        self.tx
+            .as_ref()
+            .map(|tx| Arc::new(BleScanHandle { tx: tx.clone() }) as Arc<dyn ScanHandle>)
     }
 
     fn connect(&mut self, id: &DeviceId) -> Result<Capabilities, PortError> {

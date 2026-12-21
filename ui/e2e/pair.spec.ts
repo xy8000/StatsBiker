@@ -291,6 +291,14 @@ test("the scanning state shows the animated progress line and Stop scan ends the
   });
   expect(animation.name).toBe("sb-pair-scan");
   expect(animation.iterations).toBe("infinite");
+  // The scanning state paints at once, its animation runs, and no result is
+  // on screen while the window is open (ISSUE-247).
+  const running = await fill.evaluate((element: Element) =>
+    element.getAnimations().map((entry) => entry.playState)
+  );
+  expect(running).toContain("running");
+  await expect(screen.locator(".sb-screen-pair__empty")).toBeHidden();
+  await expect(screen.locator(".sb-screen-pair__device")).toHaveCount(0);
   // Reduced motion: the global base.css rule collapses the animation to its
   // resting picture — the 40 % fill is still visible at the left edge, so a
   // static frame still reads "searching" (the caption carries the meaning).
@@ -321,6 +329,22 @@ test("the scanning state shows the animated progress line and Stop scan ends the
   // nothing-found state renders without waiting out the window.
   await expect(progress).toBeHidden();
   await expect(screen.locator(".sb-screen-pair__empty")).toBeVisible();
+  await expect(screen.locator(".sb-screen-pair__empty .sb-empty-state__title")).toHaveText(
+    "No devices found"
+  );
+  // `Scan again` opens a fresh window: the scanning state renders at once
+  // again and the answer still appears only after the window ends.
+  await expect(primary).toHaveText("Scan again");
+  await primary.click();
+  await expect(progress).toBeVisible();
+  await expect(screen.locator(".sb-screen-pair__empty")).toBeHidden();
+  const again = await fill.evaluate((element: Element) =>
+    element.getAnimations().map((entry) => entry.playState)
+  );
+  expect(again).toContain("running");
+  await expect(primary).toHaveText("Stop scan");
+  await primary.click();
+  await expect(progress).toBeHidden();
   await expect(screen.locator(".sb-screen-pair__empty .sb-empty-state__title")).toHaveText(
     "No devices found"
   );
