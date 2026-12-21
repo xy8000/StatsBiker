@@ -242,6 +242,7 @@ interface Mounted {
   readonly root: HTMLElement;
   readonly screen: ScreenDevices;
   readonly headers: Array<{ title: string; subtitle: string }>;
+  readonly footers: Array<{ label: string; action: string; disabled: boolean }>;
   readonly routed: Array<Record<string, unknown>>;
 }
 
@@ -258,6 +259,7 @@ async function mountScreen(options: {
   const root = document.createElement("div");
   document.body.append(root);
   const headers: Array<{ title: string; subtitle: string }> = [];
+  const footers: Array<{ label: string; action: string; disabled: boolean }> = [];
   const routed: Array<Record<string, unknown>> = [];
   root.addEventListener("sb-action", (event) => {
     const detail = (event as CustomEvent<unknown>).detail;
@@ -273,12 +275,14 @@ async function mountScreen(options: {
     route: "devices",
     navigate: vi.fn(),
     wide: true,
-    setHeader: (title: string, subtitle: string) => headers.push({ title, subtitle })
+    setHeader: (title: string, subtitle: string) => headers.push({ title, subtitle }),
+    setFooterAction: (label: string, actionName: string, disabled = false) =>
+      footers.push({ label, action: actionName, disabled })
   };
   Devices.mount(root, context);
   await flush(options.settle ?? 40);
   const screen = root.querySelector("sb-screen-devices") as ScreenDevices;
-  return { root, screen, headers, routed };
+  return { root, screen, headers, footers, routed };
 }
 
 afterEach(() => {
@@ -533,7 +537,9 @@ describe("Devices module lifecycle and truthful state (UI-34, ISSUE-234)", () =>
     const screen = root.querySelector("sb-screen-devices");
     expect(screen?.getAttribute("data-layout")).toBe("wide");
     expect(screen?.querySelector("sb-screen-header-phone")).toBeNull();
-    expect(screen?.querySelector(".sb-screen-devices__toolbar")).not.toBeNull();
+    // ISSUE-249: `Add device` is the shell footer's primary, not a body row.
+    expect(screen?.querySelector(".sb-screen-devices__toolbar")).toBeNull();
+    expect(screen?.querySelector(".sb-screen-devices__add")).toBeNull();
     expect(() => Devices.update({ devices: [] })).not.toThrow();
     Devices.unmount();
     expect(root.querySelector("sb-screen-devices")).toBeNull();
@@ -598,9 +604,15 @@ describe("Devices wide table and regulation line (UI-34)", () => {
     expect(screen.querySelector("sb-screen-header-phone")).toBeNull();
     expect(screen.querySelector<HTMLElement>(".sb-screen-devices__layout")?.hidden).toBe(false);
 
-    const add = screen.querySelector(".sb-screen-devices__add");
-    expect(add?.getAttribute("role")).toBe("button");
-    expect(add?.querySelector(".sb-button-primary__label")?.textContent).toBe("Add device");
+    // ISSUE-249: `Add device` is written to the wide shell footer, not drawn
+    // in a body row of the screen.
+    expect(mounted.footers.at(-1)).toEqual({
+      label: "Add device",
+      action: DEVICES_ACTIONS.add,
+      disabled: false
+    });
+    expect(screen.querySelector(".sb-screen-devices__toolbar")).toBeNull();
+    expect(screen.querySelector(".sb-screen-devices__add")).toBeNull();
 
     const headers = [...screen.querySelectorAll(".sb-screen-devices__header-cell")].map(
       (cell) => `${cell.getAttribute("data-column")}:${cell.textContent}`
@@ -1086,11 +1098,16 @@ describe("Devices wide table and regulation line (UI-34)", () => {
     ).toEqual(["measurement"]);
   });
 
-  it("emits one routed Add device action that opens pair", async () => {
+  it("emits one routed Add device action when the wide footer primary answers", async () => {
     const mounted = await mountScreen();
-    click(mounted.screen.querySelector(".sb-screen-devices__add"));
+    // The shell forwards its footer button's sb-action (`{ name: "addDevice" }`,
+    // no route) to the mounted screen element (ISSUE-249).
+    emitFrom(mounted.screen, { name: DEVICES_ACTIONS.add });
     await flush();
     expect(mounted.routed).toEqual([{ name: "addDevice", route: "pair" }]);
+    // Unmounting clears the shell footer.
+    Devices.unmount();
+    expect(mounted.footers.at(-1)).toEqual({ label: "", action: "", disabled: false });
   });
 });
 
@@ -1588,9 +1605,12 @@ describe("Devices empty, error and stale states (UI-34)", () => {
     );
     expect(screen.querySelector<HTMLElement>(".sb-screen-devices__layout")?.hidden).toBe(true);
     expect(screen.querySelector<HTMLElement>(".sb-screen-devices__regulation")?.hidden).toBe(true);
-    expect(screen.querySelector<HTMLElement>(".sb-screen-devices__add")?.hasAttribute("disabled")).toBe(
-      false
-    );
+    // The footer primary stays offered on the empty state.
+    expect(mounted.footers.at(-1)).toEqual({
+      label: "Add device",
+      action: DEVICES_ACTIONS.add,
+      disabled: false
+    });
     expect(screen.dto?.devices).toEqual([]);
     // Forget with no selected device opens nothing.
     emitFrom(screen.querySelector(".sb-screen-devices__table"), {

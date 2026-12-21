@@ -22,11 +22,13 @@ import {
 } from "../ipc";
 import {
   PAIR_ACTIONS,
+  PAIR_SCAN_SOURCES,
   PAIR_SCAN_TIMEOUT_MS,
   ScreenPair,
   connectingLabel,
   deviceKindLabel,
   pairingLabel,
+  scanSourceState,
   tileState,
   tileStatusLabel
 } from "./Pair";
@@ -46,6 +48,7 @@ interface Mounted {
   root: HTMLElement;
   screen: ScreenPair;
   headers: Array<{ title: string; subtitle: string }>;
+  footers: Array<{ label: string; action: string; disabled: boolean }>;
   routed: Array<Record<string, unknown>>;
   own: Array<Record<string, unknown>>;
 }
@@ -118,12 +121,14 @@ interface MountOptions {
   readonly wide?: boolean;
   readonly origin?: RouteName | null;
   readonly header?: boolean;
+  readonly footer?: boolean;
 }
 
 function mountScreen(options: MountOptions = {}): Mounted {
   const root = document.createElement("div");
   document.body.append(root);
   const headers: Array<{ title: string; subtitle: string }> = [];
+  const footers: Array<{ label: string; action: string; disabled: boolean }> = [];
   const routed: Array<Record<string, unknown>> = [];
   const own: Array<Record<string, unknown>> = [];
   const ctx: ScreenContext = {
@@ -133,6 +138,12 @@ function mountScreen(options: MountOptions = {}): Mounted {
     ...(options.header === false
       ? {}
       : { setHeader: (title: string, subtitle: string) => headers.push({ title, subtitle }) }),
+    ...(options.footer === false
+      ? {}
+      : {
+          setFooterAction: (label: string, actionName: string, disabled = false) =>
+            footers.push({ label, action: actionName, disabled })
+        }),
     ...(options.origin === undefined || options.origin === null
       ? {}
       : { origin: options.origin })
@@ -145,7 +156,7 @@ function mountScreen(options: MountOptions = {}): Mounted {
     if ("route" in detail) routed.push({ ...detail, target: event.target });
     if (event.target === screen) own.push({ ...detail });
   });
-  return { root, screen, headers, routed, own };
+  return { root, screen, headers, footers, routed, own };
 }
 
 /** Mount with a recording transport and return both. */
@@ -358,17 +369,17 @@ describe("pair screen capability state and scan", () => {
     expect(primaryButton(screen).disabled).toBe(false);
     expect(secondaryButton(screen).textContent).toBe(t("common.back"));
     expect(secondaryButton(screen).disabled).toBe(false);
-    // The wide actions row stays hidden in compact.
-    expect(screen.querySelector(".sb-screen-pair__wide-actions")?.hasAttribute("hidden")).toBe(
-      true
-    );
+    // No wide actions row in the body: the wide primary lives in the shell
+    // footer now (ISSUE-249) and compact never writes a footer.
+    expect(screen.querySelector(".sb-screen-pair__wide-actions")).toBeNull();
+    expect(mounted.footers).toEqual([]);
     // A render with the same device list reuses the rows (signature guard).
     screen.wide = false;
     await flush();
     expect(screen.querySelectorAll(".sb-screen-pair__device")).toHaveLength(5);
   });
 
-  it("renders the scanning state with the progress line and tip card before the answer", async () => {
+  it("renders the per-source scan block with an own scanning bar per source before the answer", async () => {
     const pending = deferred<ScanResultDto>();
     const { calls, transport } = transportWith((command) =>
       command === "scan_devices" ? pending.promise : undefined
@@ -378,12 +389,42 @@ describe("pair screen capability state and scan", () => {
     await flush();
 
     expect(screen.phase).toBe("scanning");
-    const progress = screen.querySelector<HTMLElement>(".sb-screen-pair__progress");
-    expect(progress?.hasAttribute("hidden")).toBe(false);
-    expect(progress?.getAttribute("data-mode")).toBe("scanning");
-    expect(progress?.getAttribute("role")).toBe("progressbar");
-    expect(screen.querySelector(".sb-screen-pair__progress-label")?.textContent).toBe(
-      t("screens.pair.scanning")
+    // ISSUE-249: every source (Trainer, Heart rate, Power, Speed and cadence)
+    // carries its own scanning state and its own indeterminate bar.
+    const scan = screen.querySelector<HTMLElement>(".sb-screen-pair__scan");
+    expect(scan?.hasAttribute("hidden")).toBe(false);
+    expect(
+      screen.querySelector(".sb-screen-pair__scan-caption")?.textContent
+    ).toBe(t("screens.pair.scanning"));
+    expect(
+      screen.querySelector(".sb-screen-pair__scan-caption")?.hasAttribute("hidden")
+    ).toBe(false);
+    const scanRows = [...screen.querySelectorAll<HTMLElement>(".sb-screen-pair__scan-row")];
+    expect(scanRows.map((row) => row.getAttribute("data-source"))).toEqual([
+      "trainer",
+      "heartRate",
+      "cyclingPower",
+      "speedCadence"
+    ]);
+    expect(scanRows.map((row) => row.querySelector(".sb-screen-pair__scan-name")?.textContent)).toEqual([
+      t("screens.pair.kind.trainer"),
+      t("screens.pair.kind.heartRate"),
+      t("screens.pair.kind.cyclingPower"),
+      t("screens.pair.kind.speedCadence")
+    ]);
+    for (const row of scanRows) {
+      expect(row.getAttribute("data-state")).toBe("scanning");
+      expect(row.querySelector(".sb-screen-pair__scan-state")?.textContent).toBe(
+        t("screens.pair.scanStatus.scanning")
+      );
+      expect(row.querySelector<HTMLElement>(".sb-screen-pair__progress-track")?.hasAttribute("hidden")).toBe(
+        false
+      );
+      expect(row.querySelector(".sb-screen-pair__progress-fill")).not.toBeNull();
+    }
+    // The single pairing/connecting progress line stays hidden while scanning.
+    expect(screen.querySelector<HTMLElement>(".sb-screen-pair__progress")?.hasAttribute("hidden")).toBe(
+      true
     );
     const hint = screen.querySelector<HTMLElement>(".sb-screen-pair__hint");
     expect(hint?.hasAttribute("hidden")).toBe(false);
@@ -412,11 +453,64 @@ describe("pair screen capability state and scan", () => {
     pending.resolve(scanDto());
     await flush();
     expect(screen.phase).toBe("nearby");
-    expect(progress?.hasAttribute("hidden")).toBe(true);
+    expect(screen.querySelector<HTMLElement>(".sb-screen-pair__progress")?.hasAttribute("hidden")).toBe(
+      true
+    );
+    // The scan block stays as the per-source result: every kind the fixture
+    // carries is Found, its caption and bars are gone.
+    expect(scan?.hasAttribute("hidden")).toBe(false);
+    expect(
+      screen.querySelector(".sb-screen-pair__scan-caption")?.hasAttribute("hidden")
+    ).toBe(true);
+    expect(scanRows.map((row) => row.getAttribute("data-state"))).toEqual([
+      "found",
+      "found",
+      "found",
+      "found"
+    ]);
+    expect(scanRows[1]?.querySelector(".sb-screen-pair__scan-state")?.textContent).toBe(
+      t("screens.pair.scanStatus.found")
+    );
+    expect(scanRows[0]?.querySelector<HTMLElement>(".sb-screen-pair__progress-track")?.hasAttribute("hidden")).toBe(
+      true
+    );
     expect(hint?.hasAttribute("hidden")).toBe(true);
     expect(screen.querySelectorAll(".sb-screen-pair__device")).toHaveLength(5);
     expect(primaryButton(screen).textContent).toBe(t("screens.pair.scanAgain"));
     expect(primaryButton(screen).disabled).toBe(false);
+  });
+
+  it("marks a kind not found in the per-source block when the scan answer has none of it", async () => {
+    const { screen } = await mountReady((command) =>
+      command === "scan_devices" ? Promise.resolve({ devices: [] }) : undefined
+    );
+    expect(screen.phase).toBe("nothing");
+    const rows = [...screen.querySelectorAll<HTMLElement>(".sb-screen-pair__scan-row")];
+    expect(rows).toHaveLength(4);
+    expect(rows.map((row) => row.getAttribute("data-state"))).toEqual([
+      "not-found",
+      "not-found",
+      "not-found",
+      "not-found"
+    ]);
+    expect(rows.map((row) => row.querySelector(".sb-screen-pair__scan-state")?.textContent)).toEqual([
+      t("screens.pair.scanStatus.notFound"),
+      t("screens.pair.scanStatus.notFound"),
+      t("screens.pair.scanStatus.notFound"),
+      t("screens.pair.scanStatus.notFound")
+    ]);
+    // The scan block is hidden in the capability-less and failed states.
+    expect(screen.querySelector<HTMLElement>(".sb-screen-pair__scan")?.hasAttribute("hidden")).toBe(
+      false
+    );
+  });
+
+  it("derives the per-source state from the scan answer and the source list", () => {
+    expect(PAIR_SCAN_SOURCES).toEqual(["trainer", "heartRate", "cyclingPower", "speedCadence"]);
+    const devices = scanDto().devices;
+    expect(scanSourceState("trainer", devices, true)).toBe("scanning");
+    expect(scanSourceState("trainer", devices, false)).toBe("found");
+    expect(scanSourceState("speedCadence", [], false)).toBe("not-found");
   });
 
   it("re-enables Stop scan when the cancel itself fails and still renders the scan answer", async () => {
@@ -1158,8 +1252,8 @@ describe("pair screen nearby list and pairing", () => {
 });
 
 describe("pair screen wide composition and module", () => {
-  it("attaches only the body in the wide composition with the wide actions row", async () => {
-    const { screen, headers } = await mountReady(() => undefined, { wide: true });
+  it("attaches only the body in the wide composition and writes the shell footer (ISSUE-249)", async () => {
+    const { screen, headers, footers } = await mountReady(() => undefined, { wide: true });
     expect(headers[headers.length - 1]).toEqual({
       title: t("screens.pair.title"),
       subtitle: ""
@@ -1168,11 +1262,15 @@ describe("pair screen wide composition and module", () => {
     expect(screen.getAttribute("wide")).toBe("");
     expect(screen.querySelector("sb-screen-header-phone")).toBeNull();
     expect(screen.querySelector("sb-bottom-bar-two-action")).toBeNull();
-    const actions = screen.querySelector<HTMLElement>(".sb-screen-pair__wide-actions");
-    expect(actions?.hasAttribute("hidden")).toBe(false);
-    const wideScan = screen.querySelector<HTMLElement>(".sb-screen-pair__wide-scan");
-    expect(wideScan?.textContent).toBe(t("screens.pair.scanAgain"));
-    expect(wideScan?.getAttribute("role")).toBe("button");
+    // No wide actions row in the body: the wide primary is the shell footer.
+    expect(screen.querySelector(".sb-screen-pair__wide-actions")).toBeNull();
+    expect(screen.querySelector(".sb-screen-pair__wide-scan")).toBeNull();
+    expect(footers.length).toBeGreaterThan(0);
+    expect(footers.at(-1)).toEqual({
+      label: t("screens.pair.scanAgain"),
+      action: PAIR_ACTIONS.scan,
+      disabled: false
+    });
     expect(screen.querySelectorAll(".sb-screen-pair__device")).toHaveLength(5);
 
     // The confirm sheet opens over the wide body and closes again.
@@ -1186,17 +1284,20 @@ describe("pair screen wide composition and module", () => {
     expect(screen.firstElementChild?.classList.contains("sb-screen-pair__body")).toBe(true);
   });
 
-  it("re-runs scan_devices when the wide Scan again control is clicked", async () => {
-    const { screen, calls } = await mountReady(() => undefined, { wide: true });
+  it("re-runs scan_devices when the wide footer Scan again answers", async () => {
+    const { screen, calls, footers } = await mountReady(() => undefined, { wide: true });
     expect(calls.filter((call) => call.command === "scan_devices")).toHaveLength(1);
-    const wideScan = screen.querySelector<HTMLElement>(".sb-screen-pair__wide-scan");
-    expect(wideScan).not.toBeNull();
-    expect(wideScan?.textContent).toBe(t("screens.pair.scanAgain"));
+    expect(footers.at(-1)).toEqual({
+      label: t("screens.pair.scanAgain"),
+      action: PAIR_ACTIONS.scan,
+      disabled: false
+    });
 
-    // ISSUE-237 (L2): the wide `Scan again` is a real control, not just a
-    // label — the click sends the same 12 s scan_devices as the compact
-    // footer primary and renders the returned list.
-    click(wideScan);
+    // ISSUE-237 (L2) / ISSUE-249: the shell forwards its footer primary's
+    // sb-action `{ name: "scanAgain" }` (no route) to the mounted screen; the
+    // click sends the same 12 s scan_devices as the compact footer primary
+    // and renders the returned list.
+    action(screen, { name: PAIR_ACTIONS.scan });
     await flush();
 
     const scans = calls.filter((call) => call.command === "scan_devices");
@@ -1204,12 +1305,56 @@ describe("pair screen wide composition and module", () => {
     expect(scans[1]?.args).toEqual({ timeoutMs: PAIR_SCAN_TIMEOUT_MS });
     expect(screen.phase).toBe("nearby");
     expect(screen.querySelectorAll(".sb-screen-pair__device")).toHaveLength(5);
+    expect(footers.at(-1)?.action).toBe(PAIR_ACTIONS.scan);
+  });
+
+  it("updates the wide footer primary to Stop scan and disables it while cancelling", async () => {
+    const pending = deferred<ScanResultDto>();
+    const stop = deferred<unknown>();
+    const { calls, transport } = transportWith((command) => {
+      if (command === "scan_devices") return pending.promise;
+      if (command === "stop_scan") return stop.promise;
+      return undefined;
+    });
+    setTransport(transport);
+    const { screen, footers } = mountScreen({ wide: true });
+    await flush();
+    expect(screen.phase).toBe("scanning");
+    expect(footers.at(-1)).toEqual({
+      label: t("screens.pair.stopScan"),
+      action: PAIR_ACTIONS.stop,
+      disabled: false
+    });
+
+    action(screen, { name: PAIR_ACTIONS.stop });
+    await flush();
+    expect(calls.filter((call) => call.command === "stop_scan")).toHaveLength(1);
+    expect(footers.at(-1)).toEqual({
+      label: t("screens.pair.stopScan"),
+      action: PAIR_ACTIONS.stop,
+      disabled: true
+    });
+
+    pending.resolve({ devices: [] });
+    await flush();
+    expect(screen.phase).toBe("nothing");
+    expect(footers.at(-1)).toEqual({
+      label: t("screens.pair.scanAgain"),
+      action: PAIR_ACTIONS.scan,
+      disabled: false
+    });
+    stop.resolve({});
+    await flush();
+    // The footer writer clears on unmount and the call without a writer is safe.
+    Pair.unmount();
+    expect(footers.at(-1)).toEqual({ label: "", action: "", disabled: false });
   });
 
   it("switches between the compact and wide compositions, also with the sheet open", async () => {
-    const { screen } = await mountReady(() => undefined);
+    const { screen, footers } = await mountReady(() => undefined);
     expect(screen.querySelector("sb-screen-header-phone")).not.toBeNull();
     expect(screen.querySelector("sb-bottom-bar-two-action")).not.toBeNull();
+    expect(footers).toEqual([]);
 
     // Open the sheet in compact, then switch wide: the sheet stays attached.
     clickTile(screen, TRAINER);
@@ -1221,9 +1366,11 @@ describe("pair screen wide composition and module", () => {
     expect(screen.querySelector("sb-screen-header-phone")).toBeNull();
     expect(screen.querySelector("sb-bottom-bar-two-action")).toBeNull();
     expect(sheet(screen)).not.toBeNull();
-    expect(screen.querySelector(".sb-screen-pair__wide-actions")?.hasAttribute("hidden")).toBe(
-      false
-    );
+    expect(footers.at(-1)).toEqual({
+      label: t("screens.pair.scanAgain"),
+      action: PAIR_ACTIONS.scan,
+      disabled: false
+    });
 
     // Assigning the same value is a no-op; back to compact re-attaches chrome.
     screen.wide = true;
@@ -1265,10 +1412,11 @@ describe("pair screen wide composition and module", () => {
     expect(elsewhere.routed).toEqual([]);
   });
 
-  it("tolerates a missing setHeader in the wide composition", async () => {
-    const mounted = await mountReady(() => undefined, { wide: true, header: false });
+  it("tolerates a missing setHeader and setFooterAction in the wide composition", async () => {
+    const mounted = await mountReady(() => undefined, { wide: true, header: false, footer: false });
     expect(mounted.screen.phase).toBe("nearby");
     expect(mounted.headers).toEqual([]);
+    expect(mounted.footers).toEqual([]);
   });
 
   it("mounts, accepts update() and unmounts idempotently", async () => {

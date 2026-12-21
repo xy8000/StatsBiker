@@ -15,9 +15,11 @@
 //   - mount → `capabilities()` → `scan_devices(12000)` (the capability state
 //     rows of PLT-12 are read first; `ble: false` disables the scan, names the
 //     reason and never calls `scan_devices`);
-//   - `scanning` — the capability rows, the progress line (an indeterminate
-//     moving fill, ISSUE-235) and the `IF A SENSOR IS MISSING` tip card
-//     (dsn-01-pair-copy §4); Back / `Stop scan`;
+//   - `scanning` — the capability rows, the per-source scan block (each of
+//     the four discovery kinds — Trainer, Heart rate, Power, Speed and
+//     cadence — carries its own indeterminate bar, ISSUE-249) and the
+//     `IF A SENSOR IS MISSING` tip card (dsn-01-pair-copy §4); Back /
+//     `Stop scan`;
 //   - `nearby` — one ListTile per `DiscoveredDeviceDto` (name, the kind word
 //     and the trailing state word of the tile: `Pair` for an unpaired
 //     device, `Paired` (inert) for a remembered device that is connected
@@ -59,17 +61,18 @@
 // Compact/medium: the contract ScreenHeaderPhone (`Add device`, back) over
 // the body and the contract BottomBarTwoAction (`Back` | `Scan again` /
 // `Stop scan`). Wide (≥ 1200 px): the LaptopShell owns the header (`Add
-// device`, back chevron, rail `devices` active), so the screen attaches only
-// its body in the 1152 content column with the primary action in the wide
-// actions row. The confirm sheet is the contract DialogShell + DialogForm in
-// both compositions (the 406 px `Pair as control — laptop` card).
+// device`, back chevron, rail `devices` active) and the footer bar, where
+// the screen puts its one primary (`Scan again` / `Stop scan`) through
+// ScreenContext.setFooterAction (ISSUE-249); the screen attaches only its
+// body in the 1152 content column. The confirm sheet is the contract
+// DialogShell + DialogForm in both compositions (the 406 px `Pair as control
+// — laptop` card).
 //
 // Every colour, type step, radius and spacing resolves from the token layer;
 // no colour literal, no new token, no component added under components/.
 
 import "./Pair.css";
 import { BottomBarTwoAction } from "../components/BottomBarTwoAction";
-import { ButtonPrimary } from "../components/ButtonPrimary";
 import { DeviceRow } from "../components/DeviceRow";
 import { DialogForm } from "../components/DialogForm";
 import { DialogShell } from "../components/DialogShell";
@@ -130,6 +133,37 @@ const KIND_KEYS: Readonly<Record<string, StringKey>> = {
   speedCadence: "screens.pair.kind.speedCadence"
 };
 
+/**
+ * The four discovery kinds a scan looks for, in the fixed order of the
+ * per-source scan status block (ISSUE-249): Trainer, Heart rate, Power,
+ * Speed and cadence — the same words as `screens.pair.kind` and the nearby
+ * tiles.
+ */
+export const PAIR_SCAN_SOURCES: readonly string[] = [
+  "trainer",
+  "heartRate",
+  "cyclingPower",
+  "speedCadence"
+];
+
+/** The state of one scan source: its own scanning bar, found or not found. */
+export type ScanSourceState = "scanning" | "found" | "not-found";
+
+/**
+ * The per-source scan state (ISSUE-249, operator decision 2026-12-21): while
+ * the scan window is open every source is `scanning` (each with its own
+ * indeterminate bar); once the answer is in, a source is `found` when at
+ * least one discovered device carries its kind and `not-found` otherwise.
+ */
+export function scanSourceState(
+  kind: string,
+  devices: readonly DiscoveredDeviceDto[],
+  scanning: boolean
+): ScanSourceState {
+  if (scanning) return "scanning";
+  return devices.some((device) => device.kind === kind) ? "found" : "not-found";
+}
+
 /** The catalogue label of a discovered kind word; an unknown word prints as-is. */
 export function deviceKindLabel(kind: string): string {
   const key = KIND_KEYS[kind];
@@ -183,12 +217,23 @@ export type PairPhase =
   | "unavailable"
   | "paired";
 
+interface ScanSourceRow {
+  readonly kind: string;
+  readonly item: HTMLLIElement;
+  readonly state: HTMLSpanElement;
+  readonly track: HTMLDivElement;
+}
+
 interface PairParts {
   header: ScreenHeaderPhone;
   body: HTMLDivElement;
   capSection: HTMLElement;
   bleRow: PrefRow;
   antRow: PrefRow;
+  scan: HTMLDivElement;
+  scanCaption: HTMLParagraphElement;
+  scanList: HTMLUListElement;
+  scanRows: ScanSourceRow[];
   progress: HTMLDivElement;
   progressLabel: HTMLParagraphElement;
   hint: HTMLElement;
@@ -200,8 +245,6 @@ interface PairParts {
   empty: EmptyState;
   failed: EmptyState;
   note: HTMLParagraphElement;
-  wideActions: HTMLDivElement;
-  wideScan: ButtonPrimary;
   footer: BottomBarTwoAction;
   sheetShell: DialogShell;
   sheetForm: DialogForm;
@@ -244,6 +287,15 @@ export class ScreenPair extends SbElement {
    * ScreenContext.setHeader; null in compact.
    */
   public setHeader: ((title: string, subtitle: string) => void) | null = null;
+
+  /**
+   * The wide shell footer writer (mount passes ScreenContext.setFooterAction):
+   * the wide composition's one primary (`Scan again` / `Stop scan`) sits in
+   * the LaptopShell footer bar (ISSUE-249).
+   */
+  public setFooterAction:
+    | ((label: string, actionName: string, disabled?: boolean) => void)
+    | null = null;
 
   constructor() {
     super();
@@ -324,6 +376,7 @@ export class ScreenPair extends SbElement {
     if (this.#wide) this.setHeader?.(t("screens.pair.title"), "");
 
     this.renderCapabilities(parts);
+    this.renderScan(parts);
     this.renderProgress(parts);
     this.renderNearby(parts);
     this.renderConnected(parts);
@@ -554,12 +607,35 @@ export class ScreenPair extends SbElement {
     });
   }
 
+  /**
+   * The per-source scan block (ISSUE-249): visible while a scan runs and
+   * while its answer is on screen (nearby / nothing) — every source carries
+   * its own state and, while scanning, its own indeterminate bar.
+   */
+  private renderScan(parts: PairParts): void {
+    const scanning = this.#phase === "scanning";
+    const visible = scanning || this.#phase === "nearby" || this.#phase === "nothing";
+    parts.scan.hidden = !visible;
+    if (!visible) return;
+    parts.scanCaption.hidden = !scanning;
+    for (const row of parts.scanRows) {
+      const state = scanSourceState(row.kind, this.#devices, scanning);
+      row.item.setAttribute("data-state", state);
+      row.state.textContent = t(
+        state === "scanning"
+          ? "screens.pair.scanStatus.scanning"
+          : state === "found"
+            ? "screens.pair.scanStatus.found"
+            : "screens.pair.scanStatus.notFound"
+      );
+      row.track.hidden = state !== "scanning";
+    }
+  }
+
   private renderProgress(parts: PairParts): void {
     let text = "";
-    let mode = "scanning";
-    if (this.#phase === "scanning") {
-      text = t("screens.pair.scanning");
-    } else if (this.#pairingId !== null) {
+    let mode = "pairing";
+    if (this.#pairingId !== null) {
       mode = this.#pairingConnect ? "connecting" : "pairing";
       text = this.#pairingConnect
         ? connectingLabel(this.#devices, this.#pairingId)
@@ -724,8 +800,8 @@ export class ScreenPair extends SbElement {
       primaryAction: action,
       primaryDisabled: scanDisabled
     });
-    parts.wideActions.hidden = !this.#wide;
-    parts.wideScan.applyProps({ label, action, disabled: scanDisabled });
+    // Wide: the same primary lives in the LaptopShell footer bar (ISSUE-249).
+    if (this.#wide) this.setFooterAction?.(label, action, scanDisabled);
   }
 
   private renderSheet(parts: PairParts): void {
@@ -783,6 +859,44 @@ export class ScreenPair extends SbElement {
     antRow.setAttribute("data-capability", "ant");
     capSection.append(capLabel, bleRow, antRow);
 
+    // The per-source scan block (ISSUE-249): one row per discovery kind with
+    // its own state word and its own indeterminate bar while it scans.
+    const scan = document.createElement("div");
+    scan.className = "sb-screen-pair__scan";
+    scan.hidden = true;
+    const scanLabel = document.createElement("sb-section-label") as SectionLabel;
+    scanLabel.applyProps({ label: t("screens.pair.scanStatus.label") });
+    const scanCaption = document.createElement("p");
+    scanCaption.className = "sb-screen-pair__scan-caption";
+    scanCaption.textContent = t("screens.pair.scanning");
+    const scanList = document.createElement("ul");
+    scanList.className = "sb-screen-pair__scan-list";
+    scanList.setAttribute("aria-label", t("screens.pair.scanStatus.label"));
+    const scanRows: ScanSourceRow[] = PAIR_SCAN_SOURCES.map((kind) => {
+      const item = document.createElement("li");
+      item.className = "sb-screen-pair__scan-row";
+      item.setAttribute("data-source", kind);
+      item.setAttribute("data-state", "scanning");
+      const head = document.createElement("div");
+      head.className = "sb-screen-pair__scan-head";
+      const name = document.createElement("span");
+      name.className = "sb-screen-pair__scan-name";
+      name.textContent = deviceKindLabel(kind);
+      const state = document.createElement("span");
+      state.className = "sb-screen-pair__scan-state";
+      head.append(name, state);
+      const track = document.createElement("div");
+      track.className = "sb-screen-pair__progress-track";
+      track.setAttribute("aria-hidden", "true");
+      const fill = document.createElement("div");
+      fill.className = "sb-screen-pair__progress-fill";
+      track.append(fill);
+      item.append(head, track);
+      scanList.append(item);
+      return { kind, item, state, track };
+    });
+    scan.append(scanLabel, scanCaption, scanList);
+
     const progress = document.createElement("div");
     progress.className = "sb-screen-pair__progress";
     progress.setAttribute("role", "progressbar");
@@ -837,23 +951,16 @@ export class ScreenPair extends SbElement {
     note.className = "sb-screen-pair__note";
     note.hidden = true;
 
-    const wideActions = document.createElement("div");
-    wideActions.className = "sb-screen-pair__wide-actions";
-    wideActions.hidden = true;
-    const wideScan = document.createElement("sb-button-primary") as ButtonPrimary;
-    wideScan.classList.add("sb-screen-pair__wide-scan");
-    wideActions.append(wideScan);
-
     body.append(
       capSection,
+      scan,
       progress,
       hint,
       nearbySection,
       connectedSection,
       empty,
       failed,
-      note,
-      wideActions
+      note
     );
 
     const footer = document.createElement("sb-bottom-bar-two-action") as BottomBarTwoAction;
@@ -880,6 +987,10 @@ export class ScreenPair extends SbElement {
       capSection,
       bleRow,
       antRow,
+      scan,
+      scanCaption,
+      scanList,
+      scanRows,
       progress,
       progressLabel,
       hint,
@@ -891,8 +1002,6 @@ export class ScreenPair extends SbElement {
       empty,
       failed,
       note,
-      wideActions,
-      wideScan,
       footer,
       sheetShell,
       sheetForm
@@ -903,11 +1012,13 @@ export class ScreenPair extends SbElement {
   // ---- actions --------------------------------------------------------------
 
   private readonly onAction = (event: Event): void => {
-    // Our own re-emit (the routed preRide return) bubbles back to the host;
-    // ignore it so the screen never answers itself.
-    if (event.target === this) return;
     const detail = (event as CustomEvent<unknown>).detail;
     if (typeof detail !== "object" || detail === null) return;
+    // Our own routed re-emit (the preRide return) bubbles back to the host;
+    // ignore it so the screen never answers itself. A shell-forwarded footer
+    // action (Scan again / Stop scan) arrives on this element without a route
+    // and is answered like a child component's action (ISSUE-249).
+    if (event.target === this && "route" in detail) return;
     const name = (detail as { name?: unknown }).name;
 
     switch (name) {
@@ -954,6 +1065,7 @@ export function mount(root: HTMLElement, ctx: ScreenContext): void {
   screen.className = "sb-screen sb-screen-pair";
   screen.setAttribute("data-route", ctx.route);
   screen.setHeader = ctx.setHeader ?? null;
+  screen.setFooterAction = ctx.setFooterAction ?? null;
   screen.wide = ctx.wide === true;
   active = screen;
   root.replaceChildren(screen);
@@ -970,6 +1082,8 @@ export function unmount(): void {
   if (active === null) return;
   active.cancelScan();
   active.setHeader = null;
+  active.setFooterAction?.("", "", false);
+  active.setFooterAction = null;
   active.remove();
   active = null;
 }

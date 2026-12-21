@@ -144,9 +144,10 @@ describe("Devices screen stylesheet (UI-34)", () => {
     );
     expect(source).toContain('.sb-screen-devices__row[data-selected="true"] .sb-screen-devices__cell');
     expect(source).toContain("var(--color-accent-brand)");
-    expect(source).toMatch(
-      /\.sb-screen-devices__toolbar > \.sb-screen-devices__add\s*\{[^}]*inline-size:\s*160px;[^}]*min-block-size:\s*var\(--density-target-min\)/
-    );
+    // ISSUE-249: `Add device` moved to the LaptopShell footer — no top-row
+    // toolbar or primary button remains in the screen stylesheet.
+    expect(source).not.toContain(".sb-screen-devices__toolbar");
+    expect(source).not.toContain(".sb-screen-devices__add");
     expect(source).toMatch(
       /\.sb-screen-devices__role-option\s*\{[^}]*min-block-size:\s*var\(--density-target-min\)/
     );

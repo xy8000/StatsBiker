@@ -62,25 +62,10 @@
   padding-inline: 0;
 }
 
-/* ---- top row: the one primary action (`Add device`) --------------------- */
-
-.sb-screen-devices__toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-4);
-  min-inline-size: 0;
-}
-
-/* The 160 px drawn button (L08 `btn-add-device`) reaches the 44 px analysis
- * hit-target floor (NFR-63). */
-.sb-screen-devices__toolbar > .sb-screen-devices__add {
-  inline-size: 160px;
-  min-block-size: var(--density-target-min);
-}
+/* ---- the body column ------------------------------------------------------ */
 
 /* `ERG regulates on <control> · <power> records only`: one quiet summary
- * line under the top row, 13/400 text.secondary. */
+ * line, 13/400 text.secondary. */
 .sb-screen-devices__regulation {
   margin: 0;
   font-size: var(--type-small);

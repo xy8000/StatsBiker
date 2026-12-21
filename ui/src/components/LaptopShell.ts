@@ -33,6 +33,21 @@
 //   actionLabel  optional wide header text action (L04 Summary's `Quit`),
 //                passed through to the ScreenHeader; "" hides it.
 //   actionName   the sb-action name the header action emits.
+//   menu         whether the ScreenHeader draws the nested `cmp / menu` (⋯);
+//                default false — the wide chrome carries no ⋯ (ISSUE-249:
+//                the phone overflow stays, the wide header's three-dot menu
+//                had no target on any route). A future route with a real
+//                overflow turns it on.
+//   footerLabel  the wide footer's one primary action's label (ISSUE-249);
+//                "" (the default) hides the footer, so only the screens that
+//                have a primary (Devices `Add device`, Pair `Scan again` /
+//                `Stop scan`) draw the action bar at the bottom edge of the
+//                content column (laptop-screens.md "Bottom rule": content
+//                footers 40 high, ending 48 px above the window bottom).
+//   footerAction the sb-action name the footer primary emits (default
+//                `footer`).
+//   footerDisabled disables the footer primary (e.g. Pair while a scan is
+//                cancelling or pairing is in flight).
 //
 // The rail's 240 → 64 px icon collapse between 1200 and 1440 (responsive.md
 // §3 R4) is decided by the `(min-width: 1440px)` media query and lands on the
@@ -43,20 +58,25 @@
 // this stylesheet; the breakpoints live only in theme/base.css.
 
 import "./LaptopShell.css";
+import "./ButtonPrimary";
 import "./NavRail";
 import "./ScreenHeader";
 import { t } from "../copy/strings";
 import { SbElement } from "../lib/element";
+import { ButtonPrimary } from "./ButtonPrimary";
 import { NavRail, type NavRailDeviceRow } from "./NavRail";
 import { ScreenHeader } from "./ScreenHeader";
 
 const EXPANDED_QUERY = "(min-width: 1440px)";
+const DEFAULT_FOOTER_ACTION = "footer";
 
 interface LaptopShellParts {
   readonly nav: NavRail;
   readonly main: HTMLElement;
   readonly header: ScreenHeader;
   readonly content: HTMLElement;
+  readonly footer: HTMLDivElement;
+  readonly footerPrimary: ButtonPrimary;
 }
 
 export class LaptopShell extends SbElement {
@@ -69,9 +89,13 @@ export class LaptopShell extends SbElement {
     "link-label",
     "link-name",
     "action-label",
-    "action-name"
+    "action-name",
+    "menu",
+    "footer-label",
+    "footer-action",
+    "footer-disabled"
   ];
-  static override booleanAttributes = ["back"];
+  static override booleanAttributes = ["back", "menu", "footer-disabled"];
 
   #title = t("components.laptopShell.title");
   #subtitle = "";
@@ -83,6 +107,10 @@ export class LaptopShell extends SbElement {
   #linkName = "";
   #actionLabel = "";
   #actionName = "";
+  #menu = false;
+  #footerLabel = "";
+  #footerAction = "";
+  #footerDisabled = false;
   #expanded = true;
   #parts: LaptopShellParts | null = null;
 
@@ -209,6 +237,58 @@ export class LaptopShell extends SbElement {
     this.requestRender();
   }
 
+  /** Whether the wide header draws the `⋯` menu; default false (ISSUE-249). */
+  get menu(): boolean {
+    return this.#menu;
+  }
+
+  set menu(value: boolean) {
+    const next = Boolean(value);
+    if (next === this.#menu) return;
+    this.#menu = next;
+    this.reflectBoolean("menu", next);
+    this.requestRender();
+  }
+
+  /** The wide footer primary's label; "" hides the footer (ISSUE-249). */
+  get footerLabel(): string {
+    return this.#footerLabel;
+  }
+
+  set footerLabel(value: string) {
+    const next = value ?? "";
+    if (next === this.#footerLabel) return;
+    this.#footerLabel = next;
+    this.reflectString("footer-label", next);
+    this.requestRender();
+  }
+
+  /** The sb-action name the wide footer primary emits. */
+  get footerAction(): string {
+    return this.#footerAction;
+  }
+
+  set footerAction(value: string) {
+    const next = value ?? "";
+    if (next === this.#footerAction) return;
+    this.#footerAction = next;
+    this.reflectString("footer-action", next);
+    this.requestRender();
+  }
+
+  /** True while the wide footer primary is disabled. */
+  get footerDisabled(): boolean {
+    return this.#footerDisabled;
+  }
+
+  set footerDisabled(value: boolean) {
+    const next = Boolean(value);
+    if (next === this.#footerDisabled) return;
+    this.#footerDisabled = next;
+    this.reflectBoolean("footer-disabled", next);
+    this.requestRender();
+  }
+
   /** Pass-through for the rail-foot device rows (null leaves the rail's samples). */
   get devices(): readonly NavRailDeviceRow[] | null {
     return this.#devices;
@@ -257,8 +337,20 @@ export class LaptopShell extends SbElement {
       linkLabel: this.#linkLabel,
       linkName: this.#linkName || undefined,
       actionLabel: this.#actionLabel,
-      actionName: this.#actionName
+      actionName: this.#actionName,
+      menu: this.#menu
     });
+    // The wide footer action bar (ISSUE-249): hidden while no label is set,
+    // one contract primary at the right edge of the 1152 column.
+    const showFooter = this.#footerLabel !== "";
+    parts.footer.hidden = !showFooter;
+    if (showFooter) {
+      parts.footerPrimary.applyProps({
+        label: this.#footerLabel,
+        action: this.#footerAction || DEFAULT_FOOTER_ACTION,
+        disabled: this.#footerDisabled
+      });
+    }
     parts.nav.applyProps({
       active: this.#activeNav,
       collapsed: !this.#expanded,
@@ -282,9 +374,16 @@ export class LaptopShell extends SbElement {
     const content = document.createElement("div");
     content.className = "sb-laptop-shell__content";
 
-    main.append(header, content);
+    const footer = document.createElement("div");
+    footer.className = "sb-laptop-shell__footer";
+    footer.hidden = true;
+    const footerPrimary = document.createElement("sb-button-primary") as ButtonPrimary;
+    footerPrimary.classList.add("sb-laptop-shell__footer-primary");
+    footer.append(footerPrimary);
+
+    main.append(header, content, footer);
     this.replaceChildren(nav, main);
-    this.#parts = { nav, main, header, content };
+    this.#parts = { nav, main, header, content, footer, footerPrimary };
     return this.#parts;
   }
 

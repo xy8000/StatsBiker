@@ -12,8 +12,10 @@
 //
 // The wide composition (inside the LaptopShell; the header `Devices` and the
 // rail `devices` active belong to the shell):
-//   - the top row carries `Add device` (the one primary of the view), which
-//     opens the Pair device route (`pair`, UI-33);
+//   - `Add device` is the one primary of the view and sits in the wide shell
+//     footer bar (ISSUE-249, operator decision 2026-12-21: the screen has a
+//     real footer, the button is not in a top row); it opens the Pair device
+//     route (`pair`, UI-33);
 //   - the DEV-04 sentence `ERG regulates on <control> · <power> records only`
 //     is assembled from `devices` and `resolved`;
 //   - the `Value types` strip (ISSUE-238) sits between that sentence and the
@@ -85,7 +87,6 @@
 // no colour literal, no new token, no component added under components/.
 
 import "./Devices.css";
-import { ButtonPrimary } from "../components/ButtonPrimary";
 import { ButtonSecondary } from "../components/ButtonSecondary";
 import { DialogDanger } from "../components/DialogDanger";
 import { DialogForm } from "../components/DialogForm";
@@ -623,8 +624,6 @@ export function priorityOrderText(ids: readonly string[], devices: readonly Devi
 
 interface DevicesParts {
   readonly body: HTMLDivElement;
-  readonly toolbar: HTMLDivElement;
-  readonly add: ButtonPrimary;
   readonly regulation: HTMLParagraphElement;
   readonly values: HTMLElement;
   readonly valueGrid: HTMLDivElement;
@@ -678,6 +677,13 @@ export class ScreenDevices extends SbElement {
 
   /** The wide shell header writer (mount passes ScreenContext.setHeader). */
   public setHeader: ((title: string, subtitle: string) => void) | null = null;
+
+  /**
+   * The wide shell footer writer (mount passes ScreenContext.setFooterAction):
+   * `Add device` is the one primary action of L08 and sits in the shell's
+   * footer bar (ISSUE-249), never in a body row.
+   */
+  public setFooter: ((label: string, actionName: string, disabled: boolean) => void) | null = null;
 
   constructor() {
     super();
@@ -770,6 +776,7 @@ export class ScreenDevices extends SbElement {
     this.setAttribute("data-layout", "wide");
     const parts = this.ensureParts();
     this.setHeader?.(t("screens.devices.title"), "");
+    this.setFooter?.(t("screens.devices.addDevice"), DEVICES_ACTIONS.add, false);
     this.renderWide(parts);
     this.compose(parts);
   }
@@ -1046,7 +1053,6 @@ export class ScreenDevices extends SbElement {
     const ready = this.#dto !== null && this.#rows.length > 0;
     const empty = this.#dto !== null && this.#rows.length === 0;
 
-    parts.toolbar.hidden = false;
     parts.layout.hidden = !ready;
     parts.empty.hidden = !empty;
     parts.errorView.hidden = this.#errorMessage === "";
@@ -1675,16 +1681,6 @@ export class ScreenDevices extends SbElement {
     const body = document.createElement("div");
     body.className = "sb-screen-devices__body";
 
-    const toolbar = document.createElement("div");
-    toolbar.className = "sb-screen-devices__toolbar";
-    const add = document.createElement("sb-button-primary") as ButtonPrimary;
-    add.classList.add("sb-screen-devices__add");
-    add.applyProps({
-      label: t("screens.devices.addDevice"),
-      action: DEVICES_ACTIONS.add
-    });
-    toolbar.append(add);
-
     const regulation = document.createElement("p");
     regulation.className = "sb-screen-devices__regulation";
     regulation.hidden = true;
@@ -1731,7 +1727,7 @@ export class ScreenDevices extends SbElement {
     errorView.classList.add("sb-screen-devices__error");
     errorView.hidden = true;
 
-    body.append(toolbar, regulation, values, actionError, layout, empty, errorView);
+    body.append(regulation, values, actionError, layout, empty, errorView);
 
     // The `sheet / Change role — laptop`: DialogShell + DialogForm, the role
     // radiogroup in the form's body slot.
@@ -1766,8 +1762,6 @@ export class ScreenDevices extends SbElement {
 
     this.#parts = {
       body,
-      toolbar,
-      add,
       regulation,
       values,
       valueGrid,
@@ -1813,10 +1807,12 @@ export class ScreenDevices extends SbElement {
   };
 
   private readonly onAction = (event: Event): void => {
-    // Our own routed re-emit (`addDevice`) bubbles back to the host.
-    if (event.target === this) return;
     const detail = (event as CustomEvent<unknown>).detail;
     if (typeof detail !== "object" || detail === null) return;
+    // Our own routed re-emit (`addDevice` carries route pair) bubbles back to
+    // the host; the shell-forwarded footer `addDevice` arrives on this element
+    // without a route and is answered like a child component's action.
+    if (event.target === this && "route" in detail) return;
     const name = (detail as { name?: unknown }).name;
 
     switch (name) {
@@ -1883,6 +1879,7 @@ export function mount(root: HTMLElement, ctx: ScreenContext): void {
   screen.className = "sb-screen sb-screen-devices";
   screen.setAttribute("data-route", ctx.route);
   screen.setHeader = ctx.setHeader ?? null;
+  screen.setFooter = ctx.setFooterAction ?? null;
   active = screen;
   root.replaceChildren(screen);
   screen.begin();
@@ -1897,6 +1894,8 @@ export function update(_dto: unknown): void {
 export function unmount(): void {
   if (active === null) return;
   active.setHeader = null;
+  active.setFooter?.("", "", false);
+  active.setFooter = null;
   active.remove();
   active = null;
 }

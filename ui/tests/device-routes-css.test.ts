@@ -60,10 +60,16 @@ describe("device route placeholder stylesheets", () => {
     });
   }
 
-  it("Pair.css carries the capability card, progress line, device grid and wide actions (UI-33)", () => {
+  it("Pair.css carries the capability card, per-source scan block, progress line, device grid and sheet (UI-33, ISSUE-249)", () => {
     const css = stripComments(readCss("src/screens/Pair.css"));
     for (const selector of [
       ".sb-screen-pair__capabilities",
+      ".sb-screen-pair__scan",
+      ".sb-screen-pair__scan-caption",
+      ".sb-screen-pair__scan-list",
+      ".sb-screen-pair__scan-row",
+      ".sb-screen-pair__scan-name",
+      ".sb-screen-pair__scan-state",
       ".sb-screen-pair__progress",
       ".sb-screen-pair__progress-track",
       ".sb-screen-pair__progress-fill",
@@ -73,16 +79,19 @@ describe("device route placeholder stylesheets", () => {
       ".sb-screen-pair__device",
       ".sb-screen-pair__connected",
       ".sb-screen-pair__note",
-      ".sb-screen-pair__wide-actions",
       ".sb-screen-pair__sheet"
     ]) {
       expect(css).toContain(selector);
     }
+    // The wide actions row moved into the LaptopShell footer (ISSUE-249).
+    expect(css).not.toContain(".sb-screen-pair__wide-actions");
     // One tile column compact, two on the laptop (the Settings grid rhythm).
     expect(css).toContain("grid-template-columns: minmax(0, 1fr)");
     expect(css).toContain("grid-template-columns: repeat(2, minmax(0, 1fr))");
-    // The wide action and the sheet buttons reach the 44 px analysis floor.
+    // The sheet buttons reach the 44 px analysis floor; the found word is the
+    // only primary-toned state of the per-source rows.
     expect(css).toContain("min-block-size: var(--density-target-min)");
+    expect(css).toContain('.sb-screen-pair__scan-row[data-state="found"] .sb-screen-pair__scan-state');
     // No radius, shadow or transition literal is written here.
     expect(css).not.toMatch(/border-radius\s*:\s*\d/);
     expect(css).not.toMatch(/box-shadow\s*:/);

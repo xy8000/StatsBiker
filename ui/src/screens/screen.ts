@@ -85,6 +85,12 @@ export interface ScreenContext {
    * pair returns to the check). Absent on a direct boot or another origin.
    */
   readonly origin?: RouteName;
+  /**
+   * Set the wide shell footer's one primary action (ISSUE-249): the
+   * LaptopShell owns the footer bar, the screen owns its word, its sb-action
+   * name and whether it is disabled. An empty label hides the footer.
+   */
+  setFooterAction?(label: string, actionName: string, disabled?: boolean): void;
 }
 
 export interface Screen {
