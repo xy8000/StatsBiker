@@ -169,7 +169,9 @@ jobs:
         run: ./node_modules/.bin/playwright install --with-deps chromium
 
       - name: Playwright e2e (six-width layout gate)
-        run: npm run e2e
+        # --workers=2 pins the parallelism the #283 timeouts were sized against
+        # (Playwright's default happens to be 2 on a 4-vCPU runner).
+        run: npm run e2e -- --workers=2
 
       - name: Upload Playwright traces and failure screenshots
         if: failure()

@@ -437,6 +437,8 @@ test("the Connected section uses devices_state in every phase and disappears wit
 test("pairing shows a spinner, disables the trigger and keeps the window responsive (ISSUE-272)", async ({
   page
 }) => {
+  // Two injected 1.5 s fixture delays: PAIR_SLOW_MS × 2 — needs more than the 15 s global timeout.
+  test.setTimeout(20_000);
   const errors = watchErrors(page);
   await page.setViewportSize(WIDE);
   await page.goto("/?route=pair&fixture=pair-waiting");
