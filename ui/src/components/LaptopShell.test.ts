@@ -356,6 +356,28 @@ describe("LaptopShell structure", () => {
     expect(el.footerAction).toBe("");
     expect(footer?.hidden).toBe(true);
   });
+
+  it("switches the content slot to bleed only for a bleed route (ISSUE-257)", async () => {
+    resize(1440);
+    const el = create(laptopShellFixture);
+    await flush();
+    const content = el.contentSlot;
+    expect(el.bleed).toBe(false);
+    expect(el.hasAttribute("bleed")).toBe(false);
+    expect(content.getAttribute("data-bleed")).toBeNull();
+
+    el.bleed = true;
+    await flush();
+    expect(el.bleed).toBe(true);
+    expect(el.hasAttribute("bleed")).toBe(true);
+    expect(content.getAttribute("data-bleed")).toBe("true");
+
+    el.bleed = false;
+    await flush();
+    expect(el.bleed).toBe(false);
+    expect(el.hasAttribute("bleed")).toBe(false);
+    expect(content.getAttribute("data-bleed")).toBeNull();
+  });
 });
 
 describe("LaptopShell rail collapse", () => {
@@ -389,13 +411,22 @@ describe("LaptopShell stylesheet", () => {
     expect(unresolvedVars(css)).toEqual([]);
   });
 
-  it("lays out the rail and the main column and carries no width media query", () => {
+  it("lays out the rail and the main column: the header is flush and the content carries the 24 px inset (ISSUE-262)", () => {
     expect(css).toContain("display: flex");
     expect(css).toContain("var(--color-bg-canvas)");
     expect(css).toContain("var(--color-text-primary)");
-    expect(css).toContain("padding-inline: var(--space-5)");
+    // ISSUE-262: the inset lives on the content slot, never on the main
+    // column (which also holds the flush header bar and the footer).
+    expect(css).toMatch(/\.sb-laptop-shell__content\s*\{[^}]*padding-inline:\s*var\(--space-5\)/);
+    expect(css).not.toMatch(/\.sb-laptop-shell__main\s*\{[^}]*padding/);
+    expect(css).not.toContain("padding-block-start: var(--space-5)");
     expect(css).not.toContain("@media");
     expect(css).toContain(".sb-laptop-shell [hidden]");
+    // ISSUE-257: the bleed mode drops the content inset (padding-inline: 0),
+    // the one owner of the inset — no screen stylesheet cancels it.
+    expect(css).toMatch(
+      /\.sb-laptop-shell__content\[data-bleed="true"\]\s*\{[^}]*padding-inline:\s*0/
+    );
   });
 
   it("is exactly the window height and scrolls inside the content column", () => {
@@ -410,13 +441,42 @@ describe("LaptopShell stylesheet", () => {
     expect(css).toMatch(/\.sb-laptop-shell__content\s*\{[^}]*overflow-block:\s*auto/);
   });
 
-  it("draws the wide footer action bar with the contract primary at the 44 px floor (ISSUE-249)", () => {
+  it("draws the wide footer as the shared action bar (ISSUE-258): full column width at the window bottom edge", () => {
     expect(css).toContain(".sb-laptop-shell__footer {");
     expect(css).toMatch(/\.sb-laptop-shell__footer\s*\{[^}]*justify-content:\s*flex-end/);
-    expect(css).toMatch(/\.sb-laptop-shell__footer\s*\{[^}]*max-inline-size:\s*1152px/);
-    expect(css).toMatch(/\.sb-laptop-shell__footer\s*\{[^}]*border-block-start:\s*1px solid var\(--color-border-subtle\)/);
+    // ISSUE-258: the 1152 cap, the auto centring and the 48 px bottom gap are
+    // gone — the footer is the shared .sb-wide-action-bar box (surface fill,
+    // 1 px border.subtle top rule, 12 / 32 padding) pinned to the bottom edge.
+    expect(css).not.toContain("max-inline-size: 1152px");
+    expect(css).not.toMatch(/\.sb-laptop-shell__footer\s*\{[^}]*border-block-start/);
+    expect(css).toMatch(/\.sb-laptop-shell__footer\s*\{[^}]*margin-block-start:\s*auto/);
+    expect(css).toMatch(/\.sb-laptop-shell__footer\s*\{[^}]*margin-block-end:\s*0/);
+    expect(css).not.toMatch(/\.sb-laptop-shell__footer\s*\{[^}]*padding/);
     expect(css).toMatch(
       /\.sb-laptop-shell__footer\s*>\s*sb-button-primary\s*\{[^}]*inline-size:\s*200px;[^}]*min-block-size:\s*var\(--density-target-min\)/
     );
+    // The shared bar sheet carries the one box rule set and both bars mount it.
+    const shared = stripComments(readCss("src/lib/wideActionBar.css"));
+    expect(shared).toMatch(
+      /\.sb-wide-action-bar\s*\{[^}]*padding:\s*var\(--space-3\) var\(--space-6\)/
+    );
+    expect(shared).toMatch(/\.sb-wide-action-bar\s*\{[^}]*background-color:\s*var\(--color-bg-surface\)/);
+    expect(shared).toMatch(
+      /\.sb-wide-action-bar\s*\{[^}]*border-block-start:\s*1px solid var\(--color-border-subtle\)/
+    );
+    expect(colourLiterals(shared)).toEqual([]);
+    expect(unresolvedVars(shared)).toEqual([]);
+    const shellTs = readCss("src/components/LaptopShell.ts");
+    expect(shellTs).toContain('import "../lib/wideActionBar.css"');
+    expect(shellTs).toContain("sb-laptop-shell__footer sb-wide-action-bar");
+    const workoutTs = readCss("src/screens/Workout.ts");
+    expect(workoutTs).toContain('import "../lib/wideActionBar.css"');
+    expect(workoutTs).toContain("sb-screen-workout__wide-bar sb-wide-action-bar");
+    // The ride's own wide-bar rule adds only layout — no second box rule set.
+    const workoutCss = stripComments(readCss("src/screens/Workout.css"));
+    const wideBar = /\.sb-screen-workout__wide-bar\s*\{([^}]*)\}/.exec(workoutCss);
+    if (wideBar === null) throw new Error("no wide bar rule");
+    expect(wideBar[1]).toContain("flex: 0 0 auto");
+    expect(wideBar[1]).not.toMatch(/padding|background-color|border|gap/);
   });
 });

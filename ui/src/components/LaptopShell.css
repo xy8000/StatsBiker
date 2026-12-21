@@ -1,11 +1,20 @@
 /* cmp / laptop-shell -> LaptopShell
  *
  * Laptop shell (style-guide §19, laptop-screens.md): the 240 px nav rail on
- * the left and the main column at the right — 24 px padding, the 64 px
- * ScreenHeader at the top, 16 px under it the content slot where the mounted
- * screen lives. Canvas color.bg.canvas, height fills the window; the 1440 x
- * 900 master is the reference canvas, not a fixed page width (fluid width,
- * NFR-63).
+ * the left and the main column at the right — the 64 px ScreenHeader flush
+ * with the top and the edges of the main column (ISSUE-262, operator decision
+ * 2026-12-21: no canvas gap above or beside the header bar), 16 px under it
+ * the content slot (`padding-inline: var(--space-5)` = the 24 px inset every
+ * screen keeps) where the mounted screen lives. Canvas color.bg.canvas, height
+ * fills the window; the 1440 x 900 master is the reference canvas, not a fixed
+ * page width (fluid width, NFR-63).
+ *
+ * Recorded deviation (operator decision 2026-12-21, ISSUE-262): the frozen
+ * master `docs/penpot/laptop-screens.md` / style-guide §19 draws the Screen
+ * header 64 high *inside* the content area (24 px inset on all sides); the
+ * header bar is now flush with the top and spans the full main column while
+ * the content below keeps its 24 px inset and the 16 px air under the header
+ * rule.
  *
  * The rail's own collapse (240 → 64 between 1200 and 1440) is the NavRail
  * class; no width media query lives here (breakpoints live only in
@@ -44,12 +53,12 @@
   gap: var(--space-4);
   min-inline-size: 0;
   min-block-size: 0;
-  padding-block-start: var(--space-5);
-  padding-inline: var(--space-5);
 }
 
 /* The header stays put; the content column is the one scroll area of the
- * wide shell (flex-basis 0 so its own content never sets its height). */
+ * wide shell (flex-basis 0 so its own content never sets its height). The
+ * content owns the 24 px inset (ISSUE-262): the header and the footer above
+ * and below it span the full main column. */
 .sb-laptop-shell__header {
   flex: 0 0 auto;
 }
@@ -60,33 +69,38 @@
   flex-direction: column;
   min-inline-size: 0;
   min-block-size: 0;
+  padding-inline: var(--space-5);
   overflow-block: auto;
 }
 
-/* The one wide footer action bar (ISSUE-249, operator decision): every wide
- * screen's single primary action sits here instead of a body row — at the
- * right edge of the 1152 content column, 40 px high (laptop-screens.md
- * "Bottom rule": content footers 40 high, ending 48 px above the window
- * bottom, the same y 812 … 852 baseline as L04's actions and the L02 footer).
- * The contract button is the same ButtonPrimary the screens use; the 16 px
- * analysis box is stretched to the NFR-63 44 px target floor. A 1 px
- * border.subtle rule separates the action bar from the scroll area above
- * (the ScreenHeader rule at the other edge of the column). [hidden] hides
- * the whole bar for routes without a primary action. */
+/* Full-width routes (Ride start / Free-ride start, ISSUE-257): the shell
+ * owns the inset once — bleeding is `padding-inline: 0` here, never a
+ * negative margin in a screen stylesheet (which pushed the body outside the
+ * scrollable box and clipped it at the left edge). */
+.sb-laptop-shell__content[data-bleed="true"] {
+  padding-inline: 0;
+}
+
+/* The one wide footer action bar (ISSUE-249, ISSUE-258): every wide screen's
+ * single primary action sits here instead of a body row. Since ISSUE-258 the
+ * footer is the same bar as the L03 Ride bottom bar — the shared
+ * `.sb-wide-action-bar` rule set (`ui/src/lib/wideActionBar.css`) carries the
+ * surface fill, the 1 px border.subtle top rule and the 12 / 32 padding;
+ * this rule adds only the footer's own layout: full width of the main column
+ * (rail edge to window edge, the main column has no inset since ISSUE-262),
+ * pinned to the window bottom edge, one 200 x 44 contract primary at the
+ * right end (32 px inset from the bar padding). The phone composer is the
+ * contract BottomBarTwoAction, the phone footer the contract bar — this is
+ * the one wide footer style. [hidden] hides the whole bar for routes without
+ * a primary action. */
 .sb-laptop-shell__footer {
-  display: flex;
   flex: 0 0 auto;
-  align-items: center;
   justify-content: flex-end;
-  gap: var(--space-4);
   box-sizing: border-box;
   inline-size: 100%;
-  max-inline-size: 1152px;
-  min-inline-size: 0;
-  min-block-size: 40px;
-  margin-inline: auto;
-  margin-block-end: var(--space-7);
-  border-block-start: 1px solid var(--color-border-subtle);
+  min-block-size: 0;
+  margin-block-start: auto;
+  margin-block-end: 0;
 }
 
 .sb-laptop-shell__footer > sb-button-primary {

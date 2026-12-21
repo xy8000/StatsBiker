@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import devicesFaultFixture from "../tests/fixtures/devices-fault.json";
 import devicesStateFixture from "../tests/fixtures/devices-state.json";
 import {
+  WIDE_BLEED_ROUTES,
   WIDE_FULL_BLEED_ROUTES,
   WIDE_MEDIA_QUERY,
   WIDE_ROUTES,
@@ -82,6 +83,9 @@ describe("wide shell composition (UI-18)", () => {
     ]);
     // L03 Ride is full bleed: no nav rail, no ScreenHeader (UI-20).
     expect([...WIDE_FULL_BLEED_ROUTES]).toEqual(["workout"]);
+    // ISSUE-257: the routes that drop the shell's content inset through the
+    // LaptopShell bleed mode (no negative margin in a screen stylesheet).
+    expect([...WIDE_BLEED_ROUTES]).toEqual(["rideStart", "freeRideStart"]);
     expect(isRoute("home")).toBe(true);
     // The ride details share the summary route (v0.1.3): no detail route.
     expect(isRoute("detail")).toBe(false);
@@ -560,6 +564,11 @@ describe("wide shell composition (UI-18)", () => {
     expect(
       shell.querySelector(".sb-nav-rail__button[data-item='ride']")?.getAttribute("aria-current")
     ).toBe("page");
+    // ISSUE-257: the wide Ride start runs edge to edge through the shell's
+    // bleed mode (data-bleed on the content slot), not a negative margin.
+    expect(
+      shell.querySelector("sb-laptop-shell .sb-laptop-shell__content")?.getAttribute("data-bleed")
+    ).toBe("true");
     expect(shell.querySelector("sb-screen-workout")).toBeNull();
     expect(shell.querySelector("sb-screen-ride-start sb-tab-bar")).toBeNull();
     expect(shell.querySelector("sb-screen-ride-start sb-screen-header-phone")).toBeNull();
@@ -568,6 +577,10 @@ describe("wide shell composition (UI-18)", () => {
     await flush();
     expect(shell.route).toBe("choose");
     expect(shell.querySelector("sb-laptop-shell sb-screen-choose-workout")).not.toBeNull();
+    // Leaving the bleed route restores the 24 px content inset.
+    expect(
+      shell.querySelector("sb-laptop-shell .sb-laptop-shell__content")?.getAttribute("data-bleed")
+    ).toBeNull();
   });
 
   it("shows the free-ride step inside the LaptopShell with a back chevron and launches the ride after 5 s", async () => {
@@ -584,6 +597,10 @@ describe("wide shell composition (UI-18)", () => {
     const step = shell.querySelector("sb-laptop-shell sb-screen-free-ride-start");
     expect(step).not.toBeNull();
     expect(step?.getAttribute("data-layout")).toBe("wide");
+    // ISSUE-257: the free-ride start step is a bleed route too.
+    expect(
+      shell.querySelector("sb-laptop-shell .sb-laptop-shell__content")?.getAttribute("data-bleed")
+    ).toBe("true");
     // The wide header is the LaptopShell's ScreenHeader (`Free ride`) with the
     // back chevron, the Ride rail item stays active, and the phone header is
     // not attached.
@@ -950,14 +967,16 @@ describe("wide shell composition (UI-18)", () => {
     expect(footerPrimary?.querySelector(".sb-button-primary__label")?.textContent).toBe(
       "Stop scan"
     );
-    // The per-source scan block shows all four kinds scanning.
-    const rows = [...shell.querySelectorAll<HTMLElement>(".sb-screen-pair__scan-row")];
-    expect(rows.map((row) => row.getAttribute("data-state"))).toEqual([
-      "scanning",
-      "scanning",
-      "scanning",
-      "scanning"
+    // ISSUE-255: the available Scan-sources row (BLE) carries the scanning
+    // state; ANT+ is not available and never animates.
+    const sources = [...shell.querySelectorAll<HTMLElement>(".sb-screen-pair__source")];
+    expect(
+      sources.map((row) => [row.getAttribute("data-capability"), row.getAttribute("data-state")])
+    ).toEqual([
+      ["ble", "scanning"],
+      ["ant", "unavailable"]
     ]);
+    expect(shell.querySelectorAll(".sb-screen-pair__source-fill")).toHaveLength(1);
 
     click(footerPrimary ?? null);
     await flush();
@@ -969,10 +988,11 @@ describe("wide shell composition (UI-18)", () => {
       "wide"
     );
     expect(
-      [...shell.querySelectorAll<HTMLElement>(".sb-screen-pair__scan-row")].map((row) =>
+      [...shell.querySelectorAll<HTMLElement>(".sb-screen-pair__source")].map((row) =>
         row.getAttribute("data-state")
       )
-    ).toEqual(["not-found", "not-found", "not-found", "not-found"]);
+    ).toEqual(["idle", "unavailable"]);
+    expect(shell.querySelectorAll(".sb-screen-pair__source-track")).toHaveLength(0);
   });
 
   it("renders the pair route inside the LaptopShell with the back chevron and returns to its origin (UI-32)", async () => {

@@ -75,14 +75,14 @@
  * `.sb-screen-ride-start__option` stays the screen's own hook on the card. */
 
 /* Wide (≥ 1200 px): the LaptopShell is the chrome and the option grid runs
- * edge to edge — the negative inline margin cancels the 24 px inline inset of
- * `.sb-laptop-shell__main` (`--space-5`, LaptopShell.css), so the cards start
- * at the rail edge and end at the window edge at every width (v0.1.8 operator
- * report: no gutter at the sides). Zero cap, zero auto centring. */
+ * edge to edge — the shell's bleed mode drops the 24 px inline inset of
+ * `.sb-laptop-shell__content` (`data-bleed="true"`, LaptopShell.css; ISSUE-257:
+ * the shell owns the inset once), so the cards start at the rail edge and end
+ * at the window edge at every width (v0.1.8 operator report: no gutter at the
+ * sides). Zero cap, zero auto centring, no negative margin here. */
 .sb-screen-ride-start[data-layout="wide"] .sb-screen-ride-start__body {
   inline-size: auto;
   align-self: stretch;
-  margin-inline: calc(var(--space-5) * -1);
   padding-block: var(--space-2) var(--space-5);
   padding-inline: 0;
 }

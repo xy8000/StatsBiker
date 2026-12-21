@@ -134,6 +134,27 @@ for (const width of [1200, 1440, 1920] as const) {
     // Both cards carry the shared .sb-option-card look.
     await expect(shell.locator(".sb-screen-ride-start__option.sb-option-card")).toHaveCount(2);
 
+    // ISSUE-257: the bleed comes from the shell (data-bleed on the content
+    // slot) — the cards sit inside the content scrollport with zero inner
+    // overflow (the old negative margin clipped the left 24 px outside it).
+    const content = await page
+      .locator("sb-laptop-shell .sb-laptop-shell__content")
+      .evaluate((node) => {
+        const element = node as HTMLElement;
+        const rect = element.getBoundingClientRect();
+        return {
+          bleed: element.getAttribute("data-bleed"),
+          x: rect.x,
+          right: rect.right,
+          scrollWidth: element.scrollWidth,
+          clientWidth: element.clientWidth
+        };
+      });
+    expect(content.bleed).toBe("true");
+    expect(content.scrollWidth).toBe(content.clientWidth);
+    expect(Math.abs(cards[0]!.x - content.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(cards[1]!.x + cards[1]!.width - content.right)).toBeLessThanOrEqual(1);
+
     // Both option buttons reach the 44 px analysis target floor.
     const buttons = page.locator(".sb-option-card__action > *");
     await expect(buttons).toHaveCount(2);
@@ -171,6 +192,25 @@ test("wide 1440: free-ride start draws the same full-width card and centres the 
   if (cardBox === null) throw new Error("free-ride card has no box");
   expect(Math.abs(cardBox.x - bounds.left)).toBeLessThanOrEqual(1);
   expect(Math.abs(cardBox.x + cardBox.width - bounds.right)).toBeLessThanOrEqual(1);
+  // ISSUE-257: the card sits inside the bleed content scrollport with zero
+  // inner overflow (no negative margin clipping the left edge).
+  const content = await page
+    .locator("sb-laptop-shell .sb-laptop-shell__content")
+    .evaluate((node) => {
+      const element = node as HTMLElement;
+      const rect = element.getBoundingClientRect();
+      return {
+        bleed: element.getAttribute("data-bleed"),
+        x: rect.x,
+        right: rect.right,
+        scrollWidth: element.scrollWidth,
+        clientWidth: element.clientWidth
+      };
+    });
+  expect(content.bleed).toBe("true");
+  expect(content.scrollWidth).toBe(content.clientWidth);
+  expect(Math.abs(cardBox.x - content.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(cardBox.x + cardBox.width - content.right)).toBeLessThanOrEqual(1);
   const start = card.getByRole("button", { name: "Start" });
   const startBox = await start.boundingBox();
   if (startBox === null) throw new Error("Start button has no box");

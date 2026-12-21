@@ -170,6 +170,16 @@ export const WIDE_ROUTES: readonly RouteName[] = [
  */
 export const WIDE_FULL_BLEED_ROUTES: readonly RouteName[] = ["workout"];
 
+/**
+ * The wide routes whose content runs edge to edge from the rail to the window
+ * edge: Ride start and Free-ride start (v0.1.8 operator decision: no gutter at
+ * the sides). Since ISSUE-257 the LaptopShell owns that bleed through its
+ * `bleed` prop (the content slot drops its 24 px inline inset) instead of a
+ * negative margin inside the screen stylesheet — the negative margin pushed
+ * the body outside the scrollable content box, clipping 24 px at the left.
+ */
+export const WIDE_BLEED_ROUTES: readonly RouteName[] = ["rideStart", "freeRideStart"];
+
 /** The active nav item of the wide library (L01 Workouts). */
 const WIDE_NAV_ITEM = "workouts";
 
@@ -647,7 +657,8 @@ export class SbAppShell extends SbElement {
         actionName: this.#wideActionName,
         footerLabel: this.#wideFooterLabel,
         footerAction: this.#wideFooterAction,
-        footerDisabled: this.#wideFooterDisabled
+        footerDisabled: this.#wideFooterDisabled,
+        bleed: WIDE_BLEED_ROUTES.includes(route)
       });
       if (this.firstElementChild !== laptop) this.replaceChildren(laptop);
       const slot = laptop.contentSlot;

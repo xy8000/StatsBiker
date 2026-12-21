@@ -34,7 +34,11 @@ export const VIEWPORT_HEIGHT = 900;
 /** The selector that proves a route mounted: the shell's screen host child. */
 export const DEFAULT_READY_SELECTOR = "sb-app-shell .sb-app-shell__screen > *";
 
-export type LayoutViolationKind = "horizontal-overflow" | "clipped-text" | "small-control";
+export type LayoutViolationKind =
+  | "horizontal-overflow"
+  | "inner-overflow"
+  | "clipped-text"
+  | "small-control";
 
 /**
  * Chromium reports one pixel more scrollHeight than clientHeight for a
@@ -91,6 +95,33 @@ export async function collectLayoutViolations(page: Page): Promise<LayoutViolati
       }
 
       const elements = Array.from(document.querySelectorAll("body *"));
+
+      // 1b. No overflow inside an inner scrollport (ISSUE-257): a negative
+      //     margin inside the LaptopShell content column pushed the body
+      //     outside the scrollable box (clipped 24 px at the left, 24 px of
+      //     dead scroll space at the right) while the document itself stayed
+      //     at innerWidth. Any element whose computed overflow-x is auto or
+      //     scroll must keep scrollWidth <= clientWidth. The chart (uPlot
+      //     canvases clipped inside the ride graph) is excluded.
+      for (const element of elements) {
+        if (!isVisible(element)) continue;
+        if (element.closest(".sb-ride-graph")) continue;
+        const style = getComputedStyle(element);
+        if (style.overflowX !== "auto" && style.overflowX !== "scroll") continue;
+        const scrollWidth = (element as HTMLElement).scrollWidth;
+        const clientWidth = (element as HTMLElement).clientWidth;
+        if (
+          Number.isFinite(scrollWidth) &&
+          Number.isFinite(clientWidth) &&
+          scrollWidth > clientWidth + clippedTextRoundingPx
+        ) {
+          violations.push({
+            kind: "inner-overflow",
+            element: describe(element),
+            detail: `scrollWidth ${scrollWidth} > clientWidth ${clientWidth}`
+          });
+        }
+      }
 
       // 2. No clipped text: every element holding a non-blank text node must
       //    fit its own box vertically (scrollHeight <= clientHeight, with the

@@ -47,6 +47,19 @@ const SMALL_CONTROL_PAGE = `<!doctype html>
   </body>
 </html>`;
 
+// ISSUE-257: a scrollport whose child overflows horizontally by 24 px (the
+// negative-margin shape that clipped the Ride-start card at the left edge).
+const INNER_OVERFLOW_PAGE = `<!doctype html>
+<html>
+  <body style="margin: 0">
+    <p style="margin: 8px; font-size: 16px; line-height: 24px">The scrollport below clips its child.</p>
+    <div style="inline-size: 320px; overflow-x: auto">
+      <div style="margin-inline: -24px; block-size: 16px"></div>
+    </div>
+    <button style="inline-size: 120px; block-size: 56px; margin: 8px">Continue</button>
+  </body>
+</html>`;
+
 async function openFixture(page: Page, html: string): Promise<void> {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.setContent(html);
@@ -77,4 +90,11 @@ test("a sub-44 px control fails the layout helper", async ({ page }) => {
   const violations = await collectLayoutViolations(page);
   expect(violations.map((violation) => violation.kind)).toContain("small-control");
   await expect(assertLayout(page, "small-control fixture")).rejects.toThrow(/small-control/);
+});
+
+test("inner overflow inside a scrollport fails the layout helper (ISSUE-257)", async ({ page }) => {
+  await openFixture(page, INNER_OVERFLOW_PAGE);
+  const violations = await collectLayoutViolations(page);
+  expect(violations.map((violation) => violation.kind)).toContain("inner-overflow");
+  await expect(assertLayout(page, "inner-overflow fixture")).rejects.toThrow(/inner-overflow/);
 });

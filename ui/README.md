@@ -3827,3 +3827,93 @@ Screenshots (Chromium, before = `origin/main` 400fa98, after = this branch):
 1440×900, 1280×900 and 1920×900 for Devices and Add device plus
 `devices-empty` and the wide `pair-scanning` state, in the PR body and
 attached to card `t_8728c5c2`.
+
+## Findings A (UI) v0.1.11: Scan-sources animation, Ride-start card, footer bar, flush header (ISSUES 255 / 257 / 258 / 262)
+
+Specification = issues #255, #257, #258, #262 and the review comments on
+them (card `t_fe1ed1b3`). Four commits, one per issue, plus a test-only
+coverage commit.
+
+- **#255 — scanning animation on the `Scan sources` rows** (`Pair.ts`,
+  `Pair.css`): the scanning state moves from ISSUE-249's per-discovery-kind
+  block onto the capability (`Scan sources`) rows. The contract `PrefRow` is
+  untouched: a screen-local `<li class="sb-screen-pair__source">` wraps it
+  and hosts its 4 px indeterminate track (`__source-track` /
+  `__source-fill`), attached only while the row is in the `scanning` state.
+  An available source (BLE) reads `Scanning` while the scan window runs and
+  returns to `Available` afterwards; an unavailable source (ANT+ on this
+  platform) keeps `Not available on this device` in every phase and never
+  carries a track or an animation (the CSS animation is gated on
+  `[data-state="scanning"]`). `PAIR_SCAN_SOURCES`, `scanSourceState`,
+  `ScanSourceState`, the `__scan*` CSS and the `screens.pair.scanStatus`
+  copy group are removed; `screens.pair.capability.scanning` is the one new
+  word. Reduced motion rests on the existing global `base.css` collapse
+  (no new `@media`). Deviation: the frozen `DSN-01 · Pair — scanning` drew
+  one global bar and ISSUE-249 drew the per-kind rows — both replaced by
+  the operator's 2026-12-21 decision.
+- **#257 — Ride-start card clipped left** (`LaptopShell.ts/.css`, `app.ts`,
+  `RideStart.css`, `FreeRideStart.css`, `e2e/layout.ts`): the wide
+  Ride-start and Free-ride-start bodies cancelled the shell inset with
+  `margin-inline: calc(var(--space-5) * -1)`. The inset lived on the main
+  column while the scrollport is its child `.sb-laptop-shell__content`, so
+  the body sat 24 px outside the scrollable box: the left 24 px of the
+  `Workout` card were clipped and the right 24 px became dead scroll space
+  (scrollWidth 1176 / clientWidth 1152 at 1440). `LaptopShell` gained a
+  `bleed` boolean prop (reflected to `data-bleed="true"` on the content
+  slot; `.sb-laptop-shell__content[data-bleed="true"] { padding-inline: 0 }`)
+  and `app.ts` sets it for the new `WIDE_BLEED_ROUTES = ["rideStart",
+  "freeRideStart"]`. Both screen stylesheets drop the negative margin; a CSS
+  test forbids negative inline margins in wide screen rules. `e2e/layout.ts`
+  gained the `inner-overflow` violation kind (any auto/scroll scrollport with
+  scrollWidth > clientWidth + 1 px; the ride graph chart is excluded) with a
+  "gate bites" fixture in `e2e/layout.spec.ts`. Measured before → after at
+  1440: content x 264 / w 1152 / scrollWidth 1176 → x 240 / w 1200 /
+  scrollWidth 1200, card x 240 = content x, title starts at x 257 fully
+  visible.
+- **#258 — footer is the Workout bottom bar** (`lib/wideActionBar.css`,
+  `LaptopShell.ts/.css`, `Workout.ts/.css`): one shared box rule set
+  `.sb-wide-action-bar` (surface fill, 1 px `border.subtle` top rule,
+  `padding: var(--space-3) var(--space-6)`, 16 px gap) is mounted by both the
+  LaptopShell footer and the L03 Ride bottom bar; the ride's own wide-bar
+  rule keeps only `flex: 0 0 auto`. The footer loses its 1152 cap, auto
+  centring and 48 px bottom gap: it spans the main column (rail edge to
+  window edge) at the window bottom edge, its 200 × 44 primary at the right
+  end (32 px inset). Measured at 1440: footer 240..1440 × 69 high, bottom
+  900; primary 1208..1408 × 44, bottom 888; computed background, top rule,
+  padding and gap identical to `.sb-screen-workout__wide-bar`. Deviation:
+  `docs/penpot/laptop-screens.md` "Bottom rule" (40 high, 48 px above the
+  bottom, 1152 column) and the L08/DSN-01 frames are overruled by the
+  operator (2026-12-21).
+- **#262 — flush header bar** (`LaptopShell.css`): `.sb-laptop-shell__main`
+  loses `padding-block-start` and `padding-inline`; the 24 px inset moves
+  onto `.sb-laptop-shell__content`, so the `ScreenHeader` is the first child
+  at y 0 spanning rail edge → window edge (240..1440 at 1440, 64..1280 at
+  1280) while every screen keeps the 1152 content column (x 264 at 1440) and
+  the page title keeps its inner 24 px. The content scrollport starts at
+  y 80 (was 104) and stays free of horizontal overflow. Deviation:
+  style-guide §19 / `laptop-screens.md` drew the header inside the content
+  area — overruled by the operator (2026-12-21).
+
+Tests: `src/screens/Pair.test.ts` (Scan-sources states/words, track only on
+the scanning row, both available sources, late rejection, paired-tile press),
+`tests/device-routes-css.test.ts` (source track/fill, animation gated on
+`[data-state="scanning"]`, exactly two animation declarations, no `__scan*`),
+`src/components/LaptopShell.test.ts` (bleed prop + CSS, content inset,
+shared footer bar, no second box rule set), `src/app-wide.test.ts` (bleed on
+rideStart/freeRideStart, cleared on choose, Scan-sources states), 
+`tests/ride-start-css.test.ts` + `tests/free-ride-start-css.test.ts` (no
+negative margin, wide-screen negative-margin ban across `src/screens/*.css`),
+`src/components/BottomBarThreeAction.test.ts` (shared bar fallback arms),
+`e2e/pair.spec.ts` (Scan-sources animation + unavailable row + reduced
+motion), `e2e/ride-start.spec.ts` (card inside the bleed scrollport, zero
+inner overflow), `e2e/shell-chrome.spec.ts` (#262 header flush at 1280 and
+1440 over home/history/settings/devices), `e2e/footer-bar.spec.ts` (#258
+computed-style comparison footer vs ride bar + geometry at
+1200/1280/1440/1920), `e2e/layout.spec.ts` (inner-overflow fixture),
+`e2e/devices.spec.ts` (new footer geometry).
+
+Screenshots (Chromium, before = `origin/main` fcff0af, after = this branch):
+`pair-scanning` at 390 and 1440, `rideStart` 1440, `devices` 1440,
+`workout` 1440, `history` 1440, `settings` 1280; attached to card
+`t_fe1ed1b3` (the GitHub API has no image upload, so the PR body carries the
+measured box values and the attachments live on the card).

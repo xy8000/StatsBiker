@@ -7,10 +7,16 @@
 // Tests under ui/tests/ live outside src/, so the token lint does not scan
 // this file (fixtures rule of the plan §2.4).
 
+import { readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { colourLiterals, readCss, stripComments, unresolvedVars } from "./css-contract";
 
 const PATH = "src/screens/RideStart.css";
+
+/** Every screen stylesheet under src/screens (tests run from ui/). */
+const SCREEN_SHEETS = readdirSync("src/screens")
+  .filter((name) => name.endsWith(".css"))
+  .map((name) => `src/screens/${name}`);
 
 describe("ride start screen stylesheet", () => {
   it(`${PATH} carries no colour literal and every var() resolves`, () => {
@@ -61,7 +67,7 @@ describe("ride start screen stylesheet", () => {
     expect(rideStartTs).toContain("sb-option-card__action");
   });
 
-  it(`${PATH} runs the wide option grid edge to edge: no cap, no auto centring, the shell inset cancelled`, () => {
+  it(`${PATH} runs the wide option grid edge to edge through the shell's bleed mode: no cap, no auto centring, no negative margin (ISSUE-257)`, () => {
     const css = stripComments(readCss(PATH));
     const wide = /\[data-layout="wide"\]\s+\.sb-screen-ride-start__body\s*\{([^}]*)\}/.exec(css);
     if (wide === null) throw new Error("no wide body rule");
@@ -70,9 +76,37 @@ describe("ride start screen stylesheet", () => {
     // also at 1920 — the 1152 content-column cap and the auto centring are gone.
     expect(body).toMatch(/inline-size:\s*auto/);
     expect(body).toMatch(/align-self:\s*stretch/);
-    expect(body).toMatch(/margin-inline:\s*calc\(var\(--space-5\) \* -1\)/);
     expect(body).toMatch(/padding-inline:\s*0/);
+    expect(body).not.toMatch(/margin-inline/);
     expect(css).not.toContain("max-inline-size: 1152px");
     expect(css).not.toMatch(/margin-inline:\s*auto/);
+    // ISSUE-257: no screen stylesheet cancels the shell inset with a negative
+    // inline margin (it pushed the body outside the scrollport and clipped it).
+    expect(css).not.toMatch(/\* -1/);
+    expect(body).not.toMatch(/calc\(/);
+    // The shell owns the bleed (data-bleed -> padding-inline: 0) and the app
+    // sets it for this route.
+    const shellCss = stripComments(readCss("src/components/LaptopShell.css"));
+    expect(shellCss).toMatch(
+      /\.sb-laptop-shell__content\[data-bleed="true"\]\s*\{[^}]*padding-inline:\s*0/
+    );
+    const appTs = readCss("src/app.ts");
+    expect(appTs).toContain('WIDE_BLEED_ROUTES: readonly RouteName[] = ["rideStart", "freeRideStart"]');
+    expect(appTs).toMatch(/bleed:\s*WIDE_BLEED_ROUTES\.includes\(route\)/);
+  });
+
+  it("no screen stylesheet cancels the wide shell inset with a negative inline margin (ISSUE-257)", () => {
+    // Every screen sheet under src/screens: a wide-layout rule must never
+    // carry a negative inline margin (the shell bleed mode owns the inset).
+    for (const sheet of SCREEN_SHEETS) {
+      const css = stripComments(readCss(sheet));
+      for (const match of css.matchAll(/[^{}]+\{[^}]*\}/g)) {
+        const rule = match[0];
+        if (!rule.includes('[data-layout="wide"]')) continue;
+        expect(rule, `${sheet}: wide rule margin-inline`).not.toMatch(
+          /margin-inline:\s*calc\([^)]*\*\s*-1\)/
+        );
+      }
+    }
   });
 });

@@ -1,0 +1,25 @@
+/* .sb-wide-action-bar — the one wide action bar (ISSUE-258, operator decision
+ * 2026-12-21): the LaptopShell footer (Devices / Add device) and the L03 Ride
+ * bottom bar (`sb-screen-workout__wide-bar`) draw the SAME bar. This sheet is
+ * the one box rule set (surface fill, 1 px border.subtle top rule, 12 / 32
+ * padding, 16 px gap, 44 px controls); the callers add only their own
+ * screen-specific layout and spacing.
+ *
+ * Deviation (operator decision 2026-12-21): `docs/penpot/laptop-screens.md`
+ * "Bottom rule" (content footers 40 high, ending 48 px above the window
+ * bottom at the 1152 column) and the frozen L08 / DSN-01 frames are overruled
+ * — the footer is the Workout bottom bar: full-bleed across the main column,
+ * at the window bottom edge.
+ *
+ * Layout only: every colour and spacing comes from the token layer.
+ */
+
+.sb-wide-action-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-6);
+  background-color: var(--color-bg-surface);
+  border-block-start: 1px solid var(--color-border-subtle);
+  min-inline-size: 0;
+}

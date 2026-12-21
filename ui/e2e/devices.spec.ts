@@ -517,7 +517,7 @@ test("devices-empty renders the empty state and Add device in the shell footer o
   expect(errors).toEqual([]);
 });
 
-test("the wide footer bar holds Add device at the right edge of the 1152 column at 1440 px (ISSUE-249)", async ({
+test("the wide footer bar holds Add device at the right end of the main column, on the window bottom edge (ISSUE-249/258)", async ({
   page
 }) => {
   const errors = watchErrors(page);
@@ -534,14 +534,19 @@ test("the wide footer bar holds Add device at the right edge of the 1152 column 
     if (box === null) throw new Error("no footer button box");
     expect(Math.round(box.width)).toBe(200);
     expect(Math.round(box.height)).toBeGreaterThanOrEqual(44);
-    // The button sits above the window edge: bottom at the L04 y 852 baseline
-    // of the 900-high frame when the viewport is 900 high.
-    expect(Math.round(box.y + box.height)).toBe(900 - 48);
-    // Right edge lines up with the content column (the footer's 1152 cap).
+    // ISSUE-258: the footer is the Workout bottom bar — on the window bottom
+    // edge (12 px padding below the 44 px primary) and 32 px from the window's
+    // right edge (the shared bar's --space-6 inset).
+    expect(Math.round(box.y + box.height)).toBe(900 - 12);
+    expect(Math.round(box.x + box.width)).toBe(width - 32);
+    // The bar spans the full main column (rail edge to window edge).
+    const rail = await page.locator("sb-laptop-shell sb-nav-rail").boundingBox();
+    if (rail === null) throw new Error("no rail box");
     const footerBox = await footer.boundingBox();
     if (footerBox === null) throw new Error("no footer box");
-    expect(Math.round(box.x + box.width)).toBe(Math.round(footerBox.x + footerBox.width));
-    expect(Math.round(footerBox.width)).toBe(Math.min(1152, width - (width >= 1440 ? 240 : 64) - 48));
+    expect(Math.round(footerBox.x)).toBe(Math.round(rail.x + rail.width));
+    expect(Math.round(footerBox.width)).toBe(Math.round(width - rail.width));
+    expect(Math.round(footerBox.y + footerBox.height)).toBe(900);
     await assertLayout(page, `devices footer at ${width} px`);
   }
   expect(errors).toEqual([]);

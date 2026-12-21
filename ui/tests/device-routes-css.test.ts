@@ -60,16 +60,14 @@ describe("device route placeholder stylesheets", () => {
     });
   }
 
-  it("Pair.css carries the capability card, per-source scan block, progress line, device grid and sheet (UI-33, ISSUE-249)", () => {
+  it("Pair.css carries the capability card, the Scan-sources rows with the scanning track, progress line, device grid and sheet (UI-33, ISSUE-255)", () => {
     const css = stripComments(readCss("src/screens/Pair.css"));
     for (const selector of [
       ".sb-screen-pair__capabilities",
-      ".sb-screen-pair__scan",
-      ".sb-screen-pair__scan-caption",
-      ".sb-screen-pair__scan-list",
-      ".sb-screen-pair__scan-row",
-      ".sb-screen-pair__scan-name",
-      ".sb-screen-pair__scan-state",
+      ".sb-screen-pair__source-list",
+      ".sb-screen-pair__source",
+      ".sb-screen-pair__source-track",
+      ".sb-screen-pair__source-fill",
       ".sb-screen-pair__progress",
       ".sb-screen-pair__progress-track",
       ".sb-screen-pair__progress-fill",
@@ -83,34 +81,48 @@ describe("device route placeholder stylesheets", () => {
     ]) {
       expect(css).toContain(selector);
     }
+    // ISSUE-255: the per-discovery-kind scan block of ISSUE-249 is gone.
+    expect(css).not.toContain(".sb-screen-pair__scan");
     // The wide actions row moved into the LaptopShell footer (ISSUE-249).
     expect(css).not.toContain(".sb-screen-pair__wide-actions");
     // One tile column compact, two on the laptop (the Settings grid rhythm).
     expect(css).toContain("grid-template-columns: minmax(0, 1fr)");
     expect(css).toContain("grid-template-columns: repeat(2, minmax(0, 1fr))");
-    // The sheet buttons reach the 44 px analysis floor; the found word is the
-    // only primary-toned state of the per-source rows.
+    // The sheet buttons reach the 44 px analysis floor; the scanning
+    // animation is gated on the scanning state of a source row, so an
+    // unavailable (ANT+) row never animates.
     expect(css).toContain("min-block-size: var(--density-target-min)");
-    expect(css).toContain('.sb-screen-pair__scan-row[data-state="found"] .sb-screen-pair__scan-state');
+    expect(css).toContain('.sb-screen-pair__source[data-state="scanning"] .sb-screen-pair__source-fill');
+    expect(css).not.toMatch(/\.sb-screen-pair__source\[data-capability="ant"\][^{]*\{[^}]*animation/);
     // No radius, shadow or transition literal is written here.
     expect(css).not.toMatch(/border-radius\s*:\s*\d/);
     expect(css).not.toMatch(/box-shadow\s*:/);
     expect(css).not.toMatch(/font-size\s*:\s*\d/);
   });
 
-  it("Pair.css animates the scanning fill and drops the tile's green dot (ISSUE-235)", () => {
+  it("Pair.css animates the scanning fill and the pairing progress fill and drops the tile's green dot (ISSUE-235, ISSUE-255)", () => {
     const css = stripComments(readCss("src/screens/Pair.css"));
-    // The frozen 61 % picture is gone: the fill is an indeterminate, token-
-    // timed transform animation over a 40 % fill, so a static frame still
+    // The frozen 61 % picture is gone: the fills are indeterminate, token-
+    // timed transform animations over a 40 % fill, so a static frame still
     // reads "searching" (the global base.css reduced-motion rule collapses the
-    // animation to this resting 40 % fill).
+    // animation to this resting 40 % fill). No new @media lives here.
     expect(css).not.toContain("61%");
+    expect(css).not.toContain("@media");
     expect(css).toMatch(
       /\.sb-screen-pair__progress-fill\s*\{[^}]*inline-size:\s*40%;/
     );
     expect(css).toMatch(
       /\.sb-screen-pair__progress-fill\s*\{[^}]*animation:\s*sb-pair-scan calc\(var\(--motion-slow\) \* 5\) var\(--easing-standard\) infinite;/
     );
+    expect(css).toMatch(
+      /\.sb-screen-pair__source-fill\s*\{[^}]*inline-size:\s*40%;/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-pair__source\[data-state="scanning"\] \.sb-screen-pair__source-fill\s*\{[^}]*animation:\s*sb-pair-scan calc\(var\(--motion-slow\) \* 5\) var\(--easing-standard\) infinite;/
+    );
+    // Only two animation declarations exist: the pairing progress fill and
+    // the scanning-state source fill — nothing else animates.
+    expect([...css.matchAll(/animation\s*:/g)].length).toBe(2);
     expect(css).toMatch(/@keyframes sb-pair-scan\s*\{\s*from\s*\{\s*transform:\s*translateX\(-100%\);/);
     expect(css).toMatch(/@keyframes sb-pair-scan\s*\{[\s\S]*transform:\s*translateX\(0\);/);
     // A discovered tile shows no success dot; `Pair` is primary text, not an

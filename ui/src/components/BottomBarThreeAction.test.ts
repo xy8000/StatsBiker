@@ -12,6 +12,7 @@ import {
 } from "../../tests/css-contract";
 import { bottomBarThreeActionFixture } from "../../tests/fixtures/bottom-bar-three-action";
 import { t } from "../copy/strings";
+import { SbBottomBar, type BarSlotSpec } from "../lib/bottomBar";
 import { BottomBarThreeAction } from "./BottomBarThreeAction";
 
 const css = stripComments(readCss("src/components/BottomBarThreeAction.css"));
@@ -197,6 +198,58 @@ describe("BottomBarThreeAction actions", () => {
       slot.focus();
       expect(document.activeElement).toBe(slot);
     }
+  });
+
+  it("covers the shared bar's slot getters and its clear-to-default fallback arms", async () => {
+    const el = create({
+      prevLabel: "Back",
+      prevAction: "cancel",
+      primaryLabel: "Start",
+      primaryAction: "go",
+      nextLabel: "Next",
+      nextAction: "skip"
+    });
+    await flush();
+    expect(el.prevAction).toBe("cancel");
+    expect(el.primaryLabel).toBe("Start");
+    expect(el.primaryAction).toBe("go");
+    expect(el.nextLabel).toBe("Next");
+    expect(el.nextAction).toBe("skip");
+
+    // Clearing an action ("") drops the override back to the slot's own name
+    // and removes the attribute; a null value clears it like "".
+    el.primaryAction = "";
+    await flush();
+    expect(el.primaryAction).toBe("primary");
+    expect(el.hasAttribute("primary-action")).toBe(false);
+    el.nextAction = null as unknown as string;
+    await flush();
+    expect(el.nextAction).toBe("next");
+    expect(el.hasAttribute("next-action")).toBe(false);
+
+    // Re-setting the current value is a no-op; a null label clears to "".
+    el.prevAction = "cancel";
+    el.prevAction = "cancel";
+    await flush();
+    el.prevLabel = null as unknown as string;
+    await flush();
+    expect(el.prevLabel).toBe("");
+    expect(el.getAttribute("prev-label")).toBe("");
+  });
+
+  it("throws on an unknown slot name of the shared bar", async () => {
+    class OddBar extends SbBottomBar {
+      readonly baseClass = "sb-odd-bar";
+      readonly slotSpecs: readonly BarSlotSpec[] = [];
+      breakWith(attr: string): void {
+        this.setLabel(attr, "x");
+      }
+    }
+    if (!customElements.get("sb-odd-bar")) customElements.define("sb-odd-bar", OddBar);
+    const odd = document.createElement("sb-odd-bar") as OddBar;
+    document.body.appendChild(odd);
+    expect(() => odd.breakWith("missing")).toThrow(/sb-odd-bar: unknown slot missing/);
+    odd.remove();
   });
 });
 
