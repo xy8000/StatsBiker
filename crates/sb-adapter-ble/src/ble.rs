@@ -26,7 +26,9 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use sb_domain::{DeviceId, DeviceState, Metric, Millis, SourceId, Watt};
-use sb_ports::{Ack, Capabilities, DiscoveredTrainer, PortError, SampleTick, TrainerPort};
+use sb_ports::{
+    Ack, Capabilities, DiscoveredTrainer, PortError, SampleTick, ScanCancel, TrainerPort,
+};
 use tokio::time::{Instant, timeout};
 
 use crate::ftms;
@@ -140,7 +142,7 @@ impl Worker {
 }
 
 enum Command {
-    Scan(Duration),
+    Scan(Duration, ScanCancel),
     Connect(DeviceId),
     RequestControl,
     SetTarget(Watt),
@@ -225,6 +227,20 @@ impl BleTrainer {
             Err(_) => Reply::Err(PortError::Timeout(CALL_TIMEOUT.as_millis() as u64)),
         }
     }
+
+    /// One scan call through the worker; the cancel handle ends the wait early
+    /// (ISSUE-235).
+    fn scan_with(
+        &mut self,
+        wait: Duration,
+        cancel: ScanCancel,
+    ) -> Result<Vec<DiscoveredTrainer>, PortError> {
+        match self.call(Command::Scan(wait, cancel)) {
+            Reply::Trainers(found) => Ok(found),
+            Reply::Err(e) => Err(e),
+            _ => Err(unexpected()),
+        }
+    }
 }
 
 impl Default for BleTrainer {
@@ -270,7 +286,7 @@ fn worker_loop(rx: Receiver<Call>, state: Arc<Mutex<DeviceState>>, radio: Box<dy
 
 async fn handle(command: Command, worker: &mut Worker, state: &Arc<Mutex<DeviceState>>) -> Reply {
     match command {
-        Command::Scan(wait) => match discover(worker.radio.as_ref(), wait).await {
+        Command::Scan(wait, cancel) => match discover(worker.radio.as_ref(), wait, &cancel).await {
             Ok(found) => {
                 set_state(state, DeviceState::Idle);
                 Reply::Trainers(found)
@@ -398,14 +414,40 @@ fn read_only_error() -> PortError {
     PortError::Unsupported(sb_ports::MissingCharacteristic::ControlPoint.reason())
 }
 
-async fn discover(radio: &dyn Radio, wait: Duration) -> Result<Vec<DiscoveredTrainer>, PortError> {
+/// How long the scan wait sleeps between two cancel checks (ISSUE-235):
+/// `Stop scan` answers within one slice instead of waiting out the window.
+const SCAN_CANCEL_SLICE: Duration = Duration::from_millis(100);
+
+/// One scan window: start the adapter scan, wait `wait` (in [`SCAN_CANCEL_SLICE`]
+/// slices, ending early when `cancel` fires), then list only the peripherals
+/// that actually advertised during the window (ISSUE-235) and always stop the
+/// adapter scan again.
+async fn discover(
+    radio: &dyn Radio,
+    wait: Duration,
+    cancel: &ScanCancel,
+) -> Result<Vec<DiscoveredTrainer>, PortError> {
     if radio.adapters().await? == 0 {
         return Err(PortError::Unavailable("no Bluetooth adapter"));
     }
     radio.start_scan().await?;
-    tokio::time::sleep(wait).await;
+    let deadline = Instant::now() + wait;
+    while !cancel.is_cancelled() {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            break;
+        }
+        tokio::time::sleep(remaining.min(SCAN_CANCEL_SLICE)).await;
+    }
+    // Only what advertised in this window is offered; the adapter's cache
+    // (`peripherals()`) still keeps off devices and is what connect looks in
+    // (DEV-11). A cancelled scan answers what it saw so far, not an error.
+    let listed = radio.advertising_peripherals().await;
+    // Always end the adapter scan — a normal end, a cancel and the error path
+    // alike (ISSUE-235: the adapter used to keep scanning after every scan).
+    let _ = radio.stop_scan().await;
     let mut found = Vec::new();
-    for peripheral in radio.peripherals().await? {
+    for peripheral in listed? {
         // Only a trainer, a heart rate strap, a power meter or a speed and
         // cadence sensor is a device this product knows; any other service is
         // refused and left out of the list (DEV-01, DEV-02).
@@ -735,11 +777,15 @@ fn unexpected() -> PortError {
 
 impl TrainerPort for BleTrainer {
     fn scan(&mut self, wait: Duration) -> Result<Vec<DiscoveredTrainer>, PortError> {
-        match self.call(Command::Scan(wait)) {
-            Reply::Trainers(found) => Ok(found),
-            Reply::Err(e) => Err(e),
-            _ => Err(unexpected()),
-        }
+        self.scan_with(wait, ScanCancel::new())
+    }
+
+    fn scan_cancellable(
+        &mut self,
+        wait: Duration,
+        cancel: ScanCancel,
+    ) -> Result<Vec<DiscoveredTrainer>, PortError> {
+        self.scan_with(wait, cancel)
     }
 
     fn connect(&mut self, id: &DeviceId) -> Result<Capabilities, PortError> {

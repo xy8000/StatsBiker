@@ -67,8 +67,15 @@ pub trait Radio: Send + Sync {
     fn start_scan(&self) -> RadioFuture<'_, ()>;
     fn stop_scan(&self) -> RadioFuture<'_, ()>;
     /// Every peripheral known to the adapter, with the advertisement
-    /// properties of the ones that carry them.
+    /// properties of the ones that carry them. The adapter's cache, not
+    /// "advertising right now": a peripheral that was switched off may still
+    /// be listed (ISSUE-235).
     fn peripherals(&self) -> RadioFuture<'_, Vec<RadioPeripheral>>;
+    /// Only the peripherals that delivered a real advertisement event during
+    /// the scan this adapter started (`RssiUpdate`, manufacturer or service
+    /// data): what a manual scan may offer. A peripheral that is only in the
+    /// adapter's cache stays out (ISSUE-235).
+    fn advertising_peripherals(&self) -> RadioFuture<'_, Vec<RadioPeripheral>>;
     /// Open the link to a peripheral.
     fn connect<'a>(&'a self, device: &'a str) -> RadioFuture<'a, ()>;
     /// Close the link to a peripheral.
@@ -99,11 +106,11 @@ fn bt_error(error: btleplug::Error) -> PortError {
 
 #[cfg(feature = "ble")]
 pub(crate) mod btleplug_radio {
-    use std::collections::HashMap;
-    use std::sync::Mutex;
+    use std::collections::{HashMap, HashSet};
+    use std::sync::{Arc, Mutex};
 
     use btleplug::api::{
-        Central, Characteristic, Manager as _, Peripheral as _, ScanFilter, WriteType,
+        Central, CentralEvent, Characteristic, Manager as _, Peripheral as _, ScanFilter, WriteType,
     };
     use btleplug::platform::{Adapter, Manager, Peripheral};
     use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -123,6 +130,14 @@ pub(crate) mod btleplug_radio {
         events_tx: UnboundedSender<RadioEvent>,
         events_rx: tokio::sync::Mutex<UnboundedReceiver<RadioEvent>>,
         pumps: Mutex<HashMap<String, tokio::task::JoinHandle<()>>>,
+        /// Peripheral ids (`PeripheralId` strings) that delivered a real
+        /// advertisement event since `start_scan` cleared the set (ISSUE-235).
+        /// `btleplug` synthesises `DeviceDiscovered`/`ServicesAdvertisement`
+        /// for every cached device when the stream is opened, so only the
+        /// events a real `PropertiesChanged` produces count as "advertising".
+        advertising: Arc<Mutex<HashSet<String>>>,
+        /// The task draining the adapter's event stream during a scan.
+        scan_collector: Mutex<Option<tokio::task::JoinHandle<()>>>,
     }
 
     impl BtleplugRadio {
@@ -134,6 +149,8 @@ pub(crate) mod btleplug_radio {
                 events_tx,
                 events_rx: tokio::sync::Mutex::new(events_rx),
                 pumps: Mutex::new(HashMap::new()),
+                advertising: Arc::new(Mutex::new(HashSet::new())),
+                scan_collector: Mutex::new(None),
             }
         }
 
@@ -152,14 +169,28 @@ pub(crate) mod btleplug_radio {
             Ok(first)
         }
 
-        async fn refresh(&self) -> Result<Vec<RadioPeripheral>, PortError> {
+        async fn refresh(&self, only_advertising: bool) -> Result<Vec<RadioPeripheral>, PortError> {
             let adapter = self.central().await?;
+            // Read the fresh set before listing the adapter's devices so a
+            // window's updates are not lost between the two D-Bus calls.
+            let fresh: Option<HashSet<String>> = if only_advertising {
+                Some(self.advertising.lock().expect("advertising set").clone())
+            } else {
+                None
+            };
             let found = adapter.peripherals().await.map_err(bt_error)?;
             let mut listed = Vec::new();
             let mut known = Vec::new();
             for peripheral in found {
                 let address = peripheral.address().to_string();
                 known.push((address.clone(), peripheral.clone()));
+                // Freshness is checked on the peripheral's own event id
+                // (`PeripheralId`, the BlueZ device id), not its address.
+                if let Some(fresh) = fresh.as_ref() {
+                    if !fresh.contains(&peripheral.id().to_string()) {
+                        continue;
+                    }
+                }
                 let Some(props) = peripheral.properties().await.map_err(bt_error)? else {
                     continue;
                 };
@@ -211,22 +242,64 @@ pub(crate) mod btleplug_radio {
         fn start_scan(&self) -> RadioFuture<'_, ()> {
             Box::pin(async move {
                 let adapter = self.central().await?;
-                adapter
-                    .start_scan(ScanFilter::default())
-                    .await
-                    .map_err(bt_error)
+                // A new window starts with no fresh advertisement: the cache
+                // (`peripherals()`) still knows every device, the scan result
+                // of this window only the ones that advertise now.
+                self.advertising.lock().expect("advertising set").clear();
+                // The event stream must exist before the scan starts, or the
+                // first advertisements of the window are lost; and it is
+                // opened from the adapter (not from a peripheral) so the
+                // synthetic initial `DeviceDiscovered` burst is drained here
+                // and never counted as an advertisement.
+                let mut events = adapter.events().await.map_err(bt_error)?;
+                let fresh = Arc::clone(&self.advertising);
+                let collector = tokio::spawn(async move {
+                    while let Some(event) = events.next().await {
+                        let id = match event {
+                            CentralEvent::RssiUpdate { id, .. }
+                            | CentralEvent::ManufacturerDataAdvertisement { id, .. }
+                            | CentralEvent::ServiceDataAdvertisement { id, .. } => id,
+                            _ => continue,
+                        };
+                        fresh
+                            .lock()
+                            .expect("advertising set")
+                            .insert(id.to_string());
+                    }
+                });
+                if let Err(error) = adapter.start_scan(ScanFilter::default()).await {
+                    collector.abort();
+                    return Err(bt_error(error));
+                }
+                if let Some(previous) = self
+                    .scan_collector
+                    .lock()
+                    .expect("scan collector")
+                    .replace(collector)
+                {
+                    previous.abort();
+                }
+                Ok(())
             })
         }
 
         fn stop_scan(&self) -> RadioFuture<'_, ()> {
             Box::pin(async move {
+                if let Some(collector) = self.scan_collector.lock().expect("scan collector").take()
+                {
+                    collector.abort();
+                }
                 let adapter = self.central().await?;
                 adapter.stop_scan().await.map_err(bt_error)
             })
         }
 
         fn peripherals(&self) -> RadioFuture<'_, Vec<RadioPeripheral>> {
-            Box::pin(self.refresh())
+            Box::pin(self.refresh(false))
+        }
+
+        fn advertising_peripherals(&self) -> RadioFuture<'_, Vec<RadioPeripheral>> {
+            Box::pin(self.refresh(true))
         }
 
         fn connect<'a>(&'a self, device: &'a str) -> RadioFuture<'a, ()> {
@@ -237,7 +310,7 @@ pub(crate) mod btleplug_radio {
                     .expect("peripheral map")
                     .contains_key(device)
                 {
-                    self.refresh().await?;
+                    self.refresh(false).await?;
                 }
                 let peripheral = self
                     .peripherals
@@ -466,6 +539,13 @@ mod fake {
 
     struct FakeState {
         devices: Vec<FakePeripheralScript>,
+        /// Ids that are advertising right now (ISSUE-235): a device stays in
+        /// `devices` (the adapter's cache, `peripherals()`) after it stops
+        /// advertising, but a scan only lists what is in this set.
+        advertising: HashSet<String>,
+        /// How many times the adapter scan was stopped (tests assert the
+        /// adapter always ends the window, ISSUE-235).
+        scan_stops: usize,
         links: HashMap<String, FakeLink>,
         writes: Vec<FakeWrite>,
         events: VecDeque<RadioEvent>,
@@ -551,6 +631,24 @@ mod fake {
                 .map(|link| link.connect_count)
                 .unwrap_or(0)
         }
+
+        /// Simulate a peripheral that stopped advertising while it stays in
+        /// the adapter's known-peripheral cache (switched off): it is still
+        /// listed by `peripherals()` and still connectable, but a scan does
+        /// not see it (ISSUE-235).
+        pub fn stop_advertising(&self, device: &str) {
+            self.state
+                .lock()
+                .expect("fake radio")
+                .advertising
+                .remove(device);
+        }
+
+        /// How many times the adapter scan was stopped (ISSUE-235: a scan
+        /// window always ends with `stop_scan`, also on cancel).
+        pub fn scan_stops(&self) -> usize {
+            self.state.lock().expect("fake radio").scan_stops
+        }
     }
 
     fn feature_bytes(machine: u32, target: u32) -> Vec<u8> {
@@ -601,9 +699,12 @@ mod fake {
     impl FakeRadio {
         /// A scripted radio over the given peripheral scripts.
         pub fn scripted(devices: Vec<FakePeripheralScript>) -> Self {
+            let advertising = devices.iter().map(|device| device.id.clone()).collect();
             Self {
                 state: Arc::new(Mutex::new(FakeState {
                     devices,
+                    advertising,
+                    scan_stops: 0,
                     links: HashMap::new(),
                     writes: Vec::new(),
                     events: VecDeque::new(),
@@ -680,6 +781,30 @@ mod fake {
             FakeRadioHandle {
                 state: Arc::clone(&self.state),
             }
+        }
+
+        /// The scripted peripherals as [`RadioPeripheral`]s; with
+        /// `only_advertising` the ones currently advertising, otherwise the
+        /// adapter's whole known-peripheral cache (ISSUE-235).
+        fn listed(&self, only_advertising: bool) -> RadioFuture<'_, Vec<RadioPeripheral>> {
+            let state = self.state.lock().expect("fake radio");
+            let listed = state
+                .devices
+                .iter()
+                .filter(|device| !only_advertising || state.advertising.contains(&device.id))
+                .map(|device| RadioPeripheral {
+                    id: device.id.clone(),
+                    name: Some(device.name.clone()),
+                    services: device.services.clone(),
+                    characteristics: device
+                        .characteristics
+                        .iter()
+                        .map(|characteristic| characteristic.uuid.clone())
+                        .collect(),
+                    rssi: device.rssi,
+                })
+                .collect();
+            ready(Ok(listed))
         }
     }
 
@@ -807,29 +932,17 @@ mod fake {
         }
 
         fn stop_scan(&self) -> RadioFuture<'_, ()> {
+            let mut state = self.state.lock().expect("fake radio");
+            state.scan_stops += 1;
             ready(Ok(()))
         }
 
         fn peripherals(&self) -> RadioFuture<'_, Vec<RadioPeripheral>> {
-            let listed = self
-                .state
-                .lock()
-                .expect("fake radio")
-                .devices
-                .iter()
-                .map(|device| RadioPeripheral {
-                    id: device.id.clone(),
-                    name: Some(device.name.clone()),
-                    services: device.services.clone(),
-                    characteristics: device
-                        .characteristics
-                        .iter()
-                        .map(|characteristic| characteristic.uuid.clone())
-                        .collect(),
-                    rssi: device.rssi,
-                })
-                .collect();
-            ready(Ok(listed))
+            self.listed(false)
+        }
+
+        fn advertising_peripherals(&self) -> RadioFuture<'_, Vec<RadioPeripheral>> {
+            self.listed(true)
         }
 
         fn connect<'a>(&'a self, device: &'a str) -> RadioFuture<'a, ()> {

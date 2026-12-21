@@ -592,6 +592,14 @@ export const scanDevices = (timeoutMs: number) =>
   invoke<ScanResultDto>("scan_devices", { timeoutMs });
 
 /**
+ * Stop the scan that is running (`Stop scan`, ISSUE-235): cancels the window
+ * the core's `scan_devices` call is waiting out, so the pending scan answers
+ * with the devices it saw so far instead of making the surface wait the full
+ * 12 s. No payload.
+ */
+export const stopScan = () => invoke<void>("stop_scan");
+
+/**
  * Pair the device the operator picked (BE-48, DEV-01, DEV-02, D-BLE-4): the
  * core connects the named device, requests control only for a trainer with a
  * Control Point and answers the rebuilt [`DevicesDto`]. An unknown id is a

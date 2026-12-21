@@ -112,6 +112,7 @@ describe("fixture transport", () => {
       "delete_ride",
       "delete_expired_rides",
       "scan_devices",
+      "stop_scan",
       "pair_device",
       "forget_device",
       "devices_state",
@@ -778,6 +779,13 @@ describe("fixture transport", () => {
       Promise.resolve("pending")
     ]);
     expect(race).toBe("pending");
+    // `stop_scan` cancels the window: the pending scan answers what it saw so
+    // far (an empty list here), like the core's stopped scan (ISSUE-235).
+    await expect(scanning("stop_scan")).resolves.toBeNull();
+    const stopped = (await pending) as { devices: unknown[] };
+    expect(stopped.devices).toEqual([]);
+    // A second stop with no scan open is still a plain ack.
+    await expect(scanning("stop_scan")).resolves.toBeNull();
   });
 
   it("adds the Devices screen fixture sets (UI-34, BLE plan order 12)", async () => {

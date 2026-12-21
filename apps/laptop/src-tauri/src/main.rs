@@ -44,6 +44,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             sb_shell_laptop::commands::capabilities,
             sb_shell_laptop::commands::scan_devices,
+            sb_shell_laptop::commands::stop_scan,
             sb_shell_laptop::commands::pair_device,
             sb_shell_laptop::commands::forget_device,
             sb_shell_laptop::commands::devices_state,

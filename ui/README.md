@@ -3360,12 +3360,12 @@ the UI-32 wrappers:
 |---|---|---|
 | Pair screen | `src/screens/Pair.ts` + `Pair.css` | `ScreenPair` (`sb-screen-pair`), phases `loading`, `scanning`, `nearby`, `nothing`, `failed`, `unavailable`, `paired`; module `mount`/`update`/`unmount` |
 | Capability state | `PrefRow` rows in a card | `BLE` / `ANT+` from `capabilities()` at mount — `Available` or `Not available on this device` (PLT-12); `ble: false` disables `Scan again`, shows the reason and never calls `scan_devices` |
-| Scan | `scanDevices(12000)` | scanning state (progress line + `If a sensor is missing` tip card, `Stop scan`) renders before the answer; `Scan again` re-runs the scan (re-reads `capabilities()` first when that read itself failed) |
+| Scan | `scanDevices(12000)` + `stopScan()` | scanning state (animated indeterminate progress line + `If a sensor is missing` tip card, `Stop scan`) renders before the answer; `Stop scan` calls `stop_scan` and renders the partial list the pending scan answers; `Scan again` re-runs the scan (re-reads `capabilities()` first when that read itself failed) |
 | Nearby list | one `ListTile` per `DiscoveredDeviceDto` | name, kind word (`Trainer` / `Heart rate` / `Power` / `Speed and cadence`), `Pair`; an already-paired device reads `Paired` and is inert; the master's `Only one trainer can control at a time.` note at the foot |
 | Trainer confirm | `DialogShell` + `DialogForm` (406 px card) | a controllable device opens `Pair as control` (`<name> · role Control`); Cancel / close / scrim / Escape close without sending; `pair_device(id)` runs only on confirm |
 | Sensor pair | direct | a non-controllable tile calls `pair_device(id)` at once |
 | Connected device | `DeviceRow` from the `pair_device` answer | name, kind word, state word + tone; when the answer carries no row for the id the tile is marked `Paired` in the nearby list |
-| Nothing found | `EmptyState` + note | `No devices found` (body hidden since the copy pass), `NEARBY · SCAN FINISHED · 12 S`, the 60 s note at the foot, `Scan again` |
+| Nothing found | `EmptyState` + note | `No devices found` (body hidden since the copy pass), `Nearby · scan finished`, the 60 s note at the foot, `Scan again` |
 | Failed | `EmptyState` | `Scan failed` / `Pairing failed` + the `ErrorDto` message and `Scan again`; no dead option rows |
 | 3 + 1 entry | `PreRideCheck.ts` | missing-metric lines are native buttons (`min-block-size: var(--density-target-min)`); a tap emits a routed `openPair` action to `pair`; `ScreenContext.origin` (from the shell's `#pairOrigin`) marks the pre-ride entry and a successful pair emits a routed return to `preRide`, whose mount re-reads `pre_ride_check` |
 | Fixture sets | `src/fixtures/transport.ts` | `default` (nearby), `pair-empty` (nothing found), `pair-failed` (rejected scan, `PAIR_SCAN_ERROR`), `pair-no-ble` (`capabilities-no-ble.json`), `pair-scanning` (pending scan) + `scan-result-empty.json` |
@@ -3425,6 +3425,32 @@ header, one `BottomBarTwoAction` / actions row, the same surface cards
 (`bg.surface`, `border.surface`, `radius.md`), the same `ListTile` /
 `DeviceRow` / `EmptyState` / `DialogForm` components; screenshots beside
 Home (390) and Settings (1440) were checked before the PR.
+
+### Pair scan fix (ISSUE-235)
+
+| Piece | Where | What it is |
+|---|---|---|
+| Presence filter | `crates/sb-adapter-ble/src/radio.rs`, `ble.rs` | `Radio::advertising_peripherals()` only lists peripherals that delivered a real advertisement event (`RssiUpdate` / manufacturer / service data) since `start_scan`; `btleplug`'s synthetic `DeviceDiscovered`/`ServicesAdvertisement` burst is ignored. `peripherals()` stays the adapter cache for `connect` (DEV-11). `discover()` always calls `stop_scan` (also on cancel and errors), and `FakeRadioHandle::stop_advertising` models a cached, switched-off device |
+| Real cancel | `sb-ports::ScanCancel`, `TrainerPort::scan_cancellable` (default body = `scan`; `PORT_METHODS = 10`), `BleTrainer` waits in 100 ms slices, `SessionHost::scan_devices_cancellable`, `Shell::stop_scan` (cancel handle outside `ShellInner`), Tauri command `stop_scan` | `Stop scan` ends the running scan promptly and the pending `scan_devices` answers what advertised so far (a short scan, not an error). The shell mutex still spans the scan (review: accepted for this fix) |
+| Animated progress | `Pair.css` | `@keyframes sb-pair-scan` slides a 40 % fill with a transform only, timed `calc(var(--motion-slow) * 5)`; no fixed 61 % width. The global `prefers-reduced-motion` rule collapses it to the resting 40 % fill; `role="progressbar"` stays without `aria-valuenow` |
+| Stop scan UI | `Pair.ts` | `Stop scan` calls `stop_scan` once (double-press guard, re-enabled if the cancel fails) and keeps the pending answer; module `unmount()` releases a running scan; `Scan again` is the only button outside scanning |
+| Tile state | `Pair.css` | the discovered tiles hide `ListTile`'s green status dot; `Pair` is `color.text.primary`, `Paired` `color.text.secondary` (issue #19 frame-10) |
+
+Deliberate deviations recorded: `screens.pair.nothing.label` is
+`Nearby · scan finished` (no `· 12 s`: an early Stop did not run 12 s; the
+frozen `DSN-01` copy says `NEARBY · SCAN FINISHED · 12 S`), and the tile dot /
+`Pair` colour follow issue #19's finding. Tests:
+`crates/sb-adapter-ble/tests/radio.rs`
+(`a_cached_peripheral_that_is_not_advertising_is_not_offered_by_a_scan`,
+`stop_scan_ends_the_wait_early_and_answers_the_devices_seen_so_far`,
+`a_pre_cancelled_scan_answers_at_once`),
+`apps/laptop/src-tauri/tests/device_pairing_service.rs`
+(`stop_scan_ends_the_running_scan_early_and_the_next_scan_runs_again`),
+`Pair.test.ts` (stop invokes `stop_scan` once, partial list renders, failed
+cancel re-enables, unmount cancel), `transport.test.ts` (`pair-scanning`
+`stop_scan` answers the pending scan), `device-routes-css.test.ts` (animation,
+no 61 %, hidden dot), `e2e/pair.spec.ts` (computed animation, reduced-motion
+resting fill, Stop scan → nothing found, new label).
 
 ## Devices (UI-34, BLE plan order 12)
 

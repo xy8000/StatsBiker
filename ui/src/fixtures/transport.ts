@@ -58,7 +58,8 @@ import type { DeviceLineDto, ErrorDto, GoControlMode, LiveReadoutDto, RetentionP
  * `pair-empty` answers an empty scan (nothing found), `pair-failed` rejects
  * `scan_devices` (failed), `pair-no-ble` reports `ble: false`
  * (capabilities-only state, never a scan) and `pair-scanning` keeps the scan
- * pending (the scanning state with its progress line).
+ * open until `stop_scan` cancels it (the scanning state with its progress
+ * line, ISSUE-235).
  */
 export const FIXTURE_SETS = [
   "default",
@@ -142,6 +143,9 @@ const DEFAULT_TABLE: Readonly<Record<string, unknown>> = {
   // of the devices read), the connection-log preview and the export answer.
   devices_state: devicesStateFixture,
   scan_devices: scanResultFixture,
+  // The scan cancel (ISSUE-235): a stateless ack; `pair-scanning` special-
+  // cases it below to also answer the pending scan.
+  stop_scan: null,
   pair_device: devicesStateFixture,
   forget_device: devicesStateFixture,
   set_device_role: DEVICE_LINE_FIXTURE,
@@ -229,8 +233,9 @@ const FIXTURES: Record<FixtureSetName, Readonly<Record<string, unknown>>> = {
   // The Pair device states (UI-33, BLE plan order 11): one fixture set per
   // state the harness must make reachable — the nothing-found scan list, the
   // capabilities-only state (`ble: false`) and the two behaviour sets
-  // (`pair-failed` rejects `scan_devices`, `pair-scanning` never answers) that
-  // createFixtureTransport special-cases below with the default ride snapshot.
+  // (`pair-failed` rejects `scan_devices`, `pair-scanning` holds the scan open
+  // until `stop_scan`) that createFixtureTransport special-cases below with
+  // the default ride snapshot.
   "pair-empty": { ...fixtureSet(sessionStateFixture), scan_devices: scanResultEmptyFixture },
   "pair-failed": fixtureSet(sessionStateFixture),
   "pair-no-ble": { ...fixtureSet(sessionStateFixture), capabilities: capabilitiesNoBleFixture },
@@ -409,6 +414,10 @@ export function createFixtureTransport(name: string): Transport {
   // remembered so the next poll agrees with the answer; SIM → ERG is refused
   // with DEV-05 (no control channel, nothing to enforce).
   let noDeviceMode: GoControlMode = "erg";
+  // The `pair-scanning` set's open scan (ISSUE-235): `stop_scan` answers the
+  // pending `scan_devices` with what it saw so far, the way the core's
+  // stopped scan answers its partial list.
+  let pendingScan: ((value: unknown) => void) | null = null;
   const withAthleteName = (value: unknown): unknown => {
     const snapshot = structuredClone(value) as Record<string, unknown>;
     snapshot.athleteName = athleteName;
@@ -419,9 +428,20 @@ export function createFixtureTransport(name: string): Transport {
       return Promise.reject({ ...PAIR_SCAN_ERROR });
     }
     if (name === "pair-scanning" && command === "scan_devices") {
-      // The scanning state (UI-33): the scan never answers, so the progress
-      // line and `Stop scan` stay reachable through the harness.
-      return new Promise<unknown>(() => {});
+      // The scanning state (UI-33): the scan stays open until `stop_scan`
+      // cancels it, so the progress line and `Stop scan` stay reachable
+      // through the harness.
+      return new Promise<unknown>((resolve) => {
+        pendingScan = resolve;
+      });
+    }
+    if (name === "pair-scanning" && command === "stop_scan") {
+      // Cancelling ends the pending scan with the devices seen so far (an
+      // empty list here): the screen renders its nothing-found state.
+      const resolve = pendingScan;
+      pendingScan = null;
+      resolve?.({ devices: [] });
+      return Promise.resolve(null);
     }
     if (name === "free" && freeBase !== null) {
       if (command === "start_free_ride") {

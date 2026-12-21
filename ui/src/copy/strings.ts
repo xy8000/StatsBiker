@@ -1200,12 +1200,12 @@ export const strings = {
       pairing: "Pairing",
       connected: "Connected",
       // The nothing-found state (`DSN-01 · Pair — nothing found`): the label
-      // above the empty state (`NEARBY · SCAN FINISHED · 12 S` — the 12 s is
-      // the scan timeout `scan_devices(12000)`), the empty state's title
-      // (its body stays hidden since the copy pass) and the 60 s note at the
-      // foot (dsn-01-pair-copy §2).
+      // above the empty state, the empty state's title (its body stays hidden
+      // since the copy pass) and the 60 s note at the foot (dsn-01-pair-copy
+      // §2). The label drops the frame's `· 12 s` (ISSUE-235 review): a scan
+      // stopped early did not run 12 s, and the label must not claim it.
       nothing: {
-        label: "Nearby · scan finished · 12 s",
+        label: "Nearby · scan finished",
         title: "No devices found",
         note: "A found device disappears after 60 s unless its role is set."
       },
