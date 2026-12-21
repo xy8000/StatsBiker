@@ -18,23 +18,35 @@
 //   - `scanning` — the capability rows, the progress line (an indeterminate
 //     moving fill, ISSUE-235) and the `IF A SENSOR IS MISSING` tip card
 //     (dsn-01-pair-copy §4); Back / `Stop scan`;
-//   - `nearby` — one ListTile per `DiscoveredDeviceDto` (name, the kind word,
-//     `Pair`; an already-paired device reads `Paired` and offers no second
-//     pair) and the master's `Only one trainer can control at a time.` note.
-//     A controllable (trainer) tile opens the `Pair as control` confirm sheet
-//     (DialogShell + DialogForm) and `pair_device(id)` runs only on confirm;
-//     a sensor pairs directly;
+//   - `nearby` — one ListTile per `DiscoveredDeviceDto` (name, the kind word
+//     and the trailing state word of the tile: `Pair` for an unpaired
+//     device, `Paired` (inert) for a remembered device that is connected
+//     right now, `Connect` for a remembered device that is not connected —
+//     HR-Tracker, ISSUE-236). A controllable (trainer) tile opens the `Pair
+//     as control` confirm sheet (DialogShell + DialogForm) and `pair_device(id)`
+//     runs only on confirm; a sensor pairs directly; a remembered-but-off
+//     device (`paired && !ready`) calls `pair_device(id)` directly, without
+//     the sheet (no second `Pair as control`), with the caption `Connecting
+//     <name>` while it runs — the Garmin everyday case "app is open, strap
+//     goes on afterwards". The master's `Only one trainer can control at a
+//     time.` note only renders when at least one tile is controllable;
 //   - `paired` — the connected device (DeviceRow) from the `pair_device`
 //     answer (`DevicesDto`), and — when the surface was entered from the
 //     pre-ride check (the §8.6 3 + 1 entry) — a routed return to `preRide`,
 //     whose mount re-reads `pre_ride_check`;
 //   - `nothing` — the contract EmptyState (`No devices found`, body hidden
-//     since the copy pass), the scan-finished label and the 60 s note at the
-//     foot (dsn-01-pair-copy §2); Back / `Scan again`;
+//     since the copy pass), the scan-finished label, the `IF A SENSOR IS
+//     MISSING` tip card (a sleeping strap produces exactly this empty
+//     result, ISSUE-236 — the frozen frame draws no card here) and the 60 s
+//     note at the foot (dsn-01-pair-copy §2); Back / `Scan again`;
 //   - `failed` — the reason (the ErrorDto message) with `Scan again`; a
-//     rejected scan or a rejected pair both land here, and the dead
-//     `Pair as power only ›` row of the drawn frame is not rendered (no
-//     command carries it — dsn-01-pair-copy §5's rule: no dead rows).
+//     rejected scan, a rejected pair and a rejected `Connect` all land here
+//     (`Scan failed` / `Pairing failed` / `Connection failed`), and under a
+//     failed pair or connect of a chest strap the secure-connection hint
+//     line explains the double press that switches an HRM 200/600 to the
+//     open connection type; the dead `Pair as power only ›` row of the drawn
+//     frame is not rendered (no command carries it — dsn-01-pair-copy §5's
+//     rule: no dead rows).
 //
 // `Scan again` re-runs `scan_devices(12000)`; when the capability read itself
 // failed it re-reads `capabilities()` first. `Stop scan` cancels the running
@@ -132,6 +144,35 @@ export function pairingLabel(devices: readonly DiscoveredDeviceDto[], id: string
     : `${t("screens.pair.pairing")} ${device.name}`;
 }
 
+/** The progress caption while a remembered device's `Connect` is in flight. */
+export function connectingLabel(devices: readonly DiscoveredDeviceDto[], id: string): string {
+  const device = devices.find((candidate) => candidate.id === id);
+  return device === undefined
+    ? t("screens.pair.connecting")
+    : `${t("screens.pair.connecting")} ${device.name}`;
+}
+
+/** The trailing word (and action) of one discovered tile. */
+export type TileState = "pair" | "paired" | "connect";
+
+/**
+ * The tile state of a discovered device (HR-Tracker, ISSUE-236): `pair` for
+ * an unpaired device, `paired` (inert) for a remembered device that is
+ * connected right now, `connect` for a remembered device that is not — the
+ * tile then offers the `Connect` action on the already registered id.
+ */
+export function tileState(device: DiscoveredDeviceDto): TileState {
+  if (!device.paired) return "pair";
+  return device.ready ? "paired" : "connect";
+}
+
+/** The trailing state word of a discovered tile. */
+export function tileStatusLabel(device: DiscoveredDeviceDto): string {
+  const state = tileState(device);
+  if (state === "paired") return t("screens.pair.paired");
+  return state === "connect" ? t("screens.pair.connect") : t("screens.pair.pair");
+}
+
 /** The phase the screen is in (tests / a11y hooks). */
 export type PairPhase =
   | "loading"
@@ -185,9 +226,13 @@ export class ScreenPair extends SbElement {
   #connected: DeviceRowDto | null = null;
   #confirm: DiscoveredDeviceDto | null = null;
   #pairingId: string | null = null;
+  /** True while the in-flight `pair_device` is a `Connect` of a remembered device. */
+  #pairingConnect = false;
   #error: ErrorDto | null = null;
   #failureMessage = "";
-  #failedFrom: "scan" | "pair" = "scan";
+  #failedFrom: "scan" | "pair" | "connect" = "scan";
+  /** The kind word of the device whose pair / connect failed ("" after a scan failure). */
+  #failedKind = "";
   #origin: RouteName | null = null;
   #generation = 0;
   #scanToken = 0;
@@ -264,7 +309,9 @@ export class ScreenPair extends SbElement {
     this.#connected = null;
     this.#confirm = null;
     this.#pairingId = null;
+    this.#pairingConnect = false;
     this.#failedFrom = "scan";
+    this.#failedKind = "";
     this.loadCapabilities();
   }
 
@@ -399,13 +446,21 @@ export class ScreenPair extends SbElement {
   private chooseDevice(id: string | null): void {
     if (id === null || this.#pairingId !== null) return;
     const device = this.#devices.find((candidate) => candidate.id === id);
-    if (device === undefined || device.paired) return;
+    if (device === undefined) return;
+    const state = tileState(device);
+    if (state === "paired") return;
+    if (state === "connect") {
+      // A remembered device that is not connected: reconnect on the
+      // registered id without the confirm sheet (HR-Tracker, ISSUE-236).
+      this.pair(device.id, true);
+      return;
+    }
     if (device.controllable) {
       this.#confirm = device;
       this.requestRender();
       return;
     }
-    this.pair(device.id);
+    this.pair(device.id, false);
   }
 
   /** Close the confirm sheet without pairing (nothing is sent). */
@@ -421,13 +476,14 @@ export class ScreenPair extends SbElement {
     if (device === null) return;
     this.#confirm = null;
     this.requestRender();
-    this.pair(device.id);
+    this.pair(device.id, false);
   }
 
   /** Call `pair_device(id)` and render its `DevicesDto` answer. */
-  private pair(id: string): void {
+  private pair(id: string, connect: boolean): void {
     const generation = this.#generation;
     this.#pairingId = id;
+    this.#pairingConnect = connect;
     this.#error = null;
     this.#failureMessage = "";
     this.requestRender();
@@ -435,12 +491,16 @@ export class ScreenPair extends SbElement {
       (dto) => {
         if (generation !== this.#generation || !this.isConnected) return;
         this.#pairingId = null;
+        this.#pairingConnect = false;
         this.applyPairAnswer(dto, id);
       },
       (error: unknown) => {
         if (generation !== this.#generation || !this.isConnected) return;
+        const kind = this.#devices.find((candidate) => candidate.id === id)?.kind ?? "";
         this.#pairingId = null;
-        this.#failedFrom = "pair";
+        this.#pairingConnect = false;
+        this.#failedFrom = connect ? "connect" : "pair";
+        this.#failedKind = kind;
         const failure = toErrorDto(error);
         this.#error = failure;
         this.#failureMessage = failure.message;
@@ -456,11 +516,13 @@ export class ScreenPair extends SbElement {
    * returns to `preRide` (the §8.6 3 + 1 entry; the check re-reads on mount).
    */
   private applyPairAnswer(dto: DevicesDto, id: string): void {
-    this.#devices = this.#devices.map((device) =>
-      device.id === id ? { ...device, paired: true } : device
-    );
     const rows = Array.isArray(dto.devices) ? dto.devices : [];
     const row = rows.find((candidate) => candidate.line.id === id) ?? null;
+    this.#devices = this.#devices.map((device) =>
+      device.id === id
+        ? { ...device, paired: true, ready: row !== null && row.line.ready }
+        : device
+    );
     this.#connected = row;
     this.#phase = row === null ? "nearby" : "paired";
     this.requestRender();
@@ -498,11 +560,16 @@ export class ScreenPair extends SbElement {
     if (this.#phase === "scanning") {
       text = t("screens.pair.scanning");
     } else if (this.#pairingId !== null) {
-      mode = "pairing";
-      text = pairingLabel(this.#devices, this.#pairingId);
+      mode = this.#pairingConnect ? "connecting" : "pairing";
+      text = this.#pairingConnect
+        ? connectingLabel(this.#devices, this.#pairingId)
+        : pairingLabel(this.#devices, this.#pairingId);
     }
     parts.progress.hidden = text === "";
-    parts.hint.hidden = this.#phase !== "scanning";
+    // The tip card belongs to the scanning state and to the nothing-found
+    // state: a sleeping strap produces exactly this empty result, so the
+    // guidance has to be there when it does (HR-Tracker, ISSUE-236).
+    parts.hint.hidden = this.#phase !== "scanning" && this.#phase !== "nothing";
     if (text === "") return;
     parts.progress.setAttribute("data-mode", mode);
     parts.progress.setAttribute("aria-label", text);
@@ -523,8 +590,8 @@ export class ScreenPair extends SbElement {
       .map(
         (device) =>
           `${device.id}|${device.name}|${device.kind}|${device.paired ? 1 : 0}|${
-            device.controllable ? 1 : 0
-          }`
+            device.ready ? 1 : 0
+          }|${device.controllable ? 1 : 0}`
       )
       .join("\n");
     if (parts.deviceList.getAttribute("data-signature") === signature) return;
@@ -540,13 +607,17 @@ export class ScreenPair extends SbElement {
     item.setAttribute("data-device-id", device.id);
     item.setAttribute("data-kind", device.kind);
     item.setAttribute("data-paired", device.paired ? "true" : "false");
+    item.setAttribute("data-ready", device.ready ? "true" : "false");
+    const state = tileState(device);
 
     const tile = document.createElement("sb-list-tile") as ListTile;
     tile.applyProps({
       title: device.name,
       meta: deviceKindLabel(device.kind),
-      status: device.paired ? t("screens.pair.paired") : t("screens.pair.pair"),
-      action: device.paired ? "" : PAIR_ACTIONS.device
+      status: tileStatusLabel(device),
+      // `Paired` (connected right now) is inert; `Pair` and `Connect` are
+      // the tile's button, carrying the same `pairDevice` action.
+      action: state === "paired" ? "" : PAIR_ACTIONS.device
     });
     item.append(tile);
     return item;
@@ -611,17 +682,28 @@ export class ScreenPair extends SbElement {
     if (failed) {
       parts.failed.applyProps({
         title:
-          this.#failedFrom === "pair"
-            ? t("screens.pair.failed.pair")
-            : t("screens.pair.failed.scan"),
+          this.#failedFrom === "connect"
+            ? t("screens.pair.failed.connect")
+            : this.#failedFrom === "pair"
+              ? t("screens.pair.failed.pair")
+              : t("screens.pair.failed.scan"),
         body: this.#failureMessage,
         actionLabel: ""
       });
     }
 
     let note = "";
-    if (this.#phase === "nearby") note = t("screens.pair.trainerNote");
-    else if (nothing) note = t("screens.pair.nothing.note");
+    if (this.#phase === "nearby") {
+      // The master's note is about trainers: only show it when a tile can be
+      // paired as control (a strap-only list carries no such rule, ISSUE-236).
+      if (this.#devices.some((device) => device.controllable)) note = t("screens.pair.trainerNote");
+    } else if (nothing) {
+      note = t("screens.pair.nothing.note");
+    } else if (failed && this.#failedFrom !== "scan" && this.#failedKind === "heartRate") {
+      // A rejected pair / connect of a chest strap: the HRM 200/600 take a
+      // non-Garmin host only in the open connection type (ISSUE-236).
+      note = t("screens.pair.failed.strapSecure");
+    }
     parts.note.hidden = note === "";
     parts.note.textContent = note;
   }

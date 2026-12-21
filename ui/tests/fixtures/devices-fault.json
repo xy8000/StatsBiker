@@ -23,7 +23,8 @@
         "ready": true
       },
       "kind": "trainer",
-      "signal": "good"
+      "signal": "good",
+      "sensor": null
     },
     {
       "line": {
@@ -43,12 +44,16 @@
         "ready": true
       },
       "kind": "cyclingPower",
-      "signal": "fair"
+      "signal": "fair",
+      "sensor": {
+        "batteryPercent": null,
+        "bodyLocation": null
+      }
     },
     {
       "line": {
         "id": "ble:22:33:44:55:66:77",
-        "name": "Garmin HRM",
+        "name": "HRM-Pro Plus:123456",
         "role": "heartRate",
         "state": "lost",
         "control": false,
@@ -63,7 +68,11 @@
         "ready": false
       },
       "kind": "heartRate",
-      "signal": "unknown"
+      "signal": "unknown",
+      "sensor": {
+        "batteryPercent": 85,
+        "bodyLocation": "chest"
+      }
     },
     {
       "line": {
@@ -83,7 +92,11 @@
         "ready": false
       },
       "kind": "speedCadence",
-      "signal": "poor"
+      "signal": "poor",
+      "sensor": {
+        "batteryPercent": null,
+        "bodyLocation": null
+      }
     }
   ],
   "priorities": [

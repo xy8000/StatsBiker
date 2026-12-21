@@ -162,10 +162,12 @@
   overflow: hidden;
 }
 
-/* The `Pair` link of an available device is plain primary text (issue #19
- * frame-10: accent is not a text role); an already-paired device reads
- * `Paired` in the neutral secondary tone. The tile's green status dot is
- * hidden: nothing is connected yet, the word carries the state (ISSUE-235). */
+/* The `Pair` and `Connect` links of an available device are plain primary
+ * text (issue #19 frame-10: accent is not a text role); a remembered device
+ * that is connected right now reads `Paired` in the neutral secondary tone
+ * (ISSUE-236: only that state is inert — a remembered-but-off device offers
+ * `Connect`). The tile's green status dot is hidden: nothing is connected
+ * yet, the word carries the state (ISSUE-235). */
 .sb-screen-pair .sb-screen-pair__device .sb-list-tile__status {
   color: var(--color-text-primary);
 }
@@ -174,7 +176,9 @@
   display: none;
 }
 
-.sb-screen-pair .sb-screen-pair__device[data-paired="true"] .sb-list-tile__status {
+.sb-screen-pair
+  .sb-screen-pair__device[data-paired="true"][data-ready="true"]
+  .sb-list-tile__status {
   color: var(--color-text-secondary);
 }
 

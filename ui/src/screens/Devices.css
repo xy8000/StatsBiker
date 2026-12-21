@@ -382,6 +382,7 @@
 
 .sb-screen-devices__characteristics,
 .sb-screen-devices__erg,
+.sb-screen-devices__sensor,
 .sb-screen-devices__priority-section {
   display: flex;
   flex-direction: column;
@@ -426,6 +427,50 @@
 
 .sb-screen-devices__characteristic[data-verdict="missing"] .sb-screen-devices__characteristic-verdict {
   color: var(--color-status-danger);
+}
+
+/* The sensor block (HR-Tracker, ISSUE-236): the same row geometry as the
+ * characteristic list — label left, value right — in the PrefRow tone the
+ * style guide uses for a fact pair (label 13/400 secondary, value 13/600
+ * primary). A value that does not fit beside its label drops to its own line
+ * and stays right-aligned; nothing is truncated (PW-01). */
+.sb-screen-devices__sensor-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-inline-size: 0;
+}
+
+.sb-screen-devices__sensor-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-2);
+  min-inline-size: 0;
+}
+
+.sb-screen-devices__sensor-label {
+  min-inline-size: 0;
+  font-size: var(--type-small);
+  font-weight: var(--type-body-small-weight);
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-devices__sensor-value {
+  margin-inline-start: auto;
+  max-inline-size: 100%;
+  font-size: var(--type-small);
+  font-weight: 600;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-primary);
+  text-align: end;
+  overflow-wrap: anywhere;
 }
 
 .sb-screen-devices__erg-state {

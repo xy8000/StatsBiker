@@ -28,13 +28,23 @@
 //     cell (`CONTROL`, `READ-ONLY`, `PRIORITY n`, `—`);
 //   - a row selects the device shown in the detail panel beside the table
 //     (the DSN-01 composition: table | 320 px panel); the table flexes with
-//     the capped-fill column rule. The panel carries `FTMS CHARACTERISTICS`
-//     with the six items and their `present`/`missing` verdict from
-//     `missingCharacteristics` (S4: two words only), `ERG · resistance`
-//     (Disabled with `readOnlyReason` on a read-only trainer, Enabled on a
-//     controllable trainer, N.A. on a sensor), the `RECORDING` line, the
-//     per-metric `Set as measurement source` selection and the two footer
-//     actions `Change role` / `Forget`;
+//     the capped-fill column rule. The panel is the trainer panel (unchanged
+//     byte for byte) or the sensor panel (HR-Tracker, ISSUE-236), decided by
+//     `row.kind`:
+//     * trainer — `FTMS CHARACTERISTICS` with the six items and their
+//       `present`/`missing` verdict from `missingCharacteristics` (S4: two
+//       words only), `ERG · resistance` (Disabled with `readOnlyReason` on a
+//       read-only trainer, Enabled on a controllable trainer), the `RECORDING`
+//       line;
+//     * sensor (`kind !== "trainer"`) — a `SENSOR` block with the facts a
+//       strap or meter actually offers: the measurement characteristic of its
+//       kind (`Heart Rate Measurement · 0x2A37` …), the body sensor location
+//       (`0x2A38`) and the battery level (`0x2A19`) from `DeviceRowDto.sensor`
+//       — `Not reported` where the sensor does not carry the fact, and only
+//       the measurement row when the DTO has no `sensor` object at all. No
+//       FTMS wording, no ERG state and no recording line for a sensor;
+//     both branches share the per-metric `Set as measurement source` selection
+//     and the two footer actions `Change role` / `Forget`;
 //   - `Change role` opens the `sheet / Change role — laptop` (DialogShell +
 //     DialogForm with the role radiogroup); `Save role` calls
 //     `set_device_role(deviceId, role)` and the screen re-reads
@@ -81,9 +91,11 @@ import {
   type DeviceLineDto,
   type DeviceRowDto,
   type DevicesDto,
-  type MetricPriorityDto
+  type MetricPriorityDto,
+  type SensorFactsDto
 } from "../ipc";
 import { SbElement } from "../lib/element";
+import { formatPercent } from "../lib/format";
 import { DEVICES_CHANGED_ACTION, deviceKindLabel } from "./Pair";
 import { deviceStateLabel, deviceTone } from "./PreRideCheck";
 import type { ScreenContext } from "./screen";
@@ -215,6 +227,88 @@ export function characteristicVerdicts(
     labelKey,
     verdict: missing.has(word) ? "missing" : "present"
   }));
+}
+
+/** The measurement characteristic of each sensor kind (HR-Tracker, ISSUE-236). */
+const SENSOR_MEASUREMENT_KEYS: Readonly<Record<string, StringKey>> = {
+  heartRate: "screens.devices.panel.sensor.measurement.heartRate",
+  cyclingPower: "screens.devices.panel.sensor.measurement.cyclingPower",
+  speedCadence: "screens.devices.panel.sensor.measurement.speedCadence"
+};
+
+/** The Bluetooth SIG body sensor location words (`0x2A38`, values 0…6). */
+const SENSOR_LOCATION_KEYS: Readonly<Record<string, StringKey>> = {
+  other: "screens.devices.panel.sensor.location.other",
+  chest: "screens.devices.panel.sensor.location.chest",
+  wrist: "screens.devices.panel.sensor.location.wrist",
+  finger: "screens.devices.panel.sensor.location.finger",
+  hand: "screens.devices.panel.sensor.location.hand",
+  earLobe: "screens.devices.panel.sensor.location.earLobe",
+  foot: "screens.devices.panel.sensor.location.foot"
+};
+
+/** One row of the sensor block: the row hook, its catalogue label and its value. */
+export type SensorFact = {
+  readonly key: "measurement" | "bodyLocation" | "battery";
+  readonly labelKey: StringKey;
+  readonly value: string;
+};
+
+/**
+ * The measurement row's value of a sensor kind, or "" for a kind that has no
+ * catalogue word (`deviceKindLabel` naming is `KIND_KEYS`' job; the panel must
+ * not invent a measurement characteristic).
+ */
+export function sensorMeasurementText(kind: string): string {
+  const key = SENSOR_MEASUREMENT_KEYS[kind];
+  return key === undefined ? "" : t(key);
+}
+
+/**
+ * The body sensor location word; `null` reads `Not reported` (the sensor does
+ * not carry the fact — never `N.A.`, which means "no measurement").
+ */
+export function sensorLocationText(location: string | null): string {
+  if (location === null) return t("screens.devices.panel.sensor.notReported");
+  const key = SENSOR_LOCATION_KEYS[location];
+  return key === undefined ? location : t(key);
+}
+
+/** The battery word: the level through `formatPercent`, else `Not reported`. */
+export function sensorBatteryText(percent: number | null): string {
+  return percent === null
+    ? t("screens.devices.panel.sensor.notReported")
+    : formatPercent(percent);
+}
+
+/**
+ * The sensor block's rows: the measurement row of the kind, then — when the
+ * DTO carries a `sensor` object — the body sensor location and the battery
+ * level. Without a `sensor` object only the measurement row remains.
+ */
+export function sensorFacts(row: DeviceRowDto): SensorFact[] {
+  const facts: SensorFact[] = [];
+  const measurement = sensorMeasurementText(row.kind);
+  if (measurement !== "") {
+    facts.push({
+      key: "measurement",
+      labelKey: "screens.devices.panel.sensor.measurement.label",
+      value: measurement
+    });
+  }
+  const sensor: SensorFactsDto | null | undefined = row.sensor;
+  if (sensor === null || sensor === undefined) return facts;
+  facts.push({
+    key: "bodyLocation",
+    labelKey: "screens.devices.panel.sensor.bodyLocation",
+    value: sensorLocationText(sensor.bodyLocation)
+  });
+  facts.push({
+    key: "battery",
+    labelKey: "screens.devices.panel.sensor.battery",
+    value: sensorBatteryText(sensor.batteryPercent)
+  });
+  return facts;
 }
 
 /** One metric's stored priority row, or undefined when the DTO lacks it. */
@@ -809,12 +903,42 @@ export class ScreenDevices extends SbElement {
     meta.textContent = devicePanelMetaText(device);
     head.append(title, meta);
 
-    const characteristicSection = this.createCharacteristicSection(device.line);
-    const ergSection = this.createErgSection(device);
-    const prioritySection = this.createPrioritySection(device, dto);
-    const footer = this.createPanelFooter();
+    // Trainer panel byte-identical; a sensor (`kind !== "trainer"`) carries
+    // its own `SENSOR` block instead of the FTMS characteristics, the ERG
+    // state and the recording line (HR-Tracker, ISSUE-236).
+    const sections: HTMLElement[] = [head];
+    if (device.kind === "trainer") {
+      sections.push(this.createCharacteristicSection(device.line), this.createErgSection(device));
+    } else {
+      sections.push(this.createSensorSection(device));
+    }
+    sections.push(this.createPrioritySection(device, dto), this.createPanelFooter());
+    parts.panel.replaceChildren(...sections);
+  }
 
-    parts.panel.replaceChildren(head, characteristicSection, ergSection, prioritySection, footer);
+  /** The `SENSOR` block of a strap or meter: measurement, body location, battery. */
+  private createSensorSection(row: DeviceRowDto): HTMLElement {
+    const section = document.createElement("section");
+    section.className = "sb-screen-devices__sensor";
+    const label = document.createElement("sb-section-label") as SectionLabel;
+    label.applyProps({ label: t("screens.devices.panel.sensor.label") });
+    const list = document.createElement("ul");
+    list.className = "sb-screen-devices__sensor-list";
+    for (const fact of sensorFacts(row)) {
+      const item = document.createElement("li");
+      item.className = "sb-screen-devices__sensor-row";
+      item.setAttribute("data-fact", fact.key);
+      const name = document.createElement("span");
+      name.className = "sb-screen-devices__sensor-label";
+      name.textContent = t(fact.labelKey);
+      const value = document.createElement("span");
+      value.className = "sb-screen-devices__sensor-value";
+      value.textContent = fact.value;
+      item.append(name, value);
+      list.append(item);
+    }
+    section.append(label, list);
+    return section;
   }
 
   private createCharacteristicSection(line: DeviceLineDto): HTMLElement {

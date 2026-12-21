@@ -2627,7 +2627,7 @@ describe("UI-35 Devices card and Connection log export", () => {
 
   it("formats the Devices and Connection log card values and the written meta line", () => {
     const devices = freshDevices();
-    expect(devicesCardValue(devices)).toBe("2 paired · BLE available");
+    expect(devicesCardValue(devices)).toBe("3 paired · BLE available");
     expect(
       devicesCardValue({
         ...devices,
@@ -2701,7 +2701,7 @@ describe("UI-35 Devices card and Connection log export", () => {
     const devices = card(screen, "devices");
     expect(devices.hidden).toBe(false);
     expect(text(devices, "sb-section-label")).toBe("Devices");
-    expect(text(devices, ".sb-settings-card__number")).toBe("2 paired · BLE available");
+    expect(text(devices, ".sb-settings-card__number")).toBe("3 paired · BLE available");
     expect(text(devices, ".sb-settings-card__caption")).toBe(
       "remembered devices reconnect at app start"
     );
@@ -2846,7 +2846,7 @@ describe("UI-35 Devices card and Connection log export", () => {
     expect(screen.error).toBeNull();
     expect(screen.querySelector<HTMLElement>(".sb-screen-settings__body")?.hidden).toBe(false);
     expect(text(card(screen, "devices"), ".sb-settings-card__number")).toBe(
-      "2 paired · BLE available"
+      "3 paired · BLE available"
     );
     expect(text(card(screen, "connection-log"), ".sb-settings-card__number")).toBe(
       "14 entries · last ride 2026-12-16"

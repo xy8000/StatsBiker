@@ -73,7 +73,7 @@ test("the nearby list shows the capability rows, the four kinds and the trainer 
   await page.setViewportSize(PHONE);
   await page.goto("/?route=pair&fixture=default");
   const screen = page.locator("sb-screen-pair");
-  await expect(screen.locator(".sb-screen-pair__device")).toHaveCount(4);
+  await expect(screen.locator(".sb-screen-pair__device")).toHaveCount(5);
 
   // The capability state rows from capabilities() at mount (PLT-12).
   await expect(screen.locator('[data-capability="ble"]')).toContainText("BLE");
@@ -83,23 +83,49 @@ test("the nearby list shows the capability rows, the four kinds and the trainer 
     "Not available on this device"
   );
 
-  // The mixed list: trainer, heart rate, power and speed-and-cadence kinds.
+  // The mixed list: trainer, two heart-rate straps, power and speed-and-cadence.
   const kinds = await screen.locator(".sb-list-tile__meta").allTextContents();
-  expect(kinds).toEqual(["Trainer", "Heart rate", "Power", "Speed and cadence"]);
+  expect(kinds).toEqual([
+    "Trainer",
+    "Heart rate",
+    "Heart rate",
+    "Power",
+    "Speed and cadence"
+  ]);
   await expect(screen.locator(".sb-screen-pair__note")).toHaveText(
     "Only one trainer can control at a time."
   );
 
-  // The already-paired strap reads Paired and is not a button.
+  // The already-paired, connected strap reads Paired and is not a button.
   const strap = screen.locator(
-    '.sb-screen-pair__device[data-device-id="ble:11:22:33:44:55:66"]'
+    '.sb-screen-pair__device[data-device-id="ble:66:77:88:99:aa:bb"]'
   );
   await expect(strap).toHaveAttribute("data-paired", "true");
+  await expect(strap).toHaveAttribute("data-ready", "true");
   await expect(strap.locator(".sb-list-tile__status")).toHaveText("Paired");
   expect(await strap.locator("sb-list-tile").getAttribute("role")).toBeNull();
 
+  // The remembered Garmin strap (ISSUE-236): paired, not connected — the tile
+  // offers `Connect` as plain primary text, never a false `Paired`.
+  const asleep = screen.locator(
+    '.sb-screen-pair__device[data-device-id="ble:44:55:66:77:88:99"]'
+  );
+  await expect(asleep).toHaveAttribute("data-paired", "true");
+  await expect(asleep).toHaveAttribute("data-ready", "false");
+  await expect(asleep.locator(".sb-list-tile__status")).toHaveText("Connect");
+  expect(await asleep.locator("sb-list-tile").getAttribute("role")).toBe("button");
+  expect(
+    await asleep
+      .locator(".sb-list-tile__status")
+      .evaluate((element) => getComputedStyle(element).color)
+  ).toBe(
+    await screen
+      .locator('.sb-screen-pair__device[data-device-id="ble:aa:bb:cc:dd:ee:ff"] .sb-list-tile__status')
+      .evaluate((element) => getComputedStyle(element).color)
+  );
+
   // No discovered tile shows the tile's green status dot (ISSUE-235): the
-  // state word (`Pair` / `Paired`) carries it.
+  // state word (`Pair` / `Connect` / `Paired`) carries it.
   expect(
     await screen
       .locator(".sb-screen-pair__device .sb-list-tile__dot")
@@ -141,7 +167,7 @@ test("a sensor tile pairs directly without the confirm sheet", async ({ page }) 
   await page.goto("/?route=pair&fixture=default");
   const screen = page.locator("sb-screen-pair");
   const power = screen.locator(
-    '.sb-screen-pair__device[data-device-id="ble:22:33:44:55:66:77"]'
+    '.sb-screen-pair__device[data-device-id="ble:11:22:33:44:55:66"]'
   );
   await expect(power).toHaveAttribute("data-paired", "false");
   await power.locator("sb-list-tile").click();
@@ -169,6 +195,12 @@ test("the nothing-found state carries the note and Scan again re-runs the scan",
   await expect(screen.locator(".sb-screen-pair__note")).toHaveText(
     "A found device disappears after 60 s unless its role is set."
   );
+  // The tip card is there in the empty result too (ISSUE-236): a sleeping
+  // strap produces exactly this answer.
+  const hint = screen.locator(".sb-screen-pair__hint");
+  await expect(hint).toBeVisible();
+  await expect(hint).toContainText("If a sensor is missing");
+  await expect(hint).toContainText("wet the electrodes");
   const primary = screen.locator("sb-bottom-bar-two-action .sb-bottom-bar__slot--primary");
   await expect(primary).toHaveText("Scan again");
   await expect(primary).toBeEnabled();
@@ -260,7 +292,7 @@ test("the scanning state shows the animated progress line and Stop scan ends the
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await expect(screen.locator(".sb-screen-pair__hint")).toBeVisible();
   await expect(screen.locator(".sb-screen-pair__hint")).toContainText(
-    "Turn the sensor on, then scan again."
+    "A chest strap only wakes when it is worn: wet the electrodes or press its button, then scan again."
   );
   const primary = screen.locator("sb-bottom-bar-two-action .sb-bottom-bar__slot--primary");
   await expect(primary).toHaveText("Stop scan");
@@ -275,6 +307,44 @@ test("the scanning state shows the animated progress line and Stop scan ends the
   expect(errors).toEqual([]);
 });
 
+test("the remembered Garmin strap connects with Connect and a refused connect shows the strap hint", async ({
+  page
+}) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize(PHONE);
+  await page.goto("/?route=pair&fixture=default");
+  const screen = page.locator("sb-screen-pair");
+  const asleep = screen.locator(
+    '.sb-screen-pair__device[data-device-id="ble:44:55:66:77:88:99"]'
+  );
+  await expect(asleep.locator(".sb-list-tile__status")).toHaveText("Connect");
+  await asleep.locator("sb-list-tile").click();
+  // No confirm sheet for a sensor; the answer carries the strap's ready row.
+  await expect(screen.locator("sb-dialog-shell")).toHaveCount(0);
+  const connected = screen.locator(".sb-screen-pair__connected");
+  await expect(connected).toBeVisible();
+  await expect(connected.locator(".sb-device-row__name")).toHaveText("HRM-Pro Plus:123456");
+  await expect(connected.locator(".sb-device-row__meta")).toHaveText("Heart rate");
+  await expect(connected.locator(".sb-device-row__state")).toHaveText("Ready");
+  await assertLayout(page, "connect strap connected at 390 px");
+
+  // The refused connect (pair-connect-failed): `Connection failed` with the
+  // secure-connection hint under it.
+  await page.goto("/?route=pair&fixture=pair-connect-failed");
+  const failed = screen.locator(".sb-screen-pair__failed");
+  await screen
+    .locator('.sb-screen-pair__device[data-device-id="ble:44:55:66:77:88:99"] sb-list-tile')
+    .click();
+  await expect(failed).toBeVisible();
+  await expect(failed.locator(".sb-empty-state__title")).toHaveText("Connection failed");
+  await expect(failed.locator(".sb-empty-state__body")).toHaveText("Bluetooth connection refused");
+  await expect(screen.locator(".sb-screen-pair__note")).toHaveText(
+    "If the strap has a button, switch it to the open connection type (double-press it — three blinks), then try again."
+  );
+  await assertLayout(page, "connect strap failed at 390 px");
+  expect(errors).toEqual([]);
+});
+
 test("the wide Add-device composition draws the two-column list and the 406 px confirm sheet", async ({
   page
 }) => {
@@ -282,7 +352,7 @@ test("the wide Add-device composition draws the two-column list and the 406 px c
   await page.setViewportSize(WIDE);
   await page.goto("/?route=pair&fixture=default");
   const screen = page.locator("sb-laptop-shell sb-screen-pair");
-  await expect(screen.locator(".sb-screen-pair__device")).toHaveCount(4);
+  await expect(screen.locator(".sb-screen-pair__device")).toHaveCount(5);
   await expect(page.locator("sb-laptop-shell sb-screen-header h1")).toHaveText("Add device");
   await expect(
     page.locator("sb-laptop-shell .sb-nav-rail__button[data-item='devices']")

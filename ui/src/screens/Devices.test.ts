@@ -13,7 +13,7 @@ import devicesEmptyFixture from "../../tests/fixtures/devices-empty.json";
 import devicesStateFixture from "../../tests/fixtures/devices-state.json";
 import { t } from "../copy/strings";
 import { createFixtureTransport } from "../fixtures/transport";
-import { setTransport, type DeviceLineDto, type DeviceRowDto, type DevicesDto, type Transport } from "../ipc";
+import { setTransport, type DeviceLineDto, type DeviceRowDto, type DevicesDto, type SensorFactsDto, type Transport } from "../ipc";
 import {
   CHARACTERISTICS,
   DEVICES_ACTIONS,
@@ -29,6 +29,10 @@ import {
   regulationText,
   roleLabel,
   roleOptions,
+  sensorBatteryText,
+  sensorFacts,
+  sensorLocationText,
+  sensorMeasurementText,
   signalBarsLit,
   signalWordLabel
 } from "./Devices";
@@ -97,6 +101,11 @@ function dtoWith(devices: DeviceRowDto[], base: DevicesDto = devicesDto()): Devi
   const dto = base;
   dto.devices = devices;
   return dto;
+}
+
+/** The `SENSOR` block rows of a detail panel (HR-Tracker, ISSUE-236). */
+function sensorRowsOf(panel: HTMLElement | null): HTMLElement[] {
+  return [...(panel?.querySelectorAll<HTMLElement>(".sb-screen-devices__sensor-row") ?? [])];
 }
 
 /** A speed-and-cadence sensor with two role options beside the default pair. */
@@ -310,6 +319,71 @@ describe("Devices helpers (UI-34)", () => {
     expect(isReadOnly(line())).toBe(false);
   });
 
+  it("builds the sensor block rows from the DTO facts (ISSUE-236)", () => {
+    // The measurement characteristic of each sensor kind, in catalogue words.
+    expect(sensorMeasurementText("heartRate")).toBe("Heart Rate Measurement · 0x2A37");
+    expect(sensorMeasurementText("cyclingPower")).toBe("Cycling Power Measurement · 0x2A63");
+    expect(sensorMeasurementText("speedCadence")).toBe(
+      "Cycling Speed and Cadence Measurement · 0x2A5B"
+    );
+    // A kind without a measurement word invents none.
+    expect(sensorMeasurementText("trainer")).toBe("");
+    expect(sensorMeasurementText("mystery")).toBe("");
+    // The seven body sensor location words (0x2A38) and the as-is fallback.
+    expect(sensorLocationText("other")).toBe("Other");
+    expect(sensorLocationText("chest")).toBe("Chest");
+    expect(sensorLocationText("wrist")).toBe("Wrist");
+    expect(sensorLocationText("finger")).toBe("Finger");
+    expect(sensorLocationText("hand")).toBe("Hand");
+    expect(sensorLocationText("earLobe")).toBe("Ear lobe");
+    expect(sensorLocationText("foot")).toBe("Foot");
+    expect(sensorLocationText("tail")).toBe("tail");
+    // `null` is `Not reported`, never `N.A.`.
+    expect(sensorLocationText(null)).toBe(t("screens.devices.panel.sensor.notReported"));
+    // The battery runs through formatPercent; `null` is `Not reported`.
+    expect(sensorBatteryText(85)).toBe("85 %");
+    expect(sensorBatteryText(0)).toBe("0 %");
+    expect(sensorBatteryText(null)).toBe(t("screens.devices.panel.sensor.notReported"));
+
+    // A sensor row whose DTO carries no facts: measurement plus two `Not reported`.
+    const strap = row({ role: "heartRate", heartRate: true, power: false }, "heartRate");
+    expect(sensorFacts(strap)).toEqual([
+      {
+        key: "measurement",
+        labelKey: "screens.devices.panel.sensor.measurement.label",
+        value: "Heart Rate Measurement · 0x2A37"
+      },
+      {
+        key: "bodyLocation",
+        labelKey: "screens.devices.panel.sensor.bodyLocation",
+        value: "Not reported"
+      },
+      {
+        key: "battery",
+        labelKey: "screens.devices.panel.sensor.battery",
+        value: "Not reported"
+      }
+    ]);
+    // With sensor facts: the values come straight from the DTO.
+    const facts: SensorFactsDto = { batteryPercent: 85, bodyLocation: "chest" };
+    expect(sensorFacts({ ...strap, sensor: facts }).map((entry) => entry.value)).toEqual([
+      "Heart Rate Measurement · 0x2A37",
+      "Chest",
+      "85 %"
+    ]);
+    // `sensor: null` (or a missing object) leaves only the measurement row.
+    expect(sensorFacts({ ...strap, sensor: null }).map((entry) => entry.key)).toEqual([
+      "measurement"
+    ]);
+    expect(
+      sensorFacts({ ...strap, sensor: undefined as unknown as null }).map((entry) => entry.key)
+    ).toEqual(["measurement"]);
+    // An unknown kind never invents a measurement row; its facts still show.
+    const mystery = { ...strap, kind: "mystery" };
+    expect(sensorFacts({ ...mystery, sensor: null })).toEqual([]);
+    expect(sensorFacts(mystery).map((entry) => entry.key)).toEqual(["bodyLocation", "battery"]);
+  });
+
   it("offers the roles a device can hold (the control role stays with the trainer)", () => {
     expect(roleOptions(line({ role: "control", control: true }))).toEqual(["control"]);
     expect(roleOptions(line({ role: "power", power: true, cadence: false }))).toEqual(["power"]);
@@ -479,7 +553,7 @@ describe("Devices module lifecycle and truthful state (UI-34, ISSUE-234)", () =>
     expect(changed).toHaveLength(1);
 
     // set_device_role (Wahoo cadence -> Speed).
-    press(screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")[2], "Enter");
+    press(screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")[3], "Enter");
     await flush();
     click(screen.querySelector(".sb-screen-devices__change-role"));
     await flush();
@@ -499,7 +573,7 @@ describe("Devices module lifecycle and truthful state (UI-34, ISSUE-234)", () =>
 });
 
 describe("Devices wide table and regulation line (UI-34)", () => {
-  it("renders the wide L08 table from devices_state: five columns, two rows, tones, bars, priority", async () => {
+  it("renders the wide L08 table from devices_state: five columns, three rows, tones, bars, priority", async () => {
     const world = deviceWorld(devicesDto());
     const mounted = await mountScreen({ world });
     const screen = mounted.screen;
@@ -525,9 +599,10 @@ describe("Devices wide table and regulation line (UI-34)", () => {
     ]);
 
     const rows = [...screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")];
-    expect(rows).toHaveLength(2);
+    expect(rows).toHaveLength(3);
     const kickr = rows[0] as HTMLElement;
     const assioma = rows[1] as HTMLElement;
+    const strap = rows[2] as HTMLElement;
     expect(kickr.getAttribute("data-device-id")).toBe("ble:aa:bb:cc:dd:ee:ff");
     expect(kickr.getAttribute("data-kind")).toBe("trainer");
     expect(kickr.getAttribute("data-role")).toBe("control");
@@ -569,6 +644,20 @@ describe("Devices wide table and regulation line (UI-34)", () => {
       )
     ).toEqual(["true", "true", "false"]);
     expect(assioma.querySelector('[data-column="priority"]')?.textContent).toBe("PRIORITY 1");
+
+    // The Garmin strap row (HR-Tracker, ISSUE-236): category Heart rate, no
+    // repeated role meta line, connected in success, heart-rate priority 1.
+    expect(strap.getAttribute("data-kind")).toBe("heartRate");
+    expect(strap.querySelector('[data-column="category"]')?.textContent).toBe("Heart rate");
+    expect(strap.querySelector(".sb-screen-devices__device-name")?.textContent).toBe(
+      "HRM-Pro Plus:123456"
+    );
+    expect(strap.querySelector(".sb-screen-devices__device-meta")).toBeNull();
+    expect(
+      strap.querySelector(".sb-screen-devices__connection-cell")?.getAttribute("data-tone")
+    ).toBe("success");
+    expect(strap.querySelector(".sb-screen-devices__connection-word")?.textContent).toBe("Ready");
+    expect(strap.querySelector('[data-column="priority"]')?.textContent).toBe("PRIORITY 1");
 
     const regulation = screen.querySelector<HTMLElement>(".sb-screen-devices__regulation");
     expect(regulation?.hidden).toBe(false);
@@ -758,20 +847,76 @@ describe("Devices wide table and regulation line (UI-34)", () => {
     expect(assiomaPanel?.querySelector(".sb-screen-devices__panel-meta")?.textContent).toBe(
       "Power"
     );
-    expect(assiomaPanel?.querySelector(".sb-screen-devices__erg")?.getAttribute("data-state")).toBe(
-      "unavailable"
+    // A power meter is a sensor: its panel is the SENSOR block, never the
+    // trainer's FTMS characteristics, ERG state or recording line (ISSUE-236).
+    expect(assiomaPanel?.querySelector(".sb-screen-devices__characteristics")).toBeNull();
+    expect(assiomaPanel?.querySelector(".sb-screen-devices__erg")).toBeNull();
+    expect(assiomaPanel?.querySelector(".sb-screen-devices__recording")).toBeNull();
+    const assiomaFacts = sensorRowsOf(assiomaPanel);
+    expect(assiomaFacts.map((entry) => entry.getAttribute("data-fact"))).toEqual([
+      "measurement",
+      "bodyLocation",
+      "battery"
+    ]);
+    expect(assiomaFacts[0]?.querySelector(".sb-screen-devices__sensor-label")?.textContent).toBe(
+      "Measurement"
     );
-    expect(
-      assiomaPanel?.querySelector(".sb-screen-devices__erg-state")?.textContent
-    ).toBe("N.A.");
-    expect(assiomaPanel?.querySelector(".sb-screen-devices__recording")?.textContent).toBe(
-      "Power · still recorded"
+    expect(assiomaFacts[0]?.querySelector(".sb-screen-devices__sensor-value")?.textContent).toBe(
+      "Cycling Power Measurement · 0x2A63"
+    );
+    // A sensor that reports neither fact reads `Not reported`, never `N.A.`.
+    expect(assiomaFacts[1]?.querySelector(".sb-screen-devices__sensor-value")?.textContent).toBe(
+      "Not reported"
+    );
+    expect(assiomaFacts[2]?.querySelector(".sb-screen-devices__sensor-value")?.textContent).toBe(
+      "Not reported"
+    );
+    expect(assiomaPanel?.querySelector(".sb-screen-devices__sensor sb-section-label")?.textContent).toBe(
+      "Sensor"
     );
     const assiomaItems = [...(assiomaPanel?.querySelectorAll<HTMLElement>(".sb-screen-devices__priority-item") ?? [])];
     expect(assiomaItems.map((entry) => entry.getAttribute("data-metric"))).toEqual(["power"]);
     expect(assiomaItems[0]?.querySelector("sb-button-secondary")?.hasAttribute("disabled")).toBe(
       true
     );
+
+    // The Garmin strap's panel (HR-Tracker, ISSUE-236): measurement, the body
+    // sensor location and the battery from the DTO, no trainer vocabulary.
+    press(screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")[2] as HTMLElement, "Enter");
+    await flush();
+    const strapPanel = screen.querySelector<HTMLElement>(".sb-screen-devices__panel");
+    expect(strapPanel?.querySelector(".sb-screen-devices__panel-title")?.textContent).toBe(
+      "HRM-Pro Plus:123456"
+    );
+    expect(strapPanel?.querySelector(".sb-screen-devices__panel-meta")?.textContent).toBe(
+      "Heart rate"
+    );
+    expect(strapPanel?.textContent).not.toContain("FTMS");
+    expect(strapPanel?.textContent).not.toContain("ERG");
+    expect(strapPanel?.textContent).not.toContain("still recorded");
+    const strapFacts = sensorRowsOf(strapPanel);
+    expect(strapFacts.map((entry) => entry.getAttribute("data-fact"))).toEqual([
+      "measurement",
+      "bodyLocation",
+      "battery"
+    ]);
+    expect(
+      strapFacts.map((entry) => entry.querySelector(".sb-screen-devices__sensor-label")?.textContent)
+    ).toEqual(["Measurement", "Body sensor location", "Battery"]);
+    expect(
+      strapFacts.map((entry) => entry.querySelector(".sb-screen-devices__sensor-value")?.textContent)
+    ).toEqual(["Heart Rate Measurement · 0x2A37", "Chest", "85 %"]);
+    // Its one metric is already the heart-rate source: the button is disabled.
+    const strapItems = [...(strapPanel?.querySelectorAll<HTMLElement>(".sb-screen-devices__priority-item") ?? [])];
+    expect(strapItems.map((entry) => entry.getAttribute("data-metric"))).toEqual(["heartRate"]);
+    expect(strapItems[0]?.querySelector(".sb-screen-devices__priority-order")?.textContent).toBe(
+      "HRM-Pro Plus:123456"
+    );
+    expect(strapItems[0]?.querySelector("sb-button-secondary")?.hasAttribute("disabled")).toBe(
+      true
+    );
+    // Both branches keep the two footer actions.
+    expect(strapPanel?.querySelectorAll(".sb-screen-devices__panel-footer > sb-button-secondary")).toHaveLength(2);
 
     // Space selects too; a keydown without a row is ignored.
     const first = screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")[0] as HTMLElement;
@@ -833,17 +978,26 @@ describe("Devices wide table and regulation line (UI-34)", () => {
     expect(erg?.querySelector(".sb-screen-devices__recording")?.textContent).toBe(
       "Power + Cadence · still recorded"
     );
-    // The heart-rate strap carries an empty priority list for its metric.
+    // The heart-rate strap (a lost, remembered Garmin strap — ISSUE-236) uses
+    // the sensor panel: its heart-rate priority names it, and its SENSOR block
+    // carries the facts read at its last connect.
     const rows = [...screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")];
     press(rows[2], "Enter");
     await flush();
     const strapPanel = screen.querySelector<HTMLElement>(".sb-screen-devices__panel");
     expect(strapPanel?.querySelector(".sb-screen-devices__panel-title")?.textContent).toBe(
-      "Garmin HRM"
+      "HRM-Pro Plus:123456"
     );
     expect(
       strapPanel?.querySelector(".sb-screen-devices__priority-order")?.textContent
-    ).toBe("Garmin HRM");
+    ).toBe("HRM-Pro Plus:123456");
+    expect(strapPanel?.querySelector(".sb-screen-devices__characteristics")).toBeNull();
+    expect(strapPanel?.querySelector(".sb-screen-devices__erg")).toBeNull();
+    expect(
+      sensorRowsOf(strapPanel).map(
+        (entry) => entry.querySelector(".sb-screen-devices__sensor-value")?.textContent
+      )
+    ).toEqual(["Heart Rate Measurement · 0x2A37", "Chest", "85 %"]);
     // The speed-and-cadence sensor offers both metrics with its orders.
     press(screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")[3], "Enter");
     await flush();
@@ -878,9 +1032,10 @@ describe("Devices wide table and regulation line (UI-34)", () => {
       true
     );
 
-    // A device with no metric flags and no priority entry has no priority rows.
+    // A trainer with no metric flags and no priority entry has no priority
+    // rows; its ERG section is unavailable and the recording line reads N.A.
     const bare = devicesDto();
-    bare.devices = [row({ id: "ble:none", name: "Enigma", role: "power", power: false })];
+    bare.devices = [row({ id: "ble:none", name: "Enigma", role: "power", power: false }, "trainer")];
     bare.priorities = [];
     bare.resolved = [];
     const bareWorld = deviceWorld(bare);
@@ -890,7 +1045,29 @@ describe("Devices wide table and regulation line (UI-34)", () => {
     expect(
       second.screen.querySelectorAll(".sb-screen-devices__priority-item")
     ).toHaveLength(0);
+    expect(second.screen.querySelector(".sb-screen-devices__erg")?.getAttribute("data-state")).toBe(
+      "unavailable"
+    );
+    expect(second.screen.querySelector(".sb-screen-devices__erg-state")?.textContent).toBe("N.A.");
     expect(second.screen.querySelector(".sb-screen-devices__recording")?.textContent).toBe("N.A.");
+
+    // A sensor without metric flags has no priority rows either and carries
+    // the SENSOR block (its measurement row only: `sensor: null`).
+    const sensorOnly = devicesDto();
+    sensorOnly.devices = [
+      { ...row({ id: "ble:none", name: "Bare strap", role: "heartRate", power: false }, "heartRate"), sensor: null }
+    ];
+    sensorOnly.priorities = [];
+    sensorOnly.resolved = [];
+    const sensorMount = await mountScreen({ world: deviceWorld(sensorOnly) });
+    click(sensorMount.screen.querySelector(".sb-screen-devices__row"));
+    await flush();
+    expect(sensorMount.screen.querySelectorAll(".sb-screen-devices__priority-item")).toHaveLength(0);
+    expect(
+      sensorRowsOf(sensorMount.screen.querySelector<HTMLElement>(".sb-screen-devices__panel")).map(
+        (entry) => entry.getAttribute("data-fact")
+      )
+    ).toEqual(["measurement"]);
   });
 
   it("emits one routed Add device action that opens pair", async () => {
@@ -1027,7 +1204,7 @@ describe("Devices Change role sheet (UI-34)", () => {
     const world = deviceWorld(cscDto());
     const mounted = await mountScreen({ world });
     const screen = mounted.screen;
-    press(screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")[2], "Enter");
+    press(screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")[3], "Enter");
     await flush();
 
     click(screen.querySelector(".sb-screen-devices__change-role"));
@@ -1080,7 +1257,7 @@ describe("Devices Change role sheet (UI-34)", () => {
     });
     expect(world.calls.filter((call) => call.command === "devices_state")).toHaveLength(2);
     expect(screen.querySelector("sb-dialog-shell")).toBeNull();
-    const cscRow = screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")[2] as HTMLElement;
+    const cscRow = screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")[3] as HTMLElement;
     expect(cscRow.getAttribute("data-role")).toBe("speed");
     expect(cscRow.querySelector(".sb-screen-devices__device-meta")?.textContent).toBe("Speed");
   });
@@ -1089,7 +1266,7 @@ describe("Devices Change role sheet (UI-34)", () => {
     const world = deviceWorld(cscDto());
     const mounted = await mountScreen({ world });
     const screen = mounted.screen;
-    press(screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")[2], "Enter");
+    press(screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")[3], "Enter");
     await flush();
     click(screen.querySelector(".sb-screen-devices__change-role"));
     await flush();
@@ -1129,7 +1306,7 @@ describe("Devices Change role sheet (UI-34)", () => {
     const world = deviceWorld(cscDto());
     const mounted = await mountScreen({ world });
     const screen = mounted.screen;
-    press(screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")[2], "Enter");
+    press(screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")[3], "Enter");
     await flush();
 
     // Escape with no dialog is ignored.
@@ -1181,7 +1358,7 @@ describe("Devices Change role sheet (UI-34)", () => {
     await flush();
     expect(screen.querySelector("sb-dialog-shell")).toBeNull();
 
-    press(screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")[2], "Enter");
+    press(screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")[3], "Enter");
     await flush();
     click(screen.querySelector(".sb-screen-devices__change-role"));
     await flush();
@@ -1221,7 +1398,7 @@ describe("Devices Change role sheet (UI-34)", () => {
     await flush();
     expect(world.calls.some((call) => call.command === "set_device_role")).toBe(false);
 
-    press(screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")[2], "Enter");
+    press(screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")[3], "Enter");
     await flush();
     click(screen.querySelector(".sb-screen-devices__change-role"));
     await flush();
@@ -1236,7 +1413,7 @@ describe("Devices Change role sheet (UI-34)", () => {
     await flush();
     expect(screen.querySelector("sb-dialog-shell")).toBeNull();
     expect(screen.selectedId).toBeNull();
-    expect(screen.querySelectorAll(".sb-screen-devices__row")).toHaveLength(2);
+    expect(screen.querySelectorAll(".sb-screen-devices__row")).toHaveLength(3);
   });
 });
 
@@ -1292,7 +1469,7 @@ describe("Devices Forget device confirmation (UI-34)", () => {
     expect(world.calls.filter((call) => call.command === "devices_state")).toHaveLength(2);
     expect(screen.querySelector("sb-dialog-shell")).toBeNull();
     expect(screen.selectedId).toBeNull();
-    expect(screen.querySelectorAll(".sb-screen-devices__row")).toHaveLength(1);
+    expect(screen.querySelectorAll(".sb-screen-devices__row")).toHaveLength(2);
     expect(screen.querySelector<HTMLElement>(".sb-screen-devices__panel")?.hidden).toBe(true);
     // With the control trainer gone the regulation sentence is hidden.
     expect(screen.querySelector<HTMLElement>(".sb-screen-devices__regulation")?.hidden).toBe(true);
@@ -1349,7 +1526,7 @@ describe("Devices Forget device confirmation (UI-34)", () => {
     click(screen.querySelector("sb-dialog-danger sb-button-primary"));
     await flush();
     expect(screen.selectedId).toBe("ble:11:22:33:44:55:66");
-    expect(screen.querySelectorAll(".sb-screen-devices__row")).toHaveLength(1);
+    expect(screen.querySelectorAll(".sb-screen-devices__row")).toHaveLength(2);
 
     // A device that vanishes from the reload keeps the dialog's id as name.
     const secondWorld = deviceWorld(devicesDto());
@@ -1427,7 +1604,7 @@ describe("Devices empty, error and stale states (UI-34)", () => {
     expect(world.calls.filter((call) => call.command === "devices_state")).toHaveLength(2);
     expect(screen.querySelector<HTMLElement>(".sb-screen-devices__error")?.hidden).toBe(true);
     expect(screen.querySelector<HTMLElement>(".sb-screen-devices__layout")?.hidden).toBe(false);
-    expect(screen.querySelectorAll(".sb-screen-devices__row")).toHaveLength(2);
+    expect(screen.querySelectorAll(".sb-screen-devices__row")).toHaveLength(3);
   });
 
   it("shows the empty state for a malformed DTO whose devices field is not an array", async () => {
@@ -1492,7 +1669,7 @@ describe("Devices empty, error and stale states (UI-34)", () => {
 
     // The role sheet and the forget dialog can both be open (edge): the
     // composition carries both dialogs.
-    press(screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")[2], "Enter");
+    press(screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")[3], "Enter");
     await flush();
     click(screen.querySelector(".sb-screen-devices__change-role"));
     await flush();
@@ -1509,7 +1686,7 @@ describe("Devices empty, error and stale states (UI-34)", () => {
     const screen = mounted.screen;
 
     // Change role: begin() while set_device_role is in flight, then reject.
-    press(screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")[2], "Enter");
+    press(screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")[3], "Enter");
     await flush();
     click(screen.querySelector(".sb-screen-devices__change-role"));
     await flush();

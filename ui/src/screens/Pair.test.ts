@@ -24,8 +24,11 @@ import {
   PAIR_ACTIONS,
   PAIR_SCAN_TIMEOUT_MS,
   ScreenPair,
+  connectingLabel,
   deviceKindLabel,
-  pairingLabel
+  pairingLabel,
+  tileState,
+  tileStatusLabel
 } from "./Pair";
 import * as Pair from "./Pair";
 import type { RouteName, ScreenContext } from "./screen";
@@ -217,9 +220,13 @@ function confirmCancel(screen: ScreenPair): HTMLElement {
 }
 
 const TRAINER = "ble:aa:bb:cc:dd:ee:ff";
-const TICKR = "ble:11:22:33:44:55:66";
-const POWER = "ble:22:33:44:55:66:77";
+const TICKR = "ble:66:77:88:99:aa:bb";
+// The same id the `devices_state` fixture uses for Assioma Duo, so the
+// default `pair_device` answer carries the paired row (HR-Tracker, ISSUE-236).
+const POWER = "ble:11:22:33:44:55:66";
 const SPEED = "ble:33:44:55:66:77:88";
+/** The remembered-but-asleep Garmin strap of the default scan fixture. */
+const STRAP = "ble:44:55:66:77:88:99";
 
 afterEach(() => {
   Pair.unmount();
@@ -241,7 +248,22 @@ describe("pair helpers", () => {
       `${t("screens.pair.pairing")} Assioma Duo`
     );
     expect(pairingLabel(scanDto().devices, "ble:gone")).toBe(t("screens.pair.pairing"));
+    expect(connectingLabel(scanDto().devices, STRAP)).toBe(
+      `${t("screens.pair.connecting")} HRM-Pro Plus:123456`
+    );
+    expect(connectingLabel(scanDto().devices, "ble:gone")).toBe(t("screens.pair.connecting"));
     expect(PAIR_SCAN_TIMEOUT_MS).toBe(12000);
+  });
+
+  it("derives the trailing state word of a discovered tile (ISSUE-236)", () => {
+    const [trainer, ready, asleep, power] = scanDto().devices;
+    expect(tileState(trainer!)).toBe("pair");
+    expect(tileStatusLabel(trainer!)).toBe(t("screens.pair.pair"));
+    expect(tileState(ready!)).toBe("paired");
+    expect(tileStatusLabel(ready!)).toBe(t("screens.pair.paired"));
+    expect(tileState(asleep!)).toBe("connect");
+    expect(tileStatusLabel(asleep!)).toBe(t("screens.pair.connect"));
+    expect(tileState(power!)).toBe("pair");
   });
 });
 
@@ -255,7 +277,7 @@ describe("pair screen capability state and scan", () => {
     expect(headers).toEqual([]);
     expect(screen.phase).toBe("nearby");
     expect(screen.capabilities?.ble).toBe(true);
-    expect(screen.devices).toHaveLength(4);
+    expect(screen.devices).toHaveLength(5);
     expect(screen.getAttribute("data-route")).toBe("pair");
     expect(screen.getAttribute("data-layout")).toBe("compact");
     expect(screen.querySelector("sb-screen-header-phone h1")?.textContent).toBe(
@@ -279,12 +301,21 @@ describe("pair screen capability state and scan", () => {
     expect(rows.map((row) => row.getAttribute("data-kind"))).toEqual([
       "trainer",
       "heartRate",
+      "heartRate",
       "cyclingPower",
       "speedCadence"
     ]);
     expect(rows.map((row) => row.getAttribute("data-paired"))).toEqual([
       "false",
       "true",
+      "true",
+      "false",
+      "false"
+    ]);
+    expect(rows.map((row) => row.getAttribute("data-ready"))).toEqual([
+      "false",
+      "true",
+      "false",
       "false",
       "false"
     ]);
@@ -294,15 +325,22 @@ describe("pair screen capability state and scan", () => {
     expect(metas).toEqual([
       t("screens.pair.kind.trainer"),
       t("screens.pair.kind.heartRate"),
+      t("screens.pair.kind.heartRate"),
       t("screens.pair.kind.cyclingPower"),
       t("screens.pair.kind.speedCadence")
     ]);
-    // An already-paired device reads `Paired` and is not a button; the others
-    // carry the `Pair` link and are the tile button.
+    // An already-paired device that is connected right now reads `Paired` and
+    // is not a button; the others carry the `Pair` link and are the tile
+    // button; a remembered-but-off strap reads `Connect` (HR-Tracker).
     const pairedTile = tile(screen, TICKR).querySelector("sb-list-tile");
     expect(pairedTile?.getAttribute("role")).toBeNull();
     expect(pairedTile?.querySelector(".sb-list-tile__status")?.textContent).toBe(
       t("screens.pair.paired")
+    );
+    const connectTile = tile(screen, STRAP).querySelector("sb-list-tile");
+    expect(connectTile?.getAttribute("role")).toBe("button");
+    expect(connectTile?.querySelector(".sb-list-tile__status")?.textContent).toBe(
+      t("screens.pair.connect")
     );
     const openTile = tile(screen, TRAINER).querySelector("sb-list-tile");
     expect(openTile?.getAttribute("role")).toBe("button");
@@ -327,7 +365,7 @@ describe("pair screen capability state and scan", () => {
     // A render with the same device list reuses the rows (signature guard).
     screen.wide = false;
     await flush();
-    expect(screen.querySelectorAll(".sb-screen-pair__device")).toHaveLength(4);
+    expect(screen.querySelectorAll(".sb-screen-pair__device")).toHaveLength(5);
   });
 
   it("renders the scanning state with the progress line and tip card before the answer", async () => {
@@ -376,7 +414,7 @@ describe("pair screen capability state and scan", () => {
     expect(screen.phase).toBe("nearby");
     expect(progress?.hasAttribute("hidden")).toBe(true);
     expect(hint?.hasAttribute("hidden")).toBe(true);
-    expect(screen.querySelectorAll(".sb-screen-pair__device")).toHaveLength(4);
+    expect(screen.querySelectorAll(".sb-screen-pair__device")).toHaveLength(5);
     expect(primaryButton(screen).textContent).toBe(t("screens.pair.scanAgain"));
     expect(primaryButton(screen).disabled).toBe(false);
   });
@@ -544,7 +582,7 @@ describe("pair screen capability state and scan", () => {
     expect(calls.filter((call) => call.command === "scan_devices")).toHaveLength(2);
     expect(calls[2]?.args).toEqual({ timeoutMs: PAIR_SCAN_TIMEOUT_MS });
     expect(screen.phase).toBe("nearby");
-    expect(screen.querySelectorAll(".sb-screen-pair__device")).toHaveLength(4);
+    expect(screen.querySelectorAll(".sb-screen-pair__device")).toHaveLength(5);
   });
 
   it("stops a rescan through stop_scan and renders the partial list the scan answers", async () => {
@@ -807,7 +845,7 @@ describe("pair screen nearby list and pairing", () => {
     expect(row?.querySelector(".sb-device-row__state")?.textContent).toBe("Ready");
   });
 
-  it("falls back to the nearby list marked Paired when the pair answer carries no row", async () => {
+  it("falls back to the nearby list marked paired but not connected when the pair answer carries no row", async () => {
     const mounted = await mountReady((command) =>
       command === "pair_device" ? Promise.resolve({}) : undefined
     );
@@ -818,12 +856,143 @@ describe("pair screen nearby list and pairing", () => {
     expect(screen.connectedDevice).toBeNull();
     expect(screen.querySelector(".sb-screen-pair__connected")?.hasAttribute("hidden")).toBe(true);
     expect(tile(screen, SPEED).getAttribute("data-paired")).toBe("true");
+    // No row proved the link: the tile stays actionable as `Connect`, never a
+    // false `Paired` (HR-Tracker, ISSUE-236).
+    expect(tile(screen, SPEED).getAttribute("data-ready")).toBe("false");
     expect(
       tile(screen, SPEED)
         .querySelector("sb-list-tile")
         ?.querySelector(".sb-list-tile__status")
         ?.textContent
+    ).toBe(t("screens.pair.connect"));
+  });
+
+  it("connects a remembered, asleep strap directly with the Connecting caption (ISSUE-236)", async () => {
+    const pending = deferred<DevicesDto>();
+    const { calls, transport } = transportWith((command) =>
+      command === "pair_device" ? pending.promise : undefined
+    );
+    setTransport(transport);
+    const { screen, own } = mountScreen();
+    await flush();
+    expect(screen.phase).toBe("nearby");
+    expect(tile(screen, STRAP).getAttribute("data-paired")).toBe("true");
+    expect(tile(screen, STRAP).getAttribute("data-ready")).toBe("false");
+
+    clickTile(screen, STRAP);
+    await flush();
+    // No confirm sheet: the remembered strap reconnects on its own id.
+    expect(sheet(screen)).toBeNull();
+    expect(screen.confirmDevice).toBeNull();
+    const pairCalls = calls.filter((call) => call.command === "pair_device");
+    expect(pairCalls).toHaveLength(1);
+    expect(pairCalls[0]?.args).toEqual({ deviceId: STRAP });
+    const progress = screen.querySelector<HTMLElement>(".sb-screen-pair__progress");
+    expect(progress?.hasAttribute("hidden")).toBe(false);
+    expect(progress?.getAttribute("data-mode")).toBe("connecting");
+    expect(screen.querySelector(".sb-screen-pair__progress-label")?.textContent).toBe(
+      `${t("screens.pair.connecting")} HRM-Pro Plus:123456`
+    );
+
+    pending.resolve(pairedAnswer(STRAP, "HRM-Pro Plus:123456", "heartRate", "heartRate"));
+    await flush();
+    expect(screen.phase).toBe("paired");
+    const row = screen.querySelector(".sb-screen-pair__connected-row");
+    expect(row?.getAttribute("data-device-id")).toBe(STRAP);
+    expect(row?.getAttribute("data-ready")).toBe("true");
+    expect(row?.querySelector(".sb-device-row__name")?.textContent).toBe("HRM-Pro Plus:123456");
+    expect(row?.querySelector(".sb-device-row__state")?.textContent).toBe("Ready");
+    // The rail refreshes in place and the tile is now the inert `Paired`.
+    expect(own.some((detail) => detail.name === "devicesChanged")).toBe(true);
+    expect(tile(screen, STRAP).getAttribute("data-ready")).toBe("true");
+    expect(
+      tile(screen, STRAP).querySelector(".sb-list-tile__status")?.textContent
     ).toBe(t("screens.pair.paired"));
+  });
+
+  it("titles a rejected connect Connection failed and hints the strap's open connection type", async () => {
+    const mounted = await mountReady((command) =>
+      command === "pair_device"
+        ? Promise.reject(new Error("GATT 0x2A37 refused"))
+        : undefined
+    );
+    const { screen } = mounted;
+    clickTile(screen, STRAP);
+    await flush();
+    expect(screen.phase).toBe("failed");
+    const failed = screen.querySelector<HTMLElement>(".sb-screen-pair__failed");
+    expect(failed?.querySelector(".sb-empty-state__title")?.textContent).toBe(
+      t("screens.pair.failed.connect")
+    );
+    expect(failed?.querySelector(".sb-empty-state__body")?.textContent).toBe(
+      "GATT 0x2A37 refused"
+    );
+    const note = screen.querySelector<HTMLElement>(".sb-screen-pair__note");
+    expect(note?.hasAttribute("hidden")).toBe(false);
+    expect(note?.textContent).toBe(t("screens.pair.failed.strapSecure"));
+    // Scan again recovers.
+    click(primaryButton(screen));
+    await flush();
+    expect(screen.phase).toBe("nearby");
+  });
+
+  it("shows the secure hint under a failed pair of a chest strap only", async () => {
+    const scan = scanDto();
+    const tickr = scan.devices.find((device) => device.id === TICKR);
+    if (tickr === undefined) throw new Error("scan fixture is missing the TICKR");
+    tickr.paired = false;
+    tickr.ready = false;
+    const mounted = await mountReady((command) => {
+      if (command === "scan_devices") return Promise.resolve(scan);
+      if (command === "pair_device") return Promise.reject(new Error("pair refused"));
+      return undefined;
+    });
+    const { screen } = mounted;
+    clickTile(screen, TICKR);
+    await flush();
+    expect(screen.phase).toBe("failed");
+    expect(
+      screen.querySelector(".sb-screen-pair__failed .sb-empty-state__title")?.textContent
+    ).toBe(t("screens.pair.failed.pair"));
+    expect(screen.querySelector(".sb-screen-pair__note")?.textContent).toBe(
+      t("screens.pair.failed.strapSecure")
+    );
+
+    // A rejected pair of a power meter carries no strap hint.
+    click(primaryButton(screen));
+    await flush();
+    expect(screen.phase).toBe("nearby");
+    clickTile(screen, POWER);
+    await flush();
+    expect(screen.phase).toBe("failed");
+    expect(
+      screen.querySelector(".sb-screen-pair__failed .sb-empty-state__title")?.textContent
+    ).toBe(t("screens.pair.failed.pair"));
+    expect(
+      screen.querySelector<HTMLElement>(".sb-screen-pair__note")?.hasAttribute("hidden")
+    ).toBe(true);
+  });
+
+  it("keeps the tip card in the nothing state and hides the trainer note for a strap-only list", async () => {
+    const empty = await mountReady((command) =>
+      command === "scan_devices" ? Promise.resolve({ devices: [] }) : undefined
+    );
+    expect(empty.screen.phase).toBe("nothing");
+    const hint = empty.screen.querySelector<HTMLElement>(".sb-screen-pair__hint");
+    expect(hint?.hasAttribute("hidden")).toBe(false);
+    expect(hint?.textContent).toContain(t("screens.pair.hint.label"));
+    expect(hint?.textContent).toContain(t("screens.pair.hint.body"));
+    expect(t("screens.pair.hint.body")).toContain("wet the electrodes");
+
+    // A strap-only nearby list carries no trainer note.
+    const straps = scanDto().devices.filter((device) => device.kind === "heartRate");
+    const second = await mountReady((command) =>
+      command === "scan_devices" ? Promise.resolve({ devices: straps }) : undefined
+    );
+    expect(second.screen.phase).toBe("nearby");
+    expect(
+      second.screen.querySelector<HTMLElement>(".sb-screen-pair__note")?.hasAttribute("hidden")
+    ).toBe(true);
   });
 
   it("shows a not-ready connected device row with its state word", async () => {
@@ -1004,7 +1173,7 @@ describe("pair screen wide composition and module", () => {
     const wideScan = screen.querySelector<HTMLElement>(".sb-screen-pair__wide-scan");
     expect(wideScan?.textContent).toBe(t("screens.pair.scanAgain"));
     expect(wideScan?.getAttribute("role")).toBe("button");
-    expect(screen.querySelectorAll(".sb-screen-pair__device")).toHaveLength(4);
+    expect(screen.querySelectorAll(".sb-screen-pair__device")).toHaveLength(5);
 
     // The confirm sheet opens over the wide body and closes again.
     clickTile(screen, TRAINER);

@@ -95,6 +95,7 @@ export type {
   RideGraphDto,
   SaveSettingsDto,
   ScanResultDto,
+  SensorFactsDto,
   SessionStateDto,
   SignalDto,
   SummaryDto,
