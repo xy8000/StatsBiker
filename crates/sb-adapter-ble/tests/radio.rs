@@ -225,6 +225,39 @@ fn a_pre_cancelled_scan_answers_at_once() {
     assert!(asked.elapsed() < Duration::from_secs(1));
 }
 
+/// ISSUE-247 — the scan handle waits out the window without the port borrow
+/// and answers the devices seen so far when cancelled; a handle whose worker
+/// is gone answers `Unavailable` instead of waiting out the call timeout.
+#[test]
+fn the_scan_handle_waits_out_the_window_without_holding_the_port() {
+    let fake = FakeRadio::trainer();
+    let port = BleTrainer::with_radio(Box::new(fake));
+    let handle = port
+        .scan_handle()
+        .expect("the BLE adapter scans out of band");
+    let cancel = ScanCancel::new();
+    let setter = cancel.clone();
+    let waiter = std::thread::spawn(move || handle.wait(Duration::from_secs(10), cancel));
+    std::thread::sleep(Duration::from_millis(120));
+    let asked = std::time::Instant::now();
+    setter.cancel();
+    let found = waiter
+        .join()
+        .expect("the scan thread finishes")
+        .expect("a cancelled scan answers its list");
+    assert_eq!(found.len(), 1);
+    assert!(asked.elapsed() < Duration::from_secs(2));
+
+    let handle = port
+        .scan_handle()
+        .expect("the handle exists while the worker lives");
+    drop(port);
+    let error = handle
+        .wait(Duration::from_secs(1), ScanCancel::new())
+        .expect_err("the worker is gone");
+    assert!(matches!(error, PortError::Unavailable(_)));
+}
+
 /// HR-Tracker #236 — the Garmin chest-strap profile: discovered with kind
 /// `heartRate` and its advertised `HRM-…` name, paired without any FTMS
 /// control write, linked while connected, streaming HR as `Metric::HeartRate`,

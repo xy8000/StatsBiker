@@ -104,10 +104,39 @@ pub struct Shell {
     published: Arc<Mutex<SessionStateDto>>,
     tick: Arc<TickControl>,
     /// The cancel handle of the manual scan in flight (ISSUE-235). It lives
-    /// outside `ShellInner` on purpose: `scan_devices` holds the inner lock for
-    /// the whole window, and `stop_scan` must reach the waiting scan without
-    /// that lock.
+    /// outside `ShellInner` on purpose: `scan_devices` drops the inner lock
+    /// for the whole window (ISSUE-247), and `stop_scan` must reach the
+    /// waiting scan without that lock.
     scan_cancel: ScanCancel,
+    /// At most one manual scan window at a time (ISSUE-247): a second
+    /// `scan_devices` would reset the one cancel handle and queue behind the
+    /// first on the worker, so it answers a retryable error instead.
+    scan_slot: Arc<ScanSlot>,
+}
+
+/// One-bit gate for the manual scan window (ISSUE-247).
+struct ScanSlot(AtomicBool);
+
+impl ScanSlot {
+    fn new() -> Self {
+        Self(AtomicBool::new(false))
+    }
+
+    fn acquire(self: &Arc<Self>) -> Option<ScanClaim> {
+        self.0
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .ok()
+            .map(|_| ScanClaim(Arc::clone(self)))
+    }
+}
+
+/// Frees the scan slot when the window ends — on every return path.
+struct ScanClaim(Arc<ScanSlot>);
+
+impl Drop for ScanClaim {
+    fn drop(&mut self) {
+        self.0.0.store(false, Ordering::SeqCst);
+    }
 }
 
 /// The handle of the running tick thread plus its stop/wake pair.
@@ -539,6 +568,7 @@ impl Shell {
             published: Arc::new(Mutex::new(initial)),
             tick: Arc::new(TickControl::new(tick_period)),
             scan_cancel: ScanCancel::new(),
+            scan_slot: Arc::new(ScanSlot::new()),
         })
     }
 
@@ -1122,27 +1152,45 @@ impl Shell {
     /// cancellable through [`Shell::stop_scan`] (ISSUE-235): a stopped scan
     /// answers the devices seen so far.
     pub fn scan_devices(&self, timeout_ms: u64) -> Result<ScanResultDto, ErrorDto> {
+        let Some(_claim) = self.scan_slot.acquire() else {
+            return Err(ErrorDto {
+                message: "a device scan is already running".to_owned(),
+                retryable: true,
+            });
+        };
         // A fresh window starts uncancelled; the handle is cloned so
         // `stop_scan` can reach this call without the shell lock.
         self.scan_cancel.reset();
         let cancel = self.scan_cancel.clone();
+        let timeout = Duration::from_millis(timeout_ms);
+        let handle = self.lock().runtime.trainer.scan_handle();
+        let found = match handle {
+            // The radio waits the window out through its handle with no lock
+            // held, so every other command answers meanwhile (ISSUE-247).
+            Some(handle) => handle.wait(timeout, cancel).map_err(port_error)?,
+            // No out-of-band handle (simulator, at-once doubles): the adapter
+            // answers at once, so the window stays under the lock.
+            None => {
+                let mut inner = self.lock();
+                let ShellInner { runtime, .. } = &mut *inner;
+                runtime
+                    .trainer
+                    .scan_cancellable(timeout, cancel)
+                    .map_err(port_error)?
+            }
+        };
         let mut inner = self.lock();
         let ShellInner { runtime, host, .. } = &mut *inner;
         let found = host
-            .scan_devices_cancellable(
-                runtime.trainer.as_mut(),
-                &mut runtime.log,
-                Duration::from_millis(timeout_ms),
-                cancel,
-            )
+            .apply_scan_result(&mut runtime.log, found)
             .map_err(|error| to_error(&error))?;
         Ok(scan_result_dto(&found))
     }
 
     /// `stop_scan` (ISSUE-235): end the manual scan that is running right now.
-    /// Never takes the shell lock — `scan_devices` holds it for the whole
-    /// window — and sends nothing when no scan is in flight (the next
-    /// `scan_devices` resets the handle first).
+    /// Never takes the shell lock — the scan waits outside it (ISSUE-247) —
+    /// and sends nothing when no scan is in flight (the next `scan_devices`
+    /// resets the handle first).
     pub fn stop_scan(&self) {
         self.scan_cancel.cancel();
     }
@@ -1155,6 +1203,9 @@ impl Shell {
     /// priorities, resolved sources and the probe answer) and republishes the
     /// session snapshot so a running ride's poll sees the new device.
     pub fn pair_device(&self, device_id: &str) -> Result<DevicesDto, ErrorDto> {
+        // A running scan holds the BLE worker ahead of this command
+        // (ISSUE-247): cancel it first; the scan answers what it saw so far.
+        self.scan_cancel.cancel();
         let mut inner = self.lock();
         let entry = {
             let ShellInner { runtime, host, .. } = &mut *inner;
@@ -1230,6 +1281,9 @@ impl Shell {
     /// shell's paired trainer too; a running ride keeps its id and its record.
     /// An unknown id is a non-retryable `ErrorDto` and changes nothing.
     pub fn forget_device(&self, device_id: &str) -> Result<DevicesDto, ErrorDto> {
+        // A running scan holds the BLE worker ahead of this command
+        // (ISSUE-247): cancel it first; the scan answers what it saw so far.
+        self.scan_cancel.cancel();
         let mut inner = self.lock();
         let id = DeviceId::new(device_id);
         {
@@ -1270,6 +1324,9 @@ impl Shell {
     /// ride runs — republishes the session snapshot so the poll sees the new
     /// device. A sensor is never a control source: no setpoint is written.
     pub fn connect_device(&self, device_id: &str) -> Result<Vec<DeviceLineDto>, ErrorDto> {
+        // A running scan holds the BLE worker ahead of this command
+        // (ISSUE-247): cancel it first; the scan answers what it saw so far.
+        self.scan_cancel.cancel();
         let mut inner = self.lock();
         let (lines, snapshot, entry) = {
             let ShellInner { runtime, host, .. } = &mut *inner;
@@ -1316,6 +1373,9 @@ impl Shell {
             })?),
             None => None,
         };
+        // A running scan holds the BLE worker ahead of the start (ISSUE-247):
+        // cancel it first; the scan answers what it saw so far.
+        self.scan_cancel.cancel();
         let mut inner = self.lock();
         let snapshot = {
             let ShellInner {
@@ -1430,6 +1490,9 @@ impl Shell {
     /// mode memory is what a workout started in: a free ride neither reads nor
     /// writes it, and a workout started afterwards gets a new ride id.
     pub fn start_free_ride(&self) -> Result<SessionStateDto, ErrorDto> {
+        // A running scan holds the BLE worker ahead of the start (ISSUE-247):
+        // cancel it first; the scan answers what it saw so far.
+        self.scan_cancel.cancel();
         let mut inner = self.lock();
         let snapshot = {
             let ShellInner {
