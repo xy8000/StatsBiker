@@ -8,6 +8,18 @@ footer also name.
 
 <!-- Entries are prepended below this line by the release workflow. -->
 
+## v0.1.13 — 2026-12-21
+
+### Fixes
+
+- **graph**: one chart token source, continuous/stale traces, plan clock, playhead markers (`f45fbbf`)
+- **shell**: page gutter for every page, Workouts Choose footer, Ready-to-ride GO footer (`ad623b9`)
+- **pair**: scan spinner in the source row, async pairing with busy tile/sheet, always-on Connected (`46e5a92`)
+
+### Tests
+
+- **graph**: freeze the e2e clock before Next so a poll cannot revert it (`19548bd`)
+- **pair**: cover the new busy/connected branches, delayed-pair fixture and two-hop sheet spinner sync (`5c63006`)
 ## v0.1.12 — 2026-12-21
 
 ### Fixes
