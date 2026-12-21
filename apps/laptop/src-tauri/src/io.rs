@@ -598,3 +598,100 @@ fn poll_into(access: &TrainerAccess, cache: &PollCache, max: usize, collapse: bo
     });
     polled
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sb_domain::{Metric, Millis, ResistancePercent, SourceId, Watt};
+
+    fn sample(power_w: u16) -> SampleTick {
+        SampleTick {
+            source: SourceId::new(DeviceId::new("fake-kickr"), Metric::Power),
+            at: Millis::ZERO,
+            power: Some(Watt::new(power_w).expect("valid watts")),
+            cadence_rpm: Some(90),
+            heart_rate_bpm: None,
+            speed_kmh: None,
+        }
+    }
+
+    #[test]
+    fn the_poll_cache_keeps_the_newest_reading_per_source_and_surfaces_errors() {
+        let cache = PollCache::new();
+        assert!(cache.take().expect("empty cache reads").is_none());
+        cache.push(sample(100));
+        cache.push(sample(120));
+        let taken = cache
+            .take()
+            .expect("the newest reading reads")
+            .expect("one reading is queued");
+        assert_eq!(taken.power.map(|w| w.value()), Some(120));
+        assert!(cache.take().expect("the cache drained").is_none());
+
+        cache.push_backlog(sample(140));
+        cache.push_backlog(sample(160));
+        let first = cache.take().expect("backlog reads").expect("queued");
+        let second = cache.take().expect("backlog reads").expect("queued");
+        assert_eq!(first.power.map(|w| w.value()), Some(140));
+        assert_eq!(second.power.map(|w| w.value()), Some(160));
+
+        let linked = vec![DeviceId::new("fake-kickr")];
+        cache.set_reads(DeviceState::Ready, linked.clone());
+        assert_eq!(cache.state(), DeviceState::Ready);
+        assert_eq!(cache.linked(), linked);
+
+        cache.set_error(PortError::Timeout(2_000));
+        assert!(cache.take().is_err(), "a pending poll error surfaces");
+        assert!(cache.take().expect("the error is consumed").is_none());
+    }
+
+    #[test]
+    fn the_lane_trainer_refuses_blocking_io_and_reads_the_cache() {
+        let cache = Arc::new(PollCache::new());
+        cache.set_reads(DeviceState::Ready, vec![DeviceId::new("fake-kickr")]);
+        cache.push(sample(150));
+        let mut trainer = LaneTrainer::new(Arc::clone(&cache));
+        let id = DeviceId::new("fake-kickr");
+        let watts = Watt::new(200).expect("valid watts");
+        let resistance = ResistancePercent::new(50).expect("valid resistance");
+
+        assert!(trainer.scan(Duration::ZERO).is_err());
+        assert!(trainer.connect(&id).is_err());
+        assert!(trainer.request_control().is_err());
+        assert!(trainer.set_target(watts).is_err());
+        assert!(trainer.release().is_err());
+        assert!(trainer.set_resistance(resistance).is_err());
+        assert!(trainer.disconnect().is_err());
+        assert_eq!(trainer.state(), DeviceState::Ready);
+        assert_eq!(trainer.linked_devices(), vec![id]);
+        let reading = trainer
+            .poll_sample(Duration::ZERO)
+            .expect("cache read")
+            .expect("one reading");
+        assert_eq!(reading.power.map(|w| w.value()), Some(150));
+    }
+
+    #[test]
+    fn the_detached_trainer_reports_the_io_layer_as_the_owner() {
+        let mut trainer = DetachedTrainer;
+        let id = DeviceId::new("fake-kickr");
+        let watts = Watt::new(200).expect("valid watts");
+        let resistance = ResistancePercent::new(50).expect("valid resistance");
+
+        assert!(trainer.scan(Duration::ZERO).is_err());
+        assert!(trainer.connect(&id).is_err());
+        assert!(trainer.request_control().is_err());
+        assert!(trainer.set_target(watts).is_err());
+        assert!(trainer.release().is_err());
+        assert!(trainer.set_resistance(resistance).is_err());
+        assert!(trainer.disconnect().is_err());
+        assert_eq!(trainer.state(), DeviceState::Closed);
+        assert!(trainer.linked_devices().is_empty());
+        assert!(
+            trainer
+                .poll_sample(Duration::ZERO)
+                .expect("detached poll is empty")
+                .is_none()
+        );
+    }
+}
