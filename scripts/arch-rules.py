@@ -136,7 +136,10 @@ DEV_EXTERNAL_ALLOW = {"thiserror", "serde", "serde_json", "tempfile"}
 # and CRC-checked inside `tests/history_export.rs`).
 DEV_EXTERNAL_CRATE_ALLOW = {
     "sb-adapter-export": {"fitparser"},
-    "sb-shell-laptop": {"rustyfit"},
+    # `rusqlite` lets the #282 slow-start test hold a real SQLite write lock
+    # from a second connection (the store adapter already uses it); never
+    # linked into the product.
+    "sb-shell-laptop": {"rustyfit", "rusqlite"},
 }
 
 

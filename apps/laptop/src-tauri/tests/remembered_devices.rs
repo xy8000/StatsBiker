@@ -108,6 +108,11 @@ fn after_wire_and_start_the_remembered_device_is_ready_before_the_first_tap() {
     // `from_runtime` is the app start. No `pair_trainer`/scan is called.
     let runtime = wire(&dir.0).expect("the composition root wires");
     let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell starts");
+    shell.start_remembered_devices();
+    assert!(
+        shell.wait_io_idle(Duration::from_secs(5)),
+        "the start reconnect completed"
+    );
 
     let home = shell.home_state().expect("home reads");
     assert_eq!(home.devices.len(), 1, "the remembered trainer is listed");
@@ -185,6 +190,11 @@ fn remembered_devices_and_their_role_assignment_come_back_across_a_restart() {
     let trainer = SimTrainer::new().with_sensor("sim-csc", csc_sensor());
     let runtime = runtime_with(&dir, clock, trainer);
     let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell restarts");
+    shell.start_remembered_devices();
+    assert!(
+        shell.wait_io_idle(Duration::from_secs(5)),
+        "the start reconnect completed"
+    );
 
     let home = shell.home_state().expect("home reads");
     assert_eq!(home.devices.len(), 2, "both remembered devices reconnected");
@@ -239,6 +249,11 @@ fn a_missing_remembered_device_is_named_and_costs_one_more_step() {
             SimTrainer::new().with_sensor("sim-hr", SimSensorKind::HeartRate { bpm: 142 });
         let runtime = runtime_with(&dir, Arc::clone(&clock), trainer);
         let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
+        shell.start_remembered_devices();
+        assert!(
+            shell.wait_io_idle(Duration::from_secs(5)),
+            "the start reconnect completed"
+        );
         shell.pair_trainer(50).expect("the trainer pairs");
         let lines = shell.connect_device("sim-hr").expect("the strap connects");
         assert_eq!(lines[1].role, "heartRate");
@@ -248,6 +263,11 @@ fn a_missing_remembered_device_is_named_and_costs_one_more_step() {
     // Second run: the simulator has the trainer but the strap is gone.
     let runtime = runtime_with(&dir, clock, SimTrainer::new());
     let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell restarts");
+    shell.start_remembered_devices();
+    assert!(
+        shell.wait_io_idle(Duration::from_secs(5)),
+        "the start reconnect completed"
+    );
 
     let home = shell.home_state().expect("home reads");
     assert_eq!(home.devices.len(), 2, "the missing device is still listed");

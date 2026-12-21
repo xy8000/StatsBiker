@@ -29,6 +29,28 @@ use crate::error::AppError;
 /// setpoint is written.
 pub const NO_DEVICE_REASON: &str = "no device connected";
 
+/// A Bluetooth contention observation on one device (#286): the adapter saw
+/// an OS refusal (busy/permission/authentication) or a device that worked
+/// before failed to connect repeatedly. A suspicion, never a proven claim —
+/// the UI says another program **may** be using it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BleContention {
+    /// The adapter returned an OS busy/permission/authentication refusal.
+    Busy,
+    /// Repeated connect failures of a device that paired and worked before.
+    NoAnswer,
+}
+
+impl BleContention {
+    /// The wire word the UI maps to its catalogue copy.
+    pub fn word(self) -> &'static str {
+        match self {
+            BleContention::Busy => "busy",
+            BleContention::NoAnswer => "noAnswer",
+        }
+    }
+}
+
 /// One device the app knows (DEV-05): its state, the role it holds (DEV-04)
 /// and the capabilities — the metrics it supplies — as the device reported
 /// them at connect (DEV-01, PLT-12).
@@ -51,6 +73,9 @@ pub struct DeviceEntry {
     /// without a reading until a scan reports one. The entry carries the
     /// reading only; the signal word comes from `sb_domain::signal_word`.
     pub rssi: Option<i8>,
+    /// A Bluetooth contention observation for this device (#286), cleared on
+    /// the next successful connect.
+    pub contention: Option<BleContention>,
 }
 
 impl DeviceEntry {
@@ -423,8 +448,17 @@ impl DeviceRegistry {
             capabilities: Capabilities::default(),
             kind,
             rssi,
+            contention: None,
         });
         self.entries.last().expect("just pushed")
+    }
+
+    /// Record (or clear) the Bluetooth contention observation of one device
+    /// (#286). Unknown ids are ignored: only listed devices carry the note.
+    pub fn set_contention(&mut self, id: &DeviceId, contention: Option<BleContention>) {
+        if let Some(entry) = self.entries.iter_mut().find(|entry| &entry.id == id) {
+            entry.contention = contention;
+        }
     }
 
     /// Move `id` to `to` through the domain's single DEV-05 state machine and

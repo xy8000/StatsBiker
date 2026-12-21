@@ -192,9 +192,19 @@ fn runtime_sim(
     }
 }
 
+fn wait_start_reconnect(shell: &Shell) {
+    shell.start_remembered_devices();
+    assert!(
+        shell.wait_io_idle(Duration::from_secs(5)),
+        "the background start reconnect completed"
+    );
+}
+
 fn sim_shell(dir: &DataDir, clock: &Arc<ManualClock>, trainer: SimTrainer) -> Shell {
     let runtime = runtime_sim(dir, clock, Box::new(trainer));
-    Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens")
+    let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
+    wait_start_reconnect(&shell);
+    shell
 }
 
 fn remember(dir: &DataDir, entries: &[(&str, &str, DeviceRole)]) {
@@ -288,6 +298,7 @@ fn remembered_devices_are_ready_before_the_first_tap_and_three_taps_reach_the_ri
     let (port, scans, connects, control_requests) = SharedSim::new(Arc::clone(&sim));
     let runtime = runtime_sim(&dir, &clock, Box::new(port));
     let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell starts");
+    wait_start_reconnect(&shell);
 
     // The remembered devices reconnected at start: no scan ran, and the only
     // control request is the trainer's own reconnect.
@@ -566,6 +577,7 @@ fn a_read_only_trainer_records_the_ride_with_zero_setpoint_writes() {
         library: WorkoutLibrary::starter(),
     };
     let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
+    wait_start_reconnect(&shell);
 
     let dto = shell
         .pair_device("fake-kickr")
@@ -693,6 +705,7 @@ fn a_ride_with_reconnect_exports_both_log_formats_with_equal_entries() {
     let (port, _scans, _connects, _control_requests) = SharedSim::new(Arc::clone(&sim));
     let runtime = runtime_sim(&dir, &clock, Box::new(port));
     let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
+    wait_start_reconnect(&shell);
 
     shell
         .pair_device("sim-trainer")
@@ -887,6 +900,7 @@ fn the_garmin_strap_is_scanned_paired_and_streams_heart_rate_into_the_ride() {
     let (port, _scans, _connects, control_requests) = SharedSim::new(Arc::clone(&sim));
     let runtime = runtime_sim(&dir, &clock, Box::new(port));
     let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
+    wait_start_reconnect(&shell);
 
     let scan = shell.scan_devices(50).expect("the scan succeeds");
     let strap = scan
@@ -995,6 +1009,7 @@ fn a_remembered_sleeping_garmin_strap_reads_lost_and_scan_connect_reconnects_it(
     let (port, _scans, connects, _control_requests) = SharedSim::new(Arc::clone(&sim));
     let runtime = runtime_sim(&dir, &clock, Box::new(port));
     let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
+    wait_start_reconnect(&shell);
 
     assert_eq!(
         connects.load(Ordering::Relaxed),
@@ -1138,6 +1153,7 @@ fn a_strap_link_loss_reads_lost_on_the_next_ride_tick_and_devices_read() {
     let (port, _scans, _connects, _control_requests) = SharedSim::new(Arc::clone(&sim));
     let runtime = runtime_sim(&dir, &clock, Box::new(port));
     let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
+    wait_start_reconnect(&shell);
 
     shell.pair_device("sim-trainer").expect("the trainer pairs");
     shell

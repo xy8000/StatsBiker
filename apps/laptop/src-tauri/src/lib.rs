@@ -16,6 +16,7 @@
 pub mod clock;
 pub mod io;
 pub mod service;
+pub mod startup;
 pub mod wire;
 
 /// The UI contract this runtime exposes. Re-exported so the shell's public

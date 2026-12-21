@@ -56,7 +56,7 @@ pub use connection_log_export::{
 pub use detail::{RideDetail, ride_detail};
 pub use device_pairing::DiscoveredDevice;
 pub use devices::{
-    DeviceEntry, DeviceRegistry, DeviceTransition, NO_DEVICE_REASON, ResolvedSources,
+    BleContention, DeviceEntry, DeviceRegistry, DeviceTransition, NO_DEVICE_REASON, ResolvedSources,
 };
 pub use devices_state::{DevicesState, MetricPriorityRow, ResolvedSourceRow};
 pub use duplicates::{duplicate_candidates, merge_rides};

@@ -100,6 +100,49 @@ use cases stay ordinary calls.
    the cause lands in the reserved notice box (same shape as a refused mode
    switch).
 
+9. **Start path, multiple instances and BLE contention (#281, #282, #286).**
+   * The window first: `setup` only manages a `Startup` (`startup.rs`).
+     `Startup::open_bounded(data_dir, STARTUP_BUDGET = 500 ms)` runs
+     `Shell::open` on a worker thread and answers `Ready(Shell)`,
+     `Opening(slot)` (still opening — a second instance holds the store
+     lock) or `Failed(ErrorDto)` with the readable reason. No `.expect` on
+     the start path: a failed start reaches the UI error screen. Every
+     command handler takes `startup.shell(STARTUP_WAIT = 2 500 ms)?` on its
+     `spawn_blocking` thread; a timeout is a retryable "the store is still
+     opening — another StatsBiker window may be using it".
+   * The start reconnect is not in `setup`: `Shell::open`/`from_runtime`
+     make no device call. Remembered devices are registered as `connecting`
+     (control first) and `Shell::start_remembered_devices()` queues them to
+     the `sb-device` lane; each connect/optional control request is recorded
+     through `SessionHost::complete_reconnect_remembered` on the session
+     lane. `go` does not wait for the radio: a `connecting` control trainer
+     is treated like a `lost` one (record-only until it is `ready`).
+   * Shutdown is bounded everywhere: `Drop for BleTrainer` sets a shutdown
+     flag, sends `Command::Shutdown` and waits `SHUTDOWN_GRACE = 500 ms` for
+     the worker's acknowledgement (the worker checks the flag in the
+     remembered-device lookup loop and before every command); a missed
+     grace detaches the thread. The I/O lanes, the poller, the tick timer
+     and the session lane use the same bounded `done`-signal pattern.
+   * Multiple instances are supported — **no single-instance plugin**.
+     Every SQLite connection sets `busy_timeout(3 s)` before its pragmas;
+     `journal_mode` is only set when it is not already `wal` (with a retry
+     on `SQLITE_BUSY`); each migration step takes `BEGIN IMMEDIATE`, reads
+     `PRAGMA user_version` inside the transaction, re-checks "newer than
+     supported" under the lock and applies/skips accordingly. One ride
+     belongs to one process: the store's sequence guard refuses a foreign
+     sample batch non-retryably, surfaced as "this ride is being recorded by
+     another StatsBiker window".
+   * BLE contention is an ordinary `lost`/`degraded` device plus an honest
+     note (#286): `PortError::Busy(&'static str)` is a classification made
+     at the adapter (`classify_contention`, never a raw OS string). A busy
+     refusal marks the device `busy` at once; three consecutive failures of
+     a device that paired and worked before mark it `noAnswer`; a successful
+     connect clears the note. `DeviceLineDto.contention` carries the word
+     (`busy` / `noAnswer`) to the Home, pre-ride and Devices device lines,
+     and the copy says another program **may** be using it — never that one
+     is. A busy refusal in a command answers the same sentence as a
+     retryable `ErrorDto` (the Pair failed state shows it).
+
 ## Consequences
 
 * `sb-shell-laptop` no longer has a lock that can be held across fsync or BLE;

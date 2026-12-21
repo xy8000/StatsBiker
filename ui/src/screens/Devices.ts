@@ -112,6 +112,7 @@ import {
   type ValueReadingDto
 } from "../ipc";
 import { SbElement } from "../lib/element";
+import { contentionLabel } from "../lib/contention";
 import { formatAge, formatMetricValue, formatPercent } from "../lib/format";
 import { DEVICES_CHANGED_ACTION, deviceKindLabel } from "./Pair";
 import { deviceStateLabel, deviceTone } from "./PreRideCheck";
@@ -1322,6 +1323,14 @@ export class ScreenDevices extends SbElement {
       off.className = "sb-screen-devices__connection-meta";
       off.textContent = t("screens.devices.ergDisabled");
       cell.append(off);
+    }
+    const note = contentionLabel(row.line.contention);
+    if (note !== "") {
+      const line = document.createElement("span");
+      line.className = "sb-screen-devices__connection-note";
+      line.setAttribute("data-contention", row.line.contention ?? "");
+      line.textContent = note;
+      cell.append(line);
     }
     return cell;
   }

@@ -35,6 +35,14 @@ pub enum PortError {
     #[error("unsupported: {0}")]
     Unsupported(&'static str),
 
+    /// The Bluetooth adapter or the device refused access because something
+    /// else holds it (#286): classified at the adapter from the OS error
+    /// (`adapter busy`, `device busy`, `access denied`, …) — never a raw OS
+    /// error string above the adapter. A contention *suspicion*, not proof:
+    /// the message it raises says another program **may** be using it.
+    #[error("bluetooth busy: {0}")]
+    Busy(&'static str),
+
     /// The local store could not complete the operation: a corrupt stored
     /// value, a schema version newer than this build knows, or a write
     /// refused by an invariant. Never turned into a silent default (PLT-09,
@@ -63,6 +71,13 @@ impl PortError {
             | PortError::ExportWrite(_) => true,
             _ => false,
         }
+    }
+
+    /// Whether the adapter classified this as Bluetooth contention (#286):
+    /// an OS busy/permission/authentication refusal while another program
+    /// may hold the adapter or the device.
+    pub fn is_contention(&self) -> bool {
+        matches!(self, PortError::Busy(_))
     }
 }
 

@@ -80,6 +80,7 @@ function device(overrides: Partial<DeviceLineDto>): DeviceLineDto {
     speed: false,
     missingCharacteristics: [],
     readOnlyReason: null,
+    contention: null,
     ready: true,
     ...overrides
   };
@@ -528,5 +529,31 @@ describe("home screen screen-module lifecycle", () => {
     expect(screen.querySelector(".sb-screen-home__planned .sb-list-tile__title")?.textContent).toBe(
       "Sweet Spot 3 × 10"
     );
+  });
+});
+
+describe("Home Bluetooth contention note (issue 286)", () => {
+  it("shows the honest note under the device line with a contention word", async () => {
+    const screen = await renderDto(
+      withDto({
+        devices: [
+          device({ id: "ble:kickr", name: "Kickr", state: "lost", ready: false, contention: "busy" }),
+          device({
+            id: "ble:hrm",
+            name: "HRM",
+            role: "heartRate",
+            state: "ready",
+            ready: true,
+            contention: null
+          })
+        ]
+      })
+    );
+    const lines = [...screen.querySelectorAll(".sb-screen-home__device")];
+    const note = lines[0]?.querySelector(".sb-screen-home__device-note");
+    expect(note?.textContent).toBe(t("common.bluetoothContention.busy"));
+    expect(note?.getAttribute("data-contention")).toBe("busy");
+    expect(note?.textContent).toContain("another program may be using this device");
+    expect(lines[1]?.querySelector(".sb-screen-home__device-note")).toBeNull();
   });
 });

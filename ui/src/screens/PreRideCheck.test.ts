@@ -57,6 +57,7 @@ function device(overrides: Partial<DeviceLineDto>): DeviceLineDto {
     speed: false,
     missingCharacteristics: [],
     readOnlyReason: null,
+    contention: null,
     ready: true,
     ...overrides
   };
@@ -1284,5 +1285,30 @@ describe("pre-ride check wide L02 composition (UI-19)", () => {
     expect(
       preRideSubtitle({ devices: [device({ ready: true }), device({ ready: true })] }, "erg")
     ).toBe("2 sensors ready · ERG");
+  });
+});
+
+describe("Pre-ride Bluetooth contention note (issue 286)", () => {
+  it("renders the honest note under a device row with a contention word", async () => {
+    const screen = await renderDto(
+      withDto({
+        devices: [
+          device({
+            id: "ble:kickr",
+            name: "Wahoo Kickr",
+            role: "control",
+            state: "lost",
+            ready: false,
+            contention: "noAnswer"
+          }),
+          device({ id: "ble:hrm", name: "Garmin HRM", role: "heartRate", contention: null })
+        ]
+      })
+    );
+    const lines = [...screen.querySelectorAll(".sb-screen-pre-ride-check__device")];
+    const note = lines[0]?.querySelector(".sb-screen-pre-ride-check__device-note");
+    expect(note?.textContent).toBe(t("common.bluetoothContention.noAnswer"));
+    expect(note?.getAttribute("data-contention")).toBe("noAnswer");
+    expect(lines[1]?.querySelector(".sb-screen-pre-ride-check__device-note")).toBeNull();
   });
 });

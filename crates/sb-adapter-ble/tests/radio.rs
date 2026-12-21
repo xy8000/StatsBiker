@@ -10,7 +10,9 @@ use sb_adapter_ble::{
     sensor,
 };
 use sb_domain::{DeviceId, DeviceState, Metric, SourceId, Watt};
-use sb_ports::{BodyLocation, PortError, SampleTick, ScanCancel, SensorFacts, TrainerPort};
+use sb_ports::{
+    BodyLocation, PortError, SampleTick, ScanCancel, ScanHandle, SensorFacts, TrainerPort,
+};
 
 fn watt(value: u16) -> Watt {
     Watt::new(value).expect("in-range watt")
@@ -636,4 +638,33 @@ fn request_control_and_a_feature_read_recover_after_the_cache_is_lost() {
     );
     assert!(capabilities.simulation);
     assert_eq!(port.state(), DeviceState::Ready);
+}
+
+/// #281/#282: a closed window must not hang on the BLE worker. With the
+/// worker busy in a long scan, `drop(BleTrainer)` waits at most the 500 ms
+/// grace and detaches the thread instead of joining a 30 s call.
+#[test]
+fn dropping_the_trainer_with_a_busy_worker_returns_within_the_grace() {
+    use std::time::Instant;
+
+    let fake = FakeRadio::trainer();
+    let port = BleTrainer::with_radio(Box::new(fake));
+    let handle = port.scan_handle().expect("the worker is alive");
+    let cancel = ScanCancel::new();
+    let cancel_for_thread = cancel.clone();
+    let scan = std::thread::spawn(move || handle.wait(Duration::from_secs(10), cancel_for_thread));
+    // Let the worker enter the long scan window.
+    std::thread::sleep(Duration::from_millis(150));
+
+    let started = Instant::now();
+    drop(port);
+    let elapsed = started.elapsed();
+    assert!(
+        elapsed < Duration::from_millis(800),
+        "drop must return within the 500 ms grace, took {elapsed:?}"
+    );
+
+    // Release the scan so the test leaves no blocked caller behind.
+    cancel.cancel();
+    let _ = scan.join().expect("the scan thread ends");
 }

@@ -72,7 +72,13 @@ fn runtime_with(
 
 fn sim_shell(dir: &DataDir, clock: Arc<ManualClock>, trainer: SimTrainer) -> Shell {
     let runtime = runtime_with(dir, clock, Box::new(trainer));
-    Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens")
+    let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
+    shell.start_remembered_devices();
+    assert!(
+        shell.wait_io_idle(Duration::from_secs(5)),
+        "the start reconnect completed"
+    );
+    shell
 }
 
 fn controllable() -> Capabilities {

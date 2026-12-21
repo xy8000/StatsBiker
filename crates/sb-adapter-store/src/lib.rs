@@ -58,6 +58,6 @@ mod ride;
 mod settings;
 mod templates;
 
-pub use db::{DATABASE_FILE_NAME, SqliteStore};
+pub use db::{BUSY_TIMEOUT, DATABASE_FILE_NAME, SqliteStore};
 pub use export::FullStoreExport;
 pub use templates::{STARTER_SEEDS, TEMPLATE_FORMAT_VERSION, TemplateFolder, WORKOUTS_DIR_NAME};

@@ -95,6 +95,7 @@ function line(overrides: Partial<DeviceLineDto> = {}): DeviceLineDto {
     speed: false,
     missingCharacteristics: [],
     readOnlyReason: null,
+    contention: null,
     ready: true,
     ...overrides
   };
@@ -2242,5 +2243,28 @@ describe("Devices live values and value types (ISSUE-238)", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("Devices Bluetooth contention note (issue 286)", () => {
+  it("shows the honest note in the connection cell of a stuck device", async () => {
+    const stuck = row(
+      {
+        id: "ble:kickr",
+        name: "Wahoo Kickr",
+        role: "control",
+        state: "lost",
+        ready: false,
+        contention: "busy"
+      },
+      "trainer",
+      "good"
+    );
+    const world = deviceWorld(dtoWith([stuck]));
+    const mounted = await mountScreen({ world });
+    const cell = mounted.screen.querySelector(".sb-screen-devices__connection-cell");
+    const note = cell?.querySelector(".sb-screen-devices__connection-note");
+    expect(note?.textContent).toBe(t("common.bluetoothContention.busy"));
+    expect(note?.getAttribute("data-contention")).toBe("busy");
   });
 });

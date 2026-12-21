@@ -103,6 +103,7 @@ fn trainer_entry() -> DeviceEntry {
         },
         kind: DeviceKind::Trainer,
         rssi: Some(-58),
+        contention: None,
     }
 }
 
@@ -121,6 +122,7 @@ fn trainer_line() -> DeviceLineDto {
         speed: false,
         missing_characteristics: Vec::new(),
         read_only_reason: None,
+        contention: None,
         ready: true,
     }
 }
@@ -140,6 +142,7 @@ fn strap_line() -> DeviceLineDto {
         speed: false,
         missing_characteristics: Vec::new(),
         read_only_reason: None,
+        contention: None,
         ready: true,
     }
 }
@@ -657,6 +660,7 @@ fn pre_ride_names_the_read_only_trainers_missing_control_point() {
         "ready",
         &capabilities,
         true,
+        None,
     );
     assert!(!line.control, "DEV-01: read-only is control = false");
     assert!(line.power && line.cadence, "recording stays allowed");
@@ -1072,6 +1076,7 @@ fn session_state_reflects_the_state_per_device() {
             },
             kind: DeviceKind::HeartRate,
             rssi: Some(-64),
+            contention: None,
         },
     ];
     let dto = session_state(&running);

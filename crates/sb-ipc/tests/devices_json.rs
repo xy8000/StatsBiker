@@ -54,6 +54,7 @@ fn kickr_line() -> DeviceLineDto {
         speed: false,
         missing_characteristics: Vec::new(),
         read_only_reason: None,
+        contention: None,
         ready: true,
     }
 }
@@ -74,6 +75,7 @@ fn power_sensor_line() -> DeviceLineDto {
         speed: false,
         missing_characteristics: Vec::new(),
         read_only_reason: None,
+        contention: None,
         ready: true,
     }
 }
@@ -113,6 +115,7 @@ fn strap_line() -> DeviceLineDto {
         speed: false,
         missing_characteristics: Vec::new(),
         read_only_reason: None,
+        contention: None,
         ready: true,
     }
 }

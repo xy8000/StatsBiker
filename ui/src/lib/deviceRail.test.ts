@@ -23,6 +23,7 @@ function line(overrides: Partial<DeviceLineDto> = {}): DeviceLineDto {
     speed: false,
     missingCharacteristics: [],
     readOnlyReason: null,
+    contention: null,
     ready: true,
     ...overrides
   };

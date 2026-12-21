@@ -175,7 +175,14 @@ missingCharacteristics: Array<string>,
 /**
  * The labelled reason the trainer is read-only (DEV-01), when it is.
  */
-readOnlyReason: string | null, ready: boolean, };
+readOnlyReason: string | null, 
+/**
+ * A Bluetooth contention note for this device (issue 286): `busy` (the
+ * adapter reported an OS busy/permission/authentication refusal) or
+ * `noAnswer` (a device that worked before failed repeatedly) — the UI
+ * says another program **may** be using it, never that one is.
+ */
+contention: string | null, ready: boolean, };
 
 export type HomeDto = { 
 /**
