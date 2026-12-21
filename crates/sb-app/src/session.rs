@@ -20,7 +20,7 @@ use sb_domain::{
     ResistancePercent, Resume, RideGap, RideHeader, RideId, RideLog, Sample, SetpointMachine,
     SetpointState, Target, Watt, stepped_down,
 };
-use sb_ports::{ClockPort, PortError, RideLogPort, TrainerPort};
+use sb_ports::{Ack, ClockPort, PortError, RideLogPort, TrainerPort};
 
 use crate::error::AppError;
 
@@ -40,6 +40,31 @@ pub enum TargetWriteOutcome {
     /// A permanent refusal or an exhausted ladder: the ladder does not run
     /// and the previous target stays in force (WKT-11, ERG-01).
     Refused,
+}
+
+/// One prepared setpoint write (review #280, B4/C1–C3): the intent is already
+/// in the setpoint machine, the port call is made outside the session owner
+/// and its outcome comes back with [`RideCore::complete_target_write`].
+///
+/// `id` is the core's monotonic intent number: a newer intent makes an older
+/// in-flight ticket *superseded*, whose completion is still recorded in the
+/// attempt log but no longer drives the ladder state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TargetTicket {
+    /// Monotonic intent number of the core that issued the ticket.
+    pub id: u64,
+    /// The watt target to write.
+    pub target: Watt,
+    /// Ride time the intent was prepared at.
+    pub at: Millis,
+    /// The ladder number the attempt is logged with (1 = initial write).
+    pub write: u8,
+    /// True for a ladder retry: an acknowledgement re-enters the ladder's own
+    /// outcome instead of the initial write's.
+    pub is_retry: bool,
+    /// True for the 20 % pause hold: the retry clock stands still while paused
+    /// (§9.2 rule 2) and the resume writes the full target instead.
+    pub hold: bool,
 }
 
 /// Map a port error onto §9.3's fault vocabulary so the setpoint machine can
@@ -140,6 +165,10 @@ pub struct RideCore {
     gaps: GapTracker,
     /// Every gap mark this ride has closed and stored, oldest first.
     gap_records: Vec<RideGap>,
+    /// Monotonic ticket counter and the id of the newest target intent
+    /// (review #280: one intent in flight, a newer one supersedes the rest).
+    next_ticket: u64,
+    current_ticket: u64,
 }
 
 impl RideCore {
@@ -166,6 +195,8 @@ impl RideCore {
             read_only_reason: None,
             gaps: GapTracker::new(),
             gap_records: Vec::new(),
+            next_ticket: 0,
+            current_ticket: 0,
         }
     }
 
@@ -202,6 +233,8 @@ impl RideCore {
             read_only_reason: None,
             gaps: GapTracker::new(),
             gap_records: stored_gaps.to_vec(),
+            next_ticket: 0,
+            current_ticket: 0,
         })
     }
 
@@ -232,6 +265,78 @@ impl RideCore {
     /// start mode of a later ride — the switch changes this ride only.
     pub fn mode(&self) -> ControlMode {
         self.mode
+    }
+
+    /// Mark a free ride started in SIM after the port accepted the release
+    /// (the caller performed `release` outside the session owner): control is
+    /// held, no setpoint is written and the machine stays idle.
+    pub fn note_released(&mut self) {
+        self.retry_due = None;
+        self.control_ready = true;
+        self.mode = ControlMode::Sim;
+    }
+
+    /// Mark a SIM start after the port accepted the release, with the first
+    /// target kept as the displayed reference (the `start_in_sim` state
+    /// without the port call).
+    pub fn note_started_in_sim(&mut self, first_target: Watt) -> Result<(), AppError> {
+        self.setpoint.command(first_target)?;
+        self.setpoint.release_to_sim();
+        self.retry_due = None;
+        self.control_ready = true;
+        self.mode = ControlMode::Sim;
+        Ok(())
+    }
+
+    /// Mark the ERG → SIM release acknowledged by the port (the `enter_sim`
+    /// state without the port call).
+    pub fn note_released_to_sim(&mut self) {
+        self.enter_sim();
+    }
+
+    /// Mark the first ERG target acknowledged by the port (the `write_target`
+    /// success state without the port call).
+    pub fn note_initial_target_acknowledged(
+        &mut self,
+        watts: Watt,
+        at: Millis,
+    ) -> Result<(), AppError> {
+        self.setpoint.command(watts)?;
+        self.monitor.on_target_command(at, watts);
+        self.setpoint
+            .record_attempt(at, watts, AttemptOutcome::Acknowledged);
+        self.setpoint.acknowledged();
+        self.retry_due = None;
+        self.control_ready = true;
+        self.monitor.on_target_acknowledged(at, watts);
+        Ok(())
+    }
+
+    /// Prepare a SIM → ERG switch (WKT-18, §8.8): the mode and the setpoint
+    /// machine move to ERG at once, the write goes out as a ticket. Answers
+    /// the value the machine holds (the 20 % hold while paused) and its
+    /// ticket; the outcome completes through [`Self::complete_target_write`].
+    pub fn prepare_enter_erg(
+        &mut self,
+        target: Watt,
+        at: Millis,
+    ) -> Result<(Watt, TargetTicket), AppError> {
+        let written = if self.pause.is_paused() {
+            let mut next = self.setpoint.clone();
+            next.command(target)?;
+            next.pause();
+            self.setpoint = next;
+            stepped_down(target)
+        } else {
+            self.setpoint.command(target)?;
+            self.monitor.on_target_command(at, target);
+            self.retry_due = None;
+            target
+        };
+        self.mode = ControlMode::Erg;
+        let write = self.setpoint.writes().max(1);
+        let ticket = self.issue_ticket(written, at, write, false, false);
+        Ok((written, ticket))
     }
 
     /// Start the ride in SIM (WKT-17, WKT-18): one release instead of a first
@@ -592,6 +697,310 @@ impl RideCore {
                 Err(error.into())
             }
         }
+    }
+
+    /// Prepare a new target intent (review #280, B4/C1): the target is the
+    /// driver's intent, recorded in the setpoint machine at once (state
+    /// `requested`, ladder reset, monitor told) and the port call is made
+    /// outside the session owner. The answer carries the ticket the outcome is
+    /// completed with; `None` on a read-only trainer (no write is made).
+    pub fn prepare_target_intent(
+        &mut self,
+        watts: Watt,
+        at: Millis,
+    ) -> Result<Option<TargetTicket>, AppError> {
+        if self.read_only_reason.is_some() {
+            return Ok(None);
+        }
+        self.setpoint.command(watts)?;
+        self.monitor.on_target_command(at, watts);
+        self.retry_due = None;
+        let write = self.setpoint.writes().max(1);
+        Ok(Some(self.issue_ticket(watts, at, write, false, false)))
+    }
+
+    /// Prepare the 20 % pause hold as a ticket (review #280, C2): the pause
+    /// state, the frozen clock and the setpoint diversion are committed at
+    /// once, the step-down write goes out as a ticket. A frozen pause (or a
+    /// ride with no target in force) answers no ticket.
+    pub fn prepare_pause(
+        &mut self,
+        clock: &dyn ClockPort,
+    ) -> Result<(Watt, Option<TargetTicket>), AppError> {
+        if self.read_only_reason.is_some() {
+            let paused = self.pause.on_pause(Watt::saturating(0));
+            if self.frozen_at.is_none() {
+                let frozen = self.ride_time(clock);
+                self.frozen_at = Some((frozen, clock.monotonic_millis()));
+            }
+            return Ok((paused.applied, None));
+        }
+        let Some(current) = self.setpoint.target() else {
+            let paused = self.pause.on_pause(Watt::saturating(0));
+            if self.frozen_at.is_none() {
+                let frozen = self.ride_time(clock);
+                self.frozen_at = Some((frozen, clock.monotonic_millis()));
+            }
+            return Ok((paused.applied, None));
+        };
+        let mut pause = self.pause.clone();
+        let paused = pause.on_pause(current);
+        let mut ticket = None;
+        if self.mode == ControlMode::Erg {
+            let mut setpoint = self.setpoint.clone();
+            setpoint.pause();
+            let at = self.ride_time(clock);
+            let write = setpoint.writes().max(1);
+            self.setpoint = setpoint;
+            ticket = Some(self.issue_ticket(paused.applied, at, write, false, true));
+        }
+        if self.frozen_at.is_none() {
+            let frozen = self.ride_time(clock);
+            self.frozen_at = Some((frozen, clock.monotonic_millis()));
+        }
+        self.pause = pause;
+        Ok((paused.applied, ticket))
+    }
+
+    /// Prepare the resume as a ticket (review #280, C2): the pause ends and
+    /// the 5 s lead-in starts at once, the full target goes out as a ticket.
+    /// No ticket on a read-only trainer, in SIM or with no target in force.
+    pub fn prepare_resume(
+        &mut self,
+        clock: &dyn ClockPort,
+    ) -> Result<(Resume, Option<TargetTicket>), AppError> {
+        let now = clock.monotonic_millis();
+        let mut pause = self.pause.clone();
+        let resume = pause.on_resume(Millis::from_millis(now as i64))?;
+        if self.read_only_reason.is_some()
+            || self.mode != ControlMode::Erg
+            || self.setpoint.target().is_none()
+        {
+            self.pause = pause;
+            return Ok((resume, None));
+        }
+        self.setpoint.resume()?;
+        let at = self.ride_time(clock);
+        self.monitor.on_target_command(at, resume.target);
+        self.retry_due = None;
+        let write = self.setpoint.writes().max(1);
+        let ticket = self.issue_ticket(resume.target, at, write, false, false);
+        self.pause = pause;
+        Ok((resume, Some(ticket)))
+    }
+
+    /// Prepare the ladder's next retry write as a ticket (review #280, B4):
+    /// `None` while no retry is due or the machine is not retrying. The retry
+    /// target is written identically (§9.4) and the ladder number of the
+    /// attempt is carried on the ticket.
+    pub fn prepare_retry(&mut self, at: Millis) -> Option<TargetTicket> {
+        if self.read_only_reason.is_some() {
+            return None;
+        }
+        let due = self.retry_due?;
+        if at < due {
+            return None;
+        }
+        if !matches!(
+            self.setpoint.state(),
+            SetpointState::Retrying | SetpointState::Advisory
+        ) {
+            self.retry_due = None;
+            return None;
+        }
+        let target = self.setpoint.target()?;
+        self.retry_due = None;
+        let write = self.setpoint.writes().max(1);
+        Some(self.issue_ticket(target, at, write, true, false))
+    }
+
+    /// Apply the outcome of a ticket to the setpoint machine (review #280,
+    /// C1–C3): the single place a write outcome — acknowledgement, transient
+    /// refusal (ladder + backoff) or permanent refusal (`warned`) — reaches
+    /// the state. A ticket superseded by a newer intent is still logged but
+    /// no longer drives the current target's state.
+    pub fn complete_target_write(
+        &mut self,
+        ticket: TargetTicket,
+        outcome: Result<Ack, PortError>,
+        at: Millis,
+    ) -> TargetWriteOutcome {
+        let current = ticket.id == self.current_ticket;
+        let write = ticket.write.max(1);
+        if ticket.hold {
+            // The pause hold: a refusal is logged and the retry clock stands
+            // still while paused (§9.2 rule 2) — the resume writes the full
+            // target, never a retry of the hold.
+            return match outcome {
+                Ok(_) => {
+                    self.setpoint.record_attempt_numbered(
+                        at,
+                        ticket.target,
+                        write,
+                        AttemptOutcome::Acknowledged,
+                    );
+                    self.control_ready = true;
+                    self.monitor.on_target_acknowledged(at, ticket.target);
+                    TargetWriteOutcome::Acknowledged
+                }
+                Err(error) => {
+                    self.setpoint.record_attempt_numbered(
+                        at,
+                        ticket.target,
+                        write,
+                        refusal_outcome(&error),
+                    );
+                    if is_link_error(&error) {
+                        self.control_ready = false;
+                    }
+                    TargetWriteOutcome::Refused
+                }
+            };
+        }
+        match outcome {
+            Ok(_) => {
+                self.setpoint.record_attempt_numbered(
+                    at,
+                    ticket.target,
+                    write,
+                    AttemptOutcome::Acknowledged,
+                );
+                self.control_ready = true;
+                self.monitor.on_target_acknowledged(at, ticket.target);
+                if !current {
+                    return TargetWriteOutcome::Acknowledged;
+                }
+                if ticket.is_retry {
+                    if self.monitor.open_fault().is_some() {
+                        self.setpoint.retry_acknowledged();
+                    } else {
+                        self.setpoint.retry_succeeded();
+                    }
+                } else {
+                    self.setpoint.acknowledged();
+                }
+                TargetWriteOutcome::Acknowledged
+            }
+            Err(error) => {
+                self.setpoint.record_attempt_numbered(
+                    at,
+                    ticket.target,
+                    write,
+                    refusal_outcome(&error),
+                );
+                if is_link_error(&error) {
+                    self.control_ready = false;
+                }
+                if !current {
+                    // A newer intent was prepared while this write was in
+                    // flight: its own outcome owns the ladder.
+                    return TargetWriteOutcome::Refused;
+                }
+                let fault = fault_for(&error);
+                let recoverable = self.control_ready && fault.class() == FaultClass::Transient;
+                let delay = self.setpoint.fault(fault, recoverable);
+                if matches!(
+                    self.setpoint.state(),
+                    SetpointState::Advisory | SetpointState::Warned
+                ) {
+                    self.monitor
+                        .note_fault(at, fault, ticket.target, None, self.control_ready);
+                }
+                if let Some(delay) = delay {
+                    let next_retry_at = at.saturating_add(delay.as_millis() as i64);
+                    self.retry_due = Some(next_retry_at);
+                    TargetWriteOutcome::Retrying { next_retry_at }
+                } else {
+                    self.retry_due = None;
+                    TargetWriteOutcome::Refused
+                }
+            }
+        }
+    }
+
+    /// The target the reconnect re-applies after control is back (DEV-07,
+    /// ERG-03 §9.8 step 3): the setpoint target in ERG (the 20 % hold while
+    /// paused), `None` in SIM, on a read-only trainer or with no target.
+    pub fn reconnect_reapply_target(&self) -> Option<Watt> {
+        if self.read_only_reason.is_some() || self.mode != ControlMode::Erg {
+            return None;
+        }
+        let target = self.setpoint.target()?;
+        Some(if self.pause.is_paused() {
+            stepped_down(target)
+        } else {
+            target
+        })
+    }
+
+    /// Record the outcome of the reconnect's target re-application (DEV-07,
+    /// ERG-03): the same effects `reapply_after_reconnect` applies once the
+    /// port write is made outside the session owner.
+    pub fn complete_reapply(
+        &mut self,
+        write: Option<Watt>,
+        outcome: Option<Result<Ack, PortError>>,
+        at: Millis,
+    ) -> Result<Option<Watt>, AppError> {
+        if self.read_only_reason.is_some() {
+            return Ok(None);
+        }
+        if self.mode != ControlMode::Erg {
+            // SIM holds no setpoint; a reconnected trainer only streams again.
+            self.control_ready = true;
+            return Ok(None);
+        }
+        let Some(target) = write else {
+            return Ok(None);
+        };
+        match outcome {
+            Some(Ok(_)) => {
+                self.setpoint
+                    .record_attempt(at, target, AttemptOutcome::Acknowledged);
+                self.setpoint.reconnected_acknowledged();
+                self.control_ready = true;
+                self.retry_due = None;
+                self.monitor.on_target_acknowledged(at, target);
+                Ok(Some(target))
+            }
+            Some(Err(error)) => {
+                self.setpoint
+                    .record_attempt(at, target, refusal_outcome(&error));
+                if is_link_error(&error) {
+                    self.control_ready = false;
+                }
+                Err(error.into())
+            }
+            // No write was made (e.g. the link answered but control was not
+            // reacquired): keep the machine as it is.
+            None => Ok(None),
+        }
+    }
+
+    fn issue_ticket(
+        &mut self,
+        target: Watt,
+        at: Millis,
+        write: u8,
+        is_retry: bool,
+        hold: bool,
+    ) -> TargetTicket {
+        self.next_ticket += 1;
+        self.current_ticket = self.next_ticket;
+        TargetTicket {
+            id: self.next_ticket,
+            target,
+            at,
+            write,
+            is_retry,
+            hold,
+        }
+    }
+
+    /// Mark the port as answering control writes (a resistance write accepted
+    /// outside the session owner).
+    pub fn note_control_ready(&mut self) {
+        self.control_ready = true;
     }
 
     /// Cancel a pending retry and put `previous` back as the target in force.

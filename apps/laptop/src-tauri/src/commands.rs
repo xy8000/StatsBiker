@@ -6,6 +6,11 @@
 //! the composition root did that. Errors leave as `ErrorDto` (`retryable` from
 //! `AppError`), which is the shape `ui/src/ipc.ts` already normalises.
 //!
+//! Every handler is `async` and runs its work on the blocking pool through
+//! `run_blocking(...)` (review #280, A1/ADR-0022): a synchronous Tauri command
+//! runs on the main thread and blocks IPC dispatch and repaint for its whole
+//! duration. `scripts/check-command-registry.py` fails a synchronous handler.
+//!
 //! The whole flow is implemented and tested in `service.rs` and
 //! `tests/flow_commands.rs` without this module (no webview), so these
 //! forwarders hold no behaviour of their own.
@@ -22,19 +27,62 @@ use tauri::State;
 
 use crate::service::Shell;
 
+/// Run one command's work on the blocking pool (review #280, A1): no
+/// `#[tauri::command]` handler runs on the Tauri main thread, so the IPC
+/// dispatcher and the webview's events stay responsive while a command waits
+/// on the store or on the session lane.
+async fn run_blocking<T, F>(job: F) -> Result<T, ErrorDto>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, ErrorDto> + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(job)
+        .await
+        .unwrap_or_else(|_| {
+            Err(ErrorDto {
+                message: "the command task did not finish".to_owned(),
+                retryable: true,
+            })
+        })
+}
+
+/// [`run_blocking`] for the read commands that answer a DTO directly: only a
+/// panicked task can fail the join, which is a bug.
+async fn run_blocking_infallible<T, F>(job: F) -> T
+where
+    T: Send + 'static,
+    F: FnOnce() -> T + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(job)
+        .await
+        .expect("the shell command task did not finish")
+}
+
+/// [`run_blocking`] for the one command that answers nothing.
+async fn run_blocking_unit<F>(job: F)
+where
+    F: FnOnce() + Send + 'static,
+{
+    let _ = tauri::async_runtime::spawn_blocking(job).await;
+}
+
 /// The runtime the app was started with, held for the process lifetime. The
 /// tick thread stops and joins when the shell drops (app exit) or on an
 /// explicit [`Shell::shutdown`].
 pub struct AppState(pub Shell);
 
 #[tauri::command]
-pub fn capabilities(state: State<'_, AppState>) -> CapabilitiesDto {
-    let host = state.0.host_capabilities();
-    CapabilitiesDto {
-        ble: host.ble,
-        ant: host.ant,
-        platform: std::env::consts::OS.to_owned(),
-    }
+pub async fn capabilities(state: State<'_, AppState>) -> CapabilitiesDto {
+    let shell = state.0.clone();
+    run_blocking_infallible(move || {
+        let host = shell.host_capabilities();
+        CapabilitiesDto {
+            ble: host.ble,
+            ant: host.ant,
+            platform: std::env::consts::OS.to_owned(),
+        }
+    })
+    .await
 }
 
 /// Scan for nearby devices (BE-48, DEV-01): the Pair surface's manual scan.
@@ -42,33 +90,30 @@ pub fn capabilities(state: State<'_, AppState>) -> CapabilitiesDto {
 /// connects nothing; a scan that finds nothing answers an empty list. The JS
 /// payload is `{ timeoutMs }` (Tauri maps it to `timeout_ms`).
 ///
-/// `async` behind `spawn_blocking` (ISSUE-247): a synchronous command runs on
-/// the Tauri main thread, which would freeze the whole window for the scan
-/// window. The service drops the shell lock while the radio waits, so every
-/// other command answers meanwhile.
+/// `async` behind `run_blocking` (ISSUE-247, review #280 A1): a synchronous
+/// command runs on the Tauri main thread, which would freeze the whole window
+/// for the scan window. The scan waits on the radio without holding any shell
+/// state (the session lane answers every other command meanwhile).
 #[tauri::command]
 pub async fn scan_devices(
     state: State<'_, AppState>,
     timeout_ms: u64,
 ) -> Result<ScanResultDto, ErrorDto> {
     let shell = state.0.clone();
-    tauri::async_runtime::spawn_blocking(move || shell.scan_devices(timeout_ms))
-        .await
-        .unwrap_or_else(|_| {
-            Err(ErrorDto {
-                message: "the device scan task did not finish".to_owned(),
-                retryable: true,
-            })
-        })
+    run_blocking(move || shell.scan_devices(timeout_ms)).await
 }
 
 /// Stop the scan that is running (`Stop scan`, ISSUE-235): sets the cancel
 /// handle the waiting `scan_devices` call observes and returns at once — it
-/// never waits for the scan or takes the shell lock. The pending
+/// never waits for the scan and takes no shell state. The pending
 /// `scan_devices` answers with the devices seen so far.
 #[tauri::command]
-pub fn stop_scan(state: State<'_, AppState>) {
-    state.0.stop_scan();
+pub async fn stop_scan(state: State<'_, AppState>) {
+    let shell = state.0.clone();
+    run_blocking_unit(move || {
+        shell.stop_scan();
+    })
+    .await
 }
 
 /// Pair the device the operator picked (BE-48, DEV-01, DEV-02): connects the
@@ -76,27 +121,18 @@ pub fn stop_scan(state: State<'_, AppState>) {
 /// answers the rebuilt [`DevicesDto`]. The JS payload is `{ deviceId }` (Tauri
 /// maps it to `device_id`); an unknown id is a non-retryable `ErrorDto`.
 ///
-/// `async` behind `spawn_blocking` (ISSUE-247, ISSUE-272): a synchronous
-/// command runs on the Tauri main thread, which freezes the whole window for
-/// the connect. The service still holds the shell lock for the connect (the
-/// Pair surface sends no other command in that phase); the screen's progress
-/// line, spinner and disabled button are pure DOM/CSS and run on the released
-/// main thread. Everything else that takes the shell lock is documented in
-/// `device_pairing_service.rs` as the known follow-up.
+/// `async` behind `run_blocking` (ISSUE-247, ISSUE-272, review #280 A1/A2): a
+/// synchronous command runs on the Tauri main thread, which freezes the whole
+/// window for the connect. The connect runs on the device lane (or the
+/// command's own blocking thread); no shell state mutex is held, so every
+/// other command answers while the link handshake waits.
 #[tauri::command]
 pub async fn pair_device(
     state: State<'_, AppState>,
     device_id: String,
 ) -> Result<DevicesDto, ErrorDto> {
     let shell = state.0.clone();
-    tauri::async_runtime::spawn_blocking(move || shell.pair_device(&device_id))
-        .await
-        .unwrap_or_else(|_| {
-            Err(ErrorDto {
-                message: "the device pairing task did not finish".to_owned(),
-                retryable: true,
-            })
-        })
+    run_blocking(move || shell.pair_device(&device_id)).await
 }
 
 /// Forget a paired device (BE-49, DEV-11): disconnects it first when it is
@@ -105,11 +141,12 @@ pub async fn pair_device(
 /// [`DevicesDto`]. The JS payload is `{ deviceId }` (Tauri maps it to
 /// `device_id`); an unknown id is a non-retryable `ErrorDto`.
 #[tauri::command]
-pub fn forget_device(
+pub async fn forget_device(
     state: State<'_, AppState>,
     device_id: String,
 ) -> Result<DevicesDto, ErrorDto> {
-    state.0.forget_device(&device_id)
+    let shell = state.0.clone();
+    run_blocking(move || shell.forget_device(&device_id)).await
 }
 
 /// The devices read (BE-50, DEV-04, A-BLE-5): one rebuilt [`DevicesDto`] of
@@ -117,8 +154,9 @@ pub fn forget_device(
 /// priority rows and the four resolved-source rows. Takes no arguments
 /// (`devices_state {}`); the screen keeps no device state of its own.
 #[tauri::command]
-pub fn devices_state(state: State<'_, AppState>) -> DevicesDto {
-    state.0.devices_state()
+pub async fn devices_state(state: State<'_, AppState>) -> DevicesDto {
+    let shell = state.0.clone();
+    run_blocking_infallible(move || shell.devices_state()).await
 }
 
 /// The device surface's live readings (Issue #238, E1–E6): one rebuilt
@@ -128,115 +166,135 @@ pub fn devices_state(state: State<'_, AppState>) -> DevicesDto {
 /// into the host's readings cache, so it is a read of its own beside the pure
 /// `devices_state`.
 #[tauri::command]
-pub fn device_readings(state: State<'_, AppState>) -> DeviceReadingsDto {
-    state.0.device_readings()
+pub async fn device_readings(state: State<'_, AppState>) -> DeviceReadingsDto {
+    let shell = state.0.clone();
+    run_blocking_infallible(move || shell.device_readings()).await
 }
 
 #[tauri::command]
-pub fn home_state(state: State<'_, AppState>) -> Result<HomeDto, ErrorDto> {
-    state.0.home_state()
+pub async fn home_state(state: State<'_, AppState>) -> Result<HomeDto, ErrorDto> {
+    let shell = state.0.clone();
+    run_blocking(move || shell.home_state()).await
 }
 
 #[tauri::command]
-pub fn workout_library(state: State<'_, AppState>) -> Result<WorkoutLibraryDto, ErrorDto> {
-    state.0.workout_library()
+pub async fn workout_library(state: State<'_, AppState>) -> Result<WorkoutLibraryDto, ErrorDto> {
+    let shell = state.0.clone();
+    run_blocking(move || shell.workout_library()).await
 }
 
 #[tauri::command]
-pub fn choose_workout(
+pub async fn choose_workout(
     state: State<'_, AppState>,
     workout_id: String,
 ) -> Result<PreRideDto, ErrorDto> {
-    state.0.choose_workout(&workout_id)
+    let shell = state.0.clone();
+    run_blocking(move || shell.choose_workout(&workout_id)).await
 }
 
 #[tauri::command]
-pub fn set_repeats(state: State<'_, AppState>, count: u16) -> Result<PreRideDto, ErrorDto> {
-    state.0.set_repeats(count)
+pub async fn set_repeats(state: State<'_, AppState>, count: u16) -> Result<PreRideDto, ErrorDto> {
+    let shell = state.0.clone();
+    run_blocking(move || shell.set_repeats(count)).await
 }
 
 #[tauri::command]
-pub fn pre_ride_check(state: State<'_, AppState>) -> Result<PreRideDto, ErrorDto> {
-    state.0.pre_ride_check()
+pub async fn pre_ride_check(state: State<'_, AppState>) -> Result<PreRideDto, ErrorDto> {
+    let shell = state.0.clone();
+    run_blocking(move || shell.pre_ride_check()).await
 }
 
 #[tauri::command]
-pub fn go(
+pub async fn go(
     state: State<'_, AppState>,
     control_mode: Option<String>,
 ) -> Result<SessionStateDto, ErrorDto> {
-    state.0.go(control_mode.as_deref())
+    let shell = state.0.clone();
+    run_blocking(move || shell.go(control_mode.as_deref())).await
 }
 
 #[tauri::command]
-pub fn session_state(state: State<'_, AppState>) -> SessionStateDto {
-    state.0.session_state()
+pub async fn session_state(state: State<'_, AppState>) -> SessionStateDto {
+    let shell = state.0.clone();
+    run_blocking_infallible(move || shell.session_state()).await
 }
 
 #[tauri::command]
-pub fn pause(state: State<'_, AppState>) -> Result<SessionStateDto, ErrorDto> {
-    state.0.pause()
+pub async fn pause(state: State<'_, AppState>) -> Result<SessionStateDto, ErrorDto> {
+    let shell = state.0.clone();
+    run_blocking(move || shell.pause()).await
 }
 
 #[tauri::command]
-pub fn resume(state: State<'_, AppState>) -> Result<SessionStateDto, ErrorDto> {
-    state.0.resume()
+pub async fn resume(state: State<'_, AppState>) -> Result<SessionStateDto, ErrorDto> {
+    let shell = state.0.clone();
+    run_blocking(move || shell.resume()).await
 }
 
 #[tauri::command]
-pub fn next_block(state: State<'_, AppState>) -> Result<SessionStateDto, ErrorDto> {
-    state.0.next_block()
+pub async fn next_block(state: State<'_, AppState>) -> Result<SessionStateDto, ErrorDto> {
+    let shell = state.0.clone();
+    run_blocking(move || shell.next_block()).await
 }
 
 #[tauri::command]
-pub fn step_scale(state: State<'_, AppState>, delta: i16) -> Result<SessionStateDto, ErrorDto> {
-    state.0.step_scale(delta)
+pub async fn step_scale(
+    state: State<'_, AppState>,
+    delta: i16,
+) -> Result<SessionStateDto, ErrorDto> {
+    let shell = state.0.clone();
+    run_blocking(move || shell.step_scale(delta)).await
 }
 
 /// Reopen the standing notice's announcement as a fresh occurrence (NTC-01).
 /// The JS payload is `{ noticeId }` (Tauri maps it to `notice_id`).
 #[tauri::command]
-pub fn reopen_notice(
+pub async fn reopen_notice(
     state: State<'_, AppState>,
     notice_id: String,
 ) -> Result<SessionStateDto, ErrorDto> {
-    state.0.reopen_notice(&notice_id)
+    let shell = state.0.clone();
+    run_blocking(move || shell.reopen_notice(&notice_id)).await
 }
 
 #[tauri::command]
-pub fn set_control_mode(
+pub async fn set_control_mode(
     state: State<'_, AppState>,
     mode: String,
 ) -> Result<SessionStateDto, ErrorDto> {
-    state.0.set_control_mode(&mode)
+    let shell = state.0.clone();
+    run_blocking(move || shell.set_control_mode(&mode)).await
 }
 
 /// Activate one of a notice's two fixed action slots (ACT-02, NTC-04). The JS
 /// payload is `{ noticeId, action }` (Tauri maps `noticeId` to `notice_id`);
 /// `action` is `pause` or `sim`.
 #[tauri::command]
-pub fn notice_action(
+pub async fn notice_action(
     state: State<'_, AppState>,
     notice_id: String,
     action: String,
 ) -> Result<SessionStateDto, ErrorDto> {
-    state.0.notice_action(&notice_id, &action)
+    let shell = state.0.clone();
+    run_blocking(move || shell.notice_action(&notice_id, &action)).await
 }
 
 /// Start a free ride (WKT-26, BE-22): no plan, SIM with manual resistance.
 #[tauri::command]
-pub fn start_free_ride(state: State<'_, AppState>) -> Result<SessionStateDto, ErrorDto> {
-    state.0.start_free_ride()
+pub async fn start_free_ride(state: State<'_, AppState>) -> Result<SessionStateDto, ErrorDto> {
+    let shell = state.0.clone();
+    run_blocking(move || shell.start_free_ride()).await
 }
 
 /// Set the manual SIM resistance of a running free ride, percent 0…=100
 /// (WKT-26, BE-22).
 #[tauri::command]
-pub fn set_resistance(
+pub async fn set_resistance(
     state: State<'_, AppState>,
     percent: u8,
 ) -> Result<SessionStateDto, ErrorDto> {
-    state.0.set_resistance(percent)
+    let shell = state.0.clone();
+    run_blocking(move || shell.set_resistance(percent)).await
 }
 
 /// Set the manual ERG watt target of a running free ride (WKT-26, operator
@@ -245,21 +303,24 @@ pub fn set_resistance(
 /// path; the answer is the snapshot with `targetW` / `writtenTargetW`. The JS
 /// payload is `{ targetW }` (Tauri maps it to `target_w`).
 #[tauri::command]
-pub fn set_free_target(
+pub async fn set_free_target(
     state: State<'_, AppState>,
     target_w: u16,
 ) -> Result<SessionStateDto, ErrorDto> {
-    state.0.set_free_target(target_w)
+    let shell = state.0.clone();
+    run_blocking(move || shell.set_free_target(target_w)).await
 }
 
 #[tauri::command]
-pub fn finish_ride(state: State<'_, AppState>) -> Result<SummaryDto, ErrorDto> {
-    state.0.finish_ride()
+pub async fn finish_ride(state: State<'_, AppState>) -> Result<SummaryDto, ErrorDto> {
+    let shell = state.0.clone();
+    run_blocking(move || shell.finish_ride()).await
 }
 
 #[tauri::command]
-pub fn ride_summary(state: State<'_, AppState>) -> Result<SummaryDto, ErrorDto> {
-    state.0.ride_summary()
+pub async fn ride_summary(state: State<'_, AppState>) -> Result<SummaryDto, ErrorDto> {
+    let shell = state.0.clone();
+    run_blocking(move || shell.ride_summary()).await
 }
 
 /// The ride history (DATA-03, RC-04, BE-35): the finalised rides matching the
@@ -267,11 +328,12 @@ pub fn ride_summary(state: State<'_, AppState>) -> Result<SummaryDto, ErrorDto> 
 /// The JS payload is `{ query }` (`HistoryQueryDto`); the range and sort
 /// words are validated by the service before anything is read.
 #[tauri::command]
-pub fn ride_history(
+pub async fn ride_history(
     state: State<'_, AppState>,
     query: HistoryQueryDto,
 ) -> Result<HistoryDto, ErrorDto> {
-    state.0.ride_history(&query)
+    let shell = state.0.clone();
+    run_blocking(move || shell.ride_history(&query)).await
 }
 
 /// The detail of any finalised ride (DATA-04, RC-05, BE-35): the summary
@@ -280,8 +342,12 @@ pub fn ride_history(
 /// it to `ride_id`); an unknown or unfinished ride answers a non-retryable
 /// `ErrorDto`.
 #[tauri::command]
-pub fn ride_detail(state: State<'_, AppState>, ride_id: String) -> Result<SummaryDto, ErrorDto> {
-    state.0.ride_detail(&ride_id)
+pub async fn ride_detail(
+    state: State<'_, AppState>,
+    ride_id: String,
+) -> Result<SummaryDto, ErrorDto> {
+    let shell = state.0.clone();
+    run_blocking(move || shell.ride_detail(&ride_id)).await
 }
 
 /// The export choice state's preview of any finalised ride (DATA-05, RC-05,
@@ -290,12 +356,13 @@ pub fn ride_detail(state: State<'_, AppState>, ride_id: String) -> Result<Summar
 /// — `format` is the RC-05 `ExportFormatDto` word (`fit`/`tcx`/`csv`); an
 /// unknown or unfinished ride answers a non-retryable `ErrorDto`.
 #[tauri::command]
-pub fn export_preview(
+pub async fn export_preview(
     state: State<'_, AppState>,
     ride_id: String,
     format: ExportFormatDto,
 ) -> Result<ExportPreviewDto, ErrorDto> {
-    state.0.export_preview(&ride_id, format)
+    let shell = state.0.clone();
+    run_blocking(move || shell.export_preview(&ride_id, format)).await
 }
 
 /// Render the ride's export and write it synchronously to the path the
@@ -306,13 +373,14 @@ pub fn export_preview(
 /// count, full path as `place`). No job, no progress and no
 /// cancel-while-writing; every refusal is a non-retryable `ErrorDto`.
 #[tauri::command]
-pub fn export_ride(
+pub async fn export_ride(
     state: State<'_, AppState>,
     ride_id: String,
     format: ExportFormatDto,
     destination_path: String,
 ) -> Result<ExportResultDto, ErrorDto> {
-    state.0.export_ride(&ride_id, format, &destination_path)
+    let shell = state.0.clone();
+    run_blocking(move || shell.export_ride(&ride_id, format, &destination_path)).await
 }
 
 /// The connection-log export preview (RC-09, A-BLE-6, BE-51): the newest
@@ -323,11 +391,12 @@ pub fn export_ride(
 /// yet` state, not an error. An unknown format word answers a non-retryable
 /// `ErrorDto`.
 #[tauri::command]
-pub fn connection_log_preview(
+pub async fn connection_log_preview(
     state: State<'_, AppState>,
     format: String,
 ) -> Result<ConnectionLogPreviewDto, ErrorDto> {
-    state.0.connection_log_preview(&format)
+    let shell = state.0.clone();
+    run_blocking(move || shell.connection_log_preview(&format)).await
 }
 
 /// Write the stored connection log of `ride_id` to the path the athlete chose
@@ -339,15 +408,14 @@ pub fn connection_log_preview(
 /// unknown ride, an empty path and an unwritable directory are non-retryable
 /// `ErrorDto`s that leave no temp or partial file.
 #[tauri::command]
-pub fn export_connection_log(
+pub async fn export_connection_log(
     state: State<'_, AppState>,
     ride_id: String,
     format: String,
     destination_path: String,
 ) -> Result<ConnectionLogExportDto, ErrorDto> {
-    state
-        .0
-        .export_connection_log_to(&ride_id, &format, &destination_path)
+    let shell = state.0.clone();
+    run_blocking(move || shell.export_connection_log_to(&ride_id, &format, &destination_path)).await
 }
 
 /// Open the native OS save dialog with `suggested_file_name` as its default
@@ -362,39 +430,46 @@ pub async fn pick_export_destination(
     app: tauri::AppHandle,
     suggested_file_name: String,
 ) -> Option<String> {
-    use tauri_plugin_dialog::DialogExt;
-    app.dialog()
-        .file()
-        .set_file_name(suggested_file_name)
-        .blocking_save_file()
-        .map(|path| path.to_string())
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri_plugin_dialog::DialogExt;
+        app.dialog()
+            .file()
+            .set_file_name(suggested_file_name)
+            .blocking_save_file()
+            .map(|path| path.to_string())
+    })
+    .await
+    .unwrap_or(None)
 }
 
 /// Continue the ride a crash or kill left unfinished (DATA-01, BE-27): the
 /// home banner's `Resume`. The JS payload is `{ rideId }` (Tauri maps it to
 /// `ride_id`); the answer is the running snapshot of the same ride id.
 #[tauri::command]
-pub fn resume_unfinished_ride(
+pub async fn resume_unfinished_ride(
     state: State<'_, AppState>,
     ride_id: String,
 ) -> Result<SessionStateDto, ErrorDto> {
-    state.0.resume_unfinished_ride(&ride_id)
+    let shell = state.0.clone();
+    run_blocking(move || shell.resume_unfinished_ride(&ride_id)).await
 }
 
 /// Finalise the ride a crash or kill left unfinished and let the next ride
 /// start new (DATA-01, BE-27): the home banner's `Start fresh`. Answers with
 /// the summary recomputed from the stored record.
 #[tauri::command]
-pub fn start_fresh(state: State<'_, AppState>) -> Result<SummaryDto, ErrorDto> {
-    state.0.start_fresh()
+pub async fn start_fresh(state: State<'_, AppState>) -> Result<SummaryDto, ErrorDto> {
+    let shell = state.0.clone();
+    run_blocking(move || shell.start_fresh()).await
 }
 
 #[tauri::command]
-pub fn save_settings(
+pub async fn save_settings(
     state: State<'_, AppState>,
     patch: SaveSettingsDto,
 ) -> Result<PreRideDto, ErrorDto> {
-    state.0.save_settings(&patch)
+    let shell = state.0.clone();
+    run_blocking(move || shell.save_settings(&patch)).await
 }
 
 /// The athlete settings read behind the minimal settings route (BE-40, RC-06,
@@ -402,19 +477,21 @@ pub fn save_settings(
 /// max HR with its source word and the five heart-rate bands derived from it
 /// (empty when max HR is unset). The JS payload is empty `{}`.
 #[tauri::command]
-pub fn athlete_settings(state: State<'_, AppState>) -> Result<AthleteSettingsDto, ErrorDto> {
-    state.0.athlete_settings()
+pub async fn athlete_settings(state: State<'_, AppState>) -> Result<AthleteSettingsDto, ErrorDto> {
+    let shell = state.0.clone();
+    run_blocking(move || shell.athlete_settings()).await
 }
 
 /// Store the measured max HR typed or stepped on the settings screen (BE-40,
 /// RC-06, UI-30): answers the rebuilt [`AthleteSettingsDto`]. The JS payload
 /// is `{ request: { bpm } }` (the `SaveMaxHrDto` shape).
 #[tauri::command]
-pub fn save_max_hr(
+pub async fn save_max_hr(
     state: State<'_, AppState>,
     request: SaveMaxHrDto,
 ) -> Result<AthleteSettingsDto, ErrorDto> {
-    state.0.save_max_hr(&request)
+    let shell = state.0.clone();
+    run_blocking(move || shell.save_max_hr(&request)).await
 }
 
 /// Estimate max HR from the athlete's age (`220 − age`, stored as
@@ -422,11 +499,12 @@ pub fn save_max_hr(
 /// [`AthleteSettingsDto`]. The JS payload is `{ request: { age } }` (the
 /// `EstimateMaxHrDto` shape).
 #[tauri::command]
-pub fn estimate_max_hr(
+pub async fn estimate_max_hr(
     state: State<'_, AppState>,
     request: EstimateMaxHrDto,
 ) -> Result<AthleteSettingsDto, ErrorDto> {
-    state.0.estimate_max_hr(&request)
+    let shell = state.0.clone();
+    run_blocking(move || shell.estimate_max_hr(&request)).await
 }
 
 /// Store the athlete's own display name typed on the settings screen
@@ -434,30 +512,33 @@ pub fn estimate_max_hr(
 /// [`AthleteSettingsDto`]. The JS payload is `{ request: { name } }` (the
 /// `SaveAthleteNameDto` shape); the empty name clears it.
 #[tauri::command]
-pub fn save_athlete_name(
+pub async fn save_athlete_name(
     state: State<'_, AppState>,
     request: SaveAthleteNameDto,
 ) -> Result<AthleteSettingsDto, ErrorDto> {
-    state.0.save_athlete_name(&request)
+    let shell = state.0.clone();
+    run_blocking(move || shell.save_athlete_name(&request)).await
 }
 
 /// The stored retention settings (DATA-09, RC-07, Q29 = a, BE-42; UI-31):
 /// the durable policy word and its consequence preview in one read. The JS
 /// payload is empty `{}`; reading writes nothing and deletes nothing (NFR-15).
 #[tauri::command]
-pub fn retention_state(state: State<'_, AppState>) -> Result<RetentionStateDto, ErrorDto> {
-    state.0.retention_state()
+pub async fn retention_state(state: State<'_, AppState>) -> Result<RetentionStateDto, ErrorDto> {
+    let shell = state.0.clone();
+    run_blocking(move || shell.retention_state()).await
 }
 
 /// The consequence count for one retention policy (DATA-09, RC-07, Q29 = a,
 /// BE-42; UI-31): a count only, never bytes, and it deletes nothing (NFR-15).
 /// The JS payload is `{ policy }` (the RC-07 `RetentionPolicyDto` word).
 #[tauri::command]
-pub fn retention_preview(
+pub async fn retention_preview(
     state: State<'_, AppState>,
     policy: RetentionPolicyDto,
 ) -> Result<RetentionPreviewDto, ErrorDto> {
-    state.0.retention_preview(policy)
+    let shell = state.0.clone();
+    run_blocking(move || shell.retention_preview(policy)).await
 }
 
 /// Persist the chosen retention policy (DATA-09, RC-07, Q29 = a, BE-42;
@@ -465,11 +546,12 @@ pub fn retention_preview(
 /// action: writing a policy deletes nothing (NFR-15). The JS payload is
 /// `{ policy }`.
 #[tauri::command]
-pub fn save_retention_policy(
+pub async fn save_retention_policy(
     state: State<'_, AppState>,
     policy: RetentionPolicyDto,
 ) -> Result<RetentionStateDto, ErrorDto> {
-    state.0.save_retention_policy(policy)
+    let shell = state.0.clone();
+    run_blocking(move || shell.save_retention_policy(policy)).await
 }
 
 /// Delete one ride after the explicit confirmation (DATA-09, RC-07, Q29 = a,
@@ -478,12 +560,13 @@ pub fn save_retention_policy(
 /// `{ rideId, confirmed }`; without `confirmed: true` the command refuses and
 /// nothing changes. The answer never carries an export file.
 #[tauri::command]
-pub fn delete_ride(
+pub async fn delete_ride(
     state: State<'_, AppState>,
     ride_id: String,
     confirmed: bool,
 ) -> Result<DeleteRideResultDto, ErrorDto> {
-    state.0.delete_ride(&ride_id, confirmed)
+    let shell = state.0.clone();
+    run_blocking(move || shell.delete_ride(&ride_id, confirmed)).await
 }
 
 /// Delete every ride the store's own retention eligibility query names for
@@ -493,22 +576,24 @@ pub fn delete_ride(
 /// command refuses and nothing changes. Answers one tombstone per deleted
 /// ride, oldest first, and never carries an export file.
 #[tauri::command]
-pub fn delete_expired_rides(
+pub async fn delete_expired_rides(
     state: State<'_, AppState>,
     policy: RetentionPolicyDto,
     confirmed: bool,
 ) -> Result<Vec<DeleteRideResultDto>, ErrorDto> {
-    state.0.delete_expired_rides(policy, confirmed)
+    let shell = state.0.clone();
+    run_blocking(move || shell.delete_expired_rides(policy, confirmed)).await
 }
 
 /// The detected duplicate candidate pairs (DATA-07, RC-07, Q36 = b, BE-41).
 /// No v0.2 screen calls this — the duplicate dialog is deferred to v0.4 —
 /// and nothing is written. The JS payload is empty `{}`.
 #[tauri::command]
-pub fn duplicate_candidates(
+pub async fn duplicate_candidates(
     state: State<'_, AppState>,
 ) -> Result<Vec<DuplicateCandidateDto>, ErrorDto> {
-    state.0.duplicate_candidates()
+    let shell = state.0.clone();
+    run_blocking(move || shell.duplicate_candidates()).await
 }
 
 /// Merge one duplicate ride into its primary (DATA-07, RC-07, Q36 = b,
@@ -516,11 +601,12 @@ pub fn duplicate_candidates(
 /// payload is `{ request }` (the `MergeRidesDto` shape: `primaryRideId`,
 /// `duplicateRideId`).
 #[tauri::command]
-pub fn merge_rides(
+pub async fn merge_rides(
     state: State<'_, AppState>,
     request: MergeRidesDto,
 ) -> Result<MergeResultDto, ErrorDto> {
-    state.0.merge_rides(&request)
+    let shell = state.0.clone();
+    run_blocking(move || shell.merge_rides(&request)).await
 }
 
 /// Confirm a new base FTP at any point of a session (WKT-16, NFR-33, BE-26):
@@ -528,28 +614,31 @@ pub fn merge_rides(
 /// boundary while a ride runs. The JS payload is `{ ftpW }` (Tauri maps it to
 /// `ftp_w`); the answer is the session snapshot of the state the shell is in.
 #[tauri::command]
-pub fn set_ftp(state: State<'_, AppState>, ftp_w: u16) -> Result<SessionStateDto, ErrorDto> {
-    state.0.set_ftp(ftp_w)
+pub async fn set_ftp(state: State<'_, AppState>, ftp_w: u16) -> Result<SessionStateDto, ErrorDto> {
+    let shell = state.0.clone();
+    run_blocking(move || shell.set_ftp(ftp_w)).await
 }
 
 /// Store and apply one metric's ordered source priority (DEV-04, BE-16).
 #[tauri::command]
-pub fn set_source_priority(
+pub async fn set_source_priority(
     state: State<'_, AppState>,
     metric: String,
     order: Vec<String>,
 ) -> Result<SessionStateDto, ErrorDto> {
-    state.0.set_source_priority(&metric, &order)
+    let shell = state.0.clone();
+    run_blocking(move || shell.set_source_priority(&metric, &order)).await
 }
 
 /// Assign a role to a registered device (DEV-04, BE-16).
 #[tauri::command]
-pub fn set_device_role(
+pub async fn set_device_role(
     state: State<'_, AppState>,
     device_id: String,
     role: String,
 ) -> Result<Vec<sb_ipc::DeviceLineDto>, ErrorDto> {
-    state.0.set_device_role(&device_id, &role)
+    let shell = state.0.clone();
+    run_blocking(move || shell.set_device_role(&device_id, &role)).await
 }
 
 /// Build the state the app is started with; used by `main` and by the test.

@@ -787,14 +787,13 @@ impl TrainerPort for BlockingConnect {
     }
 }
 
-/// ISSUE-272 — `pair_device` runs off the main thread (`async` +
-/// `spawn_blocking` in `commands.rs`), and the shell lock is still held for
-/// the whole connect (the known follow-up): `session_state` (the lock-free
-/// published copy the 1 Hz poll reads) answers at once while the connect is
-/// blocked, `pair_device` itself has not returned yet, and `devices_state` —
-/// which takes the shell lock — waits until the connect answers.
+/// #280 A2/A4 — no single shell lock anymore: `pair_device` runs its
+/// `connect` on its own thread (and the command surface on the blocking
+/// pool), `session_state` reads the published snapshot lock-free, and
+/// `devices_state` — which used to take the shell mutex — now posts to the
+/// session lane and answers at once while the connect is blocked.
 #[test]
-fn pair_device_runs_while_session_state_answers_and_devices_state_waits_for_the_lock() {
+fn pair_device_runs_while_session_state_and_devices_state_answer_during_a_blocked_connect() {
     let double = BlockingConnect::new(FakeTrainer::new(controllable()));
     let started = Arc::clone(&double.started);
     let release = Arc::clone(&double.release);
@@ -804,7 +803,7 @@ fn pair_device_runs_while_session_state_answers_and_devices_state_waits_for_the_
         let shell = shell.clone();
         std::thread::spawn(move || shell.pair_device("fake-kickr"))
     };
-    // The connect is entered and blocked: the shell lock is held.
+    // The connect is entered and blocked on the device lane.
     started.wait();
 
     let asked = Instant::now();
@@ -820,8 +819,8 @@ fn pair_device_runs_while_session_state_answers_and_devices_state_waits_for_the_
         "pair_device must still be waiting on the blocked connect"
     );
 
-    // The known limitation (follow-up): a command that takes the shell lock
-    // waits for the connect to answer — `devices_state` is such a read.
+    // #280 A2: `devices_state` no longer waits on a shell mutex held by the
+    // connect — the session lane is free and answers promptly.
     let reader = {
         let shell = shell.clone();
         std::thread::spawn(move || {
@@ -830,14 +829,23 @@ fn pair_device_runs_while_session_state_answers_and_devices_state_waits_for_the_
             (dto.devices.len(), asked.elapsed())
         })
     };
-    std::thread::sleep(Duration::from_millis(60));
+    let reader_deadline = Instant::now() + Duration::from_millis(200);
+    while !reader.is_finished() && Instant::now() < reader_deadline {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert!(
+        reader.is_finished(),
+        "devices_state answers while the connect is still blocked"
+    );
     assert!(
         !pairing.is_finished(),
         "pair_device still waits while the connect is held"
     );
+    let (rows_while_blocked, waited) = reader.join().expect("the reader thread finishes");
+    assert_eq!(rows_while_blocked, 0, "nothing is paired yet");
     assert!(
-        !reader.is_finished(),
-        "devices_state waits on the shell lock held by the connect"
+        waited < Duration::from_millis(200),
+        "devices_state answered in {waited:?} while the connect was held"
     );
 
     release.wait();
@@ -847,12 +855,7 @@ fn pair_device_runs_while_session_state_answers_and_devices_state_waits_for_the_
         .expect("the trainer pairs once the connect answers");
     assert_eq!(dto.devices.len(), 1);
     assert_eq!(dto.devices[0].line.id, "fake-kickr");
+    assert_eq!(shell.devices_state().devices.len(), 1);
 
-    let (rows, waited) = reader.join().expect("the reader thread finishes");
-    assert_eq!(rows, 1);
-    assert!(
-        waited >= Duration::from_millis(50),
-        "devices_state should wait for the connect's lock release, waited {waited:?}"
-    );
     shell.shutdown();
 }

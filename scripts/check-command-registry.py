@@ -38,7 +38,7 @@ MAIN = ROOT / "apps" / "laptop" / "src-tauri" / "src" / "main.rs"
 COMMAND_RE = re.compile(
     r"#\[\s*tauri::command(?:\s*\([^)]*\))?\s*\]"
     r"(?:\s*(?:pub(?:\s*\([^)]*\))?)\s+)?"
-    r"(?:\s*async\s+)?"
+    r"(?P<async>\s*async\s+)?"
     r"fn\s+([A-Za-z_][A-Za-z0-9_]*)",
     re.S,
 )
@@ -53,8 +53,12 @@ def strip_comments(text: str) -> str:
     return LINE_COMMENT_RE.sub("", text)
 
 
-def defined_commands(commands_text: str) -> list[str]:
-    return COMMAND_RE.findall(strip_comments(commands_text))
+def defined_commands(commands_text: str) -> list[tuple[str, bool]]:
+    """Return (name, is_async) for every #[tauri::command] function."""
+    return [
+        (match.group(2), match.group(1) is not None)
+        for match in COMMAND_RE.finditer(strip_comments(commands_text))
+    ]
 
 
 def registered_commands(main_text: str) -> tuple[list[str], list[str]]:
@@ -85,10 +89,17 @@ def check(commands_text: str, main_text: str) -> list[str]:
         errors.append("main.rs: no generate_handler![...] list found")
 
     seen: set[str] = set()
-    for name in defined:
+    for name, is_async in defined:
         if name in seen:
             errors.append(f"commands.rs: command {name} is defined twice")
         seen.add(name)
+        # Review #280, A1: a synchronous #[tauri::command] runs on the Tauri
+        # main thread and freezes IPC and repaint for the whole command.
+        if not is_async:
+            errors.append(
+                f"commands.rs: command {name} is not async; every "
+                "#[tauri::command] handler must be async behind run_blocking"
+            )
 
     seen_registered: set[str] = set()
     for name in registered:
@@ -116,11 +127,11 @@ def self_test() -> list[str]:
     commands = """
 //! Commands.
 #[tauri::command]
-pub fn alpha() -> u8 { 1 }
+pub async fn alpha() -> u8 { 1 }
 
 /// Doc comment.
 #[tauri::command]
-pub fn beta(state: State<'_, AppState>, mode: String) -> Result<(), ErrorDto> { todo!() }
+pub async fn beta(state: State<'_, AppState>, mode: String) -> Result<(), ErrorDto> { todo!() }
 """
     main = """
 tauri::generate_handler![
@@ -164,6 +175,14 @@ tauri::generate_handler![
     )
     if not any("beta" in e and "missing from generate_handler" in e for e in commented):
         failures.append("a commented-out handler entry was counted as registered")
+
+    sync = commands.replace(
+        "#[tauri::command]\npub async fn alpha",
+        "#[tauri::command]\npub fn alpha",
+    )
+    sync_errors = check(sync, main)
+    if not any("alpha" in e and "not async" in e for e in sync_errors):
+        failures.append("a synchronous #[tauri::command] function was not caught")
     return failures
 
 
@@ -182,7 +201,7 @@ def main(argv: list[str]) -> int:
             for failure in failures:
                 print(f"FAIL  check-command-registry --self-test: {failure}")
             return 1
-        print("PASS  check-command-registry --self-test: 6 planted faults caught, clean pair accepted")
+        print("PASS  check-command-registry --self-test: 7 planted faults caught, clean pair accepted")
         return 0
 
     if not COMMANDS.is_file() or not MAIN.is_file():
@@ -199,7 +218,7 @@ def main(argv: list[str]) -> int:
     defined = defined_commands(COMMANDS.read_text(encoding="utf-8"))
     print(
         f"PASS  check-command-registry: all {len(defined)} #[tauri::command] functions "
-        "are in generate_handler!"
+        "are async and in generate_handler!"
     )
     return 0
 

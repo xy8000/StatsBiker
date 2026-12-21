@@ -836,6 +836,9 @@ fn two_rides_restart_history_detail_three_exports_ana10_and_delete_over_sim() {
         // Pause: the 20 % hold is written, the clock frozen, recording goes on.
         let paused = shell.pause().expect("pause steps the target down");
         assert!(paused.paused);
+        // #280 C2: the response precedes the device ack; settle the hold write
+        // so the paused tick samples against the written 20 % hold.
+        assert_eq!(shell.pump(0).expect("the hold write settles"), 0);
         clock.advance_ms(1_000);
         let paused_tick = shell.tick().expect("a paused tick records a sample");
         assert_eq!(paused_tick.samples, 7, "the paused sample appends");
@@ -846,6 +849,7 @@ fn two_rides_restart_history_detail_three_exports_ana10_and_delete_over_sim() {
         assert!(!resumed.paused);
         let next = shell.next_block().expect("Next moves to block 1");
         assert_eq!(next.block_index, Some(1));
+        assert_eq!(shell.pump(0).expect("the resume and next writes settle"), 0);
         for _ in 0..5 {
             clock.advance_ms(1_000);
             shell.tick().expect("a lead-in tick records a sample");

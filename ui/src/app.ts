@@ -130,6 +130,21 @@ export const SCREENS: Record<RouteName, Screen> = {
 /** The poll cadence on the workout route (NFR-09: ≤ 200 ms sample-to-screen). */
 export const POLL_INTERVAL_MS = 100;
 
+/** The scale bounds of WKT-19/WKT-29: 50…200 % of the start FTP. */
+const SCALE_MIN_PERCENT = 50;
+const SCALE_MAX_PERCENT = 200;
+
+/**
+ * One ride intent in the FIFO (review 280, D1): every tap is sent in order,
+ * never dropped and never coalesced; a scale tap is one `step_scale(±1)` and
+ * one `ScaleStep` row. Modes stay a desired state (`#pendingMode`, latest wins).
+ */
+interface RideIntent {
+  readonly action: string;
+  readonly scaleDelta: number;
+  readonly run: () => Promise<SessionStateDto>;
+}
+
 /** The wide (laptop) composition breakpoint of NFR-63 / responsive.md §1. */
 export const WIDE_MEDIA_QUERY = "(min-width: 1200px)";
 
@@ -331,6 +346,16 @@ export class SbAppShell extends SbElement {
   // never dropped silently — the newest request is kept and replayed as soon
   // as the command in flight has ended (see `#endCommand`).
   #pendingMode: GoControlMode | null = null;
+  // Ride intents (review 280, D1): a tap that lands while a command is in
+  // flight waits here and is sent in order — never dropped (a scale tap is
+  // one `step_scale(±1)` = one ScaleStep row).
+  #intentQueue: RideIntent[] = [];
+  // The sum of the unconfirmed scale intents (review 280, D2): painted on
+  // top of the last DTO's scalePercent; zero means the DTO is authoritative.
+  #pendingScale = 0;
+  // The last DTO the shell painted (poll, command answer or seed): a refusal
+  // clears the pending intents and redraws the ride from it (review 280, D3).
+  #lastSession: SessionStateDto | null = null;
   // Settings' back edge is where it was entered from (UI-24).
   #settingsOrigin: RouteName | null = null;
   // The free-ride step's back edge is where it was entered from (rideStart
@@ -500,6 +525,9 @@ export class SbAppShell extends SbElement {
     this.#railDevices = [];
     this.#railToken += 1;
     this.#pendingMode = null;
+    this.#intentQueue = [];
+    this.#pendingScale = 0;
+    this.#lastSession = null;
 
     if (!isRoute(this.#route)) {
       const error: ErrorDto = { message: `unknown route: ${this.#route}`, retryable: false };
@@ -934,7 +962,9 @@ export class SbAppShell extends SbElement {
     try {
       const dto: SessionStateDto = await sessionState();
       if (generation !== this.#pollGeneration || this.#mounted !== "workout") return;
-      SCREENS.workout.update(dto);
+      // review 280 D2: a poll never overwrites the optimistic scale — it is painted
+      // with `scalePercent + #pendingScale` while scale intents are pending.
+      this.#paint(dto);
       if (dto.state !== SESSION_RUNNING) {
         this.#stopPoll();
         // A session-finished transition (UI-22): as soon as the summary DTO
@@ -972,7 +1002,7 @@ export class SbAppShell extends SbElement {
       // the returned snapshot so the first paint is already the running ride.
       await Promise.resolve();
       if (token === this.#bootToken && this.#mounted === "workout") {
-        SCREENS.workout.update(snapshot);
+        this.#paint(snapshot);
       }
     } catch (error: unknown) {
       if (token === this.#bootToken) this.#fail(token, toErrorDto(error), "go");
@@ -998,7 +1028,7 @@ export class SbAppShell extends SbElement {
       this.navigate("workout");
       await Promise.resolve();
       if (token === this.#bootToken && this.#mounted === "workout") {
-        SCREENS.workout.update(snapshot);
+        this.#paint(snapshot);
       }
     } catch (error: unknown) {
       if (token === this.#bootToken) this.#fail(token, toErrorDto(error), "start_free_ride");
@@ -1024,7 +1054,7 @@ export class SbAppShell extends SbElement {
       this.navigate("workout");
       await Promise.resolve();
       if (token === this.#bootToken && this.#mounted === "workout") {
-        SCREENS.workout.update(snapshot);
+        this.#paint(snapshot);
       }
     } catch (error: unknown) {
       if (token === this.#bootToken) this.#fail(token, toErrorDto(error), "resume_unfinished_ride");
@@ -1055,24 +1085,108 @@ export class SbAppShell extends SbElement {
   }
 
   /**
-   * Run one ride-state command (`pause`, `resume`, `next_block`, `step_scale`,
-   * `reopen_notice`) and hand its snapshot straight to the mounted workout
-   * screen; the poll keeps running and its next answer agrees with the
-   * command's.
+   * Paint one DTO on the mounted workout screen (review 280, D2): the DTO is
+   * remembered as the authoritative base for a refusal redraw, and while
+   * scale intents are unconfirmed it is painted with the buffered scale
+   * (`scalePercent + #pendingScale`) and the bound flags derived from the
+   * buffered value (50…200 %, both false while paused, WKT-29). With
+   * `#pendingScale == 0` the DTO is painted as it is.
    */
-  private async runRideCommand(run: () => Promise<SessionStateDto>, action: string): Promise<void> {
+  #paint(session: SessionStateDto): void {
+    this.#lastSession = session;
+    if (this.#mounted !== "workout") return;
+    SCREENS.workout.update(this.#withPendingScale(session));
+  }
+
+  #withPendingScale(session: SessionStateDto): SessionStateDto {
+    if (this.#pendingScale === 0) return session;
+    const buffered = Math.min(
+      SCALE_MAX_PERCENT,
+      Math.max(SCALE_MIN_PERCENT, session.scalePercent + this.#pendingScale)
+    );
+    const adjustable = session.paused !== true;
+    return {
+      ...session,
+      scalePercent: buffered,
+      canScaleDown: adjustable && buffered > SCALE_MIN_PERCENT,
+      canScaleUp: adjustable && buffered < SCALE_MAX_PERCENT
+    };
+  }
+
+  /**
+   * Queue one ride intent and start it when the command slot is free (review
+   * review 280, D1/D2): a tap that lands while a command is in flight is sent in
+   * order after it, never dropped. A scale tap is painted optimistically at
+   * once; a tap past the 50…200 % bound or while paused is not queued (the
+   * button is disabled at the bound and while paused anyway, WKT-29).
+   */
+  private runRideCommand(run: () => Promise<SessionStateDto>, action: string, delta = 0): void {
+    if (delta !== 0) {
+      const current = this.#lastSession;
+      if (current === null || current.paused === true) return;
+      const next = current.scalePercent + this.#pendingScale + delta;
+      if (next < SCALE_MIN_PERCENT || next > SCALE_MAX_PERCENT) return;
+      this.#pendingScale += delta;
+      SCREENS.workout.update(this.#withPendingScale(current));
+    }
+    this.#intentQueue.push({ action, scaleDelta: delta, run });
+    if (!this.#commandBusy) void this.#runNextIntent();
+  }
+
+  /** Run the head of the intent FIFO; `#drainCommands` replays what follows. */
+  async #runNextIntent(): Promise<void> {
     if (this.#commandBusy) return;
+    const intent = this.#intentQueue.shift();
+    if (intent === undefined) {
+      this.#replayPendingMode();
+      return;
+    }
     const token = this.#bootToken;
     this.#commandBusy = true;
     try {
-      const snapshot = await run();
-      if (token !== this.#bootToken || this.#mounted !== "workout") return;
-      SCREENS.workout.update(snapshot);
+      const snapshot = await intent.run();
+      if (token !== this.#bootToken) return;
+      if (intent.scaleDelta !== 0) this.#pendingScale -= intent.scaleDelta;
+      this.#paint(snapshot);
     } catch (error: unknown) {
-      if (token === this.#bootToken) this.#fail(token, toErrorDto(error), action);
+      if (token !== this.#bootToken) return;
+      // review 280 D3: a refusal is an ordinary answer — the ride stays mounted and
+      // the cause lands in the workout screen's reserved notice box (the same
+      // pattern as rejectMode). The failed intent type is cleared and the
+      // screen falls back to the last DTO.
+      if (intent.scaleDelta !== 0) {
+        this.#intentQueue = this.#intentQueue.filter((queued) => queued.scaleDelta === 0);
+        this.#pendingScale = 0;
+      } else {
+        this.#intentQueue = [];
+      }
+      if (this.#mounted === "workout") {
+        if (this.#lastSession !== null) {
+          SCREENS.workout.update(this.#lastSession);
+        }
+        Workout.rejectCommand(toErrorDto(error));
+      }
     } finally {
-      this.#endCommand();
+      this.#commandBusy = false;
+      this.#drainCommands();
     }
+  }
+
+  /** Release the slot: first the intent FIFO, then the newest pending mode. */
+  #drainCommands(): void {
+    if (this.#commandBusy) return;
+    if (this.#intentQueue.length > 0) {
+      void this.#runNextIntent();
+      return;
+    }
+    this.#replayPendingMode();
+  }
+
+  #replayPendingMode(): void {
+    const pending = this.#pendingMode;
+    this.#pendingMode = null;
+    if (pending === null || this.#mounted !== "workout") return;
+    void this.runModeCommand(() => setControlMode(pending), pending);
   }
 
   /**
@@ -1104,7 +1218,7 @@ export class SbAppShell extends SbElement {
       // it. An answer naming another mode than asked is shown as a refusal,
       // never hidden behind a switch that moved without the core.
       const answered = Workout.modeOf(snapshot);
-      SCREENS.workout.update(snapshot);
+      this.#paint(snapshot);
       if (answered === mode) Workout.confirmMode();
       else Workout.rejectMode({ message: "", retryable: false });
     } catch (error: unknown) {
@@ -1116,16 +1230,14 @@ export class SbAppShell extends SbElement {
   }
 
   /**
-   * Release the one-command slot and replay the mode the athlete asked for
-   * while it was taken (`#pendingMode`). The replay only runs while the ride
-   * screen is mounted: a request whose ride is gone has nothing to answer.
+   * Release the one-command slot: the intent FIFO is pumped first, then the
+   * newest mode the athlete asked for while it was taken (`#pendingMode`,
+   * review 280 D1). A mode is a desired state (latest wins); ride intents go
+   * out in the order they were tapped.
    */
   #endCommand(): void {
     this.#commandBusy = false;
-    const pending = this.#pendingMode;
-    this.#pendingMode = null;
-    if (pending === null || this.#mounted !== "workout") return;
-    void this.runModeCommand(() => setControlMode(pending), pending);
+    this.#drainCommands();
   }
 
   /**
@@ -1195,14 +1307,20 @@ export class SbAppShell extends SbElement {
       targetW?: unknown;
       percent?: unknown;
     }
-  ): { run: () => Promise<SessionStateDto>; mode: GoControlMode | null; action: string } | null {
+  ): {
+    run: () => Promise<SessionStateDto>;
+    mode: GoControlMode | null;
+    action: string;
+    scaleDelta: number;
+  } | null {
     if (this.#mounted !== "workout") return null;
     const actions = Workout.WORKOUT_ACTIONS;
     const noticeId = noticeIdOf(detail);
-    const command = (run: () => Promise<SessionStateDto>, action: string) => ({
+    const command = (run: () => Promise<SessionStateDto>, action: string, scaleDelta = 0) => ({
       run,
       mode: null,
-      action
+      action,
+      scaleDelta
     });
     switch (name) {
       case actions.pause: {
@@ -1220,10 +1338,14 @@ export class SbAppShell extends SbElement {
         // core would refuse with `NoNextBlock` and the shell would drop into
         // its error state (operator report 2026-12-20).
         return Workout.nextAvailable() ? command(nextBlock, "next_block") : null;
-      case actions.scaleUp:
-        return command(() => stepScale(scaleDelta(detail.delta, 1)), "step_scale");
-      case actions.scaleDown:
-        return command(() => stepScale(scaleDelta(detail.delta, -1)), "step_scale");
+      case actions.scaleUp: {
+        const delta = scaleDelta(detail.delta, 1);
+        return command(() => stepScale(delta), "step_scale", delta);
+      }
+      case actions.scaleDown: {
+        const delta = scaleDelta(detail.delta, -1);
+        return command(() => stepScale(delta), "step_scale", delta);
+      }
       case actions.freeTargetDown:
       case actions.freeTargetUp: {
         // The free ride's manual ERG watt target (WKT-26, operator decision
@@ -1250,11 +1372,12 @@ export class SbAppShell extends SbElement {
       }
       case actions.mode: {
         // The in-ride ERG↔SIM switch (WKT-18, §8.8): the SegmentedControl's
-        // `mode` action carries the requested mode.
+        // `mode` action carries the requested mode. A mode stays a desired
+        // state (latest wins), never a FIFO intent.
         const mode = controlModeOf(detail);
         return mode === null
           ? null
-          : { run: () => setControlMode(mode), mode, action: "set_control_mode" };
+          : { run: () => setControlMode(mode), mode, action: "set_control_mode", scaleDelta: 0 };
       }
       case actions.sim: {
         // The notice `Sim` slot (ACT-02): with the notice id from the screen
@@ -1262,7 +1385,12 @@ export class SbAppShell extends SbElement {
         // `ModeSwitch` row); a bare `sim` without an id stays on the generic
         // ERG → SIM switch.
         if (noticeId === null) {
-          return { run: () => setControlMode("sim"), mode: "sim", action: "set_control_mode" };
+          return {
+            run: () => setControlMode("sim"),
+            mode: "sim",
+            action: "set_control_mode",
+            scaleDelta: 0
+          };
         }
         return command(() => noticeAction(noticeId, "sim"), "notice_action");
       }
@@ -1417,7 +1545,7 @@ export class SbAppShell extends SbElement {
       });
       if (command !== null) {
         if (command.mode !== null) void this.runModeCommand(command.run, command.mode);
-        else void this.runRideCommand(command.run, command.action);
+        else this.runRideCommand(command.run, command.action, command.scaleDelta);
         return;
       }
     }

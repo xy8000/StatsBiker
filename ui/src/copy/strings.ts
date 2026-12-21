@@ -672,6 +672,13 @@ export const strings = {
         simUnsupported: "Trainer does not support SIM",
         unknown: "The switch was refused"
       },
+      // The refused ride command (review 280, D3): a refused scale step,
+      // pause, resume or Next never unmounts the ride — the cause sits in the
+      // reserved notice box like a refused mode switch.
+      commandError: {
+        label: "Command not applied",
+        unknown: "The action was refused"
+      },
       // The wide L03 Ride composition (UI-20; LIVE-02, LIVE-03, NTC-02): the
       // laptop power cell label, the chart panel's accessible label (the
       // visible overline is gone since v0.1.6) and the vertical power-axis

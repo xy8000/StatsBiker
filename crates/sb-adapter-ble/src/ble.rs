@@ -244,9 +244,34 @@ struct Call {
     reply: Sender<Reply>,
 }
 
-/// How long a caller waits for the worker before giving up. Long enough for a
-/// scan plus a connect; a wedged radio must not wedge the UI thread.
+/// The long default: long enough for a scan plus a connect; a wedged radio
+/// must not wedge the UI thread. Control writes have their own deadlines below
+/// (review #280, C5).
 const CALL_TIMEOUT: Duration = Duration::from_secs(30);
+/// SetTarget, SetResistance and Release: the upper bound for a dead link, not
+/// the expected latency — a timeout is a transient error into the ERG ladder.
+const CONTROL_WRITE_TIMEOUT: Duration = Duration::from_millis(1_000);
+/// RequestControl (the control-point handshake) has its own, slightly longer
+/// deadline.
+const REQUEST_CONTROL_TIMEOUT: Duration = Duration::from_millis(2_000);
+
+/// The per-command-call deadline (review #280, C5): control writes answer a
+/// dead link within 1 s, RequestControl within 2 s; scan, connect and poll
+/// keep the long deadline.
+fn deadline_for(command: &Command) -> Duration {
+    match command {
+        Command::SetTarget(_) | Command::SetResistance(_) | Command::Release => {
+            CONTROL_WRITE_TIMEOUT
+        }
+        Command::RequestControl => REQUEST_CONTROL_TIMEOUT,
+        Command::Scan(_, _)
+        | Command::Connect(_)
+        | Command::Poll(_)
+        | Command::Disconnect
+        | Command::Linked
+        | Command::Shutdown => CALL_TIMEOUT,
+    }
+}
 
 /// The `TrainerPort` implementation for direct BLE on all five targets (§13.1).
 pub struct BleTrainer {
@@ -303,9 +328,10 @@ impl BleTrainer {
     }
 }
 
-/// Queue one call on the BLE worker and wait for its reply (bounded by
-/// [`CALL_TIMEOUT`]).
+/// Queue one call on the BLE worker and wait for its reply, bounded by the
+/// command's own deadline (review #280, C5).
 fn send(tx: &Sender<Call>, command: Command) -> Reply {
+    let deadline = deadline_for(&command);
     let (reply_tx, reply_rx) = mpsc::channel();
     if tx
         .send(Call {
@@ -316,9 +342,9 @@ fn send(tx: &Sender<Call>, command: Command) -> Reply {
     {
         return Reply::Err(PortError::Unavailable("BLE worker is gone"));
     }
-    match reply_rx.recv_timeout(CALL_TIMEOUT) {
+    match reply_rx.recv_timeout(deadline) {
         Ok(reply) => reply,
-        Err(_) => Reply::Err(PortError::Timeout(CALL_TIMEOUT.as_millis() as u64)),
+        Err(_) => Reply::Err(PortError::Timeout(deadline.as_millis() as u64)),
     }
 }
 
@@ -1036,5 +1062,53 @@ impl TrainerPort for BleTrainer {
             Reply::Devices(devices) => devices,
             _ => Vec::new(),
         }
+    }
+}
+
+#[cfg(test)]
+mod deadline_tests {
+    use super::*;
+    use sb_domain::{ResistancePercent, Watt};
+
+    /// Review #280, C5: control writes get the 1 s dead-link deadline,
+    /// RequestControl 2 s, scan/connect/poll the long default.
+    #[test]
+    fn control_writes_have_their_own_deadlines() {
+        let target = Command::SetTarget(Watt::new(200).unwrap());
+        let resistance = Command::SetResistance(ResistancePercent::default());
+        assert_eq!(deadline_for(&target), Duration::from_millis(1_000));
+        assert_eq!(deadline_for(&resistance), Duration::from_millis(1_000));
+        assert_eq!(
+            deadline_for(&Command::Release),
+            Duration::from_millis(1_000)
+        );
+        assert_eq!(
+            deadline_for(&Command::RequestControl),
+            Duration::from_millis(2_000)
+        );
+        assert_eq!(
+            deadline_for(&Command::Connect(DeviceId::new("x"))),
+            CALL_TIMEOUT
+        );
+        assert_eq!(deadline_for(&Command::Poll(Duration::ZERO)), CALL_TIMEOUT);
+    }
+
+    #[test]
+    fn a_silent_worker_times_out_with_the_command_deadline() {
+        let (tx, rx) = mpsc::channel::<Call>();
+        // The worker reads the call and never replies: a dead link.
+        let worker = std::thread::spawn(move || {
+            let _call = rx.recv().expect("the call arrives");
+            std::thread::sleep(Duration::from_millis(1_500));
+        });
+        let started = std::time::Instant::now();
+        let reply = send(&tx, Command::Release);
+        let elapsed = started.elapsed();
+        assert!(matches!(reply, Reply::Err(PortError::Timeout(1_000))));
+        assert!(
+            elapsed >= Duration::from_millis(950) && elapsed < Duration::from_millis(1_400),
+            "the Release deadline is 1 s, took {elapsed:?}"
+        );
+        worker.join().unwrap();
     }
 }

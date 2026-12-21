@@ -12,13 +12,13 @@ use std::time::Duration;
 
 use sb_domain::{DeviceId, DeviceState};
 use sb_ports::{
-    ClockPort, DeviceKind, DiscoveredTrainer, RememberedDevicesPort, RideLogPort, ScanCancel,
-    TrainerPort,
+    Capabilities, ClockPort, DeviceKind, DiscoveredTrainer, PortError, RememberedDevicesPort,
+    RideLogPort, ScanCancel, TrainerPort,
 };
 
 use crate::devices::DeviceEntry;
 use crate::error::AppError;
-use crate::flow::SessionHost;
+use crate::flow::{SessionHost, SessionState};
 use crate::memory::DeviceMemory;
 
 /// One device a scan found (BE-48): its discovery data and whether it is
@@ -143,18 +143,97 @@ impl SessionHost {
     where
         S: RideLogPort + RememberedDevicesPort,
     {
+        let connected = trainer.connect(device_id);
+        let entry = self.complete_add_device(store, clock, device_id, connected)?;
+        let control = if entry.kind == DeviceKind::Trainer && entry.capabilities.control {
+            trainer.request_control()
+        } else {
+            Ok(())
+        };
+        self.complete_pair_control(store, clock, device_id, control)?;
+        Ok(self.devices().get(device_id).cloned().unwrap_or(entry))
+    }
+
+    /// The commit half of `connect` for the pairing/add-device path (review
+    /// #280, A5): the command thread performed `connect`, this records the
+    /// registry transitions, source changes and the connection log.
+    pub fn complete_add_device<S>(
+        &mut self,
+        store: &mut S,
+        clock: &dyn ClockPort,
+        device_id: &DeviceId,
+        result: Result<Capabilities, PortError>,
+    ) -> Result<DeviceEntry, AppError>
+    where
+        S: RideLogPort,
+    {
+        let before = self.resolved_sources();
         let at_epoch_ms = clock.epoch_millis() as i64;
-        let entry = self.add_device_with(trainer, store, clock, device_id)?;
-        if entry.kind == DeviceKind::Trainer && entry.capabilities.control {
-            if let Err(error) = trainer.request_control() {
-                // The link answered the connect but not the control request:
-                // the device is degraded, not paired ready.
-                let _ =
-                    self.devices_mut()
-                        .transition(device_id, DeviceState::Degraded, at_epoch_ms);
-                return Err(AppError::Port(error));
+        let name = self
+            .devices()
+            .get(device_id)
+            .map(|entry| entry.name.clone())
+            .or_else(|| self.devices().advertised_name(device_id).map(str::to_owned))
+            .unwrap_or_else(|| device_id.as_str().to_owned());
+        let result = match result {
+            Ok(capabilities) => {
+                let entry = self
+                    .devices_mut()
+                    .connected(device_id, &name, &capabilities, at_epoch_ms)?
+                    .clone();
+                self.record_source_changes_with(store, clock, &before)?;
+                Ok(entry)
+            }
+            Err(error) => {
+                if let Some(state) = self.devices().get(device_id).map(|entry| entry.state) {
+                    if matches!(state, DeviceState::Idle | DeviceState::Scanning) {
+                        let _ = self.devices_mut().transition(
+                            device_id,
+                            DeviceState::Connecting,
+                            at_epoch_ms,
+                        );
+                    }
+                    let _ =
+                        self.devices_mut()
+                            .transition(device_id, DeviceState::Lost, at_epoch_ms);
+                }
+                Err(AppError::Port(error))
+            }
+        };
+        if self.state() == SessionState::Running {
+            let synced = self.sync_connection_log_with(store, clock);
+            if result.is_ok() {
+                synced?;
             }
         }
+        result
+    }
+
+    /// The commit half of the pairing's control request and memory (review
+    /// #280, A5): registers the trainer capabilities, degrades on a refused
+    /// control request and remembers the device with the role it holds.
+    pub fn complete_pair_control<S>(
+        &mut self,
+        store: &mut S,
+        clock: &dyn ClockPort,
+        device_id: &DeviceId,
+        control: Result<(), PortError>,
+    ) -> Result<DeviceEntry, AppError>
+    where
+        S: RememberedDevicesPort,
+    {
+        if let Err(error) = control {
+            // The link answered the connect but not the control request: the
+            // device is degraded, not paired ready.
+            let at_epoch_ms = clock.epoch_millis() as i64;
+            let _ = self
+                .devices_mut()
+                .transition(device_id, DeviceState::Degraded, at_epoch_ms);
+            return Err(AppError::Port(error));
+        }
+        let Some(entry) = self.devices().get(device_id).cloned() else {
+            return Err(AppError::UnknownDevice(device_id.clone()));
+        };
         if entry.kind == DeviceKind::Trainer {
             // A read-only trainer (no Control Point) still records: the host
             // learns its capabilities so a ride starts without a setpoint

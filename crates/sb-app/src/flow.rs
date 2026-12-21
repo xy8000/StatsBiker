@@ -43,8 +43,8 @@ use sb_domain::{
     reconnect_delay_ms, resume_execution,
 };
 use sb_ports::{
-    Capabilities, ClockPort, Finalised, READ_ONLY_TRAINER_REASON, RememberedDevice, RideLogPort,
-    TrainerPort,
+    Ack, Capabilities, ClockPort, Finalised, PortError, READ_ONLY_TRAINER_REASON, RememberedDevice,
+    RideLogPort, TrainerPort,
 };
 
 use crate::devices::{DeviceEntry, DeviceRegistry, NO_DEVICE_REASON, ResolvedSources};
@@ -58,7 +58,9 @@ use crate::notices::NoticeView;
 use crate::pairing::{Paired, pair_registered};
 use crate::readings::{DeviceReadings, ReadingCache, TargetMode, TargetReading, device_readings};
 use crate::recovery::{RecoveredRide, recover_unfinished_ride};
-use crate::session::{DEFAULT_POLL_WAIT, RideCore, TargetWriteOutcome, is_link_error};
+use crate::session::{
+    DEFAULT_POLL_WAIT, RideCore, TargetTicket, TargetWriteOutcome, is_link_error,
+};
 use crate::signals::{RideSignal, SignalTick, SignalTracker};
 
 /// §8.8 rule 5: the refusal of a switch to SIM on a trainer that does not
@@ -263,6 +265,158 @@ pub struct SessionSnapshot {
     /// state from the domain's single state machine, its role and its metrics.
     /// Empty when no device is connected — a ride may start that way.
     pub devices: Vec<DeviceEntry>,
+}
+
+/// The work one detached tick hands to the shell's I/O lanes (review #280,
+/// A4/B4): the pause event, a target write that is due and a reconnect
+/// attempt that is due. All three are decisions only — no device call was
+/// made on the session owner.
+pub struct TickWork {
+    pub event: Option<PauseEvent>,
+    pub target: Option<TargetTicket>,
+    pub reconnect: Option<ReconnectJob>,
+}
+
+/// One due reconnect attempt, decided on the session owner and executed on
+/// the shell's device lane (review #280, B4): everything the port call needs.
+#[derive(Debug, Clone)]
+pub struct ReconnectJob {
+    pub device_id: DeviceId,
+    pub name: String,
+    pub holds_control: bool,
+    pub attempt_no: u32,
+    pub delay_ms: i64,
+    pub at: Millis,
+    pub mono_at: Millis,
+    pub at_epoch_ms: i64,
+    /// The target to re-apply once control is back (the 20 % hold while
+    /// paused); `None` in SIM, on a read-only trainer and with no target.
+    pub reapply_target: Option<Watt>,
+}
+
+/// What the device lane observed for a [`ReconnectJob`]: the connect answer,
+/// the optional control request, and the optional target re-application.
+pub struct ReconnectResult {
+    pub connect: Result<Capabilities, PortError>,
+    /// `Some` when a control request was attempted (`holds_control` and the
+    /// connected capabilities report control).
+    pub control: Option<Result<(), PortError>>,
+    pub control_reacquired: bool,
+    /// `Some` when `reapply_target` was written.
+    pub reapply: Option<Result<Ack, PortError>>,
+}
+
+/// What `go` has to write before it can commit (review #280, A5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GoWrite {
+    /// Write the first ERG target.
+    Target(Watt),
+    /// Release the setpoint for a SIM start.
+    Release,
+}
+
+/// The decision half of `GO`: what the command thread writes and what
+/// [`SessionHost::complete_go`] needs to commit the ride.
+pub struct GoPreparation {
+    pub write: Option<GoWrite>,
+    ride_id: RideId,
+    first_target: Watt,
+    checksum: sb_domain::PlanChecksum,
+    start_mode: ControlMode,
+    start_mode_source: StartModeSource,
+}
+
+/// What a free ride's start has to write before it can commit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FreeRideWrite {
+    Release {
+        resistance: Option<ResistancePercent>,
+    },
+}
+
+/// The decision half of a free ride's start.
+pub struct FreeRidePreparation {
+    pub write: Option<FreeRideWrite>,
+    ride_id: RideId,
+}
+
+/// The port write a queued ride-start or resume needs (review #280, A5):
+/// nothing, a release, or a prepared ERG target ticket.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StartWrite {
+    None,
+    Release,
+    Target(TargetTicket),
+}
+
+/// The decision half of `Resume` on an unfinished ride: the rebuilt ride and
+/// everything [`SessionHost::complete_resume_unfinished_ride`] installs.
+pub struct ResumePreparation {
+    pub write: StartWrite,
+    ride: RideCore,
+    plan: Option<Plan>,
+    free_ride: bool,
+    execution_ended_at_ms: Option<i64>,
+    scale: FtpScale,
+    block_index: usize,
+    block_started_at_ms: i64,
+    plan_offsets: Vec<(i64, i64)>,
+    last_executed: Option<Watt>,
+    workout_id: Option<WorkoutId>,
+    name: Option<String>,
+    repeat: Option<RepeatControl>,
+    start_mode: ControlMode,
+    start_mode_source: StartModeSource,
+    audio_notice: bool,
+}
+
+/// What a mid-workout mode switch has to write before it can commit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ModeWrite {
+    Release,
+    EnterErg { written: Watt, ticket: TargetTicket },
+}
+
+/// The decision half of a mode switch.
+pub struct ModePreparation {
+    pub write: Option<ModeWrite>,
+    pub noop: bool,
+    pub at: Millis,
+    pub mode: ControlMode,
+}
+
+/// The port outcome of a mode switch, matching [`ModeWrite`].
+pub enum ModeOutcome {
+    Release(Result<(), PortError>),
+    EnterErg(Result<Ack, PortError>),
+}
+
+/// The decision half of a `set_resistance` command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ResistancePreparation {
+    pub level: ResistancePercent,
+}
+
+/// What a notice action has to write before it can commit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoticeWrite {
+    None,
+    Release,
+    Target(TargetTicket),
+}
+
+/// The decision half of a notice action.
+pub struct NoticePreparation {
+    pub write: NoticeWrite,
+    notice_id: String,
+    at: Millis,
+    sim_intervention: bool,
+}
+
+/// The port outcome of a notice action, matching [`NoticeWrite`].
+pub enum NoticeOutcome {
+    Release(Result<(), PortError>),
+    Target(Result<Ack, PortError>),
 }
 
 struct SelectedWorkout {
@@ -472,6 +626,16 @@ impl RunningWorkout {
     /// cursor and the displayed target still advance but no setpoint is
     /// written (WKT-18).
     fn execute(&mut self, ports: &mut SessionPorts<'_>, policy: &ErgPolicy) {
+        if let Some(ticket) = self.execute_step(ports.clock, policy) {
+            self.write_ticket_now(ticket, ports.trainer, ports.clock);
+        }
+    }
+
+    /// The executor's decision half (review #280, B4): the same block/ramp
+    /// decision as [`Self::execute`], but a target that must be written is
+    /// prepared as a [`TargetTicket`] and the port call is left to the
+    /// caller's I/O lane. `None` when no write is due.
+    fn execute_step(&mut self, clock: &dyn ClockPort, policy: &ErgPolicy) -> Option<TargetTicket> {
         // A free ride has no plan: no block boundary and no plan target. Its
         // manual ERG target (WKT-26, operator decision 2026-12-20) runs the
         // same §9.4 retry ladder through the tick when a write was not taken
@@ -479,19 +643,19 @@ impl RunningWorkout {
         let Some(plan) = self.plan.as_ref() else {
             if self.free_ride && self.ride.mode() == ControlMode::Erg && self.ride.control_enabled()
             {
-                self.retry_free_target(ports);
+                return self.retry_free_target_step(clock);
             }
-            return;
+            return None;
         };
         if self.execution_ended_at_ms.is_some() {
-            return;
+            return None;
         }
         // The policy carries the WKT-11 parameters; the ramp policy is the
         // sole resolution rule today and the cadence window feeds BE-10.
         debug_assert_eq!(policy.ramp, sb_domain::RampPolicy::LinearMomentary);
-        let now = self.ride.ride_time(ports.clock);
+        let now = self.ride.ride_time(clock);
         if self.ride.is_paused() || self.ride.in_lead_in() {
-            return;
+            return None;
         }
 
         let cursor = advance_block(
@@ -519,16 +683,13 @@ impl RunningWorkout {
 
         // `plan` is re-borrowed below: the FTP re-base is a `&mut self` and the
         // reference taken before the boundary does not outlive it.
-        let Some(block) = self
+        let block = self
             .plan
             .as_ref()
-            .and_then(|plan| plan.block(self.block_index))
-        else {
-            return;
-        };
+            .and_then(|plan| plan.block(self.block_index))?;
         let elapsed = block_elapsed_ms(block, self.block_started_at_ms, now.as_millis());
         let Ok(desired) = momentary_target(block, &self.scale, elapsed) else {
-            return;
+            return None;
         };
 
         // ERG-01: one target in flight. A due retry re-writes the identical
@@ -537,17 +698,9 @@ impl RunningWorkout {
         if !crossed_boundary {
             if let Some(due) = self.ride.retry_due() {
                 if now < due {
-                    return;
+                    return None;
                 }
-                let pending = self.ride.pending_target();
-                if let Some(TargetWriteOutcome::Acknowledged) =
-                    self.ride.retry_if_due(ports.trainer, now)
-                {
-                    if let Some(target) = pending {
-                        self.last_written = Some(target);
-                    }
-                }
-                return;
+                return self.ride.prepare_retry(now);
             }
         }
 
@@ -555,18 +708,42 @@ impl RunningWorkout {
         // a ramp whose momentary target moved writes again.
         let needs_write = crossed_boundary || self.last_executed != Some(desired);
         if !needs_write {
-            return;
+            return None;
         }
         self.last_executed = Some(desired);
         if self.ride.mode() != ControlMode::Erg || !self.ride.control_enabled() {
-            return;
+            return None;
         }
-        match self.ride.execute_target(ports.trainer, desired, now) {
-            TargetWriteOutcome::Acknowledged => self.last_written = Some(desired),
-            // The previous target stays in force (WKT-11); the retry ladder or
-            // the warning state owns what happens next.
-            TargetWriteOutcome::Retrying { .. } | TargetWriteOutcome::Refused => {}
+        self.ride.prepare_target_intent(desired, now).ok().flatten()
+    }
+
+    /// Execute one prepared target ticket immediately through a trainer port
+    /// (the synchronous path of the direct use cases and tests); the shell's
+    /// I/O lane completes the same ticket through [`Self::complete_ticket`].
+    fn write_ticket_now(
+        &mut self,
+        ticket: TargetTicket,
+        trainer: &mut dyn TrainerPort,
+        clock: &dyn ClockPort,
+    ) -> TargetWriteOutcome {
+        let result = trainer.set_target(ticket.target);
+        let at = self.ride.ride_time(clock);
+        self.complete_ticket(ticket, result, at)
+    }
+
+    /// Apply a ticket's port outcome to the ride and keep `last_written`
+    /// honest: only an acknowledged write is the last written target.
+    fn complete_ticket(
+        &mut self,
+        ticket: TargetTicket,
+        outcome: Result<Ack, PortError>,
+        at: Millis,
+    ) -> TargetWriteOutcome {
+        let outcome = self.ride.complete_target_write(ticket, outcome, at);
+        if matches!(outcome, TargetWriteOutcome::Acknowledged) {
+            self.last_written = Some(ticket.target);
         }
+        outcome
     }
 
     /// Append one intervention row for this ride at `at` with the current block
@@ -584,28 +761,16 @@ impl RunningWorkout {
         Ok(())
     }
 
-    /// Drive the §9.4 retry ladder of a free ride's manual ERG target: when
-    /// the backoff elapsed, re-write the identical pending target and, on an
-    /// acknowledged retry, keep `written_target_w` honest. Paused and through
-    /// the resume lead-in nothing is written — the ladder waits, like a planned
-    /// block's.
-    fn retry_free_target(&mut self, ports: &mut SessionPorts<'_>) {
+    fn retry_free_target_step(&mut self, clock: &dyn ClockPort) -> Option<TargetTicket> {
         if self.ride.is_paused() || self.ride.in_lead_in() {
-            return;
+            return None;
         }
-        let now = self.ride.ride_time(ports.clock);
-        let Some(due) = self.ride.retry_due() else {
-            return;
-        };
+        let now = self.ride.ride_time(clock);
+        let due = self.ride.retry_due()?;
         if now < due {
-            return;
+            return None;
         }
-        let pending = self.ride.pending_target();
-        if let Some(TargetWriteOutcome::Acknowledged) = self.ride.retry_if_due(ports.trainer, now) {
-            if let Some(target) = pending {
-                self.last_written = Some(target);
-            }
-        }
+        self.ride.prepare_retry(now)
     }
 
     /// Keep the notice book in step with the ride at ride time `now` (BE-11,
@@ -1984,14 +2149,36 @@ impl SessionHost {
         &mut self,
         ports: &mut SessionPorts<'_>,
     ) -> Result<SessionSnapshot, AppError> {
+        let prep = self.prepare_resume_unfinished_ride(ports.log, ports.clock)?;
+        let mut release = Ok(());
+        let mut target_outcome = None;
+        match prep.write {
+            StartWrite::Release => release = ports.trainer.release(),
+            StartWrite::Target(ticket) => {
+                target_outcome = Some(ports.trainer.set_target(ticket.target));
+            }
+            StartWrite::None => {}
+        }
+        self.complete_resume_unfinished_ride(prep, release, target_outcome, ports.log, ports.clock)
+    }
+
+    /// The decision half of `Resume` on an unfinished ride (review #280, A5):
+    /// rebuilds the ride and the executing plan from the stored record and
+    /// decides the write the command thread makes before the ride is
+    /// installed.
+    pub fn prepare_resume_unfinished_ride(
+        &mut self,
+        log: &mut dyn RideLogPort,
+        clock: &dyn ClockPort,
+    ) -> Result<ResumePreparation, AppError> {
         let Some(recovered) = self.recovered.clone() else {
             return Err(AppError::NoUnfinishedRide);
         };
         if self.state == SessionState::Running {
             return Err(wrong_state(self.state, "resume the unfinished ride"));
         }
-        let record = ports.log.read_record(&recovered.ride_id)?.ok_or_else(|| {
-            AppError::Port(sb_ports::PortError::Store(format!(
+        let record = log.read_record(&recovered.ride_id)?.ok_or_else(|| {
+            AppError::Port(PortError::Store(format!(
                 "ride {} is not stored",
                 recovered.ride_id
             )))
@@ -2000,8 +2187,6 @@ impl SessionHost {
         let restart_at = Millis::from_millis(recovered.restart_at_ms);
         // The ride's executed plan (BE-29): the record carries the snapshot,
         // and a resumed ride rebuilds the executing plan from it (BE-27).
-        // `None` for a record stored before the plan was persisted and for a
-        // free ride.
         let plan = record.plan.as_ref().map(RidePlanSnapshot::to_plan);
         // The plan executor's state at the restart: the stored plan plus the
         // interventions up to the restart.
@@ -2014,9 +2199,7 @@ impl SessionHost {
             )
         });
         let mode = execution.map_or(header.start_mode, |execution| execution.mode);
-        // The ride's own scale snapshot (DATA-13): base FTP and stored start
-        // scale from the header, the ride's step count `d` from the last
-        // recorded ScaleStep (the same rows the executor derivation read).
+        // The ride's own scale snapshot (DATA-13).
         let steps = execution.map_or_else(
             || {
                 record
@@ -2036,7 +2219,7 @@ impl SessionHost {
             let _ = scale.step(steps);
         }
         let mut ride = RideCore::continue_after(
-            ports.clock,
+            clock,
             recovered.ride_id.clone(),
             mode,
             &record.samples,
@@ -2046,18 +2229,16 @@ impl SessionHost {
         if let Some(reason) = self.control_writes.read_only_reason() {
             ride = ride.read_only(reason);
         }
+        let mut write = StartWrite::None;
         if header.free_ride && self.control_writes.accepts_writes() {
             // A free ride keeps its SIM session (WKT-26): one release re-arms
             // the trainer's simulation mode, exactly like its first start.
-            ride.start_free_sim(ports.trainer)?;
+            write = StartWrite::Release;
         }
-        // The target the plan calls for at the restart — the momentary ramp
-        // value or the block's resolved target — is written at once in ERG,
-        // the write the boundary tick would make (WKT-11, §9.2 rule 1), and
-        // becomes `last_executed`/`last_written` so the next tick does not
-        // write it twice. In SIM it is the displayed reference only.
+        // The target the plan calls for at the restart is written at once in
+        // ERG (the write the boundary tick would make, WKT-11, §9.2 rule 1) and
+        // becomes `last_executed` so the next tick does not write it twice.
         let mut last_executed = None;
-        let mut last_written = None;
         if let (Some(plan), Some(execution)) = (plan.as_ref(), execution) {
             if let Some(block) = plan.block(execution.block_index) {
                 let elapsed = block_elapsed_ms(
@@ -2071,17 +2252,13 @@ impl SessionHost {
                         && !execution.execution_ended()
                         && self.control_writes.accepts_writes()
                     {
-                        if let TargetWriteOutcome::Acknowledged =
-                            ride.execute_target(ports.trainer, target, restart_at)
-                        {
-                            last_written = Some(target);
+                        if let Ok(Some(ticket)) = ride.prepare_target_intent(target, restart_at) {
+                            write = StartWrite::Target(ticket);
                         }
                     }
                 }
             }
         }
-        let audio_notice = self.settings.audio_notice;
-        self.selected = None;
         let workout_id = plan.as_ref().map(|plan| plan.workout_id.clone());
         let name = plan.as_ref().map(|plan| plan.name.clone());
         let repeat = plan
@@ -2090,21 +2267,78 @@ impl SessionHost {
             .map(RepeatControl::new);
         let block_index = execution.map_or(0, |execution| execution.block_index);
         let block_started_at_ms = execution.map_or(0, |execution| execution.block_started_at_ms);
-        // ISSUE-274: the restored block position seeds the plan-clock table, so
-        // a resumed ride's playhead and its samples share one clock. A ride
-        // skipped before the crash restores with the skipped remainder already
-        // in the offset (the table itself is not persisted).
+        // ISSUE-274: the restored block position seeds the plan-clock table.
         let plan_offsets = match (plan.as_ref(), header.free_ride) {
             (Some(plan), false) => {
                 vec![(0, plan_start_ms(plan, block_index) - block_started_at_ms)]
             }
             _ => Vec::new(),
         };
-        self.running = Some(RunningWorkout {
+        Ok(ResumePreparation {
+            write,
             ride,
             plan,
             free_ride: header.free_ride,
             execution_ended_at_ms: execution.and_then(|execution| execution.ended_at_ms),
+            scale,
+            block_index,
+            block_started_at_ms,
+            plan_offsets,
+            last_executed,
+            workout_id,
+            name,
+            repeat,
+            start_mode: header.start_mode,
+            start_mode_source: header.start_mode_source,
+            audio_notice: self.settings.audio_notice,
+        })
+    }
+
+    /// The commit half of `Resume` on an unfinished ride (review #280, A5):
+    /// installs the running state once the release answered; the restart
+    /// target's outcome lands through the same ticket completion as a live
+    /// write.
+    pub fn complete_resume_unfinished_ride(
+        &mut self,
+        prep: ResumePreparation,
+        release: Result<(), PortError>,
+        target_outcome: Option<Result<Ack, PortError>>,
+        log: &mut dyn RideLogPort,
+        clock: &dyn ClockPort,
+    ) -> Result<SessionSnapshot, AppError> {
+        let ResumePreparation {
+            write,
+            mut ride,
+            plan,
+            free_ride,
+            execution_ended_at_ms,
+            scale,
+            block_index,
+            block_started_at_ms,
+            plan_offsets,
+            last_executed,
+            workout_id,
+            name,
+            repeat,
+            start_mode,
+            start_mode_source,
+            audio_notice,
+        } = prep;
+        let ticket = match write {
+            StartWrite::Release => {
+                release?;
+                ride.note_released();
+                None
+            }
+            StartWrite::Target(ticket) => Some(ticket),
+            StartWrite::None => None,
+        };
+        self.selected = None;
+        self.running = Some(RunningWorkout {
+            ride,
+            plan,
+            free_ride,
+            execution_ended_at_ms,
             scale,
             pending_base_ftp: None,
             block_index,
@@ -2112,12 +2346,12 @@ impl SessionHost {
             plan_offsets,
             signal_tracker: SignalTracker::new(),
             last_executed,
-            last_written,
+            last_written: None,
             workout_id,
             name,
             description: None,
-            start_mode: header.start_mode,
-            start_mode_source: header.start_mode_source,
+            start_mode,
+            start_mode_source,
             resistance_level: None,
             free_target: None,
             repeat,
@@ -2136,8 +2370,18 @@ impl SessionHost {
         self.connection_persisted = 0;
         self.connection_cursors =
             ConnectionCursors::at_ride_start(self.devices.transitions().len());
-        let snapshot = self.snapshot(ports);
-        self.sync_connection_log(ports)?;
+        if let Some(ticket) = ticket {
+            let at = self
+                .running
+                .as_ref()
+                .map_or(ticket.at, |running| running.ride.ride_time(clock));
+            let outcome = target_outcome.unwrap_or(Err(PortError::Unavailable(
+                "the restart target did not answer",
+            )));
+            self.complete_target_write(ticket, outcome, at, log, clock);
+        }
+        let snapshot = self.snapshot_for(clock);
+        self.sync_connection_log_with(log, clock)?;
         Ok(snapshot)
     }
 
@@ -2243,165 +2487,169 @@ impl SessionHost {
         ports: &mut SessionPorts<'_>,
         override_mode: Option<ControlMode>,
     ) -> Result<SessionSnapshot, AppError> {
+        let prep = self.prepare_go(ports.clock, override_mode)?;
+        let result = match prep.write {
+            Some(GoWrite::Target(target)) => ports.trainer.set_target(target).map(|_| ()),
+            Some(GoWrite::Release) => ports.trainer.release(),
+            None => Ok(()),
+        };
+        self.complete_go(prep, result, ports.log, ports.clock)
+    }
+
+    /// The decision half of `GO` (review #280, A5): validates the selection,
+    /// computes the ride id and the write the first target needs; the port is
+    /// called on the command's own thread and the rollback/commit lands in
+    /// [`Self::complete_go`].
+    pub fn prepare_go(
+        &mut self,
+        clock: &dyn ClockPort,
+        override_mode: Option<ControlMode>,
+    ) -> Result<GoPreparation, AppError> {
         if let Some(recovered) = &self.recovered {
-            // DATA-01, BE-27: one unfinished ride at a time — a new ride is
-            // never created beside the recovered one.
             return Err(AppError::UnfinishedRide(
                 recovered.ride_id.as_str().to_owned(),
             ));
         }
         let carried = self.settings.control_mode;
-        let audio_notice = self.settings.audio_notice;
         let (start_mode, start_mode_source) = match override_mode {
             Some(mode) if mode != carried => (mode, StartModeSource::Override),
             _ => (carried, StartModeSource::Carried),
         };
-        let state = self.state;
-        if state != SessionState::Selected {
-            return Err(wrong_state(state, "start the workout"));
+        if self.state != SessionState::Selected {
+            return Err(wrong_state(self.state, "start the workout"));
         }
-        let Some(selected) = self.selected.take() else {
-            return Err(wrong_state(state, "start the workout"));
+        let Some(selected) = self.selected.as_ref() else {
+            return Err(wrong_state(self.state, "start the workout"));
         };
-        // WKT-10, BE-25: the executed plan object is the previewed one. Its
-        // checksum at Start must equal the one the preview was built with;
-        // a difference is a bug in the flow and refuses the start before any
-        // port is touched (a bug guard, not a user message).
+        // WKT-10, BE-25: the executed plan object is the previewed one.
         let executed_checksum = selected.plan.checksum();
         if executed_checksum != selected.preview_checksum {
             let expected = selected.preview_checksum.to_string();
             let got = executed_checksum.to_string();
-            self.selected = Some(selected);
             return Err(DomainError::PlanChecksumMismatch { expected, got }.into());
         }
         let Some(block) = selected.plan.block(0) else {
-            self.selected = Some(selected);
             return Err(DomainError::EmptyTemplate.into());
         };
-        let first_target = match selected.scale.resolve_spec(&block.target) {
-            Ok(resolved) => resolved.start(),
-            Err(error) => {
-                self.selected = Some(selected);
-                return Err(error.into());
-            }
+        let first_target = selected.scale.resolve_spec(&block.target)?.start();
+        let ride_id = RideId::new(format!("ride-{}", clock.epoch_millis()))?;
+        let write = if self.control_writes.accepts_writes() {
+            Some(match start_mode {
+                ControlMode::Erg => GoWrite::Target(first_target),
+                ControlMode::Sim => GoWrite::Release,
+            })
+        } else {
+            None
         };
-        let ride_id = match RideId::new(format!("ride-{}", ports.clock.epoch_millis())) {
-            Ok(ride_id) => ride_id,
-            Err(error) => {
-                self.selected = Some(selected);
-                return Err(error.into());
-            }
-        };
+        Ok(GoPreparation {
+            write,
+            ride_id,
+            first_target,
+            checksum: executed_checksum,
+            start_mode,
+            start_mode_source,
+        })
+    }
 
-        let mut ride = RideCore::open_with_mode(ports.clock, ride_id, start_mode);
+    /// The commit half of `GO` (review #280, A5): a refused first write leaves
+    /// the selection in place and opens no ride record; an acknowledged one
+    /// opens the record (header only after the ack) and installs the running
+    /// state.
+    pub fn complete_go(
+        &mut self,
+        prep: GoPreparation,
+        result: Result<(), PortError>,
+        log: &mut dyn RideLogPort,
+        clock: &dyn ClockPort,
+    ) -> Result<SessionSnapshot, AppError> {
+        if let Err(error) = result {
+            return Err(error.into());
+        }
+        let Some(selected) = self.selected.take() else {
+            return Err(wrong_state(self.state, "start the workout"));
+        };
+        if selected.plan.checksum() != prep.checksum {
+            self.selected = Some(selected);
+            return Err(wrong_state(self.state, "start the workout"));
+        }
+        let mut ride = RideCore::open_with_mode(clock, prep.ride_id.clone(), prep.start_mode);
         if let Some(reason) = self.control_writes.read_only_reason() {
             ride = ride.read_only(reason);
         }
-        let started_at = ride.ride_time(ports.clock);
-        // A read-only trainer (DEV-01) or no device at all (DEV-05) starts the
-        // ride with no write at all: recording stays allowed, control controls
-        // are disabled.
-        let first_write = if self.control_writes.accepts_writes() {
-            match start_mode {
-                ControlMode::Erg => ride
-                    .write_target(ports.trainer, first_target, started_at)
-                    .map(|_| ()),
-                ControlMode::Sim => ride.start_in_sim(ports.trainer, first_target),
-            }
-        } else {
-            Ok(())
-        };
-        match first_write {
-            Ok(()) => {
-                // The ride really starts here: the first target was
-                // acknowledged (or the trainer is read-only), so the immutable
-                // header row is written now. A refused first write above
-                // leaves no ride record behind.
-                //
-                // The executed plan as a snapshot, taken at Start (BE-33,
-                // BE-29): the stored record carries the immutable snapshot of
-                // the plan the preview showed, so the summary of a finished or
-                // recovered ride reads its interval table and workout name
-                // from the record, not from session memory.
-                let plan_snapshot = RidePlanSnapshot::from_plan(&selected.plan);
-                let header = RideHeader::at_start(
-                    ride.ride().clone(),
-                    ports.clock.epoch_millis(),
-                    selected.scale.base(),
-                    selected.scale.start_n(),
-                    start_mode,
-                    start_mode_source,
-                )
-                .with_max_hr(self.settings.max_hr)
-                .with_plan_checksum(executed_checksum)
-                .with_devices(self.ride_devices());
-                // The header and the executed plan snapshot are one
-                // transaction (BE-27 follow-up, DATA-01): the stored record
-                // carries the plan the preview showed, so a resumed ride can
-                // rebuild its executor.
-                if let Err(error) = ride.open_planned_record(ports.log, &header, &plan_snapshot) {
-                    self.selected = Some(selected);
-                    return Err(error);
+        let started_at = ride.ride_time(clock);
+        let writable = self.control_writes.accepts_writes();
+        if writable {
+            match prep.start_mode {
+                ControlMode::Erg => {
+                    ride.note_initial_target_acknowledged(prep.first_target, started_at)?
                 }
-                let repeat = selected
-                    .template
-                    .repeat_group()
-                    .and(selected.plan.repeat_count)
-                    .map(RepeatControl::new);
-                let block_started_at_ms = ride.ride_time(ports.clock).as_millis();
-                let writable = self.control_writes.accepts_writes();
-                let executed = writable.then_some(first_target);
-                self.running = Some(RunningWorkout {
-                    ride,
-                    plan: Some(selected.plan),
-                    free_ride: false,
-                    execution_ended_at_ms: None,
-                    scale: selected.scale,
-                    pending_base_ftp: None,
-                    block_index: 0,
-                    block_started_at_ms,
-                    plan_offsets: Vec::new(),
-                    signal_tracker: SignalTracker::new(),
-                    last_executed: executed,
-                    last_written: (writable && start_mode == ControlMode::Erg)
-                        .then_some(first_target),
-                    workout_id: Some(selected.template.id),
-                    name: Some(selected.template.name),
-                    description: Some(selected.template.description),
-                    start_mode,
-                    start_mode_source,
-                    resistance_level: None,
-                    free_target: None,
-                    repeat,
-                    notice_book: NoticeBook::new(),
-                    fault_cursor: 0,
-                    open_detection: None,
-                    audio_notice,
-                    pending_signals: Vec::new(),
-                    reconnect: ReconnectLadder::new(),
-                    reconnect_device: None,
-                    reconnect_attempts: Vec::new(),
-                });
-                self.state = SessionState::Running;
-                // WKT-17: mode memory is what the workout started in. The
-                // host's carried mode follows the start mode at Start; a
-                // mid-workout switch writes no memory. The shell persists the
-                // same value through `SettingsPort` at this moment (durable
-                // before the first ride tick, never at ride end).
-                self.settings.control_mode = start_mode;
-                self.connection_log.clear();
-                self.connection_persisted = 0;
-                self.connection_cursors =
-                    ConnectionCursors::at_ride_start(self.devices.transitions().len());
-                let snapshot = self.snapshot(ports);
-                self.sync_connection_log(ports)?;
-                Ok(snapshot)
-            }
-            Err(error) => {
-                self.selected = Some(selected);
-                Err(error)
+                ControlMode::Sim => ride.note_started_in_sim(prep.first_target)?,
             }
         }
+        let plan_snapshot = RidePlanSnapshot::from_plan(&selected.plan);
+        let header = RideHeader::at_start(
+            ride.ride().clone(),
+            clock.epoch_millis(),
+            selected.scale.base(),
+            selected.scale.start_n(),
+            prep.start_mode,
+            prep.start_mode_source,
+        )
+        .with_max_hr(self.settings.max_hr)
+        .with_plan_checksum(prep.checksum)
+        .with_devices(self.ride_devices());
+        if let Err(error) = ride.open_planned_record(log, &header, &plan_snapshot) {
+            self.selected = Some(selected);
+            return Err(error);
+        }
+        let repeat = selected
+            .template
+            .repeat_group()
+            .and(selected.plan.repeat_count)
+            .map(RepeatControl::new);
+        let block_started_at_ms = ride.ride_time(clock).as_millis();
+        let executed = writable.then_some(prep.first_target);
+        self.running = Some(RunningWorkout {
+            ride,
+            plan: Some(selected.plan),
+            free_ride: false,
+            execution_ended_at_ms: None,
+            scale: selected.scale,
+            pending_base_ftp: None,
+            block_index: 0,
+            block_started_at_ms,
+            plan_offsets: Vec::new(),
+            signal_tracker: SignalTracker::new(),
+            last_executed: executed,
+            last_written: (writable && prep.start_mode == ControlMode::Erg)
+                .then_some(prep.first_target),
+            workout_id: Some(selected.template.id),
+            name: Some(selected.template.name),
+            description: Some(selected.template.description),
+            start_mode: prep.start_mode,
+            start_mode_source: prep.start_mode_source,
+            resistance_level: None,
+            free_target: None,
+            repeat,
+            notice_book: NoticeBook::new(),
+            fault_cursor: 0,
+            open_detection: None,
+            audio_notice: self.settings.audio_notice,
+            pending_signals: Vec::new(),
+            reconnect: ReconnectLadder::new(),
+            reconnect_device: None,
+            reconnect_attempts: Vec::new(),
+        });
+        self.state = SessionState::Running;
+        // WKT-17: the mode memory follows the start mode at Start.
+        self.settings.control_mode = prep.start_mode;
+        self.connection_log.clear();
+        self.connection_persisted = 0;
+        self.connection_cursors =
+            ConnectionCursors::at_ride_start(self.devices.transitions().len());
+        let snapshot = self.snapshot_for(clock);
+        self.sync_connection_log_with(log, clock)?;
+        Ok(snapshot)
     }
 
     /// Start a free ride (WKT-26, BE-22; operator decision 2026-12-20): a
@@ -2429,6 +2677,28 @@ impl SessionHost {
         &mut self,
         ports: &mut SessionPorts<'_>,
     ) -> Result<SessionSnapshot, AppError> {
+        let prep = self.prepare_start_free_ride(ports.clock)?;
+        let result = match prep.write {
+            Some(FreeRideWrite::Release { resistance }) => ports
+                .trainer
+                .release()
+                .and_then(|()| match resistance {
+                    Some(level) => ports.trainer.set_resistance(level).map(|_| ()),
+                    None => Ok(()),
+                })
+                .map_err(AppError::Port),
+            None => Ok(()),
+        };
+        self.complete_start_free_ride(prep, result, ports.log, ports.clock)
+    }
+
+    /// The decision half of a free ride's start (review #280, A5): validates
+    /// the state, mints the ride id and decides the release (+ baseline
+    /// resistance) the command thread writes.
+    pub fn prepare_start_free_ride(
+        &mut self,
+        clock: &dyn ClockPort,
+    ) -> Result<FreeRidePreparation, AppError> {
         if self.state == SessionState::Running {
             return Err(wrong_state(self.state, "start a free ride"));
         }
@@ -2439,23 +2709,42 @@ impl SessionHost {
                 recovered.ride_id.as_str().to_owned(),
             ));
         }
-        let ride_id = RideId::new(format!("ride-{}", ports.clock.epoch_millis()))?;
-        let mut ride = RideCore::open_with_mode(ports.clock, ride_id, ControlMode::Sim);
+        let ride_id = RideId::new(format!("ride-{}", clock.epoch_millis()))?;
+        let write = if self.control_writes.accepts_writes() {
+            let resistance = if self.resistance_supported {
+                Some(ResistancePercent::new(RESISTANCE_DEFAULT_PERCENT)?)
+            } else {
+                None
+            };
+            Some(FreeRideWrite::Release { resistance })
+        } else {
+            None
+        };
+        Ok(FreeRidePreparation { write, ride_id })
+    }
+
+    /// The commit half of a free ride's start (review #280, A5): opens the
+    /// header and installs the running state once the release answered.
+    pub fn complete_start_free_ride(
+        &mut self,
+        prep: FreeRidePreparation,
+        result: Result<(), AppError>,
+        log: &mut dyn RideLogPort,
+        clock: &dyn ClockPort,
+    ) -> Result<SessionSnapshot, AppError> {
+        result?;
+        let mut ride = RideCore::open_with_mode(clock, prep.ride_id, ControlMode::Sim);
         if let Some(reason) = self.control_writes.read_only_reason() {
             ride = ride.read_only(reason);
         }
         let mut resistance_level = None;
-        if self.control_writes.accepts_writes() {
-            ride.start_free_sim(ports.trainer)?;
-            if self.resistance_supported {
-                let baseline = ResistancePercent::new(RESISTANCE_DEFAULT_PERCENT)?;
-                ride.set_resistance(ports.trainer, baseline)?;
-                resistance_level = Some(baseline.value());
-            }
+        if let Some(FreeRideWrite::Release { resistance }) = prep.write {
+            ride.note_released();
+            resistance_level = resistance.map(|level| level.value());
         }
         let header = RideHeader::at_start(
             ride.ride().clone(),
-            ports.clock.epoch_millis(),
+            clock.epoch_millis(),
             self.settings.ftp,
             SCALE_DEFAULT_N,
             ControlMode::Sim,
@@ -2466,9 +2755,9 @@ impl SessionHost {
         .with_devices(self.ride_devices());
         // A free ride writes no plan snapshot (BE-33, Q31 = a): the record
         // carries `plan: None` and the summary has no intervals.
-        ride.open_record(ports.log, &header)?;
+        ride.open_record(log, &header)?;
         let scale = FtpScale::starting_at(self.settings.ftp, SCALE_DEFAULT_N);
-        let block_started_at_ms = ride.ride_time(ports.clock).as_millis();
+        let block_started_at_ms = ride.ride_time(clock).as_millis();
         let audio_notice = self.settings.audio_notice;
         self.selected = None;
         self.running = Some(RunningWorkout {
@@ -2506,8 +2795,8 @@ impl SessionHost {
         self.connection_persisted = 0;
         self.connection_cursors =
             ConnectionCursors::at_ride_start(self.devices.transitions().len());
-        let snapshot = self.snapshot(ports);
-        self.sync_connection_log(ports)?;
+        let snapshot = self.snapshot_for(clock);
+        self.sync_connection_log_with(log, clock)?;
         Ok(snapshot)
     }
 
@@ -2524,11 +2813,20 @@ impl SessionHost {
         ports: &mut SessionPorts<'_>,
         percent: u8,
     ) -> Result<SessionSnapshot, AppError> {
+        let prep = self.prepare_resistance(percent)?;
+        let result = ports.trainer.set_resistance(prep.level);
+        self.complete_resistance(prep, result, ports.log, ports.clock)
+    }
+
+    /// The decision half of `set_resistance` (review #280, A5): validates the
+    /// ride state, the bounds and the capability; the write runs on the
+    /// command's own thread.
+    pub fn prepare_resistance(&mut self, percent: u8) -> Result<ResistancePreparation, AppError> {
         if self.state != SessionState::Running {
             return Err(wrong_state(self.state, "set the resistance"));
         }
         let level = ResistancePercent::new(percent)?;
-        let Some(running) = self.running.as_mut() else {
+        let Some(running) = self.running.as_ref() else {
             return Err(wrong_state(self.state, "set the resistance"));
         };
         if !running.is_free_ride() {
@@ -2543,10 +2841,25 @@ impl SessionHost {
             )
             .into());
         }
-        running.ride.set_resistance(ports.trainer, level)?;
-        running.resistance_level = Some(level.value());
-        let snapshot = self.snapshot(ports);
-        self.sync_connection_log(ports)?;
+        Ok(ResistancePreparation { level })
+    }
+
+    /// The commit half of `set_resistance`: only an acknowledged write moves
+    /// the displayed resistance stat.
+    pub fn complete_resistance(
+        &mut self,
+        prep: ResistancePreparation,
+        result: Result<Ack, PortError>,
+        log: &mut dyn RideLogPort,
+        clock: &dyn ClockPort,
+    ) -> Result<SessionSnapshot, AppError> {
+        result?;
+        if let Some(running) = self.running.as_mut() {
+            running.ride.note_control_ready();
+            running.resistance_level = Some(prep.level.value());
+        }
+        let snapshot = self.snapshot_for(clock);
+        self.sync_connection_log_with(log, clock)?;
         Ok(snapshot)
     }
 
@@ -2566,11 +2879,11 @@ impl SessionHost {
     /// while paused). On a record-only free ride (DEV-05 no device, DEV-01
     /// read-only trainer) the target is accepted and shown with no port write,
     /// like the ERG switch itself.
-    pub fn set_free_target(
+    pub fn set_free_target_intent(
         &mut self,
         ports: &mut SessionPorts<'_>,
         target_w: u16,
-    ) -> Result<SessionSnapshot, AppError> {
+    ) -> Result<(SessionSnapshot, Option<TargetTicket>), AppError> {
         let state = self.state;
         let Some(running) = self.running.as_mut() else {
             return Err(wrong_state(state, "set the free-ride target"));
@@ -2582,27 +2895,74 @@ impl SessionHost {
         if running.ride.is_paused() {
             return Err(DomainError::RidePaused.into());
         }
+        let mut ticket = None;
         if running.ride.control_enabled() {
             let at = running.ride.ride_time(ports.clock);
-            let outcome = running
+            ticket = running
                 .ride
-                .execute_target(ports.trainer, target.watts(), at);
-            running.free_target = Some(target);
-            // Only an acknowledged write reaches the trainer; a transient
-            // refusal stays pending on the §9.4 ladder (the tick re-writes the
-            // identical target) and a permanent one leaves the previous target
-            // in force with `written_target_w` unchanged (§9.2).
-            if matches!(outcome, TargetWriteOutcome::Acknowledged) {
-                running.last_written = Some(target.watts());
-            }
-        } else {
-            // Record-only free ride: no control channel, so the target is
-            // visible on the snapshot and nothing is written to the port.
-            running.free_target = Some(target);
+                .prepare_target_intent(target.watts(), at)
+                .ok()
+                .flatten();
+        }
+        // The target is the athlete's intent and is shown at once; the write
+        // goes out as a ticket and only an acknowledgement moves
+        // `written_target_w` (review #280, C1/C3).
+        running.free_target = Some(target);
+        let snapshot = self.snapshot(ports);
+        self.sync_connection_log(ports)?;
+        Ok((snapshot, ticket))
+    }
+
+    pub fn set_free_target(
+        &mut self,
+        ports: &mut SessionPorts<'_>,
+        target_w: u16,
+    ) -> Result<SessionSnapshot, AppError> {
+        let (_, ticket) = self.set_free_target_intent(ports, target_w)?;
+        if let Some(ticket) = ticket {
+            self.complete_target_write_now(ticket, ports);
         }
         let snapshot = self.snapshot(ports);
         self.sync_connection_log(ports)?;
         Ok(snapshot)
+    }
+
+    /// Apply one prepared target ticket's port outcome in the synchronous path
+    /// (direct use cases and tests): the port is called here, the outcome goes
+    /// through the same completion the shell's I/O lane posts.
+    fn complete_target_write_now(
+        &mut self,
+        ticket: TargetTicket,
+        ports: &mut SessionPorts<'_>,
+    ) -> TargetWriteOutcome {
+        let result = ports.trainer.set_target(ticket.target);
+        let at = self
+            .running
+            .as_ref()
+            .map_or(ticket.at, |running| running.ride.ride_time(ports.clock));
+        self.complete_target_write(ticket, result, at, ports.log, ports.clock)
+    }
+
+    /// Complete a prepared target ticket (review #280, C1–C3): `outcome` is
+    /// what the port call made outside the session owner answered; `last_written`
+    /// moves only on an acknowledgement. The single entry point both the
+    /// synchronous path and the shell's I/O lane use.
+    pub fn complete_target_write(
+        &mut self,
+        ticket: TargetTicket,
+        outcome: Result<Ack, PortError>,
+        at: Millis,
+        log: &mut dyn RideLogPort,
+        clock: &dyn ClockPort,
+    ) -> TargetWriteOutcome {
+        let outcome = match self.running.as_mut() {
+            Some(running) => running.complete_ticket(ticket, outcome, at),
+            None => TargetWriteOutcome::Refused,
+        };
+        if self.running.is_some() {
+            let _ = self.sync_connection_log_with(log, clock);
+        }
+        outcome
     }
 
     /// The whole flow in one frame, with the live read model while running.
@@ -2612,6 +2972,13 @@ impl SessionHost {
     /// poll: each countdown, boundary and workout-end signal appears in
     /// exactly one snapshot (WKT-21).
     pub fn snapshot(&mut self, ports: &mut SessionPorts<'_>) -> SessionSnapshot {
+        self.snapshot_for(ports.clock)
+    }
+
+    /// The whole flow in one frame from the clock alone (review #280, A5):
+    /// the phase-completion half of the shell's commands holds no trainer
+    /// port, and the snapshot never read one — only the clock and the store.
+    pub fn snapshot_for(&mut self, clock: &dyn ClockPort) -> SessionSnapshot {
         let snapshot = match self.state {
             SessionState::Idle => {
                 let scale = FtpScale::starting_at(self.settings.ftp, SCALE_DEFAULT_N);
@@ -2687,7 +3054,6 @@ impl SessionHost {
                 }
             }
             SessionState::Running => {
-                let clock = ports.clock;
                 let resolved =
                     ResolvedSources::resolve(&self.devices, &self.settings.source_priority);
                 let erg_regulates_on = self.erg_regulates_on();
@@ -2760,7 +3126,7 @@ impl SessionHost {
         // current at every observation. The store write follows on the next
         // state-changing call and at `finish`.
         if self.state == SessionState::Running {
-            self.sync_connection_log_in_memory(ports.clock);
+            self.sync_connection_log_in_memory(clock);
         }
         snapshot
     }
@@ -2814,25 +3180,53 @@ impl SessionHost {
     /// at the frozen ride time and the current block index (WKT-12). Pausing
     /// while already paused is a no-op (the athlete may tap twice) and
     /// records nothing, and a refused pause records nothing.
-    pub fn pause(&mut self, ports: &mut SessionPorts<'_>) -> Result<SessionSnapshot, AppError> {
+    pub fn pause_intent(
+        &mut self,
+        ports: &mut SessionPorts<'_>,
+    ) -> Result<(SessionSnapshot, Option<TargetTicket>), AppError> {
         let state = self.state;
         let Some(running) = self.running.as_mut() else {
             return Err(wrong_state(state, "pause"));
         };
         let was_paused = running.ride.is_paused();
-        let applied = running.ride.pause(ports.trainer, ports.clock)?;
-        if running.ride.mode() == ControlMode::Erg
-            && running.ride.control_enabled()
-            && running.ride.setpoint().target().is_some()
-        {
-            running.last_written = Some(applied);
-        }
+        let (_applied, ticket) = running.ride.prepare_pause(ports.clock)?;
         if !was_paused {
             let at = running.ride.ride_time(ports.clock);
             running.record_intervention(ports.log, at, InterventionKind::Pause)?;
         }
         let snapshot = self.snapshot(ports);
         self.sync_connection_log(ports)?;
+        Ok((snapshot, ticket))
+    }
+
+    /// Snapshot the ride after a synchronous write completion without losing
+    /// the per-poll signals the intent's snapshot already observed (WKT-21:
+    /// every signal appears in exactly one snapshot).
+    fn snapshot_carrying_signals(
+        &mut self,
+        ports: &mut SessionPorts<'_>,
+        from: &SessionSnapshot,
+    ) -> SessionSnapshot {
+        let signals = from
+            .live
+            .as_ref()
+            .map(|live| live.signals.clone())
+            .unwrap_or_default();
+        let mut snapshot = self.snapshot(ports);
+        if let Some(live) = snapshot.live.as_mut() {
+            live.signals = signals;
+        }
+        snapshot
+    }
+
+    pub fn pause(&mut self, ports: &mut SessionPorts<'_>) -> Result<SessionSnapshot, AppError> {
+        let (snapshot, ticket) = self.pause_intent(ports)?;
+        if let Some(ticket) = ticket {
+            self.complete_target_write_now(ticket, ports);
+            let snapshot = self.snapshot_carrying_signals(ports, &snapshot);
+            self.sync_connection_log(ports)?;
+            return Ok(snapshot);
+        }
         Ok(snapshot)
     }
 
@@ -2844,18 +3238,15 @@ impl SessionHost {
     /// frozen at Continue (the lead-in is not workout time), so the row
     /// carries the ride time the pause stopped at. A resume that is refused
     /// — nothing is paused — records nothing.
-    pub fn resume(&mut self, ports: &mut SessionPorts<'_>) -> Result<SessionSnapshot, AppError> {
+    pub fn resume_intent(
+        &mut self,
+        ports: &mut SessionPorts<'_>,
+    ) -> Result<(SessionSnapshot, Option<TargetTicket>), AppError> {
         let state = self.state;
         let Some(running) = self.running.as_mut() else {
             return Err(wrong_state(state, "resume"));
         };
-        let resumed = running.ride.resume(ports.trainer, ports.clock)?;
-        if running.ride.mode() == ControlMode::Erg
-            && running.ride.control_enabled()
-            && running.ride.setpoint().target().is_some()
-        {
-            running.last_written = Some(resumed.target);
-        }
+        let (resumed, ticket) = running.ride.prepare_resume(ports.clock)?;
         if running.plan.is_some() {
             running.last_executed = Some(resumed.target);
         }
@@ -2864,6 +3255,17 @@ impl SessionHost {
         running.record_intervention(ports.log, at, InterventionKind::Resume { lead_in_ms })?;
         let snapshot = self.snapshot(ports);
         self.sync_connection_log(ports)?;
+        Ok((snapshot, ticket))
+    }
+
+    pub fn resume(&mut self, ports: &mut SessionPorts<'_>) -> Result<SessionSnapshot, AppError> {
+        let (snapshot, ticket) = self.resume_intent(ports)?;
+        if let Some(ticket) = ticket {
+            self.complete_target_write_now(ticket, ports);
+            let snapshot = self.snapshot_carrying_signals(ports, &snapshot);
+            self.sync_connection_log(ports)?;
+            return Ok(snapshot);
+        }
         Ok(snapshot)
     }
 
@@ -2902,6 +3304,224 @@ impl SessionHost {
         Ok(event)
     }
 
+    /// One tick with the blocking device work left out (review #280, A4/B4):
+    /// the same lead-in, executor, notice, registry and failover decisions as
+    /// [`Self::tick`], but a target write is returned as a [`TargetTicket`]
+    /// and a due reconnect as a [`ReconnectJob`] for the shell's I/O lanes.
+    /// `ports.trainer` is only read (cached state and linked devices); no
+    /// device call is made on the session owner.
+    pub fn tick_detached(&mut self, ports: &mut SessionPorts<'_>) -> Result<TickWork, AppError> {
+        let state = self.state;
+        let policy = self.erg_policy;
+        let at_epoch_ms = ports.clock.epoch_millis() as i64;
+        let before = self.resolved_sources();
+        let (event, target) = {
+            let Some(running) = self.running.as_mut() else {
+                return Err(wrong_state(state, "tick"));
+            };
+            let event = running.ride.tick(ports.clock);
+            let target = running.execute_step(ports.clock, &policy);
+            let now = running.ride.ride_time(ports.clock);
+            running.sync_notices(now);
+            (event, target)
+        };
+        // DEV-05: the registry follows the port's state machine (a degraded
+        // link after a refused write shows as `degraded`, a drop as `lost`).
+        self.sync_control_state(ports.trainer.state(), at_epoch_ms);
+        // HR-Tracker #236 (B1): a sensor link that is gone reads `lost`.
+        self.sync_linked_devices(ports.trainer, at_epoch_ms);
+        // DEV-07 (BE-18): a lost control link starts the reconnect ladder; a
+        // due attempt is returned as a job for the shell's device lane.
+        self.arm_reconnect_if_lost(ports);
+        let reconnect = self.prepare_reconnect(ports.clock);
+        // DEV-04: a dropped source that was resolved falls back to the next
+        // ready source, and the failover is written to the ride.
+        self.record_source_changes(ports, &before)?;
+        self.sync_connection_log(ports)?;
+        Ok(TickWork {
+            event,
+            target,
+            reconnect,
+        })
+    }
+
+    /// The decision half of one reconnect attempt (review #280, B4): is the
+    /// ladder active, is the attempt due, which device, which attempt number
+    /// and backoff, which target to re-apply. `None` when nothing is due.
+    pub fn prepare_reconnect(&mut self, clock: &dyn ClockPort) -> Option<ReconnectJob> {
+        let Self {
+            running, devices, ..
+        } = self;
+        let running = running.as_mut()?;
+        if !running.reconnect.is_active() {
+            return None;
+        }
+        let mono_now = Millis::from_millis(clock.monotonic_millis() as i64);
+        if !running.reconnect.is_due(mono_now) {
+            return None;
+        }
+        let now = running.ride.ride_time(clock);
+        let Some(device_id) = running.reconnect_device.clone() else {
+            running.reconnect.succeeded();
+            return None;
+        };
+        let attempt_no = running.reconnect.next_attempt().unwrap_or(1);
+        let delay_ms = reconnect_delay_ms(attempt_no);
+        let at_epoch_ms = clock.epoch_millis() as i64;
+        let entry = devices.get(&device_id).cloned();
+        let name = entry
+            .as_ref()
+            .map(|entry| entry.name.clone())
+            .unwrap_or_else(|| device_id.as_str().to_owned());
+        let holds_control = entry
+            .as_ref()
+            .is_some_and(|entry| entry.role == DeviceRole::Control);
+        let reapply_target = running.ride.reconnect_reapply_target();
+        Some(ReconnectJob {
+            device_id,
+            name,
+            holds_control,
+            attempt_no,
+            delay_ms,
+            at: now,
+            mono_at: mono_now,
+            at_epoch_ms,
+            reapply_target,
+        })
+    }
+
+    /// The record half of one reconnect attempt (review #280, B4): applies the
+    /// connect / request-control / target-reapply outcome the device lane
+    /// observed — registry transitions, reconnect log row, setpoint re-apply
+    /// and the connection log.
+    pub fn complete_reconnect(
+        &mut self,
+        job: ReconnectJob,
+        result: ReconnectResult,
+        ports: &mut SessionPorts<'_>,
+    ) -> Result<(), AppError> {
+        {
+            let Self {
+                running, devices, ..
+            } = self;
+            let Some(running) = running.as_mut() else {
+                return Ok(());
+            };
+            let capabilities = match result.connect {
+                Ok(capabilities) => capabilities,
+                Err(error) => {
+                    record_reconnect_failure(
+                        running,
+                        ReconnectFailure {
+                            device: &job.device_id,
+                            attempt: job.attempt_no,
+                            at: job.at,
+                            mono_at: job.mono_at,
+                            delay_ms: job.delay_ms,
+                            permanent: error.is_permanent(),
+                            control_reacquired: false,
+                        },
+                    );
+                    self.sync_connection_log(ports)?;
+                    return Ok(());
+                }
+            };
+            if let Some(Err(error)) = result.control {
+                record_reconnect_failure(
+                    running,
+                    ReconnectFailure {
+                        device: &job.device_id,
+                        attempt: job.attempt_no,
+                        at: job.at,
+                        mono_at: job.mono_at,
+                        delay_ms: job.delay_ms,
+                        permanent: error.is_permanent(),
+                        control_reacquired: false,
+                    },
+                );
+                self.sync_connection_log(ports)?;
+                return Ok(());
+            }
+            let control_reacquired = result.control_reacquired;
+            let _ = devices.connected(&job.device_id, &job.name, &capabilities, job.at_epoch_ms);
+            if job.holds_control {
+                self.control_writes = if capabilities.control {
+                    ControlWrites::Writable
+                } else {
+                    ControlWrites::ReadOnly(
+                        capabilities
+                            .read_only_reason()
+                            .unwrap_or(READ_ONLY_TRAINER_REASON),
+                    )
+                };
+                self.simulation_supported = capabilities.simulation;
+                self.resistance_supported = capabilities.resistance;
+            }
+
+            // Re-apply the last target (DEV-07, ERG-01): the setpoint target
+            // in ERG, the 20 % hold while paused, nothing in SIM or read-only.
+            let mut target_reapplied = None;
+            match running
+                .ride
+                .complete_reapply(job.reapply_target, result.reapply, job.at)
+            {
+                Ok(written) => {
+                    target_reapplied = written;
+                    if let Some(target) = written {
+                        running.last_written = Some(target);
+                    }
+                }
+                Err(AppError::Port(error))
+                    if matches!(
+                        error,
+                        PortError::Disconnected(_) | PortError::Unavailable(_)
+                    ) =>
+                {
+                    // The link dropped again during the re-apply: the attempt
+                    // did not restore the ride, so the ladder schedules the
+                    // next one and the device stays `reconnecting`.
+                    let _ = devices.transition(
+                        &job.device_id,
+                        DeviceState::Reconnecting,
+                        job.at_epoch_ms,
+                    );
+                    record_reconnect_failure(
+                        running,
+                        ReconnectFailure {
+                            device: &job.device_id,
+                            attempt: job.attempt_no,
+                            at: job.at,
+                            mono_at: job.mono_at,
+                            delay_ms: job.delay_ms,
+                            permanent: error.is_permanent(),
+                            control_reacquired,
+                        },
+                    );
+                    self.sync_connection_log(ports)?;
+                    return Ok(());
+                }
+                // The link itself is up; a refused target write is the ERG-01
+                // fault path's business (the attempt still connected), not a
+                // reason to re-run the connection ladder.
+                Err(_) => {}
+            }
+
+            running.reconnect.succeeded();
+            running.reconnect_device = None;
+            running.reconnect_attempts.push(ReconnectAttempt {
+                device: job.device_id,
+                attempt: job.attempt_no,
+                at: job.at,
+                delay_ms: job.delay_ms,
+                outcome: ReconnectOutcome::Connected,
+                control_reacquired,
+                target_reapplied,
+            });
+        }
+        self.sync_connection_log(ports)?;
+        Ok(())
+    }
+
     /// The scale stepper (WKT-19, WKT-29): one step changes this ride's `d`
     /// only, recomputes the current block's percentage target and writes it.
     /// The stored start scale `n0` is untouched, future blocks resolve against
@@ -2914,11 +3534,11 @@ impl SessionHost {
     /// no write and the row is still recorded (WKT-18). `delta == 0`, a step
     /// clamped at the 50–200 % bound, a refused step while paused and a refused
     /// target write change nothing and record nothing.
-    pub fn step_scale(
+    pub fn step_scale_intent(
         &mut self,
         ports: &mut SessionPorts<'_>,
         delta: i16,
-    ) -> Result<SessionSnapshot, AppError> {
+    ) -> Result<(SessionSnapshot, Option<TargetTicket>), AppError> {
         let state = self.state;
         let Some(running) = self.running.as_mut() else {
             return Err(wrong_state(state, "change the scale"));
@@ -2931,6 +3551,7 @@ impl SessionHost {
             return Err(AppError::Domain(DomainError::RidePaused));
         }
         let mut changed = false;
+        let mut ticket = None;
         if delta != 0 {
             let previous = running.scale;
             let change = running.scale.step(delta);
@@ -2954,15 +3575,17 @@ impl SessionHost {
                     }
                 };
                 if running.ride.mode() == ControlMode::Erg && running.ride.control_enabled() {
-                    if let Err(error) = running.ride.write_target(ports.trainer, target, ride_time)
-                    {
-                        running.scale = previous;
-                        if let Some(previous_target) = running.last_written {
-                            running.ride.restore_target_after_refusal(previous_target);
+                    // Review #280, C1/C4: the scale is the driver's intent and
+                    // is committed at once; the write goes out as a ticket and
+                    // its refusal runs the ERG retry ladder instead of rolling
+                    // the step back.
+                    match running.ride.prepare_target_intent(target, ride_time) {
+                        Ok(prepared) => ticket = prepared,
+                        Err(error) => {
+                            running.scale = previous;
+                            return Err(error);
                         }
-                        return Err(error);
                     }
-                    running.last_written = Some(target);
                 }
                 running.last_executed = Some(target);
                 changed = true;
@@ -2978,6 +3601,21 @@ impl SessionHost {
         }
         let snapshot = self.snapshot(ports);
         self.sync_connection_log(ports)?;
+        Ok((snapshot, ticket))
+    }
+
+    pub fn step_scale(
+        &mut self,
+        ports: &mut SessionPorts<'_>,
+        delta: i16,
+    ) -> Result<SessionSnapshot, AppError> {
+        let (snapshot, ticket) = self.step_scale_intent(ports, delta)?;
+        if let Some(ticket) = ticket {
+            self.complete_target_write_now(ticket, ports);
+            let snapshot = self.snapshot_carrying_signals(ports, &snapshot);
+            self.sync_connection_log(ports)?;
+            return Ok(snapshot);
+        }
         Ok(snapshot)
     }
 
@@ -2988,10 +3626,10 @@ impl SessionHost {
     /// block's index as its destination — ride time and block index of WKT-12,
     /// the same shape BE-05's summary reads its block windows from. A refused
     /// `Next` (paused, last block, refused target write) records nothing.
-    pub fn next_block(
+    pub fn next_block_intent(
         &mut self,
         ports: &mut SessionPorts<'_>,
-    ) -> Result<SessionSnapshot, AppError> {
+    ) -> Result<(SessionSnapshot, Option<TargetTicket>), AppError> {
         let state = self.state;
         let Some(running) = self.running.as_mut() else {
             return Err(wrong_state(state, "skip to the next block"));
@@ -3017,15 +3655,14 @@ impl SessionHost {
         // WKT-16, BE-26: `Next` starts the next segment right now, so it is
         // the next segment boundary — a confirmed FTP edit waiting for one
         // applies here and the target resolves on the new base. The re-base is
-        // committed only after the write was taken: a refused `Next` leaves
-        // the running block's scale and target untouched.
+        // committed at once (review #280, C2); the write goes out as a ticket
+        // and its refusal runs the retry ladder.
         let scale = running.next_segment_scale();
         let target = scale.resolve_spec(&block.target)?.start();
         let ride_time = running.ride.ride_time(ports.clock);
+        let mut ticket = None;
         if running.ride.mode() == ControlMode::Erg && running.ride.control_enabled() {
-            running
-                .ride
-                .write_target(ports.trainer, target, ride_time)?;
+            ticket = running.ride.prepare_target_intent(target, ride_time)?;
         }
         running.block_index = next_index;
         running.scale = scale;
@@ -3036,66 +3673,53 @@ impl SessionHost {
         running.record_plan_offset(ride_time.as_millis(), plan_start - ride_time.as_millis());
         running.signal_tracker.skip_block();
         running.last_executed = Some(target);
-        if running.ride.mode() == ControlMode::Erg {
-            running.last_written = Some(target);
-        }
         // The row carries the destination block's index: `block_index` was
         // just moved to it.
         running.record_intervention(ports.log, ride_time, InterventionKind::NextBlock)?;
         let snapshot = self.snapshot(ports);
         self.sync_connection_log(ports)?;
-        Ok(snapshot)
+        Ok((snapshot, ticket))
     }
 
-    /// The mid-workout ERG↔SIM switch (WKT-18, DEV-08, §8.8; the notice `Sim`
-    /// slot of ACT-02 makes the same switch).
-    ///
-    /// ERG → SIM sends one release and stops writing setpoints; the target
-    /// stays on the snapshot as a reference and nothing is enforced. SIM →
-    /// ERG writes the target the plan calls for at this moment — the block's
-    /// momentary target resolved against the effective FTP in force (WKT-19),
-    /// so a switch inside a ramp writes the ramp's current wattage and never
-    /// resets its elapsed position (§8.8 rule 1) — and holds it; while paused
-    /// that write is the 20 % hold and the full target returns on resume.
-    ///
-    /// A **free ride** (WKT-26, operator decision 2026-12-20) switches the same
-    /// way between SIM and ERG. It has no plan target: SIM → ERG writes the
-    /// manual free-ride target — the one last set with
-    /// [`Self::set_free_target`], or the ride's effective FTP clamped into the
-    /// [`FreeTarget`] bounds on the first switch — and holds it through the
-    /// same setpoint machine and retry ladder. The target is kept across
-    /// ERG → SIM → ERG and stays the snapshot's `target_w` reference in SIM;
-    /// the manual resistance is kept for the way back to SIM. With no control
-    /// channel (DEV-05 no device, DEV-01 read-only trainer) the free ride's
-    /// SIM → ERG is a record-only mode change: the target is visible
-    /// (`target_w`), nothing is written to the port and `enforcing` stays
-    /// false.
-    ///
-    /// The switch itself is never retried as a mode change (§8.8): a SIM → ERG
-    /// write that was not taken leaves the ride in ERG through the ordinary
-    /// §9.4 retry ladder, which the next ticks drive (the refusal is in the
-    /// setpoint log and the §9.7 notice follows once the machine reaches
-    /// `advisory`/`warned`). Both directions append one `ModeSwitch`
-    /// intervention (ride time and block index) and leave the clock, the
-    /// record, the plan, the stored start mode and the mode memory untouched.
-    /// A no-op request (the mode already in force) writes nothing and records
-    /// nothing.
-    ///
-    /// §8.8 rule 5 is checked here, not assumed, and it is a check about a
-    /// control channel: a *controllable* trainer without the simulation
-    /// control refuses SIM and stays in ERG. With no control channel in force
-    /// — no device connected (DEV-05) or a read-only trainer (DEV-01) — no
-    /// setpoint is enforced and there is nothing to release, so ERG → SIM is
-    /// a pure mode change that writes nothing to the port (an absent trainer
-    /// must not block the switch). A planned ride on a read-only (or absent)
-    /// trainer cannot enter ERG at all; a free ride can, record-only, with its
-    /// manual target visible. No refusal changes the mode or records an
-    /// intervention.
+    pub fn next_block(
+        &mut self,
+        ports: &mut SessionPorts<'_>,
+    ) -> Result<SessionSnapshot, AppError> {
+        let (snapshot, ticket) = self.next_block_intent(ports)?;
+        if let Some(ticket) = ticket {
+            self.complete_target_write_now(ticket, ports);
+            let snapshot = self.snapshot_carrying_signals(ports, &snapshot);
+            self.sync_connection_log(ports)?;
+            return Ok(snapshot);
+        }
+        Ok(snapshot)
+    }
     pub fn set_control_mode(
         &mut self,
         ports: &mut SessionPorts<'_>,
         mode: ControlMode,
     ) -> Result<SessionSnapshot, AppError> {
+        let prep = self.prepare_control_mode(mode, ports.clock)?;
+        let outcome = match prep.write {
+            Some(ModeWrite::Release) => Some(ModeOutcome::Release(ports.trainer.release())),
+            Some(ModeWrite::EnterErg { ticket, .. }) => Some(ModeOutcome::EnterErg(
+                ports.trainer.set_target(ticket.target),
+            )),
+            None => None,
+        };
+        self.complete_control_mode(prep, outcome, ports.log, ports.clock)
+    }
+
+    /// The decision half of a mid-workout mode switch (review #280, A5): the
+    /// in-memory state moves (SIM → ERG enters ERG with its ticket; ERG → SIM
+    /// without a control channel is a pure mode change) and the answer names
+    /// the port write the command thread makes before
+    /// [`Self::complete_control_mode`].
+    pub fn prepare_control_mode(
+        &mut self,
+        mode: ControlMode,
+        clock: &dyn ClockPort,
+    ) -> Result<ModePreparation, AppError> {
         let state = self.state;
         let simulation_supported = self.simulation_supported;
         let control_channel = self.control_writes.accepts_writes();
@@ -3103,16 +3727,25 @@ impl SessionHost {
             return Err(wrong_state(state, "switch the control mode"));
         };
         if running.ride.mode() == mode {
-            return Ok(self.snapshot(ports));
+            return Ok(ModePreparation {
+                write: None,
+                noop: true,
+                at: Millis::from_millis(0),
+                mode,
+            });
         }
         if mode == ControlMode::Sim && control_channel && !simulation_supported {
-            return Err(sb_ports::PortError::Unsupported(SIM_UNSUPPORTED_REASON).into());
+            return Err(PortError::Unsupported(SIM_UNSUPPORTED_REASON).into());
         }
-        let at = running.ride.ride_time(ports.clock);
-        match mode {
+        let at = running.ride.ride_time(clock);
+        let write = match mode {
             ControlMode::Sim => {
-                switch_to_sim(&mut running.ride, control_channel, ports.trainer)?;
-                running.last_written = None;
+                if control_channel {
+                    Some(ModeWrite::Release)
+                } else {
+                    running.ride.release_to_sim_without_control();
+                    None
+                }
             }
             ControlMode::Erg => {
                 if running.is_free_ride() {
@@ -3123,45 +3756,86 @@ impl SessionHost {
                         .free_target
                         .unwrap_or_else(|| FreeTarget::default_for(running.scale.effective_ftp()));
                     running.free_target = Some(free);
+                    running.last_executed = Some(free.watts());
                     if control_channel {
-                        let (written, outcome) =
-                            running.ride.enter_erg(ports.trainer, free.watts(), at)?;
-                        running.last_written =
-                            matches!(outcome, TargetWriteOutcome::Acknowledged).then_some(written);
+                        let (written, ticket) = running.ride.prepare_enter_erg(free.watts(), at)?;
+                        Some(ModeWrite::EnterErg { written, ticket })
                     } else {
                         // Record-only ERG (DEV-05 no device, DEV-01 read-only):
                         // the target is visible, nothing is written.
                         running.ride.enter_erg_without_control(free.watts());
                         running.last_written = None;
+                        None
                     }
-                    running.last_executed = Some(free.watts());
                 } else {
                     if let Some(reason) = running.ride.read_only_reason() {
-                        return Err(sb_ports::PortError::Unsupported(reason).into());
+                        return Err(PortError::Unsupported(reason).into());
                     }
                     let Some(target) = running.momentary_target_at(at) else {
                         return Err(DomainError::EmptyTemplate.into());
                     };
-                    let (written, outcome) = running.ride.enter_erg(ports.trainer, target, at)?;
-                    // Only an acknowledged write is written to the trainer; a
-                    // refused one stays pending on the §9.4 ladder.
-                    // `last_executed` moves to the target either way so the
-                    // next tick does not treat the switch as a fresh,
-                    // un-asked-for target change.
-                    running.last_written =
-                        matches!(outcome, TargetWriteOutcome::Acknowledged).then_some(written);
+                    let (written, ticket) = running.ride.prepare_enter_erg(target, at)?;
                     running.last_executed = Some(target);
+                    Some(ModeWrite::EnterErg { written, ticket })
                 }
             }
+        };
+        Ok(ModePreparation {
+            write,
+            noop: false,
+            at,
+            mode,
+        })
+    }
+
+    /// The commit half of a mode switch (review #280, A5): applies the write
+    /// outcome and records the `ModeSwitch` intervention. A refused release
+    /// leaves the ride in ERG with no row; a refused ERG target keeps the
+    /// ride in ERG and hands the write to the §9.4 ladder.
+    pub fn complete_control_mode(
+        &mut self,
+        prep: ModePreparation,
+        outcome: Option<ModeOutcome>,
+        log: &mut dyn RideLogPort,
+        clock: &dyn ClockPort,
+    ) -> Result<SessionSnapshot, AppError> {
+        if prep.noop {
+            return Ok(self.snapshot_for(clock));
         }
-        let block_index = u32::try_from(running.block_index).unwrap_or(u32::MAX);
-        let intervention =
-            RideIntervention::new(at, block_index, InterventionKind::ModeSwitch { to: mode });
-        ports
-            .log
-            .append_intervention(running.ride.ride(), &intervention)?;
-        let snapshot = self.snapshot(ports);
-        self.sync_connection_log(ports)?;
+        {
+            let Some(running) = self.running.as_mut() else {
+                return Err(wrong_state(self.state, "switch the control mode"));
+            };
+            match (prep.write, outcome) {
+                (Some(ModeWrite::Release), Some(ModeOutcome::Release(result))) => {
+                    result?;
+                    running.ride.note_released_to_sim();
+                    running.last_written = None;
+                }
+                (
+                    Some(ModeWrite::EnterErg { written, ticket }),
+                    Some(ModeOutcome::EnterErg(result)),
+                ) => {
+                    let at = running.ride.ride_time(clock);
+                    running.last_written = None;
+                    running.complete_ticket(ticket, result, at);
+                    let _ = written;
+                }
+                (None, _) if prep.mode == ControlMode::Sim => {
+                    running.last_written = None;
+                }
+                _ => {}
+            }
+            let block_index = u32::try_from(running.block_index).unwrap_or(u32::MAX);
+            let intervention = RideIntervention::new(
+                prep.at,
+                block_index,
+                InterventionKind::ModeSwitch { to: prep.mode },
+            );
+            log.append_intervention(running.ride.ride(), &intervention)?;
+        }
+        let snapshot = self.snapshot_for(clock);
+        self.sync_connection_log_with(log, clock)?;
         Ok(snapshot)
     }
 
@@ -3344,6 +4018,202 @@ impl SessionHost {
         outcome
     }
 
+    pub fn notice_action(
+        &mut self,
+        ports: &mut SessionPorts<'_>,
+        notice_id: &str,
+        action: NoticeAction,
+    ) -> Result<SessionSnapshot, AppError> {
+        let prep = self.prepare_notice_action(ports.log, ports.clock, notice_id, action)?;
+        let outcome = match prep.write {
+            NoticeWrite::None => None,
+            NoticeWrite::Release => Some(NoticeOutcome::Release(ports.trainer.release())),
+            NoticeWrite::Target(ticket) => Some(NoticeOutcome::Target(
+                ports.trainer.set_target(ticket.target),
+            )),
+        };
+        self.complete_notice_action(prep, outcome, ports.log, ports.clock)
+    }
+
+    /// The decision half of a notice action (review #280, A5/C2): validates
+    /// the notice and its action slots, moves the pause or SIM state and
+    /// returns the write the command thread makes.
+    pub fn prepare_notice_action(
+        &mut self,
+        log: &mut dyn RideLogPort,
+        clock: &dyn ClockPort,
+        notice_id: &str,
+        action: NoticeAction,
+    ) -> Result<NoticePreparation, AppError> {
+        let state = self.state;
+        let simulation_supported = self.simulation_supported;
+        let control_channel = self.control_writes.accepts_writes();
+        let Some(running) = self.running.as_mut() else {
+            return Err(wrong_state(state, "act on a notice"));
+        };
+        let now = running.ride.ride_time(clock);
+        running.sync_notices(now);
+        let offered = running
+            .notice_book
+            .open_notice()
+            .filter(|notice| notice.id == notice_id)
+            .ok_or_else(|| AppError::NoticeNotFound(notice_id.to_owned()))?;
+        let actionable = offered
+            .action_slots()
+            .is_some_and(|slots| slots.contains(&action));
+        if !actionable {
+            return Err(AppError::NoticeNotActionable(notice_id.to_owned()));
+        }
+        if action == NoticeAction::Sim && control_channel && !simulation_supported {
+            // §8.8 rule 5: the notice's `Sim` slot makes the same switch and
+            // meets the same capability check — with a control channel.
+            return Err(PortError::Unsupported(SIM_UNSUPPORTED_REASON).into());
+        }
+        let mut write = NoticeWrite::None;
+        let mut sim_intervention = false;
+        match action {
+            NoticeAction::Pause => {
+                let was_paused = running.ride.is_paused();
+                if !was_paused {
+                    let (_applied, ticket) = running.ride.prepare_pause(clock)?;
+                    if let Some(ticket) = ticket {
+                        write = NoticeWrite::Target(ticket);
+                    }
+                    running.record_intervention(log, now, InterventionKind::Pause)?;
+                }
+            }
+            NoticeAction::Sim => {
+                if running.ride.mode() != ControlMode::Sim {
+                    if control_channel {
+                        write = NoticeWrite::Release;
+                    } else {
+                        running.ride.release_to_sim_without_control();
+                        running.last_written = None;
+                    }
+                    sim_intervention = true;
+                }
+            }
+        }
+        Ok(NoticePreparation {
+            write,
+            notice_id: notice_id.to_owned(),
+            at: now,
+            sim_intervention,
+        })
+    }
+
+    /// The commit half of a notice action: applies the write outcome, records
+    /// the SIM switch row once the release was taken and acknowledges the
+    /// notice as the athlete's.
+    pub fn complete_notice_action(
+        &mut self,
+        prep: NoticePreparation,
+        outcome: Option<NoticeOutcome>,
+        log: &mut dyn RideLogPort,
+        clock: &dyn ClockPort,
+    ) -> Result<SessionSnapshot, AppError> {
+        {
+            let Some(running) = self.running.as_mut() else {
+                return Err(wrong_state(self.state, "act on a notice"));
+            };
+            match (prep.write, outcome) {
+                (NoticeWrite::Release, Some(NoticeOutcome::Release(result))) => {
+                    result?;
+                    running.ride.note_released_to_sim();
+                    running.last_written = None;
+                }
+                (NoticeWrite::Target(ticket), Some(NoticeOutcome::Target(result))) => {
+                    let at = running.ride.ride_time(clock);
+                    running.complete_ticket(ticket, result, at);
+                }
+                _ => {}
+            }
+            if prep.sim_intervention {
+                let kind = InterventionKind::ModeSwitch {
+                    to: ControlMode::Sim,
+                };
+                running.record_intervention(log, prep.at, kind)?;
+            }
+            running.notice_book.acknowledge(
+                prep.at,
+                &prep.notice_id,
+                NoticeAcknowledgedBy::Athlete,
+            );
+        }
+        let snapshot = self.snapshot_for(clock);
+        self.sync_connection_log_with(log, clock)?;
+        Ok(snapshot)
+    }
+    /// [`Self::pump`] with the blocking reconnect left out (review #280,
+    /// A4/B4): the same drain, fault detection, registry sync and failover
+    /// decisions, and a due reconnect is returned as a job for the shell's
+    /// device lane.
+    pub fn pump_detached(
+        &mut self,
+        ports: &mut SessionPorts<'_>,
+        max: usize,
+    ) -> (Result<usize, AppError>, Option<ReconnectJob>) {
+        let state = self.state;
+        let policy = self.erg_policy;
+        let at_epoch_ms = ports.clock.epoch_millis() as i64;
+        let before = self.resolved_sources();
+        let outcome = {
+            let Some(running) = self.running.as_mut() else {
+                return (Err(wrong_state(state, "record samples")), None);
+            };
+            let pumped = running
+                .ride
+                .pump(ports.trainer, ports.log, ports.clock, max);
+            if let Ok(count) = pumped {
+                if count > 0 {
+                    // Detection runs on the pumped samples (ERG-02, ERG-03).
+                    let ctx = FaultContext {
+                        mode: running.ride.mode(),
+                        paused: false,
+                        device_ready: true,
+                        source_stale: false,
+                        cadence_window: policy.cadence_window,
+                    };
+                    running.ride.evaluate_faults(&ctx);
+                }
+                let now = running.ride.ride_time(ports.clock);
+                running.sync_notices(now);
+            }
+            pumped
+        };
+        // Issue #238 (E2): the pumped samples also feed the device surface's
+        // readings cache, stamped with the monotonic clock.
+        if let Ok(count) = outcome {
+            if count > 0 {
+                let at_ms = i64::try_from(ports.clock.monotonic_millis()).unwrap_or(i64::MAX);
+                if let Some(running) = self.running.as_ref() {
+                    let samples = running.ride.samples();
+                    let start = samples.len().saturating_sub(count);
+                    for sample in &samples[start..] {
+                        self.readings.observe_sample(sample, at_ms);
+                    }
+                }
+            }
+        }
+        // DEV-05: a link error leaves the registry's control device `lost`
+        // and DEV-07 (BE-18) starts the reconnect ladder; the due attempt is
+        // returned as a job instead of being run on the session owner.
+        self.sync_control_state(ports.trainer.state(), at_epoch_ms);
+        self.sync_linked_devices(ports.trainer, at_epoch_ms);
+        self.arm_reconnect_if_lost(ports);
+        let reconnect = self.prepare_reconnect(ports.clock);
+        if let Err(error) = self.record_source_changes(ports, &before) {
+            return (Err(error), reconnect);
+        }
+        let synced = self.sync_connection_log(ports);
+        if outcome.is_ok() {
+            if let Err(error) = synced {
+                return (Err(error), reconnect);
+            }
+        }
+        (outcome, reconnect)
+    }
+
     pub fn finish(&mut self, ports: &mut SessionPorts<'_>) -> Result<Finalised, AppError> {
         let state = self.state;
         {
@@ -3412,89 +4282,6 @@ impl SessionHost {
             return Err(AppError::NoticeNotFound(notice_id.to_owned()));
         }
         running.notice_book.reopen(now, notice_id);
-        let snapshot = self.snapshot(ports);
-        self.sync_connection_log(ports)?;
-        Ok(snapshot)
-    }
-
-    /// Activate one of the two fixed action slots of an actionable notice
-    /// (ACT-02, NTC-04, §9.7): `pause` or `sim`.
-    ///
-    /// * `pause` applies the existing pause rule — the clock freezes and the
-    ///   ERG target steps down to 20 % (LIVE-12); in SIM the clock freezes
-    ///   with no setpoint write (WKT-18). It records one `Pause` intervention.
-    /// * `sim` sends one release where a control channel can carry it (with
-    ///   no device or a read-only trainer there is nothing to release, so it
-    ///   writes nothing), switches the ride to SIM, keeps the target on the
-    ///   snapshot as a reference, writes no further setpoint and records one
-    ///   `ModeSwitch { to: sim }` intervention (WKT-18, §8.8). A second `sim`
-    ///   tap is a no-op: no second release, no second row.
-    ///
-    /// Either action acknowledges the notice as the athlete's (§9.5) without
-    /// closing it — the standing state stays until the condition clears or the
-    /// ride ends — and never resumes a paused ride or switches a diverted ride
-    /// back to ERG. A recoverable notice offers no slots, so any action on it
-    /// is refused with [`AppError::NoticeNotActionable`]; an unknown or
-    /// resolved notice id is [`AppError::NoticeNotFound`].
-    pub fn notice_action(
-        &mut self,
-        ports: &mut SessionPorts<'_>,
-        notice_id: &str,
-        action: NoticeAction,
-    ) -> Result<SessionSnapshot, AppError> {
-        let state = self.state;
-        let simulation_supported = self.simulation_supported;
-        let control_channel = self.control_writes.accepts_writes();
-        let Some(running) = self.running.as_mut() else {
-            return Err(wrong_state(state, "act on a notice"));
-        };
-        let now = running.ride.ride_time(ports.clock);
-        running.sync_notices(now);
-        let offered = running
-            .notice_book
-            .open_notice()
-            .filter(|notice| notice.id == notice_id)
-            .ok_or_else(|| AppError::NoticeNotFound(notice_id.to_owned()))?;
-        let actionable = offered
-            .action_slots()
-            .is_some_and(|slots| slots.contains(&action));
-        if !actionable {
-            return Err(AppError::NoticeNotActionable(notice_id.to_owned()));
-        }
-        if action == NoticeAction::Sim && control_channel && !simulation_supported {
-            // §8.8 rule 5: the notice's `Sim` slot makes the same switch and
-            // meets the same capability check — with a control channel.
-            // Without one there is nothing to release and nothing to refuse.
-            return Err(sb_ports::PortError::Unsupported(SIM_UNSUPPORTED_REASON).into());
-        }
-
-        match action {
-            NoticeAction::Pause => {
-                let was_paused = running.ride.is_paused();
-                if !was_paused {
-                    let applied = running.ride.pause(ports.trainer, ports.clock)?;
-                    if running.ride.mode() == ControlMode::Erg {
-                        running.last_written = Some(applied);
-                    }
-                    running.record_intervention(ports.log, now, InterventionKind::Pause)?;
-                }
-            }
-            NoticeAction::Sim => {
-                if running.ride.mode() != ControlMode::Sim {
-                    switch_to_sim(&mut running.ride, control_channel, ports.trainer)?;
-                    // Nothing is enforced in SIM: the target stays the
-                    // displayed reference, writtenTargetW is empty.
-                    running.last_written = None;
-                    let kind = InterventionKind::ModeSwitch {
-                        to: ControlMode::Sim,
-                    };
-                    running.record_intervention(ports.log, now, kind)?;
-                }
-            }
-        }
-        running
-            .notice_book
-            .acknowledge(now, notice_id, NoticeAcknowledgedBy::Athlete);
         let snapshot = self.snapshot(ports);
         self.sync_connection_log(ports)?;
         Ok(snapshot)
@@ -3838,19 +4625,6 @@ fn record_reconnect_failure(running: &mut RunningWorkout, failure: ReconnectFail
 /// setpoint, so there is nothing to release and the switch is a pure mode
 /// change; a failed release write on a connected trainer still returns the
 /// error and leaves the ride in ERG.
-fn switch_to_sim(
-    ride: &mut RideCore,
-    control_channel: bool,
-    trainer: &mut dyn TrainerPort,
-) -> Result<(), AppError> {
-    if control_channel {
-        ride.release_to_sim(trainer)
-    } else {
-        ride.release_to_sim_without_control();
-        Ok(())
-    }
-}
-
 fn wrong_state(state: SessionState, action: &'static str) -> AppError {
     AppError::WrongSessionState {
         state: state.as_str(),

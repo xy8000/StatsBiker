@@ -277,7 +277,14 @@ fn three_taps_extend_through_finish_to_a_summary_from_the_stored_ride() {
     let paused = shell.pause().expect("pause steps the target down");
     assert!(paused.paused);
     assert_eq!(paused.target_w, Some(110), "the full target is kept");
-    assert_eq!(paused.written_target_w, Some(22), "LIVE-12: 20 % of 110 W");
+    // #280 C2: the response precedes the device ack; `pump(0)` waits for the
+    // pending hold write to settle.
+    assert_eq!(shell.pump(0).expect("the hold write settles"), 0);
+    assert_eq!(
+        shell.session_state().written_target_w,
+        Some(22),
+        "LIVE-12: 20 % of 110 W"
+    );
     clock.advance_ms(1_000);
     assert_eq!(shell.pump(1).expect("paused samples still append"), 1);
     assert_eq!(shell.session_state().samples, 4);
@@ -287,11 +294,12 @@ fn three_taps_extend_through_finish_to_a_summary_from_the_stored_ride() {
     let resumed = shell.resume().expect("resume restores the target");
     assert!(!resumed.paused);
     assert!(resumed.in_lead_in);
-    assert_eq!(resumed.written_target_w, Some(110));
     assert_eq!(
         resumed.live.as_ref().map(|live| live.lead_in_remaining_ms),
         Some(5_000)
     );
+    assert_eq!(shell.pump(0).expect("the resume write settles"), 0);
+    assert_eq!(shell.session_state().written_target_w, Some(110));
     clock.advance_ms(5_000);
     let cleared = shell.tick().expect("one tick");
     assert!(!cleared.in_lead_in, "LIVE-12: the tick cleared the lead-in");
@@ -305,7 +313,8 @@ fn three_taps_extend_through_finish_to_a_summary_from_the_stored_ride() {
     let next = shell.next_block().expect("Next moves to block 1");
     assert_eq!(next.block_index, Some(1));
     assert_eq!(next.target_w, Some(250));
-    assert_eq!(next.written_target_w, Some(250));
+    assert_eq!(shell.pump(0).expect("the block write settles"), 0);
+    assert_eq!(shell.session_state().written_target_w, Some(250));
 
     // step_scale: +5 % re-prices the ride's targets against the effective FTP
     // (125 % of 210 W = 263 W) and writes the new target.
@@ -313,8 +322,9 @@ fn three_taps_extend_through_finish_to_a_summary_from_the_stored_ride() {
     assert_eq!(scaled.scale_percent, 105);
     assert_eq!(scaled.effective_ftp_w, 210);
     assert_eq!(scaled.target_w, Some(263));
-    assert_eq!(scaled.written_target_w, Some(263));
     assert!(scaled.can_scale_up);
+    assert_eq!(shell.pump(0).expect("the scaled write settles"), 0);
+    assert_eq!(shell.session_state().written_target_w, Some(263));
 
     // Finish → summary, computed from the stored ride (DATA-06, WKT-23).
     let summary = shell.finish_ride().expect("finish finalises the ride");
