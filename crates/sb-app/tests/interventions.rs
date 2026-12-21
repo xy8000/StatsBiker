@@ -410,37 +410,49 @@ fn a_refused_command_records_nothing() {
         "refusals before GO write no row"
     );
 
-    // A running ride whose trainer refuses the target write keeps its state
-    // and records nothing: the scale rolls back and the block does not move.
+    // A running ride whose trainer refuses the target write keeps the intent
+    // and hands the write to the ERG retry ladder (review #280, C4): the scale
+    // step and the block change are committed and recorded at once, the
+    // refused write leaves written_target_w at the last acknowledged target,
+    // and the retry on the next tick writes the identical target.
     let mut host = host();
     let running = go(&mut host, &mut trainer, &mut log, &clock);
     let ride = running.ride_id.clone().expect("GO opens the ride");
     trainer.fail_next = Some(PortError::Timeout(2_000));
-    let refused_scale = with_ports(&mut trainer, &mut log, &clock, |ports| {
+    let stepped = with_ports(&mut trainer, &mut log, &clock, |ports| {
         host.step_scale(ports, 5)
     })
-    .expect_err("the trainer refuses the target write");
-    assert!(!format!("{refused_scale}").is_empty());
-    let after_scale = with_ports(&mut trainer, &mut log, &clock, |ports| host.snapshot(ports));
+    .expect("the scale step answers before the ack");
+    assert_eq!(stepped.scale_percent, 105, "the step is the intent");
+    assert_eq!(stepped.target_w, Some(watts(210)));
     assert_eq!(
-        after_scale.scale_percent, 100,
-        "the refused step rolled back"
+        stepped.written_target_w,
+        Some(watts(200)),
+        "the refused write left the acknowledged target"
     );
-    assert_eq!(after_scale.target_w, Some(watts(200)));
+    assert_eq!(stepped.setpoint, sb_domain::SetpointState::Retrying);
+    clock.advance_ms(500);
+    with_ports(&mut trainer, &mut log, &clock, |ports| host.tick(ports)).unwrap();
+    let after_retry = with_ports(&mut trainer, &mut log, &clock, |ports| host.snapshot(ports));
+    assert_eq!(
+        after_retry.written_target_w,
+        Some(watts(210)),
+        "the retry wrote the scaled target"
+    );
 
     trainer.fail_next = Some(PortError::Timeout(2_000));
-    let refused_next = with_ports(&mut trainer, &mut log, &clock, |ports| {
+    let next = with_ports(&mut trainer, &mut log, &clock, |ports| {
         host.next_block(ports)
     })
-    .expect_err("the trainer refuses the target write");
-    assert!(!format!("{refused_next}").is_empty());
-    let after_next = with_ports(&mut trainer, &mut log, &clock, |ports| host.snapshot(ports));
-    assert_eq!(
-        after_next.block_index,
-        Some(0),
-        "the refused Next did not move"
-    );
-    assert_eq!(after_next.target_w, Some(watts(200)));
+    .expect("Next answers before the ack");
+    assert_eq!(next.block_index, Some(1));
+    assert_eq!(next.target_w, Some(watts(168)), "80 % of 210 W");
+    assert_eq!(next.written_target_w, Some(watts(210)));
+    assert_eq!(next.setpoint, sb_domain::SetpointState::Retrying);
+    clock.advance_ms(500);
+    with_ports(&mut trainer, &mut log, &clock, |ports| host.tick(ports)).unwrap();
+    let after_next_retry = with_ports(&mut trainer, &mut log, &clock, |ports| host.snapshot(ports));
+    assert_eq!(after_next_retry.written_target_w, Some(watts(168)));
 
     // A resume with nothing paused is refused and records nothing.
     let refused_resume = with_ports(&mut trainer, &mut log, &clock, |ports| host.resume(ports))
@@ -450,9 +462,20 @@ fn a_refused_command_records_nothing() {
         sb_app::AppError::Domain(DomainError::NoActiveTarget)
     ));
 
-    assert!(
-        interventions(&log, &ride).is_empty(),
-        "a refused command leaves no intervention row"
+    assert_eq!(
+        interventions(&log, &ride),
+        vec![
+            (
+                0,
+                0,
+                InterventionKind::ScaleStep {
+                    step_count: 5,
+                    effective_ftp_w: watts(210),
+                }
+            ),
+            (500, 1, InterventionKind::NextBlock),
+        ],
+        "the intent rows are recorded; a refused resume adds none"
     );
 }
 

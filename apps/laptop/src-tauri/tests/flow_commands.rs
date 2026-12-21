@@ -192,7 +192,18 @@ fn the_whole_flow_runs_through_the_command_surface_over_the_simulator() {
     let paused = shell.pause().expect("pause steps the target down");
     assert!(paused.paused);
     assert_eq!(paused.target_w, Some(110), "the full target is kept");
-    assert_eq!(paused.written_target_w, Some(22), "LIVE-12: 20 % of 110 W");
+    // #280 C2: pause answers with the stepped target before the device
+    // acknowledged the 20 % hold; the write settles on the setpoint lane.
+    assert_eq!(
+        shell.pump(0).expect("the hold write settles"),
+        0,
+        "pump(0) only waits for pending writes"
+    );
+    assert_eq!(
+        shell.session_state().written_target_w,
+        Some(22),
+        "LIVE-12: 20 % of 110 W"
+    );
     clock.advance_ms(1_000);
     assert_eq!(shell.pump(1).expect("paused samples still append"), 1);
     assert_eq!(shell.session_state().samples, 4);
@@ -201,17 +212,19 @@ fn the_whole_flow_runs_through_the_command_surface_over_the_simulator() {
     let resumed = shell.resume().expect("resume restores the target");
     assert!(!resumed.paused);
     assert!(resumed.in_lead_in);
-    assert_eq!(resumed.written_target_w, Some(110));
     assert_eq!(
         resumed.live.as_ref().map(|live| live.lead_in_remaining_ms),
         Some(5_000)
     );
+    assert_eq!(shell.pump(0).expect("the resume write settles"), 0);
+    assert_eq!(shell.session_state().written_target_w, Some(110));
 
     // Next: forward only; block 1 is 1 min at 105 % of 200 W = 210 W.
     let next = shell.next_block().expect("Next moves to block 1");
     assert_eq!(next.block_index, Some(1));
     assert_eq!(next.target_w, Some(210));
-    assert_eq!(next.written_target_w, Some(210));
+    assert_eq!(shell.pump(0).expect("the block write settles"), 0);
+    assert_eq!(shell.session_state().written_target_w, Some(210));
 
     // step_scale: +5 % re-prices the ride's targets against the effective FTP
     // (105 % of 200 W = 210 W), never writes the stored start scale back.
@@ -1004,7 +1017,15 @@ fn pause_resume_next_and_scale_step_persist_as_interventions_and_move_the_summar
     clock.advance_ms(1_000);
     let paused = shell.pause().expect("pause steps the target down");
     assert!(paused.paused);
-    assert_eq!(paused.written_target_w, Some(22), "20 % of 110 W");
+    assert_eq!(paused.target_w, Some(110), "the full target is kept");
+    // #280 C2: the response precedes the device ack; `pump(0)` waits for the
+    // pending hold write to settle before the confirmed target is read.
+    assert_eq!(shell.pump(0).expect("the hold write settles"), 0);
+    assert_eq!(
+        shell.session_state().written_target_w,
+        Some(22),
+        "20 % of 110 W"
+    );
 
     // Pausing twice and Next while paused are no-ops or refused: no rows.
     let again = shell.pause().expect("a second pause is a no-op");
@@ -1016,7 +1037,8 @@ fn pause_resume_next_and_scale_step_persist_as_interventions_and_move_the_summar
     clock.advance_ms(1_500);
     let resumed = shell.resume().expect("resume restores the target");
     assert!(resumed.in_lead_in);
-    assert_eq!(resumed.written_target_w, Some(110));
+    assert_eq!(shell.pump(0).expect("the resume write settles"), 0);
+    assert_eq!(shell.session_state().written_target_w, Some(110));
     assert!(
         shell.resume().is_err(),
         "resume with nothing paused is refused"
@@ -2373,7 +2395,8 @@ fn a_free_ride_switches_to_erg_and_sets_a_manual_target_over_the_shell() {
     // The manual target command validates in the core and updates the DTO.
     let target = shell.set_free_target(250).expect("the target is accepted");
     assert_eq!(target.target_w, Some(250));
-    assert_eq!(target.written_target_w, Some(250));
+    assert_eq!(shell.pump(0).expect("the target write settles"), 0);
+    assert_eq!(shell.session_state().written_target_w, Some(250));
     let refused = shell
         .set_free_target(24)
         .expect_err("24 W is below the domain floor");
@@ -2414,7 +2437,12 @@ fn a_free_ride_switches_to_erg_and_sets_a_manual_target_over_the_shell() {
     let paused = shell.pause().expect("pause");
     assert!(paused.paused);
     assert_eq!(paused.target_w, Some(250));
-    assert_eq!(paused.written_target_w, Some(50), "20 % of 250 W");
+    assert_eq!(shell.pump(0).expect("the hold write settles"), 0);
+    assert_eq!(
+        shell.session_state().written_target_w,
+        Some(50),
+        "20 % of 250 W"
+    );
     let refused = shell
         .set_free_target(300)
         .expect_err("the paused hold owns the setpoint");
@@ -2423,7 +2451,8 @@ fn a_free_ride_switches_to_erg_and_sets_a_manual_target_over_the_shell() {
     let resumed = shell.resume().expect("resume");
     assert!(resumed.in_lead_in);
     assert_eq!(resumed.target_w, Some(250));
-    assert_eq!(resumed.written_target_w, Some(250));
+    assert_eq!(shell.pump(0).expect("the resume write settles"), 0);
+    assert_eq!(shell.session_state().written_target_w, Some(250));
 
     // Recording and the free-ride summary are unchanged; the header keeps
     // SIM as the start mode (WKT-17: a switch rewrites no start mode).

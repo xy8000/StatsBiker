@@ -178,7 +178,8 @@ fn a_free_ride_switches_to_erg_and_sets_its_manual_target_without_sim() {
         .set_free_target(250)
         .expect("the manual target is accepted in ERG");
     assert_eq!(target.target_w, Some(250));
-    assert_eq!(target.written_target_w, Some(250));
+    assert_eq!(shell.pump(0).expect("the target write settles"), 0);
+    assert_eq!(shell.session_state().written_target_w, Some(250));
 
     let refused = shell
         .set_free_target(24)

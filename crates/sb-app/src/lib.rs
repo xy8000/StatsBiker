@@ -65,8 +65,11 @@ pub use export::{
     ExportPreview, StoredExport, export_preview, read_for_export, suggested_file_name,
 };
 pub use flow::{
-    MAX_READINGS_PER_POLL, PreRideView, SIM_UNSUPPORTED_REASON, SessionHost, SessionPorts,
-    SessionSettings, SessionSnapshot, SessionState, WorkoutFlow,
+    FreeRidePreparation, FreeRideWrite, GoPreparation, GoWrite, MAX_READINGS_PER_POLL, ModeOutcome,
+    ModePreparation, ModeWrite, NoticeOutcome, NoticePreparation, NoticeWrite, PreRideView,
+    ReconnectJob, ReconnectResult, ResistancePreparation, ResumePreparation,
+    SIM_UNSUPPORTED_REASON, SessionHost, SessionPorts, SessionSettings, SessionSnapshot,
+    SessionState, StartWrite, TickWork, WorkoutFlow,
 };
 pub use history::{
     HISTORY_WINDOW_30_DAYS_MS, HistoryListing, HistoryQuery, history_cutoff_epoch_ms, ride_history,
@@ -97,7 +100,7 @@ pub use sb_ports::{
     MissingCharacteristic, MissingCharacteristics, READ_ONLY_TRAINER_REASON, RetentionPolicy,
     RetentionPreview, RideDeletion, RideMerge, RideSyncState, SensorFacts,
 };
-pub use session::{RideCore, RideSession, TargetWriteOutcome};
+pub use session::{RideCore, RideSession, TargetTicket, TargetWriteOutcome};
 pub use settings::{AthleteSettingsView, Settings, athlete_settings_view};
 pub use signals::{
     BEEP_INTERVAL_MS, COUNTDOWN_MS, RideSignal, SHORT_INTERVAL_MAX_S, SignalKind, SignalTick,

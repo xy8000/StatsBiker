@@ -687,6 +687,19 @@ export function modeHintFor(error: Partial<ErrorDto> | null | undefined): ModeHi
 }
 
 /**
+ * The hint of a refused ride command (review 280, D3): the core's reason in
+ * the reserved notice box while the ride stays mounted.
+ */
+export function commandHintFor(error: Partial<ErrorDto> | null | undefined): ModeHint {
+  const message = typeof error?.message === "string" ? error.message.trim() : "";
+  return {
+    tone: "warning",
+    label: t("screens.workout.commandError.label"),
+    cause: message !== "" ? message : t("screens.workout.commandError.unknown")
+  };
+}
+
+/**
  * The ERG-02 tolerance band half-width of the current target in whole watts,
  * `max(10 W, 5 % of target)` (ERG-02, §9.3, LIVE-01) — read straight from the
  * read contract (`LiveReadoutDto.toleranceW`), never computed here: the core
@@ -1008,6 +1021,17 @@ export class ScreenWorkout extends SbElement {
   rejectMode(error: Partial<ErrorDto> | null | undefined): void {
     this.#modeOverride = null;
     this.#modeHint = modeHintFor(error);
+    this.requestRender();
+  }
+
+  /**
+   * A ride command was refused (review 280, D3: a refused scale step, pause,
+   * resume or Next): the ride stays mounted, the screen falls back to the last
+   * DTO it was given and the cause sits in the reserved notice box — the same
+   * pattern as a refused mode switch, without touching the mode override.
+   */
+  rejectCommand(error: Partial<ErrorDto> | null | undefined): void {
+    this.#modeHint = commandHintFor(error);
     this.requestRender();
   }
 
@@ -2314,6 +2338,17 @@ export function requestExit(): boolean {
 export function rejectMode(error: Partial<ErrorDto> | null | undefined): boolean {
   if (active === null) return false;
   active.rejectMode(error);
+  return true;
+}
+
+/**
+ * A ride command was refused (review 280, D3): the mounted workout shows the
+ * cause in its reserved notice box and stays mounted. Returns false when no
+ * workout screen is mounted.
+ */
+export function rejectCommand(error: Partial<ErrorDto> | null | undefined): boolean {
+  if (active === null) return false;
+  active.rejectCommand(error);
   return true;
 }
 

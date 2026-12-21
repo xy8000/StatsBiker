@@ -188,7 +188,10 @@ fn ride_with_reconnect(dir: &TempDir) -> (Shell, String, Vec<ConnectionLogEntry>
     let retrying = shell
         .set_free_target(250)
         .expect("the refused target stays");
-    assert_eq!(retrying.setpoint, "retrying");
+    assert_eq!(retrying.target_w, Some(250));
+    // #280 C1: the command answers before the write is acknowledged; wait for
+    // the setpoint lane's completion to publish the retrying status.
+    wait_for_setpoint(&shell, "retrying");
     for delay_ms in [500u64, 1_000, 2_000, 4_000, 8_000] {
         errors.lock().unwrap().push_back(PortError::Timeout(2_000));
         clock.advance_ms(delay_ms);
@@ -209,8 +212,8 @@ fn ride_with_reconnect(dir: &TempDir) -> (Shell, String, Vec<ConnectionLogEntry>
     let warned = shell
         .set_free_target(320)
         .expect("the warned state publishes");
-    assert_eq!(warned.setpoint, "warned");
     assert_eq!(warned.target_w, Some(320));
+    wait_for_setpoint(&shell, "warned");
 
     // The link drops; the first reconnect attempt fails, the second succeeds.
     {
@@ -523,4 +526,19 @@ fn no_ride_with_a_log_is_the_null_preview_shape() {
     assert_eq!(preview.suggested_file_name, None);
 
     shell.shutdown();
+}
+
+/// Wait until the setpoint lane's completion has published `expected`
+/// (review #280 C1: the ride commands answer before the device ack).
+fn wait_for_setpoint(shell: &Shell, expected: &str) {
+    for _ in 0..1_000 {
+        if shell.session_state().setpoint == expected {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    panic!(
+        "the setpoint never reached {expected}: {}",
+        shell.session_state().setpoint
+    );
 }

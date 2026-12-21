@@ -26,8 +26,9 @@
 //! later on the phase of a former tick (LIVE-12, 2026-12-20).
 
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -60,6 +61,7 @@ use sb_ports::{
 };
 
 use crate::clock::{local_date, local_stamp};
+use crate::io::{DetachedTrainer, Io, IoCompletion, LaneSink, LaneTrainer};
 use crate::wire::{Runtime, wire};
 
 /// The production tick period: 1 Hz (NFR-09, plan §2.4).
@@ -92,25 +94,30 @@ struct ShellInner {
     /// only while it is true.
     ride_active: bool,
     last_finished: Option<FinishedRide>,
+    /// The latest snapshot, published on the lane (review #280, A2): the
+    /// 100 ms poll reads a clone of `Shell::published` and never enters the
+    /// lane.
+    published: Arc<Mutex<SessionStateDto>>,
+    /// The I/O edge the lane submits tickets and reconnect jobs to.
+    io: Arc<Io>,
 }
 
 /// The service the command surface forwards to. Cheap to clone: every method
-/// goes through one mutex over the owned host, the settings and the runtime.
+/// goes through the one session-owner lane (review #280, A2) — no mutex over
+/// state exists anymore.
 #[derive(Clone)]
 pub struct Shell {
-    inner: Arc<Mutex<ShellInner>>,
-    /// The latest snapshot, published by the commands and the tick thread.
-    /// `session_state` returns a clone of this and never touches the trainer.
-    published: Arc<Mutex<SessionStateDto>>,
+    /// Dropped before `lane` so the timer stops before the lane shuts down.
     tick: Arc<TickControl>,
-    /// The cancel handle of the manual scan in flight (ISSUE-235). It lives
-    /// outside `ShellInner` on purpose: `scan_devices` drops the inner lock
-    /// for the whole window (ISSUE-247), and `stop_scan` must reach the
-    /// waiting scan without that lock.
+    lane: Arc<Lane>,
+    /// The latest snapshot, published by the lane. `session_state` returns a
+    /// clone of this and never touches the lane or the trainer.
+    published: Arc<Mutex<SessionStateDto>>,
+    io: Arc<Io>,
+    /// The cancel handle of the manual scan in flight (ISSUE-235): the scan
+    /// waits outside the lane (ISSUE-247) and `stop_scan` must reach it.
     scan_cancel: ScanCancel,
-    /// At most one manual scan window at a time (ISSUE-247): a second
-    /// `scan_devices` would reset the one cancel handle and queue behind the
-    /// first on the worker, so it answers a retryable error instead.
+    /// At most one manual scan window at a time (ISSUE-247).
     scan_slot: Arc<ScanSlot>,
 }
 
@@ -136,94 +143,6 @@ struct ScanClaim(Arc<ScanSlot>);
 impl Drop for ScanClaim {
     fn drop(&mut self) {
         self.0.0.store(false, Ordering::SeqCst);
-    }
-}
-
-/// The handle of the running tick thread plus its stop/wake pair.
-struct TickHandle {
-    stop: Arc<AtomicBool>,
-    wake: Arc<(Mutex<()>, Condvar)>,
-    handle: JoinHandle<()>,
-}
-
-/// At most one tick thread at a time. `start` stops and joins a previous
-/// thread before spawning a new one; `signal_stop` only wakes it (the caller
-/// may hold the inner lock, so it must never join there).
-struct TickControl {
-    period: Duration,
-    current: Mutex<Option<TickHandle>>,
-}
-
-impl TickControl {
-    fn new(period: Duration) -> Self {
-        Self {
-            period,
-            current: Mutex::new(None),
-        }
-    }
-
-    fn start(&self, inner: Weak<Mutex<ShellInner>>, published: Arc<Mutex<SessionStateDto>>) {
-        // Stop a previous thread first; the caller holds no inner lock here,
-        // so joining it cannot deadlock.
-        if let Some(previous) = self.current.lock().unwrap_or_else(poisoned).take() {
-            previous.stop.store(true, Ordering::SeqCst);
-            previous.wake.1.notify_all();
-            let _ = previous.handle.join();
-        }
-        let stop = Arc::new(AtomicBool::new(false));
-        let wake = Arc::new((Mutex::new(()), Condvar::new()));
-        let stop_in_thread = Arc::clone(&stop);
-        let wake_in_thread = Arc::clone(&wake);
-        let period = self.period;
-        let handle = std::thread::Builder::new()
-            .name("sb-tick".into())
-            .spawn(move || tick_loop(inner, published, stop_in_thread, wake_in_thread, period))
-            .expect("the shell spawns its 1 Hz tick thread");
-        *self.current.lock().unwrap_or_else(poisoned) = Some(TickHandle { stop, wake, handle });
-    }
-
-    /// Wake the thread so it leaves its loop; never blocks.
-    fn signal_stop(&self) {
-        if let Some(handle) = self.current.lock().unwrap_or_else(poisoned).as_ref() {
-            handle.stop.store(true, Ordering::SeqCst);
-            handle.wake.1.notify_all();
-        }
-    }
-
-    /// Wake the thread so it re-plans its next wake without ticking in
-    /// between (`resume` starts a lead-in whose end is the next tick). Never
-    /// blocks and a no-op without a running thread.
-    fn signal_wake(&self) {
-        if let Some(handle) = self.current.lock().unwrap_or_else(poisoned).as_ref() {
-            handle.wake.1.notify_all();
-        }
-    }
-
-    fn is_running(&self) -> bool {
-        self.current
-            .lock()
-            .unwrap_or_else(poisoned)
-            .as_ref()
-            .is_some_and(|handle| !handle.handle.is_finished())
-    }
-
-    fn shutdown(&self) {
-        if let Some(handle) = self.current.lock().unwrap_or_else(poisoned).take() {
-            handle.stop.store(true, Ordering::SeqCst);
-            handle.wake.1.notify_all();
-            let _ = handle.handle.join();
-        }
-    }
-}
-
-impl Drop for TickControl {
-    fn drop(&mut self) {
-        let handle = self.current.get_mut().unwrap_or_else(poisoned).take();
-        if let Some(handle) = handle {
-            handle.stop.store(true, Ordering::SeqCst);
-            handle.wake.1.notify_all();
-            let _ = handle.handle.join();
-        }
     }
 }
 
@@ -269,6 +188,15 @@ fn session_settings(settings: &AthleteSettings, priority: &SourcePriority) -> Se
 }
 
 impl ShellInner {
+    fn prepare_start_free_ride_for_shell(
+        &mut self,
+    ) -> Result<sb_app::FreeRidePreparation, ErrorDto> {
+        let ShellInner { runtime, host, .. } = self;
+        let clock = Arc::clone(&runtime.clock);
+        host.prepare_start_free_ride(clock.as_ref())
+            .map_err(|error| to_error(&error))
+    }
+
     /// The local calendar date of "today" from the injected clock (WKT-20,
     /// §8.10, BE-24): the shell is the edge that reads the wall clock and the
     /// machine's timezone, every use case receives the date it compares with.
@@ -395,18 +323,6 @@ impl ShellInner {
         }
     }
 
-    /// The code of one tick: advance the lead-in clock and record at most one
-    /// sample in one transaction (NFR-02), then snapshot the ride. Errors of
-    /// the device are not fatal to the tick — the snapshot still publishes and
-    /// the next tick retries.
-    fn one_tick(&mut self) -> SessionStateDto {
-        let Self { runtime, host, .. } = self;
-        let mut ports = session_ports(runtime);
-        let _ = host.tick(&mut ports);
-        let _ = host.pump(&mut ports, SAMPLES_PER_TICK);
-        session_state(&host.snapshot(&mut ports))
-    }
-
     /// Read the stored record of a finished ride and recompute its summary
     /// from the raw values (DATA-06); nothing derived is stored anywhere.
     fn summary_of(&self, finished: &FinishedRide) -> Result<SummaryDto, AppError> {
@@ -477,153 +393,12 @@ impl ShellInner {
     }
 }
 
-impl Shell {
-    /// Open the shell at `data_dir`: the one SQLite database under it holds
-    /// the settings and every ride (BE-01, BE-03, Q20/ADR-0007). The settings
-    /// are read at start and the host is built from them.
-    pub fn open(data_dir: impl AsRef<Path>) -> Result<Self, ErrorDto> {
-        let runtime = wire(data_dir).map_err(port_error)?;
-        Self::from_runtime(runtime, TICK_PERIOD)
-    }
-
-    /// Build the shell over an already wired runtime with an explicit tick
-    /// period. Tests use this to drive a manual clock and a sub-second tick
-    /// without waiting on wall-clock seconds.
-    pub fn from_runtime(mut runtime: Runtime, tick_period: Duration) -> Result<Self, ErrorDto> {
-        let settings = {
-            let usecase = Settings::new(&mut runtime.log);
-            usecase.load().map_err(|error| to_error(&error))?
-        };
-        let source_priority = {
-            let usecase = Settings::new(&mut runtime.log);
-            usecase
-                .load_source_priority()
-                .map_err(|error| to_error(&error))?
-        };
-        let remembered = {
-            let memory = DeviceMemory::new(&mut runtime.log);
-            memory.load().map_err(|error| to_error(&error))?
-        };
-        let mut host = SessionHost::new(
-            runtime.library.clone(),
-            session_settings(&settings, &source_priority),
-        );
-        // No device has connected yet (DEV-05, BE-15): until a remembered
-        // device reconnects below or `pair_trainer`/`connect_device` adds
-        // one, GO starts a record-only ride.
-        host.set_no_device();
-
-        // WKT-20, §8.6: the chooser opens on today's first planned entry, else
-        // the last workout ridden, else the first template — read from the
-        // store before the first tap (BE-24).
-        let today = local_date(runtime.clock.epoch_millis())
-            .ok_or_else(|| message_error("the system clock is outside the calendar range"))?;
-        let preselected = preselect_workout(&runtime.log, &runtime.library, &today)
-            .map_err(|error| to_error(&error))?;
-        host.set_preselection(preselected);
-
-        // DEV-11 (BE-17): reconnect the remembered devices at app start,
-        // before the first tap, so they are `ready` rather than `scanning`
-        // and the home/pre-ride DTOs carry their states. A device that does
-        // not answer stays listed as `lost`; the shell still opens.
-        let mut paired: Option<Paired> = None;
-        for device in reconnect_order(remembered) {
-            let outcome = {
-                let mut ports = session_ports(&mut runtime);
-                host.reconnect_remembered(&mut ports, &device)
-            };
-            if let Ok(entry) = outcome {
-                if paired.is_none() && entry.role == DeviceRole::Control {
-                    paired = Some(Paired {
-                        device: entry.id.clone(),
-                        capabilities: entry.capabilities,
-                        control: entry.capabilities.control,
-                    });
-                }
-            }
-        }
-        // DATA-01 (BE-27): a ride a crash or kill left unfinished is recovered
-        // before the first frame. Recovery reads the ride's last committed
-        // batch, records the silence to the restart as an `app_restart` gap
-        // and keeps the ride offered as `unfinishedRideId` until the athlete
-        // resumes it or starts fresh. Opening twice writes nothing twice.
-        {
-            let mut ports = session_ports(&mut runtime);
-            host.recover(&mut ports).map_err(|error| to_error(&error))?;
-        }
-        let initial = {
-            let mut ports = session_ports(&mut runtime);
-            session_state(&host.snapshot(&mut ports))
-        };
-        Ok(Self {
-            inner: Arc::new(Mutex::new(ShellInner {
-                runtime,
-                host,
-                settings,
-                source_priority,
-                paired,
-                ride_active: false,
-                last_finished: None,
-            })),
-            published: Arc::new(Mutex::new(initial)),
-            tick: Arc::new(TickControl::new(tick_period)),
-            scan_cancel: ScanCancel::new(),
-            scan_slot: Arc::new(ScanSlot::new()),
-        })
-    }
-
-    fn lock(&self) -> MutexGuard<'_, ShellInner> {
-        self.inner.lock().unwrap_or_else(poisoned)
-    }
-
-    fn publish(&self, snapshot: SessionStateDto) -> SessionStateDto {
-        *self.published.lock().unwrap_or_else(poisoned) = snapshot.clone();
-        snapshot
-    }
-
+impl ShellInner {
     /// The host capability answer from the wired probe (BE-47, PLT-12),
     /// read **per call**: nothing is cached at boot, so a probe whose answer
     /// flips is answered flipped on the next call without rebuilding the shell.
-    pub fn host_capabilities(&self) -> HostCapabilities {
-        self.lock().runtime.probe.host_capabilities()
-    }
-
-    /// The latest published snapshot. Never locks the host and never calls
-    /// the trainer, so the 100 ms poll cannot block on a device (NFR-09).
-    pub fn session_state(&self) -> SessionStateDto {
-        self.published.lock().unwrap_or_else(poisoned).clone()
-    }
-
-    /// Stop the tick thread and wait for it (app exit, tests).
-    pub fn shutdown(&self) {
-        self.tick.shutdown();
-    }
-
-    /// Whether the tick thread is alive (tests assert it ends with the ride).
-    pub fn tick_thread_running(&self) -> bool {
-        self.tick.is_running()
-    }
-
-    /// Every reconnect attempt of the running ride, oldest first (DEV-07,
-    /// BE-18): the connection log of BE-20 reads the same list.
-    pub fn reconnect_attempts(&self) -> Vec<sb_domain::ReconnectAttempt> {
-        self.lock().host.reconnect_attempts().to_vec()
-    }
-
-    /// Every gap mark of the running ride, oldest first (BE-19, DEV-06,
-    /// NFR-06): stored in the ride record with start, end and cause, never
-    /// interpolated. Empty before a ride starts or when no source was silent.
-    pub fn gaps(&self) -> Vec<sb_domain::RideGap> {
-        self.lock().host.gaps().to_vec()
-    }
-
-    /// The in-memory connection log of the running (or last finished) ride,
-    /// oldest first (DEV-10, ERG-04, BE-20): projected from the state
-    /// machines' own event lists — device moves, setpoint writes, fault
-    /// decisions, notice transitions and reconnect attempts. Every row is
-    /// written through the ride record as it is projected.
-    pub fn connection_log(&self) -> Vec<sb_domain::ConnectionLogEntry> {
-        self.lock().host.connection_log().to_vec()
+    pub(crate) fn host_capabilities(&mut self) -> HostCapabilities {
+        self.runtime.probe.host_capabilities()
     }
 
     /// `export_connection_log` (DEV-10, BE-20): the connection log of the
@@ -632,15 +407,18 @@ impl Shell {
     /// read_record`) and renders both formats from the same stored rows, so
     /// neither can omit an entry the other contains. v0.1 has no screen entry
     /// for it (diagnostics is PLT-10, v0.4); the service call is the surface.
-    pub fn export_connection_log(&self, ride_id: &str, format: &str) -> Result<String, ErrorDto> {
+    pub(crate) fn export_connection_log(
+        &mut self,
+        ride_id: &str,
+        format: &str,
+    ) -> Result<String, ErrorDto> {
         let format = ConnectionLogFormat::parse(format).ok_or_else(|| {
             message_error(format!(
                 "connection log format must be \"json\" or \"text\", got \"{format}\""
             ))
         })?;
         let ride = RideId::new(ride_id).map_err(|error| to_error(&AppError::Domain(error)))?;
-        let inner = self.lock();
-        let record = inner
+        let record = self
             .runtime
             .log
             .read_record(&ride)
@@ -662,8 +440,8 @@ impl Shell {
     /// computed by the core. No ride with a log answers the frozen no-ride
     /// shape (`rideId: null`, `entryCount: 0`, `suggestedFileName: null`) — a
     /// state, not an error. An unknown format word is refused non-retryable.
-    pub fn connection_log_preview(
-        &self,
+    pub(crate) fn connection_log_preview(
+        &mut self,
         format: &str,
     ) -> Result<ConnectionLogPreviewDto, ErrorDto> {
         let format = ConnectionLogExportFormat::parse(format).ok_or_else(|| {
@@ -671,8 +449,7 @@ impl Shell {
                 "connection log format must be \"json\" or \"text\", got \"{format}\""
             ))
         })?;
-        let inner = self.lock();
-        let found = sb_app::newest_logged_ride(&inner.runtime.log, &inner.runtime.log)
+        let found = sb_app::newest_logged_ride(&self.runtime.log, &self.runtime.log)
             .map_err(|error| to_error(&error))?;
         let Some(stored) = found else {
             return Ok(connection_log_preview_dto(
@@ -700,8 +477,8 @@ impl Shell {
     /// be written. An export reads the stored record and never writes into the
     /// store or mutates the ride. (`Shell::export_connection_log` returning
     /// the rendered `String` stays for the tests that read it.)
-    pub fn export_connection_log_to(
-        &self,
+    pub(crate) fn export_connection_log_to(
+        &mut self,
         ride_id: &str,
         format: &str,
         destination_path: &str,
@@ -714,8 +491,7 @@ impl Shell {
         if destination_path.trim().is_empty() {
             return Err(message_error("the export destination path is empty"));
         }
-        let inner = self.lock();
-        let stored = sb_app::read_connection_log_for_export(&inner.runtime.log, ride_id)
+        let stored = sb_app::read_connection_log_for_export(&self.runtime.log, ride_id)
             .map_err(|error| to_error(&error))?;
         let adapter_format = match format {
             ConnectionLogExportFormat::Json => ConnectionLogFormat::Json,
@@ -743,20 +519,20 @@ impl Shell {
     /// the gaps written from now on carry `os_suspended`. A no-op without a
     /// running ride. The shell's platform layer calls this when the OS reports
     /// a suspension and [`Self::note_os_resumed`] when the app is back.
-    pub fn note_os_suspended(&self) {
-        self.lock().host.note_os_suspended();
+    pub(crate) fn note_os_suspended(&mut self) {
+        self.host.note_os_suspended();
     }
 
     /// The app is back in the foreground after an OS suspension (PLT-22,
     /// DEV-06): later gaps take their cause from the link again.
-    pub fn note_os_resumed(&self) {
-        self.lock().host.note_os_resumed();
+    pub(crate) fn note_os_resumed(&mut self) {
+        self.host.note_os_resumed();
     }
 
     /// True while the OS is reported to have suspended the stack (PLT-22,
     /// DEV-06).
-    pub fn stack_suspended(&self) -> bool {
-        self.lock().host.stack_suspended()
+    pub(crate) fn stack_suspended(&mut self) -> bool {
+        self.host.stack_suspended()
     }
 
     // --- Read side ---------------------------------------------------------
@@ -770,93 +546,87 @@ impl Shell {
     /// the settings facts. A free ride is offered whenever no ride runs and no
     /// unfinished ride waits for its `Resume` / `Start fresh` decision (WKT-26,
     /// BE-22).
-    pub fn home_state(&self) -> Result<HomeDto, ErrorDto> {
-        let mut inner = self.lock();
-        inner.refresh_linked_devices();
-        let today = inner.today()?;
-        inner.refresh_preselection(&today)?;
-        let planned = planned_from(&inner.runtime.log, &inner.runtime.library, &today)
+    pub(crate) fn home_state(&mut self) -> Result<HomeDto, ErrorDto> {
+        self.refresh_linked_devices();
+        let today = self.today()?;
+        self.refresh_preselection(&today)?;
+        let planned = planned_from(&self.runtime.log, &self.runtime.library, &today)
             .map_err(|error| to_error(&error))?;
         let planned_today = planned
             .iter()
             .filter(|row| row.date == today)
-            .map(|row| planned_entry_dto(row, &inner.runtime.library, inner.settings.ftp_w))
+            .map(|row| planned_entry_dto(row, &self.runtime.library, self.settings.ftp_w))
             .collect();
         Ok(HomeDto {
-            preselected_id: inner.host.preselect_id().map(|id| id.as_str().to_owned()),
+            preselected_id: self.host.preselect_id().map(|id| id.as_str().to_owned()),
             planned_today,
-            devices: inner.device_lines(),
-            unfinished_ride_id: inner
+            devices: self.device_lines(),
+            unfinished_ride_id: self
                 .host
                 .unfinished_ride_id()
                 .map(|id| id.as_str().to_owned()),
-            can_free_ride: inner.host.state() != SessionState::Running
-                && inner.host.unfinished_ride_id().is_none(),
-            ftp_is_default: inner.settings.ftp_is_default,
+            can_free_ride: self.host.state() != SessionState::Running
+                && self.host.unfinished_ride_id().is_none(),
+            ftp_is_default: self.settings.ftp_is_default,
         })
     }
 
     /// `workout_library` (UI-09, tap 1): the four slots, user workouts and
     /// the pre-selected row, each with its thumbnail profile.
-    pub fn workout_library(&self) -> Result<WorkoutLibraryDto, ErrorDto> {
-        let mut inner = self.lock();
-        let today = inner.today()?;
-        inner.refresh_preselection(&today)?;
-        let preselected = inner.host.preselect_id();
+    pub(crate) fn workout_library(&mut self) -> Result<WorkoutLibraryDto, ErrorDto> {
+        let today = self.today()?;
+        self.refresh_preselection(&today)?;
+        let preselected = self.host.preselect_id();
         Ok(library_dto(
-            inner.host.library(),
+            self.host.library(),
             preselected.as_ref(),
-            inner.settings.ftp_w,
+            self.settings.ftp_w,
         ))
     }
 
     /// `choose_workout` (tap 2): build the session plan and return the
     /// pre-ride check. After a finished ride the host is reset first so the
     /// next workout starts from `Idle` again.
-    pub fn choose_workout(&self, workout_id: &str) -> Result<PreRideDto, ErrorDto> {
-        let mut inner = self.lock();
-        inner.refresh_linked_devices();
-        if inner.host.state() == SessionState::Running && !inner.ride_active {
-            inner.rebuild_host();
+    pub(crate) fn choose_workout(&mut self, workout_id: &str) -> Result<PreRideDto, ErrorDto> {
+        self.refresh_linked_devices();
+        if self.host.state() == SessionState::Running && !self.ride_active {
+            self.rebuild_host();
         }
-        let view = inner
+        let view = self
             .host
             .choose(workout_id)
             .map_err(|error| to_error(&error))?;
-        Ok(inner.pre_ride_dto(&view))
+        Ok(self.pre_ride_dto(&view))
     }
 
     /// `set_repeats` (WKT-06, WKT-08): the repeat stepper before Start.
-    pub fn set_repeats(&self, count: u16) -> Result<PreRideDto, ErrorDto> {
-        let mut inner = self.lock();
-        let view = inner
+    pub(crate) fn set_repeats(&mut self, count: u16) -> Result<PreRideDto, ErrorDto> {
+        let view = self
             .host
             .set_repeats(count)
             .map_err(|error| to_error(&error))?;
-        Ok(inner.pre_ride_dto(&view))
+        Ok(self.pre_ride_dto(&view))
     }
 
     /// `pre_ride_check` (UI-10, tap 3): the pre-ride view of the selected
     /// workout with the device lines and the carried mode.
-    pub fn pre_ride_check(&self) -> Result<PreRideDto, ErrorDto> {
-        let mut inner = self.lock();
-        inner.refresh_linked_devices();
-        let view = inner
+    pub(crate) fn pre_ride_check(&mut self) -> Result<PreRideDto, ErrorDto> {
+        self.refresh_linked_devices();
+        let view = self
             .host
             .pre_ride()
             .ok_or_else(|| message_error("no workout is selected"))?;
-        Ok(inner.pre_ride_dto(&view))
+        Ok(self.pre_ride_dto(&view))
     }
 
     /// `ride_summary` (UI-15, WKT-23, RC-03): the summary of the last finished
     /// ride, recomputed from the stored record (BE-05).
-    pub fn ride_summary(&self) -> Result<SummaryDto, ErrorDto> {
-        let inner = self.lock();
-        let finished = inner
+    pub(crate) fn ride_summary(&mut self) -> Result<SummaryDto, ErrorDto> {
+        let finished = self
             .last_finished
             .as_ref()
             .ok_or_else(|| message_error("no ride has finished yet"))?;
-        inner.summary_of(finished).map_err(|error| to_error(&error))
+        self.summary_of(finished).map_err(|error| to_error(&error))
     }
 
     /// `ride_history` (DATA-03, RC-04, BE-34 use case, BE-35 command): the
@@ -866,7 +636,7 @@ impl Shell {
     /// the distinct templates for the chip and `matchedCount`. The range and
     /// sort words are the RC-04 literals (`30d`/`all`, `newest`/`oldest`);
     /// any other value is refused non-retryable before anything is read.
-    pub fn ride_history(&self, query: &HistoryQueryDto) -> Result<HistoryDto, ErrorDto> {
+    pub(crate) fn ride_history(&mut self, query: &HistoryQueryDto) -> Result<HistoryDto, ErrorDto> {
         let range = HistoryRange::parse(&query.range).ok_or_else(|| {
             message_error(format!(
                 "history range must be \"30d\" or \"all\", got \"{}\"",
@@ -884,8 +654,7 @@ impl Shell {
             workout_id: query.workout_id.clone(),
             sort,
         };
-        let inner = self.lock();
-        let listing = sb_app::ride_history(&inner.runtime.log, &*inner.runtime.clock, &query)
+        let listing = sb_app::ride_history(&self.runtime.log, self.runtime.clock.as_ref(), &query)
             .map_err(|error| to_error(&error))?;
         Ok(history_dto(&listing))
     }
@@ -897,9 +666,8 @@ impl Shell {
     /// sample-count fields; `summary`/`ride_summary` for the last finished
     /// ride stay unchanged. An unknown or unfinished (unfinalised) ride is a
     /// non-retryable `ErrorDto`.
-    pub fn ride_detail(&self, ride_id: &str) -> Result<SummaryDto, ErrorDto> {
-        let inner = self.lock();
-        let detail = sb_app::ride_detail(&inner.runtime.log, &inner.runtime.log, ride_id)
+    pub(crate) fn ride_detail(&mut self, ride_id: &str) -> Result<SummaryDto, ErrorDto> {
+        let detail = sb_app::ride_detail(&self.runtime.log, &self.runtime.log, ride_id)
             .map_err(|error| to_error(&error))?;
         Ok(ride_detail_dto(&detail))
     }
@@ -911,17 +679,17 @@ impl Shell {
     /// (`Settings::load().retention_policy`) and the consequence preview for
     /// that stored policy — the count the Settings route prints, never bytes.
     /// Reading writes nothing and deletes nothing (NFR-15).
-    pub fn retention_state(&self) -> Result<RetentionStateDto, ErrorDto> {
-        let mut inner = self.lock();
+    pub(crate) fn retention_state(&mut self) -> Result<RetentionStateDto, ErrorDto> {
         let policy = {
-            let usecase = Settings::new(&mut inner.runtime.log);
+            let usecase = Settings::new(&mut self.runtime.log);
             usecase
                 .load()
                 .map_err(|error| to_error(&error))?
                 .retention_policy
         };
-        let preview = sb_app::retention_preview(&inner.runtime.log, &*inner.runtime.clock, policy)
-            .map_err(|error| to_error(&error))?;
+        let preview =
+            sb_app::retention_preview(&self.runtime.log, self.runtime.clock.as_ref(), policy)
+                .map_err(|error| to_error(&error))?;
         Ok(retention_state_dto(policy, &preview))
     }
 
@@ -930,14 +698,14 @@ impl Shell {
     /// cutoff from the shell's clock port and the store counts the finalised
     /// rides older than it. A count only, never bytes, and it deletes nothing
     /// (NFR-15).
-    pub fn retention_preview(
-        &self,
+    pub(crate) fn retention_preview(
+        &mut self,
         policy: RetentionPolicyDto,
     ) -> Result<RetentionPreviewDto, ErrorDto> {
         let policy: sb_app::RetentionPolicy = policy.into();
-        let inner = self.lock();
-        let preview = sb_app::retention_preview(&inner.runtime.log, &*inner.runtime.clock, policy)
-            .map_err(|error| to_error(&error))?;
+        let preview =
+            sb_app::retention_preview(&self.runtime.log, self.runtime.clock.as_ref(), policy)
+                .map_err(|error| to_error(&error))?;
         Ok(retention_preview_dto(&preview))
     }
 
@@ -945,22 +713,21 @@ impl Shell {
     /// `Apply retention`): store the policy durably through the settings use
     /// case and answer the stored state. A setting, not an action — writing
     /// `months12` or `months6` deletes nothing (NFR-15).
-    pub fn save_retention_policy(
-        &self,
+    pub(crate) fn save_retention_policy(
+        &mut self,
         policy: RetentionPolicyDto,
     ) -> Result<RetentionStateDto, ErrorDto> {
         let policy: sb_app::RetentionPolicy = policy.into();
-        let mut inner = self.lock();
         let stored = {
-            let mut usecase = Settings::new(&mut inner.runtime.log);
+            let mut usecase = Settings::new(&mut self.runtime.log);
             usecase
                 .set_retention_policy(policy)
                 .map_err(|error| to_error(&error))?
         };
-        inner.settings = stored.clone();
+        self.settings = stored.clone();
         let preview = sb_app::retention_preview(
-            &inner.runtime.log,
-            &*inner.runtime.clock,
+            &self.runtime.log,
+            self.runtime.clock.as_ref(),
             stored.retention_policy,
         )
         .map_err(|error| to_error(&error))?;
@@ -973,14 +740,13 @@ impl Shell {
     /// confirmation the store writes the `athlete` tombstone and removes the
     /// ride's rows in one transaction at the shell clock's instant. The answer
     /// is the tombstone and never carries an export file.
-    pub fn delete_ride(
-        &self,
+    pub(crate) fn delete_ride(
+        &mut self,
         ride_id: &str,
         confirmed: bool,
     ) -> Result<DeleteRideResultDto, ErrorDto> {
-        let mut inner = self.lock();
         let deleted = {
-            let ShellInner { runtime, .. } = &mut *inner;
+            let ShellInner { runtime, .. } = self;
             sb_app::delete_ride(&mut runtime.log, &*runtime.clock, ride_id, confirmed)
                 .map_err(|error| to_error(&error))?
         };
@@ -995,15 +761,14 @@ impl Shell {
     /// a UI-side guess. `confirmed: false` is refused and changes nothing;
     /// `keepForever` names no ride and deletes nothing (NFR-15). Answers one
     /// tombstone per deleted ride in the store's oldest-first order.
-    pub fn delete_expired_rides(
-        &self,
+    pub(crate) fn delete_expired_rides(
+        &mut self,
         policy: RetentionPolicyDto,
         confirmed: bool,
     ) -> Result<Vec<DeleteRideResultDto>, ErrorDto> {
         let policy: sb_app::RetentionPolicy = policy.into();
-        let mut inner = self.lock();
         let deleted = {
-            let ShellInner { runtime, .. } = &mut *inner;
+            let ShellInner { runtime, .. } = self;
             sb_app::delete_expired_rides(&mut runtime.log, &*runtime.clock, policy, confirmed)
                 .map_err(|error| to_error(&error))?
         };
@@ -1014,10 +779,9 @@ impl Shell {
     /// duplicate pair evidence over the finalised rides. No v0.2 screen calls
     /// this — the duplicate dialog is deferred to v0.4 — and nothing is
     /// written.
-    pub fn duplicate_candidates(&self) -> Result<Vec<DuplicateCandidateDto>, ErrorDto> {
-        let inner = self.lock();
+    pub(crate) fn duplicate_candidates(&mut self) -> Result<Vec<DuplicateCandidateDto>, ErrorDto> {
         let candidates =
-            sb_app::duplicate_candidates(&inner.runtime.log).map_err(|error| to_error(&error))?;
+            sb_app::duplicate_candidates(&self.runtime.log).map_err(|error| to_error(&error))?;
         Ok(duplicate_candidates_dto(&candidates))
     }
 
@@ -1025,10 +789,12 @@ impl Shell {
     /// ride into its primary through the one insert-only `ride_merges` row at
     /// the shell clock's instant — neither raw log is deleted, copied or
     /// resampled. The same ride named twice is refused non-retryable.
-    pub fn merge_rides(&self, request: &MergeRidesDto) -> Result<MergeResultDto, ErrorDto> {
-        let mut inner = self.lock();
+    pub(crate) fn merge_rides(
+        &mut self,
+        request: &MergeRidesDto,
+    ) -> Result<MergeResultDto, ErrorDto> {
         let merge = {
-            let ShellInner { runtime, .. } = &mut *inner;
+            let ShellInner { runtime, .. } = self;
             sb_app::merge_rides(
                 &mut runtime.log,
                 &*runtime.clock,
@@ -1050,14 +816,13 @@ impl Shell {
     /// workout slug and the format's extension are computed by the core
     /// (`sb_app::export_preview`). An unknown, unfinished or tombstoned ride
     /// is a non-retryable `ErrorDto`.
-    pub fn export_preview(
-        &self,
+    pub(crate) fn export_preview(
+        &mut self,
         ride_id: &str,
         format: ExportFormatDto,
     ) -> Result<ExportPreviewDto, ErrorDto> {
         let format: ExportFormat = format.into();
-        let inner = self.lock();
-        let stored = sb_app::read_for_export(&inner.runtime.log, ride_id)
+        let stored = sb_app::read_for_export(&self.runtime.log, ride_id)
             .map_err(|error| to_error(&error))?;
         let started_local = local_stamp(stored.model.started_at_epoch_ms)
             .ok_or_else(|| message_error("the ride's start time is outside the calendar range"))?;
@@ -1081,8 +846,8 @@ impl Shell {
     /// (Q32 = c); the `sim` build has no save dialog — this service takes the
     /// path directly. An export reads the stored record and never writes into
     /// the store or mutates the ride.
-    pub fn export_ride(
-        &self,
+    pub(crate) fn export_ride(
+        &mut self,
         ride_id: &str,
         format: ExportFormatDto,
         destination_path: &str,
@@ -1091,8 +856,7 @@ impl Shell {
         if destination_path.trim().is_empty() {
             return Err(message_error("the export destination path is empty"));
         }
-        let inner = self.lock();
-        let stored = sb_app::read_for_export(&inner.runtime.log, ride_id)
+        let stored = sb_app::read_for_export(&self.runtime.log, ride_id)
             .map_err(|error| to_error(&error))?;
         let written =
             sb_adapter_export::write_export(&stored.model, format, Path::new(destination_path))
@@ -1106,374 +870,14 @@ impl Shell {
         ))
     }
 
-    // --- Pairing -----------------------------------------------------------
-
-    /// `pair_trainer`: scan, connect, request control through the one port,
-    /// recording every DEV-05 state in the device registry (BE-15). The
-    /// capabilities the connect answered with are applied to the host
-    /// (DEV-01, BE-14): a read-only trainer records without a setpoint write.
-    pub fn pair_trainer(&self, timeout_ms: u64) -> Result<PairedDto, ErrorDto> {
-        let started = Instant::now();
-        let mut inner = self.lock();
-        let paired = {
-            let ShellInner { runtime, host, .. } = &mut *inner;
-            let mut ports = session_ports(runtime);
-            host.pair(&mut ports, Duration::from_millis(timeout_ms))
-                .map_err(|error| to_error(&error))?
-        };
-        let dto = PairedDto {
-            device_id: paired.device.as_str().to_owned(),
-            control: paired.control,
-            power: paired.capabilities.power,
-            cadence: paired.capabilities.cadence,
-            elapsed_ms: started.elapsed().as_millis() as u64,
-        };
-        // DEV-11: remember the paired device with the role it holds — the
-        // last successful role assignment, restored at the next app start.
-        let entry = inner.host.devices().get(&paired.device).cloned();
-        if let Some(entry) = entry {
-            inner.remember(&entry).map_err(|error| to_error(&error))?;
-        }
-        inner.paired = Some(paired);
-        let snapshot = {
-            let ShellInner { runtime, host, .. } = &mut *inner;
-            let mut ports = session_ports(runtime);
-            session_state(&host.snapshot(&mut ports))
-        };
-        drop(inner);
-        self.publish(snapshot);
-        Ok(dto)
-    }
-
-    /// `scan_devices` (BE-48, DEV-01, DEV-02): the manual scan the Pair surface
-    /// runs — every advertised peripheral with its kind and paired state. The
-    /// scan connects nothing and picks nothing automatically; a scan that finds
-    /// nothing answers an empty list, not an error (D-BLE-4). The window is
-    /// cancellable through [`Shell::stop_scan`] (ISSUE-235): a stopped scan
-    /// answers the devices seen so far.
-    pub fn scan_devices(&self, timeout_ms: u64) -> Result<ScanResultDto, ErrorDto> {
-        let Some(_claim) = self.scan_slot.acquire() else {
-            return Err(ErrorDto {
-                message: "a device scan is already running".to_owned(),
-                retryable: true,
-            });
-        };
-        // A fresh window starts uncancelled; the handle is cloned so
-        // `stop_scan` can reach this call without the shell lock.
-        self.scan_cancel.reset();
-        let cancel = self.scan_cancel.clone();
-        let timeout = Duration::from_millis(timeout_ms);
-        let handle = self.lock().runtime.trainer.scan_handle();
-        let found = match handle {
-            // The radio waits the window out through its handle with no lock
-            // held, so every other command answers meanwhile (ISSUE-247).
-            Some(handle) => handle.wait(timeout, cancel).map_err(port_error)?,
-            // No out-of-band handle (simulator, at-once doubles): the adapter
-            // answers at once, so the window stays under the lock.
-            None => {
-                let mut inner = self.lock();
-                let ShellInner { runtime, .. } = &mut *inner;
-                runtime
-                    .trainer
-                    .scan_cancellable(timeout, cancel)
-                    .map_err(port_error)?
-            }
-        };
-        let mut inner = self.lock();
-        let ShellInner { runtime, host, .. } = &mut *inner;
-        let found = host
-            .apply_scan_result(&mut runtime.log, found)
-            .map_err(|error| to_error(&error))?;
-        Ok(scan_result_dto(&found))
-    }
-
-    /// `stop_scan` (ISSUE-235): end the manual scan that is running right now.
-    /// Never takes the shell lock — the scan waits outside it (ISSUE-247) —
-    /// and sends nothing when no scan is in flight (the next `scan_devices`
-    /// resets the handle first).
-    pub fn stop_scan(&self) {
-        self.scan_cancel.cancel();
-    }
-
-    /// `pair_device` (BE-48, DEV-01, DEV-02, DEV-11): connect the named device
-    /// through the `add_device` path, request FTMS control only for a trainer
-    /// with a Control Point (never for a sensor), register its kind and signal
-    /// and remember it with the role it holds. Answers the rebuilt
-    /// [`DevicesDto`] (state, role, capabilities, `missingCharacteristics`,
-    /// priorities, resolved sources and the probe answer) and republishes the
-    /// session snapshot so a running ride's poll sees the new device.
-    ///
-    /// The Tauri command is `async` behind `spawn_blocking` (ISSUE-272), so
-    /// the window keeps drawing while the connect runs; this service method
-    /// still holds the shell lock for the whole connect — only the
-    /// lock-free `session_state` answers meanwhile (see the ISSUE-272 test in
-    /// `tests/device_pairing_service.rs`; releasing the lock is a follow-up).
-    pub fn pair_device(&self, device_id: &str) -> Result<DevicesDto, ErrorDto> {
-        // A running scan holds the BLE worker ahead of this command
-        // (ISSUE-247): cancel it first; the scan answers what it saw so far.
-        self.scan_cancel.cancel();
-        let mut inner = self.lock();
-        let entry = {
-            let ShellInner { runtime, host, .. } = &mut *inner;
-            host.pair_device(
-                runtime.trainer.as_mut(),
-                &mut runtime.log,
-                runtime.clock.as_ref(),
-                &DeviceId::new(device_id),
-            )
-            .map_err(|error| to_error(&error))?
-        };
-        if entry.role == DeviceRole::Control {
-            inner.paired = Some(Paired {
-                device: entry.id.clone(),
-                capabilities: entry.capabilities,
-                control: entry.capabilities.control,
-            });
-        }
-        inner.refresh_linked_devices();
-        let dto = inner.devices_dto();
-        let snapshot = {
-            let ShellInner { runtime, host, .. } = &mut *inner;
-            let mut ports = session_ports(runtime);
-            session_state(&host.snapshot(&mut ports))
-        };
-        drop(inner);
-        self.publish(snapshot);
-        Ok(dto)
-    }
-
-    /// `devices_state` (BE-50, DEV-04, A-BLE-5, UI-34's `L08 Devices`): the
-    /// one rebuilt devices read — the host capability probe's answer read per
-    /// call, one row per registry entry (role, state, capability flags,
-    /// `missingCharacteristics`, `readOnlyReason`, kind and signal word), the
-    /// four stored priority rows in the fixed order power, cadence,
-    /// heartRate, speed and the four resolved-source rows (`deviceId: null`
-    /// where nothing ready supplies the metric). A pure read: nothing connects,
-    /// writes or moves, and a running ride is untouched.
-    pub fn devices_state(&self) -> DevicesDto {
-        let mut inner = self.lock();
-        inner.refresh_linked_devices();
-        inner.devices_dto()
-    }
-
-    /// `device_readings` (Issue #238, E1–E6): the Device overview's live read
-    /// — one row per device with the values it delivers, the five value types
-    /// in their fixed order and the device the ERG loop regulates on.
-    ///
-    /// It is the one read that **drains** the port while its route is open:
-    /// the pending samples are consumed into the host's readings cache (the
-    /// same store the ride pump feeds) and stamped with the monotonic clock.
-    /// A drain error is swallowed — this read is not a ride, the screen keeps
-    /// what it had and the next successful read decides. `devices_state` stays
-    /// the pure structural read beside it.
-    pub fn device_readings(&self) -> DeviceReadingsDto {
-        let mut inner = self.lock();
-        inner.refresh_linked_devices();
-        {
-            let ShellInner { runtime, host, .. } = &mut *inner;
-            let mut ports = session_ports(runtime);
-            let _ = host.poll_readings(&mut ports);
-        }
-        let ShellInner { runtime, host, .. } = &*inner;
-        device_readings_dto(&host.device_readings(runtime.clock.as_ref()))
-    }
-
-    /// `forget_device` (BE-49, DEV-11, DEV-04, DEV-05): forget the named
-    /// paired device — disconnect it through the port first when it is
-    /// connected, take it out of the registry through the `closed` path, strip
-    /// its id from every metric's source priority (saved through
-    /// `SettingsPort`), drop its remembered row — and answer the rebuilt
-    /// [`DevicesDto`]. Forgetting the paired control trainer clears the
-    /// shell's paired trainer too; a running ride keeps its id and its record.
-    /// An unknown id is a non-retryable `ErrorDto` and changes nothing.
-    pub fn forget_device(&self, device_id: &str) -> Result<DevicesDto, ErrorDto> {
-        // A running scan holds the BLE worker ahead of this command
-        // (ISSUE-247): cancel it first; the scan answers what it saw so far.
-        self.scan_cancel.cancel();
-        let mut inner = self.lock();
-        let id = DeviceId::new(device_id);
-        {
-            let ShellInner { runtime, host, .. } = &mut *inner;
-            host.forget_device(
-                runtime.trainer.as_mut(),
-                &mut runtime.log,
-                runtime.clock.as_ref(),
-                &id,
-            )
-            .map_err(|error| to_error(&error))?;
-        }
-        if inner
-            .paired
-            .as_ref()
-            .is_some_and(|paired| paired.device == id)
-        {
-            inner.paired = None;
-        }
-        inner.source_priority = inner.host.source_priority().clone();
-        inner.refresh_linked_devices();
-        let dto = inner.devices_dto();
-        let snapshot = {
-            let ShellInner { runtime, host, .. } = &mut *inner;
-            let mut ports = session_ports(runtime);
-            session_state(&host.snapshot(&mut ports))
-        };
-        drop(inner);
-        self.publish(snapshot);
-        Ok(dto)
-    }
-
-    /// `connect_device` (DEV-02, DEV-05, BE-15): connect one more device — a
-    /// sensor discovery found — beside the trainer. A running ride stays open
-    /// with its id and its clock; the device enters the registry (`connecting`
-    /// then `ready`, with its role and metrics) and its readings flow on the
-    /// next tick. Answers with the registry's device lines, and — while a
-    /// ride runs — republishes the session snapshot so the poll sees the new
-    /// device. A sensor is never a control source: no setpoint is written.
-    pub fn connect_device(&self, device_id: &str) -> Result<Vec<DeviceLineDto>, ErrorDto> {
-        // A running scan holds the BLE worker ahead of this command
-        // (ISSUE-247): cancel it first; the scan answers what it saw so far.
-        self.scan_cancel.cancel();
-        let mut inner = self.lock();
-        let (lines, snapshot, entry) = {
-            let ShellInner { runtime, host, .. } = &mut *inner;
-            let mut ports = session_ports(runtime);
-            let entry = host
-                .add_device(&mut ports, &DeviceId::new(device_id))
-                .map_err(|error| to_error(&error))?;
-            let lines: Vec<DeviceLineDto> = host
-                .devices()
-                .entries()
-                .iter()
-                .map(device_entry_line)
-                .collect();
-            let snapshot = session_state(&host.snapshot(&mut ports));
-            (lines, snapshot, entry)
-        };
-        // DEV-11: a sensor that connected is remembered with its role, so it
-        // reconnects with the trainer at the next app start.
-        inner.remember(&entry).map_err(|error| to_error(&error))?;
-        self.publish(snapshot);
-        Ok(lines)
-    }
-
-    // --- Flow and ride commands -------------------------------------------
-
-    /// `go` (tap 3): write the first target, open the ride record, publish the
-    /// running snapshot and start the 1 Hz tick thread. `control_mode` is the
-    /// optional pre-start override from the pre-ride check (`"erg"` or
-    /// `"sim"`, WKT-17); `None` starts in the carried mode of the mode memory.
-    /// The mode the ride started in and its source are written to the ride
-    /// header once, at start, and the same start mode is written to the store
-    /// as the mode memory at that moment (WKT-17: written at Start, not at
-    /// ride end and never by a mid-workout switch). The workout that starts is
-    /// also recorded as the **last workout ridden** (WKT-20, §8.6, BE-24), the
-    /// fallback the chooser pre-selects when nothing is planned for today. An
-    /// unknown word is refused before anything is written and leaves the
-    /// selection in place for a retry.
-    pub fn go(&self, control_mode: Option<&str>) -> Result<SessionStateDto, ErrorDto> {
-        let requested = match control_mode {
-            Some(word) => Some(ControlMode::parse(word).ok_or_else(|| {
-                message_error(format!(
-                    "control mode must be \"erg\" or \"sim\", got \"{word}\""
-                ))
-            })?),
-            None => None,
-        };
-        // A running scan holds the BLE worker ahead of the start (ISSUE-247):
-        // cancel it first; the scan answers what it saw so far.
-        self.scan_cancel.cancel();
-        let mut inner = self.lock();
-        let snapshot = {
-            let ShellInner {
-                runtime,
-                host,
-                settings,
-                ride_active,
-                ..
-            } = &mut *inner;
-            let started = {
-                let mut ports = session_ports(runtime);
-                host.go_with_mode(&mut ports, requested)
-            };
-            let snapshot = started.map_err(|error| to_error(&error))?;
-            // WKT-17: mode memory is what the workout started in. The write
-            // is durable here — before the first ride tick — and no later
-            // event (failure, fallback, mid-workout switch, ride end) touches
-            // it.
-            let start_mode = host
-                .start_mode()
-                .map(|(mode, _)| mode)
-                .unwrap_or(snapshot.control_mode);
-            if start_mode != settings.control_mode {
-                let stored = Settings::new(&mut runtime.log)
-                    .set_control_mode(start_mode)
-                    .map_err(|error| to_error(&error))?;
-                *settings = stored;
-            }
-            // WKT-20, §8.6: the workout that just started is the last workout
-            // ridden, written once at Start — before the first ride tick — so
-            // the next chooser falls back to it when nothing is planned for
-            // today. A free ride has no workout id and never writes it.
-            if let Some(workout_id) = snapshot.workout_id.clone() {
-                record_last_ridden(&mut runtime.log, &workout_id)
-                    .map_err(|error| to_error(&error))?;
-            }
-            *ride_active = true;
-            session_state(&snapshot)
-        };
-        drop(inner);
-        let published = self.publish(snapshot);
-        self.tick
-            .start(Arc::downgrade(&self.inner), Arc::clone(&self.published));
-        Ok(published)
-    }
-
-    /// `resume_unfinished_ride` (DATA-01, BE-27): `Resume` on the home banner
-    /// continues the ride the store recovered — the same ride id, the same
-    /// stored record, the same sample sequence — publishes the running
-    /// snapshot and starts the 1 Hz tick thread, exactly like `go`. `ride_id`
-    /// must name the unfinished ride the shell recovered; any other id is
-    /// refused before anything is written or started.
-    pub fn resume_unfinished_ride(&self, ride_id: &str) -> Result<SessionStateDto, ErrorDto> {
-        let mut inner = self.lock();
-        match inner.host.unfinished_ride_id() {
-            Some(unfinished) if unfinished.as_str() == ride_id => {}
-            _ => {
-                return Err(message_error(format!(
-                    "ride {ride_id} is not the unfinished ride"
-                )));
-            }
-        }
-        let snapshot = {
-            let ShellInner {
-                runtime,
-                host,
-                ride_active,
-                ..
-            } = &mut *inner;
-            let mut ports = session_ports(runtime);
-            let snapshot = host
-                .resume_unfinished_ride(&mut ports)
-                .map_err(|error| to_error(&error))?;
-            *ride_active = true;
-            session_state(&snapshot)
-        };
-        drop(inner);
-        let published = self.publish(snapshot);
-        self.tick
-            .start(Arc::downgrade(&self.inner), Arc::clone(&self.published));
-        Ok(published)
-    }
-
     /// `start_fresh` (DATA-01, BE-27): `Start fresh` finalises the ride the
     /// store recovered — one `EndedBy(athlete)` mark at the restart moment
     /// plus the finalisation marker — so the next `go` / `start_free_ride`
     /// mints a new ride id, and answers with the summary recomputed from the
     /// raw stored record (DATA-06). Refused when no unfinished ride waits.
-    pub fn start_fresh(&self) -> Result<SummaryDto, ErrorDto> {
-        let mut inner = self.lock();
+    pub(crate) fn start_fresh(&mut self) -> Result<SummaryDto, ErrorDto> {
         let finalised = {
-            let ShellInner { runtime, host, .. } = &mut *inner;
+            let ShellInner { runtime, host, .. } = self;
             let mut ports = session_ports(runtime);
             host.start_fresh(&mut ports)
                 .map_err(|error| to_error(&error))?
@@ -1482,153 +886,30 @@ impl Shell {
             ride: finalised.ride.clone(),
             finalised: true,
         };
-        let summary = inner
+        let summary = self
             .summary_of(&finished)
             .map_err(|error| to_error(&error))?;
-        inner.last_finished = Some(finished);
+        self.last_finished = Some(finished);
         Ok(summary)
-    }
-
-    /// `start_free_ride` (WKT-26, BE-22): the Home entry's free ride — no
-    /// plan, SIM with manual resistance and no target. Opens the ride record
-    /// (header `free_ride = true`, start mode SIM), publishes the running
-    /// snapshot and starts the 1 Hz tick thread exactly like `go`. The WKT-17
-    /// mode memory is what a workout started in: a free ride neither reads nor
-    /// writes it, and a workout started afterwards gets a new ride id.
-    pub fn start_free_ride(&self) -> Result<SessionStateDto, ErrorDto> {
-        // A running scan holds the BLE worker ahead of the start (ISSUE-247):
-        // cancel it first; the scan answers what it saw so far.
-        self.scan_cancel.cancel();
-        let mut inner = self.lock();
-        let snapshot = {
-            let ShellInner {
-                runtime,
-                host,
-                ride_active,
-                ..
-            } = &mut *inner;
-            let started = {
-                let mut ports = session_ports(runtime);
-                host.start_free_ride(&mut ports)
-            };
-            let snapshot = started.map_err(|error| to_error(&error))?;
-            *ride_active = true;
-            session_state(&snapshot)
-        };
-        drop(inner);
-        let published = self.publish(snapshot);
-        self.tick
-            .start(Arc::downgrade(&self.inner), Arc::clone(&self.published));
-        Ok(published)
-    }
-
-    /// `set_resistance` (WKT-26, BE-22): the free ride's manual SIM resistance
-    /// in percent (0…=100), written through the trainer port's resistance
-    /// command and shown from the next snapshot as `live.resistanceLevel`. No
-    /// setpoint is written. Refused — changing nothing — on a planned ride, on
-    /// a read-only trainer, without the resistance capability or for a value
-    /// above 100 %.
-    pub fn set_resistance(&self, percent: u8) -> Result<SessionStateDto, ErrorDto> {
-        self.update_ride(|host, ports| host.set_resistance(ports, percent))
-    }
-
-    /// `set_free_target` (WKT-26, operator decision 2026-12-20): the free
-    /// ride's manual ERG watt target in whole watts, validated by the core to
-    /// the domain's `25…=1500 W` bounds and written through the existing ERG
-    /// setpoint path (retry ladder and diagnosis included). Shown from the
-    /// next snapshot as `targetW` / `writtenTargetW`. Refused — changing
-    /// nothing — on a planned ride or a free ride in SIM, for a value outside
-    /// the bounds, while paused and with no target write on a record-only
-    /// ride: there the target is accepted and stays visible with no port
-    /// write.
-    pub fn set_free_target(&self, target_w: u16) -> Result<SessionStateDto, ErrorDto> {
-        self.update_ride(|host, ports| host.set_free_target(ports, target_w))
-    }
-
-    /// One tick of the 1 Hz loop (the exact code the thread runs): advance
-    /// the lead-in and record at most one sample.
-    pub fn tick(&self) -> Result<SessionStateDto, ErrorDto> {
-        let mut inner = self.lock();
-        if !inner.ride_active {
-            return Err(message_error("cannot tick while no ride is running"));
-        }
-        let dto = inner.one_tick();
-        drop(inner);
-        Ok(self.publish(dto))
-    }
-
-    /// Drain up to `max` readings into one durable batch and publish the
-    /// updated snapshot. The tick thread calls it with one sample per second.
-    pub fn pump(&self, max: usize) -> Result<usize, ErrorDto> {
-        let mut inner = self.lock();
-        let (count, dto) = {
-            let ShellInner { runtime, host, .. } = &mut *inner;
-            let mut ports = session_ports(runtime);
-            let count = host
-                .pump(&mut ports, max)
-                .map_err(|error| to_error(&error))?;
-            (count, session_state(&host.snapshot(&mut ports)))
-        };
-        drop(inner);
-        self.publish(dto);
-        Ok(count)
     }
 
     /// Run one state-changing ride command, publish the snapshot it returns
     /// and hand the DTO back. Every ride command except `go` and `finish_ride`
     /// has this exact shape.
     fn update_ride(
-        &self,
+        &mut self,
         action: impl FnOnce(
             &mut SessionHost,
             &mut SessionPorts<'_>,
         ) -> Result<sb_app::SessionSnapshot, AppError>,
     ) -> Result<SessionStateDto, ErrorDto> {
-        let mut inner = self.lock();
         let dto = {
-            let ShellInner { runtime, host, .. } = &mut *inner;
+            let ShellInner { runtime, host, .. } = self;
             let mut ports = session_ports(runtime);
             let snapshot = action(host, &mut ports).map_err(|error| to_error(&error))?;
             session_state(&snapshot)
         };
-        drop(inner);
         Ok(self.publish(dto))
-    }
-
-    /// `pause` (LIVE-12): 20 % of the current target, the clock frozen. One
-    /// `Pause` intervention is stored at the frozen ride time and block index;
-    /// a second pause while paused is a no-op and stores nothing (WKT-12).
-    pub fn pause(&self) -> Result<SessionStateDto, ErrorDto> {
-        self.update_ride(|host, ports| host.pause(ports))
-    }
-
-    /// `resume` (LIVE-12): the full target immediately and the 5 s lead-in.
-    /// One `Resume { lead_in_ms }` intervention is stored at `Continue`, the
-    /// ride time still frozen at the value the pause stopped at (WKT-12).
-    ///
-    /// The tick thread is woken so it re-plans its next wake from the resume
-    /// instant: the tick at the lead-in end then lands exactly 5 000 ms after
-    /// `Continue` instead of up to a second later on the phase of a former
-    /// 1 Hz tick (LIVE-12, 2026-12-20).
-    pub fn resume(&self) -> Result<SessionStateDto, ErrorDto> {
-        let snapshot = self.update_ride(|host, ports| host.resume(ports))?;
-        self.tick.signal_wake();
-        Ok(snapshot)
-    }
-
-    /// `next_block` (WKT-12): forward only, refused on the last block. One
-    /// `NextBlock` intervention is stored carrying the destination block
-    /// index; a refused `Next` stores nothing.
-    pub fn next_block(&self) -> Result<SessionStateDto, ErrorDto> {
-        self.update_ride(|host, ports| host.next_block(ports))
-    }
-
-    /// `step_scale` (WKT-19, WKT-29): one press of the in-ride scale stepper.
-    /// One `ScaleStep { step_count, effective_ftp_w }` intervention is stored
-    /// per change (§8.9 Record); a zero step, a step clamped at the bound and
-    /// a step while paused store nothing.
-    pub fn step_scale(&self, delta: i16) -> Result<SessionStateDto, ErrorDto> {
-        self.update_ride(|host, ports| host.step_scale(ports, delta))
     }
 
     /// `reopen_notice` (NTC-01): a tap on the standing notice row reopens the
@@ -1637,55 +918,23 @@ impl Shell {
     /// announcement is still visible the deadline is fixed and the command is
     /// a no-op; an unknown or resolved notice id is refused non-retryable
     /// (`AppError::NoticeNotFound` through `error_dto`).
-    pub fn reopen_notice(&self, notice_id: &str) -> Result<SessionStateDto, ErrorDto> {
+    pub(crate) fn reopen_notice(&mut self, notice_id: &str) -> Result<SessionStateDto, ErrorDto> {
         self.update_ride(|host, ports| host.reopen_notice(ports, notice_id))
-    }
-
-    /// `notice_action` (ACT-02, NTC-04, §9.7): activate one of the two fixed
-    /// action slots of an actionable notice. `pause` freezes the clock and
-    /// writes the 20 % hold with one `Pause` intervention; `sim` sends one
-    /// release, switches the ride to SIM with the target as its reference and
-    /// records one `ModeSwitch { to: sim }` intervention. Either action
-    /// acknowledges the notice as the athlete's without closing it. A
-    /// recoverable notice (no slots) is refused `AppError::NoticeNotActionable`
-    /// and an unknown or resolved id `AppError::NoticeNotFound`, both
-    /// non-retryable through `error_dto`; an unknown action word is refused
-    /// before anything is written. A trainer without simulation control
-    /// refuses `sim` with the reason and stays in ERG (§8.8 rule 5).
-    pub fn notice_action(
-        &self,
-        notice_id: &str,
-        action: &str,
-    ) -> Result<SessionStateDto, ErrorDto> {
-        let requested = match action {
-            "pause" => NoticeAction::Pause,
-            "sim" => NoticeAction::Sim,
-            other => {
-                return Err(message_error(format!(
-                    "notice action must be \"pause\" or \"sim\", got \"{other}\""
-                )));
-            }
-        };
-        if requested == NoticeAction::Sim && !self.supports_sim() {
-            return Err(message_error(sb_app::SIM_UNSUPPORTED_REASON));
-        }
-        self.update_ride(|host, ports| host.notice_action(ports, notice_id, requested))
     }
 
     /// `finish_ride` (WKT-22, DATA-02): finalise once, stop the tick thread
     /// and return the summary computed from the stored ride. A second call
     /// returns the same finalisation (the same recomputed summary).
-    pub fn finish_ride(&self) -> Result<SummaryDto, ErrorDto> {
-        let mut inner = self.lock();
+    pub(crate) fn finish_ride(&mut self) -> Result<SummaryDto, ErrorDto> {
         // A second finish right after the first: the host was reset to Idle
         // and the last finished ride is still the answer (DATA-02, idempotent).
-        if inner.host.state() == SessionState::Idle {
-            if let Some(finished) = inner.last_finished.as_ref() {
-                return inner.summary_of(finished).map_err(|error| to_error(&error));
+        if self.host.state() == SessionState::Idle {
+            if let Some(finished) = self.last_finished.as_ref() {
+                return self.summary_of(finished).map_err(|error| to_error(&error));
             }
         }
         let finalised = {
-            let ShellInner { runtime, host, .. } = &mut *inner;
+            let ShellInner { runtime, host, .. } = self;
             let mut ports = session_ports(runtime);
             host.finish(&mut ports).map_err(|error| to_error(&error))?
         };
@@ -1693,47 +942,24 @@ impl Shell {
             ride: finalised.ride.clone(),
             finalised: true,
         };
-        let summary = inner
+        let summary = self
             .summary_of(&finished)
             .map_err(|error| to_error(&error))?;
-        inner.last_finished = Some(finished);
-        inner.ride_active = false;
-        inner.rebuild_host();
+        self.last_finished = Some(finished);
+        self.ride_active = false;
+        self.rebuild_host();
         // WKT-20, §8.6: back at Idle, the chooser pre-selects today's first
         // planned entry, else the last workout ridden (the one that just
         // ended), else the first template.
-        let today = inner.today()?;
-        inner.refresh_preselection(&today)?;
+        let today = self.today()?;
+        self.refresh_preselection(&today)?;
         let idle = {
-            let ShellInner { runtime, host, .. } = &mut *inner;
+            let ShellInner { runtime, host, .. } = self;
             let mut ports = session_ports(runtime);
             session_state(&host.snapshot(&mut ports))
         };
-        self.tick.signal_stop();
-        drop(inner);
         self.publish(idle);
         Ok(summary)
-    }
-
-    /// `set_control_mode` (WKT-18, DEV-08, §8.8; ACT-02's notice `Sim`
-    /// slot): switch the running ride between ERG and SIM and answer with the
-    /// snapshot of the mode now in force. ERG → SIM releases the setpoint in
-    /// one release (the target stays as a reference, `writtenTargetW` is
-    /// `null`), SIM → ERG re-applies the plan's target at the effective FTP
-    /// in force, and both record the `ModeSwitch` intervention. An unknown
-    /// word is refused before anything is written; a trainer that does not
-    /// expose the simulation control refuses SIM and stays in ERG (§8.8
-    /// rule 5).
-    pub fn set_control_mode(&self, mode: &str) -> Result<SessionStateDto, ErrorDto> {
-        let requested = ControlMode::parse(mode).ok_or_else(|| {
-            message_error(format!(
-                "control mode must be \"erg\" or \"sim\", got \"{mode}\""
-            ))
-        })?;
-        if requested == ControlMode::Sim && !self.supports_sim() {
-            return Err(message_error(sb_app::SIM_UNSUPPORTED_REASON));
-        }
-        self.update_ride(|host, ports| host.set_control_mode(ports, requested))
     }
 
     /// §8.8 rule 5: a controllable trainer that does not expose the
@@ -1742,10 +968,8 @@ impl Shell {
     /// channel at all: nothing is enforced and nothing is written on the
     /// switch, so SIM is allowed and the use case performs the switch as a
     /// pure mode change without a release write.
-    fn supports_sim(&self) -> bool {
-        let inner = self.lock();
-        inner
-            .paired
+    fn supports_sim(&mut self) -> bool {
+        self.paired
             .as_ref()
             .is_none_or(|paired| !paired.capabilities.control || paired.capabilities.simulation)
     }
@@ -1769,24 +993,22 @@ impl Shell {
     /// pre-ride stepper of UI-19 keeps using `save_settings`, which answers with
     /// the rebuilt pre-ride check. An unconfirmed edit never reaches this
     /// command: a cancel is decided before anything is written (WKT-16).
-    pub fn set_ftp(&self, ftp_w: u16) -> Result<SessionStateDto, ErrorDto> {
+    pub(crate) fn set_ftp(&mut self, ftp_w: u16) -> Result<SessionStateDto, ErrorDto> {
         let ftp =
             sb_domain::Watt::new(ftp_w).map_err(|error| to_error(&AppError::Domain(error)))?;
-        let mut inner = self.lock();
         let stored = {
-            let mut usecase = Settings::new(&mut inner.runtime.log);
+            let mut usecase = Settings::new(&mut self.runtime.log);
             usecase.set_ftp(ftp).map_err(|error| to_error(&error))?
         };
-        inner.settings = stored;
+        self.settings = stored;
         let snapshot = {
-            let ShellInner { runtime, host, .. } = &mut *inner;
+            let ShellInner { runtime, host, .. } = self;
             let mut ports = session_ports(runtime);
             let snapshot = host
                 .set_ftp(&mut ports, ftp)
                 .map_err(|error| to_error(&error))?;
             session_state(&snapshot)
         };
-        drop(inner);
         Ok(self.publish(snapshot))
     }
 
@@ -1801,7 +1023,10 @@ impl Shell {
     /// max HR and its source are untouched by a `save_settings` write. The
     /// start scale is not a setting (operator rule 2026-12-20): every new ride
     /// starts at 100 %, so the patch carries no scale field.
-    pub fn save_settings(&self, patch: &SaveSettingsDto) -> Result<PreRideDto, ErrorDto> {
+    pub(crate) fn save_settings(
+        &mut self,
+        patch: &SaveSettingsDto,
+    ) -> Result<PreRideDto, ErrorDto> {
         if patch.ftp_w.is_none() {
             return Err(message_error("save_settings needs ftpW"));
         }
@@ -1811,19 +1036,16 @@ impl Shell {
             ),
             None => None,
         };
-        let mut inner = self.lock();
         // Validate the state before writing so a refusal changes nothing.
-        if inner.host.pre_ride().is_none() {
+        if self.host.pre_ride().is_none() {
             return Err(message_error("no workout is selected"));
         }
-        inner
-            .apply_settings(ftp)
-            .map_err(|error| to_error(&error))?;
-        let view = inner
+        self.apply_settings(ftp).map_err(|error| to_error(&error))?;
+        let view = self
             .host
             .pre_ride()
             .ok_or_else(|| message_error("no workout is selected"))?;
-        Ok(inner.pre_ride_dto(&view))
+        Ok(self.pre_ride_dto(&view))
     }
 
     /// `athlete_settings` (BE-40, RC-06, UI-30, ANA-12): the stored athlete
@@ -1831,10 +1053,9 @@ impl Shell {
     /// mode, the three audio flags, the athlete's max HR with its source word
     /// and the five heart-rate bands derived from it (empty when max HR is
     /// unset — no default). Nothing is written.
-    pub fn athlete_settings(&self) -> Result<AthleteSettingsDto, ErrorDto> {
-        let mut inner = self.lock();
+    pub(crate) fn athlete_settings(&mut self) -> Result<AthleteSettingsDto, ErrorDto> {
         let view = {
-            let usecase = Settings::new(&mut inner.runtime.log);
+            let usecase = Settings::new(&mut self.runtime.log);
             usecase
                 .athlete_settings()
                 .map_err(|error| to_error(&error))?
@@ -1848,9 +1069,11 @@ impl Shell {
     /// of the new value. Out of range (`0` or above 255 bpm) is refused
     /// non-retryable before anything is written; a value already stored is
     /// replaced with source `measured`.
-    pub fn save_max_hr(&self, request: &SaveMaxHrDto) -> Result<AthleteSettingsDto, ErrorDto> {
-        let mut inner = self.lock();
-        inner.write_athlete_settings(|usecase| usecase.set_max_hr_measured(u16::from(request.bpm)))
+    pub(crate) fn save_max_hr(
+        &mut self,
+        request: &SaveMaxHrDto,
+    ) -> Result<AthleteSettingsDto, ErrorDto> {
+        self.write_athlete_settings(|usecase| usecase.set_max_hr_measured(u16::from(request.bpm)))
     }
 
     /// `estimate_max_hr` (BE-40, RC-06, UI-30, ANA-12): derive max HR from
@@ -1858,12 +1081,11 @@ impl Shell {
     /// as a measurement — answering with the rebuilt [`AthleteSettingsDto`].
     /// An age outside 20…=90 is refused with a non-retryable message and
     /// changes nothing.
-    pub fn estimate_max_hr(
-        &self,
+    pub(crate) fn estimate_max_hr(
+        &mut self,
         request: &EstimateMaxHrDto,
     ) -> Result<AthleteSettingsDto, ErrorDto> {
-        let mut inner = self.lock();
-        inner.write_athlete_settings(|usecase| usecase.set_max_hr_estimate_from_age(request.age))
+        self.write_athlete_settings(|usecase| usecase.set_max_hr_estimate_from_age(request.age))
     }
 
     /// `save_athlete_name` (operator request 2026-12-20): store the athlete's
@@ -1872,17 +1094,16 @@ impl Shell {
     /// [`AthleteSettingsDto`]. The empty name clears it — no default. An
     /// over-long or control-character name is refused non-retryably before
     /// anything is written.
-    pub fn save_athlete_name(
-        &self,
+    pub(crate) fn save_athlete_name(
+        &mut self,
         request: &SaveAthleteNameDto,
     ) -> Result<AthleteSettingsDto, ErrorDto> {
-        let mut inner = self.lock();
-        inner.write_athlete_settings(|usecase| usecase.set_athlete_name(&request.name))
+        self.write_athlete_settings(|usecase| usecase.set_athlete_name(&request.name))
     }
 
     /// The operator's per-metric source priority in force (DEV-04, BE-16).
-    pub fn source_priority(&self) -> SourcePriority {
-        self.lock().source_priority.clone()
+    pub(crate) fn source_priority(&mut self) -> SourcePriority {
+        self.source_priority.clone()
     }
 
     /// `set_source_priority` (DEV-04, BE-16): store one metric's ordered
@@ -1892,8 +1113,8 @@ impl Shell {
     /// names the new resolved source at once. `metric` is `power`, `cadence`,
     /// `heartRate` (or `heart_rate`) or `speed`; an unknown metric or a
     /// duplicate device id is refused before anything is stored.
-    pub fn set_source_priority(
-        &self,
+    pub(crate) fn set_source_priority(
+        &mut self,
         metric: &str,
         order: &[String],
     ) -> Result<SessionStateDto, ErrorDto> {
@@ -1903,23 +1124,21 @@ impl Shell {
             ))
         })?;
         let ids: Vec<DeviceId> = order.iter().map(DeviceId::new).collect();
-        let mut inner = self.lock();
         let stored = {
-            let mut usecase = Settings::new(&mut inner.runtime.log);
+            let mut usecase = Settings::new(&mut self.runtime.log);
             usecase
                 .set_metric_priority(metric, &ids)
                 .map_err(|error| to_error(&error))?
         };
-        inner.source_priority = stored;
+        self.source_priority = stored;
         let snapshot = {
-            let ShellInner { runtime, host, .. } = &mut *inner;
+            let ShellInner { runtime, host, .. } = self;
             let mut ports = session_ports(runtime);
             let snapshot = host
                 .set_metric_priority(&mut ports, metric, ids)
                 .map_err(|error| to_error(&error))?;
             session_state(&snapshot)
         };
-        drop(inner);
         Ok(self.publish(snapshot))
     }
 
@@ -1927,8 +1146,8 @@ impl Shell {
     /// device. The control role cannot move to a second device and the control
     /// device keeps it; a metric role needs the matching capability. Answers
     /// with the registry's device lines and republishes the snapshot.
-    pub fn set_device_role(
-        &self,
+    pub(crate) fn set_device_role(
+        &mut self,
         device_id: &str,
         role: &str,
     ) -> Result<Vec<DeviceLineDto>, ErrorDto> {
@@ -1941,9 +1160,8 @@ impl Shell {
                 "role must be \"control\", \"power\", \"cadence\", \"heartRate\" or \"speed\", got \"{role}\""
             ))
         })?;
-        let mut inner = self.lock();
         let (lines, snapshot, entry) = {
-            let ShellInner { runtime, host, .. } = &mut *inner;
+            let ShellInner { runtime, host, .. } = self;
             let entry = host
                 .assign_role(&DeviceId::new(device_id), role)
                 .map_err(|error| to_error(&error))?;
@@ -1959,34 +1177,385 @@ impl Shell {
         };
         // DEV-11: the remembered role is the last assignment that succeeded;
         // a refused assignment returned above and changed nothing.
-        inner.remember(&entry).map_err(|error| to_error(&error))?;
-        drop(inner);
+        self.remember(&entry).map_err(|error| to_error(&error))?;
         self.publish(snapshot);
         Ok(lines)
     }
 }
 
-/// The 1 Hz loop: plan the wait, wake, tick, publish, stop once the ride is no
-/// longer active or the stop flag is set. The wait is the regular period,
-/// shortened to the end of a running resume lead-in (`next_tick_wait`); an
-/// early wake (a `resume` re-planning the wait) loops back without ticking.
+type LaneJob = Box<dyn FnOnce(&mut ShellInner) + Send>;
+
+enum Msg {
+    Job(LaneJob),
+    Tick,
+    Shutdown,
+}
+
+/// The session owner lane (review #280, A2): one thread owns `ShellInner`;
+/// commands post a job and wait for its answer. There is no mutex over state,
+/// so no lock can ever be held across an fsync or a device call.
+struct Lane {
+    tx: Sender<Msg>,
+    join: Mutex<Option<JoinHandle<()>>>,
+}
+
+impl Lane {
+    fn call<T: Send + 'static>(
+        &self,
+        job: impl FnOnce(&mut ShellInner) -> T + Send + 'static,
+    ) -> T {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        self.tx
+            .send(Msg::Job(Box::new(move |inner| {
+                let _ = reply_tx.send(job(inner));
+            })))
+            .expect("the session lane is alive");
+        reply_rx.recv().expect("the session lane answers")
+    }
+
+    fn post_tick(&self) {
+        let _ = self.tx.send(Msg::Tick);
+    }
+
+    fn shutdown(&self) {
+        let _ = self.tx.send(Msg::Shutdown);
+        if let Some(handle) = self.join.lock().unwrap_or_else(poisoned).take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+impl Drop for Lane {
+    fn drop(&mut self) {
+        let _ = self.tx.send(Msg::Shutdown);
+        if let Some(handle) = self.join.lock().unwrap_or_else(poisoned).take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+fn lane_loop(rx: Receiver<Msg>, mut inner: ShellInner) {
+    while let Ok(msg) = rx.recv() {
+        match msg {
+            Msg::Job(job) => job(&mut inner),
+            Msg::Tick => inner.tick_message(),
+            Msg::Shutdown => break,
+        }
+    }
+}
+
+/// The completion sink of the I/O lanes: turns one finished lane call into a
+/// session-lane job and counts it for the test driver's idle wait.
+struct SinkImpl {
+    tx: Sender<Msg>,
+    enqueued: Arc<AtomicU64>,
+    handled: Arc<AtomicU64>,
+}
+
+impl LaneSink for SinkImpl {
+    fn complete(&self, completion: IoCompletion) {
+        self.enqueued.fetch_add(1, Ordering::SeqCst);
+        let tx = self.tx.clone();
+        let handled = Arc::clone(&self.handled);
+        let job: LaneJob = Box::new(move |inner: &mut ShellInner| {
+            inner.apply_io_completion(completion);
+            handled.fetch_add(1, Ordering::SeqCst);
+        });
+        let _ = tx.send(Msg::Job(job));
+    }
+
+    fn completions_enqueued(&self) -> u64 {
+        self.enqueued.load(Ordering::SeqCst)
+    }
+
+    fn completions_handled(&self) -> u64 {
+        self.handled.load(Ordering::SeqCst)
+    }
+
+    fn mark_handled(&self) {
+        self.handled.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+impl ShellInner {
+    fn publish(&self, snapshot: SessionStateDto) -> SessionStateDto {
+        *self.published.lock().unwrap_or_else(poisoned) = snapshot.clone();
+        snapshot
+    }
+
+    fn apply_io_completion(&mut self, completion: IoCompletion) {
+        let dto = {
+            let ShellInner { runtime, host, .. } = self;
+            let clock = Arc::clone(&runtime.clock);
+            let log = &mut runtime.log;
+            match completion {
+                IoCompletion::Target { ticket, outcome } => {
+                    host.complete_target_write(ticket, outcome, ticket.at, log, clock.as_ref());
+                    session_state(&host.snapshot_for(clock.as_ref()))
+                }
+                IoCompletion::Reconnect { job, result } => {
+                    let mut ports =
+                        SessionPorts::new(runtime.trainer.as_mut(), log, clock.as_ref());
+                    let _ = host.complete_reconnect(job, result, &mut ports);
+                    session_state(&host.snapshot_for(clock.as_ref()))
+                }
+            }
+        };
+        self.publish(dto);
+    }
+
+    fn tick_message(&mut self) {
+        if !self.ride_active {
+            return;
+        }
+        self.one_tick();
+    }
+
+    fn one_tick(&mut self) -> SessionStateDto {
+        let (snapshot, target, reconnect) = {
+            let ShellInner { runtime, host, .. } = self;
+            let clock = Arc::clone(&runtime.clock);
+            let mut ports =
+                SessionPorts::new(runtime.trainer.as_mut(), &mut runtime.log, clock.as_ref());
+            let mut target = None;
+            let mut reconnect = None;
+            if let Ok(work) = host.tick_detached(&mut ports) {
+                target = work.target;
+                reconnect = work.reconnect;
+            }
+            let (pumped, job) = host.pump_detached(&mut ports, SAMPLES_PER_TICK);
+            let _ = pumped;
+            if reconnect.is_none() {
+                reconnect = job;
+            }
+            (
+                session_state(&host.snapshot_for(clock.as_ref())),
+                target,
+                reconnect,
+            )
+        };
+        if let Some(ticket) = target {
+            self.io.submit_target(ticket);
+        }
+        if let Some(job) = reconnect {
+            self.io.submit_reconnect(job);
+        }
+        self.publish(snapshot)
+    }
+
+    fn finish_go(
+        &mut self,
+        prep: sb_app::GoPreparation,
+        result: Result<(), PortError>,
+    ) -> Result<SessionStateDto, ErrorDto> {
+        let dto = {
+            let ShellInner {
+                runtime,
+                host,
+                settings,
+                ride_active,
+                ..
+            } = self;
+            let clock = Arc::clone(&runtime.clock);
+            let snapshot = host
+                .complete_go(prep, result, &mut runtime.log, clock.as_ref())
+                .map_err(|error| to_error(&error))?;
+            let start_mode = host
+                .start_mode()
+                .map(|(mode, _)| mode)
+                .unwrap_or(snapshot.control_mode);
+            if start_mode != settings.control_mode {
+                let stored = Settings::new(&mut runtime.log)
+                    .set_control_mode(start_mode)
+                    .map_err(|error| to_error(&error))?;
+                *settings = stored;
+            }
+            if let Some(workout_id) = snapshot.workout_id.clone() {
+                record_last_ridden(&mut runtime.log, &workout_id)
+                    .map_err(|error| to_error(&error))?;
+            }
+            *ride_active = true;
+            session_state(&snapshot)
+        };
+        Ok(self.publish(dto))
+    }
+
+    fn finish_start_free_ride(
+        &mut self,
+        prep: sb_app::FreeRidePreparation,
+        result: Result<(), AppError>,
+    ) -> Result<SessionStateDto, ErrorDto> {
+        let dto = {
+            let ShellInner {
+                runtime,
+                host,
+                ride_active,
+                ..
+            } = self;
+            let clock = Arc::clone(&runtime.clock);
+            let snapshot = host
+                .complete_start_free_ride(prep, result, &mut runtime.log, clock.as_ref())
+                .map_err(|error| to_error(&error))?;
+            *ride_active = true;
+            session_state(&snapshot)
+        };
+        Ok(self.publish(dto))
+    }
+
+    fn finish_resume_unfinished(
+        &mut self,
+        prep: sb_app::ResumePreparation,
+        release: Result<(), PortError>,
+        target_outcome: Option<Result<sb_ports::Ack, PortError>>,
+    ) -> Result<SessionStateDto, ErrorDto> {
+        let dto = {
+            let ShellInner {
+                runtime,
+                host,
+                ride_active,
+                ..
+            } = self;
+            let clock = Arc::clone(&runtime.clock);
+            let snapshot = host
+                .complete_resume_unfinished_ride(
+                    prep,
+                    release,
+                    target_outcome,
+                    &mut runtime.log,
+                    clock.as_ref(),
+                )
+                .map_err(|error| to_error(&error))?;
+            *ride_active = true;
+            session_state(&snapshot)
+        };
+        Ok(self.publish(dto))
+    }
+
+    fn ride_intent<T: Send + 'static>(
+        &mut self,
+        action: impl FnOnce(
+            &mut SessionHost,
+            &mut SessionPorts<'_>,
+        ) -> Result<(T, Option<sb_app::TargetTicket>), AppError>
+        + Send
+        + 'static,
+    ) -> Result<(T, SessionStateDto), ErrorDto> {
+        let (value, snapshot, ticket) = {
+            let ShellInner { runtime, host, .. } = self;
+            let clock = Arc::clone(&runtime.clock);
+            let mut ports =
+                SessionPorts::new(runtime.trainer.as_mut(), &mut runtime.log, clock.as_ref());
+            let (value, ticket) = action(host, &mut ports).map_err(|error| to_error(&error))?;
+            let snapshot = session_state(&host.snapshot_for(clock.as_ref()));
+            (value, snapshot, ticket)
+        };
+        if let Some(ticket) = ticket {
+            self.io.submit_target(ticket);
+        }
+        Ok((value, self.publish(snapshot)))
+    }
+}
+
+/// The handle of the running tick timer thread plus its stop/wake pair.
+struct TickHandle {
+    stop: Arc<AtomicBool>,
+    wake: Arc<(Mutex<()>, Condvar)>,
+    handle: JoinHandle<()>,
+}
+
+/// The 1 Hz timer (review #280, A3): holds no state, posts `Msg::Tick` to the
+/// session lane and is woken by `resume` so it re-plans its next wake.
+struct TickControl {
+    period: Duration,
+    current: Mutex<Option<TickHandle>>,
+}
+
+impl TickControl {
+    fn new(period: Duration) -> Self {
+        Self {
+            period,
+            current: Mutex::new(None),
+        }
+    }
+
+    fn start(&self, lane: Arc<Lane>) {
+        if let Some(previous) = self.current.lock().unwrap_or_else(poisoned).take() {
+            previous.stop.store(true, Ordering::SeqCst);
+            previous.wake.1.notify_all();
+            let _ = previous.handle.join();
+        }
+        let stop = Arc::new(AtomicBool::new(false));
+        let wake = Arc::new((Mutex::new(()), Condvar::new()));
+        let stop_in_thread = Arc::clone(&stop);
+        let wake_in_thread = Arc::clone(&wake);
+        let period = self.period;
+        let handle = std::thread::Builder::new()
+            .name("sb-tick".into())
+            .spawn(move || tick_loop(lane, stop_in_thread, wake_in_thread, period))
+            .expect("the shell spawns its 1 Hz tick thread");
+        *self.current.lock().unwrap_or_else(poisoned) = Some(TickHandle { stop, wake, handle });
+    }
+
+    fn signal_stop(&self) {
+        if let Some(handle) = self.current.lock().unwrap_or_else(poisoned).as_ref() {
+            handle.stop.store(true, Ordering::SeqCst);
+            handle.wake.1.notify_all();
+        }
+    }
+
+    fn signal_wake(&self) {
+        if let Some(handle) = self.current.lock().unwrap_or_else(poisoned).as_ref() {
+            handle.wake.1.notify_all();
+        }
+    }
+
+    fn is_running(&self) -> bool {
+        self.current
+            .lock()
+            .unwrap_or_else(poisoned)
+            .as_ref()
+            .is_some_and(|handle| !handle.handle.is_finished())
+    }
+
+    fn shutdown(&self) {
+        if let Some(handle) = self.current.lock().unwrap_or_else(poisoned).take() {
+            handle.stop.store(true, Ordering::SeqCst);
+            handle.wake.1.notify_all();
+            let _ = handle.handle.join();
+        }
+    }
+}
+
+impl Drop for TickControl {
+    fn drop(&mut self) {
+        let handle = self.current.get_mut().unwrap_or_else(poisoned).take();
+        if let Some(handle) = handle {
+            handle.stop.store(true, Ordering::SeqCst);
+            handle.wake.1.notify_all();
+            let _ = handle.handle.join();
+        }
+    }
+}
+
 fn tick_loop(
-    inner: Weak<Mutex<ShellInner>>,
-    published: Arc<Mutex<SessionStateDto>>,
+    lane: Arc<Lane>,
     stop: Arc<AtomicBool>,
     wake: Arc<(Mutex<()>, Condvar)>,
     period: Duration,
 ) {
     loop {
-        let wait = {
-            let Some(source) = inner.upgrade() else {
-                break;
-            };
-            let mut shell = source.lock().unwrap_or_else(poisoned);
-            if stop.load(Ordering::SeqCst) || !shell.ride_active {
-                break;
+        if stop.load(Ordering::SeqCst) {
+            break;
+        }
+        let wait = lane.call(move |inner| {
+            if !inner.ride_active {
+                None
+            } else {
+                Some(inner.next_tick_wait(period))
             }
-            shell.next_tick_wait(period)
+        });
+        let Some(wait) = wait else {
+            break;
         };
         {
             let guard = wake.0.lock().unwrap_or_else(poisoned);
@@ -2000,30 +1569,921 @@ fn tick_loop(
                 break;
             }
             if !timed_out.timed_out() && !wait.is_zero() {
-                // Woken early (`resume` started a lead-in): re-plan the wait
-                // instead of ticking in the middle of it.
                 continue;
             }
         }
-        let Some(source) = inner.upgrade() else {
-            break;
+        lane.post_tick();
+    }
+}
+
+impl Shell {
+    /// Open the shell at `data_dir`: the one SQLite database under it holds
+    /// the settings and every ride (BE-01, BE-03, Q20/ADR-0007). The production
+    /// constructor starts the 100 ms read poller beside the lane.
+    pub fn open(data_dir: impl AsRef<Path>) -> Result<Self, ErrorDto> {
+        let runtime = wire(data_dir).map_err(port_error)?;
+        Self::build(runtime, TICK_PERIOD, true)
+    }
+
+    /// Build the shell over an already wired runtime with an explicit tick
+    /// period. Tests use this to drive a manual clock and a sub-second tick
+    /// without waiting on wall-clock seconds; the read poller stays off and
+    /// the test driver polls explicitly (`tick`/`pump`).
+    pub fn from_runtime(runtime: Runtime, tick_period: Duration) -> Result<Self, ErrorDto> {
+        Self::build(runtime, tick_period, false)
+    }
+
+    fn build(mut runtime: Runtime, tick_period: Duration, poller: bool) -> Result<Self, ErrorDto> {
+        let settings = {
+            let usecase = Settings::new(&mut runtime.log);
+            usecase.load().map_err(|error| to_error(&error))?
         };
-        let (snapshot, keep_going) = {
-            let mut shell = source.lock().unwrap_or_else(poisoned);
-            if !shell.ride_active || stop.load(Ordering::SeqCst) {
-                (None, false)
-            } else {
-                let dto = shell.one_tick();
-                (Some(dto), shell.ride_active)
+        let source_priority = {
+            let usecase = Settings::new(&mut runtime.log);
+            usecase
+                .load_source_priority()
+                .map_err(|error| to_error(&error))?
+        };
+        let remembered = {
+            let memory = DeviceMemory::new(&mut runtime.log);
+            memory.load().map_err(|error| to_error(&error))?
+        };
+        let mut host = SessionHost::new(
+            runtime.library.clone(),
+            session_settings(&settings, &source_priority),
+        );
+        host.set_no_device();
+        let today = local_date(runtime.clock.epoch_millis())
+            .ok_or_else(|| message_error("the system clock is outside the calendar range"))?;
+        let preselected = preselect_workout(&runtime.log, &runtime.library, &today)
+            .map_err(|error| to_error(&error))?;
+        host.set_preselection(preselected);
+        // DEV-11 (BE-17): reconnect the remembered devices at app start. The
+        // start-up reconnect moves out of `setup` with the shell-start work
+        // (#281); here it runs before the lane exists, through the real port.
+        let mut paired: Option<Paired> = None;
+        for device in reconnect_order(remembered) {
+            let outcome = {
+                let mut ports = session_ports(&mut runtime);
+                host.reconnect_remembered(&mut ports, &device)
+            };
+            if let Ok(entry) = outcome {
+                if paired.is_none() && entry.role == DeviceRole::Control {
+                    paired = Some(Paired {
+                        device: entry.id.clone(),
+                        capabilities: entry.capabilities,
+                        control: entry.capabilities.control,
+                    });
+                }
+            }
+        }
+        // DATA-01 (BE-27): a ride a crash or kill left unfinished is recovered
+        // before the first frame.
+        {
+            let mut ports = session_ports(&mut runtime);
+            host.recover(&mut ports).map_err(|error| to_error(&error))?;
+        }
+        let initial = {
+            let mut ports = session_ports(&mut runtime);
+            session_state(&host.snapshot(&mut ports))
+        };
+
+        // Review #280, A2–A5: the session lane, the two I/O lanes, the poll
+        // cache and the read-only trainer the lane sees.
+        let real = std::mem::replace(&mut runtime.trainer, Box::new(DetachedTrainer));
+        let (tx, rx) = mpsc::channel::<Msg>();
+        let enqueued = Arc::new(AtomicU64::new(0));
+        let handled = Arc::new(AtomicU64::new(0));
+        let sink = Arc::new(SinkImpl {
+            tx: tx.clone(),
+            enqueued: Arc::clone(&enqueued),
+            handled: Arc::clone(&handled),
+        });
+        let io = Arc::new(Io::new(real, sink, poller || tick_period <= TICK_PERIOD));
+        runtime.trainer = Box::new(LaneTrainer::new(Arc::clone(&io.cache)));
+        let published = Arc::new(Mutex::new(initial));
+        let inner = ShellInner {
+            runtime,
+            host,
+            settings,
+            source_priority,
+            paired,
+            ride_active: false,
+            last_finished: None,
+            published: Arc::clone(&published),
+            io: Arc::clone(&io),
+        };
+        let join = std::thread::Builder::new()
+            .name("sb-session".into())
+            .spawn(move || lane_loop(rx, inner))
+            .expect("the shell spawns its session lane");
+        let lane = Arc::new(Lane {
+            tx,
+            join: Mutex::new(Some(join)),
+        });
+        Ok(Self {
+            tick: Arc::new(TickControl::new(tick_period)),
+            lane,
+            published,
+            io,
+            scan_cancel: ScanCancel::new(),
+            scan_slot: Arc::new(ScanSlot::new()),
+        })
+    }
+
+    /// The host capability answer from the wired probe (BE-47, PLT-12).
+    pub fn host_capabilities(&self) -> HostCapabilities {
+        self.lane.call(|inner| inner.host_capabilities())
+    }
+
+    /// The latest published snapshot: never enters the lane and never calls
+    /// the trainer, so the 100 ms poll cannot block on a device (NFR-09).
+    pub fn session_state(&self) -> SessionStateDto {
+        self.published.lock().unwrap_or_else(poisoned).clone()
+    }
+
+    /// Stop the tick thread and the I/O lanes and wait for the in-flight work
+    /// to be recorded (app exit, tests).
+    pub fn shutdown(&self) {
+        let _ = self.io.wait_idle(Duration::from_secs(2));
+        self.tick.shutdown();
+        self.io.shutdown();
+        self.lane.shutdown();
+    }
+
+    pub fn tick_thread_running(&self) -> bool {
+        self.tick.is_running()
+    }
+
+    pub fn reconnect_attempts(&self) -> Vec<sb_domain::ReconnectAttempt> {
+        self.lane
+            .call(|inner| inner.host.reconnect_attempts().to_vec())
+    }
+
+    pub fn gaps(&self) -> Vec<sb_domain::RideGap> {
+        self.lane.call(|inner| inner.host.gaps().to_vec())
+    }
+
+    pub fn connection_log(&self) -> Vec<sb_domain::ConnectionLogEntry> {
+        self.lane.call(|inner| inner.host.connection_log().to_vec())
+    }
+
+    pub fn export_connection_log(&self, ride_id: &str, format: &str) -> Result<String, ErrorDto> {
+        let ride_id = ride_id.to_owned();
+        let format = format.to_owned();
+        self.lane
+            .call(move |inner| inner.export_connection_log(&ride_id, &format))
+    }
+
+    pub fn connection_log_preview(
+        &self,
+        format: &str,
+    ) -> Result<ConnectionLogPreviewDto, ErrorDto> {
+        let format = format.to_owned();
+        self.lane
+            .call(move |inner| inner.connection_log_preview(&format))
+    }
+
+    pub fn export_connection_log_to(
+        &self,
+        ride_id: &str,
+        format: &str,
+        destination_path: &str,
+    ) -> Result<ConnectionLogExportDto, ErrorDto> {
+        let ride_id = ride_id.to_owned();
+        let format = format.to_owned();
+        let destination_path = destination_path.to_owned();
+        self.lane
+            .call(move |inner| inner.export_connection_log_to(&ride_id, &format, &destination_path))
+    }
+
+    pub fn note_os_suspended(&self) {
+        self.lane.call(|inner| inner.note_os_suspended());
+    }
+
+    pub fn note_os_resumed(&self) {
+        self.lane.call(|inner| inner.note_os_resumed());
+    }
+
+    pub fn stack_suspended(&self) -> bool {
+        self.lane.call(|inner| inner.stack_suspended())
+    }
+
+    // --- Read side ---------------------------------------------------------
+
+    pub fn home_state(&self) -> Result<HomeDto, ErrorDto> {
+        self.io.refresh_reads();
+        self.lane.call(|inner| inner.home_state())
+    }
+
+    pub fn workout_library(&self) -> Result<WorkoutLibraryDto, ErrorDto> {
+        self.lane.call(|inner| inner.workout_library())
+    }
+
+    pub fn choose_workout(&self, workout_id: &str) -> Result<PreRideDto, ErrorDto> {
+        self.io.refresh_reads();
+        let workout_id = workout_id.to_owned();
+        self.lane
+            .call(move |inner| inner.choose_workout(&workout_id))
+    }
+
+    pub fn set_repeats(&self, count: u16) -> Result<PreRideDto, ErrorDto> {
+        self.lane.call(move |inner| inner.set_repeats(count))
+    }
+
+    pub fn pre_ride_check(&self) -> Result<PreRideDto, ErrorDto> {
+        self.io.refresh_reads();
+        self.lane.call(|inner| inner.pre_ride_check())
+    }
+
+    pub fn ride_summary(&self) -> Result<SummaryDto, ErrorDto> {
+        self.lane.call(|inner| inner.ride_summary())
+    }
+
+    pub fn ride_history(&self, query: &HistoryQueryDto) -> Result<HistoryDto, ErrorDto> {
+        let query = query.clone();
+        self.lane.call(move |inner| inner.ride_history(&query))
+    }
+
+    pub fn ride_detail(&self, ride_id: &str) -> Result<SummaryDto, ErrorDto> {
+        let ride_id = ride_id.to_owned();
+        self.lane.call(move |inner| inner.ride_detail(&ride_id))
+    }
+
+    pub fn retention_state(&self) -> Result<RetentionStateDto, ErrorDto> {
+        self.lane.call(|inner| inner.retention_state())
+    }
+
+    pub fn retention_preview(
+        &self,
+        policy: RetentionPolicyDto,
+    ) -> Result<RetentionPreviewDto, ErrorDto> {
+        self.lane.call(move |inner| inner.retention_preview(policy))
+    }
+
+    pub fn save_retention_policy(
+        &self,
+        policy: RetentionPolicyDto,
+    ) -> Result<RetentionStateDto, ErrorDto> {
+        self.lane
+            .call(move |inner| inner.save_retention_policy(policy))
+    }
+
+    pub fn delete_ride(
+        &self,
+        ride_id: &str,
+        confirmed: bool,
+    ) -> Result<DeleteRideResultDto, ErrorDto> {
+        let ride_id = ride_id.to_owned();
+        self.lane
+            .call(move |inner| inner.delete_ride(&ride_id, confirmed))
+    }
+
+    pub fn delete_expired_rides(
+        &self,
+        policy: RetentionPolicyDto,
+        confirmed: bool,
+    ) -> Result<Vec<DeleteRideResultDto>, ErrorDto> {
+        self.lane
+            .call(move |inner| inner.delete_expired_rides(policy, confirmed))
+    }
+
+    pub fn duplicate_candidates(&self) -> Result<Vec<DuplicateCandidateDto>, ErrorDto> {
+        self.lane.call(|inner| inner.duplicate_candidates())
+    }
+
+    pub fn merge_rides(&self, request: &MergeRidesDto) -> Result<MergeResultDto, ErrorDto> {
+        let request = request.clone();
+        self.lane.call(move |inner| inner.merge_rides(&request))
+    }
+
+    pub fn export_preview(
+        &self,
+        ride_id: &str,
+        format: ExportFormatDto,
+    ) -> Result<ExportPreviewDto, ErrorDto> {
+        let ride_id = ride_id.to_owned();
+        self.lane
+            .call(move |inner| inner.export_preview(&ride_id, format))
+    }
+
+    pub fn export_ride(
+        &self,
+        ride_id: &str,
+        format: ExportFormatDto,
+        destination_path: &str,
+    ) -> Result<ExportResultDto, ErrorDto> {
+        let ride_id = ride_id.to_owned();
+        let destination_path = destination_path.to_owned();
+        self.lane
+            .call(move |inner| inner.export_ride(&ride_id, format, &destination_path))
+    }
+
+    // --- Pairing and devices ------------------------------------------------
+
+    pub fn pair_trainer(&self, timeout_ms: u64) -> Result<PairedDto, ErrorDto> {
+        let started = Instant::now();
+        let scan = self.scan_devices(timeout_ms)?;
+        let Some(candidate) = scan
+            .devices
+            .iter()
+            .find(|device| device.controllable)
+            .or_else(|| scan.devices.first())
+            .cloned()
+        else {
+            return Err(ErrorDto {
+                message: format!("no trainer answered discovery within {timeout_ms} ms"),
+                retryable: true,
+            });
+        };
+        let dto = self.pair_device(&candidate.id)?;
+        let row = dto
+            .devices
+            .iter()
+            .find(|row| row.line.id == candidate.id)
+            .ok_or_else(|| message_error("the paired device is not listed"))?;
+        Ok(PairedDto {
+            device_id: candidate.id,
+            control: row.line.control,
+            power: row.line.power,
+            cadence: row.line.cadence,
+            elapsed_ms: started.elapsed().as_millis() as u64,
+        })
+    }
+
+    pub fn scan_devices(&self, timeout_ms: u64) -> Result<ScanResultDto, ErrorDto> {
+        let Some(_claim) = self.scan_slot.acquire() else {
+            return Err(ErrorDto {
+                message: "a device scan is already running".to_owned(),
+                retryable: true,
+            });
+        };
+        self.scan_cancel.reset();
+        let cancel = self.scan_cancel.clone();
+        let timeout = Duration::from_millis(timeout_ms);
+        let handle = self.io.access.scan_handle();
+        let found = match handle {
+            Some(handle) => handle.wait(timeout, cancel).map_err(port_error)?,
+            None => self
+                .io
+                .access
+                .with(|trainer| trainer.scan_cancellable(timeout, cancel))
+                .map_err(port_error)?,
+        };
+        self.lane.call(move |inner| {
+            let ShellInner { runtime, host, .. } = inner;
+            let found = host
+                .apply_scan_result(&mut runtime.log, found)
+                .map_err(|error| to_error(&error))?;
+            Ok(scan_result_dto(&found))
+        })
+    }
+
+    pub fn stop_scan(&self) {
+        self.scan_cancel.cancel();
+    }
+
+    pub fn pair_device(&self, device_id: &str) -> Result<DevicesDto, ErrorDto> {
+        self.scan_cancel.cancel();
+        let id = DeviceId::new(device_id);
+        let connected = self.io.access.with(|trainer| trainer.connect(&id));
+        let needs_control = {
+            let id = id.clone();
+            self.lane.call(move |inner| -> Result<bool, ErrorDto> {
+                let ShellInner { runtime, host, .. } = inner;
+                let clock = Arc::clone(&runtime.clock);
+                let entry = host
+                    .complete_add_device(&mut runtime.log, clock.as_ref(), &id, connected)
+                    .map_err(|error| to_error(&error))?;
+                Ok(entry.kind == sb_ports::DeviceKind::Trainer && entry.capabilities.control)
+            })?
+        };
+        let control = if needs_control {
+            self.io.access.with(|trainer| trainer.request_control())
+        } else {
+            Ok(())
+        };
+        self.io.refresh_reads();
+        self.lane.call(move |inner| {
+            let paired_entry = {
+                let ShellInner {
+                    runtime,
+                    host,
+                    paired,
+                    ..
+                } = inner;
+                let clock = Arc::clone(&runtime.clock);
+                host.complete_pair_control(&mut runtime.log, clock.as_ref(), &id, control)
+                    .map_err(|error| to_error(&error))?;
+                let entry = host.devices().get(&id).cloned();
+                if entry
+                    .as_ref()
+                    .is_some_and(|e| e.role == DeviceRole::Control)
+                {
+                    if let Some(entry) = entry.clone() {
+                        *paired = Some(Paired {
+                            device: entry.id.clone(),
+                            capabilities: entry.capabilities,
+                            control: entry.capabilities.control,
+                        });
+                    }
+                }
+                entry
+            };
+            let _ = paired_entry;
+            inner.refresh_linked_devices();
+            let dto = inner.devices_dto();
+            let snapshot = {
+                let ShellInner { runtime, host, .. } = inner;
+                let clock = Arc::clone(&runtime.clock);
+                session_state(&host.snapshot_for(clock.as_ref()))
+            };
+            inner.publish(snapshot);
+            Ok(dto)
+        })
+    }
+
+    pub fn devices_state(&self) -> DevicesDto {
+        self.io.refresh_reads();
+        self.lane.call(|inner| {
+            inner.refresh_linked_devices();
+            inner.devices_dto()
+        })
+    }
+
+    pub fn device_readings(&self) -> DeviceReadingsDto {
+        self.io.poll_now(sb_app::MAX_READINGS_PER_POLL, true);
+        self.io.refresh_reads();
+        self.lane.call(|inner| {
+            let ShellInner { runtime, host, .. } = inner;
+            let clock = Arc::clone(&runtime.clock);
+            let at_epoch_ms = clock.epoch_millis() as i64;
+            {
+                let mut ports =
+                    SessionPorts::new(runtime.trainer.as_mut(), &mut runtime.log, clock.as_ref());
+                host.sync_linked_devices(&mut *ports.trainer, at_epoch_ms);
+                let _ = host.poll_readings(&mut ports);
+            }
+            device_readings_dto(&host.device_readings(clock.as_ref()))
+        })
+    }
+
+    pub fn forget_device(&self, device_id: &str) -> Result<DevicesDto, ErrorDto> {
+        self.scan_cancel.cancel();
+        let id = DeviceId::new(device_id);
+        let connected = {
+            let id = id.clone();
+            self.lane.call(move |inner| {
+                let ShellInner { runtime, host, .. } = inner;
+                host.prepare_forget_device(&mut runtime.log, &id)
+                    .map_err(|error| to_error(&error))
+            })?
+        };
+        if connected {
+            self.io
+                .access
+                .with(|trainer| trainer.disconnect())
+                .map_err(port_error)?;
+        }
+        self.io.refresh_reads();
+        self.lane.call(move |inner| {
+            {
+                let ShellInner {
+                    runtime,
+                    host,
+                    paired,
+                    source_priority,
+                    ..
+                } = inner;
+                let clock = Arc::clone(&runtime.clock);
+                host.complete_forget_device(&mut runtime.log, clock.as_ref(), &id)
+                    .map_err(|error| to_error(&error))?;
+                if paired.as_ref().is_some_and(|paired| paired.device == id) {
+                    *paired = None;
+                }
+                *source_priority = host.source_priority().clone();
+            }
+            inner.refresh_linked_devices();
+            let dto = inner.devices_dto();
+            let snapshot = {
+                let ShellInner { runtime, host, .. } = inner;
+                let clock = Arc::clone(&runtime.clock);
+                session_state(&host.snapshot_for(clock.as_ref()))
+            };
+            inner.publish(snapshot);
+            Ok(dto)
+        })
+    }
+
+    pub fn connect_device(&self, device_id: &str) -> Result<Vec<DeviceLineDto>, ErrorDto> {
+        self.scan_cancel.cancel();
+        let id = DeviceId::new(device_id);
+        let connected = self.io.access.with(|trainer| trainer.connect(&id));
+        self.io.refresh_reads();
+        self.lane.call(move |inner| {
+            let snapshot = {
+                let ShellInner { runtime, host, .. } = inner;
+                let clock = Arc::clone(&runtime.clock);
+                let entry = host
+                    .complete_add_device(&mut runtime.log, clock.as_ref(), &id, connected)
+                    .map_err(|error| to_error(&error))?;
+                host.sync_linked_devices(runtime.trainer.as_mut(), clock.epoch_millis() as i64);
+                let lines: Vec<DeviceLineDto> = host
+                    .devices()
+                    .entries()
+                    .iter()
+                    .map(device_entry_line)
+                    .collect();
+                let snapshot = session_state(&host.snapshot_for(clock.as_ref()));
+                let entry = host.devices().get(&id).cloned().unwrap_or(entry);
+                (lines, snapshot, entry)
+            };
+            let (lines, snapshot, entry) = snapshot;
+            inner.remember(&entry).map_err(|error| to_error(&error))?;
+            inner.publish(snapshot);
+            Ok(lines)
+        })
+    }
+
+    // --- Flow and ride commands ---------------------------------------------
+
+    pub fn go(&self, control_mode: Option<&str>) -> Result<SessionStateDto, ErrorDto> {
+        let requested = match control_mode {
+            Some(word) => Some(ControlMode::parse(word).ok_or_else(|| {
+                message_error(format!(
+                    "control mode must be \"erg\" or \"sim\", got \"{word}\""
+                ))
+            })?),
+            None => None,
+        };
+        self.scan_cancel.cancel();
+        let prep = self.lane.call(move |inner| {
+            let ShellInner { runtime, host, .. } = inner;
+            let clock = Arc::clone(&runtime.clock);
+            host.prepare_go(clock.as_ref(), requested)
+                .map_err(|error| to_error(&error))
+        })?;
+        let result = match prep.write {
+            Some(sb_app::GoWrite::Target(target)) => self
+                .io
+                .access
+                .with(|trainer| trainer.set_target(target).map(|_| ())),
+            Some(sb_app::GoWrite::Release) => self.io.access.with(|trainer| trainer.release()),
+            None => Ok(()),
+        };
+        let dto = self.lane.call(move |inner| inner.finish_go(prep, result))?;
+        self.io.refresh_reads();
+        self.tick.start(Arc::clone(&self.lane));
+        Ok(dto)
+    }
+
+    pub fn resume_unfinished_ride(&self, ride_id: &str) -> Result<SessionStateDto, ErrorDto> {
+        let ride_id = ride_id.to_owned();
+        let prep = self.lane.call(move |inner| {
+            let ShellInner { runtime, host, .. } = inner;
+            match host.unfinished_ride_id() {
+                Some(unfinished) if unfinished.as_str() == ride_id => {}
+                _ => {
+                    return Err(message_error(format!(
+                        "ride {ride_id} is not the unfinished ride"
+                    )));
+                }
+            }
+            let clock = Arc::clone(&runtime.clock);
+            host.prepare_resume_unfinished_ride(&mut runtime.log, clock.as_ref())
+                .map_err(|error| to_error(&error))
+        })?;
+        let mut release = Ok(());
+        let mut target_outcome = None;
+        match prep.write {
+            sb_app::StartWrite::Release => {
+                release = self.io.access.with(|trainer| trainer.release());
+            }
+            sb_app::StartWrite::Target(ticket) => {
+                target_outcome = Some(
+                    self.io
+                        .access
+                        .with(|trainer| trainer.set_target(ticket.target)),
+                );
+            }
+            sb_app::StartWrite::None => {}
+        }
+        let dto = self
+            .lane
+            .call(move |inner| inner.finish_resume_unfinished(prep, release, target_outcome))?;
+        self.io.refresh_reads();
+        self.tick.start(Arc::clone(&self.lane));
+        Ok(dto)
+    }
+
+    pub fn start_fresh(&self) -> Result<SummaryDto, ErrorDto> {
+        self.lane.call(|inner| inner.start_fresh())
+    }
+
+    pub fn start_free_ride(&self) -> Result<SessionStateDto, ErrorDto> {
+        self.scan_cancel.cancel();
+        let prep = self
+            .lane
+            .call(|inner| inner.prepare_start_free_ride_for_shell())?;
+        let result: Result<(), AppError> = match prep.write {
+            Some(sb_app::FreeRideWrite::Release { resistance }) => self
+                .io
+                .access
+                .with(|trainer| {
+                    trainer.release().and_then(|()| match resistance {
+                        Some(level) => trainer.set_resistance(level).map(|_| ()),
+                        None => Ok(()),
+                    })
+                })
+                .map_err(AppError::Port),
+            None => Ok(()),
+        };
+        let dto = self
+            .lane
+            .call(move |inner| inner.finish_start_free_ride(prep, result))?;
+        self.io.refresh_reads();
+        self.tick.start(Arc::clone(&self.lane));
+        Ok(dto)
+    }
+
+    pub fn set_resistance(&self, percent: u8) -> Result<SessionStateDto, ErrorDto> {
+        let prep = self.lane.call(move |inner| {
+            inner
+                .host
+                .prepare_resistance(percent)
+                .map_err(|e| to_error(&e))
+        })?;
+        let result = self
+            .io
+            .access
+            .with(|trainer| trainer.set_resistance(prep.level));
+        self.lane.call(move |inner| {
+            let dto = {
+                let ShellInner { runtime, host, .. } = inner;
+                let clock = Arc::clone(&runtime.clock);
+                let snapshot = host
+                    .complete_resistance(prep, result, &mut runtime.log, clock.as_ref())
+                    .map_err(|error| to_error(&error))?;
+                session_state(&snapshot)
+            };
+            Ok(inner.publish(dto))
+        })
+    }
+
+    pub fn set_free_target(&self, target_w: u16) -> Result<SessionStateDto, ErrorDto> {
+        let (_, dto) = self.lane.call(move |inner| {
+            inner.ride_intent(move |host, ports| {
+                let (_snapshot, ticket) = host.set_free_target_intent(ports, target_w)?;
+                Ok(((), ticket))
+            })
+        })?;
+        Ok(dto)
+    }
+
+    /// One tick of the 1 Hz loop driven by a test: polls one sample into the
+    /// read cache, runs the tick on the lane and waits until the work it
+    /// handed to the I/O lanes has been recorded.
+    pub fn tick(&self) -> Result<SessionStateDto, ErrorDto> {
+        self.io.poll_now(1, false);
+        self.lane.call(|inner| {
+            if !inner.ride_active {
+                return Err(message_error("cannot tick while no ride is running"));
+            }
+            Ok(inner.one_tick())
+        })?;
+        let _ = self.io.wait_idle(Duration::from_secs(10));
+        Ok(self.session_state())
+    }
+
+    /// Drain up to `max` readings into one durable batch (test driver): polls
+    /// the port into the cache, pumps on the lane and waits for the batch's
+    /// I/O to settle.
+    pub fn pump(&self, max: usize) -> Result<usize, ErrorDto> {
+        self.io.poll_now(max, true);
+        let count = self.lane.call(move |inner| {
+            let (count, snapshot, reconnect) = {
+                let ShellInner { runtime, host, .. } = inner;
+                let clock = Arc::clone(&runtime.clock);
+                let mut ports =
+                    SessionPorts::new(runtime.trainer.as_mut(), &mut runtime.log, clock.as_ref());
+                let (pumped, reconnect) = host.pump_detached(&mut ports, max);
+                (
+                    pumped,
+                    session_state(&host.snapshot_for(clock.as_ref())),
+                    reconnect,
+                )
+            };
+            let (pumped, snapshot, reconnect) = (count, snapshot, reconnect);
+            if let Some(job) = reconnect {
+                inner.io.submit_reconnect(job);
+            }
+            inner.publish(snapshot);
+            pumped.map_err(|error| to_error(&error))
+        })?;
+        let _ = self.io.wait_idle(Duration::from_secs(10));
+        Ok(count)
+    }
+
+    pub fn pause(&self) -> Result<SessionStateDto, ErrorDto> {
+        let (_, dto) = self.lane.call(|inner| {
+            inner.ride_intent(|host, ports| {
+                let (_snapshot, ticket) = host.pause_intent(ports)?;
+                Ok(((), ticket))
+            })
+        })?;
+        Ok(dto)
+    }
+
+    pub fn resume(&self) -> Result<SessionStateDto, ErrorDto> {
+        let (_, dto) = self.lane.call(|inner| {
+            inner.ride_intent(|host, ports| {
+                let (_snapshot, ticket) = host.resume_intent(ports)?;
+                Ok(((), ticket))
+            })
+        })?;
+        self.tick.signal_wake();
+        Ok(dto)
+    }
+
+    pub fn next_block(&self) -> Result<SessionStateDto, ErrorDto> {
+        let (_, dto) = self.lane.call(|inner| {
+            inner.ride_intent(|host, ports| {
+                let (_snapshot, ticket) = host.next_block_intent(ports)?;
+                Ok(((), ticket))
+            })
+        })?;
+        Ok(dto)
+    }
+
+    pub fn step_scale(&self, delta: i16) -> Result<SessionStateDto, ErrorDto> {
+        let (_, dto) = self.lane.call(move |inner| {
+            inner.ride_intent(move |host, ports| {
+                let (_snapshot, ticket) = host.step_scale_intent(ports, delta)?;
+                Ok(((), ticket))
+            })
+        })?;
+        Ok(dto)
+    }
+
+    pub fn reopen_notice(&self, notice_id: &str) -> Result<SessionStateDto, ErrorDto> {
+        let notice_id = notice_id.to_owned();
+        self.lane.call(move |inner| inner.reopen_notice(&notice_id))
+    }
+
+    pub fn notice_action(
+        &self,
+        notice_id: &str,
+        action: &str,
+    ) -> Result<SessionStateDto, ErrorDto> {
+        let requested = match action {
+            "pause" => NoticeAction::Pause,
+            "sim" => NoticeAction::Sim,
+            other => {
+                return Err(message_error(format!(
+                    "notice action must be \"pause\" or \"sim\", got \"{other}\""
+                )));
             }
         };
-        drop(source);
-        if let Some(dto) = snapshot {
-            *published.lock().unwrap_or_else(poisoned) = dto;
+        if requested == NoticeAction::Sim && !self.lane.call(|inner| inner.supports_sim()) {
+            return Err(message_error(sb_app::SIM_UNSUPPORTED_REASON));
         }
-        if !keep_going {
-            break;
+        let notice_id = notice_id.to_owned();
+        let prep = self.lane.call(move |inner| {
+            let ShellInner { runtime, host, .. } = inner;
+            let clock = Arc::clone(&runtime.clock);
+            host.prepare_notice_action(&mut runtime.log, clock.as_ref(), &notice_id, requested)
+                .map_err(|error| to_error(&error))
+        })?;
+        let outcome = match prep.write {
+            sb_app::NoticeWrite::None => None,
+            sb_app::NoticeWrite::Release => Some(sb_app::NoticeOutcome::Release(
+                self.io.access.with(|trainer| trainer.release()),
+            )),
+            sb_app::NoticeWrite::Target(ticket) => Some(sb_app::NoticeOutcome::Target(
+                self.io
+                    .access
+                    .with(|trainer| trainer.set_target(ticket.target)),
+            )),
+        };
+        self.lane.call(move |inner| {
+            let dto = {
+                let ShellInner { runtime, host, .. } = inner;
+                let clock = Arc::clone(&runtime.clock);
+                let snapshot = host
+                    .complete_notice_action(prep, outcome, &mut runtime.log, clock.as_ref())
+                    .map_err(|error| to_error(&error))?;
+                session_state(&snapshot)
+            };
+            Ok(inner.publish(dto))
+        })
+    }
+
+    pub fn finish_ride(&self) -> Result<SummaryDto, ErrorDto> {
+        let summary = self.lane.call(|inner| inner.finish_ride())?;
+        self.tick.signal_stop();
+        Ok(summary)
+    }
+
+    pub fn set_control_mode(&self, mode: &str) -> Result<SessionStateDto, ErrorDto> {
+        let requested = ControlMode::parse(mode).ok_or_else(|| {
+            message_error(format!(
+                "control mode must be \"erg\" or \"sim\", got \"{mode}\""
+            ))
+        })?;
+        if requested == ControlMode::Sim && !self.lane.call(|inner| inner.supports_sim()) {
+            return Err(message_error(sb_app::SIM_UNSUPPORTED_REASON));
         }
+        let prep = self.lane.call(move |inner| {
+            let ShellInner { runtime, host, .. } = inner;
+            let clock = Arc::clone(&runtime.clock);
+            host.prepare_control_mode(requested, clock.as_ref())
+                .map_err(|error| to_error(&error))
+        })?;
+        let outcome = match prep.write {
+            Some(sb_app::ModeWrite::Release) => Some(sb_app::ModeOutcome::Release(
+                self.io.access.with(|trainer| trainer.release()),
+            )),
+            Some(sb_app::ModeWrite::EnterErg { ticket, .. }) => {
+                Some(sb_app::ModeOutcome::EnterErg(
+                    self.io
+                        .access
+                        .with(|trainer| trainer.set_target(ticket.target)),
+                ))
+            }
+            None => None,
+        };
+        self.lane.call(move |inner| {
+            let dto = {
+                let ShellInner { runtime, host, .. } = inner;
+                let clock = Arc::clone(&runtime.clock);
+                let snapshot = host
+                    .complete_control_mode(prep, outcome, &mut runtime.log, clock.as_ref())
+                    .map_err(|error| to_error(&error))?;
+                session_state(&snapshot)
+            };
+            Ok(inner.publish(dto))
+        })
+    }
+
+    pub fn set_ftp(&self, ftp_w: u16) -> Result<SessionStateDto, ErrorDto> {
+        self.lane.call(move |inner| inner.set_ftp(ftp_w))
+    }
+
+    pub fn save_settings(&self, patch: &SaveSettingsDto) -> Result<PreRideDto, ErrorDto> {
+        let patch = patch.clone();
+        self.lane.call(move |inner| inner.save_settings(&patch))
+    }
+
+    pub fn athlete_settings(&self) -> Result<AthleteSettingsDto, ErrorDto> {
+        self.lane.call(|inner| inner.athlete_settings())
+    }
+
+    pub fn save_max_hr(&self, request: &SaveMaxHrDto) -> Result<AthleteSettingsDto, ErrorDto> {
+        let request = request.clone();
+        self.lane.call(move |inner| inner.save_max_hr(&request))
+    }
+
+    pub fn estimate_max_hr(
+        &self,
+        request: &EstimateMaxHrDto,
+    ) -> Result<AthleteSettingsDto, ErrorDto> {
+        let request = request.clone();
+        self.lane.call(move |inner| inner.estimate_max_hr(&request))
+    }
+
+    pub fn save_athlete_name(
+        &self,
+        request: &SaveAthleteNameDto,
+    ) -> Result<AthleteSettingsDto, ErrorDto> {
+        let request = request.clone();
+        self.lane
+            .call(move |inner| inner.save_athlete_name(&request))
+    }
+
+    pub fn source_priority(&self) -> SourcePriority {
+        self.lane.call(|inner| inner.source_priority())
+    }
+
+    pub fn set_source_priority(
+        &self,
+        metric: &str,
+        order: &[String],
+    ) -> Result<SessionStateDto, ErrorDto> {
+        let metric = metric.to_owned();
+        let order = order.to_vec();
+        self.lane
+            .call(move |inner| inner.set_source_priority(&metric, &order))
+    }
+
+    pub fn set_device_role(
+        &self,
+        device_id: &str,
+        role: &str,
+    ) -> Result<Vec<DeviceLineDto>, ErrorDto> {
+        let device_id = device_id.to_owned();
+        let role = role.to_owned();
+        self.lane
+            .call(move |inner| inner.set_device_role(&device_id, &role))
     }
 }
 

@@ -55,6 +55,44 @@ impl SessionHost {
     where
         S: SettingsPort + RememberedDevicesPort + RideLogPort,
     {
+        let connected = self.prepare_forget_device(store, device_id)?;
+        if connected {
+            trainer.disconnect()?;
+        }
+        self.complete_forget_device(store, clock, device_id)
+    }
+
+    /// The decision half of `forget_device` (review #280, A5): validates the
+    /// id and answers whether the device holds a live link that the command
+    /// thread must disconnect before the bookkeeping changes.
+    pub fn prepare_forget_device<S>(
+        &mut self,
+        store: &mut S,
+        device_id: &DeviceId,
+    ) -> Result<bool, AppError>
+    where
+        S: RememberedDevicesPort,
+    {
+        let entry = self.devices().get(device_id).cloned();
+        let remembered = store.load_remembered_devices()?;
+        if entry.is_none() && !remembered.iter().any(|row| &row.id == device_id) {
+            return Err(AppError::UnknownDevice(device_id.clone()));
+        }
+        Ok(entry.as_ref().is_some_and(DeviceEntry::connected))
+    }
+
+    /// The commit half of `forget_device` (review #280, A5): the registry,
+    /// settings, remembered store and connection log bookkeeping after the
+    /// optional disconnect.
+    pub fn complete_forget_device<S>(
+        &mut self,
+        store: &mut S,
+        clock: &dyn ClockPort,
+        device_id: &DeviceId,
+    ) -> Result<Option<DeviceEntry>, AppError>
+    where
+        S: SettingsPort + RememberedDevicesPort + RideLogPort,
+    {
         let entry = self.devices().get(device_id).cloned();
         let remembered = store.load_remembered_devices()?;
         if entry.is_none() && !remembered.iter().any(|row| &row.id == device_id) {
@@ -62,13 +100,6 @@ impl SessionHost {
         }
         let before = self.resolved_sources();
         let at_epoch_ms = clock.epoch_millis() as i64;
-
-        // A connected device is disconnected through the port before any
-        // bookkeeping changes; a refused disconnect leaves everything as it
-        // was.
-        if entry.as_ref().is_some_and(DeviceEntry::connected) {
-            trainer.disconnect()?;
-        }
 
         let removed = match entry {
             Some(_) => {

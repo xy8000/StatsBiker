@@ -283,7 +283,10 @@ fn the_shell_snapshot_shows_reconnecting_then_ready_after_the_target_is_reapplie
     assert!(ready.devices[0].ready);
     assert_eq!(ready.ride_id.as_deref(), Some(ride_id.as_str()));
     assert_eq!(ready.written_target_w, Some(target));
-    assert_eq!(ready.samples, 1, "the reconnect tick delivers a sample");
+    // #280 E2: the reconnect runs on the device lane and completes after the
+    // tick's pump, so the next pump delivers the sample without a second gap.
+    assert_eq!(shell.pump(1).expect("the post-reconnect sample appends"), 1);
+    assert_eq!(shell.session_state().samples, 1);
     let attempts = shell.reconnect_attempts();
     assert_eq!(attempts.len(), 2);
     assert_eq!(attempts[1].attempt, 2);

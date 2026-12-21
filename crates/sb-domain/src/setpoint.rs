@@ -187,10 +187,24 @@ impl SetpointMachine {
     /// or a successful retry resets it).
     pub fn record_attempt(&mut self, at: Millis, target: Watt, outcome: AttemptOutcome) {
         let write = self.writes.max(1);
+        self.record_attempt_numbered(at, target, write, outcome);
+    }
+
+    /// Record one write attempt with the ladder number it was issued under.
+    /// The two-phase write of the shell completes after the port call, when a
+    /// newer target may already have reset `writes`; the ticket carries the
+    /// number of the attempt that was actually made.
+    pub fn record_attempt_numbered(
+        &mut self,
+        at: Millis,
+        target: Watt,
+        write: u8,
+        outcome: AttemptOutcome,
+    ) {
         self.attempts.push(SetpointAttempt {
             at,
             target,
-            write,
+            write: write.max(1),
             outcome,
         });
     }

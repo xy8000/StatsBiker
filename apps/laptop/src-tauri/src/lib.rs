@@ -14,6 +14,7 @@
 #![forbid(unsafe_code)]
 
 pub mod clock;
+pub mod io;
 pub mod service;
 pub mod wire;
 

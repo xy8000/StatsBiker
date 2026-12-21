@@ -98,6 +98,9 @@ fn the_stored_connection_log_exports_as_json_and_text_with_set_parity() {
     assert_eq!(shell.pump(1).expect("second sample appends"), 1);
     shell.pause().expect("pause writes the 20 % hold");
     shell.resume().expect("resume writes the full target");
+    // #280 C2: both setpoint writes settle on the setpoint lane; wait for
+    // them before the in-memory log is compared with the stored record.
+    assert_eq!(shell.pump(0).expect("the setpoint writes settle"), 0);
 
     let in_memory = shell.connection_log();
     assert!(

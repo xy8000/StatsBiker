@@ -482,6 +482,21 @@ export function createFixtureTransport(name: string): Transport {
   // remembered so the next poll agrees with the answer; SIM → ERG is refused
   // with DEV-05 (no control channel, nothing to enforce).
   let noDeviceMode: GoControlMode = "erg";
+  // The scale (review 280, e2e): the harness remembers the ride's scale so
+  // five fast `step_scale` taps end at 95 % in the built bundle (the core's
+  // 50…200 % bounds mirrored for the harness only, DOM tests carry the exact
+  // assertion).
+  let scalePercent = (table.session_state as SessionStateDto).scalePercent;
+  const scaleSnapshot = (dto: unknown, delta?: number): SessionStateDto => {
+    const snapshot = structuredClone(dto) as SessionStateDto;
+    if (delta !== undefined) {
+      scalePercent = Math.min(200, Math.max(50, scalePercent + delta));
+    }
+    snapshot.scalePercent = scalePercent;
+    snapshot.canScaleDown = snapshot.paused !== true && scalePercent > 50;
+    snapshot.canScaleUp = snapshot.paused !== true && scalePercent < 200;
+    return snapshot;
+  };
   // The `pair-scanning` set's open scan (ISSUE-235): `stop_scan` answers the
   // pending `scan_devices` with what it saw so far, the way the core's
   // stopped scan answers its partial list.
@@ -558,6 +573,14 @@ export function createFixtureTransport(name: string): Transport {
       if (asked === "erg") return Promise.reject({ ...NO_DEVICE_MODE_ERROR });
       noDeviceMode = "sim";
       return Promise.resolve(withControlMode(table.session_state, noDeviceMode));
+    }
+    if (command === "step_scale") {
+      const delta =
+        typeof args?.delta === "number" && Number.isFinite(args.delta) ? args.delta : 0;
+      return Promise.resolve(scaleSnapshot(table.step_scale, delta));
+    }
+    if (command === "session_state") {
+      return Promise.resolve(scaleSnapshot(table.session_state));
     }
     if (
       command === "athlete_settings" ||
