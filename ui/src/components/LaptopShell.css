@@ -73,30 +73,26 @@
   overflow-block: auto;
 }
 
-/* The one wide footer action bar (ISSUE-249, operator decision): every wide
- * screen's single primary action sits here instead of a body row — at the
- * right edge of the 1152 content column, 40 px high (laptop-screens.md
- * "Bottom rule": content footers 40 high, ending 48 px above the window
- * bottom, the same y 812 … 852 baseline as L04's actions and the L02 footer).
- * The contract button is the same ButtonPrimary the screens use; the 16 px
- * analysis box is stretched to the NFR-63 44 px target floor. A 1 px
- * border.subtle rule separates the action bar from the scroll area above
- * (the ScreenHeader rule at the other edge of the column). [hidden] hides
- * the whole bar for routes without a primary action. */
+/* The one wide footer action bar (ISSUE-249, ISSUE-258): every wide screen's
+ * single primary action sits here instead of a body row. Since ISSUE-258 the
+ * footer is the same bar as the L03 Ride bottom bar — the shared
+ * `.sb-wide-action-bar` rule set (`ui/src/lib/wideActionBar.css`) carries the
+ * surface fill, the 1 px border.subtle top rule and the 12 / 32 padding;
+ * this rule adds only the footer's own layout: full width of the main column
+ * (rail edge to window edge, the main column has no inset since ISSUE-262),
+ * pinned to the window bottom edge, one 200 x 44 contract primary at the
+ * right end (32 px inset from the bar padding). The phone composer is the
+ * contract BottomBarTwoAction, the phone footer the contract bar — this is
+ * the one wide footer style. [hidden] hides the whole bar for routes without
+ * a primary action. */
 .sb-laptop-shell__footer {
-  display: flex;
   flex: 0 0 auto;
-  align-items: center;
   justify-content: flex-end;
-  gap: var(--space-4);
   box-sizing: border-box;
   inline-size: 100%;
-  max-inline-size: 1152px;
-  min-inline-size: 0;
-  min-block-size: 40px;
-  margin-inline: auto;
-  margin-block-end: var(--space-7);
-  border-block-start: 1px solid var(--color-border-subtle);
+  min-block-size: 0;
+  margin-block-start: auto;
+  margin-block-end: 0;
 }
 
 .sb-laptop-shell__footer > sb-button-primary {

@@ -58,6 +58,7 @@
 // this stylesheet; the breakpoints live only in theme/base.css.
 
 import "./LaptopShell.css";
+import "../lib/wideActionBar.css";
 import "./ButtonPrimary";
 import "./NavRail";
 import "./ScreenHeader";
@@ -375,7 +376,7 @@ export class LaptopShell extends SbElement {
     content.className = "sb-laptop-shell__content";
 
     const footer = document.createElement("div");
-    footer.className = "sb-laptop-shell__footer";
+    footer.className = "sb-laptop-shell__footer sb-wide-action-bar";
     footer.hidden = true;
     const footerPrimary = document.createElement("sb-button-primary") as ButtonPrimary;
     footerPrimary.classList.add("sb-laptop-shell__footer-primary");

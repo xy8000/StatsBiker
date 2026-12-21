@@ -177,6 +177,7 @@
 //     `targetW` so the readout never blanks.
 
 import "./Workout.css";
+import "../lib/wideActionBar.css";
 import { BottomBarTwoAction } from "../components/BottomBarTwoAction";
 import { ButtonPrimary } from "../components/ButtonPrimary";
 import { ButtonSecondary } from "../components/ButtonSecondary";
@@ -1769,7 +1770,7 @@ export class ScreenWorkout extends SbElement {
     overview.classList.add("sb-screen-workout__wide-overview");
 
     const bar = document.createElement("div");
-    bar.className = "sb-screen-workout__wide-bar";
+    bar.className = "sb-screen-workout__wide-bar sb-wide-action-bar";
 
     // The reserved notice rail's content (§9.6, NTC-04): one Notice row, the
     // `N open` queue count and the two fixed action slots Pause then Sim.

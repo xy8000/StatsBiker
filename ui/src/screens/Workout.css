@@ -429,18 +429,13 @@
 /* The bottom bar (the footer): the two-slot Next | Pause bar fills the strip;
  * the ScaleStepper and the one ERG|SIM switch sit at its right end, scale
  * control beside the mode switch (operator report 2026-12-20: the scale
- * control moved out of the topbar into the footer). The stepper is the
+ * control moved out of the topbar into the footer). The box rule set is the
+ * shared `.sb-wide-action-bar` (ISSUE-258: the same bar as the LaptopShell
+ * footer) — this rule adds only the ride's own layout. The stepper is the
  * contract 190 × 56 box; the bar grows to hold its SCALE label — the chart
  * column gives up the height (it is the flexible middle of the screen). */
 .sb-screen-workout__wide-bar {
-  display: flex;
   flex: 0 0 auto;
-  align-items: center;
-  gap: var(--space-4);
-  padding: var(--space-3) var(--space-6);
-  background-color: var(--color-bg-surface);
-  border-block-start: 1px solid var(--color-border-subtle);
-  min-inline-size: 0;
 }
 
 .sb-screen-workout__wide-bar .sb-screen-workout__actions {
