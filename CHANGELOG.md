@@ -8,6 +8,13 @@ footer also name.
 
 <!-- Entries are prepended below this line by the release workflow. -->
 
+## v0.1.11 — 2026-12-21
+
+### Fixes
+
+- **ui**: ISSUE-249 wide footer action bar, no ⋯, per-source scan status (`0358d27`)
+- **ble**: live watts are the newest sample, no sample backlog (#250) (`d36e2a7`)
+- **ble**: scan_devices async, shell lock dropped over the scan window (#247) (`c5ff141`)
 ## v0.1.10 — 2026-12-21
 
 ### Features
