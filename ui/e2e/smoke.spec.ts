@@ -94,11 +94,14 @@ const ROUTES: readonly RouteCase[] = [
     header: "sb-screen-header-phone h1",
     title: "Add device"
   },
+  // ISSUE-234: `devices` is the wide L08 screen; below 1200 px the shell
+  // mounts the compact Pair surface for that route (the placeholder is gone).
   {
     route: "devices",
-    screen: "sb-screen-devices",
+    screen: "sb-screen-pair",
+    wideScreen: "sb-screen-devices",
     header: "sb-screen-header-phone h1",
-    title: "Devices"
+    title: "Add device"
   }
 ];
 

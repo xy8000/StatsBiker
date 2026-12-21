@@ -93,11 +93,16 @@ describe("LaptopShell structure", () => {
       nav.querySelector(".sb-nav-rail__button[data-item='workouts']")?.getAttribute("data-active")
     ).toBe("true");
 
-    el.devices = ["Trainer · Tacx"];
+    el.devices = [{ label: "Trainer · Tacx · Ready", tone: "success" }];
     await flush();
     expect([...nav.querySelectorAll(".sb-nav-rail__device-label")].map((row) => row.textContent)).toEqual([
-      "Trainer · Tacx"
+      "Trainer · Tacx · Ready"
     ]);
+    expect(
+      [...nav.querySelectorAll(".sb-nav-rail__device")].map((row) =>
+        row.getAttribute("data-tone")
+      )
+    ).toEqual(["success"]);
     // No athlete name set: the rail foot has no name line.
     expect(nav.querySelector(".sb-nav-rail__athlete")).toBeNull();
 
@@ -202,15 +207,21 @@ describe("LaptopShell structure", () => {
     expect(el.actionName).toBe("quit");
     await flush();
 
-    el.devices = ["Trainer · Tacx"];
-    expect(el.devices).toEqual(["Trainer · Tacx"]);
+    el.devices = [{ label: "Trainer · Tacx · Ready", tone: "success" }];
+    expect(el.devices).toEqual([{ label: "Trainer · Tacx · Ready", tone: "success" }]);
     await flush();
     // A fresh array with the same contents keeps the rail untouched.
-    el.devices = ["Trainer · Tacx"];
+    el.devices = [{ label: "Trainer · Tacx · Ready", tone: "success" }];
     await flush();
     expect([...el.querySelectorAll(".sb-nav-rail__device-label")].map((n) => n.textContent)).toEqual([
-      "Trainer · Tacx"
+      "Trainer · Tacx · Ready"
     ]);
+    // Same label with another tone replaces the row's tone.
+    el.devices = [{ label: "Trainer · Tacx · Ready", tone: "warning" }];
+    await flush();
+    expect(
+      [...el.querySelectorAll(".sb-nav-rail__device")].map((n) => n.getAttribute("data-tone"))
+    ).toEqual(["warning"]);
     el.devices = null;
     expect(el.devices).toBeNull();
     // A second null is the identity no-op.

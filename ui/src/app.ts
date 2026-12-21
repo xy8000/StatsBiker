@@ -31,12 +31,14 @@
 import "./app.css";
 import { EmptyState } from "./components/EmptyState";
 import { LaptopShell } from "./components/LaptopShell";
-import { NAV_RAIL_ACTION } from "./components/NavRail";
+import { NAV_RAIL_ACTION, type NavRailDeviceRow } from "./components/NavRail";
 import { t, type StringKey } from "./copy/strings";
+import { railDeviceRows } from "./lib/deviceRail";
 import { createFixtureTransport } from "./fixtures/transport";
 import {
   athleteSettings,
   capabilities,
+  devicesState,
   finishRide,
   go,
   nextBlock,
@@ -325,6 +327,12 @@ export class SbAppShell extends SbElement {
   // at boot from `athlete_settings` and updated when the Settings screen
   // reports a save; the wide navigation rail shows it only while non-empty.
   #athleteName = "";
+  // The rail foot's device rows (ISSUE-234): read from `devices_state()` when
+  // a wide route is entered or the layout switches to wide (no polling at
+  // rest) and refreshed in place on a `devicesChanged` action. Always a real
+  // value — `[]` when nothing is live or the read fails (never the samples).
+  #railDevices: NavRailDeviceRow[] = [];
+  #railToken = 0;
 
   #connected = false;
   #fixtureInstalled = false;
@@ -464,6 +472,8 @@ export class SbAppShell extends SbElement {
     this.#error = null;
     this.#booted = false;
     this.#athleteName = "";
+    this.#railDevices = [];
+    this.#railToken += 1;
     this.#pendingMode = null;
 
     if (!isRoute(this.#route)) {
@@ -622,6 +632,7 @@ export class SbAppShell extends SbElement {
         activeNav: WIDE_NAV_BY_ROUTE[route] ?? WIDE_NAV_ITEM,
         back: WIDE_BACK_ROUTES.includes(route) || (route === "summary" && openedRide),
         athlete: this.#athleteName,
+        devices: this.#railDevices,
         linkLabel: this.#wideLinkLabel,
         linkName: this.#wideLinkName || undefined,
         actionLabel: this.#wideActionLabel,
@@ -678,8 +689,15 @@ export class SbAppShell extends SbElement {
     }
 
     // The laptop has no Home: its entry is L01 Workouts, the choose screen's
-    // wide block (Q15 = a).
-    const module = wide && route === "home" ? SCREENS.choose : SCREENS[route];
+    // wide block (Q15 = a). Below the wide breakpoint the `devices` route
+    // mounts the compact Pair surface — the same screen Settings routes to on
+    // compact (ISSUE-234; there is no compact Devices design).
+    const module =
+      wide && route === "home"
+        ? SCREENS.choose
+        : !wide && route === "devices"
+          ? SCREENS.pair
+          : SCREENS[route];
     // The pair surface's origin (UI-33): the shell remembers where `pair` was
     // entered from, and the screen returns there after a successful pair when
     // it came from the pre-ride check (the §8.6 3 + 1 entry).
@@ -712,7 +730,28 @@ export class SbAppShell extends SbElement {
     this.#mounted = route;
     this.#mountedWide = wide;
     this.#mountedScreen = module;
+    // Entering (or changing) a wide route re-reads the rail foot's device
+    // rows once; there is no polling at rest (ISSUE-234).
+    if (wide) this.refreshRailDevices();
     this.#syncPoll();
+  }
+
+  /**
+   * Read `devices_state()` once for the rail foot (ISSUE-234). A failed read
+   * leaves the rail without device rows — never the shell error state and
+   * never the component's samples.
+   */
+  private refreshRailDevices(): void {
+    const token = ++this.#railToken;
+    const apply = (rows: NavRailDeviceRow[]): void => {
+      if (token !== this.#railToken || !this.#connected) return;
+      this.#railDevices = rows;
+      this.#laptopShell?.applyProps({ devices: this.#railDevices });
+    };
+    devicesState().then(
+      (dto) => apply(railDeviceRows(dto)),
+      () => apply([])
+    );
   }
 
   #unmountScreen(): void {
@@ -1168,6 +1207,14 @@ export class SbAppShell extends SbElement {
     if (name === Settings.SETTINGS_ACTIONS.athleteNameChanged) {
       this.#athleteName = typeof athleteName === "string" ? athleteName : "";
       this.#laptopShell?.applyProps({ athlete: this.#athleteName });
+      return;
+    }
+
+    // A device command succeeded (pair / change role / source priority /
+    // forget — ISSUE-234): one `devices_state()` re-read refreshes the rail
+    // foot in place. The screens keep their own re-read for their surface.
+    if (name === Pair.DEVICES_CHANGED_ACTION) {
+      this.refreshRailDevices();
       return;
     }
 

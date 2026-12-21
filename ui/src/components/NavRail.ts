@@ -23,9 +23,16 @@
 //              query, expressed as the `.sb-nav-rail-collapsed` class — never
 //              from a JS width read. Labels, caption and device rows are
 //              hidden; every item keeps its aria-label.
-//   devices    the rail-foot device lines (default the master's three samples:
-//              `Trainer · Kickr`, `Power · Assioma`, `Heart rate · HRM`, type
-//              first then the product — style-guide §19).
+//   devices    the rail-foot device rows (`{ label, tone }`; default the
+//              master's three samples `Trainer · Kickr`, `Power · Assioma`,
+//              `Heart rate · HRM` in the master's success tone). The app
+//              always passes the real rows of `devices_state()` (ISSUE-234:
+//              `<kind> · <name> · <state>`, only `ready` / `degraded`
+//              devices, `[]` when none is live) — an empty list hides the
+//              whole strip (caption and rows), never a sample or a
+//              placeholder. The tone drives the dot colour as `data-tone`
+//              (`success` | `warning` | `danger`), the word beside it stays
+//              the status word (§20 rule 3: colour never alone).
 //   athlete    the athlete's own display name (operator request 2026-12-20):
 //              the rail-foot line under a 1 px divider, shown only while
 //              non-empty — there is no placeholder default. `""` (the
@@ -69,13 +76,29 @@ const ITEM_KEYS: Readonly<
   }
 };
 
-/** The master's three sample device lines (type first, then the product). */
-export function defaultNavDevices(): string[] {
+/** The semantic tone of one rail-foot device row (its dot colour). */
+export type NavRailDeviceTone = "success" | "warning" | "danger";
+
+/** One rail-foot device row: the whole line as text plus its tone. */
+export type NavRailDeviceRow = {
+  readonly label: string;
+  readonly tone: NavRailDeviceTone;
+};
+
+/** The master's three sample device rows (component fallback; the app passes `devices_state()`). */
+export function defaultNavDevices(): NavRailDeviceRow[] {
   return [
-    t("components.navRail.devices.trainer"),
-    t("components.navRail.devices.power"),
-    t("components.navRail.devices.heartRate")
+    { label: t("components.navRail.devices.trainer"), tone: "success" },
+    { label: t("components.navRail.devices.power"), tone: "success" },
+    { label: t("components.navRail.devices.heartRate"), tone: "success" }
   ];
+}
+
+/** Normalise one device row: unknown tones fall back to the master's success. */
+function normaliseDeviceRow(row: NavRailDeviceRow): NavRailDeviceRow {
+  const tone: NavRailDeviceTone =
+    row.tone === "warning" || row.tone === "danger" ? row.tone : "success";
+  return { label: String(row.label), tone };
 }
 
 interface NavItemParts {
@@ -103,7 +126,7 @@ export class NavRail extends SbElement {
 
   #active = "history";
   #collapsed = false;
-  #devices: string[] = defaultNavDevices();
+  #devices: NavRailDeviceRow[] = defaultNavDevices();
   #athlete = "";
   #parts: NavRailParts | null = null;
 
@@ -131,13 +154,19 @@ export class NavRail extends SbElement {
     this.requestRender();
   }
 
-  get devices(): readonly string[] {
+  get devices(): readonly NavRailDeviceRow[] {
     return this.#devices;
   }
 
-  set devices(value: readonly string[]) {
-    const next = Array.isArray(value) ? value.map((line) => String(line)) : [];
-    if (next.length === this.#devices.length && next.every((line, i) => line === this.#devices[i])) {
+  set devices(value: readonly NavRailDeviceRow[]) {
+    const next = Array.isArray(value) ? value.map(normaliseDeviceRow) : [];
+    if (
+      next.length === this.#devices.length &&
+      next.every(
+        (row, i) =>
+          row.label === this.#devices[i]?.label && row.tone === this.#devices[i]?.tone
+      )
+    ) {
       return;
     }
     this.#devices = next;
@@ -180,31 +209,42 @@ export class NavRail extends SbElement {
       else entry.button.removeAttribute("aria-current");
     }
 
+    // A strip with no row is not rendered at all (ISSUE-234): no caption
+    // above an empty list and never a sample row — the app passes the real
+    // `devices_state()` rows (`[]` when nothing is live).
+    const showStrip = this.#devices.length > 0;
     parts.caption.textContent = t("components.navRail.caption");
-    parts.caption.hidden = collapsed;
-    parts.devices.hidden = collapsed;
+    parts.caption.hidden = collapsed || !showStrip;
+    parts.devices.hidden = collapsed || !showStrip;
     parts.devices.replaceChildren(
-      ...this.#devices.map((line) => {
+      ...this.#devices.map((entry) => {
         const row = document.createElement("li");
         row.className = "sb-nav-rail__device";
+        row.setAttribute("data-tone", entry.tone);
         const dot = document.createElement("span");
         dot.className = "sb-nav-rail__dot";
         dot.setAttribute("aria-hidden", "true");
         const text = document.createElement("span");
         text.className = "sb-nav-rail__device-label";
-        text.textContent = line;
+        text.textContent = entry.label;
         row.append(dot, text);
         return row;
       })
     );
     // The athlete line (operator request 2026-12-20) is attached only while a
     // name is set and the rail is expanded — an empty name leaves the foot
-    // caption + device rows only, with no divider and no placeholder.
+    // caption + device rows only, with no divider and no placeholder. The
+    // divider separates strip and name, so it is attached only when both are.
     const showAthlete = !collapsed && this.#athlete.trim() !== "";
     if (showAthlete) {
       parts.athlete.textContent = this.#athlete;
-      if (parts.divider.parentElement !== parts.foot) {
-        parts.foot.append(parts.divider, parts.athlete);
+      if (showStrip) {
+        if (parts.divider.parentElement !== parts.foot) {
+          parts.foot.append(parts.divider, parts.athlete);
+        }
+      } else {
+        parts.divider.remove();
+        if (parts.athlete.parentElement !== parts.foot) parts.foot.append(parts.athlete);
       }
     } else {
       parts.divider.remove();

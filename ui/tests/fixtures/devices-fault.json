@@ -50,7 +50,7 @@
         "id": "ble:22:33:44:55:66:77",
         "name": "Garmin HRM",
         "role": "heartRate",
-        "state": "idle",
+        "state": "lost",
         "control": false,
         "simulation": false,
         "resistance": false,

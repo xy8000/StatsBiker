@@ -18,9 +18,11 @@
 //     is assembled from `devices` and `resolved`;
 //   - the five-column table `Category · Device · Connection · Signal ·
 //     Priority` renders one row per `DevicesDto.devices`: the category from
-//     `kind`, name + role word (the read-only row carries
-//     `Read-only · FTMS without Control Point`), the DEV-05 state word with
-//     its tone dot (`ready` success, `lost`/`closed` danger, else warning) and
+//     `kind`, name + a meta line only when it adds information (the
+//     read-only label on a read-only trainer, else the role word only when it
+//     differs from the kind word — ISSUE-234), the DEV-05 state word with its
+//     tone dot (`ready` success, `closed` danger, else warning — a
+//     remembered, switched-off device reads `Not connected` in warning) and
 //     `ERG disabled` on a read-only row, the signal word with three bars
 //     (good 3, fair 2, poor 1, unknown 0 — never a number) and the priority
 //     cell (`CONTROL`, `READ-ONLY`, `PRIORITY n`, `—`);
@@ -46,10 +48,17 @@
 //   - no devices is the contract EmptyState; a failed read is the EmptyState
 //     with the reason and `Retry`.
 //
-// Compact/medium: S1 of the plan — the frozen record has no compact Devices
-// surface, so the route stays the UI-32 placeholder (contract
-// ScreenHeaderPhone `Devices`, back, empty body) and reads nothing. The wide
-// screen calls `setHeader` (the LaptopShell owns the header and the rail).
+// Every successful device command (`set_device_role`, `set_source_priority`,
+// `forget_device`) re-reads `devices_state()` for this surface and emits one
+// bubbling `sb-action { name: "devicesChanged" }` so the shell refreshes the
+// rail foot in place (ISSUE-234).
+//
+// Compact/medium: `devices` is a wide-only route (no compact design exists;
+// the compact entry is `pair`). The shell mounts the compact Pair surface for
+// the `devices` route below 1200 px instead of this screen (ISSUE-234), so
+// this module renders the wide L08 composition only — the placeholder branch
+// and its phone header are gone. The wide screen calls `setHeader` (the
+// LaptopShell owns the header and the rail).
 //
 // Every colour, type step, radius and spacing resolves from the token layer;
 // no colour literal, no new token, no component added under components/.
@@ -61,7 +70,6 @@ import { DialogDanger } from "../components/DialogDanger";
 import { DialogForm } from "../components/DialogForm";
 import { DialogShell } from "../components/DialogShell";
 import { EmptyState } from "../components/EmptyState";
-import { ScreenHeaderPhone } from "../components/ScreenHeaderPhone";
 import { SectionLabel } from "../components/SectionLabel";
 import { t, type StringKey } from "../copy/strings";
 import {
@@ -76,7 +84,7 @@ import {
   type MetricPriorityDto
 } from "../ipc";
 import { SbElement } from "../lib/element";
-import { deviceKindLabel } from "./Pair";
+import { DEVICES_CHANGED_ACTION, deviceKindLabel } from "./Pair";
 import { deviceStateLabel, deviceTone } from "./PreRideCheck";
 import type { ScreenContext } from "./screen";
 
@@ -169,6 +177,30 @@ export function signalBarsLit(word: string): number {
 /** True when the line carries the DEV-01 labelled read-only reason. */
 export function isReadOnly(line: DeviceLineDto): boolean {
   return line.readOnlyReason !== null;
+}
+
+/**
+ * The second line of a table row's Device cell (ISSUE-234): the read-only
+ * label on a read-only trainer; otherwise the role word only when it differs
+ * from the category's kind word — a row must not say `Power` twice
+ * (`Power / Assioma Duo`, not `Power / Assioma Duo / Power`). Empty means no
+ * meta line at all.
+ */
+export function deviceMetaText(row: DeviceRowDto): string {
+  if (isReadOnly(row.line)) return t("screens.devices.readOnly");
+  const role = roleLabel(row.line.role);
+  return role === deviceKindLabel(row.kind) ? "" : role;
+}
+
+/**
+ * The detail panel's meta line: `kind · role`, or just the kind word when the
+ * role word already says the same thing (the same rule as the table row).
+ */
+export function devicePanelMetaText(row: DeviceRowDto): string {
+  const kind = deviceKindLabel(row.kind);
+  const role = roleLabel(row.line.role);
+  if (role === kind) return kind;
+  return `${kind}${t("screens.devices.panel.joinDot")}${role}`;
 }
 
 /** Six characteristic verdicts (`present` / `missing`) from the DTO words. */
@@ -279,7 +311,6 @@ export function priorityOrderText(ids: readonly string[], devices: readonly Devi
 }
 
 interface DevicesParts {
-  readonly header: ScreenHeaderPhone;
   readonly body: HTMLDivElement;
   readonly toolbar: HTMLDivElement;
   readonly add: ButtonPrimary;
@@ -309,10 +340,6 @@ function createCell(column: ColumnKey, text = ""): HTMLDivElement {
 }
 
 export class ScreenDevices extends SbElement {
-  static observedAttributes = ["wide"];
-  static override booleanAttributes = ["wide"];
-
-  #wide = false;
   #arrangement = "";
   #parts: DevicesParts | null = null;
   #dto: DevicesDto | null = null;
@@ -351,19 +378,6 @@ export class ScreenDevices extends SbElement {
 
   disconnectedCallback(): void {
     document.removeEventListener("keydown", this.onKeydown);
-  }
-
-  /** True when the screen draws its wide composition (the LaptopShell route). */
-  get wide(): boolean {
-    return this.#wide;
-  }
-
-  set wide(value: boolean) {
-    const next = value === true;
-    if (next === this.#wide) return;
-    this.#wide = next;
-    this.reflectBoolean("wide", next);
-    this.requestRender();
   }
 
   /** The last `devices_state` answer, or null before it arrived. */
@@ -415,22 +429,8 @@ export class ScreenDevices extends SbElement {
 
   protected render(): void {
     this.classList.add("sb-screen-devices");
-    this.setAttribute("data-layout", this.#wide ? "wide" : "compact");
+    this.setAttribute("data-layout", "wide");
     const parts = this.ensureParts();
-    if (!this.#wide) {
-      parts.header.applyProps({ title: t("screens.devices.title"), back: true });
-      // S1: the compact route stays the UI-32 placeholder — the wide body
-      // children stay in the DOM but hidden, so no control shows and nothing
-      // is read.
-      parts.toolbar.hidden = true;
-      parts.regulation.hidden = true;
-      parts.actionError.hidden = true;
-      parts.layout.hidden = true;
-      parts.empty.hidden = true;
-      parts.errorView.hidden = true;
-      this.compose(parts);
-      return;
-    }
     this.setHeader?.(t("screens.devices.title"), "");
     this.renderWide(parts);
     this.compose(parts);
@@ -536,6 +536,7 @@ export class ScreenDevices extends SbElement {
         this.#roleSheetId = null;
         this.#roleDraft = "";
         this.requestRender();
+        this.emit("sb-action", { name: DEVICES_CHANGED_ACTION });
         this.load();
       },
       (error: unknown) => {
@@ -565,6 +566,7 @@ export class ScreenDevices extends SbElement {
         if (generation !== this.#generation || !this.isConnected) return;
         this.#busy = false;
         this.requestRender();
+        this.emit("sb-action", { name: DEVICES_CHANGED_ACTION });
         this.load();
       },
       (error: unknown) => {
@@ -607,6 +609,7 @@ export class ScreenDevices extends SbElement {
         this.#forgetId = null;
         if (this.#selectedId === id) this.#selectedId = null;
         this.requestRender();
+        this.emit("sb-action", { name: DEVICES_CHANGED_ACTION });
         this.load();
       },
       (error: unknown) => {
@@ -707,7 +710,7 @@ export class ScreenDevices extends SbElement {
 
     item.append(
       createCell("category", deviceKindLabel(row.kind)),
-      this.createDeviceCell(row, readOnly),
+      this.createDeviceCell(row),
       this.createConnectionCell(row, readOnly),
       this.createSignalCell(row),
       createCell("priority", priorityCellText(row, dto))
@@ -715,16 +718,23 @@ export class ScreenDevices extends SbElement {
     return item;
   }
 
-  private createDeviceCell(row: DeviceRowDto, readOnly: boolean): HTMLDivElement {
+  private createDeviceCell(row: DeviceRowDto): HTMLDivElement {
     const cell = createCell("device");
     cell.classList.add("sb-screen-devices__device-cell");
     const name = document.createElement("span");
     name.className = "sb-screen-devices__device-name";
     name.textContent = row.line.name;
-    const meta = document.createElement("span");
-    meta.className = "sb-screen-devices__device-meta";
-    meta.textContent = readOnly ? t("screens.devices.readOnly") : roleLabel(row.line.role);
-    cell.append(name, meta);
+    cell.append(name);
+    // The meta line is attached only when it adds information (ISSUE-234):
+    // the read-only label, or the role word when it differs from the kind
+    // word — never a second `Power` under a `Power` category.
+    const metaText = deviceMetaText(row);
+    if (metaText !== "") {
+      const meta = document.createElement("span");
+      meta.className = "sb-screen-devices__device-meta";
+      meta.textContent = metaText;
+      cell.append(meta);
+    }
     return cell;
   }
 
@@ -796,7 +806,7 @@ export class ScreenDevices extends SbElement {
     title.textContent = device.line.name;
     const meta = document.createElement("p");
     meta.className = "sb-screen-devices__panel-meta";
-    meta.textContent = `${deviceKindLabel(device.kind)}${t("screens.devices.panel.joinDot")}${roleLabel(device.line.role)}`;
+    meta.textContent = devicePanelMetaText(device);
     head.append(title, meta);
 
     const characteristicSection = this.createCharacteristicSection(device.line);
@@ -1006,18 +1016,13 @@ export class ScreenDevices extends SbElement {
     });
   }
 
-  /** Attach the compact placeholder or the wide body, plus the open dialogs. */
+  /** Attach the wide body, plus the open dialogs. */
   private compose(parts: DevicesParts): void {
-    const wide = this.#wide;
-    const role = wide && this.#roleSheetId !== null;
-    const forget = wide && this.#forgetId !== null;
-    const arrangement = `${wide ? "wide" : "compact"}:${role ? "r" : ""}${forget ? "f" : ""}`;
+    const role = this.#roleSheetId !== null;
+    const forget = this.#forgetId !== null;
+    const arrangement = `wide:${role ? "r" : ""}${forget ? "f" : ""}`;
     if (arrangement === this.#arrangement) return;
     this.#arrangement = arrangement;
-    if (!wide) {
-      this.replaceChildren(parts.header, parts.body);
-      return;
-    }
     const children: HTMLElement[] = [parts.body];
     if (role) children.push(parts.roleShell);
     if (forget) children.push(parts.forgetShell);
@@ -1026,10 +1031,6 @@ export class ScreenDevices extends SbElement {
 
   private ensureParts(): DevicesParts {
     if (this.#parts !== null) return this.#parts;
-
-    const header = document.createElement("sb-screen-header-phone") as ScreenHeaderPhone;
-    header.classList.add("sb-screen-devices__header");
-    header.applyProps({ title: t("screens.devices.title"), back: true });
 
     const body = document.createElement("div");
     body.className = "sb-screen-devices__body";
@@ -1113,7 +1114,6 @@ export class ScreenDevices extends SbElement {
     forgetShell.cardSlot.append(forgetDialog);
 
     this.#parts = {
-      header,
       body,
       toolbar,
       add,
@@ -1224,16 +1224,15 @@ if (!customElements.get("sb-screen-devices")) {
 
 let active: ScreenDevices | null = null;
 
-/** Render the Devices route into the shell's screen host; wide reads `devices_state()`. */
+/** Render the Devices route into the shell's screen host and read `devices_state()`. */
 export function mount(root: HTMLElement, ctx: ScreenContext): void {
   const screen = document.createElement("sb-screen-devices") as ScreenDevices;
   screen.className = "sb-screen sb-screen-devices";
   screen.setAttribute("data-route", ctx.route);
   screen.setHeader = ctx.setHeader ?? null;
-  screen.wide = ctx.wide === true;
   active = screen;
   root.replaceChildren(screen);
-  if (ctx.wide === true) screen.begin();
+  screen.begin();
 }
 
 /** The Devices surface is fully DTO-driven through its own reads; no poll DTO. */

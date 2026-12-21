@@ -155,14 +155,15 @@ export function deviceStateLabel(state: string): string {
 
 /**
  * The tone of a device line: a ready device is the master's success state, a
- * lost or closed one is danger, any other not-ready state (idle, scanning,
- * connecting, degraded, reconnecting) is the warning mark — the same rule the
- * home status line applies, with the word always travelling beside the colour
- * (style-guide §20 rule 3).
+ * closed one is danger, any other not-ready state (idle, scanning,
+ * connecting, degraded, reconnecting and — at rest — lost, ISSUE-234: a
+ * remembered, switched-off device is `Not connected`, not a fault) is the
+ * warning mark. The word always travels beside the colour (style-guide §20
+ * rule 3).
  */
 export function deviceTone(device: DeviceLineDto): DeviceTone {
   if (device.ready) return "success";
-  if (device.state === "lost" || device.state === "closed") return "danger";
+  if (device.state === "closed") return "danger";
   return "warning";
 }
 

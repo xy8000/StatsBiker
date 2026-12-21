@@ -231,7 +231,8 @@ describe("app shell routes", () => {
       ["rideStart", "sb-screen-ride-start", t("screens.rideStart.title")],
       ["freeRideStart", "sb-screen-free-ride-start", t("screens.freeRideStart.title")],
       ["pair", "sb-screen-pair", t("screens.pair.title")],
-      ["devices", "sb-screen-devices", t("screens.devices.title")]
+      // ISSUE-234: the compact `devices` route mounts the compact Pair surface.
+      ["devices", "sb-screen-pair", t("screens.pair.title")]
     ] as const;
 
     for (const [route, tag, title] of expected) {
@@ -280,7 +281,7 @@ describe("app shell routes", () => {
   it("boots the pair and devices routes on the fixture transport (UI-32)", async () => {
     for (const [route, tag] of [
       ["pair", "sb-screen-pair"],
-      ["devices", "sb-screen-devices"]
+      ["devices", "sb-screen-pair"]
     ] as const) {
       const shell = createShell({ fixture: "default", route });
       await flush();
@@ -706,15 +707,17 @@ describe("app shell routes", () => {
     );
     await flush();
     expect(shell.route).toBe("devices");
-    const screen = shell.querySelector("sb-screen-devices");
+    // ISSUE-234: below the wide breakpoint the devices route mounts the
+    // compact Pair surface (the same screen Settings routes to on compact).
+    const screen = shell.querySelector("sb-screen-pair");
     expect(screen).not.toBeNull();
     expect(screen?.getAttribute("data-route")).toBe("devices");
     expect(screen?.querySelector("sb-screen-header-phone h1")?.textContent).toBe(
-      t("screens.devices.title")
+      t("screens.pair.title")
     );
 
     // The devices route's back edge is home (compact back chevron).
-    click(shell.querySelector("sb-screen-devices sb-screen-header-phone .sb-screen-header-phone__back"));
+    click(shell.querySelector("sb-screen-pair sb-screen-header-phone .sb-screen-header-phone__back"));
     await flush();
     expect(shell.route).toBe("home");
     expect(shell.querySelector("sb-screen-home")).not.toBeNull();
@@ -765,7 +768,7 @@ describe("app shell routes", () => {
     shell.dispatchEvent(new CustomEvent("sb-action", { detail: { name: "back" }, bubbles: true }));
     await flush();
     expect(shell.route).toBe("devices");
-    expect(shell.querySelector("sb-screen-devices")).not.toBeNull();
+    expect(shell.querySelector("sb-screen-pair")?.getAttribute("data-route")).toBe("devices");
 
     // A direct boot into pair has no origin: back falls back to home.
     shell.remove();

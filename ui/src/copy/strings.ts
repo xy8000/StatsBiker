@@ -440,7 +440,10 @@ export const strings = {
         ready: "Ready",
         degraded: "Degraded",
         reconnecting: "Reconnecting",
-        lost: "Lost",
+        // ISSUE-234: at rest a remembered device that did not answer is
+        // `Not connected` (the DTO/log state word stays `lost`; the frozen
+        // in-ride copy `Lost · stopped, retrying` stays in the ride frames).
+        lost: "Not connected",
         closed: "Closed"
       },
       // §8.6 "3 + 1": a missing device is named, never silently dropped. The
@@ -558,7 +561,10 @@ export const strings = {
         ready: "Ready",
         degraded: "Degraded",
         reconnecting: "Reconnecting",
-        lost: "Lost",
+        // ISSUE-234: at rest a remembered device that did not answer is
+        // `Not connected` (the DTO/log state word stays `lost`; the frozen
+        // in-ride copy `Lost · stopped, retrying` stays in the ride frames).
+        lost: "Not connected",
         closed: "Closed"
       },
       missing: {
