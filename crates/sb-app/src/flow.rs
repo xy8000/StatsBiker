@@ -56,8 +56,9 @@ use crate::live::{
 };
 use crate::notices::NoticeView;
 use crate::pairing::{Paired, pair_registered};
+use crate::readings::{DeviceReadings, ReadingCache, TargetMode, TargetReading, device_readings};
 use crate::recovery::{RecoveredRide, recover_unfinished_ride};
-use crate::session::{RideCore, TargetWriteOutcome};
+use crate::session::{DEFAULT_POLL_WAIT, RideCore, TargetWriteOutcome, is_link_error};
 use crate::signals::{RideSignal, SignalTick, SignalTracker};
 
 /// §8.8 rule 5: the refusal of a switch to SIM on a trainer that does not
@@ -873,6 +874,10 @@ pub struct SessionHost {
     /// its state from the domain's single state machine, its role and its
     /// metrics. Empty when no device is connected.
     devices: DeviceRegistry,
+    /// The live readings of the device surface (Issue #238, E2): the newest
+    /// value per (device, metric) with its monotonic stamp, fed by the ride
+    /// pump and the idle read alike.
+    readings: ReadingCache,
     /// The per-ride connection log (DEV-10, ERG-04, BE-20), projected from
     /// the state machines' own event lists; no event is recorded anywhere
     /// else and none is projected twice.
@@ -922,6 +927,11 @@ enum ControlWrites {
     ReadOnly(&'static str),
 }
 
+/// How many samples one idle read drains before the guard trips
+/// (Issue #238, E3): a backlog past a thousand readings is not a live value, so
+/// nothing of it is taken over — the next read drains the rest.
+pub const MAX_READINGS_PER_POLL: usize = 1_000;
+
 impl ControlWrites {
     fn accepts_writes(self) -> bool {
         matches!(self, ControlWrites::Writable)
@@ -951,6 +961,7 @@ impl SessionHost {
             simulation_supported: true,
             resistance_supported: true,
             devices: DeviceRegistry::new(),
+            readings: ReadingCache::new(),
             connection_log: Vec::new(),
             connection_cursors: ConnectionCursors::default(),
             connection_persisted: 0,
@@ -1067,6 +1078,54 @@ impl SessionHost {
             .control_entry()
             .filter(|entry| entry.ready() && entry.supplies(Metric::Power))
             .map(|entry| entry.id.clone())
+    }
+
+    /// The device surface's live readings right now (Issue #238, E2, E5, E6):
+    /// the newest value per device and per value type from the readings cache,
+    /// the five value types for the metrics the registry resolved, and the
+    /// target in force while a ride runs — pure over the owned state, the
+    /// monotonic clock is passed in.
+    ///
+    /// Age and staleness are measured against the **monotonic** clock, never
+    /// the ride time: a ride time freezes in the pause (LIVE-12) while a
+    /// silent sensor on the device surface still has to read stale after
+    /// two seconds (E2).
+    pub fn device_readings(&self, clock: &dyn ClockPort) -> DeviceReadings {
+        let now_ms = i64::try_from(clock.monotonic_millis()).unwrap_or(i64::MAX);
+        let resolved = self.resolved_sources();
+        let erg_regulates_on = self.erg_regulates_on();
+        let target = self.target_reading();
+        device_readings(
+            &self.readings,
+            now_ms,
+            STALE_AFTER_MS,
+            &self.devices,
+            &resolved,
+            erg_regulates_on.as_ref(),
+            target.as_ref(),
+        )
+    }
+
+    /// The target in force while a ride runs (Issue #238, E5): the **written**
+    /// ERG target in watts — in the pause the 20 % the trainer really holds
+    /// (LIVE-12), never the plan value — or the manual SIM resistance in
+    /// percent, with the control device it is written to. `None` without a
+    /// ride, in a mode that writes no target, or with no control device.
+    fn target_reading(&self) -> Option<TargetReading> {
+        let running = self.running.as_ref()?;
+        let device_id = self.devices.control_entry()?.id.clone();
+        match running.ride.mode() {
+            ControlMode::Erg => running.last_written.map(|watts| TargetReading {
+                value: watts.value(),
+                mode: TargetMode::Erg,
+                device_id,
+            }),
+            ControlMode::Sim => running.resistance_level.map(|percent| TargetReading {
+                value: u16::from(percent),
+                mode: TargetMode::Sim,
+                device_id,
+            }),
+        }
     }
 
     /// The ride header's device list and role assignment (DEV-04, DATA-14):
@@ -3098,6 +3157,69 @@ impl SessionHost {
         Ok(self.snapshot(ports))
     }
 
+    /// The idle read of the device surface (Issue #238, E2, E3): drain the
+    /// port's pending samples and stamp the newest value per (device, metric)
+    /// into the readings cache — without a ride, without a log row, without a
+    /// gap.
+    ///
+    /// * While a ride runs nothing is drained: the tick thread pumps and feeds
+    ///   the same cache, and a second drain would steal the ride's samples
+    ///   (DATA-01). `Ok(0)`, the port is not touched.
+    /// * With no registry entry holding a live link nothing is drained either
+    ///   (`Ok(0)`): no device, no polling (E3).
+    /// * The drain runs until `Ok(None)`; only the newest value per
+    ///   (device, metric) is kept, stamped with the drain's monotonic time —
+    ///   an old backlog never reads as live. Past [`MAX_READINGS_PER_POLL`]
+    ///   samples the guard trips: nothing is taken over, the next read drains
+    ///   the rest.
+    /// * A link error marks the registry's entries `lost` (the same sync a
+    ///   ride pump runs, DEV-05) and answers `Ok(0)` — no ride, no reconnect
+    ///   ladder, no error to the screen; any other port error is returned
+    ///   after the same sync.
+    ///
+    /// Answers how many drained ticks carried a value into the cache.
+    pub fn poll_readings(&mut self, ports: &mut SessionPorts<'_>) -> Result<usize, AppError> {
+        if self.running.is_some() {
+            return Ok(0);
+        }
+        if !self.devices.entries().iter().any(DeviceEntry::connected) {
+            return Ok(0);
+        }
+        let at_epoch_ms = ports.clock.epoch_millis() as i64;
+        let mut drained = Vec::new();
+        let mut drained_to_empty = false;
+        for _ in 0..MAX_READINGS_PER_POLL {
+            match ports.trainer.poll_sample(DEFAULT_POLL_WAIT) {
+                Ok(Some(tick)) => drained.push(tick),
+                Ok(None) => {
+                    drained_to_empty = true;
+                    break;
+                }
+                Err(error) => {
+                    self.sync_control_state(ports.trainer.state(), at_epoch_ms);
+                    self.sync_linked_devices(ports.trainer, at_epoch_ms);
+                    if is_link_error(&error) {
+                        return Ok(0);
+                    }
+                    return Err(error.into());
+                }
+            }
+        }
+        if !drained_to_empty {
+            // The guard tripped: a thousand samples were pending, so the queue
+            // is a backlog and none of it is a live value (E3). Nothing is
+            // taken over; the next read drains the rest.
+            return Ok(0);
+        }
+        let at_ms = i64::try_from(ports.clock.monotonic_millis()).unwrap_or(i64::MAX);
+        let mut observed = 0usize;
+        for tick in &drained {
+            self.readings.observe_tick(tick, at_ms);
+            observed += 1;
+        }
+        Ok(observed)
+    }
+
     pub fn pump(&mut self, ports: &mut SessionPorts<'_>, max: usize) -> Result<usize, AppError> {
         let state = self.state;
         let policy = self.erg_policy;
@@ -3127,6 +3249,21 @@ impl SessionHost {
             }
             pumped
         };
+        // Issue #238 (E2): the pumped samples also feed the device surface's
+        // readings cache, stamped with the monotonic clock — the ride path and
+        // the idle read share one store.
+        if let Ok(count) = outcome {
+            if count > 0 {
+                let at_ms = i64::try_from(ports.clock.monotonic_millis()).unwrap_or(i64::MAX);
+                if let Some(running) = self.running.as_ref() {
+                    let samples = running.ride.samples();
+                    let start = samples.len().saturating_sub(count);
+                    for sample in &samples[start..] {
+                        self.readings.observe_sample(sample, at_ms);
+                    }
+                }
+            }
+        }
         // DEV-05: a link error leaves the registry's control device `lost`
         // and DEV-07 (BE-18) starts the reconnect ladder; the ride keeps its
         // id, its record and its clock while the device reconnects.

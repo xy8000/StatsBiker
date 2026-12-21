@@ -32,8 +32,9 @@ use crate::{
     RetentionStateDto,
 };
 use crate::{
-    DeviceRowDto, DevicesDto, DiscoveredDeviceDto, MetricPriorityDto, ResolvedSourceDto,
-    ScanResultDto, SensorFactsDto,
+    DeviceMetricReadingDto, DeviceReadingRowDto, DeviceReadingsDto, DeviceRowDto, DevicesDto,
+    DiscoveredDeviceDto, MetricPriorityDto, ResolvedSourceDto, ScanResultDto, SensorFactsDto,
+    ValueReadingDto,
 };
 
 /// Header of the generated file. No timestamp: the output is deterministic so
@@ -115,6 +116,10 @@ pub fn typescript() -> String {
         MetricPriorityDto::decl(&cfg),
         ResolvedSourceDto::decl(&cfg),
         DevicesDto::decl(&cfg),
+        DeviceMetricReadingDto::decl(&cfg),
+        DeviceReadingRowDto::decl(&cfg),
+        ValueReadingDto::decl(&cfg),
+        DeviceReadingsDto::decl(&cfg),
         ConnectionLogPreviewDto::decl(&cfg),
         ConnectionLogExportDto::decl(&cfg),
     ];

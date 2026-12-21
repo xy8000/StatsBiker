@@ -12,11 +12,11 @@
 
 use sb_ipc::{
     AthleteSettingsDto, CapabilitiesDto, ConnectionLogExportDto, ConnectionLogPreviewDto,
-    DeleteRideResultDto, DevicesDto, DuplicateCandidateDto, ErrorDto, EstimateMaxHrDto,
-    ExportFormatDto, ExportPreviewDto, ExportResultDto, HistoryDto, HistoryQueryDto, HomeDto,
-    MergeResultDto, MergeRidesDto, PreRideDto, RetentionPolicyDto, RetentionPreviewDto,
-    RetentionStateDto, SaveAthleteNameDto, SaveMaxHrDto, SaveSettingsDto, ScanResultDto,
-    SessionStateDto, SummaryDto, WorkoutLibraryDto,
+    DeleteRideResultDto, DeviceReadingsDto, DevicesDto, DuplicateCandidateDto, ErrorDto,
+    EstimateMaxHrDto, ExportFormatDto, ExportPreviewDto, ExportResultDto, HistoryDto,
+    HistoryQueryDto, HomeDto, MergeResultDto, MergeRidesDto, PreRideDto, RetentionPolicyDto,
+    RetentionPreviewDto, RetentionStateDto, SaveAthleteNameDto, SaveMaxHrDto, SaveSettingsDto,
+    ScanResultDto, SessionStateDto, SummaryDto, WorkoutLibraryDto,
 };
 use tauri::State;
 
@@ -87,6 +87,17 @@ pub fn forget_device(
 #[tauri::command]
 pub fn devices_state(state: State<'_, AppState>) -> DevicesDto {
     state.0.devices_state()
+}
+
+/// The device surface's live readings (Issue #238, E1–E6): one rebuilt
+/// [`DeviceReadingsDto`] — per device the values it delivers, the five value
+/// types with the device that resolves each and the ERG-regulates key. Takes
+/// no arguments (`device_readings {}`); it drains the port's pending samples
+/// into the host's readings cache, so it is a read of its own beside the pure
+/// `devices_state`.
+#[tauri::command]
+pub fn device_readings(state: State<'_, AppState>) -> DeviceReadingsDto {
+    state.0.device_readings()
 }
 
 #[tauri::command]

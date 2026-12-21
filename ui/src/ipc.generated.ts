@@ -1142,6 +1142,103 @@ priorities: Array<MetricPriorityDto>,
  */
 resolved: Array<ResolvedSourceDto>, };
 
+export type DeviceMetricReadingDto = { 
+/**
+ * The metric word: `power`, `cadence`, `heartRate` or `speed`.
+ */
+metric: string, 
+/**
+ * The newest value observed for this device and metric, or `null` when
+ * none arrived yet.
+ */
+value: number | null, 
+/**
+ * Age of that observation in milliseconds against the monotonic clock,
+ * `null` without a value.
+ */
+ageMs: number | null, 
+/**
+ * The age reached the staleness threshold (2 000 ms, LIVE-06): the screen
+ * shows `—` and `STALE <age>` instead of the frozen number.
+ */
+stale: boolean, };
+
+export type DeviceReadingRowDto = { 
+/**
+ * The device the row belongs to (the registry's `DeviceId`).
+ */
+deviceId: string, 
+/**
+ * The DEV-05 state word (`idle`, `scanning`, `connecting`, `ready`,
+ * `degraded`, `reconnecting`, `lost`, `closed`): the same vocabulary as
+ * `DeviceLineDto.state`, so a mismatch with the rendered table is
+ * detectable.
+ */
+state: string, 
+/**
+ * One reading per metric the device supplies, in the fixed order power,
+ * cadence, heart rate, speed.
+ */
+readings: Array<DeviceMetricReadingDto>, };
+
+export type ValueReadingDto = { 
+/**
+ * The value-type word: `power`, `cadence`, `heartRate`, `speed` or
+ * `target` (always these five, in this order, target last).
+ */
+valueType: string, 
+/**
+ * The value: watts, rpm, bpm and km/h for the measured types, watts
+ * (ERG) or percent (SIM) for the target; `null` when absent.
+ */
+value: number | null, 
+/**
+ * The device the value type resolves to: the resolved source of the
+ * metric, the control device for the target; `null` when nothing
+ * supplies the type.
+ */
+deviceId: string | null, 
+/**
+ * The resolving device's name as the registry knows it, or `null`
+ * together with `deviceId`.
+ */
+deviceName: string | null, 
+/**
+ * Age of the last observation in milliseconds (measured types only);
+ * `null` for the target and for a type without a value.
+ */
+ageMs: number | null, 
+/**
+ * The age reached the staleness threshold (LIVE-06); `false` for the
+ * target and for a type without a value.
+ */
+stale: boolean, 
+/**
+ * `erg` (the written ERG target in watts) or `sim` (the manual SIM
+ * resistance in percent) for the target; `null` for the four measured
+ * types and without a ride.
+ */
+mode: string | null, };
+
+export type DeviceReadingsDto = { 
+/**
+ * One row per device in the registry, in registration order; empty when
+ * no device is registered.
+ */
+devices: Array<DeviceReadingRowDto>, 
+/**
+ * The five value types in the fixed order power, cadence, heart rate,
+ * speed, target.
+ */
+values: Array<ValueReadingDto>, 
+/**
+ * The device whose own power the ERG loop regulates on, as
+ * `<device>:power` (DEV-04): the control device while it is ready and
+ * measures power; `null` otherwise. With no Power Match the resolved
+ * power source may differ — the screen states this one beside it.
+ */
+ergRegulatesOn: string | null, };
+
 export type ConnectionLogPreviewDto = { 
 /**
  * The format the preview was requested for: `json` or `text` (UI-35's

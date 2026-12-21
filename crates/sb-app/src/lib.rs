@@ -41,6 +41,7 @@ pub mod memory;
 pub mod notices;
 pub mod pairing;
 pub mod planned;
+pub mod readings;
 pub mod recovery;
 pub mod retention;
 pub mod session;
@@ -64,8 +65,8 @@ pub use export::{
     ExportPreview, StoredExport, export_preview, read_for_export, suggested_file_name,
 };
 pub use flow::{
-    PreRideView, SIM_UNSUPPORTED_REASON, SessionHost, SessionPorts, SessionSettings,
-    SessionSnapshot, SessionState, WorkoutFlow,
+    MAX_READINGS_PER_POLL, PreRideView, SIM_UNSUPPORTED_REASON, SessionHost, SessionPorts,
+    SessionSettings, SessionSnapshot, SessionState, WorkoutFlow,
 };
 pub use history::{
     HISTORY_WINDOW_30_DAYS_MS, HistoryListing, HistoryQuery, history_cutoff_epoch_ms, ride_history,
@@ -81,6 +82,10 @@ pub use memory::{DeviceMemory, reconnect_order};
 pub use notices::{NoticeView, notice_body, notice_title};
 pub use pairing::{Paired, pair};
 pub use planned::{PlannedRow, planned_from, preselect_workout, record_last_ridden};
+pub use readings::{
+    DeviceMetricReading, DeviceReadingRow, DeviceReadings, ReadingCache, TargetMode, TargetReading,
+    ValueReading, ValueType, device_readings,
+};
 pub use recovery::{RecoveredRide, recover_unfinished_ride};
 pub use retention::{
     delete_expired_rides, delete_ride, delete_ride_with_reason, retention_cutoff_epoch_ms,
