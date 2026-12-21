@@ -42,13 +42,13 @@ describe("device route placeholder stylesheets", () => {
       expect(css).toMatch(/display\s*:\s*none/);
     });
 
-    it(`${path} draws the compact header inset, the body and the wide 1152 content column`, () => {
+    it(`${path} draws the body and the wide 1152 content column`, () => {
       const css = stripComments(readCss(path));
-      expect(css).toContain(`.${screen}__header`);
+      // The compact phone header lives on Pair; Devices is wide-only since
+      // ISSUE-234 (its compact `devices` route mounts the Pair surface).
+      if (screen === "sb-screen-pair") expect(css).toContain(`.${screen}__header {`);
+      else expect(css).not.toContain(`.${screen}__header {`);
       expect(css).toContain(`.${screen}__body`);
-      expect(css).toMatch(
-        new RegExp(`\\.${screen}__header\\s*\\{[^}]*padding-inline:\\s*var\\(--grid-margin\\)`)
-      );
       expect(css).toMatch(
         new RegExp(`\\.${screen}__body\\s*\\{[^}]*padding-inline:\\s*var\\(--grid-margin\\)`)
       );

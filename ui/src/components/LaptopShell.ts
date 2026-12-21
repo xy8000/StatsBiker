@@ -19,7 +19,10 @@
 //              line (the master ships it hidden — no fallback copy).
 //   activeNav  the active NavRail item id (default `history`, the master's
 //              visible active-bar; the shell sets `workouts` on L01).
-//   devices    rail-foot device lines, passed through to the NavRail.
+//   devices    rail-foot device rows (`{ label, tone }`), passed through to
+//              the NavRail; null (the component default) leaves the rail's own
+//              sample rows — the app always passes the real `devices_state()`
+//              rows (`[]` when none is live) so no sample reaches a screen.
 //   athlete    the athlete's own display name (operator request 2026-12-20),
 //              passed through to the NavRail; "" (the default) shows no name
 //              line and no divider.
@@ -44,7 +47,7 @@ import "./NavRail";
 import "./ScreenHeader";
 import { t } from "../copy/strings";
 import { SbElement } from "../lib/element";
-import { NavRail } from "./NavRail";
+import { NavRail, type NavRailDeviceRow } from "./NavRail";
 import { ScreenHeader } from "./ScreenHeader";
 
 const EXPANDED_QUERY = "(min-width: 1440px)";
@@ -74,7 +77,7 @@ export class LaptopShell extends SbElement {
   #subtitle = "";
   #activeNav = "history";
   #athlete = "";
-  #devices: string[] | null = null;
+  #devices: NavRailDeviceRow[] | null = null;
   #back = false;
   #linkLabel = "";
   #linkName = "";
@@ -206,19 +209,24 @@ export class LaptopShell extends SbElement {
     this.requestRender();
   }
 
-  /** Pass-through for the rail-foot device lines (null keeps the samples). */
-  get devices(): readonly string[] | null {
+  /** Pass-through for the rail-foot device rows (null leaves the rail's samples). */
+  get devices(): readonly NavRailDeviceRow[] | null {
     return this.#devices;
   }
-  set devices(value: readonly string[] | null) {
-    const next = value === null ? null : value.map((line) => String(line));
+  set devices(value: readonly NavRailDeviceRow[] | null) {
+    const next =
+      value === null
+        ? null
+        : value.map((row) => ({ label: String(row.label), tone: row.tone }));
     const current = this.#devices;
     if (next === current) return;
     if (
       next !== null &&
       current !== null &&
       next.length === current.length &&
-      next.every((line, index) => line === current[index])
+      next.every(
+        (row, index) => row.label === current[index]?.label && row.tone === current[index]?.tone
+      )
     ) {
       return;
     }

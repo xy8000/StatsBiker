@@ -111,14 +111,20 @@ describe("NavRail structure", () => {
 
     expect(el.querySelector(".sb-nav-rail__caption")?.textContent).toBe("Devices");
     expect(defaultNavDevices()).toEqual(navRailSampleDevices);
-    expect(defaultNavDevices()).toEqual([
+    expect(defaultNavDevices().map((row) => row.label)).toEqual([
       "Trainer · Kickr",
       "Power · Assioma",
       "Heart rate · HRM"
     ]);
+    const sampleLabels = navRailSampleDevices.map((row) => row.label);
     const rows = [...el.querySelectorAll(".sb-nav-rail__device-label")];
-    expect(rows.map((row) => row.textContent)).toEqual(navRailSampleDevices);
+    expect(rows.map((row) => row.textContent)).toEqual(sampleLabels);
     expect(el.querySelectorAll(".sb-nav-rail__dot")).toHaveLength(3);
+    expect(
+      [...el.querySelectorAll(".sb-nav-rail__device")].map((row) =>
+        row.getAttribute("data-tone")
+      )
+    ).toEqual(["success", "success", "success"]);
     // The athlete line and its divider are gone (v0.1.6): the foot is caption
     // plus device rows, so no placeholder name sits in the DOM.
     expect(el.querySelector(".sb-nav-rail__athlete")).toBeNull();
@@ -128,16 +134,21 @@ describe("NavRail structure", () => {
       "sb-nav-rail__caption",
       "sb-nav-rail__devices"
     ]);
-    expect(foot?.textContent).toBe("DevicesTrainer · KickrPower · AssiomaHeart rate · HRM");
+    expect(foot?.textContent).toBe(`Devices${sampleLabels.join("")}`);
   });
 
-  it("takes device rows from its props and shows no athlete line without a name", async () => {
+  it("takes device rows from its props, carries their tones and hides the strip when empty", async () => {
     const el = create({ ...navRailFixture });
     await flush();
 
-    expect([...el.querySelectorAll(".sb-nav-rail__device-label")].map((row) => row.textContent)).toEqual(
-      navRailFixture.devices
-    );
+    const labels = () =>
+      [...el.querySelectorAll(".sb-nav-rail__device-label")].map((row) => row.textContent);
+    const tones = () =>
+      [...el.querySelectorAll(".sb-nav-rail__device")].map((row) =>
+        row.getAttribute("data-tone")
+      );
+    expect(labels()).toEqual(navRailFixture.devices.map((row) => row.label));
+    expect(tones()).toEqual(["success", "warning"]);
     // No name set: neither the line nor its divider is attached (the foot is
     // caption + device rows — there is no placeholder default).
     expect(el.querySelector(".sb-nav-rail__athlete")).toBeNull();
@@ -145,9 +156,56 @@ describe("NavRail structure", () => {
     expect(el.getAttribute("athlete")).toBeNull();
     expect(el.textContent).not.toContain("Xy8000");
 
+    // An empty list hides the whole strip: caption and rows both (ISSUE-234),
+    // never a sample row and never a caption above nothing.
     el.devices = [];
     await flush();
     expect(el.querySelectorAll(".sb-nav-rail__device")).toHaveLength(0);
+    expect(el.querySelector<HTMLElement>(".sb-nav-rail__caption")?.hidden).toBe(true);
+    expect(el.querySelector<HTMLElement>(".sb-nav-rail__devices")?.hidden).toBe(true);
+  });
+
+  it("shows an athlete name alone without a divider while the strip is empty", async () => {
+    const el = document.createElement("sb-nav-rail") as NavRail;
+    el.applyProps({ devices: [], athlete: "A. Rider" });
+    document.body.appendChild(el);
+    await flush();
+
+    const foot = el.querySelector(".sb-nav-rail__foot");
+    const childClasses = () =>
+      [...(foot?.children ?? [])].map((child) => child.className);
+    expect(el.querySelector<HTMLElement>(".sb-nav-rail__caption")?.hidden).toBe(true);
+    expect(el.querySelector<HTMLElement>(".sb-nav-rail__devices")?.hidden).toBe(true);
+    expect(el.querySelector(".sb-nav-rail__divider")).toBeNull();
+    expect(el.querySelector(".sb-nav-rail__athlete")?.textContent).toBe("A. Rider");
+    expect(childClasses()).toEqual([
+      "sb-nav-rail__caption",
+      "sb-nav-rail__devices",
+      "sb-nav-rail__athlete"
+    ]);
+
+    // A row arriving brings the caption, the strip and the divider back in
+    // the foot's fixed order: caption, rows, divider, athlete.
+    el.devices = [{ label: "Trainer · Tacx · Ready", tone: "success" }];
+    await flush();
+    expect(el.querySelector<HTMLElement>(".sb-nav-rail__caption")?.hidden).toBe(false);
+    expect(el.querySelector<HTMLElement>(".sb-nav-rail__devices")?.hidden).toBe(false);
+    expect(el.querySelector(".sb-nav-rail__divider")).not.toBeNull();
+    expect(el.querySelector(".sb-nav-rail__athlete")?.textContent).toBe("A. Rider");
+    expect(childClasses()).toEqual([
+      "sb-nav-rail__caption",
+      "sb-nav-rail__devices",
+      "sb-nav-rail__divider",
+      "sb-nav-rail__athlete"
+    ]);
+
+    // The row going away again keeps the athlete line in place (no divider)
+    // without appending it a second time.
+    el.devices = [];
+    await flush();
+    expect(el.querySelector(".sb-nav-rail__divider")).toBeNull();
+    expect(el.querySelectorAll(".sb-nav-rail__athlete")).toHaveLength(1);
+    expect(el.querySelector(".sb-nav-rail__athlete")?.textContent).toBe("A. Rider");
   });
 
   it("shows the athlete name under a divider only while it is set", async () => {
@@ -243,29 +301,47 @@ describe("NavRail actions and collapse", () => {
     await flush();
     expect(el.classList.contains("sb-nav-rail-collapsed")).toBe(false);
     for (const label of labels) expect(label.hidden).toBe(false);
+    expect(el.querySelector<HTMLElement>(".sb-nav-rail__caption")?.hidden).toBe(false);
     expect(el.querySelector<HTMLElement>(".sb-nav-rail__devices")?.hidden).toBe(false);
   });
 
-  it("treats equal prop writes as no-ops and coerces nullish / non-array values", async () => {
+  it("treats equal prop writes as no-ops and coerces nullish / non-array / unknown tones", async () => {
     const el = create({ ...navRailFixture });
     await flush();
 
+    const labels = () =>
+      [...el.querySelectorAll(".sb-nav-rail__device-label")].map((row) => row.textContent);
+    const tones = () =>
+      [...el.querySelectorAll(".sb-nav-rail__device")].map((row) =>
+        row.getAttribute("data-tone")
+      );
     expect(el.devices).toEqual(navRailFixture.devices);
     // Same list again: the setter early-returns and the rows stay.
     el.devices = [...navRailFixture.devices];
     await flush();
-    expect([...el.querySelectorAll(".sb-nav-rail__device-label")].map((row) => row.textContent)).toEqual(
-      navRailFixture.devices
-    );
+    expect(labels()).toEqual(navRailFixture.devices.map((row) => row.label));
     // Same length, different text: not equal, the rows rebuild.
-    el.devices = ["Trainer · X", "Power · Y"];
+    el.devices = [
+      { label: "Trainer · X", tone: "success" },
+      { label: "Power · Y", tone: "warning" }
+    ];
     await flush();
-    expect([...el.querySelectorAll(".sb-nav-rail__device-label")].map((row) => row.textContent)).toEqual([
-      "Trainer · X",
-      "Power · Y"
-    ]);
+    expect(labels()).toEqual(["Trainer · X", "Power · Y"]);
+    // Same labels, one tone changed: still not equal, the tones rebuild.
+    el.devices = [
+      { label: "Trainer · X", tone: "danger" },
+      { label: "Power · Y", tone: "warning" }
+    ];
+    await flush();
+    expect(tones()).toEqual(["danger", "warning"]);
+    // An unknown tone falls back to the master's success.
+    el.devices = [
+      { label: "Trainer · X", tone: "bogus" as unknown as "success" }
+    ];
+    await flush();
+    expect(el.devices).toEqual([{ label: "Trainer · X", tone: "success" }]);
     // Non-array input clears the rows.
-    el.devices = null as unknown as readonly string[];
+    el.devices = null as unknown as readonly { label: string; tone: "success" }[];
     await flush();
     expect(el.devices).toEqual([]);
     expect(el.querySelectorAll(".sb-nav-rail__device")).toHaveLength(0);
@@ -307,10 +383,16 @@ describe("NavRail stylesheet", () => {
       "--color-bg-surface",
       "--color-border-subtle",
       "--color-status-success",
+      "--color-status-warning",
+      "--color-status-danger",
       "--color-text-secondary"
     ]) {
       expect(css).toContain(token);
     }
+    // The three tone rules of the rail foot's device dot (ISSUE-234).
+    expect(css).toContain('.sb-nav-rail__device[data-tone="success"] .sb-nav-rail__dot');
+    expect(css).toContain('.sb-nav-rail__device[data-tone="warning"] .sb-nav-rail__dot');
+    expect(css).toContain('.sb-nav-rail__device[data-tone="danger"] .sb-nav-rail__dot');
     expect(css).toContain("inline-size: 240px");
     expect(css).toContain("inline-size: 64px");
     expect(css).toContain(".sb-nav-rail.sb-nav-rail-collapsed");

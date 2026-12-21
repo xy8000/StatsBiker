@@ -3609,3 +3609,57 @@ row box at the 44 px floor, export result/path styles, `text-wrap: balance`),
 log pair geometry and Privacy closing row at 1440, the export dialog through
 `?route=settings&fixture=default` at 390 and 1440, Devices card → `pair` →
 back and → wide `devices`), `e2e/smoke.spec.ts` (settings at six widths).
+
+## Bugfix v0.1.9: Devices/Bluetooth truthfulness and UI/UX pass (ISSUE-234)
+
+Operator report on v0.1.9: the rail foot showed three green sample devices
+(`Trainer · Kickr`, `Power · Assioma`, `Heart rate · HRM`) whatever was
+plugged in, and the Devices/Bluetooth surfaces needed a UI/UX pass. The
+architecture/UI review on #234
+(`https://github.com/xy8000/StatsBiker/issues/234#issuecomment-7904537378`) is
+the target image; the Pair surface work (scan animation, `Stop scan`, no green
+tile dot, `Pair` label in `text.primary`) landed with ISSUE-235 (#239).
+
+| Piece | Where | What it does |
+|---|---|---|
+| Rail-foot rows from real state | `src/app.ts` (`refreshRailDevices`), `src/lib/deviceRail.ts` | Reads `devices_state()` once when a wide route is entered or the layout switches to wide (no polling at rest) and passes `laptop.devices` on every layout pass — always a real value, `[]` when nothing is live. A failed read leaves the rail foot without rows: never the shell error state, never the component's samples. A bubbling `sb-action { name: "devicesChanged" }` (Pair after `pair_device`; Devices after `set_device_role` / `set_source_priority` / `forget_device`) triggers one re-read; a late answer after a newer read or a disconnect is dropped. |
+| Row wording + tone | `src/lib/deviceRail.ts`, `src/components/NavRail.ts/.css` | One row per live link only: state `ready` (tone `success`) and `degraded` (tone `warning`); `lost` / `closed` and transient states stay on L08 Devices. Label `<kind> · <advertised name> · <state word>` (`Trainer · Wahoo Kickr · Ready`, `Speed and cadence · Wahoo cadence · Degraded`), kind via `deviceKindLabel`, state via `deviceStateLabel`. The dot carries the tone as `data-tone` (three rules over the existing `--color-status-success/warning/danger` tokens; default stays success) and the word always travels beside it (§20 rule 3). |
+| Empty rail foot | `src/components/NavRail.ts/.css` | `devices: []` hides the whole DEVICES block (caption and list) — never a placeholder or a sample row. With an athlete name set and no rows the name renders alone without the divider; the divider appears only between strip and name. `defaultNavDevices()` stays as the contract component's own fallback for isolated tests. |
+| Structured `devices` prop | `src/components/NavRail.ts`, `src/components/LaptopShell.ts` | `readonly { label: string; tone: "success" \| "warning" \| "danger" }[]`; `LaptopShell.devices` passes it through (`null` keeps the rail's own sample). **Contract extension recorded, not hand-edited**: `docs/design-system/component-contract.json` is generated from Penpot and Penpot is off — the prop extension is recorded here (the ScreenHeader `link-label` precedent). |
+| Truthful state words | `src/copy/strings.ts` (`screens.home.deviceState.lost`, `screens.preRideCheck.deviceState.lost`), `src/screens/PreRideCheck.ts` (`deviceTone`) | A remembered device that did not answer reads `Not connected` (warning), not `Lost` in danger: at rest nothing retries (`reconnect_remembered` runs once at app start), so the athlete's word is `Not connected`. The DTO/log state word stays `lost`; `closed` stays danger. Home (already warning-tinted), the pre-ride check, Pair's connected row and the Devices table now agree. |
+| Devices meta line | `src/screens/Devices.ts` (`deviceMetaText`, `devicePanelMetaText`) | The Device cell prints a second line only when it adds information: the read-only label, otherwise the role word only when it differs from the kind word (`Power / Assioma Duo`, no second `Power`; `Heart rate / Garmin HRM`). `data-role` still carries the role; the detail panel meta line follows the same rule (`Trainer · Control`, `Power`). |
+| Compact `devices` → Pair | `src/app.ts` (`#syncScreen`), `src/screens/Devices.ts/.css` | Below 1200 px the shell mounts the compact Pair surface for the `devices` route (the same screen Settings routes to on compact); the UI-32 placeholder branch, its phone header and its CSS are gone, so resizing an open L08 window lands on Pair instead of a blank screen. Wide still mounts `sb-screen-devices` (`data-layout="wide"`). |
+| Fixture | `tests/fixtures/devices-fault.json` | The remembered-but-switched-off heart-rate strap is `state: "lost"` (was `idle`), so the fixture shows the realistic rest state: `Not connected` in warning, and absent from the rail foot. |
+
+Recorded deviations / conflicts:
+
+- **At-rest `lost` word:** DEV-05 keeps the state `lost` in the DTO, registry
+  and connection log, and the DSN-01 in-ride frame words it `Lost · stopped,
+  retrying` (DEV-07 retry during a ride). At rest the display word is
+  `Not connected` in warning; the in-ride frames keep their copy.
+- **Rail wording:** §19 draws `type · product`; ISSUE-234 adds the state word
+  (`<kind> · <name> · <state>`) and lists only live links (`ready`,
+  `degraded`). Long names wrap (`overflow-wrap: anywhere`), never truncate.
+- **L08 vs frame (kept as recorded in UI-34):** CONNECTION shows the DEV-05
+  state word (not the frame's `BLE` transport), SIGNAL keeps the three bars +
+  word, no `Fallback trainer` / `Fallback power measurement` rows exist.
+- **Compact `devices`:** no compact Devices design exists; the compact entry is
+  `pair`.
+
+Tests: `src/lib/deviceRail.test.ts` (mapping, tones, non-live states, missing
+DTO), `src/components/NavRail.test.ts` (structured rows + tones, hidden strip,
+athlete-only foot, tone coercion), `src/components/LaptopShell.test.ts`,
+`src/app-wide.test.ts` (real rows in the rail, failed read → no rows and no
+error, lost device absent, `devicesChanged` single re-read, stale answer
+dropped, compact ↔ wide `devices` switch), `src/app.test.ts` (compact
+`devices` mounts Pair), `src/screens/Devices.test.ts` (meta rules, `Not
+connected` warning, `devicesChanged` after each command, wide-only lifecycle),
+`src/screens/PreRideCheck.test.ts` + `Home.test.ts` (lost word/ton), CSS tests
+`tests/devices-css.test.ts`, `tests/device-routes-css.test.ts`,
+`e2e/devices.spec.ts` (rail rows at the wide widths, `devices-fault` rail +
+`Not connected`, compact Pair) and `e2e/smoke.spec.ts` (devices at six widths).
+
+Before/after screenshots: `fix #234` PR body (1440×900, 1280×900, 1920×900;
+`devices-fault` at 1440; compact `devices` at 390; wide Pair at 1440), measured
+in Chromium: `scrollWidth === clientWidth` at every width, smallest control
+44 × 44 px wide / 56 × 56 px compact, 0 clipped text (the PW-01 gate).

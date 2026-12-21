@@ -41,11 +41,11 @@ describe("Devices screen stylesheet (UI-34)", () => {
     expect(source).toMatch(/display\s*:\s*none/);
   });
 
-  it("keeps the compact placeholder skeleton and the wide 1152 content column", () => {
+  it("keeps the wide 1152 content column and no compact placeholder header", () => {
     const source = css();
-    expect(source).toMatch(
-      /\.sb-screen-devices__header\s*\{[^}]*padding-inline:\s*var\(--grid-margin\)/
-    );
+    // ISSUE-234: the compact placeholder header and its branch are gone —
+    // the screen is wide-only (the shell mounts Pair below 1200 px).
+    expect(source).not.toMatch(/\.sb-screen-devices__header\s*\{/);
     expect(source).toMatch(
       /\.sb-screen-devices__body\s*\{[^}]*padding-inline:\s*var\(--grid-margin\)/
     );

@@ -1,13 +1,11 @@
 /* <sb-screen-devices> — the wide L08 Devices surface (UI-34, BLE plan order
- * 12; DEV-01, DEV-02, DEV-04, DEV-05, DEV-11) plus the UI-32 compact
- * placeholder (S1: no compact Devices surface in the frozen record).
+ * 12; DEV-01, DEV-02, DEV-04, DEV-05, DEV-11; ISSUE-234).
  *
  * Layout only: every colour, type step, radius and spacing comes from the
- * token layer; the phone header is the contract ScreenHeaderPhone and the
- * wide header the LaptopShell's ScreenHeader. Compact/medium stacks the
- * header over the screen's body on the grid inset; wide (≥ 1200 px) draws the
- * body in the LaptopShell's content column (1152 px cap, responsive.md R2)
- * and attaches no phone header.
+ * token layer; the wide header is the LaptopShell's ScreenHeader. The screen
+ * draws the body in the LaptopShell's content column (1152 px cap,
+ * responsive.md R2) and is wide-only since ISSUE-234 (the compact `devices`
+ * route mounts the compact Pair surface).
  *
  * The table columns follow the measured `L08 Devices` capped-fill flex rule
  * (responsive.md §`L08 Devices`): CATEGORY and DEVICE are `fill` capped at
@@ -37,12 +35,6 @@
 
 .sb-screen-devices [hidden] {
   display: none;
-}
-
-/* The header sits on the screen inset like the body below it. */
-.sb-screen-devices__header {
-  padding-block-start: var(--space-4);
-  padding-inline: var(--grid-margin);
 }
 
 .sb-screen-devices__body {

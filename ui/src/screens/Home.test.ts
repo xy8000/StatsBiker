@@ -349,6 +349,9 @@ describe("home screen optional blocks", () => {
     expect(lines[1]?.querySelector(".sb-list-tile__status")?.textContent).toBe(
       t("screens.home.deviceState.lost")
     );
+    // ISSUE-234: the rest word of a remembered, switched-off device is
+    // `Not connected` (the DTO state word stays `lost`).
+    expect(lines[1]?.querySelector(".sb-list-tile__status")?.textContent).toBe("Not connected");
 
     const missing = [...screen.querySelectorAll(".sb-screen-home__missing-line")];
     expect(missing.map((line) => line.getAttribute("data-metric"))).toEqual(["heartRate"]);

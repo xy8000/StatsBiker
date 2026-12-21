@@ -22,7 +22,8 @@
 //     Cancel closes), the Forget dialog (Cancel sends nothing, confirm
 //     closes) and the priority selection stay on the screen with no console
 //     error;
-//   - the compact route stays the UI-32 placeholder (S1).
+//   - the compact `devices` route mounts the compact Pair surface (ISSUE-234):
+//     the UI-32 placeholder is gone.
 //
 // The harness sits outside ui/src, so the token lint does not scan it — it
 // still carries no colour literal and no custom-property reference.
@@ -71,6 +72,15 @@ test("the devices route passes the wide layout gate at 1200 / 1280 / 1440 / 1920
     const screen = await openDevices(page, "default", width);
     const rows = screen.locator(".sb-screen-devices__row");
     await expect(rows).toHaveCount(2);
+    // ISSUE-234: the rail foot carries the real devices_state() rows, not the
+    // master's three samples.
+    if (width >= 1440) {
+      await expect(page.locator("sb-laptop-shell .sb-nav-rail__device-label")).toHaveText([
+        "Trainer · Wahoo Kickr · Ready",
+        "Power · Assioma Duo · Ready"
+      ]);
+      await expect(page.locator("sb-laptop-shell sb-nav-rail")).not.toContainText("Trainer · Kickr");
+    }
     await assertLayout(page, `devices at ${width} px`);
 
     const widths = await headerWidths(screen);
@@ -215,6 +225,20 @@ test("devices-fault shows the read-only row, the missing verdict and the disable
   await page.goto("/?route=devices&fixture=devices-fault");
   const screen = page.locator("sb-laptop-shell sb-screen-devices");
   await expect(screen.locator(".sb-screen-devices__row")).toHaveCount(4);
+  // ISSUE-234: the rail foot lists only live links — the lost heart-rate
+  // strap stays in the table, the degraded cadence pod stays in the rail.
+  await expect(page.locator("sb-laptop-shell .sb-nav-rail__device-label")).toHaveText([
+    "Trainer · Wahoo Kickr · Ready",
+    "Power · Assioma Duo · Ready",
+    "Speed and cadence · Wahoo cadence · Degraded"
+  ]);
+  await expect(page.locator("sb-laptop-shell sb-nav-rail")).not.toContainText("Garmin HRM");
+  const strapRow = screen.locator(".sb-screen-devices__row").nth(2);
+  await expect(strapRow.locator(".sb-screen-devices__connection-word")).toHaveText("Not connected");
+  await expect(strapRow.locator(".sb-screen-devices__connection-cell")).toHaveAttribute(
+    "data-tone",
+    "warning"
+  );
 
   const readOnly = screen.locator(".sb-screen-devices__row").first();
   await expect(readOnly).toHaveAttribute("data-readonly", "true");
@@ -369,15 +393,17 @@ test("the priority selection stays on the screen without a console error", async
   expect(errors).toEqual([]);
 });
 
-test("the compact devices route stays the UI-32 placeholder at 390 px", async ({ page }) => {
+test("the compact devices route mounts the compact Pair surface at 390 px (ISSUE-234)", async ({ page }) => {
   const errors = watchErrors(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/?route=devices&fixture=default");
-  const screen = page.locator("sb-screen-devices");
-  await expect(screen).toBeVisible();
-  await expect(screen.locator("sb-screen-header-phone h1")).toHaveText("Devices");
-  await expect(screen.locator(".sb-screen-devices__row")).toHaveCount(0);
-  await expect(screen.locator(".sb-screen-devices__add")).toBeHidden();
+  // ISSUE-234: below 1200 px the devices route is the compact Pair surface,
+  // never the blank placeholder.
+  const pair = page.locator("sb-screen-pair");
+  await expect(pair).toBeVisible();
+  await expect(pair.locator("sb-screen-header-phone h1")).toHaveText("Add device");
+  await expect(pair.locator(".sb-screen-pair__device")).toHaveCount(4);
+  await expect(page.locator("sb-screen-devices")).toHaveCount(0);
   expect(await collectLayoutViolations(page)).toEqual([]);
   expect(errors).toEqual([]);
 });

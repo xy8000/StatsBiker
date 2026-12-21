@@ -9,6 +9,8 @@
 // reads it) and a resize event; no clientWidth read happens in the shell.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
+import devicesFaultFixture from "../tests/fixtures/devices-fault.json";
+import devicesStateFixture from "../tests/fixtures/devices-state.json";
 import {
   WIDE_FULL_BLEED_ROUTES,
   WIDE_MEDIA_QUERY,
@@ -99,7 +101,16 @@ describe("wide shell composition (UI-18)", () => {
     const nav = laptop?.querySelector("sb-nav-rail") as NavRail | null;
     expect(nav).not.toBeNull();
     expect(nav?.querySelectorAll(".sb-nav-rail__button")).toHaveLength(5);
-    expect(nav?.querySelectorAll(".sb-nav-rail__device")).toHaveLength(3);
+    // ISSUE-234: the rail foot shows the real `devices_state()` rows of the
+    // fixture (two ready devices, `<kind> · <name> · <state>`), never the
+    // master's three samples.
+    expect(
+      [...(nav?.querySelectorAll(".sb-nav-rail__device-label") ?? [])].map(
+        (row) => row.textContent
+      )
+    ).toEqual(["Trainer · Wahoo Kickr · Ready", "Power · Assioma Duo · Ready"]);
+    expect(nav?.textContent).not.toContain("Trainer · Kickr");
+    expect(nav?.textContent).not.toContain("Heart rate · HRM");
     expect(laptop?.querySelector("sb-screen-header h1")?.textContent).toBe("Workouts");
     expect(laptop?.querySelector(".sb-screen-header__subtitle")?.textContent).toBe(
       "5 sessions · 30 to 120 min"
@@ -196,6 +207,118 @@ describe("wide shell composition (UI-18)", () => {
     expect(shell.querySelector("sb-screen-choose-workout")).not.toBeNull();
     expect(shell.querySelector(".sb-nav-rail__athlete")).toBeNull();
     expect(shell.querySelector(".sb-nav-rail__divider")).toBeNull();
+  });
+
+  it("leaves the rail foot without device rows when devices_state fails (no shell error)", async () => {
+    setViewportWidth(1440);
+    const inner = createFixtureTransport("default");
+    setTransport((command, args) => {
+      if (command === "devices_state") {
+        return Promise.reject({ message: "bridge down", retryable: false });
+      }
+      return inner(command, args);
+    });
+    const shell = createShell();
+    await flush();
+
+    // ISSUE-234: a failed device read is never the shell error state and
+    // never the master's samples — the whole strip stays hidden.
+    expect(shell.error).toBeNull();
+    expect(shell.querySelector("sb-screen-choose-workout")).not.toBeNull();
+    const nav = shell.querySelector("sb-nav-rail") as NavRail;
+    expect(nav.querySelectorAll(".sb-nav-rail__device")).toHaveLength(0);
+    expect(nav.querySelector<HTMLElement>(".sb-nav-rail__caption")?.hidden).toBe(true);
+    expect(nav.querySelector<HTMLElement>(".sb-nav-rail__devices")?.hidden).toBe(true);
+    expect(nav.textContent).not.toContain("Kickr");
+    expect(nav.textContent).not.toContain("Assioma");
+  });
+
+  it("shows only live links in the rail foot and hides a lost device", async () => {
+    setViewportWidth(1440);
+    const shell = createShell({ fixture: "devices-fault" });
+    await flush();
+
+    expect(shell.error).toBeNull();
+    const nav = shell.querySelector("sb-nav-rail") as NavRail;
+    expect(
+      [...nav.querySelectorAll(".sb-nav-rail__device-label")].map((row) => row.textContent)
+    ).toEqual([
+      "Trainer · Wahoo Kickr · Ready",
+      "Power · Assioma Duo · Ready",
+      "Speed and cadence · Wahoo cadence · Degraded"
+    ]);
+    expect(
+      [...nav.querySelectorAll(".sb-nav-rail__device")].map((row) => row.getAttribute("data-tone"))
+    ).toEqual(["success", "success", "warning"]);
+    // The lost heart-rate strap is not a live link: it stays on L08 Devices.
+    expect(nav.textContent).not.toContain("Garmin HRM");
+  });
+
+  it("re-reads devices_state once when a device command emits devicesChanged", async () => {
+    setViewportWidth(1440);
+    const inner = createFixtureTransport("devices-fault");
+    let devicesCalls = 0;
+    let answered = false;
+    setTransport((command, args) => {
+      if (command === "devices_state") {
+        devicesCalls += 1;
+        return Promise.resolve(
+          structuredClone(answered ? devicesStateFixture : devicesFaultFixture)
+        );
+      }
+      return inner(command, args);
+    });
+    const shell = createShell();
+    await flush();
+
+    const nav = shell.querySelector("sb-nav-rail") as NavRail;
+    expect(nav.querySelectorAll(".sb-nav-rail__device")).toHaveLength(3);
+    expect(devicesCalls).toBe(1);
+
+    // The re-read only happens on the action: one call, no polling at rest.
+    await flush();
+    expect(devicesCalls).toBe(1);
+    answered = true;
+    shell.dispatchEvent(
+      new CustomEvent("sb-action", { detail: { name: "devicesChanged" }, bubbles: true })
+    );
+    await flush();
+    expect(devicesCalls).toBe(2);
+    expect(
+      [...nav.querySelectorAll(".sb-nav-rail__device-label")].map((row) => row.textContent)
+    ).toEqual(["Trainer · Wahoo Kickr · Ready", "Power · Assioma Duo · Ready"]);
+  });
+
+  it("drops a late devices_state answer once the shell moved on to another route", async () => {
+    setViewportWidth(1440);
+    const inner = createFixtureTransport("default");
+    const held: Array<(value: unknown) => void> = [];
+    setTransport((command, args) => {
+      if (command === "devices_state") {
+        return new Promise((resolve) => {
+          held.push(resolve);
+        });
+      }
+      return inner(command, args);
+    });
+    const shell = createShell();
+    await flush();
+    expect(held).toHaveLength(1);
+
+    // A second wide route re-reads: the first read is stale from then on.
+    shell.navigate("history");
+    await flush();
+    expect(held).toHaveLength(2);
+    const nav = shell.querySelector("sb-nav-rail") as NavRail;
+    held[0]?.(structuredClone(devicesFaultFixture));
+    await flush();
+    expect(nav.querySelectorAll(".sb-nav-rail__device")).toHaveLength(0);
+
+    held[1]?.(structuredClone(devicesStateFixture));
+    await flush();
+    expect(
+      [...nav.querySelectorAll(".sb-nav-rail__device-label")].map((row) => row.textContent)
+    ).toEqual(["Trainer · Wahoo Kickr · Ready", "Power · Assioma Duo · Ready"]);
   });
 
   it("serves the choose route through the same wide library block", async () => {
@@ -692,7 +815,35 @@ describe("wide shell composition (UI-18)", () => {
     expect(compact?.querySelector("sb-ride-graph")).toBeNull();
   });
 
-  it("opens the devices route from the rail as the L08 placeholder with Devices active (UI-32)", async () => {
+  it("mounts the compact Pair surface for the devices route below 1200 px (ISSUE-234)", async () => {
+    setViewportWidth(1024);
+    const shell = createShell({ fixture: "default", route: "devices" });
+    await flush();
+
+    expect(shell.getAttribute("data-layout")).toBeNull();
+    const pair = shell.querySelector("sb-screen-pair");
+    expect(pair).not.toBeNull();
+    expect(pair?.getAttribute("data-route")).toBe("devices");
+    expect(pair?.querySelector("sb-screen-header-phone h1")?.textContent).toBe("Add device");
+    expect(shell.querySelector("sb-screen-devices")).toBeNull();
+
+    // Resizing up swaps to the wide L08 Devices screen on the same route.
+    resize(1440);
+    await flush();
+    await flush();
+    expect(shell.querySelector("sb-laptop-shell sb-screen-devices")).not.toBeNull();
+    expect(shell.querySelector("sb-laptop-shell sb-screen-pair")).toBeNull();
+
+    // Resizing back below 1200 px lands on the compact Pair surface again —
+    // never the blank UI-32 placeholder.
+    resize(1024);
+    await flush();
+    await flush();
+    expect(shell.querySelector("sb-screen-pair")?.getAttribute("data-route")).toBe("devices");
+    expect(shell.querySelector("sb-screen-devices")).toBeNull();
+  });
+
+  it("opens the devices route from the rail as the wide L08 screen with Devices active (UI-32)", async () => {
     setViewportWidth(1440);
     const shell = createShell({ fixture: "default" });
     await flush();

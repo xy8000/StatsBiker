@@ -102,6 +102,15 @@ export const PAIR_ACTIONS = {
 /** The scan timeout the card and the frame label fix (`12 s`). */
 export const PAIR_SCAN_TIMEOUT_MS = 12000;
 
+/**
+ * The bubbling `sb-action` a device-changing command emits after it succeeded
+ * (ISSUE-234): `pair_device` here, `set_device_role` / `set_source_priority` /
+ * `forget_device` in the Devices screen. The shell answers it with one
+ * `devices_state()` re-read for the rail foot — the screens keep their own
+ * re-read for their surface.
+ */
+export const DEVICES_CHANGED_ACTION = "devicesChanged";
+
 const KIND_KEYS: Readonly<Record<string, StringKey>> = {
   trainer: "screens.pair.kind.trainer",
   heartRate: "screens.pair.kind.heartRate",
@@ -455,6 +464,9 @@ export class ScreenPair extends SbElement {
     this.#connected = row;
     this.#phase = row === null ? "nearby" : "paired";
     this.requestRender();
+    // The rail foot is fed from `devices_state()`: tell the shell the paired
+    // set changed (ISSUE-234) so it re-reads the rows in place.
+    this.emit("sb-action", { name: DEVICES_CHANGED_ACTION });
     if (this.#origin === "preRide") {
       this.emit("sb-action", { name: PAIR_ACTIONS.paired, route: "preRide" });
     }

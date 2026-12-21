@@ -8,8 +8,9 @@
  * hidden). The item height follows the NFR-63 44 px floor in analysis
  * density (--density-target-min) so the browser gate measures a valid target.
  * The foot holds the DEVICES caption and one device row per live peripheral
- * (status dot plus word); when the athlete's own display name is set the
- * rail also draws a 1 px divider and the name line under it.
+ * (status dot plus word); a strip without rows is not rendered (ISSUE-234) —
+ * when the athlete's own display name is set the rail draws the name line
+ * under a 1 px divider (the divider only separates a strip from the name).
  *
  * The collapsed 64 px icon rail of the 1200…1439 band is the
  * `.sb-nav-rail-collapsed` class (responsive.md §3 R4) — never a JS width
@@ -176,6 +177,22 @@
   block-size: 6px;
   border-radius: var(--radius-pill);
   background-color: var(--color-status-success);
+}
+
+/* The tone of one row (ISSUE-234): the dot carries the device's own state
+ * colour, the word beside it is always printed (style-guide §20 rule 3). The
+ * default rule above stays as the master's success; the three tone rules
+ * name the existing status tokens only — no new token. */
+.sb-nav-rail__device[data-tone="success"] .sb-nav-rail__dot {
+  background-color: var(--color-status-success);
+}
+
+.sb-nav-rail__device[data-tone="warning"] .sb-nav-rail__dot {
+  background-color: var(--color-status-warning);
+}
+
+.sb-nav-rail__device[data-tone="danger"] .sb-nav-rail__dot {
+  background-color: var(--color-status-danger);
 }
 
 .sb-nav-rail__device-label {

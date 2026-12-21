@@ -532,7 +532,8 @@ describe("pre-ride check devices", () => {
     ]);
     expect(lines.map((line) => line.querySelector(".sb-device-row")?.getAttribute("data-tone"))).toEqual([
       "success",
-      "danger",
+      // ISSUE-234: a remembered, switched-off device (`lost`) is warning at rest.
+      "warning",
       "warning"
     ]);
   });
@@ -544,12 +545,15 @@ describe("pre-ride check devices", () => {
     expect(deviceRoleLabel("somethingNew")).toBe("somethingNew");
     expect(deviceStateLabel("ready")).toBe(t("screens.preRideCheck.deviceState.ready"));
     expect(deviceStateLabel("lost")).toBe(t("screens.preRideCheck.deviceState.lost"));
+    expect(deviceStateLabel("lost")).toBe("Not connected");
     expect(deviceStateLabel("somethingNew")).toBe("somethingNew");
   });
 
-  it("gives a ready line the success tone, lost/closed danger and the rest warning", () => {
+  it("gives a ready line the success tone, lost and the rest warning, closed danger", () => {
     expect(deviceTone(device({ state: "ready", ready: true }))).toBe("success");
-    expect(deviceTone(device({ state: "lost", ready: false }))).toBe("danger");
+    // ISSUE-234: a remembered, switched-off device is `Not connected` in
+    // warning, not a danger fault at rest.
+    expect(deviceTone(device({ state: "lost", ready: false }))).toBe("warning");
     expect(deviceTone(device({ state: "closed", ready: false }))).toBe("danger");
     expect(deviceTone(device({ state: "degraded", ready: false }))).toBe("warning");
     expect(deviceTone(device({ state: "reconnecting", ready: false }))).toBe("warning");
