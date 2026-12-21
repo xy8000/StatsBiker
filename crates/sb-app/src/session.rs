@@ -82,8 +82,10 @@ fn refusal_outcome(error: &PortError) -> AttemptOutcome {
 }
 
 /// A link-level error clears the device half of C2 (§9.7): the trainer is no
-/// longer answering, so retries stop and the fault is `warned`.
-fn is_link_error(error: &PortError) -> bool {
+/// longer answering, so retries stop and the fault is `warned`. Also the
+/// predicate the idle readings read uses to mark a device `lost` instead of
+/// failing the screen (Issue #238, E3).
+pub(crate) fn is_link_error(error: &PortError) -> bool {
     matches!(
         error,
         PortError::Disconnected(_) | PortError::Unavailable(_)

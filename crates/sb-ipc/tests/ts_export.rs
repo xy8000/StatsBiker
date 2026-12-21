@@ -83,6 +83,10 @@ fn every_dto_is_present() {
         "MetricPriorityDto",
         "ResolvedSourceDto",
         "DevicesDto",
+        "DeviceMetricReadingDto",
+        "DeviceReadingRowDto",
+        "ValueReadingDto",
+        "DeviceReadingsDto",
         "ConnectionLogPreviewDto",
         "ConnectionLogExportDto",
     ] {

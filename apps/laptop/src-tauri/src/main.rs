@@ -48,6 +48,7 @@ fn main() {
             sb_shell_laptop::commands::pair_device,
             sb_shell_laptop::commands::forget_device,
             sb_shell_laptop::commands::devices_state,
+            sb_shell_laptop::commands::device_readings,
             sb_shell_laptop::commands::home_state,
             sb_shell_laptop::commands::workout_library,
             sb_shell_laptop::commands::choose_workout,

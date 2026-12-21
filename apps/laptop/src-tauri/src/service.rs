@@ -43,16 +43,16 @@ use sb_domain::{
 };
 use sb_ipc::{
     AthleteSettingsDto, ConnectionLogExportDto, ConnectionLogPreviewDto, DeleteRideResultDto,
-    DeviceLineDto, DevicesDto, DuplicateCandidateDto, ErrorDto, EstimateMaxHrDto, ExportFormatDto,
-    ExportPreviewDto, ExportResultDto, HistoryDto, HistoryQueryDto, HomeDto, MergeResultDto,
-    MergeRidesDto, PairedDto, PreRideContext, PreRideDto, RetentionPolicyDto, RetentionPreviewDto,
-    RetentionStateDto, SaveAthleteNameDto, SaveMaxHrDto, SaveSettingsDto, ScanResultDto,
-    SessionStateDto, SummaryDto, WorkoutLibraryDto, athlete_settings_dto,
-    connection_log_export_dto, connection_log_preview_dto, delete_ride_result_dto,
-    device_entry_line, devices_dto, duplicate_candidates_dto, export_preview_dto,
-    export_result_dto, history_dto, library_dto, merge_result_dto, planned_entry_dto, pre_ride_dto,
-    retention_preview_dto, retention_state_dto, ride_detail_dto, scan_result_dto, session_state,
-    summary_dto,
+    DeviceLineDto, DeviceReadingsDto, DevicesDto, DuplicateCandidateDto, ErrorDto,
+    EstimateMaxHrDto, ExportFormatDto, ExportPreviewDto, ExportResultDto, HistoryDto,
+    HistoryQueryDto, HomeDto, MergeResultDto, MergeRidesDto, PairedDto, PreRideContext, PreRideDto,
+    RetentionPolicyDto, RetentionPreviewDto, RetentionStateDto, SaveAthleteNameDto, SaveMaxHrDto,
+    SaveSettingsDto, ScanResultDto, SessionStateDto, SummaryDto, WorkoutLibraryDto,
+    athlete_settings_dto, connection_log_export_dto, connection_log_preview_dto,
+    delete_ride_result_dto, device_entry_line, device_readings_dto, devices_dto,
+    duplicate_candidates_dto, export_preview_dto, export_result_dto, history_dto, library_dto,
+    merge_result_dto, planned_entry_dto, pre_ride_dto, retention_preview_dto, retention_state_dto,
+    ride_detail_dto, scan_result_dto, session_state, summary_dto,
 };
 use sb_ports::{
     AthleteSettings, HistoryRange, HistorySort, HostCapabilities, PortError, RideLogPort,
@@ -1197,6 +1197,28 @@ impl Shell {
         let mut inner = self.lock();
         inner.refresh_linked_devices();
         inner.devices_dto()
+    }
+
+    /// `device_readings` (Issue #238, E1–E6): the Device overview's live read
+    /// — one row per device with the values it delivers, the five value types
+    /// in their fixed order and the device the ERG loop regulates on.
+    ///
+    /// It is the one read that **drains** the port while its route is open:
+    /// the pending samples are consumed into the host's readings cache (the
+    /// same store the ride pump feeds) and stamped with the monotonic clock.
+    /// A drain error is swallowed — this read is not a ride, the screen keeps
+    /// what it had and the next successful read decides. `devices_state` stays
+    /// the pure structural read beside it.
+    pub fn device_readings(&self) -> DeviceReadingsDto {
+        let mut inner = self.lock();
+        inner.refresh_linked_devices();
+        {
+            let ShellInner { runtime, host, .. } = &mut *inner;
+            let mut ports = session_ports(runtime);
+            let _ = host.poll_readings(&mut ports);
+        }
+        let ShellInner { runtime, host, .. } = &*inner;
+        device_readings_dto(&host.device_readings(runtime.clock.as_ref()))
     }
 
     /// `forget_device` (BE-49, DEV-11, DEV-04, DEV-05): forget the named
