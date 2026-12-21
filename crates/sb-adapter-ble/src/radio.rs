@@ -95,6 +95,12 @@ pub trait Radio: Send + Sync {
     ) -> RadioFuture<'a, ()>;
     /// The next notification or link-loss event from any link.
     fn next_event(&self) -> RadioFuture<'_, RadioEvent>;
+    /// Every event that is already waiting, without blocking; an empty list
+    /// when nothing is queued. The worker takes whatever accumulated since
+    /// the last poll with it and keeps only the newest reading per source
+    /// (ISSUE-250), so a consumer that polls slower than the device notifies
+    /// never reads through a growing backlog.
+    fn queued_events(&self) -> RadioFuture<'_, Vec<RadioEvent>>;
 }
 
 /// Map a `btleplug` error at the edge, exactly as the adapter did before the
@@ -436,6 +442,23 @@ pub(crate) mod btleplug_radio {
                     .ok_or_else(|| PortError::Disconnected("ble event stream closed".into()))
             })
         }
+
+        fn queued_events(&self) -> RadioFuture<'_, Vec<RadioEvent>> {
+            Box::pin(async move {
+                let mut rx = self.events_rx.lock().await;
+                let mut events = Vec::new();
+                loop {
+                    match rx.try_recv() {
+                        Ok(event) => events.push(event),
+                        Err(tokio::sync::mpsc::error::TryRecvError::Empty) => break,
+                        Err(tokio::sync::mpsc::error::TryRecvError::Disconnected) => {
+                            return Err(PortError::Disconnected("ble event stream closed".into()));
+                        }
+                    }
+                }
+                Ok(events)
+            })
+        }
     }
 }
 
@@ -683,6 +706,14 @@ mod fake {
         /// window always ends with `stop_scan`, also on cancel).
         pub fn scan_stops(&self) -> usize {
             self.state.lock().expect("fake radio").scan_stops
+        }
+
+        /// How many injected events are still waiting unread in the fake's
+        /// queue. The queue stands in for the radio's notification channel,
+        /// so a test can assert that a fast device builds no backlog
+        /// (ISSUE-250).
+        pub fn queued_events(&self) -> usize {
+            self.state.lock().expect("fake radio").events.len()
         }
     }
 
@@ -1149,6 +1180,11 @@ mod fake {
                 Some(event) => ready(Ok(event)),
                 None => Box::pin(std::future::pending()),
             }
+        }
+
+        fn queued_events(&self) -> RadioFuture<'_, Vec<RadioEvent>> {
+            let mut state = self.state.lock().expect("fake radio");
+            ready(Ok(state.events.drain(..).collect()))
         }
     }
 }

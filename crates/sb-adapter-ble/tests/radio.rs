@@ -9,11 +9,23 @@ use sb_adapter_ble::{
     BleTrainer, FakeBehavior, FakeCharacteristicScript, FakePeripheralScript, FakeRadio, ftms,
     sensor,
 };
-use sb_domain::{DeviceId, DeviceState, Metric, Watt};
-use sb_ports::{BodyLocation, PortError, ScanCancel, SensorFacts, TrainerPort};
+use sb_domain::{DeviceId, DeviceState, Metric, SourceId, Watt};
+use sb_ports::{BodyLocation, PortError, SampleTick, ScanCancel, SensorFacts, TrainerPort};
 
 fn watt(value: u16) -> Watt {
     Watt::new(value).expect("in-range watt")
+}
+
+/// One FTMS Indoor Bike Data notification: flags `0x0044` (cadence and power
+/// present, speed present because bit 0 is clear), speed 0, cadence 90 rpm in
+/// 0.5 rpm units, power in W — the layout the fake's scripted trainer sends.
+fn indoor_bike(power_w: u16) -> Vec<u8> {
+    let flags: u16 = 0x0044;
+    let mut value = flags.to_le_bytes().to_vec();
+    value.extend_from_slice(&0u16.to_le_bytes());
+    value.extend_from_slice(&(90u16 * 2).to_le_bytes());
+    value.extend_from_slice(&(power_w as i16).to_le_bytes());
+    value
 }
 
 #[test]
@@ -402,4 +414,162 @@ fn sensor_fact_reads_are_optional_and_never_abort_the_connect() {
     let found = port.scan(Duration::ZERO).expect("scan");
     let caps = port.connect(&found[0].id).expect("connect succeeds");
     assert_eq!(caps.sensor, SensorFacts::default());
+}
+
+/// ISSUE-250 — a trainer that notifies at 4 Hz while the ride tick polls once
+/// a second. The poll must answer the newest reading, not the oldest queued
+/// one, and the radio's queue must not grow: after 30 s at 4 Hz the live
+/// reading is the 120 W of second 30, not the 1 W of second 1.
+#[test]
+fn a_four_hertz_trainer_never_builds_a_backlog_and_every_poll_answers_the_newest_reading() {
+    let fake = FakeRadio::trainer();
+    let radio = fake.handle();
+    let mut port = BleTrainer::with_radio(Box::new(fake));
+    let trainer = port
+        .scan(Duration::ZERO)
+        .expect("scan")
+        .into_iter()
+        .next()
+        .expect("the fixture advertises the trainer")
+        .id;
+    port.connect(&trainer).expect("connect the trainer");
+
+    let mut recorded: Vec<SampleTick> = Vec::new();
+    for second in 1u16..=30 {
+        for step in 0u16..4 {
+            let watts = (second - 1) * 4 + step + 1;
+            radio.notify(trainer.as_str(), ftms::INDOOR_BIKE_DATA, indoor_bike(watts));
+        }
+        // One poll a second with no wait: what the 1 Hz ride tick does
+        // (`RideCore::pump` → `poll_sample(DEFAULT_POLL_WAIT)`).
+        let tick = port
+            .poll_sample(Duration::ZERO)
+            .expect("poll")
+            .expect("a reading from the trainer");
+        recorded.push(tick);
+        assert_eq!(
+            radio.queued_events(),
+            0,
+            "second {second}: the poll leaves no unread notification queued"
+        );
+    }
+    assert_eq!(recorded.len(), 30, "one recorded sample per second");
+    for (index, tick) in recorded.iter().enumerate() {
+        let newest_of_second = (index as u16 + 1) * 4;
+        assert_eq!(
+            tick.power,
+            Some(watt(newest_of_second)),
+            "second {}: the poll answers that second's newest reading, not an older queued one",
+            index + 1
+        );
+    }
+    let live = recorded.last().expect("a recorded reading");
+    assert_eq!(
+        live.power,
+        Some(watt(120)),
+        "the live reading at second 30 is the newest one (120 W), not the 30 s old 1 W"
+    );
+}
+
+/// ISSUE-250 — a reading is a level value: a notification that arrives before
+/// the previous one was polled supersedes it instead of queueing behind it.
+#[test]
+fn a_newer_reading_replaces_an_unread_one_of_the_same_source() {
+    let fake = FakeRadio::trainer();
+    let radio = fake.handle();
+    let mut port = BleTrainer::with_radio(Box::new(fake));
+    let trainer = port
+        .scan(Duration::ZERO)
+        .expect("scan")
+        .into_iter()
+        .next()
+        .expect("the fixture advertises the trainer")
+        .id;
+    port.connect(&trainer).expect("connect the trainer");
+
+    radio.notify(trainer.as_str(), ftms::INDOOR_BIKE_DATA, indoor_bike(100));
+    radio.notify(trainer.as_str(), ftms::INDOOR_BIKE_DATA, indoor_bike(140));
+    let tick = port
+        .poll_sample(Duration::ZERO)
+        .expect("poll")
+        .expect("a reading");
+    assert_eq!(
+        tick.power,
+        Some(watt(140)),
+        "the unread 100 W was superseded, not delivered"
+    );
+    assert_eq!(radio.queued_events(), 0, "nothing is left queued");
+}
+
+/// ISSUE-250 — coalescing per source never starves a second source: the
+/// trainer's four notifications in a second keep one entry, the strap's one
+/// its own, and consecutive polls answer each source in turn.
+#[test]
+fn coalescing_per_source_keeps_the_other_sources_reading_and_takes_turns() {
+    let fake = FakeRadio::with_sensors();
+    let radio = fake.handle();
+    let mut port = BleTrainer::with_radio(Box::new(fake));
+    let trainer = DeviceId::new("ble-fake-kickr");
+    let strap = DeviceId::new("ble-fake-hr");
+    port.connect(&trainer).expect("connect the trainer");
+    port.connect(&strap).expect("connect the strap");
+    for watts in [201u16, 202, 203, 210] {
+        radio.notify(trainer.as_str(), ftms::INDOOR_BIKE_DATA, indoor_bike(watts));
+    }
+    radio.notify(
+        strap.as_str(),
+        sensor::HEART_RATE_MEASUREMENT,
+        vec![0x00, 152],
+    );
+
+    let first = port
+        .poll_sample(Duration::ZERO)
+        .expect("poll")
+        .expect("a reading");
+    assert_eq!(first.source, SourceId::new(trainer.clone(), Metric::Power));
+    assert_eq!(first.power, Some(watt(210)), "the trainer's newest reading");
+    let second = port
+        .poll_sample(Duration::ZERO)
+        .expect("poll")
+        .expect("a reading");
+    assert_eq!(
+        second.source,
+        SourceId::new(strap.clone(), Metric::HeartRate)
+    );
+    assert_eq!(
+        second.heart_rate_bpm,
+        Some(152),
+        "the strap's reading was kept, not overwritten by the trainer's stream"
+    );
+    assert_eq!(radio.queued_events(), 0, "nothing is left queued");
+}
+
+/// ISSUE-250 — a notification that carries two readings (a CSC frame:
+/// cadence and speed) still delivers both, in the order the frame produced
+/// them; coalescing must not drop a different metric of the same frame.
+#[test]
+fn a_two_reading_frame_keeps_both_metrics_under_coalescing() {
+    let fake = FakeRadio::with_sensors();
+    let mut port = BleTrainer::with_radio(Box::new(fake));
+    let sensor_id = DeviceId::new("ble-fake-csc");
+    port.connect(&sensor_id)
+        .expect("connect the speed and cadence sensor");
+    let first = port
+        .poll_sample(Duration::ZERO)
+        .expect("poll")
+        .expect("a cadence reading");
+    let second = port
+        .poll_sample(Duration::ZERO)
+        .expect("poll")
+        .expect("a speed reading");
+    assert_eq!(
+        first.source,
+        SourceId::new(sensor_id.clone(), Metric::Cadence)
+    );
+    assert_eq!(first.cadence_rpm, Some(90));
+    assert_eq!(
+        second.source,
+        SourceId::new(sensor_id.clone(), Metric::Speed)
+    );
+    assert_eq!(second.speed_kmh, Some(34));
 }
