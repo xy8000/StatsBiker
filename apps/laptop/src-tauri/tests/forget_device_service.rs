@@ -102,6 +102,10 @@ impl TrainerPort for SharedTrainer {
     fn disconnect(&mut self) -> Result<(), PortError> {
         self.0.lock().unwrap().disconnect()
     }
+
+    fn linked_devices(&mut self) -> Vec<DeviceId> {
+        self.0.lock().unwrap().linked_devices()
+    }
 }
 
 fn world(tag: &str, trainer: Arc<Mutex<FakeTrainer>>) -> (DataDir, Shell, Arc<ManualClock>) {

@@ -23,7 +23,8 @@
         "ready": true
       },
       "kind": "trainer",
-      "signal": "good"
+      "signal": "good",
+      "sensor": null
     },
     {
       "line": {
@@ -43,7 +44,11 @@
         "ready": true
       },
       "kind": "cyclingPower",
-      "signal": "fair"
+      "signal": "fair",
+      "sensor": {
+        "batteryPercent": null,
+        "bodyLocation": null
+      }
     }
   ],
   "priorities": [

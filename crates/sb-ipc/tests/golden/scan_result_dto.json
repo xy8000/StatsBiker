@@ -5,14 +5,16 @@
       "name": "Wahoo Kickr",
       "kind": "trainer",
       "controllable": true,
-      "paired": false
+      "paired": false,
+      "ready": false
     },
     {
       "id": "ble:11:22:33:44:55:66",
       "name": "Wahoo TICKR",
       "kind": "heartRate",
       "controllable": false,
-      "paired": true
+      "paired": true,
+      "ready": false
     }
   ]
 }

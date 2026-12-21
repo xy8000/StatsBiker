@@ -134,6 +134,10 @@ impl TrainerPort for ScriptedSim {
     fn disconnect(&mut self) -> Result<(), PortError> {
         self.sim.lock().unwrap().disconnect()
     }
+
+    fn linked_devices(&mut self) -> Vec<DeviceId> {
+        self.sim.lock().unwrap().linked_devices()
+    }
 }
 
 /// The comparable shape of one connection-log row: timestamp, kind word and

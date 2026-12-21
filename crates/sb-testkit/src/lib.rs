@@ -73,6 +73,13 @@ pub struct FakeTrainer {
     /// BE-15): their discovery row and the capabilities their connect answers
     /// with. Connecting one of these ids never touches the trainer link.
     pub sensors: Vec<(DiscoveredTrainer, Capabilities)>,
+    /// Standard-GATT sensor facts per device id (HR-Tracker #236): merged
+    /// into the connect answer of the named sensor. Empty yields `None/None`.
+    pub sensor_facts: Vec<(DeviceId, sb_ports::SensorFacts)>,
+    /// Devices the fake currently holds a link to (HR-Tracker #236, B1): a
+    /// successful connect adds its id, a disconnect clears the list; a test
+    /// can drop one link with [`FakeTrainer::lose_link`].
+    pub linked: Vec<DeviceId>,
     /// How many times `scan` was called, so a test can prove a remembered
     /// device reconnected without a scan (DEV-11, BE-17).
     pub scans: usize,
@@ -191,6 +198,25 @@ impl FakeTrainer {
         self.writes.last().copied()
     }
 
+    /// Attach the standard-GATT facts (battery percent, body sensor location)
+    /// the named sensor reports at connect (HR-Tracker #236).
+    pub fn with_sensor_facts(
+        mut self,
+        id: impl Into<String>,
+        facts: sb_ports::SensorFacts,
+    ) -> Self {
+        self.sensor_facts.push((DeviceId::new(id), facts));
+        self
+    }
+
+    /// Drop one link without a poll error (HR-Tracker #236, B1): the device
+    /// leaves `linked_devices()` while the port state stays as it is, the way
+    /// a strap that is taken off stops its notification stream without a ride
+    /// poll noticing it.
+    pub fn lose_link(&mut self, id: &DeviceId) {
+        self.linked.retain(|linked| linked != id);
+    }
+
     /// An id whose connect fails `NotFound`: a device that is not present
     /// when the app tries to reconnect it (DEV-11, BE-17).
     pub fn with_missing(mut self, id: impl Into<String>) -> Self {
@@ -216,10 +242,23 @@ impl TrainerPort for FakeTrainer {
         }
         self.connected = Some(id.clone());
         self.state = Some(DeviceState::Ready);
-        if let Some((_, capabilities)) = self.sensors.iter().find(|(device, _)| &device.id == id) {
-            return Ok(*capabilities);
+        if !self.linked.contains(id) {
+            self.linked.push(id.clone());
         }
-        Ok(self.capabilities)
+        let facts = self
+            .sensor_facts
+            .iter()
+            .find(|(device, _)| device == id)
+            .map(|(_, facts)| *facts)
+            .unwrap_or_default();
+        if let Some((_, capabilities)) = self.sensors.iter().find(|(device, _)| &device.id == id) {
+            let mut capabilities = *capabilities;
+            capabilities.sensor = facts;
+            return Ok(capabilities);
+        }
+        let mut capabilities = self.capabilities;
+        capabilities.sensor = facts;
+        Ok(capabilities)
     }
 
     fn request_control(&mut self) -> Result<(), PortError> {
@@ -286,7 +325,12 @@ impl TrainerPort for FakeTrainer {
 
     fn disconnect(&mut self) -> Result<(), PortError> {
         self.state = Some(DeviceState::Closed);
+        self.linked.clear();
         Ok(())
+    }
+
+    fn linked_devices(&mut self) -> Vec<DeviceId> {
+        self.linked.clone()
     }
 }
 

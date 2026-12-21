@@ -72,6 +72,7 @@ fn a_discovered_device_maps_to_the_contract_row() {
         kind: DeviceKind::Trainer,
         controllable: true,
         paired: false,
+        ready: false,
     };
     let dto = discovered_device_dto(&device);
     assert_eq!(
@@ -82,6 +83,7 @@ fn a_discovered_device_maps_to_the_contract_row() {
             kind: "trainer",
             controllable: true,
             paired: false,
+            ready: false,
         }
     );
 
@@ -93,13 +95,27 @@ fn a_discovered_device_maps_to_the_contract_row() {
             kind: DeviceKind::HeartRate,
             controllable: false,
             paired: true,
+            ready: false,
+        },
+        sb_app::DiscoveredDevice {
+            id: DeviceId::new("ble:22:33:44:55:66:77"),
+            name: "Assioma Duo".to_owned(),
+            kind: DeviceKind::CyclingPower,
+            controllable: false,
+            paired: true,
+            ready: true,
         },
     ];
     let scan: ScanResultDto = scan_result_dto(&found);
-    assert_eq!(scan.devices.len(), 2);
+    assert_eq!(scan.devices.len(), 3);
     assert_eq!(scan.devices[1].kind, "heartRate");
     assert!(!scan.devices[1].controllable);
     assert!(scan.devices[1].paired);
+    assert!(
+        !scan.devices[1].ready,
+        "a remembered strap that is not connected is paired but not ready (HR-Tracker #236)"
+    );
+    assert!(scan.devices[2].paired && scan.devices[2].ready);
 
     let empty: ScanResultDto = scan_result_dto(&[]);
     assert!(empty.devices.is_empty(), "an empty scan is an empty list");
@@ -152,6 +168,18 @@ fn devices_dto_builds_rows_priorities_resolved_and_the_probe_answer() {
             ("ble:aa:bb:cc:dd:ee:ff", "control", "trainer", "good"),
             ("ble:11:22:33:44:55:66", "power", "cyclingPower", "fair"),
         ]
+    );
+    assert!(
+        dto.devices[0].sensor.is_none(),
+        "a trainer row carries no sensor facts block (HR-Tracker #236)"
+    );
+    assert_eq!(
+        dto.devices[1].sensor,
+        Some(sb_ipc::SensorFactsDto {
+            battery_percent: None,
+            body_location: None,
+        }),
+        "a sensor row carries the block with null facts it did not report"
     );
 
     // The four priority rows in the fixed order, unknown ids kept as the id.
@@ -227,4 +255,80 @@ fn a_device_without_a_scan_reading_has_the_unknown_signal_word() {
     assert_eq!(dto.devices[0].kind, "trainer");
     assert!(!dto.capabilities.ble);
     assert_eq!(dto.resolved[0].device_id, None);
+}
+
+/// HR-Tracker #236: the sensor facts (battery percent, body sensor location)
+/// reach the wire for a strap and map their words; a strap that reports only
+/// some of them keeps the other null.
+#[test]
+fn sensor_facts_map_to_the_wire_words_and_stay_null_when_unreported() {
+    let mut registry = DeviceRegistry::new();
+    registry.register(
+        DeviceId::new("ble:11:22:33:44:55:66"),
+        "HRM-Pro Plus:123456",
+        DeviceRole::HeartRate,
+        DeviceKind::HeartRate,
+        Some(-61),
+    );
+    let caps = Capabilities {
+        heart_rate: true,
+        sensor: sb_app::SensorFacts {
+            battery_percent: Some(85),
+            body_location: Some(sb_app::BodyLocation::Chest),
+        },
+        ..Capabilities::default()
+    };
+    registry
+        .connected(
+            &DeviceId::new("ble:11:22:33:44:55:66"),
+            "HRM-Pro Plus:123456",
+            &caps,
+            1_000,
+        )
+        .expect("the strap connects");
+    registry.register(
+        DeviceId::new("ble:33:44:55:66:77:88"),
+        "HRM 200",
+        DeviceRole::HeartRate,
+        DeviceKind::HeartRate,
+        Some(-64),
+    );
+    let caps = Capabilities {
+        heart_rate: true,
+        sensor: sb_app::SensorFacts {
+            battery_percent: None,
+            body_location: Some(sb_app::BodyLocation::EarLobe),
+        },
+        ..Capabilities::default()
+    };
+    registry
+        .connected(
+            &DeviceId::new("ble:33:44:55:66:77:88"),
+            "HRM 200",
+            &caps,
+            1_000,
+        )
+        .expect("the second strap connects");
+
+    let probe = FakeProbe::new(HostCapabilities {
+        ble: true,
+        ant: false,
+    });
+    let state = DevicesState::read(&probe, &registry, &SourcePriority::new());
+    let dto = devices_dto(&state, "linux");
+    assert_eq!(
+        dto.devices[0].sensor,
+        Some(sb_ipc::SensorFactsDto {
+            battery_percent: Some(85),
+            body_location: Some("chest"),
+        })
+    );
+    assert_eq!(
+        dto.devices[1].sensor,
+        Some(sb_ipc::SensorFactsDto {
+            battery_percent: None,
+            body_location: Some("earLobe"),
+        }),
+        "an unreported fact stays null, the reported one keeps its word"
+    );
 }

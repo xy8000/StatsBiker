@@ -5,10 +5,11 @@
 
 use std::time::Duration;
 
-use sb_app::{DiscoveredDevice, SessionHost, SessionSettings, WorkoutLibrary};
+use sb_app::{DiscoveredDevice, SessionHost, SessionPorts, SessionSettings, WorkoutLibrary};
 use sb_domain::{DeviceId, DeviceRole, DeviceState};
 use sb_ports::{
     Capabilities, DeviceKind, MissingCharacteristics, PortError, RememberedDevicesPort,
+    SensorFacts, TrainerPort,
 };
 use sb_testkit::{FakeTrainer, InMemoryLog, ManualClock};
 
@@ -257,4 +258,153 @@ fn pairing_an_unknown_id_is_the_ports_error_and_registers_nothing() {
     assert!(!error.is_retryable());
     assert!(host.devices().is_empty(), "nothing was registered");
     assert!(log.load_remembered_devices().expect("loads").is_empty());
+}
+
+/// HR-Tracker #236 (B2): a remembered Garmin strap that is not connected
+/// reads `paired: true, ready: false`; `pair_device` on that id reconnects it
+/// under its remembered name with its sensor facts, and pairing an already
+/// connected strap again holds one link, not two.
+#[test]
+fn a_remembered_strap_is_paired_but_not_ready_until_pair_device_reconnects_it() {
+    let facts = SensorFacts {
+        battery_percent: Some(85),
+        body_location: Some(sb_ports::BodyLocation::Chest),
+    };
+    let mut trainer = FakeTrainer::new(controllable())
+        .with_sensor("fake-hr", "HRM-Pro Plus:123456", heart_rate_strap())
+        .with_sensor_facts("fake-hr", facts);
+    let mut log = InMemoryLog::default();
+    log.remember_device(&sb_ports::RememberedDevice::new(
+        id("fake-hr"),
+        "HRM-Pro Plus:123456",
+        DeviceRole::HeartRate,
+    ))
+    .expect("seed the remembered store");
+    let clock = ManualClock::new(EPOCH_MS);
+    let mut host = host();
+
+    // Remembered, no registry entry yet: paired and not ready.
+    let found = host
+        .scan_devices(&mut trainer, &mut log, Duration::from_millis(50))
+        .expect("scan");
+    let strap = found
+        .iter()
+        .find(|device| device.id == id("fake-hr"))
+        .expect("the strap is listed");
+    assert!(strap.paired);
+    assert!(
+        !strap.ready,
+        "a remembered strap without a link is paired but not ready"
+    );
+
+    // The reconnect: `pair_device` on the remembered id connects the strap.
+    let entry = host
+        .pair_device(&mut trainer, &mut log, &clock, &id("fake-hr"))
+        .expect("the remembered strap reconnects");
+    assert_eq!(entry.state, DeviceState::Ready);
+    assert_eq!(entry.role, DeviceRole::HeartRate);
+    assert_eq!(entry.kind, DeviceKind::HeartRate);
+    assert_eq!(
+        entry.name, "HRM-Pro Plus:123456",
+        "the remembered name is kept"
+    );
+    assert_eq!(entry.capabilities.sensor, facts);
+    assert_eq!(trainer.control_requests, 0, "no FTMS control for a strap");
+
+    // A scan while connected reports paired and ready.
+    let found = host
+        .scan_devices(&mut trainer, &mut log, Duration::from_millis(50))
+        .expect("scan again");
+    let strap = found
+        .iter()
+        .find(|device| device.id == id("fake-hr"))
+        .expect("the strap is listed");
+    assert!(strap.paired && strap.ready);
+
+    // Pairing again does not duplicate the link.
+    host.pair_device(&mut trainer, &mut log, &clock, &id("fake-hr"))
+        .expect("pairing a connected strap again is fine");
+    assert_eq!(
+        trainer
+            .linked_devices()
+            .iter()
+            .filter(|linked| **linked == id("fake-hr"))
+            .count(),
+        1,
+        "one strap, one link"
+    );
+}
+
+/// HR-Tracker #236 (B1): a strap that is taken off stops its notification
+/// stream; the ride tick asks the port which links it holds, marks the strap
+/// `lost`, and the ride keeps running.
+#[test]
+fn a_sensor_link_loss_marks_the_strap_lost_on_the_next_ride_tick() {
+    let mut trainer =
+        FakeTrainer::new(controllable()).with_sensor("fake-hr", "Fake HR", heart_rate_strap());
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(EPOCH_MS);
+    let mut host = host();
+    host.scan_devices(&mut trainer, &mut log, Duration::from_millis(50))
+        .expect("scan");
+    host.pair_device(&mut trainer, &mut log, &clock, &id("fake-kickr"))
+        .expect("the trainer pairs");
+    host.pair_device(&mut trainer, &mut log, &clock, &id("fake-hr"))
+        .expect("the strap pairs");
+    host.choose("starter-vo2max-30-15")
+        .expect("the starter is in the library");
+    {
+        let mut ports = SessionPorts::new(&mut trainer, &mut log, &clock);
+        host.go(&mut ports).expect("GO starts the ride");
+    }
+    clock.advance_ms(1_000);
+    {
+        let mut ports = SessionPorts::new(&mut trainer, &mut log, &clock);
+        host.tick(&mut ports).expect("a tick with the strap linked");
+    }
+    assert_eq!(
+        host.devices()
+            .get(&id("fake-hr"))
+            .expect("strap entry")
+            .state,
+        DeviceState::Ready,
+        "a linked strap stays ready"
+    );
+
+    // The strap is taken off: the port no longer holds its link, but the
+    // trainer is still linked and the ride keeps running.
+    trainer.lose_link(&id("fake-hr"));
+    clock.advance_ms(1_000);
+    {
+        let mut ports = SessionPorts::new(&mut trainer, &mut log, &clock);
+        host.tick(&mut ports)
+            .expect("the tick marks the strap lost");
+    }
+    let strap = host.devices().get(&id("fake-hr")).expect("strap entry");
+    assert_eq!(strap.state, DeviceState::Lost);
+    assert!(!strap.ready());
+    assert_eq!(
+        host.devices()
+            .get(&id("fake-kickr"))
+            .expect("trainer entry")
+            .state,
+        DeviceState::Ready,
+        "the trainer link is untouched"
+    );
+    assert_eq!(host.state(), sb_app::SessionState::Running);
+    assert!(
+        host.devices().transitions().iter().any(|transition| {
+            transition.device == id("fake-hr")
+                && transition.from == DeviceState::Ready
+                && transition.to == DeviceState::Lost
+        }),
+        "the loss is logged as a device transition"
+    );
+    assert!(
+        host.resolved_source(sb_domain::Metric::HeartRate).is_none(),
+        "a lost strap resolves no heart-rate source"
+    );
+    let _ = host
+        .finish(&mut SessionPorts::new(&mut trainer, &mut log, &clock))
+        .expect("the ride finalises with the strap lost");
 }

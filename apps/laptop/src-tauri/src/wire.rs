@@ -178,6 +178,10 @@ impl TrainerPort for NoTrainer {
     fn disconnect(&mut self) -> Result<(), PortError> {
         Ok(())
     }
+
+    fn linked_devices(&mut self) -> Vec<sb_domain::DeviceId> {
+        Vec::new()
+    }
 }
 
 #[cfg(not(any(feature = "ble", feature = "sim")))]

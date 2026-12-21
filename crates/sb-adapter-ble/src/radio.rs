@@ -553,6 +553,15 @@ mod fake {
         /// The error the next radio write returns instead of succeeding
         /// (`fail_next_write`): a write the device did not take.
         write_error: Option<PortError>,
+        /// The error the next radio read returns instead of the scripted value
+        /// (`fail_next_read`): an optional sensor-fact read that failed
+        /// (HR-Tracker #236).
+        read_error: Option<PortError>,
+        /// Peripherals that are asleep: they do not advertise, disappear from
+        /// the scan list and refuse `connect` with `NotFound`, the way a Garmin
+        /// strap behaves until it is worn or its button pressed (HR-Tracker
+        /// #236).
+        asleep: HashSet<String>,
     }
 
     impl FakeState {
@@ -644,6 +653,32 @@ mod fake {
                 .remove(device);
         }
 
+        /// Put a peripheral to sleep (HR-Tracker #236): it stops advertising
+        /// and refuses `connect` with `NotFound`, like a Garmin strap that is
+        /// not being worn.
+        pub fn sleep(&self, device: &str) {
+            let mut state = self.state.lock().expect("fake radio");
+            state.advertising.remove(device);
+            state.asleep.insert(device.to_string());
+        }
+
+        /// Wake a sleeping peripheral: it advertises again and accepts
+        /// `connect`.
+        pub fn wake(&self, device: &str) {
+            let mut state = self.state.lock().expect("fake radio");
+            state.asleep.remove(device);
+            if state.device(device).is_some() {
+                state.advertising.insert(device.to_string());
+            }
+        }
+
+        /// Script the next characteristic read (with response) to fail with
+        /// `error` — an optional sensor-fact read that failed must not abort
+        /// the connect (HR-Tracker #236).
+        pub fn fail_next_read(&self, error: PortError) {
+            self.state.lock().expect("fake radio").read_error = Some(error);
+        }
+
         /// How many times the adapter scan was stopped (ISSUE-235: a scan
         /// window always ends with `stop_scan`, also on cancel).
         pub fn scan_stops(&self) -> usize {
@@ -710,6 +745,8 @@ mod fake {
                     events: VecDeque::new(),
                     adapters: 1,
                     write_error: None,
+                    read_error: None,
+                    asleep: HashSet::new(),
                 })),
             }
         }
@@ -774,6 +811,29 @@ mod fake {
         /// Point (DEV-01).
         pub fn read_only_trainer() -> Self {
             Self::scripted(vec![trainer_script(false)])
+        }
+
+        /// The Garmin chest-strap profile of HR-Tracker #236: advertised name
+        /// like the real `HRM-Pro Plus:123456`, Heart Rate service plus the
+        /// Battery service, and the standard-GATT facts a Garmin HRM exposes
+        /// — HR Measurement `0x2A37`, Body Sensor Location `0x2A38` = chest
+        /// and Battery Level `0x2A19` = 85 %.
+        pub fn garmin_strap() -> Self {
+            Self::scripted(vec![FakePeripheralScript {
+                id: "ble-fake-garmin-hrm".into(),
+                name: "HRM-Pro Plus:123456".into(),
+                services: vec![
+                    sensor::HEART_RATE_SERVICE.to_string(),
+                    sensor::BATTERY_SERVICE.to_string(),
+                ],
+                characteristics: vec![
+                    characteristic(sensor::HEART_RATE_MEASUREMENT, Vec::new()),
+                    characteristic(sensor::BODY_SENSOR_LOCATION, vec![0x01]),
+                    characteristic(sensor::BATTERY_LEVEL, vec![85]),
+                ],
+                rssi: Some(-61),
+                behavior: FakeBehavior::HeartRate { bpm: 152 },
+            }])
         }
 
         /// A handle for the test to inject events and read what was recorded.
@@ -947,7 +1007,7 @@ mod fake {
 
         fn connect<'a>(&'a self, device: &'a str) -> RadioFuture<'a, ()> {
             let mut state = self.state.lock().expect("fake radio");
-            if state.device(device).is_none() {
+            if state.device(device).is_none() || state.asleep.contains(device) {
                 return ready(Err(PortError::NotFound(device.to_string())));
             }
             let previous = state
@@ -998,7 +1058,10 @@ mod fake {
             device: &'a str,
             characteristic: &'a str,
         ) -> RadioFuture<'a, Vec<u8>> {
-            let state = self.state.lock().expect("fake radio");
+            let mut state = self.state.lock().expect("fake radio");
+            if let Some(error) = state.read_error.take() {
+                return ready(Err(error));
+            }
             let Some(script) = state.device(device) else {
                 return ready(Err(PortError::NotFound(device.to_string())));
             };

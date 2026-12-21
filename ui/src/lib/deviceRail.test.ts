@@ -29,7 +29,12 @@ function line(overrides: Partial<DeviceLineDto> = {}): DeviceLineDto {
 }
 
 function row(overrides: Partial<DeviceLineDto> = {}, kind = "cyclingPower", signal = "good"): DeviceRowDto {
-  return { line: line(overrides), kind, signal };
+  return {
+    line: line(overrides),
+    kind,
+    signal,
+    sensor: kind === "trainer" ? null : { batteryPercent: null, bodyLocation: null }
+  };
 }
 
 describe("railDeviceRows (ISSUE-234)", () => {

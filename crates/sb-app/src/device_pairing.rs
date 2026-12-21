@@ -38,17 +38,23 @@ pub struct DiscoveredDevice {
     /// Already in the device registry or remembered across restarts (BE-48):
     /// the nearby list renders it as paired and offers no second pair.
     pub paired: bool,
+    /// Already paired **and** connected right now (HR-Tracker #236, B2): the
+    /// registry entry is in `ready` or `degraded`. A remembered strap that is
+    /// asleep or simply not connected reads `paired: true, ready: false` and
+    /// the Pair surface offers `Connect` instead of an inert `Paired`.
+    pub ready: bool,
 }
 
 /// The `DiscoveredTrainer` records a scan answered: the pairing use case turns
-/// them into [`DiscoveredDevice`] with the paired state resolved.
-fn discovered_device(device: DiscoveredTrainer, paired: bool) -> DiscoveredDevice {
+/// them into [`DiscoveredDevice`] with the paired and ready state resolved.
+fn discovered_device(device: DiscoveredTrainer, paired: bool, ready: bool) -> DiscoveredDevice {
     DiscoveredDevice {
         id: device.id,
         name: device.name,
         kind: device.kind,
         controllable: device.controllable,
         paired,
+        ready,
     }
 }
 
@@ -94,9 +100,12 @@ impl SessionHost {
         Ok(found
             .into_iter()
             .map(|device| {
-                let paired = self.devices().get(&device.id).is_some()
-                    || remembered.iter().any(|row| row.id == device.id);
-                discovered_device(device, paired)
+                let entry = self.devices().get(&device.id);
+                let paired = entry.is_some() || remembered.iter().any(|row| row.id == device.id);
+                let ready = entry.is_some_and(|entry| {
+                    matches!(entry.state, DeviceState::Ready | DeviceState::Degraded)
+                });
+                discovered_device(device, paired, ready)
             })
             .collect())
     }

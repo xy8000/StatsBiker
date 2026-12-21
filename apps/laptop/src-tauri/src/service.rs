@@ -266,6 +266,17 @@ impl ShellInner {
         memory.remember(entry)
     }
 
+    /// Sync the port's linked devices into the registry before a device read
+    /// (HR-Tracker #236, B1): a strap that is taken off stops its notification
+    /// stream without a ride poll noticing it, so `devices_state`,
+    /// `home_state`, `pre_ride_check` and the `pair_device` answer ask the
+    /// port which links it still holds and mark a gone sensor `lost`.
+    fn refresh_linked_devices(&mut self) {
+        let ShellInner { runtime, host, .. } = self;
+        let at_epoch_ms = runtime.clock.epoch_millis() as i64;
+        host.sync_linked_devices(runtime.trainer.as_mut(), at_epoch_ms);
+    }
+
     /// One row per device the registry holds (DEV-05, BE-15): its role, its
     /// state from the domain's single state machine and the capabilities it
     /// reported at connect (DEV-01, BE-14: read-only labelling, missing
@@ -731,6 +742,7 @@ impl Shell {
     /// BE-22).
     pub fn home_state(&self) -> Result<HomeDto, ErrorDto> {
         let mut inner = self.lock();
+        inner.refresh_linked_devices();
         let today = inner.today()?;
         inner.refresh_preselection(&today)?;
         let planned = planned_from(&inner.runtime.log, &inner.runtime.library, &today)
@@ -773,6 +785,7 @@ impl Shell {
     /// next workout starts from `Idle` again.
     pub fn choose_workout(&self, workout_id: &str) -> Result<PreRideDto, ErrorDto> {
         let mut inner = self.lock();
+        inner.refresh_linked_devices();
         if inner.host.state() == SessionState::Running && !inner.ride_active {
             inner.rebuild_host();
         }
@@ -796,7 +809,8 @@ impl Shell {
     /// `pre_ride_check` (UI-10, tap 3): the pre-ride view of the selected
     /// workout with the device lines and the carried mode.
     pub fn pre_ride_check(&self) -> Result<PreRideDto, ErrorDto> {
-        let inner = self.lock();
+        let mut inner = self.lock();
+        inner.refresh_linked_devices();
         let view = inner
             .host
             .pre_ride()
@@ -1159,6 +1173,7 @@ impl Shell {
                 control: entry.capabilities.control,
             });
         }
+        inner.refresh_linked_devices();
         let dto = inner.devices_dto();
         let snapshot = {
             let ShellInner { runtime, host, .. } = &mut *inner;
@@ -1179,7 +1194,8 @@ impl Shell {
     /// where nothing ready supplies the metric). A pure read: nothing connects,
     /// writes or moves, and a running ride is untouched.
     pub fn devices_state(&self) -> DevicesDto {
-        let inner = self.lock();
+        let mut inner = self.lock();
+        inner.refresh_linked_devices();
         inner.devices_dto()
     }
 
@@ -1212,6 +1228,7 @@ impl Shell {
             inner.paired = None;
         }
         inner.source_priority = inner.host.source_priority().clone();
+        inner.refresh_linked_devices();
         let dto = inner.devices_dto();
         let snapshot = {
             let ShellInner { runtime, host, .. } = &mut *inner;

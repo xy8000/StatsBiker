@@ -337,7 +337,8 @@ describe("app shell routes", () => {
               name: "Garmin HRM",
               kind: "heartRate",
               controllable: false,
-              paired: false
+              paired: false,
+              ready: false
             }
           ]
         });
@@ -345,7 +346,12 @@ describe("app shell routes", () => {
       if (command === "pair_device") {
         paired = true;
         const devices = structuredClone(devicesStateFixture) as unknown as DevicesDto;
-        devices.devices.push({ line: hrLine, kind: "heartRate", signal: "good" });
+        devices.devices.push({
+          line: hrLine,
+          kind: "heartRate",
+          signal: "good",
+          sensor: { batteryPercent: null, bodyLocation: null }
+        });
         return Promise.resolve(devices);
       }
       return inner(command, args);

@@ -87,10 +87,10 @@ pub use retention::{
     retention_preview,
 };
 pub use sb_ports::{
-    Capabilities, DeletionReason, DeviceKind, DuplicateCandidate, DuplicateReason, HistoryRange,
-    HistoryRide, HistorySort, HistoryWorkout, HostCapabilities, MergedSources,
+    BodyLocation, Capabilities, DeletionReason, DeviceKind, DuplicateCandidate, DuplicateReason,
+    HistoryRange, HistoryRide, HistorySort, HistoryWorkout, HostCapabilities, MergedSources,
     MissingCharacteristic, MissingCharacteristics, READ_ONLY_TRAINER_REASON, RetentionPolicy,
-    RetentionPreview, RideDeletion, RideMerge, RideSyncState,
+    RetentionPreview, RideDeletion, RideMerge, RideSyncState, SensorFacts,
 };
 pub use session::{RideCore, RideSession, TargetWriteOutcome};
 pub use settings::{AthleteSettingsView, Settings, athlete_settings_view};

@@ -16,5 +16,6 @@
     "ready": true
   },
   "kind": "trainer",
-  "signal": "good"
+  "signal": "good",
+  "sensor": null
 }

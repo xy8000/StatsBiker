@@ -183,6 +183,13 @@ impl TrainerPort for ScriptableTrainer {
     fn disconnect(&mut self) -> Result<(), PortError> {
         self.inner.lock().expect("the trainer lock").disconnect()
     }
+
+    fn linked_devices(&mut self) -> Vec<DeviceId> {
+        self.inner
+            .lock()
+            .expect("the trainer lock")
+            .linked_devices()
+    }
 }
 
 fn runtime_in(dir: &TempDir, clock: Arc<ManualClock>, trainer: ScriptableTrainer) -> Runtime {

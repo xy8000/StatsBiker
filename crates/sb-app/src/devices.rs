@@ -457,6 +457,30 @@ impl DeviceRegistry {
         Ok(&self.entries[index])
     }
 
+    /// Sync the linked devices into the registry (HR-Tracker #236, B1): every
+    /// registered non-control device in `ready` or `degraded` whose id the
+    /// port no longer holds a link to moves to `lost`. A chest strap that is
+    /// taken off stops its notification stream without a ride poll noticing
+    /// it, so the registry has to ask the port which links are still there.
+    /// The control device stays with [`Self::sync_control_state`], which also
+    /// follows `degraded`/`reconnecting`; only a state move the DEV-05
+    /// machine allows is applied.
+    pub fn sync_linked_devices(&mut self, linked: &[DeviceId], at_epoch_ms: i64) {
+        let gone: Vec<DeviceId> = self
+            .entries
+            .iter()
+            .filter(|entry| {
+                entry.role != DeviceRole::Control
+                    && matches!(entry.state, DeviceState::Ready | DeviceState::Degraded)
+                    && !linked.contains(&entry.id)
+            })
+            .map(|entry| entry.id.clone())
+            .collect();
+        for id in gone {
+            let _ = self.transition(&id, DeviceState::Lost, at_epoch_ms);
+        }
+    }
+
     /// Forget one registered device (DEV-11, BE-49): move it to `closed`
     /// through the DEV-05 state machine (every state reaches `closed`; the
     /// accepted move stays in the transition log for the connection log), then
@@ -1056,5 +1080,68 @@ mod tests {
                 .connected()
             );
         }
+    }
+
+    #[test]
+    fn the_linked_sync_marks_gone_sensors_lost_and_leaves_control_and_linked_ones_alone() {
+        let mut registry = DeviceRegistry::new();
+        let trainer = Capabilities {
+            control: true,
+            ..Capabilities::default()
+        };
+        let strap = Capabilities {
+            heart_rate: true,
+            ..Capabilities::default()
+        };
+        registry
+            .connected(&id("kickr"), "Wahoo Kickr", &trainer, 1)
+            .unwrap();
+        registry
+            .connected(&id("strap"), "HRM-Pro Plus:123456", &strap, 1)
+            .unwrap();
+        registry
+            .connected(&id("meter"), "Assioma Duo", &strap, 1)
+            .unwrap();
+        registry.register(
+            id("idle"),
+            "Idle Sensor",
+            DeviceRole::HeartRate,
+            DeviceKind::HeartRate,
+            None,
+        );
+
+        // The strap link is gone, the meter is still linked, the trainer is
+        // the control device and the idle sensor never claimed a link.
+        registry.sync_linked_devices(&[id("kickr"), id("meter")], 2);
+        assert_eq!(
+            registry.get(&id("strap")).unwrap().state,
+            DeviceState::Lost,
+            "a ready sensor whose link is gone reads lost"
+        );
+        assert_eq!(
+            registry.get(&id("meter")).unwrap().state,
+            DeviceState::Ready
+        );
+        assert_eq!(
+            registry.get(&id("kickr")).unwrap().state,
+            DeviceState::Ready,
+            "the control device stays with its own sync"
+        );
+        assert_eq!(registry.get(&id("idle")).unwrap().state, DeviceState::Idle);
+        let logged = registry.transitions().last().unwrap();
+        assert_eq!(
+            (logged.device.clone(), logged.from, logged.to),
+            (id("strap"), DeviceState::Ready, DeviceState::Lost)
+        );
+
+        // A degraded sensor whose link is gone is marked lost too.
+        registry
+            .connected(&id("strap"), "HRM-Pro Plus:123456", &strap, 3)
+            .unwrap();
+        registry
+            .transition(&id("strap"), DeviceState::Degraded, 4)
+            .unwrap();
+        registry.sync_linked_devices(&[id("kickr"), id("meter")], 5);
+        assert_eq!(registry.get(&id("strap")).unwrap().state, DeviceState::Lost);
     }
 }

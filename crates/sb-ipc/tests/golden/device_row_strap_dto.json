@@ -1,0 +1,24 @@
+{
+  "line": {
+    "id": "ble:11:22:33:44:55:66",
+    "name": "HRM-Pro Plus:123456",
+    "role": "heartRate",
+    "state": "ready",
+    "control": false,
+    "simulation": false,
+    "resistance": false,
+    "power": false,
+    "cadence": false,
+    "heartRate": true,
+    "speed": false,
+    "missingCharacteristics": [],
+    "readOnlyReason": null,
+    "ready": true
+  },
+  "kind": "heartRate",
+  "signal": "good",
+  "sensor": {
+    "batteryPercent": 85,
+    "bodyLocation": "chest"
+  }
+}

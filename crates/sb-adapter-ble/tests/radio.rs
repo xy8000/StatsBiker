@@ -5,9 +5,12 @@
 
 use std::time::Duration;
 
-use sb_adapter_ble::{BleTrainer, FakeRadio, ftms};
-use sb_domain::{DeviceId, DeviceState, Watt};
-use sb_ports::{PortError, ScanCancel, TrainerPort};
+use sb_adapter_ble::{
+    BleTrainer, FakeBehavior, FakeCharacteristicScript, FakePeripheralScript, FakeRadio, ftms,
+    sensor,
+};
+use sb_domain::{DeviceId, DeviceState, Metric, Watt};
+use sb_ports::{BodyLocation, PortError, ScanCancel, SensorFacts, TrainerPort};
 
 fn watt(value: u16) -> Watt {
     Watt::new(value).expect("in-range watt")
@@ -220,4 +223,150 @@ fn a_pre_cancelled_scan_answers_at_once() {
         .expect("a cancelled scan answers its list");
     assert_eq!(found.len(), 1);
     assert!(asked.elapsed() < Duration::from_secs(1));
+}
+
+/// HR-Tracker #236 — the Garmin chest-strap profile: discovered with kind
+/// `heartRate` and its advertised `HRM-…` name, paired without any FTMS
+/// control write, linked while connected, streaming HR as `Metric::HeartRate`,
+/// and answering its standard-GATT facts (Battery Level, Body Sensor Location).
+#[test]
+fn the_garmin_strap_is_discovered_linked_and_answers_its_standard_gatt_facts() {
+    let fake = FakeRadio::garmin_strap();
+    let radio = fake.handle();
+    let mut port = BleTrainer::with_radio(Box::new(fake));
+
+    let found = port.scan(Duration::ZERO).expect("scan");
+    assert_eq!(found.len(), 1);
+    let strap = &found[0];
+    assert_eq!(strap.id, DeviceId::new("ble-fake-garmin-hrm"));
+    assert_eq!(strap.name, "HRM-Pro Plus:123456");
+    assert_eq!(strap.kind, sb_ports::DeviceKind::HeartRate);
+    assert!(!strap.controllable, "a strap is read-only");
+
+    let capabilities = port.connect(&strap.id).expect("connect the strap");
+    assert!(capabilities.heart_rate);
+    assert!(!capabilities.control, "a strap is never controllable");
+    assert_eq!(
+        capabilities.sensor,
+        SensorFacts {
+            battery_percent: Some(85),
+            body_location: Some(BodyLocation::Chest),
+        }
+    );
+    assert_eq!(port.state(), DeviceState::Ready);
+    assert_eq!(port.linked_devices(), vec![strap.id.clone()]);
+    assert!(
+        radio.writes().is_empty(),
+        "pairing a strap writes no FTMS control or target"
+    );
+
+    let tick = port
+        .poll_sample(Duration::ZERO)
+        .expect("poll")
+        .expect("a heart-rate reading");
+    assert_eq!(
+        tick.source,
+        sb_domain::SourceId::new(strap.id.clone(), Metric::HeartRate)
+    );
+    assert_eq!(tick.heart_rate_bpm, Some(152));
+
+    // Connecting the same strap again replaces the link instead of holding two.
+    port.connect(&strap.id).expect("reconnect the strap");
+    assert_eq!(port.linked_devices(), vec![strap.id.clone()]);
+    assert_eq!(radio.connects(strap.id.as_str()), 2);
+
+    port.disconnect().expect("disconnect");
+    assert!(port.linked_devices().is_empty());
+}
+
+/// HR-Tracker #236 — a sleeping Garmin strap does not advertise and refuses a
+/// connect until it wakes (worn / button), the normal state before a ride.
+#[test]
+fn a_sleeping_strap_does_not_advertise_or_connect_until_woken() {
+    let fake = FakeRadio::garmin_strap();
+    let radio = fake.handle();
+    radio.sleep("ble-fake-garmin-hrm");
+    let mut port = BleTrainer::with_radio(Box::new(fake));
+
+    let found = port.scan(Duration::ZERO).expect("scan");
+    assert!(found.is_empty(), "a sleeping strap does not advertise");
+    let error = port
+        .connect(&DeviceId::new("ble-fake-garmin-hrm"))
+        .expect_err("a sleeping strap does not answer");
+    assert!(
+        matches!(error, PortError::NotFound(_)),
+        "a sleeping strap is NotFound, got {error:?}"
+    );
+
+    radio.wake("ble-fake-garmin-hrm");
+    let found = port.scan(Duration::ZERO).expect("scan after wake");
+    assert_eq!(found.len(), 1, "the woken strap advertises again");
+    port.connect(&found[0].id)
+        .expect("the woken strap connects");
+}
+
+/// HR-Tracker #236 — the sensor-fact reads are optional: a strap without the
+/// Battery service answers battery `None`, a failed read leaves only that fact
+/// unreported, an out-of-range payload is rejected, and none of it aborts the
+/// connect.
+#[test]
+fn sensor_fact_reads_are_optional_and_never_abort_the_connect() {
+    // A plain HR strap with no Battery service and no Body Sensor Location.
+    let plain = FakeRadio::scripted(vec![FakePeripheralScript {
+        id: "ble-fake-hr-plain".into(),
+        name: "Wahoo TICKR".into(),
+        services: vec![sensor::HEART_RATE_SERVICE.to_string()],
+        characteristics: vec![FakeCharacteristicScript {
+            uuid: sensor::HEART_RATE_MEASUREMENT.to_string(),
+            value: Vec::new(),
+        }],
+        rssi: Some(-64),
+        behavior: FakeBehavior::HeartRate { bpm: 141 },
+    }]);
+    let mut port = BleTrainer::with_radio(Box::new(plain));
+    let found = port.scan(Duration::ZERO).expect("scan");
+    let caps = port.connect(&found[0].id).expect("plain strap connects");
+    assert_eq!(caps.sensor, SensorFacts::default());
+
+    // One read fails: the other fact still lands and the connect succeeds.
+    let fake = FakeRadio::garmin_strap();
+    let radio = fake.handle();
+    radio.fail_next_read(PortError::Timeout(2_000));
+    let mut port = BleTrainer::with_radio(Box::new(fake));
+    let found = port.scan(Duration::ZERO).expect("scan");
+    let caps = port
+        .connect(&found[0].id)
+        .expect("connect survives a failed read");
+    assert_eq!(caps.sensor.battery_percent, None);
+    assert_eq!(caps.sensor.body_location, Some(BodyLocation::Chest));
+
+    // Out-of-range payloads are rejected, never clamped or guessed.
+    let invalid = FakeRadio::scripted(vec![FakePeripheralScript {
+        id: "ble-fake-hr-invalid".into(),
+        name: "HRM 200".into(),
+        services: vec![
+            sensor::HEART_RATE_SERVICE.to_string(),
+            sensor::BATTERY_SERVICE.to_string(),
+        ],
+        characteristics: vec![
+            FakeCharacteristicScript {
+                uuid: sensor::HEART_RATE_MEASUREMENT.to_string(),
+                value: Vec::new(),
+            },
+            FakeCharacteristicScript {
+                uuid: sensor::BODY_SENSOR_LOCATION.to_string(),
+                value: vec![9],
+            },
+            FakeCharacteristicScript {
+                uuid: sensor::BATTERY_LEVEL.to_string(),
+                value: vec![200],
+            },
+        ],
+        rssi: Some(-61),
+        behavior: FakeBehavior::HeartRate { bpm: 150 },
+    }]);
+    let mut port = BleTrainer::with_radio(Box::new(invalid));
+    let found = port.scan(Duration::ZERO).expect("scan");
+    let caps = port.connect(&found[0].id).expect("connect succeeds");
+    assert_eq!(caps.sensor, SensorFacts::default());
 }

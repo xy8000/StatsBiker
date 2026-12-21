@@ -10,8 +10,9 @@ use std::time::Duration;
 
 use sb_domain::{DeviceId, DeviceState, Metric, Millis, ResistancePercent, SourceId, Watt};
 use sb_ports::{
-    Ack, Capabilities, DiscoveredTrainer, MissingCharacteristic, MissingCharacteristics, PortError,
-    READ_ONLY_TRAINER_REASON, SampleTick, TrainerPort,
+    Ack, BodyLocation, Capabilities, DiscoveredTrainer, MissingCharacteristic,
+    MissingCharacteristics, PortError, READ_ONLY_TRAINER_REASON, SampleTick, SensorFacts,
+    TrainerPort,
 };
 
 /// The id the simulator advertises unless configured otherwise.
@@ -129,12 +130,29 @@ impl SimSensorKind {
 struct SimSensor {
     id: DeviceId,
     kind: SimSensorKind,
+    /// The name the sensor advertises; the kind's default unless configured
+    /// (a Garmin strap advertises `HRM-Pro Plus:123456`-style names).
+    name: String,
     connected: bool,
+    /// A sleeping sensor does not advertise and refuses `connect` with
+    /// `NotFound`, the way a Garmin strap behaves until it is worn or its
+    /// button pressed (HR-Tracker #236).
+    awake: bool,
+    /// Standard-GATT facts reported at connect (HR-Tracker #236).
+    battery_percent: Option<u8>,
+    body_location: Option<BodyLocation>,
     /// Speed/cadence sensors emit two ticks; this picks the next one.
     cadence_next: bool,
 }
 
 impl SimSensor {
+    fn facts(&self) -> SensorFacts {
+        SensorFacts {
+            battery_percent: self.battery_percent,
+            body_location: self.body_location,
+        }
+    }
+
     fn tick(&mut self, at: Millis) -> SampleTick {
         match self.kind {
             SimSensorKind::HeartRate { bpm } => SampleTick {
@@ -289,13 +307,107 @@ impl SimTrainer {
     /// Advertise one sensor beside the trainer (DEV-02, BE-13). It is
     /// discovered read-only and connects independently of the trainer.
     pub fn with_sensor(mut self, id: impl Into<String>, kind: SimSensorKind) -> Self {
+        let id = DeviceId::new(id);
+        let name = kind.name().to_owned();
         self.sensors.push(SimSensor {
-            id: DeviceId::new(id),
+            id,
             kind,
+            name,
             connected: false,
+            awake: true,
+            battery_percent: None,
+            body_location: None,
             cadence_next: true,
         });
         self
+    }
+
+    /// The Garmin chest-strap profile of HR-Tracker #236: a heart-rate sensor
+    /// with the advertised name the real strap carries (`HRM-Pro Plus:123456`)
+    /// and the standard-GATT facts a Garmin HRM exposes — battery 85 % and
+    /// body location chest.
+    pub fn with_garmin_strap(
+        self,
+        id: impl Into<String>,
+        name: impl Into<String>,
+        bpm: u8,
+    ) -> Self {
+        let id = DeviceId::new(id);
+        let mut trainer = self.with_sensor(id.as_str(), SimSensorKind::HeartRate { bpm });
+        trainer.set_sensor(id.as_str(), |sensor| {
+            sensor.name = name.into();
+            sensor.battery_percent = Some(85);
+            sensor.body_location = Some(BodyLocation::Chest);
+        });
+        trainer
+    }
+
+    fn set_sensor(&mut self, id: &str, change: impl FnOnce(&mut SimSensor)) {
+        if let Some(sensor) = self
+            .sensors
+            .iter_mut()
+            .find(|sensor| sensor.id.as_str() == id)
+        {
+            change(sensor);
+        }
+    }
+
+    /// Replace the standard-GATT facts a configured sensor reports at connect
+    /// (HR-Tracker #236): `None` means the strap does not report that fact.
+    pub fn with_sensor_facts(
+        mut self,
+        id: &str,
+        battery_percent: Option<u8>,
+        body_location: Option<BodyLocation>,
+    ) -> Self {
+        self.set_sensor(id, |sensor| {
+            sensor.battery_percent = battery_percent;
+            sensor.body_location = body_location;
+        });
+        self
+    }
+
+    /// Start with the named sensor asleep (HR-Tracker #236): it does not
+    /// advertise in a scan and refuses `connect` with `NotFound` until
+    /// [`SimTrainer::wake_sensor`] is called — the Garmin strap that is not
+    /// being worn.
+    pub fn with_sensor_asleep(mut self, id: &str) -> Self {
+        self.set_sensor(id, |sensor| sensor.awake = false);
+        self
+    }
+
+    /// Wake a sleeping sensor: it advertises again and connects. Returns
+    /// whether the sensor exists.
+    pub fn wake_sensor(&mut self, id: &str) -> bool {
+        match self
+            .sensors
+            .iter_mut()
+            .find(|sensor| sensor.id.as_str() == id)
+        {
+            Some(sensor) => {
+                sensor.awake = true;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Drop one sensor's link while the trainer (if any) stays linked
+    /// (HR-Tracker #236, B1): the strap stops sending without a ride poll
+    /// noticing it, exactly like a strap that is taken off.
+    pub fn lose_sensor(&mut self, id: &str) -> bool {
+        let Some(sensor) = self
+            .sensors
+            .iter_mut()
+            .find(|sensor| sensor.id.as_str() == id)
+        else {
+            return false;
+        };
+        sensor.connected = false;
+        if !self.any_connected() {
+            self.state = DeviceState::Lost;
+        }
+        true
     }
 
     /// Queue one more fault while the simulator is running: a test can let the
@@ -431,9 +543,12 @@ impl TrainerPort for SimTrainer {
             rssi: Some(TRAINER_RSSI_DBM),
         }];
         for sensor in &self.sensors {
+            if !sensor.awake && !sensor.connected {
+                continue;
+            }
             found.push(DiscoveredTrainer {
                 id: sensor.id.clone(),
-                name: sensor.kind.name().into(),
+                name: sensor.name.clone(),
                 kind: sensor.kind.device_kind(),
                 controllable: false,
                 rssi: Some(sensor.kind.rssi_dbm()),
@@ -456,12 +571,22 @@ impl TrainerPort for SimTrainer {
             return Ok(self.capabilities);
         }
         if let Some(sensor) = self.sensors.iter_mut().find(|sensor| sensor.id == *id) {
+            if !sensor.awake && !sensor.connected {
+                // A sleeping strap does not advertise and does not answer
+                // (HR-Tracker #236); a trainer link stays as it is.
+                if !self.any_connected() {
+                    self.state = DeviceState::Lost;
+                }
+                return Err(PortError::NotFound(id.to_string()));
+            }
             // A sensor connects independently of the trainer: the trainer link,
             // its target and its sample clock stay as they are.
             sensor.connected = true;
             sensor.cadence_next = true;
+            let mut capabilities = sensor.kind.capabilities();
+            capabilities.sensor = sensor.facts();
             self.state = DeviceState::Ready;
-            return Ok(sensor.kind.capabilities());
+            return Ok(capabilities);
         }
         self.state = DeviceState::Lost;
         Err(PortError::NotFound(id.to_string()))
@@ -567,6 +692,23 @@ impl TrainerPort for SimTrainer {
             sensor.connected = false;
         }
         Ok(())
+    }
+
+    fn linked_devices(&mut self) -> Vec<DeviceId> {
+        if !matches!(self.state, DeviceState::Ready | DeviceState::Degraded) {
+            return Vec::new();
+        }
+        let mut linked = Vec::new();
+        if self.trainer_connected {
+            linked.push(self.id.clone());
+        }
+        linked.extend(
+            self.sensors
+                .iter()
+                .filter(|sensor| sensor.connected)
+                .map(|sensor| sensor.id.clone()),
+        );
+        linked
     }
 }
 
@@ -1060,5 +1202,80 @@ mod tests {
         linked.set_target(watt(180)).unwrap();
         linked.release().expect("the linked trainer releases");
         assert_eq!(linked.target(), None);
+    }
+
+    #[test]
+    fn the_garmin_strap_profile_advertises_its_name_facts_and_sleeps_until_woken() {
+        let mut sim = SimTrainer::new()
+            .with_garmin_strap("sim-garmin-hrm", "HRM-Pro Plus:123456", 152)
+            .with_sensor_asleep("sim-garmin-hrm");
+        let trainer = DeviceId::new(DEFAULT_DEVICE_ID);
+        let strap = DeviceId::new("sim-garmin-hrm");
+
+        // Asleep: the trainer advertises, the strap does not.
+        let found = sim.scan(Duration::ZERO).unwrap();
+        assert_eq!(found.len(), 1, "a sleeping strap does not advertise");
+        assert_eq!(found[0].id, trainer);
+
+        // Connecting the sleeping strap is NotFound, like a real strap.
+        assert_eq!(
+            sim.connect(&strap).unwrap_err(),
+            PortError::NotFound(strap.to_string())
+        );
+        assert!(
+            sim.linked_devices().is_empty(),
+            "no link is held after a refused connect"
+        );
+
+        // Woken: advertised with its Garmin name, read-only, kind heartRate.
+        assert!(sim.wake_sensor("sim-garmin-hrm"));
+        assert!(!sim.wake_sensor("unknown-strap"));
+        let found = sim.scan(Duration::ZERO).unwrap();
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[1].id, strap);
+        assert_eq!(found[1].name, "HRM-Pro Plus:123456");
+        assert_eq!(found[1].kind, sb_ports::DeviceKind::HeartRate);
+        assert!(!found[1].controllable);
+
+        // Connect answers the facts: battery 85 %, body location chest.
+        let caps = sim.connect(&strap).unwrap();
+        assert!(caps.heart_rate);
+        assert!(!caps.control);
+        assert_eq!(
+            caps.sensor,
+            SensorFacts {
+                battery_percent: Some(85),
+                body_location: Some(BodyLocation::Chest),
+            }
+        );
+        assert!(sim.linked_devices().contains(&strap));
+        let tick = sim.poll_sample(Duration::ZERO).unwrap().unwrap();
+        assert_eq!(tick.source, SourceId::new(strap.clone(), Metric::HeartRate));
+        assert_eq!(tick.heart_rate_bpm, Some(152));
+
+        // Dropping the strap's link leaves it unlinked while the port stays
+        // usable; a second connect of the same id never duplicates the link.
+        assert!(sim.lose_sensor("sim-garmin-hrm"));
+        assert!(!sim.lose_sensor("unknown-strap"));
+        assert!(!sim.linked_devices().contains(&strap));
+        sim.connect(&strap).unwrap();
+        sim.connect(&strap).unwrap();
+        assert_eq!(
+            sim.linked_devices()
+                .iter()
+                .filter(|id| **id == strap)
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn a_strap_without_the_standard_gatt_facts_answers_none_and_none() {
+        let mut sim = SimTrainer::new()
+            .with_garmin_strap("sim-garmin-hrm", "HRM 200", 148)
+            .with_sensor_facts("sim-garmin-hrm", None, None);
+        let found = sim.scan(Duration::ZERO).unwrap();
+        let caps = sim.connect(&found[1].id).unwrap();
+        assert_eq!(caps.sensor, SensorFacts::default());
     }
 }

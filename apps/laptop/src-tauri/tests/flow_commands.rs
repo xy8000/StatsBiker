@@ -20,7 +20,7 @@ use sb_adapter_sim::{Fault, SimSensorKind, SimTrainer};
 use sb_adapter_store::SqliteStore;
 use sb_app::WorkoutLibrary;
 use sb_domain::{
-    ControlMode, InterventionKind, RideId, Segment, SegmentKind, StartModeSource, Target,
+    ControlMode, DeviceId, InterventionKind, RideId, Segment, SegmentKind, StartModeSource, Target,
     TargetSpec, TemplatePart, Watt, WorkoutId, WorkoutTemplate,
 };
 use sb_ipc::SaveSettingsDto;
@@ -1773,6 +1773,10 @@ impl TrainerPort for SharedTrainer {
 
     fn disconnect(&mut self) -> Result<(), PortError> {
         self.0.lock().unwrap().disconnect()
+    }
+
+    fn linked_devices(&mut self) -> Vec<DeviceId> {
+        self.0.lock().unwrap().linked_devices()
     }
 }
 

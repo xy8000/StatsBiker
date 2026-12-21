@@ -1357,6 +1357,17 @@ impl SessionHost {
         let _ = self.devices.transition(&entry.id, port_state, at_epoch_ms);
     }
 
+    /// Follow the port's linked devices into the registry for the sensors
+    /// (HR-Tracker #236, B1): a registered non-control device in `ready` or
+    /// `degraded` whose link the port no longer holds moves to `lost`. Called
+    /// on every ride tick and pump, and by the shell before each device read,
+    /// so a strap that is taken off reads `lost` / `Not connected` instead of
+    /// a fake `Ready`.
+    pub fn sync_linked_devices(&mut self, trainer: &mut dyn TrainerPort, at_epoch_ms: i64) {
+        let linked = trainer.linked_devices();
+        self.devices.sync_linked_devices(&linked, at_epoch_ms);
+    }
+
     /// Every reconnect attempt of the running ride, oldest first (DEV-07,
     /// DEV-10, BE-20). Empty before a ride starts or after it finished.
     pub fn reconnect_attempts(&self) -> &[ReconnectAttempt] {
@@ -2763,6 +2774,8 @@ impl SessionHost {
         // DEV-05: the registry follows the port's state machine (a degraded
         // link after a refused write shows as `degraded`, a drop as `lost`).
         self.sync_control_state(ports.trainer.state(), at_epoch_ms);
+        // HR-Tracker #236 (B1): a sensor link that is gone reads `lost`.
+        self.sync_linked_devices(ports.trainer, at_epoch_ms);
         // DEV-07 (BE-18): a lost control link starts the reconnect ladder; a
         // due attempt reconnects, re-acquires control and re-applies the last
         // target while the ride keeps running.
@@ -3118,6 +3131,9 @@ impl SessionHost {
         // and DEV-07 (BE-18) starts the reconnect ladder; the ride keeps its
         // id, its record and its clock while the device reconnects.
         self.sync_control_state(ports.trainer.state(), at_epoch_ms);
+        // HR-Tracker #236 (B1): a sensor link that is gone reads `lost`; the
+        // ride keeps recording the HR gap as before.
+        self.sync_linked_devices(ports.trainer, at_epoch_ms);
         self.arm_reconnect_if_lost(ports);
         self.drive_reconnect(ports);
         self.record_source_changes(ports, &before)?;

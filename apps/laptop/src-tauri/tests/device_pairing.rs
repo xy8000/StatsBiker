@@ -139,6 +139,10 @@ impl TrainerPort for SharedTrainer {
     fn disconnect(&mut self) -> Result<(), PortError> {
         self.0.lock().unwrap().disconnect()
     }
+
+    fn linked_devices(&mut self) -> Vec<DeviceId> {
+        self.0.lock().unwrap().linked_devices()
+    }
 }
 
 /// BE-48: the scan lists the trainer and every sensor with its kind and pairs
