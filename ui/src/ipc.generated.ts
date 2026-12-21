@@ -1039,7 +1039,14 @@ controllable: boolean,
  * Whether the device is already paired (registry or remembered); UI-33
  * renders it as paired and offers no second pair (DEV-02, DEV-11).
  */
-paired: boolean, };
+paired: boolean, 
+/**
+ * Whether the paired device is connected right now (HR-Tracker,
+ * B2): the registry entry is in `ready` or `degraded`. A remembered strap
+ * that is asleep reads `paired: true, ready: false`, and the Pair surface
+ * offers `Connect` instead of an inert `Paired`.
+ */
+ready: boolean, };
 
 export type ScanResultDto = { 
 /**
@@ -1061,10 +1068,27 @@ line: DeviceLineDto,
 kind: string, 
 /**
  * The link signal word from the device's RSSI: `good`, `fair`, `poor` or
- * `unknown` without a reading (UI-34's SIGNAL column, three bars at
- * most, never a dBm number).
+ * `unknown` without a reading (UI-34's SIGNAL column, three bars at most,
+ * never a dBm number).
  */
-signal: string, };
+signal: string, 
+/**
+ * The sensor facts at connect for a sensor kind (`Some` with possible
+ * `null` fields), `null` for a trainer (HR-Tracker).
+ */
+sensor: SensorFactsDto | null, };
+
+export type SensorFactsDto = { 
+/**
+ * Battery level in percent (`0…=100`), or `null` when the sensor does not
+ * report it (HR-Tracker).
+ */
+batteryPercent: number | null, 
+/**
+ * Where the sensor is worn: `other`, `chest`, `wrist`, `finger`, `hand`,
+ * `earLobe`, `foot`, or `null` when not reported or unknown.
+ */
+bodyLocation: string | null, };
 
 export type MetricPriorityDto = { 
 /**

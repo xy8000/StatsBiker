@@ -209,6 +209,65 @@ impl MissingCharacteristics {
 /// without naming a missing characteristic (DEV-01).
 pub const READ_ONLY_TRAINER_REASON: &str = "trainer is read-only";
 
+/// Where a chest strap says it is worn, from the standard GATT Body Sensor
+/// Location characteristic (`0x2A38`, HR-Tracker #236). The wire words match
+/// the contract's lower-case literals: `other`, `chest`, `wrist`, `finger`,
+/// `hand`, `earLobe`, `foot`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BodyLocation {
+    Other,
+    Chest,
+    Wrist,
+    Finger,
+    Hand,
+    EarLobe,
+    Foot,
+}
+
+impl BodyLocation {
+    /// Every location in the characteristic's byte order (0…=6).
+    pub const ALL: [BodyLocation; 7] = [
+        BodyLocation::Other,
+        BodyLocation::Chest,
+        BodyLocation::Wrist,
+        BodyLocation::Finger,
+        BodyLocation::Hand,
+        BodyLocation::EarLobe,
+        BodyLocation::Foot,
+    ];
+
+    /// The stable wire word (`other`, `chest`, …).
+    pub const fn word(self) -> &'static str {
+        match self {
+            BodyLocation::Other => "other",
+            BodyLocation::Chest => "chest",
+            BodyLocation::Wrist => "wrist",
+            BodyLocation::Finger => "finger",
+            BodyLocation::Hand => "hand",
+            BodyLocation::EarLobe => "earLobe",
+            BodyLocation::Foot => "foot",
+        }
+    }
+
+    /// Parse the Body Sensor Location byte: `0…=6` map to the seven places;
+    /// any other value is `None` — never guessed (HR-Tracker #236).
+    pub fn from_byte(byte: u8) -> Option<Self> {
+        Self::ALL.get(usize::from(byte)).copied()
+    }
+}
+
+/// The standard-GATT facts a sensor reports at connect (HR-Tracker #236):
+/// Battery Level (`0x180F` / `0x2A19`, `0…=100`) and Body Sensor Location
+/// (`0x2A38`). Both are optional — a model may not expose them — so a failed,
+/// timed-out or absent read is `None`, never a connect failure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SensorFacts {
+    /// Battery level in percent (`0…=100`), `None` when not reported.
+    pub battery_percent: Option<u8>,
+    /// Where the sensor is worn, `None` when not reported or unknown.
+    pub body_location: Option<BodyLocation>,
+}
+
 /// What a connected device can do. Decided once, at connect, and reported to
 /// the UI as capability rather than discovered by failing a write (PLT-12).
 ///
@@ -228,6 +287,10 @@ pub struct Capabilities {
     pub speed: bool,
     /// What the device lacks (DEV-01); empty for a complete trainer.
     pub missing: MissingCharacteristics,
+    /// Standard-GATT sensor facts reported with the connect answer
+    /// (HR-Tracker #236): battery percent and body sensor location. Both
+    /// `None` for a trainer and for any sensor that does not report them.
+    pub sensor: SensorFacts,
 }
 
 impl Capabilities {
@@ -378,13 +441,21 @@ pub trait TrainerPort {
 
     /// Disconnect without ending the ride; a ride survives with no device.
     fn disconnect(&mut self) -> Result<(), PortError>;
+
+    /// The devices the port currently holds a link to (HR-Tracker #236, B1):
+    /// the trainer and every connected sensor. The registry sync marks a
+    /// sensor with a dropped link `lost` from this answer, because a strap
+    /// that is taken off ends its notification stream without a ride poll
+    /// noticing it. A dropped link is not listed here.
+    fn linked_devices(&mut self) -> Vec<DeviceId>;
 }
 
 /// Marker for adapters that are transport-only and hold no domain state; the
 /// contract suite asserts this set of methods is the entire surface. The tenth
 /// method is `scan_cancellable` (ISSUE-235), which has a default body so the
-/// nine-method contract is unchanged for adapters that cannot cancel.
-pub const PORT_METHODS: usize = 10;
+/// nine-method contract is unchanged for adapters that cannot cancel. The
+/// eleventh is `linked_devices` (HR-Tracker #236, B1).
+pub const PORT_METHODS: usize = 11;
 
 #[cfg(test)]
 mod tests {
@@ -420,5 +491,31 @@ mod tests {
         assert_eq!(DeviceKind::parse("heart_rate"), None);
         assert_eq!(DeviceKind::parse("hr"), None);
         assert_eq!(DeviceKind::parse("power"), None);
+    }
+
+    #[test]
+    fn body_location_bytes_map_to_the_seven_contract_words_and_nothing_else() {
+        let words: Vec<&str> = BodyLocation::ALL.iter().map(|place| place.word()).collect();
+        assert_eq!(
+            words,
+            vec![
+                "other", "chest", "wrist", "finger", "hand", "earLobe", "foot"
+            ]
+        );
+        for (byte, place) in BodyLocation::ALL.into_iter().enumerate() {
+            assert_eq!(BodyLocation::from_byte(byte as u8), Some(place));
+        }
+        // Unknown bytes are never guessed (HR-Tracker #236).
+        assert_eq!(BodyLocation::from_byte(7), None);
+        assert_eq!(BodyLocation::from_byte(255), None);
+    }
+
+    #[test]
+    fn sensor_facts_default_to_not_reported() {
+        let facts = SensorFacts::default();
+        assert_eq!(facts.battery_percent, None);
+        assert_eq!(facts.body_location, None);
+        let capabilities = Capabilities::default();
+        assert_eq!(capabilities.sensor, facts);
     }
 }

@@ -79,6 +79,7 @@ fn every_dto_is_present() {
         "DiscoveredDeviceDto",
         "ScanResultDto",
         "DeviceRowDto",
+        "SensorFactsDto",
         "MetricPriorityDto",
         "ResolvedSourceDto",
         "DevicesDto",

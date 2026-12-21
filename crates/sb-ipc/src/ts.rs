@@ -33,7 +33,7 @@ use crate::{
 };
 use crate::{
     DeviceRowDto, DevicesDto, DiscoveredDeviceDto, MetricPriorityDto, ResolvedSourceDto,
-    ScanResultDto,
+    ScanResultDto, SensorFactsDto,
 };
 
 /// Header of the generated file. No timestamp: the output is deterministic so
@@ -111,6 +111,7 @@ pub fn typescript() -> String {
         DiscoveredDeviceDto::decl(&cfg),
         ScanResultDto::decl(&cfg),
         DeviceRowDto::decl(&cfg),
+        SensorFactsDto::decl(&cfg),
         MetricPriorityDto::decl(&cfg),
         ResolvedSourceDto::decl(&cfg),
         DevicesDto::decl(&cfg),

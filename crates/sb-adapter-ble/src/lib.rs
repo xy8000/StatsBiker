@@ -182,20 +182,55 @@ pub mod sensor {
     pub const CSC_SERVICE: &str = "00001816-0000-1000-8000-00805f9b34fb";
     pub const CSC_MEASUREMENT: &str = "00002a5b-0000-1000-8000-00805f9b34fb";
 
+    /// The standard-GATT sensor facts (HR-Tracker #236): Battery Service
+    /// (`0x180F`) with Battery Level (`0x2A19`, read, uint8 0…=100) and the
+    /// Heart Rate service's Body Sensor Location (`0x2A38`, read, one byte
+    /// 0…=6). Optional on every model; a missing read is `None`, never a
+    /// connect failure.
+    pub const BATTERY_SERVICE: &str = "0000180f-0000-1000-8000-00805f9b34fb";
+    pub const BATTERY_LEVEL: &str = "00002a19-0000-1000-8000-00805f9b34fb";
+    pub const BODY_SENSOR_LOCATION: &str = "00002a38-0000-1000-8000-00805f9b34fb";
+
     /// Decode one Heart Rate Measurement (`0x2A37`) notification into bpm.
     ///
     /// Byte 0 is the flags byte; bit 0 selects the value format (0 = uint8,
-    /// 1 = uint16 little endian). The optional energy-expended and RR-interval
+    /// 1 = uint16 little endian), bit 1 is Sensor Contact detected and bit 2
+    /// Sensor Contact supported. The optional energy-expended and RR-interval
     /// fields after the value are not needed for the reading. A truncated
-    /// frame or a value above 255 bpm is rejected, never guessed.
+    /// frame, a value above 255 bpm, `0 bpm` (a strap sends it when it has no
+    /// reading) and a frame that says contact is supported but not detected
+    /// are all rejected — no sample rather than a fake one (HR-Tracker #236).
     pub fn parse_heart_rate_measurement(bytes: &[u8]) -> Option<u8> {
         let flags = *bytes.first()?;
+        let contact_supported = flags & 0x04 != 0;
+        let contact_detected = flags & 0x02 != 0;
+        if contact_supported && !contact_detected {
+            return None;
+        }
         let value = if flags & 0x01 == 0 {
             u16::from(*bytes.get(1)?)
         } else {
             u16::from_le_bytes([*bytes.get(1)?, *bytes.get(2)?])
         };
-        u8::try_from(value).ok()
+        let bpm = u8::try_from(value).ok()?;
+        if bpm == 0 {
+            return None;
+        }
+        Some(bpm)
+    }
+
+    /// Decode one Battery Level (`0x2A19`) read: one octet in percent. A
+    /// value above 100 is not a percentage and is rejected, never clamped
+    /// (HR-Tracker #236).
+    pub fn parse_battery_level(bytes: &[u8]) -> Option<u8> {
+        let level = *bytes.first()?;
+        (level <= 100).then_some(level)
+    }
+
+    /// Decode one Body Sensor Location (`0x2A38`) read: the seven SIG values
+    /// map to [`sb_ports::BodyLocation`]; any other byte is `None`.
+    pub fn parse_body_sensor_location(bytes: &[u8]) -> Option<sb_ports::BodyLocation> {
+        sb_ports::BodyLocation::from_byte(*bytes.first()?)
     }
 
     /// Decode the Instantaneous Power (W) of one Cycling Power Measurement
@@ -555,6 +590,7 @@ pub fn capabilities_from_characteristics(
         heart_rate: features.heart_rate(),
         speed: false,
         missing,
+        sensor: sb_ports::SensorFacts::default(),
     }
 }
 
@@ -658,6 +694,10 @@ impl sb_ports::TrainerPort for NoRadio {
     fn disconnect(&mut self) -> Result<(), sb_ports::PortError> {
         Ok(())
     }
+
+    fn linked_devices(&mut self) -> Vec<sb_domain::DeviceId> {
+        Vec::new()
+    }
 }
 
 #[cfg(test)]
@@ -721,6 +761,63 @@ mod tests {
             sensor::parse_heart_rate_measurement(&[0x10, 88, 0x00, 0x01]),
             Some(88)
         );
+    }
+
+    #[test]
+    fn heart_rate_contact_flags_and_zero_bpm_are_rejected_not_passed_on() {
+        // 0 bpm is what a strap sends to say "no reading" (HR-Tracker #236).
+        assert_eq!(sensor::parse_heart_rate_measurement(&[0x00, 0x00]), None);
+        assert_eq!(
+            sensor::parse_heart_rate_measurement(&[0x01, 0x00, 0x00]),
+            None,
+            "the 16-bit zero is rejected too"
+        );
+        // Sensor contact supported (bit 2) and detected (bit 1): a sample.
+        assert_eq!(
+            sensor::parse_heart_rate_measurement(&[0x06, 142]),
+            Some(142)
+        );
+        // Contact supported but not detected: the strap is not measuring.
+        assert_eq!(sensor::parse_heart_rate_measurement(&[0x04, 142]), None);
+        // Contact not supported (bit 2 clear): the value stands as before.
+        assert_eq!(
+            sensor::parse_heart_rate_measurement(&[0x02, 142]),
+            Some(142)
+        );
+    }
+
+    #[test]
+    fn battery_level_is_a_percentage_and_out_of_range_is_rejected() {
+        assert_eq!(sensor::parse_battery_level(&[0]), Some(0));
+        assert_eq!(sensor::parse_battery_level(&[85]), Some(85));
+        assert_eq!(sensor::parse_battery_level(&[100]), Some(100));
+        assert_eq!(
+            sensor::parse_battery_level(&[101]),
+            None,
+            ">100 is not a percentage"
+        );
+        assert_eq!(sensor::parse_battery_level(&[0xFF]), None);
+        assert_eq!(sensor::parse_battery_level(&[]), None);
+    }
+
+    #[test]
+    fn body_sensor_location_maps_the_seven_sig_bytes_and_rejects_the_rest() {
+        use sb_ports::BodyLocation;
+        let cases = [
+            (0u8, BodyLocation::Other),
+            (1, BodyLocation::Chest),
+            (2, BodyLocation::Wrist),
+            (3, BodyLocation::Finger),
+            (4, BodyLocation::Hand),
+            (5, BodyLocation::EarLobe),
+            (6, BodyLocation::Foot),
+        ];
+        for (byte, place) in cases {
+            assert_eq!(sensor::parse_body_sensor_location(&[byte]), Some(place));
+        }
+        assert_eq!(sensor::parse_body_sensor_location(&[7]), None);
+        assert_eq!(sensor::parse_body_sensor_location(&[0xFF]), None);
+        assert_eq!(sensor::parse_body_sensor_location(&[]), None);
     }
 
     #[test]

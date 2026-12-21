@@ -52,7 +52,7 @@ function scanDto(): ScanResultDto {
 }
 
 function devicesDto(): DevicesDto {
-  return structuredClone(devicesStateFixture) as DevicesDto;
+  return structuredClone(devicesStateFixture) as unknown as DevicesDto;
 }
 
 function caps(overrides: Partial<CapabilitiesDto> = {}): CapabilitiesDto {

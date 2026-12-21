@@ -9,12 +9,14 @@
 
 use sb_ipc::{
     CapabilitiesDto, DeviceLineDto, DeviceRowDto, DevicesDto, DiscoveredDeviceDto,
-    MetricPriorityDto, ResolvedSourceDto, ScanResultDto,
+    MetricPriorityDto, ResolvedSourceDto, ScanResultDto, SensorFactsDto,
 };
 
 const DISCOVERED_DEVICE_GOLDEN: &str = include_str!("golden/discovered_device_dto.json");
 const SCAN_RESULT_GOLDEN: &str = include_str!("golden/scan_result_dto.json");
 const DEVICE_ROW_GOLDEN: &str = include_str!("golden/device_row_dto.json");
+const DEVICE_ROW_STRAP_GOLDEN: &str = include_str!("golden/device_row_strap_dto.json");
+const SENSOR_FACTS_GOLDEN: &str = include_str!("golden/sensor_facts_dto.json");
 const METRIC_PRIORITY_GOLDEN: &str = include_str!("golden/metric_priority_dto.json");
 const RESOLVED_SOURCE_GOLDEN: &str = include_str!("golden/resolved_source_dto.json");
 const DEVICES_GOLDEN: &str = include_str!("golden/devices_dto.json");
@@ -83,6 +85,7 @@ fn kickr_discovered() -> DiscoveredDeviceDto {
         kind: "trainer",
         controllable: true,
         paired: false,
+        ready: false,
     }
 }
 
@@ -91,6 +94,38 @@ fn trainer_row() -> DeviceRowDto {
         line: kickr_line(),
         kind: "trainer",
         signal: "good",
+        sensor: None,
+    }
+}
+
+fn strap_line() -> DeviceLineDto {
+    DeviceLineDto {
+        id: "ble:11:22:33:44:55:66".to_owned(),
+        name: "HRM-Pro Plus:123456".to_owned(),
+        role: "heartRate",
+        state: "ready",
+        control: false,
+        simulation: false,
+        resistance: false,
+        power: false,
+        cadence: false,
+        heart_rate: true,
+        speed: false,
+        missing_characteristics: Vec::new(),
+        read_only_reason: None,
+        ready: true,
+    }
+}
+
+fn strap_row() -> DeviceRowDto {
+    DeviceRowDto {
+        line: strap_line(),
+        kind: "heartRate",
+        signal: "good",
+        sensor: Some(SensorFactsDto {
+            battery_percent: Some(85),
+            body_location: Some("chest"),
+        }),
     }
 }
 
@@ -107,6 +142,10 @@ fn devices_fixture() -> DevicesDto {
                 line: power_sensor_line(),
                 kind: "cyclingPower",
                 signal: "fair",
+                sensor: Some(SensorFactsDto {
+                    battery_percent: None,
+                    body_location: None,
+                }),
             },
         ],
         priorities: vec![
@@ -163,9 +202,10 @@ fn discovered_device_dto_golden() {
     assert_golden(json.clone(), DISCOVERED_DEVICE_GOLDEN);
     assert_eq!(
         sorted_keys(&json),
-        ["controllable", "id", "kind", "name", "paired"]
+        ["controllable", "id", "kind", "name", "paired", "ready"]
     );
     assert_eq!(json["kind"], "trainer");
+    assert_eq!(json["ready"], false);
 }
 
 #[test]
@@ -179,6 +219,7 @@ fn scan_result_dto_golden() {
                 kind: "heartRate",
                 controllable: false,
                 paired: true,
+                ready: false,
             },
         ],
     };
@@ -197,13 +238,57 @@ fn scan_result_dto_golden() {
 fn device_row_dto_golden() {
     let json = serde_json::to_value(trainer_row()).unwrap();
     assert_golden(json.clone(), DEVICE_ROW_GOLDEN);
-    assert_eq!(sorted_keys(&json), ["kind", "line", "signal"]);
+    assert_eq!(sorted_keys(&json), ["kind", "line", "sensor", "signal"]);
     // The row nests the untouched DeviceLineDto contract (A-BLE-4): the line
-    // keeps its 14 fields, the row adds only kind and signal beside it.
+    // keeps its 14 fields, the row adds only kind, signal and the sensor facts
+    // beside it (HR-Tracker #236: `sensor` is null for a trainer).
     assert_eq!(json["kind"], "trainer");
     assert_eq!(json["signal"], "good");
+    assert_eq!(json["sensor"], serde_json::Value::Null);
     assert_eq!(json["line"]["role"], "control");
     assert_eq!(json["line"]["state"], "ready");
+}
+
+#[test]
+fn sensor_facts_dto_golden_carries_both_nullable_facts() {
+    let facts = SensorFactsDto {
+        battery_percent: Some(85),
+        body_location: Some("chest"),
+    };
+    let json = serde_json::to_value(&facts).unwrap();
+    assert_golden(json.clone(), SENSOR_FACTS_GOLDEN);
+    assert_eq!(sorted_keys(&json), ["batteryPercent", "bodyLocation"]);
+    // A fact the strap does not report is null, never a made-up value.
+    let none = serde_json::to_value(SensorFactsDto {
+        battery_percent: None,
+        body_location: None,
+    })
+    .unwrap();
+    assert_eq!(
+        none,
+        serde_json::json!({ "batteryPercent": null, "bodyLocation": null })
+    );
+}
+
+#[test]
+fn a_heart_rate_strap_row_golden_carries_its_sensor_facts() {
+    let json = serde_json::to_value(strap_row()).unwrap();
+    assert_golden(json.clone(), DEVICE_ROW_STRAP_GOLDEN);
+    assert_eq!(json["kind"], "heartRate");
+    assert_eq!(json["sensor"]["batteryPercent"], 85);
+    assert_eq!(json["sensor"]["bodyLocation"], "chest");
+    // A strap without reported facts still has the sensor block, both fields
+    // null — the screen renders `Not reported` from it.
+    let without = DeviceRowDto {
+        sensor: Some(SensorFactsDto {
+            battery_percent: None,
+            body_location: None,
+        }),
+        ..strap_row()
+    };
+    let json = serde_json::to_value(without).unwrap();
+    assert_eq!(json["sensor"]["batteryPercent"], serde_json::Value::Null);
+    assert_eq!(json["sensor"]["bodyLocation"], serde_json::Value::Null);
 }
 
 #[test]
@@ -270,6 +355,15 @@ fn devices_dto_golden() {
     assert_eq!(json["devices"].as_array().unwrap().len(), 2);
     assert_eq!(json["devices"][0]["kind"], "trainer");
     assert_eq!(json["devices"][0]["signal"], "good");
+    assert!(
+        json["devices"][0]["sensor"].is_null(),
+        "a trainer has no sensor facts"
+    );
+    assert_eq!(json["devices"][1]["kind"], "cyclingPower");
+    assert_eq!(
+        json["devices"][1]["sensor"],
+        serde_json::json!({ "batteryPercent": null, "bodyLocation": null })
+    );
     // The four priority rows are always present in the fixed order power,
     // cadence, heartRate, speed — empty lists included.
     let priorities = json["priorities"].as_array().unwrap();
@@ -337,6 +431,8 @@ fn the_device_contract_carries_no_metrics_or_internals() {
         DISCOVERED_DEVICE_GOLDEN,
         SCAN_RESULT_GOLDEN,
         DEVICE_ROW_GOLDEN,
+        DEVICE_ROW_STRAP_GOLDEN,
+        SENSOR_FACTS_GOLDEN,
         METRIC_PRIORITY_GOLDEN,
         RESOLVED_SOURCE_GOLDEN,
         DEVICES_GOLDEN,

@@ -161,6 +161,10 @@ pub fn trainer_port_contract(mut fresh: impl FnMut() -> Box<dyn TrainerPort>) {
             "the controllable trainer accepts ERG targets (PLT-12)"
         );
         assert_eq!(port.state(), DeviceState::Ready);
+        assert!(
+            port.linked_devices().contains(&trainer),
+            "the connected trainer is listed as linked (HR-Tracker #236)"
+        );
     }
 
     // 3. Control, target, release and the manual SIM resistance succeed on
@@ -257,6 +261,11 @@ pub fn trainer_port_contract(mut fresh: impl FnMut() -> Box<dyn TrainerPort>) {
             matches!(port.set_target(watt(150)), Err(PortError::Disconnected(_))),
             "a disconnected trainer accepts no target"
         );
+        assert!(
+            port.linked_devices().is_empty(),
+            "a disconnected port holds no link (HR-Tracker #236)"
+        );
+        assert_eq!(port.state(), DeviceState::Closed);
     }
 }
 
@@ -393,6 +402,10 @@ pub fn sensor_port_contract(mut fresh: impl FnMut() -> Box<dyn TrainerPort>) {
         assert_eq!(port.state(), DeviceState::Ready);
         port.request_control()
             .expect("the trainer still holds control after a sensor connected");
+        assert!(
+            port.linked_devices().contains(&trainer) && port.linked_devices().contains(&sensor),
+            "trainer and sensor are both listed as linked (HR-Tracker #236)"
+        );
         port.set_target(watt(220))
             .expect("the trainer still accepts a setpoint after a sensor connected");
         port.release().expect("release still reaches the trainer");
@@ -416,6 +429,12 @@ pub fn sensor_port_contract(mut fresh: impl FnMut() -> Box<dyn TrainerPort>) {
                 "a sensor reports no control capability"
             );
             assert_eq!(port.state(), DeviceState::Ready);
+        }
+        for sensor in &sensors {
+            assert!(
+                port.linked_devices().contains(sensor),
+                "a connected sensor is listed as linked (HR-Tracker #236)"
+            );
         }
         let control = port.request_control();
         assert!(

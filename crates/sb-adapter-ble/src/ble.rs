@@ -150,6 +150,7 @@ enum Command {
     Release,
     Poll(Duration),
     Disconnect,
+    Linked,
     Shutdown,
 }
 
@@ -159,6 +160,7 @@ enum Reply {
     Ack,
     Unit,
     Sample(Option<SampleTick>),
+    Devices(Vec<DeviceId>),
     Err(PortError),
 }
 
@@ -394,6 +396,13 @@ async fn handle(command: Command, worker: &mut Worker, state: &Arc<Mutex<DeviceS
             Ok(sample) => Reply::Sample(sample),
             Err(e) => Reply::Err(e),
         },
+        Command::Linked => Reply::Devices(
+            worker
+                .links
+                .iter()
+                .map(|link| link.id.clone())
+                .collect::<Vec<_>>(),
+        ),
         Command::Disconnect | Command::Shutdown => {
             for link in worker.links.drain(..) {
                 let _ = worker.radio.disconnect(link.id.as_str()).await;
@@ -545,7 +554,15 @@ async fn link_for(radio: &dyn Radio, id: &DeviceId) -> Result<(Link, Capabilitie
             let feature = read_ftms_feature(radio, id, &uuids).await;
             crate::capabilities_from_characteristics(&uuids, feature)
         }
-        _ => role.capabilities(),
+        _ => {
+            // HR-Tracker #236: standard-GATT sensor facts (Battery Level,
+            // Body Sensor Location) are read optionally at connect. A failed
+            // or timed-out read leaves the fact unreported and never aborts
+            // the connect.
+            let mut capabilities = role.capabilities();
+            capabilities.sensor = read_sensor_facts(radio, id, &uuids).await;
+            capabilities
+        }
     };
 
     radio
@@ -584,6 +601,49 @@ async fn read_ftms_feature(
     .await
     {
         Ok(Ok(bytes)) => ftms::parse_feature(&bytes),
+        _ => None,
+    }
+}
+
+/// Read the optional standard-GATT sensor facts of a connected sensor
+/// (HR-Tracker #236): Battery Level (`0x2A19`) and Body Sensor Location
+/// (`0x2A38`). Each is read only when the characteristic was discovered, with
+/// the same 2 s timeout as the FTMS Feature read; a missing characteristic,
+/// a failed or timed-out read and an out-of-range payload all yield `None`
+/// and never abort the connect.
+async fn read_sensor_facts(
+    radio: &dyn Radio,
+    id: &DeviceId,
+    characteristics: &[String],
+) -> sb_ports::SensorFacts {
+    let battery_percent = read_sensor_value(radio, id, characteristics, sensor::BATTERY_LEVEL)
+        .await
+        .and_then(|bytes| sensor::parse_battery_level(&bytes));
+    let body_location = read_sensor_value(radio, id, characteristics, sensor::BODY_SENSOR_LOCATION)
+        .await
+        .and_then(|bytes| sensor::parse_body_sensor_location(&bytes));
+    sb_ports::SensorFacts {
+        battery_percent,
+        body_location,
+    }
+}
+
+async fn read_sensor_value(
+    radio: &dyn Radio,
+    id: &DeviceId,
+    characteristics: &[String],
+    characteristic: &str,
+) -> Option<Vec<u8>> {
+    characteristics
+        .iter()
+        .find(|found| found.as_str() == characteristic)?;
+    match timeout(
+        Duration::from_secs(2),
+        radio.read(id.as_str(), characteristic),
+    )
+    .await
+    {
+        Ok(Ok(bytes)) => Some(bytes),
         _ => None,
     }
 }
@@ -845,6 +905,13 @@ impl TrainerPort for BleTrainer {
             Reply::Unit => Ok(()),
             Reply::Err(e) => Err(e),
             _ => Err(unexpected()),
+        }
+    }
+
+    fn linked_devices(&mut self) -> Vec<DeviceId> {
+        match self.call(Command::Linked) {
+            Reply::Devices(devices) => devices,
+            _ => Vec::new(),
         }
     }
 }

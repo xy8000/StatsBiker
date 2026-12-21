@@ -129,6 +129,10 @@ impl TrainerPort for SharedTrainer {
     fn disconnect(&mut self) -> Result<(), PortError> {
         self.0.lock().unwrap().disconnect()
     }
+
+    fn linked_devices(&mut self) -> Vec<DeviceId> {
+        self.0.lock().unwrap().linked_devices()
+    }
 }
 
 fn priority_ids(dto: &sb_ipc::DevicesDto, metric: &str) -> Vec<String> {

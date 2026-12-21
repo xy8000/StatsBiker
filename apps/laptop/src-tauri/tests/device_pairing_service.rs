@@ -12,7 +12,8 @@ use sb_adapter_store::SqliteStore;
 use sb_app::{HostCapabilities, WorkoutLibrary};
 use sb_domain::{DeviceId, DeviceState, ResistancePercent, Watt};
 use sb_ports::{
-    Ack, Capabilities, ClockPort, DiscoveredTrainer, PortError, SampleTick, ScanCancel, TrainerPort,
+    Ack, BodyLocation, Capabilities, ClockPort, DiscoveredTrainer, PortError, SampleTick,
+    ScanCancel, SensorFacts, TrainerPort,
 };
 use sb_shell_laptop::{Runtime, Shell};
 use sb_testkit::{FakeProbe, FakeTrainer, ManualClock};
@@ -270,6 +271,10 @@ impl TrainerPort for CancellableDouble {
     fn disconnect(&mut self) -> Result<(), PortError> {
         self.inner.disconnect()
     }
+
+    fn linked_devices(&mut self) -> Vec<DeviceId> {
+        self.inner.linked_devices()
+    }
 }
 
 /// ISSUE-235 — `stop_scan` reaches the waiting scan without the shell lock:
@@ -311,5 +316,182 @@ fn stop_scan_ends_the_running_scan_early_and_the_next_scan_runs_again() {
         *outcomes.lock().expect("outcomes"),
         vec!["cancel", "timeout"]
     );
+    shell.shutdown();
+}
+
+/// A `FakeTrainer` behind an `Arc` so the test can drop one sensor link after
+/// the shell owns the runtime (HR-Tracker #236, B1).
+struct SharedTrainer(Arc<Mutex<FakeTrainer>>);
+
+impl TrainerPort for SharedTrainer {
+    fn scan(&mut self, timeout: Duration) -> Result<Vec<DiscoveredTrainer>, PortError> {
+        self.0.lock().unwrap().scan(timeout)
+    }
+
+    fn connect(&mut self, id: &DeviceId) -> Result<Capabilities, PortError> {
+        self.0.lock().unwrap().connect(id)
+    }
+
+    fn request_control(&mut self) -> Result<(), PortError> {
+        self.0.lock().unwrap().request_control()
+    }
+
+    fn set_target(&mut self, target: Watt) -> Result<Ack, PortError> {
+        self.0.lock().unwrap().set_target(target)
+    }
+
+    fn release(&mut self) -> Result<(), PortError> {
+        self.0.lock().unwrap().release()
+    }
+
+    fn set_resistance(&mut self, percent: ResistancePercent) -> Result<Ack, PortError> {
+        self.0.lock().unwrap().set_resistance(percent)
+    }
+
+    fn state(&self) -> DeviceState {
+        self.0.lock().unwrap().state()
+    }
+
+    fn poll_sample(&mut self, wait: Duration) -> Result<Option<SampleTick>, PortError> {
+        self.0.lock().unwrap().poll_sample(wait)
+    }
+
+    fn disconnect(&mut self) -> Result<(), PortError> {
+        self.0.lock().unwrap().disconnect()
+    }
+
+    fn linked_devices(&mut self) -> Vec<DeviceId> {
+        self.0.lock().unwrap().linked_devices()
+    }
+}
+
+/// HR-Tracker #236: the strap path at the shell boundary in the default build
+/// — pairing answers the sensor facts, a scan reports `paired`/`ready`, and a
+/// dropped strap link reads `lost` / not ready on the very next `home_state`,
+/// `pre_ride_check` and `devices_state` read; pairing the id again reconnects.
+#[test]
+fn a_strap_link_loss_reaches_home_pre_ride_and_devices_reads_and_reconnects() {
+    let facts = SensorFacts {
+        battery_percent: Some(85),
+        body_location: Some(BodyLocation::Chest),
+    };
+    let trainer = FakeTrainer::new(controllable())
+        .with_sensor("fake-hr", "HRM-Pro Plus:123456", heart_rate_strap())
+        .with_sensor_facts("fake-hr", facts);
+    let shared = Arc::new(Mutex::new(trainer));
+    let dir = DataDir::new("strap-link");
+    let runtime = Runtime {
+        clock: Arc::new(ManualClock::new(EPOCH_MS)) as Arc<dyn ClockPort + Send + Sync>,
+        log: SqliteStore::open_in_data_dir(&dir.0).expect("the store opens in the temp dir"),
+        trainer: Box::new(SharedTrainer(Arc::clone(&shared))),
+        probe: Box::new(FakeProbe::new(HostCapabilities {
+            ble: true,
+            ant: false,
+        })),
+        library: WorkoutLibrary::starter(),
+    };
+    let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
+
+    let scan = shell.scan_devices(50).expect("the first scan");
+    assert!(
+        scan.devices
+            .iter()
+            .any(|device| device.id == "fake-hr" && !device.paired && !device.ready),
+        "the strap is discovered unpaired before pairing"
+    );
+    let dto = shell.pair_device("fake-hr").expect("the strap pairs");
+    let row = dto
+        .devices
+        .iter()
+        .find(|row| row.line.id == "fake-hr")
+        .expect("the strap row");
+    assert_eq!(row.kind, "heartRate");
+    assert_eq!(row.line.role, "heartRate");
+    assert_eq!(row.line.state, "ready");
+    assert!(!row.line.control, "no FTMS control for a strap");
+    assert_eq!(
+        row.sensor,
+        Some(sb_ipc::SensorFactsDto {
+            battery_percent: Some(85),
+            body_location: Some("chest"),
+        })
+    );
+
+    let scan = shell.scan_devices(50).expect("scan");
+    let strap = scan
+        .devices
+        .iter()
+        .find(|device| device.id == "fake-hr")
+        .expect("the strap is listed");
+    assert!(
+        strap.paired && strap.ready,
+        "connected strap is paired+ready"
+    );
+
+    shell
+        .choose_workout("starter-vo2max-30-15")
+        .expect("the starter is in the library");
+
+    // The strap is taken off: the port drops its link.
+    shared.lock().unwrap().lose_link(&DeviceId::new("fake-hr"));
+
+    // Every device read syncs the links first: the strap reads lost, not ready.
+    let home = shell.home_state().expect("home reads");
+    let line = home
+        .devices
+        .iter()
+        .find(|line| line.id == "fake-hr")
+        .expect("the strap line is still listed");
+    assert_eq!(line.state, "lost");
+    assert!(!line.ready);
+    let pre_ride = shell.pre_ride_check().expect("pre-ride reads");
+    let line = pre_ride
+        .devices
+        .iter()
+        .find(|line| line.id == "fake-hr")
+        .expect("the strap line is listed");
+    assert_eq!(line.state, "lost");
+    assert!(!line.ready);
+    let dto = shell.devices_state();
+    let row = dto
+        .devices
+        .iter()
+        .find(|row| row.line.id == "fake-hr")
+        .expect("the strap row");
+    assert_eq!(row.line.state, "lost");
+    assert!(!row.line.ready);
+    assert_eq!(
+        row.sensor,
+        Some(sb_ipc::SensorFactsDto {
+            battery_percent: Some(85),
+            body_location: Some("chest"),
+        })
+    );
+    assert_eq!(
+        dto.resolved
+            .iter()
+            .find(|row| row.metric == "heartRate")
+            .expect("heart-rate row")
+            .device_id,
+        None,
+        "a lost strap resolves no heart rate"
+    );
+
+    // Pairing the remembered id reconnects it; the scan reads paired+ready.
+    let dto = shell.pair_device("fake-hr").expect("the strap reconnects");
+    let row = dto
+        .devices
+        .iter()
+        .find(|row| row.line.id == "fake-hr")
+        .expect("the strap row");
+    assert_eq!(row.line.state, "ready");
+    assert_eq!(row.line.name, "HRM-Pro Plus:123456");
+    let scan = shell.scan_devices(50).expect("scan again");
+    let strap = scan
+        .devices
+        .iter()
+        .find(|device| device.id == "fake-hr")
+        .expect("the strap is listed");
+    assert!(strap.paired && strap.ready);
     shell.shutdown();
 }

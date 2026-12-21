@@ -23,8 +23,8 @@ use sb_adapter_sim::{Fault, SimProbe, SimSensorKind, SimTrainer};
 use sb_adapter_store::SqliteStore;
 use sb_app::WorkoutLibrary;
 use sb_domain::{
-    ConnectionLogEntry, ConnectionLogEvent, DeviceId, DeviceRole, DeviceState, ReconnectOutcome,
-    ResistancePercent, RideId, Watt,
+    ConnectionLogEntry, ConnectionLogEvent, DeviceId, DeviceRole, DeviceState, Metric,
+    ReconnectOutcome, ResistancePercent, RideId, SourceId, Watt,
 };
 use sb_ports::{
     Ack, Capabilities, ClockPort, DiscoveredTrainer, PortError, RememberedDevice,
@@ -126,6 +126,10 @@ impl TrainerPort for SharedSim {
     fn disconnect(&mut self) -> Result<(), PortError> {
         self.sim.lock().unwrap().disconnect()
     }
+
+    fn linked_devices(&mut self) -> Vec<DeviceId> {
+        self.sim.lock().unwrap().linked_devices()
+    }
 }
 
 /// The `sb-testkit` trainer behind an `Arc` so the test can keep reading its
@@ -167,6 +171,10 @@ impl TrainerPort for SharedFake {
 
     fn disconnect(&mut self) -> Result<(), PortError> {
         self.0.lock().unwrap().disconnect()
+    }
+
+    fn linked_devices(&mut self) -> Vec<DeviceId> {
+        self.0.lock().unwrap().linked_devices()
     }
 }
 
@@ -859,5 +867,325 @@ fn a_ride_with_reconnect_exports_both_log_formats_with_equal_entries() {
             "ride-connection-log.txt".to_owned()
         ]
     );
+    shell.shutdown();
+}
+
+/// The Garmin-like strap profile of HR-Tracker #236: the simulator advertises
+/// the strap as `heartRate` with its `HRM-…` name, `pair_device` connects it
+/// without an FTMS control request, the sensor facts reach the DTO, the
+/// heart-rate priority resolves to it and the ride records its samples under
+/// `SourceId(strap, Metric::HeartRate)`.
+#[test]
+fn the_garmin_strap_is_scanned_paired_and_streams_heart_rate_into_the_ride() {
+    let dir = DataDir::new("garmin-strap");
+    let clock = Arc::new(ManualClock::new(EPOCH_MS));
+    let sim = Arc::new(Mutex::new(SimTrainer::new().with_garmin_strap(
+        "sim-garmin-hrm",
+        "HRM-Pro Plus:123456",
+        152,
+    )));
+    let (port, _scans, _connects, control_requests) = SharedSim::new(Arc::clone(&sim));
+    let runtime = runtime_sim(&dir, &clock, Box::new(port));
+    let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
+
+    let scan = shell.scan_devices(50).expect("the scan succeeds");
+    let strap = scan
+        .devices
+        .iter()
+        .find(|device| device.id == "sim-garmin-hrm")
+        .expect("the strap is advertised");
+    assert_eq!(strap.name, "HRM-Pro Plus:123456");
+    assert_eq!(strap.kind, "heartRate");
+    assert!(!strap.controllable);
+    assert!(!strap.paired && !strap.ready);
+
+    let dto = shell
+        .pair_device("sim-garmin-hrm")
+        .expect("the strap pairs");
+    assert_eq!(
+        control_requests.load(Ordering::Relaxed),
+        0,
+        "a strap pairs without any FTMS control request"
+    );
+    let row = dto
+        .devices
+        .iter()
+        .find(|row| row.line.id == "sim-garmin-hrm")
+        .expect("the strap row");
+    assert_eq!(row.kind, "heartRate");
+    assert_eq!(row.line.role, "heartRate");
+    assert_eq!(row.line.state, "ready");
+    assert!(row.line.ready);
+    assert!(!row.line.control);
+    assert_eq!(
+        row.sensor,
+        Some(sb_ipc::SensorFactsDto {
+            battery_percent: Some(85),
+            body_location: Some("chest"),
+        })
+    );
+
+    shell
+        .set_source_priority("heartRate", &["sim-garmin-hrm".to_owned()])
+        .expect("the heart-rate priority stores");
+    let dto = shell.devices_state();
+    let resolved = resolved_row(&dto, "heartRate");
+    assert_eq!(resolved.device_id.as_deref(), Some("sim-garmin-hrm"));
+    assert_eq!(resolved.device_name.as_deref(), Some("HRM-Pro Plus:123456"));
+
+    // The trainer pairs beside it (the shared radio saw one control request
+    // now) and the ride records the strap's 152 bpm samples.
+    let dto = shell.pair_device("sim-trainer").expect("the trainer pairs");
+    let trainer_row = dto
+        .devices
+        .iter()
+        .find(|row| row.line.id == "sim-trainer")
+        .expect("the trainer row");
+    assert!(
+        trainer_row.sensor.is_none(),
+        "a trainer row carries no sensor facts block"
+    );
+    shell
+        .choose_workout("starter-vo2max-30-15")
+        .expect("the starter is in the library");
+    let running = shell.go(None).expect("GO reaches the trainer");
+    let ride_id = running.ride_id.clone().expect("GO opens the ride");
+    assert_eq!(shell.pump(6).expect("the readings record"), 6);
+    let summary = shell.finish_ride().expect("the ride finalises");
+    assert!(summary.finalised);
+
+    let store = SqliteStore::open_in_data_dir(&dir.0).expect("the store reopens for the read");
+    let record = store
+        .read_record(&RideId::new(ride_id.as_str()).unwrap())
+        .expect("the ride record reads")
+        .expect("the ride is stored");
+    assert!(
+        record.samples.iter().any(|sample| {
+            sample.source == SourceId::new(DeviceId::new("sim-garmin-hrm"), Metric::HeartRate)
+                && sample.heart_rate_bpm == Some(152)
+        }),
+        "the strap's heart-rate samples are recorded as Metric::HeartRate: {:?}",
+        record.samples
+    );
+    shell.shutdown();
+}
+
+/// HR-Tracker #236 (B2): a remembered Garmin strap that is asleep at app start
+/// reconnects into `NotFound` and reads `lost` / not ready; it is not offered
+/// by a scan; once it wakes the scan lists it `paired: true, ready: false` and
+/// `pair_device` on the remembered id connects it — name kept, facts present,
+/// HR priority resolved and samples flowing.
+#[test]
+fn a_remembered_sleeping_garmin_strap_reads_lost_and_scan_connect_reconnects_it() {
+    let dir = DataDir::new("garmin-sleep");
+    remember(
+        &dir,
+        &[(
+            "sim-garmin-hrm",
+            "HRM-Pro Plus:123456",
+            DeviceRole::HeartRate,
+        )],
+    );
+    let clock = Arc::new(ManualClock::new(EPOCH_MS));
+    let sim = Arc::new(Mutex::new(
+        SimTrainer::new()
+            .with_garmin_strap("sim-garmin-hrm", "HRM-Pro Plus:123456", 152)
+            .with_sensor_asleep("sim-garmin-hrm"),
+    ));
+    let (port, _scans, connects, _control_requests) = SharedSim::new(Arc::clone(&sim));
+    let runtime = runtime_sim(&dir, &clock, Box::new(port));
+    let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
+
+    assert_eq!(
+        connects.load(Ordering::Relaxed),
+        1,
+        "the remembered strap was attempted once at start"
+    );
+    let home = shell.home_state().expect("home reads");
+    let line = home
+        .devices
+        .iter()
+        .find(|line| line.id == "sim-garmin-hrm")
+        .expect("the remembered strap is listed as lost");
+    assert_eq!(line.state, "lost");
+    assert!(!line.ready);
+    assert_eq!(line.role, "heartRate");
+
+    let scan = shell.scan_devices(50).expect("scan");
+    assert!(
+        scan.devices
+            .iter()
+            .all(|device| device.id != "sim-garmin-hrm"),
+        "a sleeping strap is not offered by the scan"
+    );
+
+    // The athlete puts the strap on: it wakes and advertises again.
+    sim.lock().unwrap().wake_sensor("sim-garmin-hrm");
+    let scan = shell.scan_devices(50).expect("scan after wake");
+    let strap = scan
+        .devices
+        .iter()
+        .find(|device| device.id == "sim-garmin-hrm")
+        .expect("the woken strap advertises");
+    assert!(strap.paired, "remembered across the restart");
+    assert!(!strap.ready, "paired but not connected");
+    assert_eq!(strap.name, "HRM-Pro Plus:123456");
+
+    let dto = shell
+        .pair_device("sim-garmin-hrm")
+        .expect("the remembered strap reconnects");
+    let row = dto
+        .devices
+        .iter()
+        .find(|row| row.line.id == "sim-garmin-hrm")
+        .expect("the strap row");
+    assert_eq!(row.line.state, "ready");
+    assert!(row.line.ready);
+    assert_eq!(row.line.name, "HRM-Pro Plus:123456");
+    assert_eq!(
+        row.sensor,
+        Some(sb_ipc::SensorFactsDto {
+            battery_percent: Some(85),
+            body_location: Some("chest"),
+        })
+    );
+
+    shell
+        .set_source_priority("heartRate", &["sim-garmin-hrm".to_owned()])
+        .expect("the heart-rate priority stores");
+    assert_eq!(
+        resolved_row(&shell.devices_state(), "heartRate")
+            .device_id
+            .as_deref(),
+        Some("sim-garmin-hrm")
+    );
+
+    // A scan while the strap is connected reports paired+ready; the trainer
+    // then pairs beside it and a ride records the strap's heart rate.
+    let scan = shell.scan_devices(50).expect("scan while connected");
+    let strap = scan
+        .devices
+        .iter()
+        .find(|device| device.id == "sim-garmin-hrm")
+        .expect("the strap is listed");
+    assert!(strap.paired && strap.ready);
+    shell.pair_device("sim-trainer").expect("the trainer pairs");
+    shell
+        .choose_workout("starter-vo2max-30-15")
+        .expect("the starter is in the library");
+    let running = shell.go(None).expect("GO reaches the trainer");
+    let ride_id = running.ride_id.clone().expect("GO opens the ride");
+    assert_eq!(shell.pump(6).expect("the readings record"), 6);
+    shell.finish_ride().expect("the ride finalises").finalised;
+
+    let store = SqliteStore::open_in_data_dir(&dir.0).expect("the store reopens for the read");
+    let record = store
+        .read_record(&RideId::new(ride_id.as_str()).unwrap())
+        .expect("the ride record reads")
+        .expect("the ride is stored");
+    assert!(record.samples.iter().any(|sample| {
+        sample.source == SourceId::new(DeviceId::new("sim-garmin-hrm"), Metric::HeartRate)
+            && sample.heart_rate_bpm == Some(152)
+    }));
+    shell.shutdown();
+}
+
+/// HR-Tracker #236 (B3): a strap that does not report the Battery service or
+/// Body Sensor Location answers a sensor block with both fields null.
+#[test]
+fn a_strap_without_standard_gatt_facts_reports_null_facts_in_the_devices_read() {
+    let dir = DataDir::new("garmin-no-facts");
+    let clock = Arc::new(ManualClock::new(EPOCH_MS));
+    let shell = sim_shell(
+        &dir,
+        &clock,
+        SimTrainer::new()
+            .with_garmin_strap("sim-garmin-hrm", "HRM 200", 148)
+            .with_sensor_facts("sim-garmin-hrm", None, None),
+    );
+
+    let dto = shell
+        .pair_device("sim-garmin-hrm")
+        .expect("the strap pairs");
+    let row = dto
+        .devices
+        .iter()
+        .find(|row| row.line.id == "sim-garmin-hrm")
+        .expect("the strap row");
+    assert_eq!(
+        row.sensor,
+        Some(sb_ipc::SensorFactsDto {
+            battery_percent: None,
+            body_location: None,
+        })
+    );
+    shell.shutdown();
+}
+
+/// HR-Tracker #236 (B1): a strap that is taken off drops its link in the
+/// simulator; the next ride tick and the next `devices_state` read both mark
+/// it `lost` / not ready, resolve no heart rate, and pairing it again
+/// reconnects.
+#[test]
+fn a_strap_link_loss_reads_lost_on_the_next_ride_tick_and_devices_read() {
+    let dir = DataDir::new("garmin-loss");
+    let clock = Arc::new(ManualClock::new(EPOCH_MS));
+    let sim = Arc::new(Mutex::new(SimTrainer::new().with_garmin_strap(
+        "sim-garmin-hrm",
+        "HRM-Pro Plus:123456",
+        152,
+    )));
+    let (port, _scans, _connects, _control_requests) = SharedSim::new(Arc::clone(&sim));
+    let runtime = runtime_sim(&dir, &clock, Box::new(port));
+    let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
+
+    shell.pair_device("sim-trainer").expect("the trainer pairs");
+    shell
+        .pair_device("sim-garmin-hrm")
+        .expect("the strap pairs");
+    shell
+        .set_source_priority("heartRate", &["sim-garmin-hrm".to_owned()])
+        .expect("the heart-rate priority stores");
+    shell
+        .choose_workout("starter-vo2max-30-15")
+        .expect("the starter is in the library");
+    shell.go(None).expect("GO starts the ride");
+    assert_eq!(shell.pump(4).expect("the readings record"), 4);
+
+    // The athlete takes the strap off mid-ride: the simulation drops the
+    // strap's link while the trainer stays connected.
+    sim.lock().unwrap().lose_sensor("sim-garmin-hrm");
+    clock.advance_ms(1_000);
+    let ticked = shell.tick().expect("the ride tick publishes");
+    assert_eq!(ticked.state, "running", "the ride keeps running");
+    let line = ticked
+        .devices
+        .iter()
+        .find(|line| line.id == "sim-garmin-hrm")
+        .expect("the strap line is still listed");
+    assert_eq!(line.state, "lost");
+    assert!(!line.ready);
+
+    // The read path marks a lost link too, without waiting for a tick.
+    shell
+        .pair_device("sim-garmin-hrm")
+        .expect("the strap reconnects from the pair surface");
+    sim.lock().unwrap().lose_sensor("sim-garmin-hrm");
+    let dto = shell.devices_state();
+    let row = dto
+        .devices
+        .iter()
+        .find(|row| row.line.id == "sim-garmin-hrm")
+        .expect("the strap row");
+    assert_eq!(row.line.state, "lost");
+    assert!(!row.line.ready);
+    assert_eq!(
+        resolved_row(&dto, "heartRate").device_id,
+        None,
+        "a lost strap resolves no heart rate"
+    );
+
+    let summary = shell.finish_ride().expect("the ride finalises");
+    assert!(summary.finalised);
     shell.shutdown();
 }

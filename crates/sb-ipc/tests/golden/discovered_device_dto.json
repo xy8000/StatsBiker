@@ -3,5 +3,6 @@
   "name": "Wahoo Kickr",
   "kind": "trainer",
   "controllable": true,
-  "paired": false
+  "paired": false,
+  "ready": false
 }

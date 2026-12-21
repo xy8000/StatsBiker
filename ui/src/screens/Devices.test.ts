@@ -57,7 +57,7 @@ function emitFrom(target: Element | null, detail: unknown): void {
 }
 
 function devicesDto(): DevicesDto {
-  return structuredClone(devicesStateFixture) as DevicesDto;
+  return structuredClone(devicesStateFixture) as unknown as DevicesDto;
 }
 
 function emptyDto(): DevicesDto {
@@ -85,7 +85,12 @@ function line(overrides: Partial<DeviceLineDto> = {}): DeviceLineDto {
 }
 
 function row(overrides: Partial<DeviceLineDto> = {}, kind = "cyclingPower", signal = "good"): DeviceRowDto {
-  return { line: line(overrides), kind, signal };
+  return {
+    line: line(overrides),
+    kind,
+    signal,
+    sensor: kind === "trainer" ? null : { batteryPercent: null, bodyLocation: null }
+  };
 }
 
 function dtoWith(devices: DeviceRowDto[], base: DevicesDto = devicesDto()): DevicesDto {

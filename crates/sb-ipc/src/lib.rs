@@ -2440,6 +2440,11 @@ pub struct DiscoveredDeviceDto {
     /// Whether the device is already paired (registry or remembered); UI-33
     /// renders it as paired and offers no second pair (DEV-02, DEV-11).
     pub paired: bool,
+    /// Whether the paired device is connected right now (HR-Tracker,
+    /// B2): the registry entry is in `ready` or `degraded`. A remembered strap
+    /// that is asleep reads `paired: true, ready: false`, and the Pair surface
+    /// offers `Connect` instead of an inert `Paired`.
+    pub ready: bool,
 }
 
 /// The answer of `scan_devices { timeoutMs }` (RC-08, A-BLE-5): the devices
@@ -2454,6 +2459,22 @@ pub struct ScanResultDto {
     pub devices: Vec<DiscoveredDeviceDto>,
 }
 
+/// The standard-GATT facts a sensor reported at connect (HR-Tracker):
+/// Battery Level (`0x180F` / `0x2A19`) and Body Sensor Location (`0x2A38`).
+/// Both fields are nullable because not every model exposes them — the sensor
+/// detail panel renders `Not reported` for a `null`.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct SensorFactsDto {
+    /// Battery level in percent (`0…=100`), or `null` when the sensor does not
+    /// report it (HR-Tracker).
+    pub battery_percent: Option<u8>,
+    /// Where the sensor is worn: `other`, `chest`, `wrist`, `finger`, `hand`,
+    /// `earLobe`, `foot`, or `null` when not reported or unknown.
+    pub body_location: Option<&'static str>,
+}
+
 /// One row of the Devices surface table (RC-08, A-BLE-4, UI-34's `L08
 /// Devices` and `DSN-01 · Devices — roles and states`).
 ///
@@ -2461,7 +2482,9 @@ pub struct ScanResultDto {
 /// contract Home, the pre-ride check and the session snapshot read, so their
 /// fixtures do not move. `kind` is the discovery kind word of the device and
 /// `signal` is the link signal word (`good`, `fair`, `poor`, `unknown`) the
-/// SIGNAL column renders as bars, never as a score number (A-BLE-3).
+/// SIGNAL column renders as bars, never as a score number (A-BLE-3). `sensor`
+/// carries the standard-GATT facts of a sensor (`null` for a trainer) for the
+/// sensor detail panel (HR-Tracker).
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
@@ -2473,9 +2496,12 @@ pub struct DeviceRowDto {
     /// `speedCadence` (UI-34's device-kind label).
     pub kind: &'static str,
     /// The link signal word from the device's RSSI: `good`, `fair`, `poor` or
-    /// `unknown` without a reading (UI-34's SIGNAL column, three bars at
-    /// most, never a dBm number).
+    /// `unknown` without a reading (UI-34's SIGNAL column, three bars at most,
+    /// never a dBm number).
     pub signal: &'static str,
+    /// The sensor facts at connect for a sensor kind (`Some` with possible
+    /// `null` fields), `null` for a trainer (HR-Tracker).
+    pub sensor: Option<SensorFactsDto>,
 }
 
 /// One metric's ordered source priority (RC-08, DEV-04, UI-34's priority
@@ -2554,6 +2580,7 @@ pub fn discovered_device_dto(device: &sb_app::DiscoveredDevice) -> DiscoveredDev
         kind: device.kind.word(),
         controllable: device.controllable,
         paired: device.paired,
+        ready: device.ready,
     }
 }
 
@@ -2562,6 +2589,15 @@ pub fn discovered_device_dto(device: &sb_app::DiscoveredDevice) -> DiscoveredDev
 pub fn scan_result_dto(devices: &[sb_app::DiscoveredDevice]) -> ScanResultDto {
     ScanResultDto {
         devices: devices.iter().map(discovered_device_dto).collect(),
+    }
+}
+
+/// Map the port's sensor facts onto the wire type (HR-Tracker). Both
+/// fields stay nullable: a fact the strap did not report is `null`.
+pub fn sensor_facts_dto(facts: sb_app::SensorFacts) -> SensorFactsDto {
+    SensorFactsDto {
+        battery_percent: facts.battery_percent,
+        body_location: facts.body_location.map(sb_app::BodyLocation::word),
     }
 }
 
@@ -2587,6 +2623,10 @@ pub fn devices_dto(state: &sb_app::DevicesState, platform: &str) -> DevicesDto {
                 line: device_entry_line(entry),
                 kind: entry.kind.word(),
                 signal: sb_domain::signal_word(entry.rssi).word(),
+                sensor: match entry.kind {
+                    sb_app::DeviceKind::Trainer => None,
+                    _ => Some(sensor_facts_dto(entry.capabilities.sensor)),
+                },
             })
             .collect(),
         priorities: state
