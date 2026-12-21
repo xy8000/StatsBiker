@@ -73,6 +73,14 @@
   overflow-block: auto;
 }
 
+/* Full-width routes (Ride start / Free-ride start, ISSUE-257): the shell
+ * owns the inset once — bleeding is `padding-inline: 0` here, never a
+ * negative margin in a screen stylesheet (which pushed the body outside the
+ * scrollable box and clipped it at the left edge). */
+.sb-laptop-shell__content[data-bleed="true"] {
+  padding-inline: 0;
+}
+
 /* The one wide footer action bar (ISSUE-249, ISSUE-258): every wide screen's
  * single primary action sits here instead of a body row. Since ISSUE-258 the
  * footer is the same bar as the L03 Ride bottom bar — the shared

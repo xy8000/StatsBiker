@@ -64,7 +64,7 @@ describe("free-ride start step stylesheet", () => {
     expect(freeRideTs).toContain('import "../lib/optionCard.css"');
   });
 
-  it(`${PATH} runs the wide body edge to edge instead of the narrow 480 px column`, () => {
+  it(`${PATH} runs the wide body edge to edge through the shell's bleed mode instead of the narrow 480 px column (ISSUE-257)`, () => {
     const css = stripComments(readCss(PATH));
     const wide = /\[data-layout="wide"\]\s+\.sb-screen-free-ride-start__body\s*\{([^}]*)\}/.exec(
       css
@@ -76,8 +76,12 @@ describe("free-ride start step stylesheet", () => {
     expect(css).not.toContain("max-inline-size: 480px");
     expect(body).toMatch(/inline-size:\s*auto/);
     expect(body).toMatch(/align-self:\s*stretch/);
-    expect(body).toMatch(/margin-inline:\s*calc\(var\(--space-5\) \* -1\)/);
     expect(body).toMatch(/padding-inline:\s*0/);
+    // ISSUE-257: the shell's bleed mode drops the content inset; the screen
+    // stylesheet no longer cancels it with a negative margin (which clipped
+    // the card's left 24 px outside the scrollport).
+    expect(body).not.toMatch(/margin-inline/);
+    expect(css).not.toMatch(/\* -1/);
     expect(css).not.toMatch(/max-inline-size:\s*\d+px/);
   });
 

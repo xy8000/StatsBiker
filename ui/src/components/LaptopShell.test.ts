@@ -356,6 +356,28 @@ describe("LaptopShell structure", () => {
     expect(el.footerAction).toBe("");
     expect(footer?.hidden).toBe(true);
   });
+
+  it("switches the content slot to bleed only for a bleed route (ISSUE-257)", async () => {
+    resize(1440);
+    const el = create(laptopShellFixture);
+    await flush();
+    const content = el.contentSlot;
+    expect(el.bleed).toBe(false);
+    expect(el.hasAttribute("bleed")).toBe(false);
+    expect(content.getAttribute("data-bleed")).toBeNull();
+
+    el.bleed = true;
+    await flush();
+    expect(el.bleed).toBe(true);
+    expect(el.hasAttribute("bleed")).toBe(true);
+    expect(content.getAttribute("data-bleed")).toBe("true");
+
+    el.bleed = false;
+    await flush();
+    expect(el.bleed).toBe(false);
+    expect(el.hasAttribute("bleed")).toBe(false);
+    expect(content.getAttribute("data-bleed")).toBeNull();
+  });
 });
 
 describe("LaptopShell rail collapse", () => {
@@ -400,6 +422,11 @@ describe("LaptopShell stylesheet", () => {
     expect(css).not.toContain("padding-block-start: var(--space-5)");
     expect(css).not.toContain("@media");
     expect(css).toContain(".sb-laptop-shell [hidden]");
+    // ISSUE-257: the bleed mode drops the content inset (padding-inline: 0),
+    // the one owner of the inset — no screen stylesheet cancels it.
+    expect(css).toMatch(
+      /\.sb-laptop-shell__content\[data-bleed="true"\]\s*\{[^}]*padding-inline:\s*0/
+    );
   });
 
   it("is exactly the window height and scrolls inside the content column", () => {
