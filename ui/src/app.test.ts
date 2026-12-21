@@ -313,6 +313,7 @@ describe("app shell routes", () => {
       speed: false,
       missingCharacteristics: [],
       readOnlyReason: null,
+      contention: null,
       ready: true
     };
     const calls: string[] = [];

@@ -279,3 +279,14 @@
 .sb-screen-pre-ride-check[data-layout="wide"] .sb-segmented-control__option {
   min-block-size: var(--density-target-min);
 }
+
+/* issue 286: the honest contention note under one device line. */
+.sb-screen-pre-ride-check__device-note {
+  margin: 0;
+  padding-block-end: var(--space-2);
+  font-size: var(--type-small);
+  font-weight: var(--type-body-small-weight);
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}

@@ -52,6 +52,9 @@ chrono = { workspace = true }
 # time is advanced by hand and never read from wall clock (BE-06, BE-08).
 sb-testkit = { workspace = true }
 serde_json = { workspace = true }
+# #282: the slow-store startup test holds a real SQLite write lock from a
+# second connection; the crate already uses rusqlite through the store.
+rusqlite = { workspace = true }
 # BE-44 (NFR-64): the end-to-end rehearsal decodes its own FIT export with
 # `rustyfit`'s independent decoder and CRC check, exactly like BE-37's round
 # trip. Dev-dependency only — never linked into the product.

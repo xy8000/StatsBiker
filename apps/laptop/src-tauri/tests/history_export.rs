@@ -936,6 +936,11 @@ fn two_rides_restart_history_detail_three_exports_ana10_and_delete_over_sim() {
         SLOW_TICK,
     )
     .expect("the shell reopens over the same store");
+    shell.start_remembered_devices();
+    assert!(
+        shell.wait_io_idle(Duration::from_secs(5)),
+        "the start reconnect completed"
+    );
     let (_, planned_record) = stored_record(&dir, &planned_id);
     let (_, free_record) = stored_record(&dir, &free_id);
     let (_, legacy_record) = stored_record(&dir, &legacy_id);

@@ -27,18 +27,26 @@ fn main() {
         return;
     }
 
+    use sb_ipc::ErrorDto;
     use tauri::Manager;
 
-    tauri::Builder::default()
+    let outcome = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            let data_dir = app
-                .path()
-                .app_data_dir()
-                .expect("the platform has an application data directory");
-            let state =
-                sb_shell_laptop::commands::state(data_dir).expect("the store opens at start");
-            app.manage(state);
+            // #281/#282: never open the store on the main thread and never
+            // abort with `.expect`. The window is created and paints first;
+            // a slow or failed start is a readable state the UI shows.
+            let startup = match app.path().app_data_dir() {
+                Ok(dir) => sb_shell_laptop::startup::Startup::open_bounded(
+                    dir,
+                    sb_shell_laptop::startup::STARTUP_BUDGET,
+                ),
+                Err(error) => sb_shell_laptop::startup::Startup::Failed(ErrorDto {
+                    message: format!("the platform has no application data directory: {error}"),
+                    retryable: false,
+                }),
+            };
+            app.manage(sb_shell_laptop::commands::AppState(startup));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -93,8 +101,11 @@ fn main() {
             sb_shell_laptop::commands::resume_unfinished_ride,
             sb_shell_laptop::commands::start_fresh,
         ])
-        .run(tauri::generate_context!())
-        .expect("run StatsBiker");
+        .run(tauri::generate_context!());
+    if let Err(error) = outcome {
+        eprintln!("StatsBiker could not start: {error}");
+        std::process::exit(1);
+    }
 }
 
 #[cfg(not(feature = "shell"))]

@@ -493,6 +493,16 @@
   overflow-wrap: anywhere;
 }
 
+/* issue 286: the honest contention note under the connection state word. */
+.sb-screen-devices__connection-note {
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.2728;
+  letter-spacing: 0.01em;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
 /* Connection cell: the 6 px tone dot beside the state word. */
 .sb-screen-devices__connection-line {
   display: inline-flex;

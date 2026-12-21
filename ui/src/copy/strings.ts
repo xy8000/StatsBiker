@@ -10,6 +10,11 @@
 export const strings = {
   app: {
     name: "StatsBiker",
+    // issue 281: the quiet start hint — shown only when `boot()` takes longer
+    // than 300 ms (`data-boot="pending"` on the shell root), never an overlay.
+    boot: {
+      starting: "Starting…"
+    },
     // The shell's error state (UI-06): shown when the bridge does not answer
     // (no Tauri global and no fixture selected). `retry` is the label of the
     // EmptyState action that re-runs the boot probe.
@@ -39,6 +44,15 @@ export const strings = {
   },
   common: {
     notAvailable: "N.A.",
+    // issue 286: the honest Bluetooth-contention wording. The app never claims
+    // another program for certain — it says another program *may* be using
+    // the adapter or the device (OS busy/permission/authentication refusal,
+    // or repeated failures of a device that worked before).
+    bluetoothContention: {
+      busy: "Bluetooth is busy — another program may be using this device. Close it and try again.",
+      noAnswer:
+        "Not answering after repeated tries — another program may be using this device."
+    },
     // The one LIVE-06 stale word (DSN-02 `POWER · STALE 18 s`): the ride
     // readout and the Devices live values both print this word beside the
     // warning dot, never a second synonym.

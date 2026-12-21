@@ -68,6 +68,11 @@ fn open_shell(dir: &DataDir, epoch_ms: u64) -> (Shell, Arc<ManualClock>) {
     let clock = Arc::new(ManualClock::new(epoch_ms));
     let shell = Shell::from_runtime(runtime_in(dir, Arc::clone(&clock)), SLOW_TICK)
         .expect("the shell opens");
+    shell.start_remembered_devices();
+    assert!(
+        shell.wait_io_idle(Duration::from_secs(5)),
+        "the start reconnect completed"
+    );
     (shell, clock)
 }
 

@@ -46,6 +46,7 @@ import {
   type HomeDto
 } from "../ipc";
 import { SbElement } from "../lib/element";
+import { contentionLabel } from "../lib/contention";
 import { formatDuration } from "../lib/format";
 import { SbTabBar } from "../lib/tabBar";
 import type { ScreenContext } from "./screen";
@@ -261,6 +262,14 @@ export class ScreenHome extends SbElement {
       status: deviceStateLabel(device.state)
     });
     item.append(tile);
+    const note = contentionLabel(device.contention);
+    if (note !== "") {
+      const line = document.createElement("p");
+      line.className = "sb-screen-home__device-note";
+      line.setAttribute("data-contention", device.contention ?? "");
+      line.textContent = note;
+      item.append(line);
+    }
     return item;
   }
 

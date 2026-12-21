@@ -617,6 +617,40 @@ pub use radio::{
     FakeWrite, Radio, RadioEvent, RadioPeripheral,
 };
 
+/// Classify an OS/stack error text as Bluetooth contention (#286): a short
+/// classification word, never the raw error string. `None` means the error
+/// says nothing about another program holding the adapter or the device.
+///
+/// The classification is a *suspicion* — the message above the adapter says
+/// another program **may** be using it. It covers the refusals a held adapter
+/// or device reports across BlueZ/DBus, WinRT and CoreBluetooth.
+pub fn classify_contention(error_text: &str) -> Option<&'static str> {
+    let text = error_text.to_ascii_lowercase();
+    let has = |needle: &str| text.contains(needle);
+    if has("permission denied")
+        || has("permission")
+        || has("not permitted")
+        || has("not authorized")
+        || has("access denied")
+        || has("insufficient authentication")
+    {
+        return Some("access denied");
+    }
+    if has("operation already in progress") || has("already in progress") || has("inprogress") {
+        return Some("adapter busy");
+    }
+    if has("authentication") && (has("fail") || has("timed out") || has("cancel")) {
+        return Some("authentication failed");
+    }
+    if has("already connected") || has("connection already exists") {
+        return Some("device busy");
+    }
+    if has("resource busy") || has("device or resource busy") || has("ebusy") || has("busy") {
+        return Some("adapter busy");
+    }
+    None
+}
+
 /// A build with no radio. It implements the same port and says so on every
 /// call, so a desktop build without Bluetooth is a labelled capability rather
 /// than a panic (PLT-12), and the shell wires it without a conditional graph.
@@ -1246,6 +1280,37 @@ mod tests {
             None
         );
         assert_eq!(role_from_services(&services(&[])), None);
+    }
+
+    #[test]
+    fn an_os_refusal_is_classified_as_contention_not_kept_as_raw_text() {
+        // BlueZ / DBus refusals a held adapter or device reports.
+        assert_eq!(
+            classify_contention("org.bluez.Error.InProgress"),
+            Some("adapter busy")
+        );
+        assert_eq!(
+            classify_contention("Operation already in progress"),
+            Some("adapter busy")
+        );
+        assert_eq!(
+            classify_contention("PermissionDenied"),
+            Some("access denied")
+        );
+        assert_eq!(
+            classify_contention("AuthenticationFailed"),
+            Some("authentication failed")
+        );
+        assert_eq!(
+            classify_contention("Device already connected"),
+            Some("device busy")
+        );
+        assert_eq!(classify_contention("Resource busy"), Some("adapter busy"));
+        // Errors that prove nothing about another program stay unclassified:
+        // a timeout alone never claims a conflict (#286).
+        assert_eq!(classify_contention("timed out after 2000 ms"), None);
+        assert_eq!(classify_contention("device not found"), None);
+        assert_eq!(classify_contention("not connected"), None);
     }
 
     #[test]

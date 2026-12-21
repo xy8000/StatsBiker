@@ -104,9 +104,17 @@ pub trait Radio: Send + Sync {
 }
 
 /// Map a `btleplug` error at the edge, exactly as the adapter did before the
-/// seam (an adapter's native error never surfaces above it).
+/// seam (an adapter's native error never surfaces above it). OS busy /
+/// permission / authentication refusals are classified as Bluetooth
+/// contention (#286) instead of a raw string.
 #[cfg(feature = "ble")]
 fn bt_error(error: btleplug::Error) -> PortError {
+    if matches!(error, btleplug::Error::PermissionDenied) {
+        return PortError::Busy("access denied");
+    }
+    if let Some(reason) = crate::classify_contention(&error.to_string()) {
+        return PortError::Busy(reason);
+    }
     PortError::Disconnected(format!("ble: {error}"))
 }
 

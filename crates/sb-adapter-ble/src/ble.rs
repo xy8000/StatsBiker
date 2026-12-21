@@ -19,6 +19,7 @@
 //! `poll_sample` multiplexes every link's notifications under
 //! `SourceId(device, metric)`.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -273,11 +274,19 @@ fn deadline_for(command: &Command) -> Duration {
     }
 }
 
+/// How long `Drop for BleTrainer` waits for the worker to acknowledge the
+/// shutdown before it detaches the thread (#281, #282): closing the window
+/// must never hang on an in-flight BLE call bounded only by `CALL_TIMEOUT`.
+const SHUTDOWN_GRACE: Duration = Duration::from_millis(500);
+
 /// The `TrainerPort` implementation for direct BLE on all five targets (§13.1).
 pub struct BleTrainer {
     tx: Option<Sender<Call>>,
     state: Arc<Mutex<DeviceState>>,
     worker: Option<JoinHandle<()>>,
+    /// Set by `Drop`; the worker checks it in the remembered-device lookup
+    /// loop so an in-flight connect ends early instead of scanning out its 3 s.
+    shutdown: Arc<AtomicBool>,
 }
 
 impl BleTrainer {
@@ -296,17 +305,20 @@ impl BleTrainer {
     fn from_radio(radio: Box<dyn Radio>) -> Self {
         let (tx, rx) = mpsc::channel();
         let state = Arc::new(Mutex::new(DeviceState::Idle));
+        let shutdown = Arc::new(AtomicBool::new(false));
         let worker = {
             let state = Arc::clone(&state);
+            let shutdown = Arc::clone(&shutdown);
             thread::Builder::new()
                 .name("sb-ble".into())
-                .spawn(move || worker_loop(rx, state, radio))
+                .spawn(move || worker_loop(rx, state, radio, shutdown))
                 .expect("spawn the BLE worker")
         };
         Self {
             tx: Some(tx),
             state,
             worker: Some(worker),
+            shutdown,
         }
     }
 
@@ -381,20 +393,43 @@ impl Default for BleTrainer {
 
 impl Drop for BleTrainer {
     fn drop(&mut self) {
+        // #281/#282: signal shutdown, wait a short bounded grace for the
+        // worker's acknowledgement, then detach the thread. A blocked radio
+        // call (up to CALL_TIMEOUT) must not keep the process alive.
+        self.shutdown.store(true, Ordering::SeqCst);
+        let mut acknowledged = false;
         if let Some(tx) = self.tx.take() {
-            let (reply_tx, _reply_rx) = mpsc::channel();
-            let _ = tx.send(Call {
-                command: Command::Shutdown,
-                reply: reply_tx,
-            });
+            let (reply_tx, reply_rx) = mpsc::channel();
+            if tx
+                .send(Call {
+                    command: Command::Shutdown,
+                    reply: reply_tx,
+                })
+                .is_ok()
+            {
+                acknowledged = reply_rx.recv_timeout(SHUTDOWN_GRACE).is_ok();
+            }
+            drop(tx);
         }
         if let Some(worker) = self.worker.take() {
-            let _ = worker.join();
+            if acknowledged || worker.is_finished() {
+                let _ = worker.join();
+            } else {
+                eprintln!(
+                    "StatsBiker: sb-ble did not stop within {SHUTDOWN_GRACE:?}; detaching it"
+                );
+                drop(worker);
+            }
         }
     }
 }
 
-fn worker_loop(rx: Receiver<Call>, state: Arc<Mutex<DeviceState>>, radio: Box<dyn Radio>) {
+fn worker_loop(
+    rx: Receiver<Call>,
+    state: Arc<Mutex<DeviceState>>,
+    radio: Box<dyn Radio>,
+    shutdown: Arc<AtomicBool>,
+) {
     let rt = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -406,7 +441,13 @@ fn worker_loop(rx: Receiver<Call>, state: Arc<Mutex<DeviceState>>, radio: Box<dy
 
     while let Ok(Call { command, reply }) = rx.recv() {
         let shutting_down = matches!(command, Command::Shutdown);
-        let outcome = rt.block_on(handle(command, &mut worker, &state));
+        if shutdown.load(Ordering::SeqCst) && !shutting_down {
+            // The trainer is being dropped: answer every queued call at once
+            // instead of starting new device work (#281).
+            let _ = reply.send(Reply::Err(PortError::Unavailable("shutting down")));
+            continue;
+        }
+        let outcome = rt.block_on(handle(command, &mut worker, &state, &shutdown));
         let _ = reply.send(outcome);
         if shutting_down {
             break;
@@ -414,7 +455,12 @@ fn worker_loop(rx: Receiver<Call>, state: Arc<Mutex<DeviceState>>, radio: Box<dy
     }
 }
 
-async fn handle(command: Command, worker: &mut Worker, state: &Arc<Mutex<DeviceState>>) -> Reply {
+async fn handle(
+    command: Command,
+    worker: &mut Worker,
+    state: &Arc<Mutex<DeviceState>>,
+    shutdown: &AtomicBool,
+) -> Reply {
     match command {
         Command::Scan(wait, cancel) => match discover(worker.radio.as_ref(), wait, &cancel).await {
             Ok(found) => {
@@ -428,7 +474,7 @@ async fn handle(command: Command, worker: &mut Worker, state: &Arc<Mutex<DeviceS
         },
         Command::Connect(id) => {
             set_state(state, DeviceState::Connecting);
-            match connect(worker.radio.as_ref(), &id).await {
+            match connect(worker.radio.as_ref(), &id, shutdown).await {
                 Ok((new_link, caps)) => {
                     // A sensor connects beside the trainer (DEV-02); only a
                     // second connect of the same device replaces its link.
@@ -605,7 +651,11 @@ async fn find_peripheral(radio: &dyn Radio, id: &DeviceId) -> Result<bool, PortE
 /// in this process yet (DEV-11, BE-17): one short scan before `NotFound`.
 const REMEMBERED_CONNECT_LOOKUP: Duration = Duration::from_secs(3);
 
-async fn connect(radio: &dyn Radio, id: &DeviceId) -> Result<(Link, Capabilities), PortError> {
+async fn connect(
+    radio: &dyn Radio,
+    id: &DeviceId,
+    shutdown: &AtomicBool,
+) -> Result<(Link, Capabilities), PortError> {
     if radio.adapters().await? == 0 {
         return Err(PortError::Unavailable("no Bluetooth adapter"));
     }
@@ -618,6 +668,10 @@ async fn connect(radio: &dyn Radio, id: &DeviceId) -> Result<(Link, Capabilities
         radio.start_scan().await?;
         let deadline = Instant::now() + REMEMBERED_CONNECT_LOOKUP;
         while !present && Instant::now() < deadline {
+            if shutdown.load(Ordering::SeqCst) {
+                let _ = radio.stop_scan().await;
+                return Err(PortError::Unavailable("shutting down"));
+            }
             tokio::time::sleep(Duration::from_millis(100)).await;
             present = find_peripheral(radio, id).await?;
         }

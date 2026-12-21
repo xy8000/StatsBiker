@@ -122,6 +122,19 @@ pub struct ErrorDto {
 
 impl From<&sb_app::AppError> for ErrorDto {
     fn from(e: &sb_app::AppError) -> Self {
+        // #286: an OS-classified Bluetooth contention refusal is worded for
+        // the athlete (honest "may be another program", never a proof) and
+        // stays retryable — the same sentence the device note carries.
+        if let sb_app::AppError::Port(port) = e {
+            if port.is_contention() {
+                return Self {
+                    message: "Bluetooth is busy — another program may be using this device. \
+                              Close it and try again."
+                        .to_owned(),
+                    retryable: true,
+                };
+            }
+        }
         Self {
             message: e.to_string(),
             retryable: e.is_retryable(),
@@ -328,6 +341,11 @@ pub struct DeviceLineDto {
     pub missing_characteristics: Vec<String>,
     /// The labelled reason the trainer is read-only (DEV-01), when it is.
     pub read_only_reason: Option<String>,
+    /// A Bluetooth contention note for this device (issue 286): `busy` (the
+    /// adapter reported an OS busy/permission/authentication refusal) or
+    /// `noAnswer` (a device that worked before failed repeatedly) — the UI
+    /// says another program **may** be using it, never that one is.
+    pub contention: Option<&'static str>,
     pub ready: bool,
 }
 
@@ -342,6 +360,7 @@ pub fn device_line(
     state: &'static str,
     capabilities: &Capabilities,
     ready: bool,
+    contention: Option<&'static str>,
 ) -> DeviceLineDto {
     let read_only_reason = if capabilities.control {
         None
@@ -372,6 +391,7 @@ pub fn device_line(
             .map(|missing| missing.word().to_owned())
             .collect(),
         read_only_reason,
+        contention,
         ready,
     }
 }
@@ -390,6 +410,7 @@ pub fn device_entry_line(entry: &sb_app::DeviceEntry) -> DeviceLineDto {
         device_state_name(entry.state),
         &entry.capabilities,
         entry.ready(),
+        entry.contention.map(sb_app::BleContention::word),
     )
 }
 
@@ -1328,6 +1349,7 @@ fn ride_device_line(device: &RideDevice) -> DeviceLineDto {
         speed: holds(DeviceRole::Speed),
         missing_characteristics: Vec::new(),
         read_only_reason: None,
+        contention: None,
         ready: true,
     }
 }

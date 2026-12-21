@@ -56,8 +56,8 @@ use sb_ipc::{
     ride_detail_dto, scan_result_dto, session_state, summary_dto,
 };
 use sb_ports::{
-    AthleteSettings, HistoryRange, HistorySort, HostCapabilities, PortError, RideLogPort,
-    ScanCancel,
+    AthleteSettings, HistoryRange, HistorySort, HostCapabilities, PortError, RememberedDevice,
+    RideLogPort, ScanCancel,
 };
 
 use crate::clock::{local_date, local_stamp};
@@ -114,6 +114,11 @@ pub struct Shell {
     /// clone of this and never touches the lane or the trainer.
     published: Arc<Mutex<SessionStateDto>>,
     io: Arc<Io>,
+    /// The remembered devices whose start reconnect is queued (#281). The
+    /// shell build registers them as `connecting` and leaves the device calls
+    /// here; [`Shell::start_remembered_devices`] hands them to the device lane
+    /// after the window exists (drained once).
+    start_remembered: Arc<Mutex<Vec<RememberedDevice>>>,
     /// The cancel handle of the manual scan in flight (ISSUE-235): the scan
     /// waits outside the lane (ISSUE-247) and `stop_scan` must reach it.
     scan_cancel: ScanCancel,
@@ -151,6 +156,18 @@ fn poisoned<T>(error: std::sync::PoisonError<T>) -> T {
 }
 
 fn to_error(error: &AppError) -> ErrorDto {
+    // #282 A4: a sample batch with a foreign sequence means another
+    // StatsBiker window is recording the same ride. Say so plainly and never
+    // retry — the store's sequence guard is the owner of the rule.
+    if let AppError::Port(PortError::Store(message)) = error {
+        if message.starts_with("sample sequence ") {
+            return ErrorDto {
+                message: "this ride is being recorded by another StatsBiker window — the sample was not written"
+                    .to_owned(),
+                retryable: false,
+            };
+        }
+    }
     ErrorDto::from(error)
 }
 
@@ -1197,6 +1214,7 @@ enum Msg {
 struct Lane {
     tx: Sender<Msg>,
     join: Mutex<Option<JoinHandle<()>>>,
+    done: Mutex<Option<Receiver<()>>>,
 }
 
 impl Lane {
@@ -1219,22 +1237,58 @@ impl Lane {
 
     fn shutdown(&self) {
         let _ = self.tx.send(Msg::Shutdown);
-        if let Some(handle) = self.join.lock().unwrap_or_else(poisoned).take() {
-            let _ = handle.join();
-        }
+        finish_thread(
+            &self.join,
+            &self.done,
+            Duration::from_millis(1_000),
+            "sb-session",
+        );
     }
 }
 
 impl Drop for Lane {
     fn drop(&mut self) {
         let _ = self.tx.send(Msg::Shutdown);
-        if let Some(handle) = self.join.lock().unwrap_or_else(poisoned).take() {
+        finish_thread(
+            &self.join,
+            &self.done,
+            Duration::from_millis(1_000),
+            "sb-session",
+        );
+    }
+}
+
+/// Wait at most `grace` for a thread's `done` signal; join it when it
+/// finished, drop the handle (detach) when the grace ran out (#281).
+fn finish_thread(
+    join: &Mutex<Option<JoinHandle<()>>>,
+    done: &Mutex<Option<Receiver<()>>>,
+    grace: Duration,
+    name: &str,
+) {
+    let finished = match done.lock().unwrap_or_else(poisoned).take() {
+        Some(receiver) => match receiver.recv_timeout(grace) {
+            Ok(()) => true,
+            Err(_) => {
+                eprintln!("StatsBiker: {name} did not stop within {grace:?}; detaching it");
+                false
+            }
+        },
+        None => join
+            .lock()
+            .unwrap_or_else(poisoned)
+            .as_ref()
+            .is_some_and(|handle| handle.is_finished()),
+    };
+    let taken = join.lock().unwrap_or_else(poisoned).take();
+    if finished {
+        if let Some(handle) = taken {
             let _ = handle.join();
         }
     }
 }
 
-fn lane_loop(rx: Receiver<Msg>, mut inner: ShellInner) {
+fn lane_loop(rx: Receiver<Msg>, mut inner: ShellInner, done_tx: Sender<()>) {
     while let Ok(msg) = rx.recv() {
         match msg {
             Msg::Job(job) => job(&mut inner),
@@ -1242,6 +1296,7 @@ fn lane_loop(rx: Receiver<Msg>, mut inner: ShellInner) {
             Msg::Shutdown => break,
         }
     }
+    let _ = done_tx.send(());
 }
 
 /// The completion sink of the I/O lanes: turns one finished lane call into a
@@ -1284,23 +1339,58 @@ impl ShellInner {
     }
 
     fn apply_io_completion(&mut self, completion: IoCompletion) {
-        let dto = {
+        let (dto, paired_update) = {
             let ShellInner { runtime, host, .. } = self;
             let clock = Arc::clone(&runtime.clock);
             let log = &mut runtime.log;
             match completion {
                 IoCompletion::Target { ticket, outcome } => {
                     host.complete_target_write(ticket, outcome, ticket.at, log, clock.as_ref());
-                    session_state(&host.snapshot_for(clock.as_ref()))
+                    (session_state(&host.snapshot_for(clock.as_ref())), None)
                 }
                 IoCompletion::Reconnect { job, result } => {
                     let mut ports =
                         SessionPorts::new(runtime.trainer.as_mut(), log, clock.as_ref());
                     let _ = host.complete_reconnect(job, result, &mut ports);
-                    session_state(&host.snapshot_for(clock.as_ref()))
+                    (session_state(&host.snapshot_for(clock.as_ref())), None)
+                }
+                IoCompletion::Remembered {
+                    device,
+                    connect,
+                    control,
+                } => {
+                    let at_epoch_ms = clock.epoch_millis() as i64;
+                    let outcome = {
+                        let mut ports =
+                            SessionPorts::new(runtime.trainer.as_mut(), log, clock.as_ref());
+                        host.complete_reconnect_remembered(
+                            &device,
+                            connect,
+                            control,
+                            at_epoch_ms,
+                            &mut ports,
+                        )
+                    };
+                    let paired_update = outcome
+                        .ok()
+                        .filter(|entry| entry.role == DeviceRole::Control)
+                        .map(|entry| Paired {
+                            device: entry.id.clone(),
+                            capabilities: entry.capabilities,
+                            control: entry.capabilities.control,
+                        });
+                    (
+                        session_state(&host.snapshot_for(clock.as_ref())),
+                        paired_update,
+                    )
                 }
             }
         };
+        if let Some(paired) = paired_update {
+            if self.paired.is_none() {
+                self.paired = Some(paired);
+            }
+        }
         self.publish(dto);
     }
 
@@ -1461,6 +1551,7 @@ struct TickHandle {
     stop: Arc<AtomicBool>,
     wake: Arc<(Mutex<()>, Condvar)>,
     handle: JoinHandle<()>,
+    done: Receiver<()>,
 }
 
 /// The 1 Hz timer (review #280, A3): holds no state, posts `Msg::Tick` to the
@@ -1469,6 +1560,9 @@ struct TickControl {
     period: Duration,
     current: Mutex<Option<TickHandle>>,
 }
+
+/// How long shutdown waits for the tick thread before detaching it (#281).
+const TICK_SHUTDOWN_GRACE: Duration = Duration::from_millis(1_000);
 
 impl TickControl {
     fn new(period: Duration) -> Self {
@@ -1480,20 +1574,24 @@ impl TickControl {
 
     fn start(&self, lane: Arc<Lane>) {
         if let Some(previous) = self.current.lock().unwrap_or_else(poisoned).take() {
-            previous.stop.store(true, Ordering::SeqCst);
-            previous.wake.1.notify_all();
-            let _ = previous.handle.join();
+            stop_tick(previous, TICK_SHUTDOWN_GRACE);
         }
         let stop = Arc::new(AtomicBool::new(false));
         let wake = Arc::new((Mutex::new(()), Condvar::new()));
         let stop_in_thread = Arc::clone(&stop);
         let wake_in_thread = Arc::clone(&wake);
+        let (done_tx, done_rx) = mpsc::channel();
         let period = self.period;
         let handle = std::thread::Builder::new()
             .name("sb-tick".into())
-            .spawn(move || tick_loop(lane, stop_in_thread, wake_in_thread, period))
+            .spawn(move || tick_loop(lane, stop_in_thread, wake_in_thread, period, done_tx))
             .expect("the shell spawns its 1 Hz tick thread");
-        *self.current.lock().unwrap_or_else(poisoned) = Some(TickHandle { stop, wake, handle });
+        *self.current.lock().unwrap_or_else(poisoned) = Some(TickHandle {
+            stop,
+            wake,
+            handle,
+            done: done_rx,
+        });
     }
 
     fn signal_stop(&self) {
@@ -1519,9 +1617,28 @@ impl TickControl {
 
     fn shutdown(&self) {
         if let Some(handle) = self.current.lock().unwrap_or_else(poisoned).take() {
-            handle.stop.store(true, Ordering::SeqCst);
-            handle.wake.1.notify_all();
-            let _ = handle.handle.join();
+            stop_tick(handle, TICK_SHUTDOWN_GRACE);
+        }
+    }
+}
+
+/// Signal the tick thread to stop and wait at most `grace`; past the grace
+/// the thread is detached so closing the window never hangs (#281).
+fn stop_tick(handle: TickHandle, grace: Duration) {
+    handle.stop.store(true, Ordering::SeqCst);
+    handle.wake.1.notify_all();
+    let TickHandle {
+        handle: thread,
+        done,
+        ..
+    } = handle;
+    match done.recv_timeout(grace) {
+        Ok(()) => {
+            let _ = thread.join();
+        }
+        Err(_) => {
+            eprintln!("StatsBiker: sb-tick did not stop within {grace:?}; detaching it");
+            drop(thread);
         }
     }
 }
@@ -1530,9 +1647,7 @@ impl Drop for TickControl {
     fn drop(&mut self) {
         let handle = self.current.get_mut().unwrap_or_else(poisoned).take();
         if let Some(handle) = handle {
-            handle.stop.store(true, Ordering::SeqCst);
-            handle.wake.1.notify_all();
-            let _ = handle.handle.join();
+            stop_tick(handle, TICK_SHUTDOWN_GRACE);
         }
     }
 }
@@ -1542,6 +1657,7 @@ fn tick_loop(
     stop: Arc<AtomicBool>,
     wake: Arc<(Mutex<()>, Condvar)>,
     period: Duration,
+    done_tx: Sender<()>,
 ) {
     loop {
         if stop.load(Ordering::SeqCst) {
@@ -1574,12 +1690,16 @@ fn tick_loop(
         }
         lane.post_tick();
     }
+    let _ = done_tx.send(());
 }
 
 impl Shell {
     /// Open the shell at `data_dir`: the one SQLite database under it holds
     /// the settings and every ride (BE-01, BE-03, Q20/ADR-0007). The production
-    /// constructor starts the 100 ms read poller beside the lane.
+    /// constructor starts the 100 ms read poller beside the lane. It registers
+    /// the remembered devices as `connecting` and makes **no** device call:
+    /// [`Shell::start_remembered_devices`] queues the background reconnect
+    /// after the window exists (#281).
     pub fn open(data_dir: impl AsRef<Path>) -> Result<Self, ErrorDto> {
         let runtime = wire(data_dir).map_err(port_error)?;
         Self::build(runtime, TICK_PERIOD, true)
@@ -1588,9 +1708,23 @@ impl Shell {
     /// Build the shell over an already wired runtime with an explicit tick
     /// period. Tests use this to drive a manual clock and a sub-second tick
     /// without waiting on wall-clock seconds; the read poller stays off and
-    /// the test driver polls explicitly (`tick`/`pump`).
+    /// the test driver polls explicitly (`tick`/`pump`). Like [`Shell::open`]
+    /// it makes **no** device call: the remembered devices are listed as
+    /// `connecting` until [`Shell::start_remembered_devices`] queues the
+    /// background reconnect.
     pub fn from_runtime(runtime: Runtime, tick_period: Duration) -> Result<Self, ErrorDto> {
         Self::build(runtime, tick_period, false)
+    }
+
+    /// Hand the remembered devices registered as `connecting` to the device
+    /// lane (#281): control first, one after another on the lane's single
+    /// thread, each result recorded on the session lane. Idempotent — the
+    /// queue is drained once.
+    pub fn start_remembered_devices(&self) {
+        let devices = std::mem::take(&mut *self.start_remembered.lock().unwrap_or_else(poisoned));
+        for device in devices {
+            self.io.submit_remembered(device);
+        }
     }
 
     fn build(mut runtime: Runtime, tick_period: Duration, poller: bool) -> Result<Self, ErrorDto> {
@@ -1618,25 +1752,15 @@ impl Shell {
         let preselected = preselect_workout(&runtime.log, &runtime.library, &today)
             .map_err(|error| to_error(&error))?;
         host.set_preselection(preselected);
-        // DEV-11 (BE-17): reconnect the remembered devices at app start. The
-        // start-up reconnect moves out of `setup` with the shell-start work
-        // (#281); here it runs before the lane exists, through the real port.
-        let mut paired: Option<Paired> = None;
-        for device in reconnect_order(remembered) {
-            let outcome = {
-                let mut ports = session_ports(&mut runtime);
-                host.reconnect_remembered(&mut ports, &device)
-            };
-            if let Ok(entry) = outcome {
-                if paired.is_none() && entry.role == DeviceRole::Control {
-                    paired = Some(Paired {
-                        device: entry.id.clone(),
-                        capabilities: entry.capabilities,
-                        control: entry.capabilities.control,
-                    });
-                }
-            }
+        // DEV-11 (BE-17) as amended by #281: the remembered devices are listed
+        // from the first frame as `connecting` — no connect happens on this
+        // thread. The device lane runs the connects after the shell is built.
+        let reconnect_plan = reconnect_order(remembered);
+        let at_epoch_ms = runtime.clock.epoch_millis() as i64;
+        for device in &reconnect_plan {
+            host.begin_reconnect_remembered(device, at_epoch_ms);
         }
+        let paired: Option<Paired> = None;
         // DATA-01 (BE-27): a ride a crash or kill left unfinished is recovered
         // before the first frame.
         {
@@ -1647,6 +1771,7 @@ impl Shell {
             let mut ports = session_ports(&mut runtime);
             session_state(&host.snapshot(&mut ports))
         };
+        let _ = initial;
 
         // Review #280, A2–A5: the session lane, the two I/O lanes, the poll
         // cache and the read-only trainer the lane sees.
@@ -1673,19 +1798,22 @@ impl Shell {
             published: Arc::clone(&published),
             io: Arc::clone(&io),
         };
+        let (done_tx, done_rx) = mpsc::channel();
         let join = std::thread::Builder::new()
             .name("sb-session".into())
-            .spawn(move || lane_loop(rx, inner))
+            .spawn(move || lane_loop(rx, inner, done_tx))
             .expect("the shell spawns its session lane");
         let lane = Arc::new(Lane {
             tx,
             join: Mutex::new(Some(join)),
+            done: Mutex::new(Some(done_rx)),
         });
         Ok(Self {
             tick: Arc::new(TickControl::new(tick_period)),
             lane,
             published,
             io,
+            start_remembered: Arc::new(Mutex::new(reconnect_plan)),
             scan_cancel: ScanCancel::new(),
             scan_slot: Arc::new(ScanSlot::new()),
         })
@@ -1703,12 +1831,20 @@ impl Shell {
     }
 
     /// Stop the tick thread and the I/O lanes and wait for the in-flight work
-    /// to be recorded (app exit, tests).
+    /// to be recorded (app exit, tests). Every wait is bounded (#281): a
+    /// blocked device call or tick is detached after its grace, so closing
+    /// the window ends the process instead of hanging on the BLE worker.
     pub fn shutdown(&self) {
-        let _ = self.io.wait_idle(Duration::from_secs(2));
+        let _ = self.io.wait_idle(Duration::from_millis(300));
         self.tick.shutdown();
         self.io.shutdown();
         self.lane.shutdown();
+    }
+
+    /// Wait until the I/O lanes are idle and every completion they posted has
+    /// been recorded (tests: wait for the background start reconnect, #281).
+    pub fn wait_io_idle(&self, timeout: Duration) -> bool {
+        self.io.wait_idle(timeout)
     }
 
     pub fn tick_thread_running(&self) -> bool {

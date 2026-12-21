@@ -23,15 +23,22 @@
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
 use sb_app::{ReconnectJob, ReconnectResult, TargetTicket};
-use sb_domain::{DeviceId, DeviceState};
+use sb_domain::{DeviceId, DeviceRole, DeviceState};
 use sb_ports::{
-    Ack, Capabilities, DiscoveredTrainer, PortError, SampleTick, ScanHandle, TrainerPort,
+    Ack, Capabilities, DiscoveredTrainer, PortError, RememberedDevice, SampleTick, ScanHandle,
+    TrainerPort,
 };
+
+/// How long a shutdown waits for an I/O lane thread to finish before it
+/// detaches it (#281, #282): closing the window must not hang on an in-flight
+/// device call bounded only by the 30 s call timeout.
+pub const LANE_SHUTDOWN_GRACE: Duration = Duration::from_millis(500);
 
 /// What an I/O lane posts back to the session owner.
 pub enum IoCompletion {
@@ -42,6 +49,14 @@ pub enum IoCompletion {
     Reconnect {
         job: ReconnectJob,
         result: ReconnectResult,
+    },
+    /// The start reconnect of one remembered device (#281): the connect
+    /// answer and the optional control request, decided and recorded on the
+    /// session lane.
+    Remembered {
+        device: RememberedDevice,
+        connect: Result<Capabilities, PortError>,
+        control: Option<Result<(), PortError>>,
     },
 }
 
@@ -272,6 +287,7 @@ struct SetpointLane {
     slot: Arc<Mutex<SetpointSlot>>,
     wake: Arc<Condvar>,
     handle: Mutex<Option<JoinHandle<()>>>,
+    done: Mutex<Option<Receiver<()>>>,
 }
 
 impl SetpointLane {
@@ -282,6 +298,7 @@ impl SetpointLane {
             stopped: false,
         }));
         let wake = Arc::new(Condvar::new());
+        let (done_tx, done_rx) = mpsc::channel();
         let worker_slot = Arc::clone(&slot);
         let worker_wake = Arc::clone(&wake);
         let handle = std::thread::Builder::new()
@@ -294,6 +311,7 @@ impl SetpointLane {
                             guard = worker_wake.wait(guard).unwrap_or_else(poisoned);
                         }
                         if guard.stopped {
+                            let _ = done_tx.send(());
                             return;
                         }
                         guard.running = true;
@@ -311,6 +329,7 @@ impl SetpointLane {
             slot,
             wake,
             handle: Mutex::new(Some(handle)),
+            done: Mutex::new(Some(done_rx)),
         }
     }
 
@@ -334,18 +353,51 @@ impl SetpointLane {
             guard.pending = None;
             self.wake.notify_all();
         }
-        if let Some(handle) = self.handle.lock().unwrap_or_else(poisoned).take() {
+        finish_bounded(&self.handle, &self.done, LANE_SHUTDOWN_GRACE, "sb-setpoint");
+    }
+}
+
+/// The device lane's queue entry: a due ride reconnect or the start reconnect
+/// of one remembered device (#281).
+#[derive(Clone)]
+enum DeviceJob {
+    Ride(ReconnectJob),
+    Remembered(RememberedDevice),
+}
+
+/// Wait at most `grace` for a lane's `done` signal; if the thread finished,
+/// join it, otherwise drop the handle (detach) so shutdown never hangs.
+fn finish_bounded(
+    handle: &Mutex<Option<JoinHandle<()>>>,
+    done: &Mutex<Option<Receiver<()>>>,
+    grace: Duration,
+    name: &str,
+) {
+    let finished = match done.lock().unwrap_or_else(poisoned).take() {
+        Some(receiver) => match receiver.recv_timeout(grace) {
+            Ok(()) => true,
+            Err(_) => {
+                eprintln!("StatsBiker: {name} did not stop within {grace:?}; detaching it");
+                false
+            }
+        },
+        None => false,
+    };
+    let taken = handle.lock().unwrap_or_else(poisoned).take();
+    if finished {
+        if let Some(handle) = taken {
             let _ = handle.join();
         }
     }
 }
 
 struct DeviceLane {
-    queue: Arc<Mutex<VecDeque<ReconnectJob>>>,
+    queue: Arc<Mutex<VecDeque<DeviceJob>>>,
     wake: Arc<(Mutex<()>, Condvar)>,
     stopped: Arc<AtomicBool>,
     running: Arc<AtomicBool>,
     handle: Mutex<Option<JoinHandle<()>>>,
+    done: Mutex<Option<Receiver<()>>>,
 }
 
 impl DeviceLane {
@@ -354,6 +406,7 @@ impl DeviceLane {
         let wake = Arc::new((Mutex::new(()), Condvar::new()));
         let stopped = Arc::new(AtomicBool::new(false));
         let running = Arc::new(AtomicBool::new(false));
+        let (done_tx, done_rx) = mpsc::channel();
         let worker_queue = Arc::clone(&queue);
         let worker_wake = Arc::clone(&wake);
         let worker_stopped = Arc::clone(&stopped);
@@ -378,10 +431,11 @@ impl DeviceLane {
                         }
                     };
                     let Some(job) = job else {
+                        let _ = done_tx.send(());
                         return;
                     };
-                    let result = access.with(|trainer| run_reconnect_job(trainer, &job));
-                    sink.complete(IoCompletion::Reconnect { job, result });
+                    let completion = run_device_job(&access, &job);
+                    sink.complete(completion);
                     worker_running.store(false, Ordering::SeqCst);
                 }
             })
@@ -392,10 +446,11 @@ impl DeviceLane {
             stopped,
             running,
             handle: Mutex::new(Some(handle)),
+            done: Mutex::new(Some(done_rx)),
         }
     }
 
-    fn submit(&self, job: ReconnectJob) {
+    fn submit(&self, job: DeviceJob) {
         self.queue.lock().unwrap_or_else(poisoned).push_back(job);
         self.wake.1.notify_all();
     }
@@ -408,10 +463,33 @@ impl DeviceLane {
     fn shutdown(&self) {
         self.stopped.store(true, Ordering::SeqCst);
         self.wake.1.notify_all();
-        if let Some(handle) = self.handle.lock().unwrap_or_else(poisoned).take() {
-            let _ = handle.join();
-        }
+        finish_bounded(&self.handle, &self.done, LANE_SHUTDOWN_GRACE, "sb-device");
     }
+}
+
+/// Run one device-lane job against the real port and answer what the session
+/// lane must record.
+fn run_device_job(access: &TrainerAccess, job: &DeviceJob) -> IoCompletion {
+    access.with(|trainer| match job {
+        DeviceJob::Ride(job) => IoCompletion::Reconnect {
+            job: job.clone(),
+            result: run_reconnect_job(trainer, job),
+        },
+        DeviceJob::Remembered(device) => {
+            let connect = trainer.connect(&device.id);
+            let control = match &connect {
+                Ok(capabilities) if device.role == DeviceRole::Control && capabilities.control => {
+                    Some(trainer.request_control())
+                }
+                _ => None,
+            };
+            IoCompletion::Remembered {
+                device: device.clone(),
+                connect,
+                control,
+            }
+        }
+    })
 }
 
 fn run_reconnect_job(trainer: &mut dyn TrainerPort, job: &ReconnectJob) -> ReconnectResult {
@@ -457,6 +535,7 @@ pub struct Io {
     sink: Arc<dyn LaneSink>,
     poller_stop: Arc<AtomicBool>,
     poller: Mutex<Option<JoinHandle<()>>>,
+    poller_done: Mutex<Option<Receiver<()>>>,
 }
 
 /// How often the production poller drains the port (review #280, A4).
@@ -479,6 +558,7 @@ impl Io {
             sink,
             poller_stop: Arc::new(AtomicBool::new(false)),
             poller: Mutex::new(None),
+            poller_done: Mutex::new(None),
         };
         io.refresh_reads();
         if poller {
@@ -492,6 +572,7 @@ impl Io {
         let access = Arc::clone(&self.access);
         let cache = Arc::clone(&self.cache);
         let stop = Arc::clone(&self.poller_stop);
+        let (done_tx, done_rx) = mpsc::channel();
         let handle = std::thread::Builder::new()
             .name("sb-ble-poll".into())
             .spawn(move || {
@@ -499,9 +580,11 @@ impl Io {
                     poll_into(&access, &cache, BACKGROUND_POLL_BATCH, true);
                     std::thread::sleep(POLL_INTERVAL);
                 }
+                let _ = done_tx.send(());
             })
             .expect("the shell spawns its BLE poll thread");
         *self.poller.lock().unwrap_or_else(poisoned) = Some(handle);
+        *self.poller_done.lock().unwrap_or_else(poisoned) = Some(done_rx);
     }
 
     /// Refresh the cached state and linked devices without waiting for the
@@ -531,7 +614,14 @@ impl Io {
     }
 
     pub fn submit_reconnect(&self, job: ReconnectJob) {
-        self.device.submit(job);
+        self.device.submit(DeviceJob::Ride(job));
+    }
+
+    /// Queue the background start reconnect of one remembered device (#281):
+    /// runs on the device lane after the shell is built, in the order queued
+    /// (the control device first, see `reconnect_order`).
+    pub fn submit_remembered(&self, device: RememberedDevice) {
+        self.device.submit(DeviceJob::Remembered(device));
     }
 
     /// True when both I/O lanes are idle and every completion they posted has
@@ -558,9 +648,12 @@ impl Io {
 
     pub fn shutdown(&self) {
         self.poller_stop.store(true, Ordering::SeqCst);
-        if let Some(handle) = self.poller.lock().unwrap_or_else(poisoned).take() {
-            let _ = handle.join();
-        }
+        finish_bounded(
+            &self.poller,
+            &self.poller_done,
+            LANE_SHUTDOWN_GRACE,
+            "sb-ble-poll",
+        );
         self.setpoint.shutdown();
         self.device.shutdown();
     }

@@ -494,6 +494,11 @@ fn the_start_mode_memory_round_trips_through_settings_across_restarts() {
         SLOW_TICK,
     )
     .expect("reopen");
+    reopened.start_remembered_devices();
+    assert!(
+        reopened.wait_io_idle(Duration::from_secs(5)),
+        "the start reconnect completed"
+    );
     let home = reopened.home_state().expect("home reads");
     assert_eq!(home.devices.len(), 1, "the remembered trainer reconnects");
     assert!(home.devices[0].ready);

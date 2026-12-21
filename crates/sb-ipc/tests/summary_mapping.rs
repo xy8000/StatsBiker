@@ -177,6 +177,7 @@ fn summary_dto_maps_every_field_of_the_read_model_one_to_one() {
                     "speed": false,
                     "missingCharacteristics": [],
                     "readOnlyReason": null,
+                    "contention": null,
                     "ready": true,
                 },
                 {
@@ -193,6 +194,7 @@ fn summary_dto_maps_every_field_of_the_read_model_one_to_one() {
                     "speed": false,
                     "missingCharacteristics": [],
                     "readOnlyReason": null,
+                    "contention": null,
                     "ready": true,
                 },
             ],

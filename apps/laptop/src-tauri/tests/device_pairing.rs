@@ -500,6 +500,11 @@ fn the_paired_device_survives_a_reopen() {
     let clock = Arc::new(ManualClock::new(EPOCH_MS));
     let runtime = runtime_with(&dir, clock, Box::new(SimTrainer::new()));
     let reopened = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell reopens");
+    reopened.start_remembered_devices();
+    assert!(
+        reopened.wait_io_idle(Duration::from_secs(5)),
+        "the start reconnect completed"
+    );
     let home = reopened.home_state().expect("home reads");
     assert_eq!(home.devices.len(), 1, "the remembered trainer is listed");
     assert_eq!(home.devices[0].id, "sim-trainer");

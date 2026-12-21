@@ -32,6 +32,18 @@
   min-inline-size: 0;
 }
 
+/* issue 281: the quiet start hint while `boot()` is still answering — one line on
+ * the canvas, no overlay, no new component. */
+.sb-app-shell__boot-hint {
+  margin: 0;
+  padding-block: var(--space-3);
+  padding-inline: var(--grid-margin);
+  font-size: var(--type-small);
+  font-weight: var(--type-body-small-weight);
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+}
+
 .sb-app-shell .sb-app-shell__error {
   padding-block: var(--space-6);
   padding-inline: var(--grid-margin);

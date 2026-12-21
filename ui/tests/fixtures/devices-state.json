@@ -20,6 +20,7 @@
         "speed": false,
         "missingCharacteristics": [],
         "readOnlyReason": null,
+        "contention": null,
         "ready": true
       },
       "kind": "trainer",
@@ -41,6 +42,7 @@
         "speed": false,
         "missingCharacteristics": [],
         "readOnlyReason": null,
+        "contention": null,
         "ready": true
       },
       "kind": "cyclingPower",
@@ -65,6 +67,7 @@
         "speed": false,
         "missingCharacteristics": [],
         "readOnlyReason": null,
+        "contention": null,
         "ready": true
       },
       "kind": "heartRate",

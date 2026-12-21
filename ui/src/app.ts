@@ -284,12 +284,17 @@ export function backRouteOf(route: string): RouteName | null {
 
 interface ShellParts {
   screenHost: HTMLElement;
+  /** issue 281: the quiet start hint, visible only after 300 ms of opening. */
+  bootHint: HTMLParagraphElement;
   errorView: EmptyState;
   /** The Details toggle + selectable error text block (ISSUE-261). */
   errorDetails: HTMLElement;
   errorDetailsToggle: HTMLButtonElement;
   errorDetailsText: HTMLPreElement;
 }
+
+/** How long `boot()` may take before the quiet start hint appears (issue 281). */
+const BOOT_HINT_DELAY_MS = 300;
 
 export class SbAppShell extends SbElement {
   static observedAttributes = ["route", "fixture", "theme", "density"];
@@ -301,6 +306,8 @@ export class SbAppShell extends SbElement {
 
   #booted = false;
   #error: ErrorDto | null = null;
+  /** issue 281: the timer that reveals the start hint after 300 ms. */
+  #bootHintTimer: ReturnType<typeof setTimeout> | null = null;
   // ISSUE-261: what the error details block reports about the failure — the
   // command/action that failed, the route in force and the failure time
   // (captured once in #fail so a re-render does not move it).
@@ -490,6 +497,7 @@ export class SbAppShell extends SbElement {
 
   disconnectedCallback(): void {
     this.#connected = false;
+    this.#clearBootHint();
     window.removeEventListener("resize", this.onViewportChange);
     this.removeEventListener("sb-action", this.onAction);
     this.#bootToken += 1;
@@ -516,6 +524,17 @@ export class SbAppShell extends SbElement {
    */
   async boot(): Promise<void> {
     const token = ++this.#bootToken;
+    this.#clearBootHint();
+    // issue 281: if `boot()` takes longer than 300 ms (a second instance holding
+    // the store, a cold disk), the shell root says `data-boot="pending"` and
+    // shows one quiet line — never an overlay. Under 300 ms nothing changes.
+    this.#bootHintTimer = setTimeout(() => {
+      this.#bootHintTimer = null;
+      if (token === this.#bootToken && !this.#booted && this.#error === null) {
+        this.setAttribute("data-boot", "pending");
+        this.requestRender();
+      }
+    }, BOOT_HINT_DELAY_MS);
     this.#stopPoll();
     this.#unmountScreen();
     this.#error = null;
@@ -566,8 +585,18 @@ export class SbAppShell extends SbElement {
     }
     if (token !== this.#bootToken || !this.#connected) return;
     this.#booted = true;
+    this.#clearBootHint();
     this.reflectString("route", this.#route);
     this.requestRender();
+  }
+
+  /** Cancel the start-hint timer and take the pending hint off the root. */
+  #clearBootHint(): void {
+    if (this.#bootHintTimer !== null) {
+      clearTimeout(this.#bootHintTimer);
+      this.#bootHintTimer = null;
+    }
+    if (this.getAttribute("data-boot") === "pending") this.removeAttribute("data-boot");
   }
 
   /** Show another route. Navigating to the current route is a no-op. */
@@ -645,6 +674,7 @@ export class SbAppShell extends SbElement {
 
     if (this.#error !== null) {
       parts.screenHost.hidden = true;
+      parts.bootHint.hidden = true;
       parts.errorView.hidden = false;
       parts.errorDetails.hidden = false;
       parts.errorView.applyProps({
@@ -661,6 +691,8 @@ export class SbAppShell extends SbElement {
     parts.errorDetails.hidden = true;
     parts.errorDetailsText.hidden = true;
     parts.screenHost.hidden = false;
+    parts.bootHint.hidden =
+      this.getAttribute("data-boot") !== "pending" || this.#booted;
     if (this.#booted) this.#syncScreen(wide);
   }
 
@@ -677,7 +709,7 @@ export class SbAppShell extends SbElement {
       const route: RouteName = isRoute(this.#route) ? this.#route : "home";
       if (WIDE_FULL_BLEED_ROUTES.includes(route)) {
         if (this.firstElementChild !== parts.screenHost) {
-          this.replaceChildren(parts.screenHost, parts.errorView, parts.errorDetails);
+          this.replaceChildren(parts.screenHost, parts.bootHint, parts.errorView, parts.errorDetails);
         }
         return;
       }
@@ -701,12 +733,13 @@ export class SbAppShell extends SbElement {
       if (this.firstElementChild !== laptop) this.replaceChildren(laptop);
       const slot = laptop.contentSlot;
       if (parts.screenHost.parentElement !== slot) slot.append(parts.screenHost);
+      if (parts.bootHint.parentElement !== slot) slot.append(parts.bootHint);
       if (parts.errorView.parentElement !== slot) slot.append(parts.errorView);
       if (parts.errorDetails.parentElement !== slot) slot.append(parts.errorDetails);
       return;
     }
     if (parts.screenHost.parentElement !== this) {
-      this.replaceChildren(parts.screenHost, parts.errorView, parts.errorDetails);
+      this.replaceChildren(parts.screenHost, parts.bootHint, parts.errorView, parts.errorDetails);
     }
   }
 
@@ -727,6 +760,10 @@ export class SbAppShell extends SbElement {
     if (this.#parts !== null) return this.#parts;
     const screenHost = document.createElement("div");
     screenHost.className = "sb-app-shell__screen";
+    const bootHint = document.createElement("p");
+    bootHint.className = "sb-app-shell__boot-hint";
+    bootHint.textContent = t("app.boot.starting");
+    bootHint.hidden = true;
     const errorView = document.createElement("sb-empty-state") as EmptyState;
     errorView.classList.add("sb-app-shell__error");
     errorView.hidden = true;
@@ -748,8 +785,15 @@ export class SbAppShell extends SbElement {
     errorDetailsToggle.setAttribute("aria-controls", errorDetailsText.id);
     errorDetailsToggle.addEventListener("click", () => this.#toggleErrorDetails());
     errorDetails.append(errorDetailsToggle, errorDetailsText);
-    this.replaceChildren(screenHost, errorView, errorDetails);
-    this.#parts = { screenHost, errorView, errorDetails, errorDetailsToggle, errorDetailsText };
+    this.replaceChildren(screenHost, bootHint, errorView, errorDetails);
+    this.#parts = {
+      screenHost,
+      bootHint,
+      errorView,
+      errorDetails,
+      errorDetailsToggle,
+      errorDetailsText
+    };
     return this.#parts;
   }
 
@@ -1403,6 +1447,7 @@ export class SbAppShell extends SbElement {
 
   #fail(token: number, error: ErrorDto, action: string): void {
     if (token !== this.#bootToken) return;
+    this.#clearBootHint();
     this.#error = error;
     this.#errorAction = action;
     this.#errorRoute = this.#route;

@@ -47,7 +47,9 @@ use sb_ports::{
     RideLogPort, TrainerPort,
 };
 
-use crate::devices::{DeviceEntry, DeviceRegistry, NO_DEVICE_REASON, ResolvedSources};
+use crate::devices::{
+    BleContention, DeviceEntry, DeviceRegistry, NO_DEVICE_REASON, ResolvedSources,
+};
 use crate::error::AppError;
 use crate::library::{LibraryListing, RepeatControl, WorkoutLibrary};
 use crate::live::{
@@ -1093,6 +1095,58 @@ pub struct SessionHost {
     /// How many rows of `connection_log` are already appended to the ride
     /// record through the log port.
     connection_persisted: usize,
+    /// Consecutive failed connect attempts per device (#286): the counter
+    /// behind "repeated failures of a device that worked before".
+    connect_failures: Vec<(DeviceId, u32)>,
+    /// Devices that paired and worked before (remembered at start or ready in
+    /// this session): only those can be called "not answering" honestly.
+    worked_before: Vec<DeviceId>,
+}
+
+/// How many consecutive connect failures of a previously working device
+/// raise the "not answering — another program may be using it" note (#286).
+const CONTENTION_FAILURES: u32 = 3;
+
+/// Field-level helper of [`SessionHost::note_connect_success`]: usable while
+/// another field of the host is borrowed (the running ride).
+fn note_connect_success_in(
+    devices: &mut DeviceRegistry,
+    failures: &mut Vec<(DeviceId, u32)>,
+    worked_before: &mut Vec<DeviceId>,
+    device: &DeviceId,
+) {
+    failures.retain(|(id, _)| id != device);
+    if !worked_before.contains(device) {
+        worked_before.push(device.clone());
+    }
+    devices.set_contention(device, None);
+}
+
+/// Field-level helper of [`SessionHost::note_connect_failure`].
+fn note_connect_failure_in(
+    devices: &mut DeviceRegistry,
+    failures: &mut Vec<(DeviceId, u32)>,
+    worked_before: &[DeviceId],
+    device: &DeviceId,
+    error: &PortError,
+) {
+    if error.is_contention() {
+        devices.set_contention(device, Some(BleContention::Busy));
+        return;
+    }
+    let count = match failures.iter_mut().find(|(id, _)| id == device) {
+        Some((_, count)) => {
+            *count += 1;
+            *count
+        }
+        None => {
+            failures.push((device.clone(), 1));
+            1
+        }
+    };
+    if count >= CONTENTION_FAILURES && worked_before.contains(device) {
+        devices.set_contention(device, Some(BleContention::NoAnswer));
+    }
 }
 
 /// The per-source cursors of the connection-log projection (BE-20). Each
@@ -1170,6 +1224,8 @@ impl SessionHost {
             connection_log: Vec::new(),
             connection_cursors: ConnectionCursors::default(),
             connection_persisted: 0,
+            connect_failures: Vec::new(),
+            worked_before: Vec::new(),
         }
     }
 
@@ -1452,8 +1508,24 @@ impl SessionHost {
         ports: &mut SessionPorts<'_>,
         device: &RememberedDevice,
     ) -> Result<DeviceEntry, AppError> {
-        let before = self.resolved_sources();
         let at_epoch_ms = ports.clock.epoch_millis() as i64;
+        self.begin_reconnect_remembered(device, at_epoch_ms);
+        let connect = ports.trainer.connect(&device.id);
+        let control = match &connect {
+            Ok(capabilities) if device.role == DeviceRole::Control && capabilities.control => {
+                Some(ports.trainer.request_control())
+            }
+            _ => None,
+        };
+        self.complete_reconnect_remembered(device, connect, control, at_epoch_ms, ports)
+    }
+
+    /// The decision half of the remembered-device start reconnect (#281): the
+    /// device is listed from the first frame as `connecting` with its
+    /// remembered name and role; **no device call** is made here. The shell
+    /// runs the connect on its device lane after the shell is built and hands
+    /// the outcome to [`Self::complete_reconnect_remembered`].
+    pub fn begin_reconnect_remembered(&mut self, device: &RememberedDevice, at_epoch_ms: i64) {
         if self.devices.get(&device.id).is_none() {
             // No scan ran before the reconnect: the remembered role names the
             // kind and the signal is unknown until a scan reports one (BE-46).
@@ -1466,7 +1538,31 @@ impl SessionHost {
                 None,
             );
         }
-        match ports.trainer.connect(&device.id) {
+        // A remembered device paired and worked before (#286).
+        if !self.worked_before.contains(&device.id) {
+            self.worked_before.push(device.id.clone());
+        }
+        if self.devices.get(&device.id).map(|entry| entry.state) == Some(DeviceState::Idle) {
+            let _ = self
+                .devices
+                .transition(&device.id, DeviceState::Connecting, at_epoch_ms);
+        }
+    }
+
+    /// The record half of the remembered-device start reconnect (#281/#282):
+    /// applies the connect and optional control-request outcome the device
+    /// lane observed — registry transitions, role fallback, control
+    /// capabilities, the contention note (#286) and the source-change record.
+    pub fn complete_reconnect_remembered(
+        &mut self,
+        device: &RememberedDevice,
+        connect: Result<Capabilities, PortError>,
+        control: Option<Result<(), PortError>>,
+        at_epoch_ms: i64,
+        ports: &mut SessionPorts<'_>,
+    ) -> Result<DeviceEntry, AppError> {
+        let before = self.resolved_sources();
+        match connect {
             Ok(capabilities) => {
                 let mut entry = self
                     .devices
@@ -1486,7 +1582,7 @@ impl SessionHost {
                 }
                 if entry.role == DeviceRole::Control {
                     self.set_trainer_capabilities(&capabilities);
-                    if capabilities.control && ports.trainer.request_control().is_err() {
+                    if capabilities.control && matches!(control, Some(Err(_))) {
                         // The link answered but not the control request:
                         // degraded, not lost (BE-14). Startup continues and
                         // the device line says it is not ready.
@@ -1495,11 +1591,13 @@ impl SessionHost {
                                 .transition(&device.id, DeviceState::Degraded, at_epoch_ms);
                     }
                 }
+                self.note_connect_success(&device.id);
                 let entry = self.devices.get(&device.id).cloned().unwrap_or(entry);
                 self.record_source_changes(ports, &before)?;
                 Ok(entry)
             }
             Err(error) => {
+                self.note_connect_failure(&device.id, &error);
                 if self.devices.get(&device.id).map(|entry| entry.state) == Some(DeviceState::Idle)
                 {
                     let _ =
@@ -1512,6 +1610,31 @@ impl SessionHost {
                 Err(AppError::Port(error))
             }
         }
+    }
+
+    /// Record a successful connect (#286): the contention note clears and the
+    /// consecutive-failure count resets.
+    fn note_connect_success(&mut self, device: &DeviceId) {
+        note_connect_success_in(
+            &mut self.devices,
+            &mut self.connect_failures,
+            &mut self.worked_before,
+            device,
+        );
+    }
+
+    /// Record one failed connect attempt (#286): an adapter-classified busy /
+    /// permission refusal is named at once; otherwise a device that paired and
+    /// worked before is named after three consecutive failures as "not
+    /// answering". The words never claim another program for certain.
+    fn note_connect_failure(&mut self, device: &DeviceId, error: &PortError) {
+        note_connect_failure_in(
+            &mut self.devices,
+            &mut self.connect_failures,
+            &self.worked_before,
+            device,
+            error,
+        );
     }
 
     /// `pair_trainer` (PLT-15): scan, connect, request control through the one
@@ -1573,10 +1696,12 @@ impl SessionHost {
                     .devices
                     .connected(device_id, &name, &capabilities, at_epoch_ms)?
                     .clone();
+                self.note_connect_success(device_id);
                 self.record_source_changes_with(log, clock, &before)?;
                 Ok(entry)
             }
             Err(error) => {
+                self.note_connect_failure(device_id, &error);
                 if let Some(state) = self.devices.get(device_id).map(|entry| entry.state) {
                     if matches!(state, DeviceState::Idle | DeviceState::Scanning) {
                         let _ = self.devices.transition(
@@ -1860,6 +1985,13 @@ impl SessionHost {
         let capabilities = match ports.trainer.connect(&device_id) {
             Ok(capabilities) => capabilities,
             Err(error) => {
+                note_connect_failure_in(
+                    &mut self.devices,
+                    &mut self.connect_failures,
+                    &self.worked_before,
+                    &device_id,
+                    &error,
+                );
                 record_reconnect_failure(
                     running,
                     ReconnectFailure {
@@ -1881,6 +2013,13 @@ impl SessionHost {
             match ports.trainer.request_control() {
                 Ok(()) => control_reacquired = true,
                 Err(error) => {
+                    note_connect_failure_in(
+                        &mut self.devices,
+                        &mut self.connect_failures,
+                        &self.worked_before,
+                        &device_id,
+                        &error,
+                    );
                     record_reconnect_failure(
                         running,
                         ReconnectFailure {
@@ -1903,6 +2042,12 @@ impl SessionHost {
         let _ = self
             .devices
             .connected(&device_id, &name, &capabilities, at_epoch_ms);
+        note_connect_success_in(
+            &mut self.devices,
+            &mut self.connect_failures,
+            &mut self.worked_before,
+            &device_id,
+        );
         if holds_control {
             self.control_writes = if capabilities.control {
                 ControlWrites::Writable
@@ -3402,7 +3547,11 @@ impl SessionHost {
     ) -> Result<(), AppError> {
         {
             let Self {
-                running, devices, ..
+                running,
+                devices,
+                connect_failures,
+                worked_before,
+                ..
             } = self;
             let Some(running) = running.as_mut() else {
                 return Ok(());
@@ -3410,6 +3559,13 @@ impl SessionHost {
             let capabilities = match result.connect {
                 Ok(capabilities) => capabilities,
                 Err(error) => {
+                    note_connect_failure_in(
+                        devices,
+                        connect_failures,
+                        worked_before,
+                        &job.device_id,
+                        &error,
+                    );
                     record_reconnect_failure(
                         running,
                         ReconnectFailure {
@@ -3427,6 +3583,13 @@ impl SessionHost {
                 }
             };
             if let Some(Err(error)) = result.control {
+                note_connect_failure_in(
+                    devices,
+                    connect_failures,
+                    worked_before,
+                    &job.device_id,
+                    &error,
+                );
                 record_reconnect_failure(
                     running,
                     ReconnectFailure {
@@ -3444,6 +3607,7 @@ impl SessionHost {
             }
             let control_reacquired = result.control_reacquired;
             let _ = devices.connected(&job.device_id, &job.name, &capabilities, job.at_epoch_ms);
+            note_connect_success_in(devices, connect_failures, worked_before, &job.device_id);
             if job.holds_control {
                 self.control_writes = if capabilities.control {
                     ControlWrites::Writable

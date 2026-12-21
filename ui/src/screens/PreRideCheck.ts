@@ -88,6 +88,7 @@ import {
   type SaveSettingsDto
 } from "../ipc";
 import { SbElement } from "../lib/element";
+import { contentionLabel } from "../lib/contention";
 import { formatDuration, formatKj, formatWatts } from "../lib/format";
 import type { ScreenContext } from "./screen";
 
@@ -522,6 +523,14 @@ export class ScreenPreRideCheck extends SbElement {
       tone: deviceTone(device)
     });
     item.append(row);
+    const note = contentionLabel(device.contention);
+    if (note !== "") {
+      const line = document.createElement("p");
+      line.className = "sb-screen-pre-ride-check__device-note";
+      line.setAttribute("data-contention", device.contention ?? "");
+      line.textContent = note;
+      item.append(line);
+    }
     return item;
   }
 

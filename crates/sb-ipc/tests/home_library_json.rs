@@ -44,6 +44,7 @@ fn device_line() -> DeviceLineDto {
         speed: false,
         missing_characteristics: Vec::new(),
         read_only_reason: None,
+        contention: None,
         ready: true,
     }
 }

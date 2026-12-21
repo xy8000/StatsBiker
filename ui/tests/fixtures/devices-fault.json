@@ -20,6 +20,7 @@
         "speed": false,
         "missingCharacteristics": ["controlPoint"],
         "readOnlyReason": "FTMS Control Point missing",
+        "contention": null,
         "ready": true
       },
       "kind": "trainer",
@@ -41,6 +42,7 @@
         "speed": false,
         "missingCharacteristics": [],
         "readOnlyReason": null,
+        "contention": null,
         "ready": true
       },
       "kind": "cyclingPower",
@@ -65,6 +67,7 @@
         "speed": false,
         "missingCharacteristics": [],
         "readOnlyReason": null,
+        "contention": null,
         "ready": false
       },
       "kind": "heartRate",
@@ -89,6 +92,7 @@
         "speed": true,
         "missingCharacteristics": [],
         "readOnlyReason": null,
+        "contention": null,
         "ready": false
       },
       "kind": "speedCadence",

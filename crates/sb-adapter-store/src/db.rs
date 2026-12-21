@@ -46,12 +46,20 @@
 
 use std::fs;
 use std::path::Path;
+use std::time::Duration;
 
-use rusqlite::Connection;
+use rusqlite::{Connection, Transaction, TransactionBehavior};
 use sb_ports::PortError;
 
 /// The one database file under the application data directory (Q20, §15).
 pub const DATABASE_FILE_NAME: &str = "statsbiker.db";
+
+/// How long one SQLite connection waits for a write lock another connection
+/// (a second StatsBiker instance, #282) holds before it answers
+/// `database is locked`. Longer than any single commit or checkpoint and
+/// shorter than the 5 s resume lead-in, so a real stand-off surfaces as an
+/// error instead of a hang.
+pub const BUSY_TIMEOUT: Duration = Duration::from_millis(3_000);
 
 /// A Rust step that runs inside the migration transaction after its SQL.
 type MigrationBackfill = fn(&SqliteStore, &rusqlite::Transaction<'_>) -> Result<(), PortError>;
@@ -203,8 +211,34 @@ impl SqliteStore {
             }
         }
         let conn = Connection::open(path).map_err(db_error)?;
-        conn.pragma_update(None, "journal_mode", "WAL")
-            .map_err(db_error)?;
+        // #282: several instances may use the same file. Every write waits
+        // briefly for the other connection's lock instead of failing at once.
+        conn.busy_timeout(BUSY_TIMEOUT)
+            .map_err(|e| PortError::Store(format!("sqlite: busy_timeout: {e}")))?;
+        // Read the journal mode first: setting WAL on a file another process
+        // is using takes an exclusive lock for nothing when it is already WAL.
+        let mode: String = conn
+            .query_row("PRAGMA journal_mode", [], |row| row.get(0))
+            .map_err(|e| PortError::Store(format!("sqlite: read journal_mode: {e}")))?;
+        if !mode.eq_ignore_ascii_case("wal") {
+            // SQLite answers SQLITE_BUSY for a journal-mode change without
+            // invoking the busy handler, so two first starts on a fresh file
+            // are retried here inside the same 3 s budget (#282).
+            let deadline = std::time::Instant::now() + BUSY_TIMEOUT;
+            loop {
+                match conn.pragma_update(None, "journal_mode", "WAL") {
+                    Ok(()) => break,
+                    Err(error) if sqlite_busy(&error) && std::time::Instant::now() < deadline => {
+                        std::thread::sleep(Duration::from_millis(20));
+                    }
+                    Err(error) => {
+                        return Err(PortError::Store(format!(
+                            "sqlite: set journal_mode: {error}"
+                        )));
+                    }
+                }
+            }
+        }
         conn.pragma_update(None, "synchronous", "FULL")
             .map_err(db_error)?;
         conn.pragma_update(None, "foreign_keys", "ON")
@@ -245,41 +279,50 @@ impl SqliteStore {
         self.schema_version >= CURRENT_SCHEMA_VERSION
     }
 
-    /// Apply every migration newer than `PRAGMA user_version`, each in its own
-    /// transaction together with the `user_version` bump. Already-migrated files
-    /// take the loop's `continue` path, so opening twice runs no SQL twice.
+    /// Apply every migration newer than `PRAGMA user_version`, one step at a
+    /// time, each under its own `BEGIN IMMEDIATE` write lock: the version is
+    /// read **inside** the transaction, so a second instance that raced for the
+    /// same older file waits on the lock, then sees the version the first one
+    /// committed and skips what is already applied (#282). The "newer than
+    /// supported" check runs after the lock is held too, so it never reads a
+    /// stale version while another writer migrates.
     ///
-    /// The transaction is an `unchecked_transaction` on `&Connection` so the
-    /// optional Rust backfill can still read the store through `&self` inside
-    /// the same transaction (migration 15, BE-32): a failure rolls the schema
-    /// change and the backfilled rows back together.
+    /// The transaction is unchecked on `&Connection` so the optional Rust
+    /// backfill can still read the store through `&self` inside the same
+    /// transaction (migration 15, BE-32): a failure rolls the schema change and
+    /// the backfilled rows back together.
     fn migrate(&self) -> Result<(), PortError> {
         let conn = self.conn();
         let target = MIGRATIONS.last().map_or(0, |m| m.version);
-        let current: i64 = conn
-            .query_row("PRAGMA user_version", [], |row| row.get(0))
-            .map_err(db_error)?;
-        if current < 0 {
-            return Err(PortError::Store(format!(
-                "database schema version {current} is invalid"
-            )));
-        }
-        if current > i64::from(target) {
-            return Err(PortError::Store(format!(
-                "database schema version {current} is newer than supported {target}"
-            )));
-        }
-        let current = current as u32;
-        for (index, migration) in MIGRATIONS.iter().enumerate() {
+        loop {
+            let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)
+                .map_err(|e| PortError::Store(format!("sqlite: begin immediate: {e}")))?;
+            let current: i64 = tx
+                .query_row("PRAGMA user_version", [], |row| row.get(0))
+                .map_err(db_error)?;
+            if current < 0 {
+                return Err(PortError::Store(format!(
+                    "database schema version {current} is invalid"
+                )));
+            }
+            if current > i64::from(target) {
+                return Err(PortError::Store(format!(
+                    "database schema version {current} is newer than supported {target}"
+                )));
+            }
+            let current = current as u32;
+            let Some(migration) = MIGRATIONS.iter().find(|m| m.version == current + 1) else {
+                tx.commit().map_err(db_error)?;
+                return Ok(());
+            };
             debug_assert_eq!(
                 migration.version,
-                index as u32 + 1,
+                MIGRATIONS
+                    .iter()
+                    .position(|m| std::ptr::eq(m, migration))
+                    .map_or(0, |index| index as u32 + 1),
                 "migrations are numbered from 1 without gaps"
             );
-            if migration.version <= current {
-                continue;
-            }
-            let tx = conn.unchecked_transaction().map_err(db_error)?;
             tx.execute_batch(migration.sql)
                 .map_err(|e| PortError::Store(format!("migration {}: {e}", migration.version)))?;
             if let Some(backfill) = migration.backfill {
@@ -289,12 +332,21 @@ impl SqliteStore {
                 .map_err(db_error)?;
             tx.commit().map_err(db_error)?;
         }
-        Ok(())
     }
 }
 
 pub(crate) fn db_error(e: rusqlite::Error) -> PortError {
     PortError::Store(format!("sqlite: {e}"))
+}
+
+/// Whether SQLite refused because another connection holds the lock.
+fn sqlite_busy(error: &rusqlite::Error) -> bool {
+    matches!(
+        error,
+        rusqlite::Error::SqliteFailure(failure, _)
+            if failure.code == rusqlite::ErrorCode::DatabaseBusy
+                || failure.code == rusqlite::ErrorCode::DatabaseLocked
+    )
 }
 
 fn db_io_error(e: std::io::Error) -> PortError {

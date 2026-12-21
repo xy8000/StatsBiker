@@ -249,6 +249,7 @@ fn the_memory_use_case_remembers_the_role_and_orders_control_first() {
         capabilities: cadence_speed_sensor(),
         kind: sb_app::DeviceKind::SpeedCadence,
         rssi: Some(-66),
+        contention: None,
     };
     {
         let mut memory = DeviceMemory::new(&mut store);
