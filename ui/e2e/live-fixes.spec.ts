@@ -247,6 +247,10 @@ test("the playhead carries the power and heart-rate markers and Next moves the l
   const graph = page.locator("sb-ride-graph");
   await expect(graph).toBeVisible();
   await page.clock.runFor(200);
+  // Freeze time: the static fixture snapshot answers every poll, so a poll
+  // tick after the Next click would restore the old block position. A paused
+  // clock fires no timers, while the promise/microtask render path still runs.
+  await page.clock.pauseAt(new Date(Date.now() + 2_000));
   await expect(graph).toHaveAttribute("data-playhead", "75");
 
   const markers = graph.locator(".u-over .sb-ride-graph__marker");
