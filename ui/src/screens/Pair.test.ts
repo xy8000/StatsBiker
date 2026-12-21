@@ -332,11 +332,10 @@ describe("pair screen capability state and scan", () => {
 
   it("renders the scanning state with the progress line and tip card before the answer", async () => {
     const pending = deferred<ScanResultDto>();
-    setTransport(
-      transportWith((command) =>
-        command === "scan_devices" ? pending.promise : undefined
-      ).transport
+    const { calls, transport } = transportWith((command) =>
+      command === "scan_devices" ? pending.promise : undefined
     );
+    setTransport(transport);
     const { screen } = mountScreen();
     await flush();
 
@@ -359,17 +358,56 @@ describe("pair screen capability state and scan", () => {
       false
     );
 
-    // Stop scan ends the pending scan and shows the nothing-found state.
+    // Stop scan cancels the running scan through `stop_scan`, once (a second
+    // press is ignored) and keeps the pending answer: the scan resolves with
+    // what it saw so far and that list renders (ISSUE-235).
     click(primaryButton(screen));
     await flush();
-    expect(screen.phase).toBe("nothing");
-    expect(progress?.hasAttribute("hidden")).toBe(true);
-    expect(hint?.hasAttribute("hidden")).toBe(true);
-    // A late scan answer after Stop scan is ignored (scan token).
+    expect(calls.filter((call) => call.command === "stop_scan")).toHaveLength(1);
+    expect(screen.phase).toBe("scanning");
+    expect(primaryButton(screen).disabled).toBe(true);
+    action(screen.querySelector(".sb-screen-pair__capabilities"), {
+      name: PAIR_ACTIONS.stop
+    });
+    await flush();
+    expect(calls.filter((call) => call.command === "stop_scan")).toHaveLength(1);
     pending.resolve(scanDto());
     await flush();
+    expect(screen.phase).toBe("nearby");
+    expect(progress?.hasAttribute("hidden")).toBe(true);
+    expect(hint?.hasAttribute("hidden")).toBe(true);
+    expect(screen.querySelectorAll(".sb-screen-pair__device")).toHaveLength(4);
+    expect(primaryButton(screen).textContent).toBe(t("screens.pair.scanAgain"));
+    expect(primaryButton(screen).disabled).toBe(false);
+  });
+
+  it("re-enables Stop scan when the cancel itself fails and still renders the scan answer", async () => {
+    const pending = deferred<ScanResultDto>();
+    const { calls, transport } = transportWith((command) => {
+      if (command === "scan_devices") return pending.promise;
+      if (command === "stop_scan") return Promise.reject(new Error("no scan running"));
+      return undefined;
+    });
+    setTransport(transport);
+    const { screen } = mountScreen();
+    await flush();
+    expect(screen.phase).toBe("scanning");
+
+    click(primaryButton(screen));
+    await flush();
+    expect(calls.filter((call) => call.command === "stop_scan")).toHaveLength(1);
+    expect(screen.phase).toBe("scanning");
+    expect(primaryButton(screen).disabled).toBe(false);
+
+    // The operator can press Stop scan again; the scan's own answer decides
+    // the state as before.
+    click(primaryButton(screen));
+    await flush();
+    expect(calls.filter((call) => call.command === "stop_scan")).toHaveLength(2);
+    pending.resolve({ devices: [] });
+    await flush();
     expect(screen.phase).toBe("nothing");
-    expect(screen.querySelectorAll(".sb-screen-pair__device")).toHaveLength(0);
+    expect(screen.querySelector(".sb-screen-pair__empty")?.hasAttribute("hidden")).toBe(false);
   });
 
   it("disables the scan with ble: false, names the reason and never calls scan_devices", async () => {
@@ -509,16 +547,15 @@ describe("pair screen capability state and scan", () => {
     expect(screen.querySelectorAll(".sb-screen-pair__device")).toHaveLength(4);
   });
 
-  it("stops a rescan back to the previous list", async () => {
+  it("stops a rescan through stop_scan and renders the partial list the scan answers", async () => {
     let scanCalls = 0;
     const secondScan = deferred<ScanResultDto>();
-    setTransport(
-      transportWith((command) => {
-        if (command !== "scan_devices") return undefined;
-        scanCalls += 1;
-        return scanCalls === 1 ? Promise.resolve(scanDto()) : secondScan.promise;
-      }).transport
-    );
+    const { calls, transport } = transportWith((command) => {
+      if (command !== "scan_devices") return undefined;
+      scanCalls += 1;
+      return scanCalls === 1 ? Promise.resolve(scanDto()) : secondScan.promise;
+    });
+    setTransport(transport);
     const { screen } = mountScreen();
     await flush();
     expect(screen.phase).toBe("nearby");
@@ -530,12 +567,14 @@ describe("pair screen capability state and scan", () => {
     expect(primaryButton(screen).textContent).toBe(t("screens.pair.stopScan"));
     click(primaryButton(screen));
     await flush();
-    expect(screen.phase).toBe("nearby");
-    expect(screen.querySelectorAll(".sb-screen-pair__device")).toHaveLength(4);
-    // A late rejection of the stopped scan is ignored (scan token).
-    secondScan.reject(new Error("late failure"));
+    expect(calls.filter((call) => call.command === "stop_scan")).toHaveLength(1);
+    // The cancelled scan answers what it saw so far (nothing here): the
+    // nothing-found state renders instead of the previous list.
+    secondScan.resolve({ devices: [] });
     await flush();
-    expect(screen.phase).toBe("nearby");
+    expect(screen.phase).toBe("nothing");
+    expect(screen.querySelectorAll(".sb-screen-pair__device")).toHaveLength(0);
+    expect(screen.querySelector(".sb-screen-pair__empty")?.hasAttribute("hidden")).toBe(false);
   });
 
   it("ignores scan actions while loading and stop actions while not scanning", async () => {
@@ -565,6 +604,23 @@ describe("pair screen capability state and scan", () => {
     expect(screen.phase).toBe("nearby");
   });
 
+  it("leaves quietly when the cancel on unmount fails", async () => {
+    const pending = deferred<ScanResultDto>();
+    const { calls, transport } = transportWith((command) => {
+      if (command === "scan_devices") return pending.promise;
+      if (command === "stop_scan") return Promise.reject(new Error("bridge gone"));
+      return undefined;
+    });
+    setTransport(transport);
+    const mounted = mountScreen();
+    await flush();
+    expect(mounted.screen.phase).toBe("scanning");
+    expect(() => Pair.unmount()).not.toThrow();
+    await flush();
+    expect(calls.filter((call) => call.command === "stop_scan")).toHaveLength(1);
+    expect(mounted.root.querySelector("sb-screen-pair")).toBeNull();
+  });
+
   it("ignores late capability and scan answers after unmount", async () => {
     const pendingCaps = deferred<CapabilitiesDto>();
     setTransport(
@@ -580,15 +636,17 @@ describe("pair screen capability state and scan", () => {
     expect(first.screen.phase).toBe("loading");
 
     const pendingScan = deferred<ScanResultDto>();
-    setTransport(
-      transportWith((command) =>
-        command === "scan_devices" ? pendingScan.promise : undefined
-      ).transport
+    const { calls, transport } = transportWith((command) =>
+      command === "scan_devices" ? pendingScan.promise : undefined
     );
+    setTransport(transport);
     const second = mountScreen();
     await flush();
     expect(second.screen.phase).toBe("scanning");
+    // Leaving while a scan runs releases the backend scan once.
     Pair.unmount();
+    await flush();
+    expect(calls.filter((call) => call.command === "stop_scan")).toHaveLength(1);
     pendingScan.resolve(scanDto());
     await flush();
     expect(second.screen.phase).toBe("scanning");
@@ -1025,10 +1083,11 @@ describe("pair screen wide composition and module", () => {
   });
 
   it("mounts, accepts update() and unmounts idempotently", async () => {
-    const { root, screen } = await mountReady(() => undefined);
+    const { root, screen, calls } = await mountReady(() => undefined);
     expect(() => Pair.update({ state: "running" })).not.toThrow();
     expect(screen.phase).toBe("nearby");
     Pair.unmount();
+    expect(calls.filter((call) => call.command === "stop_scan")).toHaveLength(0);
     expect(root.querySelector("sb-screen-pair")).toBeNull();
     expect(() => Pair.unmount()).not.toThrow();
   });

@@ -33,6 +33,7 @@ import {
   setResistance,
   setSourcePriority,
   setTransport,
+  stopScan,
   toErrorDto,
   type PairedDto
 } from "./ipc";
@@ -213,6 +214,7 @@ describe("v0.3 device surface wrappers (UI-32, RC-08, RC-09)", () => {
     });
 
     await scanDevices(12000);
+    await stopScan();
     await pairDevice("ble:aa:bb:cc:dd:ee:ff");
     await forgetDevice("ble:11:22:33:44:55:66");
     await devicesState();
@@ -227,6 +229,7 @@ describe("v0.3 device surface wrappers (UI-32, RC-08, RC-09)", () => {
 
     expect(calls).toEqual([
       { command: "scan_devices", args: { timeoutMs: 12000 } },
+      { command: "stop_scan", args: undefined },
       { command: "pair_device", args: { deviceId: "ble:aa:bb:cc:dd:ee:ff" } },
       { command: "forget_device", args: { deviceId: "ble:11:22:33:44:55:66" } },
       { command: "devices_state", args: undefined },

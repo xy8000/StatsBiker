@@ -49,6 +49,15 @@ pub fn scan_devices(
     state.0.scan_devices(timeout_ms)
 }
 
+/// Stop the scan that is running (`Stop scan`, ISSUE-235): sets the cancel
+/// handle the waiting `scan_devices` call observes and returns at once — it
+/// never waits for the scan or takes the shell lock. The pending
+/// `scan_devices` answers with the devices seen so far.
+#[tauri::command]
+pub fn stop_scan(state: State<'_, AppState>) {
+    state.0.stop_scan();
+}
+
 /// Pair the device the operator picked (BE-48, DEV-01, DEV-02): connects the
 /// named device, requests control only for a trainer with a Control Point and
 /// answers the rebuilt [`DevicesDto`]. The JS payload is `{ deviceId }` (Tauri

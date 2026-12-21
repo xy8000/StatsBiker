@@ -98,6 +98,15 @@ test("the nearby list shows the capability rows, the four kinds and the trainer 
   await expect(strap.locator(".sb-list-tile__status")).toHaveText("Paired");
   expect(await strap.locator("sb-list-tile").getAttribute("role")).toBeNull();
 
+  // No discovered tile shows the tile's green status dot (ISSUE-235): the
+  // state word (`Pair` / `Paired`) carries it.
+  expect(
+    await screen
+      .locator(".sb-screen-pair__device .sb-list-tile__dot")
+      .first()
+      .evaluate((element) => getComputedStyle(element).display)
+  ).toBe("none");
+
   // A trainer tile opens the `Pair as control` confirm sheet; Cancel closes
   // it without pairing.
   const trainer = screen.locator(
@@ -154,8 +163,9 @@ test("the nothing-found state carries the note and Scan again re-runs the scan",
   await expect(empty).toBeVisible();
   await expect(empty.locator(".sb-empty-state__title")).toHaveText("No devices found");
   await expect(screen.locator(".sb-screen-pair__nearby")).toContainText(
-    "Nearby · scan finished · 12 s"
+    "Nearby · scan finished"
   );
+  await expect(screen.locator(".sb-screen-pair__nearby")).not.toContainText("12 s");
   await expect(screen.locator(".sb-screen-pair__note")).toHaveText(
     "A found device disappears after 60 s unless its role is set."
   );
@@ -208,7 +218,7 @@ test("ble: false disables the scan and names the reason", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
-test("the scanning state shows the progress line and Stop scan reaches nothing found", async ({
+test("the scanning state shows the animated progress line and Stop scan ends the scan", async ({
   page
 }) => {
   const errors = watchErrors(page);
@@ -220,6 +230,34 @@ test("the scanning state shows the progress line and Stop scan reaches nothing f
   await expect(screen.locator(".sb-screen-pair__progress-label")).toHaveText(
     "Searching for devices"
   );
+  // The scanning fill is a running CSS animation, not a frozen 61 % picture
+  // (ISSUE-235).
+  const fill = screen.locator(".sb-screen-pair__progress-fill");
+  const animation = await fill.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return { name: style.animationName, iterations: style.animationIterationCount };
+  });
+  expect(animation.name).toBe("sb-pair-scan");
+  expect(animation.iterations).toBe("infinite");
+  // Reduced motion: the global base.css rule collapses the animation to its
+  // resting picture — the 40 % fill is still visible at the left edge, so a
+  // static frame still reads "searching" (the caption carries the meaning).
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const resting = await fill.evaluate((element) => {
+    const style = getComputedStyle(element);
+    const track = element.parentElement as HTMLElement | null;
+    return {
+      duration: style.animationDuration,
+      transform: style.transform,
+      width: element.getBoundingClientRect().width,
+      trackWidth: track === null ? 0 : track.getBoundingClientRect().width
+    };
+  });
+  expect(resting.duration).toBe("0s");
+  expect(resting.transform).toBe("none");
+  expect(resting.width).toBeGreaterThan(0);
+  expect(resting.width / resting.trackWidth).toBeCloseTo(0.4, 1);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   await expect(screen.locator(".sb-screen-pair__hint")).toBeVisible();
   await expect(screen.locator(".sb-screen-pair__hint")).toContainText(
     "Turn the sensor on, then scan again."
@@ -227,6 +265,8 @@ test("the scanning state shows the progress line and Stop scan reaches nothing f
   const primary = screen.locator("sb-bottom-bar-two-action .sb-bottom-bar__slot--primary");
   await expect(primary).toHaveText("Stop scan");
   await primary.click();
+  // `stop_scan` cancels the fixture's open scan, which answers empty: the
+  // nothing-found state renders without waiting out the window.
   await expect(progress).toBeHidden();
   await expect(screen.locator(".sb-screen-pair__empty")).toBeVisible();
   await expect(screen.locator(".sb-screen-pair__empty .sb-empty-state__title")).toHaveText(

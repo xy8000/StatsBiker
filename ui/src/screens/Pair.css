@@ -90,10 +90,27 @@
   overflow: hidden;
 }
 
+/* Indeterminate scanning fill (ISSUE-235): a scan has no percentage, so the
+ * 40 % fill slides across the track while the window runs instead of sitting
+ * frozen at the frame's drawn 61 %. Transform only (style-guide §11 rule 2)
+ * and the duration from the motion tokens. With prefers-reduced-motion the
+ * global base.css rule collapses the animation to its resting picture: the
+ * 40 % fill at the left edge; the caption carries the meaning. */
 .sb-screen-pair__progress-fill {
-  inline-size: 61%;
+  inline-size: 40%;
   block-size: 100%;
   background-color: var(--color-accent-brand);
+  animation: sb-pair-scan calc(var(--motion-slow) * 5) var(--easing-standard) infinite;
+}
+
+@keyframes sb-pair-scan {
+  from {
+    transform: translateX(-100%);
+  }
+
+  to {
+    transform: translateX(0);
+  }
 }
 
 /* ---- the `IF A SENSOR IS MISSING` tip card (copy pass §4) ---------------- */
@@ -145,10 +162,16 @@
   overflow: hidden;
 }
 
-/* The `Pair` link of an available device is the frame's accent text action;
- * an already-paired device reads `Paired` in the neutral secondary tone. */
+/* The `Pair` link of an available device is plain primary text (issue #19
+ * frame-10: accent is not a text role); an already-paired device reads
+ * `Paired` in the neutral secondary tone. The tile's green status dot is
+ * hidden: nothing is connected yet, the word carries the state (ISSUE-235). */
 .sb-screen-pair .sb-screen-pair__device .sb-list-tile__status {
-  color: var(--color-accent-brand);
+  color: var(--color-text-primary);
+}
+
+.sb-screen-pair .sb-screen-pair__device .sb-list-tile__dot {
+  display: none;
 }
 
 .sb-screen-pair .sb-screen-pair__device[data-paired="true"] .sb-list-tile__status {

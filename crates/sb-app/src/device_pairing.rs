@@ -12,7 +12,8 @@ use std::time::Duration;
 
 use sb_domain::{DeviceId, DeviceState};
 use sb_ports::{
-    ClockPort, DeviceKind, DiscoveredTrainer, RememberedDevicesPort, RideLogPort, TrainerPort,
+    ClockPort, DeviceKind, DiscoveredTrainer, RememberedDevicesPort, RideLogPort, ScanCancel,
+    TrainerPort,
 };
 
 use crate::devices::DeviceEntry;
@@ -69,7 +70,25 @@ impl SessionHost {
     where
         S: RememberedDevicesPort,
     {
-        let found = trainer.scan(timeout).map_err(AppError::Port)?;
+        self.scan_devices_cancellable(trainer, store, timeout, ScanCancel::new())
+    }
+
+    /// [`SessionHost::scan_devices`] with a cancel handle (ISSUE-235): `Stop
+    /// scan` cancels the in-flight window and the use case answers the devices
+    /// that advertised so far — a short scan, not an error.
+    pub fn scan_devices_cancellable<S>(
+        &mut self,
+        trainer: &mut dyn TrainerPort,
+        store: &mut S,
+        timeout: Duration,
+        cancel: ScanCancel,
+    ) -> Result<Vec<DiscoveredDevice>, AppError>
+    where
+        S: RememberedDevicesPort,
+    {
+        let found = trainer
+            .scan_cancellable(timeout, cancel)
+            .map_err(AppError::Port)?;
         let remembered = store.load_remembered_devices()?;
         self.devices_mut().observe_discovery(&found);
         Ok(found

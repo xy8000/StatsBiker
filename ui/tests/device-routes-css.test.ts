@@ -88,4 +88,29 @@ describe("device route placeholder stylesheets", () => {
     expect(css).not.toMatch(/box-shadow\s*:/);
     expect(css).not.toMatch(/font-size\s*:\s*\d/);
   });
+
+  it("Pair.css animates the scanning fill and drops the tile's green dot (ISSUE-235)", () => {
+    const css = stripComments(readCss("src/screens/Pair.css"));
+    // The frozen 61 % picture is gone: the fill is an indeterminate, token-
+    // timed transform animation over a 40 % fill, so a static frame still
+    // reads "searching" (the global base.css reduced-motion rule collapses the
+    // animation to this resting 40 % fill).
+    expect(css).not.toContain("61%");
+    expect(css).toMatch(
+      /\.sb-screen-pair__progress-fill\s*\{[^}]*inline-size:\s*40%;/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-pair__progress-fill\s*\{[^}]*animation:\s*sb-pair-scan calc\(var\(--motion-slow\) \* 5\) var\(--easing-standard\) infinite;/
+    );
+    expect(css).toMatch(/@keyframes sb-pair-scan\s*\{\s*from\s*\{\s*transform:\s*translateX\(-100%\);/);
+    expect(css).toMatch(/@keyframes sb-pair-scan\s*\{[\s\S]*transform:\s*translateX\(0\);/);
+    // A discovered tile shows no success dot; `Pair` is primary text, not an
+    // accent text action (issue #19 frame-10).
+    expect(css).toMatch(
+      /\.sb-screen-pair \.sb-screen-pair__device \.sb-list-tile__dot\s*\{\s*display:\s*none;/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-pair \.sb-screen-pair__device \.sb-list-tile__status\s*\{[^}]*color:\s*var\(--color-text-primary\);/
+    );
+  });
 });

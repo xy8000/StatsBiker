@@ -15,9 +15,9 @@
 //   - mount → `capabilities()` → `scan_devices(12000)` (the capability state
 //     rows of PLT-12 are read first; `ble: false` disables the scan, names the
 //     reason and never calls `scan_devices`);
-//   - `scanning` — the capability rows, the progress line and the
-//     `IF A SENSOR IS MISSING` tip card (dsn-01-pair-copy §4); Back /
-//     `Stop scan`;
+//   - `scanning` — the capability rows, the progress line (an indeterminate
+//     moving fill, ISSUE-235) and the `IF A SENSOR IS MISSING` tip card
+//     (dsn-01-pair-copy §4); Back / `Stop scan`;
 //   - `nearby` — one ListTile per `DiscoveredDeviceDto` (name, the kind word,
 //     `Pair`; an already-paired device reads `Paired` and offers no second
 //     pair) and the master's `Only one trainer can control at a time.` note.
@@ -37,9 +37,12 @@
 //     command carries it — dsn-01-pair-copy §5's rule: no dead rows).
 //
 // `Scan again` re-runs `scan_devices(12000)`; when the capability read itself
-// failed it re-reads `capabilities()` first. Late answers are ignored via a
-// generation / scan token and `isConnected` (the Settings / ChooseWorkout
-// rule).
+// failed it re-reads `capabilities()` first. `Stop scan` cancels the running
+// scan through `stop_scan` (ISSUE-235): the pending `scan_devices` answers
+// with what it saw so far and that answer is rendered (nearby / nothing) —
+// the stop is not "ignore the late answer". Late answers after a new mount,
+// a new `begin()` or an unmount are dropped via a generation token and
+// `isConnected` (the Settings / ChooseWorkout rule).
 //
 // Compact/medium: the contract ScreenHeaderPhone (`Add device`, back) over
 // the body and the contract BottomBarTwoAction (`Back` | `Scan again` /
@@ -68,6 +71,7 @@ import {
   capabilities,
   pairDevice,
   scanDevices,
+  stopScan as requestStopScan,
   toErrorDto,
   type CapabilitiesDto,
   type DevicesDto,
@@ -85,7 +89,7 @@ export const PAIR_ACTIONS = {
   device: "pairDevice",
   /** `Scan again` — re-runs `scan_devices(12000)`. */
   scan: "scanAgain",
-  /** `Stop scan` of the scanning state — ignores the scan answer. */
+  /** `Stop scan` of the scanning state — cancels the running scan (`stop_scan`). */
   stop: "stopScan",
   /** The confirm sheet's primary: `pair_device(id)`. */
   confirm: "confirmPair",
@@ -178,6 +182,8 @@ export class ScreenPair extends SbElement {
   #origin: RouteName | null = null;
   #generation = 0;
   #scanToken = 0;
+  /** True between pressing `Stop scan` and the scan's answer (double-press guard). */
+  #stopping = false;
 
   /**
    * Report the wide LaptopShell header (title, subtitle) — set by mount from
@@ -244,6 +250,7 @@ export class ScreenPair extends SbElement {
     this.#origin = origin;
     this.#generation += 1;
     this.#scanToken += 1;
+    this.#stopping = false;
     this.#devices = [];
     this.#connected = null;
     this.#confirm = null;
@@ -308,6 +315,7 @@ export class ScreenPair extends SbElement {
   /** Run one `scan_devices(12000)`; the scanning state renders before it answers. */
   private startScan(): void {
     const token = ++this.#scanToken;
+    this.#stopping = false;
     this.#phase = "scanning";
     this.#error = null;
     this.#failureMessage = "";
@@ -315,12 +323,14 @@ export class ScreenPair extends SbElement {
     scanDevices(PAIR_SCAN_TIMEOUT_MS).then(
       (result) => {
         if (token !== this.#scanToken || !this.isConnected) return;
+        this.#stopping = false;
         this.#devices = Array.isArray(result.devices) ? result.devices : [];
         this.#phase = this.#devices.length === 0 ? "nothing" : "nearby";
         this.requestRender();
       },
       (error: unknown) => {
         if (token !== this.#scanToken || !this.isConnected) return;
+        this.#stopping = false;
         this.#devices = [];
         this.#failedFrom = "scan";
         const failure = toErrorDto(error);
@@ -346,12 +356,34 @@ export class ScreenPair extends SbElement {
     this.startScan();
   }
 
-  /** `Stop scan`: drop the pending scan; the previous list (or nothing) shows. */
+  /**
+   * `Stop scan`: cancel the running scan through `stop_scan` (ISSUE-235). The
+   * pending `scan_devices` call answers with what advertised so far and that
+   * answer is rendered (nearby or the nothing-found state); the scan token is
+   * not bumped, so the answer is wanted, not thrown away. A second press while
+   * the cancel is in flight is ignored.
+   */
   private stopScan(): void {
-    if (this.#phase !== "scanning") return;
-    this.#scanToken += 1;
-    this.#phase = this.#devices.length === 0 ? "nothing" : "nearby";
+    if (this.#phase !== "scanning" || this.#stopping) return;
+    this.#stopping = true;
     this.requestRender();
+    requestStopScan().catch(() => {
+      // The cancel itself failed: the scan still answers on its own; let the
+      // operator press Stop scan again instead of a permanently disabled bar.
+      this.#stopping = false;
+      this.requestRender();
+    });
+  }
+
+  /**
+   * Leave the surface while a scan runs (`unmount`): release the backend scan
+   * promptly so the next screen's reads do not wait behind it (ISSUE-235).
+   */
+  public cancelScan(): void {
+    if (this.#phase !== "scanning") return;
+    requestStopScan().catch(() => {
+      // Unmounted: a failed cancel has nowhere to surface.
+    });
   }
 
   /** A tile press: a controllable device confirms first, a sensor pairs directly. */
@@ -586,7 +618,8 @@ export class ScreenPair extends SbElement {
     const scanning = this.#phase === "scanning";
     const busy = this.#pairingId !== null;
     const scanDisabled =
-      !scanning && (busy || this.#phase === "loading" || this.#phase === "unavailable");
+      this.#stopping ||
+      (!scanning && (busy || this.#phase === "loading" || this.#phase === "unavailable"));
     const label = scanning ? t("screens.pair.stopScan") : t("screens.pair.scanAgain");
     const action = scanning ? PAIR_ACTIONS.stop : PAIR_ACTIONS.scan;
 
@@ -841,6 +874,7 @@ export function update(_dto: unknown): void {
 /** Remove everything mount created; a late answer is ignored. */
 export function unmount(): void {
   if (active === null) return;
+  active.cancelScan();
   active.setHeader = null;
   active.remove();
   active = null;

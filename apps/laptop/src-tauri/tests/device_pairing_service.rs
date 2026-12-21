@@ -5,12 +5,15 @@
 //! them too.
 
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use sb_adapter_store::SqliteStore;
 use sb_app::{HostCapabilities, WorkoutLibrary};
-use sb_ports::{Capabilities, ClockPort};
+use sb_domain::{DeviceId, DeviceState, ResistancePercent, Watt};
+use sb_ports::{
+    Ack, Capabilities, ClockPort, DiscoveredTrainer, PortError, SampleTick, ScanCancel, TrainerPort,
+};
 use sb_shell_laptop::{Runtime, Shell};
 use sb_testkit::{FakeProbe, FakeTrainer, ManualClock};
 
@@ -38,7 +41,10 @@ const EPOCH_MS: u64 = 1_797_444_000_000;
 /// Long enough that the background tick thread never fires during a test.
 const SLOW_TICK: Duration = Duration::from_secs(600);
 
-fn world(tag: &str, trainer: FakeTrainer) -> (DataDir, Shell, Arc<ManualClock>) {
+fn world(
+    tag: &str,
+    trainer: impl TrainerPort + Send + 'static,
+) -> (DataDir, Shell, Arc<ManualClock>) {
     let dir = DataDir::new(tag);
     let clock = Arc::new(ManualClock::new(EPOCH_MS));
     let runtime = Runtime {
@@ -190,5 +196,120 @@ fn an_unknown_id_is_a_non_retryable_error_and_an_empty_scan_is_an_empty_list() {
         .scan_devices(50)
         .expect("an empty scan is not an error");
     assert!(scan.devices.is_empty());
+    shell.shutdown();
+}
+
+/// A trainer double whose scan waits in slices and honours the cancel handle
+/// (the way the BLE adapter does, ISSUE-235). Every scan records how it ended.
+struct CancellableDouble {
+    inner: FakeTrainer,
+    outcomes: Arc<Mutex<Vec<&'static str>>>,
+}
+
+impl CancellableDouble {
+    fn new(inner: FakeTrainer) -> Self {
+        Self {
+            inner,
+            outcomes: Arc::new(Mutex::new(Vec::new())),
+        }
+    }
+}
+
+impl TrainerPort for CancellableDouble {
+    fn scan(&mut self, timeout: Duration) -> Result<Vec<DiscoveredTrainer>, PortError> {
+        self.inner.scan(timeout)
+    }
+
+    fn scan_cancellable(
+        &mut self,
+        timeout: Duration,
+        cancel: ScanCancel,
+    ) -> Result<Vec<DiscoveredTrainer>, PortError> {
+        let deadline = Instant::now() + timeout;
+        let outcome = loop {
+            if cancel.is_cancelled() {
+                break "cancel";
+            }
+            if Instant::now() >= deadline {
+                break "timeout";
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        self.outcomes.lock().expect("outcomes").push(outcome);
+        self.inner.scan(Duration::ZERO)
+    }
+
+    fn connect(&mut self, id: &DeviceId) -> Result<Capabilities, PortError> {
+        self.inner.connect(id)
+    }
+
+    fn request_control(&mut self) -> Result<(), PortError> {
+        self.inner.request_control()
+    }
+
+    fn set_target(&mut self, target: Watt) -> Result<Ack, PortError> {
+        self.inner.set_target(target)
+    }
+
+    fn release(&mut self) -> Result<(), PortError> {
+        self.inner.release()
+    }
+
+    fn set_resistance(&mut self, percent: ResistancePercent) -> Result<Ack, PortError> {
+        self.inner.set_resistance(percent)
+    }
+
+    fn state(&self) -> DeviceState {
+        self.inner.state()
+    }
+
+    fn poll_sample(&mut self, wait: Duration) -> Result<Option<SampleTick>, PortError> {
+        self.inner.poll_sample(wait)
+    }
+
+    fn disconnect(&mut self) -> Result<(), PortError> {
+        self.inner.disconnect()
+    }
+}
+
+/// ISSUE-235 — `stop_scan` reaches the waiting scan without the shell lock:
+/// the scan answers early with the devices seen so far, and the next scan runs
+/// its full window again (the cancel handle is reset per scan).
+#[test]
+fn stop_scan_ends_the_running_scan_early_and_the_next_scan_runs_again() {
+    let double = CancellableDouble::new(FakeTrainer::new(controllable()));
+    let outcomes = Arc::clone(&double.outcomes);
+    let (_dir, shell, _clock) = world("stop-scan", double);
+
+    let scanning = {
+        let shell = shell.clone();
+        std::thread::spawn(move || {
+            let started = Instant::now();
+            let scan = shell.scan_devices(5_000).expect("a stopped scan answers");
+            (scan, started.elapsed())
+        })
+    };
+    std::thread::sleep(Duration::from_millis(150));
+    let asked = Instant::now();
+    shell.stop_scan();
+    assert!(
+        asked.elapsed() < Duration::from_millis(500),
+        "stop_scan returns at once, not behind the scan's shell lock"
+    );
+    let (scan, waited) = scanning.join().expect("the scan thread finishes");
+    assert!(
+        waited < Duration::from_secs(2),
+        "the stopped scan ended early, took {waited:?}"
+    );
+    assert_eq!(scan.devices.len(), 1);
+    assert_eq!(scan.devices[0].id, "fake-kickr");
+
+    // The handle was reset: the next scan waits its own window out.
+    let again = shell.scan_devices(60).expect("the next scan runs");
+    assert_eq!(again.devices.len(), 1);
+    assert_eq!(
+        *outcomes.lock().expect("outcomes"),
+        vec!["cancel", "timeout"]
+    );
     shell.shutdown();
 }

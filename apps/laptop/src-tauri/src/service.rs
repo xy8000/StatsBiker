@@ -56,6 +56,7 @@ use sb_ipc::{
 };
 use sb_ports::{
     AthleteSettings, HistoryRange, HistorySort, HostCapabilities, PortError, RideLogPort,
+    ScanCancel,
 };
 
 use crate::clock::{local_date, local_stamp};
@@ -102,6 +103,11 @@ pub struct Shell {
     /// `session_state` returns a clone of this and never touches the trainer.
     published: Arc<Mutex<SessionStateDto>>,
     tick: Arc<TickControl>,
+    /// The cancel handle of the manual scan in flight (ISSUE-235). It lives
+    /// outside `ShellInner` on purpose: `scan_devices` holds the inner lock for
+    /// the whole window, and `stop_scan` must reach the waiting scan without
+    /// that lock.
+    scan_cancel: ScanCancel,
 }
 
 /// The handle of the running tick thread plus its stop/wake pair.
@@ -521,6 +527,7 @@ impl Shell {
             })),
             published: Arc::new(Mutex::new(initial)),
             tick: Arc::new(TickControl::new(tick_period)),
+            scan_cancel: ScanCancel::new(),
         })
     }
 
@@ -1097,18 +1104,33 @@ impl Shell {
     /// `scan_devices` (BE-48, DEV-01, DEV-02): the manual scan the Pair surface
     /// runs — every advertised peripheral with its kind and paired state. The
     /// scan connects nothing and picks nothing automatically; a scan that finds
-    /// nothing answers an empty list, not an error (D-BLE-4).
+    /// nothing answers an empty list, not an error (D-BLE-4). The window is
+    /// cancellable through [`Shell::stop_scan`] (ISSUE-235): a stopped scan
+    /// answers the devices seen so far.
     pub fn scan_devices(&self, timeout_ms: u64) -> Result<ScanResultDto, ErrorDto> {
+        // A fresh window starts uncancelled; the handle is cloned so
+        // `stop_scan` can reach this call without the shell lock.
+        self.scan_cancel.reset();
+        let cancel = self.scan_cancel.clone();
         let mut inner = self.lock();
         let ShellInner { runtime, host, .. } = &mut *inner;
         let found = host
-            .scan_devices(
+            .scan_devices_cancellable(
                 runtime.trainer.as_mut(),
                 &mut runtime.log,
                 Duration::from_millis(timeout_ms),
+                cancel,
             )
             .map_err(|error| to_error(&error))?;
         Ok(scan_result_dto(&found))
+    }
+
+    /// `stop_scan` (ISSUE-235): end the manual scan that is running right now.
+    /// Never takes the shell lock — `scan_devices` holds it for the whole
+    /// window — and sends nothing when no scan is in flight (the next
+    /// `scan_devices` resets the handle first).
+    pub fn stop_scan(&self) {
+        self.scan_cancel.cancel();
     }
 
     /// `pair_device` (BE-48, DEV-01, DEV-02, DEV-11): connect the named device

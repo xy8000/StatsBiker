@@ -11,6 +11,8 @@
 //! you call for the next value. That is why the same contract suite (NFR-56)
 //! runs against every adapter, including an in-memory one.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use sb_domain::{DeviceId, DeviceState, Millis, ResistancePercent, SourceId, Watt};
@@ -282,11 +284,59 @@ pub struct SampleTick {
     pub speed_kmh: Option<u16>,
 }
 
+/// The cancellation handle of one in-flight scan (ISSUE-235).
+///
+/// `Stop scan` on the Pair surface sets it from another thread while the scan
+/// call is still waiting; the adapter then ends its wait early and answers the
+/// devices that advertised so far — a cancelled scan is a short scan, not an
+/// error. Clone the handle to keep a setter beside the running call; a fresh
+/// handle starts uncancelled and can be reset for the next scan.
+#[derive(Debug, Clone, Default)]
+pub struct ScanCancel {
+    cancelled: Arc<AtomicBool>,
+}
+
+impl ScanCancel {
+    /// A fresh, uncancelled handle.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Ask the scan to finish now (the waiting call answers promptly).
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::SeqCst);
+    }
+
+    /// Clear the request so the next scan on this handle runs its full window.
+    pub fn reset(&self) {
+        self.cancelled.store(false, Ordering::SeqCst);
+    }
+
+    /// Whether a cancel was requested.
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::SeqCst)
+    }
+}
+
 /// The one port every radio sits behind.
 pub trait TrainerPort {
     /// Scan for `timeout`, returning what advertised. Must not block longer
     /// than the timeout plus one platform callback.
     fn scan(&mut self, timeout: Duration) -> Result<Vec<DiscoveredTrainer>, PortError>;
+
+    /// Scan for `timeout` like [`TrainerPort::scan`], but finish early when
+    /// `cancel` fires and answer the devices seen so far (ISSUE-235): `Stop
+    /// scan` must end the waiting scan, not only ignore its answer. An adapter
+    /// that cannot cancel keeps the default body — a plain `scan` (the
+    /// simulator answers at once).
+    fn scan_cancellable(
+        &mut self,
+        timeout: Duration,
+        cancel: ScanCancel,
+    ) -> Result<Vec<DiscoveredTrainer>, PortError> {
+        let _ = cancel;
+        self.scan(timeout)
+    }
 
     /// Connect and move to `DeviceState::Ready`. The adapter records every
     /// attempt itself (DEV-07); the caller only sees the outcome.
@@ -331,8 +381,10 @@ pub trait TrainerPort {
 }
 
 /// Marker for adapters that are transport-only and hold no domain state; the
-/// contract suite asserts this set of methods is the entire surface.
-pub const PORT_METHODS: usize = 9;
+/// contract suite asserts this set of methods is the entire surface. The tenth
+/// method is `scan_cancellable` (ISSUE-235), which has a default body so the
+/// nine-method contract is unchanged for adapters that cannot cancel.
+pub const PORT_METHODS: usize = 10;
 
 #[cfg(test)]
 mod tests {
@@ -348,6 +400,17 @@ mod tests {
         for kind in DeviceKind::ALL {
             assert_eq!(DeviceKind::parse(kind.word()), Some(kind));
         }
+    }
+
+    #[test]
+    fn a_scan_cancel_starts_open_cancels_shared_and_resets_for_the_next_scan() {
+        let cancel = ScanCancel::new();
+        assert!(!cancel.is_cancelled());
+        let setter = cancel.clone();
+        setter.cancel();
+        assert!(cancel.is_cancelled(), "a clone sets the shared handle");
+        cancel.reset();
+        assert!(!setter.is_cancelled(), "a reset clears the shared handle");
     }
 
     #[test]
