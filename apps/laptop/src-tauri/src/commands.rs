@@ -46,24 +46,15 @@ where
         })
 }
 
-/// [`run_blocking`] for the read commands that answer a DTO directly: only a
-/// panicked task can fail the join, which is a bug.
-async fn run_blocking_infallible<T, F>(job: F) -> T
+/// [`run_blocking`] for the read commands that answer a DTO directly: the
+/// wrapper names `ErrorDto` so the async command obeys Tauri's Result rule for
+/// `State<'_, _>` inputs; the infallible read never produces one.
+async fn run_blocking_infallible<T, F>(job: F) -> Result<T, ErrorDto>
 where
     T: Send + 'static,
     F: FnOnce() -> T + Send + 'static,
 {
-    tauri::async_runtime::spawn_blocking(job)
-        .await
-        .expect("the shell command task did not finish")
-}
-
-/// [`run_blocking`] for the one command that answers nothing.
-async fn run_blocking_unit<F>(job: F)
-where
-    F: FnOnce() + Send + 'static,
-{
-    let _ = tauri::async_runtime::spawn_blocking(job).await;
+    run_blocking(move || Ok(job())).await
 }
 
 /// The runtime the app was started with, held for the process lifetime. The
@@ -71,8 +62,9 @@ where
 /// explicit [`Shell::shutdown`].
 pub struct AppState(pub Shell);
 
+/// The host capability read (BE-47, PLT-12), answered on the blocking pool.
 #[tauri::command]
-pub async fn capabilities(state: State<'_, AppState>) -> CapabilitiesDto {
+pub async fn capabilities(state: State<'_, AppState>) -> Result<CapabilitiesDto, ErrorDto> {
     let shell = state.0.clone();
     run_blocking_infallible(move || {
         let host = shell.host_capabilities();
@@ -108,10 +100,11 @@ pub async fn scan_devices(
 /// never waits for the scan and takes no shell state. The pending
 /// `scan_devices` answers with the devices seen so far.
 #[tauri::command]
-pub async fn stop_scan(state: State<'_, AppState>) {
+pub async fn stop_scan(state: State<'_, AppState>) -> Result<(), ErrorDto> {
     let shell = state.0.clone();
-    run_blocking_unit(move || {
+    run_blocking(move || {
         shell.stop_scan();
+        Ok(())
     })
     .await
 }
@@ -154,7 +147,7 @@ pub async fn forget_device(
 /// priority rows and the four resolved-source rows. Takes no arguments
 /// (`devices_state {}`); the screen keeps no device state of its own.
 #[tauri::command]
-pub async fn devices_state(state: State<'_, AppState>) -> DevicesDto {
+pub async fn devices_state(state: State<'_, AppState>) -> Result<DevicesDto, ErrorDto> {
     let shell = state.0.clone();
     run_blocking_infallible(move || shell.devices_state()).await
 }
@@ -166,7 +159,7 @@ pub async fn devices_state(state: State<'_, AppState>) -> DevicesDto {
 /// into the host's readings cache, so it is a read of its own beside the pure
 /// `devices_state`.
 #[tauri::command]
-pub async fn device_readings(state: State<'_, AppState>) -> DeviceReadingsDto {
+pub async fn device_readings(state: State<'_, AppState>) -> Result<DeviceReadingsDto, ErrorDto> {
     let shell = state.0.clone();
     run_blocking_infallible(move || shell.device_readings()).await
 }
@@ -214,7 +207,7 @@ pub async fn go(
 }
 
 #[tauri::command]
-pub async fn session_state(state: State<'_, AppState>) -> SessionStateDto {
+pub async fn session_state(state: State<'_, AppState>) -> Result<SessionStateDto, ErrorDto> {
     let shell = state.0.clone();
     run_blocking_infallible(move || shell.session_state()).await
 }
