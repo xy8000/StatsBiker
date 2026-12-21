@@ -178,6 +178,26 @@ test("a sensor tile pairs directly without the confirm sheet", async ({ page }) 
   expect(errors).toEqual([]);
 });
 
+test("the compact pair footer Back returns Home", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize(PHONE);
+  await page.goto("/?route=pair&fixture=default");
+  const screen = page.locator("sb-screen-pair");
+  await expect(screen.locator(".sb-screen-pair__device")).toHaveCount(5);
+
+  // ISSUE-237 (L3): the footer's secondary slot is the compact Back control;
+  // with no origin known the shell's backTarget() falls back to home.
+  const back = screen.locator(
+    ".sb-screen-pair__footer .sb-bottom-bar__slot--secondary"
+  );
+  await expect(back).toHaveText("Back");
+  await expect(back).toBeEnabled();
+  await back.click();
+  await expect(screen).toHaveCount(0);
+  await expect(page.locator("sb-screen-home")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test("the nothing-found state carries the note and Scan again re-runs the scan", async ({
   page
 }) => {

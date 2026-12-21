@@ -1651,6 +1651,25 @@ describe("Max heart rate dialog", () => {
     );
     expect(dialog.querySelector<HTMLElement>(".sb-screen-settings__measured")?.hidden).toBe(true);
 
+    // ISSUE-237 (L7): the Measured segment is clicked back — the mode flips
+    // to measured and the bpm field replaces the age field; Estimate from age
+    // returns to the age field.
+    const measuredOption = dialog.querySelectorAll<HTMLButtonElement>(
+      ".sb-segmented-control__option"
+    )[0];
+    click(measuredOption);
+    await flush();
+    expect(screen.maxHrMode).toBe("measured");
+    expect(dialog.querySelector("sb-segmented-control")?.getAttribute("data-mode")).toBe("erg");
+    expect(dialog.querySelector<HTMLElement>(".sb-screen-settings__measured")?.hidden).toBe(false);
+    expect(dialog.querySelector<HTMLElement>(".sb-screen-settings__estimate")?.hidden).toBe(true);
+    click(dialog.querySelectorAll<HTMLButtonElement>(".sb-segmented-control__option")[1]);
+    await flush();
+    expect(screen.maxHrMode).toBe("estimate");
+    expect(dialog.querySelector("sb-segmented-control")?.getAttribute("data-mode")).toBe("sim");
+    expect(dialog.querySelector<HTMLElement>(".sb-screen-settings__estimate")?.hidden).toBe(false);
+    expect(dialog.querySelector<HTMLElement>(".sb-screen-settings__measured")?.hidden).toBe(true);
+
     // Invalid age refused inline.
     setInput(ageInput, "34.5");
     click(dialogButton(screen, "primary"));

@@ -188,6 +188,26 @@ describe("ExportFlow choice state", () => {
       { command: "export_preview", args: { rideId: "ride-1", format: "tcx" } },
       { command: "export_preview", args: { rideId: "ride-1", format: "csv" } }
     ]);
+
+    // ISSUE-237 (L9): FIT is a clicked segment on the way back too — it
+    // re-reads the FIT preview and restores the FIT caption and action.
+    optionButtons(flow)[0]?.click();
+    await flush();
+
+    expect(flow.querySelector(".sb-export-flow__caption")?.textContent).toBe(
+      "FIT · primary — laps carry target power, gaps stay events"
+    );
+    expect(submit(flow).textContent).toBe("Export FIT");
+    expect(flow.querySelector(".sb-export-flow__destination")?.textContent).toBe(
+      "Native save dialog · 2026-12-16_1800_sweet-spot-60.fit"
+    );
+    expect(optionButtons(flow)[0]?.getAttribute("aria-pressed")).toBe("true");
+    expect(optionButtons(flow)[2]?.getAttribute("aria-pressed")).toBe("false");
+    expect(calls.filter((call) => call.command === "export_preview")).toHaveLength(4);
+    expect(calls.filter((call) => call.command === "export_preview").at(-1)).toEqual({
+      command: "export_preview",
+      args: { rideId: "ride-1", format: "fit" }
+    });
   });
 });
 
@@ -308,6 +328,35 @@ describe("ExportFlow export action", () => {
     ]);
     expect(calls.filter((call) => call.command === "export_ride")).toHaveLength(2);
     expect(calls.filter((call) => call.command === "export_ride")[1]?.args.format).toBe("fit");
+  });
+
+  it("Cancel in the failed state closes the flow without writing again and emits the close action", async () => {
+    const calls = installTransport({
+      export_ride: () => {
+        throw new Error("Downloads is full · 412 KB needed");
+      }
+    });
+    const events = listener();
+    const flow = createFlow();
+    await flush();
+
+    submit(flow).click();
+    await flush();
+    expect(flow.getAttribute("data-state")).toBe("failed");
+    const callsBefore = calls.length;
+
+    // ISSUE-237 (L8): the failed-state Cancel is the same `close` as the
+    // choice Cancel — the flow leaves the DOM and nothing else is written.
+    const cancel = flow.querySelector<HTMLElement>(".sb-export-flow__cancel");
+    expect(cancel?.textContent).toBe("Cancel");
+    cancel?.click();
+    await flush();
+
+    expect(flow.isConnected).toBe(false);
+    expect(events.filter((event) => event.name === EXPORT_FLOW_ACTIONS.close)).toHaveLength(1);
+    expect(calls).toHaveLength(callsBefore);
+    expect(calls.filter((call) => call.command === "pick_export_destination")).toHaveLength(1);
+    expect(calls.filter((call) => call.command === "export_ride")).toHaveLength(1);
   });
 
   it("disables the action while writing with no progress, percentage or Cancel while writing", async () => {
@@ -432,6 +481,33 @@ describe("ExportFlow compositions", () => {
     headerCancel?.click();
     await flush();
     expect(flow.isConnected).toBe(false);
+  });
+
+  it("closes the flow with the header ✕ in the dialog and the sheet without writing", async () => {
+    const calls = installTransport();
+    const events = listener();
+
+    // ISSUE-237 (L1): the header ✕ is a real closing control in both
+    // compositions — dialog first, then the sheet.
+    const dialog = createFlow({ layout: "dialog" });
+    await flush();
+    const dialogClose = dialog.querySelector<HTMLElement>(".sb-export-flow__close");
+    expect(dialogClose?.getAttribute("aria-label")).toBe(t("screens.exportFlow.close"));
+    dialogClose?.click();
+    await flush();
+    expect(dialog.isConnected).toBe(false);
+
+    const sheet = createFlow({ layout: "sheet" });
+    await flush();
+    const sheetClose = sheet.querySelector<HTMLElement>(".sb-export-flow__close");
+    expect(sheetClose?.getAttribute("aria-label")).toBe(t("screens.exportFlow.close"));
+    sheetClose?.click();
+    await flush();
+    expect(sheet.isConnected).toBe(false);
+
+    expect(events.filter((event) => event.name === EXPORT_FLOW_ACTIONS.close)).toHaveLength(2);
+    expect(calls.some((call) => call.command === "pick_export_destination")).toBe(false);
+    expect(calls.some((call) => call.command === "export_ride")).toBe(false);
   });
 
   it("renders the written and failed states in the sheet composition too", async () => {

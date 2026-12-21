@@ -487,6 +487,19 @@ test("the Max-HR dialog: Estimate from age 34 renders 186 bpm estimated with the
   await expect(form.locator("sb-segmented-control")).toHaveAttribute("data-mode", "sim");
   const age = form.locator(".sb-screen-settings__estimate input");
   await expect(age).toBeVisible();
+
+  // ISSUE-237 (L7): the Measured segment is a real button on the way back —
+  // it swaps the age field for the bpm field, and Estimate from age swaps
+  // them back.
+  await form.locator('.sb-segmented-control__option[data-option="erg"]').click();
+  await expect(form.locator("sb-segmented-control")).toHaveAttribute("data-mode", "erg");
+  await expect(form.locator(".sb-screen-settings__measured input")).toBeVisible();
+  await expect(form.locator(".sb-screen-settings__estimate input")).toBeHidden();
+  await form.locator('.sb-segmented-control__option[data-option="sim"]').click();
+  await expect(form.locator("sb-segmented-control")).toHaveAttribute("data-mode", "sim");
+  await expect(age).toBeVisible();
+  await expect(form.locator(".sb-screen-settings__measured input")).toBeHidden();
+
   await age.fill("34");
   await form.locator(".sb-screen-settings__estimate sb-button-secondary").click();
   await expect(form.locator(".sb-screen-settings__result")).toHaveText(

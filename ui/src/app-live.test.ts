@@ -892,6 +892,29 @@ describe("live shell — the five routes on the BE-06 command surface (UI-22)", 
     });
     expect(backend.session.controlMode).toBe("sim");
     expect(commands(backend.calls)).not.toContain("set_control_mode");
+
+    // ISSUE-237 (L4): the rail's Pause slot on a fresh shell and notice — it
+    // routes through notice_action with the notice id and pauses the session;
+    // the plain `pause` command is not called.
+    const pauseBackend = liveBackend();
+    pauseBackend.session = structuredClone(noticeFixture) as unknown as SessionStateDto;
+    setTransport(pauseBackend.transport);
+    const pauseShell = createShell({ route: "workout" });
+    await flush();
+
+    const railPauseAgain = pauseShell.querySelector(".sb-screen-workout__rail-pause");
+    expect(railPauseAgain).not.toBeNull();
+    click(railPauseAgain);
+    await flush();
+    expect(pauseBackend.calls[pauseBackend.calls.length - 1]).toEqual({
+      command: "notice_action",
+      args: { noticeId: "erg-target-not-taken", action: "pause" }
+    });
+    expect(pauseBackend.session.paused).toBe(true);
+    const pauseCommands = commands(pauseBackend.calls);
+    expect(pauseCommands.filter((command) => command === "notice_action")).toHaveLength(1);
+    expect(pauseCommands).not.toContain("pause");
+    expect(pauseCommands).not.toContain("set_control_mode");
   });
 
   it("guards the mid-workout leave at the wide exit: warns, keeps recording until confirm, never discards", async () => {

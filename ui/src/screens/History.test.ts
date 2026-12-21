@@ -402,6 +402,19 @@ describe("history filters (Q33 = a)", () => {
       workoutId: "starter-sweet-spot-3x20",
       sort: "newest"
     });
+
+    // ISSUE-237 (L6): the `30 days` segment is a clicked control too — it
+    // narrows the widened range back to `30d` and keeps the template.
+    click(screen.querySelector(".sb-segmented-control__option-erg"));
+    await flush();
+    expect(historyCalls(stub.calls).at(-1)).toEqual({
+      range: "30d",
+      workoutId: "starter-sweet-spot-3x20",
+      sort: "newest"
+    });
+    expect(screen.range).toBe("30d");
+    expect(screen.querySelector(".sb-segmented-control")?.getAttribute("data-mode")).toBe("erg");
+    expect(rowIds(screen)).toEqual(["ride-dec-02"]);
   });
 
   it("shows Clear filters only while a template narrows the set and clears both controls", async () => {
