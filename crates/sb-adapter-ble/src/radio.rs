@@ -208,10 +208,18 @@ pub(crate) mod btleplug_radio {
                     rssi: props.rssi,
                 });
             }
-            self.peripherals
-                .lock()
-                .expect("peripheral map")
-                .extend(known);
+            // `btleplug` keeps the discovered characteristics on the
+            // `Peripheral` object itself (`bluez::Peripheral` starts with an
+            // empty services map; only `discover_services` fills it) and
+            // `adapter.peripherals()` builds fresh objects on every call.
+            // `HashMap::extend` would replace the stored object of an already
+            // known peripheral with an empty-cache one and wipe the
+            // characteristics of a connected link (ISSUE-256), so only ids
+            // not yet in the map are inserted.
+            let mut peripherals = self.peripherals.lock().expect("peripheral map");
+            for (address, peripheral) in known {
+                peripherals.entry(address).or_insert(peripheral);
+            }
             Ok(listed)
         }
 
@@ -585,6 +593,18 @@ mod fake {
         /// strap behaves until it is worn or its button pressed (HR-Tracker
         /// #236).
         asleep: HashSet<String>,
+        /// Peripherals whose characteristic cache went stale
+        /// (`forget_characteristics`, ISSUE-256): `read`, `subscribe` and
+        /// `write` answer `Unsupported("characteristic not found")` until
+        /// `discover_characteristics` runs again, like `btleplug` after the
+        /// `Peripheral` object was replaced by a fresh one.
+        stale: HashSet<String>,
+        /// Peripherals that go stale right after the next
+        /// `discover_characteristics` answer
+        /// (`forget_characteristics_after_next_discover`): a refresh swapping
+        /// the peripheral object between the adapter's discover and its next
+        /// read (ISSUE-256).
+        stale_after_discover: HashSet<String>,
     }
 
     impl FakeState {
@@ -695,6 +715,29 @@ mod fake {
             }
         }
 
+        /// Emulate `btleplug`'s per-object characteristic cache being wiped
+        /// (ISSUE-256): `read`, `subscribe` and `write` answer
+        /// `Unsupported("characteristic not found")` for `device` until
+        /// `discover_characteristics(device)` runs again, which re-arms the
+        /// device's known characteristics like `discover_services`.
+        pub fn forget_characteristics(&self, device: &str) {
+            let mut state = self.state.lock().expect("fake radio");
+            if state.device(device).is_some() {
+                state.stale.insert(device.to_string());
+            }
+        }
+
+        /// Emulate the wipe landing right after the adapter's own discover
+        /// (another refresh swapping the peripheral object mid-connect): the
+        /// next `discover_characteristics(device)` still answers the UUIDs and
+        /// the known set is forgotten right after it, once.
+        pub fn forget_characteristics_after_next_discover(&self, device: &str) {
+            let mut state = self.state.lock().expect("fake radio");
+            if state.device(device).is_some() {
+                state.stale_after_discover.insert(device.to_string());
+            }
+        }
+
         /// Script the next characteristic read (with response) to fail with
         /// `error` — an optional sensor-fact read that failed must not abort
         /// the connect (HR-Tracker #236).
@@ -778,6 +821,8 @@ mod fake {
                     write_error: None,
                     read_error: None,
                     asleep: HashSet::new(),
+                    stale: HashSet::new(),
+                    stale_after_discover: HashSet::new(),
                 })),
             }
         }
@@ -1063,25 +1108,34 @@ mod fake {
         }
 
         fn discover_characteristics<'a>(&'a self, device: &'a str) -> RadioFuture<'a, Vec<String>> {
-            let state = self.state.lock().expect("fake radio");
-            let Some(script) = state.device(device) else {
-                return ready(Err(PortError::NotFound(device.to_string())));
+            let mut state = self.state.lock().expect("fake radio");
+            let uuids: Vec<String> = {
+                let Some(script) = state.device(device) else {
+                    return ready(Err(PortError::NotFound(device.to_string())));
+                };
+                let connected = state
+                    .links
+                    .get(device)
+                    .map(|link| link.connected)
+                    .unwrap_or(false);
+                if !connected {
+                    return ready(Err(PortError::Disconnected(format!(
+                        "{device} not connected"
+                    ))));
+                }
+                script
+                    .characteristics
+                    .iter()
+                    .map(|characteristic| characteristic.uuid.clone())
+                    .collect()
             };
-            let connected = state
-                .links
-                .get(device)
-                .map(|link| link.connected)
-                .unwrap_or(false);
-            if !connected {
-                return ready(Err(PortError::Disconnected(format!(
-                    "{device} not connected"
-                ))));
+            // A successful discover refills the known set, exactly as
+            // `discover_services` fills the `Peripheral`'s cache (ISSUE-256).
+            state.stale.remove(device);
+            if state.stale_after_discover.remove(device) {
+                state.stale.insert(device.to_string());
             }
-            ready(Ok(script
-                .characteristics
-                .iter()
-                .map(|characteristic| characteristic.uuid.clone())
-                .collect()))
+            ready(Ok(uuids))
         }
 
         fn read<'a>(
@@ -1096,6 +1150,9 @@ mod fake {
             let Some(script) = state.device(device) else {
                 return ready(Err(PortError::NotFound(device.to_string())));
             };
+            if state.stale.contains(device) {
+                return ready(Err(PortError::Unsupported("characteristic not found")));
+            }
             match script
                 .characteristics
                 .iter()
@@ -1115,7 +1172,7 @@ mod fake {
             let Some(script) = state.device(device) else {
                 return ready(Err(PortError::NotFound(device.to_string())));
             };
-            if !script.has_characteristic(characteristic) {
+            if state.stale.contains(device) || !script.has_characteristic(characteristic) {
                 return ready(Err(PortError::Unsupported("characteristic not found")));
             }
             let Some(link) = state.links.get_mut(device) else {
@@ -1142,7 +1199,7 @@ mod fake {
             let Some(script) = state.device(device) else {
                 return ready(Err(PortError::NotFound(device.to_string())));
             };
-            if !script.has_characteristic(characteristic) {
+            if state.stale.contains(device) || !script.has_characteristic(characteristic) {
                 return ready(Err(PortError::Unsupported("characteristic not found")));
             }
             let connected = state

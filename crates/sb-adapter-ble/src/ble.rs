@@ -423,17 +423,9 @@ async fn handle(command: Command, worker: &mut Worker, state: &Arc<Mutex<DeviceS
         }
         Command::RequestControl => match worker.trainer_link() {
             Some(link) => {
-                // DEV-01: a trainer without Control Point is read-only; refuse
-                // with the labelled reason before any write.
-                let Some(control) = link.kind.control_characteristic() else {
-                    return Reply::Err(read_only_error());
-                };
-                let payload = [ftms::OP_REQUEST_CONTROL];
-                match worker
-                    .radio
-                    .write(link.id.as_str(), control, &payload)
-                    .await
-                {
+                // DEV-01: a trainer without Control Point is read-only; `write`
+                // refuses with the labelled reason before any wire write.
+                match write(link, worker.radio.as_ref(), ftms::OP_REQUEST_CONTROL, &[]).await {
                     Ok(()) => Reply::Unit,
                     Err(e) => {
                         set_state(state, DeviceState::Degraded);
@@ -445,15 +437,8 @@ async fn handle(command: Command, worker: &mut Worker, state: &Arc<Mutex<DeviceS
         },
         Command::SetTarget(watts) => match worker.trainer_link() {
             Some(link) => {
-                let Some(control) = link.kind.control_characteristic() else {
-                    return Reply::Err(read_only_error());
-                };
                 let payload = crate::encode_target_power(watts.value());
-                match worker
-                    .radio
-                    .write(link.id.as_str(), control, &payload)
-                    .await
-                {
+                match write_payload(link, worker.radio.as_ref(), &payload).await {
                     Ok(()) => Reply::Ack,
                     Err(e) => {
                         set_state(state, DeviceState::Degraded);
@@ -476,15 +461,8 @@ async fn handle(command: Command, worker: &mut Worker, state: &Arc<Mutex<DeviceS
         },
         Command::SetResistance(percent) => match worker.trainer_link() {
             Some(link) => {
-                let Some(control) = link.kind.control_characteristic() else {
-                    return Reply::Err(read_only_error());
-                };
                 let payload = crate::encode_target_resistance(percent);
-                match worker
-                    .radio
-                    .write(link.id.as_str(), control, &payload)
-                    .await
-                {
+                match write_payload(link, worker.radio.as_ref(), &payload).await {
                     Ok(()) => Reply::Ack,
                     Err(e) => {
                         set_state(state, DeviceState::Degraded);
@@ -667,11 +645,12 @@ async fn link_for(radio: &dyn Radio, id: &DeviceId) -> Result<(Link, Capabilitie
         }
     };
 
-    radio
-        .subscribe(id.as_str(), kind.measurement_characteristic())
-        .await?;
+    with_rediscover(radio, id, || {
+        radio.subscribe(id.as_str(), kind.measurement_characteristic())
+    })
+    .await?;
     if let Some(control) = kind.control_characteristic() {
-        radio.subscribe(id.as_str(), control).await?;
+        with_rediscover(radio, id, || radio.subscribe(id.as_str(), control)).await?;
     }
 
     Ok((
@@ -698,7 +677,7 @@ async fn read_ftms_feature(
         .find(|characteristic| characteristic.as_str() == ftms::FEATURE)?;
     match timeout(
         Duration::from_secs(2),
-        radio.read(id.as_str(), ftms::FEATURE),
+        with_rediscover(radio, id, || radio.read(id.as_str(), ftms::FEATURE)),
     )
     .await
     {
@@ -741,7 +720,7 @@ async fn read_sensor_value(
         .find(|found| found.as_str() == characteristic)?;
     match timeout(
         Duration::from_secs(2),
-        radio.read(id.as_str(), characteristic),
+        with_rediscover(radio, id, || radio.read(id.as_str(), characteristic)),
     )
     .await
     {
@@ -907,6 +886,16 @@ fn decode_link_notification(
 }
 
 async fn write(link: &Link, radio: &dyn Radio, op: u8, params: &[u8]) -> Result<(), PortError> {
+    let mut payload = Vec::with_capacity(1 + params.len());
+    payload.push(op);
+    payload.extend_from_slice(params);
+    write_payload(link, radio, &payload).await
+}
+
+/// Write one control-point payload to the link's trainer (DEV-01: a trainer
+/// without Control Point refuses with its labelled reason, never a wire
+/// write).
+async fn write_payload(link: &Link, radio: &dyn Radio, payload: &[u8]) -> Result<(), PortError> {
     let control = link
         .kind
         .control_characteristic()
@@ -914,10 +903,43 @@ async fn write(link: &Link, radio: &dyn Radio, op: u8, params: &[u8]) -> Result<
             LinkKind::Trainer { .. } => read_only_error(),
             _ => no_trainer(),
         })?;
-    let mut payload = Vec::with_capacity(1 + params.len());
-    payload.push(op);
-    payload.extend_from_slice(params);
-    radio.write(link.id.as_str(), control, &payload).await
+    with_rediscover(radio, &link.id, || {
+        radio.write(link.id.as_str(), control, payload)
+    })
+    .await
+}
+
+/// Run a radio access that resolves a characteristic of an already linked
+/// device. A radio whose characteristic cache is stale answers
+/// `Unsupported("characteristic not found")` (ISSUE-256: `btleplug` keeps the
+/// discovered services on the `Peripheral` object, so a swapped object has an
+/// empty cache); `link_for` already discovered the characteristic on this
+/// link, so rediscover the device once and retry the access once. A second
+/// miss is the real answer and is returned unchanged — a genuinely absent
+/// characteristic still fails.
+async fn with_rediscover<T, F, Fut>(
+    radio: &dyn Radio,
+    id: &DeviceId,
+    call: F,
+) -> Result<T, PortError>
+where
+    F: Fn() -> Fut,
+    Fut: std::future::Future<Output = Result<T, PortError>>,
+{
+    match call().await {
+        Err(error) if missing_characteristic(&error) => {
+            if radio.discover_characteristics(id.as_str()).await.is_err() {
+                return Err(error);
+            }
+            call().await
+        }
+        other => other,
+    }
+}
+
+/// The radio's "that characteristic is not in my cache" answer (ISSUE-256).
+fn missing_characteristic(error: &PortError) -> bool {
+    matches!(error, PortError::Unsupported(reason) if *reason == "characteristic not found")
 }
 
 fn set_state(state: &Arc<Mutex<DeviceState>>, next: DeviceState) {
