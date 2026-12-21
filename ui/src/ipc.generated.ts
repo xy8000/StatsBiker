@@ -1041,7 +1041,7 @@ controllable: boolean,
  */
 paired: boolean, 
 /**
- * Whether the paired device is connected right now (HR-Tracker #236,
+ * Whether the paired device is connected right now (HR-Tracker,
  * B2): the registry entry is in `ready` or `degraded`. A remembered strap
  * that is asleep reads `paired: true, ready: false`, and the Pair surface
  * offers `Connect` instead of an inert `Paired`.
@@ -1074,14 +1074,14 @@ kind: string,
 signal: string, 
 /**
  * The sensor facts at connect for a sensor kind (`Some` with possible
- * `null` fields), `null` for a trainer (HR-Tracker #236).
+ * `null` fields), `null` for a trainer (HR-Tracker).
  */
 sensor: SensorFactsDto | null, };
 
 export type SensorFactsDto = { 
 /**
  * Battery level in percent (`0…=100`), or `null` when the sensor does not
- * report it (HR-Tracker #236).
+ * report it (HR-Tracker).
  */
 batteryPercent: number | null, 
 /**

@@ -2440,7 +2440,7 @@ pub struct DiscoveredDeviceDto {
     /// Whether the device is already paired (registry or remembered); UI-33
     /// renders it as paired and offers no second pair (DEV-02, DEV-11).
     pub paired: bool,
-    /// Whether the paired device is connected right now (HR-Tracker #236,
+    /// Whether the paired device is connected right now (HR-Tracker,
     /// B2): the registry entry is in `ready` or `degraded`. A remembered strap
     /// that is asleep reads `paired: true, ready: false`, and the Pair surface
     /// offers `Connect` instead of an inert `Paired`.
@@ -2459,7 +2459,7 @@ pub struct ScanResultDto {
     pub devices: Vec<DiscoveredDeviceDto>,
 }
 
-/// The standard-GATT facts a sensor reported at connect (HR-Tracker #236):
+/// The standard-GATT facts a sensor reported at connect (HR-Tracker):
 /// Battery Level (`0x180F` / `0x2A19`) and Body Sensor Location (`0x2A38`).
 /// Both fields are nullable because not every model exposes them — the sensor
 /// detail panel renders `Not reported` for a `null`.
@@ -2468,7 +2468,7 @@ pub struct ScanResultDto {
 #[ts(rename_all = "camelCase")]
 pub struct SensorFactsDto {
     /// Battery level in percent (`0…=100`), or `null` when the sensor does not
-    /// report it (HR-Tracker #236).
+    /// report it (HR-Tracker).
     pub battery_percent: Option<u8>,
     /// Where the sensor is worn: `other`, `chest`, `wrist`, `finger`, `hand`,
     /// `earLobe`, `foot`, or `null` when not reported or unknown.
@@ -2484,7 +2484,7 @@ pub struct SensorFactsDto {
 /// `signal` is the link signal word (`good`, `fair`, `poor`, `unknown`) the
 /// SIGNAL column renders as bars, never as a score number (A-BLE-3). `sensor`
 /// carries the standard-GATT facts of a sensor (`null` for a trainer) for the
-/// sensor detail panel (HR-Tracker #236).
+/// sensor detail panel (HR-Tracker).
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
@@ -2500,7 +2500,7 @@ pub struct DeviceRowDto {
     /// never a dBm number).
     pub signal: &'static str,
     /// The sensor facts at connect for a sensor kind (`Some` with possible
-    /// `null` fields), `null` for a trainer (HR-Tracker #236).
+    /// `null` fields), `null` for a trainer (HR-Tracker).
     pub sensor: Option<SensorFactsDto>,
 }
 
@@ -2592,7 +2592,7 @@ pub fn scan_result_dto(devices: &[sb_app::DiscoveredDevice]) -> ScanResultDto {
     }
 }
 
-/// Map the port's sensor facts onto the wire type (HR-Tracker #236). Both
+/// Map the port's sensor facts onto the wire type (HR-Tracker). Both
 /// fields stay nullable: a fact the strap did not report is `null`.
 pub fn sensor_facts_dto(facts: sb_app::SensorFacts) -> SensorFactsDto {
     SensorFactsDto {
