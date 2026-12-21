@@ -1,11 +1,20 @@
 /* cmp / laptop-shell -> LaptopShell
  *
  * Laptop shell (style-guide §19, laptop-screens.md): the 240 px nav rail on
- * the left and the main column at the right — 24 px padding, the 64 px
- * ScreenHeader at the top, 16 px under it the content slot where the mounted
- * screen lives. Canvas color.bg.canvas, height fills the window; the 1440 x
- * 900 master is the reference canvas, not a fixed page width (fluid width,
- * NFR-63).
+ * the left and the main column at the right — the 64 px ScreenHeader flush
+ * with the top and the edges of the main column (ISSUE-262, operator decision
+ * 2026-12-21: no canvas gap above or beside the header bar), 16 px under it
+ * the content slot (`padding-inline: var(--space-5)` = the 24 px inset every
+ * screen keeps) where the mounted screen lives. Canvas color.bg.canvas, height
+ * fills the window; the 1440 x 900 master is the reference canvas, not a fixed
+ * page width (fluid width, NFR-63).
+ *
+ * Recorded deviation (operator decision 2026-12-21, ISSUE-262): the frozen
+ * master `docs/penpot/laptop-screens.md` / style-guide §19 draws the Screen
+ * header 64 high *inside* the content area (24 px inset on all sides); the
+ * header bar is now flush with the top and spans the full main column while
+ * the content below keeps its 24 px inset and the 16 px air under the header
+ * rule.
  *
  * The rail's own collapse (240 → 64 between 1200 and 1440) is the NavRail
  * class; no width media query lives here (breakpoints live only in
@@ -44,12 +53,12 @@
   gap: var(--space-4);
   min-inline-size: 0;
   min-block-size: 0;
-  padding-block-start: var(--space-5);
-  padding-inline: var(--space-5);
 }
 
 /* The header stays put; the content column is the one scroll area of the
- * wide shell (flex-basis 0 so its own content never sets its height). */
+ * wide shell (flex-basis 0 so its own content never sets its height). The
+ * content owns the 24 px inset (ISSUE-262): the header and the footer above
+ * and below it span the full main column. */
 .sb-laptop-shell__header {
   flex: 0 0 auto;
 }
@@ -60,6 +69,7 @@
   flex-direction: column;
   min-inline-size: 0;
   min-block-size: 0;
+  padding-inline: var(--space-5);
   overflow-block: auto;
 }
 

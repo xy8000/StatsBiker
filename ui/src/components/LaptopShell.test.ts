@@ -389,11 +389,15 @@ describe("LaptopShell stylesheet", () => {
     expect(unresolvedVars(css)).toEqual([]);
   });
 
-  it("lays out the rail and the main column and carries no width media query", () => {
+  it("lays out the rail and the main column: the header is flush and the content carries the 24 px inset (ISSUE-262)", () => {
     expect(css).toContain("display: flex");
     expect(css).toContain("var(--color-bg-canvas)");
     expect(css).toContain("var(--color-text-primary)");
-    expect(css).toContain("padding-inline: var(--space-5)");
+    // ISSUE-262: the inset lives on the content slot, never on the main
+    // column (which also holds the flush header bar and the footer).
+    expect(css).toMatch(/\.sb-laptop-shell__content\s*\{[^}]*padding-inline:\s*var\(--space-5\)/);
+    expect(css).not.toMatch(/\.sb-laptop-shell__main\s*\{[^}]*padding/);
+    expect(css).not.toContain("padding-block-start: var(--space-5)");
     expect(css).not.toContain("@media");
     expect(css).toContain(".sb-laptop-shell [hidden]");
   });
