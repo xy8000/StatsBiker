@@ -577,7 +577,13 @@ pub struct OverviewBlockDto {
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
 pub struct LiveSampleDto {
+    /// Ride-clock time of the sample (the basis for freshness and gaps).
     pub t_ms: i64,
+    /// Plan-clock time of the same sample (ISSUE-274): the core's plan clock
+    /// at the moment the sample was recorded, `None` on a free ride. Every
+    /// graph element plots this clock on a planned ride, so a skipped block
+    /// (`Next`) moves trace, playhead, zone band and overview together.
+    pub plan_t_ms: Option<i64>,
     pub power_w: Option<u16>,
     pub heart_rate_bpm: Option<u8>,
 }
@@ -829,6 +835,7 @@ pub fn live_readout_dto(live: &LiveReadout) -> LiveReadoutDto {
                 .iter()
                 .map(|sample| LiveSampleDto {
                     t_ms: sample.t_ms,
+                    plan_t_ms: sample.plan_t_ms,
                     power_w: sample.power_w.map(|watts| watts.value()),
                     heart_rate_bpm: sample.heart_rate_bpm,
                 })

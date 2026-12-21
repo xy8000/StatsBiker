@@ -1740,11 +1740,18 @@ describe("wide L04 Summary (UI-21)", () => {
 
     const samples = summaryGraphSamples(graph);
     expect(samples).toHaveLength(graph.points.length);
-    expect(samples[0]).toEqual({ tMs: 0, powerW: 142, heartRateBpm: 121 });
-    expect(samples[samples.length - 1]).toEqual({ tMs: 3000000, powerW: 108, heartRateBpm: 133 });
-    // Cadence never enters the graph's sample shape.
+    expect(samples[0]).toEqual({ tMs: 0, planTMs: null, powerW: 142, heartRateBpm: 121 });
+    expect(samples[samples.length - 1]).toEqual({
+      tMs: 3000000,
+      planTMs: null,
+      powerW: 108,
+      heartRateBpm: 133
+    });
+    // Cadence never enters the graph's sample shape; the saved ride graph
+    // stays on the ride clock (ISSUE-274: planTMs is always null here).
     for (const sample of samples) {
-      expect(Object.keys(sample).sort()).toEqual(["heartRateBpm", "powerW", "tMs"]);
+      expect(Object.keys(sample).sort()).toEqual(["heartRateBpm", "planTMs", "powerW", "tMs"]);
+      expect(sample.planTMs).toBeNull();
     }
 
     expect(summaryGraphTotalMs(graph, dto.durationMs)).toBe(3000000);

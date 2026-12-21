@@ -876,3 +876,77 @@ fn a_repeat_group_is_still_steppable_through_the_host() {
     );
     assert_eq!(live.overview[1].zone, Zone::Z3, "the 90 % work block");
 }
+
+#[test]
+fn the_live_graph_samples_carry_the_plan_clock_across_a_next_skip() {
+    // ISSUE-274: the core stamps every graph sample with the plan clock, so a
+    // manual `Next` moves the trace together with the playhead. Before the
+    // skip plan time equals ride time; the skip adds the skipped remainder.
+    let mut host = host_with(three_block_template());
+    let mut trainer = trainer();
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(0);
+    host.choose("test-three-blocks").unwrap();
+    with_ports(&mut trainer, &mut log, &clock, |ports| host.go(ports)).unwrap();
+
+    clock.advance_ms(1_000);
+    trainer.samples.push_back(tick(Some(100), Some(80), None));
+    with_ports(&mut trainer, &mut log, &clock, |ports| host.pump(ports, 4)).unwrap();
+    clock.advance_ms(500);
+    trainer.samples.push_back(tick(Some(102), Some(80), None));
+    with_ports(&mut trainer, &mut log, &clock, |ports| host.pump(ports, 4)).unwrap();
+
+    // Next at ride 2 s skips the 118 s left of the 120 s warm-up: the work
+    // block starts at plan 120 s, so every later sample is ride + 118 s.
+    clock.advance_ms(500);
+    let skipped = with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.next_block(ports)
+    })
+    .unwrap();
+    let live = skipped.live.expect("running");
+    assert_eq!(
+        live.graph
+            .iter()
+            .map(|point| (point.t_ms, point.plan_t_ms))
+            .collect::<Vec<_>>(),
+        vec![(1_000, Some(1_000)), (1_500, Some(1_500))],
+        "samples before the skip stay on the ride clock"
+    );
+
+    clock.advance_ms(1_000);
+    trainer
+        .samples
+        .push_back(tick(Some(180), Some(90), Some(150)));
+    with_ports(&mut trainer, &mut log, &clock, |ports| host.pump(ports, 4)).unwrap();
+    // The natural boundary of the 60 s work block at ride 62 s (plan 180 s)
+    // keeps the offset: 180 000 − 62 000 = 118 000, the same 118 s as the skip.
+    clock.advance_ms(59_000);
+    trainer
+        .samples
+        .push_back(tick(Some(185), Some(90), Some(152)));
+    with_ports(&mut trainer, &mut log, &clock, |ports| host.pump(ports, 4)).unwrap();
+    clock.advance_ms(1_000);
+    trainer
+        .samples
+        .push_back(tick(Some(110), Some(88), Some(140)));
+    with_ports(&mut trainer, &mut log, &clock, |ports| host.pump(ports, 4)).unwrap();
+
+    let live = live_of(&mut host, &mut trainer, &mut log, &clock);
+    let plan_times: Vec<Option<i64>> = live.graph.iter().map(|point| point.plan_t_ms).collect();
+    assert_eq!(
+        plan_times,
+        vec![
+            Some(1_000),
+            Some(1_500),
+            Some(121_000),
+            Some(180_000),
+            Some(181_000)
+        ],
+        "plan time runs 118 s ahead of ride time after the skip, across the natural boundary"
+    );
+    assert_eq!(
+        live.graph.last().map(|point| point.t_ms),
+        Some(63_000),
+        "the ride clock stays the ride clock"
+    );
+}

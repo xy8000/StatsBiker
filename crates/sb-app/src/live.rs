@@ -96,12 +96,37 @@ pub struct OverviewBlock {
 }
 
 /// One point of the live graph series (LIVE-02, LIVE-10): the ride's
-/// ride-relative time and the two plotted channels. Cadence is not a trace.
+/// ride-relative time, the plan-clock time of the same sample and the two
+/// plotted channels. Cadence is not a trace.
+///
+/// `t_ms` stays the ride clock (the basis for freshness and gaps);
+/// `plan_t_ms` is the plan clock at the moment the sample was recorded —
+/// `None` on a free ride, which has no plan. Every graph element (trace,
+/// playhead, zone band, overview cursor, axis window) plots the plan clock on
+/// a planned ride, so a skipped block (`Next`) moves all of them together.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LiveSample {
     pub t_ms: i64,
+    pub plan_t_ms: Option<i64>,
     pub power_w: Option<Watt>,
     pub heart_rate_bpm: Option<u8>,
+}
+
+/// The plan time of a ride-clock instant: the last offset entry whose ride
+/// start is at or before `ride_ms` applies; before any entry the offset is 0.
+///
+/// `plan_offsets` is the ride's table of `(start_ride_ms, offset_ms)` entries,
+/// appended at every block change (a natural boundary keeps the offset, a
+/// manual `Next` adds the skipped remainder). `plan_t = ride_t + offset`.
+pub fn plan_time_of(plan_offsets: &[(i64, i64)], ride_ms: i64) -> i64 {
+    let mut offset = 0i64;
+    for &(start_ride_ms, offset_ms) in plan_offsets {
+        if start_ride_ms > ride_ms {
+            break;
+        }
+        offset = offset_ms;
+    }
+    ride_ms.saturating_add(offset)
 }
 
 /// The live read model while a session runs (LIVE-01, LIVE-04, LIVE-06,
@@ -339,14 +364,20 @@ pub fn overview(plan: &Plan, base_ftp: Watt, effective_ftp: Watt) -> Vec<Overvie
 
 /// The live graph series from the ride's recorded samples (LIVE-02, LIVE-10):
 /// one point per sample carrying power and/or heart rate, cadence excluded.
-pub fn live_graph(samples: &[Sample]) -> Vec<LiveSample> {
+/// `plan_offsets` is the ride's plan-clock table (`None` on a free ride, where
+/// every point carries `plan_t_ms = None`).
+pub fn live_graph(samples: &[Sample], plan_offsets: Option<&[(i64, i64)]>) -> Vec<LiveSample> {
     samples
         .iter()
         .filter(|sample| sample.power.is_some() || sample.heart_rate_bpm.is_some())
-        .map(|sample| LiveSample {
-            t_ms: sample.at.as_millis(),
-            power_w: sample.power,
-            heart_rate_bpm: sample.heart_rate_bpm,
+        .map(|sample| {
+            let t_ms = sample.at.as_millis();
+            LiveSample {
+                t_ms,
+                plan_t_ms: plan_offsets.map(|offsets| plan_time_of(offsets, t_ms)),
+                power_w: sample.power,
+                heart_rate_bpm: sample.heart_rate_bpm,
+            }
         })
         .collect()
 }
@@ -661,6 +692,55 @@ mod tests {
             tolerance_w(&absolute, &scale),
             Some(watts(11)),
             "210 W -> 10.5 W half-up 11 W"
+        );
+    }
+
+    #[test]
+    fn the_plan_time_is_the_ride_time_until_a_next_and_carries_the_skipped_remainder() {
+        // A 300 s warm-up skipped at 120 s: the offset table holds one entry
+        // that adds the 180 s left in block 0 from the skip on.
+        let offsets = [(0i64, 0i64), (120_000, 180_000)];
+        assert_eq!(plan_time_of(&offsets, 10_000), 10_000);
+        assert_eq!(plan_time_of(&offsets, 119_999), 119_999);
+        assert_eq!(plan_time_of(&offsets, 120_000), 300_000);
+        assert_eq!(plan_time_of(&offsets, 130_000), 310_000);
+        assert_eq!(
+            plan_time_of(&[], 42_000),
+            42_000,
+            "no entries: the plan clock is the ride clock"
+        );
+        assert_eq!(
+            plan_time_of(&[(5_000, 2_000), (10_000, 9_000)], 9_999),
+            11_999,
+            "the last entry at or before the instant wins"
+        );
+
+        // live_graph: None = free ride (no plan time), Some = the table applied.
+        let samples = [
+            sample(1, 10_000, "kickr", Some(200)),
+            sample(2, 120_000, "kickr", Some(210)),
+            sample(3, 130_000, "kickr", Some(205)),
+        ];
+        let free = live_graph(&samples, None);
+        assert_eq!(free.len(), 3);
+        assert!(
+            free.iter().all(|point| point.plan_t_ms.is_none()),
+            "a free ride carries no plan clock"
+        );
+        let planned = live_graph(&samples, Some(&offsets));
+        assert_eq!(
+            planned
+                .iter()
+                .map(|point| point.plan_t_ms)
+                .collect::<Vec<_>>(),
+            vec![Some(10_000), Some(300_000), Some(310_000)]
+        );
+        assert_eq!(planned[1].t_ms, 120_000, "the ride clock stays untouched");
+        let no_skip = live_graph(&samples, Some(&[(0, 0)]));
+        assert_eq!(
+            no_skip[1].plan_t_ms,
+            Some(120_000),
+            "without a skip the plan clock equals the ride clock"
         );
     }
 

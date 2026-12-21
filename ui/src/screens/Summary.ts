@@ -502,6 +502,9 @@ export function summaryGraphSamples(graph: RideGraphDto): LiveSample[] {
     .filter((point) => Number.isFinite(point.tMs))
     .map((point) => ({
       tMs: point.tMs,
+      // The saved ride graph is one whole-ride series on the ride clock
+      // (ISSUE-274): the detail face plots tMs, never a plan clock.
+      planTMs: null,
       powerW: finiteOrNull(point.powerW),
       heartRateBpm: finiteOrNull(point.heartRateBpm)
     }));

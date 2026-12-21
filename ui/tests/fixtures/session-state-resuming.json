@@ -221,191 +221,229 @@
       "samples": [
         {
           "tMs": 0,
+          "planTMs": 0,
           "powerW": 112,
           "heartRateBpm": null
         },
         {
           "tMs": 60000,
+          "planTMs": 60000,
           "powerW": 123,
           "heartRateBpm": 117
         },
         {
           "tMs": 120000,
+          "planTMs": 120000,
           "powerW": 122,
           "heartRateBpm": 118
         },
         {
           "tMs": 180000,
+          "planTMs": 180000,
           "powerW": 133,
           "heartRateBpm": 117
         },
         {
           "tMs": 240000,
+          "planTMs": 240000,
           "powerW": 133,
           "heartRateBpm": 119
         },
         {
           "tMs": 300000,
+          "planTMs": 300000,
           "powerW": 132,
           "heartRateBpm": 120
         },
         {
           "tMs": 360000,
+          "planTMs": 360000,
           "powerW": 143,
           "heartRateBpm": 119
         },
         {
           "tMs": 420000,
+          "planTMs": 420000,
           "powerW": 142,
           "heartRateBpm": 121
         },
         {
           "tMs": 480000,
+          "planTMs": 480000,
           "powerW": 142,
           "heartRateBpm": 123
         },
         {
           "tMs": 540000,
+          "planTMs": 540000,
           "powerW": 153,
           "heartRateBpm": 121
         },
         {
           "tMs": 600000,
+          "planTMs": 600000,
           "powerW": 203,
           "heartRateBpm": 123
         },
         {
           "tMs": 660000,
+          "planTMs": 660000,
           "powerW": 199,
           "heartRateBpm": 125
         },
         {
           "tMs": 720000,
+          "planTMs": 720000,
           "powerW": 206,
           "heartRateBpm": 123
         },
         {
           "tMs": 780000,
+          "planTMs": 780000,
           "powerW": 202,
           "heartRateBpm": 125
         },
         {
           "tMs": 840000,
+          "planTMs": 840000,
           "powerW": 209,
           "heartRateBpm": 127
         },
         {
           "tMs": 900000,
+          "planTMs": 900000,
           "powerW": 205,
           "heartRateBpm": 125
         },
         {
           "tMs": 960000,
+          "planTMs": 960000,
           "powerW": 201,
           "heartRateBpm": 127
         },
         {
           "tMs": 1020000,
+          "planTMs": 1020000,
           "powerW": 208,
           "heartRateBpm": 129
         },
         {
           "tMs": 1080000,
+          "planTMs": 1080000,
           "powerW": 204,
           "heartRateBpm": 127
         },
         {
           "tMs": 1140000,
+          "planTMs": 1140000,
           "powerW": 200,
           "heartRateBpm": 129
         },
         {
           "tMs": 1200000,
+          "planTMs": 1200000,
           "powerW": 139,
           "heartRateBpm": 131
         },
         {
           "tMs": 1260000,
+          "planTMs": 1260000,
           "powerW": 135,
           "heartRateBpm": 130
         },
         {
           "tMs": 1320000,
+          "planTMs": 1320000,
           "powerW": 199,
           "heartRateBpm": 131
         },
         {
           "tMs": 1380000,
+          "planTMs": 1380000,
           "powerW": 206,
           "heartRateBpm": 133
         },
         {
           "tMs": 1440000,
+          "planTMs": 1440000,
           "powerW": 202,
           "heartRateBpm": 132
         },
         {
           "tMs": 1500000,
+          "planTMs": 1500000,
           "powerW": 209,
           "heartRateBpm": 133
         },
         {
           "tMs": 1560000,
+          "planTMs": 1560000,
           "powerW": 205,
           "heartRateBpm": 135
         },
         {
           "tMs": 1620000,
+          "planTMs": 1620000,
           "powerW": 201,
           "heartRateBpm": 134
         },
         {
           "tMs": 1680000,
+          "planTMs": 1680000,
           "powerW": 208,
           "heartRateBpm": 135
         },
         {
           "tMs": 1740000,
+          "planTMs": 1740000,
           "powerW": 204,
           "heartRateBpm": 137
         },
         {
           "tMs": 1800000,
+          "planTMs": 1800000,
           "powerW": 200,
           "heartRateBpm": 136
         },
         {
           "tMs": 1860000,
+          "planTMs": 1860000,
           "powerW": 207,
           "heartRateBpm": 137
         },
         {
           "tMs": 1920000,
+          "planTMs": 1920000,
           "powerW": 135,
           "heartRateBpm": 139
         },
         {
           "tMs": 1980000,
+          "planTMs": 1980000,
           "powerW": 131,
           "heartRateBpm": 138
         },
         {
           "tMs": 2040000,
+          "planTMs": 2040000,
           "powerW": 206,
           "heartRateBpm": 140
         },
         {
           "tMs": 2100000,
+          "planTMs": 2100000,
           "powerW": 202,
           "heartRateBpm": 141
         },
         {
           "tMs": 2160000,
+          "planTMs": 2160000,
           "powerW": 209,
           "heartRateBpm": 140
         },
         {
           "tMs": 2220000,
+          "planTMs": 2220000,
           "powerW": 205,
           "heartRateBpm": 142
         }

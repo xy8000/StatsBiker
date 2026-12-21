@@ -316,6 +316,14 @@ struct RunningWorkout {
     /// Ride time the executing block began: 0 for block 0, the ride time of
     /// the manual `Next` otherwise (WKT-12).
     block_started_at_ms: i64,
+    /// The plan-clock offset table of the live graph (ISSUE-274):
+    /// `(start_ride_ms, offset_ms)` per block change, where
+    /// `offset = plan_start_of_new_block − block_started_at_ms`. A natural
+    /// boundary keeps the offset (plan start and ride time both advance by the
+    /// block's duration); a manual `Next` adds the skipped remainder. Every
+    /// graph sample carries `plan_t = ride_t + offset`, so a skip moves the
+    /// trace together with the playhead, zone band and overview cursor.
+    plan_offsets: Vec<(i64, i64)>,
     signal_tracker: SignalTracker,
     /// The target the executor last resolved for the block/ramp position. A
     /// steady block therefore writes once at its boundary and never inside it;
@@ -367,6 +375,16 @@ struct RunningWorkout {
     reconnect_attempts: Vec<ReconnectAttempt>,
 }
 
+/// The plan time at which `block_index` starts: the sum of the durations of
+/// every block before it (ISSUE-274's plan-clock table).
+fn plan_start_ms(plan: &Plan, block_index: usize) -> i64 {
+    plan.blocks
+        .iter()
+        .take(block_index.min(plan.len()))
+        .map(|block| i64::from(block.duration_s) * 1_000)
+        .sum()
+}
+
 impl RunningWorkout {
     /// Whether this ride is a free ride (WKT-26, BE-22): no plan, SIM with
     /// manual resistance. Read from the field, not from `plan.is_none()`: a
@@ -404,6 +422,20 @@ impl RunningWorkout {
     /// ended before the crash (BE-27 follow-up).
     fn plan_time_ms(&self, ride_time: Millis) -> i64 {
         self.execution_ended_at_ms.unwrap_or(ride_time.as_millis())
+    }
+
+    /// Append one plan-clock offset entry for the live graph at the block
+    /// change at `start_ride_ms` (ISSUE-274). Two entries for the same ride
+    /// instant collapse into the later one, so the table stays strictly
+    /// ordered by ride time.
+    fn record_plan_offset(&mut self, start_ride_ms: i64, offset_ms: i64) {
+        if let Some(last) = self.plan_offsets.last_mut() {
+            if last.0 == start_ride_ms {
+                last.1 = offset_ms;
+                return;
+            }
+        }
+        self.plan_offsets.push((start_ride_ms, offset_ms));
     }
 
     /// The momentary target of the executing block at `ride_time` (WKT-11):
@@ -469,9 +501,14 @@ impl RunningWorkout {
             now.as_millis(),
         );
         let crossed_boundary = cursor.crossed > 0;
+        let plan_start = plan_start_ms(plan, cursor.index);
         if crossed_boundary {
             self.block_index = cursor.index;
             self.block_started_at_ms = cursor.started_at_ms;
+            // ISSUE-274: the plan clock advances by the block's duration as
+            // the ride clock reaches its boundary — the offset is unchanged;
+            // after a manual skip the earlier offset carries over.
+            self.record_plan_offset(cursor.started_at_ms, plan_start - cursor.started_at_ms);
             // WKT-16, BE-26: a confirmed FTP edit applies from this boundary
             // on. The block that just ended kept its target; this block
             // resolves against the new base FTP with `n = n0 + d` carried over
@@ -781,7 +818,10 @@ impl RunningWorkout {
                 Some(plan) => overview(plan, self.scale.base(), self.scale.effective_ftp()),
                 None => Vec::new(),
             },
-            graph: crate::live::live_graph(samples),
+            graph: crate::live::live_graph(
+                samples,
+                (!free_ride).then_some(self.plan_offsets.as_slice()),
+            ),
             progress_permille,
             free_ride,
             // The manual SIM resistance is in force only while SIM governs the
@@ -2048,6 +2088,18 @@ impl SessionHost {
             .as_ref()
             .and_then(|plan| plan.repeat_count)
             .map(RepeatControl::new);
+        let block_index = execution.map_or(0, |execution| execution.block_index);
+        let block_started_at_ms = execution.map_or(0, |execution| execution.block_started_at_ms);
+        // ISSUE-274: the restored block position seeds the plan-clock table, so
+        // a resumed ride's playhead and its samples share one clock. A ride
+        // skipped before the crash restores with the skipped remainder already
+        // in the offset (the table itself is not persisted).
+        let plan_offsets = match (plan.as_ref(), header.free_ride) {
+            (Some(plan), false) => {
+                vec![(0, plan_start_ms(plan, block_index) - block_started_at_ms)]
+            }
+            _ => Vec::new(),
+        };
         self.running = Some(RunningWorkout {
             ride,
             plan,
@@ -2055,8 +2107,9 @@ impl SessionHost {
             execution_ended_at_ms: execution.and_then(|execution| execution.ended_at_ms),
             scale,
             pending_base_ftp: None,
-            block_index: execution.map_or(0, |execution| execution.block_index),
-            block_started_at_ms: execution.map_or(0, |execution| execution.block_started_at_ms),
+            block_index,
+            block_started_at_ms,
+            plan_offsets,
             signal_tracker: SignalTracker::new(),
             last_executed,
             last_written,
@@ -2307,6 +2360,7 @@ impl SessionHost {
                     pending_base_ftp: None,
                     block_index: 0,
                     block_started_at_ms,
+                    plan_offsets: Vec::new(),
                     signal_tracker: SignalTracker::new(),
                     last_executed: executed,
                     last_written: (writable && start_mode == ControlMode::Erg)
@@ -2426,6 +2480,7 @@ impl SessionHost {
             pending_base_ftp: None,
             block_index: 0,
             block_started_at_ms,
+            plan_offsets: Vec::new(),
             signal_tracker: SignalTracker::new(),
             last_executed: None,
             last_written: None,
@@ -2952,6 +3007,13 @@ impl SessionHost {
         else {
             return Err(AppError::NoNextBlock);
         };
+        // ISSUE-274: the skipped block's remainder moves every later sample
+        // onto the next block's plan time. Plan start of the destination block
+        // minus the ride time the skip happens at is the new offset.
+        let plan_start = running
+            .plan
+            .as_ref()
+            .map_or(0, |plan| plan_start_ms(plan, next_index));
         // WKT-16, BE-26: `Next` starts the next segment right now, so it is
         // the next segment boundary — a confirmed FTP edit waiting for one
         // applies here and the target resolves on the new base. The re-base is
@@ -2971,6 +3033,7 @@ impl SessionHost {
         // A manual skip starts the next interval at its beginning on the ride
         // clock and sounds no boundary beep for the interval left behind.
         running.block_started_at_ms = ride_time.as_millis();
+        running.record_plan_offset(ride_time.as_millis(), plan_start - ride_time.as_millis());
         running.signal_tracker.skip_block();
         running.last_executed = Some(target);
         if running.ride.mode() == ControlMode::Erg {

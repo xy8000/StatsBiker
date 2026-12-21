@@ -118,9 +118,9 @@ function freeRideDto(): SessionStateDto {
       // 2026-12-20): power and heart rate, no plan.
       graph: {
         samples: [
-          { tMs: 755_000, powerW: 214, heartRateBpm: 141 },
-          { tMs: 760_000, powerW: 218, heartRateBpm: 142 },
-          { tMs: 761_000, powerW: 221, heartRateBpm: 142 }
+          { tMs: 755_000, planTMs: null, powerW: 214, heartRateBpm: 141 },
+          { tMs: 760_000, planTMs: null, powerW: 218, heartRateBpm: 142 },
+          { tMs: 761_000, planTMs: null, powerW: 221, heartRateBpm: 142 }
         ]
       },
       progressPermille: 0,
@@ -2736,9 +2736,9 @@ describe("04 Workout screen — wide L03 Ride (UI-20)", () => {
     if (next.live !== null) {
       next.live.graph = {
         samples: [
-          { tMs: 2_240_000, powerW: 210, heartRateBpm: 140 },
-          { tMs: 2_250_000, powerW: 220, heartRateBpm: 142 },
-          { tMs: 2_251_000, powerW: 225, heartRateBpm: 143 }
+          { tMs: 2_240_000, planTMs: 2_240_000, powerW: 210, heartRateBpm: 140 },
+          { tMs: 2_250_000, planTMs: 2_250_000, powerW: 220, heartRateBpm: 142 },
+          { tMs: 2_251_000, planTMs: 2_251_000, powerW: 225, heartRateBpm: 143 }
         ]
       };
     }
@@ -2754,7 +2754,7 @@ describe("04 Workout screen — wide L03 Ride (UI-20)", () => {
     expect(JSON.stringify(wideGraph(screen).samples)).not.toContain("987");
     expect(JSON.stringify(wideGraph(screen).samples)).not.toContain("cadence");
     for (const sample of wideGraph(screen).samples) {
-      expect(Object.keys(sample).sort()).toEqual(["heartRateBpm", "powerW", "tMs"]);
+      expect(Object.keys(sample).sort()).toEqual(["heartRateBpm", "planTMs", "powerW", "tMs"]);
     }
   });
 

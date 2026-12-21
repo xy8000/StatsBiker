@@ -42,16 +42,19 @@
     "samples": [
       {
         "tMs": 0,
+        "planTMs": 0,
         "powerW": 168,
         "heartRateBpm": null
       },
       {
         "tMs": 60000,
+        "planTMs": 60000,
         "powerW": 176,
         "heartRateBpm": null
       },
       {
         "tMs": 120000,
+        "planTMs": 120000,
         "powerW": 181,
         "heartRateBpm": null
       }

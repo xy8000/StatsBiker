@@ -235,3 +235,107 @@ test("the last block disables Next (still visible) and leaves the ride alive", a
   await expect(page.locator("sb-screen-workout")).toBeVisible();
   await expect(page.locator("sb-app-shell .sb-app-shell__error")).toBeHidden();
 });
+
+test("the playhead carries the power and heart-rate markers and Next moves the line and both markers together (ISSUE-275, ISSUE-274)", async ({
+  page
+}) => {
+  // Stopped clock: the shell's 100 ms poll is stepped by hand, so the Next
+  // answer is not overwritten by the static fixture snapshot.
+  await page.clock.install();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/?route=workout&fixture=default");
+  const graph = page.locator("sb-ride-graph");
+  await expect(graph).toBeVisible();
+  await page.clock.runFor(200);
+  await expect(graph).toHaveAttribute("data-playhead", "75");
+
+  const markers = graph.locator(".u-over .sb-ride-graph__marker");
+  await expect(markers).toHaveCount(2);
+  const power = graph.locator('.sb-ride-graph__marker[data-marker="power"]');
+  const heart = graph.locator('.sb-ride-graph__marker[data-marker="hr"]');
+  await expect(power).toBeVisible();
+  await expect(heart).toBeVisible();
+  await expect(power).toHaveAttribute("data-stale", "false");
+  await expect(heart).toHaveAttribute("data-stale", "false");
+
+  interface MarkerGeometry {
+    plot: { x: number; y: number; w: number; h: number };
+    lineCx: number;
+    powerCx: number;
+    powerCy: number;
+    heartCx: number;
+    heartCy: number;
+    powerSize: { width: string; height: string; radius: string; pointer: string };
+    heartSize: { width: string; height: string; radius: string; pointer: string };
+    powerTop: string;
+    heartTop: string;
+  }
+  const measure = async (): Promise<MarkerGeometry> =>
+    graph.evaluate((element) => {
+      const rect = (node: Element | null): { x: number; y: number; w: number; h: number } => {
+        if (node === null) throw new Error("missing graph node");
+        const r = node.getBoundingClientRect();
+        return { x: r.x, y: r.y, w: r.width, h: r.height };
+      };
+      const centre = (node: Element | null): { cx: number; cy: number } => {
+        const r = rect(node);
+        return { cx: r.x + r.w / 2, cy: r.y + r.h / 2 };
+      };
+      const style = (node: Element | null): { width: string; height: string; radius: string; pointer: string } => {
+        if (node === null) throw new Error("missing marker");
+        const s = getComputedStyle(node);
+        return { width: s.width, height: s.height, radius: s.borderRadius, pointer: s.pointerEvents };
+      };
+      const powerNode = element.querySelector('.sb-ride-graph__marker[data-marker="power"]');
+      const heartNode = element.querySelector('.sb-ride-graph__marker[data-marker="hr"]');
+      const powerCentre = centre(powerNode);
+      const heartCentre = centre(heartNode);
+      return {
+        plot: rect(element.querySelector(".u-over")),
+        lineCx: centre(element.querySelector(".sb-ride-graph__playhead")).cx,
+        powerCx: powerCentre.cx,
+        powerCy: powerCentre.cy,
+        heartCx: heartCentre.cx,
+        heartCy: heartCentre.cy,
+        powerSize: style(powerNode),
+        heartSize: style(heartNode),
+        powerTop: (powerNode as HTMLElement).style.top,
+        heartTop: (heartNode as HTMLElement).style.top
+      };
+    });
+
+  const before = await measure();
+  // 8 px circles off the pointer path, centred on the playhead line.
+  expect(before.powerSize).toMatchObject({ width: "8px", height: "8px", pointer: "none" });
+  expect(before.heartSize).toMatchObject({ width: "8px", height: "8px", pointer: "none" });
+  expect(parseFloat(before.powerSize.radius)).toBe(999);
+  expect(parseFloat(before.heartSize.radius)).toBe(999);
+  expect(Math.abs(before.powerCx - before.lineCx)).toBeLessThanOrEqual(1.5);
+  expect(Math.abs(before.heartCx - before.lineCx)).toBeLessThanOrEqual(1.5);
+  // Both marker centres sit inside the plot rectangle.
+  for (const [cx, cy] of [
+    [before.powerCx, before.powerCy],
+    [before.heartCx, before.heartCy]
+  ] as const) {
+    expect(cx).toBeGreaterThanOrEqual(before.plot.x - 0.5);
+    expect(cx).toBeLessThanOrEqual(before.plot.x + before.plot.w + 0.5);
+    expect(cy).toBeGreaterThanOrEqual(before.plot.y - 0.5);
+    expect(cy).toBeLessThanOrEqual(before.plot.y + before.plot.h + 0.5);
+  }
+  // Fixture values on the resolved axes: 218 W on [0, 400] → 45.5 % from the
+  // top; 142 bpm at the observed maximum of [117, 142] → the top edge (0 %).
+  expect(before.powerTop).toBe("45.5%");
+  expect(before.heartTop).toBe("0%");
+
+  // Next at block 5 of 7: the playhead jumps to the start of block 6 (44:00
+  // of 50:00 = 88 %) and both markers ride along on the same line.
+  await page.locator(".sb-screen-workout .sb-bottom-bar-two-action__slot-secondary").click();
+  await expect(graph).toHaveAttribute("data-playhead", "88");
+  const after = await measure();
+  expect(after.lineCx).toBeGreaterThan(before.lineCx + 5);
+  expect(Math.abs(after.powerCx - after.lineCx)).toBeLessThanOrEqual(1.5);
+  expect(Math.abs(after.heartCx - after.lineCx)).toBeLessThanOrEqual(1.5);
+  expect(after.powerCy).toBeCloseTo(before.powerCy, 0);
+  expect(after.heartCy).toBeCloseTo(before.heartCy, 0);
+  expect(after.powerTop).toBe("45.5%");
+});

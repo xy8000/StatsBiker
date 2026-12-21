@@ -137,6 +137,43 @@
   pointer-events: none;
 }
 
+/* The playhead's value markers (ISSUE-275, style-guide §21): two 8 px round
+ * dots on the playhead line — current power on the left axis, current heart
+ * rate on the right axis — filled in their series token with a 2 px surface
+ * ring that separates them from the trace underneath (the chart panel sits on
+ * color.bg.surface). While a source is stale its dot is hollow: surface fill,
+ * 2 px ring in the series colour. The 2 px ring and ring width are geometry
+ * (FocusRing precedent); every colour, radius and size resolves from tokens.
+ * No animation: the dots move with their poll like the line (§11 rule 5). */
+.sb-ride-graph__marker {
+  position: absolute;
+  box-sizing: border-box;
+  inline-size: var(--space-2);
+  block-size: var(--space-2);
+  border: 2px solid var(--color-bg-surface);
+  border-radius: var(--radius-full);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.sb-ride-graph__marker[data-marker="power"] {
+  background-color: var(--series-power);
+}
+
+.sb-ride-graph__marker[data-marker="hr"] {
+  background-color: var(--series-hr);
+}
+
+.sb-ride-graph__marker[data-stale="true"][data-marker="power"] {
+  background-color: var(--color-bg-surface);
+  border-color: var(--series-power);
+}
+
+.sb-ride-graph__marker[data-stale="true"][data-marker="hr"] {
+  background-color: var(--color-bg-surface);
+  border-color: var(--series-hr);
+}
+
 /* L11 Ride details graph (UI-27): the chart is 1152 x 520 on the frame, so
  * the detail variant's plot box is 520 high (DETAIL_GRAPH_HEIGHT). */
 .sb-ride-graph[data-variant="detail"] .sb-ride-graph__plot {

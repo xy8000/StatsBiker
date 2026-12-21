@@ -30,6 +30,7 @@ import {
   liveGraphScene,
   liveGraphWindowOptions,
   liveTimeAxisSplits,
+  markerPercent,
   playheadPercent,
   planRuns,
   planSegments,
@@ -59,6 +60,7 @@ function fixturePlan() {
 function samples(times: number[]): LiveSampleDto[] {
   return times.map((second) => ({
     tMs: second * 1000,
+    planTMs: second * 1000,
     powerW: 200 + (second % 5),
     heartRateBpm: 140 + (second % 3)
   }));
@@ -243,7 +245,10 @@ describe("liveGraphScene — the two axes (LIVE-02, LIVE-03, LIVE-10)", () => {
     const scene = liveGraphScene(input(), RIDE_GRAPH_FALLBACK_WIDTH);
     const scales = scene.options.scales ?? {};
     expect(Object.keys(scales).sort()).toEqual(["hr", "power", "x"]);
-    expect(scales.power?.range).toEqual([0, null]);
+    // ISSUE-275: the power axis is explicit now — [0, max(1.25 × peak, 400)]
+    // rounded to 50 — so the playhead marker can place itself on it.
+    expect(scales.power?.range).toEqual([0, 400]);
+    expect(scene.axisRanges).toEqual({ power: [0, 400], hr: [140, 142] });
 
     const axes = scene.options.axes ?? [];
     expect(axes.map((axis) => axis.scale)).toEqual(["x", "power", "hr"]);
@@ -261,9 +266,9 @@ describe("liveGraphScene — the two axes (LIVE-02, LIVE-03, LIVE-10)", () => {
     const scene = liveGraphScene(input(), RIDE_GRAPH_FALLBACK_WIDTH);
     const series = scene.options.series ?? [];
     const runs = planRuns(fixturePlan());
-    // x + one fill column per run + actual power + heart rate (no target line)
-    expect(series).toHaveLength(1 + runs.length + 2);
-    expect(scene.data).toHaveLength(1 + runs.length + 2);
+    // x + one fill column per run + power + heart rate + stale power + stale hr
+    expect(series).toHaveLength(1 + runs.length + 4);
+    expect(scene.data).toHaveLength(1 + runs.length + 4);
 
     const fills = series.slice(1, 1 + runs.length);
     expect(fills.map((entry) => entry.label)).toEqual(["Z2", "Z3", "Z2", "Z3", "Z2", "Z3", "Z1"]);
@@ -274,14 +279,30 @@ describe("liveGraphScene — the two axes (LIVE-02, LIVE-03, LIVE-10)", () => {
     }
 
     // The white dashed target line with dots is gone (operator report 2026-12-19).
-    expect(series.some((entry) => entry.dash !== undefined)).toBe(false);
     expect(series.map((entry) => entry.label)).not.toContain("Target power");
 
     const power = series[1 + runs.length];
     const heartRate = series[2 + runs.length];
     expect(power?.scale).toBe("power");
     expect(power?.fill).toBeUndefined();
+    expect(power?.dash).toBeUndefined();
     expect(heartRate?.scale).toBe("hr");
+    expect(heartRate?.dash).toBeUndefined();
+
+    // ISSUE-274: the stale continuation series are the last two: same colour
+    // and width as their trace, dashed 4-4, and never a spanGaps bridge.
+    const powerStale = series[3 + runs.length];
+    const hrStale = series[4 + runs.length];
+    expect(powerStale?.scale).toBe("power");
+    expect(powerStale?.width).toBe(2);
+    expect(powerStale?.dash).toEqual([4, 4]);
+    expect(powerStale?.stroke).toBe(power?.stroke);
+    expect(hrStale?.scale).toBe("hr");
+    expect(hrStale?.width).toBe(1.5);
+    expect(hrStale?.dash).toEqual([4, 4]);
+    expect(hrStale?.stroke).toBe(heartRate?.stroke);
+    expect(series.some((entry) => entry.spanGaps !== undefined)).toBe(false);
+    expect((scene.options as unknown as Record<string, unknown>).spanGaps).toBeUndefined();
   });
 
   it("breaks the plan fill exactly at a zone boundary and nowhere else", () => {
@@ -306,14 +327,24 @@ describe("liveGraphScene — the two axes (LIVE-02, LIVE-03, LIVE-10)", () => {
     expect(run1[index601]).toBe(203);
     expect(run1[index0]).toBeNull();
 
-    // Actual power is drawn only where a sample exists (no interpolation);
-    // the old plan-target column is gone with the dashed line.
+    // Actual power: 2:20:00 alone (the 40 s gap before 2:24:00 exceeds the
+    // 10 s hold), then the fresh run 2:24:00–2:25:00; no sample, no value.
     const actual = columns[runs.length] ?? [];
     const index2250 = xs.indexOf(2250);
     expect(actual[index2250]).toBe(200);
+    expect(actual[xs.indexOf(2200)]).toBe(200);
+    expect(actual[xs.indexOf(2240)]).toBe(200);
     expect(actual.filter((value) => value !== null)).toHaveLength(4);
     expect(actual.length).toBeGreaterThan(4);
-    expect(columns).toHaveLength(runs.length + 2);
+    expect(columns).toHaveLength(runs.length + 4);
+    // The 2:20:00 sample's stale hold runs dashed to 2:30:00 (the 10 s cap);
+    // the 2:24:00–2:25:00 run's 5 s gaps are dashed connectors at 200 W.
+    const stale = columns[runs.length + 2] ?? [];
+    expect(stale[xs.indexOf(2100)] ?? null).toBeNull();
+    expect(stale[xs.indexOf(2200)]).toBe(200);
+    expect(stale[xs.indexOf(2210)]).toBe(200);
+    expect(stale[xs.indexOf(2240)]).toBe(200);
+    expect(stale.filter((value) => value !== null)).toHaveLength(5);
   });
 
   it("switches the visible x-range with the coming 10-minute window (30 s back) and the whole-ride mode", () => {
@@ -452,16 +483,16 @@ describe("liveGraphScene — the two axes (LIVE-02, LIVE-03, LIVE-10)", () => {
 
 describe("detailGraphScene — the finished ride's graph (UI-27, UI-21)", () => {
   const ride: LiveSampleDto[] = [
-    { tMs: 0, powerW: 142, heartRateBpm: 121 },
-    { tMs: 600_000, powerW: 204, heartRateBpm: 146 },
-    { tMs: 1_500_000, powerW: 207, heartRateBpm: 151 },
-    { tMs: 3_000_000, powerW: 108, heartRateBpm: 133 }
+    { tMs: 0, planTMs: null, powerW: 142, heartRateBpm: 121 },
+    { tMs: 600_000, planTMs: null, powerW: 204, heartRateBpm: 146 },
+    { tMs: 1_500_000, planTMs: null, powerW: 207, heartRateBpm: 151 },
+    { tMs: 3_000_000, planTMs: null, powerW: 108, heartRateBpm: 133 }
   ];
 
   it("spans the whole ride from 0:00 to the recorded duration, never shorter than a second", () => {
     expect(summaryGraphRange(ride, 3_000_000)).toEqual({ minS: 0, maxS: 3000 });
     // A point past the duration widens the span; absent values stay safe.
-    expect(summaryGraphRange([{ tMs: 4_200_000, powerW: 1, heartRateBpm: null }], 3_000_000)).toEqual({
+    expect(summaryGraphRange([{ tMs: 4_200_000, planTMs: null, powerW: 1, heartRateBpm: null }], 3_000_000)).toEqual({
       minS: 0,
       maxS: 4200
     });
@@ -555,9 +586,9 @@ describe("detailGraphScene — the finished ride's graph (UI-27, UI-21)", () => 
     // Points with a non-finite or negative time are dropped; only time, power
     // and heart rate enter the graph's columns.
     const dirty: LiveSampleDto[] = [
-      { tMs: Number.NaN, powerW: 1, heartRateBpm: null },
-      { tMs: -5, powerW: 1, heartRateBpm: null },
-      { tMs: 1_000, powerW: 150, heartRateBpm: 130 }
+      { tMs: Number.NaN, planTMs: null, powerW: 1, heartRateBpm: null },
+      { tMs: -5, planTMs: null, powerW: 1, heartRateBpm: null },
+      { tMs: 1_000, planTMs: null, powerW: 150, heartRateBpm: 130 }
     ];
     const clean = detailGraphScene({ samples: dirty, totalMs: 60_000 }, RIDE_GRAPH_FALLBACK_WIDTH);
     expect(clean.data[0]).toEqual([1]);
@@ -836,12 +867,15 @@ describe("<sb-ride-graph> on a free ride (WKT-26, operator decision 2026-12-20)"
     expect(graph.querySelector(".sb-ride-graph__band")).not.toBeNull();
     expect(graph.querySelector(".sb-ride-graph__rail")).not.toBeNull();
 
-    // The scene: the rolling window [161, 761], power + heart rate only.
+    // The scene: the rolling window [161, 761], power + heart rate only —
+    // plus their two dashed stale series (ISSUE-274).
     expect(plots).toHaveLength(1);
     const scene = plots[0];
-    expect(scene?.options.series?.length).toBe(3);
+    expect(scene?.options.series?.length).toBe(5);
     expect(scene?.options.series?.[1]?.label).toBe("Power (W)");
     expect(scene?.options.series?.[2]?.label).toBe("Heart rate (bpm)");
+    expect(scene?.options.series?.[3]?.dash).toEqual([4, 4]);
+    expect(scene?.options.series?.[4]?.dash).toEqual([4, 4]);
     const range = scene?.options.scales?.x?.range as (() => [number, number]) | [number, number];
     const resolved = typeof range === "function" ? range() : range;
     expect(resolved).toEqual([161, 761]);
@@ -900,7 +934,7 @@ describe("<sb-ride-graph> on a free ride (WKT-26, operator decision 2026-12-20)"
     const graph = createGraph({ plan: fixturePlan() });
     await flush();
     // A free ride never draws a plan fill, even if a plan is passed.
-    expect(plots[0]?.options.series?.length).toBe(3);
+    expect(plots[0]?.options.series?.length).toBe(5);
     const first = plots[0];
 
     graph.samples = samples([600, 700, 755, 760, 761]);
@@ -945,9 +979,9 @@ describe("<sb-ride-graph> detail variant (UI-27, UI-21)", () => {
     graph.applyProps({
       variant: "detail",
       samples: [
-        { tMs: 0, powerW: 142, heartRateBpm: 121 },
-        { tMs: 1_500_000, powerW: 207, heartRateBpm: 151 },
-        { tMs: 3_000_000, powerW: 108, heartRateBpm: 133 }
+        { tMs: 0, planTMs: null, powerW: 142, heartRateBpm: 121 },
+        { tMs: 1_500_000, planTMs: null, powerW: 207, heartRateBpm: 151 },
+        { tMs: 3_000_000, planTMs: null, powerW: 108, heartRateBpm: 133 }
       ],
       totalMs: 3_000_000,
       ...props
@@ -986,8 +1020,8 @@ describe("<sb-ride-graph> detail variant (UI-27, UI-21)", () => {
 
     // Same series structure (power + heart rate): setData on the same plot.
     graph.samples = [
-      { tMs: 0, powerW: 100, heartRateBpm: 120 },
-      { tMs: 3_000_000, powerW: 200, heartRateBpm: 150 }
+      { tMs: 0, planTMs: null, powerW: 100, heartRateBpm: 120 },
+      { tMs: 3_000_000, planTMs: null, powerW: 200, heartRateBpm: 150 }
     ];
     await flush();
     expect(plots).toHaveLength(1);
@@ -998,8 +1032,8 @@ describe("<sb-ride-graph> detail variant (UI-27, UI-21)", () => {
     // The HR series drops out: the options change, so the plot is rebuilt with
     // the power trace alone (two series columns).
     graph.samples = [
-      { tMs: 0, powerW: 100, heartRateBpm: null },
-      { tMs: 3_000_000, powerW: 200, heartRateBpm: null }
+      { tMs: 0, planTMs: null, powerW: 100, heartRateBpm: null },
+      { tMs: 3_000_000, planTMs: null, powerW: 200, heartRateBpm: null }
     ];
     await flush();
     expect(plots).toHaveLength(2);
@@ -1093,7 +1127,7 @@ describe("helper guards and element props", () => {
 
   it("ignores a sample with an unusable time", () => {
     const dirty: LiveSampleDto[] = [
-      { tMs: Number.NaN, powerW: 200, heartRateBpm: 140 },
+      { tMs: Number.NaN, planTMs: null, powerW: 200, heartRateBpm: 140 },
       ...samples([2240, 2250])
     ];
     const scene = liveGraphScene(input({ samples: dirty }), RIDE_GRAPH_FALLBACK_WIDTH);
@@ -1227,5 +1261,155 @@ describe("helper guards and element props", () => {
     expect(
       samePlotData(columns, [[0, 1, 3], [10, 20, null], [140, 141, 142]] as unknown as PlotData)
     ).toBe(false);
+  });
+});
+
+describe("markerPercent — the playhead value markers (ISSUE-275)", () => {
+  it("places a value on its axis in percent, clamps outside and rejects unusable inputs", () => {
+    expect(markerPercent(200, [0, 400])).toBe(50);
+    expect(markerPercent(0, [0, 400])).toBe(100);
+    expect(markerPercent(400, [0, 400])).toBe(0);
+    expect(markerPercent(500, [0, 400])).toBe(0);
+    expect(markerPercent(-10, [0, 400])).toBe(100);
+    expect(markerPercent(null, [0, 400])).toBeNull();
+    expect(markerPercent(Number.NaN, [0, 400])).toBeNull();
+    expect(markerPercent(200, [0, null])).toBeNull();
+    expect(markerPercent(120, [140, 140])).toBeNull();
+    expect(markerPercent(120, null)).toBeNull();
+  });
+});
+
+describe("<sb-ride-graph> playhead markers (ISSUE-275)", () => {
+  function createGraph(props: Record<string, unknown> = {}): RideGraph {
+    const graph = document.createElement("sb-ride-graph") as RideGraph;
+    graph.applyProps({
+      mode: "whole",
+      samples: input().samples,
+      plan: fixturePlan(),
+      elapsedMs: 2_250_000,
+      totalMs: 3_000_000,
+      ...props
+    });
+    document.body.appendChild(graph);
+    return graph;
+  }
+
+  it("places two round markers on the playhead line from the scene's axes and moves them with the poll", async () => {
+    const graph = createGraph({ powerW: 200, heartRateBpm: 141 });
+    await flush();
+    const marker = (kind: string): HTMLElement | null =>
+      graph.querySelector<HTMLElement>(`.u-over .sb-ride-graph__marker[data-marker="${kind}"]`);
+
+    const all = [...graph.querySelectorAll<HTMLElement>(".u-over .sb-ride-graph__marker")];
+    expect(all.map((node) => node.getAttribute("data-marker"))).toEqual(["power", "hr"]);
+    expect(marker("power")?.getAttribute("aria-hidden")).toBe("true");
+    // Same x as the line (75 % on the 50:00 whole ride), y from the axis:
+    // 200 W on [0, 400] → 50 %, 141 bpm on [140, 142] → 50 %.
+    expect(marker("power")?.style.getPropertyValue("left")).toBe("75%");
+    expect(marker("power")?.style.getPropertyValue("top")).toBe("50%");
+    expect(marker("power")?.getAttribute("data-stale")).toBe("false");
+    expect(marker("hr")?.style.getPropertyValue("left")).toBe("75%");
+    expect(marker("hr")?.style.getPropertyValue("top")).toBe("50%");
+
+    // A new value moves the dot on its axis; elapsedMs moves both along the line.
+    graph.powerW = 400;
+    graph.heartRateBpm = 142;
+    graph.elapsedMs = 2_400_000;
+    await flush();
+    expect(marker("power")).toBe(all[0]);
+    expect(marker("power")?.style.getPropertyValue("top")).toBe("0%");
+    expect(marker("power")?.style.getPropertyValue("left")).toBe("80%");
+    expect(marker("hr")?.style.getPropertyValue("top")).toBe("0%");
+    expect(marker("hr")?.style.getPropertyValue("left")).toBe("80%");
+
+    // A stale source draws a hollow dot; its value stays where it is.
+    graph.powerStale = true;
+    await flush();
+    expect(marker("power")?.getAttribute("data-stale")).toBe("true");
+    expect(marker("hr")?.getAttribute("data-stale")).toBe("false");
+    expect(graph.powerStale).toBe(true);
+    expect(graph.heartRateStale).toBe(false);
+
+    // A missing value hides its marker only.
+    graph.powerW = null;
+    await flush();
+    expect(marker("power")).toBeNull();
+    expect(marker("hr")).not.toBeNull();
+    expect(marker("hr")?.style.getPropertyValue("left")).toBe("80%");
+
+    // String numbers are accepted; an unusable one clears the value.
+    graph.powerW = "300";
+    await flush();
+    expect(marker("power")?.style.getPropertyValue("top")).toBe("25%");
+    graph.powerW = "abc";
+    await flush();
+    expect(graph.powerW).toBeNull();
+    expect(marker("power")).toBeNull();
+    // Setting the same value again is a no-op; empty string clears.
+    graph.heartRateBpm = 142;
+    graph.heartRateBpm = "";
+    await flush();
+    expect(graph.heartRateBpm).toBeNull();
+    expect(marker("hr")).toBeNull();
+
+    // Out of the visible range: no line, no markers, no data-playhead.
+    const outside = createGraph({ elapsedMs: -5_000, powerW: 200, heartRateBpm: 141 });
+    await flush();
+    expect(outside.querySelector(".sb-ride-graph__playhead")).toBeNull();
+    expect(outside.querySelectorAll(".sb-ride-graph__marker")).toHaveLength(0);
+    expect(outside.hasAttribute("data-playhead")).toBe(false);
+  });
+
+  it("draws no marker on the detail face and tolerates a stale flag without a value", async () => {
+    const detail = document.createElement("sb-ride-graph") as RideGraph;
+    detail.applyProps({
+      variant: "detail",
+      samples: samples([0, 60]),
+      totalMs: 60_000,
+      elapsedMs: 30_000,
+      powerW: 200,
+      heartRateBpm: 141
+    });
+    document.body.appendChild(detail);
+    await flush();
+    expect(detail.querySelectorAll(".sb-ride-graph__marker")).toHaveLength(0);
+
+    // Stale true with no value: still no marker, and the flag is remembered.
+    const graph = createGraph({ powerStale: true, heartRateStale: true });
+    await flush();
+    expect(graph.querySelectorAll(".sb-ride-graph__marker")).toHaveLength(0);
+    expect(graph.powerW).toBeNull();
+    expect(graph.powerStale).toBe(true);
+    expect(graph.heartRateStale).toBe(true);
+  });
+
+  it("keeps the markers' DOM untouched across an unchanged poll", async () => {
+    const props = { powerW: 200, heartRateBpm: 141, powerStale: false, heartRateStale: false };
+    const graph = createGraph(props);
+    await flush();
+    const power = graph.querySelector<HTMLElement>('.sb-ride-graph__marker[data-marker="power"]');
+    expect(power).not.toBeNull();
+    const mutations: MutationRecord[] = [];
+    const observer = new MutationObserver((records) => mutations.push(...records));
+    observer.observe(graph, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      characterData: true
+    });
+    graph.applyProps({
+      mode: "whole",
+      samples: input().samples,
+      plan: fixturePlan(),
+      elapsedMs: 2_250_000,
+      totalMs: 3_000_000,
+      ...props
+    });
+    await flush();
+    observer.disconnect();
+    expect(mutations).toHaveLength(0);
+    expect(
+      graph.querySelector<HTMLElement>('.sb-ride-graph__marker[data-marker="power"]')
+    ).toBe(power);
   });
 });

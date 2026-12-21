@@ -1,5 +1,6 @@
 {
   "tMs": 120000,
+  "planTMs": 120000,
   "powerW": 203,
   "heartRateBpm": 141
 }
