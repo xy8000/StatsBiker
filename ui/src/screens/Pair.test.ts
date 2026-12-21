@@ -1186,6 +1186,26 @@ describe("pair screen wide composition and module", () => {
     expect(screen.firstElementChild?.classList.contains("sb-screen-pair__body")).toBe(true);
   });
 
+  it("re-runs scan_devices when the wide Scan again control is clicked", async () => {
+    const { screen, calls } = await mountReady(() => undefined, { wide: true });
+    expect(calls.filter((call) => call.command === "scan_devices")).toHaveLength(1);
+    const wideScan = screen.querySelector<HTMLElement>(".sb-screen-pair__wide-scan");
+    expect(wideScan).not.toBeNull();
+    expect(wideScan?.textContent).toBe(t("screens.pair.scanAgain"));
+
+    // ISSUE-237 (L2): the wide `Scan again` is a real control, not just a
+    // label — the click sends the same 12 s scan_devices as the compact
+    // footer primary and renders the returned list.
+    click(wideScan);
+    await flush();
+
+    const scans = calls.filter((call) => call.command === "scan_devices");
+    expect(scans).toHaveLength(2);
+    expect(scans[1]?.args).toEqual({ timeoutMs: PAIR_SCAN_TIMEOUT_MS });
+    expect(screen.phase).toBe("nearby");
+    expect(screen.querySelectorAll(".sb-screen-pair__device")).toHaveLength(5);
+  });
+
   it("switches between the compact and wide compositions, also with the sheet open", async () => {
     const { screen } = await mountReady(() => undefined);
     expect(screen.querySelector("sb-screen-header-phone")).not.toBeNull();

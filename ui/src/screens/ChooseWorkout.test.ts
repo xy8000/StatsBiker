@@ -457,6 +457,39 @@ describe("choose screen detail", () => {
     ).toBe(`×4`);
   });
 
+  it("decrements through set_repeats and re-renders the returned plan from the minus control", async () => {
+    const sentinelDuration = 2220;
+    const calls = installTransport({
+      choose: () => Promise.resolve(preRideFor(3)),
+      repeats: (count) => Promise.resolve(preRideFor(count, sentinelDuration))
+    });
+    const screen = await renderDto(libraryFixture());
+    click(rowOf(screen, "starter-sweet-spot-3x10").querySelector("sb-list-tile"));
+    await flush();
+    expect(derivedDuration(screen)).toBe(formatDuration(3000 * 1000));
+    expect(control(screen, "minus").disabled).toBe(false);
+
+    // ISSUE-237 (L5): the minus control sends the decremented count and the
+    // screen renders the returned PreRideDto — duration, work and profile.
+    click(control(screen, "minus"));
+    await flush();
+
+    expect(calls.filter((call) => call.command === "set_repeats")).toEqual([
+      { command: "set_repeats", args: { count: 2 } }
+    ]);
+    expect(derivedDuration(screen)).toBe(formatDuration(sentinelDuration * 1000));
+    expect(estimateValue(screen, "duration")).toBe(formatDuration(sentinelDuration * 1000));
+    expect(estimateValue(screen, "work")).toBe(formatKj(400 + 2 * 40));
+    expect(
+      screen.querySelectorAll(".sb-screen-choose-workout__detail .sb-workout-profile__block")
+    ).toHaveLength(5);
+    expect(
+      screen.querySelector(".sb-screen-choose-workout__detail .sb-workout-profile__repeat-count")
+        ?.textContent
+    ).toBe(`×2`);
+    expect(control(screen, "minus").disabled).toBe(false);
+  });
+
   it("disables − at the minimum and + at the maximum with no error text (WKT-08)", async () => {
     installTransport({ choose: () => Promise.resolve(preRideFor(1)) });
     const screen = await renderDto(libraryFixture());

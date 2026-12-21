@@ -72,6 +72,26 @@ test("the wide ride screen Export opens the shared flow dialog with the FIT choi
   await expect(page.locator(".sb-screen-summary__export")).toBeVisible();
 });
 
+test("the export dialog Close ✕ closes the flow and returns to the ride screen", async ({
+  page
+}) => {
+  await openDetail(page);
+
+  await page.locator(".sb-screen-summary__export").click();
+  const flow = page.locator("sb-export-flow");
+  await expect(flow).toBeVisible();
+  await expect(flow).toHaveAttribute("data-state", "choice");
+  const close = flow.locator(".sb-export-flow__close");
+  await expect(close).toHaveAttribute("aria-label", "Close");
+
+  // ISSUE-237 (L1): the header ✕ is a real closing control — the flow leaves
+  // the DOM and the ride screen stays, exactly like Cancel.
+  await close.click();
+  await expect(flow).toHaveCount(0);
+  await expect(page.locator("sb-laptop-shell sb-screen-summary")).toBeVisible();
+  await expect(page.locator(".sb-screen-summary__export")).toBeVisible();
+});
+
 test("Export FIT writes the file and Done closes the written state", async ({ page }) => {
   await openDetail(page);
 
