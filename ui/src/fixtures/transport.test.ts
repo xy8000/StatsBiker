@@ -51,6 +51,7 @@ describe("fixture transport", () => {
       "pair-no-ble",
       "pair-scanning",
       "pair-connect-failed",
+      "pair-waiting",
       "devices-empty",
       "devices-fault",
       "devices-stale",
@@ -70,6 +71,7 @@ describe("fixture transport", () => {
     expect(isFixtureSetName("pair-no-ble")).toBe(true);
     expect(isFixtureSetName("pair-scanning")).toBe(true);
     expect(isFixtureSetName("pair-connect-failed")).toBe(true);
+    expect(isFixtureSetName("pair-waiting")).toBe(true);
     expect(isFixtureSetName("devices-empty")).toBe(true);
     expect(isFixtureSetName("devices-fault")).toBe(true);
     expect(isFixtureSetName("devices-stale")).toBe(true);

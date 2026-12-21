@@ -710,3 +710,149 @@ fn device_and_start_commands_end_an_open_scan_window_first() {
         shell.start_free_ride().expect("starts");
     });
 }
+
+/// A trainer double whose `connect` blocks on two barriers (ISSUE-272): the
+/// pairing thread enters `connect` (`started`) and stays there until the test
+/// releases it (`release`), so the shell lock is held for the whole connect
+/// exactly as the BLE radio does while the link handshake waits.
+struct BlockingConnect {
+    inner: FakeTrainer,
+    started: Arc<Barrier>,
+    release: Arc<Barrier>,
+}
+
+impl BlockingConnect {
+    fn new(inner: FakeTrainer) -> Self {
+        Self {
+            inner,
+            started: Arc::new(Barrier::new(2)),
+            release: Arc::new(Barrier::new(2)),
+        }
+    }
+}
+
+impl TrainerPort for BlockingConnect {
+    fn scan(&mut self, timeout: Duration) -> Result<Vec<DiscoveredTrainer>, PortError> {
+        self.inner.scan(timeout)
+    }
+
+    fn scan_cancellable(
+        &mut self,
+        timeout: Duration,
+        cancel: ScanCancel,
+    ) -> Result<Vec<DiscoveredTrainer>, PortError> {
+        self.inner.scan_cancellable(timeout, cancel)
+    }
+
+    fn scan_handle(&self) -> Option<Arc<dyn ScanHandle>> {
+        self.inner.scan_handle()
+    }
+
+    fn connect(&mut self, id: &DeviceId) -> Result<Capabilities, PortError> {
+        self.started.wait();
+        self.release.wait();
+        self.inner.connect(id)
+    }
+
+    fn request_control(&mut self) -> Result<(), PortError> {
+        self.inner.request_control()
+    }
+
+    fn set_target(&mut self, target: Watt) -> Result<Ack, PortError> {
+        self.inner.set_target(target)
+    }
+
+    fn release(&mut self) -> Result<(), PortError> {
+        self.inner.release()
+    }
+
+    fn set_resistance(&mut self, percent: ResistancePercent) -> Result<Ack, PortError> {
+        self.inner.set_resistance(percent)
+    }
+
+    fn state(&self) -> DeviceState {
+        self.inner.state()
+    }
+
+    fn poll_sample(&mut self, wait: Duration) -> Result<Option<SampleTick>, PortError> {
+        self.inner.poll_sample(wait)
+    }
+
+    fn disconnect(&mut self) -> Result<(), PortError> {
+        self.inner.disconnect()
+    }
+
+    fn linked_devices(&mut self) -> Vec<DeviceId> {
+        self.inner.linked_devices()
+    }
+}
+
+/// ISSUE-272 — `pair_device` runs off the main thread (`async` +
+/// `spawn_blocking` in `commands.rs`), and the shell lock is still held for
+/// the whole connect (the known follow-up): `session_state` (the lock-free
+/// published copy the 1 Hz poll reads) answers at once while the connect is
+/// blocked, `pair_device` itself has not returned yet, and `devices_state` —
+/// which takes the shell lock — waits until the connect answers.
+#[test]
+fn pair_device_runs_while_session_state_answers_and_devices_state_waits_for_the_lock() {
+    let double = BlockingConnect::new(FakeTrainer::new(controllable()));
+    let started = Arc::clone(&double.started);
+    let release = Arc::clone(&double.release);
+    let (_dir, shell, _clock) = world("pairing-async", double);
+
+    let pairing = {
+        let shell = shell.clone();
+        std::thread::spawn(move || shell.pair_device("fake-kickr"))
+    };
+    // The connect is entered and blocked: the shell lock is held.
+    started.wait();
+
+    let asked = Instant::now();
+    let session = shell.session_state();
+    let elapsed = asked.elapsed();
+    assert!(
+        elapsed < Duration::from_millis(200),
+        "session_state answered in {elapsed:?} while the connect was blocked"
+    );
+    assert!(session.elapsed_ms >= 0);
+    assert!(
+        !pairing.is_finished(),
+        "pair_device must still be waiting on the blocked connect"
+    );
+
+    // The known limitation (follow-up): a command that takes the shell lock
+    // waits for the connect to answer — `devices_state` is such a read.
+    let reader = {
+        let shell = shell.clone();
+        std::thread::spawn(move || {
+            let asked = Instant::now();
+            let dto = shell.devices_state();
+            (dto.devices.len(), asked.elapsed())
+        })
+    };
+    std::thread::sleep(Duration::from_millis(60));
+    assert!(
+        !pairing.is_finished(),
+        "pair_device still waits while the connect is held"
+    );
+    assert!(
+        !reader.is_finished(),
+        "devices_state waits on the shell lock held by the connect"
+    );
+
+    release.wait();
+    let dto = pairing
+        .join()
+        .expect("the pairing thread finishes")
+        .expect("the trainer pairs once the connect answers");
+    assert_eq!(dto.devices.len(), 1);
+    assert_eq!(dto.devices[0].line.id, "fake-kickr");
+
+    let (rows, waited) = reader.join().expect("the reader thread finishes");
+    assert_eq!(rows, 1);
+    assert!(
+        waited >= Duration::from_millis(50),
+        "devices_state should wait for the connect's lock release, waited {waited:?}"
+    );
+    shell.shutdown();
+}

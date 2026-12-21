@@ -65,7 +65,9 @@ import type { DeviceLineDto, ErrorDto, GoControlMode, LiveReadoutDto, RetentionP
  * open until `stop_scan` cancels it (the scanning state with its progress
  * line, ISSUE-235). `pair-connect-failed` (HR-Tracker, ISSUE-236) rejects
  * `pair_device`, so the failed `Connect` of the remembered Garmin strap (with
- * the secure-connection hint) is reachable.
+ * the secure-connection hint) is reachable. `pair-waiting` delays
+ * `pair_device` (ISSUE-272), so the busy tile/sheet spinner and the
+ * responsive window are reachable through the harness.
  */
 export const FIXTURE_SETS = [
   "default",
@@ -82,6 +84,7 @@ export const FIXTURE_SETS = [
   "pair-no-ble",
   "pair-scanning",
   "pair-connect-failed",
+  "pair-waiting",
   "devices-empty",
   "devices-fault",
   "devices-stale",
@@ -257,6 +260,10 @@ const FIXTURES: Record<FixtureSetName, Readonly<Record<string, unknown>>> = {
   // the default scan list, `pair_device` rejected with PAIR_CONNECT_ERROR so
   // the `Connection failed` state and its secure-connection hint render.
   "pair-connect-failed": fixtureSet(sessionStateFixture),
+  // The delayed pairing (ISSUE-272): `pair_device` answers the default
+  // devices after PAIR_SLOW_MS, so the busy tile, the disabled sheet primary
+  // with its spinner and the responsive window are reachable in the harness.
+  "pair-waiting": fixtureSet(sessionStateFixture),
   // The L08 Devices states (UI-34, BLE plan order 12): `devices-empty`
   // answers an empty `devices_state` (the EmptyState), `devices-fault` a
   // read-only trainer (Control Point missing), a power meter, a heart-rate
@@ -357,6 +364,10 @@ export const PAIR_CONNECT_ERROR: ErrorDto = {
   message: "Bluetooth connection refused",
   retryable: true
 };
+
+/** The `pair-waiting` set's pairing delay (ISSUE-272): long enough to show
+ * the spinner, the disabled button and that the window keeps answering. */
+export const PAIR_SLOW_MS = 1500;
 
 /**
  * The `error` set's rejected `capabilities` (ISSUE-261): the PortError text
@@ -489,6 +500,13 @@ export function createFixtureTransport(name: string): Transport {
     }
     if (name === "pair-connect-failed" && command === "pair_device") {
       return Promise.reject({ ...PAIR_CONNECT_ERROR });
+    }
+    if (name === "pair-waiting" && command === "pair_device") {
+      // The delayed pairing (ISSUE-272): the busy tile/sheet state stays
+      // visible for PAIR_SLOW_MS before the default devices answer arrives.
+      return new Promise<unknown>((resolve) => {
+        setTimeout(() => resolve(structuredClone(devicesStateFixture)), PAIR_SLOW_MS);
+      });
     }
     if (name === "pair-scanning" && command === "scan_devices") {
       // The scanning state (UI-33): the scan stays open until `stop_scan`

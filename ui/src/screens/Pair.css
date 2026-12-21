@@ -50,19 +50,19 @@
   min-inline-size: 0;
 }
 
-/* ---- the capability state rows (PLT-12, ISSUE-255) ----------------------
+/* ---- the capability state rows (PLT-12, ISSUE-255/268) -------------------
  * `Scan sources`: the BLE / ANT+ capability rows. While the scan window runs
- * every available source row reads `Scanning` and carries its own 4 px
- * indeterminate track directly below the row; a source the platform does not
- * offer stays `Not available on this device` in every phase and never
- * animates. The global base.css prefers-reduced-motion rule collapses the
- * scanning fill to its resting 40 % picture — the state word carries the
- * meaning.
+ * every available source row reads `Scanning` and carries a spinner in the
+ * row itself (the type/value side); a source the platform does not offer
+ * stays `Not available on this device` in every phase and never animates.
+ * The global base.css prefers-reduced-motion rule freezes the rotation on the
+ * resting ring — the state word carries the meaning.
  *
- * Deviation (operator decision 2026-12-21, ISSUE-255): the frozen
+ * Deviation (operator decision 2026-12-21, ISSUE-255/268): the frozen
  * `DSN-01 · Pair — scanning` record drew one global scanning bar over the
  * capability list and ISSUE-249 briefly drew a per-discovery-kind block; both
- * are replaced by the scanning state on these source rows. */
+ * are replaced by the scanning state on these source rows, and the 4 px track
+ * below the row is gone (the spinner sits in the row). */
 
 .sb-screen-pair__capabilities {
   display: flex;
@@ -86,35 +86,51 @@
 }
 
 .sb-screen-pair__source {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
   min-inline-size: 0;
 }
 
-/* 4 px track, the height of the scanned frame's `track-ble` row (responsive.md
- * §DSN-01 pairing); the height has no token step, so it is the drawn master
- * constant. */
-.sb-screen-pair__source-track {
-  block-size: 4px;
+/* The spinner slot is reserved in every state (16 + 8 = 24 = space.5), so
+ * the type word does not jump when the state switches (NFR-27); the divider
+ * of the contract PrefRow begins 24 px indented — the consequence of the
+ * unchanged component (ISSUE-268). */
+.sb-screen-pair__source .sb-pref-row {
+  padding-inline-start: var(--space-5);
+}
+
+/* One screen-local spinner box for all three slots (#268 row, #272 tile and
+ * sheet primary); the context positions it. 2 px ring and 16 px box
+ * (--space-4) mirror the 2 px FocusRing / RideGraph playhead literals; the
+ * 1 s turn is 4 × motion-slow, transform only (style-guide §11 rule 2). */
+.sb-screen-pair__spinner {
+  position: absolute;
+  inline-size: var(--space-4);
+  block-size: var(--space-4);
+  box-sizing: border-box;
+  border: 2px solid var(--color-border-subtle);
+  border-block-start-color: var(--color-accent-brand);
   border-radius: var(--radius-pill);
-  background-color: var(--color-border-subtle);
-  overflow: hidden;
+  animation: sb-pair-spin calc(var(--motion-slow) * 4) linear infinite;
 }
 
-/* Indeterminate scanning fill (ISSUE-235/255): a scan has no percentage, so
- * the 40 % fill slides across the track while the window runs. The animation
- * is gated on the row's `scanning` state, so an unavailable or idle source
- * never animates. Transform only (style-guide §11 rule 2) and the duration
- * from the motion tokens. */
-.sb-screen-pair__source-fill {
-  inline-size: 40%;
-  block-size: 100%;
-  background-color: var(--color-accent-brand);
+.sb-screen-pair__source .sb-screen-pair__spinner {
+  inset-inline-start: 0;
+  /* Row centre: padding-block space.2 (8) + half the 18 px line — the 1 px is
+   * the fine adjustment mirroring the ring geometry. */
+  top: calc(var(--space-2) + 1px);
 }
 
-.sb-screen-pair__source[data-state="scanning"] .sb-screen-pair__source-fill {
-  animation: sb-pair-scan calc(var(--motion-slow) * 5) var(--easing-standard) infinite;
+.sb-screen-pair__source:not([data-state="scanning"]) .sb-screen-pair__spinner {
+  display: none;
+}
+
+@keyframes sb-pair-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 /* ---- the scanning / pairing progress line (DSN-01 · Pair — scanning) ---- */
@@ -210,11 +226,25 @@
 }
 
 .sb-screen-pair__device {
+  position: relative;
   min-inline-size: 0;
   background-color: var(--color-bg-surface);
   border: 1px solid var(--color-border-surface);
   border-radius: var(--radius-md);
   overflow: hidden;
+}
+
+/* ISSUE-272: the tile whose `pair_device` is in flight carries the spinner
+ * in its status cell (right, vertically centred); the inert tile clears its
+ * state word while the progress line shows it. Same box as #268. */
+.sb-screen-pair__device .sb-screen-pair__spinner {
+  display: none;
+}
+
+.sb-screen-pair__device[data-pairing="true"] .sb-screen-pair__spinner {
+  display: block;
+  inset-inline-end: var(--space-4);
+  top: calc(50% - var(--space-2));
 }
 
 /* The `Pair` and `Connect` links of an available device are plain primary
@@ -273,6 +303,13 @@
 
 .sb-screen-pair__sheet {
   max-inline-size: 406px;
+}
+
+/* The dialog primary's spinner sits beside the label inside the button flex
+ * row (ISSUE-272); the button box itself is the contract component. */
+.sb-screen-pair__sheet .sb-dialog-form__primary .sb-screen-pair__spinner {
+  position: static;
+  flex: 0 0 auto;
 }
 
 /* The dialog actions meet the 44 px floor at analysis density too. */

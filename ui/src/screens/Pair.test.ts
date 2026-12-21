@@ -8,7 +8,10 @@
 // The token lint scans this file too (it sits under ui/src), so it carries no
 // colour literal and no custom-property reference.
 
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import devicesEmptyFixture from "../../tests/fixtures/devices-empty.json";
 import devicesStateFixture from "../../tests/fixtures/devices-state.json";
 import scanResultFixture from "../../tests/fixtures/scan-result.json";
 import { t } from "../copy/strings";
@@ -26,6 +29,7 @@ import {
   ScreenPair,
   connectingLabel,
   deviceKindLabel,
+  isConnectedRow,
   pairingLabel,
   sourceRowState,
   sourceStateLabel,
@@ -59,6 +63,23 @@ function scanDto(): ScanResultDto {
 
 function devicesDto(): DevicesDto {
   return structuredClone(devicesStateFixture) as unknown as DevicesDto;
+}
+
+/** An empty `devices_state` answer (no connected device). */
+function emptyDevicesDto(): DevicesDto {
+  return structuredClone(devicesEmptyFixture) as unknown as DevicesDto;
+}
+
+/** `devices_state` with the default rows' states replaced in order. */
+function devicesWithStates(...states: Array<[string, boolean?]>): DevicesDto {
+  const dto = devicesDto();
+  dto.devices = dto.devices.map((row, index) => {
+    const entry = states[index];
+    if (entry === undefined) return row;
+    const [state, ready] = entry;
+    return { ...row, line: { ...row.line, state, ready: ready ?? state === "ready" } };
+  });
+  return dto;
 }
 
 function caps(overrides: Partial<CapabilitiesDto> = {}): CapabilitiesDto {
@@ -283,8 +304,15 @@ describe("pair screen capability state and scan", () => {
     const mounted = await mountReady(() => undefined);
     const { screen, calls, headers } = mounted;
 
-    expect(calls.map((call) => call.command)).toEqual(["capabilities", "scan_devices"]);
-    expect(calls[1]?.args).toEqual({ timeoutMs: PAIR_SCAN_TIMEOUT_MS });
+    expect(calls.map((call) => call.command)).toEqual([
+      "capabilities",
+      "devices_state",
+      "scan_devices",
+      "devices_state"
+    ]);
+    const scans = calls.filter((call) => call.command === "scan_devices");
+    expect(scans).toHaveLength(1);
+    expect(scans[0]?.args).toEqual({ timeoutMs: PAIR_SCAN_TIMEOUT_MS });
     expect(headers).toEqual([]);
     expect(screen.phase).toBe("nearby");
     expect(screen.capabilities?.ble).toBe(true);
@@ -379,7 +407,7 @@ describe("pair screen capability state and scan", () => {
     expect(screen.querySelectorAll(".sb-screen-pair__device")).toHaveLength(5);
   });
 
-  it("animates the available Scan-sources row while scanning and never the unavailable one (ISSUE-255)", async () => {
+  it("shows the spinner in the available Scan-sources row while scanning and never on the unavailable one (ISSUE-255/268)", async () => {
     const pending = deferred<ScanResultDto>();
     const { calls, transport } = transportWith((command) =>
       command === "scan_devices" ? pending.promise : undefined
@@ -389,11 +417,14 @@ describe("pair screen capability state and scan", () => {
     await flush();
 
     expect(screen.phase).toBe("scanning");
-    // ISSUE-255: the scanning state lives on the capability (Scan sources)
+    // ISSUE-255/268: the scanning state lives on the capability (Scan sources)
     // rows — the BLE source is available and scans; ANT+ is not available on
-    // this platform and never animates. The per-kind scan block is gone.
+    // this platform and never animates. The per-kind scan block is gone and
+    // the 4 px track below the row is gone; the spinner sits in the row.
     expect(screen.querySelector(".sb-screen-pair__scan")).toBeNull();
     expect(screen.querySelectorAll("[class*='sb-screen-pair__scan']")).toHaveLength(0);
+    expect(screen.querySelectorAll(".sb-screen-pair__source-track")).toHaveLength(0);
+    expect(screen.querySelectorAll(".sb-screen-pair__source-fill")).toHaveLength(0);
     const ble = screen.querySelector<HTMLElement>(
       '.sb-screen-pair__source[data-capability="ble"]'
     );
@@ -403,16 +434,18 @@ describe("pair screen capability state and scan", () => {
     expect(ble?.getAttribute("data-state")).toBe("scanning");
     expect(ble?.textContent).toContain(t("screens.pair.capability.ble"));
     expect(ble?.textContent).toContain(t("screens.pair.capability.scanning"));
-    expect(ble?.querySelector(".sb-screen-pair__source-track")).not.toBeNull();
-    expect(ble?.querySelector(".sb-screen-pair__source-fill")).not.toBeNull();
-    // The only scanning fill in the DOM is the available BLE row.
-    expect(screen.querySelectorAll(".sb-screen-pair__source-fill")).toHaveLength(1);
+    // The spinner is in the row (before the PrefRow) and only the scanning
+    // state shows it; the unavailable ANT+ row keeps its spinner hidden.
+    const bleSpinner = ble?.querySelector(".sb-screen-pair__spinner");
+    expect(bleSpinner).not.toBeNull();
+    expect(bleSpinner?.getAttribute("aria-hidden")).toBe("true");
+    expect(ble?.firstElementChild).toBe(bleSpinner);
+    expect(screen.querySelectorAll(".sb-screen-pair__source .sb-screen-pair__spinner")).toHaveLength(2);
     expect(screen.querySelectorAll(".sb-screen-pair__progress-fill")).toHaveLength(1);
     expect(ant?.getAttribute("data-state")).toBe("unavailable");
     expect(ant?.textContent).toContain(t("screens.pair.capability.ant"));
     expect(ant?.textContent).toContain(t("screens.pair.capability.notAvailable"));
-    expect(ant?.querySelector(".sb-screen-pair__source-track")).toBeNull();
-    expect(ant?.querySelector(".sb-screen-pair__source-fill")).toBeNull();
+    expect(ant?.getAttribute("data-state")).not.toBe("scanning");
     // The single pairing/connecting progress line stays hidden while scanning.
     expect(screen.querySelector<HTMLElement>(".sb-screen-pair__progress")?.hasAttribute("hidden")).toBe(
       true
@@ -447,16 +480,17 @@ describe("pair screen capability state and scan", () => {
     expect(screen.querySelector<HTMLElement>(".sb-screen-pair__progress")?.hasAttribute("hidden")).toBe(
       true
     );
-    // After the window the available row returns to `Available`, its track is
-    // gone; the unavailable row keeps its word and never had a track.
+    // After the window the available row returns to `Available` (the
+    // spinner's CSS hides it by data-state); the unavailable row keeps its
+    // word and never scanned.
     expect(ble?.getAttribute("data-state")).toBe("idle");
     expect(ble?.textContent).toContain(t("screens.pair.capability.available"));
     expect(ble?.textContent).not.toContain(t("screens.pair.capability.scanning"));
-    expect(ble?.querySelector(".sb-screen-pair__source-track")).toBeNull();
+    expect(screen.querySelectorAll(".sb-screen-pair__source-track")).toHaveLength(0);
     expect(screen.querySelectorAll(".sb-screen-pair__source-fill")).toHaveLength(0);
     expect(ant?.getAttribute("data-state")).toBe("unavailable");
     expect(ant?.textContent).toContain(t("screens.pair.capability.notAvailable"));
-    expect(ant?.querySelector(".sb-screen-pair__source-track")).toBeNull();
+    expect(ant?.getAttribute("data-state")).not.toBe("scanning");
     expect(hint?.hasAttribute("hidden")).toBe(true);
     expect(screen.querySelectorAll(".sb-screen-pair__device")).toHaveLength(5);
     expect(primaryButton(screen).textContent).toBe(t("screens.pair.scanAgain"));
@@ -487,7 +521,7 @@ describe("pair screen capability state and scan", () => {
     const sources = [...screen.querySelectorAll<HTMLElement>(".sb-screen-pair__source")];
     expect(sources.map((row) => row.getAttribute("data-capability"))).toEqual(["ble", "ant"]);
     expect(sources.map((row) => row.getAttribute("data-state"))).toEqual(["scanning", "scanning"]);
-    expect(screen.querySelectorAll(".sb-screen-pair__source-fill")).toHaveLength(2);
+    expect(screen.querySelectorAll(".sb-screen-pair__source .sb-screen-pair__spinner")).toHaveLength(2);
     pending.resolve({ devices: [] });
     await flush();
     expect(screen.phase).toBe("nothing");
@@ -495,6 +529,18 @@ describe("pair screen capability state and scan", () => {
       sources.map((row) => row.getAttribute("data-state"))
     ).toEqual(["idle", "idle"]);
     expect(screen.querySelectorAll(".sb-screen-pair__source-track")).toHaveLength(0);
+  });
+
+  it("pins the scan-spinner and no-track CSS contract (ISSUE-268)", () => {
+    const css = readFileSync(resolve(process.cwd(), "src/screens/Pair.css"), "utf8");
+    expect(css).toContain(".sb-screen-pair__spinner");
+    expect(css).toContain("@keyframes sb-pair-spin");
+    expect(css).not.toContain(".sb-screen-pair__source-track");
+    expect(css).not.toContain(".sb-screen-pair__source-fill");
+    // The reduced-motion resting picture is the global base.css rule: the
+    // spinner never adds its own override that would keep turning.
+    const base = readFileSync(resolve(process.cwd(), "src/theme/base.css"), "utf8");
+    expect(base).toContain("prefers-reduced-motion: reduce");
   });
 
   it("drops a late scan rejection after the screen unmounted and ignores a paired tile press", async () => {
@@ -559,7 +605,7 @@ describe("pair screen capability state and scan", () => {
     );
     const { screen, calls } = mounted;
 
-    expect(calls.map((call) => call.command)).toEqual(["capabilities"]);
+    expect(calls.map((call) => call.command)).toEqual(["capabilities", "devices_state"]);
     expect(screen.phase).toBe("unavailable");
     const ble = screen.querySelector<HTMLElement>('[data-capability="ble"]');
     const ant = screen.querySelector<HTMLElement>('[data-capability="ant"]');
@@ -614,8 +660,9 @@ describe("pair screen capability state and scan", () => {
     // Scan again re-runs scan_devices(12000).
     click(primaryButton(screen));
     await flush();
-    expect(calls.filter((call) => call.command === "scan_devices")).toHaveLength(2);
-    expect(calls[2]?.args).toEqual({ timeoutMs: PAIR_SCAN_TIMEOUT_MS });
+    const scans = calls.filter((call) => call.command === "scan_devices");
+    expect(scans).toHaveLength(2);
+    expect(scans[1]?.args).toEqual({ timeoutMs: PAIR_SCAN_TIMEOUT_MS });
   });
 
   it("treats a scan answer without a device array as nothing found", async () => {
@@ -636,7 +683,7 @@ describe("pair screen capability state and scan", () => {
     const { screen, calls } = mounted;
 
     expect(screen.phase).toBe("failed");
-    expect(calls.map((call) => call.command)).toEqual(["capabilities"]);
+    expect(calls.map((call) => call.command)).toEqual(["capabilities", "devices_state"]);
     const failed = screen.querySelector<HTMLElement>(".sb-screen-pair__failed");
     expect(failed?.hasAttribute("hidden")).toBe(false);
     expect(failed?.querySelector(".sb-empty-state__title")?.textContent).toBe(
@@ -656,8 +703,11 @@ describe("pair screen capability state and scan", () => {
     await flush();
     expect(calls.map((call) => call.command)).toEqual([
       "capabilities",
+      "devices_state",
       "capabilities",
-      "scan_devices"
+      "devices_state",
+      "scan_devices",
+      "devices_state"
     ]);
     expect(screen.phase).toBe("nearby");
     expect(screen.querySelector(".sb-screen-pair__failed")?.hasAttribute("hidden")).toBe(true);
@@ -684,8 +734,9 @@ describe("pair screen capability state and scan", () => {
 
     click(primaryButton(screen));
     await flush();
-    expect(calls.filter((call) => call.command === "scan_devices")).toHaveLength(2);
-    expect(calls[2]?.args).toEqual({ timeoutMs: PAIR_SCAN_TIMEOUT_MS });
+    const scans = calls.filter((call) => call.command === "scan_devices");
+    expect(scans).toHaveLength(2);
+    expect(scans[1]?.args).toEqual({ timeoutMs: PAIR_SCAN_TIMEOUT_MS });
     expect(screen.phase).toBe("nearby");
     expect(screen.querySelectorAll(".sb-screen-pair__device")).toHaveLength(5);
   });
@@ -919,12 +970,19 @@ describe("pair screen nearby list and pairing", () => {
     // The list is hidden now; the paired device is marked paired.
     expect(screen.querySelector(".sb-screen-pair__nearby")?.hasAttribute("hidden")).toBe(true);
     expect(tile(screen, TRAINER).getAttribute("data-paired")).toBe("true");
-    // A render with the same connected row reuses it (signature guard).
+    // A render with the same connected rows reuses them (signature guard).
     screen.wide = true;
     await flush();
     screen.wide = false;
     await flush();
-    expect(screen.querySelectorAll(".sb-screen-pair__connected-row")).toHaveLength(1);
+    // The default `devices_state` fixture has three connected devices; the
+    // paired trainer is one row of that list, not a duplicate.
+    expect(screen.querySelectorAll(".sb-screen-pair__connected-row")).toHaveLength(3);
+    expect(
+      screen.querySelectorAll(
+        `.sb-screen-pair__connected-row[data-device-id="${TRAINER}"]`
+      )
+    ).toHaveLength(1);
   });
 
   it("pairs a sensor directly without opening the sheet and shows its connected row", async () => {
@@ -942,7 +1000,9 @@ describe("pair screen nearby list and pairing", () => {
     expect(pairCalls).toHaveLength(1);
     expect(pairCalls[0]?.args).toEqual({ deviceId: POWER });
     expect(screen.phase).toBe("paired");
-    const row = screen.querySelector(".sb-screen-pair__connected-row");
+    const row = screen.querySelector(
+      `.sb-screen-pair__connected-row[data-device-id="${POWER}"]`
+    );
     expect(row?.querySelector(".sb-device-row__name")?.textContent).toBe("Assioma Duo");
     expect(row?.querySelector(".sb-device-row__meta")?.textContent).toBe(
       t("screens.pair.kind.cyclingPower")
@@ -951,14 +1011,16 @@ describe("pair screen nearby list and pairing", () => {
   });
 
   it("falls back to the nearby list marked paired but not connected when the pair answer carries no row", async () => {
-    const mounted = await mountReady((command) =>
-      command === "pair_device" ? Promise.resolve({}) : undefined
-    );
+    const mounted = await mountReady((command) => {
+      if (command === "pair_device") return Promise.resolve({});
+      if (command === "devices_state") return Promise.resolve(emptyDevicesDto());
+      return undefined;
+    });
     const { screen } = mounted;
     clickTile(screen, SPEED);
     await flush();
     expect(screen.phase).toBe("nearby");
-    expect(screen.connectedDevice).toBeNull();
+    expect(screen.connectedDevices).toEqual([]);
     expect(screen.querySelector(".sb-screen-pair__connected")?.hasAttribute("hidden")).toBe(true);
     expect(tile(screen, SPEED).getAttribute("data-paired")).toBe("true");
     // No row proved the link: the tile stays actionable as `Connect`, never a
@@ -1002,8 +1064,9 @@ describe("pair screen nearby list and pairing", () => {
     pending.resolve(pairedAnswer(STRAP, "HRM-Pro Plus:123456", "heartRate", "heartRate"));
     await flush();
     expect(screen.phase).toBe("paired");
-    const row = screen.querySelector(".sb-screen-pair__connected-row");
-    expect(row?.getAttribute("data-device-id")).toBe(STRAP);
+    const row = screen.querySelector(
+      `.sb-screen-pair__connected-row[data-device-id="${STRAP}"]`
+    );
     expect(row?.getAttribute("data-ready")).toBe("true");
     expect(row?.querySelector(".sb-device-row__name")?.textContent).toBe("HRM-Pro Plus:123456");
     expect(row?.querySelector(".sb-device-row__state")?.textContent).toBe("Ready");
@@ -1106,13 +1169,18 @@ describe("pair screen nearby list and pairing", () => {
     if (base === undefined) throw new Error("devices fixture is empty");
     base.line.ready = false;
     base.line.state = "degraded";
-    const mounted = await mountReady((command) =>
-      command === "pair_device" ? Promise.resolve(answer) : undefined
-    );
+    const mounted = await mountReady((command) => {
+      if (command === "pair_device" || command === "devices_state") {
+        return Promise.resolve(structuredClone(answer));
+      }
+      return undefined;
+    });
     clickTile(mounted.screen, POWER);
     await flush();
     expect(mounted.screen.phase).toBe("paired");
-    const row = mounted.screen.querySelector(".sb-screen-pair__connected-row");
+    const row = mounted.screen.querySelector(
+      `.sb-screen-pair__connected-row[data-device-id="${POWER}"]`
+    );
     expect(row?.getAttribute("data-ready")).toBe("false");
     expect(row?.querySelector(".sb-device-row__state")?.textContent).toBe("Degraded");
   });
@@ -1259,6 +1327,338 @@ describe("pair screen nearby list and pairing", () => {
     pendingAgain.reject(new Error("late failure"));
     await flush();
     expect(second.screen.phase).toBe("nearby");
+  });
+});
+
+describe("pair screen connected section and async pairing (ISSUE-272/273)", () => {
+  it("lists every connected device while scanning, nearby and nothing (ISSUE-273)", async () => {
+    const firstScan = deferred<ScanResultDto>();
+    let scans = 0;
+    const { transport } = transportWith((command) => {
+      if (command !== "scan_devices") return undefined;
+      scans += 1;
+      if (scans === 1) return firstScan.promise;
+      if (scans === 2) return Promise.resolve(scanDto());
+      return Promise.resolve({ devices: [] });
+    });
+    setTransport(transport);
+    const { screen } = mountScreen();
+    await flush();
+
+    expect(screen.phase).toBe("scanning");
+    const section = screen.querySelector<HTMLElement>(".sb-screen-pair__connected");
+    const ids = (): Array<string | null> =>
+      [...screen.querySelectorAll<HTMLElement>(".sb-screen-pair__connected-row")].map(
+        (row) => row.getAttribute("data-device-id")
+      );
+    const connectedIds = [
+      "ble:aa:bb:cc:dd:ee:ff",
+      "ble:11:22:33:44:55:66",
+      "ble:44:55:66:77:88:99"
+    ];
+    expect(section?.hasAttribute("hidden")).toBe(false);
+    expect(ids()).toEqual(connectedIds);
+
+    firstScan.resolve(scanDto());
+    await flush();
+    expect(screen.phase).toBe("nearby");
+    expect(section?.hasAttribute("hidden")).toBe(false);
+    expect(ids()).toEqual(connectedIds);
+
+    click(primaryButton(screen));
+    await flush();
+    expect(screen.phase).toBe("nearby");
+    click(primaryButton(screen));
+    await flush();
+    expect(screen.phase).toBe("nothing");
+    expect(section?.hasAttribute("hidden")).toBe(false);
+    expect(ids()).toEqual(connectedIds);
+  });
+
+  it("hides the Connected section only without a ready or degraded row and filters DEV-05 states (ISSUE-273)", async () => {
+    expect(
+      isConnectedRow(
+        devicesWithStates(["ready", true]).devices[0] as DevicesDto["devices"][number]
+      )
+    ).toBe(true);
+    expect(
+      isConnectedRow(
+        devicesWithStates(["degraded", false]).devices[0] as DevicesDto["devices"][number]
+      )
+    ).toBe(true);
+    for (const state of ["idle", "scanning", "connecting", "reconnecting", "lost", "closed"]) {
+      expect(
+        isConnectedRow(
+          devicesWithStates([state, false]).devices[0] as DevicesDto["devices"][number]
+        )
+      ).toBe(false);
+    }
+
+    // One ready, one degraded, one lost: the first two list, the lost one
+    // does not; the degraded device keeps its word and the warning tone.
+    const mixed = devicesWithStates(["ready", true], ["degraded", false], ["lost", false]);
+    const filtered = await mountReady((command) =>
+      command === "devices_state" ? Promise.resolve(structuredClone(mixed)) : undefined
+    );
+    const rows = [
+      ...filtered.screen.querySelectorAll<HTMLElement>(".sb-screen-pair__connected-row")
+    ];
+    expect(rows.map((row) => row.getAttribute("data-device-id"))).toEqual([
+      "ble:aa:bb:cc:dd:ee:ff",
+      "ble:11:22:33:44:55:66"
+    ]);
+    expect(rows[1]?.getAttribute("data-ready")).toBe("false");
+    const degradedRow = rows[1]?.querySelector<HTMLElement>("sb-device-row");
+    expect(degradedRow?.querySelector(".sb-device-row__state")?.textContent).toBe("Degraded");
+    expect(degradedRow?.getAttribute("data-tone")).toBe("warning");
+    expect(
+      filtered.screen.querySelector(".sb-screen-pair__connected")?.hasAttribute("hidden")
+    ).toBe(false);
+
+    // Nothing connected: no empty box, the list is empty.
+    const none = devicesWithStates(["idle", false], ["lost", false], ["closed", false]);
+    const hidden = await mountReady((command) =>
+      command === "devices_state" ? Promise.resolve(structuredClone(none)) : undefined
+    );
+    expect(hidden.screen.connectedDevices).toEqual([]);
+    expect(
+      hidden.screen.querySelector(".sb-screen-pair__connected")?.hasAttribute("hidden")
+    ).toBe(true);
+    expect(hidden.screen.querySelectorAll(".sb-screen-pair__connected-row")).toHaveLength(0);
+  });
+
+  it("re-reads devices_state after pair_device resolve and reject (ISSUE-273)", async () => {
+    let reads = 0;
+    const first = await mountReady((command) => {
+      if (command === "devices_state") {
+        reads += 1;
+        // The mount/then-scan reads see nothing connected; the read after the
+        // pair answer sees the paired device.
+        return Promise.resolve(
+          structuredClone(reads >= 3 ? devicesDto() : emptyDevicesDto())
+        );
+      }
+      if (command === "pair_device") {
+        return Promise.resolve(pairedAnswer(POWER, "Assioma Duo", "cyclingPower", "power"));
+      }
+      return undefined;
+    });
+    expect(first.screen.connectedDevices).toEqual([]);
+    expect(
+      first.screen.querySelector(".sb-screen-pair__connected")?.hasAttribute("hidden")
+    ).toBe(true);
+    const before = reads;
+    clickTile(first.screen, POWER);
+    await flush();
+    expect(first.screen.phase).toBe("paired");
+    expect(reads).toBeGreaterThan(before);
+    expect(
+      first.screen.querySelector(".sb-screen-pair__connected")?.hasAttribute("hidden")
+    ).toBe(false);
+    expect(
+      first.screen.querySelector(
+        `.sb-screen-pair__connected-row[data-device-id="${POWER}"]`
+      )
+    ).not.toBeNull();
+
+    // A rejected pair re-reads as well.
+    let rejectReads = 0;
+    const second = await mountReady((command) => {
+      if (command === "devices_state") {
+        rejectReads += 1;
+        return Promise.resolve(emptyDevicesDto());
+      }
+      if (command === "pair_device") return Promise.reject(new Error("pair refused"));
+      return undefined;
+    });
+    const beforeReject = rejectReads;
+    clickTile(second.screen, POWER);
+    await flush();
+    expect(second.screen.phase).toBe("failed");
+    expect(rejectReads).toBe(beforeReject + 1);
+  });
+
+  it("swallows a rejected devices_state read and keeps the scan state (ISSUE-273)", async () => {
+    const mounted = await mountReady((command) =>
+      command === "devices_state" ? Promise.reject(new Error("read failed")) : undefined
+    );
+    expect(mounted.screen.phase).toBe("nearby");
+    expect(mounted.screen.connectedDevices).toEqual([]);
+    expect(
+      mounted.screen.querySelector(".sb-screen-pair__connected")?.hasAttribute("hidden")
+    ).toBe(true);
+    expect(mounted.screen.querySelector(".sb-screen-pair__failed")?.hasAttribute("hidden")).toBe(
+      true
+    );
+    expect(mounted.screen.error).toBeNull();
+  });
+
+  it("orders the body capabilities, progress, connected, hint, nearby (ISSUE-273)", async () => {
+    const { screen } = await mountReady(() => undefined);
+    const body = screen.querySelector(".sb-screen-pair__body");
+    const order = [...(body?.children ?? [])].map((element) => {
+      const own = [...element.classList].find((name) => name.startsWith("sb-screen-pair__"));
+      return own ?? element.tagName;
+    });
+    expect(order).toEqual([
+      "sb-screen-pair__capabilities",
+      "sb-screen-pair__progress",
+      "sb-screen-pair__connected",
+      "sb-screen-pair__hint",
+      "sb-screen-pair__nearby",
+      "sb-screen-pair__empty",
+      "sb-screen-pair__failed",
+      "sb-screen-pair__note"
+    ]);
+  });
+
+  it("marks the pairing tile busy with a spinner and releases it after the answer (ISSUE-272)", async () => {
+    const pending = deferred<DevicesDto>();
+    const { calls, transport } = transportWith((command) => {
+      if (command === "pair_device") return pending.promise;
+      if (command === "devices_state") return Promise.resolve(emptyDevicesDto());
+      return undefined;
+    });
+    setTransport(transport);
+    const { screen } = mountScreen();
+    await flush();
+    expect(screen.phase).toBe("nearby");
+
+    clickTile(screen, POWER);
+    await flush();
+    const row = tile(screen, POWER);
+    expect(row.getAttribute("data-pairing")).toBe("true");
+    expect(row.getAttribute("aria-busy")).toBe("true");
+    const tileElement = row.querySelector<HTMLElement>("sb-list-tile");
+    expect(tileElement?.getAttribute("role")).toBeNull();
+    expect(tileElement?.getAttribute("tabindex")).toBeNull();
+    expect(tileElement?.getAttribute("action")).toBeNull();
+    expect(tileElement?.querySelector<HTMLElement>(".sb-list-tile__status")?.hidden).toBe(true);
+    expect(row.querySelector(".sb-screen-pair__spinner")).not.toBeNull();
+    expect(screen.querySelector(".sb-screen-pair__progress-label")?.textContent).toBe(
+      `${t("screens.pair.pairing")} Assioma Duo`
+    );
+
+    // A second press on the busy tile (or another tile) is ignored.
+    clickTile(screen, POWER);
+    clickTile(screen, SPEED);
+    action(screen.querySelector(".sb-screen-pair__capabilities"), {
+      name: PAIR_ACTIONS.device
+    });
+    await flush();
+    expect(calls.filter((call) => call.command === "pair_device")).toHaveLength(1);
+
+    // The answer without a row releases the tile: it is a `Connect` button again.
+    pending.resolve({} as unknown as DevicesDto);
+    await flush();
+    expect(screen.phase).toBe("nearby");
+    const released = tile(screen, POWER);
+    expect(released.getAttribute("data-pairing")).toBeNull();
+    expect(released.getAttribute("aria-busy")).toBeNull();
+    const releasedTile = released.querySelector<HTMLElement>("sb-list-tile");
+    expect(releasedTile?.getAttribute("role")).toBe("button");
+    expect(releasedTile?.getAttribute("action")).toBe(PAIR_ACTIONS.device);
+    expect(
+      releasedTile?.querySelector(".sb-list-tile__status")?.textContent
+    ).toBe(t("screens.pair.connect"));
+  });
+
+  it("releases the pairing tile after a rejected pair (ISSUE-272)", async () => {
+    const pending = deferred<DevicesDto>();
+    const { transport } = transportWith((command) => {
+      if (command === "pair_device") return pending.promise;
+      return undefined;
+    });
+    setTransport(transport);
+    const { screen } = mountScreen();
+    await flush();
+    clickTile(screen, POWER);
+    await flush();
+    expect(tile(screen, POWER).getAttribute("data-pairing")).toBe("true");
+
+    pending.reject(new Error("Control Point refused"));
+    await flush();
+    expect(screen.phase).toBe("failed");
+    const row = tile(screen, POWER);
+    expect(row.getAttribute("data-pairing")).toBeNull();
+    expect(row.getAttribute("aria-busy")).toBeNull();
+    expect(row.querySelector("sb-list-tile")?.getAttribute("role")).toBe("button");
+    expect(row.querySelector<HTMLElement>(".sb-list-tile__status")?.hidden).toBe(false);
+    expect(
+      screen.querySelector(".sb-screen-pair__progress")?.hasAttribute("hidden")
+    ).toBe(true);
+  });
+
+  it("keeps the confirm sheet open with a disabled primary and spinner until the answer (ISSUE-272)", async () => {
+    const pending = deferred<DevicesDto>();
+    const { calls, transport } = transportWith((command) => {
+      if (command === "pair_device") return pending.promise;
+      return undefined;
+    });
+    setTransport(transport);
+    const { screen } = mountScreen();
+    await flush();
+    clickTile(screen, TRAINER);
+    await flush();
+    const primary = confirmPrimary(screen);
+    expect(primary.getAttribute("aria-disabled")).not.toBe("true");
+
+    click(primary);
+    await flush();
+    expect(calls.filter((call) => call.command === "pair_device")).toHaveLength(1);
+    // The sheet stays open and carries the busy state.
+    expect(sheet(screen)).not.toBeNull();
+    expect(screen.confirmDevice?.id).toBe(TRAINER);
+    expect(confirmPrimary(screen).getAttribute("aria-disabled")).toBe("true");
+    expect(confirmPrimary(screen).querySelector(".sb-screen-pair__spinner")).not.toBeNull();
+    expect(tile(screen, TRAINER).getAttribute("data-pairing")).toBe("true");
+
+    // A second confirm press, Cancel, the close control, a scrim tap and
+    // Escape are all ineffective while the pair is in flight.
+    click(confirmPrimary(screen));
+    click(confirmCancel(screen));
+    click(screen.querySelector(".sb-dialog-form__close"));
+    click(sheet(screen));
+    screen.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })
+    );
+    action(sheet(screen), { name: PAIR_ACTIONS.cancel });
+    await flush();
+    expect(calls.filter((call) => call.command === "pair_device")).toHaveLength(1);
+    expect(sheet(screen)).not.toBeNull();
+
+    pending.resolve(pairedAnswer(TRAINER, "Wahoo Kickr", "trainer", "control"));
+    await flush();
+    expect(sheet(screen)).toBeNull();
+    expect(screen.confirmDevice).toBeNull();
+    expect(screen.phase).toBe("paired");
+    expect(tile(screen, TRAINER).getAttribute("data-pairing")).toBeNull();
+  });
+
+  it("closes the confirm sheet and releases the tile on a rejected pair (ISSUE-272)", async () => {
+    const pending = deferred<DevicesDto>();
+    const { transport } = transportWith((command) => {
+      if (command === "pair_device") return pending.promise;
+      return undefined;
+    });
+    setTransport(transport);
+    const { screen } = mountScreen();
+    await flush();
+    clickTile(screen, TRAINER);
+    await flush();
+    click(confirmPrimary(screen));
+    await flush();
+    expect(sheet(screen)).not.toBeNull();
+
+    pending.reject(new Error("control refused"));
+    await flush();
+    expect(sheet(screen)).toBeNull();
+    expect(screen.confirmDevice).toBeNull();
+    expect(screen.phase).toBe("failed");
+    const row = tile(screen, TRAINER);
+    expect(row.getAttribute("data-pairing")).toBeNull();
+    expect(row.getAttribute("aria-busy")).toBeNull();
+    expect(row.querySelector("sb-list-tile")?.getAttribute("role")).toBe("button");
   });
 });
 

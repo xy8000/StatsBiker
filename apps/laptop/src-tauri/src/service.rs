@@ -1202,6 +1202,12 @@ impl Shell {
     /// [`DevicesDto`] (state, role, capabilities, `missingCharacteristics`,
     /// priorities, resolved sources and the probe answer) and republishes the
     /// session snapshot so a running ride's poll sees the new device.
+    ///
+    /// The Tauri command is `async` behind `spawn_blocking` (ISSUE-272), so
+    /// the window keeps drawing while the connect runs; this service method
+    /// still holds the shell lock for the whole connect — only the
+    /// lock-free `session_state` answers meanwhile (see the ISSUE-272 test in
+    /// `tests/device_pairing_service.rs`; releasing the lock is a follow-up).
     pub fn pair_device(&self, device_id: &str) -> Result<DevicesDto, ErrorDto> {
         // A running scan holds the BLE worker ahead of this command
         // (ISSUE-247): cancel it first; the scan answers what it saw so far.

@@ -17,9 +17,9 @@
 //     reason and never calls `scan_devices`);
 //   - `scanning` — the capability rows (`Scan sources`: while the scan window
 //     runs every available source row — BLE, ANT+ … — reads `Scanning` and
-//     carries the 4 px indeterminate bar; an unavailable source stays
-//     `Not available on this device` and never animates — ISSUE-255, operator
-//     decision 2026-12-21) and the `IF A SENSOR IS MISSING` tip card
+//     carries a spinner in the row itself; an unavailable source stays
+//     `Not available on this device` and never animates — ISSUE-255/268,
+//     operator decision 2026-12-21) and the `IF A SENSOR IS MISSING` tip card
 //     (dsn-01-pair-copy §4); Back / `Stop scan`;
 //   - `nearby` — one ListTile per `DiscoveredDeviceDto` (name, the kind word
 //     and the trailing state word of the tile: `Pair` for an unpaired
@@ -37,6 +37,19 @@
 //     answer (`DevicesDto`), and — when the surface was entered from the
 //     pre-ride check (the §8.6 3 + 1 entry) — a routed return to `preRide`,
 //     whose mount re-reads `pre_ride_check`;
+//   - the `Connected` section (ISSUE-273) lists every device whose
+//     `devices_state` line is `ready` or `degraded`, in every phase
+//     (`loading` excepted while the first read runs); it is hidden only when
+//     nothing is connected. `devices_state()` is re-read after the
+//     capabilities read, after every scan answer, after the `stop_scan`
+//     answer and after each `pair_device` settles (success and failure); a
+//     failed side read is swallowed and keeps the list it had;
+//   - pairing (ISSUE-272): while `pair_device` is in flight the triggering
+//     tile carries `data-pairing="true"` + `aria-busy="true"`, its ListTile
+//     is inert (`action`/`status` cleared) and a spinner sits in the row; the
+//     confirm sheet stays open with its primary disabled + spinner and
+//     ignores cancel/Escape/scrim until the answer (success or failure)
+//     clears `#confirm` and releases the tile;
 //   - `nothing` — the contract EmptyState (`No devices found`, body hidden
 //     since the copy pass), the scan-finished label, the `IF A SENSOR IS
 //     MISSING` tip card (a sleeping strap produces exactly this empty
@@ -85,6 +98,7 @@ import { SectionLabel } from "../components/SectionLabel";
 import { t, type StringKey } from "../copy/strings";
 import {
   capabilities,
+  devicesState,
   pairDevice,
   scanDevices,
   stopScan as requestStopScan,
@@ -158,6 +172,25 @@ export function sourceStateLabel(state: PairSourceState): string {
   );
 }
 
+/**
+ * A device row counts as connected for the `Connected` section (ISSUE-273):
+ * the same rail-foot definition — a live link is `ready` or `degraded`; every
+ * other DEV-05 state (`idle`, `scanning`, `connecting`, `reconnecting`,
+ * `lost`, `closed`) is not listed. A degraded device stays visible with its
+ * word (`Degraded`).
+ */
+export function isConnectedRow(row: DeviceRowDto): boolean {
+  return row.line.state === "ready" || row.line.state === "degraded";
+}
+
+/** The screen-local spinner box (`aria-hidden`, shared by all three slots). */
+function createSpinner(): HTMLSpanElement {
+  const spinner = document.createElement("span");
+  spinner.className = "sb-screen-pair__spinner";
+  spinner.setAttribute("aria-hidden", "true");
+  return spinner;
+}
+
 /** The catalogue label of a discovered kind word; an unknown word prints as-is. */
 export function deviceKindLabel(kind: string): string {
   const key = KIND_KEYS[kind];
@@ -214,7 +247,6 @@ export type PairPhase =
 interface SourceRowParts {
   readonly item: HTMLLIElement;
   readonly row: PrefRow;
-  readonly track: HTMLDivElement;
 }
 
 interface PairParts {
@@ -255,7 +287,8 @@ export class ScreenPair extends SbElement {
   #phase: PairPhase = "loading";
   #capabilities: CapabilitiesDto | null = null;
   #devices: DiscoveredDeviceDto[] = [];
-  #connected: DeviceRowDto | null = null;
+  /** Every currently connected device row (`ready` | `degraded`), ISSUE-273. */
+  #connectedRows: DeviceRowDto[] = [];
   #confirm: DiscoveredDeviceDto | null = null;
   #pairingId: string | null = null;
   /** True while the in-flight `pair_device` is a `Connect` of a remembered device. */
@@ -320,9 +353,9 @@ export class ScreenPair extends SbElement {
     return this.#devices;
   }
 
-  /** The connected device row after a successful pair, or null. */
-  get connectedDevice(): DeviceRowDto | null {
-    return this.#connected;
+  /** The connected device rows of the last `devices_state` read. */
+  get connectedDevices(): readonly DeviceRowDto[] {
+    return this.#connectedRows;
   }
 
   /** The device whose `Pair as control` confirm sheet is open, or null. */
@@ -347,7 +380,7 @@ export class ScreenPair extends SbElement {
     this.#scanToken += 1;
     this.#stopping = false;
     this.#devices = [];
-    this.#connected = null;
+    this.#connectedRows = [];
     this.#confirm = null;
     this.#pairingId = null;
     this.#pairingConnect = false;
@@ -389,6 +422,9 @@ export class ScreenPair extends SbElement {
       (caps) => {
         if (generation !== this.#generation || !this.isConnected) return;
         this.#capabilities = caps;
+        // ISSUE-273: the connected list is read in every phase (also the
+        // capabilities-only one), before the scan starts.
+        this.refreshConnected();
         if (!caps.ble) {
           this.#phase = "unavailable";
           this.requestRender();
@@ -404,6 +440,7 @@ export class ScreenPair extends SbElement {
         this.#error = failure;
         this.#failureMessage = failure.message;
         this.#phase = "failed";
+        this.refreshConnected();
         this.requestRender();
       }
     );
@@ -423,6 +460,7 @@ export class ScreenPair extends SbElement {
         this.#stopping = false;
         this.#devices = Array.isArray(result.devices) ? result.devices : [];
         this.#phase = this.#devices.length === 0 ? "nothing" : "nearby";
+        this.refreshConnected();
         this.requestRender();
       },
       (error: unknown) => {
@@ -434,6 +472,7 @@ export class ScreenPair extends SbElement {
         this.#error = failure;
         this.#failureMessage = failure.message;
         this.#phase = "failed";
+        this.refreshConnected();
         this.requestRender();
       }
     );
@@ -464,12 +503,41 @@ export class ScreenPair extends SbElement {
     if (this.#phase !== "scanning" || this.#stopping) return;
     this.#stopping = true;
     this.requestRender();
-    requestStopScan().catch(() => {
-      // The cancel itself failed: the scan still answers on its own; let the
-      // operator press Stop scan again instead of a permanently disabled bar.
-      this.#stopping = false;
-      this.requestRender();
-    });
+    const generation = this.#generation;
+    requestStopScan().then(
+      () => {
+        if (generation !== this.#generation || !this.isConnected) return;
+        this.refreshConnected();
+      },
+      () => {
+        // The cancel itself failed: the scan still answers on its own; let the
+        // operator press Stop scan again instead of a permanently disabled bar.
+        this.#stopping = false;
+        this.requestRender();
+      }
+    );
+  }
+
+  /**
+   * Re-read `devices_state()` for the `Connected` section (ISSUE-273). A
+   * failed side read is swallowed: the list keeps what it had and the scan /
+   * pair / connect failure surface of this screen stays untouched. A late
+   * answer after a new `begin()` or an unmount is dropped via the generation
+   * token and `isConnected`.
+   */
+  private refreshConnected(): void {
+    const generation = this.#generation;
+    devicesState().then(
+      (dto) => {
+        if (generation !== this.#generation || !this.isConnected) return;
+        const rows = Array.isArray(dto.devices) ? dto.devices : [];
+        this.#connectedRows = rows.filter(isConnectedRow);
+        this.requestRender();
+      },
+      () => {
+        // Side read failed: keep the rows the section already showed.
+      }
+    );
   }
 
   /**
@@ -507,6 +575,9 @@ export class ScreenPair extends SbElement {
   /** Close the confirm sheet without pairing (nothing is sent). */
   private closeConfirm(): void {
     if (this.#confirm === null) return;
+    // ISSUE-272: the sheet carries the busy state while `pair_device` runs —
+    // cancel, Escape and the scrim do nothing until the answer clears it.
+    if (this.#pairingId !== null) return;
     this.#confirm = null;
     this.requestRender();
   }
@@ -514,14 +585,15 @@ export class ScreenPair extends SbElement {
   /** The sheet's primary: `pair_device(id)` runs only here. */
   private confirmPair(): void {
     const device = this.#confirm;
-    if (device === null) return;
-    this.#confirm = null;
-    this.requestRender();
+    if (device === null || this.#pairingId !== null) return;
+    // The sheet stays open (primary disabled + spinner) until `pair()`'s
+    // success or failure callback clears `#confirm` (ISSUE-272).
     this.pair(device.id, false);
   }
 
   /** Call `pair_device(id)` and render its `DevicesDto` answer. */
   private pair(id: string, connect: boolean): void {
+    if (this.#pairingId !== null) return;
     const generation = this.#generation;
     this.#pairingId = id;
     this.#pairingConnect = connect;
@@ -533,6 +605,7 @@ export class ScreenPair extends SbElement {
         if (generation !== this.#generation || !this.isConnected) return;
         this.#pairingId = null;
         this.#pairingConnect = false;
+        this.#confirm = null;
         this.applyPairAnswer(dto, id);
       },
       (error: unknown) => {
@@ -540,21 +613,24 @@ export class ScreenPair extends SbElement {
         const kind = this.#devices.find((candidate) => candidate.id === id)?.kind ?? "";
         this.#pairingId = null;
         this.#pairingConnect = false;
+        this.#confirm = null;
         this.#failedFrom = connect ? "connect" : "pair";
         this.#failedKind = kind;
         const failure = toErrorDto(error);
         this.#error = failure;
         this.#failureMessage = failure.message;
         this.#phase = "failed";
+        // The last connected list may be stale after a failed connect too.
+        this.refreshConnected();
         this.requestRender();
       }
     );
   }
 
   /**
-   * Mark the paired device in the list and show the connected device row from
-   * the `pair_device` answer. Entered from the pre-ride check the screen
-   * returns to `preRide` (the §8.6 3 + 1 entry; the check re-reads on mount).
+   * Mark the paired device in the list and show the connected devices from
+   * `devices_state()`. Entered from the pre-ride check the screen returns to
+   * `preRide` (the §8.6 3 + 1 entry; the check re-reads on mount).
    */
   private applyPairAnswer(dto: DevicesDto, id: string): void {
     const rows = Array.isArray(dto.devices) ? dto.devices : [];
@@ -564,8 +640,10 @@ export class ScreenPair extends SbElement {
         ? { ...device, paired: true, ready: row !== null && row.line.ready }
         : device
     );
-    this.#connected = row;
     this.#phase = row === null ? "nearby" : "paired";
+    // ISSUE-273: the connected section lists `devices_state`, re-read after
+    // the pair answer (the promise has settled, the shell lock is released).
+    this.refreshConnected();
     this.requestRender();
     // The rail foot is fed from `devices_state()`: tell the shell the paired
     // set changed (ISSUE-234) so it re-reads the rows in place.
@@ -587,9 +665,10 @@ export class ScreenPair extends SbElement {
   }
 
   /**
-   * One `Scan sources` row (ISSUE-255): the value word and the 4 px
-   * indeterminate track belong to the capability row itself; only an
-   * available source animates while the scan window runs.
+   * One `Scan sources` row (ISSUE-255/268): the value word and the spinner
+   * in the row itself belong to the capability row; only an available source
+   * shows the spinner while the scan window runs (CSS gates it on
+   * `data-state="scanning"`). The 4 px track is gone.
    */
   private renderSource(
     source: SourceRowParts,
@@ -600,11 +679,6 @@ export class ScreenPair extends SbElement {
     const state = sourceRowState(available, scanning);
     source.item.setAttribute("data-state", state);
     source.row.applyProps({ label: t(labelKey), value: sourceStateLabel(state) });
-    // The 4 px track is attached only while the source is scanning: an
-    // unavailable or idle row carries no track and no fill in the DOM.
-    const scanningNow = state === "scanning";
-    if (scanningNow && source.track.parentElement !== source.item) source.item.append(source.track);
-    if (!scanningNow && source.track.parentElement !== null) source.track.remove();
   }
 
   private renderProgress(parts: PairParts): void {
@@ -642,7 +716,7 @@ export class ScreenPair extends SbElement {
         (device) =>
           `${device.id}|${device.name}|${device.kind}|${device.paired ? 1 : 0}|${
             device.ready ? 1 : 0
-          }|${device.controllable ? 1 : 0}`
+          }|${device.controllable ? 1 : 0}|${this.#pairingId === device.id ? 1 : 0}`
       )
       .join("\n");
     if (parts.deviceList.getAttribute("data-signature") === signature) return;
@@ -659,37 +733,48 @@ export class ScreenPair extends SbElement {
     item.setAttribute("data-kind", device.kind);
     item.setAttribute("data-paired", device.paired ? "true" : "false");
     item.setAttribute("data-ready", device.ready ? "true" : "false");
+    // ISSUE-272: the tile whose `pair_device` is in flight announces the busy
+    // state and carries the spinner in its row; the state word stays in the
+    // progress line, so this tile's status is cleared while it pairs.
+    const pairing = device.id === this.#pairingId;
+    if (pairing) {
+      item.setAttribute("data-pairing", "true");
+      item.setAttribute("aria-busy", "true");
+    } else {
+      item.removeAttribute("data-pairing");
+      item.removeAttribute("aria-busy");
+    }
     const state = tileState(device);
 
     const tile = document.createElement("sb-list-tile") as ListTile;
     tile.applyProps({
       title: device.name,
       meta: deviceKindLabel(device.kind),
-      status: tileStatusLabel(device),
-      // `Paired` (connected right now) is inert; `Pair` and `Connect` are
-      // the tile's button, carrying the same `pairDevice` action.
-      action: state === "paired" ? "" : PAIR_ACTIONS.device
+      status: pairing ? "" : tileStatusLabel(device),
+      // `Paired` (connected right now) is inert and a pairing tile is inert
+      // (double-click guard); `Pair` and `Connect` are the tile's button.
+      action: state === "paired" || pairing ? "" : PAIR_ACTIONS.device
     });
-    item.append(tile);
+    item.append(tile, createSpinner());
     return item;
   }
 
   private renderConnected(parts: PairParts): void {
-    const row = this.#phase === "paired" ? this.#connected : null;
-    parts.connectedSection.hidden = row === null;
-    const signature =
-      row === null
-        ? ""
-        : `${row.line.id}|${row.line.name}|${row.kind}|${row.line.state}|${
+    const rows = this.#connectedRows;
+    parts.connectedSection.hidden = rows.length === 0;
+    const signature = rows
+      .map(
+        (row) =>
+          `${row.line.id}|${row.line.name}|${row.kind}|${row.line.state}|${
             row.line.ready ? 1 : 0
-          }`;
+          }`
+      )
+      .join("\n");
     if (parts.connectedList.getAttribute("data-signature") === signature) return;
     parts.connectedList.setAttribute("data-signature", signature);
-    if (row === null) {
-      parts.connectedList.replaceChildren();
-      return;
-    }
-    parts.connectedList.replaceChildren(this.createConnectedRow(row));
+    parts.connectedList.replaceChildren(
+      ...rows.map((row) => this.createConnectedRow(row))
+    );
   }
 
   private createConnectedRow(row: DeviceRowDto): HTMLLIElement {
@@ -782,6 +867,7 @@ export class ScreenPair extends SbElement {
   private renderSheet(parts: PairParts): void {
     const device = this.#confirm;
     if (device === null) return;
+    const busy = this.#pairingId !== null;
     parts.sheetShell.applyProps({ dismissName: PAIR_ACTIONS.cancel });
     parts.sheetForm.applyProps({
       title: t("screens.pair.confirm.title"),
@@ -790,9 +876,30 @@ export class ScreenPair extends SbElement {
       closeName: PAIR_ACTIONS.cancel,
       primaryLabel: t("screens.pair.confirm.primary"),
       primaryName: PAIR_ACTIONS.confirm,
+      primaryDisabled: busy,
       secondaryLabel: t("screens.pair.confirm.cancel"),
       secondaryName: PAIR_ACTIONS.cancel
     });
+    // ButtonPrimary.render replaces its children on the first render
+    // (`replaceChildren(label)`), so the spinner is attached in a microtask
+    // after the component render (ISSUE-272).
+    queueMicrotask(() => this.syncSheetSpinner());
+  }
+
+  /** Attach/remove the spinner inside the sheet's primary (ISSUE-272). */
+  private syncSheetSpinner(attempt = 0): void {
+    const primary = this.#parts?.sheetForm.querySelector<HTMLElement>(
+      ".sb-dialog-form__primary"
+    );
+    if (primary === null || primary === undefined) return;
+    if (primary.querySelector(".sb-button-primary__label") === null && attempt < 4) {
+      queueMicrotask(() => this.syncSheetSpinner(attempt + 1));
+      return;
+    }
+    const busy = this.#pairingId !== null && this.#confirm !== null;
+    const existing = primary.querySelector(".sb-screen-pair__spinner");
+    if (busy && existing === null) primary.append(createSpinner());
+    else if (!busy && existing !== null) existing.remove();
   }
 
   /** Attach the compact composition or the wide body, plus the open sheet. */
@@ -826,9 +933,9 @@ export class ScreenPair extends SbElement {
     capSection.className = "sb-screen-pair__capabilities";
     const capLabel = document.createElement("sb-section-label") as SectionLabel;
     capLabel.applyProps({ label: t("screens.pair.sources") });
-    // The `Scan sources` rows (ISSUE-255): the capability row is wrapped in a
-    // screen-local list item that also carries its 4 px scanning track — the
-    // contract PrefRow owns its own children and is not modified.
+    // The `Scan sources` rows (ISSUE-255/268): the capability row is wrapped
+    // in a screen-local list item that also carries its spinner in the row —
+    // the contract PrefRow owns its own children and is not modified.
     const sourceList = document.createElement("ul");
     sourceList.className = "sb-screen-pair__source-list";
     sourceList.setAttribute("aria-label", t("screens.pair.sources"));
@@ -843,15 +950,9 @@ export class ScreenPair extends SbElement {
         label: t(labelKey),
         value: t("screens.pair.capability.notAvailable")
       });
-      const track = document.createElement("div");
-      track.className = "sb-screen-pair__source-track";
-      track.setAttribute("aria-hidden", "true");
-      const fill = document.createElement("div");
-      fill.className = "sb-screen-pair__source-fill";
-      track.append(fill);
-      item.append(row);
+      item.append(createSpinner(), row);
       sourceList.append(item);
-      return { item, row, track };
+      return { item, row };
     };
     const bleSource = createSource("ble", "screens.pair.capability.ble");
     const antSource = createSource("ant", "screens.pair.capability.ant");
@@ -914,9 +1015,9 @@ export class ScreenPair extends SbElement {
     body.append(
       capSection,
       progress,
+      connectedSection,
       hint,
       nearbySection,
-      connectedSection,
       empty,
       failed,
       note

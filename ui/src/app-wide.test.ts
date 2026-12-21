@@ -967,8 +967,9 @@ describe("wide shell composition (UI-18)", () => {
     expect(footerPrimary?.querySelector(".sb-button-primary__label")?.textContent).toBe(
       "Stop scan"
     );
-    // ISSUE-255: the available Scan-sources row (BLE) carries the scanning
-    // state; ANT+ is not available and never animates.
+    // ISSUE-255/268: the available Scan-sources row (BLE) carries the scanning
+    // state and a spinner in the row; ANT+ is not available and never shows
+    // one. The 4 px track is gone.
     const sources = [...shell.querySelectorAll<HTMLElement>(".sb-screen-pair__source")];
     expect(
       sources.map((row) => [row.getAttribute("data-capability"), row.getAttribute("data-state")])
@@ -976,7 +977,11 @@ describe("wide shell composition (UI-18)", () => {
       ["ble", "scanning"],
       ["ant", "unavailable"]
     ]);
-    expect(shell.querySelectorAll(".sb-screen-pair__source-fill")).toHaveLength(1);
+    expect(
+      shell.querySelector('.sb-screen-pair__source[data-capability="ble"] .sb-screen-pair__spinner')
+    ).not.toBeNull();
+    expect(shell.querySelectorAll(".sb-screen-pair__source-track")).toHaveLength(0);
+    expect(shell.querySelectorAll(".sb-screen-pair__source-fill")).toHaveLength(0);
 
     click(footerPrimary ?? null);
     await flush();
