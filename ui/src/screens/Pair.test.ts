@@ -497,6 +497,33 @@ describe("pair screen capability state and scan", () => {
     expect(screen.querySelectorAll(".sb-screen-pair__source-track")).toHaveLength(0);
   });
 
+  it("drops a late scan rejection after the screen unmounted and ignores a paired tile press", async () => {
+    const pending = deferred<ScanResultDto>();
+    const { transport } = transportWith((command) =>
+      command === "scan_devices" ? pending.promise : undefined
+    );
+    setTransport(transport);
+    const { screen } = mountScreen();
+    await flush();
+    expect(screen.phase).toBe("scanning");
+    // Unmount while the scan is open: the late rejection is dropped.
+    screen.remove();
+    pending.reject(new Error("late scan failure"));
+    await flush();
+    expect(screen.phase).toBe("scanning");
+
+    // A synthetic press on an already paired (inert) tile does nothing.
+    const ready = await mountReady(() => undefined);
+    await flush();
+    const pairedRow = tile(ready.screen, "ble:66:77:88:99:aa:bb");
+    expect(pairedRow.getAttribute("data-paired")).toBe("true");
+    expect(pairedRow.getAttribute("data-ready")).toBe("true");
+    action(pairedRow.querySelector("sb-list-tile"), { name: PAIR_ACTIONS.device });
+    await flush();
+    expect(ready.calls.filter((call) => call.command === "pair_device")).toHaveLength(0);
+    expect(ready.screen.confirmDevice).toBeNull();
+  });
+
   it("re-enables Stop scan when the cancel itself fails and still renders the scan answer", async () => {
     const pending = deferred<ScanResultDto>();
     const { calls, transport } = transportWith((command) => {
