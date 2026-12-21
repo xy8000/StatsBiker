@@ -1248,6 +1248,16 @@ export const strings = {
         title: "Bluetooth not available",
         body: "Bluetooth LE is not available on this device, so nearby devices cannot be scanned."
       },
+      // The per-source scan state (ISSUE-249, operator decision 2026-12-21):
+      // each of the four discovery kinds the scan looks for carries its own
+      // state — scanning (its own indeterminate bar), found or not found once
+      // the scan window ended. The kind names come from `screens.pair.kind`.
+      scanStatus: {
+        label: "Scan status",
+        scanning: "Scanning",
+        found: "Found",
+        notFound: "Not found"
+      },
       scanAgain: "Scan again",
       stopScan: "Stop scan",
       // The confirm sheet a controllable device opens (`Pair as control`,

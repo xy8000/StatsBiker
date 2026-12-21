@@ -884,6 +884,95 @@ describe("wide shell composition (UI-18)", () => {
     expect(screen?.getAttribute("data-layout")).toBe("wide");
     expect(screen?.querySelector("sb-screen-header-phone")).toBeNull();
     expect(screen?.querySelector(".sb-screen-devices__body")).not.toBeNull();
+    // ISSUE-249: no ⋯ in the wide header, and the shell footer carries the
+    // one primary action of L08 (`Add device`) instead of a body row.
+    expect(laptop?.querySelector("sb-screen-header sb-menu-button")).toBeNull();
+    const footer = shell.querySelector<HTMLElement>(".sb-laptop-shell__footer");
+    expect(footer?.hidden).toBe(false);
+    expect(
+      footer?.querySelector(".sb-button-primary__label")?.textContent
+    ).toBe("Add device");
+    expect(screen?.querySelector(".sb-screen-devices__toolbar")).toBeNull();
+    expect(screen?.querySelector(".sb-screen-devices__add")).toBeNull();
+  });
+
+  it("wires the shell footer for Devices and Pair and hides it on routes without a primary (ISSUE-249)", async () => {
+    setViewportWidth(1440);
+    const shell = createShell({ fixture: "default", route: "devices" });
+    await flush();
+    await flush();
+    const laptop = shell.querySelector("sb-laptop-shell") as LaptopShell;
+    const footer = laptop.querySelector<HTMLElement>(".sb-laptop-shell__footer");
+    const footerPrimary = laptop.querySelector<HTMLElement>(
+      ".sb-laptop-shell__footer > sb-button-primary"
+    );
+    expect(footer?.hidden).toBe(false);
+    expect(footerPrimary?.querySelector(".sb-button-primary__label")?.textContent).toBe(
+      "Add device"
+    );
+
+    // The footer primary's sb-action is forwarded to the mounted screen and
+    // opens the Pair route; pair writes its own primary into the same bar.
+    click(footerPrimary ?? null);
+    await flush();
+    await flush();
+    expect(shell.route).toBe("pair");
+    expect(footer?.hidden).toBe(false);
+    expect(footerPrimary?.querySelector(".sb-button-primary__label")?.textContent).toBe(
+      "Scan again"
+    );
+    expect(
+      shell.querySelector("sb-laptop-shell sb-screen-pair")?.querySelector(
+        ".sb-screen-pair__wide-actions"
+      )
+    ).toBeNull();
+
+    // Leaving for a route without a primary hides the footer again.
+    shell.dispatchEvent(
+      new CustomEvent("sb-action", { detail: { name: "nav", item: "history" }, bubbles: true })
+    );
+    await flush();
+    await flush();
+    expect(shell.route).toBe("history");
+    expect(footer?.hidden).toBe(true);
+  });
+
+  it("shows Stop scan in the shell footer on the scanning pair state and cancels the scan", async () => {
+    setViewportWidth(1440);
+    const shell = createShell({ fixture: "pair-scanning", route: "pair" });
+    await flush();
+    await flush();
+    const footer = shell.querySelector<HTMLElement>(".sb-laptop-shell__footer");
+    const footerPrimary = shell.querySelector<HTMLElement>(
+      ".sb-laptop-shell__footer > sb-button-primary"
+    );
+    expect(footer?.hidden).toBe(false);
+    expect(footerPrimary?.querySelector(".sb-button-primary__label")?.textContent).toBe(
+      "Stop scan"
+    );
+    // The per-source scan block shows all four kinds scanning.
+    const rows = [...shell.querySelectorAll<HTMLElement>(".sb-screen-pair__scan-row")];
+    expect(rows.map((row) => row.getAttribute("data-state"))).toEqual([
+      "scanning",
+      "scanning",
+      "scanning",
+      "scanning"
+    ]);
+
+    click(footerPrimary ?? null);
+    await flush();
+    await flush();
+    expect(footerPrimary?.querySelector(".sb-button-primary__label")?.textContent).toBe(
+      "Scan again"
+    );
+    expect(shell.querySelector("sb-laptop-shell sb-screen-pair")?.getAttribute("data-layout")).toBe(
+      "wide"
+    );
+    expect(
+      [...shell.querySelectorAll<HTMLElement>(".sb-screen-pair__scan-row")].map((row) =>
+        row.getAttribute("data-state")
+      )
+    ).toEqual(["not-found", "not-found", "not-found", "not-found"]);
   });
 
   it("renders the pair route inside the LaptopShell with the back chevron and returns to its origin (UI-32)", async () => {

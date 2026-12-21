@@ -186,6 +186,54 @@ describe("ScreenHeader menu slot", () => {
     expect(events[0]?.bubbles).toBe(true);
     expect(events[0]?.target).toBe(menu);
   });
+
+  it("defaults to the master menu and drops the whole slot when menu is false (ISSUE-249)", async () => {
+    const el = create();
+    await flush();
+    expect(el.menu).toBe(true);
+    expect(el.querySelector(".sb-screen-header__menu-slot")).not.toBeNull();
+
+    el.menu = false;
+    await flush();
+    expect(el.menu).toBe(false);
+    expect(el.getAttribute("menu")).toBe("false");
+    // No hidden focusable button either: the slot is detached.
+    expect(el.querySelector("sb-menu-button")).toBeNull();
+    expect(el.querySelector(".sb-screen-header__menu-slot")).toBeNull();
+    expect([...el.children].map((child) => child.className)).toEqual([
+      "sb-icon-button sb-screen-header__back",
+      "sb-screen-header__titles",
+      "sb-icon-button sb-screen-header__action"
+    ]);
+
+    // Turning it back on re-attaches the slot at the end of the fixed order.
+    el.menu = true;
+    await flush();
+    expect(el.getAttribute("menu")).toBe("true");
+    expect(el.querySelector(".sb-screen-header__menu-slot sb-menu-button")).not.toBeNull();
+    expect([...el.children].map((child) => child.className)).toEqual([
+      "sb-icon-button sb-screen-header__back",
+      "sb-screen-header__titles",
+      "sb-icon-button sb-screen-header__action",
+      "sb-screen-header__menu-slot"
+    ]);
+  });
+
+  it("reads the menu attribute form (menu=\"false\") without losing the default", async () => {
+    const el = document.createElement("sb-screen-header") as ScreenHeader;
+    el.setAttribute("menu", "false");
+    document.body.appendChild(el);
+    await flush();
+    expect(el.menu).toBe(false);
+    expect(el.querySelector("sb-menu-button")).toBeNull();
+
+    const plain = document.createElement("sb-screen-header") as ScreenHeader;
+    plain.setAttribute("menu", "true");
+    document.body.appendChild(plain);
+    await flush();
+    expect(plain.menu).toBe(true);
+    expect(plain.querySelector("sb-menu-button")).not.toBeNull();
+  });
 });
 
 describe("ScreenHeader link slot (UI-27)", () => {

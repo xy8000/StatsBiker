@@ -59,17 +59,22 @@ describe("LaptopShell structure", () => {
     expect(nav?.querySelectorAll(".sb-nav-rail__button")).toHaveLength(5);
 
     const main = el.querySelector(".sb-laptop-shell__main");
-    expect(main?.children.length).toBe(2);
+    expect(main?.children.length).toBe(3);
     expect(main?.children[0]?.tagName.toLowerCase()).toBe("sb-screen-header");
     expect(main?.children[1]?.classList.contains("sb-laptop-shell__content")).toBe(true);
+    expect(main?.children[2]?.classList.contains("sb-laptop-shell__footer")).toBe(true);
     const header = el.querySelector("sb-screen-header") as ScreenHeader | null;
     expect(header).not.toBeNull();
     expect(header?.querySelector("h1")?.textContent).toBe("Workouts");
     expect(header?.querySelector(".sb-screen-header__subtitle")?.textContent).toBe(
       "5 sessions · 30 to 120 min"
     );
-    expect(header?.querySelector("sb-menu-button")).not.toBeNull();
+    // ISSUE-249: the wide header carries no ⋯ by default.
+    expect(header?.querySelector("sb-menu-button")).toBeNull();
+    expect(header?.querySelector(".sb-screen-header__menu-slot")).toBeNull();
     expect(el.contentSlot.classList.contains("sb-laptop-shell__content")).toBe(true);
+    // The footer is hidden while no footer label is set.
+    expect(el.querySelector<HTMLElement>(".sb-laptop-shell__footer")?.hidden).toBe(true);
   });
 
   it("falls back to the master's title sample and hides the empty subtitle", async () => {
@@ -272,6 +277,85 @@ describe("LaptopShell structure", () => {
     await flush();
     expect(el.querySelector(".sb-screen-header__link")).toBeNull();
   });
+
+  it("shows the wide header menu only when the menu prop is set (ISSUE-249)", async () => {
+    resize(1440);
+    const el = create();
+    await flush();
+    const header = el.querySelector("sb-screen-header") as ScreenHeader;
+    expect(el.menu).toBe(false);
+    expect(header.menu).toBe(false);
+    expect(el.querySelector("sb-menu-button")).toBeNull();
+
+    el.menu = true;
+    await flush();
+    expect(el.menu).toBe(true);
+    expect(el.hasAttribute("menu")).toBe(true);
+    expect(header.menu).toBe(true);
+    expect(el.querySelector("sb-screen-header .sb-screen-header__menu-slot sb-menu-button")).not.toBeNull();
+
+    el.menu = false;
+    await flush();
+    expect(el.hasAttribute("menu")).toBe(false);
+    expect(el.querySelector("sb-menu-button")).toBeNull();
+  });
+
+  it("draws the wide footer action bar from footer props and bubbles its action (ISSUE-249)", async () => {
+    resize(1440);
+    const el = create();
+    await flush();
+    const footer = el.querySelector<HTMLElement>(".sb-laptop-shell__footer");
+    expect(footer?.hidden).toBe(true);
+    expect(el.footerLabel).toBe("");
+    expect(el.footerAction).toBe("");
+    expect(el.footerDisabled).toBe(false);
+
+    el.footerLabel = "Add device";
+    el.footerAction = "addDevice";
+    await flush();
+    expect(el.getAttribute("footer-label")).toBe("Add device");
+    expect(el.getAttribute("footer-action")).toBe("addDevice");
+    expect(footer?.hidden).toBe(false);
+    const primary = el.querySelector<HTMLElement>(".sb-laptop-shell__footer > sb-button-primary");
+    expect(primary?.querySelector(".sb-button-primary__label")?.textContent).toBe("Add device");
+    expect(primary?.hasAttribute("disabled")).toBe(false);
+
+    const events: unknown[] = [];
+    el.addEventListener("sb-action", (event) => events.push((event as CustomEvent).detail));
+    primary?.click();
+    expect(events).toEqual([{ name: "addDevice" }]);
+
+    // Disabled state and the "" fallback action name.
+    el.footerDisabled = true;
+    await flush();
+    expect(primary?.hasAttribute("disabled")).toBe(true);
+    primary?.click();
+    expect(events).toHaveLength(1);
+
+    el.footerDisabled = false;
+    el.footerAction = "";
+    await flush();
+    expect(primary?.hasAttribute("disabled")).toBe(false);
+    primary?.click();
+    expect(events).toHaveLength(2);
+    expect(events[1]).toEqual({ name: "footer" });
+
+    // Clearing the label hides the whole bar again.
+    el.footerLabel = "";
+    await flush();
+    expect(footer?.hidden).toBe(true);
+
+    // Nullish words clear the string props.
+    el.footerLabel = "Scan again";
+    el.footerAction = "scanAgain";
+    await flush();
+    el.footerLabel = null as unknown as string;
+    el.footerAction = null as unknown as string;
+    await flush();
+    expect(el.footerLabel).toBe("");
+    expect(el.footerAction).toBe("");
+    expect(footer?.hidden).toBe(true);
+  });
 });
 
 describe("LaptopShell rail collapse", () => {
@@ -324,5 +408,15 @@ describe("LaptopShell stylesheet", () => {
     expect(css).toMatch(/\.sb-laptop-shell__header\s*\{[^}]*flex:\s*0 0 auto/);
     expect(css).toMatch(/\.sb-laptop-shell__content\s*\{[^}]*min-block-size:\s*0/);
     expect(css).toMatch(/\.sb-laptop-shell__content\s*\{[^}]*overflow-block:\s*auto/);
+  });
+
+  it("draws the wide footer action bar with the contract primary at the 44 px floor (ISSUE-249)", () => {
+    expect(css).toContain(".sb-laptop-shell__footer {");
+    expect(css).toMatch(/\.sb-laptop-shell__footer\s*\{[^}]*justify-content:\s*flex-end/);
+    expect(css).toMatch(/\.sb-laptop-shell__footer\s*\{[^}]*max-inline-size:\s*1152px/);
+    expect(css).toMatch(/\.sb-laptop-shell__footer\s*\{[^}]*border-block-start:\s*1px solid var\(--color-border-subtle\)/);
+    expect(css).toMatch(
+      /\.sb-laptop-shell__footer\s*>\s*sb-button-primary\s*\{[^}]*inline-size:\s*200px;[^}]*min-block-size:\s*var\(--density-target-min\)/
+    );
   });
 });

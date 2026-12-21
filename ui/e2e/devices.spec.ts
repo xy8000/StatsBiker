@@ -482,7 +482,7 @@ test("devices-fault keeps a lost device offline: one — in Live and no LIVE blo
   expect(errors).toEqual([]);
 });
 
-test("devices-empty renders the empty state and Add device opens the pair surface", async ({
+test("devices-empty renders the empty state and Add device in the shell footer opens the pair surface", async ({
   page
 }) => {
   const errors = watchErrors(page);
@@ -493,17 +493,57 @@ test("devices-empty renders the empty state and Add device opens the pair surfac
   await expect(empty.locator(".sb-empty-state__body")).toHaveText("Paired devices appear here.");
   await expect(screen.locator(".sb-screen-devices__layout")).toBeHidden();
   await expect(screen.locator(".sb-screen-devices__values")).toBeHidden();
-  await expect(screen.locator(".sb-screen-devices__add")).toBeVisible();
+  // ISSUE-249: `Add device` is the shell footer primary, not a top-row button.
+  expect(await screen.locator(".sb-screen-devices__add").count()).toBe(0);
+  expect(await screen.locator(".sb-screen-devices__toolbar").count()).toBe(0);
+  const footer = page.locator("sb-laptop-shell .sb-laptop-shell__footer");
+  await expect(footer).toBeVisible();
+  const add = footer.locator(":scope > sb-button-primary");
+  await expect(add).toHaveText("Add device");
   await assertLayout(page, "devices-empty at 1440 px");
 
-  await screen.locator(".sb-screen-devices__add").click();
+  await add.click();
   await expect(page.locator("sb-laptop-shell sb-screen-pair")).toBeVisible();
   await expect(page.locator("sb-laptop-shell sb-screen-header h1")).toHaveText("Add device");
   await expect(
     page.locator("sb-laptop-shell .sb-nav-rail__button[data-item='devices']")
   ).toHaveAttribute("aria-current", "page");
+  // The same shell footer now carries the Add-device primary.
+  const pairFooter = page.locator("sb-laptop-shell .sb-laptop-shell__footer");
+  await expect(pairFooter.locator(":scope > sb-button-primary")).toHaveText("Scan again");
   await page.locator("sb-laptop-shell sb-screen-header .sb-screen-header__back").click();
   await expect(page.locator("sb-laptop-shell sb-screen-devices")).toBeVisible();
+  await expect(pairFooter.locator(":scope > sb-button-primary")).toHaveText("Add device");
+  expect(errors).toEqual([]);
+});
+
+test("the wide footer bar holds Add device at the right edge of the 1152 column at 1440 px (ISSUE-249)", async ({
+  page
+}) => {
+  const errors = watchErrors(page);
+  for (const width of [1200, 1280, 1440, 1920]) {
+    const screen = await openDevices(page, "default", width);
+    // No ⋯ in any wide header (ISSUE-249).
+    expect(await page.locator("sb-laptop-shell sb-screen-header sb-menu-button").count()).toBe(0);
+    expect(await screen.locator(".sb-screen-devices__toolbar").count()).toBe(0);
+    const footer = page.locator("sb-laptop-shell .sb-laptop-shell__footer");
+    await expect(footer).toBeVisible();
+    const primary = footer.locator(":scope > sb-button-primary");
+    await expect(primary).toHaveText("Add device");
+    const box = await primary.boundingBox();
+    if (box === null) throw new Error("no footer button box");
+    expect(Math.round(box.width)).toBe(200);
+    expect(Math.round(box.height)).toBeGreaterThanOrEqual(44);
+    // The button sits above the window edge: bottom at the L04 y 852 baseline
+    // of the 900-high frame when the viewport is 900 high.
+    expect(Math.round(box.y + box.height)).toBe(900 - 48);
+    // Right edge lines up with the content column (the footer's 1152 cap).
+    const footerBox = await footer.boundingBox();
+    if (footerBox === null) throw new Error("no footer box");
+    expect(Math.round(box.x + box.width)).toBe(Math.round(footerBox.x + footerBox.width));
+    expect(Math.round(footerBox.width)).toBe(Math.min(1152, width - (width >= 1440 ? 240 : 64) - 48));
+    await assertLayout(page, `devices footer at ${width} px`);
+  }
   expect(errors).toEqual([]);
 });
 

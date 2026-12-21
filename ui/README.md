@@ -3769,3 +3769,61 @@ tone on live surfaces), `e2e/devices.spec.ts` (six columns at 1200/1280/1440/
 
 Screenshots (Chromium, 1440×900 plus 1280/1920, before = `origin/main` c322de6,
 after = this branch) are in the PR body and attached to card `t_ac1976e8`.
+
+## Devices round 3: wide footer, no ⋯, per-source scan status (ISSUE-249)
+
+Operator decisions recorded in #249 (2026-12-21, chat) and the review comment
+are the specification; this pass follows the decisions where they override the
+review (a real footer on Devices and Add device instead of a body action row,
+and a per-source scanning state with an own animated bar per source).
+
+| Piece | Where | What it does |
+|---|---|---|
+| One wide footer | `src/components/LaptopShell.ts/.css` (footer props: `footerLabel`, `footerAction`, `footerDisabled`), `src/screens/screen.ts` (`ScreenContext.setFooterAction`), `src/app.ts` | The LaptopShell owns the one footer action bar under the content scroll area: 1152 px column, 1 px `border.subtle` rule, one contract `ButtonPrimary` 200 px wide at the `--density-target-min` 44 px floor, right-aligned, bottom edge on the L04 y 852 baseline of the 900 frame (`margin-block-end: var(--space-7)`). Hidden while no label is set, so only screens with a primary action draw it; the shell resets it on route changes and on the error state and forwards a footer `sb-action` to the mounted screen (like the header action). |
+| Devices L08 | `src/screens/Devices.ts/.css` | The top-row toolbar (`__toolbar` / `__add`) is gone; the screen writes `Add device` / `addDevice` into the shell footer on every render and clears it on `unmount`. The footer action is handled like a child component's action (`event.target === this && "route" in detail` guard) and re-emits the routed `{ name: "addDevice", route: "pair" }`. |
+| Pair wide | `src/screens/Pair.ts/.css` | The `__wide-actions` row is gone; the wide composition writes `Scan again` / `Stop scan` (and its disabled state while cancelling or pairing) into the shell footer through `setFooterAction`. The compact composition keeps the contract `BottomBarTwoAction`. |
+| No ⋯ in wide headers | `src/components/ScreenHeader.ts` (`menu` prop, default true; `menu=false` detaches the menu slot and its button), `src/components/LaptopShell.ts` (`menu` prop, default false) | Every wide route renders no `sb-menu-button`; the phone Summary overflow (`lib/menu.ts`) is untouched. `menu` is an additive prop; `component-contract.json` stays as it was (Penpot is off). |
+| Per-source scan status | `src/screens/Pair.ts` (`PAIR_SCAN_SOURCES`, `scanSourceState`, `renderScan`), `Pair.css` (`__scan*`), `src/copy/strings.ts` (`screens.pair.scanStatus`) | A `SCAN STATUS` section with four rows (Trainer, Heart rate, Power, Speed and cadence — the existing `screens.pair.kind` words). While the scan window is open each row is `scanning` with its own 4 px indeterminate bar (`__progress-track` / `__progress-fill`, the ISSUE-235 transform animation, 40 % resting fill under the global `prefers-reduced-motion` rule) under the `Searching for devices` caption; once the answer is in every row reads `Found` or `Not found` with no bar (also shown in the `nothing` state). The single progress line stays for the in-flight `pair_device` (`Pairing` / `Connecting`) only. Deriving found/not-found is a presentation projection on the scan answer (`ScanResultDto` carries no per-source progress field yet). |
+
+Recorded deviations / conflicts:
+
+- **Wide footer vs the review's "Wide-Action-Zeile direkt unter dem Header"**:
+  the operator decision (2026-12-21) overrides it — both screens get the
+  bottom footer instead; the review's L08 header-band `Add device` (160×40)
+  stays a drawing record.
+- **Wide footer is a LaptopShell region, not a screen composite**: one footer
+  implementation for both screens (and later ones), same `ButtonPrimary` and
+  same 200 × 44 geometry (review asked for one width/height for both
+  primaries); the screens only write label/action/disabled.
+- **No ⋯ on any wide route, default off**: the `menu` prop exists so a future
+  route with a real overflow can turn it on; `docs/penpot/menu-overlay.md` and
+  the L08/DSN-01 frames keep the ⋯ as a drawing record.
+- **Review §1.2 (rail foot "No devices connected" / nowrap status word) and
+  §1.3 (pair-nothing body, tip card only while scanning) are not part of this
+  card**: the operator's round-3 answer is the footer, the per-source scanning,
+  removing the ⋯ and consistency ("the main design complaint is the missing
+  footer — nothing else for now"); those review points stay open as
+  follow-up work.
+- **New words, no new token, no new component under `src/components/`**: the
+  scan status words (`Scan status`, `Scanning`, `Found`, `Not found`) live in
+  `strings.ts`; the per-source block is a screen composite in `Pair.ts`.
+
+Tests: `src/components/ScreenHeader.test.ts` (menu default true, `menu=false`
+detaches the slot, attribute form), `src/components/LaptopShell.test.ts` (menu
+off by default, footer hidden until a label is set, label/action/disabled
+reflection, footer action bubbles, stylesheet), `src/screens/Devices.test.ts`
+(footer writer calls, routed Add device from a forwarded footer action, clear
+on unmount, no toolbar), `src/screens/Pair.test.ts` (per-source rows and states
+in scanning / nearby / nothing, `scanSourceState`, footer writer in wide,
+Stop scan / disabled state, unmount clear), `src/app-wide.test.ts` (Devices /
+Pair shell footer end to end, Stop scan cancels the scan, hidden on History,
+no ⋯), `tests/device-routes-css.test.ts` + `tests/devices-css.test.ts`,
+`e2e/devices.spec.ts` (footer geometry at 1200/1280/1440/1920, Add device in
+the footer routes Pair and back, no ⋯, `devices-empty`), `e2e/pair.spec.ts`
+(per-source scanning bars running, reduced-motion resting 40 %, Stop scan →
+Not found per source, wide footer, no wide actions row).
+
+Screenshots (Chromium, before = `origin/main` 400fa98, after = this branch):
+1440×900, 1280×900 and 1920×900 for Devices and Add device plus
+`devices-empty` and the wide `pair-scanning` state, in the PR body and
+attached to card `t_8728c5c2`.

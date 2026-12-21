@@ -26,8 +26,12 @@
 //              hidden (style-guide §19: "screen actions on the right").
 //              `action-name` is the sb-action name it emits (default
 //              `action`); the word is the glyph, as on ScreenHeaderPhone.
-//   - menu   — always the nested `cmp / menu` master (`<sb-menu-button>`); its
-//              own `sb-action` `{ name: "menu" }` bubbles through the header.
+//   - menu   — the nested `cmp / menu` master (`<sb-menu-button>`); its own
+//              `sb-action` `{ name: "menu" }` bubbles through the header.
+//              `menu` is a boolean prop, default true (the master); `false`
+//              does not attach the menu slot at all — no hidden focusable
+//              button (ISSUE-249: the wide header carries no ⋯, the shell
+//              passes `menu: false` by default; the phone overflow stays).
 // See docs/style-guide.md §20: the header is the one overflow surface of a
 // laptop screen, and the ride screen uses its own 56-high ride topbar instead.
 
@@ -47,6 +51,7 @@ interface ScreenHeaderParts {
   link: HTMLButtonElement;
   action: IconButton;
   menu: MenuButton;
+  menuSlot: HTMLDivElement;
 }
 
 const DEFAULT_LINK_NAME = "link";
@@ -59,7 +64,8 @@ export class ScreenHeader extends SbElement {
     "link-label",
     "link-name",
     "action-label",
-    "action-name"
+    "action-name",
+    "menu"
   ];
   static booleanAttributes = ["back"];
 
@@ -70,6 +76,7 @@ export class ScreenHeader extends SbElement {
   #linkName = DEFAULT_LINK_NAME;
   #actionLabel = "";
   #actionName = DEFAULT_ACTION_NAME;
+  #menu = true;
   #parts: ScreenHeaderParts | null = null;
 
   get title(): string {
@@ -165,9 +172,33 @@ export class ScreenHeader extends SbElement {
     this.requestRender();
   }
 
+  /** Whether the nested `cmp / menu` (⋯) is drawn; default true (the master). */
+  get menu(): boolean {
+    return this.#menu;
+  }
+
+  set menu(value: boolean) {
+    // The attribute form is `menu="false"` (or `menu="true"`); absence means
+    // the master default, which is true.
+    const next = !(value === false || (value as unknown) === "false");
+    if (next === this.#menu) return;
+    this.#menu = next;
+    this.reflectString("menu", next ? "true" : "false");
+    this.requestRender();
+  }
+
   protected render(): void {
     this.classList.add("sb-screen-header");
     const parts = this.ensureParts();
+
+    // ISSUE-249: a header without the overflow menu attaches neither the
+    // slot nor a hidden button — the wide header draws no ⋯.
+    if (this.#menu) {
+      if (parts.menuSlot.parentElement !== this) this.appendChild(parts.menuSlot);
+    } else {
+      parts.menuSlot.remove();
+    }
+
     parts.back.button.hidden = !this.#back;
     parts.title.textContent = this.displayTitle;
     parts.subtitle.textContent = this.#subtitle;
@@ -226,7 +257,7 @@ export class ScreenHeader extends SbElement {
     menuSlot.replaceChildren(menu);
 
     this.replaceChildren(back.button, titles, action.button, menuSlot);
-    this.#parts = { back, title, subtitle, link, action, menu };
+    this.#parts = { back, title, subtitle, link, action, menu, menuSlot };
     return this.#parts;
   }
 

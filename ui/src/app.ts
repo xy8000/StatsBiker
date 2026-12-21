@@ -289,6 +289,11 @@ export class SbAppShell extends SbElement {
   #wideLinkName = "";
   #wideActionLabel = "";
   #wideActionName = "";
+  // The wide footer's one primary action (ISSUE-249): owned by the shell's
+  // LaptopShell, filled in by the mounted screen through ScreenContext.
+  #wideFooterLabel = "";
+  #wideFooterAction = "";
+  #wideFooterDisabled = false;
   // The ride the `summary` route was opened for (History row, UI-27/UI-28):
   // the screen then renders that stored ride as `Ride details`. The row
   // action carries the ride id (and a merged row its other sources); the
@@ -375,6 +380,9 @@ export class SbAppShell extends SbElement {
     this.#wideLinkName = "";
     this.#wideActionLabel = "";
     this.#wideActionName = "";
+    this.#wideFooterLabel = "";
+    this.#wideFooterAction = "";
+    this.#wideFooterDisabled = false;
     this.reflectString("route", next);
     if (this.#connected) this.#applyDocumentTheme();
     this.requestRender();
@@ -636,7 +644,10 @@ export class SbAppShell extends SbElement {
         linkLabel: this.#wideLinkLabel,
         linkName: this.#wideLinkName || undefined,
         actionLabel: this.#wideActionLabel,
-        actionName: this.#wideActionName
+        actionName: this.#wideActionName,
+        footerLabel: this.#wideFooterLabel,
+        footerAction: this.#wideFooterAction,
+        footerDisabled: this.#wideFooterDisabled
       });
       if (this.firstElementChild !== laptop) this.replaceChildren(laptop);
       const slot = laptop.contentSlot;
@@ -712,6 +723,8 @@ export class SbAppShell extends SbElement {
           setHeaderAction: (label, actionName) =>
             this.#setWideHeaderAction(label, actionName),
           setHeaderLink: (label, actionName) => this.#setWideHeaderLink(label, actionName),
+          setFooterAction: (label, actionName, disabled) =>
+            this.#setWideFooterAction(label, actionName, disabled),
           ...pairOrigin,
           ...(this.#rideContext === null
             ? {}
@@ -784,6 +797,28 @@ export class SbAppShell extends SbElement {
     this.#laptopShell?.applyProps({
       linkLabel: this.#wideLinkLabel,
       linkName: this.#wideLinkName || undefined
+    });
+  }
+
+  /** Update the wide LaptopShell footer's one primary action (ISSUE-249). */
+  #setWideFooterAction(label: string, actionName: string, disabled = false): void {
+    const nextLabel = label ?? "";
+    const nextAction = actionName ?? "";
+    const nextDisabled = disabled === true;
+    if (
+      nextLabel === this.#wideFooterLabel &&
+      nextAction === this.#wideFooterAction &&
+      nextDisabled === this.#wideFooterDisabled
+    ) {
+      return;
+    }
+    this.#wideFooterLabel = nextLabel;
+    this.#wideFooterAction = nextAction;
+    this.#wideFooterDisabled = nextDisabled;
+    this.#laptopShell?.applyProps({
+      footerLabel: this.#wideFooterLabel,
+      footerAction: this.#wideFooterAction,
+      footerDisabled: this.#wideFooterDisabled
     });
   }
 
@@ -1162,6 +1197,16 @@ export class SbAppShell extends SbElement {
     this.#booted = false;
     this.#stopPoll();
     this.#unmountScreen();
+    // The error state unmounts the screen: its wide chrome writers drop with
+    // it (the footer would otherwise stay on the error view).
+    this.#wideFooterLabel = "";
+    this.#wideFooterAction = "";
+    this.#wideFooterDisabled = false;
+    this.#laptopShell?.applyProps({
+      footerLabel: "",
+      footerAction: "",
+      footerDisabled: false
+    });
     this.requestRender();
   }
 
@@ -1331,12 +1376,19 @@ export class SbAppShell extends SbElement {
       this.handleNavItem(item);
       return;
     }
-    // A wide header action (the LaptopShell's ScreenHeader, L04 Summary's
-    // `Quit`) sits outside the mounted screen: hand the event to the screen
-    // element's own listener, so the screen still owns what it means.
+    // A wide chrome action (the LaptopShell's ScreenHeader action —
+    // L04 Summary's `Quit` — or its footer primary — ISSUE-249's `Add
+    // device` / `Scan again` / `Stop scan`) sits outside the mounted screen:
+    // hand the event to the screen element's own listener, so the screen
+    // still owns what it means.
     const node = event.target as Node | null;
     const header = this.#laptopShell?.querySelector("sb-screen-header") ?? null;
-    if (node !== null && header !== null && header.contains(node)) {
+    const footer = this.#laptopShell?.querySelector(".sb-laptop-shell__footer") ?? null;
+    const fromChrome =
+      node !== null &&
+      ((header !== null && header.contains(node)) ||
+        (footer !== null && footer.contains(node)));
+    if (fromChrome) {
       const screenEl = this.#parts?.screenHost?.firstElementChild ?? null;
       if (screenEl !== null) {
         screenEl.dispatchEvent(new CustomEvent("sb-action", { detail, bubbles: true }));

@@ -10,8 +10,9 @@
  *
  * Compact/medium stacks the header over the body on the grid inset and the
  * bottom bar at the foot; wide (≥ 1200 px) draws the body in the LaptopShell's
- * content column (1152 px cap, responsive.md R2) with the primary action in
- * its own actions row and attaches no phone header or bottom bar.
+ * content column (1152 px cap, responsive.md R2) and attaches no phone header
+ * or bottom bar — the wide primary lives in the LaptopShell footer bar
+ * (ISSUE-249).
  *
  * Fluid width (NFR-63): the inset is the base theme's grid margin, never a
  * typed page width, and the breakpoints live only in theme/base.css.
@@ -60,6 +61,77 @@
   background-color: var(--color-bg-surface);
   border: 1px solid var(--color-border-surface);
   border-radius: var(--radius-md);
+}
+
+/* ---- the per-source scan block (ISSUE-249, operator decision) -----------
+ * Each discovery kind (Trainer, Heart rate, Power, Speed and cadence) has
+ * its own row: name + state word over its own 4 px indeterminate track while
+ * scanning; after the window the row keeps the word (`Found` / `Not found`)
+ * with no bar. The global base.css prefers-reduced-motion rule collapses
+ * each scanning fill to its resting 40 % picture — the state word carries
+ * the meaning. */
+
+.sb-screen-pair__scan {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.sb-screen-pair__scan-caption {
+  margin: 0;
+  font-size: var(--type-small);
+  font-weight: var(--type-body-small-weight);
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-pair__scan-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-inline-size: 0;
+}
+
+.sb-screen-pair__scan-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.sb-screen-pair__scan-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.sb-screen-pair__scan-name {
+  min-inline-size: 0;
+  font-size: var(--type-small);
+  font-weight: var(--type-body-small-weight);
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-pair__scan-state {
+  flex: 0 0 auto;
+  font-size: var(--type-caption);
+  font-weight: 600;
+  line-height: var(--type-body-small-line-height);
+  letter-spacing: 0.01em;
+  color: var(--color-text-secondary);
+}
+
+.sb-screen-pair__scan-row[data-state="found"] .sb-screen-pair__scan-state {
+  color: var(--color-text-primary);
 }
 
 /* ---- the scanning / pairing progress line (DSN-01 · Pair — scanning) ---- */
@@ -214,22 +286,6 @@
   color: var(--color-text-secondary);
 }
 
-/* ---- the wide actions row (primary action of the laptop composition) ----- */
-
-.sb-screen-pair__wide-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--space-4);
-  min-inline-size: 0;
-}
-
-/* The 40 px analysis button reaches the NFR-63 44 px floor (the L02 GO rule);
- * 200 px is the wide primary's drawn width. */
-.sb-screen-pair__wide-actions > sb-button-primary {
-  inline-size: 200px;
-  min-block-size: var(--density-target-min);
-}
-
 /* ---- the confirm sheet (DialogShell + DialogForm) ------------------------ */
 
 .sb-screen-pair__sheet {
@@ -253,11 +309,23 @@
   inline-size: 100%;
   max-inline-size: 1152px;
   margin-inline: auto;
-  padding-block: var(--space-2) var(--space-5);
+  /* The shell footer bar below the scroll area already carries the bottom
+   * spacing (ISSUE-249): no second inset that would push the foot note of the
+   * nearby state under the scroll edge at 900 px; the 12 px gap keeps the
+   * whole nearby state (capabilities, scan status, five tiles, note) inside
+   * the 900 px window without scrolling. */
+  gap: var(--space-3);
+  padding-block: var(--space-2) var(--space-0);
   padding-inline: 0;
 }
 
 /* Two tile columns on the laptop, the Settings grid rhythm. */
 .sb-screen-pair[data-layout="wide"] .sb-screen-pair__device-list {
   grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* The wide foot note keeps a short 8 px lead so the nearby state fits the
+ * 900 px window above the shell footer without a 1 px scroll (ISSUE-249). */
+.sb-screen-pair[data-layout="wide"] .sb-screen-pair__note {
+  padding-block-start: var(--space-2);
 }
