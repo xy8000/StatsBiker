@@ -25,3 +25,24 @@ describe("app shell stylesheets", () => {
     });
   }
 });
+
+describe("app shell error details stylesheet contract (ISSUE-261)", () => {
+  const css = stripComments(readCss("src/app.css"));
+
+  it("gives the Details toggle the 44 px target floor and the canvas tokens", () => {
+    const toggle = /\.sb-app-shell__details-toggle\s*\{[^}]*\}/.exec(css)?.[0] ?? "";
+    expect(toggle).toContain("min-block-size: var(--density-target-min)");
+    expect(toggle).toContain("min-inline-size: var(--density-target-min)");
+    expect(toggle).toContain("color: var(--color-text-primary)");
+    expect(toggle).toContain("border: 1px solid var(--color-border-subtle)");
+  });
+
+  it("wraps the selectable error text block anywhere without a fixed width", () => {
+    const block = /\.sb-app-shell__details-text\s*\{[^}]*\}/.exec(css)?.[0] ?? "";
+    expect(block).toContain("white-space: pre-wrap");
+    expect(block).toContain("overflow-wrap: anywhere");
+    expect(block).toContain("user-select: text");
+    expect(block).toContain("max-inline-size: 100%");
+    expect(block).toContain("font-family: inherit");
+  });
+});

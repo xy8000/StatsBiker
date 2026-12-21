@@ -614,13 +614,20 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Header band: 40 px on accent.brand with the on-brand caption (ISSUE-260,
+ * operator decision 2026-12-21: the band must differ from a hovered row on
+ * color.bg.subtle; deliberate deviation from style-guide §2/§19, recorded in
+ * the PR body). The 16 px inline padding is ISSUE-259: header and row cells
+ * share the same inset, so no text touches the table edge and the column
+ * edges line up. */
 .sb-screen-history__wide-table thead th {
   block-size: 40px;
   box-sizing: border-box;
-  padding: 0;
-  background-color: var(--color-bg-subtle);
+  padding-block: 0;
+  padding-inline: var(--space-4);
+  background-color: var(--color-accent-brand);
   border-block-end: 1px solid var(--color-border-subtle);
-  color: var(--color-text-secondary);
+  color: var(--color-accent-on-brand);
   font-size: var(--type-caption);
   font-weight: 600;
   line-height: 1.2728;
@@ -640,7 +647,8 @@
 .sb-screen-history__wide-cell {
   block-size: 56px;
   box-sizing: border-box;
-  padding: 0;
+  padding-block: 0;
+  padding-inline: var(--space-4);
   vertical-align: middle;
   font-size: var(--type-small);
   font-weight: 400;
@@ -765,9 +773,11 @@
   white-space: nowrap;
 }
 
-/* The trailing chevron: 20 px glyph, 8 px right inset (28 px cell). */
+/* The trailing chevron: 20 px glyph, 16 px right inset (36 px cell, ISSUE-259:
+ * matches the --space-4 outer table inset; the start inset stays 0 so the
+ * glyph keeps its full 20 px box). */
 .sb-screen-history__wide-chevron {
-  padding-inline-end: 8px;
+  padding-inline: 0 var(--space-4);
   font-size: var(--type-body);
   font-weight: 400;
   line-height: 1;

@@ -25,7 +25,7 @@
 // no colour literal and no custom-property reference.
 
 import { expect, test, type Page } from "@playwright/test";
-import { collectLayoutViolations, formatViolations } from "./layout";
+import { collectLayoutViolations, formatViolations, measureTableEdges } from "./layout";
 
 const SCREEN = "sb-app-shell .sb-app-shell__screen > sb-screen-summary";
 const PHONE = { width: 390, height: 900 };
@@ -381,5 +381,62 @@ test("a History row opens 05 Summary as a past ride at compact and medium width 
     await expect(page.locator("sb-app-shell")).toHaveAttribute("route", "history");
   }
 
+  expect(errors).toEqual([]);
+});
+
+test("the tables keep an inline inset and the wide zone table header uses the accent band (ISSUE-259, ISSUE-260)", async ({
+  page
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+
+  // Compact interval table at 390 px: 8 px air on both sides.
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.goto("/?route=summary&fixture=default");
+  const intervalTable = page.locator("sb-screen-summary .sb-screen-summary__interval-table");
+  await expect(intervalTable).toBeVisible();
+  const compact = await measureTableEdges(page, {
+    table: ".sb-screen-summary__interval-table",
+    headerCell: "thead th",
+    row: ".sb-screen-summary__interval-row",
+    cell: "th, td"
+  });
+  expect(compact.headerFirstTextLeft ?? 0).toBeGreaterThanOrEqual(compact.tableLeft + 6);
+  expect(compact.rowFirstTextLeft ?? 0).toBeGreaterThanOrEqual(compact.tableLeft + 6);
+  expect(compact.rowLastTextRight ?? 0).toBeLessThanOrEqual(compact.tableRight - 6);
+  expect(compact.headerFirstCellLeft).toBe(compact.rowFirstCellLeft);
+  expect(compact.headerLastCellRight).toBe(compact.rowLastCellRight);
+
+  // Wide L04 zone table at 1440 px: 16 px edge inset, header band the accent.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/?route=summary&fixture=default");
+  const zoneTable = page.locator("sb-screen-summary .sb-screen-summary__wide-zone-table");
+  await expect(zoneTable).toBeVisible();
+  const wide = await measureTableEdges(page, {
+    table: ".sb-screen-summary__wide-zone-table",
+    headerCell: "thead th",
+    row: "tbody tr",
+    cell: "th, td"
+  });
+  expect(wide.headerFirstTextLeft ?? 0).toBeGreaterThanOrEqual(wide.tableLeft + 12);
+  expect(wide.rowFirstTextLeft ?? 0).toBeGreaterThanOrEqual(wide.tableLeft + 12);
+  expect(wide.headerLastTextRight ?? 0).toBeLessThanOrEqual(wide.tableRight - 12);
+  expect(wide.rowLastTextRight ?? 0).toBeLessThanOrEqual(wide.tableRight - 12);
+  expect(wide.headerFirstCellLeft).toBe(wide.rowFirstCellLeft);
+  expect(wide.headerLastCellRight).toBe(wide.rowLastCellRight);
+
+  const headerFill = await zoneTable
+    .locator("thead th")
+    .first()
+    .evaluate((element) => getComputedStyle(element).backgroundColor);
+  const rowFill = await zoneTable
+    .locator("tbody tr")
+    .first()
+    .locator("td")
+    .last()
+    .evaluate((element) => getComputedStyle(element).backgroundColor);
+  expect(rowFill).not.toBe(headerFill);
+  const violations = await collectLayoutViolations(page);
+  expect(violations, formatViolations("summary ISSUE-259/260", violations)).toEqual([]);
   expect(errors).toEqual([]);
 });

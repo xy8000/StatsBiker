@@ -1004,6 +1004,104 @@ describe("app shell error state", () => {
   });
 });
 
+describe("app shell error details (ISSUE-261)", () => {
+  it("shows a Details toggle that reveals the full error text and closes again", async () => {
+    const shell = createShell();
+    await flush();
+
+    const toggle = shell.querySelector<HTMLButtonElement>(".sb-app-shell__details-toggle");
+    const block = shell.querySelector<HTMLElement>(".sb-app-shell__details-text");
+    expect(toggle).not.toBeNull();
+    expect(block).not.toBeNull();
+    expect(toggle?.tagName).toBe("BUTTON");
+    expect(toggle?.type).toBe("button");
+    expect(toggle?.textContent).toBe(t("app.error.details"));
+    expect(toggle?.getAttribute("aria-expanded")).toBe("false");
+    expect(toggle?.getAttribute("aria-controls")).toBe(block?.id ?? "");
+    expect(block?.hidden).toBe(true);
+
+    click(toggle);
+    expect(toggle?.getAttribute("aria-expanded")).toBe("true");
+    expect(toggle?.textContent).toBe(t("app.error.hideDetails"));
+    expect(block?.hidden).toBe(false);
+    const text = block?.textContent ?? "";
+    expect(text).toContain("not running inside the shell");
+    expect(text).toContain(`${t("app.error.detailError")}: not running inside the shell`);
+    expect(text).toContain(`${t("app.error.detailRetryable")}: ${t("app.error.retryableNo")}`);
+    expect(text).toContain(`${t("app.error.detailAction")}: capabilities`);
+    expect(text).toContain(`${t("app.error.detailRoute")}: home`);
+    expect(text).toContain(`${t("app.error.detailVersion")}: ${APP_VERSION}`);
+    expect(text).toMatch(new RegExp(`${t("app.error.detailTime")}: \\d{4}-\\d{2}-\\d{2}T`));
+
+    click(toggle);
+    expect(toggle?.getAttribute("aria-expanded")).toBe("false");
+    expect(block?.hidden).toBe(true);
+  });
+
+  it("names the failing command, the route and the retryable flag", async () => {
+    const fixture = createFixtureTransport("default");
+    setTransport((command, args) => {
+      if (command === "go") {
+        return Promise.reject({ message: "unsupported: characteristic not found", retryable: true });
+      }
+      return fixture(command, args);
+    });
+    const shell = createShell({ route: "preRide" });
+    await flush();
+    expect(shell.error).toBeNull();
+
+    click(shell.querySelector("sb-screen-pre-ride-check sb-button-primary"));
+    await flush();
+
+    expect(shell.error).toEqual({
+      message: "unsupported: characteristic not found",
+      retryable: true
+    });
+    const toggle = shell.querySelector<HTMLButtonElement>(".sb-app-shell__details-toggle");
+    click(toggle);
+    const text = shell.querySelector(".sb-app-shell__details-text")?.textContent ?? "";
+    expect(text).toContain(`${t("app.error.detailError")}: unsupported: characteristic not found`);
+    expect(text).toContain(`${t("app.error.detailRetryable")}: ${t("app.error.retryableYes")}`);
+    expect(text).toContain(`${t("app.error.detailAction")}: go`);
+    expect(text).toContain(`${t("app.error.detailRoute")}: preRide`);
+  });
+
+  it("closes the details state when the boot is retried", async () => {
+    const shell = createShell();
+    await flush();
+    click(shell.querySelector(".sb-app-shell__details-toggle"));
+    expect(
+      shell.querySelector(".sb-app-shell__details-toggle")?.getAttribute("aria-expanded")
+    ).toBe("true");
+
+    setTransport(createFixtureTransport("default"));
+    click(shell.querySelector(".sb-empty-state__action"));
+    await flush();
+    expect(shell.error).toBeNull();
+    expect(shell.querySelector<HTMLElement>(".sb-app-shell__error-details")?.hidden).toBe(true);
+    expect(shell.querySelector<HTMLElement>(".sb-app-shell__details-text")?.hidden).toBe(true);
+
+    // A later failure starts closed again.
+    setTransport((command) => Promise.reject({ message: `refused: ${command}`, retryable: false }));
+    await shell.boot();
+    await flush();
+    expect(shell.error?.message).toBe("refused: capabilities");
+    expect(
+      shell.querySelector(".sb-app-shell__details-toggle")?.getAttribute("aria-expanded")
+    ).toBe("false");
+    expect(shell.querySelector<HTMLElement>(".sb-app-shell__details-text")?.hidden).toBe(true);
+  });
+
+  it("mounts the details container in the shell next to the error view, not inside it", async () => {
+    const shell = createShell();
+    await flush();
+    const details = shell.querySelector(".sb-app-shell__error-details");
+    expect(details).not.toBeNull();
+    expect(details?.closest("sb-empty-state")).toBeNull();
+    expect(details?.parentElement).toBe(shell);
+  });
+});
+
 describe("app version placement (v0.1.3)", () => {
   it("renders no shell footer and puts the version line at the bottom of Settings", async () => {
     const shell = createShell({ fixture: "default" });

@@ -187,15 +187,17 @@ export const SUMMARY_ACTIONS = {
  * visible header is the DSN-05 Blocks-sheet label on the phone; `name` is the
  * full WKT-23 column name, the header's accessible name. `width` is the
  * column's share of the table so the six columns fit the 358 px phone column
- * without a mid-word break (sheet widths: block widest, then the averages).
+ * without a mid-word break beside the 8 px inline cell padding (ISSUE-259:
+ * measured in Chromium — TARGET 49 px, AVG W 42.4, DUR value 37.5, CAD 26.4,
+ * 3-digit values 24.8, 10:00 37.5 — the block column absorbs the remainder).
  */
 export const INTERVAL_COLUMNS = [
-  { key: "block", labelKey: "screens.summary.column.block", nameKey: "screens.summary.columnName.block", width: "35%" },
-  { key: "duration", labelKey: "screens.summary.column.duration", nameKey: "screens.summary.columnName.duration", width: "13%" },
-  { key: "targetW", labelKey: "screens.summary.column.targetW", nameKey: "screens.summary.columnName.targetW", width: "17%" },
-  { key: "avgW", labelKey: "screens.summary.column.avgW", nameKey: "screens.summary.columnName.avgW", width: "15%" },
-  { key: "avgCadence", labelKey: "screens.summary.column.avgCadence", nameKey: "screens.summary.columnName.avgCadence", width: "10%" },
-  { key: "avgHr", labelKey: "screens.summary.column.avgHr", nameKey: "screens.summary.columnName.avgHr", width: "10%" }
+  { key: "block", labelKey: "screens.summary.column.block", nameKey: "screens.summary.columnName.block", width: "26.5%" },
+  { key: "duration", labelKey: "screens.summary.column.duration", nameKey: "screens.summary.columnName.duration", width: "15%" },
+  { key: "targetW", labelKey: "screens.summary.column.targetW", nameKey: "screens.summary.columnName.targetW", width: "18.5%" },
+  { key: "avgW", labelKey: "screens.summary.column.avgW", nameKey: "screens.summary.columnName.avgW", width: "16.5%" },
+  { key: "avgCadence", labelKey: "screens.summary.column.avgCadence", nameKey: "screens.summary.columnName.avgCadence", width: "12%" },
+  { key: "avgHr", labelKey: "screens.summary.column.avgHr", nameKey: "screens.summary.columnName.avgHr", width: "11.5%" }
 ] as const;
 
 export type IntervalColumnKey = (typeof INTERVAL_COLUMNS)[number]["key"];

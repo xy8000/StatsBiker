@@ -126,4 +126,29 @@ describe("history screen stylesheet (UI-25)", () => {
     expect(css).toContain("inline-size: 6px");
     expect(css).toContain('.sb-screen-history__wide-row[data-sync="synced"] .sb-screen-history__wide-sync-dot');
   });
+
+  it(`${PATH} pads the wide table cells on both sides and aligns header and row edges (ISSUE-259)`, () => {
+    const css = stripComments(readCss(PATH));
+    expect(css).toMatch(
+      /\.sb-screen-history__wide-table thead th\s*\{[^}]*padding-inline:\s*var\(--space-4\);/
+    );
+    expect(css).toMatch(/\.sb-screen-history__wide-cell\s*\{[^}]*padding-inline:\s*var\(--space-4\);/);
+    // The chevron keeps the 16 px outer inset, no glyph-squeezing start inset.
+    expect(css).toMatch(
+      /\.sb-screen-history__wide-chevron\s*\{[^}]*padding-inline:\s*0 var\(--space-4\);/
+    );
+    expect(css).not.toContain("padding-inline-end: 8px");
+  });
+
+  it(`${PATH} gives the wide table header band the accent fill and the on-brand caption (ISSUE-260)`, () => {
+    const css = stripComments(readCss(PATH));
+    const header = /\.sb-screen-history__wide-table thead th\s*\{[^}]*\}/.exec(css)?.[0] ?? "";
+    expect(header).toContain("background-color: var(--color-accent-brand)");
+    expect(header).toContain("color: var(--color-accent-on-brand)");
+    expect(header).not.toContain("var(--color-bg-subtle)");
+    // The hover fill stays neutral so the band and a hovered row differ.
+    expect(css).toMatch(
+      /\.sb-screen-history__wide-row:hover td,\s*\.sb-screen-history__wide-row:focus-visible td\s*\{[^}]*background-color:\s*var\(--color-bg-subtle\)/
+    );
+  });
 });

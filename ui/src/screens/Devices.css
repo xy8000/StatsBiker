@@ -325,13 +325,16 @@
   min-inline-size: 0;
 }
 
-/* Header band: 40 px on bg.subtle, caption 11/600 uppercase text.secondary
- * (the L12 History table band). */
+/* Header band: 40 px on accent.brand with the on-brand caption (ISSUE-260,
+ * operator decision 2026-12-21): the band must read differently from a
+ * hovered row (color.bg.subtle) and from the plain canvas row. Deliberate
+ * deviation from style-guide §2/§19 (neutral band) — recorded in the PR body
+ * and ui/README.md. */
 .sb-screen-devices__header-row {
   block-size: 40px;
-  background-color: var(--color-bg-subtle);
+  background-color: var(--color-accent-brand);
   border-block-end: 1px solid var(--color-border-subtle);
-  color: var(--color-text-secondary);
+  color: var(--color-accent-on-brand);
   font-size: var(--type-caption);
   font-weight: 600;
   line-height: 40px;
@@ -340,12 +343,28 @@
   white-space: nowrap;
 }
 
+/* ISSUE-259: no text touches the table edge. Inner cells carry a --space-1
+ * gutter on both sides, the first and last column widen it to --space-4 so
+ * the outer table edges keep the 16 px air (header and rows share the same
+ * rule, so every column edge lines up). The 4 px inner gutter is what keeps
+ * the device names on the lines they had before the inset (the detail-open
+ * 808 px table wraps `Plus:123456` at 104.4 px; 8 px gutters left 97.3). */
 .sb-screen-devices__header-cell {
   min-inline-size: 0;
   box-sizing: border-box;
-  padding-inline-end: var(--space-4);
+  padding-inline: var(--space-1);
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.sb-screen-devices__header-cell:first-child,
+.sb-screen-devices__cell:first-child {
+  padding-inline-start: var(--space-4);
+}
+
+.sb-screen-devices__header-cell:last-child,
+.sb-screen-devices__cell:last-child {
+  padding-inline-end: var(--space-4);
 }
 
 /* The measured capped-fill column plan (responsive.md `L08 Devices`, ISSUE-238
@@ -380,10 +399,15 @@
   flex: 0 0 220px;
 }
 
+/* ISSUE-259: the priority column keeps the 16 px outer inset (no
+ * `padding-inline-end: 0` override). It is 84 px wide with no start gutter
+ * (the SIGNAL column has slack there) so `PRIORITY` / `CONTROL` (59 px) fit
+ * beside the 16 px inset and the capped-fill columns keep the device names on
+ * their previous lines (was 72 px with no inset). */
 .sb-screen-devices__header-cell[data-column="priority"],
 .sb-screen-devices__cell[data-column="priority"] {
-  flex: 0 0 72px;
-  padding-inline-end: 0;
+  flex: 0 0 84px;
+  padding-inline-start: 0;
 }
 
 .sb-screen-devices__row {
@@ -401,7 +425,7 @@
   justify-content: center;
   min-inline-size: 0;
   box-sizing: border-box;
-  padding-inline-end: var(--space-4);
+  padding-inline: var(--space-1);
   overflow: hidden;
   overflow-wrap: anywhere;
 }

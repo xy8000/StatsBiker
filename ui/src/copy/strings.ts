@@ -16,7 +16,19 @@ export const strings = {
     error: {
       title: "Could not reach the app shell",
       body: "The desktop bridge did not answer.",
-      retry: "Retry"
+      retry: "Retry",
+      // ISSUE-261: the Details toggle reveals the technical error block (full
+      // message, retryable flag, failing action, route, version, time).
+      details: "Details",
+      hideDetails: "Hide details",
+      detailError: "Error",
+      detailRetryable: "Retryable",
+      detailAction: "Action",
+      detailRoute: "Route",
+      detailVersion: "Version",
+      detailTime: "Time",
+      retryableYes: "yes",
+      retryableNo: "no"
     },
     // The shell footer (release card): the app name and the version the build
     // was cut from. The version itself is never typed here — it is the one
