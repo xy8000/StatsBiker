@@ -5,28 +5,40 @@
       "name": "Wahoo Kickr",
       "kind": "trainer",
       "controllable": true,
-      "paired": false
+      "paired": false,
+      "ready": false
     },
     {
-      "id": "ble:11:22:33:44:55:66",
+      "id": "ble:66:77:88:99:aa:bb",
       "name": "Wahoo TICKR",
       "kind": "heartRate",
       "controllable": false,
-      "paired": true
+      "paired": true,
+      "ready": true
     },
     {
-      "id": "ble:22:33:44:55:66:77",
+      "id": "ble:44:55:66:77:88:99",
+      "name": "HRM-Pro Plus:123456",
+      "kind": "heartRate",
+      "controllable": false,
+      "paired": true,
+      "ready": false
+    },
+    {
+      "id": "ble:11:22:33:44:55:66",
       "name": "Assioma Duo",
       "kind": "cyclingPower",
       "controllable": false,
-      "paired": false
+      "paired": false,
+      "ready": false
     },
     {
       "id": "ble:33:44:55:66:77:88",
       "name": "Wahoo Speed",
       "kind": "speedCadence",
       "controllable": false,
-      "paired": false
+      "paired": false,
+      "ready": false
     }
   ]
 }

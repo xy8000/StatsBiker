@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   FIXTURE_SETS,
   NO_DEVICE_MODE_ERROR,
+  PAIR_CONNECT_ERROR,
   PAIR_SCAN_ERROR,
   createFixtureTransport,
   fixtureRetentionPolicy,
@@ -48,6 +49,7 @@ describe("fixture transport", () => {
       "pair-failed",
       "pair-no-ble",
       "pair-scanning",
+      "pair-connect-failed",
       "devices-empty",
       "devices-fault"
     ]);
@@ -64,6 +66,7 @@ describe("fixture transport", () => {
     expect(isFixtureSetName("pair-failed")).toBe(true);
     expect(isFixtureSetName("pair-no-ble")).toBe(true);
     expect(isFixtureSetName("pair-scanning")).toBe(true);
+    expect(isFixtureSetName("pair-connect-failed")).toBe(true);
     expect(isFixtureSetName("devices-empty")).toBe(true);
     expect(isFixtureSetName("devices-fault")).toBe(true);
     expect(isFixtureSetName("nope")).toBe(false);
@@ -685,18 +688,36 @@ describe("fixture transport", () => {
     expect(scan.devices.map((device) => device.kind)).toEqual([
       "trainer",
       "heartRate",
+      "heartRate",
       "cyclingPower",
       "speedCadence"
     ]);
     expect(scan.devices[0]?.id).toBe("ble:aa:bb:cc:dd:ee:ff");
     expect(scan.devices[0]?.controllable).toBe(true);
     expect(scan.devices[1]?.paired).toBe(true);
+    expect(scan.devices[1]?.ready).toBe(true);
+    // The remembered-but-asleep Garmin strap: paired, not connected yet
+    // (ISSUE-236) — the tile offers `Connect`.
+    expect(scan.devices[2]?.name).toBe("HRM-Pro Plus:123456");
+    expect(scan.devices[2]?.paired).toBe(true);
+    expect(scan.devices[2]?.ready).toBe(false);
 
     const state = (await transport("devices_state")) as DevicesDto;
     expect(state.capabilities.ble).toBe(true);
-    expect(state.devices.map((row) => row.kind)).toEqual(["trainer", "cyclingPower"]);
+    expect(state.devices.map((row) => row.kind)).toEqual([
+      "trainer",
+      "cyclingPower",
+      "heartRate"
+    ]);
     expect(state.devices[0]?.signal).toBe("good");
     expect(state.devices[0]?.line.role).toBe("control");
+    // Sensor facts: none for a trainer, the strap's battery and body location
+    // at index 2 (HR-Tracker, ISSUE-236).
+    expect(state.devices[0]?.sensor).toBeNull();
+    expect(state.devices[2]?.sensor).toEqual({
+      batteryPercent: 85,
+      bodyLocation: "chest"
+    });
     expect(state.priorities.map((row) => row.metric)).toEqual([
       "power",
       "cadence",
@@ -714,7 +735,9 @@ describe("fixture transport", () => {
       "speed"
     ]);
     expect(state.resolved[0]?.deviceName).toBe("Assioma Duo");
-    expect(state.resolved[2]?.deviceId).toBeNull();
+    // The strap is the resolved heart-rate source; speed has no source.
+    expect(state.resolved[2]?.deviceName).toBe("HRM-Pro Plus:123456");
+    expect(state.resolved[3]?.deviceId).toBeNull();
 
     // The pair and forget answers are the rebuilt devices read (the harness
     // cannot advance state); the role change answers the devices' own lines.
@@ -724,7 +747,11 @@ describe("fixture transport", () => {
       deviceId: "ble:aa:bb:cc:dd:ee:ff",
       role: "power"
     })) as DeviceLineDto[];
-    expect(lines.map((line) => line.name)).toEqual(["Wahoo Kickr", "Assioma Duo"]);
+    expect(lines.map((line) => line.name)).toEqual([
+      "Wahoo Kickr",
+      "Assioma Duo",
+      "HRM-Pro Plus:123456"
+    ]);
 
     const preview = (await transport("connection_log_preview", { format: "json" })) as ConnectionLogPreviewDto;
     expect(preview.rideId).toBe("ride-1792596000000");
@@ -763,14 +790,14 @@ describe("fixture transport", () => {
     expect(caps.ble).toBe(false);
     expect(caps.ant).toBe(false);
     // The scan answer is still the default list (the screen never asks).
-    expect(((await noBle("scan_devices")) as ScanResultDto).devices).toHaveLength(4);
+    expect(((await noBle("scan_devices")) as ScanResultDto).devices).toHaveLength(5);
 
     const failed = createFixtureTransport("pair-failed");
     await expect(failed("scan_devices", { timeoutMs: 12000 })).rejects.toEqual(
       PAIR_SCAN_ERROR
     );
     // The other commands still answer the default set.
-    expect(((await failed("devices_state")) as DevicesDto).devices).toHaveLength(2);
+    expect(((await failed("devices_state")) as DevicesDto).devices).toHaveLength(3);
 
     const scanning = createFixtureTransport("pair-scanning");
     const pending = scanning("scan_devices", { timeoutMs: 12000 });
@@ -786,6 +813,16 @@ describe("fixture transport", () => {
     expect(stopped.devices).toEqual([]);
     // A second stop with no scan open is still a plain ack.
     await expect(scanning("stop_scan")).resolves.toBeNull();
+
+    // The failed Connect set (HR-Tracker, ISSUE-236): the default scan list,
+    // `pair_device` rejected with the retryable connect error.
+    const connectFailed = createFixtureTransport("pair-connect-failed");
+    const connectScan = (await connectFailed("scan_devices", { timeoutMs: 12000 })) as ScanResultDto;
+    expect(connectScan.devices).toHaveLength(5);
+    await expect(connectFailed("pair_device", { deviceId: "ble:44:55:66:77:88:99" })).rejects.toEqual(
+      PAIR_CONNECT_ERROR
+    );
+    expect(PAIR_CONNECT_ERROR.retryable).toBe(true);
   });
 
   it("adds the Devices screen fixture sets (UI-34, BLE plan order 12)", async () => {
@@ -804,7 +841,7 @@ describe("fixture transport", () => {
     ).toBe(true);
     // The other commands still answer the default set's fixture.
     expect(((await empty("capabilities")) as CapabilitiesDto).ble).toBe(true);
-    expect(((await empty("forget_device", { deviceId: "x" })) as DevicesDto).devices).toHaveLength(2);
+    expect(((await empty("forget_device", { deviceId: "x" })) as DevicesDto).devices).toHaveLength(3);
 
     const fault = createFixtureTransport("devices-fault");
     const faultState = (await fault("devices_state")) as DevicesDto;
@@ -833,7 +870,7 @@ describe("fixture transport", () => {
     expect(faultState.resolved.find((row) => row.metric === "power")?.deviceId).toBe(
       "ble:11:22:33:44:55:66"
     );
-    expect(((await fault("set_device_role", { deviceId: "x", role: "speed" })) as unknown[]).length).toBe(2);
+    expect(((await fault("set_device_role", { deviceId: "x", role: "speed" })) as unknown[]).length).toBe(3);
   });
 
   it("rejects a command without a fixture as a non-retryable ErrorDto", async () => {

@@ -3663,3 +3663,54 @@ Before/after screenshots: `fix #234` PR body (1440×900, 1280×900, 1920×900;
 `devices-fault` at 1440; compact `devices` at 390; wide Pair at 1440), measured
 in Chromium: `scrollWidth === clientWidth` at every width, smallest control
 44 × 44 px wide / 56 × 56 px compact, 0 clipped text (the PW-01 gate).
+
+## HR-Tracker UI: sensor panel, strap pair flow (ISSUE-236)
+
+The HR-backend card (`fix/issue-236-hr-backend`, PR #241) added
+`DeviceRowDto.sensor` (`SensorFactsDto | null`) and
+`DiscoveredDeviceDto.ready`; the architecture/UI review on #236
+(`https://github.com/xy8000/StatsBiker/issues/236#issuecomment-7909598583`, §3
+and §6) is the target image for this UI pass.
+
+| Piece | Where | What it does |
+|---|---|---|
+| Sensor detail panel | `src/screens/Devices.ts` (`sensorFacts`, `createSensorSection`), `src/screens/Devices.css` (`__sensor*`) | For `row.kind !== "trainer"` the panel shows a `SENSOR` block instead of `FTMS CHARACTERISTICS`, `ERG · resistance` and the `RECORDING` line: `Measurement` (catalogue word per kind — `Heart Rate Measurement · 0x2A37`, `Cycling Power Measurement · 0x2A63`, `Cycling Speed and Cadence Measurement · 0x2A5B`), `Body sensor location` (`0x2A38` word) and `Battery` (through `formatPercent`). A `null` fact reads `Not reported` (never `N.A.`, which means "no measurement"); without a `sensor` object only the measurement row remains. Same card geometry, typography, tokens and word-beside-value rule as the trainer panel; label secondary, value primary; values wrap instead of truncating. The trainer branch is byte-identical, `SOURCE PRIORITY` and the two footer actions (`Change role` / `Forget`) stay. No `Connect` in the panel. |
+| Pair tile states | `src/screens/Pair.ts` (`tileState`, `tileStatusLabel`, `connectingLabel`, `chooseDevice`), `src/screens/Pair.css` | Unpaired ⇒ `Pair`; remembered and connected now (`paired && ready`) ⇒ `Paired`, inert; remembered but not connected (`paired && !ready`) ⇒ `Connect`, which calls `pair_device(id)` on the registered id without the confirm sheet, with the caption `Connecting <Name>` while in flight. The `Connect`/`Pair` word is `text.primary`, `Paired` `text.secondary`; the tile's green dot stays hidden (ISSUE-235). |
+| Strap guidance | `src/screens/Pair.ts` (`render`), `src/copy/strings.ts` | The `IF A SENSOR IS MISSING` tip card also renders in the `nothing` state (a sleeping strap produces exactly that empty result), with the strap copy "A chest strap only wakes when it is worn: wet the electrodes or press its button, then scan again." A failed `Connect` reads `Connection failed`; a failed pair/connect of a `heartRate` strap adds the secure-connection hint line ("...switch it to the open connection type (double-press it — three blinks)..."). The `Only one trainer can control at a time.` note only renders when at least one tile is controllable. |
+| Fixtures | `tests/fixtures/devices-state.json`, `devices-fault.json`, `scan-result.json` | `devices-state`: a live Garmin strap `HRM-Pro Plus:123456` (`heartRate`, `ready`, `sensor { batteryPercent: 85, bodyLocation: "chest" }`, first HR priority, resolved `heartRate`); `devices-fault`: the same strap `lost` with its facts (Devices `Not connected`, absent from the rail foot); `scan-result`: `HRM-Pro Plus:123456` `paired: true, ready: false` (the `Connect` tile) beside a connected `Wahoo TICKR` (`paired: true, ready: true`). `src/fixtures/transport.ts` adds the `pair-connect-failed` set (rejected `pair_device` → `Connection failed` + strap hint). The scan fixture now uses the same ids as `devices_state` (`ble:11:22:33:44:55:66` Assioma Duo), so the static default `pair_device` answer carries the paired row. |
+
+Recorded deviations / conflicts (from the #236 review §4):
+
+- **DSN-01 Devices panel is trainer-shaped** (`dsn-01-cap01-cap02-states.md` §1).
+  The sensor branch is a deliberate extension; the trainer branch is unchanged.
+  `docs/design-system/component-contract.json` is untouched (Penpot is off);
+  the extension is recorded here instead.
+- **Tip card in the "nothing found" frame** — the frozen frame draws no card
+  there; the 60 s line stays as frozen. A sleeping strap creates that exact
+  result, so the guidance is shown in both states.
+- **Tip-card copy** — "Turn the sensor on" is wrong for a chest strap (no
+  switch); the new sentence replaces it (`dsn-01-pair-copy.md` §4 follow-up).
+- **Frozen 60 s copy stays** ("A found device disappears after 60 s...") — for
+  a strap it is misleading; left to a follow-up, as the review decided.
+- **New words, no new token:** `Connect`, `Connecting`, `Connection failed`,
+  `Not reported`, `Sensor`, `Measurement`, `Body sensor location`, `Battery`,
+  the seven location words and the three measurement lines live in
+  `src/copy/strings.ts`.
+- **Q35 = b kept:** the live Summary shows no HR zone times; zones stay in the
+  stored ride detail.
+- **`SensorFactsDto` on `DeviceRowDto`** (not `DeviceLineDto`), so Home /
+  pre-ride / session fixtures did not move.
+- **Secure hint on failed `Connect` too:** the review words it for a failed
+  `pair` of a strap (`failedFrom === "pair"`); the same GATT refusal happens on
+  the `Connect` of a remembered HRM 200/600 in the secure connection type, so
+  the line renders for both paths (`failedKind === "heartRate"`).
+
+Tests: `src/screens/Devices.test.ts` (sensor panel rows, `Not reported` cases,
+no FTMS/ERG/recording words, `sensor: null` ⇒ measurement only, trainer panel
+unchanged), `src/screens/Pair.test.ts` (`Connect` tile calls `pair_device`
+without the sheet, `Connecting <Name>` caption, `Paired` inert, tip card in
+the `nothing` state, secure hint only for a `heartRate` strap, trainer note
+suppressed for a strap-only list), `src/fixtures/transport.test.ts` (new set +
+ready fields), `src/app-wide.test.ts`, `e2e/devices.spec.ts` (strap panel at
+1440, fault strap `Not connected`), `e2e/pair.spec.ts` (`Connect` tile,
+connection flow, refused connect with hint).

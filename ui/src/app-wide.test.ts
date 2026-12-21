@@ -102,15 +102,23 @@ describe("wide shell composition (UI-18)", () => {
     expect(nav).not.toBeNull();
     expect(nav?.querySelectorAll(".sb-nav-rail__button")).toHaveLength(5);
     // ISSUE-234: the rail foot shows the real `devices_state()` rows of the
-    // fixture (two ready devices, `<kind> · <name> · <state>`), never the
-    // master's three samples.
+    // fixture (two live devices plus the Garmin strap, `<kind> · <name> ·
+    // <state>`), never the master's three samples.
     expect(
       [...(nav?.querySelectorAll(".sb-nav-rail__device-label") ?? [])].map(
         (row) => row.textContent
       )
-    ).toEqual(["Trainer · Wahoo Kickr · Ready", "Power · Assioma Duo · Ready"]);
+    ).toEqual([
+      "Trainer · Wahoo Kickr · Ready",
+      "Power · Assioma Duo · Ready",
+      "Heart rate · HRM-Pro Plus:123456 · Ready"
+    ]);
     expect(nav?.textContent).not.toContain("Trainer · Kickr");
-    expect(nav?.textContent).not.toContain("Heart rate · HRM");
+    // The strap row is the real device, not the catalogue's `Heart rate ·
+    // HRM` sample.
+    expect(
+      [...(nav?.querySelectorAll(".sb-nav-rail__device-label") ?? [])].at(-1)?.textContent
+    ).toBe("Heart rate · HRM-Pro Plus:123456 · Ready");
     expect(laptop?.querySelector("sb-screen-header h1")?.textContent).toBe("Workouts");
     expect(laptop?.querySelector(".sb-screen-header__subtitle")?.textContent).toBe(
       "5 sessions · 30 to 120 min"
@@ -251,7 +259,7 @@ describe("wide shell composition (UI-18)", () => {
       [...nav.querySelectorAll(".sb-nav-rail__device")].map((row) => row.getAttribute("data-tone"))
     ).toEqual(["success", "success", "warning"]);
     // The lost heart-rate strap is not a live link: it stays on L08 Devices.
-    expect(nav.textContent).not.toContain("Garmin HRM");
+    expect(nav.textContent).not.toContain("HRM-Pro Plus");
   });
 
   it("re-reads devices_state once when a device command emits devicesChanged", async () => {
@@ -286,7 +294,11 @@ describe("wide shell composition (UI-18)", () => {
     expect(devicesCalls).toBe(2);
     expect(
       [...nav.querySelectorAll(".sb-nav-rail__device-label")].map((row) => row.textContent)
-    ).toEqual(["Trainer · Wahoo Kickr · Ready", "Power · Assioma Duo · Ready"]);
+    ).toEqual([
+      "Trainer · Wahoo Kickr · Ready",
+      "Power · Assioma Duo · Ready",
+      "Heart rate · HRM-Pro Plus:123456 · Ready"
+    ]);
   });
 
   it("drops a late devices_state answer once the shell moved on to another route", async () => {
@@ -318,7 +330,11 @@ describe("wide shell composition (UI-18)", () => {
     await flush();
     expect(
       [...nav.querySelectorAll(".sb-nav-rail__device-label")].map((row) => row.textContent)
-    ).toEqual(["Trainer · Wahoo Kickr · Ready", "Power · Assioma Duo · Ready"]);
+    ).toEqual([
+      "Trainer · Wahoo Kickr · Ready",
+      "Power · Assioma Duo · Ready",
+      "Heart rate · HRM-Pro Plus:123456 · Ready"
+    ]);
   });
 
   it("serves the choose route through the same wide library block", async () => {

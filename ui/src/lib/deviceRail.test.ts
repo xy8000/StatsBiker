@@ -42,7 +42,8 @@ describe("railDeviceRows (ISSUE-234)", () => {
     const dto = structuredClone(devicesStateFixture) as unknown as DevicesDto;
     expect(railDeviceRows(dto)).toEqual([
       { label: "Trainer · Wahoo Kickr · Ready", tone: "success" },
-      { label: "Power · Assioma Duo · Ready", tone: "success" }
+      { label: "Power · Assioma Duo · Ready", tone: "success" },
+      { label: "Heart rate · HRM-Pro Plus:123456 · Ready", tone: "success" }
     ]);
   });
 

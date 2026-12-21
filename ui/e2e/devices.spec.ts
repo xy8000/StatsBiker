@@ -71,13 +71,14 @@ test("the devices route passes the wide layout gate at 1200 / 1280 / 1440 / 1920
   for (const width of [1200, 1280, 1440, 1920]) {
     const screen = await openDevices(page, "default", width);
     const rows = screen.locator(".sb-screen-devices__row");
-    await expect(rows).toHaveCount(2);
+    await expect(rows).toHaveCount(3);
     // ISSUE-234: the rail foot carries the real devices_state() rows, not the
     // master's three samples.
     if (width >= 1440) {
       await expect(page.locator("sb-laptop-shell .sb-nav-rail__device-label")).toHaveText([
         "Trainer · Wahoo Kickr · Ready",
-        "Power · Assioma Duo · Ready"
+        "Power · Assioma Duo · Ready",
+        "Heart rate · HRM-Pro Plus:123456 · Ready"
       ]);
       await expect(page.locator("sb-laptop-shell sb-nav-rail")).not.toContainText("Trainer · Kickr");
     }
@@ -135,7 +136,7 @@ test("the wide composition passes the gate at 1024 px when the wide query is for
     }) as typeof window.matchMedia;
   });
   const screen = await openDevices(page, "default", 1024);
-  await expect(screen.locator(".sb-screen-devices__row")).toHaveCount(2);
+  await expect(screen.locator(".sb-screen-devices__row")).toHaveCount(3);
   await assertLayout(page, "devices wide at 1024 px");
   const widths = await headerWidths(screen);
   expect(widths).toHaveLength(5);
@@ -151,7 +152,7 @@ test("a row opens the DSN-01 detail panel beside the table at 1440 px", async ({
   await page.setViewportSize(WIDE);
   await page.goto("/?route=devices&fixture=default");
   const screen = page.locator("sb-laptop-shell sb-screen-devices");
-  await expect(screen.locator(".sb-screen-devices__row")).toHaveCount(2);
+  await expect(screen.locator(".sb-screen-devices__row")).toHaveCount(3);
   await expect(screen.locator(".sb-screen-devices__regulation")).toHaveText(
     "ERG regulates on Wahoo Kickr · Assioma Duo records only"
   );
@@ -206,14 +207,54 @@ test("a row opens the DSN-01 detail panel beside the table at 1440 px", async ({
   await expect(panel.locator(".sb-screen-devices__forget")).toHaveText("Forget");
   await assertLayout(page, "devices with the detail panel at 1440 px");
 
-  // Selecting the other row switches the panel; its only metric is already
-  // the power source, so its button stays disabled.
+  // Selecting the power meter switches the panel to the SENSOR block (a
+  // sensor carries no FTMS characteristics, no ERG state and no recording
+  // line — HR-Tracker, ISSUE-236); its only metric is already the power
+  // source, so its button stays disabled.
   await screen.locator(".sb-screen-devices__row").nth(1).click();
   await expect(panel.locator(".sb-screen-devices__panel-title")).toHaveText("Assioma Duo");
-  await expect(panel.locator(".sb-screen-devices__erg-state")).toHaveText("N.A.");
+  await expect(panel.locator(".sb-screen-devices__characteristics")).toHaveCount(0);
+  await expect(panel.locator(".sb-screen-devices__erg")).toHaveCount(0);
+  await expect(panel.locator(".sb-screen-devices__recording")).toHaveCount(0);
+  await expect(panel.locator(".sb-screen-devices__sensor-row")).toHaveCount(3);
+  await expect(
+    panel.locator('.sb-screen-devices__sensor-row[data-fact="measurement"] .sb-screen-devices__sensor-value')
+  ).toHaveText("Cycling Power Measurement · 0x2A63");
+  await expect(
+    panel.locator('.sb-screen-devices__sensor-row[data-fact="bodyLocation"] .sb-screen-devices__sensor-value')
+  ).toHaveText("Not reported");
+  await expect(
+    panel.locator('.sb-screen-devices__sensor-row[data-fact="battery"] .sb-screen-devices__sensor-value')
+  ).toHaveText("Not reported");
   await expect(
     panel.locator('.sb-screen-devices__priority-item[data-metric="power"] sb-button-secondary')
   ).toBeDisabled();
+
+  // The Garmin strap: the SENSOR block with the DTO facts beside the source
+  // priority, in the same card geometry, and nothing below 44 px.
+  await screen.locator(".sb-screen-devices__row").nth(2).click();
+  await expect(panel.locator(".sb-screen-devices__panel-title")).toHaveText("HRM-Pro Plus:123456");
+  await expect(panel.locator(".sb-screen-devices__panel-meta")).toHaveText("Heart rate");
+  await expect(panel.locator(".sb-screen-devices__sensor-row")).toHaveCount(3);
+  await expect(panel.locator(".sb-screen-devices__sensor-label")).toHaveText([
+    "Measurement",
+    "Body sensor location",
+    "Battery"
+  ]);
+  await expect(panel.locator(".sb-screen-devices__sensor-value")).toHaveText([
+    "Heart Rate Measurement · 0x2A37",
+    "Chest",
+    "85 %"
+  ]);
+  await expect(panel.locator(".sb-screen-devices__characteristics")).toHaveCount(0);
+  await expect(panel).not.toContainText("FTMS");
+  await expect(panel).not.toContainText("ERG");
+  await expect(panel.locator(".sb-screen-devices__priority-item")).toHaveCount(1);
+  await expect(
+    panel.locator('.sb-screen-devices__priority-item[data-metric="heartRate"] .sb-screen-devices__priority-order')
+  ).toHaveText("HRM-Pro Plus:123456");
+  await expect(panel.locator(".sb-screen-devices__panel-footer > sb-button-secondary")).toHaveCount(2);
+  await assertLayout(page, "devices with the sensor detail panel at 1440 px");
   expect(errors).toEqual([]);
 });
 
@@ -232,7 +273,7 @@ test("devices-fault shows the read-only row, the missing verdict and the disable
     "Power · Assioma Duo · Ready",
     "Speed and cadence · Wahoo cadence · Degraded"
   ]);
-  await expect(page.locator("sb-laptop-shell sb-nav-rail")).not.toContainText("Garmin HRM");
+  await expect(page.locator("sb-laptop-shell sb-nav-rail")).not.toContainText("HRM-Pro Plus");
   const strapRow = screen.locator(".sb-screen-devices__row").nth(2);
   await expect(strapRow.locator(".sb-screen-devices__connection-word")).toHaveText("Not connected");
   await expect(strapRow.locator(".sb-screen-devices__connection-cell")).toHaveAttribute(
@@ -365,7 +406,7 @@ test("the Forget dialog opens over the screen, cancels and confirms", async ({ p
 
   await dialog.locator("sb-button-secondary").click();
   await expect(screen.locator("sb-dialog-shell")).toHaveCount(0);
-  await expect(screen.locator(".sb-screen-devices__row")).toHaveCount(2);
+  await expect(screen.locator(".sb-screen-devices__row")).toHaveCount(3);
 
   await screen.locator(".sb-screen-devices__forget").click();
   await screen.locator("sb-dialog-danger sb-button-primary").click();
@@ -402,7 +443,7 @@ test("the compact devices route mounts the compact Pair surface at 390 px (ISSUE
   const pair = page.locator("sb-screen-pair");
   await expect(pair).toBeVisible();
   await expect(pair.locator("sb-screen-header-phone h1")).toHaveText("Add device");
-  await expect(pair.locator(".sb-screen-pair__device")).toHaveCount(4);
+  await expect(pair.locator(".sb-screen-pair__device")).toHaveCount(5);
   await expect(page.locator("sb-screen-devices")).toHaveCount(0);
   expect(await collectLayoutViolations(page)).toEqual([]);
   expect(errors).toEqual([]);

@@ -59,7 +59,9 @@ import type { DeviceLineDto, ErrorDto, GoControlMode, LiveReadoutDto, RetentionP
  * `scan_devices` (failed), `pair-no-ble` reports `ble: false`
  * (capabilities-only state, never a scan) and `pair-scanning` keeps the scan
  * open until `stop_scan` cancels it (the scanning state with its progress
- * line, ISSUE-235).
+ * line, ISSUE-235). `pair-connect-failed` (HR-Tracker, ISSUE-236) rejects
+ * `pair_device`, so the failed `Connect` of the remembered Garmin strap (with
+ * the secure-connection hint) is reachable.
  */
 export const FIXTURE_SETS = [
   "default",
@@ -75,6 +77,7 @@ export const FIXTURE_SETS = [
   "pair-failed",
   "pair-no-ble",
   "pair-scanning",
+  "pair-connect-failed",
   "devices-empty",
   "devices-fault"
 ] as const;
@@ -240,6 +243,10 @@ const FIXTURES: Record<FixtureSetName, Readonly<Record<string, unknown>>> = {
   "pair-failed": fixtureSet(sessionStateFixture),
   "pair-no-ble": { ...fixtureSet(sessionStateFixture), capabilities: capabilitiesNoBleFixture },
   "pair-scanning": fixtureSet(sessionStateFixture),
+  // The failed `Connect` of a remembered Garmin strap (HR-Tracker, ISSUE-236):
+  // the default scan list, `pair_device` rejected with PAIR_CONNECT_ERROR so
+  // the `Connection failed` state and its secure-connection hint render.
+  "pair-connect-failed": fixtureSet(sessionStateFixture),
   // The L08 Devices states (UI-34, BLE plan order 12): `devices-empty`
   // answers an empty `devices_state` (the EmptyState), `devices-fault` a
   // read-only trainer (Control Point missing), a power meter, a heart-rate
@@ -308,6 +315,17 @@ export const NO_DEVICE_MODE_ERROR: ErrorDto = {
  */
 export const PAIR_SCAN_ERROR: ErrorDto = {
   message: "Bluetooth scan failed",
+  retryable: true
+};
+
+/**
+ * The `pair-connect-failed` set's rejected `pair_device` (HR-Tracker,
+ * ISSUE-236): the `Connect` of a remembered strap the strap itself refused
+ * (the HRM 200/600 in the secure connection type). Retryable — the athlete
+ * switches the connection type at the strap and presses Connect again.
+ */
+export const PAIR_CONNECT_ERROR: ErrorDto = {
+  message: "Bluetooth connection refused",
   retryable: true
 };
 
@@ -426,6 +444,9 @@ export function createFixtureTransport(name: string): Transport {
   return (command, args) => {
     if (name === "pair-failed" && command === "scan_devices") {
       return Promise.reject({ ...PAIR_SCAN_ERROR });
+    }
+    if (name === "pair-connect-failed" && command === "pair_device") {
+      return Promise.reject({ ...PAIR_CONNECT_ERROR });
     }
     if (name === "pair-scanning" && command === "scan_devices") {
       // The scanning state (UI-33): the scan stays open until `stop_scan`

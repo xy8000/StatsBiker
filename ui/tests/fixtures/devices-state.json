@@ -23,7 +23,8 @@
         "ready": true
       },
       "kind": "trainer",
-      "signal": "good"
+      "signal": "good",
+      "sensor": null
     },
     {
       "line": {
@@ -43,7 +44,35 @@
         "ready": true
       },
       "kind": "cyclingPower",
-      "signal": "fair"
+      "signal": "fair",
+      "sensor": {
+        "batteryPercent": null,
+        "bodyLocation": null
+      }
+    },
+    {
+      "line": {
+        "id": "ble:44:55:66:77:88:99",
+        "name": "HRM-Pro Plus:123456",
+        "role": "heartRate",
+        "state": "ready",
+        "control": false,
+        "simulation": false,
+        "resistance": false,
+        "power": false,
+        "cadence": false,
+        "heartRate": true,
+        "speed": false,
+        "missingCharacteristics": [],
+        "readOnlyReason": null,
+        "ready": true
+      },
+      "kind": "heartRate",
+      "signal": "good",
+      "sensor": {
+        "batteryPercent": 85,
+        "bodyLocation": "chest"
+      }
     }
   ],
   "priorities": [
@@ -62,7 +91,9 @@
     },
     {
       "metric": "heartRate",
-      "deviceIds": []
+      "deviceIds": [
+        "ble:44:55:66:77:88:99"
+      ]
     },
     {
       "metric": "speed",
@@ -82,8 +113,8 @@
     },
     {
       "metric": "heartRate",
-      "deviceId": null,
-      "deviceName": null
+      "deviceId": "ble:44:55:66:77:88:99",
+      "deviceName": "HRM-Pro Plus:123456"
     },
     {
       "metric": "speed",

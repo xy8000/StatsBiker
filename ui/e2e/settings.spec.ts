@@ -168,13 +168,14 @@ test("the compact Settings shows the eight read-only cards: no inline edit, no S
   await expect(privacy.locator("sb-button-secondary")).toHaveAttribute("label", "Change…");
   await expect(privacy.locator(".sb-screen-settings__delete-old")).toHaveCount(0);
 
-  // UI-35: the Devices card (devices_state: 2 paired · BLE available) and the
+  // UI-35: the Devices card (devices_state: 3 paired · BLE available — the
+  // trainer, the power meter and the Garmin strap, ISSUE-236) and the
   // Connection log card (connection_log_preview("json"): 14 entries) sit
   // before Privacy & data, in the same read-only card template.
   const devices = page.locator(".sb-screen-settings__devices");
   await expect(devices.locator("sb-section-label")).toHaveText("Devices");
   await expect(devices.locator(".sb-settings-card__number")).toHaveText(
-    "2 paired · BLE available"
+    "3 paired · BLE available"
   );
   await expect(devices.locator(".sb-settings-card__caption")).toHaveText(
     "remembered devices reconnect at app start"

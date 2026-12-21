@@ -1186,11 +1186,15 @@ export const strings = {
         notAvailable: "Not available on this device"
       },
       // The scanning state (DSN-01 · Pair — scanning): the progress caption
-      // and the tip card copy of dsn-01-pair-copy §4.
+      // and the tip card copy of dsn-01-pair-copy §4. The tip body speaks of
+      // a chest strap (HR-Tracker, ISSUE-236): a strap has no switch — it
+      // wakes when it is worn (electrodes) or when its button is pressed.
       scanning: "Searching for devices",
       hint: {
         label: "If a sensor is missing",
-        body: "Turn the sensor on, then scan again."
+        body:
+          "A chest strap only wakes when it is worn: wet the electrodes or press its button, " +
+          "then scan again."
       },
       nearby: "Nearby",
       // The discovered kind words (`DiscoveredDeviceDto.kind`) as the tiles
@@ -1204,6 +1208,11 @@ export const strings = {
       pair: "Pair",
       paired: "Paired",
       pairing: "Pairing",
+      // A remembered device that is not connected right now (HR-Tracker,
+      // ISSUE-236): the tile offers `Connect` (pair_device on the already
+      // registered id) and the in-flight caption reads `Connecting <Name>`.
+      connect: "Connect",
+      connecting: "Connecting",
       connected: "Connected",
       // The nothing-found state (`DSN-01 · Pair — nothing found`): the label
       // above the empty state, the empty state's title (its body stays hidden
@@ -1217,10 +1226,18 @@ export const strings = {
       },
       // The master's note under the nearby list (CLU-17).
       trainerNote: "Only one trainer can control at a time.",
-      // The failed state's empty-state title, by the command that failed.
+      // The failed state's empty-state title, by the command that failed:
+      // a scan, a first pair, or the `Connect` of a remembered strap.
       failed: {
         scan: "Scan failed",
-        pair: "Pairing failed"
+        pair: "Pairing failed",
+        connect: "Connection failed",
+        // The one-line hint under a failed pair of a chest strap (HR-Tracker,
+        // ISSUE-236): the HRM 200/600 accept a non-Garmin host only in the
+        // open connection type, which is a double press at the strap itself.
+        strapSecure:
+          "If the strap has a button, switch it to the open connection type " +
+          "(double-press it — three blinks), then try again."
       },
       // PLT-12 with `ble: false`: the reason the scan is disabled.
       unavailable: {
@@ -1329,6 +1346,33 @@ export const strings = {
         ergBody: "Target writes cannot be accepted on this trainer. Recording is unaffected.",
         recording: "Recording",
         stillRecorded: "still recorded",
+        // The sensor branch of the panel (HR-Tracker, ISSUE-236): what a
+        // heart-rate strap / power meter / speed-and-cadence sensor actually
+        // offers instead of the trainer's FTMS characteristics, ERG and
+        // recording lines. `Not reported` is the word for a fact the sensor
+        // does not carry (never `N.A.`, which means "no measurement").
+        sensor: {
+          label: "Sensor",
+          measurement: {
+            label: "Measurement",
+            heartRate: "Heart Rate Measurement · 0x2A37",
+            cyclingPower: "Cycling Power Measurement · 0x2A63",
+            speedCadence: "Cycling Speed and Cadence Measurement · 0x2A5B"
+          },
+          bodyLocation: "Body sensor location",
+          battery: "Battery",
+          notReported: "Not reported",
+          // The Bluetooth SIG body sensor location values 0…6 (0x2A38).
+          location: {
+            other: "Other",
+            chest: "Chest",
+            wrist: "Wrist",
+            finger: "Finger",
+            hand: "Hand",
+            earLobe: "Ear lobe",
+            foot: "Foot"
+          }
+        },
         joinPlus: " + ",
         joinDot: " · ",
         sourcePriority: "Source priority",
