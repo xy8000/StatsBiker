@@ -20,6 +20,10 @@ import chooseWorkoutFixture from "../../tests/fixtures/choose-workout.json";
 import connectionLogPreviewFixture from "../../tests/fixtures/connection-log-preview.json";
 import deleteExpiredRidesFixture from "../../tests/fixtures/delete-expired-rides.json";
 import deleteRideFixture from "../../tests/fixtures/delete-ride.json";
+import deviceReadingsFixture from "../../tests/fixtures/device-readings.json";
+import deviceReadingsEmptyFixture from "../../tests/fixtures/device-readings-empty.json";
+import deviceReadingsFaultFixture from "../../tests/fixtures/device-readings-fault.json";
+import deviceReadingsStaleFixture from "../../tests/fixtures/device-readings-stale.json";
 import devicesStateFixture from "../../tests/fixtures/devices-state.json";
 import devicesEmptyFixture from "../../tests/fixtures/devices-empty.json";
 import devicesFaultFixture from "../../tests/fixtures/devices-fault.json";
@@ -79,7 +83,8 @@ export const FIXTURE_SETS = [
   "pair-scanning",
   "pair-connect-failed",
   "devices-empty",
-  "devices-fault"
+  "devices-fault",
+  "devices-stale"
 ] as const;
 
 export type FixtureSetName = (typeof FIXTURE_SETS)[number];
@@ -145,6 +150,10 @@ const DEFAULT_TABLE: Readonly<Record<string, unknown>> = {
   // — the harness does not advance state), the role change (the device lines
   // of the devices read), the connection-log preview and the export answer.
   devices_state: devicesStateFixture,
+  // The live-values read (ISSUE-238): the default Devices answer carries
+  // fresh trainer power/cadence, the resolved power meter, a stale heart
+  // rate (`18 s`), an absent speed and the written ERG target.
+  device_readings: deviceReadingsFixture,
   scan_devices: scanResultFixture,
   // The scan cancel (ISSUE-235): a stateless ack; `pair-scanning` special-
   // cases it below to also answer the pending scan.
@@ -255,8 +264,23 @@ const FIXTURES: Record<FixtureSetName, Readonly<Record<string, unknown>>> = {
   // state). The `devices_state` answer is the set's own fixture; the other
   // device commands keep their static answers (the harness does not advance
   // state — DOM tests install their own transport for that).
-  "devices-empty": { ...fixtureSet(sessionStateFixture), devices_state: devicesEmptyFixture },
-  "devices-fault": { ...fixtureSet(sessionStateFixture), devices_state: devicesFaultFixture }
+  "devices-empty": {
+    ...fixtureSet(sessionStateFixture),
+    devices_state: devicesEmptyFixture,
+    device_readings: deviceReadingsEmptyFixture
+  },
+  "devices-fault": {
+    ...fixtureSet(sessionStateFixture),
+    devices_state: devicesFaultFixture,
+    device_readings: deviceReadingsFaultFixture
+  },
+  // The honest stale/absent answer (ISSUE-238): the default devices with a
+  // readings answer whose values are all stale or never delivered, so the
+  // screen shows `—` + `● STALE n s` and no frozen number.
+  "devices-stale": {
+    ...fixtureSet(sessionStateFixture),
+    device_readings: deviceReadingsStaleFixture
+  }
 };
 
 export function isFixtureSetName(value: string): value is FixtureSetName {

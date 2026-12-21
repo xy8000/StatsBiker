@@ -704,7 +704,7 @@ export function liveToleranceW(live: LiveReadoutDto | null | undefined): number 
  */
 export function metricLabel(base: string, stale: boolean, ageMs: number | null): string {
   if (!stale) return base;
-  return `${base} · ${t("screens.workout.stale")} ${formatAge(ageMs)}`;
+  return `${base} · ${t("common.stale")} ${formatAge(ageMs)}`;
 }
 
 /**

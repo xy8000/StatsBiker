@@ -99,6 +99,219 @@
   overflow-wrap: anywhere;
 }
 
+/* ---- the `Value types` strip (ISSUE-238, E5/E7) -------------------------- */
+
+/* Between the regulation sentence and the table/panel layout: one SectionLabel
+ * over the five equal-width tiles. */
+.sb-screen-devices__values {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.sb-screen-devices__value-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--space-4);
+  align-items: stretch;
+  min-inline-size: 0;
+}
+
+/* The L04 stat-card recipe (Summary.css): surface fill, border-surface, 8 px
+ * radius, 16 px inset, the value at type.metric.medium 32/600. The 128 px
+ * floor holds all four rows (label / figure / source / optional secondary or
+ * stale marker), so a value turning stale or a secondary line appearing never
+ * grows the tile and the table below keeps its place (no layout jump). */
+.sb-screen-devices__value-cell {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+  min-block-size: 128px;
+  padding: var(--space-4);
+  box-sizing: border-box;
+  background-color: var(--color-bg-surface);
+  border: 1px solid var(--color-border-surface);
+  border-radius: var(--radius-md);
+}
+
+.sb-screen-devices__value-label {
+  min-inline-size: 0;
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.2728;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-devices__value-figure {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.sb-screen-devices__value-number {
+  min-inline-size: 0;
+  font-size: var(--type-metric-medium);
+  font-weight: 600;
+  /* 36 px line box over the 32 px metric-medium step. */
+  line-height: 1.125;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-primary);
+}
+
+.sb-screen-devices__value-unit {
+  flex: 0 0 auto;
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: 1;
+  color: var(--color-text-secondary);
+}
+
+/* A stale or absent figure is the `—` sign in text.secondary — never a
+ * frozen number, never a tone. */
+.sb-screen-devices__value-cell[data-state="stale"] .sb-screen-devices__value-number,
+.sb-screen-devices__value-cell[data-state="absent"] .sb-screen-devices__value-number {
+  color: var(--color-text-secondary);
+}
+
+.sb-screen-devices__value-source,
+.sb-screen-devices__value-secondary {
+  min-inline-size: 0;
+  font-size: var(--type-label);
+  font-weight: 400;
+  line-height: 1.3334;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* The `● STALE n s` point + word marker (LIVE-06): the only tone on the
+ * surface, a 6 px warning dot beside the warning word. */
+.sb-screen-devices__stale {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-block-size: 16px;
+  min-inline-size: 0;
+  font-size: var(--type-caption);
+  font-weight: 600;
+  /* 16 px line box, the same row as a source/secondary line: the stale marker
+   * replaces the secondary line without changing the tile height. */
+  line-height: var(--type-body-small-line-height);
+  letter-spacing: 0.01em;
+  color: var(--color-status-warning);
+}
+
+.sb-screen-devices__stale-dot {
+  flex: 0 0 auto;
+  inline-size: 6px;
+  block-size: 6px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-status-warning);
+}
+
+.sb-screen-devices__stale-word {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+/* ---- the table Live column (ISSUE-238, E7) ------------------------------- */
+
+/* The row's own values in the table voice; a stale or absent value stays in
+ * text.secondary (`—`), never green, never a frozen number. */
+.sb-screen-devices__cell.sb-screen-devices__live-cell {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.sb-screen-devices__live-value {
+  min-inline-size: 0;
+  font-size: var(--type-table);
+  font-weight: 400;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-primary);
+  white-space: nowrap;
+}
+
+.sb-screen-devices__live-cell[data-live="absent"] .sb-screen-devices__live-value,
+.sb-screen-devices__live-cell[data-live="stale"] .sb-screen-devices__live-value,
+.sb-screen-devices__live-cell[data-live="offline"] .sb-screen-devices__live-value,
+.sb-screen-devices__live-value[data-stale="true"] {
+  color: var(--color-text-secondary);
+}
+
+/* ---- the detail panel's `LIVE` block (ISSUE-238, E7) --------------------- */
+
+.sb-screen-devices__live {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.sb-screen-devices__live-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-inline-size: 0;
+}
+
+/* The same row geometry as the sensor block: label left, value right, the
+ * stale marker on its own run under the value when the value aged out. */
+.sb-screen-devices__live-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-2);
+  min-inline-size: 0;
+}
+
+.sb-screen-devices__live-label {
+  min-inline-size: 0;
+  font-size: var(--type-small);
+  font-weight: var(--type-body-small-weight);
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-devices__live-figure {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: var(--space-1) var(--space-2);
+  margin-inline-start: auto;
+  min-inline-size: 0;
+}
+
+.sb-screen-devices__live-reading {
+  min-inline-size: 0;
+  font-size: var(--type-small);
+  font-weight: 600;
+  line-height: var(--type-body-small-line-height);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-primary);
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-devices__live-reading[data-absent="true"] {
+  color: var(--color-text-secondary);
+}
+
 /* ---- table + detail panel layout (L08 at rest, DSN-01 with a row) -------- */
 
 .sb-screen-devices__layout {
@@ -150,18 +363,26 @@
   text-overflow: ellipsis;
 }
 
-/* The measured capped-fill column plan (responsive.md `L08 Devices`): header
- * and rows share the same rule so every column edge lines up. */
+/* The measured capped-fill column plan (responsive.md `L08 Devices`, ISSUE-238
+ * adds the Live column): header and rows share the same rule so every column
+ * edge lines up. `Live` (152), `Signal` (220) and `Priority` (72) are fixed;
+ * `Category` and `Device` are `fill` capped at 216 / 252, `Connection` takes
+ * the remaining space. */
 .sb-screen-devices__header-cell[data-column="category"],
 .sb-screen-devices__cell[data-column="category"] {
   flex: 1 1 0;
-  max-inline-size: 260px;
+  max-inline-size: 216px;
 }
 
 .sb-screen-devices__header-cell[data-column="device"],
 .sb-screen-devices__cell[data-column="device"] {
   flex: 1 1 0;
-  max-inline-size: 300px;
+  max-inline-size: 252px;
+}
+
+.sb-screen-devices__header-cell[data-column="live"],
+.sb-screen-devices__cell[data-column="live"] {
+  flex: 0 0 152px;
 }
 
 .sb-screen-devices__header-cell[data-column="connection"],

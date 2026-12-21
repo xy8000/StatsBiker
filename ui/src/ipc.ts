@@ -15,6 +15,7 @@ import type {
   ConnectionLogPreviewDto,
   DeleteRideResultDto,
   DeviceLineDto,
+  DeviceReadingsDto,
   DevicesDto,
   DuplicateCandidateDto,
   ErrorDto,
@@ -60,6 +61,9 @@ export type {
   ConnectionLogPreviewDto,
   DeleteRideResultDto,
   DeviceLineDto,
+  DeviceMetricReadingDto,
+  DeviceReadingRowDto,
+  DeviceReadingsDto,
   DeviceRowDto,
   DevicesDto,
   DiscoveredDeviceDto,
@@ -104,6 +108,7 @@ export type {
   SyncStateDto,
   TargetDto,
   TargetValueDto,
+  ValueReadingDto,
   WorkoutLibraryDto,
   WorkoutProfileDto,
   WorkoutSummaryDto,
@@ -628,6 +633,20 @@ export const forgetDevice = (deviceId: string) =>
  * own and re-reads this after `setDeviceRole` / `setSourcePriority`.
  */
 export const devicesState = () => invoke<DevicesDto>("devices_state");
+
+/**
+ * The live-values read of the Devices route (ISSUE-238, BE-52): one
+ * [`DeviceReadingsDto`] of the whole device surface — one row per registry
+ * device with the newest value per metric it supplies (freshest-or-absent:
+ * `value`, `ageMs`, `stale` against the 2 s LIVE-06 threshold) and the five
+ * value types in fixed order (power, cadence, heartRate, speed, target) with
+ * their resolving device, plus `ergRegulatesOn` (`<device>:power` of the
+ * control device the ERG loop regulates on). Destructive drain on the core
+ * side: the Devices screen polls it at 1 Hz while the route is open and
+ * devices are listed, and never while a ride owns the port. Takes no
+ * arguments.
+ */
+export const deviceReadings = () => invoke<DeviceReadingsDto>("device_readings");
 
 /**
  * The connection-log export preview (RC-09, BE-51, A-BLE-6; UI-35's

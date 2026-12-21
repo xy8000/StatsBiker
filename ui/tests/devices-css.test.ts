@@ -54,13 +54,16 @@ describe("Devices screen stylesheet (UI-34)", () => {
     expect(source).toContain("max-inline-size: 1152px");
   });
 
-  it("carries the measured capped-fill column plan (260 / 300 / auto / 220 / 72)", () => {
+  it("carries the measured capped-fill column plan (216 / 252 / 152 / auto / 220 / 72)", () => {
     const source = css();
     expect(source).toMatch(
-      /\.sb-screen-devices__cell\[data-column="category"\]\s*\{[^}]*flex:\s*1 1 0;[^}]*max-inline-size:\s*260px;/
+      /\.sb-screen-devices__cell\[data-column="category"\]\s*\{[^}]*flex:\s*1 1 0;[^}]*max-inline-size:\s*216px;/
     );
     expect(source).toMatch(
-      /\.sb-screen-devices__cell\[data-column="device"\]\s*\{[^}]*flex:\s*1 1 0;[^}]*max-inline-size:\s*300px;/
+      /\.sb-screen-devices__cell\[data-column="device"\]\s*\{[^}]*flex:\s*1 1 0;[^}]*max-inline-size:\s*252px;/
+    );
+    expect(source).toMatch(
+      /\.sb-screen-devices__cell\[data-column="live"\]\s*\{[^}]*flex:\s*0 0 152px;/
     );
     expect(source).toMatch(
       /\.sb-screen-devices__cell\[data-column="connection"\]\s*\{[^}]*flex:\s*1 1 0;/
@@ -79,6 +82,34 @@ describe("Devices screen stylesheet (UI-34)", () => {
     expect(source).toMatch(/\.sb-screen-devices__header-row\s*\{[^}]*block-size:\s*40px;/);
     expect(source).toMatch(/\.sb-screen-devices__row\s*\{[^}]*min-block-size:\s*56px;/);
     expect(source).toContain("background-color: var(--color-bg-subtle)");
+  });
+
+  it("draws the value-type strip and the live markers from the token layer (ISSUE-238)", () => {
+    const source = css();
+    expect(source).toMatch(
+      /\.sb-screen-devices__value-grid\s*\{[^}]*grid-template-columns:\s*repeat\(5,\s*minmax\(0,\s*1fr\)\);[^}]*gap:\s*var\(--space-4\);/s
+    );
+    expect(source).toMatch(
+      /\.sb-screen-devices__value-cell\s*\{[^}]*min-block-size:\s*128px;[^}]*padding:\s*var\(--space-4\);[^}]*background-color:\s*var\(--color-bg-surface\);[^}]*border:\s*1px solid var\(--color-border-surface\);[^}]*border-radius:\s*var\(--radius-md\);/s
+    );
+    expect(source).toMatch(
+      /\.sb-screen-devices__value-number\s*\{[^}]*font-size:\s*var\(--type-metric-medium\);[^}]*font-weight:\s*600;/
+    );
+    expect(source).toMatch(
+      /\.sb-screen-devices__value-label\s*\{[^}]*text-transform:\s*uppercase;/
+    );
+    expect(source).toMatch(
+      /\.sb-screen-devices__stale-dot\s*\{[^}]*inline-size:\s*6px;[^}]*background-color:\s*var\(--color-status-warning\);/
+    );
+    expect(source).toMatch(
+      /\.sb-screen-devices__stale\s*\{[^}]*color:\s*var\(--color-status-warning\);/
+    );
+    // No green for nothing: the live and value surfaces never reference the
+    // success tone (only the signal bars do).
+    const liveRules = source
+      .split(/(?=\.sb-screen-devices__)/)
+      .filter((rule) => /__live|__value|__stale/.test(rule) && rule.includes("success"));
+    expect(liveRules).toEqual([]);
   });
 
   it("draws the DSN-01 detail panel beside the table and the tone / signal tokens", () => {

@@ -3714,3 +3714,58 @@ suppressed for a strap-only list), `src/fixtures/transport.test.ts` (new set +
 ready fields), `src/app-wide.test.ts`, `e2e/devices.spec.ts` (strap panel at
 1440, fault strap `Not connected`), `e2e/pair.spec.ts` (`Connect` tile,
 connection flow, refused connect with hint).
+
+## Live values per device and the value-type overview (ISSUE-238)
+
+The backend card (`feat/238-device-readings`, PR #244) added the command
+`device_readings {}` → `DeviceReadingsDto` (`devices[]` one row per registry
+device with the newest value per metric it supplies, `values[]` the five
+value types in fixed order, `ergRegulatesOn` as `<device>:power`). The UI
+target image is the #238 review comment
+(`https://github.com/xy8000/StatsBiker/issues/238#issuecomment-7912452946`,
+§5).
+
+| Piece | Where | What it does |
+|---|---|---|
+| Wrapper + fixtures | `src/ipc.ts` (`deviceReadings`), `tests/fixtures/device-readings*.json`, `src/fixtures/transport.ts` | `device_readings` wrapper after `devicesState`; the default fixture has the `devices-state` ids (Wahoo Kickr 205 W / 88 rpm, Assioma Duo 218 W, HRM-Pro Plus:123456 stale 18 s, speed absent, ERG target 148 W on the Kickr, `ergRegulatesOn` = Kickr); `devices-fault` gets its own readings (lost strap, degraded cadence pod with a stale speed), `devices-empty` an empty answer, and the new set `devices-stale` answers every metric stale or never delivered. |
+| Poll | `src/screens/Devices.ts` (`DEVICES_POLL_MS`, `startPolling`/`pollReadings`/`applyReadings`) | 1 Hz `device_readings` only while the route is open and the table has rows; one request at a time; the timer starts with the first row list and stops when it empties (`Forget`) or the element disconnects (`unmount`). An answer whose `state` disagrees with the rendered `devices_state` row triggers exactly one `devices_state()` re-read. A failed poll changes nothing (no EmptyState). A poll that repeats the same displayed values skips the re-render (`readingsSignature`: ages matter only while stale) so keyboard focus and hover survive. |
+| Value-type strip | `src/screens/Devices.ts` (`renderValues`, `createValueCell`), `Devices.css` (`__values`, `__value-*`, `__stale*`) | `VALUE TYPES` over five tiles (Power, Cadence, Heart rate, Speed, Target) in the DTO's fixed order: value + unit (`W`, `rpm`, `bpm`, `km/h`; target `W` for ERG / `%` for SIM), resolving device (`<device> · ERG`/`SIM` for the target), the third line `Wahoo Kickr · 205 W` on the POWER tile only when `ergRegulatesOn` is another device than the resolved power source and both carry a fresh value, and `● STALE n s` (6 px warning dot + shared `common.stale` word, age via `formatAge`). Stale or absent reads `—` in `text.secondary`; no frozen number, no success tone. Hidden on the empty/error surfaces and before the first answer. |
+| Table `Live` column | `src/screens/Devices.ts` (`createLiveCell`), `Devices.css` (`__live-cell`, `__live-value`) | Sixth column, fixed 152 px, at index 2 (`Category · Device · Live · Connection · Signal · Priority`). One `span[data-metric][data-stale]` per metric (`205 W`, `88 rpm`), joined by ` · `; stale metrics and never-delivered metrics print `—`; a device that is not connected (`ready`/`degraded` are the live states) prints one `—` without `data-metric`; `data-live="ok|stale|absent|offline"` on the cell. |
+| Panel `LIVE` block | `src/screens/Devices.ts` (`createLiveSection`), `Devices.css` (`__live*`) | Directly under the panel head, before FTMS characteristics / the sensor block: `LIVE` + one row per metric (label from `roleLabel`, value + unit or `—`, stale row `—` + `● STALE n s`). Only for `ready`/`degraded` devices with at least one metric; a lost device keeps its old panel without the block. |
+| Copy | `src/copy/strings.ts` | `screens.devices.columns.live`, `live.absent` (`—`), `live.separator` (` · `), `values.*` (label, five type words, units, modes), `panel.live`; the stale word moved to `common.stale` and the ride (`Workout.ts`) prints the same key — no second word. No literal in TS/CSS. |
+
+Recorded deviations / conflicts (from the #238 review §2/§5):
+
+- **L08 gains a sixth column** (E7): the frozen frame and the 2026-12-15
+  `responsive.md` section stay as the drawing record; the new dated section
+  above holds the measured plan (Chromium: 216 / 246 / 152 / 246 / 220 / 72 at
+  1152; the review's arithmetic sketch said 216 / 252 / 240 — flexbox's
+  iterative cap rule gives 246 / 246).
+- **`—` instead of `N.A.`** everywhere on L08 (style-guide §3/§10; the ride
+  keeps `N.A.`).
+- **Speed on this one surface** (ADR-0009 rule 5): `LiveReadoutDto`,
+  `SampleDto` and `SummaryDto` get no speed field; only `DeviceReadingsDto`
+  carries it.
+- **New words, no new token, no new component under `src/components/`**: the
+  strip, tiles, markers and panel block are screen composites in
+  `Devices.ts`/`Devices.css`, styled from the existing tokens.
+- **`device-readings.json` aligns its ids with `devices-state.json`** (the
+  golden uses `ble:22:33:44:55:66:77` / `Garmin HRM`; the UI fixture uses the
+  default set's `ble:44:55:66:77:88:99` / `HRM-Pro Plus:123456` so the rows,
+  the strip and the panel describe the same three devices).
+- **Follow-ups (PR body):** a rate mode change (e.g. 1 Hz → slower) is not
+  configurable; the strip has no compact form (the route is wide-only).
+
+Tests: `src/screens/Devices.test.ts` (helpers and states for cell/tile/
+secondary power/target, strip order and values, stale `—` + STALE, absent and
+lost devices, panel LIVE block, 1 Hz poll with fake timers, busy skip, no
+poll without devices, empty-table stop, one `devices_state` re-read on a state
+mismatch, failed poll keeps values, unchanged poll does not rebuild the
+table), `src/fixtures/transport.test.ts` (new set + wrapped command),
+`tests/devices-css.test.ts` (new column plan, strip/marker tokens, no success
+tone on live surfaces), `e2e/devices.spec.ts` (six columns at 1200/1280/1440/
+1920 and forced-wide 1024, strip values, panel LIVE blocks, `devices-stale`,
+`devices-fault` live states, `devices-empty` strip hidden).
+
+Screenshots (Chromium, 1440×900 plus 1280/1920, before = `origin/main` c322de6,
+after = this branch) are in the PR body and attached to card `t_ac1976e8`.

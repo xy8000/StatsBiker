@@ -85,15 +85,19 @@ test("the devices route passes the wide layout gate at 1200 / 1280 / 1440 / 1920
     await assertLayout(page, `devices at ${width} px`);
 
     const widths = await headerWidths(screen);
-    expect(widths).toHaveLength(5);
-    // SIGNAL stays 220 and PRIORITY 72 at every width; the three text columns
-    // share the rest under the capped-fill rule (260 / 300 caps).
-    expect(widths[3]).toBe(220);
-    expect(widths[4]).toBe(72);
+    expect(widths).toHaveLength(6);
+    // LIVE 152, SIGNAL 220 and PRIORITY 72 stay fixed at every width; the
+    // three text columns share the rest under the capped-fill rule (CATEGORY
+    // cap 216, DEVICE cap 252, CONNECTION takes the remainder) — measured
+    // 2026-12-21: 1280/1440/1920 = 216 / 246 / 152 / 246 / 220 / 72, at 1200
+    // (1088 table) = 215 / 215 / 152 / 215 / 220 / 72.
+    expect(widths[2]).toBe(152);
+    expect(widths[4]).toBe(220);
+    expect(widths[5]).toBe(72);
     if (width >= 1280) {
-      expect(widths).toEqual([260, 300, 300, 220, 72]);
+      expect(widths).toEqual([216, 246, 152, 246, 220, 72]);
     } else {
-      expect(widths).toEqual([260, 268, 268, 220, 72]);
+      expect(widths).toEqual([215, 215, 152, 215, 220, 72]);
     }
     const rowBox = await rows.first().boundingBox();
     if (rowBox === null) throw new Error("no row box");
@@ -139,11 +143,12 @@ test("the wide composition passes the gate at 1024 px when the wide query is for
   await expect(screen.locator(".sb-screen-devices__row")).toHaveCount(3);
   await assertLayout(page, "devices wide at 1024 px");
   const widths = await headerWidths(screen);
-  expect(widths).toHaveLength(5);
-  expect(widths[3]).toBe(220);
-  expect(widths[4]).toBe(72);
+  expect(widths).toHaveLength(6);
+  expect(widths[2]).toBe(152);
+  expect(widths[4]).toBe(220);
+  expect(widths[5]).toBe(72);
   // The capped-fill columns shrink together below the 1072 table width.
-  expect(widths[0]).toBe(widths[2]);
+  expect(widths[0]).toBe(widths[3]);
   expect(errors).toEqual([]);
 });
 
@@ -157,9 +162,43 @@ test("a row opens the DSN-01 detail panel beside the table at 1440 px", async ({
     "ERG regulates on Wahoo Kickr · Assioma Duo records only"
   );
 
-  // The table at rest: 1152 wide, the measured 260 / 300 / 300 / 220 / 72.
+  // The table at rest: 1152 wide, the measured 216 / 246 / 152 / 246 / 220 / 72.
   expect(await boxWidth(screen.locator(".sb-screen-devices__table"))).toBe(1152);
   await expect(screen.locator(".sb-screen-devices__panel")).toBeHidden();
+
+  // The value-type strip (ISSUE-238): five tiles in fixed order, live values
+  // with their resolving device, the secondary power line and the stale word.
+  const strip = screen.locator(".sb-screen-devices__values");
+  await expect(strip).toBeVisible();
+  await expect(strip.locator(".sb-screen-devices__value-label")).toHaveText([
+    "Power",
+    "Cadence",
+    "Heart rate",
+    "Speed",
+    "Target"
+  ]);
+  await expect(strip.locator(".sb-screen-devices__value-cell")).toHaveCount(5);
+  const powerTile = strip.locator('.sb-screen-devices__value-cell[data-value-type="power"]');
+  await expect(powerTile).toHaveAttribute("data-state", "live");
+  await expect(powerTile.locator(".sb-screen-devices__value-number")).toHaveText("218");
+  await expect(powerTile.locator(".sb-screen-devices__value-unit")).toHaveText("W");
+  await expect(powerTile.locator(".sb-screen-devices__value-source")).toHaveText("Assioma Duo");
+  await expect(powerTile.locator(".sb-screen-devices__value-secondary")).toHaveText(
+    "Wahoo Kickr · 205 W"
+  );
+  const hrTile = strip.locator('.sb-screen-devices__value-cell[data-value-type="heartRate"]');
+  await expect(hrTile).toHaveAttribute("data-state", "stale");
+  await expect(hrTile.locator(".sb-screen-devices__value-number")).toHaveText("—");
+  await expect(hrTile.locator(".sb-screen-devices__stale-word")).toHaveText("STALE 18 s");
+  await expect(hrTile).not.toContainText("142");
+  await expect(strip.locator('.sb-screen-devices__value-cell[data-value-type="speed"]')).toHaveAttribute(
+    "data-state",
+    "absent"
+  );
+  const targetTile = strip.locator('.sb-screen-devices__value-cell[data-value-type="target"]');
+  await expect(targetTile.locator(".sb-screen-devices__value-number")).toHaveText("148");
+  await expect(targetTile.locator(".sb-screen-devices__value-unit")).toHaveText("W");
+  await expect(targetTile.locator(".sb-screen-devices__value-source")).toHaveText("Wahoo Kickr · ERG");
 
   const texts = await screen
     .locator(".sb-screen-devices__row")
@@ -169,6 +208,7 @@ test("a row opens the DSN-01 detail panel beside the table at 1440 px", async ({
   expect(texts.map((text) => text.trim())).toEqual([
     "Trainer",
     "Wahoo KickrControl",
+    "205 W · 88 rpm",
     "Ready",
     "Good",
     "CONTROL"
@@ -185,6 +225,18 @@ test("a row opens the DSN-01 detail panel beside the table at 1440 px", async ({
   expect(await boxWidth(screen.locator(".sb-screen-devices__table"))).toBe(808);
   await expect(panel.locator(".sb-screen-devices__panel-title")).toHaveText("Wahoo Kickr");
   await expect(panel.locator(".sb-screen-devices__panel-meta")).toHaveText("Trainer · Control");
+
+  // The LIVE block sits right under the panel head (ISSUE-238): one row per
+  // metric with its word, above the FTMS characteristics.
+  const panelLive = panel.locator(".sb-screen-devices__live");
+  await expect(panelLive.locator(".sb-screen-devices__live-label")).toHaveText([
+    "Power",
+    "Cadence"
+  ]);
+  await expect(panelLive.locator(".sb-screen-devices__live-reading")).toHaveText([
+    "205 W",
+    "88 rpm"
+  ]);
 
   await expect(panel.locator(".sb-screen-devices__characteristic")).toHaveCount(6);
   await expect(panel.locator(".sb-screen-devices__characteristic-verdict")).toHaveText([
@@ -229,6 +281,10 @@ test("a row opens the DSN-01 detail panel beside the table at 1440 px", async ({
   await expect(
     panel.locator('.sb-screen-devices__priority-item[data-metric="power"] sb-button-secondary')
   ).toBeDisabled();
+  // The power meter's LIVE block: one row, 218 W (ISSUE-238).
+  await expect(
+    panel.locator('.sb-screen-devices__live .sb-screen-devices__live-reading')
+  ).toHaveText(["218 W"]);
 
   // The Garmin strap: the SENSOR block with the DTO facts beside the source
   // priority, in the same card geometry, and nothing below 44 px.
@@ -254,6 +310,13 @@ test("a row opens the DSN-01 detail panel beside the table at 1440 px", async ({
     panel.locator('.sb-screen-devices__priority-item[data-metric="heartRate"] .sb-screen-devices__priority-order')
   ).toHaveText("HRM-Pro Plus:123456");
   await expect(panel.locator(".sb-screen-devices__panel-footer > sb-button-secondary")).toHaveCount(2);
+  // The strap's LIVE block: the value is stale, so `—` + the STALE word and
+  // no frozen number (ISSUE-238).
+  const strapLive = panel.locator(".sb-screen-devices__live");
+  await expect(strapLive.locator(".sb-screen-devices__live-label")).toHaveText(["Heart rate"]);
+  await expect(strapLive.locator(".sb-screen-devices__live-reading")).toHaveText(["—"]);
+  await expect(strapLive.locator(".sb-screen-devices__stale-word")).toHaveText("STALE 18 s");
+  await expect(strapLive).not.toContainText("142");
   await assertLayout(page, "devices with the sensor detail panel at 1440 px");
   expect(errors).toEqual([]);
 });
@@ -325,6 +388,100 @@ test("devices-fault shows the read-only row, the missing verdict and the disable
   expect(errors).toEqual([]);
 });
 
+test("devices-stale shows — and the STALE word for every aged-out value, never a frozen number", async ({
+  page
+}) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize(WIDE);
+  await page.goto("/?route=devices&fixture=devices-stale");
+  const screen = page.locator("sb-laptop-shell sb-screen-devices");
+  await expect(screen.locator(".sb-screen-devices__row")).toHaveCount(3);
+
+  // Every value-type tile is honest: the stale types read `—` + STALE 18 s,
+  // the never-delivered ones `—` without a word, the target without a ride `—`.
+  const states = await screen
+    .locator(".sb-screen-devices__value-cell")
+    .evaluateAll((cells) => cells.map((cell) => cell.getAttribute("data-state")));
+  expect(states).toEqual(["stale", "stale", "absent", "absent", "absent"]);
+  const powerTile = screen.locator('.sb-screen-devices__value-cell[data-value-type="power"]');
+  await expect(powerTile.locator(".sb-screen-devices__value-number")).toHaveText("—");
+  await expect(powerTile.locator(".sb-screen-devices__value-source")).toHaveText("Assioma Duo");
+  await expect(powerTile.locator(".sb-screen-devices__stale-word")).toHaveText("STALE 18 s");
+  await expect(powerTile.locator(".sb-screen-devices__value-secondary")).toHaveCount(0);
+  const cadenceTile = screen.locator('.sb-screen-devices__value-cell[data-value-type="cadence"]');
+  await expect(cadenceTile.locator(".sb-screen-devices__stale-word")).toHaveText("STALE 18 s");
+  const strip = screen.locator(".sb-screen-devices__values");
+  await expect(strip).not.toContainText("218");
+  await expect(strip).not.toContainText("205");
+  await expect(strip).not.toContainText("88");
+  await expect(strip).not.toContainText("142");
+  await expect(strip).not.toContainText("148");
+
+  // The table's Live cells: `—` at the place of each stale metric, one `—`
+  // for the strap whose metric never arrived.
+  const liveCells = await screen
+    .locator('.sb-screen-devices__row [data-column="live"]')
+    .evaluateAll((cells) => cells.map((cell) => [cell.getAttribute("data-live"), cell.textContent]));
+  expect(liveCells).toEqual([
+    ["stale", "— · —"],
+    ["stale", "—"],
+    ["absent", "—"]
+  ]);
+  await expect(screen.locator('.sb-screen-devices__values [data-tone="success"]')).toHaveCount(0);
+  await assertLayout(page, "devices-stale at 1440 px");
+  expect(errors).toEqual([]);
+});
+
+test("devices-fault keeps a lost device offline: one — in Live and no LIVE block in the panel", async ({
+  page
+}) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize(WIDE);
+  await page.goto("/?route=devices&fixture=devices-fault");
+  const screen = page.locator("sb-laptop-shell sb-screen-devices");
+  await expect(screen.locator(".sb-screen-devices__row")).toHaveCount(4);
+
+  await expect(
+    screen.locator('.sb-screen-devices__value-cell[data-value-type="heartRate"]')
+  ).toHaveAttribute("data-state", "absent");
+  await expect(
+    screen.locator('.sb-screen-devices__value-cell[data-value-type="speed"]')
+  ).toHaveAttribute("data-state", "absent");
+  await expect(
+    screen.locator('.sb-screen-devices__value-cell[data-value-type="target"]')
+  ).toHaveAttribute("data-state", "absent");
+
+  const rows = screen.locator(".sb-screen-devices__row");
+  const lostLive = rows.nth(2).locator('[data-column="live"]');
+  await expect(lostLive).toHaveAttribute("data-live", "offline");
+  await expect(lostLive.locator(".sb-screen-devices__live-value")).toHaveCount(1);
+  await expect(lostLive).toHaveText("—");
+
+  const cscLive = rows.nth(3).locator('[data-column="live"]');
+  await expect(cscLive).toHaveAttribute("data-live", "ok");
+  await expect(cscLive).toHaveText("84 rpm · —");
+  await expect(cscLive.locator(".sb-screen-devices__live-value")).toHaveCount(2);
+
+  // The lost strap: no LIVE block at all in its detail panel.
+  await rows.nth(2).click();
+  const panel = screen.locator(".sb-screen-devices__panel");
+  await expect(panel.locator(".sb-screen-devices__panel-title")).toHaveText("HRM-Pro Plus:123456");
+  await expect(panel.locator(".sb-screen-devices__live")).toHaveCount(0);
+  await expect(panel).not.toContainText("142");
+
+  // The degraded cadence pod: its LIVE block lists both metrics, the stale
+  // speed as `—` + `● STALE 6 s`.
+  await rows.nth(3).click();
+  await expect(panel.locator(".sb-screen-devices__panel-title")).toHaveText("Wahoo cadence");
+  const podLive = panel.locator(".sb-screen-devices__live");
+  await expect(podLive.locator(".sb-screen-devices__live-label")).toHaveText(["Cadence", "Speed"]);
+  await expect(podLive.locator(".sb-screen-devices__live-reading")).toHaveText(["84 rpm", "—"]);
+  await expect(podLive.locator(".sb-screen-devices__stale-word")).toHaveText("STALE 6 s");
+  await expect(podLive).not.toContainText("22");
+  await assertLayout(page, "devices-fault live states at 1440 px");
+  expect(errors).toEqual([]);
+});
+
 test("devices-empty renders the empty state and Add device opens the pair surface", async ({
   page
 }) => {
@@ -335,6 +492,7 @@ test("devices-empty renders the empty state and Add device opens the pair surfac
   await expect(empty.locator(".sb-empty-state__title")).toHaveText("No devices yet");
   await expect(empty.locator(".sb-empty-state__body")).toHaveText("Paired devices appear here.");
   await expect(screen.locator(".sb-screen-devices__layout")).toBeHidden();
+  await expect(screen.locator(".sb-screen-devices__values")).toBeHidden();
   await expect(screen.locator(".sb-screen-devices__add")).toBeVisible();
   await assertLayout(page, "devices-empty at 1440 px");
 

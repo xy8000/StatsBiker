@@ -51,7 +51,8 @@ describe("fixture transport", () => {
       "pair-scanning",
       "pair-connect-failed",
       "devices-empty",
-      "devices-fault"
+      "devices-fault",
+      "devices-stale"
     ]);
     expect(isFixtureSetName("default")).toBe(true);
     expect(isFixtureSetName("notice")).toBe(true);
@@ -69,6 +70,7 @@ describe("fixture transport", () => {
     expect(isFixtureSetName("pair-connect-failed")).toBe(true);
     expect(isFixtureSetName("devices-empty")).toBe(true);
     expect(isFixtureSetName("devices-fault")).toBe(true);
+    expect(isFixtureSetName("devices-stale")).toBe(true);
     expect(isFixtureSetName("nope")).toBe(false);
   });
 
@@ -119,6 +121,7 @@ describe("fixture transport", () => {
       "pair_device",
       "forget_device",
       "devices_state",
+      "device_readings",
       "connection_log_preview",
       "export_connection_log",
       "set_source_priority",
