@@ -177,7 +177,9 @@ describe("fixture transport", () => {
     expect(samples.length).toBeGreaterThan(1);
     expect(samples.every((sample) => sample.tMs >= 0 && sample.tMs <= 3_000_000)).toBe(true);
     for (const sample of samples) {
-      expect(Object.keys(sample).sort()).toEqual(["heartRateBpm", "powerW", "tMs"]);
+      expect(Object.keys(sample).sort()).toEqual(["heartRateBpm", "planTMs", "powerW", "tMs"]);
+      // ISSUE-274: a planned ride's fixture samples carry the plan clock.
+      expect(sample.planTMs).toBe(sample.tMs);
     }
     expect(session.live?.overview.map((block) => block.targetW)).toEqual([
       149, 203, 135, 203, 135, 203, 113

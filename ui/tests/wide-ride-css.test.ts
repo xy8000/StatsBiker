@@ -132,6 +132,30 @@ describe("wide L03 Ride — RideGraph.css (the reserved notice rail)", () => {
     );
   });
 
+  it("draws the two playhead value markers as round series-coloured dots with a surface ring (ISSUE-275)", () => {
+    const marker = /\.sb-ride-graph__marker\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(declarations(marker, "inline-size")).toContain("var(--space-2)");
+    expect(declarations(marker, "block-size")).toContain("var(--space-2)");
+    expect(declarations(marker, "border-radius")).toContain("var(--radius-full)");
+    expect(declarations(marker, "border")).toContain("2px solid var(--color-bg-surface)");
+    expect(declarations(marker, "pointer-events")).toContain("none");
+    expect(declarations(marker, "transform")).toContain("translate(-50%, -50%)");
+    expect(css).toMatch(
+      /\[data-marker="power"\]\s*\{[^}]*background-color:\s*var\(--series-power\)/
+    );
+    expect(css).toMatch(/\[data-marker="hr"\]\s*\{[^}]*background-color:\s*var\(--series-hr\)/);
+    // A stale source draws a hollow dot: surface fill, series-colour ring.
+    expect(css).toMatch(
+      /\[data-stale="true"\]\[data-marker="power"\]\s*\{[^}]*background-color:\s*var\(--color-bg-surface\)/
+    );
+    expect(css).toMatch(
+      /\[data-stale="true"\]\[data-marker="power"\]\s*\{[^}]*border-color:\s*var\(--series-power\)/
+    );
+    expect(css).toMatch(
+      /\[data-stale="true"\]\[data-marker="hr"\]\s*\{[^}]*border-color:\s*var\(--series-hr\)/
+    );
+  });
+
   it("honours [hidden] explicitly for the rail content", () => {
     expect(css).toContain(".sb-ride-graph [hidden]");
     expect(css).toMatch(/display:\s*none/);
@@ -142,10 +166,15 @@ describe("zone fills for the live plan (LIVE-03, style-guide §13)", () => {
   const semantic = stripComments(readCss(SEMANTIC_CSS));
   const generated = stripComments(readCss("src/theme/tokens.generated.css"));
 
-  it("defines one fill token per ANA-11 zone beside the zone colours", () => {
+  it("defines one fill token per ANA-11 zone in the catalog tokens and none in semantic.css (ISSUE-269)", () => {
     for (let zone = 1; zone <= 7; zone += 1) {
-      expect(semantic).toContain(`--zone-z${zone}-fill:`);
+      expect(generated).toContain(`--zone-z${zone}-fill:`);
     }
+    // One source: the chart colours are catalog tokens generated from
+    // docs/design-system/tokens.json; semantic.css carries no chart colour.
+    expect(semantic).not.toMatch(/--zone-z\d-fill:/);
+    expect(semantic).not.toMatch(/--series-[a-z]+:/);
+    expect(semantic).not.toContain("--color-data-grid:");
     expect(varRefs(semantic).filter((name) => name.includes("-fill")).length).toBeLessThanOrEqual(0);
   });
 
@@ -156,15 +185,13 @@ describe("zone fills for the live plan (LIVE-03, style-guide §13)", () => {
     ] as const;
     const fills: string[] = [];
     for (const { theme, alpha } of cases) {
-      const block =
-        new RegExp(`\\[data-theme="${theme}"\\]\\s*\\{([^}]*--zone-z1-fill[^}]*)\\}`).exec(
-          semantic
-        )?.[1] ?? "";
       const generatedBlock =
         new RegExp(`\\[data-theme="${theme}"\\]\\s*\\{([^}]*)\\}`).exec(generated)?.[1] ?? "";
-      expect(block, `${theme} fill block`).not.toBe("");
+      expect(generatedBlock, `${theme} block`).not.toBe("");
       for (let zone = 1; zone <= 7; zone += 1) {
-        const fill = new RegExp(`--zone-z${zone}-fill:\\s*rgba\\(([^)]*)\\)`).exec(block)?.[1];
+        const fill = new RegExp(`--zone-z${zone}-fill:\\s*rgba\\(([^)]*)\\)`).exec(
+          generatedBlock
+        )?.[1];
         const zoneHex = new RegExp(`--zone-z${zone}:\\s*#([0-9a-fA-F]{6})`).exec(generatedBlock)?.[1];
         expect(fill, `${theme} --zone-z${zone}-fill`).toBeDefined();
         expect(zoneHex, `${theme} --zone-z${zone}`).toBeDefined();

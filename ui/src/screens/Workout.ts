@@ -1496,7 +1496,13 @@ export class ScreenWorkout extends SbElement {
       samples: live?.graph?.samples ?? [],
       plan,
       elapsedMs: freeRide ? (isFiniteNumber(elapsedMs) ? elapsedMs : 0) : clock.elapsedMs,
-      totalMs: freeRide ? 0 : clock.totalMs
+      totalMs: freeRide ? 0 : clock.totalMs,
+      // The playhead's value markers (ISSUE-275): the same readings as the
+      // metric slots, with their stale flags; a missing value hides its dot.
+      powerW: live?.powerW ?? null,
+      heartRateBpm: live?.heartRateBpm ?? null,
+      powerStale: live?.powerStale === true,
+      heartRateStale: live?.heartRateStale === true
     });
     wide.panel.applyProps({
       bp: "wide",

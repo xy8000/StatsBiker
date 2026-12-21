@@ -53,156 +53,187 @@
       "samples": [
         {
           "tMs": 161000,
+          "planTMs": null,
           "powerW": 205,
           "heartRateBpm": 131
         },
         {
           "tMs": 181000,
+          "planTMs": null,
           "powerW": 212,
           "heartRateBpm": 133
         },
         {
           "tMs": 201000,
+          "planTMs": null,
           "powerW": 221,
           "heartRateBpm": 135
         },
         {
           "tMs": 221000,
+          "planTMs": null,
           "powerW": 232,
           "heartRateBpm": 139
         },
         {
           "tMs": 241000,
+          "planTMs": null,
           "powerW": 226,
           "heartRateBpm": 141
         },
         {
           "tMs": 261000,
+          "planTMs": null,
           "powerW": 218,
           "heartRateBpm": 140
         },
         {
           "tMs": 281000,
+          "planTMs": null,
           "powerW": 210,
           "heartRateBpm": 137
         },
         {
           "tMs": 301000,
+          "planTMs": null,
           "powerW": 205,
           "heartRateBpm": 134
         },
         {
           "tMs": 321000,
+          "planTMs": null,
           "powerW": 214,
           "heartRateBpm": 133
         },
         {
           "tMs": 341000,
+          "planTMs": null,
           "powerW": 228,
           "heartRateBpm": 136
         },
         {
           "tMs": 361000,
+          "planTMs": null,
           "powerW": 236,
           "heartRateBpm": 140
         },
         {
           "tMs": 381000,
+          "planTMs": null,
           "powerW": 230,
           "heartRateBpm": 143
         },
         {
           "tMs": 401000,
+          "planTMs": null,
           "powerW": 222,
           "heartRateBpm": 144
         },
         {
           "tMs": 421000,
+          "planTMs": null,
           "powerW": 216,
           "heartRateBpm": 142
         },
         {
           "tMs": 441000,
+          "planTMs": null,
           "powerW": 219,
           "heartRateBpm": 140
         },
         {
           "tMs": 461000,
+          "planTMs": null,
           "powerW": 227,
           "heartRateBpm": 141
         },
         {
           "tMs": 481000,
+          "planTMs": null,
           "powerW": 233,
           "heartRateBpm": 144
         },
         {
           "tMs": 501000,
+          "planTMs": null,
           "powerW": 229,
           "heartRateBpm": 146
         },
         {
           "tMs": 521000,
+          "planTMs": null,
           "powerW": 221,
           "heartRateBpm": 145
         },
         {
           "tMs": 541000,
+          "planTMs": null,
           "powerW": 214,
           "heartRateBpm": 143
         },
         {
           "tMs": 561000,
+          "planTMs": null,
           "powerW": 209,
           "heartRateBpm": 140
         },
         {
           "tMs": 581000,
+          "planTMs": null,
           "powerW": 213,
           "heartRateBpm": 139
         },
         {
           "tMs": 601000,
+          "planTMs": null,
           "powerW": 224,
           "heartRateBpm": 141
         },
         {
           "tMs": 621000,
+          "planTMs": null,
           "powerW": 233,
           "heartRateBpm": 144
         },
         {
           "tMs": 641000,
+          "planTMs": null,
           "powerW": 238,
           "heartRateBpm": 147
         },
         {
           "tMs": 661000,
+          "planTMs": null,
           "powerW": 231,
           "heartRateBpm": 146
         },
         {
           "tMs": 681000,
+          "planTMs": null,
           "powerW": 223,
           "heartRateBpm": 144
         },
         {
           "tMs": 701000,
+          "planTMs": null,
           "powerW": 218,
           "heartRateBpm": 142
         },
         {
           "tMs": 721000,
+          "planTMs": null,
           "powerW": 214,
           "heartRateBpm": 141
         },
         {
           "tMs": 741000,
+          "planTMs": null,
           "powerW": 218,
           "heartRateBpm": 142
         },
         {
           "tMs": 761000,
+          "planTMs": null,
           "powerW": 221,
           "heartRateBpm": 142
         }

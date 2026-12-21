@@ -375,21 +375,25 @@
       "samples": [
         {
           "tMs": 0,
+          "planTMs": 0,
           "powerW": 145,
           "heartRateBpm": 118
         },
         {
           "tMs": 300000,
+          "planTMs": 300000,
           "powerW": 198,
           "heartRateBpm": 148
         },
         {
           "tMs": 600000,
+          "planTMs": 600000,
           "powerW": 190,
           "heartRateBpm": 150
         },
         {
           "tMs": 780000,
+          "planTMs": 780000,
           "powerW": 140,
           "heartRateBpm": 132
         }

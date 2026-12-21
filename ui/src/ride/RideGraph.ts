@@ -125,6 +125,7 @@ import {
   type PlotScales,
   type PlotSeries
 } from "./uplot";
+import { buildLiveSeries } from "./series";
 
 /** The two windows of LIVE-02 (live-02-window.md): rolling 10 min | whole ride. */
 export type GraphWindowMode = "10min" | "whole";
@@ -438,7 +439,30 @@ export function playheadPercent(
   return ((elapsedS - range.minS) / (range.maxS - range.minS)) * 100;
 }
 
-/** The right axis: the observed heart-rate range of the visible samples. */
+/**
+ * Where a playhead marker sits vertically on its axis, in percent of the plot
+ * height (ISSUE-275): 0 % at the axis minimum's bottom, 100 % at the maximum,
+ * clamped outside the axis; null when the value or the axis is unusable.
+ */
+export function markerPercent(
+  value: number | null | undefined,
+  axis: PlotRange | readonly [number | null, number | null] | null | undefined
+): number | null {
+  const v = finiteOrNull(value);
+  if (v === null || axis === null || axis === undefined) return null;
+  const min = finiteOrNull(axis[0] ?? null);
+  const max = finiteOrNull(axis[1] ?? null);
+  if (min === null || max === null || !(max > min)) return null;
+  const percent = (1 - (v - min) / (max - min)) * 100;
+  return Math.min(100, Math.max(0, percent));
+}
+
+/** A percentage value as a CSS string: rounded to two decimals, no trailing zeros. */
+function percentText(percent: number): string {
+  return `${Math.round(percent * 100) / 100}%`;
+}
+
+/** The right axis: the observed heart-rate range of the visible samples, on plot time. */
 export function heartRateRange(
   samples: readonly LiveSample[],
   range: GraphTimeRange
@@ -446,8 +470,10 @@ export function heartRateRange(
   let lo: number | null = null;
   let hi: number | null = null;
   for (const sample of samples) {
-    const tS = sample.tMs / 1000;
-    if (tS < range.minS || tS > range.maxS) continue;
+    const xMs = plotTimeMsOf(sample);
+    if (xMs === null) continue;
+    const xS = xMs / 1000;
+    if (xS < range.minS || xS > range.maxS) continue;
     const value = finiteOrNull(sample.heartRateBpm);
     if (value === null) continue;
     lo = lo === null ? value : Math.min(lo, value);
@@ -458,22 +484,44 @@ export function heartRateRange(
   return [lo - 1, lo + 1];
 }
 
+/** The plot-clock time of a sample: `planTMs` on a planned ride, `tMs` otherwise (ISSUE-274). */
+function plotTimeMsOf(sample: LiveSample): number | null {
+  const tMs = finiteOrNull(sample.tMs);
+  if (tMs === null) return null;
+  return finiteOrNull(sample.planTMs) ?? tMs;
+}
+
 /** The scene the plot renders: options, aligned data and the range that produced them. */
 export interface LiveGraphScene {
   readonly options: PlotOptions;
   readonly data: PlotData;
   readonly range: GraphTimeRange;
   readonly runCount: number;
+  /**
+   * The resolved y-axis ranges of the scene (ISSUE-275): the live graph's
+   * power axis is `[0, max(1.25 × visible peak, 400) rounded to 50]` and its
+   * heart-rate axis the observed span — the playhead markers place themselves
+   * from these, never from uPlot's own auto range.
+   */
+  readonly axisRanges: AxisRanges;
+}
+
+/** The two y-axis ranges of a graph scene (left power, right heart rate). */
+export interface AxisRanges {
+  readonly power: PlotRange;
+  readonly hr: PlotRange;
 }
 
 /**
  * Build the uPlot options and aligned data of the live graph.
  *
  * Data columns follow the series order: x, one column per zone run (the
- * plan fill), actual power (solid), heart rate (solid). At a block boundary
- * the shared x grid carries the boundary time (where the previous plan block
- * still holds) and the boundary + 0.001 s (where the next block's target takes
- * over), so the zone fill changes only at a zone boundary.
+ * plan fill), actual power (solid), heart rate (solid), stale power (dashed)
+ * and stale heart rate (dashed). The series geometry comes from
+ * `buildLiveSeries` (ISSUE-274): every column shares the common x list — the
+ * range bounds, the plan's block boundaries (+1 ms), both channels' samples,
+ * the stale endpoints and now — so the traces are continuous wherever fresh
+ * data exists and dashed only where a source went stale.
  *
  * `height` is the plot's canvas height: the wide live screen hands the measured
  * height of its plot box (filling the window, 2026-12-19); RIDE_GRAPH_HEIGHT is
@@ -498,32 +546,27 @@ export function liveGraphScene(
   const minMs = Math.round(minS * 1000);
   const maxMs = Math.round(maxS * 1000);
 
-  const grid = new Set<number>([minMs, maxMs]);
-  const add = (milliseconds: number): void => {
+  const planGrid: number[] = [];
+  const addBoundary = (milliseconds: number): void => {
     if (!Number.isFinite(milliseconds)) return;
     const value = Math.round(milliseconds);
-    if (value >= minMs && value <= maxMs) grid.add(value);
+    if (value >= minMs && value <= maxMs) planGrid.push(value);
   };
-
   for (const segment of segments) {
-    add(segment.tStartMs);
-    add(segment.tEndMs);
-    add(segment.tStartMs + STEP_EPSILON_MS);
-    add(segment.tEndMs + STEP_EPSILON_MS);
+    addBoundary(segment.tStartMs);
+    addBoundary(segment.tEndMs);
+    addBoundary(segment.tStartMs + STEP_EPSILON_MS);
+    addBoundary(segment.tEndMs + STEP_EPSILON_MS);
   }
 
-  const sampleAt = new Map<number, LiveSample>();
-  for (const sample of input.samples) {
-    const tMs = finiteOrNull(sample.tMs);
-    if (tMs === null) continue;
-    const rounded = Math.round(tMs);
-    if (rounded < minMs || rounded > maxMs) continue;
-    sampleAt.set(rounded, sample);
-    grid.add(rounded);
-  }
-
-  const xsMs = [...grid].sort((a, b) => a - b);
-  const xs = xsMs.map((milliseconds) => milliseconds / 1000);
+  const series = buildLiveSeries({
+    samples: input.samples,
+    range,
+    nowMs: input.elapsedMs,
+    extraGridMs: planGrid
+  });
+  const xs = series.xs;
+  const xsMs = series.xsMs;
 
   // First match wins: at a shared boundary time the previous block still holds
   // (the step's top plateau); the next block takes over at boundary + 1 ms.
@@ -537,15 +580,17 @@ export function liveGraphScene(
 
   const columns: Array<Array<number | null>> = [];
   for (const run of runs) columns.push(xsMs.map((xMs) => runValueAt(run, xMs)));
-  columns.push(xsMs.map((xMs) => finiteOrNull(sampleAt.get(xMs)?.powerW)));
-  columns.push(xsMs.map((xMs) => finiteOrNull(sampleAt.get(xMs)?.heartRateBpm)));
+  columns.push(series.power);
+  columns.push(series.heartRate);
+  columns.push(series.powerStale);
+  columns.push(series.heartRateStale);
 
   const data = [xs, ...columns] as PlotData;
 
   const theme = plotTheme();
-  const series: PlotSeries[] = [{}];
+  const plotSeries: PlotSeries[] = [{}];
   for (const run of runs) {
-    series.push({
+    plotSeries.push({
       label: run.zone.toUpperCase(),
       scale: "power",
       stroke: "transparent",
@@ -554,25 +599,41 @@ export function liveGraphScene(
       points: { show: false }
     });
   }
-  series.push({
+  plotSeries.push({
     label: t("screens.summary.graph.powerAxis"),
     scale: "power",
     stroke: theme.power,
     width: 2,
     points: { show: false }
   });
-  series.push({
+  plotSeries.push({
     label: t("screens.summary.graph.heartRateAxis"),
     scale: "hr",
     stroke: theme.heartRate,
     width: 1.5,
     points: { show: false }
   });
+  // The stale continuation is the same series colour and width, dashed 4-4
+  // (style-guide §10; `series.target` keeps 6-4 and is never recycled).
+  plotSeries.push({
+    scale: "power",
+    stroke: theme.power,
+    width: 2,
+    dash: [4, 4],
+    points: { show: false }
+  });
+  plotSeries.push({
+    scale: "hr",
+    stroke: theme.heartRate,
+    width: 1.5,
+    dash: [4, 4],
+    points: { show: false }
+  });
 
   const scales: PlotScales = {
     x: { time: false, range: [minS, maxS] },
-    power: { range: [0, null] },
-    hr: { range: heartRateRange(input.samples, range) }
+    power: { range: [series.powerAxis[0], series.powerAxis[1]] },
+    hr: { range: [series.hrAxis[0], series.hrAxis[1]] }
   };
 
   const axes: PlotAxis[] = [
@@ -625,10 +686,19 @@ export function liveGraphScene(
     cursor: { show: false },
     scales,
     axes,
-    series
+    series: plotSeries
   };
 
-  return { options, data, range, runCount: runs.length };
+  return {
+    options,
+    data,
+    range,
+    runCount: runs.length,
+    axisRanges: {
+      power: [series.powerAxis[0], series.powerAxis[1]],
+      hr: [series.hrAxis[0], series.hrAxis[1]]
+    }
+  };
 }
 
 /** The two faces of <sb-ride-graph>: L03 live and the finished ride's detail graph. */
@@ -719,8 +789,9 @@ function wholeRideGraphScene(
   }
 
   const scales: PlotScales = { x: { time: false, range: [range.minS, range.maxS] } };
+  const hrRange = heartRateRange(input.samples, range);
   if (power) scales.power = { range: [0, null] };
-  if (heartRate) scales.hr = { range: heartRateRange(input.samples, range) };
+  if (heartRate) scales.hr = { range: [...hrRange] as PlotRange };
 
   const axes: PlotAxis[] = [
     {
@@ -778,7 +849,20 @@ function wholeRideGraphScene(
     series
   };
 
-  return { options, data, range, runCount: 0 };
+  return {
+    options,
+    data,
+    range,
+    runCount: 0,
+    axisRanges: { power: [0, null], hr: hrRange }
+  };
+}
+
+/** A nullable number prop from a JS value or an attribute string; unusable values become null. */
+function toNullableNumber(input: number | string | null | undefined): number | null {
+  if (input === null || input === undefined || input === "") return null;
+  const next = typeof input === "number" ? input : Number(String(input).trim());
+  return Number.isFinite(next) ? next : null;
 }
 
 /** A stable signature of the series structure: a change rebuilds the plot. */
@@ -852,6 +936,11 @@ export class RideGraph extends SbElement {
   #plan: readonly PlanSegment[] = [];
   #elapsedMs = 0;
   #totalMs = 0;
+  #powerW: number | null = null;
+  #heartRateBpm: number | null = null;
+  #powerStale = false;
+  #heartRateStale = false;
+  #axisRanges: AxisRanges = { power: [0, null], hr: [0, null] };
   #parts: RideGraphParts | null = null;
   #plot: PlotHandle | null = null;
   #plotResize: ResizeObserver | null = null;
@@ -859,6 +948,7 @@ export class RideGraph extends SbElement {
   #range: GraphTimeRange = { minS: 0, maxS: 1 };
   #plotHeight = RIDE_GRAPH_HEIGHT;
   #playhead: HTMLDivElement | null = null;
+  #playheadHost: HTMLElement | null = null;
   #observedSize = "";
   // The size and data the current plot was last given, so an unchanged poll
   // tick neither reallocates the canvases nor redraws an identical frame.
@@ -979,6 +1069,54 @@ export class RideGraph extends SbElement {
     this.requestRender();
   }
 
+  /** The current power in watts for the playhead marker (null hides it, ISSUE-275). */
+  get powerW(): number | null {
+    return this.#powerW;
+  }
+
+  set powerW(input: number | string | null | undefined) {
+    const next = toNullableNumber(input);
+    if (next === this.#powerW) return;
+    this.#powerW = next;
+    this.requestRender();
+  }
+
+  /** The current heart rate in bpm for the playhead marker (null hides it, ISSUE-275). */
+  get heartRateBpm(): number | null {
+    return this.#heartRateBpm;
+  }
+
+  set heartRateBpm(input: number | string | null | undefined) {
+    const next = toNullableNumber(input);
+    if (next === this.#heartRateBpm) return;
+    this.#heartRateBpm = next;
+    this.requestRender();
+  }
+
+  /** Whether power is stale: its playhead marker is drawn hollow (ISSUE-275). */
+  get powerStale(): boolean {
+    return this.#powerStale;
+  }
+
+  set powerStale(value: boolean) {
+    const next = value === true;
+    if (next === this.#powerStale) return;
+    this.#powerStale = next;
+    this.requestRender();
+  }
+
+  /** Whether heart rate is stale: its playhead marker is drawn hollow (ISSUE-275). */
+  get heartRateStale(): boolean {
+    return this.#heartRateStale;
+  }
+
+  set heartRateStale(value: boolean) {
+    const next = value === true;
+    if (next === this.#heartRateStale) return;
+    this.#heartRateStale = next;
+    this.requestRender();
+  }
+
   /**
    * The reserved notice rail (§9.6, NTC-02): the chart's 56 px top band. The
    * screen fills it — notice row, queue count, Pause/Sim slots — and render()
@@ -1088,6 +1226,7 @@ export class RideGraph extends SbElement {
     // with now), so the scale reads the current range on each redraw instead
     // of freezing the range of the creation call.
     this.#range = scene.range;
+    this.#axisRanges = scene.axisRanges;
     const options = scene.options;
     if (options.scales !== undefined && options.scales.x !== undefined) {
       options.scales.x.range = () => [this.#range.minS, this.#range.maxS];
@@ -1137,6 +1276,11 @@ export class RideGraph extends SbElement {
    * 2026-12-20). The node is reused across polls and only its left edge moves.
    * Outside the visible range — or in a whole-ride variant — there is no
    * marker and no DOM node.
+   *
+   * The two round value markers of ISSUE-275 ride on the same line and in the
+   * same sync run (`syncPlayheadMarkers`): current power on the left axis,
+   * current heart rate on the right axis, hollow while that source is stale,
+   * hidden without a value. No line, no marker.
    */
   private syncPlayhead(range: GraphTimeRange): void {
     const plot = this.#parts?.plot ?? null;
@@ -1164,14 +1308,69 @@ export class RideGraph extends SbElement {
       over.append(playhead);
     }
     this.#playhead = playhead;
+    this.#playheadHost = over;
     const left = `${clamped}%`;
     if (playhead.style.getPropertyValue("left") !== left) {
       playhead.style.setProperty("left", left);
     }
+    this.syncPlayheadMarkers(over, left);
   }
 
-  /** Drop the mounted playhead marker, if any. */
+  /** Place (or drop) the two value markers on the playhead line (ISSUE-275). */
+  private syncPlayheadMarkers(over: HTMLElement, left: string): void {
+    this.#syncMarker(over, "power", this.#powerW, this.#axisRanges.power, this.#powerStale, left);
+    this.#syncMarker(
+      over,
+      "hr",
+      this.#heartRateBpm,
+      this.#axisRanges.hr,
+      this.#heartRateStale,
+      left
+    );
+  }
+
+  #syncMarker(
+    over: HTMLElement,
+    kind: "power" | "hr",
+    value: number | null,
+    axis: PlotRange,
+    stale: boolean,
+    left: string
+  ): void {
+    const top = markerPercent(value, axis);
+    const existing = over.querySelector<HTMLElement>(
+      `.sb-ride-graph__marker[data-marker="${kind}"]`
+    );
+    if (top === null) {
+      existing?.remove();
+      return;
+    }
+    let marker = existing;
+    if (marker === null) {
+      marker = document.createElement("span");
+      marker.className = "sb-ride-graph__marker";
+      marker.setAttribute("data-marker", kind);
+      marker.setAttribute("aria-hidden", "true");
+      over.append(marker);
+    }
+    setAttributeIfChanged(marker, "data-stale", stale ? "true" : "false");
+    const topValue = percentText(top);
+    if (marker.style.getPropertyValue("left") !== left) {
+      marker.style.setProperty("left", left);
+    }
+    if (marker.style.getPropertyValue("top") !== topValue) {
+      marker.style.setProperty("top", topValue);
+    }
+  }
+
+  /** Drop the mounted playhead line and its value markers, if any. */
   #removePlayhead(): void {
+    if (this.#playheadHost !== null) {
+      for (const marker of this.#playheadHost.querySelectorAll(".sb-ride-graph__marker")) {
+        marker.remove();
+      }
+      this.#playheadHost = null;
+    }
     if (this.#playhead !== null) {
       this.#playhead.remove();
       this.#playhead = null;

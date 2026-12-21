@@ -444,12 +444,21 @@ is not the only channel.
 
 | Token | Light | Dark | Dash | Width | Series |
 |---|---|---|---|---|---|
-| `series.power` | `#0072B2` | `#4DA3D9` | solid | 2 | actual power |
-| `series.hr` | `#D55E00` | `#F07A2E` | solid | 2 | heart rate |
-| `series.cadence` | `#009E73` | `#38C79A` | solid | 2 | cadence |
-| `series.target` | `#56B4E9` | `#8CD0F5` | 6-4 dash | 2 | target power |
-| `series.speed` | `#CC79A7` | `#E39BC1` | 2-3 dot | 2 | speed |
-| `series.aux` | `#7A6FF0` | `#A79CFF` | 8-3 dash | 1.5 | any sixth stream |
+| `series.power` | `#0C6FBF` | `#3FB0FF` | solid | 2 | actual power |
+| `series.hr` | `#D14A00` | `#FF7A45` | solid | 2 | heart rate |
+| `series.cadence` | `#00845F` | `#1ED6A6` | solid | 2 | cadence |
+| `series.target` | `#2E8FC4` | `#8FD3F2` | 6-4 dash | 2 | target power |
+| `series.speed` | `#B83A86` | `#FF6FAE` | 2-3 dot | 2 | speed |
+| `series.aux` | `#5B49D6` | `#D3A8FF` | 8-3 dash | 1.5 | any sixth stream |
+| stale continuation | same as the trace | same as the trace | 4-4 dash | same as the trace | stale continuation of any series (§21) |
+
+The values are the full-strength palette of 2026-12-21 (ISSUE-269): every series
+keeps a contrast of at least 4.48:1 against `color.bg.surface` in both themes
+(independently measured per theme), so a 1.5 px trace survives anti-aliasing.
+The power/heart-rate pair the live chart draws together stays far apart under
+protanopia/deuteranopia/tritanopia (ΔE ≥ 88); the two remaining close pairs are
+exactly the ones with a dash pattern (`aux` 8-3, `target` 6-4), so hue is never
+the only channel (§2 rule 3, §10 rule 2).
 
 In the design file the series colours are used as literal hex values: the Penpot document
 carries no library colours, so there is nothing to bind to yet. The hex values **are** the
@@ -465,14 +474,21 @@ Rules:
 2. Target is always the dashed trace and actual the solid trace; the pair is
    never reversed, so the two are distinguishable in greyscale and in any
    colour-vision simulation.
-3. Grid `color.data.grid` = `#E8EBF0` / `#232A35`, 1 px, horizontal only; axis
+3. Grid `color.data.grid` = `#D5DCE6` / `#334152`, 1 px, horizontal only; axis
    line `color.border.strong`; ticks and labels `type.caption` in
-   `color.text.secondary`.
+   `color.text.secondary`. The grid is a structure line, not data: it stays
+   below 3:1 contrast in both themes.
 4. Units belong in the axis title (`Power (W)`), not on every tick.
 5. No 3D, no gradients in a data fill, no drop shadows on a trace, no animation
    of a trace as it appends — samples appear at their timestamp (§11).
 6. A stale source is marked on the trace end with a hollow dot and the source
-   label, not by fading the whole series.
+   label, not by fading the whole series; on the live chart the trace continues
+   **dashed 4-4** at the last value for at most 10 s (§21) and the playhead
+   marker of that source is drawn hollow.
+7. Stale continuation of a trace uses the same colour and width as the trace,
+   dash **4-4**; `series.target` stays 6-4 and is never recycled for stale.
+8. All chart colours live in `docs/design-system/tokens.json` →
+   `tokens.generated.css`; `semantic.css` carries no chart colour.
 
 ### Workout mode: six numbers
 
@@ -562,7 +578,10 @@ Rules:
 ## 12. Enforcement
 
 1. Tokens live in one theme file per platform, generated from a single source;
-   both clients resolve `action.*` and `series.*` from it.
+   both clients resolve `action.*` and `series.*` from it. The chart colours
+   (`series.*`, `color.data.grid`, `zone.z*.fill`) come from
+   `docs/design-system/tokens.json`, which is maintained by hand while Penpot is
+   offline (since 2026-12-20) — a documented exception, not a second source.
 2. CI token lint rejects literals in screen code — hex colours, font sizes,
    radii, shadow values — and asserts the two notice action rects across the
    four C1/C2 permutations (NFR-30).
@@ -610,7 +629,14 @@ Rules:
    invisible, and its value is in the table.
 5. **One palette, three surfaces.** The same token drives the profile fill at 40 %
    opacity, the bar at 100 %, and the legend swatch; no screen mixes a hue with a
-   different hue for the same zone.
+   different hue for the same zone. The zone **fills** are catalog tokens too:
+   `zone.z*.fill` (RGBA, generated from `tokens.json`), one per theme.
+6. **Fills are muted, not neon.** No data **fill** may use a hue more saturated
+   than its zone token, and a fill is that same token at **18–22 % opacity** over
+   `surface` — never a brighter variant of it. The live plan fill's 35 % (dark) /
+   28 % (light) is the documented stronger-alpha departure of 2026-12-19 carried
+   by the `zone.z*.fill` tokens. Traces are not fills; their palette is §10,
+   which takes precedence for the six series.
 
 
 ### The live plot: two axes, never three
@@ -950,11 +976,27 @@ information, so it obeys arithmetic rather than taste.
 - **Compression keeps extremes.** Any view that must fit more samples than pixels draws
   min **and** max per column. Averaging a 12 W spike with a 5 W neighbour reads 8.5 W and
   the spike is gone across a thousand samples.
-- **A dropout is a gap.** No interpolation, no hold-last-value, no zero: the line breaks,
-  a dotted floor stub marks the span, and a chip counts the seconds.
+- **A dropout is stale, not instantly a gap.** Up to 2 s the trace stays solid. Past
+  2 s the trace continues **dashed (4-4)** at the last value, horizontally, for at
+  most **10 s**; when a new value arrives within those 10 s the gap is closed by a
+  **dashed straight connector** from the last measurement to the new one. After 10 s
+  without data the line simply ends — no value is held, nothing is interpolated into
+  the solid trace. A skipped block (`Next`) is a gap: the trace breaks and no
+  connector bridges it. (This replaces the 2026-12-06 rule "a dropout is a gap … no
+  interpolation, no hold-last-value", on the operator decision of 2026-12-21,
+  ISSUE-274.) Fresh samples of one channel never punch holes into the other: at a
+  foreign sample's time the trace is interpolated linearly between its own two
+  neighbours — the same straight line the plot draws anyway, without a null.
+- **One clock for the whole chart.** All chart elements — trace, playhead, zone
+  band, overview cursor and axis window — share one clock: the plan clock on a
+  planned ride, the ride clock on a free ride. Every sample carries its plan-clock
+  time (`planTMs`) from the core; a skipped block (`Next`) shifts the plan clock of
+  every later sample, so trace, playhead, band and overview move together and the
+  jump draws as a gap.
 - **One plot, two axes** (2026-12-06, operator decision after two wrong turns): power and
   heart rate are drawn **in the same rectangle** — power on the **left** axis (0 → max
-  (1.25 × interval peak, 400) rounded to 50), heart rate on the **right** axis (60–200
+  (1.25 × interval peak, 400) rounded to 50 — the peak of the visible samples; the read
+  DTO carries no interval peak), heart rate on the **right** axis (60–200
   bpm) with its own 72 px gutter. The HR line overlays the power area; there is no
   second lane under the zero line (it read as negative heart rate) and no second set of
   gridlines (they imply a second scale the eye then has to disentangle).
@@ -971,10 +1013,15 @@ information, so it obeys arithmetic rather than taste.
   ~40 % — the shape of the workout and its intensity zones in one object, exactly as a
   Zwift-style profile reads. Horizontal bands by watt range are wrong here: they colour
   the axis, not the session. Blocks not yet ridden drop to ~22 %.
-- **The chart does not repeat the live number.** A cursor may mark *now* as a bare 1 px
-  vertical line; it carries **no value pill and no dot** (2026-12-06, operator decision) —
-  the current wattage has its own 64 px slot next to the chart, and a second copy floating
-  over the trace competes with the one the athlete is actually reading.
+- **The cursor does not repeat the number, but it marks where it sits.** A 2 px
+  vertical line marks *now* and carries **no value pill**. On the live planned graph
+  two round markers (8 px, series colour, 2 px `surface` ring) sit on that line at
+  the current power on the left axis and the current heart rate on the right axis;
+  while that source is stale the marker is **hollow** (`surface` fill, series-colour
+  ring). A missing value hides its marker; a graph without a line (out of range, the
+  finished ride's detail graph) carries none. The 64 px metric slot stays the primary
+  reading of the number. (This replaces the 2026-12-06 rule "no value pill and no
+  dot", on the operator decision of 2026-12-21, ISSUE-275.)
 - **Labels never overlap.** Interval boundaries are labelled on the x axis; where two
   labels would come within 48 px, the earlier one is dropped and the **next active**
   boundary is labelled instead, so the athlete always sees where he is going next.

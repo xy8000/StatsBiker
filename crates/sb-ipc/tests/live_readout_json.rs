@@ -254,16 +254,19 @@ fn live_readout() -> LiveReadoutDto {
             samples: vec![
                 LiveSampleDto {
                     t_ms: 0,
+                    plan_t_ms: Some(0),
                     power_w: Some(168),
                     heart_rate_bpm: None,
                 },
                 LiveSampleDto {
                     t_ms: 60_000,
+                    plan_t_ms: Some(60_000),
                     power_w: Some(176),
                     heart_rate_bpm: None,
                 },
                 LiveSampleDto {
                     t_ms: 120_000,
+                    plan_t_ms: Some(120_000),
                     power_w: Some(181),
                     heart_rate_bpm: None,
                 },
@@ -314,11 +317,13 @@ fn free_ride_readout() -> LiveReadoutDto {
             samples: vec![
                 LiveSampleDto {
                     t_ms: 0,
+                    plan_t_ms: None,
                     power_w: Some(196),
                     heart_rate_bpm: None,
                 },
                 LiveSampleDto {
                     t_ms: 60_000,
+                    plan_t_ms: None,
                     power_w: Some(201),
                     heart_rate_bpm: Some(142),
                 },
@@ -420,16 +425,19 @@ fn app_live_readout() -> LiveReadout {
         graph: vec![
             sb_app::LiveSample {
                 t_ms: 0,
+                plan_t_ms: Some(0),
                 power_w: Some(Watt::saturating(168)),
                 heart_rate_bpm: None,
             },
             sb_app::LiveSample {
                 t_ms: 60_000,
+                plan_t_ms: Some(60_000),
                 power_w: Some(Watt::saturating(176)),
                 heart_rate_bpm: None,
             },
             sb_app::LiveSample {
                 t_ms: 120_000,
+                plan_t_ms: Some(120_000),
                 power_w: Some(Watt::saturating(181)),
                 heart_rate_bpm: None,
             },
@@ -480,6 +488,7 @@ fn overview_block_dto_golden() {
 fn live_sample_dto_golden() {
     let sample = LiveSampleDto {
         t_ms: 120_000,
+        plan_t_ms: Some(120_000),
         power_w: Some(203),
         heart_rate_bpm: Some(141),
     };
@@ -492,11 +501,13 @@ fn live_graph_dto_golden() {
         samples: vec![
             LiveSampleDto {
                 t_ms: 0,
+                plan_t_ms: Some(0),
                 power_w: Some(149),
                 heart_rate_bpm: Some(118),
             },
             LiveSampleDto {
                 t_ms: 1_000,
+                plan_t_ms: Some(1_000),
                 power_w: Some(152),
                 heart_rate_bpm: None,
             },
@@ -810,6 +821,7 @@ fn the_live_graph_series_holds_power_and_heart_rate_only() {
     let samples = json["graph"]["samples"].as_array().unwrap();
     assert_eq!(samples.len(), 3);
     assert_eq!(samples[0]["tMs"], 0);
+    assert_eq!(samples[0]["planTMs"], 0);
     assert_eq!(samples[0]["powerW"], 168);
     assert!(samples[0]["heartRateBpm"].is_null());
     for sample in samples {
@@ -821,7 +833,11 @@ fn the_live_graph_series_holds_power_and_heart_rate_only() {
             .collect();
         let mut sorted = keys.clone();
         sorted.sort_unstable();
-        assert_eq!(sorted, vec!["heartRateBpm", "powerW", "tMs"]);
+        assert_eq!(
+            sorted,
+            vec!["heartRateBpm", "planTMs", "powerW", "tMs"],
+            "ISSUE-274: the plan-clock time travels with every sample"
+        );
     }
     let mut keys = Vec::new();
     collect_keys(&json["graph"], &mut keys);

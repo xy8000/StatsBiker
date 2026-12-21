@@ -231,6 +231,10 @@ fn a_free_ride_opens_in_sim_with_no_target_records_and_finalises_once() {
             .all(|sample| sample.power_w == Some(watts(200))),
         "the series is the ride's own samples, no plan band"
     );
+    assert!(
+        live.graph.iter().all(|sample| sample.plan_t_ms.is_none()),
+        "ISSUE-274: a free ride has no plan, so the graph carries no plan clock"
+    );
     assert!(trainer.writes.is_empty());
 
     // A tick past a block boundary of the template changes nothing: the

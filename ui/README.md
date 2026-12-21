@@ -4005,3 +4005,44 @@ Screenshots (Chromium, before = `origin/main` a2391e7, after = this branch):
 devices / history / summary wide zone table / summary phone interval table
 at normal, hover and selected; error screen normal and with expanded details
 at 1440 and 390; attached to card `t_7abda9a8`.
+
+## Graph fixes — ISSUE-269 (colours), ISSUE-274 (lines/stale/one clock), ISSUE-275 (playhead markers)
+
+- **One token source for the charts (ISSUE-269):** `series.power/hr/target/cadence/speed/aux`,
+  `color.data.grid` and the zone fills `zone.z1.fill` … `zone.z7.fill` live in
+  `docs/design-system/tokens.json` (generated to `tokens.generated.css`); `semantic.css`
+  carries no chart colour and redefines none. `tokens.json` is maintained by hand while
+  Penpot is offline (recorded in `scripts/export-tokens.py`'s sibling note, style-guide
+  §12 rule 1). Series values are the 2026-12-21 palette (contrast ≥ 4.48:1 both themes).
+  `scripts/check-tokens.py` (the live Penpot drift check) is expected red until Penpot is
+  back — accepted departure, not wired into CI.
+- **Series geometry (ISSUE-274):** `ui/src/ride/series.ts` (pure, no DOM/uPlot) builds the
+  common x list (range bounds, plan block boundaries +1 ms, both channels' samples, stale
+  endpoints, now), the solid columns (foreign x interpolated linearly — no `null` holes),
+  the dashed 4-4 stale columns (straight connector for a 2–10 s gap, 10 s horizontal hold
+  then end for longer gaps, open-tail hold on the plot clock, hard cut at a `Next` jump)
+  and both axis ranges. `liveGraphScene` adds the two stale series after the solid ones,
+  `spanGaps` stays unset.
+- **One clock (ISSUE-274, backend):** `LiveSampleDto.planTMs` (Option<i64>) from the core.
+  `RunningWorkout.plan_offsets` records `(start_ride_ms, plan_start − ride_start)` at every
+  block change (`live::plan_time_of`); `next_block` adds the skipped remainder, a natural
+  boundary keeps the offset, and a resume seeds the table from the restored block position
+  (the table itself is not persisted — recorded limitation). `LiveSample`/`LiveSampleDto`
+  golden files and `ipc.generated.ts` regenerated.
+- **Playhead markers (ISSUE-275):** the live graph's power axis is explicit
+  (`[0, max(1.25 × visible peak, 400) rounded to 50]`) and returned in
+  `scene.axisRanges`; `syncPlayhead` drives two `.sb-ride-graph__marker` dots (8 px,
+  series token fill, 2 px `surface` ring, hollow while the source is stale, hidden without
+  a value or a line) from `markerPercent()`; the detail face carries none. Workout passes
+  `powerW`/`heartRateBpm`/`powerStale`/`heartRateStale`.
+- **Recorded departures:** frozen Penpot masters (LIVE-02 window, DSN-04 chart frames) draw
+  neither stale dashes nor playhead dots; the §21 "a dropout is a gap" and "no dot" rules
+  of 2026-12-06 are replaced by the operator decisions of 2026-12-21 (both quoted in the
+  style guide). The §21 power-axis peak is the peak of the visible samples — the read DTO
+  carries no interval peak.
+- **Tests:** `src/ride/series.test.ts`, `src/ride/RideGraph.test.ts` (scene/marker tests,
+  unchanged-poll DOM test), `tests/wide-ride-css.test.ts` (marker rules, chart tokens moved
+  out of semantic.css), `crates/sb-app/tests/live_readout.rs` (Next skip offsets),
+  `crates/sb-app/src/live.rs` (`plan_time_of`), `crates/sb-ipc/tests/live_readout_json.rs`
+  (golden + field list), `e2e/live-fixes.spec.ts` (markers on the line, Next moves line and
+  markers together), `e2e/free-ride.spec.ts` (markers on the free ride).

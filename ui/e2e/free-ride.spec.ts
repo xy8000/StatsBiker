@@ -57,6 +57,20 @@ test("wide: the free ride draws the ridden watts with a playhead, no plan strip 
   const playheadBox = await playhead.boundingBox();
   expect(playheadBox?.width ?? 0).toBeLessThanOrEqual(3);
   expect(playheadBox?.height ?? 0).toBeGreaterThan(50);
+  // ISSUE-275: two round markers ride on the playhead line at the live values
+  // on the free ride too — power on the left axis (218 W on [0, 400] → 45.5 %),
+  // heart rate on the right axis (142 bpm on [131, 147] → 31.25 %).
+  const powerMarker = graph.locator('.sb-ride-graph__marker[data-marker="power"]');
+  const heartMarker = graph.locator('.sb-ride-graph__marker[data-marker="hr"]');
+  await expect(powerMarker).toBeVisible();
+  await expect(heartMarker).toBeVisible();
+  await expect(powerMarker).toHaveAttribute("data-stale", "false");
+  await expect(heartMarker).toHaveAttribute("data-stale", "false");
+  expect(await powerMarker.evaluate((node) => (node as HTMLElement).style.top)).toBe("45.5%");
+  expect(await heartMarker.evaluate((node) => (node as HTMLElement).style.top)).toBe("31.25%");
+  const markerBox = await powerMarker.boundingBox();
+  expect(Math.round(markerBox?.width ?? 0)).toBe(8);
+  expect(Math.round(markerBox?.height ?? 0)).toBe(8);
   // The reserved notice rail band stays in the chart (NTC-02, NFR-27).
   await expect(graph.locator(".sb-ride-graph__band")).toBeVisible();
 

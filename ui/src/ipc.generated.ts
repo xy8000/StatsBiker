@@ -264,7 +264,18 @@ heightPermille: number,
  */
 targetW: number, };
 
-export type LiveSampleDto = { tMs: number, powerW: number | null, heartRateBpm: number | null, };
+export type LiveSampleDto = { 
+/**
+ * Ride-clock time of the sample (the basis for freshness and gaps).
+ */
+tMs: number, 
+/**
+ * Plan-clock time of the same sample (ISSUE-274): the core's plan clock
+ * at the moment the sample was recorded, `None` on a free ride. Every
+ * graph element plots this clock on a planned ride, so a skipped block
+ * (`Next`) moves trace, playhead, zone band and overview together.
+ */
+planTMs: number | null, powerW: number | null, heartRateBpm: number | null, };
 
 export type LiveGraphDto = { samples: Array<LiveSampleDto>, };
 
