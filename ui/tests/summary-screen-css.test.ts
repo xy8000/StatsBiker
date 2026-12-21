@@ -210,6 +210,23 @@ describe("wide L04 zone table stylesheet contract (RC follow-up after UI-21)", (
       /\.sb-screen-summary__wide-zone-table th\[data-column="avgHr"\],\s*\.sb-screen-summary__wide-zone-table td\[data-column="avgHr"\]\s*\{[^}]*padding-inline-end:\s*var\(--space-4\)/
     );
   });
+
+  it("pads the interval table cells on both sides so no value touches the table edge (ISSUE-259)", () => {
+    const cellRule =
+      /\.sb-screen-summary__interval-table th,\s*\.sb-screen-summary__interval-table td\s*\{[^}]*\}/.exec(
+        css
+      )?.[0] ?? "";
+    expect(cellRule).toContain("padding-inline: var(--space-2)");
+    expect(cellRule).not.toContain("padding-inline: var(--space-1) 0");
+  });
+
+  it("gives the wide zone table header band the accent fill and the on-brand caption (ISSUE-260)", () => {
+    const header =
+      /\.sb-screen-summary__wide-zone-table thead th\s*\{[^}]*\}/.exec(css)?.[0] ?? "";
+    expect(header).toContain("background-color: var(--color-accent-brand)");
+    expect(header).toContain("color: var(--color-accent-on-brand)");
+    expect(header).not.toContain("var(--color-bg-subtle)");
+  });
 });
 
 describe("zone distribution bar — static mode class contract (UI-15)", () => {

@@ -8,6 +8,7 @@ import { resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   FIXTURE_SETS,
+  CAPABILITIES_ERROR,
   NO_DEVICE_MODE_ERROR,
   PAIR_CONNECT_ERROR,
   PAIR_SCAN_ERROR,
@@ -52,7 +53,8 @@ describe("fixture transport", () => {
       "pair-connect-failed",
       "devices-empty",
       "devices-fault",
-      "devices-stale"
+      "devices-stale",
+      "error"
     ]);
     expect(isFixtureSetName("default")).toBe(true);
     expect(isFixtureSetName("notice")).toBe(true);
@@ -71,7 +73,15 @@ describe("fixture transport", () => {
     expect(isFixtureSetName("devices-empty")).toBe(true);
     expect(isFixtureSetName("devices-fault")).toBe(true);
     expect(isFixtureSetName("devices-stale")).toBe(true);
+    expect(isFixtureSetName("error")).toBe(true);
     expect(isFixtureSetName("nope")).toBe(false);
+  });
+
+  it("rejects capabilities in the error set so the error screen is reachable (ISSUE-261)", async () => {
+    const errorSet = createFixtureTransport("error");
+    await expect(errorSet("capabilities")).rejects.toEqual(CAPABILITIES_ERROR);
+    // The other commands still answer the default set.
+    expect(((await errorSet("devices_state")) as DevicesDto).devices).toHaveLength(3);
   });
 
   it("answers every wrapper in ipc.ts from the JSON fixtures", async () => {

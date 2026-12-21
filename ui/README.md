@@ -3917,3 +3917,91 @@ Screenshots (Chromium, before = `origin/main` fcff0af, after = this branch):
 `workout` 1440, `history` 1440, `settings` 1280; attached to card
 `t_fe1ed1b3` (the GitHub API has no image upload, so the PR body carries the
 measured box values and the attachments live on the card).
+
+## Findings B (UI) v0.1.12: table inline inset, accent table header, error Details (ISSUES 259 / 260 / 261)
+
+Three operator findings from the v0.1.11 release feedback, one PR.
+
+- **#259 — table cells keep a small inline inset** (`Devices.css`,
+  `History.css/.ts`, `Summary.css/.ts`):
+  - Devices: `__header-cell` / `__cell` carry `padding-inline: var(--space-1)`
+    (4 px inner gutter), the first and last columns widen the outer edge to
+    `var(--space-4)` (16 px). The `priority` column keeps its 16 px end inset
+    (no `padding-inline-end: 0`) and is 84 px wide with no start gutter so
+    `PRIORITY` / `CONTROL` (59 px measured) fit; measured widths at 1440:
+    216 / 240 / 152 / 240 / 220 / 84 (1200: 216 / 208 / 152 / 208 / 220 / 84).
+    The 4 px inner gutter keeps the detail-open 808 px table wrapping
+    `HRM-Pro` / `Plus:123456` as before (the string needs 104.4 px; 8 px
+    gutters left 97.3).
+  - History wide: `thead th` and `.sb-screen-history__wide-cell` share
+    `padding-inline: var(--space-4)` so header and row edges line up; the
+    chevron cell keeps `0 var(--space-4)` (its column grew 28 → 36 px and the
+    spacer shrank 30 → 22 px, table total stays 1152).
+  - Summary interval table: `th, td` `padding-inline: var(--space-2)` (8 px
+    both sides). The column shares moved to 26.5 / 15 / 18.5 / 16.5 / 12 /
+    11.5 % so the 358 px phone table keeps every header and number intact
+    beside the padding (Chromium-measured: TARGET 49 px, AVG W 42.4, `10:00`
+    37.5, CAD 26.4, three-digit values 24.8); the block column absorbs the
+    remainder and wraps long labels at spaces. Wide zone table already had
+    the 16 px edge inset — unchanged.
+- **#260 — table header band uses the existing accent pair** (`Devices.css`,
+  `History.css`, `Summary.css`): the three wide header bands take
+  `background-color: var(--color-accent-brand)` and
+  `color: var(--color-accent-on-brand)`. Hover/focus rows keep the neutral
+  `var(--color-bg-subtle)` fill and the selected row keeps its 1 px
+  `accent.brand` outline, so all three states read differently. No new token,
+  no colour literal (`--color-accent-brand` is the only accent token in the
+  catalogue). **Recorded deviations:** style-guide §2 (`color.bg.subtle` =
+  table band) and §19 ("sticky 40-high header on `color.bg.subtle`") and §14
+  (accent.brand limited to primary action / focus ring / selection / gauge
+  dot) are deliberately widened to the table header band on the operator's
+  2026-12-21 request; the frozen L04/L08/L12 frames lose their neutral
+  `#212936` header fill. The style guide is not edited here — a docs pass can
+  fold the rule in.
+- **#261 — error screen Details toggle** (`app.ts`, `app.css`,
+  `copy/strings.ts`, `fixtures/transport.ts`): a native
+  `<button type="button">` labelled `Details` (`Hide details` when open,
+  `aria-expanded`, `aria-controls` → the block id) sits beside the
+  EmptyState — never inside it — inside `.sb-app-shell__error-details`. The
+  `<pre class="sb-app-shell__details-text">` is hidden until toggled,
+  selectable (`user-select: text`), wraps anywhere and prints:
+  `Error:` the full `ErrorDto.message` verbatim, `Retryable:` yes/no,
+  `Action:` the command that failed (`capabilities`, `go`, `pause`,
+  `resume`, `next_block`, `step_scale`, `finish_ride`, `session_state`,
+  `start_free_ride`, `resume_unfinished_ride`, `start_fresh`,
+  `notice_action`, `reopen_notice`, `set_free_target`, `set_resistance`,
+  `boot` for the boot-side failures), `Route:` the route at failure time,
+  `Version:` `APP_VERSION`, `Time:` the ISO time captured in `#fail`.
+  `#fail(token, error, action)` stores action, route and time once; `Retry`
+  (boot) clears the open state. `ErrorDto` keeps `{ message, retryable }` —
+  no wire change, golden fixtures and `ipc.generated.ts` untouched.
+  `?fixture=error` rejects `capabilities` with
+  `CAPABILITIES_ERROR = unsupported: characteristic not found` so the state
+  is reachable in the harness.
+  **Follow-ups (recorded, not in this PR):** `follow-up:` an optional
+  `details: Option<String>` on `ErrorDto` for a backend technical chain (the
+  block would print an extra `Detail:` line); `follow-up:` the wrapper copy
+  still calls every `#fail` a bridge outage (`app.error.title`) — split the
+  heading for device/command failures; `follow-up:` style-guide §2/§14/§19
+  docs pass for the accent header band.
+
+Tests: `tests/devices-css.test.ts` (ISSUE-259 padding rules + no
+`padding-inline-end: 0`, accent header + neutral hover), `tests/history-css.test.ts`
+(wide cell insets, chevron inset, accent header), `tests/summary-screen-css.test.ts`
+(interval padding, zone-table accent header), `tests/app-shell-css.test.ts`
+(details toggle 44 px floor + selectable text block), `src/app.test.ts`
+(error details DOM: toggle/aria, command failure fields, retry clears,
+mounted beside the EmptyState), `src/fixtures/transport.test.ts` (error set
+rejects capabilities), `src/screens/Summary.test.ts` (new column shares),
+`e2e/devices.spec.ts` / `e2e/history.spec.ts` / `e2e/summary.spec.ts`
+(`measureTableEdges` gate: first/last text edges ≥ 12 px inside the table,
+header/row cell edges equal, header fill ≠ hover fill ≠ rest fill, selected
+outline carries the header accent; new Devices widths), `e2e/error-details.spec.ts`
+(six-width layout gate collapsed + expanded, text contents, `user-select`,
+Enter/Space keyboard toggle, Retry clears), `e2e/layout.ts`
+(`measureTableEdges` helper).
+
+Screenshots (Chromium, before = `origin/main` a2391e7, after = this branch):
+devices / history / summary wide zone table / summary phone interval table
+at normal, hover and selected; error screen normal and with expanded details
+at 1440 and 390; attached to card `t_7abda9a8`.

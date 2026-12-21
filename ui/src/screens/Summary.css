@@ -200,7 +200,9 @@
 .sb-screen-summary__interval-table th,
 .sb-screen-summary__interval-table td {
   padding-block: var(--space-2);
-  padding-inline: var(--space-1) 0;
+  /* ISSUE-259: 8 px air on both sides so the first block label and the last
+   * numeric value never touch the table edge. */
+  padding-inline: var(--space-2);
   text-align: start;
   vertical-align: top;
   border-block-end: 1px solid var(--color-border-subtle);
@@ -477,17 +479,20 @@
   padding-inline-end: var(--space-4);
 }
 
-/* The 40 px header row: type.caption 11/600 uppercase over color.bg.subtle. */
+/* The 40 px header row: type.caption 11/600 uppercase over accent.brand with
+ * the on-brand caption (ISSUE-260, operator decision 2026-12-21: the band
+ * must differ from a hovered row on color.bg.subtle; deviation from
+ * style-guide §2/§19 recorded in the PR body). */
 .sb-screen-summary__wide-zone-table thead th {
   block-size: 40px;
   box-sizing: border-box;
-  background-color: var(--color-bg-subtle);
+  background-color: var(--color-accent-brand);
   font-size: var(--type-caption);
   font-weight: 600;
   line-height: 1.2728;
   letter-spacing: 0.02em;
   text-transform: uppercase;
-  color: var(--color-text-secondary);
+  color: var(--color-accent-on-brand);
 }
 
 /* 36 px rows in type.table 13/400, the zone number and name in text.primary. */

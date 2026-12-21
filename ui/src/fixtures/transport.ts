@@ -84,7 +84,8 @@ export const FIXTURE_SETS = [
   "pair-connect-failed",
   "devices-empty",
   "devices-fault",
-  "devices-stale"
+  "devices-stale",
+  "error"
 ] as const;
 
 export type FixtureSetName = (typeof FIXTURE_SETS)[number];
@@ -280,7 +281,11 @@ const FIXTURES: Record<FixtureSetName, Readonly<Record<string, unknown>>> = {
   "devices-stale": {
     ...fixtureSet(sessionStateFixture),
     device_readings: deviceReadingsStaleFixture
-  }
+  },
+  // The error state (ISSUE-261): `capabilities` is rejected with the
+  // characteristic-not-found message so `?fixture=error` reaches the shell's
+  // error screen (and its Details block) from the browser harness.
+  error: fixtureSet(sessionStateFixture)
 };
 
 export function isFixtureSetName(value: string): value is FixtureSetName {
@@ -351,6 +356,16 @@ export const PAIR_SCAN_ERROR: ErrorDto = {
 export const PAIR_CONNECT_ERROR: ErrorDto = {
   message: "Bluetooth connection refused",
   retryable: true
+};
+
+/**
+ * The `error` set's rejected `capabilities` (ISSUE-261): the PortError text
+ * of the operator's real failure, so the error screen's Details block shows
+ * a realistic technical message from the `?fixture=error` harness.
+ */
+export const CAPABILITIES_ERROR: ErrorDto = {
+  message: "unsupported: characteristic not found",
+  retryable: false
 };
 
 /**
@@ -466,6 +481,9 @@ export function createFixtureTransport(name: string): Transport {
     return snapshot;
   };
   return (command, args) => {
+    if (name === "error" && command === "capabilities") {
+      return Promise.reject({ ...CAPABILITIES_ERROR });
+    }
     if (name === "pair-failed" && command === "scan_devices") {
       return Promise.reject({ ...PAIR_SCAN_ERROR });
     }

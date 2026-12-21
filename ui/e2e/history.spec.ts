@@ -18,7 +18,7 @@
 //     keyboard navigation and the row click opening the `detail` route.
 
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { assertRouteAtSixWidths, collectLayoutViolations } from "./layout";
+import { assertRouteAtSixWidths, collectLayoutViolations, measureTableEdges } from "./layout";
 
 /** Collect every console error and uncaught page error from now on. */
 function watchErrors(page: Page): string[] {
@@ -288,5 +288,64 @@ test("L12 History keyboard navigation moves the selected row and Enter opens it"
 
   const violations = await collectLayoutViolations(page);
   expect(violations).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("the wide table keeps a 16 px edge inset and its accent header differs from hover and selection (ISSUE-259, ISSUE-260)", async ({
+  page
+}) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize(WIDE);
+  await page.goto("/?route=history&fixture=default");
+  const screen = page.locator("sb-screen-history");
+  const rows = screen.locator(".sb-screen-history__wide-row");
+  await expect(rows).toHaveCount(2);
+
+  const edges = await measureTableEdges(page, {
+    table: ".sb-screen-history__wide-table",
+    headerCell: "thead th",
+    row: ".sb-screen-history__wide-row",
+    cell: "td"
+  });
+  expect(edges.headerFirstTextLeft ?? 0).toBeGreaterThanOrEqual(edges.tableLeft + 12);
+  expect(edges.rowFirstTextLeft ?? 0).toBeGreaterThanOrEqual(edges.tableLeft + 12);
+  expect(edges.headerLastTextRight ?? 0).toBeLessThanOrEqual(edges.tableRight - 12);
+  // The last row cell is the trailing chevron, right-aligned inside the inset.
+  expect(edges.rowLastTextRight ?? 0).toBeLessThanOrEqual(edges.tableRight - 12);
+  expect(edges.headerFirstCellLeft).toBe(edges.rowFirstCellLeft);
+  expect(edges.headerLastCellRight).toBe(edges.rowLastCellRight);
+  expect(edges.headerLastCellRight).toBeCloseTo(edges.tableRight, 1);
+
+  const headerFill = await screen
+    .locator(".sb-screen-history__wide-table thead th")
+    .first()
+    .evaluate((element) => getComputedStyle(element).backgroundColor);
+  const cellFill = (row: Locator): Promise<string> =>
+    row
+      .locator("td")
+      .first()
+      .evaluate((element) => getComputedStyle(element).backgroundColor);
+  const restFill = await cellFill(rows.first());
+  expect(restFill).not.toBe(headerFill);
+  await rows.nth(1).hover();
+  await expect.poll(async () => cellFill(rows.nth(1))).not.toBe(restFill);
+  const hoverFill = await cellFill(rows.nth(1));
+  expect(hoverFill).not.toBe(headerFill);
+  expect(hoverFill).not.toBe(restFill);
+  await page.mouse.move(0, 0);
+  await expect.poll(async () => cellFill(rows.nth(1))).toBe(restFill);
+
+  // The keyboard-selected row keeps the 1 px accent outline (the header's
+  // accent) as its selection mark.
+  await rows.first().focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(rows.nth(1)).toHaveAttribute("data-selected", "true");
+  const outline = await rows
+    .nth(1)
+    .locator("td")
+    .first()
+    .evaluate((element) => getComputedStyle(element).boxShadow);
+  expect(outline).toContain(headerFill);
+  expect(await collectLayoutViolations(page)).toEqual([]);
   expect(errors).toEqual([]);
 });

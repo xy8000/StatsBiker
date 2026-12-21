@@ -72,7 +72,7 @@ describe("Devices screen stylesheet (UI-34)", () => {
       /\.sb-screen-devices__cell\[data-column="signal"\]\s*\{[^}]*flex:\s*0 0 220px;/
     );
     expect(source).toMatch(
-      /\.sb-screen-devices__cell\[data-column="priority"\]\s*\{[^}]*flex:\s*0 0 72px;/
+      /\.sb-screen-devices__header-cell\[data-column="priority"\],\s*\.sb-screen-devices__cell\[data-column="priority"\]\s*\{[^}]*flex:\s*0 0 84px;/
     );
     // The header cells share the same rule so every column edge lines up.
     expect(source).toMatch(
@@ -81,7 +81,36 @@ describe("Devices screen stylesheet (UI-34)", () => {
     // The drawn 40 px header band and 56 px rows (L12 table rhythm).
     expect(source).toMatch(/\.sb-screen-devices__header-row\s*\{[^}]*block-size:\s*40px;/);
     expect(source).toMatch(/\.sb-screen-devices__row\s*\{[^}]*min-block-size:\s*56px;/);
-    expect(source).toContain("background-color: var(--color-bg-subtle)");
+  });
+
+  it("pads the table cells on both sides so no text touches the table edge (ISSUE-259)", () => {
+    const source = css();
+    expect(source).toMatch(
+      /\.sb-screen-devices__header-cell\s*\{[^}]*padding-inline:\s*var\(--space-1\);/
+    );
+    expect(source).toMatch(
+      /\.sb-screen-devices__cell\s*\{[^}]*padding-inline:\s*var\(--space-1\);/
+    );
+    expect(source).toMatch(
+      /\.sb-screen-devices__header-cell:first-child,\s*\.sb-screen-devices__cell:first-child\s*\{[^}]*padding-inline-start:\s*var\(--space-4\);/
+    );
+    expect(source).toMatch(
+      /\.sb-screen-devices__header-cell:last-child,\s*\.sb-screen-devices__cell:last-child\s*\{[^}]*padding-inline-end:\s*var\(--space-4\);/
+    );
+    // The last column keeps the outer inset (no `padding-inline-end: 0`).
+    expect(source).not.toContain("padding-inline-end: 0");
+  });
+
+  it("gives the header band the accent fill and the on-brand caption (ISSUE-260)", () => {
+    const source = css();
+    const header = /\.sb-screen-devices__header-row\s*\{[^}]*\}/.exec(source)?.[0] ?? "";
+    expect(header).toContain("background-color: var(--color-accent-brand)");
+    expect(header).toContain("color: var(--color-accent-on-brand)");
+    expect(header).not.toContain("var(--color-bg-subtle)");
+    // The hover fill stays neutral so the band and a hovered row differ.
+    expect(source).toMatch(
+      /\.sb-screen-devices__row:hover,\s*\.sb-screen-devices__row:focus-visible\s*\{[^}]*background-color:\s*var\(--color-bg-subtle\)/
+    );
   });
 
   it("draws the value-type strip and the live markers from the token layer (ISSUE-238)", () => {

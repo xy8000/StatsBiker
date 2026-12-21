@@ -221,6 +221,99 @@ export async function assertRouteAtSixWidths(
   }
 }
 
+
+// ---- table edge measurement (ISSUE-259 / ISSUE-260) -----------------------
+
+export interface TableEdgeOptions {
+  /** The table (or flex table container) selector. */
+  table: string;
+  /** Header-cell selector, in order. */
+  headerCell: string;
+  /** One body row selector. */
+  row: string;
+  /** Cell selector inside that row, in order. */
+  cell: string;
+}
+
+export interface TableEdgeMeasurement {
+  tableLeft: number;
+  tableRight: number;
+  /** Left edge of the first header / row cell that holds text. */
+  headerFirstTextLeft: number | null;
+  rowFirstTextLeft: number | null;
+  /** Right edge of the last header / row cell that holds text. */
+  headerLastTextRight: number | null;
+  rowLastTextRight: number | null;
+  headerFirstCellLeft: number;
+  rowFirstCellLeft: number;
+  headerLastCellRight: number;
+  rowLastCellRight: number;
+}
+
+/**
+ * Measure the table's outer edges, the first/last header and row text edges
+ * and the first/last cell boxes — the numbers behind the ISSUE-259 "no text
+ * touches the table edge; header and rows align to the same edges" gate.
+ */
+export async function measureTableEdges(
+  page: Page,
+  options: TableEdgeOptions
+): Promise<TableEdgeMeasurement> {
+  return page.evaluate((selectors: TableEdgeOptions): TableEdgeMeasurement => {
+    const table = document.querySelector(selectors.table);
+    const row = document.querySelector(selectors.row);
+    if (table === null || row === null) throw new Error("table edges: table or row missing");
+    const headerCells = Array.from(table.querySelectorAll(selectors.headerCell));
+    const rowCells = Array.from(row.querySelectorAll(selectors.cell));
+    const firstOf = (cells: Element[]): Element => {
+      const cell = cells[0];
+      if (cell === undefined) throw new Error("table edges: no cells");
+      return cell;
+    };
+    const lastOf = (cells: Element[]): Element => {
+      const cell = cells[cells.length - 1];
+      if (cell === undefined) throw new Error("table edges: no cells");
+      return cell;
+    };
+    const textRect = (cell: Element): DOMRect | null => {
+      if ((cell.textContent ?? "").trim() === "") return null;
+      const range = document.createRange();
+      range.selectNodeContents(cell);
+      const rect = range.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0 ? rect : null;
+    };
+    const firstTextLeft = (cells: Element[]): number | null => {
+      for (const cell of cells) {
+        const rect = textRect(cell);
+        if (rect !== null) return rect.left;
+      }
+      return null;
+    };
+    const lastTextRight = (cells: Element[]): number | null => {
+      for (let index = cells.length - 1; index >= 0; index -= 1) {
+        const cell = cells[index];
+        if (cell === undefined) continue;
+        const rect = textRect(cell);
+        if (rect !== null) return rect.right;
+      }
+      return null;
+    };
+    const tableBox = table.getBoundingClientRect();
+    return {
+      tableLeft: tableBox.left,
+      tableRight: tableBox.right,
+      headerFirstTextLeft: firstTextLeft(headerCells),
+      rowFirstTextLeft: firstTextLeft(rowCells),
+      headerLastTextRight: lastTextRight(headerCells),
+      rowLastTextRight: lastTextRight(rowCells),
+      headerFirstCellLeft: firstOf(headerCells).getBoundingClientRect().left,
+      rowFirstCellLeft: firstOf(rowCells).getBoundingClientRect().left,
+      headerLastCellRight: lastOf(headerCells).getBoundingClientRect().right,
+      rowLastCellRight: lastOf(rowCells).getBoundingClientRect().right
+    };
+  }, options);
+}
+
 // ---- NFR-27 box stability -------------------------------------------------
 
 export interface BoxRect {

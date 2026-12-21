@@ -397,7 +397,7 @@ describe("summary interval table (WKT-23)", () => {
     expect(columns).toHaveLength(6);
     expect(
       columns.map((col) => (col as HTMLElement).style.getPropertyValue("width"))
-    ).toEqual(["35%", "13%", "17%", "15%", "10%", "10%"]);
+    ).toEqual(["26.5%", "15%", "18.5%", "16.5%", "12%", "11.5%"]);
 
     for (const header of headers) {
       expect(header.textContent?.toLowerCase()).not.toContain("deviation");

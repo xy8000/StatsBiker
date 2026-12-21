@@ -64,6 +64,7 @@ import {
   type Transport
 } from "./ipc";
 import { SbElement } from "./lib/element";
+import { APP_VERSION } from "./version.generated";
 import * as ChooseWorkout from "./screens/ChooseWorkout";
 import * as Devices from "./screens/Devices";
 import * as FreeRideStart from "./screens/FreeRideStart";
@@ -236,6 +237,10 @@ const WIDE_BACK_ROUTES: readonly RouteName[] = ["preRide", "freeRideStart", "pai
 const SESSION_RUNNING = "running";
 const BACK_ACTION = "back";
 const RETRY_ACTION = "retry";
+/** The `Action:` word of the error details when boot itself failed (ISSUE-261). */
+const BOOT_ACTION = "boot";
+/** Module counter for the unique details block id (`aria-controls`, ISSUE-261). */
+let detailsBlockCounter = 0;
 const THEME_DARK = "dark";
 const THEME_LIGHT = "light";
 const DENSITY_WORKOUT = "workout";
@@ -275,6 +280,10 @@ export function backRouteOf(route: string): RouteName | null {
 interface ShellParts {
   screenHost: HTMLElement;
   errorView: EmptyState;
+  /** The Details toggle + selectable error text block (ISSUE-261). */
+  errorDetails: HTMLElement;
+  errorDetailsToggle: HTMLButtonElement;
+  errorDetailsText: HTMLPreElement;
 }
 
 export class SbAppShell extends SbElement {
@@ -287,6 +296,13 @@ export class SbAppShell extends SbElement {
 
   #booted = false;
   #error: ErrorDto | null = null;
+  // ISSUE-261: what the error details block reports about the failure — the
+  // command/action that failed, the route in force and the failure time
+  // (captured once in #fail so a re-render does not move it).
+  #errorAction = "";
+  #errorRoute = "";
+  #errorTime = "";
+  #detailsOpen = false;
   #mounted: RouteName | null = null;
   #mountedWide = false;
   #mountedScreen: Screen | null = null;
@@ -488,6 +504,7 @@ export class SbAppShell extends SbElement {
     this.#stopPoll();
     this.#unmountScreen();
     this.#error = null;
+    this.#detailsOpen = false;
     this.#booted = false;
     this.#athleteName = "";
     this.#railDevices = [];
@@ -496,7 +513,7 @@ export class SbAppShell extends SbElement {
 
     if (!isRoute(this.#route)) {
       const error: ErrorDto = { message: `unknown route: ${this.#route}`, retryable: false };
-      this.#fail(token, error);
+      this.#fail(token, error, BOOT_ACTION);
       return;
     }
 
@@ -506,7 +523,7 @@ export class SbAppShell extends SbElement {
         setTransport(transport);
         this.#fixtureInstalled = true;
       } catch (error: unknown) {
-        this.#fail(token, toErrorDto(error));
+        this.#fail(token, toErrorDto(error), BOOT_ACTION);
         return;
       }
     }
@@ -514,7 +531,7 @@ export class SbAppShell extends SbElement {
     try {
       await capabilities();
     } catch (error: unknown) {
-      this.#fail(token, toErrorDto(error));
+      this.#fail(token, toErrorDto(error), "capabilities");
       return;
     }
 
@@ -611,16 +628,20 @@ export class SbAppShell extends SbElement {
     if (this.#error !== null) {
       parts.screenHost.hidden = true;
       parts.errorView.hidden = false;
+      parts.errorDetails.hidden = false;
       parts.errorView.applyProps({
         title: t("app.error.title"),
         body: `${t("app.error.body")} (${this.#error.message})`,
         actionLabel: t("app.error.retry"),
         actionName: RETRY_ACTION
       });
+      this.#syncErrorDetails(parts);
       return;
     }
 
     parts.errorView.hidden = true;
+    parts.errorDetails.hidden = true;
+    parts.errorDetailsText.hidden = true;
     parts.screenHost.hidden = false;
     if (this.#booted) this.#syncScreen(wide);
   }
@@ -638,7 +659,7 @@ export class SbAppShell extends SbElement {
       const route: RouteName = isRoute(this.#route) ? this.#route : "home";
       if (WIDE_FULL_BLEED_ROUTES.includes(route)) {
         if (this.firstElementChild !== parts.screenHost) {
-          this.replaceChildren(parts.screenHost, parts.errorView);
+          this.replaceChildren(parts.screenHost, parts.errorView, parts.errorDetails);
         }
         return;
       }
@@ -664,10 +685,11 @@ export class SbAppShell extends SbElement {
       const slot = laptop.contentSlot;
       if (parts.screenHost.parentElement !== slot) slot.append(parts.screenHost);
       if (parts.errorView.parentElement !== slot) slot.append(parts.errorView);
+      if (parts.errorDetails.parentElement !== slot) slot.append(parts.errorDetails);
       return;
     }
     if (parts.screenHost.parentElement !== this) {
-      this.replaceChildren(parts.screenHost, parts.errorView);
+      this.replaceChildren(parts.screenHost, parts.errorView, parts.errorDetails);
     }
   }
 
@@ -691,9 +713,61 @@ export class SbAppShell extends SbElement {
     const errorView = document.createElement("sb-empty-state") as EmptyState;
     errorView.classList.add("sb-app-shell__error");
     errorView.hidden = true;
-    this.replaceChildren(screenHost, errorView);
-    this.#parts = { screenHost, errorView };
+    // ISSUE-261: the Details toggle lives beside the EmptyState (never inside
+    // it — its render() owns its children and has one action slot). The block
+    // is a <pre> of selectable text, hidden until the toggle opens it.
+    const errorDetails = document.createElement("div");
+    errorDetails.className = "sb-app-shell__error-details";
+    errorDetails.hidden = true;
+    const errorDetailsToggle = document.createElement("button");
+    errorDetailsToggle.type = "button";
+    errorDetailsToggle.className = "sb-app-shell__details-toggle";
+    errorDetailsToggle.textContent = t("app.error.details");
+    errorDetailsToggle.setAttribute("aria-expanded", "false");
+    const errorDetailsText = document.createElement("pre");
+    errorDetailsText.className = "sb-app-shell__details-text";
+    errorDetailsText.id = `sb-app-shell-error-details-${++detailsBlockCounter}`;
+    errorDetailsText.hidden = true;
+    errorDetailsToggle.setAttribute("aria-controls", errorDetailsText.id);
+    errorDetailsToggle.addEventListener("click", () => this.#toggleErrorDetails());
+    errorDetails.append(errorDetailsToggle, errorDetailsText);
+    this.replaceChildren(screenHost, errorView, errorDetails);
+    this.#parts = { screenHost, errorView, errorDetails, errorDetailsToggle, errorDetailsText };
     return this.#parts;
+  }
+
+  /** ISSUE-261: open/close the error details block (native button click). */
+  #toggleErrorDetails(): void {
+    if (this.#error === null || this.#parts === null) return;
+    this.#detailsOpen = !this.#detailsOpen;
+    this.#syncErrorDetails(this.#parts);
+  }
+
+  /** Push the current details state + text into the toggle and the block. */
+  #syncErrorDetails(parts: ShellParts): void {
+    parts.errorDetailsToggle.textContent = t(
+      this.#detailsOpen ? "app.error.hideDetails" : "app.error.details"
+    );
+    parts.errorDetailsToggle.setAttribute("aria-expanded", this.#detailsOpen ? "true" : "false");
+    parts.errorDetailsText.hidden = !this.#detailsOpen;
+    parts.errorDetailsText.textContent = this.#errorDetailsText();
+  }
+
+  /** The selectable error text of ISSUE-261 (full message, never truncated). */
+  #errorDetailsText(): string {
+    const error = this.#error;
+    if (error === null) return "";
+    const lines = [
+      `${t("app.error.detailError")}: ${error.message}`,
+      `${t("app.error.detailRetryable")}: ${
+        error.retryable ? t("app.error.retryableYes") : t("app.error.retryableNo")
+      }`,
+      `${t("app.error.detailAction")}: ${this.#errorAction || BOOT_ACTION}`,
+      `${t("app.error.detailRoute")}: ${this.#errorRoute}`,
+      `${t("app.error.detailVersion")}: ${APP_VERSION}`,
+      `${t("app.error.detailTime")}: ${this.#errorTime}`
+    ];
+    return lines.join("\n");
   }
 
   #syncScreen(wide: boolean): void {
@@ -880,7 +954,7 @@ export class SbAppShell extends SbElement {
       }
     } catch (error: unknown) {
       if (generation !== this.#pollGeneration) return;
-      this.#fail(this.#bootToken, toErrorDto(error));
+      this.#fail(this.#bootToken, toErrorDto(error), "session_state");
     } finally {
       if (generation === this.#pollGeneration) this.#pollInFlight = false;
     }
@@ -912,7 +986,7 @@ export class SbAppShell extends SbElement {
         SCREENS.workout.update(snapshot);
       }
     } catch (error: unknown) {
-      if (token === this.#bootToken) this.#fail(token, toErrorDto(error));
+      if (token === this.#bootToken) this.#fail(token, toErrorDto(error), "go");
     } finally {
       this.#endCommand();
     }
@@ -938,7 +1012,7 @@ export class SbAppShell extends SbElement {
         SCREENS.workout.update(snapshot);
       }
     } catch (error: unknown) {
-      if (token === this.#bootToken) this.#fail(token, toErrorDto(error));
+      if (token === this.#bootToken) this.#fail(token, toErrorDto(error), "start_free_ride");
     } finally {
       this.#endCommand();
     }
@@ -964,7 +1038,7 @@ export class SbAppShell extends SbElement {
         SCREENS.workout.update(snapshot);
       }
     } catch (error: unknown) {
-      if (token === this.#bootToken) this.#fail(token, toErrorDto(error));
+      if (token === this.#bootToken) this.#fail(token, toErrorDto(error), "resume_unfinished_ride");
     } finally {
       this.#endCommand();
     }
@@ -985,7 +1059,7 @@ export class SbAppShell extends SbElement {
       this.#rideActive = false;
       this.navigate("choose");
     } catch (error: unknown) {
-      if (token === this.#bootToken) this.#fail(token, toErrorDto(error));
+      if (token === this.#bootToken) this.#fail(token, toErrorDto(error), "start_fresh");
     } finally {
       this.#endCommand();
     }
@@ -997,7 +1071,7 @@ export class SbAppShell extends SbElement {
    * screen; the poll keeps running and its next answer agrees with the
    * command's.
    */
-  private async runRideCommand(run: () => Promise<SessionStateDto>): Promise<void> {
+  private async runRideCommand(run: () => Promise<SessionStateDto>, action: string): Promise<void> {
     if (this.#commandBusy) return;
     const token = this.#bootToken;
     this.#commandBusy = true;
@@ -1006,7 +1080,7 @@ export class SbAppShell extends SbElement {
       if (token !== this.#bootToken || this.#mounted !== "workout") return;
       SCREENS.workout.update(snapshot);
     } catch (error: unknown) {
-      if (token === this.#bootToken) this.#fail(token, toErrorDto(error));
+      if (token === this.#bootToken) this.#fail(token, toErrorDto(error), action);
     } finally {
       this.#endCommand();
     }
@@ -1086,7 +1160,7 @@ export class SbAppShell extends SbElement {
         SCREENS.summary.update(summary);
       }
     } catch (error: unknown) {
-      if (token === this.#bootToken) this.#fail(token, toErrorDto(error));
+      if (token === this.#bootToken) this.#fail(token, toErrorDto(error), "finish_ride");
     } finally {
       this.#endCommand();
     }
@@ -1132,31 +1206,35 @@ export class SbAppShell extends SbElement {
       targetW?: unknown;
       percent?: unknown;
     }
-  ): { run: () => Promise<SessionStateDto>; mode: GoControlMode | null } | null {
+  ): { run: () => Promise<SessionStateDto>; mode: GoControlMode | null; action: string } | null {
     if (this.#mounted !== "workout") return null;
     const actions = Workout.WORKOUT_ACTIONS;
     const noticeId = noticeIdOf(detail);
-    const command = (run: () => Promise<SessionStateDto>) => ({ run, mode: null });
+    const command = (run: () => Promise<SessionStateDto>, action: string) => ({
+      run,
+      mode: null,
+      action
+    });
     switch (name) {
       case actions.pause: {
         // The plain Pause control keeps calling `pause`; a Pause tapped on a
         // notice slot (the dialog or the wide rail) acts on that notice and
         // goes through `notice_action`, which acknowledges the notice as the
         // athlete's and records the `Pause` intervention (ACT-02, §9.7).
-        if (noticeId === null) return command(pause);
-        return command(() => noticeAction(noticeId, "pause"));
+        if (noticeId === null) return command(pause, "pause");
+        return command(() => noticeAction(noticeId, "pause"), "notice_action");
       }
       case actions.resume:
-        return command(resume);
+        return command(resume, "resume");
       case actions.next:
         // Never send `next_block` when the ride stands on its last block: the
         // core would refuse with `NoNextBlock` and the shell would drop into
         // its error state (operator report 2026-12-20).
-        return Workout.nextAvailable() ? command(nextBlock) : null;
+        return Workout.nextAvailable() ? command(nextBlock, "next_block") : null;
       case actions.scaleUp:
-        return command(() => stepScale(scaleDelta(detail.delta, 1)));
+        return command(() => stepScale(scaleDelta(detail.delta, 1)), "step_scale");
       case actions.scaleDown:
-        return command(() => stepScale(scaleDelta(detail.delta, -1)));
+        return command(() => stepScale(scaleDelta(detail.delta, -1)), "step_scale");
       case actions.freeTargetDown:
       case actions.freeTargetUp: {
         // The free ride's manual ERG watt target (WKT-26, operator decision
@@ -1164,7 +1242,7 @@ export class SbAppShell extends SbElement {
         // DTO's current target and carried the absolute value in the detail;
         // the core validates it against its own 25…1500 W bounds.
         const targetW = wholeNumber(detail.targetW);
-        return targetW === null ? null : command(() => setFreeTarget(targetW));
+        return targetW === null ? null : command(() => setFreeTarget(targetW), "set_free_target");
       }
       case actions.resistanceDown:
       case actions.resistanceUp: {
@@ -1172,28 +1250,32 @@ export class SbAppShell extends SbElement {
         // percent the screen derived from the DTO's `resistanceLevel`; the
         // core validates 0…=100 % and writes the trainer's resistance target.
         const percent = wholeNumber(detail.percent);
-        return percent === null ? null : command(() => setResistance(percent));
+        return percent === null ? null : command(() => setResistance(percent), "set_resistance");
       }
       case actions.reopen: {
         // The standing-row tap (NTC-01): the screen re-emits `{ name:
         // "reopen", noticeId }`; the core reopens the announcement as a new
         // occurrence and answers with the fresh `raisedAtMs`/`clearsAtMs`.
         if (noticeId === null) return null;
-        return command(() => reopenNotice(noticeId));
+        return command(() => reopenNotice(noticeId), "reopen_notice");
       }
       case actions.mode: {
         // The in-ride ERG↔SIM switch (WKT-18, §8.8): the SegmentedControl's
         // `mode` action carries the requested mode.
         const mode = controlModeOf(detail);
-        return mode === null ? null : { run: () => setControlMode(mode), mode };
+        return mode === null
+          ? null
+          : { run: () => setControlMode(mode), mode, action: "set_control_mode" };
       }
       case actions.sim: {
         // The notice `Sim` slot (ACT-02): with the notice id from the screen
         // it is a notice action (acknowledges the notice, one release, one
         // `ModeSwitch` row); a bare `sim` without an id stays on the generic
         // ERG → SIM switch.
-        if (noticeId === null) return { run: () => setControlMode("sim"), mode: "sim" };
-        return command(() => noticeAction(noticeId, "sim"));
+        if (noticeId === null) {
+          return { run: () => setControlMode("sim"), mode: "sim", action: "set_control_mode" };
+        }
+        return command(() => noticeAction(noticeId, "sim"), "notice_action");
       }
       default:
         return null;
@@ -1202,9 +1284,13 @@ export class SbAppShell extends SbElement {
 
   // ---- error state -------------------------------------------------------
 
-  #fail(token: number, error: ErrorDto): void {
+  #fail(token: number, error: ErrorDto, action: string): void {
     if (token !== this.#bootToken) return;
     this.#error = error;
+    this.#errorAction = action;
+    this.#errorRoute = this.#route;
+    this.#errorTime = new Date().toISOString();
+    this.#detailsOpen = false;
     this.#booted = false;
     this.#stopPoll();
     this.#unmountScreen();
@@ -1342,7 +1428,7 @@ export class SbAppShell extends SbElement {
       });
       if (command !== null) {
         if (command.mode !== null) void this.runModeCommand(command.run, command.mode);
-        else void this.runRideCommand(command.run);
+        else void this.runRideCommand(command.run, command.action);
         return;
       }
     }

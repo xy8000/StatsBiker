@@ -29,7 +29,7 @@
 // still carries no colour literal and no custom-property reference.
 
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { assertLayout, collectLayoutViolations } from "./layout";
+import { assertLayout, collectLayoutViolations, measureTableEdges } from "./layout";
 
 function watchErrors(page: Page): string[] {
   const errors: string[] = [];
@@ -86,18 +86,19 @@ test("the devices route passes the wide layout gate at 1200 / 1280 / 1440 / 1920
 
     const widths = await headerWidths(screen);
     expect(widths).toHaveLength(6);
-    // LIVE 152, SIGNAL 220 and PRIORITY 72 stay fixed at every width; the
+    // LIVE 152, SIGNAL 220 and PRIORITY 84 stay fixed at every width (the
+    // priority column is 84 px with its 16 px outer inset, ISSUE-259); the
     // three text columns share the rest under the capped-fill rule (CATEGORY
     // cap 216, DEVICE cap 252, CONNECTION takes the remainder) — measured
-    // 2026-12-21: 1280/1440/1920 = 216 / 246 / 152 / 246 / 220 / 72, at 1200
-    // (1088 table) = 215 / 215 / 152 / 215 / 220 / 72.
+    // 2026-12-21 after ISSUE-259: 1280/1440/1920 = 216 / 240 / 152 / 240 /
+    // 220 / 84 (at 1200: 216 / 208 / 152 / 208 / 220 / 84).
     expect(widths[2]).toBe(152);
     expect(widths[4]).toBe(220);
-    expect(widths[5]).toBe(72);
+    expect(widths[5]).toBe(84);
     if (width >= 1280) {
-      expect(widths).toEqual([216, 246, 152, 246, 220, 72]);
+      expect(widths).toEqual([216, 240, 152, 240, 220, 84]);
     } else {
-      expect(widths).toEqual([215, 215, 152, 215, 220, 72]);
+      expect(widths).toEqual([216, 208, 152, 208, 220, 84]);
     }
     const rowBox = await rows.first().boundingBox();
     if (rowBox === null) throw new Error("no row box");
@@ -146,9 +147,13 @@ test("the wide composition passes the gate at 1024 px when the wide query is for
   expect(widths).toHaveLength(6);
   expect(widths[2]).toBe(152);
   expect(widths[4]).toBe(220);
-  expect(widths[5]).toBe(72);
-  // The capped-fill columns shrink together below the 1072 table width.
-  expect(widths[0]).toBe(widths[3]);
+  expect(widths[5]).toBe(84);
+  // The capped-fill columns shrink together below the 1072 table width; the
+  // first column is 12 px wider because its 16 px start inset exceeds the
+  // inner cells' 4 px gutter (the flex base adds the padding, ISSUE-259).
+  const connectionWidth = widths[3] ?? 0;
+  expect(widths[0]).toBe(connectionWidth + 12);
+  expect(widths[1]).toBe(connectionWidth);
   expect(errors).toEqual([]);
 });
 
@@ -649,5 +654,60 @@ test("the compact devices route mounts the compact Pair surface at 390 px (ISSUE
   await expect(pair.locator(".sb-screen-pair__device")).toHaveCount(5);
   await expect(page.locator("sb-screen-devices")).toHaveCount(0);
   expect(await collectLayoutViolations(page)).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("the header band differs from hovered and selected rows and the cells keep a 16 px edge inset (ISSUE-259, ISSUE-260)", async ({
+  page
+}) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize(WIDE);
+  await page.goto("/?route=devices&fixture=default");
+  const screen = page.locator("sb-laptop-shell sb-screen-devices");
+  const rows = screen.locator(".sb-screen-devices__row");
+  await expect(rows).toHaveCount(3);
+
+  const edges = await measureTableEdges(page, {
+    table: ".sb-screen-devices__table",
+    headerCell: ".sb-screen-devices__header-cell",
+    row: ".sb-screen-devices__row",
+    cell: ".sb-screen-devices__cell"
+  });
+  expect(edges.headerFirstTextLeft ?? 0).toBeGreaterThanOrEqual(edges.tableLeft + 12);
+  expect(edges.rowFirstTextLeft ?? 0).toBeGreaterThanOrEqual(edges.tableLeft + 12);
+  expect(edges.headerLastTextRight ?? 0).toBeLessThanOrEqual(edges.tableRight - 12);
+  expect(edges.rowLastTextRight ?? 0).toBeLessThanOrEqual(edges.tableRight - 12);
+  expect(edges.headerFirstCellLeft).toBe(edges.rowFirstCellLeft);
+  expect(edges.headerLastCellRight).toBe(edges.rowLastCellRight);
+  expect(edges.headerLastCellRight).toBeCloseTo(edges.tableRight, 0);
+
+  const headerFill = await screen
+    .locator(".sb-screen-devices__header-row")
+    .evaluate((element) => getComputedStyle(element).backgroundColor);
+  // The hover fill sits on the row itself (`__row:hover`); the cells stay
+  // transparent so the text keeps its own colours.
+  const rowFillOf = (row: Locator): Promise<string> =>
+    row.evaluate((element) => getComputedStyle(element).backgroundColor);
+  const restFill = await rowFillOf(rows.first());
+  expect(restFill).not.toBe(headerFill);
+  await rows.nth(1).hover();
+  await expect.poll(async () => rowFillOf(rows.nth(1))).not.toBe(restFill);
+  const hoverFill = await rowFillOf(rows.nth(1));
+  expect(hoverFill).not.toBe(headerFill);
+  expect(hoverFill).not.toBe(restFill);
+  await page.mouse.move(0, 0);
+  await expect.poll(async () => rowFillOf(rows.nth(1))).toBe(restFill);
+
+  // The selected row keeps the 1 px accent outline (the same accent as the
+  // header band) beside the open detail panel.
+  await rows.first().click();
+  await expect(rows.first()).toHaveAttribute("data-selected", "true");
+  const outline = await rows
+    .first()
+    .locator(".sb-screen-devices__cell")
+    .first()
+    .evaluate((element) => getComputedStyle(element).boxShadow);
+  expect(outline).toContain(headerFill);
+  await assertLayout(page, "devices after ISSUE-259/260");
   expect(errors).toEqual([]);
 });

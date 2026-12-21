@@ -128,10 +128,10 @@ interface WideColumn {
 
 /**
  * The L12 History column plan over the 1152-wide table: DATE 160, WORKOUT
- * 360, DURATION 160, AVG W 140, WORK 124, a 30 px spacer, SYNC 150 and the
- * 28 px chevron cell (20 px glyph + 8 px trailing inset) — responsive.md
- * `L12 History`, 1440 frame. The colgroup widths are set inline from this
- * plan (percentages of the table), like the wide L04 zone table.
+ * 360, DURATION 160, AVG W 140, WORK 124, a 22 px spacer, SYNC 150 and the
+ * 36 px chevron cell (20 px glyph + 16 px trailing inset, ISSUE-259) —
+ * responsive.md `L12 History`, 1440 frame. The colgroup widths are set inline
+ * from this plan (percentages of the table), like the wide L04 zone table.
  */
 const WIDE_COLUMNS: readonly WideColumn[] = [
   { key: "date", plan: 160, labelKey: "screens.history.wide.columns.date" },
@@ -139,9 +139,9 @@ const WIDE_COLUMNS: readonly WideColumn[] = [
   { key: "duration", plan: 160, labelKey: "screens.history.wide.columns.duration" },
   { key: "avgPower", plan: 140, labelKey: "screens.history.wide.columns.avgPower" },
   { key: "work", plan: 124, labelKey: "screens.history.wide.columns.work" },
-  { key: "spacer", plan: 30, labelKey: null },
+  { key: "spacer", plan: 22, labelKey: null },
   { key: "sync", plan: 150, labelKey: "screens.history.wide.columns.sync" },
-  { key: "chevron", plan: 28, labelKey: null }
+  { key: "chevron", plan: 36, labelKey: null }
 ];
 
 /** The 1152 px table width the column plan is drawn against. */
