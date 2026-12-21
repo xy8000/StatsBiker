@@ -8,6 +8,25 @@ footer also name.
 
 <!-- Entries are prepended below this line by the release workflow. -->
 
+## v0.1.10 — 2026-12-21
+
+### Features
+
+- **ui**: live values per device, value-type overview and live poll on L08 (#238) (`e89311e`)
+- **ble**: device readings read — live values per device and five value types (#238) (`24a486e`)
+- **ui**: HR-Tracker sensor panel, Connect pair flow, strap guidance (#236) (`8d2006d`)
+- **ble**: Garmin HR strap path — sensor facts, link sync, ready flag, HR hygiene (#236) (`10aaada`)
+
+### Fixes
+
+- **ipc**: drop issue number from generated TS doc comments (#236) (`ddfc9b6`)
+- **ui**: truthful rail-foot devices, Not connected at rest, Devices UI/UX pass (#234) (`1ffdb88`)
+- **ble,pair**: scan lists only advertising devices, animated scan progress, real Stop scan (#235) (`c9d2f6b`)
+
+### Tests
+
+- **ui**: click the remaining controls and assert their effects — L1-L9 (#237) (`0367c9d`)
+- **shell**: BE-52 — BLE flow e2e over sim (remembered devices, three taps, scan/pair/priority/forget, log export) (`dfa2598`)
 ## v0.1.9 — 2026-12-20
 
 ### Features
