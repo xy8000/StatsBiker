@@ -148,7 +148,7 @@ describe("app shell routes", () => {
     click(shell.querySelector("sb-screen-choose-workout .sb-screen-choose-workout__row sb-list-tile"));
     await flush();
     expect(shell.querySelector("sb-screen-choose-workout .sb-screen-choose-workout__detail")).not.toBeNull();
-    click(shell.querySelector("sb-screen-choose-workout .sb-screen-choose-workout__detail-content > sb-button-primary"));
+    click(shell.querySelector("sb-screen-choose-workout .sb-screen-choose-workout__footer > sb-button-primary"));
     await flush();
 
     expect(shell.querySelector("sb-screen-pre-ride-check")).not.toBeNull();
@@ -684,7 +684,7 @@ describe("app shell routes", () => {
     await flush();
     click(shell.querySelector("sb-screen-choose-workout .sb-screen-choose-workout__row sb-list-tile"));
     await flush();
-    click(shell.querySelector("sb-screen-choose-workout .sb-screen-choose-workout__detail-content > sb-button-primary"));
+    click(shell.querySelector("sb-screen-choose-workout .sb-screen-choose-workout__footer > sb-button-primary"));
     await flush();
     click(shell.querySelector("sb-screen-pre-ride-check sb-button-primary"));
     await flush();

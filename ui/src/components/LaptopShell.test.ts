@@ -357,26 +357,15 @@ describe("LaptopShell structure", () => {
     expect(footer?.hidden).toBe(true);
   });
 
-  it("switches the content slot to bleed only for a bleed route (ISSUE-257)", async () => {
+  it("keeps the page gutter: the content slot carries the 24 px inset and there is no bleed switch (ISSUE-267)", async () => {
     resize(1440);
     const el = create(laptopShellFixture);
     await flush();
     const content = el.contentSlot;
-    expect(el.bleed).toBe(false);
+    // ISSUE-267: the one gutter owner — no bleed prop, no data-bleed rule.
     expect(el.hasAttribute("bleed")).toBe(false);
     expect(content.getAttribute("data-bleed")).toBeNull();
-
-    el.bleed = true;
-    await flush();
-    expect(el.bleed).toBe(true);
-    expect(el.hasAttribute("bleed")).toBe(true);
-    expect(content.getAttribute("data-bleed")).toBe("true");
-
-    el.bleed = false;
-    await flush();
-    expect(el.bleed).toBe(false);
-    expect(el.hasAttribute("bleed")).toBe(false);
-    expect(content.getAttribute("data-bleed")).toBeNull();
+    expect("bleed" in el).toBe(false);
   });
 });
 
@@ -422,11 +411,9 @@ describe("LaptopShell stylesheet", () => {
     expect(css).not.toContain("padding-block-start: var(--space-5)");
     expect(css).not.toContain("@media");
     expect(css).toContain(".sb-laptop-shell [hidden]");
-    // ISSUE-257: the bleed mode drops the content inset (padding-inline: 0),
-    // the one owner of the inset — no screen stylesheet cancels it.
-    expect(css).toMatch(
-      /\.sb-laptop-shell__content\[data-bleed="true"\]\s*\{[^}]*padding-inline:\s*0/
-    );
+    // ISSUE-267: no bleed variant — the content slot is the one gutter owner
+    // for every wide route (data-bleed is gone with the prop).
+    expect(css).not.toContain("data-bleed");
   });
 
   it("is exactly the window height and scrolls inside the content column", () => {
@@ -444,9 +431,10 @@ describe("LaptopShell stylesheet", () => {
   it("draws the wide footer as the shared action bar (ISSUE-258): full column width at the window bottom edge", () => {
     expect(css).toContain(".sb-laptop-shell__footer {");
     expect(css).toMatch(/\.sb-laptop-shell__footer\s*\{[^}]*justify-content:\s*flex-end/);
-    // ISSUE-258: the 1152 cap, the auto centring and the 48 px bottom gap are
-    // gone — the footer is the shared .sb-wide-action-bar box (surface fill,
-    // 1 px border.subtle top rule, 12 / 32 padding) pinned to the bottom edge.
+    // ISSUE-258 / ISSUE-267: the 1152 cap, the auto centring and the 48 px
+    // bottom gap are gone — the footer is the shared .sb-wide-action-bar box
+    // (surface fill, 1 px border.subtle top rule, 12 / 24 padding on the page
+    // gutter) pinned to the bottom edge.
     expect(css).not.toContain("max-inline-size: 1152px");
     expect(css).not.toMatch(/\.sb-laptop-shell__footer\s*\{[^}]*border-block-start/);
     expect(css).toMatch(/\.sb-laptop-shell__footer\s*\{[^}]*margin-block-start:\s*auto/);
@@ -458,7 +446,7 @@ describe("LaptopShell stylesheet", () => {
     // The shared bar sheet carries the one box rule set and both bars mount it.
     const shared = stripComments(readCss("src/lib/wideActionBar.css"));
     expect(shared).toMatch(
-      /\.sb-wide-action-bar\s*\{[^}]*padding:\s*var\(--space-3\) var\(--space-6\)/
+      /\.sb-wide-action-bar\s*\{[^}]*padding:\s*var\(--space-3\) var\(--space-5\)/
     );
     expect(shared).toMatch(/\.sb-wide-action-bar\s*\{[^}]*background-color:\s*var\(--color-bg-surface\)/);
     expect(shared).toMatch(

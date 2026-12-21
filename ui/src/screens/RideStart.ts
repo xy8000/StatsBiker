@@ -9,15 +9,16 @@
 // Nothing starts a ride on mount: the answers are a route and a command.
 //
 // Design (operator report 2026-12-20: "wo befinde ich mich auf der Ride-Seite,
-// … das sieht fuer mich ein bisschen unpassend aus"; v0.1.8 operator report
-// 2026-12-20: "ich wuerde allerdings an den Raendern gerne keinen Platz mehr
-// haben"): the screen now follows the other wide screens — the header carries
-// the title `Ride` and the one subtitle that says where the athlete is
-// (`Choose a workout or ride freely.`) in the LaptopShell header on the laptop
-// and as the intro line under the phone header on the compact screen — and the
-// two options are two choice cards in one grid (one column on the phone, two
-// equal columns running edge to edge from the rail to the window edge on the
-// laptop, no gutter and no content-column cap). A card uses the shared
+// … das sieht fuer mich ein bisschen unpassend aus"): the screen follows the
+// other wide screens — the header carries the title `Ride` and the one
+// subtitle that says where the athlete is (`Choose a workout or ride freely.`)
+// in the LaptopShell header on the laptop and as the intro line under the
+// phone header on the compact screen — and the two options are two choice
+// cards in one grid (one column on the phone, two equal columns filling the
+// content column on the laptop). The page gutter (style-guide §4, ISSUE-267)
+// is 24 px on the wide screen via the shell content slot; the v0.1.8 "no
+// gutter at the sides" bleed is superseded by the operator decision
+// 2026-12-21. A card uses the shared
 // `.sb-option-card` geometry (`lib/optionCard.css`: surface, 1 px border,
 // 18/600 title, 13/400 caption, the contract button pinned to the bottom) and
 // is not interactive itself: the contract ButtonPrimary / ButtonSecondary is

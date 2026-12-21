@@ -269,7 +269,6 @@ interface WideParts {
   side: HTMLDivElement;
   ftpStepper: FtpStepper;
   saveError: HTMLParagraphElement;
-  actions: HTMLDivElement;
 }
 
 function clampValue(value: number, min: number, max: number): number {
@@ -299,6 +298,16 @@ export class ScreenPreRideCheck extends SbElement {
    * screen (set by mount from ScreenContext.setHeader; null in compact).
    */
   public setHeader: ((title: string, subtitle: string) => void) | null = null;
+
+  /**
+   * The wide shell footer writer (mount passes ScreenContext.setFooterAction):
+   * the one `GO` primary of the wide composition sits in the LaptopShell
+   * footer bar (ISSUE-271). An empty label hides the bar while the read is in
+   * flight or failed — the same semantics the compact footer's `hidden` had.
+   */
+  public setFooterAction:
+    | ((label: string, actionName: string, disabled?: boolean) => void)
+    | null = null;
 
   constructor() {
     super();
@@ -389,6 +398,7 @@ export class ScreenPreRideCheck extends SbElement {
       parts.body.hidden = true;
       parts.footer.hidden = true;
       if (this.#wide) this.ensureWideParts().layout.hidden = true;
+      this.renderFooter(false);
       parts.errorView.hidden = false;
       parts.errorView.applyProps({
         title: t("app.error.title"),
@@ -405,6 +415,7 @@ export class ScreenPreRideCheck extends SbElement {
       parts.body.hidden = true;
       parts.footer.hidden = true;
       if (this.#wide) this.ensureWideParts().layout.hidden = true;
+      this.renderFooter(false);
       return;
     }
     if (this.#wide) {
@@ -415,7 +426,22 @@ export class ScreenPreRideCheck extends SbElement {
       parts.body.hidden = false;
       parts.footer.hidden = false;
     }
+    this.renderFooter(true);
     this.renderDto(parts, dto);
+  }
+
+  /**
+   * The one `GO` primary (ISSUE-271). Wide: it lives in the LaptopShell footer
+   * bar, written whenever the screen renders and hidden (empty label) while no
+   * plan is on screen. Compact/medium keeps its own `__footer` bar, so the
+   * shell writer only gets the empty label there.
+   */
+  private renderFooter(visible: boolean): void {
+    if (!this.#wide || !visible) {
+      this.setFooterAction?.("", "", false);
+      return;
+    }
+    this.setFooterAction?.(t("screens.preRideCheck.go"), PRE_RIDE_ACTIONS.go, false);
   }
 
   private renderDto(parts: PreRideParts, dto: PreRideDto): void {
@@ -538,9 +564,8 @@ export class ScreenPreRideCheck extends SbElement {
       const wide = this.ensureWideParts();
       wide.check.append(wide.ftpStepper, wide.saveError, parts.mode);
       wide.side.append(parts.plan, parts.devices);
-      wide.actions.append(parts.footer);
       wide.grid.append(wide.check, wide.side);
-      wide.layout.append(wide.grid, wide.actions);
+      wide.layout.append(wide.grid);
       this.replaceChildren(wide.layout, parts.errorView);
     } else {
       parts.body.replaceChildren(parts.plan, parts.values, parts.mode, parts.devices);
@@ -667,17 +692,13 @@ export class ScreenPreRideCheck extends SbElement {
     saveError.setAttribute("role", "alert");
     saveError.hidden = true;
 
-    const actions = document.createElement("div");
-    actions.className = "sb-screen-pre-ride-check__wide-actions";
-
     this.#wideParts = {
       layout,
       grid,
       check,
       side,
       ftpStepper,
-      saveError,
-      actions
+      saveError
     };
     return this.#wideParts;
   }
@@ -720,12 +741,16 @@ export class ScreenPreRideCheck extends SbElement {
   }
 
   private readonly onAction = (event: Event): void => {
-    // Our own re-emit (the route-carrying go action, the mode change) bubbles
-    // back to the host; ignore it so the screen never answers itself.
-    if (event.target === this) return;
     const detail = (event as CustomEvent<unknown>).detail;
     if (typeof detail !== "object" || detail === null) return;
     const name = (detail as { name?: unknown }).name;
+    // Our own re-emit (the route-carrying go action, the mode change) bubbles
+    // back to the host; ignore it so the screen never answers itself. A
+    // shell-forwarded footer primary arrives with the same screen target but
+    // carries no `route` (ISSUE-271: the footer GO must reach the action).
+    if (event.target === this && ("route" in detail || name === PRE_RIDE_ACTIONS.mode)) {
+      return;
+    }
     const delta = (detail as { delta?: unknown }).delta;
 
     switch (name) {
@@ -797,6 +822,7 @@ export function mount(root: HTMLElement, ctx: ScreenContext): void {
   screen.setAttribute("data-route", ctx.route);
   screen.retry = () => load(screen);
   screen.setHeader = ctx.setHeader ?? null;
+  screen.setFooterAction = ctx.setFooterAction ?? null;
   screen.wide = ctx.wide === true;
   active = screen;
   root.replaceChildren(screen);
@@ -814,6 +840,8 @@ export function unmount(): void {
   if (active === null) return;
   active.retry = null;
   active.setHeader = null;
+  active.setFooterAction?.("", "", false);
+  active.setFooterAction = null;
   active.cancelEdits();
   active.remove();
   active = null;

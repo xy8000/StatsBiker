@@ -23,6 +23,7 @@
   flex-direction: column;
   inline-size: 100%;
   min-inline-size: 0;
+  min-block-size: 100dvh;
   color: var(--color-text-primary);
 }
 
@@ -37,10 +38,28 @@
 
 .sb-screen-choose-workout__body {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: var(--space-4);
   padding-block: var(--space-4) var(--space-6);
   padding-inline: var(--grid-margin);
+  min-inline-size: 0;
+}
+
+/* The compact/medium footer bar (ISSUE-270): the screen's one `Choose`
+ * primary sits here — the same bar as the Ready-to-ride compact footer
+ * (padding 16 / grid margin, full-width primary on the 44 px floor) and in
+ * the DOM after the body, so the body ends above it. Wide screens write the
+ * same primary into the LaptopShell footer instead and hide this bar. */
+.sb-screen-choose-workout__footer {
+  display: flex;
+  padding-block: var(--space-4);
+  padding-inline: var(--grid-margin);
+}
+
+.sb-screen-choose-workout__footer > sb-button-primary {
+  inline-size: 100%;
+  min-block-size: var(--density-target-min);
 }
 
 .sb-screen-choose-workout__library {
@@ -236,11 +255,9 @@
   overflow-wrap: anywhere;
 }
 
-/* The primary action spans the content column like the design's 358 x 56
- * Choose button (the stretch of the column plus the 16 px content inset). */
-.sb-screen-choose-workout__detail-content > sb-button-primary {
-  margin-inline: var(--space-4);
-}
+/* The primary action is no longer drawn inside the detail panel: since
+ * ISSUE-270 the one `Choose` lives in the screen footer (compact bar / wide
+ * LaptopShell footer). */
 
 /* The WKT-13 dialog scrim: color.overlay.scrim over the live library, the
  * card centred with the grid margin at each side. */
@@ -278,6 +295,13 @@
   column-gap: var(--grid-gutter);
   inline-size: 100%;
   min-inline-size: 0;
+}
+
+/* Inside the LaptopShell the content column is the scroll area (the same
+ * contract the other wide screens follow): the screen keeps its natural
+ * height there instead of asking for a second full viewport. */
+.sb-screen-choose-workout[data-layout="wide"] {
+  min-block-size: 0;
 }
 
 .sb-screen-choose-workout__wide-layout[data-detail="true"] {
@@ -433,14 +457,6 @@
 .sb-screen-choose-workout__wide-detail .sb-screen-choose-workout__estimate {
   margin-inline: 0;
   padding: var(--space-3);
-}
-
-.sb-screen-choose-workout[data-layout="wide"]
-  .sb-screen-choose-workout__wide-detail
-  .sb-screen-choose-workout__detail-content
-  > sb-button-primary {
-  margin-inline: 0;
-  min-block-size: var(--density-target-min);
 }
 
 .sb-screen-choose-workout__wide-detail .sb-screen-choose-workout__detail-error {

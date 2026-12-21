@@ -350,8 +350,9 @@
  * laptop-screens.md L03 / laptop-ride-brief §3: the ride owns the full canvas
  * (no nav rail, no ScreenHeader). Regions in fixed order: the 64 px
  * `RideTopbar` (exit, name, nested ScaleStepper); the body grid — stats
- * column 360 | chart column 984 with a 32 px gutter and 32 px page margins
- * (360 + 32 + 984 + 2 × 32 = 1440); the bottom bar (Next | Pause beside the
+ * column 360 | chart column 984 with a 32 px gutter and the 24 px page gutter
+ * on each side (style-guide §4, ISSUE-267; the frozen L03 frame draws 32 px
+ * margins, the recorded deviation); the bottom bar (Next | Pause beside the
  * one ERG|SIM switch); the DSN-14 scrim over everything.
  *
  * The board is the reference canvas, not a fixed page: the grid keeps the
@@ -382,7 +383,7 @@
    * viewport once the canvas has a measured height). */
   align-items: stretch;
   padding-block: var(--space-5) var(--space-4);
-  padding-inline: var(--space-6);
+  padding-inline: var(--space-5);
   min-inline-size: 0;
   min-block-size: 0;
 }

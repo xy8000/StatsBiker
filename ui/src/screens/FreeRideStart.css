@@ -77,12 +77,11 @@
 
 /* Wide (≥ 1200 px): the LaptopShell is the chrome and the step draws the same
  * full-width choice card the RideStart screen draws (shared `.sb-option-card`
- * — no card look of its own here). The shell's bleed mode drops the 24 px
- * inline inset of `.sb-laptop-shell__content` (`data-bleed="true"`,
- * LaptopShell.css; ISSUE-257: the shell owns the inset once), so the card runs
- * edge to edge from the rail to the window edge at every width (v0.1.8
- * operator report 2026-12-20: "Der ist zu klein" and "an den Raendern gerne
- * keinen Platz mehr"), with no negative margin here. */
+ * — no card look of its own here). The shell owns the page gutter (style-guide
+ * §4, ISSUE-267): its content slot is inset by 24 px, so this body adds no
+ * inline inset of its own (the v0.1.8 bleed is superseded by the operator
+ * decision 2026-12-21). The card fills the content column, no negative margin
+ * here. */
 .sb-screen-free-ride-start[data-layout="wide"] .sb-screen-free-ride-start__body {
   flex: 1 1 auto;
   inline-size: auto;

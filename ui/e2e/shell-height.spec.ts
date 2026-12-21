@@ -67,6 +67,7 @@ interface ShellMeasure {
   contentClientWidth: number | null;
   reachLastBottom: number | null;
   collapsed: boolean;
+  footerTop: number | null;
 }
 
 async function measure(page: Page): Promise<ShellMeasure> {
@@ -82,6 +83,13 @@ async function measure(page: Page): Promise<ShellMeasure> {
     const athleteBox = athlete === null ? null : athlete.getBoundingClientRect();
     const content = document.querySelector(".sb-laptop-shell__content") as HTMLElement | null;
     const contentBox = content === null ? null : content.getBoundingClientRect();
+    // ISSUE-270/271: a route with a shell footer bar (Workouts Choose, Ready
+    // to ride GO, Devices) ends its content column at the bar's top edge.
+    const footer = document.querySelector("sb-laptop-shell .sb-laptop-shell__footer") as
+      | HTMLElement
+      | null;
+    const footerVisible = footer !== null && !footer.hidden && footer.getBoundingClientRect().height > 0;
+    const footerTop = footerVisible ? footer.getBoundingClientRect().top : null;
     const buttons = [...document.querySelectorAll(".sb-nav-rail__button")].map((button) =>
       button.getBoundingClientRect()
     );
@@ -124,7 +132,8 @@ async function measure(page: Page): Promise<ShellMeasure> {
       contentClientHeight: content === null ? null : content.clientHeight,
       contentClientWidth: content === null ? null : content.clientWidth,
       reachLastBottom,
-      collapsed: rail.classList.contains("sb-nav-rail-collapsed")
+      collapsed: rail.classList.contains("sb-nav-rail-collapsed"),
+      footerTop
     };
   });
 }
@@ -233,7 +242,12 @@ test("every wide route scrolls inside the content column, not the document", asy
     for (const bottom of measured.itemBottoms) {
       expect(bottom, `${route}: rail item reachable`).toBeLessThanOrEqual(height);
     }
-    expect(measured.contentBottom, `${route}: content column height`).toBe(height);
+    // The content column reaches the window bottom, or stops one main-column
+    // gap (16 px, --space-4) above the footer bar when the route draws one
+    // (ISSUE-270/271).
+    expect(measured.contentBottom, `${route}: content column height`).toBe(
+      measured.footerTop === null ? height : Math.round(measured.footerTop) - 16
+    );
     if (measured.contentScrollHeight === null || measured.contentClientHeight === null) {
       throw new Error(`${route}: no content box`);
     }

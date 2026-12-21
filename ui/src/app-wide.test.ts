@@ -12,7 +12,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import devicesFaultFixture from "../tests/fixtures/devices-fault.json";
 import devicesStateFixture from "../tests/fixtures/devices-state.json";
 import {
-  WIDE_BLEED_ROUTES,
   WIDE_FULL_BLEED_ROUTES,
   WIDE_MEDIA_QUERY,
   WIDE_ROUTES,
@@ -83,9 +82,10 @@ describe("wide shell composition (UI-18)", () => {
     ]);
     // L03 Ride is full bleed: no nav rail, no ScreenHeader (UI-20).
     expect([...WIDE_FULL_BLEED_ROUTES]).toEqual(["workout"]);
-    // ISSUE-257: the routes that drop the shell's content inset through the
-    // LaptopShell bleed mode (no negative margin in a screen stylesheet).
-    expect([...WIDE_BLEED_ROUTES]).toEqual(["rideStart", "freeRideStart"]);
+    // ISSUE-267: the page gutter is binding for every route — the shell no
+    // longer carries a bleed list, so Ride start keeps the 24 px inset.
+    expect(WIDE_ROUTES).toContain("rideStart");
+    expect(WIDE_ROUTES).toContain("freeRideStart");
     expect(isRoute("home")).toBe(true);
     // The ride details share the summary route (v0.1.3): no detail route.
     expect(isRoute("detail")).toBe(false);
@@ -402,7 +402,7 @@ describe("wide shell composition (UI-18)", () => {
       "true"
     );
 
-    click(shell.querySelector(".sb-screen-choose-workout__wide-detail .sb-screen-choose-workout__detail-content > sb-button-primary"));
+    click(shell.querySelector(".sb-laptop-shell__footer > sb-button-primary"));
     await flush();
 
     // preRide is the wide L02 route too (UI-19): the shell keeps the chrome.
@@ -415,7 +415,7 @@ describe("wide shell composition (UI-18)", () => {
     // GO (tap 3) leaves for the ride: L03 is the full-bleed wide route (UI-20)
     // — the ride owns the canvas, so the LaptopShell and its rail step aside
     // for the RideTopbar inside the screen.
-    click(shell.querySelector("sb-screen-pre-ride-check sb-button-primary"));
+    click(shell.querySelector(".sb-laptop-shell__footer > sb-button-primary"));
     await flush();
     await flush();
 
@@ -564,11 +564,11 @@ describe("wide shell composition (UI-18)", () => {
     expect(
       shell.querySelector(".sb-nav-rail__button[data-item='ride']")?.getAttribute("aria-current")
     ).toBe("page");
-    // ISSUE-257: the wide Ride start runs edge to edge through the shell's
-    // bleed mode (data-bleed on the content slot), not a negative margin.
-    expect(
-      shell.querySelector("sb-laptop-shell .sb-laptop-shell__content")?.getAttribute("data-bleed")
-    ).toBe("true");
+    // ISSUE-267: Ride start keeps the page gutter — the shell content slot
+    // stays its one inset owner and there is no bleed flag on the shell.
+    const content = shell.querySelector("sb-laptop-shell .sb-laptop-shell__content");
+    expect(content?.getAttribute("data-bleed")).toBeNull();
+    expect(shell.querySelector("sb-laptop-shell")?.hasAttribute("bleed")).toBe(false);
     expect(shell.querySelector("sb-screen-workout")).toBeNull();
     expect(shell.querySelector("sb-screen-ride-start sb-tab-bar")).toBeNull();
     expect(shell.querySelector("sb-screen-ride-start sb-screen-header-phone")).toBeNull();
@@ -577,7 +577,7 @@ describe("wide shell composition (UI-18)", () => {
     await flush();
     expect(shell.route).toBe("choose");
     expect(shell.querySelector("sb-laptop-shell sb-screen-choose-workout")).not.toBeNull();
-    // Leaving the bleed route restores the 24 px content inset.
+    // The next wide screen keeps the same content slot and gutter.
     expect(
       shell.querySelector("sb-laptop-shell .sb-laptop-shell__content")?.getAttribute("data-bleed")
     ).toBeNull();
@@ -597,10 +597,12 @@ describe("wide shell composition (UI-18)", () => {
     const step = shell.querySelector("sb-laptop-shell sb-screen-free-ride-start");
     expect(step).not.toBeNull();
     expect(step?.getAttribute("data-layout")).toBe("wide");
-    // ISSUE-257: the free-ride start step is a bleed route too.
+    // ISSUE-267: the free-ride start step keeps the page gutter as well —
+    // the shell content slot owns the 24 px inset, no bleed on this route.
     expect(
       shell.querySelector("sb-laptop-shell .sb-laptop-shell__content")?.getAttribute("data-bleed")
-    ).toBe("true");
+    ).toBeNull();
+    expect(shell.querySelector("sb-laptop-shell")?.hasAttribute("bleed")).toBe(false);
     // The wide header is the LaptopShell's ScreenHeader (`Free ride`) with the
     // back chevron, the Ride rail item stays active, and the phone header is
     // not attached.

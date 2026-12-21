@@ -156,6 +156,30 @@ One scale, 4-unit base. Nothing is spaced by eye.
 Fixed geometry: value-row padding 16, metric gutter 8, notice box horizontal
 padding 12, action gap 8, list row inset 16, chart plot inset 12.
 
+### Page gutter — binding for every page (ISSUE-267)
+
+Every page keeps the same margin at the left and right edge of its content:
+the **page gutter** `G`, which is `--grid-margin` — `space.4` (16 px) below
+600 px, `space.5` (24 px) at 600 px and above (medium and wide). Header copy,
+the first and last block of the body and the primary action of a full-width bar
+all start and end on `G`.
+
+- **Compact / medium:** the page owns `G` itself (`padding-inline:
+  var(--grid-margin)` on header and body).
+- **Wide (≥ 1200 px):** the `LaptopShell` owns `G` once, in the content slot
+  (`padding-inline: var(--space-5)`); a screen mounted inside the shell adds
+  **no** inline inset of its own. A screen may cap and centre its column
+  (1152 px, R2), which never reduces the gutter.
+- **No bleed, no zero exception.** A route may not drop the gutter — no
+  `data-bleed` mode on the shell, no negative inline margin, no compact or
+  medium body without `G`. The v0.1.8 "no gutter at the sides" decision for
+  Ride start / Free-ride start is superseded (operator decision 2026-12-21).
+- **Full-width chrome** bars (shell header, wide footer / `.sb-wide-action-bar`,
+  ride topbar, ride bottom bar) span the full main column and carry the same
+  inline inset `G` in their own box, so their content lines up with the page.
+- **Fixed geometry:** the ride's number column and chart sit on `G` as well;
+  the frozen L03 frame's 32 px margins become 24 px (recorded deviation, §19).
+
 **Measured in V01.1 (2026-12-13).** 1,586 gap / padding / margin values over 163
 screen roots, by step: `0` 823 · `2` 12 · `4` 10 · `8` 290 · `10` 9 · `12` 28 ·
 `16` 164 · `20` 3 · `24` 81 · `28` 4 · `32` 22 · `40` 25 · `48` 15 · `56` 18 ·
@@ -789,7 +813,21 @@ window, one nav rail, one content area.
   it.
 - **Content area**: x = 240 … 1440, padding 24, so the working column is 1176 wide.
   Screens with a single column centre it at 640 wide; screens with a graph use the full
-  column.
+  column. The 24 px is the page gutter of §4 (binding for every wide page, ISSUE-267):
+  the content slot is its one owner, and the full-width chrome bars (header, footer,
+  ride topbar, ride bottom bar) carry the same 24 px inline inset in their own box so
+  their content lines up with the page.
+- **Content footer**: every wide screen's single primary action sits in one footer bar
+  at the window bottom edge — the shared `.sb-wide-action-bar` (surface fill, 1 px
+  `color.border.subtle` top rule, 12 / 24 padding, 16 gap, one 200 × 44 primary at the
+  right end on the gutter line). This is the operator decision of 2026-12-20 (ISSUE-249,
+  ISSUE-258) and is the footer of Devices, Add device, Workouts (`Choose`, ISSUE-270) and
+  Ready to ride (`GO`, ISSUE-271); the narrow composition keeps the screen's own footer
+  bar (`padding: 16 G`, a full-width primary). *Recorded deviation:* the frozen
+  `penpot/laptop-screens.md` "Bottom rule" (content footers 40 high, 48 px above the window
+  bottom at the 1152 column), the L08 / DSN-01 frames (12 / 32) and the L01 / L02 frames
+  (Choose in the detail panel, GO as the last body row) draw the old form; the L03 frame's
+  32 px page margins also become 24 px.
 - **Screen header**: 64 high inside the content area, page title in `type.title.screen` on the
   left, screen actions on the right (buttons 40 high, `radius.md`).
 - **Live ride is full screen** (2026-12-06): the rail disappears on L03 and L05 — the

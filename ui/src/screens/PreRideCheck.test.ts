@@ -744,13 +744,16 @@ async function renderWide(
 ): Promise<{
   screen: ScreenPreRideCheck;
   headers: Array<{ title: string; subtitle: string }>;
+  footer: Array<{ label: string; action: string; disabled: boolean | undefined }>;
   own: Array<Record<string, unknown>>;
 }> {
   if (transport !== undefined) setTransport(transport);
   const screen = document.createElement("sb-screen-pre-ride-check") as ScreenPreRideCheck;
   const headers: Array<{ title: string; subtitle: string }> = [];
+  const footer: Array<{ label: string; action: string; disabled: boolean | undefined }> = [];
   const own: Array<Record<string, unknown>> = [];
   screen.setHeader = (title, subtitle) => headers.push({ title, subtitle });
+  screen.setFooterAction = (label, action, disabled) => footer.push({ label, action, disabled });
   screen.addEventListener("sb-action", (event) => {
     const detail = (event as CustomEvent<Record<string, unknown>>).detail;
     if (event.target === screen && detail !== null && typeof detail === "object") {
@@ -761,7 +764,7 @@ async function renderWide(
   document.body.append(screen);
   screen.dto = dto;
   await flush();
-  return { screen, headers, own };
+  return { screen, headers, footer, own };
 }
 
 function wideFtp(screen: ScreenPreRideCheck): HTMLElement {
@@ -792,7 +795,7 @@ function ftpText(screen: ScreenPreRideCheck, className: string): string {
 
 describe("pre-ride check wide L02 composition (UI-19)", () => {
   it("renders the four-button FTP control in the check column with the plan panel and devices beside it", async () => {
-    const { screen, headers } = await renderWide(fixtureDto());
+    const { screen, headers, footer } = await renderWide(fixtureDto());
 
     expect(screen.getAttribute("data-layout")).toBe("wide");
     expect(screen.querySelector("sb-screen-header-phone")).toBeNull();
@@ -868,10 +871,11 @@ describe("pre-ride check wide L02 composition (UI-19)", () => {
       subtitle: "2 sensors ready · ERG"
     });
 
-    // GO is visible on the wide screen (the compact footer is not left hidden).
-    const footer = screen.querySelector<HTMLElement>(".sb-screen-pre-ride-check__footer");
-    expect(footer?.hidden).toBe(false);
-    expect(footer?.closest(".sb-screen-pre-ride-check__wide-actions")).not.toBeNull();
+    // ISSUE-271: GO sits in the LaptopShell footer bar, not in the body — no
+    // primary remains in the screen at all, and the shell writer got `GO`.
+    expect(screen.querySelector("sb-button-primary")).toBeNull();
+    expect(screen.querySelector(".sb-screen-pre-ride-check__wide-actions")).toBeNull();
+    expect(footer.at(-1)).toEqual({ label: "GO", action: PRE_RIDE_ACTIONS.go, disabled: false });
     // The compact body (the read-only PrefRows) is not attached on the wide screen.
     expect(screen.querySelector(".sb-screen-pre-ride-check__body")).toBeNull();
     expect(screen.querySelector("sb-pref-row")).toBeNull();
@@ -880,9 +884,14 @@ describe("pre-ride check wide L02 composition (UI-19)", () => {
   it("keeps GO and the mode control on the wide screen and reports the mode in the header", async () => {
     const { screen, headers, own } = await renderWide(fixtureDto());
 
-    click(screen.querySelector("sb-button-primary"));
+    // The shell forwards its footer primary as an sb-action on the screen
+    // element (target = the screen, no `route`): the guard must answer it.
+    screen.dispatchEvent(
+      new CustomEvent("sb-action", { detail: { name: PRE_RIDE_ACTIONS.go }, bubbles: true })
+    );
     await flush();
-    expect(own).toEqual([
+    // Exactly one routed go event comes out of the forwarded footer click.
+    expect(own.filter((action) => "route" in action)).toEqual([
       {
         name: PRE_RIDE_ACTIONS.go,
         route: "workout",

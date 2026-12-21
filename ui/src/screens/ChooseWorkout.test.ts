@@ -347,10 +347,15 @@ describe("choose screen detail", () => {
     // count` caption is gone — no text, no empty placeholder node.
     expect(screen.querySelector(".sb-screen-choose-workout__derived-caption")).toBeNull();
     expect(open?.textContent ?? "").not.toContain("from the repeat count");
-    expect(
-      open?.querySelector(".sb-screen-choose-workout__detail-content > sb-button-primary")
-        ?.textContent
-    ).toBe(t("screens.chooseWorkout.choose"));
+    // ISSUE-270: no Choose in the detail panel — the one primary sits in the
+    // screen footer and is enabled once the plan is on screen.
+    expect(open?.querySelector("sb-button-primary")).toBeNull();
+    const footer = screen.querySelector<HTMLElement>(".sb-screen-choose-workout__footer");
+    expect(footer?.hidden).toBe(false);
+    const choose = footer?.querySelector("sb-button-primary");
+    expect(choose?.textContent).toBe(t("screens.chooseWorkout.choose"));
+    expect(choose?.hasAttribute("disabled")).toBe(false);
+    expect(choose?.getAttribute("aria-disabled")).toBeNull();
   });
 
   it("sets the repeat stepper and the derived duration in one row — repeats left, duration right", async () => {
@@ -367,8 +372,8 @@ describe("choose screen detail", () => {
       "sb-screen-choose-workout__derived"
     ]);
     // The two blocks live in the same row wrapper under the profile, before
-    // the estimate block and Choose; no caption node sits inside the derived
-    // block (label + value only).
+    // the estimate block; no caption node sits inside the derived block (label
+    // + value only) and no primary lives in the detail any more (ISSUE-270).
     expect(
       [...(open?.querySelector(".sb-screen-choose-workout__detail-content")?.children ?? [])].map(
         (child) =>
@@ -380,8 +385,7 @@ describe("choose screen detail", () => {
     ).toEqual([
       "sb-workout-profile",
       "sb-screen-choose-workout__setup",
-      "sb-screen-choose-workout__estimate",
-      "sb-button-primary"
+      "sb-screen-choose-workout__estimate"
     ]);
     expect(
       [...(open?.querySelectorAll(".sb-screen-choose-workout__derived > *") ?? [])].map(
@@ -623,7 +627,7 @@ describe("choose screen actions", () => {
       }
     });
 
-    click(screen.querySelector(".sb-screen-choose-workout__detail-content > sb-button-primary"));
+    click(screen.querySelector(".sb-screen-choose-workout__footer > sb-button-primary"));
     await flush();
 
     expect(routed).toHaveLength(1);
@@ -633,6 +637,60 @@ describe("choose screen actions", () => {
       workoutId: "starter-sweet-spot-3x10",
       target: screen
     });
+  });
+
+  it("keeps the compact footer Choose disabled until a workout is selected, enabled after the open and disabled again on close (ISSUE-270)", async () => {
+    installTransport();
+    const screen = await renderDto(libraryFixture());
+
+    const footer = screen.querySelector<HTMLElement>(".sb-screen-choose-workout__footer");
+    expect(footer?.hidden).toBe(false);
+    const choose = footer?.querySelector<HTMLElement>("sb-button-primary");
+    if (choose === null || choose === undefined) throw new Error("footer Choose missing");
+    expect(choose.textContent).toBe(t("screens.chooseWorkout.choose"));
+    // No selection yet: the one Choose is present but inert.
+    expect(choose.hasAttribute("disabled")).toBe(true);
+    expect(choose.getAttribute("aria-disabled")).toBe("true");
+    expect(choose.getAttribute("tabindex")).toBe("-1");
+    // The detail panel carries no primary of its own.
+    click(rowOf(screen, "starter-sweet-spot-3x10").querySelector("sb-list-tile"));
+    await flush();
+    expect(detail(screen)?.querySelector("sb-button-primary")).toBeNull();
+    expect(choose.hasAttribute("disabled")).toBe(false);
+    expect(choose.getAttribute("aria-disabled")).toBeNull();
+    expect(choose.getAttribute("tabindex")).toBe("0");
+
+    click(rowOf(screen, "starter-sweet-spot-3x10").querySelector("sb-list-tile"));
+    await flush();
+    expect(choose.hasAttribute("disabled")).toBe(true);
+    expect(choose.getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("hides the compact footer while the library read failed and shows it again after Retry (ISSUE-270)", async () => {
+    let attempts = 0;
+    installTransport({
+      library: () => {
+        attempts += 1;
+        if (attempts === 1) {
+          return Promise.reject({ message: "library unavailable", retryable: true } as ErrorDto);
+        }
+        return Promise.resolve(libraryFixture());
+      }
+    });
+    const { screen } = mountScreen();
+    await flush();
+
+    const footer = screen.querySelector<HTMLElement>(".sb-screen-choose-workout__footer");
+    expect(footer?.hidden).toBe(true);
+
+    click(
+      screen.querySelector(
+        ".sb-screen-choose-workout__error .sb-empty-state__action"
+      )
+    );
+    await flush();
+    expect(footer?.hidden).toBe(false);
+    expect(footer?.querySelector("sb-button-primary")?.hasAttribute("disabled")).toBe(true);
   });
 
   it("the library-error dialog shows the count only and leaves the library visible (WKT-13)", async () => {
@@ -757,15 +815,18 @@ describe("choose screen wide L01 composition (UI-18)", () => {
   async function renderWide(dto: WorkoutLibraryDto): Promise<{
     screen: ScreenChooseWorkout;
     headers: Array<{ title: string; subtitle: string }>;
+    footer: Array<{ label: string; action: string; disabled: boolean | undefined }>;
   }> {
     const screen = document.createElement("sb-screen-choose-workout") as ScreenChooseWorkout;
     const headers: Array<{ title: string; subtitle: string }> = [];
+    const footer: Array<{ label: string; action: string; disabled: boolean | undefined }> = [];
     screen.setHeader = (title, subtitle) => headers.push({ title, subtitle });
+    screen.setFooterAction = (label, action, disabled) => footer.push({ label, action, disabled });
     screen.wide = true;
     document.body.append(screen);
     screen.dto = dto;
     await flush();
-    return { screen, headers };
+    return { screen, headers, footer };
   }
 
   it("renders the library as the wide L01 list with one 56 px button row per DTO entry", async () => {
@@ -808,7 +869,15 @@ describe("choose screen wide L01 composition (UI-18)", () => {
 
   it("opens the detail panel beside the list with the same stepper and Choose actions as UI-09", async () => {
     const calls = installTransport();
-    const { screen } = await renderWide(libraryFixture());
+    const { screen, footer } = await renderWide(libraryFixture());
+
+    // ISSUE-270: the wide footer primary exists from the start, disabled while
+    // no workout is selected, with the library on screen.
+    expect(footer.at(-1)).toEqual({
+      label: t("screens.chooseWorkout.choose"),
+      action: CHOOSE_WORKOUT_ACTIONS.choose,
+      disabled: true
+    });
 
     click(rowOf(screen, "starter-sweet-spot-3x10").querySelector(".sb-screen-choose-workout__wide-row"));
     await flush();
@@ -830,6 +899,10 @@ describe("choose screen wide L01 composition (UI-18)", () => {
     expect(rowOf(screen, "starter-sweet-spot-3x10").getAttribute("data-open")).toBe("true");
     expect(rowOf(screen, "starter-sweet-spot-3x20").getAttribute("data-open")).toBe("false");
     expect(open?.querySelector("sb-workout-profile")?.getAttribute("data-mode")).toBe("full");
+    // The detail has no primary of its own; the wide footer primary is enabled now.
+    expect(open?.querySelector("sb-button-primary")).toBeNull();
+    expect(screen.querySelector(".sb-screen-choose-workout__wide-layout sb-button-primary")).toBeNull();
+    expect(footer.at(-1)?.disabled).toBe(false);
     expect(derivedDuration(screen)).toBe(formatDuration(3000 * 1000));
     expect(estimateValue(screen, "work")).toBe(formatKj(520));
 
@@ -850,7 +923,14 @@ describe("choose screen wide L01 composition (UI-18)", () => {
       }
     });
     root.append(screen);
-    click(screen.querySelector(".sb-screen-choose-workout__wide-detail .sb-screen-choose-workout__detail-content > sb-button-primary"));
+    // The shell forwards its footer primary as an sb-action on the screen
+    // element (target = the screen, no `route`): the guard must answer it.
+    screen.dispatchEvent(
+      new CustomEvent("sb-action", {
+        detail: { name: CHOOSE_WORKOUT_ACTIONS.choose },
+        bubbles: true
+      })
+    );
     await flush();
     expect(routed).toHaveLength(1);
     expect(routed[0]).toEqual({
@@ -859,6 +939,47 @@ describe("choose screen wide L01 composition (UI-18)", () => {
       workoutId: "starter-sweet-spot-3x10",
       target: screen
     });
+  });
+
+  it("drives the wide footer Choose from the selection: disabled before, enabled after the plan, disabled again on close (ISSUE-270)", async () => {
+    installTransport();
+    const { screen, footer } = await renderWide(libraryFixture());
+
+    const row = rowOf(screen, "starter-sweet-spot-3x10").querySelector(
+      ".sb-screen-choose-workout__wide-row"
+    );
+    expect(footer.at(-1)?.disabled).toBe(true);
+
+    click(row);
+    await flush();
+    expect(footer.at(-1)?.disabled).toBe(false);
+
+    click(row);
+    await flush();
+    expect(footer.at(-1)?.disabled).toBe(true);
+    expect(screen.activeWorkoutId).toBeNull();
+  });
+
+  it("keeps the wide footer Choose disabled when the detail read failed and hides the bar without a library (ISSUE-270)", async () => {
+    installTransport({
+      choose: () => Promise.reject({ message: "choose failed", retryable: true })
+    });
+    const { screen, footer } = await renderWide(libraryFixture());
+    expect(footer.at(-1)?.disabled).toBe(true);
+
+    click(rowOf(screen, "starter-sweet-spot-3x10").querySelector(".sb-screen-choose-workout__wide-row"));
+    await flush();
+    // The detail error state is on screen; still no selection to choose.
+    expect(screen.querySelector<HTMLElement>(".sb-screen-choose-workout__detail-error")?.hidden).toBe(
+      false
+    );
+    expect(footer.at(-1)?.disabled).toBe(true);
+
+    // A failed library read hides the bar entirely (empty label).
+    const failed = await renderWide(libraryFixture());
+    failed.screen.error = { message: "library unavailable", retryable: true };
+    await flush();
+    expect(failed.footer.at(-1)).toEqual({ label: "", action: "", disabled: false });
   });
 
   it("closes the detail panel when the row is pressed again", async () => {

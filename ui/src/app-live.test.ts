@@ -522,7 +522,7 @@ describe("live shell — the five routes on the BE-06 command surface (UI-22)", 
     expect(commands(backend.calls)).toContain("choose_workout");
     click(
       shell.querySelector(
-        "sb-screen-choose-workout .sb-screen-choose-workout__detail-content > sb-button-primary"
+        "sb-screen-choose-workout .sb-screen-choose-workout__footer > sb-button-primary"
       )
     );
     await flush();

@@ -57,8 +57,12 @@
 
 /* The header stays put; the content column is the one scroll area of the
  * wide shell (flex-basis 0 so its own content never sets its height). The
- * content owns the 24 px inset (ISSUE-262): the header and the footer above
- * and below it span the full main column. */
+ * content owns the page gutter (style-guide §4, ISSUE-267): the 24 px inset
+ * every wide page keeps at the rail and the window edge. The header and the
+ * footer above and below it span the full main column and carry the same
+ * inline inset in their own box (`.sb-wide-action-bar`), so their edges line
+ * up with the page content. No route drops the gutter — there is no bleed
+ * variant. */
 .sb-laptop-shell__header {
   flex: 0 0 auto;
 }
@@ -73,26 +77,19 @@
   overflow-block: auto;
 }
 
-/* Full-width routes (Ride start / Free-ride start, ISSUE-257): the shell
- * owns the inset once — bleeding is `padding-inline: 0` here, never a
- * negative margin in a screen stylesheet (which pushed the body outside the
- * scrollable box and clipped it at the left edge). */
-.sb-laptop-shell__content[data-bleed="true"] {
-  padding-inline: 0;
-}
-
 /* The one wide footer action bar (ISSUE-249, ISSUE-258): every wide screen's
  * single primary action sits here instead of a body row. Since ISSUE-258 the
  * footer is the same bar as the L03 Ride bottom bar — the shared
  * `.sb-wide-action-bar` rule set (`ui/src/lib/wideActionBar.css`) carries the
- * surface fill, the 1 px border.subtle top rule and the 12 / 32 padding;
- * this rule adds only the footer's own layout: full width of the main column
- * (rail edge to window edge, the main column has no inset since ISSUE-262),
- * pinned to the window bottom edge, one 200 x 44 contract primary at the
- * right end (32 px inset from the bar padding). The phone composer is the
- * contract BottomBarTwoAction, the phone footer the contract bar — this is
- * the one wide footer style. [hidden] hides the whole bar for routes without
- * a primary action. */
+ * surface fill, the 1 px border.subtle top rule and the 12 / 24 padding
+ * (the 24 px page gutter, style-guide §4); this rule adds only the footer's
+ * own layout: full width of the main column (rail edge to window edge, the
+ * main column has no inset since ISSUE-262), pinned to the window bottom edge,
+ * one 200 x 44 contract primary at the right end (24 px inset from the bar
+ * padding, on the page gutter line). The phone composer is the contract
+ * BottomBarTwoAction, the phone footer the contract bar — this is the one
+ * wide footer style. [hidden] hides the whole bar for routes without a
+ * primary action. */
 .sb-laptop-shell__footer {
   flex: 0 0 auto;
   justify-content: flex-end;
