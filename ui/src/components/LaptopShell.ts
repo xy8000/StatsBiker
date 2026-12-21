@@ -94,10 +94,9 @@ export class LaptopShell extends SbElement {
     "menu",
     "footer-label",
     "footer-action",
-    "footer-disabled",
-    "bleed"
+    "footer-disabled"
   ];
-  static override booleanAttributes = ["back", "menu", "footer-disabled", "bleed"];
+  static override booleanAttributes = ["back", "menu", "footer-disabled"];
 
   #title = t("components.laptopShell.title");
   #subtitle = "";
@@ -113,7 +112,6 @@ export class LaptopShell extends SbElement {
   #footerLabel = "";
   #footerAction = "";
   #footerDisabled = false;
-  #bleed = false;
   #expanded = true;
   #parts: LaptopShellParts | null = null;
 
@@ -292,24 +290,6 @@ export class LaptopShell extends SbElement {
     this.requestRender();
   }
 
-  /**
-   * True while the content slot drops its 24 px inline inset so a full-width
-   * route (Ride start / Free-ride start, ISSUE-257) runs edge to edge from the
-   * rail to the window edge — one owner for the inset, never a negative
-   * margin in a screen stylesheet.
-   */
-  get bleed(): boolean {
-    return this.#bleed;
-  }
-
-  set bleed(value: boolean) {
-    const next = Boolean(value);
-    if (next === this.#bleed) return;
-    this.#bleed = next;
-    this.reflectBoolean("bleed", next);
-    this.requestRender();
-  }
-
   /** Pass-through for the rail-foot device rows (null leaves the rail's samples). */
   get devices(): readonly NavRailDeviceRow[] | null {
     return this.#devices;
@@ -378,10 +358,6 @@ export class LaptopShell extends SbElement {
       athlete: this.#athlete
     });
     if (this.#devices !== null) parts.nav.devices = this.#devices;
-    // ISSUE-257: the full-width routes drop the content inset through the
-    // shell (data-bleed -> padding-inline: 0), never a negative margin.
-    if (this.#bleed) parts.content.setAttribute("data-bleed", "true");
-    else parts.content.removeAttribute("data-bleed");
   }
 
   private ensureParts(): LaptopShellParts {

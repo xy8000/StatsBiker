@@ -29,10 +29,12 @@
 // the screen draws the same full-width choice card the RideStart screen draws
 // (v0.1.8 operator report 2026-12-20: "Wenn ich auf Freeride klicke, bekomme
 // ich noch mal den Startscreen. Der ist zu klein"): one shared
-// `.sb-option-card` (`lib/optionCard.css` — no own card look) running edge to
-// edge from the rail to the window edge, with the title `Free ride`, the mode
+// `.sb-option-card` (`lib/optionCard.css` — no own card look) filling the
+// content column, with the title `Free ride`, the mode
 // line, the hint, the countdown (centred figure) and the `Start` primary across
-// the card width. The countdown is the one shared `<sb-lead-in-countdown>` in
+// the card width. The page gutter (style-guide §4, ISSUE-267) is the shell's
+// 24 px content inset; the v0.1.8 bleed is superseded. The countdown is the
+// one shared `<sb-lead-in-countdown>` in
 // its `centered` opt-in (the paused dialog card keeps DSN-14 start alignment).
 //
 // Layout only: every colour, type step, radius and spacing comes from the

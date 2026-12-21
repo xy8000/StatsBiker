@@ -539,11 +539,11 @@ test("the wide footer bar holds Add device at the right end of the main column, 
     if (box === null) throw new Error("no footer button box");
     expect(Math.round(box.width)).toBe(200);
     expect(Math.round(box.height)).toBeGreaterThanOrEqual(44);
-    // ISSUE-258: the footer is the Workout bottom bar — on the window bottom
-    // edge (12 px padding below the 44 px primary) and 32 px from the window's
-    // right edge (the shared bar's --space-6 inset).
+    // ISSUE-258 / ISSUE-267: the footer is the Workout bottom bar — on the
+    // window bottom edge (12 px padding below the 44 px primary) and 24 px
+    // from the window's right edge (the page gutter of style-guide §4).
     expect(Math.round(box.y + box.height)).toBe(900 - 12);
-    expect(Math.round(box.x + box.width)).toBe(width - 32);
+    expect(Math.round(box.x + box.width)).toBe(width - 24);
     // The bar spans the full main column (rail edge to window edge).
     const rail = await page.locator("sb-laptop-shell sb-nav-rail").boundingBox();
     if (rail === null) throw new Error("no rail box");

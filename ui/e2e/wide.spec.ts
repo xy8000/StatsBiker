@@ -225,7 +225,13 @@ test("a row opens the detail panel beside the list and Choose routes to preRide"
     formatViolations("wide library with the detail panel", violations)
   ).toEqual([]);
 
-  await detail.locator(".sb-screen-choose-workout__detail-content > sb-button-primary").click();
+  // ISSUE-270: the one Choose lives in the shell footer bar — disabled until
+  // the row is open with its plan, enabled now.
+  const footerPrimary = page.locator("sb-laptop-shell .sb-laptop-shell__footer > sb-button-primary");
+  await expect(footerPrimary).toHaveText("Choose");
+  await expect(footerPrimary).not.toHaveAttribute("aria-disabled", "true");
+  expect(await detail.locator("sb-button-primary").count()).toBe(0);
+  await footerPrimary.click();
   await expect(page.locator("sb-screen-pre-ride-check")).toBeVisible();
 });
 
@@ -417,8 +423,20 @@ test("preRide at 1440 px renders L02 Ready to ride with the four-button FTP cont
 
   // The phone header and the read-only PrefRows are not on the wide composition.
   expect(await page.locator("sb-screen-header-phone").count()).toBe(0);
-  await expect(page.locator("sb-screen-pre-ride-check sb-button-primary")).toBeVisible();
-  await expect(page.locator("sb-screen-pre-ride-check sb-button-primary")).toHaveText("GO");
+  // ISSUE-271: GO sits in the LaptopShell footer bar (one 200 x 44 primary at
+  // the right end on the 24 px gutter); the screen body carries no primary.
+  await expect(page.locator("sb-laptop-shell .sb-laptop-shell__footer > sb-button-primary")).toBeVisible();
+  await expect(page.locator("sb-laptop-shell .sb-laptop-shell__footer > sb-button-primary")).toHaveText("GO");
+  expect(await page.locator("sb-screen-pre-ride-check sb-button-primary").count()).toBe(0);
+  expect(await page.locator(".sb-screen-pre-ride-check__wide-actions").count()).toBe(0);
+  const goBox = await page
+    .locator("sb-laptop-shell .sb-laptop-shell__footer > sb-button-primary")
+    .boundingBox();
+  if (goBox === null) throw new Error("footer GO has no box");
+  expect(Math.round(goBox.width)).toBe(200);
+  expect(Math.round(goBox.height)).toBe(44);
+  expect(Math.round(goBox.x + goBox.width)).toBe(1440 - 24);
+  expect(Math.round(goBox.y + goBox.height)).toBe(900 - 12);
 
   // The FTP control: four labelled step buttons (−5 / −1 / +1 / +5) around the
   // value — no contract Stepper, no SCALE control (every new ride starts at
@@ -798,14 +816,17 @@ test("workout at 1440 px renders L03 Ride full screen: topbar, stats column, cha
     "sb-segmented-control"
   ]);
 
-  // The stats column (360) sits left of the chart column (984) on one row.
+  // The stats column (360fr) sits left of the chart column (984fr) on one row
+  // (ISSUE-267: 24 px page gutter each side, 32 px column gutter).
   const statsBox = await page.locator(".sb-screen-workout__wide-stats").boundingBox();
   const chartBox = await page.locator(".sb-screen-workout__wide-chart").boundingBox();
   if (statsBox === null || chartBox === null) throw new Error("L03 columns have no box");
   expect(Math.round(statsBox.x + statsBox.width)).toBeLessThanOrEqual(Math.round(chartBox.x));
   expect(Math.round(chartBox.y)).toBe(Math.round(statsBox.y));
-  expect(Math.round(statsBox.width)).toBe(360);
-  expect(Math.round(chartBox.width)).toBe(984);
+  expect(Math.round(statsBox.x)).toBe(24);
+  expect(Math.round(chartBox.x + chartBox.width)).toBe(1440 - 24);
+  expect(Math.round(statsBox.width)).toBe(364);
+  expect(Math.round(chartBox.width)).toBe(996);
 
   // The 10-minute window with the 30 s look-back and the whole workout switch
   // the visible range (LIVE-02; operator reports 2026-12-20): the window
@@ -833,8 +854,9 @@ for (const width of WIDE_WIDTHS) {
     const chartBox = await page.locator(".sb-screen-workout__wide-chart").boundingBox();
     if (statsBox === null || chartBox === null) throw new Error("L03 columns have no box");
     expect(Math.round(statsBox.x + statsBox.width)).toBeLessThanOrEqual(Math.round(chartBox.x));
-    // Fluid columns: the pair fills the window minus the 32 px margins and gutter.
-    expect(Math.round(statsBox.width + chartBox.width) + 32 + 64).toBe(width);
+    // Fluid columns: the pair fills the window minus the 24 px page gutter on
+    // each side and the 32 px column gutter (ISSUE-267).
+    expect(Math.round(statsBox.width + chartBox.width) + 32 + 24 * 2).toBe(width);
 
     const violations = await collectLayoutViolations(page);
     expect(violations, formatViolations(`L03 ride at ${width}`, violations)).toEqual([]);

@@ -198,7 +198,6 @@ interface DetailParts {
   readonly derivedValue: HTMLSpanElement;
   readonly estimateDuration: HTMLSpanElement;
   readonly estimateWork: HTMLSpanElement;
-  readonly choose: ButtonPrimary;
   readonly errorView: EmptyState;
 }
 
@@ -215,6 +214,8 @@ interface ChooseParts {
   readonly yourRows: HTMLUListElement;
   readonly yourEmpty: HTMLParagraphElement;
   readonly slots: SlotParts[];
+  readonly footer: HTMLDivElement;
+  readonly choose: ButtonPrimary;
   readonly errorView: EmptyState;
   readonly scrim: HTMLDivElement;
   readonly dialog: DialogForm;
@@ -249,6 +250,16 @@ export class ScreenChooseWorkout extends SbElement {
    * arrives (set by mount from ScreenContext.setHeader; null in compact).
    */
   public setHeader: ((title: string, subtitle: string) => void) | null = null;
+
+  /**
+   * The wide shell footer writer (mount passes ScreenContext.setFooterAction):
+   * the wide composition's one primary `Choose` sits in the LaptopShell footer
+   * bar (ISSUE-270). Disabled until a row is open and its pre-ride plan has
+   * answered (see `canChoose`); an empty label hides the bar.
+   */
+  public setFooterAction:
+    | ((label: string, actionName: string, disabled?: boolean) => void)
+    | null = null;
 
   /** True when the screen draws its wide L01 composition (UI-18). */
   get wide(): boolean {
@@ -309,6 +320,15 @@ export class ScreenChooseWorkout extends SbElement {
     return this.#preRide;
   }
 
+  /**
+   * True when a workout counts as selected (ISSUE-270): a row is open and its
+   * `pre_ride_check` answer is on screen without a detail error. That is
+   * exactly the condition under which the detail's Choose used to be drawn.
+   */
+  get canChoose(): boolean {
+    return this.#activeId !== null && this.#preRide !== null && this.#detailError === null;
+  }
+
   protected render(): void {
     this.classList.add("sb-screen-choose-workout");
     this.setAttribute("data-layout", this.#wide ? "wide" : "compact");
@@ -318,6 +338,7 @@ export class ScreenChooseWorkout extends SbElement {
     const showContent = this.#error === null && this.#dto !== null;
     parts.body.hidden = !showContent || this.#wide;
     if (this.#wide) this.ensureWideParts().layout.hidden = !showContent;
+    this.renderFooter(parts, showContent);
 
     if (this.#error !== null) {
       parts.errorView.hidden = false;
@@ -350,6 +371,28 @@ export class ScreenChooseWorkout extends SbElement {
     this.renderDialog();
   }
 
+  /**
+   * The screen's one primary `Choose` (ISSUE-270): compact/medium draws the
+   * screen-owned footer bar (header → body → footer in the DOM, the same bar
+   * as Ready to ride's compact footer); wide writes the same primary into the
+   * LaptopShell footer bar. Disabled until a workout counts as selected
+   * (`canChoose`); with no library on screen the footer is hidden / the bar's
+   * label is empty so the shell hides it.
+   */
+  private renderFooter(parts: ChooseParts, showContent: boolean): void {
+    const disabled = !this.canChoose;
+    parts.footer.hidden = !showContent || this.#wide;
+    if (!this.#wide) {
+      parts.choose.disabled = disabled;
+      return;
+    }
+    if (!showContent) {
+      this.setFooterAction?.("", "", false);
+      return;
+    }
+    this.setFooterAction?.(t("screens.chooseWorkout.choose"), CHOOSE_WORKOUT_ACTIONS.choose, disabled);
+  }
+
   /** Put the library in the compact body or the wide list column. */
   private applyLayout(parts: ChooseParts): void {
     if (this.#appliedWide === this.#wide) return;
@@ -359,7 +402,7 @@ export class ScreenChooseWorkout extends SbElement {
       this.replaceChildren(wide.layout, parts.errorView, parts.scrim);
     } else {
       parts.body.append(parts.library);
-      this.replaceChildren(parts.header, parts.body, parts.errorView, parts.scrim);
+      this.replaceChildren(parts.header, parts.body, parts.footer, parts.errorView, parts.scrim);
     }
     this.#appliedWide = this.#wide;
   }
@@ -725,6 +768,18 @@ export class ScreenChooseWorkout extends SbElement {
 
     body.append(library);
 
+    // The compact/medium footer bar (ISSUE-270): the screen's one `Choose`
+    // primary, always in the footer and disabled until a workout is selected.
+    const footer = document.createElement("div");
+    footer.className = "sb-screen-choose-workout__footer";
+    const choose = document.createElement("sb-button-primary") as ButtonPrimary;
+    choose.applyProps({
+      label: t("screens.chooseWorkout.choose"),
+      action: CHOOSE_WORKOUT_ACTIONS.choose,
+      disabled: true
+    });
+    footer.append(choose);
+
     const errorView = document.createElement("sb-empty-state") as EmptyState;
     errorView.classList.add("sb-screen-choose-workout__error");
     errorView.hidden = true;
@@ -735,7 +790,7 @@ export class ScreenChooseWorkout extends SbElement {
     const dialog = document.createElement("sb-dialog-form") as DialogForm;
     scrim.append(dialog);
 
-    this.replaceChildren(header, body, errorView, scrim);
+    this.replaceChildren(header, body, footer, errorView, scrim);
     this.#parts = {
       header,
       body,
@@ -743,6 +798,8 @@ export class ScreenChooseWorkout extends SbElement {
       yourRows,
       yourEmpty,
       slots,
+      footer,
+      choose,
       errorView,
       scrim,
       dialog
@@ -815,13 +872,9 @@ export class ScreenChooseWorkout extends SbElement {
     estimateRow.append(durationCell, workCell);
     estimate.append(estimateLabel, estimateRow);
 
-    const choose = document.createElement("sb-button-primary") as ButtonPrimary;
-    choose.applyProps({
-      label: t("screens.chooseWorkout.choose"),
-      action: CHOOSE_WORKOUT_ACTIONS.choose
-    });
-
-    content.append(profile, setup, estimate, choose);
+    // ISSUE-270: the `Choose` primary lives in the screen's footer (compact
+    // bar / wide LaptopShell footer), never in the detail panel.
+    content.append(profile, setup, estimate);
 
     const errorView = document.createElement("sb-empty-state") as EmptyState;
     errorView.classList.add("sb-screen-choose-workout__detail-error");
@@ -837,7 +890,6 @@ export class ScreenChooseWorkout extends SbElement {
       derivedValue,
       estimateDuration,
       estimateWork,
-      choose,
       errorView
     };
     return this.#detailParts;
@@ -865,10 +917,12 @@ export class ScreenChooseWorkout extends SbElement {
 
   private readonly onAction = (event: Event): void => {
     // Our own re-emit (the route-carrying sb-action) bubbles back to the
-    // host; ignore it so the screen never answers itself.
-    if (event.target === this) return;
+    // host; ignore it so the screen never answers itself. A shell-forwarded
+    // footer primary arrives with the same screen target but carries no
+    // `route` (ISSUE-270: the footer Choose must reach the action below).
     const detail = (event as CustomEvent<unknown>).detail;
     if (typeof detail !== "object" || detail === null) return;
+    if (event.target === this && "route" in detail) return;
     const name = (detail as { name?: unknown }).name;
 
     switch (name) {
@@ -936,6 +990,7 @@ export function mount(root: HTMLElement, ctx: ScreenContext): void {
   screen.setAttribute("data-route", ctx.route);
   screen.retry = () => load(screen);
   screen.setHeader = ctx.setHeader ?? null;
+  screen.setFooterAction = ctx.setFooterAction ?? null;
   screen.wide = ctx.wide === true;
   active = screen;
   root.replaceChildren(screen);
@@ -952,6 +1007,8 @@ export function update(dto: unknown): void {
 export function unmount(): void {
   if (active === null) return;
   active.retry = null;
+  active.setFooterAction?.("", "", false);
+  active.setFooterAction = null;
   active.remove();
   active = null;
 }

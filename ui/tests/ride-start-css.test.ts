@@ -67,32 +67,30 @@ describe("ride start screen stylesheet", () => {
     expect(rideStartTs).toContain("sb-option-card__action");
   });
 
-  it(`${PATH} runs the wide option grid edge to edge through the shell's bleed mode: no cap, no auto centring, no negative margin (ISSUE-257)`, () => {
+  it(`${PATH} fills the wide content column inside the shell's page gutter (ISSUE-267)`, () => {
     const css = stripComments(readCss(PATH));
     const wide = /\[data-layout="wide"\]\s+\.sb-screen-ride-start__body\s*\{([^}]*)\}/.exec(css);
     if (wide === null) throw new Error("no wide body rule");
     const body = wide[1] ?? "";
-    // v0.1.8 operator report: no gutter between the rail and the window edge,
-    // also at 1920 — the 1152 content-column cap and the auto centring are gone.
+    // ISSUE-267: the shell content slot owns the 24 px page gutter, so the
+    // body adds no inline inset of its own; the 1152 cap and auto centring
+    // stay gone and no negative margin is allowed.
     expect(body).toMatch(/inline-size:\s*auto/);
     expect(body).toMatch(/align-self:\s*stretch/);
     expect(body).toMatch(/padding-inline:\s*0/);
     expect(body).not.toMatch(/margin-inline/);
     expect(css).not.toContain("max-inline-size: 1152px");
     expect(css).not.toMatch(/margin-inline:\s*auto/);
-    // ISSUE-257: no screen stylesheet cancels the shell inset with a negative
-    // inline margin (it pushed the body outside the scrollport and clipped it).
     expect(css).not.toMatch(/\* -1/);
     expect(body).not.toMatch(/calc\(/);
-    // The shell owns the bleed (data-bleed -> padding-inline: 0) and the app
-    // sets it for this route.
+    // The shell owns the page gutter for every wide route: no bleed list, no
+    // bleed prop (ISSUE-267).
     const shellCss = stripComments(readCss("src/components/LaptopShell.css"));
-    expect(shellCss).toMatch(
-      /\.sb-laptop-shell__content\[data-bleed="true"\]\s*\{[^}]*padding-inline:\s*0/
-    );
+    expect(shellCss).not.toContain("data-bleed");
+    expect(shellCss).toMatch(/\.sb-laptop-shell__content\s*\{[^}]*padding-inline:\s*var\(--space-5\)/);
     const appTs = readCss("src/app.ts");
-    expect(appTs).toContain('WIDE_BLEED_ROUTES: readonly RouteName[] = ["rideStart", "freeRideStart"]');
-    expect(appTs).toMatch(/bleed:\s*WIDE_BLEED_ROUTES\.includes\(route\)/);
+    expect(appTs).not.toContain("WIDE_BLEED_ROUTES");
+    expect(appTs).not.toMatch(/bleed:\s/);
   });
 
   it("no screen stylesheet cancels the wide shell inset with a negative inline margin (ISSUE-257)", () => {

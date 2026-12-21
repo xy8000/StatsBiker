@@ -181,8 +181,10 @@
   background-color: var(--color-status-warning);
 }
 
-/* GO (tap 3) floats at the bottom of the 844-high frame: the footer keeps the
- * screen inset and the full column width of the 358 x 56 button. */
+/* GO (tap 3) floats at the bottom of the 844-high frame: the compact footer
+ * keeps the screen inset and the full column width of the 358 x 56 button.
+ * Since ISSUE-271 this bar is the compact composition's only footer — the
+ * wide screen writes GO into the LaptopShell footer bar instead. */
 .sb-screen-pre-ride-check__footer {
   display: flex;
   padding-block: var(--space-4);
@@ -203,9 +205,9 @@
  * one 1152 column (the responsive.md R2 cap for the wide class) — the check
  * column 640 on the left (the four-button FTP control, the MODE control; no
  * bounds line and no effective-FTP line since the 2026-12-20 operator
- * decision) and the plan panel + the devices block 488 beside it, with the GO
- * row under the grid. The LaptopShell header carries the title and subtitle;
- * this screen draws only the columns and the action row.
+ * decision) and the plan panel + the devices block 488 beside it. The
+ * LaptopShell header carries the title and subtitle, its footer bar carries
+ * the one `GO` primary (ISSUE-271); this screen draws only the columns.
  */
 /* Inside the LaptopShell the content column is the scroll area (LaptopShell
  * width/height contract): the screen keeps its natural height there instead
@@ -275,27 +277,5 @@
 }
 
 .sb-screen-pre-ride-check[data-layout="wide"] .sb-segmented-control__option {
-  min-block-size: var(--density-target-min);
-}
-
-/* L02 footer: GO at the right edge of the content column (200 x 40 drawn in
- * the frame, stretched to the 44 px analysis target floor). */
-.sb-screen-pre-ride-check[data-layout="wide"] .sb-screen-pre-ride-check__wide-actions {
-  display: flex;
-  justify-content: flex-end;
-  min-inline-size: 0;
-}
-
-.sb-screen-pre-ride-check[data-layout="wide"]
-  .sb-screen-pre-ride-check__wide-actions
-  > .sb-screen-pre-ride-check__footer {
-  padding-block: 0;
-  padding-inline: 0;
-}
-
-.sb-screen-pre-ride-check[data-layout="wide"]
-  .sb-screen-pre-ride-check__footer
-  > sb-button-primary {
-  inline-size: 200px;
   min-block-size: var(--density-target-min);
 }

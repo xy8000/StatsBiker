@@ -5,6 +5,9 @@
 // cards run edge to edge from the rail to the window edge at every width; the
 // free-ride start step draws the same full-width card instead of the old
 // narrow centred column, and its countdown figure is centred in its card.
+// ISSUE-267 (operator decision 2026-12-21): the page gutter is binding for
+// every page — the bleed is gone, the cards start and end on the 24 px gutter
+// inside the shell content slot (rail edge + 24, window edge − 24).
 //
 // Runs over the BUILT ui/dist through the `?route=rideStart&fixture=default`
 // harness:
@@ -13,8 +16,8 @@
 //     is active;
 //   - wide (1200 / 1440 / 1920 px): the LaptopShell header carries `Ride` +
 //     the same subtitle, the rail marks Ride active and the two choice cards
-//     sit side by side as two equal columns edge to edge (rail edge to window
-//     edge, 16 px gap, shared .sb-option-card geometry);
+//     sit side by side as two equal columns filling the content column
+//     (24 px page gutter at each side, 16 px gap, shared .sb-option-card);
 //   - the three NFR-63 layout conditions hold at every width.
 //
 // The harness sits outside ui/src, so the token lint does not scan it — it
@@ -25,6 +28,8 @@ import { collectLayoutViolations, formatViolations } from "./layout";
 
 const SUBTITLE = "Choose a workout or ride freely.";
 const CARD_GAP_PX = 16;
+/** The wide page gutter: the LaptopShell content slot's 24 px inline inset. */
+const PAGE_GUTTER_PX = 24;
 
 interface Box {
   x: number;
@@ -42,15 +47,32 @@ async function cardBoxes(page: Page): Promise<Box[]> {
   );
 }
 
-/** The rail's right edge and the viewport width — the full-bleed bounds. */
-async function edgeBounds(
+/** The main column's bounds: the rail's right edge (or 0 on compact) and
+ * the viewport width. */
+async function columnBounds(
   page: Page
 ): Promise<{ left: number; right: number }> {
-  const rail = await page.locator("sb-nav-rail").boundingBox();
-  if (rail === null) throw new Error("nav rail has no box");
   const viewport = page.viewportSize();
   if (viewport === null) throw new Error("no viewport size");
+  const rail = await page.locator("sb-nav-rail").boundingBox();
+  if (rail === null) return { left: 0, right: viewport.width };
   return { left: rail.x + rail.width, right: viewport.width };
+}
+
+/** The content slot of the LaptopShell: where the screen is measured. */
+async function contentSlot(
+  page: Page
+): Promise<{ x: number; right: number; scrollWidth: number; clientWidth: number }> {
+  return page.locator("sb-laptop-shell .sb-laptop-shell__content").evaluate((node) => {
+    const element = node as HTMLElement;
+    const rect = element.getBoundingClientRect();
+    return {
+      x: rect.x,
+      right: rect.right,
+      scrollWidth: element.scrollWidth,
+      clientWidth: element.clientWidth
+    };
+  });
 }
 
 test("compact 390: Ride header with subtitle, two stacked choice cards and the ride tab", async ({
@@ -117,16 +139,19 @@ for (const width of [1200, 1440, 1920] as const) {
     expect(Math.abs(cards[0]!.y - cards[1]!.y)).toBeLessThanOrEqual(1);
     expect(Math.abs(cards[0]!.width - cards[1]!.width)).toBeLessThanOrEqual(1);
     expect(Math.abs(cards[0]!.height - cards[1]!.height)).toBeLessThanOrEqual(1);
-    // v0.1.8: the grid runs edge to edge — rail edge to window edge, 0 px
-    // gutter (also at 1920), the 16 px gap between the two cards stays.
-    const bounds = await edgeBounds(page);
+    // ISSUE-267: the cards keep the page gutter — the shell content slot owns
+    // the 24 px inset at the rail edge and the window edge, the 16 px gap
+    // between the two cards stays, and the content slot has no inner overflow.
+    const bounds = await columnBounds(page);
     const options = await page.locator(".sb-screen-ride-start__options").boundingBox();
     if (options === null) throw new Error("options grid has no box");
-    expect(Math.abs(options.x - bounds.left)).toBeLessThanOrEqual(1);
-    expect(Math.abs(options.x + options.width - bounds.right)).toBeLessThanOrEqual(1);
-    expect(Math.abs(cards[0]!.x - bounds.left)).toBeLessThanOrEqual(1);
+    expect(Math.abs(options.x - (bounds.left + PAGE_GUTTER_PX))).toBeLessThanOrEqual(1);
     expect(
-      Math.abs(cards[1]!.x + cards[1]!.width - bounds.right)
+      Math.abs(options.x + options.width - (bounds.right - PAGE_GUTTER_PX))
+    ).toBeLessThanOrEqual(1);
+    expect(Math.abs(cards[0]!.x - (bounds.left + PAGE_GUTTER_PX))).toBeLessThanOrEqual(1);
+    expect(
+      Math.abs(cards[1]!.x + cards[1]!.width - (bounds.right - PAGE_GUTTER_PX))
     ).toBeLessThanOrEqual(1);
     expect(
       Math.round(cards[1]!.x - (cards[0]!.x + cards[0]!.width))
@@ -134,26 +159,20 @@ for (const width of [1200, 1440, 1920] as const) {
     // Both cards carry the shared .sb-option-card look.
     await expect(shell.locator(".sb-screen-ride-start__option.sb-option-card")).toHaveCount(2);
 
-    // ISSUE-257: the bleed comes from the shell (data-bleed on the content
-    // slot) — the cards sit inside the content scrollport with zero inner
-    // overflow (the old negative margin clipped the left 24 px outside it).
-    const content = await page
+    // The shell keeps its one content slot as the gutter owner: no bleed flag
+    // on the shell or the slot any more, and the cards sit inside the content
+    // scrollport with zero inner overflow.
+    const content = await contentSlot(page);
+    expect(await shell.getAttribute("bleed")).toBeNull();
+    const contentBleed = await page
       .locator("sb-laptop-shell .sb-laptop-shell__content")
-      .evaluate((node) => {
-        const element = node as HTMLElement;
-        const rect = element.getBoundingClientRect();
-        return {
-          bleed: element.getAttribute("data-bleed"),
-          x: rect.x,
-          right: rect.right,
-          scrollWidth: element.scrollWidth,
-          clientWidth: element.clientWidth
-        };
-      });
-    expect(content.bleed).toBe("true");
+      .evaluate((node) => (node as HTMLElement).getAttribute("data-bleed"));
+    expect(contentBleed).toBeNull();
     expect(content.scrollWidth).toBe(content.clientWidth);
-    expect(Math.abs(cards[0]!.x - content.x)).toBeLessThanOrEqual(1);
-    expect(Math.abs(cards[1]!.x + cards[1]!.width - content.right)).toBeLessThanOrEqual(1);
+    expect(Math.abs(cards[0]!.x - (content.x + PAGE_GUTTER_PX))).toBeLessThanOrEqual(1);
+    expect(
+      Math.abs(cards[1]!.x + cards[1]!.width - (content.right - PAGE_GUTTER_PX))
+    ).toBeLessThanOrEqual(1);
 
     // Both option buttons reach the 44 px analysis target floor.
     const buttons = page.locator(".sb-option-card__action > *");
@@ -185,32 +204,29 @@ test("wide 1440: free-ride start draws the same full-width card and centres the 
   );
   await expect(card.locator(".sb-screen-free-ride-start__hint")).toBeVisible();
 
-  // One card from the rail edge to the window edge (the old 480 px column is
-  // gone) with the Start primary across the card's content width.
-  const bounds = await edgeBounds(page);
+  // One card filling the content column on the 24 px page gutter (ISSUE-267;
+  // the old 480 px column and the v0.1.8 bleed are gone) with the Start
+  // primary across the card's content width.
+  const bounds = await columnBounds(page);
   const cardBox = await card.boundingBox();
   if (cardBox === null) throw new Error("free-ride card has no box");
-  expect(Math.abs(cardBox.x - bounds.left)).toBeLessThanOrEqual(1);
-  expect(Math.abs(cardBox.x + cardBox.width - bounds.right)).toBeLessThanOrEqual(1);
-  // ISSUE-257: the card sits inside the bleed content scrollport with zero
-  // inner overflow (no negative margin clipping the left edge).
-  const content = await page
-    .locator("sb-laptop-shell .sb-laptop-shell__content")
-    .evaluate((node) => {
-      const element = node as HTMLElement;
-      const rect = element.getBoundingClientRect();
-      return {
-        bleed: element.getAttribute("data-bleed"),
-        x: rect.x,
-        right: rect.right,
-        scrollWidth: element.scrollWidth,
-        clientWidth: element.clientWidth
-      };
-    });
-  expect(content.bleed).toBe("true");
+  expect(Math.abs(cardBox.x - (bounds.left + PAGE_GUTTER_PX))).toBeLessThanOrEqual(1);
+  expect(
+    Math.abs(cardBox.x + cardBox.width - (bounds.right - PAGE_GUTTER_PX))
+  ).toBeLessThanOrEqual(1);
+  // The card sits inside the shell content scrollport with zero inner
+  // overflow and no bleed flag any more.
+  const content = await contentSlot(page);
+  expect(
+    await page
+      .locator("sb-laptop-shell .sb-laptop-shell__content")
+      .evaluate((node) => (node as HTMLElement).getAttribute("data-bleed"))
+  ).toBeNull();
   expect(content.scrollWidth).toBe(content.clientWidth);
-  expect(Math.abs(cardBox.x - content.x)).toBeLessThanOrEqual(1);
-  expect(Math.abs(cardBox.x + cardBox.width - content.right)).toBeLessThanOrEqual(1);
+  expect(Math.abs(cardBox.x - (content.x + PAGE_GUTTER_PX))).toBeLessThanOrEqual(1);
+  expect(
+    Math.abs(cardBox.x + cardBox.width - (content.right - PAGE_GUTTER_PX))
+  ).toBeLessThanOrEqual(1);
   const start = card.getByRole("button", { name: "Start" });
   const startBox = await start.boundingBox();
   if (startBox === null) throw new Error("Start button has no box");

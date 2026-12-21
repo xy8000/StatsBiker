@@ -86,10 +86,13 @@ describe("pre-ride check screen stylesheet", () => {
     // The mode switch and GO meet the 44 px analysis target floor.
     expect(css).toContain('.sb-screen-pre-ride-check[data-layout="wide"] .sb-segmented-control');
     expect(css).toContain("min-block-size: var(--density-target-min)");
-    // L02 GO is 200 wide at the right edge of the content column.
-    expect(css).toContain(
-      '.sb-screen-pre-ride-check[data-layout="wide"]\n  .sb-screen-pre-ride-check__footer\n  > sb-button-primary'
+    // ISSUE-271: the wide GO lives in the LaptopShell footer bar now — the
+    // in-body wide action row and its wide footer overrides are gone.
+    expect(css).not.toContain("__wide-actions");
+    expect(css).not.toContain(
+      '.sb-screen-pre-ride-check[data-layout="wide"]\n  .sb-screen-pre-ride-check__footer'
     );
-    expect(css).toContain("inline-size: 200px");
+    const ts = readCss("src/screens/PreRideCheck.ts");
+    expect(ts).toContain('setFooterAction?.(t("screens.preRideCheck.go"), PRE_RIDE_ACTIONS.go, false)');
   });
 });
