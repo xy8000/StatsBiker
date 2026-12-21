@@ -881,25 +881,28 @@ export class ScreenPair extends SbElement {
       secondaryName: PAIR_ACTIONS.cancel
     });
     // ButtonPrimary.render replaces its children on the first render
-    // (`replaceChildren(label)`), so the spinner is attached in a microtask
-    // after the component render (ISSUE-272).
-    queueMicrotask(() => this.syncSheetSpinner());
+    // (`replaceChildren(label)`), so the spinner sync runs after the
+    // DialogForm render and the ButtonPrimary render it queues (two
+    // microtask hops, ISSUE-272).
+    queueMicrotask(() => {
+      queueMicrotask(() => this.syncSheetSpinner(parts));
+    });
   }
 
   /** Attach/remove the spinner inside the sheet's primary (ISSUE-272). */
-  private syncSheetSpinner(attempt = 0): void {
-    const primary = this.#parts?.sheetForm.querySelector<HTMLElement>(
+  private syncSheetSpinner(parts: PairParts): void {
+    // `DialogForm.ensureParts` always creates `.sb-dialog-form__primary`; the
+    // two-hop microtask above runs after that render.
+    const primary = parts.sheetForm.querySelector<HTMLElement>(
       ".sb-dialog-form__primary"
-    );
-    if (primary === null || primary === undefined) return;
-    if (primary.querySelector(".sb-button-primary__label") === null && attempt < 4) {
-      queueMicrotask(() => this.syncSheetSpinner(attempt + 1));
-      return;
-    }
-    const busy = this.#pairingId !== null && this.#confirm !== null;
+    ) as HTMLElement;
+    const busy = this.#pairingId !== null;
     const existing = primary.querySelector(".sb-screen-pair__spinner");
-    if (busy && existing === null) primary.append(createSpinner());
-    else if (!busy && existing !== null) existing.remove();
+    if (busy) {
+      if (existing === null) primary.append(createSpinner());
+    } else if (existing !== null) {
+      existing.remove();
+    }
   }
 
   /** Attach the compact composition or the wide body, plus the open sheet. */

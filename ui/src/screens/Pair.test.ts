@@ -1491,6 +1491,16 @@ describe("pair screen connected section and async pairing (ISSUE-272/273)", () =
       true
     );
     expect(mounted.screen.error).toBeNull();
+
+    // An answer without a device array is treated as nothing connected.
+    const odd = await mountReady((command) =>
+      command === "devices_state" ? Promise.resolve({}) : undefined
+    );
+    expect(odd.screen.phase).toBe("nearby");
+    expect(odd.screen.connectedDevices).toEqual([]);
+    expect(
+      odd.screen.querySelector(".sb-screen-pair__connected")?.hasAttribute("hidden")
+    ).toBe(true);
   });
 
   it("orders the body capabilities, progress, connected, hint, nearby (ISSUE-273)", async () => {
@@ -1539,12 +1549,15 @@ describe("pair screen connected section and async pairing (ISSUE-272/273)", () =
       `${t("screens.pair.pairing")} Assioma Duo`
     );
 
-    // A second press on the busy tile (or another tile) is ignored.
+    // Which tile (and how) or a second `pair()` call is ignored while busy.
     clickTile(screen, POWER);
     clickTile(screen, SPEED);
     action(screen.querySelector(".sb-screen-pair__capabilities"), {
       name: PAIR_ACTIONS.device
     });
+    (
+      screen as unknown as { pair(id: string, connect: boolean): void }
+    ).pair(POWER, false);
     await flush();
     expect(calls.filter((call) => call.command === "pair_device")).toHaveLength(1);
 
@@ -1612,6 +1625,16 @@ describe("pair screen connected section and async pairing (ISSUE-272/273)", () =
     expect(confirmPrimary(screen).getAttribute("aria-disabled")).toBe("true");
     expect(confirmPrimary(screen).querySelector(".sb-screen-pair__spinner")).not.toBeNull();
     expect(tile(screen, TRAINER).getAttribute("data-pairing")).toBe("true");
+    // A re-render while busy (the composition switch) keeps exactly one
+    // spinner in the primary.
+    screen.wide = true;
+    await flush();
+    expect(
+      confirmPrimary(screen).querySelectorAll(".sb-screen-pair__spinner")
+    ).toHaveLength(1);
+    screen.wide = false;
+    await flush();
+    expect(sheet(screen)).not.toBeNull();
 
     // A second confirm press, Cancel, the close control, a scrim tap and
     // Escape are all ineffective while the pair is in flight.
@@ -1659,6 +1682,122 @@ describe("pair screen connected section and async pairing (ISSUE-272/273)", () =
     expect(row.getAttribute("data-pairing")).toBeNull();
     expect(row.getAttribute("aria-busy")).toBeNull();
     expect(row.querySelector("sb-list-tile")?.getAttribute("role")).toBe("button");
+
+    // Re-opening the sheet after the failed pair starts clean: the spinner
+    // of the previous busy sheet is removed from the primary.
+    click(primaryButton(screen));
+    await flush();
+    expect(screen.phase).toBe("nearby");
+    clickTile(screen, TRAINER);
+    await flush();
+    expect(sheet(screen)).not.toBeNull();
+    expect(
+      confirmPrimary(screen).querySelector(".sb-screen-pair__spinner")
+    ).toBeNull();
+    expect(confirmPrimary(screen).getAttribute("aria-disabled")).not.toBe("true");
+  });
+
+  it("drops late devices_state, stop_scan and pair answers after begin() or unmount (ISSUE-273)", async () => {
+    // 1. A stop_scan answer overtaken by a new begin() does not refresh.
+    const pendingScan = deferred<ScanResultDto>();
+    const pendingStop = deferred<unknown>();
+    const { calls, transport } = transportWith((command) => {
+      if (command === "scan_devices") return pendingScan.promise;
+      if (command === "stop_scan") return pendingStop.promise;
+      return undefined;
+    });
+    setTransport(transport);
+    const first = mountScreen();
+    await flush();
+    click(primaryButton(first.screen));
+    await flush();
+    expect(calls.filter((call) => call.command === "stop_scan")).toHaveLength(1);
+    first.screen.begin(null);
+    await flush();
+    const readsAfterBegin = calls.filter((call) => call.command === "devices_state").length;
+    pendingStop.resolve(null);
+    await flush();
+    expect(calls.filter((call) => call.command === "devices_state")).toHaveLength(
+      readsAfterBegin
+    );
+
+    // 2. A stop_scan answer after unmount does not refresh either.
+    const pendingScanTwo = deferred<ScanResultDto>();
+    const pendingStopTwo = deferred<unknown>();
+    const second = transportWith((command) => {
+      if (command === "scan_devices") return pendingScanTwo.promise;
+      if (command === "stop_scan") return pendingStopTwo.promise;
+      return undefined;
+    });
+    setTransport(second.transport);
+    const two = mountScreen();
+    await flush();
+    click(primaryButton(two.screen));
+    await flush();
+    Pair.unmount();
+    const readsAfterUnmount = second.calls.filter(
+      (call) => call.command === "devices_state"
+    ).length;
+    pendingStopTwo.resolve(null);
+    await flush();
+    expect(second.calls.filter((call) => call.command === "devices_state")).toHaveLength(
+      readsAfterUnmount
+    );
+
+    // 3. A devices_state answer overtaken by a new begin() is dropped.
+    const pendingDevices = deferred<DevicesDto>();
+    let deviceReads = 0;
+    setTransport(
+      transportWith((command) => {
+        if (command !== "devices_state") return undefined;
+        deviceReads += 1;
+        return deviceReads === 1 ? pendingDevices.promise : Promise.resolve(emptyDevicesDto());
+      }).transport
+    );
+    const three = mountScreen();
+    await flush();
+    three.screen.begin(null);
+    await flush();
+    expect(three.screen.connectedDevices).toEqual([]);
+    pendingDevices.resolve(devicesDto());
+    await flush();
+    expect(three.screen.connectedDevices).toEqual([]);
+
+    // 4. A devices_state answer after unmount is dropped too.
+    const pendingLate = deferred<DevicesDto>();
+    let lateReads = 0;
+    setTransport(
+      transportWith((command) => {
+        if (command !== "devices_state") return undefined;
+        lateReads += 1;
+        return lateReads === 1 ? pendingLate.promise : Promise.resolve(emptyDevicesDto());
+      }).transport
+    );
+    const four = mountScreen();
+    await flush();
+    Pair.unmount();
+    pendingLate.resolve(devicesDto());
+    await flush();
+    expect(four.screen.connectedDevices).toEqual([]);
+
+    // 5. A rejected pair answer overtaken by a new begin() stays dropped.
+    const pendingPair = deferred<DevicesDto>();
+    setTransport(
+      transportWith((command) =>
+        command === "pair_device" ? pendingPair.promise : undefined
+      ).transport
+    );
+    const five = mountScreen();
+    await flush();
+    clickTile(five.screen, POWER);
+    await flush();
+    five.screen.begin(null);
+    await flush();
+    expect(five.screen.phase).toBe("nearby");
+    pendingPair.reject(new Error("late pair failure"));
+    await flush();
+    expect(five.screen.phase).toBe("nearby");
+    expect(five.screen.error).toBeNull();
   });
 });
 

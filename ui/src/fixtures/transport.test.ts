@@ -5,13 +5,14 @@
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   FIXTURE_SETS,
   CAPABILITIES_ERROR,
   NO_DEVICE_MODE_ERROR,
   PAIR_CONNECT_ERROR,
   PAIR_SCAN_ERROR,
+  PAIR_SLOW_MS,
   createFixtureTransport,
   fixtureRetentionPolicy,
   isFixtureSetName,
@@ -838,6 +839,28 @@ describe("fixture transport", () => {
       PAIR_CONNECT_ERROR
     );
     expect(PAIR_CONNECT_ERROR.retryable).toBe(true);
+
+    // The delayed pairing set (ISSUE-272): `pair_device` stays pending for
+    // PAIR_SLOW_MS and then answers the default devices, so the busy state is
+    // reachable in the harness.
+    vi.useFakeTimers();
+    try {
+      const waiting = createFixtureTransport("pair-waiting");
+      const pendingPair = waiting("pair_device", { deviceId: "ble:11:22:33:44:55:66" });
+      let settled = false;
+      void pendingPair.then(() => {
+        settled = true;
+      });
+      await Promise.resolve();
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(PAIR_SLOW_MS - 1);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      const answer = (await pendingPair) as DevicesDto;
+      expect(answer.devices).toHaveLength(3);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("adds the Devices screen fixture sets (UI-34, BLE plan order 12)", async () => {
