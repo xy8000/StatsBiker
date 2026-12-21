@@ -573,3 +573,67 @@ fn a_two_reading_frame_keeps_both_metrics_under_coalescing() {
     );
     assert_eq!(second.speed_kmh, Some(34));
 }
+
+/// ISSUE-256 — the ride start's first target write after a second connect (or
+/// a scan in between) must not fail on a stale characteristic cache: the
+/// radio's per-object cache lost the trainer's characteristics, the adapter
+/// rediscovers once and the write lands — one wire write, no extra connect.
+#[test]
+fn a_stale_characteristic_cache_is_rediscovered_on_the_next_write() {
+    let fake = FakeRadio::with_sensors();
+    let radio = fake.handle();
+    let mut port = BleTrainer::with_radio(Box::new(fake));
+    let trainer = DeviceId::new("ble-fake-kickr");
+    let power = DeviceId::new("ble-fake-power");
+    port.connect(&trainer).expect("connect the trainer");
+    port.connect(&power).expect("connect the power meter");
+
+    // What the second connect's refresh (a scan in between does the same) did
+    // to the btleplug peripheral map: the trainer's characteristics were wiped.
+    radio.forget_characteristics(trainer.as_str());
+    port.set_target(watt(200))
+        .expect("the stale cache is rediscovered and the target written");
+
+    let writes = radio.writes();
+    assert_eq!(writes.len(), 1, "{writes:?}");
+    assert_eq!(writes[0].device, trainer.as_str());
+    assert_eq!(writes[0].characteristic, ftms::CONTROL_POINT);
+    assert_eq!(writes[0].value, vec![0x05, 0xC8, 0x00]);
+    assert_eq!(radio.connects(trainer.as_str()), 1, "no extra connect");
+}
+
+/// ISSUE-256 — the shared rediscover retry also covers `request_control` and
+/// the Feature read: after the cache is lost the control write reaches the
+/// wire, and a wipe that lands right after the adapter's discover still yields
+/// the trainer's Feature capabilities.
+#[test]
+fn request_control_and_a_feature_read_recover_after_the_cache_is_lost() {
+    let fake = FakeRadio::trainer();
+    let radio = fake.handle();
+    let mut port = BleTrainer::with_radio(Box::new(fake));
+    let trainer = DeviceId::new("ble-fake-kickr");
+    port.connect(&trainer).expect("connect the trainer");
+    radio.forget_characteristics(trainer.as_str());
+    port.request_control()
+        .expect("request control rediscovers the stale cache");
+    let writes = radio.writes();
+    assert_eq!(writes.len(), 1, "{writes:?}");
+    assert_eq!(writes[0].characteristic, ftms::CONTROL_POINT);
+    assert_eq!(writes[0].value, vec![ftms::OP_REQUEST_CONTROL]);
+
+    // A wipe between the adapter's discover and its Feature read: the read is
+    // retried after one rediscover and the capabilities are complete.
+    let fake = FakeRadio::trainer();
+    let radio = fake.handle();
+    let mut port = BleTrainer::with_radio(Box::new(fake));
+    radio.forget_characteristics_after_next_discover(trainer.as_str());
+    let capabilities = port
+        .connect(&trainer)
+        .expect("connect after the mid-connect wipe");
+    assert!(
+        capabilities.control,
+        "the Feature read recovered instead of reporting missing capabilities"
+    );
+    assert!(capabilities.simulation);
+    assert_eq!(port.state(), DeviceState::Ready);
+}
