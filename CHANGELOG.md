@@ -8,6 +8,24 @@ footer also name.
 
 <!-- Entries are prepended below this line by the release workflow. -->
 
+## v0.1.12 — 2026-12-21
+
+### Fixes
+
+- **ui**: table inline padding, accent header band, error Details toggle (v0.1.12) (`c8e4056`)
+- **shell**: Wide Ride-start card clipped left — shell bleed mode instead of negative margin (ISSUE-257) (`05d47a9`)
+- **shell**: wide footer is the Workout bottom bar (ISSUE-258) (`84a06b8`)
+- **shell**: flush wide header bar, content keeps its 24 px inset (ISSUE-262) (`cfeeee2`)
+- **pair**: scanning animation on the Scan sources rows (ISSUE-255) (`ab45b99`)
+- **ble**: keep the peripheral cache, rediscover stale characteristics (ISSUE-256) (`08e9d75`)
+
+### Documentation
+
+- **ui**: README section for findings A (ISSUES 255 / 257 / 258 / 262) (`40c7e57`)
+
+### Tests
+
+- **coverage**: cover defensive arms the findings A rewrite touched or beside it (`5781f2f`)
 ## v0.1.11 — 2026-12-21
 
 ### Fixes
