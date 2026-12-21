@@ -50,7 +50,19 @@
   min-inline-size: 0;
 }
 
-/* ---- the capability state rows (PLT-12) --------------------------------- */
+/* ---- the capability state rows (PLT-12, ISSUE-255) ----------------------
+ * `Scan sources`: the BLE / ANT+ capability rows. While the scan window runs
+ * every available source row reads `Scanning` and carries its own 4 px
+ * indeterminate track directly below the row; a source the platform does not
+ * offer stays `Not available on this device` in every phase and never
+ * animates. The global base.css prefers-reduced-motion rule collapses the
+ * scanning fill to its resting 40 % picture — the state word carries the
+ * meaning.
+ *
+ * Deviation (operator decision 2026-12-21, ISSUE-255): the frozen
+ * `DSN-01 · Pair — scanning` record drew one global scanning bar over the
+ * capability list and ISSUE-249 briefly drew a per-discovery-kind block; both
+ * are replaced by the scanning state on these source rows. */
 
 .sb-screen-pair__capabilities {
   display: flex;
@@ -63,75 +75,46 @@
   border-radius: var(--radius-md);
 }
 
-/* ---- the per-source scan block (ISSUE-249, operator decision) -----------
- * Each discovery kind (Trainer, Heart rate, Power, Speed and cadence) has
- * its own row: name + state word over its own 4 px indeterminate track while
- * scanning; after the window the row keeps the word (`Found` / `Not found`)
- * with no bar. The global base.css prefers-reduced-motion rule collapses
- * each scanning fill to its resting 40 % picture — the state word carries
- * the meaning. */
-
-.sb-screen-pair__scan {
+.sb-screen-pair__source-list {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  min-inline-size: 0;
-}
-
-.sb-screen-pair__scan-caption {
-  margin: 0;
-  font-size: var(--type-small);
-  font-weight: var(--type-body-small-weight);
-  line-height: var(--type-body-small-line-height);
-  color: var(--color-text-secondary);
-  overflow-wrap: anywhere;
-}
-
-.sb-screen-pair__scan-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
   margin: 0;
   padding: 0;
   list-style: none;
   min-inline-size: 0;
 }
 
-.sb-screen-pair__scan-row {
+.sb-screen-pair__source {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
   min-inline-size: 0;
 }
 
-.sb-screen-pair__scan-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-2);
-  min-inline-size: 0;
+/* 4 px track, the height of the scanned frame's `track-ble` row (responsive.md
+ * §DSN-01 pairing); the height has no token step, so it is the drawn master
+ * constant. */
+.sb-screen-pair__source-track {
+  block-size: 4px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-border-subtle);
+  overflow: hidden;
 }
 
-.sb-screen-pair__scan-name {
-  min-inline-size: 0;
-  font-size: var(--type-small);
-  font-weight: var(--type-body-small-weight);
-  line-height: var(--type-body-small-line-height);
-  color: var(--color-text-primary);
-  overflow-wrap: anywhere;
+/* Indeterminate scanning fill (ISSUE-235/255): a scan has no percentage, so
+ * the 40 % fill slides across the track while the window runs. The animation
+ * is gated on the row's `scanning` state, so an unavailable or idle source
+ * never animates. Transform only (style-guide §11 rule 2) and the duration
+ * from the motion tokens. */
+.sb-screen-pair__source-fill {
+  inline-size: 40%;
+  block-size: 100%;
+  background-color: var(--color-accent-brand);
 }
 
-.sb-screen-pair__scan-state {
-  flex: 0 0 auto;
-  font-size: var(--type-caption);
-  font-weight: 600;
-  line-height: var(--type-body-small-line-height);
-  letter-spacing: 0.01em;
-  color: var(--color-text-secondary);
-}
-
-.sb-screen-pair__scan-row[data-state="found"] .sb-screen-pair__scan-state {
-  color: var(--color-text-primary);
+.sb-screen-pair__source[data-state="scanning"] .sb-screen-pair__source-fill {
+  animation: sb-pair-scan calc(var(--motion-slow) * 5) var(--easing-standard) infinite;
 }
 
 /* ---- the scanning / pairing progress line (DSN-01 · Pair — scanning) ---- */

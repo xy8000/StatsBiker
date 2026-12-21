@@ -22,13 +22,13 @@ import {
 } from "../ipc";
 import {
   PAIR_ACTIONS,
-  PAIR_SCAN_SOURCES,
   PAIR_SCAN_TIMEOUT_MS,
   ScreenPair,
   connectingLabel,
   deviceKindLabel,
   pairingLabel,
-  scanSourceState,
+  sourceRowState,
+  sourceStateLabel,
   tileState,
   tileStatusLabel
 } from "./Pair";
@@ -379,7 +379,7 @@ describe("pair screen capability state and scan", () => {
     expect(screen.querySelectorAll(".sb-screen-pair__device")).toHaveLength(5);
   });
 
-  it("renders the per-source scan block with an own scanning bar per source before the answer", async () => {
+  it("animates the available Scan-sources row while scanning and never the unavailable one (ISSUE-255)", async () => {
     const pending = deferred<ScanResultDto>();
     const { calls, transport } = transportWith((command) =>
       command === "scan_devices" ? pending.promise : undefined
@@ -389,39 +389,30 @@ describe("pair screen capability state and scan", () => {
     await flush();
 
     expect(screen.phase).toBe("scanning");
-    // ISSUE-249: every source (Trainer, Heart rate, Power, Speed and cadence)
-    // carries its own scanning state and its own indeterminate bar.
-    const scan = screen.querySelector<HTMLElement>(".sb-screen-pair__scan");
-    expect(scan?.hasAttribute("hidden")).toBe(false);
-    expect(
-      screen.querySelector(".sb-screen-pair__scan-caption")?.textContent
-    ).toBe(t("screens.pair.scanning"));
-    expect(
-      screen.querySelector(".sb-screen-pair__scan-caption")?.hasAttribute("hidden")
-    ).toBe(false);
-    const scanRows = [...screen.querySelectorAll<HTMLElement>(".sb-screen-pair__scan-row")];
-    expect(scanRows.map((row) => row.getAttribute("data-source"))).toEqual([
-      "trainer",
-      "heartRate",
-      "cyclingPower",
-      "speedCadence"
-    ]);
-    expect(scanRows.map((row) => row.querySelector(".sb-screen-pair__scan-name")?.textContent)).toEqual([
-      t("screens.pair.kind.trainer"),
-      t("screens.pair.kind.heartRate"),
-      t("screens.pair.kind.cyclingPower"),
-      t("screens.pair.kind.speedCadence")
-    ]);
-    for (const row of scanRows) {
-      expect(row.getAttribute("data-state")).toBe("scanning");
-      expect(row.querySelector(".sb-screen-pair__scan-state")?.textContent).toBe(
-        t("screens.pair.scanStatus.scanning")
-      );
-      expect(row.querySelector<HTMLElement>(".sb-screen-pair__progress-track")?.hasAttribute("hidden")).toBe(
-        false
-      );
-      expect(row.querySelector(".sb-screen-pair__progress-fill")).not.toBeNull();
-    }
+    // ISSUE-255: the scanning state lives on the capability (Scan sources)
+    // rows — the BLE source is available and scans; ANT+ is not available on
+    // this platform and never animates. The per-kind scan block is gone.
+    expect(screen.querySelector(".sb-screen-pair__scan")).toBeNull();
+    expect(screen.querySelectorAll("[class*='sb-screen-pair__scan']")).toHaveLength(0);
+    const ble = screen.querySelector<HTMLElement>(
+      '.sb-screen-pair__source[data-capability="ble"]'
+    );
+    const ant = screen.querySelector<HTMLElement>(
+      '.sb-screen-pair__source[data-capability="ant"]'
+    );
+    expect(ble?.getAttribute("data-state")).toBe("scanning");
+    expect(ble?.textContent).toContain(t("screens.pair.capability.ble"));
+    expect(ble?.textContent).toContain(t("screens.pair.capability.scanning"));
+    expect(ble?.querySelector(".sb-screen-pair__source-track")).not.toBeNull();
+    expect(ble?.querySelector(".sb-screen-pair__source-fill")).not.toBeNull();
+    // The only scanning fill in the DOM is the available BLE row.
+    expect(screen.querySelectorAll(".sb-screen-pair__source-fill")).toHaveLength(1);
+    expect(screen.querySelectorAll(".sb-screen-pair__progress-fill")).toHaveLength(1);
+    expect(ant?.getAttribute("data-state")).toBe("unavailable");
+    expect(ant?.textContent).toContain(t("screens.pair.capability.ant"));
+    expect(ant?.textContent).toContain(t("screens.pair.capability.notAvailable"));
+    expect(ant?.querySelector(".sb-screen-pair__source-track")).toBeNull();
+    expect(ant?.querySelector(".sb-screen-pair__source-fill")).toBeNull();
     // The single pairing/connecting progress line stays hidden while scanning.
     expect(screen.querySelector<HTMLElement>(".sb-screen-pair__progress")?.hasAttribute("hidden")).toBe(
       true
@@ -432,7 +423,7 @@ describe("pair screen capability state and scan", () => {
     expect(hint?.textContent).toContain(t("screens.pair.hint.body"));
     expect(primaryButton(screen).textContent).toBe(t("screens.pair.stopScan"));
     expect(primaryButton(screen).disabled).toBe(false);
-    // The capability rows are already there while scanning.
+    // The capability card itself is there while scanning.
     expect(screen.querySelector(".sb-screen-pair__capabilities")?.hasAttribute("hidden")).toBe(
       false
     );
@@ -456,61 +447,54 @@ describe("pair screen capability state and scan", () => {
     expect(screen.querySelector<HTMLElement>(".sb-screen-pair__progress")?.hasAttribute("hidden")).toBe(
       true
     );
-    // The scan block stays as the per-source result: every kind the fixture
-    // carries is Found, its caption and bars are gone.
-    expect(scan?.hasAttribute("hidden")).toBe(false);
-    expect(
-      screen.querySelector(".sb-screen-pair__scan-caption")?.hasAttribute("hidden")
-    ).toBe(true);
-    expect(scanRows.map((row) => row.getAttribute("data-state"))).toEqual([
-      "found",
-      "found",
-      "found",
-      "found"
-    ]);
-    expect(scanRows[1]?.querySelector(".sb-screen-pair__scan-state")?.textContent).toBe(
-      t("screens.pair.scanStatus.found")
-    );
-    expect(scanRows[0]?.querySelector<HTMLElement>(".sb-screen-pair__progress-track")?.hasAttribute("hidden")).toBe(
-      true
-    );
+    // After the window the available row returns to `Available`, its track is
+    // gone; the unavailable row keeps its word and never had a track.
+    expect(ble?.getAttribute("data-state")).toBe("idle");
+    expect(ble?.textContent).toContain(t("screens.pair.capability.available"));
+    expect(ble?.textContent).not.toContain(t("screens.pair.capability.scanning"));
+    expect(ble?.querySelector(".sb-screen-pair__source-track")).toBeNull();
+    expect(screen.querySelectorAll(".sb-screen-pair__source-fill")).toHaveLength(0);
+    expect(ant?.getAttribute("data-state")).toBe("unavailable");
+    expect(ant?.textContent).toContain(t("screens.pair.capability.notAvailable"));
+    expect(ant?.querySelector(".sb-screen-pair__source-track")).toBeNull();
     expect(hint?.hasAttribute("hidden")).toBe(true);
     expect(screen.querySelectorAll(".sb-screen-pair__device")).toHaveLength(5);
     expect(primaryButton(screen).textContent).toBe(t("screens.pair.scanAgain"));
     expect(primaryButton(screen).disabled).toBe(false);
   });
 
-  it("marks a kind not found in the per-source block when the scan answer has none of it", async () => {
-    const { screen } = await mountReady((command) =>
-      command === "scan_devices" ? Promise.resolve({ devices: [] }) : undefined
-    );
-    expect(screen.phase).toBe("nothing");
-    const rows = [...screen.querySelectorAll<HTMLElement>(".sb-screen-pair__scan-row")];
-    expect(rows).toHaveLength(4);
-    expect(rows.map((row) => row.getAttribute("data-state"))).toEqual([
-      "not-found",
-      "not-found",
-      "not-found",
-      "not-found"
-    ]);
-    expect(rows.map((row) => row.querySelector(".sb-screen-pair__scan-state")?.textContent)).toEqual([
-      t("screens.pair.scanStatus.notFound"),
-      t("screens.pair.scanStatus.notFound"),
-      t("screens.pair.scanStatus.notFound"),
-      t("screens.pair.scanStatus.notFound")
-    ]);
-    // The scan block is hidden in the capability-less and failed states.
-    expect(screen.querySelector<HTMLElement>(".sb-screen-pair__scan")?.hasAttribute("hidden")).toBe(
-      false
-    );
+  it("derives the Scan-sources row state and word from availability and the scan phase (ISSUE-255)", () => {
+    expect(sourceRowState(true, true)).toBe("scanning");
+    expect(sourceRowState(true, false)).toBe("idle");
+    expect(sourceRowState(false, true)).toBe("unavailable");
+    expect(sourceRowState(false, false)).toBe("unavailable");
+    expect(sourceStateLabel("scanning")).toBe(t("screens.pair.capability.scanning"));
+    expect(sourceStateLabel("idle")).toBe(t("screens.pair.capability.available"));
+    expect(sourceStateLabel("unavailable")).toBe(t("screens.pair.capability.notAvailable"));
   });
 
-  it("derives the per-source state from the scan answer and the source list", () => {
-    expect(PAIR_SCAN_SOURCES).toEqual(["trainer", "heartRate", "cyclingPower", "speedCadence"]);
-    const devices = scanDto().devices;
-    expect(scanSourceState("trainer", devices, true)).toBe("scanning");
-    expect(scanSourceState("trainer", devices, false)).toBe("found");
-    expect(scanSourceState("speedCadence", [], false)).toBe("not-found");
+  it("animates every available source row when the platform reports it (ANT+ available)", async () => {
+    const pending = deferred<ScanResultDto>();
+    const { transport } = transportWith((command) => {
+      if (command === "capabilities") return Promise.resolve(caps({ ble: true, ant: true }));
+      if (command === "scan_devices") return pending.promise;
+      return undefined;
+    });
+    setTransport(transport);
+    const { screen } = mountScreen();
+    await flush();
+    expect(screen.phase).toBe("scanning");
+    const sources = [...screen.querySelectorAll<HTMLElement>(".sb-screen-pair__source")];
+    expect(sources.map((row) => row.getAttribute("data-capability"))).toEqual(["ble", "ant"]);
+    expect(sources.map((row) => row.getAttribute("data-state"))).toEqual(["scanning", "scanning"]);
+    expect(screen.querySelectorAll(".sb-screen-pair__source-fill")).toHaveLength(2);
+    pending.resolve({ devices: [] });
+    await flush();
+    expect(screen.phase).toBe("nothing");
+    expect(
+      sources.map((row) => row.getAttribute("data-state"))
+    ).toEqual(["idle", "idle"]);
+    expect(screen.querySelectorAll(".sb-screen-pair__source-track")).toHaveLength(0);
   });
 
   it("re-enables Stop scan when the cancel itself fails and still renders the scan answer", async () => {

@@ -59,10 +59,10 @@ test("the pair capabilities-only state passes the six-width gate (UI-33)", async
   });
 });
 
-test("the pair scanning state passes the six-width gate (UI-33, ISSUE-249)", async ({ page }) => {
+test("the pair scanning state passes the six-width gate (UI-33, ISSUE-249/255)", async ({ page }) => {
   await assertRouteAtSixWidths(page, "pair", {
     fixture: "pair-scanning",
-    readySelector: "sb-screen-pair .sb-screen-pair__scan:not([hidden])"
+    readySelector: 'sb-screen-pair .sb-screen-pair__source[data-state="scanning"]'
   });
 });
 
@@ -258,6 +258,13 @@ test("ble: false disables the scan and names the reason", async ({ page }) => {
   await expect(screen.locator('[data-capability="ble"]')).toContainText(
     "Not available on this device"
   );
+  // ISSUE-255: an unavailable source never animates and carries no track.
+  await expect(screen.locator("[class*='sb-screen-pair__scan']")).toHaveCount(0);
+  await expect(screen.locator(".sb-screen-pair__source-fill")).toHaveCount(0);
+  await expect(screen.locator('.sb-screen-pair__source[data-capability="ble"]')).toHaveAttribute(
+    "data-state",
+    "unavailable"
+  );
   const empty = screen.locator(".sb-screen-pair__empty");
   await expect(empty).toBeVisible();
   await expect(empty.locator(".sb-empty-state__title")).toHaveText("Bluetooth not available");
@@ -270,42 +277,30 @@ test("ble: false disables the scan and names the reason", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
-test("the scanning state shows the per-source scanning bars and Stop scan ends the scan", async ({
+test("the scanning state animates the available Scan-sources row and Stop scan ends the scan", async ({
   page
 }) => {
   const errors = watchErrors(page);
   await page.setViewportSize(PHONE);
   await page.goto("/?route=pair&fixture=pair-scanning");
   const screen = page.locator("sb-screen-pair");
-  // ISSUE-249: every scan source (Trainer, Heart rate, Power, Speed and
-  // cadence) carries its own row, state word and indeterminate bar.
-  const scan = screen.locator(".sb-screen-pair__scan");
-  await expect(scan).toBeVisible();
-  await expect(screen.locator(".sb-screen-pair__scan-caption")).toHaveText(
-    "Searching for devices"
-  );
-  const rows = screen.locator(".sb-screen-pair__scan-row");
-  await expect(rows).toHaveCount(4);
-  await expect(rows.locator(".sb-screen-pair__scan-name")).toHaveText([
-    "Trainer",
-    "Heart rate",
-    "Power",
-    "Speed and cadence"
-  ]);
-  await expect(rows.locator(".sb-screen-pair__scan-state")).toHaveText([
-    "Scanning",
-    "Scanning",
-    "Scanning",
-    "Scanning"
-  ]);
-  for (const state of await rows.evaluateAll((elements) =>
-    elements.map((element) => element.getAttribute("data-state"))
-  )) {
-    expect(state).toBe("scanning");
-  }
-  // Each source's fill is a running CSS animation, not a frozen picture
-  // (ISSUE-235), and the single pairing progress line stays hidden.
-  const animations = await rows.locator(".sb-screen-pair__progress-fill").evaluateAll((elements) =>
+  // ISSUE-255: the scanning animation lives on the Scan-sources (capability)
+  // rows — BLE scans, ANT+ is not available and never animates. The
+  // per-discovery-kind block of ISSUE-249 is gone.
+  await expect(screen.locator("[class*='sb-screen-pair__scan']")).toHaveCount(0);
+  const ble = screen.locator('.sb-screen-pair__source[data-capability="ble"]');
+  const ant = screen.locator('.sb-screen-pair__source[data-capability="ant"]');
+  await expect(ble).toHaveAttribute("data-state", "scanning");
+  await expect(ble).toContainText("Scanning");
+  await expect(ant).toHaveAttribute("data-state", "unavailable");
+  await expect(ant).toContainText("Not available on this device");
+  await expect(ant.locator(".sb-screen-pair__source-fill")).toHaveCount(0);
+  // The one scanning fill in the DOM is the available BLE row (the single
+  // pairing progress line stays hidden and carries no visible bar).
+  const fills = screen.locator(".sb-screen-pair__source-fill");
+  await expect(fills).toHaveCount(1);
+  await expect(screen.locator(".sb-screen-pair__progress")).toBeHidden();
+  const animations = await fills.evaluateAll((elements) =>
     elements.map((element) => {
       const style = getComputedStyle(element);
       return {
@@ -315,22 +310,19 @@ test("the scanning state shows the per-source scanning bars and Stop scan ends t
       };
     })
   );
-  expect(animations).toHaveLength(4);
+  expect(animations).toHaveLength(1);
   for (const animation of animations) {
     expect(animation.name).toBe("sb-pair-scan");
     expect(animation.iterations).toBe("infinite");
     expect(animation.running).toBe(true);
   }
-  await expect(screen.locator(".sb-screen-pair__progress")).toBeHidden();
   await expect(screen.locator(".sb-screen-pair__empty")).toBeHidden();
   await expect(screen.locator(".sb-screen-pair__device")).toHaveCount(0);
-  // Reduced motion: the global base.css rule collapses each animation to its
+  // Reduced motion: the global base.css rule collapses the animation to its
   // resting picture — the 40 % fill is still visible at the left edge, so a
-  // static frame still reads "searching" (the caption and state word carry
-  // the meaning).
+  // static frame still reads "searching" (the state word carries the meaning).
   await page.emulateMedia({ reducedMotion: "reduce" });
-  const firstFill = rows.first().locator(".sb-screen-pair__progress-fill");
-  const resting = await firstFill.evaluate((element) => {
+  const resting = await fills.first().evaluate((element) => {
     const style = getComputedStyle(element);
     const track = element.parentElement as HTMLElement | null;
     return {
@@ -353,37 +345,29 @@ test("the scanning state shows the per-source scanning bars and Stop scan ends t
   await expect(primary).toHaveText("Stop scan");
   await primary.click();
   // `stop_scan` cancels the fixture's open scan, which answers empty: the
-  // nothing-found state renders without waiting out the window and the scan
-  // block keeps the per-source verdicts.
+  // nothing-found state renders without waiting out the window and the BLE
+  // row returns to `Available` with its track gone.
   await expect(screen.locator(".sb-screen-pair__empty")).toBeVisible();
   await expect(screen.locator(".sb-screen-pair__empty .sb-empty-state__title")).toHaveText(
     "No devices found"
   );
-  await expect(screen.locator(".sb-screen-pair__scan-caption")).toBeHidden();
-  await expect(rows.locator(".sb-screen-pair__scan-state")).toHaveText([
-    "Not found",
-    "Not found",
-    "Not found",
-    "Not found"
-  ]);
-  await expect(rows.first().locator(".sb-screen-pair__progress-track")).toBeHidden();
+  await expect(ble).toHaveAttribute("data-state", "idle");
+  await expect(ble).toContainText("Available");
+  await expect(ble.locator(".sb-screen-pair__source-track")).toHaveCount(0);
+  await expect(ant).toHaveAttribute("data-state", "unavailable");
+  await expect(ant).toContainText("Not available on this device");
+  await expect(screen.locator(".sb-screen-pair__source-fill")).toHaveCount(0);
   // `Scan again` opens a fresh window: the scanning state renders at once
   // again and the answer still appears only after the window ends.
   await expect(primary).toHaveText("Scan again");
   await primary.click();
-  await expect(scan).toBeVisible();
-  await expect(screen.locator(".sb-screen-pair__scan-caption")).toBeVisible();
-  await expect(rows.locator(".sb-screen-pair__scan-state")).toHaveText([
-    "Scanning",
-    "Scanning",
-    "Scanning",
-    "Scanning"
-  ]);
+  await expect(ble).toHaveAttribute("data-state", "scanning");
+  await expect(ble).toContainText("Scanning");
   await expect(screen.locator(".sb-screen-pair__empty")).toBeHidden();
-  const again = await rows.locator(".sb-screen-pair__progress-fill").evaluateAll((elements) =>
+  const again = await screen.locator(".sb-screen-pair__source-fill").evaluateAll((elements) =>
     elements.map((element) => element.getAnimations().some((entry) => entry.playState === "running"))
   );
-  expect(again).toEqual([true, true, true, true]);
+  expect(again).toEqual([true]);
   await expect(primary).toHaveText("Stop scan");
   await primary.click();
   await expect(screen.locator(".sb-screen-pair__empty .sb-empty-state__title")).toHaveText(
@@ -467,22 +451,21 @@ test("the wide Add-device composition draws the two-column list, the shell foote
   expect(errors).toEqual([]);
 });
 
-test("the wide scanning composition shows per-source bars and Stop scan in the shell footer (ISSUE-249)", async ({
+test("the wide scanning composition shows the Scan-sources animation and Stop scan in the shell footer (ISSUE-255)", async ({
   page
 }) => {
   const errors = watchErrors(page);
   await page.setViewportSize(WIDE);
   await page.goto("/?route=pair&fixture=pair-scanning");
   const screen = page.locator("sb-laptop-shell sb-screen-pair");
-  const rows = screen.locator(".sb-screen-pair__scan-row");
-  await expect(rows).toHaveCount(4);
-  await expect(rows.locator(".sb-screen-pair__scan-state")).toHaveText([
-    "Scanning",
-    "Scanning",
-    "Scanning",
-    "Scanning"
-  ]);
-  const running = await rows.locator(".sb-screen-pair__progress-fill").evaluateAll((elements) =>
+  const ble = screen.locator('.sb-screen-pair__source[data-capability="ble"]');
+  const ant = screen.locator('.sb-screen-pair__source[data-capability="ant"]');
+  await expect(ble).toHaveAttribute("data-state", "scanning");
+  await expect(ble).toContainText("Scanning");
+  await expect(ant).toHaveAttribute("data-state", "unavailable");
+  await expect(ant).toContainText("Not available on this device");
+  await expect(screen.locator(".sb-screen-pair__source-fill")).toHaveCount(1);
+  const running = await ble.locator(".sb-screen-pair__source-fill").evaluateAll((elements) =>
     elements.map((element) => {
       const style = getComputedStyle(element);
       return {
@@ -491,24 +474,18 @@ test("the wide scanning composition shows per-source bars and Stop scan in the s
       };
     })
   );
-  expect(running).toEqual([
-    { name: "sb-pair-scan", running: true },
-    { name: "sb-pair-scan", running: true },
-    { name: "sb-pair-scan", running: true },
-    { name: "sb-pair-scan", running: true }
-  ]);
+  expect(running).toEqual([{ name: "sb-pair-scan", running: true }]);
+  await expect(ant.locator(".sb-screen-pair__source-fill")).toHaveCount(0);
   const footer = page.locator("sb-laptop-shell .sb-laptop-shell__footer");
   const primary = footer.locator(":scope > sb-button-primary");
   await expect(primary).toHaveText("Stop scan");
   await assertLayout(page, "pair scanning at 1440 px");
   await primary.click();
   await expect(primary).toHaveText("Scan again");
-  await expect(rows.locator(".sb-screen-pair__scan-state")).toHaveText([
-    "Not found",
-    "Not found",
-    "Not found",
-    "Not found"
-  ]);
+  await expect(ble).toHaveAttribute("data-state", "idle");
+  await expect(ble).toContainText("Available");
+  await expect(ant).toHaveAttribute("data-state", "unavailable");
+  await expect(screen.locator(".sb-screen-pair__source-fill")).toHaveCount(0);
   await expect(screen.locator(".sb-screen-pair__empty .sb-empty-state__title")).toHaveText(
     "No devices found"
   );

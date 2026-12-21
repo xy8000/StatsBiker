@@ -15,11 +15,12 @@
 //   - mount → `capabilities()` → `scan_devices(12000)` (the capability state
 //     rows of PLT-12 are read first; `ble: false` disables the scan, names the
 //     reason and never calls `scan_devices`);
-//   - `scanning` — the capability rows, the per-source scan block (each of
-//     the four discovery kinds — Trainer, Heart rate, Power, Speed and
-//     cadence — carries its own indeterminate bar, ISSUE-249) and the
-//     `IF A SENSOR IS MISSING` tip card (dsn-01-pair-copy §4); Back /
-//     `Stop scan`;
+//   - `scanning` — the capability rows (`Scan sources`: while the scan window
+//     runs every available source row — BLE, ANT+ … — reads `Scanning` and
+//     carries the 4 px indeterminate bar; an unavailable source stays
+//     `Not available on this device` and never animates — ISSUE-255, operator
+//     decision 2026-12-21) and the `IF A SENSOR IS MISSING` tip card
+//     (dsn-01-pair-copy §4); Back / `Stop scan`;
 //   - `nearby` — one ListTile per `DiscoveredDeviceDto` (name, the kind word
 //     and the trailing state word of the tile: `Pair` for an unpaired
 //     device, `Paired` (inert) for a remembered device that is connected
@@ -134,34 +135,27 @@ const KIND_KEYS: Readonly<Record<string, StringKey>> = {
 };
 
 /**
- * The four discovery kinds a scan looks for, in the fixed order of the
- * per-source scan status block (ISSUE-249): Trainer, Heart rate, Power,
- * Speed and cadence — the same words as `screens.pair.kind` and the nearby
- * tiles.
+ * The state of one `Scan sources` row (ISSUE-255, operator decision
+ * 2026-12-21): `scanning` while the scan window runs on an available source,
+ * `idle` (the `Available` word) otherwise and `unavailable` for a source the
+ * platform does not offer — an unavailable source never animates.
  */
-export const PAIR_SCAN_SOURCES: readonly string[] = [
-  "trainer",
-  "heartRate",
-  "cyclingPower",
-  "speedCadence"
-];
+export type PairSourceState = "scanning" | "idle" | "unavailable";
 
-/** The state of one scan source: its own scanning bar, found or not found. */
-export type ScanSourceState = "scanning" | "found" | "not-found";
+/** The state of one capability (Scan sources) row for the current phase. */
+export function sourceRowState(available: boolean, scanning: boolean): PairSourceState {
+  if (!available) return "unavailable";
+  return scanning ? "scanning" : "idle";
+}
 
-/**
- * The per-source scan state (ISSUE-249, operator decision 2026-12-21): while
- * the scan window is open every source is `scanning` (each with its own
- * indeterminate bar); once the answer is in, a source is `found` when at
- * least one discovered device carries its kind and `not-found` otherwise.
- */
-export function scanSourceState(
-  kind: string,
-  devices: readonly DiscoveredDeviceDto[],
-  scanning: boolean
-): ScanSourceState {
-  if (scanning) return "scanning";
-  return devices.some((device) => device.kind === kind) ? "found" : "not-found";
+/** The value word of one capability (Scan sources) row. */
+export function sourceStateLabel(state: PairSourceState): string {
+  if (state === "scanning") return t("screens.pair.capability.scanning");
+  return t(
+    state === "idle"
+      ? "screens.pair.capability.available"
+      : "screens.pair.capability.notAvailable"
+  );
 }
 
 /** The catalogue label of a discovered kind word; an unknown word prints as-is. */
@@ -217,10 +211,9 @@ export type PairPhase =
   | "unavailable"
   | "paired";
 
-interface ScanSourceRow {
-  readonly kind: string;
+interface SourceRowParts {
   readonly item: HTMLLIElement;
-  readonly state: HTMLSpanElement;
+  readonly row: PrefRow;
   readonly track: HTMLDivElement;
 }
 
@@ -228,12 +221,8 @@ interface PairParts {
   header: ScreenHeaderPhone;
   body: HTMLDivElement;
   capSection: HTMLElement;
-  bleRow: PrefRow;
-  antRow: PrefRow;
-  scan: HTMLDivElement;
-  scanCaption: HTMLParagraphElement;
-  scanList: HTMLUListElement;
-  scanRows: ScanSourceRow[];
+  bleSource: SourceRowParts;
+  antSource: SourceRowParts;
   progress: HTMLDivElement;
   progressLabel: HTMLParagraphElement;
   hint: HTMLElement;
@@ -376,7 +365,6 @@ export class ScreenPair extends SbElement {
     if (this.#wide) this.setHeader?.(t("screens.pair.title"), "");
 
     this.renderCapabilities(parts);
-    this.renderScan(parts);
     this.renderProgress(parts);
     this.renderNearby(parts);
     this.renderConnected(parts);
@@ -593,43 +581,30 @@ export class ScreenPair extends SbElement {
     const caps = this.#capabilities;
     parts.capSection.hidden = caps === null;
     if (caps === null) return;
-    parts.bleRow.applyProps({
-      label: t("screens.pair.capability.ble"),
-      value: caps.ble
-        ? t("screens.pair.capability.available")
-        : t("screens.pair.capability.notAvailable")
-    });
-    parts.antRow.applyProps({
-      label: t("screens.pair.capability.ant"),
-      value: caps.ant
-        ? t("screens.pair.capability.available")
-        : t("screens.pair.capability.notAvailable")
-    });
+    const scanning = this.#phase === "scanning";
+    this.renderSource(parts.bleSource, "screens.pair.capability.ble", caps.ble, scanning);
+    this.renderSource(parts.antSource, "screens.pair.capability.ant", caps.ant, scanning);
   }
 
   /**
-   * The per-source scan block (ISSUE-249): visible while a scan runs and
-   * while its answer is on screen (nearby / nothing) — every source carries
-   * its own state and, while scanning, its own indeterminate bar.
+   * One `Scan sources` row (ISSUE-255): the value word and the 4 px
+   * indeterminate track belong to the capability row itself; only an
+   * available source animates while the scan window runs.
    */
-  private renderScan(parts: PairParts): void {
-    const scanning = this.#phase === "scanning";
-    const visible = scanning || this.#phase === "nearby" || this.#phase === "nothing";
-    parts.scan.hidden = !visible;
-    if (!visible) return;
-    parts.scanCaption.hidden = !scanning;
-    for (const row of parts.scanRows) {
-      const state = scanSourceState(row.kind, this.#devices, scanning);
-      row.item.setAttribute("data-state", state);
-      row.state.textContent = t(
-        state === "scanning"
-          ? "screens.pair.scanStatus.scanning"
-          : state === "found"
-            ? "screens.pair.scanStatus.found"
-            : "screens.pair.scanStatus.notFound"
-      );
-      row.track.hidden = state !== "scanning";
-    }
+  private renderSource(
+    source: SourceRowParts,
+    labelKey: StringKey,
+    available: boolean,
+    scanning: boolean
+  ): void {
+    const state = sourceRowState(available, scanning);
+    source.item.setAttribute("data-state", state);
+    source.row.applyProps({ label: t(labelKey), value: sourceStateLabel(state) });
+    // The 4 px track is attached only while the source is scanning: an
+    // unavailable or idle row carries no track and no fill in the DOM.
+    const scanningNow = state === "scanning";
+    if (scanningNow && source.track.parentElement !== source.item) source.item.append(source.track);
+    if (!scanningNow && source.track.parentElement !== null) source.track.remove();
   }
 
   private renderProgress(parts: PairParts): void {
@@ -851,51 +826,36 @@ export class ScreenPair extends SbElement {
     capSection.className = "sb-screen-pair__capabilities";
     const capLabel = document.createElement("sb-section-label") as SectionLabel;
     capLabel.applyProps({ label: t("screens.pair.sources") });
-    const bleRow = document.createElement("sb-pref-row") as PrefRow;
-    bleRow.classList.add("sb-screen-pair__capability");
-    bleRow.setAttribute("data-capability", "ble");
-    const antRow = document.createElement("sb-pref-row") as PrefRow;
-    antRow.classList.add("sb-screen-pair__capability");
-    antRow.setAttribute("data-capability", "ant");
-    capSection.append(capLabel, bleRow, antRow);
-
-    // The per-source scan block (ISSUE-249): one row per discovery kind with
-    // its own state word and its own indeterminate bar while it scans.
-    const scan = document.createElement("div");
-    scan.className = "sb-screen-pair__scan";
-    scan.hidden = true;
-    const scanLabel = document.createElement("sb-section-label") as SectionLabel;
-    scanLabel.applyProps({ label: t("screens.pair.scanStatus.label") });
-    const scanCaption = document.createElement("p");
-    scanCaption.className = "sb-screen-pair__scan-caption";
-    scanCaption.textContent = t("screens.pair.scanning");
-    const scanList = document.createElement("ul");
-    scanList.className = "sb-screen-pair__scan-list";
-    scanList.setAttribute("aria-label", t("screens.pair.scanStatus.label"));
-    const scanRows: ScanSourceRow[] = PAIR_SCAN_SOURCES.map((kind) => {
+    // The `Scan sources` rows (ISSUE-255): the capability row is wrapped in a
+    // screen-local list item that also carries its 4 px scanning track — the
+    // contract PrefRow owns its own children and is not modified.
+    const sourceList = document.createElement("ul");
+    sourceList.className = "sb-screen-pair__source-list";
+    sourceList.setAttribute("aria-label", t("screens.pair.sources"));
+    const createSource = (capability: "ble" | "ant", labelKey: StringKey): SourceRowParts => {
       const item = document.createElement("li");
-      item.className = "sb-screen-pair__scan-row";
-      item.setAttribute("data-source", kind);
-      item.setAttribute("data-state", "scanning");
-      const head = document.createElement("div");
-      head.className = "sb-screen-pair__scan-head";
-      const name = document.createElement("span");
-      name.className = "sb-screen-pair__scan-name";
-      name.textContent = deviceKindLabel(kind);
-      const state = document.createElement("span");
-      state.className = "sb-screen-pair__scan-state";
-      head.append(name, state);
+      item.className = "sb-screen-pair__source";
+      item.setAttribute("data-capability", capability);
+      item.setAttribute("data-state", "unavailable");
+      const row = document.createElement("sb-pref-row") as PrefRow;
+      row.classList.add("sb-screen-pair__capability");
+      row.applyProps({
+        label: t(labelKey),
+        value: t("screens.pair.capability.notAvailable")
+      });
       const track = document.createElement("div");
-      track.className = "sb-screen-pair__progress-track";
+      track.className = "sb-screen-pair__source-track";
       track.setAttribute("aria-hidden", "true");
       const fill = document.createElement("div");
-      fill.className = "sb-screen-pair__progress-fill";
+      fill.className = "sb-screen-pair__source-fill";
       track.append(fill);
-      item.append(head, track);
-      scanList.append(item);
-      return { kind, item, state, track };
-    });
-    scan.append(scanLabel, scanCaption, scanList);
+      item.append(row);
+      sourceList.append(item);
+      return { item, row, track };
+    };
+    const bleSource = createSource("ble", "screens.pair.capability.ble");
+    const antSource = createSource("ant", "screens.pair.capability.ant");
+    capSection.append(capLabel, sourceList);
 
     const progress = document.createElement("div");
     progress.className = "sb-screen-pair__progress";
@@ -953,7 +913,6 @@ export class ScreenPair extends SbElement {
 
     body.append(
       capSection,
-      scan,
       progress,
       hint,
       nearbySection,
@@ -985,12 +944,8 @@ export class ScreenPair extends SbElement {
       header,
       body,
       capSection,
-      bleRow,
-      antRow,
-      scan,
-      scanCaption,
-      scanList,
-      scanRows,
+      bleSource,
+      antSource,
       progress,
       progressLabel,
       hint,

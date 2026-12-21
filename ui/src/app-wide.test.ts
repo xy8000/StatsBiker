@@ -950,14 +950,16 @@ describe("wide shell composition (UI-18)", () => {
     expect(footerPrimary?.querySelector(".sb-button-primary__label")?.textContent).toBe(
       "Stop scan"
     );
-    // The per-source scan block shows all four kinds scanning.
-    const rows = [...shell.querySelectorAll<HTMLElement>(".sb-screen-pair__scan-row")];
-    expect(rows.map((row) => row.getAttribute("data-state"))).toEqual([
-      "scanning",
-      "scanning",
-      "scanning",
-      "scanning"
+    // ISSUE-255: the available Scan-sources row (BLE) carries the scanning
+    // state; ANT+ is not available and never animates.
+    const sources = [...shell.querySelectorAll<HTMLElement>(".sb-screen-pair__source")];
+    expect(
+      sources.map((row) => [row.getAttribute("data-capability"), row.getAttribute("data-state")])
+    ).toEqual([
+      ["ble", "scanning"],
+      ["ant", "unavailable"]
     ]);
+    expect(shell.querySelectorAll(".sb-screen-pair__source-fill")).toHaveLength(1);
 
     click(footerPrimary ?? null);
     await flush();
@@ -969,10 +971,11 @@ describe("wide shell composition (UI-18)", () => {
       "wide"
     );
     expect(
-      [...shell.querySelectorAll<HTMLElement>(".sb-screen-pair__scan-row")].map((row) =>
+      [...shell.querySelectorAll<HTMLElement>(".sb-screen-pair__source")].map((row) =>
         row.getAttribute("data-state")
       )
-    ).toEqual(["not-found", "not-found", "not-found", "not-found"]);
+    ).toEqual(["idle", "unavailable"]);
+    expect(shell.querySelectorAll(".sb-screen-pair__source-track")).toHaveLength(0);
   });
 
   it("renders the pair route inside the LaptopShell with the back chevron and returns to its origin (UI-32)", async () => {
