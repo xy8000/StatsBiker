@@ -75,9 +75,28 @@ pub fn stop_scan(state: State<'_, AppState>) {
 /// named device, requests control only for a trainer with a Control Point and
 /// answers the rebuilt [`DevicesDto`]. The JS payload is `{ deviceId }` (Tauri
 /// maps it to `device_id`); an unknown id is a non-retryable `ErrorDto`.
+///
+/// `async` behind `spawn_blocking` (ISSUE-247, ISSUE-272): a synchronous
+/// command runs on the Tauri main thread, which freezes the whole window for
+/// the connect. The service still holds the shell lock for the connect (the
+/// Pair surface sends no other command in that phase); the screen's progress
+/// line, spinner and disabled button are pure DOM/CSS and run on the released
+/// main thread. Everything else that takes the shell lock is documented in
+/// `device_pairing_service.rs` as the known follow-up.
 #[tauri::command]
-pub fn pair_device(state: State<'_, AppState>, device_id: String) -> Result<DevicesDto, ErrorDto> {
-    state.0.pair_device(&device_id)
+pub async fn pair_device(
+    state: State<'_, AppState>,
+    device_id: String,
+) -> Result<DevicesDto, ErrorDto> {
+    let shell = state.0.clone();
+    tauri::async_runtime::spawn_blocking(move || shell.pair_device(&device_id))
+        .await
+        .unwrap_or_else(|_| {
+            Err(ErrorDto {
+                message: "the device pairing task did not finish".to_owned(),
+                retryable: true,
+            })
+        })
 }
 
 /// Forget a paired device (BE-49, DEV-11): disconnects it first when it is
