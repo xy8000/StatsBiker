@@ -465,6 +465,14 @@ pub trait TrainerPort {
     /// Drain one reading, waiting at most `wait`. `Ok(None)` means "nothing
     /// arrived", which is a fact the use case turns into a gap decision
     /// (DEV-06) — never an error.
+    ///
+    /// A reading is a level value (watts, bpm, rpm), not an event: an adapter
+    /// that receives notifications faster than the consumer polls answers the
+    /// newest reading per source and lets a newer one supersede an older
+    /// unread one, so no stale backlog delays the value the screen shows
+    /// (ISSUE-250). Consecutive polls answer the sources in turn, one source
+    /// each, and a newer reading of a different metric of the same device (a
+    /// speed and cadence frame) is a source of its own.
     fn poll_sample(&mut self, wait: Duration) -> Result<Option<SampleTick>, PortError>;
 
     /// Disconnect without ending the ride; a ride survives with no device.

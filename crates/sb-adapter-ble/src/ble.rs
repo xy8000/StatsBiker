@@ -19,7 +19,6 @@
 //! `poll_sample` multiplexes every link's notifications under
 //! `SourceId(device, metric)`.
 
-use std::collections::VecDeque;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -116,10 +115,17 @@ struct Link {
 struct Worker {
     radio: Box<dyn Radio>,
     links: Vec<Link>,
-    /// Ticks decoded from one notification that produced more than one
-    /// reading (a CSC frame carries cadence and speed); drained before the
-    /// next notification is awaited.
-    pending: VecDeque<SampleTick>,
+    /// The newest unread reading per source (ISSUE-250).
+    ///
+    /// A reading is a level value (watts, bpm, rpm), not an event: a newer
+    /// notification of the same [`SourceId`] replaces one not polled yet, so
+    /// the queue holds at most one tick per source and never grows while a
+    /// device notifies faster than the consumer polls. A CSC frame's second
+    /// reading carries a different metric, hence a different `SourceId`, and
+    /// keeps its own entry. The order is the order in which the sources first
+    /// arrived, so the source that has waited longest is answered first and
+    /// no source starves when several notify at different rates.
+    latest: Vec<SampleTick>,
 }
 
 impl Worker {
@@ -127,7 +133,75 @@ impl Worker {
         Self {
             radio,
             links: Vec::new(),
-            pending: VecDeque::new(),
+            latest: Vec::new(),
+        }
+    }
+
+    /// Queue one decoded reading: the newest reading of a source wins
+    /// (ISSUE-250).
+    fn offer(&mut self, tick: SampleTick) {
+        match self
+            .latest
+            .iter_mut()
+            .find(|queued| queued.source == tick.source)
+        {
+            Some(queued) => *queued = tick,
+            None => self.latest.push(tick),
+        }
+    }
+
+    /// The next queued reading: the source that has waited longest.
+    fn take(&mut self) -> Option<SampleTick> {
+        if self.latest.is_empty() {
+            None
+        } else {
+            Some(self.latest.remove(0))
+        }
+    }
+
+    /// Apply one radio event. A notification of a linked device is decoded
+    /// and offered; a link that went away releases its link, moves the port
+    /// to `Lost` and is the error of this poll (DEV-07). Anything else (an
+    /// indication the product does not read, a notification of a replaced
+    /// link) is ignored.
+    async fn ingest(
+        &mut self,
+        event: RadioEvent,
+        state: &Arc<Mutex<DeviceState>>,
+    ) -> Option<PortError> {
+        match event {
+            RadioEvent::Disconnected { device } => {
+                let id = DeviceId::new(device.clone());
+                if let Some(index) = self.links.iter().position(|link| link.id == id) {
+                    self.links.remove(index);
+                }
+                let _ = self.radio.disconnect(&device).await;
+                set_state(state, DeviceState::Lost);
+                Some(PortError::Disconnected(format!(
+                    "{device} notification stream ended"
+                )))
+            }
+            RadioEvent::Notification {
+                device,
+                characteristic,
+                value,
+            } => {
+                let id = DeviceId::new(device);
+                let Some(index) = self.links.iter().position(|link| link.id == id) else {
+                    return None; // a link that was replaced or disconnected
+                };
+                let mut ticks = Vec::new();
+                decode_link_notification(
+                    &mut self.links[index],
+                    &characteristic,
+                    &value,
+                    &mut ticks,
+                );
+                for tick in ticks {
+                    self.offer(tick);
+                }
+                None
+            }
         }
     }
 
@@ -435,7 +509,7 @@ async fn handle(command: Command, worker: &mut Worker, state: &Arc<Mutex<DeviceS
             for link in worker.links.drain(..) {
                 let _ = worker.radio.disconnect(link.id.as_str()).await;
             }
-            worker.pending.clear();
+            worker.latest.clear();
             set_state(state, DeviceState::Closed);
             Reply::Unit
         }
@@ -679,12 +753,20 @@ async fn read_sensor_value(
 /// Wait at most `wait` for the next reading from any linked device. `Ok(None)`
 /// means nothing arrived on the wire, which the use case turns into a gap
 /// decision (DEV-06) — never an error.
+///
+/// Every event the radio has already queued is taken first, and a newer
+/// reading of a source replaces an older unread one ([`Worker::offer`]): the
+/// poll answers the newest reading per source and leaves no backlog behind,
+/// however fast the device notifies (ISSUE-250).
 async fn poll(
     worker: &mut Worker,
     wait: Duration,
     state: &Arc<Mutex<DeviceState>>,
 ) -> Result<Option<SampleTick>, PortError> {
-    if let Some(tick) = worker.pending.pop_front() {
+    if let Some(error) = drain_queued(worker, state).await {
+        return Err(error);
+    }
+    if let Some(tick) = worker.take() {
         return Ok(Some(tick));
     }
     if worker.links.is_empty() {
@@ -703,49 +785,34 @@ async fn poll(
             // an error (DEV-06 decides what a gap means).
             Err(_) => return Ok(None),
         };
-        match event {
-            RadioEvent::Disconnected { device } => {
-                // A dropped link is a lost device (DEV-07 radio half): its
-                // link is released, the port moves to `Lost`, and the next
-                // connect can bring it back.
-                let id = DeviceId::new(device.clone());
-                if let Some(index) = worker.links.iter().position(|link| link.id == id) {
-                    worker.links.remove(index);
-                }
-                let _ = worker.radio.disconnect(&device).await;
-                set_state(state, DeviceState::Lost);
-                return Err(PortError::Disconnected(format!(
-                    "{device} notification stream ended"
-                )));
-            }
-            RadioEvent::Notification {
-                device,
-                characteristic,
-                value,
-            } => {
-                let id = DeviceId::new(device);
-                let Some(index) = worker.links.iter().position(|link| link.id == id) else {
-                    continue; // a link that was replaced or disconnected
-                };
-                let mut ticks = Vec::new();
-                decode_link_notification(
-                    &mut worker.links[index],
-                    &characteristic,
-                    &value,
-                    &mut ticks,
-                );
-                if ticks.is_empty() {
-                    // An indication the product does not read (for example a
-                    // control-point acknowledgement).
-                    continue;
-                }
-                worker.pending.extend(ticks);
-                if let Some(tick) = worker.pending.pop_front() {
-                    return Ok(Some(tick));
-                }
-            }
+        if let Some(error) = worker.ingest(event, state).await {
+            return Err(error);
+        }
+        // Whatever else arrived in the same instant: the newest reading per
+        // source wins before the poll answers.
+        if let Some(error) = drain_queued(worker, state).await {
+            return Err(error);
+        }
+        if let Some(tick) = worker.take() {
+            return Ok(Some(tick));
         }
     }
+}
+
+/// Take every event the radio has queued since the last poll and feed it to
+/// the worker. `Some(error)` is a link that dropped inside the batch (DEV-07);
+/// the batch ends there, as it does for a link loss awaited on its own.
+async fn drain_queued(worker: &mut Worker, state: &Arc<Mutex<DeviceState>>) -> Option<PortError> {
+    let events = match worker.radio.queued_events().await {
+        Ok(events) => events,
+        Err(error) => return Some(error),
+    };
+    for event in events {
+        if let Some(error) = worker.ingest(event, state).await {
+            return Some(error);
+        }
+    }
+    None
 }
 
 /// Decode one notification of `link` into the ticks it carries. The source is

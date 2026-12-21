@@ -80,7 +80,7 @@ The same table applies to `sb-ports` except that a port may take `&mut self` and
 * **A port is a trait plus the domain types it speaks.** `TrainerPort::set_target(&mut self, target: Watt) -> Result<Ack, PortError>` — no `btleplug::Characteristic`, no `String` path, no `serde_json::Value` in a signature.
 * **Every port method is synchronous** (ADR-0005). An adapter that needs an executor owns one privately (see `sb-adapter-ble`: one worker thread + one current-thread runtime). The consequence is that the domain and the use cases need no runtime at all, and their tests need no `#[tokio::test]`.
 * **One error type crosses the boundary:** `PortError`, with `is_permanent()` as the retry decision (ERG-01). An adapter's native error is mapped at the edge and never surfaces.
-* **Streaming is pull, not callback:** `poll_sample(wait) -> Result<Option<SampleTick>, PortError>`, where `Ok(None)` means "nothing arrived" and the gap decision belongs to DEV-06, not to the adapter.
+* **Streaming is pull, not callback:** `poll_sample(wait) -> Result<Option<SampleTick>, PortError>`, where `Ok(None)` means "nothing arrived" and the gap decision belongs to DEV-06, not to the adapter. A reading is a level value (watts, bpm, rpm), not an event: an adapter that receives notifications faster than the consumer polls answers the newest reading per source and lets a newer one supersede an unread older one, so no stale backlog delays the live value (ISSUE-250); consecutive polls answer the sources in turn.
 * **`sb-ipc` is not a port.** It is the UI's serialised view and it may depend on `sb-app`; a port may not depend on it.
 
 ### 2.3 Transaction and unit-of-work boundaries
