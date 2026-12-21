@@ -27,6 +27,10 @@ export const strings = {
   },
   common: {
     notAvailable: "N.A.",
+    // The one LIVE-06 stale word (DSN-02 `POWER · STALE 18 s`): the ride
+    // readout and the Devices live values both print this word beside the
+    // warning dot, never a second synonym.
+    stale: "STALE",
     back: "Back",
     cancel: "Cancel",
     continue: "Continue",
@@ -618,8 +622,8 @@ export const strings = {
         resistance: "RESISTANCE"
       },
       // The LIVE-06 stale marker of a source: label · STALE <age>
-      // (DSN-02 `POWER · STALE 18 s`).
-      stale: "STALE",
+      // (DSN-02 `POWER · STALE 18 s`); the word is the shared
+      // `common.stale`, used by the Devices live values too.
       unit: {
         power: "W",
         heartRate: "bpm",
@@ -1275,9 +1279,42 @@ export const strings = {
       columns: {
         category: "Category",
         device: "Device",
+        live: "Live",
         connection: "Connection",
         signal: "Signal",
         priority: "Priority"
+      },
+      // The per-device live values (ISSUE-238): the table `Live` column and
+      // the detail panel's `LIVE` block. `—` is the one absent sign on L08
+      // (no `N.A.` on this surface); stale prints the shared `common.stale`
+      // word beside the warning dot.
+      live: {
+        absent: "—",
+        separator: " · "
+      },
+      // The value-type strip (`Value types`, ISSUE-238): five tiles in the
+      // DTO's fixed order power, cadence, heart rate, speed, target.
+      values: {
+        label: "Value types",
+        type: {
+          power: "Power",
+          cadence: "Cadence",
+          heartRate: "Heart rate",
+          speed: "Speed",
+          target: "Target"
+        },
+        unit: {
+          power: "W",
+          cadence: "rpm",
+          heartRate: "bpm",
+          speed: "km/h",
+          targetErg: "W",
+          targetSim: "%"
+        },
+        mode: {
+          erg: "ERG",
+          sim: "SIM"
+        }
       },
       // The DEV-04 role words the device row's second line and the Change
       // role sheet render; `control` reads `Control` on this surface (the
@@ -1325,6 +1362,7 @@ export const strings = {
       // The `DSN-01 · Devices — roles and states` detail panel.
       panel: {
         label: "Device details",
+        live: "Live",
         characteristics: "FTMS characteristics",
         characteristic: {
           feature: "Feature · 0x2ACC",

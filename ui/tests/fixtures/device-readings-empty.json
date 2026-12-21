@@ -1,0 +1,51 @@
+{
+  "devices": [],
+  "values": [
+    {
+      "valueType": "power",
+      "value": null,
+      "deviceId": null,
+      "deviceName": null,
+      "ageMs": null,
+      "stale": false,
+      "mode": null
+    },
+    {
+      "valueType": "cadence",
+      "value": null,
+      "deviceId": null,
+      "deviceName": null,
+      "ageMs": null,
+      "stale": false,
+      "mode": null
+    },
+    {
+      "valueType": "heartRate",
+      "value": null,
+      "deviceId": null,
+      "deviceName": null,
+      "ageMs": null,
+      "stale": false,
+      "mode": null
+    },
+    {
+      "valueType": "speed",
+      "value": null,
+      "deviceId": null,
+      "deviceName": null,
+      "ageMs": null,
+      "stale": false,
+      "mode": null
+    },
+    {
+      "valueType": "target",
+      "value": null,
+      "deviceId": null,
+      "deviceName": null,
+      "ageMs": null,
+      "stale": false,
+      "mode": null
+    }
+  ],
+  "ergRegulatesOn": null
+}

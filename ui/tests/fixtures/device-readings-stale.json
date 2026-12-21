@@ -1,0 +1,94 @@
+{
+  "devices": [
+    {
+      "deviceId": "ble:aa:bb:cc:dd:ee:ff",
+      "state": "ready",
+      "readings": [
+        {
+          "metric": "power",
+          "value": 205,
+          "ageMs": 18000,
+          "stale": true
+        },
+        {
+          "metric": "cadence",
+          "value": 88,
+          "ageMs": 18000,
+          "stale": true
+        }
+      ]
+    },
+    {
+      "deviceId": "ble:11:22:33:44:55:66",
+      "state": "ready",
+      "readings": [
+        {
+          "metric": "power",
+          "value": 218,
+          "ageMs": 18000,
+          "stale": true
+        }
+      ]
+    },
+    {
+      "deviceId": "ble:44:55:66:77:88:99",
+      "state": "ready",
+      "readings": [
+        {
+          "metric": "heartRate",
+          "value": null,
+          "ageMs": null,
+          "stale": false
+        }
+      ]
+    }
+  ],
+  "values": [
+    {
+      "valueType": "power",
+      "value": 218,
+      "deviceId": "ble:11:22:33:44:55:66",
+      "deviceName": "Assioma Duo",
+      "ageMs": 18000,
+      "stale": true,
+      "mode": null
+    },
+    {
+      "valueType": "cadence",
+      "value": 88,
+      "deviceId": "ble:aa:bb:cc:dd:ee:ff",
+      "deviceName": "Wahoo Kickr",
+      "ageMs": 18000,
+      "stale": true,
+      "mode": null
+    },
+    {
+      "valueType": "heartRate",
+      "value": null,
+      "deviceId": "ble:44:55:66:77:88:99",
+      "deviceName": "HRM-Pro Plus:123456",
+      "ageMs": null,
+      "stale": false,
+      "mode": null
+    },
+    {
+      "valueType": "speed",
+      "value": null,
+      "deviceId": null,
+      "deviceName": null,
+      "ageMs": null,
+      "stale": false,
+      "mode": null
+    },
+    {
+      "valueType": "target",
+      "value": null,
+      "deviceId": null,
+      "deviceName": null,
+      "ageMs": null,
+      "stale": false,
+      "mode": null
+    }
+  ],
+  "ergRegulatesOn": "ble:aa:bb:cc:dd:ee:ff:power"
+}

@@ -2607,6 +2607,45 @@ a later call: 163 nodes incl. frame, 0 geometry / 0 ink diffs, frame `1440 × 90
 `flex = null`, 4 direct children, 9 instance roots; L08 carries its 7 interactions; no export files
 written to `docs/penpot/exports`.
 
+### `L08 Devices` — Live column + Value-types strip (ISSUE-238), measured in Chromium — 2026-12-21
+
+Card `t_ac1976e8` (UI/UX follow-up to the #238 review). Penpot is off (2026-12-20), so this section
+is a **code measurement** of the built screen in Chromium (Playwright harness, `?route=devices`),
+not a Penpot read-back; the 2026-12-15 section above stays as the frozen-frame record and is not
+rewritten. **Three drawn-doc deviations, as decided in the #238 review (E7):**
+
+- **A sixth table column `Live`** between `Device` and `Connection`: the values a device currently
+  supplies (`205 W · 88 rpm`, `218 W`, `142 bpm`), `—` for a stale metric at its place and one `—`
+  for a device that is not connected. Fixed **152 px**; `Signal` 220 and `Priority` 72 stay fixed;
+  `Category` / `Device` are `fill` capped at **216 / 252**, `Connection` takes the remainder.
+- **`Value types` strip** between the regulation sentence and the table/panel layout: a
+  `sb-section-label` and a 5-column grid (`repeat(5, minmax(0, 1fr))`, gap 16 px) of tiles in the
+  L04 stat-card recipe (`bg-surface`, 1 px `border-surface`, 8 px radius, 16 px inset, 128 px
+  min-height, value `type.metric.medium` 32/600). The 128 px floor holds all four rows (label /
+  figure / source / optional secondary or stale marker), so a value turning stale never grows the
+  tile. Target sits last.
+- **`LIVE` block** in the detail panel directly under the panel head (one row per metric, label left
+  / value right), only for a connected device (`ready` / `degraded`) with at least one metric.
+
+**Measured column widths (header cells, Chromium, 2026-12-21).** The review's derived sketch printed
+`216 / 252 / 240` at 1152; flexbox's iterative cap rule freezes `Category` at 216 and then splits
+the remaining 492 px equally between `Device` and `Connection` (246 / 246, under the 252 cap) — the
+measured values are the ones the tests and CSS pin:
+
+| window | table | Category | Device | Live | Connection | Signal | Priority |
+|---|---|---|---|---|---|---|---|
+| 1200 | 1088 | 215 | 215 | 152 | 215 | 220 | 72 |
+| 1280 / 1440 / 1920 | 1152 | 216 | 246 | 152 | 246 | 220 | 72 |
+| 1440, panel open | 808 | 121 | 121 | 152 | 121 | 220 | 72 |
+
+Strip tiles: 218 × 130 px at 1440 (`default` set and `devices-stale`, identical when a value turns
+stale), 218 × 128 px (`devices-fault`); strip block 158 / 158 / 156 px high. Table rows stay 56 px
+at every width with the panel closed; with the panel open at 1440 the device name wraps and the
+selected row measures 58 px (no clipping).
+`assertLayout` (no horizontal overflow, 0 clipped text, no control under 44 px) passes at
+1200 / 1280 / 1440 / 1920 and at the forced-wide 1024, on `default`, `devices-stale`,
+`devices-fault` and `devices-empty`.
+
 ### `L09 Notice rail` — frame-level constraints + a transparent plot box and cell wrappers, 1280 and 1024 measured — 2026-12-15
 
 Card `t_030413ae`. File `V01.1`, page `Page 1`; root `L09 Notice rail` at `438, 21936`,

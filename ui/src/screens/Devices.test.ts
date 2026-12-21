@@ -11,30 +11,42 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import devicesEmptyFixture from "../../tests/fixtures/devices-empty.json";
 import devicesStateFixture from "../../tests/fixtures/devices-state.json";
+import deviceReadingsFixture from "../../tests/fixtures/device-readings.json";
 import { t } from "../copy/strings";
 import { createFixtureTransport } from "../fixtures/transport";
-import { setTransport, type DeviceLineDto, type DeviceRowDto, type DevicesDto, type SensorFactsDto, type Transport } from "../ipc";
+import { setTransport, type DeviceLineDto, type DeviceRowDto, type DeviceReadingsDto, type DevicesDto, type SensorFactsDto, type Transport } from "../ipc";
 import {
   CHARACTERISTICS,
   DEVICES_ACTIONS,
+  DEVICES_POLL_MS,
   ScreenDevices,
+  VALUE_TYPES,
   characteristicVerdicts,
+  deviceIsLive,
   deviceMetaText,
   deviceMetrics,
   devicePanelMetaText,
+  ergRegulatesOnDeviceId,
   isReadOnly,
+  liveCellState,
+  liveValueText,
   priorityCellText,
   priorityOrderText,
   recordingText,
   regulationText,
   roleLabel,
   roleOptions,
+  secondaryPowerText,
   sensorBatteryText,
   sensorFacts,
   sensorLocationText,
   sensorMeasurementText,
   signalBarsLit,
-  signalWordLabel
+  signalWordLabel,
+  staleMarkerText,
+  targetSourceText,
+  targetUnitText,
+  valueTileState
 } from "./Devices";
 import * as Devices from "./Devices";
 import { DEVICES_CHANGED_ACTION } from "./Pair";
@@ -158,6 +170,7 @@ interface World {
   readonly reject: Record<string, string>;
   readonly deferred: Record<string, Deferred<unknown>>;
   state: DevicesDto;
+  readings: DeviceReadingsDto;
   readonly transport: Transport;
 }
 
@@ -169,6 +182,7 @@ function deviceWorld(initial: DevicesDto): World {
     reject: {},
     deferred: {},
     state,
+    readings: structuredClone(deviceReadingsFixture) as unknown as DeviceReadingsDto,
     transport: (command, args) => {
       world.calls.push({ command, args });
       const held = world.deferred[command];
@@ -182,6 +196,7 @@ function deviceWorld(initial: DevicesDto): World {
         return Promise.reject({ message: refusal, retryable: false });
       }
       if (command === "devices_state") return Promise.resolve(structuredClone(world.state));
+      if (command === "device_readings") return Promise.resolve(structuredClone(world.readings));
       if (command === "set_device_role") {
         const deviceId = String(args?.deviceId ?? "");
         const role = String(args?.role ?? "");
@@ -573,7 +588,7 @@ describe("Devices module lifecycle and truthful state (UI-34, ISSUE-234)", () =>
 });
 
 describe("Devices wide table and regulation line (UI-34)", () => {
-  it("renders the wide L08 table from devices_state: five columns, three rows, tones, bars, priority", async () => {
+  it("renders the wide L08 table from devices_state: six columns, three rows, tones, bars, priority", async () => {
     const world = deviceWorld(devicesDto());
     const mounted = await mountScreen({ world });
     const screen = mounted.screen;
@@ -593,6 +608,7 @@ describe("Devices wide table and regulation line (UI-34)", () => {
     expect(headers).toEqual([
       "category:Category",
       "device:Device",
+      "live:Live",
       "connection:Connection",
       "signal:Signal",
       "priority:Priority"
@@ -1777,5 +1793,434 @@ describe("Devices empty, error and stale states (UI-34)", () => {
       metric: "power",
       order: ["ble:aa:bb:cc:dd:ee:ff"]
     });
+  });
+});
+
+/** The default live-readings answer as a mutable clone (ISSUE-238). */
+function readingsDto(): DeviceReadingsDto {
+  return structuredClone(deviceReadingsFixture) as unknown as DeviceReadingsDto;
+}
+
+describe("Devices live-value helpers (ISSUE-238)", () => {
+  it("formats live values with units, the absent sign and the target unit by mode", () => {
+    expect(liveValueText("power", 205)).toBe("205 W");
+    expect(liveValueText("cadence", 88)).toBe("88 rpm");
+    expect(liveValueText("heartRate", 142)).toBe("142 bpm");
+    expect(liveValueText("speed", 22)).toBe("22 km/h");
+    expect(liveValueText("power", null)).toBe("—");
+    expect(liveValueText("unknown", 5)).toBe("5");
+    expect(targetUnitText("erg")).toBe("W");
+    expect(targetUnitText("sim")).toBe("%");
+    expect(targetUnitText(null)).toBe("");
+    expect(staleMarkerText(18000)).toBe("STALE 18 s");
+    expect(staleMarkerText(null)).toBe("STALE 0 s");
+    expect(deviceIsLive("ready")).toBe(true);
+    expect(deviceIsLive("degraded")).toBe(true);
+    expect(deviceIsLive("lost")).toBe(false);
+    expect(deviceIsLive("idle")).toBe(false);
+  });
+
+  it("derives the cell and tile states and the secondary power line", () => {
+    const dto = readingsDto();
+    expect(liveCellState(dto, "ble:aa:bb:cc:dd:ee:ff", "ready")).toBe("ok");
+    expect(liveCellState(dto, "ble:44:55:66:77:88:99", "ready")).toBe("stale");
+    expect(liveCellState(dto, "ble:33:44:55:66:77:88", "ready")).toBe("absent");
+    expect(liveCellState(dto, "ble:aa:bb:cc:dd:ee:ff", "lost")).toBe("offline");
+    expect(liveCellState(null, "ble:aa:bb:cc:dd:ee:ff", "ready")).toBe("absent");
+    expect(valueTileState(dto.values[0] ?? null)).toBe("live");
+    expect(valueTileState(dto.values[2] ?? null)).toBe("stale");
+    expect(valueTileState(dto.values[3] ?? null)).toBe("absent");
+    expect(valueTileState(null)).toBe("absent");
+    expect(ergRegulatesOnDeviceId(dto)).toBe("ble:aa:bb:cc:dd:ee:ff");
+    expect(ergRegulatesOnDeviceId(null)).toBeNull();
+    expect(ergRegulatesOnDeviceId({ ...dto, ergRegulatesOn: "ble:aa:bb:cc:dd:ee:ff:cadence" })).toBeNull();
+    expect(ergRegulatesOnDeviceId({ ...dto, ergRegulatesOn: ":power" })).toBeNull();
+
+    const devices = devicesDto();
+    expect(secondaryPowerText(dto, devices.devices)).toBe("Wahoo Kickr · 205 W");
+    // Without a second source (the resolved power is the control device) the
+    // secondary line disappears; so does it without fresh power.
+    const same = readingsDto();
+    same.ergRegulatesOn = "ble:11:22:33:44:55:66:power";
+    expect(secondaryPowerText(same, devices.devices)).toBe("");
+    const staleControl = readingsDto();
+    staleControl.devices[0]!.readings[0]!.stale = true;
+    expect(secondaryPowerText(staleControl, devices.devices)).toBe("");
+    const noControlName = readingsDto();
+    noControlName.ergRegulatesOn = "ble:ff:ff:ff:ff:ff:ff:power";
+    expect(secondaryPowerText(noControlName, devices.devices)).toBe("");
+
+    expect(targetSourceText(dto.values[4] ?? null)).toBe("Wahoo Kickr · ERG");
+    expect(targetSourceText(null)).toBe("—");
+    const sim = readingsDto();
+    sim.values[4]!.mode = "sim";
+    expect(targetSourceText(sim.values[4] ?? null)).toBe("Wahoo Kickr · SIM");
+    const modeLess = readingsDto();
+    modeLess.values[4]!.mode = null;
+    expect(targetSourceText(modeLess.values[4] ?? null)).toBe("—");
+  });
+});
+
+describe("Devices live values and value types (ISSUE-238)", () => {
+  it("shows the five value-type tiles in fixed order with values, sources and the secondary power line", async () => {
+    const world = deviceWorld(devicesDto());
+    const mounted = await mountScreen({ world });
+    const screen = mounted.screen;
+    const strip = screen.querySelector<HTMLElement>(".sb-screen-devices__values");
+    expect(strip?.hidden).toBe(false);
+    expect(strip?.querySelector("sb-section-label")?.textContent).toBe("Value types");
+    const tiles = [...(strip?.querySelectorAll<HTMLElement>(".sb-screen-devices__value-cell") ?? [])];
+    expect(tiles.map((tile) => tile.getAttribute("data-value-type"))).toEqual([...VALUE_TYPES]);
+    expect(
+      tiles.map((tile) => tile.querySelector(".sb-screen-devices__value-label")?.textContent)
+    ).toEqual(["Power", "Cadence", "Heart rate", "Speed", "Target"]);
+    expect(tiles.map((tile) => tile.getAttribute("data-state"))).toEqual([
+      "live",
+      "live",
+      "stale",
+      "absent",
+      "live"
+    ]);
+
+    const power = tiles[0] as HTMLElement;
+    expect(power.querySelector(".sb-screen-devices__value-number")?.textContent).toBe("218");
+    expect(power.querySelector(".sb-screen-devices__value-unit")?.textContent).toBe("W");
+    expect(power.querySelector(".sb-screen-devices__value-source")?.textContent).toBe("Assioma Duo");
+    expect(power.querySelector(".sb-screen-devices__value-secondary")?.textContent).toBe(
+      "Wahoo Kickr · 205 W"
+    );
+
+    const cadence = tiles[1] as HTMLElement;
+    expect(cadence.querySelector(".sb-screen-devices__value-number")?.textContent).toBe("88");
+    expect(cadence.querySelector(".sb-screen-devices__value-unit")?.textContent).toBe("rpm");
+    expect(cadence.querySelector(".sb-screen-devices__value-source")?.textContent).toBe(
+      "Wahoo Kickr"
+    );
+    expect(cadence.querySelector(".sb-screen-devices__value-secondary")).toBeNull();
+
+    const speed = tiles[3] as HTMLElement;
+    expect(speed.querySelector(".sb-screen-devices__value-number")?.textContent).toBe("—");
+    expect(speed.querySelector(".sb-screen-devices__value-unit")).toBeNull();
+    expect(speed.querySelector(".sb-screen-devices__value-source")?.textContent).toBe("—");
+    expect(speed.querySelector(".sb-screen-devices__stale")).toBeNull();
+
+    const target = tiles[4] as HTMLElement;
+    expect(target.querySelector(".sb-screen-devices__value-number")?.textContent).toBe("148");
+    expect(target.querySelector(".sb-screen-devices__value-unit")?.textContent).toBe("W");
+    expect(target.querySelector(".sb-screen-devices__value-source")?.textContent).toBe(
+      "Wahoo Kickr · ERG"
+    );
+    expect(target.querySelector(".sb-screen-devices__value-secondary")).toBeNull();
+    expect(screen.querySelector(".sb-screen-devices__error")?.hasAttribute("hidden")).toBe(true);
+  });
+
+  it("drops the secondary power line when the control device is the resolved power source", async () => {
+    const world = deviceWorld(devicesDto());
+    world.readings.ergRegulatesOn = "ble:11:22:33:44:55:66:power";
+    const mounted = await mountScreen({ world });
+    const power = mounted.screen.querySelector<HTMLElement>(
+      '.sb-screen-devices__value-cell[data-value-type="power"]'
+    );
+    expect(power?.querySelector(".sb-screen-devices__value-secondary")).toBeNull();
+    expect(power?.querySelector(".sb-screen-devices__value-source")?.textContent).toBe("Assioma Duo");
+  });
+
+  it("shows a stale value as — with the point + STALE word and no frozen number", async () => {
+    const world = deviceWorld(devicesDto());
+    const mounted = await mountScreen({ world });
+    const screen = mounted.screen;
+    const hrTile = screen.querySelector<HTMLElement>(
+      '.sb-screen-devices__value-cell[data-value-type="heartRate"]'
+    );
+    expect(hrTile?.getAttribute("data-state")).toBe("stale");
+    expect(hrTile?.querySelector(".sb-screen-devices__value-number")?.textContent).toBe("—");
+    expect(hrTile?.querySelector(".sb-screen-devices__value-unit")).toBeNull();
+    expect(hrTile?.querySelector(".sb-screen-devices__value-source")?.textContent).toBe(
+      "HRM-Pro Plus:123456"
+    );
+    expect(hrTile?.querySelector(".sb-screen-devices__stale-dot")).not.toBeNull();
+    expect(hrTile?.querySelector(".sb-screen-devices__stale-word")?.textContent).toBe("STALE 18 s");
+    expect(hrTile?.textContent).not.toContain("142");
+    // No green for nothing: the strip carries no success tone at all.
+    expect(screen.querySelector('.sb-screen-devices__values [data-tone="success"]')).toBeNull();
+
+    // The table's Live cell of the same strap is a single `—`, flagged stale.
+    const strap = screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")[2] as HTMLElement;
+    const cell = strap.querySelector<HTMLElement>('[data-column="live"]');
+    expect(cell?.getAttribute("data-live")).toBe("stale");
+    expect(cell?.textContent).toBe("—");
+    expect(cell?.querySelector(".sb-screen-devices__live-value")?.getAttribute("data-stale")).toBe(
+      "true"
+    );
+    expect(cell?.querySelector(".sb-screen-devices__live-value")?.getAttribute("data-metric")).toBe(
+      "heartRate"
+    );
+
+    // The panel of the strap: the LIVE block reads `Heart rate`, `—` + STALE.
+    click(strap);
+    await flush();
+    const live = screen.querySelector<HTMLElement>(".sb-screen-devices__live");
+    expect(live?.querySelector("sb-section-label")?.textContent).toBe("Live");
+    const liveRow = live?.querySelector<HTMLElement>('.sb-screen-devices__live-row[data-metric="heartRate"]');
+    expect(liveRow?.querySelector(".sb-screen-devices__live-label")?.textContent).toBe("Heart rate");
+    expect(liveRow?.querySelector(".sb-screen-devices__live-reading")?.textContent).toBe("—");
+    expect(liveRow?.querySelector(".sb-screen-devices__stale-word")?.textContent).toBe("STALE 18 s");
+    expect(live?.textContent).not.toContain("142");
+  });
+
+  it("keeps absent and offline devices honest: — without a word, no LIVE block for a lost device", async () => {
+    const mounted = await mountScreen({ fixture: "devices-fault" });
+    const screen = mounted.screen;
+    const strip = screen.querySelector<HTMLElement>(".sb-screen-devices__values");
+    expect(strip?.hidden).toBe(false);
+    // No resolved heart rate or speed in this fixture: absent, no stale word.
+    const hrTile = screen.querySelector<HTMLElement>(
+      '.sb-screen-devices__value-cell[data-value-type="heartRate"]'
+    );
+    expect(hrTile?.getAttribute("data-state")).toBe("absent");
+    expect(hrTile?.querySelector(".sb-screen-devices__value-number")?.textContent).toBe("—");
+    expect(hrTile?.querySelector(".sb-screen-devices__value-source")?.textContent).toBe("—");
+    expect(hrTile?.querySelector(".sb-screen-devices__stale")).toBeNull();
+    const speedTile = screen.querySelector<HTMLElement>(
+      '.sb-screen-devices__value-cell[data-value-type="speed"]'
+    );
+    expect(speedTile?.getAttribute("data-state")).toBe("absent");
+    expect(speedTile?.querySelector(".sb-screen-devices__stale")).toBeNull();
+
+    const rows = [...screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")];
+    // The lost strap: one `—` for the whole Live cell, no metric span,
+    // and no LIVE block in its detail panel.
+    const lost = rows[2] as HTMLElement;
+    const lostCell = lost.querySelector<HTMLElement>('[data-column="live"]');
+    expect(lostCell?.getAttribute("data-live")).toBe("offline");
+    expect(lostCell?.querySelectorAll(".sb-screen-devices__live-value")).toHaveLength(1);
+    expect(lostCell?.textContent).toBe("—");
+    expect(lostCell?.querySelector(".sb-screen-devices__live-value")?.hasAttribute("data-metric")).toBe(
+      false
+    );
+    click(lost);
+    await flush();
+    expect(screen.querySelector(".sb-screen-devices__panel .sb-screen-devices__live")).toBeNull();
+
+    // A degraded speed-and-cadence pod (still connected): cadence fresh,
+    // speed stale — both visible in the Live cell and the panel block. The
+    // table re-rendered on selection, so query the rows again.
+    const csc = screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")[3] as HTMLElement;
+    const cscCell = csc.querySelector<HTMLElement>('[data-column="live"]');
+    expect(cscCell?.getAttribute("data-live")).toBe("ok");
+    expect(cscCell?.textContent).toBe("84 rpm · —");
+    expect(
+      [...(cscCell?.querySelectorAll(".sb-screen-devices__live-value") ?? [])].map((span) => [
+        span.getAttribute("data-metric"),
+        span.getAttribute("data-stale"),
+        span.textContent
+      ])
+    ).toEqual([
+      ["cadence", "false", "84 rpm"],
+      ["speed", "true", "—"]
+    ]);
+    click(csc);
+    await flush();
+    const cscLive = screen.querySelector<HTMLElement>(".sb-screen-devices__panel .sb-screen-devices__live");
+    expect(cscLive?.querySelectorAll(".sb-screen-devices__live-row")).toHaveLength(2);
+    const speedRow = cscLive?.querySelector<HTMLElement>(
+      '.sb-screen-devices__live-row[data-metric="speed"]'
+    );
+    expect(speedRow?.querySelector(".sb-screen-devices__live-reading")?.textContent).toBe("—");
+    expect(speedRow?.querySelector(".sb-screen-devices__stale-word")?.textContent).toBe("STALE 6 s");
+    expect(cscLive?.textContent).not.toContain("22");
+
+    // The target without a ride reads `—` and names no device.
+    const targetTile = screen.querySelector<HTMLElement>(
+      '.sb-screen-devices__value-cell[data-value-type="target"]'
+    );
+    expect(targetTile?.getAttribute("data-state")).toBe("absent");
+    expect(targetTile?.querySelector(".sb-screen-devices__value-number")?.textContent).toBe("—");
+    expect(targetTile?.querySelector(".sb-screen-devices__value-source")?.textContent).toBe("—");
+  });
+
+  it("keeps the strip hidden on the empty surface and shows the per-row Live cells", async () => {
+    const empty = await mountScreen({ fixture: "devices-empty" });
+    expect(empty.screen.querySelector<HTMLElement>(".sb-screen-devices__values")?.hidden).toBe(true);
+    expect(empty.screen.polling).toBe(false);
+    Devices.unmount();
+    document.body.replaceChildren();
+
+    const world = deviceWorld(devicesDto());
+    const mounted = await mountScreen({ world });
+    const rows = [...mounted.screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")];
+    const liveTexts = rows.map((row) =>
+      row.querySelector<HTMLElement>('[data-column="live"]')?.textContent
+    );
+    expect(liveTexts).toEqual(["205 W · 88 rpm", "218 W", "—"]);
+    expect(
+      rows.map((row) => row.querySelector<HTMLElement>('[data-column="live"]')?.getAttribute("data-live"))
+    ).toEqual(["ok", "ok", "stale"]);
+    expect(
+      [
+        ...(rows[0]?.querySelectorAll<HTMLElement>('[data-column="live"] .sb-screen-devices__live-value') ??
+          [])
+      ].map((span) => [span.getAttribute("data-metric"), span.textContent])
+    ).toEqual([
+      ["power", "205 W"],
+      ["cadence", "88 rpm"]
+    ]);
+
+    // The trainer's panel LIVE block carries the same values with words.
+    click(rows[0]);
+    await flush();
+    const live = mounted.screen.querySelector<HTMLElement>(".sb-screen-devices__panel .sb-screen-devices__live");
+    expect(
+      [...(live?.querySelectorAll<HTMLElement>(".sb-screen-devices__live-row") ?? [])].map((row) => [
+        row.getAttribute("data-metric"),
+        row.querySelector(".sb-screen-devices__live-label")?.textContent,
+        row.querySelector(".sb-screen-devices__live-reading")?.textContent
+      ])
+    ).toEqual([
+      ["power", "Power", "205 W"],
+      ["cadence", "Cadence", "88 rpm"]
+    ]);
+  });
+
+  it("polls device_readings at 1 Hz while the route is open and stops on unmount", async () => {
+    vi.useFakeTimers();
+    try {
+      const world = deviceWorld(devicesDto());
+      const mounted = await mountScreen({ world });
+      const reads = (): number =>
+        world.calls.filter((call) => call.command === "device_readings").length;
+      expect(reads()).toBe(1);
+      expect(mounted.screen.polling).toBe(true);
+      expect(mounted.screen.querySelector(".sb-screen-devices__values")?.hasAttribute("hidden")).toBe(
+        false
+      );
+      await vi.advanceTimersByTimeAsync(DEVICES_POLL_MS);
+      expect(reads()).toBe(2);
+      await vi.advanceTimersByTimeAsync(DEVICES_POLL_MS);
+      expect(reads()).toBe(3);
+      Devices.unmount();
+      await vi.advanceTimersByTimeAsync(DEVICES_POLL_MS * 3);
+      expect(reads()).toBe(3);
+      expect(mounted.screen.polling).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("skips a tick while a readings call is still in flight", async () => {
+    vi.useFakeTimers();
+    try {
+      const world = deviceWorld(devicesDto());
+      const held = deferred<DeviceReadingsDto>();
+      world.deferred.device_readings = held as Deferred<unknown>;
+      await mountScreen({ world });
+      const reads = (): number =>
+        world.calls.filter((call) => call.command === "device_readings").length;
+      expect(reads()).toBe(1);
+      await vi.advanceTimersByTimeAsync(DEVICES_POLL_MS * 2);
+      expect(reads()).toBe(1);
+      held.resolve(readingsDto());
+      await flush();
+      await vi.advanceTimersByTimeAsync(DEVICES_POLL_MS);
+      expect(reads()).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not poll without devices and stops when the table empties", async () => {
+    const emptyWorld = deviceWorld(emptyDto());
+    const emptyMounted = await mountScreen({ world: emptyWorld });
+    expect(emptyMounted.screen.polling).toBe(false);
+    expect(emptyWorld.calls.filter((call) => call.command === "device_readings")).toHaveLength(0);
+    Devices.unmount();
+    document.body.replaceChildren();
+
+    const world = deviceWorld(devicesDto());
+    const mounted = await mountScreen({ world });
+    expect(mounted.screen.polling).toBe(true);
+    world.state = emptyDto();
+    mounted.screen.begin();
+    await flush();
+    expect(mounted.screen.polling).toBe(false);
+  });
+
+  it("re-reads devices_state once when a readings answer disagrees on the state", async () => {
+    vi.useFakeTimers();
+    try {
+      const world = deviceWorld(devicesDto());
+      const mounted = await mountScreen({ world });
+      const stateCalls = (): number =>
+        world.calls.filter((call) => call.command === "devices_state").length;
+      expect(stateCalls()).toBe(1);
+      // The strap drops out: the readings answer says lost while the rendered
+      // table still says ready — one re-read repaints the row as lost.
+      world.readings.devices[2]!.state = "lost";
+      const strapRow = world.state.devices[2]!;
+      strapRow.line.state = "lost";
+      strapRow.line.ready = false;
+      await vi.advanceTimersByTimeAsync(DEVICES_POLL_MS);
+      await flush();
+      expect(stateCalls()).toBe(2);
+      const rendered = mounted.screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")[2];
+      expect(rendered?.getAttribute("data-state")).toBe("lost");
+      await vi.advanceTimersByTimeAsync(DEVICES_POLL_MS * 2);
+      await flush();
+      expect(stateCalls()).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not rebuild the table while a poll repeats the same values", async () => {
+    vi.useFakeTimers();
+    try {
+      const world = deviceWorld(devicesDto());
+      const mounted = await mountScreen({ world });
+      const rowBefore = mounted.screen.querySelector(".sb-screen-devices__row");
+      await vi.advanceTimersByTimeAsync(DEVICES_POLL_MS);
+      await flush();
+      expect(mounted.screen.querySelector(".sb-screen-devices__row")).toBe(rowBefore);
+      // A changed value repaints: the row is rebuilt with the new figure.
+      world.readings.values[0]!.value = 231;
+      await vi.advanceTimersByTimeAsync(DEVICES_POLL_MS);
+      await flush();
+      expect(mounted.screen.querySelector(".sb-screen-devices__row")).not.toBe(rowBefore);
+      expect(
+        mounted.screen.querySelector<HTMLElement>(
+          '.sb-screen-devices__value-cell[data-value-type="power"] .sb-screen-devices__value-number'
+        )?.textContent
+      ).toBe("231");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the last rendered values when a poll rejects", async () => {
+    vi.useFakeTimers();
+    try {
+      const world = deviceWorld(devicesDto());
+      const mounted = await mountScreen({ world });
+      const power = (): string | undefined =>
+        mounted.screen.querySelector<HTMLElement>(
+          '.sb-screen-devices__value-cell[data-value-type="power"] .sb-screen-devices__value-number'
+        )?.textContent ?? undefined;
+      expect(power()).toBe("218");
+      world.reject.device_readings = "readings unavailable";
+      await vi.advanceTimersByTimeAsync(DEVICES_POLL_MS);
+      await flush();
+      expect(power()).toBe("218");
+      expect(mounted.screen.errorMessage).toBe("");
+      expect(mounted.screen.querySelector<HTMLElement>(".sb-screen-devices__error")?.hidden).toBe(
+        true
+      );
+      // The next successful answer decides again.
+      world.readings.values[0]!.value = 231;
+      await vi.advanceTimersByTimeAsync(DEVICES_POLL_MS);
+      await flush();
+      expect(power()).toBe("231");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

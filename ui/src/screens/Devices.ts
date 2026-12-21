@@ -16,10 +16,21 @@
 //     opens the Pair device route (`pair`, UI-33);
 //   - the DEV-04 sentence `ERG regulates on <control> · <power> records only`
 //     is assembled from `devices` and `resolved`;
-//   - the five-column table `Category · Device · Connection · Signal ·
-//     Priority` renders one row per `DevicesDto.devices`: the category from
-//     `kind`, name + a meta line only when it adds information (the
-//     read-only label on a read-only trainer, else the role word only when it
+//   - the `Value types` strip (ISSUE-238) sits between that sentence and the
+//     table: five tiles (power, cadence, heart rate, speed, target) with the
+//     current value + unit, the resolving device, the secondary power line on
+//     the POWER tile (`<control> · <W>`, only when the ERG loop regulates on
+//     a device other than the resolved power source) and `● STALE n s` when a
+//     value aged out; a stale or absent value is `—`, never a frozen number;
+//   - the `Live` readings poll (ISSUE-238): `device_readings` at 1 Hz only
+//     while this route is open and the table has rows, one request at a time;
+//     an answer whose device state disagrees with the table re-reads
+//     `devices_state()` once; a failed poll keeps the last rendered values;
+//   - the six-column table `Category · Device · Live · Connection · Signal ·
+//     Priority` renders one row per `DevicesDto.devices` (ISSUE-238 adds the
+//     `Live` column): the category from `kind`, name + a meta line only when
+//     it adds information (the read-only label on a read-only trainer, else
+//     the role word only when it
 //     differs from the kind word — ISSUE-234), the DEV-05 state word with its
 //     tone dot (`ready` success, `closed` danger, else warning — a
 //     remembered, switched-off device reads `Not connected` in warning) and
@@ -83,19 +94,24 @@ import { EmptyState } from "../components/EmptyState";
 import { SectionLabel } from "../components/SectionLabel";
 import { t, type StringKey } from "../copy/strings";
 import {
+  deviceReadings,
   devicesState,
   forgetDevice,
   setDeviceRole,
   setSourcePriority,
   toErrorDto,
   type DeviceLineDto,
+  type DeviceMetricReadingDto,
+  type DeviceReadingRowDto,
+  type DeviceReadingsDto,
   type DeviceRowDto,
   type DevicesDto,
   type MetricPriorityDto,
-  type SensorFactsDto
+  type SensorFactsDto,
+  type ValueReadingDto
 } from "../ipc";
 import { SbElement } from "../lib/element";
-import { formatPercent } from "../lib/format";
+import { formatAge, formatMetricValue, formatPercent } from "../lib/format";
 import { DEVICES_CHANGED_ACTION, deviceKindLabel } from "./Pair";
 import { deviceStateLabel, deviceTone } from "./PreRideCheck";
 import type { ScreenContext } from "./screen";
@@ -126,11 +142,212 @@ export const DEVICES_ACTIONS = {
 type MetricWord = "power" | "cadence" | "heartRate" | "speed";
 const METRICS: readonly MetricWord[] = ["power", "cadence", "heartRate", "speed"];
 
+/** The five value types in the DTO's fixed order (ISSUE-238; target last). */
+export type ValueTypeWord = "power" | "cadence" | "heartRate" | "speed" | "target";
+export const VALUE_TYPES: readonly ValueTypeWord[] = [
+  "power",
+  "cadence",
+  "heartRate",
+  "speed",
+  "target"
+];
+
+/** The live readings poll cadence while the route is open (1 Hz, E3). */
+export const DEVICES_POLL_MS = 1000;
+
+/** The catalogue label of each value type. */
+const VALUE_TYPE_KEYS: Readonly<Record<string, StringKey>> = {
+  power: "screens.devices.values.type.power",
+  cadence: "screens.devices.values.type.cadence",
+  heartRate: "screens.devices.values.type.heartRate",
+  speed: "screens.devices.values.type.speed",
+  target: "screens.devices.values.type.target"
+};
+
+/** The measured unit of each metric; the target unit depends on its mode. */
+const LIVE_UNIT_KEYS: Readonly<Record<string, StringKey>> = {
+  power: "screens.devices.values.unit.power",
+  cadence: "screens.devices.values.unit.cadence",
+  heartRate: "screens.devices.values.unit.heartRate",
+  speed: "screens.devices.values.unit.speed"
+};
+
+/** The DEV-05 states in which a device supplies live values (E4). */
+export function deviceIsLive(state: string): boolean {
+  return state === "ready" || state === "degraded";
+}
+
+/** The catalogue label of a value type; an unknown word prints as-is. */
+export function valueTypeLabel(word: string): string {
+  const key = VALUE_TYPE_KEYS[word];
+  return key === undefined ? word : t(key);
+}
+
+/** The unit word of a measured metric (empty for an unknown metric). */
+export function liveUnitText(metric: string): string {
+  const key = LIVE_UNIT_KEYS[metric];
+  return key === undefined ? "" : t(key);
+}
+
+/** The unit word of the target: `W` for ERG, `%` for SIM, empty without a mode. */
+export function targetUnitText(mode: string | null): string {
+  if (mode === "erg") return t("screens.devices.values.unit.targetErg");
+  if (mode === "sim") return t("screens.devices.values.unit.targetSim");
+  return "";
+}
+
+/** The mode word of the target (`ERG` / `SIM`), empty without a mode. */
+export function targetModeText(mode: string | null): string {
+  if (mode === "erg") return t("screens.devices.values.mode.erg");
+  if (mode === "sim") return t("screens.devices.values.mode.sim");
+  return "";
+}
+
+/**
+ * One live value with its unit (`205 W`, `88 rpm`, `218 W`), or the single
+ * absent sign `—` when there is no value — never `N.A.` on this surface.
+ */
+export function liveValueText(metric: string, value: number | null): string {
+  if (value === null) return t("screens.devices.live.absent");
+  const unit = liveUnitText(metric);
+  return unit === "" ? formatMetricValue(value) : `${formatMetricValue(value)} ${unit}`;
+}
+
+/** The readings row of one device in the live DTO, or null. */
+export function readingRowOf(
+  dto: DeviceReadingsDto | null,
+  deviceId: string
+): DeviceReadingRowDto | null {
+  if (dto === null || !Array.isArray(dto.devices)) return null;
+  return dto.devices.find((row) => row.deviceId === deviceId) ?? null;
+}
+
+/** The newest reading of one metric of one device, or null. */
+export function metricReadingOf(
+  dto: DeviceReadingsDto | null,
+  deviceId: string,
+  metric: string
+): DeviceMetricReadingDto | null {
+  const row = readingRowOf(dto, deviceId);
+  if (row === null) return null;
+  return row.readings.find((reading) => reading.metric === metric) ?? null;
+}
+
+/**
+ * The table Live cell's state: `ok` when at least one metric is fresh,
+ * `stale` when none is fresh but one has aged out, `absent` without a sample
+ * and `offline` for a device that is not connected (`—` once, E4).
+ */
+export function liveCellState(
+  dto: DeviceReadingsDto | null,
+  deviceId: string,
+  state: string
+): "ok" | "stale" | "absent" | "offline" {
+  if (!deviceIsLive(state)) return "offline";
+  const row = readingRowOf(dto, deviceId);
+  if (row === null) return "absent";
+  if (row.readings.some((reading) => reading.value !== null && !reading.stale)) return "ok";
+  if (row.readings.some((reading) => reading.stale)) return "stale";
+  return "absent";
+}
+
+/** One value-type row of the live DTO, or null when the DTO lacks it. */
+export function valueEntryOf(
+  dto: DeviceReadingsDto | null,
+  valueType: string
+): ValueReadingDto | null {
+  if (dto === null || !Array.isArray(dto.values)) return null;
+  return dto.values.find((entry) => entry.valueType === valueType) ?? null;
+}
+
+/** The tile state of one value type: live value, stale value or absent. */
+export function valueTileState(entry: ValueReadingDto | null): "live" | "stale" | "absent" {
+  if (entry === null || entry.value === null) return "absent";
+  return entry.stale ? "stale" : "live";
+}
+
+/** The device id encoded in `ergRegulatesOn` (`<device>:power`), or null. */
+export function ergRegulatesOnDeviceId(dto: DeviceReadingsDto | null): string | null {
+  const key = dto?.ergRegulatesOn ?? null;
+  if (key === null || !key.endsWith(":power")) return null;
+  const deviceId = key.slice(0, -":power".length);
+  return deviceId === "" ? null : deviceId;
+}
+
+/**
+ * The POWER tile's third line — the control device's own power beside the
+ * resolved measurement source (DEV-04, E6): `Wahoo Kickr · 205 W`. Shown only
+ * when the ERG loop regulates on a device other than the resolved power
+ * source and both carry a fresh value; empty otherwise.
+ */
+export function secondaryPowerText(
+  dto: DeviceReadingsDto | null,
+  devices: readonly DeviceRowDto[]
+): string {
+  const controlId = ergRegulatesOnDeviceId(dto);
+  if (dto === null || controlId === null) return "";
+  const power = valueEntryOf(dto, "power");
+  if (power === null || power.value === null || power.stale) return "";
+  if (power.deviceId === null || power.deviceId === controlId) return "";
+  const control = metricReadingOf(dto, controlId, "power");
+  if (control === null || control.value === null || control.stale) return "";
+  const controlName = devices.find((row) => row.line.id === controlId)?.line.name ?? "";
+  if (controlName === "") return "";
+  return `${controlName}${t("screens.devices.live.separator")}${liveValueText("power", control.value)}`;
+}
+
+/** The target tile's source line: `<device> · ERG` / `<device> · SIM`, or `—`. */
+export function targetSourceText(entry: ValueReadingDto | null): string {
+  if (entry === null || entry.value === null) return t("screens.devices.live.absent");
+  const mode = targetModeText(entry.mode);
+  if (entry.deviceName === null || mode === "") return t("screens.devices.live.absent");
+  return `${entry.deviceName}${t("screens.devices.live.separator")}${mode}`;
+}
+
+/** The measured tile's source line: the resolving device name, or `—`. */
+export function measuredSourceText(entry: ValueReadingDto | null): string {
+  if (entry === null || entry.deviceName === null) return t("screens.devices.live.absent");
+  return entry.deviceName;
+}
+
+/** The point + word marker of a stale value: `● STALE 18 s` (LIVE-06, E4). */
+export function staleMarkerText(ageMs: number | null): string {
+  return `${t("common.stale")} ${formatAge(ageMs)}`;
+}
+
+/**
+ * The displayed form of a readings answer: a value's age only matters while
+ * it is stale (a fresh value never shows its age), so a poll that returns the
+ * same values produces the same signature and the screen skips the re-render
+ * — the table keeps the keyboard focus and hover of the row it is rebuilding
+ * nothing of (ISSUE-238, E3/E4).
+ */
+export function readingsSignature(dto: DeviceReadingsDto): string {
+  const devices = (Array.isArray(dto.devices) ? dto.devices : []).map(
+    (row) =>
+      `${row.deviceId}:${row.state}:` +
+      (Array.isArray(row.readings) ? row.readings : [])
+        .map((reading) =>
+          reading.stale
+            ? `${reading.metric}=stale@${Math.floor((reading.ageMs ?? 0) / 1000)}`
+            : `${reading.metric}=${reading.value}`
+        )
+        .join(",")
+  );
+  const values = (Array.isArray(dto.values) ? dto.values : []).map(
+    (entry) =>
+      `${entry.valueType}=${entry.value}:${entry.stale}:${Math.floor((entry.ageMs ?? 0) / 1000)}:` +
+      `${entry.deviceName ?? ""}:${entry.mode ?? ""}`
+  );
+  return `${dto.ergRegulatesOn ?? ""}|${devices.join(";")}|${values.join(";")}`;
+}
+
 /** The five table columns, left to right (order of the header and the row). */
-type ColumnKey = "category" | "device" | "connection" | "signal" | "priority";
+type ColumnKey = "category" | "device" | "live" | "connection" | "signal" | "priority";
 const COLUMNS: readonly { readonly key: ColumnKey; readonly labelKey: StringKey }[] = [
   { key: "category", labelKey: "screens.devices.columns.category" },
   { key: "device", labelKey: "screens.devices.columns.device" },
+  { key: "live", labelKey: "screens.devices.columns.live" },
   { key: "connection", labelKey: "screens.devices.columns.connection" },
   { key: "signal", labelKey: "screens.devices.columns.signal" },
   { key: "priority", labelKey: "screens.devices.columns.priority" }
@@ -409,6 +626,8 @@ interface DevicesParts {
   readonly toolbar: HTMLDivElement;
   readonly add: ButtonPrimary;
   readonly regulation: HTMLParagraphElement;
+  readonly values: HTMLElement;
+  readonly valueGrid: HTMLDivElement;
   readonly actionError: HTMLParagraphElement;
   readonly layout: HTMLDivElement;
   readonly table: HTMLDivElement;
@@ -450,6 +669,12 @@ export class ScreenDevices extends SbElement {
   #busy = false;
   #generation = 0;
   #loadToken = 0;
+  #readings: DeviceReadingsDto | null = null;
+  #readingsSignature = "";
+  #readingsToken = 0;
+  #pollTimer: ReturnType<typeof setInterval> | null = null;
+  #pollInFlight = false;
+  #stateReloadInFlight = false;
 
   /** The wide shell header writer (mount passes ScreenContext.setHeader). */
   public setHeader: ((title: string, subtitle: string) => void) | null = null;
@@ -472,6 +697,20 @@ export class ScreenDevices extends SbElement {
 
   disconnectedCallback(): void {
     document.removeEventListener("keydown", this.onKeydown);
+    // Leaving the route stops the readings poll and drops any late answer.
+    this.stopPolling();
+    this.#readingsToken += 1;
+    this.#generation += 1;
+  }
+
+  /** The last `device_readings` answer, or null before it arrived. */
+  get readingsDto(): DeviceReadingsDto | null {
+    return this.#readings;
+  }
+
+  /** True while the 1 Hz readings poll is running. */
+  get polling(): boolean {
+    return this.#pollTimer !== null;
   }
 
   /** The last `devices_state` answer, or null before it arrived. */
@@ -505,8 +744,13 @@ export class ScreenDevices extends SbElement {
    */
   begin(): void {
     this.#generation += 1;
+    this.stopPolling();
+    this.#readingsToken += 1;
+    this.#stateReloadInFlight = false;
     this.#dto = null;
     this.#rows = [];
+    this.#readings = null;
+    this.#readingsSignature = "";
     this.#errorMessage = "";
     this.#panelError = null;
     this.#selectedId = null;
@@ -550,12 +794,92 @@ export class ScreenDevices extends SbElement {
     );
   }
 
-  /** Apply a `DevicesDto` answer: rows and re-render. */
+  /** Apply a `DevicesDto` answer: rows, poll lifecycle and re-render. */
   private applyDto(dto: DevicesDto): void {
     this.#errorMessage = "";
     this.#dto = dto;
     this.#rows = Array.isArray(dto.devices) ? dto.devices : [];
+    // No polling without devices (E3): the timer runs only while the table
+    // has rows, starts with the first row list and stops when it empties.
+    if (this.#rows.length === 0) {
+      this.stopPolling();
+      this.#readings = null;
+    } else if (this.#pollTimer === null) {
+      this.startPolling();
+    }
     this.requestRender();
+  }
+
+  // ---- live readings poll (ISSUE-238, E3) -----------------------------------
+
+  /** Start the 1 Hz poll and read once now (one request at a time). */
+  private startPolling(): void {
+    if (this.#pollTimer !== null) return;
+    this.#pollTimer = setInterval(() => this.pollReadings(), DEVICES_POLL_MS);
+    this.pollReadings();
+  }
+
+  /** Stop the poll and invalidate any answer still on its way. */
+  private stopPolling(): void {
+    if (this.#pollTimer !== null) {
+      clearInterval(this.#pollTimer);
+      this.#pollTimer = null;
+    }
+    this.#pollInFlight = false;
+  }
+
+  /** One `device_readings` read; a busy poll skips the tick. */
+  private pollReadings(): void {
+    if (this.#pollInFlight || this.#rows.length === 0) return;
+    const generation = this.#generation;
+    const token = ++this.#readingsToken;
+    this.#pollInFlight = true;
+    deviceReadings().then(
+      (dto) => {
+        this.#pollInFlight = false;
+        if (generation !== this.#generation || token !== this.#readingsToken) return;
+        if (!this.isConnected) return;
+        this.applyReadings(dto);
+      },
+      () => {
+        // A failed poll is not an error state: the last rendered values
+        // stay until the next answer decides (E4).
+        this.#pollInFlight = false;
+      }
+    );
+  }
+
+  /** Apply a readings answer; a changed device state re-reads once (E4). */
+  private applyReadings(dto: DeviceReadingsDto): void {
+    this.#readings = dto;
+    const signature = readingsSignature(dto);
+    const unchanged = signature === this.#readingsSignature;
+    this.#readingsSignature = signature;
+    const changed =
+      Array.isArray(dto.devices) &&
+      dto.devices.some((reading) => {
+        const row = this.#rows.find((candidate) => candidate.line.id === reading.deviceId);
+        return row !== undefined && row.line.state !== reading.state;
+      });
+    if (!unchanged) this.requestRender();
+    if (changed) this.reloadStateOnce();
+  }
+
+  /** One `devices_state` re-read when a readings answer disagrees on state. */
+  private reloadStateOnce(): void {
+    if (this.#stateReloadInFlight) return;
+    this.#stateReloadInFlight = true;
+    const generation = this.#generation;
+    devicesState().then(
+      (dto) => {
+        this.#stateReloadInFlight = false;
+        if (generation !== this.#generation || !this.isConnected) return;
+        this.applyDto(dto);
+      },
+      () => {
+        this.#stateReloadInFlight = false;
+      }
+    );
   }
 
   /** Select a device row for the detail panel; unknown ids and the current one are no-ops. */
@@ -751,6 +1075,8 @@ export class ScreenDevices extends SbElement {
     parts.regulation.hidden = regulation === "";
     parts.regulation.textContent = regulation;
 
+    this.renderValues(parts);
+
     parts.actionError.hidden = this.#panelError === null;
     parts.actionError.textContent = this.#panelError ?? "";
 
@@ -805,11 +1131,150 @@ export class ScreenDevices extends SbElement {
     item.append(
       createCell("category", deviceKindLabel(row.kind)),
       this.createDeviceCell(row),
+      this.createLiveCell(row),
       this.createConnectionCell(row, readOnly),
       this.createSignalCell(row),
       createCell("priority", priorityCellText(row, dto))
     );
     return item;
+  }
+
+  /**
+   * The `Live` cell of one device row (ISSUE-238): the values this device
+   * currently supplies, joined by ` · ` (`205 W · 88 rpm`, `218 W`, `142 bpm`).
+   * A stale metric and a never-delivered metric both print `—` (the stale
+   * span keeps `data-stale="true"`); a device that is not connected prints
+   * exactly one `—` (E4). No names, no words, no target values here.
+   */
+  private createLiveCell(row: DeviceRowDto): HTMLDivElement {
+    const cell = createCell("live");
+    cell.classList.add("sb-screen-devices__live-cell");
+    const state = liveCellState(this.#readings, row.line.id, row.line.state);
+    cell.setAttribute("data-live", state);
+    const absent = t("screens.devices.live.absent");
+    const readingRow = deviceIsLive(row.line.state)
+      ? readingRowOf(this.#readings, row.line.id)
+      : null;
+    if (readingRow === null || readingRow.readings.length === 0) {
+      cell.append(this.createLiveValueSpan(null, absent));
+      return cell;
+    }
+    readingRow.readings.forEach((reading, index) => {
+      if (index > 0) cell.append(document.createTextNode(t("screens.devices.live.separator")));
+      const text = reading.stale
+        ? absent
+        : liveValueText(reading.metric, reading.value);
+      cell.append(this.createLiveValueSpan(reading, text));
+    });
+    return cell;
+  }
+
+  private createLiveValueSpan(
+    reading: DeviceMetricReadingDto | null,
+    text: string
+  ): HTMLSpanElement {
+    const span = document.createElement("span");
+    span.className = "sb-screen-devices__live-value";
+    if (reading !== null) {
+      span.setAttribute("data-metric", reading.metric);
+      span.setAttribute("data-stale", reading.stale ? "true" : "false");
+    }
+    span.textContent = text;
+    return span;
+  }
+
+  /** The `● STALE n s` point + word marker of one stale value (LIVE-06). */
+  private createStaleMarker(ageMs: number | null, extraClass = ""): HTMLSpanElement {
+    const marker = document.createElement("span");
+    marker.className =
+      extraClass === ""
+        ? "sb-screen-devices__stale"
+        : `sb-screen-devices__stale ${extraClass}`;
+    const dot = document.createElement("span");
+    dot.className = "sb-screen-devices__stale-dot";
+    dot.setAttribute("aria-hidden", "true");
+    const word = document.createElement("span");
+    word.className = "sb-screen-devices__stale-word";
+    word.textContent = staleMarkerText(ageMs);
+    marker.append(dot, word);
+    return marker;
+  }
+
+  /**
+   * The `Value types` strip (ISSUE-238, E5): the five tiles in the DTO's
+   * fixed order (power, cadence, heart rate, speed, target), each with its
+   * value + unit, resolving device, the optional secondary power line on the
+   * POWER tile (E6) and the `● STALE n s` marker when aged out (E4). The
+   * strip exists only on the ready surface and only after the first readings
+   * answer; the empty and error surfaces keep it hidden.
+   */
+  private renderValues(parts: DevicesParts): void {
+    const ready = this.#dto !== null && this.#rows.length > 0;
+    const readings = this.#readings;
+    const visible = ready && readings !== null;
+    parts.values.hidden = !visible;
+    if (!visible || readings === null) {
+      parts.valueGrid.replaceChildren();
+      return;
+    }
+    parts.valueGrid.replaceChildren(
+      ...VALUE_TYPES.map((valueType) => this.createValueCell(valueType, readings))
+    );
+  }
+
+  private createValueCell(valueType: ValueTypeWord, readings: DeviceReadingsDto): HTMLElement {
+    const entry = valueEntryOf(readings, valueType);
+    const state = valueTileState(entry);
+    const cell = document.createElement("div");
+    cell.className = "sb-screen-devices__value-cell";
+    cell.setAttribute("data-value-type", valueType);
+    cell.setAttribute("data-state", state);
+
+    const label = document.createElement("span");
+    label.className = "sb-screen-devices__value-label";
+    label.textContent = valueTypeLabel(valueType);
+
+    const figure = document.createElement("span");
+    figure.className = "sb-screen-devices__value-figure";
+    const number = document.createElement("span");
+    number.className = "sb-screen-devices__value-number";
+    if (state === "live" && entry !== null) {
+      number.textContent = formatMetricValue(entry.value);
+      const unitText =
+        valueType === "target" ? targetUnitText(entry.mode) : liveUnitText(valueType);
+      if (unitText !== "") {
+        const unit = document.createElement("span");
+        unit.className = "sb-screen-devices__value-unit";
+        unit.textContent = unitText;
+        figure.append(number, unit);
+      } else {
+        figure.append(number);
+      }
+    } else {
+      number.textContent = t("screens.devices.live.absent");
+      figure.append(number);
+    }
+
+    const source = document.createElement("span");
+    source.className = "sb-screen-devices__value-source";
+    source.textContent =
+      valueType === "target" ? targetSourceText(entry) : measuredSourceText(entry);
+
+    cell.append(label, figure, source);
+
+    if (valueType === "power" && state === "live") {
+      const secondary = secondaryPowerText(readings, this.#rows);
+      if (secondary !== "") {
+        const line = document.createElement("span");
+        line.className = "sb-screen-devices__value-secondary";
+        line.textContent = secondary;
+        cell.append(line);
+      }
+    }
+    if (state === "stale" && entry !== null) {
+      cell.append(this.createStaleMarker(entry.ageMs, "sb-screen-devices__value-stale"));
+    }
+    return cell;
   }
 
   private createDeviceCell(row: DeviceRowDto): HTMLDivElement {
@@ -907,6 +1372,11 @@ export class ScreenDevices extends SbElement {
     // its own `SENSOR` block instead of the FTMS characteristics, the ERG
     // state and the recording line (HR-Tracker, ISSUE-236).
     const sections: HTMLElement[] = [head];
+    // The `LIVE` block (ISSUE-238) sits directly under the panel head: the
+    // same values as the row's Live cell, with words, for a connected device
+    // with at least one metric to report.
+    const live = this.createLiveSection(device);
+    if (live !== null) sections.push(live);
     if (device.kind === "trainer") {
       sections.push(this.createCharacteristicSection(device.line), this.createErgSection(device));
     } else {
@@ -914,6 +1384,52 @@ export class ScreenDevices extends SbElement {
     }
     sections.push(this.createPrioritySection(device, dto), this.createPanelFooter());
     parts.panel.replaceChildren(...sections);
+  }
+
+  /**
+   * The `LIVE` block of the detail panel (ISSUE-238): one row per metric the
+   * device supplies — label, value with unit or `—`, and the `● STALE n s`
+   * marker when the value aged out. Only for a connected device (`ready` /
+   * `degraded`) whose readings row carries at least one metric (E7).
+   */
+  private createLiveSection(row: DeviceRowDto): HTMLElement | null {
+    if (!deviceIsLive(row.line.state)) return null;
+    const readingRow = readingRowOf(this.#readings, row.line.id);
+    if (readingRow === null || readingRow.readings.length === 0) return null;
+    const section = document.createElement("section");
+    section.className = "sb-screen-devices__live";
+    const label = document.createElement("sb-section-label") as SectionLabel;
+    label.applyProps({ label: t("screens.devices.panel.live") });
+    const list = document.createElement("ul");
+    list.className = "sb-screen-devices__live-list";
+    const absent = t("screens.devices.live.absent");
+    for (const reading of readingRow.readings) {
+      const item = document.createElement("li");
+      item.className = "sb-screen-devices__live-row";
+      item.setAttribute("data-metric", reading.metric);
+      const name = document.createElement("span");
+      name.className = "sb-screen-devices__live-label";
+      name.textContent = roleLabel(reading.metric);
+      const figure = document.createElement("span");
+      figure.className = "sb-screen-devices__live-figure";
+      const value = document.createElement("span");
+      value.className = "sb-screen-devices__live-reading";
+      value.setAttribute(
+        "data-absent",
+        reading.stale || reading.value === null ? "true" : "false"
+      );
+      value.textContent = reading.stale
+        ? absent
+        : liveValueText(reading.metric, reading.value);
+      figure.append(value);
+      if (reading.stale) {
+        figure.append(this.createStaleMarker(reading.ageMs, "sb-screen-devices__live-stale"));
+      }
+      item.append(name, figure);
+      list.append(item);
+    }
+    section.append(label, list);
+    return section;
   }
 
   /** The `SENSOR` block of a strap or meter: measurement, body location, battery. */
@@ -1173,6 +1689,17 @@ export class ScreenDevices extends SbElement {
     regulation.className = "sb-screen-devices__regulation";
     regulation.hidden = true;
 
+    // The `Value types` strip (ISSUE-238): SectionLabel over the five-tile
+    // grid, between the regulation sentence and the table/panel layout.
+    const values = document.createElement("section");
+    values.className = "sb-screen-devices__values";
+    values.hidden = true;
+    const valuesLabel = document.createElement("sb-section-label") as SectionLabel;
+    valuesLabel.applyProps({ label: t("screens.devices.values.label") });
+    const valueGrid = document.createElement("div");
+    valueGrid.className = "sb-screen-devices__value-grid";
+    values.append(valuesLabel, valueGrid);
+
     const actionError = document.createElement("p");
     actionError.className = "sb-screen-devices__action-error";
     actionError.setAttribute("role", "alert");
@@ -1204,7 +1731,7 @@ export class ScreenDevices extends SbElement {
     errorView.classList.add("sb-screen-devices__error");
     errorView.hidden = true;
 
-    body.append(toolbar, regulation, actionError, layout, empty, errorView);
+    body.append(toolbar, regulation, values, actionError, layout, empty, errorView);
 
     // The `sheet / Change role — laptop`: DialogShell + DialogForm, the role
     // radiogroup in the form's body slot.
@@ -1242,6 +1769,8 @@ export class ScreenDevices extends SbElement {
       toolbar,
       add,
       regulation,
+      values,
+      valueGrid,
       actionError,
       layout,
       table,
