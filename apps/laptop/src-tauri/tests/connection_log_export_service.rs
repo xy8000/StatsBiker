@@ -85,6 +85,7 @@ fn runtime_in(dir: &TempDir, clock: Arc<ManualClock>) -> Runtime {
         trainer: Box::new(FakeTrainer::new(Capabilities::default())),
         probe: Box::new(sb_testkit::FakeProbe::default()),
         library: WorkoutLibrary::starter(),
+        upload_base_url: sb_shell_laptop::DEFAULT_UPLOAD_BASE_URL.to_owned(),
     }
 }
 

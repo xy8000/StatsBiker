@@ -169,6 +169,7 @@ fn ride_with_reconnect(dir: &TempDir) -> (Shell, String, Vec<ConnectionLogEntry>
         }),
         probe: Box::new(FakeProbe::default()),
         library: WorkoutLibrary::starter(),
+        upload_base_url: sb_shell_laptop::DEFAULT_UPLOAD_BASE_URL.to_owned(),
     };
     let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
     shell.pair_trainer(50).expect("the simulator pairs");
@@ -498,6 +499,7 @@ fn no_ride_with_a_log_is_the_null_preview_shape() {
         trainer: Box::new(SimTrainer::new()),
         probe: Box::new(FakeProbe::default()),
         library: WorkoutLibrary::starter(),
+        upload_base_url: sb_shell_laptop::DEFAULT_UPLOAD_BASE_URL.to_owned(),
     };
     let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
 
