@@ -10,6 +10,7 @@
 
 pub mod capabilities;
 pub mod duplicates;
+pub mod fake_intervals;
 pub mod history;
 pub mod library;
 pub mod planned;
@@ -37,6 +38,10 @@ use sb_ports::{
 
 pub use capabilities::FakeProbe;
 pub use duplicates::duplicates_port_contract;
+pub use fake_intervals::{
+    CapturedPart, CapturedRequest, FAKE_ATHLETE_ID, FakeAnswer, FakeIntervalsServer,
+    UNSCRIPTED_BODY, upload_already_exists_body, upload_created_body,
+};
 pub use history::history_port_contract;
 pub use library::InMemoryLibrary;
 pub use planned::{InMemoryPlanned, planned_entry_port_contract};
