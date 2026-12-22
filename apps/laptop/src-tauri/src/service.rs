@@ -1431,35 +1431,21 @@ impl ShellInner {
         self.sync_status()
     }
 
-    /// `repair_ride { rideId }` (BE-62 seam; BE-64 owns the full repair): an
-    /// immediate manual attempt of one ride regardless of its wait, with
-    /// actor `manual`. A finalised ride with no queue row is queued first
-    /// while `ride upload` is on (a synced ride stays as it is; a switch-off
-    /// or credential refusal makes no attempt). Answers the status after.
+    /// `repair_ride { rideId }` (BE-64, SYNC-08): the manual re-sync and
+    /// repair of one ride at the destination. `sb_app::repair` gates the ride
+    /// (an unknown, unfinished or tombstoned ride is the non-retryable
+    /// `RideNotFound`; a merged duplicate `RideMerged`), resets the backoff
+    /// (`attempts = 0`, no wait), queues a never-uploaded finalised ride,
+    /// appends one audit row with actor `manual` and attempts the upload at
+    /// once from the stored record — the same `external_id` on every repair,
+    /// so a repeat answers all-dups and leaves one remote activity, and a ride
+    /// after a `remoteMissing` conflict records its new remote id. The
+    /// switch-off (Q51 = a) and credential rules still hold: nothing is queued
+    /// and no request is made. A 401/403 persists the rejected credential
+    /// word. Answers the status after.
     pub(crate) fn repair_ride(&mut self, ride_id: &str) -> Result<SyncStatusDto, ErrorDto> {
         let now_ms = self.runtime.clock.epoch_millis() as i64;
-        let ride = RideId::new(ride_id).map_err(|error| to_error(&AppError::Domain(error)))?;
-        let queued = self
-            .sync_store
-            .queue_row(&ride, SYNC_DESTINATION)
-            .map_err(port_error)?
-            .is_some();
-        if !queued {
-            let ShellInner {
-                runtime,
-                sync_store,
-                ..
-            } = self;
-            sb_app::enqueue_if_enabled(
-                &runtime.log,
-                &runtime.log,
-                &mut *sync_store,
-                ride_id,
-                now_ms,
-            )
-            .map_err(|error| to_error(&error))?;
-        }
-        self.run_sync(now_ms, SyncRunKind::Ride(ride_id))?;
+        self.run_sync(now_ms, SyncRunKind::Repair(ride_id))?;
         self.sync_signal.wake();
         self.sync_status()
     }
@@ -1510,8 +1496,8 @@ impl ShellInner {
             match kind {
                 SyncRunKind::Due => sb_app::run_due(ports, &mut credential, now_ms),
                 SyncRunKind::All => sb_app::run_now(ports, &mut credential, now_ms),
-                SyncRunKind::Ride(ride) => {
-                    sb_app::attempt_ride_now(ports, &mut credential, ride, now_ms)
+                SyncRunKind::Repair(ride) => {
+                    sb_app::repair(ports, &mut credential, ride, SYNC_DESTINATION, now_ms)
                 }
             }
             .map_err(|error| to_error(&error))?
@@ -1572,12 +1558,14 @@ impl ShellInner {
     }
 }
 
-/// Which rows one shell-triggered sync run attempts (BE-62): the automatic
-/// due run, every queued row (`sync_now`), or one ride (`repair_ride`).
+/// Which rows one shell-triggered sync run attempts (BE-62, BE-64): the
+/// automatic due run, every queued row (`sync_now`) or one ride's repair
+/// (`Repair`, `repair_ride` — the backoff reset, the queue row and the
+/// attempt).
 enum SyncRunKind<'a> {
     Due,
     All,
-    Ride(&'a str),
+    Repair(&'a str),
 }
 
 type LaneJob = Box<dyn FnOnce(&mut ShellInner) + Send>;
@@ -2643,10 +2631,11 @@ impl Shell {
         self.lane.call(|inner| inner.sync_now())
     }
 
-    /// `repair_ride { rideId }` (BE-62 seam; BE-64 owns the full repair): an
-    /// immediate manual attempt of one ride with actor `manual`; a finalised
-    /// ride with no queue row is queued first while `ride upload` is on.
-    /// Answers the status after the attempt.
+    /// `repair_ride { rideId }` (BE-64, SYNC-08): the manual re-sync and
+    /// repair of one ride at the destination — backoff reset, a queue row for
+    /// a never-uploaded ride, one audit row with actor `manual` and an
+    /// immediate attempt from the stored record with the same `external_id`
+    /// on every repair. Answers the status after the attempt.
     pub fn repair_ride(&self, ride_id: &str) -> Result<SyncStatusDto, ErrorDto> {
         let ride_id = ride_id.to_owned();
         self.lane.call(move |inner| inner.repair_ride(&ride_id))

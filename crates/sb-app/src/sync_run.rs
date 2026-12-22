@@ -63,8 +63,8 @@ use sb_domain::{
 };
 use sb_ports::{
     HistoryPort, HistoryRange, HistorySort, PortError, RideFilePort, RideHistoryQuery, RideLogPort,
-    SecretPort, SyncActor, SyncAuditEntry, SyncDestination, SyncFailure, SyncQueuePort,
-    SyncSwitchKind, SyncSwitchesPort, UploadPort,
+    Secret, SecretPort, SyncActor, SyncAuditEntry, SyncDestination, SyncFailure, SyncJob,
+    SyncQueuePort, SyncSwitchKind, SyncSwitchesPort, UploadPort,
 };
 
 use crate::error::AppError;
@@ -331,6 +331,236 @@ enum Selection {
     Ride(RideId),
 }
 
+/// How the shared switch-and-credential prelude of an attempt path ended
+/// (BE-60, BE-64): the key to upload with, or why nothing may be attempted.
+pub enum Prelude {
+    /// A saved credential's key — the attempt may be sent.
+    Ready(Secret),
+    /// Nothing may be attempted; the destination stopped for this reason.
+    Stopped(RunStop),
+}
+
+/// The prelude every attempt path shares (BE-60, BE-62, BE-64): the switch
+/// first (Q51 = a, SYNC-16 — off keeps the rows and attempts nothing), then
+/// the credential state (`none`/`rejected` make no request, SYNC-09), then
+/// the key read from the keystore (D-V4-12). The key crosses as a [`Secret`]
+/// and never reaches a state row, an audit row or an error line.
+pub fn attempt_prelude(
+    switches: &dyn SyncSwitchesPort,
+    secrets: &dyn SecretPort,
+    credential: &RunCredential,
+) -> Result<Prelude, AppError> {
+    let stored = switches.sync_switches(DESTINATION)?;
+    if !stored.is_on(SyncSwitchKind::RideUpload) {
+        return Ok(Prelude::Stopped(RunStop::SwitchOff));
+    }
+    match credential.state {
+        SyncCredentialState::None => return Ok(Prelude::Stopped(RunStop::NoCredential)),
+        SyncCredentialState::Rejected => {
+            return Ok(Prelude::Stopped(RunStop::CredentialRejected));
+        }
+        SyncCredentialState::Saved => {}
+    }
+    let key = match secrets.read(CREDENTIAL_REFERENCE) {
+        Ok(Some(key)) => key,
+        Ok(None) => return Ok(Prelude::Stopped(RunStop::NoCredential)),
+        Err(PortError::SecretUnavailable) => {
+            return Ok(Prelude::Stopped(RunStop::KeystoreUnavailable));
+        }
+        Err(error) => return Err(AppError::Port(error)),
+    };
+    Ok(Prelude::Ready(key))
+}
+
+/// What one attempted job left the run with (BE-60, BE-64): `Synced` and
+/// `Failed` let the run continue with the next row; `AuthRejected` stops the
+/// destination's queue (401/403, SYNC-09).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Attempted {
+    /// The destination holds the ride (`Uploaded` or `AlreadySynced`).
+    Synced,
+    /// The attempt failed or was refused before the request; the row keeps
+    /// its recorded state and wait.
+    Failed,
+    /// The destination refused the credential (401/403): `credential.state`
+    /// is `rejected`, the queue row stays queued with no next attempt and no
+    /// further request is made (SYNC-09).
+    AuthRejected,
+}
+
+/// Attempt one queue row: mark it `uploading`, upload through the BE-56 path
+/// (the FIT bytes are derived from the stored ride, the `external_id` is the
+/// stable `statsbiker:<ride id>` on every attempt) and record the answer on
+/// the queue row, the per-ride state and the audit log with `actor` (BE-60,
+/// BE-64). The mapping is the run's contract:
+///
+/// - `Uploaded` / `AlreadySynced` → `synced` with the remote id and `now_ms`,
+///   the queue row dropped; a successful answer that names no remote id is a
+///   failed attempt (the same `external_id` answers "already synced" with
+///   it);
+/// - `AuthRejected` → [`Attempted::AuthRejected`]: the credential is
+///   `rejected`, one `auth` audit row, the queue row stays queued with no
+///   next attempt;
+/// - `RateLimited` / `Retryable` / `Unreachable` → `failed` with the next
+///   wait: the longer of the ladder step for the attempt and the
+///   destination's `Retry-After` hint (D-V4-10, SYNC-06);
+/// - `Permanent` → `failed` with no automatic next attempt;
+/// - a path refusal (a tombstoned or merged ride, a failed render) is a
+///   failed attempt with no HTTP status.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn attempt_job(
+    queue: &mut dyn SyncQueuePort,
+    log: &dyn RideLogPort,
+    history: &dyn HistoryPort,
+    switches: &dyn SyncSwitchesPort,
+    file: &dyn RideFilePort,
+    upload: &dyn UploadPort,
+    credential: &mut RunCredential,
+    key: &Secret,
+    job: &SyncJob,
+    now_ms: i64,
+    actor: SyncActor,
+) -> Result<Attempted, AppError> {
+    let attempt = job.attempts.saturating_add(1);
+    queue.mark_uploading(&job.ride_id, DESTINATION, attempt, now_ms)?;
+
+    let answer = upload_finalised_ride(
+        log,
+        history,
+        switches,
+        file,
+        upload,
+        job.ride_id.as_str(),
+        key,
+    );
+    let answer = match answer {
+        Ok(answer) => answer,
+        Err(error) => {
+            // The attempt could not be sent at all (a tombstoned ride, a
+            // merge, a failed render): recorded as a failed attempt, never
+            // left `uploading`.
+            record_path_failure(queue, &job.ride_id, attempt, &error, now_ms, actor)?;
+            return Ok(Attempted::Failed);
+        }
+    };
+
+    let outcome = answer.outcome;
+    match state_for_outcome(outcome) {
+        SyncState::Synced => {
+            let Some(remote_id) = answer.remote_id.as_deref() else {
+                // A successful answer that names no remote id cannot be
+                // recorded as synced (D-V4-7): retry — the same
+                // `external_id` answers "already synced" with the id.
+                let error_text = "the destination's answer named no remote id";
+                queue.record_failure(
+                    &job.ride_id,
+                    DESTINATION,
+                    &SyncFailure {
+                        attempt,
+                        next_attempt_at_ms: wait_instant(
+                            now_ms,
+                            attempt,
+                            outcome,
+                            answer.retry_after_s,
+                        ),
+                        http_status: answer.http_status,
+                        error_text: Some(error_text),
+                        at_ms: now_ms,
+                    },
+                )?;
+                append_audit(
+                    queue,
+                    &job.ride_id,
+                    AuditDraft {
+                        at_ms: now_ms,
+                        event: AUDIT_EVENT_UPLOAD,
+                        outcome: AUDIT_OUTCOME_FAILED,
+                        http_status: answer.http_status,
+                        error_text: Some(error_text),
+                        actor,
+                    },
+                )?;
+                return Ok(Attempted::Failed);
+            };
+            queue.record_uploaded(&job.ride_id, DESTINATION, remote_id, now_ms)?;
+            append_audit(
+                queue,
+                &job.ride_id,
+                AuditDraft {
+                    at_ms: now_ms,
+                    event: AUDIT_EVENT_UPLOAD,
+                    outcome: outcome.audit_word(),
+                    http_status: answer.http_status,
+                    error_text: answer.error_text.as_deref(),
+                    actor,
+                },
+            )?;
+            Ok(Attempted::Synced)
+        }
+        SyncState::Failed => {
+            if stops_queue(outcome) {
+                // 401/403: the destination stops, the credential is reported
+                // rejected and the queue row stays queued with no next
+                // attempt (SYNC-06, SYNC-09, D-V4-10).
+                queue.record_auth_stop(
+                    &job.ride_id,
+                    DESTINATION,
+                    attempt,
+                    answer.http_status,
+                    answer.error_text.as_deref(),
+                    now_ms,
+                )?;
+                credential.state = SyncCredentialState::Rejected;
+                append_audit(
+                    queue,
+                    &job.ride_id,
+                    AuditDraft {
+                        at_ms: now_ms,
+                        event: AUDIT_EVENT_AUTH,
+                        outcome: outcome.audit_word(),
+                        http_status: answer.http_status,
+                        error_text: answer.error_text.as_deref(),
+                        actor,
+                    },
+                )?;
+                return Ok(Attempted::AuthRejected);
+            }
+            queue.record_failure(
+                &job.ride_id,
+                DESTINATION,
+                &SyncFailure {
+                    attempt,
+                    next_attempt_at_ms: wait_instant(
+                        now_ms,
+                        attempt,
+                        outcome,
+                        answer.retry_after_s,
+                    ),
+                    http_status: answer.http_status,
+                    error_text: answer.error_text.as_deref(),
+                    at_ms: now_ms,
+                },
+            )?;
+            append_audit(
+                queue,
+                &job.ride_id,
+                AuditDraft {
+                    at_ms: now_ms,
+                    event: AUDIT_EVENT_UPLOAD,
+                    outcome: outcome.audit_word(),
+                    http_status: answer.http_status,
+                    error_text: answer.error_text.as_deref(),
+                    actor,
+                },
+            )?;
+            Ok(Attempted::Failed)
+        }
+        SyncState::Queued | SyncState::Uploading | SyncState::Conflict => {
+            unreachable!("an upload answer never leaves a ride queued, uploading or in conflict")
+        }
+    }
+}
+
 /// One run shared by the automatic and the manual paths: the switch and
 /// credential prelude, the key read, the job selection and the outcome
 /// mapping with the run's `actor` on every audit row.
@@ -352,33 +582,12 @@ fn run(
     } = ports;
     let mut report = SyncRunReport::default();
 
-    let stored = switches.sync_switches(DESTINATION)?;
-    if !stored.is_on(SyncSwitchKind::RideUpload) {
-        report.stop = Some(RunStop::SwitchOff);
-        return Ok(report);
-    }
-    match credential.state {
-        SyncCredentialState::None => {
-            report.stop = Some(RunStop::NoCredential);
+    let key = match attempt_prelude(switches, secrets, credential)? {
+        Prelude::Ready(key) => key,
+        Prelude::Stopped(stop) => {
+            report.stop = Some(stop);
             return Ok(report);
         }
-        SyncCredentialState::Rejected => {
-            report.stop = Some(RunStop::CredentialRejected);
-            return Ok(report);
-        }
-        SyncCredentialState::Saved => {}
-    }
-    let key = match secrets.read(CREDENTIAL_REFERENCE) {
-        Ok(Some(key)) => key,
-        Ok(None) => {
-            report.stop = Some(RunStop::NoCredential);
-            return Ok(report);
-        }
-        Err(PortError::SecretUnavailable) => {
-            report.stop = Some(RunStop::KeystoreUnavailable);
-            return Ok(report);
-        }
-        Err(error) => return Err(AppError::Port(error)),
     };
 
     let jobs = match selection {
@@ -396,149 +605,16 @@ fn run(
             report.suppressed = report.suppressed.saturating_add(1);
             continue;
         }
-        let attempt = job.attempts.saturating_add(1);
-        queue.mark_uploading(&job.ride_id, DESTINATION, attempt, now_ms)?;
         report.attempted = report.attempted.saturating_add(1);
-
-        let answer = upload_finalised_ride(
-            log,
-            history,
-            switches,
-            file,
-            upload,
-            job.ride_id.as_str(),
-            &key,
-        );
-        let answer = match answer {
-            Ok(answer) => answer,
-            Err(error) => {
-                // The attempt could not be sent at all (a tombstoned ride, a
-                // merge, a failed render): recorded as a failed attempt, never
-                // left `uploading`.
-                record_path_failure(queue, &job.ride_id, attempt, &error, now_ms, actor)?;
+        match attempt_job(
+            queue, log, history, switches, file, upload, credential, &key, &job, now_ms, actor,
+        )? {
+            Attempted::Synced => report.synced = report.synced.saturating_add(1),
+            Attempted::Failed => report.failed = report.failed.saturating_add(1),
+            Attempted::AuthRejected => {
                 report.failed = report.failed.saturating_add(1);
-                continue;
-            }
-        };
-
-        let outcome = answer.outcome;
-        match state_for_outcome(outcome) {
-            SyncState::Synced => {
-                let Some(remote_id) = answer.remote_id.as_deref() else {
-                    // A successful answer that names no remote id cannot be
-                    // recorded as synced (D-V4-7): retry — the same
-                    // `external_id` answers "already synced" with the id.
-                    let error_text = "the destination's answer named no remote id";
-                    queue.record_failure(
-                        &job.ride_id,
-                        DESTINATION,
-                        &SyncFailure {
-                            attempt,
-                            next_attempt_at_ms: wait_instant(
-                                now_ms,
-                                attempt,
-                                outcome,
-                                answer.retry_after_s,
-                            ),
-                            http_status: answer.http_status,
-                            error_text: Some(error_text),
-                            at_ms: now_ms,
-                        },
-                    )?;
-                    report.failed = report.failed.saturating_add(1);
-                    append_audit(
-                        queue,
-                        &job.ride_id,
-                        AuditDraft {
-                            at_ms: now_ms,
-                            event: AUDIT_EVENT_UPLOAD,
-                            outcome: AUDIT_OUTCOME_FAILED,
-                            http_status: answer.http_status,
-                            error_text: Some(error_text),
-                            actor,
-                        },
-                    )?;
-                    continue;
-                };
-                queue.record_uploaded(&job.ride_id, DESTINATION, remote_id, now_ms)?;
-                report.synced = report.synced.saturating_add(1);
-                append_audit(
-                    queue,
-                    &job.ride_id,
-                    AuditDraft {
-                        at_ms: now_ms,
-                        event: AUDIT_EVENT_UPLOAD,
-                        outcome: outcome.audit_word(),
-                        http_status: answer.http_status,
-                        error_text: answer.error_text.as_deref(),
-                        actor,
-                    },
-                )?;
-            }
-            SyncState::Failed => {
-                if stops_queue(outcome) {
-                    // 401/403: the destination stops, the credential is
-                    // reported rejected and the queue row stays queued with no
-                    // next attempt (SYNC-06, SYNC-09, D-V4-10).
-                    queue.record_auth_stop(
-                        &job.ride_id,
-                        DESTINATION,
-                        attempt,
-                        answer.http_status,
-                        answer.error_text.as_deref(),
-                        now_ms,
-                    )?;
-                    credential.state = SyncCredentialState::Rejected;
-                    report.failed = report.failed.saturating_add(1);
-                    report.stop = Some(RunStop::AuthRejected);
-                    append_audit(
-                        queue,
-                        &job.ride_id,
-                        AuditDraft {
-                            at_ms: now_ms,
-                            event: AUDIT_EVENT_AUTH,
-                            outcome: outcome.audit_word(),
-                            http_status: answer.http_status,
-                            error_text: answer.error_text.as_deref(),
-                            actor,
-                        },
-                    )?;
-                    break;
-                }
-                queue.record_failure(
-                    &job.ride_id,
-                    DESTINATION,
-                    &SyncFailure {
-                        attempt,
-                        next_attempt_at_ms: wait_instant(
-                            now_ms,
-                            attempt,
-                            outcome,
-                            answer.retry_after_s,
-                        ),
-                        http_status: answer.http_status,
-                        error_text: answer.error_text.as_deref(),
-                        at_ms: now_ms,
-                    },
-                )?;
-                report.failed = report.failed.saturating_add(1);
-                append_audit(
-                    queue,
-                    &job.ride_id,
-                    AuditDraft {
-                        at_ms: now_ms,
-                        event: AUDIT_EVENT_UPLOAD,
-                        outcome: outcome.audit_word(),
-                        http_status: answer.http_status,
-                        error_text: answer.error_text.as_deref(),
-                        actor,
-                    },
-                )?;
-            }
-            SyncState::Queued | SyncState::Uploading | SyncState::Conflict => {
-                unreachable!(
-                    "an upload answer never leaves a ride queued, uploading or in conflict"
-                )
+                report.stop = Some(RunStop::AuthRejected);
+                break;
             }
         }
     }
