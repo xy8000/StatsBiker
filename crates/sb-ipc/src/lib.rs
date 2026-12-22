@@ -2795,6 +2795,29 @@ pub fn sync_audit_dto(view: &sb_app::SyncAuditView) -> SyncAuditDto {
     }
 }
 
+/// Map the core's conflict view onto the RC-11 `SyncConflictDto` answer of
+/// `sync_conflict { rideId }` (BE-66, SYNC-05): the ride, the destination
+/// word, the conflict reason word, the differing fields in recorded order and
+/// the detection instant. The values are the evidence as recorded — never a
+/// rewrite of the local ride record and never a credential.
+pub fn sync_conflict_dto(view: &sb_app::ConflictView) -> SyncConflictDto {
+    SyncConflictDto {
+        ride_id: view.ride_id.clone(),
+        destination: view.destination,
+        reason: view.reason.word(),
+        fields: view
+            .fields
+            .iter()
+            .map(|field| ConflictFieldDto {
+                field: field.field.clone(),
+                local_value: field.local_value.clone(),
+                remote_value: field.remote_value.clone(),
+            })
+            .collect(),
+        detected_at_epoch_ms: view.detected_at_ms,
+    }
+}
+
 /// One ride's sync facts on its summary/detail (BE-62, SYNC-01, RC-10): the
 /// stored destination state word (`None` = no stored state, the summary's
 /// `notConfigured`), the queue row's next attempt instant, the recorded

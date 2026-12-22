@@ -51,13 +51,13 @@ use sb_ipc::{
     HistoryQueryDto, HomeDto, MergeResultDto, MergeRidesDto, PairedDto, PreRideContext, PreRideDto,
     RetentionPolicyDto, RetentionPreviewDto, RetentionStateDto, RideSyncFacts, SaveAthleteNameDto,
     SaveMaxHrDto, SaveSettingsDto, ScanResultDto, SessionStateDto, SummaryDto, SyncAuditDto,
-    SyncStatusDto, SyncSwitchesDto, WorkoutLibraryDto, apply_ride_sync, athlete_settings_dto,
-    connection_log_export_dto, connection_log_preview_dto, delete_ride_result_dto,
-    device_entry_line, device_readings_dto, devices_dto, duplicate_candidates_dto,
-    export_preview_dto, export_result_dto, history_dto, library_dto, merge_result_dto,
-    planned_entry_dto, pre_ride_dto, retention_preview_dto, retention_state_dto, ride_detail_dto,
-    scan_result_dto, session_state, summary_dto, sync_audit_dto, sync_status_dto,
-    sync_switches_from,
+    SyncConflictDto, SyncStatusDto, SyncSwitchesDto, WorkoutLibraryDto, apply_ride_sync,
+    athlete_settings_dto, connection_log_export_dto, connection_log_preview_dto,
+    delete_ride_result_dto, device_entry_line, device_readings_dto, devices_dto,
+    duplicate_candidates_dto, export_preview_dto, export_result_dto, history_dto, library_dto,
+    merge_result_dto, planned_entry_dto, pre_ride_dto, retention_preview_dto, retention_state_dto,
+    ride_detail_dto, scan_result_dto, session_state, summary_dto, sync_audit_dto,
+    sync_conflict_dto, sync_status_dto, sync_switches_from,
 };
 use sb_ports::{
     AthleteSettings, HistoryRange, HistorySort, HostCapabilities, PortError, RememberedDevice,
@@ -1459,6 +1459,41 @@ impl ShellInner {
         Ok(sync_audit_dto(&view))
     }
 
+    /// `sync_conflict { rideId }` (BE-66, SYNC-05, RC-11): the stored conflict
+    /// record of one ride as the conflict sheet reads it — the reason word,
+    /// the differing fields (local value, remote value) and the detection
+    /// instant. A ride with no conflict record is a non-retryable `ErrorDto`.
+    pub(crate) fn sync_conflict(&mut self, ride_id: &str) -> Result<SyncConflictDto, ErrorDto> {
+        let view = sb_app::sync_conflict(&self.sync_store, ride_id, SYNC_DESTINATION)
+            .map_err(|error| to_error(&error))?;
+        Ok(sync_conflict_dto(&view))
+    }
+
+    /// `resolve_conflict { rideId, choice }` (BE-66, SYNC-05, RC-11): close the
+    /// open conflict of one ride with `keepLocal`, `keepRemoteMetadata` or
+    /// `detach` through `sb_app::resolve`. One audit row with actor `manual`
+    /// and the choice as its outcome; the local ride record is never touched
+    /// and no request is made to the destination. A closed or missing conflict
+    /// and an unknown choice word are non-retryable `ErrorDto`s that write
+    /// nothing. Answers the freshly read status after; the runner is woken.
+    pub(crate) fn resolve_conflict(
+        &mut self,
+        ride_id: &str,
+        choice: &str,
+    ) -> Result<SyncStatusDto, ErrorDto> {
+        let now_ms = self.runtime.clock.epoch_millis() as i64;
+        sb_app::resolve(
+            &mut self.sync_store,
+            ride_id,
+            SYNC_DESTINATION,
+            choice,
+            now_ms,
+        )
+        .map_err(|error| to_error(&error))?;
+        self.sync_signal.wake();
+        self.sync_status()
+    }
+
     /// The credential for one run (BE-60's [`RunCredential`]): the stored
     /// state word checked against the keystore (BE-61's `credential_state`),
     /// so a restored record without its key reads `none` (D-V4-12).
@@ -2647,6 +2682,27 @@ impl Shell {
     pub fn sync_audit(&self, ride_id: Option<String>) -> Result<SyncAuditDto, ErrorDto> {
         self.lane
             .call(move |inner| inner.sync_audit(ride_id.as_deref()))
+    }
+
+    /// `sync_conflict { rideId }` (BE-66, SYNC-05): the stored conflict record
+    /// of one ride — the reason word, the differing fields (`field`,
+    /// `localValue`, `remoteValue`) and the detection instant. A ride with no
+    /// conflict record is a non-retryable `ErrorDto`.
+    pub fn sync_conflict(&self, ride_id: &str) -> Result<SyncConflictDto, ErrorDto> {
+        let ride_id = ride_id.to_owned();
+        self.lane.call(move |inner| inner.sync_conflict(&ride_id))
+    }
+
+    /// `resolve_conflict { rideId, choice }` (BE-66, SYNC-05): close an open
+    /// conflict with `keepLocal`, `keepRemoteMetadata` or `detach`; one audit
+    /// row with actor `manual` and the choice as its outcome, no request to
+    /// the destination and no rewrite of the local record. Answers the status
+    /// after the decision.
+    pub fn resolve_conflict(&self, ride_id: &str, choice: &str) -> Result<SyncStatusDto, ErrorDto> {
+        let ride_id = ride_id.to_owned();
+        let choice = choice.to_owned();
+        self.lane
+            .call(move |inner| inner.resolve_conflict(&ride_id, &choice))
     }
 
     /// One automatic due pass at an explicit instant (BE-62, tests with

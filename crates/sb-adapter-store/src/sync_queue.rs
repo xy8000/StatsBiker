@@ -538,6 +538,76 @@ impl SyncQueuePort for SqliteStore {
         Ok(())
     }
 
+    fn apply_conflict_resolution(
+        &mut self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+        choice: ConflictResolution,
+        at_ms: i64,
+    ) -> Result<(), PortError> {
+        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        // One transaction for the decision and the state it settles: a
+        // refused or failed state move rolls the conflict resolution back.
+        let changed = tx
+            .execute(
+                "UPDATE ride_sync_conflicts SET resolved_at_ms = ?3, resolution = ?4 \
+                 WHERE ride_id = ?1 AND destination = ?2 AND resolved_at_ms IS NULL",
+                params![ride_id.as_str(), destination.word(), at_ms, choice.word()],
+            )
+            .map_err(db_error)?;
+        if changed == 0 {
+            return Err(PortError::Store(format!(
+                "sync conflicts: ride {ride_id} has no open conflict for {}",
+                destination.word()
+            )));
+        }
+        match choice {
+            ConflictResolution::KeepLocal | ConflictResolution::KeepRemoteMetadata => {
+                // Local stays authoritative and the ride returns to `synced`
+                // with its existing remote id and upload instant (D-V4-7);
+                // `remote_missing` stays as stored so a `remoteMissing`
+                // conflict keeps the marker while local stands (BE-66).
+                let changed = tx
+                    .execute(
+                        "UPDATE ride_sync_state SET state = 'synced', http_status = NULL, \
+                         error_text = NULL, updated_at_ms = ?3 \
+                         WHERE ride_id = ?1 AND destination = ?2",
+                        params![ride_id.as_str(), destination.word(), at_ms],
+                    )
+                    .map_err(db_error)?;
+                if changed == 0 {
+                    return Err(PortError::Store(format!(
+                        "sync conflicts: ride {ride_id} has no sync state row to settle for {}",
+                        destination.word()
+                    )));
+                }
+                tx.execute(
+                    "DELETE FROM sync_queue WHERE ride_id = ?1 AND destination = ?2",
+                    params![ride_id.as_str(), destination.word()],
+                )
+                .map_err(db_error)?;
+            }
+            ConflictResolution::Detach => {
+                // Drop the link to the remote copy: the state row (and with it
+                // the remote id and upload instant) and any queue row go, so
+                // the ride reads `localOnly` and only a manual repair queues
+                // it again.
+                tx.execute(
+                    "DELETE FROM sync_queue WHERE ride_id = ?1 AND destination = ?2",
+                    params![ride_id.as_str(), destination.word()],
+                )
+                .map_err(db_error)?;
+                tx.execute(
+                    "DELETE FROM ride_sync_state WHERE ride_id = ?1 AND destination = ?2",
+                    params![ride_id.as_str(), destination.word()],
+                )
+                .map_err(db_error)?;
+            }
+        }
+        tx.commit().map_err(db_error)?;
+        Ok(())
+    }
+
     fn conflict_count(&self, destination: SyncDestination) -> Result<u32, PortError> {
         let count: i64 = self
             .conn()

@@ -47,6 +47,7 @@ pub mod retention;
 pub mod session;
 pub mod settings;
 pub mod signals;
+pub mod sync_conflict;
 pub mod sync_credential;
 pub mod sync_dedupe;
 pub mod sync_remote;
@@ -115,6 +116,7 @@ pub use signals::{
     BEEP_INTERVAL_MS, COUNTDOWN_MS, RideSignal, SHORT_INTERVAL_MAX_S, SignalKind, SignalTick,
     SignalTracker, observe_plan_block,
 };
+pub use sync_conflict::{ConflictView, ResolvedConflict, resolve, sync_conflict};
 pub use sync_credential::{
     CredentialView, credential_reference, credential_state, mark_rejected, set_credential,
     sync_disconnect,

@@ -107,6 +107,8 @@ fn main() {
             sb_shell_laptop::commands::sync_now,
             sb_shell_laptop::commands::repair_ride,
             sb_shell_laptop::commands::sync_audit,
+            sb_shell_laptop::commands::sync_conflict,
+            sb_shell_laptop::commands::resolve_conflict,
         ])
         .run(tauri::generate_context!());
     if let Err(error) = outcome {

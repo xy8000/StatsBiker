@@ -9,8 +9,8 @@ use sb_app::{
 };
 use sb_domain::SyncCredentialState;
 use sb_ipc::{
-    RideSyncFacts, SummaryDto, apply_ride_sync, sync_audit_dto, sync_credential_dto,
-    sync_status_dto, sync_switches_from,
+    RideSyncFacts, SummaryDto, apply_ride_sync, sync_audit_dto, sync_conflict_dto,
+    sync_credential_dto, sync_status_dto, sync_switches_from,
 };
 
 fn switches() -> SyncSwitches {
@@ -129,6 +129,46 @@ fn the_credential_switch_and_audit_mappings_carry_the_contract_words() {
     assert_eq!(audit.entries[0].destination, "intervals");
     assert_eq!(audit.entries[0].actor, "manual");
     assert_eq!(audit.entries[0].http_status, Some(201));
+}
+
+#[test]
+fn the_conflict_view_maps_onto_the_contract_with_the_reason_word_and_fields() {
+    let view = sb_app::ConflictView {
+        ride_id: "ride-7f3a".to_string(),
+        destination: "intervals",
+        reason: sb_domain::SyncConflictReason::RemoteEdited,
+        fields: vec![sb_domain::SyncConflictField {
+            field: "name".to_string(),
+            local_value: "Sweet Spot 60".to_string(),
+            remote_value: "Sweet Spot".to_string(),
+        }],
+        detected_at_ms: 1_797_445_300_000,
+    };
+    let dto = sync_conflict_dto(&view);
+    assert_eq!(dto.ride_id, "ride-7f3a");
+    assert_eq!(dto.destination, "intervals");
+    assert_eq!(dto.reason, "remoteEdited");
+    assert_eq!(dto.detected_at_epoch_ms, 1_797_445_300_000);
+    assert_eq!(dto.fields.len(), 1);
+    assert_eq!(dto.fields[0].field, "name");
+    assert_eq!(dto.fields[0].local_value, "Sweet Spot 60");
+    assert_eq!(dto.fields[0].remote_value, "Sweet Spot");
+    let json = serde_json::to_string(&dto).unwrap();
+    assert!(json.contains("\"remoteEdited\""), "{json}");
+    assert!(
+        json.contains("\"detectedAtEpochMs\":1797445300000"),
+        "{json}"
+    );
+
+    let missing = sync_conflict_dto(&sb_app::ConflictView {
+        ride_id: "ride-7f3b".to_string(),
+        destination: "intervals",
+        reason: sb_domain::SyncConflictReason::RemoteMissing,
+        fields: Vec::new(),
+        detected_at_ms: 1_797_445_300_001,
+    });
+    assert_eq!(missing.reason, "remoteMissing");
+    assert!(missing.fields.is_empty());
 }
 
 #[test]

@@ -432,8 +432,9 @@ pub struct RideSyncRecord {
 /// closed it.
 ///
 /// `resolved_at_ms` and `resolution` are both `None` while the conflict is
-/// open; [`SyncQueuePort::resolve_conflict_row`] sets both once (BE-66) and
-/// never rewrites them. The field rows are insert-only evidence: a later
+/// open; [`SyncQueuePort::resolve_conflict_row`] and
+/// [`SyncQueuePort::apply_conflict_resolution`] set both once (BE-66) and
+/// never rewrite them. The field rows are insert-only evidence: a later
 /// detection never rewrites the recorded values (D-V4-11).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SyncConflictRecord {
@@ -695,6 +696,39 @@ pub trait SyncQueuePort {
     /// (ride, destination) with no conflict row, or one already resolved, is a
     /// loud, permanent [`PortError::Store`] — a conflict is resolved once.
     fn resolve_conflict_row(
+        &mut self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+        choice: ConflictResolution,
+        at_ms: i64,
+    ) -> Result<(), PortError>;
+
+    /// Close the open conflict of (ride, destination) **and** settle the
+    /// ride's sync state for the athlete's choice (BE-66, SYNC-05) in one
+    /// durable transaction:
+    ///
+    /// - the conflict row is closed once exactly as
+    ///   [`SyncQueuePort::resolve_conflict_row`] does it (`resolved_at_ms =
+    ///   at_ms`, `resolution = choice`, the insert-only field rows stay as the
+    ///   recorded evidence of the remote values — for `keepRemoteMetadata`
+    ///   this is the recorded remote metadata kept beside the state);
+    /// - **`keepLocal` / `keepRemoteMetadata`** — the per-ride state row
+    ///   returns to `synced` with its existing `remote_id` and upload instant
+    ///   untouched, `http_status`/`error_text` cleared and `updated_at_ms =
+    ///   at_ms`. The `remote_missing` marker is left as stored: a
+    ///   `remoteMissing` conflict keeps the ride marked remote-missing while
+    ///   local stays authoritative (only a repair re-uploads it and records a
+    ///   new remote id, BE-64). The conflict state row must exist;
+    /// - **`detach`** — the link to the remote copy is dropped: the per-ride
+    ///   state row and any queue row are deleted (the remote id and upload
+    ///   instant are gone and the ride reads `localOnly` / not tracked; a
+    ///   manual repair is the only path that queues it again), the conflict row
+    ///   and its fields stay resolved with `detach`.
+    ///
+    /// A (ride, destination) with no conflict row, or one already resolved, is
+    /// a loud, permanent [`PortError::Store`] and changes nothing (also when
+    /// the state row is missing for `keepLocal`/`keepRemoteMetadata`).
+    fn apply_conflict_resolution(
         &mut self,
         ride_id: &RideId,
         destination: SyncDestination,
