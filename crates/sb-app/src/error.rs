@@ -99,6 +99,20 @@ pub enum AppError {
     /// confirmation (Q29 = a, NFR-15).
     #[error("cannot delete the ride: {reason}")]
     DeleteRefused { reason: &'static str },
+
+    /// The ride-upload switch is off (SYNC-16, D-V4-8, BE-56): the upload use
+    /// case reads the switch before any other port call and refuses with this
+    /// non-retryable answer — zero upload attempts, nothing rendered, nothing
+    /// queued.
+    #[error("ride upload is off: turn ride upload on in Settings before uploading")]
+    RideUploadOff,
+
+    /// A ride that was merged into a primary (DATA-07, BE-41) is hidden from
+    /// history and is not a ride of its own: it is never uploaded separately,
+    /// so the destination never receives a second activity for the same
+    /// recording (BE-56).
+    #[error("ride {ride} was merged into {into} and is not uploaded on its own")]
+    RideMerged { ride: String, into: String },
 }
 
 impl AppError {
@@ -123,7 +137,9 @@ impl AppError {
             | AppError::NoUnfinishedRide
             | AppError::RideNotFound(_)
             | AppError::MergeRefused { .. }
-            | AppError::DeleteRefused { .. } => false,
+            | AppError::DeleteRefused { .. }
+            | AppError::RideUploadOff
+            | AppError::RideMerged { .. } => false,
         }
     }
 }

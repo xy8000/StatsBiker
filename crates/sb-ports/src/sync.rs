@@ -24,7 +24,7 @@
 
 use std::fmt;
 
-use sb_domain::RideId;
+use sb_domain::{ExportFormat, ExportModel, RideId};
 
 use crate::error::PortError;
 use crate::secret::Secret;
@@ -186,6 +186,22 @@ pub trait SyncSwitchesPort {
         kind: SyncSwitchKind,
         enabled: bool,
     ) -> Result<SyncSwitches, PortError>;
+}
+
+/// The bytes of one ride export for the upload (BE-56, D-V4-7).
+///
+/// The upload never reads a file from disk: the use case builds the ride's
+/// [`ExportModel`] from the stored record and asks this port to render it in
+/// one [`ExportFormat`]. The adapter behind it is `sb-adapter-export`'s
+/// existing `export(model, format)` — the one writer every export shares, so
+/// the uploaded FIT file and the athlete's own FIT export cannot disagree.
+///
+/// Synchronous and pure from the caller's view (ADR-0005): the use case
+/// holds no file handle and names no export type.
+pub trait RideFilePort {
+    /// Render `model` in `format`. One call is one render; the bytes are
+    /// returned as they are written to a file or sent as the multipart part.
+    fn render(&self, model: &ExportModel, format: ExportFormat) -> Result<Vec<u8>, PortError>;
 }
 
 /// What one upload attempt answered (SYNC-01, SYNC-03, D-V4-6, D-V4-10,

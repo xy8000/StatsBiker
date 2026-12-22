@@ -48,6 +48,7 @@ pub mod session;
 pub mod settings;
 pub mod signals;
 pub mod sync_settings;
+pub mod sync_upload;
 
 pub use connection_log_export::{
     ConnectionLogExportFormat, ConnectionLogPreview, StoredConnectionLog, connection_log_preview,
@@ -109,3 +110,4 @@ pub use signals::{
     SignalTracker, observe_plan_block,
 };
 pub use sync_settings::SyncSettings;
+pub use sync_upload::upload_finalised_ride;
