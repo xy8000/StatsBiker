@@ -548,9 +548,17 @@ export type SyncStateDto = {
  */
 destination: string, 
 /**
- * `notConfigured` is the only v0.1 state.
+ * The destination-level state word (D-V4-9): `notConfigured`, `queued`,
+ * `uploading`, `synced`, `conflict` or `failed` — never the ride's own
+ * word of [`HistoryRideDto::sync_state`].
  */
-state: string, };
+state: string, 
+/**
+ * The core's computed instant of the next attempt, epoch milliseconds
+ * (D-V4-10, ADR-0006); `null` when nothing waits or no attempt is
+ * scheduled. The screen prints it and does no arithmetic (D-V4-16).
+ */
+nextAttemptAtEpochMs: number | null, };
 
 export type SummaryDto = { rideId: string, 
 /**
@@ -617,7 +625,10 @@ graph: RideGraphDto,
  */
 devices: Array<DeviceLineDto>, 
 /**
- * The sync state per destination (WKT-23, SYNC-07); `notConfigured` in v0.1.
+ * The sync state per destination (WKT-23, SYNC-07); `notConfigured` is
+ * the default of a destination that was never configured, never an
+ * error. RC-11 adds the destination-level state word list and the
+ * core's computed `nextAttemptAtEpochMs` on [`SyncStateDto`].
  */
 sync: Array<SyncStateDto>, 
 /**
@@ -734,9 +745,10 @@ workKj: number | null,
  */
 avgPowerW: number | null, 
 /**
- * The ride's own sync state: `localOnly` in v0.2 (PLT-05; UI-25's
- * `local only` row word, UI-26's SYNC column) — never the summary's
- * destination [`SyncStateDto`].
+ * The ride's own sync state (PLT-05, D-V4-9): one of the five ride-level
+ * words `localOnly`, `pending`, `synced`, `conflict` or `failed` — never
+ * the summary's destination [`SyncStateDto`] (UI-25's `local only` row
+ * word, UI-26's SYNC column).
  */
 syncState: string, 
 /**
@@ -1356,3 +1368,205 @@ remoteId: string | null,
  * upload has recorded one.
  */
 uploadedAtEpochMs: number | null, };
+
+export type SyncQueueRowDto = { 
+/**
+ * The queued ride's id (UI-37, UI-38 open the ride or its repair sheet
+ * from it).
+ */
+rideId: string, 
+/**
+ * The ride's own start, epoch milliseconds (UI-37's row date).
+ */
+startedAtEpochMs: number, 
+/**
+ * The executed plan's workout name; `null` on a plan-less or free ride
+ * (UI-37 prints `—`).
+ */
+workoutName: string | null, 
+/**
+ * The destination word: `intervals` (D-V4-2).
+ */
+destination: string, 
+/**
+ * The destination-level state word (D-V4-9): `queued`, `uploading`,
+ * `synced`, `conflict` or `failed`.
+ */
+state: string, 
+/**
+ * How many attempts this row has had so far (UI-38 `attempts 4 of 5`).
+ */
+attempts: number, 
+/**
+ * The core's computed instant of the next attempt, epoch milliseconds
+ * (D-V4-10, ADR-0006); `null` when no automatic attempt is scheduled
+ * (a permanent failure or an auth stop) — UI-37's `next attempt HH:MM`.
+ */
+nextAttemptAtEpochMs: number | null, 
+/**
+ * The HTTP status of the last attempt, when one reached the server
+ * (UI-38 `HTTP 429`); `null` before any request or when unreachable.
+ */
+httpStatus: number | null, 
+/**
+ * The redacted last error line, if any (UI-38); never the key.
+ */
+errorText: string | null, };
+
+export type SyncStatusDto = { 
+/**
+ * The destination word: `intervals`.
+ */
+destination: string, 
+/**
+ * The destination-level state word (D-V4-9): `notConfigured`, `queued`,
+ * `uploading`, `synced`, `conflict` or `failed`.
+ */
+state: string, 
+/**
+ * Wall-clock instant of the last successful upload, epoch milliseconds;
+ * `null` before the first one — UI-37's `synced <time>` line.
+ */
+lastSyncedAtEpochMs: number | null, 
+/**
+ * How many rides wait in the queue (UI-37, UI-41's unsynced count).
+ */
+queuedCount: number, 
+/**
+ * How many rides are in conflict (UI-37's state line).
+ */
+conflictCount: number, 
+/**
+ * The earliest next attempt across the queue, epoch milliseconds,
+ * computed by the core (ADR-0006); `null` when nothing is scheduled.
+ */
+nextAttemptAtEpochMs: number | null, 
+/**
+ * The credential record — `saved`/`lastFour`/`state` only, never the key.
+ */
+credential: SyncCredentialDto, 
+/**
+ * The destination's four switches in the fixed order of RC-10.
+ */
+switches: SyncSwitchesDto, 
+/**
+ * The queue rows, one per waiting (ride, destination).
+ */
+queue: Array<SyncQueueRowDto>, };
+
+export type SyncCredentialDto = { 
+/**
+ * Whether a credential record is stored for the destination
+ * (`state != none`).
+ */
+saved: boolean, 
+/**
+ * The last four characters of the stored key, or `null` when none is
+ * saved; never the key.
+ */
+lastFour: string | null, 
+/**
+ * The credential state word: `none`, `saved` or `rejected` (SYNC-09).
+ */
+state: string, };
+
+export type SyncAuditEntryDto = { 
+/**
+ * When the attempt was recorded, epoch milliseconds (UI-40 audit row).
+ */
+atEpochMs: number, 
+/**
+ * The destination word: `intervals`.
+ */
+destination: string, 
+/**
+ * The category word the row belongs to (e.g. `rideUpload`).
+ */
+category: string, 
+/**
+ * The event word (e.g. `upload`, `repair`, `resolve`).
+ */
+event: string, 
+/**
+ * What happened (e.g. `uploaded`, `alreadySynced`, `authRejected`,
+ * `rateLimited`, `repaired`, `resolved`).
+ */
+outcome: string, 
+/**
+ * The HTTP status of the attempt when one reached the server, else
+ * `null`.
+ */
+httpStatus: number | null, 
+/**
+ * The redacted error line, if any; never the key.
+ */
+errorText: string | null, 
+/**
+ * The actor word: `automatic` or `manual` (SYNC-07's distinct manual
+ * repair).
+ */
+actor: string, };
+
+export type SyncAuditDto = { 
+/**
+ * The rows in the log's order; empty when nothing has been recorded.
+ */
+entries: Array<SyncAuditEntryDto>, 
+/**
+ * How many rows the log holds in total (across every ride) — the
+ * audit screen's count.
+ */
+totalCount: number, };
+
+export type ConflictFieldDto = { 
+/**
+ * The differing field's name (e.g. `name`, `startTime`).
+ */
+field: string, 
+/**
+ * The local value as the sheet prints it.
+ */
+localValue: string, 
+/**
+ * The remote value as the sheet prints it.
+ */
+remoteValue: string, };
+
+export type SyncConflictDto = { 
+/**
+ * The conflicted ride's id.
+ */
+rideId: string, 
+/**
+ * The destination word: `intervals`.
+ */
+destination: string, 
+/**
+ * The conflict reason word: `remoteEdited` or `remoteMissing`.
+ */
+reason: string, 
+/**
+ * The differing fields (`remoteEdited`); empty for `remoteMissing`.
+ */
+fields: Array<ConflictFieldDto>, 
+/**
+ * When the conflict was detected, epoch milliseconds.
+ */
+detectedAtEpochMs: number, };
+
+export type SetCredentialDto = { 
+/**
+ * The API key the athlete typed; input only, never echoed back in an
+ * answer, a log or an audit row.
+ */
+apiKey: string, };
+
+export type ResolveConflictDto = { 
+/**
+ * The conflicted ride's id.
+ */
+rideId: string, 
+/**
+ * The choice word: `keepLocal`, `keepRemoteMetadata` or `detach`.
+ */
+choice: string, };

@@ -1,0 +1,677 @@
+//! RC-11 — the sync core contract (SYNC-02, SYNC-05, SYNC-07, SYNC-09): golden
+//! JSON for the queue row, the sync status, the credential record, the audit
+//! log, the conflict and their inputs; the D-V4-9 state word lists; the
+//! negative contract (no key in an answer, no job/progress/cancel type, no
+//! `disconnect` command or wording while Q42 is open).
+//!
+//! No `std::fs` here — arch rule R5 scans test code too, so the golden files
+//! are read with `include_str!`.
+
+use sb_ipc::{
+    ConflictFieldDto, HistoryRideDto, ResolveConflictDto, SetCredentialDto, SyncAuditDto,
+    SyncAuditEntryDto, SyncConflictDto, SyncCredentialDto, SyncQueueRowDto, SyncStateDto,
+    SyncStatusDto, sync_switches_dto,
+};
+
+const SYNC_QUEUE_ROW_GOLDEN: &str = include_str!("golden/sync_queue_row_dto.json");
+const SYNC_STATUS_GOLDEN: &str = include_str!("golden/sync_status_dto.json");
+const SYNC_STATUS_EMPTY_GOLDEN: &str = include_str!("golden/sync_status_empty_dto.json");
+const SYNC_CREDENTIAL_GOLDEN: &str = include_str!("golden/sync_credential_dto.json");
+const SYNC_CREDENTIAL_NONE_GOLDEN: &str = include_str!("golden/sync_credential_none_dto.json");
+const SYNC_CREDENTIAL_REJECTED_GOLDEN: &str =
+    include_str!("golden/sync_credential_rejected_dto.json");
+const SYNC_AUDIT_ENTRY_GOLDEN: &str = include_str!("golden/sync_audit_entry_dto.json");
+const SYNC_AUDIT_GOLDEN: &str = include_str!("golden/sync_audit_dto.json");
+const CONFLICT_FIELD_GOLDEN: &str = include_str!("golden/conflict_field_dto.json");
+const SYNC_CONFLICT_GOLDEN: &str = include_str!("golden/sync_conflict_dto.json");
+const SYNC_CONFLICT_REMOTE_MISSING_GOLDEN: &str =
+    include_str!("golden/sync_conflict_remote_missing_dto.json");
+const SET_CREDENTIAL_GOLDEN: &str = include_str!("golden/set_credential_dto.json");
+const RESOLVE_CONFLICT_GOLDEN: &str = include_str!("golden/resolve_conflict_dto.json");
+
+/// D-V4-9: the six destination-level words (the summary's `SyncStateDto.state`
+/// and the status's `state`).
+const DESTINATION_STATE_WORDS: [&str; 6] = [
+    "notConfigured",
+    "queued",
+    "uploading",
+    "synced",
+    "conflict",
+    "failed",
+];
+
+/// D-V4-9: the five queue-row words — the destination words a queue row can
+/// carry (`notConfigured` never names a row; a row is work for a configured
+/// destination).
+const QUEUE_ROW_STATE_WORDS: [&str; 5] = ["queued", "uploading", "synced", "conflict", "failed"];
+
+/// D-V4-9 / PLT-05: the five ride-level words (`HistoryRideDto.syncState`).
+const RIDE_STATE_WORDS: [&str; 5] = ["localOnly", "pending", "synced", "conflict", "failed"];
+
+/// The seven commands RC-11 fixes; no `disconnect` command exists (Q42 open).
+const COMMANDS: [&str; 7] = [
+    "sync_status",
+    "sync_audit",
+    "set_credential",
+    "sync_now",
+    "repair_ride",
+    "sync_conflict",
+    "resolve_conflict",
+];
+
+const DUMMY_KEY: &str = "test-key-not-real";
+
+fn assert_golden(actual: serde_json::Value, golden: &str) {
+    let expected: serde_json::Value = serde_json::from_str(golden).expect("golden is valid JSON");
+    assert_eq!(actual, expected);
+}
+
+fn sorted_keys(value: &serde_json::Value) -> Vec<&str> {
+    let mut keys: Vec<&str> = value
+        .as_object()
+        .expect("an object")
+        .keys()
+        .map(|key| key.as_str())
+        .collect();
+    keys.sort_unstable();
+    keys
+}
+
+fn collect_keys<'a>(value: &'a serde_json::Value, keys: &mut Vec<&'a str>) {
+    match value {
+        serde_json::Value::Object(map) => {
+            for (key, inner) in map {
+                keys.push(key.as_str());
+                collect_keys(inner, keys);
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                collect_keys(item, keys);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn queue_row() -> SyncQueueRowDto {
+    SyncQueueRowDto {
+        ride_id: "ride-7f3a".into(),
+        started_at_epoch_ms: 1_797_444_000_000,
+        workout_name: Some("Sweet Spot 60".into()),
+        destination: "intervals",
+        state: "queued",
+        attempts: 2,
+        next_attempt_at_epoch_ms: Some(1_797_445_320_000),
+        http_status: Some(429),
+        error_text: Some("429 Too Many Requests".into()),
+    }
+}
+
+fn credential_saved() -> SyncCredentialDto {
+    SyncCredentialDto {
+        saved: true,
+        last_four: Some("7f2a".into()),
+        state: "saved",
+    }
+}
+
+fn credential_none() -> SyncCredentialDto {
+    SyncCredentialDto {
+        saved: false,
+        last_four: None,
+        state: "none",
+    }
+}
+
+fn audit_entry() -> SyncAuditEntryDto {
+    SyncAuditEntryDto {
+        at_epoch_ms: 1_797_445_260_000,
+        destination: "intervals",
+        category: "rideUpload".into(),
+        event: "upload".into(),
+        outcome: "uploaded".into(),
+        http_status: Some(201),
+        error_text: None,
+        actor: "automatic",
+    }
+}
+
+fn conflict_field() -> ConflictFieldDto {
+    ConflictFieldDto {
+        field: "name".into(),
+        local_value: "Sweet Spot 60".into(),
+        remote_value: "Sweet Spot".into(),
+    }
+}
+
+fn status_with_queue() -> SyncStatusDto {
+    SyncStatusDto {
+        destination: "intervals",
+        state: "queued",
+        last_synced_at_epoch_ms: Some(1_797_445_260_000),
+        queued_count: 1,
+        conflict_count: 0,
+        next_attempt_at_epoch_ms: Some(1_797_445_320_000),
+        credential: credential_saved(),
+        switches: sync_switches_dto("intervals", false, false, false, true),
+        queue: vec![queue_row()],
+    }
+}
+
+fn status_empty() -> SyncStatusDto {
+    SyncStatusDto {
+        destination: "intervals",
+        state: "notConfigured",
+        last_synced_at_epoch_ms: None,
+        queued_count: 0,
+        conflict_count: 0,
+        next_attempt_at_epoch_ms: None,
+        credential: credential_none(),
+        switches: sync_switches_dto("intervals", false, false, false, false),
+        queue: Vec::new(),
+    }
+}
+
+fn history_row(sync_state: &'static str) -> HistoryRideDto {
+    HistoryRideDto {
+        ride_id: "ride-7f3a".into(),
+        started_at_epoch_ms: 1_797_444_000_000,
+        workout_id: Some("starter-sweet-spot-3x20".into()),
+        workout_name: Some("Sweet Spot 3 × 20".into()),
+        duration_ms: 1_200_000,
+        work_kj: Some(235),
+        avg_power_w: Some(196),
+        sync_state,
+        free_ride: false,
+        has_plan: true,
+        merged_from: Vec::new(),
+    }
+}
+
+// --- golden JSON per new type -------------------------------------------------
+
+#[test]
+fn sync_queue_row_dto_golden() {
+    let json = serde_json::to_value(queue_row()).unwrap();
+    assert_golden(json.clone(), SYNC_QUEUE_ROW_GOLDEN);
+    assert_eq!(
+        sorted_keys(&json),
+        [
+            "attempts",
+            "destination",
+            "errorText",
+            "httpStatus",
+            "nextAttemptAtEpochMs",
+            "rideId",
+            "startedAtEpochMs",
+            "state",
+            "workoutName",
+        ]
+    );
+}
+
+#[test]
+fn sync_status_dto_golden() {
+    let json = serde_json::to_value(status_with_queue()).unwrap();
+    assert_golden(json.clone(), SYNC_STATUS_GOLDEN);
+    assert_eq!(
+        sorted_keys(&json),
+        [
+            "conflictCount",
+            "credential",
+            "destination",
+            "lastSyncedAtEpochMs",
+            "nextAttemptAtEpochMs",
+            "queue",
+            "queuedCount",
+            "state",
+            "switches",
+        ]
+    );
+}
+
+#[test]
+fn sync_status_empty_dto_golden() {
+    let json = serde_json::to_value(status_empty()).unwrap();
+    assert_golden(json.clone(), SYNC_STATUS_EMPTY_GOLDEN);
+    assert_eq!(json["queue"], serde_json::json!([]));
+    assert_eq!(json["credential"]["state"], "none");
+    assert_eq!(json["credential"]["saved"], false);
+    assert!(json["credential"]["lastFour"].is_null());
+    assert_eq!(json["queuedCount"], 0);
+    assert_eq!(json["conflictCount"], 0);
+    assert!(json["lastSyncedAtEpochMs"].is_null());
+    assert!(json["nextAttemptAtEpochMs"].is_null());
+}
+
+#[test]
+fn sync_credential_dto_golden() {
+    let json = serde_json::to_value(credential_saved()).unwrap();
+    assert_golden(json.clone(), SYNC_CREDENTIAL_GOLDEN);
+    assert_eq!(sorted_keys(&json), ["lastFour", "saved", "state"]);
+}
+
+#[test]
+fn sync_credential_none_dto_golden() {
+    let json = serde_json::to_value(credential_none()).unwrap();
+    assert_golden(json.clone(), SYNC_CREDENTIAL_NONE_GOLDEN);
+    assert_eq!(json["state"], "none");
+    assert_eq!(json["saved"], false);
+    assert!(json["lastFour"].is_null());
+}
+
+#[test]
+fn sync_credential_rejected_dto_golden() {
+    let rejected = SyncCredentialDto {
+        saved: true,
+        last_four: Some("7f2a".into()),
+        state: "rejected",
+    };
+    let json = serde_json::to_value(rejected).unwrap();
+    assert_golden(json.clone(), SYNC_CREDENTIAL_REJECTED_GOLDEN);
+    assert_eq!(json["state"], "rejected");
+    assert_eq!(json["saved"], true);
+    assert_eq!(json["lastFour"], "7f2a");
+}
+
+#[test]
+fn sync_audit_entry_dto_golden() {
+    let json = serde_json::to_value(audit_entry()).unwrap();
+    assert_golden(json.clone(), SYNC_AUDIT_ENTRY_GOLDEN);
+    assert_eq!(
+        sorted_keys(&json),
+        [
+            "actor",
+            "atEpochMs",
+            "category",
+            "destination",
+            "errorText",
+            "event",
+            "httpStatus",
+            "outcome",
+        ]
+    );
+}
+
+#[test]
+fn sync_audit_dto_golden() {
+    let manual = SyncAuditEntryDto {
+        at_epoch_ms: 1_797_445_390_000,
+        destination: "intervals",
+        category: "rideUpload".into(),
+        event: "repair".into(),
+        outcome: "repaired".into(),
+        http_status: Some(200),
+        error_text: None,
+        actor: "manual",
+    };
+    let dto = SyncAuditDto {
+        entries: vec![audit_entry(), manual],
+        total_count: 2,
+    };
+    let json = serde_json::to_value(&dto).unwrap();
+    assert_golden(json.clone(), SYNC_AUDIT_GOLDEN);
+    assert_eq!(sorted_keys(&json), ["entries", "totalCount"]);
+    let rows = json["entries"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["actor"], "automatic");
+    assert_eq!(rows[1]["actor"], "manual");
+}
+
+#[test]
+fn conflict_field_dto_golden() {
+    let json = serde_json::to_value(conflict_field()).unwrap();
+    assert_golden(json.clone(), CONFLICT_FIELD_GOLDEN);
+    assert_eq!(sorted_keys(&json), ["field", "localValue", "remoteValue"]);
+}
+
+#[test]
+fn sync_conflict_dto_golden() {
+    let dto = SyncConflictDto {
+        ride_id: "ride-7f3a".into(),
+        destination: "intervals",
+        reason: "remoteEdited",
+        fields: vec![conflict_field()],
+        detected_at_epoch_ms: 1_797_445_300_000,
+    };
+    let json = serde_json::to_value(dto).unwrap();
+    assert_golden(json.clone(), SYNC_CONFLICT_GOLDEN);
+    assert_eq!(
+        sorted_keys(&json),
+        [
+            "destination",
+            "detectedAtEpochMs",
+            "fields",
+            "reason",
+            "rideId",
+        ]
+    );
+}
+
+#[test]
+fn sync_conflict_remote_missing_dto_golden() {
+    let dto = SyncConflictDto {
+        ride_id: "ride-7f3a".into(),
+        destination: "intervals",
+        reason: "remoteMissing",
+        fields: Vec::new(),
+        detected_at_epoch_ms: 1_797_445_300_000,
+    };
+    let json = serde_json::to_value(&dto).unwrap();
+    assert_golden(json.clone(), SYNC_CONFLICT_REMOTE_MISSING_GOLDEN);
+    assert_eq!(json["reason"], "remoteMissing");
+    assert_eq!(json["fields"], serde_json::json!([]));
+}
+
+#[test]
+fn set_credential_dto_golden_and_parse() {
+    let dto = SetCredentialDto {
+        api_key: DUMMY_KEY.into(),
+    };
+    let json = serde_json::to_value(&dto).unwrap();
+    assert_golden(json.clone(), SET_CREDENTIAL_GOLDEN);
+    assert_eq!(sorted_keys(&json), ["apiKey"]);
+
+    let parsed: SetCredentialDto =
+        serde_json::from_str(SET_CREDENTIAL_GOLDEN).expect("the input parses");
+    assert_eq!(parsed, dto);
+    assert_eq!(parsed.api_key, DUMMY_KEY);
+}
+
+#[test]
+fn resolve_conflict_dto_golden_and_parse() {
+    let dto = ResolveConflictDto {
+        ride_id: "ride-7f3a".into(),
+        choice: "keepLocal".into(),
+    };
+    let json = serde_json::to_value(&dto).unwrap();
+    assert_golden(json.clone(), RESOLVE_CONFLICT_GOLDEN);
+    assert_eq!(sorted_keys(&json), ["choice", "rideId"]);
+
+    let parsed: ResolveConflictDto =
+        serde_json::from_str(RESOLVE_CONFLICT_GOLDEN).expect("the input parses");
+    assert_eq!(parsed, dto);
+}
+
+#[test]
+fn resolve_conflict_accepts_the_three_choice_words() {
+    for choice in ["keepLocal", "keepRemoteMetadata", "detach"] {
+        let dto = ResolveConflictDto {
+            ride_id: "ride-7f3a".into(),
+            choice: choice.into(),
+        };
+        assert_eq!(serde_json::to_value(&dto).unwrap()["choice"], choice);
+    }
+}
+
+// --- the D-V4-9 state word lists ---------------------------------------------
+
+#[test]
+fn destination_state_words_match_d_v4_9_exactly() {
+    assert_eq!(
+        DESTINATION_STATE_WORDS,
+        [
+            "notConfigured",
+            "queued",
+            "uploading",
+            "synced",
+            "conflict",
+            "failed"
+        ]
+    );
+    for word in DESTINATION_STATE_WORDS {
+        assert!(
+            word.chars().next().is_some_and(|c| c.is_ascii_lowercase()),
+            "D-V4-9: a state word starts lower-case like `setpoint`: {word}"
+        );
+        let summary_row = SyncStateDto {
+            destination: "Intervals.icu".into(),
+            state: word,
+            next_attempt_at_epoch_ms: None,
+        };
+        assert_eq!(serde_json::to_value(summary_row).unwrap()["state"], word);
+
+        let mut status = status_empty();
+        status.state = word;
+        assert_eq!(serde_json::to_value(status).unwrap()["state"], word);
+    }
+}
+
+#[test]
+fn queue_row_states_are_the_five_destination_words_a_row_can_carry() {
+    assert_eq!(
+        QUEUE_ROW_STATE_WORDS,
+        ["queued", "uploading", "synced", "conflict", "failed"]
+    );
+    for word in QUEUE_ROW_STATE_WORDS {
+        assert!(
+            DESTINATION_STATE_WORDS.contains(&word),
+            "a queue row state is a D-V4-9 destination word: {word}"
+        );
+        assert_ne!(word, "notConfigured", "no queue row is notConfigured");
+        let mut row = queue_row();
+        row.state = word;
+        assert_eq!(serde_json::to_value(row).unwrap()["state"], word);
+    }
+}
+
+#[test]
+fn ride_sync_words_match_d_v4_9_exactly() {
+    assert_eq!(
+        RIDE_STATE_WORDS,
+        ["localOnly", "pending", "synced", "conflict", "failed"]
+    );
+    for word in RIDE_STATE_WORDS {
+        assert!(
+            word.chars().next().is_some_and(|c| c.is_ascii_lowercase()),
+            "D-V4-9: a state word starts lower-case: {word}"
+        );
+        let json = serde_json::to_value(history_row(word)).unwrap();
+        assert_eq!(json["syncState"], word);
+        assert!(
+            json["syncState"].is_string(),
+            "the history row carries the ride's own word, never the destination object"
+        );
+    }
+}
+
+#[test]
+fn the_ride_and_destination_word_lists_stay_distinct() {
+    // PLT-05 vs SYNC-07: the shared words mean different levels, and `pending`
+    // / `localOnly` never leak into a destination state.
+    for ride_word in ["localOnly", "pending"] {
+        assert!(
+            !DESTINATION_STATE_WORDS.contains(&ride_word),
+            "{ride_word} is a ride-level word only"
+        );
+    }
+    for destination_word in ["notConfigured", "queued", "uploading"] {
+        assert!(
+            !RIDE_STATE_WORDS.contains(&destination_word),
+            "{destination_word} is a destination-level word only"
+        );
+    }
+}
+
+// --- the credential contract: never the key in an answer ---------------------
+
+#[test]
+fn set_credential_debug_prints_the_redacted_form_only() {
+    let dto = SetCredentialDto {
+        api_key: DUMMY_KEY.into(),
+    };
+    let debug = format!("{dto:?}");
+    assert!(
+        !debug.contains(DUMMY_KEY),
+        "D-V4-12: a key never appears in a Debug string"
+    );
+    assert!(
+        debug.contains("••••"),
+        "the key is redacted, not hidden by accident"
+    );
+}
+
+#[test]
+fn no_output_dto_carries_a_key_or_a_credential_field_holding_one() {
+    let mut values = vec![
+        serde_json::to_value(queue_row()).unwrap(),
+        serde_json::to_value(status_with_queue()).unwrap(),
+        serde_json::to_value(status_empty()).unwrap(),
+        serde_json::to_value(credential_saved()).unwrap(),
+        serde_json::to_value(credential_none()).unwrap(),
+        serde_json::to_value(audit_entry()).unwrap(),
+        serde_json::to_value(SyncAuditDto {
+            entries: vec![audit_entry()],
+            total_count: 1,
+        })
+        .unwrap(),
+        serde_json::to_value(conflict_field()).unwrap(),
+        serde_json::to_value(SyncConflictDto {
+            ride_id: "ride-7f3a".into(),
+            destination: "intervals",
+            reason: "remoteEdited",
+            fields: vec![conflict_field()],
+            detected_at_epoch_ms: 1_797_445_300_000,
+        })
+        .unwrap(),
+    ];
+    let mut keys = Vec::new();
+    for value in &mut values {
+        collect_keys(value, &mut keys);
+    }
+    assert!(
+        keys.len() > 20,
+        "the sweep walked every field of every answer"
+    );
+
+    for key in &keys {
+        let lower = key.to_ascii_lowercase();
+        for forbidden in ["apikey", "secret", "password", "token"] {
+            assert!(
+                !lower.contains(forbidden),
+                "RC-11/D-V4-12: no output DTO field carries a credential value: {key}"
+            );
+        }
+    }
+    for value in &values {
+        let text = serde_json::to_string(value).unwrap();
+        assert!(!text.contains(DUMMY_KEY), "no answer echoes a key: {text}");
+    }
+
+    // The credential record names its three facts only.
+    let credential = serde_json::to_value(status_with_queue().credential).unwrap();
+    assert_eq!(sorted_keys(&credential), ["lastFour", "saved", "state"]);
+    assert_eq!(credential["lastFour"].as_str().unwrap().len(), 4);
+}
+
+#[test]
+fn sync_status_answers_never_carry_the_set_credential_key() {
+    // The input carries the key; the answer is SyncStatusDto with the record
+    // only. Serialise the answer after a credential record was stored and
+    // assert the input's key value appears nowhere.
+    let input: SetCredentialDto =
+        serde_json::from_str(SET_CREDENTIAL_GOLDEN).expect("input parses");
+    let answer = serde_json::to_string(&status_with_queue()).unwrap();
+    assert!(!answer.contains(&input.api_key));
+    assert!(!format!("{input:?}").contains(&input.api_key));
+}
+
+// --- the negative contract ----------------------------------------------------
+
+#[test]
+fn no_job_progress_or_cancel_type_or_field_exists() {
+    let type_names = [
+        "SyncQueueRowDto",
+        "SyncStatusDto",
+        "SyncCredentialDto",
+        "SyncAuditEntryDto",
+        "SyncAuditDto",
+        "ConflictFieldDto",
+        "SyncConflictDto",
+        "SetCredentialDto",
+        "ResolveConflictDto",
+        "SyncStateDto",
+        "HistoryRideDto",
+    ];
+    for name in type_names {
+        let lower = name.to_ascii_lowercase();
+        for forbidden in ["job", "progress", "cancel", "disconnect"] {
+            assert!(
+                !lower.contains(forbidden),
+                "RC-11: no {forbidden} type belongs to the sync contract: {name}"
+            );
+        }
+    }
+
+    let mut values = vec![
+        serde_json::to_value(queue_row()).unwrap(),
+        serde_json::to_value(status_with_queue()).unwrap(),
+        serde_json::to_value(status_empty()).unwrap(),
+        serde_json::to_value(credential_saved()).unwrap(),
+        serde_json::to_value(audit_entry()).unwrap(),
+        serde_json::to_value(conflict_field()).unwrap(),
+        serde_json::to_value(SyncConflictDto {
+            ride_id: "ride-7f3a".into(),
+            destination: "intervals",
+            reason: "remoteEdited",
+            fields: vec![conflict_field()],
+            detected_at_epoch_ms: 1_797_445_300_000,
+        })
+        .unwrap(),
+        serde_json::to_value(SetCredentialDto {
+            api_key: DUMMY_KEY.into(),
+        })
+        .unwrap(),
+        serde_json::to_value(ResolveConflictDto {
+            ride_id: "ride-7f3a".into(),
+            choice: "keepLocal".into(),
+        })
+        .unwrap(),
+    ];
+    let mut keys = Vec::new();
+    for value in &mut values {
+        collect_keys(value, &mut keys);
+    }
+    assert!(keys.len() > 20, "the sweep walked every field");
+    for key in &keys {
+        let lower = key.to_ascii_lowercase();
+        for forbidden in [
+            "percent",
+            "progress",
+            "job",
+            "cancel",
+            "disconnect",
+            "secret",
+            "password",
+            "token",
+        ] {
+            assert!(
+                !lower.contains(forbidden),
+                "RC-11: the contract carries no {forbidden} field: {key}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_commands_fixed_by_rc_11_carry_no_disconnect_while_q42_is_open() {
+    assert_eq!(
+        COMMANDS,
+        [
+            "sync_status",
+            "sync_audit",
+            "set_credential",
+            "sync_now",
+            "repair_ride",
+            "sync_conflict",
+            "resolve_conflict",
+        ]
+    );
+    for command in COMMANDS {
+        assert!(
+            !command.to_ascii_lowercase().contains("disconnect"),
+            "Q42 is open: no disconnect command is defined by RC-11: {command}"
+        );
+    }
+}

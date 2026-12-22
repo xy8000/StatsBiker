@@ -287,6 +287,7 @@ fn sync_state_is_the_rides_own_word_not_the_destination_dto() {
     let destination = serde_json::to_value(SyncStateDto {
         destination: "Intervals.icu".into(),
         state: "notConfigured",
+        next_attempt_at_epoch_ms: None,
     })
     .unwrap();
     assert!(destination.is_object());

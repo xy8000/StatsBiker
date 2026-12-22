@@ -693,8 +693,8 @@ describe("summary sync state rows (UI-16, WKT-23, SYNC-07)", () => {
     const screen = await renderDto(
       withDto({
         sync: [
-          { destination: "Intervals.icu", state: "notConfigured" },
-          { destination: "Strava", state: "notConfigured" }
+          { destination: "Intervals.icu", state: "notConfigured", nextAttemptAtEpochMs: null },
+          { destination: "Strava", state: "notConfigured", nextAttemptAtEpochMs: null }
         ]
       })
     );

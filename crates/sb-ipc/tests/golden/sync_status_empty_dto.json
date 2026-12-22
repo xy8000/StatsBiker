@@ -1,0 +1,35 @@
+{
+  "destination": "intervals",
+  "state": "notConfigured",
+  "lastSyncedAtEpochMs": null,
+  "queuedCount": 0,
+  "conflictCount": 0,
+  "nextAttemptAtEpochMs": null,
+  "credential": {
+    "saved": false,
+    "lastFour": null,
+    "state": "none"
+  },
+  "switches": {
+    "destination": "intervals",
+    "switches": [
+      {
+        "kind": "metadata",
+        "enabled": false
+      },
+      {
+        "kind": "plannedWorkouts",
+        "enabled": false
+      },
+      {
+        "kind": "templateLibrary",
+        "enabled": false
+      },
+      {
+        "kind": "rideUpload",
+        "enabled": false
+      }
+    ]
+  },
+  "queue": []
+}
