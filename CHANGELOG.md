@@ -8,6 +8,33 @@ footer also name.
 
 <!-- Entries are prepended below this line by the release workflow. -->
 
+## v0.1.14 — 2026-12-22
+
+### Features
+
+- **#285**: Norwegian 4 × 4 as the fifth starter session (`222a034`)
+
+### Fixes
+
+- **#292**: fresh-store startup test waits generously for Ready (`bc80ee3`)
+- **#284**: Scan-sources divider starts at the card content edge (`21b0bee`)
+- **#283**: Playwright-Timeouts straffen (15 s Test, 3 s expect, 5 s Action/Navigation, 15 s webServer) (`44e9be1`)
+- **#281,#282,#286**: start window first, multi-instance store, honest BLE contention note (`d19e09b`)
+
+### Documentation
+
+- **openproject**: regenerate the mirror after the DEV-11 wording change (`93aec96`)
+
+### Tests
+
+- **#281**: pin the grace/detach branches that made service.rs coverage flap (`ccee011`)
+
+### Other changes
+
+- Cover the default-build shell surface and the lane/detached trainers (`a7e09ff`)
+- Fix Tauri async command Result rule for the five read commands (`616c190`)
+- Refresh OpenProject export after the §8.9 refusal-rule docs update (`165a9f2`)
+- Fix #280: async commands, one session owner, no I/O under state, no dropped scale tap (`567e732`)
 ## v0.1.13 — 2026-12-21
 
 ### Fixes
