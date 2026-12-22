@@ -7,6 +7,7 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  POLL_FAILURE_THRESHOLD,
   POLL_INTERVAL_MS,
   ROUTES,
   ROUTE_TABLE,
@@ -901,13 +902,15 @@ describe("app shell session_state poll", () => {
     }
   });
 
-  it("stops polling and shows the error state when a poll fails", async () => {
+  it("keeps the ride and its last snapshot when one poll fails, and recovers on the next tick (issue 287)", async () => {
     vi.useFakeTimers();
     const fixture = createFixtureTransport("default");
     const calls: string[] = [];
+    let failuresLeft = 0;
     setTransport((command, args) => {
       calls.push(command);
-      if (command === "session_state") {
+      if (command === "session_state" && failuresLeft > 0) {
+        failuresLeft -= 1;
         return Promise.reject({ message: "bridge lost", retryable: false });
       }
       return fixture(command, args);
@@ -915,14 +918,89 @@ describe("app shell session_state poll", () => {
 
     const shell = createShell({ route: "workout" });
     await flush();
+    const ride = (): (HTMLElement & { dto: SessionStateDto | null }) | null =>
+      shell.querySelector("sb-screen-workout");
+    expect(ride()?.dto?.state).toBe("running");
 
-    expect(shell.error).toEqual({ message: "bridge lost", retryable: false });
-    expect(screen(shell, "sb-screen-workout")).toBe(false);
-    expect(errorBody(shell)).toContain("bridge lost");
+    // One dropped reply is transport noise: never the shell error screen, the
+    // last snapshot stays painted and no warning is shown for a single miss.
+    failuresLeft = 1;
+    const before = sessionCalls(calls);
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+    await flush();
+    expect(sessionCalls(calls)).toBe(before + 1);
+    expect(shell.error).toBeNull();
+    expect(errorView(shell)?.hidden).toBe(true);
+    expect(screen(shell, "sb-screen-workout")).toBe(true);
+    expect(ride()?.dto?.state).toBe("running");
+    expect(shell.querySelector("sb-screen-workout sb-notice")).toBeNull();
 
-    const after = sessionCalls(calls);
-    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 5);
-    expect(sessionCalls(calls)).toBe(after);
+    // The next tick retries and succeeds: the poll runs on normally.
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+    await flush();
+    expect(sessionCalls(calls)).toBe(before + 2);
+    expect(shell.error).toBeNull();
+    expect(screen(shell, "sb-screen-workout")).toBe(true);
+    expect(ride()?.dto?.state).toBe("running");
+  });
+
+  it("warns in the ride after N consecutive failed polls and clears the warning when a poll succeeds (issue 287)", async () => {
+    vi.useFakeTimers();
+    const fixture = createFixtureTransport("default");
+    const calls: string[] = [];
+    let failing = false;
+    setTransport((command, args) => {
+      calls.push(command);
+      if (command === "session_state" && failing) {
+        return Promise.reject({ message: "bridge lost", retryable: false });
+      }
+      return fixture(command, args);
+    });
+
+    const shell = createShell({ route: "workout" });
+    await flush();
+    expect(shell.querySelector("sb-screen-workout sb-notice")).toBeNull();
+
+    failing = true;
+    for (let i = 0; i < POLL_FAILURE_THRESHOLD - 1; i += 1) {
+      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+      await flush();
+      // Below the threshold a failed poll stays silent.
+      expect(shell.querySelector("sb-screen-workout sb-notice")).toBeNull();
+    }
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+    await flush();
+
+    // N in a row: the ride stays mounted (never the error screen) and the
+    // reserved notice box carries the warning.
+    expect(shell.error).toBeNull();
+    expect(errorView(shell)?.hidden).toBe(true);
+    expect(shell.route).toBe("workout");
+    expect(screen(shell, "sb-screen-workout")).toBe(true);
+    const warning = shell.querySelector("sb-screen-workout sb-notice");
+    expect(warning).not.toBeNull();
+    expect(warning?.getAttribute("data-tone")).toBe("warning");
+    expect(warning?.querySelector(".sb-notice__label")?.textContent).toBe(
+      t("screens.workout.pollError.label")
+    );
+    expect(warning?.querySelector(".sb-notice__cause")?.textContent).toBe(
+      t("screens.workout.pollError.cause")
+    );
+
+    // The poll keeps retrying and the warning holds while the failures last.
+    const pollsBefore = sessionCalls(calls);
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+    await flush();
+    expect(sessionCalls(calls)).toBe(pollsBefore + 1);
+    expect(shell.querySelector("sb-screen-workout sb-notice")).not.toBeNull();
+
+    // A successful poll clears the warning on its own.
+    failing = false;
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+    await flush();
+    expect(shell.error).toBeNull();
+    expect(screen(shell, "sb-screen-workout")).toBe(true);
+    expect(shell.querySelector("sb-screen-workout sb-notice")).toBeNull();
   });
 });
 

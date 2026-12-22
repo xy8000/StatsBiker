@@ -130,6 +130,14 @@ export const SCREENS: Record<RouteName, Screen> = {
 /** The poll cadence on the workout route (NFR-09: ≤ 200 ms sample-to-screen). */
 export const POLL_INTERVAL_MS = 100;
 
+/**
+ * Consecutive failed `session_state` polls before the ride screen warns (issue 287):
+ * one dropped reply is transport noise, a stretch of 300 ms without an answer
+ * is worth telling the athlete — the ride stays mounted and the next good poll
+ * clears the warning.
+ */
+export const POLL_FAILURE_THRESHOLD = 3;
+
 /** The scale bounds of WKT-19/WKT-29: 50…200 % of the start FTP. */
 const SCALE_MIN_PERCENT = 50;
 const SCALE_MAX_PERCENT = 200;
@@ -344,6 +352,10 @@ export class SbAppShell extends SbElement {
   #pollTimer: ReturnType<typeof setInterval> | null = null;
   #pollInFlight = false;
   #pollGeneration = 0;
+  // Consecutive failed `session_state` polls (issue 287): a single failure is
+  // transport noise, the last snapshot stays painted and the next tick
+  // retries; the screen warns once the stretch reaches the threshold.
+  #pollFailures = 0;
   // One command of the BE-06 surface in flight at a time (UI-22): a second
   // tap on the same control neither duplicates the command nor races it.
   #commandBusy = false;
@@ -981,6 +993,7 @@ export class SbAppShell extends SbElement {
   #startPoll(): void {
     if (this.#pollTimer !== null) return;
     this.#pollGeneration += 1;
+    this.#pollFailures = 0;
     const generation = this.#pollGeneration;
     this.#pollTimer = setInterval(() => void this.#pollTick(generation), POLL_INTERVAL_MS);
     void this.#pollTick(generation);
@@ -992,6 +1005,7 @@ export class SbAppShell extends SbElement {
     this.#pollTimer = null;
     this.#pollGeneration += 1;
     this.#pollInFlight = false;
+    this.#pollFailures = 0;
   }
 
   async #pollTick(generation: number): Promise<void> {
@@ -1006,6 +1020,10 @@ export class SbAppShell extends SbElement {
     try {
       const dto: SessionStateDto = await sessionState();
       if (generation !== this.#pollGeneration || this.#mounted !== "workout") return;
+      if (this.#pollFailures > 0) {
+        this.#pollFailures = 0;
+        Workout.pollRestored();
+      }
       // review 280 D2: a poll never overwrites the optimistic scale — it is painted
       // with `scalePercent + #pendingScale` while scale intents are pending.
       this.#paint(dto);
@@ -1015,9 +1033,14 @@ export class SbAppShell extends SbElement {
         // is available (`ride_summary` resolves) the shell routes to `summary`.
         void this.#routeToSummaryWhenAvailable();
       }
-    } catch (error: unknown) {
+    } catch {
       if (generation !== this.#pollGeneration) return;
-      this.#fail(this.#bootToken, toErrorDto(error), "session_state");
+      // issue 287: one failed `session_state` poll is transport noise — the last
+      // snapshot stays painted and the next tick retries. Only N consecutive
+      // failures warn in the ride screen; the shell never drops a recording
+      // ride into its error state (the core keeps recording either way).
+      this.#pollFailures += 1;
+      if (this.#pollFailures === POLL_FAILURE_THRESHOLD) Workout.pollLost();
     } finally {
       if (generation === this.#pollGeneration) this.#pollInFlight = false;
     }
@@ -1192,6 +1215,7 @@ export class SbAppShell extends SbElement {
       if (token !== this.#bootToken) return;
       if (intent.scaleDelta !== 0) this.#pendingScale -= intent.scaleDelta;
       this.#paint(snapshot);
+      Workout.confirmCommand();
     } catch (error: unknown) {
       if (token !== this.#bootToken) return;
       // review 280 D3: a refusal is an ordinary answer — the ride stays mounted and

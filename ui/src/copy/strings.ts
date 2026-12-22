@@ -693,6 +693,14 @@ export const strings = {
         label: "Command not applied",
         unknown: "The action was refused"
       },
+      // Consecutive failed session polls (issue 287): one dropped reply is
+      // transport noise and stays silent; N in a row take the reserved notice
+      // box as a warning on the mounted ride (never the shell error screen)
+      // and the next successful poll clears it on its own.
+      pollError: {
+        label: "Live data interrupted",
+        cause: "Retrying the session read"
+      },
       // The wide L03 Ride composition (UI-20; LIVE-02, LIVE-03, NTC-02): the
       // laptop power cell label, the chart panel's accessible label (the
       // visible overline is gone since v0.1.6) and the vertical power-axis
