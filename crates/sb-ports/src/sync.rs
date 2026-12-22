@@ -593,6 +593,30 @@ pub trait SyncQueuePort {
     /// count).
     fn pending_count(&self, destination: SyncDestination) -> Result<u32, PortError>;
 
+    /// Drop the queue row of (ride, destination) without touching the
+    /// per-ride state row (BE-63). A ride already `synced` whose queue row
+    /// survived is taken out of the queue and keeps its `synced` state and
+    /// remote id (the contract of `record_uploaded` writes the remote id and
+    /// the upload instant once). Deleting an absent row is a no-op.
+    fn clear_queue_row(
+        &mut self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+    ) -> Result<(), PortError>;
+
+    /// Another ride already `synced` at `destination` with the same content
+    /// hash (BE-63, SYNC-04): the ride whose remote activity this ride's
+    /// duplicate suppression names. `excluding` is the ride being attempted
+    /// and is never answered; only a `synced` row carrying a remote id
+    /// matches. The earliest upload (`uploaded_at_epoch_ms`, then the ride
+    /// id) wins, so the answer is deterministic.
+    fn synced_with_content_hash(
+        &self,
+        destination: SyncDestination,
+        content_hash: &str,
+        excluding: &RideId,
+    ) -> Result<Option<RideSyncRecord>, PortError>;
+
     /// Append one row to the audit log. Append-only: the store has no update
     /// and no delete for this table.
     fn audit_append(&mut self, entry: &SyncAuditEntry) -> Result<(), PortError>;

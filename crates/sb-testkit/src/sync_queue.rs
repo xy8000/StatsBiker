@@ -344,6 +344,39 @@ impl SyncQueuePort for InMemorySyncQueue {
         Ok(u32::try_from(count).unwrap_or(u32::MAX))
     }
 
+    fn clear_queue_row(
+        &mut self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+    ) -> Result<(), PortError> {
+        self.queue.remove(&Self::key(ride_id, destination));
+        Ok(())
+    }
+
+    fn synced_with_content_hash(
+        &self,
+        destination: SyncDestination,
+        content_hash: &str,
+        excluding: &RideId,
+    ) -> Result<Option<RideSyncRecord>, PortError> {
+        let mut matches: Vec<&RideSyncRecord> = self
+            .states
+            .values()
+            .filter(|record| {
+                record.destination == destination
+                    && record.state == SyncState::Synced
+                    && record.content_hash.as_deref() == Some(content_hash)
+                    && &record.ride_id != excluding
+                    && record.remote_id.is_some()
+            })
+            .collect();
+        matches.sort_by(|a, b| {
+            (a.uploaded_at_epoch_ms, a.ride_id.as_str())
+                .cmp(&(b.uploaded_at_epoch_ms, b.ride_id.as_str()))
+        });
+        Ok(matches.first().map(|record| (*record).clone()))
+    }
+
     fn audit_append(&mut self, entry: &SyncAuditEntry) -> Result<(), PortError> {
         let mut stored = entry.clone();
         stored.error_text = entry.error_text.as_deref().map(redact_credentials);
@@ -958,6 +991,110 @@ pub fn sync_queue_port_contract(mut fresh: impl FnMut() -> Box<dyn SyncQueuePort
                 .iter()
                 .all(|job| job.destination == destination)
         );
+    }
+
+    // 11. `clear_queue_row` (BE-63): the queue row is dropped and the
+    //     per-ride state row is left exactly as it was; clearing an absent
+    //     row is a no-op.
+    {
+        let mut port = fresh();
+        let stale = ride("ride-stale");
+        port.enqueue(&stale, destination, 1_000, "h-stale").unwrap();
+        let before = port.ride_state(&stale, destination).unwrap().unwrap();
+        assert_eq!(port.pending_count(destination).unwrap(), 1);
+
+        port.clear_queue_row(&stale, destination).unwrap();
+        assert_eq!(port.queue_row(&stale, destination).unwrap(), None);
+        assert_eq!(port.pending_count(destination).unwrap(), 0);
+        assert!(port.due(destination, 99_999).unwrap().is_empty());
+        assert_eq!(
+            port.ride_state(&stale, destination).unwrap(),
+            Some(before),
+            "the state row is untouched by a queue-row clear"
+        );
+
+        // A second clear and a clear of a ride that was never queued are
+        // no-ops.
+        port.clear_queue_row(&stale, destination).unwrap();
+        port.clear_queue_row(&ride("ride-never"), destination)
+            .unwrap();
+    }
+
+    // 12. `synced_with_content_hash` (BE-63): only a ride already `synced`
+    //     with the same content hash matches, the ride being attempted is
+    //     never answered, and the earliest upload wins.
+    {
+        let mut port = fresh();
+        let original = ride("ride-original");
+        let duplicate = ride("ride-duplicate");
+        let other = ride("ride-other");
+
+        // A queued ride with the hash is not a finished upload, and a synced
+        // ride of another hash is not a match either.
+        port.enqueue(&duplicate, destination, 1_000, "fnv1a64:same")
+            .unwrap();
+        port.enqueue(&original, destination, 1_000, "fnv1a64:same")
+            .unwrap();
+        port.enqueue(&other, destination, 2_000, "fnv1a64:other")
+            .unwrap();
+        port.record_uploaded(&other, destination, "i-other", 1_100)
+            .unwrap();
+        assert_eq!(
+            port.synced_with_content_hash(destination, "fnv1a64:same", &duplicate)
+                .unwrap(),
+            None,
+            "a queued row is not a synced match"
+        );
+
+        // The original uploads: it is the match for another ride and never
+        // for itself.
+        port.record_uploaded(&original, destination, "i-original", 1_200)
+            .unwrap();
+        let found = port
+            .synced_with_content_hash(destination, "fnv1a64:same", &duplicate)
+            .unwrap()
+            .expect("the synced original matches");
+        assert_eq!(found.ride_id, original);
+        assert_eq!(found.state, SyncState::Synced);
+        assert_eq!(found.remote_id.as_deref(), Some("i-original"));
+        assert_eq!(found.content_hash.as_deref(), Some("fnv1a64:same"));
+        assert_eq!(
+            port.synced_with_content_hash(destination, "fnv1a64:same", &original)
+                .unwrap(),
+            None,
+            "the ride being attempted is never answered"
+        );
+        assert_eq!(
+            port.synced_with_content_hash(destination, "fnv1a64:never", &duplicate)
+                .unwrap(),
+            None,
+            "an unknown hash matches nothing"
+        );
+        let other_match = port
+            .synced_with_content_hash(destination, "fnv1a64:other", &duplicate)
+            .unwrap()
+            .expect("the other hash has its own synced ride");
+        assert_eq!(other_match.ride_id, other);
+        assert_eq!(other_match.remote_id.as_deref(), Some("i-other"));
+
+        // A second synced ride with the same hash: the earliest upload wins,
+        // regardless of which ride is being attempted.
+        let second = ride("ride-second");
+        port.enqueue(&second, destination, 3_000, "fnv1a64:same")
+            .unwrap();
+        port.record_uploaded(&second, destination, "i-second", 1_300)
+            .unwrap();
+        for excluding in [&duplicate, &second] {
+            let winner = port
+                .synced_with_content_hash(destination, "fnv1a64:same", excluding)
+                .unwrap()
+                .expect("a synced ride matches");
+            assert_eq!(
+                winner.ride_id, original,
+                "the earliest upload is the deterministic answer"
+            );
+            assert_eq!(winner.remote_id.as_deref(), Some("i-original"));
+        }
     }
 }
 

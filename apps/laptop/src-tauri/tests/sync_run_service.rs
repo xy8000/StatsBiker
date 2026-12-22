@@ -76,8 +76,15 @@ fn sample(seq: u64, t_ms: i64, power_w: u16) -> Sample {
     }
 }
 
-/// Seed a finalised free ride straight into the store.
-fn seed_stored_finalised_ride(dir: &DataDir, raw_id: &str, started_at_ms: u64) -> RideId {
+/// Seed a finalised free ride straight into the store; `power_w` is the
+/// recorded content (two seeds with the same power are the same ride content —
+/// the BE-41 content hash ignores ride id and start time).
+fn seed_stored_finalised_ride(
+    dir: &DataDir,
+    raw_id: &str,
+    started_at_ms: u64,
+    power_w: u16,
+) -> RideId {
     let mut store = SqliteStore::open_in_data_dir(dir.path()).expect("the store opens");
     let ride = RideId::new(raw_id).unwrap();
     let header = RideHeader::at_start(
@@ -100,7 +107,7 @@ fn seed_stored_finalised_ride(dir: &DataDir, raw_id: &str, started_at_ms: u64) -
     )]);
     store.open_ride(&header).expect("the free ride opens");
     store
-        .append(&ride, &[sample(1, 0, 210), sample(2, 1_000, 215)])
+        .append(&ride, &[sample(1, 0, power_w), sample(2, 1_000, power_w)])
         .expect("the samples commit");
     store
         .append_intervention(
@@ -168,15 +175,22 @@ impl SecretPort for SharedSecrets {
 
 /// Queue `ride` straight in the store (the finish path's enqueue, without a
 /// live ride) so the shell's runner and commands can be driven in the default
-/// build.
+/// build. The queue row carries the ride's stored content hash, exactly as
+/// BE-60's `enqueue_if_enabled` writes it — a placeholder hash would make two
+/// unrelated seeds look like one duplicate to BE-63's suppression.
 fn queue_ride(dir: &DataDir, ride: &RideId, started_at_ms: u64) {
     let mut store = SqliteStore::open_in_data_dir(dir.path()).expect("the store opens");
+    let content_hash = store
+        .finalisation(ride)
+        .expect("the finalisation index reads")
+        .expect("the ride is finalised")
+        .content_hash;
     store
         .enqueue(
             ride,
             SyncDestination::Intervals,
             i64::try_from(started_at_ms).unwrap(),
-            "fnv1a64:test",
+            &content_hash,
         )
         .expect("the queue row writes");
 }
@@ -209,7 +223,7 @@ fn the_default_build_sync_surface_switches_credentials_queue_and_ride_facts() {
     let server = FakeIntervalsServer::start();
     server.script_upload_created("i60000001");
     let dir = DataDir::new("surface");
-    let ride = seed_stored_finalised_ride(&dir, "ride-1797444000000", EPOCH_MS);
+    let ride = seed_stored_finalised_ride(&dir, "ride-1797444000000", EPOCH_MS, 210);
     let clock = Arc::new(ManualClock::new(EPOCH_MS));
     let shell = Shell::from_runtime(
         runtime_in(&dir, Arc::clone(&clock), server.base_url()),
@@ -355,7 +369,7 @@ fn the_runner_thread_drains_a_queued_ride_in_the_default_build() {
     let server = FakeIntervalsServer::start();
     server.script_upload_created("i60000002");
     let dir = DataDir::new("runner");
-    let ride = seed_stored_finalised_ride(&dir, "ride-1797444001000", EPOCH_MS);
+    let ride = seed_stored_finalised_ride(&dir, "ride-1797444001000", EPOCH_MS, 210);
     let clock = Arc::new(ManualClock::new(EPOCH_MS));
     let shell = Shell::from_runtime(
         runtime_in(&dir, Arc::clone(&clock), server.base_url()),
@@ -388,8 +402,11 @@ fn the_default_build_auth_stop_reject_switch_off_and_manual_retry() {
     server.script_upload_created("i60000003");
     server.script_upload_created("i60000005");
     let dir = DataDir::new("stop");
-    let ride_a = seed_stored_finalised_ride(&dir, "ride-1797444002000", EPOCH_MS);
-    let ride_b = seed_stored_finalised_ride(&dir, "ride-1797444003000", EPOCH_MS + 1_000);
+    // Two rides with different recorded content (the BE-63 duplicate
+    // suppression suppresses a second ride of the same content hash, so the
+    // auth-stop rehearsal must not seed two identical rides).
+    let ride_a = seed_stored_finalised_ride(&dir, "ride-1797444002000", EPOCH_MS, 210);
+    let ride_b = seed_stored_finalised_ride(&dir, "ride-1797444003000", EPOCH_MS + 1_000, 215);
     let clock = Arc::new(ManualClock::new(EPOCH_MS));
     let shell = Shell::from_runtime(
         runtime_in(&dir, Arc::clone(&clock), server.base_url()),
@@ -476,7 +493,7 @@ fn the_default_build_auth_stop_reject_switch_off_and_manual_retry() {
     // `repair_ride` of a ride with no queue row queues and uploads a finalised
     // ride that was never uploaded (its state row exists as synced here, so it
     // stays as it is); a freshly seeded ride without any sync row is queued.
-    let ride_c = seed_stored_finalised_ride(&dir, "ride-1797444004000", EPOCH_MS + 2_000);
+    let ride_c = seed_stored_finalised_ride(&dir, "ride-1797444004000", EPOCH_MS + 2_000, 220);
     server.script_upload_created("i60000004");
     let repaired = shell
         .repair_ride(ride_c.as_str())
@@ -498,7 +515,7 @@ fn disconnect_removes_the_key_clears_the_record_and_switches_and_the_pending_rid
     let server = FakeIntervalsServer::start();
     server.script_upload_created("i61000001");
     let dir = DataDir::new("disconnect");
-    let ride = seed_stored_finalised_ride(&dir, "ride-1797445000000", EPOCH_MS);
+    let ride = seed_stored_finalised_ride(&dir, "ride-1797445000000", EPOCH_MS, 210);
     let handle = Arc::new(Mutex::new(InMemorySecrets::new()));
     let clock = Arc::new(ManualClock::new(EPOCH_MS));
     let shell = Shell::from_runtime(
@@ -713,5 +730,107 @@ fn the_default_build_refuses_a_missing_keystore_and_saves_nothing() {
     assert_eq!(status.credential.state, "none");
     assert!(!status.credential.saved);
     assert_eq!(status.credential.last_four, None);
+    shell.shutdown();
+}
+
+/// BE-63 — duplicate suppression through the shell (SYNC-04): a re-recorded
+/// duplicate with the same content hash is suppressed with zero requests, the
+/// queue row is dropped, one `sameContentHash` / `suppressed` audit row names
+/// the original, and the ride reads the visible already-synced state
+/// (`synced`, not `localOnly`) carrying the original's remote id.
+#[test]
+fn a_re_recorded_duplicate_is_suppressed_without_a_request_and_reads_synced() {
+    let server = FakeIntervalsServer::start();
+    server.script_upload_created("i60000010");
+    let dir = DataDir::new("dedupe");
+    // Same recorded content (same power), different ride id and start: the
+    // BE-41 content hash ignores identity and start time, so the second is
+    // the re-recorded duplicate of the first.
+    let original = seed_stored_finalised_ride(&dir, "ride-1797446000000", EPOCH_MS, 230);
+    let duplicate = seed_stored_finalised_ride(&dir, "ride-1797446001000", EPOCH_MS + 600_000, 230);
+    let clock = Arc::new(ManualClock::new(EPOCH_MS));
+    let shell = Shell::from_runtime(
+        runtime_in(&dir, Arc::clone(&clock), server.base_url()),
+        SLOW_TICK,
+    )
+    .expect("the shell opens");
+    shell.set_credential(DUMMY_KEY).expect("the key saves");
+    shell
+        .set_sync_switch("rideUpload", true)
+        .expect("ride upload switches on");
+    queue_ride(&dir, &original, EPOCH_MS);
+
+    let now_ms = i64::try_from(EPOCH_MS).unwrap();
+    let synced = shell.sync_tick(now_ms).expect("sync_tick answers");
+    assert_eq!(synced.state, "synced");
+    assert_eq!(server.request_count(), 1);
+    let original_detail = shell
+        .ride_detail(original.as_str())
+        .expect("ride detail answers");
+    assert_eq!(original_detail.uploads.len(), 1);
+    let remote_id = original_detail.uploads[0]
+        .remote_id
+        .clone()
+        .expect("the original's remote id is recorded");
+
+    // The duplicate is queued and then suppressed: no second request and the
+    // queue row is dropped.
+    queue_ride(&dir, &duplicate, EPOCH_MS + 600_000);
+    let after = shell
+        .sync_tick(now_ms + 600_000)
+        .expect("sync_tick answers");
+    assert_eq!(after.queue.len(), 0, "the suppressed queue row is dropped");
+    assert_eq!(server.request_count(), 1, "the duplicate makes no request");
+
+    // The visible state on the detail and the history is the already-synced
+    // one, naming the original's remote id and the instant it was recorded.
+    let detail = shell
+        .ride_detail(duplicate.as_str())
+        .expect("ride detail answers");
+    assert_eq!(detail.sync[0].state, "synced");
+    assert_eq!(detail.uploads.len(), 1);
+    assert_eq!(
+        detail.uploads[0].remote_id.as_deref(),
+        Some(remote_id.as_str())
+    );
+    assert_eq!(
+        detail.uploads[0].uploaded_at_epoch_ms,
+        Some(now_ms + 600_000)
+    );
+    let history = shell
+        .ride_history(&history_query())
+        .expect("history answers");
+    assert_eq!(
+        history
+            .rides
+            .iter()
+            .find(|row| row.ride_id == duplicate.as_str())
+            .expect("the duplicate is listed")
+            .sync_state,
+        "synced",
+        "the ride reads synced, not localOnly"
+    );
+
+    // One audit row on the duplicate: `sameContentHash` / `suppressed`,
+    // naming the original and claiming no HTTP answer or new activity.
+    let audit = shell
+        .sync_audit(Some(duplicate.as_str().to_string()))
+        .expect("sync_audit answers");
+    assert_eq!(audit.entries.len(), 1);
+    assert_eq!(audit.entries[0].destination, "intervals");
+    assert_eq!(audit.entries[0].category, "rideUpload");
+    assert_eq!(audit.entries[0].event, "sameContentHash");
+    assert_eq!(audit.entries[0].outcome, "suppressed");
+    assert_eq!(audit.entries[0].http_status, None);
+    let note = audit.entries[0].error_text.as_deref().unwrap_or_default();
+    assert!(note.contains(original.as_str()), "{note}");
+    assert!(!note.contains(DUMMY_KEY), "{note}");
+
+    // A later due pass makes no further request and leaves the state as it is.
+    let again = shell
+        .sync_tick(now_ms + 3_600_000)
+        .expect("sync_tick answers");
+    assert_eq!(again.queue.len(), 0);
+    assert_eq!(server.request_count(), 1);
     shell.shutdown();
 }

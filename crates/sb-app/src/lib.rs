@@ -48,6 +48,7 @@ pub mod session;
 pub mod settings;
 pub mod signals;
 pub mod sync_credential;
+pub mod sync_dedupe;
 pub mod sync_run;
 pub mod sync_settings;
 pub mod sync_status;
@@ -116,6 +117,7 @@ pub use sync_credential::{
     CredentialView, credential_reference, credential_state, mark_rejected, set_credential,
     sync_disconnect,
 };
+pub use sync_dedupe::{Suppressed, suppress_duplicate};
 pub use sync_run::{
     CREDENTIAL_REFERENCE, EarlierRidesAnswer, RunCredential, RunStop, SyncRunPorts, SyncRunReport,
     attempt_ride_now, earlier_ride_count, enqueue_earlier_rides, enqueue_if_enabled, run_due,

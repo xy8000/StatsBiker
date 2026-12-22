@@ -36,6 +36,19 @@
 //!   - `Permanent` → `failed` with no automatic next attempt; the ride is
 //!     retried only by hand or by repair (D-V4-10).
 //!
+//! **Duplicate suppression before an attempt (BE-63, SYNC-04)** — asked for
+//! every job before its `attempts` counter moves and before any port call
+//! other than the queue read ([`crate::sync_dedupe::suppress_duplicate`]): a
+//! ride whose own state is already `synced` makes no request and keeps its
+//! state (a stale queue row is cleared); another ride of the destination
+//! already `synced` with the same content hash suppresses this one — recorded
+//! `synced` naming that ride's remote id and one audit row `sameContentHash`
+//! / `suppressed` — with zero requests; the server's own all-dups answer
+//! (`AlreadySynced`) is recorded as `synced` with the remote id of the answer
+//! and the audit outcome `alreadySynced`, claiming no new remote activity.
+//! Suppressed rows are counted in [`SyncRunReport::suppressed`]; an attempted
+//! upload also needs the remote id of a successful answer (D-V4-7).
+//!
 //! The pure rules — the run state from an outcome, whether the queue stops, the
 //! next wait, the ladder itself and the ride-level word — live in `sb-domain`'s
 //! sync vocabulary; this module orchestrates ports and owns no technology: no
@@ -55,6 +68,7 @@ use sb_ports::{
 };
 
 use crate::error::AppError;
+use crate::sync_dedupe::suppress_duplicate;
 use crate::sync_upload::upload_finalised_ride;
 
 /// The one destination of the slice (D-V4-2, Q43 = a): Intervals.icu.
@@ -151,6 +165,11 @@ pub struct SyncRunReport {
     pub attempted: u32,
     /// How many rides reached the destination (`Uploaded` or `AlreadySynced`).
     pub synced: u32,
+    /// How many due rides were suppressed before any request (BE-63): the
+    /// ride was already `synced`, or another ride of the destination was
+    /// already `synced` with the same content hash (recorded `synced`, but
+    /// no request was made and no new remote activity is claimed).
+    pub suppressed: u32,
     /// How many attempts failed — a rate limit, a transient failure, a
     /// permanent answer, a refused path and the auth-rejected attempt itself.
     pub failed: u32,
@@ -243,9 +262,12 @@ pub fn enqueue_earlier_rides(
 ///
 /// The order is the contract: the switch (Q51 = a: off keeps the rows and
 /// makes no attempt), the credential (`none`, `rejected` and an unavailable or
-/// empty keystore make no request and stop), then the due jobs oldest first
-/// with their `UploadReport` mapped to state, audit and next wait as the module
-/// docs describe. `now_ms` is the core's instant; the run reads no clock.
+/// empty keystore make no request and stop), then the due jobs oldest first —
+/// each checked for a duplicate before any attempt (BE-63: already `synced`,
+/// same content hash) — marked `uploading` and uploaded through the BE-56
+/// path with their `UploadReport` mapped to state, audit and next wait as the
+/// module docs describe. `now_ms` is the core's instant; the run reads no
+/// clock.
 ///
 /// A 401/403 turns `credential.state` to `rejected`, records the auth stop and
 /// stops the loop at once; the rows stay queued with no next attempt, so a
@@ -365,6 +387,15 @@ fn run(
         Selection::Ride(ride) => queue.queue_row(&ride, DESTINATION)?.into_iter().collect(),
     };
     for job in jobs {
+        // BE-63, SYNC-04: duplicate suppression before the attempt. A ride
+        // already `synced` is never uploaded twice; another ride already
+        // `synced` with the same content hash suppresses this one with zero
+        // requests (recorded `synced` naming that ride's remote id and one
+        // audit row `sameContentHash` / `suppressed`).
+        if suppress_duplicate(queue, &job, now_ms, actor)?.is_some() {
+            report.suppressed = report.suppressed.saturating_add(1);
+            continue;
+        }
         let attempt = job.attempts.saturating_add(1);
         queue.mark_uploading(&job.ride_id, DESTINATION, attempt, now_ms)?;
         report.attempted = report.attempted.saturating_add(1);
