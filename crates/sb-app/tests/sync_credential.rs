@@ -13,18 +13,18 @@
 use sb_app::{
     AppError, CREDENTIAL_REFERENCE, CredentialView, RunCredential, RunStop, SyncRunPorts,
     credential_reference, credential_state, enqueue_if_enabled, mark_rejected, run_due,
-    set_credential,
+    set_credential, sync_disconnect, sync_status,
 };
 use sb_domain::ride_export;
 use sb_domain::{
     ControlMode, DeviceId, DeviceRole, EndedBy, ExportFormat, InterventionKind, Metric, Millis,
     RideDevice, RideHeader, RideId, RideIntervention, Sample, SourceId, StartModeSource,
-    SyncCredentialState, SyncState, Watt,
+    SyncCredentialState, SyncState, Watt, projected_ride_sync_word,
 };
 use sb_ports::{
-    KeystoreAvailability, PortError, RideLogPort, Secret, SecretPort, SyncCredentialRecord,
-    SyncCredentialsPort, SyncDestination, SyncQueuePort, SyncSwitchKind, SyncSwitchesPort,
-    UploadOutcome,
+    HistoryPort, HistoryRange, HistorySort, KeystoreAvailability, PortError, RideHistoryQuery,
+    RideLogPort, Secret, SecretPort, SyncCredentialRecord, SyncCredentialsPort, SyncDestination,
+    SyncQueuePort, SyncSwitchKind, SyncSwitchesPort, UploadOutcome,
 };
 use sb_testkit::{
     FakeRideFile, FakeUpload, InMemoryLog, InMemorySecrets, InMemorySyncCredentials,
@@ -485,6 +485,272 @@ fn mark_rejected_persists_the_word_and_replacing_the_key_uploads_the_queued_ride
         "{err:?}"
     );
     assert!(!err.is_retryable());
+}
+
+#[test]
+fn sync_disconnect_deletes_the_key_clears_the_record_turns_all_four_switches_off_and_keeps_the_queue_and_every_ride()
+ {
+    let mut log = InMemoryLog::default();
+    let mut switches = InMemorySyncSwitches::new();
+    let mut queue = InMemorySyncQueue::new();
+    let mut secrets = InMemorySecrets::new();
+    let mut records = InMemorySyncCredentials::new();
+    let file = FakeRideFile::new();
+    let upload = FakeUpload::new();
+
+    let ride = seed_free_ride(&mut log, "ride-1797444000000", START_MS, 200);
+    for kind in SyncSwitchKind::ALL {
+        switches
+            .set_sync_switch(DESTINATION, kind, true)
+            .expect("all four switches on");
+    }
+    let enqueue_ms = 1_797_444_010_000;
+    assert!(
+        enqueue_if_enabled(&log, &switches, &mut queue, ride.as_str(), enqueue_ms)
+            .expect("the ride is queued")
+    );
+    let saved = set_credential(&mut secrets, &mut records, &Secret::new(DUMMY_KEY), 1_100)
+        .expect("save the key");
+    assert_eq!(saved.state, SyncCredentialState::Saved);
+    assert_eq!(
+        secrets.references(),
+        vec![CREDENTIAL_REFERENCE.to_string()],
+        "the key is in the keystore under the one reference"
+    );
+
+    // Snapshot what must survive the disconnect: the queue row, the ride and
+    // every audit row.
+    let row_before = queue
+        .queue_row(&ride, DESTINATION)
+        .expect("the queue row reads")
+        .expect("the ride is queued");
+    let audit_before = queue.audit_read(None).expect("the audit log reads");
+    assert!(!audit_before.entries.is_empty());
+    let ride_before = log.read_record(&ride).expect("the ride reads");
+    assert!(ride_before.is_some());
+
+    let view = sync_disconnect(&mut secrets, &mut records, &mut switches).expect("disconnect");
+    assert_eq!(view, CredentialView::none());
+    assert!(
+        secrets.references().is_empty(),
+        "the key is gone from the keystore double"
+    );
+    assert!(
+        secrets
+            .read(CREDENTIAL_REFERENCE)
+            .expect("the keystore answers")
+            .is_none()
+    );
+    assert_eq!(
+        records
+            .credential_record(DESTINATION)
+            .expect("the record port answers"),
+        None,
+        "the credential record is cleared"
+    );
+    assert_eq!(
+        credential_state(&records, &secrets).expect("the state reads"),
+        CredentialView::none()
+    );
+    for kind in SyncSwitchKind::ALL {
+        assert!(
+            !switches
+                .sync_switches(DESTINATION)
+                .expect("the switches read")
+                .is_on(kind),
+            "switch {kind:?} is off"
+        );
+    }
+
+    // The queue row, its state row, every audit row and every ride stay.
+    assert_eq!(
+        queue.queue_row(&ride, DESTINATION).expect("reads"),
+        Some(row_before.clone())
+    );
+    let state_row = queue
+        .ride_state(&ride, DESTINATION)
+        .expect("the state reads")
+        .expect("the state row stays");
+    assert_eq!(state_row.state, SyncState::Queued);
+    assert_eq!(
+        queue.audit_read(None).expect("the audit log reads"),
+        audit_before,
+        "no audit row is deleted"
+    );
+    assert_eq!(log.read_record(&ride).expect("the ride reads"), ride_before);
+    let rides = log
+        .list_rides(&RideHistoryQuery {
+            range: HistoryRange::All,
+            cutoff_epoch_ms: None,
+            workout_id: None,
+            sort: HistorySort::Newest,
+        })
+        .expect("the history lists");
+    assert_eq!(rides.len(), 1, "no ride is deleted");
+
+    // The status view reads the credential `none`, all four switches off and
+    // the queue row still listed.
+    let status = sync_status(&switches, &queue, &records, &secrets, &log).expect("status reads");
+    assert_eq!(status.credential.state, SyncCredentialState::None);
+    assert_eq!(status.credential.last_four, None);
+    for kind in SyncSwitchKind::ALL {
+        assert!(!status.switches.is_on(kind));
+    }
+    assert_eq!(status.queued_count, 1);
+    assert_eq!(status.queue.len(), 1);
+    assert_eq!(status.queue[0].ride_id, ride.as_str());
+
+    // A due run after the disconnect makes zero requests (switch off and
+    // credential none) and the ride projects `localOnly`.
+    let mut credential = RunCredential::new(status.credential.state);
+    let due_ms = 1_797_444_020_000;
+    let report = run_due(
+        SyncRunPorts {
+            switches: &switches,
+            queue: &mut queue,
+            secrets: &secrets,
+            log: &log,
+            history: &log,
+            file: &file,
+            upload: &upload,
+        },
+        &mut credential,
+        due_ms,
+    )
+    .expect("the due run answers");
+    assert_eq!(report.attempted, 0);
+    assert_eq!(upload.call_count(), 0, "zero requests while disconnected");
+    assert_eq!(
+        projected_ride_sync_word(
+            status.switches.is_on(SyncSwitchKind::RideUpload),
+            Some(SyncState::Queued)
+        )
+        .word(),
+        "localOnly"
+    );
+
+    // Reconnect: switch ride upload back on and set the key again; the pending
+    // ride uploads with its original timestamp and the same `external_id`.
+    switches
+        .set_sync_switch(DESTINATION, SyncSwitchKind::RideUpload, true)
+        .expect("ride upload on again");
+    let resaved = set_credential(
+        &mut secrets,
+        &mut records,
+        &Secret::new(ROTATED_KEY),
+        1_797_444_030_000,
+    )
+    .expect("the key saves again");
+    assert_eq!(resaved.state, SyncCredentialState::Saved);
+    let pending = queue
+        .queue_row(&ride, DESTINATION)
+        .expect("reads")
+        .expect("the pending row is still there");
+    assert_eq!(
+        pending.queued_at_ms, row_before.queued_at_ms,
+        "the pending row keeps its original timestamp"
+    );
+    let mut credential = RunCredential::new(resaved.state);
+    let run_ms = 1_797_444_040_000;
+    let synced = run_due(
+        SyncRunPorts {
+            switches: &switches,
+            queue: &mut queue,
+            secrets: &secrets,
+            log: &log,
+            history: &log,
+            file: &file,
+            upload: &upload,
+        },
+        &mut credential,
+        run_ms,
+    )
+    .expect("the reconnect run answers");
+    assert_eq!(synced.attempted, 1);
+    assert_eq!(synced.synced, 1);
+    assert_eq!(upload.call_count(), 1);
+    let requests = upload.requests();
+    assert_eq!(requests[0].api_key.expose(), ROTATED_KEY);
+    assert_eq!(
+        requests[0].external_id,
+        format!("statsbiker:{}", ride.as_str())
+    );
+    let state_after = queue
+        .ride_state(&ride, DESTINATION)
+        .expect("the state reads")
+        .expect("the state row reads");
+    assert_eq!(state_after.state, SyncState::Synced);
+    assert_eq!(state_after.uploaded_at_epoch_ms, Some(run_ms));
+
+    // The key appears in no audit row and in no DTO.
+    for entry in queue.audit_read(None).expect("the audit log reads").entries {
+        let text = format!("{entry:?}");
+        assert!(!text.contains(DUMMY_KEY), "{text}");
+        assert!(!text.contains(ROTATED_KEY), "{text}");
+    }
+    let debug = format!("{status:?}");
+    assert!(!debug.contains(DUMMY_KEY), "{debug}");
+    assert!(!debug.contains(ROTATED_KEY), "{debug}");
+}
+
+#[test]
+fn sync_disconnect_without_a_keystore_still_clears_the_record_and_the_switches_and_a_refused_delete_changes_nothing()
+ {
+    let mut secrets = InMemorySecrets::unavailable();
+    let mut records = InMemorySyncCredentials::new();
+    let mut switches = InMemorySyncSwitches::new();
+    records
+        .save_credential_record(DESTINATION, CREDENTIAL_REFERENCE, "7f2a", 1_000)
+        .expect("a restored record");
+    for kind in SyncSwitchKind::ALL {
+        switches
+            .set_sync_switch(DESTINATION, kind, true)
+            .expect("switches on");
+    }
+    let view = sync_disconnect(&mut secrets, &mut records, &mut switches)
+        .expect("no keystore: nothing to delete, the local half still clears");
+    assert_eq!(view, CredentialView::none());
+    assert_eq!(records.credential_record(DESTINATION).expect("reads"), None);
+    assert_eq!(
+        switches.sync_switches(DESTINATION).expect("reads"),
+        sb_ports::SyncSwitches::ALL_OFF
+    );
+
+    // An available keystore that refuses the delete aborts before any change.
+    struct RefusingSecrets;
+    impl SecretPort for RefusingSecrets {
+        fn availability(&self) -> KeystoreAvailability {
+            KeystoreAvailability::Available
+        }
+        fn store(&mut self, _reference: &str, _secret: &Secret) -> Result<(), PortError> {
+            Ok(())
+        }
+        fn read(&self, _reference: &str) -> Result<Option<Secret>, PortError> {
+            Ok(None)
+        }
+        fn delete(&mut self, _reference: &str) -> Result<(), PortError> {
+            Err(PortError::Store(
+                "the keystore refused the delete".to_string(),
+            ))
+        }
+    }
+    let mut refusing = RefusingSecrets;
+    records
+        .save_credential_record(DESTINATION, CREDENTIAL_REFERENCE, "7f2a", 1_000)
+        .expect("a saved record");
+    let error = sync_disconnect(&mut refusing, &mut records, &mut switches)
+        .expect_err("a refused delete aborts the disconnect");
+    assert!(
+        matches!(error, AppError::Port(PortError::Store(_))),
+        "{error:?}"
+    );
+    assert!(
+        records
+            .credential_record(DESTINATION)
+            .expect("reads")
+            .is_some(),
+        "the record stays when the key could not be deleted"
+    );
 }
 
 #[test]

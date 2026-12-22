@@ -114,6 +114,7 @@ pub use signals::{
 };
 pub use sync_credential::{
     CredentialView, credential_reference, credential_state, mark_rejected, set_credential,
+    sync_disconnect,
 };
 pub use sync_run::{
     CREDENTIAL_REFERENCE, EarlierRidesAnswer, RunCredential, RunStop, SyncRunPorts, SyncRunReport,

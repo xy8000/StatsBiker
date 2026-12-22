@@ -22,6 +22,10 @@
 //!   keystore) reads `none` — the key is asked for again (D-V4-12).
 //! * [`mark_rejected`] — persist the `rejected` word after a 401/403
 //!   ([`crate::run_due`] reports the refusal; the caller records it here).
+//! * [`sync_disconnect`] — `Disconnect` (Q42 = a, SYNC-16): deletes the stored
+//!   key from the keystore, clears the credential record and returns all four
+//!   switches to off. Every ride, queue row and audit row stays; no request
+//!   is made and reconnecting needs the key again.
 //!
 //! Nothing here returns, prints or stores the key: [`CredentialView`] carries
 //! the state word and the last four characters only, and no adapter type
@@ -29,7 +33,7 @@
 
 use sb_ports::{
     KeystoreAvailability, PortError, Secret, SecretPort, SyncCredentialRecord, SyncCredentialState,
-    SyncCredentialsPort, SyncDestination,
+    SyncCredentialsPort, SyncDestination, SyncSwitchKind, SyncSwitchesPort,
 };
 
 use crate::error::AppError;
@@ -151,6 +155,40 @@ pub fn credential_state(
 pub fn mark_rejected(records: &mut dyn SyncCredentialsPort) -> Result<CredentialView, AppError> {
     let record = records.mark_rejected(DESTINATION)?;
     Ok(CredentialView::from_record(&record))
+}
+
+/// `Disconnect` (Q42 = a, SYNC-16): delete the stored key from the keystore,
+/// clear the credential record and return all four sync switches to off.
+///
+/// The destination's keystore entry (`statsbiker.sync.<destination>`) is
+/// deleted first — when the keystore reports `Unavailable` there is no stored
+/// key to delete (Q41 = a, no plain-text fallback) and the local half still
+/// clears, so the athlete is never stuck connected by an absent keystore. A
+/// keystore that is available and refuses the delete aborts before anything
+/// changes. Then the credential record is cleared and each of the four
+/// switches is written off through [`SyncSwitchesPort`]. Nothing else is
+/// touched: every ride, every queue row and every audit row stays, nothing is
+/// deleted remotely, no request is made and reconnecting needs the key again
+/// (rides queued while disconnected upload when `ride upload` is back on and
+/// the key is set again). Answers the credential view (`none`).
+pub fn sync_disconnect(
+    secrets: &mut dyn SecretPort,
+    records: &mut dyn SyncCredentialsPort,
+    switches: &mut dyn SyncSwitchesPort,
+) -> Result<CredentialView, AppError> {
+    let reference = credential_reference(DESTINATION);
+    match secrets.delete(&reference) {
+        Ok(()) => {}
+        // Q41 = a: without a keystore no key is stored there and none can be
+        // deleted; the record and the switches still clear.
+        Err(PortError::SecretUnavailable) => {}
+        Err(error) => return Err(AppError::Port(error)),
+    }
+    records.clear_credential_record(DESTINATION)?;
+    for kind in SyncSwitchKind::ALL {
+        switches.set_sync_switch(DESTINATION, kind, false)?;
+    }
+    Ok(CredentialView::none())
 }
 
 /// The last four **characters** of the key (not bytes: a non-ASCII key keeps

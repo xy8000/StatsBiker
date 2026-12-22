@@ -1214,9 +1214,10 @@ pub struct SyncQueueRowDto {
 }
 
 /// The answer of `sync_status {}`, `sync_now {}`, `set_credential { apiKey }`,
-/// `repair_ride { rideId }` and a successful `resolve_conflict` (RC-11,
-/// SYNC-07, SYNC-09): one destination's aggregate state, counts, credential
-/// record, four switches and the queue rows in the core's order.
+/// `repair_ride { rideId }`, `disconnect {}` and a successful
+/// `resolve_conflict` (RC-11, SYNC-07, SYNC-09, SYNC-16, Q42 = a): one
+/// destination's aggregate state, counts, credential record, four switches and
+/// the queue rows in the core's order.
 ///
 /// The credential is the record only — [`SyncCredentialDto`] carries `saved`,
 /// `lastFour` and `state`, never the key (D-V4-12). `state` is the

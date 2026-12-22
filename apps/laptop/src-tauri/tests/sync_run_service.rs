@@ -9,8 +9,8 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use sb_adapter_store::SqliteStore;
@@ -20,7 +20,10 @@ use sb_domain::{
     RideHeader, RideId, RideIntervention, Sample, SourceId, StartModeSource, Watt,
 };
 use sb_ipc::HistoryQueryDto;
-use sb_ports::{RideLogPort, SyncDestination, SyncQueuePort};
+use sb_ports::{
+    KeystoreAvailability, PortError, RideLogPort, Secret, SecretPort, SyncActor, SyncAuditEntry,
+    SyncCredentialsPort, SyncDestination, SyncQueuePort,
+};
 use sb_shell_laptop::{Runtime, Shell};
 use sb_testkit::{FakeAnswer, FakeIntervalsServer, FakeTrainer, InMemorySecrets, ManualClock};
 
@@ -114,6 +117,18 @@ fn seed_stored_finalised_ride(dir: &DataDir, raw_id: &str, started_at_ms: u64) -
 }
 
 fn runtime_in(dir: &DataDir, clock: Arc<ManualClock>, base_url: String) -> Runtime {
+    runtime_with_secrets(dir, clock, base_url, Box::new(InMemorySecrets::new()))
+}
+
+/// The runtime over the temp dir with an injected keystore port (the shell's
+/// `Runtime::secrets` is overridable, BE-62), so a test can inspect what the
+/// keystore double still holds after `disconnect`.
+fn runtime_with_secrets(
+    dir: &DataDir,
+    clock: Arc<ManualClock>,
+    base_url: String,
+    secrets: Box<dyn SecretPort + Send>,
+) -> Runtime {
     Runtime {
         clock,
         log: SqliteStore::open_in_data_dir(dir.path()).expect("the store opens in the temp dir"),
@@ -121,7 +136,33 @@ fn runtime_in(dir: &DataDir, clock: Arc<ManualClock>, base_url: String) -> Runti
         probe: Box::new(sb_testkit::FakeProbe::default()),
         library: WorkoutLibrary::starter(),
         upload_base_url: base_url,
-        secrets: Box::new(InMemorySecrets::new()),
+        secrets,
+    }
+}
+
+/// The testkit's `InMemorySecrets` behind a shared handle: the shell owns the
+/// port through `Runtime::secrets` and the test can still assert what the
+/// keystore double holds (references only — never a value).
+struct SharedSecrets(Arc<Mutex<InMemorySecrets>>);
+
+impl SecretPort for SharedSecrets {
+    fn availability(&self) -> KeystoreAvailability {
+        self.0.lock().expect("secrets lock").availability()
+    }
+
+    fn store(&mut self, reference: &str, secret: &Secret) -> Result<(), PortError> {
+        self.0
+            .lock()
+            .expect("secrets lock")
+            .store(reference, secret)
+    }
+
+    fn read(&self, reference: &str) -> Result<Option<Secret>, PortError> {
+        self.0.lock().expect("secrets lock").read(reference)
+    }
+
+    fn delete(&mut self, reference: &str) -> Result<(), PortError> {
+        self.0.lock().expect("secrets lock").delete(reference)
     }
 }
 
@@ -448,6 +489,211 @@ fn the_default_build_auth_stop_reject_switch_off_and_manual_retry() {
         .expect("ride detail answers");
     assert_eq!(detail.uploads.len(), 1);
     assert_eq!(detail.uploads[0].remote_id.as_deref(), Some("i60000004"));
+    shell.shutdown();
+}
+
+#[test]
+fn disconnect_removes_the_key_clears_the_record_and_switches_and_the_pending_ride_uploads_again_after_reconnect()
+ {
+    let server = FakeIntervalsServer::start();
+    server.script_upload_created("i61000001");
+    let dir = DataDir::new("disconnect");
+    let ride = seed_stored_finalised_ride(&dir, "ride-1797445000000", EPOCH_MS);
+    let handle = Arc::new(Mutex::new(InMemorySecrets::new()));
+    let clock = Arc::new(ManualClock::new(EPOCH_MS));
+    let shell = Shell::from_runtime(
+        runtime_with_secrets(
+            &dir,
+            Arc::clone(&clock),
+            server.base_url(),
+            Box::new(SharedSecrets(Arc::clone(&handle))),
+        ),
+        SLOW_TICK,
+    )
+    .expect("the shell opens");
+
+    // Save a key, switch all four on and queue a ride; one audit row exists
+    // before the disconnect and must survive it.
+    let saved = shell
+        .set_credential(DUMMY_KEY)
+        .expect("the key saves in the in-memory keystore");
+    assert_eq!(saved.credential.state, "saved");
+    for kind in [
+        "metadata",
+        "plannedWorkouts",
+        "templateLibrary",
+        "rideUpload",
+    ] {
+        shell
+            .set_sync_switch(kind, true)
+            .expect("the switch turns on");
+    }
+    queue_ride(&dir, &ride, EPOCH_MS);
+    {
+        let mut store = SqliteStore::open_in_data_dir(dir.path()).expect("the store opens");
+        store
+            .audit_append(&SyncAuditEntry {
+                ride_id: Some(ride.clone()),
+                at_ms: i64::try_from(EPOCH_MS).unwrap() - 500,
+                destination: SyncDestination::Intervals,
+                category: "rideUpload".to_string(),
+                event: "queue".to_string(),
+                outcome: "queued".to_string(),
+                http_status: None,
+                error_text: Some("queued".to_string()),
+                actor: SyncActor::Automatic,
+            })
+            .expect("the audit row appends");
+    }
+
+    let before = shell.sync_status().expect("sync_status answers");
+    assert_eq!(before.credential.state, "saved");
+    assert_eq!(
+        handle.lock().expect("secrets lock").references(),
+        vec!["statsbiker.sync.intervals".to_string()]
+    );
+    assert_eq!(before.queue.len(), 1);
+    let original_start = before.queue[0].started_at_epoch_ms;
+    assert_eq!(original_start, i64::try_from(EPOCH_MS).unwrap());
+    let audit_before = shell
+        .sync_audit(None)
+        .expect("the audit log reads before the disconnect");
+    assert_eq!(audit_before.total_count, 1);
+    assert_eq!(server.request_count(), 0);
+
+    // Disconnect: the key leaves the keystore, the record is cleared and all
+    // four switches are off; the queue row, the ride and the audit row stay.
+    let disconnected = shell.disconnect().expect("disconnect answers");
+    assert_eq!(disconnected.credential.state, "none");
+    assert!(!disconnected.credential.saved);
+    assert_eq!(disconnected.credential.last_four, None);
+    assert!(
+        disconnected
+            .switches
+            .switches
+            .iter()
+            .all(|switch| !switch.enabled),
+        "{disconnected:?}"
+    );
+    assert_eq!(disconnected.queue.len(), 1);
+    assert_eq!(disconnected.queue[0].ride_id, ride.as_str());
+    assert_eq!(disconnected.queue[0].started_at_epoch_ms, original_start);
+    assert_eq!(disconnected.queued_count, 1);
+    assert!(
+        handle.lock().expect("secrets lock").references().is_empty(),
+        "the key is gone from the keystore double"
+    );
+    {
+        let store = SqliteStore::open_in_data_dir(dir.path()).expect("the store opens");
+        assert_eq!(
+            store
+                .credential_record(SyncDestination::Intervals)
+                .expect("the record reads"),
+            None,
+            "the credential record is cleared"
+        );
+    }
+    let audit_after = shell
+        .sync_audit(None)
+        .expect("the audit log reads after the disconnect");
+    assert_eq!(audit_after, audit_before, "no audit row is deleted");
+    let detail = shell
+        .ride_detail(ride.as_str())
+        .expect("the ride is still there");
+    assert_eq!(detail.ride_id, ride.as_str());
+    let history = shell
+        .ride_history(&history_query())
+        .expect("history answers");
+    assert_eq!(
+        history
+            .rides
+            .iter()
+            .find(|row| row.ride_id == ride.as_str())
+            .expect("the ride is listed")
+            .sync_state,
+        "localOnly",
+        "a disconnected ride reads local only"
+    );
+
+    // A due run while disconnected makes zero requests and changes nothing.
+    let now_ms = i64::try_from(EPOCH_MS).unwrap();
+    let due = shell
+        .sync_tick(now_ms + 1_000)
+        .expect("the due run answers");
+    assert_eq!(
+        server.request_count(),
+        0,
+        "zero requests while disconnected"
+    );
+    assert_eq!(due.credential.state, "none");
+    assert!(due.switches.switches.iter().all(|switch| !switch.enabled));
+    assert_eq!(due.queue.len(), 1);
+    assert_eq!(server.request_count(), 0);
+    let history = shell
+        .ride_history(&history_query())
+        .expect("history answers");
+    assert_eq!(
+        history
+            .rides
+            .iter()
+            .find(|row| row.ride_id == ride.as_str())
+            .expect("the ride is listed")
+            .sync_state,
+        "localOnly"
+    );
+
+    // Reconnect: switch ride upload back on and set the key again; the pending
+    // ride uploads with its original timestamp and the same `external_id`.
+    shell
+        .set_sync_switch("rideUpload", true)
+        .expect("ride upload switches on again");
+    let resaved = shell
+        .set_credential(ROTATED_KEY)
+        .expect("the key saves again");
+    assert_eq!(resaved.credential.state, "saved");
+    assert_eq!(resaved.queue.len(), 1);
+    assert_eq!(
+        resaved.queue[0].started_at_epoch_ms, original_start,
+        "the pending row keeps its original timestamp"
+    );
+    assert_eq!(
+        server.request_count(),
+        0,
+        "no automatic attempt until the due pass runs"
+    );
+    let synced = shell
+        .sync_tick(now_ms + 2_000)
+        .expect("the due run answers");
+    assert_eq!(synced.state, "synced");
+    assert_eq!(synced.queue.len(), 0);
+    assert_eq!(server.request_count(), 1);
+    let request = server.last_request().expect("the upload was captured");
+    request.assert_external_id(ride.as_str());
+    request.assert_basic_auth(ROTATED_KEY);
+    let detail = shell
+        .ride_detail(ride.as_str())
+        .expect("ride detail answers");
+    assert_eq!(detail.uploads.len(), 1);
+    assert_eq!(
+        detail.uploads[0].external_id,
+        format!("statsbiker:{}", ride.as_str())
+    );
+    assert_eq!(detail.uploads[0].uploaded_at_epoch_ms, Some(now_ms + 2_000));
+
+    // The key appears in no audit row and in no answer DTO.
+    let audit = shell.sync_audit(None).expect("sync_audit answers");
+    let audit_json = serde_json::to_string(&audit).expect("the audit serialises");
+    let status_json = serde_json::to_string(&synced).expect("the status serialises");
+    let detail_json = serde_json::to_string(&detail).expect("the detail serialises");
+    for text in [&audit_json, &status_json, &detail_json] {
+        assert!(!text.contains(DUMMY_KEY), "{text}");
+        assert!(!text.contains(ROTATED_KEY), "{text}");
+    }
+    for entry in &audit.entries {
+        let text = format!("{entry:?}");
+        assert!(!text.contains(DUMMY_KEY), "{text}");
+        assert!(!text.contains(ROTATED_KEY), "{text}");
+    }
     shell.shutdown();
 }
 
