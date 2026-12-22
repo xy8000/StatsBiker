@@ -297,9 +297,6 @@ the screen off, local diagnostics.
   repeatable repair; credentials encrypted and absent from logs; four independent switches, all
   off at first run, each enforced in the path it names; a remote FTP that arrives only as a
   proposal.
-- **SYNC-17** — a structured workout held at Garmin or Intervals.icu is imported into the native
-  model, matched by source workout id, updated in place on re-import, and refused when the native
-  model cannot express it — a refused workout is counted, not explained one by one (WKT-13).
 - **CAP-07 AC1** — Android release build captures and controls, Linux client runs the graph and
   ride-detail layouts, and the phone path from cold start to controlling the trainer is at most
   three taps.
