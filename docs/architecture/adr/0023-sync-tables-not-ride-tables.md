@@ -25,7 +25,9 @@ following migrations carry the tables this note classifies — **0021** (`sync_q
 **0023** (`ride_sync_conflicts`, `ride_sync_conflict_fields`, BE-65). **0024** (BE-67)
 conditions the insert-only field table's `no_delete` trigger on an existing tombstone, as
 migration 0018 did for the ride tables, so the confirmed delete can remove the ride's
-working sync rows in the tombstone's transaction.
+working sync rows in the tombstone's transaction. **0025** (the BE-65 follow-up) adds
+`sync_remote_checks`, one instant per destination — the last remote-check pass; it is a
+mutable settings row like `sync_switches`, not a ride row.
 
 ## Decision
 
@@ -60,7 +62,9 @@ working sync rows in the tombstone's transaction.
    (migration 0020, BE-53) is one row per destination, mutable like the settings table,
    all off at first run; `sync_credentials` (migration 0022, BE-61) holds only the
    keystore reference and the last four characters and is updated on save, rotation and
-   rejection. Neither belongs to the ride record.
+   rejection; `sync_remote_checks` (migration 0025, BE-65 follow-up) holds one instant per
+   destination — the last remote-check pass, replaced by each pass the cadence runs.
+   None of them belongs to the ride record.
 
 5. **Sync never writes the ride record.** Upload, repair, the remote check and conflict
    resolution read the stored ride through the existing ports — the FIT bytes are

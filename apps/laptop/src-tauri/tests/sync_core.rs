@@ -7,14 +7,18 @@
 //!
 //! finish → queue → fake Intervals.icu → restart → 429/`Retry-After` → the
 //! 1 m/5 m/30 m/2 h/6 h ladder (and its 6 h hold) → 401 stop → replace key →
-//! repair a failed ride → a remote edit (conflict, `keepLocal`) → a missing
-//! remote copy (conflict, repair with a new remote id) → a re-recorded
+//! repair a failed ride → a remote edit (the shell's remote-check cadence
+//! records the conflict, `keepLocal`) → a missing remote copy (the cadence
+//! records `remoteMissing`, repair with a new remote id) → a re-recorded
 //! duplicate (zero requests) → delete a synced ride (tombstone, zero later
 //! requests).
 //!
 //! Every assertion reads the stored record, a DTO or the fake server's
 //! captured requests; no wall clock drives a core instant and no request
-//! leaves loopback. The last sweep asserts that neither key ever appears in
+//! leaves loopback. The remote edit and the missing copy are found by the
+//! shell's own remote-check cadence (BE-65 follow-up: after a due run and on
+//! `sync_now`, when BE-65's interval has passed), not by a check driven around
+//! the shell. The last sweep asserts that neither key ever appears in
 //! an audit row or in any DTO JSON the rehearsal saw. The default-build twin
 //! is `tests/sync_run_service.rs`; only the `sim` build has a trainer to ride
 //! against (Q9 = a), so without the feature this target compiles to zero
@@ -30,19 +34,18 @@ use std::time::{Duration, Instant};
 
 use sb_adapter_sim::SimTrainer;
 use sb_adapter_store::SqliteStore;
-use sb_adapter_sync::IntervalsUpload;
-use sb_app::{RemoteCheckOutcome, RemoteCheckPorts, RunCredential, WorkoutLibrary, check_remote};
+use sb_app::WorkoutLibrary;
 use sb_domain::{
-    ConflictResolution, RideId, SyncConflictReason, SyncState, format_duration_hms,
+    ConflictResolution, REMOTE_CHECK_INTERVAL_MS, RideId, SyncState, format_duration_hms,
     format_utc_stamp,
 };
 use sb_ipc::{ExportFormatDto, HistoryDto, HistoryQueryDto, HistoryRideDto, SyncStatusDto};
 use sb_ports::{
     DeletionReason, KeystoreAvailability, PortError, RetentionPort, RideLogPort, Secret,
-    SecretPort, SyncDestination, SyncQueuePort,
+    SecretPort, SyncDestination, SyncQueuePort, SyncRemoteCheckPort,
 };
 use sb_shell_laptop::{Runtime, Shell};
-use sb_testkit::{FakeAnswer, FakeIntervalsServer, InMemorySecrets, ManualClock};
+use sb_testkit::{CapturedRequest, FakeAnswer, FakeIntervalsServer, InMemorySecrets, ManualClock};
 
 /// The obvious dummy of §2.3 item 12 — never a real key.
 const DUMMY_KEY: &str = "test-key-not-real";
@@ -263,39 +266,107 @@ fn wait_until_queue_empty(shell: &Shell) -> SyncStatusDto {
     }
 }
 
-/// One read of the remote copy through the core's remote check (BE-65): the
-/// store is the queue, the switches and the ride log (two more WAL connections
-/// to the same file), the keystore double holds the current key and the
-/// upload client at the runtime's base URL is the single-activity reader. The
-/// shell's sync surface has no cadence caller of its own (follow-up noted on
-/// BE-68), so the rehearsal drives the check the way the sync run's cadence
-/// would and then reads the conflict through the shell.
-fn remote_check(
+/// Script the unchanged single-activity read of one stored ride (BE-65): the
+/// facts the upload wrote, read from the stored record — the plan's workout
+/// name, the ride's own start and the export model's duration — so the
+/// remote-check pass answers "unchanged" and records nothing.
+fn script_unchanged_stored(
+    server: &FakeIntervalsServer,
+    remote_id: &str,
     dir: &DataDir,
-    base_url: &str,
-    secrets: &Arc<Mutex<InMemorySecrets>>,
     ride: &str,
-    now_ms: i64,
-) -> RemoteCheckOutcome {
-    let mut queue_store = store_in(dir);
-    let switches_store = queue_store.reopen().expect("the switches connection opens");
-    let log_store = queue_store.reopen().expect("the log connection opens");
-    let keystore = SharedSecrets(Arc::clone(secrets));
-    let remote = IntervalsUpload::new(base_url.to_string());
-    let credential = RunCredential::saved();
-    check_remote(
-        RemoteCheckPorts {
-            switches: &switches_store,
-            queue: &mut queue_store,
-            secrets: &keystore,
-            log: &log_store,
-            remote: &remote,
-        },
-        &credential,
-        ride,
-        now_ms,
-    )
-    .expect("the remote check answers")
+) {
+    let record = store_in(dir)
+        .read_record(&ride_id(ride))
+        .expect("the ride reads")
+        .expect("the ride record exists");
+    let name = record
+        .plan
+        .as_ref()
+        .map(|plan| plan.workout_name.trim().to_string())
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| "Free ride".to_string());
+    let export = sb_domain::ride_export(&record);
+    let start =
+        format_utc_stamp(i64::try_from(record.header.started_at_epoch_ms).expect("the start fits"));
+    let duration_s = u32::try_from(export.duration_ms.div_euclid(1_000)).unwrap_or(0);
+    server.script_activity(remote_id, &name, &start, duration_s);
+}
+
+/// Script the single-activity reads the shell's remote-check cadence pass will
+/// make (BE-65 follow-up): one per `synced` ride without a conflict record, in
+/// the store's ride-id order. `edit` names the one ride whose copy answers
+/// edited (`ride id`, remote id, remote name, remote start stamp, duration s),
+/// the rides in `missing` answer 404 and every other ride answers unchanged.
+/// Answers how many reads were scripted.
+fn script_cadence_reads(
+    server: &FakeIntervalsServer,
+    dir: &DataDir,
+    edit: Option<(&str, &str, &str, &str, u32)>,
+    missing: &[&str],
+) -> usize {
+    let store = store_in(dir);
+    let mut scripted = 0;
+    for state in store
+        .synced_rides(SyncDestination::Intervals)
+        .expect("the synced rides read")
+    {
+        let Some(remote_id) = state.remote_id.as_deref() else {
+            continue;
+        };
+        if store
+            .conflict(&state.ride_id, SyncDestination::Intervals)
+            .expect("the conflict reads")
+            .is_some()
+        {
+            continue;
+        }
+        let ride = state.ride_id.as_str();
+        if let Some((edited_ride, edited_remote, name, start, duration_s)) = edit
+            && edited_ride == ride
+        {
+            assert_eq!(
+                edited_remote, remote_id,
+                "the edited answer names the ride's recorded remote id"
+            );
+            server.script_activity(remote_id, name, start, duration_s);
+        } else if missing.contains(&ride) {
+            server.script_activity_missing();
+        } else {
+            script_unchanged_stored(server, remote_id, dir, ride);
+        }
+        scripted += 1;
+    }
+    scripted
+}
+
+/// The cadence stamp the destination's row of migration 25 holds.
+fn last_checked_at(dir: &DataDir) -> Option<i64> {
+    store_in(dir)
+        .remote_check_last_checked_at(SyncDestination::Intervals)
+        .expect("the cadence stamp reads")
+}
+
+/// Script the unchanged reads for a cadence pass that is due at `at_ms` and
+/// answer how many reads it will make (zero when the pass is not due).
+fn cadence_reads_if_due(server: &FakeIntervalsServer, dir: &DataDir, at_ms: i64) -> usize {
+    if sb_domain::remote_check_due(last_checked_at(dir), at_ms) {
+        script_cadence_reads(server, dir, None, &[])
+    } else {
+        0
+    }
+}
+
+/// The last upload (POST) request the fake server captured: the remote-check
+/// pass appends its GET after the run, so `last_request` alone no longer names
+/// the upload.
+fn last_upload(server: &FakeIntervalsServer) -> CapturedRequest {
+    server
+        .requests()
+        .into_iter()
+        .rev()
+        .find(|request| request.method == "POST")
+        .expect("an upload was captured")
 }
 
 #[test]
@@ -401,7 +472,11 @@ fn the_sync_core_rehearsal_walks_finish_queue_restart_ladder_auth_repair_duplica
         "nothing left the client before the runner"
     );
 
-    // Start the runner: the due row uploads once, no command was called.
+    // Start the runner: the due row uploads once, no command was called. The
+    // due run then fires the remote-check cadence (BE-65 follow-up): no pass
+    // was recorded yet, so the fresh remote copy of ride A is read once and
+    // answers unchanged.
+    script_unchanged_stored(&server, "i55751801", &dir, &ride_a);
     shell.start_sync_runner();
     assert!(shell.sync_thread_running());
     let synced_a = wait_until_queue_empty(&shell);
@@ -410,9 +485,18 @@ fn the_sync_core_rehearsal_walks_finish_queue_restart_ladder_auth_repair_duplica
     assert_eq!(synced_a.queue.len(), 0);
     assert_eq!(synced_a.last_synced_at_epoch_ms, Some(at(SHELL_1_MS)));
     assert_eq!(synced_a.next_attempt_at_epoch_ms, None);
+    assert_eq!(synced_a.conflict_count, 0);
 
-    assert_eq!(server.request_count(), 1, "one upload request");
-    let request_a = server.last_request().expect("the upload was captured");
+    assert_eq!(
+        server.request_count(),
+        2,
+        "one upload request and the remote-check read of the due cadence"
+    );
+    let requests_a = server.requests();
+    assert_eq!(requests_a[0].method, "POST");
+    assert_eq!(requests_a[1].method, "GET");
+    assert_eq!(requests_a[1].path, "/api/v1/activity/i55751801");
+    let request_a = last_upload(&server);
     assert_eq!(request_a.method, "POST");
     assert_eq!(request_a.path, "/api/v1/athlete/0/activities");
     request_a.assert_external_id(&ride_a);
@@ -534,7 +618,7 @@ fn the_sync_core_rehearsal_walks_finish_queue_restart_ladder_auth_repair_duplica
     }
     assert_eq!(
         server.request_count(),
-        1,
+        2,
         "nothing uploads before the restart"
     );
     shell2.shutdown();
@@ -563,12 +647,10 @@ fn the_sync_core_rehearsal_walks_finish_queue_restart_ladder_auth_repair_duplica
     assert_eq!(synced_b.queue.len(), 0);
     assert_eq!(
         server.request_count(),
-        2,
-        "the restarted runner uploaded the queued ride with no command call"
+        3,
+        "the restarted runner uploaded the queued ride with no command call; the cadence is not due yet"
     );
-    let request_b = server
-        .last_request()
-        .expect("the restart upload was captured");
+    let request_b = last_upload(&server);
     request_b.assert_external_id(&ride_b);
     request_b.assert_basic_auth(DUMMY_KEY);
     assert!(
@@ -620,7 +702,6 @@ fn the_sync_core_rehearsal_walks_finish_queue_restart_ladder_auth_repair_duplica
     // ---------------------------------------------------------------------
     let (shell4, clock4) = open_shell(&dir, SHELL_4_MS, &server.base_url(), &secrets);
     server.script(FakeAnswer::retry_after_seconds(7_200));
-    server.script_upload_created("i55751803");
     let ride_c = record_and_finish(&shell4, &clock4, 4);
     let t = at(SHELL_4_MS);
     let limited = seen!(
@@ -639,7 +720,11 @@ fn the_sync_core_rehearsal_walks_finish_queue_restart_ladder_auth_repair_duplica
         Some(t + 7_200_000),
         "the wait is the server's Retry-After, not the 1 m ladder step"
     );
-    assert_eq!(server.request_count(), 3);
+    assert_eq!(
+        server.request_count(),
+        4,
+        "the 429 attempt; the cadence is not due at this instant"
+    );
     let audit_c = seen!(
         seen,
         "ride C rate-limited audit",
@@ -666,7 +751,11 @@ fn the_sync_core_rehearsal_walks_finish_queue_restart_ladder_auth_repair_duplica
     assert_eq!(early.queue.len(), 1);
     assert_eq!(early.queue[0].state, "failed");
     assert_eq!(early.queue[0].attempts, 1);
-    assert_eq!(server.request_count(), 3, "the server's 2 h wait holds");
+    assert_eq!(server.request_count(), 4, "the server's 2 h wait holds");
+    // Just before the wait ends the interval of BE-65's remote-check cadence
+    // has passed: the due run reads the two synced rides (unchanged).
+    let before_just = server.request_count();
+    let reads_before_due = cadence_reads_if_due(&server, &dir, t + 7_200_000 - 1);
     let just_before = seen!(
         seen,
         "429 just-before sync_tick",
@@ -675,7 +764,13 @@ fn the_sync_core_rehearsal_walks_finish_queue_restart_ladder_auth_repair_duplica
             .expect("sync_tick answers")
     );
     assert_eq!(just_before.queue.len(), 1);
-    assert_eq!(server.request_count(), 3);
+    assert_eq!(reads_before_due, 2, "rides A and B are both synced");
+    assert_eq!(
+        server.request_count(),
+        before_just + reads_before_due,
+        "no second attempt; the cadence reads the synced rides once"
+    );
+    server.script_upload_created("i55751803");
     let due_c = seen!(
         seen,
         "429 due sync_tick",
@@ -683,8 +778,13 @@ fn the_sync_core_rehearsal_walks_finish_queue_restart_ladder_auth_repair_duplica
     );
     assert_eq!(due_c.state, "synced");
     assert_eq!(due_c.queue.len(), 0);
-    assert_eq!(server.request_count(), 4);
-    let request_c = server.last_request().expect("the due upload was captured");
+    assert_eq!(
+        server.request_count(),
+        before_just + reads_before_due + 1,
+        "the due upload; the cadence is one millisecond old and not due again"
+    );
+    assert_eq!(due_c.conflict_count, 0);
+    let request_c = last_upload(&server);
     request_c.assert_external_id(&ride_c);
     request_c.assert_basic_auth(DUMMY_KEY);
     let detail_c = seen!(
@@ -707,9 +807,6 @@ fn the_sync_core_rehearsal_walks_finish_queue_restart_ladder_auth_repair_duplica
     // Five failures walk the ladder 1 m / 5 m / 30 m / 2 h / 6 h and hold
     // ---------------------------------------------------------------------
     let (shell5, _clock5) = open_shell(&dir, SHELL_5_MS, &server.base_url(), &secrets);
-    for _ in 0..6 {
-        server.script_status(500);
-    }
     let ride_d = record_and_finish(&shell5, &_clock5, 6);
     let mut ladder = seen!(
         seen,
@@ -728,9 +825,12 @@ fn the_sync_core_rehearsal_walks_finish_queue_restart_ladder_auth_repair_duplica
     let mut at_ms = at(SHELL_5_MS);
     for (index, step_ms) in ladder_steps.iter().enumerate() {
         let attempt = u32::try_from(index + 1).expect("the attempt number fits");
-        let before = server.request_count();
         if index > 0 {
-            // Just before the scheduled instant nothing is attempted.
+            // Just before the scheduled instant nothing is attempted. An
+            // interval of the remote-check cadence may pass here: the due run
+            // reads the synced rides and uploads nothing.
+            let cadence_reads = cadence_reads_if_due(&server, &dir, at_ms - 1);
+            let before = server.request_count();
             let early = seen!(
                 seen,
                 "ladder early sync_tick",
@@ -740,10 +840,13 @@ fn the_sync_core_rehearsal_walks_finish_queue_restart_ladder_auth_repair_duplica
             assert_eq!(early.queue[0].attempts, attempt - 1);
             assert_eq!(
                 server.request_count(),
-                before,
+                before + cadence_reads,
                 "attempt {attempt} is not due one millisecond early"
             );
         }
+        server.script_status(500);
+        let cadence_reads = cadence_reads_if_due(&server, &dir, at_ms);
+        let before = server.request_count();
         ladder = seen!(
             seen,
             "ladder sync_tick",
@@ -760,13 +863,19 @@ fn the_sync_core_rehearsal_walks_finish_queue_restart_ladder_auth_repair_duplica
             Some(at_ms + step_ms),
             "attempt {attempt} waits {step_ms} ms (the ladder step)"
         );
-        assert_eq!(server.request_count(), before + 1);
+        assert_eq!(
+            server.request_count(),
+            before + cadence_reads + 1,
+            "attempt {attempt}'s one upload (and the cadence reads when due)"
+        );
         at_ms += step_ms;
     }
     // The hold instant after the sixth failure: six attempts were made, the
     // row waits 6 h again (not another step) and the repair stage below
     // happens well before that wait is due.
     let ladder_hold_at = at_ms;
+    let held_cadence_reads = cadence_reads_if_due(&server, &dir, ladder_hold_at - 1);
+    let before_held = server.request_count();
     let held = seen!(
         seen,
         "ladder held sync_tick",
@@ -777,6 +886,11 @@ fn the_sync_core_rehearsal_walks_finish_queue_restart_ladder_auth_repair_duplica
     assert_eq!(held.queue.len(), 1);
     assert_eq!(held.queue[0].attempts, 6);
     assert_eq!(held.queue[0].next_attempt_at_epoch_ms, Some(ladder_hold_at));
+    assert_eq!(
+        server.request_count(),
+        before_held + held_cadence_reads,
+        "the held row is not attempted; only the due cadence reads"
+    );
     assert!(
         at(SHELL_7_MS) < ladder_hold_at,
         "the repair stage is before the 6 h hold"
@@ -1023,9 +1137,11 @@ fn the_sync_core_rehearsal_walks_finish_queue_restart_ladder_auth_repair_duplica
         ]
     );
 
-    // A remote edit of ride C: the sync core's remote check reads the one
-    // activity from the fake server and records the conflict with the
-    // differing fields, never rewriting the local record.
+    // A remote edit of ride C: one interval after the ladder stage's last
+    // pass the due run's remote-check cadence reads the destination's synced
+    // rides — A, B, D and E answer unchanged, ride C's copy is edited — and
+    // records the conflict with the differing fields, never rewriting the
+    // local record. The detection instant is the due run's own instant.
     let record_c_before = store_in(&dir)
         .read_record(&ride_id(&ride_c))
         .expect("the ride reads")
@@ -1041,27 +1157,63 @@ fn the_sync_core_rehearsal_walks_finish_queue_restart_ladder_auth_repair_duplica
     );
     let local_duration = format_duration_hms(sb_domain::ride_export(&record_c_before).duration_ms);
     let remote_start = "2026-12-23T00:00:00Z";
-    server.script_activity("i55751803", "Renamed in Intervals", remote_start, 9_999);
+    let check_now =
+        last_checked_at(&dir).expect("a pass ran in the ladder stage") + REMOTE_CHECK_INTERVAL_MS;
+    let scripted_reads = script_cadence_reads(
+        &server,
+        &dir,
+        Some((
+            &ride_c,
+            "i55751803",
+            "Renamed in Intervals",
+            remote_start,
+            9_999,
+        )),
+        &[],
+    );
+    assert_eq!(scripted_reads, 5, "A, B, C, D and E are synced");
     let before = server.request_count();
-    let check_now = repair_now + 10_000;
-    let fields = match remote_check(&dir, &server.base_url(), &secrets, &ride_c, check_now) {
-        RemoteCheckOutcome::Conflict { reason, fields } => {
-            assert_eq!(reason, SyncConflictReason::RemoteEdited);
-            fields
-        }
-        other => panic!("a remote edit must record a conflict, got {other:?}"),
-    };
+    let edited_pass = seen!(
+        seen,
+        "edit C sync_tick",
+        shell7.sync_tick(check_now).expect("sync_tick answers")
+    );
+    assert_eq!(edited_pass.conflict_count, 1);
     assert_eq!(
         server.request_count(),
-        before + 1,
-        "one single-activity read of the remote copy"
+        before + scripted_reads,
+        "one single-activity read per synced ride, no upload"
     );
-    let read_request = server
-        .last_request()
-        .expect("the activity read was captured");
-    assert_eq!(read_request.method, "GET");
-    assert_eq!(read_request.path, "/api/v1/activity/i55751803");
+    let reads = server.requests();
+    assert!(
+        reads[before..]
+            .iter()
+            .all(|request| request.method == "GET"),
+        "the cadence pass only reads"
+    );
+    let read_request = reads[before..]
+        .iter()
+        .find(|request| request.path == "/api/v1/activity/i55751803")
+        .expect("ride C's remote copy was read");
     read_request.assert_basic_auth(ROTATED_KEY);
+    let conflict_c = seen!(
+        seen,
+        "conflict C",
+        shell7
+            .sync_conflict(&ride_c)
+            .expect("sync_conflict answers")
+    );
+    assert_eq!(conflict_c.reason, "remoteEdited");
+    assert_eq!(conflict_c.detected_at_epoch_ms, check_now);
+    let fields: Vec<sb_domain::SyncConflictField> = conflict_c
+        .fields
+        .iter()
+        .map(|field| sb_domain::SyncConflictField {
+            field: field.field.clone(),
+            local_value: field.local_value.clone(),
+            remote_value: field.remote_value.clone(),
+        })
+        .collect();
     assert_eq!(
         fields.len(),
         3,
@@ -1089,13 +1241,6 @@ fn the_sync_core_rehearsal_walks_finish_queue_restart_ladder_auth_repair_duplica
     // The shell reads the conflict: reason, differing fields, detection
     // instant, the state `conflict` and one audit row; the local record is
     // byte-identical after the check (never an overwrite).
-    let conflict_c = seen!(
-        seen,
-        "conflict C",
-        shell7
-            .sync_conflict(&ride_c)
-            .expect("sync_conflict answers")
-    );
     assert_eq!(conflict_c.ride_id, ride_c);
     assert_eq!(conflict_c.destination, "intervals");
     assert_eq!(conflict_c.reason, "remoteEdited");
@@ -1224,24 +1369,37 @@ fn the_sync_core_rehearsal_walks_finish_queue_restart_ladder_auth_repair_duplica
     );
     assert_eq!(server.request_count(), requests_before);
 
-    // A `remoteMissing` conflict on ride E: the repair re-uploads the ride and
-    // records a new remote id (SYNC-05, SYNC-08).
-    server.script_activity_missing();
-    let missing_now = repair_now + 30_000;
+    // A `remoteMissing` conflict on ride E: one interval later the due run's
+    // cadence reads the synced rides again (ride C is skipped — its resolved
+    // conflict stands) and ride E's copy answers 404; the repair below
+    // re-uploads the ride and records a new remote id (SYNC-05, SYNC-08).
+    let missing_now = last_checked_at(&dir).expect("the edit pass recorded its instant")
+        + REMOTE_CHECK_INTERVAL_MS;
+    let scripted_missing_reads = script_cadence_reads(&server, &dir, None, &[&ride_e]);
+    assert_eq!(
+        scripted_missing_reads, 4,
+        "A, B, D and E are read; C is skipped (its resolved conflict stands)"
+    );
     let before = server.request_count();
-    match remote_check(&dir, &server.base_url(), &secrets, &ride_e, missing_now) {
-        RemoteCheckOutcome::Conflict { reason, fields } => {
-            assert_eq!(reason, SyncConflictReason::RemoteMissing);
-            assert!(fields.is_empty(), "a missing remote copy has no fields");
-        }
-        other => panic!("a 404 must record remoteMissing, got {other:?}"),
-    }
-    assert_eq!(server.request_count(), before + 1);
-    let missing_row = server
-        .last_request()
-        .expect("the missing read was captured");
-    assert_eq!(missing_row.method, "GET");
-    assert_eq!(missing_row.path, "/api/v1/activity/i55751805");
+    let missing_pass = seen!(
+        seen,
+        "missing E sync_tick",
+        shell7.sync_tick(missing_now).expect("sync_tick answers")
+    );
+    assert_eq!(missing_pass.conflict_count, 1);
+    assert_eq!(server.request_count(), before + scripted_missing_reads);
+    let reads = server.requests();
+    assert!(
+        reads[before..]
+            .iter()
+            .all(|request| request.method == "GET"),
+        "the cadence pass only reads"
+    );
+    let missing_row = reads[before..]
+        .iter()
+        .find(|request| request.path == "/api/v1/activity/i55751805")
+        .expect("ride E's remote copy was read");
+    missing_row.assert_basic_auth(ROTATED_KEY);
     let conflict_e = seen!(
         seen,
         "conflict E",
@@ -1542,7 +1700,15 @@ fn the_sync_core_rehearsal_walks_finish_queue_restart_ladder_auth_repair_duplica
     );
     assert_eq!(status_after_delete.queue.len(), 0);
 
-    // A due run, `sync_now` and a repair make zero later requests.
+    // A due run, `sync_now` and a repair make no request for the deleted ride:
+    // the due run's remote-check cadence reads the remaining synced rides (A,
+    // D and F — C and E carry conflict records and are skipped), `sync_now` at
+    // the shell's instant is not due, and the tombstoned repair is refused.
+    let post_delete_reads = script_cadence_reads(&server, &dir, None, &[]);
+    assert_eq!(
+        post_delete_reads, 3,
+        "A, D and F are read; C and E carry conflict records and deleted B is skipped"
+    );
     let _ = seen!(
         seen,
         "post-delete sync_tick",
@@ -1560,9 +1726,22 @@ fn the_sync_core_rehearsal_walks_finish_queue_restart_ladder_auth_repair_duplica
         .expect_err("a tombstoned ride is refused by repair");
     assert!(!refused_repair.retryable);
     let _ = seen!(seen, "tombstoned repair refused", refused_repair);
+    let after_delete = server.requests();
     assert_eq!(
-        server.request_count(),
-        requests_before,
+        after_delete.len(),
+        requests_before + post_delete_reads,
+        "only the due cadence pass reads after the delete"
+    );
+    assert!(
+        after_delete[requests_before..]
+            .iter()
+            .all(|request| request.method == "GET"),
+        "the due cadence pass only reads"
+    );
+    assert!(
+        after_delete[requests_before..]
+            .iter()
+            .all(|request| request.path != "/api/v1/activity/i55751802"),
         "a deleted synced ride makes zero later requests"
     );
 

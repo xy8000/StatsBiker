@@ -18,7 +18,7 @@ use sb_app::WorkoutLibrary;
 use sb_domain::{
     ControlMode, DeviceId, DeviceRole, EndedBy, InterventionKind, Metric, Millis, RideDevice,
     RideHeader, RideId, RideIntervention, Sample, SourceId, StartModeSource, SyncConflictField,
-    SyncConflictReason, SyncState, Watt,
+    SyncConflictReason, SyncState, Watt, format_utc_stamp,
 };
 use sb_ipc::HistoryQueryDto;
 use sb_ports::{
@@ -26,7 +26,9 @@ use sb_ports::{
     SecretPort, SyncActor, SyncAuditEntry, SyncCredentialsPort, SyncDestination, SyncQueuePort,
 };
 use sb_shell_laptop::{Runtime, Shell};
-use sb_testkit::{FakeAnswer, FakeIntervalsServer, FakeTrainer, InMemorySecrets, ManualClock};
+use sb_testkit::{
+    CapturedRequest, FakeAnswer, FakeIntervalsServer, FakeTrainer, InMemorySecrets, ManualClock,
+};
 
 const DUMMY_KEY: &str = "test-key-not-real";
 const ROTATED_KEY: &str = "test-key-rotated-not-real";
@@ -219,10 +221,32 @@ fn wait_until_queue_empty(shell: &Shell) -> sb_ipc::SyncStatusDto {
     }
 }
 
+/// The unchanged single-activity read of one seeded free ride (BE-65): the
+/// facts the upload wrote — the name `Free ride`, the ride's own start instant
+/// and its one-second record — so the remote-check pass the sync run's cadence
+/// triggers after the run answers "unchanged" and records nothing.
+fn script_unchanged_free_ride(server: &FakeIntervalsServer, remote_id: &str, started_at_ms: u64) {
+    let stamp = format_utc_stamp(i64::try_from(started_at_ms).expect("the start fits"));
+    server.script_activity(remote_id, "Free ride", &stamp, 1);
+}
+
+/// The last upload (POST) request the fake server captured: the remote-check
+/// pass appends its GET after the run, so `last_request` alone no longer names
+/// the upload.
+fn last_upload(server: &FakeIntervalsServer) -> CapturedRequest {
+    server
+        .requests()
+        .into_iter()
+        .rev()
+        .find(|request| request.method == "POST")
+        .expect("an upload was captured")
+}
+
 #[test]
 fn the_default_build_sync_surface_switches_credentials_queue_and_ride_facts() {
     let server = FakeIntervalsServer::start();
     server.script_upload_created("i60000001");
+    script_unchanged_free_ride(&server, "i60000001", EPOCH_MS);
     let dir = DataDir::new("surface");
     let ride = seed_stored_finalised_ride(&dir, "ride-1797444000000", EPOCH_MS, 210);
     let clock = Arc::new(ManualClock::new(EPOCH_MS));
@@ -302,13 +326,24 @@ fn the_default_build_sync_surface_switches_credentials_queue_and_ride_facts() {
     assert_eq!(row.sync_state, "pending");
 
     // The automatic pass uploads it, fills the upload facts and the audit rows.
+    // The due run also runs the remote-check cadence (BE-65 follow-up): with
+    // no pass recorded yet it reads the fresh remote copy once and finds it
+    // unchanged, so nothing is written.
     let now_ms = i64::try_from(EPOCH_MS).unwrap();
     let synced = shell.sync_tick(now_ms).expect("sync_tick answers");
     assert_eq!(synced.state, "synced");
     assert_eq!(synced.queue.len(), 0);
     assert_eq!(synced.last_synced_at_epoch_ms, Some(now_ms));
-    assert_eq!(server.request_count(), 1);
-    let request = server.last_request().expect("the upload was captured");
+    assert_eq!(synced.conflict_count, 0);
+    assert_eq!(
+        server.request_count(),
+        2,
+        "one upload POST and one remote-check GET"
+    );
+    let requests = server.requests();
+    assert_eq!(requests[0].method, "POST");
+    assert_eq!(requests[1].method, "GET");
+    let request = last_upload(&server);
     request.assert_external_id(ride.as_str());
     request.assert_basic_auth(DUMMY_KEY);
     let detail = shell
@@ -350,19 +385,21 @@ fn the_default_build_sync_surface_switches_credentials_queue_and_ride_facts() {
         .expect_err("an empty ride id is refused");
     assert!(!invalid.retryable);
 
-    // `sync_now` with nothing queued makes no request. `repair_ride` is the
-    // manual re-sync of SYNC-08 (BE-64): it sends the same `external_id` again
-    // and the destination's all-dups answer keeps the ride `synced` with one
-    // remote activity and the first upload instant.
+    // `sync_now` with nothing queued makes no request (the cadence is not due
+    // within the interval). `repair_ride` is the manual re-sync of SYNC-08
+    // (BE-64): it sends the same `external_id` again and the destination's
+    // all-dups answer keeps the ride `synced` with one remote activity and the
+    // first upload instant; a repair never runs the remote-check cadence.
     let _ = shell.sync_now().expect("sync_now answers");
+    assert_eq!(server.request_count(), 2, "sync_now inside the interval");
     server.script_already_exists("i60000001");
     let repaired = shell
         .repair_ride(ride.as_str())
         .expect("repair_ride answers");
     assert_eq!(repaired.state, "synced");
     assert_eq!(repaired.queue.len(), 0);
-    assert_eq!(server.request_count(), 2);
-    let replayed = server.last_request().expect("the re-sync was captured");
+    assert_eq!(server.request_count(), 3);
+    let replayed = last_upload(&server);
     replayed.assert_external_id(ride.as_str());
     replayed.assert_basic_auth(DUMMY_KEY);
     let after_repair = shell
@@ -405,6 +442,7 @@ fn deleting_a_synced_or_queued_ride_clears_its_sync_rows_and_never_uploads_it_ag
     // re-opened shell ever sends a request for it again.
     let server = FakeIntervalsServer::start();
     server.script_upload_created("i67000001");
+    script_unchanged_free_ride(&server, "i67000001", EPOCH_MS);
     let dir = DataDir::new("delete-sync");
     let synced = seed_stored_finalised_ride(&dir, "ride-1797444100000", EPOCH_MS, 215);
     let queued = seed_stored_finalised_ride(&dir, "ride-1797444101000", EPOCH_MS + 60_000, 225);
@@ -424,7 +462,11 @@ fn deleting_a_synced_or_queued_ride_clears_its_sync_rows_and_never_uploads_it_ag
     // upload instant; queue the second one without uploading it yet.
     queue_ride(&dir, &synced, EPOCH_MS);
     shell.sync_now().expect("sync_now answers");
-    assert_eq!(server.request_count(), 1);
+    assert_eq!(
+        server.request_count(),
+        2,
+        "one upload POST and the due remote-check GET"
+    );
     let detail = shell
         .ride_detail(synced.as_str())
         .expect("ride detail answers");
@@ -570,6 +612,7 @@ fn deleting_a_synced_or_queued_ride_clears_its_sync_rows_and_never_uploads_it_ag
 fn the_runner_thread_drains_a_queued_ride_in_the_default_build() {
     let server = FakeIntervalsServer::start();
     server.script_upload_created("i60000002");
+    script_unchanged_free_ride(&server, "i60000002", EPOCH_MS);
     let dir = DataDir::new("runner");
     let ride = seed_stored_finalised_ride(&dir, "ride-1797444001000", EPOCH_MS, 210);
     let clock = Arc::new(ManualClock::new(EPOCH_MS));
@@ -588,11 +631,12 @@ fn the_runner_thread_drains_a_queued_ride_in_the_default_build() {
     assert!(shell.sync_thread_running());
     let status = wait_until_queue_empty(&shell);
     assert_eq!(status.state, "synced");
-    assert_eq!(server.request_count(), 1);
-    server
-        .last_request()
-        .expect("the upload was captured")
-        .assert_external_id(ride.as_str());
+    assert_eq!(
+        server.request_count(),
+        2,
+        "the runner's due tick uploads once and the due cadence reads the copy back once"
+    );
+    last_upload(&server).assert_external_id(ride.as_str());
     shell.shutdown();
 }
 
@@ -602,6 +646,7 @@ fn the_default_build_auth_stop_reject_switch_off_and_manual_retry() {
     server.script_status(401);
     server.script(FakeAnswer::retry_after_seconds(7_200));
     server.script_upload_created("i60000003");
+    script_unchanged_free_ride(&server, "i60000003", EPOCH_MS + 1_000);
     server.script_upload_created("i60000005");
     let dir = DataDir::new("stop");
     // Two rides with different recorded content (the BE-63 duplicate
@@ -674,11 +719,15 @@ fn the_default_build_auth_stop_reject_switch_off_and_manual_retry() {
     assert_eq!(ticked.queue.len(), 1, "the 429 row of ride A waits");
     assert_eq!(ticked.queue[0].ride_id, ride_a.as_str());
     assert_eq!(ticked.queue[0].state, "failed");
-    assert_eq!(server.request_count(), 3);
+    assert_eq!(
+        server.request_count(),
+        4,
+        "ride A's 429, ride B's upload and the due remote-check GET of ride B"
+    );
     let manual = shell.sync_now().expect("sync_now answers");
     assert_eq!(manual.state, "synced");
     assert_eq!(manual.queue.len(), 0);
-    assert_eq!(server.request_count(), 4);
+    assert_eq!(server.request_count(), 5);
     let requests = server.requests();
     assert_eq!(
         requests[1].external_id().as_deref(),
@@ -701,7 +750,7 @@ fn the_default_build_auth_stop_reject_switch_off_and_manual_retry() {
         .expect("repair_ride answers");
     assert_eq!(repaired.state, "synced");
     assert_eq!(repaired.queue.len(), 0);
-    assert_eq!(server.request_count(), 5);
+    assert_eq!(server.request_count(), 6);
     let detail = shell
         .ride_detail(ride_c.as_str())
         .expect("ride detail answers");
@@ -715,6 +764,7 @@ fn disconnect_removes_the_key_clears_the_record_and_switches_and_the_pending_rid
  {
     let server = FakeIntervalsServer::start();
     server.script_upload_created("i61000001");
+    script_unchanged_free_ride(&server, "i61000001", EPOCH_MS);
     let dir = DataDir::new("disconnect");
     let ride = seed_stored_finalised_ride(&dir, "ride-1797445000000", EPOCH_MS, 210);
     let handle = Arc::new(Mutex::new(InMemorySecrets::new()));
@@ -884,8 +934,12 @@ fn disconnect_removes_the_key_clears_the_record_and_switches_and_the_pending_rid
         .expect("the due run answers");
     assert_eq!(synced.state, "synced");
     assert_eq!(synced.queue.len(), 0);
-    assert_eq!(server.request_count(), 1);
-    let request = server.last_request().expect("the upload was captured");
+    assert_eq!(
+        server.request_count(),
+        2,
+        "the upload POST and the due remote-check GET after it"
+    );
+    let request = last_upload(&server);
     request.assert_external_id(ride.as_str());
     request.assert_basic_auth(ROTATED_KEY);
     let detail = shell
@@ -943,6 +997,7 @@ fn the_default_build_refuses_a_missing_keystore_and_saves_nothing() {
 fn a_re_recorded_duplicate_is_suppressed_without_a_request_and_reads_synced() {
     let server = FakeIntervalsServer::start();
     server.script_upload_created("i60000010");
+    script_unchanged_free_ride(&server, "i60000010", EPOCH_MS);
     let dir = DataDir::new("dedupe");
     // Same recorded content (same power), different ride id and start: the
     // BE-41 content hash ignores identity and start time, so the second is
@@ -964,7 +1019,11 @@ fn a_re_recorded_duplicate_is_suppressed_without_a_request_and_reads_synced() {
     let now_ms = i64::try_from(EPOCH_MS).unwrap();
     let synced = shell.sync_tick(now_ms).expect("sync_tick answers");
     assert_eq!(synced.state, "synced");
-    assert_eq!(server.request_count(), 1);
+    assert_eq!(
+        server.request_count(),
+        2,
+        "one upload POST and the due remote-check GET"
+    );
     let original_detail = shell
         .ride_detail(original.as_str())
         .expect("ride detail answers");
@@ -981,7 +1040,11 @@ fn a_re_recorded_duplicate_is_suppressed_without_a_request_and_reads_synced() {
         .sync_tick(now_ms + 600_000)
         .expect("sync_tick answers");
     assert_eq!(after.queue.len(), 0, "the suppressed queue row is dropped");
-    assert_eq!(server.request_count(), 1, "the duplicate makes no request");
+    assert_eq!(
+        server.request_count(),
+        2,
+        "the duplicate makes no request and the cadence is not due yet"
+    );
 
     // The visible state on the detail and the history is the already-synced
     // one, naming the original's remote id and the instant it was recorded.
@@ -1027,12 +1090,21 @@ fn a_re_recorded_duplicate_is_suppressed_without_a_request_and_reads_synced() {
     assert!(note.contains(original.as_str()), "{note}");
     assert!(!note.contains(DUMMY_KEY), "{note}");
 
-    // A later due pass makes no further request and leaves the state as it is.
+    // A later due pass an interval on fires the remote-check cadence: both
+    // rides read the one remote copy (their recorded remote id), answer
+    // unchanged, and leave the state as it is.
+    script_unchanged_free_ride(&server, "i60000010", EPOCH_MS);
+    script_unchanged_free_ride(&server, "i60000010", EPOCH_MS + 600_000);
     let again = shell
         .sync_tick(now_ms + 3_600_000)
         .expect("sync_tick answers");
     assert_eq!(again.queue.len(), 0);
-    assert_eq!(server.request_count(), 1);
+    assert_eq!(again.conflict_count, 0);
+    assert_eq!(
+        server.request_count(),
+        4,
+        "an unchanged copy writes nothing: one GET per synced ride"
+    );
     shell.shutdown();
 }
 
@@ -1314,14 +1386,20 @@ fn conflict_resolution_keeps_local_and_keeps_remote_metadata_without_touching_th
         .expect("ride upload switches on");
     let now_ms = i64::try_from(EPOCH_MS).unwrap();
 
-    // Upload both rides over the fake server.
+    // Upload both rides over the fake server (the first `sync_now` also runs
+    // the due remote-check pass over the ride it just uploaded).
     server.script_upload_created("i80000001");
+    script_unchanged_free_ride(&server, "i80000001", EPOCH_MS);
     queue_ride(&dir, &local_ride, EPOCH_MS);
     shell.sync_now().expect("sync_now answers");
     server.script_upload_created("i80000002");
     queue_ride(&dir, &remote_ride, EPOCH_MS + 1_000);
     shell.sync_now().expect("sync_now answers");
-    assert_eq!(server.request_count(), 2);
+    assert_eq!(
+        server.request_count(),
+        3,
+        "two upload POSTs and one due remote-check GET inside the interval"
+    );
 
     // --- keepLocal ---------------------------------------------------------
     record_conflict_row(&dir, &local_ride, "Free ride (edited)", now_ms + 10_000);
@@ -1517,6 +1595,7 @@ fn conflict_resolution_keeps_local_and_keeps_remote_metadata_without_touching_th
 fn detach_drops_the_remote_link_and_the_ride_is_not_uploaded_again_until_a_manual_repair() {
     let server = FakeIntervalsServer::start();
     server.script_upload_created("i80000003");
+    script_unchanged_free_ride(&server, "i80000003", EPOCH_MS);
     let dir = DataDir::new("conflict-detach");
     let ride = seed_stored_finalised_ride(&dir, "ride-1797448002000", EPOCH_MS, 213);
     let clock = Arc::new(ManualClock::new(EPOCH_MS));
@@ -1532,7 +1611,11 @@ fn detach_drops_the_remote_link_and_the_ride_is_not_uploaded_again_until_a_manua
     let now_ms = i64::try_from(EPOCH_MS).unwrap();
     queue_ride(&dir, &ride, EPOCH_MS);
     shell.sync_now().expect("sync_now answers");
-    assert_eq!(server.request_count(), 1);
+    assert_eq!(
+        server.request_count(),
+        2,
+        "one upload POST and the due remote-check GET"
+    );
 
     record_conflict_row(&dir, &ride, "Free ride (edited)", now_ms + 10_000);
     let record_before = SqliteStore::open_in_data_dir(dir.path())
@@ -1598,8 +1681,8 @@ fn detach_drops_the_remote_link_and_the_ride_is_not_uploaded_again_until_a_manua
     let _ = shell.sync_now().expect("sync_now answers");
     assert_eq!(
         server.request_count(),
-        1,
-        "a detached ride is not uploaded without a manual repair"
+        2,
+        "a detached ride is not uploaded without a manual repair and the cadence has nothing to check"
     );
     let audit = shell
         .sync_audit(Some(ride.as_str().to_string()))
@@ -1616,11 +1699,8 @@ fn detach_drops_the_remote_link_and_the_ride_is_not_uploaded_again_until_a_manua
         .expect("repair_ride answers");
     assert_eq!(repaired.state, "synced");
     assert_eq!(repaired.queue.len(), 0);
-    assert_eq!(server.request_count(), 2);
-    server
-        .last_request()
-        .expect("the repair upload was captured")
-        .assert_external_id(ride.as_str());
+    assert_eq!(server.request_count(), 3);
+    last_upload(&server).assert_external_id(ride.as_str());
     let detail = shell
         .ride_detail(ride.as_str())
         .expect("ride detail answers");
@@ -1635,4 +1715,322 @@ fn detach_drops_the_remote_link_and_the_ride_is_not_uploaded_again_until_a_manua
         record_before
     );
     shell.shutdown();
+}
+
+/// BE-65 follow-up — the remote-check cadence wired into the shell's sync run
+/// (SYNC-05, SYNC-16, SYNC-09): after the automatic due run the destination's
+/// `synced` rides are read at the destination when BE-65's interval has passed.
+/// An unchanged copy writes nothing, an edited copy records `remoteEdited`
+/// once per interval, a 404 records `remoteMissing`, a due run with `ride
+/// upload` off makes zero GET requests, a repair never runs the cadence, and
+/// `sync_status().conflict_count` reflects the open conflicts. Every instant
+/// is the test's: no wall clock.
+#[test]
+fn the_remote_check_cadence_checks_synced_rides_once_per_interval_and_records_conflicts() {
+    let server = FakeIntervalsServer::start();
+    let dir = DataDir::new("cadence");
+    let unchanged = seed_stored_finalised_ride(&dir, "ride-1797449000000", EPOCH_MS, 231);
+    let edited = seed_stored_finalised_ride(&dir, "ride-1797449000100", EPOCH_MS + 1_000, 232);
+    let missing = seed_stored_finalised_ride(&dir, "ride-1797449000200", EPOCH_MS + 2_000, 233);
+    let clock = Arc::new(ManualClock::new(EPOCH_MS));
+    let shell = Shell::from_runtime(
+        runtime_in(&dir, Arc::clone(&clock), server.base_url()),
+        SLOW_TICK,
+    )
+    .expect("the shell opens");
+    shell.set_credential(DUMMY_KEY).expect("the key saves");
+    shell
+        .set_sync_switch("rideUpload", true)
+        .expect("ride upload switches on");
+    let t0 = i64::try_from(EPOCH_MS).expect("the epoch fits");
+    let interval = sb_domain::REMOTE_CHECK_INTERVAL_MS;
+
+    // The local record of the edited ride is compared before and after every
+    // pass: the remote check never rewrites it (SYNC-05, ADR-0004).
+    let record_before = SqliteStore::open_in_data_dir(dir.path())
+        .expect("the store opens")
+        .read_record(&edited)
+        .expect("the ride reads")
+        .expect("the edited ride record exists");
+
+    // One due run uploads all three rides; the cadence pass (no pass recorded
+    // yet) then reads each remote copy once — unchanged, edited, gone.
+    server.script_upload_created("i90000001");
+    server.script_upload_created("i90000002");
+    server.script_upload_created("i90000003");
+    script_unchanged_free_ride(&server, "i90000001", EPOCH_MS);
+    server.script_activity(
+        "i90000002",
+        "Renamed in Intervals",
+        &format_utc_stamp(t0 + 1_000),
+        1,
+    );
+    server.script_activity_missing();
+    for (ride, started_at) in [
+        (&unchanged, EPOCH_MS),
+        (&edited, EPOCH_MS + 1_000),
+        (&missing, EPOCH_MS + 2_000),
+    ] {
+        queue_ride(&dir, ride, started_at);
+    }
+    let ticked = shell.sync_tick(t0).expect("sync_tick answers");
+    assert_eq!(ticked.queue.len(), 0);
+    assert_eq!(ticked.conflict_count, 2);
+    assert_eq!(
+        server.request_count(),
+        6,
+        "three uploads then the three remote reads of the due cadence pass"
+    );
+    let requests = server.requests();
+    let methods: Vec<&str> = requests.iter().map(|r| r.method.as_str()).collect();
+    assert_eq!(methods, vec!["POST", "POST", "POST", "GET", "GET", "GET"]);
+    assert_eq!(requests[3].path, "/api/v1/activity/i90000001");
+    assert_eq!(requests[4].path, "/api/v1/activity/i90000002");
+    assert_eq!(requests[5].path, "/api/v1/activity/i90000003");
+    requests[3].assert_basic_auth(DUMMY_KEY);
+
+    // The unchanged copy writes nothing: the ride stays synced, no conflict
+    // record exists and the audit log holds only its upload row.
+    let unchanged_detail = shell
+        .ride_detail(unchanged.as_str())
+        .expect("ride detail answers");
+    assert_eq!(unchanged_detail.sync[0].state, "synced");
+    let no_conflict = shell
+        .sync_conflict(unchanged.as_str())
+        .expect_err("an unchanged copy records no conflict");
+    assert!(!no_conflict.retryable);
+    let unchanged_audit = shell
+        .sync_audit(Some(unchanged.as_str().to_string()))
+        .expect("sync_audit answers");
+    assert_eq!(unchanged_audit.entries.len(), 1);
+    assert_eq!(unchanged_audit.entries[0].event, "upload");
+
+    // The edited copy: one `remoteEdited` conflict with the differing name,
+    // detected at the pass instant, and one audit row with actor `automatic`.
+    let edited_conflict = shell
+        .sync_conflict(edited.as_str())
+        .expect("the edited conflict exists");
+    assert_eq!(edited_conflict.reason, "remoteEdited");
+    assert_eq!(edited_conflict.detected_at_epoch_ms, t0);
+    assert_eq!(edited_conflict.fields.len(), 1);
+    assert_eq!(edited_conflict.fields[0].field, "name");
+    assert_eq!(edited_conflict.fields[0].local_value, "Free ride");
+    assert_eq!(
+        edited_conflict.fields[0].remote_value,
+        "Renamed in Intervals"
+    );
+    let edited_audit = shell
+        .sync_audit(Some(edited.as_str().to_string()))
+        .expect("sync_audit answers");
+    let edited_conflicts: Vec<&sb_ipc::SyncAuditEntryDto> = edited_audit
+        .entries
+        .iter()
+        .filter(|entry| entry.event == "conflict")
+        .collect();
+    assert_eq!(edited_conflicts.len(), 1);
+    assert_eq!(edited_conflicts[0].category, "rideUpload");
+    assert_eq!(edited_conflicts[0].outcome, "remoteEdited");
+    assert_eq!(edited_conflicts[0].http_status, Some(200));
+    assert_eq!(edited_conflicts[0].actor, "automatic");
+    assert_eq!(edited_conflicts[0].at_epoch_ms, t0);
+    assert_eq!(edited_conflicts[0].error_text, None);
+    assert_eq!(
+        SqliteStore::open_in_data_dir(dir.path())
+            .expect("the store opens")
+            .read_record(&edited)
+            .expect("the ride reads"),
+        Some(record_before),
+        "the remote check never rewrites the local record"
+    );
+
+    // The gone copy: `remoteMissing` with no differing fields and the 404 row.
+    let missing_conflict = shell
+        .sync_conflict(missing.as_str())
+        .expect("the missing conflict exists");
+    assert_eq!(missing_conflict.reason, "remoteMissing");
+    assert!(missing_conflict.fields.is_empty());
+    assert_eq!(missing_conflict.detected_at_epoch_ms, t0);
+    let missing_audit = shell
+        .sync_audit(Some(missing.as_str().to_string()))
+        .expect("sync_audit answers");
+    let missing_row = missing_audit
+        .entries
+        .iter()
+        .find(|entry| entry.event == "conflict")
+        .expect("the missing conflict row");
+    assert_eq!(missing_row.outcome, "remoteMissing");
+    assert_eq!(missing_row.http_status, Some(404));
+    assert_eq!(missing_row.actor, "automatic");
+
+    // Inside the interval nothing is read again.
+    let inside = shell
+        .sync_tick(t0 + interval - 1)
+        .expect("sync_tick answers");
+    assert_eq!(inside.conflict_count, 2);
+    assert_eq!(
+        server.request_count(),
+        6,
+        "no repeat inside the cadence interval"
+    );
+
+    // Resolve the edited conflict with keepLocal: the ride returns to
+    // `synced`, and a recorded conflict stands (BE-65 step 2) — one interval
+    // after the last pass the pass runs again and reads only the unchanged
+    // ride: the resolved ride is skipped as already recorded and the missing
+    // ride is still in `conflict`, so no second `remoteEdited` is written.
+    let resolved = shell
+        .resolve_conflict(edited.as_str(), "keepLocal")
+        .expect("keepLocal resolves");
+    assert_eq!(resolved.conflict_count, 1);
+    script_unchanged_free_ride(&server, "i90000001", EPOCH_MS);
+    let next = shell.sync_tick(t0 + interval).expect("sync_tick answers");
+    assert_eq!(next.conflict_count, 1);
+    assert_eq!(
+        server.request_count(),
+        7,
+        "one read per synced ride without a conflict record: an unchanged copy writes nothing"
+    );
+    let edited_audit = shell
+        .sync_audit(Some(edited.as_str().to_string()))
+        .expect("sync_audit answers");
+    let edited_conflicts: Vec<&sb_ipc::SyncAuditEntryDto> = edited_audit
+        .entries
+        .iter()
+        .filter(|entry| entry.event == "conflict")
+        .collect();
+    assert_eq!(
+        edited_conflicts.len(),
+        1,
+        "remoteEdited is recorded once per detection, never repeated after the resolution"
+    );
+    assert_eq!(edited_conflicts[0].at_epoch_ms, t0);
+
+    // With `ride upload` off a due run makes zero GET requests and records no
+    // instant: the pass runs as soon as the switch is back on.
+    shell
+        .set_sync_switch("rideUpload", false)
+        .expect("ride upload switches off");
+    let off_now = t0 + 2 * interval;
+    let off = shell.sync_tick(off_now).expect("sync_tick answers");
+    assert_eq!(off.conflict_count, 1);
+    assert_eq!(
+        server.request_count(),
+        7,
+        "a due run with ride upload off makes zero GET requests"
+    );
+    shell
+        .set_sync_switch("rideUpload", true)
+        .expect("ride upload switches on again");
+    script_unchanged_free_ride(&server, "i90000001", EPOCH_MS);
+    let on = shell.sync_tick(off_now).expect("sync_tick answers");
+    assert_eq!(on.conflict_count, 1);
+    assert_eq!(
+        server.request_count(),
+        8,
+        "the pass was not burned while the switch was off"
+    );
+
+    // A repair never runs the cadence: an interval later, `repair_ride` sends
+    // only its own upload, and the next due run fires the pass.
+    let repair_now = t0 + 3 * interval;
+    server.script_already_exists("i90000001");
+    let repaired = shell
+        .repair_ride(unchanged.as_str())
+        .expect("repair_ride answers");
+    assert_eq!(repaired.queue.len(), 0);
+    let repaired_detail = shell
+        .ride_detail(unchanged.as_str())
+        .expect("ride detail answers");
+    assert_eq!(repaired_detail.sync[0].state, "synced");
+    assert_eq!(
+        server.request_count(),
+        9,
+        "the repair upload only; the due cadence waits for a run and a sync_now"
+    );
+    script_unchanged_free_ride(&server, "i90000001", EPOCH_MS);
+    let _ = shell.sync_tick(repair_now).expect("the due run answers");
+    assert_eq!(server.request_count(), 10, "the due run fires the cadence");
+
+    // The key appears in no audit row.
+    let audit = shell.sync_audit(None).expect("sync_audit answers");
+    for entry in &audit.entries {
+        let text = format!("{entry:?}");
+        assert!(!text.contains(DUMMY_KEY), "{text}");
+    }
+    shell.shutdown();
+}
+
+/// BE-65 follow-up — `sync_now` fires the same cadence (SYNC-05): a shell
+/// reopened an interval after the last pass reads the synced rides on
+/// `sync_now`; a second `sync_now` inside the interval reads nothing again.
+#[test]
+fn sync_now_fires_the_remote_check_cadence_once_per_interval() {
+    let server = FakeIntervalsServer::start();
+    server.script_upload_created("i91000001");
+    script_unchanged_free_ride(&server, "i91000001", EPOCH_MS);
+    let dir = DataDir::new("cadence-sync-now");
+    let ride = seed_stored_finalised_ride(&dir, "ride-1797449100000", EPOCH_MS, 240);
+    // One shared keystore double across the reopen, like the OS keystore.
+    let secrets = Arc::new(Mutex::new(InMemorySecrets::new()));
+    let first_clock = Arc::new(ManualClock::new(EPOCH_MS));
+    let first = Shell::from_runtime(
+        runtime_with_secrets(
+            &dir,
+            Arc::clone(&first_clock),
+            server.base_url(),
+            Box::new(SharedSecrets(Arc::clone(&secrets))),
+        ),
+        SLOW_TICK,
+    )
+    .expect("the shell opens");
+    first.set_credential(DUMMY_KEY).expect("the key saves");
+    first
+        .set_sync_switch("rideUpload", true)
+        .expect("ride upload switches on");
+    queue_ride(&dir, &ride, EPOCH_MS);
+    let synced = first.sync_now().expect("sync_now answers");
+    assert_eq!(synced.state, "synced");
+    assert_eq!(synced.conflict_count, 0);
+    assert_eq!(
+        server.request_count(),
+        2,
+        "the upload POST and the due remote-check GET of the same sync_now"
+    );
+    first.shutdown();
+    drop(first);
+
+    // Reopen an interval later: `sync_now` reads the synced ride once; a second
+    // `sync_now` at the same instant is not due and reads nothing.
+    let later_clock = Arc::new(ManualClock::new(
+        EPOCH_MS + u64::try_from(sb_domain::REMOTE_CHECK_INTERVAL_MS).expect("the interval fits"),
+    ));
+    let later = Shell::from_runtime(
+        runtime_with_secrets(
+            &dir,
+            Arc::clone(&later_clock),
+            server.base_url(),
+            Box::new(SharedSecrets(Arc::clone(&secrets))),
+        ),
+        SLOW_TICK,
+    )
+    .expect("the shell reopens");
+    script_unchanged_free_ride(&server, "i91000001", EPOCH_MS);
+    let again = later.sync_now().expect("sync_now answers");
+    assert_eq!(again.conflict_count, 0);
+    assert_eq!(
+        server.request_count(),
+        3,
+        "the interval elapsed: sync_now runs the remote-check pass"
+    );
+    let last = server.last_request().expect("the read was captured");
+    assert_eq!(last.method, "GET");
+    assert_eq!(last.path, "/api/v1/activity/i91000001");
+    let repeat = later.sync_now().expect("sync_now answers");
+    assert_eq!(repeat.conflict_count, 0);
+    assert_eq!(
+        server.request_count(),
+        3,
+        "a second sync_now inside the interval reads nothing again"
+    );
+    later.shutdown();
 }

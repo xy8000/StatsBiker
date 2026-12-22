@@ -72,8 +72,11 @@ Every stored table of migrations 1–19 maps onto exactly one place in this docu
 The template files are the one stored thing that is not a SQL table (§7).
 
 **Not in format 1 yet: the sync tables** — `sync_switches` (migration 20,
-BE-53) and `sync_queue`, `ride_sync_state`, `sync_audit_log` (migration 21,
-BE-58). The sync tables
+BE-53), `sync_queue`, `ride_sync_state`, `sync_audit_log` (migration 21,
+BE-58), `sync_credentials` (migration 22, BE-61), `ride_sync_conflicts` and
+`ride_sync_conflict_fields` (migration 23, BE-65) and `sync_remote_checks`
+(migration 25, BE-65 follow-up: the remote-check cadence stamp — one instant
+per destination). The sync tables
 arrive with the v0.4 sync work and are carried by `format_version` 2 together
 with the sync sections (BE-71, D-V4-13) — format 1 covers migrations 1–19 only
 and deliberately excludes them until that bump.
