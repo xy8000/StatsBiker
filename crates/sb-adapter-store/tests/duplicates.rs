@@ -312,7 +312,7 @@ fn the_ride_merges_table_is_insert_only_and_survives_a_reopen() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 21);
+    assert_eq!(version, 22);
     let triggers: Vec<String> = raw
         .prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'ride_merges' ORDER BY name")
         .unwrap()

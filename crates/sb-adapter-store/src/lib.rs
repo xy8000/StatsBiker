@@ -56,6 +56,7 @@ mod remembered;
 mod retention;
 mod ride;
 mod settings;
+mod sync_credentials;
 mod sync_queue;
 mod sync_switches;
 mod templates;

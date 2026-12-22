@@ -58,6 +58,7 @@ pub use ride_log::{
     RideDevice, RideGap, RideHeader, RideIntervention, RideLogPort, RideRecord, StartModeSource,
 };
 pub use sb_domain::Plan;
+pub use sb_domain::SyncCredentialState;
 pub use sb_domain::UploadOutcome;
 pub use secret::{KeystoreAvailability, REDACTED, Secret, SecretPort};
 pub use settings::{
@@ -65,9 +66,9 @@ pub use settings::{
 };
 pub use store_export::{FULL_STORE_FORMAT_VERSION, StoreExportPort};
 pub use sync::{
-    RideFilePort, RideSyncRecord, SyncActor, SyncAuditEntry, SyncAuditLog, SyncDestination,
-    SyncFailure, SyncJob, SyncQueuePort, SyncSwitchKind, SyncSwitches, SyncSwitchesPort,
-    UploadPort, UploadReport, UploadRequest, redact_credentials,
+    RideFilePort, RideSyncRecord, SyncActor, SyncAuditEntry, SyncAuditLog, SyncCredentialRecord,
+    SyncCredentialsPort, SyncDestination, SyncFailure, SyncJob, SyncQueuePort, SyncSwitchKind,
+    SyncSwitches, SyncSwitchesPort, UploadPort, UploadReport, UploadRequest, redact_credentials,
 };
 pub use trainer::{
     Ack, BodyLocation, Capabilities, DeviceKind, DiscoveredTrainer, MissingCharacteristic,
