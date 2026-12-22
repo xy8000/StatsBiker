@@ -211,10 +211,10 @@ impl SqliteStore {
     /// error — never opened on a guess (PLT-09 forward rule).
     pub fn open(path: impl AsRef<Path>) -> Result<Self, PortError> {
         let path = path.as_ref();
-        if let Some(parent) = path.parent() {
-            if !parent.as_os_str().is_empty() {
-                fs::create_dir_all(parent).map_err(db_io_error)?;
-            }
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            fs::create_dir_all(parent).map_err(db_io_error)?;
         }
         let conn = Connection::open(path).map_err(db_error)?;
         // #282: several instances may use the same file. Every write waits

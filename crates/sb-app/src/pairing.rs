@@ -90,15 +90,14 @@ pub fn pair_registered(
         match trainer.connect(&candidate.id) {
             Ok(capabilities) => {
                 registry.connected(&candidate.id, &candidate.name, &capabilities, at_epoch_ms)?;
-                if capabilities.control {
-                    if let Err(error) = trainer.request_control() {
-                        // The link answered the connect but not the control
-                        // request: the device is degraded, not ready.
-                        let _ =
-                            registry.transition(&candidate.id, DeviceState::Degraded, at_epoch_ms);
-                        let _ = registry.finish_scan(at_epoch_ms);
-                        return Err(AppError::Port(error));
-                    }
+                if capabilities.control
+                    && let Err(error) = trainer.request_control()
+                {
+                    // The link answered the connect but not the control
+                    // request: the device is degraded, not ready.
+                    let _ = registry.transition(&candidate.id, DeviceState::Degraded, at_epoch_ms);
+                    let _ = registry.finish_scan(at_epoch_ms);
+                    return Err(AppError::Port(error));
                 }
                 let _ = registry.finish_scan(at_epoch_ms);
                 return Ok(Paired {

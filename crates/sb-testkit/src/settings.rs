@@ -34,12 +34,12 @@ impl SettingsPort for InMemorySettings {
 
     fn save(&mut self, patch: &SettingsPatch) -> Result<AthleteSettings, PortError> {
         // Validate before mutating so a refused patch changes nothing.
-        if let Some(n) = patch.start_scale_n {
-            if !(SCALE_MIN_N..=SCALE_MAX_N).contains(&n) {
-                return Err(PortError::Store(format!(
-                    "start scale n0={n} is outside {SCALE_MIN_N}..={SCALE_MAX_N}"
-                )));
-            }
+        if let Some(n) = patch.start_scale_n
+            && !(SCALE_MIN_N..=SCALE_MAX_N).contains(&n)
+        {
+            return Err(PortError::Store(format!(
+                "start scale n0={n} is outside {SCALE_MIN_N}..={SCALE_MAX_N}"
+            )));
         }
         if let Some(name) = &patch.athlete_name {
             match sb_domain::normalize_athlete_name(name) {

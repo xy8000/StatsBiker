@@ -8,7 +8,9 @@ members = ["crates/*", "apps/*/src-tauri"]
 # counts up patch by patch: 0.0.1, 0.0.2, 0.0.3, ... — see README "Releases".
 version = "0.1.14"
 edition = "2024"
-rust-version = "1.85"
+# keyring 4.2 (BE-59, D-V4-5) declares rust-version 1.88.0, so the workspace
+# MSRV follows it.
+rust-version = "1.88"
 license = "MIT OR Apache-2.0"
 publish = false
 
@@ -48,3 +50,8 @@ fitparser = "0.12"
 # crate's own `multipart/form-data` writer for the upload's `file` part; the
 # `json` feature stays off (sb-adapter-sync is serde-free).
 ureq = { version = "3.6", features = ["multipart"] }
+# The OS keystore behind SecretPort (BE-59, Q41 = a, D-V4-5): the `v1`
+# feature set (Secret Service via zbus on Linux, Keychain on macOS, Credential
+# Manager on Windows), no C dependency. Only sb-adapter-secret may name it
+# (scripts/arch-rules.py R5). Raises the workspace rust-version to 1.88.
+keyring = "4.2"

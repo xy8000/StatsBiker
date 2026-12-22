@@ -408,13 +408,13 @@ impl DeviceRegistry {
                 reason: "the control device keeps the control role",
             });
         }
-        if let Some(metric) = role.metric() {
-            if !self.entries[index].supplies(metric) {
-                return Err(AppError::RoleRefused {
-                    device: id.clone(),
-                    reason: "the device does not measure that metric",
-                });
-            }
+        if let Some(metric) = role.metric()
+            && !self.entries[index].supplies(metric)
+        {
+            return Err(AppError::RoleRefused {
+                device: id.clone(),
+                reason: "the device does not measure that metric",
+            });
         }
         self.entries[index].role = role;
         Ok(&self.entries[index])
@@ -706,10 +706,11 @@ impl DeviceRegistry {
             // trainer, so this device takes its measurement role (DEV-04).
             self.entries[index].role =
                 Self::measurement_role(capabilities).unwrap_or(DeviceRole::Power);
-        } else if was_scanning && self.entries[index].role != DeviceRole::Control {
-            if let Some(role) = Self::measurement_role(capabilities) {
-                self.entries[index].role = role;
-            }
+        } else if was_scanning
+            && self.entries[index].role != DeviceRole::Control
+            && let Some(role) = Self::measurement_role(capabilities)
+        {
+            self.entries[index].role = role;
         }
         Ok(&self.entries[index])
     }

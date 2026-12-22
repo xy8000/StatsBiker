@@ -253,13 +253,13 @@ impl FaultMonitor {
             });
             open.res_in_band_since = None;
             open.repeat_probe = None;
-            if open.fault == Fault::NoResponse {
-                if let Some(baseline2) = baseline2 {
-                    open.repeat_probe = Some(NoResponseProbe {
-                        baseline2,
-                        evaluate_at: at.saturating_add(NO_RESPONSE_AFTER_MS),
-                    });
-                }
+            if open.fault == Fault::NoResponse
+                && let Some(baseline2) = baseline2
+            {
+                open.repeat_probe = Some(NoResponseProbe {
+                    baseline2,
+                    evaluate_at: at.saturating_add(NO_RESPONSE_AFTER_MS),
+                });
             }
             self.open = Some(open);
             return;
@@ -269,13 +269,14 @@ impl FaultMonitor {
         self.target = Some(target);
         if let Some(previous) = previous {
             let change = previous.value().abs_diff(target.value());
-            if previous != target && change >= NO_RESPONSE_MIN_CHANGE_W {
-                if let Some(baseline2) = baseline2 {
-                    self.probe = Some(NoResponseProbe {
-                        baseline2,
-                        evaluate_at: at.saturating_add(NO_RESPONSE_AFTER_MS),
-                    });
-                }
+            if previous != target
+                && change >= NO_RESPONSE_MIN_CHANGE_W
+                && let Some(baseline2) = baseline2
+            {
+                self.probe = Some(NoResponseProbe {
+                    baseline2,
+                    evaluate_at: at.saturating_add(NO_RESPONSE_AFTER_MS),
+                });
             }
         }
     }
@@ -489,22 +490,22 @@ impl FaultMonitor {
                         }
                     }
                     Fault::NoResponse => {
-                        if let Some(probe) = open.repeat_probe {
-                            if at.as_millis() >= probe.evaluate_at.as_millis() {
-                                open.repeat_probe = None;
-                                if let Some(after2) = self.window_median2_at(at) {
-                                    let shift = (after2 - probe.baseline2).abs();
-                                    if shift < i64::from(NO_RESPONSE_MAX_SHIFT_W) * 2 {
-                                        update.fault = Some(FaultDetection {
-                                            at,
-                                            fault: Fault::NoResponse,
-                                            class: Fault::NoResponse.class(),
-                                            target,
-                                            measured_w: Some(sample.power),
-                                        });
-                                        open.reapplied_at = None;
-                                        open.res_in_band_since = None;
-                                    }
+                        if let Some(probe) = open.repeat_probe
+                            && at.as_millis() >= probe.evaluate_at.as_millis()
+                        {
+                            open.repeat_probe = None;
+                            if let Some(after2) = self.window_median2_at(at) {
+                                let shift = (after2 - probe.baseline2).abs();
+                                if shift < i64::from(NO_RESPONSE_MAX_SHIFT_W) * 2 {
+                                    update.fault = Some(FaultDetection {
+                                        at,
+                                        fault: Fault::NoResponse,
+                                        class: Fault::NoResponse.class(),
+                                        target,
+                                        measured_w: Some(sample.power),
+                                    });
+                                    open.reapplied_at = None;
+                                    open.res_in_band_since = None;
                                 }
                             }
                         }

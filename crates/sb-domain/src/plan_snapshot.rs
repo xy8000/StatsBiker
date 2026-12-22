@@ -98,10 +98,10 @@ impl RidePlanSnapshot {
         if self.blocks.is_empty() {
             return Err(DomainError::EmptyPlanSnapshot);
         }
-        if let Some(count) = self.repeat_count {
-            if !(MIN_REPEATS..=MAX_REPEATS).contains(&count) {
-                return Err(DomainError::RepeatCountOutOfRange(count));
-            }
+        if let Some(count) = self.repeat_count
+            && !(MIN_REPEATS..=MAX_REPEATS).contains(&count)
+        {
+            return Err(DomainError::RepeatCountOutOfRange(count));
         }
         let mut sum_s: u32 = 0;
         for (position, block) in self.blocks.iter().enumerate() {

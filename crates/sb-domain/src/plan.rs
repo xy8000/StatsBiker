@@ -105,10 +105,10 @@ impl TargetSpec {
 
     pub(crate) fn validate(self) -> Result<(), DomainError> {
         for target in self.endpoints() {
-            if let Target::PercentFtp(percent) = target {
-                if percent > 250 {
-                    return Err(DomainError::PercentOutOfRange(percent));
-                }
+            if let Target::PercentFtp(percent) = target
+                && percent > 250
+            {
+                return Err(DomainError::PercentOutOfRange(percent));
             }
         }
         Ok(())
@@ -423,10 +423,10 @@ pub fn build_plan(
                     for segment in &group.block {
                         push_block(&mut blocks, segment);
                     }
-                    if repetition + 1 < count {
-                        if let Some(between) = &group.between {
-                            push_block(&mut blocks, between);
-                        }
+                    if repetition + 1 < count
+                        && let Some(between) = &group.between
+                    {
+                        push_block(&mut blocks, between);
                     }
                 }
             }

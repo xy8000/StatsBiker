@@ -159,14 +159,14 @@ fn to_error(error: &AppError) -> ErrorDto {
     // #282 A4: a sample batch with a foreign sequence means another
     // StatsBiker window is recording the same ride. Say so plainly and never
     // retry — the store's sequence guard is the owner of the rule.
-    if let AppError::Port(PortError::Store(message)) = error {
-        if message.starts_with("sample sequence ") {
-            return ErrorDto {
+    if let AppError::Port(PortError::Store(message)) = error
+        && message.starts_with("sample sequence ")
+    {
+        return ErrorDto {
                 message: "this ride is being recorded by another StatsBiker window — the sample was not written"
                     .to_owned(),
                 retryable: false,
             };
-        }
     }
     ErrorDto::from(error)
 }
@@ -316,12 +316,11 @@ impl ShellInner {
             // record-only rather than assuming a trainer.
             host.set_no_device();
         }
-        if let Some(plan) = selected_plan {
-            if host.choose(plan.workout_id.as_str()).is_ok() {
-                if let Some(repeats) = plan.repeat_count {
-                    let _ = host.set_repeats(repeats);
-                }
-            }
+        if let Some(plan) = selected_plan
+            && host.choose(plan.workout_id.as_str()).is_ok()
+            && let Some(repeats) = plan.repeat_count
+        {
+            let _ = host.set_repeats(repeats);
         }
         self.host = host;
     }
@@ -945,10 +944,10 @@ impl ShellInner {
     pub(crate) fn finish_ride(&mut self) -> Result<SummaryDto, ErrorDto> {
         // A second finish right after the first: the host was reset to Idle
         // and the last finished ride is still the answer (DATA-02, idempotent).
-        if self.host.state() == SessionState::Idle {
-            if let Some(finished) = self.last_finished.as_ref() {
-                return self.summary_of(finished).map_err(|error| to_error(&error));
-            }
+        if self.host.state() == SessionState::Idle
+            && let Some(finished) = self.last_finished.as_ref()
+        {
+            return self.summary_of(finished).map_err(|error| to_error(&error));
         }
         let finalised = {
             let ShellInner { runtime, host, .. } = self;
@@ -1309,10 +1308,8 @@ fn finish_thread(
             .is_some_and(|handle| handle.is_finished()),
     };
     let taken = join.lock().unwrap_or_else(poisoned).take();
-    if finished {
-        if let Some(handle) = taken {
-            let _ = handle.join();
-        }
+    if finished && let Some(handle) = taken {
+        let _ = handle.join();
     }
 }
 
@@ -1414,10 +1411,10 @@ impl ShellInner {
                 }
             }
         };
-        if let Some(paired) = paired_update {
-            if self.paired.is_none() {
-                self.paired = Some(paired);
-            }
+        if let Some(paired) = paired_update
+            && self.paired.is_none()
+        {
+            self.paired = Some(paired);
         }
         self.publish(dto);
     }
@@ -2158,14 +2155,13 @@ impl Shell {
                 if entry
                     .as_ref()
                     .is_some_and(|e| e.role == DeviceRole::Control)
+                    && let Some(entry) = entry.clone()
                 {
-                    if let Some(entry) = entry.clone() {
-                        *paired = Some(Paired {
-                            device: entry.id.clone(),
-                            capabilities: entry.capabilities,
-                            control: entry.capabilities.control,
-                        });
-                    }
+                    *paired = Some(Paired {
+                        device: entry.id.clone(),
+                        capabilities: entry.capabilities,
+                        control: entry.capabilities.control,
+                    });
                 }
                 entry
             };

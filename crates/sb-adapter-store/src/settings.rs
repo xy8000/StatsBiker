@@ -154,12 +154,12 @@ impl SettingsPort for SqliteStore {
     fn save(&mut self, patch: &SettingsPatch) -> Result<AthleteSettings, PortError> {
         // Refuse an out-of-range start scale before the transaction: the type
         // alone cannot bound `n0`, and the refusal must change nothing.
-        if let Some(n) = patch.start_scale_n {
-            if !(SCALE_MIN_N..=SCALE_MAX_N).contains(&n) {
-                return Err(PortError::Store(format!(
-                    "start scale n0={n} is outside {SCALE_MIN_N}..={SCALE_MAX_N}"
-                )));
-            }
+        if let Some(n) = patch.start_scale_n
+            && !(SCALE_MIN_N..=SCALE_MAX_N).contains(&n)
+        {
+            return Err(PortError::Store(format!(
+                "start scale n0={n} is outside {SCALE_MIN_N}..={SCALE_MAX_N}"
+            )));
         }
         // The port takes the normalised name only: a value the domain would
         // trim or refuse is rejected before the transaction, so a refusal

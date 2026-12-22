@@ -36,6 +36,11 @@ fn port_error_retry_classification_is_stable() {
     assert!(PortError::Unavailable("no radio").is_permanent());
     assert!(PortError::NotFound("dev".into()).is_permanent());
     assert!(PortError::Store("corrupt".into()).is_permanent());
+    assert!(PortError::SecretUnavailable.is_permanent());
+    assert_eq!(
+        PortError::SecretUnavailable.to_string(),
+        "secret store unavailable"
+    );
     assert!(PortError::ExportWrite("read-only".into()).is_permanent());
     assert!(PortError::Busy("adapter busy").is_contention());
     assert!(!PortError::Timeout(2000).is_contention());

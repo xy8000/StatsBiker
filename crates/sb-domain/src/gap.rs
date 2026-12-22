@@ -444,10 +444,10 @@ impl GapTracker {
                 continue;
             }
             entry.link_lost = true;
-            if let Some(open) = entry.open.as_mut() {
-                if open.cause == GapCause::NoSample {
-                    open.cause = GapCause::LinkLost;
-                }
+            if let Some(open) = entry.open.as_mut()
+                && open.cause == GapCause::NoSample
+            {
+                open.cause = GapCause::LinkLost;
             }
         }
     }
@@ -495,16 +495,16 @@ impl GapTracker {
         let expected_period_ms = self.expected_period_ms;
         let mut closed = Vec::new();
         for entry in &mut self.sources {
-            if let Some(open) = entry.open.take() {
-                if let Some(gap) = Self::closed_gap(
+            if let Some(open) = entry.open.take()
+                && let Some(gap) = Self::closed_gap(
                     &entry.source,
                     open.start,
                     now,
                     open.cause,
                     expected_period_ms,
-                ) {
-                    closed.push(gap);
-                }
+                )
+            {
+                closed.push(gap);
             }
         }
         closed

@@ -1317,12 +1317,12 @@ impl RideCore {
     pub fn tick(&mut self, clock: &dyn ClockPort) -> Option<PauseEvent> {
         let now = clock.monotonic_millis();
         let event = self.pause.tick(Millis::from_millis(now as i64));
-        if event == Some(PauseEvent::LeadInComplete) {
-            if let Some((_, paused_at_mono)) = self.frozen_at.take() {
-                self.started_at_mono = self
-                    .started_at_mono
-                    .saturating_add(now.saturating_sub(paused_at_mono));
-            }
+        if event == Some(PauseEvent::LeadInComplete)
+            && let Some((_, paused_at_mono)) = self.frozen_at.take()
+        {
+            self.started_at_mono = self
+                .started_at_mono
+                .saturating_add(now.saturating_sub(paused_at_mono));
         }
         // DEV-06, NFR-06: a source that has delivered nothing for twice its
         // expected period is in a declared gap from its last sample on. The

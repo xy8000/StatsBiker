@@ -50,6 +50,13 @@ pub enum PortError {
     #[error("store error: {0}")]
     Store(String),
 
+    /// The OS keystore cannot be used on this build/target, or refused the
+    /// call (BE-59, Q41 = a, SYNC-09): with no plain-text fallback the key is
+    /// not saved and sync asks again. Permanent — a retry cannot find a
+    /// keystore that is not there.
+    #[error("secret store unavailable")]
+    SecretUnavailable,
+
     /// The export file could not be written where the athlete chose (BE-38,
     /// Q32 = c): an empty path, a missing or read-only destination directory,
     /// or a rename that failed after the temp file was written. Permanent —
@@ -68,6 +75,7 @@ impl PortError {
             | PortError::Unavailable(_)
             | PortError::NotFound(_)
             | PortError::Store(_)
+            | PortError::SecretUnavailable
             | PortError::ExportWrite(_) => true,
             _ => false,
         }
