@@ -1394,6 +1394,32 @@ impl ShellInner {
         self.sync_status()
     }
 
+    /// `disconnect {}` (Q42 = a, SYNC-16): delete the stored key from the
+    /// keystore, clear the credential record and return all four switches to
+    /// off through the `sync_disconnect` use case. Every ride, queue row and
+    /// audit row stays and nothing is deleted remotely; the runner is woken so
+    /// it sees the switches off and the credential `none`. Answers the freshly
+    /// read status (`credential.state: none`, all four switches off, the queue
+    /// rows still listed).
+    ///
+    /// The switch writes run on a short second WAL connection
+    /// ([`SqliteStore::reopen`]) so the use case can hold the record port and
+    /// the switch port of the one store at once.
+    pub(crate) fn disconnect(&mut self) -> Result<SyncStatusDto, ErrorDto> {
+        {
+            let ShellInner {
+                runtime,
+                sync_store,
+                ..
+            } = self;
+            let mut switches = sync_store.reopen().map_err(port_error)?;
+            sb_app::sync_disconnect(runtime.secrets.as_mut(), &mut *sync_store, &mut switches)
+                .map_err(|error| to_error(&error))?;
+        }
+        self.sync_signal.wake();
+        self.sync_status()
+    }
+
     /// `sync_now {}` (BE-62, SYNC-06, SYNC-07): attempt every queued ride of
     /// the destination at once regardless of its wait, with actor `manual` on
     /// the audit rows. The switch (Q51 = a) and the credential rules still
@@ -2600,6 +2626,14 @@ impl Shell {
     pub fn set_credential(&self, api_key: &str) -> Result<SyncStatusDto, ErrorDto> {
         let api_key = api_key.to_owned();
         self.lane.call(move |inner| inner.set_credential(&api_key))
+    }
+
+    /// `disconnect {}` (Q42 = a, SYNC-16): delete the stored key from the
+    /// keystore, clear the credential record and return all four switches to
+    /// off; the queue and every ride stay and nothing is deleted remotely.
+    /// Answers the status after (`credential.state: none`, switches off).
+    pub fn disconnect(&self) -> Result<SyncStatusDto, ErrorDto> {
+        self.lane.call(|inner| inner.disconnect())
     }
 
     /// `sync_now {}` (BE-62, SYNC-06): attempt every queued ride now

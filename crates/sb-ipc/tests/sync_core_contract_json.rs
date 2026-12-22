@@ -1,8 +1,9 @@
 //! RC-11 — the sync core contract (SYNC-02, SYNC-05, SYNC-07, SYNC-09): golden
 //! JSON for the queue row, the sync status, the credential record, the audit
 //! log, the conflict and their inputs; the D-V4-9 state word lists; the
-//! negative contract (no key in an answer, no job/progress/cancel type, no
-//! `disconnect` command or wording while Q42 is open).
+//! negative contract (no key in an answer, no job/progress/cancel type and no
+//! field named `disconnect`; `disconnect {}` itself is a command since
+//! Q42 = a).
 //!
 //! No `std::fs` here — arch rule R5 scans test code too, so the golden files
 //! are read with `include_str!`.
@@ -48,8 +49,10 @@ const QUEUE_ROW_STATE_WORDS: [&str; 5] = ["queued", "uploading", "synced", "conf
 /// D-V4-9 / PLT-05: the five ride-level words (`HistoryRideDto.syncState`).
 const RIDE_STATE_WORDS: [&str; 5] = ["localOnly", "pending", "synced", "conflict", "failed"];
 
-/// The seven commands RC-11 fixes; no `disconnect` command exists (Q42 open).
-const COMMANDS: [&str; 7] = [
+/// The eight commands RC-11 fixes; `disconnect {}` answers `SyncStatusDto`
+/// (Q42 = a, SYNC-16: the key goes, the four switches return to off, the
+/// queue and every ride stay).
+const COMMANDS: [&str; 8] = [
     "sync_status",
     "sync_audit",
     "set_credential",
@@ -57,6 +60,7 @@ const COMMANDS: [&str; 7] = [
     "repair_ride",
     "sync_conflict",
     "resolve_conflict",
+    "disconnect",
 ];
 
 const DUMMY_KEY: &str = "test-key-not-real";
@@ -655,7 +659,7 @@ fn no_job_progress_or_cancel_type_or_field_exists() {
 }
 
 #[test]
-fn the_commands_fixed_by_rc_11_carry_no_disconnect_while_q42_is_open() {
+fn the_commands_fixed_by_rc_11_include_disconnect_after_q42() {
     assert_eq!(
         COMMANDS,
         [
@@ -666,12 +670,17 @@ fn the_commands_fixed_by_rc_11_carry_no_disconnect_while_q42_is_open() {
             "repair_ride",
             "sync_conflict",
             "resolve_conflict",
+            "disconnect",
         ]
     );
     for command in COMMANDS {
         assert!(
-            !command.to_ascii_lowercase().contains("disconnect"),
-            "Q42 is open: no disconnect command is defined by RC-11: {command}"
+            command.chars().all(|c| c.is_ascii_lowercase() || c == '_'),
+            "a command name stays a lower-case identifier: {command}"
         );
     }
+    assert!(
+        COMMANDS.contains(&"disconnect"),
+        "Q42 = a: `disconnect {{}}` is part of the sync contract and answers SyncStatusDto"
+    );
 }

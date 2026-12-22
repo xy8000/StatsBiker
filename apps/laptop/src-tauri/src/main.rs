@@ -103,6 +103,7 @@ fn main() {
             sb_shell_laptop::commands::sync_status,
             sb_shell_laptop::commands::set_sync_switch,
             sb_shell_laptop::commands::set_credential,
+            sb_shell_laptop::commands::disconnect,
             sb_shell_laptop::commands::sync_now,
             sb_shell_laptop::commands::repair_ride,
             sb_shell_laptop::commands::sync_audit,

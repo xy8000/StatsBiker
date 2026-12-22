@@ -868,6 +868,21 @@ pub async fn set_credential(
     .await
 }
 
+/// Disconnect the sync destination (Q42 = a, SYNC-16): delete the stored key,
+/// clear the credential record and return all four switches to off. The queue
+/// and every ride stay; nothing is deleted locally or remotely. Takes no
+/// arguments (`disconnect {}`); the answer is the status after, with
+/// `credential.state: none` and the four switches off.
+#[tauri::command]
+pub async fn disconnect(state: State<'_, AppState>) -> Result<SyncStatusDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.disconnect()
+    })
+    .await
+}
+
 /// Attempt every queued ride of the destination now (BE-62, SYNC-06),
 /// regardless of its wait, with actor `manual` on the audit rows. Takes no
 /// arguments (`sync_now {}`); the answer is the status after the run.
