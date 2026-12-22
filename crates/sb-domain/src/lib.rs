@@ -116,7 +116,13 @@ pub use summary::{
     GRAPH_MAX_POINTS, GraphPoint, IntervalSummary, RideGraph, RideSummary, SweetSpotSummary,
     ZoneSummary, summarize_ride,
 };
-pub use sync::{EXTERNAL_ID_PREFIX, SyncConflictReason, SyncState, external_id};
+pub use sync::{
+    AUDIT_CATEGORY_RIDE_UPLOAD, AUDIT_EVENT_AUTH, AUDIT_EVENT_QUEUE, AUDIT_EVENT_UPLOAD,
+    AUDIT_OUTCOME_ALREADY_SYNCED, AUDIT_OUTCOME_AUTH_REJECTED, AUDIT_OUTCOME_FAILED,
+    AUDIT_OUTCOME_QUEUED, AUDIT_OUTCOME_RATE_LIMITED, AUDIT_OUTCOME_UPLOADED, EXTERNAL_ID_PREFIX,
+    RETRY_LADDER, RideSyncWord, SyncConflictReason, SyncCredentialState, SyncState, UploadOutcome,
+    external_id, next_wait, retry_after, ride_sync_word, state_for_outcome, stops_queue,
+};
 pub use workout::{FTP_DEFAULT_W, FTP_MAX_W, FTP_MIN_W, Target, Watt};
 pub use zone::{
     PowerBandRange, PowerZoneRange, SWEET_SPOT_COLOUR_TOKEN, SWEET_SPOT_LABEL,

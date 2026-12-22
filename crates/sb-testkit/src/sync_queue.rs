@@ -231,6 +231,47 @@ impl SyncQueuePort for InMemorySyncQueue {
         Ok(())
     }
 
+    fn record_auth_stop(
+        &mut self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+        attempt: u32,
+        http_status: Option<u16>,
+        error_text: Option<&str>,
+        at_ms: i64,
+    ) -> Result<(), PortError> {
+        let key = Self::key(ride_id, destination);
+        let scrubbed = error_text.map(redact_credentials);
+        let Some(job) = self.queue.get_mut(&key) else {
+            return Err(not_queued(ride_id, destination));
+        };
+        job.attempts = job.attempts.max(attempt);
+        job.next_attempt_at_ms = None;
+        job.state = SyncState::Queued;
+        self.states
+            .entry(key)
+            .and_modify(|record| {
+                record.state = SyncState::Queued;
+                record.http_status = http_status;
+                record.error_text = scrubbed.clone();
+                record.remote_missing = false;
+                record.updated_at_ms = at_ms;
+            })
+            .or_insert_with(|| RideSyncRecord {
+                ride_id: ride_id.clone(),
+                destination,
+                state: SyncState::Queued,
+                remote_id: None,
+                uploaded_at_epoch_ms: None,
+                content_hash: None,
+                http_status,
+                error_text: scrubbed,
+                remote_missing: false,
+                updated_at_ms: at_ms,
+            });
+        Ok(())
+    }
+
     fn record_conflict(
         &mut self,
         ride_id: &RideId,
@@ -766,6 +807,81 @@ pub fn sync_queue_port_contract(mut fresh: impl FnMut() -> Box<dyn SyncQueuePort
         let other_ride = port.audit_read(Some(&ride_b)).unwrap();
         assert!(other_ride.entries.is_empty());
         assert_eq!(other_ride.total_count, 3);
+    }
+
+    // 9. `record_auth_stop` (BE-60, SYNC-09): the queue row stays queued with
+    //    no next attempt and its original queued instant, the per-ride state
+    //    goes back to `queued` with the status and the redacted error text, and
+    //    the row is due again — replacing the key resumes it.
+    {
+        let mut port = fresh();
+        let auth_ride = ride("ride-auth");
+        let key = "test-key-not-real";
+        port.enqueue(&auth_ride, destination, 1_000, "h-auth")
+            .unwrap();
+        port.mark_uploading(&auth_ride, destination, 1, 1_100)
+            .unwrap();
+        port.record_auth_stop(
+            &auth_ride,
+            destination,
+            1,
+            Some(401),
+            Some(&format!("401 Unauthorized: API_KEY:{key} rejected")),
+            1_200,
+        )
+        .unwrap();
+
+        let row = port
+            .queue_row(&auth_ride, destination)
+            .unwrap()
+            .expect("the queue row stays queued after an auth stop");
+        assert_eq!(row.state, SyncState::Queued);
+        assert_eq!(row.attempts, 1, "the refused attempt is counted");
+        assert_eq!(row.next_attempt_at_ms, None, "no automatic next attempt");
+        assert_eq!(row.queued_at_ms, 1_000, "the original queued instant stays");
+        assert_eq!(row.content_hash, "h-auth");
+
+        let state = port.ride_state(&auth_ride, destination).unwrap().unwrap();
+        assert_eq!(state.state, SyncState::Queued);
+        assert_eq!(state.http_status, Some(401));
+        assert_eq!(state.updated_at_ms, 1_200);
+        assert_eq!(state.remote_id, None);
+        let stored = state.error_text.expect("the error line is stored");
+        assert!(stored.contains("401 Unauthorized"), "{stored}");
+        assert!(
+            !stored.contains(key),
+            "the key must never reach the stored error text: {stored}"
+        );
+
+        // The row is due again: the rejected credential is what stops the
+        // attempts, not the queue row (SYNC-09).
+        let due = port.due(destination, 1_300).unwrap();
+        assert_eq!(due.len(), 1);
+        assert_eq!(due[0].ride_id, auth_ride);
+        assert_eq!(due[0].attempts, 1);
+
+        // A second auth stop never lowers the attempts count.
+        port.mark_uploading(&auth_ride, destination, 2, 1_400)
+            .unwrap();
+        port.record_auth_stop(&auth_ride, destination, 1, Some(403), None, 1_500)
+            .unwrap();
+        let row = port.queue_row(&auth_ride, destination).unwrap().unwrap();
+        assert_eq!(
+            row.attempts, 2,
+            "mark_uploading bumped it; the stop kept it"
+        );
+        assert_eq!(row.state, SyncState::Queued);
+        let state = port.ride_state(&auth_ride, destination).unwrap().unwrap();
+        assert_eq!(state.http_status, Some(403));
+        assert_eq!(state.error_text, None);
+
+        // A ride with no queue row is a loud, permanent store error.
+        let stray = ride("ride-never-queued-auth");
+        let err = port
+            .record_auth_stop(&stray, destination, 1, Some(401), None, 1_600)
+            .expect_err("no queue row");
+        assert!(matches!(err, PortError::Store(_)), "got {err:?}");
+        assert!(err.is_permanent());
     }
 }
 
