@@ -24,7 +24,7 @@
 
 use std::fmt;
 
-use sb_domain::{ExportFormat, ExportModel, RideId, SyncConflictReason, SyncState};
+use sb_domain::{ExportFormat, ExportModel, RideId, SyncConflictReason, SyncState, UploadOutcome};
 
 use crate::error::PortError;
 use crate::secret::Secret;
@@ -204,37 +204,11 @@ pub trait RideFilePort {
     fn render(&self, model: &ExportModel, format: ExportFormat) -> Result<Vec<u8>, PortError>;
 }
 
-/// What one upload attempt answered (SYNC-01, SYNC-03, D-V4-6, D-V4-10,
-/// BE-55).
-///
-/// The words are the port's own vocabulary — no serde, no wire literal — so
-/// the use case maps an outcome to a state without knowing the destination's
-/// HTTP status codes:
-///
-/// - `Uploaded` — the destination created the activity (201); `remote_id` is
-///   the activity's id;
-/// - `AlreadySynced` — the destination already held the activity (200, all
-///   duplicates); `remote_id` is the existing remote id when the answer names
-///   it, so a retry after a timed-out-but-accepted upload records it (SYNC-03);
-/// - `AuthRejected` — 401/403: the credential was refused; stop the queue and
-///   report the credential without printing the key (SYNC-09, D-V4-10) — no
-///   retry hint is carried;
-/// - `RateLimited` — 429: honour `Retry-After` when the answer carried one;
-/// - `Retryable` — 5xx: the destination failed transiently;
-/// - `Permanent` — any other answer (other 4xx, an unexpected 2xx/3xx): this
-///   ride stops retrying until the athlete repairs it by hand (D-V4-10);
-/// - `Unreachable` — no HTTP answer at all: a timeout, a refused connection,
-///   a DNS/TLS/transport failure. Retried like `Retryable`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum UploadOutcome {
-    Uploaded,
-    AlreadySynced,
-    AuthRejected,
-    RateLimited,
-    Retryable,
-    Permanent,
-    Unreachable,
-}
+// `UploadOutcome` (SYNC-01, SYNC-03, D-V4-6, D-V4-10, BE-55) is stated in
+// `sb-domain`'s sync vocabulary and re-exported here under the same name: the
+// transition rules of BE-60 (`state_for_outcome`, `stops_queue`, `next_wait`)
+// need the outcome vocabulary, and a use case may not name an adapter. One
+// definition, no copy.
 
 /// One upload attempt of one ride to one destination (BE-55, D-V4-7).
 ///
@@ -331,19 +305,21 @@ pub struct SyncFailure<'a> {
 /// One queue row of one destination (`sync_queue`, migration 0021, BE-58,
 /// SYNC-02, SYNC-07): the work waiting for one ride at one destination.
 ///
-/// `queued_at_ms` is the instant the ride was queued (the ride's finish time
-/// on the first enqueue) and never changes: a restart or a retry uploads the
-/// ride with its original timestamp (SYNC-02). `attempts` counts the attempts
+/// `queued_at_ms` is the ride's own start time, written on the first enqueue
+/// (BE-60: the queue row carries the ride start — the `startedAtEpochMs` of
+/// the queue row) and never changes: a restart or a retry uploads the ride
+/// with its original timestamp (SYNC-02). `attempts` counts the attempts
 /// started so far; `next_attempt_at_ms` is the core-computed instant of the
-/// next attempt (`None` when none is scheduled — a permanent failure or a
-/// fresh row) and `state` is the stored word of D-V4-9.
+/// next attempt (`None` when none is scheduled — a permanent failure, an auth
+/// stop or a fresh row) and `state` is the stored word of D-V4-9.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SyncJob {
     /// The queued ride.
     pub ride_id: RideId,
     /// The destination the ride waits for.
     pub destination: SyncDestination,
-    /// When the ride was queued, epoch milliseconds — never rewritten.
+    /// When the ride was queued (its own start time), epoch milliseconds —
+    /// never rewritten.
     pub queued_at_ms: i64,
     /// How many attempts this queue row has started.
     pub attempts: u32,
@@ -544,14 +520,35 @@ pub trait SyncQueuePort {
     /// `failure.attempt`, its `next_attempt_at_ms` and state `failed`, and
     /// the per-ride state `failed` with `failure.http_status` and the redacted
     /// `failure.error_text` at `failure.at_ms`. `next_attempt_at_ms = None`
-    /// means no automatic next attempt (a permanent failure or an auth stop).
-    /// A (ride, destination) with no queue row is a loud
-    /// [`PortError::Store`].
+    /// means no automatic next attempt (a permanent failure; an auth stop is
+    /// [`SyncQueuePort::record_auth_stop`]). A (ride, destination) with no
+    /// queue row is a loud [`PortError::Store`].
     fn record_failure(
         &mut self,
         ride_id: &RideId,
         destination: SyncDestination,
         failure: &SyncFailure<'_>,
+    ) -> Result<(), PortError>;
+
+    /// Record an authentication refusal (401/403, D-V4-10, SYNC-06, SYNC-09,
+    /// BE-60): the queue row **stays queued** with no next attempt
+    /// (`next_attempt_at_ms = NULL`, `attempts` at least `attempt` and its
+    /// original `queued_at_ms` kept), and the per-ride state goes back to
+    /// `queued` with `http_status` and the redacted `error_text` at `at_ms`.
+    ///
+    /// The destination's `rejected` credential is what stops the attempts, so
+    /// replacing the key resumes the same row with its original timestamp and
+    /// the same `external_id` (SYNC-09) — the row is due again as soon as a
+    /// run is allowed to attempt it. A (ride, destination) with no queue row
+    /// is a loud [`PortError::Store`].
+    fn record_auth_stop(
+        &mut self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+        attempt: u32,
+        http_status: Option<u16>,
+        error_text: Option<&str>,
+        at_ms: i64,
     ) -> Result<(), PortError>;
 
     /// Record a conflict: the per-ride state becomes `conflict` (with

@@ -1,17 +1,21 @@
 //! Sync adapter (CAP-06, W5): the Intervals.icu activity upload client
-//! (BE-55, SYNC-01, SYNC-03, D-V4-4) behind [`sb_ports::UploadPort`], plus the
-//! two pieces of pure sync policy this crate owns — the retry ladder and
-//! `outcome_for` (SYNC-06).
+//! (BE-55, SYNC-01, SYNC-03, D-V4-4) behind [`sb_ports::UploadPort`], plus
+//! `outcome_for` (SYNC-06) — the one status-code rule of the destination.
 //!
 //! The stable `external_id` (SYNC-01, SYNC-03) used to live here; the rule
 //! `statsbiker:<ride id>` is now stated once in `sb-domain`'s sync vocabulary
 //! (`sb_domain::external_id`, BE-56, D-V4-7) so the upload use case — which
 //! may not name an adapter — builds the same id the client sends, and this
-//! crate re-exports it under the name its callers already use.
+//! crate re-exports it under the name its callers already use. The retry
+//! ladder follows the same rule since BE-60: `RETRY_LADDER` and `retry_after`
+//! are stated in `sb-domain` so the sync run can ask for the next wait
+//! without naming an adapter (D-V4-10), and this crate re-exports the one
+//! definition — no second ladder.
 //!
-//! Keeping the retry policy here and not in the use case is deliberate: it is
-//! a property of the destination (each service has its own cadence and its own
-//! id format), so it belongs to the adapter that speaks to that service.
+//! Keeping `outcome_for` here and not in the use case is deliberate: it maps
+//! an HTTP status to the destination's stop/retry decision (a property of the
+//! service); the use case maps the port's [`sb_ports::UploadOutcome`] to a
+//! queue state through `sb_domain`'s transition rules.
 //!
 //! This is the one crate that may name `ureq` and open a socket to a
 //! destination (`scripts/arch-rules.py` R5, D-V4-15); the HTTP client and TLS
@@ -21,8 +25,6 @@
 #![forbid(unsafe_code)]
 
 pub mod upload;
-
-use std::time::Duration;
 
 pub use upload::IntervalsUpload;
 
@@ -34,19 +36,10 @@ pub use upload::IntervalsUpload;
 /// activity.
 pub use sb_domain::external_id;
 
-/// SYNC-06: 1 m, 5 m, 30 m, 2 h, 6 h, then hold at 6 h. `attempt` is 1-based.
-pub const RETRY_LADDER: [Duration; 5] = [
-    Duration::from_secs(60),
-    Duration::from_secs(300),
-    Duration::from_secs(1_800),
-    Duration::from_secs(7_200),
-    Duration::from_secs(21_600),
-];
-
-pub fn retry_after(attempt: u8) -> Duration {
-    let idx = usize::from(attempt.saturating_sub(1)).min(RETRY_LADDER.len() - 1);
-    RETRY_LADDER[idx]
-}
+/// SYNC-06, D-V4-10: the retry ladder — 1 m, 5 m, 30 m, 2 h, 6 h, then hold at
+/// 6 h — and its `retry_after(attempt)` step (1-based), the one definition in
+/// `sb-domain` (BE-60) re-exported under the name this crate has always used.
+pub use sb_domain::{RETRY_LADDER, retry_after};
 
 /// SYNC-06: a permanent authentication error stops the queue; everything else
 /// is retried. The caller records the wait on the ride's sync state (SYNC-07).
@@ -69,6 +62,7 @@ pub fn outcome_for(status: u16) -> Outcome {
 mod tests {
     use super::*;
     use sb_domain::RideId;
+    use std::time::Duration;
 
     #[test]
     fn external_id_is_stable_and_namespaced() {

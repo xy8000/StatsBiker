@@ -259,6 +259,52 @@ impl SyncQueuePort for SqliteStore {
         Ok(())
     }
 
+    fn record_auth_stop(
+        &mut self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+        attempt: u32,
+        http_status: Option<u16>,
+        error_text: Option<&str>,
+        at_ms: i64,
+    ) -> Result<(), PortError> {
+        let scrubbed = error_text.map(redact_credentials);
+        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        // The queue row stays queued with no next attempt: the destination's
+        // `rejected` credential stops the attempts, and replacing the key
+        // resumes the same row (SYNC-09).
+        let changed = tx
+            .execute(
+                "UPDATE sync_queue SET attempts = MAX(attempts, ?3), \
+                 next_attempt_at_ms = NULL, state = 'queued' \
+                 WHERE ride_id = ?1 AND destination = ?2",
+                params![ride_id.as_str(), destination.word(), i64::from(attempt)],
+            )
+            .map_err(db_error)?;
+        if changed == 0 {
+            return Err(not_queued(ride_id, destination));
+        }
+        tx.execute(
+            "INSERT INTO ride_sync_state \
+             (ride_id, destination, state, http_status, error_text, remote_missing, updated_at_ms) \
+             VALUES (?1, ?2, 'queued', ?3, ?4, 0, ?5) \
+             ON CONFLICT (ride_id, destination) DO UPDATE SET \
+             state = 'queued', http_status = excluded.http_status, \
+             error_text = excluded.error_text, remote_missing = 0, \
+             updated_at_ms = excluded.updated_at_ms",
+            params![
+                ride_id.as_str(),
+                destination.word(),
+                http_status.map(i64::from),
+                scrubbed,
+                at_ms
+            ],
+        )
+        .map_err(db_error)?;
+        tx.commit().map_err(db_error)?;
+        Ok(())
+    }
+
     fn record_conflict(
         &mut self,
         ride_id: &RideId,
