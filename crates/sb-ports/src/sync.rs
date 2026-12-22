@@ -702,8 +702,12 @@ pub trait SyncQueuePort {
         at_ms: i64,
     ) -> Result<(), PortError>;
 
-    /// How many conflicts of `destination` are open (`resolved_at_ms IS NULL`)
-    /// — the `conflictCount` of the sync status view (`SyncStatusDto`).
+    /// How many conflicts of `destination` are open: a ride in the `conflict`
+    /// state whose conflict record carries no resolution yet (`state =
+    /// 'conflict'` and `resolved_at_ms IS NULL`) — the `conflictCount` of the
+    /// sync status view (`SyncStatusDto`). A detected conflict is written to
+    /// both records at once; either closing the row (BE-66) or the ride
+    /// leaving the `conflict` state (a repair that re-uploads, BE-64) ends it.
     fn conflict_count(&self, destination: SyncDestination) -> Result<u32, PortError>;
 
     /// Every ride of `destination` whose stored state is `synced` and which

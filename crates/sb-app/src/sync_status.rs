@@ -134,7 +134,10 @@ pub fn sync_status(
         .map(|entry| entry.at_ms);
     let next_attempt_at_epoch_ms = jobs.iter().filter_map(|job| job.next_attempt_at_ms).min();
     let queued_count = u32::try_from(jobs.len()).unwrap_or(u32::MAX);
-    // BE-65: the open conflict rows of the destination (`ride_sync_conflicts`).
+    // BE-65: the open conflicts of the destination — a ride in the `conflict`
+    // state whose conflict record is unresolved (`ride_sync_state` joined to
+    // `ride_sync_conflicts`). A repair that re-uploads ends the conflict
+    // without touching the evidence record (BE-64).
     let conflict_count = queue.conflict_count(DESTINATION)?;
     let state = destination_state_word(
         &jobs,

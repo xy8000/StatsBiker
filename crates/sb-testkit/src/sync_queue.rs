@@ -405,8 +405,13 @@ impl SyncQueuePort for InMemorySyncQueue {
         let count = self
             .conflicts
             .iter()
-            .filter(|((_, conflict_destination), stored)| {
-                *conflict_destination == destination && stored.resolved_at_ms.is_none()
+            .filter(|((ride_id, conflict_destination), stored)| {
+                *conflict_destination == destination
+                    && stored.resolved_at_ms.is_none()
+                    && self
+                        .states
+                        .get(&Self::key(ride_id, destination))
+                        .is_some_and(|state| state.state == SyncState::Conflict)
             })
             .count();
         Ok(u32::try_from(count).unwrap_or(u32::MAX))
@@ -952,7 +957,9 @@ pub fn sync_queue_port_contract(mut fresh: impl FnMut() -> Box<dyn SyncQueuePort
         );
 
         // Re-queueing a conflicted ride (the repair path) is allowed: the
-        // queue row comes back and the state returns to `queued`.
+        // queue row comes back and the state returns to `queued`, so the ride
+        // is no longer counted as a conflict — its recorded row stays as the
+        // evidence of the last detection until the repair re-uploads.
         port.enqueue(&missing, destination, 1_500, "h3").unwrap();
         let queued = port.queue_row(&missing, destination).unwrap().unwrap();
         assert_eq!(queued.state, SyncState::Queued);
@@ -964,8 +971,8 @@ pub fn sync_queue_port_contract(mut fresh: impl FnMut() -> Box<dyn SyncQueuePort
         assert_eq!(port.pending_count(destination).unwrap(), 1);
         assert_eq!(
             port.conflict_count(destination).unwrap(),
-            2,
-            "both conflicts are still open"
+            0,
+            "a repaired and a re-queued ride have both left the conflict state"
         );
     }
 

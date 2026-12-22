@@ -542,8 +542,11 @@ impl SyncQueuePort for SqliteStore {
         let count: i64 = self
             .conn()
             .query_row(
-                "SELECT COUNT(*) FROM ride_sync_conflicts \
-                 WHERE destination = ?1 AND resolved_at_ms IS NULL",
+                "SELECT COUNT(*) FROM ride_sync_state s \
+                 JOIN ride_sync_conflicts c \
+                 ON c.ride_id = s.ride_id AND c.destination = s.destination \
+                 WHERE s.destination = ?1 AND s.state = 'conflict' \
+                 AND c.resolved_at_ms IS NULL",
                 params![destination.word()],
                 |row| row.get(0),
             )
