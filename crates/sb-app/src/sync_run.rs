@@ -17,7 +17,10 @@
 //! * [`run_due`] — the due run: the switch first (Q51 = a: while `ride upload`
 //!   is off the queue rows are kept and no attempt is made), then the
 //!   credential (a `none` or `rejected` credential makes no request and stops,
-//!   SYNC-09), then the due jobs oldest first (BE-58's `due`). Each job is
+//!   SYNC-09), then the due jobs oldest first (BE-58's `due`). A job whose
+//!   ride carries a tombstone (deleted after it was queued — BE-67, SYNC-13)
+//!   is skipped with no request, no state move and no audit row; its stale
+//!   working sync rows are dropped. Each remaining job is
 //!   marked `uploading`, uploaded through the BE-56 path (the FIT bytes are
 //!   derived from the stored ride, the `external_id` is the stable
 //!   `statsbiker:<ride id>` on every attempt) and its `UploadReport` is mapped
@@ -596,6 +599,15 @@ fn run(
         Selection::Ride(ride) => queue.queue_row(&ride, DESTINATION)?.into_iter().collect(),
     };
     for job in jobs {
+        // A ride that was deleted after it reached the queue is never
+        // attempted or replayed (BE-67, SYNC-13): its confirmed delete clears
+        // the queue/state rows in the same transaction as the tombstone, and
+        // this guard drops a stale row if one ever reaches the runner. No
+        // request, no state move and no audit row for a tombstoned ride.
+        if log.finalisation(&job.ride_id)?.is_none() {
+            queue.forget_ride(&job.ride_id, DESTINATION)?;
+            continue;
+        }
         // BE-63, SYNC-04: duplicate suppression before the attempt. A ride
         // already `synced` is never uploaded twice; another ride already
         // `synced` with the same content hash suppresses this one with zero

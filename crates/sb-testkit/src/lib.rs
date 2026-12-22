@@ -382,6 +382,12 @@ pub struct InMemoryLog {
     /// The insert-only `ride_deletions` tombstones written by
     /// `RetentionPort::delete_ride` (BE-42, DATA-09), in delete order.
     pub deletions: Vec<RideDeletion>,
+    /// The sync queue, per-ride state, conflict record and audit log in the
+    /// same double (BE-67): the confirmed delete clears the working sync rows
+    /// in the same step, as the SQLite store's transaction does, so a retained
+    /// ride's queue/state/conflict rows disappear with it while the audit rows
+    /// stay. Defaults to empty.
+    pub sync: crate::sync_queue::InMemorySyncQueue,
     /// The remembered-devices store in the same double (BE-48): the pairing
     /// use case takes one store port that is both the ride log and the
     /// remembered store, as the SQLite store is. Defaults to empty.

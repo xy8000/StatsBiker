@@ -787,6 +787,23 @@ pub trait SyncQueuePort {
         destination: SyncDestination,
     ) -> Result<(), PortError>;
 
+    /// Drop every working sync row of one tombstoned ride at one destination
+    /// in one transaction (BE-67, SYNC-13): its `sync_queue` row, its
+    /// `ride_sync_state` row, its `ride_sync_conflicts` row and its insert-only
+    /// conflict-field evidence. Used by the runner when it meets a queue row
+    /// whose ride carries a tombstone (a deleted ride is never attempted or
+    /// replayed); the confirmed `RetentionPort::delete_ride` clears every
+    /// destination of the ride in its own transaction. The `sync_audit_log`
+    /// rows remain — the audit is the history of the ride's sync. The ride
+    /// must already carry its tombstone (the conflict-field trigger of
+    /// migration 24 permits the DELETE only then); deleting absent rows is a
+    /// no-op.
+    fn forget_ride(
+        &mut self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+    ) -> Result<(), PortError>;
+
     /// Put a ride back into the queue for a manual re-sync and repair (BE-64,
     /// SYNC-08): one queue row in state `queued` with `attempts = 0`,
     /// `next_attempt_at_ms = NULL` and the given content hash — the backoff
