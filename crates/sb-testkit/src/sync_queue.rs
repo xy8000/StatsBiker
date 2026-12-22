@@ -401,6 +401,50 @@ impl SyncQueuePort for InMemorySyncQueue {
         Ok(())
     }
 
+    fn apply_conflict_resolution(
+        &mut self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+        choice: ConflictResolution,
+        at_ms: i64,
+    ) -> Result<(), PortError> {
+        let key = Self::key(ride_id, destination);
+        // Validate everything before touching the double, so a refused call
+        // changes nothing (the SQLite transaction rolls back the same way).
+        let Some(stored) = self.conflicts.get(&key) else {
+            return Err(no_open_conflict(ride_id, destination));
+        };
+        if stored.resolved_at_ms.is_some() {
+            return Err(no_open_conflict(ride_id, destination));
+        }
+        if choice != ConflictResolution::Detach && !self.states.contains_key(&key) {
+            return Err(PortError::Store(format!(
+                "sync conflicts: ride {ride_id} has no sync state row to settle for {}",
+                destination.word()
+            )));
+        }
+        if let Some(stored) = self.conflicts.get_mut(&key) {
+            stored.resolved_at_ms = Some(at_ms);
+            stored.resolution = Some(choice);
+        }
+        match choice {
+            ConflictResolution::KeepLocal | ConflictResolution::KeepRemoteMetadata => {
+                self.queue.remove(&key);
+                if let Some(state) = self.states.get_mut(&key) {
+                    state.state = SyncState::Synced;
+                    state.http_status = None;
+                    state.error_text = None;
+                    state.updated_at_ms = at_ms;
+                }
+            }
+            ConflictResolution::Detach => {
+                self.queue.remove(&key);
+                self.states.remove(&key);
+            }
+        }
+        Ok(())
+    }
+
     fn conflict_count(&self, destination: SyncDestination) -> Result<u32, PortError> {
         let count = self
             .conflicts
@@ -1638,6 +1682,186 @@ pub fn sync_queue_port_contract(mut fresh: impl FnMut() -> Box<dyn SyncQueuePort
                 .remote_missing,
             "the new remoteMissing reason sets the state flag again"
         );
+    }
+
+    // 15. Resolving a conflict and settling the state (BE-66, SYNC-05): one
+    //     transaction closes the conflict once and moves the ride for the
+    //     choice — `keepLocal` / `keepRemoteMetadata` return it to `synced`
+    //     with its remote id and upload instant (a `remoteMissing` keeps its
+    //     marker), `detach` drops the state row so the ride is local-only and
+    //     no longer tracked; a second resolve on a closed conflict is a loud
+    //     permanent refusal and changes nothing.
+    {
+        let mut port = fresh();
+        let local = ride("ride-resolve-local");
+        let remote = ride("ride-resolve-remote");
+        let detached = ride("ride-resolve-detach");
+        let missing = ride("ride-resolve-missing");
+
+        let name = SyncConflictField {
+            field: "name".to_string(),
+            local_value: "Sweet Spot 60".to_string(),
+            remote_value: "Sweet Spot (edited)".to_string(),
+        };
+        for (ride_id, remote_id) in [
+            (&local, "i-local"),
+            (&remote, "i-remote"),
+            (&detached, "i-detach"),
+            (&missing, "i-missing"),
+        ] {
+            port.enqueue(ride_id, destination, 1_000, "h").unwrap();
+            port.record_uploaded(ride_id, destination, remote_id, 1_100)
+                .unwrap();
+        }
+        for ride_id in [&local, &remote, &detached] {
+            port.record_conflict(
+                ride_id,
+                destination,
+                SyncConflictReason::RemoteEdited,
+                std::slice::from_ref(&name),
+                2_000,
+            )
+            .unwrap();
+        }
+        port.record_conflict(
+            &missing,
+            destination,
+            SyncConflictReason::RemoteMissing,
+            &[],
+            2_000,
+        )
+        .unwrap();
+
+        // keepLocal: closed once, ride back to synced with the same remote id
+        // and upload instant, the remote untouched (the store is local only).
+        port.apply_conflict_resolution(&local, destination, ConflictResolution::KeepLocal, 3_000)
+            .unwrap();
+        let closed = port.conflict(&local, destination).unwrap().unwrap();
+        assert_eq!(closed.resolved_at_ms, Some(3_000));
+        assert_eq!(closed.resolution, Some(ConflictResolution::KeepLocal));
+        assert_eq!(closed.fields, vec![name.clone()]);
+        let state = port.ride_state(&local, destination).unwrap().unwrap();
+        assert_eq!(state.state, SyncState::Synced);
+        assert_eq!(state.remote_id.as_deref(), Some("i-local"));
+        assert_eq!(state.uploaded_at_epoch_ms, Some(1_100));
+        assert!(!state.remote_missing);
+        assert_eq!(state.updated_at_ms, 3_000);
+        assert_eq!(port.conflict_count(destination).unwrap(), 3);
+        assert!(
+            port.synced_rides(destination)
+                .unwrap()
+                .iter()
+                .any(|record| record.ride_id == local),
+            "the kept ride is synced again"
+        );
+
+        // A second resolve on the closed conflict is refused permanently and
+        // changes nothing in either record.
+        let refused = port
+            .apply_conflict_resolution(&local, destination, ConflictResolution::Detach, 3_500)
+            .expect_err("a closed conflict is resolved once");
+        assert!(matches!(refused, PortError::Store(_)), "got {refused:?}");
+        assert!(refused.is_permanent());
+        assert_eq!(
+            port.conflict(&local, destination).unwrap().unwrap(),
+            closed,
+            "the refused second resolve leaves the decision alone"
+        );
+        assert_eq!(
+            port.ride_state(&local, destination).unwrap().unwrap(),
+            state
+        );
+
+        // A conflict that was never recorded is the same loud refusal.
+        let unknown = port
+            .apply_conflict_resolution(
+                &ride("ride-no-conflict"),
+                destination,
+                ConflictResolution::KeepLocal,
+                3_600,
+            )
+            .expect_err("no conflict row, nothing to resolve");
+        assert!(matches!(unknown, PortError::Store(_)), "got {unknown:?}");
+        assert!(unknown.is_permanent());
+
+        // keepRemoteMetadata: the ride stays synced with its remote id while
+        // the recorded evidence keeps the remote value beside the state.
+        port.apply_conflict_resolution(
+            &remote,
+            destination,
+            ConflictResolution::KeepRemoteMetadata,
+            4_000,
+        )
+        .unwrap();
+        let kept = port.conflict(&remote, destination).unwrap().unwrap();
+        assert_eq!(
+            kept.resolution,
+            Some(ConflictResolution::KeepRemoteMetadata)
+        );
+        assert_eq!(kept.resolved_at_ms, Some(4_000));
+        assert_eq!(
+            kept.fields,
+            vec![name.clone()],
+            "the remote metadata stays recorded beside the state"
+        );
+        let state = port.ride_state(&remote, destination).unwrap().unwrap();
+        assert_eq!(state.state, SyncState::Synced);
+        assert_eq!(state.remote_id.as_deref(), Some("i-remote"));
+        assert_eq!(state.uploaded_at_epoch_ms, Some(1_100));
+        assert_eq!(state.updated_at_ms, 4_000);
+
+        // detach: the link is dropped — the state row (remote id and upload
+        // instant) and any queue row are gone, the ride is no longer tracked
+        // as synced and only a manual repair can queue it again.
+        port.apply_conflict_resolution(&detached, destination, ConflictResolution::Detach, 5_000)
+            .unwrap();
+        let unlinked = port.conflict(&detached, destination).unwrap().unwrap();
+        assert_eq!(unlinked.resolution, Some(ConflictResolution::Detach));
+        assert_eq!(unlinked.resolved_at_ms, Some(5_000));
+        assert_eq!(unlinked.fields, vec![name.clone()]);
+        assert_eq!(port.ride_state(&detached, destination).unwrap(), None);
+        assert_eq!(port.queue_row(&detached, destination).unwrap(), None);
+        assert!(
+            !port
+                .synced_rides(destination)
+                .unwrap()
+                .iter()
+                .any(|record| record.ride_id == detached),
+            "a detached ride is no longer tracked as synced"
+        );
+        // The manual repair re-queues and re-uploads it under the same
+        // external id and can record a new remote id.
+        port.reset_for_repair(&detached, destination, 1_000, "h", 5_100)
+            .unwrap();
+        assert_eq!(
+            port.ride_state(&detached, destination)
+                .unwrap()
+                .unwrap()
+                .state,
+            SyncState::Queued
+        );
+        port.record_uploaded(&detached, destination, "i-detach-new", 5_200)
+            .unwrap();
+        let reuploaded = port.ride_state(&detached, destination).unwrap().unwrap();
+        assert_eq!(reuploaded.state, SyncState::Synced);
+        assert_eq!(reuploaded.remote_id.as_deref(), Some("i-detach-new"));
+
+        // keepLocal on a remoteMissing conflict closes it and keeps the
+        // remote-missing marker: the remote is still gone, local stands, and
+        // only a repair re-uploads it.
+        port.apply_conflict_resolution(&missing, destination, ConflictResolution::KeepLocal, 6_000)
+            .unwrap();
+        let closed = port.conflict(&missing, destination).unwrap().unwrap();
+        assert_eq!(closed.resolution, Some(ConflictResolution::KeepLocal));
+        assert_eq!(closed.reason, SyncConflictReason::RemoteMissing);
+        let state = port.ride_state(&missing, destination).unwrap().unwrap();
+        assert_eq!(state.state, SyncState::Synced);
+        assert!(
+            state.remote_missing,
+            "the remote-missing marker stays marked after keepLocal"
+        );
+        assert_eq!(state.remote_id.as_deref(), Some("i-missing"));
+        assert_eq!(port.conflict_count(destination).unwrap(), 0);
     }
 }
 

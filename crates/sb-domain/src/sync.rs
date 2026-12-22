@@ -346,10 +346,16 @@ pub const AUDIT_EVENT_REPAIR: &str = "repair";
 /// (`remoteMissing`). The outcome word of the row is the conflict reason
 /// ([`SyncConflictReason::word`]) and its actor is `automatic`.
 pub const AUDIT_EVENT_CONFLICT: &str = "conflict";
-/// The audit-log outcome word of a suppressed duplicate (BE-63, SYNC-04):
-/// the card's `suppressed · sameContentHash` row — no request was made and the
+/// The audit-log outcome word of a suppressed duplicate (BE-63, SYNC-04): the
+/// card's `suppressed · sameContentHash` row — no request was made and the
 /// destination gained no new activity.
 pub const AUDIT_OUTCOME_SUPPRESSED: &str = "suppressed";
+/// The audit-log event word of a conflict the athlete closed (BE-66, SYNC-05):
+/// the outcome word of the row is the choice itself
+/// ([`ConflictResolution::word`] — `keepLocal`, `keepRemoteMetadata` or
+/// `detach`), the category is `rideUpload` and the actor is `manual`. One row
+/// per resolved conflict; a refused second resolve writes nothing.
+pub const AUDIT_EVENT_RESOLVE: &str = "resolve";
 
 /// How the athlete closes a conflict (RC-11 `ResolveConflictDto.choice`,
 /// SYNC-05, BE-66): `keepLocal` (the local copy stays authoritative, the ride
@@ -979,6 +985,9 @@ mod tests {
         assert_eq!(CONFLICT_FIELD_DURATION, "duration");
         assert_eq!(AUDIT_EVENT_CONFLICT, "conflict");
         assert_ne!(AUDIT_EVENT_CONFLICT, AUDIT_EVENT_UPLOAD);
+        assert_eq!(AUDIT_EVENT_RESOLVE, "resolve");
+        assert_ne!(AUDIT_EVENT_RESOLVE, AUDIT_EVENT_CONFLICT);
+        assert_ne!(AUDIT_EVENT_RESOLVE, AUDIT_EVENT_REPAIR);
     }
 
     fn written() -> WrittenActivity {

@@ -17,8 +17,8 @@ use sb_adapter_store::SqliteStore;
 use sb_app::WorkoutLibrary;
 use sb_domain::{
     ControlMode, DeviceId, DeviceRole, EndedBy, InterventionKind, Metric, Millis, RideDevice,
-    RideHeader, RideId, RideIntervention, Sample, SourceId, StartModeSource, SyncConflictReason,
-    Watt,
+    RideHeader, RideId, RideIntervention, Sample, SourceId, StartModeSource, SyncConflictField,
+    SyncConflictReason, Watt,
 };
 use sb_ipc::HistoryQueryDto;
 use sb_ports::{
@@ -1104,5 +1104,366 @@ fn repair_resets_a_failed_wait_repeats_idempotently_refuses_a_tombstone_and_re_u
         let text = format!("{entry:?}");
         assert!(!text.contains(DUMMY_KEY), "{text}");
     }
+    shell.shutdown();
+}
+
+/// Seed a `remoteEdited` conflict for `ride` in the store the shell holds (the
+/// remote check of BE-65 writes the same rows through the same port).
+fn record_conflict_row(dir: &DataDir, ride: &RideId, remote_name: &str, at_ms: i64) {
+    let mut store = SqliteStore::open_in_data_dir(dir.path()).expect("the store opens");
+    store
+        .record_conflict(
+            ride,
+            SyncDestination::Intervals,
+            SyncConflictReason::RemoteEdited,
+            &[SyncConflictField {
+                field: "name".to_string(),
+                local_value: "Free ride".to_string(),
+                remote_value: remote_name.to_string(),
+            }],
+            at_ms,
+        )
+        .expect("the conflict records");
+}
+
+#[test]
+fn conflict_resolution_keeps_local_and_keeps_remote_metadata_without_touching_the_ride_or_the_remote()
+ {
+    let server = FakeIntervalsServer::start();
+    let dir = DataDir::new("conflict-keep");
+    let local_ride = seed_stored_finalised_ride(&dir, "ride-1797448000000", EPOCH_MS, 211);
+    let remote_ride = seed_stored_finalised_ride(&dir, "ride-1797448001000", EPOCH_MS + 1_000, 212);
+    let clock = Arc::new(ManualClock::new(EPOCH_MS));
+    let shell = Shell::from_runtime(
+        runtime_in(&dir, Arc::clone(&clock), server.base_url()),
+        SLOW_TICK,
+    )
+    .expect("the shell opens");
+    shell.set_credential(DUMMY_KEY).expect("the key saves");
+    shell
+        .set_sync_switch("rideUpload", true)
+        .expect("ride upload switches on");
+    let now_ms = i64::try_from(EPOCH_MS).unwrap();
+
+    // Upload both rides over the fake server.
+    server.script_upload_created("i80000001");
+    queue_ride(&dir, &local_ride, EPOCH_MS);
+    shell.sync_now().expect("sync_now answers");
+    server.script_upload_created("i80000002");
+    queue_ride(&dir, &remote_ride, EPOCH_MS + 1_000);
+    shell.sync_now().expect("sync_now answers");
+    assert_eq!(server.request_count(), 2);
+
+    // --- keepLocal ---------------------------------------------------------
+    record_conflict_row(&dir, &local_ride, "Free ride (edited)", now_ms + 10_000);
+    let conflict = shell
+        .sync_conflict(local_ride.as_str())
+        .expect("sync_conflict answers");
+    assert_eq!(conflict.ride_id, local_ride.as_str());
+    assert_eq!(conflict.destination, "intervals");
+    assert_eq!(conflict.reason, "remoteEdited");
+    assert_eq!(conflict.detected_at_epoch_ms, now_ms + 10_000);
+    assert_eq!(conflict.fields.len(), 1);
+    assert_eq!(conflict.fields[0].field, "name");
+    assert_eq!(conflict.fields[0].local_value, "Free ride");
+    assert_eq!(conflict.fields[0].remote_value, "Free ride (edited)");
+    let before_detail = shell
+        .ride_detail(local_ride.as_str())
+        .expect("ride detail answers");
+    assert_eq!(before_detail.sync[0].state, "conflict");
+    let record_before = SqliteStore::open_in_data_dir(dir.path())
+        .expect("the store opens")
+        .read_record(&local_ride)
+        .expect("the ride reads");
+    let audit_before = shell
+        .sync_audit(Some(local_ride.as_str().to_string()))
+        .expect("sync_audit answers")
+        .entries
+        .len();
+    let requests_before = server.request_count();
+
+    let status = shell
+        .resolve_conflict(local_ride.as_str(), "keepLocal")
+        .expect("keepLocal resolves");
+    assert_eq!(status.conflict_count, 0);
+    assert_eq!(
+        server.request_count(),
+        requests_before,
+        "keepLocal makes no request: the remote is never overwritten"
+    );
+    let detail = shell
+        .ride_detail(local_ride.as_str())
+        .expect("ride detail answers");
+    assert_eq!(detail.sync[0].state, "synced");
+    assert_eq!(detail.uploads.len(), 1);
+    assert_eq!(detail.uploads[0].remote_id.as_deref(), Some("i80000001"));
+    assert_eq!(
+        detail.uploads[0].uploaded_at_epoch_ms,
+        before_detail.uploads[0].uploaded_at_epoch_ms
+    );
+    let store = SqliteStore::open_in_data_dir(dir.path()).expect("the store opens");
+    let closed = store
+        .conflict(&local_ride, SyncDestination::Intervals)
+        .expect("the conflict reads")
+        .expect("the conflict row exists");
+    assert_eq!(
+        closed.resolution,
+        Some(sb_domain::ConflictResolution::KeepLocal)
+    );
+    assert_eq!(closed.resolved_at_ms, Some(now_ms));
+    let state = store
+        .ride_state(&local_ride, SyncDestination::Intervals)
+        .expect("the state reads")
+        .expect("the state row exists");
+    assert_eq!(state.state, sb_domain::SyncState::Synced);
+    assert_eq!(state.remote_id.as_deref(), Some("i80000001"));
+    assert_eq!(
+        store.read_record(&local_ride).expect("the ride reads"),
+        record_before,
+        "the ride record is byte-identical after keepLocal"
+    );
+    let audit = shell
+        .sync_audit(Some(local_ride.as_str().to_string()))
+        .expect("sync_audit answers");
+    assert_eq!(audit.entries.len(), audit_before + 1);
+    let row = audit.entries.last().expect("the resolve row");
+    assert_eq!(row.category, "rideUpload");
+    assert_eq!(row.event, "resolve");
+    assert_eq!(row.outcome, "keepLocal");
+    assert_eq!(row.actor, "manual");
+    assert_eq!(row.http_status, None);
+    assert_eq!(row.error_text, None);
+
+    // A second resolve on the closed conflict is refused non-retryably and
+    // writes no audit row and makes no request.
+    let again = shell
+        .resolve_conflict(local_ride.as_str(), "detach")
+        .expect_err("a closed conflict is resolved once");
+    assert!(!again.retryable);
+    assert_eq!(
+        shell
+            .sync_audit(Some(local_ride.as_str().to_string()))
+            .expect("sync_audit answers")
+            .entries
+            .len(),
+        audit_before + 1
+    );
+    assert_eq!(server.request_count(), requests_before);
+
+    // --- keepRemoteMetadata --------------------------------------------------
+    // A ride with no conflict record has nothing to read or resolve.
+    let no_conflict = shell
+        .sync_conflict(remote_ride.as_str())
+        .expect_err("no conflict record to read");
+    assert!(!no_conflict.retryable);
+    record_conflict_row(&dir, &remote_ride, "Free ride (renamed)", now_ms + 20_000);
+    let record_before = SqliteStore::open_in_data_dir(dir.path())
+        .expect("the store opens")
+        .read_record(&remote_ride)
+        .expect("the ride reads");
+    let audit_before = shell
+        .sync_audit(Some(remote_ride.as_str().to_string()))
+        .expect("sync_audit answers")
+        .entries
+        .len();
+    // An unknown choice word is refused non-retryably and leaves the open
+    // conflict alone.
+    let unknown = shell
+        .resolve_conflict(remote_ride.as_str(), "KeepLocal")
+        .expect_err("an unknown choice word is refused");
+    assert!(!unknown.retryable);
+    assert!(unknown.message.contains("KeepLocal"), "{}", unknown.message);
+    assert_eq!(
+        shell
+            .sync_status()
+            .expect("sync_status answers")
+            .conflict_count,
+        1
+    );
+    assert_eq!(
+        shell
+            .sync_audit(Some(remote_ride.as_str().to_string()))
+            .expect("sync_audit answers")
+            .entries
+            .len(),
+        audit_before
+    );
+
+    let status = shell
+        .resolve_conflict(remote_ride.as_str(), "keepRemoteMetadata")
+        .expect("keepRemoteMetadata resolves");
+    assert_eq!(status.conflict_count, 0);
+    assert_eq!(server.request_count(), requests_before);
+    let store = SqliteStore::open_in_data_dir(dir.path()).expect("the store opens");
+    let closed = store
+        .conflict(&remote_ride, SyncDestination::Intervals)
+        .expect("the conflict reads")
+        .expect("the conflict row exists");
+    assert_eq!(
+        closed.resolution,
+        Some(sb_domain::ConflictResolution::KeepRemoteMetadata)
+    );
+    assert_eq!(closed.fields.len(), 1);
+    assert_eq!(
+        closed.fields[0].remote_value, "Free ride (renamed)",
+        "the remote metadata is kept recorded beside the state"
+    );
+    let state = store
+        .ride_state(&remote_ride, SyncDestination::Intervals)
+        .expect("the state reads")
+        .expect("the state row exists");
+    assert_eq!(state.state, sb_domain::SyncState::Synced);
+    assert_eq!(state.remote_id.as_deref(), Some("i80000002"));
+    assert_eq!(
+        store.read_record(&remote_ride).expect("the ride reads"),
+        record_before,
+        "keepRemoteMetadata never rewrites the ride record"
+    );
+    let detail = shell
+        .ride_detail(remote_ride.as_str())
+        .expect("ride detail answers");
+    assert_eq!(detail.sync[0].state, "synced");
+    assert_eq!(detail.uploads[0].remote_id.as_deref(), Some("i80000002"));
+    let audit = shell
+        .sync_audit(Some(remote_ride.as_str().to_string()))
+        .expect("sync_audit answers");
+    assert_eq!(audit.entries.len(), audit_before + 1);
+    let row = audit.entries.last().expect("the resolve row");
+    assert_eq!(row.event, "resolve");
+    assert_eq!(row.outcome, "keepRemoteMetadata");
+    assert_eq!(row.actor, "manual");
+
+    // The key appears in no DTO JSON and no audit row.
+    let conflict_json = serde_json::to_string(&conflict).expect("the conflict serialises");
+    let status_json = serde_json::to_string(&status).expect("the status serialises");
+    let detail_json = serde_json::to_string(&detail).expect("the detail serialises");
+    let audit_json = serde_json::to_string(&audit).expect("the audit serialises");
+    for text in [&conflict_json, &status_json, &detail_json, &audit_json] {
+        assert!(!text.contains(DUMMY_KEY), "{text}");
+    }
+    shell.shutdown();
+}
+
+#[test]
+fn detach_drops_the_remote_link_and_the_ride_is_not_uploaded_again_until_a_manual_repair() {
+    let server = FakeIntervalsServer::start();
+    server.script_upload_created("i80000003");
+    let dir = DataDir::new("conflict-detach");
+    let ride = seed_stored_finalised_ride(&dir, "ride-1797448002000", EPOCH_MS, 213);
+    let clock = Arc::new(ManualClock::new(EPOCH_MS));
+    let shell = Shell::from_runtime(
+        runtime_in(&dir, Arc::clone(&clock), server.base_url()),
+        SLOW_TICK,
+    )
+    .expect("the shell opens");
+    shell.set_credential(DUMMY_KEY).expect("the key saves");
+    shell
+        .set_sync_switch("rideUpload", true)
+        .expect("ride upload switches on");
+    let now_ms = i64::try_from(EPOCH_MS).unwrap();
+    queue_ride(&dir, &ride, EPOCH_MS);
+    shell.sync_now().expect("sync_now answers");
+    assert_eq!(server.request_count(), 1);
+
+    record_conflict_row(&dir, &ride, "Free ride (edited)", now_ms + 10_000);
+    let record_before = SqliteStore::open_in_data_dir(dir.path())
+        .expect("the store opens")
+        .read_record(&ride)
+        .expect("the ride reads");
+
+    let status = shell
+        .resolve_conflict(ride.as_str(), "detach")
+        .expect("detach resolves");
+    assert_eq!(status.conflict_count, 0);
+    assert_eq!(status.queue.len(), 0);
+
+    let store = SqliteStore::open_in_data_dir(dir.path()).expect("the store opens");
+    assert_eq!(
+        store
+            .ride_state(&ride, SyncDestination::Intervals)
+            .expect("the state reads"),
+        None,
+        "the remote link (state row, remote id) is gone"
+    );
+    assert_eq!(
+        store
+            .queue_row(&ride, SyncDestination::Intervals)
+            .expect("the queue reads"),
+        None
+    );
+    let closed = store
+        .conflict(&ride, SyncDestination::Intervals)
+        .expect("the conflict reads")
+        .expect("the conflict row stays as the record");
+    assert_eq!(
+        closed.resolution,
+        Some(sb_domain::ConflictResolution::Detach)
+    );
+    assert_eq!(closed.fields.len(), 1, "the evidence stays");
+    assert_eq!(
+        store.read_record(&ride).expect("the ride reads"),
+        record_before,
+        "detach leaves the local record untouched"
+    );
+
+    // The ride reads local-only and untracked; a run and a manual sync now
+    // make zero requests.
+    let detail = shell
+        .ride_detail(ride.as_str())
+        .expect("ride detail answers");
+    assert_eq!(detail.sync[0].state, "notConfigured");
+    assert!(detail.uploads.is_empty());
+    let history = shell
+        .ride_history(&history_query())
+        .expect("ride_history answers");
+    assert_eq!(
+        history
+            .rides
+            .iter()
+            .find(|row| row.ride_id == ride.as_str())
+            .expect("the ride is listed")
+            .sync_state,
+        "localOnly"
+    );
+    let _ = shell.sync_tick(now_ms + 20_000).expect("sync_tick answers");
+    let _ = shell.sync_now().expect("sync_now answers");
+    assert_eq!(
+        server.request_count(),
+        1,
+        "a detached ride is not uploaded without a manual repair"
+    );
+    let audit = shell
+        .sync_audit(Some(ride.as_str().to_string()))
+        .expect("sync_audit answers");
+    let row = audit.entries.last().expect("the resolve row");
+    assert_eq!(row.event, "resolve");
+    assert_eq!(row.outcome, "detach");
+    assert_eq!(row.actor, "manual");
+
+    // Repair is the path that re-uploads it and records a new remote id.
+    server.script_upload_created("i80000004");
+    let repaired = shell
+        .repair_ride(ride.as_str())
+        .expect("repair_ride answers");
+    assert_eq!(repaired.state, "synced");
+    assert_eq!(repaired.queue.len(), 0);
+    assert_eq!(server.request_count(), 2);
+    server
+        .last_request()
+        .expect("the repair upload was captured")
+        .assert_external_id(ride.as_str());
+    let detail = shell
+        .ride_detail(ride.as_str())
+        .expect("ride detail answers");
+    assert_eq!(detail.sync[0].state, "synced");
+    assert_eq!(detail.uploads.len(), 1);
+    assert_eq!(detail.uploads[0].remote_id.as_deref(), Some("i80000004"));
+    assert_eq!(
+        SqliteStore::open_in_data_dir(dir.path())
+            .expect("the store opens")
+            .read_record(&ride)
+            .expect("the ride reads"),
+        record_before
+    );
     shell.shutdown();
 }

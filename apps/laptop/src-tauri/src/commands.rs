@@ -21,8 +21,8 @@ use sb_ipc::{
     EstimateMaxHrDto, ExportFormatDto, ExportPreviewDto, ExportResultDto, HistoryDto,
     HistoryQueryDto, HomeDto, MergeResultDto, MergeRidesDto, PreRideDto, RetentionPolicyDto,
     RetentionPreviewDto, RetentionStateDto, SaveAthleteNameDto, SaveMaxHrDto, SaveSettingsDto,
-    ScanResultDto, SessionStateDto, SummaryDto, SyncAuditDto, SyncStatusDto, SyncSwitchesDto,
-    WorkoutLibraryDto,
+    ScanResultDto, SessionStateDto, SummaryDto, SyncAuditDto, SyncConflictDto, SyncStatusDto,
+    SyncSwitchesDto, WorkoutLibraryDto,
 };
 use tauri::State;
 
@@ -926,6 +926,42 @@ pub async fn sync_audit(
     run_blocking(move || {
         let shell = startup.shell(STARTUP_WAIT)?;
         shell.sync_audit(ride_id)
+    })
+    .await
+}
+
+/// Read one ride's conflict record (BE-66, SYNC-05): the reason word, the
+/// differing fields (`field`, `localValue`, `remoteValue`) and the detection
+/// instant. The JS payload is `{ rideId }` (Tauri maps it to `ride_id`); a
+/// ride with no conflict record is a non-retryable `ErrorDto`.
+#[tauri::command]
+pub async fn sync_conflict(
+    state: State<'_, AppState>,
+    ride_id: String,
+) -> Result<SyncConflictDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.sync_conflict(&ride_id)
+    })
+    .await
+}
+
+/// Close an open conflict with the athlete's choice (BE-66, SYNC-05). The JS
+/// payload is `{ rideId, choice }` (Tauri maps `rideId` to `ride_id`):
+/// `choice` is `keepLocal`, `keepRemoteMetadata` or `detach`. The answer is
+/// the freshly read sync status; a closed or missing conflict and an unknown
+/// choice word are non-retryable `ErrorDto`s that write nothing.
+#[tauri::command]
+pub async fn resolve_conflict(
+    state: State<'_, AppState>,
+    ride_id: String,
+    choice: String,
+) -> Result<SyncStatusDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.resolve_conflict(&ride_id, &choice)
     })
     .await
 }
