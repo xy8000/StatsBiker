@@ -251,6 +251,7 @@ fn summary() -> SummaryDto {
         sync: vec![SyncStateDto {
             destination: "Intervals.icu".into(),
             state: "notConfigured",
+            next_attempt_at_epoch_ms: None,
         }],
         uploads: Vec::new(),
         workout_name: Some("Sweet Spot 60".into()),
@@ -313,6 +314,7 @@ fn summary_without_sources() -> SummaryDto {
         sync: vec![SyncStateDto {
             destination: "Intervals.icu".into(),
             state: "notConfigured",
+            next_attempt_at_epoch_ms: None,
         }],
         uploads: Vec::new(),
         workout_name: None,
@@ -368,6 +370,7 @@ fn sync_state_dto_golden() {
     let row = SyncStateDto {
         destination: "Intervals.icu".into(),
         state: "notConfigured",
+        next_attempt_at_epoch_ms: None,
     };
     assert_golden(serde_json::to_value(row).unwrap(), SYNC_STATE_GOLDEN);
 }
@@ -809,10 +812,14 @@ fn every_destination_is_not_configured_never_an_error() {
     let sync = json["sync"].as_array().unwrap();
     assert!(!sync.is_empty(), "the sync row renders for v0.1");
     for row in sync {
-        assert_eq!(sorted_keys(row), ["destination", "state"]);
+        assert_eq!(
+            sorted_keys(row),
+            ["destination", "nextAttemptAtEpochMs", "state"]
+        );
         // WKT-23: a destination that was never configured shows as not
         // configured, never as an error.
         assert_eq!(row["state"], "notConfigured");
+        assert!(row["nextAttemptAtEpochMs"].is_null());
         assert!(row["destination"].as_str().is_some_and(|d| !d.is_empty()));
     }
 }
@@ -862,10 +869,12 @@ fn enum_like_fields_use_the_cards_words() {
         assert_eq!(serde_json::to_value(slice).unwrap()["zone"], zone);
     }
 
-    // sync[].state: `notConfigured` is the only v0.1 state (WKT-23, Q25 = a).
+    // sync[].state: `notConfigured` is the default of an unconfigured
+    // destination; RC-11 extends the list to the six destination words.
     let row = SyncStateDto {
         destination: "Intervals.icu".into(),
         state: "notConfigured",
+        next_attempt_at_epoch_ms: None,
     };
     assert_eq!(serde_json::to_value(row).unwrap()["state"], "notConfigured");
 }

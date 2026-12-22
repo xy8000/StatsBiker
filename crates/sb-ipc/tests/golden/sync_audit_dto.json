@@ -1,0 +1,25 @@
+{
+  "entries": [
+    {
+      "atEpochMs": 1797445260000,
+      "destination": "intervals",
+      "category": "rideUpload",
+      "event": "upload",
+      "outcome": "uploaded",
+      "httpStatus": 201,
+      "errorText": null,
+      "actor": "automatic"
+    },
+    {
+      "atEpochMs": 1797445390000,
+      "destination": "intervals",
+      "category": "rideUpload",
+      "event": "repair",
+      "outcome": "repaired",
+      "httpStatus": 200,
+      "errorText": null,
+      "actor": "manual"
+    }
+  ],
+  "totalCount": 2
+}
