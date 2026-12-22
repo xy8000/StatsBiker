@@ -41,7 +41,8 @@ use std::fmt;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use sb_ports::{
-    PortError, REDACTED, SyncDestination, UploadOutcome, UploadPort, UploadReport, UploadRequest,
+    ActivityRequest, PortError, REDACTED, RemoteActivity, RemoteActivityPort, SyncDestination,
+    UploadOutcome, UploadPort, UploadReport, UploadRequest,
 };
 use ureq::http::Response;
 use ureq::unversioned::multipart::{Form, Part};
@@ -54,6 +55,13 @@ pub const DEFAULT_BASE_URL: &str = "https://intervals.icu";
 /// The documented upload path (D-V4-6): athlete id `0` is the athlete the API
 /// key belongs to — there is no athlete-id setting.
 pub const ACTIVITIES_PATH: &str = "/api/v1/athlete/0/activities";
+
+/// The documented single-activity read path (BE-65, SYNC-05): `GET
+/// /api/v1/activity/{id}` (OpenAPI operationId `getActivity`), read from the
+/// Intervals.icu OpenAPI document at `https://intervals.icu/api/v1/docs`
+/// (linked from `api-docs.html`) on 2026-12-22. The remote activity id is the
+/// last path segment; the answer is the documented `Activity`.
+pub const ACTIVITY_PATH: &str = "/api/v1/activity";
 
 /// The HTTP Basic user of the Intervals.icu API (D-V4-6): the password is the
 /// athlete's API key.
@@ -187,6 +195,206 @@ impl UploadPort for IntervalsUpload {
             }),
         }
     }
+}
+
+impl RemoteActivityPort for IntervalsUpload {
+    fn fetch_activity(&self, request: &ActivityRequest) -> Result<RemoteActivity, PortError> {
+        match request.destination {
+            SyncDestination::Intervals => {}
+        }
+        if self.base_url.is_empty() {
+            return Err(PortError::Unavailable(
+                "the Intervals.icu upload base URL is empty",
+            ));
+        }
+        let remote_id = request.remote_id.trim();
+        if remote_id.is_empty() {
+            return Err(PortError::RemoteRead(
+                "the remote activity id is empty".to_string(),
+            ));
+        }
+
+        let secrets = Secrets::for_key(request.api_key.expose());
+        let url = format!(
+            "{}{ACTIVITY_PATH}/{}",
+            self.base_url,
+            encode_path_segment(remote_id)
+        );
+        let answer = self
+            .agent
+            .get(&url)
+            .header("Authorization", secrets.authorization.as_str())
+            .call();
+
+        match answer {
+            Ok(mut response) => {
+                let status = response.status();
+                let code = status.as_u16();
+                let reason = status.canonical_reason();
+                let body = response.body_mut().read_to_string().unwrap_or_default();
+                match code {
+                    200 => match activity_from_body(&body) {
+                        Some(activity) => Ok(activity),
+                        None => Err(PortError::RemoteRead(error_text(
+                            200,
+                            reason,
+                            "the answer was not the documented activity",
+                            &secrets,
+                        ))),
+                    },
+                    404 => Ok(RemoteActivity {
+                        exists: false,
+                        name: None,
+                        start_epoch_ms: None,
+                        duration_ms: None,
+                    }),
+                    _ => Err(PortError::RemoteRead(error_text(
+                        code, reason, &body, &secrets,
+                    ))),
+                }
+            }
+            Err(error) => Err(PortError::RemoteRead(redact(
+                &format!("activity read request failed: {error}"),
+                &secrets,
+            ))),
+        }
+    }
+}
+
+/// Percent-encode one path segment: every byte outside the RFC 3986
+/// unreserved set (`A–Z a–z 0–9 - . _ ~`) becomes `%XX`, so a remote id with
+/// a reserved character cannot change the request path.
+fn encode_path_segment(segment: &str) -> String {
+    let mut out = String::with_capacity(segment.len());
+    for byte in segment.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            out.push(char::from(byte));
+        } else {
+            out.push('%');
+            out.push_str(&format!("{byte:02X}"));
+        }
+    }
+    out
+}
+
+/// Parse the documented `Activity` of `GET /api/v1/activity/{id}` (BE-65,
+/// SYNC-05): its `name`, its `start_date` (an ISO-8601 instant, parsed to
+/// epoch milliseconds) and its `elapsed_time` (seconds, read as
+/// milliseconds). Everything else is skipped. `None` when the body is not a
+/// JSON object at all.
+fn activity_from_body(body: &str) -> Option<RemoteActivity> {
+    let mut cursor = JsonCursor::new(body);
+    cursor.skip_ws();
+    let (name, start_date, elapsed_time) = parse_activity_object(&mut cursor)?;
+    Some(RemoteActivity {
+        exists: true,
+        name,
+        start_epoch_ms: start_date.as_deref().and_then(parse_iso8601_ms),
+        duration_ms: elapsed_time
+            .filter(|seconds| *seconds >= 0)
+            .and_then(|seconds| seconds.checked_mul(1_000)),
+    })
+}
+
+/// Parse a JSON object for the three fields the remote check reads —
+/// `name` (string), `start_date` (string) and `elapsed_time` (integer) — and
+/// skip every other value. A value of an unexpected JSON kind is skipped, not
+/// an error: an absent fact is never compared.
+fn parse_activity_object(
+    cursor: &mut JsonCursor<'_>,
+) -> Option<(Option<String>, Option<String>, Option<i64>)> {
+    cursor.expect(b'{')?;
+    let mut name = None;
+    let mut start_date = None;
+    let mut elapsed_time = None;
+    cursor.skip_ws();
+    if cursor.peek() == Some(b'}') {
+        cursor.bump();
+        return Some((None, None, None));
+    }
+    loop {
+        cursor.skip_ws();
+        let key = cursor.parse_string()?;
+        cursor.skip_ws();
+        cursor.expect(b':')?;
+        cursor.skip_ws();
+        match (key.as_str(), cursor.peek()) {
+            ("name", Some(b'"')) => name = cursor.parse_string(),
+            ("start_date", Some(b'"')) => start_date = cursor.parse_string(),
+            ("elapsed_time", Some(b'-' | b'0'..=b'9')) => elapsed_time = cursor.parse_integer(),
+            _ => cursor.skip_value()?,
+        }
+        cursor.skip_ws();
+        match cursor.bump()? {
+            b',' => continue,
+            b'}' => return Some((name, start_date, elapsed_time)),
+            _ => return None,
+        }
+    }
+}
+
+/// Parse the ISO-8601 instant the destination reports for `start_date`
+/// (`2026-12-22T15:30:00.000Z`, or a numeric offset `+01:00`) into epoch
+/// milliseconds. Fractional digits are read to milliseconds (truncated);
+/// anything else answers `None`.
+fn parse_iso8601_ms(text: &str) -> Option<i64> {
+    let text = text.trim();
+    let bytes = text.as_bytes();
+    if bytes.len() < 20
+        || bytes[4] != b'-'
+        || bytes[7] != b'-'
+        || bytes[13] != b':'
+        || bytes[16] != b':'
+    {
+        return None;
+    }
+    if !matches!(bytes[10], b'T' | b't' | b' ') {
+        return None;
+    }
+    let year: i64 = text.get(0..4)?.parse().ok()?;
+    let month: u32 = text.get(5..7)?.parse().ok()?;
+    let day: u32 = text.get(8..10)?.parse().ok()?;
+    let hour: i64 = text.get(11..13)?.parse().ok()?;
+    let minute: i64 = text.get(14..16)?.parse().ok()?;
+    let second: i64 = text.get(17..19)?.parse().ok()?;
+    if !(1..=12).contains(&month) || day == 0 || day > 31 || hour > 23 || minute > 59 || second > 60
+    {
+        return None;
+    }
+    let mut rest = &text[19..];
+    let mut millis: i64 = 0;
+    if let Some(fraction) = rest.strip_prefix('.') {
+        let digits = fraction.bytes().take_while(u8::is_ascii_digit).count();
+        if digits == 0 {
+            return None;
+        }
+        let mut padded = String::new();
+        padded.extend(fraction[..digits].chars().take(3));
+        while padded.len() < 3 {
+            padded.push('0');
+        }
+        millis = padded.parse().ok()?;
+        rest = &fraction[digits..];
+    }
+    let offset_seconds: i64 = if rest == "Z" || rest == "z" {
+        0
+    } else if rest.len() == 6
+        && matches!(rest.as_bytes()[0], b'+' | b'-')
+        && rest.as_bytes()[3] == b':'
+    {
+        let sign = if rest.as_bytes()[0] == b'-' { -1 } else { 1 };
+        let oh: i64 = rest[1..3].parse().ok()?;
+        let om: i64 = rest[4..6].parse().ok()?;
+        if oh > 23 || om > 59 {
+            return None;
+        }
+        sign * (oh * 3_600 + om * 60)
+    } else {
+        return None;
+    };
+    let days = days_from_civil(year, month, day);
+    let seconds = days * 86_400 + hour * 3_600 + minute * 60 + second - offset_seconds;
+    Some(seconds * 1_000 + millis)
 }
 
 /// The credential forms an answer could echo; `redact` replaces every one of
@@ -731,6 +939,24 @@ impl<'a> JsonCursor<'a> {
         }
         Some(())
     }
+
+    /// Parse a JSON integer (an optional `-` and digits); a fraction, an
+    /// exponent or no digit at all answers `None`.
+    fn parse_integer(&mut self) -> Option<i64> {
+        let start = self.pos;
+        if self.peek() == Some(b'-') {
+            self.pos += 1;
+        }
+        let digits_start = self.pos;
+        while matches!(self.peek(), Some(b'0'..=b'9')) {
+            self.pos += 1;
+        }
+        if self.pos == digits_start {
+            return None;
+        }
+        let text = std::str::from_utf8(&self.bytes[start..self.pos]).ok()?;
+        text.parse().ok()
+    }
 }
 
 #[cfg(test)]
@@ -1072,5 +1298,126 @@ mod tests {
         let upload = IntervalsUpload::new(DEFAULT_BASE_URL);
         let debug = format!("{upload:?}");
         assert!(!debug.contains("API_KEY"), "{debug}");
+    }
+
+    #[test]
+    fn the_activity_path_is_the_documented_single_read_and_segments_are_encoded() {
+        assert_eq!(ACTIVITY_PATH, "/api/v1/activity");
+        assert_eq!(encode_path_segment("i55751783"), "i55751783");
+        assert_eq!(encode_path_segment("i-1_2.3~x"), "i-1_2.3~x");
+        assert_eq!(encode_path_segment("a/b c"), "a%2Fb%20c");
+        assert_eq!(encode_path_segment("é"), "%C3%A9");
+    }
+
+    #[test]
+    fn the_documented_activity_body_yields_name_start_and_duration() {
+        let body = r#"{
+            "id": "i55751783",
+            "name": "Sweet spot",
+            "start_date": "2026-12-22T15:30:05.000Z",
+            "start_date_local": "2026-12-22T16:30:05.000",
+            "type": "Ride",
+            "moving_time": 2500,
+            "elapsed_time": 2530,
+            "icu_athlete_id": "i100001",
+            "source": "UPLOAD",
+            "tags": ["x"],
+            "gear": {"id": "g1", "name": "Bike"}
+        }"#;
+        let activity = activity_from_body(body).expect("the documented Activity parses");
+        assert!(activity.exists);
+        assert_eq!(activity.name.as_deref(), Some("Sweet spot"));
+        assert_eq!(activity.start_epoch_ms, Some(1_797_953_405_000));
+        assert_eq!(activity.duration_ms, Some(2_530_000));
+    }
+
+    #[test]
+    fn an_activity_body_missing_fields_or_with_odd_kinds_skips_them() {
+        let empty = activity_from_body("{}").expect("an empty object is an activity");
+        assert!(empty.exists);
+        assert_eq!(empty.name, None);
+        assert_eq!(empty.start_epoch_ms, None);
+        assert_eq!(empty.duration_ms, None);
+
+        let odd = activity_from_body(
+            r#"{"name": 7, "start_date": 12, "elapsed_time": "fast", "id": "i1", "external_id": "statsbiker:ride-1"}"#,
+        )
+        .expect("odd kinds are skipped, not fatal");
+        assert_eq!(odd.name, None);
+        assert_eq!(odd.start_epoch_ms, None);
+        assert_eq!(odd.duration_ms, None);
+
+        let negative = activity_from_body(r#"{"name":"n","elapsed_time":-5}"#).unwrap();
+        assert_eq!(negative.duration_ms, None, "a negative duration is no fact");
+
+        assert_eq!(activity_from_body("[]"), None);
+        assert_eq!(activity_from_body("not json"), None);
+        assert_eq!(activity_from_body(""), None);
+        assert_eq!(
+            parse_iso8601_ms("2026-13-22T15:30:05Z"),
+            None,
+            "month 13 is not a date"
+        );
+    }
+
+    #[test]
+    fn iso8601_instants_parse_to_epoch_milliseconds() {
+        assert_eq!(
+            parse_iso8601_ms("2026-12-22T15:30:05.000Z"),
+            Some(1_797_953_405_000)
+        );
+        assert_eq!(
+            parse_iso8601_ms("2026-12-22T15:30:05Z"),
+            Some(1_797_953_405_000)
+        );
+        assert_eq!(
+            parse_iso8601_ms("2026-12-22T15:30:05.5Z"),
+            Some(1_797_953_405_500)
+        );
+        assert_eq!(
+            parse_iso8601_ms("2026-12-22T15:30:05.123456Z"),
+            Some(1_797_953_405_123)
+        );
+        assert_eq!(
+            parse_iso8601_ms("2026-12-22T16:30:05+01:00"),
+            Some(1_797_953_405_000)
+        );
+        assert_eq!(
+            parse_iso8601_ms("2026-12-22T10:30:05-05:00"),
+            Some(1_797_953_405_000)
+        );
+        assert_eq!(parse_iso8601_ms("1970-01-01T00:00:00Z"), Some(0));
+        for bad in [
+            "",
+            "2026-12-22",
+            "2026-12-22T15:30:05",
+            "2026-12-22 15:30:05+0100",
+            "2026-12-22T15:30:05.Z",
+            "2026-12-22T25:30:05Z",
+            "2026-12-22T15:61:05Z",
+            "2026-12-22T15:30:05+24:00",
+            "2026-12-22T15:30:05+01:60",
+            "not a date",
+        ] {
+            assert_eq!(
+                parse_iso8601_ms(bad),
+                None,
+                "{bad:?} is not an ISO-8601 instant"
+            );
+        }
+    }
+
+    #[test]
+    fn an_activity_request_debug_prints_the_key_redacted() {
+        let request = ActivityRequest {
+            destination: SyncDestination::Intervals,
+            remote_id: "i55751783".to_string(),
+            api_key: Secret::new("test-key-not-real"),
+        };
+        let debug = format!("{request:?}");
+        assert!(debug.contains("ActivityRequest"), "{debug}");
+        assert!(debug.contains("i55751783"), "{debug}");
+        assert!(!debug.contains("test-key-not-real"), "{debug}");
+        assert!(debug.contains(REDACTED), "{debug}");
     }
 }

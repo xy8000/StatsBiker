@@ -65,7 +65,7 @@ fn a_fresh_store_reads_no_credential_and_has_no_row() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 22, "migration 22 is recorded in user_version");
+    assert_eq!(version, 23, "migration 23 is recorded in user_version");
 }
 
 #[test]
@@ -78,22 +78,26 @@ fn migration_22_applies_on_a_fresh_store_and_on_a_store_at_21() {
             .save_credential_record(DESTINATION, REFERENCE, "7f2a", 1_000)
             .unwrap();
     }
-    // Roll the file back to a store at 21: the migration-22 table is gone.
+    // Roll the file back to a store at 21: the migration-22 and migration-23
+    // tables are gone.
     let raw = Connection::open(&path).unwrap();
     raw.execute_batch(
         "DROP TABLE sync_credentials;
+         DROP TABLE ride_sync_conflict_fields;
+         DROP TABLE ride_sync_conflicts;
          PRAGMA user_version = 21;",
     )
     .unwrap();
     drop(raw);
 
-    // Opening the store at 21 applies migration 22 and the port works.
+    // Opening the store at 21 applies migration 22 (and then 23) and the port
+    // works.
     let mut store = SqliteStore::open(&path).unwrap();
     let raw = Connection::open(&path).unwrap();
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 22);
+    assert_eq!(version, 23);
     assert_eq!(store.credential_record(DESTINATION).unwrap(), None);
     let saved = store
         .save_credential_record(DESTINATION, REFERENCE, "7f2a", 1_000)

@@ -44,7 +44,7 @@ pub use capabilities::FakeProbe;
 pub use duplicates::duplicates_port_contract;
 pub use fake_intervals::{
     CapturedPart, CapturedRequest, FAKE_ATHLETE_ID, FakeAnswer, FakeIntervalsServer,
-    UNSCRIPTED_BODY, upload_already_exists_body, upload_created_body,
+    UNSCRIPTED_BODY, activity_body, upload_already_exists_body, upload_created_body,
 };
 pub use history::history_port_contract;
 pub use library::{InMemoryLibrary, library_source_port_contract};
@@ -58,7 +58,10 @@ pub use sync_credentials::{InMemorySyncCredentials, sync_credentials_port_contra
 pub use sync_queue::{InMemorySyncQueue, sync_queue_port_contract};
 pub use sync_switches::{InMemorySyncSwitches, sync_switches_port_contract};
 pub use trainer::{read_only_trainer_contract, sensor_port_contract, trainer_port_contract};
-pub use upload::{CapturedUpload, FakeRideFile, FakeUpload, RecordedRender};
+pub use upload::{
+    CapturedActivityRead, CapturedUpload, FakeRemoteActivity, FakeRideFile, FakeUpload,
+    RecordedRender,
+};
 
 /// A programmable trainer: scripted discovery, scripted acknowledgements, a
 /// queue of readings, and a record of every write.

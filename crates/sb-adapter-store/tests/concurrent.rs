@@ -159,7 +159,7 @@ fn two_concurrent_opens_of_an_older_database_both_migrate_once() {
     let version: i64 = verify
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .expect("user_version reads");
-    assert_eq!(version, 22, "the newest shipped migration is recorded");
+    assert_eq!(version, 23, "the newest shipped migration is recorded");
 
     let mut columns = Vec::new();
     let mut statement = verify

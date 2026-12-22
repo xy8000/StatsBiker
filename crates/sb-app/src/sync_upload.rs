@@ -60,7 +60,10 @@ fn fit_file_name(ride: &RideId) -> String {
 /// plan's workout name when the ride had one, `Free ride` for a free ride
 /// (WKT-26) and the ride id for a plan-less legacy ride (Q31 = a) — never an
 /// invented empty name.
-fn activity_name(workout_name: Option<&str>, free_ride: bool, ride: &RideId) -> String {
+///
+/// Shared with the remote check (BE-65): the conflict compares the remote
+/// name against exactly the name the upload sent.
+pub(crate) fn activity_name(workout_name: Option<&str>, free_ride: bool, ride: &RideId) -> String {
     match workout_name.map(str::trim) {
         Some(name) if !name.is_empty() => name.to_owned(),
         _ if free_ride => "Free ride".to_owned(),

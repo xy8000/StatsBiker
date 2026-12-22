@@ -213,6 +213,12 @@ pub trait RideFilePort {
 // need the outcome vocabulary, and a use case may not name an adapter. One
 // definition, no copy.
 
+// `RemoteActivity`, `SyncConflictField` and `ConflictResolution` (BE-65,
+// SYNC-05) follow the same rule: the pure comparison (`compare_remote_activity`)
+// and the conflict vocabulary live in `sb-domain`, and the ports that carry
+// them re-export the one definition.
+pub use sb_domain::{ConflictResolution, RemoteActivity, SyncConflictField};
+
 /// One upload attempt of one ride to one destination (BE-55, D-V4-7).
 ///
 /// `external_id` is the stable `statsbiker:<ride id>` the use case built from
@@ -283,6 +289,54 @@ pub trait UploadPort {
     /// answer to an [`UploadReport`]. Never retries and never sleeps: the
     /// caller owns the retry ladder (D-V4-10).
     fn upload(&self, request: &UploadRequest) -> Result<UploadReport, PortError>;
+}
+
+/// One read of the remote copy of a synced activity (BE-65, SYNC-05): the
+/// destination, the remote activity id the store recorded and the credential.
+///
+/// The credential travels with the call for the same reason as in
+/// [`UploadRequest`]: the adapter holds no credential and the key crosses only
+/// as a [`Secret`], which prints redacted in `Debug` (§2.3 item 12, D-V4-12).
+/// The card's shorthand `fetch_activity(destination, remote_id)` is realised
+/// as this request struct so the call can authenticate without the adapter
+/// keeping a key.
+pub struct ActivityRequest {
+    /// The destination the activity lives at.
+    pub destination: SyncDestination,
+    /// The remote activity id the store recorded for the ride (e.g. `i55751783`).
+    pub remote_id: String,
+    /// The credential, redacted by [`Secret`].
+    pub api_key: Secret,
+}
+
+impl fmt::Debug for ActivityRequest {
+    /// Prints the shape of the read, never its credential: `api_key` prints
+    /// redacted (`Secret(••••)`).
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ActivityRequest")
+            .field("destination", &self.destination)
+            .field("remote_id", &self.remote_id)
+            .field("api_key", &self.api_key)
+            .finish()
+    }
+}
+
+/// The remote activity read (BE-65, SYNC-05): the destination's documented
+/// single-activity read behind a port, so the remote check of a synced ride
+/// names no adapter and no HTTP type.
+///
+/// A sibling of [`UploadPort`] rather than a method on it: the upload path and
+/// the remote check are two different jobs of the same client, and a test
+/// double that scripts uploads does not have to answer reads.
+///
+/// The mapping is the adapter's: 200 → the [`RemoteActivity`] the destination
+/// reports (the fields the app set), 404 → `exists: false` (the remote copy is
+/// gone, `remoteMissing`), and any other answer or transport failure → `Err`
+/// (the read failed; nothing is written and the ride keeps its stored state).
+/// Synchronous like every port (ADR-0005); one call is one request.
+pub trait RemoteActivityPort {
+    /// Read the remote copy of one activity (the 200/404/error mapping above).
+    fn fetch_activity(&self, request: &ActivityRequest) -> Result<RemoteActivity, PortError>;
 }
 
 /// The facts of one failed attempt ([`SyncQueuePort::record_failure`],
@@ -369,6 +423,44 @@ pub struct RideSyncRecord {
     pub remote_missing: bool,
     /// When this row was last written, epoch milliseconds.
     pub updated_at_ms: i64,
+}
+
+/// The stored conflict record of one (ride, destination) (`ride_sync_conflicts`
+/// and its insert-only `ride_sync_conflict_fields`, migration 0023, BE-65,
+/// SYNC-05, D-V4-11): why the remote check flagged the ride, the differing
+/// fields `(field, local, remote)` as evidence and how (or whether) the athlete
+/// closed it.
+///
+/// `resolved_at_ms` and `resolution` are both `None` while the conflict is
+/// open; [`SyncQueuePort::resolve_conflict_row`] sets both once (BE-66) and
+/// never rewrites them. The field rows are insert-only evidence: a later
+/// detection never rewrites the recorded values (D-V4-11).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SyncConflictRecord {
+    /// The conflicted ride.
+    pub ride_id: RideId,
+    /// The destination the conflict belongs to.
+    pub destination: SyncDestination,
+    /// Why the ride is in conflict: `remoteEdited` or `remoteMissing`.
+    pub reason: SyncConflictReason,
+    /// The differing fields in the order they were recorded (`name`,
+    /// `startTime`, `duration`); empty for `remoteMissing`.
+    pub fields: Vec<SyncConflictField>,
+    /// When the remote check detected the conflict, epoch milliseconds.
+    pub detected_at_ms: i64,
+    /// When the athlete closed the conflict, epoch milliseconds; `None` while
+    /// it is open.
+    pub resolved_at_ms: Option<i64>,
+    /// How the athlete closed the conflict (`keepLocal`,
+    /// `keepRemoteMetadata` or `detach`); `None` while it is open.
+    pub resolution: Option<ConflictResolution>,
+}
+
+impl SyncConflictRecord {
+    /// Whether the conflict is still open (`resolved_at_ms` is `None`).
+    pub fn is_open(&self) -> bool {
+        self.resolved_at_ms.is_none()
+    }
 }
 
 /// Who caused an audit row (D-V4-9, SYNC-07): the automatic runner
@@ -557,17 +649,71 @@ pub trait SyncQueuePort {
         at_ms: i64,
     ) -> Result<(), PortError>;
 
-    /// Record a conflict: the per-ride state becomes `conflict` (with
-    /// `remote_missing` set for [`SyncConflictReason::RemoteMissing`]) at
-    /// `at_ms`, and any queue row for the (ride, destination) is dropped — a
-    /// conflicted ride is not attempted automatically.
+    /// Record a conflict with its differing fields (BE-65, SYNC-05, D-V4-11,
+    /// migration 0023): one transaction — drop any queue row, make the per-ride
+    /// state `conflict` at `at_ms` (with `remote_missing` set for
+    /// [`SyncConflictReason::RemoteMissing`] and cleared otherwise), and write
+    /// the conflict row of `ride_sync_conflicts` together with its `fields` in
+    /// the insert-only `ride_sync_conflict_fields`.
+    ///
+    /// A conflict row is written once per detection:
+    ///
+    /// - no row yet → the conflict row (`reason`, `detected_at_ms = at_ms`, no
+    ///   resolution), every field row in the given order and the state at
+    ///   `at_ms`;
+    /// - an open row (`resolved_at_ms` is `None`) → the call changes nothing
+    ///   (the first detection stands: its `detected_at_ms`, reason, fields and
+    ///   the state's `updated_at_ms` keep their values and no field row is
+    ///   duplicated);
+    /// - a resolved row → a fresh detection replaces it (`reason`,
+    ///   `detected_at_ms = at_ms`, resolution cleared), adds every field the
+    ///   ride has no row for (`INSERT OR IGNORE`: the field table is
+    ///   insert-only, so earlier field rows stay as recorded evidence) and
+    ///   sets the state `conflict` at `at_ms`.
     fn record_conflict(
         &mut self,
         ride_id: &RideId,
         destination: SyncDestination,
         reason: SyncConflictReason,
+        fields: &[SyncConflictField],
         at_ms: i64,
     ) -> Result<(), PortError>;
+
+    /// The stored conflict record of (ride, destination), open or resolved,
+    /// with its differing fields in the order they were recorded; `None` when
+    /// the remote check never flagged the ride.
+    fn conflict(
+        &self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+    ) -> Result<Option<SyncConflictRecord>, PortError>;
+
+    /// Close the open conflict of (ride, destination) with the athlete's
+    /// choice (BE-65's schema half of BE-66, SYNC-05): set `resolved_at_ms` and
+    /// `resolution` in one transaction. The conflict row and its field rows
+    /// stay as the record; the per-ride state row is not touched here. A
+    /// (ride, destination) with no conflict row, or one already resolved, is a
+    /// loud, permanent [`PortError::Store`] — a conflict is resolved once.
+    fn resolve_conflict_row(
+        &mut self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+        choice: ConflictResolution,
+        at_ms: i64,
+    ) -> Result<(), PortError>;
+
+    /// How many conflicts of `destination` are open: a ride in the `conflict`
+    /// state whose conflict record carries no resolution yet (`state =
+    /// 'conflict'` and `resolved_at_ms IS NULL`) — the `conflictCount` of the
+    /// sync status view (`SyncStatusDto`). A detected conflict is written to
+    /// both records at once; either closing the row (BE-66) or the ride
+    /// leaving the `conflict` state (a repair that re-uploads, BE-64) ends it.
+    fn conflict_count(&self, destination: SyncDestination) -> Result<u32, PortError>;
+
+    /// Every ride of `destination` whose stored state is `synced` and which
+    /// carries a remote id, ordered by ride id — the rides the remote check
+    /// looks at (BE-65, SYNC-05).
+    fn synced_rides(&self, destination: SyncDestination) -> Result<Vec<RideSyncRecord>, PortError>;
 
     /// One queue row, if the (ride, destination) is queued.
     fn queue_row(

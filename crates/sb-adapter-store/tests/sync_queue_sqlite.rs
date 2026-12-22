@@ -79,7 +79,7 @@ fn a_fresh_store_has_no_queue_state_or_audit_rows() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 22, "migration 22 is recorded in user_version");
+    assert_eq!(version, 23, "migration 23 is recorded in user_version");
 }
 
 #[test]
@@ -100,25 +100,29 @@ fn migration_21_applies_on_a_fresh_store_and_on_a_store_at_20() {
             .unwrap();
     }
     // Roll the file back to the state a store at 20 has: the three migration
-    // 21 tables and their triggers gone, user_version 20.
+    // 21 tables, the migration 22 table and the migration 23 tables and their
+    // triggers gone, user_version 20.
     let raw = Connection::open(&path).unwrap();
     raw.execute_batch(
         "DROP TABLE sync_queue;
          DROP TABLE ride_sync_state;
          DROP TABLE sync_audit_log;
          DROP TABLE sync_credentials;
+         DROP TABLE ride_sync_conflict_fields;
+         DROP TABLE ride_sync_conflicts;
          PRAGMA user_version = 20;",
     )
     .unwrap();
     drop(raw);
 
-    // Opening the store at 20 applies migration 21 and the port works.
+    // Opening the store at 20 applies migrations 21, 22 and 23 and the port
+    // works.
     let mut store = SqliteStore::open(&path).unwrap();
     let raw = Connection::open(&path).unwrap();
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 22);
+    assert_eq!(version, 23);
     let tables: Vec<String> = raw
         .prepare(
             "SELECT name FROM sqlite_master WHERE type = 'table' \
@@ -602,6 +606,7 @@ fn the_sync_state_starts_queued_and_a_conflict_keeps_the_remote_id() {
             &ride_a,
             DESTINATION,
             SyncConflictReason::RemoteEdited,
+            &[],
             1_300,
         )
         .unwrap();

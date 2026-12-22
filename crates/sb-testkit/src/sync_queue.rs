@@ -7,15 +7,16 @@
 //! [`InMemorySyncQueue`], so the double and the adapter cannot drift apart
 //! without failing a test. The double mirrors the SQLite adapter's semantics:
 //! one queue row per (ride, destination), the per-ride state row, the
-//! append-only audit log, the `redact_credentials` scrub on every stored
-//! error text and the same loud `PortError::Store` refusals.
+//! append-only audit log, the conflict record (`ride_sync_conflicts` and its
+//! insert-only field rows, BE-65), the `redact_credentials` scrub on every
+//! stored error text and the same loud `PortError::Store` refusals.
 
 use std::collections::HashMap;
 
-use sb_domain::{RideId, SyncConflictReason, SyncState};
+use sb_domain::{ConflictResolution, RideId, SyncConflictField, SyncConflictReason, SyncState};
 use sb_ports::{
-    PortError, RideSyncRecord, SyncActor, SyncAuditEntry, SyncAuditLog, SyncDestination,
-    SyncFailure, SyncJob, SyncQueuePort, redact_credentials,
+    PortError, RideSyncRecord, SyncActor, SyncAuditEntry, SyncAuditLog, SyncConflictRecord,
+    SyncDestination, SyncFailure, SyncJob, SyncQueuePort, redact_credentials,
 };
 
 /// In-memory `SyncQueuePort` double, with no I/O.
@@ -24,6 +25,18 @@ pub struct InMemorySyncQueue {
     queue: HashMap<(RideId, SyncDestination), SyncJob>,
     states: HashMap<(RideId, SyncDestination), RideSyncRecord>,
     audit: Vec<SyncAuditEntry>,
+    conflicts: HashMap<(RideId, SyncDestination), StoredConflict>,
+}
+
+/// The double's one conflict row: reason, detection, resolution and the
+/// insert-only field evidence in the order the fields were first recorded.
+#[derive(Debug, Clone)]
+struct StoredConflict {
+    reason: SyncConflictReason,
+    detected_at_ms: i64,
+    resolved_at_ms: Option<i64>,
+    resolution: Option<ConflictResolution>,
+    fields: Vec<SyncConflictField>,
 }
 
 impl InMemorySyncQueue {
@@ -291,9 +304,43 @@ impl SyncQueuePort for InMemorySyncQueue {
         ride_id: &RideId,
         destination: SyncDestination,
         reason: SyncConflictReason,
+        fields: &[SyncConflictField],
         at_ms: i64,
     ) -> Result<(), PortError> {
         let key = Self::key(ride_id, destination);
+        if self
+            .conflicts
+            .get(&key)
+            .is_some_and(|existing| existing.resolved_at_ms.is_none())
+        {
+            // An open conflict stands: the first detection's reason, instant
+            // and fields are kept and no field row is duplicated.
+            return Ok(());
+        }
+        // The field rows are insert-only evidence: a field already recorded
+        // keeps its first values and the new fields follow in order.
+        let stored_fields = match self.conflicts.get(&key) {
+            Some(existing) => {
+                let mut merged = existing.fields.clone();
+                for field in fields {
+                    if !merged.iter().any(|known| known.field == field.field) {
+                        merged.push(field.clone());
+                    }
+                }
+                merged
+            }
+            None => fields.to_vec(),
+        };
+        self.conflicts.insert(
+            key.clone(),
+            StoredConflict {
+                reason,
+                detected_at_ms: at_ms,
+                resolved_at_ms: None,
+                resolution: None,
+                fields: stored_fields,
+            },
+        );
         self.queue.remove(&key);
         let remote_missing = reason == SyncConflictReason::RemoteMissing;
         self.states
@@ -316,6 +363,73 @@ impl SyncQueuePort for InMemorySyncQueue {
                 updated_at_ms: at_ms,
             });
         Ok(())
+    }
+
+    fn conflict(
+        &self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+    ) -> Result<Option<SyncConflictRecord>, PortError> {
+        let key = Self::key(ride_id, destination);
+        Ok(self.conflicts.get(&key).map(|stored| SyncConflictRecord {
+            ride_id: ride_id.clone(),
+            destination,
+            reason: stored.reason,
+            fields: stored.fields.clone(),
+            detected_at_ms: stored.detected_at_ms,
+            resolved_at_ms: stored.resolved_at_ms,
+            resolution: stored.resolution,
+        }))
+    }
+
+    fn resolve_conflict_row(
+        &mut self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+        choice: ConflictResolution,
+        at_ms: i64,
+    ) -> Result<(), PortError> {
+        let key = Self::key(ride_id, destination);
+        let Some(stored) = self.conflicts.get_mut(&key) else {
+            return Err(no_open_conflict(ride_id, destination));
+        };
+        if stored.resolved_at_ms.is_some() {
+            return Err(no_open_conflict(ride_id, destination));
+        }
+        stored.resolved_at_ms = Some(at_ms);
+        stored.resolution = Some(choice);
+        Ok(())
+    }
+
+    fn conflict_count(&self, destination: SyncDestination) -> Result<u32, PortError> {
+        let count = self
+            .conflicts
+            .iter()
+            .filter(|((ride_id, conflict_destination), stored)| {
+                *conflict_destination == destination
+                    && stored.resolved_at_ms.is_none()
+                    && self
+                        .states
+                        .get(&Self::key(ride_id, destination))
+                        .is_some_and(|state| state.state == SyncState::Conflict)
+            })
+            .count();
+        Ok(u32::try_from(count).unwrap_or(u32::MAX))
+    }
+
+    fn synced_rides(&self, destination: SyncDestination) -> Result<Vec<RideSyncRecord>, PortError> {
+        let mut rides: Vec<RideSyncRecord> = self
+            .states
+            .values()
+            .filter(|record| {
+                record.destination == destination
+                    && record.state == SyncState::Synced
+                    && record.remote_id.is_some()
+            })
+            .cloned()
+            .collect();
+        rides.sort_by(|a, b| a.ride_id.as_str().cmp(b.ride_id.as_str()));
+        Ok(rides)
     }
 
     fn queue_row(
@@ -476,6 +590,14 @@ impl SyncQueuePort for InMemorySyncQueue {
 fn not_queued(ride_id: &RideId, destination: SyncDestination) -> PortError {
     PortError::Store(format!(
         "sync queue: ride {ride_id} has no queue row for {}",
+        destination.word()
+    ))
+}
+
+/// The loud refusal of a resolve that names no open conflict (BE-65, BE-66).
+fn no_open_conflict(ride_id: &RideId, destination: SyncDestination) -> PortError {
+    PortError::Store(format!(
+        "sync conflicts: ride {ride_id} has no open conflict for {}",
         destination.word()
     ))
 }
@@ -757,11 +879,17 @@ pub fn sync_queue_port_contract(mut fresh: impl FnMut() -> Box<dyn SyncQueuePort
     }
 
     // 7. `record_conflict` marks the state `conflict` (with `remote_missing`
-    // for a missing remote) and drops the queue row.
+    // for a missing remote), drops the queue row and records the conflict row
+    // with its differing fields (BE-65, migration 0023).
     {
         let mut port = fresh();
         let edited = ride("ride-edited");
         let missing = ride("ride-missing");
+        let name_field = SyncConflictField {
+            field: "name".to_string(),
+            local_value: "Sweet Spot 60".to_string(),
+            remote_value: "Sweet Spot".to_string(),
+        };
         port.enqueue(&edited, destination, 1_000, "h1").unwrap();
         port.record_uploaded(&edited, destination, "i-1", 1_100)
             .unwrap();
@@ -769,6 +897,7 @@ pub fn sync_queue_port_contract(mut fresh: impl FnMut() -> Box<dyn SyncQueuePort
             &edited,
             destination,
             SyncConflictReason::RemoteEdited,
+            std::slice::from_ref(&name_field),
             1_200,
         )
         .unwrap();
@@ -777,6 +906,16 @@ pub fn sync_queue_port_contract(mut fresh: impl FnMut() -> Box<dyn SyncQueuePort
         assert!(!state.remote_missing);
         assert_eq!(state.remote_id.as_deref(), Some("i-1"));
         assert_eq!(state.updated_at_ms, 1_200);
+        let recorded = port
+            .conflict(&edited, destination)
+            .unwrap()
+            .expect("the conflict record is written");
+        assert_eq!(recorded.reason, SyncConflictReason::RemoteEdited);
+        assert_eq!(recorded.fields, vec![name_field.clone()]);
+        assert_eq!(recorded.detected_at_ms, 1_200);
+        assert_eq!(recorded.resolved_at_ms, None);
+        assert_eq!(recorded.resolution, None);
+        assert!(recorded.is_open());
 
         // A repair re-upload replaces the conflict with the new remote id
         // (BE-64: a repaired ride after `remoteMissing` records a new id).
@@ -793,6 +932,7 @@ pub fn sync_queue_port_contract(mut fresh: impl FnMut() -> Box<dyn SyncQueuePort
             &missing,
             destination,
             SyncConflictReason::RemoteMissing,
+            &[],
             1_300,
         )
         .unwrap();
@@ -806,9 +946,20 @@ pub fn sync_queue_port_contract(mut fresh: impl FnMut() -> Box<dyn SyncQueuePort
         assert!(state.remote_missing, "remoteMissing sets the flag");
         assert_eq!(port.pending_count(destination).unwrap(), 0);
         assert!(port.due(destination, 99_999).unwrap().is_empty());
+        let missing_record = port
+            .conflict(&missing, destination)
+            .unwrap()
+            .expect("the remoteMissing conflict record is written");
+        assert_eq!(missing_record.reason, SyncConflictReason::RemoteMissing);
+        assert!(
+            missing_record.fields.is_empty(),
+            "a missing remote carries no differing fields"
+        );
 
         // Re-queueing a conflicted ride (the repair path) is allowed: the
-        // queue row comes back and the state returns to `queued`.
+        // queue row comes back and the state returns to `queued`, so the ride
+        // is no longer counted as a conflict — its recorded row stays as the
+        // evidence of the last detection until the repair re-uploads.
         port.enqueue(&missing, destination, 1_500, "h3").unwrap();
         let queued = port.queue_row(&missing, destination).unwrap().unwrap();
         assert_eq!(queued.state, SyncState::Queued);
@@ -818,10 +969,16 @@ pub fn sync_queue_port_contract(mut fresh: impl FnMut() -> Box<dyn SyncQueuePort
         assert_eq!(state.state, SyncState::Queued);
         assert_eq!(state.updated_at_ms, 1_500);
         assert_eq!(port.pending_count(destination).unwrap(), 1);
+        assert_eq!(
+            port.conflict_count(destination).unwrap(),
+            0,
+            "a repaired and a re-queued ride have both left the conflict state"
+        );
     }
 
     // 7b. `record_uploaded` and `record_conflict` also work for a ride with no
-    // queue row and no earlier state row: the state row is created.
+    // queue row and no earlier state row: the state row and the conflict row
+    // are created.
     {
         let mut port = fresh();
         let direct = ride("ride-direct");
@@ -839,6 +996,7 @@ pub fn sync_queue_port_contract(mut fresh: impl FnMut() -> Box<dyn SyncQueuePort
             &missing,
             destination,
             SyncConflictReason::RemoteMissing,
+            &[],
             2_100,
         )
         .unwrap();
@@ -846,6 +1004,13 @@ pub fn sync_queue_port_contract(mut fresh: impl FnMut() -> Box<dyn SyncQueuePort
         assert_eq!(state.state, SyncState::Conflict);
         assert!(state.remote_missing);
         assert_eq!(state.updated_at_ms, 2_100);
+        assert_eq!(
+            port.conflict(&missing, destination)
+                .unwrap()
+                .expect("the conflict row is created with the state row")
+                .detected_at_ms,
+            2_100
+        );
     }
 
     // 8. The audit log is append-only, reads in append order, filters by
@@ -1258,6 +1423,7 @@ pub fn sync_queue_port_contract(mut fresh: impl FnMut() -> Box<dyn SyncQueuePort
             &repair_ride,
             destination,
             SyncConflictReason::RemoteMissing,
+            &[],
             4_000,
         )
         .unwrap();
@@ -1303,6 +1469,175 @@ pub fn sync_queue_port_contract(mut fresh: impl FnMut() -> Box<dyn SyncQueuePort
         assert_eq!(state.uploaded_at_epoch_ms, None);
         assert_eq!(state.updated_at_ms, 6_000);
         assert_eq!(port.pending_count(destination).unwrap(), 1);
+    }
+
+    // 14. The conflict record (BE-65, SYNC-05, migration 0023): one row per
+    //     (ride, destination) with its differing fields in the recorded order;
+    //     a second detection while the conflict is open does not duplicate the
+    //     fields or move the detection instant; `resolve_conflict_row` closes
+    //     it once and a second resolve is a loud refusal; `conflict_count`
+    //     counts the open ones; a fresh detection after a resolution replaces
+    //     the row while the field evidence stays insert-only; `synced_rides`
+    //     lists only the synced rides carrying a remote id.
+    {
+        let mut port = fresh();
+        let first = ride("ride-conflict-1");
+        let second = ride("ride-conflict-2");
+        let queued = ride("ride-conflict-queued");
+
+        let name = SyncConflictField {
+            field: "name".to_string(),
+            local_value: "Sweet Spot 60".to_string(),
+            remote_value: "Sweet Spot".to_string(),
+        };
+        let start = SyncConflictField {
+            field: "startTime".to_string(),
+            local_value: "2026-12-22T15:30:05Z".to_string(),
+            remote_value: "2026-12-22T15:31:35Z".to_string(),
+        };
+        let duration = SyncConflictField {
+            field: "duration".to_string(),
+            local_value: "00:42:10".to_string(),
+            remote_value: "00:45:00".to_string(),
+        };
+
+        assert_eq!(port.conflict(&first, destination).unwrap(), None);
+        assert_eq!(port.conflict_count(destination).unwrap(), 0);
+        assert!(port.synced_rides(destination).unwrap().is_empty());
+
+        port.record_uploaded(&second, destination, "i-2", 900)
+            .unwrap();
+        port.record_uploaded(&first, destination, "i-1", 1_000)
+            .unwrap();
+        port.enqueue(&queued, destination, 1_100, "h-q").unwrap();
+        let synced = port.synced_rides(destination).unwrap();
+        assert_eq!(
+            synced
+                .iter()
+                .map(|record| record.ride_id.clone())
+                .collect::<Vec<_>>(),
+            vec![first.clone(), second.clone()],
+            "only synced rides with a remote id, ordered by ride id"
+        );
+        assert_eq!(synced[0].remote_id.as_deref(), Some("i-1"));
+
+        // The first detection writes the row and the fields in order.
+        port.record_conflict(
+            &first,
+            destination,
+            SyncConflictReason::RemoteEdited,
+            &[name.clone(), start.clone()],
+            5_000,
+        )
+        .unwrap();
+        let open = port
+            .conflict(&first, destination)
+            .unwrap()
+            .expect("the conflict record is written");
+        assert_eq!(open.fields, vec![name.clone(), start.clone()]);
+        assert_eq!(open.detected_at_ms, 5_000);
+        assert_eq!(open.resolved_at_ms, None);
+        assert_eq!(open.resolution, None);
+        assert!(open.is_open());
+        assert_eq!(port.conflict_count(destination).unwrap(), 1);
+        assert_eq!(
+            port.synced_rides(destination).unwrap().len(),
+            1,
+            "a conflicted ride is no longer listed as synced"
+        );
+
+        // A second detection while the conflict is open changes nothing: no
+        // duplicate field rows, the first instant, reason and fields stand.
+        port.record_conflict(
+            &first,
+            destination,
+            SyncConflictReason::RemoteEdited,
+            &[name.clone(), name.clone()],
+            6_000,
+        )
+        .unwrap();
+        let again = port.conflict(&first, destination).unwrap().unwrap();
+        assert_eq!(again, open, "the open conflict stands");
+        assert_eq!(
+            port.ride_state(&first, destination)
+                .unwrap()
+                .unwrap()
+                .updated_at_ms,
+            5_000,
+            "the first detection instant stays on the state row too"
+        );
+
+        // Resolve once with a choice; a second resolve is a loud refusal.
+        port.resolve_conflict_row(&first, destination, ConflictResolution::KeepLocal, 7_000)
+            .unwrap();
+        let closed = port.conflict(&first, destination).unwrap().unwrap();
+        assert_eq!(closed.resolved_at_ms, Some(7_000));
+        assert_eq!(closed.resolution, Some(ConflictResolution::KeepLocal));
+        assert!(!closed.is_open());
+        assert_eq!(
+            closed.fields,
+            vec![name.clone(), start.clone()],
+            "the evidence stays after the decision"
+        );
+        assert_eq!(port.conflict_count(destination).unwrap(), 0);
+        let refused = port
+            .resolve_conflict_row(&first, destination, ConflictResolution::Detach, 7_500)
+            .expect_err("a closed conflict is resolved once");
+        assert!(matches!(refused, PortError::Store(_)), "got {refused:?}");
+        assert!(refused.is_permanent());
+        assert_eq!(
+            port.conflict(&first, destination).unwrap().unwrap(),
+            closed,
+            "the refused second resolve changes nothing"
+        );
+        let unknown = port
+            .resolve_conflict_row(
+                &ride("ride-never-conflicted"),
+                destination,
+                ConflictResolution::KeepLocal,
+                7_600,
+            )
+            .expect_err("no conflict row, nothing to resolve");
+        assert!(matches!(unknown, PortError::Store(_)), "got {unknown:?}");
+        assert!(unknown.is_permanent());
+
+        // A fresh detection after the resolution replaces the row: the new
+        // reason and detection instant, resolution cleared. The field table is
+        // insert-only evidence — the recorded fields keep their first values
+        // and a new field is appended after them.
+        port.record_conflict(
+            &first,
+            destination,
+            SyncConflictReason::RemoteMissing,
+            &[
+                SyncConflictField {
+                    field: "name".to_string(),
+                    local_value: "changed".to_string(),
+                    remote_value: "changed".to_string(),
+                },
+                duration.clone(),
+            ],
+            8_000,
+        )
+        .unwrap();
+        let reopened = port.conflict(&first, destination).unwrap().unwrap();
+        assert_eq!(reopened.reason, SyncConflictReason::RemoteMissing);
+        assert_eq!(reopened.detected_at_ms, 8_000);
+        assert_eq!(reopened.resolved_at_ms, None);
+        assert_eq!(reopened.resolution, None);
+        assert_eq!(
+            reopened.fields,
+            vec![name.clone(), start.clone(), duration.clone()],
+            "insert-only evidence: the first values stay, a new field follows"
+        );
+        assert_eq!(port.conflict_count(destination).unwrap(), 1);
+        assert!(
+            port.ride_state(&first, destination)
+                .unwrap()
+                .unwrap()
+                .remote_missing,
+            "the new remoteMissing reason sets the state flag again"
+        );
     }
 }
 

@@ -21,11 +21,22 @@
 //! own five-word word for a destination state ([`ride_sync_word`]). No I/O, no
 //! clock: the use case passes the instant in.
 //!
+//! The **remote check** (BE-65, SYNC-05) is pure here as well: the fields the
+//! app wrote to the destination ([`WrittenActivity`]) against the remote copy
+//! the destination reports ([`RemoteActivity`]) yield
+//! [`RemoteCheck::Unchanged`], [`RemoteCheck::Edited`] with the differing
+//! fields `(field, local, remote)` or [`RemoteCheck::Missing`] when the remote
+//! activity is gone — never an overwrite of the local record. The interval of
+//! the check ([`REMOTE_CHECK_INTERVAL_MS`], [`remote_check_due`]) is the core's
+//! too, and the values the sheet prints are formatted here
+//! ([`format_utc_stamp`], [`format_duration_hms`]).
+//!
 //! The rules are pure: no I/O, no clock, no host name. Two clients uploading the
 //! same stored ride name it the same way.
 
 use std::time::Duration;
 
+use crate::date::civil_from_days;
 use crate::ride::RideId;
 
 /// The namespace every uploaded ride's external id starts with. The colon is
@@ -330,10 +341,231 @@ pub const AUDIT_EVENT_SAME_CONTENT_HASH: &str = "sameContentHash";
 /// (`attempts = 0`, no wait) — before the re-upload attempt. The row's actor
 /// is `manual`; the attempt itself then appends its own `upload` row.
 pub const AUDIT_EVENT_REPAIR: &str = "repair";
+/// The audit-log event word of a conflict the remote check detected (BE-65,
+/// SYNC-05): the ride's remote copy differs (`remoteEdited`) or is gone
+/// (`remoteMissing`). The outcome word of the row is the conflict reason
+/// ([`SyncConflictReason::word`]) and its actor is `automatic`.
+pub const AUDIT_EVENT_CONFLICT: &str = "conflict";
 /// The audit-log outcome word of a suppressed duplicate (BE-63, SYNC-04):
 /// the card's `suppressed · sameContentHash` row — no request was made and the
 /// destination gained no new activity.
 pub const AUDIT_OUTCOME_SUPPRESSED: &str = "suppressed";
+
+/// How the athlete closes a conflict (RC-11 `ResolveConflictDto.choice`,
+/// SYNC-05, BE-66): `keepLocal` (the local copy stays authoritative, the ride
+/// returns to `synced` with its remote id), `keepRemoteMetadata` (the remote
+/// metadata is recorded on the sync state, the ride record is never rewritten)
+/// or `detach` (the link to the remote copy is dropped).
+///
+/// The stored words of `ride_sync_conflicts.resolution` (migration 0023) and
+/// the contract's lower-case literals; the vocabulary is stated here beside
+/// the conflict reason (BE-65) so the store, the use case and the sheet carry
+/// one definition.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ConflictResolution {
+    /// Local stays authoritative; the conflict is closed, the ride `synced`.
+    KeepLocal,
+    /// The remote's differing metadata is kept beside the state; the ride
+    /// record is untouched (ADR-0004).
+    KeepRemoteMetadata,
+    /// The link to the remote copy is dropped.
+    Detach,
+}
+
+impl ConflictResolution {
+    /// Every choice of the sheet, in the order the contract lists them.
+    pub const ALL: [ConflictResolution; 3] = [
+        ConflictResolution::KeepLocal,
+        ConflictResolution::KeepRemoteMetadata,
+        ConflictResolution::Detach,
+    ];
+
+    /// The stored/wire word: `keepLocal`, `keepRemoteMetadata` or `detach`.
+    pub const fn word(self) -> &'static str {
+        match self {
+            ConflictResolution::KeepLocal => "keepLocal",
+            ConflictResolution::KeepRemoteMetadata => "keepRemoteMetadata",
+            ConflictResolution::Detach => "detach",
+        }
+    }
+
+    /// Parse the stored/wire word back; any other value is `None`.
+    pub fn parse(word: &str) -> Option<Self> {
+        match word {
+            "keepLocal" => Some(ConflictResolution::KeepLocal),
+            "keepRemoteMetadata" => Some(ConflictResolution::KeepRemoteMetadata),
+            "detach" => Some(ConflictResolution::Detach),
+            _ => None,
+        }
+    }
+}
+
+/// The contract field word of the activity name in a conflict record (BE-65,
+/// RC-11 `ConflictFieldDto.field`, e.g. `name`).
+pub const CONFLICT_FIELD_NAME: &str = "name";
+/// The contract field word of the ride's start instant (BE-65).
+pub const CONFLICT_FIELD_START: &str = "startTime";
+/// The contract field word of the ride's duration (BE-65).
+pub const CONFLICT_FIELD_DURATION: &str = "duration";
+
+/// One differing field of a conflict (BE-65, SYNC-05, RC-11
+/// `ConflictFieldDto`): the field's contract word and the local and remote
+/// values as the sheet prints them — the remote value is evidence, never an
+/// overwrite of the local record (ADR-0004).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SyncConflictField {
+    /// The field's contract word: `name`, `startTime` or `duration`.
+    pub field: String,
+    /// The local value as the sheet prints it.
+    pub local_value: String,
+    /// The remote value as the sheet prints it.
+    pub remote_value: String,
+}
+
+/// The facts the app wrote to the destination for one ride (BE-65, SYNC-05,
+/// D-V4-7): the activity name the upload sent, the ride's own start instant
+/// and its duration as the summary reads them. Derived from the stored record
+/// alone; the remote check compares the remote copy against exactly these.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WrittenActivity {
+    /// The activity name the upload sent (the workout's name, `Free ride` or
+    /// the ride id).
+    pub name: String,
+    /// The ride's own start instant, epoch milliseconds.
+    pub start_epoch_ms: i64,
+    /// The ride's duration, milliseconds (the export model's `duration_ms`).
+    pub duration_ms: i64,
+}
+
+/// The remote copy of one synced activity as the destination reports it
+/// (BE-65, SYNC-05, `RemoteActivityPort::fetch_activity`).
+///
+/// `exists: false` is the destination's 404 — the ride was deleted remotely —
+/// and carries no fields. When the activity exists, every `Some` field is a
+/// fact the destination reports; a `None` field was absent from the answer
+/// and is never compared.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteActivity {
+    /// Whether the remote activity still exists (`false` = 404).
+    pub exists: bool,
+    /// The remote activity's name.
+    pub name: Option<String>,
+    /// The remote activity's start instant, epoch milliseconds.
+    pub start_epoch_ms: Option<i64>,
+    /// The remote activity's duration, milliseconds.
+    pub duration_ms: Option<i64>,
+}
+
+/// What comparing the local copy with the remote copy found (BE-65, SYNC-05).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RemoteCheck {
+    /// The remote copy matches what the app wrote: no conflict, nothing to
+    /// record.
+    Unchanged,
+    /// The remote copy exists and differs: the differing fields, in the
+    /// fixed order `name`, `startTime`, `duration`.
+    Edited(Vec<SyncConflictField>),
+    /// The remote activity is gone (404): `remoteMissing`.
+    Missing,
+}
+
+/// Compare the facts the app wrote with the remote copy the destination
+/// reports (BE-65, SYNC-05, D-V4-9): the pure rule behind the conflict record.
+///
+/// - `exists: false` → [`RemoteCheck::Missing`] (`remoteMissing`).
+/// - `name`: a reported name that differs from what the app wrote is a field.
+/// - `start`: compared at the whole second — the destination keeps second
+///   resolution (the uploaded FIT timestamps and the API fields), so a
+///   sub-second difference is not an edit.
+/// - `duration`: compared at the whole second as well.
+/// - A field the destination left out (`None`) is never compared, and an
+///   identical copy is [`RemoteCheck::Unchanged`].
+///
+/// No write, no clock: the caller records the answer.
+pub fn compare_remote_activity(written: &WrittenActivity, remote: &RemoteActivity) -> RemoteCheck {
+    if !remote.exists {
+        return RemoteCheck::Missing;
+    }
+    let mut fields = Vec::new();
+    if let Some(name) = &remote.name
+        && name != &written.name
+    {
+        fields.push(SyncConflictField {
+            field: CONFLICT_FIELD_NAME.to_string(),
+            local_value: written.name.clone(),
+            remote_value: name.clone(),
+        });
+    }
+    if let Some(start) = remote.start_epoch_ms {
+        let local_s = written.start_epoch_ms.div_euclid(1_000);
+        let remote_s = start.div_euclid(1_000);
+        if local_s != remote_s {
+            fields.push(SyncConflictField {
+                field: CONFLICT_FIELD_START.to_string(),
+                local_value: format_utc_stamp(local_s * 1_000),
+                remote_value: format_utc_stamp(remote_s * 1_000),
+            });
+        }
+    }
+    if let Some(duration) = remote.duration_ms {
+        let local_s = written.duration_ms.div_euclid(1_000).max(0);
+        let remote_s = duration.div_euclid(1_000).max(0);
+        if local_s != remote_s {
+            fields.push(SyncConflictField {
+                field: CONFLICT_FIELD_DURATION.to_string(),
+                local_value: format_duration_hms(local_s * 1_000),
+                remote_value: format_duration_hms(remote_s * 1_000),
+            });
+        }
+    }
+    if fields.is_empty() {
+        RemoteCheck::Unchanged
+    } else {
+        RemoteCheck::Edited(fields)
+    }
+}
+
+/// The core's remote-check cadence (BE-65, SYNC-05): a synced ride's remote
+/// copy is checked at most once an hour — after a sync run when the interval
+/// has passed, and on a manual `sync_now`. One definition, like the retry
+/// ladder.
+pub const REMOTE_CHECK_INTERVAL_MS: i64 = 3_600_000;
+
+/// Whether a remote-check pass is due at `now_ms`, given the instant of the
+/// last pass (`None` = no pass yet, so the first run checks). A clock that
+/// moved backwards (the last pass lies in the future) answers `false` — a
+/// pass never runs in a loop on a reset clock.
+pub fn remote_check_due(last_checked_at_ms: Option<i64>, now_ms: i64) -> bool {
+    match last_checked_at_ms {
+        None => true,
+        Some(last) => now_ms.saturating_sub(last) >= REMOTE_CHECK_INTERVAL_MS,
+    }
+}
+
+/// An epoch-millisecond instant as the UTC stamp the conflict sheet prints:
+/// `2026-12-22T15:30:05Z` (second resolution, the destination's). An instant
+/// before the epoch saturates at `1970-01-01T00:00:00Z`.
+pub fn format_utc_stamp(epoch_ms: i64) -> String {
+    let ms = epoch_ms.max(0);
+    let days = ms / 86_400_000;
+    let of_day = ms % 86_400_000;
+    let (year, month, day) = civil_from_days(days);
+    let hour = of_day / 3_600_000;
+    let minute = (of_day % 3_600_000) / 60_000;
+    let second = (of_day % 60_000) / 1_000;
+    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
+}
+
+/// A duration in milliseconds as the `HH:MM:SS` the conflict sheet prints
+/// (second resolution; hours are not capped at 24, a negative value
+/// saturates at `00:00:00`).
+pub fn format_duration_hms(duration_ms: i64) -> String {
+    let seconds = duration_ms.max(0) / 1_000;
+    let hours = seconds / 3_600;
+    let minutes = (seconds % 3_600) / 60;
+    let secs = seconds % 60;
+    format!("{hours:02}:{minutes:02}:{secs:02}")
+}
 
 /// SYNC-06, D-V4-10: the sync retry ladder — 1 m, 5 m, 30 m, 2 h, 6 h, then
 /// hold at 6 h. `attempt` is 1-based: attempt 1 waits 1 m.
@@ -727,6 +959,165 @@ mod tests {
             RideSyncWord::parse("notConfigured"),
             None,
             "the destination word is not a ride word"
+        );
+    }
+
+    #[test]
+    fn conflict_resolution_words_and_field_words_are_the_contract_literals() {
+        let words: Vec<&str> = ConflictResolution::ALL
+            .iter()
+            .map(|choice| choice.word())
+            .collect();
+        assert_eq!(words, ["keepLocal", "keepRemoteMetadata", "detach"]);
+        for choice in ConflictResolution::ALL {
+            assert_eq!(ConflictResolution::parse(choice.word()), Some(choice));
+        }
+        assert_eq!(ConflictResolution::parse("KeepLocal"), None);
+        assert_eq!(ConflictResolution::parse("keep"), None);
+        assert_eq!(CONFLICT_FIELD_NAME, "name");
+        assert_eq!(CONFLICT_FIELD_START, "startTime");
+        assert_eq!(CONFLICT_FIELD_DURATION, "duration");
+        assert_eq!(AUDIT_EVENT_CONFLICT, "conflict");
+        assert_ne!(AUDIT_EVENT_CONFLICT, AUDIT_EVENT_UPLOAD);
+    }
+
+    fn written() -> WrittenActivity {
+        WrittenActivity {
+            name: "Sweet Spot 60".to_string(),
+            start_epoch_ms: 1_797_953_405_000,
+            duration_ms: 2_530_000,
+        }
+    }
+
+    #[test]
+    fn an_identical_remote_copy_is_unchanged_at_second_resolution() {
+        let same = RemoteActivity {
+            exists: true,
+            name: Some("Sweet Spot 60".to_string()),
+            start_epoch_ms: Some(1_797_953_405_000),
+            duration_ms: Some(2_530_000),
+        };
+        assert_eq!(
+            compare_remote_activity(&written(), &same),
+            RemoteCheck::Unchanged
+        );
+        // The destination keeps whole seconds: a sub-second difference is
+        // not an edit, and a field the answer left out is never compared.
+        let coarser = RemoteActivity {
+            exists: true,
+            name: None,
+            start_epoch_ms: Some(1_797_953_405_900),
+            duration_ms: Some(2_530_400),
+        };
+        assert_eq!(
+            compare_remote_activity(&written(), &coarser),
+            RemoteCheck::Unchanged
+        );
+        let all_absent = RemoteActivity {
+            exists: true,
+            name: None,
+            start_epoch_ms: None,
+            duration_ms: None,
+        };
+        assert_eq!(
+            compare_remote_activity(&written(), &all_absent),
+            RemoteCheck::Unchanged
+        );
+    }
+
+    #[test]
+    fn a_gone_remote_is_missing_and_never_edited() {
+        let gone = RemoteActivity {
+            exists: false,
+            name: None,
+            start_epoch_ms: None,
+            duration_ms: None,
+        };
+        assert_eq!(
+            compare_remote_activity(&written(), &gone),
+            RemoteCheck::Missing
+        );
+    }
+
+    #[test]
+    fn every_differing_field_is_listed_as_name_start_and_duration_in_order() {
+        let edited = RemoteActivity {
+            exists: true,
+            name: Some("Sweet Spot".to_string()),
+            start_epoch_ms: Some(1_797_953_405_000 + 90_000),
+            duration_ms: Some(2_700_000),
+        };
+        assert_eq!(
+            compare_remote_activity(&written(), &edited),
+            RemoteCheck::Edited(vec![
+                SyncConflictField {
+                    field: "name".to_string(),
+                    local_value: "Sweet Spot 60".to_string(),
+                    remote_value: "Sweet Spot".to_string(),
+                },
+                SyncConflictField {
+                    field: "startTime".to_string(),
+                    local_value: "2026-12-22T15:30:05Z".to_string(),
+                    remote_value: "2026-12-22T15:31:35Z".to_string(),
+                },
+                SyncConflictField {
+                    field: "duration".to_string(),
+                    local_value: "00:42:10".to_string(),
+                    remote_value: "00:45:00".to_string(),
+                },
+            ])
+        );
+
+        // Only the duration differs: one field, the other two identical.
+        let shorter = RemoteActivity {
+            exists: true,
+            name: Some("Sweet Spot 60".to_string()),
+            start_epoch_ms: Some(1_797_953_405_000),
+            duration_ms: Some(2_520_000),
+        };
+        assert_eq!(
+            compare_remote_activity(&written(), &shorter),
+            RemoteCheck::Edited(vec![SyncConflictField {
+                field: "duration".to_string(),
+                local_value: "00:42:10".to_string(),
+                remote_value: "00:42:00".to_string(),
+            }])
+        );
+    }
+
+    #[test]
+    fn the_stamp_and_duration_formatters_are_core_arithmetic() {
+        assert_eq!(format_utc_stamp(1_797_953_405_000), "2026-12-22T15:30:05Z");
+        assert_eq!(format_utc_stamp(0), "1970-01-01T00:00:00Z");
+        assert_eq!(
+            format_utc_stamp(-5_000),
+            "1970-01-01T00:00:00Z",
+            "an instant before the epoch saturates"
+        );
+        assert_eq!(format_utc_stamp(1_797_953_405_999), "2026-12-22T15:30:05Z");
+        assert_eq!(format_duration_hms(2_530_000), "00:42:10");
+        assert_eq!(format_duration_hms(0), "00:00:00");
+        assert_eq!(format_duration_hms(-1), "00:00:00");
+        assert_eq!(format_duration_hms(3_665_000), "01:01:05");
+        assert_eq!(format_duration_hms(90_000_000), "25:00:00");
+    }
+
+    #[test]
+    fn the_remote_check_cadence_is_one_hour_and_a_first_pass_is_due() {
+        assert_eq!(REMOTE_CHECK_INTERVAL_MS, 3_600_000);
+        assert!(remote_check_due(None, 5_000));
+        assert!(!remote_check_due(Some(5_000), 5_000));
+        assert!(!remote_check_due(
+            Some(5_000),
+            5_000 + REMOTE_CHECK_INTERVAL_MS - 1
+        ));
+        assert!(remote_check_due(
+            Some(5_000),
+            5_000 + REMOTE_CHECK_INTERVAL_MS
+        ));
+        assert!(
+            !remote_check_due(Some(9_000), 5_000),
+            "a clock moved backwards"
         );
     }
 }

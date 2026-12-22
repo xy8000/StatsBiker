@@ -76,16 +76,21 @@ pub struct SyncStatusView {
 
 /// The destination-level state word from the stored facts (D-V4-9).
 ///
-/// Precedence: an in-flight attempt (`uploading`), a refused credential
+/// Precedence: an open conflict (`conflict` — BE-65's conflict rows take the
+/// first place), an in-flight attempt (`uploading`), a refused credential
 /// (`failed` — the destination is paused until the key is replaced), waiting
 /// rows (`queued`), failed rows (`failed`), anything synced or a saved
 /// credential with an empty queue (`synced`), else `notConfigured` (never
-/// configured). Conflict rows (BE-65) will take the first place.
+/// configured).
 fn destination_state_word(
     rows: &[SyncJob],
     last_synced_at_epoch_ms: Option<i64>,
     credential: SyncCredentialState,
+    conflict_count: u32,
 ) -> &'static str {
+    if conflict_count > 0 {
+        return "conflict";
+    }
     if rows.iter().any(|row| row.state == SyncState::Uploading) {
         return "uploading";
     }
@@ -129,9 +134,17 @@ pub fn sync_status(
         .map(|entry| entry.at_ms);
     let next_attempt_at_epoch_ms = jobs.iter().filter_map(|job| job.next_attempt_at_ms).min();
     let queued_count = u32::try_from(jobs.len()).unwrap_or(u32::MAX);
-    // BE-65 adds the conflict rows; until then no ride can be in conflict.
-    let conflict_count = 0u32;
-    let state = destination_state_word(&jobs, last_synced_at_epoch_ms, credential.state);
+    // BE-65: the open conflicts of the destination — a ride in the `conflict`
+    // state whose conflict record is unresolved (`ride_sync_state` joined to
+    // `ride_sync_conflicts`). A repair that re-uploads ends the conflict
+    // without touching the evidence record (BE-64).
+    let conflict_count = queue.conflict_count(DESTINATION)?;
+    let state = destination_state_word(
+        &jobs,
+        last_synced_at_epoch_ms,
+        credential.state,
+        conflict_count,
+    );
 
     let mut rows = Vec::with_capacity(jobs.len());
     for job in &jobs {
@@ -255,16 +268,22 @@ mod tests {
     #[test]
     fn the_destination_word_follows_the_stored_facts() {
         use SyncCredentialState::{None as CredNone, Rejected, Saved};
-        assert_eq!(destination_state_word(&[], None, CredNone), "notConfigured");
-        assert_eq!(destination_state_word(&[], None, Saved), "synced");
         assert_eq!(
-            destination_state_word(&[], None, Rejected),
+            destination_state_word(&[], None, CredNone, 0),
+            "notConfigured"
+        );
+        assert_eq!(destination_state_word(&[], None, Saved, 0), "synced");
+        assert_eq!(
+            destination_state_word(&[], None, Rejected, 0),
             "failed",
             "a refused key pauses the destination"
         );
-        assert_eq!(destination_state_word(&[], Some(5_000), CredNone), "synced");
         assert_eq!(
-            destination_state_word(&[job("r1", SyncState::Queued, None)], None, Saved),
+            destination_state_word(&[], Some(5_000), CredNone, 0),
+            "synced"
+        );
+        assert_eq!(
+            destination_state_word(&[job("r1", SyncState::Queued, None)], None, Saved, 0),
             "queued"
         );
         assert_eq!(
@@ -274,18 +293,33 @@ mod tests {
                     job("r2", SyncState::Uploading, None),
                 ],
                 None,
-                Saved
+                Saved,
+                0
             ),
             "uploading"
         );
         assert_eq!(
-            destination_state_word(&[job("r1", SyncState::Failed, Some(2_000))], None, Saved),
+            destination_state_word(&[job("r1", SyncState::Failed, Some(2_000))], None, Saved, 0),
             "failed"
         );
         assert_eq!(
-            destination_state_word(&[job("r1", SyncState::Queued, None)], None, Rejected),
+            destination_state_word(&[job("r1", SyncState::Queued, None)], None, Rejected, 0),
             "failed",
             "the rejected credential outranks waiting rows"
+        );
+        // BE-65: an open conflict takes the first place (D-V4-9).
+        assert_eq!(
+            destination_state_word(
+                &[
+                    job("r1", SyncState::Queued, None),
+                    job("r2", SyncState::Uploading, None),
+                ],
+                Some(5_000),
+                Rejected,
+                1
+            ),
+            "conflict",
+            "an open conflict outranks an attempt, a pause and a sync"
         );
     }
 }

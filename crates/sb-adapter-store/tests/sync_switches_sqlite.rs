@@ -268,28 +268,30 @@ fn migration_20_applies_on_a_fresh_store_and_on_a_store_at_19() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 22, "migration 22 is recorded in user_version");
+    assert_eq!(version, 23, "migration 23 is recorded in user_version");
     // Roll back to a store at 19: the migration-20 table and the tables of
-    // the later migration 21 (BE-58) are gone.
+    // the later migrations 21 (BE-58), 22 (BE-61) and 23 (BE-65) are gone.
     raw.execute_batch(
         "DROP TABLE sync_switches;
          DROP TABLE sync_queue;
          DROP TABLE ride_sync_state;
          DROP TABLE sync_audit_log;
-         DROP TABLE sync_credentials;",
+         DROP TABLE sync_credentials;
+         DROP TABLE ride_sync_conflict_fields;
+         DROP TABLE ride_sync_conflicts;",
     )
     .unwrap();
     raw.pragma_update(None, "user_version", 19).unwrap();
     drop(raw);
 
-    // Opening the store at 19 applies migration 20 (and then 21) and reads
-    // all off.
+    // Opening the store at 19 applies migration 20 (and then 21, 22 and 23)
+    // and reads all off.
     let mut store = SqliteStore::open(&path).unwrap();
     let version: i64 = Connection::open(&path)
         .unwrap()
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 22);
+    assert_eq!(version, 23);
     assert_eq!(
         store.sync_switches(SyncDestination::Intervals).unwrap(),
         SyncSwitches::ALL_OFF

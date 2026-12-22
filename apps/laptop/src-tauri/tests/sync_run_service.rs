@@ -1055,6 +1055,7 @@ fn repair_resets_a_failed_wait_repeats_idempotently_refuses_a_tombstone_and_re_u
                 &ride,
                 SyncDestination::Intervals,
                 SyncConflictReason::RemoteMissing,
+                &[],
                 now_ms + 10_000,
             )
             .expect("the conflict records");
