@@ -44,7 +44,7 @@ pub use fake_intervals::{
     UNSCRIPTED_BODY, upload_already_exists_body, upload_created_body,
 };
 pub use history::history_port_contract;
-pub use library::InMemoryLibrary;
+pub use library::{InMemoryLibrary, library_source_port_contract};
 pub use planned::{InMemoryPlanned, planned_entry_port_contract};
 pub use remembered::{InMemoryRememberedDevices, remembered_devices_port_contract};
 pub use retention::retention_port_contract;

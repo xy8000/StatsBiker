@@ -46,7 +46,7 @@ pub use history::{
     HistoryPort, HistoryRange, HistoryRide, HistorySort, HistoryWorkout, RideHistoryQuery,
     RideSyncState,
 };
-pub use library::{LibraryLoad, LibrarySourcePort};
+pub use library::{LibraryLoad, LibrarySourcePort, StarterRestore};
 pub use planned::{PlannedEntry, PlannedEntryPort};
 pub use remembered::{RememberedDevice, RememberedDevicesPort};
 pub use retention::{

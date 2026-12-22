@@ -77,8 +77,8 @@ pub use history::{
     HISTORY_WINDOW_30_DAYS_MS, HistoryListing, HistoryQuery, history_cutoff_epoch_ms, ride_history,
 };
 pub use library::{
-    LibraryListing, LibrarySlot, RepeatControl, SLOT_MINUTES, WorkoutLibrary, WorkoutRow,
-    nearest_slot,
+    LibraryListing, LibrarySlot, RepeatControl, SLOT_MINUTES, StarterRestoreDto, WorkoutLibrary,
+    WorkoutRow, nearest_slot, restore_starters,
 };
 pub use live::{
     IntervalAvg, LiveReadout, LiveSample, MetricReading, OverviewBlock, STALE_AFTER_MS,
@@ -100,8 +100,8 @@ pub use sb_ports::{
     BodyLocation, Capabilities, DeletionReason, DeviceKind, DuplicateCandidate, DuplicateReason,
     HistoryRange, HistoryRide, HistorySort, HistoryWorkout, HostCapabilities, MergedSources,
     MissingCharacteristic, MissingCharacteristics, READ_ONLY_TRAINER_REASON, RetentionPolicy,
-    RetentionPreview, RideDeletion, RideMerge, RideSyncState, SensorFacts, SyncDestination,
-    SyncSwitchKind, SyncSwitches, SyncSwitchesPort,
+    RetentionPreview, RideDeletion, RideMerge, RideSyncState, SensorFacts, StarterRestore,
+    SyncDestination, SyncSwitchKind, SyncSwitches, SyncSwitchesPort,
 };
 pub use session::{RideCore, RideSession, TargetTicket, TargetWriteOutcome};
 pub use settings::{AthleteSettingsView, Settings, athlete_settings_view};

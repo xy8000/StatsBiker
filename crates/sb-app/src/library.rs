@@ -7,7 +7,7 @@
 //! never reads as a bug.
 
 use sb_domain::{DomainError, MAX_REPEATS, MIN_REPEATS, WorkoutId, WorkoutTemplate, build_plan};
-use sb_ports::LibrarySourcePort;
+use sb_ports::{LibrarySourcePort, StarterRestore};
 
 use crate::error::AppError;
 
@@ -57,6 +57,46 @@ pub struct LibrarySlot {
 pub struct LibraryListing {
     pub your_workouts: Vec<WorkoutRow>,
     pub slots: Vec<LibrarySlot>,
+}
+
+/// The answer of [`restore_starters`] (WKT-25, BE-74, D-V4-14): the starter
+/// template ids that were missing and re-added, and those already present
+/// and left untouched. The strings are template ids (seed file stems); the
+/// `added` and `kept` counts the screen shows are their lengths.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct StarterRestoreDto {
+    pub added: Vec<String>,
+    pub kept: Vec<String>,
+}
+
+impl StarterRestoreDto {
+    /// How many starters were re-added — WKT-25's `added` count.
+    pub fn added_count(&self) -> u32 {
+        u32::try_from(self.added.len()).unwrap_or(u32::MAX)
+    }
+
+    /// How many starters were already there — WKT-25's `kept` count.
+    pub fn kept_count(&self) -> u32 {
+        u32::try_from(self.kept.len()).unwrap_or(u32::MAX)
+    }
+}
+
+impl From<StarterRestore> for StarterRestoreDto {
+    fn from(restore: StarterRestore) -> Self {
+        Self {
+            added: restore.added,
+            kept: restore.kept,
+        }
+    }
+}
+
+/// Restore the five starter workouts of the library (WKT-25, BE-74,
+/// D-V4-14): re-add each missing starter by starter identity (the `starter`
+/// flag true plus the seed stem, never by display name), leave every existing
+/// file and edit untouched, delete nothing and never overwrite a file. The
+/// use case names no path and no file: the source port owns the folder.
+pub fn restore_starters(source: &dyn LibrarySourcePort) -> Result<StarterRestoreDto, AppError> {
+    Ok(source.restore_starter_workouts()?.into())
 }
 
 /// A validated workout library.
