@@ -120,6 +120,7 @@ fn world(tag: &str, trainer: Arc<Mutex<FakeTrainer>>) -> (DataDir, Shell, Arc<Ma
             ant: false,
         })),
         library: WorkoutLibrary::starter(),
+        upload_base_url: sb_shell_laptop::DEFAULT_UPLOAD_BASE_URL.to_owned(),
     };
     let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
     (dir, shell, clock)

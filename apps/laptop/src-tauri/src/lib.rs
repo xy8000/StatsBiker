@@ -32,7 +32,7 @@ pub use sb_ipc::{
 
 pub use clock::{SystemClock, local_date, local_stamp};
 pub use service::{Shell, TICK_PERIOD};
-pub use wire::{Runtime, wire};
+pub use wire::{DEFAULT_UPLOAD_BASE_URL, Runtime, wire};
 
 #[cfg(feature = "shell")]
 pub mod commands;

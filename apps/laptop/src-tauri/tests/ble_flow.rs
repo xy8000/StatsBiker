@@ -189,6 +189,7 @@ fn runtime_sim(
         trainer,
         probe: Box::new(SimProbe::new()),
         library: WorkoutLibrary::starter(),
+        upload_base_url: sb_shell_laptop::DEFAULT_UPLOAD_BASE_URL.to_owned(),
     }
 }
 
@@ -575,6 +576,7 @@ fn a_read_only_trainer_records_the_ride_with_zero_setpoint_writes() {
         trainer: Box::new(SharedFake(Arc::clone(&fake))),
         probe: Box::new(FakeProbe::default()),
         library: WorkoutLibrary::starter(),
+        upload_base_url: sb_shell_laptop::DEFAULT_UPLOAD_BASE_URL.to_owned(),
     };
     let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
     wait_start_reconnect(&shell);

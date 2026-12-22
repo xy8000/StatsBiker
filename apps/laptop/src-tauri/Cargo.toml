@@ -35,6 +35,10 @@ sb-app = { workspace = true }
 sb-ipc = { workspace = true }
 sb-adapter-store = { workspace = true }
 sb-adapter-export = { workspace = true }
+# The one upload client (BE-57, BE-55, D-V4-4): the shell's `upload_ride_once`
+# seam wires it over the runtime's base URL (production `https://intervals.icu`,
+# tests the loopback `FakeIntervalsServer`). No other crate of the shell names it.
+sb-adapter-sync = { workspace = true }
 sb-adapter-ble = { workspace = true, optional = true }
 sb-adapter-sim = { workspace = true, optional = true }
 tauri = { workspace = true, optional = true, features = ["wry", "x11", "dbus"] }

@@ -2843,6 +2843,7 @@ dependencies = [
  "sb-adapter-export",
  "sb-adapter-sim",
  "sb-adapter-store",
+ "sb-adapter-sync",
  "sb-app",
  "sb-domain",
  "sb-ipc",

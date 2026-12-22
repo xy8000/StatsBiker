@@ -199,6 +199,7 @@ fn runtime_in(dir: &TempDir, clock: Arc<ManualClock>, trainer: ScriptableTrainer
         trainer: Box::new(trainer),
         probe: Box::new(sb_testkit::FakeProbe::default()),
         library: WorkoutLibrary::starter(),
+        upload_base_url: sb_shell_laptop::DEFAULT_UPLOAD_BASE_URL.to_owned(),
     }
 }
 
