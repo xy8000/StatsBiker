@@ -932,3 +932,129 @@ fn the_switch_on_prompt_counts_the_earlier_rides_and_upload_queues_them_oldest_f
     assert_eq!(ran.synced, 4);
     assert_eq!(earlier_ride_count(&h.log, &h.queue).unwrap(), 0);
 }
+
+#[test]
+fn the_manual_run_attempts_a_waiting_row_early_and_records_actor_manual() {
+    use sb_app::{attempt_ride_now, run_now};
+    let mut h = Harness::new();
+    let ride = seed_free_ride(&mut h.log, "ride-manual", START_MS, 240);
+    h.ride_upload(true);
+    h.save_key(DUMMY_KEY);
+    assert!(h.enqueue(ride.as_str(), 1_797_444_010_000).unwrap());
+    // First attempt fails with a 429 that waits 2 h.
+    h.upload.push_answer(UploadReport {
+        outcome: UploadOutcome::RateLimited,
+        http_status: Some(429),
+        remote_id: None,
+        retry_after_s: Some(7_200),
+        error_text: Some("HTTP 429 Too Many Requests".to_string()),
+    });
+    h.upload.push_answer(UploadReport {
+        outcome: UploadOutcome::Uploaded,
+        http_status: Some(201),
+        remote_id: Some("i-manual".to_string()),
+        retry_after_s: None,
+        error_text: None,
+    });
+    let mut credential = RunCredential::saved();
+    let now_ms = 1_797_444_020_000;
+    assert_eq!(h.run(&mut credential, now_ms).failed, 1);
+
+    // One minute later the automatic run has nothing due; `sync_now` attempts
+    // the waiting row anyway and records actor `manual`.
+    let manual = run_now(
+        SyncRunPorts {
+            switches: &h.switches,
+            queue: &mut h.queue,
+            secrets: &h.secrets,
+            log: &h.log,
+            history: &h.log,
+            file: &h.file,
+            upload: &h.upload,
+        },
+        &mut credential,
+        now_ms + 60_000,
+    )
+    .expect("the manual run answers a report");
+    assert_eq!(manual.attempted, 1);
+    assert_eq!(manual.synced, 1);
+    assert_eq!(h.queue.queue_row(&ride, DESTINATION).unwrap(), None);
+    let audit = h.audit_rows();
+    let last = audit.last().expect("the manual attempt wrote an audit row");
+    assert_eq!(last.outcome, "uploaded");
+    assert_eq!(last.actor, SyncActor::Manual);
+    assert_eq!(last.at_ms, now_ms + 60_000);
+
+    // With `ride upload` off the manual run attempts nothing (Q51 = a).
+    let second = seed_free_ride(&mut h.log, "ride-manual-off", START_MS + 1, 250);
+    assert!(h.enqueue(second.as_str(), now_ms + 61_000).unwrap());
+    h.ride_upload(false);
+    let before = h.upload.call_count();
+    let refused = run_now(
+        SyncRunPorts {
+            switches: &h.switches,
+            queue: &mut h.queue,
+            secrets: &h.secrets,
+            log: &h.log,
+            history: &h.log,
+            file: &h.file,
+            upload: &h.upload,
+        },
+        &mut credential,
+        now_ms + 62_000,
+    )
+    .unwrap();
+    assert_eq!(refused.attempted, 0);
+    assert_eq!(refused.stop, Some(RunStop::SwitchOff));
+    assert_eq!(h.upload.call_count(), before);
+    assert!(h.queue.queue_row(&second, DESTINATION).unwrap().is_some());
+
+    // `attempt_ride_now` attempts the kept row of that one ride only once the
+    // switch is on again.
+    h.ride_upload(true);
+    h.upload.push_answer(UploadReport {
+        outcome: UploadOutcome::Uploaded,
+        http_status: Some(201),
+        remote_id: Some("i-repair".to_string()),
+        retry_after_s: None,
+        error_text: None,
+    });
+    let repaired = attempt_ride_now(
+        SyncRunPorts {
+            switches: &h.switches,
+            queue: &mut h.queue,
+            secrets: &h.secrets,
+            log: &h.log,
+            history: &h.log,
+            file: &h.file,
+            upload: &h.upload,
+        },
+        &mut credential,
+        second.as_str(),
+        now_ms + 63_000,
+    )
+    .unwrap();
+    assert_eq!(repaired.attempted, 1);
+    assert_eq!(repaired.synced, 1);
+    let last = h.audit_rows().pop().unwrap();
+    assert_eq!(last.actor, SyncActor::Manual);
+
+    // An unknown ride id is refused by the domain.
+    let mut credential = RunCredential::saved();
+    let err = attempt_ride_now(
+        SyncRunPorts {
+            switches: &h.switches,
+            queue: &mut h.queue,
+            secrets: &h.secrets,
+            log: &h.log,
+            history: &h.log,
+            file: &h.file,
+            upload: &h.upload,
+        },
+        &mut credential,
+        "",
+        now_ms + 64_000,
+    )
+    .expect_err("an empty ride id is refused");
+    assert!(matches!(err, AppError::Domain(_)), "got {err:?}");
+}

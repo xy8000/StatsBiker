@@ -33,31 +33,36 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use sb_adapter_export::connection_log::ConnectionLogFormat;
+use sb_adapter_store::SqliteStore;
 use sb_app::{
     AppError, ConnectionLogExportFormat, DeviceEntry, DeviceMemory, HistoryQuery, Paired,
-    PreRideView, SessionHost, SessionPorts, SessionSettings, SessionState, Settings, planned_from,
-    preselect_workout, reconnect_order, record_last_ridden, upload_finalised_ride,
+    PreRideView, RunCredential, RunStop, SessionHost, SessionPorts, SessionSettings, SessionState,
+    Settings, SyncRunPorts, planned_from, preselect_workout, reconnect_order, record_last_ridden,
+    upload_finalised_ride,
 };
 use sb_domain::{
     CalendarDate, ControlMode, DeviceId, DeviceRole, ExportFormat, Metric, NoticeAction, RideId,
-    SourcePriority, summarize_ride,
+    SourcePriority, external_id, projected_ride_sync_word, summarize_ride,
 };
 use sb_ipc::{
     AthleteSettingsDto, ConnectionLogExportDto, ConnectionLogPreviewDto, DeleteRideResultDto,
     DeviceLineDto, DeviceReadingsDto, DevicesDto, DuplicateCandidateDto, ErrorDto,
     EstimateMaxHrDto, ExportFormatDto, ExportPreviewDto, ExportResultDto, HistoryDto,
     HistoryQueryDto, HomeDto, MergeResultDto, MergeRidesDto, PairedDto, PreRideContext, PreRideDto,
-    RetentionPolicyDto, RetentionPreviewDto, RetentionStateDto, SaveAthleteNameDto, SaveMaxHrDto,
-    SaveSettingsDto, ScanResultDto, SessionStateDto, SummaryDto, WorkoutLibraryDto,
-    athlete_settings_dto, connection_log_export_dto, connection_log_preview_dto,
-    delete_ride_result_dto, device_entry_line, device_readings_dto, devices_dto,
-    duplicate_candidates_dto, export_preview_dto, export_result_dto, history_dto, library_dto,
-    merge_result_dto, planned_entry_dto, pre_ride_dto, retention_preview_dto, retention_state_dto,
-    ride_detail_dto, scan_result_dto, session_state, summary_dto,
+    RetentionPolicyDto, RetentionPreviewDto, RetentionStateDto, RideSyncFacts, SaveAthleteNameDto,
+    SaveMaxHrDto, SaveSettingsDto, ScanResultDto, SessionStateDto, SummaryDto, SyncAuditDto,
+    SyncStatusDto, SyncSwitchesDto, WorkoutLibraryDto, apply_ride_sync, athlete_settings_dto,
+    connection_log_export_dto, connection_log_preview_dto, delete_ride_result_dto,
+    device_entry_line, device_readings_dto, devices_dto, duplicate_candidates_dto,
+    export_preview_dto, export_result_dto, history_dto, library_dto, merge_result_dto,
+    planned_entry_dto, pre_ride_dto, retention_preview_dto, retention_state_dto, ride_detail_dto,
+    scan_result_dto, session_state, summary_dto, sync_audit_dto, sync_status_dto,
+    sync_switches_from,
 };
 use sb_ports::{
     AthleteSettings, HistoryRange, HistorySort, HostCapabilities, PortError, RememberedDevice,
-    RideLogPort, ScanCancel, Secret, UploadReport,
+    RideLogPort, ScanCancel, Secret, SyncDestination, SyncQueuePort, SyncSwitchKind,
+    SyncSwitchesPort, UploadReport,
 };
 
 use crate::clock::{local_date, local_stamp};
@@ -70,6 +75,18 @@ pub const TICK_PERIOD: Duration = Duration::from_secs(1);
 /// One sample per tick: the use case's unit-of-work boundary, one transaction
 /// per second (NFR-02).
 const SAMPLES_PER_TICK: usize = 1;
+
+/// The one destination of the slice (D-V4-2, Q43 = a): Intervals.icu.
+const SYNC_DESTINATION: SyncDestination = SyncDestination::Intervals;
+
+/// The destination's contract word (RC-11 `destination`).
+const SYNC_DESTINATION_WORD: &str = "intervals";
+
+/// The longest the `sb-sync` runner sleeps without re-reading the queue
+/// (BE-62, NFR-14 shape): a due instant sooner than this shortens the wait, a
+/// longer wait (the 2 h/6 h ladder steps) is re-checked every minute so a
+/// switch or a new credential is honoured promptly.
+const SYNC_WAIT_CAP: Duration = Duration::from_secs(60);
 
 /// The last ride that finished, kept so both `finish_ride` (a second tap
 /// returns the same finalisation, DATA-02) and `ride_summary` recompute its
@@ -84,6 +101,14 @@ struct FinishedRide {
 
 struct ShellInner {
     runtime: Runtime,
+    /// The second connection to the same database for the sync queue, the
+    /// switch rows and the credential record (BE-62): the queue writes need
+    /// `&mut`, the ride reads borrow `runtime.log`, and one `SqliteStore`
+    /// cannot be borrowed both ways at once.
+    sync_store: SqliteStore,
+    /// The wake handle of the `sb-sync` runner thread (BE-62): `finish_ride`
+    /// wakes it after the enqueue, a switch or credential change wakes it too.
+    sync_signal: Arc<SyncSignal>,
     host: SessionHost,
     settings: AthleteSettings,
     /// The operator's per-metric source priority (DEV-04, BE-16), read from
@@ -109,6 +134,9 @@ struct ShellInner {
 pub struct Shell {
     /// Dropped before `lane` so the timer stops before the lane shuts down.
     tick: Arc<TickControl>,
+    /// The `sb-sync` runner thread (BE-62); dropped before `lane` for the
+    /// same reason — it calls the lane and must stop first.
+    sync_runner: Arc<SyncRunner>,
     lane: Arc<Lane>,
     /// The latest snapshot, published by the lane. `session_state` returns a
     /// clone of this and never touches the lane or the trainer.
@@ -357,7 +385,34 @@ impl ShellInner {
         // summary — stats, zones, interval rows, workout name and graph — comes
         // from the stored record alone, with no plan carried in memory.
         let summary = summarize_ride(&record, None, finished.finalised);
-        Ok(summary_dto(&summary))
+        let mut dto = summary_dto(&summary);
+        self.apply_ride_sync_facts(&mut dto, finished.ride.as_str())?;
+        Ok(dto)
+    }
+
+    /// Fill the summary's `sync` row and `uploads` facts from the ride's
+    /// stored per-destination state and queue row (BE-62, RC-10, RC-11): the
+    /// state word (`notConfigured` with no stored row), the queue row's next
+    /// attempt instant, and the remote id and upload instant once written.
+    /// The stable `external_id` is the core's `sb_domain::external_id`, passed
+    /// in here like `local_stamp` is for the export file name.
+    fn apply_ride_sync_facts(&self, dto: &mut SummaryDto, ride_id: &str) -> Result<(), AppError> {
+        let ride = RideId::new(ride_id)?;
+        let record = self.sync_store.ride_state(&ride, SYNC_DESTINATION)?;
+        let job = self.sync_store.queue_row(&ride, SYNC_DESTINATION)?;
+        let facts = RideSyncFacts {
+            state: record.as_ref().map(|record| record.state.word()),
+            next_attempt_at_epoch_ms: job.as_ref().and_then(|job| job.next_attempt_at_ms),
+            remote_id: record
+                .as_ref()
+                .and_then(|record| record.remote_id.as_deref()),
+            uploaded_at_epoch_ms: record
+                .as_ref()
+                .and_then(|record| record.uploaded_at_epoch_ms),
+            external_id: external_id(&ride),
+        };
+        apply_ride_sync(dto, &facts);
+        Ok(())
     }
 
     /// Apply the validated settings write in one transaction per changed
@@ -672,7 +727,26 @@ impl ShellInner {
         };
         let listing = sb_app::ride_history(&self.runtime.log, self.runtime.clock.as_ref(), &query)
             .map_err(|error| to_error(&error))?;
-        Ok(history_dto(&listing))
+        let mut dto = history_dto(&listing);
+        // BE-62, PLT-05, D-V4-9, Q51 = a: the ride's own sync word is the
+        // projected stored state — `localOnly` while `ride upload` is off
+        // (kept rows included), else the stored state's ride word.
+        let upload_on = self
+            .sync_store
+            .sync_switches(SYNC_DESTINATION)
+            .map_err(port_error)?
+            .is_on(SyncSwitchKind::RideUpload);
+        for row in &mut dto.rides {
+            let ride =
+                RideId::new(&row.ride_id).map_err(|error| to_error(&AppError::Domain(error)))?;
+            let state = self
+                .sync_store
+                .ride_state(&ride, SYNC_DESTINATION)
+                .map_err(port_error)?
+                .map(|record| record.state);
+            row.sync_state = projected_ride_sync_word(upload_on, state).word();
+        }
+        Ok(dto)
     }
 
     /// `ride_detail` (DATA-04, RC-05, ANA-10, BE-35 command): the summary of
@@ -685,7 +759,10 @@ impl ShellInner {
     pub(crate) fn ride_detail(&mut self, ride_id: &str) -> Result<SummaryDto, ErrorDto> {
         let detail = sb_app::ride_detail(&self.runtime.log, &self.runtime.log, ride_id)
             .map_err(|error| to_error(&error))?;
-        Ok(ride_detail_dto(&detail))
+        let mut dto = ride_detail_dto(&detail);
+        self.apply_ride_sync_facts(&mut dto, ride_id)
+            .map_err(|error| to_error(&error))?;
+        Ok(dto)
     }
 
     // --- Data actions: duplicates, retention and delete (RC-07, BE-41, BE-42) ---
@@ -958,6 +1035,26 @@ impl ShellInner {
             ride: finalised.ride.clone(),
             finalised: true,
         };
+        // BE-62, SYNC-02, SYNC-16: a finished ride is queued while `ride
+        // upload` is on, then the `sb-sync` runner is woken. The enqueue
+        // never fails the finish: the ride is already finalised, and sync
+        // stays off the ride's path (SYNC-07).
+        let now_ms = self.runtime.clock.epoch_millis() as i64;
+        {
+            let ShellInner {
+                runtime,
+                sync_store,
+                ..
+            } = self;
+            let _ = sb_app::enqueue_if_enabled(
+                &runtime.log,
+                &runtime.log,
+                &mut *sync_store,
+                finished.ride.as_str(),
+                now_ms,
+            );
+        }
+        self.sync_signal.wake();
         let summary = self
             .summary_of(&finished)
             .map_err(|error| to_error(&error))?;
@@ -1225,6 +1322,236 @@ impl ShellInner {
         )
         .map_err(|error| to_error(&error))
     }
+
+    // --- The sync surface (BE-62, SYNC-01/02/06/07/09, RC-11) --------------
+
+    /// `sync_status {}` (BE-62, SYNC-07, SYNC-09): the destination's status
+    /// view over the stored switches, credential record (checked against the
+    /// keystore), queue rows, audit log and the ride log's workout names,
+    /// mapped to the RC-11 `SyncStatusDto`. The answer carries `lastFour`
+    /// and never the key.
+    pub(crate) fn sync_status(&mut self) -> Result<SyncStatusDto, ErrorDto> {
+        let view = {
+            let ShellInner {
+                runtime,
+                sync_store,
+                ..
+            } = self;
+            sb_app::sync_status(
+                &*sync_store,
+                &*sync_store,
+                &*sync_store,
+                runtime.secrets.as_ref(),
+                &runtime.log,
+            )
+            .map_err(|error| to_error(&error))?
+        };
+        Ok(sync_status_dto(&view))
+    }
+
+    /// `set_sync_switch { kind, enabled }` (BE-62, SYNC-16, D-V4-8): write one
+    /// of the destination's four switches through the sync-settings use case
+    /// (an unknown kind word is refused non-retryably) and answer the four
+    /// rows. Switching `ride upload` on wakes the runner: the rows kept while
+    /// it was off resume at once (Q51 = a). Q50 = c's earlier-rides prompt is
+    /// the screen's (UI-37); the core's `earlier_ride_count` /
+    /// `enqueue_earlier_rides` are the functions it answers with.
+    pub(crate) fn set_sync_switch(
+        &mut self,
+        kind: &str,
+        enabled: bool,
+    ) -> Result<SyncSwitchesDto, ErrorDto> {
+        let stored = {
+            let ShellInner { sync_store, .. } = self;
+            sb_app::SyncSettings::new(&mut *sync_store)
+                .set_sync_switch(SYNC_DESTINATION_WORD, kind, enabled)
+                .map_err(|error| to_error(&error))?
+        };
+        self.sync_signal.wake();
+        Ok(sync_switches_from(SYNC_DESTINATION_WORD, &stored))
+    }
+
+    /// `set_credential { apiKey }` (BE-62, BE-61, SYNC-09, D-V4-12): save or
+    /// rotate the destination's key. The key crosses as a [`Secret`] only and
+    /// never reaches the store, an audit row, the answer or an error line; a
+    /// keystore that is unavailable or a key shorter than four characters is
+    /// refused non-retryably and writes nothing (Q41 = a). Replacing a
+    /// rejected key resumes the queue with the same `external_id`; the runner
+    /// is woken. Answers the freshly read status.
+    pub(crate) fn set_credential(&mut self, api_key: &str) -> Result<SyncStatusDto, ErrorDto> {
+        let secret = Secret::new(api_key);
+        let now_ms = self.runtime.clock.epoch_millis() as i64;
+        {
+            let ShellInner {
+                runtime,
+                sync_store,
+                ..
+            } = self;
+            sb_app::set_credential(runtime.secrets.as_mut(), &mut *sync_store, &secret, now_ms)
+                .map_err(|error| to_error(&error))?;
+        }
+        self.sync_signal.wake();
+        self.sync_status()
+    }
+
+    /// `sync_now {}` (BE-62, SYNC-06, SYNC-07): attempt every queued ride of
+    /// the destination at once regardless of its wait, with actor `manual` on
+    /// the audit rows. The switch (Q51 = a) and the credential rules still
+    /// hold. A 401/403 persists the rejected credential word. Answers the
+    /// status after the run.
+    pub(crate) fn sync_now(&mut self) -> Result<SyncStatusDto, ErrorDto> {
+        let now_ms = self.runtime.clock.epoch_millis() as i64;
+        self.run_sync(now_ms, SyncRunKind::All)?;
+        self.sync_status()
+    }
+
+    /// `repair_ride { rideId }` (BE-62 seam; BE-64 owns the full repair): an
+    /// immediate manual attempt of one ride regardless of its wait, with
+    /// actor `manual`. A finalised ride with no queue row is queued first
+    /// while `ride upload` is on (a synced ride stays as it is; a switch-off
+    /// or credential refusal makes no attempt). Answers the status after.
+    pub(crate) fn repair_ride(&mut self, ride_id: &str) -> Result<SyncStatusDto, ErrorDto> {
+        let now_ms = self.runtime.clock.epoch_millis() as i64;
+        let ride = RideId::new(ride_id).map_err(|error| to_error(&AppError::Domain(error)))?;
+        let queued = self
+            .sync_store
+            .queue_row(&ride, SYNC_DESTINATION)
+            .map_err(port_error)?
+            .is_some();
+        if !queued {
+            let ShellInner {
+                runtime,
+                sync_store,
+                ..
+            } = self;
+            sb_app::enqueue_if_enabled(
+                &runtime.log,
+                &runtime.log,
+                &mut *sync_store,
+                ride_id,
+                now_ms,
+            )
+            .map_err(|error| to_error(&error))?;
+        }
+        self.run_sync(now_ms, SyncRunKind::Ride(ride_id))?;
+        self.sync_signal.wake();
+        self.sync_status()
+    }
+
+    /// `sync_audit { rideId }` (BE-62, SYNC-07): the append-only audit log —
+    /// every row, or only one ride's when `rideId` is given — with the total
+    /// row count and the redacted error texts (never a key).
+    pub(crate) fn sync_audit(&mut self, ride_id: Option<&str>) -> Result<SyncAuditDto, ErrorDto> {
+        let view =
+            sb_app::sync_audit(&self.sync_store, ride_id).map_err(|error| to_error(&error))?;
+        Ok(sync_audit_dto(&view))
+    }
+
+    /// The credential for one run (BE-60's [`RunCredential`]): the stored
+    /// state word checked against the keystore (BE-61's `credential_state`),
+    /// so a restored record without its key reads `none` (D-V4-12).
+    fn sync_credential_for_run(&self) -> Result<RunCredential, AppError> {
+        let view = sb_app::credential_state(&self.sync_store, self.runtime.secrets.as_ref())?;
+        Ok(RunCredential::new(view.state))
+    }
+
+    /// One sync run over the destination's ports (BE-62): the switch and
+    /// credential prelude and the outcome mapping are BE-60's use cases; this
+    /// wires the ports the shell holds (the store, the keystore, the ride log,
+    /// the FIT renderer and the upload client at the runtime's base URL) and
+    /// persists the rejected credential word after a 401/403 (BE-61).
+    fn run_sync(&mut self, now_ms: i64, kind: SyncRunKind<'_>) -> Result<(), ErrorDto> {
+        let mut credential = self
+            .sync_credential_for_run()
+            .map_err(|error| to_error(&error))?;
+        let report = {
+            let ShellInner {
+                runtime,
+                sync_store,
+                ..
+            } = self;
+            let files = sb_adapter_export::RideFiles::new();
+            let upload = sb_adapter_sync::IntervalsUpload::new(runtime.upload_base_url.clone());
+            let ports = SyncRunPorts {
+                switches: &runtime.log,
+                queue: &mut *sync_store,
+                secrets: runtime.secrets.as_ref(),
+                log: &runtime.log,
+                history: &runtime.log,
+                file: &files,
+                upload: &upload,
+            };
+            match kind {
+                SyncRunKind::Due => sb_app::run_due(ports, &mut credential, now_ms),
+                SyncRunKind::All => sb_app::run_now(ports, &mut credential, now_ms),
+                SyncRunKind::Ride(ride) => {
+                    sb_app::attempt_ride_now(ports, &mut credential, ride, now_ms)
+                }
+            }
+            .map_err(|error| to_error(&error))?
+        };
+        if report.stop == Some(RunStop::AuthRejected) {
+            sb_app::mark_rejected(&mut self.sync_store).map_err(|error| to_error(&error))?;
+        }
+        Ok(())
+    }
+
+    /// The runner's wait until the next due attempt (BE-62): zero when a row
+    /// is due now, `min(instant − now, SYNC_WAIT_CAP)` for the earliest
+    /// scheduled row, and the cap when nothing can run (switch off, no usable
+    /// credential, empty queue). Every instant comes from the runtime clock,
+    /// so a `ManualClock` test sees the same arithmetic (NFR-14 shape).
+    fn sync_runner_wait(&mut self) -> Duration {
+        let now_ms = self.runtime.clock.epoch_millis() as i64;
+        let Ok(switches) = self.sync_store.sync_switches(SYNC_DESTINATION) else {
+            return SYNC_WAIT_CAP;
+        };
+        if !switches.is_on(SyncSwitchKind::RideUpload) {
+            return SYNC_WAIT_CAP;
+        }
+        let Ok(view) = sb_app::credential_state(&self.sync_store, self.runtime.secrets.as_ref())
+        else {
+            return SYNC_WAIT_CAP;
+        };
+        if view.state != sb_domain::SyncCredentialState::Saved {
+            return SYNC_WAIT_CAP;
+        }
+        let Ok(rows) = self.sync_store.queue_rows(SYNC_DESTINATION) else {
+            return SYNC_WAIT_CAP;
+        };
+        let mut next: Option<i64> = None;
+        for row in rows {
+            let instant = match row.state {
+                sb_domain::SyncState::Failed => row.next_attempt_at_ms,
+                _ => Some(row.next_attempt_at_ms.unwrap_or(now_ms)),
+            };
+            if let Some(instant) = instant {
+                next = Some(next.map_or(instant, |current| current.min(instant)));
+            }
+        }
+        let Some(next) = next else {
+            return SYNC_WAIT_CAP;
+        };
+        let wait_ms = next.saturating_sub(now_ms).max(0);
+        let wait = Duration::from_millis(u64::try_from(wait_ms).unwrap_or(u64::MAX));
+        wait.min(SYNC_WAIT_CAP)
+    }
+
+    /// One automatic pass of the `sb-sync` runner thread at the runtime
+    /// clock's instant (BE-62); a failure is not carried into a command
+    /// answer (the queue rows and the audit log hold the facts).
+    fn sync_runner_tick(&mut self) {
+        let now_ms = self.runtime.clock.epoch_millis() as i64;
+        let _ = self.run_sync(now_ms, SyncRunKind::Due);
+    }
+}
+
+/// Which rows one shell-triggered sync run attempts (BE-62): the automatic
+/// due run, every queued row (`sync_now`), or one ride (`repair_ride`).
+enum SyncRunKind<'a> {
+    Due,
+    All,
+    Ride(&'a str),
 }
 
 type LaneJob = Box<dyn FnOnce(&mut ShellInner) + Send>;
@@ -1718,6 +2045,167 @@ fn tick_loop(
     let _ = done_tx.send(());
 }
 
+/// The wake signal of the `sb-sync` runner (BE-62): the lane wakes it after
+/// `finish_ride` enqueued a ride, after `set_sync_switch` and after
+/// `set_credential`; the runner sleeps on `wait` for at most the next due
+/// instant (capped at [`SYNC_WAIT_CAP`]).
+struct SyncSignal {
+    signalled: Mutex<bool>,
+    condvar: Condvar,
+}
+
+impl SyncSignal {
+    fn new() -> Self {
+        Self {
+            signalled: Mutex::new(false),
+            condvar: Condvar::new(),
+        }
+    }
+
+    /// Ask the runner to run a pass at its next loop step (never lost: the
+    /// flag is checked before the wait).
+    fn wake(&self) {
+        *self.signalled.lock().unwrap_or_else(poisoned) = true;
+        self.condvar.notify_all();
+    }
+
+    /// Wait up to `wait` for a wake; answers whether one was signalled.
+    fn wait(&self, wait: Duration) -> bool {
+        let mut guard = self.signalled.lock().unwrap_or_else(poisoned);
+        if !*guard {
+            let (next, _) = self
+                .condvar
+                .wait_timeout(guard, wait)
+                .unwrap_or_else(poisoned);
+            guard = next;
+        }
+        let was = *guard;
+        *guard = false;
+        was
+    }
+}
+
+/// The handle of the running `sb-sync` runner thread plus its stop flag.
+struct SyncHandle {
+    stop: Arc<AtomicBool>,
+    wake: Arc<SyncSignal>,
+    handle: JoinHandle<()>,
+    done: Receiver<()>,
+}
+
+/// The dedicated sync runner thread (BE-62): it lives beside the 1 Hz tick
+/// (never inside it), waits on a bounded timeout to the next due instant and
+/// re-plans `sb-session` for re-wakes after an enqueue, a switch or a
+/// credential change. `Shell::open` starts it; tests built through
+/// `from_runtime` drive `sync_tick` or start it explicitly.
+struct SyncRunner {
+    lane: Arc<Lane>,
+    signal: Arc<SyncSignal>,
+    current: Mutex<Option<SyncHandle>>,
+}
+
+/// How long shutdown waits for the `sb-sync` thread before detaching it.
+const SYNC_SHUTDOWN_GRACE: Duration = Duration::from_millis(1_000);
+
+impl SyncRunner {
+    fn new(lane: Arc<Lane>, signal: Arc<SyncSignal>) -> Self {
+        Self {
+            lane,
+            signal,
+            current: Mutex::new(None),
+        }
+    }
+
+    fn start(&self) {
+        if let Some(previous) = self.current.lock().unwrap_or_else(poisoned).take() {
+            stop_sync(previous, SYNC_SHUTDOWN_GRACE);
+        }
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_in_thread = Arc::clone(&stop);
+        let lane = Arc::clone(&self.lane);
+        let signal = Arc::clone(&self.signal);
+        let (done_tx, done_rx) = mpsc::channel();
+        let handle = std::thread::Builder::new()
+            .name("sb-sync".into())
+            .spawn(move || sync_loop(lane, signal, stop_in_thread, done_tx))
+            .expect("the shell spawns its sb-sync runner thread");
+        *self.current.lock().unwrap_or_else(poisoned) = Some(SyncHandle {
+            stop,
+            wake: Arc::clone(&self.signal),
+            handle,
+            done: done_rx,
+        });
+    }
+
+    fn is_running(&self) -> bool {
+        self.current
+            .lock()
+            .unwrap_or_else(poisoned)
+            .as_ref()
+            .is_some_and(|handle| !handle.handle.is_finished())
+    }
+
+    fn shutdown(&self) {
+        if let Some(handle) = self.current.lock().unwrap_or_else(poisoned).take() {
+            stop_sync(handle, SYNC_SHUTDOWN_GRACE);
+        }
+    }
+}
+
+impl Drop for SyncRunner {
+    fn drop(&mut self) {
+        let handle = self.current.get_mut().unwrap_or_else(poisoned).take();
+        if let Some(handle) = handle {
+            stop_sync(handle, SYNC_SHUTDOWN_GRACE);
+        }
+    }
+}
+
+/// Signal the `sb-sync` runner to stop and wait at most `grace`; past the
+/// grace the thread is detached so closing the window never hangs.
+fn stop_sync(handle: SyncHandle, grace: Duration) {
+    handle.stop.store(true, Ordering::SeqCst);
+    handle.wake.wake();
+    let SyncHandle {
+        handle: thread,
+        done,
+        ..
+    } = handle;
+    match done.recv_timeout(grace) {
+        Ok(()) => {
+            let _ = thread.join();
+        }
+        Err(_) => {
+            eprintln!("StatsBiker: sb-sync did not stop within {grace:?}; detaching it");
+            drop(thread);
+        }
+    }
+}
+
+/// The `sb-sync` loop (BE-62): read the wait to the next due instant, sleep
+/// on the wake signal for at most that wait, then run one automatic pass on
+/// the session lane. A zero wait runs at once (a queued ride is due now); a
+/// wake shortens the sleep, never a pass in progress on the lane.
+fn sync_loop(lane: Arc<Lane>, signal: Arc<SyncSignal>, stop: Arc<AtomicBool>, done_tx: Sender<()>) {
+    loop {
+        if stop.load(Ordering::SeqCst) {
+            break;
+        }
+        let wait = lane.call(move |inner| inner.sync_runner_wait());
+        if stop.load(Ordering::SeqCst) {
+            break;
+        }
+        if !wait.is_zero() {
+            signal.wait(wait);
+        }
+        if stop.load(Ordering::SeqCst) {
+            break;
+        }
+        lane.call(move |inner| inner.sync_runner_tick());
+    }
+    let _ = done_tx.send(());
+}
+
 impl Shell {
     /// Open the shell at `data_dir`: the one SQLite database under it holds
     /// the settings and every ride (BE-01, BE-03, Q20/ADR-0007). The production
@@ -1727,7 +2215,7 @@ impl Shell {
     /// after the window exists (#281).
     pub fn open(data_dir: impl AsRef<Path>) -> Result<Self, ErrorDto> {
         let runtime = wire(data_dir).map_err(port_error)?;
-        Self::build(runtime, TICK_PERIOD, true)
+        Self::build(runtime, TICK_PERIOD, true, true)
     }
 
     /// Build the shell over an already wired runtime with an explicit tick
@@ -1738,7 +2226,7 @@ impl Shell {
     /// `connecting` until [`Shell::start_remembered_devices`] queues the
     /// background reconnect.
     pub fn from_runtime(runtime: Runtime, tick_period: Duration) -> Result<Self, ErrorDto> {
-        Self::build(runtime, tick_period, false)
+        Self::build(runtime, tick_period, false, false)
     }
 
     /// Hand the remembered devices registered as `connecting` to the device
@@ -1752,7 +2240,16 @@ impl Shell {
         }
     }
 
-    fn build(mut runtime: Runtime, tick_period: Duration, poller: bool) -> Result<Self, ErrorDto> {
+    fn build(
+        mut runtime: Runtime,
+        tick_period: Duration,
+        poller: bool,
+        start_sync_runner: bool,
+    ) -> Result<Self, ErrorDto> {
+        // BE-62: the sync queue, the switches and the credential record are
+        // written through `&mut` while the ride reads borrow `runtime.log`;
+        // the second connection to the one file carries those writes.
+        let sync_store = runtime.log.reopen().map_err(port_error)?;
         let settings = {
             let usecase = Settings::new(&mut runtime.log);
             usecase.load().map_err(|error| to_error(&error))?
@@ -1812,8 +2309,11 @@ impl Shell {
         let io = Arc::new(Io::new(real, sink, poller || tick_period <= TICK_PERIOD));
         runtime.trainer = Box::new(LaneTrainer::new(Arc::clone(&io.cache)));
         let published = Arc::new(Mutex::new(initial));
+        let sync_signal = Arc::new(SyncSignal::new());
         let inner = ShellInner {
             runtime,
+            sync_store,
+            sync_signal: Arc::clone(&sync_signal),
             host,
             settings,
             source_priority,
@@ -1833,8 +2333,13 @@ impl Shell {
             join: Mutex::new(Some(join)),
             done: Mutex::new(Some(done_rx)),
         });
+        let sync_runner = Arc::new(SyncRunner::new(Arc::clone(&lane), sync_signal));
+        if start_sync_runner {
+            sync_runner.start();
+        }
         Ok(Self {
             tick: Arc::new(TickControl::new(tick_period)),
+            sync_runner,
             lane,
             published,
             io,
@@ -1861,9 +2366,23 @@ impl Shell {
     /// the window ends the process instead of hanging on the BLE worker.
     pub fn shutdown(&self) {
         let _ = self.io.wait_idle(Duration::from_millis(300));
+        self.sync_runner.shutdown();
         self.tick.shutdown();
         self.io.shutdown();
         self.lane.shutdown();
+    }
+
+    /// Start the `sb-sync` runner thread (BE-62). `Shell::open` starts it;
+    /// tests built through `from_runtime` call this to emulate a restart with
+    /// the runner running (a `ManualClock` drives its waits). Idempotent:
+    /// restarting stops the previous thread first.
+    pub fn start_sync_runner(&self) {
+        self.sync_runner.start();
+    }
+
+    /// Whether the `sb-sync` runner thread is alive (BE-62, tests).
+    pub fn sync_thread_running(&self) -> bool {
+        self.sync_runner.is_running()
     }
 
     /// Wait until the I/O lanes are idle and every completion they posted has
@@ -2053,6 +2572,69 @@ impl Shell {
         let api_key = Secret::new(api_key);
         self.lane
             .call(move |inner| inner.upload_ride_once(&ride_id, &api_key))
+    }
+
+    // --- Sync surface (BE-62, SYNC-01/02/06/07/09, RC-11) ------------------
+
+    /// `sync_status {}` (BE-62, SYNC-07, SYNC-09): the destination's status —
+    /// aggregate state word, last upload instant, queue rows, the credential
+    /// record (`saved`/`lastFour`/`state`, never the key) and the four
+    /// switches.
+    pub fn sync_status(&self) -> Result<SyncStatusDto, ErrorDto> {
+        self.lane.call(|inner| inner.sync_status())
+    }
+
+    /// `set_sync_switch { kind, enabled }` (BE-62, SYNC-16): write one switch
+    /// and answer the four rows; an unknown kind word is refused
+    /// non-retryably. Switching `ride upload` on wakes the runner (Q51 = a).
+    pub fn set_sync_switch(&self, kind: &str, enabled: bool) -> Result<SyncSwitchesDto, ErrorDto> {
+        let kind = kind.to_owned();
+        self.lane
+            .call(move |inner| inner.set_sync_switch(&kind, enabled))
+    }
+
+    /// `set_credential { apiKey }` (BE-62, BE-61, SYNC-09): save or rotate
+    /// the destination's API key; the key is input only and never echoed in
+    /// the answer or an error line. With no keystore the call is refused
+    /// non-retryably and saves nothing (Q41 = a). Answers `sync_status`.
+    pub fn set_credential(&self, api_key: &str) -> Result<SyncStatusDto, ErrorDto> {
+        let api_key = api_key.to_owned();
+        self.lane.call(move |inner| inner.set_credential(&api_key))
+    }
+
+    /// `sync_now {}` (BE-62, SYNC-06): attempt every queued ride now
+    /// regardless of its wait, with actor `manual` on the audit rows; answers
+    /// the status after the run.
+    pub fn sync_now(&self) -> Result<SyncStatusDto, ErrorDto> {
+        self.lane.call(|inner| inner.sync_now())
+    }
+
+    /// `repair_ride { rideId }` (BE-62 seam; BE-64 owns the full repair): an
+    /// immediate manual attempt of one ride with actor `manual`; a finalised
+    /// ride with no queue row is queued first while `ride upload` is on.
+    /// Answers the status after the attempt.
+    pub fn repair_ride(&self, ride_id: &str) -> Result<SyncStatusDto, ErrorDto> {
+        let ride_id = ride_id.to_owned();
+        self.lane.call(move |inner| inner.repair_ride(&ride_id))
+    }
+
+    /// `sync_audit { rideId }` (BE-62, SYNC-07): the append-only audit log —
+    /// all rows, or only one ride's when an id is given — and the total row
+    /// count. `None` is the sync screen's entry; a key never appears.
+    pub fn sync_audit(&self, ride_id: Option<String>) -> Result<SyncAuditDto, ErrorDto> {
+        self.lane
+            .call(move |inner| inner.sync_audit(ride_id.as_deref()))
+    }
+
+    /// One automatic due pass at an explicit instant (BE-62, tests with
+    /// `ManualClock`): runs the same pass the `sb-sync` runner runs at its
+    /// wake — switch and credential prelude, the due rows uploaded, the
+    /// rejected word persisted after a 401/403 — and answers the status.
+    pub fn sync_tick(&self, now_ms: i64) -> Result<SyncStatusDto, ErrorDto> {
+        self.lane.call(move |inner| {
+            inner.run_sync(now_ms, SyncRunKind::Due)?;
+            inner.sync_status()
+        })
     }
 
     // --- Pairing and devices ------------------------------------------------

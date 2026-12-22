@@ -39,6 +39,11 @@ sb-adapter-export = { workspace = true }
 # seam wires it over the runtime's base URL (production `https://intervals.icu`,
 # tests the loopback `FakeIntervalsServer`). No other crate of the shell names it.
 sb-adapter-sync = { workspace = true }
+# The OS keystore behind SecretPort (BE-62, BE-59, D-V4-5, D-V4-12): the
+# production build wires `KeyringSecrets`, the `sim` build `NoKeystore` (the
+# tests inject the testkit double through `Runtime::secrets`). No other crate
+# of the shell names it, and the shell itself never names `keyring`.
+sb-adapter-secret = { workspace = true }
 sb-adapter-ble = { workspace = true, optional = true }
 sb-adapter-sim = { workspace = true, optional = true }
 tauri = { workspace = true, optional = true, features = ["wry", "x11", "dbus"] }

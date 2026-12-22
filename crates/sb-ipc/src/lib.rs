@@ -2712,6 +2712,128 @@ fn history_workout_dto(workout: &HistoryWorkout) -> HistoryWorkoutDto {
     }
 }
 
+// --- Sync surface mapping (BE-62: sync_status, sync_audit, ride facts) -----
+
+/// Build the `SyncSwitchesDto` answer from the stored switch record of a
+/// destination (BE-62): the fixed four-row order `metadata`,
+/// `plannedWorkouts`, `templateLibrary`, `rideUpload` with the stored flags.
+pub fn sync_switches_from(
+    destination: &'static str,
+    switches: &sb_app::SyncSwitches,
+) -> SyncSwitchesDto {
+    sync_switches_dto(
+        destination,
+        switches.metadata,
+        switches.planned_workouts,
+        switches.template_library,
+        switches.ride_upload,
+    )
+}
+
+/// Map the credential view onto the contract's record (BE-62, RC-11,
+/// D-V4-12): `saved`, `lastFour` and `state` — never the key.
+pub fn sync_credential_dto(view: &sb_app::CredentialView) -> SyncCredentialDto {
+    SyncCredentialDto {
+        saved: view.saved(),
+        last_four: view.last_four.clone(),
+        state: view.state.word(),
+    }
+}
+
+/// Map the sync status view onto the RC-11 `SyncStatusDto` answer (BE-62,
+/// SYNC-07, SYNC-09): destination word, aggregate state, last upload instant,
+/// counts, earliest wait, the credential record, the four switches and the
+/// queue rows oldest first.
+pub fn sync_status_dto(view: &sb_app::SyncStatusView) -> SyncStatusDto {
+    SyncStatusDto {
+        destination: view.destination,
+        state: view.state,
+        last_synced_at_epoch_ms: view.last_synced_at_epoch_ms,
+        queued_count: view.queued_count,
+        conflict_count: view.conflict_count,
+        next_attempt_at_epoch_ms: view.next_attempt_at_epoch_ms,
+        credential: sync_credential_dto(&view.credential),
+        switches: sync_switches_from(view.destination, &view.switches),
+        queue: view
+            .queue
+            .iter()
+            .map(|row| SyncQueueRowDto {
+                ride_id: row.ride_id.clone(),
+                started_at_epoch_ms: row.started_at_epoch_ms,
+                workout_name: row.workout_name.clone(),
+                destination: row.destination,
+                state: row.state,
+                attempts: row.attempts,
+                next_attempt_at_epoch_ms: row.next_attempt_at_epoch_ms,
+                http_status: row.http_status,
+                error_text: row.error_text.clone(),
+            })
+            .collect(),
+    }
+}
+
+/// Map the audit view onto the RC-11 `SyncAuditDto` answer (BE-62, SYNC-07):
+/// the rows in append order and the total row count of the log.
+pub fn sync_audit_dto(view: &sb_app::SyncAuditView) -> SyncAuditDto {
+    SyncAuditDto {
+        entries: view
+            .entries
+            .iter()
+            .map(|entry| SyncAuditEntryDto {
+                at_epoch_ms: entry.at_epoch_ms,
+                destination: entry.destination,
+                category: entry.category.clone(),
+                event: entry.event.clone(),
+                outcome: entry.outcome.clone(),
+                http_status: entry.http_status,
+                error_text: entry.error_text.clone(),
+                actor: entry.actor,
+            })
+            .collect(),
+        total_count: view.total_count,
+    }
+}
+
+/// One ride's sync facts on its summary/detail (BE-62, SYNC-01, RC-10): the
+/// stored destination state word (`None` = no stored state, the summary's
+/// `notConfigured`), the queue row's next attempt instant, the recorded
+/// remote id and upload instant, and the stable `external_id` the core
+/// computed (`statsbiker:<ride id>`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RideSyncFacts<'a> {
+    pub state: Option<&'static str>,
+    pub next_attempt_at_epoch_ms: Option<i64>,
+    pub remote_id: Option<&'a str>,
+    pub uploaded_at_epoch_ms: Option<i64>,
+    pub external_id: String,
+}
+
+/// Fill the summary's `sync` row and `uploads` facts from one ride's stored
+/// sync state (BE-62, RC-10, RC-11): the row's destination stays the
+/// historical display name `Intervals.icu`, its `state` is the stored
+/// destination word or `notConfigured` when the ride has no stored state, and
+/// `nextAttemptAtEpochMs` comes from the ride's queue row. `uploads` carries
+/// one row (`destination: "intervals"`, the core's `external_id`, the remote
+/// id and the upload instant) once an upload has been recorded, and is empty
+/// before.
+pub fn apply_ride_sync(dto: &mut SummaryDto, facts: &RideSyncFacts<'_>) {
+    dto.sync = vec![SyncStateDto {
+        destination: "Intervals.icu".to_owned(),
+        state: facts.state.unwrap_or("notConfigured"),
+        next_attempt_at_epoch_ms: facts.next_attempt_at_epoch_ms,
+    }];
+    dto.uploads = if facts.remote_id.is_some() || facts.uploaded_at_epoch_ms.is_some() {
+        vec![RideUploadDto {
+            destination: "intervals",
+            external_id: facts.external_id.clone(),
+            remote_id: facts.remote_id.map(str::to_owned),
+            uploaded_at_epoch_ms: facts.uploaded_at_epoch_ms,
+        }]
+    } else {
+        Vec::new()
+    };
+}
+
 /// One duplicate candidate as the RC-07 wire type (BE-41, DATA-07, Q36 = b):
 /// the evidence BE-41's `duplicate_candidates()` produces for the v0.4
 /// duplicate dialog. No v0.2 screen renders it and no v0.2 command is bound

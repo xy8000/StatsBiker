@@ -255,6 +255,70 @@ pub fn run_due(
     credential: &mut RunCredential,
     now_ms: i64,
 ) -> Result<SyncRunReport, AppError> {
+    run(
+        ports,
+        credential,
+        now_ms,
+        Selection::Due,
+        SyncActor::Automatic,
+    )
+}
+
+/// The manual run of `sync_now` (BE-62, SYNC-07): attempts **every** queue
+/// row of the destination regardless of its wait (`next_attempt_at_ms` is
+/// ignored — `sync_now` is the athlete's immediate attempt) and records the
+/// audit rows with actor `manual`. The switch (Q51 = a) and the credential
+/// rules of [`run_due`] still hold: with `ride upload` off or no usable
+/// credential nothing is attempted.
+pub fn run_now(
+    ports: SyncRunPorts<'_>,
+    credential: &mut RunCredential,
+    now_ms: i64,
+) -> Result<SyncRunReport, AppError> {
+    run(ports, credential, now_ms, Selection::All, SyncActor::Manual)
+}
+
+/// The manual attempt of one ride (`repair_ride`, BE-62, SYNC-07): attempts
+/// that ride's queue row now regardless of its wait and records the audit
+/// rows with actor `manual`. A ride with no queue row (never queued or
+/// already synced) makes no attempt; the switch and credential rules of
+/// [`run_due`] still hold.
+pub fn attempt_ride_now(
+    ports: SyncRunPorts<'_>,
+    credential: &mut RunCredential,
+    ride_id: &str,
+    now_ms: i64,
+) -> Result<SyncRunReport, AppError> {
+    let ride = RideId::new(ride_id)?;
+    run(
+        ports,
+        credential,
+        now_ms,
+        Selection::Ride(ride),
+        SyncActor::Manual,
+    )
+}
+
+/// Which queue rows one run attempts (BE-60, BE-62).
+enum Selection {
+    /// The automatic run: rows due at `now_ms` (BE-58's `due`).
+    Due,
+    /// `sync_now`: every queue row regardless of its wait.
+    All,
+    /// `repair_ride`: one ride's queue row regardless of its wait.
+    Ride(RideId),
+}
+
+/// One run shared by the automatic and the manual paths: the switch and
+/// credential prelude, the key read, the job selection and the outcome
+/// mapping with the run's `actor` on every audit row.
+fn run(
+    ports: SyncRunPorts<'_>,
+    credential: &mut RunCredential,
+    now_ms: i64,
+    selection: Selection,
+    actor: SyncActor,
+) -> Result<SyncRunReport, AppError> {
     let SyncRunPorts {
         switches,
         queue,
@@ -295,7 +359,11 @@ pub fn run_due(
         Err(error) => return Err(AppError::Port(error)),
     };
 
-    let jobs = queue.due(DESTINATION, now_ms)?;
+    let jobs = match selection {
+        Selection::Due => queue.due(DESTINATION, now_ms)?,
+        Selection::All => queue.queue_rows(DESTINATION)?,
+        Selection::Ride(ride) => queue.queue_row(&ride, DESTINATION)?.into_iter().collect(),
+    };
     for job in jobs {
         let attempt = job.attempts.saturating_add(1);
         queue.mark_uploading(&job.ride_id, DESTINATION, attempt, now_ms)?;
@@ -316,7 +384,7 @@ pub fn run_due(
                 // The attempt could not be sent at all (a tombstoned ride, a
                 // merge, a failed render): recorded as a failed attempt, never
                 // left `uploading`.
-                record_path_failure(queue, &job.ride_id, attempt, &error, now_ms)?;
+                record_path_failure(queue, &job.ride_id, attempt, &error, now_ms, actor)?;
                 report.failed = report.failed.saturating_add(1);
                 continue;
             }
@@ -356,7 +424,7 @@ pub fn run_due(
                             outcome: AUDIT_OUTCOME_FAILED,
                             http_status: answer.http_status,
                             error_text: Some(error_text),
-                            actor: SyncActor::Automatic,
+                            actor,
                         },
                     )?;
                     continue;
@@ -372,7 +440,7 @@ pub fn run_due(
                         outcome: outcome.audit_word(),
                         http_status: answer.http_status,
                         error_text: answer.error_text.as_deref(),
-                        actor: SyncActor::Automatic,
+                        actor,
                     },
                 )?;
             }
@@ -401,7 +469,7 @@ pub fn run_due(
                             outcome: outcome.audit_word(),
                             http_status: answer.http_status,
                             error_text: answer.error_text.as_deref(),
-                            actor: SyncActor::Automatic,
+                            actor,
                         },
                     )?;
                     break;
@@ -432,7 +500,7 @@ pub fn run_due(
                         outcome: outcome.audit_word(),
                         http_status: answer.http_status,
                         error_text: answer.error_text.as_deref(),
-                        actor: SyncActor::Automatic,
+                        actor,
                     },
                 )?;
             }
@@ -525,6 +593,7 @@ fn record_path_failure(
     attempt: u32,
     error: &AppError,
     now_ms: i64,
+    actor: SyncActor,
 ) -> Result<(), AppError> {
     let next_attempt_at_ms = if error.is_retryable() {
         Some(instant_after(now_ms, retry_after(attempt)))
@@ -552,7 +621,7 @@ fn record_path_failure(
             outcome: AUDIT_OUTCOME_FAILED,
             http_status: None,
             error_text: Some(error_text.as_str()),
-            actor: SyncActor::Automatic,
+            actor,
         },
     )?;
     Ok(())

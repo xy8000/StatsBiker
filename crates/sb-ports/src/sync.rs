@@ -573,6 +573,14 @@ pub trait SyncQueuePort {
         destination: SyncDestination,
     ) -> Result<Option<SyncJob>, PortError>;
 
+    /// Every queue row of `destination` in the queue's order — oldest
+    /// `queued_at_ms` first, ties by ride id — with no wait or state filter
+    /// (a permanently failed row with no next attempt stays listed). The sync
+    /// status view (BE-62, UI-37) renders one row per entry and `sync_now`
+    /// attempts them all regardless of their wait; `due` remains the
+    /// automatic runner's filtered read.
+    fn queue_rows(&self, destination: SyncDestination) -> Result<Vec<SyncJob>, PortError>;
+
     /// One ride's stored per-destination state, if it has one (`None` = never
     /// queued, the destination-level `notConfigured` word).
     fn ride_state(

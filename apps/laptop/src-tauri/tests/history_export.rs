@@ -200,6 +200,7 @@ fn runtime_in(dir: &TempDir, clock: Arc<ManualClock>, trainer: ScriptableTrainer
         probe: Box::new(sb_testkit::FakeProbe::default()),
         library: WorkoutLibrary::starter(),
         upload_base_url: sb_shell_laptop::DEFAULT_UPLOAD_BASE_URL.to_owned(),
+        secrets: Box::new(sb_testkit::InMemorySecrets::new()),
     }
 }
 

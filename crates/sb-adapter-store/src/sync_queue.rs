@@ -46,6 +46,11 @@ const SELECT_QUEUE_ROW: &str = "SELECT ride_id, destination, queued_at_ms, attem
      next_attempt_at_ms, state, content_hash \
      FROM sync_queue WHERE ride_id = ?1 AND destination = ?2";
 
+const SELECT_QUEUE_ROWS: &str = "SELECT ride_id, destination, queued_at_ms, attempts, \
+     next_attempt_at_ms, state, content_hash \
+     FROM sync_queue WHERE destination = ?1 \
+     ORDER BY queued_at_ms ASC, ride_id ASC";
+
 const INSERT_QUEUE_ROW: &str = "INSERT OR IGNORE INTO sync_queue \
      (ride_id, destination, queued_at_ms, attempts, next_attempt_at_ms, state, content_hash) \
      VALUES (?1, ?2, ?3, 0, NULL, 'queued', ?4)";
@@ -130,6 +135,18 @@ impl SyncQueuePort for SqliteStore {
         let mut stmt = self.conn().prepare(SELECT_DUE).map_err(db_error)?;
         let rows = stmt
             .query_map(params![destination.word(), now_ms], read_queue_row)
+            .map_err(db_error)?;
+        let mut jobs = Vec::new();
+        for row in rows {
+            jobs.push(queue_row_to_job(row.map_err(db_error)?)?);
+        }
+        Ok(jobs)
+    }
+
+    fn queue_rows(&self, destination: SyncDestination) -> Result<Vec<SyncJob>, PortError> {
+        let mut stmt = self.conn().prepare(SELECT_QUEUE_ROWS).map_err(db_error)?;
+        let rows = stmt
+            .query_map(params![destination.word()], read_queue_row)
             .map_err(db_error)?;
         let mut jobs = Vec::new();
         for row in rows {

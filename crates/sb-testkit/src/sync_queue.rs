@@ -312,6 +312,21 @@ impl SyncQueuePort for InMemorySyncQueue {
         Ok(self.queue.get(&Self::key(ride_id, destination)).cloned())
     }
 
+    fn queue_rows(&self, destination: SyncDestination) -> Result<Vec<SyncJob>, PortError> {
+        let mut rows: Vec<SyncJob> = self
+            .queue
+            .values()
+            .filter(|job| job.destination == destination)
+            .cloned()
+            .collect();
+        rows.sort_by(|a, b| {
+            a.queued_at_ms
+                .cmp(&b.queued_at_ms)
+                .then_with(|| a.ride_id.as_str().cmp(b.ride_id.as_str()))
+        });
+        Ok(rows)
+    }
+
     fn ride_state(
         &self,
         ride_id: &RideId,
@@ -882,6 +897,67 @@ pub fn sync_queue_port_contract(mut fresh: impl FnMut() -> Box<dyn SyncQueuePort
             .expect_err("no queue row");
         assert!(matches!(err, PortError::Store(_)), "got {err:?}");
         assert!(err.is_permanent());
+    }
+
+    // 10. `queue_rows` (BE-62, UI-37): every queue row of the destination in
+    // the queue's order — no wait or state filter, so a failed row with no
+    // next attempt and an uploading row stay listed — and a synced ride whose
+    // queue row was dropped is absent.
+    {
+        let mut port = fresh();
+        let failed = ride("ride-b-failed");
+        let queued = ride("ride-a-queued");
+        let uploading = ride("ride-c-uploading");
+        port.enqueue(&queued, destination, 1_000, "h-q").unwrap();
+        port.enqueue(&failed, destination, 2_000, "h-f").unwrap();
+        port.enqueue(&uploading, destination, 3_000, "h-u").unwrap();
+        port.mark_uploading(&failed, destination, 1, 2_100).unwrap();
+        port.record_failure(
+            &failed,
+            destination,
+            &SyncFailure {
+                attempt: 1,
+                next_attempt_at_ms: None,
+                http_status: Some(422),
+                error_text: Some("422 Unprocessable Entity"),
+                at_ms: 2_200,
+            },
+        )
+        .unwrap();
+        port.mark_uploading(&uploading, destination, 1, 3_100)
+            .unwrap();
+        // A synced ride leaves the queue: it is not a queue row.
+        let synced = ride("ride-d-synced");
+        port.enqueue(&synced, destination, 4_000, "h-s").unwrap();
+        port.record_uploaded(&synced, destination, "i1", 4_100)
+            .unwrap();
+
+        let rows = port.queue_rows(destination).unwrap();
+        let ids: Vec<&str> = rows.iter().map(|job| job.ride_id.as_str()).collect();
+        assert_eq!(
+            ids,
+            vec!["ride-a-queued", "ride-b-failed", "ride-c-uploading"],
+            "queued_at_ms order, the permanent failure and the uploading row kept"
+        );
+        assert_eq!(rows[0].state, SyncState::Queued);
+        assert_eq!(rows[1].state, SyncState::Failed);
+        assert_eq!(rows[1].next_attempt_at_ms, None);
+        assert_eq!(rows[2].state, SyncState::Uploading);
+        assert_eq!(rows[2].attempts, 1);
+        assert!(
+            port.due(destination, i64::MAX)
+                .unwrap()
+                .iter()
+                .all(|job| job.ride_id != failed),
+            "the permanent failure stays out of the automatic due read"
+        );
+        assert_eq!(port.queue_rows(destination).unwrap().len(), 3);
+        assert!(
+            port.queue_rows(SyncDestination::Intervals)
+                .unwrap()
+                .iter()
+                .all(|job| job.destination == destination)
+        );
     }
 }
 
