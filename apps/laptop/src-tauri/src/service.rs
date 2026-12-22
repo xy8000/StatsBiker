@@ -2625,7 +2625,10 @@ impl Shell {
 
 #[cfg(test)]
 mod tests {
-    use super::Shell;
+    use super::{Shell, TickHandle, finish_thread, stop_tick};
+    use std::sync::atomic::AtomicBool;
+    use std::sync::{Arc, Condvar, Mutex, mpsc};
+    use std::time::{Duration, Instant};
 
     /// The Tauri `State<AppState>` requires the managed shell to be
     /// `Send + Sync + 'static`; this fails to compile if a field stops being
@@ -2634,5 +2637,61 @@ mod tests {
     fn the_shell_is_send_sync_for_the_tauri_state() {
         fn assert_send_sync<T: Send + Sync + 'static>() {}
         assert_send_sync::<Shell>();
+    }
+
+    /// #281: the grace runs out and the thread is detached instead of joined.
+    /// Pinned by a test so the two lines do not depend on a slow CI machine:
+    /// they were covered by luck and flapped Coveralls by 0.004 % between two
+    /// runs of the same Rust tree.
+    #[test]
+    fn finish_thread_detaches_a_thread_that_says_nothing_within_the_grace() {
+        let (done_tx, done_rx) = mpsc::channel::<()>();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let join = Mutex::new(Some(std::thread::spawn(move || {
+            let _ = release_rx.recv();
+            let _ = done_tx.send(());
+        })));
+        let done = Mutex::new(Some(done_rx));
+
+        let started = Instant::now();
+        finish_thread(&join, &done, Duration::from_millis(20), "test-thread");
+        let elapsed = started.elapsed();
+
+        assert!(
+            elapsed < Duration::from_secs(5),
+            "the wait is bounded by the grace: {elapsed:?}"
+        );
+        assert!(
+            join.lock().unwrap_or_else(|p| p.into_inner()).is_none(),
+            "the handle is detached, not joined"
+        );
+        let _ = release_tx.send(());
+    }
+
+    /// #281: the same bounded wait for the 1 Hz tick thread.
+    #[test]
+    fn stop_tick_detaches_a_tick_thread_that_says_nothing_within_the_grace() {
+        let (done_tx, done_rx) = mpsc::channel::<()>();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let thread = std::thread::spawn(move || {
+            let _ = release_rx.recv();
+            let _ = done_tx.send(());
+        });
+        let handle = TickHandle {
+            stop: Arc::new(AtomicBool::new(false)),
+            wake: Arc::new((Mutex::new(()), Condvar::new())),
+            handle: thread,
+            done: done_rx,
+        };
+
+        let started = Instant::now();
+        stop_tick(handle, Duration::from_millis(20));
+        let elapsed = started.elapsed();
+
+        assert!(
+            elapsed < Duration::from_secs(5),
+            "the wait is bounded by the grace: {elapsed:?}"
+        );
+        let _ = release_tx.send(());
     }
 }
