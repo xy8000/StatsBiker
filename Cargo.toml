@@ -41,3 +41,9 @@ rusqlite = { version = "0.37", features = ["bundled"] }
 rustyfit = "0.11"
 embedded-io = "0.7"
 fitparser = "0.12"
+# The Intervals.icu upload client (BE-55, D-V4-4): blocking HTTP with the
+# default rustls TLS stack (rustls 0.23 + aws-lc-rs + webpki-roots). Only
+# sb-adapter-sync may name it (scripts/arch-rules.py R5). `multipart` is the
+# crate's own `multipart/form-data` writer for the upload's `file` part; the
+# `json` feature stays off (sb-adapter-sync is serde-free).
+ureq = { version = "3.6", features = ["multipart"] }

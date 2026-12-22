@@ -40,7 +40,7 @@ TABLE: dict[str, dict] = {
         "banned": [
             "serde", "Serialize", "Deserialize", "async", "tokio", "futures",
             "std::fs", "std::net", "std::env", "std::process", "std::thread",
-            "SystemTime", "Instant", "chrono", "btleplug", "tauri",
+            "SystemTime", "Instant", "chrono", "btleplug", "tauri", "ureq",
         ],
         "why": "the domain is pure: no I/O, no clock, no runtime, no serialiser (ADR-0002, ADR-0004, ADR-0005)",
     },
@@ -51,6 +51,7 @@ TABLE: dict[str, dict] = {
         "banned": [
             "serde", "Serialize", "Deserialize", "async", "tokio", "futures",
             "std::fs", "std::net", "std::env", "std::process", "btleplug", "tauri",
+            "ureq",
         ],
         "why": "a port is a trait over domain types: synchronous, serialiser-free, implementable by a Vec (ADR-0005)",
     },
@@ -58,56 +59,56 @@ TABLE: dict[str, dict] = {
         "layer": 2,
         "internal": {"sb-domain", "sb-ports"},
         "external": {"thiserror"},
-        "banned": ["serde", "async", "tokio", "btleplug", "tauri", "reqwest", "rusqlite", "std::fs", "std::path"],
+        "banned": ["serde", "async", "tokio", "btleplug", "tauri", "reqwest", "rusqlite", "std::fs", "std::path", "ureq"],
         "why": "use cases orchestrate ports and name no technology",
     },
     "sb-testkit": {
         "layer": 2,
         "internal": {"sb-domain", "sb-ports"},
         "external": set(),
-        "banned": ["serde", "btleplug", "tauri", "reqwest"],
+        "banned": ["serde", "btleplug", "tauri", "reqwest", "ureq"],
         "why": "doubles implement ports and nothing else; dev-dependency only",
     },
     "sb-ipc": {
         "layer": 3,
         "internal": {"sb-domain", "sb-app"},
         "external": {"serde", "ts-rs"},
-        "banned": ["btleplug", "tauri", "reqwest", "rusqlite", "std::fs"],
+        "banned": ["btleplug", "tauri", "reqwest", "rusqlite", "std::fs", "ureq"],
         "why": "the UI contract is the only place a ride becomes JSON; it may not reach an adapter",
     },
     "sb-adapter-ble": {
         "layer": 3,
         "internal": {"sb-domain", "sb-ports"},
         "external": {"thiserror", "btleplug", "tokio", "tokio-stream"},
-        "banned": ["tauri", "serde"],
+        "banned": ["tauri", "serde", "ureq"],
         "why": "the radio adapter: btleplug and its runtime stop here (PLT-18, NFR-56)",
     },
     "sb-adapter-sim": {
         "layer": 3,
         "internal": {"sb-domain", "sb-ports"},
         "external": set(),
-        "banned": ["btleplug", "tauri", "serde"],
+        "banned": ["btleplug", "tauri", "serde", "ureq"],
         "why": "the deterministic fault simulator (NFR-26): ports only, no radio, no clock, no I/O (W2)",
     },
     "sb-adapter-store": {
         "layer": 3,
         "internal": {"sb-domain", "sb-ports"},
         "external": {"rusqlite", "serde", "serde_json"},
-        "banned": ["btleplug", "tauri", "reqwest"],
+        "banned": ["btleplug", "tauri", "reqwest", "ureq"],
         "why": "the store owns the on-disk format: the SQLite database and the native template files behind the ports (Q20, ADR-0007, WKT-02, BE-23)",
     },
     "sb-adapter-sync": {
         "layer": 3,
         "internal": {"sb-domain", "sb-ports"},
-        "external": set(),
-        "banned": ["btleplug", "tauri", "serde"],
-        "why": "destination policy (ids, retry ladder) without a transport yet (W5)",
+        "external": {"ureq"},
+        "banned": ["btleplug", "tauri", "serde", "std::net", "TcpStream"],
+        "why": "the destination policy and the one upload client (BE-55, D-V4-4): `ureq` 3.6 with its default rustls TLS is the whole transport — no HTTP source written by hand (PLT-20, NFR-60), no serde (the UploadResponse id is read without it), and this is the only crate outside sb-testkit that may open a socket (D-V4-15)",
     },
     "sb-adapter-export": {
         "layer": 3,
         "internal": {"sb-domain", "sb-ports"},
         "external": {"rustyfit", "embedded-io"},
-        "banned": ["btleplug", "tauri", "reqwest"],
+        "banned": ["btleplug", "tauri", "reqwest", "ureq"],
         "why": "exports are derived and read-only; no store, no network (W4); the FIT writer uses the `rustyfit` encoder with a local `embedded-io` sink (BE-37)",
     },
     "sb-shell-laptop": {
@@ -117,7 +118,7 @@ TABLE: dict[str, dict] = {
             "sb-adapter-store", "sb-adapter-export", "sb-adapter-ble", "sb-adapter-sim",
         },
         "external": {"tauri", "tauri-build", "chrono", "tauri-plugin-dialog"},
-        "banned": ["btleplug"],
+        "banned": ["btleplug", "ureq"],
         "why": "the laptop composition root: the one place allowed to name tauri, the one place allowed to read the local calendar date (chrono) and to pick an adapter (ADR-0001); `ble` selects sb-adapter-ble, `sim` selects sb-adapter-sim; `tauri-plugin-dialog` (shell feature) is the native OS save dialog of the export flow (Q32 = c)",
     },
 }
@@ -448,6 +449,24 @@ def self_test() -> int:
     ws = _synthetic({"sb-app": []})
     check_sources(ws)
     cases.append(("radio named above the port", ws, "R5"))
+
+    # 5. a source file outside sb-adapter-sync naming the upload client
+    os.makedirs("/tmp/arch-selftest/crates/sb-app/src", exist_ok=True)
+    with open("/tmp/arch-selftest/crates/sb-app/src/lib.rs", "w", encoding="utf-8") as handle:
+        handle.write("use ureq::Agent;\n")
+    ws = _synthetic({"sb-app": []})
+    check_sources(ws)
+    cases.append(("upload client named above the sync adapter", ws, "R5"))
+
+    # 6. a raw socket in sb-adapter-sync (the transport must be ureq, D-V4-4)
+    os.makedirs("/tmp/arch-selftest/crates/sb-adapter-sync/src", exist_ok=True)
+    with open(
+        "/tmp/arch-selftest/crates/sb-adapter-sync/src/lib.rs", "w", encoding="utf-8"
+    ) as handle:
+        handle.write("use std::net::TcpStream;\n")
+    ws = _synthetic({"sb-adapter-sync": []})
+    check_sources(ws)
+    cases.append(("hand-written HTTP in the sync adapter", ws, "R5"))
 
     failed = 0
     for name, ws, rule in cases:

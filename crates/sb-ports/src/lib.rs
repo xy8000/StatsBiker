@@ -28,6 +28,7 @@ pub mod planned;
 pub mod remembered;
 pub mod retention;
 pub mod ride_log;
+pub mod secret;
 pub mod settings;
 pub mod store_export;
 pub mod sync;
@@ -57,11 +58,15 @@ pub use ride_log::{
     RideDevice, RideGap, RideHeader, RideIntervention, RideLogPort, RideRecord, StartModeSource,
 };
 pub use sb_domain::Plan;
+pub use secret::{REDACTED, Secret};
 pub use settings::{
     AthleteSettings, AudioCategories, ControlMode, RetentionPolicy, SettingsPatch, SettingsPort,
 };
 pub use store_export::{FULL_STORE_FORMAT_VERSION, StoreExportPort};
-pub use sync::{SyncDestination, SyncSwitchKind, SyncSwitches, SyncSwitchesPort};
+pub use sync::{
+    SyncDestination, SyncSwitchKind, SyncSwitches, SyncSwitchesPort, UploadOutcome, UploadPort,
+    UploadReport, UploadRequest,
+};
 pub use trainer::{
     Ack, BodyLocation, Capabilities, DeviceKind, DiscoveredTrainer, MissingCharacteristic,
     MissingCharacteristics, READ_ONLY_TRAINER_REASON, SampleTick, ScanCancel, ScanHandle,

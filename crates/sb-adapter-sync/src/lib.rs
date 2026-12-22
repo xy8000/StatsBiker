@@ -1,17 +1,27 @@
-//! Sync adapter (CAP-06, W5). At baseline this crate owns the two pieces of
-//! sync policy that are pure and testable — the stable `external_id` that
-//! makes uploads idempotent (SYNC-01, SYNC-03) and the retry ladder (SYNC-06) —
-//! and nothing that talks to a network.
+//! Sync adapter (CAP-06, W5): the Intervals.icu activity upload client
+//! (BE-55, SYNC-01, SYNC-03, D-V4-4) behind [`sb_ports::UploadPort`], plus the
+//! two pieces of pure sync policy this crate owns — the stable `external_id`
+//! that makes uploads idempotent (SYNC-01, SYNC-03) and the retry ladder
+//! (SYNC-06).
 //!
 //! Keeping the policy here and not in the use case is deliberate: it is a
 //! property of the destination (each service has its own cadence and its own
 //! id format), so it belongs to the adapter that speaks to that service.
+//!
+//! This is the one crate that may name `ureq` and open a socket to a
+//! destination (`scripts/arch-rules.py` R5, D-V4-15); the HTTP client and TLS
+//! come from `ureq` 3.6 and its default `rustls` stack (D-V4-4) — no HTTP
+//! source is written here (PLT-20, NFR-60).
 
 #![forbid(unsafe_code)]
+
+pub mod upload;
 
 use std::time::Duration;
 
 use sb_domain::RideId;
+
+pub use upload::IntervalsUpload;
 
 /// SYNC-01/03: the id a destination sees. Stable across retries and restarts,
 /// derived from the ride id alone so a re-upload after a timeout reports
