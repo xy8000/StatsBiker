@@ -21,9 +21,15 @@
 //!   BE-65, SYNC-05, D-V4-11) — the remote check's conflict record: one row
 //!   per (ride, destination) with the reason, the detection instant and the
 //!   athlete's resolution once closed, plus the insert-only field evidence
-//!   (`field`, `local_value`, `remote_value`). The migration's triggers refuse
-//!   every UPDATE and DELETE on the field rows; the conflict row is written
-//!   once per open conflict and resolved once.
+//!   (`field`, `local_value`, `remote_value`). The field table's UPDATE
+//!   trigger aborts unconditionally and its DELETE trigger aborts while the
+//!   ride carries no tombstone (migration 24, BE-67); the conflict row is
+//!   written once per open conflict and resolved once.
+//!
+//! The confirmed delete (`RetentionPort::delete_ride`, BE-67, SYNC-13) clears
+//! the ride's rows of all four working tables in its own transaction with the
+//! tombstone; `forget_ride` is the runner's per-destination guard for a stale
+//! queue row of a tombstoned ride.
 //!
 //! Every write is one SQLite transaction and answers only after commit
 //! (ADR-0007, NFR-32/NFR-33). Every `error_text` is stored after
@@ -693,6 +699,25 @@ impl SyncQueuePort for SqliteStore {
             params![ride_id.as_str(), destination.word()],
         )
         .map_err(db_error)?;
+        tx.commit().map_err(db_error)?;
+        Ok(())
+    }
+
+    fn forget_ride(
+        &mut self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+    ) -> Result<(), PortError> {
+        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        for statement in [
+            "DELETE FROM sync_queue WHERE ride_id = ?1 AND destination = ?2",
+            "DELETE FROM ride_sync_state WHERE ride_id = ?1 AND destination = ?2",
+            "DELETE FROM ride_sync_conflicts WHERE ride_id = ?1 AND destination = ?2",
+            "DELETE FROM ride_sync_conflict_fields WHERE ride_id = ?1 AND destination = ?2",
+        ] {
+            tx.execute(statement, params![ride_id.as_str(), destination.word()])
+                .map_err(db_error)?;
+        }
         tx.commit().map_err(db_error)?;
         Ok(())
     }

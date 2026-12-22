@@ -706,8 +706,9 @@ fn a_failed_render_retries_on_the_ladder_and_a_vanished_ride_stops_without_a_req
     assert_eq!(row.state, SyncState::Failed);
     assert_eq!(row.next_attempt_at_ms, None);
 
-    // A ride that vanished after it was queued (deleted) is refused by the
-    // path without a request and without an automatic retry.
+    // A ride that vanished after it was queued (deleted) is ignored by the
+    // runner: zero requests, no failed state, no audit row, its stale queue
+    // and state rows dropped (BE-67, SYNC-13).
     let mut h = Harness::new();
     let ride = seed_free_ride(&mut h.log, "ride-ghost", START_MS, 290);
     h.ride_upload(true);
@@ -718,14 +719,19 @@ fn a_failed_render_retries_on_the_ladder_and_a_vanished_ride_stops_without_a_req
         .expect("the confirmed delete");
     let mut credential = RunCredential::saved();
     let ran = h.run(&mut credential, now_ms);
-    assert_eq!(ran.attempted, 1);
-    assert_eq!(ran.failed, 1);
+    assert_eq!(ran.attempted, 0);
+    assert_eq!(ran.failed, 0);
     assert_eq!(h.upload.call_count(), 0);
-    let row = h.queue.queue_row(&ride, DESTINATION).unwrap().unwrap();
-    assert_eq!(row.state, SyncState::Failed);
-    assert_eq!(row.next_attempt_at_ms, None);
+    assert_eq!(h.queue.queue_row(&ride, DESTINATION).unwrap(), None);
+    assert_eq!(h.queue.ride_state(&ride, DESTINATION).unwrap(), None);
+    assert_eq!(
+        h.audit_rows().len(),
+        1,
+        "only the original queue row; the ignored tombstone writes no audit row"
+    );
     let later = h.run(&mut credential, now_ms + 3_600_000);
     assert_eq!(later.attempted, 0);
+    assert_eq!(h.upload.call_count(), 0);
 }
 
 #[test]

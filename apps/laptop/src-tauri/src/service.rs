@@ -839,9 +839,19 @@ impl ShellInner {
         confirmed: bool,
     ) -> Result<DeleteRideResultDto, ErrorDto> {
         let deleted = {
-            let ShellInner { runtime, .. } = self;
-            sb_app::delete_ride(&mut runtime.log, &*runtime.clock, ride_id, confirmed)
-                .map_err(|error| to_error(&error))?
+            let ShellInner {
+                runtime,
+                sync_signal,
+                ..
+            } = self;
+            let deleted =
+                sb_app::delete_ride(&mut runtime.log, &*runtime.clock, ride_id, confirmed)
+                    .map_err(|error| to_error(&error))?;
+            // The confirmed delete cleared the ride's working sync rows in the
+            // tombstone's transaction (BE-67); wake the runner so a wait on a
+            // removed queue row is recomputed.
+            sync_signal.wake();
+            deleted
         };
         Ok(delete_ride_result_dto(&deleted))
     }
@@ -861,9 +871,18 @@ impl ShellInner {
     ) -> Result<Vec<DeleteRideResultDto>, ErrorDto> {
         let policy: sb_app::RetentionPolicy = policy.into();
         let deleted = {
-            let ShellInner { runtime, .. } = self;
-            sb_app::delete_expired_rides(&mut runtime.log, &*runtime.clock, policy, confirmed)
-                .map_err(|error| to_error(&error))?
+            let ShellInner {
+                runtime,
+                sync_signal,
+                ..
+            } = self;
+            let deleted =
+                sb_app::delete_expired_rides(&mut runtime.log, &*runtime.clock, policy, confirmed)
+                    .map_err(|error| to_error(&error))?;
+            if !deleted.is_empty() {
+                sync_signal.wake();
+            }
+            deleted
         };
         Ok(deleted.iter().map(delete_ride_result_dto).collect())
     }

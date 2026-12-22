@@ -19,6 +19,8 @@ use sb_ports::{
     SyncDestination, SyncFailure, SyncJob, SyncQueuePort, redact_credentials,
 };
 
+use crate::InMemoryLog;
+
 /// In-memory `SyncQueuePort` double, with no I/O.
 #[derive(Debug, Default, Clone)]
 pub struct InMemorySyncQueue {
@@ -46,6 +48,17 @@ impl InMemorySyncQueue {
 
     fn key(ride_id: &RideId, destination: SyncDestination) -> (RideId, SyncDestination) {
         (ride_id.clone(), destination)
+    }
+
+    /// Drop every working sync row of `ride` across destinations (BE-67,
+    /// SYNC-13): the queue rows, the per-ride states and the conflict rows —
+    /// used by the in-memory `RetentionPort::delete_ride` so the double
+    /// mirrors the SQLite confirmed delete's same-transaction cleanup. The
+    /// audit rows stay.
+    pub fn clear_ride_rows(&mut self, ride: &RideId) {
+        self.queue.retain(|(id, _), _| id != ride);
+        self.states.retain(|(id, _), _| id != ride);
+        self.conflicts.retain(|(id, _), _| id != ride);
     }
 }
 
@@ -525,6 +538,18 @@ impl SyncQueuePort for InMemorySyncQueue {
         Ok(())
     }
 
+    fn forget_ride(
+        &mut self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+    ) -> Result<(), PortError> {
+        let key = Self::key(ride_id, destination);
+        self.queue.remove(&key);
+        self.states.remove(&key);
+        self.conflicts.remove(&key);
+        Ok(())
+    }
+
     fn reset_for_repair(
         &mut self,
         ride_id: &RideId,
@@ -627,6 +652,197 @@ impl SyncQueuePort for InMemorySyncQueue {
             entries,
             total_count,
         })
+    }
+}
+
+/// The in-memory store as one `SyncQueuePort` (BE-67): `InMemoryLog` already
+/// carries the ride log, history, duplicates and retention ends of the same
+/// store, so the retention/sync contract can drive them together as the
+/// SQLite store does. Every call forwards to the embedded `sync` double.
+impl SyncQueuePort for InMemoryLog {
+    fn enqueue(
+        &mut self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+        queued_at_ms: i64,
+        content_hash: &str,
+    ) -> Result<(), PortError> {
+        self.sync
+            .enqueue(ride_id, destination, queued_at_ms, content_hash)
+    }
+
+    fn due(&self, destination: SyncDestination, now_ms: i64) -> Result<Vec<SyncJob>, PortError> {
+        self.sync.due(destination, now_ms)
+    }
+
+    fn mark_uploading(
+        &mut self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+        attempt: u32,
+        at_ms: i64,
+    ) -> Result<(), PortError> {
+        self.sync
+            .mark_uploading(ride_id, destination, attempt, at_ms)
+    }
+
+    fn record_uploaded(
+        &mut self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+        remote_id: &str,
+        at_ms: i64,
+    ) -> Result<(), PortError> {
+        self.sync
+            .record_uploaded(ride_id, destination, remote_id, at_ms)
+    }
+
+    fn record_failure(
+        &mut self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+        failure: &SyncFailure<'_>,
+    ) -> Result<(), PortError> {
+        self.sync.record_failure(ride_id, destination, failure)
+    }
+
+    fn record_auth_stop(
+        &mut self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+        attempt: u32,
+        http_status: Option<u16>,
+        error_text: Option<&str>,
+        at_ms: i64,
+    ) -> Result<(), PortError> {
+        self.sync.record_auth_stop(
+            ride_id,
+            destination,
+            attempt,
+            http_status,
+            error_text,
+            at_ms,
+        )
+    }
+
+    fn record_conflict(
+        &mut self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+        reason: SyncConflictReason,
+        fields: &[SyncConflictField],
+        at_ms: i64,
+    ) -> Result<(), PortError> {
+        self.sync
+            .record_conflict(ride_id, destination, reason, fields, at_ms)
+    }
+
+    fn conflict(
+        &self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+    ) -> Result<Option<SyncConflictRecord>, PortError> {
+        self.sync.conflict(ride_id, destination)
+    }
+
+    fn resolve_conflict_row(
+        &mut self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+        choice: ConflictResolution,
+        at_ms: i64,
+    ) -> Result<(), PortError> {
+        self.sync
+            .resolve_conflict_row(ride_id, destination, choice, at_ms)
+    }
+
+    fn apply_conflict_resolution(
+        &mut self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+        choice: ConflictResolution,
+        at_ms: i64,
+    ) -> Result<(), PortError> {
+        self.sync
+            .apply_conflict_resolution(ride_id, destination, choice, at_ms)
+    }
+
+    fn conflict_count(&self, destination: SyncDestination) -> Result<u32, PortError> {
+        self.sync.conflict_count(destination)
+    }
+
+    fn synced_rides(&self, destination: SyncDestination) -> Result<Vec<RideSyncRecord>, PortError> {
+        self.sync.synced_rides(destination)
+    }
+
+    fn queue_row(
+        &self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+    ) -> Result<Option<SyncJob>, PortError> {
+        self.sync.queue_row(ride_id, destination)
+    }
+
+    fn queue_rows(&self, destination: SyncDestination) -> Result<Vec<SyncJob>, PortError> {
+        self.sync.queue_rows(destination)
+    }
+
+    fn ride_state(
+        &self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+    ) -> Result<Option<RideSyncRecord>, PortError> {
+        self.sync.ride_state(ride_id, destination)
+    }
+
+    fn pending_count(&self, destination: SyncDestination) -> Result<u32, PortError> {
+        self.sync.pending_count(destination)
+    }
+
+    fn clear_queue_row(
+        &mut self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+    ) -> Result<(), PortError> {
+        self.sync.clear_queue_row(ride_id, destination)
+    }
+
+    fn forget_ride(
+        &mut self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+    ) -> Result<(), PortError> {
+        self.sync.forget_ride(ride_id, destination)
+    }
+
+    fn reset_for_repair(
+        &mut self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+        queued_at_ms: i64,
+        content_hash: &str,
+        at_ms: i64,
+    ) -> Result<(), PortError> {
+        self.sync
+            .reset_for_repair(ride_id, destination, queued_at_ms, content_hash, at_ms)
+    }
+
+    fn synced_with_content_hash(
+        &self,
+        destination: SyncDestination,
+        content_hash: &str,
+        excluding: &RideId,
+    ) -> Result<Option<RideSyncRecord>, PortError> {
+        self.sync
+            .synced_with_content_hash(destination, content_hash, excluding)
+    }
+
+    fn audit_append(&mut self, entry: &SyncAuditEntry) -> Result<(), PortError> {
+        self.sync.audit_append(entry)
+    }
+
+    fn audit_read(&self, ride_id: Option<&RideId>) -> Result<SyncAuditLog, PortError> {
+        self.sync.audit_read(ride_id)
     }
 }
 
@@ -1863,6 +2079,38 @@ pub fn sync_queue_port_contract(mut fresh: impl FnMut() -> Box<dyn SyncQueuePort
         assert_eq!(state.remote_id.as_deref(), Some("i-missing"));
         assert_eq!(port.conflict_count(destination).unwrap(), 0);
     }
+
+    // 14. `forget_ride` drops a tombstoned ride's working rows — queue row,
+    // state row and any conflict record — in one call (BE-67, SYNC-13) and
+    // leaves the append-only audit rows.
+    {
+        let mut port = fresh();
+        let ride = ride("ride-forget");
+        port.enqueue(&ride, destination, 1_000, "fnv1a64:forget")
+            .unwrap();
+        port.audit_append(&SyncAuditEntry {
+            ride_id: Some(ride.clone()),
+            at_ms: 1_000,
+            destination,
+            category: "rideUpload".to_string(),
+            event: "queue".to_string(),
+            outcome: "queued".to_string(),
+            http_status: None,
+            error_text: None,
+            actor: SyncActor::Automatic,
+        })
+        .unwrap();
+        assert!(port.queue_row(&ride, destination).unwrap().is_some());
+        assert!(port.ride_state(&ride, destination).unwrap().is_some());
+        port.forget_ride(&ride, destination).unwrap();
+        assert_eq!(port.queue_row(&ride, destination).unwrap(), None);
+        assert_eq!(port.ride_state(&ride, destination).unwrap(), None);
+        assert_eq!(port.pending_count(destination).unwrap(), 0);
+        assert!(port.due(destination, 9_000).unwrap().is_empty());
+        let audit = port.audit_read(Some(&ride)).unwrap();
+        assert_eq!(audit.total_count, 1);
+        assert_eq!(audit.entries.len(), 1);
+    }
 }
 
 #[cfg(test)]
@@ -1872,5 +2120,13 @@ mod tests {
     #[test]
     fn in_memory_sync_queue_passes_the_port_contract() {
         sync_queue_port_contract(|| Box::new(InMemorySyncQueue::new()));
+    }
+
+    #[test]
+    fn in_memory_log_passes_the_sync_queue_port_contract_too() {
+        // The combined double (ride log + retention + the embedded sync state,
+        // BE-67) satisfies the same contract, so every forwarding method and
+        // its delete-ride cleanup are exercised.
+        sync_queue_port_contract(|| Box::new(InMemoryLog::default()));
     }
 }

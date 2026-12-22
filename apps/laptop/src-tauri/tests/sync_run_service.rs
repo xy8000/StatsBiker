@@ -18,7 +18,7 @@ use sb_app::WorkoutLibrary;
 use sb_domain::{
     ControlMode, DeviceId, DeviceRole, EndedBy, InterventionKind, Metric, Millis, RideDevice,
     RideHeader, RideId, RideIntervention, Sample, SourceId, StartModeSource, SyncConflictField,
-    SyncConflictReason, Watt,
+    SyncConflictReason, SyncState, Watt,
 };
 use sb_ipc::HistoryQueryDto;
 use sb_ports::{
@@ -395,6 +395,175 @@ fn the_default_build_sync_surface_switches_credentials_queue_and_ride_facts() {
         .expect_err("an invalid ride id is refused");
     assert!(!bad_repair.retryable);
     shell.shutdown();
+}
+
+#[test]
+fn deleting_a_synced_or_queued_ride_clears_its_sync_rows_and_never_uploads_it_again() {
+    // BE-67, SYNC-13: deleting a ride through the confirmed path removes its
+    // queue and state rows in the same transaction as the tombstone, leaves
+    // the audit rows, and neither a due run, a `sync_now`, a repair nor a
+    // re-opened shell ever sends a request for it again.
+    let server = FakeIntervalsServer::start();
+    server.script_upload_created("i67000001");
+    let dir = DataDir::new("delete-sync");
+    let synced = seed_stored_finalised_ride(&dir, "ride-1797444100000", EPOCH_MS, 215);
+    let queued = seed_stored_finalised_ride(&dir, "ride-1797444101000", EPOCH_MS + 60_000, 225);
+    let clock = Arc::new(ManualClock::new(EPOCH_MS));
+    let shell = Shell::from_runtime(
+        runtime_in(&dir, Arc::clone(&clock), server.base_url()),
+        SLOW_TICK,
+    )
+    .expect("the shell opens over the store");
+    shell.set_credential(DUMMY_KEY).expect("the key saves");
+    shell
+        .set_sync_switch("rideUpload", true)
+        .expect("ride upload switches on");
+    let now_ms = i64::try_from(EPOCH_MS).unwrap();
+
+    // Upload the first ride so it carries a synced state, a remote id and an
+    // upload instant; queue the second one without uploading it yet.
+    queue_ride(&dir, &synced, EPOCH_MS);
+    shell.sync_now().expect("sync_now answers");
+    assert_eq!(server.request_count(), 1);
+    let detail = shell
+        .ride_detail(synced.as_str())
+        .expect("ride detail answers");
+    assert_eq!(detail.sync[0].state, "synced");
+    assert_eq!(detail.uploads.len(), 1);
+    queue_ride(&dir, &queued, EPOCH_MS + 60_000);
+    let before_delete = shell.sync_status().expect("sync_status answers");
+    assert_eq!(before_delete.queue.len(), 1);
+    assert_eq!(before_delete.queue[0].ride_id, queued.as_str());
+
+    // Delete the synced ride with the confirmed path: its sync rows are gone,
+    // the tombstone and the audit rows stay.
+    let deleted = shell
+        .delete_ride(synced.as_str(), true)
+        .expect("the synced ride is deleted");
+    assert_eq!(deleted.ride_id, synced.as_str());
+    {
+        let store = SqliteStore::open_in_data_dir(dir.path()).expect("the store opens");
+        assert_eq!(
+            store
+                .queue_row(&synced, SyncDestination::Intervals)
+                .unwrap(),
+            None
+        );
+        assert_eq!(
+            store
+                .ride_state(&synced, SyncDestination::Intervals)
+                .unwrap(),
+            None
+        );
+        assert!(store.ride_deletion(&synced).unwrap().is_some());
+        assert_eq!(
+            store.audit_read(Some(&synced)).unwrap().entries.len(),
+            1,
+            "the ride's audit rows remain"
+        );
+        assert_eq!(
+            store
+                .ride_state(&queued, SyncDestination::Intervals)
+                .unwrap()
+                .unwrap()
+                .state,
+            SyncState::Queued
+        );
+    }
+    assert_eq!(
+        shell
+            .sync_audit(Some(synced.as_str().to_string()))
+            .unwrap()
+            .entries
+            .len(),
+        1
+    );
+
+    // The queued, never-uploaded ride is deleted too: its queue row goes with
+    // the tombstone.
+    let deleted_queued = shell
+        .delete_ride(queued.as_str(), true)
+        .expect("the queued ride is deleted");
+    assert_eq!(deleted_queued.ride_id, queued.as_str());
+    {
+        let store = SqliteStore::open_in_data_dir(dir.path()).expect("the store opens");
+        assert_eq!(
+            store
+                .queue_row(&queued, SyncDestination::Intervals)
+                .unwrap(),
+            None
+        );
+        assert_eq!(
+            store
+                .ride_state(&queued, SyncDestination::Intervals)
+                .unwrap(),
+            None
+        );
+        assert!(store.ride_deletion(&queued).unwrap().is_some());
+        assert!(
+            store
+                .due(SyncDestination::Intervals, now_ms)
+                .unwrap()
+                .is_empty()
+        );
+    }
+    assert_eq!(
+        shell
+            .sync_status()
+            .expect("sync_status answers")
+            .queue
+            .len(),
+        0
+    );
+
+    // A sync_now, a later due run and a repair make zero requests for either
+    // deleted ride.
+    let requests_before = server.request_count();
+    let _ = shell.sync_now().expect("sync_now answers");
+    let _ = shell
+        .sync_tick(now_ms + 7_200_000)
+        .expect("the due run answers");
+    for ride in [synced.as_str(), queued.as_str()] {
+        let refused = shell
+            .repair_ride(ride)
+            .expect_err("a tombstoned ride is refused by repair");
+        assert!(!refused.retryable, "{refused:?}");
+    }
+    assert_eq!(server.request_count(), requests_before);
+    shell.shutdown();
+
+    // Re-opening the shell over the same store (a replay) uploads neither
+    // ride: the tombstone is the record that they existed.
+    let reopened_clock = Arc::new(ManualClock::new(EPOCH_MS + 3_600_000));
+    let reopened = Shell::from_runtime(
+        runtime_in(&dir, Arc::clone(&reopened_clock), server.base_url()),
+        SLOW_TICK,
+    )
+    .expect("the shell reopens");
+    let _ = reopened.sync_now().expect("sync_now answers");
+    let _ = reopened
+        .sync_tick(now_ms + 7_200_000)
+        .expect("the due run answers");
+    assert!(reopened.repair_ride(synced.as_str()).is_err());
+    assert!(reopened.repair_ride(queued.as_str()).is_err());
+    assert_eq!(server.request_count(), requests_before);
+    assert_eq!(
+        reopened
+            .sync_status()
+            .expect("sync_status answers")
+            .queue
+            .len(),
+        0
+    );
+    {
+        let store = SqliteStore::open_in_data_dir(dir.path()).expect("the store opens");
+        assert_eq!(
+            store.audit_read(Some(&synced)).unwrap().entries.len(),
+            1,
+            "the replay kept the ride's audit rows"
+        );
+    }
+    reopened.shutdown();
 }
 
 #[test]

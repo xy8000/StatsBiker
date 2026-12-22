@@ -11,12 +11,14 @@
 use sb_domain::{
     ControlMode, DeviceId, DeviceRole, EndedBy, InterventionKind, Metric, Millis, RideDevice,
     RideHeader, RideId, RideIntervention, RidePlanSnapshot, Sample, SourceId, StartModeSource,
-    Watt, WorkoutTemplate, build_plan, months_before_epoch_ms, starter_templates,
+    SyncConflictReason, Watt, WorkoutTemplate, build_plan, months_before_epoch_ms,
+    starter_templates,
 };
 use sb_ports::{
     DeletionReason, DuplicatesPort, HistoryPort, HistoryRange, HistoryRide, HistorySort, PortError,
     RetentionPolicy, RetentionPort, RetentionPreview, RetentionPreviewQuery, RideDeletion,
-    RideHistoryQuery, RideLogPort,
+    RideHistoryQuery, RideLogPort, SyncActor, SyncAuditEntry, SyncConflictField, SyncDestination,
+    SyncQueuePort,
 };
 
 use crate::InMemoryLog;
@@ -80,8 +82,10 @@ impl RetentionPort for InMemoryLog {
         };
         let content_hash = sb_domain::content_hash(&record);
         // Every ride table of the double, in one step: the tombstone lands
-        // only when the whole deletion can run.
+        // only when the whole deletion can run. The ride's working sync rows
+        // (queue, state, conflicts) go with it; the audit rows stay (BE-67).
         self.rides.retain(|id| id != ride);
+        self.sync.clear_ride_rows(ride);
         self.finalised.retain(|id| id != ride);
         self.headers.retain(|header| header.ride_id != *ride);
         self.interventions.retain(|(id, _)| id != ride);
@@ -240,12 +244,13 @@ fn assert_refused<T: std::fmt::Debug>(result: Result<T, PortError>, needle: &str
     );
 }
 
-/// The `RetentionPort` contract (BE-42, DATA-09, NFR-15). `fresh` returns a
-/// new, empty store that implements the ride log, the history read port and
-/// the retention port.
+/// The `RetentionPort` contract (BE-42, DATA-09, NFR-15; BE-67, SYNC-13).
+/// `fresh` returns a new, empty store that implements the ride log, the
+/// history read port, the duplicates port, the retention port and the sync
+/// queue/state port — the one store the confirmed delete cleans in one step.
 pub fn retention_port_contract<L>(mut fresh: impl FnMut() -> L)
 where
-    L: RideLogPort + HistoryPort + DuplicatesPort + RetentionPort,
+    L: RideLogPort + HistoryPort + DuplicatesPort + RetentionPort + SyncQueuePort,
 {
     const NOW_MS: u64 = 1_800_000_000_000;
     const DAY_MS: u64 = 86_400_000;
@@ -626,6 +631,107 @@ where
         assert_eq!(log.unfinished_ride().unwrap(), None);
         assert_eq!(log.read_record(&open).unwrap(), None);
         assert!(all_rides(&log).is_empty());
+    }
+
+    // 9. A confirmed delete also clears the ride's working sync rows in the
+    //    same step (BE-67, SYNC-13, ADR-0023): a queued ride loses its queue
+    //    and state row, a conflicted ride loses its state, conflict row and
+    //    insert-only field evidence, no due read lists either afterwards, the
+    //    tombstone stays and the append-only audit rows remain.
+    {
+        const DESTINATION: SyncDestination = SyncDestination::Intervals;
+        let now = i64::try_from(NOW_MS).unwrap();
+        let mut log = fresh();
+
+        let queued = ride_id("ride-queued-sync");
+        seed(
+            &mut log,
+            &header("ride-queued-sync", NOW_MS - 10 * DAY_MS, &["kickr"]),
+            &[sample(1, 0, 200)],
+            60_000,
+        );
+        log.enqueue(&queued, DESTINATION, now - 1_000, "fnv1a64:queued")
+            .unwrap();
+        log.audit_append(&SyncAuditEntry {
+            ride_id: Some(queued.clone()),
+            at_ms: now,
+            destination: DESTINATION,
+            category: "rideUpload".to_string(),
+            event: "queue".to_string(),
+            outcome: "queued".to_string(),
+            http_status: None,
+            error_text: None,
+            actor: SyncActor::Automatic,
+        })
+        .unwrap();
+
+        let conflicted = ride_id("ride-conflict-sync");
+        seed(
+            &mut log,
+            &header("ride-conflict-sync", NOW_MS - 10 * DAY_MS, &["kickr"]),
+            &[sample(1, 0, 210)],
+            60_000,
+        );
+        log.record_conflict(
+            &conflicted,
+            DESTINATION,
+            SyncConflictReason::RemoteEdited,
+            &[SyncConflictField {
+                field: "name".to_string(),
+                local_value: "Sweet Spot".to_string(),
+                remote_value: "Sweet Spot (edited)".to_string(),
+            }],
+            now,
+        )
+        .unwrap();
+        log.audit_append(&SyncAuditEntry {
+            ride_id: Some(conflicted.clone()),
+            at_ms: now,
+            destination: DESTINATION,
+            category: "rideUpload".to_string(),
+            event: "conflict".to_string(),
+            outcome: "remoteEdited".to_string(),
+            http_status: Some(200),
+            error_text: None,
+            actor: SyncActor::Automatic,
+        })
+        .unwrap();
+
+        assert!(log.queue_row(&queued, DESTINATION).unwrap().is_some());
+        assert!(log.ride_state(&queued, DESTINATION).unwrap().is_some());
+        assert!(log.conflict(&conflicted, DESTINATION).unwrap().is_some());
+        assert!(log.ride_state(&conflicted, DESTINATION).unwrap().is_some());
+
+        log.delete_ride(&queued, true, DeletionReason::Athlete, NOW_MS)
+            .expect("delete the queued ride");
+        assert_eq!(log.queue_row(&queued, DESTINATION).unwrap(), None);
+        assert_eq!(log.ride_state(&queued, DESTINATION).unwrap(), None);
+        assert!(log.ride_deletion(&queued).unwrap().is_some());
+        assert!(
+            !log.due(DESTINATION, now + 3_600_000)
+                .unwrap()
+                .iter()
+                .any(|job| job.ride_id == queued),
+            "a deleted ride is never due again"
+        );
+
+        log.delete_ride(&conflicted, true, DeletionReason::Athlete, NOW_MS)
+            .expect("delete the conflicted ride");
+        assert_eq!(log.queue_row(&conflicted, DESTINATION).unwrap(), None);
+        assert_eq!(log.ride_state(&conflicted, DESTINATION).unwrap(), None);
+        assert_eq!(log.conflict(&conflicted, DESTINATION).unwrap(), None);
+        assert!(log.ride_deletion(&conflicted).unwrap().is_some());
+        assert_eq!(log.pending_count(DESTINATION).unwrap(), 0);
+
+        // The audit rows are the ride's sync history and stay; no other ride
+        // is touched.
+        let queued_audit = log.audit_read(Some(&queued)).unwrap();
+        assert_eq!(queued_audit.total_count, 2);
+        assert_eq!(queued_audit.entries.len(), 1);
+        assert_eq!(queued_audit.entries[0].event, "queue");
+        let conflict_audit = log.audit_read(Some(&conflicted)).unwrap();
+        assert_eq!(conflict_audit.entries.len(), 1);
+        assert_eq!(conflict_audit.entries[0].event, "conflict");
     }
 }
 

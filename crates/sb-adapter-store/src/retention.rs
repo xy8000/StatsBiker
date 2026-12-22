@@ -11,9 +11,13 @@
 //!   insert-only `ride_deletions` tombstone row and deletes the ride's rows
 //!   across every ride table in **one** transaction (migration 18's
 //!   `no_delete` triggers abort a DELETE while no tombstone names the ride, so
-//!   the tombstone is what makes the deletion legal). A failure halfway —
-//!   any refused trigger, a constraint, a foreign key — rolls the tombstone
-//!   back with the rest: the ride is either wholly there or wholly gone.
+//!   the tombstone is what makes the deletion legal). The same transaction
+//!   clears the ride's working sync rows — `sync_queue`, `ride_sync_state`,
+//!   `ride_sync_conflicts` and its insert-only field evidence (BE-67, SYNC-13,
+//!   ADR-0023) — while the append-only `sync_audit_log` rows remain. A
+//!   failure halfway — any refused trigger, a constraint, a foreign key —
+//!   rolls the tombstone back with the rest: the ride is either wholly there
+//!   or wholly gone.
 //! * Tombstoned rides are excluded from history, duplicate candidates and the
 //!   retention preview even if a row were somehow left behind, and the record
 //!   reader ([`RideLogPort`](sb_ports::RideLogPort) — the detail and export
@@ -45,13 +49,25 @@ const INSERT_DELETION: &str = "INSERT INTO ride_deletions (ride_id, deleted_at_m
      content_hash) VALUES (?1, ?2, ?3, ?4)";
 
 /// The ride's rows, deleted in foreign-key order (children before the header)
-/// inside the transaction that wrote the tombstone. Every table of the ride
-/// record is named here: plans and their blocks, the merge rows naming the
-/// ride on either side, HR-zone times, device roles and devices, samples, gap
-/// marks, the connection log, interventions, the finalisation index row and
-/// finally the header. A table left out would fail the header's foreign key
-/// and roll the whole transaction back, never leave a half-deleted ride.
+/// inside the transaction that wrote the tombstone, plus the ride's working
+/// sync rows (`sync_queue`, `ride_sync_state`, the conflict row and its field
+/// evidence — BE-67, migration 24 makes that DELETE legal once the tombstone
+/// exists). Every table of the ride record is named here: plans and their
+/// blocks, the merge rows naming the ride on either side, HR-zone times,
+/// device roles and devices, samples, gap marks, the connection log,
+/// interventions, the finalisation index row and finally the header. A ride
+/// table left out would fail the header's foreign key and roll the whole
+/// transaction back, never leave a half-deleted ride.
 const DELETE_RIDE_STATEMENTS: &[&str] = &[
+    // The ride's working sync rows go with it in the same transaction
+    // (BE-67, SYNC-13, ADR-0023): the queue row, the per-ride state, the
+    // conflict row and its insert-only field evidence (legal because the
+    // tombstone inserted above now names the ride — migration 24). The
+    // append-only sync audit log stays as the ride's history.
+    "DELETE FROM sync_queue WHERE ride_id = ?1",
+    "DELETE FROM ride_sync_state WHERE ride_id = ?1",
+    "DELETE FROM ride_sync_conflicts WHERE ride_id = ?1",
+    "DELETE FROM ride_sync_conflict_fields WHERE ride_id = ?1",
     "DELETE FROM ride_merges WHERE ride_id = ?1 OR merged_into = ?1",
     "DELETE FROM ride_hr_zone_times WHERE ride_id = ?1",
     "DELETE FROM ride_plan_blocks WHERE ride_id = ?1",

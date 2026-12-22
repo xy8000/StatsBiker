@@ -22,7 +22,10 @@ ride stays the insert-only tables, and an upload is a derived export of the stor
 The first sync migration has landed: **0020** (`sync_switches`, BE-53). The sync core's
 following migrations carry the tables this note classifies — **0021** (`sync_queue`,
 `ride_sync_state`, `sync_audit_log`, BE-58), **0022** (`sync_credentials`, BE-61) and
-**0023** (`ride_sync_conflicts`, `ride_sync_conflict_fields`, BE-65).
+**0023** (`ride_sync_conflicts`, `ride_sync_conflict_fields`, BE-65). **0024** (BE-67)
+conditions the insert-only field table's `no_delete` trigger on an existing tombstone, as
+migration 0018 did for the ride tables, so the confirmed delete can remove the ride's
+working sync rows in the tombstone's transaction.
 
 ## Decision
 
@@ -69,10 +72,11 @@ following migrations carry the tables this note classifies — **0021** (`sync_q
 6. **Deleting a ride is still ADR-0004's path, and only that path.** BE-67 extends the
    same confirmed delete transaction so that it also removes the ride's `sync_queue`
    and `ride_sync_state`/conflict rows in one transaction with the tombstone; a failure
-   halfway rolls both back together. The ride's `sync_audit_log` rows remain — the audit
-   is the history of what happened to that ride's sync. Every upload path (queue, due
-   run, repair) refuses a tombstoned ride, so a deleted ride is never uploaded or
-   replayed.
+   halfway rolls both back together. The insert-only conflict-field evidence is removed
+   under the same tombstone-conditioned rule migration 0018 gave the ride tables
+   (migration 0024). The ride's `sync_audit_log` rows remain — the audit is the history
+   of what happened to that ride's sync. Every upload path (queue, due run, repair)
+   refuses a tombstoned ride, so a deleted ride is never uploaded or replayed.
 
 7. **The trigger scope is per table.** The ride tables' abort triggers cover the ride
    tables and `ride_deletions` only. The sync tables carry their own rules described
