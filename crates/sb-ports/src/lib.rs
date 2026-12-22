@@ -30,6 +30,7 @@ pub mod retention;
 pub mod ride_log;
 pub mod settings;
 pub mod store_export;
+pub mod sync;
 pub mod trainer;
 
 pub use capabilities::{HostCapabilities, HostCapabilitiesPort};
@@ -60,6 +61,7 @@ pub use settings::{
     AthleteSettings, AudioCategories, ControlMode, RetentionPolicy, SettingsPatch, SettingsPort,
 };
 pub use store_export::{FULL_STORE_FORMAT_VERSION, StoreExportPort};
+pub use sync::{SyncDestination, SyncSwitchKind, SyncSwitches, SyncSwitchesPort};
 pub use trainer::{
     Ack, BodyLocation, Capabilities, DeviceKind, DiscoveredTrainer, MissingCharacteristic,
     MissingCharacteristics, READ_ONLY_TRAINER_REASON, SampleTick, ScanCancel, ScanHandle,

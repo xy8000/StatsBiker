@@ -47,6 +47,7 @@ pub mod retention;
 pub mod session;
 pub mod settings;
 pub mod signals;
+pub mod sync_settings;
 
 pub use connection_log_export::{
     ConnectionLogExportFormat, ConnectionLogPreview, StoredConnectionLog, connection_log_preview,
@@ -98,7 +99,8 @@ pub use sb_ports::{
     BodyLocation, Capabilities, DeletionReason, DeviceKind, DuplicateCandidate, DuplicateReason,
     HistoryRange, HistoryRide, HistorySort, HistoryWorkout, HostCapabilities, MergedSources,
     MissingCharacteristic, MissingCharacteristics, READ_ONLY_TRAINER_REASON, RetentionPolicy,
-    RetentionPreview, RideDeletion, RideMerge, RideSyncState, SensorFacts,
+    RetentionPreview, RideDeletion, RideMerge, RideSyncState, SensorFacts, SyncDestination,
+    SyncSwitchKind, SyncSwitches, SyncSwitchesPort,
 };
 pub use session::{RideCore, RideSession, TargetTicket, TargetWriteOutcome};
 pub use settings::{AthleteSettingsView, Settings, athlete_settings_view};
@@ -106,3 +108,4 @@ pub use signals::{
     BEEP_INTERVAL_MS, COUNTDOWN_MS, RideSignal, SHORT_INTERVAL_MAX_S, SignalKind, SignalTick,
     SignalTracker, observe_plan_block,
 };
+pub use sync_settings::SyncSettings;

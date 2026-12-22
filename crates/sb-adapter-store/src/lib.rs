@@ -56,6 +56,7 @@ mod remembered;
 mod retention;
 mod ride;
 mod settings;
+mod sync_switches;
 mod templates;
 
 pub use db::{BUSY_TIMEOUT, DATABASE_FILE_NAME, SqliteStore};

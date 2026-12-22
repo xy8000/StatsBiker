@@ -32,12 +32,8 @@
 //! its source, the ride header's max-HR source and the insert-only
 //! `ride_hr_zone_times` table (BE-39, ANA-12, Q35 = b), backfilling the rows
 //! for finalised rides whose header carries a max HR; migration 17 adds the
-//! insert-only `ride_merges` table behind duplicate detection and merge
-//! (BE-41, DATA-07, Q36 = b); migration 18 adds the `settings.retention_policy`
-//! setting, the insert-only `ride_deletions` tombstone table and replaces every
-//! ride table's `no_delete` trigger with the tombstone-conditioned form of
-//! ADR-0004 as amended ("immutable while it exists; deletion only through the
-//! explicit confirmed path", BE-42, DATA-09, Q30 = a). Each is a new numbered
+//! `ride_merges` table behind duplicate detection and merge
+//! (BE-41, DATA-07, Q36 = b); migration 18 adds the `settings.retention_policy` setting, the insert-only `ride_deletions` tombstone table and replaces every ride table's `no_delete` trigger with the tombstone-conditioned form of ADR-0004 as amended ("immutable while it exists; deletion only through the explicit confirmed path", BE-42, DATA-09, Q30 = a); migration 19 adds `settings.athlete_name` (operator request 2026-12-20); migration 20 adds the typed `sync_switches` table behind [`SyncSwitchesPort`](sb_ports::SyncSwitchesPort) (BE-53, SYNC-16). Each is a new numbered
 //! `migrations/NNNN_*.sql` file plus an entry in [`MIGRATIONS`]. A shipped
 //! migration is never edited.
 //!
@@ -175,12 +171,17 @@ const MIGRATIONS: &[Migration] = &[
         sql: include_str!("../migrations/0019_athlete_name.sql"),
         backfill: None,
     },
+    Migration {
+        version: 20,
+        sql: include_str!("../migrations/0020_sync_switches.sql"),
+        backfill: None,
+    },
 ];
 
 /// The schema version this build migrates to (the newest entry of
 /// [`MIGRATIONS`]) — stored on the open store so a read can tell whether a
 /// table a later migration created exists yet (BE-42: the tombstone guard).
-pub(crate) const CURRENT_SCHEMA_VERSION: u32 = 19;
+pub(crate) const CURRENT_SCHEMA_VERSION: u32 = 20;
 
 /// The local store's database handle.
 ///
