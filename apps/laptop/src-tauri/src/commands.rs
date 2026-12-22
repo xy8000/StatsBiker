@@ -896,9 +896,10 @@ pub async fn sync_now(state: State<'_, AppState>) -> Result<SyncStatusDto, Error
     .await
 }
 
-/// Attempt one ride now (BE-62 seam; BE-64 owns the full repair). The JS
-/// payload is `{ rideId }` (Tauri maps it to `ride_id`); the answer is the
-/// status after the manual attempt.
+/// Manual re-sync and repair of one ride at the destination (BE-64, SYNC-08):
+/// reset the backoff, queue a never-uploaded ride, audit with actor `manual`
+/// and attempt the upload at once. The JS payload is `{ rideId }` (Tauri maps
+/// it to `ride_id`); the answer is the status after the repair.
 #[tauri::command]
 pub async fn repair_ride(
     state: State<'_, AppState>,

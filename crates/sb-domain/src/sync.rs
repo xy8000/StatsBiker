@@ -325,6 +325,11 @@ pub const AUDIT_OUTCOME_FAILED: &str = "failed";
 /// made because another ride of the destination is already `synced` with the
 /// same content hash (BE-63, SYNC-04).
 pub const AUDIT_EVENT_SAME_CONTENT_HASH: &str = "sameContentHash";
+/// The audit-log event word of a manual re-sync and repair (BE-64, SYNC-08):
+/// the athlete put the ride back into the queue by hand — the backoff reset
+/// (`attempts = 0`, no wait) — before the re-upload attempt. The row's actor
+/// is `manual`; the attempt itself then appends its own `upload` row.
+pub const AUDIT_EVENT_REPAIR: &str = "repair";
 /// The audit-log outcome word of a suppressed duplicate (BE-63, SYNC-04):
 /// the card's `suppressed · sameContentHash` row — no request was made and the
 /// destination gained no new activity.
@@ -628,6 +633,17 @@ mod tests {
         assert_eq!(AUDIT_OUTCOME_SUPPRESSED, "suppressed");
         assert_ne!(AUDIT_OUTCOME_SUPPRESSED, AUDIT_OUTCOME_UPLOADED);
         assert_ne!(AUDIT_OUTCOME_SUPPRESSED, AUDIT_OUTCOME_ALREADY_SYNCED);
+    }
+
+    #[test]
+    fn the_repair_audit_event_is_the_cards_literal() {
+        // BE-64, SYNC-08: a manual repair appends `repair` (actor `manual`)
+        // beside the attempt's own `upload` row.
+        assert_eq!(AUDIT_CATEGORY_RIDE_UPLOAD, "rideUpload");
+        assert_eq!(AUDIT_EVENT_REPAIR, "repair");
+        assert_ne!(AUDIT_EVENT_REPAIR, AUDIT_EVENT_UPLOAD);
+        assert_ne!(AUDIT_EVENT_REPAIR, AUDIT_EVENT_QUEUE);
+        assert_ne!(AUDIT_EVENT_REPAIR, AUDIT_EVENT_AUTH);
     }
 
     #[test]

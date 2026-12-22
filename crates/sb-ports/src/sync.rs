@@ -509,8 +509,11 @@ pub trait SyncQueuePort {
     /// Record a successful upload: write state `synced`, the remote id and
     /// `at_ms` to the per-ride state row and drop the queue row, in one
     /// transaction. Once the ride is `synced` with a remote id a second call
-    /// changes nothing (D-V4-7: the remote id and the time are written once);
-    /// a conflict state is replaced with the new remote id (repair, BE-64).
+    /// changes nothing but clears a stale queue row (D-V4-7: the remote id and
+    /// the time are written once); a conflict state is replaced with the new
+    /// remote id (repair, BE-64). A manual re-sync that answers with the same
+    /// remote id keeps the upload instant of the first upload; a new remote id
+    /// (the `remoteMissing` repair, SYNC-05) is recorded with its own instant.
     fn record_uploaded(
         &mut self,
         ride_id: &RideId,
@@ -602,6 +605,29 @@ pub trait SyncQueuePort {
         &mut self,
         ride_id: &RideId,
         destination: SyncDestination,
+    ) -> Result<(), PortError>;
+
+    /// Put a ride back into the queue for a manual re-sync and repair (BE-64,
+    /// SYNC-08): one queue row in state `queued` with `attempts = 0`,
+    /// `next_attempt_at_ms = NULL` and the given content hash — the backoff
+    /// reset of D-V4-10 — and the per-ride state row `queued` at `at_ms` with
+    /// the last attempt's facts cleared (`http_status`, `error_text`,
+    /// `remote_missing`), keeping `remote_id` and `uploaded_at_epoch_ms` so
+    /// the answer can tell a re-sync of the same remote activity from a new
+    /// one. `queued_at_ms` is the ride's own start time: a row that already
+    /// exists keeps its stored `queued_at_ms` (SYNC-02 — never rewritten).
+    ///
+    /// Unlike [`SyncQueuePort::enqueue`], this deliberately re-queues a ride
+    /// whose state is already `synced` — the manual re-sync of SYNC-08 — and
+    /// overrides a failed row's wait and attempt count. One durable
+    /// transaction; a ride with no state row yet gets both rows created.
+    fn reset_for_repair(
+        &mut self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+        queued_at_ms: i64,
+        content_hash: &str,
+        at_ms: i64,
     ) -> Result<(), PortError>;
 
     /// Another ride already `synced` at `destination` with the same content

@@ -17,12 +17,13 @@ use sb_adapter_store::SqliteStore;
 use sb_app::WorkoutLibrary;
 use sb_domain::{
     ControlMode, DeviceId, DeviceRole, EndedBy, InterventionKind, Metric, Millis, RideDevice,
-    RideHeader, RideId, RideIntervention, Sample, SourceId, StartModeSource, Watt,
+    RideHeader, RideId, RideIntervention, Sample, SourceId, StartModeSource, SyncConflictReason,
+    Watt,
 };
 use sb_ipc::HistoryQueryDto;
 use sb_ports::{
-    KeystoreAvailability, PortError, RideLogPort, Secret, SecretPort, SyncActor, SyncAuditEntry,
-    SyncCredentialsPort, SyncDestination, SyncQueuePort,
+    DeletionReason, KeystoreAvailability, PortError, RetentionPort, RideLogPort, Secret,
+    SecretPort, SyncActor, SyncAuditEntry, SyncCredentialsPort, SyncDestination, SyncQueuePort,
 };
 use sb_shell_laptop::{Runtime, Shell};
 use sb_testkit::{FakeAnswer, FakeIntervalsServer, FakeTrainer, InMemorySecrets, ManualClock};
@@ -349,14 +350,46 @@ fn the_default_build_sync_surface_switches_credentials_queue_and_ride_facts() {
         .expect_err("an empty ride id is refused");
     assert!(!invalid.retryable);
 
-    // `sync_now` with nothing queued makes no request; `repair_ride` of the
-    // synced ride keeps it synced and does not upload it again.
+    // `sync_now` with nothing queued makes no request. `repair_ride` is the
+    // manual re-sync of SYNC-08 (BE-64): it sends the same `external_id` again
+    // and the destination's all-dups answer keeps the ride `synced` with one
+    // remote activity and the first upload instant.
     let _ = shell.sync_now().expect("sync_now answers");
+    server.script_already_exists("i60000001");
     let repaired = shell
         .repair_ride(ride.as_str())
         .expect("repair_ride answers");
     assert_eq!(repaired.state, "synced");
-    assert_eq!(server.request_count(), 1);
+    assert_eq!(repaired.queue.len(), 0);
+    assert_eq!(server.request_count(), 2);
+    let replayed = server.last_request().expect("the re-sync was captured");
+    replayed.assert_external_id(ride.as_str());
+    replayed.assert_basic_auth(DUMMY_KEY);
+    let after_repair = shell
+        .ride_detail(ride.as_str())
+        .expect("ride detail answers");
+    assert_eq!(after_repair.uploads.len(), 1);
+    assert_eq!(
+        after_repair.uploads[0].remote_id.as_deref(),
+        Some("i60000001"),
+        "the same remote activity is named"
+    );
+    assert_eq!(
+        after_repair.uploads[0].uploaded_at_epoch_ms,
+        Some(now_ms),
+        "the upload instant of the first upload stays (D-V4-7)"
+    );
+    let audit = shell
+        .sync_audit(Some(ride.as_str().to_string()))
+        .expect("sync_audit answers");
+    assert_eq!(
+        audit.entries.last().expect("the re-sync row").outcome,
+        "alreadySynced"
+    );
+    assert_eq!(
+        audit.entries.last().expect("the re-sync row").actor,
+        "manual"
+    );
     let bad_repair = shell
         .repair_ride("not a ride id!")
         .expect_err("an invalid ride id is refused");
@@ -490,9 +523,8 @@ fn the_default_build_auth_stop_reject_switch_off_and_manual_retry() {
     assert!(outcomes.contains(&"rateLimited"));
     assert_eq!(audit.entries.last().expect("manual row").actor, "manual");
 
-    // `repair_ride` of a ride with no queue row queues and uploads a finalised
-    // ride that was never uploaded (its state row exists as synced here, so it
-    // stays as it is); a freshly seeded ride without any sync row is queued.
+    // `repair_ride` of a finalised ride with no sync state queues and uploads
+    // it (BE-64); a never-queued ride becomes queued and then synced.
     let ride_c = seed_stored_finalised_ride(&dir, "ride-1797444004000", EPOCH_MS + 2_000, 220);
     server.script_upload_created("i60000004");
     let repaired = shell
@@ -832,5 +864,244 @@ fn a_re_recorded_duplicate_is_suppressed_without_a_request_and_reads_synced() {
         .expect("sync_tick answers");
     assert_eq!(again.queue.len(), 0);
     assert_eq!(server.request_count(), 1);
+    shell.shutdown();
+}
+
+/// BE-64 — manual re-sync and repair per ride and destination (SYNC-08,
+/// SYNC-05, D-V4-7, D-V4-10): a failed ride behind a 2 h wait is repaired at
+/// once with actor `manual` on the audit rows, a second repair sends the same
+/// `external_id` and the fake server's all-dups answer keeps it `synced` with
+/// one remote activity, a never-uploaded finalised ride is queued and
+/// uploaded, a tombstoned ride is refused with nothing written, and a
+/// `remoteMissing` ride is re-uploaded with a new remote id — and no audit
+/// row, status or detail answer carries the key.
+#[test]
+fn repair_resets_a_failed_wait_repeats_idempotently_refuses_a_tombstone_and_re_uploads_remote_missing()
+ {
+    let server = FakeIntervalsServer::start();
+    server.script(FakeAnswer::retry_after_seconds(7_200));
+    let dir = DataDir::new("repair-full");
+    let ride = seed_stored_finalised_ride(&dir, "ride-1797447000000", EPOCH_MS, 250);
+    let clock = Arc::new(ManualClock::new(EPOCH_MS));
+    let shell = Shell::from_runtime(
+        runtime_in(&dir, Arc::clone(&clock), server.base_url()),
+        SLOW_TICK,
+    )
+    .expect("the shell opens");
+    shell.set_credential(DUMMY_KEY).expect("the key saves");
+    shell
+        .set_sync_switch("rideUpload", true)
+        .expect("ride upload switches on");
+    queue_ride(&dir, &ride, EPOCH_MS);
+    let now_ms = i64::try_from(EPOCH_MS).unwrap();
+
+    // The automatic pass walks into a 429 with `Retry-After: 2 h`: the row
+    // waits behind a 2 h step and counts its first attempt.
+    let failed = shell.sync_tick(now_ms).expect("sync_tick answers");
+    assert_eq!(failed.state, "failed");
+    assert_eq!(failed.queue.len(), 1);
+    assert_eq!(failed.queue[0].attempts, 1);
+    assert_eq!(
+        failed.queue[0].next_attempt_at_epoch_ms,
+        Some(now_ms + 7_200_000)
+    );
+    assert_eq!(server.request_count(), 1);
+
+    // Repair: resets the wait and uploads at once, with actor `manual` on the
+    // repair row and the attempt row.
+    server.script_upload_created("i70000001");
+    let repaired = shell
+        .repair_ride(ride.as_str())
+        .expect("repair_ride answers");
+    assert_eq!(repaired.state, "synced");
+    assert_eq!(repaired.queue.len(), 0);
+    assert_eq!(server.request_count(), 2);
+    server
+        .last_request()
+        .expect("the repair upload was captured")
+        .assert_external_id(ride.as_str());
+    let detail = shell
+        .ride_detail(ride.as_str())
+        .expect("ride detail answers");
+    assert_eq!(detail.uploads.len(), 1);
+    assert_eq!(detail.uploads[0].remote_id.as_deref(), Some("i70000001"));
+    assert_eq!(detail.uploads[0].uploaded_at_epoch_ms, Some(now_ms));
+    let audit = shell
+        .sync_audit(Some(ride.as_str().to_string()))
+        .expect("sync_audit answers");
+    let events: Vec<(&str, &str, &str)> = audit
+        .entries
+        .iter()
+        .map(|entry| (entry.event.as_str(), entry.outcome.as_str(), entry.actor))
+        .collect();
+    assert_eq!(
+        events,
+        vec![
+            ("upload", "rateLimited", "automatic"),
+            ("repair", "queued", "manual"),
+            ("upload", "uploaded", "manual"),
+        ]
+    );
+    let repair_row = &audit.entries[1];
+    assert_eq!(repair_row.category, "rideUpload");
+    assert_eq!(repair_row.destination, "intervals");
+    assert_eq!(repair_row.http_status, None);
+    assert_eq!(repair_row.error_text, None);
+
+    // A second repair sends the same `external_id`; the fake server answers the
+    // documented 200 all-dups naming the same remote id → `synced`, still one
+    // remote activity and the first upload instant (D-V4-7).
+    server.script_already_exists("i70000001");
+    let again = shell
+        .repair_ride(ride.as_str())
+        .expect("the second repair answers");
+    assert_eq!(again.state, "synced");
+    assert_eq!(again.queue.len(), 0);
+    assert_eq!(server.request_count(), 3);
+    let requests = server.requests();
+    assert_eq!(
+        requests[1].external_id(),
+        requests[2].external_id(),
+        "the same stable external_id on every repair"
+    );
+    assert_eq!(
+        requests[2].external_id().as_deref(),
+        Some(format!("statsbiker:{}", ride.as_str()).as_str())
+    );
+    let detail = shell
+        .ride_detail(ride.as_str())
+        .expect("ride detail answers");
+    assert_eq!(detail.uploads.len(), 1);
+    assert_eq!(detail.uploads[0].remote_id.as_deref(), Some("i70000001"));
+    assert_eq!(
+        detail.uploads[0].uploaded_at_epoch_ms,
+        Some(now_ms),
+        "the upload instant of the first upload stays"
+    );
+    let audit = shell
+        .sync_audit(Some(ride.as_str().to_string()))
+        .expect("sync_audit answers");
+    let entries = &audit.entries;
+    assert_eq!(entries[entries.len() - 2].event, "repair");
+    assert_eq!(entries[entries.len() - 2].outcome, "queued");
+    assert_eq!(entries[entries.len() - 2].actor, "manual");
+    assert_eq!(entries[entries.len() - 1].event, "upload");
+    assert_eq!(entries[entries.len() - 1].outcome, "alreadySynced");
+    assert_eq!(entries[entries.len() - 1].actor, "manual");
+    assert_eq!(entries[entries.len() - 1].http_status, Some(200));
+
+    // A finalised ride that was never queued: repair queues and uploads it.
+    let never = seed_stored_finalised_ride(&dir, "ride-1797447001000", EPOCH_MS + 1_000, 255);
+    server.script_upload_created("i70000002");
+    let uploaded = shell
+        .repair_ride(never.as_str())
+        .expect("repair_ride answers");
+    assert_eq!(uploaded.state, "synced");
+    assert_eq!(uploaded.queue.len(), 0);
+    assert_eq!(server.request_count(), 4);
+    server
+        .last_request()
+        .expect("the upload was captured")
+        .assert_external_id(never.as_str());
+    let never_detail = shell
+        .ride_detail(never.as_str())
+        .expect("ride detail answers");
+    assert_eq!(never_detail.uploads.len(), 1);
+    assert_eq!(
+        never_detail.uploads[0].remote_id.as_deref(),
+        Some("i70000002")
+    );
+
+    // A tombstoned ride is refused non-retryably: no request, no audit row,
+    // no queue row.
+    let tombstoned = seed_stored_finalised_ride(&dir, "ride-1797447002000", EPOCH_MS + 2_000, 260);
+    {
+        let mut store = SqliteStore::open_in_data_dir(dir.path()).expect("the store opens");
+        store
+            .delete_ride(&tombstoned, true, DeletionReason::Athlete, EPOCH_MS + 3_000)
+            .expect("the confirmed delete writes the tombstone");
+    }
+    let audit_before = shell
+        .sync_audit(Some(tombstoned.as_str().to_string()))
+        .expect("sync_audit answers");
+    let refused = shell
+        .repair_ride(tombstoned.as_str())
+        .expect_err("a tombstoned ride is refused");
+    assert!(!refused.retryable);
+    assert!(!refused.message.contains(DUMMY_KEY));
+    assert_eq!(server.request_count(), 4);
+    let audit_after = shell
+        .sync_audit(Some(tombstoned.as_str().to_string()))
+        .expect("sync_audit answers");
+    assert_eq!(
+        audit_after, audit_before,
+        "no audit row for a refused repair"
+    );
+    assert_eq!(
+        shell
+            .sync_status()
+            .expect("sync_status answers")
+            .queue
+            .len(),
+        0
+    );
+
+    // A `remoteMissing` conflict: repair is the path that re-uploads the ride
+    // and records the new remote id.
+    {
+        let mut store = SqliteStore::open_in_data_dir(dir.path()).expect("the store opens");
+        store
+            .record_conflict(
+                &ride,
+                SyncDestination::Intervals,
+                SyncConflictReason::RemoteMissing,
+                now_ms + 10_000,
+            )
+            .expect("the conflict records");
+    }
+    let conflicted = shell
+        .ride_detail(ride.as_str())
+        .expect("ride detail answers");
+    assert_eq!(conflicted.sync[0].state, "conflict");
+    server.script_upload_created("i70000003");
+    let reuploaded = shell
+        .repair_ride(ride.as_str())
+        .expect("repair_ride answers");
+    assert_eq!(reuploaded.state, "synced");
+    assert_eq!(reuploaded.queue.len(), 0);
+    assert_eq!(server.request_count(), 5);
+    server
+        .last_request()
+        .expect("the repair upload was captured")
+        .assert_external_id(ride.as_str());
+    let detail = shell
+        .ride_detail(ride.as_str())
+        .expect("ride detail answers");
+    assert_eq!(detail.uploads.len(), 1);
+    assert_eq!(
+        detail.uploads[0].remote_id.as_deref(),
+        Some("i70000003"),
+        "the new remote id is recorded"
+    );
+    let persisted = SqliteStore::open_in_data_dir(dir.path()).expect("the store opens");
+    let state = persisted
+        .ride_state(&ride, SyncDestination::Intervals)
+        .expect("the state reads")
+        .expect("the state row exists");
+    assert_eq!(state.state, sb_domain::SyncState::Synced);
+    assert!(!state.remote_missing, "the missing flag is cleared");
+
+    // The key appears in no audit row and in no answer DTO.
+    let audit = shell.sync_audit(None).expect("sync_audit answers");
+    let audit_json = serde_json::to_string(&audit).expect("the audit serialises");
+    let status_json = serde_json::to_string(&reuploaded).expect("the status serialises");
+    let detail_json = serde_json::to_string(&detail).expect("the detail serialises");
+    for text in [&audit_json, &status_json, &detail_json] {
+        assert!(!text.contains(DUMMY_KEY), "{text}");
+    }
+    for entry in &audit.entries {
+        let text = format!("{entry:?}");
+        assert!(!text.contains(DUMMY_KEY), "{text}");
+    }
     shell.shutdown();
 }

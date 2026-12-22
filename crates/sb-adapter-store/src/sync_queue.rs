@@ -201,21 +201,43 @@ impl SyncQueuePort for SqliteStore {
         let tx = self.conn_mut().transaction().map_err(db_error)?;
         let existing = tx
             .query_row(
-                "SELECT state, remote_id FROM ride_sync_state \
+                "SELECT state, remote_id, uploaded_at_epoch_ms FROM ride_sync_state \
                  WHERE ride_id = ?1 AND destination = ?2",
                 params![ride_id.as_str(), destination.word()],
-                |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)),
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, Option<String>>(1)?,
+                        row.get::<_, Option<i64>>(2)?,
+                    ))
+                },
             )
             .optional()
             .map_err(db_error)?;
-        if let Some((state, Some(_))) = &existing
+        if let Some((state, Some(_), _)) = &existing
             && state == SyncState::Synced.word()
         {
             // The remote id and the upload instant are written once
-            // (D-V4-7): a repeat call changes nothing.
+            // (D-V4-7): a repeat call changes nothing but drops a stale queue
+            // row.
+            tx.execute(
+                "DELETE FROM sync_queue WHERE ride_id = ?1 AND destination = ?2",
+                params![ride_id.as_str(), destination.word()],
+            )
+            .map_err(db_error)?;
             tx.commit().map_err(db_error)?;
             return Ok(());
         }
+        // A manual re-sync whose answer names the same remote activity (the
+        // all-dups answer of SYNC-08) keeps the upload instant of the first
+        // upload; a new remote id (the `remoteMissing` repair, BE-64) is
+        // recorded with its own instant (D-V4-7).
+        let uploaded_at_epoch_ms = match &existing {
+            Some((_, Some(existing_id), Some(existing_at))) if existing_id == remote_id => {
+                *existing_at
+            }
+            _ => at_ms,
+        };
         tx.execute(
             "DELETE FROM sync_queue WHERE ride_id = ?1 AND destination = ?2",
             params![ride_id.as_str(), destination.word()],
@@ -225,13 +247,19 @@ impl SyncQueuePort for SqliteStore {
             "INSERT INTO ride_sync_state \
              (ride_id, destination, state, remote_id, uploaded_at_epoch_ms, error_text, \
               http_status, remote_missing, updated_at_ms) \
-             VALUES (?1, ?2, 'synced', ?3, ?4, NULL, NULL, 0, ?4) \
+             VALUES (?1, ?2, 'synced', ?3, ?4, NULL, NULL, 0, ?5) \
              ON CONFLICT (ride_id, destination) DO UPDATE SET \
              state = 'synced', remote_id = excluded.remote_id, \
              uploaded_at_epoch_ms = excluded.uploaded_at_epoch_ms, error_text = NULL, \
              http_status = NULL, remote_missing = 0, \
              updated_at_ms = excluded.updated_at_ms",
-            params![ride_id.as_str(), destination.word(), remote_id, at_ms],
+            params![
+                ride_id.as_str(),
+                destination.word(),
+                remote_id,
+                uploaded_at_epoch_ms,
+                at_ms
+            ],
         )
         .map_err(db_error)?;
         tx.commit().map_err(db_error)?;
@@ -411,6 +439,51 @@ impl SyncQueuePort for SqliteStore {
         tx.execute(
             "DELETE FROM sync_queue WHERE ride_id = ?1 AND destination = ?2",
             params![ride_id.as_str(), destination.word()],
+        )
+        .map_err(db_error)?;
+        tx.commit().map_err(db_error)?;
+        Ok(())
+    }
+
+    fn reset_for_repair(
+        &mut self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+        queued_at_ms: i64,
+        content_hash: &str,
+        at_ms: i64,
+    ) -> Result<(), PortError> {
+        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        // The queue row goes back to `queued` with zero attempts and no wait
+        // (D-V4-10); an existing row keeps its original `queued_at_ms`.
+        tx.execute(
+            "INSERT INTO sync_queue \
+             (ride_id, destination, queued_at_ms, attempts, next_attempt_at_ms, state, content_hash) \
+             VALUES (?1, ?2, ?3, 0, NULL, 'queued', ?4) \
+             ON CONFLICT (ride_id, destination) DO UPDATE SET \
+             attempts = 0, next_attempt_at_ms = NULL, state = 'queued', \
+             content_hash = excluded.content_hash",
+            params![
+                ride_id.as_str(),
+                destination.word(),
+                queued_at_ms,
+                content_hash
+            ],
+        )
+        .map_err(db_error)?;
+        // The per-ride state row is `queued` with the last attempt's facts
+        // cleared; the remote id and the upload instant stay so a re-sync of
+        // the same remote activity keeps its first upload instant (D-V4-7).
+        tx.execute(
+            "INSERT INTO ride_sync_state \
+             (ride_id, destination, state, content_hash, http_status, error_text, \
+              remote_missing, updated_at_ms) \
+             VALUES (?1, ?2, 'queued', ?3, NULL, NULL, 0, ?4) \
+             ON CONFLICT (ride_id, destination) DO UPDATE SET \
+             state = 'queued', content_hash = excluded.content_hash, \
+             http_status = NULL, error_text = NULL, remote_missing = 0, \
+             updated_at_ms = excluded.updated_at_ms",
+            params![ride_id.as_str(), destination.word(), content_hash, at_ms],
         )
         .map_err(db_error)?;
         tx.commit().map_err(db_error)?;

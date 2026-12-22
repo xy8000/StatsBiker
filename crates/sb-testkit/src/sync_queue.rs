@@ -163,16 +163,30 @@ impl SyncQueuePort for InMemorySyncQueue {
             && record.state == SyncState::Synced
             && record.remote_id.is_some()
         {
-            // The remote id and the upload instant are written once.
+            // The remote id and the upload instant are written once; a stale
+            // queue row is still dropped.
+            self.queue.remove(&key);
             return Ok(());
         }
+        // A manual re-sync whose answer names the same remote activity keeps
+        // the upload instant of the first upload; a new remote id (the
+        // `remoteMissing` repair, BE-64) is recorded with its own instant.
+        let uploaded_at_epoch_ms = match self.states.get(&key) {
+            Some(record)
+                if record.remote_id.as_deref() == Some(remote_id)
+                    && record.uploaded_at_epoch_ms.is_some() =>
+            {
+                record.uploaded_at_epoch_ms
+            }
+            _ => Some(at_ms),
+        };
         self.queue.remove(&key);
         self.states
             .entry(key)
             .and_modify(|record| {
                 record.state = SyncState::Synced;
                 record.remote_id = Some(remote_id.to_string());
-                record.uploaded_at_epoch_ms = Some(at_ms);
+                record.uploaded_at_epoch_ms = uploaded_at_epoch_ms;
                 record.http_status = None;
                 record.error_text = None;
                 record.remote_missing = false;
@@ -183,7 +197,7 @@ impl SyncQueuePort for InMemorySyncQueue {
                 destination,
                 state: SyncState::Synced,
                 remote_id: Some(remote_id.to_string()),
-                uploaded_at_epoch_ms: Some(at_ms),
+                uploaded_at_epoch_ms,
                 content_hash: None,
                 http_status: None,
                 error_text: None,
@@ -350,6 +364,62 @@ impl SyncQueuePort for InMemorySyncQueue {
         destination: SyncDestination,
     ) -> Result<(), PortError> {
         self.queue.remove(&Self::key(ride_id, destination));
+        Ok(())
+    }
+
+    fn reset_for_repair(
+        &mut self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+        queued_at_ms: i64,
+        content_hash: &str,
+        at_ms: i64,
+    ) -> Result<(), PortError> {
+        let key = Self::key(ride_id, destination);
+        match self.queue.get_mut(&key) {
+            Some(job) => {
+                job.attempts = 0;
+                job.next_attempt_at_ms = None;
+                job.state = SyncState::Queued;
+                job.content_hash = content_hash.to_string();
+            }
+            None => {
+                self.queue.insert(
+                    key.clone(),
+                    SyncJob {
+                        ride_id: ride_id.clone(),
+                        destination,
+                        queued_at_ms,
+                        attempts: 0,
+                        next_attempt_at_ms: None,
+                        state: SyncState::Queued,
+                        content_hash: content_hash.to_string(),
+                    },
+                );
+            }
+        }
+        self.states
+            .entry(key)
+            .and_modify(|record| {
+                record.state = SyncState::Queued;
+                record.content_hash = Some(content_hash.to_string());
+                record.http_status = None;
+                record.error_text = None;
+                record.remote_missing = false;
+                record.updated_at_ms = at_ms;
+            })
+            .or_insert_with(|| RideSyncRecord {
+                ride_id: ride_id.clone(),
+                destination,
+                state: SyncState::Queued,
+                remote_id: None,
+                uploaded_at_epoch_ms: None,
+                content_hash: Some(content_hash.to_string()),
+                http_status: None,
+                error_text: None,
+                remote_missing: false,
+                updated_at_ms: at_ms,
+            });
         Ok(())
     }
 
@@ -1095,6 +1165,144 @@ pub fn sync_queue_port_contract(mut fresh: impl FnMut() -> Box<dyn SyncQueuePort
             );
             assert_eq!(winner.remote_id.as_deref(), Some("i-original"));
         }
+    }
+
+    // 13. `reset_for_repair` (BE-64, SYNC-08): the queue row goes back to
+    //     `queued` with zero attempts and no wait (the original start time
+    //     kept), the per-ride state is `queued` with the failed facts cleared;
+    //     a `synced` ride is re-queued by hand and an all-dups answer naming
+    //     the same remote id keeps the first upload instant; a new remote id
+    //     (the `remoteMissing` repair) is recorded with its own instant.
+    {
+        let mut port = fresh();
+        let repair_ride = ride("ride-repair");
+        port.enqueue(&repair_ride, destination, 1_000, "h-old")
+            .unwrap();
+        port.mark_uploading(&repair_ride, destination, 3, 1_100)
+            .unwrap();
+        port.record_failure(
+            &repair_ride,
+            destination,
+            &SyncFailure {
+                attempt: 3,
+                next_attempt_at_ms: Some(9_000_000),
+                http_status: Some(429),
+                error_text: Some("429 Too Many Requests"),
+                at_ms: 1_200,
+            },
+        )
+        .unwrap();
+
+        port.reset_for_repair(&repair_ride, destination, 7_777, "h-new", 2_000)
+            .unwrap();
+        let row = port.queue_row(&repair_ride, destination).unwrap().unwrap();
+        assert_eq!(row.attempts, 0, "the backoff reset also resets the count");
+        assert_eq!(row.next_attempt_at_ms, None, "no wait is scheduled");
+        assert_eq!(row.state, SyncState::Queued);
+        assert_eq!(
+            row.queued_at_ms, 1_000,
+            "an existing queue row keeps its original start time"
+        );
+        assert_eq!(row.content_hash, "h-new");
+        let state = port.ride_state(&repair_ride, destination).unwrap().unwrap();
+        assert_eq!(state.state, SyncState::Queued);
+        assert_eq!(state.http_status, None, "the failed status is cleared");
+        assert_eq!(state.error_text, None, "the error line is cleared");
+        assert!(!state.remote_missing);
+        assert_eq!(state.updated_at_ms, 2_000);
+        assert_eq!(
+            port.due(destination, 2_000).unwrap().len(),
+            1,
+            "a repaired row is due at once"
+        );
+
+        // The first upload: synced with the remote id and its instant.
+        port.record_uploaded(&repair_ride, destination, "i-1", 2_100)
+            .unwrap();
+        let synced = port.ride_state(&repair_ride, destination).unwrap().unwrap();
+        assert_eq!(synced.state, SyncState::Synced);
+        assert_eq!(synced.remote_id.as_deref(), Some("i-1"));
+        assert_eq!(synced.uploaded_at_epoch_ms, Some(2_100));
+
+        // A manual re-sync of the synced ride: re-queued by hand with the
+        // remote id kept for the answer comparison; the all-dups answer naming
+        // the same remote id keeps the upload instant of the first upload
+        // (D-V4-7) and drops the queue row again.
+        port.reset_for_repair(&repair_ride, destination, 7_777, "h-new", 3_000)
+            .unwrap();
+        let queued = port.ride_state(&repair_ride, destination).unwrap().unwrap();
+        assert_eq!(queued.state, SyncState::Queued);
+        assert_eq!(
+            queued.remote_id.as_deref(),
+            Some("i-1"),
+            "the remote id is kept until the answer names the new one"
+        );
+        assert_eq!(queued.uploaded_at_epoch_ms, Some(2_100));
+        assert_eq!(port.pending_count(destination).unwrap(), 1);
+        port.record_uploaded(&repair_ride, destination, "i-1", 3_100)
+            .unwrap();
+        let again = port.ride_state(&repair_ride, destination).unwrap().unwrap();
+        assert_eq!(again.state, SyncState::Synced);
+        assert_eq!(again.remote_id.as_deref(), Some("i-1"));
+        assert_eq!(
+            again.uploaded_at_epoch_ms,
+            Some(2_100),
+            "the same remote id keeps the upload instant of the first upload"
+        );
+        assert_eq!(again.updated_at_ms, 3_100);
+        assert_eq!(port.queue_row(&repair_ride, destination).unwrap(), None);
+
+        // A new remote id — the `remoteMissing` repair of BE-64 / SYNC-05 —
+        // is recorded with its own upload instant.
+        port.record_conflict(
+            &repair_ride,
+            destination,
+            SyncConflictReason::RemoteMissing,
+            4_000,
+        )
+        .unwrap();
+        assert!(
+            port.ride_state(&repair_ride, destination)
+                .unwrap()
+                .unwrap()
+                .remote_missing
+        );
+        port.reset_for_repair(&repair_ride, destination, 7_777, "h-new", 4_100)
+            .unwrap();
+        assert!(
+            !port
+                .ride_state(&repair_ride, destination)
+                .unwrap()
+                .unwrap()
+                .remote_missing,
+            "the conflict flag is cleared by the repair reset"
+        );
+        port.record_uploaded(&repair_ride, destination, "i-2", 4_200)
+            .unwrap();
+        let reuploaded = port.ride_state(&repair_ride, destination).unwrap().unwrap();
+        assert_eq!(reuploaded.state, SyncState::Synced);
+        assert_eq!(reuploaded.remote_id.as_deref(), Some("i-2"));
+        assert_eq!(reuploaded.uploaded_at_epoch_ms, Some(4_200));
+        assert!(!reuploaded.remote_missing);
+
+        // A never-uploaded ride with no rows at all: the reset creates both
+        // rows at the ride's own start time.
+        let fresh_ride = ride("ride-never-uploaded");
+        port.reset_for_repair(&fresh_ride, destination, 5_000, "h-fresh", 6_000)
+            .unwrap();
+        let row = port.queue_row(&fresh_ride, destination).unwrap().unwrap();
+        assert_eq!(row.queued_at_ms, 5_000);
+        assert_eq!(row.attempts, 0);
+        assert_eq!(row.next_attempt_at_ms, None);
+        assert_eq!(row.state, SyncState::Queued);
+        assert_eq!(row.content_hash, "h-fresh");
+        let state = port.ride_state(&fresh_ride, destination).unwrap().unwrap();
+        assert_eq!(state.state, SyncState::Queued);
+        assert_eq!(state.content_hash.as_deref(), Some("h-fresh"));
+        assert_eq!(state.remote_id, None);
+        assert_eq!(state.uploaded_at_epoch_ms, None);
+        assert_eq!(state.updated_at_ms, 6_000);
+        assert_eq!(port.pending_count(destination).unwrap(), 1);
     }
 }
 
