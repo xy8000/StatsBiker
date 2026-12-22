@@ -24,7 +24,10 @@
 
 use std::fmt;
 
-use sb_domain::{ExportFormat, ExportModel, RideId, SyncConflictReason, SyncState, UploadOutcome};
+use sb_domain::{
+    ExportFormat, ExportModel, RideId, SyncConflictReason, SyncCredentialState, SyncState,
+    UploadOutcome,
+};
 
 use crate::error::PortError;
 use crate::secret::Secret;
@@ -590,6 +593,86 @@ pub trait SyncQueuePort {
     /// `ride_id` when given, together with the total row count across the
     /// whole log.
     fn audit_read(&self, ride_id: Option<&RideId>) -> Result<SyncAuditLog, PortError>;
+}
+
+/// One destination's stored credential record (`sync_credentials`, migration
+/// 0022, BE-61, SYNC-09, D-V4-12): the reference into the OS keystore and the
+/// key's last four characters — never the key.
+///
+/// `secret_ref` is `statsbiker.sync.<destination>` and the key itself lives
+/// only in [`SecretPort`](crate::SecretPort); `last_four` is the last four
+/// characters of the saved key (what the screen prints as `•••• 7f2a`);
+/// `saved_at_ms` is the instant the record was written; `state` is `saved`
+/// (no refusal known) or `rejected` (a 401/403 stopped the destination's
+/// queue until the key is replaced). No record at all
+/// ([`SyncCredentialsPort::credential_record`] answers `None`) is the
+/// contract's `state: none`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SyncCredentialRecord {
+    /// The destination the record belongs to.
+    pub destination: SyncDestination,
+    /// The keystore reference the key is stored under.
+    pub secret_ref: String,
+    /// The last four characters of the key; never the key.
+    pub last_four: String,
+    /// When the record was written, epoch milliseconds.
+    pub saved_at_ms: i64,
+    /// `saved` or `rejected` (`none` is the absence of a record).
+    pub state: SyncCredentialState,
+}
+
+/// The stored credential record of one destination (BE-61, SYNC-09, D-V4-12,
+/// migration 0022).
+///
+/// **No column can hold the key.** The port carries the keystore reference
+/// and the last four characters only; the key is written to and read from
+/// [`SecretPort`](crate::SecretPort) under the record's `secret_ref` by the
+/// use case, and never reaches the store, an audit row, an error text or a
+/// DTO.
+///
+/// `save_credential_record` is the one write for both a first save and a
+/// rotation (SYNC-09): it records the reference, the last four characters,
+/// the instant and state `saved`, replacing any earlier record under the same
+/// destination while the queue rows and every ride stay untouched.
+/// `mark_rejected` turns the stored state `rejected` (after a 401/403).
+/// `clear_credential_record` deletes the record — the credential half of
+/// Q42 = a's `Disconnect`: the caller deletes the keystore entry through
+/// `SecretPort::delete` and returns the four switches to off; rides and queue
+/// rows stay.
+pub trait SyncCredentialsPort {
+    /// The destination's stored credential record; `None` when no credential
+    /// is saved (the contract's `state: none`).
+    fn credential_record(
+        &self,
+        destination: SyncDestination,
+    ) -> Result<Option<SyncCredentialRecord>, PortError>;
+
+    /// Save (or rotate) the destination's credential record with state
+    /// `saved`; a record already stored for the destination is replaced.
+    /// `last_four` must be exactly four characters and `secret_ref` non-empty
+    /// — anything else is a loud, permanent [`PortError::Store`] and changes
+    /// nothing.
+    fn save_credential_record(
+        &mut self,
+        destination: SyncDestination,
+        secret_ref: &str,
+        last_four: &str,
+        at_ms: i64,
+    ) -> Result<SyncCredentialRecord, PortError>;
+
+    /// Mark the destination's credential `rejected` (the destination answered
+    /// 401/403, SYNC-09); the reference, the last four characters and the
+    /// saved instant stay. A destination with no record is a loud, permanent
+    /// [`PortError::Store`].
+    fn mark_rejected(
+        &mut self,
+        destination: SyncDestination,
+    ) -> Result<SyncCredentialRecord, PortError>;
+
+    /// Delete the destination's credential record (Q42 = a: the record half of
+    /// `Disconnect`); deleting an absent record is a no-op. Rides and queue
+    /// rows are untouched.
+    fn clear_credential_record(&mut self, destination: SyncDestination) -> Result<(), PortError>;
 }
 
 /// What [`SyncQueuePort`] stores in place of the credential in an error text.

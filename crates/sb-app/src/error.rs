@@ -113,6 +113,13 @@ pub enum AppError {
     /// recording (BE-56).
     #[error("ride {ride} was merged into {into} and is not uploaded on its own")]
     RideMerged { ride: String, into: String },
+
+    /// The API key handed to `set_credential` is shorter than the four
+    /// characters the credential record keeps as the last four (SYNC-09,
+    /// BE-61, D-V4-12). Non-retryable: nothing is written to the keystore or
+    /// the store.
+    #[error("the API key is too short: at least 4 characters are needed")]
+    ApiKeyTooShort,
 }
 
 impl AppError {
@@ -139,7 +146,8 @@ impl AppError {
             | AppError::MergeRefused { .. }
             | AppError::DeleteRefused { .. }
             | AppError::RideUploadOff
-            | AppError::RideMerged { .. } => false,
+            | AppError::RideMerged { .. }
+            | AppError::ApiKeyTooShort => false,
         }
     }
 }

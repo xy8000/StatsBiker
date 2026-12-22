@@ -1,0 +1,214 @@
+//! The credential record and rotation (BE-61, SYNC-09, D-V4-12, Q41 = a,
+//! Q42 = a).
+//!
+//! The store keeps only the keystore reference and the key's last four
+//! characters ([`SyncCredentialsPort`]); the key itself lives **only** in the
+//! OS keystore ([`SecretPort`]) under `statsbiker.sync.<destination>`. This
+//! module is the one place that pairs the two:
+//!
+//! * [`set_credential`] — save or rotate the key. `SecretPort::availability()`
+//!   must be `Available` (Q41 = a: with no keystore, the key is not saved and
+//!   nothing is written; a non-retryable refusal), the key is stored in the
+//!   keystore under [`credential_reference`], then the record is saved with
+//!   `last_four` = the key's last four characters and state `saved`. A key
+//!   shorter than four characters is refused non-retryably and writes nothing.
+//!   Rotation is the same call: the keystore entry is replaced under the same
+//!   reference and the record is overwritten; the queue rows and every ride
+//!   stay, so the next run uploads with the new key and the same `external_id`
+//!   (SYNC-09, no duplicate).
+//! * [`credential_state`] — the credential surface's answer: the stored state
+//!   word (`none`, `saved` or `rejected`) and the last four characters. A
+//!   restored record without its keystore entry (or a machine with no
+//!   keystore) reads `none` — the key is asked for again (D-V4-12).
+//! * [`mark_rejected`] — persist the `rejected` word after a 401/403
+//!   ([`crate::run_due`] reports the refusal; the caller records it here).
+//!
+//! Nothing here returns, prints or stores the key: [`CredentialView`] carries
+//! the state word and the last four characters only, and no adapter type
+//! appears — both the keystore and the record are ports.
+
+use sb_ports::{
+    KeystoreAvailability, PortError, Secret, SecretPort, SyncCredentialRecord, SyncCredentialState,
+    SyncCredentialsPort, SyncDestination,
+};
+
+use crate::error::AppError;
+
+/// The one destination of the slice (D-V4-2, Q43 = a): Intervals.icu.
+const DESTINATION: SyncDestination = SyncDestination::Intervals;
+
+/// The keystore reference of `destination` (D-V4-12):
+/// `statsbiker.sync.<destination>`.
+pub fn credential_reference(destination: SyncDestination) -> String {
+    format!("statsbiker.sync.{}", destination.word())
+}
+
+/// What the credential surface shows for the destination: the state word
+/// (`none`, `saved` or `rejected`) and the key's last four characters — never
+/// the key (D-V4-12).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CredentialView {
+    /// The contract's credential state word.
+    pub state: SyncCredentialState,
+    /// The last four characters while a usable credential is stored; `None`
+    /// while the state is `none`.
+    pub last_four: Option<String>,
+}
+
+impl CredentialView {
+    /// No credential is usable for the destination (`state: none`).
+    pub fn none() -> Self {
+        Self {
+            state: SyncCredentialState::None,
+            last_four: None,
+        }
+    }
+
+    /// The contract's `saved` flag: a credential record is stored and usable
+    /// (`state != none`).
+    pub fn saved(&self) -> bool {
+        self.state != SyncCredentialState::None
+    }
+
+    /// Project one stored record onto the view (the absence of a record is
+    /// [`CredentialView::none`]).
+    fn from_record(record: &SyncCredentialRecord) -> Self {
+        match record.state {
+            SyncCredentialState::Saved => Self {
+                state: SyncCredentialState::Saved,
+                last_four: Some(record.last_four.clone()),
+            },
+            SyncCredentialState::Rejected => Self {
+                state: SyncCredentialState::Rejected,
+                last_four: Some(record.last_four.clone()),
+            },
+            SyncCredentialState::None => Self::none(),
+        }
+    }
+}
+
+/// Save or rotate the destination's API key (BE-61, SYNC-09, Q41 = a,
+/// D-V4-12).
+///
+/// The key must be at least four characters (a shorter key is the
+/// non-retryable [`AppError::ApiKeyTooShort`] and writes nothing). The
+/// keystore must be available (else the non-retryable
+/// [`PortError::SecretUnavailable`] and nothing is written — no plain-text
+/// fallback, Q41 = a). The key is stored in the keystore under
+/// [`credential_reference`] first, then the record (the reference, the last
+/// four characters and `now_ms`, state `saved`) is saved; replacing a stored
+/// key is the same call and leaves the queue rows untouched. Answers the
+/// resulting view (`saved` with the new last four).
+pub fn set_credential(
+    secrets: &mut dyn SecretPort,
+    records: &mut dyn SyncCredentialsPort,
+    api_key: &Secret,
+    now_ms: i64,
+) -> Result<CredentialView, AppError> {
+    let Some(last_four) = last_four_characters(api_key.expose()) else {
+        return Err(AppError::ApiKeyTooShort);
+    };
+    if secrets.availability() != KeystoreAvailability::Available {
+        return Err(AppError::Port(PortError::SecretUnavailable));
+    }
+    let reference = credential_reference(DESTINATION);
+    secrets.store(&reference, api_key)?;
+    let record = records.save_credential_record(DESTINATION, &reference, &last_four, now_ms)?;
+    Ok(CredentialView::from_record(&record))
+}
+
+/// Read the destination's credential state (BE-61, SYNC-09, D-V4-12): the
+/// stored record checked against the keystore.
+///
+/// No record reads `none`. A record whose keystore is unavailable or whose
+/// key is no longer in the keystore reads `none` too — a restored reference
+/// without its key asks for the key again (D-V4-12, Q41 = a). Otherwise the
+/// record's state word (`saved` or `rejected`) and last four characters are
+/// answered.
+pub fn credential_state(
+    records: &dyn SyncCredentialsPort,
+    secrets: &dyn SecretPort,
+) -> Result<CredentialView, AppError> {
+    let Some(record) = records.credential_record(DESTINATION)? else {
+        return Ok(CredentialView::none());
+    };
+    if secrets.availability() != KeystoreAvailability::Available {
+        return Ok(CredentialView::none());
+    }
+    match secrets.read(&record.secret_ref) {
+        Ok(Some(_key)) => Ok(CredentialView::from_record(&record)),
+        Ok(None) => Ok(CredentialView::none()),
+        Err(PortError::SecretUnavailable) => Ok(CredentialView::none()),
+        Err(error) => Err(AppError::Port(error)),
+    }
+}
+
+/// Persist the `rejected` credential word after a 401/403 (BE-61, SYNC-09,
+/// D-V4-10): turns the stored record's state `rejected` and answers the
+/// resulting view. The next run makes no request until a key is set with
+/// [`set_credential`]. A destination with no credential record is a loud,
+/// permanent [`PortError::Store`].
+pub fn mark_rejected(records: &mut dyn SyncCredentialsPort) -> Result<CredentialView, AppError> {
+    let record = records.mark_rejected(DESTINATION)?;
+    Ok(CredentialView::from_record(&record))
+}
+
+/// The last four **characters** of the key (not bytes: a non-ASCII key keeps
+/// four characters), or `None` when the key is shorter than four characters.
+fn last_four_characters(key: &str) -> Option<String> {
+    let chars: Vec<char> = key.chars().collect();
+    if chars.len() < 4 {
+        return None;
+    }
+    Some(chars[chars.len() - 4..].iter().collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sync_run::CREDENTIAL_REFERENCE;
+
+    #[test]
+    fn the_reference_is_the_one_statsbiker_sync_reference_and_the_last_four_counts_characters() {
+        assert_eq!(credential_reference(DESTINATION), CREDENTIAL_REFERENCE);
+        assert_eq!(
+            credential_reference(DESTINATION),
+            "statsbiker.sync.intervals"
+        );
+        for destination in SyncDestination::ALL {
+            assert_eq!(
+                credential_reference(destination),
+                format!("statsbiker.sync.{}", destination.word())
+            );
+        }
+
+        assert_eq!(
+            last_four_characters("test-key-not-real").as_deref(),
+            Some("real")
+        );
+        assert_eq!(
+            last_four_characters("test-key-äöü").as_deref(),
+            Some("-äöü"),
+            "the rule counts characters, not bytes"
+        );
+        assert_eq!(last_four_characters("abcd").as_deref(), Some("abcd"));
+        assert_eq!(last_four_characters("abc"), None);
+        assert_eq!(last_four_characters("äöü"), None);
+        assert_eq!(last_four_characters(""), None);
+    }
+
+    #[test]
+    fn a_view_without_a_credential_is_not_saved_and_none_carries_no_last_four() {
+        let none = CredentialView::none();
+        assert_eq!(none.state, SyncCredentialState::None);
+        assert_eq!(none.last_four, None);
+        assert!(!none.saved());
+        let saved = CredentialView {
+            state: SyncCredentialState::Saved,
+            last_four: Some("7f2a".to_string()),
+        };
+        assert!(saved.saved());
+        let debug = format!("{saved:?}");
+        assert!(!debug.contains("test-key-not-real"), "{debug}");
+    }
+}

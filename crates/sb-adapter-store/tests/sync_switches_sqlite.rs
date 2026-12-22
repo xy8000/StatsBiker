@@ -268,14 +268,15 @@ fn migration_20_applies_on_a_fresh_store_and_on_a_store_at_19() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 21, "migration 21 is recorded in user_version");
+    assert_eq!(version, 22, "migration 22 is recorded in user_version");
     // Roll back to a store at 19: the migration-20 table and the tables of
     // the later migration 21 (BE-58) are gone.
     raw.execute_batch(
         "DROP TABLE sync_switches;
          DROP TABLE sync_queue;
          DROP TABLE ride_sync_state;
-         DROP TABLE sync_audit_log;",
+         DROP TABLE sync_audit_log;
+         DROP TABLE sync_credentials;",
     )
     .unwrap();
     raw.pragma_update(None, "user_version", 19).unwrap();
@@ -288,7 +289,7 @@ fn migration_20_applies_on_a_fresh_store_and_on_a_store_at_19() {
         .unwrap()
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 21);
+    assert_eq!(version, 22);
     assert_eq!(
         store.sync_switches(SyncDestination::Intervals).unwrap(),
         SyncSwitches::ALL_OFF
