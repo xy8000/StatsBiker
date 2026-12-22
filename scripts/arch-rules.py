@@ -40,7 +40,7 @@ TABLE: dict[str, dict] = {
         "banned": [
             "serde", "Serialize", "Deserialize", "async", "tokio", "futures",
             "std::fs", "std::net", "std::env", "std::process", "std::thread",
-            "SystemTime", "Instant", "chrono", "btleplug", "tauri", "ureq",
+            "SystemTime", "Instant", "chrono", "btleplug", "tauri", "ureq", "keyring",
         ],
         "why": "the domain is pure: no I/O, no clock, no runtime, no serialiser (ADR-0002, ADR-0004, ADR-0005)",
     },
@@ -51,7 +51,7 @@ TABLE: dict[str, dict] = {
         "banned": [
             "serde", "Serialize", "Deserialize", "async", "tokio", "futures",
             "std::fs", "std::net", "std::env", "std::process", "btleplug", "tauri",
-            "ureq",
+            "ureq", "keyring",
         ],
         "why": "a port is a trait over domain types: synchronous, serialiser-free, implementable by a Vec (ADR-0005)",
     },
@@ -59,67 +59,74 @@ TABLE: dict[str, dict] = {
         "layer": 2,
         "internal": {"sb-domain", "sb-ports"},
         "external": {"thiserror"},
-        "banned": ["serde", "async", "tokio", "btleplug", "tauri", "reqwest", "rusqlite", "std::fs", "std::path", "ureq"],
+        "banned": ["serde", "async", "tokio", "btleplug", "tauri", "reqwest", "rusqlite", "std::fs", "std::path", "ureq", "keyring"],
         "why": "use cases orchestrate ports and name no technology",
     },
     "sb-testkit": {
         "layer": 2,
         "internal": {"sb-domain", "sb-ports"},
         "external": set(),
-        "banned": ["serde", "btleplug", "tauri", "reqwest", "ureq"],
+        "banned": ["serde", "btleplug", "tauri", "reqwest", "ureq", "keyring"],
         "why": "doubles implement ports and nothing else; dev-dependency only",
     },
     "sb-ipc": {
         "layer": 3,
         "internal": {"sb-domain", "sb-app"},
         "external": {"serde", "ts-rs"},
-        "banned": ["btleplug", "tauri", "reqwest", "rusqlite", "std::fs", "ureq"],
+        "banned": ["btleplug", "tauri", "reqwest", "rusqlite", "std::fs", "ureq", "keyring"],
         "why": "the UI contract is the only place a ride becomes JSON; it may not reach an adapter",
     },
     "sb-adapter-ble": {
         "layer": 3,
         "internal": {"sb-domain", "sb-ports"},
         "external": {"thiserror", "btleplug", "tokio", "tokio-stream"},
-        "banned": ["tauri", "serde", "ureq"],
+        "banned": ["tauri", "serde", "ureq", "keyring"],
         "why": "the radio adapter: btleplug and its runtime stop here (PLT-18, NFR-56)",
     },
     "sb-adapter-sim": {
         "layer": 3,
         "internal": {"sb-domain", "sb-ports"},
         "external": set(),
-        "banned": ["btleplug", "tauri", "serde", "ureq"],
+        "banned": ["btleplug", "tauri", "serde", "ureq", "keyring"],
         "why": "the deterministic fault simulator (NFR-26): ports only, no radio, no clock, no I/O (W2)",
     },
     "sb-adapter-store": {
         "layer": 3,
         "internal": {"sb-domain", "sb-ports"},
         "external": {"rusqlite", "serde", "serde_json"},
-        "banned": ["btleplug", "tauri", "reqwest", "ureq"],
+        "banned": ["btleplug", "tauri", "reqwest", "ureq", "keyring"],
         "why": "the store owns the on-disk format: the SQLite database and the native template files behind the ports (Q20, ADR-0007, WKT-02, BE-23)",
     },
     "sb-adapter-sync": {
         "layer": 3,
         "internal": {"sb-domain", "sb-ports"},
         "external": {"ureq"},
-        "banned": ["btleplug", "tauri", "serde", "std::net", "TcpStream"],
+        "banned": ["btleplug", "tauri", "serde", "std::net", "TcpStream", "keyring"],
         "why": "the destination policy and the one upload client (BE-55, D-V4-4): `ureq` 3.6 with its default rustls TLS is the whole transport — no HTTP source written by hand (PLT-20, NFR-60), no serde (the UploadResponse id is read without it), and this is the only crate outside sb-testkit that may open a socket (D-V4-15)",
+    },
+    "sb-adapter-secret": {
+        "layer": 3,
+        "internal": {"sb-ports"},
+        "external": {"keyring"},
+        "banned": ["ureq", "btleplug", "tauri", "serde", "std::net", "TcpStream"],
+        "why": "the keystore adapter (BE-59, D-V4-5, Q41 = a): the OS keystore behind SecretPort — `keyring` 4.2 (`v1`: Secret Service via zbus on Linux, Keychain on macOS, Credential Manager on Windows) is the one crate that may name it (R5); no plain-text fallback, no network, no HTTP client",
     },
     "sb-adapter-export": {
         "layer": 3,
         "internal": {"sb-domain", "sb-ports"},
         "external": {"rustyfit", "embedded-io"},
-        "banned": ["btleplug", "tauri", "reqwest", "ureq"],
+        "banned": ["btleplug", "tauri", "reqwest", "ureq", "keyring"],
         "why": "exports are derived and read-only; no store, no network (W4); the FIT writer uses the `rustyfit` encoder with a local `embedded-io` sink (BE-37)",
     },
     "sb-shell-laptop": {
         "layer": 4,
         "internal": {
             "sb-domain", "sb-ports", "sb-app", "sb-ipc",
-            "sb-adapter-store", "sb-adapter-export", "sb-adapter-sync",
+            "sb-adapter-store", "sb-adapter-export", "sb-adapter-sync", "sb-adapter-secret",
             "sb-adapter-ble", "sb-adapter-sim",
         },
         "external": {"tauri", "tauri-build", "chrono", "tauri-plugin-dialog"},
-        "banned": ["btleplug", "ureq"],
+        "banned": ["btleplug", "ureq", "keyring"],
         "why": "the laptop composition root: the one place allowed to name tauri, the one place allowed to read the local calendar date (chrono) and to pick an adapter (ADR-0001); `ble` selects sb-adapter-ble, `sim` selects sb-adapter-sim; `tauri-plugin-dialog` (shell feature) is the native OS save dialog of the export flow (Q32 = c); the upload seam (BE-57) wires sb-adapter-sync's IntervalsUpload over the Runtime's upload_base_url (default https://intervals.icu, tests the loopback fake server) — ureq stays banned here (R5)",
     },
 }
@@ -468,6 +475,13 @@ def self_test() -> int:
     ws = _synthetic({"sb-adapter-sync": []})
     check_sources(ws)
     cases.append(("hand-written HTTP in the sync adapter", ws, "R5"))
+
+    # 7. the keystore crate named outside sb-adapter-secret (BE-59, D-V4-5)
+    with open("/tmp/arch-selftest/crates/sb-app/src/lib.rs", "w", encoding="utf-8") as handle:
+        handle.write("use keyring::Entry;\n")
+    ws = _synthetic({"sb-app": []})
+    check_sources(ws)
+    cases.append(("keystore named above the secret adapter", ws, "R5"))
 
     failed = 0
     for name, ws, rule in cases:

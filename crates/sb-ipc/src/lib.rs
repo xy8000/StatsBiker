@@ -125,15 +125,15 @@ impl From<&sb_app::AppError> for ErrorDto {
         // #286: an OS-classified Bluetooth contention refusal is worded for
         // the athlete (honest "may be another program", never a proof) and
         // stays retryable — the same sentence the device note carries.
-        if let sb_app::AppError::Port(port) = e {
-            if port.is_contention() {
-                return Self {
-                    message: "Bluetooth is busy — another program may be using this device. \
+        if let sb_app::AppError::Port(port) = e
+            && port.is_contention()
+        {
+            return Self {
+                message: "Bluetooth is busy — another program may be using this device. \
                               Close it and try again."
-                        .to_owned(),
-                    retryable: true,
-                };
-            }
+                    .to_owned(),
+                retryable: true,
+            };
         }
         Self {
             message: e.to_string(),

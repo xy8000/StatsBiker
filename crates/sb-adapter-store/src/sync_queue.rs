@@ -185,13 +185,13 @@ impl SyncQueuePort for SqliteStore {
             )
             .optional()
             .map_err(db_error)?;
-        if let Some((state, Some(_))) = &existing {
-            if state == SyncState::Synced.word() {
-                // The remote id and the upload instant are written once
-                // (D-V4-7): a repeat call changes nothing.
-                tx.commit().map_err(db_error)?;
-                return Ok(());
-            }
+        if let Some((state, Some(_))) = &existing
+            && state == SyncState::Synced.word()
+        {
+            // The remote id and the upload instant are written once
+            // (D-V4-7): a repeat call changes nothing.
+            tx.commit().map_err(db_error)?;
+            return Ok(());
         }
         tx.execute(
             "DELETE FROM sync_queue WHERE ride_id = ?1 AND destination = ?2",

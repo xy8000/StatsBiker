@@ -585,11 +585,11 @@ impl RunningWorkout {
     /// instant collapse into the later one, so the table stays strictly
     /// ordered by ride time.
     fn record_plan_offset(&mut self, start_ride_ms: i64, offset_ms: i64) {
-        if let Some(last) = self.plan_offsets.last_mut() {
-            if last.0 == start_ride_ms {
-                last.1 = offset_ms;
-                return;
-            }
+        if let Some(last) = self.plan_offsets.last_mut()
+            && last.0 == start_ride_ms
+        {
+            last.1 = offset_ms;
+            return;
         }
         self.plan_offsets.push((start_ride_ms, offset_ms));
     }
@@ -697,13 +697,11 @@ impl RunningWorkout {
         // ERG-01: one target in flight. A due retry re-writes the identical
         // target; until it is due no other target replaces the pending one. A
         // block boundary is a new target (§9.2 rule 1) and resets the ladder.
-        if !crossed_boundary {
-            if let Some(due) = self.ride.retry_due() {
-                if now < due {
-                    return None;
-                }
-                return self.ride.prepare_retry(now);
+        if !crossed_boundary && let Some(due) = self.ride.retry_due() {
+            if now < due {
+                return None;
             }
+            return self.ride.prepare_retry(now);
         }
 
         // A boundary writes the new block's target once; inside a block only
@@ -827,48 +825,46 @@ impl RunningWorkout {
             }
         }
 
-        if self.notice_book.open_notice().is_none() {
-            if let Some(fault) = self.ride.open_fault() {
-                let setpoint_state = self.ride.setpoint().state();
-                if matches!(
-                    setpoint_state,
-                    SetpointState::Advisory | SetpointState::Warned
-                ) {
-                    let detection = self
-                        .open_detection
-                        .filter(|detection| detection.fault == fault);
-                    let target = detection
-                        .map(|detection| detection.target)
-                        .or_else(|| self.ride.pending_target())
-                        .unwrap_or_else(|| Watt::saturating(0));
-                    let measured_w = detection.and_then(|detection| detection.measured_w);
-                    let attempts = self.attempts_for(target);
-                    let control_ready = self.ride.control_ready();
-                    let recoverable = control_ready && fault.class() == FaultClass::Transient;
-                    let id = self.notice_book.raise(NoticeSpec {
-                        at: now,
-                        cause: fault,
-                        severity: NoticeSeverity::Warning,
-                        phase: notice_phase,
-                        audio_enabled: audio_notice,
-                        recoverable,
-                        target_w: target,
-                        measured_w,
-                        attempts,
-                        block_index: self.block_index as u32,
-                    });
-                    let (tone, phase) = match self.notice_book.get(&id) {
-                        Some(notice) => (notice.tone, notice.phase),
-                        None => (false, notice_phase),
-                    };
-                    if let Some(signal) = self.signal_tracker.notice_tone(
-                        &id,
-                        Some(self.block_index),
-                        phase.word(),
-                        tone,
-                    ) {
-                        self.pending_signals.push(signal);
-                    }
+        if self.notice_book.open_notice().is_none()
+            && let Some(fault) = self.ride.open_fault()
+        {
+            let setpoint_state = self.ride.setpoint().state();
+            if matches!(
+                setpoint_state,
+                SetpointState::Advisory | SetpointState::Warned
+            ) {
+                let detection = self
+                    .open_detection
+                    .filter(|detection| detection.fault == fault);
+                let target = detection
+                    .map(|detection| detection.target)
+                    .or_else(|| self.ride.pending_target())
+                    .unwrap_or_else(|| Watt::saturating(0));
+                let measured_w = detection.and_then(|detection| detection.measured_w);
+                let attempts = self.attempts_for(target);
+                let control_ready = self.ride.control_ready();
+                let recoverable = control_ready && fault.class() == FaultClass::Transient;
+                let id = self.notice_book.raise(NoticeSpec {
+                    at: now,
+                    cause: fault,
+                    severity: NoticeSeverity::Warning,
+                    phase: notice_phase,
+                    audio_enabled: audio_notice,
+                    recoverable,
+                    target_w: target,
+                    measured_w,
+                    attempts,
+                    block_index: self.block_index as u32,
+                });
+                let (tone, phase) = match self.notice_book.get(&id) {
+                    Some(notice) => (notice.tone, notice.phase),
+                    None => (false, notice_phase),
+                };
+                if let Some(signal) =
+                    self.signal_tracker
+                        .notice_tone(&id, Some(self.block_index), phase.word(), tone)
+                {
+                    self.pending_signals.push(signal);
                 }
             }
         }
@@ -2384,23 +2380,22 @@ impl SessionHost {
         // ERG (the write the boundary tick would make, WKT-11, §9.2 rule 1) and
         // becomes `last_executed` so the next tick does not write it twice.
         let mut last_executed = None;
-        if let (Some(plan), Some(execution)) = (plan.as_ref(), execution) {
-            if let Some(block) = plan.block(execution.block_index) {
-                let elapsed = block_elapsed_ms(
-                    block,
-                    execution.block_started_at_ms,
-                    execution.execution_at_ms(recovered.restart_at_ms),
-                );
-                if let Ok(target) = momentary_target(block, &scale, elapsed) {
-                    last_executed = Some(target);
-                    if execution.mode == ControlMode::Erg
-                        && !execution.execution_ended()
-                        && self.control_writes.accepts_writes()
-                    {
-                        if let Ok(Some(ticket)) = ride.prepare_target_intent(target, restart_at) {
-                            write = StartWrite::Target(ticket);
-                        }
-                    }
+        if let (Some(plan), Some(execution)) = (plan.as_ref(), execution)
+            && let Some(block) = plan.block(execution.block_index)
+        {
+            let elapsed = block_elapsed_ms(
+                block,
+                execution.block_started_at_ms,
+                execution.execution_at_ms(recovered.restart_at_ms),
+            );
+            if let Ok(target) = momentary_target(block, &scale, elapsed) {
+                last_executed = Some(target);
+                if execution.mode == ControlMode::Erg
+                    && !execution.execution_ended()
+                    && self.control_writes.accepts_writes()
+                    && let Ok(Some(ticket)) = ride.prepare_target_intent(target, restart_at)
+                {
+                    write = StartWrite::Target(ticket);
                 }
             }
         }
@@ -4153,15 +4148,15 @@ impl SessionHost {
         // Issue #238 (E2): the pumped samples also feed the device surface's
         // readings cache, stamped with the monotonic clock — the ride path and
         // the idle read share one store.
-        if let Ok(count) = outcome {
-            if count > 0 {
-                let at_ms = i64::try_from(ports.clock.monotonic_millis()).unwrap_or(i64::MAX);
-                if let Some(running) = self.running.as_ref() {
-                    let samples = running.ride.samples();
-                    let start = samples.len().saturating_sub(count);
-                    for sample in &samples[start..] {
-                        self.readings.observe_sample(sample, at_ms);
-                    }
+        if let Ok(count) = outcome
+            && count > 0
+        {
+            let at_ms = i64::try_from(ports.clock.monotonic_millis()).unwrap_or(i64::MAX);
+            if let Some(running) = self.running.as_ref() {
+                let samples = running.ride.samples();
+                let start = samples.len().saturating_sub(count);
+                for sample in &samples[start..] {
+                    self.readings.observe_sample(sample, at_ms);
                 }
             }
         }
@@ -4347,15 +4342,15 @@ impl SessionHost {
         };
         // Issue #238 (E2): the pumped samples also feed the device surface's
         // readings cache, stamped with the monotonic clock.
-        if let Ok(count) = outcome {
-            if count > 0 {
-                let at_ms = i64::try_from(ports.clock.monotonic_millis()).unwrap_or(i64::MAX);
-                if let Some(running) = self.running.as_ref() {
-                    let samples = running.ride.samples();
-                    let start = samples.len().saturating_sub(count);
-                    for sample in &samples[start..] {
-                        self.readings.observe_sample(sample, at_ms);
-                    }
+        if let Ok(count) = outcome
+            && count > 0
+        {
+            let at_ms = i64::try_from(ports.clock.monotonic_millis()).unwrap_or(i64::MAX);
+            if let Some(running) = self.running.as_ref() {
+                let samples = running.ride.samples();
+                let start = samples.len().saturating_sub(count);
+                for sample in &samples[start..] {
+                    self.readings.observe_sample(sample, at_ms);
                 }
             }
         }
@@ -4370,10 +4365,10 @@ impl SessionHost {
             return (Err(error), reconnect);
         }
         let synced = self.sync_connection_log(ports);
-        if outcome.is_ok() {
-            if let Err(error) = synced {
-                return (Err(error), reconnect);
-            }
+        if outcome.is_ok()
+            && let Err(error) = synced
+        {
+            return (Err(error), reconnect);
         }
         (outcome, reconnect)
     }

@@ -159,11 +159,12 @@ impl SyncQueuePort for InMemorySyncQueue {
         at_ms: i64,
     ) -> Result<(), PortError> {
         let key = Self::key(ride_id, destination);
-        if let Some(record) = self.states.get(&key) {
-            if record.state == SyncState::Synced && record.remote_id.is_some() {
-                // The remote id and the upload instant are written once.
-                return Ok(());
-            }
+        if let Some(record) = self.states.get(&key)
+            && record.state == SyncState::Synced
+            && record.remote_id.is_some()
+        {
+            // The remote id and the upload instant are written once.
+            return Ok(());
         }
         self.queue.remove(&key);
         self.states

@@ -58,7 +58,7 @@ pub use ride_log::{
     RideDevice, RideGap, RideHeader, RideIntervention, RideLogPort, RideRecord, StartModeSource,
 };
 pub use sb_domain::Plan;
-pub use secret::{REDACTED, Secret};
+pub use secret::{KeystoreAvailability, REDACTED, Secret, SecretPort};
 pub use settings::{
     AthleteSettings, AudioCategories, ControlMode, RetentionPolicy, SettingsPatch, SettingsPort,
 };

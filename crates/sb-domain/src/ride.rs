@@ -146,13 +146,13 @@ impl RideLog {
                 got: sample.seq,
             });
         }
-        if let Some(last) = self.samples.last() {
-            if sample.at < last.at {
-                return Err(DomainError::TimeWentBackwards {
-                    previous: last.at.as_millis(),
-                    got: sample.at.as_millis(),
-                });
-            }
+        if let Some(last) = self.samples.last()
+            && sample.at < last.at
+        {
+            return Err(DomainError::TimeWentBackwards {
+                previous: last.at.as_millis(),
+                got: sample.at.as_millis(),
+            });
         }
         self.samples.push(sample);
         Ok(self.samples.last().expect("just pushed"))

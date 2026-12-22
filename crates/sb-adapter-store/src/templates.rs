@@ -227,11 +227,11 @@ impl TemplateFolder {
                 let Ok(text) = fs::read_to_string(path) else {
                     continue;
                 };
-                if let Ok(template) = parse_template(stem, &text) {
-                    if template.starter {
-                        identity_present = true;
-                        break;
-                    }
+                if let Ok(template) = parse_template(stem, &text)
+                    && template.starter
+                {
+                    identity_present = true;
+                    break;
                 }
             }
             if identity_present || name_taken {
