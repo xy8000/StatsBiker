@@ -94,10 +94,14 @@
 }
 
 /* The spinner slot is reserved in every state (16 + 8 = 24 = space.5), so
- * the type word does not jump when the state switches (NFR-27); the divider
- * of the contract PrefRow begins 24 px indented — the consequence of the
- * unchanged component (ISSUE-268). */
-.sb-screen-pair__source .sb-pref-row {
+ * the type word does not jump when the state switches (NFR-27). The indent
+ * sits on the row (label/value) only: the 1 px divider of the contract
+ * PrefRow starts at the card content's left edge — the `SCAN SOURCES`
+ * heading — and spans the full card content width (ISSUE-284, operator
+ * decision 2026-12-21 "linken kantenrand"). The PrefRow stylesheet itself
+ * stays untouched; other screens keep the component's full-width unindented
+ * row. */
+.sb-screen-pair__source .sb-pref-row__row {
   padding-inline-start: var(--space-5);
 }
 

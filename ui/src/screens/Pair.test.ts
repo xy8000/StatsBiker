@@ -543,6 +543,21 @@ describe("pair screen capability state and scan", () => {
     expect(base).toContain("prefers-reduced-motion: reduce");
   });
 
+  it("indents only the Scan-sources row and leaves the PrefRow divider full width (ISSUE-284)", () => {
+    const css = readFileSync(resolve(process.cwd(), "src/screens/Pair.css"), "utf8");
+    // The spinner slot indent sits on the row (label/value); the PrefRow host
+    // is not padded, so the component's own divider starts at the card
+    // content edge and spans the full card content width.
+    expect(css).toMatch(
+      /\.sb-screen-pair__source \.sb-pref-row__row\s*\{\s*padding-inline-start:\s*var\(--space-5\);/
+    );
+    expect(css).not.toMatch(/\.sb-screen-pair__source \.sb-pref-row\s*\{/);
+    // The contract component's stylesheet keeps its unprefixed, full-width
+    // row — the indent is screen-local, never moved into PrefRow.
+    const prefRow = readFileSync(resolve(process.cwd(), "src/components/PrefRow.css"), "utf8");
+    expect(prefRow).not.toContain("padding-inline-start");
+  });
+
   it("drops a late scan rejection after the screen unmounted and ignores a paired tile press", async () => {
     const pending = deferred<ScanResultDto>();
     const { transport } = transportWith((command) =>

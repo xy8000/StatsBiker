@@ -403,6 +403,107 @@ test("the scanning state animates the available Scan-sources row and Stop scan e
   expect(errors).toEqual([]);
 });
 
+// ISSUE-284 (operator decision 2026-12-21, "linken kantenrand"): the row
+// content (label/value) keeps its 24 px spinner-slot indent, but the 1 px
+// divider of the contract PrefRow starts at the card content's left edge —
+// the `Scan sources` heading — and spans the full card content width. The
+// geometry is measured against the heading's own `getBoundingClientRect`.
+test("the Scan-sources divider starts at the card content edge while the row keeps its spinner indent (ISSUE-284)", async ({
+  page
+}) => {
+  const errors = watchErrors(page);
+  const card = page.locator("sb-screen-pair .sb-screen-pair__capabilities");
+  const measure = () =>
+    card.evaluate((element) => {
+      const rect = (node: Element | null) => {
+        if (node === null) return null;
+        const box = node.getBoundingClientRect();
+        return { left: box.left, right: box.right, width: box.width, height: box.height };
+      };
+      // The spinner turns (transform), so its bounding rect grows and shrinks
+      // with the rotation angle: use its layout offset inside the item.
+      const spinnerLeft = (item: Element) => {
+        const spinner = item.querySelector(".sb-screen-pair__spinner");
+        return spinner instanceof HTMLElement ? spinner.offsetLeft : null;
+      };
+      const spinnerDisplay = (item: Element) => {
+        const spinner = item.querySelector(".sb-screen-pair__spinner");
+        return spinner === null ? null : getComputedStyle(spinner).display;
+      };
+      return {
+        heading: rect(element.querySelector("sb-section-label .sb-section-label__label")),
+        list: rect(element.querySelector(".sb-screen-pair__source-list")),
+        sources: [...element.querySelectorAll(".sb-screen-pair__source")].map((item) => ({
+          capability: item.getAttribute("data-capability"),
+          state: item.getAttribute("data-state"),
+          divider: rect(item.querySelector(".sb-pref-row__divider")),
+          row: rect(item.querySelector(".sb-pref-row__row")),
+          label: rect(item.querySelector(".sb-pref-row__label")),
+          spinnerLeft: spinnerLeft(item),
+          spinnerDisplay: spinnerDisplay(item)
+        }))
+      };
+    });
+  const checkGeometry = async (width: number) => {
+    const geometry = await measure();
+    const heading = geometry.heading;
+    const list = geometry.list;
+    expect(heading, "Scan sources heading").not.toBeNull();
+    expect(list, "source list").not.toBeNull();
+    expect(geometry.sources.map((source) => source.capability)).toEqual(["ble", "ant"]);
+    for (const source of geometry.sources) {
+      const divider = source.divider;
+      const row = source.row;
+      const label = source.label;
+      expect(divider, "PrefRow divider").not.toBeNull();
+      expect(row, "PrefRow row").not.toBeNull();
+      expect(label, "PrefRow label").not.toBeNull();
+      if (divider === null || row === null || label === null) continue;
+      if (heading === null || list === null) continue;
+      // The divider's left edge is the heading's left edge (the card content
+      // edge) and its right edge is the card content's right edge.
+      expect(
+        Math.abs(divider.left - heading.left),
+        `divider left ${divider.left} vs heading left ${heading.left} at ${width} px`
+      ).toBeLessThanOrEqual(1);
+      expect(Math.abs(divider.left - list.left)).toBeLessThanOrEqual(1);
+      expect(Math.abs(divider.right - list.right)).toBeLessThanOrEqual(1);
+      expect(divider.width).toBeCloseTo(list.width, 0);
+      expect(divider.height).toBeCloseTo(1, 0);
+      // The row content stays indented by the reserved 24 px spinner slot
+      // (16 px box + 8 px gap = space.5); the spinner sits at the item's
+      // left edge — on the divider's start — while its row scans.
+      expect(row.left).toBeLessThanOrEqual(divider.left + 0.5);
+      expect(label.left - divider.left).toBeCloseTo(24, 0);
+      expect(row.right).toBeLessThanOrEqual(list.right + 0.5);
+      if (source.state === "scanning") {
+        expect(source.spinnerLeft).toBe(0);
+        expect(source.spinnerDisplay).not.toBe("none");
+      } else {
+        expect(source.spinnerDisplay).toBe("none");
+      }
+    }
+  };
+  for (const viewport of [PHONE, WIDE]) {
+    await page.setViewportSize(viewport);
+    await page.goto("/?route=pair&fixture=pair-scanning");
+    const ble = page.locator('sb-screen-pair .sb-screen-pair__source[data-capability="ble"]');
+    await expect(ble).toHaveAttribute("data-state", "scanning");
+    await checkGeometry(viewport.width);
+    if (viewport === PHONE) {
+      // No height jump and no divider shift between `scanning` and `idle`:
+      // the reserved spinner slot stays, the divider stays on the card edge.
+      const before = await ble.boundingBox();
+      await page.locator("sb-bottom-bar-two-action .sb-bottom-bar__slot--primary").click();
+      await expect(ble).toHaveAttribute("data-state", "idle");
+      await checkGeometry(viewport.width);
+      const after = await ble.boundingBox();
+      expect(after?.height).toBe(before?.height);
+    }
+  }
+  expect(errors).toEqual([]);
+});
+
 test("the Connected section uses devices_state in every phase and disappears without a connected device (ISSUE-273)", async ({
   page
 }) => {
