@@ -64,6 +64,16 @@ pub enum PortError {
     /// (the temp file is removed before the error is returned).
     #[error("could not write the export file: {0}")]
     ExportWrite(String),
+
+    /// Reading the remote copy of a synced activity failed (BE-65, SYNC-05):
+    /// the destination answered with a status other than 200 (found) or 404
+    /// (gone) — a refused credential, a rate limit, a server or transport
+    /// failure — or the answer was not the documented activity. The message
+    /// is the sanitised status line plus the body's message; never a key.
+    /// Nothing was written: the ride keeps its stored state and the next check
+    /// may try again.
+    #[error("remote activity read failed: {0}")]
+    RemoteRead(String),
 }
 
 impl PortError {

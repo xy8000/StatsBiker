@@ -22,10 +22,10 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::fmt;
 
-use sb_domain::{ExportFormat, ExportModel, RideId};
+use sb_domain::{ExportFormat, ExportModel, RemoteActivity, RideId};
 use sb_ports::{
-    PortError, RideFilePort, Secret, SyncDestination, UploadOutcome, UploadPort, UploadReport,
-    UploadRequest,
+    ActivityRequest, PortError, RemoteActivityPort, RideFilePort, Secret, SyncDestination,
+    UploadOutcome, UploadPort, UploadReport, UploadRequest,
 };
 
 /// One upload call as [`FakeUpload`] recorded it.
@@ -152,6 +152,96 @@ impl UploadPort for FakeUpload {
             remote_id: Some(remote_id),
             retry_after_s: None,
             error_text: None,
+        })
+    }
+}
+
+/// One activity read as [`FakeRemoteActivity`] recorded it (BE-65, SYNC-05).
+///
+/// `api_key` is the [`Secret`] the request carried: its `Debug` prints
+/// `Secret(••••)`, so a failing assertion never echoes the key.
+#[derive(Clone)]
+pub struct CapturedActivityRead {
+    pub destination: SyncDestination,
+    pub remote_id: String,
+    pub api_key: Secret,
+}
+
+impl fmt::Debug for CapturedActivityRead {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CapturedActivityRead")
+            .field("destination", &self.destination)
+            .field("remote_id", &self.remote_id)
+            .field("api_key", &self.api_key)
+            .finish()
+    }
+}
+
+/// In-memory [`RemoteActivityPort`] double (BE-65, SYNC-05).
+///
+/// Scripted answers (activities or `PortError`s) are consumed in order; with
+/// no script left the read answers `exists: true` with every field `None` — no
+/// fact differs, so an unscripted read never invents a conflict. Every call is
+/// recorded: a switch that is off leaves [`FakeRemoteActivity::call_count`] at
+/// zero.
+#[derive(Default)]
+pub struct FakeRemoteActivity {
+    state: RefCell<RemoteState>,
+}
+
+#[derive(Default)]
+struct RemoteState {
+    requests: Vec<CapturedActivityRead>,
+    answers: VecDeque<Result<RemoteActivity, PortError>>,
+}
+
+impl FakeRemoteActivity {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Script the next activity answer (consumed before the default).
+    pub fn push_activity(&self, activity: RemoteActivity) {
+        self.state.borrow_mut().answers.push_back(Ok(activity));
+    }
+
+    /// Script the next read to fail with `error` (e.g. `PortError::RemoteRead`).
+    pub fn push_error(&self, error: PortError) {
+        self.state.borrow_mut().answers.push_back(Err(error));
+    }
+
+    /// Every read recorded so far, in call order.
+    pub fn requests(&self) -> Vec<CapturedActivityRead> {
+        self.state.borrow().requests.clone()
+    }
+
+    /// How many times `fetch_activity` was called.
+    pub fn call_count(&self) -> usize {
+        self.state.borrow().requests.len()
+    }
+
+    /// The most recent read, if any.
+    pub fn last_request(&self) -> Option<CapturedActivityRead> {
+        self.state.borrow().requests.last().cloned()
+    }
+}
+
+impl RemoteActivityPort for FakeRemoteActivity {
+    fn fetch_activity(&self, request: &ActivityRequest) -> Result<RemoteActivity, PortError> {
+        let mut state = self.state.borrow_mut();
+        state.requests.push(CapturedActivityRead {
+            destination: request.destination,
+            remote_id: request.remote_id.clone(),
+            api_key: request.api_key.clone(),
+        });
+        if let Some(answer) = state.answers.pop_front() {
+            return answer;
+        }
+        Ok(RemoteActivity {
+            exists: true,
+            name: None,
+            start_epoch_ms: None,
+            duration_ms: None,
         })
     }
 }

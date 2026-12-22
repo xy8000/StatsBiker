@@ -17,19 +17,26 @@
 //!   `remote_missing` flag and the content hash.
 //! * `sync_audit_log` — append-only. The migration's triggers refuse every
 //!   UPDATE and DELETE; this adapter only ever inserts and selects.
+//! * `ride_sync_conflicts` and `ride_sync_conflict_fields` (migration 23,
+//!   BE-65, SYNC-05, D-V4-11) — the remote check's conflict record: one row
+//!   per (ride, destination) with the reason, the detection instant and the
+//!   athlete's resolution once closed, plus the insert-only field evidence
+//!   (`field`, `local_value`, `remote_value`). The migration's triggers refuse
+//!   every UPDATE and DELETE on the field rows; the conflict row is written
+//!   once per open conflict and resolved once.
 //!
 //! Every write is one SQLite transaction and answers only after commit
 //! (ADR-0007, NFR-32/NFR-33). Every `error_text` is stored after
 //! [`sb_ports::redact_credentials`] scrubbed credential material out of it
-//! (D-V4-12). A corrupt stored word — an unknown state, actor, ride id or
-//! HTTP status out of range — is a loud, permanent [`PortError::Store`],
-//! never a silent default (PLT-09).
+//! (D-V4-12). A corrupt stored word — an unknown state, actor, reason,
+//! resolution, ride id or HTTP status out of range — is a loud, permanent
+//! [`PortError::Store`], never a silent default (PLT-09).
 
 use rusqlite::{OptionalExtension, Row, params};
-use sb_domain::{RideId, SyncConflictReason, SyncState};
+use sb_domain::{ConflictResolution, RideId, SyncConflictField, SyncConflictReason, SyncState};
 use sb_ports::{
-    PortError, RideSyncRecord, SyncActor, SyncAuditEntry, SyncAuditLog, SyncDestination,
-    SyncFailure, SyncJob, SyncQueuePort, redact_credentials,
+    PortError, RideSyncRecord, SyncActor, SyncAuditEntry, SyncAuditLog, SyncConflictRecord,
+    SyncDestination, SyncFailure, SyncJob, SyncQueuePort, redact_credentials,
 };
 
 use crate::db::{SqliteStore, db_error};
@@ -82,6 +89,19 @@ const SELECT_AUDIT_BY_RIDE: &str = "SELECT ride_id, at_ms, destination, category
 const INSERT_AUDIT_ROW: &str = "INSERT INTO sync_audit_log \
      (ride_id, at_ms, destination, category, event, outcome, http_status, error_text, actor) \
      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)";
+
+const SELECT_SYNCED: &str = "SELECT ride_id, destination, state, remote_id, \
+     uploaded_at_epoch_ms, content_hash, http_status, error_text, remote_missing, updated_at_ms \
+     FROM ride_sync_state WHERE destination = ?1 AND state = 'synced' \
+     AND remote_id IS NOT NULL ORDER BY ride_id ASC";
+
+const SELECT_CONFLICT: &str = "SELECT ride_id, destination, reason, detected_at_ms, \
+     resolved_at_ms, resolution FROM ride_sync_conflicts \
+     WHERE ride_id = ?1 AND destination = ?2";
+
+const SELECT_CONFLICT_FIELDS: &str = "SELECT field, local_value, remote_value \
+     FROM ride_sync_conflict_fields WHERE ride_id = ?1 AND destination = ?2 \
+     ORDER BY rowid ASC";
 
 impl SyncQueuePort for SqliteStore {
     fn enqueue(
@@ -361,15 +381,60 @@ impl SyncQueuePort for SqliteStore {
         ride_id: &RideId,
         destination: SyncDestination,
         reason: SyncConflictReason,
+        fields: &[SyncConflictField],
         at_ms: i64,
     ) -> Result<(), PortError> {
         let remote_missing = i64::from(reason == SyncConflictReason::RemoteMissing);
         let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let existing: Option<Option<i64>> = tx
+            .query_row(
+                "SELECT resolved_at_ms FROM ride_sync_conflicts \
+                 WHERE ride_id = ?1 AND destination = ?2",
+                params![ride_id.as_str(), destination.word()],
+                |row| row.get::<_, Option<i64>>(0),
+            )
+            .optional()
+            .map_err(db_error)?;
+        if let Some(None) = existing {
+            // An open conflict stands: it is written once per detection — the
+            // first `detected_at_ms`, reason and field rows are kept and no
+            // field row is duplicated.
+            tx.commit().map_err(db_error)?;
+            return Ok(());
+        }
         tx.execute(
             "DELETE FROM sync_queue WHERE ride_id = ?1 AND destination = ?2",
             params![ride_id.as_str(), destination.word()],
         )
         .map_err(db_error)?;
+        // No conflict row yet, or a resolved one replaced by a fresh detection.
+        tx.execute(
+            "INSERT INTO ride_sync_conflicts \
+             (ride_id, destination, reason, detected_at_ms, resolved_at_ms, resolution) \
+             VALUES (?1, ?2, ?3, ?4, NULL, NULL) \
+             ON CONFLICT (ride_id, destination) DO UPDATE SET \
+             reason = excluded.reason, detected_at_ms = excluded.detected_at_ms, \
+             resolved_at_ms = NULL, resolution = NULL",
+            params![ride_id.as_str(), destination.word(), reason.word(), at_ms],
+        )
+        .map_err(db_error)?;
+        // The field rows are insert-only evidence (D-V4-11): a field already
+        // recorded keeps its first values.
+        for field in fields {
+            tx.execute(
+                "INSERT OR IGNORE INTO ride_sync_conflict_fields \
+                 (ride_id, destination, field, local_value, remote_value) \
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![
+                    ride_id.as_str(),
+                    destination.word(),
+                    field.field,
+                    field.local_value,
+                    field.remote_value
+                ],
+            )
+            .map_err(db_error)?;
+        }
         tx.execute(
             "INSERT INTO ride_sync_state \
              (ride_id, destination, state, remote_missing, updated_at_ms) \
@@ -382,6 +447,120 @@ impl SyncQueuePort for SqliteStore {
         .map_err(db_error)?;
         tx.commit().map_err(db_error)?;
         Ok(())
+    }
+
+    fn conflict(
+        &self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+    ) -> Result<Option<SyncConflictRecord>, PortError> {
+        let raw = self
+            .conn()
+            .query_row(
+                SELECT_CONFLICT,
+                params![ride_id.as_str(), destination.word()],
+                read_conflict_row,
+            )
+            .optional()
+            .map_err(db_error)?;
+        let Some(raw) = raw else {
+            return Ok(None);
+        };
+        let ride =
+            RideId::new(raw.ride_id.as_str()).map_err(|_| corrupt("ride_id", &raw.ride_id))?;
+        let destination = SyncDestination::from_word(&raw.destination)?;
+        let reason =
+            SyncConflictReason::parse(&raw.reason).ok_or_else(|| corrupt("reason", &raw.reason))?;
+        let resolution = raw
+            .resolution
+            .as_deref()
+            .map(|word| ConflictResolution::parse(word).ok_or_else(|| corrupt("resolution", word)))
+            .transpose()?;
+        if raw.resolved_at_ms.is_none() != resolution.is_none() {
+            return Err(corrupt(
+                "resolution",
+                format!(
+                    "resolved_at_ms {:?} with resolution {:?}",
+                    raw.resolved_at_ms, resolution
+                ),
+            ));
+        }
+        let mut stmt = self
+            .conn()
+            .prepare(SELECT_CONFLICT_FIELDS)
+            .map_err(db_error)?;
+        let rows = stmt
+            .query_map(params![ride_id.as_str(), destination.word()], |row| {
+                Ok(SyncConflictField {
+                    field: row.get(0)?,
+                    local_value: row.get(1)?,
+                    remote_value: row.get(2)?,
+                })
+            })
+            .map_err(db_error)?;
+        let mut fields = Vec::new();
+        for row in rows {
+            fields.push(row.map_err(db_error)?);
+        }
+        Ok(Some(SyncConflictRecord {
+            ride_id: ride,
+            destination,
+            reason,
+            fields,
+            detected_at_ms: raw.detected_at_ms,
+            resolved_at_ms: raw.resolved_at_ms,
+            resolution,
+        }))
+    }
+
+    fn resolve_conflict_row(
+        &mut self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+        choice: ConflictResolution,
+        at_ms: i64,
+    ) -> Result<(), PortError> {
+        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let changed = tx
+            .execute(
+                "UPDATE ride_sync_conflicts SET resolved_at_ms = ?3, resolution = ?4 \
+                 WHERE ride_id = ?1 AND destination = ?2 AND resolved_at_ms IS NULL",
+                params![ride_id.as_str(), destination.word(), at_ms, choice.word()],
+            )
+            .map_err(db_error)?;
+        if changed == 0 {
+            return Err(PortError::Store(format!(
+                "sync conflicts: ride {ride_id} has no open conflict for {}",
+                destination.word()
+            )));
+        }
+        tx.commit().map_err(db_error)?;
+        Ok(())
+    }
+
+    fn conflict_count(&self, destination: SyncDestination) -> Result<u32, PortError> {
+        let count: i64 = self
+            .conn()
+            .query_row(
+                "SELECT COUNT(*) FROM ride_sync_conflicts \
+                 WHERE destination = ?1 AND resolved_at_ms IS NULL",
+                params![destination.word()],
+                |row| row.get(0),
+            )
+            .map_err(db_error)?;
+        u32::try_from(count).map_err(|_| corrupt("ride_sync_conflicts count", count))
+    }
+
+    fn synced_rides(&self, destination: SyncDestination) -> Result<Vec<RideSyncRecord>, PortError> {
+        let mut stmt = self.conn().prepare(SELECT_SYNCED).map_err(db_error)?;
+        let rows = stmt
+            .query_map(params![destination.word()], read_state_row)
+            .map_err(db_error)?;
+        let mut rides = Vec::new();
+        for row in rows {
+            rides.push(state_row_to_record(row.map_err(db_error)?)?);
+        }
+        Ok(rides)
     }
 
     fn queue_row(
@@ -655,6 +834,27 @@ fn state_row_to_record(raw: RawStateRow) -> Result<RideSyncRecord, PortError> {
         error_text: raw.error_text,
         remote_missing,
         updated_at_ms: raw.updated_at_ms,
+    })
+}
+
+/// One raw conflict row read from SQLite, before the words are validated.
+struct RawConflictRow {
+    ride_id: String,
+    destination: String,
+    reason: String,
+    detected_at_ms: i64,
+    resolved_at_ms: Option<i64>,
+    resolution: Option<String>,
+}
+
+fn read_conflict_row(row: &Row<'_>) -> rusqlite::Result<RawConflictRow> {
+    Ok(RawConflictRow {
+        ride_id: row.get(0)?,
+        destination: row.get(1)?,
+        reason: row.get(2)?,
+        detected_at_ms: row.get(3)?,
+        resolved_at_ms: row.get(4)?,
+        resolution: row.get(5)?,
     })
 }
 

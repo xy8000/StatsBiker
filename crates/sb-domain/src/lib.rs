@@ -117,13 +117,16 @@ pub use summary::{
     ZoneSummary, summarize_ride,
 };
 pub use sync::{
-    AUDIT_CATEGORY_RIDE_UPLOAD, AUDIT_EVENT_AUTH, AUDIT_EVENT_QUEUE, AUDIT_EVENT_REPAIR,
-    AUDIT_EVENT_SAME_CONTENT_HASH, AUDIT_EVENT_UPLOAD, AUDIT_OUTCOME_ALREADY_SYNCED,
-    AUDIT_OUTCOME_AUTH_REJECTED, AUDIT_OUTCOME_FAILED, AUDIT_OUTCOME_QUEUED,
-    AUDIT_OUTCOME_RATE_LIMITED, AUDIT_OUTCOME_SUPPRESSED, AUDIT_OUTCOME_UPLOADED,
-    EXTERNAL_ID_PREFIX, RETRY_LADDER, RideSyncWord, SyncConflictReason, SyncCredentialState,
-    SyncState, UploadOutcome, external_id, next_wait, projected_ride_sync_word, retry_after,
-    ride_sync_word, state_for_outcome, stops_queue,
+    AUDIT_CATEGORY_RIDE_UPLOAD, AUDIT_EVENT_AUTH, AUDIT_EVENT_CONFLICT, AUDIT_EVENT_QUEUE,
+    AUDIT_EVENT_REPAIR, AUDIT_EVENT_SAME_CONTENT_HASH, AUDIT_EVENT_UPLOAD,
+    AUDIT_OUTCOME_ALREADY_SYNCED, AUDIT_OUTCOME_AUTH_REJECTED, AUDIT_OUTCOME_FAILED,
+    AUDIT_OUTCOME_QUEUED, AUDIT_OUTCOME_RATE_LIMITED, AUDIT_OUTCOME_SUPPRESSED,
+    AUDIT_OUTCOME_UPLOADED, CONFLICT_FIELD_DURATION, CONFLICT_FIELD_NAME, CONFLICT_FIELD_START,
+    ConflictResolution, EXTERNAL_ID_PREFIX, REMOTE_CHECK_INTERVAL_MS, RETRY_LADDER, RemoteActivity,
+    RemoteCheck, RideSyncWord, SyncConflictField, SyncConflictReason, SyncCredentialState,
+    SyncState, UploadOutcome, WrittenActivity, compare_remote_activity, external_id,
+    format_duration_hms, format_utc_stamp, next_wait, projected_ride_sync_word, remote_check_due,
+    retry_after, ride_sync_word, state_for_outcome, stops_queue,
 };
 pub use workout::{FTP_DEFAULT_W, FTP_MAX_W, FTP_MIN_W, Target, Watt};
 pub use zone::{

@@ -423,6 +423,7 @@ fn a_repaired_ride_after_remote_missing_records_the_new_remote_id() {
             &ride,
             DESTINATION,
             SyncConflictReason::RemoteMissing,
+            &[],
             now_ms + 1_000,
         )
         .unwrap();
