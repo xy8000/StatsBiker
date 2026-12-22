@@ -93,8 +93,12 @@ fn three_taps_reach_a_running_session_on_the_simulated_trainer() {
     let listing = flow.list_library();
     assert_eq!(listing.slots.len(), 4, "WKT-27: the four slots render");
     assert!(
-        listing.slots.iter().all(|slot| slot.workouts.len() == 1),
-        "WKT-24: one shipped starter per time slot"
+        listing
+            .slots
+            .iter()
+            .map(|slot| slot.workouts.len())
+            .eq([1, 2, 1, 1]),
+        "WKT-24: five starters, the 60-minute slot carries two"
     );
     let highlighted = flow
         .preselect_id()
@@ -211,8 +215,12 @@ fn three_taps_extend_through_finish_to_a_summary_from_the_stored_ride() {
     let listing = shell.workout_library().expect("the library lists");
     assert_eq!(listing.slots.len(), 4, "WKT-27: the four slots render");
     assert!(
-        listing.slots.iter().all(|slot| slot.workouts.len() == 1),
-        "WKT-24: one shipped starter per time slot"
+        listing
+            .slots
+            .iter()
+            .map(|slot| slot.workouts.len())
+            .eq([1, 2, 1, 1]),
+        "WKT-24: five starters, the 60-minute slot carries two"
     );
     let highlighted = listing
         .preselected_id

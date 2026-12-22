@@ -337,7 +337,7 @@ One object per `*.json` file in `<data-dir>/workouts/` (WKT-01: only `.json` fil
 | `file_name` | string | the file's name in the folder, e.g. `starter-sweet-spot-3x20.json` |
 | `content` | string | the file's raw text, byte-for-byte as stored, **not** re-serialised — a JSON v1 template (WKT-02) is carried inside the string |
 
-A missing or empty folder yields an empty array; an unreadable file is a loud `PortError::Store`. The four starter files seeded by a fresh store (WKT-24) appear here like any other template when they are present in the folder — deleting a starter file removes it from the library and therefore from the dump.
+A missing or empty folder yields an empty array; an unreadable file is a loud `PortError::Store`. The five starter files seeded by a fresh store (WKT-24) appear here like any other template when they are present in the folder — deleting a starter file removes it from the library and therefore from the dump.
 
 ## 8. Versioning and the v0.4 restore
 

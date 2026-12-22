@@ -22,6 +22,17 @@ fn library_dto_carries_the_four_slots_and_the_preselection() {
     let slots = json["slots"].as_array().unwrap();
     assert_eq!(slots.len(), 4);
     assert_eq!(slots[0]["slotMinutes"], 30);
+    assert_eq!(slots[1]["slotMinutes"], 60);
+    assert_eq!(
+        slots[1]["workouts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|workout| workout["id"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        vec!["starter-norwegian-4x4", "starter-over-under-3x12"],
+        "the 60-minute slot carries two sessions (WKT-24, §8.12)"
+    );
     assert_eq!(slots[2]["slotMinutes"], 90);
     assert_eq!(slots[2]["workouts"][0]["id"], "starter-sweet-spot-3x20");
     assert_eq!(slots[2]["workouts"][0]["name"], "Sweet Spot 3 × 20");
@@ -29,7 +40,7 @@ fn library_dto_carries_the_four_slots_and_the_preselection() {
     assert_eq!(slots[2]["workouts"][0]["repeat"]["count"], 3);
     assert_eq!(json["preselectedId"], "starter-sweet-spot-3x20");
     // BE-23, WKT-13: the load counts travel with the library contract.
-    assert_eq!(json["loadedCount"], 4);
+    assert_eq!(json["loadedCount"], 5);
     assert_eq!(json["failedCount"], 0);
 
     // RC-01: every row carries its thumbnail profile (WKT-03, WKT-05).

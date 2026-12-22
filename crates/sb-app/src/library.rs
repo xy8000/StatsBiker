@@ -98,8 +98,8 @@ impl WorkoutLibrary {
         Ok(library)
     }
 
-    /// The shipped starter library (§8.12, WKT-24): four ordinary templates.
-    /// The app ships the same four as seeded native files (BE-23); this is
+    /// The shipped starter library (§8.12, WKT-24): five ordinary templates.
+    /// The app ships the same five as seeded native files (BE-23); this is
     /// the in-memory reference set the seed test pins them to.
     pub fn starter() -> Self {
         Self {

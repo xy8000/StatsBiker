@@ -1,7 +1,8 @@
-//! The shipped starter library (§8.12, WKT-24): four ordinary templates, one
-//! per time slot, written in `% FTP` only so the 200 W default still produces
-//! a sane ride. Nothing here is special-cased in execution; they flow through
-//! the same plan builder and session as any other template.
+//! The shipped starter library (§8.12, WKT-24): five ordinary templates across
+//! four time slots, the 60-minute slot carrying two, written in `% FTP` only so
+//! the 200 W default still produces a sane ride. Nothing here is special-cased
+//! in execution; they flow through the same plan builder and session as any
+//! other template.
 
 use crate::plan::{
     RepeatGroup, Segment, SegmentKind, TargetSpec, TemplatePart, WorkoutId, WorkoutTemplate,
@@ -47,10 +48,12 @@ fn template(
     .expect("starter template is valid")
 }
 
-/// The four starter sessions in slot order: 30, 60, 90, 120 minutes.
+/// The five starter sessions in slot order: 30, 60 (Norwegian 4 × 4, then
+/// Over-Under 3 × 12), 90, 120 minutes.
 pub fn starter_templates() -> Vec<WorkoutTemplate> {
     vec![
         vo2max_30_15(),
+        norwegian_4x4(),
         over_under_3x12(),
         sweet_spot_3x20(),
         the_long_ride(),
@@ -97,6 +100,42 @@ fn vo2max_30_15() -> WorkoutTemplate {
                 SegmentKind::Cooldown,
                 "Cool-down",
                 240,
+                percent(50),
+            )),
+        ],
+    )
+}
+
+/// 60 min: 10 min warm-up, 4 × 4 min at 110 % with 3 min at 55 % between
+/// repetitions, 3 min down at 50 % — 16 min at 110 %, 38 min total.
+fn norwegian_4x4() -> WorkoutTemplate {
+    template(
+        "starter-norwegian-4x4",
+        "Norwegian 4 × 4",
+        "Four four-minute efforts with three minutes between.",
+        60,
+        vec![
+            TemplatePart::Segment(segment(SegmentKind::Warmup, "Warm-up", 600, ramp(55, 70))),
+            TemplatePart::Repeat(RepeatGroup {
+                label: "4 × 4 set".into(),
+                repeats: 4,
+                block: vec![segment(
+                    SegmentKind::Work,
+                    "4 min at 110 %",
+                    240,
+                    percent(110),
+                )],
+                between: Some(segment(
+                    SegmentKind::Recovery,
+                    "3 min at 55 %",
+                    180,
+                    percent(55),
+                )),
+            }),
+            TemplatePart::Segment(segment(
+                SegmentKind::Cooldown,
+                "Cool-down",
+                180,
                 percent(50),
             )),
         ],
@@ -217,20 +256,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn four_starter_sessions_fit_their_slots() {
+    fn five_starter_sessions_fit_their_slots() {
         let templates = starter_templates();
-        assert_eq!(templates.len(), 4);
+        assert_eq!(templates.len(), 5);
         let slots: Vec<u16> = templates
             .iter()
             .map(|template| template.slot_minutes.unwrap())
             .collect();
-        assert_eq!(slots, vec![30, 60, 90, 120]);
+        assert_eq!(slots, vec![30, 60, 60, 90, 120]);
+        assert_eq!(
+            slots.iter().filter(|slot| **slot == 60).count(),
+            2,
+            "the 60-minute slot carries two sessions (Norwegian 4 × 4, Over-Under 3 × 12)"
+        );
 
         for template in &templates {
             let plan = template.default_plan().unwrap();
-            let expected = u32::from(template.slot_minutes.unwrap()) * 60;
-            assert_eq!(
-                plan.total_duration_s, expected,
+            let slot = u32::from(template.slot_minutes.unwrap()) * 60;
+            assert!(
+                plan.total_duration_s <= slot,
                 "{} must fit its slot",
                 template.name
             );

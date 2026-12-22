@@ -69,7 +69,7 @@
 //!
 //! # The starter library (WKT-24, Q22 = a)
 //!
-//! The four sessions of §8.12 are embedded in this crate as ordinary native
+//! The five sessions of §8.12 are embedded in this crate as ordinary native
 //! files ([`STARTER_SEEDS`]) and written into the folder **once**, on the
 //! first open of a fresh store. They are not special-cased anywhere: the
 //! folder is the single source, so deleting a seeded file removes that
@@ -100,12 +100,17 @@ pub const WORKOUTS_DIR_NAME: &str = "workouts";
 /// The native template format version this build reads (WKT-02, Q21 = a).
 pub const TEMPLATE_FORMAT_VERSION: u32 = 1;
 
-/// The four starter templates of §8.12, embedded as ordinary native files in
-/// slot order 30 / 60 / 90 / 120 (WKT-24, Q22 = a).
-pub const STARTER_SEEDS: [(&str, &str); 4] = [
+/// The five starter templates of §8.12, embedded as ordinary native files in
+/// slot order 30 / 60 / 60 / 90 / 120, a shared slot by file name
+/// (WKT-24, Q22 = a).
+pub const STARTER_SEEDS: [(&str, &str); 5] = [
     (
         "starter-vo2max-30-15.json",
         include_str!("../templates/starter-vo2max-30-15.json"),
+    ),
+    (
+        "starter-norwegian-4x4.json",
+        include_str!("../templates/starter-norwegian-4x4.json"),
     ),
     (
         "starter-over-under-3x12.json",
@@ -131,7 +136,7 @@ impl TemplateFolder {
     /// (Q22 = a).
     ///
     /// The seeding marker is a row in the store's database (migration 10):
-    /// the first open of a fresh store writes the four seeds, every later
+    /// the first open of a fresh store writes the five seeds, every later
     /// open leaves the folder exactly as the athlete left it. A seed file
     /// that already exists is never overwritten.
     pub fn open_in_data_dir(
@@ -154,7 +159,7 @@ impl TemplateFolder {
         &self.dir
     }
 
-    /// Write the four embedded seeds whose file is not there yet.
+    /// Write the five embedded seeds whose file is not there yet.
     fn seed_starter_files(&self) -> Result<(), PortError> {
         for (file_name, contents) in STARTER_SEEDS {
             let path = self.dir.join(file_name);

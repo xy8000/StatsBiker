@@ -17,13 +17,13 @@ a file without one, or with a version the app does not know, fails validation
 like any other invalid file. WKT-13 counts files that fail validation and shows
 the **count only** (`Could not load 4 files` over `4 of 8 templates`) without a
 per-file reason and without hiding the rest of the library. WKT-24 requires the
-four starter sessions of §8.12 as ordinary native templates, not special-cased
+five starter sessions of §8.12 as ordinary native templates, not special-cased
 built-ins.
 
 The operator answered the two open questions on 2026-12-16: **Q21 = a** (JSON
 v1, one template per file in `<data-dir>/workouts/`, `deny_unknown_fields`, the
 §8.2 model, parsing and validation in a layer-3 adapter behind a library-source
-port so `sb-domain` and `sb-app` stay serde-free) and **Q22 = a** (the four
+port so `sb-domain` and `sb-app` stay serde-free) and **Q22 = a** (the five
 starters are seeded into the folder on first run as ordinary files; deleting
 one removes it from the library, `Restore starter workouts` is WKT-25 in v0.4).
 BE-23 implements them.
@@ -89,18 +89,19 @@ counts reach the WKT-13 dialog.
 
 5. **Loaded order is deterministic: starters by time slot, then own files by
    name.** Loaded templates are sorted by `(not starter, slot_minutes, file
-   name)`, so a fresh library lists the four starters in the 30 / 60 / 90 /
-   120 order the slot groups use and `preselect_default()` still yields the
+   name)`, so a fresh library lists the five starters by slot — 30; 60 twice,
+   the 60 group ordered by file name (Norwegian 4 × 4 before Over-Under
+   3 × 12); 90; 120 — and `preselect_default()` still yields the
    30-minute starter that the three-tap path and `tests/three_tap.rs` expect;
    the athlete's own files follow in file-name order.
 
 6. **The starter seeds are ordinary files, written once on a fresh store.**
-   The four sessions of §8.12 are embedded in `sb-adapter-store` as native
+   The five sessions of §8.12 are embedded in `sb-adapter-store` as native
    files (`STARTER_SEEDS`) and written into the folder when **migration 10's
    `library_seed` row is absent** — a fresh store. A file that already exists is
    never overwritten (`create_new`), and the marker lives in the SQLite
    database, not in the folder: deleting a seeded file keeps it deleted on the
-   next open (WKT-01, WKT-25 is v0.4), while a fresh store gets the four again.
+   next open (WKT-01, WKT-25 is v0.4), while a fresh store gets the five again.
    A test pins the loaded seeds to `sb_domain::starter_templates()` field for
    field, so the embedded files and the built-in reference set cannot drift.
    `wire()` loads the library from the folder at app start; the library is not

@@ -35,15 +35,15 @@ fn a_library_loads_the_valid_templates_and_counts_the_failed_files() {
     let source = InMemoryLibrary::new(templates.clone()).with_failed(4);
 
     let library = WorkoutLibrary::load(&source).expect("the source answers");
-    assert_eq!(library.loaded_count(), 5);
+    assert_eq!(library.loaded_count(), 6);
     assert_eq!(library.failed_count(), 4);
     assert_eq!(
         library.templates(),
         templates.as_slice(),
         "every valid template of the source is in the library, in its order"
     );
-    // WKT-13's dialog: `Could not load 4 files` over `4 of 9 templates`.
-    assert_eq!(library.loaded_count() + library.failed_count(), 9);
+    // WKT-13's dialog: `Could not load 4 files` over `4 of 10 templates`.
+    assert_eq!(library.loaded_count() + library.failed_count(), 10);
     // The failed files never hide the rest of the library (WKT-13).
     let listing = library.list();
     assert_eq!(listing.your_workouts.len(), 1);
@@ -54,14 +54,14 @@ fn a_library_loads_the_valid_templates_and_counts_the_failed_files() {
             .iter()
             .map(|slot| slot.workouts.len())
             .collect::<Vec<_>>(),
-        vec![1, 1, 1, 1]
+        vec![1, 2, 1, 1]
     );
 }
 
 #[test]
 fn a_library_built_in_memory_counts_its_templates_and_no_failures() {
     let library = WorkoutLibrary::starter();
-    assert_eq!(library.loaded_count(), 4);
+    assert_eq!(library.loaded_count(), 5);
     assert_eq!(library.failed_count(), 0);
 
     let empty = WorkoutLibrary::load(&InMemoryLibrary::default()).unwrap();

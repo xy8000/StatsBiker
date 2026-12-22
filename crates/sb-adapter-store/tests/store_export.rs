@@ -237,7 +237,7 @@ fn seed_rich(
 /// and retention, source priority, a remembered device, a planned entry and
 /// last-ridden, a rich planned ride, a second ride merged into it, a third
 /// ride deleted through the confirmed path, and an own template file beside
-/// the four starters.
+/// the five starters.
 fn seeded_fixture(tag: &str) -> (TempDir, SqliteStore, TemplateFolder) {
     let dir = TempDir::new(tag);
     let mut store = SqliteStore::open_in_data_dir(dir.dir()).unwrap();
@@ -577,10 +577,10 @@ fn the_dump_contains_every_table_and_every_column_and_parses_back() {
             .starts_with("fnv1a64:")
     );
 
-    // Templates: the five files (four starters + the own file), raw text,
+    // Templates: the six files (five starters + the own file), raw text,
     // sorted by file name.
     let templates = doc["templates"].as_array().unwrap();
-    assert_eq!(templates.len(), 5);
+    assert_eq!(templates.len(), 6);
     let names: Vec<&str> = templates
         .iter()
         .map(|template| template["file_name"].as_str().unwrap())
@@ -648,13 +648,13 @@ fn an_empty_store_produces_a_valid_document() {
     let store = SqliteStore::open_in_data_dir(dir.dir()).unwrap();
     let folder = TemplateFolder::open_in_data_dir(dir.dir(), &store).unwrap();
 
-    // The fresh store seeded the four starter files and the seed marker.
+    // The fresh store seeded the five starter files and the seed marker.
     let seeded = FullStoreExport::new(&store, &folder)
         .export_store()
         .unwrap();
     let doc: Value = serde_json::from_str(&seeded).unwrap();
     assert_eq!(doc["library_seed"], json!({ "id": 1 }));
-    assert_eq!(doc["templates"].as_array().unwrap().len(), 4);
+    assert_eq!(doc["templates"].as_array().unwrap().len(), 5);
     assert_eq!(doc["rides"], json!([]));
     assert_eq!(doc["ride_merges"], json!([]));
     assert_eq!(doc["ride_deletions"], json!([]));

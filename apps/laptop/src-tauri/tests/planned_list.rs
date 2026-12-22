@@ -193,7 +193,7 @@ fn an_entry_whose_template_file_was_deleted_stays_listed_but_is_not_choosable() 
     let today = today();
     plan_in(&dir, &[("starter-the-long-ride", today)]);
 
-    // First open seeds the four starter files into `<data-dir>/workouts/`.
+    // First open seeds the five starter files into `<data-dir>/workouts/`.
     let shell = open_shell(&dir, clock_at_epoch());
     assert_eq!(
         shell
