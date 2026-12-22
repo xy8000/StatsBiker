@@ -321,6 +321,14 @@ pub const AUDIT_OUTCOME_AUTH_REJECTED: &str = "authRejected";
 pub const AUDIT_OUTCOME_RATE_LIMITED: &str = "rateLimited";
 /// The audit-log outcome word of any other failed attempt (BE-60).
 pub const AUDIT_OUTCOME_FAILED: &str = "failed";
+/// The audit-log event word of a duplicate suppressed before any request was
+/// made because another ride of the destination is already `synced` with the
+/// same content hash (BE-63, SYNC-04).
+pub const AUDIT_EVENT_SAME_CONTENT_HASH: &str = "sameContentHash";
+/// The audit-log outcome word of a suppressed duplicate (BE-63, SYNC-04):
+/// the card's `suppressed · sameContentHash` row — no request was made and the
+/// destination gained no new activity.
+pub const AUDIT_OUTCOME_SUPPRESSED: &str = "suppressed";
 
 /// SYNC-06, D-V4-10: the sync retry ladder — 1 m, 5 m, 30 m, 2 h, 6 h, then
 /// hold at 6 h. `attempt` is 1-based: attempt 1 waits 1 m.
@@ -609,6 +617,17 @@ mod tests {
             ]
         );
         assert_eq!(UploadOutcome::Retryable.audit_word(), AUDIT_OUTCOME_FAILED);
+    }
+
+    #[test]
+    fn the_duplicate_suppression_audit_words_are_the_cards_literals() {
+        // BE-63, SYNC-04: the suppression row reads `suppressed ·
+        // sameContentHash` (category `rideUpload`).
+        assert_eq!(AUDIT_CATEGORY_RIDE_UPLOAD, "rideUpload");
+        assert_eq!(AUDIT_EVENT_SAME_CONTENT_HASH, "sameContentHash");
+        assert_eq!(AUDIT_OUTCOME_SUPPRESSED, "suppressed");
+        assert_ne!(AUDIT_OUTCOME_SUPPRESSED, AUDIT_OUTCOME_UPLOADED);
+        assert_ne!(AUDIT_OUTCOME_SUPPRESSED, AUDIT_OUTCOME_ALREADY_SYNCED);
     }
 
     #[test]

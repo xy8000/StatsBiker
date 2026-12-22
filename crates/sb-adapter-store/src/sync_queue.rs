@@ -67,6 +67,12 @@ const SELECT_STATE_ROW: &str = "SELECT ride_id, destination, state, remote_id, \
      uploaded_at_epoch_ms, content_hash, http_status, error_text, remote_missing, updated_at_ms \
      FROM ride_sync_state WHERE ride_id = ?1 AND destination = ?2";
 
+const SELECT_SYNCED_BY_HASH: &str = "SELECT ride_id, destination, state, remote_id, \
+     uploaded_at_epoch_ms, content_hash, http_status, error_text, remote_missing, updated_at_ms \
+     FROM ride_sync_state WHERE destination = ?1 AND content_hash = ?2 AND state = 'synced' \
+     AND ride_id <> ?3 AND remote_id IS NOT NULL \
+     ORDER BY uploaded_at_epoch_ms ASC, ride_id ASC LIMIT 1";
+
 const SELECT_AUDIT_ALL: &str = "SELECT ride_id, at_ms, destination, category, event, outcome, \
      http_status, error_text, actor FROM sync_audit_log ORDER BY id ASC";
 
@@ -394,6 +400,39 @@ impl SyncQueuePort for SqliteStore {
             )
             .map_err(db_error)?;
         u32::try_from(count).map_err(|_| corrupt("sync_queue count", count))
+    }
+
+    fn clear_queue_row(
+        &mut self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+    ) -> Result<(), PortError> {
+        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        tx.execute(
+            "DELETE FROM sync_queue WHERE ride_id = ?1 AND destination = ?2",
+            params![ride_id.as_str(), destination.word()],
+        )
+        .map_err(db_error)?;
+        tx.commit().map_err(db_error)?;
+        Ok(())
+    }
+
+    fn synced_with_content_hash(
+        &self,
+        destination: SyncDestination,
+        content_hash: &str,
+        excluding: &RideId,
+    ) -> Result<Option<RideSyncRecord>, PortError> {
+        let raw = self
+            .conn()
+            .query_row(
+                SELECT_SYNCED_BY_HASH,
+                params![destination.word(), content_hash, excluding.as_str()],
+                read_state_row,
+            )
+            .optional()
+            .map_err(db_error)?;
+        raw.map(state_row_to_record).transpose()
     }
 
     fn audit_append(&mut self, entry: &SyncAuditEntry) -> Result<(), PortError> {

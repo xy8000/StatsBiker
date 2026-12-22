@@ -289,6 +289,7 @@ fn a_due_run_uploads_once_records_synced_with_the_remote_id_and_drops_the_queue_
         SyncRunReport {
             attempted: 1,
             synced: 1,
+            suppressed: 0,
             failed: 0,
             stop: None,
         }
