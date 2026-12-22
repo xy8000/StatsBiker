@@ -3201,6 +3201,9 @@ describe("04 Workout screen — fallback arms", () => {
     expect(Workout.requestExit()).toBe(false);
     expect(Workout.rejectMode(null)).toBe(false);
     expect(Workout.confirmMode()).toBe(false);
+    expect(Workout.pollLost()).toBe(false);
+    expect(Workout.pollRestored()).toBe(false);
+    expect(Workout.confirmCommand()).toBe(false);
   });
 
   it("ends the optimistic mode override with confirmMode and ignores the active segment (v0.1.8)", async () => {

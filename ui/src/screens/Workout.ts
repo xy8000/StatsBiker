@@ -700,6 +700,19 @@ export function commandHintFor(error: Partial<ErrorDto> | null | undefined): Mod
 }
 
 /**
+ * The hint for a stretch of failed session polls (issue 287): the ride keeps its
+ * last snapshot and the poll keeps retrying; this warning names the state in
+ * the reserved notice box without the shell error screen.
+ */
+export function pollHintFor(): ModeHint {
+  return {
+    tone: "warning",
+    label: t("screens.workout.pollError.label"),
+    cause: t("screens.workout.pollError.cause")
+  };
+}
+
+/**
  * The ERG-02 tolerance band half-width of the current target in whole watts,
  * `max(10 W, 5 % of target)` (ERG-02, §9.3, LIVE-01) — read straight from the
  * read contract (`LiveReadoutDto.toleranceW`), never computed here: the core
@@ -929,6 +942,10 @@ export class ScreenWorkout extends SbElement {
   // the switch falls back to the DTO's mode and the cause sits in the reserved
   // notice box until dismissed, the next mode request or a core mode change.
   #modeHint: ModeHint | null = null;
+  // A stretch of failed session polls (issue 287): the ride keeps its last DTO and
+  // the poll retries; this hint shares the reserved notice box and is cleared
+  // by the next successful poll (`pollRestored`).
+  #pollHint: ModeHint | null = null;
   // The notice announcement on screen (UI-14): the occurrence key the last
   // render saw, and the occurrence the rider dismissed (scrim tap or an action
   // slot) — the same occurrence never reopens by itself, a fresh one does.
@@ -1036,6 +1053,33 @@ export class ScreenWorkout extends SbElement {
   }
 
   /**
+   * N consecutive session polls failed (issue 287): the ride keeps rendering its
+   * last snapshot and the poll keeps retrying; the warning takes the reserved
+   * notice box. Never a shell error state.
+   */
+  pollLost(): void {
+    this.#pollHint = pollHintFor();
+    this.requestRender();
+  }
+
+  /** The next successful poll clears the poll warning (issue 287). */
+  pollRestored(): void {
+    if (this.#pollHint === null) return;
+    this.#pollHint = null;
+    this.requestRender();
+  }
+
+  /**
+   * A ride command was accepted (issue 287): the last refusal hint is spent, so the
+   * reserved notice box returns to the DTO's own notices.
+   */
+  confirmCommand(): void {
+    if (this.#modeHint === null) return;
+    this.#modeHint = null;
+    this.requestRender();
+  }
+
+  /**
    * The shell ran a `set_control_mode` request to its end and the core's
    * answer is already applied (`dto`): the optimistic override is spent and
    * the switch follows the DTO's mode again (operator report 2026-12-20,
@@ -1130,17 +1174,19 @@ export class ScreenWorkout extends SbElement {
     // progress bar or the value rows (NFR-27). Attached only while it stands;
     // on the laptop the reserved rail carries it instead (NTC-02).
     const standing = this.#wide ? null : standingNotice(live?.notices);
-    if (this.#modeHint !== null) {
+    const hint = this.#modeHint ?? this.#pollHint;
+    if (hint !== null) {
       // A refused mode switch (operator report 2026-12-20, v0.1.8: "ich
-      // kriege überhaupt kein Feedback") takes the reserved status row while
-      // it stands — even when a core notice is standing — so a refusal is
-      // never invisible. The switch fell back to the DTO's mode and the row
-      // names the cause; a tap dismisses the local hint and the core's
-      // standing notice (still counted by the badge) returns.
+      // kriege überhaupt kein Feedback") or a stretch of failed polls (issue 287)
+      // takes the reserved status row while it stands — even when a core
+      // notice is standing — so neither is ever invisible. The switch fell
+      // back to the DTO's mode and the row names the cause; a tap dismisses
+      // the local hint and the core's standing notice (still counted by the
+      // badge) returns.
       parts.noticeRow.applyProps({
-        tone: this.#modeHint.tone,
-        label: this.#modeHint.label,
-        cause: this.#modeHint.cause,
+        tone: hint.tone,
+        label: hint.label,
+        cause: hint.cause,
         action: WORKOUT_ACTIONS.dismissModeHint
       });
       if (parts.noticeRow.parentElement !== parts.gaugeRegion) {
@@ -1564,18 +1610,20 @@ export class ScreenWorkout extends SbElement {
     const list = Array.isArray(notices) ? notices : [];
     const active = list.filter(isActiveNotice);
     let state: RailState = "empty";
+    const hint = this.#modeHint ?? this.#pollHint;
 
-    if (this.#modeHint !== null) {
+    if (hint !== null) {
       // A refused mode switch (operator report 2026-12-20, v0.1.8: "ich
-      // kriege überhaupt kein Feedback") takes the rail while it stands, even
-      // when the core has an open notice — never a silent refusal. No dialog
-      // on the laptop, no action slots; a tap dismisses the local hint and
-      // the core's notice (still counted by the badge) returns.
+      // kriege überhaupt kein Feedback") or a stretch of failed polls (issue 287)
+      // takes the rail while it stands, even when the core has an open notice
+      // — never a silent refusal. No dialog on the laptop, no action slots; a
+      // tap dismisses the local hint and the core's notice (still counted by
+      // the badge) returns.
       state = "recoverable";
       wide.railNotice.applyProps({
-        tone: this.#modeHint.tone,
-        label: this.#modeHint.label,
-        cause: this.#modeHint.cause,
+        tone: hint.tone,
+        label: hint.label,
+        cause: hint.cause,
         action: WORKOUT_ACTIONS.dismissModeHint
       });
       setHiddenIfChanged(wide.railNotice, false);
@@ -2130,12 +2178,12 @@ export class ScreenWorkout extends SbElement {
       }
       case WORKOUT_ACTIONS.dismissModeHint:
         // A tap on the refused-mode-switch hint (operator report 2026-12-20):
-        // a local dismiss, nothing is sent to the core.
+        // a local dismiss, nothing is sent to the core. A poll warning (issue 287)
+        // shares the row, so the dismiss clears it too.
         event.stopPropagation();
-        if (this.#modeHint !== null) {
-          this.#modeHint = null;
-          this.requestRender();
-        }
+        this.#modeHint = null;
+        this.#pollHint = null;
+        this.requestRender();
         break;
       case WORKOUT_ACTIONS.freeTargetDown:
       case WORKOUT_ACTIONS.freeTargetUp: {
@@ -2349,6 +2397,40 @@ export function rejectMode(error: Partial<ErrorDto> | null | undefined): boolean
 export function rejectCommand(error: Partial<ErrorDto> | null | undefined): boolean {
   if (active === null) return false;
   active.rejectCommand(error);
+  return true;
+}
+
+/**
+ * N consecutive session polls failed (issue 287): the mounted workout shows the
+ * warning in its reserved notice box and keeps its last snapshot — the shell
+ * never drops a ride into its error state for a poll. Returns false when no
+ * workout screen is mounted.
+ */
+export function pollLost(): boolean {
+  if (active === null) return false;
+  active.pollLost();
+  return true;
+}
+
+/**
+ * A session poll answered again (issue 287): clear the poll warning on the mounted
+ * workout so the ride continues normally. Returns false when no workout
+ * screen is mounted.
+ */
+export function pollRestored(): boolean {
+  if (active === null) return false;
+  active.pollRestored();
+  return true;
+}
+
+/**
+ * A ride command was accepted (issue 287): the mounted workout drops its refusal
+ * hint and follows the core's answer again. Returns false when no workout
+ * screen is mounted.
+ */
+export function confirmCommand(): boolean {
+  if (active === null) return false;
+  active.confirmCommand();
   return true;
 }
 

@@ -55,6 +55,8 @@ interface LiveBackend {
   finished: SummaryDto | null;
   /** A mode switch `set_control_mode` refuses, by requested mode (the core's ErrorDto message). */
   refuseMode: Partial<Record<"erg" | "sim", string>>;
+  /** A ride command refused by name (issue 287), e.g. `step_scale`: the core's ErrorDto message. */
+  refuseCommand: Partial<Record<string, string>>;
   /** While set, the next command of this name waits until `ready()` is called. */
   hold: { command: string; ready?: () => void } | null;
   /** When true `set_control_mode` answers the snapshot unchanged (a silent no-op). */
@@ -73,6 +75,7 @@ function liveBackend(): LiveBackend {
     session: structuredClone(sessionFixture) as unknown as SessionStateDto,
     finished: null,
     refuseMode: {},
+    refuseCommand: {},
     hold: null,
     ignoreMode: false,
     transport: undefined as unknown as Transport
@@ -81,6 +84,10 @@ function liveBackend(): LiveBackend {
     command: string,
     args: Record<string, unknown> | undefined
   ): Promise<unknown> => {
+    const refused = backend.refuseCommand[command];
+    if (refused !== undefined) {
+      return Promise.reject({ message: refused, retryable: false });
+    }
     switch (command) {
       case "capabilities":
         return Promise.resolve({ ble: false, ant: false, platform: "linux" } as CapabilitiesDto);
@@ -800,6 +807,65 @@ describe("live shell — the five routes on the BE-06 command surface (UI-22)", 
       t("screens.workout.modeError.label")
     );
     expect(hint?.querySelector(".sb-notice__cause")?.textContent).toBe("timed out after 2000 ms");
+  });
+
+  it("keeps the ride mounted when step_scale is refused while paused or at a bound (issue 287)", async () => {
+    // A refusal is an ordinary answer from the core (the tap raced a pause or
+    // the 200 % bound): the ride stays mounted, the optimistic step falls back
+    // to the last DTO, the poll keeps running and the reserved notice box
+    // names the cause — never the shell error screen.
+    vi.useFakeTimers();
+    const backend = liveBackend();
+    setTransport(backend.transport);
+    const shell = createShell({ route: "workout" });
+    await flush();
+
+    const screen = (): (HTMLElement & { dto: SessionStateDto | null }) | null =>
+      shell.querySelector("sb-screen-workout");
+    const plus = (): Element | null =>
+      shell.querySelector("sb-screen-workout sb-scale-stepper .sb-scale-stepper__button-plus");
+    expect(screen()?.dto?.scalePercent).toBe(100);
+
+    for (const cause of ["ride is paused", "scale is already at the 200 % bound"]) {
+      backend.refuseCommand = { step_scale: cause };
+      click(plus());
+      await flush();
+
+      expect(backend.calls[backend.calls.length - 1]).toEqual({
+        command: "step_scale",
+        args: { delta: 1 }
+      });
+      expect(shell.error).toBeNull();
+      expect(shell.querySelector<HTMLElement>(".sb-app-shell__error")?.hidden).toBe(true);
+      expect(shell.route).toBe("workout");
+      expect(screen()).not.toBeNull();
+      // The core's DTO stays authoritative: the optimistic +1 is rolled back.
+      expect(screen()?.dto?.scalePercent).toBe(100);
+      const hint = shell.querySelector("sb-screen-workout sb-notice");
+      expect(hint).not.toBeNull();
+      expect(hint?.getAttribute("data-tone")).toBe("warning");
+      expect(hint?.querySelector(".sb-notice__label")?.textContent).toBe(
+        t("screens.workout.commandError.label")
+      );
+      expect(hint?.querySelector(".sb-notice__cause")?.textContent).toBe(cause);
+      // A refusal never stops the poll.
+      const pollsBefore = commands(backend.calls).filter((c) => c === "session_state").length;
+      await vi.advanceTimersByTimeAsync(200);
+      await flush();
+      expect(
+        commands(backend.calls).filter((c) => c === "session_state").length
+      ).toBeGreaterThan(pollsBefore);
+      expect(shell.error).toBeNull();
+      expect(screen()).not.toBeNull();
+    }
+
+    // The next accepted step clears the hint through the core's answer.
+    backend.refuseCommand = {};
+    click(plus());
+    await flush();
+    expect(screen()?.dto?.scalePercent).toBe(101);
+    expect(shell.querySelector("sb-screen-workout sb-notice")).toBeNull();
+    expect(shell.error).toBeNull();
   });
 
   it("routes the notice Sim slot to notice_action with the notice id (ACT-02, NTC-04)", async () => {
