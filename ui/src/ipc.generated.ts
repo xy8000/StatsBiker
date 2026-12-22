@@ -621,6 +621,12 @@ devices: Array<DeviceLineDto>,
  */
 sync: Array<SyncStateDto>, 
 /**
+ * The ride's upload facts per destination (SYNC-01, RC-10): empty until
+ * the ride has been uploaded, then one row per destination. Carries no
+ * state word (that is RC-11) and no credential.
+ */
+uploads: Array<RideUploadDto>, 
+/**
  * The executed plan's workout name (WKT-10); `null` for a free ride and
  * for a plan-less (pre-v0.2, Q31 = a) ride, which UI-27 prints `—`.
  */
@@ -1306,3 +1312,47 @@ entryCount: number,
  * OS save dialog; UI-35's written state names it.
  */
 place: string, };
+
+export type SyncSwitchDto = { 
+/**
+ * The switch word: `metadata`, `plannedWorkouts`, `templateLibrary` or
+ * `rideUpload` (SYNC-16).
+ */
+kind: string, 
+/**
+ * Whether this switch is on; `false` at first run (SYNC-16).
+ */
+enabled: boolean, };
+
+export type SyncSwitchesDto = { 
+/**
+ * The destination word: `intervals` (the only destination of this slice,
+ * D-V4-2).
+ */
+destination: string, 
+/**
+ * Always the four switch rows in the fixed order `metadata`,
+ * `plannedWorkouts`, `templateLibrary`, `rideUpload` (SYNC-16).
+ */
+switches: Array<SyncSwitchDto>, };
+
+export type RideUploadDto = { 
+/**
+ * The destination word: `intervals`.
+ */
+destination: string, 
+/**
+ * The stable external id the upload sends and the server de-duplicates
+ * on: `statsbiker:<ride id>` (D-V4-7).
+ */
+externalId: string, 
+/**
+ * The destination's own activity id once uploaded; `null` before any
+ * upload has recorded one.
+ */
+remoteId: string | null, 
+/**
+ * Wall-clock upload instant, epoch milliseconds; `null` before any
+ * upload has recorded one.
+ */
+uploadedAtEpochMs: number | null, };

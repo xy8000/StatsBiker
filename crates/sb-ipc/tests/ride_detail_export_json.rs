@@ -377,10 +377,15 @@ fn the_ride_detail_and_export_contract_carries_no_load_and_no_np_if_tss() {
 
     for key in &keys {
         let lower = key.to_ascii_lowercase();
-        assert!(
-            !lower.contains("load"),
-            "Q18 = a: a load field leaked into the contract: {key}"
-        );
+        // `uploads` is the ride's upload-facts list (RC-10, SYNC-01) — an
+        // upload, not a training-load figure. Every other key containing
+        // "load" still fails this gate.
+        if lower != "uploads" {
+            assert!(
+                !lower.contains("load"),
+                "Q18 = a: a load field leaked into the contract: {key}"
+            );
+        }
         assert!(
             !lower.contains("gap"),
             "no gap list belongs in the detail/export contract: {key}"

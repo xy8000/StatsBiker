@@ -199,6 +199,7 @@ fn summary_dto_maps_every_field_of_the_read_model_one_to_one() {
                 },
             ],
             "sync": [{"destination": "Intervals.icu", "state": "notConfigured"}],
+            "uploads": [],
             "workoutName": "Sweet Spot 60",
             "baseFtpW": 225,
             "startScaleN": 0,
@@ -375,6 +376,11 @@ fn a_ride_without_sources_maps_null_never_zero() {
     assert_eq!(
         json["sync"],
         serde_json::json!([{"destination": "Intervals.icu", "state": "notConfigured"}])
+    );
+    assert_eq!(
+        json["uploads"],
+        serde_json::json!([]),
+        "RC-10: nothing is uploaded until an upload row is recorded"
     );
 }
 
