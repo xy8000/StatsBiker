@@ -73,8 +73,11 @@
 //! files ([`STARTER_SEEDS`]) and written into the folder **once**, on the
 //! first open of a fresh store. They are not special-cased anywhere: the
 //! folder is the single source, so deleting a seeded file removes that
-//! template from the library and it stays deleted on the next open
-//! (`Restore starter workouts` is WKT-25, v0.4). The "once" is a row in the
+//! template from the library and it stays deleted on the next open. The
+//! explicit **`Restore starter workouts`** action (WKT-25, BE-74, D-V4-14)
+//! re-adds only the missing seeds, matched by starter identity (`starter:
+//! true` + the seed's file stem — never by display name), and never
+//! overwrites an existing file or an edit. The "once" is a row in the
 //! store's own database (migration 10), not a file in the folder: a fresh
 //! store seeds, an existing store never re-creates a deleted starter.
 //!
@@ -89,7 +92,7 @@ use sb_domain::{
     RepeatGroup, Segment, SegmentKind, Target, TargetSpec, TemplatePart, Watt, WorkoutId,
     WorkoutTemplate,
 };
-use sb_ports::{LibraryLoad, LibrarySourcePort, PortError};
+use sb_ports::{LibraryLoad, LibrarySourcePort, PortError, StarterRestore};
 use serde::Deserialize;
 
 use crate::db::{SqliteStore, db_error};
@@ -185,6 +188,81 @@ impl TemplateFolder {
         let text = fs::read_to_string(path).map_err(|_| TemplateFileError::Unreadable)?;
         parse_template(stem, &text)
     }
+
+    /// Re-add each missing starter seed and leave every existing file alone
+    /// (WKT-25, BE-74, D-V4-14).
+    ///
+    /// A starter is identified by **starter identity**: a template file whose
+    /// id (the file stem) is the seed's stem and whose parsed contents carry
+    /// `starter: true` — never by display name. If one exists, the seed is
+    /// `kept` and the file is untouched (an edited copy included). A file that
+    /// occupies the seed's file name with a different or edited identity is
+    /// never overwritten either and the starter is `kept` (no duplicate id can
+    /// appear in the library). Only a seed with neither is written and
+    /// `added`.
+    fn restore_starter_files(&self) -> Result<StarterRestore, PortError> {
+        fs::create_dir_all(&self.dir).map_err(io_error)?;
+        let mut files: Vec<PathBuf> = Vec::new();
+        for entry in fs::read_dir(&self.dir).map_err(io_error)? {
+            let path = entry.map_err(io_error)?.path();
+            if path.is_file() && is_template_file(&path) {
+                files.push(path);
+            }
+        }
+
+        let mut added = Vec::new();
+        let mut kept = Vec::new();
+        for (file_name, contents) in STARTER_SEEDS {
+            let seed_id = seed_template_id(file_name);
+            let mut name_taken = false;
+            let mut identity_present = false;
+            for path in &files {
+                let Some(stem) = path.file_stem().and_then(|stem| stem.to_str()) else {
+                    continue;
+                };
+                if stem != seed_id {
+                    continue;
+                }
+                name_taken = true;
+                let Ok(text) = fs::read_to_string(path) else {
+                    continue;
+                };
+                if let Ok(template) = parse_template(stem, &text) {
+                    if template.starter {
+                        identity_present = true;
+                        break;
+                    }
+                }
+            }
+            if identity_present || name_taken {
+                kept.push(seed_id.to_owned());
+                continue;
+            }
+            let path = self.dir.join(file_name);
+            match fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&path)
+            {
+                Ok(mut file) => {
+                    file.write_all(contents.as_bytes()).map_err(io_error)?;
+                    added.push(seed_id.to_owned());
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                    kept.push(seed_id.to_owned());
+                }
+                Err(error) => return Err(io_error(error)),
+            }
+        }
+        Ok(StarterRestore { added, kept })
+    }
+}
+
+/// The template id of a seed file: its stem (the file name without `.json`).
+fn seed_template_id(file_name: &str) -> &str {
+    file_name
+        .strip_suffix(".json")
+        .expect("STARTER_SEEDS names end in .json")
 }
 
 impl LibrarySourcePort for TemplateFolder {
@@ -227,6 +305,10 @@ impl LibrarySourcePort for TemplateFolder {
             .sort_by_key(|template| (!template.starter, template.slot_minutes.unwrap_or(u16::MAX)));
 
         Ok(LibraryLoad { templates, failed })
+    }
+
+    fn restore_starter_workouts(&self) -> Result<StarterRestore, PortError> {
+        self.restore_starter_files()
     }
 }
 

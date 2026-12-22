@@ -9,6 +9,12 @@
 //!
 //! Nothing here reads a file: a port that could be implemented by a `Vec` is
 //! a port a use case can be tested against without a folder (ADR-0005).
+//!
+//! BE-74 (WKT-25, D-V4-14) adds [`LibrarySourcePort::restore_starter_workouts`]:
+//! re-add any of the five starters that is missing, matched by **starter
+//! identity** (`starter: true` + the starter id — the seed's file stem), never
+//! by display name. An existing file of that identity — an edited copy
+//! included — is left untouched, nothing is deleted and no edit is overwritten.
 
 use sb_domain::WorkoutTemplate;
 
@@ -39,6 +45,30 @@ impl LibraryLoad {
     }
 }
 
+/// The outcome of one restore of the starter library (WKT-25, BE-74,
+/// D-V4-14): which starters were missing and re-added, and which identities
+/// were already present and left untouched. The strings are the starter
+/// template ids — the seed file stems, e.g. `starter-sweet-spot-3x20`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct StarterRestore {
+    /// Starter identities that were missing and written from the seeds.
+    pub added: Vec<String>,
+    /// Starter identities already present in the source, left untouched.
+    pub kept: Vec<String>,
+}
+
+impl StarterRestore {
+    /// How many starters were re-added — the `added` count WKT-25 reports.
+    pub fn added_count(&self) -> u32 {
+        u32::try_from(self.added.len()).unwrap_or(u32::MAX)
+    }
+
+    /// How many starters were already there — the `kept` count WKT-25 reports.
+    pub fn kept_count(&self) -> u32 {
+        u32::try_from(self.kept.len()).unwrap_or(u32::MAX)
+    }
+}
+
 /// Where the library comes from (WKT-01): one folder of native template files.
 /// `load` is the whole read — there is no import step and no per-file lookup.
 pub trait LibrarySourcePort {
@@ -49,4 +79,16 @@ pub trait LibrarySourcePort {
     /// library stays visible (WKT-13). Only a source that cannot be read at
     /// all — a missing permission, an unreadable directory — is an `Err`.
     fn load(&self) -> Result<LibraryLoad, PortError>;
+
+    /// Restore the five starter workouts of the library (WKT-25, BE-74,
+    /// D-V4-14).
+    ///
+    /// Each starter is matched by **starter identity** (`starter: true` + the
+    /// starter id — the seed's file stem), never by display name. A missing
+    /// starter is written from the embedded seed; a file of that identity — an
+    /// edited copy included — is left untouched and counted in
+    /// [`StarterRestore::kept`]. Nothing is deleted, and a file whose name is
+    /// taken by a different or edited identity is never overwritten. Only a
+    /// source that cannot be read or written at all is an `Err`.
+    fn restore_starter_workouts(&self) -> Result<StarterRestore, PortError>;
 }
