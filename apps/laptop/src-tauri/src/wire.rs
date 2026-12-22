@@ -23,7 +23,7 @@ use std::sync::Arc;
 
 use sb_adapter_store::{SqliteStore, TemplateFolder};
 use sb_app::{AppError, SessionSettings, WorkoutFlow, WorkoutLibrary};
-use sb_ports::{ClockPort, HostCapabilitiesPort, PortError, TrainerPort};
+use sb_ports::{ClockPort, HostCapabilitiesPort, PortError, SecretPort, TrainerPort};
 
 use crate::clock::SystemClock;
 
@@ -56,6 +56,11 @@ pub struct Runtime {
     /// this field with the fake server's loopback URL before building the
     /// shell.
     pub upload_base_url: String,
+    /// The OS keystore behind `SecretPort` (BE-62, BE-59, D-V4-5): the
+    /// production `wire()` builds `KeyringSecrets` (the `sim` build
+    /// `NoKeystore`) and tests replace it with `sb_testkit::InMemorySecrets`
+    /// (or an unavailable double) before building the shell.
+    pub secrets: Box<dyn SecretPort + Send>,
 }
 
 impl Runtime {
@@ -97,7 +102,24 @@ pub fn wire(data_dir: impl AsRef<Path>) -> Result<Runtime, PortError> {
         probe,
         library,
         upload_base_url: DEFAULT_UPLOAD_BASE_URL.to_owned(),
+        secrets: select_secrets(),
     })
+}
+
+/// The one `cfg` that chooses the keystore adapter (BE-62, BE-59, Q41 = a):
+/// the production build (including the `shell` window) wires the OS keystore
+/// `KeyringSecrets`, the `sim` build wires `NoKeystore` so a simulator run
+/// never touches the athlete's keychain — the sync tests inject
+/// `sb_testkit::InMemorySecrets` through [`Runtime::secrets`].
+fn select_secrets() -> Box<dyn SecretPort + Send> {
+    #[cfg(all(feature = "sim", not(feature = "ble")))]
+    {
+        Box::new(sb_adapter_secret::NoKeystore::new())
+    }
+    #[cfg(not(all(feature = "sim", not(feature = "ble"))))]
+    {
+        Box::new(sb_adapter_secret::KeyringSecrets::new())
+    }
 }
 
 /// A library load that failed above the port — a template list the library

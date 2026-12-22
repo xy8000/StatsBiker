@@ -37,6 +37,7 @@ fn a_probe_double_whose_answer_flips_is_answered_flipped_without_rebuilding_the_
         probe: Box::new(probe.clone()),
         library: WorkoutLibrary::starter(),
         upload_base_url: sb_shell_laptop::DEFAULT_UPLOAD_BASE_URL.to_owned(),
+        secrets: Box::new(sb_testkit::InMemorySecrets::new()),
     };
     let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
 

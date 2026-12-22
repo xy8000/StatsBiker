@@ -25,6 +25,7 @@ sb-adapter-sim = { path = "crates/sb-adapter-sim" }
 sb-adapter-store = { path = "crates/sb-adapter-store" }
 sb-adapter-export = { path = "crates/sb-adapter-export" }
 sb-adapter-sync = { path = "crates/sb-adapter-sync" }
+sb-adapter-secret = { path = "crates/sb-adapter-secret" }
 sb-ipc = { path = "crates/sb-ipc" }
 
 # --- third party (pinned in Cargo.lock) -------------------------------------

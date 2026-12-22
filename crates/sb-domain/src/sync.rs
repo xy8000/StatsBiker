@@ -413,6 +413,19 @@ pub fn ride_sync_word(state: Option<SyncState>) -> RideSyncWord {
     }
 }
 
+/// The ride's own word as history and the ride detail render it (BE-62,
+/// PLT-05, D-V4-9, Q51 = a): while `ride upload` is off the ride reads
+/// `localOnly` even when its queue row is kept (Q51 = a: the rows are kept,
+/// the attempts stop); with the switch on the stored destination state maps
+/// through [`ride_sync_word`] (`None` → `localOnly`, `queued`/`uploading` →
+/// `pending`, `synced`/`conflict`/`failed` keep their word).
+pub fn projected_ride_sync_word(ride_upload_on: bool, state: Option<SyncState>) -> RideSyncWord {
+    if !ride_upload_on {
+        return RideSyncWord::LocalOnly;
+    }
+    ride_sync_word(state)
+}
+
 /// The stable external id a destination sees for `ride` (SYNC-01, SYNC-03,
 /// D-V4-7): `statsbiker:<ride id>`.
 ///
@@ -610,6 +623,37 @@ mod tests {
         }
         assert_eq!(SyncCredentialState::parse("Rejected"), None);
         assert_eq!(SyncCredentialState::parse("paused"), None);
+    }
+
+    #[test]
+    fn the_projection_reads_local_only_while_the_switch_is_off_and_the_stored_word_when_on() {
+        for state in [
+            None,
+            Some(SyncState::Queued),
+            Some(SyncState::Uploading),
+            Some(SyncState::Synced),
+            Some(SyncState::Conflict),
+            Some(SyncState::Failed),
+        ] {
+            assert_eq!(
+                projected_ride_sync_word(false, state),
+                RideSyncWord::LocalOnly,
+                "Q51 = a: switch off reads localOnly for {state:?}"
+            );
+            assert_eq!(
+                projected_ride_sync_word(true, state),
+                ride_sync_word(state),
+                "with the switch on the stored word applies for {state:?}"
+            );
+        }
+        assert_eq!(
+            projected_ride_sync_word(true, Some(SyncState::Queued)),
+            RideSyncWord::Pending
+        );
+        assert_eq!(
+            projected_ride_sync_word(true, Some(SyncState::Synced)),
+            RideSyncWord::Synced
+        );
     }
 
     #[test]

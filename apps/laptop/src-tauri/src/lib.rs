@@ -27,7 +27,8 @@ pub use sb_app::{
 pub use sb_ipc::{
     CapabilitiesDto, ErrorDto, ExportFormatDto, ExportPreviewDto, ExportResultDto, HistoryDto,
     HistoryQueryDto, HomeDto, PairedDto, PlanDto, PreRideDto, SaveSettingsDto, SessionStateDto,
-    SummaryDto, WorkoutLibraryDto,
+    SummaryDto, SyncAuditDto, SyncCredentialDto, SyncQueueRowDto, SyncStatusDto, SyncSwitchesDto,
+    WorkoutLibraryDto,
 };
 
 pub use clock::{SystemClock, local_date, local_stamp};

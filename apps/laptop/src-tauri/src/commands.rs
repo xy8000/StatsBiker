@@ -21,7 +21,8 @@ use sb_ipc::{
     EstimateMaxHrDto, ExportFormatDto, ExportPreviewDto, ExportResultDto, HistoryDto,
     HistoryQueryDto, HomeDto, MergeResultDto, MergeRidesDto, PreRideDto, RetentionPolicyDto,
     RetentionPreviewDto, RetentionStateDto, SaveAthleteNameDto, SaveMaxHrDto, SaveSettingsDto,
-    ScanResultDto, SessionStateDto, SummaryDto, WorkoutLibraryDto,
+    ScanResultDto, SessionStateDto, SummaryDto, SyncAuditDto, SyncStatusDto, SyncSwitchesDto,
+    WorkoutLibraryDto,
 };
 use tauri::State;
 
@@ -811,6 +812,104 @@ pub async fn set_device_role(
     run_blocking(move || {
         let shell = startup.shell(STARTUP_WAIT)?;
         shell.set_device_role(&device_id, &role)
+    })
+    .await
+}
+
+// --- Sync surface (BE-62, RC-11, SYNC-01/02/06/07/09) ----------------------
+
+/// The destination's sync status (BE-62, SYNC-07, SYNC-09): aggregate state
+/// word, last upload instant, queue rows, the credential record
+/// (`saved`/`lastFour`/`state` — never the key) and the four switches. Takes
+/// no arguments (`sync_status {}`).
+#[tauri::command]
+pub async fn sync_status(state: State<'_, AppState>) -> Result<SyncStatusDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.sync_status()
+    })
+    .await
+}
+
+/// Write one of the destination's four switches (BE-62, SYNC-16). The JS
+/// payload is `{ kind, enabled }`; `kind` is `metadata`, `plannedWorkouts`,
+/// `templateLibrary` or `rideUpload` and the answer is the four stored rows.
+/// An unknown kind is refused non-retryably.
+#[tauri::command]
+pub async fn set_sync_switch(
+    state: State<'_, AppState>,
+    kind: String,
+    enabled: bool,
+) -> Result<SyncSwitchesDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.set_sync_switch(&kind, enabled)
+    })
+    .await
+}
+
+/// Save or rotate the destination's API key (BE-62, SYNC-09). The JS payload
+/// is `{ apiKey }` (Tauri maps it to `api_key`); the key is input only and
+/// never returned, logged or stored in SQLite. The answer is the freshly read
+/// sync status (`saved`/`lastFour`/`state`); with no keystore the call is
+/// refused non-retryably and saves nothing.
+#[tauri::command]
+pub async fn set_credential(
+    state: State<'_, AppState>,
+    api_key: String,
+) -> Result<SyncStatusDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.set_credential(&api_key)
+    })
+    .await
+}
+
+/// Attempt every queued ride of the destination now (BE-62, SYNC-06),
+/// regardless of its wait, with actor `manual` on the audit rows. Takes no
+/// arguments (`sync_now {}`); the answer is the status after the run.
+#[tauri::command]
+pub async fn sync_now(state: State<'_, AppState>) -> Result<SyncStatusDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.sync_now()
+    })
+    .await
+}
+
+/// Attempt one ride now (BE-62 seam; BE-64 owns the full repair). The JS
+/// payload is `{ rideId }` (Tauri maps it to `ride_id`); the answer is the
+/// status after the manual attempt.
+#[tauri::command]
+pub async fn repair_ride(
+    state: State<'_, AppState>,
+    ride_id: String,
+) -> Result<SyncStatusDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.repair_ride(&ride_id)
+    })
+    .await
+}
+
+/// Read the append-only sync audit log (BE-62, SYNC-07). The JS payload is
+/// `{ rideId }` (Tauri maps it to `ride_id`): `null` for every row, a ride id
+/// for that ride's rows only. The answer carries the entries and the log's
+/// total count; a key never appears.
+#[tauri::command]
+pub async fn sync_audit(
+    state: State<'_, AppState>,
+    ride_id: Option<String>,
+) -> Result<SyncAuditDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.sync_audit(ride_id)
     })
     .await
 }

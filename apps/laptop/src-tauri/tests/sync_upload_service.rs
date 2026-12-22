@@ -128,6 +128,7 @@ fn runtime_in(dir: &DataDir, clock: Arc<ManualClock>, base_url: String) -> Runti
         probe: Box::new(sb_testkit::FakeProbe::default()),
         library: WorkoutLibrary::starter(),
         upload_base_url: base_url,
+        secrets: Box::new(sb_testkit::InMemorySecrets::new()),
     }
 }
 

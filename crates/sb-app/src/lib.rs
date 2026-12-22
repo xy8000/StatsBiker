@@ -50,6 +50,7 @@ pub mod signals;
 pub mod sync_credential;
 pub mod sync_run;
 pub mod sync_settings;
+pub mod sync_status;
 pub mod sync_upload;
 
 pub use connection_log_export::{
@@ -116,7 +117,12 @@ pub use sync_credential::{
 };
 pub use sync_run::{
     CREDENTIAL_REFERENCE, EarlierRidesAnswer, RunCredential, RunStop, SyncRunPorts, SyncRunReport,
-    earlier_ride_count, enqueue_earlier_rides, enqueue_if_enabled, run_due,
+    attempt_ride_now, earlier_ride_count, enqueue_earlier_rides, enqueue_if_enabled, run_due,
+    run_now,
 };
 pub use sync_settings::SyncSettings;
+pub use sync_status::{
+    DESTINATION_WORD, SyncAuditEntryView, SyncAuditView, SyncQueueRowView, SyncStatusView,
+    sync_audit, sync_status,
+};
 pub use sync_upload::upload_finalised_ride;

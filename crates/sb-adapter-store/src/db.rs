@@ -201,6 +201,11 @@ pub(crate) const CURRENT_SCHEMA_VERSION: u32 = 22;
 /// [`RideLogPort`](sb_ports::RideLogPort) (BE-03).
 pub struct SqliteStore {
     conn: Connection,
+    /// The database file the store was opened on, kept so the shell can open
+    /// a second independent connection to the same file (BE-62: the sync
+    /// runner's queue writes need `&mut`, while the ride reads borrow the
+    /// first handle).
+    path: std::path::PathBuf,
     /// The schema version the open store runs at, set once `migrate` has
     /// brought the database to [`CURRENT_SCHEMA_VERSION`]. `0` while the
     /// migrations run, so a backfill that reads a ride (migration 15/16)
@@ -256,6 +261,7 @@ impl SqliteStore {
             .map_err(db_error)?;
         let store = Self {
             conn,
+            path: path.to_path_buf(),
             schema_version: 0,
         };
         store.migrate()?;
@@ -272,6 +278,16 @@ impl SqliteStore {
     /// adapter does not decide where the data dir is; the caller passes it.
     pub fn open_in_data_dir(data_dir: impl AsRef<Path>) -> Result<Self, PortError> {
         Self::open(data_dir.as_ref().join(DATABASE_FILE_NAME))
+    }
+
+    /// Open a second, independent connection to the same database file
+    /// (BE-62): the shell's sync runner writes the queue and the credential
+    /// record through `&mut self` while the ride reads borrow the first
+    /// handle, so the composition root holds two handles on the one file.
+    /// Every connection is WAL and waits on the busy timeout, so the two see
+    /// each other's committed rows (no write here is held open across a call).
+    pub fn reopen(&self) -> Result<Self, PortError> {
+        Self::open(&self.path)
     }
 
     pub(crate) fn conn(&self) -> &Connection {

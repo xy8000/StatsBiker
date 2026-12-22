@@ -51,6 +51,7 @@ fn runtime_in(dir: &DataDir, clock: Arc<ManualClock>, trainer: SimTrainer) -> Ru
         probe: Box::new(sb_testkit::FakeProbe::default()),
         library: WorkoutLibrary::starter(),
         upload_base_url: sb_shell_laptop::DEFAULT_UPLOAD_BASE_URL.to_owned(),
+        secrets: Box::new(sb_testkit::InMemorySecrets::new()),
     }
 }
 

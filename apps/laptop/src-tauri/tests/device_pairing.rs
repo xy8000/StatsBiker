@@ -68,6 +68,7 @@ fn runtime_with(
         probe: Box::new(probe()),
         library: WorkoutLibrary::starter(),
         upload_base_url: sb_shell_laptop::DEFAULT_UPLOAD_BASE_URL.to_owned(),
+        secrets: Box::new(sb_testkit::InMemorySecrets::new()),
     }
 }
 
