@@ -1,0 +1,779 @@
+//! The sync-queue double and the shared `SyncQueuePort` contract (BE-58,
+//! SYNC-02, SYNC-07, D-V4-11).
+//!
+//! [`sync_queue_port_contract`] is the suite every adapter runs against its
+//! real store (the SQLite adapter calls it from `tests/sync_queue_sqlite.rs`);
+//! the test at the bottom runs the same suite against
+//! [`InMemorySyncQueue`], so the double and the adapter cannot drift apart
+//! without failing a test. The double mirrors the SQLite adapter's semantics:
+//! one queue row per (ride, destination), the per-ride state row, the
+//! append-only audit log, the `redact_credentials` scrub on every stored
+//! error text and the same loud `PortError::Store` refusals.
+
+use std::collections::HashMap;
+
+use sb_domain::{RideId, SyncConflictReason, SyncState};
+use sb_ports::{
+    PortError, RideSyncRecord, SyncActor, SyncAuditEntry, SyncAuditLog, SyncDestination,
+    SyncFailure, SyncJob, SyncQueuePort, redact_credentials,
+};
+
+/// In-memory `SyncQueuePort` double, with no I/O.
+#[derive(Debug, Default, Clone)]
+pub struct InMemorySyncQueue {
+    queue: HashMap<(RideId, SyncDestination), SyncJob>,
+    states: HashMap<(RideId, SyncDestination), RideSyncRecord>,
+    audit: Vec<SyncAuditEntry>,
+}
+
+impl InMemorySyncQueue {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn key(ride_id: &RideId, destination: SyncDestination) -> (RideId, SyncDestination) {
+        (ride_id.clone(), destination)
+    }
+}
+
+impl SyncQueuePort for InMemorySyncQueue {
+    fn enqueue(
+        &mut self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+        queued_at_ms: i64,
+        content_hash: &str,
+    ) -> Result<(), PortError> {
+        let key = Self::key(ride_id, destination);
+        if self
+            .states
+            .get(&key)
+            .is_some_and(|record| record.state == SyncState::Synced)
+        {
+            // A synced ride is never queued again (BE-63): the call changes
+            // nothing.
+            return Ok(());
+        }
+        if self.queue.contains_key(&key) {
+            return Ok(());
+        }
+        self.queue.insert(
+            key.clone(),
+            SyncJob {
+                ride_id: ride_id.clone(),
+                destination,
+                queued_at_ms,
+                attempts: 0,
+                next_attempt_at_ms: None,
+                state: SyncState::Queued,
+                content_hash: content_hash.to_string(),
+            },
+        );
+        self.states
+            .entry(key)
+            .and_modify(|record| {
+                if record.state != SyncState::Synced {
+                    record.state = SyncState::Queued;
+                    record.content_hash = Some(content_hash.to_string());
+                    record.updated_at_ms = queued_at_ms;
+                }
+            })
+            .or_insert_with(|| RideSyncRecord {
+                ride_id: ride_id.clone(),
+                destination,
+                state: SyncState::Queued,
+                remote_id: None,
+                uploaded_at_epoch_ms: None,
+                content_hash: Some(content_hash.to_string()),
+                http_status: None,
+                error_text: None,
+                remote_missing: false,
+                updated_at_ms: queued_at_ms,
+            });
+        Ok(())
+    }
+
+    fn due(&self, destination: SyncDestination, now_ms: i64) -> Result<Vec<SyncJob>, PortError> {
+        let mut jobs: Vec<SyncJob> = self
+            .queue
+            .values()
+            .filter(|job| {
+                job.destination == destination
+                    && job.state != SyncState::Synced
+                    && job.state != SyncState::Conflict
+                    && job.next_attempt_at_ms.is_none_or(|next| next <= now_ms)
+                    && (job.state != SyncState::Failed || job.next_attempt_at_ms.is_some())
+            })
+            .cloned()
+            .collect();
+        jobs.sort_by(|a, b| {
+            (a.queued_at_ms, a.ride_id.as_str()).cmp(&(b.queued_at_ms, b.ride_id.as_str()))
+        });
+        Ok(jobs)
+    }
+
+    fn mark_uploading(
+        &mut self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+        attempt: u32,
+        at_ms: i64,
+    ) -> Result<(), PortError> {
+        let key = Self::key(ride_id, destination);
+        let Some(job) = self.queue.get_mut(&key) else {
+            return Err(not_queued(ride_id, destination));
+        };
+        job.attempts = job.attempts.saturating_add(1).max(attempt);
+        job.state = SyncState::Uploading;
+        match self.states.get_mut(&key) {
+            Some(record) => {
+                record.state = SyncState::Uploading;
+                record.updated_at_ms = at_ms;
+            }
+            None => {
+                self.states.insert(
+                    key,
+                    RideSyncRecord {
+                        ride_id: ride_id.clone(),
+                        destination,
+                        state: SyncState::Uploading,
+                        remote_id: None,
+                        uploaded_at_epoch_ms: None,
+                        content_hash: None,
+                        http_status: None,
+                        error_text: None,
+                        remote_missing: false,
+                        updated_at_ms: at_ms,
+                    },
+                );
+            }
+        }
+        Ok(())
+    }
+
+    fn record_uploaded(
+        &mut self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+        remote_id: &str,
+        at_ms: i64,
+    ) -> Result<(), PortError> {
+        let key = Self::key(ride_id, destination);
+        if let Some(record) = self.states.get(&key) {
+            if record.state == SyncState::Synced && record.remote_id.is_some() {
+                // The remote id and the upload instant are written once.
+                return Ok(());
+            }
+        }
+        self.queue.remove(&key);
+        self.states
+            .entry(key)
+            .and_modify(|record| {
+                record.state = SyncState::Synced;
+                record.remote_id = Some(remote_id.to_string());
+                record.uploaded_at_epoch_ms = Some(at_ms);
+                record.http_status = None;
+                record.error_text = None;
+                record.remote_missing = false;
+                record.updated_at_ms = at_ms;
+            })
+            .or_insert_with(|| RideSyncRecord {
+                ride_id: ride_id.clone(),
+                destination,
+                state: SyncState::Synced,
+                remote_id: Some(remote_id.to_string()),
+                uploaded_at_epoch_ms: Some(at_ms),
+                content_hash: None,
+                http_status: None,
+                error_text: None,
+                remote_missing: false,
+                updated_at_ms: at_ms,
+            });
+        Ok(())
+    }
+
+    fn record_failure(
+        &mut self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+        failure: &SyncFailure<'_>,
+    ) -> Result<(), PortError> {
+        let key = Self::key(ride_id, destination);
+        let scrubbed = failure.error_text.map(redact_credentials);
+        let Some(job) = self.queue.get_mut(&key) else {
+            return Err(not_queued(ride_id, destination));
+        };
+        job.attempts = failure.attempt;
+        job.next_attempt_at_ms = failure.next_attempt_at_ms;
+        job.state = SyncState::Failed;
+        self.states
+            .entry(key)
+            .and_modify(|record| {
+                record.state = SyncState::Failed;
+                record.http_status = failure.http_status;
+                record.error_text = scrubbed.clone();
+                record.remote_missing = false;
+                record.updated_at_ms = failure.at_ms;
+            })
+            .or_insert_with(|| RideSyncRecord {
+                ride_id: ride_id.clone(),
+                destination,
+                state: SyncState::Failed,
+                remote_id: None,
+                uploaded_at_epoch_ms: None,
+                content_hash: None,
+                http_status: failure.http_status,
+                error_text: scrubbed,
+                remote_missing: false,
+                updated_at_ms: failure.at_ms,
+            });
+        Ok(())
+    }
+
+    fn record_conflict(
+        &mut self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+        reason: SyncConflictReason,
+        at_ms: i64,
+    ) -> Result<(), PortError> {
+        let key = Self::key(ride_id, destination);
+        self.queue.remove(&key);
+        let remote_missing = reason == SyncConflictReason::RemoteMissing;
+        self.states
+            .entry(key)
+            .and_modify(|record| {
+                record.state = SyncState::Conflict;
+                record.remote_missing = remote_missing;
+                record.updated_at_ms = at_ms;
+            })
+            .or_insert_with(|| RideSyncRecord {
+                ride_id: ride_id.clone(),
+                destination,
+                state: SyncState::Conflict,
+                remote_id: None,
+                uploaded_at_epoch_ms: None,
+                content_hash: None,
+                http_status: None,
+                error_text: None,
+                remote_missing,
+                updated_at_ms: at_ms,
+            });
+        Ok(())
+    }
+
+    fn queue_row(
+        &self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+    ) -> Result<Option<SyncJob>, PortError> {
+        Ok(self.queue.get(&Self::key(ride_id, destination)).cloned())
+    }
+
+    fn ride_state(
+        &self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+    ) -> Result<Option<RideSyncRecord>, PortError> {
+        Ok(self.states.get(&Self::key(ride_id, destination)).cloned())
+    }
+
+    fn pending_count(&self, destination: SyncDestination) -> Result<u32, PortError> {
+        let count = self
+            .queue
+            .values()
+            .filter(|job| job.destination == destination)
+            .count();
+        Ok(u32::try_from(count).unwrap_or(u32::MAX))
+    }
+
+    fn audit_append(&mut self, entry: &SyncAuditEntry) -> Result<(), PortError> {
+        let mut stored = entry.clone();
+        stored.error_text = entry.error_text.as_deref().map(redact_credentials);
+        self.audit.push(stored);
+        Ok(())
+    }
+
+    fn audit_read(&self, ride_id: Option<&RideId>) -> Result<SyncAuditLog, PortError> {
+        let total_count = u32::try_from(self.audit.len()).unwrap_or(u32::MAX);
+        let entries = self
+            .audit
+            .iter()
+            .filter(|entry| match ride_id {
+                Some(ride) => entry.ride_id.as_ref() == Some(ride),
+                None => true,
+            })
+            .cloned()
+            .collect();
+        Ok(SyncAuditLog {
+            entries,
+            total_count,
+        })
+    }
+}
+
+/// The loud refusal of a write that needs a queue row which does not exist.
+fn not_queued(ride_id: &RideId, destination: SyncDestination) -> PortError {
+    PortError::Store(format!(
+        "sync queue: ride {ride_id} has no queue row for {}",
+        destination.word()
+    ))
+}
+
+/// The `SyncQueuePort` contract (BE-58, SYNC-02, SYNC-07, D-V4-11).
+///
+/// `fresh` returns a new store in its fresh-install state — for the adapter, a
+/// new database file; for the testkit, an empty [`InMemorySyncQueue`].
+pub fn sync_queue_port_contract(mut fresh: impl FnMut() -> Box<dyn SyncQueuePort>) {
+    let destination = SyncDestination::Intervals;
+    let ride_id = |id: &str| RideId::new(id).expect("ride id");
+    let ride = |id: &str| RideId::new(id).expect("ride id");
+
+    // 1. A fresh store has no queue row, no state row, no audit row.
+    {
+        let port = fresh();
+        assert_eq!(port.pending_count(destination).unwrap(), 0);
+        assert!(port.due(destination, 1_000).unwrap().is_empty());
+        let ride = ride("ride-a");
+        assert_eq!(port.queue_row(&ride, destination).unwrap(), None);
+        assert_eq!(port.ride_state(&ride, destination).unwrap(), None);
+        let log = port.audit_read(None).unwrap();
+        assert_eq!(log.total_count, 0);
+        assert!(log.entries.is_empty());
+    }
+
+    // 2. Queue round-trip per (ride, destination): the row reads back with
+    // its queued instant, zero attempts, no next attempt, `queued` and the
+    // content hash; a repeat enqueue keeps the original queued instant.
+    {
+        let mut port = fresh();
+        let ride = ride("ride-a");
+        port.enqueue(&ride, destination, 1_000, "fnv1a64:aaaa")
+            .unwrap();
+        let row = port
+            .queue_row(&ride, destination)
+            .unwrap()
+            .expect("the queue row reads back");
+        assert_eq!(
+            row,
+            SyncJob {
+                ride_id: ride.clone(),
+                destination,
+                queued_at_ms: 1_000,
+                attempts: 0,
+                next_attempt_at_ms: None,
+                state: SyncState::Queued,
+                content_hash: "fnv1a64:aaaa".to_string(),
+            }
+        );
+        assert_eq!(port.pending_count(destination).unwrap(), 1);
+        let state = port
+            .ride_state(&ride, destination)
+            .unwrap()
+            .expect("the state row reads back");
+        assert_eq!(state.state, SyncState::Queued);
+        assert_eq!(state.content_hash.as_deref(), Some("fnv1a64:aaaa"));
+        assert_eq!(state.remote_id, None);
+        assert_eq!(state.uploaded_at_epoch_ms, None);
+        assert!(!state.remote_missing);
+        assert_eq!(state.updated_at_ms, 1_000);
+
+        // A repeat enqueue keeps the original queued instant and hash.
+        port.enqueue(&ride, destination, 9_000, "fnv1a64:bbbb")
+            .unwrap();
+        let row = port.queue_row(&ride, destination).unwrap().unwrap();
+        assert_eq!(row.queued_at_ms, 1_000);
+        assert_eq!(row.content_hash, "fnv1a64:aaaa");
+        assert_eq!(port.pending_count(destination).unwrap(), 1);
+    }
+
+    // 3. `due` returns only rows with next_attempt_at_ms NULL or <= now_ms,
+    // oldest queued_at_ms first; a row waiting on a later instant is skipped
+    // until then; a failed row with no next attempt is never due.
+    {
+        let mut port = fresh();
+        let early = ride("ride-early");
+        let middle = ride("ride-middle");
+        let late = ride("ride-late");
+        port.enqueue(&middle, destination, 2_000, "h-middle")
+            .unwrap();
+        port.enqueue(&early, destination, 1_000, "h-early").unwrap();
+        port.enqueue(&late, destination, 3_000, "h-late").unwrap();
+
+        let order: Vec<String> = port
+            .due(destination, 3_000)
+            .unwrap()
+            .into_iter()
+            .map(|job| job.ride_id.as_str().to_string())
+            .collect();
+        assert_eq!(
+            order,
+            vec!["ride-early", "ride-middle", "ride-late"],
+            "oldest queued_at_ms first"
+        );
+
+        // A failure with a future wait is not due before its instant.
+        port.record_failure(
+            &early,
+            destination,
+            &SyncFailure {
+                attempt: 1,
+                next_attempt_at_ms: Some(5_000),
+                http_status: Some(429),
+                error_text: Some("429 Too Many Requests"),
+                at_ms: 3_100,
+            },
+        )
+        .unwrap();
+        let due_ids = |port: &dyn SyncQueuePort, now_ms: i64| -> Vec<String> {
+            port.due(destination, now_ms)
+                .unwrap()
+                .into_iter()
+                .map(|job| job.ride_id.as_str().to_string())
+                .collect()
+        };
+        assert_eq!(due_ids(&*port, 4_999), vec!["ride-middle", "ride-late"]);
+        assert_eq!(
+            due_ids(&*port, 5_000),
+            vec!["ride-early", "ride-middle", "ride-late"]
+        );
+
+        // A permanent failure (no next attempt) is never due automatically.
+        port.record_failure(
+            &middle,
+            destination,
+            &SyncFailure {
+                attempt: 1,
+                next_attempt_at_ms: None,
+                http_status: Some(422),
+                error_text: None,
+                at_ms: 3_200,
+            },
+        )
+        .unwrap();
+        assert_eq!(due_ids(&*port, 99_999), vec!["ride-early", "ride-late"]);
+        assert_eq!(port.pending_count(destination).unwrap(), 3);
+    }
+
+    // 4. `mark_uploading` bumps `attempts` and marks both rows `uploading`.
+    {
+        let mut port = fresh();
+        let ride = ride("ride-a");
+        port.enqueue(&ride, destination, 1_000, "h").unwrap();
+        port.mark_uploading(&ride, destination, 1, 1_100).unwrap();
+        let row = port.queue_row(&ride, destination).unwrap().unwrap();
+        assert_eq!(row.attempts, 1, "the first attempt is counted");
+        assert_eq!(row.state, SyncState::Uploading);
+        let state = port.ride_state(&ride, destination).unwrap().unwrap();
+        assert_eq!(state.state, SyncState::Uploading);
+        assert_eq!(state.updated_at_ms, 1_100);
+
+        port.mark_uploading(&ride, destination, 2, 1_200).unwrap();
+        assert_eq!(
+            port.queue_row(&ride, destination)
+                .unwrap()
+                .unwrap()
+                .attempts,
+            2
+        );
+        // The counter never goes back, even if an older attempt number is passed.
+        port.mark_uploading(&ride, destination, 1, 1_300).unwrap();
+        assert_eq!(
+            port.queue_row(&ride, destination)
+                .unwrap()
+                .unwrap()
+                .attempts,
+            3,
+            "mark_uploading bumps the counter, never lowers it"
+        );
+
+        // A ride that is not queued is a loud, permanent store error.
+        let stray = ride_id("ride-stray");
+        let err = port
+            .mark_uploading(&stray, destination, 1, 1_400)
+            .expect_err("no queue row");
+        assert!(matches!(err, PortError::Store(_)), "got {err:?}");
+        assert!(err.is_permanent());
+        let err = port
+            .record_failure(
+                &stray,
+                destination,
+                &SyncFailure {
+                    attempt: 1,
+                    next_attempt_at_ms: None,
+                    http_status: None,
+                    error_text: None,
+                    at_ms: 1_400,
+                },
+            )
+            .expect_err("no queue row");
+        assert!(matches!(err, PortError::Store(_)), "got {err:?}");
+    }
+
+    // 5. `record_uploaded` writes state `synced`, the remote id and the time
+    // once and drops the queue row; a second call changes nothing.
+    {
+        let mut port = fresh();
+        let ride = ride("ride-a");
+        port.enqueue(&ride, destination, 1_000, "h").unwrap();
+        port.mark_uploading(&ride, destination, 1, 1_100).unwrap();
+        port.record_uploaded(&ride, destination, "i55751783", 1_200)
+            .unwrap();
+        assert_eq!(
+            port.queue_row(&ride, destination).unwrap(),
+            None,
+            "the queue row is dropped on success"
+        );
+        assert_eq!(port.pending_count(destination).unwrap(), 0);
+        let state = port.ride_state(&ride, destination).unwrap().unwrap();
+        assert_eq!(state.state, SyncState::Synced);
+        assert_eq!(state.remote_id.as_deref(), Some("i55751783"));
+        assert_eq!(state.uploaded_at_epoch_ms, Some(1_200));
+        assert_eq!(state.updated_at_ms, 1_200);
+        assert_eq!(state.content_hash.as_deref(), Some("h"));
+        assert_eq!(state.error_text, None);
+        assert_eq!(state.http_status, None);
+        assert!(!state.remote_missing);
+
+        // A second call — even with another remote id — changes nothing.
+        port.record_uploaded(&ride, destination, "i-other", 1_300)
+            .unwrap();
+        let again = port.ride_state(&ride, destination).unwrap().unwrap();
+        assert_eq!(again, state, "the remote id and time are written once");
+
+        // A synced ride is not due again, and a repeat enqueue does not
+        // reset or re-queue it.
+        assert!(port.due(destination, 99_999).unwrap().is_empty());
+        port.enqueue(&ride, destination, 9_000, "h2").unwrap();
+        assert_eq!(
+            port.queue_row(&ride, destination).unwrap(),
+            None,
+            "a synced ride is not queued again"
+        );
+        assert!(port.due(destination, 99_999).unwrap().is_empty());
+        let after = port.ride_state(&ride, destination).unwrap().unwrap();
+        assert_eq!(after.state, SyncState::Synced);
+        assert_eq!(after.remote_id.as_deref(), Some("i55751783"));
+    }
+
+    // 6. `record_failure` records the attempt, the wait, the status and the
+    // redacted error text — never a key.
+    {
+        let mut port = fresh();
+        let ride = ride("ride-a");
+        let key = "test-key-not-real";
+        port.enqueue(&ride, destination, 1_000, "h").unwrap();
+        port.mark_uploading(&ride, destination, 1, 1_100).unwrap();
+        port.record_failure(
+            &ride,
+            destination,
+            &SyncFailure {
+                attempt: 1,
+                next_attempt_at_ms: Some(2_000),
+                http_status: Some(429),
+                error_text: Some(&format!("429 Too Many Requests: API_KEY:{key}")),
+                at_ms: 1_200,
+            },
+        )
+        .unwrap();
+        let row = port.queue_row(&ride, destination).unwrap().unwrap();
+        assert_eq!(row.attempts, 1);
+        assert_eq!(row.next_attempt_at_ms, Some(2_000));
+        assert_eq!(row.state, SyncState::Failed);
+        let state = port.ride_state(&ride, destination).unwrap().unwrap();
+        assert_eq!(state.state, SyncState::Failed);
+        assert_eq!(state.http_status, Some(429));
+        assert_eq!(state.updated_at_ms, 1_200);
+        let stored = state.error_text.expect("the error line is stored");
+        assert!(stored.contains("429 Too Many Requests"), "{stored}");
+        assert!(
+            !stored.contains(key),
+            "the key must never reach the stored error text: {stored}"
+        );
+        assert!(
+            !stored.contains("test-key"),
+            "no credential material survives the scrub: {stored}"
+        );
+    }
+
+    // 7. `record_conflict` marks the state `conflict` (with `remote_missing`
+    // for a missing remote) and drops the queue row.
+    {
+        let mut port = fresh();
+        let edited = ride("ride-edited");
+        let missing = ride("ride-missing");
+        port.enqueue(&edited, destination, 1_000, "h1").unwrap();
+        port.record_uploaded(&edited, destination, "i-1", 1_100)
+            .unwrap();
+        port.record_conflict(
+            &edited,
+            destination,
+            SyncConflictReason::RemoteEdited,
+            1_200,
+        )
+        .unwrap();
+        let state = port.ride_state(&edited, destination).unwrap().unwrap();
+        assert_eq!(state.state, SyncState::Conflict);
+        assert!(!state.remote_missing);
+        assert_eq!(state.remote_id.as_deref(), Some("i-1"));
+        assert_eq!(state.updated_at_ms, 1_200);
+
+        // A repair re-upload replaces the conflict with the new remote id
+        // (BE-64: a repaired ride after `remoteMissing` records a new id).
+        port.record_uploaded(&edited, destination, "i-2", 1_400)
+            .unwrap();
+        let repaired = port.ride_state(&edited, destination).unwrap().unwrap();
+        assert_eq!(repaired.state, SyncState::Synced);
+        assert_eq!(repaired.remote_id.as_deref(), Some("i-2"));
+        assert_eq!(repaired.uploaded_at_epoch_ms, Some(1_400));
+        assert_eq!(repaired.updated_at_ms, 1_400);
+
+        port.enqueue(&missing, destination, 1_000, "h2").unwrap();
+        port.record_conflict(
+            &missing,
+            destination,
+            SyncConflictReason::RemoteMissing,
+            1_300,
+        )
+        .unwrap();
+        assert_eq!(
+            port.queue_row(&missing, destination).unwrap(),
+            None,
+            "a conflicted ride leaves the queue"
+        );
+        let state = port.ride_state(&missing, destination).unwrap().unwrap();
+        assert_eq!(state.state, SyncState::Conflict);
+        assert!(state.remote_missing, "remoteMissing sets the flag");
+        assert_eq!(port.pending_count(destination).unwrap(), 0);
+        assert!(port.due(destination, 99_999).unwrap().is_empty());
+
+        // Re-queueing a conflicted ride (the repair path) is allowed: the
+        // queue row comes back and the state returns to `queued`.
+        port.enqueue(&missing, destination, 1_500, "h3").unwrap();
+        let queued = port.queue_row(&missing, destination).unwrap().unwrap();
+        assert_eq!(queued.state, SyncState::Queued);
+        assert_eq!(queued.queued_at_ms, 1_500);
+        assert_eq!(queued.content_hash, "h3");
+        let state = port.ride_state(&missing, destination).unwrap().unwrap();
+        assert_eq!(state.state, SyncState::Queued);
+        assert_eq!(state.updated_at_ms, 1_500);
+        assert_eq!(port.pending_count(destination).unwrap(), 1);
+    }
+
+    // 7b. `record_uploaded` and `record_conflict` also work for a ride with no
+    // queue row and no earlier state row: the state row is created.
+    {
+        let mut port = fresh();
+        let direct = ride("ride-direct");
+        port.record_uploaded(&direct, destination, "i-9", 2_000)
+            .unwrap();
+        let state = port.ride_state(&direct, destination).unwrap().unwrap();
+        assert_eq!(state.state, SyncState::Synced);
+        assert_eq!(state.remote_id.as_deref(), Some("i-9"));
+        assert_eq!(state.uploaded_at_epoch_ms, Some(2_000));
+        assert_eq!(state.updated_at_ms, 2_000);
+        assert_eq!(state.content_hash, None);
+
+        let missing = ride("ride-never-queued");
+        port.record_conflict(
+            &missing,
+            destination,
+            SyncConflictReason::RemoteMissing,
+            2_100,
+        )
+        .unwrap();
+        let state = port.ride_state(&missing, destination).unwrap().unwrap();
+        assert_eq!(state.state, SyncState::Conflict);
+        assert!(state.remote_missing);
+        assert_eq!(state.updated_at_ms, 2_100);
+    }
+
+    // 8. The audit log is append-only, reads in append order, filters by
+    // ride, reports the total count across the log and scrubs a key.
+    {
+        let mut port = fresh();
+        let ride_a = ride("ride-a");
+        let ride_b = ride("ride-b");
+        let key = "test-key-not-real";
+        let entries = [
+            SyncAuditEntry {
+                ride_id: Some(ride_a.clone()),
+                at_ms: 1_000,
+                destination,
+                category: "rideUpload".to_string(),
+                event: "upload".to_string(),
+                outcome: "uploaded".to_string(),
+                http_status: Some(201),
+                error_text: None,
+                actor: SyncActor::Automatic,
+            },
+            SyncAuditEntry {
+                ride_id: None,
+                at_ms: 1_100,
+                destination,
+                category: "rideUpload".to_string(),
+                event: "auth".to_string(),
+                outcome: "authRejected".to_string(),
+                http_status: Some(401),
+                error_text: Some(format!("401 Unauthorized: Authorization: Basic {key}")),
+                actor: SyncActor::Manual,
+            },
+            SyncAuditEntry {
+                ride_id: Some(ride_a.clone()),
+                at_ms: 1_200,
+                destination,
+                category: "rideUpload".to_string(),
+                event: "repair".to_string(),
+                outcome: "repaired".to_string(),
+                http_status: Some(200),
+                error_text: None,
+                actor: SyncActor::Manual,
+            },
+        ];
+        for entry in &entries {
+            port.audit_append(entry).unwrap();
+        }
+
+        let all = port.audit_read(None).unwrap();
+        assert_eq!(all.total_count, 3);
+        assert_eq!(all.entries.len(), 3);
+        assert_eq!(all.entries[0].at_ms, 1_000);
+        assert_eq!(all.entries[1].at_ms, 1_100);
+        assert_eq!(all.entries[2].at_ms, 1_200);
+        assert_eq!(all.entries[0].actor, SyncActor::Automatic);
+        assert_eq!(all.entries[2].actor, SyncActor::Manual);
+        let stored = all.entries[1]
+            .error_text
+            .clone()
+            .expect("the error line is stored");
+        assert!(stored.contains("401 Unauthorized"), "{stored}");
+        assert!(
+            !stored.contains(key),
+            "the key must never reach the audit log: {stored}"
+        );
+
+        let one_ride = port.audit_read(Some(&ride_a)).unwrap();
+        assert_eq!(one_ride.total_count, 3, "the total counts the whole log");
+        assert_eq!(one_ride.entries.len(), 2);
+        assert!(
+            one_ride
+                .entries
+                .iter()
+                .all(|e| e.ride_id == Some(ride_a.clone()))
+        );
+
+        let other_ride = port.audit_read(Some(&ride_b)).unwrap();
+        assert!(other_ride.entries.is_empty());
+        assert_eq!(other_ride.total_count, 3);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn in_memory_sync_queue_passes_the_port_contract() {
+        sync_queue_port_contract(|| Box::new(InMemorySyncQueue::new()));
+    }
+}

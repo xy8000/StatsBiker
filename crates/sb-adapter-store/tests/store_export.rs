@@ -397,12 +397,19 @@ fn the_dump_contains_every_table_and_every_column_and_parses_back() {
 
     // Every stored table of the schema appears in exactly one documented
     // section and every column of that table is a field of the dumped object.
-    // `sync_switches` is the one exception until BE-71 raises the document to
+    // The sync tables are the exception until BE-71 raises the document to
     // format_version 2 with the sync sections (D-V4-13): v1 covers migrations
-    // 1–19 and BE-53 added migration 20 behind the v0.4 sync work.
+    // 1–19 and the v0.4 sync migrations (20: `sync_switches`, BE-53; 21:
+    // `sync_queue`, `ride_sync_state`, `sync_audit_log`, BE-58) are
+    // deliberately excluded until that bump.
     let tables: BTreeSet<String> = schema_tables(&db_path(&dir))
         .into_iter()
-        .filter(|table| table != "sync_switches")
+        .filter(|table| {
+            !matches!(
+                table.as_str(),
+                "sync_switches" | "sync_queue" | "ride_sync_state" | "sync_audit_log"
+            )
+        })
         .collect();
     let expected: BTreeSet<String> = [
         "settings",

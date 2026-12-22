@@ -18,6 +18,7 @@ pub mod remembered;
 pub mod retention;
 pub mod ride_log;
 pub mod settings;
+pub mod sync_queue;
 pub mod sync_switches;
 pub mod trainer;
 pub mod upload;
@@ -50,6 +51,7 @@ pub use remembered::{InMemoryRememberedDevices, remembered_devices_port_contract
 pub use retention::retention_port_contract;
 pub use ride_log::ride_log_port_contract;
 pub use settings::{InMemorySettings, settings_port_contract};
+pub use sync_queue::{InMemorySyncQueue, sync_queue_port_contract};
 pub use sync_switches::{InMemorySyncSwitches, sync_switches_port_contract};
 pub use trainer::{read_only_trainer_contract, sensor_port_contract, trainer_port_contract};
 pub use upload::{CapturedUpload, FakeRideFile, FakeUpload, RecordedRender};
