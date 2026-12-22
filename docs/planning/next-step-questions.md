@@ -1,7 +1,7 @@
 # Next-step questions — what comes after v0.2 (Q37–Q47)
 
-**Status:** **open** — answer by number in chat (`Q37 = a`, `Q40 = a`, …) · **Companion:** none yet — this file is the decision surface the *next* implementation plan is derived from (the v0.2 plan is [`v0.2-implementation-plan.md`](v0.2-implementation-plan.md), PR #110, not merged; its questions Q27–Q36 are still open too). Every card or step a question blocks is named under **Blocks**; the recommendation is the baseline the next plan is written against.
-**Numbering:** continues the v0.2 questions ([`v0.2-implementation-questions.md`](v0.2-implementation-questions.md)) — Q27–Q36 were v0.2, so these are **Q37–Q47**. The requirements document's own Q15–Q23 (cluster) are a different, still open series and are not reopened here.
+**Status:** **answered — Q37–Q45 decided 2026-12-22; Q42, Q44, Q46, Q47 open** — answered by letter in chat (`Q37 = a`, `Q39 = c`, …); each decided question carries an `**Answer (2026-12-22):**` line and the four open ones are unchanged. The v0.4 Linux plan is written from these answers: [`v0.4-implementation-plan.md`](v0.4-implementation-plan.md) · **Companion:** [`v0.4-implementation-plan.md`](v0.4-implementation-plan.md) (the ordered cards) and [`v0.4-implementation-questions.md`](v0.4-implementation-questions.md) (the new questions the plan opened, Q48+). Every card or step a question blocks is named under **Blocks**; the original recommendation and trade-offs stay below each answer for the record.
+**Numbering:** continues the v0.2 questions ([`v0.2-implementation-questions.md`](v0.2-implementation-questions.md)) — Q27–Q36 were v0.2, so these are **Q37–Q47**; Q48+ continue in [`v0.4-implementation-questions.md`](v0.4-implementation-questions.md). The requirements document's own Q15–Q23 (cluster) are a different, still open series and are not reopened here.
 **Inputs read:** [`roadmap.md`](../roadmap.md) §v0.3 — Every trainer, §v0.4 — Connect, §`Backlog`, §Design gates and deviations 4, 6, 7; [`requirements.md`](../requirements.md) CAP-01 (DEV-03, DEV-12, DEV-13), CAP-03 (WKT-25), CAP-04 (DATA-10), CAP-06 (SYNC-01…SYNC-17), CAP-07 (PLT-01, PLT-05, PLT-09…PLT-12, PLT-15, PLT-21, PLT-22, PLT-24), DSN-07/08/09, §7.3, §8.10, §8.11, §11 (Q2, Q9), §6 NFR-14/NFR-20/NFR-32/NFR-62/NFR-64; the v0.2 plan §5 (what it does not cover) and §6 (gaps found while reading); `docs/penpot/dsn-07-sync.md`, `dsn-08-athlete-settings.md`, `dsn-09-diagnostics.md`, `coverage-matrix.md`; `docs/openproject/work-packages.csv`; the tree on `main` at `f5b86d8`.
 **What this file is not:** an implementation plan, a card list or code. No kanban card is filed by this file.
 
@@ -71,6 +71,8 @@ It is the smallest slice that is *sensible* because:
 
 ### Q37. Which release is the next step — v0.3 — Every trainer or v0.4 — Connect?
 
+**Answer (2026-12-22): (a)** — v0.4 — Connect is the next step; v0.3 — Every trainer stays an empty release with DEV-13 parked with DEV-03 (no ANT+ stick).
+
 v0.3 is next in the roadmap (2027-09-30 → 2028-01-31) but holds **one live feature** (DEV-13) whose acceptance CAP-01 AC9 needs a peripheral reachable over BLE *and* ANT+. Its ANT+ half is the adapter DEV-03 describes, which is `could` in `Backlog` since 2026-12-12 and the operator has no ANT+ stick; roadmap deviation 4 says there is nothing to choose between on a BLE-only client (§1.1).
 
 **Options**
@@ -88,6 +90,8 @@ v0.3 is next in the roadmap (2027-09-30 → 2028-01-31) but holds **one live fea
 
 ### Q38. What is the first slice of v0.4 — the sync core, the migration/backup spine, or the beta platform?
 
+**Answer (2026-12-22): (a)** — the first slice is the **sync core, headless**: SYNC-01…SYNC-04, SYNC-06, SYNC-07, SYNC-09 and SYNC-16 behind ports; no screen in the slice.
+
 v0.4 is 27 live features and 173 points; the three coherent ways in are different in size, risk and what can be verified in this container.
 
 **Options**
@@ -104,6 +108,8 @@ v0.4 is 27 live features and 173 points; the three coherent ways in are differen
 ---
 
 ### Q39. Design gate — are DSN-07, DSN-08 and DSN-09 approved for the v0.4 surfaces?
+
+**Answer (2026-12-22): (c) — no design approval.** DSN-07, DSN-08 and DSN-09 are **not** signed off. Only what the design gate does not hold is ungated: **SYNC-01, SYNC-03 and SYNC-16**. Every card whose surface DSN-07 gates — SYNC-02, SYNC-04, SYNC-05, SYNC-06, SYNC-07, SYNC-08, SYNC-09 — is planned in §3 of the v0.4 plan and carries `Gated on DSN-07 approval (Q39 = c)`; the cards DSN-08 and DSN-09 gate (PLT-09, PLT-11 / PLT-10, PLT-12) carry the same line naming their DSN. The ungated head is carded first; a later approval only lifts the gate lines.
 
 Roadmap §Design gates: "no implementation story starts on a surface whose design feature is not approved" — a DSN moves from `New` to `Specified` only on the operator's sign-off. v0.2 rested design (Q4 = a) and needed no sign-off; v0.4 does. The written deliveries exist:
 
@@ -130,6 +136,8 @@ The records carry known deviations: no `cmp / sheet` and no `cmp / toggle` maste
 
 ### Q40. When does the first slice start — after v0.2 is complete, or earlier?
 
+**Answer (2026-12-22): (a)** — start now: v0.2 is complete (Q27–Q36 answered and shipped; BE-44 e2e green) and the board is empty.
+
 v0.2 is in flight: the plan on PR #110 (28 cards) is not merged, Q27–Q36 are unanswered, and the v0.1 tail (BE-24…BE-28) and the first v0.2 cards are landing on `main` (which is at `f5b86d8`, merged through BE-23).
 
 **Options**
@@ -146,6 +154,8 @@ v0.2 is in flight: the plan on PR #110 (28 cards) is not merged, Q27–Q36 are u
 ---
 
 ### Q41. How is the Intervals.icu API key held at rest (SYNC-09)?
+
+**Answer (2026-12-22): (a)** — the Intervals.icu API key sits in the **OS keystore behind a `SecretPort`** (Linux Secret Service / gnome-keyring / libsecret on the laptop; Android Keystore later); the store keeps only a reference plus the key's last four characters (`•••• 7f2a`); no plain-text fallback — with no keystore the key is not saved and sync asks again.
 
 SYNC-09 says "store service credentials encrypted at rest, never in logs, and support rotation without losing the queue" and NFR-20 repeats "credentials encrypted at rest; never logged" — neither names a mechanism. The clients are the Linux laptop (Tauri) and, from PLT-01, Android; the store is SQLite in the data directory; there is no server and no login (Q1, Q8).
 
@@ -181,6 +191,8 @@ SYNC-09 says "store service credentials encrypted at rest, never in logs, and su
 
 ### Q43. Which destinations are in the next slice — and in the beta?
 
+**Answer (2026-12-22): (a)** — **Intervals.icu ride upload only** in this slice; Strava (SYNC-11, SYNC-12), Garmin import (SYNC-10), workout import (SYNC-17) and athlete values (SYNC-15) follow later in v0.4 as their own slice.
+
 Q2 closed **Intervals.icu only** and put Garmin import (SYNC-10), Strava upload (SYNC-11) and structured-workout import (SYNC-17) into v0.4 with the rest of the sync work. Each destination brings its own credential, its own rate limit (SYNC-11) and its own import format (SYNC-10: JSON and FIT).
 
 **Options**
@@ -214,6 +226,8 @@ Q2 closed **Intervals.icu only** and put Garmin import (SYNC-10), Strava upload 
 ---
 
 ### Q45. How is the sync slice verified against Intervals.icu — where does the real account end and the fake begin?
+
+**Answer (2026-12-22): (a)** — the test suite runs against a **local fake HTTP server** behind the client interface; the operator does one manual acceptance pass with his own key on the `sim` build (a finished ride uploads, appears in Intervals.icu, the remote id is shown); the key never appears in the repo or in logs.
 
 SYNC-01 uploads to Intervals.icu's documented activity endpoint with the stable `external_id`. There is no Intervals.icu key in this environment, the repo's tests run without a network (sim e2e, Playwright harness), and a key must never enter the repo, the environment or the logs (SYNC-09, NFR-20).
 
