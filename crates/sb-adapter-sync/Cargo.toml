@@ -1,6 +1,6 @@
 [package]
 name = "sb-adapter-sync"
-description = "Sync adapter policy: stable external ids, the retry ladder, and a transport hook. No transport at baseline."
+description = "Sync adapter: the Intervals.icu activity upload client (ureq + rustls) and the pure sync policy (stable external ids, retry ladder)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,3 +9,8 @@ publish.workspace = true
 
 [dependencies]
 sb-domain = { workspace = true }
+sb-ports = { workspace = true }
+ureq = { workspace = true }
+
+[dev-dependencies]
+sb-testkit = { workspace = true }
