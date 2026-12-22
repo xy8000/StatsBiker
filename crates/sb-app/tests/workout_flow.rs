@@ -91,7 +91,7 @@ fn flow<'a>(
 }
 
 #[test]
-fn library_lists_four_starter_slots_in_order() {
+fn library_lists_five_starter_sessions_in_slot_order() {
     let library = WorkoutLibrary::starter();
     let listing = library.list();
 
@@ -105,27 +105,27 @@ fn library_lists_four_starter_slots_in_order() {
         vec![30, 60, 90, 120],
         "WKT-27: the four slots in order"
     );
-    for (slot, (name, duration)) in listing.slots.iter().zip(
-        [
-            "VO₂max 30/15",
-            "Over-Under 3 × 12",
-            "Sweet Spot 3 × 20",
-            "The Long Ride",
-        ]
-        .into_iter()
-        .zip([1800_u32, 3600, 5400, 7200]),
-    ) {
-        assert_eq!(
-            slot.workouts.len(),
-            1,
-            "{} holds one starter",
-            slot.slot_minutes
-        );
-        let row = &slot.workouts[0];
-        assert_eq!(row.name, name);
-        assert_eq!(row.duration_s, duration);
-        assert!(row.starter);
-        assert_eq!(row.slot_minutes, Some(slot.slot_minutes));
+    // WKT-24/§8.12: five sessions; the 60-minute slot carries two (Norwegian
+    // 4 × 4 first, by file name, then Over-Under 3 × 12). The row shows the
+    // session's real duration, not the slot (WKT-20).
+    let expected: [(&[(&str, u32)], u16); 4] = [
+        (&[("VO₂max 30/15", 1800)], 30),
+        (
+            &[("Norwegian 4 × 4", 2280), ("Over-Under 3 × 12", 3600)],
+            60,
+        ),
+        (&[("Sweet Spot 3 × 20", 5400)], 90),
+        (&[("The Long Ride", 7200)], 120),
+    ];
+    for (slot, (rows, slot_minutes)) in listing.slots.iter().zip(expected) {
+        assert_eq!(slot.slot_minutes, slot_minutes);
+        assert_eq!(slot.workouts.len(), rows.len(), "slot {slot_minutes}");
+        for (row, (name, duration)) in slot.workouts.iter().zip(rows) {
+            assert_eq!(row.name, *name);
+            assert_eq!(row.duration_s, *duration);
+            assert!(row.starter);
+            assert_eq!(row.slot_minutes, Some(slot.slot_minutes));
+        }
     }
 
     // The 30/15 session has 3 adjustable sets; the Long Ride has no repeat group.
@@ -157,7 +157,7 @@ fn user_workouts_sit_above_the_slots_and_empty_slots_stay_visible() {
             .iter()
             .map(|slot| slot.workouts.len())
             .collect::<Vec<_>>(),
-        vec![1, 1, 1, 1]
+        vec![1, 2, 1, 1]
     );
 
     // Closest-slot fallback for a starter whose duration is not a slot; ties

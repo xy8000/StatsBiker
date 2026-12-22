@@ -458,7 +458,7 @@ fn every_library_row_carries_its_own_profile() {
             .sum();
         assert_eq!(profile_duration_s, row.duration_s);
     }
-    assert_eq!(seen, 4);
+    assert_eq!(seen, 5);
 }
 
 #[test]

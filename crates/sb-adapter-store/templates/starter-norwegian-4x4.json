@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "name": "Norwegian 4 × 4",
+  "description": "Four four-minute efforts with three minutes between.",
+  "sport": "bike",
+  "starter": true,
+  "slot_minutes": 60,
+  "segments": [
+    {
+      "type": "warmup",
+      "label": "Warm-up",
+      "duration_s": 600,
+      "target": { "kind": "ramp", "from": "55%", "to": "70%" }
+    },
+    {
+      "label": "4 × 4 set",
+      "repeat": 4,
+      "block": [
+        { "type": "work", "label": "4 min at 110 %", "duration_s": 240, "target": { "kind": "power", "value": "110%" } }
+      ],
+      "between": {
+        "type": "recovery",
+        "label": "3 min at 55 %",
+        "duration_s": 180,
+        "target": { "kind": "power", "value": "55%" }
+      }
+    },
+    {
+      "type": "cooldown",
+      "label": "Cool-down",
+      "duration_s": 180,
+      "target": { "kind": "power", "value": "50%" }
+    }
+  ]
+}

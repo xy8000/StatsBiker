@@ -68,16 +68,16 @@ fn library_dto_golden_pins_the_failure_path_with_a_non_zero_failed_count() {
 
 #[test]
 fn the_library_dto_counts_match_the_library_it_was_built_from() {
-    // The shell's library is the seeded folder: four starters, no failure.
+    // The shell's library is the seeded folder: five starters, no failure.
     let dto = library_dto(&WorkoutLibrary::starter(), None, Watt::saturating(200));
-    assert_eq!(dto.loaded_count, 4);
+    assert_eq!(dto.loaded_count, 5);
     assert_eq!(dto.failed_count, 0);
     assert_eq!(
         dto.slots
             .iter()
             .map(|slot| slot.workouts.len())
             .sum::<usize>(),
-        4
+        5
     );
 
     // An empty library (a folder with no template file) reports 0 and 0.

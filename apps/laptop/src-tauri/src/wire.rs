@@ -73,7 +73,7 @@ pub fn wire(data_dir: impl AsRef<Path>) -> Result<Runtime, PortError> {
     // the seeding marker (BE-01, BE-03, BE-23, Q20/ADR-0007).
     let log = SqliteStore::open_in_data_dir(data_dir)?;
     // The folder beside it is the library (WKT-01, Q21 = a): it is opened —
-    // the four starter files are written once on a fresh store (WKT-24,
+    // the five starter files are written once on a fresh store (WKT-24,
     // Q22 = a) — and every valid template file is loaded; invalid files are
     // counted, never shown one by one (WKT-13). v0.1 fixes the folder to
     // `<data-dir>/workouts/`; a stored workouts-folder setting is deferred.
@@ -278,16 +278,16 @@ mod tests {
     }
 
     /// The folder `<data-dir>/workouts/` is the library: a fresh data dir gets
-    /// the four starter files written once, they load as ordinary templates
+    /// the five starter files written once, they load as ordinary templates
     /// equal to the built-in set, and a deleted seed stays deleted on the
     /// next open (WKT-01, WKT-24, Q22 = a, BE-23).
     #[test]
-    fn the_folder_is_the_library_and_the_four_starters_are_seeded_once() {
+    fn the_folder_is_the_library_and_the_five_starters_are_seeded_once() {
         let dir = temp_dir("library");
         let _ = std::fs::remove_dir_all(&dir);
 
         let runtime = wire(&dir).expect("a fresh data dir wires");
-        assert_eq!(runtime.library.loaded_count(), 4, "WKT-24: four starters");
+        assert_eq!(runtime.library.loaded_count(), 5, "WKT-24: five starters");
         assert_eq!(runtime.library.failed_count(), 0);
         assert_eq!(
             runtime.library.templates(),
@@ -313,7 +313,7 @@ mod tests {
             .join("starter-the-long-ride.json");
         std::fs::remove_file(&removed).unwrap();
         let reopened = wire(&dir).expect("an existing store reopens");
-        assert_eq!(reopened.library.loaded_count(), 3);
+        assert_eq!(reopened.library.loaded_count(), 4);
         assert!(reopened.library.get("starter-the-long-ride").is_none());
         assert!(
             !removed.exists(),

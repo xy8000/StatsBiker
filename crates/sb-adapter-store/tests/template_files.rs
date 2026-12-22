@@ -2,7 +2,7 @@
 //! WKT-13, WKT-24; Q21 = a, Q22 = a).
 //!
 //! These tests run the adapter on a temporary `<data-dir>/workouts/` beside a
-//! real SQLite store: the four seeds are written once and load as ordinary
+//! real SQLite store: the five seeds are written once and load as ordinary
 //! templates equal to the built-in set, every §8.2 failure kind is counted and
 //! never hides the rest of the library, a file is a template without an import
 //! step, and deleting a file removes it without touching a stored ride.
@@ -71,19 +71,23 @@ const OWN_TEMPLATE: &str = r#"{
 }"#;
 
 #[test]
-fn a_fresh_data_dir_writes_the_four_starters_as_ordinary_native_files() {
+fn a_fresh_data_dir_writes_the_five_starters_as_ordinary_native_files() {
     let dir = TempDir::new("seed");
     let store = SqliteStore::open_in_data_dir(dir.dir()).unwrap();
     let folder = TemplateFolder::open_in_data_dir(dir.dir(), &store).unwrap();
 
     assert_eq!(folder.dir(), dir.workouts().as_path());
     let load = folder.load().unwrap();
-    assert_eq!(load.loaded(), 4, "WKT-24: exactly one starter per slot");
+    assert_eq!(
+        load.loaded(),
+        5,
+        "WKT-24: every slot covered, the 60 with two"
+    );
     assert_eq!(load.failed, 0);
-    assert_eq!(load.attempted(), 4);
+    assert_eq!(load.attempted(), 5);
 
     // The seeded files load as ordinary templates equal to the built-in set
-    // (WKT-24): same ids, same names, same blocks, slot order 30/60/90/120.
+    // (WKT-24): same ids, same names, same blocks, slot order 30/60/60/90/120.
     assert_eq!(
         load.templates,
         starter_templates(),
@@ -94,7 +98,7 @@ fn a_fresh_data_dir_writes_the_four_starters_as_ordinary_native_files() {
         .iter()
         .map(|template| template.slot_minutes.unwrap())
         .collect();
-    assert_eq!(slots, vec![30, 60, 90, 120]);
+    assert_eq!(slots, vec![30, 60, 60, 90, 120]);
 
     // Each template is a file named after its id: the stem is the identity.
     for (file_name, _contents) in STARTER_SEEDS {
@@ -134,7 +138,7 @@ fn the_second_open_does_not_seed_again_and_a_deleted_starter_stays_deleted() {
         "a deleted starter is not restored on the next open"
     );
     let load = folder.load().unwrap();
-    assert_eq!(load.loaded(), 3);
+    assert_eq!(load.loaded(), 4);
     assert_eq!(load.failed, 0);
     assert!(
         load.templates
@@ -146,7 +150,7 @@ fn the_second_open_does_not_seed_again_and_a_deleted_starter_stays_deleted() {
             .iter()
             .map(|template| template.slot_minutes.unwrap())
             .collect::<Vec<_>>(),
-        vec![30, 60, 120],
+        vec![30, 60, 60, 120],
     );
 
     // A *fresh* store seeds again: the marker lives in the store, not in the
@@ -154,7 +158,7 @@ fn the_second_open_does_not_seed_again_and_a_deleted_starter_stays_deleted() {
     let fresh = TempDir::new("fresh-store");
     let store = SqliteStore::open_in_data_dir(fresh.dir()).unwrap();
     let folder = TemplateFolder::open_in_data_dir(fresh.dir(), &store).unwrap();
-    assert_eq!(folder.load().unwrap().loaded(), 4);
+    assert_eq!(folder.load().unwrap().loaded(), 5);
 }
 
 #[test]
@@ -253,8 +257,8 @@ fn every_failure_kind_is_counted_and_the_rest_of_the_library_still_loads() {
     );
     assert_eq!(
         load.loaded(),
-        5,
-        "the four seeds and the one valid own file"
+        6,
+        "the five seeds and the one valid own file"
     );
     assert_eq!(
         load.attempted(),
@@ -289,6 +293,7 @@ fn every_failure_kind_is_counted_and_the_rest_of_the_library_still_loads() {
         ids,
         vec![
             "starter-vo2max-30-15",
+            "starter-norwegian-4x4",
             "starter-over-under-3x12",
             "starter-sweet-spot-3x20",
             "starter-the-long-ride",
@@ -342,7 +347,7 @@ fn a_valid_own_file_is_added_and_removed_without_touching_a_stored_ride() {
     // Drop a file in: the template appears with no import step.
     write(&dir.workouts(), "my-threshold-4x8.json", OWN_TEMPLATE);
     let with_file = folder.load().unwrap();
-    assert_eq!(with_file.loaded(), 5);
+    assert_eq!(with_file.loaded(), 6);
     assert!(
         with_file
             .templates
@@ -354,7 +359,7 @@ fn a_valid_own_file_is_added_and_removed_without_touching_a_stored_ride() {
     // history is untouched (WKT-01).
     std::fs::remove_file(dir.workouts().join("my-threshold-4x8.json")).unwrap();
     let without_file = folder.load().unwrap();
-    assert_eq!(without_file.loaded(), 4);
+    assert_eq!(without_file.loaded(), 5);
     assert!(
         without_file
             .templates
@@ -379,6 +384,7 @@ fn a_valid_own_file_is_added_and_removed_without_touching_a_stored_ride() {
     assert_eq!(
         names,
         vec![
+            "starter-norwegian-4x4.json",
             "starter-over-under-3x12.json",
             "starter-sweet-spot-3x20.json",
             "starter-the-long-ride.json",
@@ -392,7 +398,7 @@ fn a_folder_that_is_not_there_is_an_empty_library_not_an_error() {
     let dir = TempDir::new("missing-folder");
     let store = SqliteStore::open_in_data_dir(dir.dir()).unwrap();
     let folder = TemplateFolder::open_in_data_dir(dir.dir(), &store).unwrap();
-    // Only the four seeds are there; remove the whole folder afterwards.
+    // Only the five seeds are there; remove the whole folder afterwards.
     let folder_path = folder.dir().to_path_buf();
     drop(store);
     std::fs::remove_dir_all(&folder_path).unwrap();
@@ -413,7 +419,7 @@ fn subdirectories_inside_the_folder_are_not_template_files() {
     let load = folder.load().unwrap();
     assert_eq!(
         load.loaded(),
-        4,
+        5,
         "only the folder's own .json files are templates"
     );
     assert_eq!(load.failed, 0);
@@ -468,15 +474,15 @@ fn migration_10_adds_the_seed_marker_to_an_existing_store() {
         .unwrap()
         .expect("the ride survived the upgrade");
 
-    // The first open writes the four starters once (the marker row was
+    // The first open writes the five starters once (the marker row was
     // absent in the migration-9 database) ...
     let folder = TemplateFolder::open_in_data_dir(dir.dir(), &store).unwrap();
-    assert_eq!(folder.load().unwrap().loaded(), 4);
+    assert_eq!(folder.load().unwrap().loaded(), 5);
 
     // ... and after that the seed never runs again.
     std::fs::remove_file(dir.workouts().join("starter-vo2max-30-15.json")).unwrap();
     let folder = TemplateFolder::open_in_data_dir(dir.dir(), &store).unwrap();
-    assert_eq!(folder.load().unwrap().loaded(), 3);
+    assert_eq!(folder.load().unwrap().loaded(), 4);
     assert_eq!(
         store.read_record(&ride).unwrap().unwrap(),
         record,

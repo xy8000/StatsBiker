@@ -62,9 +62,9 @@ mod tests {
     fn the_double_answers_what_it_was_built_with() {
         let source = InMemoryLibrary::new(sb_domain::starter_templates()).with_failed(3);
         let load = source.load().unwrap();
-        assert_eq!(load.loaded(), 4);
+        assert_eq!(load.loaded(), 5);
         assert_eq!(load.failed, 3);
-        assert_eq!(load.attempted(), 7, "WKT-13: 4 of 7 templates");
+        assert_eq!(load.attempted(), 8, "WKT-13: 5 of 8 templates");
     }
 
     #[test]
