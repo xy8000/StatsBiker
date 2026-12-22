@@ -89,6 +89,9 @@ fn every_dto_is_present() {
         "DeviceReadingsDto",
         "ConnectionLogPreviewDto",
         "ConnectionLogExportDto",
+        "SyncSwitchDto",
+        "SyncSwitchesDto",
+        "RideUploadDto",
     ] {
         assert!(
             COMMITTED.contains(&format!("export type {name} = ")),

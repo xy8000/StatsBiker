@@ -1,0 +1,21 @@
+{
+  "destination": "intervals",
+  "switches": [
+    {
+      "kind": "metadata",
+      "enabled": false
+    },
+    {
+      "kind": "plannedWorkouts",
+      "enabled": false
+    },
+    {
+      "kind": "templateLibrary",
+      "enabled": false
+    },
+    {
+      "kind": "rideUpload",
+      "enabled": false
+    }
+  ]
+}

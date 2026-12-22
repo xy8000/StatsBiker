@@ -7,8 +7,8 @@
 //! code too, so the files are read with `include_str!`.
 
 use sb_ipc::{
-    DeviceLineDto, GraphPointDto, HrZoneTimeDto, RideGraphDto, SummaryDto, SummaryIntervalDto,
-    SweetSpotDto, SyncStateDto, ZoneShareDto,
+    DeviceLineDto, GraphPointDto, HrZoneTimeDto, RideGraphDto, RideUploadDto, SummaryDto,
+    SummaryIntervalDto, SweetSpotDto, SyncStateDto, ZoneShareDto,
 };
 
 const ZONE_SHARE_GOLDEN: &str = include_str!("golden/zone_share_dto.json");
@@ -252,6 +252,7 @@ fn summary() -> SummaryDto {
             destination: "Intervals.icu".into(),
             state: "notConfigured",
         }],
+        uploads: Vec::new(),
         workout_name: Some("Sweet Spot 60".into()),
         base_ftp_w: 225,
         start_scale_n: 0,
@@ -313,6 +314,7 @@ fn summary_without_sources() -> SummaryDto {
             destination: "Intervals.icu".into(),
             state: "notConfigured",
         }],
+        uploads: Vec::new(),
         workout_name: None,
         base_ftp_w: 200,
         start_scale_n: 0,
@@ -407,6 +409,7 @@ fn summary_carries_every_contract_field_and_nothing_else() {
             "stepCount",
             "sweetSpot",
             "sync",
+            "uploads",
             "workKj",
             "workoutName",
             "zoneModel",
@@ -814,6 +817,34 @@ fn every_destination_is_not_configured_never_an_error() {
     }
 }
 
+#[test]
+fn uploads_is_empty_until_an_upload_lands_and_carries_the_four_facts_after() {
+    // RC-10: `uploads` is empty until uploaded — nothing queued or attempted
+    // by default.
+    let empty = serde_json::to_value(summary()).unwrap();
+    assert_eq!(empty["uploads"], serde_json::json!([]));
+
+    let mut uploaded = summary();
+    uploaded.uploads.push(RideUploadDto {
+        destination: "intervals",
+        external_id: "statsbiker:ride-7f3a".into(),
+        remote_id: Some("i12345678".into()),
+        uploaded_at_epoch_ms: Some(1_797_445_260_000),
+    });
+    let json = serde_json::to_value(&uploaded).unwrap();
+    let rows = json["uploads"].as_array().unwrap();
+    assert_eq!(rows.len(), 1, "one row per destination");
+    assert_eq!(
+        sorted_keys(&rows[0]),
+        ["destination", "externalId", "remoteId", "uploadedAtEpochMs"],
+        "RC-10: no state word, no load/NP/IF/TSS figure and no credential"
+    );
+    assert_eq!(rows[0]["destination"], "intervals");
+    assert_eq!(rows[0]["externalId"], "statsbiker:ride-7f3a");
+    assert_eq!(rows[0]["remoteId"], "i12345678");
+    assert_eq!(rows[0]["uploadedAtEpochMs"], 1_797_445_260_000_i64);
+}
+
 // --- enum-like fields use the card's words ----------------------------------
 
 #[test]
@@ -893,10 +924,15 @@ fn the_summary_carries_no_load_no_np_if_tss_and_no_gap_list() {
 
     for key in &keys {
         let lower = key.to_ascii_lowercase();
-        assert!(
-            !lower.contains("load"),
-            "Q18 = a: a load field leaked into the summary: {key}"
-        );
+        // `uploads` is the ride's upload-facts list (RC-10, SYNC-01) — an
+        // upload, not a training-load figure. Every other key containing
+        // "load" still fails this gate.
+        if lower != "uploads" {
+            assert!(
+                !lower.contains("load"),
+                "Q18 = a: a load field leaked into the summary: {key}"
+            );
+        }
         assert!(
             !lower.contains("gap"),
             "WKT-23: a gap list is not part of the summary: {key}"
