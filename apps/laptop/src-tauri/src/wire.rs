@@ -27,6 +27,11 @@ use sb_ports::{ClockPort, HostCapabilitiesPort, PortError, TrainerPort};
 
 use crate::clock::SystemClock;
 
+/// The production base URL of the upload destination (BE-57, D-V4-4): the
+/// `Runtime::upload_base_url` default. Tests override the runtime field with
+/// the loopback `sb_testkit::FakeIntervalsServer::base_url()`.
+pub const DEFAULT_UPLOAD_BASE_URL: &str = sb_adapter_sync::upload::DEFAULT_BASE_URL;
+
 /// Everything a running shell needs. Deliberately owned, not borrowed: the
 /// session borrows these for its lifetime and the shell lives longer.
 ///
@@ -46,6 +51,11 @@ pub struct Runtime {
     /// templates come from: the folder `<data-dir>/workouts/`, loaded at
     /// [`wire`] time (WKT-01, WKT-24, BE-23).
     pub library: WorkoutLibrary,
+    /// The base URL the upload client posts to (BE-57, D-V4-4): production
+    /// [`DEFAULT_UPLOAD_BASE_URL`] (`https://intervals.icu`), a test overrides
+    /// this field with the fake server's loopback URL before building the
+    /// shell.
+    pub upload_base_url: String,
 }
 
 impl Runtime {
@@ -86,6 +96,7 @@ pub fn wire(data_dir: impl AsRef<Path>) -> Result<Runtime, PortError> {
         trainer,
         probe,
         library,
+        upload_base_url: DEFAULT_UPLOAD_BASE_URL.to_owned(),
     })
 }
 

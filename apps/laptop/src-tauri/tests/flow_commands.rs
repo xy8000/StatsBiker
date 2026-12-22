@@ -65,6 +65,7 @@ fn runtime_with_trainer(dir: &DataDir, clock: Arc<ManualClock>, trainer: SimTrai
         trainer: Box::new(trainer),
         probe: Box::new(sb_testkit::FakeProbe::default()),
         library: WorkoutLibrary::starter(),
+        upload_base_url: sb_shell_laptop::DEFAULT_UPLOAD_BASE_URL.to_owned(),
     }
 }
 
@@ -702,6 +703,7 @@ fn sim_is_refused_when_the_trainer_has_no_simulation_control() {
         })),
         probe: Box::new(sb_testkit::FakeProbe::default()),
         library: WorkoutLibrary::starter(),
+        upload_base_url: sb_shell_laptop::DEFAULT_UPLOAD_BASE_URL.to_owned(),
     };
     let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
     shell.pair_trainer(50).expect("the simulator pairs");
@@ -912,6 +914,7 @@ fn the_tick_thread_ends_the_resume_lead_in_five_seconds_after_resume() {
         trainer: Box::new(SimTrainer::new()),
         probe: Box::new(sb_testkit::FakeProbe::default()),
         library: WorkoutLibrary::starter(),
+        upload_base_url: sb_shell_laptop::DEFAULT_UPLOAD_BASE_URL.to_owned(),
     };
     let shell = Shell::from_runtime(runtime, TICK_PERIOD).expect("the shell opens");
     shell.pair_trainer(50).expect("the simulator pairs");
@@ -1331,6 +1334,7 @@ fn reopen_notice_restarts_the_announcement_and_refuses_an_unknown_id() {
         trainer: Box::new(SimTrainer::new().with_faults([Fault::Drop])),
         probe: Box::new(sb_testkit::FakeProbe::default()),
         library: WorkoutLibrary::starter(),
+        upload_base_url: sb_shell_laptop::DEFAULT_UPLOAD_BASE_URL.to_owned(),
     };
     let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
     shell.pair_trainer(50).expect("the simulator pairs");
@@ -1430,6 +1434,7 @@ fn notice_action_acts_on_the_notice_over_the_simulator_and_refuses_unknown_ids()
         trainer: Box::new(SimTrainer::new().with_faults([Fault::Drop])),
         probe: Box::new(sb_testkit::FakeProbe::default()),
         library: WorkoutLibrary::starter(),
+        upload_base_url: sb_shell_laptop::DEFAULT_UPLOAD_BASE_URL.to_owned(),
     };
     let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
     shell.pair_trainer(50).expect("the simulator pairs");
@@ -1538,6 +1543,7 @@ fn notice_action_sim_releases_once_acknowledges_and_persists_one_switch() {
         trainer: Box::new(SimTrainer::new().with_faults([Fault::Drop])),
         probe: Box::new(sb_testkit::FakeProbe::default()),
         library: WorkoutLibrary::starter(),
+        upload_base_url: sb_shell_laptop::DEFAULT_UPLOAD_BASE_URL.to_owned(),
     };
     let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
     shell.pair_trainer(50).expect("the simulator pairs");
@@ -1660,6 +1666,7 @@ fn notice_action_on_a_recoverable_notice_is_refused_non_retryable() {
         trainer: Box::new(SharedTrainer(Arc::clone(&trainer))),
         probe: Box::new(sb_testkit::FakeProbe::default()),
         library: WorkoutLibrary::new([template]).unwrap(),
+        upload_base_url: sb_shell_laptop::DEFAULT_UPLOAD_BASE_URL.to_owned(),
     };
     let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
     shell.pair_trainer(50).expect("the fake trainer pairs");
@@ -2518,6 +2525,7 @@ fn short_block_runtime(dir: &DataDir, clock: Arc<ManualClock>) -> Runtime {
         trainer: Box::new(SimTrainer::new()),
         probe: Box::new(sb_testkit::FakeProbe::default()),
         library: WorkoutLibrary::new([short_block_template()]).unwrap(),
+        upload_base_url: sb_shell_laptop::DEFAULT_UPLOAD_BASE_URL.to_owned(),
     }
 }
 

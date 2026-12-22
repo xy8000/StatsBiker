@@ -115,11 +115,12 @@ TABLE: dict[str, dict] = {
         "layer": 4,
         "internal": {
             "sb-domain", "sb-ports", "sb-app", "sb-ipc",
-            "sb-adapter-store", "sb-adapter-export", "sb-adapter-ble", "sb-adapter-sim",
+            "sb-adapter-store", "sb-adapter-export", "sb-adapter-sync",
+            "sb-adapter-ble", "sb-adapter-sim",
         },
         "external": {"tauri", "tauri-build", "chrono", "tauri-plugin-dialog"},
         "banned": ["btleplug", "ureq"],
-        "why": "the laptop composition root: the one place allowed to name tauri, the one place allowed to read the local calendar date (chrono) and to pick an adapter (ADR-0001); `ble` selects sb-adapter-ble, `sim` selects sb-adapter-sim; `tauri-plugin-dialog` (shell feature) is the native OS save dialog of the export flow (Q32 = c)",
+        "why": "the laptop composition root: the one place allowed to name tauri, the one place allowed to read the local calendar date (chrono) and to pick an adapter (ADR-0001); `ble` selects sb-adapter-ble, `sim` selects sb-adapter-sim; `tauri-plugin-dialog` (shell feature) is the native OS save dialog of the export flow (Q32 = c); the upload seam (BE-57) wires sb-adapter-sync's IntervalsUpload over the Runtime's upload_base_url (default https://intervals.icu, tests the loopback fake server) — ureq stays banned here (R5)",
     },
 }
 

@@ -36,7 +36,7 @@ use sb_adapter_export::connection_log::ConnectionLogFormat;
 use sb_app::{
     AppError, ConnectionLogExportFormat, DeviceEntry, DeviceMemory, HistoryQuery, Paired,
     PreRideView, SessionHost, SessionPorts, SessionSettings, SessionState, Settings, planned_from,
-    preselect_workout, reconnect_order, record_last_ridden,
+    preselect_workout, reconnect_order, record_last_ridden, upload_finalised_ride,
 };
 use sb_domain::{
     CalendarDate, ControlMode, DeviceId, DeviceRole, ExportFormat, Metric, NoticeAction, RideId,
@@ -57,7 +57,7 @@ use sb_ipc::{
 };
 use sb_ports::{
     AthleteSettings, HistoryRange, HistorySort, HostCapabilities, PortError, RememberedDevice,
-    RideLogPort, ScanCancel,
+    RideLogPort, ScanCancel, Secret, UploadReport,
 };
 
 use crate::clock::{local_date, local_stamp};
@@ -1198,6 +1198,34 @@ impl ShellInner {
         self.publish(snapshot);
         Ok(lines)
     }
+
+    /// The one-shot upload seam (BE-57, SYNC-01, SYNC-03): build the upload
+    /// client over the runtime's base URL, render the stored ride's FIT
+    /// through the export adapter and call BE-56's `upload_finalised_ride` use
+    /// case — switches, ride gate, `external_id`, bytes and outcome mapping all
+    /// live in that use case. The store is the ride log, the history and the
+    /// switch port at once. One call is one attempt: no queue, no state, no
+    /// retry (the runner of BE-62 builds on this seam). A switch-off refusal
+    /// is the non-retryable `ErrorDto` and makes zero requests.
+    pub(crate) fn upload_ride_once(
+        &mut self,
+        ride_id: &str,
+        api_key: &Secret,
+    ) -> Result<UploadReport, ErrorDto> {
+        let runtime = &self.runtime;
+        let upload = sb_adapter_sync::IntervalsUpload::new(runtime.upload_base_url.clone());
+        let files = sb_adapter_export::RideFiles::new();
+        upload_finalised_ride(
+            &runtime.log,
+            &runtime.log,
+            &runtime.log,
+            &files,
+            &upload,
+            ride_id,
+            api_key,
+        )
+        .map_err(|error| to_error(&error))
+    }
 }
 
 type LaneJob = Box<dyn FnOnce(&mut ShellInner) + Send>;
@@ -2013,6 +2041,21 @@ impl Shell {
         let destination_path = destination_path.to_owned();
         self.lane
             .call(move |inner| inner.export_ride(&ride_id, format, &destination_path))
+    }
+
+    /// Upload one finalised ride once to Intervals.icu (BE-57, SYNC-01,
+    /// SYNC-03): the service seam of the ungated head. There is **no Tauri
+    /// command and no screen** in Phase A (the command surface is BE-62); the
+    /// tests are `tests/sync_upload.rs` over the sim build and
+    /// `tests/sync_upload_service.rs` in the default build. The credential is
+    /// wrapped in the redacted [`Secret`] at this edge and never printed; with
+    /// `ride_upload` off the call refuses non-retryably and makes zero
+    /// requests.
+    pub fn upload_ride_once(&self, ride_id: &str, api_key: &str) -> Result<UploadReport, ErrorDto> {
+        let ride_id = ride_id.to_owned();
+        let api_key = Secret::new(api_key);
+        self.lane
+            .call(move |inner| inner.upload_ride_once(&ride_id, &api_key))
     }
 
     // --- Pairing and devices ------------------------------------------------

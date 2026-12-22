@@ -198,6 +198,8 @@ jobs:
         run: cargo test -p sb-shell-laptop --features sim --test history_export
       - name: BLE flow (BE-52) — remembered devices -> three taps -> scan/pair/priority/forget -> log export
         run: cargo test -p sb-shell-laptop --features sim --test ble_flow
+      - name: Upload seam (BE-57) — one stored ride uploads to the local fake Intervals.icu server
+        run: cargo test -p sb-shell-laptop --features sim --test sync_upload
 
   # Operator 2026-12-19: 80 % line coverage is a merge gate enforced in this
   # workflow (PRs #128 Codecov and #129 SonarCloud coverage were closed).
