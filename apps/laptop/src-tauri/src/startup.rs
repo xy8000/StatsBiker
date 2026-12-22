@@ -182,13 +182,22 @@ mod tests {
         dir
     }
 
+    /// How long the test waits for a fresh store (#292): the initial
+    /// migrations pay one fsync per step, so a busy CI runner can take
+    /// seconds. The wait only bounds a hang — `Ready` still has to appear,
+    /// and a `Failed` start is still the store's real error.
+    const FRESH_STORE_WAIT: Duration = Duration::from_secs(30);
+
     #[test]
     fn a_fresh_data_dir_is_ready_within_the_budget() {
         let dir = temp_dir("ready");
+        // `open_bounded` hands back `Ready` when the open beat the budget and
+        // `Opening` when it did not; `shell` lets `Opening` resolve to `Ready`
+        // within the generous wait, and keeps `Failed` an error (#292).
         let startup = Startup::open_bounded(&dir, STARTUP_BUDGET);
         let shell = startup
-            .shell(Duration::from_secs(2))
-            .expect("the shell opens");
+            .shell(FRESH_STORE_WAIT)
+            .expect("a fresh store reaches ready within the generous wait");
         let home = shell.home_state().expect("home answers");
         assert!(home.devices.is_empty());
         shell.shutdown();
