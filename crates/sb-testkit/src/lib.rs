@@ -20,6 +20,7 @@ pub mod ride_log;
 pub mod settings;
 pub mod sync_switches;
 pub mod trainer;
+pub mod upload;
 
 use std::collections::VecDeque;
 
@@ -51,6 +52,7 @@ pub use ride_log::ride_log_port_contract;
 pub use settings::{InMemorySettings, settings_port_contract};
 pub use sync_switches::{InMemorySyncSwitches, sync_switches_port_contract};
 pub use trainer::{read_only_trainer_contract, sensor_port_contract, trainer_port_contract};
+pub use upload::{CapturedUpload, FakeRideFile, FakeUpload, RecordedRender};
 
 /// A programmable trainer: scripted discovery, scripted acknowledgements, a
 /// queue of readings, and a record of every write.

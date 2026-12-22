@@ -1,0 +1,231 @@
+//! The upload and ride-file doubles (BE-56, D-V4-7, SYNC-01, SYNC-03).
+//!
+//! [`FakeUpload`] implements [`UploadPort`] in memory: it records every
+//! [`UploadRequest`] and answers from a scripted queue or, when the queue is
+//! empty, by the destination's documented de-duplication rule — the first
+//! upload of an `external_id` answers `Uploaded` with a remote id, a second
+//! upload of the same id answers `AlreadySynced` with the same remote id.
+//! That is the fake HTTP server's rule of BE-54 without a socket, so a
+//! use-case test can prove the call path, the `external_id` and the bytes of
+//! the request without a network (R4 keeps the client adapter out of
+//! `sb-app`'s tests; BE-57 proves the same path over the real fake server).
+//!
+//! [`FakeRideFile`] implements [`RideFilePort`] and renders deterministic
+//! bytes derived from the export model, recording the model and the format it
+//! was asked for. A use-case test can therefore assert that the model handed
+//! to the port is `ride_export(record)` of the same stored ride and that the
+//! bytes the upload carried are exactly the port's render of it. The real FIT
+//! bytes come from `sb-adapter-export::RideFiles`, which delegates to
+//! `export` and is tested there.
+
+use std::cell::RefCell;
+use std::collections::VecDeque;
+use std::fmt;
+
+use sb_domain::{ExportFormat, ExportModel, RideId};
+use sb_ports::{
+    PortError, RideFilePort, Secret, SyncDestination, UploadOutcome, UploadPort, UploadReport,
+    UploadRequest,
+};
+
+/// One upload call as [`FakeUpload`] recorded it.
+///
+/// `api_key` is the [`Secret`] the request carried: its `Debug` prints
+/// `Secret(••••)`, so a failing assertion never echoes the key. `fit_bytes`
+/// are the bytes the request carried, as they were sent.
+#[derive(Clone)]
+pub struct CapturedUpload {
+    pub destination: SyncDestination,
+    pub ride_id: RideId,
+    pub external_id: String,
+    pub file_name: String,
+    pub fit_bytes: Vec<u8>,
+    pub name: String,
+    pub api_key: Secret,
+}
+
+impl fmt::Debug for CapturedUpload {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CapturedUpload")
+            .field("destination", &self.destination)
+            .field("ride_id", &self.ride_id)
+            .field("external_id", &self.external_id)
+            .field("file_name", &self.file_name)
+            .field("fit_bytes_len", &self.fit_bytes.len())
+            .field("name", &self.name)
+            .field("api_key", &self.api_key)
+            .finish()
+    }
+}
+
+impl From<&UploadRequest> for CapturedUpload {
+    fn from(request: &UploadRequest) -> Self {
+        Self {
+            destination: request.destination,
+            ride_id: request.ride_id.clone(),
+            external_id: request.external_id.clone(),
+            file_name: request.file_name.clone(),
+            fit_bytes: request.fit_bytes.clone(),
+            name: request.name.clone(),
+            api_key: request.api_key.clone(),
+        }
+    }
+}
+
+/// In-memory [`UploadPort`] double (BE-56).
+///
+/// Scripted answers (including errors) are consumed in order; with no script
+/// left, the destination's documented rule answers: a new `external_id` is
+/// `Uploaded` with a remote id, a repeated one is `AlreadySynced` with the
+/// remote id it was first given. Every call is recorded — a switch that is
+/// off leaves [`FakeUpload::call_count`] at zero.
+#[derive(Default)]
+pub struct FakeUpload {
+    state: RefCell<UploadState>,
+}
+
+#[derive(Default)]
+struct UploadState {
+    requests: Vec<CapturedUpload>,
+    answers: VecDeque<Result<UploadReport, PortError>>,
+    /// The remote id each accepted `external_id` was given — the fake's
+    /// de-duplication table.
+    accepted: Vec<(String, String)>,
+    next_remote: u32,
+}
+
+impl FakeUpload {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Script the next answer (consumed before the de-duplication rule).
+    pub fn push_answer(&self, report: UploadReport) {
+        self.state.borrow_mut().answers.push_back(Ok(report));
+    }
+
+    /// Script the next call to fail with `error` (a `PortError`, never an
+    /// HTTP answer: the adapter reports every status inside `UploadReport`).
+    pub fn push_error(&self, error: PortError) {
+        self.state.borrow_mut().answers.push_back(Err(error));
+    }
+
+    /// Every call recorded so far, in call order.
+    pub fn requests(&self) -> Vec<CapturedUpload> {
+        self.state.borrow().requests.clone()
+    }
+
+    /// How many times `upload` was called.
+    pub fn call_count(&self) -> usize {
+        self.state.borrow().requests.len()
+    }
+}
+
+impl UploadPort for FakeUpload {
+    fn upload(&self, request: &UploadRequest) -> Result<UploadReport, PortError> {
+        let mut state = self.state.borrow_mut();
+        state.requests.push(CapturedUpload::from(request));
+        if let Some(answer) = state.answers.pop_front() {
+            return answer;
+        }
+        if let Some((_, remote_id)) = state
+            .accepted
+            .iter()
+            .find(|(external_id, _)| *external_id == request.external_id)
+        {
+            return Ok(UploadReport {
+                outcome: UploadOutcome::AlreadySynced,
+                http_status: Some(200),
+                remote_id: Some(remote_id.clone()),
+                retry_after_s: None,
+                error_text: None,
+            });
+        }
+        state.next_remote += 1;
+        let remote_id = format!("i{}", 55_750_000 + state.next_remote);
+        state
+            .accepted
+            .push((request.external_id.clone(), remote_id.clone()));
+        Ok(UploadReport {
+            outcome: UploadOutcome::Uploaded,
+            http_status: Some(201),
+            remote_id: Some(remote_id),
+            retry_after_s: None,
+            error_text: None,
+        })
+    }
+}
+
+/// One ride-file render as [`FakeRideFile`] recorded it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecordedRender {
+    pub model: ExportModel,
+    pub format: ExportFormat,
+    pub bytes: Vec<u8>,
+}
+
+/// In-memory [`RideFilePort`] double (BE-56).
+///
+/// Renders deterministic bytes ([`FakeRideFile::rendered_bytes`]) for the
+/// model and format it is asked for and records the call; `fail_next` scripts
+/// one failure. The bytes are a stand-in for the FIT writer (which lives in
+/// `sb-adapter-export`): what the test proves is that the uploaded bytes are
+/// the render of `ride_export(record)` in `ExportFormat::Fit`.
+#[derive(Default)]
+pub struct FakeRideFile {
+    state: RefCell<RideFileState>,
+}
+
+#[derive(Default)]
+struct RideFileState {
+    renders: Vec<RecordedRender>,
+    fail_next: Option<PortError>,
+}
+
+impl FakeRideFile {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Script one failure consumed by the next `render` call.
+    pub fn fail_next(&self, error: PortError) {
+        self.state.borrow_mut().fail_next = Some(error);
+    }
+
+    /// Every render in call order.
+    pub fn renders(&self) -> Vec<RecordedRender> {
+        self.state.borrow().renders.clone()
+    }
+
+    /// How many times `render` was called.
+    pub fn call_count(&self) -> usize {
+        self.state.borrow().renders.len()
+    }
+
+    /// The deterministic bytes this double renders for `model` in `format`.
+    pub fn rendered_bytes(model: &ExportModel, format: ExportFormat) -> Vec<u8> {
+        format!(
+            "fake-ride-file:{}:{}:{}",
+            model.ride_id,
+            format.word(),
+            model.sample_count
+        )
+        .into_bytes()
+    }
+}
+
+impl RideFilePort for FakeRideFile {
+    fn render(&self, model: &ExportModel, format: ExportFormat) -> Result<Vec<u8>, PortError> {
+        let mut state = self.state.borrow_mut();
+        if let Some(error) = state.fail_next.take() {
+            return Err(error);
+        }
+        let bytes = Self::rendered_bytes(model, format);
+        state.renders.push(RecordedRender {
+            model: model.clone(),
+            format,
+            bytes: bytes.clone(),
+        });
+        Ok(bytes)
+    }
+}

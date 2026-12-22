@@ -48,7 +48,7 @@ pub use tcx::to_tcx;
 pub use write::{WrittenExport, write_export, write_export_file};
 
 use sb_domain::ExportModel;
-use sb_ports::PortError;
+use sb_ports::{PortError, RideFilePort};
 
 /// The three export formats of DATA-05, the domain's one format vocabulary
 /// (BE-38: `sb_domain::ExportFormat`, re-exported here under the name the
@@ -64,6 +64,28 @@ pub fn export(model: &ExportModel, format: Format) -> Result<Vec<u8>, PortError>
         Format::Csv => Ok(to_csv(model).into_bytes()),
         Format::Tcx => Ok(to_tcx(model).into_bytes()),
         Format::Fit => to_fit(model),
+    }
+}
+
+/// The [`RideFilePort`] adapter over [`export`] (BE-56, D-V4-7).
+///
+/// One line of delegation and no state: the upload use case asks this port
+/// for the ride's FIT bytes and gets exactly what the athlete's own FIT
+/// export writes, because both call [`export`]. The port is what keeps
+/// `sb-app` free of an export adapter (R4).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct RideFiles;
+
+impl RideFiles {
+    /// The one adapter value.
+    pub const fn new() -> Self {
+        Self
+    }
+}
+
+impl RideFilePort for RideFiles {
+    fn render(&self, model: &ExportModel, format: Format) -> Result<Vec<u8>, PortError> {
+        export(model, format)
     }
 }
 
@@ -112,5 +134,18 @@ mod tests {
         let fit = export(&model, Format::Fit).unwrap();
         assert_eq!(&fit[8..12], b".FIT", "a FIT file carries the .FIT marker");
         assert_eq!(fit, to_fit(&model).unwrap());
+    }
+
+    #[test]
+    fn the_ride_file_port_renders_the_same_bytes_as_the_export_function() {
+        let model = empty_model();
+        let port = RideFiles::new();
+        for format in [Format::Csv, Format::Tcx, Format::Fit] {
+            assert_eq!(
+                port.render(&model, format).unwrap(),
+                export(&model, format).unwrap(),
+                "{format:?} through the port is the export function's bytes"
+            );
+        }
     }
 }

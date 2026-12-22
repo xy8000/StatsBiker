@@ -64,8 +64,8 @@ pub use settings::{
 };
 pub use store_export::{FULL_STORE_FORMAT_VERSION, StoreExportPort};
 pub use sync::{
-    SyncDestination, SyncSwitchKind, SyncSwitches, SyncSwitchesPort, UploadOutcome, UploadPort,
-    UploadReport, UploadRequest,
+    RideFilePort, SyncDestination, SyncSwitchKind, SyncSwitches, SyncSwitchesPort, UploadOutcome,
+    UploadPort, UploadReport, UploadRequest,
 };
 pub use trainer::{
     Ack, BodyLocation, Capabilities, DeviceKind, DiscoveredTrainer, MissingCharacteristic,

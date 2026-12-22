@@ -1,11 +1,16 @@
 //! Sync adapter (CAP-06, W5): the Intervals.icu activity upload client
 //! (BE-55, SYNC-01, SYNC-03, D-V4-4) behind [`sb_ports::UploadPort`], plus the
-//! two pieces of pure sync policy this crate owns — the stable `external_id`
-//! that makes uploads idempotent (SYNC-01, SYNC-03) and the retry ladder
-//! (SYNC-06).
+//! two pieces of pure sync policy this crate owns — the retry ladder and
+//! `outcome_for` (SYNC-06).
 //!
-//! Keeping the policy here and not in the use case is deliberate: it is a
-//! property of the destination (each service has its own cadence and its own
+//! The stable `external_id` (SYNC-01, SYNC-03) used to live here; the rule
+//! `statsbiker:<ride id>` is now stated once in `sb-domain`'s sync vocabulary
+//! (`sb_domain::external_id`, BE-56, D-V4-7) so the upload use case — which
+//! may not name an adapter — builds the same id the client sends, and this
+//! crate re-exports it under the name its callers already use.
+//!
+//! Keeping the retry policy here and not in the use case is deliberate: it is
+//! a property of the destination (each service has its own cadence and its own
 //! id format), so it belongs to the adapter that speaks to that service.
 //!
 //! This is the one crate that may name `ureq` and open a socket to a
@@ -19,16 +24,15 @@ pub mod upload;
 
 use std::time::Duration;
 
-use sb_domain::RideId;
-
 pub use upload::IntervalsUpload;
 
-/// SYNC-01/03: the id a destination sees. Stable across retries and restarts,
-/// derived from the ride id alone so a re-upload after a timeout reports
-/// "already synced" rather than creating a second activity.
-pub fn external_id(ride: &RideId) -> String {
-    format!("statsbiker:{}", ride.as_str())
-}
+/// SYNC-01/03: the id a destination sees — `statsbiker:<ride id>`, the one
+/// rule in `sb-domain` (`sb_domain::external_id`, BE-56), re-exported here
+/// under the name the upload client and its callers have always used. Stable
+/// across retries and restarts, derived from the ride id alone so a re-upload
+/// after a timeout reports "already synced" rather than creating a second
+/// activity.
+pub use sb_domain::external_id;
 
 /// SYNC-06: 1 m, 5 m, 30 m, 2 h, 6 h, then hold at 6 h. `attempt` is 1-based.
 pub const RETRY_LADDER: [Duration; 5] = [
@@ -64,6 +68,7 @@ pub fn outcome_for(status: u16) -> Outcome {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sb_domain::RideId;
 
     #[test]
     fn external_id_is_stable_and_namespaced() {
