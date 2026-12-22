@@ -71,10 +71,12 @@ Every stored table of migrations 1–19 maps onto exactly one place in this docu
 
 The template files are the one stored thing that is not a SQL table (§7).
 
-**Not in format 1 yet: `sync_switches` (migration 20, BE-53).** The sync tables
+**Not in format 1 yet: the sync tables** — `sync_switches` (migration 20,
+BE-53) and `sync_queue`, `ride_sync_state`, `sync_audit_log` (migration 21,
+BE-58). The sync tables
 arrive with the v0.4 sync work and are carried by `format_version` 2 together
 with the sync sections (BE-71, D-V4-13) — format 1 covers migrations 1–19 only
-and deliberately excludes `sync_switches` until that bump.
+and deliberately excludes them until that bump.
 
 ## 4. Settings database sections
 

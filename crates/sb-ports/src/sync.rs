@@ -24,7 +24,7 @@
 
 use std::fmt;
 
-use sb_domain::{ExportFormat, ExportModel, RideId};
+use sb_domain::{ExportFormat, ExportModel, RideId, SyncConflictReason, SyncState};
 
 use crate::error::PortError;
 use crate::secret::Secret;
@@ -308,6 +308,427 @@ pub trait UploadPort {
     fn upload(&self, request: &UploadRequest) -> Result<UploadReport, PortError>;
 }
 
+/// The facts of one failed attempt ([`SyncQueuePort::record_failure`],
+/// BE-58): the attempt number, the core-computed next attempt instant
+/// (`None` = no automatic next attempt), the HTTP status of the answer when
+/// one reached the server, the error line the adapter reported (stored only
+/// after [`redact_credentials`] scrubbed it) and the failure instant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SyncFailure<'a> {
+    /// The attempt number the queue row records.
+    pub attempt: u32,
+    /// When the next attempt may run, epoch milliseconds; `None` when no
+    /// automatic attempt is scheduled (a permanent failure or an auth stop).
+    pub next_attempt_at_ms: Option<i64>,
+    /// The HTTP status that answered, when one reached the server.
+    pub http_status: Option<u16>,
+    /// The error line to store (redacted before it is written); never a key.
+    pub error_text: Option<&'a str>,
+    /// When the failure was recorded, epoch milliseconds.
+    pub at_ms: i64,
+}
+
+/// One queue row of one destination (`sync_queue`, migration 0021, BE-58,
+/// SYNC-02, SYNC-07): the work waiting for one ride at one destination.
+///
+/// `queued_at_ms` is the instant the ride was queued (the ride's finish time
+/// on the first enqueue) and never changes: a restart or a retry uploads the
+/// ride with its original timestamp (SYNC-02). `attempts` counts the attempts
+/// started so far; `next_attempt_at_ms` is the core-computed instant of the
+/// next attempt (`None` when none is scheduled — a permanent failure or a
+/// fresh row) and `state` is the stored word of D-V4-9.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SyncJob {
+    /// The queued ride.
+    pub ride_id: RideId,
+    /// The destination the ride waits for.
+    pub destination: SyncDestination,
+    /// When the ride was queued, epoch milliseconds — never rewritten.
+    pub queued_at_ms: i64,
+    /// How many attempts this queue row has started.
+    pub attempts: u32,
+    /// When the next attempt may run, epoch milliseconds; `None` when no
+    /// automatic attempt is scheduled or the row is due now.
+    pub next_attempt_at_ms: Option<i64>,
+    /// The stored destination-level state word (D-V4-9).
+    pub state: SyncState,
+    /// The content hash the ride was enqueued with (BE-41's hash, kept so
+    /// duplicate suppression can compare it — BE-63).
+    pub content_hash: String,
+}
+
+/// The stored per-ride, per-destination sync state (`ride_sync_state`,
+/// migration 0021, BE-58): what the screens read for one ride.
+///
+/// `state` is the stored word of D-V4-9; `remote_id` and
+/// `uploaded_at_epoch_ms` are written once on the first successful upload
+/// (D-V4-7); `http_status` and the redacted `error_text` describe the last
+/// failed attempt; `remote_missing` is the `remoteMissing` conflict flag
+/// (BE-65); `content_hash` is the hash of the ride content captured at
+/// enqueue.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RideSyncRecord {
+    /// The ride the state belongs to.
+    pub ride_id: RideId,
+    /// The destination the state belongs to.
+    pub destination: SyncDestination,
+    /// The stored destination-level state word (D-V4-9).
+    pub state: SyncState,
+    /// The destination's activity id, once uploaded; never overwritten by a
+    /// retry of a synced ride (D-V4-7).
+    pub remote_id: Option<String>,
+    /// When the ride reached the destination, epoch milliseconds; `None`
+    /// before the first successful upload.
+    pub uploaded_at_epoch_ms: Option<i64>,
+    /// The content hash captured at enqueue, when the ride was queued.
+    pub content_hash: Option<String>,
+    /// The HTTP status of the last attempt that reached the server.
+    pub http_status: Option<u16>,
+    /// The redacted last error line; never a key or an `Authorization` value.
+    pub error_text: Option<String>,
+    /// Whether the remote copy is gone (`remoteMissing`, BE-65).
+    pub remote_missing: bool,
+    /// When this row was last written, epoch milliseconds.
+    pub updated_at_ms: i64,
+}
+
+/// Who caused an audit row (D-V4-9, SYNC-07): the automatic runner
+/// (`automatic`) or the athlete's own action — manual re-sync, repair, a
+/// conflict resolution (`manual`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SyncActor {
+    /// The background runner or a due instant.
+    Automatic,
+    /// A manual command (`sync_now`, repair, resolve_conflict).
+    Manual,
+}
+
+impl SyncActor {
+    /// Every actor word.
+    pub const ALL: [SyncActor; 2] = [SyncActor::Automatic, SyncActor::Manual];
+
+    /// The stored/wire word: `automatic` or `manual`.
+    pub const fn word(self) -> &'static str {
+        match self {
+            SyncActor::Automatic => "automatic",
+            SyncActor::Manual => "manual",
+        }
+    }
+
+    /// Parse the stored/wire word back; any other value is `None`.
+    pub fn parse(word: &str) -> Option<Self> {
+        match word {
+            "automatic" => Some(SyncActor::Automatic),
+            "manual" => Some(SyncActor::Manual),
+            _ => None,
+        }
+    }
+
+    /// Parse the stored word, answering an unknown word as a loud, permanent
+    /// [`PortError::Store`] — never a silent default.
+    pub fn from_word(word: &str) -> Result<Self, PortError> {
+        Self::parse(word).ok_or_else(|| {
+            PortError::Store(format!(
+                "unknown sync audit actor {word:?} (expected \"automatic\" or \"manual\")"
+            ))
+        })
+    }
+}
+
+/// One row of the append-only sync audit log (`sync_audit_log`, migration
+/// 0021, BE-58, SYNC-07).
+///
+/// `ride_id` is the ride the row names (`None` for a destination-level row);
+/// `category`, `event` and `outcome` are the core's own words;
+/// `error_text` is stored after [`redact_credentials`] scrubbed credential
+/// material out of it — never a key. The log is append-only: there is no
+/// update and no delete (ADR-0023, D-V4-11).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SyncAuditEntry {
+    /// The ride the row belongs to, or `None` for a destination-level row.
+    pub ride_id: Option<RideId>,
+    /// When the event happened, epoch milliseconds.
+    pub at_ms: i64,
+    /// The destination the row belongs to.
+    pub destination: SyncDestination,
+    /// The category word (e.g. `rideUpload`).
+    pub category: String,
+    /// The event word (e.g. `upload`, `repair`, `resolve`).
+    pub event: String,
+    /// What happened (e.g. `uploaded`, `alreadySynced`, `authRejected`).
+    pub outcome: String,
+    /// The HTTP status of the attempt when one reached the server.
+    pub http_status: Option<u16>,
+    /// The redacted error line, if any.
+    pub error_text: Option<String>,
+    /// Who acted: `automatic` or `manual`.
+    pub actor: SyncActor,
+}
+
+/// One read of the audit log (BE-58): the rows in append order (all of them,
+/// or only one ride's when `audit_read` was given a ride id) and how many
+/// rows the log holds in total across every ride (the audit screen's count,
+/// UI-40).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SyncAuditLog {
+    pub entries: Vec<SyncAuditEntry>,
+    pub total_count: u32,
+}
+
+/// The sync queue, the per-ride sync state and the append-only audit log
+/// (BE-58, SYNC-02, SYNC-07, D-V4-11, ADR-0023).
+///
+/// One call is one durable SQLite transaction (ADR-0007, NFR-32/NFR-33): the
+/// queue row, the per-ride state row and the audit row a method writes are
+/// committed together and read back only after commit. The adapter reads no
+/// clock and does no time arithmetic — every instant is passed in by the use
+/// case (`queued_at_ms`, `at_ms`, `now_ms`, `next_attempt_at_ms`).
+///
+/// **The queue is mutable working state** (D-V4-11): the runner inserts,
+/// updates and deletes queue rows; `record_uploaded` writes the `synced` state
+/// with the remote id and the upload instant once and drops the queue row,
+/// and a second call changes nothing; `record_conflict` writes the `conflict`
+/// state and drops the queue row. `sync_audit_log` is **append-only** — the
+/// store refuses every UPDATE and DELETE with an aborting trigger (ADR-0023).
+///
+/// **No credential.** No method takes a key, and every `error_text` is stored
+/// after [`redact_credentials`] scrubbed credential material out of it
+/// (D-V4-12, §2.3 item 12).
+pub trait SyncQueuePort {
+    /// Queue one ride for one destination: one `sync_queue` row (`queued`,
+    /// zero attempts, no next attempt) and the per-ride state row `queued`,
+    /// both carrying `content_hash`. Queuing a (ride, destination) that
+    /// already has a queue row keeps its original `queued_at_ms`, attempts
+    /// and wait; a ride whose per-ride state is already `synced` is not
+    /// queued again (the call changes nothing — BE-63: a synced ride is never
+    /// uploaded twice).
+    fn enqueue(
+        &mut self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+        queued_at_ms: i64,
+        content_hash: &str,
+    ) -> Result<(), PortError>;
+
+    /// The queue rows that may be attempted now: those with
+    /// `next_attempt_at_ms IS NULL OR <= now_ms`, oldest `queued_at_ms` first
+    /// (ties by ride id), never a `synced` or `conflict` row.
+    fn due(&self, destination: SyncDestination, now_ms: i64) -> Result<Vec<SyncJob>, PortError>;
+
+    /// Start an upload attempt: bump the queue row's `attempts` (never lower
+    /// it, at least to `attempt`) and mark the queue row and the per-ride
+    /// state `uploading` at `at_ms`. A (ride, destination) with no queue row
+    /// is a loud [`PortError::Store`].
+    fn mark_uploading(
+        &mut self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+        attempt: u32,
+        at_ms: i64,
+    ) -> Result<(), PortError>;
+
+    /// Record a successful upload: write state `synced`, the remote id and
+    /// `at_ms` to the per-ride state row and drop the queue row, in one
+    /// transaction. Once the ride is `synced` with a remote id a second call
+    /// changes nothing (D-V4-7: the remote id and the time are written once);
+    /// a conflict state is replaced with the new remote id (repair, BE-64).
+    fn record_uploaded(
+        &mut self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+        remote_id: &str,
+        at_ms: i64,
+    ) -> Result<(), PortError>;
+
+    /// Record a failed attempt: set the queue row's `attempts` to
+    /// `failure.attempt`, its `next_attempt_at_ms` and state `failed`, and
+    /// the per-ride state `failed` with `failure.http_status` and the redacted
+    /// `failure.error_text` at `failure.at_ms`. `next_attempt_at_ms = None`
+    /// means no automatic next attempt (a permanent failure or an auth stop).
+    /// A (ride, destination) with no queue row is a loud
+    /// [`PortError::Store`].
+    fn record_failure(
+        &mut self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+        failure: &SyncFailure<'_>,
+    ) -> Result<(), PortError>;
+
+    /// Record a conflict: the per-ride state becomes `conflict` (with
+    /// `remote_missing` set for [`SyncConflictReason::RemoteMissing`]) at
+    /// `at_ms`, and any queue row for the (ride, destination) is dropped — a
+    /// conflicted ride is not attempted automatically.
+    fn record_conflict(
+        &mut self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+        reason: SyncConflictReason,
+        at_ms: i64,
+    ) -> Result<(), PortError>;
+
+    /// One queue row, if the (ride, destination) is queued.
+    fn queue_row(
+        &self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+    ) -> Result<Option<SyncJob>, PortError>;
+
+    /// One ride's stored per-destination state, if it has one (`None` = never
+    /// queued, the destination-level `notConfigured` word).
+    fn ride_state(
+        &self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+    ) -> Result<Option<RideSyncRecord>, PortError>;
+
+    /// How many queue rows wait for `destination` (the destination's pending
+    /// count).
+    fn pending_count(&self, destination: SyncDestination) -> Result<u32, PortError>;
+
+    /// Append one row to the audit log. Append-only: the store has no update
+    /// and no delete for this table.
+    fn audit_append(&mut self, entry: &SyncAuditEntry) -> Result<(), PortError>;
+
+    /// Read the audit log: every row in append order, or only the rows of
+    /// `ride_id` when given, together with the total row count across the
+    /// whole log.
+    fn audit_read(&self, ride_id: Option<&RideId>) -> Result<SyncAuditLog, PortError>;
+}
+
+/// What [`SyncQueuePort`] stores in place of the credential in an error text.
+const REDACTED_VALUE: &str = "••••";
+
+/// Scrub credential material out of an error line before it is stored
+/// (D-V4-12, §2.3 item 12): an `Authorization:` value (with its `Basic` /
+/// `Bearer` scheme word), an `API_KEY:` / `api_key=` / `apikey=` value and a
+/// bare `Basic <token>` / `Bearer <token>` each collapse to `••••`.
+///
+/// The store never sees the key, so it cannot compare against it; this
+/// pattern guard is what turns an error text that slipped a key into the
+/// status line or the body message into one that cannot hold it. Applied by
+/// every `error_text` write (and by the testkit double).
+pub fn redact_credentials(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if let Some((marker, kind)) = marker_at(bytes, i) {
+            out.push_str(&text[i..i + marker.len()]);
+            i += marker.len();
+            match kind {
+                MarkerKind::Header => {
+                    copy_spaces(text, &mut i, &mut out);
+                    if let Some(scheme) = scheme_at(bytes, i) {
+                        out.push_str(&text[i..i + scheme.len()]);
+                        i += scheme.len();
+                        copy_spaces(text, &mut i, &mut out);
+                    }
+                    redact_token(text, &mut i, &mut out);
+                }
+                MarkerKind::KeyValue | MarkerKind::Scheme => {
+                    copy_spaces(text, &mut i, &mut out);
+                    redact_token(text, &mut i, &mut out);
+                }
+            }
+        } else {
+            let ch = text[i..]
+                .chars()
+                .next()
+                .expect("i is always a char boundary while scanning");
+            out.push(ch);
+            i += ch.len_utf8();
+        }
+    }
+    out
+}
+
+/// How the marker that was matched redacts what follows it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MarkerKind {
+    /// `Authorization:` — a value with an optional scheme word before the
+    /// token.
+    Header,
+    /// `API_KEY:` / `api_key=` — one token follows the marker.
+    KeyValue,
+    /// `Basic ` / `Bearer ` — one token follows the scheme word.
+    Scheme,
+}
+
+/// The credential-bearing markers this guard knows: `(marker, kind)`. The
+/// match is ASCII case-insensitive.
+const MARKERS: [(&str, MarkerKind); 8] = [
+    ("authorization:", MarkerKind::Header),
+    ("api_key:", MarkerKind::KeyValue),
+    ("api_key=", MarkerKind::KeyValue),
+    ("apikey:", MarkerKind::KeyValue),
+    ("apikey=", MarkerKind::KeyValue),
+    ("api-key:", MarkerKind::KeyValue),
+    ("basic ", MarkerKind::Scheme),
+    ("bearer ", MarkerKind::Scheme),
+];
+
+/// The marker starting at byte `i`, if any. The scheme markers need a word
+/// boundary in front so `basically ` is not mistaken for `Basic `.
+fn marker_at(bytes: &[u8], i: usize) -> Option<(&'static str, MarkerKind)> {
+    for (marker, kind) in MARKERS {
+        let m = marker.as_bytes();
+        if i + m.len() > bytes.len() || !bytes[i..i + m.len()].eq_ignore_ascii_case(m) {
+            continue;
+        }
+        if kind == MarkerKind::Scheme && i > 0 && bytes[i - 1].is_ascii_alphanumeric() {
+            continue;
+        }
+        return Some((marker, kind));
+    }
+    None
+}
+
+/// The `Basic ` / `Bearer ` scheme word starting at `i` (after an
+/// `Authorization:` marker), if any.
+fn scheme_at(bytes: &[u8], i: usize) -> Option<&'static str> {
+    for scheme in ["basic ", "bearer "] {
+        let s = scheme.as_bytes();
+        if i + s.len() <= bytes.len() && bytes[i..i + s.len()].eq_ignore_ascii_case(s) {
+            return Some(scheme);
+        }
+    }
+    None
+}
+
+/// Copy the spaces and tabs at `i` to the output.
+fn copy_spaces(text: &str, i: &mut usize, out: &mut String) {
+    while let Some(ch) = text[*i..].chars().next() {
+        if ch != ' ' && ch != '\t' {
+            break;
+        }
+        out.push(ch);
+        *i += ch.len_utf8();
+    }
+}
+
+/// Replace the credential token at `i` (everything up to the next delimiter)
+/// with `••••`; an empty token is left alone.
+fn redact_token(text: &str, i: &mut usize, out: &mut String) {
+    let start = *i;
+    let mut end = start;
+    for ch in text[start..].chars() {
+        if is_token_delimiter(ch) {
+            break;
+        }
+        end += ch.len_utf8();
+    }
+    if end == start {
+        return;
+    }
+    out.push_str(REDACTED_VALUE);
+    *i = end;
+}
+
+/// Where a credential token ends inside an error line.
+fn is_token_delimiter(ch: char) -> bool {
+    ch.is_whitespace() || matches!(ch, '"' | '\'' | ',' | ';' | ')' | ']' | '&' | '}')
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -411,5 +832,68 @@ mod tests {
             toggled.set(kind, false);
             assert_eq!(toggled, SyncSwitches::ALL_OFF);
         }
+    }
+
+    #[test]
+    fn audit_actor_words_round_trip_and_unknown_words_are_a_loud_store_error() {
+        let words: Vec<&str> = SyncActor::ALL.iter().map(|actor| actor.word()).collect();
+        assert_eq!(words, ["automatic", "manual"]);
+        for actor in SyncActor::ALL {
+            assert_eq!(SyncActor::parse(actor.word()), Some(actor));
+            assert_eq!(SyncActor::from_word(actor.word()).unwrap(), actor);
+        }
+        assert_eq!(SyncActor::parse("auto"), None);
+        let err = SyncActor::from_word("robot").expect_err("unknown actor");
+        assert!(matches!(err, PortError::Store(_)), "got {err:?}");
+        assert!(err.is_permanent());
+        assert!(err.to_string().contains("robot"), "{err}");
+    }
+
+    #[test]
+    fn redact_credentials_scrubs_a_slipped_key_from_an_error_line() {
+        let key = "test-key-not-real";
+        let cases = [
+            format!("401 Unauthorized: API_KEY:{key} rejected"),
+            format!("401 Unauthorized: api_key={key} rejected"),
+            format!("401 Unauthorized: Authorization: Basic {key}"),
+            format!("401 Unauthorized: authorization:bearer {key}"),
+            format!("401 Unauthorized: Basic {key}"),
+            format!("401 Unauthorized: apikey={key} (budget)"),
+            format!("401 Unauthorized: api-key: {key}"),
+            format!("401 Unauthorized: authorization: {key}"),
+        ];
+        for case in &cases {
+            let scrubbed = redact_credentials(case);
+            assert!(
+                !scrubbed.contains(key),
+                "the key must not survive redaction: {scrubbed}"
+            );
+            assert!(scrubbed.contains(REDACTED_VALUE), "{scrubbed}");
+            assert!(scrubbed.contains("401 Unauthorized"), "{scrubbed}");
+        }
+        assert_eq!(
+            redact_credentials(&format!("401: Authorization: Basic {key}")),
+            "401: Authorization: Basic ••••"
+        );
+        assert_eq!(
+            redact_credentials("429 Too Many Requests"),
+            "429 Too Many Requests",
+            "an error line without credential material is unchanged"
+        );
+        assert_eq!(
+            redact_credentials("basically fine"),
+            "basically fine",
+            "the scheme marker needs a word boundary"
+        );
+        assert_eq!(
+            redact_credentials("API_KEY: rejected"),
+            "API_KEY: ••••",
+            "the token after the marker is redacted whatever it is"
+        );
+        assert_eq!(
+            redact_credentials("401 Unauthorized: API_KEY:"),
+            "401 Unauthorized: API_KEY:",
+            "a marker with no token after it is left alone"
+        );
     }
 }
