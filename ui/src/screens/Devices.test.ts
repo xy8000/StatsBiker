@@ -2400,6 +2400,39 @@ describe("Devices live values and value types (ISSUE-238)", () => {
     }
   });
 
+  it("keeps polling when a devices_state poll rejects and recovers on the next tick (issue 334)", async () => {
+    vi.useFakeTimers();
+    try {
+      const world = deviceWorld(devicesDto());
+      const mounted = await mountScreen({ world });
+      const stateCalls = (): number =>
+        world.calls.filter((call) => call.command === "devices_state").length;
+      expect(stateCalls()).toBe(1);
+
+      // A failed state poll is not the screen error state: the next tick retries.
+      world.reject.devices_state = "state unavailable";
+      await vi.advanceTimersByTimeAsync(DEVICES_POLL_MS);
+      await flush();
+      expect(stateCalls()).toBe(2);
+      expect(mounted.screen.errorMessage).toBe("");
+      expect(mounted.screen.polling).toBe(true);
+
+      world.state.devices[1]!.signal = "poor";
+      await vi.advanceTimersByTimeAsync(DEVICES_POLL_MS);
+      await flush();
+      expect(stateCalls()).toBe(3);
+      expect(
+        mounted.screen
+          .querySelector(
+            '.sb-screen-devices__row[data-device-id="ble:11:22:33:44:55:66"] .sb-screen-devices__signal'
+          )
+          ?.getAttribute("data-signal")
+      ).toBe("poor");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("shows fresh live values even when the row snapshot still says connecting (issue 334)", async () => {
     const world = deviceWorld(devicesDto());
     const assioma = world.state.devices[1]!;

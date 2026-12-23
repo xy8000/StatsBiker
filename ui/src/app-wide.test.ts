@@ -426,34 +426,38 @@ describe("wide shell composition (UI-18)", () => {
       await flush();
       expect(devicesCalls).toBe(1);
 
-      // Hidden window: no poll read.
+      // Hidden window: no poll read; a visibility event while hidden is a no-op.
       hidden = true;
+      document.dispatchEvent(new Event("visibilitychange"));
       await vi.advanceTimersByTimeAsync(RAIL_POLL_MS * 2);
       await flush();
       expect(devicesCalls).toBe(1);
 
-      // Visible again: the next tick reads once.
+      // Becoming visible refreshes at once; the tick cadence continues.
       hidden = false;
-      await vi.advanceTimersByTimeAsync(RAIL_POLL_MS);
+      document.dispatchEvent(new Event("visibilitychange"));
       await flush();
       expect(devicesCalls).toBe(2);
+      await vi.advanceTimersByTimeAsync(RAIL_POLL_MS);
+      await flush();
+      expect(devicesCalls).toBe(3);
 
       // Compact layout: the rail foot is gone, the timer stops.
       resize(1024);
       await flush();
       await vi.advanceTimersByTimeAsync(RAIL_POLL_MS * 3);
       await flush();
-      expect(devicesCalls).toBe(2);
+      expect(devicesCalls).toBe(3);
 
       // Back to wide: the timer resumes; disconnect stops it for good.
       resize(1440);
       await flush();
-      expect(devicesCalls).toBe(3);
+      expect(devicesCalls).toBe(4);
       shell.remove();
       await flush();
       await vi.advanceTimersByTimeAsync(RAIL_POLL_MS * 3);
       await flush();
-      expect(devicesCalls).toBe(3);
+      expect(devicesCalls).toBe(4);
     } finally {
       if (originalHidden !== undefined) Object.defineProperty(document, "hidden", originalHidden);
       else delete (document as unknown as { hidden?: boolean }).hidden;
