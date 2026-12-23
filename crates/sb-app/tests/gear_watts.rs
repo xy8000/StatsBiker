@@ -24,8 +24,8 @@ use sb_app::{
     AppError, SessionHost, SessionPorts, SessionSettings, SessionSnapshot, WorkoutLibrary,
 };
 use sb_domain::{
-    ControlMode, DeviceId, DomainError, GearLevel, GearWattModel, Metric, Millis, SourceId,
-    StartModeSource, Watt,
+    ControlMode, DeviceId, DomainError, GearLevel, GearWattModel, Metric, Millis, NoticeAction,
+    SourceId, StartModeSource, Watt,
 };
 use sb_ports::{Capabilities, PortError, SampleTick};
 use sb_testkit::{FakeTrainer, InMemoryLog, ManualClock};
@@ -614,6 +614,91 @@ impl FreeRideFlag for SessionSnapshot {
     fn header_free_ride(&self) -> bool {
         self.workout_id.is_none() && self.plan.is_none()
     }
+}
+
+#[test]
+fn a_trainer_without_the_resistance_target_shows_the_gear_but_writes_nothing_on_the_switch() {
+    let mut host = fresh_host();
+    let mut trainer = FakeTrainer::new(Capabilities {
+        control: true,
+        simulation: true,
+        resistance: false,
+        power: true,
+        cadence: true,
+        missing: sb_ports::MissingCharacteristics::TARGET_RESISTANCE,
+        ..Capabilities::default()
+    });
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(EPOCH_MS);
+    start_paired(&mut host, &mut trainer, &mut log, &clock);
+
+    switch_mode(&mut host, &mut trainer, &mut log, &clock, ControlMode::Erg);
+    let sim = switch_mode(&mut host, &mut trainer, &mut log, &clock, ControlMode::Sim);
+    assert_eq!(sim.control_mode, ControlMode::Sim);
+    assert_eq!(
+        sim.live.as_ref().and_then(|live| live.gear_level),
+        Some(2),
+        "the gear is still determined and displayed"
+    );
+    assert!(
+        trainer.resistance_writes.is_empty(),
+        "no gear is written without the resistance target capability"
+    );
+    assert_eq!(trainer.releases, 2);
+}
+
+#[test]
+fn the_sim_notice_action_on_a_free_ride_releases_and_writes_the_selected_gear() {
+    let mut host = fresh_host();
+    let mut trainer = free_ride_trainer();
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(EPOCH_MS);
+    start_paired(&mut host, &mut trainer, &mut log, &clock);
+    switch_mode(&mut host, &mut trainer, &mut log, &clock, ControlMode::Erg);
+
+    // A permanent target refusal raises the actionable notice with the fixed
+    // Pause / Sim slots.
+    trainer.fail_next = Some(PortError::Rejected {
+        code: 2,
+        permanent: true,
+    });
+    let warned = with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.set_free_target(ports, 320)
+    })
+    .unwrap();
+    assert!(!warned.enforcing);
+    let notice = host.notices()[0].clone();
+    assert_eq!(
+        notice.action_slots(),
+        Some([NoticeAction::Pause, NoticeAction::Sim])
+    );
+
+    // Sim on the notice is the free ride's release + selected gear write.
+    let after = with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.notice_action(ports, &notice.id, NoticeAction::Sim)
+    })
+    .unwrap();
+    assert_eq!(after.control_mode, ControlMode::Sim);
+    assert_eq!(
+        after.live.as_ref().and_then(|live| live.gear_level),
+        Some(2),
+        "unknown watt/gear relation answers gear 2"
+    );
+    assert_eq!(
+        trainer.resistance_writes,
+        vec![gear(0), gear(2)],
+        "the notice-driven switch writes the selected gear"
+    );
+    assert_eq!(trainer.releases, 2, "one release for the switch");
+    assert_eq!(
+        after.target_w,
+        Some(watts(320)),
+        "target stays as reference"
+    );
+    assert_eq!(
+        host.notices()[0].state,
+        sb_domain::NoticeState::Acknowledged
+    );
 }
 
 #[test]

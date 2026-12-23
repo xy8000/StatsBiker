@@ -9,7 +9,7 @@ use sb_adapter_ble::{
     BleTrainer, FakeBehavior, FakeCharacteristicScript, FakePeripheralScript, FakeRadio, ftms,
     sensor,
 };
-use sb_domain::{DeviceId, DeviceState, Metric, SourceId, Watt};
+use sb_domain::{DeviceId, DeviceState, GearLevel, Metric, SourceId, Watt};
 use sb_ports::{
     BodyLocation, PortError, SampleTick, ScanCancel, ScanHandle, SensorFacts, TrainerPort,
 };
@@ -728,4 +728,74 @@ fn a_sensor_link_loss_leaves_the_port_ready_and_only_the_trainer_loss_is_lost() 
         "a lost trainer link is Disconnected, got {error:?}"
     );
     assert_eq!(port.state(), DeviceState::Lost);
+}
+
+/// WKT-26 (operator decision 2026-12-23): a connected trainer's Supported
+/// Resistance Level Range (`0x2AD6`) is read at connect and maps the SIM gears
+/// linearly onto the UINT8 target-resistance parameter (gear 0 = min, gear 9 =
+/// max); a missing or malformed range falls back to the spec range 0..=255.
+#[test]
+fn the_resistance_range_is_read_at_connect_and_drives_the_gear_payload() {
+    fn trainer_with_range(range: Vec<u8>) -> FakeRadio {
+        let feature = vec![0x82, 0x44, 0x00, 0x00, 0x0C, 0x20, 0x00, 0x00];
+        FakeRadio::scripted(vec![FakePeripheralScript {
+            id: "ble-fake-range-kickr".into(),
+            name: "Fake Kickr".into(),
+            services: vec![ftms::SERVICE.to_string()],
+            characteristics: vec![
+                FakeCharacteristicScript {
+                    uuid: ftms::FEATURE.to_string(),
+                    value: feature.clone(),
+                },
+                FakeCharacteristicScript {
+                    uuid: ftms::INDOOR_BIKE_DATA.to_string(),
+                    value: Vec::new(),
+                },
+                FakeCharacteristicScript {
+                    uuid: ftms::CONTROL_POINT.to_string(),
+                    value: Vec::new(),
+                },
+                FakeCharacteristicScript {
+                    uuid: ftms::SUPPORTED_RESISTANCE_RANGE.to_string(),
+                    value: range,
+                },
+            ],
+            rssi: Some(-55),
+            behavior: FakeBehavior::Trainer {
+                feature,
+                control_point: true,
+            },
+        }])
+    }
+
+    // min 0 / max 100 (10.0) / increment 1.
+    let fake = trainer_with_range(vec![0x00, 0x00, 0x64, 0x00, 0x01, 0x00]);
+    let radio = fake.handle();
+    let mut port = BleTrainer::with_radio(Box::new(fake));
+    let found = port.scan(Duration::ZERO).expect("scan");
+    let trainer = found[0].id.clone();
+    let capabilities = port.connect(&trainer).expect("connect the trainer");
+    assert!(capabilities.resistance);
+    port.request_control().expect("request control");
+
+    port.set_gear(GearLevel::new(0).unwrap())
+        .expect("gear 0 writes the minimum");
+    assert_eq!(radio.writes().last().unwrap().value, vec![0x04, 0]);
+    port.set_gear(GearLevel::new(9).unwrap())
+        .expect("gear 9 writes the maximum");
+    assert_eq!(radio.writes().last().unwrap().value, vec![0x04, 100]);
+    port.set_gear(GearLevel::new(6).unwrap())
+        .expect("gear 6 maps linearly");
+    assert_eq!(radio.writes().last().unwrap().value, vec![0x04, 67]);
+
+    // A malformed range is never guessed: the spec UINT8 range 0..=255 is used.
+    let fake = trainer_with_range(vec![0x00, 0x00]);
+    let radio = fake.handle();
+    let mut port = BleTrainer::with_radio(Box::new(fake));
+    let found = port.scan(Duration::ZERO).expect("scan");
+    port.connect(&found[0].id).expect("connect the trainer");
+    port.request_control().expect("request control");
+    port.set_gear(GearLevel::new(9).unwrap())
+        .expect("gear 9 writes the spec maximum");
+    assert_eq!(radio.writes().last().unwrap().value, vec![0x04, 255]);
 }
