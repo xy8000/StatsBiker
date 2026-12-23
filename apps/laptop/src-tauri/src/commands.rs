@@ -21,8 +21,8 @@ use sb_ipc::{
     EstimateMaxHrDto, ExportFormatDto, ExportPreviewDto, ExportResultDto, HistoryDto,
     HistoryQueryDto, HomeDto, MergeResultDto, MergeRidesDto, PreRideDto, RetentionPolicyDto,
     RetentionPreviewDto, RetentionStateDto, SaveAthleteNameDto, SaveMaxHrDto, SaveSettingsDto,
-    ScanResultDto, SessionStateDto, SummaryDto, SyncAuditDto, SyncConflictDto, SyncStatusDto,
-    SyncSwitchesDto, WorkoutLibraryDto,
+    ScanResultDto, SessionStateDto, SummaryDto, SyncAuditDto, SyncAuditExportDto,
+    SyncAuditPreviewDto, SyncConflictDto, SyncStatusDto, SyncSwitchesDto, WorkoutLibraryDto,
 };
 use tauri::State;
 
@@ -926,6 +926,46 @@ pub async fn sync_audit(
     run_blocking(move || {
         let shell = startup.shell(STARTUP_WAIT)?;
         shell.sync_audit(ride_id)
+    })
+    .await
+}
+
+/// The sync audit log export preview (UI-39, SYNC-07): the rows an
+/// `Export log` would write for `ride_id` (`None` for the whole log), their
+/// count and the save dialog's suggested file name. The JS payload is
+/// `{ rideId }`; `entryCount: 0` with `suggestedFileName: null` is the
+/// empty-log shape — no export is offered.
+#[tauri::command]
+pub async fn sync_audit_preview(
+    state: State<'_, AppState>,
+    ride_id: Option<String>,
+) -> Result<SyncAuditPreviewDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.sync_audit_preview(ride_id)
+    })
+    .await
+}
+
+/// Write the sync audit log (the whole log or `ride_id`'s rows) as plain text
+/// to the path the athlete chose in the save dialog (UI-39, SYNC-07). The JS
+/// payload is `{ rideId, destinationPath }` (Tauri maps them to the snake-case
+/// parameters); the save dialog is the existing `pick_export_destination`.
+/// The write is atomic — a temp file beside the target, then a rename — and
+/// answers the written state (file name, size, row count, full path). An
+/// empty path, an unknown ride id and an unwritable directory are
+/// non-retryable `ErrorDto`s that leave no temp or partial file.
+#[tauri::command]
+pub async fn export_sync_audit(
+    state: State<'_, AppState>,
+    ride_id: Option<String>,
+    destination_path: String,
+) -> Result<SyncAuditExportDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.export_sync_audit_to(ride_id, &destination_path)
     })
     .await
 }

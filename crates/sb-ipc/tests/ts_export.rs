@@ -97,6 +97,8 @@ fn every_dto_is_present() {
         "SyncCredentialDto",
         "SyncAuditEntryDto",
         "SyncAuditDto",
+        "SyncAuditPreviewDto",
+        "SyncAuditExportDto",
         "ConflictFieldDto",
         "SyncConflictDto",
         "SetCredentialDto",

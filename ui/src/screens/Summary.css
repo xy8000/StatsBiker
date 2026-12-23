@@ -342,6 +342,75 @@
   overflow-wrap: anywhere;
 }
 
+/* The ride's upload facts (UI-39, SYNC-01): one row per destination under the
+ * state row — destination, remote id, upload time and the per-ride
+ * `Audit log ›` link (a 44 px target at both densities). */
+.sb-screen-summary__upload-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-inline-size: 0;
+}
+
+.sb-screen-summary__upload-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.sb-screen-summary__upload-destination {
+  font-size: var(--type-body-small);
+  font-weight: var(--type-body-small-weight);
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-primary);
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-summary__upload-remote,
+.sb-screen-summary__upload-time {
+  /* type.caption 11/400/14 (style-guide §3). */
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.2728;
+  color: var(--color-text-secondary);
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-summary__upload-audit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  min-block-size: var(--density-target-min);
+  min-inline-size: var(--density-target-min);
+  padding-inline: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background-color: transparent;
+  color: var(--color-accent-brand);
+  font-family: inherit;
+  font-size: var(--type-body-small);
+  font-weight: 600;
+  line-height: var(--type-body-small-line-height);
+  cursor: pointer;
+}
+
+.sb-screen-summary__upload-audit:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.sb-screen-summary__sync [hidden] {
+  display: none;
+}
+
 /* ---- wide L04 Summary composition (UI-21) --------------------------------
  * The wide block of the summary route inside the LaptopShell content slot:
  * one 1152 column (responsive.md R2 cap for the wide class) with the stats

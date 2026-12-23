@@ -1,0 +1,76 @@
+{
+  "rides": [
+    {
+      "rideId": "ride-synced",
+      "startedAtEpochMs": 1797444000000,
+      "workoutId": "starter-sweet-spot-3x20",
+      "workoutName": "Sweet Spot 3 × 20",
+      "durationMs": 1200000,
+      "workKj": 235,
+      "avgPowerW": 196,
+      "syncState": "synced",
+      "freeRide": false,
+      "hasPlan": true,
+      "mergedFrom": []
+    },
+    {
+      "rideId": "ride-pending",
+      "startedAtEpochMs": 1797436800000,
+      "workoutId": "starter-sweet-spot-3x20",
+      "workoutName": "Sweet Spot 3 × 20",
+      "durationMs": 900000,
+      "workKj": 180,
+      "avgPowerW": 190,
+      "syncState": "pending",
+      "freeRide": false,
+      "hasPlan": true,
+      "mergedFrom": []
+    },
+    {
+      "rideId": "ride-conflict",
+      "startedAtEpochMs": 1797357600000,
+      "workoutId": null,
+      "workoutName": null,
+      "durationMs": 600000,
+      "workKj": null,
+      "avgPowerW": null,
+      "syncState": "conflict",
+      "freeRide": true,
+      "hasPlan": false,
+      "mergedFrom": []
+    },
+    {
+      "rideId": "ride-failed",
+      "startedAtEpochMs": 1797271200000,
+      "workoutId": null,
+      "workoutName": null,
+      "durationMs": 600000,
+      "workKj": null,
+      "avgPowerW": null,
+      "syncState": "failed",
+      "freeRide": true,
+      "hasPlan": false,
+      "mergedFrom": []
+    },
+    {
+      "rideId": "ride-local",
+      "startedAtEpochMs": 1797184800000,
+      "workoutId": null,
+      "workoutName": null,
+      "durationMs": 300000,
+      "workKj": null,
+      "avgPowerW": null,
+      "syncState": "localOnly",
+      "freeRide": true,
+      "hasPlan": false,
+      "mergedFrom": []
+    }
+  ],
+  "workouts": [
+    {
+      "workoutId": "starter-sweet-spot-3x20",
+      "workoutName": "Sweet Spot 3 × 20"
+    }
+  ],
+  "matchedCount": 5
+}

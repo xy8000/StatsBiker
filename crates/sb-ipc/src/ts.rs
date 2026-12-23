@@ -27,7 +27,8 @@ use crate::{
 };
 use crate::{
     ConflictFieldDto, ResolveConflictDto, SetCredentialDto, SyncAuditDto, SyncAuditEntryDto,
-    SyncConflictDto, SyncCredentialDto, SyncQueueRowDto, SyncStatusDto,
+    SyncAuditExportDto, SyncAuditPreviewDto, SyncConflictDto, SyncCredentialDto, SyncQueueRowDto,
+    SyncStatusDto,
 };
 use crate::{
     ConnectionLogExportDto, ConnectionLogPreviewDto, RideUploadDto, SyncSwitchDto, SyncSwitchesDto,
@@ -136,6 +137,8 @@ pub fn typescript() -> String {
         SyncCredentialDto::decl(&cfg),
         SyncAuditEntryDto::decl(&cfg),
         SyncAuditDto::decl(&cfg),
+        SyncAuditPreviewDto::decl(&cfg),
+        SyncAuditExportDto::decl(&cfg),
         ConflictFieldDto::decl(&cfg),
         SyncConflictDto::decl(&cfg),
         SetCredentialDto::decl(&cfg),

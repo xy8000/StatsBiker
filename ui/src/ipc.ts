@@ -36,6 +36,8 @@ import type {
   SessionStateDto,
   SummaryDto,
   SyncAuditDto,
+  SyncAuditExportDto,
+  SyncAuditPreviewDto,
   SyncConflictDto,
   SyncStatusDto,
   SyncSwitchesDto,
@@ -103,6 +105,7 @@ export type {
   RetentionPreviewDto,
   RetentionStateDto,
   RideGraphDto,
+  RideUploadDto,
   SaveSettingsDto,
   ScanResultDto,
   SensorFactsDto,
@@ -114,6 +117,8 @@ export type {
   SweetSpotDto,
   SyncAuditDto,
   SyncAuditEntryDto,
+  SyncAuditExportDto,
+  SyncAuditPreviewDto,
   SyncConflictDto,
   SyncCredentialDto,
   SyncQueueRowDto,
@@ -801,6 +806,26 @@ export const setCredential = (apiKey: string) =>
  */
 export const syncAudit = (rideId: string | null) =>
   invoke<SyncAuditDto>("sync_audit", { rideId });
+
+/**
+ * The sync audit log export preview (UI-39, SYNC-07): the rows an
+ * `Export log` would write for `rideId` (`null` for the whole log), their
+ * count and the core's suggested file name. Payload `{ rideId }`;
+ * `entryCount: 0` with `suggestedFileName: null` is the empty-log shape — the
+ * screen offers no export then.
+ */
+export const syncAuditPreview = (rideId: string | null) =>
+  invoke<SyncAuditPreviewDto>("sync_audit_preview", { rideId });
+
+/**
+ * Write the sync audit log (the whole log or `rideId`'s rows) as plain text
+ * to the path the athlete chose in the OS save dialog (UI-39, SYNC-07).
+ * Payload `{ rideId, destinationPath }`; the answer is the written state
+ * (file name, size, row count, full path). An empty path, an unknown ride id
+ * and an unwritable directory are refused non-retryably.
+ */
+export const exportSyncAudit = (rideId: string | null, destinationPath: string) =>
+  invoke<SyncAuditExportDto>("export_sync_audit", { rideId, destinationPath });
 
 /**
  * Manual re-sync and repair of one ride (RC-11, BE-64, SYNC-08; UI-40

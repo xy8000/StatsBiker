@@ -121,6 +121,7 @@ import {
   type ErrorDto,
   type HrZoneTimeDto,
   type RideGraphDto,
+  type RideUploadDto,
   type SummaryDto,
   type SummaryIntervalDto,
   type SweetSpotDto,
@@ -139,10 +140,11 @@ import {
   formatZoneLabel
 } from "../lib/format";
 import { MENU_CLOSE_ACTION, SbMenu } from "../lib/menu";
+import { destinationLabel } from "../lib/syncWords";
 import { ZoneProgressBar, type ZoneSegmentInput } from "../ride/ZoneProgressBar";
 import { RideGraph, type LiveSample } from "../ride/RideGraph";
 import { EXPORT_FLOW_ACTIONS, ExportFlow } from "./ExportFlow";
-import { formatHistoryWideDate } from "./History";
+import { formatHistoryWhen, formatHistoryWideDate } from "./History";
 import {
   createPlot,
   plotTheme,
@@ -179,7 +181,9 @@ export const SUMMARY_ACTIONS = {
   deleteConfirm: "deleteConfirm",
   deleteCancel: "deleteCancel",
   /** The routed action a confirmed delete emits: back to 13 History. */
-  deleted: "deleted"
+  deleted: "deleted",
+  /** The per-ride `Audit log ›` link on an upload row (UI-39): routes to `audit` with the ride id. */
+  auditLog: "auditLog"
 } as const;
 
 /**
@@ -395,6 +399,28 @@ export function deviceChipLabel(device: Pick<DeviceLineDto, "role" | "name">): s
 export function syncStateLabel(state: string): string {
   const key = SYNC_STATE_KEYS[state];
   return key === undefined ? state : t(key);
+}
+
+/** The destination word of an upload fact row: `intervals` → `Intervals.icu`. */
+export function uploadDestinationText(upload: Pick<RideUploadDto, "destination">): string {
+  return destinationLabel(upload.destination);
+}
+
+/**
+ * `remote 8f3c2a1` from the DTO's remote id, or `not uploaded yet` while the
+ * destination has not named one (SYNC-01: the per-ride view shows the
+ * destination, the time and the remote id).
+ */
+export function uploadRemoteText(upload: Pick<RideUploadDto, "remoteId">): string {
+  const id = typeof upload.remoteId === "string" ? upload.remoteId.trim() : "";
+  return id === ""
+    ? t("screens.summary.uploads.noRemote")
+    : `${t("screens.summary.uploads.remote")} ${id}`;
+}
+
+/** The upload time `2 Dec · 08:12` from the DTO's own instant, or "" before an upload. */
+export function uploadTimeText(upload: Pick<RideUploadDto, "uploadedAtEpochMs">): string {
+  return formatHistoryWhen(upload.uploadedAtEpochMs ?? NaN);
 }
 
 /** The catalogue word of a stored max HR source; an unknown word prints as-is. */
@@ -741,6 +767,8 @@ interface SummaryParts {
   devicesList: HTMLUListElement;
   sync: HTMLElement;
   syncList: HTMLUListElement;
+  /** The ride's upload facts (UI-39, SYNC-01): one row per destination. */
+  uploadsList: HTMLUListElement;
   footer: HTMLDivElement;
   done: ButtonPrimary;
   /** Historical mode's one control (UI-28): `Back` to History. */
@@ -1079,6 +1107,17 @@ export class ScreenSummary extends SbElement {
     if (sync.length > 0) {
       parts.syncList.replaceChildren(...sync.map((entry) => this.createSyncRow(entry)));
     }
+    // The ride's upload facts (UI-39, SYNC-01): destination, remote id and
+    // upload time per destination, each with the per-ride `Audit log ›` link.
+    const uploads = Array.isArray(dto.uploads) ? dto.uploads : [];
+    parts.syncList.hidden = sync.length === 0;
+    parts.uploadsList.hidden = uploads.length === 0;
+    if (uploads.length > 0) {
+      const rideId = typeof dto.rideId === "string" ? dto.rideId : "";
+      parts.uploadsList.replaceChildren(
+        ...uploads.map((upload) => this.createUploadRow(upload, rideId))
+      );
+    }
 
     const bodyBlocks: HTMLElement[] = [parts.stats];
     if (!freeRide) bodyBlocks.push(parts.zones);
@@ -1089,7 +1128,7 @@ export class ScreenSummary extends SbElement {
     // the phone body.
     bodyBlocks.push(parts.details);
     if (devices.length > 0) bodyBlocks.push(parts.devices);
-    if (sync.length > 0) bodyBlocks.push(parts.sync);
+    if (sync.length > 0 || uploads.length > 0) bodyBlocks.push(parts.sync);
 
     // 7. The actions. Live and finalised: `Quit` in the header, `Done` as the
     //    one primary and — on the laptop — `Delete…` and `Export` beside it
@@ -1119,7 +1158,7 @@ export class ScreenSummary extends SbElement {
       const wide = this.ensureWideParts();
       const sideBlocks: HTMLElement[] = [parts.stats];
       if (devices.length > 0) sideBlocks.push(parts.devices);
-      if (sync.length > 0) sideBlocks.push(parts.sync);
+      if (sync.length > 0 || uploads.length > 0) sideBlocks.push(parts.sync);
       ensureChildren(wide.side, sideBlocks);
 
       const mainBlocks: HTMLElement[] = [];
@@ -1379,6 +1418,47 @@ export class ScreenSummary extends SbElement {
     return row;
   }
 
+  /**
+   * One upload fact row (UI-39, SYNC-01): the destination, the remote id
+   * (`remote 8f3c2a1`, or `not uploaded yet` before one exists), the upload
+   * time and — when the ride id is known — the per-ride `Audit log ›` link
+   * that opens the audit log filtered to this ride (`sync_audit { rideId }`).
+   */
+  private createUploadRow(upload: RideUploadDto, rideId: string): HTMLLIElement {
+    const row = document.createElement("li");
+    row.className = "sb-screen-summary__upload-row";
+    row.setAttribute("data-destination", upload.destination);
+
+    const destination = document.createElement("span");
+    destination.className = "sb-screen-summary__upload-destination";
+    destination.textContent = uploadDestinationText(upload);
+
+    const remote = document.createElement("span");
+    remote.className = "sb-screen-summary__upload-remote";
+    remote.textContent = uploadRemoteText(upload);
+
+    const time = document.createElement("span");
+    time.className = "sb-screen-summary__upload-time";
+    const when = uploadTimeText(upload);
+    time.hidden = when === "";
+    time.textContent = when;
+
+    row.append(destination, remote, time);
+
+    if (rideId !== "") {
+      const link = document.createElement("button");
+      link.type = "button";
+      link.className = "sb-screen-summary__upload-audit";
+      link.textContent = t("screens.summary.uploads.auditLink");
+      link.setAttribute("aria-label", t("screens.summary.uploads.auditLabel"));
+      link.addEventListener("click", () => {
+        this.emit("sb-action", { name: SUMMARY_ACTIONS.auditLog, route: "audit", rideId });
+      });
+      row.append(link);
+    }
+    return row;
+  }
+
   /** Mount the compact uPlot plot through the ride wrapper (UI-16). */
   private mountGraph(parts: SummaryParts, graph: RideGraphDto): void {
     const measured =
@@ -1582,7 +1662,10 @@ export class ScreenSummary extends SbElement {
     sync.setAttribute("aria-label", t("screens.summary.syncLabel"));
     const syncList = document.createElement("ul");
     syncList.className = "sb-screen-summary__sync-list";
-    sync.append(syncList);
+    const uploadsList = document.createElement("ul");
+    uploadsList.className = "sb-screen-summary__upload-list";
+    uploadsList.hidden = true;
+    sync.append(syncList, uploadsList);
 
     // The actions band: `Done` / `Back` on the phone, `Delete…` + `Export` +
     // `Done` on the laptop. The buttons are attached only when the mode and
@@ -1675,6 +1758,7 @@ export class ScreenSummary extends SbElement {
       devicesList,
       sync,
       syncList,
+      uploadsList,
       footer,
       done,
       back,

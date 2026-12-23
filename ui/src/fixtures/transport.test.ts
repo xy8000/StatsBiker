@@ -58,6 +58,7 @@ describe("fixture transport", () => {
       "devices-stale",
       "error",
       "sync-rejected",
+      "synced",
       "sync-sheets"
     ]);
     expect(isFixtureSetName("default")).toBe(true);
@@ -79,6 +80,7 @@ describe("fixture transport", () => {
     expect(isFixtureSetName("devices-fault")).toBe(true);
     expect(isFixtureSetName("devices-stale")).toBe(true);
     expect(isFixtureSetName("error")).toBe(true);
+    expect(isFixtureSetName("synced")).toBe(true);
     expect(isFixtureSetName("nope")).toBe(false);
   });
 
@@ -149,6 +151,8 @@ describe("fixture transport", () => {
       "enqueue_earlier_rides",
       "set_credential",
       "sync_audit",
+      "sync_audit_preview",
+      "export_sync_audit",
       "repair_ride",
       "sync_conflict",
       "resolve_conflict"

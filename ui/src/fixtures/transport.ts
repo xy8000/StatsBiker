@@ -54,6 +54,12 @@ import sessionStateTonesFixture from "../../tests/fixtures/session-state-tones.j
 import setRepeatsFixture from "../../tests/fixtures/set-repeats.json";
 import summaryFixture from "../../tests/fixtures/summary.json";
 import syncAuditFixture from "../../tests/fixtures/sync-audit.json";
+import syncAuditFullFixture from "../../tests/fixtures/sync-audit-full.json";
+import syncAuditPreviewFixture from "../../tests/fixtures/sync-audit-preview.json";
+import syncAuditPreviewFullFixture from "../../tests/fixtures/sync-audit-preview-full.json";
+import rideDetailSyncedFixture from "../../tests/fixtures/ride-detail-synced.json";
+import summarySyncedFixture from "../../tests/fixtures/summary-synced.json";
+import historySyncedFixture from "../../tests/fixtures/history-synced.json";
 import syncConflictFixture from "../../tests/fixtures/sync-conflict.json";
 import syncStatusFixture from "../../tests/fixtures/sync-status.json";
 import syncStatusRejectedFixture from "../../tests/fixtures/sync-status-rejected.json";
@@ -96,6 +102,7 @@ export const FIXTURE_SETS = [
   "devices-stale",
   "error",
   "sync-rejected",
+  "synced",
   "sync-sheets"
 ] as const;
 
@@ -123,6 +130,18 @@ const CONNECTION_LOG_EXPORT_FIXTURE = {
   byteCount: 2214,
   entryCount: connectionLogPreviewFixture.entryCount,
   place: `/home/athlete/Downloads/${connectionLogPreviewFixture.suggestedFileName}`
+};
+
+/**
+ * The `export_sync_audit` answer (UI-39, SYNC-07): the audit log is written
+ * to the Downloads path the fixture save dialog returns. The static fixture
+ * cannot advance state — the preview fixture names the one export.
+ */
+const SYNC_AUDIT_EXPORT_FIXTURE = {
+  fileName: syncAuditPreviewFixture.suggestedFileName,
+  byteCount: 1487,
+  entryCount: syncAuditPreviewFixture.entryCount,
+  place: `/home/athlete/Downloads/${syncAuditPreviewFixture.suggestedFileName}`
 };
 
 const DEFAULT_TABLE: Readonly<Record<string, unknown>> = {
@@ -193,6 +212,8 @@ const DEFAULT_TABLE: Readonly<Record<string, unknown>> = {
   enqueue_earlier_rides: syncStatusFixture,
   set_credential: syncStatusFixture,
   sync_audit: syncAuditFixture,
+  sync_audit_preview: syncAuditPreviewFixture,
+  export_sync_audit: SYNC_AUDIT_EXPORT_FIXTURE,
   repair_ride: syncStatusFixture,
   sync_conflict: syncConflictFixture,
   resolve_conflict: syncStatusFixture
@@ -335,6 +356,29 @@ const FIXTURES: Record<FixtureSetName, Readonly<Record<string, unknown>>> = {
     repair_ride: syncStatusRejectedFixture,
     resolve_conflict: syncStatusRejectedFixture,
     set_credential: syncStatusFixture
+  },
+  // The per-ride sync state and audit log set (UI-39, SYNC-07): the History
+  // read carries one ride per ride sync word (`synced`, `pending`, `conflict`,
+  // `failed`, `localOnly`), the ride detail carries the upload facts (the
+  // remote id `8f3c2a1` and the upload time) and the audit log carries the
+  // six representative rows (automatic upload, manual repair, 429 failure,
+  // same-hash suppression, remote edit conflict, manual keep-local resolve).
+  // The static fixtures cannot advance state — DOM tests install their own
+  // transport for the paths that change.
+  synced: {
+    ...fixtureSet(sessionStateFixture),
+    ride_history: historySyncedFixture,
+    ride_detail: rideDetailSyncedFixture,
+    ride_summary: summarySyncedFixture,
+    finish_ride: summarySyncedFixture,
+    sync_audit: syncAuditFullFixture,
+    sync_audit_preview: syncAuditPreviewFullFixture,
+    export_sync_audit: {
+      fileName: syncAuditPreviewFullFixture.suggestedFileName,
+      byteCount: 3120,
+      entryCount: syncAuditPreviewFullFixture.entryCount,
+      place: `/home/athlete/Downloads/${syncAuditPreviewFullFixture.suggestedFileName}`
+    }
   },
   // The conflict and upload-failed sheets (UI-40, SYNC-05/06/08): the status
   // carries a `conflict` queue row (`ride-7f3a`, whose `sync_conflict` answer
