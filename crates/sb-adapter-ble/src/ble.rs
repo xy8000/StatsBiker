@@ -109,6 +109,10 @@ struct Link {
     kind: LinkKind,
     /// The CSC delta state; unused by every other link kind.
     csc: CscTracker,
+    /// The trainer's Supported Resistance Level Range (`0x2AD6`), when the
+    /// device exposed it at connect; `None` falls back to the spec range
+    /// `0..=255` for the UINT8 Target Resistance Level payload.
+    resistance_range: Option<crate::ResistanceRange>,
 }
 
 /// Everything the worker thread owns between calls. A trainer and any number
@@ -239,7 +243,7 @@ enum Command {
     Connect(DeviceId),
     RequestControl,
     SetTarget(Watt),
-    SetResistance(sb_domain::ResistancePercent),
+    SetGear(sb_domain::GearLevel),
     Release,
     Poll(Duration),
     Disconnect,
@@ -278,9 +282,7 @@ const REQUEST_CONTROL_TIMEOUT: Duration = Duration::from_millis(2_000);
 /// keep the long deadline.
 fn deadline_for(command: &Command) -> Duration {
     match command {
-        Command::SetTarget(_) | Command::SetResistance(_) | Command::Release => {
-            CONTROL_WRITE_TIMEOUT
-        }
+        Command::SetTarget(_) | Command::SetGear(_) | Command::Release => CONTROL_WRITE_TIMEOUT,
         Command::RequestControl => REQUEST_CONTROL_TIMEOUT,
         Command::Scan(_, _)
         | Command::Connect(_)
@@ -562,9 +564,9 @@ async fn handle(
             // with the trainer away (WKT-18, DEV-08).
             None => Reply::Unit,
         },
-        Command::SetResistance(percent) => match worker.trainer_link() {
+        Command::SetGear(gear) => match worker.trainer_link() {
             Some(link) => {
-                let payload = crate::encode_target_resistance(percent);
+                let payload = crate::encode_target_resistance_level(gear, link.resistance_range);
                 match write_payload(link, worker.radio.as_ref(), &payload).await {
                     Ok(()) => Reply::Ack,
                     Err(e) => {
@@ -754,9 +756,11 @@ async fn link_for(radio: &dyn Radio, id: &DeviceId) -> Result<(Link, Capabilitie
     // before any control write so the capabilities (and the read-only label)
     // are known when the ride starts. A trainer without Control Point is
     // labelled read-only here, never refused.
+    let mut resistance_range = None;
     let capabilities = match role {
         crate::PeripheralRole::Trainer => {
             let feature = read_ftms_feature(radio, id, &uuids).await;
+            resistance_range = read_resistance_range(radio, id, &uuids).await;
             crate::capabilities_from_characteristics(&uuids, feature)
         }
         _ => {
@@ -783,6 +787,7 @@ async fn link_for(radio: &dyn Radio, id: &DeviceId) -> Result<(Link, Capabilitie
             id: id.clone(),
             kind,
             csc: CscTracker::new(),
+            resistance_range,
         },
         capabilities,
     ))
@@ -807,6 +812,31 @@ async fn read_ftms_feature(
     .await
     {
         Ok(Ok(bytes)) => ftms::parse_feature(&bytes),
+        _ => None,
+    }
+}
+
+/// Read the optional Supported Resistance Level Range (`0x2AD6`) of a
+/// trainer: only when the characteristic was discovered, with the same 2 s
+/// timeout as the Feature read. Missing, unreadable or malformed yields
+/// `None`, which the encoder maps to the spec range `0..=255`.
+async fn read_resistance_range(
+    radio: &dyn Radio,
+    id: &DeviceId,
+    characteristics: &[String],
+) -> Option<crate::ResistanceRange> {
+    characteristics
+        .iter()
+        .find(|characteristic| characteristic.as_str() == ftms::SUPPORTED_RESISTANCE_RANGE)?;
+    match timeout(
+        Duration::from_secs(2),
+        with_rediscover(radio, id, || {
+            radio.read(id.as_str(), ftms::SUPPORTED_RESISTANCE_RANGE)
+        }),
+    )
+    .await
+    {
+        Ok(Ok(bytes)) => crate::parse_resistance_range(&bytes),
         _ => None,
     }
 }
@@ -1128,8 +1158,8 @@ impl TrainerPort for BleTrainer {
         }
     }
 
-    fn set_resistance(&mut self, percent: sb_domain::ResistancePercent) -> Result<Ack, PortError> {
-        match self.call(Command::SetResistance(percent)) {
+    fn set_gear(&mut self, gear: sb_domain::GearLevel) -> Result<Ack, PortError> {
+        match self.call(Command::SetGear(gear)) {
             Reply::Ack => Ok(Ack { at: Millis::ZERO }),
             Reply::Err(e) => Err(e),
             _ => Err(unexpected()),
@@ -1167,14 +1197,14 @@ impl TrainerPort for BleTrainer {
 #[cfg(test)]
 mod deadline_tests {
     use super::*;
-    use sb_domain::{ResistancePercent, Watt};
+    use sb_domain::{GearLevel, Watt};
 
     /// Review #280, C5: control writes get the 1 s dead-link deadline,
     /// RequestControl 2 s, scan/connect/poll the long default.
     #[test]
     fn control_writes_have_their_own_deadlines() {
         let target = Command::SetTarget(Watt::new(200).unwrap());
-        let resistance = Command::SetResistance(ResistancePercent::default());
+        let resistance = Command::SetGear(GearLevel::default());
         assert_eq!(deadline_for(&target), Duration::from_millis(1_000));
         assert_eq!(deadline_for(&resistance), Duration::from_millis(1_000));
         assert_eq!(

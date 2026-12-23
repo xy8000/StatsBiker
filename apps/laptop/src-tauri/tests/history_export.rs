@@ -40,9 +40,9 @@ use sb_adapter_sim::{Fault, SimTrainer};
 use sb_adapter_store::SqliteStore;
 use sb_app::{AppError, DeletionReason, WorkoutLibrary, delete_ride};
 use sb_domain::{
-    ControlMode, DeviceId, DeviceRole, DeviceState, EndedBy, GapCause, HrSample, InterventionKind,
-    Metric, Millis, ResistancePercent, RideDevice, RideHeader, RideId, RideIntervention,
-    RideRecord, Sample, SourceId, StartModeSource, Watt, hr_zones, ride_export, ride_hr_zone_times,
+    ControlMode, DeviceId, DeviceRole, DeviceState, EndedBy, GapCause, GearLevel, HrSample,
+    InterventionKind, Metric, Millis, RideDevice, RideHeader, RideId, RideIntervention, RideRecord,
+    Sample, SourceId, StartModeSource, Watt, hr_zones, ride_export, ride_hr_zone_times,
     summarize_ride,
 };
 use sb_ipc::{
@@ -162,11 +162,11 @@ impl TrainerPort for ScriptableTrainer {
         self.inner.lock().expect("the trainer lock").release()
     }
 
-    fn set_resistance(&mut self, percent: ResistancePercent) -> Result<Ack, PortError> {
+    fn set_gear(&mut self, percent: GearLevel) -> Result<Ack, PortError> {
         self.inner
             .lock()
             .expect("the trainer lock")
-            .set_resistance(percent)
+            .set_gear(percent)
     }
 
     fn state(&self) -> DeviceState {

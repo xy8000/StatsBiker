@@ -190,10 +190,7 @@ impl TrainerPort for NoTrainer {
         Err(no_trainer())
     }
 
-    fn set_resistance(
-        &mut self,
-        _percent: sb_domain::ResistancePercent,
-    ) -> Result<sb_ports::Ack, PortError> {
+    fn set_gear(&mut self, _gear: sb_domain::GearLevel) -> Result<sb_ports::Ack, PortError> {
         Err(no_trainer())
     }
 

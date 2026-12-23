@@ -80,6 +80,13 @@ impl RememberedDevicesPort for SqliteStore {
             params![id.as_str()],
         )
         .map_err(db_error)?;
+        // WKT-26, operator decision 2026-12-23: forgetting a device also drops
+        // the learned watts per SIM gear of that trainer.
+        tx.execute(
+            "DELETE FROM trainer_gear_watts WHERE device_id = ?1",
+            params![id.as_str()],
+        )
+        .map_err(db_error)?;
         tx.commit().map_err(db_error)?;
         Ok(())
     }

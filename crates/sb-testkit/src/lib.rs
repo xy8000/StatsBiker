@@ -11,6 +11,7 @@
 pub mod capabilities;
 pub mod duplicates;
 pub mod fake_intervals;
+pub mod gear_watts;
 pub mod history;
 pub mod library;
 pub mod planned;
@@ -33,7 +34,7 @@ use sb_domain::{
     RideIntervention, RidePlanSnapshot, RideRecord, Sample, ride_export, ride_hr_zone_times,
     summarize_ride,
 };
-use sb_domain::{DeviceId, DeviceState, ResistancePercent, SourceId, Watt};
+use sb_domain::{DeviceId, DeviceState, GearLevel, SourceId, Watt};
 use sb_ports::{
     Ack, Capabilities, ClockPort, Committed, DeviceKind, DiscoveredTrainer, Finalised,
     MissingCharacteristic, MissingCharacteristics, PortError, READ_ONLY_TRAINER_REASON,
@@ -47,6 +48,7 @@ pub use fake_intervals::{
     CapturedPart, CapturedRequest, FAKE_ATHLETE_ID, FakeAnswer, FakeIntervalsServer,
     UNSCRIPTED_BODY, activity_body, upload_already_exists_body, upload_created_body,
 };
+pub use gear_watts::{InMemoryTrainerGearWatts, trainer_gear_watts_port_contract};
 pub use history::history_port_contract;
 pub use library::{InMemoryLibrary, library_source_port_contract};
 pub use planned::{InMemoryPlanned, planned_entry_port_contract};
@@ -82,10 +84,10 @@ pub struct FakeTrainer {
     /// Scripted `release` failures: the next `release()` returns the error
     /// without counting a release (WKT-18, §8.8 ERG → SIM refusal path).
     pub fail_next_release: Option<PortError>,
-    /// Every manual SIM resistance command the trainer accepted, in write
-    /// order (WKT-26, BE-22).
-    pub resistance_writes: Vec<ResistancePercent>,
-    /// A scripted `set_resistance` failure consumed by the next call.
+    /// Every SIM gear command the trainer accepted, in write order
+    /// (WKT-26, operator decision 2026-12-23).
+    pub resistance_writes: Vec<GearLevel>,
+    /// A scripted `set_gear` failure consumed by the next call.
     pub fail_next_resistance: Option<PortError>,
     pub connected: Option<DeviceId>,
     pub state: Option<DeviceState>,
@@ -323,7 +325,7 @@ impl TrainerPort for FakeTrainer {
         Ok(())
     }
 
-    fn set_resistance(&mut self, percent: ResistancePercent) -> Result<Ack, PortError> {
+    fn set_gear(&mut self, gear: GearLevel) -> Result<Ack, PortError> {
         if let Some(error) = self.fail_next_resistance.take() {
             return Err(error);
         }
@@ -335,7 +337,7 @@ impl TrainerPort for FakeTrainer {
                 MissingCharacteristic::TargetResistance.reason(),
             ));
         }
-        self.resistance_writes.push(percent);
+        self.resistance_writes.push(gear);
         Ok(Ack { at: Millis::ZERO })
     }
 

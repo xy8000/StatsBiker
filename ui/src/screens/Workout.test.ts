@@ -44,9 +44,9 @@ import { LEAD_IN_SEGMENTS, leadInLit } from "../lib/leadInCountdown";
 import * as Workout from "./Workout";
 import {
   NOTICE_COOLDOWN_MS,
-  RESISTANCE_MAX_PERCENT,
-  RESISTANCE_MIN_PERCENT,
-  RESISTANCE_STEP_PERCENT,
+  GEAR_MAX,
+  GEAR_MIN,
+  GEAR_STEP,
   ScreenWorkout,
   WORKOUT_ACTIONS,
   activeAnnouncement,
@@ -128,7 +128,7 @@ function freeRideDto(): SessionStateDto {
         ]
       },
       progressPermille: 0,
-      resistanceLevel: 42
+      gearLevel: 3
     };
   }
   return dto;
@@ -142,7 +142,7 @@ function freeRideErgDto(targetW = 230): SessionStateDto {
   dto.setpoint = "applied";
   dto.targetW = targetW;
   dto.writtenTargetW = targetW;
-  if (dto.live !== null) dto.live = { ...dto.live, resistanceLevel: null };
+  if (dto.live !== null) dto.live = { ...dto.live, gearLevel: null };
   return dto;
 }
 
@@ -1174,21 +1174,45 @@ describe("04 Workout screen — the WKT-26 free-ride variant", () => {
     expect(stepper.classList.contains("sb-screen-workout__free-stepper")).toBe(true);
     expect([...(band?.children ?? [])]).toEqual([stepper]);
     expect(stepper.label).toBe("RESISTANCE");
-    expect(stepper.value).toBe(42);
-    expect(stepper.unit).toBe("%");
+    expect(stepper.value).toBe(3);
+    expect(stepper.unit).toBe("/ 9");
     expect(stepper.bounds).toBe("");
     const boundsLine = stepper.querySelector<HTMLElement>(".sb-stepper__bounds");
     expect(boundsLine?.hidden).toBe(true);
     expect(boundsLine?.textContent).toBe("");
     expect(screen.textContent).not.toContain("0 – 100 %");
-    expect(stepper.min).toBe(RESISTANCE_MIN_PERCENT);
-    expect(stepper.max).toBe(RESISTANCE_MAX_PERCENT);
-    expect(stepper.step).toBe(RESISTANCE_STEP_PERCENT);
+    expect(stepper.min).toBe(GEAR_MIN);
+    expect(stepper.max).toBe(GEAR_MAX);
+    expect(stepper.step).toBe(GEAR_STEP);
     expect(stepper.decreaseName).toBe(WORKOUT_ACTIONS.resistanceDown);
     expect(stepper.increaseName).toBe(WORKOUT_ACTIONS.resistanceUp);
     expect(stepper.canDecrease).toBe(true);
     expect(stepper.canIncrease).toBe(true);
     expect(screen.getAttribute("data-free-stepper")).toBe("true");
+  });
+
+  it("disables the − at gear 0 and the + at gear 9 (WKT-08 shape)", async () => {
+    const atZero = freeRideDto();
+    if (atZero.live !== null) atZero.live = { ...atZero.live, gearLevel: 0 };
+    const screen = await renderDto(atZero);
+    const stepper = screen.querySelector("sb-stepper") as Stepper;
+    expect(stepper.value).toBe(0);
+    expect(stepper.canDecrease).toBe(false);
+    expect(stepper.canIncrease).toBe(true);
+    expect(stepper.querySelector<HTMLButtonElement>(".sb-stepper__button-minus")?.disabled).toBe(true);
+    expect(stepper.querySelector<HTMLButtonElement>(".sb-stepper__button-plus")?.disabled).toBe(false);
+    expect(screen.textContent).not.toContain("0 – 9");
+
+    screen.dto = freeRideDto();
+    if (screen.dto.live !== null) {
+      screen.dto = { ...screen.dto, live: { ...screen.dto.live, gearLevel: 9 } };
+    }
+    await flush();
+    expect(stepper.value).toBe(9);
+    expect(stepper.canDecrease).toBe(true);
+    expect(stepper.canIncrease).toBe(false);
+    expect(stepper.querySelector<HTMLButtonElement>(".sb-stepper__button-plus")?.disabled).toBe(true);
+    expect(stepper.querySelector<HTMLButtonElement>(".sb-stepper__button-minus")?.disabled).toBe(false);
   });
 
   it("greys the gauge and shows ELAPSED and the SIM resistance as stats", async () => {
@@ -1206,9 +1230,9 @@ describe("04 Workout screen — the WKT-26 free-ride variant", () => {
       "min"
     );
     expect(rowLabel(screen, "workoutLeft")).toBe("RESISTANCE");
-    expect(timeValue(screen, "workoutLeft")).toBe("42");
+    expect(timeValue(screen, "workoutLeft")).toBe("3");
     expect(row(screen, "workoutLeft").querySelector(".sb-screen-workout__unit")?.textContent).toBe(
-      "%"
+      "/ 9"
     );
     // The three metric rows keep their place.
     expect(currentValue(screen, "power")).toBe("218");
@@ -1218,7 +1242,7 @@ describe("04 Workout screen — the WKT-26 free-ride variant", () => {
 
   it("renders N.A. for a missing resistance, hides the stepper and names the ride in the header", async () => {
     const dto = freeRideDto();
-    if (dto.live !== null) dto.live = { ...dto.live, resistanceLevel: null };
+    if (dto.live !== null) dto.live = { ...dto.live, gearLevel: null };
     const screen = await renderDto(dto);
 
     expect(timeValue(screen, "workoutLeft")).toBe(t("common.notAvailable"));
@@ -1331,7 +1355,7 @@ describe("04 Workout screen — the WKT-26 free-ride variant", () => {
     const screen = await renderDto(freeRideDto());
     const stepper = screen.querySelector("sb-stepper");
     expect(stepper).not.toBeNull();
-    expect((stepper as Stepper).unit).toBe("%");
+    expect((stepper as Stepper).unit).toBe("/ 9");
 
     screen.dto = freeRideErgDto(225);
     await flush();
@@ -1344,7 +1368,7 @@ describe("04 Workout screen — the WKT-26 free-ride variant", () => {
     screen.dto = freeRideDto();
     await flush();
     expect(screen.querySelector("sb-stepper")).toBe(stepper);
-    expect((stepper as Stepper).unit).toBe("%");
+    expect((stepper as Stepper).unit).toBe("/ 9");
     expect((stepper as Stepper).label).toBe("RESISTANCE");
     expect(screen.querySelector(".sb-screen-workout__target")).toBeNull();
     expect(screen.querySelector(".sb-ride-header__interval")?.textContent).toBe("Manual resistance");
@@ -1360,8 +1384,8 @@ describe("04 Workout screen — the WKT-26 free-ride variant", () => {
     click(stepper.querySelector(".sb-stepper__button-minus"));
     await flush();
     expect(own).toEqual([
-      { name: WORKOUT_ACTIONS.resistanceUp, percent: 47 },
-      { name: WORKOUT_ACTIONS.resistanceDown, percent: 37 }
+      { name: WORKOUT_ACTIONS.resistanceUp, gear: 4 },
+      { name: WORKOUT_ACTIONS.resistanceDown, gear: 2 }
     ]);
 
     // A malformed action (no finite delta / no DTO value) is dropped.
@@ -2136,8 +2160,9 @@ describe("04 Workout screen — helpers", () => {
   it("names the free ride's mode subtitle from the catalogue", () => {
     expect(freeRideSubtitle("sim")).toBe("Manual resistance");
     expect(freeRideSubtitle("erg")).toBe("Manual target");
-    expect(RESISTANCE_MIN_PERCENT).toBe(0);
-    expect(RESISTANCE_MAX_PERCENT).toBe(100);
+    expect(GEAR_MIN).toBe(0);
+    expect(GEAR_MAX).toBe(9);
+    expect(GEAR_STEP).toBe(1);
   });
 
   it("turns leadInRemainingMs into the 1…5 lead-in countdown and its lit segments", () => {
@@ -3103,8 +3128,8 @@ describe("04 Workout screen — wide L03 Ride (UI-20)", () => {
     const stepper = screen.querySelector<Stepper>(".sb-screen-workout__wide-bar sb-stepper");
     expect(stepper).not.toBeNull();
     expect(stepper?.label).toBe("RESISTANCE");
-    expect(stepper?.value).toBe(42);
-    expect(stepper?.unit).toBe("%");
+    expect(stepper?.value).toBe(3);
+    expect(stepper?.unit).toBe("/ 9");
     // No bounds line under the resistance stepper (operator report 2026-12-20).
     expect(stepper?.bounds).toBe("");
     expect(stepper?.querySelector<HTMLElement>(".sb-stepper__bounds")?.hidden).toBe(true);
@@ -3182,7 +3207,7 @@ describe("04 Workout screen — wide L03 Ride (UI-20)", () => {
 
   it("keeps ELAPSED in the trio and drops the footer stepper when the SIM resistance is missing", async () => {
     const dto = freeRideDto();
-    if (dto.live !== null) dto.live = { ...dto.live, resistanceLevel: null };
+    if (dto.live !== null) dto.live = { ...dto.live, gearLevel: null };
     const screen = await renderWideScreen(dto);
 
     // The ride time does not depend on the resistance readout.

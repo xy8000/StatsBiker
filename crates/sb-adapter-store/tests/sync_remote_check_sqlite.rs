@@ -180,10 +180,14 @@ fn migration_25_applies_on_a_fresh_store_and_on_a_store_at_24() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 25, "the newest shipped migration is recorded");
+    assert_eq!(version, 26, "the newest shipped migration is recorded");
     // Roll back to a store at 24: the migration-25 table is gone.
-    raw.execute_batch("DROP TABLE sync_remote_checks; PRAGMA user_version = 24;")
-        .unwrap();
+    raw.execute_batch(
+        "DROP TABLE sync_remote_checks;
+         DROP TABLE trainer_gear_watts;
+         PRAGMA user_version = 24;",
+    )
+    .unwrap();
     drop(raw);
 
     // Opening the store at 24 applies migration 25 and reads no pass yet.
@@ -192,7 +196,7 @@ fn migration_25_applies_on_a_fresh_store_and_on_a_store_at_24() {
         .unwrap()
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 25);
+    assert_eq!(version, 26);
     assert_eq!(
         store
             .remote_check_last_checked_at(SyncDestination::Intervals)

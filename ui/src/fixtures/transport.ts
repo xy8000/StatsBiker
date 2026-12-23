@@ -271,7 +271,7 @@ function fixtureSet(session: unknown): Readonly<Record<string, unknown>> {
     // resistance and ERG target setters answer the same session shape (the
     // harness does not advance state).
     start_free_ride: sessionStateFreeFixture,
-    set_resistance: sessionStateFreeFixture,
+    set_gear: sessionStateFreeFixture,
     set_free_target: sessionStateFreeFixture,
     // The crash-recovery commands (DATA-01, BE-27): Resume continues the
     // set's session snapshot, Start fresh answers the finalised summary (the
@@ -597,20 +597,20 @@ export function createFixtureTransport(name: string): Transport {
   // showing it. The validation refusals stay in the core's tests — the
   // harness never refuses a name, it stores what was asked for.
   let athleteName = "";
-  // The free-ride set (WKT-26, operator decision 2026-12-20): the harness
-  // remembers the SIM ↔ ERG switch, the manual watt target and the SIM
-  // resistance so the `?route=workout&fixture=free` dev route and e2e drive
+  // The free-ride set (WKT-26, operator decision 2026-12-23): the harness
+  // remembers the SIM ↔ ERG switch, the manual watt target and the SIM gear
+  // (0..=9) so the `?route=workout&fixture=free` dev route and e2e drive
   // the mode switch and both shared steppers (the poll agrees with every
   // answer, the way the core's snapshot does). The first SIM → ERG switch
-  // opens at the ride's effective FTP and the resistance is hidden while ERG
+  // opens at the ride's effective FTP and the gear is hidden while ERG
   // is in force — the core's rules, mirrored for the harness only.
   const freeBase = name === "free" ? (table.session_state as SessionStateDto) : null;
-  // A free ride starts in SIM (WKT-26); the fixture's baseline resistance is
-  // what `start_free_ride` returns to.
+  // A free ride starts in SIM (WKT-26); the fixture's baseline gear is what
+  // `start_free_ride` returns to.
   let freeMode: GoControlMode = "sim";
   let freeTargetW = freeBase?.targetW ?? null;
-  const freeBaseResistance = freeBase?.live?.resistanceLevel ?? null;
-  let freeResistance = freeBaseResistance;
+  const freeBaseGear = freeBase?.live?.gearLevel ?? null;
+  let freeGear = freeBaseGear;
   const freeSnapshot = (): SessionStateDto => {
     const snapshot = structuredClone(freeBase) as SessionStateDto;
     snapshot.controlMode = freeMode;
@@ -621,7 +621,7 @@ export function createFixtureTransport(name: string): Transport {
     // The free fixture always carries a live readout; the spread keeps it.
     snapshot.live = {
       ...(snapshot.live as LiveReadoutDto),
-      resistanceLevel: freeMode === "sim" ? freeResistance : null
+      gearLevel: freeMode === "sim" ? freeGear : null
     };
     return snapshot;
   };
@@ -690,7 +690,7 @@ export function createFixtureTransport(name: string): Transport {
       if (command === "start_free_ride") {
         freeMode = "sim";
         freeTargetW = freeBase.targetW;
-        freeResistance = freeBaseResistance;
+        freeGear = freeBaseGear;
         return Promise.resolve(freeSnapshot());
       }
       if (command === "set_control_mode") {
@@ -704,9 +704,9 @@ export function createFixtureTransport(name: string): Transport {
         }
         return Promise.resolve(freeSnapshot());
       }
-      if (command === "set_resistance") {
-        if (freeMode === "sim" && typeof args?.percent === "number" && Number.isFinite(args.percent)) {
-          freeResistance = Math.round(args.percent);
+      if (command === "set_gear") {
+        if (freeMode === "sim" && typeof args?.gear === "number" && Number.isFinite(args.gear)) {
+          freeGear = Math.min(9, Math.max(0, Math.round(args.gear)));
         }
         return Promise.resolve(freeSnapshot());
       }

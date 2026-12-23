@@ -249,10 +249,11 @@ export const WORKOUT_ACTIONS = {
   scaleDown: "scaleDown",
   scaleUp: "scaleUp",
   mode: "mode",
-  // The free ride's manual controls (WKT-26, operator decision 2026-12-20):
-  // the ERG watt-target stepper (only while ERG is in force) and the SIM
-  // resistance stepper (only while SIM is in force). The shell maps the
-  // re-emitted `targetW` / `percent` to `set_free_target` / `set_resistance`.
+  // The free ride's manual controls (WKT-26, operator decision 2026-12-20,
+  // SIM gear since 2026-12-23): the ERG watt-target stepper (only while ERG
+  // is in force) and the SIM gear stepper 0..=9 (only while SIM is in force).
+  // The shell maps the re-emitted `targetW` / `gear` to `set_free_target` /
+  // `set_gear`.
   freeTargetDown: "freeTargetDown",
   freeTargetUp: "freeTargetUp",
   resistanceDown: "resistanceDown",
@@ -848,16 +849,16 @@ export function metricLabel(base: string, stale: boolean, ageMs: number | null):
 }
 
 /**
- * The manual SIM resistance bounds and step of the free ride's resistance
- * stepper (WKT-26, operator decision 2026-12-20): the percent bounds mirror
- * `sb_domain::resistance` (0…=100 %); the step is the UI's stepper step. The
- * DTO carries the resistance level only (no bounds fields), so they live
- * here as layout constants; the ERG watt target takes its bounds and step
- * from the DTO (`freeTargetMinW/MaxW/StepW`).
+ * The SIM gear bounds and step of the free ride's gear stepper (WKT-26,
+ * operator decision 2026-12-23): ten gear steps mirror `sb_domain::gear`
+ * (`0..=9`, `0` = no resistance); the step is the UI's stepper step. The DTO
+ * carries the gear level only (no bounds fields), so they live here as layout
+ * constants; the ERG watt target takes its bounds and step from the DTO
+ * (`freeTargetMinW/MaxW/StepW`).
  */
-export const RESISTANCE_MIN_PERCENT = 0;
-export const RESISTANCE_MAX_PERCENT = 100;
-export const RESISTANCE_STEP_PERCENT = 5;
+export const GEAR_MIN = 0;
+export const GEAR_MAX = 9;
+export const GEAR_STEP = 1;
 
 /** The free-ride subtitle line for a mode: `Manual resistance` (SIM) or `Manual target` (ERG). */
 export function freeRideSubtitle(mode: ControlMode): string {
@@ -1232,11 +1233,11 @@ export class ScreenWorkout extends SbElement {
     const paused = !resuming && dto?.paused === true;
     // The free ride's manual control (WKT-26, operator decision 2026-12-20):
     // ERG shows the watt-target stepper and the target readout, SIM shows the
-    // resistance stepper. Both values are the DTO's; nothing is derived here.
+    // gear stepper. Both values are the DTO's; nothing is derived here.
     const mode = this.controlMode;
-    const resistance = live?.resistanceLevel ?? null;
+    const gear = live?.gearLevel ?? null;
     const hasFreeTarget = freeRide && mode === "erg" && isFiniteNumber(dto?.targetW ?? null);
-    const hasResistance = freeRide && mode === "sim" && isFiniteNumber(resistance);
+    const hasResistance = freeRide && mode === "sim" && isFiniteNumber(gear);
 
     setAttributeIfChanged(this, "data-ride", freeRide ? "free" : "plan");
     setAttributeIfChanged(this, "data-layout", this.#wide ? "wide" : "compact");
@@ -1409,7 +1410,7 @@ export class ScreenWorkout extends SbElement {
           : t("common.notAvailable"),
         dto !== null ? t("screens.workout.unit.time") : ""
       );
-      const resistanceValue = live?.resistanceLevel ?? null;
+      const resistanceValue = live?.gearLevel ?? null;
       const hasResistanceRow =
         typeof resistanceValue === "number" && Number.isFinite(resistanceValue);
       this.renderSingle(
@@ -1468,16 +1469,16 @@ export class ScreenWorkout extends SbElement {
         decreaseName: WORKOUT_ACTIONS.freeTargetDown,
         increaseName: WORKOUT_ACTIONS.freeTargetUp
       });
-    } else if (freeRide && hasResistance && isFiniteNumber(resistance)) {
+    } else if (freeRide && hasResistance && isFiniteNumber(gear)) {
       parts.freeStepper.applyProps({
         label: t("screens.workout.metric.resistance"),
-        value: resistance,
+        value: gear,
         unit: t("screens.workout.unit.resistance"),
-        // No bounds line under the resistance stepper either (same report).
+        // No bounds line under the gear stepper either (same report).
         bounds: "",
-        min: RESISTANCE_MIN_PERCENT,
-        max: RESISTANCE_MAX_PERCENT,
-        step: RESISTANCE_STEP_PERCENT,
+        min: GEAR_MIN,
+        max: GEAR_MAX,
+        step: GEAR_STEP,
         decreaseName: WORKOUT_ACTIONS.resistanceDown,
         increaseName: WORKOUT_ACTIONS.resistanceUp
       });
@@ -2319,14 +2320,14 @@ export class ScreenWorkout extends SbElement {
       }
       case WORKOUT_ACTIONS.resistanceDown:
       case WORKOUT_ACTIONS.resistanceUp: {
-        // The free ride's manual SIM resistance (WKT-26): same step contract —
-        // the DTO's `live.resistanceLevel` plus the stepper's delta goes to
-        // the shell's `set_resistance`.
+        // The free ride's SIM gear (WKT-26, operator decision 2026-12-23):
+        // same step contract — the DTO's `live.gearLevel` plus the stepper's
+        // delta goes to the shell's `set_gear`.
         const delta = (detail as { delta?: unknown }).delta;
-        const current = this.#dto?.live?.resistanceLevel ?? null;
+        const current = this.#dto?.live?.gearLevel ?? null;
         if (typeof delta !== "number" || !Number.isFinite(delta) || !isFiniteNumber(current)) break;
         event.stopPropagation();
-        this.emit("sb-action", { name, percent: current + delta });
+        this.emit("sb-action", { name, gear: current + delta });
         break;
       }
       case WORKOUT_ACTIONS.window: {

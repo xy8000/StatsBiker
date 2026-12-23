@@ -50,6 +50,7 @@
 mod db;
 mod duplicates;
 mod export;
+mod gear_watts;
 mod history;
 mod planned;
 mod remembered;

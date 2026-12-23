@@ -287,7 +287,7 @@ fn live_readout() -> LiveReadoutDto {
         },
         progress_permille: 500,
         free_ride: false,
-        resistance_level: None,
+        gear_level: None,
         lead_in_remaining_ms: 0,
         erg_regulates_on: Some("Wahoo Kickr:power".into()),
         notices: vec![notice_recoverable()],
@@ -345,7 +345,7 @@ fn free_ride_readout() -> LiveReadoutDto {
         },
         progress_permille: 0,
         free_ride: true,
-        resistance_level: Some(42),
+        gear_level: Some(3),
         lead_in_remaining_ms: 0,
         erg_regulates_on: Some("Wahoo Kickr:power".into()),
         notices: Vec::new(),
@@ -467,7 +467,7 @@ fn app_live_readout() -> LiveReadout {
         ],
         progress_permille: 500,
         free_ride: false,
-        resistance_level: None,
+        gear_level: None,
         lead_in_remaining_ms: 0,
         erg_regulates_on: Some(DeviceId::new("Wahoo Kickr")),
         notices: Vec::new(),
@@ -759,7 +759,7 @@ fn a_stale_source_keeps_its_value_and_age_while_the_others_keep_updating() {
 }
 
 #[test]
-fn a_free_ride_has_no_plan_zone_or_remaining_time_and_shows_its_resistance_and_graph() {
+fn a_free_ride_has_no_plan_zone_or_remaining_time_and_shows_its_gear_and_graph() {
     let json = serde_json::to_value(free_ride_readout()).unwrap();
     assert_eq!(json["freeRide"], true);
     assert!(json["targetZone"].is_null());
@@ -772,7 +772,7 @@ fn a_free_ride_has_no_plan_zone_or_remaining_time_and_shows_its_resistance_and_g
         json["planElapsedMs"].is_null(),
         "no plan clock on a free ride"
     );
-    assert_eq!(json["resistanceLevel"], 42);
+    assert_eq!(json["gearLevel"], 3);
     assert_eq!(json["notices"], serde_json::json!([]));
     assert_eq!(json["signals"], serde_json::json!([]));
     // Operator decision 2026-12-20: a free ride draws the watts actually

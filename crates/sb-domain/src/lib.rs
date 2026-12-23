@@ -25,6 +25,7 @@ pub mod export;
 pub mod fault;
 pub mod free_target;
 pub mod gap;
+pub mod gear;
 pub mod hr_zone;
 pub mod mode;
 pub mod notice;
@@ -33,7 +34,6 @@ pub mod plan;
 pub mod plan_snapshot;
 pub mod reconnect;
 pub mod record;
-pub mod resistance;
 pub mod ride;
 pub mod scale;
 pub mod setpoint;
@@ -71,6 +71,10 @@ pub use free_target::{FREE_TARGET_MAX_W, FREE_TARGET_MIN_W, FREE_TARGET_STEP_W, 
 pub use gap::{
     EXPECTED_SAMPLE_PERIOD_MS, GAP_AFTER_MS, GapCause, GapTracker, RideGap, restart_gaps,
 };
+pub use gear::{
+    GEAR_COUNT, GEAR_DEFAULT, GEAR_MAX, GEAR_MIN, GEAR_SWITCH_FALLBACK, GEAR_WATT_SETTLE_MS,
+    GearLevel, GearWattModel, gear_level,
+};
 pub use hr_zone::{
     HR_ZONE_BAND_COUNT, HR_ZONE_PERCENT_EDGES, HrSample, HrZoneBand, HrZoneTime,
     MAX_HR_ESTIMATE_MAX_AGE, MAX_HR_ESTIMATE_MIN_AGE, MAX_HR_MAX_BPM, MAX_HR_MIN_BPM,
@@ -98,9 +102,6 @@ pub use reconnect::{
 pub use record::{
     DeviceRole, EndedBy, InterventionKind, RIDE_RECORD_SCHEMA_VERSION, RideDevice, RideHeader,
     RideIntervention, RideRecord, StartModeSource,
-};
-pub use resistance::{
-    RESISTANCE_DEFAULT_PERCENT, RESISTANCE_MAX_PERCENT, RESISTANCE_MIN_PERCENT, ResistancePercent,
 };
 pub use ride::{Committed, Millis, RideId, RideLog, Sample};
 pub use scale::{

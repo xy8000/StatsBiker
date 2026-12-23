@@ -123,11 +123,8 @@ impl TrainerPort for SharedTrainer {
         self.0.lock().unwrap().release()
     }
 
-    fn set_resistance(
-        &mut self,
-        percent: sb_domain::ResistancePercent,
-    ) -> Result<sb_ports::Ack, PortError> {
-        self.0.lock().unwrap().set_resistance(percent)
+    fn set_gear(&mut self, percent: sb_domain::GearLevel) -> Result<sb_ports::Ack, PortError> {
+        self.0.lock().unwrap().set_gear(percent)
     }
 
     fn state(&self) -> DeviceState {

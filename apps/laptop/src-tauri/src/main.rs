@@ -72,7 +72,7 @@ fn main() {
             sb_shell_laptop::commands::reopen_notice,
             sb_shell_laptop::commands::notice_action,
             sb_shell_laptop::commands::start_free_ride,
-            sb_shell_laptop::commands::set_resistance,
+            sb_shell_laptop::commands::set_gear,
             sb_shell_laptop::commands::set_free_target,
             sb_shell_laptop::commands::finish_ride,
             sb_shell_laptop::commands::ride_summary,

@@ -289,11 +289,11 @@ fn a_read_with_no_device_answers_no_rows_and_five_absent_value_types() {
 }
 
 #[test]
-fn a_sim_target_is_the_resistance_percent_with_the_sim_word() {
+fn a_sim_target_is_the_gear_step_with_the_sim_word() {
     let registry = registry();
     let resolved = ResolvedSources::resolve(&registry, &priority());
     let target = TargetReading {
-        value: 42,
+        value: 3,
         mode: TargetMode::Sim,
         device_id: id("ble:aa:bb:cc:dd:ee:ff"),
     };
@@ -309,7 +309,7 @@ fn a_sim_target_is_the_resistance_percent_with_the_sim_word() {
     let json = serde_json::to_value(device_readings_dto(&readings)).unwrap();
     let target = &json["values"][4];
     assert_eq!(target["valueType"], "target");
-    assert_eq!(target["value"], 42);
+    assert_eq!(target["value"], 3);
     assert_eq!(target["mode"], "sim");
     assert_eq!(target["deviceName"], "Wahoo Kickr");
     assert!(

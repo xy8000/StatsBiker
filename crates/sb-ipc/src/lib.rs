@@ -755,11 +755,11 @@ impl From<&RideSignal> for SignalDto {
 /// half-width of that target in watts (`max(10 W, 5 % of target)`, the one
 /// rule the D1 fault decision and the LIVE-01 gauge share, `null` on a free
 /// ride or with no target); `progressPermille` runs 0…1000 through the
-/// plan (0 on a free ride); `resistanceLevel` is the manual SIM resistance in
-/// percent while SIM is in force (the free-ride `RESISTANCE 42 %` stat,
-/// WKT-26) and `null` otherwise — in ERG the free ride holds its manual watt
-/// target (`SessionStateDto.targetW`) instead and the resistance stat is
-/// empty; `leadInRemainingMs` counts the 5 s resume
+/// plan (0 on a free ride); `gearLevel` is the free ride's SIM gear `0..=9`
+/// while SIM is in force (the `RESISTANCE n / 9` stat, WKT-26, operator
+/// decision 2026-12-23) and `null` otherwise — in ERG the free ride holds its
+/// manual watt target (`SessionStateDto.targetW`) instead and the gear stat
+/// is empty; `leadInRemainingMs` counts the 5 s resume
 /// lead-in down to 0 (0 when no lead-in runs, LIVE-12); `blockRemainingMs` and
 /// `workoutRemainingMs` are the plan's remaining times on the domain clock (0
 /// on a free ride); `planElapsedMs` is the plan clock the ride has reached —
@@ -817,9 +817,11 @@ pub struct LiveReadoutDto {
     pub progress_permille: u32,
     /// A session with no plan (WKT-26).
     pub free_ride: bool,
-    /// The manual SIM resistance in percent while SIM is in force; `null` in
-    /// ERG (the free ride's watt target takes that place).
-    pub resistance_level: Option<u8>,
+    /// The free ride's SIM gear `0..=9` while SIM is in force (WKT-26,
+    /// operator decision 2026-12-23): gear 0 = no resistance, gear 9 the
+    /// highest step; `null` in ERG (the free ride's watt target takes that
+    /// place) and on a planned ride.
+    pub gear_level: Option<u8>,
     /// The 5 s resume lead-in still running, 0 when none is (LIVE-12).
     pub lead_in_remaining_ms: i64,
     /// Which power the ERG loop regulates on, as `<device>:power` (DEV-04,
@@ -902,7 +904,7 @@ pub fn live_readout_dto(live: &LiveReadout) -> LiveReadoutDto {
         },
         progress_permille: live.progress_permille,
         free_ride: live.free_ride,
-        resistance_level: live.resistance_level,
+        gear_level: live.gear_level,
         lead_in_remaining_ms: live.lead_in_remaining_ms,
         erg_regulates_on: resolved_source(&live.erg_regulates_on, sb_domain::Metric::Power),
         notices: live.notices.iter().map(notice_view_dto).collect(),
@@ -3283,7 +3285,7 @@ pub struct ValueReadingDto {
     /// `target` (always these five, in this order, target last).
     pub value_type: &'static str,
     /// The value: watts, rpm, bpm and km/h for the measured types, watts
-    /// (ERG) or percent (SIM) for the target; `null` when absent.
+    /// (ERG) or the SIM gear `0..=9` (SIM) for the target; `null` when absent.
     pub value: Option<u16>,
     /// The device the value type resolves to: the resolved source of the
     /// metric, the control device for the target; `null` when nothing
@@ -3298,9 +3300,8 @@ pub struct ValueReadingDto {
     /// The age reached the staleness threshold (LIVE-06); `false` for the
     /// target and for a type without a value.
     pub stale: bool,
-    /// `erg` (the written ERG target in watts) or `sim` (the manual SIM
-    /// resistance in percent) for the target; `null` for the four measured
-    /// types and without a ride.
+    /// `erg` (the written ERG target in watts) or `sim` (the SIM gear `0..=9`)
+    /// for the target; `null` for the four measured types and without a ride.
     pub mode: Option<&'static str>,
 }
 

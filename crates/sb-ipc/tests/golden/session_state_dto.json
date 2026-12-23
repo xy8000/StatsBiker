@@ -154,7 +154,7 @@
     "powerStale": false,
     "powerW": 187,
     "progressPermille": 500,
-    "resistanceLevel": null,
+    "gearLevel": null,
     "signals": [
       {
         "id": "shortCountdownStart-4",

@@ -15,7 +15,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use sb_domain::{DeviceId, DeviceState, Millis, ResistancePercent, SourceId, Watt};
+use sb_domain::{DeviceId, DeviceState, GearLevel, Millis, SourceId, Watt};
 
 use crate::error::PortError;
 
@@ -451,13 +451,14 @@ pub trait TrainerPort {
     /// fails on a connected link returns the error.
     fn release(&mut self) -> Result<(), PortError>;
 
-    /// Write the manual SIM resistance in percent (WKT-26, BE-22): the
-    /// `RESISTANCE n %` command of a free ride. It is not a setpoint — no ERG
-    /// target is written and none is enforced — and it goes through the
-    /// control point like every other control write: a read-only trainer
-    /// refuses it with its labelled reason, a trainer without the resistance
-    /// target with [`MissingCharacteristic::TargetResistance`]'s reason.
-    fn set_resistance(&mut self, percent: ResistancePercent) -> Result<Ack, PortError>;
+    /// Write the SIM gear (WKT-26, operator decision 2026-12-23): the
+    /// `RESISTANCE n / 9` command of a free ride, `0` = no resistance. It is
+    /// not a setpoint — no ERG target is written and none is enforced — and
+    /// it goes through the control point like every other control write: a
+    /// read-only trainer refuses it with its labelled reason, a trainer
+    /// without the resistance target with
+    /// [`MissingCharacteristic::TargetResistance`]'s reason.
+    fn set_gear(&mut self, gear: GearLevel) -> Result<Ack, PortError>;
 
     /// The current state of the DEV-05 machine, readable at any time.
     fn state(&self) -> DeviceState;

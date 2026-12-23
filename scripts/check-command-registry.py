@@ -6,7 +6,7 @@
 `generate_handler![...]`. Tauri rejects an invoke whose command is not in that
 list at runtime ("command not found"), and the `--features sim` tests call the
 `Shell` methods directly, so nothing compiled here can see a missing entry:
-BE-22's `start_free_ride` and `set_resistance` were defined, wrapped in
+BE-22's `start_free_ride` and `set_gear` were defined, wrapped in
 `ui/src/ipc.ts` and called from `ui/src/app.ts`, yet missing from the handler.
 
 This gate reads the two source files without compiling them (the shell needs

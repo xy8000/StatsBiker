@@ -120,14 +120,14 @@ function liveBackend(): LiveBackend {
         backend.session = structuredClone(sessionFreeFixture) as unknown as SessionStateDto;
         return Promise.resolve(structuredClone(backend.session));
       }
-      case "set_resistance": {
-        const percent = typeof args?.percent === "number" ? args.percent : 0;
+      case "set_gear": {
+        const gear = typeof args?.gear === "number" ? args.gear : 0;
         backend.session = {
           ...backend.session,
           live:
             backend.session.live === null
               ? null
-              : { ...backend.session.live, resistanceLevel: percent }
+              : { ...backend.session.live, gearLevel: gear }
         };
         return Promise.resolve(structuredClone(backend.session));
       }
@@ -165,8 +165,7 @@ function liveBackend(): LiveBackend {
             freeRide && backend.session.live !== null
               ? {
                   ...backend.session.live,
-                  resistanceLevel:
-                    mode === "sim" ? backend.session.live.resistanceLevel ?? 42 : null
+                  gearLevel: mode === "sim" ? backend.session.live.gearLevel ?? 3 : null
                 }
               : backend.session.live
         };
@@ -385,12 +384,12 @@ describe("live shell — the five routes on the BE-06 command surface (UI-22)", 
     expect(shell.querySelector("sb-screen-workout .sb-ride-header h1")?.textContent).toBe(
       t("screens.workout.freeRide")
     );
-    expect(shell.querySelector("sb-screen-workout")?.textContent).toContain("42");
+    expect(shell.querySelector("sb-screen-workout")?.textContent).toContain("3");
     expect(shell.querySelector("sb-screen-workout .sb-bottom-bar-two-action__slot-secondary")?.hasAttribute("hidden")).toBe(true);
 
-    // The free ride's shared stepper is the SIM resistance control and calls
-    // `set_resistance` with the DTO's resistanceLevel plus the stepper's step
-    // (WKT-26, operator decision 2026-12-20); the screen re-renders from the
+    // The free ride's shared stepper is the SIM gear control and calls
+    // `set_gear` with the DTO's gearLevel plus the stepper's step
+    // (WKT-26, operator decision 2026-12-23); the screen re-renders from the
     // answer's DTO.
     const stepper = shell.querySelector("sb-screen-workout sb-stepper");
     expect(stepper).not.toBeNull();
@@ -398,9 +397,9 @@ describe("live shell — the five routes on the BE-06 command surface (UI-22)", 
     await flush();
     await flush();
     expect(
-      backend.calls.filter((call) => call.command === "set_resistance").at(-1)?.args
-    ).toEqual({ percent: 47 });
-    expect(shell.querySelector("sb-screen-workout .sb-stepper__value")?.textContent).toBe("47");
+      backend.calls.filter((call) => call.command === "set_gear").at(-1)?.args
+    ).toEqual({ gear: 4 });
+    expect(shell.querySelector("sb-screen-workout .sb-stepper__value")?.textContent).toBe("4");
 
     // SIM → ERG runs `set_control_mode`; the answer opens the free ride's
     // manual target at the effective FTP (225 W): the band stepper becomes the
@@ -443,7 +442,7 @@ describe("live shell — the five routes on the BE-06 command surface (UI-22)", 
     );
     shell.dispatchEvent(
       new CustomEvent("sb-action", {
-        detail: { name: WORKOUT_ACTIONS.resistanceUp, percent: "hot" }
+        detail: { name: WORKOUT_ACTIONS.resistanceUp, gear: "hot" }
       })
     );
     await flush();
@@ -1212,11 +1211,11 @@ describe("live shell — the five routes on the BE-06 command surface (UI-22)", 
     expect(modeSwitch()?.getAttribute("data-mode")).toBe("sim");
 
     // A resistance write the trainer has not answered yet holds the slot.
-    const hold: { command: string; ready?: () => void } = { command: "set_resistance" };
+    const hold: { command: string; ready?: () => void } = { command: "set_gear" };
     backend.hold = hold;
     click(shell.querySelector("sb-screen-workout .sb-stepper__button-plus"));
     await flush();
-    expect(commands(backend.calls)).toContain("set_resistance");
+    expect(commands(backend.calls)).toContain("set_gear");
 
     // The athlete taps ERG while that write is still in flight.
     click(modeSwitch()?.querySelector('[data-option="erg"]') ?? null);
@@ -1254,7 +1253,7 @@ describe("live shell — the five routes on the BE-06 command surface (UI-22)", 
     const shell = createShell({ route: "workout" });
     await flush();
 
-    const hold: { command: string; ready?: () => void } = { command: "set_resistance" };
+    const hold: { command: string; ready?: () => void } = { command: "set_gear" };
     backend.hold = hold;
     click(shell.querySelector("sb-screen-workout .sb-stepper__button-plus"));
     await flush();

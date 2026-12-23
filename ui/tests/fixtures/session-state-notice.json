@@ -479,7 +479,7 @@
     },
     "progressPermille": 750,
     "freeRide": false,
-    "resistanceLevel": null,
+    "gearLevel": null,
     "leadInRemainingMs": 0,
     "ergRegulatesOn": "Wahoo Kickr V5:power",
     "notices": [

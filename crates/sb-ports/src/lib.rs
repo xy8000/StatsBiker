@@ -22,6 +22,7 @@ pub mod capabilities;
 pub mod clock;
 pub mod duplicates;
 pub mod error;
+pub mod gear_watts;
 pub mod history;
 pub mod library;
 pub mod planned;
@@ -42,6 +43,7 @@ pub use duplicates::{
     RideMerge, detect_duplicate_candidates,
 };
 pub use error::PortError;
+pub use gear_watts::TrainerGearWattsPort;
 pub use history::{
     HistoryPort, HistoryRange, HistoryRide, HistorySort, HistoryWorkout, RideHistoryQuery,
     RideSyncState,

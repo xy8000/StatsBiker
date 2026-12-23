@@ -153,9 +153,9 @@ pub fn plan_time_of(plan_offsets: &[(i64, i64)], ride_ms: i64) -> i64 {
 /// flag; the interval's averages; the plan's remaining times, progress and
 /// overview; the target zone; the lead-in and the poll's signals.
 ///
-/// The fields that only a free ride fills (`free_ride`, `resistance_level`)
+/// The fields that only a free ride fills (`free_ride`, `gear_level`)
 /// are carried from RC-02 on; a planned ride has `free_ride = false` and no
-/// resistance level. `notices` is the notice book's record (BE-11, NTC-01):
+/// gear level. `notices` is the notice book's record (BE-11, NTC-01):
 /// one entry per notice of the ride in raise order, a resolved record
 /// included (the UI treats it as inactive).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -193,9 +193,10 @@ pub struct LiveReadout {
     pub progress_permille: u32,
     /// A session with no plan (WKT-26; starts with BE-22).
     pub free_ride: bool,
-    /// Manual SIM resistance in percent while SIM is in force (BE-22); `None`
-    /// in ERG, where the free ride holds its manual watt target instead.
-    pub resistance_level: Option<u8>,
+    /// The free ride's SIM gear `0..=9` while SIM is in force (WKT-26,
+    /// operator decision 2026-12-23); `None` in ERG, where the free ride holds
+    /// its manual watt target instead.
+    pub gear_level: Option<u8>,
     /// The 5 s resume lead-in still running, 0 when none is (LIVE-12).
     pub lead_in_remaining_ms: i64,
     /// The device whose power the ERG loop regulates on (DEV-04, BE-16): the

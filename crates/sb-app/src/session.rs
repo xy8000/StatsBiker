@@ -16,9 +16,9 @@ use std::time::Duration;
 
 use sb_domain::{
     AttemptOutcome, ControlMode, DeviceId, Fault, FaultClass, FaultContext, FaultEvent,
-    FaultMonitor, FaultUpdate, GapTracker, Millis, Pause, PauseEvent, PowerSample,
-    ResistancePercent, Resume, RideGap, RideHeader, RideId, RideLog, Sample, SetpointMachine,
-    SetpointState, Target, Watt, stepped_down,
+    FaultMonitor, FaultUpdate, GapTracker, GearLevel, Millis, Pause, PauseEvent, PowerSample,
+    Resume, RideGap, RideHeader, RideId, RideLog, Sample, SetpointMachine, SetpointState, Target,
+    Watt, stepped_down,
 };
 use sb_ports::{Ack, ClockPort, PortError, RideLogPort, TrainerPort};
 
@@ -376,19 +376,19 @@ impl RideCore {
         Ok(())
     }
 
-    /// Write the manual SIM resistance (WKT-26, BE-22) through the port. A
-    /// read-only trainer refuses with its labelled reason before the port is
-    /// called. The accepted value is the caller's to keep as the ride's
-    /// displayed resistance stat.
-    pub fn set_resistance(
+    /// Write the SIM gear (WKT-26, operator decision 2026-12-23) through the
+    /// port. A read-only trainer refuses with its labelled reason before the
+    /// port is called. The accepted value is the caller's to keep as the
+    /// ride's displayed gear stat.
+    pub fn set_gear(
         &mut self,
         trainer: &mut dyn TrainerPort,
-        percent: ResistancePercent,
+        gear: GearLevel,
     ) -> Result<(), AppError> {
         if let Some(reason) = self.read_only_reason {
             return Err(PortError::Unsupported(reason).into());
         }
-        trainer.set_resistance(percent)?;
+        trainer.set_gear(gear)?;
         self.control_ready = true;
         Ok(())
     }

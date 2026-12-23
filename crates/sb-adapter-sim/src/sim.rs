@@ -8,7 +8,7 @@
 use std::collections::VecDeque;
 use std::time::Duration;
 
-use sb_domain::{DeviceId, DeviceState, Metric, Millis, ResistancePercent, SourceId, Watt};
+use sb_domain::{DeviceId, DeviceState, GearLevel, Metric, Millis, SourceId, Watt};
 use sb_ports::{
     Ack, BodyLocation, Capabilities, DiscoveredTrainer, MissingCharacteristic,
     MissingCharacteristics, PortError, READ_ONLY_TRAINER_REASON, SampleTick, SensorFacts,
@@ -215,9 +215,10 @@ pub struct SimTrainer {
     state: DeviceState,
     target: Option<Watt>,
     writes: Vec<Watt>,
-    /// Every manual resistance command the trainer accepted, in write order
-    /// (WKT-26, BE-22): the free ride's `RESISTANCE n %` writes.
-    resistance_writes: Vec<ResistancePercent>,
+    /// Every SIM gear command the trainer accepted, in write order
+    /// (WKT-26, operator decision 2026-12-23): the free ride's
+    /// `RESISTANCE n / 9` writes.
+    resistance_writes: Vec<GearLevel>,
     next_at_ms: i64,
     faults: VecDeque<Fault>,
     sensors: Vec<SimSensor>,
@@ -427,9 +428,9 @@ impl SimTrainer {
         &self.writes
     }
 
-    /// Every accepted manual resistance command, in write order (WKT-26,
-    /// BE-22): empty until a free ride sets its resistance.
-    pub fn resistance_writes(&self) -> &[ResistancePercent] {
+    /// Every accepted SIM gear command, in write order (WKT-26, operator
+    /// decision 2026-12-23): empty until a free ride sets its gear.
+    pub fn resistance_writes(&self) -> &[GearLevel] {
         &self.resistance_writes
     }
 
@@ -629,7 +630,7 @@ impl TrainerPort for SimTrainer {
         Ok(())
     }
 
-    fn set_resistance(&mut self, percent: ResistancePercent) -> Result<Ack, PortError> {
+    fn set_gear(&mut self, gear: GearLevel) -> Result<Ack, PortError> {
         self.require_trainer()?;
         if !self.capabilities.control {
             return Err(self.read_only_error());
@@ -639,7 +640,7 @@ impl TrainerPort for SimTrainer {
                 MissingCharacteristic::TargetResistance.reason(),
             ));
         }
-        self.resistance_writes.push(percent);
+        self.resistance_writes.push(gear);
         Ok(Ack {
             at: Millis::from_millis(self.next_at_ms),
         })

@@ -201,12 +201,17 @@ const MIGRATIONS: &[Migration] = &[
         sql: include_str!("../migrations/0025_sync_remote_check.sql"),
         backfill: None,
     },
+    Migration {
+        version: 26,
+        sql: include_str!("../migrations/0026_trainer_gear_watts.sql"),
+        backfill: None,
+    },
 ];
 
 /// The schema version this build migrates to (the newest entry of
 /// [`MIGRATIONS`]) — stored on the open store so a read can tell whether a
 /// table a later migration created exists yet (BE-42: the tombstone guard).
-pub(crate) const CURRENT_SCHEMA_VERSION: u32 = 25;
+pub(crate) const CURRENT_SCHEMA_VERSION: u32 = 26;
 
 /// The local store's database handle.
 ///

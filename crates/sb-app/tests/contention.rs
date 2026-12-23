@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use sb_app::{BleContention, SessionHost, SessionPorts, SessionSettings, WorkoutLibrary};
-use sb_domain::{DeviceId, DeviceRole, DeviceState, ResistancePercent, Watt};
+use sb_domain::{DeviceId, DeviceRole, DeviceState, GearLevel, Watt};
 use sb_ports::{
     Ack, Capabilities, DiscoveredTrainer, PortError, RememberedDevice, SampleTick, ScanCancel,
     ScanHandle, TrainerPort,
@@ -73,11 +73,8 @@ impl TrainerPort for FaultyTrainer {
         self.inner.lock().expect("trainer lock").release()
     }
 
-    fn set_resistance(&mut self, percent: ResistancePercent) -> Result<Ack, PortError> {
-        self.inner
-            .lock()
-            .expect("trainer lock")
-            .set_resistance(percent)
+    fn set_gear(&mut self, percent: GearLevel) -> Result<Ack, PortError> {
+        self.inner.lock().expect("trainer lock").set_gear(percent)
     }
 
     fn state(&self) -> DeviceState {

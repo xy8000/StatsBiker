@@ -547,13 +547,12 @@ fn a_sim_free_ride_reads_the_manual_resistance_as_the_target() {
         host.pair(ports, Duration::from_secs(3))
             .expect("the trainer pairs");
         host.start_free_ride(ports).expect("the free ride starts");
-        host.set_resistance(ports, 42)
-            .expect("the resistance is set");
+        host.set_gear(ports, 4).expect("the gear is set");
     });
 
     let readings = host.device_readings(&clock);
     let target = value_of(&readings, ValueType::Target);
-    assert_eq!(target.value, Some(42));
+    assert_eq!(target.value, Some(4));
     assert_eq!(target.mode, Some(TargetMode::Sim));
     assert_eq!(target.device_id, Some(DeviceId::new("fake-kickr")));
 

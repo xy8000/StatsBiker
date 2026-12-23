@@ -212,10 +212,7 @@ fn the_default_shell_surface_answers_the_whole_use_case_set() {
         shell.set_free_target(250).is_err(),
         "free target needs a free ride"
     );
-    assert!(
-        shell.set_resistance(40).is_err(),
-        "resistance needs a free ride"
-    );
+    assert!(shell.set_gear(40).is_err(), "resistance needs a free ride");
     let _ = shell.set_control_mode("bogus").expect_err("unknown mode");
     let scaled = shell.step_scale(-1).expect("a scale step is accepted");
     assert_eq!(scaled.scale_percent, 99);
@@ -312,7 +309,7 @@ fn a_free_ride_switches_modes_sets_resistance_and_finishes() {
         clock.advance_ms(1_000);
         let _ = shell.pump(1);
     }
-    let _resistant = shell.set_resistance(42).expect("resistance sets");
+    let _resistant = shell.set_gear(4).expect("the gear sets");
     shell.pump(0).expect("the resistance write settles");
     let free_erg = shell
         .set_control_mode("erg")
@@ -325,6 +322,11 @@ fn a_free_ride_switches_modes_sets_resistance_and_finishes() {
         .set_control_mode("sim")
         .expect("free ride switches to SIM");
     assert_eq!(free_sim.control_mode, "sim");
+    assert_eq!(
+        free_sim.live.as_ref().and_then(|live| live.gear_level),
+        Some(4),
+        "the remembered SIM gear returns to the trainer and the screen"
+    );
     let _ = shell
         .set_control_mode("bogus")
         .expect_err("an unknown mode is refused");

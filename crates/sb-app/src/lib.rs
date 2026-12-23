@@ -75,9 +75,9 @@ pub use export::{
     ExportPreview, StoredExport, export_preview, read_for_export, suggested_file_name,
 };
 pub use flow::{
-    FreeRidePreparation, FreeRideWrite, GoPreparation, GoWrite, MAX_READINGS_PER_POLL, ModeOutcome,
-    ModePreparation, ModeWrite, NoticeOutcome, NoticePreparation, NoticeWrite, PreRideView,
-    ReconnectJob, ReconnectResult, ResistancePreparation, ResumePreparation,
+    FreeRidePreparation, FreeRideWrite, GearPreparation, GearWattUpdate, GoPreparation, GoWrite,
+    MAX_READINGS_PER_POLL, ModeOutcome, ModePreparation, ModeWrite, NoticeOutcome,
+    NoticePreparation, NoticeWrite, PreRideView, ReconnectJob, ReconnectResult, ResumePreparation,
     SIM_UNSUPPORTED_REASON, SessionHost, SessionPorts, SessionSettings, SessionSnapshot,
     SessionState, StartWrite, TickWork, WorkoutFlow,
 };

@@ -101,3 +101,50 @@ interacts with the workout mode memory of WKT-17.
   (UI-13 test); tapping ERG is refused by the core with `FreeRideHasNoPlan` and
   surfaces the shell's error state. A later UI card can dim the ERG segment on
   a free ride.
+
+## Amendment — 2026-12-23: SIM has ten gears `0..=9`, and the learned watts per gear pick the ERG → SIM gear
+
+The operator decision of 2026-12-23 replaces the percent resistance model of
+decision 3 and every later sentence that assumed it; the free-ride facts of
+decisions 1, 2, 4, 5 and 6 stand.
+
+1. **Gear levels are the domain type (WKT-26).** `ResistancePercent`,
+   `RESISTANCE_*` and `DomainError::ResistanceOutOfRange` are replaced by
+   `GearLevel(u8)` (`GEAR_MIN = 0`, `GEAR_MAX = 9`, `GEAR_DEFAULT = 0`,
+   `GEAR_SWITCH_FALLBACK = 2`; `GearLevel::new` refuses above 9 with
+   `DomainError::GearOutOfRange`). Gear 0 is no resistance; the free ride still
+   opens in SIM on the neutral baseline 0. The shared `−`/`+` stepper of the
+   free ride shows `RESISTANCE n / 9` with step 1 and no bounds line; a value
+   outside `0..=9` is refused by the core before the port.
+2. **Port and adapter.** `TrainerPort::set_resistance` becomes
+   `TrainerPort::set_gear(GearLevel)` (port method count unchanged). The BLE
+   adapter writes FTMS `Target Resistance Level` (`0x04`) as the spec-conform
+   **one UINT8** in 0.1 units (`[0x04, level]`, FTMS 1.0.1 §4.16.2.5), mapping
+   gear 0 to the minimum and gear 9 to the maximum of the trainer's
+   `Supported Resistance Level Range` (`0x2AD6`, read at connect when present;
+   spec range `0..=255` otherwise), clamped to the uint8 parameter. The old
+   `[0x04, lo, hi]` UINT16 percent encoding is gone; the `0x11` simulation
+   parameters are not implemented and no longer promised in §8.8.
+3. **ERG → SIM selects the gear (WKT-18, §8.8).** On a free ride the switch
+   releases ERG, then writes the selected gear when the trainer accepts gear
+   writes (it additionally needs the resistance target capability, DEV-08); a
+   planned ride keeps release-only control. The selection is a pure domain
+   rule, `GearWattModel::gear_for_watt`: (a) the SIM gear last chosen by the
+   athlete — or by this rule — is remembered for the ride across SIM → ERG →
+   SIM and written again; the opening baseline 0 is **not** a choice; (b) with
+   no remembered gear, the learned gear with the greatest wattage `≤` the
+   current ERG target wins (tie → lower gear; all learned values above → gear
+   0; the switch never raises the wattage); (c) with no learned values at all
+   the answer is gear 2 (`GEAR_SWITCH_FALLBACK`).
+4. **Per-trainer learning in the settings store.** The core learns the power
+   of the settled SIM gear during a free ride in SIM only — after the 15 s
+   settling window (`GEAR_WATT_SETTLE_MS`), from the resolved power source,
+   with cadence > 0 and fresh power — merges each ride's mean with
+   `round(0.8·old + 0.2·ride_mean)` and hands the updated model to the shell,
+   which writes it transactionally through the new `TrainerGearWattsPort`
+   (`sb-ports`; SQLite table `trainer_gear_watts` from migration 26, one row
+   per `(device_id, gear)`, corrupt rows a loud `PortError::Store`,
+   `forget_device` drops the device's rows, the full-store export carries the
+   table). The live readout publishes `gearLevel: 0..=9` in SIM and `null` in
+   ERG (renamed from `resistanceLevel`); `device_readings` reports the gear as
+   the SIM target value.
