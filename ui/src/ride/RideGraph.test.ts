@@ -473,6 +473,29 @@ describe("liveGraphScene — the two axes (LIVE-02, LIVE-03, LIVE-10)", () => {
     expect(powerAxis?.incrs).toBeUndefined();
   });
 
+  it("keeps a staggered live pair continuous per channel (locks the live rendering)", () => {
+    const staggered: LiveSampleDto[] = [
+      { tMs: 0, planTMs: 0, powerW: 180, heartRateBpm: null },
+      { tMs: 1_000, planTMs: 1_000, powerW: null, heartRateBpm: 141 },
+      { tMs: 2_000, planTMs: 2_000, powerW: 182, heartRateBpm: null },
+      { tMs: 3_000, planTMs: 3_000, powerW: null, heartRateBpm: 143 },
+      { tMs: 4_000, planTMs: 4_000, powerW: 184, heartRateBpm: null },
+      { tMs: 5_000, planTMs: 5_000, powerW: null, heartRateBpm: 145 }
+    ];
+    const scene = liveGraphScene(
+      { mode: "whole", samples: staggered, plan: [], elapsedMs: 5_000, totalMs: 5_000 },
+      RIDE_GRAPH_FALLBACK_WIDTH
+    );
+    const xs = scene.data[0] as number[];
+    const power = scene.data[1] as Array<number | null>;
+    const heartRate = scene.data[2] as Array<number | null>;
+    for (const second of [1, 2, 3, 4]) {
+      const index = xs.indexOf(second);
+      expect(power[index]).not.toBeNull();
+      expect(heartRate[index]).not.toBeNull();
+    }
+  });
+
   it("keeps the right axis on the observed heart-rate range, falling back to 60–200", () => {
     const scene = liveGraphScene(input(), RIDE_GRAPH_FALLBACK_WIDTH);
     expect(scene.options.scales?.hr?.range).toEqual([140, 142]);
@@ -538,6 +561,32 @@ describe("detailGraphScene — the finished ride's graph (UI-27, UI-21)", () => 
     expect(scene.data[1]).toEqual([142, 204, 207, 108]);
     expect(scene.data[2]).toEqual([121, 146, 151, 133]);
     expect(scene.runCount).toBe(0);
+  });
+
+  it("draws a staggered power and heart-rate pair as two continuous traces (issue 323)", () => {
+    const staggered: LiveSampleDto[] = [
+      { tMs: 0, planTMs: null, powerW: 100, heartRateBpm: null },
+      { tMs: 1_000, planTMs: null, powerW: null, heartRateBpm: 140 },
+      { tMs: 2_000, planTMs: null, powerW: 200, heartRateBpm: null },
+      { tMs: 3_000, planTMs: null, powerW: null, heartRateBpm: 150 },
+      { tMs: 4_000, planTMs: null, powerW: 300, heartRateBpm: null },
+      { tMs: 5_000, planTMs: null, powerW: null, heartRateBpm: 160 },
+      { tMs: 6_000, planTMs: null, powerW: 400, heartRateBpm: null },
+      { tMs: 7_000, planTMs: null, powerW: null, heartRateBpm: 170 }
+    ];
+    const scene = detailGraphScene(
+      { samples: staggered, totalMs: 7_000 },
+      RIDE_GRAPH_FALLBACK_WIDTH
+    );
+    // Both axes and both traces stay; the shared x list is the union of the
+    // two sources' timestamps, and each channel is filled between its own
+    // samples — no null holes that would clip uPlot's line.
+    expect((scene.options.axes ?? []).map((axis) => axis.scale)).toEqual(["x", "power", "hr"]);
+    expect(scene.options.cursor?.show).toBe(true);
+    expect(scene.data).toHaveLength(3);
+    expect(scene.data[0]).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    expect(scene.data[1]).toEqual([100, 150, 200, 250, 300, 350, 400, null]);
+    expect(scene.data[2]).toEqual([null, 140, 145, 150, 155, 160, 165, 170]);
   });
 
   it("labels the whole-ride x axis with the six master splits (0:00 … 50:00)", () => {

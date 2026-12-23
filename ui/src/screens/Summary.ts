@@ -143,6 +143,7 @@ import { MENU_CLOSE_ACTION, SbMenu } from "../lib/menu";
 import { destinationLabel } from "../lib/syncWords";
 import { ZoneProgressBar, type ZoneSegmentInput } from "../ride/ZoneProgressBar";
 import { RideGraph, type LiveSample } from "../ride/RideGraph";
+import { fillRideGaps } from "../ride/traceAlign";
 import { EXPORT_FLOW_ACTIONS, ExportFlow } from "./ExportFlow";
 import { formatHistoryWhen, formatHistoryWideDate } from "./History";
 import {
@@ -587,15 +588,20 @@ export function summaryGraphPresence(
  * The uPlot aligned data of the ride graph: ride-relative seconds on the x
  * axis and one column per present trace (power first, heart rate second).
  * The points are already decimated by the core (Q25 = a, RC-03); the screen
- * neither averages nor re-samples them.
+ * neither averages nor re-samples them. `fillRideGaps` bridges the ≤ 2 s
+ * holes a staggered second source leaves between its own samples (issue 323), so a
+ * channel draws as one trace instead of isolated points.
  */
 export function summaryGraphData(graph: RideGraphDto): PlotData {
   const points = Array.isArray(graph.points) ? graph.points : [];
   const presence = summaryGraphPresence(graph);
-  const x = points.map((point) => (Number.isFinite(point.tMs) ? point.tMs / 1000 : 0));
+  const xMs = points.map((point) => (Number.isFinite(point.tMs) ? point.tMs : 0));
+  const x = xMs.map((milliseconds) => milliseconds / 1000);
   const columns: Array<Array<number | null>> = [];
-  if (presence.power) columns.push(points.map((point) => finiteOrNull(point.powerW)));
-  if (presence.heartRate) columns.push(points.map((point) => finiteOrNull(point.heartRateBpm)));
+  if (presence.power) columns.push(fillRideGaps(xMs, points.map((point) => point.powerW)));
+  if (presence.heartRate) {
+    columns.push(fillRideGaps(xMs, points.map((point) => point.heartRateBpm)));
+  }
   return [x, ...columns] as PlotData;
 }
 

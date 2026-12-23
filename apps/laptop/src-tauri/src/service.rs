@@ -14,8 +14,9 @@
 //! # The 1 Hz tick thread
 //!
 //! While a ride runs one thread wakes once per [`TICK_PERIOD`], calls
-//! `tick()` (the lead-in clock) and `pump(1)` (one durable transaction per
-//! tick, NFR-02) and publishes the resulting snapshot. `session_state` reads
+//! `tick()` (the lead-in clock) and `pump(...)` (every reading arrived since
+//! the last tick, one durable transaction per tick, NFR-02) and publishes the
+//! resulting snapshot. `session_state` reads
 //! that published snapshot only, so a poll never blocks on the trainer. The
 //! thread stops when the ride finishes, when the shell is shut down and when
 //! the last [`Shell`] handle drops (app exit).
@@ -73,9 +74,11 @@ use crate::wire::{Runtime, wire};
 /// The production tick period: 1 Hz (NFR-09, plan §2.4).
 pub const TICK_PERIOD: Duration = Duration::from_secs(1);
 
-/// One sample per tick: the use case's unit-of-work boundary, one transaction
-/// per second (NFR-02).
-const SAMPLES_PER_TICK: usize = 1;
+/// The per-tick reading budget: every reading that arrived since the previous
+/// tick is drained and committed as one batch — one transaction per second
+/// (NFR-02, DATA-01). A budget of one dropped one of two 1 Hz sources on every
+/// tick (trainer power and strap heart rate are separate `SourceId` ticks).
+const SAMPLES_PER_TICK: usize = sb_app::MAX_READINGS_PER_POLL;
 
 /// The one destination of the slice (D-V4-2, Q43 = a): Intervals.icu.
 const SYNC_DESTINATION: SyncDestination = SyncDestination::Intervals;
@@ -3563,6 +3566,179 @@ mod tests {
     use std::sync::atomic::AtomicBool;
     use std::sync::{Arc, Condvar, Mutex, mpsc};
     use std::time::{Duration, Instant};
+
+    use sb_domain::{DeviceId, Metric, Millis, ResistancePercent, RideId, SourceId, Watt};
+    use sb_ports::{
+        Ack, Capabilities, ClockPort, DiscoveredTrainer, PortError, SampleTick, TrainerPort,
+    };
+    use sb_testkit::{FakeProbe, FakeTrainer, InMemorySecrets, ManualClock};
+
+    /// The testkit trainer behind an `Arc`, so the test can queue the next
+    /// second's readings while the shell owns the runtime.
+    struct SharedFake(Arc<Mutex<FakeTrainer>>);
+
+    impl TrainerPort for SharedFake {
+        fn scan(&mut self, timeout: Duration) -> Result<Vec<DiscoveredTrainer>, PortError> {
+            self.0.lock().unwrap().scan(timeout)
+        }
+
+        fn connect(&mut self, id: &DeviceId) -> Result<Capabilities, PortError> {
+            self.0.lock().unwrap().connect(id)
+        }
+
+        fn request_control(&mut self) -> Result<(), PortError> {
+            self.0.lock().unwrap().request_control()
+        }
+
+        fn set_target(&mut self, target: Watt) -> Result<Ack, PortError> {
+            self.0.lock().unwrap().set_target(target)
+        }
+
+        fn release(&mut self) -> Result<(), PortError> {
+            self.0.lock().unwrap().release()
+        }
+
+        fn set_resistance(&mut self, percent: ResistancePercent) -> Result<Ack, PortError> {
+            self.0.lock().unwrap().set_resistance(percent)
+        }
+
+        fn state(&self) -> sb_domain::DeviceState {
+            self.0.lock().unwrap().state()
+        }
+
+        fn poll_sample(&mut self, wait: Duration) -> Result<Option<SampleTick>, PortError> {
+            self.0.lock().unwrap().poll_sample(wait)
+        }
+
+        fn disconnect(&mut self) -> Result<(), PortError> {
+            self.0.lock().unwrap().disconnect()
+        }
+
+        fn linked_devices(&mut self) -> Vec<DeviceId> {
+            self.0.lock().unwrap().linked_devices()
+        }
+    }
+
+    fn source_trainer() -> SourceId {
+        SourceId::new(DeviceId::new("ble:trainer"), Metric::Power)
+    }
+
+    fn source_strap() -> SourceId {
+        SourceId::new(DeviceId::new("ble:strap"), Metric::HeartRate)
+    }
+
+    fn power_tick(power: u16) -> SampleTick {
+        SampleTick {
+            source: source_trainer(),
+            at: Millis::ZERO,
+            power: Some(Watt::new(power).unwrap()),
+            cadence_rpm: Some(90),
+            heart_rate_bpm: None,
+            speed_kmh: None,
+        }
+    }
+
+    fn heart_rate_tick(bpm: u8) -> SampleTick {
+        SampleTick {
+            source: source_strap(),
+            at: Millis::ZERO,
+            power: None,
+            cadence_rpm: None,
+            heart_rate_bpm: Some(bpm),
+            speed_kmh: None,
+        }
+    }
+
+    /// #323 (DATA-01): trainer power and strap heart rate are separate 1 Hz
+    /// sources. One 1 Hz tick must commit every reading that arrived since the
+    /// previous tick in a single batch — before this, the budget of one sample
+    /// per tick dropped one source every second and the HR line starved.
+    #[test]
+    fn a_1_hz_tick_commits_both_power_and_heart_rate_sources_in_one_batch() {
+        let dir = std::env::temp_dir().join(format!("sb-hr-tick-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let clock = Arc::new(ManualClock::new(1_766_000_000_000));
+        let shared = Arc::new(Mutex::new(FakeTrainer::new(Capabilities {
+            control: true,
+            simulation: true,
+            resistance: true,
+            power: true,
+            cadence: true,
+            ..Capabilities::default()
+        })));
+        let runtime = crate::wire::Runtime {
+            clock: Arc::clone(&clock) as Arc<dyn ClockPort + Send + Sync>,
+            log: sb_adapter_store::SqliteStore::open_in_data_dir(&dir).expect("the store opens"),
+            trainer: Box::new(SharedFake(Arc::clone(&shared))),
+            probe: Box::new(FakeProbe::default()),
+            library: sb_app::WorkoutLibrary::starter(),
+            upload_base_url: crate::wire::DEFAULT_UPLOAD_BASE_URL.to_owned(),
+            secrets: Box::new(InMemorySecrets::new()),
+        };
+        let shell =
+            Shell::from_runtime(runtime, Duration::from_secs(600)).expect("the shell opens");
+        shell.pair_trainer(50).expect("the fake trainer pairs");
+        shell
+            .choose_workout("starter-vo2max-30-15")
+            .expect("the starter is in the library");
+        shell.go(None).expect("GO starts the ride");
+
+        for second in 0..30u16 {
+            clock.advance_ms(1_000);
+            {
+                let mut trainer = shared.lock().unwrap();
+                trainer.samples.push_back(power_tick(200 + second % 10));
+                trainer
+                    .samples
+                    .push_back(heart_rate_tick(140 + (second % 5) as u8));
+            }
+            // The poll cache keeps the newest reading per source (as the
+            // production poller does); the 1 Hz tick drains all of them.
+            shell.io.poll_now(sb_app::MAX_READINGS_PER_POLL, false);
+            shell.lane.call(|inner| inner.one_tick());
+        }
+
+        let summary = shell.finish_ride().expect("the ride finalises");
+        shell.shutdown();
+        assert_eq!(
+            summary.graph.points.len(),
+            30,
+            "one aligned point per second"
+        );
+        assert!(
+            summary
+                .graph
+                .points
+                .iter()
+                .all(|point| point.power_w.is_some() && point.heart_rate_bpm.is_some()),
+            "every graph point carries both channels"
+        );
+        assert_eq!(
+            summary.avg_heart_rate_bpm,
+            Some(142),
+            "missing HR samples lower the mean no more"
+        );
+
+        let store =
+            sb_adapter_store::SqliteStore::open_in_data_dir(&dir).expect("the store reopens");
+        let ride_id = RideId::new(summary.ride_id.clone()).expect("a ride id");
+        let record = sb_ports::RideLogPort::read_record(&store, &ride_id)
+            .expect("the record reads")
+            .expect("the ride is stored");
+        let power_rows = record
+            .samples
+            .iter()
+            .filter(|sample| sample.source == source_trainer())
+            .count();
+        let heart_rate_rows = record
+            .samples
+            .iter()
+            .filter(|sample| sample.source == source_strap())
+            .count();
+        assert_eq!(power_rows, 30, "every trainer tick was committed");
+        assert_eq!(heart_rate_rows, 30, "every strap tick was committed");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// The Tauri `State<AppState>` requires the managed shell to be
     /// `Send + Sync + 'static`; this fails to compile if a field stops being

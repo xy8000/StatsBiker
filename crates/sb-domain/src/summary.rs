@@ -670,9 +670,59 @@ fn interval_rows(
     rows
 }
 
+/// The longest gap inside one channel that the graph bridges linearly: two
+/// seconds, twice the 1 Hz sample period (the same freshness horizon the live
+/// graph uses). A longer silence stays a real hole in that channel only.
+const GRAPH_FILL_MAX_GAP_MS: i64 = 2_000;
+
+/// Fill one channel across the points between that channel's own samples when
+/// consecutive own samples are at most [`GRAPH_FILL_MAX_GAP_MS`] apart.
+///
+/// Distinct 1 Hz sources (trainer power, strap heart rate) arrive at offset
+/// timestamps, so the merged point list carries a value for one channel at a
+/// time and null holes for the other. uPlot's `spanGaps` is false: isolated
+/// single points draw no line at all. The channel's own samples stay
+/// untouched; between neighbors within the gap window the value is linearly
+/// interpolated; beyond it the hole is intentional.
+fn fill_channel(points: &mut [GraphPoint], heart_rate: bool) {
+    let own: Vec<(usize, i64, i64)> = points
+        .iter()
+        .enumerate()
+        .filter_map(|(index, point)| {
+            let value = if heart_rate {
+                point.heart_rate_bpm.map(i64::from)
+            } else {
+                point.power_w.map(|watts| i64::from(watts.value()))
+            }?;
+            Some((index, point.t_ms, value))
+        })
+        .collect();
+    for window in own.windows(2) {
+        let (start, t1, v1) = window[0];
+        let (end, t2, v2) = window[1];
+        let span = t2 - t1;
+        if span > GRAPH_FILL_MAX_GAP_MS {
+            continue;
+        }
+        for point in &mut points[start + 1..end] {
+            let elapsed = point.t_ms - t1;
+            let numerator = v1 * (span - elapsed) + v2 * elapsed;
+            let value = (numerator + span / 2) / span;
+            if heart_rate {
+                point.heart_rate_bpm = Some(value as u8);
+            } else {
+                point.power_w = Watt::new(value as u16).ok();
+            }
+        }
+    }
+}
+
 /// The ride graph: one point per distinct sample time carrying power and/or
-/// heart rate, decimated to at most [`GRAPH_MAX_POINTS`] points with the
-/// observed extremes kept.
+/// heart rate. Each channel is filled linearly across the other channel's
+/// points when its own neighbors are at most [`GRAPH_FILL_MAX_GAP_MS`] apart
+/// (a staggered 1 Hz pair becomes two continuous traces; a real silence stays
+/// a hole in that channel). The points are decimated to at most
+/// [`GRAPH_MAX_POINTS`] points with the observed extremes kept.
 fn graph_of(samples: &[Sample]) -> RideGraph {
     let mut by_time: BTreeMap<i64, GraphPoint> = BTreeMap::new();
     for sample in samples {
@@ -692,7 +742,10 @@ fn graph_of(samples: &[Sample]) -> RideGraph {
             point.heart_rate_bpm = sample.heart_rate_bpm;
         }
     }
-    let points = decimate(by_time.into_values().collect());
+    let mut points: Vec<GraphPoint> = by_time.into_values().collect();
+    fill_channel(&mut points, false);
+    fill_channel(&mut points, true);
+    let points = decimate(points);
     RideGraph {
         min_power_w: points.iter().filter_map(|point| point.power_w).min(),
         max_power_w: points.iter().filter_map(|point| point.power_w).max(),
@@ -1450,6 +1503,101 @@ mod tests {
         assert_eq!(summary.graph.max_power_w, Some(watts(160)));
         assert_eq!(summary.graph.min_heart_rate_bpm, Some(120));
         assert_eq!(summary.graph.max_heart_rate_bpm, Some(124));
+    }
+
+    #[test]
+    fn staggered_power_and_heart_rate_fill_each_channel_between_its_own_samples() {
+        let samples = vec![
+            sample(1, 0, Some(100), None, None),
+            sample(2, 1_000, None, None, Some(140)),
+            sample(3, 2_000, Some(200), None, None),
+            sample(4, 3_000, None, None, Some(150)),
+            sample(5, 4_000, Some(300), None, None),
+            sample(6, 5_000, None, None, Some(160)),
+            sample(7, 6_000, Some(400), None, None),
+            sample(8, 7_000, None, None, Some(170)),
+        ];
+        let summary = summarize_ride(
+            &record(header(200, 0), samples, vec![ended_by(7_000)]),
+            None,
+            true,
+        );
+        let points = &summary.graph.points;
+        assert_eq!(
+            points.iter().map(|point| point.t_ms).collect::<Vec<_>>(),
+            vec![0, 1_000, 2_000, 3_000, 4_000, 5_000, 6_000, 7_000]
+        );
+        assert_eq!(
+            points
+                .iter()
+                .map(|point| point.power_w.map(|watts| watts.value()))
+                .collect::<Vec<_>>(),
+            vec![
+                Some(100),
+                Some(150),
+                Some(200),
+                Some(250),
+                Some(300),
+                Some(350),
+                Some(400),
+                None
+            ],
+            "power is linear between its own samples and null only before/after them"
+        );
+        assert_eq!(
+            points
+                .iter()
+                .map(|point| point.heart_rate_bpm)
+                .collect::<Vec<_>>(),
+            vec![
+                None,
+                Some(140),
+                Some(145),
+                Some(150),
+                Some(155),
+                Some(160),
+                Some(165),
+                Some(170)
+            ],
+            "heart rate is linear between its own samples"
+        );
+        assert_eq!(summary.graph.min_heart_rate_bpm, Some(140));
+        assert_eq!(summary.graph.max_heart_rate_bpm, Some(170));
+        assert_eq!(summary.graph.min_power_w, Some(watts(100)));
+        assert_eq!(summary.graph.max_power_w, Some(watts(400)));
+    }
+
+    #[test]
+    fn a_heart_rate_gap_past_two_seconds_stays_null_at_the_power_points() {
+        let samples = vec![
+            sample(1, 0, Some(150), None, Some(120)),
+            sample(2, 1_000, Some(160), None, None),
+            sample(3, 2_000, Some(170), None, None),
+            sample(4, 3_000, Some(180), None, None),
+            sample(5, 4_000, Some(190), None, Some(130)),
+        ];
+        let summary = summarize_ride(
+            &record(header(200, 0), samples, vec![ended_by(4_000)]),
+            None,
+            true,
+        );
+        let heart_rate: Vec<Option<u8>> = summary
+            .graph
+            .points
+            .iter()
+            .map(|point| point.heart_rate_bpm)
+            .collect();
+        assert_eq!(heart_rate, vec![Some(120), None, None, None, Some(130)]);
+        assert_eq!(
+            summary
+                .graph
+                .points
+                .iter()
+                .filter_map(|point| point.power_w)
+                .count(),
+            5,
+            "power keeps its own five samples"
+        );
     }
 
     #[test]
