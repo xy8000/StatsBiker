@@ -967,18 +967,23 @@ impl RunningWorkout {
             },
             // The ERG-02 band of the same resolved target: the one rule the
             // D1 fault decision reads, so gauge and notice cannot disagree.
+            // It follows the momentary target of the block at this instant
+            // (issue #324 F2), so a ramp's middle third travels with its
+            // centre dot instead of standing at the ramp's start.
             tolerance_w: if free_ride {
                 None
             } else {
-                self.plan
-                    .as_ref()
-                    .and_then(|plan| plan.block(self.block_index))
-                    .and_then(|block| tolerance_w(block, &self.scale))
+                self.plan.as_ref().and_then(|plan| {
+                    let block = plan.block(self.block_index)?;
+                    let elapsed = block_elapsed_ms(block, self.block_started_at_ms, plan_now_ms);
+                    tolerance_w(block, &self.scale, elapsed)
+                })
             },
             // The overview is the plan's profile: against the base FTP, so a
-            // `% FTP` block keeps its height and zone while the scale steps.
+            // `% FTP` block keeps its height and zone while the scale steps;
+            // the watts resolve against the ride's own scale (issue #324).
             overview: match self.plan.as_ref() {
-                Some(plan) => overview(plan, self.scale.base(), self.scale.effective_ftp()),
+                Some(plan) => overview(plan, self.scale.base(), &self.scale),
                 None => Vec::new(),
             },
             graph: crate::live::live_graph(

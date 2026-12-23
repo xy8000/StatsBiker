@@ -27,7 +27,11 @@
       "durationS": 300,
       "zone": "z2",
       "heightPermille": 625,
-      "targetW": 125
+      "fromPermille": 500,
+      "toPermille": 750,
+      "targetW": 125,
+      "fromW": 100,
+      "toW": 150
     },
     {
       "label": "Work",
@@ -35,7 +39,11 @@
       "durationS": 60,
       "zone": "z4",
       "heightPermille": 1000,
-      "targetW": 200
+      "fromPermille": 1000,
+      "toPermille": 1000,
+      "targetW": 200,
+      "fromW": 200,
+      "toW": 200
     }
   ],
   "graph": {

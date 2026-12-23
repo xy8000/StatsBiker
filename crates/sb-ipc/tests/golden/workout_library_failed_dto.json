@@ -17,6 +17,8 @@
             "kind": "steady",
             "durationS": 600,
             "heightPermille": 700,
+            "fromPermille": 700,
+            "toPermille": 700,
             "zone": "z2",
             "cadenceRpm": 90
           }

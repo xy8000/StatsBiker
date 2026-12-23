@@ -200,7 +200,10 @@ pub struct WorkoutProfileDto {
 /// as per-mille of FTP — a `% FTP` target is its percentage × 10, an absolute
 /// target is converted by the core against the athlete's FTP, and a ramp is
 /// the mean of its two endpoints — so the profile renderer does no domain
-/// arithmetic (ADR-0006).
+/// arithmetic (ADR-0006). `from_permille` and `to_permille` carry the target's
+/// endpoints in the same unit (`from == to == height_permille` for a steady
+/// block, `550`/`700` for a 55 → 70 % ramp), so the renderer draws a ramp as a
+/// slope instead of a flat step at the mean (ADR-0008, issue #324).
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
@@ -209,8 +212,12 @@ pub struct ProfileBlockDto {
     pub label: String,
     pub kind: &'static str,
     pub duration_s: u32,
-    /// The block's target as per-mille of FTP (90 % FTP → 900).
+    /// The block's target as per-mille of FTP (90 % FTP → 900); a ramp's mean.
     pub height_permille: u32,
+    /// The target's start height as per-mille of FTP (steady: the height).
+    pub from_permille: u32,
+    /// The target's end height as per-mille of FTP (steady: the height).
+    pub to_permille: u32,
     /// The block's ANA-11 zone word (`z1` … `z7`, style guide §13), computed
     /// from `height_permille` by the domain zone model. The renderer colours
     /// the block from this word and never re-derives a zone from the height.
@@ -573,6 +580,11 @@ pub struct IntervalAvgDto {
 /// block is `z3`), `heightPermille` its target as per-mille of FTP and
 /// `targetW` the same target in watts against the ride's effective FTP; a
 /// free ride has no plan and an empty overview.
+///
+/// A ramp carries its endpoints next to the mean: `fromPermille`/`toPermille`
+/// are the declared heights and `fromW`/`toW` the resolved, half-up rounded
+/// endpoint watts the runtime writes at block start and block end. A steady
+/// block has `from == to == height`/`targetW` (ADR-0008, issue #324).
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
@@ -583,11 +595,19 @@ pub struct OverviewBlockDto {
     pub duration_s: u32,
     /// The block's zone word, `z1` … `z7` (ANA-11).
     pub zone: &'static str,
-    /// The block's target as per-mille of FTP (90 % FTP → 900).
+    /// The block's target as per-mille of FTP (90 % FTP → 900); a ramp's mean.
     pub height_permille: u32,
+    /// The target's start height as per-mille of the base FTP.
+    pub from_permille: u32,
+    /// The target's end height as per-mille of the base FTP.
+    pub to_permille: u32,
     /// The block's target in watts against the ride's effective FTP; a ramp's
     /// target is the mean of its resolved endpoint watts.
     pub target_w: u16,
+    /// The target's start in watts against the ride's effective FTP.
+    pub from_w: u16,
+    /// The target's end in watts against the ride's effective FTP.
+    pub to_w: u16,
 }
 
 /// One sample of the live graph (LIVE-02, LIVE-03, LIVE-10): ride-relative
@@ -770,11 +790,12 @@ pub struct LiveReadoutDto {
     pub workout_remaining_ms: i64,
     /// The current target's ANA-11 zone word, `z1` … `z7`; `null` on a free ride.
     pub target_zone: Option<&'static str>,
-    /// The ERG tolerance band half-width in watts of the current target:
-    /// `max(10 W, 5 % of target)`, whole watts, rounded half-up (ERG-02, §9.3;
-    /// LIVE-01). The D1 fault rule and the gauge's middle third read this one
-    /// figure, so the gauge never computes the tolerance itself; `null` on a
-    /// free ride or with no target.
+    /// The ERG tolerance band half-width in watts of the current target at
+    /// the ride clock — for a ramp the momentary target, the same watts
+    /// `SessionStateDto.targetW` carries: `max(10 W, 5 % of target)`, whole
+    /// watts, rounded half-up (ERG-02, §9.3; LIVE-01). The D1 fault rule and
+    /// the gauge's middle third read this one figure, so the gauge never
+    /// computes the tolerance itself; `null` on a free ride or with no target.
     pub tolerance_w: Option<u16>,
     pub overview: Vec<OverviewBlockDto>,
     /// The graph's bounded series (LIVE-02, LIVE-10): actual power and heart
@@ -847,7 +868,11 @@ pub fn live_readout_dto(live: &LiveReadout) -> LiveReadoutDto {
                 duration_s: block.duration_s,
                 zone: block.zone.word(),
                 height_permille: block.height_permille,
+                from_permille: block.from_permille,
+                to_permille: block.to_permille,
                 target_w: block.target_w.value(),
+                from_w: block.from_w.value(),
+                to_w: block.to_w.value(),
             })
             .collect(),
         graph: LiveGraphDto {
@@ -914,9 +939,12 @@ pub struct SessionStateDto {
     pub block_index: Option<usize>,
     pub block_count: usize,
     /// The current block's full target; while paused, the value resume writes.
-    /// On a free ride (WKT-26, operator decision 2026-12-20) this is the
-    /// manual ERG watt target while ERG is in force — and stays as the SIM
-    /// reference after a switch back — `null` in the initial SIM ride.
+    /// A ramp's target is the momentary value at the ride clock — the start
+    /// endpoint before its first tick (and on a selected but unstarted plan),
+    /// the end endpoint at the block end. On a free ride (WKT-26, operator
+    /// decision 2026-12-20) this is the manual ERG watt target while ERG is
+    /// in force — and stays as the SIM reference after a switch back — `null`
+    /// in the initial SIM ride.
     pub target_w: Option<u16>,
     /// The value last written to the trainer (20 % of the target while paused).
     pub written_target_w: Option<u16>,
@@ -2101,12 +2129,15 @@ pub fn profile_dto(plan: &Plan, template: &WorkoutTemplate, ftp: Watt) -> Workou
         .iter()
         .map(|block| {
             let height_permille = block.target.permille_of(ftp);
+            let (from_permille, to_permille) = block.target.permille_range_of(ftp);
             ProfileBlockDto {
                 index: block.index,
                 label: block.label.clone(),
                 kind: block.kind.as_str(),
                 duration_s: block.duration_s,
                 height_permille,
+                from_permille,
+                to_permille,
                 zone: zone_of_permille(height_permille).word(),
                 cadence_rpm: block.cadence_rpm,
             }

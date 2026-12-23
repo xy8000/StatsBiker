@@ -48,6 +48,7 @@ import sessionStateDenseFixture from "../../tests/fixtures/session-state-dense.j
 import sessionStateFreeFixture from "../../tests/fixtures/session-state-free.json";
 import sessionStateNoticeFixture from "../../tests/fixtures/session-state-notice.json";
 import sessionStatePausedFixture from "../../tests/fixtures/session-state-paused.json";
+import sessionStateRampFixture from "../../tests/fixtures/session-state-ramp.json";
 import sessionStateResumingFixture from "../../tests/fixtures/session-state-resuming.json";
 import sessionStateStandingFixture from "../../tests/fixtures/session-state-standing.json";
 import sessionStateTonesFixture from "../../tests/fixtures/session-state-tones.json";
@@ -90,6 +91,7 @@ export const FIXTURE_SETS = [
   "tones",
   "free",
   "dense",
+  "ramp",
   "no-device",
   "pair-empty",
   "pair-failed",
@@ -309,6 +311,13 @@ const FIXTURES: Record<FixtureSetName, Readonly<Record<string, unknown>>> = {
   // laptop overview strip's label fitting and the disabled Next at the last
   // block are measured on this set (ui/e2e/live-fixes.spec.ts).
   dense: fixtureSet(sessionStateDenseFixture),
+  // The warm-up ramp state (ISSUE-324): the Over-Under 3 × 12 warm-up, a
+  // 55 → 70 % ramp over 10:00 at FTP 225 W (124 → 158 W, mean 141 W), 6:00
+  // into the block (momentary target 144 W, z2). The plan's first fill rises
+  // from 124 W to 158 W, the current-block line names the endpoints
+  // `124 → 158 W · 55–70 % FTP`, and the TARGET labels carry the range — the
+  // `?route=workout&fixture=ramp` dev harness and the ISSUE-324 e2e spec.
+  ramp: fixtureSet(sessionStateRampFixture),
   // The no-device set (operator report 2026-12-20, DEV-05): a planned workout
   // with no trainer connected. ERG → SIM writes nothing and is allowed
   // (release_to_sim_without_control), while SIM → ERG is refused with the

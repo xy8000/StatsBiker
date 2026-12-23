@@ -13,7 +13,8 @@
 //! hides the others (LIVE-06, LIVE-10).
 
 use sb_domain::{
-    Block, DeviceId, FtpScale, Plan, Sample, Watt, Zone, erg_tolerance, zone_of_permille,
+    Block, DeviceId, FtpScale, Plan, Sample, Watt, Zone, erg_tolerance, momentary_target,
+    zone_of_permille,
 };
 
 use crate::notices::NoticeView;
@@ -80,6 +81,14 @@ pub struct IntervalAvg {
 /// the block's ANA-11 zone and `height_permille` its target as per-mille of
 /// FTP — the same height the pre-ride profile draws, so the strip and the
 /// profile cannot disagree.
+///
+/// A ramp keeps both endpoints next to its mean: `from_permille`/`to_permille`
+/// are the declared heights and `from_w`/`to_w` the resolved, half-up rounded
+/// endpoint watts the runtime writes at block start and block end
+/// (`momentary_target`), so the profile, the graph's plan fill and the ride
+/// screen can draw the slope. A steady block carries the same value on both
+/// sides (`from == to == height`/`target_w`); `height_permille` and
+/// `target_w` remain the mean for zone, strip and progress bar (ADR-0008).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OverviewBlock {
     pub label: String,
@@ -88,11 +97,20 @@ pub struct OverviewBlock {
     pub duration_s: u32,
     /// The block's zone from its profile height (ANA-11).
     pub zone: Zone,
-    /// The block's target as per-mille of FTP (90 % FTP → 900).
+    /// The block's target as per-mille of FTP (90 % FTP → 900); a ramp's mean.
     pub height_permille: u32,
+    /// The target's start height as per-mille of the base FTP.
+    pub from_permille: u32,
+    /// The target's end height as per-mille of the base FTP.
+    pub to_permille: u32,
     /// The block's target in watts against the ride's effective FTP; a ramp's
     /// target is the mean of its resolved endpoint watts.
     pub target_w: Watt,
+    /// The target's start in watts against the ride's effective FTP — a
+    /// steady block's wattage, a ramp's first endpoint.
+    pub from_w: Watt,
+    /// The target's end in watts against the ride's effective FTP.
+    pub to_w: Watt,
 }
 
 /// One point of the live graph series (LIVE-02, LIVE-10): the ride's
@@ -317,15 +335,16 @@ pub fn target_zone_watts(watts: Watt, scale: &FtpScale) -> Option<Zone> {
     Some(zone_of_permille(permille))
 }
 
-/// The ERG tolerance band half-width of the block's current target:
-/// [`erg_tolerance`] of the target resolved at the ride's scale (ERG-02,
-/// §9.3, LIVE-01). The target is the same watts `SessionSnapshot::target_w`
-/// carries — for a ramp its start, as [`target_zone`] reads it — so the
-/// gauge's middle third and the D1 fault rule read one figure. `None` when
-/// there is no resolvable target.
-pub fn tolerance_w(block: &Block, scale: &FtpScale) -> Option<Watt> {
-    let resolved = scale.resolve_spec(&block.target).ok()?;
-    Some(erg_tolerance(resolved.start()))
+/// The ERG tolerance band half-width of the block's target at `elapsed_ms`
+/// into the block: [`erg_tolerance`] of the block's momentary target at the
+/// ride's scale (ERG-02, §9.3, LIVE-01). The target is the same watts
+/// `SessionSnapshot::target_w` and the gauge's centre dot carry — for a ramp
+/// its momentary value, so the gauge's middle third travels with the target
+/// instead of standing at the ramp's start. `None` when there is no
+/// resolvable target.
+pub fn tolerance_w(block: &Block, scale: &FtpScale, elapsed_ms: i64) -> Option<Watt> {
+    let target = momentary_target(block, scale, elapsed_ms).ok()?;
+    Some(erg_tolerance(target))
 }
 
 /// The ANA-11 zone of the block's target at the ride's scale — the block's
@@ -340,23 +359,32 @@ pub fn target_zone(block: &Block, scale: &FtpScale) -> Option<Zone> {
 /// them (LIVE-04, LIVE-11), against the base FTP — the same heights and zones
 /// the pre-ride profile drew, so a `% FTP` block keeps its zone and height
 /// while the scale steps (only the watts it resolves to move).
-pub fn overview(plan: &Plan, base_ftp: Watt, effective_ftp: Watt) -> Vec<OverviewBlock> {
-    let scale = FtpScale::starting_at(effective_ftp, 0);
+///
+/// The watts come from the ride's own [`FtpScale`] — the same `resolve_spec`
+/// the runtime's `momentary_target` uses — so a block's endpoint and mean
+/// watts never drift from the target the trainer receives by the whole-watt
+/// rounding of `effective_ftp` (issue #324, F1).
+pub fn overview(plan: &Plan, base_ftp: Watt, scale: &FtpScale) -> Vec<OverviewBlock> {
     plan.blocks
         .iter()
         .map(|block| {
             let height_permille = block.target.permille_of(base_ftp);
-            let target_w = scale
-                .resolve_spec(&block.target)
-                .map(|resolved| resolved.average())
-                .unwrap_or_else(|_| Watt::saturating(0));
+            let (from_permille, to_permille) = block.target.permille_range_of(base_ftp);
+            let resolved = scale.resolve_spec(&block.target).ok();
+            let from_w = resolved.map_or_else(|| Watt::saturating(0), |r| r.start());
+            let to_w = resolved.map_or_else(|| Watt::saturating(0), |r| r.to);
+            let target_w = resolved.map_or_else(|| Watt::saturating(0), |r| r.average());
             OverviewBlock {
                 label: block.label.clone(),
                 kind: block.kind.as_str(),
                 duration_s: block.duration_s,
                 zone: zone_of_permille(height_permille),
                 height_permille,
+                from_permille,
+                to_permille,
                 target_w,
+                from_w,
+                to_w,
             }
         })
         .collect()
@@ -656,25 +684,36 @@ mod tests {
         ]);
         let scale = FtpScale::starting_at(watts(200), 0);
         // 50 % of 200 W = 100 W -> the 10 W floor; 125 % = 250 W -> 12.5 W
-        // half-up 13 W; 200 % = 400 W -> 20 W.
-        assert_eq!(tolerance_w(plan.block(0).unwrap(), &scale), Some(watts(10)));
-        assert_eq!(tolerance_w(plan.block(1).unwrap(), &scale), Some(watts(13)));
-        assert_eq!(tolerance_w(plan.block(2).unwrap(), &scale), Some(watts(20)));
+        // half-up 13 W; 200 % = 400 W -> 20 W. A steady block is the same
+        // target at every instant of the block.
+        let at = 30_000;
+        assert_eq!(
+            tolerance_w(plan.block(0).unwrap(), &scale, at),
+            Some(watts(10))
+        );
+        assert_eq!(
+            tolerance_w(plan.block(1).unwrap(), &scale, at),
+            Some(watts(13))
+        );
+        assert_eq!(
+            tolerance_w(plan.block(2).unwrap(), &scale, at),
+            Some(watts(20))
+        );
 
         // The band follows the resolved target, so a scale step moves it: at
         // 105 % the 200 W base becomes 210 W and the band 10.5 W -> 11 W.
         let scaled = FtpScale::starting_at(watts(200), 5);
         assert_eq!(
-            tolerance_w(plan.block(0).unwrap(), &scaled),
+            tolerance_w(plan.block(0).unwrap(), &scaled, at),
             Some(watts(10))
         );
         assert_eq!(
-            tolerance_w(plan.block(1).unwrap(), &scaled),
+            tolerance_w(plan.block(1).unwrap(), &scaled, at),
             Some(watts(13)),
             "125 % of 210 W is 262.5 -> 263 W -> 13.15 W -> 13 W"
         );
         assert_eq!(
-            tolerance_w(plan.block(2).unwrap(), &scaled),
+            tolerance_w(plan.block(2).unwrap(), &scaled, at),
             Some(watts(21)),
             "200 % of 210 W is 420 W -> 21 W"
         );
@@ -689,9 +728,43 @@ mod tests {
             cadence_rpm: None,
         };
         assert_eq!(
-            tolerance_w(&absolute, &scale),
+            tolerance_w(&absolute, &scale, at),
             Some(watts(11)),
             "210 W -> 10.5 W half-up 11 W"
+        );
+    }
+
+    #[test]
+    fn a_ramps_tolerance_follows_its_momentary_target_never_its_start() {
+        // Issue #324 F2: at FTP 350 a 55 → 70 % ramp is 193 → 245 W. The
+        // start's band is 10 W (5 % = 9.65 W, the floor wins) and the end's is
+        // 12 W (12.25 W → 12 W); the band must move with the gauge's target.
+        let ramp = Block {
+            index: 0,
+            label: "Warm-up".into(),
+            kind: SegmentKind::Warmup,
+            duration_s: 600,
+            target: TargetSpec::Ramp {
+                from: Target::PercentFtp(55),
+                to: Target::PercentFtp(70),
+            },
+            cadence_rpm: None,
+        };
+        let scale = FtpScale::starting_at(watts(350), 0);
+        assert_eq!(
+            tolerance_w(&ramp, &scale, 0),
+            Some(watts(10)),
+            "193 W at the block start -> 10 W floor"
+        );
+        assert_eq!(
+            tolerance_w(&ramp, &scale, 300_000),
+            Some(watts(11)),
+            "219 W at mid-block -> 11 W"
+        );
+        assert_eq!(
+            tolerance_w(&ramp, &scale, 600_000),
+            Some(watts(12)),
+            "245 W at the block end -> 12 W, not the 10 W of the start"
         );
     }
 
@@ -750,7 +823,8 @@ mod tests {
             (SegmentKind::Warmup, "Warm-up", 300, 50),
             (SegmentKind::Work, "Sweet Spot", 1_200, 90),
         ]);
-        let blocks = overview(&plan, watts(200), watts(200));
+        let scale = FtpScale::starting_at(watts(200), 0);
+        let blocks = overview(&plan, watts(200), &scale);
         assert_eq!(blocks.len(), 2);
         assert_eq!(
             blocks[0],
@@ -760,12 +834,157 @@ mod tests {
                 duration_s: 300,
                 zone: Zone::Z1,
                 height_permille: 500,
+                from_permille: 500,
+                to_permille: 500,
                 target_w: watts(100),
+                from_w: watts(100),
+                to_w: watts(100),
             }
         );
         assert_eq!(blocks[1].target_w, watts(180));
+        assert_eq!(blocks[1].from_w, watts(180));
+        assert_eq!(blocks[1].to_w, watts(180));
+        assert_eq!(blocks[1].from_permille, 900);
+        assert_eq!(blocks[1].to_permille, 900);
         assert_eq!(blocks[1].kind, "work");
         assert_eq!(blocks[1].zone, Zone::Z3);
         assert_eq!(blocks[1].height_permille, 900);
+    }
+
+    #[test]
+    fn the_overview_keeps_a_ramps_endpoints_next_to_its_mean() {
+        // Issue #324: the Over-Under warm-up is a 55 → 70 % ramp over 600 s.
+        // At FTP 225 that is 124 → 158 W; the mean 141 W stays `target_w` and
+        // the mean height 625 ‰ stays the zone/strip height.
+        let template = WorkoutTemplate::new(
+            WorkoutId::new("test-ramp-overview").unwrap(),
+            "Ramp overview",
+            "A ramp block for the overview endpoints.",
+            false,
+            None,
+            vec![
+                TemplatePart::Segment(Segment {
+                    kind: SegmentKind::Warmup,
+                    label: "Warm-up".to_owned(),
+                    duration_s: 600,
+                    target: TargetSpec::Ramp {
+                        from: Target::PercentFtp(55),
+                        to: Target::PercentFtp(70),
+                    },
+                    cadence_rpm: None,
+                }),
+                TemplatePart::Segment(Segment {
+                    kind: SegmentKind::Work,
+                    label: "Over".to_owned(),
+                    duration_s: 60,
+                    target: TargetSpec::Power(Target::PercentFtp(105)),
+                    cadence_rpm: None,
+                }),
+            ],
+        )
+        .unwrap();
+        let plan = template.default_plan().unwrap();
+        let scale = FtpScale::starting_at(watts(225), 0);
+        let blocks = overview(&plan, watts(225), &scale);
+        assert_eq!(blocks[0].height_permille, 625, "the mean stays the height");
+        assert_eq!(blocks[0].from_permille, 550);
+        assert_eq!(blocks[0].to_permille, 700);
+        assert_eq!(blocks[0].from_w, watts(124));
+        assert_eq!(blocks[0].to_w, watts(158));
+        assert_eq!(blocks[0].target_w, watts(141), "the mean stays target_w");
+        assert_eq!(blocks[0].zone, Zone::Z2);
+
+        // A steady block carries its wattage on both endpoints.
+        assert_eq!(blocks[1].from_w, watts(236), "105 % of 225 W is 236.25");
+        assert_eq!(blocks[1].to_w, watts(236));
+        assert_eq!(blocks[1].target_w, watts(236));
+        assert_eq!(blocks[1].from_permille, 1_050);
+        assert_eq!(blocks[1].to_permille, 1_050);
+    }
+
+    #[test]
+    fn the_overview_watts_resolve_against_the_ride_scale_like_the_runtime() {
+        // Issue #324 F1: at FTP 225 with a +10 % ride scale the effective FTP
+        // is 247.5 W (displayed 248 W). The runtime resolves 70 % to 173 W
+        // (`FtpScale::resolve`), so the overview must say 173 W too — the old
+        // overview resolved against the rounded 248 W and said 174 W.
+        let template = WorkoutTemplate::new(
+            WorkoutId::new("test-ramp-scale").unwrap(),
+            "Ramp scale",
+            "A ramp and a steady block under a ride scale.",
+            false,
+            None,
+            vec![
+                TemplatePart::Segment(Segment {
+                    kind: SegmentKind::Warmup,
+                    label: "Warm-up".to_owned(),
+                    duration_s: 600,
+                    target: TargetSpec::Ramp {
+                        from: Target::PercentFtp(55),
+                        to: Target::PercentFtp(70),
+                    },
+                    cadence_rpm: None,
+                }),
+                TemplatePart::Segment(Segment {
+                    kind: SegmentKind::Work,
+                    label: "Seventy".to_owned(),
+                    duration_s: 60,
+                    target: TargetSpec::Power(Target::PercentFtp(70)),
+                    cadence_rpm: None,
+                }),
+            ],
+        )
+        .unwrap();
+        let plan = template.default_plan().unwrap();
+        let scale = FtpScale::starting_at(watts(225), 10);
+        assert_eq!(scale.effective_ftp(), watts(248), "247.5 W displays 248 W");
+        let blocks = overview(&plan, watts(225), &scale);
+        // 55 % of 247.5 W is 136.125 -> 136 W; 70 % is 173.25 -> 173 W.
+        assert_eq!(blocks[0].from_w, watts(136));
+        assert_eq!(blocks[0].to_w, watts(173));
+        assert_eq!(blocks[0].target_w, watts(155), "(136 + 173) / 2 half-up");
+        assert_eq!(blocks[1].target_w, watts(173), "70 % is 173 W, not 174 W");
+        assert_eq!(blocks[1].from_w, watts(173));
+        assert_eq!(blocks[1].to_w, watts(173));
+        // The heights stay against the base FTP: a % FTP block does not move.
+        assert_eq!(blocks[0].from_permille, 550);
+        assert_eq!(blocks[0].to_permille, 700);
+        assert_eq!(blocks[1].height_permille, 700);
+
+        // A +5 % scale at 65 %: 225 × 1.05 = 236.25 W; 65 % = 153.5625 → 154 W
+        // (against the rounded 236 W it would be 153.4 → 153 W).
+        let scaled = FtpScale::starting_at(watts(225), 5);
+        let plan = plan_of(&[(SegmentKind::Work, "Sixty-five", 60, 65)]);
+        let blocks = overview(&plan, watts(225), &scaled);
+        assert_eq!(blocks[0].target_w, watts(154));
+    }
+
+    #[test]
+    fn the_overview_stands_an_unresolvable_block_at_zero_watts() {
+        // A target beyond the domain's % FTP range cannot resolve against
+        // any scale (templates validate it away, so this is defensive): the
+        // read stands the block at 0 W rather than failing. Its heights are
+        // still the declared percentage × 10.
+        let plan = Plan {
+            workout_id: WorkoutId::new("test-unresolvable").unwrap(),
+            name: "Unresolvable".into(),
+            repeat_count: None,
+            blocks: vec![Block {
+                index: 0,
+                label: "Too hard".into(),
+                kind: SegmentKind::Work,
+                duration_s: 60,
+                target: TargetSpec::Power(Target::PercentFtp(300)),
+                cadence_rpm: None,
+            }],
+            total_duration_s: 60,
+        };
+        let blocks = overview(&plan, watts(200), &FtpScale::starting_at(watts(200), 0));
+        assert_eq!(blocks[0].from_w, watts(0));
+        assert_eq!(blocks[0].to_w, watts(0));
+        assert_eq!(blocks[0].target_w, watts(0));
+        assert_eq!(blocks[0].height_permille, 3_000);
+        assert_eq!(blocks[0].from_permille, 3_000);
+        assert_eq!(blocks[0].to_permille, 3_000);
     }
 }

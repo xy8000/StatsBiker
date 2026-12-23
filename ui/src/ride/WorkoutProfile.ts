@@ -9,7 +9,11 @@
 // or referenced):
 //   - width is proportional to each block's `durationS`, height to its
 //     `heightPermille` (the core already converted absolute targets to
-//     per-mille of FTP, RC-01 — the renderer does no domain arithmetic);
+//     per-mille of FTP, RC-01 — the renderer does no domain arithmetic); a
+//     ramp (`fromPermille !== toPermille`, ISSUE-324) is a slanted polygon
+//     whose left edge sits on `fromPermille` and whose right edge sits on
+//     `toPermille`, while a steady block stays the stepped `<rect>` at its
+//     height. Its `<title>` names the endpoints (`Warm-up · 55–70 %`);
 //   - blocks are stepped bars in the zone colour of their DTO `zone` word
 //     (`z1` … `z7`, ANA-11): `--zone-z1` … `--zone-z7`, fill at 40 % opacity.
 //     The bar carries NO stroke (operator report 2026-12-19: "Rand gleiche
@@ -58,7 +62,7 @@
 import "./WorkoutProfile.css";
 import { t } from "../copy/strings";
 import type { ProfileBlockDto, ProfileRepeatDto, WorkoutProfileDto } from "../ipc";
-import { formatDuration, formatWatts } from "../lib/format";
+import { formatDuration, formatRampPercent, formatWatts } from "../lib/format";
 import { SbElement } from "../lib/element";
 
 export type ProfileMode = "thumbnail" | "full";
@@ -214,8 +218,18 @@ interface BlockGeometry {
   readonly x: number;
   readonly right: number;
   readonly width: number;
+  /** The bar's start (left) top edge; a steady block is flat. */
   readonly top: number;
+  /** The bar's start (left) height; a steady block's whole height. */
   readonly height: number;
+  /** The bar's end (right) top edge; equal to `top` on a steady block. */
+  readonly toTop: number;
+  /** True when the target is a ramp: `fromPermille !== toPermille`. */
+  readonly ramp: boolean;
+  /** The target's start height in per-mille (the `<title>` endpoint). */
+  readonly fromPermille: number;
+  /** The target's end height in per-mille (the `<title>` endpoint). */
+  readonly toPermille: number;
 }
 
 interface PlotGeometry {
@@ -257,31 +271,48 @@ function layout(profile: WorkoutProfileDto, metrics: Metrics): PlotGeometry {
 
   let maxPermille = 0;
   for (const block of source) {
-    const value = Number(block.heightPermille);
-    if (Number.isFinite(value) && value > maxPermille) maxPermille = value;
+    // A ramp's end heights are drawn too: the ceiling must hold them, not
+    // only the mean `heightPermille` (a ramp up to 125 % exceeds 1000).
+    for (const raw of [block.heightPermille, block.fromPermille, block.toPermille]) {
+      const value = Number(raw);
+      if (Number.isFinite(value) && value > maxPermille) maxPermille = value;
+    }
   }
   // 100 % FTP is the reference ceiling; a target above it raises the ceiling
   // to the next 25 %-step so every tick is a whole 25 % multiple.
   const reference = Math.max(Y_TICK_MIN_PERMILLE, maxPermille);
   const yMaxPermille = Math.ceil(reference / Y_TICK_STEP_PERMILLE) * Y_TICK_STEP_PERMILLE;
 
+  const clampPermille = (value: number): number => Math.max(0, Math.min(value, yMaxPermille));
   const blocks: BlockGeometry[] = [];
   let offset = 0;
   source.forEach((block, position) => {
     const duration = durations[position] ?? 0;
     const x = totalS > 0 ? metrics.plotLeft + (plotWidth * offset) / totalS : metrics.plotLeft;
     const width = totalS > 0 ? (plotWidth * duration) / totalS : 0;
-    const raw = Number(block.heightPermille);
-    const clamped = Number.isFinite(raw) ? Math.max(0, Math.min(raw, yMaxPermille)) : 0;
-    const height = plotHeight * (clamped / yMaxPermille);
+    const heightRaw = Number(block.heightPermille);
+    const heightValue = Number.isFinite(heightRaw) ? heightRaw : 0;
+    const fromRaw = Number(block.fromPermille);
+    const toRaw = Number(block.toPermille);
+    // A ramp is drawn from `fromPermille` to `toPermille`; a steady block (or
+    // a DTO without endpoints) keeps the flat height `heightPermille`.
+    const ramp = Number.isFinite(fromRaw) && Number.isFinite(toRaw) && fromRaw !== toRaw;
+    const fromValue = ramp ? fromRaw : heightValue;
+    const toValue = ramp ? toRaw : heightValue;
+    const fromHeight = plotHeight * (clampPermille(fromValue) / yMaxPermille);
+    const toHeight = plotHeight * (clampPermille(toValue) / yMaxPermille);
     blocks.push({
       block,
       zone: String(block.zone ?? ""),
       x,
       right: x + width,
       width,
-      top: metrics.plotBottom - height,
-      height
+      top: metrics.plotBottom - fromHeight,
+      height: fromHeight,
+      toTop: metrics.plotBottom - toHeight,
+      ramp,
+      fromPermille: fromValue,
+      toPermille: toValue
     });
     offset += duration;
   });
@@ -289,19 +320,29 @@ function layout(profile: WorkoutProfileDto, metrics: Metrics): PlotGeometry {
   return { blocks, yMaxPermille, plotWidth, plotHeight };
 }
 
-function segmentMarkup(geometry: BlockGeometry): string {
+function segmentMarkup(geometry: BlockGeometry, metrics: Metrics): string {
   const fill = zoneFill(geometry.zone);
-  const label = escapeXml(geometry.block.label ?? "");
+  const label = geometry.block.label ?? "";
   const kind = escapeXml(geometry.block.kind ?? "");
   const zone = escapeXml(geometry.zone);
+  // A ramp names its endpoints in the accessible title: `Warm-up · 55–70 %`.
+  const title = geometry.ramp
+    ? `${label} · ${formatRampPercent(geometry.fromPermille, geometry.toPermille)}`
+    : label;
+  const shape = geometry.ramp
+    ? `<polygon class="sb-workout-profile__block" data-index="${geometry.block.index}"` +
+      ` points="${n(geometry.x)},${n(metrics.plotBottom)} ${n(geometry.x)},${n(geometry.top)}` +
+      ` ${n(geometry.right)},${n(geometry.toTop)} ${n(geometry.right)},${n(metrics.plotBottom)}"` +
+      ` fill="${fill}" fill-opacity="0.4" stroke="none"/>`
+    : `<rect class="sb-workout-profile__block" data-index="${geometry.block.index}"` +
+      ` x="${n(geometry.x)}" y="${n(geometry.top)}" width="${n(geometry.width)}"` +
+      ` height="${n(geometry.height)}" fill="${fill}"` +
+      ` fill-opacity="0.4" stroke="none"/>`;
   return (
     `<g class="sb-workout-profile__segment" data-index="${geometry.block.index}"` +
-    ` data-kind="${kind}" data-zone="${zone}">` +
-    `<title>${label}</title>` +
-    `<rect class="sb-workout-profile__block" data-index="${geometry.block.index}"` +
-    ` x="${n(geometry.x)}" y="${n(geometry.top)}" width="${n(geometry.width)}"` +
-    ` height="${n(geometry.height)}" fill="${fill}"` +
-    ` fill-opacity="0.4" stroke="none"/>` +
+    ` data-kind="${kind}" data-zone="${zone}"${geometry.ramp ? ` data-ramp="true"` : ""}>` +
+    `<title>${escapeXml(title)}</title>` +
+    shape +
     `</g>`
   );
 }
@@ -631,7 +672,7 @@ export function render(
     parts.push(boundaryMarkup(plot, metrics));
   }
   for (const geometry of plot.blocks) {
-    parts.push(segmentMarkup(geometry));
+    parts.push(segmentMarkup(geometry, metrics));
   }
   const cadence = cadenceMarkup(plot, metrics);
   if (cadence !== "") parts.push(cadence);

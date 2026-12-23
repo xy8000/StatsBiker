@@ -129,11 +129,22 @@ describe("plan segments and runs", () => {
     const dto = fixtureDto();
     if (dto.live !== null) {
       dto.live.overview = [
-        { label: "Work", kind: "work", durationS: 60, zone: "z3", heightPermille: 900, targetW: 250 }
+        {
+          label: "Work",
+          kind: "work",
+          durationS: 60,
+          zone: "z3",
+          heightPermille: 900,
+          fromPermille: 900,
+          toPermille: 900,
+          targetW: 250,
+          fromW: 250,
+          toW: 250
+        }
       ];
     }
     expect(planSegments(dto.live?.overview ?? [])).toEqual([
-      { tStartMs: 0, tEndMs: 60_000, targetW: 250, zone: "z3" }
+      { tStartMs: 0, tEndMs: 60_000, targetW: 250, fromW: 250, toW: 250, zone: "z3" }
     ]);
     // No FTP is involved at all: the function takes the overview only.
     expect(planSegments.length).toBe(1);
@@ -148,8 +159,8 @@ describe("plan segments and runs", () => {
       { zone: "z2", durationS: 15, targetW: 0 }
     ]);
     expect(plan).toEqual([
-      { tStartMs: 0, tEndMs: 30_000, targetW: 203, zone: "z3" },
-      { tStartMs: 30_000, tEndMs: 45_000, targetW: 0, zone: "z2" }
+      { tStartMs: 0, tEndMs: 30_000, targetW: 203, fromW: 203, toW: 203, zone: "z3" },
+      { tStartMs: 30_000, tEndMs: 45_000, targetW: 0, fromW: 0, toW: 0, zone: "z2" }
     ]);
   });
 
@@ -1145,8 +1156,8 @@ describe("helper guards and element props", () => {
       { zone: "Z3", durationS: 90, targetW: 200 }
     ]);
     expect(segments).toEqual([
-      { tStartMs: 0, tEndMs: 60_000, targetW: 150, zone: "" },
-      { tStartMs: 60_000, tEndMs: 150_000, targetW: 200, zone: "z3" }
+      { tStartMs: 0, tEndMs: 60_000, targetW: 150, fromW: 150, toW: 150, zone: "" },
+      { tStartMs: 60_000, tEndMs: 150_000, targetW: 200, fromW: 200, toW: 200, zone: "z3" }
     ]);
     // A zero-length segment never becomes a run of its own.
     expect(planRuns([{ tStartMs: 0, tEndMs: 0, targetW: 150, zone: "z1" }])).toEqual([]);
@@ -1460,5 +1471,92 @@ describe("<sb-ride-graph> playhead markers (ISSUE-275)", () => {
     expect(
       graph.querySelector<HTMLElement>('.sb-ride-graph__marker[data-marker="power"]')
     ).toBe(power);
+  });
+});
+
+describe("plan fill on a ramp (ISSUE-324)", () => {
+  // The Over-Under warm-up at FTP 225 W: a 55 → 70 % ramp over 600 s
+  // (124 → 158 W, mean 141 W) followed by a steady 105 % block (236 W).
+  const rampPlan = planSegments([
+    { zone: "z2", durationS: 600, targetW: 141, fromW: 124, toW: 158 },
+    { zone: "z3", durationS: 60, targetW: 236, fromW: 236, toW: 236 }
+  ]);
+
+  it("keeps the ramp's DTO endpoints in its plan segment", () => {
+    expect(rampPlan).toEqual([
+      { tStartMs: 0, tEndMs: 600_000, targetW: 141, fromW: 124, toW: 158, zone: "z2" },
+      { tStartMs: 600_000, tEndMs: 660_000, targetW: 236, fromW: 236, toW: 236, zone: "z3" }
+    ]);
+  });
+
+  it("draws the plan fill's top edge rising from fromW to toW inside the ramp", () => {
+    const scene = liveGraphScene(
+      input({
+        plan: rampPlan,
+        samples: samples([0, 60, 120, 180, 240, 300, 360, 420, 480, 540, 600, 660]),
+        elapsedMs: 660_000,
+        totalMs: 660_000
+      }),
+      RIDE_GRAPH_FALLBACK_WIDTH
+    );
+    const xs = scene.data[0] as number[];
+    const run0 = scene.data[1] as Array<number | null>;
+    const run1 = scene.data[2] as Array<number | null>;
+
+    // The ramp's edge: 124 W at the block start, 141 W at the midpoint
+    // (124 + (158 − 124) × 0.5) and 158 W at the block end — a slope, not a
+    // flat step at the mean.
+    expect(run0[xs.indexOf(0)]).toBe(124);
+    expect(run0[xs.indexOf(300)]).toBe(141);
+    expect(run0[xs.indexOf(600)]).toBe(158);
+    // A fifth in: 124 + 34 × 0.2 = 130.8 W.
+    expect(run0[xs.indexOf(120)]).toBeCloseTo(130.8, 6);
+    // The next, steady block takes over 1 ms after the boundary at a step.
+    expect(run0[xs.indexOf(600.001)]).toBeNull();
+    expect(run1[xs.indexOf(600)]).toBe(236);
+    expect(run1[xs.indexOf(600.001)]).toBe(236);
+    expect(run1[xs.indexOf(660)]).toBe(236);
+    expect(run0[xs.indexOf(900)] ?? null).toBeNull();
+  });
+
+  it("spreads the ramp between the block boundaries even without a 1 Hz sample", () => {
+    // No samples inside the ramp at all: the block boundaries must still
+    // carry the endpoint values the runtime writes.
+    const scene = liveGraphScene(
+      input({
+        plan: rampPlan,
+        samples: samples([0, 660]),
+        elapsedMs: 660_000,
+        totalMs: 660_000
+      }),
+      RIDE_GRAPH_FALLBACK_WIDTH
+    );
+    const xs = scene.data[0] as number[];
+    const run0 = scene.data[1] as Array<number | null>;
+    const run1 = scene.data[2] as Array<number | null>;
+    expect(run0[xs.indexOf(0)]).toBe(124);
+    expect(run0[xs.indexOf(600)]).toBe(158);
+    expect(run0[xs.indexOf(600.001)]).toBeNull();
+    expect(run1[xs.indexOf(600)]).toBe(236);
+    expect(run1[xs.indexOf(600.001)]).toBe(236);
+  });
+
+  it("moves the fill edge when only a ramp's endpoint wattage changes", () => {
+    const wider = planSegments([
+      { zone: "z2", durationS: 600, targetW: 141, fromW: 120, toW: 160 },
+      { zone: "z3", durationS: 60, targetW: 236, fromW: 236, toW: 236 }
+    ]);
+    const a = liveGraphScene(
+      input({ plan: rampPlan, samples: samples([0, 300]), elapsedMs: 600_000, totalMs: 660_000 }),
+      RIDE_GRAPH_FALLBACK_WIDTH
+    );
+    const b = liveGraphScene(
+      input({ plan: wider, samples: samples([0, 300]), elapsedMs: 600_000, totalMs: 660_000 }),
+      RIDE_GRAPH_FALLBACK_WIDTH
+    );
+    const indexA = (a.data[0] as number[]).indexOf(300);
+    const indexB = (b.data[0] as number[]).indexOf(300);
+    expect((a.data[1] as Array<number | null>)[indexA]).toBe(141);
+    expect((b.data[1] as Array<number | null>)[indexB]).toBe(140);
   });
 });

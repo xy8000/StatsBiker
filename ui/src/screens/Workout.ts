@@ -148,9 +148,11 @@
 // decimated/windowed to the plan span by the core, cadence never included —
 // LIVE-10) straight to `<sb-ride-graph>` and keeps no 1 Hz buffer of its own,
 // so a missed poll or a reload leaves no hole the DTO does not already carry.
-// The plan segments carry `overview[].targetW` (a ramp's endpoint mean the
-// core computed) and the current-block line reads the same field — the screen
-// projects no domain figure (ADR-0006).
+// The plan segments carry `overview[].targetW` (a block's mean) and its
+// resolved endpoints `fromW`/`toW`; the current-block line names a ramp's
+// endpoints (`124 → 158 W · 55–70 % FTP`) and a steady block's single figure
+// (`203 W · 90 % FTP`), and the TARGET labels carry the range — the screen
+// projects no domain figure (ADR-0006, ISSUE-324).
 //
 // Recorded conflicts / gaps (PR body):
 //   - Card UI-13 puts the `SegmentedControl` "in the bottom control zone
@@ -201,7 +203,7 @@ import { StatTarget } from "../components/StatTarget";
 import { StatTrio } from "../components/StatTrio";
 import { Stepper } from "../components/Stepper";
 import { t } from "../copy/strings";
-import type { ErrorDto, LiveReadoutDto, NoticeDto, SessionStateDto } from "../ipc";
+import type { ErrorDto, LiveReadoutDto, NoticeDto, OverviewBlockDto, SessionStateDto } from "../ipc";
 import { SbElement, setAttributeIfChanged, setHiddenIfChanged } from "../lib/element";
 import {
   LeadInCountdown,
@@ -212,6 +214,8 @@ import {
   formatDuration,
   formatMetricValue,
   formatPercent,
+  formatRampPercent,
+  formatRampWatts,
   formatWatts,
   formatAge,
   formatZoneLabel
@@ -428,18 +432,71 @@ function intervalName(dto: SessionStateDto): string {
 }
 
 /**
+ * The overview block the session is executing right now, if any: the read
+ * contract's `overview[dto.blockIndex]`.
+ */
+function currentOverviewBlock(
+  dto: { readonly blockIndex?: number | null } | null | undefined,
+  live: LiveReadoutDto | null | undefined
+): OverviewBlockDto | undefined {
+  const index = dto?.blockIndex;
+  return typeof index === "number" && index >= 0 ? live?.overview?.[index] : undefined;
+}
+
+/** A ramp block's endpoints from the overview: per-mille heights and resolved watts. */
+interface RampEndpoints {
+  readonly fromPermille: number;
+  readonly toPermille: number;
+  readonly fromW: number;
+  readonly toW: number;
+}
+
+/**
+ * The ramp a block carries, or null for a steady block (ISSUE-324): a ramp's
+ * endpoint heights differ (`fromPermille !== toPermille`); a steady block
+ * repeats one height and is described by its single watt/percent figure. The
+ * DTO carries both endpoints always, so no branch invents numbers — a block
+ * without them reads as steady.
+ */
+function rampEndpoints(block: OverviewBlockDto | undefined): RampEndpoints | null {
+  if (block === undefined) return null;
+  const fromPermille = Number(block.fromPermille);
+  const toPermille = Number(block.toPermille);
+  if (!Number.isFinite(fromPermille) || !Number.isFinite(toPermille)) return null;
+  if (fromPermille === toPermille) return null;
+  const target = Number(block.targetW);
+  const fromRaw = Number(block.fromW);
+  const toRaw = Number(block.toW);
+  const fromW = Number.isFinite(fromRaw) ? fromRaw : target;
+  const toW = Number.isFinite(toRaw) ? toRaw : target;
+  return { fromPermille, toPermille, fromW, toW };
+}
+
+/**
  * The target label rendered beside the ScaleStepper (WKT-29; LIVE-01):
  * `TARGET · ENFORCED IN ERG` while the core enforces the target,
  * `TARGET · NOT ENFORCED` otherwise, `TARGET · 20 % HOLD` while paused (DSN-14)
- * and "" without a target (free ride — the target block is hidden).
+ * and "" without a target (free ride — the target block is hidden). A ramp
+ * block names its range: `TARGET · 55–70 % · ENFORCED IN ERG` (ISSUE-324), so
+ * the ramp is readable on the phone where the momentary figure alone moves
+ * only slowly.
  */
 export function headerTargetLabel(
-  dto: Pick<SessionStateDto, "targetW" | "enforcing" | "paused"> | null
+  dto: Pick<SessionStateDto, "targetW" | "enforcing" | "paused"> &
+    Partial<Pick<SessionStateDto, "blockIndex">> | null,
+  live?: LiveReadoutDto | null
 ): string {
   if (dto === null || dto.targetW === null) return "";
   const base = t("screens.workout.target");
-  if (dto.paused) return `${base} · ${t("screens.workout.twentyPercentHold")}`;
-  const state = dto.enforcing ? t("screens.workout.enforcedInErg") : t("screens.workout.notEnforced");
+  const state = dto.paused
+    ? t("screens.workout.twentyPercentHold")
+    : dto.enforcing
+      ? t("screens.workout.enforcedInErg")
+      : t("screens.workout.notEnforced");
+  const ramp = rampEndpoints(currentOverviewBlock(dto, live));
+  if (ramp !== null) {
+    return `${base} · ${formatRampPercent(ramp.fromPermille, ramp.toPermille)} · ${state}`;
+  }
   return `${base} · ${state}`;
 }
 
@@ -462,11 +519,15 @@ export function targetReadoutW(
  * `TARGET · Z3 · ENFORCED IN ERG`, `TARGET · Z3 · 20 % HOLD` while paused,
  * `TARGET · Z3 · NOT ENFORCED` in SIM; the zone word (the DTO's
  * `live.targetZone`) rides between the label and the state, and is omitted
- * when the DTO carries none. "" without a target (free ride — the cell is not
- * shown).
+ * when the DTO carries none. A ramp block adds its range after the zone:
+ * `TARGET · Z3 · 55–70 % · ENFORCED IN ERG` (ISSUE-324). "" without a target
+ * (free ride — the cell is not shown).
  */
 export function wideTargetLabel(
-  dto: Pick<SessionStateDto, "targetW" | "enforcing" | "paused"> | null,
+  dto:
+    | (Pick<SessionStateDto, "targetW" | "enforcing" | "paused"> &
+        Partial<Pick<SessionStateDto, "blockIndex">>)
+    | null,
   live: LiveReadoutDto | null | undefined
 ): string {
   if (dto === null || dto.targetW === null) return "";
@@ -477,7 +538,12 @@ export function wideTargetLabel(
     : dto.enforcing
       ? t("screens.workout.enforcedInErg")
       : t("screens.workout.notEnforced");
-  return zone === "" ? `${base} · ${state}` : `${base} · ${zone} · ${state}`;
+  const ramp = rampEndpoints(currentOverviewBlock(dto, live));
+  const parts = [base];
+  if (zone !== "") parts.push(zone);
+  if (ramp !== null) parts.push(formatRampPercent(ramp.fromPermille, ramp.toPermille));
+  parts.push(state);
+  return parts.join(" · ");
 }
 
 /**
@@ -533,21 +599,29 @@ export function blockProgressPermille(
 
 /**
  * The current block's sub line (CurrentBlock; L03 `203 W · 90 % FTP`): the
- * block's target in watts read from the overview's `targetW` (the core
- * computed it against the effective FTP; a ramp's is the endpoint mean — the
- * screen projects no figure, ADR-0006) and its target as a `% FTP` from the
- * same block's per-mille (`heightPermille / 10`, the formatSharePercent
- * convention). A missing piece drops out; without an overview block the
- * session's own targetW stands in for the watts.
+ * block's target in watts read from the overview (the core computed it
+ * against the ride's effective FTP; a steady block's wattage — the screen
+ * projects no figure, ADR-0006) and its target as a `% FTP` from the same
+ * block's per-mille (`heightPermille / 10`, the formatSharePercent
+ * convention). A ramp block names its endpoints instead of the mean
+ * (ISSUE-324): `124 → 158 W · 55–70 % FTP`, steady stays `203 W · 90 % FTP`.
+ * A missing piece drops out; without an overview block the session's own
+ * targetW stands in for the watts.
  */
 export function wideBlockSub(
   dto: SessionStateDto | null,
   live: LiveReadoutDto | null | undefined
 ): string {
   const parts: string[] = [];
-  const index = dto?.blockIndex;
-  const block =
-    typeof index === "number" && index >= 0 ? live?.overview?.[index] : undefined;
+  const block = currentOverviewBlock(dto, live);
+  const ramp = rampEndpoints(block);
+  if (ramp !== null) {
+    parts.push(formatRampWatts(ramp.fromW, ramp.toW));
+    parts.push(
+      `${formatRampPercent(ramp.fromPermille, ramp.toPermille)} ${t("screens.workout.wide.ftpSuffix")}`
+    );
+    return parts.join(" · ");
+  }
   const blockTargetW = block?.targetW;
   if (typeof blockTargetW === "number" && Number.isFinite(blockTargetW) && blockTargetW > 0) {
     parts.push(formatWatts(blockTargetW));
@@ -1368,7 +1442,7 @@ export class ScreenWorkout extends SbElement {
       });
     }
     if (!freeRide || hasFreeTarget) {
-      const label = headerTargetLabel(dto);
+      const label = headerTargetLabel(dto, live);
       const targetW = targetReadoutW(dto);
       setHiddenIfChanged(parts.targetLabel, label === "");
       parts.targetLabel.textContent = label;

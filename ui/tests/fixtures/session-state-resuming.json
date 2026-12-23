@@ -166,7 +166,11 @@
         "durationS": 600,
         "zone": "z2",
         "heightPermille": 660,
-        "targetW": 149
+        "fromPermille": 660,
+        "toPermille": 660,
+        "targetW": 149,
+        "fromW": 149,
+        "toW": 149
       },
       {
         "label": "SS",
@@ -174,7 +178,11 @@
         "durationS": 600,
         "zone": "z3",
         "heightPermille": 900,
-        "targetW": 203
+        "fromPermille": 900,
+        "toPermille": 900,
+        "targetW": 203,
+        "fromW": 203,
+        "toW": 203
       },
       {
         "label": "EC",
@@ -182,7 +190,11 @@
         "durationS": 120,
         "zone": "z2",
         "heightPermille": 600,
-        "targetW": 135
+        "fromPermille": 600,
+        "toPermille": 600,
+        "targetW": 135,
+        "fromW": 135,
+        "toW": 135
       },
       {
         "label": "SS",
@@ -190,7 +202,11 @@
         "durationS": 600,
         "zone": "z3",
         "heightPermille": 900,
-        "targetW": 203
+        "fromPermille": 900,
+        "toPermille": 900,
+        "targetW": 203,
+        "fromW": 203,
+        "toW": 203
       },
       {
         "label": "EC",
@@ -198,7 +214,11 @@
         "durationS": 120,
         "zone": "z2",
         "heightPermille": 600,
-        "targetW": 135
+        "fromPermille": 600,
+        "toPermille": 600,
+        "targetW": 135,
+        "fromW": 135,
+        "toW": 135
       },
       {
         "label": "SS",
@@ -206,7 +226,11 @@
         "durationS": 600,
         "zone": "z3",
         "heightPermille": 900,
-        "targetW": 203
+        "fromPermille": 900,
+        "toPermille": 900,
+        "targetW": 203,
+        "fromW": 203,
+        "toW": 203
       },
       {
         "label": "CD",
@@ -214,7 +238,11 @@
         "durationS": 360,
         "zone": "z1",
         "heightPermille": 500,
-        "targetW": 113
+        "fromPermille": 500,
+        "toPermille": 500,
+        "targetW": 113,
+        "fromW": 113,
+        "toW": 113
       }
     ],
     "graph": {

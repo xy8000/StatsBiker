@@ -103,6 +103,17 @@ impl TargetSpec {
         }
     }
 
+    /// The target's two endpoints as per-mille of `ftp`, in declared order.
+    ///
+    /// A steady block is `(height, height)` (its [`Self::permille_of`]); a
+    /// ramp is its start and end height, so the profile and the live overview
+    /// can draw the slope between them instead of a flat step at the mean
+    /// (ADR-0008). The mean stays the zone and progress-bar height.
+    pub fn permille_range_of(&self, ftp: Watt) -> (u32, u32) {
+        let [from, to] = self.endpoints();
+        (from.permille_of(ftp), to.permille_of(ftp))
+    }
+
     pub(crate) fn validate(self) -> Result<(), DomainError> {
         for target in self.endpoints() {
             if let Target::PercentFtp(percent) = target
@@ -769,5 +780,45 @@ mod tests {
             575,
             "the mean rounds half-up"
         );
+    }
+
+    #[test]
+    fn a_target_specs_endpoint_heights_keep_a_ramp_apart_from_its_mean() {
+        let ftp = Watt::new(225).unwrap();
+        // A ramp's endpoints are the declared percentages as per-mille, never
+        // the mean `permille_of` gives for the zone and the progress bar.
+        let over_under = TargetSpec::Ramp {
+            from: Target::PercentFtp(55),
+            to: Target::PercentFtp(70),
+        };
+        assert_eq!(over_under.permille_range_of(ftp), (550, 700));
+        assert_eq!(over_under.permille_of(ftp), 625);
+
+        // A steady target is its own height on both sides.
+        assert_eq!(pct(90).permille_of(ftp), 900);
+        assert_eq!(pct(90).permille_range_of(ftp), (900, 900));
+        assert_eq!(
+            TargetSpec::Power(Target::Absolute(Watt::new(180).unwrap())).permille_range_of(ftp),
+            (800, 800),
+            "an absolute steady target is its share of the FTP"
+        );
+
+        // An absolute ramp resolves both endpoints against the FTP, half-up
+        // (137 W of 250 W = 54.8 % → 548, 175 W = 70 % → 700); the mean stays
+        // the half-up mean of the two endpoint heights.
+        let absolute = TargetSpec::Ramp {
+            from: Target::Absolute(Watt::new(137).unwrap()),
+            to: Target::Absolute(Watt::new(175).unwrap()),
+        };
+        let ftp250 = Watt::new(250).unwrap();
+        assert_eq!(absolute.permille_range_of(ftp250), (548, 700));
+        assert_eq!(absolute.permille_of(ftp250), 624);
+
+        // A descending ramp keeps its declared direction.
+        let descending = TargetSpec::Ramp {
+            from: Target::PercentFtp(70),
+            to: Target::PercentFtp(55),
+        };
+        assert_eq!(descending.permille_range_of(ftp), (700, 550));
     }
 }

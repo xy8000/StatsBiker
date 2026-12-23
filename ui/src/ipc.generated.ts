@@ -117,9 +117,17 @@ export type ProfileRepeatDto = { firstIndex: number, blockCount: number, times: 
 
 export type ProfileBlockDto = { index: number, label: string, kind: string, durationS: number, 
 /**
- * The block's target as per-mille of FTP (90 % FTP → 900).
+ * The block's target as per-mille of FTP (90 % FTP → 900); a ramp's mean.
  */
 heightPermille: number, 
+/**
+ * The target's start height as per-mille of FTP (steady: the height).
+ */
+fromPermille: number, 
+/**
+ * The target's end height as per-mille of FTP (steady: the height).
+ */
+toPermille: number, 
 /**
  * The block's ANA-11 zone word (`z1` … `z7`, style guide §13), computed
  * from `height_permille` by the domain zone model. The renderer colours
@@ -262,14 +270,30 @@ kind: string, durationS: number,
  */
 zone: string, 
 /**
- * The block's target as per-mille of FTP (90 % FTP → 900).
+ * The block's target as per-mille of FTP (90 % FTP → 900); a ramp's mean.
  */
 heightPermille: number, 
+/**
+ * The target's start height as per-mille of the base FTP.
+ */
+fromPermille: number, 
+/**
+ * The target's end height as per-mille of the base FTP.
+ */
+toPermille: number, 
 /**
  * The block's target in watts against the ride's effective FTP; a ramp's
  * target is the mean of its resolved endpoint watts.
  */
-targetW: number, };
+targetW: number, 
+/**
+ * The target's start in watts against the ride's effective FTP.
+ */
+fromW: number, 
+/**
+ * The target's end in watts against the ride's effective FTP.
+ */
+toW: number, };
 
 export type LiveSampleDto = { 
 /**
@@ -393,11 +417,12 @@ heartRateStale: boolean, intervalAvg: IntervalAvgDto, blockRemainingMs: number, 
  */
 targetZone: string | null, 
 /**
- * The ERG tolerance band half-width in watts of the current target:
- * `max(10 W, 5 % of target)`, whole watts, rounded half-up (ERG-02, §9.3;
- * LIVE-01). The D1 fault rule and the gauge's middle third read this one
- * figure, so the gauge never computes the tolerance itself; `null` on a
- * free ride or with no target.
+ * The ERG tolerance band half-width in watts of the current target at
+ * the ride clock — for a ramp the momentary target, the same watts
+ * `SessionStateDto.targetW` carries: `max(10 W, 5 % of target)`, whole
+ * watts, rounded half-up (ERG-02, §9.3; LIVE-01). The D1 fault rule and
+ * the gauge's middle third read this one figure, so the gauge never
+ * computes the tolerance itself; `null` on a free ride or with no target.
  */
 toleranceW: number | null, overview: Array<OverviewBlockDto>, 
 /**
@@ -434,9 +459,12 @@ ergRegulatesOn: string | null, notices: Array<NoticeDto>, signals: Array<SignalD
 export type SessionStateDto = { state: string, workoutId: string | null, name: string | null, description: string | null, plan: PlanDto | null, repeat: RepeatControlDto | null, rideId: string | null, elapsedMs: number, paused: boolean, inLeadIn: boolean, blockIndex: number | null, blockCount: number, 
 /**
  * The current block's full target; while paused, the value resume writes.
- * On a free ride (WKT-26, operator decision 2026-12-20) this is the
- * manual ERG watt target while ERG is in force — and stays as the SIM
- * reference after a switch back — `null` in the initial SIM ride.
+ * A ramp's target is the momentary value at the ride clock — the start
+ * endpoint before its first tick (and on a selected but unstarted plan),
+ * the end endpoint at the block end. On a free ride (WKT-26, operator
+ * decision 2026-12-20) this is the manual ERG watt target while ERG is
+ * in force — and stays as the SIM reference after a switch back — `null`
+ * in the initial SIM ride.
  */
 targetW: number | null, 
 /**

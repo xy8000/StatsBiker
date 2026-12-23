@@ -88,6 +88,31 @@ be labelled.
 * Every preview consumer (library rows, planned entries, pre-ride check) gets
   the field automatically, with no second builder to keep in sync.
 
+## Amendment (issue #324) — ramp endpoints in the contract
+
+Decision 2 rejected a per-block `targetW` and noted that `ProfileBlockDto`
+"cannot express a ramp whose height is the mean of its two endpoints". Issue
+#324 showed the cost on screen: every starter's warm-up ramp was drawn as a
+flat step at its mean, and the live plan and the ride screen's current-block
+text repeated the mean. The contract therefore carries the endpoints while
+`heightPermille` / `targetW` stay the mean:
+
+* `ProfileBlockDto.fromPermille` / `toPermille: u32` — the target's endpoints
+  against `ftpW` in per-mille (steady: `from == to == height`), filled by
+  `sb-ipc::profile_dto` from `TargetSpec::permille_range_of`.
+* `OverviewBlockDto.fromPermille`, `toPermille`, `fromW`, `toW` — the same
+  endpoints for the live plan; the watts resolve against the ride's own
+  `FtpScale` (`resolve_spec`, the same call as the runtime's
+  `momentary_target`), never against the rounded `effectiveFtpW`, so the
+  plan fill and the ride screen show the exact target the trainer receives.
+* The zone word, `heightPermille`, `targetW` (and `SummaryIntervalDto.target_w`
+  and `Plan::total_work_kj`) keep their mean semantics: one block stays one
+  zone, one strip bar, one progress segment, one work estimate.
+* The renderer still does no domain arithmetic: it draws a ramp as a slope
+  between the two DTO heights and prints the DTO endpoints as text. The
+  dashed target line stays removed (operator decision 2026-12-19); the plan
+  shape is the zone fill's top edge.
+
 ## References
 
 §8.3, §8.9; WKT-03, WKT-04, WKT-16, WKT-19; RC-01; ADR-0006.
