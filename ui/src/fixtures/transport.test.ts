@@ -57,7 +57,8 @@ describe("fixture transport", () => {
       "devices-fault",
       "devices-stale",
       "error",
-      "sync-rejected"
+      "sync-rejected",
+      "sync-sheets"
     ]);
     expect(isFixtureSetName("default")).toBe(true);
     expect(isFixtureSetName("notice")).toBe(true);

@@ -4294,3 +4294,102 @@ busy guards, stray actions, late answers, wide composition),
 and trigger geometry), `src/fixtures/transport.test.ts` (`sync-rejected` set,
 no key material in the fixtures) and `e2e/sync.spec.ts` (compact saved +
 replace, compact rejected, wide rejected, layout gate).
+
+## Conflict sheet and upload-failed retry-and-repair sheet (UI-40, v0.4 implementation plan order 23)
+
+`ui/src/lib/conflictSheet.ts` + `conflictSheet.css` and
+`ui/src/lib/uploadFailedSheet.ts` + `uploadFailedSheet.css` (non-contract
+compositions, the question / credential dialog pattern: contract `DialogShell`
+around the contract `DialogForm`, content in its body slot) and their wiring
+on `ui/src/screens/Sync.ts` implement the two DSN-07 sheets (SYNC-05, SYNC-06,
+SYNC-08).
+
+- **Entry rows.** A `conflict` queue row carries `action: openConflict`; a
+  `failed` row `action: openFailed` (the contract `QueueRow` turns into a
+  button, role `button` / tabindex 0). Both rows' meta ends in `open ›`
+  (DSN-07 2026-12-15). Every other state stays an inert row.
+- **Conflict sheet** (`DSN-07 · Conflict — phone`, wide as the same dialog):
+  the row's ride id reads `sync_conflict { rideId }` first (the sheet attaches
+  only on a record; a refusal lands on the screen's action-error line) and
+  then renders: the reason line (`The copy at Intervals.icu was edited` /
+  `The ride at Intervals.icu is missing`), every differing `fields` row
+  (`FIELD` / `ON THIS DEVICE` / `AT INTERVALS.ICU` — `field`, `localValue`,
+  `remoteValue` verbatim), the audit-log consequence line (`The choice is
+  written to the audit log.`) and the choices `Keep local` (primary dialog
+  action), `Keep remote` (secondary) and `Detach` (a quiet full-width 44 px
+  text action in the body slot). Each sends `resolve_conflict { rideId, choice }`
+  with the contract literal `keepLocal` / `keepRemoteMetadata` / `detach`; the
+  sheet closes on the core's answer and the answered status re-renders the
+  screen; a refusal stays in the sheet as its failure line. `remoteMissing`
+  prints the reason plus the note that only a repair uploads the ride again
+  and shows the empty-fields line (the three choices stay available — the
+  card lists them on the sheet). Close control, scrim tap and Escape emit
+  `conflictClose` and write nothing.
+- **Upload-failed sheet** (`DSN-07 · Upload failed — retry and repair —
+  phone`): opens from the `failed` row with no extra read. The body line is
+  `HTTP 429 · next attempt HH:MM (in 2 h)` from the row's `httpStatus`,
+  `nextAttemptAtEpochMs` and the clock (a permanent failure with no scheduled
+  attempt reads `no automatic attempt`); the body slot carries `Attempts 4`
+  (the row's `attempts`) and `3 rides waiting` (the status's `queuedCount`),
+  the repair footnote (`Repair re-uploads the ride from the local copy and
+  resets the backoff.`) and the refusal line. `Retry now` (primary) calls
+  `sync_now`; `Repair` (secondary) calls `repair_ride { rideId }`; both close
+  on the answered status and re-render it. No progress bar, no percentage, no
+  job type. Close control, scrim tap and Escape emit `failedClose` and write
+  nothing.
+- **Fixture set** `?fixture=sync-sheets` (`ui/tests/fixtures/sync-status-sheets.json`):
+  a `conflict` row `ride-7f3a` (whose `sync_conflict` answer is the golden
+  `sync-conflict.json`) and a `failed` row `ride-9c2b` (HTTP 429, 4 attempts,
+  `queuedCount: 3`); the static `sync_now` / `repair_ride` / `resolve_conflict`
+  answers return the status, so a sheet closes on its action.
+
+Recorded decisions / conflicts:
+
+- **The conflict sheet's three choices**: the card names `Keep local` /
+  `Keep remote` (metadata) / `Detach`; the DSN-07 frame draws `Keep local` +
+  `Keep remote` in the two-action row and `Detach` as the quiet text action
+  (`action-detach`, wired to a `dialog / Detach` confirm). The card wins for
+  the choice count, so `Detach` sits as a 44 px full-width text action above
+  the row and calls `resolve_conflict` directly — no second confirm dialog.
+- **Field names print verbatim**: `ConflictFieldDto.field` is the core's word
+  (`name`, `startTime`, …); no field-name mapping catalogue exists, so the
+  sheet prints it as the DTO carries it (the master's `FTP` sample has no DTO
+  bearer).
+- **`remoteMissing` keeps the three choices**: the DTO doc says only a repair
+  re-uploads such a ride; the sheet states that in its note. The core's
+  `resolve_conflict` accepts every literal for an open conflict.
+- **`in <wait>` is computed in the UI**: D-V4-16 says the core computes the
+  waits, but `SyncQueueRowDto` carries only `nextAttemptAtEpochMs` (no
+  remaining-wait field), so `remainingWaitText` derives `2 h` / `15 min` /
+  `30 s` from that instant and `Date.now()`. A core-supplied wait field would
+  remove the subtraction.
+- **`Attempts 4`, not `Attempts 4 of 5`**: the master prints `of 5` from the
+  5-step `RETRY_LADDER`; the DTO carries `attempts` only, so the sheet prints
+  the count without the cap.
+- **Button order**: `DialogForm` renders secondary left, primary right, so
+  `Repair` sits left of `Retry now` (the frame draws `Retry now` at x 32 and
+  `Repair` at x 199); the two-action row and the emphasis are the contract's.
+- **`HTTP <status>` is the row's `httpStatus`** (unlike UI-38's rejected
+  credential, which prints the master's `HTTP 401` because its DTO carries no
+  status); a row without a status drops the part and prints the attempt line.
+- **No History entry for the sheets in this card**: DSN-07 decision 2 names
+  the ride row in history as a second entry; UI-39 kept `Delete…` only on the
+  History row action sheet, and UI-40's card scopes the two sheets to the Sync
+  screen. `follow-up:` a History conflict/failed row opening the same sheets.
+- **Both sheets lift their own actions to the 44 px floor** (NFR-63): the
+  contract button is 40 px at the wide analysis density. No new token, no
+  component-contract change; the component-coverage baseline is untouched.
+
+Tests: `src/lib/conflictSheet.test.ts` (helpers, composition, every field
+row, remoteMissing, busy / failure / clear, the three choice actions, detach
+while busy, close / scrim / Escape), `src/lib/uploadFailedSheet.test.ts`
+(wait formatting, status line variants, attempts / queued text, composition,
+no progress / percentage, blank defaults, busy / failure / clear, actions and
+close paths), `src/screens/SyncSheets.test.ts` (actionable rows, row meta,
+`sync_conflict` read, the three `resolve_conflict` literals, refusal and late
+answers, `sync_now` / `repair_ride { rideId }`, double press, close paths,
+wide composition, sheet exclusivity), `tests/sync-sheets-css.test.ts` (token
+contract, `[hidden]`, focus ring, 44 px floor, no progress style),
+`src/fixtures/transport.test.ts` (`sync-sheets` set) and
+`e2e/sync-sheets.spec.ts` (compact + wide both sheets, 44 px controls, layout
+gate).

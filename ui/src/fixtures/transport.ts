@@ -57,6 +57,7 @@ import syncAuditFixture from "../../tests/fixtures/sync-audit.json";
 import syncConflictFixture from "../../tests/fixtures/sync-conflict.json";
 import syncStatusFixture from "../../tests/fixtures/sync-status.json";
 import syncStatusRejectedFixture from "../../tests/fixtures/sync-status-rejected.json";
+import syncStatusSheetsFixture from "../../tests/fixtures/sync-status-sheets.json";
 import syncSwitchesFixture from "../../tests/fixtures/sync-switches.json";
 import workoutLibraryFixture from "../../tests/fixtures/workout-library.json";
 import type { DeviceLineDto, ErrorDto, GoControlMode, LiveReadoutDto, RetentionPolicyDto, SessionStateDto, Transport } from "../ipc";
@@ -94,7 +95,8 @@ export const FIXTURE_SETS = [
   "devices-fault",
   "devices-stale",
   "error",
-  "sync-rejected"
+  "sync-rejected",
+  "sync-sheets"
 ] as const;
 
 export type FixtureSetName = (typeof FIXTURE_SETS)[number];
@@ -333,6 +335,20 @@ const FIXTURES: Record<FixtureSetName, Readonly<Record<string, unknown>>> = {
     repair_ride: syncStatusRejectedFixture,
     resolve_conflict: syncStatusRejectedFixture,
     set_credential: syncStatusFixture
+  },
+  // The conflict and upload-failed sheets (UI-40, SYNC-05/06/08): the status
+  // carries a `conflict` queue row (`ride-7f3a`, whose `sync_conflict` answer
+  // is the golden remoteEdited record) and a `failed` row (`ride-9c2b`, HTTP
+  // 429, 4 attempts, a scheduled next attempt) so both sheets are reachable
+  // from `?route=sync&fixture=sync-sheets`. The static answers cannot advance
+  // state — the sheets close on the fixture status as it is.
+  "sync-sheets": {
+    ...fixtureSet(sessionStateFixture),
+    sync_status: syncStatusSheetsFixture,
+    sync_now: syncStatusSheetsFixture,
+    enqueue_earlier_rides: syncStatusSheetsFixture,
+    repair_ride: syncStatusSheetsFixture,
+    resolve_conflict: syncStatusSheetsFixture
   }
 };
 

@@ -1619,6 +1619,50 @@ export const strings = {
         noKeystore:
           "This key cannot be saved here: no system keystore is available. The key is not kept, and sync will ask for it again."
       },
+      // The conflict sheet (UI-40, SYNC-05, `DSN-07 · Conflict — phone`): the
+      // reason word, the differing fields (field / on this device / at
+      // Intervals.icu), the audit-log consequence line and the three choices.
+      conflict: {
+        title: "Sync conflict",
+        reasonEdited: "The copy at Intervals.icu was edited",
+        reasonMissing: "The ride at Intervals.icu is missing",
+        reasonOther: "The copy at Intervals.icu differs",
+        columnField: "FIELD",
+        columnLocal: "ON THIS DEVICE",
+        columnRemote: "AT INTERVALS.ICU",
+        noValue: "—",
+        emptyFields: "No differing fields are recorded.",
+        missingNote: "Only a repair uploads the ride again from the local copy.",
+        consequence: "The choice is written to the audit log.",
+        keepLocal: "Keep local",
+        keepRemote: "Keep remote",
+        detach: "Detach — keep the ride local, stop syncing it",
+        closeLabel: "Close"
+      },
+      // The upload-failed retry-and-repair sheet (UI-40, SYNC-06, SYNC-08,
+      // `DSN-07 · Upload failed — retry and repair — phone`).
+      failed: {
+        title: "Upload failed",
+        httpPrefix: "HTTP",
+        separator: " · ",
+        nextAttempt: "next attempt",
+        inWait: "in",
+        unitHours: "h",
+        unitMinutes: "min",
+        unitSeconds: "s",
+        noAttempt: "no automatic attempt",
+        attempts: "Attempts",
+        waitingOne: "ride waiting",
+        waitingOther: "rides waiting",
+        retryNow: "Retry now",
+        repair: "Repair",
+        footnote:
+          "Repair re-uploads the ride from the local copy and resets the backoff.",
+        closeLabel: "Close"
+      },
+      // The queue-row affordance of an actionable row (UI-40): the conflict
+      // row's meta ends in `open ›` (DSN-07 2026-12-15), the failed row too.
+      queueOpen: "open ›",
       loading: {
         title: "Loading sync status",
         body: "Reading the destination and the queue."
