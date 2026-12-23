@@ -58,4 +58,28 @@ describe("uplot wrapper", () => {
     const theme = plotTheme();
     for (const value of Object.values(theme)) expect(value.length).toBeGreaterThan(0);
   });
+
+  it("falls back to the keyword when the token lookup itself throws", () => {
+    const spy = vi.spyOn(window, "getComputedStyle").mockImplementation(() => {
+      throw new Error("no view");
+    });
+    try {
+      expect(cssToken("--series-hr", "CanvasText")).toBe("CanvasText");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("treats a canvas whose 2D context throws as having no canvas", () => {
+    const original = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = () => {
+      throw new Error("no context");
+    };
+    try {
+      const target = document.createElement("div");
+      expect(() => createPlot(target, OPTIONS, [[0], [1]])).not.toThrow();
+    } finally {
+      HTMLCanvasElement.prototype.getContext = original;
+    }
+  });
 });

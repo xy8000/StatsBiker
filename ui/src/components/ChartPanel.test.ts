@@ -85,6 +85,12 @@ describe("ChartPanel rendering", () => {
     expect(el.plotSlot.contains(chart)).toBe(true);
     expect(el.querySelector(".sb-chart-panel__plot")?.contains(chart)).toBe(true);
   });
+
+  it("reads back the axis unit prop it was given", async () => {
+    const el = create({ axisUnit: "Power (W)" });
+    await flush();
+    expect(el.axisUnit).toBe("Power (W)");
+  });
 });
 
 describe("ChartPanel stylesheet", () => {

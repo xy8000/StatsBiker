@@ -378,6 +378,25 @@ describe("liveGraphScene — the two axes (LIVE-02, LIVE-03, LIVE-10)", () => {
     expect(tenXs).not.toContain(2200);
   });
 
+  it("draws no plan fill at a time past the last plan block", () => {
+    // A 10-minute plan inside a 50-minute ride span: every sample after the
+    // last block has no run to belong to, so the fill column stays null there
+    // (and the plan line is not extrapolated).
+    const plan = planSegments([{ durationS: 600, targetW: 200, zone: "z2" }]);
+    const scene = liveGraphScene(
+      input({ plan, samples: samples([60, 2400]), totalMs: 3_000_000 }),
+      RIDE_GRAPH_FALLBACK_WIDTH
+    );
+    const xs = scene.data[0] as number[];
+    const fill = scene.data[1] as Array<number | null>;
+    const inside = xs.findIndex((x) => x < 600);
+    const outside = xs.findIndex((x) => x > 600);
+    expect(inside).toBeGreaterThanOrEqual(0);
+    expect(outside).toBeGreaterThan(inside);
+    expect(fill[inside]).toBe(200);
+    expect(fill[outside]).toBeNull();
+  });
+
   it("labels the x axis with the master's six splits: 0:00 … 50:00 and 37:30 … 47:30 in the window", () => {
     const scene = liveGraphScene(input(), RIDE_GRAPH_FALLBACK_WIDTH);
     const xAxis = scene.options.axes?.[0];
@@ -703,6 +722,9 @@ describe("<sb-ride-graph> element", () => {
     expect(graph.querySelector(".sb-ride-graph__rail")).not.toBeNull();
     expect(graph.getAttribute("data-rail")).toBe("empty");
     expect(graph.getAttribute("data-mode")).toBe("whole");
+    // The two slots the resize observer and the tests read back.
+    expect(graph.plotSlot).toBe(graph.querySelector(".sb-ride-graph__plot"));
+    expect(graph.railSlot).toBe(graph.querySelector(".sb-ride-graph__rail"));
   });
 
   it("emits one window action and re-renders the same plot with the new range", async () => {
