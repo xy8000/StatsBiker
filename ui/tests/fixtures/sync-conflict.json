@@ -1,0 +1,13 @@
+{
+  "rideId": "ride-7f3a",
+  "destination": "intervals",
+  "reason": "remoteEdited",
+  "fields": [
+    {
+      "field": "name",
+      "localValue": "Sweet Spot 60",
+      "remoteValue": "Sweet Spot"
+    }
+  ],
+  "detectedAtEpochMs": 1797445300000
+}

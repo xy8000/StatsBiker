@@ -4046,3 +4046,97 @@ at 1440 and 390; attached to card `t_7abda9a8`.
   `crates/sb-app/src/live.rs` (`plan_time_of`), `crates/sb-ipc/tests/live_readout_json.rs`
   (golden + field list), `e2e/live-fixes.spec.ts` (markers on the line, Next moves line and
   markers together), `e2e/free-ride.spec.ts` (markers on the free ride).
+
+## Sync route, ipc surface and fixtures (UI-36, v0.4 implementation plan order 19)
+
+The sync route of the v0.4 Connect plan exists from UI-36 (SYNC-07, SYNC-16,
+PLT-19, NFR-63; `docs/planning/v0.4-implementation-plan.md` order 19), wired
+through the shell, the IPC layer and the fixture harness — with a placeholder
+screen until UI-37 … UI-41 fill the DSN-07 composition:
+
+- `RouteName` (`src/screens/screen.ts`) gains `sync`. `ROUTE_TABLE` adds `sync`
+  with no static back edge — the shell remembers the origin like settings,
+  `freeRideStart` and `pair` (`#syncOrigin`, cleared on disconnect): entered
+  from Settings the back returns to `settings`, a direct boot falls back to
+  `home` — in the wide composition the same edge (home when no origin is
+  known; the laptop's home is L01 Workouts). `WIDE_ROUTES` gains `sync`,
+  `WIDE_NAV_BY_ROUTE` maps it to the `settings` rail item (the surface is
+  reached from Settings), `WIDE_TITLE_KEYS` carries `screens.sync.title` =
+  `Sync` (the 2026-12-12 extension of `docs/penpot/dsn-07-sync.md`:
+  `title Sync`), and `sync` joins `WIDE_BACK_ROUTES` (a flow step with the
+  ScreenHeader back chevron). There is no `sync` nav item — the route is
+  reached from Settings (a later card's entry) and the harness `?route=sync`.
+- `src/screens/Sync.ts` + `Sync.css` are the placeholder: compact/medium the
+  contract `ScreenHeaderPhone` (`Sync`, back) over the screen's own body, wide
+  only the body (the LaptopShell owns header and rail; the wide body caps at
+  the 1152 content column and requests no second viewport height, the content
+  slot is the scroll area). No copy, no read and no control until UI-37 —
+  so the fixture shell boots the route with no console error.
+- `src/ipc.ts` gains the nine sync wrappers with the command names and payload
+  keys RC-10 / RC-11 fix: `syncSwitches()` → `sync_switches`,
+  `setSyncSwitch(kind, enabled)` → `set_sync_switch { kind, enabled }`,
+  `syncStatus()` → `sync_status`, `syncNow()` → `sync_now`,
+  `setCredential(apiKey)` → `set_credential { apiKey }`, `syncAudit(rideId)`
+  → `sync_audit { rideId }` (`null` for the whole log, an id for one ride —
+  the `rideId` key is always sent, matching the `Option<String>` parameter of
+  the shell), `repairRide(rideId)` → `repair_ride { rideId }`,
+  `syncConflict(rideId)` → `sync_conflict { rideId }`,
+  `resolveConflict(rideId, choice)` → `resolve_conflict { rideId, choice }`.
+  `SyncSwitchKind` is the four RC-10 words; `ConflictChoice` the three RC-11
+  choices (`keepLocal | keepRemoteMetadata | detach`). The generated answer
+  types (`SyncSwitchesDto`, `SyncStatusDto`, `SyncAuditDto`,
+  `SyncConflictDto`, `SyncCredentialDto`, `SyncQueueRowDto`,
+  `SyncAuditEntryDto`, `SyncSwitchDto`, `ConflictFieldDto`,
+  `SetCredentialDto`, `ResolveConflictDto`) are re-exported from `ipc.ts`.
+  The key is input only: the only wrapper that carries it is `set_credential`
+  and its answer (and every other sync answer) is a DTO whose credential
+  record is `saved` / `lastFour` / `state`.
+- Fixtures: `ui/tests/fixtures/sync-switches.json` (the RC-10 golden shape,
+  four rows, `rideUpload` on so it agrees with the status fixture),
+  `sync-status.json` (the RC-11 golden status: one queued `ride-7f3a` row,
+  credential `saved` / `7f2a`, the same four switches, next attempt
+  1797445320000), `sync-audit.json` (the golden audit: one automatic upload
+  and one manual repair) and `sync-conflict.json` (the golden `remoteEdited`
+  conflict: `name`, `Sweet Spot 60` vs `Sweet Spot`). None of them carries a
+  key. `src/fixtures/transport.ts` answers the nine commands from those four
+  fixtures (static — the harness does not advance state; the answers are
+  `sync_switches`, `set_sync_switch`, `sync_status`, `sync_now`,
+  `set_credential`, `sync_audit`, `repair_ride`, `sync_conflict`,
+  `resolve_conflict`).
+
+Recorded decisions / conflicts:
+
+- **`sync_switches` has no shell command yet (BE-62 gap, follow-up):** RC-10
+  fixes `sync_switches {}` → `SyncSwitchesDto`, but BE-62 only landed
+  `sync_status`, `set_sync_switch`, `set_credential`, `sync_now`,
+  `repair_ride`, `sync_audit`, `sync_conflict`, `resolve_conflict` and
+  `disconnect` in `apps/laptop/src-tauri/src/commands.rs` (the switches are
+  read through `sync_status.switches`). The wrapper is on the wire per the
+  card; the shell command needs its own follow-up card before UI-37 calls it
+  against the real bridge.
+- **Q49 = a / Q50 = c / Q51 = a / Q42 = a** shape the cards that build the
+  screen, not this placeholder: the one `Ride upload` switch row, the
+  one-time `Upload the N earlier rides?` question, the keep-the-rows
+  switch-off and the Disconnect semantics (the shell's `disconnect` command
+  exists; its wrapper lands with UI-41).
+- The frame's first header read `Intervals.icu`; the 2026-12-12 extension
+  renamed it `Sync`, which is the title the catalogue carries. The plan names
+  four fixtures only, and the nine command answers are derived from them
+  instead of adding five more JSON files (the UI-32 precedent). No new tokens
+  and no component-contract change — the token and component-coverage gates
+  stay untouched.
+
+Tests: `src/screens/Sync.test.ts` (compact/wide compositions, `wide`
+reflection, skeleton, module lifecycle, no command of its own),
+`tests/sync-screen-css.test.ts` (token/var contract, no `@media`, no fixed
+page width, no font-size literal, `[hidden]`, header inset, 1152 wide
+column), `src/app.test.ts` (twelve routes and back edges, `isRoute("sync")`,
+fixture boot of the placeholder, Settings entry → sync → back to origin,
+direct-boot fallback to home), `src/app-wide.test.ts` (WIDE_ROUTES, wide sync
+inside the LaptopShell with the Settings rail item active and the back
+chevron, wide → compact switch), `src/ipc.test.ts` (all nine payload shapes,
+the five switch words and three choices, the declared answer types),
+`src/fixtures/transport.test.ts` (derived command order, the four sync
+fixture answers, no key in any answer or fixture file) and
+`e2e/routes.spec.ts` + `e2e/smoke.spec.ts` (compact and wide sync, Settings
+rail item active, back to home, six-width NFR-63 gate on the route).

@@ -1482,6 +1482,16 @@ export const strings = {
         primary: "Forget device",
         cancel: "Cancel"
       }
+    },
+    // The sync route (UI-36, v0.4 implementation plan order 19; the surface
+    // itself lands with UI-37 … UI-41). The title is the `12 Sync` / `L10
+    // Sync` header word of the 2026-12-12 extension of `dsn-07-sync.md`
+    // (`title Sync`); the placeholder carries no body copy of its own — the
+    // destination line, the `Ride upload` switch (Q49 = a), the `QUEUE`
+    // section, the credential states, the audit log, the conflict and
+    // discharge copy arrive with their cards.
+    sync: {
+      title: "Sync"
     }
   }
 } as const;

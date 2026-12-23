@@ -20,6 +20,8 @@ import {
   mergeRides,
   pairDevice,
   pickExportDestination,
+  repairRide,
+  resolveConflict,
   retentionPreview,
   retentionState,
   rideDetail,
@@ -27,13 +29,20 @@ import {
   saveMaxHr,
   saveRetentionPolicy,
   scanDevices,
+  setCredential,
   setDeviceRole,
   setFreeTarget,
   setRepeats,
   setResistance,
   setSourcePriority,
+  setSyncSwitch,
   setTransport,
   stopScan,
+  syncAudit,
+  syncConflict,
+  syncNow,
+  syncStatus,
+  syncSwitches,
   toErrorDto,
   type PairedDto
 } from "./ipc";
@@ -258,6 +267,67 @@ describe("v0.3 device surface wrappers (UI-32, RC-08, RC-09)", () => {
     // The silent first-trainer pick left the command surface with BE-48: no
     // wrapper and no command name may name it again.
     expect(source).not.toMatch(/pair_trainer|pairTrainer/);
+  });
+});
+
+describe("v0.4 sync surface wrappers (UI-36, RC-10, RC-11)", () => {
+  it("sends the fixed command names and payload keys of the sync surface", async () => {
+    const calls: Array<{ command: string; args?: Record<string, unknown> | undefined }> = [];
+    setTransport(async (command, args) => {
+      calls.push({ command, args });
+      return null;
+    });
+
+    await syncSwitches();
+    await setSyncSwitch("rideUpload", true);
+    await syncStatus();
+    await syncNow();
+    await setCredential("dummy-key-1234");
+    await syncAudit(null);
+    await syncAudit("ride-7f3a");
+    await repairRide("ride-7f3a");
+    await syncConflict("ride-7f3a");
+    await resolveConflict("ride-7f3a", "keepLocal");
+    await resolveConflict("ride-7f3a", "keepRemoteMetadata");
+    await resolveConflict("ride-7f3a", "detach");
+
+    expect(calls).toEqual([
+      { command: "sync_switches", args: undefined },
+      { command: "set_sync_switch", args: { kind: "rideUpload", enabled: true } },
+      { command: "sync_status", args: undefined },
+      { command: "sync_now", args: undefined },
+      { command: "set_credential", args: { apiKey: "dummy-key-1234" } },
+      // UI-39 asks for the whole log with `null` and for one ride with its id;
+      // the payload keeps the `rideId` key in both so the Tauri `Option<String>`
+      // parameter reads either shape.
+      { command: "sync_audit", args: { rideId: null } },
+      { command: "sync_audit", args: { rideId: "ride-7f3a" } },
+      { command: "repair_ride", args: { rideId: "ride-7f3a" } },
+      { command: "sync_conflict", args: { rideId: "ride-7f3a" } },
+      { command: "resolve_conflict", args: { rideId: "ride-7f3a", choice: "keepLocal" } },
+      {
+        command: "resolve_conflict",
+        args: { rideId: "ride-7f3a", choice: "keepRemoteMetadata" }
+      },
+      { command: "resolve_conflict", args: { rideId: "ride-7f3a", choice: "detach" } }
+    ]);
+  });
+
+  it("declares the contract types of every sync answer", async () => {
+    // The key is input only: `set_credential` answers the status DTO whose
+    // credential record is the generated `SyncCredentialDto` (saved/lastFour/
+    // state — never the key); the fixture side asserts the answer carries no
+    // key (transport.test.ts).
+    const source = readFileSync(resolve(process.cwd(), "src/ipc.ts"), "utf8");
+    expect(source).toContain('invoke<SyncStatusDto>("set_credential", { apiKey })');
+    expect(source).toContain('invoke<SyncSwitchesDto>("sync_switches")');
+    expect(source).toContain('invoke<SyncSwitchesDto>("set_sync_switch", { kind, enabled })');
+    expect(source).toContain('invoke<SyncStatusDto>("sync_status")');
+    expect(source).toContain('invoke<SyncStatusDto>("sync_now")');
+    expect(source).toContain('invoke<SyncAuditDto>("sync_audit", { rideId })');
+    expect(source).toContain('invoke<SyncStatusDto>("repair_ride", { rideId })');
+    expect(source).toContain('invoke<SyncConflictDto>("sync_conflict", { rideId })');
+    expect(source).toContain('invoke<SyncStatusDto>("resolve_conflict", { rideId, choice })');
   });
 });
 
