@@ -144,10 +144,13 @@
 //     ride (no plan).
 //
 // The live trace and the plan watts: the read DTO carries both. The wide
-// screen hands `live.graph.samples` (`LiveSampleDto[]`, bounded and already
-// decimated/windowed to the plan span by the core, cadence never included —
-// LIVE-10) straight to `<sb-ride-graph>` and keeps no 1 Hz buffer of its own,
-// so a missed poll or a reload leaves no hole the DTO does not already carry.
+// screen hands `live.graph.samples` (`LiveSampleDto[]`, every recorded sample
+// stamped with the plan clock `planTMs` — the core neither decimates nor cuts
+// it at the plan span, cadence never included — LIVE-10) straight to
+// `<sb-ride-graph>` and keeps no 1 Hz buffer of its own, so a missed poll or
+// a reload leaves no hole the DTO does not already carry. A ride that runs
+// past the plan end keeps its samples past the plan end and the graph's x
+// axis grows with the ridden time (ISSUE-332).
 // The plan segments carry `overview[].targetW` (a block's mean) and its
 // resolved endpoints `fromW`/`toW`; the current-block line names a ramp's
 // endpoints (`124 → 158 W · 55–70 % FTP`) and a steady block's single figure
@@ -672,19 +675,25 @@ export function planTotalMs(
 
 /**
  * The one workout clock of the live ride (operator report 2026-12-19): where
- * the athlete stands inside the workout plan. It is derived from the single
- * DTO state the core's plan clock already carries (`blockIndex`,
- * `live.blockRemainingMs` and the overview durations) — the graph playhead and
- * the overview strip cursor both read this one value, so they can never
- * disagree. After a skip the plan position jumps to the next block while the
- * ride clock keeps counting from the start.
+ * the athlete stands inside the workout plan. The position is the core's own
+ * unclamped plan clock (`live.planElapsedMs`, ISSUE-332) — the same clock the
+ * graph samples are stamped with — so a ride that continues past the plan end
+ * keeps moving the graph playhead and its x axis while the overview progress
+ * stays clamped at 1000. Only when the DTO carries no plan clock (older
+ * snapshots, fixtures) the position falls back to the clipped derivation from
+ * `blockIndex`, `live.blockRemainingMs` and the overview durations. After a
+ * skip the plan position jumps to the next block while the ride clock keeps
+ * counting from the start.
  */
 export interface WorkoutClock {
-  /** Time inside the workout plan (0 ... totalMs), not the ride clock. */
+  /**
+   * Time inside the workout plan, not the ride clock. It passes `totalMs`
+   * while the ride continues past the plan end (ISSUE-332).
+   */
   readonly elapsedMs: number;
   /** The plan's full length in ms. */
   readonly totalMs: number;
-  /** The plan position in per-mille (0 ... 1000) of `totalMs`. */
+  /** The plan position in per-mille (0 ... 1000) of `totalMs`, clamped. */
   readonly progressPermille: number;
 }
 
@@ -711,11 +720,17 @@ export function workoutClock(dto: SessionStateDto | null): WorkoutClock {
     typeof remaining === "number" && Number.isFinite(remaining)
       ? Math.min(Math.max(remaining, 0), blockMs)
       : blockMs;
-  const positionMs = Math.min(Math.max(completedBefore + (blockMs - remainingMs), 0), totalMs);
+  // The core's plan clock is uncapped (ISSUE-332): a ride past the plan end
+  // keeps counting, so the graph's x axis grows with the ridden time.
+  const planElapsed = live?.planElapsedMs;
+  const positionMs =
+    typeof planElapsed === "number" && Number.isFinite(planElapsed)
+      ? Math.max(planElapsed, 0)
+      : Math.min(Math.max(completedBefore + (blockMs - remainingMs), 0), totalMs);
   return {
     elapsedMs: positionMs,
     totalMs,
-    progressPermille: (positionMs / totalMs) * 1000
+    progressPermille: Math.min((positionMs / totalMs) * 1000, 1000)
   };
 }
 
@@ -1658,7 +1673,9 @@ export class ScreenWorkout extends SbElement {
     // One clock for both components (operator report 2026-12-19): the graph
     // playhead and the overview strip cursor read the same plan position — the
     // ride-clock `elapsedMs` no longer drives the playhead, so a skip moves
-    // both markers to the next block together.
+    // both markers to the next block together. The clock is the core's
+    // uncapped plan clock (ISSUE-332), so a ride past the plan end keeps the
+    // graph's x axis growing while `progressPermille` stays at 1000.
     const clock = workoutClock(dto);
     wide.graph.applyProps({
       mode: this.#graphWindow,

@@ -234,6 +234,7 @@ fn live_readout() -> LiveReadoutDto {
         },
         block_remaining_ms: 480_000,
         workout_remaining_ms: 1_020_000,
+        plan_elapsed_ms: Some(900_000),
         target_zone: Some("z4"),
         tolerance_w: Some(10),
         overview: vec![
@@ -322,6 +323,7 @@ fn free_ride_readout() -> LiveReadoutDto {
         },
         block_remaining_ms: 0,
         workout_remaining_ms: 0,
+        plan_elapsed_ms: None,
         target_zone: None,
         tolerance_w: None,
         overview: Vec::new(),
@@ -414,6 +416,7 @@ fn app_live_readout() -> LiveReadout {
         },
         block_remaining_ms: 480_000,
         workout_remaining_ms: 1_020_000,
+        plan_elapsed_ms: Some(900_000),
         target_zone: Some(Zone::Z4),
         tolerance_w: Some(Watt::saturating(10)),
         overview: vec![
@@ -765,6 +768,10 @@ fn a_free_ride_has_no_plan_zone_or_remaining_time_and_shows_its_resistance_and_g
     assert_eq!(json["progressPermille"], 0);
     assert_eq!(json["blockRemainingMs"], 0);
     assert_eq!(json["workoutRemainingMs"], 0);
+    assert!(
+        json["planElapsedMs"].is_null(),
+        "no plan clock on a free ride"
+    );
     assert_eq!(json["resistanceLevel"], 42);
     assert_eq!(json["notices"], serde_json::json!([]));
     assert_eq!(json["signals"], serde_json::json!([]));
@@ -1132,6 +1139,23 @@ fn live_readout_dto_maps_the_app_read_model_field_by_field() {
     let mut expected = live_readout();
     expected.notices = Vec::new();
     assert_eq!(live_readout_dto(&app_live_readout()), expected);
+}
+
+#[test]
+fn the_plan_clock_of_the_read_model_maps_uncapped_into_the_dto() {
+    // ISSUE-332: a ride that continues past the plan end reports the plan
+    // clock past the plan length, while the remaining time and the progress
+    // stay clamped to the plan (they belong to the overview, not to the graph).
+    let mut live = app_live_readout();
+    live.plan_elapsed_ms = Some(3_100_000);
+    live.workout_remaining_ms = 0;
+    live.progress_permille = 1000;
+    let dto = live_readout_dto(&live);
+    assert_eq!(dto.plan_elapsed_ms, Some(3_100_000));
+    assert_eq!(dto.workout_remaining_ms, 0);
+    assert_eq!(dto.progress_permille, 1000);
+    let json = serde_json::to_value(&dto).unwrap();
+    assert_eq!(json["planElapsedMs"], 3_100_000);
 }
 
 #[test]

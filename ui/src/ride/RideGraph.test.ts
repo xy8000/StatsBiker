@@ -421,14 +421,39 @@ describe("liveGraphScene — the two axes (LIVE-02, LIVE-03, LIVE-10)", () => {
     expect(liveTimeAxisSplits(0, 1800)).toEqual([0, 300, 600, 900, 1200, 1500, 1800]);
     // 50 minutes: 10-minute steps, six labels — the master's rhythm.
     expect(liveTimeAxisSplits(0, 3000)).toEqual([0, 600, 1200, 1800, 2400, 3000]);
-    // 45 minutes: 15-minute steps, four labels.
-    expect(liveTimeAxisSplits(0, 2700)).toEqual([0, 900, 1800, 2700]);
-    // Never more than MAX_TIME_TICKS labels; a span with no round step falls back.
-    expect(MAX_TIME_TICKS).toBe(7);
-    expect(liveTimeAxisSplits(0, 420)).toEqual(timeAxisSplits(0, 420));
+    // 45 minutes: 10-minute steps, five labels; the right edge is not a tick.
+    expect(liveTimeAxisSplits(0, 2700)).toEqual([0, 600, 1200, 1800, 2400]);
+    // ISSUE-332: a ride that ran past the plan end keeps its round minutes and
+    // grows without relabelling (51:40 draws the same ticks as 50:00).
+    expect(liveTimeAxisSplits(0, 3100)).toEqual([0, 600, 1200, 1800, 2400, 3000]);
+    // 60 minutes fills the ladder's seven ticks; one second more keeps them.
+    expect(liveTimeAxisSplits(0, 3600)).toEqual([0, 600, 1200, 1800, 2400, 3000, 3600]);
+    expect(liveTimeAxisSplits(0, 3601)).toEqual([0, 600, 1200, 1800, 2400, 3000, 3600]);
+    // 12 h still fits the 2 h step's seven ticks; beyond that the six even
+    // splits return, because no round step fits the label budget.
+    expect(liveTimeAxisSplits(0, 43200)).toEqual([0, 7200, 14400, 21600, 28800, 36000, 43200]);
+    expect(liveTimeAxisSplits(0, 60000)).toEqual(timeAxisSplits(0, 60000));
+    // 7 minutes: 2-minute steps, four labels — the step need not divide the span.
+    expect(liveTimeAxisSplits(0, 420)).toEqual([0, 120, 240, 360]);
+    // The rolling window anchored at now keeps the six even splits.
     expect(liveTimeAxisSplits(1650, 2250)).toEqual(timeAxisSplits(1650, 2250));
-    expect(liveTimeAxisSplits(0, 1800.5)).toEqual(timeAxisSplits(0, 1800.5));
+    // A fractional span labels its whole minutes inside it.
+    expect(liveTimeAxisSplits(0, 1800.5)).toEqual([0, 300, 600, 900, 1200, 1500, 1800]);
     expect(liveTimeAxisSplits(0, 0)).toEqual([0]);
+    // Never more than MAX_TIME_TICKS labels; every tick is a round multiple of
+    // the step and stays within the scale.
+    expect(MAX_TIME_TICKS).toBe(7);
+    for (const span of [3001, 3125, 4200, 4800, 5400, 7200, 10000, 20000, 36001, 50399]) {
+      const splits = liveTimeAxisSplits(0, span);
+      expect(splits.length).toBeLessThanOrEqual(MAX_TIME_TICKS);
+      expect(splits[0]).toBe(0);
+      const step = (splits[1] ?? 0) - (splits[0] ?? 0);
+      expect(step % 60).toBe(0);
+      for (const value of splits) {
+        expect(value).toBeLessThanOrEqual(span);
+        expect(value % step).toBe(0);
+      }
+    }
     // The live scene wires the minute scale onto its x axis.
     const scene = liveGraphScene(input({ elapsedMs: 900_000, totalMs: 1_800_000 }), 800);
     const splitsFn = scene.options.axes?.[0]?.splits as (
@@ -1266,6 +1291,83 @@ describe("helper guards and element props", () => {
     expect(graph.plan).toEqual(plan);
   });
 
+  it("covers the guard arms: marker axis, omitted word props, plan gap, non-numeric markers and a press off the buttons", async () => {
+    // markerPercent without a usable axis reads as no position.
+    expect(markerPercent(50, null)).toBeNull();
+    expect(markerPercent(50, undefined)).toBeNull();
+    expect(markerPercent(50, [null, null])).toBeNull();
+
+    // A plan whose first block starts after 0:00 leaves the times before it
+    // unfilled (the fill only exists inside [tStartMs, tEndMs]).
+    const shifted = planSegments([{ zone: "z3", durationS: 60, targetW: 200 }])[0]!;
+    const gapScene = liveGraphScene(
+      input({
+        plan: [{ ...shifted, tStartMs: 600_000, tEndMs: 660_000 }],
+        samples: samples([0, 300, 600, 660, 700]),
+        elapsedMs: 700_000,
+        totalMs: 700_000
+      }),
+      RIDE_GRAPH_FALLBACK_WIDTH
+    );
+    const gapXs = gapScene.data[0] as number[];
+    const gapRun = gapScene.data[1] as Array<number | null>;
+    expect(gapRun[gapXs.indexOf(0)]).toBeNull();
+    expect(gapRun[gapXs.indexOf(600)]).toBe(200);
+    expect(gapRun[gapXs.indexOf(700)]).toBeNull();
+
+    // Omitted word props fall back to their defaults; an unusable marker value
+    // becomes null instead of NaN.
+    const graph = createGraph();
+    graph.railState = undefined as unknown as string;
+    graph.mode = undefined as unknown as string;
+    graph.variant = undefined as unknown as string;
+    graph.powerW = "abc";
+    graph.heartRateBpm = "";
+    await flush();
+    expect(graph.railState).toBe("empty");
+    expect(graph.mode).toBe("whole");
+    expect(graph.variant).toBe("live");
+    expect(graph.powerW).toBeNull();
+    expect(graph.heartRateBpm).toBeNull();
+
+    // A plan without resolved endpoints (older callers) still signs and draws.
+    graph.plan = [{ tStartMs: 0, tEndMs: 60_000, targetW: 150, zone: "z2" }];
+    await flush();
+    expect(graph.plan).toEqual([
+      { tStartMs: 0, tEndMs: 60_000, targetW: 150, zone: "z2" }
+    ]);
+
+    // A press on the band (not on a window button) asks for no window.
+    const own: unknown[] = [];
+    graph.addEventListener("sb-action", (event) => own.push((event as CustomEvent).detail));
+    graph
+      .querySelector<HTMLElement>(".sb-ride-graph__band")
+      ?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await flush();
+    expect(own).toEqual([]);
+
+    // A click before the first render finds no parts and is ignored.
+    const fresh = document.createElement("sb-ride-graph") as RideGraph;
+    fresh.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(fresh.mode).toBe("whole");
+  });
+
+  it("writes the playhead attribute even when the plot box carries no overlay to mount it in", async () => {
+    setPlotDriver({
+      create() {
+        return { setData: vi.fn(), setSize: vi.fn(), destroy: vi.fn() };
+      }
+    });
+    try {
+      const graph = createGraph();
+      await flush();
+      expect(graph.getAttribute("data-playhead")).toBe("75");
+      expect(graph.querySelector(".sb-ride-graph__playhead")).toBeNull();
+    } finally {
+      startRecording();
+    }
+  });
+
   it("draws without a ResizeObserver where the runtime has none", async () => {
     const scope = globalThis as unknown as { ResizeObserver?: unknown };
     const original = scope.ResizeObserver;
@@ -1594,5 +1696,67 @@ describe("plan fill on a ramp (ISSUE-324)", () => {
     const indexB = (b.data[0] as number[]).indexOf(300);
     expect((a.data[1] as Array<number | null>)[indexA]).toBe(141);
     expect((b.data[1] as Array<number | null>)[indexB]).toBe(140);
+  });
+});
+
+describe("a ride that continues past the plan end (ISSUE-332)", () => {
+  // The 50:00 plan (3 000 000 ms) ridden 1:40 past its end: the core's samples
+  // carry the uncapped plan clock, the screen's clock reads 3 100 000 ms.
+  const pastPlan = samples([2985, 3000, 3040, 3100]);
+  const overtime = input({
+    mode: "whole",
+    samples: pastPlan,
+    plan: fixturePlan(),
+    elapsedMs: 3_100_000,
+    totalMs: 3_000_000
+  });
+
+  it("keeps the extended range and the samples beyond the plan end in the scene", () => {
+    const scene = liveGraphScene(overtime, RIDE_GRAPH_FALLBACK_WIDTH);
+    expect(scene.range).toEqual({ minS: 0, maxS: 3100 });
+    expect(scene.options.scales?.x?.range).toEqual([0, 3100]);
+    const xs = scene.data[0] as number[];
+    expect(xs).toContain(3040);
+    expect(xs).toContain(3100);
+    // The actual power is drawn past the plan end...
+    const power = scene.data[1 + scene.runCount] as Array<number | null>;
+    expect(power[xs.indexOf(3040)]).not.toBeNull();
+    expect(power[xs.indexOf(3100)]).not.toBeNull();
+    // ...while the plan fill still ends at the plan end (50:00).
+    const lastRun = scene.data[scene.runCount] as Array<number | null>;
+    expect(lastRun[xs.indexOf(3000)]).toBe(113);
+    expect(lastRun[xs.indexOf(3040)]).toBeNull();
+    expect(lastRun[xs.indexOf(3100)]).toBeNull();
+    // The x axis keeps its round minutes up to 50:00, within the tick budget.
+    const splitsFn = scene.options.axes?.[0]?.splits as (
+      self: never,
+      axisIdx: number,
+      scaleMin: number,
+      scaleMax: number,
+      foundIncr: number,
+      foundSpace: number
+    ) => number[];
+    expect(splitsFn(null as never, 0, 0, 3100, 0, 0)).toEqual([0, 600, 1200, 1800, 2400, 3000]);
+  });
+
+  it("hands uPlot the grown x range and the post-plan samples through the element", async () => {
+    const graph = document.createElement("sb-ride-graph") as RideGraph;
+    graph.applyProps({
+      mode: "whole",
+      samples: pastPlan,
+      plan: fixturePlan(),
+      elapsedMs: 3_100_000,
+      totalMs: 3_000_000
+    });
+    document.body.appendChild(graph);
+    await flush();
+    const plot = plots[plots.length - 1];
+    expect(plot).toBeDefined();
+    const xRange = plot?.options.scales?.x?.range;
+    expect(typeof xRange).toBe("function");
+    expect((xRange as unknown as () => [number, number])()).toEqual([0, 3100]);
+    expect(plot?.data[0] as number[]).toContain(3100);
+    // Whole ride: now sits at the right edge of the grown range.
+    expect(graph.getAttribute("data-playhead")).toBe("100");
   });
 });

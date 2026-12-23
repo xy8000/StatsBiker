@@ -168,6 +168,15 @@ pub struct LiveReadout {
     pub block_remaining_ms: i64,
     /// Remaining time in the whole plan, on the domain clock.
     pub workout_remaining_ms: i64,
+    /// The plan clock the ride has reached at this poll (ISSUE-332):
+    /// `plan_time_of(plan_offsets, now)`, the very clock `graph[].plan_t_ms`
+    /// stamps on the samples, and **uncapped by the plan length** — a ride
+    /// that continues past the plan end keeps counting, so the live graph's
+    /// x axis extends with the ridden time instead of stopping at the plan
+    /// end. `None` on a free ride, which has no plan. The remaining times and
+    /// `progress_permille` stay clamped to the plan (they are the overview's
+    /// 0 … 1000 progress, not the graph's clock).
+    pub plan_elapsed_ms: Option<i64>,
     /// The current target's ANA-11 zone; `None` with no target.
     pub target_zone: Option<Zone>,
     /// The ERG tolerance band half-width of the current target in watts

@@ -629,9 +629,13 @@ pub struct LiveSampleDto {
     pub heart_rate_bpm: Option<u8>,
 }
 
-/// The live graph's bounded sample series (LIVE-02, LIVE-03, LIVE-10): the
-/// core decimates and windows it to the plan span, so the screen plots the
-/// DTO instead of buffering its own polls (a reload keeps the trace). A
+/// The live graph's sample series (LIVE-02, LIVE-03, LIVE-10): the core sends
+/// every recorded sample carrying power and/or heart rate, stamped with the
+/// plan clock (`planTMs`), so the screen plots the DTO instead of buffering
+/// its own polls (a reload keeps the trace). The series is neither decimated
+/// nor cut at the plan span: on a ride that continues past the plan end,
+/// `planTMs` passes the plan's total and the graph's x axis grows with the
+/// ridden time (ISSUE-332). A
 /// metric with no source is `null` at that sample and a gap stays a hole,
 /// never an interpolated value. A free ride (WKT-26, operator decision
 /// 2026-12-20) draws the same series of the watts actually ridden, with no
@@ -758,7 +762,10 @@ impl From<&RideSignal> for SignalDto {
 /// empty; `leadInRemainingMs` counts the 5 s resume
 /// lead-in down to 0 (0 when no lead-in runs, LIVE-12); `blockRemainingMs` and
 /// `workoutRemainingMs` are the plan's remaining times on the domain clock (0
-/// on a free ride).
+/// on a free ride); `planElapsedMs` is the plan clock the ride has reached —
+/// uncapped, so it passes the plan's total when the ride continues past the
+/// plan end (ISSUE-332) and the live graph's x axis follows the ridden time
+/// (`null` on a free ride).
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
@@ -788,6 +795,11 @@ pub struct LiveReadoutDto {
     pub interval_avg: IntervalAvgDto,
     pub block_remaining_ms: i64,
     pub workout_remaining_ms: i64,
+    /// The plan clock the ride has reached, uncapped by the plan length
+    /// (ISSUE-332): it passes the plan's total when the ride continues past
+    /// the plan end, so the live graph's x axis extends with the ridden time;
+    /// `null` on a free ride.
+    pub plan_elapsed_ms: Option<i64>,
     /// The current target's ANA-11 zone word, `z1` … `z7`; `null` on a free ride.
     pub target_zone: Option<&'static str>,
     /// The ERG tolerance band half-width in watts of the current target at
@@ -857,6 +869,7 @@ pub fn live_readout_dto(live: &LiveReadout) -> LiveReadoutDto {
         },
         block_remaining_ms: live.block_remaining_ms,
         workout_remaining_ms: live.workout_remaining_ms,
+        plan_elapsed_ms: live.plan_elapsed_ms,
         target_zone: live.target_zone.map(Zone::word),
         tolerance_w: live.tolerance_w.map(|watts| watts.value()),
         overview: live

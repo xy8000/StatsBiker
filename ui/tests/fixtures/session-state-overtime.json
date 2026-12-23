@@ -1,0 +1,2128 @@
+{
+  "state": "running",
+  "workoutId": "starter-sweet-spot-3x10",
+  "name": "Sweet Spot 3 \u00d7 10",
+  "description": "Three ten-minute blocks at 90 % FTP.",
+  "plan": {
+    "workoutId": "starter-sweet-spot-3x10",
+    "name": "Sweet Spot 3 \u00d7 10",
+    "repeatCount": 3,
+    "blocks": [
+      {
+        "index": 0,
+        "label": "Warm-up",
+        "kind": "warmup",
+        "durationS": 600,
+        "target": {
+          "kind": "power",
+          "value": {
+            "kind": "percentFtp",
+            "percent": 66
+          }
+        },
+        "cadenceRpm": null
+      },
+      {
+        "index": 1,
+        "label": "10 min at 90 %",
+        "kind": "work",
+        "durationS": 600,
+        "target": {
+          "kind": "power",
+          "value": {
+            "kind": "percentFtp",
+            "percent": 90
+          }
+        },
+        "cadenceRpm": null
+      },
+      {
+        "index": 2,
+        "label": "2 min at 60 %",
+        "kind": "recovery",
+        "durationS": 120,
+        "target": {
+          "kind": "power",
+          "value": {
+            "kind": "percentFtp",
+            "percent": 60
+          }
+        },
+        "cadenceRpm": null
+      },
+      {
+        "index": 3,
+        "label": "10 min at 90 %",
+        "kind": "work",
+        "durationS": 600,
+        "target": {
+          "kind": "power",
+          "value": {
+            "kind": "percentFtp",
+            "percent": 90
+          }
+        },
+        "cadenceRpm": null
+      },
+      {
+        "index": 4,
+        "label": "2 min at 60 %",
+        "kind": "recovery",
+        "durationS": 120,
+        "target": {
+          "kind": "power",
+          "value": {
+            "kind": "percentFtp",
+            "percent": 60
+          }
+        },
+        "cadenceRpm": null
+      },
+      {
+        "index": 5,
+        "label": "10 min at 90 %",
+        "kind": "work",
+        "durationS": 600,
+        "target": {
+          "kind": "power",
+          "value": {
+            "kind": "percentFtp",
+            "percent": 90
+          }
+        },
+        "cadenceRpm": null
+      },
+      {
+        "index": 6,
+        "label": "Cool-down",
+        "kind": "cooldown",
+        "durationS": 360,
+        "target": {
+          "kind": "power",
+          "value": {
+            "kind": "percentFtp",
+            "percent": 50
+          }
+        },
+        "cadenceRpm": null
+      }
+    ],
+    "totalDurationS": 3000,
+    "totalWorkKj": 518,
+    "checksum": "fnv1a64:0123456789abcdef"
+  },
+  "repeat": {
+    "count": 3,
+    "min": 1,
+    "max": 99
+  },
+  "rideId": "ride-01",
+  "elapsedMs": 3100000,
+  "paused": false,
+  "inLeadIn": false,
+  "blockIndex": 6,
+  "blockCount": 7,
+  "targetW": 113,
+  "writtenTargetW": 113,
+  "setpoint": "applied",
+  "enforcing": true,
+  "controlMode": "erg",
+  "samples": 3100,
+  "ftpW": 225,
+  "startScalePercent": 100,
+  "scalePercent": 100,
+  "effectiveFtpW": 225,
+  "canScaleUp": true,
+  "canScaleDown": true,
+  "freeTargetMinW": 25,
+  "freeTargetMaxW": 1500,
+  "freeTargetStepW": 5,
+  "live": {
+    "powerW": 218,
+    "powerSource": "Wahoo Kickr V5:power",
+    "powerAgeMs": 120,
+    "powerStale": false,
+    "cadenceRpm": 87,
+    "cadenceSource": "Wahoo cadence:cadence",
+    "cadenceAgeMs": 140,
+    "cadenceStale": false,
+    "heartRateBpm": 142,
+    "heartRateSource": "Garmin HRM:hr",
+    "heartRateAgeMs": 300,
+    "heartRateStale": false,
+    "intervalAvg": {
+      "powerW": 150,
+      "heartRateBpm": 152,
+      "cadenceRpm": 88
+    },
+    "blockRemainingMs": 0,
+    "workoutRemainingMs": 0,
+    "targetZone": "z1",
+    "toleranceW": 10,
+    "overview": [
+      {
+        "label": "WU",
+        "kind": "warmup",
+        "durationS": 600,
+        "zone": "z2",
+        "heightPermille": 660,
+        "fromPermille": 660,
+        "toPermille": 660,
+        "targetW": 149,
+        "fromW": 149,
+        "toW": 149
+      },
+      {
+        "label": "SS",
+        "kind": "work",
+        "durationS": 600,
+        "zone": "z3",
+        "heightPermille": 900,
+        "fromPermille": 900,
+        "toPermille": 900,
+        "targetW": 203,
+        "fromW": 203,
+        "toW": 203
+      },
+      {
+        "label": "EC",
+        "kind": "recovery",
+        "durationS": 120,
+        "zone": "z2",
+        "heightPermille": 600,
+        "fromPermille": 600,
+        "toPermille": 600,
+        "targetW": 135,
+        "fromW": 135,
+        "toW": 135
+      },
+      {
+        "label": "SS",
+        "kind": "work",
+        "durationS": 600,
+        "zone": "z3",
+        "heightPermille": 900,
+        "fromPermille": 900,
+        "toPermille": 900,
+        "targetW": 203,
+        "fromW": 203,
+        "toW": 203
+      },
+      {
+        "label": "EC",
+        "kind": "recovery",
+        "durationS": 120,
+        "zone": "z2",
+        "heightPermille": 600,
+        "fromPermille": 600,
+        "toPermille": 600,
+        "targetW": 135,
+        "fromW": 135,
+        "toW": 135
+      },
+      {
+        "label": "SS",
+        "kind": "work",
+        "durationS": 600,
+        "zone": "z3",
+        "heightPermille": 900,
+        "fromPermille": 900,
+        "toPermille": 900,
+        "targetW": 203,
+        "fromW": 203,
+        "toW": 203
+      },
+      {
+        "label": "CD",
+        "kind": "cooldown",
+        "durationS": 360,
+        "zone": "z1",
+        "heightPermille": 500,
+        "fromPermille": 500,
+        "toPermille": 500,
+        "targetW": 113,
+        "fromW": 113,
+        "toW": 113
+      }
+    ],
+    "graph": {
+      "samples": [
+        {
+          "tMs": 0,
+          "planTMs": 0,
+          "powerW": 125,
+          "heartRateBpm": 118
+        },
+        {
+          "tMs": 10000,
+          "planTMs": 10000,
+          "powerW": 132,
+          "heartRateBpm": 121
+        },
+        {
+          "tMs": 20000,
+          "planTMs": 20000,
+          "powerW": 139,
+          "heartRateBpm": 118
+        },
+        {
+          "tMs": 30000,
+          "planTMs": 30000,
+          "powerW": 131,
+          "heartRateBpm": 121
+        },
+        {
+          "tMs": 40000,
+          "planTMs": 40000,
+          "powerW": 138,
+          "heartRateBpm": 118
+        },
+        {
+          "tMs": 50000,
+          "planTMs": 50000,
+          "powerW": 130,
+          "heartRateBpm": 121
+        },
+        {
+          "tMs": 60000,
+          "planTMs": 60000,
+          "powerW": 137,
+          "heartRateBpm": 118
+        },
+        {
+          "tMs": 70000,
+          "planTMs": 70000,
+          "powerW": 129,
+          "heartRateBpm": 121
+        },
+        {
+          "tMs": 80000,
+          "planTMs": 80000,
+          "powerW": 136,
+          "heartRateBpm": 118
+        },
+        {
+          "tMs": 90000,
+          "planTMs": 90000,
+          "powerW": 128,
+          "heartRateBpm": 121
+        },
+        {
+          "tMs": 100000,
+          "planTMs": 100000,
+          "powerW": 135,
+          "heartRateBpm": 118
+        },
+        {
+          "tMs": 110000,
+          "planTMs": 110000,
+          "powerW": 127,
+          "heartRateBpm": 121
+        },
+        {
+          "tMs": 120000,
+          "planTMs": 120000,
+          "powerW": 134,
+          "heartRateBpm": 118
+        },
+        {
+          "tMs": 130000,
+          "planTMs": 130000,
+          "powerW": 126,
+          "heartRateBpm": 121
+        },
+        {
+          "tMs": 140000,
+          "planTMs": 140000,
+          "powerW": 133,
+          "heartRateBpm": 118
+        },
+        {
+          "tMs": 150000,
+          "planTMs": 150000,
+          "powerW": 125,
+          "heartRateBpm": 121
+        },
+        {
+          "tMs": 160000,
+          "planTMs": 160000,
+          "powerW": 132,
+          "heartRateBpm": 118
+        },
+        {
+          "tMs": 170000,
+          "planTMs": 170000,
+          "powerW": 139,
+          "heartRateBpm": 121
+        },
+        {
+          "tMs": 180000,
+          "planTMs": 180000,
+          "powerW": 131,
+          "heartRateBpm": 118
+        },
+        {
+          "tMs": 190000,
+          "planTMs": 190000,
+          "powerW": 138,
+          "heartRateBpm": 121
+        },
+        {
+          "tMs": 200000,
+          "planTMs": 200000,
+          "powerW": 130,
+          "heartRateBpm": 118
+        },
+        {
+          "tMs": 210000,
+          "planTMs": 210000,
+          "powerW": 137,
+          "heartRateBpm": 121
+        },
+        {
+          "tMs": 220000,
+          "planTMs": 220000,
+          "powerW": 129,
+          "heartRateBpm": 118
+        },
+        {
+          "tMs": 230000,
+          "planTMs": 230000,
+          "powerW": 136,
+          "heartRateBpm": 121
+        },
+        {
+          "tMs": 240000,
+          "planTMs": 240000,
+          "powerW": 128,
+          "heartRateBpm": 118
+        },
+        {
+          "tMs": 250000,
+          "planTMs": 250000,
+          "powerW": 135,
+          "heartRateBpm": 121
+        },
+        {
+          "tMs": 260000,
+          "planTMs": 260000,
+          "powerW": 127,
+          "heartRateBpm": 118
+        },
+        {
+          "tMs": 270000,
+          "planTMs": 270000,
+          "powerW": 134,
+          "heartRateBpm": 121
+        },
+        {
+          "tMs": 280000,
+          "planTMs": 280000,
+          "powerW": 126,
+          "heartRateBpm": 118
+        },
+        {
+          "tMs": 290000,
+          "planTMs": 290000,
+          "powerW": 133,
+          "heartRateBpm": 121
+        },
+        {
+          "tMs": 300000,
+          "planTMs": 300000,
+          "powerW": 125,
+          "heartRateBpm": 118
+        },
+        {
+          "tMs": 310000,
+          "planTMs": 310000,
+          "powerW": 132,
+          "heartRateBpm": 121
+        },
+        {
+          "tMs": 320000,
+          "planTMs": 320000,
+          "powerW": 139,
+          "heartRateBpm": 118
+        },
+        {
+          "tMs": 330000,
+          "planTMs": 330000,
+          "powerW": 131,
+          "heartRateBpm": 121
+        },
+        {
+          "tMs": 340000,
+          "planTMs": 340000,
+          "powerW": 138,
+          "heartRateBpm": 118
+        },
+        {
+          "tMs": 350000,
+          "planTMs": 350000,
+          "powerW": 130,
+          "heartRateBpm": 121
+        },
+        {
+          "tMs": 360000,
+          "planTMs": 360000,
+          "powerW": 137,
+          "heartRateBpm": 118
+        },
+        {
+          "tMs": 370000,
+          "planTMs": 370000,
+          "powerW": 129,
+          "heartRateBpm": 121
+        },
+        {
+          "tMs": 380000,
+          "planTMs": 380000,
+          "powerW": 136,
+          "heartRateBpm": 118
+        },
+        {
+          "tMs": 390000,
+          "planTMs": 390000,
+          "powerW": 128,
+          "heartRateBpm": 121
+        },
+        {
+          "tMs": 400000,
+          "planTMs": 400000,
+          "powerW": 135,
+          "heartRateBpm": 118
+        },
+        {
+          "tMs": 410000,
+          "planTMs": 410000,
+          "powerW": 127,
+          "heartRateBpm": 121
+        },
+        {
+          "tMs": 420000,
+          "planTMs": 420000,
+          "powerW": 134,
+          "heartRateBpm": 118
+        },
+        {
+          "tMs": 430000,
+          "planTMs": 430000,
+          "powerW": 126,
+          "heartRateBpm": 121
+        },
+        {
+          "tMs": 440000,
+          "planTMs": 440000,
+          "powerW": 133,
+          "heartRateBpm": 118
+        },
+        {
+          "tMs": 450000,
+          "planTMs": 450000,
+          "powerW": 125,
+          "heartRateBpm": 121
+        },
+        {
+          "tMs": 460000,
+          "planTMs": 460000,
+          "powerW": 132,
+          "heartRateBpm": 118
+        },
+        {
+          "tMs": 470000,
+          "planTMs": 470000,
+          "powerW": 139,
+          "heartRateBpm": 121
+        },
+        {
+          "tMs": 480000,
+          "planTMs": 480000,
+          "powerW": 131,
+          "heartRateBpm": 118
+        },
+        {
+          "tMs": 490000,
+          "planTMs": 490000,
+          "powerW": 138,
+          "heartRateBpm": 121
+        },
+        {
+          "tMs": 500000,
+          "planTMs": 500000,
+          "powerW": 130,
+          "heartRateBpm": 118
+        },
+        {
+          "tMs": 510000,
+          "planTMs": 510000,
+          "powerW": 137,
+          "heartRateBpm": 121
+        },
+        {
+          "tMs": 520000,
+          "planTMs": 520000,
+          "powerW": 129,
+          "heartRateBpm": 118
+        },
+        {
+          "tMs": 530000,
+          "planTMs": 530000,
+          "powerW": 136,
+          "heartRateBpm": 121
+        },
+        {
+          "tMs": 540000,
+          "planTMs": 540000,
+          "powerW": 128,
+          "heartRateBpm": 118
+        },
+        {
+          "tMs": 550000,
+          "planTMs": 550000,
+          "powerW": 135,
+          "heartRateBpm": 121
+        },
+        {
+          "tMs": 560000,
+          "planTMs": 560000,
+          "powerW": 127,
+          "heartRateBpm": 118
+        },
+        {
+          "tMs": 570000,
+          "planTMs": 570000,
+          "powerW": 134,
+          "heartRateBpm": 121
+        },
+        {
+          "tMs": 580000,
+          "planTMs": 580000,
+          "powerW": 126,
+          "heartRateBpm": 118
+        },
+        {
+          "tMs": 590000,
+          "planTMs": 590000,
+          "powerW": 133,
+          "heartRateBpm": 121
+        },
+        {
+          "tMs": 600000,
+          "planTMs": 600000,
+          "powerW": 198,
+          "heartRateBpm": 126
+        },
+        {
+          "tMs": 610000,
+          "planTMs": 610000,
+          "powerW": 203,
+          "heartRateBpm": 129
+        },
+        {
+          "tMs": 620000,
+          "planTMs": 620000,
+          "powerW": 208,
+          "heartRateBpm": 132
+        },
+        {
+          "tMs": 630000,
+          "planTMs": 630000,
+          "powerW": 201,
+          "heartRateBpm": 135
+        },
+        {
+          "tMs": 640000,
+          "planTMs": 640000,
+          "powerW": 206,
+          "heartRateBpm": 128
+        },
+        {
+          "tMs": 650000,
+          "planTMs": 650000,
+          "powerW": 199,
+          "heartRateBpm": 131
+        },
+        {
+          "tMs": 660000,
+          "planTMs": 660000,
+          "powerW": 204,
+          "heartRateBpm": 134
+        },
+        {
+          "tMs": 670000,
+          "planTMs": 670000,
+          "powerW": 209,
+          "heartRateBpm": 127
+        },
+        {
+          "tMs": 680000,
+          "planTMs": 680000,
+          "powerW": 202,
+          "heartRateBpm": 130
+        },
+        {
+          "tMs": 690000,
+          "planTMs": 690000,
+          "powerW": 207,
+          "heartRateBpm": 133
+        },
+        {
+          "tMs": 700000,
+          "planTMs": 700000,
+          "powerW": 200,
+          "heartRateBpm": 126
+        },
+        {
+          "tMs": 710000,
+          "planTMs": 710000,
+          "powerW": 205,
+          "heartRateBpm": 129
+        },
+        {
+          "tMs": 720000,
+          "planTMs": 720000,
+          "powerW": 198,
+          "heartRateBpm": 132
+        },
+        {
+          "tMs": 730000,
+          "planTMs": 730000,
+          "powerW": 203,
+          "heartRateBpm": 135
+        },
+        {
+          "tMs": 740000,
+          "planTMs": 740000,
+          "powerW": 208,
+          "heartRateBpm": 128
+        },
+        {
+          "tMs": 750000,
+          "planTMs": 750000,
+          "powerW": 201,
+          "heartRateBpm": 131
+        },
+        {
+          "tMs": 760000,
+          "planTMs": 760000,
+          "powerW": 206,
+          "heartRateBpm": 134
+        },
+        {
+          "tMs": 770000,
+          "planTMs": 770000,
+          "powerW": 199,
+          "heartRateBpm": 127
+        },
+        {
+          "tMs": 780000,
+          "planTMs": 780000,
+          "powerW": 204,
+          "heartRateBpm": 130
+        },
+        {
+          "tMs": 790000,
+          "planTMs": 790000,
+          "powerW": 209,
+          "heartRateBpm": 133
+        },
+        {
+          "tMs": 800000,
+          "planTMs": 800000,
+          "powerW": 202,
+          "heartRateBpm": 126
+        },
+        {
+          "tMs": 810000,
+          "planTMs": 810000,
+          "powerW": 207,
+          "heartRateBpm": 129
+        },
+        {
+          "tMs": 820000,
+          "planTMs": 820000,
+          "powerW": 200,
+          "heartRateBpm": 132
+        },
+        {
+          "tMs": 830000,
+          "planTMs": 830000,
+          "powerW": 205,
+          "heartRateBpm": 135
+        },
+        {
+          "tMs": 840000,
+          "planTMs": 840000,
+          "powerW": 198,
+          "heartRateBpm": 128
+        },
+        {
+          "tMs": 850000,
+          "planTMs": 850000,
+          "powerW": 203,
+          "heartRateBpm": 131
+        },
+        {
+          "tMs": 860000,
+          "planTMs": 860000,
+          "powerW": 208,
+          "heartRateBpm": 134
+        },
+        {
+          "tMs": 870000,
+          "planTMs": 870000,
+          "powerW": 201,
+          "heartRateBpm": 127
+        },
+        {
+          "tMs": 880000,
+          "planTMs": 880000,
+          "powerW": 206,
+          "heartRateBpm": 130
+        },
+        {
+          "tMs": 890000,
+          "planTMs": 890000,
+          "powerW": 199,
+          "heartRateBpm": 133
+        },
+        {
+          "tMs": 900000,
+          "planTMs": 900000,
+          "powerW": 204,
+          "heartRateBpm": 126
+        },
+        {
+          "tMs": 910000,
+          "planTMs": 910000,
+          "powerW": 209,
+          "heartRateBpm": 129
+        },
+        {
+          "tMs": 920000,
+          "planTMs": 920000,
+          "powerW": 202,
+          "heartRateBpm": 132
+        },
+        {
+          "tMs": 930000,
+          "planTMs": 930000,
+          "powerW": 207,
+          "heartRateBpm": 135
+        },
+        {
+          "tMs": 940000,
+          "planTMs": 940000,
+          "powerW": 200,
+          "heartRateBpm": 128
+        },
+        {
+          "tMs": 950000,
+          "planTMs": 950000,
+          "powerW": 205,
+          "heartRateBpm": 131
+        },
+        {
+          "tMs": 960000,
+          "planTMs": 960000,
+          "powerW": 198,
+          "heartRateBpm": 134
+        },
+        {
+          "tMs": 970000,
+          "planTMs": 970000,
+          "powerW": 203,
+          "heartRateBpm": 127
+        },
+        {
+          "tMs": 980000,
+          "planTMs": 980000,
+          "powerW": 208,
+          "heartRateBpm": 130
+        },
+        {
+          "tMs": 990000,
+          "planTMs": 990000,
+          "powerW": 201,
+          "heartRateBpm": 133
+        },
+        {
+          "tMs": 1000000,
+          "planTMs": 1000000,
+          "powerW": 206,
+          "heartRateBpm": 126
+        },
+        {
+          "tMs": 1010000,
+          "planTMs": 1010000,
+          "powerW": 199,
+          "heartRateBpm": 129
+        },
+        {
+          "tMs": 1020000,
+          "planTMs": 1020000,
+          "powerW": 204,
+          "heartRateBpm": 132
+        },
+        {
+          "tMs": 1030000,
+          "planTMs": 1030000,
+          "powerW": 209,
+          "heartRateBpm": 135
+        },
+        {
+          "tMs": 1040000,
+          "planTMs": 1040000,
+          "powerW": 202,
+          "heartRateBpm": 128
+        },
+        {
+          "tMs": 1050000,
+          "planTMs": 1050000,
+          "powerW": 207,
+          "heartRateBpm": 131
+        },
+        {
+          "tMs": 1060000,
+          "planTMs": 1060000,
+          "powerW": 200,
+          "heartRateBpm": 134
+        },
+        {
+          "tMs": 1070000,
+          "planTMs": 1070000,
+          "powerW": 205,
+          "heartRateBpm": 127
+        },
+        {
+          "tMs": 1080000,
+          "planTMs": 1080000,
+          "powerW": 198,
+          "heartRateBpm": 130
+        },
+        {
+          "tMs": 1090000,
+          "planTMs": 1090000,
+          "powerW": 203,
+          "heartRateBpm": 133
+        },
+        {
+          "tMs": 1100000,
+          "planTMs": 1100000,
+          "powerW": 208,
+          "heartRateBpm": 126
+        },
+        {
+          "tMs": 1110000,
+          "planTMs": 1110000,
+          "powerW": 201,
+          "heartRateBpm": 129
+        },
+        {
+          "tMs": 1120000,
+          "planTMs": 1120000,
+          "powerW": 206,
+          "heartRateBpm": 132
+        },
+        {
+          "tMs": 1130000,
+          "planTMs": 1130000,
+          "powerW": 199,
+          "heartRateBpm": 135
+        },
+        {
+          "tMs": 1140000,
+          "planTMs": 1140000,
+          "powerW": 204,
+          "heartRateBpm": 128
+        },
+        {
+          "tMs": 1150000,
+          "planTMs": 1150000,
+          "powerW": 209,
+          "heartRateBpm": 131
+        },
+        {
+          "tMs": 1160000,
+          "planTMs": 1160000,
+          "powerW": 202,
+          "heartRateBpm": 134
+        },
+        {
+          "tMs": 1170000,
+          "planTMs": 1170000,
+          "powerW": 207,
+          "heartRateBpm": 127
+        },
+        {
+          "tMs": 1180000,
+          "planTMs": 1180000,
+          "powerW": 200,
+          "heartRateBpm": 130
+        },
+        {
+          "tMs": 1190000,
+          "planTMs": 1190000,
+          "powerW": 205,
+          "heartRateBpm": 133
+        },
+        {
+          "tMs": 1200000,
+          "planTMs": 1200000,
+          "powerW": 132,
+          "heartRateBpm": 130
+        },
+        {
+          "tMs": 1210000,
+          "planTMs": 1210000,
+          "powerW": 139,
+          "heartRateBpm": 131
+        },
+        {
+          "tMs": 1220000,
+          "planTMs": 1220000,
+          "powerW": 138,
+          "heartRateBpm": 132
+        },
+        {
+          "tMs": 1230000,
+          "planTMs": 1230000,
+          "powerW": 137,
+          "heartRateBpm": 133
+        },
+        {
+          "tMs": 1240000,
+          "planTMs": 1240000,
+          "powerW": 136,
+          "heartRateBpm": 134
+        },
+        {
+          "tMs": 1250000,
+          "planTMs": 1250000,
+          "powerW": 135,
+          "heartRateBpm": 135
+        },
+        {
+          "tMs": 1260000,
+          "planTMs": 1260000,
+          "powerW": 134,
+          "heartRateBpm": 136
+        },
+        {
+          "tMs": 1270000,
+          "planTMs": 1270000,
+          "powerW": 133,
+          "heartRateBpm": 137
+        },
+        {
+          "tMs": 1280000,
+          "planTMs": 1280000,
+          "powerW": 132,
+          "heartRateBpm": 130
+        },
+        {
+          "tMs": 1290000,
+          "planTMs": 1290000,
+          "powerW": 139,
+          "heartRateBpm": 131
+        },
+        {
+          "tMs": 1300000,
+          "planTMs": 1300000,
+          "powerW": 138,
+          "heartRateBpm": 132
+        },
+        {
+          "tMs": 1310000,
+          "planTMs": 1310000,
+          "powerW": 137,
+          "heartRateBpm": 133
+        },
+        {
+          "tMs": 1320000,
+          "planTMs": 1320000,
+          "powerW": 200,
+          "heartRateBpm": 138
+        },
+        {
+          "tMs": 1330000,
+          "planTMs": 1330000,
+          "powerW": 205,
+          "heartRateBpm": 141
+        },
+        {
+          "tMs": 1340000,
+          "planTMs": 1340000,
+          "powerW": 210,
+          "heartRateBpm": 134
+        },
+        {
+          "tMs": 1350000,
+          "planTMs": 1350000,
+          "powerW": 204,
+          "heartRateBpm": 137
+        },
+        {
+          "tMs": 1360000,
+          "planTMs": 1360000,
+          "powerW": 209,
+          "heartRateBpm": 140
+        },
+        {
+          "tMs": 1370000,
+          "planTMs": 1370000,
+          "powerW": 203,
+          "heartRateBpm": 133
+        },
+        {
+          "tMs": 1380000,
+          "planTMs": 1380000,
+          "powerW": 208,
+          "heartRateBpm": 136
+        },
+        {
+          "tMs": 1390000,
+          "planTMs": 1390000,
+          "powerW": 202,
+          "heartRateBpm": 139
+        },
+        {
+          "tMs": 1400000,
+          "planTMs": 1400000,
+          "powerW": 207,
+          "heartRateBpm": 132
+        },
+        {
+          "tMs": 1410000,
+          "planTMs": 1410000,
+          "powerW": 201,
+          "heartRateBpm": 135
+        },
+        {
+          "tMs": 1420000,
+          "planTMs": 1420000,
+          "powerW": 206,
+          "heartRateBpm": 138
+        },
+        {
+          "tMs": 1430000,
+          "planTMs": 1430000,
+          "powerW": 200,
+          "heartRateBpm": 141
+        },
+        {
+          "tMs": 1440000,
+          "planTMs": 1440000,
+          "powerW": 205,
+          "heartRateBpm": 134
+        },
+        {
+          "tMs": 1450000,
+          "planTMs": 1450000,
+          "powerW": 210,
+          "heartRateBpm": 137
+        },
+        {
+          "tMs": 1460000,
+          "planTMs": 1460000,
+          "powerW": 204,
+          "heartRateBpm": 140
+        },
+        {
+          "tMs": 1470000,
+          "planTMs": 1470000,
+          "powerW": 209,
+          "heartRateBpm": 133
+        },
+        {
+          "tMs": 1480000,
+          "planTMs": 1480000,
+          "powerW": 203,
+          "heartRateBpm": 136
+        },
+        {
+          "tMs": 1490000,
+          "planTMs": 1490000,
+          "powerW": 208,
+          "heartRateBpm": 139
+        },
+        {
+          "tMs": 1500000,
+          "planTMs": 1500000,
+          "powerW": 202,
+          "heartRateBpm": 132
+        },
+        {
+          "tMs": 1510000,
+          "planTMs": 1510000,
+          "powerW": 207,
+          "heartRateBpm": 135
+        },
+        {
+          "tMs": 1520000,
+          "planTMs": 1520000,
+          "powerW": 201,
+          "heartRateBpm": 138
+        },
+        {
+          "tMs": 1530000,
+          "planTMs": 1530000,
+          "powerW": 206,
+          "heartRateBpm": 141
+        },
+        {
+          "tMs": 1540000,
+          "planTMs": 1540000,
+          "powerW": 200,
+          "heartRateBpm": 134
+        },
+        {
+          "tMs": 1550000,
+          "planTMs": 1550000,
+          "powerW": 205,
+          "heartRateBpm": 137
+        },
+        {
+          "tMs": 1560000,
+          "planTMs": 1560000,
+          "powerW": 210,
+          "heartRateBpm": 140
+        },
+        {
+          "tMs": 1570000,
+          "planTMs": 1570000,
+          "powerW": 204,
+          "heartRateBpm": 133
+        },
+        {
+          "tMs": 1580000,
+          "planTMs": 1580000,
+          "powerW": 209,
+          "heartRateBpm": 136
+        },
+        {
+          "tMs": 1590000,
+          "planTMs": 1590000,
+          "powerW": 203,
+          "heartRateBpm": 139
+        },
+        {
+          "tMs": 1600000,
+          "planTMs": 1600000,
+          "powerW": 208,
+          "heartRateBpm": 132
+        },
+        {
+          "tMs": 1610000,
+          "planTMs": 1610000,
+          "powerW": 202,
+          "heartRateBpm": 135
+        },
+        {
+          "tMs": 1620000,
+          "planTMs": 1620000,
+          "powerW": 207,
+          "heartRateBpm": 138
+        },
+        {
+          "tMs": 1630000,
+          "planTMs": 1630000,
+          "powerW": 201,
+          "heartRateBpm": 141
+        },
+        {
+          "tMs": 1640000,
+          "planTMs": 1640000,
+          "powerW": 206,
+          "heartRateBpm": 134
+        },
+        {
+          "tMs": 1650000,
+          "planTMs": 1650000,
+          "powerW": 200,
+          "heartRateBpm": 137
+        },
+        {
+          "tMs": 1660000,
+          "planTMs": 1660000,
+          "powerW": 205,
+          "heartRateBpm": 140
+        },
+        {
+          "tMs": 1670000,
+          "planTMs": 1670000,
+          "powerW": 210,
+          "heartRateBpm": 133
+        },
+        {
+          "tMs": 1680000,
+          "planTMs": 1680000,
+          "powerW": 204,
+          "heartRateBpm": 136
+        },
+        {
+          "tMs": 1690000,
+          "planTMs": 1690000,
+          "powerW": 209,
+          "heartRateBpm": 139
+        },
+        {
+          "tMs": 1700000,
+          "planTMs": 1700000,
+          "powerW": 203,
+          "heartRateBpm": 132
+        },
+        {
+          "tMs": 1710000,
+          "planTMs": 1710000,
+          "powerW": 208,
+          "heartRateBpm": 135
+        },
+        {
+          "tMs": 1720000,
+          "planTMs": 1720000,
+          "powerW": 202,
+          "heartRateBpm": 138
+        },
+        {
+          "tMs": 1730000,
+          "planTMs": 1730000,
+          "powerW": 207,
+          "heartRateBpm": 141
+        },
+        {
+          "tMs": 1740000,
+          "planTMs": 1740000,
+          "powerW": 201,
+          "heartRateBpm": 134
+        },
+        {
+          "tMs": 1750000,
+          "planTMs": 1750000,
+          "powerW": 206,
+          "heartRateBpm": 137
+        },
+        {
+          "tMs": 1760000,
+          "planTMs": 1760000,
+          "powerW": 200,
+          "heartRateBpm": 140
+        },
+        {
+          "tMs": 1770000,
+          "planTMs": 1770000,
+          "powerW": 205,
+          "heartRateBpm": 133
+        },
+        {
+          "tMs": 1780000,
+          "planTMs": 1780000,
+          "powerW": 210,
+          "heartRateBpm": 136
+        },
+        {
+          "tMs": 1790000,
+          "planTMs": 1790000,
+          "powerW": 204,
+          "heartRateBpm": 139
+        },
+        {
+          "tMs": 1800000,
+          "planTMs": 1800000,
+          "powerW": 209,
+          "heartRateBpm": 132
+        },
+        {
+          "tMs": 1810000,
+          "planTMs": 1810000,
+          "powerW": 203,
+          "heartRateBpm": 135
+        },
+        {
+          "tMs": 1820000,
+          "planTMs": 1820000,
+          "powerW": 208,
+          "heartRateBpm": 138
+        },
+        {
+          "tMs": 1830000,
+          "planTMs": 1830000,
+          "powerW": 202,
+          "heartRateBpm": 141
+        },
+        {
+          "tMs": 1840000,
+          "planTMs": 1840000,
+          "powerW": 207,
+          "heartRateBpm": 134
+        },
+        {
+          "tMs": 1850000,
+          "planTMs": 1850000,
+          "powerW": 201,
+          "heartRateBpm": 137
+        },
+        {
+          "tMs": 1860000,
+          "planTMs": 1860000,
+          "powerW": 206,
+          "heartRateBpm": 140
+        },
+        {
+          "tMs": 1870000,
+          "planTMs": 1870000,
+          "powerW": 200,
+          "heartRateBpm": 133
+        },
+        {
+          "tMs": 1880000,
+          "planTMs": 1880000,
+          "powerW": 205,
+          "heartRateBpm": 136
+        },
+        {
+          "tMs": 1890000,
+          "planTMs": 1890000,
+          "powerW": 210,
+          "heartRateBpm": 139
+        },
+        {
+          "tMs": 1900000,
+          "planTMs": 1900000,
+          "powerW": 204,
+          "heartRateBpm": 132
+        },
+        {
+          "tMs": 1910000,
+          "planTMs": 1910000,
+          "powerW": 209,
+          "heartRateBpm": 135
+        },
+        {
+          "tMs": 1920000,
+          "planTMs": 1920000,
+          "powerW": 132,
+          "heartRateBpm": 138
+        },
+        {
+          "tMs": 1930000,
+          "planTMs": 1930000,
+          "powerW": 132,
+          "heartRateBpm": 139
+        },
+        {
+          "tMs": 1940000,
+          "planTMs": 1940000,
+          "powerW": 132,
+          "heartRateBpm": 140
+        },
+        {
+          "tMs": 1950000,
+          "planTMs": 1950000,
+          "powerW": 132,
+          "heartRateBpm": 141
+        },
+        {
+          "tMs": 1960000,
+          "planTMs": 1960000,
+          "powerW": 132,
+          "heartRateBpm": 142
+        },
+        {
+          "tMs": 1970000,
+          "planTMs": 1970000,
+          "powerW": 132,
+          "heartRateBpm": 143
+        },
+        {
+          "tMs": 1980000,
+          "planTMs": 1980000,
+          "powerW": 132,
+          "heartRateBpm": 144
+        },
+        {
+          "tMs": 1990000,
+          "planTMs": 1990000,
+          "powerW": 132,
+          "heartRateBpm": 145
+        },
+        {
+          "tMs": 2000000,
+          "planTMs": 2000000,
+          "powerW": 132,
+          "heartRateBpm": 138
+        },
+        {
+          "tMs": 2010000,
+          "planTMs": 2010000,
+          "powerW": 132,
+          "heartRateBpm": 139
+        },
+        {
+          "tMs": 2020000,
+          "planTMs": 2020000,
+          "powerW": 132,
+          "heartRateBpm": 140
+        },
+        {
+          "tMs": 2030000,
+          "planTMs": 2030000,
+          "powerW": 132,
+          "heartRateBpm": 141
+        },
+        {
+          "tMs": 2040000,
+          "planTMs": 2040000,
+          "powerW": 200,
+          "heartRateBpm": 144
+        },
+        {
+          "tMs": 2050000,
+          "planTMs": 2050000,
+          "powerW": 205,
+          "heartRateBpm": 147
+        },
+        {
+          "tMs": 2060000,
+          "planTMs": 2060000,
+          "powerW": 200,
+          "heartRateBpm": 142
+        },
+        {
+          "tMs": 2070000,
+          "planTMs": 2070000,
+          "powerW": 205,
+          "heartRateBpm": 145
+        },
+        {
+          "tMs": 2080000,
+          "planTMs": 2080000,
+          "powerW": 200,
+          "heartRateBpm": 140
+        },
+        {
+          "tMs": 2090000,
+          "planTMs": 2090000,
+          "powerW": 205,
+          "heartRateBpm": 143
+        },
+        {
+          "tMs": 2100000,
+          "planTMs": 2100000,
+          "powerW": 200,
+          "heartRateBpm": 146
+        },
+        {
+          "tMs": 2110000,
+          "planTMs": 2110000,
+          "powerW": 205,
+          "heartRateBpm": 141
+        },
+        {
+          "tMs": 2120000,
+          "planTMs": 2120000,
+          "powerW": 200,
+          "heartRateBpm": 144
+        },
+        {
+          "tMs": 2130000,
+          "planTMs": 2130000,
+          "powerW": 205,
+          "heartRateBpm": 147
+        },
+        {
+          "tMs": 2140000,
+          "planTMs": 2140000,
+          "powerW": 200,
+          "heartRateBpm": 142
+        },
+        {
+          "tMs": 2150000,
+          "planTMs": 2150000,
+          "powerW": 205,
+          "heartRateBpm": 145
+        },
+        {
+          "tMs": 2160000,
+          "planTMs": 2160000,
+          "powerW": 200,
+          "heartRateBpm": 140
+        },
+        {
+          "tMs": 2170000,
+          "planTMs": 2170000,
+          "powerW": 205,
+          "heartRateBpm": 143
+        },
+        {
+          "tMs": 2180000,
+          "planTMs": 2180000,
+          "powerW": 200,
+          "heartRateBpm": 146
+        },
+        {
+          "tMs": 2190000,
+          "planTMs": 2190000,
+          "powerW": 205,
+          "heartRateBpm": 141
+        },
+        {
+          "tMs": 2200000,
+          "planTMs": 2200000,
+          "powerW": 200,
+          "heartRateBpm": 144
+        },
+        {
+          "tMs": 2210000,
+          "planTMs": 2210000,
+          "powerW": 205,
+          "heartRateBpm": 147
+        },
+        {
+          "tMs": 2220000,
+          "planTMs": 2220000,
+          "powerW": 200,
+          "heartRateBpm": 142
+        },
+        {
+          "tMs": 2230000,
+          "planTMs": 2230000,
+          "powerW": 205,
+          "heartRateBpm": 145
+        },
+        {
+          "tMs": 2240000,
+          "planTMs": 2240000,
+          "powerW": 200,
+          "heartRateBpm": 140
+        },
+        {
+          "tMs": 2250000,
+          "planTMs": 2250000,
+          "powerW": 205,
+          "heartRateBpm": 143
+        },
+        {
+          "tMs": 2260000,
+          "planTMs": 2260000,
+          "powerW": 200,
+          "heartRateBpm": 146
+        },
+        {
+          "tMs": 2270000,
+          "planTMs": 2270000,
+          "powerW": 205,
+          "heartRateBpm": 141
+        },
+        {
+          "tMs": 2280000,
+          "planTMs": 2280000,
+          "powerW": 200,
+          "heartRateBpm": 144
+        },
+        {
+          "tMs": 2290000,
+          "planTMs": 2290000,
+          "powerW": 205,
+          "heartRateBpm": 147
+        },
+        {
+          "tMs": 2300000,
+          "planTMs": 2300000,
+          "powerW": 200,
+          "heartRateBpm": 142
+        },
+        {
+          "tMs": 2310000,
+          "planTMs": 2310000,
+          "powerW": 205,
+          "heartRateBpm": 145
+        },
+        {
+          "tMs": 2320000,
+          "planTMs": 2320000,
+          "powerW": 200,
+          "heartRateBpm": 140
+        },
+        {
+          "tMs": 2330000,
+          "planTMs": 2330000,
+          "powerW": 205,
+          "heartRateBpm": 143
+        },
+        {
+          "tMs": 2340000,
+          "planTMs": 2340000,
+          "powerW": 200,
+          "heartRateBpm": 146
+        },
+        {
+          "tMs": 2350000,
+          "planTMs": 2350000,
+          "powerW": 205,
+          "heartRateBpm": 141
+        },
+        {
+          "tMs": 2360000,
+          "planTMs": 2360000,
+          "powerW": 200,
+          "heartRateBpm": 144
+        },
+        {
+          "tMs": 2370000,
+          "planTMs": 2370000,
+          "powerW": 205,
+          "heartRateBpm": 147
+        },
+        {
+          "tMs": 2380000,
+          "planTMs": 2380000,
+          "powerW": 200,
+          "heartRateBpm": 142
+        },
+        {
+          "tMs": 2390000,
+          "planTMs": 2390000,
+          "powerW": 205,
+          "heartRateBpm": 145
+        },
+        {
+          "tMs": 2400000,
+          "planTMs": 2400000,
+          "powerW": 200,
+          "heartRateBpm": 140
+        },
+        {
+          "tMs": 2410000,
+          "planTMs": 2410000,
+          "powerW": 205,
+          "heartRateBpm": 143
+        },
+        {
+          "tMs": 2420000,
+          "planTMs": 2420000,
+          "powerW": 200,
+          "heartRateBpm": 146
+        },
+        {
+          "tMs": 2430000,
+          "planTMs": 2430000,
+          "powerW": 205,
+          "heartRateBpm": 141
+        },
+        {
+          "tMs": 2440000,
+          "planTMs": 2440000,
+          "powerW": 200,
+          "heartRateBpm": 144
+        },
+        {
+          "tMs": 2450000,
+          "planTMs": 2450000,
+          "powerW": 205,
+          "heartRateBpm": 147
+        },
+        {
+          "tMs": 2460000,
+          "planTMs": 2460000,
+          "powerW": 200,
+          "heartRateBpm": 142
+        },
+        {
+          "tMs": 2470000,
+          "planTMs": 2470000,
+          "powerW": 205,
+          "heartRateBpm": 145
+        },
+        {
+          "tMs": 2480000,
+          "planTMs": 2480000,
+          "powerW": 200,
+          "heartRateBpm": 140
+        },
+        {
+          "tMs": 2490000,
+          "planTMs": 2490000,
+          "powerW": 205,
+          "heartRateBpm": 143
+        },
+        {
+          "tMs": 2500000,
+          "planTMs": 2500000,
+          "powerW": 200,
+          "heartRateBpm": 146
+        },
+        {
+          "tMs": 2510000,
+          "planTMs": 2510000,
+          "powerW": 205,
+          "heartRateBpm": 141
+        },
+        {
+          "tMs": 2520000,
+          "planTMs": 2520000,
+          "powerW": 200,
+          "heartRateBpm": 144
+        },
+        {
+          "tMs": 2530000,
+          "planTMs": 2530000,
+          "powerW": 205,
+          "heartRateBpm": 147
+        },
+        {
+          "tMs": 2540000,
+          "planTMs": 2540000,
+          "powerW": 200,
+          "heartRateBpm": 142
+        },
+        {
+          "tMs": 2550000,
+          "planTMs": 2550000,
+          "powerW": 205,
+          "heartRateBpm": 145
+        },
+        {
+          "tMs": 2560000,
+          "planTMs": 2560000,
+          "powerW": 200,
+          "heartRateBpm": 140
+        },
+        {
+          "tMs": 2570000,
+          "planTMs": 2570000,
+          "powerW": 205,
+          "heartRateBpm": 143
+        },
+        {
+          "tMs": 2580000,
+          "planTMs": 2580000,
+          "powerW": 200,
+          "heartRateBpm": 146
+        },
+        {
+          "tMs": 2590000,
+          "planTMs": 2590000,
+          "powerW": 205,
+          "heartRateBpm": 141
+        },
+        {
+          "tMs": 2600000,
+          "planTMs": 2600000,
+          "powerW": 200,
+          "heartRateBpm": 144
+        },
+        {
+          "tMs": 2610000,
+          "planTMs": 2610000,
+          "powerW": 205,
+          "heartRateBpm": 147
+        },
+        {
+          "tMs": 2620000,
+          "planTMs": 2620000,
+          "powerW": 200,
+          "heartRateBpm": 142
+        },
+        {
+          "tMs": 2630000,
+          "planTMs": 2630000,
+          "powerW": 205,
+          "heartRateBpm": 145
+        },
+        {
+          "tMs": 2640000,
+          "planTMs": 2640000,
+          "powerW": 112,
+          "heartRateBpm": 145
+        },
+        {
+          "tMs": 2650000,
+          "planTMs": 2650000,
+          "powerW": 115,
+          "heartRateBpm": 147
+        },
+        {
+          "tMs": 2660000,
+          "planTMs": 2660000,
+          "powerW": 118,
+          "heartRateBpm": 149
+        },
+        {
+          "tMs": 2670000,
+          "planTMs": 2670000,
+          "powerW": 113,
+          "heartRateBpm": 145
+        },
+        {
+          "tMs": 2680000,
+          "planTMs": 2680000,
+          "powerW": 116,
+          "heartRateBpm": 147
+        },
+        {
+          "tMs": 2690000,
+          "planTMs": 2690000,
+          "powerW": 119,
+          "heartRateBpm": 149
+        },
+        {
+          "tMs": 2700000,
+          "planTMs": 2700000,
+          "powerW": 114,
+          "heartRateBpm": 145
+        },
+        {
+          "tMs": 2710000,
+          "planTMs": 2710000,
+          "powerW": 117,
+          "heartRateBpm": 147
+        },
+        {
+          "tMs": 2720000,
+          "planTMs": 2720000,
+          "powerW": 112,
+          "heartRateBpm": 149
+        },
+        {
+          "tMs": 2730000,
+          "planTMs": 2730000,
+          "powerW": 115,
+          "heartRateBpm": 145
+        },
+        {
+          "tMs": 2740000,
+          "planTMs": 2740000,
+          "powerW": 118,
+          "heartRateBpm": 147
+        },
+        {
+          "tMs": 2750000,
+          "planTMs": 2750000,
+          "powerW": 113,
+          "heartRateBpm": 149
+        },
+        {
+          "tMs": 2760000,
+          "planTMs": 2760000,
+          "powerW": 116,
+          "heartRateBpm": 145
+        },
+        {
+          "tMs": 2770000,
+          "planTMs": 2770000,
+          "powerW": 119,
+          "heartRateBpm": 147
+        },
+        {
+          "tMs": 2780000,
+          "planTMs": 2780000,
+          "powerW": 114,
+          "heartRateBpm": 149
+        },
+        {
+          "tMs": 2790000,
+          "planTMs": 2790000,
+          "powerW": 117,
+          "heartRateBpm": 145
+        },
+        {
+          "tMs": 2800000,
+          "planTMs": 2800000,
+          "powerW": 112,
+          "heartRateBpm": 147
+        },
+        {
+          "tMs": 2810000,
+          "planTMs": 2810000,
+          "powerW": 115,
+          "heartRateBpm": 149
+        },
+        {
+          "tMs": 2820000,
+          "planTMs": 2820000,
+          "powerW": 118,
+          "heartRateBpm": 145
+        },
+        {
+          "tMs": 2830000,
+          "planTMs": 2830000,
+          "powerW": 113,
+          "heartRateBpm": 147
+        },
+        {
+          "tMs": 2840000,
+          "planTMs": 2840000,
+          "powerW": 116,
+          "heartRateBpm": 149
+        },
+        {
+          "tMs": 2850000,
+          "planTMs": 2850000,
+          "powerW": 119,
+          "heartRateBpm": 145
+        },
+        {
+          "tMs": 2860000,
+          "planTMs": 2860000,
+          "powerW": 114,
+          "heartRateBpm": 147
+        },
+        {
+          "tMs": 2870000,
+          "planTMs": 2870000,
+          "powerW": 117,
+          "heartRateBpm": 149
+        },
+        {
+          "tMs": 2880000,
+          "planTMs": 2880000,
+          "powerW": 112,
+          "heartRateBpm": 145
+        },
+        {
+          "tMs": 2890000,
+          "planTMs": 2890000,
+          "powerW": 115,
+          "heartRateBpm": 147
+        },
+        {
+          "tMs": 2900000,
+          "planTMs": 2900000,
+          "powerW": 118,
+          "heartRateBpm": 149
+        },
+        {
+          "tMs": 2910000,
+          "planTMs": 2910000,
+          "powerW": 113,
+          "heartRateBpm": 145
+        },
+        {
+          "tMs": 2920000,
+          "planTMs": 2920000,
+          "powerW": 116,
+          "heartRateBpm": 147
+        },
+        {
+          "tMs": 2930000,
+          "planTMs": 2930000,
+          "powerW": 119,
+          "heartRateBpm": 149
+        },
+        {
+          "tMs": 2940000,
+          "planTMs": 2940000,
+          "powerW": 114,
+          "heartRateBpm": 145
+        },
+        {
+          "tMs": 2950000,
+          "planTMs": 2950000,
+          "powerW": 117,
+          "heartRateBpm": 147
+        },
+        {
+          "tMs": 2960000,
+          "planTMs": 2960000,
+          "powerW": 112,
+          "heartRateBpm": 149
+        },
+        {
+          "tMs": 2970000,
+          "planTMs": 2970000,
+          "powerW": 115,
+          "heartRateBpm": 145
+        },
+        {
+          "tMs": 2980000,
+          "planTMs": 2980000,
+          "powerW": 118,
+          "heartRateBpm": 147
+        },
+        {
+          "tMs": 2990000,
+          "planTMs": 2990000,
+          "powerW": 113,
+          "heartRateBpm": 149
+        },
+        {
+          "tMs": 3000000,
+          "planTMs": 3000000,
+          "powerW": 150,
+          "heartRateBpm": 152
+        },
+        {
+          "tMs": 3010000,
+          "planTMs": 3010000,
+          "powerW": 153,
+          "heartRateBpm": 154
+        },
+        {
+          "tMs": 3020000,
+          "planTMs": 3020000,
+          "powerW": 156,
+          "heartRateBpm": 156
+        },
+        {
+          "tMs": 3030000,
+          "planTMs": 3030000,
+          "powerW": 150,
+          "heartRateBpm": 153
+        },
+        {
+          "tMs": 3040000,
+          "planTMs": 3040000,
+          "powerW": 153,
+          "heartRateBpm": 155
+        },
+        {
+          "tMs": 3050000,
+          "planTMs": 3050000,
+          "powerW": 156,
+          "heartRateBpm": 152
+        },
+        {
+          "tMs": 3060000,
+          "planTMs": 3060000,
+          "powerW": 150,
+          "heartRateBpm": 154
+        },
+        {
+          "tMs": 3070000,
+          "planTMs": 3070000,
+          "powerW": 153,
+          "heartRateBpm": 156
+        },
+        {
+          "tMs": 3080000,
+          "planTMs": 3080000,
+          "powerW": 156,
+          "heartRateBpm": 153
+        },
+        {
+          "tMs": 3090000,
+          "planTMs": 3090000,
+          "powerW": 150,
+          "heartRateBpm": 155
+        },
+        {
+          "tMs": 3100000,
+          "planTMs": 3100000,
+          "powerW": 153,
+          "heartRateBpm": 152
+        }
+      ]
+    },
+    "progressPermille": 1000,
+    "freeRide": false,
+    "resistanceLevel": null,
+    "leadInRemainingMs": 0,
+    "ergRegulatesOn": "Wahoo Kickr V5:power",
+    "notices": [],
+    "signals": [],
+    "planElapsedMs": 3100000
+  },
+  "devices": []
+}
