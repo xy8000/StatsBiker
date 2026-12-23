@@ -1566,6 +1566,15 @@ describe("summary graph helpers (UI-16)", () => {
     expect(options.scales?.power?.range).toEqual([0, null]);
   });
 
+  it("leaves the canvas padding to uPlot's auto top so the phone card keeps its breathing room (ISSUE-327)", () => {
+    const options = summaryGraphOptions(fixtureDto().graph, 342);
+    expect(options).not.toBeNull();
+    // The compact summary never draws the 56 px notice rail and its uPlot top
+    // padding is the library's own `round(xAxis.size / 3)`: the shared ride
+    // graph inset must not leak into it.
+    expect(options?.padding).toBeUndefined();
+  });
+
   it("formats the x axis tick values as mm:ss", () => {
     const options = summaryGraphOptions(fixtureDto().graph, 342);
     const xAxis = (options?.axes ?? []).find((axis) => axis.scale === "x");

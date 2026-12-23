@@ -584,6 +584,14 @@ test("summary at 1440 px renders L04 Summary: two columns, wide graph, Done and 
   const graphBox = await main.locator("sb-ride-graph").boundingBox();
   if (graphBox === null) throw new Error("wide graph has no box");
   expect(Math.round(graphBox.height)).toBe(520);
+  // The canvas carries the shared 16 px top inset, so the observed-span heart
+  // rate top sits clear of the `Power (W)` caption (ISSUE-327).
+  const detailTopInset = await main.locator("sb-ride-graph").evaluate((host) => {
+    const over = host.querySelector(".u-over");
+    if (over === null) return null;
+    return Math.round(over.getBoundingClientRect().top - host.getBoundingClientRect().top);
+  });
+  expect(detailTopInset).toBe(16);
   // The ride-details block travels with the summary blocks: the RC-05
   // snapshot line, the ANA-10 rule and the HR-zone block (the live read
   // carries no bands, so the HR block is not attached there).
@@ -800,6 +808,21 @@ test("workout at 1440 px renders L03 Ride full screen: topbar, stats column, cha
     .locator(".sb-ride-graph__band")
     .evaluate((element) => Math.round(element.getBoundingClientRect().height));
   expect(railHeight).toBe(56);
+  // The rail no longer sits flush on the canvas: one --space-2 gap plus the
+  // 16 px canvas top inset keep the observed-span heart-rate trace off the
+  // rail's border (ISSUE-327).
+  const graphInset = await page.evaluate(() => {
+    const band = document.querySelector(".sb-ride-graph__band");
+    const plot = document.querySelector(".sb-ride-graph__plot");
+    const over = plot?.querySelector(".u-over");
+    if (band === null || plot === null || over == null) return null;
+    const plotRect = plot.getBoundingClientRect();
+    return {
+      railToCanvas: Math.round(plotRect.top - band.getBoundingClientRect().bottom),
+      canvasTopInset: Math.round(over.getBoundingClientRect().top - plotRect.top)
+    };
+  });
+  expect(graphInset).toEqual({ railToCanvas: 8, canvasTopInset: 16 });
   await expect(page.locator("sb-ride-graph")).toHaveAttribute("data-rail", "empty");
   // The mode switch appears once, in the bottom bar (style-guide §20 rule 2),
   // with the scale stepper directly beside it at the footer's right end.

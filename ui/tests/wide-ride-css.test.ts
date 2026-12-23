@@ -118,6 +118,16 @@ describe("wide L03 Ride — RideGraph.css (the reserved notice rail)", () => {
     expect(css).not.toMatch(/@media/);
   });
 
+  it("keeps one token gap between the notice rail and the plot box (ISSUE-327)", () => {
+    const graph = /\.sb-ride-graph\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+    // The rail sits directly above the canvas and the heart-rate trace reaches
+    // its top edge: the flex gap is the DOM-side half of the breathing room.
+    expect(declarations(graph, "gap")).toEqual(["var(--space-2)"]);
+    // Still a rail-plus-plot column, no margins standing in for the gap.
+    expect(graph).toContain("flex-direction: column");
+    expect(declarations(graph, "margin")).toEqual([]);
+  });
+
   it("draws the live playhead as a bare line with tokens and drops the rail reserve without a window switch", () => {
     expect(css).toMatch(
       /\.sb-ride-graph__playhead\s*\{[^}]*background-color:\s*var\(--color-text-secondary\)/

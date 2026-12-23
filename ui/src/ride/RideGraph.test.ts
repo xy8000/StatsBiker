@@ -19,6 +19,7 @@ import {
   RIDE_GRAPH_ACTION,
   RIDE_GRAPH_FALLBACK_WIDTH,
   RIDE_GRAPH_HEIGHT,
+  RIDE_GRAPH_PADDING,
   ROLLING_WINDOW_S,
   TEN_MIN_LOOKBACK_S,
   RideGraph,
@@ -377,6 +378,25 @@ describe("liveGraphScene — the two axes (LIVE-02, LIVE-03, LIVE-10)", () => {
     expect(tenXs).not.toContain(2200);
   });
 
+  it("draws no plan fill at a time past the last plan block", () => {
+    // A 10-minute plan inside a 50-minute ride span: every sample after the
+    // last block has no run to belong to, so the fill column stays null there
+    // (and the plan line is not extrapolated).
+    const plan = planSegments([{ durationS: 600, targetW: 200, zone: "z2" }]);
+    const scene = liveGraphScene(
+      input({ plan, samples: samples([60, 2400]), totalMs: 3_000_000 }),
+      RIDE_GRAPH_FALLBACK_WIDTH
+    );
+    const xs = scene.data[0] as number[];
+    const fill = scene.data[1] as Array<number | null>;
+    const inside = xs.findIndex((x) => x < 600);
+    const outside = xs.findIndex((x) => x > 600);
+    expect(inside).toBeGreaterThanOrEqual(0);
+    expect(outside).toBeGreaterThan(inside);
+    expect(fill[inside]).toBe(200);
+    expect(fill[outside]).toBeNull();
+  });
+
   it("labels the x axis with the master's six splits: 0:00 … 50:00 and 37:30 … 47:30 in the window", () => {
     const scene = liveGraphScene(input(), RIDE_GRAPH_FALLBACK_WIDTH);
     const xAxis = scene.options.axes?.[0];
@@ -474,6 +494,14 @@ describe("liveGraphScene — the two axes (LIVE-02, LIVE-03, LIVE-10)", () => {
     expect(liveGraphScene(input(), 800, 612).options.height).toBe(612);
   });
 
+  it("keeps a 16 px canvas top inset so the observed-span heart-rate trace clears the rail (ISSUE-327)", () => {
+    const scene = liveGraphScene(input(), RIDE_GRAPH_FALLBACK_WIDTH);
+    // One shared constant: the detail scene below asserts the same value, so
+    // the two faces cannot drift apart.
+    expect(RIDE_GRAPH_PADDING).toEqual([16, 12, 0, 0]);
+    expect(scene.options.padding).toEqual(RIDE_GRAPH_PADDING);
+  });
+
   it("keeps the right axis ticks whole bpm — never a fractional label", () => {
     const scene = liveGraphScene(input(), RIDE_GRAPH_FALLBACK_WIDTH);
     const hrAxis = scene.options.axes?.find((axis) => axis.scale === "hr");
@@ -531,6 +559,11 @@ describe("detailGraphScene — the finished ride's graph (UI-27, UI-21)", () => 
       maxS: 4200
     });
     expect(summaryGraphRange([], 0)).toEqual({ minS: 0, maxS: 1 });
+  });
+
+  it("carries the same 16 px canvas top inset as the live graph (ISSUE-327)", () => {
+    const scene = detailGraphScene({ samples: ride, totalMs: 3_000_000 }, RIDE_GRAPH_FALLBACK_WIDTH);
+    expect(scene.options.padding).toEqual(RIDE_GRAPH_PADDING);
   });
 
   it("configures exactly two y axes — Power (W) from 0, Heart rate (bpm) observed — and no plan", () => {
@@ -689,6 +722,9 @@ describe("<sb-ride-graph> element", () => {
     expect(graph.querySelector(".sb-ride-graph__rail")).not.toBeNull();
     expect(graph.getAttribute("data-rail")).toBe("empty");
     expect(graph.getAttribute("data-mode")).toBe("whole");
+    // The two slots the resize observer and the tests read back.
+    expect(graph.plotSlot).toBe(graph.querySelector(".sb-ride-graph__plot"));
+    expect(graph.railSlot).toBe(graph.querySelector(".sb-ride-graph__rail"));
   });
 
   it("emits one window action and re-renders the same plot with the new range", async () => {
