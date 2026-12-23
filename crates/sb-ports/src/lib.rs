@@ -69,8 +69,8 @@ pub use store_export::{FULL_STORE_FORMAT_VERSION, StoreExportPort};
 pub use sync::{
     ActivityRequest, RemoteActivityPort, RideFilePort, RideSyncRecord, SyncActor, SyncAuditEntry,
     SyncAuditLog, SyncConflictRecord, SyncCredentialRecord, SyncCredentialsPort, SyncDestination,
-    SyncFailure, SyncJob, SyncQueuePort, SyncSwitchKind, SyncSwitches, SyncSwitchesPort,
-    UploadPort, UploadReport, UploadRequest, redact_credentials,
+    SyncFailure, SyncJob, SyncQueuePort, SyncRemoteCheckPort, SyncSwitchKind, SyncSwitches,
+    SyncSwitchesPort, UploadPort, UploadReport, UploadRequest, redact_credentials,
 };
 pub use trainer::{
     Ack, BodyLocation, Capabilities, DeviceKind, DiscoveredTrainer, MissingCharacteristic,

@@ -36,13 +36,13 @@ use sb_adapter_export::connection_log::ConnectionLogFormat;
 use sb_adapter_store::SqliteStore;
 use sb_app::{
     AppError, ConnectionLogExportFormat, DeviceEntry, DeviceMemory, HistoryQuery, Paired,
-    PreRideView, RunCredential, RunStop, SessionHost, SessionPorts, SessionSettings, SessionState,
-    Settings, SyncRunPorts, planned_from, preselect_workout, reconnect_order, record_last_ridden,
-    upload_finalised_ride,
+    PreRideView, RemoteCheckPorts, RunCredential, RunStop, SessionHost, SessionPorts,
+    SessionSettings, SessionState, Settings, SyncRunPorts, check_remote_rides, planned_from,
+    preselect_workout, reconnect_order, record_last_ridden, upload_finalised_ride,
 };
 use sb_domain::{
     CalendarDate, ControlMode, DeviceId, DeviceRole, ExportFormat, Metric, NoticeAction, RideId,
-    SourcePriority, external_id, projected_ride_sync_word, summarize_ride,
+    SourcePriority, external_id, projected_ride_sync_word, remote_check_due, summarize_ride,
 };
 use sb_ipc::{
     AthleteSettingsDto, ConnectionLogExportDto, ConnectionLogPreviewDto, DeleteRideResultDto,
@@ -61,8 +61,8 @@ use sb_ipc::{
 };
 use sb_ports::{
     AthleteSettings, HistoryRange, HistorySort, HostCapabilities, PortError, RememberedDevice,
-    RideLogPort, ScanCancel, Secret, SyncDestination, SyncQueuePort, SyncSwitchKind,
-    SyncSwitchesPort, UploadReport,
+    RideLogPort, ScanCancel, Secret, SyncDestination, SyncQueuePort, SyncRemoteCheckPort,
+    SyncSwitchKind, SyncSwitchesPort, UploadReport,
 };
 
 use crate::clock::{local_date, local_stamp};
@@ -1526,7 +1526,12 @@ impl ShellInner {
     /// wires the ports the shell holds (the store, the keystore, the ride log,
     /// the FIT renderer and the upload client at the runtime's base URL) and
     /// persists the rejected credential word after a 401/403 (BE-61).
+    ///
+    /// After the automatic due run and on `sync_now` — and only there, never
+    /// after a ride's repair — the destination's remote-check cadence runs
+    /// ([`Self::run_remote_check_if_due`], BE-65 follow-up).
     fn run_sync(&mut self, now_ms: i64, kind: SyncRunKind<'_>) -> Result<(), ErrorDto> {
+        let runs_cadence = !matches!(kind, SyncRunKind::Repair(_));
         let mut credential = self
             .sync_credential_for_run()
             .map_err(|error| to_error(&error))?;
@@ -1558,6 +1563,60 @@ impl ShellInner {
         };
         if report.stop == Some(RunStop::AuthRejected) {
             sb_app::mark_rejected(&mut self.sync_store).map_err(|error| to_error(&error))?;
+        }
+        if runs_cadence {
+            self.run_remote_check_if_due(now_ms)?;
+        }
+        Ok(())
+    }
+
+    /// The remote check on the sync run's cadence (BE-65 follow-up, SYNC-05):
+    /// after an automatic due run ([`sb_app::run_due`]) and on `sync_now`, the
+    /// destination's `synced` rides are checked through
+    /// [`sb_app::check_remote_rides`] when BE-65's cadence is due
+    /// ([`remote_check_due`], `REMOTE_CHECK_INTERVAL_MS` = 1 h).
+    ///
+    /// The last-checked instant is the destination's row of migration 25
+    /// ([`SyncRemoteCheckPort`]); `None` — no pass yet — is due, so the first
+    /// run checks. A pass the switch and credential prelude stopped (`ride
+    /// upload` off, no usable credential, a rejected credential, an
+    /// unavailable keystore) makes no request and records no instant, so the
+    /// pass runs as soon as the destination is usable again; a due run with
+    /// `ride upload` off makes no request at all. The pass itself writes one
+    /// audit row per detected conflict with actor `automatic` and never
+    /// rewrites a local record (BE-65). No wall clock is read: `now_ms` is the
+    /// runtime clock's instant (a `ManualClock` in the tests).
+    fn run_remote_check_if_due(&mut self, now_ms: i64) -> Result<(), ErrorDto> {
+        let last_checked_at_ms = self
+            .sync_store
+            .remote_check_last_checked_at(SYNC_DESTINATION)
+            .map_err(port_error)?;
+        if !remote_check_due(last_checked_at_ms, now_ms) {
+            return Ok(());
+        }
+        let credential = self
+            .sync_credential_for_run()
+            .map_err(|error| to_error(&error))?;
+        let report = {
+            let ShellInner {
+                runtime,
+                sync_store,
+                ..
+            } = self;
+            let upload = sb_adapter_sync::IntervalsUpload::new(runtime.upload_base_url.clone());
+            let ports = RemoteCheckPorts {
+                switches: &runtime.log,
+                queue: &mut *sync_store,
+                secrets: runtime.secrets.as_ref(),
+                log: &runtime.log,
+                remote: &upload,
+            };
+            check_remote_rides(ports, &credential, now_ms).map_err(|error| to_error(&error))?
+        };
+        if report.stop.is_none() {
+            self.sync_store
+                .record_remote_check(SYNC_DESTINATION, now_ms)
+                .map_err(port_error)?;
         }
         Ok(())
     }

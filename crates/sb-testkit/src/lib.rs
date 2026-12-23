@@ -21,6 +21,7 @@ pub mod secret;
 pub mod settings;
 pub mod sync_credentials;
 pub mod sync_queue;
+pub mod sync_remote_check;
 pub mod sync_switches;
 pub mod trainer;
 pub mod upload;
@@ -56,6 +57,7 @@ pub use secret::{InMemorySecrets, secret_port_contract, secret_port_unavailable_
 pub use settings::{InMemorySettings, settings_port_contract};
 pub use sync_credentials::{InMemorySyncCredentials, sync_credentials_port_contract};
 pub use sync_queue::{InMemorySyncQueue, sync_queue_port_contract};
+pub use sync_remote_check::{InMemorySyncRemoteCheck, sync_remote_check_port_contract};
 pub use sync_switches::{InMemorySyncSwitches, sync_switches_port_contract};
 pub use trainer::{read_only_trainer_contract, sensor_port_contract, trainer_port_contract};
 pub use upload::{

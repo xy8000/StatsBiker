@@ -402,8 +402,8 @@ fn the_dump_contains_every_table_and_every_column_and_parses_back() {
     // 1–19 and the v0.4 sync migrations (20: `sync_switches`, BE-53; 21:
     // `sync_queue`, `ride_sync_state`, `sync_audit_log`, BE-58; 22:
     // `sync_credentials`, BE-61; 23: `ride_sync_conflicts`,
-    // `ride_sync_conflict_fields`, BE-65) are deliberately excluded until that
-    // bump.
+    // `ride_sync_conflict_fields`, BE-65; 25: `sync_remote_checks`, BE-65
+    // follow-up) are deliberately excluded until that bump.
     let tables: BTreeSet<String> = schema_tables(&db_path(&dir))
         .into_iter()
         .filter(|table| {
@@ -416,6 +416,7 @@ fn the_dump_contains_every_table_and_every_column_and_parses_back() {
                     | "sync_credentials"
                     | "ride_sync_conflicts"
                     | "ride_sync_conflict_fields"
+                    | "sync_remote_checks"
             )
         })
         .collect();

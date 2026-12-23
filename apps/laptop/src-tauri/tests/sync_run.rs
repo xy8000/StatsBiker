@@ -24,10 +24,11 @@ use sb_adapter_store::SqliteStore;
 use sb_app::WorkoutLibrary;
 use sb_ipc::{ExportFormatDto, HistoryQueryDto};
 use sb_ports::{
-    KeystoreAvailability, PortError, Secret, SecretPort, SyncCredentialsPort, SyncDestination,
+    KeystoreAvailability, PortError, RideLogPort, Secret, SecretPort, SyncCredentialsPort,
+    SyncDestination,
 };
 use sb_shell_laptop::{Runtime, Shell};
-use sb_testkit::{FakeAnswer, FakeIntervalsServer, InMemorySecrets, ManualClock};
+use sb_testkit::{CapturedRequest, FakeAnswer, FakeIntervalsServer, InMemorySecrets, ManualClock};
 
 const DUMMY_KEY: &str = "test-key-not-real";
 const ROTATED_KEY: &str = "test-key-rotated-not-real";
@@ -174,6 +175,43 @@ fn wait_until_queue_empty(shell: &Shell) -> sb_ipc::SyncStatusDto {
     }
 }
 
+/// Script the unchanged single-activity read of one stored ride (BE-65): the
+/// facts the upload wrote, read from the stored record — the plan's workout
+/// name (`Free ride` for a free ride), the ride's own start and the export
+/// model's duration — so the remote-check pass the sync run's cadence triggers
+/// after the run answers "unchanged" and records nothing.
+fn script_unchanged_ride(server: &FakeIntervalsServer, remote_id: &str, dir: &DataDir, ride: &str) {
+    let store = SqliteStore::open_in_data_dir(dir.path()).expect("the store opens");
+    let record = store
+        .read_record(&sb_domain::RideId::new(ride).expect("the ride id parses"))
+        .expect("the ride reads")
+        .expect("the ride record exists");
+    let name = record
+        .plan
+        .as_ref()
+        .map(|plan| plan.workout_name.trim().to_string())
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| "Free ride".to_string());
+    let export = sb_domain::ride_export(&record);
+    let start = sb_domain::format_utc_stamp(
+        i64::try_from(record.header.started_at_epoch_ms).expect("the start fits"),
+    );
+    let duration_s = u32::try_from(export.duration_ms.div_euclid(1_000)).unwrap_or(0);
+    server.script_activity(remote_id, &name, &start, duration_s);
+}
+
+/// The last upload (POST) request the fake server captured: the remote-check
+/// pass appends its GET after the run, so `last_request` alone no longer names
+/// the upload.
+fn last_upload(server: &FakeIntervalsServer) -> CapturedRequest {
+    server
+        .requests()
+        .into_iter()
+        .rev()
+        .find(|request| request.method == "POST")
+        .expect("an upload was captured")
+}
+
 #[test]
 fn finishing_a_ride_with_ride_upload_on_syncs_it_through_the_runner_and_fills_the_ride_facts() {
     let server = FakeIntervalsServer::start();
@@ -260,7 +298,9 @@ fn finishing_a_ride_with_ride_upload_on_syncs_it_through_the_runner_and_fills_th
         .expect("the ride is listed");
     assert_eq!(row.sync_state, "pending");
 
-    // Start the runner: the due row is uploaded at once (no wall clock).
+    // Start the runner: the due row is uploaded at once (no wall clock) and the
+    // due remote-check cadence reads the fresh remote copy once (unchanged).
+    script_unchanged_ride(&server, "i55751783", &dir, &ride_id);
     shell.start_sync_runner();
     assert!(shell.sync_thread_running());
     let status = wait_until_queue_empty(&shell);
@@ -272,9 +312,14 @@ fn finishing_a_ride_with_ride_upload_on_syncs_it_through_the_runner_and_fills_th
         Some(i64::try_from(EPOCH_MS).unwrap())
     );
     assert_eq!(status.next_attempt_at_epoch_ms, None);
+    assert_eq!(status.conflict_count, 0);
 
-    assert_eq!(server.request_count(), 1);
-    let request = server.last_request().expect("the upload was captured");
+    assert_eq!(
+        server.request_count(),
+        2,
+        "the upload POST and the remote-check GET of the due cadence"
+    );
+    let request = last_upload(&server);
     request.assert_external_id(&ride_id);
     request.assert_basic_auth(DUMMY_KEY);
     assert_eq!(request.part_names(), vec!["file"]);
@@ -363,12 +408,19 @@ fn a_queued_ride_uploads_after_a_restart_with_its_original_start_and_same_extern
     assert_eq!(before.queue[0].started_at_epoch_ms, original_start);
 
     // Emulate what Shell::open does at startup: start the runner; it picks the
-    // queued ride up without any command call.
+    // queued ride up without any command call and the due cadence reads the
+    // fresh remote copy back once.
+    script_unchanged_ride(&server, "i55751784", &dir, &ride_id);
     second.start_sync_runner();
     let status = wait_until_queue_empty(&second);
     assert_eq!(status.state, "synced");
-    assert_eq!(server.request_count(), 1);
-    let request = server.last_request().expect("the upload was captured");
+    assert_eq!(status.conflict_count, 0);
+    assert_eq!(
+        server.request_count(),
+        2,
+        "the upload POST and the remote-check GET of the due cadence"
+    );
+    let request = last_upload(&server);
     request.assert_external_id(&ride_id);
     request.assert_basic_auth(DUMMY_KEY);
     assert!(
@@ -430,15 +482,22 @@ fn switching_ride_upload_off_keeps_the_queued_rows_and_makes_no_attempt_until_it
         .expect("the ride is listed");
     assert_eq!(row.sync_state, "localOnly", "Q51: off reads localOnly");
 
-    // Switching it on again resumes the same row with its original start.
+    // Switching it on again resumes the same row with its original start; the
+    // due remote-check cadence reads the fresh remote copy back once.
     shell
         .set_sync_switch("rideUpload", true)
         .expect("ride upload switches back on");
+    script_unchanged_ride(&server, "i55751785", &dir, &ride_id);
     let resumed = shell.sync_tick(now_ms).expect("sync_tick answers");
     assert_eq!(resumed.queue.len(), 0);
     assert_eq!(resumed.state, "synced");
-    assert_eq!(server.request_count(), 1);
-    let request = server.last_request().expect("the upload was captured");
+    assert_eq!(resumed.conflict_count, 0);
+    assert_eq!(
+        server.request_count(),
+        2,
+        "the upload POST and the remote-check GET of the due cadence"
+    );
+    let request = last_upload(&server);
     request.assert_external_id(&ride_id);
     assert!(
         request
@@ -601,12 +660,17 @@ fn a_401_persists_the_rejected_credential_and_a_replaced_key_resumes_the_same_ex
         .expect("the replaced key saves");
     assert_eq!(rotated.credential.state, "saved");
     assert_eq!(rotated.credential.last_four.as_deref(), Some("real"));
+    script_unchanged_ride(&server, "i55751787", &dir, &ride_id);
     let synced = shell
         .sync_tick(now_ms + 120_000)
         .expect("sync_tick answers");
     assert_eq!(synced.state, "synced");
     assert_eq!(synced.queue.len(), 0);
-    assert_eq!(server.request_count(), 2);
+    assert_eq!(
+        server.request_count(),
+        3,
+        "the 401, the resumed upload and the remote-check GET of the due cadence"
+    );
     let requests = server.requests();
     assert_eq!(
         requests[1].external_id().as_deref(),
@@ -800,13 +864,19 @@ fn disconnect_removes_the_key_clears_the_record_and_switches_and_the_pending_rid
     assert_eq!(resaved.queue.len(), 1);
     assert_eq!(resaved.queue[0].started_at_epoch_ms, original_start);
     assert_eq!(server.request_count(), 0);
+    script_unchanged_ride(&server, "i61000002", &dir, &ride_id);
     let synced = shell
         .sync_tick(now_ms + 1_000)
         .expect("the due run answers");
     assert_eq!(synced.state, "synced");
     assert_eq!(synced.queue.len(), 0);
-    assert_eq!(server.request_count(), 1);
-    let request = server.last_request().expect("the upload was captured");
+    assert_eq!(synced.conflict_count, 0);
+    assert_eq!(
+        server.request_count(),
+        2,
+        "the upload POST and the remote-check GET of the due cadence"
+    );
+    let request = last_upload(&server);
     request.assert_external_id(&ride_id);
     request.assert_basic_auth(ROTATED_KEY);
     let detail = shell.ride_detail(&ride_id).expect("ride detail answers");

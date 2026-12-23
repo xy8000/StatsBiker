@@ -850,6 +850,38 @@ pub trait SyncQueuePort {
     fn audit_read(&self, ride_id: Option<&RideId>) -> Result<SyncAuditLog, PortError>;
 }
 
+/// The remote-check cadence stamp of one destination (`sync_remote_checks`,
+/// migration 25, BE-65 follow-up, SYNC-05).
+///
+/// BE-65's remote check runs for the destination's `synced` rides when the
+/// core's cadence is due (`remote_check_due(last_checked_at_ms, now_ms)`,
+/// `REMOTE_CHECK_INTERVAL_MS` = 1 h). The instant of the last pass is the one
+/// piece of cadence state the cadence owner needs to keep, so it lives beside
+/// the destination's switches and credential record —
+/// [`SyncRemoteCheckPort::remote_check_last_checked_at`] answers `None` when no
+/// pass has run yet, [`SyncRemoteCheckPort::record_remote_check`] stores the
+/// instant of a pass that ran.
+///
+/// The port takes the instant as an argument and reads no clock: the caller
+/// passes the core's `now_ms` (ADR-0005).
+pub trait SyncRemoteCheckPort {
+    /// The instant of the destination's last remote-check pass, epoch
+    /// milliseconds; `None` when no pass has run yet (the first run checks).
+    fn remote_check_last_checked_at(
+        &self,
+        destination: SyncDestination,
+    ) -> Result<Option<i64>, PortError>;
+
+    /// Record that the destination's remote-check pass ran at `at_ms`: one
+    /// durable write replacing the stored instant, and the stored instant read
+    /// back only after commit.
+    fn record_remote_check(
+        &mut self,
+        destination: SyncDestination,
+        at_ms: i64,
+    ) -> Result<i64, PortError>;
+}
+
 /// One destination's stored credential record (`sync_credentials`, migration
 /// 0022, BE-61, SYNC-09, D-V4-12): the reference into the OS keystore and the
 /// key's last four characters — never the key.
