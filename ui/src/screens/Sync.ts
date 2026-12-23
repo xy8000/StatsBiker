@@ -71,17 +71,23 @@ import { ToggleRow } from "../components/ToggleRow";
 import { t } from "../copy/strings";
 import {
   enqueueEarlierRides,
+  repairRide,
+  resolveConflict,
   setCredential,
   setSyncSwitch,
+  syncConflict,
   syncEarlierCount,
   syncNow,
   syncStatus,
   toErrorDto,
+  type ConflictChoice,
   type EarlierRidesAnswer,
   type ErrorDto,
+  type SyncConflictDto,
   type SyncQueueRowDto,
   type SyncStatusDto
 } from "../ipc";
+import { CONFLICT_ACTIONS, ConflictSheet } from "../lib/conflictSheet";
 import {
   CREDENTIAL_ACTIONS,
   CredentialDialog,
@@ -92,6 +98,10 @@ import { SbElement } from "../lib/element";
 import { formatClockTime } from "../lib/format";
 import { QuestionDialog } from "../lib/questionDialog";
 import { destinationLabel, stateWordLabel } from "../lib/syncWords";
+import {
+  UPLOAD_FAILED_ACTIONS,
+  UploadFailedSheet
+} from "../lib/uploadFailedSheet";
 import { formatHistoryWhen } from "./History";
 import type { ScreenContext } from "./screen";
 
@@ -111,6 +121,10 @@ export const SYNC_ACTIONS = {
   promptDismiss: "promptDismiss",
   /** The credential trigger line on the screen — opens the credential surface. */
   credential: "syncCredential",
+  /** A `conflict` queue row — reads `sync_conflict` and opens its sheet (UI-40). */
+  openConflict: "openConflict",
+  /** A `failed` queue row — opens the upload-failed retry-and-repair sheet. */
+  openFailed: "openFailed",
   /** The wide `Audit log ›` link (UI-39) — routes to the audit log view. */
   auditLog: "syncAuditLog"
 } as const;
@@ -279,6 +293,8 @@ interface SyncParts {
   readonly errorView: EmptyState;
   readonly question: QuestionDialog;
   readonly credentialDialog: CredentialDialog;
+  readonly conflictSheet: ConflictSheet;
+  readonly failedSheet: UploadFailedSheet;
 }
 
 export class ScreenSync extends SbElement {
@@ -295,6 +311,12 @@ export class ScreenSync extends SbElement {
   #credentialEntry = false;
   #credentialSaving = false;
   #credentialRefusal = "";
+  #conflictRideId: string | null = null;
+  #conflictDto: SyncConflictDto | null = null;
+  #failedRideId: string | null = null;
+  #sheetBusy = false;
+  #sheetFailure = "";
+  #sheetToken = 0;
   #arrangement = "";
   #busy = false;
   #generation = 0;
@@ -316,6 +338,7 @@ export class ScreenSync extends SbElement {
     // Leaving the route drops every answer still on its way.
     this.#generation += 1;
     this.#toggleToken += 1;
+    this.#sheetToken += 1;
   }
 
   /** True when the screen draws its wide composition (the LaptopShell route). */
@@ -366,10 +389,31 @@ export class ScreenSync extends SbElement {
     return this.#credentialRefusal;
   }
 
+  /** True while the conflict sheet is attached (after its `sync_conflict` answer). */
+  get conflictOpen(): boolean {
+    return this.#conflictDto !== null && this.#conflictRideId !== null;
+  }
+
+  /** The conflict record the open sheet shows, or null. */
+  get conflictDto(): SyncConflictDto | null {
+    return this.#conflictDto;
+  }
+
+  /** True while the upload-failed retry-and-repair sheet is attached. */
+  get failedOpen(): boolean {
+    return this.#failedRideId !== null;
+  }
+
+  /** The ride id the failed sheet repairs, or null while it is closed. */
+  get failedRideId(): string | null {
+    return this.#failedRideId;
+  }
+
   /** Start the surface: clear the state and read `sync_status()`. */
   begin(): void {
     this.#generation += 1;
     this.#toggleToken += 1;
+    this.#sheetToken += 1;
     this.#dto = null;
     this.#errorMessage = "";
     this.#actionError = null;
@@ -378,6 +422,11 @@ export class ScreenSync extends SbElement {
     this.#credentialEntry = false;
     this.#credentialSaving = false;
     this.#credentialRefusal = "";
+    this.#conflictRideId = null;
+    this.#conflictDto = null;
+    this.#failedRideId = null;
+    this.#sheetBusy = false;
+    this.#sheetFailure = "";
     this.#busy = false;
     this.requestRender();
     this.load();
@@ -639,6 +688,177 @@ export class ScreenSync extends SbElement {
     this.writeSwitch(false, null);
   }
 
+  // ---- the conflict sheet and the upload-failed sheet (UI-40, SYNC-05/06/08) --
+
+  /**
+   * A `conflict` queue row: read `sync_conflict(rideId)` and open the sheet on
+   * the answer. A ride with no conflict record is the core's refusal and lands
+   * on the screen's action-error line (the sheet opens only on a record).
+   */
+  private openConflict(rideId: string): void {
+    if (this.#dto === null || this.#sheetBusy || rideId === "") return;
+    this.#actionError = null;
+    this.#sheetFailure = "";
+    const generation = this.#generation;
+    const token = ++this.#sheetToken;
+    this.#sheetBusy = true;
+    syncConflict(rideId).then(
+      (dto) => {
+        if (generation !== this.#generation || token !== this.#sheetToken || !this.isConnected) {
+          return;
+        }
+        this.#sheetBusy = false;
+        this.#failedRideId = null;
+        this.#conflictRideId = rideId;
+        this.#conflictDto = dto;
+        this.requestRender();
+      },
+      (error: unknown) => {
+        if (generation !== this.#generation || token !== this.#sheetToken || !this.isConnected) {
+          return;
+        }
+        this.#sheetBusy = false;
+        this.#actionError = toErrorDto(error).message;
+        this.requestRender();
+      }
+    );
+  }
+
+  /** Detach the conflict sheet without a choice (close / scrim / Escape). */
+  private closeConflict(): void {
+    if (this.#sheetBusy || this.#conflictRideId === null) return;
+    this.#sheetToken += 1;
+    this.#conflictRideId = null;
+    this.#conflictDto = null;
+    this.#sheetFailure = "";
+    this.#parts?.conflictSheet.clear();
+    this.requestRender();
+  }
+
+  /**
+   * `Keep local` / `Keep remote` / `Detach`: `resolve_conflict(rideId, choice)`
+   * with the contract literal; the sheet closes on the core's answer and the
+   * answered status re-renders the screen. A refusal stays in the sheet.
+   */
+  private chooseConflict(choice: ConflictChoice): void {
+    const rideId = this.#conflictRideId;
+    if (rideId === null || this.#sheetBusy) return;
+    const generation = this.#generation;
+    const token = this.#sheetToken;
+    this.#sheetBusy = true;
+    this.#sheetFailure = "";
+    this.requestRender();
+    resolveConflict(rideId, choice).then(
+      (status) => {
+        if (generation !== this.#generation || token !== this.#sheetToken || !this.isConnected) {
+          return;
+        }
+        this.#sheetBusy = false;
+        this.#conflictRideId = null;
+        this.#conflictDto = null;
+        this.#sheetFailure = "";
+        this.#parts?.conflictSheet.clear();
+        this.applyDto(status);
+      },
+      (error: unknown) => {
+        if (generation !== this.#generation || token !== this.#sheetToken || !this.isConnected) {
+          return;
+        }
+        this.#sheetBusy = false;
+        this.#sheetFailure = toErrorDto(error).message;
+        this.requestRender();
+      }
+    );
+  }
+
+  /**
+   * A `failed` queue row: open the retry-and-repair sheet for that ride and
+   * the status's `queuedCount` (no read — the row is in the status already).
+   */
+  private openFailed(rideId: string): void {
+    const dto = this.#dto;
+    if (dto === null || this.#sheetBusy || rideId === "") return;
+    const rows = Array.isArray(dto.queue) ? dto.queue : [];
+    const row = rows.find((candidate) => candidate.rideId === rideId);
+    if (row === undefined) return;
+    this.#actionError = null;
+    this.#sheetFailure = "";
+    this.#conflictRideId = null;
+    this.#conflictDto = null;
+    this.#failedRideId = rideId;
+    this.requestRender();
+  }
+
+  /** Detach the upload-failed sheet without a command (close / scrim / Escape). */
+  private closeFailed(): void {
+    if (this.#sheetBusy || this.#failedRideId === null) return;
+    this.#failedRideId = null;
+    this.#sheetFailure = "";
+    this.#parts?.failedSheet.clear();
+    this.requestRender();
+  }
+
+  /** `Retry now`: `sync_now()`; closes the sheet on the answered status. */
+  private retryFailed(): void {
+    if (this.#failedRideId === null || this.#sheetBusy) return;
+    const generation = this.#generation;
+    const token = this.#sheetToken;
+    this.#sheetBusy = true;
+    this.#sheetFailure = "";
+    this.requestRender();
+    syncNow().then(
+      (status) => {
+        if (generation !== this.#generation || token !== this.#sheetToken || !this.isConnected) {
+          return;
+        }
+        this.#sheetBusy = false;
+        this.#failedRideId = null;
+        this.#sheetFailure = "";
+        this.#parts?.failedSheet.clear();
+        this.applyDto(status);
+      },
+      (error: unknown) => {
+        if (generation !== this.#generation || token !== this.#sheetToken || !this.isConnected) {
+          return;
+        }
+        this.#sheetBusy = false;
+        this.#sheetFailure = toErrorDto(error).message;
+        this.requestRender();
+      }
+    );
+  }
+
+  /** `Repair`: `repair_ride(rideId)`; closes the sheet on the answered status. */
+  private repairFailed(): void {
+    const rideId = this.#failedRideId;
+    if (rideId === null || this.#sheetBusy) return;
+    const generation = this.#generation;
+    const token = this.#sheetToken;
+    this.#sheetBusy = true;
+    this.#sheetFailure = "";
+    this.requestRender();
+    repairRide(rideId).then(
+      (status) => {
+        if (generation !== this.#generation || token !== this.#sheetToken || !this.isConnected) {
+          return;
+        }
+        this.#sheetBusy = false;
+        this.#failedRideId = null;
+        this.#sheetFailure = "";
+        this.#parts?.failedSheet.clear();
+        this.applyDto(status);
+      },
+      (error: unknown) => {
+        if (generation !== this.#generation || token !== this.#sheetToken || !this.isConnected) {
+          return;
+        }
+        this.#sheetBusy = false;
+        this.#sheetFailure = toErrorDto(error).message;
+        this.requestRender();
+      }
+    );
+  }
+
   // ---- rendering ------------------------------------------------------------
 
   private renderBody(parts: SyncParts): void {
@@ -653,6 +873,11 @@ export class ScreenSync extends SbElement {
       this.#credentialEntry = false;
       this.#credentialSaving = false;
       this.#credentialRefusal = "";
+      this.#conflictRideId = null;
+      this.#conflictDto = null;
+      this.#failedRideId = null;
+      this.#sheetBusy = false;
+      this.#sheetFailure = "";
     }
     parts.content.hidden = !ready;
     parts.loading.hidden = !loading;
@@ -684,6 +909,7 @@ export class ScreenSync extends SbElement {
 
     this.renderPrompt(parts);
     this.renderCredential(parts);
+    this.renderSheets(parts);
   }
 
   private renderReady(parts: SyncParts, dto: SyncStatusDto): void {
@@ -725,10 +951,24 @@ export class ScreenSync extends SbElement {
     const el = document.createElement("sb-queue-row") as QueueRow;
     el.classList.add("sb-screen-sync__row");
     el.setAttribute("data-ride-id", row.rideId);
+    const action =
+      row.state === "conflict"
+        ? SYNC_ACTIONS.openConflict
+        : row.state === "failed"
+          ? SYNC_ACTIONS.openFailed
+          : "";
+    const meta = queueRowMeta(row);
+    const shownMeta =
+      action === ""
+        ? meta
+        : [meta, t("screens.sync.queueOpen")].filter((part) => part !== "").join(
+            t("screens.sync.queue.separator")
+          );
     el.applyProps({
       label: queueRowLabel(row),
-      meta: queueRowMeta(row),
-      state: row.state
+      meta: shownMeta,
+      state: row.state,
+      action
     });
     return el;
   }
@@ -760,18 +1000,47 @@ export class ScreenSync extends SbElement {
     });
   }
 
+  /** Feed the open conflict / upload-failed sheet from the screen's state. */
+  private renderSheets(parts: SyncParts): void {
+    const dto = this.#dto;
+    if (dto === null) return;
+    if (this.conflictOpen && this.#conflictDto !== null) {
+      parts.conflictSheet.applyProps({ busy: this.#sheetBusy, failure: this.#sheetFailure });
+      parts.conflictSheet.setConflict(this.#conflictDto);
+    }
+    const rideId = this.#failedRideId;
+    if (rideId !== null) {
+      const rows = Array.isArray(dto.queue) ? dto.queue : [];
+      const row = rows.find((candidate) => candidate.rideId === rideId);
+      if (row === undefined) {
+        // The refreshed status no longer carries the failed row: the sheet
+        // has nothing to repair and closes (compose runs after this pass).
+        this.#failedRideId = null;
+        this.#sheetFailure = "";
+        parts.failedSheet.clear();
+      } else {
+        parts.failedSheet.applyProps({ busy: this.#sheetBusy, failure: this.#sheetFailure });
+        parts.failedSheet.setFailed(row, dto.queuedCount);
+      }
+    }
+  }
+
   /** Attach the layout's children, plus the open dialogs. */
   private compose(parts: SyncParts): void {
     const prompt = this.#promptCount !== null;
     const credential = this.#credentialOpen && this.#dto !== null;
+    const conflict = this.conflictOpen && this.#dto !== null;
+    const failed = this.#failedRideId !== null && this.#dto !== null;
     const arrangement = `${this.#wide ? "wide" : "compact"}:${prompt ? "q" : ""}:${
       credential ? "c" : ""
-    }`;
+    }:${conflict ? "x" : ""}:${failed ? "u" : ""}`;
     if (arrangement === this.#arrangement) return;
     this.#arrangement = arrangement;
     const children: HTMLElement[] = this.#wide ? [parts.body] : [parts.header, parts.body];
     if (prompt) children.push(parts.question);
     if (credential) children.push(parts.credentialDialog);
+    if (conflict) children.push(parts.conflictSheet);
+    if (failed) children.push(parts.failedSheet);
     this.replaceChildren(...children);
   }
 
@@ -869,6 +1138,12 @@ export class ScreenSync extends SbElement {
     const credentialDialog = document.createElement("sb-credential-dialog") as CredentialDialog;
     credentialDialog.classList.add("sb-screen-sync__credential-dialog");
 
+    const conflictSheet = document.createElement("sb-conflict-sheet") as ConflictSheet;
+    conflictSheet.classList.add("sb-screen-sync__conflict-sheet");
+
+    const failedSheet = document.createElement("sb-upload-failed-sheet") as UploadFailedSheet;
+    failedSheet.classList.add("sb-screen-sync__failed-sheet");
+
     this.#parts = {
       header,
       body,
@@ -891,7 +1166,9 @@ export class ScreenSync extends SbElement {
       loading,
       errorView,
       question,
-      credentialDialog
+      credentialDialog,
+      conflictSheet,
+      failedSheet
     };
     return this.#parts;
   }
@@ -948,11 +1225,45 @@ export class ScreenSync extends SbElement {
       case CREDENTIAL_ACTIONS.close:
         this.closeCredential();
         break;
+      case SYNC_ACTIONS.openConflict:
+        this.openConflict(this.rideIdOfEvent(event));
+        break;
+      case SYNC_ACTIONS.openFailed:
+        this.openFailed(this.rideIdOfEvent(event));
+        break;
+      case CONFLICT_ACTIONS.keepLocal:
+        this.chooseConflict("keepLocal");
+        break;
+      case CONFLICT_ACTIONS.keepRemote:
+        this.chooseConflict("keepRemoteMetadata");
+        break;
+      case CONFLICT_ACTIONS.detach:
+        this.chooseConflict("detach");
+        break;
+      case CONFLICT_ACTIONS.close:
+        this.closeConflict();
+        break;
+      case UPLOAD_FAILED_ACTIONS.retryNow:
+        this.retryFailed();
+        break;
+      case UPLOAD_FAILED_ACTIONS.repair:
+        this.repairFailed();
+        break;
+      case UPLOAD_FAILED_ACTIONS.close:
+        this.closeFailed();
+        break;
       default:
         // `back` and unknown actions: the shell's route table answers back.
         break;
     }
   };
+
+  /** The `data-ride-id` of the queue row that raised the event, or "". */
+  private rideIdOfEvent(event: Event): string {
+    const target = event.target as Element | null;
+    if (target === null || typeof target.closest !== "function") return "";
+    return target.closest("[data-ride-id]")?.getAttribute("data-ride-id") ?? "";
+  }
 }
 
 if (!customElements.get("sb-screen-sync")) {

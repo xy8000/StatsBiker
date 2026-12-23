@@ -1,0 +1,162 @@
+/* <sb-conflict-sheet> — the conflict sheet of the Sync screen (UI-40, SYNC-05,
+ * DSN-07 `Conflict — phone`).
+ *
+ * The card, the scrim and the two-choice action row are the contract
+ * DialogShell / DialogForm; this stylesheet draws the content the sheet places
+ * in the dialog's body slot — the reason line, the differing-field list (field
+ * / on this device / at Intervals.icu), the audit-log consequence line and the
+ * quiet full-width `Detach` text action — plus the 44 px floor on the two
+ * action-row buttons at the wide analysis density (the credential dialog's
+ * precedent).
+ *
+ * No colour literal, no new token; [hidden] is honoured explicitly.
+ */
+
+.sb-conflict-sheet [hidden] {
+  display: none;
+}
+
+/* NFR-63: the layout gate measures the button rect; at the wide analysis
+ * density the contract button is 40 px tall, so the sheet lifts its two
+ * actions and the detach control to the 44 px floor. */
+.sb-conflict-sheet .sb-dialog-form__actions > * {
+  min-block-size: var(--density-target-min);
+}
+
+.sb-conflict-sheet__reason,
+.sb-conflict-sheet__missing,
+.sb-conflict-sheet__empty,
+.sb-conflict-sheet__consequence,
+.sb-conflict-sheet__failure {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The reason line: the differing copy, 13/400 in color.text.secondary. */
+.sb-conflict-sheet__reason {
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+}
+
+/* The remote-missing note: one quiet line under the reason. */
+.sb-conflict-sheet__missing {
+  margin-block-start: var(--space-2);
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.2728;
+  color: var(--color-text-secondary);
+}
+
+/* The differing-field block: a three-column grid (field / local / remote)
+ * with the column captions in the overline style. */
+.sb-conflict-sheet__fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-block-start: var(--space-3);
+  min-inline-size: 0;
+}
+
+.sb-conflict-sheet__columns,
+.sb-conflict-sheet__field {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.sb-conflict-sheet__column-field,
+.sb-conflict-sheet__column-local,
+.sb-conflict-sheet__column-remote {
+  /* type.caption 11/600 overline (style-guide §3). */
+  font-size: var(--type-caption);
+  font-weight: 600;
+  line-height: 1.2728;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sb-conflict-sheet__field-name {
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sb-conflict-sheet__field-local {
+  font-size: var(--type-small);
+  font-weight: 600;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.sb-conflict-sheet__field-remote {
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sb-conflict-sheet__empty {
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+}
+
+/* The audit-log consequence line (SYNC-07): the choice is recorded as a
+ * manual audit row. */
+.sb-conflict-sheet__consequence {
+  margin-block-start: var(--space-3);
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.2728;
+  color: var(--color-text-secondary);
+}
+
+/* The quiet `Detach` action above the action row (the master's
+ * `action-detach` line), full column width on the 44 px target floor. */
+.sb-conflict-sheet__detach {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 100%;
+  min-block-size: var(--density-target-min);
+  margin-block-start: var(--space-3);
+  padding-block: var(--space-1);
+  padding-inline: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background-color: transparent;
+  color: var(--color-accent-brand);
+  font-family: inherit;
+  font-size: var(--type-body-small);
+  font-weight: 600;
+  line-height: var(--type-body-small-line-height);
+  text-align: center;
+  cursor: pointer;
+}
+
+.sb-conflict-sheet__detach:disabled {
+  color: var(--color-text-disabled);
+  cursor: default;
+}
+
+.sb-conflict-sheet__detach:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+/* The refusal line under the choices. */
+.sb-conflict-sheet__failure {
+  margin-block-start: var(--space-2);
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-status-danger);
+}
