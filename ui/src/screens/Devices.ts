@@ -344,6 +344,51 @@ export function readingsSignature(dto: DeviceReadingsDto): string {
   return `${dto.ergRegulatesOn ?? ""}|${devices.join(";")}|${values.join(";")}`;
 }
 
+/**
+ * The displayed form of a `devices_state` answer (issue 334): the rows' identity,
+ * kind, role, state, signal, capabilities, read-only/contention facts and
+ * sensor facts, plus the priorities, resolved sources and host capabilities.
+ * A state poll that repeats the same registry state produces the same
+ * signature, so the table is not rebuilt (focus, hover and row identity stay).
+ */
+export function stateSignature(dto: DevicesDto): string {
+  const caps = dto.capabilities;
+  const devices = (Array.isArray(dto.devices) ? dto.devices : []).map((row) => {
+    const line = row.line;
+    const sensor =
+      row.sensor === null
+        ? "-"
+        : `${row.sensor.batteryPercent ?? ""}:${row.sensor.bodyLocation ?? ""}`;
+    return [
+      line.id,
+      line.name,
+      line.role,
+      line.state,
+      line.ready ? 1 : 0,
+      line.control ? 1 : 0,
+      line.simulation ? 1 : 0,
+      line.resistance ? 1 : 0,
+      line.power ? 1 : 0,
+      line.cadence ? 1 : 0,
+      line.heartRate ? 1 : 0,
+      line.speed ? 1 : 0,
+      (Array.isArray(line.missingCharacteristics) ? line.missingCharacteristics : []).join(","),
+      line.readOnlyReason ?? "",
+      line.contention ?? "",
+      row.kind,
+      row.signal,
+      sensor
+    ].join(":");
+  });
+  const priorities = (Array.isArray(dto.priorities) ? dto.priorities : []).map(
+    (entry) => `${entry.metric}=${(Array.isArray(entry.deviceIds) ? entry.deviceIds : []).join(",")}`
+  );
+  const resolved = (Array.isArray(dto.resolved) ? dto.resolved : []).map(
+    (entry) => `${entry.metric}=${entry.deviceId ?? ""}:${entry.deviceName ?? ""}`
+  );
+  return `${caps.ble}:${caps.ant}:${caps.platform ?? ""}|${devices.join(";")}|${priorities.join(";")}|${resolved.join(";")}`;
+}
+
 /** The five table columns, left to right (order of the header and the row). */
 type ColumnKey = "category" | "device" | "live" | "connection" | "signal" | "priority";
 const COLUMNS: readonly { readonly key: ColumnKey; readonly labelKey: StringKey }[] = [
@@ -672,6 +717,8 @@ export class ScreenDevices extends SbElement {
   #readings: DeviceReadingsDto | null = null;
   #readingsSignature = "";
   #readingsToken = 0;
+  #stateSignature = "";
+  #stateToken = 0;
   #pollTimer: ReturnType<typeof setInterval> | null = null;
   #pollInFlight = false;
   #stateReloadInFlight = false;
@@ -704,9 +751,11 @@ export class ScreenDevices extends SbElement {
 
   disconnectedCallback(): void {
     document.removeEventListener("keydown", this.onKeydown);
-    // Leaving the route stops the readings poll and drops any late answer.
+    // Leaving the route stops both polls and drops any late answer.
     this.stopPolling();
     this.#readingsToken += 1;
+    this.#stateToken += 1;
+    this.#stateReloadInFlight = false;
     this.#generation += 1;
   }
 
@@ -753,11 +802,13 @@ export class ScreenDevices extends SbElement {
     this.#generation += 1;
     this.stopPolling();
     this.#readingsToken += 1;
+    this.#stateToken += 1;
     this.#stateReloadInFlight = false;
     this.#dto = null;
     this.#rows = [];
     this.#readings = null;
     this.#readingsSignature = "";
+    this.#stateSignature = "";
     this.#errorMessage = "";
     this.#panelError = null;
     this.#selectedId = null;
@@ -787,6 +838,9 @@ export class ScreenDevices extends SbElement {
   /** Read `devices_state()`; a late or disconnected answer is dropped. */
   private load(): void {
     const token = ++this.#loadToken;
+    // A command re-read supersedes any state poll still on its way.
+    this.#stateToken += 1;
+    this.#stateReloadInFlight = false;
     devicesState().then(
       (dto) => {
         if (token !== this.#loadToken || !this.isConnected) return;
@@ -805,6 +859,9 @@ export class ScreenDevices extends SbElement {
   /** Apply a `DevicesDto` answer: rows, poll lifecycle and re-render. */
   private applyDto(dto: DevicesDto): void {
     this.#errorMessage = "";
+    const signature = stateSignature(dto);
+    const unchanged = signature === this.#stateSignature;
+    this.#stateSignature = signature;
     this.#dto = dto;
     this.#rows = Array.isArray(dto.devices) ? dto.devices : [];
     // No polling without devices (E3): the timer runs only while the table
@@ -815,30 +872,40 @@ export class ScreenDevices extends SbElement {
     } else if (this.#pollTimer === null) {
       this.startPolling();
     }
-    this.requestRender();
+    // A repeated state poll leaves the DOM alone (focus/hover/row identity).
+    if (!unchanged) this.requestRender();
   }
 
-  // ---- live readings poll (ISSUE-238, E3) -----------------------------------
+  // ---- live readings poll (ISSUE-238, E3; state poll issue 334) -----------------
 
-  /** Start the 1 Hz poll and read once now (one request at a time). */
+  /** Start the 1 Hz poll and read the readings once now (one request each). */
   private startPolling(): void {
     if (this.#pollTimer !== null) return;
-    this.#pollTimer = setInterval(() => this.pollReadings(), DEVICES_POLL_MS);
+    this.#pollTimer = setInterval(() => this.pollTick(), DEVICES_POLL_MS);
+    // The state came with `load()`; the first tick polls both reads.
     this.pollReadings();
   }
 
-  /** Stop the poll and invalidate any answer still on its way. */
+  /** Stop both polls and invalidate any answer still on its way. */
   private stopPolling(): void {
     if (this.#pollTimer !== null) {
       clearInterval(this.#pollTimer);
       this.#pollTimer = null;
     }
     this.#pollInFlight = false;
+    this.#stateToken += 1;
+    this.#stateReloadInFlight = false;
+  }
+
+  /** One poll cycle: the live readings and the registry's device state. */
+  private pollTick(): void {
+    this.pollReadings();
+    this.pollState();
   }
 
   /** One `device_readings` read; a busy poll skips the tick. */
   private pollReadings(): void {
-    if (this.#pollInFlight || this.#rows.length === 0) return;
+    if (document.hidden || this.#pollInFlight || this.#rows.length === 0) return;
     const generation = this.#generation;
     const token = ++this.#readingsToken;
     this.#pollInFlight = true;
@@ -857,35 +924,58 @@ export class ScreenDevices extends SbElement {
     );
   }
 
+  /**
+   * One `devices_state` read per cycle (issue 334): signal, priority, role,
+   * panel and the device set come from the registry and are not carried by
+   * `device_readings`. Paused while hidden and without rows (E3), one read
+   * at a time; an identical answer leaves the table unrendered.
+   */
+  private pollState(): void {
+    if (document.hidden || this.#stateReloadInFlight || this.#rows.length === 0) return;
+    this.requestStateReload();
+  }
+
   /** Apply a readings answer; a changed device state re-reads once (E4). */
   private applyReadings(dto: DeviceReadingsDto): void {
     this.#readings = dto;
     const signature = readingsSignature(dto);
     const unchanged = signature === this.#readingsSignature;
     this.#readingsSignature = signature;
+    const readingRows = Array.isArray(dto.devices) ? dto.devices : [];
+    const readingIds = new Set(readingRows.map((reading) => reading.deviceId));
     const changed =
-      Array.isArray(dto.devices) &&
-      dto.devices.some((reading) => {
+      readingRows.some((reading) => {
         const row = this.#rows.find((candidate) => candidate.line.id === reading.deviceId);
-        return row !== undefined && row.line.state !== reading.state;
-      });
+        return row === undefined || row.line.state !== reading.state;
+      }) || this.#rows.some((row) => !readingIds.has(row.line.id));
     if (!unchanged) this.requestRender();
     if (changed) this.reloadStateOnce();
   }
 
   /** One `devices_state` re-read when a readings answer disagrees on state. */
   private reloadStateOnce(): void {
+    this.requestStateReload();
+  }
+
+  /**
+   * One `devices_state` read for the open route (issue 334): state poll and
+   * contradiction re-read share the single-flight guard and the state token;
+   * a superseded or disconnected answer is dropped.
+   */
+  private requestStateReload(): void {
     if (this.#stateReloadInFlight) return;
     this.#stateReloadInFlight = true;
     const generation = this.#generation;
+    const token = ++this.#stateToken;
     devicesState().then(
       (dto) => {
-        this.#stateReloadInFlight = false;
-        if (generation !== this.#generation || !this.isConnected) return;
+        if (token === this.#stateToken) this.#stateReloadInFlight = false;
+        if (token !== this.#stateToken || generation !== this.#generation) return;
+        if (!this.isConnected) return;
         this.applyDto(dto);
       },
       () => {
-        this.#stateReloadInFlight = false;
+        if (token === this.#stateToken) this.#stateReloadInFlight = false;
       }
     );
   }
@@ -1156,17 +1246,19 @@ export class ScreenDevices extends SbElement {
   private createLiveCell(row: DeviceRowDto): HTMLDivElement {
     const cell = createCell("live");
     cell.classList.add("sb-screen-devices__live-cell");
-    const state = liveCellState(this.#readings, row.line.id, row.line.state);
+    const readingRow = readingRowOf(this.#readings, row.line.id);
+    // issue 334: the readings row carries the live DEV-05 state itself; the table
+    // row may still hold the previous `devices_state` snapshot for a moment.
+    const liveState = readingRow !== null ? readingRow.state : row.line.state;
+    const state = liveCellState(this.#readings, row.line.id, liveState);
     cell.setAttribute("data-live", state);
     const absent = t("screens.devices.live.absent");
-    const readingRow = deviceIsLive(row.line.state)
-      ? readingRowOf(this.#readings, row.line.id)
-      : null;
-    if (readingRow === null || readingRow.readings.length === 0) {
+    const liveReadingRow = deviceIsLive(liveState) ? readingRow : null;
+    if (liveReadingRow === null || liveReadingRow.readings.length === 0) {
       cell.append(this.createLiveValueSpan(null, absent));
       return cell;
     }
-    readingRow.readings.forEach((reading, index) => {
+    liveReadingRow.readings.forEach((reading, index) => {
       if (index > 0) cell.append(document.createTextNode(t("screens.devices.live.separator")));
       const text = reading.stale
         ? absent
@@ -1408,8 +1500,9 @@ export class ScreenDevices extends SbElement {
    * `degraded`) whose readings row carries at least one metric (E7).
    */
   private createLiveSection(row: DeviceRowDto): HTMLElement | null {
-    if (!deviceIsLive(row.line.state)) return null;
     const readingRow = readingRowOf(this.#readings, row.line.id);
+    const liveState = readingRow !== null ? readingRow.state : row.line.state;
+    if (!deviceIsLive(liveState)) return null;
     if (readingRow === null || readingRow.readings.length === 0) return null;
     const section = document.createElement("section");
     section.className = "sb-screen-devices__live";

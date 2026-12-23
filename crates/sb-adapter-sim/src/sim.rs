@@ -589,7 +589,13 @@ impl TrainerPort for SimTrainer {
             self.state = DeviceState::Ready;
             return Ok(capabilities);
         }
-        self.state = DeviceState::Lost;
+        // An unknown id (e.g. a remembered strap that is absent during the
+        // start reconnect) is NotFound; it must not drop a link that is still
+        // up. With nothing connected the port reports Lost, like a failed
+        // sensor connect.
+        if !self.any_connected() {
+            self.state = DeviceState::Lost;
+        }
         Err(PortError::NotFound(id.to_string()))
     }
 
@@ -874,6 +880,23 @@ mod tests {
         let err = sim.connect(&DeviceId::new("someone-else")).unwrap_err();
         assert_eq!(err, PortError::NotFound("someone-else".into()));
         assert_eq!(sim.state(), DeviceState::Lost);
+    }
+
+    #[test]
+    fn a_missing_sensor_connect_keeps_the_linked_trainer_ready() {
+        let mut sim = SimTrainer::new();
+        connected(&mut sim);
+        let err = sim
+            .connect(&DeviceId::new("sim-hr"))
+            .expect_err("no such sensor");
+        assert_eq!(err, PortError::NotFound("sim-hr".into()));
+        assert_eq!(
+            sim.state(),
+            DeviceState::Ready,
+            "the absent sensor does not drop the live trainer link"
+        );
+        sim.set_target(watt(200)).unwrap();
+        assert_eq!(sim.writes(), &[watt(200)]);
     }
 
     #[test]

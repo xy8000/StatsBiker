@@ -863,3 +863,73 @@ fn pair_device_runs_while_session_state_and_devices_state_answer_during_a_blocke
 
     shell.shutdown();
 }
+
+/// #334: the control trainer's port state reaches both device reads at stand,
+/// where no ride tick runs — a control link drop shown by the port alone
+/// reads `lost` on `devices_state()` and `device_readings()` while the still
+/// linked strap stays `ready`.
+#[test]
+fn control_port_drop_reaches_device_reads_without_a_ride_tick() {
+    let trainer = FakeTrainer::new(controllable()).with_sensor(
+        "fake-hr",
+        "HRM-Pro Plus:123456",
+        heart_rate_strap(),
+    );
+    let shared = Arc::new(Mutex::new(trainer));
+    let (_dir, shell, _clock) = world("control-drop", SharedTrainer(Arc::clone(&shared)));
+
+    shell.scan_devices(50).expect("scan");
+    shell.pair_device("fake-kickr").expect("the trainer pairs");
+    shell.pair_device("fake-hr").expect("the strap pairs");
+
+    let before = shell.devices_state();
+    let trainer_row = before
+        .devices
+        .iter()
+        .find(|row| row.line.id == "fake-kickr")
+        .expect("the trainer row");
+    assert_eq!(trainer_row.line.state, "ready");
+    let strap_row = before
+        .devices
+        .iter()
+        .find(|row| row.line.id == "fake-hr")
+        .expect("the strap row");
+    assert_eq!(strap_row.line.state, "ready");
+
+    // The control link drops at stand: only the port's state changes; the
+    // strap link stays up and no ride tick runs.
+    shared.lock().unwrap().state = Some(DeviceState::Lost);
+
+    let after = shell.devices_state();
+    let trainer_row = after
+        .devices
+        .iter()
+        .find(|row| row.line.id == "fake-kickr")
+        .expect("the trainer row");
+    assert_eq!(trainer_row.line.state, "lost");
+    assert!(!trainer_row.line.ready);
+    let strap_row = after
+        .devices
+        .iter()
+        .find(|row| row.line.id == "fake-hr")
+        .expect("the strap row");
+    assert_eq!(
+        strap_row.line.state, "ready",
+        "the still linked strap is untouched"
+    );
+
+    let readings = shell.device_readings();
+    let trainer_reading = readings
+        .devices
+        .iter()
+        .find(|row| row.device_id == "fake-kickr")
+        .expect("the trainer readings row");
+    assert_eq!(trainer_reading.state, "lost");
+    let strap_reading = readings
+        .devices
+        .iter()
+        .find(|row| row.device_id == "fake-hr")
+        .expect("the strap readings row");
+    assert_eq!(strap_reading.state, "ready");
+    shell.shutdown();
+}

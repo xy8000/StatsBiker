@@ -1260,6 +1260,9 @@ describe("Devices Change role sheet (UI-34)", () => {
     // Save stays disabled while the draft equals the current role.
     const save = shell?.querySelector<HTMLElement>("sb-dialog-form sb-button-primary");
     expect(save?.hasAttribute("disabled")).toBe(true);
+    const stateCallsBeforeSave = world.calls.filter(
+      (call) => call.command === "devices_state"
+    ).length;
     click(save);
     await flush();
     expect(world.calls.some((call) => call.command === "set_device_role")).toBe(false);
@@ -1289,7 +1292,9 @@ describe("Devices Change role sheet (UI-34)", () => {
       deviceId: "ble:csc",
       role: "speed"
     });
-    expect(world.calls.filter((call) => call.command === "devices_state")).toHaveLength(2);
+    const stateCalls = (): number =>
+      world.calls.filter((call) => call.command === "devices_state").length;
+    expect(stateCalls()).toBe(stateCallsBeforeSave + 1);
     expect(screen.querySelector("sb-dialog-shell")).toBeNull();
     const cscRow = screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")[3] as HTMLElement;
     expect(cscRow.getAttribute("data-role")).toBe("speed");
@@ -1848,6 +1853,9 @@ describe("Devices live-value helpers (ISSUE-238)", () => {
     expect(liveCellState(dto, "ble:33:44:55:66:77:88", "ready")).toBe("absent");
     expect(liveCellState(dto, "ble:aa:bb:cc:dd:ee:ff", "lost")).toBe("offline");
     expect(liveCellState(null, "ble:aa:bb:cc:dd:ee:ff", "ready")).toBe("absent");
+    const valueless = readingsDto();
+    valueless.devices[0]!.readings = [{ metric: "power", value: null, ageMs: null, stale: false }];
+    expect(liveCellState(valueless, "ble:aa:bb:cc:dd:ee:ff", "ready")).toBe("absent");
     expect(valueTileState(dto.values[0] ?? null)).toBe("live");
     expect(valueTileState(dto.values[2] ?? null)).toBe("stale");
     expect(valueTileState(dto.values[3] ?? null)).toBe("absent");
@@ -2166,7 +2174,7 @@ describe("Devices live values and value types (ISSUE-238)", () => {
     expect(mounted.screen.polling).toBe(false);
   });
 
-  it("re-reads devices_state once when a readings answer disagrees on the state", async () => {
+  it("re-reads devices_state when a readings answer disagrees on the state", async () => {
     vi.useFakeTimers();
     try {
       const world = deviceWorld(devicesDto());
@@ -2175,22 +2183,284 @@ describe("Devices live values and value types (ISSUE-238)", () => {
         world.calls.filter((call) => call.command === "devices_state").length;
       expect(stateCalls()).toBe(1);
       // The strap drops out: the readings answer says lost while the rendered
-      // table still says ready — one re-read repaints the row as lost.
+      // table still says ready — the state poll repaints the row as lost.
       world.readings.devices[2]!.state = "lost";
       const strapRow = world.state.devices[2]!;
       strapRow.line.state = "lost";
       strapRow.line.ready = false;
       await vi.advanceTimersByTimeAsync(DEVICES_POLL_MS);
       await flush();
+      // One state poll per tick; the contradiction re-read is coalesced while
+      // that poll is in flight (no second read in the same cycle).
       expect(stateCalls()).toBe(2);
       const rendered = mounted.screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")[2];
       expect(rendered?.getAttribute("data-state")).toBe("lost");
+      // Later ticks keep the 1 Hz state cadence (one read per tick).
       await vi.advanceTimersByTimeAsync(DEVICES_POLL_MS * 2);
       await flush();
-      expect(stateCalls()).toBe(2);
+      expect(stateCalls()).toBe(4);
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("polls devices_state and updates signal, priority, role and resolved without a contradiction (issue 334)", async () => {
+    vi.useFakeTimers();
+    try {
+      const world = deviceWorld(devicesDto());
+      const mounted = await mountScreen({ world });
+      const assioma = (): HTMLElement | null =>
+        mounted.screen.querySelector<HTMLElement>(
+          '.sb-screen-devices__row[data-device-id="ble:11:22:33:44:55:66"]'
+        );
+      expect(assioma()?.querySelector(".sb-screen-devices__signal")?.getAttribute("data-signal")).toBe("fair");
+      expect(
+        assioma()?.querySelector<HTMLElement>('[data-column="priority"]')?.textContent
+      ).toBe("PRIORITY 1");
+
+      // The registry changes state-only fields: signal, the power priority
+      // order and the resolved power source — no state disagreement at all.
+      world.state.devices[1]!.signal = "poor";
+      const power = world.state.priorities.find((entry) => entry.metric === "power")!;
+      power.deviceIds = ["ble:aa:bb:cc:dd:ee:ff", "ble:11:22:33:44:55:66"];
+      const resolved = world.state.resolved.find((entry) => entry.metric === "power")!;
+      resolved.deviceId = "ble:aa:bb:cc:dd:ee:ff";
+      resolved.deviceName = "Wahoo Kickr";
+
+      await vi.advanceTimersByTimeAsync(DEVICES_POLL_MS);
+      await flush();
+      expect(
+        assioma()?.querySelector(".sb-screen-devices__signal")?.getAttribute("data-signal")
+      ).toBe("poor");
+      expect(
+        assioma()?.querySelector<HTMLElement>('[data-column="priority"]')?.textContent
+      ).toBe("PRIORITY 2");
+      expect(
+        mounted.screen.querySelector<HTMLElement>(".sb-screen-devices__regulation")?.textContent
+      ).toContain("Wahoo Kickr · Wahoo Kickr");
+
+      // A role change from the registry repaints the role cell and its meta.
+      const assiomaRow = world.state.devices[1]!;
+      assiomaRow.line.role = "speed";
+      await vi.advanceTimersByTimeAsync(DEVICES_POLL_MS);
+      await flush();
+      expect(assioma()?.getAttribute("data-role")).toBe("speed");
+      expect(assioma()?.querySelector(".sb-screen-devices__device-meta")?.textContent).toBe(
+        "Speed"
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("adds and removes rows when the device set changes while the route is open (issue 334)", async () => {
+    vi.useFakeTimers();
+    try {
+      const world = deviceWorld(devicesDto());
+      const mounted = await mountScreen({ world });
+      const rows = (): HTMLElement[] => [
+        ...mounted.screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")
+      ];
+      expect(rows()).toHaveLength(3);
+
+      // A new meter appears in the registry and supplies a live reading.
+      const added = structuredClone(world.state.devices[1]!);
+      added.line.id = "ble:new";
+      added.line.name = "New Meter";
+      world.state.devices.push(added);
+      world.readings.devices.push({
+        deviceId: "ble:new",
+        state: "ready",
+        readings: [{ metric: "power", value: 199, ageMs: 100, stale: false }]
+      });
+      await vi.advanceTimersByTimeAsync(DEVICES_POLL_MS);
+      await flush();
+      expect(rows()).toHaveLength(4);
+      expect(rows().some((row) => row.getAttribute("data-device-id") === "ble:new")).toBe(true);
+
+      // It vanishes again: the row goes with the next state poll.
+      world.state.devices = world.state.devices.filter((row) => row.line.id !== "ble:new");
+      world.readings.devices = world.readings.devices.filter(
+        (row) => row.deviceId !== "ble:new"
+      );
+      await vi.advanceTimersByTimeAsync(DEVICES_POLL_MS);
+      await flush();
+      expect(rows()).toHaveLength(3);
+      expect(rows().some((row) => row.getAttribute("data-device-id") === "ble:new")).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not rebuild the table when the state poll repeats the same registry state (issue 334)", async () => {
+    vi.useFakeTimers();
+    try {
+      const world = deviceWorld(devicesDto());
+      const mounted = await mountScreen({ world });
+      const stateCalls = (): number =>
+        world.calls.filter((call) => call.command === "devices_state").length;
+      expect(stateCalls()).toBe(1);
+      const rowBefore = mounted.screen.querySelector(".sb-screen-devices__row");
+      await vi.advanceTimersByTimeAsync(DEVICES_POLL_MS);
+      await flush();
+      // The poll happened, the signature matched, the DOM stayed put.
+      expect(stateCalls()).toBe(2);
+      expect(mounted.screen.querySelector(".sb-screen-devices__row")).toBe(rowBefore);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops the state and readings polls on unmount (issue 334)", async () => {
+    vi.useFakeTimers();
+    try {
+      const world = deviceWorld(devicesDto());
+      const mounted = await mountScreen({ world });
+      const calls = (command: string): number =>
+        world.calls.filter((call) => call.command === command).length;
+      expect(calls("device_readings")).toBe(1);
+      expect(calls("devices_state")).toBe(1);
+      expect(mounted.screen.readingsDto).not.toBeNull();
+      await vi.advanceTimersByTimeAsync(DEVICES_POLL_MS);
+      await flush();
+      expect(calls("device_readings")).toBe(2);
+      expect(calls("devices_state")).toBe(2);
+      Devices.unmount();
+      await vi.advanceTimersByTimeAsync(DEVICES_POLL_MS * 3);
+      await flush();
+      expect(calls("device_readings")).toBe(2);
+      expect(calls("devices_state")).toBe(2);
+      expect(mounted.screen.polling).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("pauses the state and readings polls while the document is hidden (issue 334)", async () => {
+    vi.useFakeTimers();
+    let hidden = false;
+    const originalHidden = Object.getOwnPropertyDescriptor(document, "hidden");
+    Object.defineProperty(document, "hidden", {
+      configurable: true,
+      get: () => hidden
+    });
+    try {
+      const world = deviceWorld(devicesDto());
+      const mounted = await mountScreen({ world });
+      const calls = (command: string): number =>
+        world.calls.filter((call) => call.command === command).length;
+      expect(calls("device_readings")).toBe(1);
+      expect(calls("devices_state")).toBe(1);
+
+      hidden = true;
+      await vi.advanceTimersByTimeAsync(DEVICES_POLL_MS * 2);
+      await flush();
+      expect(calls("device_readings")).toBe(1);
+      expect(calls("devices_state")).toBe(1);
+
+      hidden = false;
+      await vi.advanceTimersByTimeAsync(DEVICES_POLL_MS);
+      await flush();
+      expect(calls("device_readings")).toBe(2);
+      expect(calls("devices_state")).toBe(2);
+      expect(mounted.screen.polling).toBe(true);
+    } finally {
+      if (originalHidden !== undefined) Object.defineProperty(document, "hidden", originalHidden);
+      else delete (document as unknown as { hidden?: boolean }).hidden;
+    }
+  });
+
+  it("keeps one devices_state poll read in flight across ticks (issue 334)", async () => {
+    vi.useFakeTimers();
+    try {
+      const world = deviceWorld(devicesDto());
+      const mounted = await mountScreen({ world });
+      const stateCalls = (): number =>
+        world.calls.filter((call) => call.command === "devices_state").length;
+      expect(stateCalls()).toBe(1);
+
+      const held = deferred<unknown>();
+      world.deferred.devices_state = held;
+      await vi.advanceTimersByTimeAsync(DEVICES_POLL_MS);
+      await flush();
+      expect(stateCalls()).toBe(2);
+
+      // The held state read blocks further state polls; readings still tick.
+      await vi.advanceTimersByTimeAsync(DEVICES_POLL_MS * 3);
+      await flush();
+      expect(stateCalls()).toBe(2);
+      expect(
+        world.calls.filter((call) => call.command === "device_readings").length
+      ).toBe(5);
+
+      held.resolve(structuredClone(world.state));
+      await flush();
+      await vi.advanceTimersByTimeAsync(DEVICES_POLL_MS);
+      await flush();
+      expect(stateCalls()).toBe(3);
+      expect(mounted.screen.polling).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps polling when a devices_state poll rejects and recovers on the next tick (issue 334)", async () => {
+    vi.useFakeTimers();
+    try {
+      const world = deviceWorld(devicesDto());
+      const mounted = await mountScreen({ world });
+      const stateCalls = (): number =>
+        world.calls.filter((call) => call.command === "devices_state").length;
+      expect(stateCalls()).toBe(1);
+
+      // A failed state poll is not the screen error state: the next tick retries.
+      world.reject.devices_state = "state unavailable";
+      await vi.advanceTimersByTimeAsync(DEVICES_POLL_MS);
+      await flush();
+      expect(stateCalls()).toBe(2);
+      expect(mounted.screen.errorMessage).toBe("");
+      expect(mounted.screen.polling).toBe(true);
+
+      world.state.devices[1]!.signal = "poor";
+      await vi.advanceTimersByTimeAsync(DEVICES_POLL_MS);
+      await flush();
+      expect(stateCalls()).toBe(3);
+      expect(
+        mounted.screen
+          .querySelector(
+            '.sb-screen-devices__row[data-device-id="ble:11:22:33:44:55:66"] .sb-screen-devices__signal'
+          )
+          ?.getAttribute("data-signal")
+      ).toBe("poor");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows fresh live values even when the row snapshot still says connecting (issue 334)", async () => {
+    const world = deviceWorld(devicesDto());
+    const assioma = world.state.devices[1]!;
+    assioma.line.state = "connecting";
+    assioma.line.ready = false;
+    const mounted = await mountScreen({ world });
+    const cell = mounted.screen.querySelector<HTMLElement>(
+      '.sb-screen-devices__row[data-device-id="ble:11:22:33:44:55:66"] .sb-screen-devices__live-cell'
+    );
+    expect(cell?.getAttribute("data-live")).toBe("ok");
+    expect(cell?.textContent).toContain("218 W");
+  });
+
+  it("renders a live target without a mode as its number and no unit", async () => {
+    const world = deviceWorld(devicesDto());
+    const target = world.readings.values.find((entry) => entry.valueType === "target")!;
+    target.mode = null;
+    const mounted = await mountScreen({ world });
+    const cell = mounted.screen.querySelector<HTMLElement>(
+      '.sb-screen-devices__value-cell[data-value-type="target"]'
+    );
+    expect(cell?.getAttribute("data-state")).toBe("live");
+    expect(cell?.querySelector(".sb-screen-devices__value-number")?.textContent).toBe("148");
+    expect(cell?.querySelector(".sb-screen-devices__value-unit")).toBeNull();
   });
 
   it("does not rebuild the table while a poll repeats the same values", async () => {

@@ -272,14 +272,18 @@ impl ShellInner {
         memory.remember(entry)
     }
 
-    /// Sync the port's linked devices into the registry before a device read
-    /// (HR-Tracker #236, B1): a strap that is taken off stops its notification
-    /// stream without a ride poll noticing it, so `devices_state`,
-    /// `home_state`, `pre_ride_check` and the `pair_device` answer ask the
-    /// port which links it still holds and mark a gone sensor `lost`.
+    /// Sync the port's linked devices and control state into the registry
+    /// before a device read (HR-Tracker #236, B1; #334): a strap that is taken
+    /// off stops its notification stream without a ride poll noticing it, and
+    /// the control trainer's port state is only followed by ride ticks unless
+    /// the read asks for it. So `devices_state`, `home_state`,
+    /// `pre_ride_check`, `pair_device` and `device_readings` ask the port
+    /// which links it still holds and which state the control device is in,
+    /// and mark a gone sensor or control link `lost`.
     fn refresh_linked_devices(&mut self) {
         let ShellInner { runtime, host, .. } = self;
         let at_epoch_ms = runtime.clock.epoch_millis() as i64;
+        host.sync_control_state(runtime.trainer.state(), at_epoch_ms);
         host.sync_linked_devices(runtime.trainer.as_mut(), at_epoch_ms);
     }
 
@@ -3140,6 +3144,7 @@ impl Shell {
             {
                 let mut ports =
                     SessionPorts::new(runtime.trainer.as_mut(), &mut runtime.log, clock.as_ref());
+                host.sync_control_state(ports.trainer.state(), at_epoch_ms);
                 host.sync_linked_devices(&mut *ports.trainer, at_epoch_ms);
                 let _ = host.poll_readings(&mut ports);
             }
