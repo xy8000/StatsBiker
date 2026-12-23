@@ -70,20 +70,27 @@
 //! # The starter library (WKT-24, Q22 = a)
 //!
 //! The five sessions of §8.12 are embedded in this crate as ordinary native
-//! files ([`STARTER_SEEDS`]) and written into the folder **once**, on the
-//! first open of a fresh store. They are not special-cased anywhere: the
-//! folder is the single source, so deleting a seeded file removes that
-//! template from the library and it stays deleted on the next open. The
-//! explicit **`Restore starter workouts`** action (WKT-25, BE-74, D-V4-14)
+//! files ([`STARTER_SEEDS`]) and written into the folder **once per starter
+//! identity**, on the first open that finds the identity not yet recorded in
+//! the store's ledger (`library_seed_starters`, migration 27, #335). They are
+//! not special-cased anywhere: the folder is the single source, so deleting a
+//! seeded file removes that template from the library and it stays deleted on
+//! the next open — the ledger records the identity even when the file was
+//! already gone. A starter that a later release adds to [`STARTER_SEEDS`] has
+//! no ledger row in an older store, so it is written once on the first open
+//! after the upgrade; the migration backfills the four pre-#285 identities for
+//! a store carrying the migration-10 `library_seed` marker. The explicit
+//! **`Restore starter workouts`** action (WKT-25, BE-74, D-V4-14)
 //! re-adds only the missing seeds, matched by starter identity (`starter:
 //! true` + the seed's file stem — never by display name), and never
-//! overwrites an existing file or an edit. The "once" is a row in the
-//! store's own database (migration 10), not a file in the folder: a fresh
-//! store seeds, an existing store never re-creates a deleted starter.
+//! overwrites an existing file or an edit. The "once" is a row per starter in
+//! the store's own database, not a file in the folder: a fresh store seeds all
+//! five, an existing store never re-creates a deleted starter.
 //!
 //! No step here touches the network (WKT-01): the whole load is one
 //! `read_dir` and one `read_to_string` per `.json` file.
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -135,13 +142,15 @@ pub struct TemplateFolder {
 }
 
 impl TemplateFolder {
-    /// Open `<data-dir>/workouts/` and seed the starter library once
-    /// (Q22 = a).
+    /// Open `<data-dir>/workouts/` and seed each starter whose identity the
+    /// store has not recorded yet (Q22 = a, #335).
     ///
-    /// The seeding marker is a row in the store's database (migration 10):
-    /// the first open of a fresh store writes the five seeds, every later
-    /// open leaves the folder exactly as the athlete left it. A seed file
-    /// that already exists is never overwritten.
+    /// The ledger is `library_seed_starters` (migration 27): one row per
+    /// starter identity already handed to the folder. The first open of a
+    /// fresh store writes all five seeds, an upgraded store writes only the
+    /// starters added since it was seeded, every later open leaves the folder
+    /// exactly as the athlete left it. A seed file that already exists is
+    /// never overwritten.
     pub fn open_in_data_dir(
         data_dir: impl AsRef<Path>,
         store: &SqliteStore,
@@ -149,8 +158,18 @@ impl TemplateFolder {
         let dir = data_dir.as_ref().join(WORKOUTS_DIR_NAME);
         fs::create_dir_all(&dir).map_err(io_error)?;
         let folder = Self { dir };
-        if !store.starter_library_seeded()? {
-            folder.seed_starter_files()?;
+        let seeded = store.seeded_starter_ids()?;
+        let pending: Vec<(&str, &str)> = STARTER_SEEDS
+            .into_iter()
+            .filter(|(file_name, _)| !seeded.contains(seed_template_id(file_name)))
+            .collect();
+        if !pending.is_empty() {
+            folder.seed_starter_files(&pending)?;
+            let ids: Vec<String> = pending
+                .iter()
+                .map(|(file_name, _)| seed_template_id(file_name).to_owned())
+                .collect();
+            store.mark_starters_seeded(&ids)?;
             store.mark_starter_library_seeded()?;
         }
         Ok(folder)
@@ -162,9 +181,12 @@ impl TemplateFolder {
         &self.dir
     }
 
-    /// Write the five embedded seeds whose file is not there yet.
-    fn seed_starter_files(&self) -> Result<(), PortError> {
-        for (file_name, contents) in STARTER_SEEDS {
+    /// Write the embedded seeds of `pending` whose file is not there yet. A
+    /// file that already exists belongs to the athlete: `create_new` refuses
+    /// it and the bytes stay untouched — the identity is still recorded by the
+    /// caller, so the seed is not attempted again.
+    fn seed_starter_files(&self, pending: &[(&str, &str)]) -> Result<(), PortError> {
+        for &(file_name, contents) in pending {
             let path = self.dir.join(file_name);
             match fs::OpenOptions::new()
                 .write(true)
@@ -313,21 +335,42 @@ impl LibrarySourcePort for TemplateFolder {
 }
 
 impl SqliteStore {
-    /// True once the starter files were written into the folder (migration
-    /// 10, WKT-24, Q22 = a). A missing row is a fresh store.
-    pub(crate) fn starter_library_seeded(&self) -> Result<bool, PortError> {
-        let rows: i64 = self
+    /// The starter identities this store has already handed to the folder
+    /// (migration 27, #335): one row per seed stem in
+    /// `library_seed_starters`.
+    pub(crate) fn seeded_starter_ids(&self) -> Result<BTreeSet<String>, PortError> {
+        let mut statement = self
             .conn()
-            .query_row(
-                "SELECT COUNT(*) FROM library_seed WHERE id = 1",
-                [],
-                |row| row.get(0),
-            )
+            .prepare("SELECT starter_id FROM library_seed_starters")
             .map_err(db_error)?;
-        Ok(rows == 1)
+        let rows = statement
+            .query_map([], |row| row.get::<_, String>(0))
+            .map_err(db_error)?;
+        let mut ids = BTreeSet::new();
+        for row in rows {
+            ids.insert(row.map_err(db_error)?);
+        }
+        Ok(ids)
     }
 
-    /// Record that the starter files were written — one row, once.
+    /// Record the starter identities whose seed is now in the folder — one
+    /// transaction, `INSERT OR IGNORE` per id, so two instances opening the
+    /// same store commit the same rows without a race (#282).
+    pub(crate) fn mark_starters_seeded(&self, ids: &[String]) -> Result<(), PortError> {
+        let tx = self.conn().unchecked_transaction().map_err(db_error)?;
+        for id in ids {
+            tx.execute(
+                "INSERT OR IGNORE INTO library_seed_starters (starter_id) VALUES (?1)",
+                [id],
+            )
+            .map_err(db_error)?;
+        }
+        tx.commit().map_err(db_error)
+    }
+
+    /// Record that the starter library was seeded (migration 10 marker) — one
+    /// row, once; keeps the format-1 export's `library_seed` section honest
+    /// (`null` only while the store was never seeded).
     pub(crate) fn mark_starter_library_seeded(&self) -> Result<(), PortError> {
         self.conn()
             .execute("INSERT OR IGNORE INTO library_seed (id) VALUES (1)", [])

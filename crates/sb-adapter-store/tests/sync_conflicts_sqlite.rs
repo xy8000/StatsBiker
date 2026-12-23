@@ -67,7 +67,7 @@ fn a_fresh_store_has_no_conflict_rows_and_the_newest_schema_version() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 26, "migration 26 is recorded in user_version");
+    assert_eq!(version, 27, "migration 27 is recorded in user_version");
     let tables: Vec<String> = raw
         .prepare(
             "SELECT name FROM sqlite_master WHERE type = 'table' \
@@ -112,6 +112,7 @@ fn migration_23_applies_on_a_store_at_22() {
          DROP TABLE ride_sync_conflicts;
          DROP TABLE sync_remote_checks;
          DROP TABLE trainer_gear_watts;
+         DROP TABLE library_seed_starters;
          PRAGMA user_version = 22;",
     )
     .unwrap();
@@ -123,7 +124,7 @@ fn migration_23_applies_on_a_store_at_22() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 26);
+    assert_eq!(version, 27);
     let triggers: Vec<String> = raw
         .prepare(
             "SELECT name FROM sqlite_master WHERE type = 'trigger' \

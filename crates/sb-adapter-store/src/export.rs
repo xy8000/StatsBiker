@@ -72,6 +72,10 @@ impl StoreExportPort for FullStoreExport<'_> {
             export_trainer_gear_watts(&tx)?,
         );
         doc.insert("library_seed".to_string(), export_library_seed(&tx)?);
+        doc.insert(
+            "library_seed_starters".to_string(),
+            export_library_seed_starters(&tx)?,
+        );
         doc.insert("planned_entries".to_string(), export_planned_entries(&tx)?);
         doc.insert("last_ridden".to_string(), export_last_ridden(&tx)?);
         doc.insert("rides".to_string(), export_rides(&tx)?);
@@ -236,6 +240,17 @@ fn export_library_seed(conn: &Connection) -> Result<Value, PortError> {
         &[col("id", Kind::Int)],
     )?
     .unwrap_or(Value::Null))
+}
+
+/// The starter-seed identity ledger (migration 27, #335): one object per
+/// starter identity already handed to the folder, ordered `starter_id ASC`.
+fn export_library_seed_starters(conn: &Connection) -> Result<Value, PortError> {
+    Ok(Value::Array(rows(
+        conn,
+        "SELECT starter_id FROM library_seed_starters ORDER BY starter_id ASC",
+        &[],
+        &[col("starter_id", Kind::Text)],
+    )?))
 }
 
 fn export_planned_entries(conn: &Connection) -> Result<Value, PortError> {

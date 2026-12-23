@@ -368,6 +368,7 @@ fn dumped_object<'a>(doc: &'a Value, table: &str) -> &'a Value {
         "remembered_devices" => &doc["remembered_devices"][0],
         "trainer_gear_watts" => &doc["trainer_gear_watts"][0],
         "library_seed" => &doc["library_seed"],
+        "library_seed_starters" => &doc["library_seed_starters"][0],
         "planned_entries" => &doc["planned_entries"][0],
         "last_ridden" => &doc["last_ridden"],
         "ride_headers" => &rich["header"],
@@ -433,6 +434,7 @@ fn the_dump_contains_every_table_and_every_column_and_parses_back() {
         "remembered_devices",
         "trainer_gear_watts",
         "library_seed",
+        "library_seed_starters",
         "planned_entries",
         "last_ridden",
         "ride_headers",
@@ -517,6 +519,23 @@ fn the_dump_contains_every_table_and_every_column_and_parses_back() {
     assert_eq!(doc["trainer_gear_watts"][0]["gear"], json!(2));
     assert_eq!(doc["trainer_gear_watts"][0]["watts"], json!(150));
     assert_eq!(doc["library_seed"], json!({ "id": 1 }));
+    let seeded_starters: Vec<&str> = doc["library_seed_starters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["starter_id"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        seeded_starters,
+        vec![
+            "starter-norwegian-4x4",
+            "starter-over-under-3x12",
+            "starter-sweet-spot-3x20",
+            "starter-the-long-ride",
+            "starter-vo2max-30-15",
+        ],
+        "the starter-seed ledger is ordered by starter_id"
+    );
     assert_eq!(doc["last_ridden"]["workout_id"], json!("own-threshold"));
     let planned_dates: Vec<&str> = doc["planned_entries"]
         .as_array()
@@ -687,6 +706,11 @@ fn an_empty_store_produces_a_valid_document() {
         .unwrap();
     let doc: Value = serde_json::from_str(&seeded).unwrap();
     assert_eq!(doc["library_seed"], json!({ "id": 1 }));
+    assert_eq!(
+        doc["library_seed_starters"].as_array().unwrap().len(),
+        5,
+        "the fresh store records all five starter identities"
+    );
     assert_eq!(doc["templates"].as_array().unwrap().len(), 5);
     assert_eq!(doc["rides"], json!([]));
     assert_eq!(doc["ride_merges"], json!([]));
@@ -702,6 +726,8 @@ fn an_empty_store_produces_a_valid_document() {
     std::fs::remove_dir_all(dir.dir().join("workouts")).unwrap();
     let raw = Connection::open(db_path(&dir)).unwrap();
     raw.execute("DELETE FROM library_seed", []).unwrap();
+    raw.execute("DELETE FROM library_seed_starters", [])
+        .unwrap();
     drop(raw);
     let empty = FullStoreExport::new(&store, &folder)
         .export_store()
@@ -711,6 +737,7 @@ fn an_empty_store_produces_a_valid_document() {
         "format_version": 1,
         "last_ridden": null,
         "library_seed": null,
+        "library_seed_starters": [],
         "planned_entries": [],
         "remembered_devices": [],
         "ride_deletions": [],
