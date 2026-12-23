@@ -15,6 +15,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import sessionFixture from "../../tests/fixtures/session-state.json";
+import rampFixture from "../../tests/fixtures/session-state-ramp.json";
 import { FakeAudioContext } from "../../tests/fake-audio";
 import { BottomBarTwoAction } from "../components/BottomBarTwoAction";
 import { DialogForm } from "../components/DialogForm";
@@ -75,6 +76,7 @@ import {
   standingNotice,
   targetReadoutW,
   wideBlockSub,
+  wideTargetLabel,
   workoutClock
 } from "./Workout";
 import type { ScreenContext } from "./screen";
@@ -3303,5 +3305,104 @@ describe("04 Workout screen — fallback arms", () => {
     expect(screen.getAttribute("data-ride")).toBe("plan");
     expect(screen.querySelector("sb-stepper")).toBeNull();
     expect(rowLabel(screen, "intervalLeft")).toBe(t("screens.workout.metric.intervalLeft"));
+  });
+});
+
+describe("04 Workout — a warm-up ramp reads as a ramp (ISSUE-324)", () => {
+  // The Over-Under 3 × 12 warm-up: 55 → 70 % over 10:00 at FTP 225 W
+  // (124 → 158 W, mean 141 W / 625 ‰), 6:00 into the block, so the momentary
+  // target in the gauge and StatTarget is 144 W — never the mean 141 W.
+  function rampDto(): SessionStateDto {
+    return structuredClone(rampFixture) as unknown as SessionStateDto;
+  }
+
+  it("names the range in the compact TARGET label and keeps the steady label as it was", () => {
+    const dto = rampDto();
+    expect(headerTargetLabel(dto, dto.live)).toBe("TARGET · 55–70 % · ENFORCED IN ERG");
+    expect(headerTargetLabel({ ...dto, enforcing: false }, dto.live)).toBe(
+      "TARGET · 55–70 % · NOT ENFORCED"
+    );
+    expect(headerTargetLabel({ ...dto, paused: true }, dto.live)).toBe(
+      "TARGET · 55–70 % · 20 % HOLD"
+    );
+    // The steady fixture block (index 5, 90 %) keeps the plain label.
+    const steady = fixtureDto();
+    expect(headerTargetLabel(steady, steady.live)).toBe("TARGET · ENFORCED IN ERG");
+    // Without a live readout there is no overview to read a ramp from.
+    expect(headerTargetLabel(dto, null)).toBe("TARGET · ENFORCED IN ERG");
+  });
+
+  it("names the range after the zone in the wide StatTarget label", () => {
+    const dto = rampDto();
+    expect(wideTargetLabel(dto, dto.live)).toBe("TARGET · Z2 · 55–70 % · ENFORCED IN ERG");
+    expect(wideTargetLabel({ ...dto, paused: true }, dto.live)).toBe(
+      "TARGET · Z2 · 55–70 % · 20 % HOLD"
+    );
+    const steady = fixtureDto();
+    expect(wideTargetLabel(steady, steady.live)).toBe("TARGET · Z3 · ENFORCED IN ERG");
+  });
+
+  it("prints the ramp's endpoints in the wide current-block line instead of the mean", () => {
+    const dto = rampDto();
+    expect(wideBlockSub(dto, dto.live)).toBe("124 → 158 W · 55–70 % FTP");
+    // The steady fixture block is unchanged: `215 W · 90 % FTP`.
+    const steady = fixtureDto();
+    if (steady.live !== null) {
+      steady.live.overview[5] = { ...steady.live.overview[5]!, targetW: 215 };
+    }
+    expect(wideBlockSub(steady, steady.live)).toBe("215 W · 90 % FTP");
+  });
+
+  it("shows the ramp on the compact screen: range label, momentary value and the steady figure below", async () => {
+    const screen = await renderDto(rampDto());
+    expect(screen.querySelector(".sb-screen-workout__target-label")?.textContent).toBe(
+      "TARGET · 55–70 % · ENFORCED IN ERG"
+    );
+    // The gauge and the compact target read the momentary 144 W at 6:00 — not
+    // the 141 W mean of the endpoints.
+    expect(screen.querySelector(".sb-screen-workout__target-value")?.textContent).toBe("144 W");
+    const gauge = screen.querySelector("sb-gauge") as Gauge;
+    expect(gauge.targetW).toBe(144);
+    expect(gauge.toleranceW).toBe(10);
+  });
+
+  it("shows the ramp on the wide screen: range in StatTarget, endpoints in the current block, slope in the graph", async () => {
+    const dto = rampDto();
+    const screen = await renderWideScreen(dto);
+
+    // StatTarget: the momentary value with the range in its label.
+    expect(screen.querySelector(".sb-stat-target__label")?.textContent).toBe(
+      "TARGET · Z2 · 55–70 % · ENFORCED IN ERG"
+    );
+    expect(screen.querySelector(".sb-stat-target__value")?.textContent).toBe("144 W");
+
+    // CurrentBlock: the endpoints, not the mean.
+    expect(screen.querySelector(".sb-current-block__sub")?.textContent).toBe(
+      "124 → 158 W · 55–70 % FTP"
+    );
+
+    // The graph's plan segments carry the ramp endpoints for the fill edge.
+    const plan = wideGraph(screen).plan;
+    expect(plan[0]).toMatchObject({
+      tStartMs: 0,
+      tEndMs: 600_000,
+      targetW: 141,
+      fromW: 124,
+      toW: 158,
+      zone: "z2"
+    });
+    expect(plan[1]).toMatchObject({ targetW: 203, fromW: 203, toW: 203 });
+  });
+
+  it("keeps the steady block's wide current-block line and TARGET label from the same fixture shape", async () => {
+    const dto = fixtureDto();
+    const screen = await renderWideScreen(dto);
+    expect(screen.querySelector(".sb-stat-target__label")?.textContent).toBe(
+      "TARGET · Z3 · ENFORCED IN ERG"
+    );
+    expect(screen.querySelector(".sb-stat-target__value")?.textContent).toBe("203 W");
+    expect(screen.querySelector(".sb-current-block__sub")?.textContent).toBe(
+      "203 W · 90 % FTP"
+    );
   });
 });

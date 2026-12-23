@@ -34,6 +34,8 @@ function block(overrides: Partial<ProfileBlockDto>): ProfileBlockDto {
     kind: "steady",
     durationS: 600,
     heightPermille: 700,
+    fromPermille: 700,
+    toPermille: 700,
     zone: "z2",
     cadenceRpm: null,
     ...overrides
@@ -104,6 +106,50 @@ function timeAxisLabels(svg: string): Array<{ text: string; left: number; right:
     labels.push({ text, left, right: left + width });
   }
   return labels;
+}
+
+/** The horizontal extent (left x, width) of one rendered block, rect or ramp polygon. */
+function blockExtent(svg: string, index: number): { x: number; width: number } {
+  if (new RegExp(`<rect class="sb-workout-profile__block" data-index="${index}"`).test(svg)) {
+    return {
+      x: Number(rectAttribute(svg, index, "x")),
+      width: Number(rectAttribute(svg, index, "width"))
+    };
+  }
+  const match = new RegExp(
+    `<polygon class="sb-workout-profile__block" data-index="${index}"[^>]*?\\spoints="([^"]*)"`
+  ).exec(svg);
+  if (match === null) throw new Error(`no block shape for block ${index}`);
+  const xs = (match[1] ?? "")
+    .trim()
+    .split(/\s+/)
+    .map((pair) => Number(pair.split(",")[0]));
+  const left = Math.min(...xs);
+  return { x: left, width: Math.max(...xs) - left };
+}
+
+/** The points attribute of one rendered ramp polygon. */
+function rampPoints(svg: string, index: number): string {
+  const match = new RegExp(
+    `<polygon class="sb-workout-profile__block" data-index="${index}"[^>]*?\\spoints="([^"]*)"`
+  ).exec(svg);
+  if (match === null) throw new Error(`no ramp polygon for block ${index}`);
+  return match[1] ?? "";
+}
+
+/** The full <title> text of one rendered segment group. */
+function segmentTitle(svg: string, index: number): string {
+  const pattern = new RegExp(
+    `<g class="sb-workout-profile__segment" data-index="${index}"[^>]*><title>([\\s\\S]*?)</title>`
+  );
+  const match = pattern.exec(svg);
+  if (match === null) throw new Error(`no segment title for block ${index}`);
+  return (match[1] ?? "")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'");
 }
 
 function countOf(haystack: string, needle: string): number {
@@ -190,13 +236,9 @@ describe("workout profile renderer — purity (WKT-05)", () => {
     const before = render(base, "full").svg;
     const after = render(longer, "full").svg;
     expect(after).not.toBe(before);
-    expect(Number(rectAttribute(after, 0, "width"))).toBeGreaterThan(
-      Number(rectAttribute(before, 0, "width"))
-    );
+    expect(blockExtent(after, 0).width).toBeGreaterThan(blockExtent(before, 0).width);
     // The neighbouring block starts later because the width is proportional.
-    expect(Number(rectAttribute(after, 1, "x"))).toBeGreaterThan(
-      Number(rectAttribute(before, 1, "x"))
-    );
+    expect(blockExtent(after, 1).x).toBeGreaterThan(blockExtent(before, 1).x);
   });
 
   it("changes the output when one block's target changes", () => {
@@ -681,7 +723,8 @@ describe("workout profile renderer — cadence line", () => {
     expect(svg).toContain("--series-cadence");
     expect(countOf(svg, "sb-workout-profile__cadence-point")).toBe(0);
 
-    const points = /points="([^"]*)"/.exec(svg)?.[1] ?? "";
+    const points =
+      /<polyline class="sb-workout-profile__cadence"[^>]*?\spoints="([^"]*)"/.exec(svg)?.[1] ?? "";
     expect(points.split(" ")).toHaveLength(3);
     // 60 rpm sits lower on the plot than 90 rpm.
     const ys = points.split(" ").map((pair) => Number(pair.split(",")[1] ?? NaN));
@@ -917,5 +960,118 @@ describe("<sb-workout-profile> element", () => {
 
     expect(first.innerHTML).toBe(second.innerHTML);
     expect(first.innerHTML).toContain("sb-workout-profile__repeat-bracket");
+  });
+});
+
+describe("workout profile renderer — ramps (ISSUE-324)", () => {
+  // A 55 → 70 % warm-up (600 s) beside a 90 % steady block (600 s), FTP 225 W:
+  // the profile draws the ramp as a slanted polygon from 550 to 700 per-mille
+  // and keeps the steady block the stepped rect at its height.
+  function rampProfile(): WorkoutProfileDto {
+    return profile({
+      ftpW: 225,
+      blocks: [
+        block({
+          index: 0,
+          label: "Warm-up",
+          kind: "warmup",
+          durationS: 600,
+          heightPermille: 625,
+          fromPermille: 550,
+          toPermille: 700,
+          zone: "z2"
+        }),
+        block({
+          index: 1,
+          label: "Work",
+          kind: "work",
+          durationS: 600,
+          heightPermille: 900,
+          fromPermille: 900,
+          toPermille: 900,
+          zone: "z3"
+        })
+      ]
+    });
+  }
+
+  it("draws a ramp as a polygon from its start height to its end height, not as a flat mean step", () => {
+    const svg = render(rampProfile(), "full").svg;
+    // Full 358 px panel: plotLeft 56, plotRight 350 (width 294), plotTop 28,
+    // plotBottom 190 (height 162), 1000 ‰ ceiling. Each 600 s block is 147 px
+    // wide: block 0 spans x 56 … 203. 55 % = 89.1 px → top 100.9; 70 % =
+    // 113.4 px → top 76.6. The mean 625 ‰ (101.25 px) is NOT drawn.
+    expect(rampPoints(svg, 0)).toBe("56,190 56,100.9 203,76.6 203,190");
+    expect(segmentAttribute(svg, 0, "data-ramp")).toBe("true");
+    // The steady block stays the stepped rect at its 90 % height.
+    expect(svg).toContain('<rect class="sb-workout-profile__block" data-index="1"');
+    expect(rectAttribute(svg, 1, "y")).toBe("44.2");
+    expect(rectAttribute(svg, 1, "height")).toBe("145.8");
+    // The ramp's mean height is not drawn as a bar.
+    expect(svg).not.toContain('<rect class="sb-workout-profile__block" data-index="0"');
+  });
+
+  it("names a ramp's endpoints in its accessible title and keeps a steady block's plain label", () => {
+    const svg = render(rampProfile(), "full").svg;
+    expect(segmentTitle(svg, 0)).toBe("Warm-up · 55–70 %");
+    expect(segmentTitle(svg, 1)).toBe("Work");
+  });
+
+  it("draws the same ramp geometry in the thumbnail (geometry only, no text)", () => {
+    const svg = render(rampProfile(), "thumbnail").svg;
+    // Thumbnail 326 x 72: plotLeft 2, plotRight 324 (width 322), plotTop 8,
+    // plotBottom 68 (height 60). Each 600 s block is 161 px: block 0 spans
+    // x 2 … 163. 55 % = 33 px → top 35; 70 % = 42 px → top 26.
+    expect(rampPoints(svg, 0)).toBe("2,68 2,35 163,26 163,68");
+    expect(svg).not.toContain("<text");
+  });
+
+  it("keeps a descending ramp's direction", () => {
+    const descending = profile({
+      blocks: [
+        block({
+          index: 0,
+          label: "Recovery",
+          kind: "recovery",
+          heightPermille: 625,
+          fromPermille: 700,
+          toPermille: 550,
+          zone: "z2"
+        })
+      ]
+    });
+    const points = rampPoints(render(descending, "full").svg, 0)
+      .split(" ")
+      .map((pair) => pair.split(",").map(Number));
+    // Left top (index 1) sits higher on the chart (smaller y) than the right top.
+    expect(points[1]?.[1]).toBeLessThan(points[2]?.[1] ?? NaN);
+  });
+
+  it("raises the watts axis ceiling to a ramp's end height", () => {
+    const rising = profile({
+      ftpW: 200,
+      blocks: [
+        block({
+          index: 0,
+          label: "Sprint ramp",
+          kind: "work",
+          heightPermille: 1200,
+          fromPermille: 1100,
+          toPermille: 1300,
+          zone: "z5"
+        })
+      ]
+    });
+    const labels = textContents(render(rising, "full").svg, "sb-workout-profile__axis-label-watts");
+    // The 1300 ‰ end needs the 1500 ‰ ceiling: at FTP 200 the ticks run to
+    // 300 W. With the mean (1200 ‰) alone the ceiling would stop at 1250 ‰.
+    expect(labels).toEqual(["0 W", "50 W", "100 W", "150 W", "200 W", "250 W", "300 W"]);
+  });
+
+  it("renders the home fixture's Sweet Spot warm-up as a ramp (the starter's 60 → 72 %)", () => {
+    const svg = render(fixtureProfile(), "full").svg;
+    expect(segmentAttribute(svg, 0, "data-ramp")).toBe("true");
+    expect(segmentTitle(svg, 0)).toBe("Warm-up · 60–72 %");
+    expect(rampPoints(svg, 0).startsWith("56,190 ")).toBe(true);
   });
 });

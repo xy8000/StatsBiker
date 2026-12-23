@@ -242,7 +242,11 @@ fn live_readout() -> LiveReadoutDto {
                 duration_s: 300,
                 zone: "z2",
                 height_permille: 625,
+                from_permille: 500,
+                to_permille: 750,
                 target_w: 125,
+                from_w: 100,
+                to_w: 150,
             },
             OverviewBlockDto {
                 label: "Work".into(),
@@ -250,7 +254,11 @@ fn live_readout() -> LiveReadoutDto {
                 duration_s: 60,
                 zone: "z4",
                 height_permille: 1000,
+                from_permille: 1000,
+                to_permille: 1000,
                 target_w: 200,
+                from_w: 200,
+                to_w: 200,
             },
         ],
         graph: LiveGraphDto {
@@ -414,7 +422,11 @@ fn app_live_readout() -> LiveReadout {
                 duration_s: 300,
                 zone: Zone::Z2,
                 height_permille: 625,
+                from_permille: 500,
+                to_permille: 750,
                 target_w: Watt::saturating(125),
+                from_w: Watt::saturating(100),
+                to_w: Watt::saturating(150),
             },
             OverviewBlock {
                 label: "Work".into(),
@@ -422,7 +434,11 @@ fn app_live_readout() -> LiveReadout {
                 duration_s: 60,
                 zone: Zone::Z4,
                 height_permille: 1000,
+                from_permille: 1000,
+                to_permille: 1000,
                 target_w: Watt::saturating(200),
+                from_w: Watt::saturating(200),
+                to_w: Watt::saturating(200),
             },
         ],
         graph: vec![
@@ -482,7 +498,11 @@ fn overview_block_dto_golden() {
         duration_s: 1200,
         zone: "z3",
         height_permille: 900,
+        from_permille: 900,
+        to_permille: 900,
         target_w: 203,
+        from_w: 203,
+        to_w: 203,
     };
     assert_golden(serde_json::to_value(block).unwrap(), OVERVIEW_BLOCK_GOLDEN);
 }
@@ -807,13 +827,22 @@ fn overview_blocks_carry_zone_and_height_and_no_index() {
         duration_s: 300,
         zone: "z2",
         height_permille: 625,
-        target_w: 125,
+        from_permille: 550,
+        to_permille: 700,
+        target_w: 141,
+        from_w: 124,
+        to_w: 158,
     };
     let json = serde_json::to_value(block).unwrap();
     assert_eq!(json["zone"], "z2");
     assert_eq!(json["heightPermille"], 625);
-    // The block's target in watts is a plain number (a ramp's is its endpoint mean).
-    assert_eq!(json["targetW"], 125);
+    // The block's target in watts is a plain number (a ramp's is its endpoint mean);
+    // the endpoints ride beside it so the graph and the ride screen draw the slope.
+    assert_eq!(json["targetW"], 141);
+    assert_eq!(json["fromW"], 124);
+    assert_eq!(json["toW"], 158);
+    assert_eq!(json["fromPermille"], 550);
+    assert_eq!(json["toPermille"], 700);
     assert!(json.get("index").is_none());
 }
 
@@ -992,7 +1021,11 @@ fn enum_like_fields_use_the_cards_lower_case_words() {
             duration_s: 60,
             zone,
             height_permille: 900,
+            from_permille: 900,
+            to_permille: 900,
             target_w: 180,
+            from_w: 180,
+            to_w: 180,
         }];
         let json = serde_json::to_value(readout).unwrap();
         assert_eq!(json["targetZone"], zone);

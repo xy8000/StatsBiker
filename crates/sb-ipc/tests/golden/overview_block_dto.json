@@ -4,5 +4,9 @@
   "durationS": 1200,
   "zone": "z3",
   "heightPermille": 900,
-  "targetW": 203
+  "fromPermille": 900,
+  "toPermille": 900,
+  "targetW": 203,
+  "fromW": 203,
+  "toW": 203
 }

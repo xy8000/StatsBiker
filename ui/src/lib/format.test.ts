@@ -12,6 +12,8 @@ import {
   formatKj,
   formatMetricValue,
   formatPercent,
+  formatRampPercent,
+  formatRampWatts,
   formatSharePercent,
   formatWatts,
   formatZoneLabel
@@ -218,5 +220,28 @@ describe("formatClockTime (UI-37)", () => {
     expect(formatClockTime(null)).toBe("");
     expect(formatClockTime(undefined)).toBe("");
     expect(formatClockTime(Number.NaN)).toBe("");
+  });
+});
+
+describe("formatRampPercent / formatRampWatts (ISSUE-324)", () => {
+  it("prints a ramp's percent span from its per-mille endpoints without whole-percent rounding", () => {
+    // 55 → 70 %: the old formatPercent(62.5) read `63 %`; the range must
+    // keep both declared endpoints.
+    expect(formatRampPercent(550, 700)).toBe("55–70 %");
+    expect(formatRampPercent(600, 720)).toBe("60–72 %");
+    // An absolute ramp's converted heights keep their decimal: 548 ‰ = 54.8 %.
+    expect(formatRampPercent(548, 700)).toBe("54.8–70 %");
+    // Descending ramps keep their direction.
+    expect(formatRampPercent(700, 550)).toBe("70–55 %");
+    expect(formatRampPercent(null, 700)).toBe("N.A.");
+    expect(formatRampPercent(550, Number.NaN)).toBe("N.A.");
+  });
+
+  it("prints a ramp's resolved watt endpoints as a directed range with one unit", () => {
+    expect(formatRampWatts(124, 158)).toBe("124 → 158 W");
+    expect(formatRampWatts(158, 124)).toBe("158 → 124 W");
+    expect(formatRampWatts(100, 100)).toBe("100 → 100 W");
+    expect(formatRampWatts(null, 158)).toBe("N.A.");
+    expect(formatRampWatts(124, undefined)).toBe("N.A.");
   });
 });

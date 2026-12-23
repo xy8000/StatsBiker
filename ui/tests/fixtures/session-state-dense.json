@@ -264,7 +264,11 @@
         "durationS": 60,
         "zone": "z2",
         "heightPermille": 660,
-        "targetW": 149
+        "fromPermille": 660,
+        "toPermille": 660,
+        "targetW": 149,
+        "fromW": 149,
+        "toW": 149
       },
       {
         "label": "Sweet Spot 1",
@@ -272,7 +276,11 @@
         "durationS": 60,
         "zone": "z3",
         "heightPermille": 900,
-        "targetW": 203
+        "fromPermille": 900,
+        "toPermille": 900,
+        "targetW": 203,
+        "fromW": 203,
+        "toW": 203
       },
       {
         "label": "Recovery 1",
@@ -280,7 +288,11 @@
         "durationS": 60,
         "zone": "z2",
         "heightPermille": 600,
-        "targetW": 135
+        "fromPermille": 600,
+        "toPermille": 600,
+        "targetW": 135,
+        "fromW": 135,
+        "toW": 135
       },
       {
         "label": "Sweet Spot 2",
@@ -288,7 +300,11 @@
         "durationS": 60,
         "zone": "z3",
         "heightPermille": 900,
-        "targetW": 203
+        "fromPermille": 900,
+        "toPermille": 900,
+        "targetW": 203,
+        "fromW": 203,
+        "toW": 203
       },
       {
         "label": "Recovery 2",
@@ -296,7 +312,11 @@
         "durationS": 60,
         "zone": "z2",
         "heightPermille": 600,
-        "targetW": 135
+        "fromPermille": 600,
+        "toPermille": 600,
+        "targetW": 135,
+        "fromW": 135,
+        "toW": 135
       },
       {
         "label": "Sweet Spot 3",
@@ -304,7 +324,11 @@
         "durationS": 60,
         "zone": "z3",
         "heightPermille": 900,
-        "targetW": 203
+        "fromPermille": 900,
+        "toPermille": 900,
+        "targetW": 203,
+        "fromW": 203,
+        "toW": 203
       },
       {
         "label": "Recovery 3",
@@ -312,7 +336,11 @@
         "durationS": 60,
         "zone": "z2",
         "heightPermille": 600,
-        "targetW": 135
+        "fromPermille": 600,
+        "toPermille": 600,
+        "targetW": 135,
+        "fromW": 135,
+        "toW": 135
       },
       {
         "label": "Threshold 1",
@@ -320,7 +348,11 @@
         "durationS": 60,
         "zone": "z4",
         "heightPermille": 1000,
-        "targetW": 225
+        "fromPermille": 1000,
+        "toPermille": 1000,
+        "targetW": 225,
+        "fromW": 225,
+        "toW": 225
       },
       {
         "label": "Recovery 4",
@@ -328,7 +360,11 @@
         "durationS": 60,
         "zone": "z2",
         "heightPermille": 600,
-        "targetW": 135
+        "fromPermille": 600,
+        "toPermille": 600,
+        "targetW": 135,
+        "fromW": 135,
+        "toW": 135
       },
       {
         "label": "Threshold 2",
@@ -336,7 +372,11 @@
         "durationS": 60,
         "zone": "z4",
         "heightPermille": 1000,
-        "targetW": 225
+        "fromPermille": 1000,
+        "toPermille": 1000,
+        "targetW": 225,
+        "fromW": 225,
+        "toW": 225
       },
       {
         "label": "Recovery 5",
@@ -344,7 +384,11 @@
         "durationS": 60,
         "zone": "z2",
         "heightPermille": 600,
-        "targetW": 135
+        "fromPermille": 600,
+        "toPermille": 600,
+        "targetW": 135,
+        "fromW": 135,
+        "toW": 135
       },
       {
         "label": "Tempo 1",
@@ -352,7 +396,11 @@
         "durationS": 60,
         "zone": "z3",
         "heightPermille": 850,
-        "targetW": 191
+        "fromPermille": 850,
+        "toPermille": 850,
+        "targetW": 191,
+        "fromW": 191,
+        "toW": 191
       },
       {
         "label": "Tempo 2",
@@ -360,7 +408,11 @@
         "durationS": 60,
         "zone": "z3",
         "heightPermille": 850,
-        "targetW": 191
+        "fromPermille": 850,
+        "toPermille": 850,
+        "targetW": 191,
+        "fromW": 191,
+        "toW": 191
       },
       {
         "label": "Cool-down",
@@ -368,7 +420,11 @@
         "durationS": 15,
         "zone": "z1",
         "heightPermille": 500,
-        "targetW": 113
+        "fromPermille": 500,
+        "toPermille": 500,
+        "targetW": 113,
+        "fromW": 113,
+        "toW": 113
       }
     ],
     "graph": {

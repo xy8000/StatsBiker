@@ -46,6 +46,7 @@ describe("fixture transport", () => {
       "tones",
       "free",
       "dense",
+      "ramp",
       "no-device",
       "pair-empty",
       "pair-failed",
@@ -69,6 +70,7 @@ describe("fixture transport", () => {
     expect(isFixtureSetName("tones")).toBe(true);
     expect(isFixtureSetName("free")).toBe(true);
     expect(isFixtureSetName("dense")).toBe(true);
+    expect(isFixtureSetName("ramp")).toBe(true);
     expect(isFixtureSetName("no-device")).toBe(true);
     expect(isFixtureSetName("pair-empty")).toBe(true);
     expect(isFixtureSetName("pair-failed")).toBe(true);

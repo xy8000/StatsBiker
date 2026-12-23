@@ -92,9 +92,11 @@
 //     overline: the screen passes an empty label and meta to ChartPanel, so
 //     the band is the notice rail alone (`chartLabel` stays as the plot's
 //     accessible name).
-//   - the plan's watts are the DTO's `overview[].targetW` (a ramp's target is
-//     the endpoint mean the core computed); `heightPermille` stays in the
-//     overview only for the `% FTP` label and the strip's height.
+//   - the plan's watts are the DTO's `overview[].targetW` (a block's mean) and
+//     its resolved endpoints `fromW`/`toW`: the fill's top edge runs linearly
+//     from `fromW` to `toW` inside a ramp block and stays a step at a steady
+//     block (ISSUE-324); `heightPermille` stays in the overview only for the
+//     `% FTP` label and the strip's height.
 //
 // Layout only: the plot geometry constants (340 px height, 904 px fallback
 // width, 10:00 window, 0.001 s step epsilon) are chart geometry. Every colour
@@ -165,7 +167,16 @@ export type LiveSample = LiveSampleDto;
 export interface PlanSegment {
   readonly tStartMs: number;
   readonly tEndMs: number;
+  /** The block's target in watts; a ramp's mean, the strip's and zone's figure. */
   readonly targetW: number;
+  /**
+   * A ramp's resolved watt endpoints (ISSUE-324): the plan fill's top edge
+   * runs from `fromW` at the block start to `toW` at the block end. A steady
+   * block carries the same value as `targetW` on both sides; an absent pair
+   * (older callers, steady blocks) reads as `targetW`.
+   */
+  readonly fromW?: number;
+  readonly toW?: number;
   readonly zone: string;
 }
 
@@ -203,6 +214,9 @@ export interface PlanBlockShape {
   readonly zone: string;
   readonly durationS: number;
   readonly targetW: number;
+  /** A ramp's resolved watt endpoints; steady blocks repeat `targetW`. */
+  readonly fromW?: number;
+  readonly toW?: number;
 }
 
 /** The step vertex epsilon: 1 ms keeps the target line a step at a boundary, not a ramp. */
@@ -290,10 +304,11 @@ function finiteOrNull(value: number | null | undefined): number | null {
 
 /**
  * The plan blocks as graph segments: cumulative start/end times and the target
- * power in watts. The watts are the DTO's own `overview[].targetW` (a ramp's
- * target is the endpoint mean the core computed against the ride's effective
- * FTP) — the graph projects no domain figure of its own (ADR-0006). A block
- * with a missing duration is dropped; a missing target draws as 0 W.
+ * power in watts. The watts are the DTO's own `overview[].targetW` (a block's
+ * mean) plus its resolved endpoints `fromW`/`toW` (a ramp's start and end, a
+ * steady block's repeated wattage) — the graph projects no domain figure of
+ * its own (ADR-0006). A block with a missing duration is dropped; a missing
+ * target draws as 0 W.
  */
 export function planSegments(
   overview: ReadonlyArray<PlanBlockShape> | null | undefined
@@ -305,12 +320,17 @@ export function planSegments(
     const durationS = Number(block?.durationS);
     if (!Number.isFinite(durationS) || durationS <= 0) continue;
     const targetW = Number(block?.targetW);
+    const safeTarget = Number.isFinite(targetW) && targetW > 0 ? targetW : 0;
+    const fromW = Number(block?.fromW);
+    const toW = Number(block?.toW);
     const startMs = tMs;
     tMs += durationS * 1000;
     segments.push({
       tStartMs: startMs,
       tEndMs: tMs,
-      targetW: Number.isFinite(targetW) && targetW > 0 ? targetW : 0,
+      targetW: safeTarget,
+      fromW: Number.isFinite(fromW) && fromW > 0 ? fromW : safeTarget,
+      toW: Number.isFinite(toW) && toW > 0 ? toW : safeTarget,
       zone: String(block?.zone ?? "").trim().toLowerCase()
     });
   }
@@ -571,10 +591,19 @@ export function liveGraphScene(
 
   // First match wins: at a shared boundary time the previous block still holds
   // (the step's top plateau); the next block takes over at boundary + 1 ms.
+  // A ramp's top edge runs linearly from `fromW` to `toW` between its block
+  // start and end (the same linear rule as the runtime's `momentary_target`);
+  // a steady block (or a segment without endpoints) stays flat at `targetW`.
   const runValueAt = (run: PlanRun, xMs: number): number | null => {
     if (xMs < run.tStartMs || xMs > run.tEndMs) return null;
     for (const segment of run.segments) {
-      if (xMs >= segment.tStartMs && xMs <= segment.tEndMs) return segment.targetW;
+      if (xMs >= segment.tStartMs && xMs <= segment.tEndMs) {
+        const fromW = segment.fromW ?? segment.targetW;
+        const toW = segment.toW ?? segment.targetW;
+        const span = segment.tEndMs - segment.tStartMs;
+        if (fromW === toW || span <= 0) return segment.targetW;
+        return fromW + ((toW - fromW) * (xMs - segment.tStartMs)) / span;
+      }
     }
     return null;
   };
@@ -871,7 +900,10 @@ function toNullableNumber(input: number | string | null | undefined): number | n
 /** A stable signature of the series structure: a change rebuilds the plot. */
 function seriesSignature(segments: readonly PlanSegment[]): string {
   return segments
-    .map((segment) => `${segment.zone}:${segment.targetW}:${segment.tStartMs}:${segment.tEndMs}`)
+    .map(
+      (segment) =>
+        `${segment.zone}:${segment.targetW}:${segment.fromW ?? ""}:${segment.toW ?? ""}:${segment.tStartMs}:${segment.tEndMs}`
+    )
     .join("|");
 }
 

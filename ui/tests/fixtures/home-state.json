@@ -16,6 +16,8 @@
             "kind": "warmup",
             "durationS": 600,
             "heightPermille": 660,
+            "fromPermille": 600,
+            "toPermille": 720,
             "zone": "z2",
             "cadenceRpm": null
           },
@@ -25,6 +27,8 @@
             "kind": "work",
             "durationS": 600,
             "heightPermille": 900,
+            "fromPermille": 900,
+            "toPermille": 900,
             "zone": "z3",
             "cadenceRpm": null
           },
@@ -34,6 +38,8 @@
             "kind": "recovery",
             "durationS": 120,
             "heightPermille": 600,
+            "fromPermille": 600,
+            "toPermille": 600,
             "zone": "z2",
             "cadenceRpm": null
           },
@@ -43,6 +49,8 @@
             "kind": "work",
             "durationS": 600,
             "heightPermille": 900,
+            "fromPermille": 900,
+            "toPermille": 900,
             "zone": "z3",
             "cadenceRpm": null
           },
@@ -52,6 +60,8 @@
             "kind": "recovery",
             "durationS": 120,
             "heightPermille": 600,
+            "fromPermille": 600,
+            "toPermille": 600,
             "zone": "z2",
             "cadenceRpm": null
           },
@@ -61,6 +71,8 @@
             "kind": "work",
             "durationS": 600,
             "heightPermille": 900,
+            "fromPermille": 900,
+            "toPermille": 900,
             "zone": "z3",
             "cadenceRpm": null
           },
@@ -70,6 +82,8 @@
             "kind": "cooldown",
             "durationS": 360,
             "heightPermille": 500,
+            "fromPermille": 500,
+            "toPermille": 500,
             "zone": "z1",
             "cadenceRpm": null
           }

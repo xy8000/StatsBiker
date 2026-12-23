@@ -98,6 +98,46 @@ export function formatPercent(percent: number | null | undefined): string {
 }
 
 /**
+ * A per-mille height as percent text without the whole-percent rounding:
+ * `550` → `55`, `625` → `62.5`. Ramp endpoints are printed with this so a
+ * 55 → 70 % ramp never reads `56–70 %` or `63 %` (ISSUE-324, F3).
+ */
+function permillePercentText(permille: number): string {
+  const percent = Math.round(permille) / 10;
+  return Number.isInteger(percent) ? String(percent) : percent.toFixed(1);
+}
+
+/**
+ * A target's percent span as a ramp prints it: `55–70 %` (en dash for the
+ * range, the style guide's space before the unit). A steady block keeps
+ * `formatPercent` (`90 %`).
+ */
+export function formatRampPercent(
+  fromPermille: number | null | undefined,
+  toPermille: number | null | undefined
+): string {
+  const from = rounded(fromPermille);
+  const to = rounded(toPermille);
+  if (from === null || to === null) return t("common.notAvailable");
+  return `${permillePercentText(from)}–${permillePercentText(to)} %`;
+}
+
+/**
+ * A ramp's resolved watt endpoints as the ride screen prints them:
+ * `124 → 158 W` (arrow for the ramp's direction, the unit once at the end).
+ * A steady block keeps `formatWatts` (`203 W`).
+ */
+export function formatRampWatts(
+  fromW: number | null | undefined,
+  toW: number | null | undefined
+): string {
+  const from = rounded(fromW);
+  const to = rounded(toW);
+  if (from === null || to === null) return t("common.notAvailable");
+  return `${from} → ${to} W`;
+}
+
+/**
  * A bare whole-number metric value, without its unit (`218`, `87`) — the
  * 04 Workout rows draw the unit as its own 13/400 run beside the number
  * (LIVE-01 "every value carries its unit in the same row"). A missing source

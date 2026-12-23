@@ -163,49 +163,63 @@
         "kind": "warmup",
         "durationS": 600,
         "zone": "z2",
-        "heightPermille": 660
+        "heightPermille": 660,
+        "fromPermille": 660,
+        "toPermille": 660
       },
       {
         "label": "SS",
         "kind": "work",
         "durationS": 600,
         "zone": "z3",
-        "heightPermille": 900
+        "heightPermille": 900,
+        "fromPermille": 900,
+        "toPermille": 900
       },
       {
         "label": "EC",
         "kind": "recovery",
         "durationS": 120,
         "zone": "z2",
-        "heightPermille": 600
+        "heightPermille": 600,
+        "fromPermille": 600,
+        "toPermille": 600
       },
       {
         "label": "SS",
         "kind": "work",
         "durationS": 600,
         "zone": "z3",
-        "heightPermille": 900
+        "heightPermille": 900,
+        "fromPermille": 900,
+        "toPermille": 900
       },
       {
         "label": "EC",
         "kind": "recovery",
         "durationS": 120,
         "zone": "z2",
-        "heightPermille": 600
+        "heightPermille": 600,
+        "fromPermille": 600,
+        "toPermille": 600
       },
       {
         "label": "SS",
         "kind": "work",
         "durationS": 600,
         "zone": "z3",
-        "heightPermille": 900
+        "heightPermille": 900,
+        "fromPermille": 900,
+        "toPermille": 900
       },
       {
         "label": "CD",
         "kind": "cooldown",
         "durationS": 360,
         "zone": "z1",
-        "heightPermille": 500
+        "heightPermille": 500,
+        "fromPermille": 500,
+        "toPermille": 500
       }
     ],
     "progressPermille": 750,
