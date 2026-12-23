@@ -353,6 +353,21 @@
   background-color: var(--color-status-success);
 }
 
+/* The five ride words of HistoryRideDto.syncState (UI-39, SYNC-07): pending
+ * takes the sync-state chip's uploading blue, conflict its amber, failed its
+ * red (style-guide §9); `local only` keeps the neutral dot above. */
+.sb-screen-history__row[data-sync="pending"] .sb-screen-history__sync-dot {
+  background-color: var(--color-status-info);
+}
+
+.sb-screen-history__row[data-sync="conflict"] .sb-screen-history__sync-dot {
+  background-color: var(--color-status-warning);
+}
+
+.sb-screen-history__row[data-sync="failed"] .sb-screen-history__sync-dot {
+  background-color: var(--color-status-danger);
+}
+
 .sb-screen-history__row[data-sync="notSynced"] .sb-screen-history__sync-dot {
   background-color: var(--color-status-warning);
 }
@@ -755,6 +770,18 @@
 
 .sb-screen-history__wide-row[data-sync="synced"] .sb-screen-history__wide-sync-dot {
   background-color: var(--color-status-success);
+}
+
+.sb-screen-history__wide-row[data-sync="pending"] .sb-screen-history__wide-sync-dot {
+  background-color: var(--color-status-info);
+}
+
+.sb-screen-history__wide-row[data-sync="conflict"] .sb-screen-history__wide-sync-dot {
+  background-color: var(--color-status-warning);
+}
+
+.sb-screen-history__wide-row[data-sync="failed"] .sb-screen-history__wide-sync-dot {
+  background-color: var(--color-status-danger);
 }
 
 .sb-screen-history__wide-row[data-sync="notSynced"] .sb-screen-history__wide-sync-dot {

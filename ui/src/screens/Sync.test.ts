@@ -871,6 +871,26 @@ describe("sync screen wide composition", () => {
     expect(commandNames(calls)).toEqual(["sync_status", "sync_now", "sync_status"]);
   });
 
+  it("shows the Audit log link on the laptop only and routes it to the audit view (UI-39)", async () => {
+    const wide = await mountScreen({ wide: true });
+    const link = wide.screen.querySelector<HTMLButtonElement>(".sb-screen-sync__audit-link");
+    expect(link?.hidden).toBe(false);
+    expect(link?.textContent).toBe("Audit log ›");
+    const routed: Array<Record<string, unknown>> = [];
+    wide.root.addEventListener("sb-action", (event) => {
+      const detail = (event as CustomEvent<Record<string, unknown>>).detail;
+      if (detail !== null && typeof detail === "object" && "route" in detail) routed.push({ ...detail });
+    });
+    link?.click();
+    await flush();
+    expect(routed).toEqual([{ name: SYNC_ACTIONS.auditLog, route: "audit" }]);
+    wide.root.remove();
+
+    const compact = await mountScreen();
+    const hidden = compact.screen.querySelector<HTMLButtonElement>(".sb-screen-sync__audit-link");
+    expect(hidden?.hidden).toBe(true);
+  });
+
   it("switches back to compact on the wide prop change and keeps the skeleton", async () => {
     const { screen } = await mountScreen({ wide: true });
     const body = screen.querySelector(".sb-screen-sync__body");

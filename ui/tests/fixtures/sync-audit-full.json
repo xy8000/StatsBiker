@@ -1,0 +1,65 @@
+{
+  "entries": [
+    {
+      "atEpochMs": 1797445260000,
+      "destination": "intervals",
+      "category": "rideUpload",
+      "event": "upload",
+      "outcome": "uploaded",
+      "httpStatus": 201,
+      "errorText": null,
+      "actor": "automatic"
+    },
+    {
+      "atEpochMs": 1797445390000,
+      "destination": "intervals",
+      "category": "rideUpload",
+      "event": "repair",
+      "outcome": "queued",
+      "httpStatus": null,
+      "errorText": null,
+      "actor": "manual"
+    },
+    {
+      "atEpochMs": 1797445450000,
+      "destination": "intervals",
+      "category": "rideUpload",
+      "event": "upload",
+      "outcome": "rateLimited",
+      "httpStatus": 429,
+      "errorText": "429 Too Many Requests",
+      "actor": "automatic"
+    },
+    {
+      "atEpochMs": 1797445600000,
+      "destination": "intervals",
+      "category": "rideUpload",
+      "event": "sameContentHash",
+      "outcome": "suppressed",
+      "httpStatus": null,
+      "errorText": null,
+      "actor": "automatic"
+    },
+    {
+      "atEpochMs": 1797445720000,
+      "destination": "intervals",
+      "category": "rideUpload",
+      "event": "conflict",
+      "outcome": "remoteEdited",
+      "httpStatus": null,
+      "errorText": "name differs",
+      "actor": "automatic"
+    },
+    {
+      "atEpochMs": 1797445900000,
+      "destination": "intervals",
+      "category": "rideUpload",
+      "event": "resolve",
+      "outcome": "keepLocal",
+      "httpStatus": null,
+      "errorText": null,
+      "actor": "manual"
+    }
+  ],
+  "totalCount": 6
+}

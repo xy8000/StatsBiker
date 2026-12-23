@@ -181,7 +181,10 @@ function monthEntry(month: number): MonthEntry {
 
 const SYNC_WORD_KEYS: Readonly<Record<string, StringKey>> = {
   localOnly: "screens.history.sync.localOnly",
+  pending: "screens.history.sync.pending",
   synced: "screens.history.sync.synced",
+  conflict: "screens.history.sync.conflict",
+  failed: "screens.history.sync.failed",
   notSynced: "screens.history.sync.notSynced"
 };
 

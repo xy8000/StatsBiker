@@ -32,13 +32,15 @@
 //! target. A failed write removes the temp file and leaves no partial file;
 //! the destination's previous file stays whole.
 //!
-//! The connection-log exports of DEV-10 live in [`connection_log`].
+//! The connection-log exports of DEV-10 live in [`connection_log`]. The sync
+//! audit log's plain-text export (UI-39, SYNC-07) lives in [`sync_audit`].
 
 #![forbid(unsafe_code)]
 
 pub mod connection_log;
 pub mod csv;
 pub mod fit;
+pub mod sync_audit;
 pub mod tcx;
 pub mod write;
 

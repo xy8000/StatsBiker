@@ -1387,8 +1387,32 @@ describe("history formatting helpers", () => {
 
   it("maps the ride sync state to the drawn word and prints an unknown word as-is", () => {
     expect(historySyncWord("localOnly")).toBe("local only");
-    expect(historySyncWord("synced")).toBe("synced");
-    expect(historySyncWord("notSynced")).toBe("not synced");
     expect(historySyncWord("pending")).toBe("pending");
+    expect(historySyncWord("synced")).toBe("synced");
+    expect(historySyncWord("conflict")).toBe("conflict");
+    expect(historySyncWord("failed")).toBe("failed");
+    expect(historySyncWord("notSynced")).toBe("not synced");
+    expect(historySyncWord("mystery")).toBe("mystery");
+  });
+
+  it("renders a row with each of the five sync words (UI-39, SYNC-07)", async () => {
+    const words = ["localOnly", "pending", "synced", "conflict", "failed"] as const;
+    const dto = historyDto();
+    dto.rides = words.map((word, index) =>
+      ride({ rideId: `ride-${index}`, syncState: word, startedAtEpochMs: localEpoch(2026, 12, 2 - index, 8, 12) })
+    );
+    dto.matchedCount = words.length;
+    setTransport(historyTransport(dto).transport);
+    const { screen } = mountHistory();
+    await flush();
+    const rendered = rows(screen);
+    expect(rendered.map((row) => row.getAttribute("data-sync"))).toEqual([...words]);
+    expect(rendered.map((row) => row.querySelector(".sb-screen-history__sync-word")?.textContent)).toEqual([
+      "local only",
+      "pending",
+      "synced",
+      "conflict",
+      "failed"
+    ]);
   });
 });

@@ -2140,3 +2140,104 @@ fn the_earlier_rides_prompt_counts_keeps_local_or_uploads_oldest_first() {
     );
     shell.shutdown();
 }
+
+#[test]
+fn the_audit_log_export_previews_and_writes_the_plain_text_log() {
+    let server = FakeIntervalsServer::start();
+    server.script_upload_created("i61000001");
+    script_unchanged_free_ride(&server, "i61000001", EPOCH_MS);
+    let dir = DataDir::new("audit-export");
+    let ride = seed_stored_finalised_ride(&dir, "ride-1797444000000", EPOCH_MS, 220);
+    let clock = Arc::new(ManualClock::new(EPOCH_MS));
+    let shell = Shell::from_runtime(
+        runtime_in(&dir, Arc::clone(&clock), server.base_url()),
+        SLOW_TICK,
+    )
+    .expect("the shell opens over the store");
+
+    // No audit rows yet: the preview carries the count 0 and no suggested
+    // name (no export is offered), whole-log and per-ride alike.
+    let empty = shell.sync_audit_preview(None).expect("the preview answers");
+    assert_eq!(empty.entry_count, 0);
+    assert!(empty.suggested_file_name.is_none());
+    assert!(empty.ride_id.is_none());
+    let empty_ride = shell
+        .sync_audit_preview(Some(ride.as_str().to_string()))
+        .expect("the per-ride preview answers");
+    assert_eq!(empty_ride.entry_count, 0);
+    assert!(empty_ride.suggested_file_name.is_none());
+    assert_eq!(empty_ride.ride_id.as_deref(), Some(ride.as_str()));
+
+    // Upload one ride so the log carries a row (`uploaded`, automatic).
+    shell.set_credential(DUMMY_KEY).expect("the key saves");
+    shell
+        .set_sync_switch("rideUpload", true)
+        .expect("ride upload switches on");
+    queue_ride(&dir, &ride, EPOCH_MS);
+    let now_ms = i64::try_from(EPOCH_MS).unwrap();
+    shell.sync_tick(now_ms).expect("sync_tick answers");
+
+    let preview = shell.sync_audit_preview(None).expect("the preview answers");
+    assert_eq!(preview.entry_count, 1);
+    assert!(preview.ride_id.is_none());
+    let suggested = preview
+        .suggested_file_name
+        .expect("the core named the file");
+    let expected = format!(
+        "{}_sync-audit-log.txt",
+        sb_shell_laptop::clock::local_stamp(EPOCH_MS).expect("the clock stamp")
+    );
+    assert_eq!(suggested, expected);
+
+    // Write the whole log to a chosen path: the answer names the file, its
+    // size, the row count and the full path; the text is the connection-log
+    // shape and never holds the key.
+    let target = dir.path().join("audit-all.txt");
+    let target_str = target.to_str().expect("utf-8 path");
+    let written = shell
+        .export_sync_audit_to(None, target_str)
+        .expect("the export writes");
+    assert_eq!(written.file_name, "audit-all.txt");
+    assert_eq!(written.entry_count, 1);
+    assert_eq!(written.place, target_str);
+    let text = fs::read_to_string(&target).expect("the file was written");
+    assert_eq!(written.byte_count, text.len() as u64);
+    assert!(text.starts_with("# statsbiker sync audit log v1\n# entries 1\n"));
+    assert!(text.contains("\tintervals\trideUpload\tupload\tuploaded\t201\tautomatic\t"));
+    assert!(
+        !text.contains(DUMMY_KEY),
+        "the export never carries the key"
+    );
+
+    // The per-ride export names the ride in the header.
+    let per_ride_target = dir.path().join("audit-ride.txt");
+    let per_ride_str = per_ride_target.to_str().expect("utf-8 path");
+    let per_ride = shell
+        .export_sync_audit_to(Some(ride.as_str().to_string()), per_ride_str)
+        .expect("the per-ride export writes");
+    assert_eq!(per_ride.entry_count, 1);
+    let per_ride_text = fs::read_to_string(&per_ride_target).expect("the file was written");
+    assert!(per_ride_text.contains(&format!("# ride {}\n", ride.as_str())));
+
+    // Non-retryable refusals: an empty path, an unknown ride id and an
+    // unwritable directory leave nothing behind.
+    let empty_path = shell
+        .export_sync_audit_to(None, "  ")
+        .expect_err("an empty path is refused");
+    assert!(!empty_path.retryable);
+    let bad_ride = shell
+        .export_sync_audit_to(Some(String::new()), target_str)
+        .expect_err("an empty ride id is refused");
+    assert!(!bad_ride.retryable);
+    let missing_dir = dir.path().join("no-such-dir").join("audit.txt");
+    let unwritable = shell
+        .export_sync_audit_to(None, missing_dir.to_str().expect("utf-8 path"))
+        .expect_err("an unwritable directory is refused");
+    assert!(!unwritable.retryable);
+    assert!(!missing_dir.exists());
+    let empty_preview_bad_ride = shell
+        .sync_audit_preview(Some(String::new()))
+        .expect_err("an empty ride id is refused by the preview");
+    assert!(!empty_preview_bad_ride.retryable);
+    shell.shutdown();
+}

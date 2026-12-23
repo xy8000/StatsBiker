@@ -112,6 +112,16 @@ const ROUTES: readonly RouteCase[] = [
     screen: "sb-screen-sync",
     header: "sb-screen-header-phone h1",
     title: "Sync"
+  },
+  // The sync audit log view (UI-39, v0.4 implementation plan order 22): loads
+  // at the six widths — inside the LaptopShell at ≥ 1200 px, as the compact
+  // phone screen below it — and the title is read at 390 px from the compact
+  // ScreenHeaderPhone.
+  {
+    route: "audit",
+    screen: "sb-screen-audit-log",
+    header: "sb-screen-header-phone h1",
+    title: "Audit log"
   }
 ];
 

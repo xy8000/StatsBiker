@@ -68,7 +68,7 @@ import { QueueRow } from "../components/QueueRow";
 import { ScreenHeaderPhone } from "../components/ScreenHeaderPhone";
 import { SectionLabel } from "../components/SectionLabel";
 import { ToggleRow } from "../components/ToggleRow";
-import { t, type StringKey } from "../copy/strings";
+import { t } from "../copy/strings";
 import {
   enqueueEarlierRides,
   setCredential,
@@ -91,6 +91,7 @@ import {
 import { SbElement } from "../lib/element";
 import { formatClockTime } from "../lib/format";
 import { QuestionDialog } from "../lib/questionDialog";
+import { destinationLabel, stateWordLabel } from "../lib/syncWords";
 import { formatHistoryWhen } from "./History";
 import type { ScreenContext } from "./screen";
 
@@ -109,33 +110,18 @@ export const SYNC_ACTIONS = {
   /** A scrim tap or Escape on the prompt — no answer, nothing written. */
   promptDismiss: "promptDismiss",
   /** The credential trigger line on the screen — opens the credential surface. */
-  credential: "syncCredential"
+  credential: "syncCredential",
+  /** The wide `Audit log ›` link (UI-39) — routes to the audit log view. */
+  auditLog: "syncAuditLog"
 } as const;
 
-const DESTINATION_KEYS: Readonly<Record<string, StringKey>> = {
-  intervals: "screens.sync.destination.intervals"
-};
-
-const STATE_KEYS: Readonly<Record<string, StringKey>> = {
-  notConfigured: "screens.sync.state.notConfigured",
-  queued: "screens.sync.state.queued",
-  uploading: "screens.sync.state.uploading",
-  synced: "screens.sync.state.synced",
-  conflict: "screens.sync.state.conflict",
-  failed: "screens.sync.state.failed"
-};
-
-/** The destination word as the screen prints it (`intervals` → `Intervals.icu`). */
-export function destinationLabel(destination: string): string {
-  const key = DESTINATION_KEYS[destination];
-  return key === undefined ? destination : t(key);
-}
-
-/** The state word as the screen prints it; an unknown word prints as-is. */
-export function stateWordLabel(word: string): string {
-  const key = STATE_KEYS[word];
-  return key === undefined ? word : t(key);
-}
+/**
+ * The shared destination and state words live in `ui/src/lib/syncWords.ts`
+ * (UI-39: the audit log and the summary's upload facts print the same words).
+ * Re-exported here so the screen's own module stays the one import for its
+ * callers and tests.
+ */
+export { destinationLabel, stateWordLabel };
 
 /**
  * The aggregate state line (the wide header subtitle and the phone's line):
@@ -287,6 +273,7 @@ interface SyncParts {
   readonly queueLabel: SectionLabel;
   readonly queue: HTMLDivElement;
   readonly queueEmpty: HTMLParagraphElement;
+  readonly auditLink: HTMLButtonElement;
   readonly actionError: HTMLParagraphElement;
   readonly loading: EmptyState;
   readonly errorView: EmptyState;
@@ -728,6 +715,10 @@ export class ScreenSync extends SbElement {
     parts.queue.replaceChildren(...rows.map((row) => this.createQueueRow(row)));
     parts.queueEmpty.hidden = rows.length > 0;
     parts.queueEmpty.textContent = rows.length > 0 ? "" : t("screens.sync.queue.empty");
+    // The `Audit log ›` link is the laptop's entry (DSN-07: the phone column
+    // has no audit entry; UI-39). The phone keeps the link hidden.
+    parts.auditLink.hidden = !this.#wide;
+    parts.auditLink.textContent = t("screens.sync.auditLink");
   }
 
   private createQueueRow(row: SyncQueueRowDto): QueueRow {
@@ -836,6 +827,15 @@ export class ScreenSync extends SbElement {
     queueEmpty.className = "sb-screen-sync__queue-empty";
     queueEmpty.hidden = true;
 
+    // The wide `Audit log ›` text link (DSN-07 L10 Sync `audit-link`; UI-39):
+    // a native button on the 44 px target floor, brand-toned, routing to the
+    // audit log view with the whole log.
+    const auditLink = document.createElement("button");
+    auditLink.type = "button";
+    auditLink.className = "sb-screen-sync__audit-link";
+    auditLink.hidden = true;
+    auditLink.addEventListener("click", this.onAuditLinkClick);
+
     const actionError = document.createElement("p");
     actionError.className = "sb-screen-sync__action-error";
     actionError.setAttribute("role", "alert");
@@ -849,6 +849,7 @@ export class ScreenSync extends SbElement {
       queueLabel,
       queue,
       queueEmpty,
+      auditLink,
       actionError
     );
 
@@ -885,6 +886,7 @@ export class ScreenSync extends SbElement {
       queueLabel,
       queue,
       queueEmpty,
+      auditLink,
       actionError,
       loading,
       errorView,
@@ -899,6 +901,11 @@ export class ScreenSync extends SbElement {
   /** The credential trigger line's native button asks the screen to open the surface. */
   private readonly onCredentialClick = (): void => {
     this.emit("sb-action", { name: SYNC_ACTIONS.credential });
+  };
+
+  /** The wide `Audit log ›` link asks the shell for the audit log view. */
+  private readonly onAuditLinkClick = (): void => {
+    this.emit("sb-action", { name: SYNC_ACTIONS.auditLog, route: "audit" });
   };
 
   private readonly onAction = (event: Event): void => {

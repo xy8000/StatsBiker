@@ -4294,3 +4294,134 @@ busy guards, stray actions, late answers, wide composition),
 and trigger geometry), `src/fixtures/transport.test.ts` (`sync-rejected` set,
 no key material in the fixtures) and `e2e/sync.spec.ts` (compact saved +
 replace, compact rejected, wide rejected, layout gate).
+
+## Audit log and the ride's sync state on History and the ride detail (UI-39, v0.4 implementation plan order 22)
+
+Order 22 implements SYNC-07's audit log and the per-ride sync state on the
+written record (`docs/penpot/dsn-07-sync.md`, the 2026-12-15 responsive.md
+`DSN-07 · Audit log — laptop` measure, `docs/requirements.md` SYNC-01 /
+SYNC-05 / SYNC-07):
+
+- **The audit log route (`audit`)** — `ui/src/screens/AuditLog.ts` +
+  `AuditLog.css` (`<sb-screen-audit-log>`, `mount/update/unmount`):
+  - **wide** (inside the LaptopShell, its back chevron returns to the route it
+    was entered from and its header reads `Sync`): the `AUDIT LOG` overline
+    with the right-aligned count (`<N> entries` from `SyncAuditDto.totalCount`),
+    the five-column table `TIME / DESTINATION / CATEGORY / EVENT / RESULT`
+    over the frame's 1152 column plan (128/178/218/508/120 px shares; 48 px
+    rows, 40 px header band, 1 px rules, the 38 px gap before RESULT) and
+    `Export log` (contract `ButtonSecondary`, 200 px, 44 px floor) at the
+    bottom right;
+  - **compact**: the contract `ScreenHeaderPhone` `Audit log` with the back
+    control and a stacked row per entry carrying the same five fields;
+  - every row prints the time (`HH:MM`), the destination (`Intervals.icu`),
+    the category, the event with `HTTP <status>` and the redacted error text
+    when the DTO has them, the result (outcome word) and the actor word —
+    `manual` is drawn distinctly (brand toned badge, `data-actor="manual"`).
+    The core's category/event/outcome words map through the catalogue with
+    an as-is fallback; no credential can appear in a row (the DTO carries
+    none, `D-V4-12`);
+  - **40 entries per page** with the load-more control (`N more entries`,
+    44 px target floor), `scroll to load` in the card's words;
+  - **`Export log`**: `sync_audit_preview { rideId }` supplies the core's
+    suggested file name (`YYYY-MM-DD_HHMM_sync-audit-log.txt`), the existing
+    `pick_export_destination { suggestedFileName }` is the native save dialog
+    (a cancelled dialog writes nothing and is not an error) and the new
+    `export_sync_audit { rideId, destinationPath }` writes the plain text.
+    The written state names file, size, rows and the full path; a failure
+    prints the core's line with `Retry`;
+  - **empty / loading / error**: the contract `EmptyState` for the reads (one
+    failing read — `sync_audit` or `sync_audit_preview` — is the screen error
+    state with `Retry`); an empty log reads `Nothing recorded yet…` (whole
+    log) or `No entries for this ride yet` (per-ride) and offers no export.
+- **Entry points**: the laptop Sync screen's `Audit log ›` text link
+  (`audit-link`, UI-39: hidden on the phone, whose column has no audit entry)
+  reads the whole log (`sync_audit { rideId: null }`); the ride detail /
+  historical summary's upload facts row carries `Audit log ›` with the ride id
+  (`sync_audit { rideId }`) and a per-ride export names the ride in the export
+  header. The route is in `WIDE_ROUTES` (LaptopShell, Settings rail item lit),
+  `WIDE_NAV_BY_ROUTE`, `WIDE_TITLE_KEYS`, `WIDE_BACK_ROUTES` and
+  `SCREENS`; `ROUTE_TABLE.audit.back` is `null` with the `#auditOrigin`
+  origin rule (the route it was entered from, `sync` when unknown).
+- **`L12 History` SYNC column**: the five ride words of
+  `HistoryRideDto.syncState` (`localOnly`, `pending`, `synced`, `conflict`,
+  `failed`) map through `screens.history.sync.*`; the 8 px / 6 px dot takes the
+  sync-state chip's tones (`local only` neutral, `pending` info blue,
+  `synced` success, `conflict` warning, `failed` danger — style-guide §9).
+  The row action sheet still keeps `Delete…` only and no row carries an export.
+- **`L11 Ride details` / historical summary**: `SummaryDto.uploads` renders
+  one row per destination (`uploads`: `Intervals.icu`, `remote 8f3c2a1` or
+  `not uploaded yet`, the upload time `2 Dec · 08:12` and the per-ride
+  `Audit log ›` link) under the destination state line (`dto.sync`); the sync
+  block attaches when either list is non-empty. The compact and wide layouts
+  share the block.
+- **Backend surface added with the card** (the card names the plain-text
+  writer and the save dialog; the commands did not exist yet):
+  - `crates/sb-adapter-export/src/sync_audit.rs` — the plain-text writer in the
+    connection-log writer's shape (`# statsbiker sync audit log v1` header,
+    optional `# ride <id>`, `# entries N`, one escaped tab-separated line per
+    row: at_ms, destination, category, event, outcome, http status, actor,
+    error text);
+  - `crates/sb-app/src/sync_audit_export.rs` — the core's suggested name
+    (`YYYY-MM-DD_HHMM_sync-audit-log.txt` from the caller's `ExportStamp`) and
+    the export read (`read_sync_audit_for_export`);
+  - `sb-ipc` types `SyncAuditPreviewDto` and `SyncAuditExportDto` (golden JSON
+    in `tests/golden/sync_audit_{preview,preview_empty,export}_dto.json`,
+    `tests/sync_audit_export_json.rs`, `ts.rs` + `tests/ts_export.rs` +
+    regenerated `ui/src/ipc.generated.ts`);
+  - shell methods `sync_audit_preview` / `export_sync_audit_to`, Tauri commands
+    `sync_audit_preview` and `export_sync_audit` in `commands.rs` + `main.rs`
+    (`check-command-registry.py` green), service test in
+    `apps/laptop/src-tauri/tests/sync_run_service.rs`;
+  - `ui/src/ipc.ts` wrappers `syncAuditPreview` / `exportSyncAudit`, fixture
+    transport entries and the `synced` fixture set (`sync-audit-full.json`,
+    `sync-audit-preview-full.json`, `history-synced.json`,
+    `ride-detail-synced.json`) plus the default `sync-audit-preview.json`.
+- **Shared words**: `destinationLabel` / `stateWordLabel` moved to
+  `ui/src/lib/syncWords.ts` (re-exported by `Sync.ts`) so the Sync screen, the
+  audit view and the summary's upload facts print the same words.
+
+Recorded conflicts / decisions:
+
+- **Wide header title `Sync`**, the overline `AUDIT LOG` + count in the content
+  column (the frame's `overline-log` / `count`), since the frame is a view of
+  the sync surface; the Sync screen's link is the laptop entry only (DSN-07:
+  the phone column has no audit log entry).
+- **`412 entries over 7 days` is printed as `412 entries`**: the RC-11
+  `SyncAuditDto` carries `totalCount` only — no window length and no cap
+  field (the frame's 500-entry hint is not on the canvas). The 7-day span and
+  the cap hint would need a DTO field (follow-up).
+- **The load-more control pages in DTO order** (append order, oldest first,
+  as the frame lists its rows): 40 rows at a time, `N more entries` button —
+  the DSN-09 wording shape (`N earlier entries — scroll to load`) is replaced
+  because the DTO returns the log oldest-first.
+- **`sync_audit_preview` / `export_sync_audit` are new commands** (like RC-09's
+  `connection_log_preview` / `export_connection_log`): the UI may neither pick
+  a path nor build a date (ADR-0006, D-V4-16).
+- **The export has no format choice**: one plain-text `Export log` (the card
+  names a plain-text writer only; no JSON variant is drawn).
+- **Per-ride audit entry**: the card names `auditRead(rideId)` for the
+  per-ride list; it is the `Audit log ›` link on each upload row of the ride
+  details / summary (the DSN-07 conflict frame's per-ride log is UI-40's).
+- **The summary's upload facts live in the existing sync block** (under the
+  destination state line) rather than a new block: WKT-23 says the summary
+  carries the sync state per destination, and the wide side column already
+  holds it.
+
+Tests: `src/screens/AuditLog.test.ts` (the text helpers, compact + wide rows
+with all five fields and the distinct manual actor, the 40-entry page and the
+load-more control, the empty states, the error state + Retry, loading + late
+answers, the export dialog/write/cancel/failure + Retry, the setter and
+unmount paths), `tests/audit-log-css.test.ts` (token/var contract, no media
+query or physical width, `[hidden]`, the wide frame table and the 44 px
+controls), `src/screens/History.test.ts` (the five sync words per row),
+`src/screens/Summary.test.ts` (the upload facts, the `not uploaded yet` case,
+the audit link's routed action, the wide side column),
+`src/screens/Sync.test.ts` (the laptop-only `Audit log ›` link),
+`src/app.test.ts` + `src/app-wide.test.ts` (the route, the origin back edges,
+the per-ride context, the Settings rail item),
+`src/fixtures/transport.test.ts` (the two new wrappers and the `synced` set;
+the fixture carries no key material), `e2e/audit.spec.ts` (compact + wide audit
+view, the 44 px Export log and the written state, the five History words, the
+ride details' upload facts → per-ride audit) and the new `audit` route in
+`e2e/smoke.spec.ts` (six-width NFR-63 gate).
