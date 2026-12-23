@@ -105,4 +105,11 @@ describe("ChartPanel stylesheet", () => {
     expect(css).toContain(".sb-chart-panel [hidden]");
     expect(css).not.toContain("@media");
   });
+
+  it("closes the card with one step less bottom padding than the top (ISSUE-327)", () => {
+    const panel = /\.sb-chart-panel\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+    // The plot's own x-axis label band closes the box, so the bottom strip is
+    // --space-3 while the sides and top keep --space-4.
+    expect(panel).toContain("padding: var(--space-3) var(--space-4) var(--space-3)");
+  });
 });

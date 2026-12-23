@@ -151,6 +151,18 @@ export const RIDE_GRAPH_HEIGHT = 340;
 /** The L11 Ride details graph height (laptop-screens.md L11: chart 1152 x 520). */
 export const DETAIL_GRAPH_HEIGHT = 520;
 
+/**
+ * The canvas padding both ride-graph faces share, in uPlot's CSS order
+ * `[top, right, bottom, left]` (ISSUE-327 design review). The heart-rate axis spans
+ * the observed range, so its maximum sits on the plot box's own top edge: the
+ * 16 px top inset keeps the trace clear of the notice rail (live) and of the
+ * panel caption (detail). Right 12 keeps the rotated `Heart rate (bpm)` title
+ * inside the canvas, bottom stays 0 because the x-axis label band already
+ * carries that edge, left 0 because the y-axis ticks own the left gutter.
+ * One constant so live and detail cannot drift apart.
+ */
+export const RIDE_GRAPH_PADDING: [number, number, number, number] = [16, 12, 0, 0];
+
 /** Fallback plot width for a container without layout (happy-dom). */
 export const RIDE_GRAPH_FALLBACK_WIDTH = 904;
 
@@ -709,9 +721,9 @@ export function liveGraphScene(
   const options: PlotOptions = {
     width: Math.max(1, Math.floor(width)),
     height: Math.max(1, Math.floor(height)),
-    // A right gutter for the rotated `Heart rate (bpm)` title (uPlot draws the
-    // right axis title inside the canvas, flush with its right edge).
-    padding: [8, 12, 0, 0],
+    // Top inset for the observed-span heart-rate trace, right gutter for the
+    // rotated `Heart rate (bpm)` title (one constant shared with detail).
+    padding: [...RIDE_GRAPH_PADDING],
     legend: { show: false },
     cursor: { show: false },
     scales,
@@ -872,8 +884,8 @@ function wholeRideGraphScene(
   const options: PlotOptions = {
     width: Math.max(1, Math.floor(width)),
     height,
-    // A right gutter for the rotated `Heart rate (bpm)` title, as on the live graph.
-    padding: [8, 12, 0, 0],
+    // The same top inset and right gutter as the live graph.
+    padding: [...RIDE_GRAPH_PADDING],
     legend: { show: false },
     cursor: { show: cursor },
     scales,
