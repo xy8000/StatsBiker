@@ -17,8 +17,8 @@
 use sb_app::{AppError, SessionHost, SessionPorts, SessionSettings, WorkoutLibrary};
 use sb_domain::{
     DeviceId, Fault, InterventionKind, Metric, Millis, NoticeAcknowledgedBy, NoticeAction,
-    NoticeActionability, NoticeState, Segment, SegmentKind, SetpointState, SourceId, Target,
-    TargetSpec, TemplatePart, Watt, WorkoutId, WorkoutTemplate,
+    NoticeActionability, NoticeCause, NoticeState, Segment, SegmentKind, SetpointState, SourceId,
+    Target, TargetSpec, TemplatePart, Watt, WorkoutId, WorkoutTemplate,
 };
 use sb_ports::{Capabilities, PortError, SampleTick};
 use sb_testkit::{FakeTrainer, InMemoryLog, ManualClock};
@@ -128,7 +128,7 @@ fn actionable_ride() -> (SessionHost, FakeTrainer, InMemoryLog, ManualClock, Str
     with_ports(&mut trainer, &mut log, &clock, |ports| host.tick(ports)).unwrap();
 
     let notice = host.notices()[0].clone();
-    assert_eq!(notice.cause, Fault::InvalidParameter);
+    assert_eq!(notice.cause, NoticeCause::Fault(Fault::InvalidParameter));
     assert_eq!(notice.actionability, NoticeActionability::Actionable);
     assert_eq!(
         notice.action_slots(),

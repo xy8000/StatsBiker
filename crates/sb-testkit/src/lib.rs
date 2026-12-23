@@ -252,12 +252,20 @@ impl TrainerPort for FakeTrainer {
     }
 
     fn connect(&mut self, id: &DeviceId) -> Result<Capabilities, PortError> {
+        // A sensor connecting (or failing to connect) beside the trainer never
+        // moves the one port state: only the trainer's connect does (DEV-04,
+        // #325 — the BLE adapter behaves the same way).
+        let sensor = self.sensors.iter().any(|(device, _)| &device.id == id);
         if let Some(error) = self.connect_errors.pop_front() {
-            self.state = Some(DeviceState::Lost);
+            if !sensor {
+                self.state = Some(DeviceState::Lost);
+            }
             return Err(error);
         }
         if self.missing.contains(id) {
-            self.state = Some(DeviceState::Lost);
+            if !sensor {
+                self.state = Some(DeviceState::Lost);
+            }
             return Err(PortError::NotFound(id.to_string()));
         }
         self.connected = Some(id.clone());

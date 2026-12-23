@@ -72,6 +72,7 @@ import {
   pauseContext,
   planTotalMs,
   powerDeltaLine,
+  primaryNotice,
   resumeSeconds,
   standingNotice,
   targetReadoutW,
@@ -1682,6 +1683,69 @@ describe("04 Workout screen — notices: standing row, dialog and 8 s cooldown (
     expect(row?.querySelector(".sb-notice-dialog")).toBeNull();
   });
 
+  it("shows a standing-only sensor notice in the status row with no dialog and no action slots", async () => {
+    // #325, NTC-01: the standing-only notice has no announcement at all —
+    // clearsAtMs == raisedAtMs — so the phone opens no dialog; the row names
+    // the source, and a tap asks the core for a fresh occurrence.
+    const hrStale = notice({
+      id: "source-ble:11:22:33:44:55:66-1",
+      title: "Heart rate sensor not sending",
+      body: "No heart-rate data from Garmin HRM-Dual. The system is still retrying.",
+      actionability: "recoverable",
+      actions: null,
+      raisedAtMs: 2_250_000,
+      clearsAtMs: 2_250_000,
+      standing: true,
+      state: "raised"
+    });
+    const screen = await renderDto(withNotices([hrStale], 2_250_000));
+
+    expect(noticeShellOf(screen).hidden).toBe(true);
+    const row = standingRowOf(screen);
+    expect(row).not.toBeNull();
+    expect(row?.tone).toBe("warning");
+    expect(row?.label).toBe("Heart rate sensor not sending");
+    expect(row?.cause).toBe("No heart-rate data from Garmin HRM-Dual. The system is still retrying.");
+    expect(row?.action).toBe(WORKOUT_ACTIONS.reopen);
+    expect(row?.querySelector("[data-slot]")).toBeNull();
+    expect(row?.querySelector(".sb-notice-dialog")).toBeNull();
+
+    const own = listenOwn(screen);
+    click(row?.querySelector("button") ?? null);
+    await flush();
+    expect(own).toEqual([{ name: WORKOUT_ACTIONS.reopen, noticeId: hrStale.id }]);
+  });
+
+  it("keeps the actionable notice's status row in front of a standing source notice", async () => {
+    // Two conditions at once (#325): the standing-only HR notice stands
+    // beside the actionable ERG fault — the status row shows the actionable
+    // one so its Pause/Sim stay reachable; the badge counts both.
+    const hrStale = notice({
+      id: "source-ble:11:22:33:44:55:66-1",
+      title: "Heart rate sensor not sending",
+      body: "No heart-rate data from Garmin HRM-Dual. The system is still retrying.",
+      actionability: "recoverable",
+      actions: null,
+      raisedAtMs: 2_250_000,
+      clearsAtMs: 2_250_000,
+      standing: true,
+      state: "raised"
+    });
+    const erg = notice({
+      id: "erg-deviation-2",
+      title: "Trainer is not following the target",
+      standing: true,
+      raisedAtMs: 2_240_000,
+      clearsAtMs: 2_248_000
+    });
+    const screen = await renderDto(withNotices([hrStale, erg], 2_250_000));
+
+    const row = standingRowOf(screen);
+    expect(row?.label).toBe("Trainer is not following the target");
+    const badge = screen.querySelector("sb-notice-badge") as NoticeBadge;
+    expect(badge.count).toBe(2);
+  });
+
   it("removes the standing row when the condition resolves", async () => {
     const standing = notice({ standing: true, state: "acknowledged" });
     const screen = await renderDto(withNotices([standing], 2_250_000));
@@ -2053,7 +2117,7 @@ describe("04 Workout screen — helpers", () => {
     expect(metricLabel("POWER", true, null)).toBe("POWER · STALE 0 s");
   });
 
-  it("summarises the active notices: severity tone, standing first, count", () => {
+  it("summarises the active notices: severity tone, actionable first, count", () => {
     expect(noticeTone("danger")).toBe("danger");
     expect(noticeTone("INFO")).toBe("info");
     expect(noticeTone("bogus")).toBe("warning");
@@ -2070,10 +2134,18 @@ describe("04 Workout screen — helpers", () => {
       tone: "success",
       count: 1
     });
+    // #325: an actionable notice leads the summary; a standing record only
+    // leads when no actionable one is open (NTC-02, NTC-04).
     expect(
       noticeSummary([
         notice({ id: "a", severity: "danger", state: "raised" }),
         notice({ id: "b", severity: "info", state: "raised", standing: true })
+      ])
+    ).toEqual({ tone: "danger", count: 2 });
+    expect(
+      noticeSummary([
+        notice({ id: "c", severity: "info", state: "raised", standing: true }),
+        notice({ id: "d", severity: "success", state: "raised", standing: false })
       ])
     ).toEqual({ tone: "info", count: 2 });
   });
@@ -2137,6 +2209,33 @@ describe("04 Workout screen — helpers", () => {
 
     expect(noticeOccurrenceKey(standingA)).toBe("s@1");
     expect(noticeOccurrenceKey({ ...standingA, raisedAtMs: 5 })).toBe("s@5");
+  });
+
+  it("puts an actionable notice ahead of a standing source notice when both are open", () => {
+    // #325: a standing-only sensor notice (`clearsAtMs == raisedAtMs`,
+    // recoverable, no actions) must never push the Pause/Sim slots of an
+    // actionable ERG fault notice off the surface (NTC-02, NTC-04).
+    const hrStale = notice({
+      id: "source-ble:11:22:33:44:55:66-1",
+      title: "Heart rate sensor not sending",
+      body: "No heart-rate data from Garmin HRM-Dual. The system is still retrying.",
+      actionability: "recoverable",
+      actions: null,
+      raisedAtMs: 2_250_000,
+      clearsAtMs: 2_250_000,
+      standing: true,
+      state: "raised"
+    });
+    const erg = notice({ id: "erg-deviation-2", standing: true });
+
+    expect(primaryNotice([hrStale, erg])?.id).toBe("erg-deviation-2");
+    expect(primaryNotice([hrStale])?.id).toBe(hrStale.id);
+    expect(noticeSummary([hrStale, erg])).toEqual({ tone: "warning", count: 2 });
+    expect(primaryNotice([{ ...erg, state: "resolved", standing: false }, hrStale])?.id).toBe(
+      hrStale.id
+    );
+    expect(primaryNotice([])).toBeNull();
+    expect(primaryNotice(null)).toBeNull();
   });
 });
 
@@ -2599,6 +2698,63 @@ describe("04 Workout screen — wide L03 Ride (UI-20)", () => {
     const row = screen.querySelector(".sb-screen-workout__rail-notice");
     expect(row?.querySelector(".sb-notice__label")?.textContent).toBe("ERG target not taken");
     expect(row?.querySelector(".sb-notice__cause")?.textContent).toBe("Power did not follow.");
+  });
+
+  it("shows a standing-only sensor notice in the rail without slots and keeps an actionable one in front", async () => {
+    // #325: the standing-only HR notice alone takes the rail as recoverable,
+    // with no Pause/Sim slots; beside an actionable ERG fault the fault keeps
+    // the rail's row and its slots, the count says 2 open.
+    const hrStale = notice({
+      id: "source-ble:11:22:33:44:55:66-1",
+      title: "Heart rate sensor not sending",
+      body: "No heart-rate data from Garmin HRM-Dual. The system is still retrying.",
+      actionability: "recoverable",
+      actions: null,
+      raisedAtMs: 2_250_000,
+      clearsAtMs: 2_250_000,
+      standing: true,
+      state: "raised"
+    });
+
+    const alone = await renderWideScreen(withLive({ notices: [hrStale] }));
+    const aloneRow = alone.querySelector(".sb-screen-workout__rail-notice");
+    expect(aloneRow?.querySelector(".sb-notice__label")?.textContent).toBe(
+      "Heart rate sensor not sending"
+    );
+    expect(aloneRow?.querySelector(".sb-notice__cause")?.textContent).toBe(
+      "No heart-rate data from Garmin HRM-Dual. The system is still retrying."
+    );
+    expect(wideGraph(alone).getAttribute("data-rail")).toBe("recoverable");
+    expect(alone.querySelector<HTMLElement>(".sb-screen-workout__rail-pause")?.hidden).toBe(true);
+    expect(alone.querySelector<HTMLElement>(".sb-screen-workout__rail-sim")?.hidden).toBe(true);
+    expect(alone.querySelector(".sb-screen-workout__rail-count")?.textContent).toBe("");
+    expect(alone.querySelector("sb-notice-dialog")).toBeNull();
+    document.body.replaceChildren();
+
+    const erg = notice({
+      id: "erg-deviation-2",
+      title: "Trainer is not following the target",
+      body: "The trainer accepted the target but measured power is outside the band.",
+      standing: true,
+      raisedAtMs: 2_240_000,
+      clearsAtMs: 2_248_000
+    });
+    const both = await renderWideScreen(withLive({ notices: [hrStale, erg] }));
+    const row = both.querySelector(".sb-screen-workout__rail-notice");
+    expect(row?.querySelector(".sb-notice__label")?.textContent).toBe(
+      "Trainer is not following the target"
+    );
+    expect(wideGraph(both).getAttribute("data-rail")).toBe("queued");
+    expect(both.querySelector(".sb-screen-workout__rail-count")?.textContent).toBe("2 open");
+    expect(both.querySelector<HTMLElement>(".sb-screen-workout__rail-pause")?.hidden).toBe(false);
+    expect(both.querySelector<HTMLElement>(".sb-screen-workout__rail-sim")?.hidden).toBe(false);
+
+    // A slot tap acts on the actionable notice (its id), not on the standing
+    // source notice beside it.
+    const own = listenOwn(both);
+    click(both.querySelector(".sb-screen-workout__rail-sim"));
+    await flush();
+    expect(own).toEqual([{ name: WORKOUT_ACTIONS.sim, noticeId: "erg-deviation-2" }]);
   });
 
   it("shows a refused mode switch in the reserved rail like a standing notice, with no dialog", async () => {

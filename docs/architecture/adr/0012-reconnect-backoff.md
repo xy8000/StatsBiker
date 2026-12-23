@@ -48,9 +48,18 @@ resolution, and the registry records every state move for the connection log.
    the connection log of BE-20 serialises this list beside the setpoint
    attempts and the registry transitions, so there is no second attempt
    history.
-6. **Only the control device is driven by this ladder.** The single
-   `TrainerPort` state and the target re-apply are the control link's; sensors
-   keep their existing connect path (BE-13/BE-15).
+6. **The ladder drives every device; only the control device re-acquires
+   control and re-applies the target.** Each device of a running ride has its
+   own ladder (`DeviceReconnect`, 1/2/4/8/15 s on the monotonic clock), armed
+   on its own loss edge: the control device when the port reports its link
+   lost, a sensor when its link drops or its own readings go stale (no data
+   within twice the expected period, NTC-01, LIVE-06). An attempt calls
+   `TrainerPort::connect(&device_id)` and nothing else — `request_control`
+   and the target re-apply (`ERG-01`, `ERG-03`) belong to the device that
+   holds the control role; a sensor attempt records
+   `control_reacquired = false` and `target_reapplied_w = none` (DEV-10).
+   A sensor's first fresh sample ends its ladder without an invented attempt
+   row; a successful connect alone does not resolve its standing notice.
 
 ## Consequences
 

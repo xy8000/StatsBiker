@@ -298,15 +298,39 @@ export function isActiveNotice(notice: NoticeDto): boolean {
 /**
  * What the notice badge shows for the DTO's notices: null when nothing is
  * standing or active (the badge is hidden), else the tone of the primary
- * notice (a standing one first) and the number of active notices.
+ * notice (an actionable one first) and the number of active notices.
  */
 export function noticeSummary(
   notices: ReadonlyArray<NoticeDto> | null | undefined
 ): NoticeSummary | null {
   const active = Array.isArray(notices) ? notices.filter(isActiveNotice) : [];
   if (active.length === 0) return null;
-  const primary = active.find((notice) => notice.standing === true) ?? active[0];
+  const primary = orderPrimary(active);
   return { tone: noticeTone(primary?.severity), count: active.length };
+}
+
+/**
+ * The one notice a surface puts in front when several are open (NTC-02,
+ * NTC-04): an **actionable** one first — its Pause/Sim slots are the actions
+ * the athlete must be able to reach while a recoverable notice stands beside
+ * it — then a standing one, else the first active record. The badge still
+ * counts every active notice.
+ */
+export function primaryNotice(
+  notices: ReadonlyArray<NoticeDto> | null | undefined
+): NoticeDto | null {
+  const active = Array.isArray(notices) ? notices.filter(isActiveNotice) : [];
+  return orderPrimary(active);
+}
+
+/** The ordering `primaryNotice` and the rail share: actionable, then standing, then first. */
+function orderPrimary(active: ReadonlyArray<NoticeDto>): NoticeDto | null {
+  return (
+    active.find((notice) => notice.actionability === "actionable") ??
+    active.find((notice) => notice.standing === true) ??
+    active[0] ??
+    null
+  );
 }
 
 /** A free ride: no plan, no target, no zones (WKT-26). */
@@ -1246,8 +1270,10 @@ export class ScreenWorkout extends SbElement {
     // (fixes-2026-12-13-anchor: gauge-local 228, 8 px above the clip edge),
     // absolutely placed, so a standing state never moves the gauge, the
     // progress bar or the value rows (NFR-27). Attached only while it stands;
-    // on the laptop the reserved rail carries it instead (NTC-02).
-    const standing = this.#wide ? null : standingNotice(live?.notices);
+    // on the laptop the reserved rail carries it instead (NTC-02). With two
+    // conditions open the actionable one takes the row (its Pause/Sim slots
+    // must stay reachable); the badge counts them all.
+    const standing = this.#wide ? null : primaryNotice(live?.notices);
     const hint = this.#modeHint ?? this.#pollHint;
     if (hint !== null) {
       // A refused mode switch (operator report 2026-12-20, v0.1.8: "ich
@@ -1673,11 +1699,11 @@ export class ScreenWorkout extends SbElement {
 
   /**
    * The reserved notice rail (NTC-02, NTC-04, NFR-27, NFR-30, requirements
-   * §9.6): one notice row at a time (the standing one first), a `N open` queue
-   * count when more are open, the two fixed slots Pause then Sim only while
-   * the notice is actionable. No dialog on the laptop. Nothing is attached or
-   * removed from the band — the rows toggle `hidden`, so the band keeps its
-   * 56 px in all five states.
+   * §9.6): one notice row at a time — an actionable one first, then the
+   * standing one — a `N open` queue count when more are open, the two fixed
+   * slots Pause then Sim only while the notice is actionable. No dialog on the
+   * laptop. Nothing is attached or removed from the band — the rows toggle
+   * `hidden`, so the band keeps its 56 px in all five states.
    */
   private renderRail(notices: ReadonlyArray<NoticeDto> | null | undefined): void {
     const wide = this.ensureWideParts();
@@ -1707,14 +1733,14 @@ export class ScreenWorkout extends SbElement {
       setHiddenIfChanged(wide.railSim, true);
       this.#railActionNoticeId = null;
     } else if (active.length > 0) {
-      const primary = active.find((notice) => notice.standing === true) ?? active[0];
-      const actionable = primary.actionability === "actionable";
+      const primary = orderPrimary(active);
+      const actionable = primary?.actionability === "actionable";
       state =
         active.length > 1 ? "queued" : actionable ? "actionable" : "recoverable";
       wide.railNotice.applyProps({
-        tone: noticeTone(primary.severity),
-        label: primary.title ?? "",
-        cause: primary.body ?? "",
+        tone: noticeTone(primary?.severity),
+        label: primary?.title ?? "",
+        cause: primary?.body ?? "",
         action: WORKOUT_ACTIONS.reopen
       });
       setHiddenIfChanged(wide.railNotice, false);
@@ -1723,7 +1749,7 @@ export class ScreenWorkout extends SbElement {
         active.length > 1 ? `${active.length} ${t("screens.workout.wide.railOpen")}` : "";
       setHiddenIfChanged(wide.railPause, !actionable);
       setHiddenIfChanged(wide.railSim, !actionable);
-      this.#railActionNoticeId = actionable ? primary.id : null;
+      this.#railActionNoticeId = actionable && primary !== null ? primary.id : null;
     } else {
       const hasResolved = list.some((notice) => notice.state === RESOLVED_STATE);
       state = hasResolved ? "resolved" : "empty";
@@ -2388,10 +2414,10 @@ export class ScreenWorkout extends SbElement {
     return null;
   }
 
-  /** Ask the core for a fresh occurrence of the standing notice (NTC-01). */
+  /** Ask the core for a fresh occurrence of the primary notice (NTC-01). */
   private reopenStandingNotice(): void {
     const dto = this.#dto;
-    const standing = standingNotice(dto?.live?.notices);
+    const standing = primaryNotice(dto?.live?.notices);
     if (standing === null) return;
     this.#noticeDismissedKey = "";
     this.emit("sb-action", { name: WORKOUT_ACTIONS.reopen, noticeId: standing.id });

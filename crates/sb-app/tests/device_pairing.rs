@@ -337,7 +337,8 @@ fn a_remembered_strap_is_paired_but_not_ready_until_pair_device_reconnects_it() 
 
 /// HR-Tracker #236 (B1): a strap that is taken off stops its notification
 /// stream; the ride tick asks the port which links it holds, marks the strap
-/// `lost`, and the ride keeps running.
+/// `lost` — which arms its own reconnect ladder (#325, DEV-07) — and the ride
+/// keeps running.
 #[test]
 fn a_sensor_link_loss_marks_the_strap_lost_on_the_next_ride_tick() {
     let mut trainer =
@@ -381,8 +382,20 @@ fn a_sensor_link_loss_marks_the_strap_lost_on_the_next_ride_tick() {
             .expect("the tick marks the strap lost");
     }
     let strap = host.devices().get(&id("fake-hr")).expect("strap entry");
-    assert_eq!(strap.state, DeviceState::Lost);
+    assert_eq!(
+        strap.state,
+        DeviceState::Reconnecting,
+        "the loss arms the strap's own ladder (#325): lost, then reconnecting"
+    );
     assert!(!strap.ready());
+    assert!(
+        host.device_reconnecting(&id("fake-hr")),
+        "the strap is reconnecting in the background"
+    );
+    assert!(
+        !host.reconnecting(),
+        "the trainer's control ladder is not armed"
+    );
     assert_eq!(
         host.devices()
             .get(&id("fake-kickr"))

@@ -127,6 +127,10 @@ struct Worker {
     /// arrived, so the source that has waited longest is answered first and
     /// no source starves when several notify at different rates.
     latest: Vec<SampleTick>,
+    /// The ids that connected as a read-only sensor at least once: connecting
+    /// one of them never drives the port's one control link, even when no
+    /// trainer link is held at that moment (DEV-04, #325).
+    sensor_ids: Vec<DeviceId>,
 }
 
 impl Worker {
@@ -135,6 +139,7 @@ impl Worker {
             radio,
             links: Vec::new(),
             latest: Vec::new(),
+            sensor_ids: Vec::new(),
         }
     }
 
@@ -161,8 +166,12 @@ impl Worker {
     }
 
     /// Apply one radio event. A notification of a linked device is decoded
-    /// and offered; a link that went away releases its link, moves the port
-    /// to `Lost` and is the error of this poll (DEV-07). Anything else (an
+    /// and offered; the **control** (trainer) link going away releases its
+    /// link, moves the port to `Lost` and is the error of this poll (DEV-07).
+    /// A sensor's link going away releases that link only: the port state
+    /// stays as it is and no control-loss error is raised — the sensor
+    /// disappears from `linked_devices()` and the app's own stale rule and
+    /// sensor reconnect ladder take it from there (NTC-01). Anything else (an
     /// indication the product does not read, a notification of a replaced
     /// link) is ignored.
     async fn ingest(
@@ -173,14 +182,22 @@ impl Worker {
         match event {
             RadioEvent::Disconnected { device } => {
                 let id = DeviceId::new(device.clone());
-                if let Some(index) = self.links.iter().position(|link| link.id == id) {
-                    self.links.remove(index);
-                }
+                let removed = self
+                    .links
+                    .iter()
+                    .position(|link| link.id == id)
+                    .map(|index| self.links.remove(index));
                 let _ = self.radio.disconnect(&device).await;
-                set_state(state, DeviceState::Lost);
-                Some(PortError::Disconnected(format!(
-                    "{device} notification stream ended"
-                )))
+                let was_control = removed
+                    .as_ref()
+                    .is_some_and(|link| matches!(link.kind, LinkKind::Trainer { .. }));
+                if was_control {
+                    set_state(state, DeviceState::Lost);
+                    return Some(PortError::Disconnected(format!(
+                        "{device} notification stream ended"
+                    )));
+                }
+                None
             }
             RadioEvent::Notification {
                 device,
@@ -473,7 +490,14 @@ async fn handle(
             }
         },
         Command::Connect(id) => {
-            set_state(state, DeviceState::Connecting);
+            // Only the trainer's connect drives the port's global state: a
+            // sensor connected beside a live trainer link — and a failed
+            // sensor connect — leaves the port state exactly as it is
+            // (NTC-01, #325: a strap drop must never read as a lost trainer).
+            let control_link = connects_control(worker, &id);
+            if control_link {
+                set_state(state, DeviceState::Connecting);
+            }
             match connect(worker.radio.as_ref(), &id, shutdown).await {
                 Ok((new_link, caps)) => {
                     // A sensor connects beside the trainer (DEV-02); only a
@@ -483,12 +507,19 @@ async fn handle(
                         let old = worker.links.remove(index);
                         let _ = worker.radio.disconnect(old.id.as_str()).await;
                     }
+                    if !matches!(new_link.kind, LinkKind::Trainer { .. })
+                        && !worker.sensor_ids.contains(&new_link.id)
+                    {
+                        worker.sensor_ids.push(new_link.id.clone());
+                    }
                     worker.links.push(new_link);
                     set_state(state, DeviceState::Ready);
                     Reply::Caps(caps)
                 }
                 Err(e) => {
-                    set_state(state, DeviceState::Lost);
+                    if control_link {
+                        set_state(state, DeviceState::Lost);
+                    }
                     Reply::Err(e)
                 }
             }
@@ -568,6 +599,20 @@ async fn handle(
 
 fn no_trainer() -> PortError {
     PortError::Disconnected("no trainer connected".into())
+}
+
+/// Whether connecting `id` drives the port's one control link (DEV-04): a
+/// device that connected as a sensor at least once never does, and while a
+/// trainer link is held only that trainer is the control device. With no
+/// trainer link and no known sensor, the connect is the control candidate.
+fn connects_control(worker: &Worker, id: &DeviceId) -> bool {
+    if worker.sensor_ids.contains(id) {
+        return false;
+    }
+    match worker.trainer_link() {
+        Some(link) => &link.id == id,
+        None => true,
+    }
 }
 
 /// The labelled DEV-01 refusal of a control write on a read-only trainer.

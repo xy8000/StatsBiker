@@ -11,9 +11,10 @@ use sb_app::{
     OverviewBlock, PreRideView, RideSignal, SessionSnapshot, SessionState, SignalKind,
 };
 use sb_domain::{
-    ControlMode, DeviceId, DeviceRole, DeviceState, Fault, FtpScale, Millis, NoticeBook,
-    NoticePhase, NoticeSeverity, NoticeSpec, RideId, Segment, SegmentKind, SetpointState, Target,
-    TargetSpec, TemplatePart, Watt, WorkoutId, WorkoutTemplate, Zone, build_plan,
+    ControlMode, DeviceId, DeviceRole, DeviceState, Fault, FtpScale, Metric, Millis, NoticeBook,
+    NoticeCause, NoticePhase, NoticeSeverity, NoticeSource, NoticeSpec, RideId, Segment,
+    SegmentKind, SetpointState, Target, TargetSpec, TemplatePart, Watt, WorkoutId, WorkoutTemplate,
+    Zone, build_plan,
 };
 use sb_ipc::{
     DeviceLineDto, IntervalAvgDto, LiveGraphDto, LiveReadoutDto, LiveSampleDto, NoticeDto,
@@ -1155,11 +1156,12 @@ fn a_notice_record_maps_to_the_notice_dto_with_fixed_slots_and_copy() {
     let mut book = NoticeBook::new();
     let id = book.raise(NoticeSpec {
         at: Millis::from_millis(6_000),
-        cause: Fault::Deviation,
+        cause: NoticeCause::Fault(Fault::Deviation),
         severity: NoticeSeverity::Warning,
         phase: NoticePhase::Warmup,
         audio_enabled: true,
         recoverable: true,
+        announce: true,
         target_w: Watt::new(200).unwrap(),
         measured_w: Some(Watt::new(185).unwrap()),
         attempts: 2,
@@ -1193,11 +1195,12 @@ fn a_notice_record_maps_to_the_notice_dto_with_fixed_slots_and_copy() {
     let mut book = NoticeBook::new();
     let id = book.raise(NoticeSpec {
         at: Millis::from_millis(0),
-        cause: Fault::NoResponse,
+        cause: NoticeCause::Fault(Fault::NoResponse),
         severity: NoticeSeverity::Warning,
         phase: NoticePhase::Work,
         audio_enabled: true,
         recoverable: true,
+        announce: true,
         target_w: Watt::new(200).unwrap(),
         measured_w: Some(Watt::new(150).unwrap()),
         attempts: 1,
@@ -1209,6 +1212,74 @@ fn a_notice_record_maps_to_the_notice_dto_with_fixed_slots_and_copy() {
     assert!(!recoverable.tone);
     assert_eq!(recoverable.phase, "work");
     assert!(recoverable.body.contains("still retrying"));
+}
+
+#[test]
+fn a_standing_only_source_notice_maps_with_clears_equal_to_raised_and_no_actions() {
+    // NTC-01, #325: the stale-source notice carries no DTO field of its own —
+    // standing-only is `clearsAtMs == raisedAtMs`, `standing: true`,
+    // `tone: false`, no actions, state `raised`.
+    let mut book = NoticeBook::new();
+    let id = book.raise(NoticeSpec {
+        at: Millis::from_millis(9_000),
+        cause: NoticeCause::SourceStale(NoticeSource::new(
+            DeviceId::new("ble:11:22:33:44:55:66"),
+            "Polar H10",
+            vec![Metric::HeartRate],
+        )),
+        severity: NoticeSeverity::Warning,
+        phase: NoticePhase::Work,
+        audio_enabled: true,
+        recoverable: true,
+        announce: false,
+        target_w: Watt::saturating(0),
+        measured_w: None,
+        attempts: 1,
+        block_index: 1,
+    });
+    let dto = sb_ipc::notice_view_dto(&NoticeView::from_notice(book.get(&id).unwrap()));
+    assert_eq!(dto.id, "source-ble:11:22:33:44:55:66-1");
+    assert_eq!(dto.severity, "warning");
+    assert!(!dto.tone);
+    assert_eq!(dto.phase, "work");
+    assert_eq!(dto.title, "Heart rate sensor not sending");
+    assert_eq!(
+        dto.body,
+        "No heart-rate data from Polar H10. The system is still retrying."
+    );
+    assert_eq!(dto.actionability, "recoverable");
+    assert_eq!(dto.actions, None);
+    assert_eq!(dto.raised_at_ms, 9_000);
+    assert_eq!(dto.clears_at_ms, dto.raised_at_ms, "no announcement window");
+    assert!(dto.standing);
+    assert_eq!(dto.state, "raised");
+
+    // Two notices can stand at once: the ERG fault notice and the source one
+    // are both mapped, in raise order, with their own fields.
+    let fault_id = book.raise(NoticeSpec {
+        at: Millis::from_millis(10_000),
+        cause: NoticeCause::Fault(Fault::Deviation),
+        severity: NoticeSeverity::Warning,
+        phase: NoticePhase::Work,
+        audio_enabled: true,
+        recoverable: false,
+        announce: true,
+        target_w: Watt::new(200).unwrap(),
+        measured_w: Some(Watt::new(150).unwrap()),
+        attempts: 3,
+        block_index: 1,
+    });
+    let notices: Vec<NoticeDto> = book
+        .notices()
+        .iter()
+        .map(|notice| sb_ipc::notice_view_dto(&NoticeView::from_notice(notice)))
+        .collect();
+    assert_eq!(notices.len(), 2);
+    assert_eq!(notices[0].id, id);
+    assert_eq!(notices[1].id, fault_id);
+    assert_eq!(notices[1].actionability, "actionable");
+    assert_eq!(notices[1].actions, Some(vec!["pause", "sim"]));
+    assert_eq!(notices[1].clears_at_ms, 18_000);
 }
 
 #[test]

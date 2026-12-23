@@ -26,8 +26,9 @@ use sb_app::{
     SessionPorts, SessionSettings, SessionSnapshot, WorkoutLibrary,
 };
 use sb_domain::{
-    ControlMode, Fault, InterventionKind, PauseEvent, Segment, SegmentKind, SetpointState,
-    StartModeSource, Target, TargetSpec, TemplatePart, Watt, WorkoutId, WorkoutTemplate,
+    ControlMode, Fault, InterventionKind, NoticeCause, PauseEvent, Segment, SegmentKind,
+    SetpointState, StartModeSource, Target, TargetSpec, TemplatePart, Watt, WorkoutId,
+    WorkoutTemplate,
 };
 use sb_ports::{Capabilities, PortError};
 use sb_testkit::{FakeTrainer, InMemoryLog, ManualClock};
@@ -437,7 +438,10 @@ fn a_permanent_sim_to_erg_refusal_keeps_erg_warns_and_raises_the_notice() {
         1,
         "the §9.7 notice follows the permanent refusal"
     );
-    assert_eq!(notices[0].cause, Fault::InvalidParameter);
+    assert_eq!(
+        notices[0].cause,
+        NoticeCause::Fault(Fault::InvalidParameter)
+    );
     assert!(
         matches!(
             notices[0].action_slots(),

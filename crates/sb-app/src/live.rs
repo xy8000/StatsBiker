@@ -13,10 +13,11 @@
 //! hides the others (LIVE-06, LIVE-10).
 
 use sb_domain::{
-    Block, DeviceId, FtpScale, Plan, Sample, Watt, Zone, erg_tolerance, momentary_target,
-    zone_of_permille,
+    Block, DeviceId, FtpScale, Metric, Millis, Plan, Sample, Watt, Zone, erg_tolerance,
+    momentary_target, zone_of_permille,
 };
 
+use crate::devices::ResolvedSources;
 use crate::notices::NoticeView;
 use crate::signals::RideSignal;
 
@@ -228,6 +229,86 @@ pub fn metric_reading<T: Copy>(
         }
     }
     MetricReading::absent()
+}
+
+/// The sources whose displayed readings are stale right now (NTC-01, LIVE-06):
+/// one entry per device with its stale metrics in the fixed DEV-04 order
+/// (power, cadence, heart rate), computed from the very same
+/// [`metric_reading`] rule the LIVE-06 labels read — so the stale notice and
+/// the stale label can never disagree.
+///
+/// A metric whose resolved source is fresh, or which has no reading at all,
+/// adds nothing: a failover to another ready source keeps the display fresh
+/// and therefore raises no notice. Speed is not a displayed metric in v0.1
+/// (ADR-0009) and never opens a notice.
+pub fn stale_source_metrics(
+    samples: &[Sample],
+    now_ms: i64,
+    resolved: &ResolvedSources,
+) -> Vec<(DeviceId, Vec<Metric>)> {
+    let power = metric_reading(
+        samples,
+        now_ms,
+        STALE_AFTER_MS,
+        resolved.get(Metric::Power),
+        |sample| sample.power,
+    );
+    let cadence = metric_reading(
+        samples,
+        now_ms,
+        STALE_AFTER_MS,
+        resolved.get(Metric::Cadence),
+        |sample| sample.cadence_rpm,
+    );
+    let heart_rate = metric_reading(
+        samples,
+        now_ms,
+        STALE_AFTER_MS,
+        resolved.get(Metric::HeartRate),
+        |sample| sample.heart_rate_bpm,
+    );
+    let readings = [
+        (Metric::Power, power.source, power.stale),
+        (Metric::Cadence, cadence.source, cadence.stale),
+        (Metric::HeartRate, heart_rate.source, heart_rate.stale),
+    ];
+    let mut stale: Vec<(DeviceId, Vec<Metric>)> = Vec::new();
+    for (metric, source, is_stale) in readings {
+        if !is_stale {
+            continue;
+        }
+        let Some(device) = source else {
+            continue;
+        };
+        match stale.iter_mut().find(|(known, _)| known == &device) {
+            Some((_, metrics)) => metrics.push(metric),
+            None => stale.push((device, vec![metric])),
+        }
+    }
+    stale
+}
+
+/// Whether `device` delivered a sample inside the stale window at `now_ms`:
+/// its own newest sample is younger than twice the expected period. This is
+/// the condition that takes a standing source notice back and ends that
+/// device's reconnect ladder (NTC-01, DEV-07) — the same threshold
+/// [`metric_reading`] applies.
+pub fn source_is_fresh(samples: &[Sample], now_ms: i64, device: &DeviceId) -> bool {
+    samples.iter().rev().any(|sample| {
+        &sample.source.device == device
+            && now_ms.saturating_sub(sample.at.as_millis()) < STALE_AFTER_MS
+    })
+}
+
+/// The ride time of `device`'s newest sample, `None` when it never delivered
+/// one. With [`source_is_fresh`] this says whether the device is delivering
+/// again after a loss edge (NTC-01, DEV-07).
+pub fn latest_sample_at(samples: &[Sample], device: &DeviceId) -> Option<Millis> {
+    samples
+        .iter()
+        .rev()
+        .find(|sample| &sample.source.device == device)
+        .map(|sample| sample.at)
 }
 
 /// The mean of the samples of one metric recorded from `since_ms` (the start
