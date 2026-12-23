@@ -2006,15 +2006,18 @@ impl ShellInner {
             let mut ports =
                 SessionPorts::new(runtime.trainer.as_mut(), &mut runtime.log, clock.as_ref());
             let mut target = None;
-            let mut reconnect = None;
+            let mut reconnect: Vec<sb_app::ReconnectJob> = Vec::new();
             if let Ok(work) = host.tick_detached(&mut ports) {
                 target = work.target;
                 reconnect = work.reconnect;
             }
-            let (pumped, job) = host.pump_detached(&mut ports, SAMPLES_PER_TICK);
+            let (pumped, jobs) = host.pump_detached(&mut ports, SAMPLES_PER_TICK);
             let _ = pumped;
-            if reconnect.is_none() {
-                reconnect = job;
+            // A device due in both halves of the tick is one attempt, not two.
+            for job in jobs {
+                if !reconnect.iter().any(|due| due.device_id == job.device_id) {
+                    reconnect.push(job);
+                }
             }
             (
                 session_state(&host.snapshot_for(clock.as_ref())),
@@ -2025,7 +2028,7 @@ impl ShellInner {
         if let Some(ticket) = target {
             self.io.submit_target(ticket);
         }
-        if let Some(job) = reconnect {
+        for job in reconnect {
             self.io.submit_reconnect(job);
         }
         self.publish(snapshot)
@@ -3347,7 +3350,7 @@ impl Shell {
                 )
             };
             let (pumped, snapshot, reconnect) = (count, snapshot, reconnect);
-            if let Some(job) = reconnect {
+            for job in reconnect {
                 inner.io.submit_reconnect(job);
             }
             inner.publish(snapshot);

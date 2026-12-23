@@ -668,3 +668,64 @@ fn dropping_the_trainer_with_a_busy_worker_returns_within_the_grace() {
     cancel.cancel();
     let _ = scan.join().expect("the scan thread ends");
 }
+
+/// #325 — a sensor's link dropping is not the trainer's: the port keeps its
+/// state and the poll raises no control-loss error; the strap leaves
+/// `linked_devices()` so the app's own stale rule and the sensor's reconnect
+/// ladder take it from there (NTC-01, DEV-07). The trainer's own drop still
+/// moves the port to `Lost` and is a `Disconnected` poll error.
+#[test]
+fn a_sensor_link_loss_leaves_the_port_ready_and_only_the_trainer_loss_is_lost() {
+    let fake = FakeRadio::with_sensors();
+    let radio = fake.handle();
+    let mut port = BleTrainer::with_radio(Box::new(fake));
+    let trainer = DeviceId::new("ble-fake-kickr");
+    let strap = DeviceId::new("ble-fake-hr");
+    port.connect(&trainer).expect("connect the trainer");
+    port.connect(&strap).expect("connect the strap");
+    assert_eq!(port.state(), DeviceState::Ready);
+    assert!(port.linked_devices().contains(&strap));
+
+    // The strap's link goes away: no control error, the port stays ready and
+    // the strap is no longer linked.
+    radio.lose_link(strap.as_str());
+    let polled = port.poll_sample(Duration::ZERO);
+    assert!(
+        polled.is_ok(),
+        "a sensor drop is not a control-loss error, got {polled:?}"
+    );
+    assert_eq!(
+        port.state(),
+        DeviceState::Ready,
+        "the trainer link is healthy"
+    );
+    assert_eq!(port.linked_devices(), vec![trainer.clone()]);
+
+    // A following sensor reconnect succeeds without disturbing the trainer.
+    port.connect(&strap).expect("reconnect the strap");
+    assert_eq!(port.state(), DeviceState::Ready);
+    assert!(port.linked_devices().contains(&strap));
+
+    // A failed sensor connect leaves the port state alone too.
+    radio.sleep(strap.as_str());
+    assert!(
+        port.connect(&strap).is_err(),
+        "a sleeping strap does not answer"
+    );
+    assert_eq!(
+        port.state(),
+        DeviceState::Ready,
+        "a failed strap connect is not a lost trainer"
+    );
+
+    // The trainer's own link loss is still the control loss it was (DEV-07).
+    radio.lose_link(trainer.as_str());
+    let error = port
+        .poll_sample(Duration::ZERO)
+        .expect_err("the trainer link is gone");
+    assert!(
+        matches!(error, PortError::Disconnected(_)),
+        "a lost trainer link is Disconnected, got {error:?}"
+    );
+    assert_eq!(port.state(), DeviceState::Lost);
+}

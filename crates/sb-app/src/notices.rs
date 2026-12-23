@@ -7,8 +7,13 @@
 //! order only while the notice is actionable. A recoverable notice says what
 //! is true and that the system is still retrying; it names no action, because
 //! it offers none.
+//!
+//! A standing-only source notice (a sensor that stopped sending, NTC-01) has
+//! its own pair of sentences: the title names the metric the source stopped
+//! delivering and the body names the device it came from — the age stays in
+//! the LIVE-06 stale label, never in the frozen notice text.
 
-use sb_domain::{Fault, Notice, NoticeAction, NoticeActionability};
+use sb_domain::{Fault, Metric, Notice, NoticeAction, NoticeActionability, NoticeCause};
 
 /// One notice as the live read model carries it to the UI contract: the
 /// domain record (lifecycle, actionability, timestamps) and the copy.
@@ -22,7 +27,7 @@ pub struct NoticeView {
 impl NoticeView {
     pub fn from_notice(notice: &Notice) -> Self {
         Self {
-            title: notice_title(notice.cause).to_owned(),
+            title: notice_title(&notice.cause).to_owned(),
             body: notice_body(notice),
             notice: notice.clone(),
         }
@@ -31,16 +36,33 @@ impl NoticeView {
 
 /// The cause title of a notice (§9.5: the notice is two lines at default text
 /// size — a title and one sentence).
-pub fn notice_title(cause: Fault) -> &'static str {
+pub fn notice_title(cause: &NoticeCause) -> &'static str {
     match cause {
-        Fault::Deviation | Fault::NoResponse => "Trainer is not following the target",
-        Fault::WriteTimeout => "Trainer did not answer the target",
-        Fault::OperationFailed => "Trainer refused the target write",
-        Fault::LinkLost => "Trainer connection lost",
-        Fault::Unsupported => "Target not supported by the trainer",
-        Fault::InvalidParameter => "Target rejected by the trainer",
-        Fault::NotPermitted => "Trainer control not permitted",
-        Fault::DeviceFault => "Trainer reported a fault",
+        NoticeCause::Fault(cause) => match cause {
+            Fault::Deviation | Fault::NoResponse => "Trainer is not following the target",
+            Fault::WriteTimeout => "Trainer did not answer the target",
+            Fault::OperationFailed => "Trainer refused the target write",
+            Fault::LinkLost => "Trainer connection lost",
+            Fault::Unsupported => "Target not supported by the trainer",
+            Fault::InvalidParameter => "Target rejected by the trainer",
+            Fault::NotPermitted => "Trainer control not permitted",
+            Fault::DeviceFault => "Trainer reported a fault",
+        },
+        NoticeCause::SourceStale(source) => match sole_metric(&source.metrics) {
+            Some(Metric::HeartRate) => "Heart rate sensor not sending",
+            Some(Metric::Power) => "Power sensor not sending",
+            Some(Metric::Cadence) => "Cadence sensor not sending",
+            _ => "Sensor not sending",
+        },
+    }
+}
+
+/// The one metric a source notice is about, or `None` when the device stopped
+/// supplying more than one displayed metric (`Sensor not sending`).
+fn sole_metric(metrics: &[Metric]) -> Option<Metric> {
+    match metrics {
+        [metric] => Some(*metric),
+        _ => None,
     }
 }
 
@@ -63,27 +85,46 @@ fn cause_sentence(cause: Fault) -> &'static str {
 
 /// The body sentence of §9.5's text rules: cause, target and measured power,
 /// attempt count, and — only while actionable — the two actions in their fixed
-/// Pause then Sim order.
+/// Pause then Sim order. A source notice names what is missing and from which
+/// device, followed by the same recoverable closing sentence.
 pub fn notice_body(notice: &Notice) -> String {
-    let measured = match notice.measured_w {
-        Some(w) => format!("{} W", w.value()),
-        None => "no reading".to_owned(),
-    };
-    let tail = match notice.actionability {
-        NoticeActionability::Recoverable => "The system is still retrying.".to_owned(),
-        NoticeActionability::Actionable => {
-            let slots = notice
-                .action_slots()
-                .unwrap_or([NoticeAction::Pause, NoticeAction::Sim]);
-            format!("Choose {} or {}.", slots[0].label(), slots[1].label())
+    match &notice.cause {
+        NoticeCause::SourceStale(source) => {
+            let missing = match sole_metric(&source.metrics) {
+                Some(Metric::HeartRate) => "No heart-rate data from",
+                Some(Metric::Power) => "No power data from",
+                Some(Metric::Cadence) => "No cadence data from",
+                _ => "No sensor data from",
+            };
+            let name = if source.name.trim().is_empty() {
+                source.device.as_str()
+            } else {
+                source.name.as_str()
+            };
+            format!("{missing} {name}. The system is still retrying.")
         }
-    };
-    format!(
-        "{} Target {} W · measured {measured} · attempt {}. {tail}",
-        cause_sentence(notice.cause),
-        notice.target_w.value(),
-        notice.attempts
-    )
+        NoticeCause::Fault(fault) => {
+            let measured = match notice.measured_w {
+                Some(w) => format!("{} W", w.value()),
+                None => "no reading".to_owned(),
+            };
+            let tail = match notice.actionability {
+                NoticeActionability::Recoverable => "The system is still retrying.".to_owned(),
+                NoticeActionability::Actionable => {
+                    let slots = notice
+                        .action_slots()
+                        .unwrap_or([NoticeAction::Pause, NoticeAction::Sim]);
+                    format!("Choose {} or {}.", slots[0].label(), slots[1].label())
+                }
+            };
+            format!(
+                "{} Target {} W · measured {measured} · attempt {}. {tail}",
+                cause_sentence(*fault),
+                notice.target_w.value(),
+                notice.attempts
+            )
+        }
+    }
 }
 
 trait ActionLabel {
@@ -102,19 +143,45 @@ impl ActionLabel for NoticeAction {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sb_domain::{Millis, NoticePhase, NoticeSeverity, NoticeSpec, NoticeState, Watt};
+    use sb_domain::{
+        DeviceId, Millis, NoticePhase, NoticeSeverity, NoticeSource, NoticeSpec, NoticeState, Watt,
+    };
 
     fn notice(recoverable: bool) -> Notice {
         let spec = NoticeSpec {
             at: Millis::from_millis(1_000),
-            cause: Fault::NoResponse,
+            cause: NoticeCause::Fault(Fault::NoResponse),
             severity: NoticeSeverity::Warning,
             phase: NoticePhase::Work,
             audio_enabled: true,
             recoverable,
+            announce: true,
             target_w: Watt::new(200).unwrap(),
             measured_w: Some(Watt::new(150).unwrap()),
             attempts: 2,
+            block_index: 1,
+        };
+        let mut book = sb_domain::NoticeBook::new();
+        let id = book.raise(spec);
+        book.get(&id).unwrap().clone()
+    }
+
+    fn source_notice(metrics: Vec<Metric>) -> Notice {
+        let spec = NoticeSpec {
+            at: Millis::from_millis(1_000),
+            cause: NoticeCause::SourceStale(NoticeSource::new(
+                DeviceId::new("hrm-dual"),
+                "Garmin HRM-Dual",
+                metrics,
+            )),
+            severity: NoticeSeverity::Warning,
+            phase: NoticePhase::Work,
+            audio_enabled: true,
+            recoverable: true,
+            announce: false,
+            target_w: Watt::saturating(0),
+            measured_w: None,
+            attempts: 1,
             block_index: 1,
         };
         let mut book = sb_domain::NoticeBook::new();
@@ -152,11 +219,12 @@ mod tests {
     fn a_missing_reading_is_named_not_printed_as_zero() {
         let spec = NoticeSpec {
             at: Millis::ZERO,
-            cause: Fault::LinkLost,
+            cause: NoticeCause::Fault(Fault::LinkLost),
             severity: NoticeSeverity::Warning,
             phase: NoticePhase::Work,
             audio_enabled: true,
             recoverable: false,
+            announce: true,
             target_w: Watt::new(200).unwrap(),
             measured_w: None,
             attempts: 1,
@@ -166,5 +234,40 @@ mod tests {
         let id = book.raise(spec);
         let view = NoticeView::from_notice(book.get(&id).unwrap());
         assert!(view.body.contains("measured no reading"));
+    }
+
+    #[test]
+    fn a_source_notice_names_the_metric_and_the_device() {
+        let heart_rate = NoticeView::from_notice(&source_notice(vec![Metric::HeartRate]));
+        assert_eq!(heart_rate.title, "Heart rate sensor not sending");
+        assert_eq!(
+            heart_rate.body,
+            "No heart-rate data from Garmin HRM-Dual. The system is still retrying."
+        );
+        assert!(!heart_rate.body.contains("Pause"));
+        assert!(!heart_rate.body.contains("Sim"));
+
+        let power = NoticeView::from_notice(&source_notice(vec![Metric::Power]));
+        assert_eq!(power.title, "Power sensor not sending");
+        assert_eq!(
+            power.body,
+            "No power data from Garmin HRM-Dual. The system is still retrying."
+        );
+
+        let cadence = NoticeView::from_notice(&source_notice(vec![Metric::Cadence]));
+        assert_eq!(cadence.title, "Cadence sensor not sending");
+        assert_eq!(
+            cadence.body,
+            "No cadence data from Garmin HRM-Dual. The system is still retrying."
+        );
+
+        // A device that stopped delivering two displayed metrics gets the
+        // generic pair, not two notices.
+        let both = NoticeView::from_notice(&source_notice(vec![Metric::Power, Metric::HeartRate]));
+        assert_eq!(both.title, "Sensor not sending");
+        assert_eq!(
+            both.body,
+            "No sensor data from Garmin HRM-Dual. The system is still retrying."
+        );
     }
 }

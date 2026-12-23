@@ -98,9 +98,12 @@ DEV-05/DEV-07 device states and the reconnect ladder (BE-18) already exist.
   expected period and records no gap; the source is stale from 2 s on
   (LIVE-06). From a sample 2 s + 1 ms apart on, the gap is recorded and names
   the ticks that did not arrive.
-- Only the control link's loss is reported as `link_lost` (DEV-07); a silent
-  sensor that never reported a lost link reads `no_sample`, which is the
-  honest cause.
+- Every device's link loss is reported as `link_lost` when a ladder drives it
+  (DEV-07, amended for #325): the control link's loss and a sensor link that
+  dropped (the sensor's own background reconnect runs). A silent sensor whose
+  link is still up — it notifies nothing while `linked_devices()` keeps it —
+  reads `no_sample`, which is the honest cause; its ladder re-subscribes it
+  without calling that a link loss.
 - `schema_version` 1 stays; a future reader must treat an absent `ride_gaps`
   row as "no gap recorded".
 - The OS-suspension seam is the use-case and shell API

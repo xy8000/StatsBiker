@@ -1,0 +1,249 @@
+{
+  "state": "running",
+  "workoutId": "starter-sweet-spot-3x10",
+  "name": "Sweet Spot 3 \u00d7 10",
+  "description": "Three ten-minute blocks at 90 % FTP.",
+  "plan": {
+    "workoutId": "starter-sweet-spot-3x10",
+    "name": "Sweet Spot 3 \u00d7 10",
+    "repeatCount": 3,
+    "blocks": [
+      {
+        "index": 0,
+        "label": "Warm-up",
+        "kind": "warmup",
+        "durationS": 600,
+        "target": {
+          "kind": "power",
+          "value": {
+            "kind": "percentFtp",
+            "percent": 66
+          }
+        },
+        "cadenceRpm": null
+      },
+      {
+        "index": 1,
+        "label": "10 min at 90 %",
+        "kind": "work",
+        "durationS": 600,
+        "target": {
+          "kind": "power",
+          "value": {
+            "kind": "percentFtp",
+            "percent": 90
+          }
+        },
+        "cadenceRpm": null
+      },
+      {
+        "index": 2,
+        "label": "2 min at 60 %",
+        "kind": "recovery",
+        "durationS": 120,
+        "target": {
+          "kind": "power",
+          "value": {
+            "kind": "percentFtp",
+            "percent": 60
+          }
+        },
+        "cadenceRpm": null
+      },
+      {
+        "index": 3,
+        "label": "10 min at 90 %",
+        "kind": "work",
+        "durationS": 600,
+        "target": {
+          "kind": "power",
+          "value": {
+            "kind": "percentFtp",
+            "percent": 90
+          }
+        },
+        "cadenceRpm": null
+      },
+      {
+        "index": 4,
+        "label": "2 min at 60 %",
+        "kind": "recovery",
+        "durationS": 120,
+        "target": {
+          "kind": "power",
+          "value": {
+            "kind": "percentFtp",
+            "percent": 60
+          }
+        },
+        "cadenceRpm": null
+      },
+      {
+        "index": 5,
+        "label": "10 min at 90 %",
+        "kind": "work",
+        "durationS": 600,
+        "target": {
+          "kind": "power",
+          "value": {
+            "kind": "percentFtp",
+            "percent": 90
+          }
+        },
+        "cadenceRpm": null
+      },
+      {
+        "index": 6,
+        "label": "Cool-down",
+        "kind": "cooldown",
+        "durationS": 360,
+        "target": {
+          "kind": "power",
+          "value": {
+            "kind": "percentFtp",
+            "percent": 50
+          }
+        },
+        "cadenceRpm": null
+      }
+    ],
+    "totalDurationS": 3000,
+    "totalWorkKj": 518,
+    "checksum": "fnv1a64:0123456789abcdef"
+  },
+  "repeat": {
+    "count": 3,
+    "min": 1,
+    "max": 99
+  },
+  "rideId": "ride-01",
+  "elapsedMs": 2250000,
+  "paused": false,
+  "inLeadIn": false,
+  "blockIndex": 5,
+  "blockCount": 7,
+  "targetW": 203,
+  "writtenTargetW": 203,
+  "setpoint": "applied",
+  "enforcing": true,
+  "samples": 2250,
+  "ftpW": 225,
+  "startScalePercent": 100,
+  "scalePercent": 100,
+  "effectiveFtpW": 225,
+  "canScaleUp": true,
+  "canScaleDown": true,
+  "freeTargetMinW": 25,
+  "freeTargetMaxW": 1500,
+  "freeTargetStepW": 5,
+  "live": {
+    "powerW": 218,
+    "powerSource": "Wahoo Kickr V5:power",
+    "powerAgeMs": 120,
+    "powerStale": false,
+    "cadenceRpm": 87,
+    "cadenceSource": "Wahoo cadence:cadence",
+    "cadenceAgeMs": 140,
+    "cadenceStale": false,
+    "heartRateBpm": 142,
+    "heartRateSource": "Garmin HRM-Dual:hr",
+    "heartRateAgeMs": 18000,
+    "heartRateStale": true,
+    "intervalAvg": {
+      "powerW": 214,
+      "heartRateBpm": 138,
+      "cadenceRpm": 88
+    },
+    "blockRemainingMs": 390000,
+    "workoutRemainingMs": 750000,
+    "targetZone": "z3",
+    "overview": [
+      {
+        "label": "WU",
+        "kind": "warmup",
+        "durationS": 600,
+        "zone": "z2",
+        "heightPermille": 660,
+        "fromPermille": 660,
+        "toPermille": 660
+      },
+      {
+        "label": "SS",
+        "kind": "work",
+        "durationS": 600,
+        "zone": "z3",
+        "heightPermille": 900,
+        "fromPermille": 900,
+        "toPermille": 900
+      },
+      {
+        "label": "EC",
+        "kind": "recovery",
+        "durationS": 120,
+        "zone": "z2",
+        "heightPermille": 600,
+        "fromPermille": 600,
+        "toPermille": 600
+      },
+      {
+        "label": "SS",
+        "kind": "work",
+        "durationS": 600,
+        "zone": "z3",
+        "heightPermille": 900,
+        "fromPermille": 900,
+        "toPermille": 900
+      },
+      {
+        "label": "EC",
+        "kind": "recovery",
+        "durationS": 120,
+        "zone": "z2",
+        "heightPermille": 600,
+        "fromPermille": 600,
+        "toPermille": 600
+      },
+      {
+        "label": "SS",
+        "kind": "work",
+        "durationS": 600,
+        "zone": "z3",
+        "heightPermille": 900,
+        "fromPermille": 900,
+        "toPermille": 900
+      },
+      {
+        "label": "CD",
+        "kind": "cooldown",
+        "durationS": 360,
+        "zone": "z1",
+        "heightPermille": 500,
+        "fromPermille": 500,
+        "toPermille": 500
+      }
+    ],
+    "progressPermille": 750,
+    "freeRide": false,
+    "resistanceLevel": null,
+    "leadInRemainingMs": 0,
+    "ergRegulatesOn": "Wahoo Kickr V5:power",
+    "notices": [
+      {
+        "id": "source-ble:11:22:33:44:55:66-1",
+        "severity": "warning",
+        "tone": false,
+        "phase": "work",
+        "title": "Heart rate sensor not sending",
+        "body": "No heart-rate data from Garmin HRM-Dual. The system is still retrying.",
+        "actionability": "recoverable",
+        "actions": null,
+        "raisedAtMs": 2250000,
+        "clearsAtMs": 2250000,
+        "standing": true,
+        "state": "raised"
+      }
+    ],
+    "signals": []
+  },
+  "devices": []
+}

@@ -32,8 +32,8 @@ use sb_app::{
     WorkoutLibrary,
 };
 use sb_domain::{
-    ControlMode, DomainError, Fault, InterventionKind, ResistancePercent, Segment, SegmentKind,
-    SetpointState, StartModeSource, Target, TargetSpec, TemplatePart, Watt, WorkoutId,
+    ControlMode, DomainError, Fault, InterventionKind, NoticeCause, ResistancePercent, Segment,
+    SegmentKind, SetpointState, StartModeSource, Target, TargetSpec, TemplatePart, Watt, WorkoutId,
     WorkoutTemplate, summarize_ride,
 };
 use sb_ports::{Capabilities, MissingCharacteristic, PortError, RideLogPort};
@@ -723,7 +723,10 @@ fn a_free_ride_target_refusal_uses_the_erg_retry_ladder_and_warns_when_permanent
     assert_eq!(warned.setpoint, SetpointState::Warned);
     assert!(!warned.enforcing);
     assert_eq!(host.notices().len(), 1);
-    assert_eq!(host.notices()[0].cause, Fault::InvalidParameter);
+    assert_eq!(
+        host.notices()[0].cause,
+        NoticeCause::Fault(Fault::InvalidParameter)
+    );
     for _ in 0..5 {
         clock.advance_ms(1_000);
         with_ports(&mut trainer, &mut log, &clock, |ports| host.tick(ports)).unwrap();

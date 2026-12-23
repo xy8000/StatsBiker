@@ -18,6 +18,13 @@
 //!   slots and is removed only when the condition clears (the notice resolves)
 //!   or the ride ends ([`NoticeBook::end_ride`]).
 //!
+//! A **standing-only** condition (a sensor source that stopped sending,
+//! NTC-01, §9.5) raises its record without any announcement: no cooldown at
+//! raise (`expires_at == raised_at`), no tone, no action slots, never escalated
+//! and never expired by [`NoticeBook::expire`]. It is a standing state from the
+//! first millisecond and is removed only when the source sends again. A tap
+//! reopens it as an ordinary 8 s announcement ([`NoticeBook::reopen`]).
+//!
 //! Reopening a standing notice is a new *occurrence* of the same record: the
 //! `raised_at`/`expires_at` pair moves and the new announcement gets its own
 //! 8 s. The record stays open until the fault resolves (automatic
@@ -26,6 +33,7 @@
 //!
 //! The module is clock-free: callers pass ride-relative [`Millis`].
 
+use crate::device::{DeviceId, Metric};
 use crate::plan::{Plan, SegmentKind};
 use crate::ride::Millis;
 use crate::setpoint::Fault;
@@ -157,10 +165,16 @@ impl NoticeAcknowledgedBy {
 
 /// §9.5 `announcement`: visible, or ended by the cooldown (`cleared
 /// automatically`). The record itself stays open either way.
+///
+/// `StandingOnly` is the third form a record can start in: a condition that
+/// raises no announcement at all (a sensor source that stopped sending,
+/// NTC-01) — no dialog, no tone, no 8 s deadline. It becomes `Visible` only
+/// when the athlete taps the standing row and reopens it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum NoticeAnnouncement {
     Visible,
     ClearedAutomatically,
+    StandingOnly,
 }
 
 impl NoticeAnnouncement {
@@ -170,7 +184,53 @@ impl NoticeAnnouncement {
         match self {
             NoticeAnnouncement::Visible => "visible",
             NoticeAnnouncement::ClearedAutomatically => "cleared automatically",
+            NoticeAnnouncement::StandingOnly => "standing only",
         }
+    }
+}
+
+/// The source a standing-only notice is about: one non-control device that
+/// stopped sending the displayed metrics it supplies (NTC-01, LIVE-06). One
+/// record per device, never one per metric.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NoticeSource {
+    pub device: DeviceId,
+    /// The device's display name at raise time (its id when it has none).
+    pub name: String,
+    /// The displayed metrics this device's readings are stale for, in the
+    /// fixed DEV-04 order (power, cadence, heart rate).
+    pub metrics: Vec<Metric>,
+}
+
+impl NoticeSource {
+    pub fn new(device: DeviceId, name: impl Into<String>, metrics: Vec<Metric>) -> Self {
+        Self {
+            device,
+            name: name.into(),
+            metrics,
+        }
+    }
+}
+
+/// What a notice is about: an ERG fault code (§9.3) or a source that stopped
+/// sending (§9.5 sensor stale).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NoticeCause {
+    Fault(Fault),
+    SourceStale(NoticeSource),
+}
+
+impl NoticeCause {
+    /// The ERG fault code, when this is a fault notice.
+    pub fn fault(&self) -> Option<Fault> {
+        match self {
+            NoticeCause::Fault(fault) => Some(*fault),
+            NoticeCause::SourceStale(_) => None,
+        }
+    }
+
+    pub fn is_fault(&self) -> bool {
+        matches!(self, NoticeCause::Fault(_))
     }
 }
 
@@ -221,8 +281,8 @@ pub struct NoticeLogEntry {
 pub struct Notice {
     pub id: String,
     pub severity: NoticeSeverity,
-    /// Fault code from §9.3.
-    pub cause: Fault,
+    /// Fault code from §9.3, or the source that stopped sending.
+    pub cause: NoticeCause,
     pub phase: NoticePhase,
     /// True iff `phase = warmup` and audio was enabled when the notice was
     /// raised (NTC-03); frozen with the phase for the life of the notice.
@@ -279,16 +339,20 @@ impl Notice {
     }
 }
 
-/// What raises a notice: the fault decided by the ERG path and the frozen
-/// context at raise time (§9.5).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What raises a notice: the ERG fault decided by the ERG path (or the source
+/// that stopped sending) and the frozen context at raise time (§9.5).
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NoticeSpec {
     pub at: Millis,
-    pub cause: Fault,
+    pub cause: NoticeCause,
     pub severity: NoticeSeverity,
     pub phase: NoticePhase,
     pub audio_enabled: bool,
     pub recoverable: bool,
+    /// `true` raises an announcing notice (8 s cooldown, tone in warm-up);
+    /// `false` raises a standing-only record that never announces on its own
+    /// (`expires_at == at`, no tone, no `cleared automatically`).
+    pub announce: bool,
     pub target_w: Watt,
     pub measured_w: Option<Watt>,
     pub attempts: u32,
@@ -326,18 +390,57 @@ impl NoticeBook {
         self.notices.iter().find(|notice| notice.id == notice_id)
     }
 
-    /// The open notice record, if any (one condition at a time in v0.1).
+    /// The open notice record, if any (the first open one, in raise order).
     pub fn open_notice(&self) -> Option<&Notice> {
         self.notices.iter().find(|notice| notice.is_open())
     }
 
-    /// Raise a notice: the announcement's deadline is `at + 8 s`, fixed here.
+    /// Every open notice record, in raise order. Two conditions can stand at
+    /// once: an ERG fault notice and a source that stopped sending.
+    pub fn open_notices(&self) -> Vec<&Notice> {
+        self.notices
+            .iter()
+            .filter(|notice| notice.is_open())
+            .collect()
+    }
+
+    /// The open notice record with this id, if one is open.
+    pub fn open_notice_by_id(&self, notice_id: &str) -> Option<&Notice> {
+        self.notices
+            .iter()
+            .find(|notice| notice.is_open() && notice.id == notice_id)
+    }
+
+    /// The first open ERG fault notice, if any. The fault raise gate asks this
+    /// — a standing sensor notice beside it never blocks a fault notice.
+    pub fn open_fault_notice(&self) -> Option<&Notice> {
+        self.notices
+            .iter()
+            .find(|notice| notice.is_open() && notice.cause.is_fault())
+    }
+
+    /// The open standing-only notice of `device`, if any.
+    pub fn open_source_notice(&self, device: &DeviceId) -> Option<&Notice> {
+        self.notices.iter().find(|notice| {
+            notice.is_open()
+                && matches!(&notice.cause, NoticeCause::SourceStale(source) if &source.device == device)
+        })
+    }
+
+    /// Raise a notice: an announcing notice's deadline is `at + 8 s`, fixed
+    /// here; a standing-only one (`announce = false`) starts with
+    /// `expires_at == raised_at`, no tone and no visible announcement.
     /// `recoverable` decides the actionability and the fixed slots; `phase`
     /// and `tone` are frozen for the record's life. Returns the notice id.
     pub fn raise(&mut self, spec: NoticeSpec) -> String {
         self.next_seq += 1;
-        let id = format!("erg-{}-{}", spec.cause.as_str(), self.next_seq);
-        let tone = spec.phase == NoticePhase::Warmup && spec.audio_enabled;
+        let id = match &spec.cause {
+            NoticeCause::Fault(fault) => format!("erg-{}-{}", fault.as_str(), self.next_seq),
+            NoticeCause::SourceStale(source) => {
+                format!("source-{}-{}", source.device.as_str(), self.next_seq)
+            }
+        };
+        let tone = spec.announce && spec.phase == NoticePhase::Warmup && spec.audio_enabled;
         let (actionability, primary_action, secondary_action) = if spec.recoverable {
             (NoticeActionability::Recoverable, None, None)
         } else {
@@ -346,6 +449,14 @@ impl NoticeBook {
                 Some(NOTICE_PRIMARY_ACTION),
                 Some(NOTICE_SECONDARY_ACTION),
             )
+        };
+        let (expires_at, announcement) = if spec.announce {
+            (
+                spec.at.saturating_add(NOTICE_COOLDOWN_MS),
+                NoticeAnnouncement::Visible,
+            )
+        } else {
+            (spec.at, NoticeAnnouncement::StandingOnly)
         };
         self.notices.push(Notice {
             id: id.clone(),
@@ -365,8 +476,8 @@ impl NoticeBook {
             acknowledged_at: None,
             acknowledged_by: None,
             state: NoticeState::Raised,
-            expires_at: spec.at.saturating_add(NOTICE_COOLDOWN_MS),
-            announcement: NoticeAnnouncement::Visible,
+            expires_at,
+            announcement,
             occurrences: 1,
         });
         self.log.push(NoticeLogEntry {
@@ -407,11 +518,13 @@ impl NoticeBook {
     /// notice whose fault stops being recoverable escalates in place — same
     /// id, phase, tone and deadline — and reveals the two fixed slots without
     /// reordering or re-raising. When C2 holds again the slots are withdrawn
-    /// again; `escalated` stays the record's history.
+    /// again; `escalated` stays the record's history. Only ERG fault notices
+    /// escalate: a source that stopped sending stays `recoverable` with no
+    /// action slots (Pause and Sim are ERG actions, §9.7).
     pub fn evaluate_actionability(&mut self, at: Millis, recoverable: bool) {
         let mut entries = Vec::new();
         for notice in &mut self.notices {
-            if !notice.is_open() {
+            if !notice.is_open() || !notice.cause.is_fault() {
                 continue;
             }
             if recoverable {
@@ -503,7 +616,30 @@ impl NoticeBook {
         let ids: Vec<String> = self
             .notices
             .iter()
-            .filter(|notice| notice.is_open() && notice.cause == fault)
+            .filter(|notice| notice.is_open() && notice.cause == NoticeCause::Fault(fault))
+            .map(|notice| notice.id.clone())
+            .collect();
+        let mut closed = 0;
+        for id in ids {
+            if self.resolve_by_system(at, &id) {
+                closed += 1;
+            }
+        }
+        closed
+    }
+
+    /// Resolve the standing source notice of `device` (its first fresh sample
+    /// arrived, NTC-01): `acknowledged system` + `resolved`, the standing state
+    /// and the record are gone. A second loss later raises a new record with a
+    /// new id; this one stays resolved. Returns how many notices closed.
+    pub fn resolve_source_stale(&mut self, at: Millis, device: &DeviceId) -> usize {
+        let ids: Vec<String> = self
+            .notices
+            .iter()
+            .filter(|notice| {
+                notice.is_open()
+                    && matches!(&notice.cause, NoticeCause::SourceStale(source) if &source.device == device)
+            })
             .map(|notice| notice.id.clone())
             .collect();
         let mut closed = 0;
@@ -517,7 +653,8 @@ impl NoticeBook {
 
     /// Reopen a standing notice as a new occurrence with its own 8 s (NTC-01):
     /// the same record gets `raised_at = at`, `expires_at = at + 8 s` and a
-    /// visible announcement. While an announcement is still visible the
+    /// visible announcement; a standing-only record (never announced at raise)
+    /// is reopened this way too. While an announcement is still visible the
     /// deadline is fixed and a tap never restarts or extends it, so this
     /// returns `false` and changes nothing. A resolved or unknown notice is
     /// not reopenable.
@@ -548,10 +685,11 @@ impl NoticeBook {
     }
 
     /// Refresh the attempt count the notice text prints as the setpoint ladder
-    /// runs (§9.5 `attempts`).
+    /// runs (§9.5 `attempts`). Only fault notices carry a target and an
+    /// attempt count; a standing source notice is left alone.
     pub fn refresh_attempts(&mut self, target: Watt, attempts: u32) {
         for notice in &mut self.notices {
-            if notice.is_open() && notice.target_w == target {
+            if notice.is_open() && notice.cause.is_fault() && notice.target_w == target {
                 notice.attempts = attempts.max(1);
             }
         }
@@ -607,13 +745,34 @@ mod tests {
     fn spec(at_ms: i64) -> NoticeSpec {
         NoticeSpec {
             at: t(at_ms),
-            cause: Fault::Deviation,
+            cause: NoticeCause::Fault(Fault::Deviation),
             severity: NoticeSeverity::Warning,
             phase: NoticePhase::Work,
             audio_enabled: true,
             recoverable: true,
+            announce: true,
             target_w: watts(200),
             measured_w: Some(watts(185)),
+            attempts: 1,
+            block_index: 1,
+        }
+    }
+
+    fn source_spec(at_ms: i64, device: &str, metrics: Vec<Metric>) -> NoticeSpec {
+        NoticeSpec {
+            at: t(at_ms),
+            cause: NoticeCause::SourceStale(NoticeSource::new(
+                DeviceId::new(device),
+                "Garmin HRM-Dual",
+                metrics,
+            )),
+            severity: NoticeSeverity::Warning,
+            phase: NoticePhase::Work,
+            audio_enabled: true,
+            recoverable: true,
+            announce: false,
+            target_w: watts(0),
+            measured_w: None,
             attempts: 1,
             block_index: 1,
         }
@@ -692,7 +851,7 @@ mod tests {
 
         let mut warm = spec(0);
         warm.phase = NoticePhase::Warmup;
-        let (book, id) = book_with(warm);
+        let (book, id) = book_with(warm.clone());
         assert!(book.get(&id).unwrap().tone, "warm-up with audio enabled");
 
         warm.audio_enabled = false;
@@ -751,7 +910,7 @@ mod tests {
     #[test]
     fn an_actionable_notice_is_raised_with_the_slots_and_skips_escalated() {
         let mut non_recoverable = spec(0);
-        non_recoverable.cause = Fault::InvalidParameter;
+        non_recoverable.cause = NoticeCause::Fault(Fault::InvalidParameter);
         non_recoverable.recoverable = false;
         let (book, id) = book_with(non_recoverable);
         let notice = book.get(&id).unwrap();
@@ -932,5 +1091,129 @@ mod tests {
         .unwrap();
         let plan = build_plan(&no_warmup, None).unwrap();
         assert_eq!(notice_phase(&plan, 0), NoticePhase::Work);
+    }
+
+    #[test]
+    fn a_standing_only_source_notice_never_announces_and_clears_on_the_first_fresh_sample() {
+        let mut book = NoticeBook::new();
+        let device = DeviceId::new("hrm-dual");
+        let id = book.raise(source_spec(4_000, "hrm-dual", vec![Metric::HeartRate]));
+        assert_eq!(id, "source-hrm-dual-1");
+        let notice = book.get(&id).unwrap();
+        assert_eq!(
+            notice.announcement,
+            NoticeAnnouncement::StandingOnly,
+            "no announcement on raise"
+        );
+        assert_eq!(
+            notice.expires_at, notice.raised_at,
+            "clearsAtMs == raisedAtMs"
+        );
+        assert!(!notice.tone, "a standing-only notice never sounds");
+        assert_eq!(notice.actionability, NoticeActionability::Recoverable);
+        assert_eq!(notice.action_slots(), None, "no Pause/Sim slots");
+        assert_eq!(notice.target_w.value(), 0);
+        assert!(notice.is_standing(), "standing from the first millisecond");
+        assert!(!notice.announcement_visible_at(t(4_001)));
+
+        // No 8 s deadline runs: expire never logs `cleared automatically`.
+        assert_eq!(book.expire(t(60_000)), 0);
+        assert!(
+            !book
+                .log()
+                .iter()
+                .any(|entry| entry.event == NoticeLogEvent::AnnouncementCleared)
+        );
+
+        // C2 re-evaluation and attempt refreshes never touch it.
+        book.evaluate_actionability(t(5_000), false);
+        book.refresh_attempts(watts(200), 4);
+        let notice = book.get(&id).unwrap();
+        assert_eq!(notice.actionability, NoticeActionability::Recoverable);
+        assert_eq!(notice.state, NoticeState::Raised);
+        assert_eq!(notice.attempts, 1);
+
+        // A tap reopens it as a real 8 s occurrence.
+        assert!(book.reopen(t(6_000), &id));
+        let reopened = book.get(&id).unwrap();
+        assert_eq!(reopened.raised_at, t(6_000));
+        assert_eq!(reopened.expires_at, t(14_000));
+        assert_eq!(reopened.announcement, NoticeAnnouncement::Visible);
+        assert_eq!(reopened.occurrences, 2);
+
+        // The first fresh sample resolves it: acknowledged system + resolved.
+        assert_eq!(book.resolve_source_stale(t(7_000), &device), 1);
+        let resolved = book.get(&id).unwrap();
+        assert_eq!(resolved.state, NoticeState::Resolved);
+        assert!(!resolved.is_standing());
+        assert_eq!(resolved.acknowledged_by, Some(NoticeAcknowledgedBy::System));
+        let events: Vec<NoticeLogEvent> = book
+            .log()
+            .iter()
+            .filter(|entry| entry.notice_id == id)
+            .map(|entry| entry.event)
+            .collect();
+        assert_eq!(
+            events,
+            vec![
+                NoticeLogEvent::Raised,
+                NoticeLogEvent::Reopened,
+                NoticeLogEvent::Acknowledged {
+                    by: NoticeAcknowledgedBy::System
+                },
+                NoticeLogEvent::Resolved,
+            ]
+        );
+        // A second loss raises a fresh record with its own id.
+        let second = book.raise(source_spec(9_000, "hrm-dual", vec![Metric::HeartRate]));
+        assert_eq!(second, "source-hrm-dual-2");
+        assert_ne!(second, id);
+        assert_eq!(book.resolve_source_stale(t(10_000), &device), 1);
+        assert_eq!(book.open_source_notice(&device), None);
+    }
+
+    #[test]
+    fn an_erg_fault_notice_and_a_source_notice_stand_beside_each_other() {
+        let mut book = NoticeBook::new();
+        let fault_id = book.raise(spec(1_000));
+        let source_id = book.raise(source_spec(2_000, "hrm-dual", vec![Metric::HeartRate]));
+
+        // Both are open at once and found by their own lookups.
+        assert_eq!(book.open_notices().len(), 2);
+        assert_eq!(book.open_fault_notice().unwrap().id, fault_id);
+        assert_eq!(
+            book.open_source_notice(&DeviceId::new("hrm-dual"))
+                .unwrap()
+                .id,
+            source_id
+        );
+        assert_eq!(book.open_notice_by_id(&source_id).unwrap().id, source_id);
+
+        // C2 escalation touches only the ERG fault notice.
+        book.evaluate_actionability(t(3_000), false);
+        assert_eq!(
+            book.get(&fault_id).unwrap().actionability,
+            NoticeActionability::Actionable
+        );
+        assert_eq!(
+            book.get(&source_id).unwrap().actionability,
+            NoticeActionability::Recoverable
+        );
+        assert_eq!(book.get(&source_id).unwrap().state, NoticeState::Raised);
+
+        // The attempt refresh only touches the fault notice.
+        book.refresh_attempts(watts(200), 3);
+        assert_eq!(book.get(&fault_id).unwrap().attempts, 3);
+        assert_eq!(book.get(&source_id).unwrap().attempts, 1);
+
+        // Resolving the fault leaves the source notice standing, and back.
+        assert_eq!(book.resolve_fault(t(4_000), Fault::Deviation), 1);
+        assert_eq!(book.open_notices().len(), 1);
+        assert!(book.get(&source_id).unwrap().is_open());
+        assert_eq!(
+            book.resolve_source_stale(t(5_000), &DeviceId::new("hrm-dual")),
+            1
+        );
+        assert!(book.open_notices().is_empty());
     }
 }

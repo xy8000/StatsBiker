@@ -25,9 +25,9 @@ use sb_app::{
     NoticeView, SessionHost, SessionPorts, SessionSettings, SessionState, WorkoutLibrary,
 };
 use sb_domain::{
-    DeviceId, Fault, Millis, NoticeAction, NoticeActionability, NoticeAnnouncement, NoticeLogEvent,
-    NoticePhase, NoticeSeverity, NoticeState, Segment, SegmentKind, SetpointState, SourceId,
-    Target, TargetSpec, TemplatePart, Watt, WorkoutId, WorkoutTemplate,
+    DeviceId, Fault, Millis, NoticeAction, NoticeActionability, NoticeAnnouncement, NoticeCause,
+    NoticeLogEvent, NoticePhase, NoticeSeverity, NoticeState, Segment, SegmentKind, SetpointState,
+    SourceId, Target, TargetSpec, TemplatePart, Watt, WorkoutId, WorkoutTemplate,
 };
 use sb_ports::{Capabilities, PortError, SampleTick};
 use sb_testkit::{FakeTrainer, InMemoryLog, ManualClock};
@@ -171,7 +171,7 @@ fn the_announcement_clears_automatically_at_eight_seconds_and_the_log_says_so() 
         Millis::from_millis(29_500),
         "the deadline is fixed at raise time: raised_at + 8 000 ms"
     );
-    assert_eq!(raised.cause, Fault::Deviation);
+    assert_eq!(raised.cause, NoticeCause::Fault(Fault::Deviation));
     assert_eq!(raised.severity, NoticeSeverity::Warning);
     assert_eq!(raised.phase, NoticePhase::Work);
     assert!(!raised.tone, "no tone once the work phase has begun");
@@ -373,7 +373,7 @@ fn a_permanent_fault_raises_an_actionable_notice_without_escalated() {
 
     assert_eq!(host.notices().len(), 1);
     let notice = host.notices()[0].clone();
-    assert_eq!(notice.cause, Fault::InvalidParameter);
+    assert_eq!(notice.cause, NoticeCause::Fault(Fault::InvalidParameter));
     assert_eq!(notice.raised_at, Millis::from_millis(10_000));
     assert_eq!(notice.expires_at, Millis::from_millis(18_000));
     assert_eq!(

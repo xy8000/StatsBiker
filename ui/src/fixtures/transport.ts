@@ -46,6 +46,7 @@ import scanResultEmptyFixture from "../../tests/fixtures/scan-result-empty.json"
 import sessionStateFixture from "../../tests/fixtures/session-state.json";
 import sessionStateDenseFixture from "../../tests/fixtures/session-state-dense.json";
 import sessionStateFreeFixture from "../../tests/fixtures/session-state-free.json";
+import sessionStateHrStaleFixture from "../../tests/fixtures/session-state-hr-stale.json";
 import sessionStateNoticeFixture from "../../tests/fixtures/session-state-notice.json";
 import sessionStatePausedFixture from "../../tests/fixtures/session-state-paused.json";
 import sessionStateRampFixture from "../../tests/fixtures/session-state-ramp.json";
@@ -86,6 +87,7 @@ export const FIXTURE_SETS = [
   "default",
   "notice",
   "standing",
+  "hr-stale",
   "paused",
   "resuming",
   "tones",
@@ -291,6 +293,11 @@ const FIXTURES: Record<FixtureSetName, Readonly<Record<string, unknown>>> = {
   // closed and the standing row in the gauge's band is the way back. The
   // fixture answers `reopen_notice` with a fresh occurrence at `elapsedMs`.
   standing: fixtureSet(sessionStateStandingFixture),
+  // The standing-only source notice (NTC-01, #325): the same ride with a
+  // silent heart-rate strap — the LIVE-06 label reads STALE 18 s, the value
+  // stays dimmed, and one standing-only notice (`clearsAtMs == raisedAtMs`,
+  // recoverable, no actions) sits in the status row / rail with no dialog.
+  "hr-stale": fixtureSet(sessionStateHrStaleFixture),
   // The DSN-14 paused card (UI-13): the same frozen ride at 37:30 with
   // `paused` set and the 20 % written target (41 W). The PW-01 six-width gate
   // measures the paused overlay from this set (ui/e2e/workout-paused.spec.ts).

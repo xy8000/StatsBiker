@@ -1183,7 +1183,10 @@ fn a_strap_link_loss_reads_lost_on_the_next_ride_tick_and_devices_read() {
         .iter()
         .find(|line| line.id == "sim-garmin-hrm")
         .expect("the strap line is still listed");
-    assert_eq!(line.state, "lost");
+    assert_eq!(
+        line.state, "reconnecting",
+        "the loss arms the strap's own ladder (#325): lost, then reconnecting"
+    );
     assert!(!line.ready);
 
     // The read path marks a lost link too, without waiting for a tick.
