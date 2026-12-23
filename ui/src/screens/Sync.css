@@ -52,6 +52,7 @@
 
 .sb-screen-sync__content {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   min-inline-size: 0;
 }
@@ -265,6 +266,65 @@
  * the 16 px column inset. The queue rows take the laptop master's 56 px. */
 .sb-screen-sync[data-layout="wide"] {
   min-block-size: 0;
+}
+
+/* The `Disconnect · N rides unsynced` footer (UI-41, SYNC-16, Q42 = a; DSN-07
+ * `12 Sync` `action-disconnect` 358 x 56 at the bottom of the phone frame,
+ * `L10 Sync` 200 x 40 at the right edge): pinned to the bottom of the body's
+ * content column, full width on the phone and a 200 px block at the wide
+ * right edge. The destructive emphasis tokens are the semantic action group
+ * (style-guide §8); at the wide analysis density the button is lifted to the
+ * 44 px target floor (NFR-63). */
+.sb-screen-sync__footer {
+  display: flex;
+  margin-block-start: auto;
+  padding-block-start: var(--space-4);
+  min-inline-size: 0;
+}
+
+.sb-screen-sync__disconnect {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 1 auto;
+  min-block-size: 56px;
+  min-inline-size: var(--density-target-min);
+  padding-block: var(--space-1);
+  padding-inline: var(--space-3);
+  border: var(--action-destructive-border);
+  border-radius: var(--radius-sm);
+  background-color: var(--action-destructive-fill);
+  color: var(--action-destructive-label);
+  font-family: inherit;
+  /* type.body 15/600 (style-guide §3, the 358 x 56 destructive button). */
+  font-size: var(--type-body);
+  font-weight: var(--action-destructive-weight);
+  line-height: 1.4667;
+  text-align: center;
+  cursor: pointer;
+}
+
+.sb-screen-sync__disconnect:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.sb-screen-sync__disconnect:disabled {
+  border: var(--action-disabled-border);
+  background-color: var(--action-disabled-fill);
+  color: var(--action-disabled-label);
+  cursor: default;
+}
+
+.sb-screen-sync[data-layout="wide"] .sb-screen-sync__footer {
+  justify-content: flex-end;
+  margin-block-start: var(--space-5);
+}
+
+.sb-screen-sync[data-layout="wide"] .sb-screen-sync__disconnect {
+  flex: 0 1 auto;
+  min-block-size: var(--density-target-min);
+  min-inline-size: 200px;
 }
 
 .sb-screen-sync[data-layout="wide"] .sb-screen-sync__body {

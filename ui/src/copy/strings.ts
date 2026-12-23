@@ -1676,6 +1676,44 @@ export const strings = {
           "Repair re-uploads the ride from the local copy and resets the backoff.",
         closeLabel: "Close"
       },
+      // The Disconnect sheet (UI-41, SYNC-16, Q42 = a, `DSN-07 · Disconnect —
+      // queue — phone`): the screen button carries the count (`Disconnect · 2
+      // rides unsynced`, DSN-07 decision 5 — the sheet is never the first
+      // warning), the sheet states the two counts from `sync_status` and the
+      // fate of the data (the master's body sentence, Q42's approved wording:
+      // local only, nothing deleted) and offers `Keep connected` (brand) /
+      // `Disconnect` (danger).
+      disconnect: {
+        title: "Disconnect Intervals.icu?",
+        // The screen button: `Disconnect · N rides unsynced` from
+        // `SyncStatusDto.queuedCount`, plain `Disconnect` with nothing queued.
+        label: "Disconnect",
+        unsyncedOne: "ride unsynced",
+        unsyncedOther: "rides unsynced",
+        // The fate-of-the-data body: `2 rides are not uploaded yet. They stay
+        // on this device as local only and upload when the queue runs again.
+        // Nothing is deleted.`
+        leadOne: "ride is not uploaded yet.",
+        leadOther: "rides are not uploaded yet.",
+        leadNone: "Nothing is waiting to upload.",
+        fateOne: "It stays on this device as local only and uploads when the queue runs again.",
+        fateOther: "They stay on this device as local only and upload when the queue runs again.",
+        fateNone: "Every ride stays on this device as local only.",
+        nothingDeleted: "Nothing is deleted.",
+        // The three fact rows of the master (label left, value right): the
+        // two counts from `sync_status` and the queue's retry rule.
+        pendingLabel: "Rides still pending",
+        conflictLabel: "In conflict",
+        retryLabel: "Retry pending automatically",
+        rowOn: "on",
+        // One quiet footnote: reconnecting needs the key again and the queued
+        // rides upload when ride upload is back on (Q42 = a, SYNC-16).
+        footnote:
+          "Reconnecting needs the API key again; queued rides upload when ride upload is back on.",
+        keepConnected: "Keep connected",
+        confirm: "Disconnect",
+        closeLabel: "Close"
+      },
       // The queue-row affordance of an actionable row (UI-40): the conflict
       // row's meta ends in `open ›` (DSN-07 2026-12-15), the failed row too.
       queueOpen: "open ›",

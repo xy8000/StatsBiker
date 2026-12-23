@@ -29,6 +29,7 @@ import {
   credentialSummaryText,
   destinationLabel,
   destinationSyncedText,
+  disconnectLabel,
   isKeystoreUnavailable,
   maskedCredential,
   promptTitle,
@@ -274,6 +275,16 @@ describe("sync screen helpers", () => {
     expect(promptTitle(1)).toBe("Upload the 1 earlier ride?");
     expect(promptTitle(3)).toBe("Upload the 3 earlier rides?");
   });
+
+  it("builds the Disconnect label with the queued count and without one", () => {
+    const base = { destination: "intervals", state: "queued" } as SyncStatusDto;
+    expect(disconnectLabel({ ...base, queuedCount: 0 })).toBe("Disconnect");
+    expect(disconnectLabel({ ...base, queuedCount: 1 })).toBe("Disconnect · 1 ride unsynced");
+    expect(disconnectLabel({ ...base, queuedCount: 2 })).toBe("Disconnect · 2 rides unsynced");
+    expect(
+      disconnectLabel({ ...base, queuedCount: Number.NaN as unknown as number })
+    ).toBe("Disconnect");
+  });
 });
 
 describe("sync screen compact composition", () => {
@@ -336,9 +347,14 @@ describe("sync screen compact composition", () => {
     expect(screen.querySelector<HTMLElement>(".sb-screen-sync__queue-empty")?.hidden).toBe(true);
     expect(rows[0]?.hasAttribute("role")).toBe(false);
 
-    // No Disconnect control in this card's DOM (UI-41 owns it, Q42 = a).
-    expect(screen.textContent ?? "").not.toContain("Disconnect");
-    expect(screen.textContent ?? "").not.toContain("disconnect");
+    // The Disconnect button (UI-41, Q42 = a) carries the count from
+    // `SyncStatusDto.queuedCount` — the default fixture has one queued ride.
+    const disconnect = screen.querySelector<HTMLButtonElement>(".sb-screen-sync__disconnect");
+    expect(disconnect?.textContent).toBe("Disconnect · 1 ride unsynced");
+    expect(disconnect?.hidden).toBe(false);
+    expect(screen.querySelector<HTMLElement>(".sb-screen-sync__footer")?.hidden).toBe(false);
+    // No sheet exists before the button is pressed.
+    expect(screen.querySelector("sb-disconnect-sheet")).toBeNull();
 
     // One read on mount, no command before a tap.
     expect(commandNames(calls)).toEqual(["sync_status"]);

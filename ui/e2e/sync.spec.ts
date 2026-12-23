@@ -3,8 +3,8 @@
 //   - compact at 390 px: the ScreenHeaderPhone `Sync` with the `⟳` Sync now
 //     action, the aggregate state line, the destination line (`Intervals.icu`,
 //     state word, `synced HH:MM`), ONE `Ride upload` switch row (Q49 = a), the
-//     QUEUE section with its row, chip and meta, and no Disconnect control
-//     (UI-41 owns it);
+//     QUEUE section with its row, chip and meta, and the `Disconnect · N rides
+//     unsynced` button (UI-41, Q42 = a);
 //   - the switch press runs through the fixture transport with no console
 //     error;
 //   - wide at 1440 px: the LaptopShell header carries `Sync` + the aggregate
@@ -90,8 +90,15 @@ test("compact 390: the 12 Sync screen renders the destination, one switch row an
   await expect(meta).toContainText("2 attempts");
   await expect(rows.locator(".sb-sync-state-chip__label")).toHaveText("Queued");
 
-  // No Disconnect control in this card's DOM (UI-41 owns it).
-  await expect(screen).not.toContainText("Disconnect");
+  // The Disconnect button (UI-41, Q42 = a): its label carries the queued
+  // count of the status; no sheet exists until it is pressed.
+  const disconnect = screen.locator(".sb-screen-sync__disconnect");
+  await expect(disconnect).toHaveText("Disconnect · 1 ride unsynced");
+  const disconnectBox = await disconnect.boundingBox();
+  if (disconnectBox === null) throw new Error("disconnect button has no box");
+  expect(Math.round(disconnectBox.height)).toBeGreaterThanOrEqual(44);
+  expect(Math.round(disconnectBox.width)).toBeGreaterThanOrEqual(44);
+  await expect(screen.locator("sb-disconnect-sheet")).toHaveCount(0);
 
   await assertNoViolations(page, "sync compact 390");
   expect(errors).toEqual([]);

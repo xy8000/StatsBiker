@@ -66,7 +66,7 @@ import syncStatusRejectedFixture from "../../tests/fixtures/sync-status-rejected
 import syncStatusSheetsFixture from "../../tests/fixtures/sync-status-sheets.json";
 import syncSwitchesFixture from "../../tests/fixtures/sync-switches.json";
 import workoutLibraryFixture from "../../tests/fixtures/workout-library.json";
-import type { DeviceLineDto, ErrorDto, GoControlMode, LiveReadoutDto, RetentionPolicyDto, SessionStateDto, Transport } from "../ipc";
+import type { DeviceLineDto, ErrorDto, GoControlMode, LiveReadoutDto, RetentionPolicyDto, SessionStateDto, SyncStatusDto, Transport } from "../ipc";
 
 /**
  * The fixture sets a `?fixture=` value may name. The four `pair-*` sets
@@ -144,6 +144,23 @@ const SYNC_AUDIT_EXPORT_FIXTURE = {
   place: `/home/athlete/Downloads/${syncAuditPreviewFixture.suggestedFileName}`
 };
 
+/**
+ * The `disconnect` answer (UI-41, Q42 = a, SYNC-16): `Disconnect` deletes the
+ * stored key and returns all four switches to off; every queue row, the queue
+ * counts and every ride stay (Q42 = a). The fixture transport derives it from
+ * the set's own status so the harness shows the cleared credential record
+ * (`none`) and the off switches behind the closed sheet.
+ */
+export function disconnectedStatusAnswer(status: SyncStatusDto): SyncStatusDto {
+  const next = structuredClone(status) as SyncStatusDto;
+  next.credential = { saved: false, lastFour: null, state: "none" };
+  next.switches = {
+    destination: next.switches.destination,
+    switches: next.switches.switches.map((row) => ({ ...row, enabled: false }))
+  };
+  return next;
+}
+
 const DEFAULT_TABLE: Readonly<Record<string, unknown>> = {
   capabilities: capabilitiesFixture,
   home_state: homeStateFixture,
@@ -216,7 +233,10 @@ const DEFAULT_TABLE: Readonly<Record<string, unknown>> = {
   export_sync_audit: SYNC_AUDIT_EXPORT_FIXTURE,
   repair_ride: syncStatusFixture,
   sync_conflict: syncConflictFixture,
-  resolve_conflict: syncStatusFixture
+  resolve_conflict: syncStatusFixture,
+  // `Disconnect` (UI-41, Q42 = a): the key is gone and all four switches are
+  // off; the queue rows and every ride stay.
+  disconnect: disconnectedStatusAnswer(syncStatusFixture)
 };
 
 /**
@@ -355,7 +375,8 @@ const FIXTURES: Record<FixtureSetName, Readonly<Record<string, unknown>>> = {
     enqueue_earlier_rides: syncStatusRejectedFixture,
     repair_ride: syncStatusRejectedFixture,
     resolve_conflict: syncStatusRejectedFixture,
-    set_credential: syncStatusFixture
+    set_credential: syncStatusFixture,
+    disconnect: disconnectedStatusAnswer(syncStatusRejectedFixture)
   },
   // The per-ride sync state and audit log set (UI-39, SYNC-07): the History
   // read carries one ride per ride sync word (`synced`, `pending`, `conflict`,
@@ -392,7 +413,8 @@ const FIXTURES: Record<FixtureSetName, Readonly<Record<string, unknown>>> = {
     sync_now: syncStatusSheetsFixture,
     enqueue_earlier_rides: syncStatusSheetsFixture,
     repair_ride: syncStatusSheetsFixture,
-    resolve_conflict: syncStatusSheetsFixture
+    resolve_conflict: syncStatusSheetsFixture,
+    disconnect: disconnectedStatusAnswer(syncStatusSheetsFixture)
   }
 };
 

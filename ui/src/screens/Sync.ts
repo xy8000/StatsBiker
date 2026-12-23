@@ -42,11 +42,21 @@
 //     keystore-unavailable refusal (the core's `secret store unavailable`,
 //     Q41 = a) renders the catalogue line and keeps `none` with the field for
 //     the retry; `Turn sync off` calls `set_sync_switch("rideUpload", false)`;
-//   - NO `Disconnect` control: UI-41 owns the sheet (Q42 = a).
+//   - the `Disconnect` destructive action (UI-41, SYNC-16, Q42 = a, DSN-07
+//     `12 Sync` / `L10 Sync` `action-disconnect`): the full-width phone button
+//     (200 px at the wide edge) whose label carries the count — `Disconnect ·
+//     2 rides unsynced` from `SyncStatusDto.queuedCount`, plain `Disconnect`
+//     with nothing queued (DSN-07 decision 5). Pressing it opens the
+//     `<sb-disconnect-sheet>` (ui/src/lib/disconnectSheet.ts) with the two
+//     counts and the fate-of-the-data copy; `Keep connected` sends nothing,
+//     `Disconnect` calls the core's `disconnect` command (the key is deleted,
+//     the credential record cleared, all four switches off — the queue rows
+//     and every ride stay, Q42 = a) and the screen renders the answered status.
 //
 // Reads: `sync_status()` on mount; `sync_now()` + `sync_status()` on `Sync
 // now`; `set_sync_switch()` (+ `sync_earlier_count()` /
-// `enqueue_earlier_rides()`) on the switch; `set_credential()` on `Save key`.
+// `enqueue_earlier_rides()`) on the switch; `set_credential()` on `Save key`;
+// `disconnect()` on the Disconnect sheet's confirm.
 // Loading and error are the contract EmptyState; Retry re-reads. Late answers
 // are dropped by a generation token.
 //
@@ -70,6 +80,7 @@ import { SectionLabel } from "../components/SectionLabel";
 import { ToggleRow } from "../components/ToggleRow";
 import { t } from "../copy/strings";
 import {
+  disconnect,
   enqueueEarlierRides,
   repairRide,
   resolveConflict,
@@ -95,6 +106,11 @@ import {
   type CredentialWord
 } from "../lib/credentialDialog";
 import { SbElement } from "../lib/element";
+import {
+  DISCONNECT_ACTIONS,
+  DisconnectSheet,
+  countOrZero
+} from "../lib/disconnectSheet";
 import { formatClockTime } from "../lib/format";
 import { QuestionDialog } from "../lib/questionDialog";
 import { destinationLabel, stateWordLabel } from "../lib/syncWords";
@@ -126,7 +142,9 @@ export const SYNC_ACTIONS = {
   /** A `failed` queue row — opens the upload-failed retry-and-repair sheet. */
   openFailed: "openFailed",
   /** The wide `Audit log ›` link (UI-39) — routes to the audit log view. */
-  auditLog: "syncAuditLog"
+  auditLog: "syncAuditLog",
+  /** The `Disconnect` button (UI-41) — opens the Disconnect sheet. */
+  disconnect: "syncDisconnect"
 } as const;
 
 /**
@@ -214,6 +232,23 @@ export function promptTitle(count: number): string {
   return `${t("screens.sync.prompt.titlePrefix")} ${count} ${rides}?`;
 }
 
+/**
+ * The `Disconnect` button's label (UI-41, DSN-07 decision 5): `Disconnect ·
+ * 2 rides unsynced` from `SyncStatusDto.queuedCount`, plain `Disconnect` when
+ * nothing waits — the label carries the count so the sheet is never the first
+ * warning.
+ */
+export function disconnectLabel(dto: SyncStatusDto): string {
+  const queued = countOrZero(dto.queuedCount);
+  const label = t("screens.sync.disconnect.label");
+  if (queued === 0) return label;
+  const word =
+    queued === 1
+      ? t("screens.sync.disconnect.unsyncedOne")
+      : t("screens.sync.disconnect.unsyncedOther");
+  return `${label}${t("screens.sync.line.separator")}${queued} ${word}`;
+}
+
 /** The credential record's state word of a status DTO (normalised). */
 export function credentialStateOf(dto: SyncStatusDto): CredentialWord {
   const record = dto.credential as { state?: unknown } | null | undefined;
@@ -289,12 +324,15 @@ interface SyncParts {
   readonly queueEmpty: HTMLParagraphElement;
   readonly auditLink: HTMLButtonElement;
   readonly actionError: HTMLParagraphElement;
+  readonly disconnectFooter: HTMLDivElement;
+  readonly disconnectButton: HTMLButtonElement;
   readonly loading: EmptyState;
   readonly errorView: EmptyState;
   readonly question: QuestionDialog;
   readonly credentialDialog: CredentialDialog;
   readonly conflictSheet: ConflictSheet;
   readonly failedSheet: UploadFailedSheet;
+  readonly disconnectSheet: DisconnectSheet;
 }
 
 export class ScreenSync extends SbElement {
@@ -316,6 +354,9 @@ export class ScreenSync extends SbElement {
   #failedRideId: string | null = null;
   #sheetBusy = false;
   #sheetFailure = "";
+  #disconnectOpen = false;
+  #disconnectBusy = false;
+  #disconnectFailure = "";
   #sheetToken = 0;
   #arrangement = "";
   #busy = false;
@@ -409,6 +450,16 @@ export class ScreenSync extends SbElement {
     return this.#failedRideId;
   }
 
+  /** True while the Disconnect sheet is attached. */
+  get disconnectOpen(): boolean {
+    return this.#disconnectOpen;
+  }
+
+  /** True while the `disconnect` command runs (the confirm is guarded). */
+  get disconnectBusy(): boolean {
+    return this.#disconnectBusy;
+  }
+
   /** Start the surface: clear the state and read `sync_status()`. */
   begin(): void {
     this.#generation += 1;
@@ -427,6 +478,9 @@ export class ScreenSync extends SbElement {
     this.#failedRideId = null;
     this.#sheetBusy = false;
     this.#sheetFailure = "";
+    this.#disconnectOpen = false;
+    this.#disconnectBusy = false;
+    this.#disconnectFailure = "";
     this.#busy = false;
     this.requestRender();
     this.load();
@@ -859,6 +913,55 @@ export class ScreenSync extends SbElement {
     );
   }
 
+  // ---- the Disconnect sheet (UI-41, SYNC-16, Q42 = a) -----------------------
+
+  /** Open the Disconnect sheet on the current status's counts. */
+  private openDisconnect(): void {
+    if (this.#dto === null || this.#disconnectBusy) return;
+    this.#disconnectOpen = true;
+    this.#disconnectFailure = "";
+    this.requestRender();
+  }
+
+  /** `Keep connected` (and close / scrim / Escape): nothing is sent or written. */
+  private closeDisconnect(): void {
+    if (this.#disconnectBusy || !this.#disconnectOpen) return;
+    this.#disconnectOpen = false;
+    this.#disconnectFailure = "";
+    this.#parts?.disconnectSheet.clear();
+    this.requestRender();
+  }
+
+  /**
+   * `Disconnect`: call `disconnect()` (Q42 = a — the key is deleted, the
+   * credential record cleared, all four switches off; the queue rows and every
+   * ride stay). The sheet closes on the core's answer and the screen renders
+   * the answered status; a refusal stays in the open sheet.
+   */
+  private confirmDisconnect(): void {
+    if (!this.#disconnectOpen || this.#disconnectBusy || this.#dto === null) return;
+    const generation = this.#generation;
+    this.#disconnectBusy = true;
+    this.#disconnectFailure = "";
+    this.requestRender();
+    disconnect().then(
+      (status) => {
+        if (generation !== this.#generation || !this.isConnected) return;
+        this.#disconnectBusy = false;
+        this.#disconnectOpen = false;
+        this.#disconnectFailure = "";
+        this.#parts?.disconnectSheet.clear();
+        this.applyDto(status);
+      },
+      (error: unknown) => {
+        if (generation !== this.#generation || !this.isConnected) return;
+        this.#disconnectBusy = false;
+        this.#disconnectFailure = toErrorDto(error).message;
+        this.requestRender();
+      }
+    );
+  }
+
   // ---- rendering ------------------------------------------------------------
 
   private renderBody(parts: SyncParts): void {
@@ -878,6 +981,9 @@ export class ScreenSync extends SbElement {
       this.#failedRideId = null;
       this.#sheetBusy = false;
       this.#sheetFailure = "";
+      this.#disconnectOpen = false;
+      this.#disconnectBusy = false;
+      this.#disconnectFailure = "";
     }
     parts.content.hidden = !ready;
     parts.loading.hidden = !loading;
@@ -907,9 +1013,14 @@ export class ScreenSync extends SbElement {
     parts.actionError.hidden = this.#actionError === null;
     parts.actionError.textContent = this.#actionError ?? "";
 
+    parts.disconnectFooter.hidden = !ready;
+    parts.disconnectButton.textContent = ready && dto !== null ? disconnectLabel(dto) : "";
+    parts.disconnectButton.disabled = this.#disconnectBusy;
+
     this.renderPrompt(parts);
     this.renderCredential(parts);
     this.renderSheets(parts);
+    this.renderDisconnect(parts);
   }
 
   private renderReady(parts: SyncParts, dto: SyncStatusDto): void {
@@ -1025,15 +1136,27 @@ export class ScreenSync extends SbElement {
     }
   }
 
+  /** Feed the open Disconnect sheet the two counts of the status. */
+  private renderDisconnect(parts: SyncParts): void {
+    const dto = this.#dto;
+    if (!this.#disconnectOpen || dto === null) return;
+    parts.disconnectSheet.applyProps({
+      busy: this.#disconnectBusy,
+      failure: this.#disconnectFailure
+    });
+    parts.disconnectSheet.setCounts(dto.queuedCount, dto.conflictCount);
+  }
+
   /** Attach the layout's children, plus the open dialogs. */
   private compose(parts: SyncParts): void {
     const prompt = this.#promptCount !== null;
     const credential = this.#credentialOpen && this.#dto !== null;
     const conflict = this.conflictOpen && this.#dto !== null;
     const failed = this.#failedRideId !== null && this.#dto !== null;
+    const disconnect = this.#disconnectOpen && this.#dto !== null;
     const arrangement = `${this.#wide ? "wide" : "compact"}:${prompt ? "q" : ""}:${
       credential ? "c" : ""
-    }:${conflict ? "x" : ""}:${failed ? "u" : ""}`;
+    }:${conflict ? "x" : ""}:${failed ? "u" : ""}:${disconnect ? "d" : ""}`;
     if (arrangement === this.#arrangement) return;
     this.#arrangement = arrangement;
     const children: HTMLElement[] = this.#wide ? [parts.body] : [parts.header, parts.body];
@@ -1041,6 +1164,7 @@ export class ScreenSync extends SbElement {
     if (credential) children.push(parts.credentialDialog);
     if (conflict) children.push(parts.conflictSheet);
     if (failed) children.push(parts.failedSheet);
+    if (disconnect) children.push(parts.disconnectSheet);
     this.replaceChildren(...children);
   }
 
@@ -1110,6 +1234,18 @@ export class ScreenSync extends SbElement {
     actionError.setAttribute("role", "alert");
     actionError.hidden = true;
 
+    // The `Disconnect · N rides unsynced` destructive button (UI-41, Q42 = a):
+    // a native button in the body's footer, full width on the phone and a
+    // 200 px block at the wide right edge; it opens the Disconnect sheet.
+    const disconnectFooter = document.createElement("div");
+    disconnectFooter.className = "sb-screen-sync__footer";
+    disconnectFooter.hidden = true;
+    const disconnectButton = document.createElement("button");
+    disconnectButton.type = "button";
+    disconnectButton.className = "sb-screen-sync__disconnect";
+    disconnectButton.addEventListener("click", this.onDisconnectClick);
+    disconnectFooter.append(disconnectButton);
+
     content.append(
       stateLine,
       destination,
@@ -1119,7 +1255,8 @@ export class ScreenSync extends SbElement {
       queue,
       queueEmpty,
       auditLink,
-      actionError
+      actionError,
+      disconnectFooter
     );
 
     const loading = document.createElement("sb-empty-state") as EmptyState;
@@ -1144,6 +1281,9 @@ export class ScreenSync extends SbElement {
     const failedSheet = document.createElement("sb-upload-failed-sheet") as UploadFailedSheet;
     failedSheet.classList.add("sb-screen-sync__failed-sheet");
 
+    const disconnectSheet = document.createElement("sb-disconnect-sheet") as DisconnectSheet;
+    disconnectSheet.classList.add("sb-screen-sync__disconnect-sheet");
+
     this.#parts = {
       header,
       body,
@@ -1163,12 +1303,15 @@ export class ScreenSync extends SbElement {
       queueEmpty,
       auditLink,
       actionError,
+      disconnectFooter,
+      disconnectButton,
       loading,
       errorView,
       question,
       credentialDialog,
       conflictSheet,
-      failedSheet
+      failedSheet,
+      disconnectSheet
     };
     return this.#parts;
   }
@@ -1183,6 +1326,11 @@ export class ScreenSync extends SbElement {
   /** The wide `Audit log ›` link asks the shell for the audit log view. */
   private readonly onAuditLinkClick = (): void => {
     this.emit("sb-action", { name: SYNC_ACTIONS.auditLog, route: "audit" });
+  };
+
+  /** The `Disconnect` button asks the screen to open the Disconnect sheet. */
+  private readonly onDisconnectClick = (): void => {
+    this.emit("sb-action", { name: SYNC_ACTIONS.disconnect });
   };
 
   private readonly onAction = (event: Event): void => {
@@ -1251,6 +1399,16 @@ export class ScreenSync extends SbElement {
         break;
       case UPLOAD_FAILED_ACTIONS.close:
         this.closeFailed();
+        break;
+      case SYNC_ACTIONS.disconnect:
+        this.openDisconnect();
+        break;
+      case DISCONNECT_ACTIONS.confirm:
+        this.confirmDisconnect();
+        break;
+      case DISCONNECT_ACTIONS.keepConnected:
+      case DISCONNECT_ACTIONS.close:
+        this.closeDisconnect();
         break;
       default:
         // `back` and unknown actions: the shell's route table answers back.
