@@ -37,6 +37,7 @@ An object with exactly these keys (keys appear in lexicographic order; the logic
 | `settings` | object | The single `settings` row, all twelve columns (§4.1). |
 | `source_priority` | array | The per-metric device ordering (`source_priority`, §4.2), ordered `metric ASC, rank ASC`. |
 | `remembered_devices` | array | The remembered devices (`remembered_devices`, §4.3), ordered `position ASC`. |
+| `trainer_gear_watts` | array | The learned watts per SIM gear of each trainer (`trainer_gear_watts`, §4.6), ordered `device_id ASC, gear ASC`. |
 | `library_seed` | object \| null | The one-row `library_seed` marker (`{"id": 1}`) or `null` when the starter library was never seeded. |
 | `planned_entries` | array | The planned list (`planned_entries`, §4.4), ordered `planned_on ASC, id ASC`. |
 | `last_ridden` | object \| null | The one-row `last_ridden` value (`{"id": 1, "workout_id": "…"}`, §4.5) or `null`. |
@@ -52,6 +53,7 @@ Every stored table of migrations 1–19 maps onto exactly one place in this docu
 | `settings` | `settings` |
 | `source_priority` | `source_priority[]` |
 | `remembered_devices` | `remembered_devices[]` |
+| `trainer_gear_watts` | `trainer_gear_watts[]` |
 | `library_seed` | `library_seed` |
 | `planned_entries` | `planned_entries[]` |
 | `last_ridden` | `last_ridden` |
@@ -149,6 +151,19 @@ The one row of `last_ridden` as an object, or `null` when absent:
 |---|---|---|
 | `id` | number | `last_ridden.id` (always `1`) |
 | `workout_id` | string | `last_ridden.workout_id` |
+
+### 4.6 `trainer_gear_watts`
+
+One object per row of `trainer_gear_watts` (migration 26, WKT-26, operator decision 2026-12-23): the learned watts of one SIM gear of one trainer.
+
+| Field | Type | Column |
+|---|---|---|
+| `device_id` | string | `trainer_gear_watts.device_id` — the trainer's DeviceId |
+| `gear` | number | `trainer_gear_watts.gear` — SIM gear `0…=9` (`0` = no resistance) |
+| `watts` | number | `trainer_gear_watts.watts` — learned ride mean in whole watts |
+| `updated_at_ms` | number | `trainer_gear_watts.updated_at_ms` — epoch-ms instant of the last merge |
+
+Order: `device_id ASC, gear ASC`. Empty array on a fresh store.
 
 ## 5. Rides
 
@@ -382,6 +397,7 @@ An empty store (fresh database, before the starter seeding) serialises to:
     "start_scale_n": 0
   },
   "source_priority": [],
+  "trainer_gear_watts": [],
   "templates": []
 }
 ```

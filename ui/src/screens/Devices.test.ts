@@ -1831,7 +1831,7 @@ describe("Devices live-value helpers (ISSUE-238)", () => {
     expect(liveValueText("power", null)).toBe("—");
     expect(liveValueText("unknown", 5)).toBe("5");
     expect(targetUnitText("erg")).toBe("W");
-    expect(targetUnitText("sim")).toBe("%");
+    expect(targetUnitText("sim")).toBe("/ 9");
     expect(targetUnitText(null)).toBe("");
     expect(staleMarkerText(18000)).toBe("STALE 18 s");
     expect(staleMarkerText(null)).toBe("STALE 0 s");

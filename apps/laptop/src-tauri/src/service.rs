@@ -64,7 +64,7 @@ use sb_ipc::{
 use sb_ports::{
     AthleteSettings, HistoryRange, HistorySort, HostCapabilities, PortError, RememberedDevice,
     RideLogPort, ScanCancel, Secret, SyncDestination, SyncQueuePort, SyncRemoteCheckPort,
-    SyncSwitchKind, SyncSwitchesPort, UploadReport,
+    SyncSwitchKind, SyncSwitchesPort, TrainerGearWattsPort, UploadReport,
 };
 
 use crate::clock::{local_date, local_stamp};
@@ -1054,6 +1054,7 @@ impl ShellInner {
             let mut ports = session_ports(runtime);
             host.finish(&mut ports).map_err(|error| to_error(&error))?
         };
+        self.persist_gear_watts();
         let finished = FinishedRide {
             ride: finalised.ride.clone(),
             finalised: true,
@@ -1992,6 +1993,40 @@ impl ShellInner {
         self.publish(dto);
     }
 
+    /// Load the learned watt-per-gear model of the current control trainer
+    /// from the settings store (WKT-26, operator decision 2026-12-23) into the
+    /// host before a SIM decision needs it.
+    fn load_gear_watts(&mut self) {
+        let Some(control) = self
+            .host
+            .devices()
+            .control_entry()
+            .map(|entry| entry.id.clone())
+        else {
+            return;
+        };
+        if let Ok(model) =
+            TrainerGearWattsPort::load_trainer_gear_watts(&self.runtime.log, &control)
+        {
+            self.host.set_trainer_gear_watts(control, model);
+        }
+    }
+
+    /// Write the learned gear-wattage updates the core produced in one
+    /// transactional call per update (WKT-26, operator decision 2026-12-23).
+    fn persist_gear_watts(&mut self) {
+        let updates = self.host.take_gear_watt_updates();
+        for update in updates {
+            if let Err(error) = TrainerGearWattsPort::store_trainer_gear_watts(
+                &mut self.runtime.log,
+                &update.device_id,
+                &update.model,
+            ) {
+                eprintln!("StatsBiker: learned gear watts not stored: {error:?}");
+            }
+        }
+    }
+
     fn tick_message(&mut self) {
         if !self.ride_active {
             return;
@@ -2031,6 +2066,7 @@ impl ShellInner {
         for job in reconnect {
             self.io.submit_reconnect(job);
         }
+        self.persist_gear_watts();
         self.publish(snapshot)
     }
 
@@ -3063,6 +3099,13 @@ impl Shell {
                         capabilities: entry.capabilities,
                         control: entry.capabilities.control,
                     });
+                    // WKT-26, operator decision 2026-12-23: load the learned
+                    // watt-per-gear model of this control trainer.
+                    if let Ok(model) =
+                        TrainerGearWattsPort::load_trainer_gear_watts(&runtime.log, &entry.id)
+                    {
+                        host.set_trainer_gear_watts(entry.id.clone(), model);
+                    }
                 }
                 entry
             };
@@ -3258,16 +3301,17 @@ impl Shell {
 
     pub fn start_free_ride(&self) -> Result<SessionStateDto, ErrorDto> {
         self.scan_cancel.cancel();
-        let prep = self
-            .lane
-            .call(|inner| inner.prepare_start_free_ride_for_shell())?;
+        let prep = self.lane.call(|inner| {
+            inner.load_gear_watts();
+            inner.prepare_start_free_ride_for_shell()
+        })?;
         let result: Result<(), AppError> = match prep.write {
-            Some(sb_app::FreeRideWrite::Release { resistance }) => self
+            Some(sb_app::FreeRideWrite::Release { gear }) => self
                 .io
                 .access
                 .with(|trainer| {
-                    trainer.release().and_then(|()| match resistance {
-                        Some(level) => trainer.set_resistance(level).map(|_| ()),
+                    trainer.release().and_then(|()| match gear {
+                        Some(level) => trainer.set_gear(level).map(|_| ()),
                         None => Ok(()),
                     })
                 })
@@ -3282,26 +3326,21 @@ impl Shell {
         Ok(dto)
     }
 
-    pub fn set_resistance(&self, percent: u8) -> Result<SessionStateDto, ErrorDto> {
-        let prep = self.lane.call(move |inner| {
-            inner
-                .host
-                .prepare_resistance(percent)
-                .map_err(|e| to_error(&e))
-        })?;
-        let result = self
-            .io
-            .access
-            .with(|trainer| trainer.set_resistance(prep.level));
+    pub fn set_gear(&self, gear: u8) -> Result<SessionStateDto, ErrorDto> {
+        let prep = self
+            .lane
+            .call(move |inner| inner.host.prepare_gear(gear).map_err(|e| to_error(&e)))?;
+        let result = self.io.access.with(|trainer| trainer.set_gear(prep.level));
         self.lane.call(move |inner| {
             let dto = {
                 let ShellInner { runtime, host, .. } = inner;
                 let clock = Arc::clone(&runtime.clock);
                 let snapshot = host
-                    .complete_resistance(prep, result, &mut runtime.log, clock.as_ref())
+                    .complete_gear(prep, result, &mut runtime.log, clock.as_ref())
                     .map_err(|error| to_error(&error))?;
                 session_state(&snapshot)
             };
+            inner.persist_gear_watts();
             Ok(inner.publish(dto))
         })
     }
@@ -3353,6 +3392,7 @@ impl Shell {
             for job in reconnect {
                 inner.io.submit_reconnect(job);
             }
+            inner.persist_gear_watts();
             inner.publish(snapshot);
             pumped.map_err(|error| to_error(&error))
         })?;
@@ -3435,6 +3475,15 @@ impl Shell {
             sb_app::NoticeWrite::Release => Some(sb_app::NoticeOutcome::Release(
                 self.io.access.with(|trainer| trainer.release()),
             )),
+            sb_app::NoticeWrite::ReleaseThenGear { gear } => {
+                let result = self.io.access.with(|trainer| {
+                    trainer.release().and_then(|()| match gear {
+                        Some(level) => trainer.set_gear(level).map(Some),
+                        None => Ok(None),
+                    })
+                });
+                Some(sb_app::NoticeOutcome::ReleaseThenGear(result))
+            }
             sb_app::NoticeWrite::Target(ticket) => Some(sb_app::NoticeOutcome::Target(
                 self.io
                     .access
@@ -3450,6 +3499,7 @@ impl Shell {
                     .map_err(|error| to_error(&error))?;
                 session_state(&snapshot)
             };
+            inner.persist_gear_watts();
             Ok(inner.publish(dto))
         })
     }
@@ -3470,6 +3520,7 @@ impl Shell {
             return Err(message_error(sb_app::SIM_UNSUPPORTED_REASON));
         }
         let prep = self.lane.call(move |inner| {
+            inner.load_gear_watts();
             let ShellInner { runtime, host, .. } = inner;
             let clock = Arc::clone(&runtime.clock);
             host.prepare_control_mode(requested, clock.as_ref())
@@ -3479,6 +3530,15 @@ impl Shell {
             Some(sb_app::ModeWrite::Release) => Some(sb_app::ModeOutcome::Release(
                 self.io.access.with(|trainer| trainer.release()),
             )),
+            Some(sb_app::ModeWrite::ReleaseThenGear { gear }) => {
+                let result = self.io.access.with(|trainer| {
+                    trainer.release().and_then(|()| match gear {
+                        Some(level) => trainer.set_gear(level).map(Some),
+                        None => Ok(None),
+                    })
+                });
+                Some(sb_app::ModeOutcome::ReleaseThenGear(result))
+            }
             Some(sb_app::ModeWrite::EnterErg { ticket, .. }) => {
                 Some(sb_app::ModeOutcome::EnterErg(
                     self.io
@@ -3497,6 +3557,7 @@ impl Shell {
                     .map_err(|error| to_error(&error))?;
                 session_state(&snapshot)
             };
+            inner.persist_gear_watts();
             Ok(inner.publish(dto))
         })
     }
@@ -3570,7 +3631,7 @@ mod tests {
     use std::sync::{Arc, Condvar, Mutex, mpsc};
     use std::time::{Duration, Instant};
 
-    use sb_domain::{DeviceId, Metric, Millis, ResistancePercent, RideId, SourceId, Watt};
+    use sb_domain::{DeviceId, GearLevel, Metric, Millis, RideId, SourceId, Watt};
     use sb_ports::{
         Ack, Capabilities, ClockPort, DiscoveredTrainer, PortError, SampleTick, TrainerPort,
     };
@@ -3601,8 +3662,8 @@ mod tests {
             self.0.lock().unwrap().release()
         }
 
-        fn set_resistance(&mut self, percent: ResistancePercent) -> Result<Ack, PortError> {
-            self.0.lock().unwrap().set_resistance(percent)
+        fn set_gear(&mut self, gear: GearLevel) -> Result<Ack, PortError> {
+            self.0.lock().unwrap().set_gear(gear)
         }
 
         fn state(&self) -> sb_domain::DeviceState {

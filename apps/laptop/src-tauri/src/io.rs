@@ -206,7 +206,7 @@ impl TrainerPort for LaneTrainer {
         self.lane_only()
     }
 
-    fn set_resistance(&mut self, _percent: sb_domain::ResistancePercent) -> Result<Ack, PortError> {
+    fn set_gear(&mut self, _gear: sb_domain::GearLevel) -> Result<Ack, PortError> {
         self.lane_only()
     }
 
@@ -252,7 +252,7 @@ impl TrainerPort for DetachedTrainer {
         Err(detached())
     }
 
-    fn set_resistance(&mut self, _percent: sb_domain::ResistancePercent) -> Result<Ack, PortError> {
+    fn set_gear(&mut self, _gear: sb_domain::GearLevel) -> Result<Ack, PortError> {
         Err(detached())
     }
 
@@ -691,7 +691,7 @@ fn poll_into(access: &TrainerAccess, cache: &PollCache, max: usize, collapse: bo
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sb_domain::{Metric, Millis, ResistancePercent, SourceId, Watt};
+    use sb_domain::{GearLevel, Metric, Millis, SourceId, Watt};
 
     fn sample(power_w: u16) -> SampleTick {
         SampleTick {
@@ -742,14 +742,14 @@ mod tests {
         let mut trainer = LaneTrainer::new(Arc::clone(&cache));
         let id = DeviceId::new("fake-kickr");
         let watts = Watt::new(200).expect("valid watts");
-        let resistance = ResistancePercent::new(50).expect("valid resistance");
+        let resistance = GearLevel::new(5).expect("valid gear");
 
         assert!(trainer.scan(Duration::ZERO).is_err());
         assert!(trainer.connect(&id).is_err());
         assert!(trainer.request_control().is_err());
         assert!(trainer.set_target(watts).is_err());
         assert!(trainer.release().is_err());
-        assert!(trainer.set_resistance(resistance).is_err());
+        assert!(trainer.set_gear(resistance).is_err());
         assert!(trainer.disconnect().is_err());
         assert_eq!(trainer.state(), DeviceState::Ready);
         assert_eq!(trainer.linked_devices(), vec![id]);
@@ -765,14 +765,14 @@ mod tests {
         let mut trainer = DetachedTrainer;
         let id = DeviceId::new("fake-kickr");
         let watts = Watt::new(200).expect("valid watts");
-        let resistance = ResistancePercent::new(50).expect("valid resistance");
+        let resistance = GearLevel::new(5).expect("valid gear");
 
         assert!(trainer.scan(Duration::ZERO).is_err());
         assert!(trainer.connect(&id).is_err());
         assert!(trainer.request_control().is_err());
         assert!(trainer.set_target(watts).is_err());
         assert!(trainer.release().is_err());
-        assert!(trainer.set_resistance(resistance).is_err());
+        assert!(trainer.set_gear(resistance).is_err());
         assert!(trainer.disconnect().is_err());
         assert_eq!(trainer.state(), DeviceState::Closed);
         assert!(trainer.linked_devices().is_empty());

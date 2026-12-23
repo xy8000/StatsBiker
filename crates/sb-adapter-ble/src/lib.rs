@@ -34,10 +34,14 @@ pub mod ftms {
     pub const FEATURE: &str = "00002acc-0000-1000-8000-00805f9b34fb";
     pub const INDOOR_BIKE_DATA: &str = "00002ad2-0000-1000-8000-00805f9b34fb";
     pub const CONTROL_POINT: &str = "00002ad9-0000-1000-8000-00805f9b34fb";
+    /// Supported Resistance Level Range (`0x2AD6`, FTMS 1.0.1 §4.13.4):
+    /// minimum, maximum and increment as three little-endian UINT16 in 0.1
+    /// units. Optional; read at connect when present.
+    pub const SUPPORTED_RESISTANCE_RANGE: &str = "00002ad6-0000-1000-8000-00805f9b34fb";
 
     /// FTMS op codes the product uses.
     pub const OP_REQUEST_CONTROL: u8 = 0x00;
-    /// Set Target Resistance Level (WKT-26, BE-22): the manual SIM resistance.
+    /// Set Target Resistance Level (WKT-26, BE-22): the SIM gear write.
     pub const OP_SET_TARGET_RESISTANCE: u8 = 0x04;
     pub const OP_SET_TARGET_POWER: u8 = 0x05;
     pub const OP_STOP: u8 = 0x08;
@@ -149,13 +153,75 @@ pub fn encode_target_power(watts: u16) -> [u8; 3] {
     [ftms::OP_SET_TARGET_POWER, lo, hi]
 }
 
-/// The FTMS Set Target Resistance Level write (opcode `0x04`): the manual
-/// SIM resistance of a free ride (WKT-26, BE-22). The wire unit is tenths of
-/// a percent (FTMS 1.0.1 §4.16.2.5), so 42 % is `0x01A4` little-endian.
-pub fn encode_target_resistance(percent: sb_domain::ResistancePercent) -> [u8; 3] {
-    let tenths = u16::from(percent.value()) * 10;
-    let [lo, hi] = tenths.to_le_bytes();
-    [ftms::OP_SET_TARGET_RESISTANCE, lo, hi]
+/// The trainer's Supported Resistance Level Range (`0x2AD6`): minimum,
+/// maximum and increment, in FTMS units of 0.1 (FTMS 1.0.1 §4.13.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ResistanceRange {
+    /// The minimum level in 0.1 units.
+    pub min: u16,
+    /// The maximum level in 0.1 units.
+    pub max: u16,
+    /// The increment in 0.1 units.
+    pub increment: u16,
+}
+
+impl ResistanceRange {
+    /// The spec-conform fallback when the trainer does not expose `0x2AD6`:
+    /// the UINT8 payload range `0..=255` (0.0 … 25.5, step 0.1).
+    pub const fn spec_default() -> Self {
+        Self {
+            min: 0,
+            max: 255,
+            increment: 1,
+        }
+    }
+
+    /// The UINT8 Target Resistance Level payload value for a gear step:
+    /// gear 0 = minimum, gear 9 = maximum, linear in between, rounded
+    /// half-up and clamped to the UINT8 parameter `0..=255`.
+    pub fn level_for(&self, gear: sb_domain::GearLevel) -> u8 {
+        let span = u32::from(self.max.saturating_sub(self.min));
+        let offset = (span * u32::from(gear.value()) + 4) / 9;
+        let level = u32::from(self.min) + offset;
+        u8::try_from(level.min(255)).unwrap_or(u8::MAX)
+    }
+}
+
+/// Decode Supported Resistance Level Range (`0x2AD6`): three little-endian
+/// UINT16 (minimum, maximum, increment), six octets; shorter payloads and a
+/// maximum below the minimum are rejected, never guessed.
+pub fn parse_resistance_range(bytes: &[u8]) -> Option<ResistanceRange> {
+    if bytes.len() < 6 {
+        return None;
+    }
+    let min = u16::from_le_bytes([bytes[0], bytes[1]]);
+    let max = u16::from_le_bytes([bytes[2], bytes[3]]);
+    let increment = u16::from_le_bytes([bytes[4], bytes[5]]);
+    if max < min {
+        return None;
+    }
+    Some(ResistanceRange {
+        min,
+        max,
+        increment,
+    })
+}
+
+/// The FTMS Set Target Resistance Level write (opcode `0x04`): the SIM gear
+/// write of a free ride (WKT-26, operator decision 2026-12-23).
+///
+/// FTMS 1.0.1 §4.16.2.5 / Table 4.15 defines the parameter as **one UINT8**
+/// in unitless 0.1 resolution (max 25.5): `[0x04, level]`. `range` is the
+/// trainer's `0x2AD6` range, or [`ResistanceRange::spec_default`] when the
+/// trainer does not expose it.
+pub fn encode_target_resistance_level(
+    gear: sb_domain::GearLevel,
+    range: Option<ResistanceRange>,
+) -> [u8; 2] {
+    let level = range
+        .unwrap_or(ResistanceRange::spec_default())
+        .level_for(gear);
+    [ftms::OP_SET_TARGET_RESISTANCE, level]
 }
 
 /// The three BLE sensor services and their measurement payloads (DEV-02,
@@ -705,9 +771,9 @@ impl sb_ports::TrainerPort for NoRadio {
         ))
     }
 
-    fn set_resistance(
+    fn set_gear(
         &mut self,
-        _percent: sb_domain::ResistancePercent,
+        _gear: sb_domain::GearLevel,
     ) -> Result<sb_ports::Ack, sb_ports::PortError> {
         Err(sb_ports::PortError::Unavailable(
             "this build has no BLE adapter",
@@ -745,14 +811,66 @@ mod tests {
     }
 
     #[test]
-    fn target_resistance_is_tenths_of_a_percent_op_0x04() {
+    fn target_resistance_level_is_op_0x04_plus_one_uint8() {
         let subject =
-            |value| encode_target_resistance(sb_domain::ResistancePercent::new(value).unwrap());
-        // 0 % is the neutral baseline a free ride starts at, 42 % is 420
-        // tenths, 100 % is the top of the domain range.
-        assert_eq!(subject(0), [0x04, 0x00, 0x00]);
-        assert_eq!(subject(42), [0x04, 0xA4, 0x01]);
-        assert_eq!(subject(100), [0x04, 0xE8, 0x03]);
+            |value| encode_target_resistance_level(sb_domain::GearLevel::new(value).unwrap(), None);
+        // Spec-conform UINT8, 0.1 units, 0..=255: gear 0 = 0, gear 9 = 255.
+        assert_eq!(subject(0), [0x04, 0x00]);
+        assert_eq!(subject(3), [0x04, 85]);
+        assert_eq!(subject(9), [0x04, 255]);
+        // 12.5 => 0x7D is the FTMS 1.0.1 Table 4.15 vector.
+        let half = encode_target_resistance_level(
+            sb_domain::GearLevel::new(0).unwrap(),
+            Some(ResistanceRange {
+                min: 125,
+                max: 125,
+                increment: 1,
+            }),
+        );
+        assert_eq!(half, [0x04, 0x7D]);
+    }
+
+    #[test]
+    fn the_resistance_range_maps_gears_linearly_onto_the_uint8_parameter() {
+        let range = ResistanceRange {
+            min: 0,
+            max: 100, // 10.0
+            increment: 1,
+        };
+        let subject = |value| {
+            encode_target_resistance_level(sb_domain::GearLevel::new(value).unwrap(), Some(range))
+        };
+        assert_eq!(subject(0), [0x04, 0]);
+        assert_eq!(subject(9), [0x04, 100]);
+        // 6 => 100·6/9 = 66.7 → 67
+        assert_eq!(subject(6), [0x04, 67]);
+        let high = ResistanceRange {
+            min: 100,
+            max: 400,
+            increment: 1,
+        };
+        assert_eq!(high.level_for(sb_domain::GearLevel::new(0).unwrap()), 100);
+        // Clamped to the UINT8 parameter.
+        assert_eq!(high.level_for(sb_domain::GearLevel::new(9).unwrap()), 255);
+    }
+
+    #[test]
+    fn supported_resistance_range_parses_three_little_endian_uint16() {
+        let bytes = [0x00, 0x00, 0x64, 0x00, 0x01, 0x00];
+        assert_eq!(
+            parse_resistance_range(&bytes),
+            Some(ResistanceRange {
+                min: 0,
+                max: 100,
+                increment: 1,
+            })
+        );
+        assert_eq!(parse_resistance_range(&bytes[..5]), None);
+        // max below min is corrupt, not a range.
+        assert_eq!(
+            parse_resistance_range(&[0xFF, 0x00, 0x00, 0x00, 0x01, 0x00]),
+            None
+        );
     }
 
     #[test]

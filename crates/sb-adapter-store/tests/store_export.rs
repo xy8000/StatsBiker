@@ -15,14 +15,14 @@ use rusqlite::Connection;
 use sb_adapter_store::{DATABASE_FILE_NAME, FullStoreExport, SqliteStore, TemplateFolder};
 use sb_domain::{
     ConnectionLogEntry, ControlMode, DeviceId, DeviceRole, DeviceState, EndedBy, GapCause,
-    InterventionKind, Metric, Millis, RideDevice, RideGap, RideHeader, RideId, RideIntervention,
-    RidePlanSnapshot, Sample, SourceId, StartModeSource, Watt, WorkoutTemplate, build_plan,
-    starter_templates,
+    GearLevel, GearWattModel, InterventionKind, Metric, Millis, RideDevice, RideGap, RideHeader,
+    RideId, RideIntervention, RidePlanSnapshot, Sample, SourceId, StartModeSource, Watt,
+    WorkoutTemplate, build_plan, starter_templates,
 };
 use sb_ports::{
     DeletionReason, DuplicatesPort, FULL_STORE_FORMAT_VERSION, PlannedEntry, PlannedEntryPort,
     RememberedDevice, RememberedDevicesPort, RetentionPolicy, RetentionPort, RideLogPort,
-    SettingsPatch, SettingsPort, StoreExportPort,
+    SettingsPatch, SettingsPort, StoreExportPort, TrainerGearWattsPort,
 };
 use serde_json::{Value, json};
 
@@ -271,6 +271,12 @@ fn seeded_fixture(tag: &str) -> (TempDir, SqliteStore, TemplateFolder) {
         ))
         .unwrap();
     store
+        .store_trainer_gear_watts(
+            &DeviceId::new("kickr"),
+            &GearWattModel::from_pairs([(GearLevel::new(2).unwrap(), Watt::new(150).unwrap())]),
+        )
+        .unwrap();
+    store
         .add_planned_entry(&PlannedEntry::new(
             sb_domain::WorkoutId::new("own-threshold").unwrap(),
             sb_domain::CalendarDate::parse("2026-12-20").unwrap(),
@@ -360,6 +366,7 @@ fn dumped_object<'a>(doc: &'a Value, table: &str) -> &'a Value {
         "settings" => &doc["settings"],
         "source_priority" => &doc["source_priority"][0],
         "remembered_devices" => &doc["remembered_devices"][0],
+        "trainer_gear_watts" => &doc["trainer_gear_watts"][0],
         "library_seed" => &doc["library_seed"],
         "planned_entries" => &doc["planned_entries"][0],
         "last_ridden" => &doc["last_ridden"],
@@ -424,6 +431,7 @@ fn the_dump_contains_every_table_and_every_column_and_parses_back() {
         "settings",
         "source_priority",
         "remembered_devices",
+        "trainer_gear_watts",
         "library_seed",
         "planned_entries",
         "last_ridden",
@@ -505,6 +513,9 @@ fn the_dump_contains_every_table_and_every_column_and_parses_back() {
     assert_eq!(doc["source_priority"][1]["rank"], json!(1));
     assert_eq!(doc["remembered_devices"][0]["device_id"], json!("kickr"));
     assert_eq!(doc["remembered_devices"][0]["role"], json!("control"));
+    assert_eq!(doc["trainer_gear_watts"][0]["device_id"], json!("kickr"));
+    assert_eq!(doc["trainer_gear_watts"][0]["gear"], json!(2));
+    assert_eq!(doc["trainer_gear_watts"][0]["watts"], json!(150));
     assert_eq!(doc["library_seed"], json!({ "id": 1 }));
     assert_eq!(doc["last_ridden"]["workout_id"], json!("own-threshold"));
     let planned_dates: Vec<&str> = doc["planned_entries"]
@@ -683,6 +694,7 @@ fn an_empty_store_produces_a_valid_document() {
     assert_eq!(doc["planned_entries"], json!([]));
     assert_eq!(doc["source_priority"], json!([]));
     assert_eq!(doc["remembered_devices"], json!([]));
+    assert_eq!(doc["trainer_gear_watts"], json!([]));
     assert_eq!(doc["last_ridden"], json!(null));
 
     // Strip the seeded library and the folder: the empty state of §9 of the
@@ -719,6 +731,7 @@ fn an_empty_store_produces_a_valid_document() {
             "start_scale_n": 0
         },
         "source_priority": [],
+        "trainer_gear_watts": [],
         "templates": []
     });
     assert_eq!(

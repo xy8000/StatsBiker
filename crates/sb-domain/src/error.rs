@@ -45,8 +45,10 @@ pub enum DomainError {
     #[error("percent target must be 0..=250 % of FTP")]
     PercentOutOfRange(u16),
 
-    #[error("manual resistance {0} % is outside 0..=100 %")]
-    ResistanceOutOfRange(u16),
+    /// A SIM gear step is outside the domain's `0..=9` ten-step range
+    /// (WKT-26, operator decision 2026-12-23).
+    #[error("SIM gear {0} is outside 0..=9")]
+    GearOutOfRange(u16),
 
     /// A manual ERG target of a free ride is outside the domain's documented
     /// `25..=1500 W` bounds (WKT-26, operator decision 2026-12-20).

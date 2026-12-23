@@ -23,8 +23,8 @@ use sb_adapter_sim::{Fault, SimProbe, SimSensorKind, SimTrainer};
 use sb_adapter_store::SqliteStore;
 use sb_app::WorkoutLibrary;
 use sb_domain::{
-    ConnectionLogEntry, ConnectionLogEvent, DeviceId, DeviceRole, DeviceState, Metric,
-    ReconnectOutcome, ResistancePercent, RideId, SourceId, Watt,
+    ConnectionLogEntry, ConnectionLogEvent, DeviceId, DeviceRole, DeviceState, GearLevel, Metric,
+    ReconnectOutcome, RideId, SourceId, Watt,
 };
 use sb_ports::{
     Ack, Capabilities, ClockPort, DiscoveredTrainer, PortError, RememberedDevice,
@@ -111,8 +111,8 @@ impl TrainerPort for SharedSim {
         self.sim.lock().unwrap().release()
     }
 
-    fn set_resistance(&mut self, percent: ResistancePercent) -> Result<Ack, PortError> {
-        self.sim.lock().unwrap().set_resistance(percent)
+    fn set_gear(&mut self, percent: GearLevel) -> Result<Ack, PortError> {
+        self.sim.lock().unwrap().set_gear(percent)
     }
 
     fn state(&self) -> DeviceState {
@@ -157,8 +157,8 @@ impl TrainerPort for SharedFake {
         self.0.lock().unwrap().release()
     }
 
-    fn set_resistance(&mut self, percent: ResistancePercent) -> Result<Ack, PortError> {
-        self.0.lock().unwrap().set_resistance(percent)
+    fn set_gear(&mut self, percent: GearLevel) -> Result<Ack, PortError> {
+        self.0.lock().unwrap().set_gear(percent)
     }
 
     fn state(&self) -> DeviceState {

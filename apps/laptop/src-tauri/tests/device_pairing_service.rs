@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use sb_adapter_store::SqliteStore;
 use sb_app::{HostCapabilities, WorkoutLibrary};
-use sb_domain::{DeviceId, DeviceState, ResistancePercent, Watt};
+use sb_domain::{DeviceId, DeviceState, GearLevel, Watt};
 use sb_ports::{
     Ack, BodyLocation, Capabilities, ClockPort, DiscoveredTrainer, PortError, SampleTick,
     ScanCancel, ScanHandle, SensorFacts, TrainerPort,
@@ -258,8 +258,8 @@ impl TrainerPort for CancellableDouble {
         self.inner.release()
     }
 
-    fn set_resistance(&mut self, percent: ResistancePercent) -> Result<Ack, PortError> {
-        self.inner.set_resistance(percent)
+    fn set_gear(&mut self, percent: GearLevel) -> Result<Ack, PortError> {
+        self.inner.set_gear(percent)
     }
 
     fn state(&self) -> DeviceState {
@@ -346,8 +346,8 @@ impl TrainerPort for SharedTrainer {
         self.0.lock().unwrap().release()
     }
 
-    fn set_resistance(&mut self, percent: ResistancePercent) -> Result<Ack, PortError> {
-        self.0.lock().unwrap().set_resistance(percent)
+    fn set_gear(&mut self, percent: GearLevel) -> Result<Ack, PortError> {
+        self.0.lock().unwrap().set_gear(percent)
     }
 
     fn state(&self) -> DeviceState {
@@ -584,8 +584,8 @@ impl TrainerPort for OutOfBandScan {
         self.inner.release()
     }
 
-    fn set_resistance(&mut self, percent: ResistancePercent) -> Result<Ack, PortError> {
-        self.inner.set_resistance(percent)
+    fn set_gear(&mut self, percent: GearLevel) -> Result<Ack, PortError> {
+        self.inner.set_gear(percent)
     }
 
     fn state(&self) -> DeviceState {
@@ -770,8 +770,8 @@ impl TrainerPort for BlockingConnect {
         self.inner.release()
     }
 
-    fn set_resistance(&mut self, percent: ResistancePercent) -> Result<Ack, PortError> {
-        self.inner.set_resistance(percent)
+    fn set_gear(&mut self, percent: GearLevel) -> Result<Ack, PortError> {
+        self.inner.set_gear(percent)
     }
 
     fn state(&self) -> DeviceState {

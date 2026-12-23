@@ -895,7 +895,7 @@ NFR-63) and the contract component **`ScaleStepper`** (`cmp / scale-stepper`,
 | action bar | — | `<sb-bottom-bar-two-action>`: `Next` (secondary 132) \| `Pause` (primary 200) at the bottom edge (frame 0, 756 · 390 × 88). Forward only — **no `Previous` anywhere** (WKT-12, NFR-30). A free ride hides `Next` and carries `Pause` only (the `07` frame) |
 | paused (DSN-14) | `paused`, `elapsedMs`, `blockIndex`, `blockCount`, `plan.blocks` | a `DialogForm` over a full-frame scrim: title `Paused`, the frozen `ELAPSED` 44/600 figure from `elapsedMs` (the core freezes the clock; the screen owns no timer), the one 13/400 context line (`<block> · interval n of m`; `Free ride · Manual resistance` on a free ride), `End workout` (secondary, warning tone) and `Continue` (primary). Close hidden; `End workout` emits one routed `sb-action { name: "end", route: "summary" }` — one tap, no confirmation |
 | resuming (DSN-14) | `inLeadIn`, `live.leadInRemainingMs` | the same card with the big 44/600 figure now the remaining lead-in seconds `5 … 1` from the core's `leadInRemainingMs` (one number per second, no UI timer — v0.1.8), the frozen `ELAPSED` time moved into the caption line (`ELAPSED 37:30`), the 13/400 context line, the five-segment lead-in track (`n` of 5 lit) and ONE full-width disabled primary slot `Resuming in n` — no secondary, no close, **no cancel control** (LIVE-12) |
-| free ride (WKT-26) | `live.freeRide`, `elapsedMs`, `live.resistanceLevel` | greyed gauge, no progress bar (detached), no control band, no overview; the two remaining-time rows become `ELAPSED` and `RESISTANCE` (manual SIM resistance, `N.A.` when null); header `Free ride` / `Manual resistance`; switch shows SIM; bar `Pause` only |
+| free ride (WKT-26) | `live.freeRide`, `elapsedMs`, `live.gearLevel` | greyed gauge, no progress bar (detached), no control band, no overview; the two remaining-time rows become `ELAPSED` and `RESISTANCE` (SIM gear `n / 9`, `N.A.` when null); header `Free ride` / `Manual resistance`; switch shows SIM; bar `Pause` only |
 
 **`ScaleStepper`** (`cmp / scale-stepper`, 190 × 56, `State = default | at min
 | at max`): label, `− | value % | +` group, no bounds line (the ride band has no
@@ -2944,10 +2944,10 @@ ihn auf ERG, kann ich dann Wattzahl einstellen … mit den gleichen Komponenten
 |---|---|
 | `ride/RideGraph.ts` | The live graph gained a `free` boolean prop (`<sb-ride-graph free>`): it draws the ridden watts only — the screen passes `plan: []` and the scene never draws a plan fill, zone band or target trace; `freeRideRange(elapsedMs)` is a rolling 10-minute window that ends at the ride time (0:00 … 10:00 until the ride passes ten minutes, then it slides; "now" sits at the right edge); the window switch is off (`data-window="off"`, `data-mode="free"`), the x-range follows `freeRideRange`, the playhead is never drawn (`syncPlayhead` skips the free face; superseded by the v0.1.8 free-ride fix below: the playhead now runs with the ride time), and the reserved notice rail stays. The two axes (`Power (W)` / `Heart rate (bpm)`), grid and time labels are the unchanged live graph's. |
 | `screens/Workout.ts` — wide | The free ride's chart column is the normal composition `ChartPanel` (Wide) + `<sb-ride-graph>` (+ the reserved notice rail) — the "No plan" elapsed panel is gone; `OverviewStrip` stays off. Stats column: `StatPower` + `StatTrio` in SIM (third cell `RESISTANCE`, as before); in ERG the `StatTarget` cell stands in the planned target position (`TARGET · ENFORCED IN ERG`, no zone chip, `TARGET · 20 % HOLD` / `writtenTargetW` while paused) and the trio's third cell reads `ELAPSED` (the core reports no resistance in ERG). `CurrentBlock` stays off on a free ride. |
-| `screens/Workout.ts` — controls | The footer and the compact band reuse the shared contract `<sb-stepper>` (no new control component) as the free ride's one manual control, travelling between band and footer like the `ScaleStepper` (which stays hidden — no plan): in **SIM** it is the manual resistance (`RESISTANCE`, value from `live.resistanceLevel`, unit `%`, step 5, bounds `0 – 100 %` mirroring `sb_domain::resistance`); in **ERG** it is the manual watt target (label hidden, value from `dto.targetW`, unit `W`, bounds `"freeTargetMinW – freeTargetMaxW W"`, `min`/`max`/`step` straight from the DTO's `freeTargetMinW/MaxW/StepW`), and the compact band shows the target readout beside it (`headerTargetLabel` / `targetReadoutW` — the planned band's readout). The compact/phone screen keeps the greyed gauge and draws no graph (LIVE-01, LIVE-02). With no DTO value for the mode's control (e.g. a trainer without resistance), the stepper and its band are detached and the action bar takes the `auto` margin (`data-free-stepper="false"`). Mode switch stays the same `SegmentedControl` (header on the phone, footer on the laptop) and the header sub line follows the mode (`Manual resistance` / `Manual target`); the paused card's context reads `Free ride · Manual target` in ERG. |
-| `app.ts` | `rideCommandFor` maps the screen's `freeTargetUp`/`freeTargetDown` re-emit to `set_free_target { targetW }` and `resistanceUp`/`resistanceDown` to `set_resistance { percent }`. The screen adds the stepper's `delta` (the DTO's step) to the DTO's current value and re-emits the absolute value — the command signature takes an absolute value; the stepper disables the buttons at the DTO bounds and the core validates; the display always follows the DTO (command answer / poll). Non-whole values are dropped, never sent. |
+| `screens/Workout.ts` — controls | The footer and the compact band reuse the shared contract `<sb-stepper>` (no new control component) as the free ride's one manual control, travelling between band and footer like the `ScaleStepper` (which stays hidden — no plan): in **SIM** it is the manual gear (`RESISTANCE`, value from `live.gearLevel`, unit `/ 9`, step 1, bounds `0..=9` mirroring `sb_domain::gear`, no bounds line); in **ERG** it is the manual watt target (label hidden, value from `dto.targetW`, unit `W`, bounds `"freeTargetMinW – freeTargetMaxW W"`, `min`/`max`/`step` straight from the DTO's `freeTargetMinW/MaxW/StepW`), and the compact band shows the target readout beside it (`headerTargetLabel` / `targetReadoutW` — the planned band's readout). The compact/phone screen keeps the greyed gauge and draws no graph (LIVE-01, LIVE-02). With no DTO value for the mode's control (e.g. a trainer without resistance), the stepper and its band are detached and the action bar takes the `auto` margin (`data-free-stepper="false"`). Mode switch stays the same `SegmentedControl` (header on the phone, footer on the laptop) and the header sub line follows the mode (`Manual resistance` / `Manual target`); the paused card's context reads `Free ride · Manual target` in ERG. |
+| `app.ts` | `rideCommandFor` maps the screen's `freeTargetUp`/`freeTargetDown` re-emit to `set_free_target { targetW }` and `resistanceUp`/`resistanceDown` to `set_gear { gear }`. The screen adds the stepper's `delta` (the DTO's step) to the DTO's current value and re-emits the absolute value — the command signature takes an absolute value; the stepper disables the buttons at the DTO bounds and the core validates; the display always follows the DTO (command answer / poll). Non-whole values are dropped, never sent. |
 | Strings | `screens.workout.manualTarget` (`Manual target`); `screens.workout.wide.freeRideNote` removed with the panel. |
-| Fixture transport | The `free` set (`?route=workout&fixture=free`) mirrors the core: `set_control_mode` remembers SIM ↔ ERG (first SIM → ERG opens the target at `effectiveFtpW`, ERG hides `resistanceLevel`), `set_free_target` / `set_resistance` store the value while their mode is in force, `start_free_ride` resets to the SIM baseline, `session_state` answers the current snapshot. `tests/fixtures/session-state-free.json` now carries a 31-point ridden-watts trace for the graph. |
+| Fixture transport | The `free` set (`?route=workout&fixture=free`) mirrors the core: `set_control_mode` remembers SIM ↔ ERG (first SIM → ERG opens the target at `effectiveFtpW`, ERG hides `gearLevel`), `set_free_target` / `set_gear` store the value while their mode is in force, `start_free_ride` resets to the SIM baseline, `session_state` answers the current snapshot. `tests/fixtures/session-state-free.json` now carries a 31-point ridden-watts trace for the graph. |
 
 Recorded decisions / deviations: no `docs/requirements.md` row is overridden by
 this UI slice — the parent card already amended `WKT-26`, `LIVE-02`, `LIVE-11`,
@@ -2955,7 +2955,7 @@ this UI slice — the parent card already amended `WKT-26`, `LIVE-02`, `LIVE-11`
 the greyed gauge (LIVE-01) and draws no graph, as the card instructs and
 `LIVE-02` records ("the compact app keeps the greyed gauge"). The free ride's
 resistance stepper has no DTO bounds/step fields (only the ERG target got
-`freeTargetMinW/MaxW/StepW`), so `RESISTANCE_MIN/MAX_PERCENT` (0 / 100, matching
+`freeTargetMinW/MaxW/StepW`), so `GEAR_MIN/MAX/STEP` (0 / 9 / 1, matching
 `sb_domain::resistance`) and `RESISTANCE_STEP_PERCENT` (5) live as documented
 screen constants. The resistance stepper shows its `RESISTANCE` label (the
 planned `ScaleStepper` hides its label because the target readout names it; in
@@ -2975,7 +2975,7 @@ strip / playhead / window switch, SIM `RESISTANCE` third cell, ERG target cell
 plus `ELAPSED` third cell, missing resistance / NaN elapsed guards),
 `ui/src/ride/RideGraph.test.ts` (`freeRideRange`, free scene with no plan runs
 even when a plan is passed, no playhead/window switch, attribute form, switch
-back to the planned face), `ui/src/app-live.test.ts` (`set_resistance` /
+back to the planned face), `ui/src/app-live.test.ts` (`set_gear` /
 `set_free_target` wiring through the shell, malformed actions dropped),
 `ui/src/fixtures/transport.test.ts` (the stateful `free` set),
 `ui/tests/wide-ride-css.test.ts`, `ui/tests/border-fill-css.test.ts` and
@@ -3150,7 +3150,7 @@ belegt):
 
 | Stelle | Was passierte |
 |---|---|
-| `ui/src/app.ts` `runModeCommand` | `if (this.#commandBusy) return;` — ein Modus-Tap, der während eines anderen Kommandos kam (im Free Ride der Resistenz-Stepper, `set_resistance`), wurde **still** verworfen: kein `set_control_mode`, kein Fehler, kein Hinweis. |
+| `ui/src/app.ts` `runModeCommand` | `if (this.#commandBusy) return;` — ein Modus-Tap, der während eines anderen Kommandos kam (im Free Ride der Gang-Stepper, `set_gear`), wurde **still** verworfen: kein `set_control_mode`, kein Fehler, kein Hinweis. |
 | `ui/src/screens/Workout.ts` `#modeOverride` | Der Tap setzte den Override optimistisch auf ERG; gelöscht wurde er nur, wenn der Poll einen **anderen** Core-Modus meldete (`dto`-Setter). Blieb der Core in SIM (Modus änderte sich nie), blieb der Override für immer stehen. |
 | `SegmentedControl.onClick` | Das aktive Segment emittiert nichts — der Schalter malte ERG aktiv, also schluckte jeder weitere Klick auf ERG jede Eingabe. Ergebnis: Anzeige ERG, Core SIM, kein Feedback. |
 
@@ -3173,7 +3173,7 @@ unverändert (nur Tests dort). Keine `docs/requirements.md`-Änderung (die
 Anforderung „kein stiller Ausfall“ / WKT-18 deckt das Verhalten bereits),
 `work-packages.csv` unverändert.
 
-Tests: `ui/src/app-live.test.ts` (Modus-Tap während laufendem `set_resistance`
+Tests: `ui/src/app-live.test.ts` (Modus-Tap während laufendem `set_gear`
 wird nachgereicht und der Core schaltet wirklich; verworfener Tap, wenn der
 Ride-Screen vorher verlassen wird; Antwort mit altem Modus wird als Hinweis
 benannt; aktives Segment ohne Request), `ui/src/screens/Workout.test.ts`
@@ -3969,7 +3969,7 @@ Three operator findings from the v0.1.11 release feedback, one PR.
   `Action:` the command that failed (`capabilities`, `go`, `pause`,
   `resume`, `next_block`, `step_scale`, `finish_ride`, `session_state`,
   `start_free_ride`, `resume_unfinished_ride`, `start_fresh`,
-  `notice_action`, `reopen_notice`, `set_free_target`, `set_resistance`,
+  `notice_action`, `reopen_notice`, `set_free_target`, `set_gear`,
   `boot` for the boot-side failures), `Route:` the route at failure time,
   `Version:` `APP_VERSION`, `Time:` the ISO time captured in `#fail`.
   `#fail(token, error, action)` stores action, route and time once; `Retry`

@@ -67,6 +67,10 @@ impl StoreExportPort for FullStoreExport<'_> {
             "remembered_devices".to_string(),
             export_remembered_devices(&tx)?,
         );
+        doc.insert(
+            "trainer_gear_watts".to_string(),
+            export_trainer_gear_watts(&tx)?,
+        );
         doc.insert("library_seed".to_string(), export_library_seed(&tx)?);
         doc.insert("planned_entries".to_string(), export_planned_entries(&tx)?);
         doc.insert("last_ridden".to_string(), export_last_ridden(&tx)?);
@@ -205,6 +209,21 @@ fn export_remembered_devices(conn: &Connection) -> Result<Value, PortError> {
             col("device_id", Kind::Text),
             col("name", Kind::Text),
             col("role", Kind::Text),
+        ],
+    )?))
+}
+
+fn export_trainer_gear_watts(conn: &Connection) -> Result<Value, PortError> {
+    Ok(Value::Array(rows(
+        conn,
+        "SELECT device_id, gear, watts, updated_at_ms FROM trainer_gear_watts \
+         ORDER BY device_id ASC, gear ASC",
+        &[],
+        &[
+            col("device_id", Kind::Text),
+            col("gear", Kind::Int),
+            col("watts", Kind::Int),
+            col("updated_at_ms", Kind::Int),
         ],
     )?))
 }

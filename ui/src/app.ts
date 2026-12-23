@@ -51,7 +51,7 @@ import {
   sessionState,
   setControlMode,
   setFreeTarget,
-  setResistance,
+  setGear,
   setTransport,
   startFreeRide,
   startFresh,
@@ -1411,7 +1411,7 @@ export class SbAppShell extends SbElement {
       controlMode?: unknown;
       noticeId?: unknown;
       targetW?: unknown;
-      percent?: unknown;
+      gear?: unknown;
     }
   ): {
     run: () => Promise<SessionStateDto>;
@@ -1463,11 +1463,11 @@ export class SbAppShell extends SbElement {
       }
       case actions.resistanceDown:
       case actions.resistanceUp: {
-        // The free ride's manual SIM resistance (WKT-26): the absolute
-        // percent the screen derived from the DTO's `resistanceLevel`; the
-        // core validates 0…=100 % and writes the trainer's resistance target.
-        const percent = wholeNumber(detail.percent);
-        return percent === null ? null : command(() => setResistance(percent), "set_resistance");
+        // The free ride's SIM gear (WKT-26, operator decision 2026-12-23): the
+        // absolute gear step the screen derived from the DTO's `gearLevel`;
+        // the core validates 0…=9 and writes the trainer's gear command.
+        const gear = wholeNumber(detail.gear);
+        return gear === null ? null : command(() => setGear(gear), "set_gear");
       }
       case actions.reopen: {
         // The standing-row tap (NTC-01): the screen re-emits `{ name:
@@ -1545,7 +1545,7 @@ export class SbAppShell extends SbElement {
       delta,
       noticeId,
       targetW,
-      percent,
+      gear,
       rideId,
       mergedFrom,
       athleteName
@@ -1558,7 +1558,7 @@ export class SbAppShell extends SbElement {
       delta?: unknown;
       noticeId?: unknown;
       targetW?: unknown;
-      percent?: unknown;
+      gear?: unknown;
       rideId?: unknown;
       mergedFrom?: unknown;
       athleteName?: unknown;
@@ -1648,7 +1648,7 @@ export class SbAppShell extends SbElement {
         controlMode,
         noticeId,
         targetW,
-        percent
+        gear
       });
       if (command !== null) {
         if (command.mode !== null) void this.runModeCommand(command.run, command.mode);
@@ -1780,7 +1780,7 @@ function scaleDelta(value: unknown, fallback: number): number {
 
 /**
  * A whole-number command value carried in an action detail (the free ride's
- * `targetW` in watts and `percent` of resistance, WKT-26): anything but a
+ * `targetW` in watts and `gear` 0…=9, WKT-26): anything but a
  * finite number is null (the command is not sent).
  */
 function wholeNumber(value: unknown): number | null {

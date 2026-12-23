@@ -446,10 +446,12 @@ progressPermille: number,
  */
 freeRide: boolean, 
 /**
- * The manual SIM resistance in percent while SIM is in force; `null` in
- * ERG (the free ride's watt target takes that place).
+ * The free ride's SIM gear `0..=9` while SIM is in force (WKT-26,
+ * operator decision 2026-12-23): gear 0 = no resistance, gear 9 the
+ * highest step; `null` in ERG (the free ride's watt target takes that
+ * place) and on a planned ride.
  */
-resistanceLevel: number | null, 
+gearLevel: number | null, 
 /**
  * The 5 s resume lead-in still running, 0 when none is (LIVE-12).
  */
@@ -1260,7 +1262,7 @@ export type ValueReadingDto = {
 valueType: string, 
 /**
  * The value: watts, rpm, bpm and km/h for the measured types, watts
- * (ERG) or percent (SIM) for the target; `null` when absent.
+ * (ERG) or the SIM gear `0..=9` (SIM) for the target; `null` when absent.
  */
 value: number | null, 
 /**
@@ -1285,9 +1287,8 @@ ageMs: number | null,
  */
 stale: boolean, 
 /**
- * `erg` (the written ERG target in watts) or `sim` (the manual SIM
- * resistance in percent) for the target; `null` for the four measured
- * types and without a ride.
+ * `erg` (the written ERG target in watts) or `sim` (the SIM gear `0..=9`)
+ * for the target; `null` for the four measured types and without a ride.
  */
 mode: string | null, };
 

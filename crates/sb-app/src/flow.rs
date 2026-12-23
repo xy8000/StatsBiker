@@ -33,15 +33,14 @@
 use sb_domain::{
     Block, ConnectionLogEntry, ControlMode, DeviceId, DeviceRole, DeviceState, DomainError,
     EndedBy, ErgPolicy, FTP_DEFAULT_W, FTP_MAX_W, FTP_MIN_W, Fault, FaultClass, FaultContext,
-    FaultDetection, FaultEvent, FreeTarget, FtpScale, InterventionKind, MaxHr, Metric, Millis,
-    Notice, NoticeAcknowledgedBy, NoticeAction, NoticeBook, NoticeCause, NoticeLogEntry,
-    NoticePhase, NoticeSeverity, NoticeSource, NoticeSpec, PauseEvent, Plan,
-    RESISTANCE_DEFAULT_PERCENT, RESUME_LEAD_IN, ReconnectAttempt, ReconnectLadder,
-    ReconnectOutcome, ResistancePercent, RideDevice, RideGap, RideHeader, RideId, RideIntervention,
-    RidePlanSnapshot, SCALE_DEFAULT_N, SCALE_MAX_N, SCALE_MIN_N, SetpointAttempt, SetpointState,
-    SourcePriority, StartModeSource, Watt, WorkoutId, WorkoutTemplate, advance_block,
-    block_elapsed_ms, build_plan, momentary_target, notice_phase, reconnect_delay_ms,
-    resume_execution,
+    FaultDetection, FaultEvent, FreeTarget, FtpScale, GEAR_DEFAULT, GEAR_WATT_SETTLE_MS, GearLevel,
+    GearWattModel, InterventionKind, MaxHr, Metric, Millis, Notice, NoticeAcknowledgedBy,
+    NoticeAction, NoticeBook, NoticeCause, NoticeLogEntry, NoticePhase, NoticeSeverity,
+    NoticeSource, NoticeSpec, PauseEvent, Plan, RESUME_LEAD_IN, ReconnectAttempt, ReconnectLadder,
+    ReconnectOutcome, RideDevice, RideGap, RideHeader, RideId, RideIntervention, RidePlanSnapshot,
+    SCALE_DEFAULT_N, SCALE_MAX_N, SCALE_MIN_N, SetpointAttempt, SetpointState, SourcePriority,
+    StartModeSource, Watt, WorkoutId, WorkoutTemplate, advance_block, block_elapsed_ms, build_plan,
+    momentary_target, notice_phase, reconnect_delay_ms, resume_execution,
 };
 use sb_ports::{
     Ack, Capabilities, ClockPort, Finalised, PortError, READ_ONLY_TRAINER_REASON, RememberedDevice,
@@ -333,9 +332,7 @@ pub struct GoPreparation {
 /// What a free ride's start has to write before it can commit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FreeRideWrite {
-    Release {
-        resistance: Option<ResistancePercent>,
-    },
+    Release { gear: Option<GearLevel> },
 }
 
 /// The decision half of a free ride's start.
@@ -378,7 +375,17 @@ pub struct ResumePreparation {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ModeWrite {
     Release,
-    EnterErg { written: Watt, ticket: TargetTicket },
+    EnterErg {
+        written: Watt,
+        ticket: TargetTicket,
+    },
+    /// A free ride's ERG → SIM switch (WKT-26, operator decision
+    /// 2026-12-23): `release()` first, then `set_gear(gear)` when the trainer
+    /// accepts gear writes (`gear = None` when the resistance capability is
+    /// missing). Only both acknowledgements commit the mode switch.
+    ReleaseThenGear {
+        gear: Option<GearLevel>,
+    },
 }
 
 /// The decision half of a mode switch.
@@ -387,18 +394,25 @@ pub struct ModePreparation {
     pub noop: bool,
     pub at: Millis,
     pub mode: ControlMode,
+    /// The SIM gear selected by this switch (remembered or chosen from the
+    /// learned watt model); `None` on a planned ride and on ERG switches.
+    pub gear: Option<GearLevel>,
 }
 
 /// The port outcome of a mode switch, matching [`ModeWrite`].
 pub enum ModeOutcome {
     Release(Result<(), PortError>),
     EnterErg(Result<Ack, PortError>),
+    /// The release, then the gear write: `Ok(None)` when no gear write was
+    /// needed (no resistance capability), `Ok(Some(ack))` when both the
+    /// release and the gear write were acknowledged.
+    ReleaseThenGear(Result<Option<Ack>, PortError>),
 }
 
-/// The decision half of a `set_resistance` command.
+/// The decision half of a `set_gear` command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ResistancePreparation {
-    pub level: ResistancePercent,
+pub struct GearPreparation {
+    pub level: GearLevel,
 }
 
 /// What a notice action has to write before it can commit.
@@ -407,6 +421,11 @@ pub enum NoticeWrite {
     None,
     Release,
     Target(TargetTicket),
+    /// A free ride's notice-driven switch to SIM: release, then the selected
+    /// gear when the trainer accepts gear writes.
+    ReleaseThenGear {
+        gear: Option<GearLevel>,
+    },
 }
 
 /// The decision half of a notice action.
@@ -415,12 +434,24 @@ pub struct NoticePreparation {
     notice_id: String,
     at: Millis,
     sim_intervention: bool,
+    /// The SIM gear selected by a notice-driven switch to SIM.
+    gear: Option<GearLevel>,
 }
 
 /// The port outcome of a notice action, matching [`NoticeWrite`].
 pub enum NoticeOutcome {
     Release(Result<(), PortError>),
     Target(Result<Ack, PortError>),
+    ReleaseThenGear(Result<Option<Ack>, PortError>),
+}
+
+/// One learned update the core hands to the shell (WKT-26, operator decision
+/// 2026-12-23): the whole updated model of the control trainer, written
+/// transactionally through [`sb_ports::TrainerGearWattsPort`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GearWattUpdate {
+    pub device_id: DeviceId,
+    pub model: GearWattModel,
 }
 
 struct SelectedWorkout {
@@ -439,7 +470,7 @@ struct SelectedWorkout {
 ///
 /// A **free ride** (WKT-26, BE-22; operator decision 2026-12-20) is the same
 /// running ride with `plan: None` and `free_ride = true`: no plan, no zones,
-/// SIM with a manual resistance (`resistance_level`) or ERG with a manual watt
+/// SIM with a manual gear (`gear_level`, 0..=9) or ERG with a manual watt
 /// target (`free_target`) — recording, the clock, pause and the connection log
 /// run exactly as in a planned workout.
 struct RunningWorkout {
@@ -496,12 +527,19 @@ struct RunningWorkout {
     /// changes the ride's mode, never these.
     start_mode: ControlMode,
     start_mode_source: StartModeSource,
-    /// The manual SIM resistance in force on a free ride, percent (WKT-26,
-    /// BE-22; extended by the operator decision 2026-12-20 to a free ride that
-    /// switches between manual SIM resistance and a manual ERG watt target):
-    /// kept across a switch to ERG so returning to SIM shows the same
-    /// resistance; the live DTO reports it only while SIM is in force.
-    resistance_level: Option<u8>,
+    /// The SIM gear in force on a free ride (WKT-26, operator decision
+    /// 2026-12-23): kept across a switch to ERG so returning to SIM shows and
+    /// re-writes the same gear; the live DTO reports it only while SIM is in
+    /// force. `Some(0)` on a fresh free ride (the neutral baseline), even in
+    /// record-only, so the screen shows a gear.
+    gear_level: Option<GearLevel>,
+    /// Whether the gear is the athlete's choice (set with the stepper or
+    /// determined by the ERG → SIM rule). The start baseline 0 is **not** a
+    /// choice: the first switch back to SIM must not fall back to it.
+    gear_chosen: bool,
+    /// The grade-2 SIM learning state of this ride (WKT-26, operator decision
+    /// 2026-12-23): settle timer and per-gear power sums.
+    gear_learn: GearLearn,
     /// The manual ERG watt target of a free ride (WKT-26, operator decision
     /// 2026-12-20): `None` in SIM until the first switch to ERG adopts the
     /// default ([`FreeTarget::default_for`]), then kept across ERG → SIM →
@@ -536,6 +574,98 @@ struct RunningWorkout {
     /// Every reconnect attempt of this ride, oldest first — the reconnect
     /// rows of the connection log (DEV-10, BE-20).
     reconnect_attempts: Vec<ReconnectAttempt>,
+}
+
+/// The per-ride SIM gear-watt learning state (WKT-26, operator decision
+/// 2026-12-23): one settling time after a gear or mode change before samples
+/// count, then a per-gear power sum/count. Each gear is merged into the
+/// trainer's model at most once per ride (`flushed`).
+#[derive(Debug, Clone, Default)]
+struct GearLearn {
+    /// Ride time the current gear/mode has been stable since; `None` until a
+    /// reset (start, gear change, mode switch).
+    settled_from_ms: Option<i64>,
+    sum_watts: [u64; 10],
+    count: [u64; 10],
+    flushed: [bool; 10],
+}
+
+impl GearLearn {
+    /// Restart the settling window at `at_ms` (gear or mode changed).
+    fn reset_window(&mut self, at_ms: i64) {
+        self.settled_from_ms = Some(at_ms);
+    }
+
+    /// Take the ride mean of one gear (rounded half-up, at least 1 W) and
+    /// clear its accumulator; `None` when no sample counted.
+    fn take_mean(&mut self, gear: GearLevel) -> Option<Watt> {
+        let index = usize::from(gear.value());
+        let count = std::mem::take(&mut self.count[index]);
+        let sum = std::mem::take(&mut self.sum_watts[index]);
+        if count == 0 {
+            return None;
+        }
+        let mean = ((sum + count / 2) / count).max(1);
+        Some(Watt::saturating(u16::try_from(mean).unwrap_or(u16::MAX)))
+    }
+}
+
+/// The gear a free ride enters SIM with (WKT-26, operator decision
+/// 2026-12-23): the remembered choice when the athlete (or an earlier switch)
+/// chose one; otherwise the learned gear whose wattage is the greatest `≤` the
+/// current ERG target — never above it — falling back to gear 2 when the
+/// watt/gear relation is unknown.
+fn sim_gear_selection(model: &GearWattModel, running: &RunningWorkout) -> GearLevel {
+    if running.gear_chosen
+        && let Some(gear) = running.gear_level
+    {
+        return gear;
+    }
+    let target = running
+        .free_target
+        .map(FreeTarget::watts)
+        .unwrap_or_else(|| running.scale.effective_ftp());
+    model.gear_for_watt(target)
+}
+
+/// Merge the ride mean of `only` (`Some(gear)`) or of every pending gear
+/// (`None`) into the control trainer's model (WKT-26, operator decision
+/// 2026-12-23); each gear is merged at most once per ride. Pushes one update
+/// carrying the whole model for the shell to write transactionally.
+fn flush_gear_watt(
+    running: &mut RunningWorkout,
+    device: Option<&DeviceId>,
+    model: &mut GearWattModel,
+    updates: &mut Vec<GearWattUpdate>,
+    only: Option<GearLevel>,
+) {
+    let Some(device_id) = device else {
+        return;
+    };
+    let gears: Vec<GearLevel> = match only {
+        Some(gear) => vec![gear],
+        None => (sb_domain::GEAR_MIN..=sb_domain::GEAR_MAX)
+            .filter_map(|value| GearLevel::new(value).ok())
+            .collect(),
+    };
+    let mut changed = false;
+    for gear in gears {
+        let index = usize::from(gear.value());
+        if running.gear_learn.flushed[index] {
+            continue;
+        }
+        if let Some(mean) = running.gear_learn.take_mean(gear) {
+            model.learn_ride_mean(gear, mean);
+            running.gear_learn.flushed[index] = true;
+            changed = true;
+        }
+    }
+    if changed {
+        updates.push(GearWattUpdate {
+            device_id: device_id.clone(),
+            model: model.clone(),
+        });
+    }
 }
 
 /// One device's reconnect ladder (DEV-07, BE-18): which device is
@@ -1014,6 +1144,71 @@ impl RunningWorkout {
         u32::try_from(count).unwrap_or(u32::MAX).max(1)
     }
 
+    /// Feed the newly pumped samples into the SIM gear-watt learning of this
+    /// ride (WKT-26, operator decision 2026-12-23): only on a free ride in
+    /// SIM, only for the settled gear (one [`GEAR_WATT_SETTLE_MS`] after the
+    /// last gear/mode change), only power of the resolved source (DEV-04,
+    /// the number the screen shows) with cadence > 0, fresh and > 0 W.
+    fn observe_gear_learning(
+        &mut self,
+        start: usize,
+        count: usize,
+        resolved_power: Option<&DeviceId>,
+        now_ride_ms: i64,
+        learn_enabled: bool,
+    ) {
+        if !learn_enabled
+            || !self.is_free_ride()
+            || self.ride.mode() != ControlMode::Sim
+            || self.ride.is_paused()
+        {
+            return;
+        }
+        let Some(gear) = self.gear_level else {
+            return;
+        };
+        let index = usize::from(gear.value());
+        if self.gear_learn.flushed[index] {
+            return;
+        }
+        let samples = self.ride.samples();
+        let end = start.saturating_add(count).min(samples.len());
+        let mut last_cadence = samples[..start].iter().rev().find_map(|s| s.cadence_rpm);
+        let mut observations: Vec<(i64, u16, Option<u8>)> = Vec::new();
+        for sample in &samples[start..end] {
+            if let Some(cadence) = sample.cadence_rpm {
+                last_cadence = Some(cadence);
+            }
+            if resolved_power.is_none_or(|device| &sample.source.device != device) {
+                continue;
+            }
+            let Some(power) = sample.power else {
+                continue;
+            };
+            observations.push((sample.at.as_millis(), power.value(), last_cadence));
+        }
+        for (at_ms, power_w, cadence) in observations {
+            if now_ride_ms.saturating_sub(at_ms) >= STALE_AFTER_MS {
+                continue;
+            }
+            if cadence.unwrap_or(0) == 0 || power_w == 0 {
+                continue;
+            }
+            let settled = match self.gear_learn.settled_from_ms {
+                Some(settled) => settled,
+                None => {
+                    self.gear_learn.settled_from_ms = Some(at_ms);
+                    at_ms
+                }
+            };
+            if at_ms.saturating_sub(settled) < GEAR_WATT_SETTLE_MS {
+                continue;
+            }
+            self.gear_learn.sum_watts[index] += u64::from(power_w);
+            self.gear_learn.count[index] += 1;
+        }
+    }
+
     /// The live read model at `ride_time`: the newest sample per metric, the
     /// interval's averages, the plan's remaining times and progress, the
     /// target's zone, the plan's overview, the notices and their tone signals
@@ -1116,12 +1311,12 @@ impl RunningWorkout {
             ),
             progress_permille,
             free_ride,
-            // The manual SIM resistance is in force only while SIM governs the
-            // trainer (WKT-26): in ERG the free ride holds its manual watt
-            // target instead and the resistance stat is empty — switching
-            // back to SIM shows the same resistance value again.
-            resistance_level: if self.ride.mode() == ControlMode::Sim {
-                self.resistance_level
+            // The SIM gear is in force only while SIM governs the trainer
+            // (WKT-26, operator decision 2026-12-23): in ERG the free ride
+            // holds its manual watt target instead and the gear stat is empty
+            // — switching back to SIM shows the same gear again.
+            gear_level: if self.ride.mode() == ControlMode::Sim {
+                self.gear_level.map(GearLevel::value)
             } else {
                 None
             },
@@ -1196,12 +1391,22 @@ pub struct SessionHost {
     /// otherwise, so the no-capability host the slice tests build assumes the
     /// capability the shell checks for itself.
     simulation_supported: bool,
-    /// Whether the connected trainer accepts the manual SIM resistance write
-    /// (WKT-26, BE-22): a trainer without the resistance target keeps
-    /// recording a free ride, its resistance stat stays empty and
-    /// `set_resistance` is refused with the labelled reason. `true` until a
-    /// connect reports otherwise, like [`Self::simulation_supported`].
+    /// Whether the connected trainer accepts the SIM gear write (WKT-26,
+    /// operator decision 2026-12-23): a trainer without the resistance target
+    /// keeps recording a free ride, its gear is still determined and shown
+    /// but nothing is written, and `set_gear` is refused with the labelled
+    /// reason. `true` until a connect reports otherwise, like
+    /// [`Self::simulation_supported`].
     resistance_supported: bool,
+    /// The learned watt-per-gear model of the control trainer (WKT-26,
+    /// operator decision 2026-12-23), loaded by the shell from the settings
+    /// store; empty when nothing was learned yet.
+    gear_watts: GearWattModel,
+    /// The trainer the loaded [`Self::gear_watts`] belongs to.
+    gear_watts_device: Option<DeviceId>,
+    /// Learned updates waiting for the shell to write them transactionally
+    /// through [`sb_ports::TrainerGearWattsPort`].
+    gear_watt_updates: Vec<GearWattUpdate>,
     /// The device registry (DEV-05, BE-15): every device the app knows, with
     /// its state from the domain's single state machine, its role and its
     /// metrics. Empty when no device is connected.
@@ -1344,6 +1549,9 @@ impl SessionHost {
             control_writes: ControlWrites::Writable,
             simulation_supported: true,
             resistance_supported: true,
+            gear_watts: GearWattModel::new(),
+            gear_watts_device: None,
+            gear_watt_updates: Vec::new(),
             devices: DeviceRegistry::new(),
             readings: ReadingCache::new(),
             connection_log: Vec::new(),
@@ -1506,8 +1714,8 @@ impl SessionHost {
                 mode: TargetMode::Erg,
                 device_id,
             }),
-            ControlMode::Sim => running.resistance_level.map(|percent| TargetReading {
-                value: u16::from(percent),
+            ControlMode::Sim => running.gear_level.map(|gear| TargetReading {
+                value: u16::from(gear.value()),
                 mode: TargetMode::Sim,
                 device_id,
             }),
@@ -2771,7 +2979,9 @@ impl SessionHost {
             description: None,
             start_mode,
             start_mode_source,
-            resistance_level: None,
+            gear_level: None,
+            gear_chosen: false,
+            gear_learn: GearLearn::default(),
             free_target: None,
             repeat,
             notice_book: NoticeBook::new(),
@@ -3047,7 +3257,9 @@ impl SessionHost {
             description: Some(selected.template.description),
             start_mode: prep.start_mode,
             start_mode_source: prep.start_mode_source,
-            resistance_level: None,
+            gear_level: None,
+            gear_chosen: false,
+            gear_learn: GearLearn::default(),
             free_target: None,
             repeat,
             notice_book: NoticeBook::new(),
@@ -3071,21 +3283,52 @@ impl SessionHost {
         Ok(snapshot)
     }
 
+    /// Load the learned watt-per-gear model of the control trainer (WKT-26,
+    /// operator decision 2026-12-23): the shell reads it from the settings
+    /// store (migration 0026) when the trainer connects and hands it over.
+    pub fn set_trainer_gear_watts(&mut self, device_id: DeviceId, model: GearWattModel) {
+        self.gear_watts_device = Some(device_id);
+        self.gear_watts = model;
+    }
+
+    /// Builder form of [`Self::set_trainer_gear_watts`] for tests.
+    pub fn with_trainer_gear_watts(mut self, device_id: DeviceId, model: GearWattModel) -> Self {
+        self.set_trainer_gear_watts(device_id, model);
+        self
+    }
+
+    /// The loaded learned watt-per-gear model of the control trainer.
+    pub fn trainer_gear_watts(&self) -> &GearWattModel {
+        &self.gear_watts
+    }
+
+    /// The trainer the loaded gear model belongs to.
+    pub fn trainer_gear_watts_device(&self) -> Option<&DeviceId> {
+        self.gear_watts_device.as_ref()
+    }
+
+    /// Drain the learned model updates for the shell to write transactionally
+    /// through [`sb_ports::TrainerGearWattsPort`].
+    pub fn take_gear_watt_updates(&mut self) -> Vec<GearWattUpdate> {
+        std::mem::take(&mut self.gear_watt_updates)
+    }
+
     /// Start a free ride (WKT-26, BE-22; operator decision 2026-12-20): a
-    /// session with no plan from the Home entry — SIM with manual resistance
+    /// session with no plan from the Home entry — SIM with the neutral gear 0
     /// and no target at start, switchable to ERG with a manual watt target.
     ///
     /// The ride opens in SIM with one release through the port and, when the
-    /// trainer accepts resistance writes, the neutral baseline
-    /// [`RESISTANCE_DEFAULT_PERCENT`] through the port's resistance command.
-    /// No setpoint is written at start: the setpoint machine stays idle and
-    /// the snapshot's `target_w` is `None` until the athlete switches to ERG
-    /// (WKT-26, operator decision 2026-12-20). Recording, gaps, the connection
-    /// log and `finish` run exactly as in a workout; the immutable header
-    /// carries `free_ride = true` with start mode SIM (source `override` — the
-    /// free ride chose SIM, it is not a workout's mode memory). A read-only or
-    /// absent trainer starts a record-only free ride: no release, no
-    /// resistance, no target — and its ERG switch stays record-only too.
+    /// trainer accepts resistance writes, the neutral baseline gear
+    /// [`GEAR_DEFAULT`] through the port's gear command. No setpoint is
+    /// written at start: the setpoint machine stays idle and the snapshot's
+    /// `target_w` is `None` until the athlete switches to ERG (WKT-26,
+    /// operator decision 2026-12-20). Recording, gaps, the connection log and
+    /// `finish` run exactly as in a workout; the immutable header carries
+    /// `free_ride = true` with start mode SIM (source `override` — the free
+    /// ride chose SIM, it is not a workout's mode memory). A read-only or
+    /// absent trainer starts a record-only free ride: no release, no gear
+    /// write, no target — its gear still reads 0 for the screen, and its ERG
+    /// switch stays record-only too.
     ///
     /// The WKT-17 mode memory is what a *workout* started in: a free ride
     /// neither reads nor writes it. A workout started after the free ride was
@@ -3098,11 +3341,11 @@ impl SessionHost {
     ) -> Result<SessionSnapshot, AppError> {
         let prep = self.prepare_start_free_ride(ports.clock)?;
         let result = match prep.write {
-            Some(FreeRideWrite::Release { resistance }) => ports
+            Some(FreeRideWrite::Release { gear }) => ports
                 .trainer
                 .release()
-                .and_then(|()| match resistance {
-                    Some(level) => ports.trainer.set_resistance(level).map(|_| ()),
+                .and_then(|()| match gear {
+                    Some(level) => ports.trainer.set_gear(level).map(|_| ()),
                     None => Ok(()),
                 })
                 .map_err(AppError::Port),
@@ -3112,8 +3355,8 @@ impl SessionHost {
     }
 
     /// The decision half of a free ride's start (review #280, A5): validates
-    /// the state, mints the ride id and decides the release (+ baseline
-    /// resistance) the command thread writes.
+    /// the state, mints the ride id and decides the release (+ baseline gear)
+    /// the command thread writes.
     pub fn prepare_start_free_ride(
         &mut self,
         clock: &dyn ClockPort,
@@ -3130,12 +3373,12 @@ impl SessionHost {
         }
         let ride_id = RideId::new(format!("ride-{}", clock.epoch_millis()))?;
         let write = if self.control_writes.accepts_writes() {
-            let resistance = if self.resistance_supported {
-                Some(ResistancePercent::new(RESISTANCE_DEFAULT_PERCENT)?)
+            let gear = if self.resistance_supported {
+                Some(GearLevel::new(GEAR_DEFAULT)?)
             } else {
                 None
             };
-            Some(FreeRideWrite::Release { resistance })
+            Some(FreeRideWrite::Release { gear })
         } else {
             None
         };
@@ -3156,10 +3399,8 @@ impl SessionHost {
         if let Some(reason) = self.control_writes.read_only_reason() {
             ride = ride.read_only(reason);
         }
-        let mut resistance_level = None;
-        if let Some(FreeRideWrite::Release { resistance }) = prep.write {
+        if let Some(FreeRideWrite::Release { gear: _ }) = prep.write {
             ride.note_released();
-            resistance_level = resistance.map(|level| level.value());
         }
         let header = RideHeader::at_start(
             ride.ride().clone(),
@@ -3197,7 +3438,13 @@ impl SessionHost {
             description: None,
             start_mode: ControlMode::Sim,
             start_mode_source: StartModeSource::Override,
-            resistance_level,
+            gear_level: Some(GearLevel::new(GEAR_DEFAULT)?),
+            gear_chosen: false,
+            gear_learn: {
+                let mut learn = GearLearn::default();
+                learn.reset_window(block_started_at_ms);
+                learn
+            },
             free_target: None,
             repeat: None,
             notice_book: NoticeBook::new(),
@@ -3219,34 +3466,34 @@ impl SessionHost {
         Ok(snapshot)
     }
 
-    /// Set the manual SIM resistance of a running free ride (WKT-26, BE-22):
-    /// the value is validated to 0…=100 %, written through the port's
-    /// resistance command (`TrainerPort::set_resistance`) and shown from the
-    /// next snapshot as `live.resistance_level`. Refused — changing nothing —
-    /// before a ride, on a planned ride ([`AppError::NotAFreeRide`]), for a
-    /// value above 100 % and on a read-only trainer or a trainer without the
-    /// resistance target (the labelled reason). No target is written and no
-    /// ERG setpoint is touched.
-    pub fn set_resistance(
+    /// Set the SIM gear of a running free ride (WKT-26, operator decision
+    /// 2026-12-23): the level is validated to `0…=9`, written through the
+    /// port's gear command (`TrainerPort::set_gear`) and shown from the next
+    /// snapshot as `live.gear_level`. Refused — changing nothing — before a
+    /// ride, on a planned ride ([`AppError::NotAFreeRide`]), for a value
+    /// above 9 and on a read-only trainer or a trainer without the resistance
+    /// target (the labelled reason). No target is written and no erg setpoint
+    /// is touched.
+    pub fn set_gear(
         &mut self,
         ports: &mut SessionPorts<'_>,
-        percent: u8,
+        gear: u8,
     ) -> Result<SessionSnapshot, AppError> {
-        let prep = self.prepare_resistance(percent)?;
-        let result = ports.trainer.set_resistance(prep.level);
-        self.complete_resistance(prep, result, ports.log, ports.clock)
+        let prep = self.prepare_gear(gear)?;
+        let result = ports.trainer.set_gear(prep.level);
+        self.complete_gear(prep, result, ports.log, ports.clock)
     }
 
-    /// The decision half of `set_resistance` (review #280, A5): validates the
-    /// ride state, the bounds and the capability; the write runs on the
-    /// command's own thread.
-    pub fn prepare_resistance(&mut self, percent: u8) -> Result<ResistancePreparation, AppError> {
+    /// The decision half of `set_gear` (review #280, A5): validates the ride
+    /// state, the bounds and the capability; the write runs on the command's
+    /// own thread.
+    pub fn prepare_gear(&mut self, gear: u8) -> Result<GearPreparation, AppError> {
         if self.state != SessionState::Running {
-            return Err(wrong_state(self.state, "set the resistance"));
+            return Err(wrong_state(self.state, "set the gear"));
         }
-        let level = ResistancePercent::new(percent)?;
+        let level = GearLevel::new(gear)?;
         let Some(running) = self.running.as_ref() else {
-            return Err(wrong_state(self.state, "set the resistance"));
+            return Err(wrong_state(self.state, "set the gear"));
         };
         if !running.is_free_ride() {
             return Err(AppError::NotAFreeRide);
@@ -3260,23 +3507,49 @@ impl SessionHost {
             )
             .into());
         }
-        Ok(ResistancePreparation { level })
+        Ok(GearPreparation { level })
     }
 
-    /// The commit half of `set_resistance`: only an acknowledged write moves
-    /// the displayed resistance stat.
-    pub fn complete_resistance(
+    /// The commit half of `set_gear`: only an acknowledged write moves the
+    /// displayed gear; the athlete's choice is remembered across ERG → SIM
+    /// and the SIM learning window restarts at the new gear.
+    pub fn complete_gear(
         &mut self,
-        prep: ResistancePreparation,
+        prep: GearPreparation,
         result: Result<Ack, PortError>,
         log: &mut dyn RideLogPort,
         clock: &dyn ClockPort,
     ) -> Result<SessionSnapshot, AppError> {
         result?;
-        if let Some(running) = self.running.as_mut() {
+        let at_ms = {
+            let Self {
+                running,
+                gear_watts,
+                gear_watts_device,
+                gear_watt_updates,
+                ..
+            } = self;
+            let Some(running) = running.as_mut() else {
+                return Err(wrong_state(self.state, "set the gear"));
+            };
+            let previous = running.gear_level;
+            if previous != Some(prep.level) {
+                flush_gear_watt(
+                    running,
+                    gear_watts_device.as_ref(),
+                    gear_watts,
+                    gear_watt_updates,
+                    previous,
+                );
+            }
+            let at_ms = running.ride.ride_time(clock).as_millis();
             running.ride.note_control_ready();
-            running.resistance_level = Some(prep.level.value());
-        }
+            running.gear_level = Some(prep.level);
+            running.gear_chosen = true;
+            running.gear_learn.reset_window(at_ms);
+            at_ms
+        };
+        let _ = at_ms;
         let snapshot = self.snapshot_for(clock);
         self.sync_connection_log_with(log, clock)?;
         Ok(snapshot)
@@ -4175,6 +4448,13 @@ impl SessionHost {
         let prep = self.prepare_control_mode(mode, ports.clock)?;
         let outcome = match prep.write {
             Some(ModeWrite::Release) => Some(ModeOutcome::Release(ports.trainer.release())),
+            Some(ModeWrite::ReleaseThenGear { gear }) => {
+                let result = ports.trainer.release().and_then(|()| match gear {
+                    Some(level) => ports.trainer.set_gear(level).map(Some),
+                    None => Ok(None),
+                });
+                Some(ModeOutcome::ReleaseThenGear(result))
+            }
             Some(ModeWrite::EnterErg { ticket, .. }) => Some(ModeOutcome::EnterErg(
                 ports.trainer.set_target(ticket.target),
             )),
@@ -4195,7 +4475,9 @@ impl SessionHost {
     ) -> Result<ModePreparation, AppError> {
         let state = self.state;
         let simulation_supported = self.simulation_supported;
+        let resistance_supported = self.resistance_supported;
         let control_channel = self.control_writes.accepts_writes();
+        let gear_watts = self.gear_watts.clone();
         let Some(running) = self.running.as_mut() else {
             return Err(wrong_state(state, "switch the control mode"));
         };
@@ -4205,15 +4487,34 @@ impl SessionHost {
                 noop: true,
                 at: Millis::from_millis(0),
                 mode,
+                gear: None,
             });
         }
         if mode == ControlMode::Sim && control_channel && !simulation_supported {
             return Err(PortError::Unsupported(SIM_UNSUPPORTED_REASON).into());
         }
         let at = running.ride.ride_time(clock);
+        let mut gear = None;
         let write = match mode {
             ControlMode::Sim => {
-                if control_channel {
+                if running.is_free_ride() {
+                    // WKT-26, operator decision 2026-12-23: the remembered
+                    // SIM gear returns; without one the learned watt model
+                    // picks the closest gear at or below the current ERG
+                    // target (unknown map → gear 2). The switch writes the
+                    // gear after the release when the trainer accepts it.
+                    let chosen = sim_gear_selection(&gear_watts, running);
+                    gear = Some(chosen);
+                    if control_channel {
+                        let gear_write = resistance_supported.then_some(chosen);
+                        Some(ModeWrite::ReleaseThenGear { gear: gear_write })
+                    } else {
+                        // Record-only: the gear is determined and shown, there
+                        // is no release write and no gear write.
+                        running.ride.release_to_sim_without_control();
+                        None
+                    }
+                } else if control_channel {
                     Some(ModeWrite::Release)
                 } else {
                     running.ride.release_to_sim_without_control();
@@ -4258,6 +4559,7 @@ impl SessionHost {
             noop: false,
             at,
             mode,
+            gear,
         })
     }
 
@@ -4275,13 +4577,35 @@ impl SessionHost {
         if prep.noop {
             return Ok(self.snapshot_for(clock));
         }
+        let state = self.state;
         {
-            let Some(running) = self.running.as_mut() else {
-                return Err(wrong_state(self.state, "switch the control mode"));
+            let Self {
+                running,
+                gear_watts,
+                gear_watts_device,
+                gear_watt_updates,
+                ..
+            } = self;
+            let Some(running) = running.as_mut() else {
+                return Err(wrong_state(state, "switch the control mode"));
             };
+            let at_ms = running.ride.ride_time(clock).as_millis();
             match (prep.write, outcome) {
                 (Some(ModeWrite::Release), Some(ModeOutcome::Release(result))) => {
                     result?;
+                    running.ride.note_released_to_sim();
+                    running.last_written = None;
+                }
+                (
+                    Some(ModeWrite::ReleaseThenGear { gear }),
+                    Some(ModeOutcome::ReleaseThenGear(result)),
+                ) => {
+                    // Only both acknowledgements commit the mode switch
+                    // (WKT-26, operator decision 2026-12-23): a refused
+                    // release or gear write leaves the ride in ERG with no
+                    // intervention row.
+                    result?;
+                    let _ = gear;
                     running.ride.note_released_to_sim();
                     running.last_written = None;
                 }
@@ -4298,6 +4622,25 @@ impl SessionHost {
                     running.last_written = None;
                 }
                 _ => {}
+            }
+            if prep.mode == ControlMode::Sim {
+                if let Some(gear) = prep.gear {
+                    // The switch selected the remembered or learned gear: it
+                    // counts as the SIM choice from now on and restarts the
+                    // learning settling window.
+                    running.gear_level = Some(gear);
+                    running.gear_chosen = true;
+                    running.gear_learn.reset_window(at_ms);
+                }
+            } else if running.is_free_ride() {
+                // Leaving SIM for ERG: merge what the SIM phase learned.
+                flush_gear_watt(
+                    running,
+                    gear_watts_device.as_ref(),
+                    gear_watts,
+                    gear_watt_updates,
+                    None,
+                );
             }
             let block_index = u32::try_from(running.block_index).unwrap_or(u32::MAX);
             let intervention = RideIntervention::new(
@@ -4435,11 +4778,13 @@ impl SessionHost {
         let policy = self.erg_policy;
         let at_epoch_ms = ports.clock.epoch_millis() as i64;
         let before = self.resolved_sources();
+        let learn_writable = self.control_writes.accepts_writes();
         let outcome = {
             let Self {
                 running,
                 devices,
                 settings,
+                gear_watts_device,
                 ..
             } = self;
             let Some(running) = running.as_mut() else {
@@ -4463,6 +4808,19 @@ impl SessionHost {
                 let now = running.ride.ride_time(ports.clock);
                 let resolved = ResolvedSources::resolve(devices, &settings.source_priority);
                 running.sync_notices(now, devices, &resolved);
+                if count > 0 {
+                    // WKT-26, operator decision 2026-12-23: learn the wattage
+                    // of the settled SIM gear from the resolved power source.
+                    let start = running.ride.samples().len().saturating_sub(count);
+                    let power_source = resolved.get(Metric::Power).cloned();
+                    running.observe_gear_learning(
+                        start,
+                        count,
+                        power_source.as_ref(),
+                        now.as_millis(),
+                        learn_writable && gear_watts_device.is_some(),
+                    );
+                }
             }
             pumped
         };
@@ -4510,6 +4868,13 @@ impl SessionHost {
         let outcome = match prep.write {
             NoticeWrite::None => None,
             NoticeWrite::Release => Some(NoticeOutcome::Release(ports.trainer.release())),
+            NoticeWrite::ReleaseThenGear { gear } => {
+                let result = ports.trainer.release().and_then(|()| match gear {
+                    Some(level) => ports.trainer.set_gear(level).map(Some),
+                    None => Ok(None),
+                });
+                Some(NoticeOutcome::ReleaseThenGear(result))
+            }
             NoticeWrite::Target(ticket) => Some(NoticeOutcome::Target(
                 ports.trainer.set_target(ticket.target),
             )),
@@ -4553,6 +4918,7 @@ impl SessionHost {
         }
         let mut write = NoticeWrite::None;
         let mut sim_intervention = false;
+        let mut gear = None;
         match action {
             NoticeAction::Pause => {
                 let was_paused = running.ride.is_paused();
@@ -4566,7 +4932,17 @@ impl SessionHost {
             }
             NoticeAction::Sim => {
                 if running.ride.mode() != ControlMode::Sim {
-                    if control_channel {
+                    if running.is_free_ride() {
+                        let chosen = sim_gear_selection(&self.gear_watts, running);
+                        gear = Some(chosen);
+                        if control_channel {
+                            let gear_write = self.resistance_supported.then_some(chosen);
+                            write = NoticeWrite::ReleaseThenGear { gear: gear_write };
+                        } else {
+                            running.ride.release_to_sim_without_control();
+                            running.last_written = None;
+                        }
+                    } else if control_channel {
                         write = NoticeWrite::Release;
                     } else {
                         running.ride.release_to_sim_without_control();
@@ -4581,6 +4957,7 @@ impl SessionHost {
             notice_id: notice_id.to_owned(),
             at: now,
             sim_intervention,
+            gear,
         })
     }
 
@@ -4594,13 +4971,23 @@ impl SessionHost {
         log: &mut dyn RideLogPort,
         clock: &dyn ClockPort,
     ) -> Result<SessionSnapshot, AppError> {
+        let state = self.state;
         {
             let Some(running) = self.running.as_mut() else {
-                return Err(wrong_state(self.state, "act on a notice"));
+                return Err(wrong_state(state, "act on a notice"));
             };
             match (prep.write, outcome) {
                 (NoticeWrite::Release, Some(NoticeOutcome::Release(result))) => {
                     result?;
+                    running.ride.note_released_to_sim();
+                    running.last_written = None;
+                }
+                (
+                    NoticeWrite::ReleaseThenGear { gear },
+                    Some(NoticeOutcome::ReleaseThenGear(result)),
+                ) => {
+                    result?;
+                    let _ = gear;
                     running.ride.note_released_to_sim();
                     running.last_written = None;
                 }
@@ -4611,6 +4998,12 @@ impl SessionHost {
                 _ => {}
             }
             if prep.sim_intervention {
+                if let Some(gear) = prep.gear {
+                    let at_ms = running.ride.ride_time(clock).as_millis();
+                    running.gear_level = Some(gear);
+                    running.gear_chosen = true;
+                    running.gear_learn.reset_window(at_ms);
+                }
                 let kind = InterventionKind::ModeSwitch {
                     to: ControlMode::Sim,
                 };
@@ -4639,11 +5032,13 @@ impl SessionHost {
         let policy = self.erg_policy;
         let at_epoch_ms = ports.clock.epoch_millis() as i64;
         let before = self.resolved_sources();
+        let learn_writable = self.control_writes.accepts_writes();
         let outcome = {
             let Self {
                 running,
                 devices,
                 settings,
+                gear_watts_device,
                 ..
             } = self;
             let Some(running) = running.as_mut() else {
@@ -4667,6 +5062,19 @@ impl SessionHost {
                 let now = running.ride.ride_time(ports.clock);
                 let resolved = ResolvedSources::resolve(devices, &settings.source_priority);
                 running.sync_notices(now, devices, &resolved);
+                if count > 0 {
+                    // WKT-26, operator decision 2026-12-23: learn the wattage
+                    // of the settled SIM gear from the resolved power source.
+                    let start = running.ride.samples().len().saturating_sub(count);
+                    let power_source = resolved.get(Metric::Power).cloned();
+                    running.observe_gear_learning(
+                        start,
+                        count,
+                        power_source.as_ref(),
+                        now.as_millis(),
+                        learn_writable && gear_watts_device.is_some(),
+                    );
+                }
             }
             pumped
         };
@@ -4720,6 +5128,28 @@ impl SessionHost {
         // cleared with the ride end) go into the stored connection log before
         // the record is finalised.
         self.sync_connection_log(ports)?;
+        {
+            let Self {
+                running,
+                gear_watts,
+                gear_watts_device,
+                gear_watt_updates,
+                ..
+            } = self;
+            if let Some(running) = running.as_mut()
+                && running.is_free_ride()
+            {
+                // WKT-26, operator decision 2026-12-23: merge what this ride
+                // learned per gear before the ride is finalised.
+                flush_gear_watt(
+                    running,
+                    gear_watts_device.as_ref(),
+                    gear_watts,
+                    gear_watt_updates,
+                    None,
+                );
+            }
+        }
         let running = self
             .running
             .as_mut()
@@ -4996,10 +5426,10 @@ impl<'a> WorkoutFlow<'a> {
         self.host.start_free_ride(&mut self.ports)
     }
 
-    /// See [`SessionHost::set_resistance`]: the free ride's manual SIM
-    /// resistance in percent (WKT-26, BE-22).
-    pub fn set_resistance(&mut self, percent: u8) -> Result<SessionSnapshot, AppError> {
-        self.host.set_resistance(&mut self.ports, percent)
+    /// See [`SessionHost::set_gear`]: the free ride's SIM gear step, 0…=9
+    /// (WKT-26, operator decision 2026-12-23).
+    pub fn set_gear(&mut self, gear: u8) -> Result<SessionSnapshot, AppError> {
+        self.host.set_gear(&mut self.ports, gear)
     }
 
     /// See [`SessionHost::set_free_target`]: the free ride's manual ERG watt

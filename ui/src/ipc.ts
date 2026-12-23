@@ -263,22 +263,20 @@ export const go = (controlMode?: GoControlMode) =>
 
 /**
  * Start a free ride (WKT-26, BE-22): the Home entry's session with no plan,
- * running in SIM with manual resistance and no target. The shell opens the
- * ride record, publishes the running snapshot (its live readout carries
- * `freeRide: true` and the `resistanceLevel` stat) and starts the 1 Hz tick
- * thread; the answer is that snapshot, seeded into the 04 Workout screen
- * exactly like `go`.
+ * running in SIM with gear 0 and no target. The shell opens the ride record,
+ * publishes the running snapshot (its live readout carries `freeRide: true`
+ * and the `gearLevel` stat) and starts the 1 Hz tick thread; the answer is
+ * that snapshot, seeded into the 04 Workout screen exactly like `go`.
  */
 export const startFreeRide = () => invoke<SessionStateDto>("start_free_ride");
 
 /**
- * Set the free ride's manual SIM resistance in percent (WKT-26, BE-22): the
- * value is bounded 0…=100 and written through the trainer port's resistance
- * command; the answer is the snapshot with the new `resistanceLevel`. No
- * setpoint is written and a planned ride refuses it.
+ * Set the free ride's SIM gear, 0…=9 (WKT-26, operator decision 2026-12-23):
+ * the value is bounded 0…=9 and written through the trainer port's gear
+ * command; the answer is the snapshot with the new `gearLevel`. No setpoint
+ * is written and a planned ride refuses it.
  */
-export const setResistance = (percent: number) =>
-  invoke<SessionStateDto>("set_resistance", { percent });
+export const setGear = (gear: number) => invoke<SessionStateDto>("set_gear", { gear });
 
 /**
  * Set the free ride's manual ERG watt target in whole watts (WKT-26, operator

@@ -862,7 +862,7 @@ fn a_planned_ride_has_no_free_ride_fields_and_no_resistance() {
 
     let live = live_of(&mut host, &mut trainer, &mut log, &clock);
     assert!(!live.free_ride, "a planned workout is not a free ride");
-    assert_eq!(live.resistance_level, None, "no manual SIM resistance");
+    assert_eq!(live.gear_level, None, "no manual SIM resistance");
     assert!(!live.overview.is_empty(), "a planned ride has an overview");
 }
 

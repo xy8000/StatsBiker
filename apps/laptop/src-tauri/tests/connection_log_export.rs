@@ -27,7 +27,7 @@ use sb_adapter_store::SqliteStore;
 use sb_app::WorkoutLibrary;
 use sb_domain::{
     AttemptOutcome, ConnectionLogEntry, ConnectionLogEvent, DeviceId, DeviceState, FaultEvent,
-    ReconnectAttempt, ReconnectOutcome, ResistancePercent, RideId, Watt,
+    GearLevel, ReconnectAttempt, ReconnectOutcome, RideId, Watt,
 };
 use sb_ports::{
     Ack, ClockPort, DiscoveredTrainer, PortError, RideLogPort, SampleTick, TrainerPort,
@@ -119,8 +119,8 @@ impl TrainerPort for ScriptedSim {
         self.sim.lock().unwrap().release()
     }
 
-    fn set_resistance(&mut self, percent: ResistancePercent) -> Result<Ack, PortError> {
-        self.sim.lock().unwrap().set_resistance(percent)
+    fn set_gear(&mut self, percent: GearLevel) -> Result<Ack, PortError> {
+        self.sim.lock().unwrap().set_gear(percent)
     }
 
     fn state(&self) -> DeviceState {

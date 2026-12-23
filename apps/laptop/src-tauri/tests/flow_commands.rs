@@ -20,12 +20,13 @@ use sb_adapter_sim::{Fault, SimSensorKind, SimTrainer};
 use sb_adapter_store::SqliteStore;
 use sb_app::WorkoutLibrary;
 use sb_domain::{
-    ControlMode, DeviceId, InterventionKind, RideId, Segment, SegmentKind, StartModeSource, Target,
-    TargetSpec, TemplatePart, Watt, WorkoutId, WorkoutTemplate,
+    ControlMode, DeviceId, GearLevel, InterventionKind, RideId, Segment, SegmentKind,
+    StartModeSource, Target, TargetSpec, TemplatePart, Watt, WorkoutId, WorkoutTemplate,
 };
 use sb_ipc::SaveSettingsDto;
 use sb_ports::{
-    Capabilities, ClockPort, PortError, RideLogPort, SampleTick, SettingsPort, TrainerPort,
+    Capabilities, ClockPort, PortError, RideLogPort, SampleTick, SettingsPort,
+    TrainerGearWattsPort, TrainerPort,
 };
 use sb_shell_laptop::{Runtime, Shell, SystemClock, TICK_PERIOD};
 use sb_testkit::{FakeTrainer, ManualClock};
@@ -1797,11 +1798,8 @@ impl TrainerPort for SharedTrainer {
         self.0.lock().unwrap().release()
     }
 
-    fn set_resistance(
-        &mut self,
-        percent: sb_domain::ResistancePercent,
-    ) -> Result<sb_ports::Ack, PortError> {
-        self.0.lock().unwrap().set_resistance(percent)
+    fn set_gear(&mut self, percent: sb_domain::GearLevel) -> Result<sb_ports::Ack, PortError> {
+        self.0.lock().unwrap().set_gear(percent)
     }
 
     fn state(&self) -> sb_domain::DeviceState {
@@ -2193,7 +2191,7 @@ fn a_free_ride_records_and_finalises_once_and_a_workout_after_it_is_a_new_ride()
         .as_ref()
         .expect("a running free ride has a readout");
     assert!(live.free_ride);
-    assert_eq!(live.resistance_level, Some(0), "the neutral baseline");
+    assert_eq!(live.gear_level, Some(0), "the neutral baseline");
     assert_eq!(live.target_zone, None);
     assert_eq!(live.tolerance_w, None);
     assert!(live.overview.is_empty());
@@ -2218,19 +2216,14 @@ fn a_free_ride_records_and_finalises_once_and_a_workout_after_it_is_a_new_ride()
     assert_eq!(readout.interval_avg.cadence_rpm, Some(90));
     assert_eq!(live.target_w, None);
 
-    // The manual resistance goes through the port and back as the live stat.
-    let set = shell
-        .set_resistance(42)
-        .expect("the resistance is accepted");
-    assert_eq!(
-        set.live.as_ref().and_then(|live| live.resistance_level),
-        Some(42)
-    );
+    // The SIM gear goes through the port and back as the live stat.
+    let set = shell.set_gear(4).expect("the gear is accepted");
+    assert_eq!(set.live.as_ref().and_then(|live| live.gear_level), Some(4));
     let refused = shell
-        .set_resistance(101)
-        .expect_err("101 % is outside the bounds");
+        .set_gear(10)
+        .expect_err("10 is outside the 0..=9 bounds");
     assert!(
-        refused.message.contains("outside 0..=100"),
+        refused.message.contains("outside 0..=9"),
         "{}",
         refused.message
     );
@@ -2239,8 +2232,8 @@ fn a_free_ride_records_and_finalises_once_and_a_workout_after_it_is_a_new_ride()
             .session_state()
             .live
             .as_ref()
-            .and_then(|live| live.resistance_level),
-        Some(42),
+            .and_then(|live| live.gear_level),
+        Some(4),
         "a refused setter changes nothing"
     );
 
@@ -2345,12 +2338,13 @@ fn a_free_ride_with_no_device_records_with_no_resistance_stat() {
     let live = running.live.as_ref().expect("readout");
     assert!(live.free_ride);
     assert_eq!(
-        live.resistance_level, None,
-        "no device, no resistance write"
+        live.gear_level,
+        Some(0),
+        "no device, no write, but the neutral baseline gear still reads"
     );
     let refused = shell
-        .set_resistance(30)
-        .expect_err("no device accepts a resistance write");
+        .set_gear(3)
+        .expect_err("no device accepts a gear write");
     assert!(
         refused.message.contains("no device"),
         "the no-device reason names the missing trainer: {}",
@@ -2378,13 +2372,8 @@ fn a_free_ride_switches_to_erg_and_sets_a_manual_target_over_the_shell() {
     assert_eq!(running.free_target_step_w, 5);
     let free_ride_id = running.ride_id.clone().expect("ride id");
 
-    let sim = shell
-        .set_resistance(42)
-        .expect("the resistance is accepted");
-    assert_eq!(
-        sim.live.as_ref().and_then(|live| live.resistance_level),
-        Some(42)
-    );
+    let sim = shell.set_gear(4).expect("the gear is accepted");
+    assert_eq!(sim.live.as_ref().and_then(|live| live.gear_level), Some(4));
     assert_eq!(shell.pump(1).expect("first sample"), 1);
     clock.advance_ms(1_000);
     assert_eq!(shell.pump(1).expect("second sample"), 1);
@@ -2406,10 +2395,7 @@ fn a_free_ride_switches_to_erg_and_sets_a_manual_target_over_the_shell() {
     assert_eq!(erg.target_w, Some(200));
     assert_eq!(erg.written_target_w, Some(200));
     assert!(erg.enforcing);
-    assert_eq!(
-        erg.live.as_ref().and_then(|live| live.resistance_level),
-        None
-    );
+    assert_eq!(erg.live.as_ref().and_then(|live| live.gear_level), None);
 
     // The manual target command validates in the core and updates the DTO.
     let target = shell.set_free_target(250).expect("the target is accepted");
@@ -2434,8 +2420,9 @@ fn a_free_ride_switches_to_erg_and_sets_a_manual_target_over_the_shell() {
     assert_eq!(sim.target_w, Some(250));
     assert_eq!(sim.written_target_w, None);
     assert_eq!(
-        sim.live.as_ref().and_then(|live| live.resistance_level),
-        Some(42)
+        sim.live.as_ref().and_then(|live| live.gear_level),
+        Some(4),
+        "the remembered SIM gear returns"
     );
     let refused = shell
         .set_free_target(300)
@@ -2838,5 +2825,103 @@ fn set_ftp_before_go_reprices_the_check_and_the_ride_records_the_new_base() {
         .expect("the ride record reads back")
         .expect("the ride is stored");
     assert_eq!(record.header.base_ftp_w.value(), 250);
+    shell.shutdown();
+}
+
+/// WKT-26 (operator decision 2026-12-23) over the shell: the SIM learns the
+/// watts of a settled gear from the resolved power source and writes them to
+/// the settings store (migration 26); the next free ride loads that map and
+/// its ERG → SIM switch picks the learned gear at or below the ERG target.
+#[test]
+fn a_settled_sim_gear_is_learned_stored_and_reused_on_the_next_ride() {
+    let dir = DataDir::new("gear-watts");
+    let clock = Arc::new(ManualClock::new(EPOCH_MS));
+    let clock_port: Arc<dyn ClockPort + Send + Sync> = Arc::clone(&clock) as _;
+    let trainer = FakeTrainer::new(Capabilities {
+        control: true,
+        simulation: true,
+        resistance: true,
+        power: true,
+        cadence: true,
+        ..Capabilities::default()
+    })
+    .with_samples(2);
+    let runtime = Runtime {
+        clock: clock_port,
+        log: SqliteStore::open_in_data_dir(&dir.0).expect("the store opens in the temp dir"),
+        trainer: Box::new(trainer),
+        probe: Box::new(sb_testkit::FakeProbe::default()),
+        library: WorkoutLibrary::starter(),
+        upload_base_url: sb_shell_laptop::DEFAULT_UPLOAD_BASE_URL.to_owned(),
+        secrets: Box::new(sb_testkit::InMemorySecrets::new()),
+    };
+    let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
+    let paired = shell.pair_trainer(50).expect("the fake trainer pairs");
+    assert_eq!(paired.device_id, "fake-kickr");
+
+    // A free ride in SIM: gear 3 is chosen, then two settled 200 W samples
+    // arrive after the 15 s settling window.
+    let started = shell.start_free_ride().expect("the free ride starts");
+    assert_eq!(started.control_mode, "sim");
+    let chosen = shell.set_gear(3).expect("gear 3 is chosen");
+    assert_eq!(
+        chosen.live.as_ref().and_then(|live| live.gear_level),
+        Some(3)
+    );
+    clock.advance_ms(16_000);
+    assert_eq!(shell.pump(1).expect("first settled sample"), 1);
+    clock.advance_ms(1_000);
+    assert_eq!(shell.pump(1).expect("second settled sample"), 1);
+    shell.finish_ride().expect("the free ride finishes");
+
+    // The learned mean (200 W) is in the settings store for this trainer.
+    let store = SqliteStore::open_in_data_dir(&dir.0).expect("the store reopens");
+    let learned = store
+        .load_trainer_gear_watts(&DeviceId::new("fake-kickr"))
+        .expect("the learned model loads");
+    assert_eq!(
+        learned.watts(GearLevel::new(3).unwrap()),
+        Some(Watt::new(200).unwrap()),
+        "the ride mean of gear 3 was stored"
+    );
+    drop(shell);
+
+    // A second shell loads the map: the next free ride's ERG → SIM switch at
+    // the effective FTP (200 W) picks the learned gear 3.
+    let clock = Arc::new(ManualClock::new(EPOCH_MS + 120_000));
+    let clock_port: Arc<dyn ClockPort + Send + Sync> = Arc::clone(&clock) as _;
+    let trainer = FakeTrainer::new(Capabilities {
+        control: true,
+        simulation: true,
+        resistance: true,
+        power: true,
+        cadence: true,
+        ..Capabilities::default()
+    });
+    let runtime = Runtime {
+        clock: clock_port,
+        log: SqliteStore::open_in_data_dir(&dir.0).expect("the store reopens"),
+        trainer: Box::new(trainer),
+        probe: Box::new(sb_testkit::FakeProbe::default()),
+        library: WorkoutLibrary::starter(),
+        upload_base_url: sb_shell_laptop::DEFAULT_UPLOAD_BASE_URL.to_owned(),
+        secrets: Box::new(sb_testkit::InMemorySecrets::new()),
+    };
+    let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
+    shell.pair_trainer(50).expect("the fake trainer pairs");
+    shell.start_free_ride().expect("the free ride starts");
+    let erg = shell
+        .set_control_mode("erg")
+        .expect("the free ride enters ERG");
+    assert_eq!(erg.target_w, Some(200));
+    let sim = shell
+        .set_control_mode("sim")
+        .expect("the free ride returns to SIM");
+    assert_eq!(
+        sim.live.as_ref().and_then(|live| live.gear_level),
+        Some(3),
+        "the learned gear 3 (200 W) is chosen for the 200 W target"
+    );
+    shell.finish_ride().expect("the ride finishes");
     shell.shutdown();
 }

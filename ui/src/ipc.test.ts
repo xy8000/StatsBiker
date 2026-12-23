@@ -33,7 +33,7 @@ import {
   setDeviceRole,
   setFreeTarget,
   setRepeats,
-  setResistance,
+  setGear,
   setSourcePriority,
   setSyncSwitch,
   setTransport,
@@ -204,11 +204,11 @@ describe("free-ride command wrappers (WKT-26)", () => {
       return null;
     });
 
-    await setResistance(42);
+    await setGear(3);
     await setFreeTarget(250);
 
     expect(calls).toEqual([
-      { command: "set_resistance", args: { percent: 42 } },
+      { command: "set_gear", args: { gear: 3 } },
       { command: "set_free_target", args: { targetW: 250 } }
     ]);
   });

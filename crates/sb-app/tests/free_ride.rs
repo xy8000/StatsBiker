@@ -18,8 +18,8 @@
 //! * a record-only free ride (DEV-05 no device, DEV-01 read-only) switches to
 //!   ERG and shows the target with no port write;
 //! * the manual resistance setter goes through the trainer port
-//!   (`TrainerPort::set_resistance`), is bounded to 0…=100 % and updates the
-//!   live readout's `resistanceLevel`; a planned ride refuses it;
+//!   (`TrainerPort::set_gear`), is bounded to 0…=9 and updates the
+//!   live readout's `gearLevel`; a planned ride refuses it;
 //! * the live readout is the free-ride shape: `freeRide = true`, no zone, no
 //!   overview, no remaining times and no progress;
 //! * the summary of the stored free ride has `free_ride = true`, empty zones
@@ -32,7 +32,7 @@ use sb_app::{
     WorkoutLibrary,
 };
 use sb_domain::{
-    ControlMode, DomainError, Fault, InterventionKind, NoticeCause, ResistancePercent, Segment,
+    ControlMode, DomainError, Fault, GearLevel, InterventionKind, NoticeCause, Segment,
     SegmentKind, SetpointState, StartModeSource, Target, TargetSpec, TemplatePart, Watt, WorkoutId,
     WorkoutTemplate, summarize_ride,
 };
@@ -152,11 +152,7 @@ fn a_free_ride_opens_in_sim_with_no_target_records_and_finalises_once() {
         .as_ref()
         .expect("a running free ride has a readout");
     assert!(live.free_ride);
-    assert_eq!(
-        live.resistance_level,
-        Some(0),
-        "the neutral baseline is in force"
-    );
+    assert_eq!(live.gear_level, Some(0), "the neutral baseline is in force");
     assert_eq!(live.block_remaining_ms, 0);
     assert_eq!(live.workout_remaining_ms, 0);
     assert_eq!(live.progress_permille, 0);
@@ -177,7 +173,7 @@ fn a_free_ride_opens_in_sim_with_no_target_records_and_finalises_once() {
     );
     assert_eq!(
         trainer.resistance_writes,
-        vec![ResistancePercent::new(0).unwrap()],
+        vec![GearLevel::new(0).unwrap()],
         "the baseline resistance is written through the port"
     );
 
@@ -329,16 +325,13 @@ fn a_free_ride_refuses_scale_and_next_and_a_second_free_ride() {
     .unwrap_err();
     assert!(matches!(err, AppError::NoNextBlock), "got {err:?}");
 
-    // Resistance is bounded to 0…=100 %: 101 never reaches the port.
+    // Gears are bounded to 0…=9: 10 never reaches the port.
     let err = with_ports(&mut trainer, &mut log, &clock, |ports| {
-        host.set_resistance(ports, 101)
+        host.set_gear(ports, 10)
     })
     .unwrap_err();
     assert!(
-        matches!(
-            err,
-            AppError::Domain(DomainError::ResistanceOutOfRange(101))
-        ),
+        matches!(err, AppError::Domain(DomainError::GearOutOfRange(10))),
         "got {err:?}"
     );
     assert_eq!(
@@ -372,20 +365,17 @@ fn the_resistance_setter_goes_through_the_port_and_a_planned_ride_refuses_it() {
 
     // The setter writes through the port and shows up as the live stat.
     let set = with_ports(&mut trainer, &mut log, &clock, |ports| {
-        host.set_resistance(ports, 42)
+        host.set_gear(ports, 4)
     })
     .unwrap();
     assert_eq!(
-        set.live.as_ref().and_then(|live| live.resistance_level),
-        Some(42),
+        set.live.as_ref().and_then(|live| live.gear_level),
+        Some(4),
         "the accepted resistance is the displayed stat"
     );
     assert_eq!(
         trainer.resistance_writes,
-        vec![
-            ResistancePercent::new(0).unwrap(),
-            ResistancePercent::new(42).unwrap()
-        ]
+        vec![GearLevel::new(0).unwrap(), GearLevel::new(4).unwrap()]
     );
     assert!(trainer.writes.is_empty(), "still no setpoint write");
 
@@ -395,14 +385,14 @@ fn the_resistance_setter_goes_through_the_port_and_a_planned_ride_refuses_it() {
         permanent: true,
     });
     let err = with_ports(&mut trainer, &mut log, &clock, |ports| {
-        host.set_resistance(ports, 55)
+        host.set_gear(ports, 5)
     })
     .unwrap_err();
     assert!(matches!(err, AppError::Port(_)), "got {err:?}");
     let after = snapshot(&mut host, &mut trainer, &mut log, &clock);
     assert_eq!(
-        after.live.as_ref().and_then(|live| live.resistance_level),
-        Some(42)
+        after.live.as_ref().and_then(|live| live.gear_level),
+        Some(4)
     );
 
     // A planned ride has a plan target, not a manual resistance: refused
@@ -416,7 +406,7 @@ fn the_resistance_setter_goes_through_the_port_and_a_planned_ride_refuses_it() {
     .unwrap();
     let writes_before = trainer.resistance_writes.len();
     let err = with_ports(&mut trainer, &mut planned_log, &planned_clock, |ports| {
-        planned_host.set_resistance(ports, 30)
+        planned_host.set_gear(ports, 3)
     })
     .unwrap_err();
     assert!(matches!(err, AppError::NotAFreeRide), "got {err:?}");
@@ -429,7 +419,7 @@ fn the_resistance_setter_goes_through_the_port_and_a_planned_ride_refuses_it() {
         planned_host.snapshot(ports)
     });
     assert_eq!(
-        planned.live.as_ref().and_then(|live| live.resistance_level),
+        planned.live.as_ref().and_then(|live| live.gear_level),
         None,
         "a planned ride carries no resistance level"
     );
@@ -444,13 +434,10 @@ fn a_free_ride_switches_to_erg_sets_a_target_and_keeps_it_across_the_round_trip(
     let started = start_free_ride(&mut host, &mut trainer, &mut log, &clock);
     let ride = started.ride_id.clone().expect("ride id");
     let sim = with_ports(&mut trainer, &mut log, &clock, |ports| {
-        host.set_resistance(ports, 42)
+        host.set_gear(ports, 4)
     })
     .unwrap();
-    assert_eq!(
-        sim.live.as_ref().and_then(|live| live.resistance_level),
-        Some(42)
-    );
+    assert_eq!(sim.live.as_ref().and_then(|live| live.gear_level), Some(4));
 
     // Two recorded samples build the live graph of the free ride.
     for _ in 0..2 {
@@ -476,10 +463,7 @@ fn a_free_ride_switches_to_erg_sets_a_target_and_keeps_it_across_the_round_trip(
     assert_eq!(trainer.releases, 1, "ERG needs no release");
     let live = erg.live.as_ref().expect("readout");
     assert!(live.free_ride);
-    assert_eq!(
-        live.resistance_level, None,
-        "SIM resistance is not in force"
-    );
+    assert_eq!(live.gear_level, None, "SIM resistance is not in force");
     assert_eq!(live.graph.len(), 2, "the live graph keeps the ridden watts");
     assert_eq!(
         live.graph[0].power_w,
@@ -524,8 +508,9 @@ fn a_free_ride_switches_to_erg_sets_a_target_and_keeps_it_across_the_round_trip(
     let still = snapshot(&mut host, &mut trainer, &mut log, &clock);
     assert_eq!(still.target_w, Some(watts(250)));
 
-    // ERG → SIM: one release, the target stays as the reference, nothing is
-    // enforced and the manual resistance is back in force.
+    // ERG → SIM: one release and the remembered gear rewritten, the target
+    // stays as the reference, nothing is enforced and the gear is back in
+    // force.
     let sim = with_ports(&mut trainer, &mut log, &clock, |ports| {
         host.set_control_mode(ports, ControlMode::Sim)
     })
@@ -537,9 +522,18 @@ fn a_free_ride_switches_to_erg_sets_a_target_and_keeps_it_across_the_round_trip(
     assert_eq!(sim.written_target_w, None);
     assert_eq!(trainer.releases, 2);
     assert_eq!(
-        sim.live.as_ref().and_then(|live| live.resistance_level),
-        Some(42),
-        "the manual resistance is kept for the way back"
+        trainer.resistance_writes,
+        vec![
+            GearLevel::new(0).unwrap(),
+            GearLevel::new(4).unwrap(),
+            GearLevel::new(4).unwrap()
+        ],
+        "the remembered gear is written back on the way to SIM"
+    );
+    assert_eq!(
+        sim.live.as_ref().and_then(|live| live.gear_level),
+        Some(4),
+        "the manual gear is kept for the way back"
     );
 
     // In SIM there is no watt target to set: refused before the port.
@@ -554,18 +548,15 @@ fn a_free_ride_switches_to_erg_sets_a_target_and_keeps_it_across_the_round_trip(
         vec![ControlMode::Erg, ControlMode::Sim]
     );
 
-    // Returning to SIM keeps a changed resistance, and SIM → ERG again keeps
+    // Returning to SIM keeps a changed gear, and SIM → ERG again keeps
     // the manual target instead of reopening at the FTP default.
     let resistance = with_ports(&mut trainer, &mut log, &clock, |ports| {
-        host.set_resistance(ports, 55)
+        host.set_gear(ports, 5)
     })
     .unwrap();
     assert_eq!(
-        resistance
-            .live
-            .as_ref()
-            .and_then(|live| live.resistance_level),
-        Some(55)
+        resistance.live.as_ref().and_then(|live| live.gear_level),
+        Some(5)
     );
     let erg_again = with_ports(&mut trainer, &mut log, &clock, |ports| {
         host.set_control_mode(ports, ControlMode::Erg)
@@ -828,8 +819,9 @@ fn a_record_only_free_ride_switches_to_erg_and_shows_its_target_without_writing(
     .unwrap();
     assert_eq!(sim.target_w, Some(watts(300)));
     assert_eq!(
-        sim.live.as_ref().and_then(|live| live.resistance_level),
-        None
+        sim.live.as_ref().and_then(|live| live.gear_level),
+        Some(2),
+        "without a remembered gear the rule falls back to gear 2"
     );
     let erg_again = with_ports(&mut trainer, &mut log, &clock, |ports| {
         host.set_control_mode(ports, ControlMode::Erg)
@@ -965,13 +957,14 @@ fn a_trainer_without_resistance_records_the_free_ride_with_no_resistance_stat() 
         "no baseline resistance write without the capability"
     );
     assert_eq!(
-        running.live.as_ref().and_then(|live| live.resistance_level),
-        None
+        running.live.as_ref().and_then(|live| live.gear_level),
+        Some(0),
+        "the gear reads the neutral baseline even without the write"
     );
     assert!(running.live.as_ref().is_some_and(|live| live.free_ride));
 
     let err = with_ports(&mut trainer, &mut log, &clock, |ports| {
-        host.set_resistance(ports, 30)
+        host.set_gear(ports, 3)
     })
     .unwrap_err();
     assert_eq!(
@@ -1006,8 +999,9 @@ fn a_read_only_trainer_records_a_free_ride_with_no_resistance() {
     assert!(trainer.writes.is_empty());
     assert!(trainer.resistance_writes.is_empty());
     assert_eq!(
-        running.live.as_ref().and_then(|live| live.resistance_level),
-        None
+        running.live.as_ref().and_then(|live| live.gear_level),
+        Some(0),
+        "the gear reads the neutral baseline in record-only too"
     );
     assert!(running.live.as_ref().is_some_and(|live| live.free_ride));
 
@@ -1018,7 +1012,7 @@ fn a_read_only_trainer_records_a_free_ride_with_no_resistance() {
         2
     );
     let err = with_ports(&mut trainer, &mut log, &clock, |ports| {
-        host.set_resistance(ports, 30)
+        host.set_gear(ports, 3)
     })
     .unwrap_err();
     assert!(

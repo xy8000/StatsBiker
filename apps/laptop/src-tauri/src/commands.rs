@@ -342,7 +342,7 @@ pub async fn notice_action(
     .await
 }
 
-/// Start a free ride (WKT-26, BE-22): no plan, SIM with manual resistance.
+/// Start a free ride (WKT-26, BE-22): no plan, SIM with gear 0.
 #[tauri::command]
 pub async fn start_free_ride(state: State<'_, AppState>) -> Result<SessionStateDto, ErrorDto> {
     let startup = state.0.clone();
@@ -353,17 +353,14 @@ pub async fn start_free_ride(state: State<'_, AppState>) -> Result<SessionStateD
     .await
 }
 
-/// Set the manual SIM resistance of a running free ride, percent 0…=100
-/// (WKT-26, BE-22).
+/// Set the SIM gear of a running free ride, 0…=9 (WKT-26, operator decision
+/// 2026-12-23): 0 = no resistance.
 #[tauri::command]
-pub async fn set_resistance(
-    state: State<'_, AppState>,
-    percent: u8,
-) -> Result<SessionStateDto, ErrorDto> {
+pub async fn set_gear(state: State<'_, AppState>, gear: u8) -> Result<SessionStateDto, ErrorDto> {
     let startup = state.0.clone();
     run_blocking(move || {
         let shell = startup.shell(STARTUP_WAIT)?;
-        shell.set_resistance(percent)
+        shell.set_gear(gear)
     })
     .await
 }

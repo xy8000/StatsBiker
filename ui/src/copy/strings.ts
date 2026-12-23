@@ -694,7 +694,9 @@ export const strings = {
         heartRate: "bpm",
         cadence: "rpm",
         time: "min",
-        resistance: "%"
+        // The SIM gear stat unit: gear n / 9 (WKT-26, operator decision
+        // 2026-12-23); the RESISTANCE stat shows the gear step.
+        resistance: "/ 9"
       },
       // The ride header's target words (LIVE-01 header rule; the WKT-29
       // enforcement state rides on `enforcing`).
@@ -1412,7 +1414,7 @@ export const strings = {
           heartRate: "bpm",
           speed: "km/h",
           targetErg: "W",
-          targetSim: "%"
+          targetSim: "/ 9"
         },
         mode: {
           erg: "ERG",

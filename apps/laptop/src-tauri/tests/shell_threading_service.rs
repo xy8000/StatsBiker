@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use sb_adapter_store::SqliteStore;
 use sb_app::WorkoutLibrary;
 use sb_domain::{
-    DeviceId, DeviceState, InterventionKind, Metric, Millis, ResistancePercent, SourceId, Watt,
+    DeviceId, DeviceState, GearLevel, InterventionKind, Metric, Millis, SourceId, Watt,
 };
 use sb_ports::{
     Ack, Capabilities, ClockPort, DiscoveredTrainer, PortError, RideLogPort, SampleTick,
@@ -244,11 +244,8 @@ impl TrainerPort for ThreadedTrainer {
         self.inner.lock().expect("trainer lock").release()
     }
 
-    fn set_resistance(&mut self, percent: ResistancePercent) -> Result<Ack, PortError> {
-        self.inner
-            .lock()
-            .expect("trainer lock")
-            .set_resistance(percent)
+    fn set_gear(&mut self, percent: GearLevel) -> Result<Ack, PortError> {
+        self.inner.lock().expect("trainer lock").set_gear(percent)
     }
 
     fn state(&self) -> DeviceState {

@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 
 use sb_adapter_store::{DATABASE_FILE_NAME, SqliteStore};
 use sb_app::WorkoutLibrary;
-use sb_domain::{DeviceId, DeviceRole, ResistancePercent, Watt};
+use sb_domain::{DeviceId, DeviceRole, GearLevel, Watt};
 use sb_ports::{
     Ack, Capabilities, ClockPort, DiscoveredTrainer, PortError, RememberedDevice,
     RememberedDevicesPort, SampleTick, ScanCancel, ScanHandle, TrainerPort,
@@ -219,8 +219,8 @@ impl TrainerPort for CountingTrainer {
         self.inner.release()
     }
 
-    fn set_resistance(&mut self, percent: ResistancePercent) -> Result<Ack, PortError> {
-        self.inner.set_resistance(percent)
+    fn set_gear(&mut self, percent: GearLevel) -> Result<Ack, PortError> {
+        self.inner.set_gear(percent)
     }
 
     fn state(&self) -> sb_domain::DeviceState {

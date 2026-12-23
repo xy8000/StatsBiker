@@ -71,7 +71,7 @@
   },
   "progressPermille": 500,
   "freeRide": false,
-  "resistanceLevel": null,
+  "gearLevel": null,
   "leadInRemainingMs": 0,
   "ergRegulatesOn": "Wahoo Kickr:power",
   "notices": [
