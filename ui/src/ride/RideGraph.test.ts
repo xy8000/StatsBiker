@@ -1291,6 +1291,83 @@ describe("helper guards and element props", () => {
     expect(graph.plan).toEqual(plan);
   });
 
+  it("covers the guard arms: marker axis, omitted word props, plan gap, non-numeric markers and a press off the buttons", async () => {
+    // markerPercent without a usable axis reads as no position.
+    expect(markerPercent(50, null)).toBeNull();
+    expect(markerPercent(50, undefined)).toBeNull();
+    expect(markerPercent(50, [null, null])).toBeNull();
+
+    // A plan whose first block starts after 0:00 leaves the times before it
+    // unfilled (the fill only exists inside [tStartMs, tEndMs]).
+    const shifted = planSegments([{ zone: "z3", durationS: 60, targetW: 200 }])[0]!;
+    const gapScene = liveGraphScene(
+      input({
+        plan: [{ ...shifted, tStartMs: 600_000, tEndMs: 660_000 }],
+        samples: samples([0, 300, 600, 660, 700]),
+        elapsedMs: 700_000,
+        totalMs: 700_000
+      }),
+      RIDE_GRAPH_FALLBACK_WIDTH
+    );
+    const gapXs = gapScene.data[0] as number[];
+    const gapRun = gapScene.data[1] as Array<number | null>;
+    expect(gapRun[gapXs.indexOf(0)]).toBeNull();
+    expect(gapRun[gapXs.indexOf(600)]).toBe(200);
+    expect(gapRun[gapXs.indexOf(700)]).toBeNull();
+
+    // Omitted word props fall back to their defaults; an unusable marker value
+    // becomes null instead of NaN.
+    const graph = createGraph();
+    graph.railState = undefined as unknown as string;
+    graph.mode = undefined as unknown as string;
+    graph.variant = undefined as unknown as string;
+    graph.powerW = "abc";
+    graph.heartRateBpm = "";
+    await flush();
+    expect(graph.railState).toBe("empty");
+    expect(graph.mode).toBe("whole");
+    expect(graph.variant).toBe("live");
+    expect(graph.powerW).toBeNull();
+    expect(graph.heartRateBpm).toBeNull();
+
+    // A plan without resolved endpoints (older callers) still signs and draws.
+    graph.plan = [{ tStartMs: 0, tEndMs: 60_000, targetW: 150, zone: "z2" }];
+    await flush();
+    expect(graph.plan).toEqual([
+      { tStartMs: 0, tEndMs: 60_000, targetW: 150, zone: "z2" }
+    ]);
+
+    // A press on the band (not on a window button) asks for no window.
+    const own: unknown[] = [];
+    graph.addEventListener("sb-action", (event) => own.push((event as CustomEvent).detail));
+    graph
+      .querySelector<HTMLElement>(".sb-ride-graph__band")
+      ?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await flush();
+    expect(own).toEqual([]);
+
+    // A click before the first render finds no parts and is ignored.
+    const fresh = document.createElement("sb-ride-graph") as RideGraph;
+    fresh.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(fresh.mode).toBe("whole");
+  });
+
+  it("writes the playhead attribute even when the plot box carries no overlay to mount it in", async () => {
+    setPlotDriver({
+      create() {
+        return { setData: vi.fn(), setSize: vi.fn(), destroy: vi.fn() };
+      }
+    });
+    try {
+      const graph = createGraph();
+      await flush();
+      expect(graph.getAttribute("data-playhead")).toBe("75");
+      expect(graph.querySelector(".sb-ride-graph__playhead")).toBeNull();
+    } finally {
+      startRecording();
+    }
+  });
+
   it("draws without a ResizeObserver where the runtime has none", async () => {
     const scope = globalThis as unknown as { ResizeObserver?: unknown };
     const original = scope.ResizeObserver;
