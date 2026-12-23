@@ -49,14 +49,14 @@ fn watt(value: u16) -> Watt {
 }
 
 #[test]
-fn a_fresh_store_migrates_to_26_and_has_an_empty_model() {
+fn a_fresh_store_migrates_to_27_and_has_an_empty_model() {
     let dir = TempDir::new("fresh");
     let store = SqliteStore::open_in_data_dir(&dir.0).unwrap();
     let raw = Connection::open(db_path(&dir)).unwrap();
     let version: u32 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 26, "migration 26 is recorded in user_version");
+    assert_eq!(version, 27, "migration 27 is recorded in user_version");
     assert!(
         store
             .load_trainer_gear_watts(&DeviceId::new("kickr"))
@@ -66,12 +66,13 @@ fn a_fresh_store_migrates_to_26_and_has_an_empty_model() {
 }
 
 #[test]
-fn a_store_at_25_migrates_to_26_and_keeps_its_rows() {
+fn a_store_at_25_migrates_past_26_and_keeps_its_rows() {
     let dir = TempDir::new("from25");
     drop(SqliteStore::open_in_data_dir(&dir.0).unwrap());
     {
         let raw = Connection::open(db_path(&dir)).unwrap();
         raw.execute("DROP TABLE trainer_gear_watts", []).unwrap();
+        raw.execute("DROP TABLE library_seed_starters", []).unwrap();
         raw.pragma_update(None, "user_version", 25).unwrap();
     }
     let store = SqliteStore::open_in_data_dir(&dir.0).unwrap();
@@ -79,7 +80,7 @@ fn a_store_at_25_migrates_to_26_and_keeps_its_rows() {
     let version: u32 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 26);
+    assert_eq!(version, 27);
     assert!(
         store
             .load_trainer_gear_watts(&DeviceId::new("kickr"))

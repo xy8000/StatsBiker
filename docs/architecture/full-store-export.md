@@ -39,6 +39,7 @@ An object with exactly these keys (keys appear in lexicographic order; the logic
 | `remembered_devices` | array | The remembered devices (`remembered_devices`, §4.3), ordered `position ASC`. |
 | `trainer_gear_watts` | array | The learned watts per SIM gear of each trainer (`trainer_gear_watts`, §4.6), ordered `device_id ASC, gear ASC`. |
 | `library_seed` | object \| null | The one-row `library_seed` marker (`{"id": 1}`) or `null` when the starter library was never seeded. |
+| `library_seed_starters` | array | The starter-seed identity ledger (`library_seed_starters`, §4.7), ordered `starter_id ASC`. |
 | `planned_entries` | array | The planned list (`planned_entries`, §4.4), ordered `planned_on ASC, id ASC`. |
 | `last_ridden` | object \| null | The one-row `last_ridden` value (`{"id": 1, "workout_id": "…"}`, §4.5) or `null`. |
 | `rides` | array | Every stored ride head (`ride_headers`, §5), ordered `started_at_ms ASC, ride_id ASC`. Rides whose rows were deleted through BE-42's confirmed path are gone; their tombstones are in `ride_deletions`. |
@@ -55,6 +56,7 @@ Every stored table of migrations 1–19 maps onto exactly one place in this docu
 | `remembered_devices` | `remembered_devices[]` |
 | `trainer_gear_watts` | `trainer_gear_watts[]` |
 | `library_seed` | `library_seed` |
+| `library_seed_starters` | `library_seed_starters[]` |
 | `planned_entries` | `planned_entries[]` |
 | `last_ridden` | `last_ridden` |
 | `ride_headers` | `rides[].header` |
@@ -164,6 +166,16 @@ One object per row of `trainer_gear_watts` (migration 26, WKT-26, operator decis
 | `updated_at_ms` | number | `trainer_gear_watts.updated_at_ms` — epoch-ms instant of the last merge |
 
 Order: `device_id ASC, gear ASC`. Empty array on a fresh store.
+
+### 4.7 `library_seed_starters`
+
+One object per row of `library_seed_starters` (migration 27, #335, WKT-24 amended 2026-12-24): the starter identities (the seed's file stem) the starter seeding has already handed to the folder for this store. A starter added in a later release has no row in an older store and is written once on the next open; a deleted starter keeps its row and stays deleted.
+
+| Field | Type | Column |
+|---|---|---|
+| `starter_id` | string | `library_seed_starters.starter_id` — the starter's template id (seed file stem, e.g. `starter-norwegian-4x4`) |
+
+Order: `starter_id ASC`. Empty array on a store that was never seeded. A format-1 document carries the section so a restore (DATA-10) keeps the ledger and does not bring a deleted starter back.
 
 ## 5. Rides
 
@@ -378,6 +390,7 @@ An empty store (fresh database, before the starter seeding) serialises to:
   "format_version": 1,
   "last_ridden": null,
   "library_seed": null,
+  "library_seed_starters": [],
   "planned_entries": [],
   "remembered_devices": [],
   "ride_deletions": [],

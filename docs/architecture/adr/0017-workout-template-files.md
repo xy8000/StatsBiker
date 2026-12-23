@@ -95,17 +95,23 @@ counts reach the WKT-13 dialog.
    30-minute starter that the three-tap path and `tests/three_tap.rs` expect;
    the athlete's own files follow in file-name order.
 
-6. **The starter seeds are ordinary files, written once on a fresh store.**
+6. **The starter seeds are ordinary files, written once per starter identity.**
    The five sessions of §8.12 are embedded in `sb-adapter-store` as native
-   files (`STARTER_SEEDS`) and written into the folder when **migration 10's
-   `library_seed` row is absent** — a fresh store. A file that already exists is
-   never overwritten (`create_new`), and the marker lives in the SQLite
-   database, not in the folder: deleting a seeded file keeps it deleted on the
-   next open (WKT-01, WKT-25 is v0.4), while a fresh store gets the five again.
-   A test pins the loaded seeds to `sb_domain::starter_templates()` field for
-   field, so the embedded files and the built-in reference set cannot drift.
-   `wire()` loads the library from the folder at app start; the library is not
-   hot-reloaded while the app runs.
+   files (`STARTER_SEEDS`) and written into the folder for every starter whose
+   identity (the seed's file stem) is not yet recorded in the store's ledger
+   `library_seed_starters` (migration 27, #335; amended 2026-12-24) — a fresh
+   store gets all five, a store seeded before a starter was added gets exactly
+   that starter once on the next open, and the migration backfills the four
+   pre-#285 identities when the migration-10 `library_seed` row is present.
+   A file that already exists is never overwritten (`create_new`), and the
+   identity is recorded even then: deleting a seeded file keeps it deleted on
+   the next open (WKT-01, WKT-25 is v0.4), while a fresh store gets the five
+   again. `library_seed` stays as the legacy "was seeded" marker (the
+   format-1 export's `library_seed` section). A test pins the loaded seeds to
+   `sb_domain::starter_templates()` field for field, so the embedded files
+   and the built-in reference set cannot drift. `wire()` loads the library
+   from the folder at app start; the library is not hot-reloaded while the
+   app runs.
 
 7. **The counts travel in the DTO.** `WorkoutLibraryDto` carries
    `loadedCount` and `failedCount` (`library_dto` reads them off the library),
@@ -125,7 +131,11 @@ counts reach the WKT-13 dialog.
   carry the two new edges. `sb-domain`, `sb-ports` and `sb-app` stay
   serde-free.
 - Migration 10 adds one table with no data column (`library_seed`, presence of
-  the row is the marker); the store tests' `user_version` assertions move to 10.
+  the row is the marker); migration 27 adds the per-starter identity ledger
+  `library_seed_starters` (one row per seeded seed stem, backfilled with the
+  four pre-#285 identities for a store carrying the migration-10 marker), so a
+  later-added starter is written once on upgrade and a deleted starter stays
+  deleted (#335); the store tests' `user_version` assertions move to 27.
 - A library is read once at `wire()`; a file added while the app runs appears
   on the next start. There is no file watcher in v0.1 and no import step.
 - §8.2's `ftp_ref` was dropped by the follow-up decision of 2026-12-18
