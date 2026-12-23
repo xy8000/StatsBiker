@@ -55,7 +55,8 @@ use crate::error::AppError;
 use crate::library::{LibraryListing, RepeatControl, WorkoutLibrary};
 use crate::live::{
     LiveReadout, STALE_AFTER_MS, interval_avg, latest_sample_at, metric_reading, overview,
-    plan_clock, source_is_fresh, stale_source_metrics, target_zone_watts, tolerance_w,
+    plan_clock, plan_time_of, source_is_fresh, stale_source_metrics, target_zone_watts,
+    tolerance_w,
 };
 use crate::notices::NoticeView;
 use crate::pairing::{Paired, pair_registered};
@@ -1077,6 +1078,11 @@ impl RunningWorkout {
             interval_avg: interval_avg(samples, self.block_started_at_ms),
             block_remaining_ms,
             workout_remaining_ms,
+            // ISSUE-332: the unclamped plan clock of this poll — the same
+            // `plan_time_of` the graph samples are stamped with, so the
+            // screen's playhead and the x axis follow the samples past the
+            // plan end while the overview stays at 1000 per-mille.
+            plan_elapsed_ms: (!free_ride).then(|| plan_time_of(&self.plan_offsets, plan_now_ms)),
             target_zone: if free_ride {
                 None
             } else {

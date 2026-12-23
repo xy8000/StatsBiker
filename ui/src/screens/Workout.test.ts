@@ -80,6 +80,7 @@ import {
   wideTargetLabel,
   workoutClock
 } from "./Workout";
+import { setPlotDriver } from "../ride/uplot";
 import type { ScreenContext } from "./screen";
 
 const flush = async (turns = 8): Promise<void> => {
@@ -1935,6 +1936,49 @@ describe("04 Workout screen — helpers", () => {
     expect(workoutClock({ ...fixtureDto(), blockIndex: Number.NaN }).elapsedMs).toBe(210_000);
   });
 
+  it("reads the core's uncapped plan clock and clamps only the overview progress (ISSUE-332)", () => {
+    const base = fixtureDto();
+    // The core's plan clock drives the position — a ride past the plan end
+    // keeps counting while the progress holds at 1000 per-mille.
+    const overtime = structuredClone(base);
+    if (overtime.live !== null) overtime.live.planElapsedMs = 3_100_000;
+    expect(workoutClock(overtime)).toEqual({
+      elapsedMs: 3_100_000,
+      totalMs: 3_000_000,
+      progressPermille: 1_000
+    });
+
+    // The plan clock wins over the clipped derivation from blockRemainingMs.
+    const skipped = structuredClone(base);
+    skipped.blockIndex = 6;
+    if (skipped.live !== null) {
+      skipped.live.planElapsedMs = 2_640_000;
+      skipped.live.blockRemainingMs = 600_000;
+    }
+    expect(workoutClock(skipped)).toEqual({
+      elapsedMs: 2_640_000,
+      totalMs: 3_000_000,
+      progressPermille: 880
+    });
+
+    // A negative clock clamps to the plan start, a non-finite one falls back
+    // to the derivation from blockIndex and blockRemainingMs.
+    const negative = structuredClone(base);
+    if (negative.live !== null) negative.live.planElapsedMs = -5_000;
+    expect(workoutClock(negative)).toEqual({
+      elapsedMs: 0,
+      totalMs: 3_000_000,
+      progressPermille: 0
+    });
+    const nanClock = structuredClone(base);
+    if (nanClock.live !== null) nanClock.live.planElapsedMs = Number.NaN;
+    expect(workoutClock(nanClock)).toEqual({
+      elapsedMs: 2_250_000,
+      totalMs: 3_000_000,
+      progressPermille: 750
+    });
+  });
+
   it("reports the plan length from the plan DTO, else the last segment, else 0", () => {
     const dto = fixtureDto();
     const plan = planSegments(dto.live?.overview ?? []);
@@ -2878,6 +2922,58 @@ describe("04 Workout screen — wide L03 Ride (UI-20)", () => {
     expect((screen.querySelector("sb-overview-strip") as OverviewStrip).progressPermille).toBe(880);
     // Both markers read the same percentage of the plan: playhead = permille / 10.
     expect(Number(after.getAttribute("data-playhead"))).toBeCloseTo(880 / 10, 5);
+  });
+
+  it("extends the Full workout graph past the plan end with the core's uncapped plan clock (ISSUE-332)", async () => {
+    const overtime = structuredClone(fixtureDto());
+    overtime.elapsedMs = 3_100_000;
+    overtime.blockIndex = 6;
+    if (overtime.live !== null) {
+      overtime.live.planElapsedMs = 3_100_000;
+      overtime.live.blockRemainingMs = 0;
+      overtime.live.workoutRemainingMs = 0;
+      overtime.live.progressPermille = 1_000;
+      overtime.live.graph = {
+        samples: [
+          { tMs: 2_985_000, planTMs: 2_985_000, powerW: 115, heartRateBpm: 148 },
+          { tMs: 3_000_000, planTMs: 3_000_000, powerW: 120, heartRateBpm: 149 },
+          { tMs: 3_040_000, planTMs: 3_040_000, powerW: 150, heartRateBpm: 152 },
+          { tMs: 3_100_000, planTMs: 3_100_000, powerW: 155, heartRateBpm: 154 }
+        ]
+      };
+    }
+    // Record what the graph hands uPlot, so the grown x range is measured, not
+    // assumed.
+    const plots: Array<{ range: () => [number, number] }> = [];
+    setPlotDriver({
+      create(_target, options) {
+        plots.push({ range: options.scales?.x?.range as () => [number, number] });
+        return { setData: vi.fn(), setSize: vi.fn(), destroy: vi.fn() };
+      }
+    });
+    try {
+      const screen = await renderWideScreen(overtime);
+      const graph = wideGraph(screen);
+      expect(graph.elapsedMs).toBe(3_100_000);
+      expect(graph.totalMs).toBe(3_000_000);
+      expect(graph.mode).toBe("whole");
+      // The samples beyond the plan end reach the graph, the drawn x range
+      // grows with the ridden time and the overview holds at 100 %.
+      expect(graph.samples.at(-1)?.planTMs).toBe(3_100_000);
+      expect(plots.at(-1)?.range()).toEqual([0, 3100]);
+      expect((screen.querySelector("sb-overview-strip") as OverviewStrip).progressPermille).toBe(
+        1_000
+      );
+      expect(graph.getAttribute("data-playhead")).toBe("100");
+
+      // The 10-minute window slides with the same clock instead of freezing at
+      // the plan end: now sits 30 s inside the left edge (51:10 … 61:40).
+      click(graph.querySelector('[data-mode="10min"]'));
+      await flush();
+      expect(plots.at(-1)?.range()).toEqual([3070, 3670]);
+    } finally {
+      setPlotDriver(null);
+    }
   });
 
   it("hands the DTO's bounded graph series to the wide graph — no 1 Hz buffer (LIVE-02, LIVE-10)", async () => {

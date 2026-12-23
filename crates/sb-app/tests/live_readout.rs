@@ -431,6 +431,96 @@ fn the_remaining_times_and_progress_are_plan_math_on_the_manual_clock() {
 }
 
 #[test]
+fn the_plan_clock_runs_past_the_plan_end_while_remaining_time_and_progress_stay_clamped() {
+    // ISSUE-332: a ride that continues past the plan end. `plan_elapsed_ms` is
+    // the unclamped plan clock — the same `plan_time_of` the graph samples are
+    // stamped with — so the live graph's x axis extends with the ridden time,
+    // while the remaining time and the progress hold at the end of the plan.
+    let mut host = host_with(three_block_template());
+    let mut trainer = trainer();
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(0);
+    host.choose("test-three-blocks").unwrap();
+    let started = with_ports(&mut trainer, &mut log, &clock, |ports| host.go(ports)).unwrap();
+    assert_eq!(started.live.as_ref().unwrap().plan_elapsed_ms, Some(0));
+
+    // 250 s of riding: 10 s past the 240 s plan. One tick carries the ride
+    // through its two block boundaries into the cool-down.
+    clock.advance_ms(250_000);
+    with_ports(&mut trainer, &mut log, &clock, |ports| host.tick(ports)).unwrap();
+    trainer
+        .samples
+        .push_back(tick(Some(150), Some(90), Some(150)));
+    with_ports(&mut trainer, &mut log, &clock, |ports| host.pump(ports, 8)).unwrap();
+    let live = live_of(&mut host, &mut trainer, &mut log, &clock);
+    assert_eq!(live.block_remaining_ms, 0);
+    assert_eq!(
+        live.workout_remaining_ms, 0,
+        "the remaining time holds at the plan end"
+    );
+    assert_eq!(
+        live.progress_permille, 1_000,
+        "the overview progress stays at 1000"
+    );
+    assert_eq!(
+        live.plan_elapsed_ms,
+        Some(250_000),
+        "the plan clock keeps counting past the plan length"
+    );
+    let newest = live
+        .graph
+        .last()
+        .expect("the pumped sample is in the graph");
+    assert_eq!(newest.t_ms, 250_000);
+    assert_eq!(
+        newest.plan_t_ms,
+        Some(250_000),
+        "the sample carries the same clock, 10 s past the 240 s plan"
+    );
+}
+
+#[test]
+fn the_plan_clock_after_a_skip_matches_the_graph_sample_past_the_plan_end() {
+    // ISSUE-332 with a manual skip: `Next` adds the skipped remainder to the
+    // plan clock, so a ride that skips the warm-up and rides on passes the
+    // plan end earlier — the readout's clock stays the samples' own clock.
+    let mut host = host_with(three_block_template());
+    let mut trainer = trainer();
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(0);
+    host.choose("test-three-blocks").unwrap();
+    with_ports(&mut trainer, &mut log, &clock, |ports| host.go(ports)).unwrap();
+
+    // Skip the 120 s warm-up 5 s in: the plan clock jumps to 120 s (+115 s).
+    clock.advance_ms(5_000);
+    with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.next_block(ports)
+    })
+    .unwrap();
+    assert_eq!(
+        live_of(&mut host, &mut trainer, &mut log, &clock).plan_elapsed_ms,
+        Some(120_000),
+        "the skip offset is part of the plan clock"
+    );
+
+    // Ride on to 130 s of ride time: plan clock 245 s, 5 s past the 240 s plan.
+    clock.advance_ms(125_000);
+    with_ports(&mut trainer, &mut log, &clock, |ports| host.tick(ports)).unwrap();
+    trainer.samples.push_back(tick(Some(150), Some(90), None));
+    with_ports(&mut trainer, &mut log, &clock, |ports| host.pump(ports, 8)).unwrap();
+    let live = live_of(&mut host, &mut trainer, &mut log, &clock);
+    assert_eq!(live.workout_remaining_ms, 0);
+    assert_eq!(live.progress_permille, 1_000);
+    assert_eq!(live.plan_elapsed_ms, Some(245_000));
+    let newest = live
+        .graph
+        .last()
+        .expect("the pumped sample is in the graph");
+    assert_eq!(newest.t_ms, 130_000);
+    assert_eq!(newest.plan_t_ms, Some(245_000));
+}
+
+#[test]
 fn pause_freezes_the_remaining_times_and_the_lead_in_counts_down_in_the_readout() {
     let mut host = host_with(three_block_template());
     let mut trainer = trainer();

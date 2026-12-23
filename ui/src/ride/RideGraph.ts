@@ -57,13 +57,16 @@
 //     "window", mode }` (the SegmentedControl convention);
 //   - the x axis of the whole ride is a round-minute scale derived from the
 //     current workout (`0:00 5:00 10:00 …` on a 30-minute plan), never more
-//     than MAX_TIME_TICKS ticks ("do not add too many", 2026-12-19); the
-//     rolling window keeps the six even splits of live-02-window.md;
+//     than MAX_TIME_TICKS ticks ("do not add too many", 2026-12-19), and it
+//     grows with the ridden time when the ride continues past the plan end
+//     (ISSUE-332: the right edge is the newest time, not a tick); the rolling
+//     window keeps the six even splits of live-02-window.md;
 //   - the newest sample is drawn as soon as the poll delivers it — the series
-//     is the read DTO's bounded `live.graph.samples` (`LiveSampleDto`, already
-//     decimated and windowed to the plan span by the core; NFR-09's ≤ 200 ms
-//     is the shell's poll). The screen keeps no trace buffer of its own, so a
-//     missed poll or a reload leaves no hole the DTO does not already carry.
+//     is the read DTO's `live.graph.samples` (`LiveSampleDto`, every recorded
+//     sample stamped with the plan clock; the core neither decimates nor cuts
+//     it at the plan span, NFR-09's ≤ 200 ms is the shell's poll). The screen
+//     keeps no trace buffer of its own, so a missed poll or a reload leaves no
+//     hole the DTO does not already carry.
 //   - the plot height follows its container in the live variant (the wide L03
 //     screen fills the window height, 2026-12-19); RIDE_GRAPH_HEIGHT is the
 //     floor and the happy-dom fallback.
@@ -282,29 +285,27 @@ export function timeAxisSplits(scaleMin: number, scaleMax: number): number[] {
 
 /**
  * The x splits of the live graph — a round-minute scale derived from the
- * current workout (2026-12-19). A whole ride starting at 0:00 picks the
- * smallest minute step that divides its length and stays within
- * MAX_TIME_TICKS labels (`0:00 5:00 … 30:00` for a 30-minute plan, `0:00 10:00
- * … 50:00` for 50 minutes); anything else (a rolling window anchored at now,
- * a span that is not whole minutes, a length without a fitting step) falls
- * back to the six even splits.
+ * current workout (2026-12-19; ISSUE-332). A whole ride starting at 0:00
+ * labels round minutes: the smallest step of MINUTE_TICK_STEPS_S whose ticks
+ * stay within MAX_TIME_TICKS (`0:00 5:00 … 30:00` for a 30-minute plan,
+ * `0:00 10:00 … 50:00` for 50 minutes). The right edge need not be a tick, so
+ * a ride that continues past the plan end keeps its round minutes and grows
+ * without relabelling on every poll (`0:00 10:00 … 50:00` over 51:40). A
+ * rolling window anchored at now, a span shorter than two minutes and a span
+ * that no ladder step fits (longer than the 2 h step covers in seven ticks,
+ * about 14 h) fall back to the six even splits.
  */
 export function liveTimeAxisSplits(scaleMin: number, scaleMax: number): number[] {
   const span = scaleMax - scaleMin;
   if (!Number.isFinite(span) || span <= 0) return [scaleMin];
   if (scaleMin > 0) return timeAxisSplits(scaleMin, scaleMax);
   const spanSeconds = Math.abs(span - Math.round(span)) < 1e-6 ? Math.round(span) : span;
-  if (spanSeconds % 60 !== 0) return timeAxisSplits(scaleMin, scaleMax);
-  const minutes = spanSeconds / 60;
-  if (minutes < 2) return timeAxisSplits(scaleMin, scaleMax);
+  if (spanSeconds < 120) return timeAxisSplits(scaleMin, scaleMax);
   for (const stepS of MINUTE_TICK_STEPS_S) {
-    const stepMin = stepS / 60;
-    if (stepMin > minutes) break;
-    if (minutes % stepMin !== 0) continue;
-    const count = minutes / stepMin + 1;
-    if (count < 2 || count > MAX_TIME_TICKS) continue;
+    const count = Math.floor(spanSeconds / stepS) + 1;
+    if (count > MAX_TIME_TICKS) continue;
     const splits: number[] = [];
-    for (let minute = 0; minute <= minutes; minute += stepMin) splits.push(minute * 60);
+    for (let second = 0; second <= scaleMax + 1e-9; second += stepS) splits.push(second);
     return splits;
   }
   return timeAxisSplits(scaleMin, scaleMax);

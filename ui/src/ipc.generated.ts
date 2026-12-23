@@ -413,6 +413,13 @@ heartRateAgeMs: number | null,
  */
 heartRateStale: boolean, intervalAvg: IntervalAvgDto, blockRemainingMs: number, workoutRemainingMs: number, 
 /**
+ * The plan clock the ride has reached, uncapped by the plan length
+ * (ISSUE-332): it passes the plan's total when the ride continues past
+ * the plan end, so the live graph's x axis extends with the ridden time;
+ * `null` on a free ride.
+ */
+planElapsedMs: number | null, 
+/**
  * The current target's ANA-11 zone word, `z1` … `z7`; `null` on a free ride.
  */
 targetZone: string | null, 

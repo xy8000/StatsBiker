@@ -48,6 +48,7 @@ import sessionStateDenseFixture from "../../tests/fixtures/session-state-dense.j
 import sessionStateFreeFixture from "../../tests/fixtures/session-state-free.json";
 import sessionStateHrStaleFixture from "../../tests/fixtures/session-state-hr-stale.json";
 import sessionStateNoticeFixture from "../../tests/fixtures/session-state-notice.json";
+import sessionStateOvertimeFixture from "../../tests/fixtures/session-state-overtime.json";
 import sessionStatePausedFixture from "../../tests/fixtures/session-state-paused.json";
 import sessionStateRampFixture from "../../tests/fixtures/session-state-ramp.json";
 import sessionStateResumingFixture from "../../tests/fixtures/session-state-resuming.json";
@@ -94,6 +95,7 @@ export const FIXTURE_SETS = [
   "free",
   "dense",
   "ramp",
+  "overtime",
   "no-device",
   "pair-empty",
   "pair-failed",
@@ -325,6 +327,12 @@ const FIXTURES: Record<FixtureSetName, Readonly<Record<string, unknown>>> = {
   // `124 → 158 W · 55–70 % FTP`, and the TARGET labels carry the range — the
   // `?route=workout&fixture=ramp` dev harness and the ISSUE-324 e2e spec.
   ramp: fixtureSet(sessionStateRampFixture),
+  // The overtime ride (ISSUE-332): the same 50:00 plan ridden to 51:40 — the
+  // last block is over, `elapsedMs` and `live.planElapsedMs` read 3 100 000 ms
+  // and the samples run past the plan end. `?route=workout&fixture=overtime`
+  // is the dev harness and screenshot set for the graph's grown x axis, the
+  // playhead inside it and the plan fill that still stops at 50:00.
+  overtime: fixtureSet(sessionStateOvertimeFixture),
   // The no-device set (operator report 2026-12-20, DEV-05): a planned workout
   // with no trainer connected. ERG → SIM writes nothing and is allowed
   // (release_to_sim_without_control), while SIM → ERG is refused with the

@@ -18,6 +18,7 @@
   },
   "blockRemainingMs": 480000,
   "workoutRemainingMs": 1020000,
+  "planElapsedMs": 900000,
   "targetZone": "z4",
   "toleranceW": 10,
   "overview": [

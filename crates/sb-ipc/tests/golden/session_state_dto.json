@@ -167,6 +167,7 @@
     ],
     "targetZone": "z4",
     "toleranceW": 10,
+    "planElapsedMs": 900000,
     "workoutRemainingMs": 1020000
   },
   "devices": [
