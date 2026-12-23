@@ -1396,7 +1396,9 @@ impl ShellInner {
     /// Read-only: writes nothing and makes no request.
     pub(crate) fn sync_earlier_count(&mut self) -> Result<u32, ErrorDto> {
         let ShellInner {
-            runtime, sync_store, ..
+            runtime,
+            sync_store,
+            ..
         } = self;
         sb_app::earlier_ride_count(&runtime.log, &*sync_store).map_err(|error| to_error(&error))
     }
@@ -1408,7 +1410,10 @@ impl ShellInner {
     /// runner; `keepLocal` queues nothing. Nothing is queued while `ride
     /// upload` is off (SYNC-16). An unknown answer word is refused
     /// non-retryably. Answers the freshly read status.
-    pub(crate) fn enqueue_earlier_rides(&mut self, answer: &str) -> Result<SyncStatusDto, ErrorDto> {
+    pub(crate) fn enqueue_earlier_rides(
+        &mut self,
+        answer: &str,
+    ) -> Result<SyncStatusDto, ErrorDto> {
         let parsed = match answer {
             "upload" => sb_app::EarlierRidesAnswer::Upload,
             "keepLocal" => sb_app::EarlierRidesAnswer::KeepLocal,
@@ -1421,7 +1426,9 @@ impl ShellInner {
         let now_ms = self.runtime.clock.epoch_millis() as i64;
         {
             let ShellInner {
-                runtime, sync_store, ..
+                runtime,
+                sync_store,
+                ..
             } = self;
             sb_app::enqueue_earlier_rides(
                 parsed,

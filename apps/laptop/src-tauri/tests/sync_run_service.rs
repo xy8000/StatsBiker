@@ -2135,10 +2135,7 @@ fn the_earlier_rides_prompt_counts_keeps_local_or_uploads_oldest_first() {
         .ride_history(&history_query())
         .expect("history answers");
     assert!(
-        history
-            .rides
-            .iter()
-            .all(|row| row.sync_state == "synced"),
+        history.rides.iter().all(|row| row.sync_state == "synced"),
         "both earlier rides are synced after the answer"
     );
     shell.shutdown();
