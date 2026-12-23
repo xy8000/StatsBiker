@@ -155,3 +155,120 @@ test("wide 1440: the LaptopShell header carries Sync, the state subtitle and Syn
   await assertNoViolations(page, "sync wide 1440");
   expect(errors).toEqual([]);
 });
+
+// ---- UI-38: the credential surface (SYNC-09, Q41 = a, DSN-07) --------------
+
+test("compact 390: the saved credential opens the key surface and replaces the key", async ({
+  page
+}) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize(PHONE);
+  await page.goto("/?route=sync&fixture=default");
+
+  const screen = page.locator("sb-screen-sync");
+  await expect(screen).toBeVisible();
+
+  // The trigger line: `API key`, the masked last four from the DTO, `Replace key`.
+  await expect(screen.locator(".sb-screen-sync__credential-label")).toHaveText("API key");
+  await expect(screen.locator(".sb-screen-sync__credential-value")).toHaveText("•••• 7f2a");
+  const action = screen.locator(".sb-screen-sync__credential-action");
+  await expect(action).toHaveText("Replace key");
+  const actionBox = await action.boundingBox();
+  if (actionBox === null) throw new Error("credential action has no box");
+  expect(Math.round(actionBox.width)).toBeGreaterThanOrEqual(44);
+  expect(Math.round(actionBox.height)).toBeGreaterThanOrEqual(44);
+  await expect(screen.locator("sb-credential-dialog")).toHaveCount(0);
+
+  // Open the saved state: masked last four, Replace key / Turn sync off, no field.
+  await action.click();
+  const dialog = screen.locator("sb-credential-dialog");
+  await expect(dialog.locator("sb-dialog-shell")).toBeVisible();
+  await expect(dialog.locator(".sb-credential-dialog__masked")).toHaveText("•••• 7f2a");
+  await expect(dialog.locator(".sb-credential-dialog__field")).toBeHidden();
+  await expect(dialog.locator("sb-button-secondary")).toHaveText("Turn sync off");
+  await expect(dialog.locator("sb-button-primary")).toHaveText("Replace key");
+  await assertNoViolations(page, "sync credential saved 390");
+
+  // Replace key shows the one masked password field; saving a dummy key runs
+  // through the fixture transport (which answers the saved status) and the
+  // typed value is not in the page afterwards.
+  await dialog.locator("sb-button-primary").click();
+  const field = dialog.locator(".sb-credential-dialog__field");
+  await expect(field).toBeVisible();
+  await expect(field).toHaveAttribute("type", "password");
+  const fieldBox = await field.boundingBox();
+  if (fieldBox === null) throw new Error("credential field has no box");
+  expect(Math.round(fieldBox.height)).toBeGreaterThanOrEqual(44);
+  await field.fill("dummy-key-9f3c");
+  await dialog.locator("sb-button-primary").click();
+  await expect(dialog.locator(".sb-credential-dialog__masked")).toHaveText("•••• 7f2a");
+  await expect(dialog.locator("sb-button-primary")).toHaveText("Replace key");
+  await expect(field).toBeHidden();
+  expect(await page.locator("sb-screen-sync").innerHTML()).not.toContain("dummy-key-9f3c");
+  await assertNoViolations(page, "sync credential entry 390");
+
+  // Closing the surface restores the screen behind it.
+  await dialog.locator(".sb-dialog-form__close").click();
+  await expect(screen.locator("sb-credential-dialog")).toHaveCount(0);
+  await expect(screen.locator(".sb-screen-sync__action-error")).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
+test("compact 390: the rejected credential shows HTTP 401, Paused and the two actions", async ({
+  page
+}) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize(PHONE);
+  await page.goto("/?route=sync&fixture=sync-rejected");
+
+  const screen = page.locator("sb-screen-sync");
+  await expect(screen).toBeVisible();
+  await expect(screen.locator(".sb-screen-sync__credential-value")).toHaveText(
+    "HTTP 401 · Paused · •••• 7f2a"
+  );
+
+  await screen.locator(".sb-screen-sync__credential-action").click();
+  const dialog = screen.locator("sb-credential-dialog");
+  await expect(dialog.locator("sb-dialog-shell")).toBeVisible();
+  const rejected = dialog.locator(".sb-credential-dialog__rejected");
+  await expect(rejected).toContainText("HTTP 401");
+  await expect(rejected).toContainText("Paused");
+  await expect(dialog.locator(".sb-credential-dialog__masked")).toHaveText("•••• 7f2a");
+  await expect(dialog.locator(".sb-credential-dialog__rejected-body")).toBeVisible();
+  await expect(dialog.locator("sb-button-secondary")).toHaveText("Turn sync off");
+  await expect(dialog.locator("sb-button-primary")).toHaveText("Replace key");
+
+  await assertNoViolations(page, "sync credential rejected 390");
+  expect(errors).toEqual([]);
+});
+
+test("wide 1440: the rejected credential dialog rides over the wide sync screen", async ({
+  page
+}) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize(WIDE);
+  await page.goto("/?route=sync&fixture=sync-rejected");
+
+  const screen = page.locator("sb-screen-sync");
+  await expect(screen).toBeVisible();
+  await expect(screen).toHaveAttribute("data-layout", "wide");
+  await expect(screen.locator(".sb-screen-sync__credential-value")).toHaveText(
+    "HTTP 401 · Paused · •••• 7f2a"
+  );
+
+  await screen.locator(".sb-screen-sync__credential-action").click();
+  const dialog = screen.locator("sb-credential-dialog");
+  await expect(dialog.locator("sb-dialog-shell")).toBeVisible();
+  await expect(dialog.locator(".sb-credential-dialog__rejected")).toContainText("HTTP 401");
+  await expect(dialog.locator("sb-button-primary")).toHaveText("Replace key");
+  await expect(dialog.locator("sb-button-secondary")).toHaveText("Turn sync off");
+
+  await assertNoViolations(page, "sync credential rejected 1440");
+
+  // `Turn sync off` calls set_sync_switch through the fixture transport and
+  // closes the surface (the static fixture re-reads the same status behind it).
+  await dialog.locator("sb-button-secondary").click();
+  await expect(screen.locator("sb-credential-dialog")).toHaveCount(0);
+  await expect(screen.locator(".sb-screen-sync__action-error")).toBeHidden();
+  expect(errors).toEqual([]);
+});

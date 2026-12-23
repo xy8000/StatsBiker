@@ -1585,6 +1585,40 @@ export const strings = {
         upload: "Upload",
         keepLocal: "Keep local"
       },
+      // The credential surface inside the sync screen (UI-38, SYNC-09,
+      // Q41 = a, `DSN-07 · Credential rejected`: `HTTP 401`, `•••• 7f2a`,
+      // state `Paused`, `Replace key` / `Turn sync off`).
+      credential: {
+        // The trigger line on the screen: its label and the masked / empty /
+        // rejected value. The action is `Save key` when no key is saved and
+        // `Replace key` otherwise.
+        label: "API key",
+        empty: "No key saved",
+        mask: "••••",
+        // The dialog: title, the purpose line, the one masked password field.
+        title: "API key",
+        purpose:
+          "StatsBiker sends your finished rides to Intervals.icu with this key. It is kept in the system keystore and never shown again.",
+        fieldLabel: "API key",
+        placeholder: "Intervals.icu API key",
+        saveKey: "Save key",
+        replaceKey: "Replace key",
+        turnSyncOff: "Turn sync off",
+        // The rejected state: the DTO's state word is `rejected`; the
+        // `DSN-07 · Credential rejected` frame prints HTTP 401 and Paused.
+        rejectedHttp: "HTTP 401",
+        rejectedPaused: "Paused",
+        rejectedBody:
+          "Intervals.icu rejected the saved key. Replace it, or turn ride upload off.",
+        // An empty field sends nothing; the core's own refusal for a key
+        // shorter than four characters is `the API key is too short …`.
+        required: "Enter the API key",
+        // Q41 = a: with no OS keystore the key is not saved — no plain-text
+        // fallback. The refusal comes from the core (`secret store
+        // unavailable`); the screen states it and keeps the entry form.
+        noKeystore:
+          "This key cannot be saved here: no system keystore is available. The key is not kept, and sync will ask for it again."
+      },
       loading: {
         title: "Loading sync status",
         body: "Reading the destination and the queue."

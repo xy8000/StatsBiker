@@ -56,7 +56,8 @@ describe("fixture transport", () => {
       "devices-empty",
       "devices-fault",
       "devices-stale",
-      "error"
+      "error",
+      "sync-rejected"
     ]);
     expect(isFixtureSetName("default")).toBe(true);
     expect(isFixtureSetName("notice")).toBe(true);
@@ -989,13 +990,34 @@ describe("fixture transport", () => {
 
     // No fixture file carries key material: `test-key-not-real` is the
     // contract golden's dummy input and must never reach a fixture.
-    for (const name of ["sync-switches", "sync-status", "sync-audit", "sync-conflict"]) {
+    for (const name of [
+      "sync-switches",
+      "sync-status",
+      "sync-status-rejected",
+      "sync-audit",
+      "sync-conflict"
+    ]) {
       const raw = readFileSync(
         resolve(process.cwd(), `tests/fixtures/${name}.json`),
         "utf8"
       );
       expect(raw, name).not.toMatch(/apiKey|api_key|test-key|dummy-key/);
     }
+  });
+
+  it("adds the credential-rejected sync fixture set (UI-38, DSN-07)", async () => {
+    const transport = createFixtureTransport("sync-rejected");
+
+    const status = (await transport("sync_status")) as SyncStatusDto;
+    expect(status.credential).toEqual({ saved: true, lastFour: "7f2a", state: "rejected" });
+    expect(status.state).toBe("failed");
+    expect(status.queue.map((row) => row.state)).toEqual(["failed"]);
+    expect(status.queue[0]?.httpStatus).toBe(401);
+
+    // Replacing the key answers the saved status; no answer carries key material.
+    const saved = (await transport("set_credential", { apiKey: "x" })) as SyncStatusDto;
+    expect(saved.credential).toEqual({ saved: true, lastFour: "7f2a", state: "saved" });
+    expect(JSON.stringify(saved)).not.toContain("apiKey");
   });
 
   it("rejects a command without a fixture as a non-retryable ErrorDto", async () => {

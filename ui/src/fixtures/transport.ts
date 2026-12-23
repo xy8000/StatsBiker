@@ -56,6 +56,7 @@ import summaryFixture from "../../tests/fixtures/summary.json";
 import syncAuditFixture from "../../tests/fixtures/sync-audit.json";
 import syncConflictFixture from "../../tests/fixtures/sync-conflict.json";
 import syncStatusFixture from "../../tests/fixtures/sync-status.json";
+import syncStatusRejectedFixture from "../../tests/fixtures/sync-status-rejected.json";
 import syncSwitchesFixture from "../../tests/fixtures/sync-switches.json";
 import workoutLibraryFixture from "../../tests/fixtures/workout-library.json";
 import type { DeviceLineDto, ErrorDto, GoControlMode, LiveReadoutDto, RetentionPolicyDto, SessionStateDto, Transport } from "../ipc";
@@ -92,7 +93,8 @@ export const FIXTURE_SETS = [
   "devices-empty",
   "devices-fault",
   "devices-stale",
-  "error"
+  "error",
+  "sync-rejected"
 ] as const;
 
 export type FixtureSetName = (typeof FIXTURE_SETS)[number];
@@ -317,7 +319,21 @@ const FIXTURES: Record<FixtureSetName, Readonly<Record<string, unknown>>> = {
   // The error state (ISSUE-261): `capabilities` is rejected with the
   // characteristic-not-found message so `?fixture=error` reaches the shell's
   // error screen (and its Details block) from the browser harness.
-  error: fixtureSet(sessionStateFixture)
+  error: fixtureSet(sessionStateFixture),
+  // The credential-rejected sync state (UI-38, SYNC-09, `DSN-07 · Credential
+  // rejected`): the status reads `credential.state: rejected` with the saved
+  // last four `7f2a` and a failed 401 queue row. `set_credential` still
+  // answers the saved status (the harness cannot advance state, so the
+  // replace-key flow in `?route=sync&fixture=sync-rejected` lands on saved).
+  "sync-rejected": {
+    ...fixtureSet(sessionStateFixture),
+    sync_status: syncStatusRejectedFixture,
+    sync_now: syncStatusRejectedFixture,
+    enqueue_earlier_rides: syncStatusRejectedFixture,
+    repair_ride: syncStatusRejectedFixture,
+    resolve_conflict: syncStatusRejectedFixture,
+    set_credential: syncStatusFixture
+  }
 };
 
 export function isFixtureSetName(value: string): value is FixtureSetName {

@@ -23,8 +23,14 @@ import {
   ScreenSync,
   SYNC_ACTIONS,
   aggregateStateLine,
+  credentialActionLabel,
+  credentialLastFour,
+  credentialStateOf,
+  credentialSummaryText,
   destinationLabel,
   destinationSyncedText,
+  isKeystoreUnavailable,
+  maskedCredential,
   promptTitle,
   queueRowLabel,
   queueRowMeta,
@@ -1024,5 +1030,680 @@ describe("sync screen input guards", () => {
     await flush();
     expect(screen.isConnected).toBe(false);
     expect(screen.actionError).toBeNull();
+  });
+});
+
+// ---- the credential surface (UI-38, SYNC-09, Q41 = a) ---------------------
+
+type CredentialWord = "none" | "saved" | "rejected";
+
+function withCredential(
+  base: SyncStatusDto,
+  state: CredentialWord,
+  lastFour: string | null
+): SyncStatusDto {
+  return { ...base, credential: { saved: state !== "none", lastFour, state } };
+}
+
+function credentialDialog(screen: ScreenSync): Element {
+  const dialog = screen.querySelector("sb-credential-dialog");
+  if (dialog === null) throw new Error("credential dialog not attached");
+  return dialog;
+}
+
+function credentialInput(screen: ScreenSync): HTMLInputElement {
+  const input = credentialDialog(screen).querySelector<HTMLInputElement>(
+    ".sb-credential-dialog__field"
+  );
+  if (input === null) throw new Error("credential field missing");
+  return input;
+}
+
+function typeKey(screen: ScreenSync, value: string): void {
+  const input = credentialInput(screen);
+  input.value = value;
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+function dialogButton(screen: ScreenSync, label: string): Element {
+  const dialog = credentialDialog(screen);
+  const match = [...dialog.querySelectorAll(".sb-dialog-form__actions > *")].find(
+    (button) => button.textContent === label
+  );
+  if (match === undefined) throw new Error(`dialog button missing: ${label}`);
+  return match;
+}
+
+describe("sync screen credential helpers", () => {
+  it("reads the credential record and normalises malformed DTOs", async () => {
+    const base = await defaultStatus();
+    expect(credentialStateOf(base)).toBe("saved");
+    expect(credentialLastFour(base)).toBe("7f2a");
+    expect(credentialStateOf(withCredential(base, "none", null))).toBe("none");
+    expect(credentialStateOf(withCredential(base, "rejected", "7f2a"))).toBe("rejected");
+    expect(credentialLastFour(withCredential(base, "none", null))).toBe("");
+
+    const odd = { ...base, credential: null as unknown as SyncStatusDto["credential"] };
+    expect(credentialStateOf(odd)).toBe("none");
+    expect(credentialLastFour(odd)).toBe("");
+    const oddState = {
+      ...base,
+      credential: { saved: true, lastFour: 42, state: "mystery" } as unknown as SyncStatusDto["credential"]
+    };
+    expect(credentialStateOf(oddState)).toBe("none");
+    expect(credentialLastFour(oddState)).toBe("");
+  });
+
+  it("builds the masked key and the trigger line for the three states", async () => {
+    const base = await defaultStatus();
+    expect(maskedCredential("7f2a")).toBe("•••• 7f2a");
+    expect(maskedCredential("")).toBe("••••");
+
+    expect(credentialSummaryText(withCredential(base, "none", null))).toBe("No key saved");
+    expect(credentialSummaryText(withCredential(base, "saved", "7f2a"))).toBe("•••• 7f2a");
+    expect(credentialSummaryText(withCredential(base, "saved", null))).toBe("••••");
+    expect(credentialSummaryText(withCredential(base, "rejected", "7f2a"))).toBe(
+      "HTTP 401 · Paused · •••• 7f2a"
+    );
+    expect(credentialSummaryText(withCredential(base, "rejected", null))).toBe(
+      "HTTP 401 · Paused · ••••"
+    );
+
+    expect(credentialActionLabel(withCredential(base, "none", null))).toBe("Save key");
+    expect(credentialActionLabel(withCredential(base, "saved", "7f2a"))).toBe("Replace key");
+    expect(credentialActionLabel(withCredential(base, "rejected", "7f2a"))).toBe("Replace key");
+  });
+
+  it("recognises the core's keystore-unavailable refusal", () => {
+    expect(isKeystoreUnavailable({ message: "secret store unavailable", retryable: false })).toBe(
+      true
+    );
+    expect(
+      isKeystoreUnavailable({ message: "Secret Store Unavailable (keyring)", retryable: false })
+    ).toBe(true);
+    expect(
+      isKeystoreUnavailable({
+        message: "the API key is too short: at least 4 characters are needed",
+        retryable: false
+      })
+    ).toBe(false);
+    expect(isKeystoreUnavailable({ message: "", retryable: false })).toBe(false);
+  });
+});
+
+describe("sync screen credential surface", () => {
+  it("shows the saved credential line and opens the saved surface, not a key field", async () => {
+    const { screen, calls } = await mountScreen();
+
+    expect(screen.querySelector(".sb-screen-sync__credential-label")?.textContent).toBe("API key");
+    const value = screen.querySelector<HTMLElement>(".sb-screen-sync__credential-value");
+    expect(value?.textContent).toBe("•••• 7f2a");
+    expect(value?.getAttribute("data-credential-state")).toBe("saved");
+    const action = screen.querySelector<HTMLElement>(".sb-screen-sync__credential-action");
+    expect(action?.textContent).toBe("Replace key");
+    expect(screen.querySelector("sb-credential-dialog")).toBeNull();
+
+    click(action);
+    await flush();
+
+    expect(screen.credentialOpen).toBe(true);
+    expect(screen.credentialEntry).toBe(false);
+    const dialog = credentialDialog(screen);
+    expect(dialog.querySelector(".sb-credential-dialog__masked")?.textContent).toBe("•••• 7f2a");
+    expect(dialog.querySelector<HTMLElement>(".sb-credential-dialog__field")?.hidden).toBe(true);
+    expect(dialog.querySelector("sb-button-primary")?.textContent).toBe("Replace key");
+    expect(dialog.querySelector("sb-button-secondary")?.textContent).toBe("Turn sync off");
+    // Opening the surface sends nothing.
+    expect(commandNames(calls)).toEqual(["sync_status"]);
+  });
+
+  it("renders the empty credential, saves a typed key and re-renders the last four", async () => {
+    const base = await defaultStatus();
+    const empty = withCredential(base, "none", null);
+    const saved = withCredential(base, "saved", "9f3c");
+    const { screen, calls } = await mountScreen({
+      overrides: {
+        sync_status: () => empty,
+        set_credential: () => saved
+      }
+    });
+
+    // The screen line: `No key saved` + `Save key`.
+    expect(screen.querySelector(".sb-screen-sync__credential-value")?.textContent).toBe(
+      "No key saved"
+    );
+    expect(screen.querySelector(".sb-screen-sync__credential-action")?.textContent).toBe(
+      "Save key"
+    );
+
+    click(screen.querySelector(".sb-screen-sync__credential-action"));
+    await flush();
+
+    expect(screen.credentialEntry).toBe(true);
+    const dialog = credentialDialog(screen);
+    expect(dialog.querySelector(".sb-credential-dialog__empty")?.textContent).toBe("No key saved");
+    expect(dialog.querySelector(".sb-credential-dialog__purpose")?.textContent).toBe(
+      t("screens.sync.credential.purpose")
+    );
+    const input = credentialInput(screen);
+    expect(input.type).toBe("password");
+    expect(input.hidden).toBe(false);
+
+    typeKey(screen, "dummy-key-9f3c");
+    click(dialogButton(screen, "Save key"));
+    await flush();
+
+    expect(commandNames(calls)).toEqual(["sync_status", "set_credential"]);
+    expect(calls[1]?.args).toEqual({ apiKey: "dummy-key-9f3c" });
+
+    // The answer re-renders `••••` + the DTO's last four on the dialog and the line.
+    expect(screen.credentialEntry).toBe(false);
+    expect(screen.querySelector(".sb-screen-sync__credential-value")?.textContent).toBe(
+      "•••• 9f3c"
+    );
+    expect(screen.querySelector(".sb-screen-sync__credential-action")?.textContent).toBe(
+      "Replace key"
+    );
+    const masked = credentialDialog(screen).querySelector(".sb-credential-dialog__masked");
+    expect(masked?.textContent).toBe("•••• 9f3c");
+    expect(credentialDialog(screen).querySelector<HTMLElement>(".sb-credential-dialog__field")?.hidden).toBe(
+      true
+    );
+
+    // The typed key is gone from the DOM at once (never in a snapshot).
+    expect(input.value).toBe("");
+    expect(screen.innerHTML).not.toContain("dummy-key-9f3c");
+    expect(screen.textContent ?? "").not.toContain("dummy-key-9f3c");
+  });
+
+  it("never logs the typed key (console calls and the rendered DOM stay clean)", async () => {
+    const base = await defaultStatus();
+    const empty = withCredential(base, "none", null);
+    const saved = withCredential(base, "saved", "9f3c");
+    const spies = (["log", "info", "warn", "error", "debug"] as const).map((method) =>
+      vi.spyOn(console, method).mockImplementation(() => undefined)
+    );
+    try {
+      const { screen } = await mountScreen({
+        overrides: {
+          sync_status: () => empty,
+          set_credential: () => saved
+        }
+      });
+      click(screen.querySelector(".sb-screen-sync__credential-action"));
+      await flush();
+      typeKey(screen, "dummy-key-9f3c");
+      click(dialogButton(screen, "Save key"));
+      await flush();
+      click(credentialDialog(screen).querySelector(".sb-dialog-form__close"));
+      await flush();
+
+      for (const spy of spies) {
+        for (const call of spy.mock.calls) {
+          expect(JSON.stringify(call)).not.toContain("dummy-key-9f3c");
+        }
+      }
+      expect(screen.innerHTML).not.toContain("dummy-key-9f3c");
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+  });
+
+  it("sends nothing for an empty field and says what is missing", async () => {
+    const base = await defaultStatus();
+    const empty = withCredential(base, "none", null);
+    const { screen, calls } = await mountScreen({
+      overrides: { sync_status: () => empty }
+    });
+
+    click(screen.querySelector(".sb-screen-sync__credential-action"));
+    await flush();
+    click(dialogButton(screen, "Save key"));
+    await flush();
+
+    expect(commandNames(calls)).toEqual(["sync_status"]);
+    const refusal = credentialDialog(screen).querySelector<HTMLElement>(
+      ".sb-credential-dialog__refusal"
+    );
+    expect(refusal?.hidden).toBe(false);
+    expect(refusal?.textContent).toBe(t("screens.sync.credential.required"));
+    expect(screen.credentialRefusal).toBe(t("screens.sync.credential.required"));
+
+    // Whitespace-only is empty too.
+    typeKey(screen, "   ");
+    click(dialogButton(screen, "Save key"));
+    await flush();
+    expect(commandNames(calls)).toEqual(["sync_status"]);
+  });
+
+  it("renders the keystore-unavailable refusal, keeps none and offers the retry", async () => {
+    const base = await defaultStatus();
+    const empty = withCredential(base, "none", null);
+    const { screen, calls } = await mountScreen({
+      overrides: {
+        sync_status: () => empty,
+        set_credential: () => {
+          throw { message: "secret store unavailable", retryable: false };
+        }
+      }
+    });
+
+    click(screen.querySelector(".sb-screen-sync__credential-action"));
+    await flush();
+    typeKey(screen, "dummy-key-9f3c");
+    click(dialogButton(screen, "Save key"));
+    await flush();
+
+    expect(commandNames(calls)).toEqual(["sync_status", "set_credential"]);
+    expect(screen.credentialRefusal).toBe(t("screens.sync.credential.noKeystore"));
+    const dialog = credentialDialog(screen);
+    const refusal = dialog.querySelector<HTMLElement>(".sb-credential-dialog__refusal");
+    expect(refusal?.hidden).toBe(false);
+    expect(refusal?.textContent).toBe(t("screens.sync.credential.noKeystore"));
+    // The record stays `none`: the empty line and the entry form remain, the
+    // field is empty again, and the retry is the still-present Save key.
+    expect(dialog.querySelector(".sb-credential-dialog__empty")?.textContent).toBe("No key saved");
+    expect(screen.querySelector(".sb-screen-sync__credential-value")?.textContent).toBe(
+      "No key saved"
+    );
+    expect(credentialInput(screen).hidden).toBe(false);
+    expect(credentialInput(screen).value).toBe("");
+    expect(dialogButton(screen, "Save key").hasAttribute("disabled")).toBe(false);
+
+    // The retry calls set_credential again.
+    typeKey(screen, "dummy-key-9f3c");
+    click(dialogButton(screen, "Save key"));
+    await flush();
+    expect(calls.filter((call) => call.command === "set_credential")).toHaveLength(2);
+  });
+
+  it("prints the core's own refusal for a key it rejected", async () => {
+    const base = await defaultStatus();
+    const empty = withCredential(base, "none", null);
+    const { screen } = await mountScreen({
+      overrides: {
+        sync_status: () => empty,
+        set_credential: () => {
+          throw {
+            message: "the API key is too short: at least 4 characters are needed",
+            retryable: false
+          };
+        }
+      }
+    });
+
+    click(screen.querySelector(".sb-screen-sync__credential-action"));
+    await flush();
+    typeKey(screen, "abc");
+    click(dialogButton(screen, "Save key"));
+    await flush();
+
+    const refusal = credentialDialog(screen).querySelector<HTMLElement>(
+      ".sb-credential-dialog__refusal"
+    );
+    expect(refusal?.textContent).toBe(
+      "the API key is too short: at least 4 characters are needed"
+    );
+    expect(screen.credentialRefusal).not.toBe(t("screens.sync.credential.noKeystore"));
+  });
+
+  it("renders the rejected state with HTTP 401, the masked last four and the two actions", async () => {
+    const base = await defaultStatus();
+    const rejected = withCredential(base, "rejected", "7f2a");
+    const { screen, calls } = await mountScreen({
+      overrides: { sync_status: () => rejected }
+    });
+
+    // The trigger line: the master's words over the masked key.
+    const value = screen.querySelector<HTMLElement>(".sb-screen-sync__credential-value");
+    expect(value?.textContent).toBe("HTTP 401 · Paused · •••• 7f2a");
+    expect(value?.getAttribute("data-credential-state")).toBe("rejected");
+    const action = screen.querySelector<HTMLElement>(".sb-screen-sync__credential-action");
+    expect(action?.textContent).toBe("Replace key");
+    expect(action?.getAttribute("data-credential-state")).toBe("rejected");
+
+    click(action);
+    await flush();
+
+    const dialog = credentialDialog(screen);
+    const rejectedLine = dialog.querySelector<HTMLElement>(".sb-credential-dialog__rejected");
+    expect(rejectedLine?.hidden).toBe(false);
+    expect(rejectedLine?.textContent).toContain("HTTP 401");
+    expect(rejectedLine?.textContent).toContain("Paused");
+    expect(dialog.querySelector(".sb-credential-dialog__masked")?.textContent).toBe("•••• 7f2a");
+    expect(dialog.querySelector<HTMLElement>(".sb-credential-dialog__rejected-body")?.hidden).toBe(
+      false
+    );
+    expect(dialog.querySelector<HTMLElement>(".sb-credential-dialog__field")?.hidden).toBe(true);
+    expect(dialog.querySelector("sb-button-primary")?.textContent).toBe("Replace key");
+    expect(dialog.querySelector("sb-button-secondary")?.textContent).toBe("Turn sync off");
+    // No key material anywhere in the DOM: the DTO record is the only source
+    // and carries the last four characters only.
+    expect(JSON.stringify(rejected.credential)).toBe(
+      JSON.stringify({ saved: true, lastFour: "7f2a", state: "rejected" })
+    );
+    expect(dialog.querySelector<HTMLInputElement>("input")?.value).toBe("");
+    expect(screen.textContent ?? "").not.toContain("apiKey");
+    expect(commandNames(calls)).toEqual(["sync_status"]);
+  });
+
+  it("Replace key turns the rejected surface into the entry form and saves the new key", async () => {
+    const base = await defaultStatus();
+    const rejected = withCredential(base, "rejected", "7f2a");
+    const saved = withCredential(base, "saved", "9f3c");
+    const { screen, calls } = await mountScreen({
+      overrides: {
+        sync_status: () => rejected,
+        set_credential: () => saved
+      }
+    });
+
+    click(screen.querySelector(".sb-screen-sync__credential-action"));
+    await flush();
+    click(dialogButton(screen, "Replace key"));
+    await flush();
+
+    expect(screen.credentialEntry).toBe(true);
+    const dialog = credentialDialog(screen);
+    expect(dialog.querySelector<HTMLElement>(".sb-credential-dialog__field")?.hidden).toBe(false);
+    // The stored key's mask stays visible over the field; the rejected line
+    // stays as the context for the replacement.
+    expect(dialog.querySelector(".sb-credential-dialog__masked")?.textContent).toBe("•••• 7f2a");
+    expect(dialog.querySelector<HTMLElement>(".sb-credential-dialog__rejected")?.hidden).toBe(
+      false
+    );
+    expect(dialog.querySelector("sb-button-primary")?.textContent).toBe("Save key");
+
+    typeKey(screen, "dummy-key-9f3c");
+    click(dialogButton(screen, "Save key"));
+    await flush();
+
+    expect(commandNames(calls)).toEqual(["sync_status", "set_credential"]);
+    expect(calls[1]?.args).toEqual({ apiKey: "dummy-key-9f3c" });
+    expect(screen.querySelector(".sb-screen-sync__credential-value")?.textContent).toBe(
+      "•••• 9f3c"
+    );
+    const after = credentialDialog(screen);
+    expect(after.querySelector<HTMLElement>(".sb-credential-dialog__rejected")?.hidden).toBe(true);
+    expect(after.querySelector(".sb-credential-dialog__masked")?.textContent).toBe("•••• 9f3c");
+    expect(after.querySelector("sb-button-secondary")?.textContent).toBe("Turn sync off");
+  });
+
+  it("Turn sync off calls set_sync_switch off, closes the surface and keeps the queue", async () => {
+    const base = await defaultStatus();
+    const rejected = withCredential(base, "rejected", "7f2a");
+    let rideUpload = true;
+    const status = (): SyncStatusDto => ({
+      ...withCredential(base, "rejected", "7f2a"),
+      switches: switchesWith(rideUpload)
+    });
+    const { screen, calls } = await mountScreen({
+      overrides: {
+        sync_status: () => status(),
+        set_sync_switch: (args) => {
+          rideUpload = args?.enabled === true;
+          return switchesWith(rideUpload);
+        }
+      }
+    });
+    expect(rejected.credential.state).toBe("rejected");
+
+    click(screen.querySelector(".sb-screen-sync__credential-action"));
+    await flush();
+    click(dialogButton(screen, "Turn sync off"));
+    await flush();
+
+    expect(commandNames(calls)).toEqual(["sync_status", "set_sync_switch", "sync_status"]);
+    expect(calls[1]?.args).toEqual({ kind: "rideUpload", enabled: false });
+    expect(screen.querySelector("sb-credential-dialog")).toBeNull();
+    expect(screen.credentialOpen).toBe(false);
+    // Q51 = a: the queued row stays after switching off.
+    expect(screen.querySelectorAll("sb-queue-row")).toHaveLength(1);
+    expect(screen.querySelector("sb-switch .sb-switch__control")?.getAttribute("aria-checked")).toBe(
+      "false"
+    );
+  });
+
+  it("closes the surface from the close control, a scrim tap and Escape without a command", async () => {
+    const { screen, calls } = await mountScreen();
+    const open = async (): Promise<void> => {
+      click(screen.querySelector(".sb-screen-sync__credential-action"));
+      await flush();
+      expect(screen.querySelector("sb-credential-dialog")).not.toBeNull();
+    };
+
+    await open();
+    click(credentialDialog(screen).querySelector(".sb-dialog-form__close"));
+    await flush();
+    expect(screen.querySelector("sb-credential-dialog")).toBeNull();
+
+    await open();
+    click(credentialDialog(screen).querySelector("sb-dialog-shell"));
+    await flush();
+    expect(screen.querySelector("sb-credential-dialog")).toBeNull();
+
+    await open();
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await flush();
+    expect(screen.querySelector("sb-credential-dialog")).toBeNull();
+
+    expect(commandNames(calls)).toEqual(["sync_status"]);
+  });
+
+  it("ignores a second Save key while the first is in flight", async () => {
+    const base = await defaultStatus();
+    const empty = withCredential(base, "none", null);
+    const saved = withCredential(base, "saved", "9f3c");
+    const pending = deferred<SyncStatusDto>();
+    const { screen, calls } = await mountScreen({
+      overrides: {
+        sync_status: () => empty,
+        set_credential: () => pending.promise
+      }
+    });
+
+    click(screen.querySelector(".sb-screen-sync__credential-action"));
+    await flush();
+    typeKey(screen, "dummy-key-9f3c");
+    click(dialogButton(screen, "Save key"));
+    await flush();
+
+    expect(calls.filter((call) => call.command === "set_credential")).toHaveLength(1);
+    const primary = credentialDialog(screen).querySelector(".sb-dialog-form__actions > sb-button-primary");
+    expect(primary?.hasAttribute("disabled")).toBe(true);
+    expect(credentialInput(screen).disabled).toBe(true);
+
+    // A second press and a stray Replace key while saving do nothing.
+    click(primary);
+    credentialDialog(screen).dispatchEvent(
+      new CustomEvent("sb-action", { bubbles: true, detail: { name: "credentialReplaceKey" } })
+    );
+    await flush();
+    expect(calls.filter((call) => call.command === "set_credential")).toHaveLength(1);
+    expect(screen.credentialEntry).toBe(true);
+
+    pending.resolve(saved);
+    await flush();
+    expect(screen.credentialEntry).toBe(false);
+    expect(screen.querySelector(".sb-screen-sync__credential-value")?.textContent).toBe(
+      "•••• 9f3c"
+    );
+  });
+
+  it("ignores the trigger while busy and Turn sync off while busy", async () => {
+    const base = await defaultStatus();
+    const first = deferred<SyncStatusDto>();
+    const second = deferred<SyncStatusDto>();
+    let run = 0;
+    const { screen, calls } = await mountScreen({
+      overrides: {
+        sync_now: () => {
+          run += 1;
+          return run === 1 ? first.promise : second.promise;
+        }
+      }
+    });
+
+    // Sync now puts the screen in its busy state; the trigger does nothing.
+    click(screen.querySelector(".sb-screen-header-phone__action"));
+    await flush();
+    click(screen.querySelector(".sb-screen-sync__credential-action"));
+    await flush();
+    expect(screen.querySelector("sb-credential-dialog")).toBeNull();
+    expect(screen.credentialOpen).toBe(false);
+
+    first.resolve(base);
+    await flush();
+    expect(screen.querySelector("sb-credential-dialog")).toBeNull();
+
+    // Open the surface, start Sync now behind it, then press Turn sync off:
+    // the switch write waits for the run.
+    click(screen.querySelector(".sb-screen-sync__credential-action"));
+    await flush();
+    click(screen.querySelector(".sb-screen-header-phone__action"));
+    await flush();
+    click(dialogButton(screen, "Turn sync off"));
+    await flush();
+    expect(calls.some((call) => call.command === "set_sync_switch")).toBe(false);
+    expect(screen.querySelector("sb-credential-dialog")).not.toBeNull();
+
+    second.resolve(base);
+    await flush();
+    expect(calls.filter((call) => call.command === "sync_now")).toHaveLength(2);
+  });
+
+  it("ignores stray credential actions while the surface is closed", async () => {
+    const { screen, calls } = await mountScreen();
+
+    for (const name of ["credentialSaveKey", "credentialClose", "credentialReplaceKey"]) {
+      screen.dispatchEvent(new CustomEvent("sb-action", { bubbles: true, detail: { name } }));
+    }
+    await flush();
+    expect(screen.querySelector("sb-credential-dialog")).toBeNull();
+    expect(screen.credentialOpen).toBe(false);
+    expect(commandNames(calls)).toEqual(["sync_status"]);
+  });
+
+  it("drops a late set_credential answer after unmount", async () => {
+    const base = await defaultStatus();
+    const empty = withCredential(base, "none", null);
+    const pending = deferred<SyncStatusDto>();
+    const { screen } = await mountScreen({
+      overrides: {
+        sync_status: () => empty,
+        set_credential: () => pending.promise
+      }
+    });
+
+    click(screen.querySelector(".sb-screen-sync__credential-action"));
+    await flush();
+    typeKey(screen, "dummy-key-9f3c");
+    click(dialogButton(screen, "Save key"));
+    await flush();
+    Sync.unmount();
+    pending.resolve(withCredential(base, "saved", "9f3c"));
+    await flush();
+    expect(screen.isConnected).toBe(false);
+  });
+
+  it("drops a late refused set_credential answer after unmount", async () => {
+    const base = await defaultStatus();
+    const empty = withCredential(base, "none", null);
+    const pending = deferred<SyncStatusDto>();
+    const { screen } = await mountScreen({
+      overrides: {
+        sync_status: () => empty,
+        set_credential: () => pending.promise
+      }
+    });
+
+    click(screen.querySelector(".sb-screen-sync__credential-action"));
+    await flush();
+    typeKey(screen, "dummy-key-9f3c");
+    click(dialogButton(screen, "Save key"));
+    await flush();
+    Sync.unmount();
+    pending.reject({ message: "secret store unavailable", retryable: false });
+    await flush();
+    expect(screen.isConnected).toBe(false);
+    expect(screen.credentialRefusal).toBe("");
+  });
+
+  it("drops a set_credential answer that belongs to a previous read", async () => {
+    const base = await defaultStatus();
+    const empty = withCredential(base, "none", null);
+    const pending = deferred<SyncStatusDto>();
+    const { screen } = await mountScreen({
+      overrides: {
+        sync_status: () => empty,
+        set_credential: () => pending.promise
+      }
+    });
+
+    click(screen.querySelector(".sb-screen-sync__credential-action"));
+    await flush();
+    typeKey(screen, "dummy-key-9f3c");
+    click(dialogButton(screen, "Save key"));
+    await flush();
+
+    // A fresh read restarts the surface generation; the stale answer is dropped.
+    screen.begin();
+    await flush();
+    pending.resolve(withCredential(base, "saved", "aaaa"));
+    await flush();
+    expect(screen.querySelector(".sb-screen-sync__credential-value")?.textContent).toBe(
+      "No key saved"
+    );
+    expect(screen.credentialOpen).toBe(false);
+  });
+
+  it("drops a set_credential refusal that belongs to a previous read", async () => {
+    const base = await defaultStatus();
+    const empty = withCredential(base, "none", null);
+    const pending = deferred<SyncStatusDto>();
+    const { screen } = await mountScreen({
+      overrides: {
+        sync_status: () => empty,
+        set_credential: () => pending.promise
+      }
+    });
+
+    click(screen.querySelector(".sb-screen-sync__credential-action"));
+    await flush();
+    typeKey(screen, "dummy-key-9f3c");
+    click(dialogButton(screen, "Save key"));
+    await flush();
+
+    screen.begin();
+    await flush();
+    pending.reject({ message: "secret store unavailable", retryable: false });
+    await flush();
+    expect(screen.credentialRefusal).toBe("");
+    expect(screen.querySelector(".sb-screen-sync__credential-value")?.textContent).toBe(
+      "No key saved"
+    );
+  });
+
+  it("works inside the wide composition with the dialog as the last child", async () => {
+    const base = await defaultStatus();
+    const rejected = withCredential(base, "rejected", "7f2a");
+    const { screen } = await mountScreen({
+      wide: true,
+      overrides: { sync_status: () => rejected }
+    });
+
+    expect(screen.querySelector(".sb-screen-sync__credential-value")?.textContent).toBe(
+      "HTTP 401 · Paused · •••• 7f2a"
+    );
+    click(screen.querySelector(".sb-screen-sync__credential-action"));
+    await flush();
+
+    expect(screen.children).toHaveLength(2);
+    expect(screen.lastElementChild?.tagName.toLowerCase()).toBe("sb-credential-dialog");
+    click(credentialDialog(screen).querySelector(".sb-dialog-form__close"));
+    await flush();
+    expect(screen.children).toHaveLength(1);
+    expect(screen.firstElementChild?.tagName.toLowerCase()).toBe("div");
+    expect(screen.querySelector("sb-credential-dialog")).toBeNull();
   });
 });

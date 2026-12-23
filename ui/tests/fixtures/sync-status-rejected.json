@@ -1,0 +1,47 @@
+{
+  "destination": "intervals",
+  "state": "failed",
+  "lastSyncedAtEpochMs": 1797445260000,
+  "queuedCount": 1,
+  "conflictCount": 0,
+  "nextAttemptAtEpochMs": null,
+  "credential": {
+    "saved": true,
+    "lastFour": "7f2a",
+    "state": "rejected"
+  },
+  "switches": {
+    "destination": "intervals",
+    "switches": [
+      {
+        "kind": "metadata",
+        "enabled": false
+      },
+      {
+        "kind": "plannedWorkouts",
+        "enabled": false
+      },
+      {
+        "kind": "templateLibrary",
+        "enabled": false
+      },
+      {
+        "kind": "rideUpload",
+        "enabled": true
+      }
+    ]
+  },
+  "queue": [
+    {
+      "rideId": "ride-7f3a",
+      "startedAtEpochMs": 1797444000000,
+      "workoutName": "Sweet Spot 60",
+      "destination": "intervals",
+      "state": "failed",
+      "attempts": 1,
+      "nextAttemptAtEpochMs": null,
+      "httpStatus": 401,
+      "errorText": "401 Unauthorized"
+    }
+  ]
+}
