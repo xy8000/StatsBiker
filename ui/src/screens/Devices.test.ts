@@ -1853,6 +1853,9 @@ describe("Devices live-value helpers (ISSUE-238)", () => {
     expect(liveCellState(dto, "ble:33:44:55:66:77:88", "ready")).toBe("absent");
     expect(liveCellState(dto, "ble:aa:bb:cc:dd:ee:ff", "lost")).toBe("offline");
     expect(liveCellState(null, "ble:aa:bb:cc:dd:ee:ff", "ready")).toBe("absent");
+    const valueless = readingsDto();
+    valueless.devices[0]!.readings = [{ metric: "power", value: null, ageMs: null, stale: false }];
+    expect(liveCellState(valueless, "ble:aa:bb:cc:dd:ee:ff", "ready")).toBe("absent");
     expect(valueTileState(dto.values[0] ?? null)).toBe("live");
     expect(valueTileState(dto.values[2] ?? null)).toBe("stale");
     expect(valueTileState(dto.values[3] ?? null)).toBe("absent");
@@ -2317,6 +2320,7 @@ describe("Devices live values and value types (ISSUE-238)", () => {
         world.calls.filter((call) => call.command === command).length;
       expect(calls("device_readings")).toBe(1);
       expect(calls("devices_state")).toBe(1);
+      expect(mounted.screen.readingsDto).not.toBeNull();
       await vi.advanceTimersByTimeAsync(DEVICES_POLL_MS);
       await flush();
       expect(calls("device_readings")).toBe(2);
@@ -2444,6 +2448,19 @@ describe("Devices live values and value types (ISSUE-238)", () => {
     );
     expect(cell?.getAttribute("data-live")).toBe("ok");
     expect(cell?.textContent).toContain("218 W");
+  });
+
+  it("renders a live target without a mode as its number and no unit", async () => {
+    const world = deviceWorld(devicesDto());
+    const target = world.readings.values.find((entry) => entry.valueType === "target")!;
+    target.mode = null;
+    const mounted = await mountScreen({ world });
+    const cell = mounted.screen.querySelector<HTMLElement>(
+      '.sb-screen-devices__value-cell[data-value-type="target"]'
+    );
+    expect(cell?.getAttribute("data-state")).toBe("live");
+    expect(cell?.querySelector(".sb-screen-devices__value-number")?.textContent).toBe("148");
+    expect(cell?.querySelector(".sb-screen-devices__value-unit")).toBeNull();
   });
 
   it("does not rebuild the table while a poll repeats the same values", async () => {
