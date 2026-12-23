@@ -1,0 +1,86 @@
+/* cmp / queue-row -> QueueRow
+ *
+ * Master: phone row 358 x 44, laptop row 1152 x 56 with a 1 px
+ * --color-border-subtle rule between rows (the PrefRow shape: flex row over
+ * the divider). The text block takes the room, the nested sync-state-chip
+ * (120 x 24) sits at the row end. Label 13/600/18 in color.text.primary, meta
+ * 11/400/14 in color.text.secondary; long text truncates with an ellipsis
+ * (the master's meta sample is already truncated).
+ *
+ * The 44 px minimum is the phone row height (44 = NFR-63 hit-target floor);
+ * the screen raises the row to the laptop master's 56 px in its wide layout.
+ * Only a row with an action is a button (role="button", tabindex 0) and takes
+ * a focus ring and the subtle hover fill; an inert row keeps the plain look.
+ */
+
+.sb-queue-row {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  min-block-size: 44px;
+}
+
+.sb-queue-row__row {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--space-4);
+  min-inline-size: 0;
+}
+
+.sb-queue-row[role="button"] {
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+}
+
+.sb-queue-row[role="button"]:hover,
+.sb-queue-row[role="button"]:focus-visible {
+  background-color: var(--color-bg-subtle);
+}
+
+.sb-queue-row[role="button"]:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.sb-queue-row__text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-inline-size: 0;
+}
+
+.sb-queue-row__label {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  /* type.small 13/600/18 (style-guide §3, §5 queue row). */
+  font-size: var(--type-small);
+  font-weight: 600;
+  line-height: 1.3847;
+  color: var(--color-text-primary);
+}
+
+.sb-queue-row__meta {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  /* type.caption 11/400/14 (style-guide §3). */
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.2728;
+  color: var(--color-text-secondary);
+}
+
+.sb-queue-row__chip {
+  flex: 0 0 auto;
+}
+
+.sb-queue-row__divider {
+  flex: 0 0 auto;
+  block-size: 1px;
+  background-color: var(--color-border-subtle);
+}

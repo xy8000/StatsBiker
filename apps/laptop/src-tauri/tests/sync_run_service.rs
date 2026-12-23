@@ -2034,3 +2034,112 @@ fn sync_now_fires_the_remote_check_cadence_once_per_interval() {
     );
     later.shutdown();
 }
+
+/// Q50 = c — the switch-on prompt's two quantities and answers in the default
+/// build: `sync_earlier_count` is the N of `Upload the N earlier rides?`
+/// (finalised rides with no sync state yet); `keepLocal` queues nothing;
+/// `upload` with `ride upload` off queues nothing (SYNC-16); with the switch
+/// on `upload` queues every earlier ride oldest first with actor `manual` and
+/// the runner uploads them, so the earlier set empties; an unknown answer word
+/// is refused non-retryably.
+#[test]
+fn the_earlier_rides_prompt_counts_keeps_local_or_uploads_oldest_first() {
+    let server = FakeIntervalsServer::start();
+    server.script_upload_created("i70000001");
+    server.script_upload_created("i70000002");
+    let first_start = EPOCH_MS;
+    let second_start = EPOCH_MS + 60_000;
+    script_unchanged_free_ride(&server, "i70000001", first_start);
+    script_unchanged_free_ride(&server, "i70000002", second_start);
+    let dir = DataDir::new("earlier-rides");
+    let older = seed_stored_finalised_ride(&dir, "ride-1797449200000", first_start, 230);
+    let newer = seed_stored_finalised_ride(&dir, "ride-1797449260000", second_start, 250);
+    let clock = Arc::new(ManualClock::new(EPOCH_MS));
+    let shell = Shell::from_runtime(
+        runtime_in(&dir, Arc::clone(&clock), server.base_url()),
+        SLOW_TICK,
+    )
+    .expect("the shell opens over the store");
+
+    // Two finalised rides with no sync state: the prompt's N is 2.
+    assert_eq!(shell.sync_earlier_count().expect("the count answers"), 2);
+    assert_eq!(
+        server.request_count(),
+        0,
+        "the count reads only the local store"
+    );
+
+    // An unknown answer word is refused non-retryably and queues nothing.
+    let bogus = shell
+        .enqueue_earlier_rides("bogus")
+        .expect_err("an unknown answer word is refused");
+    assert!(!bogus.retryable);
+
+    // `keepLocal` leaves both rides local.
+    let kept = shell
+        .enqueue_earlier_rides("keepLocal")
+        .expect("keepLocal answers");
+    assert_eq!(kept.queue.len(), 0);
+    assert_eq!(kept.queued_count, 0);
+    assert_eq!(shell.sync_earlier_count().expect("the count answers"), 2);
+
+    // `upload` with `ride upload` off queues nothing (SYNC-16).
+    let off = shell
+        .enqueue_earlier_rides("upload")
+        .expect("upload answers");
+    assert_eq!(off.queue.len(), 0);
+    assert_eq!(shell.sync_earlier_count().expect("the count answers"), 2);
+
+    // With the key saved and the switch on, `upload` queues every earlier ride
+    // oldest first and the runner uploads them.
+    shell.set_credential(DUMMY_KEY).expect("the key saves");
+    shell
+        .set_sync_switch("rideUpload", true)
+        .expect("ride upload switches on");
+    shell.start_sync_runner();
+    assert!(shell.sync_thread_running());
+    shell
+        .enqueue_earlier_rides("upload")
+        .expect("upload answers");
+    let done = wait_until_queue_empty(&shell);
+    assert_eq!(done.state, "synced");
+    assert_eq!(done.conflict_count, 0);
+    assert_eq!(done.queued_count, 0);
+    assert_eq!(shell.sync_earlier_count().expect("the count answers"), 0);
+
+    // Oldest first: the older ride's external id is the first upload request.
+    let uploads: Vec<String> = server
+        .requests()
+        .into_iter()
+        .filter(|request| request.method == "POST")
+        .filter_map(|request| request.external_id())
+        .collect();
+    assert_eq!(
+        uploads,
+        vec![
+            format!("statsbiker:{}", older.as_str()),
+            format!("statsbiker:{}", newer.as_str())
+        ]
+    );
+
+    // One `queued` audit row per earlier ride, actor `manual` (the prompt's
+    // answer, SYNC-07's distinct actor).
+    let audit = shell.sync_audit(None).expect("the audit answers");
+    let queued_by_hand = audit
+        .entries
+        .iter()
+        .filter(|entry| entry.outcome == "queued" && entry.actor == "manual")
+        .count();
+    assert_eq!(queued_by_hand, 2);
+    let history = shell
+        .ride_history(&history_query())
+        .expect("history answers");
+    assert!(
+        history
+            .rides
+            .iter()
+            .all(|row| row.sync_state == "synced"),
+        "both earlier rides are synced after the answer"
+    );
+    shell.shutdown();
+}

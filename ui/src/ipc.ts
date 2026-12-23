@@ -757,6 +757,31 @@ export const syncStatus = () => invoke<SyncStatusDto>("sync_status");
 export const syncNow = () => invoke<SyncStatusDto>("sync_now");
 
 /**
+ * The athlete's answer to the switch-on prompt `Upload the N earlier rides?`
+ * (Q50 = c, UI-37): `upload` queues every earlier ride oldest first, with
+ * actor `manual` on its audit rows and its original start time; `keepLocal`
+ * queues nothing. Payload `{ answer }`; the answer is the status after.
+ */
+export type EarlierRidesAnswer = "upload" | "keepLocal";
+
+/**
+ * How many finalised rides carry no sync state yet — the N of the switch-on
+ * prompt `Upload the N earlier rides?` (Q50 = c, UI-37, BE-60's
+ * `earlier_ride_count`). Takes no arguments (`sync_earlier_count {}`);
+ * read-only, no request.
+ */
+export const syncEarlierCount = () => invoke<number>("sync_earlier_count");
+
+/**
+ * Apply the athlete's answer to the switch-on prompt (Q50 = c, UI-37): the
+ * `enqueue_earlier_rides { answer }` command with `upload` or `keepLocal`.
+ * Nothing is queued while `ride upload` is off (SYNC-16); an unknown word is
+ * refused non-retryably. The answer is the freshly read status.
+ */
+export const enqueueEarlierRides = (answer: EarlierRidesAnswer) =>
+  invoke<SyncStatusDto>("enqueue_earlier_rides", { answer });
+
+/**
  * Save or rotate the destination's API key (RC-11, BE-61, BE-62, SYNC-09;
  * UI-38 `Save key` / `Replace key`): the key is input only and never echoed
  * back, logged or stored in SQLite; the answer is the freshly read status

@@ -4140,3 +4140,82 @@ the five switch words and three choices, the declared answer types),
 fixture answers, no key in any answer or fixture file) and
 `e2e/routes.spec.ts` + `e2e/smoke.spec.ts` (compact and wide sync, Settings
 rail item active, back to home, six-width NFR-63 gate on the route).
+
+## Sync screen — L10 Sync / 12 Sync (UI-37, v0.4 implementation plan order 20)
+
+`ui/src/screens/Sync.ts` + `Sync.css` replace the UI-36 placeholder with the
+DSN-07 surface for this slice (SYNC-07, SYNC-16, SYNC-02, SYNC-06; Q49 = a,
+Q50 = c, Q51 = a). Built from the written record (`docs/penpot/dsn-07-sync.md`
+2026-12-12 titles/headers, the 2026-12-15 five-row queue) since Penpot is out
+of the infrastructure.
+
+- **Header**: title `Sync`. Compact: the contract `ScreenHeaderPhone` with back
+  and the `⟳` action slot (glyph = accessible name `Sync now`); wide: the
+  LaptopShell header — `setHeader("Sync", <aggregate state line>)` and the
+  `Sync now` text action via `setHeaderAction`. Both run `sync_now()` then
+  re-read `sync_status()`.
+- **State line / destination line**: the aggregate `1 conflict · 3 waiting`
+  (or the state word when nothing waits) is the wide header subtitle and the
+  phone body line; the destination line prints `Intervals.icu`, the state word
+  with its 6 px tone dot and `synced HH:MM` from `lastSyncedAtEpochMs`.
+- **Switches**: ONE row (`Ride upload`) — Q49 = a; the DTO, contract and store
+  keep all four rows. It is the contract `ToggleRow` (`ui/src/components/`) with
+  the non-contract switch control `ui/src/lib/switch.ts` (the card's
+  "`cmp / toggle`-shaped switch — no master exists"; the contract `Switch`
+  family stays pending in `scripts/component-coverage-baseline.json` with that
+  reason). Switching off writes `set_sync_switch` and keeps the queued rows
+  (Q51 = a).
+- **Q50 = c prompt**: switching on calls `sync_earlier_count()` first; `0` →
+  write the switch; `N > 0` → the one reusable question dialog
+  `ui/src/lib/questionDialog.ts` (`<sb-question-dialog>`, DialogShell around
+  DialogForm: title = the question, body = the consequence, primary/secondary
+  answers, no close control, `cancel-name` for the scrim/Escape "no answer"
+  exit) asks `Upload the N earlier rides?` with `Upload` / `Keep local`. The
+  switch is written only after the answer; `Keep local` writes it on and
+  queues nothing; `Upload` writes it on and calls
+  `enqueue_earlier_rides("upload")`; Escape or a scrim tap leaves it off.
+- **Queue**: `Queue` section label, one contract `QueueRow` per
+  `SyncQueueRowDto` — label = `workoutName` (em dash on a free/plan-less ride),
+  meta = `<date> · HTTP 429 · next attempt HH:MM · N attempts` (each part only
+  when the DTO carries it),  nested contract `SyncStateChip` (the five D-V4-9
+  words). Empty queue → the quiet `Nothing waiting to upload` line. The
+  conflict row's sheet and its open action are UI-40's.
+- **No `Disconnect`**: UI-41 owns the sheet (Q42 = a).
+- **Loading / error**: contract `EmptyState`; Retry re-reads `sync_status()`.
+
+New contract components (baseline entries removed): `SyncStateChip`,
+`QueueRow`, `ToggleRow`. New non-contract modules under `ui/src/lib/`:
+`switch.ts` (44 × 24 track in a 44 × 44 hit target), `questionDialog.ts`.
+`lib/format.ts` gains `formatClockTime` (24-hour `HH:MM`, the operator
+convention).
+
+Shell seam for Q50 (this PR): BE-62's service comment names the earlier-rides
+prompt as UI-37's and points at `earlier_ride_count` /
+`enqueue_earlier_rides`, but exposed no command. This PR adds the two thin
+commands `sync_earlier_count` (→ `u32`) and `enqueue_earlier_rides { answer }`
+(→ `SyncStatusDto`) in `apps/laptop/src-tauri/src/{service,commands}.rs` and
+`main.rs`, covered by a default-build test in `tests/sync_run_service.rs`
+(`check-command-registry.py`: 61 commands).
+
+Recorded decisions / conflicts:
+
+- **Four switch rows vs Q49 = a**: the card's acceptance text and the
+  2026-12-04/12-12 masters draw four rows; Q49 = a (2026-12-22, binding)
+  shows `Ride upload` only. One row is rendered; the DTO still carries four.
+- **`synced 4 min ago` vs `synced HH:MM`**: the masters print a relative age;
+  the DTO carries only `lastSyncedAtEpochMs` and no clock, so the screen prints
+  the 24-hour clock time (`synced 15:10`).
+- **Header action**: the phone ⟳ slot and the wide `Sync now` text action are
+  one action name (`syncNow`); the wide header is the LaptopShell's (the
+  DSN's 200 × 40 body `Sync now` is not drawn separately).
+- **`Disconnect`** is not drawn (UI-41, Q42 = a).
+
+Tests: `src/screens/Sync.test.ts` (compact content, one switch row, queue
+rows / chips / metas, empty queue, `sync_now` + re-read, switch off, switch on
+with 0 / N earlier rides, Upload / Keep local / Escape / scrim, action errors,
+loading / error + Retry, wide header writers, late answers and input guards),
+`src/components/SyncStateChip.test.ts`, `QueueRow.test.ts`,
+`ToggleRow.test.ts`, `src/lib/switch.test.ts`,
+`src/lib/questionDialog.test.ts`, `src/lib/format.test.ts` (`formatClockTime`),
+`tests/sync-screen-css.test.ts`, `e2e/sync.spec.ts` (compact 390 + wide 1440,
+layout gate) and the updated `e2e/routes.spec.ts` sync test.

@@ -1,8 +1,8 @@
-// Stylesheet contract for the sync route placeholder (UI-36): no colour
-// literal, every var(--…) resolves in the code token set, no width media
-// query in a screen stylesheet (NFR-63: the breakpoints live only in
-// theme/base.css), no fixed page width, no font-size literal, and the
-// [hidden] rule each screen's own `display` rules would otherwise override.
+// Stylesheet contract for the sync screen (UI-37): no colour literal, every
+// var(--…) resolves in the code token set, no width media query in a screen
+// stylesheet (NFR-63: the breakpoints live only in theme/base.css), no fixed
+// page width, no font-size literal, and the [hidden] rule each screen's own
+// `display` rules would otherwise override.
 //
 // Tests under ui/tests/ live outside src/, so the token lint does not scan
 // this file (fixtures rule of the plan §2.4).
@@ -13,7 +13,7 @@ import { colourLiterals, readCss, stripComments, unresolvedVars } from "./css-co
 const PATH = "src/screens/Sync.css";
 const SCREEN = "sb-screen-sync";
 
-describe("sync route placeholder stylesheet", () => {
+describe("sync screen stylesheet", () => {
   it(`${PATH} carries no colour literal and every var() resolves`, () => {
     const css = stripComments(readCss(PATH));
     expect(colourLiterals(css)).toEqual([]);
@@ -41,12 +41,9 @@ describe("sync route placeholder stylesheet", () => {
 
   it(`${PATH} draws the phone header, the body inset and the wide 1152 content column`, () => {
     const css = stripComments(readCss(PATH));
-    expect(css).toContain(`.${SCREEN}__header {`);
-    expect(css).toContain(`.${SCREEN}__header`);
     expect(css).toMatch(
       new RegExp(`\\.${SCREEN}__header\\s*\\{[^}]*padding-inline:\\s*var\\(--grid-margin\\)`)
     );
-    expect(css).toContain(`.${SCREEN}__body`);
     expect(css).toMatch(
       new RegExp(`\\.${SCREEN}__body\\s*\\{[^}]*padding-inline:\\s*var\\(--grid-margin\\)`)
     );
@@ -55,7 +52,36 @@ describe("sync route placeholder stylesheet", () => {
     expect(css).toContain(`.${SCREEN}[data-layout="wide"] {`);
     expect(css).toContain("min-block-size: 0");
     expect(css).toContain("max-inline-size: 1152px");
-    // The placeholder writes no radius, shadow or transition literal.
+    // The laptop queue rows take the master's 56 px.
+    expect(css).toMatch(
+      new RegExp(
+        `\\.${SCREEN}\\[data-layout="wide"\\] \\.${SCREEN}__row\\s*\\{[^}]*min-block-size:\\s*56px`
+      )
+    );
+  });
+
+  it(`${PATH} carries the state tone rules and structural dividers`, () => {
+    const css = stripComments(readCss(PATH));
+    for (const token of [
+      "--color-text-primary",
+      "--color-text-secondary",
+      "--color-status-success",
+      "--color-status-warning",
+      "--color-status-danger",
+      "--color-accent-brand",
+      "--color-border-subtle",
+      "--radius-pill"
+    ]) {
+      expect(css).toContain(token);
+    }
+    for (const state of ["synced", "uploading", "conflict", "failed"]) {
+      expect(css).toContain(`.${SCREEN}__destination-state[data-state="${state}"]::before`);
+    }
+    expect(css).toMatch(new RegExp(`\\.${SCREEN}__toggle\\s*\\{[^}]*border-block-end:`));
+  });
+
+  it(`${PATH} writes no radius, shadow or transition literal`, () => {
+    const css = stripComments(readCss(PATH));
     expect(css).not.toMatch(/border-radius\s*:\s*\d/);
     expect(css).not.toMatch(/box-shadow\s*:/);
     expect(css).not.toMatch(/transition\s*:/);

@@ -1,0 +1,62 @@
+/* <sb-switch> — the 44 x 24 on/off switch of the sync toggle rows (UI-37,
+ * SYNC-16; DSN-07 gap `cmp / toggle`: a 44 x 24 track with a 20 px knob, no
+ * adopted master). On: --color-accent-brand track; Off: --color-bg-subtle
+ * track; the knob is --color-text-primary on and --color-text-secondary off
+ * (the contract Switch family's four tokens).
+ *
+ * The native control is the 44 x 44 hit target NFR-63 measures; the drawn
+ * track is the master's 44 x 24 centred inside it. The knob slides between
+ * the 2 px end insets (44 - 20 - 2 * 2 = 20 px of travel).
+ */
+
+.sb-switch {
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+
+.sb-switch__control {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 44px;
+  block-size: 44px;
+  padding: 0;
+  border: 0;
+  background-color: transparent;
+  cursor: pointer;
+}
+
+.sb-switch__control:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+  border-radius: var(--radius-pill);
+}
+
+.sb-switch__track {
+  position: relative;
+  display: block;
+  inline-size: 44px;
+  block-size: 24px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-bg-subtle);
+}
+
+.sb-switch__control[data-state="on"] .sb-switch__track {
+  background-color: var(--color-accent-brand);
+}
+
+.sb-switch__knob {
+  position: absolute;
+  inset-block-start: 2px;
+  inset-inline-start: 2px;
+  inline-size: 20px;
+  block-size: 20px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-text-secondary);
+  transition: transform var(--motion-fast) var(--easing-standard);
+}
+
+.sb-switch__control[data-state="on"] .sb-switch__knob {
+  background-color: var(--color-text-primary);
+  transform: translateX(20px);
+}
