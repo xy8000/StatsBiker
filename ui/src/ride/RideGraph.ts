@@ -126,6 +126,7 @@ import {
   type PlotSeries
 } from "./uplot";
 import { buildLiveSeries } from "./series";
+import { fillRideGaps } from "./traceAlign";
 
 /** The two windows of LIVE-02 (live-02-window.md): rolling 10 min | whole ride. */
 export type GraphWindowMode = "10min" | "whole";
@@ -759,12 +760,14 @@ function wholeRideGraphScene(
   const xsMs = [...sampleAt.keys()].sort((a, b) => a - b);
   const xs = xsMs.map((milliseconds) => milliseconds / 1000);
 
-  const power = xsMs.some((xMs) => finiteOrNull(sampleAt.get(xMs)?.powerW) !== null);
-  const heartRate = xsMs.some((xMs) => finiteOrNull(sampleAt.get(xMs)?.heartRateBpm) !== null);
+  const rawPower = xsMs.map((xMs) => finiteOrNull(sampleAt.get(xMs)?.powerW));
+  const rawHeartRate = xsMs.map((xMs) => finiteOrNull(sampleAt.get(xMs)?.heartRateBpm));
+  const power = rawPower.some((value) => value !== null);
+  const heartRate = rawHeartRate.some((value) => value !== null);
 
   const columns: Array<Array<number | null>> = [];
-  if (power) columns.push(xsMs.map((xMs) => finiteOrNull(sampleAt.get(xMs)?.powerW)));
-  if (heartRate) columns.push(xsMs.map((xMs) => finiteOrNull(sampleAt.get(xMs)?.heartRateBpm)));
+  if (power) columns.push(fillRideGaps(xsMs, rawPower));
+  if (heartRate) columns.push(fillRideGaps(xsMs, rawHeartRate));
   const data = [xs, ...columns] as PlotData;
 
   const theme = plotTheme();

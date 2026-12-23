@@ -547,6 +547,44 @@ describe("summary ride graph (UI-16, WKT-23, style-guide §13)", () => {
     expect(plot.target).toBe(container);
   });
 
+  it("draws the heart-rate line through a staggered ride's points (issue 323)", async () => {
+    const dto = fixtureDto();
+    dto.graph = {
+      points: [
+        { tMs: 0, powerW: 100, heartRateBpm: null },
+        { tMs: 1_000, powerW: null, heartRateBpm: 140 },
+        { tMs: 2_000, powerW: 200, heartRateBpm: null },
+        { tMs: 3_000, powerW: null, heartRateBpm: 150 },
+        { tMs: 4_000, powerW: 300, heartRateBpm: null },
+        { tMs: 5_000, powerW: null, heartRateBpm: 160 }
+      ],
+      minPowerW: 100,
+      maxPowerW: 300,
+      minHeartRateBpm: 140,
+      maxHeartRateBpm: 160
+    };
+
+    const screen = await renderDto(dto);
+    expect(plots).toHaveLength(1);
+    const plot = plots[0];
+    if (plot === undefined) throw new Error("plot was not created");
+
+    // A has-heart-rate ride keeps both axes and both series traces.
+    expect((plot.options.axes ?? []).map((axis) => axis.scale)).toEqual(["x", "power", "hr"]);
+    expect(plot.options.series.map((series) => series.scale)).toEqual([
+      undefined,
+      "power",
+      "hr"
+    ]);
+    expect(plot.options.scales?.hr?.range).toEqual([140, 160]);
+    expect(plot.data[0]).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(plot.data[1]).toEqual([100, 150, 200, 250, 300, null]);
+    expect(plot.data[2]).toEqual([null, 140, 145, 150, 155, 160]);
+    expect(screen.querySelector(".sb-screen-summary__plot")?.getAttribute("data-series")).toBe(
+      "power hr"
+    );
+  });
+
   it("renders the power trace only when the heart-rate series is null", async () => {
     const dto = fixtureDto();
     dto.graph.points = dto.graph.points.map((point) => ({ ...point, heartRateBpm: null }));
@@ -1444,6 +1482,30 @@ describe("summary graph helpers (UI-16)", () => {
       maxHeartRateBpm: null
     });
     expect(powerOnly).toEqual([[0, 1], [100, null]]);
+  });
+
+  it("turns staggered power and heart-rate points into two continuous traces", () => {
+    // The DTO a staggered 1 Hz pair produces: one channel per second, never
+    // both at the same time. Both traces must run through the ≤ 2 s holes.
+    const staggered = summaryGraphData({
+      points: [
+        { tMs: 0, powerW: 100, heartRateBpm: null },
+        { tMs: 1_000, powerW: null, heartRateBpm: 140 },
+        { tMs: 2_000, powerW: 200, heartRateBpm: null },
+        { tMs: 3_000, powerW: null, heartRateBpm: 150 },
+        { tMs: 4_000, powerW: 300, heartRateBpm: null },
+        { tMs: 5_000, powerW: null, heartRateBpm: 160 },
+        { tMs: 6_000, powerW: 400, heartRateBpm: null },
+        { tMs: 7_000, powerW: null, heartRateBpm: 170 }
+      ],
+      minPowerW: 100,
+      maxPowerW: 400,
+      minHeartRateBpm: 140,
+      maxHeartRateBpm: 170
+    });
+    expect(staggered[0]).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    expect(staggered[1]).toEqual([100, 150, 200, 250, 300, 350, 400, null]);
+    expect(staggered[2]).toEqual([null, 140, 145, 150, 155, 160, 165, 170]);
   });
 
   it("spans the right axis over the observed HR range and widens a flat range", () => {

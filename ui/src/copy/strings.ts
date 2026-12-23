@@ -786,14 +786,16 @@ export const strings = {
       intervalsLabel: "Intervals",
       // The six statistic labels, drawn uppercase by CSS like the 04 Workout
       // metric labels (the 05 master reads DURATION · AVG POWER · MAX POWER ·
-      // WORK · CADENCE · HEART RATE).
+      // WORK · CADENCE · HEART RATE). `heartRate` is the ride's average heart
+      // rate (WKT-23), named like "Avg power" so it cannot be read as the
+      // live/current figure (issue 323).
       stat: {
         duration: "Duration",
         avgPower: "Avg power",
         maxPower: "Max power",
         work: "Work",
         cadence: "Cadence",
-        heartRate: "Heart rate"
+        heartRate: "Avg heart rate"
       },
       // The Sweet Spot "of which" line under the zone table: `of which SS ·
       // 00:12:30 · 18 %` (style-guide §13 rule 9). Never an eighth segment.

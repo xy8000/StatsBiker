@@ -61,7 +61,7 @@ test("the six statistics render one under another in WKT-23 order", async ({ pag
   await expect(rows).toHaveCount(6);
   await expect(
     page.locator("sb-screen-summary .sb-screen-summary__stat-label")
-  ).toHaveText(["Duration", "Avg power", "Max power", "Work", "Cadence", "Heart rate"]);
+  ).toHaveText(["Duration", "Avg power", "Max power", "Work", "Cadence", "Avg heart rate"]);
   await expect(page.locator("sb-screen-summary .sb-screen-summary__stat-value")).toHaveText([
     "50:00",
     "171 W",
