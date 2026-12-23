@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import devicesFaultFixture from "../tests/fixtures/devices-fault.json";
 import devicesStateFixture from "../tests/fixtures/devices-state.json";
 import {
+  RAIL_POLL_MS,
   WIDE_FULL_BLEED_ROUTES,
   WIDE_MEDIA_QUERY,
   WIDE_ROUTES,
@@ -289,7 +290,7 @@ describe("wide shell composition (UI-18)", () => {
     expect(nav.querySelectorAll(".sb-nav-rail__device")).toHaveLength(3);
     expect(devicesCalls).toBe(1);
 
-    // The re-read only happens on the action: one call, no polling at rest.
+    // The re-read only happens on the action: one call, no extra read yet.
     await flush();
     expect(devicesCalls).toBe(1);
     answered = true;
@@ -341,6 +342,160 @@ describe("wide shell composition (UI-18)", () => {
       "Power · Assioma Duo · Ready",
       "Heart rate · HRM-Pro Plus:123456 · Ready"
     ]);
+  });
+
+  it("polls devices_state every RAIL_POLL_MS and refreshes the rail foot without a route change (issue 334)", async () => {
+    vi.useFakeTimers();
+    setViewportWidth(1440);
+    const inner = createFixtureTransport("default");
+    let phase: "connecting" | "ready" | "lost" = "connecting";
+    let devicesCalls = 0;
+    setTransport((command, args) => {
+      if (command === "devices_state") {
+        devicesCalls += 1;
+        const dto = structuredClone(devicesStateFixture);
+        if (phase === "connecting") {
+          for (const row of dto.devices) {
+            row.line.state = "connecting";
+            row.line.ready = false;
+          }
+        } else if (phase === "lost") {
+          const trainer = dto.devices[0]!;
+          trainer.line.state = "lost";
+          trainer.line.ready = false;
+          dto.devices = [trainer];
+        }
+        return Promise.resolve(dto);
+      }
+      return inner(command, args);
+    });
+    const shell = createShell();
+    await flush();
+
+    const nav = shell.querySelector("sb-nav-rail") as NavRail;
+    expect(devicesCalls).toBe(1);
+    // The boot snapshot lists the remembered devices as `connecting`: the
+    // rail foot shows no row until the reconnect completes.
+    expect(nav.querySelectorAll(".sb-nav-rail__device")).toHaveLength(0);
+
+    // The background reconnect lands; one poll period later the foot shows
+    // the ready rows — no route change, no devicesChanged action.
+    phase = "ready";
+    await vi.advanceTimersByTimeAsync(RAIL_POLL_MS - 1);
+    await flush();
+    expect(devicesCalls).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await flush();
+    expect(devicesCalls).toBe(2);
+    expect(
+      [...nav.querySelectorAll(".sb-nav-rail__device-label")].map((row) => row.textContent)
+    ).toEqual([
+      "Trainer · Wahoo Kickr · Ready",
+      "Power · Assioma Duo · Ready",
+      "Heart rate · HRM-Pro Plus:123456 · Ready"
+    ]);
+
+    // The trainer link drops: the lost row disappears within one poll period.
+    phase = "lost";
+    await vi.advanceTimersByTimeAsync(RAIL_POLL_MS);
+    await flush();
+    expect(devicesCalls).toBe(3);
+    expect(nav.querySelectorAll(".sb-nav-rail__device")).toHaveLength(0);
+  });
+
+  it("stops the rail poll on compact layout and on disconnect, and pauses while hidden (issue 334)", async () => {
+    vi.useFakeTimers();
+    let hidden = false;
+    const originalHidden = Object.getOwnPropertyDescriptor(document, "hidden");
+    Object.defineProperty(document, "hidden", {
+      configurable: true,
+      get: () => hidden
+    });
+    try {
+      setViewportWidth(1440);
+      const inner = createFixtureTransport("default");
+      let devicesCalls = 0;
+      setTransport((command, args) => {
+        if (command === "devices_state") {
+          devicesCalls += 1;
+          return Promise.resolve(structuredClone(devicesStateFixture));
+        }
+        return inner(command, args);
+      });
+      const shell = createShell();
+      await flush();
+      expect(devicesCalls).toBe(1);
+
+      // Hidden window: no poll read.
+      hidden = true;
+      await vi.advanceTimersByTimeAsync(RAIL_POLL_MS * 2);
+      await flush();
+      expect(devicesCalls).toBe(1);
+
+      // Visible again: the next tick reads once.
+      hidden = false;
+      await vi.advanceTimersByTimeAsync(RAIL_POLL_MS);
+      await flush();
+      expect(devicesCalls).toBe(2);
+
+      // Compact layout: the rail foot is gone, the timer stops.
+      resize(1024);
+      await flush();
+      await vi.advanceTimersByTimeAsync(RAIL_POLL_MS * 3);
+      await flush();
+      expect(devicesCalls).toBe(2);
+
+      // Back to wide: the timer resumes; disconnect stops it for good.
+      resize(1440);
+      await flush();
+      expect(devicesCalls).toBe(3);
+      shell.remove();
+      await flush();
+      await vi.advanceTimersByTimeAsync(RAIL_POLL_MS * 3);
+      await flush();
+      expect(devicesCalls).toBe(3);
+    } finally {
+      if (originalHidden !== undefined) Object.defineProperty(document, "hidden", originalHidden);
+      else delete (document as unknown as { hidden?: boolean }).hidden;
+    }
+  });
+
+  it("keeps one rail devices_state read in flight across poll ticks (issue 334)", async () => {
+    vi.useFakeTimers();
+    setViewportWidth(1440);
+    const inner = createFixtureTransport("default");
+    let devicesCalls = 0;
+    const held: Array<(value: unknown) => void> = [];
+    setTransport((command, args) => {
+      if (command === "devices_state") {
+        devicesCalls += 1;
+        if (devicesCalls === 1) return Promise.resolve(structuredClone(devicesStateFixture));
+        return new Promise((resolve) => {
+          held.push(resolve);
+        });
+      }
+      return inner(command, args);
+    });
+    const shell = createShell();
+    await flush();
+    expect(shell.error).toBeNull();
+    expect(devicesCalls).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(RAIL_POLL_MS);
+    await flush();
+    expect(devicesCalls).toBe(2);
+    expect(held).toHaveLength(1);
+
+    // The held read blocks further poll reads while it is in flight.
+    await vi.advanceTimersByTimeAsync(RAIL_POLL_MS * 3);
+    await flush();
+    expect(devicesCalls).toBe(2);
+
+    held[0]?.(structuredClone(devicesStateFixture));
+    await flush();
+    await vi.advanceTimersByTimeAsync(RAIL_POLL_MS);
+    await flush();
+    expect(devicesCalls).toBe(3);
   });
 
   it("serves the choose route through the same wide library block", async () => {

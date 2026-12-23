@@ -2066,7 +2066,11 @@ impl SessionHost {
     /// case (DEV-07, BE-18). While the reconnect ladder runs, that use case
     /// owns the control device state and the port's per-attempt `lost` must
     /// not overwrite the exposed `reconnecting`.
-    fn sync_control_state(&mut self, port_state: DeviceState, at_epoch_ms: i64) {
+    ///
+    /// Public for the shell's device reads (#334): `devices_state()` and
+    /// `device_readings()` ask the port for its control state at stand too,
+    /// where no ride tick runs, so a dropped control link reads `lost`.
+    pub fn sync_control_state(&mut self, port_state: DeviceState, at_epoch_ms: i64) {
         if self.reconnecting() {
             return;
         }

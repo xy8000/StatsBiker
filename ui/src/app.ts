@@ -141,6 +141,15 @@ export const SCREENS: Record<RouteName, Screen> = {
 export const POLL_INTERVAL_MS = 100;
 
 /**
+ * The rail foot's device poll cadence while the wide layout is mounted (issue 334):
+ * the shell keeps the registry's rows current without a route change, so a
+ * boot reconnect (`connecting → ready`) appears and a lost link disappears
+ * within two seconds. One local IPC read at 0.5 Hz, paused while the window
+ * is hidden.
+ */
+export const RAIL_POLL_MS = 2000;
+
+/**
  * Consecutive failed `session_state` polls before the ride screen warns (issue 287):
  * one dropped reply is transport noise, a stretch of 300 ms without an answer
  * is worth telling the athlete — the ride stays mounted and the next good poll
@@ -420,12 +429,15 @@ export class SbAppShell extends SbElement {
   // at boot from `athlete_settings` and updated when the Settings screen
   // reports a save; the wide navigation rail shows it only while non-empty.
   #athleteName = "";
-  // The rail foot's device rows (ISSUE-234): read from `devices_state()` when
-  // a wide route is entered or the layout switches to wide (no polling at
-  // rest) and refreshed in place on a `devicesChanged` action. Always a real
-  // value — `[]` when nothing is live or the read fails (never the samples).
+  // The rail foot's device rows (ISSUE-234, issue 334): read from `devices_state()`
+  // when a wide route is entered or the layout switches to wide (immediate)
+  // and every `RAIL_POLL_MS` while the wide layout is mounted; refreshed in
+  // place on a `devicesChanged` action. Always a real value — `[]` when
+  // nothing is live or the read fails (never the samples).
   #railDevices: NavRailDeviceRow[] = [];
   #railToken = 0;
+  #railPollTimer: ReturnType<typeof setInterval> | null = null;
+  #railInFlight = false;
 
   #connected = false;
   #fixtureInstalled = false;
@@ -537,6 +549,7 @@ export class SbAppShell extends SbElement {
     this.#connected = true;
     this.addEventListener("sb-action", this.onAction);
     window.addEventListener("resize", this.onViewportChange);
+    document.addEventListener("visibilitychange", this.onVisibilityChange);
     this.#applyDocumentTheme();
     void this.boot();
   }
@@ -545,6 +558,7 @@ export class SbAppShell extends SbElement {
     this.#connected = false;
     this.#clearBootHint();
     window.removeEventListener("resize", this.onViewportChange);
+    document.removeEventListener("visibilitychange", this.onVisibilityChange);
     this.removeEventListener("sb-action", this.onAction);
     this.#bootToken += 1;
     this.#booted = false;
@@ -555,6 +569,7 @@ export class SbAppShell extends SbElement {
     this.#pairOrigin = null;
     this.#syncOrigin = null;
     this.#auditOrigin = null;
+    this.#stopRailPoll();
     this.#stopPoll();
     this.#unmountScreen();
     this.#restoreTransport();
@@ -590,6 +605,7 @@ export class SbAppShell extends SbElement {
     this.#booted = false;
     this.#athleteName = "";
     this.#railDevices = [];
+    this.#stopRailPoll();
     this.#railToken += 1;
     this.#pendingMode = null;
     this.#intentQueue = [];
@@ -940,27 +956,60 @@ export class SbAppShell extends SbElement {
     this.#mountedWide = wide;
     this.#mountedScreen = module;
     // Entering (or changing) a wide route re-reads the rail foot's device
-    // rows once; there is no polling at rest (ISSUE-234).
+    // rows at once; while the wide layout is mounted the 2 s poll (issue 334)
+    // keeps them current without a route change.
     if (wide) this.refreshRailDevices();
+    this.#syncRailPoll(wide && !WIDE_FULL_BLEED_ROUTES.includes(route));
     this.#syncPoll();
   }
 
   /**
-   * Read `devices_state()` once for the rail foot (ISSUE-234). A failed read
-   * leaves the rail without device rows — never the shell error state and
-   * never the component's samples.
+   * Read `devices_state()` once for the rail foot (ISSUE-234, issue 334). A failed
+   * read leaves the rail without device rows — never the shell error state and
+   * never the component's samples. The poll tick skips a read while one is in
+   * flight or the window is hidden; every answer is token-guarded so a late
+   * one never overwrites a newer read.
    */
-  private refreshRailDevices(): void {
+  private refreshRailDevices(trigger: "immediate" | "poll" = "immediate"): void {
+    if (trigger === "poll" && (this.#railInFlight || document.hidden)) return;
     const token = ++this.#railToken;
-    const apply = (rows: NavRailDeviceRow[]): void => {
-      if (token !== this.#railToken || !this.#connected) return;
+    this.#railInFlight = true;
+    const settle = (rows: NavRailDeviceRow[]): void => {
+      // A newer read owns the in-flight flag and the rail from here on.
+      if (token !== this.#railToken) return;
+      this.#railInFlight = false;
+      if (!this.#connected) return;
       this.#railDevices = rows;
       this.#laptopShell?.applyProps({ devices: this.#railDevices });
     };
     devicesState().then(
-      (dto) => apply(railDeviceRows(dto)),
-      () => apply([])
+      (dto) => settle(railDeviceRows(dto)),
+      () => settle([])
     );
+  }
+
+  /** Start or stop the rail-foot poll (issue 334): only while a wide layout runs. */
+  #syncRailPoll(active: boolean): void {
+    if (active && this.#connected && this.#error === null && this.#booted) {
+      if (this.#railPollTimer === null) {
+        this.#railPollTimer = setInterval(
+          () => this.refreshRailDevices("poll"),
+          RAIL_POLL_MS
+        );
+      }
+      return;
+    }
+    this.#stopRailPoll();
+  }
+
+  /** Stop the rail-foot poll and drop any answer still on its way. */
+  #stopRailPoll(): void {
+    if (this.#railPollTimer !== null) {
+      clearInterval(this.#railPollTimer);
+      this.#railPollTimer = null;
+    }
+    this.#railInFlight = false;
+    this.#railToken += 1;
   }
 
   #unmountScreen(): void {
@@ -1516,6 +1565,7 @@ export class SbAppShell extends SbElement {
     this.#errorTime = new Date().toISOString();
     this.#detailsOpen = false;
     this.#booted = false;
+    this.#stopRailPoll();
     this.#stopPoll();
     this.#unmountScreen();
     // The error state unmounts the screen: its wide chrome writers drop with
@@ -1727,6 +1777,12 @@ export class SbAppShell extends SbElement {
     if (!this.#connected) return;
     this.#applyDocumentTheme();
     this.requestRender();
+  };
+
+  /** The window became visible again: refresh the rail foot once (issue 334). */
+  private readonly onVisibilityChange = (): void => {
+    if (!this.#connected || document.hidden) return;
+    if (this.#railPollTimer !== null) this.refreshRailDevices("poll");
   };
 
   // ---- theme / density on <html> ----------------------------------------
