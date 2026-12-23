@@ -53,6 +53,10 @@ import sessionStateStandingFixture from "../../tests/fixtures/session-state-stan
 import sessionStateTonesFixture from "../../tests/fixtures/session-state-tones.json";
 import setRepeatsFixture from "../../tests/fixtures/set-repeats.json";
 import summaryFixture from "../../tests/fixtures/summary.json";
+import syncAuditFixture from "../../tests/fixtures/sync-audit.json";
+import syncConflictFixture from "../../tests/fixtures/sync-conflict.json";
+import syncStatusFixture from "../../tests/fixtures/sync-status.json";
+import syncSwitchesFixture from "../../tests/fixtures/sync-switches.json";
 import workoutLibraryFixture from "../../tests/fixtures/workout-library.json";
 import type { DeviceLineDto, ErrorDto, GoControlMode, LiveReadoutDto, RetentionPolicyDto, SessionStateDto, Transport } from "../ipc";
 
@@ -166,7 +170,23 @@ const DEFAULT_TABLE: Readonly<Record<string, unknown>> = {
   forget_device: devicesStateFixture,
   set_device_role: DEVICE_LINE_FIXTURE,
   connection_log_preview: connectionLogPreviewFixture,
-  export_connection_log: CONNECTION_LOG_EXPORT_FIXTURE
+  export_connection_log: CONNECTION_LOG_EXPORT_FIXTURE,
+  // The v0.4 sync surface (UI-36; RC-10, RC-11, BE-62, BE-64, BE-66): the
+  // destination's four switches, the status (one queued row, the credential
+  // record `saved`/`lastFour`/`state`, the switches — never a key), the audit
+  // log and the conflict record. The nine commands the shell fixes answer
+  // from these four fixtures; the static answers cannot advance state — DOM
+  // tests install their own transport for that and UI-37 … UI-41 call the
+  // wrappers.
+  sync_switches: syncSwitchesFixture,
+  set_sync_switch: syncSwitchesFixture,
+  sync_status: syncStatusFixture,
+  sync_now: syncStatusFixture,
+  set_credential: syncStatusFixture,
+  sync_audit: syncAuditFixture,
+  repair_ride: syncStatusFixture,
+  sync_conflict: syncConflictFixture,
+  resolve_conflict: syncStatusFixture
 };
 
 /**

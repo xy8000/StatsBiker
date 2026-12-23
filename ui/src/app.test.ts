@@ -69,7 +69,7 @@ afterEach(() => {
 });
 
 describe("app shell route table and registry", () => {
-  it("lists the eleven routes with their back edges", () => {
+  it("lists the twelve routes with their back edges", () => {
     expect(ROUTES).toEqual([
       "home",
       "choose",
@@ -81,7 +81,8 @@ describe("app shell route table and registry", () => {
       "rideStart",
       "freeRideStart",
       "pair",
-      "devices"
+      "devices",
+      "sync"
     ]);
     expect(ROUTE_TABLE.map((spec) => spec.back)).toEqual([
       null,
@@ -94,7 +95,8 @@ describe("app shell route table and registry", () => {
       "home",
       null,
       null,
-      "home"
+      "home",
+      null
     ]);
     expect(backRouteOf("preRide")).toBe("choose");
     expect(backRouteOf("summary")).toBe("home");
@@ -105,10 +107,13 @@ describe("app shell route table and registry", () => {
     // settings resolves its back edge from where it was entered (UI-24); the
     // free-ride start step does the same (v0.1.6) and the Pair device surface
     // carries its own origin (UI-32). The devices route's back edge is home.
+    // The sync route (UI-36) is the fourth origin-remembering route: settings
+    // when entered from Settings, home on a direct boot.
     expect(backRouteOf("settings")).toBeNull();
     expect(backRouteOf("freeRideStart")).toBeNull();
     expect(backRouteOf("pair")).toBeNull();
     expect(backRouteOf("devices")).toBe("home");
+    expect(backRouteOf("sync")).toBeNull();
     expect(backRouteOf("home")).toBeNull();
     // The ride-start screen (v0.1.6) is the Ride nav destination with no ride.
     expect(backRouteOf("rideStart")).toBe("home");
@@ -116,6 +121,7 @@ describe("app shell route table and registry", () => {
     expect(isRoute("freeRideStart")).toBe(true);
     expect(isRoute("pair")).toBe(true);
     expect(isRoute("devices")).toBe(true);
+    expect(isRoute("sync")).toBe(true);
     expect(isRoute("choose")).toBe(true);
     expect(isRoute("history")).toBe(true);
     expect(isRoute("settings")).toBe(true);
@@ -233,7 +239,9 @@ describe("app shell routes", () => {
       ["freeRideStart", "sb-screen-free-ride-start", t("screens.freeRideStart.title")],
       ["pair", "sb-screen-pair", t("screens.pair.title")],
       // ISSUE-234: the compact `devices` route mounts the compact Pair surface.
-      ["devices", "sb-screen-pair", t("screens.pair.title")]
+      ["devices", "sb-screen-pair", t("screens.pair.title")],
+      // The sync route placeholder (UI-36): the compact ScreenHeaderPhone.
+      ["sync", "sb-screen-sync", t("screens.sync.title")]
     ] as const;
 
     for (const [route, tag, title] of expected) {
@@ -295,6 +303,26 @@ describe("app shell routes", () => {
       shell.remove();
       await flush();
     }
+  });
+
+  it("boots the sync route on the fixture transport with no read of its own (UI-36)", async () => {
+    const shell = createShell({ fixture: "default", route: "sync" });
+    await flush();
+    expect(shell.error).toBeNull();
+    const screen = shell.querySelector("sb-screen-sync");
+    expect(screen).not.toBeNull();
+    expect(screen?.getAttribute("data-route")).toBe("sync");
+    expect(screen?.getAttribute("data-layout")).toBe("compact");
+    expect(screen?.querySelector("sb-screen-header-phone h1")?.textContent).toBe(
+      t("screens.sync.title")
+    );
+    // The compact header carries the back control; the placeholder mounts no
+    // control and calls no sync command.
+    const back = screen?.querySelector<HTMLElement>(
+      "sb-screen-header-phone .sb-screen-header-phone__back"
+    );
+    expect(back).not.toBeNull();
+    expect(back?.hidden).toBe(false);
   });
 
   it("walks the 3 + 1 entry: pre-ride check → pair → back to the re-read check (UI-33)", async () => {
@@ -784,6 +812,49 @@ describe("app shell routes", () => {
     const direct = createShell({ fixture: "default", route: "pair" });
     await flush();
     expect(direct.querySelector("sb-screen-pair")).not.toBeNull();
+    direct.dispatchEvent(new CustomEvent("sb-action", { detail: { name: "back" }, bubbles: true }));
+    await flush();
+    expect(direct.route).toBe("home");
+    expect(direct.querySelector("sb-screen-home")).not.toBeNull();
+  });
+
+  it("opens the sync surface from Settings and returns to the origin (UI-36)", async () => {
+    const shell = createShell({ fixture: "default" });
+    await flush();
+
+    shell.navigate("settings");
+    await flush();
+    expect(shell.querySelector("sb-screen-settings")).not.toBeNull();
+
+    // A later Settings row (or any routed action) navigates to `sync`; the
+    // shell only needs the route in the detail.
+    shell.dispatchEvent(
+      new CustomEvent("sb-action", {
+        detail: { name: "openSync", route: "sync" },
+        bubbles: true
+      })
+    );
+    await flush();
+    expect(shell.route).toBe("sync");
+    const sync = shell.querySelector("sb-screen-sync");
+    expect(sync).not.toBeNull();
+    expect(sync?.getAttribute("data-route")).toBe("sync");
+    expect(sync?.querySelector("sb-screen-header-phone h1")?.textContent).toBe(
+      t("screens.sync.title")
+    );
+
+    // Back returns to the route sync was entered from — settings.
+    click(sync?.querySelector("sb-screen-header-phone .sb-screen-header-phone__back") ?? null);
+    await flush();
+    expect(shell.route).toBe("settings");
+    expect(shell.querySelector("sb-screen-settings")).not.toBeNull();
+
+    // A direct boot into sync has no origin: back falls back to home.
+    shell.remove();
+    await flush();
+    const direct = createShell({ fixture: "default", route: "sync" });
+    await flush();
+    expect(direct.querySelector("sb-screen-sync")).not.toBeNull();
     direct.dispatchEvent(new CustomEvent("sb-action", { detail: { name: "back" }, bubbles: true }));
     await flush();
     expect(direct.route).toBe("home");

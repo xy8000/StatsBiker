@@ -102,6 +102,16 @@ const ROUTES: readonly RouteCase[] = [
     wideScreen: "sb-screen-devices",
     header: "sb-screen-header-phone h1",
     title: "Add device"
+  },
+  // The sync route placeholder (UI-36, v0.4 implementation plan order 19; the
+  // DSN-07 surface itself lands with UI-37 … UI-41): loads at the six widths —
+  // inside the LaptopShell at ≥ 1200 px, as the compact phone screen below it
+  // — and the title is read at 390 px from the compact ScreenHeaderPhone.
+  {
+    route: "sync",
+    screen: "sb-screen-sync",
+    header: "sb-screen-header-phone h1",
+    title: "Sync"
   }
 ];
 

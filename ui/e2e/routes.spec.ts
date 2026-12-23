@@ -268,3 +268,40 @@ test("the compact pair route shows the Add device header and back returns home (
   await expect(page.locator("sb-screen-home")).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test("the sync route boots compact and wide inside the LaptopShell with Settings active (UI-36)", async ({
+  page
+}) => {
+  const errors = watchErrors(page);
+
+  // Compact: the placeholder ScreenHeaderPhone (`Sync`, back); with no origin
+  // known the back control returns home (the settings rule: back to the route
+  // it was entered from, home on a direct boot).
+  await page.setViewportSize(PHONE);
+  await page.goto("/?route=sync&fixture=default");
+  const compact = page.locator("sb-screen-sync");
+  await expect(compact).toBeVisible();
+  await expect(compact.locator("sb-screen-header-phone h1")).toHaveText("Sync");
+  expect(await compact.locator(".sb-screen-sync__body > *").count()).toBe(0);
+  await compact.locator("sb-screen-header-phone .sb-screen-header-phone__back").click();
+  await expect(page.locator("sb-screen-home")).toBeVisible();
+
+  // Wide: inside the LaptopShell with the wide ScreenHeader (`Sync`, back
+  // chevron), the settings rail item lit and no phone header; the back
+  // chevron falls back to home — the wide home is L01 Workouts.
+  await page.setViewportSize(WIDE);
+  await page.goto("/?route=sync&fixture=default");
+  const wide = page.locator("sb-laptop-shell sb-screen-sync");
+  await expect(wide).toBeVisible();
+  await expect(page.locator("sb-laptop-shell sb-screen-header h1")).toHaveText("Sync");
+  const rail = page.locator("sb-laptop-shell sb-nav-rail");
+  await expect(rail.locator(".sb-nav-rail__button[data-item='settings']")).toHaveAttribute(
+    "aria-current",
+    "page"
+  );
+  expect(await wide.locator("sb-screen-header-phone").count()).toBe(0);
+  await page.locator("sb-laptop-shell sb-screen-header .sb-screen-header__back").click();
+  await expect(page.locator("sb-laptop-shell sb-screen-choose-workout")).toBeVisible();
+
+  expect(errors).toEqual([]);
+});
