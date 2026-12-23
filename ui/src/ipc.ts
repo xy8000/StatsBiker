@@ -854,3 +854,13 @@ export const syncConflict = (rideId: string) =>
  */
 export const resolveConflict = (rideId: string, choice: ConflictChoice) =>
   invoke<SyncStatusDto>("resolve_conflict", { rideId, choice });
+
+/**
+ * `Disconnect` (Q42 = a, SYNC-16, BE-62; UI-41): delete the stored API key
+ * from the keystore, clear the credential record and return all four switches
+ * to off. Every ride, every queue row and the audit log stay; nothing is
+ * deleted locally or remotely and no request is made. Takes no arguments
+ * (`disconnect {}`); the answer is the freshly read status — `credential.state
+ * none`, the four switches off, the queue rows and counts kept.
+ */
+export const disconnect = () => invoke<SyncStatusDto>("disconnect");

@@ -15,8 +15,10 @@ import { colourLiterals, readCss, stripComments, unresolvedVars } from "./css-co
 
 const CONFLICT_PATH = "src/lib/conflictSheet.css";
 const FAILED_PATH = "src/lib/uploadFailedSheet.css";
+const DISCONNECT_PATH = "src/lib/disconnectSheet.css";
 const CONFLICT = "sb-conflict-sheet";
 const FAILED = "sb-upload-failed-sheet";
+const DISCONNECT = "sb-disconnect-sheet";
 
 function commonChecks(path: string, host: string): void {
   describe(`${path} (${host})`, () => {
@@ -34,10 +36,13 @@ function commonChecks(path: string, host: string): void {
       expect(css).not.toMatch(/@media/);
       expect(css).not.toMatch(/(?:^|[;{\s])(?:width|min-width|max-width)\s*:/);
       // The only px literals allowed are the 2 px focus ring and its 2 px
-      // offset (FocusRing precedent).
+      // offset (FocusRing precedent) and a 1 px hairline border/dividing rule
+      // written as `1px solid var(--color-…)` (the contract dialogs' own
+      // `1px solid` outline rule).
       const withoutRing = css
         .replace(/outline:\s*2px solid var\(--color-focus-ring\)/g, "outline: RING")
-        .replace(/outline-offset:\s*2px/g, "outline-offset: OFFSET");
+        .replace(/outline-offset:\s*2px/g, "outline-offset: OFFSET")
+        .replace(/\b1px solid var\(--[a-z0-9-]+\)/g, "HAIRLINE");
       expect(withoutRing).not.toMatch(/\b\d+px\b/);
     });
 
@@ -60,6 +65,7 @@ function commonChecks(path: string, host: string): void {
 
 commonChecks(CONFLICT_PATH, CONFLICT);
 commonChecks(FAILED_PATH, FAILED);
+commonChecks(DISCONNECT_PATH, DISCONNECT);
 
 describe("conflict sheet stylesheet specifics", () => {
   it("draws the field grid, the consequence line and the detach action on the 44 px floor", () => {
@@ -89,6 +95,47 @@ describe("conflict sheet stylesheet specifics", () => {
       "--type-caption",
       "--type-small",
       "--type-body-small"
+    ]) {
+      expect(css).toContain(token);
+    }
+  });
+});
+
+describe("disconnect sheet stylesheet specifics", () => {
+  it("draws the three fact rows, the footnote, the danger actions and the refusal line", () => {
+    const css = stripComments(readCss(DISCONNECT_PATH));
+    expect(css).toContain(`.${DISCONNECT}__rows`);
+    expect(css).toContain(`.${DISCONNECT}__row`);
+    expect(css).toContain(`.${DISCONNECT}__row-label`);
+    expect(css).toContain(`.${DISCONNECT}__row-value`);
+    expect(css).toContain(`.${DISCONNECT}__footnote`);
+    expect(css).toMatch(
+      new RegExp(`\\.${DISCONNECT}__failure\\s*\\{[^}]*color:\\s*var\\(--color-status-danger\\)`)
+    );
+    // The rows are separated by 1 px hairline rules above and below (the
+    // master's rule-top / rule-bottom dividers).
+    expect(css).toMatch(
+      new RegExp(`\\.${DISCONNECT}__rows\\s*\\{[^}]*border-block:\\s*1px solid var\\(--color-border-subtle\\)`)
+    );
+    // `Disconnect` is the secondary slot recoloured to the danger emphasis;
+    // `Keep connected` stays the contract primary (brand).
+    expect(css).toMatch(
+      new RegExp(
+        `\\.${DISCONNECT} \\.sb-dialog-form__actions sb-button-secondary\\s*\\{[^}]*border-color:\\s*var\\(--color-status-danger\\)[^}]*color:\\s*var\\(--color-status-danger\\)`
+      )
+    );
+    expect(css).toMatch(
+      new RegExp(`\\.${DISCONNECT}__row-value\\s*\\{[^}]*font-weight:\\s*600`)
+    );
+    for (const token of [
+      "--color-text-primary",
+      "--color-text-secondary",
+      "--color-border-subtle",
+      "--color-status-danger",
+      "--type-small",
+      "--type-caption",
+      "--type-body-small-line-height",
+      "--density-target-min"
     ]) {
       expect(css).toContain(token);
     }

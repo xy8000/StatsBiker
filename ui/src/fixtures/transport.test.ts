@@ -155,7 +155,8 @@ describe("fixture transport", () => {
       "export_sync_audit",
       "repair_ride",
       "sync_conflict",
-      "resolve_conflict"
+      "resolve_conflict",
+      "disconnect"
     ]);
 
     const transport = createFixtureTransport("default");
@@ -977,6 +978,21 @@ describe("fixture transport", () => {
       choice: "keepLocal"
     })) as SyncStatusDto;
     expect(afterResolve.queue).toHaveLength(1);
+    // `Disconnect` (UI-41, Q42 = a): the credential record is cleared, all four
+    // switches are off, the queue row and its count stay.
+    const afterDisconnect = (await transport("disconnect")) as SyncStatusDto;
+    expect(afterDisconnect.credential).toEqual({ saved: false, lastFour: null, state: "none" });
+    expect(afterDisconnect.switches.switches.map((row) => row.enabled)).toEqual([
+      false,
+      false,
+      false,
+      false
+    ]);
+    expect(afterDisconnect.switches.destination).toBe("intervals");
+    expect(afterDisconnect.queuedCount).toBe(1);
+    expect(afterDisconnect.queue.map((row) => row.rideId)).toEqual(["ride-7f3a"]);
+    // The stored fixture record is untouched (a fresh copy per call).
+    expect((((await transport("sync_status")) as SyncStatusDto).credential).state).toBe("saved");
 
     const audit = (await transport("sync_audit", { rideId: null })) as SyncAuditDto;
     expect(audit.totalCount).toBe(2);
@@ -1023,6 +1039,25 @@ describe("fixture transport", () => {
     const saved = (await transport("set_credential", { apiKey: "x" })) as SyncStatusDto;
     expect(saved.credential).toEqual({ saved: true, lastFour: "7f2a", state: "saved" });
     expect(JSON.stringify(saved)).not.toContain("apiKey");
+  });
+
+  it("adds the Disconnect answer to the sync sets (UI-41, Q42 = a)", async () => {
+    const sheets = createFixtureTransport("sync-sheets");
+    const status = (await sheets("sync_status")) as SyncStatusDto;
+    expect(status.queuedCount).toBe(3);
+    const after = (await sheets("disconnect")) as SyncStatusDto;
+    // The key is gone and the switches are off; the two queue rows and the two
+    // counts stay exactly as the set's status carries them.
+    expect(after.credential).toEqual({ saved: false, lastFour: null, state: "none" });
+    expect(after.switches.switches.every((row) => row.enabled === false)).toBe(true);
+    expect(after.queuedCount).toBe(3);
+    expect(after.conflictCount).toBe(1);
+    expect(after.queue.map((row) => row.rideId)).toEqual(["ride-7f3a", "ride-9c2b"]);
+
+    const rejected = createFixtureTransport("sync-rejected");
+    const afterRejected = (await rejected("disconnect")) as SyncStatusDto;
+    expect(afterRejected.credential.state).toBe("none");
+    expect(afterRejected.queue.map((row) => row.httpStatus)).toEqual([401]);
   });
 
   it("rejects a command without a fixture as a non-retryable ErrorDto", async () => {

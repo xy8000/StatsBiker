@@ -86,4 +86,35 @@ describe("sync screen stylesheet", () => {
     expect(css).not.toMatch(/box-shadow\s*:/);
     expect(css).not.toMatch(/transition\s*:/);
   });
+
+  it(`${PATH} draws the Disconnect footer on the destructive tokens and the 44 px floor`, () => {
+    const css = stripComments(readCss(PATH));
+    // The footer is pinned to the bottom of the content column on the phone.
+    expect(css).toMatch(
+      new RegExp(`\\.${SCREEN}__footer\\s*\\{[^}]*margin-block-start:\\s*auto`)
+    );
+    // DSN-07 12 Sync: `action-disconnect` 358 x 56 on the destructive emphasis
+    // tokens; the wide laptop button is 200 px wide on the 44 px floor.
+    expect(css).toMatch(
+      new RegExp(`\\.${SCREEN}__disconnect\\s*\\{[^}]*min-block-size:\\s*56px`)
+    );
+    for (const token of [
+      "--action-destructive-border",
+      "--action-destructive-fill",
+      "--action-destructive-label",
+      "--action-destructive-weight",
+      "--action-disabled-fill",
+      "--action-disabled-label",
+      "--density-target-min"
+    ]) {
+      expect(css).toContain(token);
+    }
+    expect(css).toMatch(
+      new RegExp(
+        `\\.${SCREEN}\\[data-layout="wide"\\] \\.${SCREEN}__disconnect\\s*\\{[^}]*min-inline-size:\\s*200px`
+      )
+    );
+    expect(css).toContain(`.${SCREEN}__disconnect:focus-visible`);
+    expect(css).toContain(`.${SCREEN}__disconnect:disabled`);
+  });
 });

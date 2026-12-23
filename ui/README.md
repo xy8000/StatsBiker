@@ -4524,3 +4524,96 @@ contract, `[hidden]`, focus ring, 44 px floor, no progress style),
 `src/fixtures/transport.test.ts` (`sync-sheets` set) and
 `e2e/sync-sheets.spec.ts` (compact + wide both sheets, 44 px controls, layout
 gate).
+
+## Disconnect sheet — queue counts and the fate of the data (UI-41, v0.4 implementation plan order 24)
+
+`ui/src/lib/disconnectSheet.ts` + `disconnectSheet.css` (non-contract
+composition, the sheets' pattern: contract `DialogShell` around the contract
+`DialogForm`, content in its body slot), the `disconnect()` wrapper in
+`ui/src/ipc.ts` (`disconnect {}` → `SyncStatusDto`, BE-62) and the entry
+button on `ui/src/screens/Sync.ts` implement SYNC-16's `Disconnect`
+(Q42 = a).
+
+- **Entry button** (`DSN-07 12 Sync` / `L10 Sync` `action-disconnect`): a
+  native `<button class="sb-screen-sync__disconnect">` in a footer pinned to
+  the bottom of the body's content column — full column width at 56 px on the
+  phone, a 200 px block on the 44 px floor at the wide right edge. Its label
+  carries the queue count from `SyncStatusDto.queuedCount`:
+  `Disconnect · 2 rides unsynced` (singular `1 ride unsynced`), plain
+  `Disconnect` when nothing waits (DSN-07 decision 5 — the sheet is never the
+  first warning). Destructive emphasis tokens (`--action-destructive-*`);
+  disabled while `disconnect` runs.
+- **The sheet** (`DSN-07 · Disconnect — queue — phone`, wide as the same
+  dialog): opens with no extra read. The body line is the count-driven
+  fate-of-the-data copy (`2 rides are not uploaded yet. They stay on this
+  device as local only and upload when the queue runs again. Nothing is
+  deleted.`; singular `1 ride is not uploaded yet. It stays …`; nothing
+  waiting `Nothing is waiting to upload. Every ride stays on this device as
+  local only. Nothing is deleted.`). The three fact rows of the master print
+  the two counts from `sync_status` and the queue's retry rule: `Rides still
+  pending` ← `queuedCount`, `In conflict` ← `conflictCount`, `Retry pending
+  automatically` → `on`. The footnote names the reconnect rule
+  (`Reconnecting needs the API key again; queued rides upload when ride
+  upload is back on.`). `Keep connected` (primary, brand) emits
+  `disconnectKeepConnected`; the close control, a scrim tap and Escape emit
+  `disconnectClose` — nothing is sent or written. `Disconnect` (secondary,
+  toned danger by the sheet's stylesheet) emits `disconnectConfirm`; the
+  screen calls `disconnect()` exactly once (double-press guard), closes the
+  sheet on the core's answer and renders the answered status — the credential
+  line reads `No key saved`, the `Ride upload` switch is off, the queue rows
+  stay (Q42 = a: the key is deleted, the switches are off, the queue and
+  every ride stay). A refusal stays in the open sheet as its failure line; a
+  late answer is dropped after unmount.
+- **Fixture transport** answers `disconnect` from the set's own status
+  (`disconnectedStatusAnswer`: credential `none`, all four switches off,
+  queue rows and counts kept) — `?route=sync&fixture=sync-sheets` shows the
+  cleared credential and the kept queue behind the closed sheet.
+
+Recorded decisions / conflicts:
+
+- **One sheet, no second confirm**: the master draws a second confirm
+  (`dialog / Disconnect sync — phone`, danger primary, `Cancel`); the card
+  makes the sheet's own `Disconnect` the confirm that calls the command (the
+  UI-40 Detach precedent). The sheet carries that confirm dialog's title
+  `Disconnect Intervals.icu?`.
+- **The second count is `conflictCount`, not `3 queued workouts`**: the
+  DSN-07 frame's counts (`2 rides still pending`, `3 queued workouts`) come
+  from its frozen four-row backdrop (workout download / library rows); in
+  this slice `SyncStatusDto` carries `queuedCount` (the core's queue rows) and
+  `conflictCount` only (one destination, ride uploads only, D-V4-2). The
+  sheet prints those two.
+- **`Retry pending automatically` reads `on`**: the master's third row; it
+  states the queue's retry rule (SYNC-02: the queue retries by itself, no
+  manual action). After a disconnect the attempts stop until ride upload is
+  on again and the key is saved — the footnote states that half.
+- **Button order**: `DialogForm` renders secondary left, primary right, so
+  `Disconnect` sits left of `Keep connected` (the frame draws `Keep
+  connected` at x 32 and `Disconnect` at x 199). The two-action row, the close
+  control and the emphasis are the contract's; `Disconnect` is the secondary
+  slot recoloured to `color.status.danger` from the sheet's stylesheet (the
+  End-workout precedent), no new token and no component-contract change.
+- **UI-37's "no Disconnect control" assertions are updated**: UI-37's card
+  scoped the sheet out of its own DOM; `Sync.test.ts` and `e2e/sync.spec.ts`
+  now assert the `Disconnect · N rides unsynced` button instead.
+- **`disconnect` joins the ipc surface**: the plan's "no `disconnect` command
+  in the contract (Q42 open)" was written while Q42 was open; BE-62 shipped
+  the `disconnect {}` command (answers `SyncStatusDto`), and this card adds
+  its `ipc.ts` wrapper and fixture answer.
+- **No `Disconnect` entry on the History row**: DSN-07 decision 5 only asks
+  the sync screen's queue surface for it; the credential acts stay on the
+  Sync screen.
+
+Tests: `src/lib/disconnectSheet.test.ts` (count normaliser, the three body
+shapes, composition / rows / footnote, zero counts, busy / failure / clear,
+keepConnected / confirm / close / scrim / Escape),
+`src/screens/SyncDisconnect.test.ts` (button label, the sheet's two counts,
+keepConnected sends nothing, the single `disconnect` call and the cleared
+status with the queue kept, refusal stays, double-press guard, late answers
+after unmount, no-status and closed guards, wide composition, loading / error
+footer), `src/screens/Sync.test.ts` (label helper + button in the compact
+composition), `tests/sync-sheets-css.test.ts` (`disconnectSheet.css` token
+contract, hairline rules, danger secondary, 44 px floor),
+`tests/sync-screen-css.test.ts` (the footer and destructive button),
+`src/fixtures/transport.test.ts` (`disconnect` in the wrapped-command list and
+in every sync set) and `e2e/sync-disconnect.spec.ts` (compact + wide, layout
+gate, the cleared status behind the closed sheet).
