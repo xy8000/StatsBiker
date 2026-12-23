@@ -958,4 +958,33 @@ mod tests {
         let blocks = overview(&plan, watts(225), &scaled);
         assert_eq!(blocks[0].target_w, watts(154));
     }
+
+    #[test]
+    fn the_overview_stands_an_unresolvable_block_at_zero_watts() {
+        // A target beyond the domain's % FTP range cannot resolve against
+        // any scale (templates validate it away, so this is defensive): the
+        // read stands the block at 0 W rather than failing. Its heights are
+        // still the declared percentage × 10.
+        let plan = Plan {
+            workout_id: WorkoutId::new("test-unresolvable").unwrap(),
+            name: "Unresolvable".into(),
+            repeat_count: None,
+            blocks: vec![Block {
+                index: 0,
+                label: "Too hard".into(),
+                kind: SegmentKind::Work,
+                duration_s: 60,
+                target: TargetSpec::Power(Target::PercentFtp(300)),
+                cadence_rpm: None,
+            }],
+            total_duration_s: 60,
+        };
+        let blocks = overview(&plan, watts(200), &FtpScale::starting_at(watts(200), 0));
+        assert_eq!(blocks[0].from_w, watts(0));
+        assert_eq!(blocks[0].to_w, watts(0));
+        assert_eq!(blocks[0].target_w, watts(0));
+        assert_eq!(blocks[0].height_permille, 3_000);
+        assert_eq!(blocks[0].from_permille, 3_000);
+        assert_eq!(blocks[0].to_permille, 3_000);
+    }
 }
