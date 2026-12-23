@@ -143,6 +143,8 @@ describe("fixture transport", () => {
       "set_sync_switch",
       "sync_status",
       "sync_now",
+      "sync_earlier_count",
+      "enqueue_earlier_rides",
       "set_credential",
       "sync_audit",
       "repair_ride",

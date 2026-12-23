@@ -966,6 +966,36 @@ pub async fn resolve_conflict(
     .await
 }
 
+/// How many finalised rides carry no sync state for the destination yet
+/// (Q50 = c): the N of UI-37's switch-on prompt `Upload the N earlier
+/// rides?`. Takes no arguments (`sync_earlier_count {}`); read-only.
+#[tauri::command]
+pub async fn sync_earlier_count(state: State<'_, AppState>) -> Result<u32, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.sync_earlier_count()
+    })
+    .await
+}
+
+/// Apply the athlete's answer to the switch-on prompt (Q50 = c). The JS
+/// payload is `{ answer }`: `upload` queues every earlier ride oldest first
+/// and wakes the runner; `keepLocal` queues nothing. An unknown answer word
+/// is refused non-retryably. Answers the status after.
+#[tauri::command]
+pub async fn enqueue_earlier_rides(
+    state: State<'_, AppState>,
+    answer: String,
+) -> Result<SyncStatusDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.enqueue_earlier_rides(&answer)
+    })
+    .await
+}
+
 /// Build the state the app is started with synchronously (`shell` feature
 /// tests); `main` uses [`crate::startup::Startup::open_bounded`] instead.
 pub fn state(data_dir: std::path::PathBuf) -> Result<AppState, String> {

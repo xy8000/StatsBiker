@@ -394,6 +394,45 @@ export const strings = {
         ride: { icon: "◎", label: "Ride" },
         history: { icon: "◷", label: "History" }
       }
+    },
+    // cmp / sync-state-chip — the five state words of the master (D-V4-9's
+    // destination words, capitalised on the chip; `importing` is the Uploading
+    // chip with an overridden label and is not a contract state).
+    syncStateChip: {
+      synced: "Synced",
+      queued: "Queued",
+      uploading: "Uploading",
+      conflict: "Conflict",
+      failed: "Failed"
+    },
+    // cmp / toggle-row — the master sample label (`Metadata (FTP, max HR)`);
+    // its meta and state layers ship hidden, so they carry no fallback copy.
+    toggleRow: {
+      label: "Metadata (FTP, max HR)"
+    },
+    // cmp / queue-row — the master samples: the label, the meta line and the
+    // nested chip's state word (the chip takes its label from the catalogue).
+    queueRow: {
+      label: "Metadata (FTP, max HR)",
+      meta: "FTP 285 vs 292 W · 1 field differs · open ›",
+      state: "queued"
+    },
+    // The switch of the toggle rows (non-contract, ui/src/lib/switch.ts — the
+    // DSN-07 gap `cmp / toggle` has no contract master): the accessible name
+    // sample of the 44 x 24 track.
+    switch: {
+      label: "Ride upload"
+    },
+    // <sb-question-dialog> — the one reusable question dialog (Q48 = c,
+    // Q50 = c; operator note 2026-12-22: "one component, same wording
+    // structure, the same wherever the app asks such a question"). Its
+    // samples: the question as the title, the consequence line, the
+    // affirmative answer and the other answer.
+    questionDialog: {
+      title: "Question",
+      body: "One line of consequence.",
+      confirm: "Confirm",
+      dismiss: "Cancel"
     }
   },
   screens: {
@@ -1486,12 +1525,74 @@ export const strings = {
     // The sync route (UI-36, v0.4 implementation plan order 19; the surface
     // itself lands with UI-37 … UI-41). The title is the `12 Sync` / `L10
     // Sync` header word of the 2026-12-12 extension of `dsn-07-sync.md`
-    // (`title Sync`); the placeholder carries no body copy of its own — the
-    // destination line, the `Ride upload` switch (Q49 = a), the `QUEUE`
-    // section, the credential states, the audit log, the conflict and
-    // discharge copy arrive with their cards.
+    // (`title Sync`).
     sync: {
-      title: "Sync"
+      title: "Sync",
+      // The header action: the phone shows the `⟳` glyph of the `12 Sync`
+      // action slot (the glyph is its accessible name's word, the summary's
+      // Quit pattern), the wide header the text `Sync now`. Both run
+      // `sync_now`.
+      syncNow: "Sync now",
+      syncGlyph: "⟳",
+      // The destination line (`Intervals.icu`, the state word, `synced <time>`
+      // from `lastSyncedAtEpochMs`).
+      destination: {
+        intervals: "Intervals.icu"
+      },
+      state: {
+        notConfigured: "Not configured",
+        queued: "Queued",
+        uploading: "Uploading",
+        synced: "Synced",
+        conflict: "Conflict",
+        failed: "Failed"
+      },
+      // The aggregate state line (wide header subtitle; the phone's state
+      // line): `1 conflict · 3 waiting`, or the state word when nothing waits.
+      line: {
+        separator: " · ",
+        synced: "synced",
+        conflictOne: "conflict",
+        conflictOther: "conflicts",
+        waiting: "waiting"
+      },
+      // The one switch row of this slice (Q49 = a: `Ride upload` only; the
+      // core, contract and store keep all four).
+      switch: {
+        rideUpload: "Ride upload"
+      },
+      queue: {
+        label: "Queue",
+        empty: "Nothing waiting to upload",
+        // A plan-less or free ride has no workout name (`workoutName: null`):
+        // the DSN-07 rule prints the em dash, never an invented name.
+        noWorkout: "—",
+        // The row meta: `<date> · HTTP 429 · next attempt 15:10 · 2 attempts`
+        // (the parts shown when the DTO carries them).
+        separator: " · ",
+        httpPrefix: "HTTP",
+        nextAttempt: "next attempt",
+        attemptOne: "attempt",
+        attemptOther: "attempts"
+      },
+      // The Q50 = c switch-on prompt (`Upload the N earlier rides?`), built on
+      // the one reusable question dialog (ui/src/lib/questionDialog.ts).
+      prompt: {
+        titlePrefix: "Upload the",
+        rideOne: "earlier ride",
+        rideOther: "earlier rides",
+        body: "They were finished while ride upload was off. Their original start times are kept.",
+        upload: "Upload",
+        keepLocal: "Keep local"
+      },
+      loading: {
+        title: "Loading sync status",
+        body: "Reading the destination and the queue."
+      },
+      error: {
+        title: "Could not read sync status",
+        retry: "Retry"
+      }
     }
   }
 } as const;

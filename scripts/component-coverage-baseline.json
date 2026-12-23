@@ -20,16 +20,13 @@
     "PermissionRowPhone": "contract component; UI module lands with its screen card (project-structure section 3.2)",
     "PrefRowPhone": "contract component; UI module lands with its screen card (project-structure section 3.2)",
     "PrefRowWide": "contract component; UI module lands with its screen card (project-structure section 3.2)",
-    "QueueRow": "contract component; UI module lands with its screen card (project-structure section 3.2)",
     "SessionStrip": "contract component; UI module lands with its screen card (project-structure section 3.2)",
     "Sheet": "contract component; UI module lands with its screen card (project-structure section 3.2)",
     "SheetShell": "contract component; UI module lands with its screen card (project-structure section 3.2)",
     "StatementBlock": "contract component; UI module lands with its screen card (project-structure section 3.2)",
     "StepperRow": "contract component; UI module lands with its screen card (project-structure section 3.2)",
     "StepperWide": "contract component; UI module lands with its screen card (project-structure section 3.2)",
-    "Switch": "contract component; UI module lands with its screen card (project-structure section 3.2)",
-    "SyncStateChip": "contract component; UI module lands with its screen card (project-structure section 3.2)",
-    "TabBar": "contract component; UI module lands with its screen card (project-structure section 3.2)",
-    "ToggleRow": "contract component; UI module lands with its screen card (project-structure section 3.2)"
+    "Switch": "non-contract switch control landed under ui/src/lib/switch.ts (UI-37, Q49 = a: a non-contract control, DSN-07's cmp / toggle gap); the contract Switch family's own module lands with a later screen card",
+    "TabBar": "contract component; UI module lands with its screen card (project-structure section 3.2)"
   }
 }

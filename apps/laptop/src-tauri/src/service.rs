@@ -1390,6 +1390,60 @@ impl ShellInner {
         Ok(sync_switches_from(SYNC_DESTINATION_WORD, &stored))
     }
 
+    /// `sync_earlier_count {}` (Q50 = c): how many finalised rides carry no
+    /// sync state for the destination yet — the N of UI-37's switch-on prompt
+    /// `Upload the N earlier rides?` (BE-60's `earlier_ride_count`).
+    /// Read-only: writes nothing and makes no request.
+    pub(crate) fn sync_earlier_count(&mut self) -> Result<u32, ErrorDto> {
+        let ShellInner {
+            runtime,
+            sync_store,
+            ..
+        } = self;
+        sb_app::earlier_ride_count(&runtime.log, &*sync_store).map_err(|error| to_error(&error))
+    }
+
+    /// `enqueue_earlier_rides { answer }` (Q50 = c): apply the athlete's answer
+    /// to the switch-on prompt — `upload` queues every earlier ride oldest
+    /// first (one queue row, the `queued` state row and one audit row with
+    /// actor `manual` each, BE-60's `enqueue_earlier_rides`) and wakes the
+    /// runner; `keepLocal` queues nothing. Nothing is queued while `ride
+    /// upload` is off (SYNC-16). An unknown answer word is refused
+    /// non-retryably. Answers the freshly read status.
+    pub(crate) fn enqueue_earlier_rides(
+        &mut self,
+        answer: &str,
+    ) -> Result<SyncStatusDto, ErrorDto> {
+        let parsed = match answer {
+            "upload" => sb_app::EarlierRidesAnswer::Upload,
+            "keepLocal" => sb_app::EarlierRidesAnswer::KeepLocal,
+            other => {
+                return Err(message_error(format!(
+                    "unknown earlier-rides answer: {other}"
+                )));
+            }
+        };
+        let now_ms = self.runtime.clock.epoch_millis() as i64;
+        {
+            let ShellInner {
+                runtime,
+                sync_store,
+                ..
+            } = self;
+            sb_app::enqueue_earlier_rides(
+                parsed,
+                &runtime.log,
+                &runtime.log,
+                &runtime.log,
+                &mut *sync_store,
+                now_ms,
+            )
+            .map_err(|error| to_error(&error))?;
+        }
+        self.sync_signal.wake();
+        self.sync_status()
+    }
+
     /// `set_credential { apiKey }` (BE-62, BE-61, SYNC-09, D-V4-12): save or
     /// rotate the destination's key. The key crosses as a [`Secret`] only and
     /// never reaches the store, an audit row, the answer or an error line; a
@@ -2718,6 +2772,22 @@ impl Shell {
         let kind = kind.to_owned();
         self.lane
             .call(move |inner| inner.set_sync_switch(&kind, enabled))
+    }
+
+    /// `sync_earlier_count {}` (Q50 = c): the N of UI-37's switch-on prompt
+    /// `Upload the N earlier rides?` — how many finalised rides have no sync
+    /// state for the destination yet. Read-only, no request.
+    pub fn sync_earlier_count(&self) -> Result<u32, ErrorDto> {
+        self.lane.call(|inner| inner.sync_earlier_count())
+    }
+
+    /// `enqueue_earlier_rides { answer }` (Q50 = c): apply `upload` /
+    /// `keepLocal` to the switch-on prompt, wake the runner and answer the
+    /// status after. An unknown answer word is refused non-retryably.
+    pub fn enqueue_earlier_rides(&self, answer: &str) -> Result<SyncStatusDto, ErrorDto> {
+        let answer = answer.to_owned();
+        self.lane
+            .call(move |inner| inner.enqueue_earlier_rides(&answer))
     }
 
     /// `set_credential { apiKey }` (BE-62, BE-61, SYNC-09): save or rotate

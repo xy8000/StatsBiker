@@ -269,20 +269,22 @@ test("the compact pair route shows the Add device header and back returns home (
   expect(errors).toEqual([]);
 });
 
-test("the sync route boots compact and wide inside the LaptopShell with Settings active (UI-36)", async ({
+test("the sync route boots compact and wide inside the LaptopShell with Settings active (UI-36, UI-37)", async ({
   page
 }) => {
   const errors = watchErrors(page);
 
-  // Compact: the placeholder ScreenHeaderPhone (`Sync`, back); with no origin
-  // known the back control returns home (the settings rule: back to the route
-  // it was entered from, home on a direct boot).
+  // Compact: the ScreenHeaderPhone (`Sync`, back) over the UI-37 body; with
+  // no origin known the back control returns home (the settings rule: back to
+  // the route it was entered from, home on a direct boot).
   await page.setViewportSize(PHONE);
   await page.goto("/?route=sync&fixture=default");
   const compact = page.locator("sb-screen-sync");
   await expect(compact).toBeVisible();
   await expect(compact.locator("sb-screen-header-phone h1")).toHaveText("Sync");
-  expect(await compact.locator(".sb-screen-sync__body > *").count()).toBe(0);
+  await expect(compact.locator(".sb-screen-sync__destination-name")).toHaveText("Intervals.icu");
+  await expect(compact.locator("sb-toggle-row .sb-toggle-row__label")).toHaveText("Ride upload");
+  await expect(compact.locator("sb-queue-row")).toHaveCount(1);
   await compact.locator("sb-screen-header-phone .sb-screen-header-phone__back").click();
   await expect(page.locator("sb-screen-home")).toBeVisible();
 

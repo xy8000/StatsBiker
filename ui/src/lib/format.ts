@@ -18,6 +18,19 @@ function rounded(value: number | null | undefined): number | null {
 }
 
 /**
+ * A wall-clock instant as `HH:MM` in the device's own timezone, 24-hour (the
+ * operator convention for clock times). The DTOs carry epoch milliseconds; this
+ * turns one into the sync screen's `synced 15:10` / `next attempt 15:10` text
+ * and computes nothing else (ADR-0006). A missing or non-finite instant renders
+ * the empty string, so the caller hides the phrase instead of printing a word.
+ */
+export function formatClockTime(epochMs: number | null | undefined): string {
+  if (epochMs === null || epochMs === undefined || !Number.isFinite(epochMs)) return "";
+  const date = new Date(epochMs);
+  return `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+}
+
+/**
  * Duration as `mm:ss`, or `h:mm:ss` from one hour on (plan order 03 scope:
  * "duration mm:ss / h:mm:ss"). Milliseconds are floored to whole seconds, so a
  * countdown shows the second the athlete still has; negative or non-finite

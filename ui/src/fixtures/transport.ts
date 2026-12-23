@@ -182,6 +182,11 @@ const DEFAULT_TABLE: Readonly<Record<string, unknown>> = {
   set_sync_switch: syncSwitchesFixture,
   sync_status: syncStatusFixture,
   sync_now: syncStatusFixture,
+  // Q50 = c (UI-37): the switch-on prompt's count (`0` by default — the
+  // default status already has `rideUpload` on) and the answer, which answers
+  // the static status snapshot (the harness does not advance state).
+  sync_earlier_count: 0,
+  enqueue_earlier_rides: syncStatusFixture,
   set_credential: syncStatusFixture,
   sync_audit: syncAuditFixture,
   repair_ride: syncStatusFixture,

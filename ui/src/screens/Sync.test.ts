@@ -1,8 +1,10 @@
-// <sb-screen-sync> DOM tests (UI-36, v0.4 implementation plan order 19): the
-// route placeholder renders the compact ScreenHeaderPhone (`Sync`, back) over
-// an empty body, attaches only the body in the wide composition (the
-// LaptopShell owns the header and the rail), calls no command of its own and
-// unmounts idempotently.
+// <sb-screen-sync> DOM tests (UI-37, v0.4 implementation plan order 20):
+// the L10 Sync / 12 Sync composition over the fixture and a scripted
+// transport — the destination line, the ONE `Ride upload` switch row
+// (Q49 = a), the queue rows with their chips and metas, the empty queue, the
+// Q50 = c switch-on prompt (`Upload the N earlier rides?`), `Sync now`'s
+// sync_now + sync_status re-read, the loading / error EmptyStates, the wide
+// shell header writers and the guards on late or malformed input.
 //
 // The token lint scans this file too (it sits under ui/src), so it carries no
 // colour literal and no custom-property reference.
@@ -10,47 +12,147 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { t } from "../copy/strings";
 import { createFixtureTransport } from "../fixtures/transport";
-import { setTransport, type Transport } from "../ipc";
-import { ScreenSync } from "./Sync";
+import {
+  setTransport,
+  type SyncQueueRowDto,
+  type SyncStatusDto,
+  type SyncSwitchesDto,
+  type Transport
+} from "../ipc";
+import {
+  ScreenSync,
+  SYNC_ACTIONS,
+  aggregateStateLine,
+  destinationLabel,
+  destinationSyncedText,
+  promptTitle,
+  queueRowLabel,
+  queueRowMeta,
+  rideUploadEnabled,
+  stateWordLabel
+} from "./Sync";
 import * as Sync from "./Sync";
 import type { ScreenContext } from "./screen";
 
-const flush = async (turns = 20): Promise<void> => {
+const flush = async (turns = 30): Promise<void> => {
   for (let i = 0; i < turns; i += 1) await Promise.resolve();
 };
+
+const pad2 = (value: number): string => String(value).padStart(2, "0");
+
+/** The 24-hour local clock time of an epoch, computed independently. */
+function clockOf(epochMs: number): string {
+  const date = new Date(epochMs);
+  return `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+}
 
 interface Call {
   readonly command: string;
   readonly args: Record<string, unknown> | undefined;
 }
 
+type Override = (args?: Record<string, unknown>) => unknown;
+
+interface MountOptions {
+  readonly wide?: boolean;
+  readonly overrides?: Record<string, Override>;
+}
+
 interface Mounted {
   readonly root: HTMLElement;
   readonly screen: ScreenSync;
   readonly calls: Call[];
-  readonly navigate: ReturnType<typeof vi.fn>;
+  readonly setHeader: ReturnType<typeof vi.fn>;
+  readonly setHeaderAction: ReturnType<typeof vi.fn>;
 }
 
-async function mountScreen(options: { wide?: boolean } = {}): Promise<Mounted> {
+async function mountScreen(options: MountOptions = {}): Promise<Mounted> {
   const inner = createFixtureTransport("default");
   const calls: Call[] = [];
   const transport: Transport = (command, args) => {
     calls.push({ command, args });
+    const override = options.overrides?.[command];
+    if (override !== undefined) {
+      try {
+        return Promise.resolve(override(args));
+      } catch (error: unknown) {
+        return Promise.reject(error);
+      }
+    }
     return inner(command, args);
   };
   setTransport(transport);
   const root = document.createElement("div");
   document.body.append(root);
-  const navigate = vi.fn();
+  const setHeader = vi.fn();
+  const setHeaderAction = vi.fn();
   const ctx: ScreenContext = {
     route: "sync",
-    navigate: navigate as ScreenContext["navigate"],
-    wide: options.wide === true
+    navigate: vi.fn() as ScreenContext["navigate"],
+    wide: options.wide === true,
+    ...(options.wide === true ? { setHeader, setHeaderAction } : {})
   };
   Sync.mount(root, ctx);
   await flush();
   const screen = root.querySelector("sb-screen-sync") as ScreenSync;
-  return { root, screen, calls, navigate };
+  return { root, screen, calls, setHeader, setHeaderAction };
+}
+
+async function defaultStatus(): Promise<SyncStatusDto> {
+  return (await createFixtureTransport("default")("sync_status")) as SyncStatusDto;
+}
+
+function switchesWith(rideUpload: boolean): SyncSwitchesDto {
+  return {
+    destination: "intervals",
+    switches: [
+      { kind: "metadata", enabled: false },
+      { kind: "plannedWorkouts", enabled: false },
+      { kind: "templateLibrary", enabled: false },
+      { kind: "rideUpload", enabled: rideUpload }
+    ]
+  };
+}
+
+function row(overrides: Partial<SyncQueueRowDto> = {}): SyncQueueRowDto {
+  return {
+    rideId: "ride-1",
+    startedAtEpochMs: 1797444000000,
+    workoutName: "Sweet Spot 60",
+    destination: "intervals",
+    state: "queued",
+    attempts: 1,
+    nextAttemptAtEpochMs: 1797445320000,
+    httpStatus: null,
+    errorText: null,
+    ...overrides
+  };
+}
+
+function click(element: Element | null): void {
+  if (element === null) throw new Error("click target missing");
+  element.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+}
+
+interface Deferred<T> {
+  readonly promise: Promise<T>;
+  readonly resolve: (value: T) => void;
+  readonly reject: (reason?: unknown) => void;
+}
+
+/** A promise whose resolver the test holds (the pending-read pattern). */
+function deferred<T>(): Deferred<T> {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function commandNames(calls: readonly Call[]): string[] {
+  return calls.map((call) => call.command);
 }
 
 afterEach(() => {
@@ -59,109 +161,868 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-describe("sync route placeholder (UI-36)", () => {
-  it("mounts the compact composition with the Sync header, the back control and an empty body", async () => {
+describe("sync screen helpers", () => {
+  it("labels the destination and the state words from the catalogue", () => {
+    expect(destinationLabel("intervals")).toBe("Intervals.icu");
+    expect(destinationLabel("strava")).toBe("strava");
+    expect(stateWordLabel("notConfigured")).toBe("Not configured");
+    expect(stateWordLabel("queued")).toBe("Queued");
+    expect(stateWordLabel("uploading")).toBe("Uploading");
+    expect(stateWordLabel("synced")).toBe("Synced");
+    expect(stateWordLabel("conflict")).toBe("Conflict");
+    expect(stateWordLabel("failed")).toBe("Failed");
+    expect(stateWordLabel("mystery")).toBe("mystery");
+  });
+
+  it("builds the aggregate state line from the counts or the state word", async () => {
+    const base = await defaultStatus();
+    expect(aggregateStateLine(base)).toBe("1 waiting");
+
+    expect(
+      aggregateStateLine({ ...base, state: "conflict", queuedCount: 0, conflictCount: 1 })
+    ).toBe("1 conflict");
+    expect(
+      aggregateStateLine({ ...base, state: "conflict", queuedCount: 3, conflictCount: 2 })
+    ).toBe("2 conflicts · 3 waiting");
+    expect(aggregateStateLine({ ...base, state: "synced", queuedCount: 0, conflictCount: 0 })).toBe(
+      "Synced"
+    );
+    // Malformed counts never print NaN or a negative number.
+    expect(
+      aggregateStateLine({
+        ...base,
+        state: "queued",
+        queuedCount: Number.NaN,
+        conflictCount: -2
+      })
+    ).toBe("Queued");
+  });
+
+  it("derives the synced line only when a last-sync instant exists", async () => {
+    const base = await defaultStatus();
+    expect(destinationSyncedText(base)).toBe(`synced ${clockOf(base.lastSyncedAtEpochMs as number)}`);
+    expect(destinationSyncedText({ ...base, lastSyncedAtEpochMs: null })).toBe("");
+  });
+
+  it("reads the rideUpload switch out of the four rows", async () => {
+    const base = await defaultStatus();
+    expect(rideUploadEnabled(base)).toBe(true);
+    expect(rideUploadEnabled({ ...base, switches: switchesWith(false) })).toBe(false);
+    expect(
+      rideUploadEnabled({
+        ...base,
+        switches: {
+          destination: "intervals",
+          switches: [{ kind: "metadata", enabled: true }]
+        }
+      })
+    ).toBe(false);
+    expect(
+      rideUploadEnabled({ ...base, switches: null as unknown as SyncSwitchesDto })
+    ).toBe(false);
+  });
+
+  it("builds the queue row label and meta from the DTO fields", () => {
+    expect(queueRowLabel(row({ workoutName: "Sweet Spot 60" }))).toBe("Sweet Spot 60");
+    expect(queueRowLabel(row({ workoutName: null }))).toBe("—");
+    expect(queueRowLabel(row({ workoutName: "" }))).toBe("—");
+
+    const failed = row({
+      startedAtEpochMs: 1797444000000,
+      httpStatus: 429,
+      nextAttemptAtEpochMs: 1797445320000,
+      attempts: 2
+    });
+    const meta = queueRowMeta(failed);
+    expect(meta).toContain("HTTP 429");
+    expect(meta).toContain(`next attempt ${clockOf(1797445320000)}`);
+    expect(meta).toContain("2 attempts");
+    expect(meta.indexOf("HTTP 429")).toBeLessThan(meta.indexOf("next attempt"));
+    expect(meta.indexOf("next attempt")).toBeLessThan(meta.indexOf("2 attempts"));
+
+    const single = row({
+      httpStatus: null,
+      nextAttemptAtEpochMs: 1797445320000,
+      attempts: 1
+    });
+    expect(queueRowMeta(single)).toContain(`next attempt ${clockOf(1797445320000)}`);
+    expect(queueRowMeta(single)).toContain("1 attempt");
+    expect(queueRowMeta(single)).not.toContain("HTTP");
+
+    const bare = row({ httpStatus: null, nextAttemptAtEpochMs: null, attempts: 0 });
+    expect(queueRowMeta(bare)).not.toContain("next attempt");
+    expect(queueRowMeta(bare)).not.toContain("attempt");
+    expect(queueRowMeta(bare)).not.toBe("");
+
+    // A malformed count and start print no broken part.
+    const odd = row({
+      startedAtEpochMs: Number.NaN,
+      httpStatus: null,
+      nextAttemptAtEpochMs: Number.NaN,
+      attempts: Number.NaN
+    });
+    expect(queueRowMeta(odd)).toBe("");
+  });
+
+  it("builds the singular and plural prompt titles", () => {
+    expect(promptTitle(1)).toBe("Upload the 1 earlier ride?");
+    expect(promptTitle(3)).toBe("Upload the 3 earlier rides?");
+  });
+});
+
+describe("sync screen compact composition", () => {
+  it("mounts the header, the state line, the destination line, one switch row and the queue", async () => {
     const { screen, calls } = await mountScreen();
 
-    expect(screen).not.toBeNull();
     expect(screen.classList.contains("sb-screen-sync")).toBe(true);
     expect(screen.getAttribute("data-route")).toBe("sync");
     expect(screen.getAttribute("data-layout")).toBe("compact");
-    expect(screen.wide).toBe(false);
+    expect(screen.dto?.destination).toBe("intervals");
+    expect(screen.errorMessage).toBe("");
+    expect(screen.actionError).toBeNull();
 
     const header = screen.querySelector("sb-screen-header-phone");
-    expect(header).not.toBeNull();
-    expect(header?.querySelector("h1")?.textContent).toBe(t("screens.sync.title"));
-    expect(t("screens.sync.title")).toBe("Sync");
+    expect(header?.querySelector("h1")?.textContent).toBe("Sync");
     const back = screen.querySelector<HTMLElement>(".sb-screen-header-phone__back");
-    expect(back).not.toBeNull();
     expect(back?.hidden).toBe(false);
+    const action = screen.querySelector<HTMLElement>(".sb-screen-header-phone__action");
+    expect(action?.hidden).toBe(false);
+    expect(action?.getAttribute("aria-label")).toBe("Sync now");
+    expect(action?.textContent).toBe("⟳");
 
-    const body = screen.querySelector(".sb-screen-sync__body");
-    expect(body).not.toBeNull();
-    expect(body?.childElementCount).toBe(0);
-    // The placeholder boots without a read and without a command: the shell
-    // only runs its own boot reads (capabilities / athlete settings are not
-    // called by the screen, and no sync command runs here).
-    expect(calls).toEqual([]);
+    // The aggregate state line under the header (compact only).
+    const stateLine = screen.querySelector<HTMLElement>(".sb-screen-sync__state-line");
+    expect(stateLine?.hidden).toBe(false);
+    expect(stateLine?.textContent).toBe("1 waiting");
+
+    // The destination line: Intervals.icu, the state word, `synced HH:MM`.
+    expect(screen.querySelector(".sb-screen-sync__destination-name")?.textContent).toBe(
+      "Intervals.icu"
+    );
+    const state = screen.querySelector(".sb-screen-sync__destination-state");
+    expect(state?.textContent).toBe("Queued");
+    expect(state?.getAttribute("data-state")).toBe("queued");
+    const synced = screen.querySelector<HTMLElement>(".sb-screen-sync__destination-synced");
+    expect(synced?.hidden).toBe(false);
+    expect(synced?.textContent).toBe(`synced ${clockOf(1797445260000)}`);
+
+    // Q49 = a: ONE switch row, Ride upload, on from the fixture.
+    const toggles = screen.querySelectorAll("sb-toggle-row");
+    expect(toggles).toHaveLength(1);
+    expect(screen.querySelector(".sb-toggle-row__label")?.textContent).toBe("Ride upload");
+    const control = screen.querySelector("sb-switch .sb-switch__control");
+    expect(control?.getAttribute("aria-checked")).toBe("true");
+    expect(control?.getAttribute("aria-label")).toBe("Ride upload");
+
+    // The QUEUE section: label, one row with its chip and meta.
+    expect(screen.querySelector(".sb-screen-sync__queue-label")?.textContent).toBe("Queue");
+    const rows = screen.querySelectorAll("sb-queue-row");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.getAttribute("data-ride-id")).toBe("ride-7f3a");
+    expect(rows[0]?.querySelector(".sb-queue-row__label")?.textContent).toBe("Sweet Spot 60");
+    const meta = rows[0]?.querySelector(".sb-queue-row__meta")?.textContent ?? "";
+    expect(meta).toContain("HTTP 429");
+    expect(meta).toContain(`next attempt ${clockOf(1797445320000)}`);
+    expect(meta).toContain("2 attempts");
+    expect(rows[0]?.querySelector("sb-sync-state-chip .sb-sync-state-chip__label")?.textContent).toBe(
+      "Queued"
+    );
+    expect(screen.querySelector<HTMLElement>(".sb-screen-sync__queue-empty")?.hidden).toBe(true);
+    expect(rows[0]?.hasAttribute("role")).toBe(false);
+
+    // No Disconnect control in this card's DOM (UI-41 owns it, Q42 = a).
+    expect(screen.textContent ?? "").not.toContain("Disconnect");
+    expect(screen.textContent ?? "").not.toContain("disconnect");
+
+    // One read on mount, no command before a tap.
+    expect(commandNames(calls)).toEqual(["sync_status"]);
   });
 
-  it("attaches only the body in the wide composition and switches back to compact", async () => {
-    const { screen } = await mountScreen({ wide: true });
+  it("renders a queued, a failed (429) and a conflict row with their chips and metas", async () => {
+    const base = await defaultStatus();
+    const queued = row({ rideId: "ride-q", workoutName: "Sweet Spot 60", state: "queued", attempts: 0, nextAttemptAtEpochMs: null });
+    const failed = row({
+      rideId: "ride-f",
+      workoutName: null,
+      state: "failed",
+      attempts: 4,
+      nextAttemptAtEpochMs: 1797445320000,
+      httpStatus: 429
+    });
+    const conflict = row({
+      rideId: "ride-c",
+      workoutName: "Over-Under 3 × 12",
+      state: "conflict",
+      attempts: 0,
+      nextAttemptAtEpochMs: null
+    });
+    const status: SyncStatusDto = { ...base, queue: [queued, failed, conflict], queuedCount: 3 };
+    const { screen } = await mountScreen({
+      overrides: { sync_status: () => status }
+    });
+
+    const rows = screen.querySelectorAll("sb-queue-row");
+    expect(rows).toHaveLength(3);
+    expect(
+      [...screen.querySelectorAll("sb-sync-state-chip .sb-sync-state-chip__label")].map(
+        (node) => node.textContent
+      )
+    ).toEqual(["Queued", "Failed", "Conflict"]);
+    expect(rows[0]?.querySelector(".sb-queue-row__label")?.textContent).toBe("Sweet Spot 60");
+    expect(rows[1]?.querySelector(".sb-queue-row__label")?.textContent).toBe("—");
+    const failedMeta = rows[1]?.querySelector(".sb-queue-row__meta")?.textContent ?? "";
+    expect(failedMeta).toContain("HTTP 429");
+    expect(failedMeta).toContain(`next attempt ${clockOf(1797445320000)}`);
+    expect(failedMeta).toContain("4 attempts");
+    const conflictMeta = rows[2]?.querySelector(".sb-queue-row__meta")?.textContent ?? "";
+    expect(conflictMeta).not.toContain("next attempt");
+    expect(conflictMeta).not.toContain("HTTP");
+    expect(conflictMeta).not.toContain("attempt");
+    expect(conflictMeta).not.toBe("");
+    expect(screen.querySelector(".sb-screen-sync__state-line")?.textContent).toBe("3 waiting");
+  });
+
+  it("shows the empty queue line and drops the synced phrase without a last sync", async () => {
+    const base = await defaultStatus();
+    const status: SyncStatusDto = {
+      ...base,
+      state: "synced",
+      lastSyncedAtEpochMs: null,
+      queuedCount: 0,
+      conflictCount: 0,
+      queue: []
+    };
+    const { screen } = await mountScreen({ overrides: { sync_status: () => status } });
+
+    const empty = screen.querySelector<HTMLElement>(".sb-screen-sync__queue-empty");
+    expect(empty?.hidden).toBe(false);
+    expect(empty?.textContent).toBe(t("screens.sync.queue.empty"));
+    expect(screen.querySelectorAll("sb-queue-row").length).toBe(0);
+    expect(screen.querySelector(".sb-screen-sync__destination-state")?.textContent).toBe("Synced");
+    const synced = screen.querySelector<HTMLElement>(".sb-screen-sync__destination-synced");
+    expect(synced?.hidden).toBe(true);
+    expect(synced?.textContent).toBe("");
+    expect(screen.querySelector(".sb-screen-sync__state-line")?.textContent).toBe("Synced");
+  });
+
+  it("keeps the empty line when a malformed DTO carries no queue array", async () => {
+    const base = await defaultStatus();
+    const status = { ...base, queue: null as unknown as SyncQueueRowDto[] };
+    const { screen } = await mountScreen({ overrides: { sync_status: () => status } });
+
+    expect(screen.querySelectorAll("sb-queue-row").length).toBe(0);
+    expect(screen.querySelector<HTMLElement>(".sb-screen-sync__queue-empty")?.hidden).toBe(false);
+  });
+
+  it("calls sync_now and re-reads sync_status on Sync now", async () => {
+    const { screen, calls } = await mountScreen();
+
+    click(screen.querySelector(".sb-screen-header-phone__action"));
+    await flush();
+
+    expect(commandNames(calls)).toEqual(["sync_status", "sync_now", "sync_status"]);
+  });
+
+  it("shows the action error line when sync_now fails and keeps the screen", async () => {
+    const { screen, calls } = await mountScreen({
+      overrides: {
+        sync_now: () => {
+          throw { message: "sync_now failed", retryable: true };
+        }
+      }
+    });
+
+    click(screen.querySelector(".sb-screen-header-phone__action"));
+    await flush();
+
+    const error = screen.querySelector<HTMLElement>(".sb-screen-sync__action-error");
+    expect(error?.hidden).toBe(false);
+    expect(error?.textContent).toBe("sync_now failed");
+    expect(screen.querySelector<HTMLElement>(".sb-screen-sync__content")?.hidden).toBe(false);
+    expect(commandNames(calls)).toEqual(["sync_status", "sync_now"]);
+  });
+
+  it("runs one sync_now at a time", async () => {
+    const pending = deferred<SyncStatusDto>();
+    const status = await defaultStatus();
+    const { screen, calls } = await mountScreen({
+      overrides: {
+        sync_now: () => pending.promise
+      }
+    });
+
+    click(screen.querySelector(".sb-screen-header-phone__action"));
+    click(screen.querySelector(".sb-screen-header-phone__action"));
+    await flush();
+    expect(calls.filter((call) => call.command === "sync_now")).toHaveLength(1);
+
+    pending.resolve(status);
+    await flush();
+    expect(commandNames(calls)).toEqual(["sync_status", "sync_now", "sync_status"]);
+  });
+});
+
+describe("sync screen switch and the Q50 prompt", () => {
+  it("switching off calls set_sync_switch with false, keeps the queue and re-reads", async () => {
+    const base = await defaultStatus();
+    let rideUpload = true;
+    const status = (): SyncStatusDto => ({ ...base, switches: switchesWith(rideUpload) });
+    const { screen, calls } = await mountScreen({
+      overrides: {
+        sync_status: () => status(),
+        set_sync_switch: (args) => {
+          rideUpload = args?.enabled === true;
+          return switchesWith(rideUpload);
+        }
+      }
+    });
+    expect(
+      screen.querySelector("sb-switch .sb-switch__control")?.getAttribute("aria-checked")
+    ).toBe("true");
+
+    click(screen.querySelector("sb-switch .sb-switch__control"));
+    await flush();
+
+    expect(commandNames(calls)).toEqual(["sync_status", "set_sync_switch", "sync_status"]);
+    expect(calls[1]?.args).toEqual({ kind: "rideUpload", enabled: false });
+    expect(
+      screen.querySelector("sb-switch .sb-switch__control")?.getAttribute("aria-checked")
+    ).toBe("false");
+    // Q51 = a: the queued row is still there after switching off.
+    expect(screen.querySelectorAll("sb-queue-row")).toHaveLength(1);
+  });
+
+  it("switching on with no earlier rides writes the switch without asking", async () => {
+    const base = await defaultStatus();
+    let rideUpload = false;
+    const { screen, calls } = await mountScreen({
+      overrides: {
+        sync_status: () => ({ ...base, switches: switchesWith(rideUpload) }),
+        set_sync_switch: (args) => {
+          rideUpload = args?.enabled === true;
+          return switchesWith(rideUpload);
+        },
+        sync_earlier_count: () => 0
+      }
+    });
+
+    click(screen.querySelector("sb-switch .sb-switch__control"));
+    await flush();
+
+    expect(commandNames(calls)).toEqual([
+      "sync_status",
+      "sync_earlier_count",
+      "set_sync_switch",
+      "sync_status"
+    ]);
+    expect(calls[2]?.args).toEqual({ kind: "rideUpload", enabled: true });
+    expect(screen.querySelector("sb-question-dialog")).toBeNull();
+    expect(screen.promptEarlierCount).toBeNull();
+    expect(
+      screen.querySelector("sb-switch .sb-switch__control")?.getAttribute("aria-checked")
+    ).toBe("true");
+  });
+
+  it("asks Upload the N earlier rides? once and writes nothing until Upload is answered", async () => {
+    const base = await defaultStatus();
+    let rideUpload = false;
+    const enqueued: SyncStatusDto = {
+      ...base,
+      queuedCount: 4,
+      switches: switchesWith(true),
+      queue: [
+        row({ rideId: "ride-old-1" }),
+        row({ rideId: "ride-old-2" }),
+        row({ rideId: "ride-old-3" }),
+        row({ rideId: "ride-7f3a" })
+      ]
+    };
+    const { screen, calls } = await mountScreen({
+      overrides: {
+        sync_status: () => ({ ...base, switches: switchesWith(rideUpload) }),
+        set_sync_switch: (args) => {
+          rideUpload = args?.enabled === true;
+          return switchesWith(rideUpload);
+        },
+        sync_earlier_count: () => 3,
+        enqueue_earlier_rides: () => enqueued
+      }
+    });
+
+    click(screen.querySelector("sb-switch .sb-switch__control"));
+    await flush();
+
+    // The question is in the DOM, the switch is not written yet.
+    const dialog = screen.querySelector("sb-question-dialog");
+    expect(dialog).not.toBeNull();
+    expect(screen.promptEarlierCount).toBe(3);
+    expect(dialog?.querySelector(".sb-dialog-form__title")?.textContent).toBe(
+      "Upload the 3 earlier rides?"
+    );
+    expect(dialog?.querySelector(".sb-dialog-form__body")?.textContent).toBe(
+      t("screens.sync.prompt.body")
+    );
+    const buttons = [...(dialog?.querySelector(".sb-dialog-form__actions")?.children ?? [])];
+    expect(buttons.map((button) => button.textContent)).toEqual(["Keep local", "Upload"]);
+    expect(dialog?.querySelector<HTMLElement>(".sb-dialog-form__close")?.hidden).toBe(true);
+    expect(commandNames(calls)).toEqual(["sync_status", "sync_earlier_count"]);
+    expect(
+      screen.querySelector("sb-switch .sb-switch__control")?.getAttribute("aria-checked")
+    ).toBe("false");
+
+    // Upload: the switch is written, then the earlier rides are queued.
+    click(dialog?.querySelector("sb-button-primary") ?? null);
+    await flush();
+
+    expect(commandNames(calls)).toEqual([
+      "sync_status",
+      "sync_earlier_count",
+      "set_sync_switch",
+      "enqueue_earlier_rides"
+    ]);
+    expect(calls[2]?.args).toEqual({ kind: "rideUpload", enabled: true });
+    expect(calls[3]?.args).toEqual({ answer: "upload" });
+    expect(screen.querySelector("sb-question-dialog")).toBeNull();
+    expect(screen.promptEarlierCount).toBeNull();
+    expect(screen.querySelectorAll("sb-queue-row")).toHaveLength(4);
+    expect(screen.querySelector(".sb-screen-sync__state-line")?.textContent).toBe("4 waiting");
+  });
+
+  it("Keep local writes the switch on, queues nothing and keeps the rides local", async () => {
+    const base = await defaultStatus();
+    let rideUpload = false;
+    const { screen, calls } = await mountScreen({
+      overrides: {
+        sync_status: () => ({ ...base, switches: switchesWith(rideUpload) }),
+        set_sync_switch: (args) => {
+          rideUpload = args?.enabled === true;
+          return switchesWith(rideUpload);
+        },
+        sync_earlier_count: () => 1,
+        enqueue_earlier_rides: () => {
+          throw { message: "must not be called", retryable: false };
+        }
+      }
+    });
+
+    click(screen.querySelector("sb-switch .sb-switch__control"));
+    await flush();
+    const dialog = screen.querySelector("sb-question-dialog");
+    expect(dialog?.querySelector(".sb-dialog-form__title")?.textContent).toBe(
+      "Upload the 1 earlier ride?"
+    );
+
+    click(dialog?.querySelector("sb-button-secondary") ?? null);
+    await flush();
+
+    expect(commandNames(calls)).toEqual([
+      "sync_status",
+      "sync_earlier_count",
+      "set_sync_switch",
+      "sync_status"
+    ]);
+    expect(calls[2]?.args).toEqual({ kind: "rideUpload", enabled: true });
+    expect(screen.querySelector("sb-question-dialog")).toBeNull();
+    expect(
+      screen.querySelector("sb-switch .sb-switch__control")?.getAttribute("aria-checked")
+    ).toBe("true");
+  });
+
+  it("dismissing the prompt by Escape or the scrim writes nothing and leaves the switch off", async () => {
+    const base = await defaultStatus();
+    const { screen, calls } = await mountScreen({
+      overrides: {
+        sync_status: () => ({ ...base, switches: switchesWith(false) }),
+        sync_earlier_count: () => 2
+      }
+    });
+
+    click(screen.querySelector("sb-switch .sb-switch__control"));
+    await flush();
+    expect(screen.querySelector("sb-question-dialog")).not.toBeNull();
+
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+    await flush();
+    expect(screen.querySelector("sb-question-dialog")).toBeNull();
+    expect(screen.promptEarlierCount).toBeNull();
+    expect(commandNames(calls)).toEqual(["sync_status", "sync_earlier_count"]);
+    expect(
+      screen.querySelector("sb-switch .sb-switch__control")?.getAttribute("aria-checked")
+    ).toBe("false");
+
+    // A second prompt dismissed by a scrim tap: same outcome.
+    click(screen.querySelector("sb-switch .sb-switch__control"));
+    await flush();
+    const shell = screen.querySelector("sb-question-dialog sb-dialog-shell");
+    if (shell === null) throw new Error("question dialog shell missing");
+    shell.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    await flush();
+    expect(screen.querySelector("sb-question-dialog")).toBeNull();
+    expect(commandNames(calls)).toEqual([
+      "sync_status",
+      "sync_earlier_count",
+      "sync_earlier_count"
+    ]);
+  });
+
+  it("ignores a second switch press while the count is in flight or the prompt is open", async () => {
+    const base = await defaultStatus();
+    const pending = deferred<number>();
+    const { screen, calls } = await mountScreen({
+      overrides: {
+        sync_status: () => ({ ...base, switches: switchesWith(false) }),
+        sync_earlier_count: () => pending.promise
+      }
+    });
+
+    click(screen.querySelector("sb-switch .sb-switch__control"));
+    click(screen.querySelector("sb-switch .sb-switch__control"));
+    await flush();
+    expect(calls.filter((call) => call.command === "sync_earlier_count")).toHaveLength(1);
+
+    pending.resolve(2);
+    await flush();
+    expect(screen.promptEarlierCount).toBe(2);
+
+    // The prompt is open: another press is ignored too.
+    click(screen.querySelector("sb-switch .sb-switch__control"));
+    await flush();
+    expect(calls.filter((call) => call.command === "sync_earlier_count")).toHaveLength(1);
+    expect(calls.filter((call) => call.command === "set_sync_switch")).toHaveLength(0);
+    expect(screen.promptEarlierCount).toBe(2);
+  });
+
+  it("shows the action error when the earlier-ride count fails", async () => {
+    const base = await defaultStatus();
+    const { screen, calls } = await mountScreen({
+      overrides: {
+        sync_status: () => ({ ...base, switches: switchesWith(false) }),
+        sync_earlier_count: () => {
+          throw { message: "count failed", retryable: true };
+        }
+      }
+    });
+
+    click(screen.querySelector("sb-switch .sb-switch__control"));
+    await flush();
+
+    expect(screen.querySelector<HTMLElement>(".sb-screen-sync__action-error")?.textContent).toBe(
+      "count failed"
+    );
+    expect(screen.actionError).toBe("count failed");
+    expect(screen.querySelector("sb-question-dialog")).toBeNull();
+    expect(commandNames(calls)).toEqual(["sync_status", "sync_earlier_count"]);
+  });
+
+  it("shows the action error when set_sync_switch fails", async () => {
+    const base = await defaultStatus();
+    const { screen } = await mountScreen({
+      overrides: {
+        sync_status: () => ({ ...base, switches: switchesWith(true) }),
+        set_sync_switch: () => {
+          throw { message: "switch failed", retryable: false };
+        }
+      }
+    });
+
+    click(screen.querySelector("sb-switch .sb-switch__control"));
+    await flush();
+
+    expect(screen.querySelector<HTMLElement>(".sb-screen-sync__action-error")?.textContent).toBe(
+      "switch failed"
+    );
+    expect(
+      screen.querySelector("sb-switch .sb-switch__control")?.getAttribute("aria-checked")
+    ).toBe("true");
+  });
+
+  it("shows the action error when enqueue_earlier_rides fails", async () => {
+    const base = await defaultStatus();
+    const { screen } = await mountScreen({
+      overrides: {
+        sync_status: () => ({ ...base, switches: switchesWith(false) }),
+        set_sync_switch: () => switchesWith(true),
+        sync_earlier_count: () => 2,
+        enqueue_earlier_rides: () => {
+          throw { message: "queue failed", retryable: false };
+        }
+      }
+    });
+
+    click(screen.querySelector("sb-switch .sb-switch__control"));
+    await flush();
+    click(screen.querySelector("sb-question-dialog sb-button-primary"));
+    await flush();
+
+    expect(screen.querySelector<HTMLElement>(".sb-screen-sync__action-error")?.textContent).toBe(
+      "queue failed"
+    );
+    expect(screen.querySelector("sb-question-dialog")).toBeNull();
+  });
+});
+
+describe("sync screen loading and error states", () => {
+  it("shows the loading EmptyState until sync_status answers", async () => {
+    const pending = deferred<SyncStatusDto>();
+    const status = await defaultStatus();
+    const { screen } = await mountScreen({
+      overrides: {
+        sync_status: () => pending.promise
+      }
+    });
+
+    const loading = screen.querySelector<HTMLElement>("sb-empty-state.sb-screen-sync__loading");
+    expect(loading?.hidden).toBe(false);
+    expect(loading?.querySelector(".sb-empty-state__title")?.textContent).toBe(
+      t("screens.sync.loading.title")
+    );
+    expect(screen.querySelector<HTMLElement>(".sb-screen-sync__content")?.hidden).toBe(true);
+
+    pending.resolve(status);
+    await flush();
+    expect(loading?.hidden).toBe(true);
+    expect(screen.querySelector<HTMLElement>(".sb-screen-sync__content")?.hidden).toBe(false);
+  });
+
+  it("shows the error EmptyState with Retry and re-reads on Retry", async () => {
+    let fail = true;
+    const { screen, calls } = await mountScreen({
+      overrides: {
+        sync_status: () => {
+          if (fail) throw { message: "sync_status failed", retryable: true };
+          return createFixtureTransport("default")("sync_status");
+        }
+      }
+    });
+
+    const errorView = screen.querySelector<HTMLElement>("sb-empty-state.sb-screen-sync__error");
+    expect(errorView?.hidden).toBe(false);
+    expect(screen.errorMessage).toBe("sync_status failed");
+    expect(screen.dto).toBeNull();
+    expect(errorView?.querySelector(".sb-empty-state__title")?.textContent).toBe(
+      t("screens.sync.error.title")
+    );
+    expect(errorView?.querySelector(".sb-empty-state__body")?.textContent).toBe(
+      "sync_status failed"
+    );
+    const retry = errorView?.querySelector<HTMLElement>(".sb-empty-state__action");
+    expect(retry?.hidden).toBe(false);
+    expect(retry?.textContent).toBe(t("screens.sync.error.retry"));
+    expect(screen.querySelector<HTMLElement>(".sb-screen-sync__loading")?.hidden).toBe(true);
+
+    fail = false;
+    click(retry ?? null);
+    await flush();
+
+    expect(errorView?.hidden).toBe(true);
+    expect(screen.querySelector<HTMLElement>(".sb-screen-sync__content")?.hidden).toBe(false);
+    expect(commandNames(calls)).toEqual(["sync_status", "sync_status"]);
+  });
+
+  it("ignores an answer that lands after the screen unmounted", async () => {
+    const pending = deferred<SyncStatusDto>();
+    const status = await defaultStatus();
+    const { root } = await mountScreen({
+      overrides: {
+        sync_status: () => pending.promise
+      }
+    });
+
+    Sync.unmount();
+    expect(root.querySelector("sb-screen-sync")).toBeNull();
+    pending.resolve(status);
+    await flush();
+    expect(root.querySelector("sb-screen-sync")).toBeNull();
+    expect(() => Sync.unmount()).not.toThrow();
+  });
+
+  it("accepts update() without a DTO", async () => {
+    const { screen } = await mountScreen();
+    expect(() => Sync.update({ state: "queued" })).not.toThrow();
+    expect(screen.isConnected).toBe(true);
+  });
+});
+
+describe("sync screen wide composition", () => {
+  it("attaches only the body and writes the shell header, subtitle and Sync now action", async () => {
+    const { screen, setHeader, setHeaderAction } = await mountScreen({ wide: true });
 
     expect(screen.getAttribute("data-layout")).toBe("wide");
-    expect(screen.wide).toBe(true);
-    expect(screen.firstElementChild).toBe(screen.querySelector(".sb-screen-sync__body"));
     expect(screen.querySelector("sb-screen-header-phone")).toBeNull();
+    expect(screen.firstElementChild).toBe(screen.querySelector(".sb-screen-sync__body"));
+    expect(setHeader).toHaveBeenLastCalledWith("Sync", "1 waiting");
+    expect(setHeaderAction).toHaveBeenLastCalledWith("Sync now", SYNC_ACTIONS.syncNow);
+    // The subtitle carries the aggregate line, so the phone body line is hidden.
+    expect(screen.querySelector<HTMLElement>(".sb-screen-sync__state-line")?.hidden).toBe(true);
+  });
+
+  it("answers the shell-forwarded Sync now action dispatched on the screen", async () => {
+    const { screen, calls } = await mountScreen({ wide: true });
+
+    screen.dispatchEvent(new CustomEvent("sb-action", { detail: { name: SYNC_ACTIONS.syncNow } }));
+    await flush();
+
+    expect(commandNames(calls)).toEqual(["sync_status", "sync_now", "sync_status"]);
+  });
+
+  it("switches back to compact on the wide prop change and keeps the skeleton", async () => {
+    const { screen } = await mountScreen({ wide: true });
+    const body = screen.querySelector(".sb-screen-sync__body");
 
     screen.wide = false;
     await flush();
     expect(screen.getAttribute("data-layout")).toBe("compact");
-    expect(screen.querySelector("sb-screen-header-phone")).not.toBeNull();
+    expect(screen.hasAttribute("wide")).toBe(false);
     expect(screen.firstElementChild).toBe(screen.querySelector("sb-screen-header-phone"));
+    expect(screen.querySelector(".sb-screen-sync__body")).toBe(body);
+    expect(screen.querySelector<HTMLElement>(".sb-screen-sync__state-line")?.hidden).toBe(false);
 
     // Setting the same value again is a no-op (no second render).
     const header = screen.querySelector("sb-screen-header-phone");
     screen.wide = false;
     await flush();
     expect(screen.querySelector("sb-screen-header-phone")).toBe(header);
-  });
 
-  it("re-renders on the wide prop change, reflects the attribute and keeps the skeleton", async () => {
-    const { screen } = await mountScreen();
-    const header = screen.querySelector("sb-screen-header-phone");
-
-    screen.wide = true;
+    // A second render in the same layout keeps the attached children.
+    screen.requestRender();
     await flush();
-    expect(screen.querySelector("sb-screen-header-phone")).toBeNull();
-    expect(screen.getAttribute("data-layout")).toBe("wide");
-    expect(screen.hasAttribute("wide")).toBe(true);
+    expect(screen.firstElementChild).toBe(header);
 
-    screen.wide = false;
-    await flush();
-    // The skeleton persists: the same phone header node comes back.
-    expect(screen.querySelector("sb-screen-header-phone")).toBe(header);
-    expect(screen.getAttribute("data-layout")).toBe("compact");
-    expect(screen.hasAttribute("wide")).toBe(false);
-
-    // A non-boolean value reads as false (the prop compares against `true`),
-    // so assigning one leaves the compact composition untouched.
+    // A non-boolean value reads as false.
     screen.wide = "yes" as unknown as boolean;
     await flush();
     expect(screen.wide).toBe(false);
     expect(screen.getAttribute("data-layout")).toBe("compact");
   });
 
-  it("keeps the attached children when render runs again in the same layout", async () => {
-    const { screen } = await mountScreen();
-    const header = screen.querySelector("sb-screen-header-phone");
-    const body = screen.querySelector(".sb-screen-sync__body");
+  it("keeps a wide header subtitle empty before the first answer", async () => {
+    const pending = deferred<SyncStatusDto>();
+    const { setHeader } = await mountScreen({
+      wide: true,
+      overrides: {
+        sync_status: () => pending.promise
+      }
+    });
 
-    // A second render pass in the compact layout finds the phone header in
-    // place and replaces nothing.
-    screen.requestRender();
+    expect(setHeader).toHaveBeenLastCalledWith("Sync", "");
+    pending.resolve(await defaultStatus());
     await flush();
-    expect(screen.firstElementChild).toBe(header);
-    expect(screen.querySelector(".sb-screen-sync__body")).toBe(body);
+    expect(setHeader).toHaveBeenLastCalledWith("Sync", "1 waiting");
+  });
+});
+
+describe("sync screen input guards", () => {
+  it("ignores malformed and unknown sb-action events", async () => {
+    const { screen, calls } = await mountScreen();
+
+    screen.dispatchEvent(new CustomEvent("sb-action", { detail: null }));
+    screen.dispatchEvent(new CustomEvent("sb-action", { detail: 5 }));
+    screen.dispatchEvent(new CustomEvent("sb-action", { detail: { name: "back" } }));
+    screen.dispatchEvent(new CustomEvent("sb-action", { detail: {} }));
+    // Prompt answers without an open prompt are ignored.
+    screen.dispatchEvent(new CustomEvent("sb-action", { detail: { name: SYNC_ACTIONS.promptUpload } }));
+    screen.dispatchEvent(
+      new CustomEvent("sb-action", { detail: { name: SYNC_ACTIONS.promptKeepLocal } })
+    );
+    screen.dispatchEvent(new CustomEvent("sb-action", { detail: { name: SYNC_ACTIONS.promptDismiss } }));
+    await flush();
+
+    expect(commandNames(calls)).toEqual(["sync_status"]);
+  });
+
+  it("ignores a toggle before the first answer and a toggle without a checked value asks for off", async () => {
+    const pending = deferred<SyncStatusDto>();
+    const status = await defaultStatus();
+    let firstAnswer = true;
+    const { screen, calls } = await mountScreen({
+      overrides: {
+        sync_status: () => {
+          if (firstAnswer) {
+            firstAnswer = false;
+            return pending.promise;
+          }
+          return status;
+        },
+        set_sync_switch: () => switchesWith(false)
+      }
+    });
+
+    // No DTO yet: the toggle is ignored.
+    screen.dispatchEvent(new CustomEvent("sb-action", { detail: { name: SYNC_ACTIONS.toggle, checked: true } }));
+    await flush();
+    expect(calls.filter((call) => call.command === "set_sync_switch")).toHaveLength(0);
+
+    pending.resolve(status);
+    await flush();
+
+    // A toggle action without `checked` asks for off (the safe direction).
+    screen.dispatchEvent(new CustomEvent("sb-action", { detail: { name: SYNC_ACTIONS.toggle } }));
+    await flush();
+    expect(calls.find((call) => call.command === "set_sync_switch")?.args).toEqual({
+      kind: "rideUpload",
+      enabled: false
+    });
+  });
+
+  it("keeps the question dialog attached across a wide/compact change while open", async () => {
+    const base = await defaultStatus();
+    const { screen } = await mountScreen({
+      wide: true,
+      overrides: {
+        sync_status: () => ({ ...base, switches: switchesWith(false) }),
+        sync_earlier_count: () => 2
+      }
+    });
+
+    click(screen.querySelector("sb-switch .sb-switch__control"));
+    await flush();
+    expect(screen.querySelector("sb-question-dialog")).not.toBeNull();
+
+    screen.wide = false;
+    await flush();
+    expect(screen.lastElementChild?.tagName.toLowerCase()).toBe("sb-question-dialog");
+    expect(screen.firstElementChild?.tagName.toLowerCase()).toBe("sb-screen-header-phone");
 
     screen.wide = true;
     await flush();
-    expect(screen.firstElementChild).toBe(body);
-    // A second render pass in the wide layout finds the body in place.
-    screen.requestRender();
-    await flush();
-    expect(screen.firstElementChild).toBe(body);
-    expect(screen.querySelector("sb-screen-header-phone")).toBeNull();
+    expect(screen.lastElementChild?.tagName.toLowerCase()).toBe("sb-question-dialog");
+    expect(screen.children).toHaveLength(2);
   });
 
-  it("mounts, accepts update() and unmounts idempotently", async () => {
-    const { root, screen, calls } = await mountScreen();
-    expect(() => Sync.update({ state: "queued" })).not.toThrow();
-    expect(screen.getAttribute("data-layout")).toBe("compact");
+  it("drops a late toggle answer after unmount without throwing", async () => {
+    const base = await defaultStatus();
+    const pending = deferred<number>();
+    const { screen } = await mountScreen({
+      overrides: {
+        sync_status: () => ({ ...base, switches: switchesWith(false) }),
+        sync_earlier_count: () => pending.promise
+      }
+    });
 
+    click(screen.querySelector("sb-switch .sb-switch__control"));
+    await flush();
     Sync.unmount();
-    expect(root.querySelector("sb-screen-sync")).toBeNull();
-    expect(() => Sync.unmount()).not.toThrow();
-    expect(calls).toEqual([]);
+    pending.resolve(1);
+    await flush();
+    expect(screen.isConnected).toBe(false);
+  });
+
+  it("drops a late failed toggle answer after unmount without throwing", async () => {
+    const base = await defaultStatus();
+    const pending = deferred<number>();
+    const { screen } = await mountScreen({
+      overrides: {
+        sync_status: () => ({ ...base, switches: switchesWith(false) }),
+        sync_earlier_count: () => pending.promise
+      }
+    });
+
+    click(screen.querySelector("sb-switch .sb-switch__control"));
+    await flush();
+    Sync.unmount();
+    pending.reject({ message: "late failure", retryable: true });
+    await flush();
+    expect(screen.isConnected).toBe(false);
+    expect(screen.actionError).toBeNull();
   });
 });
