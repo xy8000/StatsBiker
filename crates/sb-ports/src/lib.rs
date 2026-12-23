@@ -58,14 +58,19 @@ pub use ride_log::{
     RideDevice, RideGap, RideHeader, RideIntervention, RideLogPort, RideRecord, StartModeSource,
 };
 pub use sb_domain::Plan;
-pub use secret::{REDACTED, Secret};
+pub use sb_domain::SyncCredentialState;
+pub use sb_domain::UploadOutcome;
+pub use sb_domain::{ConflictResolution, RemoteActivity, SyncConflictField};
+pub use secret::{KeystoreAvailability, REDACTED, Secret, SecretPort};
 pub use settings::{
     AthleteSettings, AudioCategories, ControlMode, RetentionPolicy, SettingsPatch, SettingsPort,
 };
 pub use store_export::{FULL_STORE_FORMAT_VERSION, StoreExportPort};
 pub use sync::{
-    RideFilePort, SyncDestination, SyncSwitchKind, SyncSwitches, SyncSwitchesPort, UploadOutcome,
-    UploadPort, UploadReport, UploadRequest,
+    ActivityRequest, RemoteActivityPort, RideFilePort, RideSyncRecord, SyncActor, SyncAuditEntry,
+    SyncAuditLog, SyncConflictRecord, SyncCredentialRecord, SyncCredentialsPort, SyncDestination,
+    SyncFailure, SyncJob, SyncQueuePort, SyncRemoteCheckPort, SyncSwitchKind, SyncSwitches,
+    SyncSwitchesPort, UploadPort, UploadReport, UploadRequest, redact_credentials,
 };
 pub use trainer::{
     Ack, BodyLocation, Capabilities, DeviceKind, DiscoveredTrainer, MissingCharacteristic,

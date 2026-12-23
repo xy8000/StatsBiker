@@ -65,7 +65,7 @@ afterEach(() => {
 });
 
 describe("wide shell composition (UI-18)", () => {
-  it("declares the eleven routes as the wide routes at the 1200 px query", () => {
+  it("declares the twelve routes as the wide routes at the 1200 px query", () => {
     expect(WIDE_MEDIA_QUERY).toBe("(min-width: 1200px)");
     expect([...WIDE_ROUTES]).toEqual([
       "home",
@@ -78,7 +78,9 @@ describe("wide shell composition (UI-18)", () => {
       "rideStart",
       "freeRideStart",
       "pair",
-      "devices"
+      "devices",
+      "sync",
+      "audit"
     ]);
     // L03 Ride is full bleed: no nav rail, no ScreenHeader (UI-20).
     expect([...WIDE_FULL_BLEED_ROUTES]).toEqual(["workout"]);
@@ -684,6 +686,84 @@ describe("wide shell composition (UI-18)", () => {
     expect(settingsShell.querySelector<HTMLButtonElement>(".sb-screen-header__back")?.hidden).toBe(
       true
     );
+  });
+
+  it("renders the sync route wide inside the LaptopShell with Settings active and a back chevron (UI-36)", async () => {
+    setViewportWidth(1440);
+    const shell = createShell({ fixture: "default", route: "sync" });
+    await flush();
+    expect(shell.getAttribute("data-layout")).toBe("wide");
+    expect(shell.querySelector("sb-laptop-shell sb-screen-sync")).not.toBeNull();
+    const laptop = shell.querySelector("sb-laptop-shell");
+    expect(laptop?.querySelector("sb-screen-header h1")?.textContent).toBe("Sync");
+    // The rail keeps the Settings item lit while the sync surface is open.
+    expect(
+      laptop?.querySelector(".sb-nav-rail__button[data-item='settings']")?.getAttribute("aria-current")
+    ).toBe("page");
+    // The wide header carries the back chevron (a flow step, WIDE_BACK_ROUTES).
+    const back = laptop?.querySelector<HTMLButtonElement>(".sb-screen-header__back");
+    expect(back).not.toBeNull();
+    expect(back?.hidden).toBe(false);
+    // The phone header is not attached in the wide composition.
+    expect(shell.querySelector("sb-screen-sync sb-screen-header-phone")).toBeNull();
+
+    // A direct wide boot has no origin: the back chevron falls back to home —
+    // the laptop's home is L01 Workouts (SCREENS.choose in the LaptopShell).
+    click(back ?? null);
+    await flush();
+    expect(shell.route).toBe("home");
+    expect(shell.querySelector("sb-laptop-shell sb-screen-choose-workout")).not.toBeNull();
+
+    // Below 1200 px the route returns to the compact composition.
+    setViewportWidth(1024);
+    const compact = createShell({ fixture: "default", route: "sync" });
+    await flush();
+    expect(compact.querySelector("sb-laptop-shell")).toBeNull();
+    const screen = compact.querySelector("sb-screen-sync");
+    expect(screen?.getAttribute("data-layout")).toBe("compact");
+    expect(screen?.querySelector("sb-screen-header-phone h1")?.textContent).toBe("Sync");
+  });
+
+  it("renders the audit log wide inside the LaptopShell from the Sync link and returns on back (UI-39)", async () => {
+    setViewportWidth(1440);
+    const shell = createShell({ fixture: "default", route: "sync" });
+    await flush();
+    await flush();
+    const link = shell.querySelector<HTMLButtonElement>("sb-screen-sync .sb-screen-sync__audit-link");
+    expect(link).not.toBeNull();
+    expect(link?.hidden).toBe(false);
+    click(link ?? null);
+    await flush();
+    await flush();
+    await flush();
+    expect(shell.route).toBe("audit");
+    expect(shell.getAttribute("data-layout")).toBe("wide");
+    const screen = shell.querySelector("sb-laptop-shell sb-screen-audit-log");
+    expect(screen).not.toBeNull();
+    expect(screen?.getAttribute("data-layout")).toBe("wide");
+    expect(shell.querySelector("sb-laptop-shell sb-screen-header h1")?.textContent).toBe("Sync");
+    expect(
+      shell
+        .querySelector("sb-laptop-shell .sb-nav-rail__button[data-item='settings']")
+        ?.getAttribute("aria-current")
+    ).toBe("page");
+    // The wide table renders the default fixture's two audit rows.
+    expect(shell.querySelectorAll("sb-screen-audit-log tbody tr")).toHaveLength(2);
+    // The back chevron returns to the Sync surface it was entered from.
+    click(shell.querySelector<HTMLButtonElement>("sb-laptop-shell .sb-screen-header__back") ?? null);
+    await flush();
+    await flush();
+    expect(shell.route).toBe("sync");
+    // A direct wide boot of `audit` has no origin: back falls back to home —
+    // the laptop's home is L01 Workouts (SCREENS.choose in the LaptopShell).
+    const direct = createShell({ fixture: "default", route: "audit" });
+    await flush();
+    await flush();
+    expect(direct.querySelector("sb-laptop-shell sb-screen-audit-log")).not.toBeNull();
+    click(direct.querySelector<HTMLButtonElement>("sb-laptop-shell .sb-screen-header__back") ?? null);
+    await flush();
+    await flush();
+    expect(direct.route).toBe("home");
   });
 
   it("opens the summary as Ride details from a History row with its ride id and names both sources (UI-27, UI-28)", async () => {

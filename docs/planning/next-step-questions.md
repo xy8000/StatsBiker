@@ -1,6 +1,6 @@
 # Next-step questions — what comes after v0.2 (Q37–Q47)
 
-**Status:** **answered — Q37–Q45 decided 2026-12-22; Q42, Q44, Q46, Q47 open** — answered by letter in chat (`Q37 = a`, `Q39 = c`, …); each decided question carries an `**Answer (2026-12-22):**` line and the four open ones are unchanged. The v0.4 Linux plan is written from these answers: [`v0.4-implementation-plan.md`](v0.4-implementation-plan.md) · **Companion:** [`v0.4-implementation-plan.md`](v0.4-implementation-plan.md) (the ordered cards) and [`v0.4-implementation-questions.md`](v0.4-implementation-questions.md) (the new questions the plan opened, Q48+). Every card or step a question blocks is named under **Blocks**; the original recommendation and trade-offs stay below each answer for the record.
+**Status:** **answered — Q37–Q47 all decided 2026-12-22** — answered by letter in chat (`Q37 = a`, `Q39 = c`, …); each decided question carries its `**Answer (2026-12-22):**` line (Q39, Q42, Q44, Q46 and Q47 were answered later the same day, after the plan and the first cards were written). The v0.4 Linux plan is written from these answers: [`v0.4-implementation-plan.md`](v0.4-implementation-plan.md) · **Companion:** [`v0.4-implementation-plan.md`](v0.4-implementation-plan.md) (the ordered cards) and [`v0.4-implementation-questions.md`](v0.4-implementation-questions.md) (the new questions the plan opened, Q48+). Every card or step a question blocks is named under **Blocks**; the original recommendation and trade-offs stay below each answer for the record.
 **Numbering:** continues the v0.2 questions ([`v0.2-implementation-questions.md`](v0.2-implementation-questions.md)) — Q27–Q36 were v0.2, so these are **Q37–Q47**; Q48+ continue in [`v0.4-implementation-questions.md`](v0.4-implementation-questions.md). The requirements document's own Q15–Q23 (cluster) are a different, still open series and are not reopened here.
 **Inputs read:** [`roadmap.md`](../roadmap.md) §v0.3 — Every trainer, §v0.4 — Connect, §`Backlog`, §Design gates and deviations 4, 6, 7; [`requirements.md`](../requirements.md) CAP-01 (DEV-03, DEV-12, DEV-13), CAP-03 (WKT-25), CAP-04 (DATA-10), CAP-06 (SYNC-01…SYNC-17), CAP-07 (PLT-01, PLT-05, PLT-09…PLT-12, PLT-15, PLT-21, PLT-22, PLT-24), DSN-07/08/09, §7.3, §8.10, §8.11, §11 (Q2, Q9), §6 NFR-14/NFR-20/NFR-32/NFR-62/NFR-64; the v0.2 plan §5 (what it does not cover) and §6 (gaps found while reading); `docs/penpot/dsn-07-sync.md`, `dsn-08-athlete-settings.md`, `dsn-09-diagnostics.md`, `coverage-matrix.md`; `docs/openproject/work-packages.csv`; the tree on `main` at `f5b86d8`.
 **What this file is not:** an implementation plan, a card list or code. No kanban card is filed by this file.
@@ -111,6 +111,8 @@ v0.4 is 27 live features and 173 points; the three coherent ways in are differen
 
 **Answer (2026-12-22): (c) — no design approval.** DSN-07, DSN-08 and DSN-09 are **not** signed off. Only what the design gate does not hold is ungated: **SYNC-01, SYNC-03 and SYNC-16**. Every card whose surface DSN-07 gates — SYNC-02, SYNC-04, SYNC-05, SYNC-06, SYNC-07, SYNC-08, SYNC-09 — is planned in §3 of the v0.4 plan and carries `Gated on DSN-07 approval (Q39 = c)`; the cards DSN-08 and DSN-09 gate (PLT-09, PLT-11 / PLT-10, PLT-12) carry the same line naming their DSN. The ungated head is carded first; a later approval only lifts the gate lines.
 
+**Answer (2026-12-22, later the same day): DSN-07 approved.** The operator lifted the DSN-07 gate ("Ja — DSN-07 freigeben"); **DSN-08 and DSN-09 stay not signed off**. The DSN-07-gated cards were worked on the long-lived branch `feat/v04-connect` ahead of sign-off and land on `main` at a stop point.
+
 Roadmap §Design gates: "no implementation story starts on a surface whose design feature is not approved" — a DSN moves from `New` to `Specified` only on the operator's sign-off. v0.2 rested design (Q4 = a) and needed no sign-off; v0.4 does. The written deliveries exist:
 
 | Design | Version | Gates | Written record | Status (`work-packages.csv`) |
@@ -174,6 +176,8 @@ SYNC-09 says "store service credentials encrypted at rest, never in logs, and su
 
 ### Q42. What does `Disconnect` do — the drawn action no requirement owns?
 
+**Answer (2026-12-22): (a)** — `Disconnect` deletes the stored credential and returns all four switches to **off**; the queue and every ride stay, each ride falls back to `local only`, nothing is deleted locally or remotely; reconnecting needs the key again, and rides that were pending upload upload when `ride upload` is back on. The rule is written into SYNC-16.
+
 `12 Sync` and `L10 Sync` draw `Disconnect · 2 rides unsynced`, and `DSN-07 · Disconnect — queue — phone` draws the confirmation with the copy "They stay on this device as local only and upload when the queue runs again". SYNC-16 describes four switches and SYNC-09 describes key rotation; **no feature describes disconnecting a destination** — `coverage-matrix.md` item 8 calls it "the riskiest unrecorded element in the file". DSN-07's acceptance does ask the question: "disconnecting a destination states what happens to the queue first."
 
 **Options**
@@ -209,6 +213,8 @@ Q2 closed **Intervals.icu only** and put Garmin import (SYNC-10), Strava upload 
 ---
 
 ### Q44. `SYNC-17` is `could` and yet sits in v0.4's "ships when" — is it a gate?
+
+**Answer (2026-12-22): (a)** — **not a gate**: the SYNC-17 clause is struck from v0.4's "ships when"; SYNC-17 stays `could` in v0.4 and is built last if at all.
 
 `roadmap.md` §v0.4 "Ships when these hold" carries a **SYNC-17** clause (structured workouts imported from Garmin and Intervals.icu, matched by source workout id, updated in place, refused constructs counted). SYNC-17's priority in `requirements.md` is **`could`** — the word the document uses for backlog — and SYNC-16's `template/library download` switch, off by default, is what it runs behind.
 
@@ -246,6 +252,8 @@ SYNC-01 uploads to Intervals.icu's documented activity endpoint with the stable 
 
 ### Q46. How is the Android build (PLT-01) proved while GitHub Actions is billing-blocked and this container cannot build it?
 
+**Answer (2026-12-22): (a)** — Android last, blocked until the build can be verified on a machine with the SDK/NDK and a device (the Actions `android (check)` job is green again as of 2026-12-22, but the container has no SDK/NDK/device); M3's Android clause is reported unverified until then.
+
 CAP-07 AC1 makes the beta's acceptance "Android release build captures and controls, Linux client runs the graph and ride-detail layouts, and the phone path from cold start to controlling the trainer is at most three taps". PLT-01 is that build. Here: the local CI mirror `/opt/data/scripts/statsbiker_local_ci.sh` names *windows / android cargo check: cross targets not installed* as NOT runnable; GitHub Actions is billing-blocked (operator rule 2026-12-17: run CI locally, merge without CI when green); there is no Android SDK, NDK or device in the container.
 
 **Options**
@@ -262,6 +270,8 @@ CAP-07 AC1 makes the beta's acceptance "Android release build captures and contr
 ---
 
 ### Q47. What does the setup screen show on a client with no OS permission dialogs (PLT-21, `08 Setup` / `L06 Setup`)?
+
+**Answer (2026-12-22): (a)** — **platform rows only**: one setup screen and one first-run step on both clients showing only the permission rows the platform actually raises (**Linux: none**) plus the `YOUR NUMBERS` block (FTP, max HR) and `Continue`; the laptop never shows a checkbox for a permission it cannot request.
 
 PLT-21 asks for a setup screen **before any operating-system permission dialog**: each permission a row with a purpose line and a checkbox — Bluetooth scan/connect, location where the platform requires it for scanning, notifications, background activity, battery-optimisation exemption — with a denied row saying what stops working. `08 Setup` and `L06 Setup` draw all five rows on both clients (`Granted` / `Denied` / `Not asked`). On the Linux laptop none of these is a runtime dialog: BLE goes through BlueZ, and DSN-09's capability rows already state what the device reports (`Available` / `Not on this device`). No document says what the laptop's setup screen shows when the platform has nothing to ask.
 

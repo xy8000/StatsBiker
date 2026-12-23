@@ -148,8 +148,8 @@ fn the_planned_list_tables_are_typed_strict_columns_and_no_json_blob() {
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
     assert_eq!(
-        version, 20,
-        "migrations 1 to 20 are recorded in user_version"
+        version, 25,
+        "migrations 1 to 25 are recorded in user_version"
     );
 
     let columns = [
@@ -299,6 +299,13 @@ fn opening_a_migration_10_database_adds_the_planned_list() {
              DROP TABLE ride_merges; \
              DROP TABLE ride_deletions; \
              DROP TABLE sync_switches; \
+             DROP TABLE sync_queue; \
+             DROP TABLE ride_sync_state; \
+             DROP TABLE sync_audit_log; \
+             DROP TABLE sync_credentials; \
+             DROP TABLE ride_sync_conflict_fields; \
+             DROP TABLE ride_sync_conflicts; \
+             DROP TABLE sync_remote_checks; \
              DROP TABLE last_ridden; DROP TABLE planned_entries; \
              DROP TABLE ride_plan_blocks; DROP TABLE ride_plans; \
              DROP TABLE ride_hr_zone_times; \
@@ -326,5 +333,5 @@ fn opening_a_migration_10_database_adds_the_planned_list() {
         .unwrap()
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 20);
+    assert_eq!(version, 25);
 }

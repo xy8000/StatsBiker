@@ -13,13 +13,14 @@ use sb_adapter_store::{DATABASE_FILE_NAME, SqliteStore};
 use sb_domain::{
     ConnectionLogEntry, ControlMode, DeviceId, DeviceRole, DeviceState, EndedBy, GapCause,
     InterventionKind, Metric, Millis, RideDevice, RideGap, RideHeader, RideId, RideIntervention,
-    RidePlanSnapshot, Sample, SourceId, StartModeSource, Watt, WorkoutTemplate, build_plan,
-    months_before_epoch_ms, starter_templates,
+    RidePlanSnapshot, Sample, SourceId, StartModeSource, SyncConflictReason, SyncState, Watt,
+    WorkoutTemplate, build_plan, months_before_epoch_ms, starter_templates,
 };
 use sb_ports::{
     DeletionReason, DuplicatesPort, HistoryPort, HistoryRange, HistorySort, PortError,
     RetentionPolicy, RetentionPort, RetentionPreviewQuery, RideDeletion, RideHistoryQuery,
-    RideLogPort, SettingsPatch, SettingsPort,
+    RideLogPort, SettingsPatch, SettingsPort, SyncActor, SyncAuditEntry, SyncConflictField,
+    SyncDestination, SyncQueuePort,
 };
 use sb_testkit::retention_port_contract;
 
@@ -664,13 +665,16 @@ fn an_unconfirmed_delete_changes_nothing() {
 
 /// BE-42, Q30 = a: a failure halfway through the deletes rolls the tombstone
 /// back too — the ride is either wholly there or wholly gone. An injected
-/// aborting trigger on `ride_samples` simulates the halfway failure.
+/// aborting trigger on `ride_samples` simulates the halfway failure; the
+/// ride's working sync rows (BE-67) roll back with the tombstone.
 #[test]
 fn a_failure_halfway_rolls_the_tombstone_back_too() {
+    const DESTINATION: SyncDestination = SyncDestination::Intervals;
     let dir = TempDir::new("rollback");
     let path = db_path(&dir);
     let mut store = SqliteStore::open(&path).unwrap();
     let now = 1_800_000_000_000u64;
+    let now_ms = i64::try_from(now).unwrap();
     seed_free(
         &mut store,
         &header("ride-a", now - 10 * DAY_MS, &["kickr"]),
@@ -679,6 +683,29 @@ fn a_failure_halfway_rolls_the_tombstone_back_too() {
     // A second power sample so the injected trigger names a row of the ride.
     store
         .append(&ride_id("ride-a"), &[power_sample(2, 1_000, 210)])
+        .unwrap();
+    // A queued sync row and its audit row: both belong to the ride's
+    // tombstone transaction and must roll back together with it.
+    store
+        .enqueue(
+            &ride_id("ride-a"),
+            DESTINATION,
+            now_ms - 1_000,
+            "fnv1a64:rollback",
+        )
+        .unwrap();
+    store
+        .audit_append(&SyncAuditEntry {
+            ride_id: Some(ride_id("ride-a")),
+            at_ms: now_ms,
+            destination: DESTINATION,
+            category: "rideUpload".to_string(),
+            event: "queue".to_string(),
+            outcome: "queued".to_string(),
+            http_status: None,
+            error_text: None,
+            actor: SyncActor::Automatic,
+        })
         .unwrap();
     let record_before = store.read_record(&ride_id("ride-a")).unwrap();
     assert!(record_before.is_some());
@@ -738,7 +765,28 @@ fn a_failure_halfway_rolls_the_tombstone_back_too() {
         "the seed exercised the role rows"
     );
 
-    // With the injection gone the same delete succeeds.
+    // The sync rows rolled back too: the queue row and the state row are
+    // still there, the audit row stayed (it is append-only) and the tombstone
+    // is absent.
+    assert!(
+        store
+            .queue_row(&ride_id("ride-a"), DESTINATION)
+            .unwrap()
+            .is_some()
+    );
+    assert_eq!(
+        store
+            .ride_state(&ride_id("ride-a"), DESTINATION)
+            .unwrap()
+            .unwrap()
+            .state,
+        SyncState::Queued
+    );
+    assert_eq!(store.pending_count(DESTINATION).unwrap(), 1);
+    assert_eq!(ride_rows(&path, "sync_queue", "ride-a"), 1);
+    assert_eq!(ride_rows(&path, "ride_sync_state", "ride-a"), 1);
+
+    // With the injection gone the same delete succeeds and clears them.
     {
         let raw = Connection::open(&path).unwrap();
         raw.execute_batch("DROP TRIGGER test_block_samples;")
@@ -749,6 +797,226 @@ fn a_failure_halfway_rolls_the_tombstone_back_too() {
         .expect("the delete succeeds once the failure is gone");
     assert_eq!(deletion.reason, DeletionReason::Retention);
     assert_eq!(store.read_record(&ride_id("ride-a")).unwrap(), None);
+    assert_eq!(
+        store.queue_row(&ride_id("ride-a"), DESTINATION).unwrap(),
+        None
+    );
+    assert_eq!(
+        store.ride_state(&ride_id("ride-a"), DESTINATION).unwrap(),
+        None
+    );
+    assert_eq!(ride_rows(&path, "sync_queue", "ride-a"), 0);
+    assert_eq!(ride_rows(&path, "ride_sync_state", "ride-a"), 0);
+    assert_eq!(
+        store
+            .audit_read(Some(&ride_id("ride-a")))
+            .unwrap()
+            .entries
+            .len(),
+        1,
+        "the audit row is append-only and stays after the delete"
+    );
+}
+
+/// BE-67, SYNC-13, ADR-0023: the confirmed delete clears the ride's working
+/// sync rows in the same transaction as the tombstone — queue row, per-ride
+/// state, conflict row and its insert-only field evidence — while the
+/// tombstone and the append-only audit rows remain and another ride's sync
+/// rows are untouched.
+#[test]
+fn a_confirmed_delete_clears_the_rides_sync_rows_and_keeps_the_audit_and_tombstone() {
+    const DESTINATION: SyncDestination = SyncDestination::Intervals;
+    let dir = TempDir::new("delete-sync");
+    let path = db_path(&dir);
+    let mut store = SqliteStore::open(&path).unwrap();
+    let now = 1_800_000_000_000u64;
+    let now_ms = i64::try_from(now).unwrap();
+
+    let queued = ride_id("ride-queued-sync");
+    seed_free(
+        &mut store,
+        &header("ride-queued-sync", now - 10 * DAY_MS, &["kickr"]),
+        60_000,
+    );
+    store
+        .enqueue(&queued, DESTINATION, now_ms - 1_000, "fnv1a64:queued")
+        .unwrap();
+    store
+        .audit_append(&SyncAuditEntry {
+            ride_id: Some(queued.clone()),
+            at_ms: now_ms,
+            destination: DESTINATION,
+            category: "rideUpload".to_string(),
+            event: "queue".to_string(),
+            outcome: "queued".to_string(),
+            http_status: None,
+            error_text: None,
+            actor: SyncActor::Automatic,
+        })
+        .unwrap();
+
+    let synced = ride_id("ride-synced-sync");
+    seed_free(
+        &mut store,
+        &header("ride-synced-sync", now - 10 * DAY_MS, &["kickr"]),
+        60_000,
+    );
+    store
+        .enqueue(&synced, DESTINATION, now_ms - 1_000, "fnv1a64:synced")
+        .unwrap();
+    store
+        .record_uploaded(&synced, DESTINATION, "i-synced", now_ms)
+        .unwrap();
+    store
+        .audit_append(&SyncAuditEntry {
+            ride_id: Some(synced.clone()),
+            at_ms: now_ms,
+            destination: DESTINATION,
+            category: "rideUpload".to_string(),
+            event: "upload".to_string(),
+            outcome: "uploaded".to_string(),
+            http_status: Some(201),
+            error_text: None,
+            actor: SyncActor::Automatic,
+        })
+        .unwrap();
+
+    let conflicted = ride_id("ride-conflict-sync");
+    seed_free(
+        &mut store,
+        &header("ride-conflict-sync", now - 10 * DAY_MS, &["kickr"]),
+        60_000,
+    );
+    store
+        .record_conflict(
+            &conflicted,
+            DESTINATION,
+            SyncConflictReason::RemoteEdited,
+            &[SyncConflictField {
+                field: "name".to_string(),
+                local_value: "Sweet Spot".to_string(),
+                remote_value: "Sweet Spot (edited)".to_string(),
+            }],
+            now_ms,
+        )
+        .unwrap();
+    store
+        .audit_append(&SyncAuditEntry {
+            ride_id: Some(conflicted.clone()),
+            at_ms: now_ms,
+            destination: DESTINATION,
+            category: "rideUpload".to_string(),
+            event: "conflict".to_string(),
+            outcome: "remoteEdited".to_string(),
+            http_status: Some(200),
+            error_text: None,
+            actor: SyncActor::Automatic,
+        })
+        .unwrap();
+
+    let kept = ride_id("ride-sync-kept");
+    seed_free(
+        &mut store,
+        &header("ride-sync-kept", now - 10 * DAY_MS, &["kickr"]),
+        60_000,
+    );
+    store
+        .enqueue(&kept, DESTINATION, now_ms - 500, "fnv1a64:kept")
+        .unwrap();
+
+    // Every working sync table really holds the ride before the delete.
+    assert_eq!(ride_rows(&path, "sync_queue", "ride-queued-sync"), 1);
+    assert_eq!(ride_rows(&path, "ride_sync_state", "ride-queued-sync"), 1);
+    assert_eq!(ride_rows(&path, "ride_sync_state", "ride-synced-sync"), 1);
+    assert_eq!(ride_rows(&path, "ride_sync_state", "ride-conflict-sync"), 1);
+    assert_eq!(
+        ride_rows(&path, "ride_sync_conflicts", "ride-conflict-sync"),
+        1
+    );
+    assert_eq!(
+        ride_rows(&path, "ride_sync_conflict_fields", "ride-conflict-sync"),
+        1
+    );
+
+    for (ride, id) in [
+        (&queued, "ride-queued-sync"),
+        (&synced, "ride-synced-sync"),
+        (&conflicted, "ride-conflict-sync"),
+    ] {
+        let deletion = store
+            .delete_ride(ride, true, DeletionReason::Athlete, now)
+            .expect("the confirmed delete succeeds");
+        assert_eq!(deletion.ride_id, *ride);
+        assert_eq!(store.ride_deletion(ride).unwrap(), Some(deletion));
+        assert_eq!(store.queue_row(ride, DESTINATION).unwrap(), None);
+        assert_eq!(store.ride_state(ride, DESTINATION).unwrap(), None);
+        assert_eq!(store.conflict(ride, DESTINATION).unwrap(), None);
+        for table in [
+            "sync_queue",
+            "ride_sync_state",
+            "ride_sync_conflicts",
+            "ride_sync_conflict_fields",
+        ] {
+            assert_eq!(
+                ride_rows(&path, table, id),
+                0,
+                "{table} still carries a row of deleted ride {id}"
+            );
+        }
+        assert_eq!(
+            store.audit_read(Some(ride)).unwrap().entries.len(),
+            1,
+            "the audit rows of {id} remain"
+        );
+    }
+    assert_eq!(store.conflict_count(DESTINATION).unwrap(), 0);
+    assert!(store.synced_rides(DESTINATION).unwrap().is_empty());
+    assert_eq!(store.pending_count(DESTINATION).unwrap(), 1);
+    let due = store.due(DESTINATION, now_ms + 3_600_000).unwrap();
+    assert_eq!(due.len(), 1);
+    assert_eq!(due[0].ride_id, kept, "only the kept ride is due");
+
+    // The other ride's sync rows are untouched.
+    assert!(store.queue_row(&kept, DESTINATION).unwrap().is_some());
+    assert!(store.ride_state(&kept, DESTINATION).unwrap().is_some());
+
+    // A stale queue row for a tombstoned ride is dropped by `forget_ride`
+    // without touching the audit log; the trigger of migration 24 permits the
+    // conflict-field delete because the tombstone names the ride.
+    store
+        .enqueue(&conflicted, DESTINATION, now_ms, "fnv1a64:stale")
+        .unwrap();
+    store
+        .record_conflict(
+            &conflicted,
+            DESTINATION,
+            SyncConflictReason::RemoteMissing,
+            &[SyncConflictField {
+                field: "name".to_string(),
+                local_value: "Sweet Spot".to_string(),
+                remote_value: "Sweet Spot (edited)".to_string(),
+            }],
+            now_ms,
+        )
+        .unwrap();
+    assert_eq!(ride_rows(&path, "sync_queue", "ride-conflict-sync"), 0);
+    assert_eq!(ride_rows(&path, "ride_sync_state", "ride-conflict-sync"), 1);
+    assert_eq!(
+        ride_rows(&path, "ride_sync_conflict_fields", "ride-conflict-sync"),
+        1
+    );
+    store.forget_ride(&conflicted, DESTINATION).unwrap();
+    assert_eq!(store.queue_row(&conflicted, DESTINATION).unwrap(), None);
+    assert_eq!(store.ride_state(&conflicted, DESTINATION).unwrap(), None);
+    assert_eq!(store.conflict(&conflicted, DESTINATION).unwrap(), None);
+    assert_eq!(
+        ride_rows(&path, "ride_sync_conflict_fields", "ride-conflict-sync"),
+        0
+    );
+    assert_eq!(
+        store.audit_read(Some(&conflicted)).unwrap().entries.len(),
+        1
+    );
 }
 
 /// BE-42, ADR-0004 as amended: a tombstoned ride is excluded from history,
@@ -857,7 +1125,7 @@ fn the_tombstone_and_triggers_enforce_the_one_deletion_path() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 20, "migration 20 is recorded in user_version");
+    assert_eq!(version, 25, "migration 25 is recorded in user_version");
 
     // `ride_deletions` is a STRICT, typed table with no JSON or BLOB column.
     let mut stmt = raw.prepare("PRAGMA table_info(ride_deletions)").unwrap();

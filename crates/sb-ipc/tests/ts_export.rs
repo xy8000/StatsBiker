@@ -92,6 +92,17 @@ fn every_dto_is_present() {
         "SyncSwitchDto",
         "SyncSwitchesDto",
         "RideUploadDto",
+        "SyncQueueRowDto",
+        "SyncStatusDto",
+        "SyncCredentialDto",
+        "SyncAuditEntryDto",
+        "SyncAuditDto",
+        "SyncAuditPreviewDto",
+        "SyncAuditExportDto",
+        "ConflictFieldDto",
+        "SyncConflictDto",
+        "SetCredentialDto",
+        "ResolveConflictDto",
     ] {
         assert!(
             COMMITTED.contains(&format!("export type {name} = ")),

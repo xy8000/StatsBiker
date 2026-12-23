@@ -28,6 +28,14 @@
 //! existing activity in the top-level `id`, so a client reading the remote id
 //! from the body (BE-55, BE-63) finds it there.
 //!
+//! **The documented activity read** (BE-65, SYNC-05; same OpenAPI document):
+//! `GET /api/v1/activity/{id}` answers the documented `Activity` (200) —
+//! `name`, `start_date` (ISO-8601) and `elapsed_time` (seconds) are the fields
+//! the remote check compares — and 404 when the activity is gone.
+//! [`activity_body`] builds the 200 shape; `FakeAnswer::activity` /
+//! `FakeAnswer::activity_missing` and the server's `script_activity` /
+//! `script_activity_missing` script the unchanged, edited and deleted answers.
+//!
 //! **What the tests assert about a captured request:** the `external_id` query
 //! parameter (`external_id=statsbiker:<ride id>`), the multipart part names
 //! and the bytes of the `file` part, and the HTTP Basic `API_KEY:<dummy>`
@@ -140,6 +148,22 @@ impl FakeAnswer {
     pub fn retry_after_http_date(http_date: impl Into<String>) -> Self {
         Self::new(429, RATE_LIMITED_BODY).with_header("Retry-After", http_date)
     }
+
+    /// The documented 200 answer of the single-activity read (BE-65, SYNC-05):
+    /// the `Activity` with the three fields the remote check reads — `name`,
+    /// `start_date` (an ISO-8601 instant) and `elapsed_time` (seconds).
+    pub fn activity(activity_id: &str, name: &str, start_date: &str, duration_s: u32) -> Self {
+        Self::new(
+            200,
+            activity_body(activity_id, name, start_date, duration_s),
+        )
+    }
+
+    /// The documented 404 answer of the single-activity read: the remote
+    /// activity is gone (`remoteMissing`).
+    pub fn activity_missing() -> Self {
+        Self::new(404, r#"{"error":"activity not found"}"#)
+    }
 }
 
 /// The documented `UploadResponse` of a created upload (201): the new activity
@@ -160,6 +184,23 @@ pub fn upload_already_exists_body(activity_id: &str) -> String {
         r#"{{"icu_athlete_id":{},"id":{},"activities":[]}}"#,
         json_string(FAKE_ATHLETE_ID),
         json_string(activity_id)
+    )
+}
+
+/// The documented `Activity` of the single-activity read (`GET
+/// /api/v1/activity/{id}`, BE-65, SYNC-05; read from the Intervals.icu
+/// OpenAPI document at `https://intervals.icu/api/v1/docs` on 2026-12-22):
+/// `id`, `name`, `start_date` (ISO-8601 UTC) and `elapsed_time` (seconds) —
+/// the fields the remote check compares — beside the documented `type`,
+/// `moving_time`, `icu_athlete_id` and `source` the adapter skips.
+pub fn activity_body(activity_id: &str, name: &str, start_date: &str, duration_s: u32) -> String {
+    format!(
+        r#"{{"id":{},"name":{},"start_date":{},"start_date_local":{},"type":"Ride","moving_time":{duration_s},"elapsed_time":{duration_s},"icu_athlete_id":{},"source":"UPLOAD"}}"#,
+        json_string(activity_id),
+        json_string(name),
+        json_string(start_date),
+        json_string(start_date),
+        json_string(FAKE_ATHLETE_ID),
     )
 }
 
@@ -238,6 +279,30 @@ impl FakeIntervalsServer {
     /// Script a status-only answer with that code and no body.
     pub fn script_status(&self, status: u16) {
         self.script(FakeAnswer::status(status));
+    }
+
+    /// Script the documented 200 single-activity read (BE-65, SYNC-05): the
+    /// `Activity` with `name`, `start_date` and `elapsed_time` (seconds) —
+    /// the "unchanged" or "edited" answer of a remote check.
+    pub fn script_activity(
+        &self,
+        activity_id: &str,
+        name: &str,
+        start_date: &str,
+        duration_s: u32,
+    ) {
+        self.script(FakeAnswer::activity(
+            activity_id,
+            name,
+            start_date,
+            duration_s,
+        ));
+    }
+
+    /// Script the 404 answer of the single-activity read: the remote activity
+    /// is gone (`remoteMissing`, BE-65).
+    pub fn script_activity_missing(&self) {
+        self.script(FakeAnswer::activity_missing());
     }
 
     /// Close the listening socket now: every later connection to

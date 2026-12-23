@@ -1,0 +1,340 @@
+/* <sb-screen-sync> — L10 Sync (wide) / 12 Sync (compact) (UI-37, v0.4
+ * implementation plan order 20; Q49 = a, Q50 = c, Q51 = a).
+ *
+ * Layout only: every colour, type step, radius and spacing comes from the
+ * token layer; the compact header is the contract ScreenHeaderPhone and the
+ * wide header the LaptopShell's ScreenHeader. The rows are the contract
+ * ToggleRow / QueueRow, the chip the contract SyncStateChip and the Q50 = c
+ * prompt the shared question dialog (ui/src/lib/questionDialog.ts).
+ *
+ * Compact/medium stacks the phone header over the body on the grid inset; the
+ * body prints the aggregate state line under the header. Wide (≥ 1200 px)
+ * draws the body in the LaptopShell's content column (1152 px cap,
+ * responsive.md R2) with the same 16 px inset on every block; the header
+ * subtitle carries the aggregate line instead, and the content slot is the
+ * scroll area, so the screen requests no second viewport height.
+ *
+ * Fluid width (NFR-63): the inset is the base theme's grid margin, never a
+ * typed page width, and the breakpoints live only in theme/base.css.
+ *
+ * [hidden] is honoured explicitly: the author display rules below (and the
+ * contract EmptyState's flex) would otherwise override the user-agent default
+ * for the hidden attribute.
+ */
+
+.sb-screen-sync {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  inline-size: 100%;
+  min-inline-size: 0;
+  color: var(--color-text-primary);
+}
+
+.sb-screen-sync [hidden] {
+  display: none;
+}
+
+/* The compact phone header sits on the screen inset like the body below it. */
+.sb-screen-sync__header {
+  padding-block-start: var(--space-4);
+  padding-inline: var(--grid-margin);
+}
+
+.sb-screen-sync__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  padding-block: var(--space-5) var(--space-6);
+  padding-inline: var(--grid-margin);
+  min-inline-size: 0;
+}
+
+.sb-screen-sync__content {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+
+/* The aggregate state line (phone body line; hidden in the wide layout — the
+ * header subtitle carries it). 13/400/19 in color.text.secondary. */
+.sb-screen-sync__state-line {
+  margin: 0 0 var(--space-3);
+  /* type.small 13/400/19 (style-guide §3). */
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: 1.4667;
+  color: var(--color-text-secondary);
+}
+
+/* The destination line: `Intervals.icu` (15/600), the state word with its
+ * tone dot (13/600) and `synced HH:MM` (11/400). */
+.sb-screen-sync__destination {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin-block-end: var(--space-2);
+  min-inline-size: 0;
+}
+
+.sb-screen-sync__destination-name {
+  /* type.body 15/600/22 (style-guide §3). */
+  font-size: var(--type-body);
+  font-weight: 600;
+  line-height: 1.4667;
+  color: var(--color-text-primary);
+}
+
+.sb-screen-sync__destination-state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  /* type.small 13/600/19 (style-guide §3). */
+  font-size: var(--type-small);
+  font-weight: 600;
+  line-height: 1.4667;
+  color: var(--color-text-secondary);
+}
+
+/* 6 px state dot (style-guide §20 rule 3: a status is a dot plus a word; the
+ * sync-state-chip master's 6 px dot, no token step between space-1 and
+ * space-2). The tone follows the destination state word. */
+.sb-screen-sync__destination-state::before {
+  content: "";
+  flex: 0 0 auto;
+  inline-size: 6px;
+  block-size: 6px;
+  border-radius: var(--radius-pill);
+  background-color: currentColor;
+}
+
+.sb-screen-sync__destination-state[data-state="synced"]::before {
+  background-color: var(--color-status-success);
+}
+
+.sb-screen-sync__destination-state[data-state="uploading"]::before {
+  background-color: var(--color-accent-brand);
+}
+
+.sb-screen-sync__destination-state[data-state="conflict"]::before {
+  background-color: var(--color-status-warning);
+}
+
+.sb-screen-sync__destination-state[data-state="failed"]::before {
+  background-color: var(--color-status-danger);
+}
+
+.sb-screen-sync__destination-synced {
+  /* type.caption 11/400/14 (style-guide §3). */
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.2728;
+  color: var(--color-text-secondary);
+}
+
+/* The one switch row of this slice (Q49 = a): the ToggleRow's 56 px box over
+ * the structural divider, then air before the QUEUE block. */
+.sb-screen-sync__toggle {
+  margin-block-end: var(--space-5);
+  border-block-end: 1px solid var(--color-border-subtle);
+}
+
+/* The credential trigger line (UI-38, SYNC-09): `API key` (caption overline),
+ * the masked last four / `No key saved` / `HTTP 401 · Paused · •••• 7f2a`
+ * and the `Save key` / `Replace key` text action; it opens the
+ * <sb-credential-dialog>. The action is a native button with the 44 px
+ * target floor (NFR-63), brand-toned text like the other text actions. */
+.sb-screen-sync__credential {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin-block-end: var(--space-3);
+  min-inline-size: 0;
+}
+
+.sb-screen-sync__credential-label {
+  /* type.caption 11/400 (style-guide §3), the overline word. */
+  font-size: var(--type-caption);
+  font-weight: 600;
+  line-height: 1.2728;
+  color: var(--color-text-secondary);
+}
+
+.sb-screen-sync__credential-value {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  /* type.small 13/400 in color.text.primary. */
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: 1.4667;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-sync__credential-value[data-credential-state="rejected"] {
+  color: var(--color-status-danger);
+}
+
+.sb-screen-sync__credential-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  min-block-size: var(--density-target-min);
+  min-inline-size: var(--density-target-min);
+  padding-inline: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background-color: transparent;
+  color: var(--color-accent-brand);
+  font-family: inherit;
+  /* type.body.small 13/600. */
+  font-size: var(--type-body-small);
+  font-weight: 600;
+  line-height: var(--type-body-small-line-height);
+  cursor: pointer;
+}
+
+.sb-screen-sync__credential-action:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.sb-screen-sync__queue-label {
+  margin-block-end: var(--space-2);
+}
+
+.sb-screen-sync__queue {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+
+.sb-screen-sync__queue-empty {
+  margin: 0 0 var(--space-4);
+  /* type.small 13/400/19 in color.text.secondary. */
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: 1.4667;
+  color: var(--color-text-secondary);
+}
+
+.sb-screen-sync__action-error {
+  margin: var(--space-4) 0 0;
+  /* type.small 13/400/19 in color.status.danger. */
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: 1.4667;
+  color: var(--color-status-danger);
+}
+
+/* The wide `Audit log ›` text link (DSN-07 L10 Sync `audit-link` at 264,1060;
+ * UI-39): a brand-toned native button on the 44 px target floor, the same
+ * text-action treatment as the credential trigger's action. */
+.sb-screen-sync__audit-link {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  justify-content: center;
+  min-block-size: var(--density-target-min);
+  min-inline-size: var(--density-target-min);
+  margin-block-start: var(--space-4);
+  padding-inline: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background-color: transparent;
+  color: var(--color-accent-brand);
+  font-family: inherit;
+  /* type.body.small 13/600. */
+  font-size: var(--type-body-small);
+  font-weight: 600;
+  line-height: var(--type-body-small-line-height);
+  cursor: pointer;
+}
+
+.sb-screen-sync__audit-link:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+/* Wide (≥ 1200 px): the LaptopShell is the chrome and its content slot is the
+ * scroll area, so the screen requests no second viewport height; the body
+ * fills the wide 1152 content column (responsive.md R2) and every block keeps
+ * the 16 px column inset. The queue rows take the laptop master's 56 px. */
+.sb-screen-sync[data-layout="wide"] {
+  min-block-size: 0;
+}
+
+/* The `Disconnect · N rides unsynced` footer (UI-41, SYNC-16, Q42 = a; DSN-07
+ * `12 Sync` `action-disconnect` 358 x 56 at the bottom of the phone frame,
+ * `L10 Sync` 200 x 40 at the right edge): pinned to the bottom of the body's
+ * content column, full width on the phone and a 200 px block at the wide
+ * right edge. The destructive emphasis tokens are the semantic action group
+ * (style-guide §8); at the wide analysis density the button is lifted to the
+ * 44 px target floor (NFR-63). */
+.sb-screen-sync__footer {
+  display: flex;
+  margin-block-start: auto;
+  padding-block-start: var(--space-4);
+  min-inline-size: 0;
+}
+
+.sb-screen-sync__disconnect {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 1 auto;
+  min-block-size: 56px;
+  min-inline-size: var(--density-target-min);
+  padding-block: var(--space-1);
+  padding-inline: var(--space-3);
+  border: var(--action-destructive-border);
+  border-radius: var(--radius-sm);
+  background-color: var(--action-destructive-fill);
+  color: var(--action-destructive-label);
+  font-family: inherit;
+  /* type.body 15/600 (style-guide §3, the 358 x 56 destructive button). */
+  font-size: var(--type-body);
+  font-weight: var(--action-destructive-weight);
+  line-height: 1.4667;
+  text-align: center;
+  cursor: pointer;
+}
+
+.sb-screen-sync__disconnect:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.sb-screen-sync__disconnect:disabled {
+  border: var(--action-disabled-border);
+  background-color: var(--action-disabled-fill);
+  color: var(--action-disabled-label);
+  cursor: default;
+}
+
+.sb-screen-sync[data-layout="wide"] .sb-screen-sync__footer {
+  justify-content: flex-end;
+  margin-block-start: var(--space-5);
+}
+
+.sb-screen-sync[data-layout="wide"] .sb-screen-sync__disconnect {
+  flex: 0 1 auto;
+  min-block-size: var(--density-target-min);
+  min-inline-size: 200px;
+}
+
+.sb-screen-sync[data-layout="wide"] .sb-screen-sync__body {
+  inline-size: 100%;
+  max-inline-size: 1152px;
+  margin-inline: auto;
+  padding-block: var(--space-2) var(--space-5);
+  padding-inline: var(--space-4);
+}
+
+.sb-screen-sync[data-layout="wide"] .sb-screen-sync__row {
+  min-block-size: 56px;
+}

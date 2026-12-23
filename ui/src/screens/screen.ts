@@ -23,7 +23,13 @@
  * `Add device` action and the pre-ride check's 3 + 1 entry, returning to the
  * route it was entered from (the settings rule); `devices` is the wide L08
  * Devices surface behind the NavRail's `devices` item (A-BLE-9). Both are
- * route placeholders in UI-32 and are filled by UI-33 / UI-34.
+ * route placeholders in UI-32 and are filled by UI-33 / UI-34. `sync` (UI-36,
+ * v0.4 implementation plan order 19) is the destination's sync surface — a
+ * flow step entered from Settings, returning to the route it was entered
+ * from; it is a route placeholder until UI-37 … UI-41 fill the DSN-07
+ * composition. `audit` (UI-39) is the sync audit log view behind the Sync
+ * screen's laptop link and the ride detail's per-ride link; it remembers the
+ * route it was entered from (sync, or summary for a ride's own rows).
  */
 export type RouteName =
   | "home"
@@ -36,7 +42,9 @@ export type RouteName =
   | "rideStart"
   | "freeRideStart"
   | "pair"
-  | "devices";
+  | "devices"
+  | "sync"
+  | "audit";
 
 export interface ScreenContext {
   /** The route this screen is mounted for. */

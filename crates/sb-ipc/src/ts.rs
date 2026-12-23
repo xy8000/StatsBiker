@@ -26,6 +26,11 @@ use crate::{
     WorkoutProfileDto, WorkoutSummaryDto, ZoneShareDto,
 };
 use crate::{
+    ConflictFieldDto, ResolveConflictDto, SetCredentialDto, SyncAuditDto, SyncAuditEntryDto,
+    SyncAuditExportDto, SyncAuditPreviewDto, SyncConflictDto, SyncCredentialDto, SyncQueueRowDto,
+    SyncStatusDto,
+};
+use crate::{
     ConnectionLogExportDto, ConnectionLogPreviewDto, RideUploadDto, SyncSwitchDto, SyncSwitchesDto,
 };
 use crate::{
@@ -127,6 +132,17 @@ pub fn typescript() -> String {
         SyncSwitchDto::decl(&cfg),
         SyncSwitchesDto::decl(&cfg),
         RideUploadDto::decl(&cfg),
+        SyncQueueRowDto::decl(&cfg),
+        SyncStatusDto::decl(&cfg),
+        SyncCredentialDto::decl(&cfg),
+        SyncAuditEntryDto::decl(&cfg),
+        SyncAuditDto::decl(&cfg),
+        SyncAuditPreviewDto::decl(&cfg),
+        SyncAuditExportDto::decl(&cfg),
+        ConflictFieldDto::decl(&cfg),
+        SyncConflictDto::decl(&cfg),
+        SetCredentialDto::decl(&cfg),
+        ResolveConflictDto::decl(&cfg),
     ];
     let mut out = String::from(HEADER);
     out.push('\n');

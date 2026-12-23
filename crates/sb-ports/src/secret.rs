@@ -10,6 +10,8 @@
 
 use std::fmt;
 
+use crate::error::PortError;
+
 /// What [`Secret`]'s `Debug` and `Display` print instead of the value.
 pub const REDACTED: &str = "••••";
 
@@ -57,6 +59,41 @@ impl fmt::Display for Secret {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(REDACTED)
     }
+}
+
+/// Whether an OS keystore can be used on this build/target (BE-59, Q41 = a,
+/// SYNC-09): `Unavailable` means the key is not saved at all — there is no
+/// plain-text fallback.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeystoreAvailability {
+    /// A keystore answers on this build/target.
+    Available,
+    /// No keystore is usable here (a build without one, the `sim` build, or
+    /// a machine with no Secret Service session).
+    Unavailable,
+}
+
+/// The keystore port (BE-59, SYNC-09, Q41 = a, NFR-20): the credential value
+/// lives in the OS keystore under a reference; the local store keeps only the
+/// reference and the last four characters (BE-61).
+///
+/// Implemented by the keystore adapter (`sb-adapter-secret`), the testkit's
+/// `InMemorySecrets` and the adapter's `NoKeystore` build. Every method is
+/// synchronous (ADR-0005) and an unavailable keystore answers the permanent
+/// [`PortError::SecretUnavailable`].
+pub trait SecretPort {
+    /// Whether a keystore is usable here.
+    fn availability(&self) -> KeystoreAvailability;
+
+    /// Store `secret` under `reference`, replacing any stored value.
+    fn store(&mut self, reference: &str, secret: &Secret) -> Result<(), PortError>;
+
+    /// Read the secret stored under `reference` (`None` when nothing is stored).
+    fn read(&self, reference: &str) -> Result<Option<Secret>, PortError>;
+
+    /// Delete the secret stored under `reference`; deleting an unknown
+    /// reference is a no-op.
+    fn delete(&mut self, reference: &str) -> Result<(), PortError>;
 }
 
 #[cfg(test)]

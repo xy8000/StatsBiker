@@ -35,6 +35,12 @@ import type {
   ScanResultDto,
   SessionStateDto,
   SummaryDto,
+  SyncAuditDto,
+  SyncAuditExportDto,
+  SyncAuditPreviewDto,
+  SyncConflictDto,
+  SyncStatusDto,
+  SyncSwitchesDto,
   WorkoutLibraryDto
 } from "./ipc.generated";
 
@@ -57,6 +63,7 @@ export type {
 export type {
   BlockDto,
   CapabilitiesDto,
+  ConflictFieldDto,
   ConnectionLogExportDto,
   ConnectionLogPreviewDto,
   DeleteRideResultDto,
@@ -92,20 +99,33 @@ export type {
   ProfileBlockDto,
   ProfileRepeatDto,
   RepeatControlDto,
+  ResolveConflictDto,
   ResolvedSourceDto,
   RetentionPolicyDto,
   RetentionPreviewDto,
   RetentionStateDto,
   RideGraphDto,
+  RideUploadDto,
   SaveSettingsDto,
   ScanResultDto,
   SensorFactsDto,
   SessionStateDto,
+  SetCredentialDto,
   SignalDto,
   SummaryDto,
   SummaryIntervalDto,
   SweetSpotDto,
+  SyncAuditDto,
+  SyncAuditEntryDto,
+  SyncAuditExportDto,
+  SyncAuditPreviewDto,
+  SyncConflictDto,
+  SyncCredentialDto,
+  SyncQueueRowDto,
   SyncStateDto,
+  SyncStatusDto,
+  SyncSwitchDto,
+  SyncSwitchesDto,
   TargetDto,
   TargetValueDto,
   ValueReadingDto,
@@ -695,3 +715,152 @@ export const setSourcePriority = (metric: string, order: readonly string[]) =>
  */
 export const setDeviceRole = (deviceId: string, role: string) =>
   invoke<DeviceLineDto[]>("set_device_role", { deviceId, role });
+
+// ---- v0.4 sync surface (UI-36; RC-10, RC-11, BE-62, BE-64, BE-66) ---------
+//
+// The nine sync commands the plan fixes (RC-10 `sync_switches`,
+// `set_sync_switch`; RC-11 `sync_status`, `sync_audit`, `set_credential`,
+// `sync_now`, `repair_ride`, `sync_conflict`, `resolve_conflict`) and the
+// payload keys the shell's BE-62 commands take (`apps/laptop/src-tauri/src/
+// commands.rs`). UI-36 puts the wrappers on the wire and the fixtures behind
+// them; UI-37 … UI-41 call them. The key is input only (`set_credential
+// { apiKey }`) and every answer — `SyncStatusDto` / `SyncAuditDto` — carries
+// the credential record (`saved`/`lastFour`/`state`) and never the key.
+
+/** The four sync switch words RC-10 fixes (`SyncSwitchDto.kind`). */
+export type SyncSwitchKind = "metadata" | "plannedWorkouts" | "templateLibrary" | "rideUpload";
+
+/** The three conflict choices RC-11 fixes (`ResolveConflictDto.choice`). */
+export type ConflictChoice = "keepLocal" | "keepRemoteMetadata" | "detach";
+
+/**
+ * The destination's four switch rows in their fixed order (RC-10, SYNC-16;
+ * UI-37's switch rows). `setSyncSwitch` answers the same rebuilt four rows.
+ */
+export const syncSwitches = () => invoke<SyncSwitchesDto>("sync_switches");
+
+/**
+ * Write one of the destination's four switches (RC-10, BE-62, SYNC-16) and
+ * answer the four stored rows. Payload `{ kind, enabled }`; an unknown kind is
+ * refused non-retryably by the core.
+ */
+export const setSyncSwitch = (kind: SyncSwitchKind, enabled: boolean) =>
+  invoke<SyncSwitchesDto>("set_sync_switch", { kind, enabled });
+
+/**
+ * The destination's sync status (RC-11, BE-62, SYNC-07/SYNC-09; UI-37): the
+ * aggregate state word, the last upload instant, the queue rows, the
+ * credential record and the four switches. Takes no arguments.
+ */
+export const syncStatus = () => invoke<SyncStatusDto>("sync_status");
+
+/**
+ * Attempt every queued ride now (RC-11, BE-62, SYNC-06; UI-37 `Sync now`),
+ * regardless of its wait, with actor `manual` on the audit rows; answers the
+ * status after the run. Takes no arguments.
+ */
+export const syncNow = () => invoke<SyncStatusDto>("sync_now");
+
+/**
+ * The athlete's answer to the switch-on prompt `Upload the N earlier rides?`
+ * (Q50 = c, UI-37): `upload` queues every earlier ride oldest first, with
+ * actor `manual` on its audit rows and its original start time; `keepLocal`
+ * queues nothing. Payload `{ answer }`; the answer is the status after.
+ */
+export type EarlierRidesAnswer = "upload" | "keepLocal";
+
+/**
+ * How many finalised rides carry no sync state yet — the N of the switch-on
+ * prompt `Upload the N earlier rides?` (Q50 = c, UI-37, BE-60's
+ * `earlier_ride_count`). Takes no arguments (`sync_earlier_count {}`);
+ * read-only, no request.
+ */
+export const syncEarlierCount = () => invoke<number>("sync_earlier_count");
+
+/**
+ * Apply the athlete's answer to the switch-on prompt (Q50 = c, UI-37): the
+ * `enqueue_earlier_rides { answer }` command with `upload` or `keepLocal`.
+ * Nothing is queued while `ride upload` is off (SYNC-16); an unknown word is
+ * refused non-retryably. The answer is the freshly read status.
+ */
+export const enqueueEarlierRides = (answer: EarlierRidesAnswer) =>
+  invoke<SyncStatusDto>("enqueue_earlier_rides", { answer });
+
+/**
+ * Save or rotate the destination's API key (RC-11, BE-61, BE-62, SYNC-09;
+ * UI-38 `Save key` / `Replace key`): the key is input only and never echoed
+ * back, logged or stored in SQLite; the answer is the freshly read status
+ * (`saved`/`lastFour`/`state`). The Tauri command's parameter is `api_key`,
+ * so the invoke payload is `{ apiKey }`. With no keystore the core refuses
+ * non-retryably and saves nothing.
+ */
+export const setCredential = (apiKey: string) =>
+  invoke<SyncStatusDto>("set_credential", { apiKey });
+
+/**
+ * The append-only sync audit log (RC-11, BE-62, SYNC-07; UI-39): `null` for
+ * every row, a ride id for that ride's rows only. The Tauri command's
+ * parameter is `ride_id: Option<String>`, so the invoke payload is
+ * `{ rideId }` (`{ rideId: null }` asks for the whole log — the key is still
+ * sent so the shape never depends on the argument).
+ */
+export const syncAudit = (rideId: string | null) =>
+  invoke<SyncAuditDto>("sync_audit", { rideId });
+
+/**
+ * The sync audit log export preview (UI-39, SYNC-07): the rows an
+ * `Export log` would write for `rideId` (`null` for the whole log), their
+ * count and the core's suggested file name. Payload `{ rideId }`;
+ * `entryCount: 0` with `suggestedFileName: null` is the empty-log shape — the
+ * screen offers no export then.
+ */
+export const syncAuditPreview = (rideId: string | null) =>
+  invoke<SyncAuditPreviewDto>("sync_audit_preview", { rideId });
+
+/**
+ * Write the sync audit log (the whole log or `rideId`'s rows) as plain text
+ * to the path the athlete chose in the OS save dialog (UI-39, SYNC-07).
+ * Payload `{ rideId, destinationPath }`; the answer is the written state
+ * (file name, size, row count, full path). An empty path, an unknown ride id
+ * and an unwritable directory are refused non-retryably.
+ */
+export const exportSyncAudit = (rideId: string | null, destinationPath: string) =>
+  invoke<SyncAuditExportDto>("export_sync_audit", { rideId, destinationPath });
+
+/**
+ * Manual re-sync and repair of one ride (RC-11, BE-64, SYNC-08; UI-40
+ * `Repair`): reset the backoff, queue a never-uploaded ride, audit with actor
+ * `manual` and attempt the upload at once. Payload `{ rideId }`; the answer is
+ * the status after the repair.
+ */
+export const repairRide = (rideId: string) =>
+  invoke<SyncStatusDto>("repair_ride", { rideId });
+
+/**
+ * Read one ride's conflict record (RC-11, BE-66, SYNC-05; UI-40): the reason
+ * word, the differing fields (`field`, `localValue`, `remoteValue`) and the
+ * detection instant. Payload `{ rideId }`; a ride with no conflict record is
+ * a non-retryable `ErrorDto`.
+ */
+export const syncConflict = (rideId: string) =>
+  invoke<SyncConflictDto>("sync_conflict", { rideId });
+
+/**
+ * Close an open conflict with the athlete's choice (RC-11, BE-66, SYNC-05;
+ * UI-40 `Keep local` / `Keep remote` / `Detach`). Payload `{ rideId, choice }`
+ * with the literal `keepLocal`, `keepRemoteMetadata` or `detach`; the answer
+ * is the freshly read status. A closed or missing conflict and an unknown
+ * choice word are refused non-retryably.
+ */
+export const resolveConflict = (rideId: string, choice: ConflictChoice) =>
+  invoke<SyncStatusDto>("resolve_conflict", { rideId, choice });
+
+/**
+ * `Disconnect` (Q42 = a, SYNC-16, BE-62; UI-41): delete the stored API key
+ * from the keystore, clear the credential record and return all four switches
+ * to off. Every ride, every queue row and the audit log stay; nothing is
+ * deleted locally or remotely and no request is made. Takes no arguments
+ * (`disconnect {}`); the answer is the freshly read status — `credential.state
+ * none`, the four switches off, the queue rows and counts kept.
+ */
+export const disconnect = () => invoke<SyncStatusDto>("disconnect");

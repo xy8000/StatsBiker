@@ -58,6 +58,7 @@ fn world(
         })),
         library: WorkoutLibrary::starter(),
         upload_base_url: sb_shell_laptop::DEFAULT_UPLOAD_BASE_URL.to_owned(),
+        secrets: Box::new(sb_testkit::InMemorySecrets::new()),
     };
     let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
     (dir, shell, clock)
@@ -391,6 +392,7 @@ fn a_strap_link_loss_reaches_home_pre_ride_and_devices_reads_and_reconnects() {
         })),
         library: WorkoutLibrary::starter(),
         upload_base_url: sb_shell_laptop::DEFAULT_UPLOAD_BASE_URL.to_owned(),
+        secrets: Box::new(sb_testkit::InMemorySecrets::new()),
     };
     let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
 

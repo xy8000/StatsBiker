@@ -24,7 +24,10 @@
 
 use std::fmt;
 
-use sb_domain::{ExportFormat, ExportModel, RideId};
+use sb_domain::{
+    ExportFormat, ExportModel, RideId, SyncConflictReason, SyncCredentialState, SyncState,
+    UploadOutcome,
+};
 
 use crate::error::PortError;
 use crate::secret::Secret;
@@ -204,37 +207,17 @@ pub trait RideFilePort {
     fn render(&self, model: &ExportModel, format: ExportFormat) -> Result<Vec<u8>, PortError>;
 }
 
-/// What one upload attempt answered (SYNC-01, SYNC-03, D-V4-6, D-V4-10,
-/// BE-55).
-///
-/// The words are the port's own vocabulary — no serde, no wire literal — so
-/// the use case maps an outcome to a state without knowing the destination's
-/// HTTP status codes:
-///
-/// - `Uploaded` — the destination created the activity (201); `remote_id` is
-///   the activity's id;
-/// - `AlreadySynced` — the destination already held the activity (200, all
-///   duplicates); `remote_id` is the existing remote id when the answer names
-///   it, so a retry after a timed-out-but-accepted upload records it (SYNC-03);
-/// - `AuthRejected` — 401/403: the credential was refused; stop the queue and
-///   report the credential without printing the key (SYNC-09, D-V4-10) — no
-///   retry hint is carried;
-/// - `RateLimited` — 429: honour `Retry-After` when the answer carried one;
-/// - `Retryable` — 5xx: the destination failed transiently;
-/// - `Permanent` — any other answer (other 4xx, an unexpected 2xx/3xx): this
-///   ride stops retrying until the athlete repairs it by hand (D-V4-10);
-/// - `Unreachable` — no HTTP answer at all: a timeout, a refused connection,
-///   a DNS/TLS/transport failure. Retried like `Retryable`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum UploadOutcome {
-    Uploaded,
-    AlreadySynced,
-    AuthRejected,
-    RateLimited,
-    Retryable,
-    Permanent,
-    Unreachable,
-}
+// `UploadOutcome` (SYNC-01, SYNC-03, D-V4-6, D-V4-10, BE-55) is stated in
+// `sb-domain`'s sync vocabulary and re-exported here under the same name: the
+// transition rules of BE-60 (`state_for_outcome`, `stops_queue`, `next_wait`)
+// need the outcome vocabulary, and a use case may not name an adapter. One
+// definition, no copy.
+
+// `RemoteActivity`, `SyncConflictField` and `ConflictResolution` (BE-65,
+// SYNC-05) follow the same rule: the pure comparison (`compare_remote_activity`)
+// and the conflict vocabulary live in `sb-domain`, and the ports that carry
+// them re-export the one definition.
+pub use sb_domain::{ConflictResolution, RemoteActivity, SyncConflictField};
 
 /// One upload attempt of one ride to one destination (BE-55, D-V4-7).
 ///
@@ -306,6 +289,811 @@ pub trait UploadPort {
     /// answer to an [`UploadReport`]. Never retries and never sleeps: the
     /// caller owns the retry ladder (D-V4-10).
     fn upload(&self, request: &UploadRequest) -> Result<UploadReport, PortError>;
+}
+
+/// One read of the remote copy of a synced activity (BE-65, SYNC-05): the
+/// destination, the remote activity id the store recorded and the credential.
+///
+/// The credential travels with the call for the same reason as in
+/// [`UploadRequest`]: the adapter holds no credential and the key crosses only
+/// as a [`Secret`], which prints redacted in `Debug` (§2.3 item 12, D-V4-12).
+/// The card's shorthand `fetch_activity(destination, remote_id)` is realised
+/// as this request struct so the call can authenticate without the adapter
+/// keeping a key.
+pub struct ActivityRequest {
+    /// The destination the activity lives at.
+    pub destination: SyncDestination,
+    /// The remote activity id the store recorded for the ride (e.g. `i55751783`).
+    pub remote_id: String,
+    /// The credential, redacted by [`Secret`].
+    pub api_key: Secret,
+}
+
+impl fmt::Debug for ActivityRequest {
+    /// Prints the shape of the read, never its credential: `api_key` prints
+    /// redacted (`Secret(••••)`).
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ActivityRequest")
+            .field("destination", &self.destination)
+            .field("remote_id", &self.remote_id)
+            .field("api_key", &self.api_key)
+            .finish()
+    }
+}
+
+/// The remote activity read (BE-65, SYNC-05): the destination's documented
+/// single-activity read behind a port, so the remote check of a synced ride
+/// names no adapter and no HTTP type.
+///
+/// A sibling of [`UploadPort`] rather than a method on it: the upload path and
+/// the remote check are two different jobs of the same client, and a test
+/// double that scripts uploads does not have to answer reads.
+///
+/// The mapping is the adapter's: 200 → the [`RemoteActivity`] the destination
+/// reports (the fields the app set), 404 → `exists: false` (the remote copy is
+/// gone, `remoteMissing`), and any other answer or transport failure → `Err`
+/// (the read failed; nothing is written and the ride keeps its stored state).
+/// Synchronous like every port (ADR-0005); one call is one request.
+pub trait RemoteActivityPort {
+    /// Read the remote copy of one activity (the 200/404/error mapping above).
+    fn fetch_activity(&self, request: &ActivityRequest) -> Result<RemoteActivity, PortError>;
+}
+
+/// The facts of one failed attempt ([`SyncQueuePort::record_failure`],
+/// BE-58): the attempt number, the core-computed next attempt instant
+/// (`None` = no automatic next attempt), the HTTP status of the answer when
+/// one reached the server, the error line the adapter reported (stored only
+/// after [`redact_credentials`] scrubbed it) and the failure instant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SyncFailure<'a> {
+    /// The attempt number the queue row records.
+    pub attempt: u32,
+    /// When the next attempt may run, epoch milliseconds; `None` when no
+    /// automatic attempt is scheduled (a permanent failure or an auth stop).
+    pub next_attempt_at_ms: Option<i64>,
+    /// The HTTP status that answered, when one reached the server.
+    pub http_status: Option<u16>,
+    /// The error line to store (redacted before it is written); never a key.
+    pub error_text: Option<&'a str>,
+    /// When the failure was recorded, epoch milliseconds.
+    pub at_ms: i64,
+}
+
+/// One queue row of one destination (`sync_queue`, migration 0021, BE-58,
+/// SYNC-02, SYNC-07): the work waiting for one ride at one destination.
+///
+/// `queued_at_ms` is the ride's own start time, written on the first enqueue
+/// (BE-60: the queue row carries the ride start — the `startedAtEpochMs` of
+/// the queue row) and never changes: a restart or a retry uploads the ride
+/// with its original timestamp (SYNC-02). `attempts` counts the attempts
+/// started so far; `next_attempt_at_ms` is the core-computed instant of the
+/// next attempt (`None` when none is scheduled — a permanent failure, an auth
+/// stop or a fresh row) and `state` is the stored word of D-V4-9.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SyncJob {
+    /// The queued ride.
+    pub ride_id: RideId,
+    /// The destination the ride waits for.
+    pub destination: SyncDestination,
+    /// When the ride was queued (its own start time), epoch milliseconds —
+    /// never rewritten.
+    pub queued_at_ms: i64,
+    /// How many attempts this queue row has started.
+    pub attempts: u32,
+    /// When the next attempt may run, epoch milliseconds; `None` when no
+    /// automatic attempt is scheduled or the row is due now.
+    pub next_attempt_at_ms: Option<i64>,
+    /// The stored destination-level state word (D-V4-9).
+    pub state: SyncState,
+    /// The content hash the ride was enqueued with (BE-41's hash, kept so
+    /// duplicate suppression can compare it — BE-63).
+    pub content_hash: String,
+}
+
+/// The stored per-ride, per-destination sync state (`ride_sync_state`,
+/// migration 0021, BE-58): what the screens read for one ride.
+///
+/// `state` is the stored word of D-V4-9; `remote_id` and
+/// `uploaded_at_epoch_ms` are written once on the first successful upload
+/// (D-V4-7); `http_status` and the redacted `error_text` describe the last
+/// failed attempt; `remote_missing` is the `remoteMissing` conflict flag
+/// (BE-65); `content_hash` is the hash of the ride content captured at
+/// enqueue.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RideSyncRecord {
+    /// The ride the state belongs to.
+    pub ride_id: RideId,
+    /// The destination the state belongs to.
+    pub destination: SyncDestination,
+    /// The stored destination-level state word (D-V4-9).
+    pub state: SyncState,
+    /// The destination's activity id, once uploaded; never overwritten by a
+    /// retry of a synced ride (D-V4-7).
+    pub remote_id: Option<String>,
+    /// When the ride reached the destination, epoch milliseconds; `None`
+    /// before the first successful upload.
+    pub uploaded_at_epoch_ms: Option<i64>,
+    /// The content hash captured at enqueue, when the ride was queued.
+    pub content_hash: Option<String>,
+    /// The HTTP status of the last attempt that reached the server.
+    pub http_status: Option<u16>,
+    /// The redacted last error line; never a key or an `Authorization` value.
+    pub error_text: Option<String>,
+    /// Whether the remote copy is gone (`remoteMissing`, BE-65).
+    pub remote_missing: bool,
+    /// When this row was last written, epoch milliseconds.
+    pub updated_at_ms: i64,
+}
+
+/// The stored conflict record of one (ride, destination) (`ride_sync_conflicts`
+/// and its insert-only `ride_sync_conflict_fields`, migration 0023, BE-65,
+/// SYNC-05, D-V4-11): why the remote check flagged the ride, the differing
+/// fields `(field, local, remote)` as evidence and how (or whether) the athlete
+/// closed it.
+///
+/// `resolved_at_ms` and `resolution` are both `None` while the conflict is
+/// open; [`SyncQueuePort::resolve_conflict_row`] and
+/// [`SyncQueuePort::apply_conflict_resolution`] set both once (BE-66) and
+/// never rewrite them. The field rows are insert-only evidence: a later
+/// detection never rewrites the recorded values (D-V4-11).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SyncConflictRecord {
+    /// The conflicted ride.
+    pub ride_id: RideId,
+    /// The destination the conflict belongs to.
+    pub destination: SyncDestination,
+    /// Why the ride is in conflict: `remoteEdited` or `remoteMissing`.
+    pub reason: SyncConflictReason,
+    /// The differing fields in the order they were recorded (`name`,
+    /// `startTime`, `duration`); empty for `remoteMissing`.
+    pub fields: Vec<SyncConflictField>,
+    /// When the remote check detected the conflict, epoch milliseconds.
+    pub detected_at_ms: i64,
+    /// When the athlete closed the conflict, epoch milliseconds; `None` while
+    /// it is open.
+    pub resolved_at_ms: Option<i64>,
+    /// How the athlete closed the conflict (`keepLocal`,
+    /// `keepRemoteMetadata` or `detach`); `None` while it is open.
+    pub resolution: Option<ConflictResolution>,
+}
+
+impl SyncConflictRecord {
+    /// Whether the conflict is still open (`resolved_at_ms` is `None`).
+    pub fn is_open(&self) -> bool {
+        self.resolved_at_ms.is_none()
+    }
+}
+
+/// Who caused an audit row (D-V4-9, SYNC-07): the automatic runner
+/// (`automatic`) or the athlete's own action — manual re-sync, repair, a
+/// conflict resolution (`manual`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SyncActor {
+    /// The background runner or a due instant.
+    Automatic,
+    /// A manual command (`sync_now`, repair, resolve_conflict).
+    Manual,
+}
+
+impl SyncActor {
+    /// Every actor word.
+    pub const ALL: [SyncActor; 2] = [SyncActor::Automatic, SyncActor::Manual];
+
+    /// The stored/wire word: `automatic` or `manual`.
+    pub const fn word(self) -> &'static str {
+        match self {
+            SyncActor::Automatic => "automatic",
+            SyncActor::Manual => "manual",
+        }
+    }
+
+    /// Parse the stored/wire word back; any other value is `None`.
+    pub fn parse(word: &str) -> Option<Self> {
+        match word {
+            "automatic" => Some(SyncActor::Automatic),
+            "manual" => Some(SyncActor::Manual),
+            _ => None,
+        }
+    }
+
+    /// Parse the stored word, answering an unknown word as a loud, permanent
+    /// [`PortError::Store`] — never a silent default.
+    pub fn from_word(word: &str) -> Result<Self, PortError> {
+        Self::parse(word).ok_or_else(|| {
+            PortError::Store(format!(
+                "unknown sync audit actor {word:?} (expected \"automatic\" or \"manual\")"
+            ))
+        })
+    }
+}
+
+/// One row of the append-only sync audit log (`sync_audit_log`, migration
+/// 0021, BE-58, SYNC-07).
+///
+/// `ride_id` is the ride the row names (`None` for a destination-level row);
+/// `category`, `event` and `outcome` are the core's own words;
+/// `error_text` is stored after [`redact_credentials`] scrubbed credential
+/// material out of it — never a key. The log is append-only: there is no
+/// update and no delete (ADR-0023, D-V4-11).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SyncAuditEntry {
+    /// The ride the row belongs to, or `None` for a destination-level row.
+    pub ride_id: Option<RideId>,
+    /// When the event happened, epoch milliseconds.
+    pub at_ms: i64,
+    /// The destination the row belongs to.
+    pub destination: SyncDestination,
+    /// The category word (e.g. `rideUpload`).
+    pub category: String,
+    /// The event word (e.g. `upload`, `repair`, `resolve`).
+    pub event: String,
+    /// What happened (e.g. `uploaded`, `alreadySynced`, `authRejected`).
+    pub outcome: String,
+    /// The HTTP status of the attempt when one reached the server.
+    pub http_status: Option<u16>,
+    /// The redacted error line, if any.
+    pub error_text: Option<String>,
+    /// Who acted: `automatic` or `manual`.
+    pub actor: SyncActor,
+}
+
+/// One read of the audit log (BE-58): the rows in append order (all of them,
+/// or only one ride's when `audit_read` was given a ride id) and how many
+/// rows the log holds in total across every ride (the audit screen's count,
+/// UI-40).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SyncAuditLog {
+    pub entries: Vec<SyncAuditEntry>,
+    pub total_count: u32,
+}
+
+/// The sync queue, the per-ride sync state and the append-only audit log
+/// (BE-58, SYNC-02, SYNC-07, D-V4-11, ADR-0023).
+///
+/// One call is one durable SQLite transaction (ADR-0007, NFR-32/NFR-33): the
+/// queue row, the per-ride state row and the audit row a method writes are
+/// committed together and read back only after commit. The adapter reads no
+/// clock and does no time arithmetic — every instant is passed in by the use
+/// case (`queued_at_ms`, `at_ms`, `now_ms`, `next_attempt_at_ms`).
+///
+/// **The queue is mutable working state** (D-V4-11): the runner inserts,
+/// updates and deletes queue rows; `record_uploaded` writes the `synced` state
+/// with the remote id and the upload instant once and drops the queue row,
+/// and a second call changes nothing; `record_conflict` writes the `conflict`
+/// state and drops the queue row. `sync_audit_log` is **append-only** — the
+/// store refuses every UPDATE and DELETE with an aborting trigger (ADR-0023).
+///
+/// **No credential.** No method takes a key, and every `error_text` is stored
+/// after [`redact_credentials`] scrubbed credential material out of it
+/// (D-V4-12, §2.3 item 12).
+pub trait SyncQueuePort {
+    /// Queue one ride for one destination: one `sync_queue` row (`queued`,
+    /// zero attempts, no next attempt) and the per-ride state row `queued`,
+    /// both carrying `content_hash`. Queuing a (ride, destination) that
+    /// already has a queue row keeps its original `queued_at_ms`, attempts
+    /// and wait; a ride whose per-ride state is already `synced` is not
+    /// queued again (the call changes nothing — BE-63: a synced ride is never
+    /// uploaded twice).
+    fn enqueue(
+        &mut self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+        queued_at_ms: i64,
+        content_hash: &str,
+    ) -> Result<(), PortError>;
+
+    /// The queue rows that may be attempted now: those with
+    /// `next_attempt_at_ms IS NULL OR <= now_ms`, oldest `queued_at_ms` first
+    /// (ties by ride id), never a `synced` or `conflict` row.
+    fn due(&self, destination: SyncDestination, now_ms: i64) -> Result<Vec<SyncJob>, PortError>;
+
+    /// Start an upload attempt: bump the queue row's `attempts` (never lower
+    /// it, at least to `attempt`) and mark the queue row and the per-ride
+    /// state `uploading` at `at_ms`. A (ride, destination) with no queue row
+    /// is a loud [`PortError::Store`].
+    fn mark_uploading(
+        &mut self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+        attempt: u32,
+        at_ms: i64,
+    ) -> Result<(), PortError>;
+
+    /// Record a successful upload: write state `synced`, the remote id and
+    /// `at_ms` to the per-ride state row and drop the queue row, in one
+    /// transaction. Once the ride is `synced` with a remote id a second call
+    /// changes nothing but clears a stale queue row (D-V4-7: the remote id and
+    /// the time are written once); a conflict state is replaced with the new
+    /// remote id (repair, BE-64). A manual re-sync that answers with the same
+    /// remote id keeps the upload instant of the first upload; a new remote id
+    /// (the `remoteMissing` repair, SYNC-05) is recorded with its own instant.
+    fn record_uploaded(
+        &mut self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+        remote_id: &str,
+        at_ms: i64,
+    ) -> Result<(), PortError>;
+
+    /// Record a failed attempt: set the queue row's `attempts` to
+    /// `failure.attempt`, its `next_attempt_at_ms` and state `failed`, and
+    /// the per-ride state `failed` with `failure.http_status` and the redacted
+    /// `failure.error_text` at `failure.at_ms`. `next_attempt_at_ms = None`
+    /// means no automatic next attempt (a permanent failure; an auth stop is
+    /// [`SyncQueuePort::record_auth_stop`]). A (ride, destination) with no
+    /// queue row is a loud [`PortError::Store`].
+    fn record_failure(
+        &mut self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+        failure: &SyncFailure<'_>,
+    ) -> Result<(), PortError>;
+
+    /// Record an authentication refusal (401/403, D-V4-10, SYNC-06, SYNC-09,
+    /// BE-60): the queue row **stays queued** with no next attempt
+    /// (`next_attempt_at_ms = NULL`, `attempts` at least `attempt` and its
+    /// original `queued_at_ms` kept), and the per-ride state goes back to
+    /// `queued` with `http_status` and the redacted `error_text` at `at_ms`.
+    ///
+    /// The destination's `rejected` credential is what stops the attempts, so
+    /// replacing the key resumes the same row with its original timestamp and
+    /// the same `external_id` (SYNC-09) — the row is due again as soon as a
+    /// run is allowed to attempt it. A (ride, destination) with no queue row
+    /// is a loud [`PortError::Store`].
+    fn record_auth_stop(
+        &mut self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+        attempt: u32,
+        http_status: Option<u16>,
+        error_text: Option<&str>,
+        at_ms: i64,
+    ) -> Result<(), PortError>;
+
+    /// Record a conflict with its differing fields (BE-65, SYNC-05, D-V4-11,
+    /// migration 0023): one transaction — drop any queue row, make the per-ride
+    /// state `conflict` at `at_ms` (with `remote_missing` set for
+    /// [`SyncConflictReason::RemoteMissing`] and cleared otherwise), and write
+    /// the conflict row of `ride_sync_conflicts` together with its `fields` in
+    /// the insert-only `ride_sync_conflict_fields`.
+    ///
+    /// A conflict row is written once per detection:
+    ///
+    /// - no row yet → the conflict row (`reason`, `detected_at_ms = at_ms`, no
+    ///   resolution), every field row in the given order and the state at
+    ///   `at_ms`;
+    /// - an open row (`resolved_at_ms` is `None`) → the call changes nothing
+    ///   (the first detection stands: its `detected_at_ms`, reason, fields and
+    ///   the state's `updated_at_ms` keep their values and no field row is
+    ///   duplicated);
+    /// - a resolved row → a fresh detection replaces it (`reason`,
+    ///   `detected_at_ms = at_ms`, resolution cleared), adds every field the
+    ///   ride has no row for (`INSERT OR IGNORE`: the field table is
+    ///   insert-only, so earlier field rows stay as recorded evidence) and
+    ///   sets the state `conflict` at `at_ms`.
+    fn record_conflict(
+        &mut self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+        reason: SyncConflictReason,
+        fields: &[SyncConflictField],
+        at_ms: i64,
+    ) -> Result<(), PortError>;
+
+    /// The stored conflict record of (ride, destination), open or resolved,
+    /// with its differing fields in the order they were recorded; `None` when
+    /// the remote check never flagged the ride.
+    fn conflict(
+        &self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+    ) -> Result<Option<SyncConflictRecord>, PortError>;
+
+    /// Close the open conflict of (ride, destination) with the athlete's
+    /// choice (BE-65's schema half of BE-66, SYNC-05): set `resolved_at_ms` and
+    /// `resolution` in one transaction. The conflict row and its field rows
+    /// stay as the record; the per-ride state row is not touched here. A
+    /// (ride, destination) with no conflict row, or one already resolved, is a
+    /// loud, permanent [`PortError::Store`] — a conflict is resolved once.
+    fn resolve_conflict_row(
+        &mut self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+        choice: ConflictResolution,
+        at_ms: i64,
+    ) -> Result<(), PortError>;
+
+    /// Close the open conflict of (ride, destination) **and** settle the
+    /// ride's sync state for the athlete's choice (BE-66, SYNC-05) in one
+    /// durable transaction:
+    ///
+    /// - the conflict row is closed once exactly as
+    ///   [`SyncQueuePort::resolve_conflict_row`] does it (`resolved_at_ms =
+    ///   at_ms`, `resolution = choice`, the insert-only field rows stay as the
+    ///   recorded evidence of the remote values — for `keepRemoteMetadata`
+    ///   this is the recorded remote metadata kept beside the state);
+    /// - **`keepLocal` / `keepRemoteMetadata`** — the per-ride state row
+    ///   returns to `synced` with its existing `remote_id` and upload instant
+    ///   untouched, `http_status`/`error_text` cleared and `updated_at_ms =
+    ///   at_ms`. The `remote_missing` marker is left as stored: a
+    ///   `remoteMissing` conflict keeps the ride marked remote-missing while
+    ///   local stays authoritative (only a repair re-uploads it and records a
+    ///   new remote id, BE-64). The conflict state row must exist;
+    /// - **`detach`** — the link to the remote copy is dropped: the per-ride
+    ///   state row and any queue row are deleted (the remote id and upload
+    ///   instant are gone and the ride reads `localOnly` / not tracked; a
+    ///   manual repair is the only path that queues it again), the conflict row
+    ///   and its fields stay resolved with `detach`.
+    ///
+    /// A (ride, destination) with no conflict row, or one already resolved, is
+    /// a loud, permanent [`PortError::Store`] and changes nothing (also when
+    /// the state row is missing for `keepLocal`/`keepRemoteMetadata`).
+    fn apply_conflict_resolution(
+        &mut self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+        choice: ConflictResolution,
+        at_ms: i64,
+    ) -> Result<(), PortError>;
+
+    /// How many conflicts of `destination` are open: a ride in the `conflict`
+    /// state whose conflict record carries no resolution yet (`state =
+    /// 'conflict'` and `resolved_at_ms IS NULL`) — the `conflictCount` of the
+    /// sync status view (`SyncStatusDto`). A detected conflict is written to
+    /// both records at once; either closing the row (BE-66) or the ride
+    /// leaving the `conflict` state (a repair that re-uploads, BE-64) ends it.
+    fn conflict_count(&self, destination: SyncDestination) -> Result<u32, PortError>;
+
+    /// Every ride of `destination` whose stored state is `synced` and which
+    /// carries a remote id, ordered by ride id — the rides the remote check
+    /// looks at (BE-65, SYNC-05).
+    fn synced_rides(&self, destination: SyncDestination) -> Result<Vec<RideSyncRecord>, PortError>;
+
+    /// One queue row, if the (ride, destination) is queued.
+    fn queue_row(
+        &self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+    ) -> Result<Option<SyncJob>, PortError>;
+
+    /// Every queue row of `destination` in the queue's order — oldest
+    /// `queued_at_ms` first, ties by ride id — with no wait or state filter
+    /// (a permanently failed row with no next attempt stays listed). The sync
+    /// status view (BE-62, UI-37) renders one row per entry and `sync_now`
+    /// attempts them all regardless of their wait; `due` remains the
+    /// automatic runner's filtered read.
+    fn queue_rows(&self, destination: SyncDestination) -> Result<Vec<SyncJob>, PortError>;
+
+    /// One ride's stored per-destination state, if it has one (`None` = never
+    /// queued, the destination-level `notConfigured` word).
+    fn ride_state(
+        &self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+    ) -> Result<Option<RideSyncRecord>, PortError>;
+
+    /// How many queue rows wait for `destination` (the destination's pending
+    /// count).
+    fn pending_count(&self, destination: SyncDestination) -> Result<u32, PortError>;
+
+    /// Drop the queue row of (ride, destination) without touching the
+    /// per-ride state row (BE-63). A ride already `synced` whose queue row
+    /// survived is taken out of the queue and keeps its `synced` state and
+    /// remote id (the contract of `record_uploaded` writes the remote id and
+    /// the upload instant once). Deleting an absent row is a no-op.
+    fn clear_queue_row(
+        &mut self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+    ) -> Result<(), PortError>;
+
+    /// Drop every working sync row of one tombstoned ride at one destination
+    /// in one transaction (BE-67, SYNC-13): its `sync_queue` row, its
+    /// `ride_sync_state` row, its `ride_sync_conflicts` row and its insert-only
+    /// conflict-field evidence. Used by the runner when it meets a queue row
+    /// whose ride carries a tombstone (a deleted ride is never attempted or
+    /// replayed); the confirmed `RetentionPort::delete_ride` clears every
+    /// destination of the ride in its own transaction. The `sync_audit_log`
+    /// rows remain — the audit is the history of the ride's sync. The ride
+    /// must already carry its tombstone (the conflict-field trigger of
+    /// migration 24 permits the DELETE only then); deleting absent rows is a
+    /// no-op.
+    fn forget_ride(
+        &mut self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+    ) -> Result<(), PortError>;
+
+    /// Put a ride back into the queue for a manual re-sync and repair (BE-64,
+    /// SYNC-08): one queue row in state `queued` with `attempts = 0`,
+    /// `next_attempt_at_ms = NULL` and the given content hash — the backoff
+    /// reset of D-V4-10 — and the per-ride state row `queued` at `at_ms` with
+    /// the last attempt's facts cleared (`http_status`, `error_text`,
+    /// `remote_missing`), keeping `remote_id` and `uploaded_at_epoch_ms` so
+    /// the answer can tell a re-sync of the same remote activity from a new
+    /// one. `queued_at_ms` is the ride's own start time: a row that already
+    /// exists keeps its stored `queued_at_ms` (SYNC-02 — never rewritten).
+    ///
+    /// Unlike [`SyncQueuePort::enqueue`], this deliberately re-queues a ride
+    /// whose state is already `synced` — the manual re-sync of SYNC-08 — and
+    /// overrides a failed row's wait and attempt count. One durable
+    /// transaction; a ride with no state row yet gets both rows created.
+    fn reset_for_repair(
+        &mut self,
+        ride_id: &RideId,
+        destination: SyncDestination,
+        queued_at_ms: i64,
+        content_hash: &str,
+        at_ms: i64,
+    ) -> Result<(), PortError>;
+
+    /// Another ride already `synced` at `destination` with the same content
+    /// hash (BE-63, SYNC-04): the ride whose remote activity this ride's
+    /// duplicate suppression names. `excluding` is the ride being attempted
+    /// and is never answered; only a `synced` row carrying a remote id
+    /// matches. The earliest upload (`uploaded_at_epoch_ms`, then the ride
+    /// id) wins, so the answer is deterministic.
+    fn synced_with_content_hash(
+        &self,
+        destination: SyncDestination,
+        content_hash: &str,
+        excluding: &RideId,
+    ) -> Result<Option<RideSyncRecord>, PortError>;
+
+    /// Append one row to the audit log. Append-only: the store has no update
+    /// and no delete for this table.
+    fn audit_append(&mut self, entry: &SyncAuditEntry) -> Result<(), PortError>;
+
+    /// Read the audit log: every row in append order, or only the rows of
+    /// `ride_id` when given, together with the total row count across the
+    /// whole log.
+    fn audit_read(&self, ride_id: Option<&RideId>) -> Result<SyncAuditLog, PortError>;
+}
+
+/// The remote-check cadence stamp of one destination (`sync_remote_checks`,
+/// migration 25, BE-65 follow-up, SYNC-05).
+///
+/// BE-65's remote check runs for the destination's `synced` rides when the
+/// core's cadence is due (`remote_check_due(last_checked_at_ms, now_ms)`,
+/// `REMOTE_CHECK_INTERVAL_MS` = 1 h). The instant of the last pass is the one
+/// piece of cadence state the cadence owner needs to keep, so it lives beside
+/// the destination's switches and credential record —
+/// [`SyncRemoteCheckPort::remote_check_last_checked_at`] answers `None` when no
+/// pass has run yet, [`SyncRemoteCheckPort::record_remote_check`] stores the
+/// instant of a pass that ran.
+///
+/// The port takes the instant as an argument and reads no clock: the caller
+/// passes the core's `now_ms` (ADR-0005).
+pub trait SyncRemoteCheckPort {
+    /// The instant of the destination's last remote-check pass, epoch
+    /// milliseconds; `None` when no pass has run yet (the first run checks).
+    fn remote_check_last_checked_at(
+        &self,
+        destination: SyncDestination,
+    ) -> Result<Option<i64>, PortError>;
+
+    /// Record that the destination's remote-check pass ran at `at_ms`: one
+    /// durable write replacing the stored instant, and the stored instant read
+    /// back only after commit.
+    fn record_remote_check(
+        &mut self,
+        destination: SyncDestination,
+        at_ms: i64,
+    ) -> Result<i64, PortError>;
+}
+
+/// One destination's stored credential record (`sync_credentials`, migration
+/// 0022, BE-61, SYNC-09, D-V4-12): the reference into the OS keystore and the
+/// key's last four characters — never the key.
+///
+/// `secret_ref` is `statsbiker.sync.<destination>` and the key itself lives
+/// only in [`SecretPort`](crate::SecretPort); `last_four` is the last four
+/// characters of the saved key (what the screen prints as `•••• 7f2a`);
+/// `saved_at_ms` is the instant the record was written; `state` is `saved`
+/// (no refusal known) or `rejected` (a 401/403 stopped the destination's
+/// queue until the key is replaced). No record at all
+/// ([`SyncCredentialsPort::credential_record`] answers `None`) is the
+/// contract's `state: none`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SyncCredentialRecord {
+    /// The destination the record belongs to.
+    pub destination: SyncDestination,
+    /// The keystore reference the key is stored under.
+    pub secret_ref: String,
+    /// The last four characters of the key; never the key.
+    pub last_four: String,
+    /// When the record was written, epoch milliseconds.
+    pub saved_at_ms: i64,
+    /// `saved` or `rejected` (`none` is the absence of a record).
+    pub state: SyncCredentialState,
+}
+
+/// The stored credential record of one destination (BE-61, SYNC-09, D-V4-12,
+/// migration 0022).
+///
+/// **No column can hold the key.** The port carries the keystore reference
+/// and the last four characters only; the key is written to and read from
+/// [`SecretPort`](crate::SecretPort) under the record's `secret_ref` by the
+/// use case, and never reaches the store, an audit row, an error text or a
+/// DTO.
+///
+/// `save_credential_record` is the one write for both a first save and a
+/// rotation (SYNC-09): it records the reference, the last four characters,
+/// the instant and state `saved`, replacing any earlier record under the same
+/// destination while the queue rows and every ride stay untouched.
+/// `mark_rejected` turns the stored state `rejected` (after a 401/403).
+/// `clear_credential_record` deletes the record — the credential half of
+/// Q42 = a's `Disconnect`: the caller deletes the keystore entry through
+/// `SecretPort::delete` and returns the four switches to off; rides and queue
+/// rows stay.
+pub trait SyncCredentialsPort {
+    /// The destination's stored credential record; `None` when no credential
+    /// is saved (the contract's `state: none`).
+    fn credential_record(
+        &self,
+        destination: SyncDestination,
+    ) -> Result<Option<SyncCredentialRecord>, PortError>;
+
+    /// Save (or rotate) the destination's credential record with state
+    /// `saved`; a record already stored for the destination is replaced.
+    /// `last_four` must be exactly four characters and `secret_ref` non-empty
+    /// — anything else is a loud, permanent [`PortError::Store`] and changes
+    /// nothing.
+    fn save_credential_record(
+        &mut self,
+        destination: SyncDestination,
+        secret_ref: &str,
+        last_four: &str,
+        at_ms: i64,
+    ) -> Result<SyncCredentialRecord, PortError>;
+
+    /// Mark the destination's credential `rejected` (the destination answered
+    /// 401/403, SYNC-09); the reference, the last four characters and the
+    /// saved instant stay. A destination with no record is a loud, permanent
+    /// [`PortError::Store`].
+    fn mark_rejected(
+        &mut self,
+        destination: SyncDestination,
+    ) -> Result<SyncCredentialRecord, PortError>;
+
+    /// Delete the destination's credential record (Q42 = a: the record half of
+    /// `Disconnect`); deleting an absent record is a no-op. Rides and queue
+    /// rows are untouched.
+    fn clear_credential_record(&mut self, destination: SyncDestination) -> Result<(), PortError>;
+}
+
+/// What [`SyncQueuePort`] stores in place of the credential in an error text.
+const REDACTED_VALUE: &str = "••••";
+
+/// Scrub credential material out of an error line before it is stored
+/// (D-V4-12, §2.3 item 12): an `Authorization:` value (with its `Basic` /
+/// `Bearer` scheme word), an `API_KEY:` / `api_key=` / `apikey=` value and a
+/// bare `Basic <token>` / `Bearer <token>` each collapse to `••••`.
+///
+/// The store never sees the key, so it cannot compare against it; this
+/// pattern guard is what turns an error text that slipped a key into the
+/// status line or the body message into one that cannot hold it. Applied by
+/// every `error_text` write (and by the testkit double).
+pub fn redact_credentials(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if let Some((marker, kind)) = marker_at(bytes, i) {
+            out.push_str(&text[i..i + marker.len()]);
+            i += marker.len();
+            match kind {
+                MarkerKind::Header => {
+                    copy_spaces(text, &mut i, &mut out);
+                    if let Some(scheme) = scheme_at(bytes, i) {
+                        out.push_str(&text[i..i + scheme.len()]);
+                        i += scheme.len();
+                        copy_spaces(text, &mut i, &mut out);
+                    }
+                    redact_token(text, &mut i, &mut out);
+                }
+                MarkerKind::KeyValue | MarkerKind::Scheme => {
+                    copy_spaces(text, &mut i, &mut out);
+                    redact_token(text, &mut i, &mut out);
+                }
+            }
+        } else {
+            let ch = text[i..]
+                .chars()
+                .next()
+                .expect("i is always a char boundary while scanning");
+            out.push(ch);
+            i += ch.len_utf8();
+        }
+    }
+    out
+}
+
+/// How the marker that was matched redacts what follows it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MarkerKind {
+    /// `Authorization:` — a value with an optional scheme word before the
+    /// token.
+    Header,
+    /// `API_KEY:` / `api_key=` — one token follows the marker.
+    KeyValue,
+    /// `Basic ` / `Bearer ` — one token follows the scheme word.
+    Scheme,
+}
+
+/// The credential-bearing markers this guard knows: `(marker, kind)`. The
+/// match is ASCII case-insensitive.
+const MARKERS: [(&str, MarkerKind); 8] = [
+    ("authorization:", MarkerKind::Header),
+    ("api_key:", MarkerKind::KeyValue),
+    ("api_key=", MarkerKind::KeyValue),
+    ("apikey:", MarkerKind::KeyValue),
+    ("apikey=", MarkerKind::KeyValue),
+    ("api-key:", MarkerKind::KeyValue),
+    ("basic ", MarkerKind::Scheme),
+    ("bearer ", MarkerKind::Scheme),
+];
+
+/// The marker starting at byte `i`, if any. The scheme markers need a word
+/// boundary in front so `basically ` is not mistaken for `Basic `.
+fn marker_at(bytes: &[u8], i: usize) -> Option<(&'static str, MarkerKind)> {
+    for (marker, kind) in MARKERS {
+        let m = marker.as_bytes();
+        if i + m.len() > bytes.len() || !bytes[i..i + m.len()].eq_ignore_ascii_case(m) {
+            continue;
+        }
+        if kind == MarkerKind::Scheme && i > 0 && bytes[i - 1].is_ascii_alphanumeric() {
+            continue;
+        }
+        return Some((marker, kind));
+    }
+    None
+}
+
+/// The `Basic ` / `Bearer ` scheme word starting at `i` (after an
+/// `Authorization:` marker), if any.
+fn scheme_at(bytes: &[u8], i: usize) -> Option<&'static str> {
+    for scheme in ["basic ", "bearer "] {
+        let s = scheme.as_bytes();
+        if i + s.len() <= bytes.len() && bytes[i..i + s.len()].eq_ignore_ascii_case(s) {
+            return Some(scheme);
+        }
+    }
+    None
+}
+
+/// Copy the spaces and tabs at `i` to the output.
+fn copy_spaces(text: &str, i: &mut usize, out: &mut String) {
+    while let Some(ch) = text[*i..].chars().next() {
+        if ch != ' ' && ch != '\t' {
+            break;
+        }
+        out.push(ch);
+        *i += ch.len_utf8();
+    }
+}
+
+/// Replace the credential token at `i` (everything up to the next delimiter)
+/// with `••••`; an empty token is left alone.
+fn redact_token(text: &str, i: &mut usize, out: &mut String) {
+    let start = *i;
+    let mut end = start;
+    for ch in text[start..].chars() {
+        if is_token_delimiter(ch) {
+            break;
+        }
+        end += ch.len_utf8();
+    }
+    if end == start {
+        return;
+    }
+    out.push_str(REDACTED_VALUE);
+    *i = end;
+}
+
+/// Where a credential token ends inside an error line.
+fn is_token_delimiter(ch: char) -> bool {
+    ch.is_whitespace() || matches!(ch, '"' | '\'' | ',' | ';' | ')' | ']' | '&' | '}')
 }
 
 #[cfg(test)]
@@ -411,5 +1199,68 @@ mod tests {
             toggled.set(kind, false);
             assert_eq!(toggled, SyncSwitches::ALL_OFF);
         }
+    }
+
+    #[test]
+    fn audit_actor_words_round_trip_and_unknown_words_are_a_loud_store_error() {
+        let words: Vec<&str> = SyncActor::ALL.iter().map(|actor| actor.word()).collect();
+        assert_eq!(words, ["automatic", "manual"]);
+        for actor in SyncActor::ALL {
+            assert_eq!(SyncActor::parse(actor.word()), Some(actor));
+            assert_eq!(SyncActor::from_word(actor.word()).unwrap(), actor);
+        }
+        assert_eq!(SyncActor::parse("auto"), None);
+        let err = SyncActor::from_word("robot").expect_err("unknown actor");
+        assert!(matches!(err, PortError::Store(_)), "got {err:?}");
+        assert!(err.is_permanent());
+        assert!(err.to_string().contains("robot"), "{err}");
+    }
+
+    #[test]
+    fn redact_credentials_scrubs_a_slipped_key_from_an_error_line() {
+        let key = "test-key-not-real";
+        let cases = [
+            format!("401 Unauthorized: API_KEY:{key} rejected"),
+            format!("401 Unauthorized: api_key={key} rejected"),
+            format!("401 Unauthorized: Authorization: Basic {key}"),
+            format!("401 Unauthorized: authorization:bearer {key}"),
+            format!("401 Unauthorized: Basic {key}"),
+            format!("401 Unauthorized: apikey={key} (budget)"),
+            format!("401 Unauthorized: api-key: {key}"),
+            format!("401 Unauthorized: authorization: {key}"),
+        ];
+        for case in &cases {
+            let scrubbed = redact_credentials(case);
+            assert!(
+                !scrubbed.contains(key),
+                "the key must not survive redaction: {scrubbed}"
+            );
+            assert!(scrubbed.contains(REDACTED_VALUE), "{scrubbed}");
+            assert!(scrubbed.contains("401 Unauthorized"), "{scrubbed}");
+        }
+        assert_eq!(
+            redact_credentials(&format!("401: Authorization: Basic {key}")),
+            "401: Authorization: Basic ••••"
+        );
+        assert_eq!(
+            redact_credentials("429 Too Many Requests"),
+            "429 Too Many Requests",
+            "an error line without credential material is unchanged"
+        );
+        assert_eq!(
+            redact_credentials("basically fine"),
+            "basically fine",
+            "the scheme marker needs a word boundary"
+        );
+        assert_eq!(
+            redact_credentials("API_KEY: rejected"),
+            "API_KEY: ••••",
+            "the token after the marker is redacted whatever it is"
+        );
+        assert_eq!(
+            redact_credentials("401 Unauthorized: API_KEY:"),
+            "401 Unauthorized: API_KEY:",
+            "a marker with no token after it is left alone"
+        );
     }
 }

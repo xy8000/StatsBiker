@@ -1,0 +1,92 @@
+/* <sb-disconnect-sheet> — the Disconnect sheet of the Sync screen (UI-41,
+ * SYNC-16, Q42 = a, DSN-07 `Disconnect — queue — phone`).
+ *
+ * The card, the scrim and the two-action row are the contract DialogShell /
+ * DialogForm; this stylesheet draws the content the sheet places in the
+ * dialog's body slot — the three fact rows (label left, value right, 1 px
+ * rules above and below), the footnote and the refusal line — recolours the
+ * secondary slot to the danger emphasis (`Disconnect`), and lifts the action
+ * row to the 44 px floor at the wide analysis density (the credential dialog's
+ * precedent).
+ *
+ * No colour literal, no new token; [hidden] is honoured explicitly.
+ */
+
+.sb-disconnect-sheet [hidden] {
+  display: none;
+}
+
+/* NFR-63: the layout gate measures the button rect; at the wide analysis
+ * density the contract button is 40 px tall, so the sheet lifts its two
+ * actions to the 44 px floor. */
+.sb-disconnect-sheet .sb-dialog-form__actions > * {
+  min-block-size: var(--density-target-min);
+}
+
+/* `Disconnect` is the dialog's secondary slot with the DANGER emphasis
+ * (DSN-07 decision 5 / the card: `Keep connected` brand, `Disconnect` danger).
+ * The slot sits inside the DialogForm's light DOM, so the sheet recolours it
+ * from here instead of adding a variant to the contract button (the
+ * End-workout precedent). */
+.sb-disconnect-sheet .sb-dialog-form__actions sb-button-secondary {
+  border-color: var(--color-status-danger);
+  color: var(--color-status-danger);
+}
+
+/* The three fact rows: `Rides still pending` / `In conflict` / `Retry pending
+ * automatically` with their values right-aligned; the master's rule-top and
+ * rule-bottom dividers on the block. */
+.sb-disconnect-sheet__rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-block-start: var(--space-3);
+  padding-block: var(--space-2);
+  border-block: 1px solid var(--color-border-subtle);
+  min-inline-size: 0;
+}
+
+.sb-disconnect-sheet__row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-inline-size: 0;
+}
+
+.sb-disconnect-sheet__row-label {
+  min-inline-size: 0;
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sb-disconnect-sheet__row-value {
+  flex: 0 0 auto;
+  font-size: var(--type-small);
+  font-weight: 600;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-primary);
+}
+
+/* The footnote: reconnecting needs the key again. */
+.sb-disconnect-sheet__footnote {
+  margin: var(--space-2) 0 0;
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.2728;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* The refusal line under the footnote. */
+.sb-disconnect-sheet__failure {
+  margin: var(--space-2) 0 0;
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-status-danger);
+  overflow-wrap: anywhere;
+}

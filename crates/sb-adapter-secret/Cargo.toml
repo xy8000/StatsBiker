@@ -1,0 +1,15 @@
+[package]
+name = "sb-adapter-secret"
+description = "Secret adapter: the OS keystore behind SecretPort (keyring, Q41 = a) and the adapter for a build without one."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+sb-ports = { workspace = true }
+keyring = { workspace = true }
+
+[dev-dependencies]
+sb-testkit = { workspace = true }

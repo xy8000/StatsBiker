@@ -53,8 +53,20 @@ import sessionStateStandingFixture from "../../tests/fixtures/session-state-stan
 import sessionStateTonesFixture from "../../tests/fixtures/session-state-tones.json";
 import setRepeatsFixture from "../../tests/fixtures/set-repeats.json";
 import summaryFixture from "../../tests/fixtures/summary.json";
+import syncAuditFixture from "../../tests/fixtures/sync-audit.json";
+import syncAuditFullFixture from "../../tests/fixtures/sync-audit-full.json";
+import syncAuditPreviewFixture from "../../tests/fixtures/sync-audit-preview.json";
+import syncAuditPreviewFullFixture from "../../tests/fixtures/sync-audit-preview-full.json";
+import rideDetailSyncedFixture from "../../tests/fixtures/ride-detail-synced.json";
+import summarySyncedFixture from "../../tests/fixtures/summary-synced.json";
+import historySyncedFixture from "../../tests/fixtures/history-synced.json";
+import syncConflictFixture from "../../tests/fixtures/sync-conflict.json";
+import syncStatusFixture from "../../tests/fixtures/sync-status.json";
+import syncStatusRejectedFixture from "../../tests/fixtures/sync-status-rejected.json";
+import syncStatusSheetsFixture from "../../tests/fixtures/sync-status-sheets.json";
+import syncSwitchesFixture from "../../tests/fixtures/sync-switches.json";
 import workoutLibraryFixture from "../../tests/fixtures/workout-library.json";
-import type { DeviceLineDto, ErrorDto, GoControlMode, LiveReadoutDto, RetentionPolicyDto, SessionStateDto, Transport } from "../ipc";
+import type { DeviceLineDto, ErrorDto, GoControlMode, LiveReadoutDto, RetentionPolicyDto, SessionStateDto, SyncStatusDto, Transport } from "../ipc";
 
 /**
  * The fixture sets a `?fixture=` value may name. The four `pair-*` sets
@@ -88,7 +100,10 @@ export const FIXTURE_SETS = [
   "devices-empty",
   "devices-fault",
   "devices-stale",
-  "error"
+  "error",
+  "sync-rejected",
+  "synced",
+  "sync-sheets"
 ] as const;
 
 export type FixtureSetName = (typeof FIXTURE_SETS)[number];
@@ -116,6 +131,35 @@ const CONNECTION_LOG_EXPORT_FIXTURE = {
   entryCount: connectionLogPreviewFixture.entryCount,
   place: `/home/athlete/Downloads/${connectionLogPreviewFixture.suggestedFileName}`
 };
+
+/**
+ * The `export_sync_audit` answer (UI-39, SYNC-07): the audit log is written
+ * to the Downloads path the fixture save dialog returns. The static fixture
+ * cannot advance state — the preview fixture names the one export.
+ */
+const SYNC_AUDIT_EXPORT_FIXTURE = {
+  fileName: syncAuditPreviewFixture.suggestedFileName,
+  byteCount: 1487,
+  entryCount: syncAuditPreviewFixture.entryCount,
+  place: `/home/athlete/Downloads/${syncAuditPreviewFixture.suggestedFileName}`
+};
+
+/**
+ * The `disconnect` answer (UI-41, Q42 = a, SYNC-16): `Disconnect` deletes the
+ * stored key and returns all four switches to off; every queue row, the queue
+ * counts and every ride stay (Q42 = a). The fixture transport derives it from
+ * the set's own status so the harness shows the cleared credential record
+ * (`none`) and the off switches behind the closed sheet.
+ */
+export function disconnectedStatusAnswer(status: SyncStatusDto): SyncStatusDto {
+  const next = structuredClone(status) as SyncStatusDto;
+  next.credential = { saved: false, lastFour: null, state: "none" };
+  next.switches = {
+    destination: next.switches.destination,
+    switches: next.switches.switches.map((row) => ({ ...row, enabled: false }))
+  };
+  return next;
+}
 
 const DEFAULT_TABLE: Readonly<Record<string, unknown>> = {
   capabilities: capabilitiesFixture,
@@ -166,7 +210,33 @@ const DEFAULT_TABLE: Readonly<Record<string, unknown>> = {
   forget_device: devicesStateFixture,
   set_device_role: DEVICE_LINE_FIXTURE,
   connection_log_preview: connectionLogPreviewFixture,
-  export_connection_log: CONNECTION_LOG_EXPORT_FIXTURE
+  export_connection_log: CONNECTION_LOG_EXPORT_FIXTURE,
+  // The v0.4 sync surface (UI-36; RC-10, RC-11, BE-62, BE-64, BE-66): the
+  // destination's four switches, the status (one queued row, the credential
+  // record `saved`/`lastFour`/`state`, the switches — never a key), the audit
+  // log and the conflict record. The nine commands the shell fixes answer
+  // from these four fixtures; the static answers cannot advance state — DOM
+  // tests install their own transport for that and UI-37 … UI-41 call the
+  // wrappers.
+  sync_switches: syncSwitchesFixture,
+  set_sync_switch: syncSwitchesFixture,
+  sync_status: syncStatusFixture,
+  sync_now: syncStatusFixture,
+  // Q50 = c (UI-37): the switch-on prompt's count (`0` by default — the
+  // default status already has `rideUpload` on) and the answer, which answers
+  // the static status snapshot (the harness does not advance state).
+  sync_earlier_count: 0,
+  enqueue_earlier_rides: syncStatusFixture,
+  set_credential: syncStatusFixture,
+  sync_audit: syncAuditFixture,
+  sync_audit_preview: syncAuditPreviewFixture,
+  export_sync_audit: SYNC_AUDIT_EXPORT_FIXTURE,
+  repair_ride: syncStatusFixture,
+  sync_conflict: syncConflictFixture,
+  resolve_conflict: syncStatusFixture,
+  // `Disconnect` (UI-41, Q42 = a): the key is gone and all four switches are
+  // off; the queue rows and every ride stay.
+  disconnect: disconnectedStatusAnswer(syncStatusFixture)
 };
 
 /**
@@ -292,7 +362,60 @@ const FIXTURES: Record<FixtureSetName, Readonly<Record<string, unknown>>> = {
   // The error state (ISSUE-261): `capabilities` is rejected with the
   // characteristic-not-found message so `?fixture=error` reaches the shell's
   // error screen (and its Details block) from the browser harness.
-  error: fixtureSet(sessionStateFixture)
+  error: fixtureSet(sessionStateFixture),
+  // The credential-rejected sync state (UI-38, SYNC-09, `DSN-07 · Credential
+  // rejected`): the status reads `credential.state: rejected` with the saved
+  // last four `7f2a` and a failed 401 queue row. `set_credential` still
+  // answers the saved status (the harness cannot advance state, so the
+  // replace-key flow in `?route=sync&fixture=sync-rejected` lands on saved).
+  "sync-rejected": {
+    ...fixtureSet(sessionStateFixture),
+    sync_status: syncStatusRejectedFixture,
+    sync_now: syncStatusRejectedFixture,
+    enqueue_earlier_rides: syncStatusRejectedFixture,
+    repair_ride: syncStatusRejectedFixture,
+    resolve_conflict: syncStatusRejectedFixture,
+    set_credential: syncStatusFixture,
+    disconnect: disconnectedStatusAnswer(syncStatusRejectedFixture)
+  },
+  // The per-ride sync state and audit log set (UI-39, SYNC-07): the History
+  // read carries one ride per ride sync word (`synced`, `pending`, `conflict`,
+  // `failed`, `localOnly`), the ride detail carries the upload facts (the
+  // remote id `8f3c2a1` and the upload time) and the audit log carries the
+  // six representative rows (automatic upload, manual repair, 429 failure,
+  // same-hash suppression, remote edit conflict, manual keep-local resolve).
+  // The static fixtures cannot advance state — DOM tests install their own
+  // transport for the paths that change.
+  synced: {
+    ...fixtureSet(sessionStateFixture),
+    ride_history: historySyncedFixture,
+    ride_detail: rideDetailSyncedFixture,
+    ride_summary: summarySyncedFixture,
+    finish_ride: summarySyncedFixture,
+    sync_audit: syncAuditFullFixture,
+    sync_audit_preview: syncAuditPreviewFullFixture,
+    export_sync_audit: {
+      fileName: syncAuditPreviewFullFixture.suggestedFileName,
+      byteCount: 3120,
+      entryCount: syncAuditPreviewFullFixture.entryCount,
+      place: `/home/athlete/Downloads/${syncAuditPreviewFullFixture.suggestedFileName}`
+    }
+  },
+  // The conflict and upload-failed sheets (UI-40, SYNC-05/06/08): the status
+  // carries a `conflict` queue row (`ride-7f3a`, whose `sync_conflict` answer
+  // is the golden remoteEdited record) and a `failed` row (`ride-9c2b`, HTTP
+  // 429, 4 attempts, a scheduled next attempt) so both sheets are reachable
+  // from `?route=sync&fixture=sync-sheets`. The static answers cannot advance
+  // state — the sheets close on the fixture status as it is.
+  "sync-sheets": {
+    ...fixtureSet(sessionStateFixture),
+    sync_status: syncStatusSheetsFixture,
+    sync_now: syncStatusSheetsFixture,
+    enqueue_earlier_rides: syncStatusSheetsFixture,
+    repair_ride: syncStatusSheetsFixture,
+    resolve_conflict: syncStatusSheetsFixture,
+    disconnect: disconnectedStatusAnswer(syncStatusSheetsFixture)
+  }
 };
 
 export function isFixtureSetName(value: string): value is FixtureSetName {

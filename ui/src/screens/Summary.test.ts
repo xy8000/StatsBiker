@@ -36,6 +36,9 @@ import {
   summaryStats,
   sweetSpotLine,
   syncStateLabel,
+  uploadDestinationText,
+  uploadRemoteText,
+  uploadTimeText,
   wideZoneCells,
   wideZoneColumnWidth,
   zoneBarSegments,
@@ -693,8 +696,8 @@ describe("summary sync state rows (UI-16, WKT-23, SYNC-07)", () => {
     const screen = await renderDto(
       withDto({
         sync: [
-          { destination: "Intervals.icu", state: "notConfigured" },
-          { destination: "Strava", state: "notConfigured" }
+          { destination: "Intervals.icu", state: "notConfigured", nextAttemptAtEpochMs: null },
+          { destination: "Strava", state: "notConfigured", nextAttemptAtEpochMs: null }
         ]
       })
     );
@@ -722,6 +725,80 @@ describe("summary sync state rows (UI-16, WKT-23, SYNC-07)", () => {
     expect(syncStateLabel("conflict")).toBe("Conflict");
     expect(syncStateLabel("failed")).toBe("Failed");
     expect(syncStateLabel("paused")).toBe("paused");
+  });
+});
+
+describe("summary upload facts (UI-39, SYNC-01)", () => {
+  const upload = {
+    destination: "intervals",
+    externalId: "statsbiker:ride-7f3a",
+    remoteId: "8f3c2a1",
+    uploadedAtEpochMs: 1797345900000
+  };
+
+  it("renders the destination, remote id and upload time from uploads with the audit link", async () => {
+    const screen = await renderDto(withDto({ uploads: [upload] }));
+    const rows = [...screen.querySelectorAll(".sb-screen-summary__upload-row")];
+    expect(rows).toHaveLength(1);
+    const row = rows[0] as HTMLElement;
+    expect(row.getAttribute("data-destination")).toBe("intervals");
+    expect(row.querySelector(".sb-screen-summary__upload-destination")?.textContent).toBe(
+      "Intervals.icu"
+    );
+    expect(row.querySelector(".sb-screen-summary__upload-remote")?.textContent).toBe("remote 8f3c2a1");
+    const time = row.querySelector<HTMLElement>(".sb-screen-summary__upload-time");
+    expect(time?.hidden).toBe(false);
+    expect(time?.textContent).toBe(uploadTimeText(upload));
+    expect(time?.textContent).toMatch(/^\d{1,2} [A-Z][a-z]{2} · \d{2}:\d{2}$/);
+    // The per-ride audit link sits beside the facts and emits the routed action.
+    const link = row.querySelector<HTMLButtonElement>(".sb-screen-summary__upload-audit");
+    expect(link?.textContent).toBe("Audit log ›");
+    expect(link?.getAttribute("aria-label")).toBe("Audit log for this ride");
+    const routed: Array<Record<string, unknown>> = [];
+    screen.addEventListener("sb-action", (event) => {
+      const detail = (event as CustomEvent<Record<string, unknown>>).detail;
+      if (detail !== null && typeof detail === "object") routed.push({ ...detail });
+    });
+    click(link);
+    expect(routed).toEqual([
+      { name: SUMMARY_ACTIONS.auditLog, route: "audit", rideId: fixtureDto().rideId }
+    ]);
+  });
+
+  it("prints not uploaded yet without a remote id and hides the time line", async () => {
+    const screen = await renderDto(
+      withDto({
+        uploads: [{ ...upload, remoteId: null, uploadedAtEpochMs: null }]
+      })
+    );
+    expect(screen.querySelector(".sb-screen-summary__upload-remote")?.textContent).toBe(
+      "not uploaded yet"
+    );
+    expect(screen.querySelector<HTMLElement>(".sb-screen-summary__upload-time")?.hidden).toBe(true);
+    expect(uploadRemoteText({ remoteId: "  " })).toBe("not uploaded yet");
+    expect(uploadDestinationText({ destination: "intervals" })).toBe("Intervals.icu");
+    expect(uploadTimeText({ uploadedAtEpochMs: null })).toBe("");
+  });
+
+  it("attaches the sync block for uploads alone and keeps the state rows from the destination", async () => {
+    const screen = await renderDto(withDto({ sync: [], uploads: [upload] }));
+    expect(screen.querySelector(".sb-screen-summary__sync")).not.toBeNull();
+    expect(screen.querySelectorAll(".sb-screen-summary__sync-row")).toHaveLength(0);
+    expect(
+      screen.querySelector<HTMLElement>(".sb-screen-summary__sync-list")?.hidden
+    ).toBe(true);
+    expect(screen.querySelectorAll(".sb-screen-summary__upload-row")).toHaveLength(1);
+  });
+
+  it("shows the upload facts in the wide side column too", async () => {
+    const screen = await renderDto(withDto({ uploads: [upload] }));
+    screen.wide = true;
+    await flush();
+    const side = screen.querySelector(".sb-screen-summary__wide-side");
+    expect(side?.querySelectorAll(".sb-screen-summary__upload-row")).toHaveLength(1);
+    expect(
+      side?.querySelector(".sb-screen-summary__upload-audit")?.textContent
+    ).toBe("Audit log ›");
   });
 });
 

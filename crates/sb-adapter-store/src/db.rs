@@ -33,7 +33,7 @@
 //! `ride_hr_zone_times` table (BE-39, ANA-12, Q35 = b), backfilling the rows
 //! for finalised rides whose header carries a max HR; migration 17 adds the
 //! `ride_merges` table behind duplicate detection and merge
-//! (BE-41, DATA-07, Q36 = b); migration 18 adds the `settings.retention_policy` setting, the insert-only `ride_deletions` tombstone table and replaces every ride table's `no_delete` trigger with the tombstone-conditioned form of ADR-0004 as amended ("immutable while it exists; deletion only through the explicit confirmed path", BE-42, DATA-09, Q30 = a); migration 19 adds `settings.athlete_name` (operator request 2026-12-20); migration 20 adds the typed `sync_switches` table behind [`SyncSwitchesPort`](sb_ports::SyncSwitchesPort) (BE-53, SYNC-16). Each is a new numbered
+//! (BE-41, DATA-07, Q36 = b); migration 18 adds the `settings.retention_policy` setting, the insert-only `ride_deletions` tombstone table and replaces every ride table's `no_delete` trigger with the tombstone-conditioned form of ADR-0004 as amended ("immutable while it exists; deletion only through the explicit confirmed path", BE-42, DATA-09, Q30 = a); migration 19 adds `settings.athlete_name` (operator request 2026-12-20); migration 20 adds the typed `sync_switches` table behind [`SyncSwitchesPort`](sb_ports::SyncSwitchesPort) (BE-53, SYNC-16); migration 21 adds `sync_queue`, `ride_sync_state` and the append-only `sync_audit_log` behind [`SyncQueuePort`](sb_ports::SyncQueuePort) (BE-58, SYNC-02, SYNC-07, D-V4-11, ADR-0023); migration 22 adds the typed `sync_credentials` table behind [`SyncCredentialsPort`](sb_ports::SyncCredentialsPort) — the keystore reference and the key's last four characters, never the key (BE-61, SYNC-09, D-V4-12); migration 23 adds the conflict record behind [`SyncQueuePort`](sb_ports::SyncQueuePort) — `ride_sync_conflicts` and the insert-only `ride_sync_conflict_fields` evidence (BE-65, SYNC-05, D-V4-11); migration 24 replaces the conflict-field `no_delete` trigger with its tombstone-conditioned form so the confirmed delete clears the ride's working sync rows with its tombstone (BE-67, SYNC-13); migration 25 adds the typed `sync_remote_checks` table behind [`SyncRemoteCheckPort`](sb_ports::SyncRemoteCheckPort) — the per-destination instant of the last remote-check pass (BE-65 follow-up, SYNC-05). Each is a new numbered
 //! `migrations/NNNN_*.sql` file plus an entry in [`MIGRATIONS`]. A shipped
 //! migration is never edited.
 //!
@@ -176,12 +176,37 @@ const MIGRATIONS: &[Migration] = &[
         sql: include_str!("../migrations/0020_sync_switches.sql"),
         backfill: None,
     },
+    Migration {
+        version: 21,
+        sql: include_str!("../migrations/0021_sync_queue_and_audit.sql"),
+        backfill: None,
+    },
+    Migration {
+        version: 22,
+        sql: include_str!("../migrations/0022_sync_credentials.sql"),
+        backfill: None,
+    },
+    Migration {
+        version: 23,
+        sql: include_str!("../migrations/0023_sync_conflicts.sql"),
+        backfill: None,
+    },
+    Migration {
+        version: 24,
+        sql: include_str!("../migrations/0024_sync_delete_tombstone.sql"),
+        backfill: None,
+    },
+    Migration {
+        version: 25,
+        sql: include_str!("../migrations/0025_sync_remote_check.sql"),
+        backfill: None,
+    },
 ];
 
 /// The schema version this build migrates to (the newest entry of
 /// [`MIGRATIONS`]) — stored on the open store so a read can tell whether a
 /// table a later migration created exists yet (BE-42: the tombstone guard).
-pub(crate) const CURRENT_SCHEMA_VERSION: u32 = 20;
+pub(crate) const CURRENT_SCHEMA_VERSION: u32 = 25;
 
 /// The local store's database handle.
 ///
@@ -191,6 +216,11 @@ pub(crate) const CURRENT_SCHEMA_VERSION: u32 = 20;
 /// [`RideLogPort`](sb_ports::RideLogPort) (BE-03).
 pub struct SqliteStore {
     conn: Connection,
+    /// The database file the store was opened on, kept so the shell can open
+    /// a second independent connection to the same file (BE-62: the sync
+    /// runner's queue writes need `&mut`, while the ride reads borrow the
+    /// first handle).
+    path: std::path::PathBuf,
     /// The schema version the open store runs at, set once `migrate` has
     /// brought the database to [`CURRENT_SCHEMA_VERSION`]. `0` while the
     /// migrations run, so a backfill that reads a ride (migration 15/16)
@@ -206,10 +236,10 @@ impl SqliteStore {
     /// error — never opened on a guess (PLT-09 forward rule).
     pub fn open(path: impl AsRef<Path>) -> Result<Self, PortError> {
         let path = path.as_ref();
-        if let Some(parent) = path.parent() {
-            if !parent.as_os_str().is_empty() {
-                fs::create_dir_all(parent).map_err(db_io_error)?;
-            }
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            fs::create_dir_all(parent).map_err(db_io_error)?;
         }
         let conn = Connection::open(path).map_err(db_error)?;
         // #282: several instances may use the same file. Every write waits
@@ -246,6 +276,7 @@ impl SqliteStore {
             .map_err(db_error)?;
         let store = Self {
             conn,
+            path: path.to_path_buf(),
             schema_version: 0,
         };
         store.migrate()?;
@@ -262,6 +293,16 @@ impl SqliteStore {
     /// adapter does not decide where the data dir is; the caller passes it.
     pub fn open_in_data_dir(data_dir: impl AsRef<Path>) -> Result<Self, PortError> {
         Self::open(data_dir.as_ref().join(DATABASE_FILE_NAME))
+    }
+
+    /// Open a second, independent connection to the same database file
+    /// (BE-62): the shell's sync runner writes the queue and the credential
+    /// record through `&mut self` while the ride reads borrow the first
+    /// handle, so the composition root holds two handles on the one file.
+    /// Every connection is WAL and waits on the busy timeout, so the two see
+    /// each other's committed rows (no write here is held open across a call).
+    pub fn reopen(&self) -> Result<Self, PortError> {
+        Self::open(&self.path)
     }
 
     pub(crate) fn conn(&self) -> &Connection {

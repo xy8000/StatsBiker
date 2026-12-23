@@ -4046,3 +4046,574 @@ at 1440 and 390; attached to card `t_7abda9a8`.
   `crates/sb-app/src/live.rs` (`plan_time_of`), `crates/sb-ipc/tests/live_readout_json.rs`
   (golden + field list), `e2e/live-fixes.spec.ts` (markers on the line, Next moves line and
   markers together), `e2e/free-ride.spec.ts` (markers on the free ride).
+
+## Sync route, ipc surface and fixtures (UI-36, v0.4 implementation plan order 19)
+
+The sync route of the v0.4 Connect plan exists from UI-36 (SYNC-07, SYNC-16,
+PLT-19, NFR-63; `docs/planning/v0.4-implementation-plan.md` order 19), wired
+through the shell, the IPC layer and the fixture harness — with a placeholder
+screen until UI-37 … UI-41 fill the DSN-07 composition:
+
+- `RouteName` (`src/screens/screen.ts`) gains `sync`. `ROUTE_TABLE` adds `sync`
+  with no static back edge — the shell remembers the origin like settings,
+  `freeRideStart` and `pair` (`#syncOrigin`, cleared on disconnect): entered
+  from Settings the back returns to `settings`, a direct boot falls back to
+  `home` — in the wide composition the same edge (home when no origin is
+  known; the laptop's home is L01 Workouts). `WIDE_ROUTES` gains `sync`,
+  `WIDE_NAV_BY_ROUTE` maps it to the `settings` rail item (the surface is
+  reached from Settings), `WIDE_TITLE_KEYS` carries `screens.sync.title` =
+  `Sync` (the 2026-12-12 extension of `docs/penpot/dsn-07-sync.md`:
+  `title Sync`), and `sync` joins `WIDE_BACK_ROUTES` (a flow step with the
+  ScreenHeader back chevron). There is no `sync` nav item — the route is
+  reached from Settings (a later card's entry) and the harness `?route=sync`.
+- `src/screens/Sync.ts` + `Sync.css` are the placeholder: compact/medium the
+  contract `ScreenHeaderPhone` (`Sync`, back) over the screen's own body, wide
+  only the body (the LaptopShell owns header and rail; the wide body caps at
+  the 1152 content column and requests no second viewport height, the content
+  slot is the scroll area). No copy, no read and no control until UI-37 —
+  so the fixture shell boots the route with no console error.
+- `src/ipc.ts` gains the nine sync wrappers with the command names and payload
+  keys RC-10 / RC-11 fix: `syncSwitches()` → `sync_switches`,
+  `setSyncSwitch(kind, enabled)` → `set_sync_switch { kind, enabled }`,
+  `syncStatus()` → `sync_status`, `syncNow()` → `sync_now`,
+  `setCredential(apiKey)` → `set_credential { apiKey }`, `syncAudit(rideId)`
+  → `sync_audit { rideId }` (`null` for the whole log, an id for one ride —
+  the `rideId` key is always sent, matching the `Option<String>` parameter of
+  the shell), `repairRide(rideId)` → `repair_ride { rideId }`,
+  `syncConflict(rideId)` → `sync_conflict { rideId }`,
+  `resolveConflict(rideId, choice)` → `resolve_conflict { rideId, choice }`.
+  `SyncSwitchKind` is the four RC-10 words; `ConflictChoice` the three RC-11
+  choices (`keepLocal | keepRemoteMetadata | detach`). The generated answer
+  types (`SyncSwitchesDto`, `SyncStatusDto`, `SyncAuditDto`,
+  `SyncConflictDto`, `SyncCredentialDto`, `SyncQueueRowDto`,
+  `SyncAuditEntryDto`, `SyncSwitchDto`, `ConflictFieldDto`,
+  `SetCredentialDto`, `ResolveConflictDto`) are re-exported from `ipc.ts`.
+  The key is input only: the only wrapper that carries it is `set_credential`
+  and its answer (and every other sync answer) is a DTO whose credential
+  record is `saved` / `lastFour` / `state`.
+- Fixtures: `ui/tests/fixtures/sync-switches.json` (the RC-10 golden shape,
+  four rows, `rideUpload` on so it agrees with the status fixture),
+  `sync-status.json` (the RC-11 golden status: one queued `ride-7f3a` row,
+  credential `saved` / `7f2a`, the same four switches, next attempt
+  1797445320000), `sync-audit.json` (the golden audit: one automatic upload
+  and one manual repair) and `sync-conflict.json` (the golden `remoteEdited`
+  conflict: `name`, `Sweet Spot 60` vs `Sweet Spot`). None of them carries a
+  key. `src/fixtures/transport.ts` answers the nine commands from those four
+  fixtures (static — the harness does not advance state; the answers are
+  `sync_switches`, `set_sync_switch`, `sync_status`, `sync_now`,
+  `set_credential`, `sync_audit`, `repair_ride`, `sync_conflict`,
+  `resolve_conflict`).
+
+Recorded decisions / conflicts:
+
+- **`sync_switches` has no shell command yet (BE-62 gap, follow-up):** RC-10
+  fixes `sync_switches {}` → `SyncSwitchesDto`, but BE-62 only landed
+  `sync_status`, `set_sync_switch`, `set_credential`, `sync_now`,
+  `repair_ride`, `sync_audit`, `sync_conflict`, `resolve_conflict` and
+  `disconnect` in `apps/laptop/src-tauri/src/commands.rs` (the switches are
+  read through `sync_status.switches`). The wrapper is on the wire per the
+  card; the shell command needs its own follow-up card before UI-37 calls it
+  against the real bridge.
+- **Q49 = a / Q50 = c / Q51 = a / Q42 = a** shape the cards that build the
+  screen, not this placeholder: the one `Ride upload` switch row, the
+  one-time `Upload the N earlier rides?` question, the keep-the-rows
+  switch-off and the Disconnect semantics (the shell's `disconnect` command
+  exists; its wrapper lands with UI-41).
+- The frame's first header read `Intervals.icu`; the 2026-12-12 extension
+  renamed it `Sync`, which is the title the catalogue carries. The plan names
+  four fixtures only, and the nine command answers are derived from them
+  instead of adding five more JSON files (the UI-32 precedent). No new tokens
+  and no component-contract change — the token and component-coverage gates
+  stay untouched.
+
+Tests: `src/screens/Sync.test.ts` (compact/wide compositions, `wide`
+reflection, skeleton, module lifecycle, no command of its own),
+`tests/sync-screen-css.test.ts` (token/var contract, no `@media`, no fixed
+page width, no font-size literal, `[hidden]`, header inset, 1152 wide
+column), `src/app.test.ts` (twelve routes and back edges, `isRoute("sync")`,
+fixture boot of the placeholder, Settings entry → sync → back to origin,
+direct-boot fallback to home), `src/app-wide.test.ts` (WIDE_ROUTES, wide sync
+inside the LaptopShell with the Settings rail item active and the back
+chevron, wide → compact switch), `src/ipc.test.ts` (all nine payload shapes,
+the five switch words and three choices, the declared answer types),
+`src/fixtures/transport.test.ts` (derived command order, the four sync
+fixture answers, no key in any answer or fixture file) and
+`e2e/routes.spec.ts` + `e2e/smoke.spec.ts` (compact and wide sync, Settings
+rail item active, back to home, six-width NFR-63 gate on the route).
+
+## Sync screen — L10 Sync / 12 Sync (UI-37, v0.4 implementation plan order 20)
+
+`ui/src/screens/Sync.ts` + `Sync.css` replace the UI-36 placeholder with the
+DSN-07 surface for this slice (SYNC-07, SYNC-16, SYNC-02, SYNC-06; Q49 = a,
+Q50 = c, Q51 = a). Built from the written record (`docs/penpot/dsn-07-sync.md`
+2026-12-12 titles/headers, the 2026-12-15 five-row queue) since Penpot is out
+of the infrastructure.
+
+- **Header**: title `Sync`. Compact: the contract `ScreenHeaderPhone` with back
+  and the `⟳` action slot (glyph = accessible name `Sync now`); wide: the
+  LaptopShell header — `setHeader("Sync", <aggregate state line>)` and the
+  `Sync now` text action via `setHeaderAction`. Both run `sync_now()` then
+  re-read `sync_status()`.
+- **State line / destination line**: the aggregate `1 conflict · 3 waiting`
+  (or the state word when nothing waits) is the wide header subtitle and the
+  phone body line; the destination line prints `Intervals.icu`, the state word
+  with its 6 px tone dot and `synced HH:MM` from `lastSyncedAtEpochMs`.
+- **Switches**: ONE row (`Ride upload`) — Q49 = a; the DTO, contract and store
+  keep all four rows. It is the contract `ToggleRow` (`ui/src/components/`) with
+  the non-contract switch control `ui/src/lib/switch.ts` (the card's
+  "`cmp / toggle`-shaped switch — no master exists"; the contract `Switch`
+  family stays pending in `scripts/component-coverage-baseline.json` with that
+  reason). Switching off writes `set_sync_switch` and keeps the queued rows
+  (Q51 = a).
+- **Q50 = c prompt**: switching on calls `sync_earlier_count()` first; `0` →
+  write the switch; `N > 0` → the one reusable question dialog
+  `ui/src/lib/questionDialog.ts` (`<sb-question-dialog>`, DialogShell around
+  DialogForm: title = the question, body = the consequence, primary/secondary
+  answers, no close control, `cancel-name` for the scrim/Escape "no answer"
+  exit) asks `Upload the N earlier rides?` with `Upload` / `Keep local`. The
+  switch is written only after the answer; `Keep local` writes it on and
+  queues nothing; `Upload` writes it on and calls
+  `enqueue_earlier_rides("upload")`; Escape or a scrim tap leaves it off.
+- **Queue**: `Queue` section label, one contract `QueueRow` per
+  `SyncQueueRowDto` — label = `workoutName` (em dash on a free/plan-less ride),
+  meta = `<date> · HTTP 429 · next attempt HH:MM · N attempts` (each part only
+  when the DTO carries it),  nested contract `SyncStateChip` (the five D-V4-9
+  words). Empty queue → the quiet `Nothing waiting to upload` line. The
+  conflict row's sheet and its open action are UI-40's.
+- **No `Disconnect`**: UI-41 owns the sheet (Q42 = a).
+- **Loading / error**: contract `EmptyState`; Retry re-reads `sync_status()`.
+
+New contract components (baseline entries removed): `SyncStateChip`,
+`QueueRow`, `ToggleRow`. New non-contract modules under `ui/src/lib/`:
+`switch.ts` (44 × 24 track in a 44 × 44 hit target), `questionDialog.ts`.
+`lib/format.ts` gains `formatClockTime` (24-hour `HH:MM`, the operator
+convention).
+
+Shell seam for Q50 (this PR): BE-62's service comment names the earlier-rides
+prompt as UI-37's and points at `earlier_ride_count` /
+`enqueue_earlier_rides`, but exposed no command. This PR adds the two thin
+commands `sync_earlier_count` (→ `u32`) and `enqueue_earlier_rides { answer }`
+(→ `SyncStatusDto`) in `apps/laptop/src-tauri/src/{service,commands}.rs` and
+`main.rs`, covered by a default-build test in `tests/sync_run_service.rs`
+(`check-command-registry.py`: 61 commands).
+
+Recorded decisions / conflicts:
+
+- **Four switch rows vs Q49 = a**: the card's acceptance text and the
+  2026-12-04/12-12 masters draw four rows; Q49 = a (2026-12-22, binding)
+  shows `Ride upload` only. One row is rendered; the DTO still carries four.
+- **`synced 4 min ago` vs `synced HH:MM`**: the masters print a relative age;
+  the DTO carries only `lastSyncedAtEpochMs` and no clock, so the screen prints
+  the 24-hour clock time (`synced 15:10`).
+- **Header action**: the phone ⟳ slot and the wide `Sync now` text action are
+  one action name (`syncNow`); the wide header is the LaptopShell's (the
+  DSN's 200 × 40 body `Sync now` is not drawn separately).
+- **`Disconnect`** is not drawn (UI-41, Q42 = a).
+
+Tests: `src/screens/Sync.test.ts` (compact content, one switch row, queue
+rows / chips / metas, empty queue, `sync_now` + re-read, switch off, switch on
+with 0 / N earlier rides, Upload / Keep local / Escape / scrim, action errors,
+loading / error + Retry, wide header writers, late answers and input guards),
+`src/components/SyncStateChip.test.ts`, `QueueRow.test.ts`,
+`ToggleRow.test.ts`, `src/lib/switch.test.ts`,
+`src/lib/questionDialog.test.ts`, `src/lib/format.test.ts` (`formatClockTime`),
+`tests/sync-screen-css.test.ts`, `e2e/sync.spec.ts` (compact 390 + wide 1440,
+layout gate) and the updated `e2e/routes.spec.ts` sync test.
+
+## Credential surface — key entry and the rejected state (UI-38, v0.4 implementation plan order 21)
+
+`ui/src/lib/credentialDialog.ts` + `credentialDialog.css` (non-contract
+composition, the question dialog's pattern: contract `DialogShell` around the
+contract `DialogForm`, one content region in its body slot) and the credential
+line on `ui/src/screens/Sync.ts` + `Sync.css` implement the credential surface
+inside the Sync screen (SYNC-09, Q41 = a, `DSN-07 · Credential rejected`).
+
+- **Trigger line** (under the destination, before the switch row): `API key`
+  + the credential record's value — `•••• 7f2a` (saved, from `lastFour`),
+  `No key saved` (`none`), or `HTTP 401 · Paused · •••• 7f2a` (rejected, in
+  the danger tone) — and one native text action (`Save key` / `Replace key`,
+  44 px target floor) that opens the surface. It emits the `syncCredential`
+  action; the screen answers it.
+- **Empty state** (`state: none`, or `entry` after `Replace key`): `No key
+  saved` (none only), the purpose line, ONE masked `<input type="password">`
+  field (`autocomplete="off"`, aria-label `API key`) and the primary
+  `Save key`. `Save key` reads the key through the dialog's `keyValue`, clears
+  the field at once and calls `set_credential { apiKey }`; the answer's
+  `SyncStatusDto` re-renders `•••• <lastFour>` on the dialog and the line.
+  Enter in the field presses `Save key`.
+- **Saved state** (`state: saved`): `•••• 7f2a`, the purpose line, `Replace
+  key` (primary, turns the surface into the entry form) and `Turn sync off`
+  (secondary).
+- **Rejected state** (`state: rejected` — `DSN-07 · Credential rejected`):
+  `HTTP 401` (danger tone) · `Paused`, `•••• 7f2a`, the consequence line and
+  `Replace key` / `Turn sync off`.
+- **`Turn sync off`** calls `set_sync_switch("rideUpload", false)` (via the
+  screen's existing switch write), closes the surface and re-reads
+  `sync_status()`; Q51 = a keeps the queued rows.
+- **Keystore unavailable** (Q41 = a): the DTO carries no keystore flag, so the
+  refusal comes from the core — `set_credential` answers the non-retryable
+  `secret store unavailable`. The screen maps that to the catalogue line (`This
+  key cannot be saved here: no system keystore is available…`), keeps `none`
+  and the entry form, and the still-present `Save key` is the retry. Any other
+  refusal (e.g. `the API key is too short…`) is printed as the core worded it.
+- **The key never lingers**: no event detail carries it, no `console` call
+  prints it, `clearKey()` empties the field before the call, and the fixture
+  record holds only `saved` / `lastFour` / `state`.
+- Close control, scrim tap and Escape emit `credentialClose` and detach the
+  surface without a command.
+
+Fixtures: `ui/tests/fixtures/sync-status-rejected.json` and the
+`?fixture=sync-rejected` set (`sync_status` / `sync_now` / `enqueue_earlier_rides`
+/ `repair_ride` / `resolve_conflict` answer the rejected status; `set_credential`
+answers the saved default so the replace-key flow lands on `•••• 7f2a`).
+
+Recorded decisions / conflicts:
+
+- **No drawn credential entry on `12 Sync` / `L10 Sync`**: the trigger line is
+  added under the destination line; the `DSN-07 · Credential rejected` frame is
+  honoured as the dialog's rejected state.
+- **`HTTP 401` comes from the catalogue**: `SyncCredentialDto` carries `saved`
+  / `lastFour` / `state` only — no HTTP status — so the rejected state prints
+  the master's `HTTP 401` (SYNC-06's permanent auth stop).
+- **`Turn sync off` acts directly**: the master's `dialog / Turn sync off —
+  phone` confirm is not drawn; the card says the action calls
+  `set_sync_switch("rideUpload", false)`.
+- **The dialog lifts its own two actions to the 44 px floor** (NFR-63): the
+  contract button is 40 px at the wide analysis density.
+- **No new token, no component-contract change**; the token and
+  component-coverage gates stay untouched.
+
+Tests: `src/lib/credentialDialog.test.ts` (the three states, props/attributes,
+the single masked field, `keyValue`/`clearKey`, refusal, saving, close paths
+and Escape), `src/screens/Sync.test.ts` (credential helpers, the trigger line,
+empty → save → `•••• <lastFour>`, no console/DOM key leak, empty field, the
+keystore refusal + retry, the core's own refusal, rejected state, `Replace key`
+from rejected, `Turn sync off` + kept queue, close paths, double-press and
+busy guards, stray actions, late answers, wide composition),
+`tests/credential-dialog-css.test.ts` (token/var contract, `[hidden]`, field
+and trigger geometry), `src/fixtures/transport.test.ts` (`sync-rejected` set,
+no key material in the fixtures) and `e2e/sync.spec.ts` (compact saved +
+replace, compact rejected, wide rejected, layout gate).
+
+## Audit log and the ride's sync state on History and the ride detail (UI-39, v0.4 implementation plan order 22)
+
+Order 22 implements SYNC-07's audit log and the per-ride sync state on the
+written record (`docs/penpot/dsn-07-sync.md`, the 2026-12-15 responsive.md
+`DSN-07 · Audit log — laptop` measure, `docs/requirements.md` SYNC-01 /
+SYNC-05 / SYNC-07):
+
+- **The audit log route (`audit`)** — `ui/src/screens/AuditLog.ts` +
+  `AuditLog.css` (`<sb-screen-audit-log>`, `mount/update/unmount`):
+  - **wide** (inside the LaptopShell, its back chevron returns to the route it
+    was entered from and its header reads `Sync`): the `AUDIT LOG` overline
+    with the right-aligned count (`<N> entries` from `SyncAuditDto.totalCount`),
+    the five-column table `TIME / DESTINATION / CATEGORY / EVENT / RESULT`
+    over the frame's 1152 column plan (128/178/218/508/120 px shares; 48 px
+    rows, 40 px header band, 1 px rules, the 38 px gap before RESULT) and
+    `Export log` (contract `ButtonSecondary`, 200 px, 44 px floor) at the
+    bottom right;
+  - **compact**: the contract `ScreenHeaderPhone` `Audit log` with the back
+    control and a stacked row per entry carrying the same five fields;
+  - every row prints the time (`HH:MM`), the destination (`Intervals.icu`),
+    the category, the event with `HTTP <status>` and the redacted error text
+    when the DTO has them, the result (outcome word) and the actor word —
+    `manual` is drawn distinctly (brand toned badge, `data-actor="manual"`).
+    The core's category/event/outcome words map through the catalogue with
+    an as-is fallback; no credential can appear in a row (the DTO carries
+    none, `D-V4-12`);
+  - **40 entries per page** with the load-more control (`N more entries`,
+    44 px target floor), `scroll to load` in the card's words;
+  - **`Export log`**: `sync_audit_preview { rideId }` supplies the core's
+    suggested file name (`YYYY-MM-DD_HHMM_sync-audit-log.txt`), the existing
+    `pick_export_destination { suggestedFileName }` is the native save dialog
+    (a cancelled dialog writes nothing and is not an error) and the new
+    `export_sync_audit { rideId, destinationPath }` writes the plain text.
+    The written state names file, size, rows and the full path; a failure
+    prints the core's line with `Retry`;
+  - **empty / loading / error**: the contract `EmptyState` for the reads (one
+    failing read — `sync_audit` or `sync_audit_preview` — is the screen error
+    state with `Retry`); an empty log reads `Nothing recorded yet…` (whole
+    log) or `No entries for this ride yet` (per-ride) and offers no export.
+- **Entry points**: the laptop Sync screen's `Audit log ›` text link
+  (`audit-link`, UI-39: hidden on the phone, whose column has no audit entry)
+  reads the whole log (`sync_audit { rideId: null }`); the ride detail /
+  historical summary's upload facts row carries `Audit log ›` with the ride id
+  (`sync_audit { rideId }`) and a per-ride export names the ride in the export
+  header. The route is in `WIDE_ROUTES` (LaptopShell, Settings rail item lit),
+  `WIDE_NAV_BY_ROUTE`, `WIDE_TITLE_KEYS`, `WIDE_BACK_ROUTES` and
+  `SCREENS`; `ROUTE_TABLE.audit.back` is `null` with the `#auditOrigin`
+  origin rule (the route it was entered from, `sync` when unknown).
+- **`L12 History` SYNC column**: the five ride words of
+  `HistoryRideDto.syncState` (`localOnly`, `pending`, `synced`, `conflict`,
+  `failed`) map through `screens.history.sync.*`; the 8 px / 6 px dot takes the
+  sync-state chip's tones (`local only` neutral, `pending` info blue,
+  `synced` success, `conflict` warning, `failed` danger — style-guide §9).
+  The row action sheet still keeps `Delete…` only and no row carries an export.
+- **`L11 Ride details` / historical summary**: `SummaryDto.uploads` renders
+  one row per destination (`uploads`: `Intervals.icu`, `remote 8f3c2a1` or
+  `not uploaded yet`, the upload time `2 Dec · 08:12` and the per-ride
+  `Audit log ›` link) under the destination state line (`dto.sync`); the sync
+  block attaches when either list is non-empty. The compact and wide layouts
+  share the block.
+- **Backend surface added with the card** (the card names the plain-text
+  writer and the save dialog; the commands did not exist yet):
+  - `crates/sb-adapter-export/src/sync_audit.rs` — the plain-text writer in the
+    connection-log writer's shape (`# statsbiker sync audit log v1` header,
+    optional `# ride <id>`, `# entries N`, one escaped tab-separated line per
+    row: at_ms, destination, category, event, outcome, http status, actor,
+    error text);
+  - `crates/sb-app/src/sync_audit_export.rs` — the core's suggested name
+    (`YYYY-MM-DD_HHMM_sync-audit-log.txt` from the caller's `ExportStamp`) and
+    the export read (`read_sync_audit_for_export`);
+  - `sb-ipc` types `SyncAuditPreviewDto` and `SyncAuditExportDto` (golden JSON
+    in `tests/golden/sync_audit_{preview,preview_empty,export}_dto.json`,
+    `tests/sync_audit_export_json.rs`, `ts.rs` + `tests/ts_export.rs` +
+    regenerated `ui/src/ipc.generated.ts`);
+  - shell methods `sync_audit_preview` / `export_sync_audit_to`, Tauri commands
+    `sync_audit_preview` and `export_sync_audit` in `commands.rs` + `main.rs`
+    (`check-command-registry.py` green), service test in
+    `apps/laptop/src-tauri/tests/sync_run_service.rs`;
+  - `ui/src/ipc.ts` wrappers `syncAuditPreview` / `exportSyncAudit`, fixture
+    transport entries and the `synced` fixture set (`sync-audit-full.json`,
+    `sync-audit-preview-full.json`, `history-synced.json`,
+    `ride-detail-synced.json`) plus the default `sync-audit-preview.json`.
+- **Shared words**: `destinationLabel` / `stateWordLabel` moved to
+  `ui/src/lib/syncWords.ts` (re-exported by `Sync.ts`) so the Sync screen, the
+  audit view and the summary's upload facts print the same words.
+
+Recorded conflicts / decisions:
+
+- **Wide header title `Sync`**, the overline `AUDIT LOG` + count in the content
+  column (the frame's `overline-log` / `count`), since the frame is a view of
+  the sync surface; the Sync screen's link is the laptop entry only (DSN-07:
+  the phone column has no audit log entry).
+- **`412 entries over 7 days` is printed as `412 entries`**: the RC-11
+  `SyncAuditDto` carries `totalCount` only — no window length and no cap
+  field (the frame's 500-entry hint is not on the canvas). The 7-day span and
+  the cap hint would need a DTO field (follow-up).
+- **The load-more control pages in DTO order** (append order, oldest first,
+  as the frame lists its rows): 40 rows at a time, `N more entries` button —
+  the DSN-09 wording shape (`N earlier entries — scroll to load`) is replaced
+  because the DTO returns the log oldest-first.
+- **`sync_audit_preview` / `export_sync_audit` are new commands** (like RC-09's
+  `connection_log_preview` / `export_connection_log`): the UI may neither pick
+  a path nor build a date (ADR-0006, D-V4-16).
+- **The export has no format choice**: one plain-text `Export log` (the card
+  names a plain-text writer only; no JSON variant is drawn).
+- **Per-ride audit entry**: the card names `auditRead(rideId)` for the
+  per-ride list; it is the `Audit log ›` link on each upload row of the ride
+  details / summary (the DSN-07 conflict frame's per-ride log is UI-40's).
+- **The summary's upload facts live in the existing sync block** (under the
+  destination state line) rather than a new block: WKT-23 says the summary
+  carries the sync state per destination, and the wide side column already
+  holds it.
+
+Tests: `src/screens/AuditLog.test.ts` (the text helpers, compact + wide rows
+with all five fields and the distinct manual actor, the 40-entry page and the
+load-more control, the empty states, the error state + Retry, loading + late
+answers, the export dialog/write/cancel/failure + Retry, the setter and
+unmount paths), `tests/audit-log-css.test.ts` (token/var contract, no media
+query or physical width, `[hidden]`, the wide frame table and the 44 px
+controls), `src/screens/History.test.ts` (the five sync words per row),
+`src/screens/Summary.test.ts` (the upload facts, the `not uploaded yet` case,
+the audit link's routed action, the wide side column),
+`src/screens/Sync.test.ts` (the laptop-only `Audit log ›` link),
+`src/app.test.ts` + `src/app-wide.test.ts` (the route, the origin back edges,
+the per-ride context, the Settings rail item),
+`src/fixtures/transport.test.ts` (the two new wrappers and the `synced` set;
+the fixture carries no key material), `e2e/audit.spec.ts` (compact + wide audit
+view, the 44 px Export log and the written state, the five History words, the
+ride details' upload facts → per-ride audit) and the new `audit` route in
+`e2e/smoke.spec.ts` (six-width NFR-63 gate).
+
+## Conflict sheet and upload-failed retry-and-repair sheet (UI-40, v0.4 implementation plan order 23)
+
+`ui/src/lib/conflictSheet.ts` + `conflictSheet.css` and
+`ui/src/lib/uploadFailedSheet.ts` + `uploadFailedSheet.css` (non-contract
+compositions, the question / credential dialog pattern: contract `DialogShell`
+around the contract `DialogForm`, content in its body slot) and their wiring
+on `ui/src/screens/Sync.ts` implement the two DSN-07 sheets (SYNC-05, SYNC-06,
+SYNC-08).
+
+- **Entry rows.** A `conflict` queue row carries `action: openConflict`; a
+  `failed` row `action: openFailed` (the contract `QueueRow` turns into a
+  button, role `button` / tabindex 0). Both rows' meta ends in `open ›`
+  (DSN-07 2026-12-15). Every other state stays an inert row.
+- **Conflict sheet** (`DSN-07 · Conflict — phone`, wide as the same dialog):
+  the row's ride id reads `sync_conflict { rideId }` first (the sheet attaches
+  only on a record; a refusal lands on the screen's action-error line) and
+  then renders: the reason line (`The copy at Intervals.icu was edited` /
+  `The ride at Intervals.icu is missing`), every differing `fields` row
+  (`FIELD` / `ON THIS DEVICE` / `AT INTERVALS.ICU` — `field`, `localValue`,
+  `remoteValue` verbatim), the audit-log consequence line (`The choice is
+  written to the audit log.`) and the choices `Keep local` (primary dialog
+  action), `Keep remote` (secondary) and `Detach` (a quiet full-width 44 px
+  text action in the body slot). Each sends `resolve_conflict { rideId, choice }`
+  with the contract literal `keepLocal` / `keepRemoteMetadata` / `detach`; the
+  sheet closes on the core's answer and the answered status re-renders the
+  screen; a refusal stays in the sheet as its failure line. `remoteMissing`
+  prints the reason plus the note that only a repair uploads the ride again
+  and shows the empty-fields line (the three choices stay available — the
+  card lists them on the sheet). Close control, scrim tap and Escape emit
+  `conflictClose` and write nothing.
+- **Upload-failed sheet** (`DSN-07 · Upload failed — retry and repair —
+  phone`): opens from the `failed` row with no extra read. The body line is
+  `HTTP 429 · next attempt HH:MM (in 2 h)` from the row's `httpStatus`,
+  `nextAttemptAtEpochMs` and the clock (a permanent failure with no scheduled
+  attempt reads `no automatic attempt`); the body slot carries `Attempts 4`
+  (the row's `attempts`) and `3 rides waiting` (the status's `queuedCount`),
+  the repair footnote (`Repair re-uploads the ride from the local copy and
+  resets the backoff.`) and the refusal line. `Retry now` (primary) calls
+  `sync_now`; `Repair` (secondary) calls `repair_ride { rideId }`; both close
+  on the answered status and re-render it. No progress bar, no percentage, no
+  job type. Close control, scrim tap and Escape emit `failedClose` and write
+  nothing.
+- **Fixture set** `?fixture=sync-sheets` (`ui/tests/fixtures/sync-status-sheets.json`):
+  a `conflict` row `ride-7f3a` (whose `sync_conflict` answer is the golden
+  `sync-conflict.json`) and a `failed` row `ride-9c2b` (HTTP 429, 4 attempts,
+  `queuedCount: 3`); the static `sync_now` / `repair_ride` / `resolve_conflict`
+  answers return the status, so a sheet closes on its action.
+
+Recorded decisions / conflicts:
+
+- **The conflict sheet's three choices**: the card names `Keep local` /
+  `Keep remote` (metadata) / `Detach`; the DSN-07 frame draws `Keep local` +
+  `Keep remote` in the two-action row and `Detach` as the quiet text action
+  (`action-detach`, wired to a `dialog / Detach` confirm). The card wins for
+  the choice count, so `Detach` sits as a 44 px full-width text action above
+  the row and calls `resolve_conflict` directly — no second confirm dialog.
+- **Field names print verbatim**: `ConflictFieldDto.field` is the core's word
+  (`name`, `startTime`, …); no field-name mapping catalogue exists, so the
+  sheet prints it as the DTO carries it (the master's `FTP` sample has no DTO
+  bearer).
+- **`remoteMissing` keeps the three choices**: the DTO doc says only a repair
+  re-uploads such a ride; the sheet states that in its note. The core's
+  `resolve_conflict` accepts every literal for an open conflict.
+- **`in <wait>` is computed in the UI**: D-V4-16 says the core computes the
+  waits, but `SyncQueueRowDto` carries only `nextAttemptAtEpochMs` (no
+  remaining-wait field), so `remainingWaitText` derives `2 h` / `15 min` /
+  `30 s` from that instant and `Date.now()`. A core-supplied wait field would
+  remove the subtraction.
+- **`Attempts 4`, not `Attempts 4 of 5`**: the master prints `of 5` from the
+  5-step `RETRY_LADDER`; the DTO carries `attempts` only, so the sheet prints
+  the count without the cap.
+- **Button order**: `DialogForm` renders secondary left, primary right, so
+  `Repair` sits left of `Retry now` (the frame draws `Retry now` at x 32 and
+  `Repair` at x 199); the two-action row and the emphasis are the contract's.
+- **`HTTP <status>` is the row's `httpStatus`** (unlike UI-38's rejected
+  credential, which prints the master's `HTTP 401` because its DTO carries no
+  status); a row without a status drops the part and prints the attempt line.
+- **No History entry for the sheets in this card**: DSN-07 decision 2 names
+  the ride row in history as a second entry; UI-39 kept `Delete…` only on the
+  History row action sheet, and UI-40's card scopes the two sheets to the Sync
+  screen. `follow-up:` a History conflict/failed row opening the same sheets.
+- **Both sheets lift their own actions to the 44 px floor** (NFR-63): the
+  contract button is 40 px at the wide analysis density. No new token, no
+  component-contract change; the component-coverage baseline is untouched.
+
+Tests: `src/lib/conflictSheet.test.ts` (helpers, composition, every field
+row, remoteMissing, busy / failure / clear, the three choice actions, detach
+while busy, close / scrim / Escape), `src/lib/uploadFailedSheet.test.ts`
+(wait formatting, status line variants, attempts / queued text, composition,
+no progress / percentage, blank defaults, busy / failure / clear, actions and
+close paths), `src/screens/SyncSheets.test.ts` (actionable rows, row meta,
+`sync_conflict` read, the three `resolve_conflict` literals, refusal and late
+answers, `sync_now` / `repair_ride { rideId }`, double press, close paths,
+wide composition, sheet exclusivity), `tests/sync-sheets-css.test.ts` (token
+contract, `[hidden]`, focus ring, 44 px floor, no progress style),
+`src/fixtures/transport.test.ts` (`sync-sheets` set) and
+`e2e/sync-sheets.spec.ts` (compact + wide both sheets, 44 px controls, layout
+gate).
+
+## Disconnect sheet — queue counts and the fate of the data (UI-41, v0.4 implementation plan order 24)
+
+`ui/src/lib/disconnectSheet.ts` + `disconnectSheet.css` (non-contract
+composition, the sheets' pattern: contract `DialogShell` around the contract
+`DialogForm`, content in its body slot), the `disconnect()` wrapper in
+`ui/src/ipc.ts` (`disconnect {}` → `SyncStatusDto`, BE-62) and the entry
+button on `ui/src/screens/Sync.ts` implement SYNC-16's `Disconnect`
+(Q42 = a).
+
+- **Entry button** (`DSN-07 12 Sync` / `L10 Sync` `action-disconnect`): a
+  native `<button class="sb-screen-sync__disconnect">` in a footer pinned to
+  the bottom of the body's content column — full column width at 56 px on the
+  phone, a 200 px block on the 44 px floor at the wide right edge. Its label
+  carries the queue count from `SyncStatusDto.queuedCount`:
+  `Disconnect · 2 rides unsynced` (singular `1 ride unsynced`), plain
+  `Disconnect` when nothing waits (DSN-07 decision 5 — the sheet is never the
+  first warning). Destructive emphasis tokens (`--action-destructive-*`);
+  disabled while `disconnect` runs.
+- **The sheet** (`DSN-07 · Disconnect — queue — phone`, wide as the same
+  dialog): opens with no extra read. The body line is the count-driven
+  fate-of-the-data copy (`2 rides are not uploaded yet. They stay on this
+  device as local only and upload when the queue runs again. Nothing is
+  deleted.`; singular `1 ride is not uploaded yet. It stays …`; nothing
+  waiting `Nothing is waiting to upload. Every ride stays on this device as
+  local only. Nothing is deleted.`). The three fact rows of the master print
+  the two counts from `sync_status` and the queue's retry rule: `Rides still
+  pending` ← `queuedCount`, `In conflict` ← `conflictCount`, `Retry pending
+  automatically` → `on`. The footnote names the reconnect rule
+  (`Reconnecting needs the API key again; queued rides upload when ride
+  upload is back on.`). `Keep connected` (primary, brand) emits
+  `disconnectKeepConnected`; the close control, a scrim tap and Escape emit
+  `disconnectClose` — nothing is sent or written. `Disconnect` (secondary,
+  toned danger by the sheet's stylesheet) emits `disconnectConfirm`; the
+  screen calls `disconnect()` exactly once (double-press guard), closes the
+  sheet on the core's answer and renders the answered status — the credential
+  line reads `No key saved`, the `Ride upload` switch is off, the queue rows
+  stay (Q42 = a: the key is deleted, the switches are off, the queue and
+  every ride stay). A refusal stays in the open sheet as its failure line; a
+  late answer is dropped after unmount.
+- **Fixture transport** answers `disconnect` from the set's own status
+  (`disconnectedStatusAnswer`: credential `none`, all four switches off,
+  queue rows and counts kept) — `?route=sync&fixture=sync-sheets` shows the
+  cleared credential and the kept queue behind the closed sheet.
+
+Recorded decisions / conflicts:
+
+- **One sheet, no second confirm**: the master draws a second confirm
+  (`dialog / Disconnect sync — phone`, danger primary, `Cancel`); the card
+  makes the sheet's own `Disconnect` the confirm that calls the command (the
+  UI-40 Detach precedent). The sheet carries that confirm dialog's title
+  `Disconnect Intervals.icu?`.
+- **The second count is `conflictCount`, not `3 queued workouts`**: the
+  DSN-07 frame's counts (`2 rides still pending`, `3 queued workouts`) come
+  from its frozen four-row backdrop (workout download / library rows); in
+  this slice `SyncStatusDto` carries `queuedCount` (the core's queue rows) and
+  `conflictCount` only (one destination, ride uploads only, D-V4-2). The
+  sheet prints those two.
+- **`Retry pending automatically` reads `on`**: the master's third row; it
+  states the queue's retry rule (SYNC-02: the queue retries by itself, no
+  manual action). After a disconnect the attempts stop until ride upload is
+  on again and the key is saved — the footnote states that half.
+- **Button order**: `DialogForm` renders secondary left, primary right, so
+  `Disconnect` sits left of `Keep connected` (the frame draws `Keep
+  connected` at x 32 and `Disconnect` at x 199). The two-action row, the close
+  control and the emphasis are the contract's; `Disconnect` is the secondary
+  slot recoloured to `color.status.danger` from the sheet's stylesheet (the
+  End-workout precedent), no new token and no component-contract change.
+- **UI-37's "no Disconnect control" assertions are updated**: UI-37's card
+  scoped the sheet out of its own DOM; `Sync.test.ts` and `e2e/sync.spec.ts`
+  now assert the `Disconnect · N rides unsynced` button instead.
+- **`disconnect` joins the ipc surface**: the plan's "no `disconnect` command
+  in the contract (Q42 open)" was written while Q42 was open; BE-62 shipped
+  the `disconnect {}` command (answers `SyncStatusDto`), and this card adds
+  its `ipc.ts` wrapper and fixture answer.
+- **No `Disconnect` entry on the History row**: DSN-07 decision 5 only asks
+  the sync screen's queue surface for it; the credential acts stay on the
+  Sync screen.
+
+Tests: `src/lib/disconnectSheet.test.ts` (count normaliser, the three body
+shapes, composition / rows / footnote, zero counts, busy / failure / clear,
+keepConnected / confirm / close / scrim / Escape),
+`src/screens/SyncDisconnect.test.ts` (button label, the sheet's two counts,
+keepConnected sends nothing, the single `disconnect` call and the cleared
+status with the queue kept, refusal stays, double-press guard, late answers
+after unmount, no-status and closed guards, wide composition, loading / error
+footer), `src/screens/Sync.test.ts` (label helper + button in the compact
+composition), `tests/sync-sheets-css.test.ts` (`disconnectSheet.css` token
+contract, hairline rules, danger secondary, 44 px floor),
+`tests/sync-screen-css.test.ts` (the footer and destructive button),
+`src/fixtures/transport.test.ts` (`disconnect` in the wrapped-command list and
+in every sync set) and `e2e/sync-disconnect.spec.ts` (compact + wide, layout
+gate, the cleared status behind the closed sheet).

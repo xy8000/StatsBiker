@@ -1,0 +1,1461 @@
+// <sb-screen-sync> — L10 Sync (wide) / 12 Sync (compact) (UI-37, v0.4
+// implementation plan order 20; SYNC-07, SYNC-16, SYNC-02, SYNC-06; Q49 = a,
+// Q50 = c, Q51 = a).
+//
+// Built from the written record (Penpot is out of the infrastructure since
+// 2026-12-20): `docs/penpot/dsn-07-sync.md` (the 2026-12-12 titles and
+// headers, the 2026-12-15 five-row queue) and the card's scope:
+//
+//   - header: title `Sync`. Compact: the contract ScreenHeaderPhone with the
+//     back control and the `⟳` action slot (glyph = accessible name `Sync
+//     now`); wide: the LaptopShell header — `Sync` with the aggregate state
+//     line as its subtitle (`setHeader`) and the `Sync now` text action
+//     (`setHeaderAction`). Both call `sync_now()` and re-read `sync_status()`;
+//   - the aggregate state line (`1 conflict · 3 waiting`, or the state word
+//     when nothing waits): the phone body line, the wide header subtitle;
+//   - the destination line: `Intervals.icu`, the state word, `synced HH:MM`
+//     from `lastSyncedAtEpochMs`;
+//   - the switch row(s): ONE row now — `Ride upload` (Q49 = a: the core, the
+//     contract and the store keep all four rows; the screen renders the
+//     `rideUpload` row only) as the contract ToggleRow with the non-contract
+//     switch control (ui/src/lib/switch.ts). Switching off keeps the queued
+//     rows and stops the attempts (Q51 = a). Switching on asks once `Upload
+//     the N earlier rides?` with `Upload` / `Keep local` (Q50 = c) through
+//     the one reusable question dialog (ui/src/lib/questionDialog.ts) when
+//     `sync_earlier_count()` > 0; the switch is written only after the answer
+//     — a scrim tap or Escape leaves it off — and `Upload` queues the earlier
+//     rides through `enqueue_earlier_rides("upload")`;
+//   - `QUEUE` overline + one contract QueueRow per `SyncQueueRowDto` (label =
+//     `workoutName` or `—`, meta = `<date> · HTTP 429 · next attempt HH:MM ·
+//     N attempts` from the DTO's fields, chip = the state word in the five
+//     drawn states); the quiet empty line when the queue is empty. The
+//     conflict row's sheet and its open action are UI-40's;
+//   - the credential surface (UI-38, SYNC-09, Q41 = a): a line under the
+//     destination (`API key · •••• 7f2a | No key saved | HTTP 401 · Paused ·
+//     •••• 7f2a`, action `Save key` / `Replace key`) opening the
+//     `<sb-credential-dialog>` (ui/src/lib/credentialDialog.ts): the empty
+//     state (`No key saved`, purpose line, one masked password field, `Save
+//     key`), the saved state (`•••• 7f2a`, `Replace key`, `Turn sync off`)
+//     and the rejected state (`HTTP 401 · Paused`, `•••• 7f2a`, `Replace key`,
+//     `Turn sync off` — `DSN-07 · Credential rejected`). `Save key` calls
+//     `set_credential { apiKey }` and re-renders the answered record; a
+//     keystore-unavailable refusal (the core's `secret store unavailable`,
+//     Q41 = a) renders the catalogue line and keeps `none` with the field for
+//     the retry; `Turn sync off` calls `set_sync_switch("rideUpload", false)`;
+//   - the `Disconnect` destructive action (UI-41, SYNC-16, Q42 = a, DSN-07
+//     `12 Sync` / `L10 Sync` `action-disconnect`): the full-width phone button
+//     (200 px at the wide edge) whose label carries the count — `Disconnect ·
+//     2 rides unsynced` from `SyncStatusDto.queuedCount`, plain `Disconnect`
+//     with nothing queued (DSN-07 decision 5). Pressing it opens the
+//     `<sb-disconnect-sheet>` (ui/src/lib/disconnectSheet.ts) with the two
+//     counts and the fate-of-the-data copy; `Keep connected` sends nothing,
+//     `Disconnect` calls the core's `disconnect` command (the key is deleted,
+//     the credential record cleared, all four switches off — the queue rows
+//     and every ride stay, Q42 = a) and the screen renders the answered status.
+//
+// Reads: `sync_status()` on mount; `sync_now()` + `sync_status()` on `Sync
+// now`; `set_sync_switch()` (+ `sync_earlier_count()` /
+// `enqueue_earlier_rides()`) on the switch; `set_credential()` on `Save key`;
+// `disconnect()` on the Disconnect sheet's confirm.
+// Loading and error are the contract EmptyState; Retry re-reads. Late answers
+// are dropped by a generation token.
+//
+// Recorded conflicts (PR body + README): the card's acceptance names "all
+// four switch rows" and the 2026-12-04/12-12 masters draw four; Q49 = a
+// (2026-12-22, binding) makes the screen show `Ride upload` only. The masters
+// print `synced 4 min ago`; the DTO carries no clock, so the screen prints
+// `synced HH:MM` (24-hour, the operator convention). Neither `12 Sync` nor
+// `L10 Sync` draws a credential entry; the trigger line is added under the
+// destination (UI-38). The DTO carries no HTTP status on the credential
+// record, so the rejected state prints the master's `HTTP 401`.
+//
+// Every colour, type step, radius and spacing resolves from the token layer;
+// no colour literal, no new token.
+
+import "./Sync.css";
+import { EmptyState } from "../components/EmptyState";
+import { QueueRow } from "../components/QueueRow";
+import { ScreenHeaderPhone } from "../components/ScreenHeaderPhone";
+import { SectionLabel } from "../components/SectionLabel";
+import { ToggleRow } from "../components/ToggleRow";
+import { t } from "../copy/strings";
+import {
+  disconnect,
+  enqueueEarlierRides,
+  repairRide,
+  resolveConflict,
+  setCredential,
+  setSyncSwitch,
+  syncConflict,
+  syncEarlierCount,
+  syncNow,
+  syncStatus,
+  toErrorDto,
+  type ConflictChoice,
+  type EarlierRidesAnswer,
+  type ErrorDto,
+  type SyncConflictDto,
+  type SyncQueueRowDto,
+  type SyncStatusDto
+} from "../ipc";
+import { CONFLICT_ACTIONS, ConflictSheet } from "../lib/conflictSheet";
+import {
+  CREDENTIAL_ACTIONS,
+  CredentialDialog,
+  normaliseCredentialWord,
+  type CredentialWord
+} from "../lib/credentialDialog";
+import { SbElement } from "../lib/element";
+import {
+  DISCONNECT_ACTIONS,
+  DisconnectSheet,
+  countOrZero
+} from "../lib/disconnectSheet";
+import { formatClockTime } from "../lib/format";
+import { QuestionDialog } from "../lib/questionDialog";
+import { destinationLabel, stateWordLabel } from "../lib/syncWords";
+import {
+  UPLOAD_FAILED_ACTIONS,
+  UploadFailedSheet
+} from "../lib/uploadFailedSheet";
+import { formatHistoryWhen } from "./History";
+import type { ScreenContext } from "./screen";
+
+/** The sb-action names the Sync screen answers (and emits to the shell). */
+export const SYNC_ACTIONS = {
+  /** `Sync now` — the compact header `⟳` and the wide header text action. */
+  syncNow: "syncNow",
+  /** The error state's `Retry` — re-reads `sync_status()`. */
+  retry: "retrySync",
+  /** The `Ride upload` switch — `{ checked }` carries the asked-for value. */
+  toggle: "syncToggle",
+  /** The switch-on prompt's `Upload` answer (Q50 = c). */
+  promptUpload: "promptUpload",
+  /** The switch-on prompt's `Keep local` answer (Q50 = c). */
+  promptKeepLocal: "promptKeepLocal",
+  /** A scrim tap or Escape on the prompt — no answer, nothing written. */
+  promptDismiss: "promptDismiss",
+  /** The credential trigger line on the screen — opens the credential surface. */
+  credential: "syncCredential",
+  /** A `conflict` queue row — reads `sync_conflict` and opens its sheet (UI-40). */
+  openConflict: "openConflict",
+  /** A `failed` queue row — opens the upload-failed retry-and-repair sheet. */
+  openFailed: "openFailed",
+  /** The wide `Audit log ›` link (UI-39) — routes to the audit log view. */
+  auditLog: "syncAuditLog",
+  /** The `Disconnect` button (UI-41) — opens the Disconnect sheet. */
+  disconnect: "syncDisconnect"
+} as const;
+
+/**
+ * The shared destination and state words live in `ui/src/lib/syncWords.ts`
+ * (UI-39: the audit log and the summary's upload facts print the same words).
+ * Re-exported here so the screen's own module stays the one import for its
+ * callers and tests.
+ */
+export { destinationLabel, stateWordLabel };
+
+/**
+ * The aggregate state line (the wide header subtitle and the phone's line):
+ * `1 conflict · 3 waiting` while anything waits or conflicts, else the state
+ * word (`Synced`, `Not configured`, …). The counts come from the DTO; the
+ * screen adds no arithmetic.
+ */
+export function aggregateStateLine(dto: SyncStatusDto): string {
+  const parts: string[] = [];
+  const conflicts = Number.isFinite(dto.conflictCount) ? Math.max(0, Math.round(dto.conflictCount)) : 0;
+  const queued = Number.isFinite(dto.queuedCount) ? Math.max(0, Math.round(dto.queuedCount)) : 0;
+  const separator = t("screens.sync.line.separator");
+  if (conflicts > 0) {
+    const word =
+      conflicts === 1
+        ? t("screens.sync.line.conflictOne")
+        : t("screens.sync.line.conflictOther");
+    parts.push(`${conflicts} ${word}`);
+  }
+  if (queued > 0) parts.push(`${queued} ${t("screens.sync.line.waiting")}`);
+  if (parts.length === 0) parts.push(stateWordLabel(dto.state));
+  return parts.join(separator);
+}
+
+/** `synced HH:MM` from `lastSyncedAtEpochMs`, or "" before the first upload. */
+export function destinationSyncedText(dto: SyncStatusDto): string {
+  const clock = formatClockTime(dto.lastSyncedAtEpochMs);
+  return clock === "" ? "" : `${t("screens.sync.line.synced")} ${clock}`;
+}
+
+/** True when the DTO's `rideUpload` switch (one of the four rows) is on. */
+export function rideUploadEnabled(dto: SyncStatusDto): boolean {
+  const rows = dto.switches !== null && Array.isArray(dto.switches.switches) ? dto.switches.switches : [];
+  return rows.some((row) => row.kind === "rideUpload" && row.enabled === true);
+}
+
+/** The queue row's label: the workout name, or the em dash on a free ride. */
+export function queueRowLabel(row: SyncQueueRowDto): string {
+  const name = row.workoutName ?? "";
+  return name === "" ? t("screens.sync.queue.noWorkout") : name;
+}
+
+/**
+ * The queue row's meta line: the ride's own start (`2 Dec · 08:12`), the last
+ * HTTP status (`HTTP 429`), the core's next attempt instant (`next attempt
+ * 15:10` from `nextAttemptAtEpochMs`) and the attempt count — each part only
+ * when the DTO carries it. Empty only when a row carries none of them.
+ */
+export function queueRowMeta(row: SyncQueueRowDto): string {
+  const separator = t("screens.sync.queue.separator");
+  const parts: string[] = [];
+  const when = formatHistoryWhen(row.startedAtEpochMs);
+  if (when !== "") parts.push(when);
+  if (row.httpStatus !== null && row.httpStatus !== undefined) {
+    parts.push(`${t("screens.sync.queue.httpPrefix")} ${row.httpStatus}`);
+  }
+  const attemptAt = formatClockTime(row.nextAttemptAtEpochMs);
+  if (attemptAt !== "") {
+    parts.push(`${t("screens.sync.queue.nextAttempt")} ${attemptAt}`);
+  }
+  const attempts = Number.isFinite(row.attempts) ? Math.max(0, Math.round(row.attempts)) : 0;
+  if (attempts > 0) {
+    const word =
+      attempts === 1
+        ? t("screens.sync.queue.attemptOne")
+        : t("screens.sync.queue.attemptOther");
+    parts.push(`${attempts} ${word}`);
+  }
+  return parts.join(separator);
+}
+
+/** The switch-on prompt's question: `Upload the N earlier rides?`. */
+export function promptTitle(count: number): string {
+  const rides =
+    count === 1 ? t("screens.sync.prompt.rideOne") : t("screens.sync.prompt.rideOther");
+  return `${t("screens.sync.prompt.titlePrefix")} ${count} ${rides}?`;
+}
+
+/**
+ * The `Disconnect` button's label (UI-41, DSN-07 decision 5): `Disconnect ·
+ * 2 rides unsynced` from `SyncStatusDto.queuedCount`, plain `Disconnect` when
+ * nothing waits — the label carries the count so the sheet is never the first
+ * warning.
+ */
+export function disconnectLabel(dto: SyncStatusDto): string {
+  const queued = countOrZero(dto.queuedCount);
+  const label = t("screens.sync.disconnect.label");
+  if (queued === 0) return label;
+  const word =
+    queued === 1
+      ? t("screens.sync.disconnect.unsyncedOne")
+      : t("screens.sync.disconnect.unsyncedOther");
+  return `${label}${t("screens.sync.line.separator")}${queued} ${word}`;
+}
+
+/** The credential record's state word of a status DTO (normalised). */
+export function credentialStateOf(dto: SyncStatusDto): CredentialWord {
+  const record = dto.credential as { state?: unknown } | null | undefined;
+  if (record === null || record === undefined || typeof record !== "object") return "none";
+  return normaliseCredentialWord(record.state);
+}
+
+/** The stored key's last four characters from the DTO, or "" when unknown. */
+export function credentialLastFour(dto: SyncStatusDto): string {
+  const record = dto.credential as { lastFour?: unknown } | null | undefined;
+  if (record === null || record === undefined || typeof record !== "object") return "";
+  return typeof record.lastFour === "string" ? record.lastFour : "";
+}
+
+/** `•••• 7f2a` from the last four characters; the bare mask when empty. */
+export function maskedCredential(lastFour: string): string {
+  const mask = t("screens.sync.credential.mask");
+  return lastFour === "" ? mask : `${mask} ${lastFour}`;
+}
+
+/**
+ * The credential trigger line's value: `No key saved` in the empty state,
+ * the masked last four when saved, and `HTTP 401 · Paused · •••• 7f2a` in the
+ * rejected state (the `DSN-07 · Credential rejected` words over the masked
+ * key). The DTO carries no last four for `none`.
+ */
+export function credentialSummaryText(dto: SyncStatusDto): string {
+  const state = credentialStateOf(dto);
+  if (state === "none") return t("screens.sync.credential.empty");
+  const masked = maskedCredential(credentialLastFour(dto));
+  if (state === "rejected") {
+    const dot = t("screens.sync.line.separator");
+    return `${t("screens.sync.credential.rejectedHttp")}${dot}${t(
+      "screens.sync.credential.rejectedPaused"
+    )}${dot}${masked}`;
+  }
+  return masked;
+}
+
+/** The credential trigger line's action label: `Save key` or `Replace key`. */
+export function credentialActionLabel(dto: SyncStatusDto): string {
+  return credentialStateOf(dto) === "none"
+    ? t("screens.sync.credential.saveKey")
+    : t("screens.sync.credential.replaceKey");
+}
+
+/**
+ * True when the core refused `set_credential` for want of an OS keystore
+ * (Q41 = a: `PortError::SecretUnavailable`, rendered `secret store
+ * unavailable`). The screen states the catalogue refusal line for it and
+ * keeps the field for the retry; any other refusal prints the core's message.
+ */
+export function isKeystoreUnavailable(error: ErrorDto): boolean {
+  return error.message.toLowerCase().includes("secret store unavailable");
+}
+
+interface SyncParts {
+  readonly header: ScreenHeaderPhone;
+  readonly body: HTMLDivElement;
+  readonly content: HTMLDivElement;
+  readonly stateLine: HTMLParagraphElement;
+  readonly destination: HTMLDivElement;
+  readonly destinationName: HTMLSpanElement;
+  readonly destinationState: HTMLSpanElement;
+  readonly destinationSynced: HTMLSpanElement;
+  readonly credential: HTMLDivElement;
+  readonly credentialLabel: HTMLSpanElement;
+  readonly credentialValue: HTMLSpanElement;
+  readonly credentialAction: HTMLButtonElement;
+  readonly toggle: ToggleRow;
+  readonly queueLabel: SectionLabel;
+  readonly queue: HTMLDivElement;
+  readonly queueEmpty: HTMLParagraphElement;
+  readonly auditLink: HTMLButtonElement;
+  readonly actionError: HTMLParagraphElement;
+  readonly disconnectFooter: HTMLDivElement;
+  readonly disconnectButton: HTMLButtonElement;
+  readonly loading: EmptyState;
+  readonly errorView: EmptyState;
+  readonly question: QuestionDialog;
+  readonly credentialDialog: CredentialDialog;
+  readonly conflictSheet: ConflictSheet;
+  readonly failedSheet: UploadFailedSheet;
+  readonly disconnectSheet: DisconnectSheet;
+}
+
+export class ScreenSync extends SbElement {
+  static observedAttributes = ["wide"];
+  static override booleanAttributes = ["wide"];
+
+  #wide = false;
+  #parts: SyncParts | null = null;
+  #dto: SyncStatusDto | null = null;
+  #errorMessage = "";
+  #actionError: string | null = null;
+  #promptCount: number | null = null;
+  #credentialOpen = false;
+  #credentialEntry = false;
+  #credentialSaving = false;
+  #credentialRefusal = "";
+  #conflictRideId: string | null = null;
+  #conflictDto: SyncConflictDto | null = null;
+  #failedRideId: string | null = null;
+  #sheetBusy = false;
+  #sheetFailure = "";
+  #disconnectOpen = false;
+  #disconnectBusy = false;
+  #disconnectFailure = "";
+  #sheetToken = 0;
+  #arrangement = "";
+  #busy = false;
+  #generation = 0;
+  #loadToken = 0;
+  #toggleToken = 0;
+
+  /** The wide shell header writer (mount passes ScreenContext.setHeader). */
+  public setHeader: ((title: string, subtitle: string) => void) | null = null;
+
+  /** The wide shell header action writer (`Sync now`). */
+  public setHeaderAction: ((label: string, actionName: string) => void) | null = null;
+
+  constructor() {
+    super();
+    this.addEventListener("sb-action", this.onAction);
+  }
+
+  disconnectedCallback(): void {
+    // Leaving the route drops every answer still on its way.
+    this.#generation += 1;
+    this.#toggleToken += 1;
+    this.#sheetToken += 1;
+  }
+
+  /** True when the screen draws its wide composition (the LaptopShell route). */
+  get wide(): boolean {
+    return this.#wide;
+  }
+
+  set wide(value: boolean) {
+    const next = value === true;
+    if (next === this.#wide) return;
+    this.#wide = next;
+    this.reflectBoolean("wide", next);
+    this.requestRender();
+  }
+
+  /** The last `sync_status` answer, or null before it arrived. */
+  get dto(): SyncStatusDto | null {
+    return this.#dto;
+  }
+
+  /** The screen error message (the failed `sync_status` read), or "". */
+  get errorMessage(): string {
+    return this.#errorMessage;
+  }
+
+  /** The failed command's message line, or null. */
+  get actionError(): string | null {
+    return this.#actionError;
+  }
+
+  /** The open switch-on prompt's earlier-ride count, or null when closed. */
+  get promptEarlierCount(): number | null {
+    return this.#promptCount;
+  }
+
+  /** True while the credential surface is attached. */
+  get credentialOpen(): boolean {
+    return this.#credentialOpen;
+  }
+
+  /** True while the credential surface shows the key entry form. */
+  get credentialEntry(): boolean {
+    return this.#credentialEntry;
+  }
+
+  /** The credential surface's refusal / error line, or "". */
+  get credentialRefusal(): string {
+    return this.#credentialRefusal;
+  }
+
+  /** True while the conflict sheet is attached (after its `sync_conflict` answer). */
+  get conflictOpen(): boolean {
+    return this.#conflictDto !== null && this.#conflictRideId !== null;
+  }
+
+  /** The conflict record the open sheet shows, or null. */
+  get conflictDto(): SyncConflictDto | null {
+    return this.#conflictDto;
+  }
+
+  /** True while the upload-failed retry-and-repair sheet is attached. */
+  get failedOpen(): boolean {
+    return this.#failedRideId !== null;
+  }
+
+  /** The ride id the failed sheet repairs, or null while it is closed. */
+  get failedRideId(): string | null {
+    return this.#failedRideId;
+  }
+
+  /** True while the Disconnect sheet is attached. */
+  get disconnectOpen(): boolean {
+    return this.#disconnectOpen;
+  }
+
+  /** True while the `disconnect` command runs (the confirm is guarded). */
+  get disconnectBusy(): boolean {
+    return this.#disconnectBusy;
+  }
+
+  /** Start the surface: clear the state and read `sync_status()`. */
+  begin(): void {
+    this.#generation += 1;
+    this.#toggleToken += 1;
+    this.#sheetToken += 1;
+    this.#dto = null;
+    this.#errorMessage = "";
+    this.#actionError = null;
+    this.#promptCount = null;
+    this.#credentialOpen = false;
+    this.#credentialEntry = false;
+    this.#credentialSaving = false;
+    this.#credentialRefusal = "";
+    this.#conflictRideId = null;
+    this.#conflictDto = null;
+    this.#failedRideId = null;
+    this.#sheetBusy = false;
+    this.#sheetFailure = "";
+    this.#disconnectOpen = false;
+    this.#disconnectBusy = false;
+    this.#disconnectFailure = "";
+    this.#busy = false;
+    this.requestRender();
+    this.load();
+  }
+
+  protected render(): void {
+    this.classList.add("sb-screen-sync");
+    this.setAttribute("data-layout", this.#wide ? "wide" : "compact");
+    const parts = this.ensureParts();
+    if (this.#wide) {
+      // The LaptopShell owns the header and the rail; the phone header is
+      // simply not attached in the wide composition.
+      this.setHeader?.(
+        t("screens.sync.title"),
+        this.#dto === null ? "" : aggregateStateLine(this.#dto)
+      );
+      this.setHeaderAction?.(t("screens.sync.syncNow"), SYNC_ACTIONS.syncNow);
+    } else {
+      parts.header.applyProps({
+        title: t("screens.sync.title"),
+        back: true,
+        actionLabel: t("screens.sync.syncNow"),
+        actionGlyph: t("screens.sync.syncGlyph"),
+        actionName: SYNC_ACTIONS.syncNow
+      });
+    }
+    this.renderBody(parts);
+    this.compose(parts);
+  }
+
+  // ---- reads / commands -----------------------------------------------------
+
+  /** Read `sync_status()`; a late or disconnected answer is dropped. */
+  private load(): void {
+    const token = ++this.#loadToken;
+    syncStatus().then(
+      (dto) => {
+        if (token !== this.#loadToken || !this.isConnected) return;
+        this.applyDto(dto);
+      },
+      (error: unknown) => {
+        if (token !== this.#loadToken || !this.isConnected) return;
+        this.#errorMessage = toErrorDto(error).message;
+        this.#dto = null;
+        this.#promptCount = null;
+        this.requestRender();
+      }
+    );
+  }
+
+  /** Apply a `SyncStatusDto` answer and re-render. */
+  private applyDto(dto: SyncStatusDto): void {
+    this.#errorMessage = "";
+    this.#dto = dto;
+    this.requestRender();
+  }
+
+  /** `Sync now`: `sync_now()` then re-read `sync_status()` (the card's flow). */
+  private runSyncNow(): void {
+    if (this.#busy) return;
+    const generation = this.#generation;
+    this.#busy = true;
+    this.#actionError = null;
+    this.requestRender();
+    syncNow().then(
+      (status) => {
+        if (generation !== this.#generation || !this.isConnected) return;
+        this.#busy = false;
+        this.applyDto(status);
+        this.load();
+      },
+      (error: unknown) => {
+        if (generation !== this.#generation || !this.isConnected) return;
+        this.#busy = false;
+        this.#actionError = toErrorDto(error).message;
+        this.requestRender();
+      }
+    );
+  }
+
+  /**
+   * A switch press with the asked-for value. Switching off writes the switch
+   * at once (Q51 = a: the queue rows stay, the attempts stop). Switching on
+   * counts the earlier rides first (Q50 = c): none → write the switch; some →
+   * ask `Upload the N earlier rides?` and write nothing until the answer.
+   */
+  private requestToggle(next: boolean): void {
+    if (this.#dto === null || this.#busy || this.#promptCount !== null) return;
+    this.#actionError = null;
+    if (!next) {
+      this.writeSwitch(false, null);
+      return;
+    }
+    const generation = this.#generation;
+    const token = ++this.#toggleToken;
+    this.#busy = true;
+    this.requestRender();
+    syncEarlierCount().then(
+      (count) => {
+        if (generation !== this.#generation || token !== this.#toggleToken || !this.isConnected) {
+          return;
+        }
+        this.#busy = false;
+        if (Number.isFinite(count) && count > 0) {
+          this.#promptCount = Math.round(count);
+          this.requestRender();
+          return;
+        }
+        this.writeSwitch(true, null);
+      },
+      (error: unknown) => {
+        if (generation !== this.#generation || token !== this.#toggleToken || !this.isConnected) {
+          return;
+        }
+        this.#busy = false;
+        this.#actionError = toErrorDto(error).message;
+        this.requestRender();
+      }
+    );
+  }
+
+  /**
+   * Write the `rideUpload` switch and re-render the core's answer; when the
+   * answer to the switch-on prompt was `upload`, queue the earlier rides next
+   * and render the status the command answers.
+   */
+  private writeSwitch(enabled: boolean, answer: EarlierRidesAnswer | null): void {
+    const generation = this.#generation;
+    this.#busy = true;
+    this.requestRender();
+    setSyncSwitch("rideUpload", enabled).then(
+      (switches) => {
+        if (generation !== this.#generation || !this.isConnected) return;
+        const dto = this.#dto;
+        if (dto !== null) {
+          this.#dto = { ...dto, switches };
+          this.requestRender();
+        }
+        if (answer !== "upload") {
+          this.#busy = false;
+          this.requestRender();
+          this.load();
+          return;
+        }
+        enqueueEarlierRides(answer).then(
+          (status) => {
+            if (generation !== this.#generation || !this.isConnected) return;
+            this.#busy = false;
+            this.applyDto(status);
+          },
+          (error: unknown) => {
+            if (generation !== this.#generation || !this.isConnected) return;
+            this.#busy = false;
+            this.#actionError = toErrorDto(error).message;
+            this.requestRender();
+          }
+        );
+      },
+      (error: unknown) => {
+        if (generation !== this.#generation || !this.isConnected) return;
+        this.#busy = false;
+        this.#actionError = toErrorDto(error).message;
+        this.requestRender();
+      }
+    );
+  }
+
+  /** Apply the switch-on prompt's answer: write the switch on, then upload. */
+  private answerPrompt(answer: EarlierRidesAnswer): void {
+    if (this.#promptCount === null) return;
+    this.#promptCount = null;
+    this.writeSwitch(true, answer);
+  }
+
+  /** Close the switch-on prompt without an answer (scrim / Escape). */
+  private closePrompt(): void {
+    if (this.#promptCount === null) return;
+    this.#promptCount = null;
+    this.requestRender();
+  }
+
+  // ---- credential surface (UI-38, SYNC-09, Q41 = a) -------------------------
+
+  /** Open the credential surface in the state the DTO's record names. */
+  private openCredential(): void {
+    if (this.#dto === null || this.#busy) return;
+    this.#credentialOpen = true;
+    this.#credentialEntry = credentialStateOf(this.#dto) === "none";
+    this.#credentialSaving = false;
+    this.#credentialRefusal = "";
+    this.requestRender();
+  }
+
+  /** Detach the credential surface (close control, scrim, Escape). */
+  private closeCredential(): void {
+    if (!this.#credentialOpen) return;
+    this.#credentialOpen = false;
+    this.#credentialEntry = false;
+    this.#credentialSaving = false;
+    this.#credentialRefusal = "";
+    this.#parts?.credentialDialog.clearKey();
+    this.requestRender();
+  }
+
+  /** `Replace key` in the saved / rejected state: show the masked entry form. */
+  private startReplaceKey(): void {
+    if (this.#dto === null || this.#credentialSaving) return;
+    this.#credentialEntry = true;
+    this.#credentialRefusal = "";
+    this.requestRender();
+  }
+
+  /**
+   * `Save key`: read the typed key from the dialog, drop it from the DOM at
+   * once and call `set_credential { apiKey }`. The answer's status re-renders
+   * the saved (or rejected) record — `•••• 7f2a` from the DTO. A keystore
+   * refusal (Q41 = a) states the catalogue line and keeps the entry form with
+   * `none`; any other refusal prints the core's own message.
+   */
+  private saveCredential(): void {
+    if (this.#dto === null || this.#credentialSaving || !this.#credentialOpen) return;
+    // The surface is only open after render, so its parts (and dialog) exist.
+    const dialog = (this.#parts as SyncParts).credentialDialog;
+    const apiKey = dialog.keyValue;
+    if (apiKey.trim() === "") {
+      this.#credentialRefusal = t("screens.sync.credential.required");
+      this.requestRender();
+      return;
+    }
+    dialog.clearKey();
+    const generation = this.#generation;
+    this.#credentialSaving = true;
+    this.#credentialRefusal = "";
+    this.requestRender();
+    setCredential(apiKey).then(
+      (status) => {
+        if (generation !== this.#generation || !this.isConnected) return;
+        this.#credentialSaving = false;
+        this.#credentialEntry = false;
+        this.#credentialRefusal = "";
+        this.applyDto(status);
+      },
+      (error: unknown) => {
+        if (generation !== this.#generation || !this.isConnected) return;
+        this.#credentialSaving = false;
+        const refusal = toErrorDto(error);
+        this.#credentialRefusal = isKeystoreUnavailable(refusal)
+          ? t("screens.sync.credential.noKeystore")
+          : refusal.message;
+        this.requestRender();
+      }
+    );
+  }
+
+  /** `Turn sync off` (Q51 = a): `set_sync_switch("rideUpload", false)`, then close. */
+  private turnSyncOff(): void {
+    if (this.#dto === null || this.#busy) return;
+    this.closeCredential();
+    this.writeSwitch(false, null);
+  }
+
+  // ---- the conflict sheet and the upload-failed sheet (UI-40, SYNC-05/06/08) --
+
+  /**
+   * A `conflict` queue row: read `sync_conflict(rideId)` and open the sheet on
+   * the answer. A ride with no conflict record is the core's refusal and lands
+   * on the screen's action-error line (the sheet opens only on a record).
+   */
+  private openConflict(rideId: string): void {
+    if (this.#dto === null || this.#sheetBusy || rideId === "") return;
+    this.#actionError = null;
+    this.#sheetFailure = "";
+    const generation = this.#generation;
+    const token = ++this.#sheetToken;
+    this.#sheetBusy = true;
+    syncConflict(rideId).then(
+      (dto) => {
+        if (generation !== this.#generation || token !== this.#sheetToken || !this.isConnected) {
+          return;
+        }
+        this.#sheetBusy = false;
+        this.#failedRideId = null;
+        this.#conflictRideId = rideId;
+        this.#conflictDto = dto;
+        this.requestRender();
+      },
+      (error: unknown) => {
+        if (generation !== this.#generation || token !== this.#sheetToken || !this.isConnected) {
+          return;
+        }
+        this.#sheetBusy = false;
+        this.#actionError = toErrorDto(error).message;
+        this.requestRender();
+      }
+    );
+  }
+
+  /** Detach the conflict sheet without a choice (close / scrim / Escape). */
+  private closeConflict(): void {
+    if (this.#sheetBusy || this.#conflictRideId === null) return;
+    this.#sheetToken += 1;
+    this.#conflictRideId = null;
+    this.#conflictDto = null;
+    this.#sheetFailure = "";
+    this.#parts?.conflictSheet.clear();
+    this.requestRender();
+  }
+
+  /**
+   * `Keep local` / `Keep remote` / `Detach`: `resolve_conflict(rideId, choice)`
+   * with the contract literal; the sheet closes on the core's answer and the
+   * answered status re-renders the screen. A refusal stays in the sheet.
+   */
+  private chooseConflict(choice: ConflictChoice): void {
+    const rideId = this.#conflictRideId;
+    if (rideId === null || this.#sheetBusy) return;
+    const generation = this.#generation;
+    const token = this.#sheetToken;
+    this.#sheetBusy = true;
+    this.#sheetFailure = "";
+    this.requestRender();
+    resolveConflict(rideId, choice).then(
+      (status) => {
+        if (generation !== this.#generation || token !== this.#sheetToken || !this.isConnected) {
+          return;
+        }
+        this.#sheetBusy = false;
+        this.#conflictRideId = null;
+        this.#conflictDto = null;
+        this.#sheetFailure = "";
+        this.#parts?.conflictSheet.clear();
+        this.applyDto(status);
+      },
+      (error: unknown) => {
+        if (generation !== this.#generation || token !== this.#sheetToken || !this.isConnected) {
+          return;
+        }
+        this.#sheetBusy = false;
+        this.#sheetFailure = toErrorDto(error).message;
+        this.requestRender();
+      }
+    );
+  }
+
+  /**
+   * A `failed` queue row: open the retry-and-repair sheet for that ride and
+   * the status's `queuedCount` (no read — the row is in the status already).
+   */
+  private openFailed(rideId: string): void {
+    const dto = this.#dto;
+    if (dto === null || this.#sheetBusy || rideId === "") return;
+    const rows = Array.isArray(dto.queue) ? dto.queue : [];
+    const row = rows.find((candidate) => candidate.rideId === rideId);
+    if (row === undefined) return;
+    this.#actionError = null;
+    this.#sheetFailure = "";
+    this.#conflictRideId = null;
+    this.#conflictDto = null;
+    this.#failedRideId = rideId;
+    this.requestRender();
+  }
+
+  /** Detach the upload-failed sheet without a command (close / scrim / Escape). */
+  private closeFailed(): void {
+    if (this.#sheetBusy || this.#failedRideId === null) return;
+    this.#failedRideId = null;
+    this.#sheetFailure = "";
+    this.#parts?.failedSheet.clear();
+    this.requestRender();
+  }
+
+  /** `Retry now`: `sync_now()`; closes the sheet on the answered status. */
+  private retryFailed(): void {
+    if (this.#failedRideId === null || this.#sheetBusy) return;
+    const generation = this.#generation;
+    const token = this.#sheetToken;
+    this.#sheetBusy = true;
+    this.#sheetFailure = "";
+    this.requestRender();
+    syncNow().then(
+      (status) => {
+        if (generation !== this.#generation || token !== this.#sheetToken || !this.isConnected) {
+          return;
+        }
+        this.#sheetBusy = false;
+        this.#failedRideId = null;
+        this.#sheetFailure = "";
+        this.#parts?.failedSheet.clear();
+        this.applyDto(status);
+      },
+      (error: unknown) => {
+        if (generation !== this.#generation || token !== this.#sheetToken || !this.isConnected) {
+          return;
+        }
+        this.#sheetBusy = false;
+        this.#sheetFailure = toErrorDto(error).message;
+        this.requestRender();
+      }
+    );
+  }
+
+  /** `Repair`: `repair_ride(rideId)`; closes the sheet on the answered status. */
+  private repairFailed(): void {
+    const rideId = this.#failedRideId;
+    if (rideId === null || this.#sheetBusy) return;
+    const generation = this.#generation;
+    const token = this.#sheetToken;
+    this.#sheetBusy = true;
+    this.#sheetFailure = "";
+    this.requestRender();
+    repairRide(rideId).then(
+      (status) => {
+        if (generation !== this.#generation || token !== this.#sheetToken || !this.isConnected) {
+          return;
+        }
+        this.#sheetBusy = false;
+        this.#failedRideId = null;
+        this.#sheetFailure = "";
+        this.#parts?.failedSheet.clear();
+        this.applyDto(status);
+      },
+      (error: unknown) => {
+        if (generation !== this.#generation || token !== this.#sheetToken || !this.isConnected) {
+          return;
+        }
+        this.#sheetBusy = false;
+        this.#sheetFailure = toErrorDto(error).message;
+        this.requestRender();
+      }
+    );
+  }
+
+  // ---- the Disconnect sheet (UI-41, SYNC-16, Q42 = a) -----------------------
+
+  /** Open the Disconnect sheet on the current status's counts. */
+  private openDisconnect(): void {
+    if (this.#dto === null || this.#disconnectBusy) return;
+    this.#disconnectOpen = true;
+    this.#disconnectFailure = "";
+    this.requestRender();
+  }
+
+  /** `Keep connected` (and close / scrim / Escape): nothing is sent or written. */
+  private closeDisconnect(): void {
+    if (this.#disconnectBusy || !this.#disconnectOpen) return;
+    this.#disconnectOpen = false;
+    this.#disconnectFailure = "";
+    this.#parts?.disconnectSheet.clear();
+    this.requestRender();
+  }
+
+  /**
+   * `Disconnect`: call `disconnect()` (Q42 = a — the key is deleted, the
+   * credential record cleared, all four switches off; the queue rows and every
+   * ride stay). The sheet closes on the core's answer and the screen renders
+   * the answered status; a refusal stays in the open sheet.
+   */
+  private confirmDisconnect(): void {
+    if (!this.#disconnectOpen || this.#disconnectBusy || this.#dto === null) return;
+    const generation = this.#generation;
+    this.#disconnectBusy = true;
+    this.#disconnectFailure = "";
+    this.requestRender();
+    disconnect().then(
+      (status) => {
+        if (generation !== this.#generation || !this.isConnected) return;
+        this.#disconnectBusy = false;
+        this.#disconnectOpen = false;
+        this.#disconnectFailure = "";
+        this.#parts?.disconnectSheet.clear();
+        this.applyDto(status);
+      },
+      (error: unknown) => {
+        if (generation !== this.#generation || !this.isConnected) return;
+        this.#disconnectBusy = false;
+        this.#disconnectFailure = toErrorDto(error).message;
+        this.requestRender();
+      }
+    );
+  }
+
+  // ---- rendering ------------------------------------------------------------
+
+  private renderBody(parts: SyncParts): void {
+    const dto = this.#dto;
+    const ready = dto !== null && this.#errorMessage === "";
+    const loading = dto === null && this.#errorMessage === "";
+    const error = this.#errorMessage !== "";
+
+    if (!ready) {
+      this.#promptCount = null;
+      this.#credentialOpen = false;
+      this.#credentialEntry = false;
+      this.#credentialSaving = false;
+      this.#credentialRefusal = "";
+      this.#conflictRideId = null;
+      this.#conflictDto = null;
+      this.#failedRideId = null;
+      this.#sheetBusy = false;
+      this.#sheetFailure = "";
+      this.#disconnectOpen = false;
+      this.#disconnectBusy = false;
+      this.#disconnectFailure = "";
+    }
+    parts.content.hidden = !ready;
+    parts.loading.hidden = !loading;
+    parts.errorView.hidden = !error;
+
+    if (loading) {
+      parts.loading.applyProps({
+        title: t("screens.sync.loading.title"),
+        body: t("screens.sync.loading.body"),
+        actionLabel: ""
+      });
+    }
+    if (error) {
+      parts.errorView.applyProps({
+        title: t("screens.sync.error.title"),
+        body: this.#errorMessage,
+        actionLabel: t("screens.sync.error.retry"),
+        actionName: SYNC_ACTIONS.retry
+      });
+    }
+    if (ready && dto !== null) {
+      this.renderReady(parts, dto);
+    } else {
+      parts.queue.replaceChildren();
+    }
+
+    parts.actionError.hidden = this.#actionError === null;
+    parts.actionError.textContent = this.#actionError ?? "";
+
+    parts.disconnectFooter.hidden = !ready;
+    parts.disconnectButton.textContent = ready && dto !== null ? disconnectLabel(dto) : "";
+    parts.disconnectButton.disabled = this.#disconnectBusy;
+
+    this.renderPrompt(parts);
+    this.renderCredential(parts);
+    this.renderSheets(parts);
+    this.renderDisconnect(parts);
+  }
+
+  private renderReady(parts: SyncParts, dto: SyncStatusDto): void {
+    // The wide header subtitle carries the aggregate line; the phone body
+    // prints it under the header.
+    parts.stateLine.hidden = this.#wide;
+    parts.stateLine.textContent = aggregateStateLine(dto);
+
+    parts.destinationName.textContent = destinationLabel(dto.destination);
+    parts.destinationState.textContent = stateWordLabel(dto.state);
+    parts.destinationState.setAttribute("data-state", dto.state);
+    const synced = destinationSyncedText(dto);
+    parts.destinationSynced.hidden = synced === "";
+    parts.destinationSynced.textContent = synced;
+
+    parts.credentialLabel.textContent = t("screens.sync.credential.label");
+    parts.credentialValue.textContent = credentialSummaryText(dto);
+    parts.credentialValue.setAttribute("data-credential-state", credentialStateOf(dto));
+    parts.credentialAction.textContent = credentialActionLabel(dto);
+    parts.credentialAction.setAttribute("data-credential-state", credentialStateOf(dto));
+
+    parts.toggle.applyProps({
+      label: t("screens.sync.switch.rideUpload"),
+      checked: rideUploadEnabled(dto),
+      action: SYNC_ACTIONS.toggle
+    });
+
+    const rows = Array.isArray(dto.queue) ? dto.queue : [];
+    parts.queue.replaceChildren(...rows.map((row) => this.createQueueRow(row)));
+    parts.queueEmpty.hidden = rows.length > 0;
+    parts.queueEmpty.textContent = rows.length > 0 ? "" : t("screens.sync.queue.empty");
+    // The `Audit log ›` link is the laptop's entry (DSN-07: the phone column
+    // has no audit entry; UI-39). The phone keeps the link hidden.
+    parts.auditLink.hidden = !this.#wide;
+    parts.auditLink.textContent = t("screens.sync.auditLink");
+  }
+
+  private createQueueRow(row: SyncQueueRowDto): QueueRow {
+    const el = document.createElement("sb-queue-row") as QueueRow;
+    el.classList.add("sb-screen-sync__row");
+    el.setAttribute("data-ride-id", row.rideId);
+    const action =
+      row.state === "conflict"
+        ? SYNC_ACTIONS.openConflict
+        : row.state === "failed"
+          ? SYNC_ACTIONS.openFailed
+          : "";
+    const meta = queueRowMeta(row);
+    const shownMeta =
+      action === ""
+        ? meta
+        : [meta, t("screens.sync.queueOpen")].filter((part) => part !== "").join(
+            t("screens.sync.queue.separator")
+          );
+    el.applyProps({
+      label: queueRowLabel(row),
+      meta: shownMeta,
+      state: row.state,
+      action
+    });
+    return el;
+  }
+
+  private renderPrompt(parts: SyncParts): void {
+    const count = this.#promptCount;
+    if (count === null) return;
+    parts.question.applyProps({
+      title: promptTitle(count),
+      body: t("screens.sync.prompt.body"),
+      confirmLabel: t("screens.sync.prompt.upload"),
+      confirmName: SYNC_ACTIONS.promptUpload,
+      dismissLabel: t("screens.sync.prompt.keepLocal"),
+      dismissName: SYNC_ACTIONS.promptKeepLocal,
+      cancelName: SYNC_ACTIONS.promptDismiss
+    });
+  }
+
+  /** Feed the credential surface from the DTO's record and the screen's mode. */
+  private renderCredential(parts: SyncParts): void {
+    const dto = this.#dto;
+    if (!this.#credentialOpen || dto === null) return;
+    parts.credentialDialog.applyProps({
+      state: credentialStateOf(dto),
+      lastFour: credentialLastFour(dto),
+      entry: this.#credentialEntry,
+      saving: this.#credentialSaving,
+      refusal: this.#credentialRefusal
+    });
+  }
+
+  /** Feed the open conflict / upload-failed sheet from the screen's state. */
+  private renderSheets(parts: SyncParts): void {
+    const dto = this.#dto;
+    if (dto === null) return;
+    if (this.conflictOpen && this.#conflictDto !== null) {
+      parts.conflictSheet.applyProps({ busy: this.#sheetBusy, failure: this.#sheetFailure });
+      parts.conflictSheet.setConflict(this.#conflictDto);
+    }
+    const rideId = this.#failedRideId;
+    if (rideId !== null) {
+      const rows = Array.isArray(dto.queue) ? dto.queue : [];
+      const row = rows.find((candidate) => candidate.rideId === rideId);
+      if (row === undefined) {
+        // The refreshed status no longer carries the failed row: the sheet
+        // has nothing to repair and closes (compose runs after this pass).
+        this.#failedRideId = null;
+        this.#sheetFailure = "";
+        parts.failedSheet.clear();
+      } else {
+        parts.failedSheet.applyProps({ busy: this.#sheetBusy, failure: this.#sheetFailure });
+        parts.failedSheet.setFailed(row, dto.queuedCount);
+      }
+    }
+  }
+
+  /** Feed the open Disconnect sheet the two counts of the status. */
+  private renderDisconnect(parts: SyncParts): void {
+    const dto = this.#dto;
+    if (!this.#disconnectOpen || dto === null) return;
+    parts.disconnectSheet.applyProps({
+      busy: this.#disconnectBusy,
+      failure: this.#disconnectFailure
+    });
+    parts.disconnectSheet.setCounts(dto.queuedCount, dto.conflictCount);
+  }
+
+  /** Attach the layout's children, plus the open dialogs. */
+  private compose(parts: SyncParts): void {
+    const prompt = this.#promptCount !== null;
+    const credential = this.#credentialOpen && this.#dto !== null;
+    const conflict = this.conflictOpen && this.#dto !== null;
+    const failed = this.#failedRideId !== null && this.#dto !== null;
+    const disconnect = this.#disconnectOpen && this.#dto !== null;
+    const arrangement = `${this.#wide ? "wide" : "compact"}:${prompt ? "q" : ""}:${
+      credential ? "c" : ""
+    }:${conflict ? "x" : ""}:${failed ? "u" : ""}:${disconnect ? "d" : ""}`;
+    if (arrangement === this.#arrangement) return;
+    this.#arrangement = arrangement;
+    const children: HTMLElement[] = this.#wide ? [parts.body] : [parts.header, parts.body];
+    if (prompt) children.push(parts.question);
+    if (credential) children.push(parts.credentialDialog);
+    if (conflict) children.push(parts.conflictSheet);
+    if (failed) children.push(parts.failedSheet);
+    if (disconnect) children.push(parts.disconnectSheet);
+    this.replaceChildren(...children);
+  }
+
+  private ensureParts(): SyncParts {
+    if (this.#parts !== null) return this.#parts;
+
+    const header = document.createElement("sb-screen-header-phone") as ScreenHeaderPhone;
+    header.classList.add("sb-screen-sync__header");
+
+    const body = document.createElement("div");
+    body.className = "sb-screen-sync__body";
+
+    const content = document.createElement("div");
+    content.className = "sb-screen-sync__content";
+    content.hidden = true;
+
+    const stateLine = document.createElement("p");
+    stateLine.className = "sb-screen-sync__state-line";
+
+    const destination = document.createElement("div");
+    destination.className = "sb-screen-sync__destination";
+    const destinationName = document.createElement("span");
+    destinationName.className = "sb-screen-sync__destination-name";
+    const destinationState = document.createElement("span");
+    destinationState.className = "sb-screen-sync__destination-state";
+    const destinationSynced = document.createElement("span");
+    destinationSynced.className = "sb-screen-sync__destination-synced";
+    destination.append(destinationName, destinationState, destinationSynced);
+
+    const toggle = document.createElement("sb-toggle-row") as ToggleRow;
+    toggle.classList.add("sb-screen-sync__toggle");
+
+    const credential = document.createElement("div");
+    credential.className = "sb-screen-sync__credential";
+    const credentialLabel = document.createElement("span");
+    credentialLabel.className = "sb-screen-sync__credential-label";
+    const credentialValue = document.createElement("span");
+    credentialValue.className = "sb-screen-sync__credential-value";
+    const credentialAction = document.createElement("button");
+    credentialAction.type = "button";
+    credentialAction.className = "sb-screen-sync__credential-action";
+    credentialAction.addEventListener("click", this.onCredentialClick);
+    credential.append(credentialLabel, credentialValue, credentialAction);
+
+    const queueLabel = document.createElement("sb-section-label") as SectionLabel;
+    queueLabel.classList.add("sb-screen-sync__queue-label");
+    queueLabel.applyProps({ label: t("screens.sync.queue.label") });
+
+    const queue = document.createElement("div");
+    queue.className = "sb-screen-sync__queue";
+
+    const queueEmpty = document.createElement("p");
+    queueEmpty.className = "sb-screen-sync__queue-empty";
+    queueEmpty.hidden = true;
+
+    // The wide `Audit log ›` text link (DSN-07 L10 Sync `audit-link`; UI-39):
+    // a native button on the 44 px target floor, brand-toned, routing to the
+    // audit log view with the whole log.
+    const auditLink = document.createElement("button");
+    auditLink.type = "button";
+    auditLink.className = "sb-screen-sync__audit-link";
+    auditLink.hidden = true;
+    auditLink.addEventListener("click", this.onAuditLinkClick);
+
+    const actionError = document.createElement("p");
+    actionError.className = "sb-screen-sync__action-error";
+    actionError.setAttribute("role", "alert");
+    actionError.hidden = true;
+
+    // The `Disconnect · N rides unsynced` destructive button (UI-41, Q42 = a):
+    // a native button in the body's footer, full width on the phone and a
+    // 200 px block at the wide right edge; it opens the Disconnect sheet.
+    const disconnectFooter = document.createElement("div");
+    disconnectFooter.className = "sb-screen-sync__footer";
+    disconnectFooter.hidden = true;
+    const disconnectButton = document.createElement("button");
+    disconnectButton.type = "button";
+    disconnectButton.className = "sb-screen-sync__disconnect";
+    disconnectButton.addEventListener("click", this.onDisconnectClick);
+    disconnectFooter.append(disconnectButton);
+
+    content.append(
+      stateLine,
+      destination,
+      credential,
+      toggle,
+      queueLabel,
+      queue,
+      queueEmpty,
+      auditLink,
+      actionError,
+      disconnectFooter
+    );
+
+    const loading = document.createElement("sb-empty-state") as EmptyState;
+    loading.classList.add("sb-screen-sync__loading");
+    loading.hidden = true;
+
+    const errorView = document.createElement("sb-empty-state") as EmptyState;
+    errorView.classList.add("sb-screen-sync__error");
+    errorView.hidden = true;
+
+    body.append(content, loading, errorView);
+
+    const question = document.createElement("sb-question-dialog") as QuestionDialog;
+    question.classList.add("sb-screen-sync__prompt");
+
+    const credentialDialog = document.createElement("sb-credential-dialog") as CredentialDialog;
+    credentialDialog.classList.add("sb-screen-sync__credential-dialog");
+
+    const conflictSheet = document.createElement("sb-conflict-sheet") as ConflictSheet;
+    conflictSheet.classList.add("sb-screen-sync__conflict-sheet");
+
+    const failedSheet = document.createElement("sb-upload-failed-sheet") as UploadFailedSheet;
+    failedSheet.classList.add("sb-screen-sync__failed-sheet");
+
+    const disconnectSheet = document.createElement("sb-disconnect-sheet") as DisconnectSheet;
+    disconnectSheet.classList.add("sb-screen-sync__disconnect-sheet");
+
+    this.#parts = {
+      header,
+      body,
+      content,
+      stateLine,
+      destination,
+      destinationName,
+      destinationState,
+      destinationSynced,
+      credential,
+      credentialLabel,
+      credentialValue,
+      credentialAction,
+      toggle,
+      queueLabel,
+      queue,
+      queueEmpty,
+      auditLink,
+      actionError,
+      disconnectFooter,
+      disconnectButton,
+      loading,
+      errorView,
+      question,
+      credentialDialog,
+      conflictSheet,
+      failedSheet,
+      disconnectSheet
+    };
+    return this.#parts;
+  }
+
+  // ---- events ----------------------------------------------------------------
+
+  /** The credential trigger line's native button asks the screen to open the surface. */
+  private readonly onCredentialClick = (): void => {
+    this.emit("sb-action", { name: SYNC_ACTIONS.credential });
+  };
+
+  /** The wide `Audit log ›` link asks the shell for the audit log view. */
+  private readonly onAuditLinkClick = (): void => {
+    this.emit("sb-action", { name: SYNC_ACTIONS.auditLog, route: "audit" });
+  };
+
+  /** The `Disconnect` button asks the screen to open the Disconnect sheet. */
+  private readonly onDisconnectClick = (): void => {
+    this.emit("sb-action", { name: SYNC_ACTIONS.disconnect });
+  };
+
+  private readonly onAction = (event: Event): void => {
+    const detail = (event as CustomEvent<unknown>).detail;
+    if (typeof detail !== "object" || detail === null) return;
+    const name = (detail as { name?: unknown }).name;
+    switch (name) {
+      case SYNC_ACTIONS.syncNow:
+        this.runSyncNow();
+        break;
+      case SYNC_ACTIONS.retry:
+        this.load();
+        break;
+      case SYNC_ACTIONS.toggle: {
+        const checked = (detail as { checked?: unknown }).checked;
+        this.requestToggle(checked === true);
+        break;
+      }
+      case SYNC_ACTIONS.promptUpload:
+        this.answerPrompt("upload");
+        break;
+      case SYNC_ACTIONS.promptKeepLocal:
+        this.answerPrompt("keepLocal");
+        break;
+      case SYNC_ACTIONS.promptDismiss:
+        this.closePrompt();
+        break;
+      case SYNC_ACTIONS.credential:
+        this.openCredential();
+        break;
+      case CREDENTIAL_ACTIONS.saveKey:
+        this.saveCredential();
+        break;
+      case CREDENTIAL_ACTIONS.replaceKey:
+        this.startReplaceKey();
+        break;
+      case CREDENTIAL_ACTIONS.turnSyncOff:
+        this.turnSyncOff();
+        break;
+      case CREDENTIAL_ACTIONS.close:
+        this.closeCredential();
+        break;
+      case SYNC_ACTIONS.openConflict:
+        this.openConflict(this.rideIdOfEvent(event));
+        break;
+      case SYNC_ACTIONS.openFailed:
+        this.openFailed(this.rideIdOfEvent(event));
+        break;
+      case CONFLICT_ACTIONS.keepLocal:
+        this.chooseConflict("keepLocal");
+        break;
+      case CONFLICT_ACTIONS.keepRemote:
+        this.chooseConflict("keepRemoteMetadata");
+        break;
+      case CONFLICT_ACTIONS.detach:
+        this.chooseConflict("detach");
+        break;
+      case CONFLICT_ACTIONS.close:
+        this.closeConflict();
+        break;
+      case UPLOAD_FAILED_ACTIONS.retryNow:
+        this.retryFailed();
+        break;
+      case UPLOAD_FAILED_ACTIONS.repair:
+        this.repairFailed();
+        break;
+      case UPLOAD_FAILED_ACTIONS.close:
+        this.closeFailed();
+        break;
+      case SYNC_ACTIONS.disconnect:
+        this.openDisconnect();
+        break;
+      case DISCONNECT_ACTIONS.confirm:
+        this.confirmDisconnect();
+        break;
+      case DISCONNECT_ACTIONS.keepConnected:
+      case DISCONNECT_ACTIONS.close:
+        this.closeDisconnect();
+        break;
+      default:
+        // `back` and unknown actions: the shell's route table answers back.
+        break;
+    }
+  };
+
+  /** The `data-ride-id` of the queue row that raised the event, or "". */
+  private rideIdOfEvent(event: Event): string {
+    const target = event.target as Element | null;
+    if (target === null || typeof target.closest !== "function") return "";
+    return target.closest("[data-ride-id]")?.getAttribute("data-ride-id") ?? "";
+  }
+}
+
+if (!customElements.get("sb-screen-sync")) {
+  customElements.define("sb-screen-sync", ScreenSync);
+}
+
+// ---- screen module (the shell's screen registry entry) ---------------------
+
+let active: ScreenSync | null = null;
+
+/** Render the sync route into the shell's screen host and read `sync_status()`. */
+export function mount(root: HTMLElement, ctx: ScreenContext): void {
+  const screen = document.createElement("sb-screen-sync") as ScreenSync;
+  screen.className = "sb-screen sb-screen-sync";
+  screen.setAttribute("data-route", ctx.route);
+  screen.wide = ctx.wide === true;
+  screen.setHeader = ctx.setHeader ?? null;
+  screen.setHeaderAction = ctx.setHeaderAction ?? null;
+  active = screen;
+  root.replaceChildren(screen);
+  screen.begin();
+}
+
+/** The Sync surface is fully DTO-driven through its own reads; no poll DTO. */
+export function update(_dto: unknown): void {
+  // No DTO-backed state beyond the screen's own wrapper answers.
+}
+
+/** Remove everything mount created; a late answer is ignored. */
+export function unmount(): void {
+  if (active === null) return;
+  active.setHeader = null;
+  active.setHeaderAction?.("", "");
+  active.setHeaderAction = null;
+  active.remove();
+  active = null;
+}

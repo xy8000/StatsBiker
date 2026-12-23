@@ -1,4 +1,5 @@
 {
   "destination": "Intervals.icu",
-  "state": "notConfigured"
+  "state": "notConfigured",
+  "nextAttemptAtEpochMs": null
 }

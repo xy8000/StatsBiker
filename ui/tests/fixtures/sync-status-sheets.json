@@ -1,0 +1,58 @@
+{
+  "destination": "intervals",
+  "state": "failed",
+  "lastSyncedAtEpochMs": 1797445260000,
+  "queuedCount": 3,
+  "conflictCount": 1,
+  "nextAttemptAtEpochMs": 1797445320000,
+  "credential": {
+    "saved": true,
+    "lastFour": "7f2a",
+    "state": "saved"
+  },
+  "switches": {
+    "destination": "intervals",
+    "switches": [
+      {
+        "kind": "metadata",
+        "enabled": false
+      },
+      {
+        "kind": "plannedWorkouts",
+        "enabled": false
+      },
+      {
+        "kind": "templateLibrary",
+        "enabled": false
+      },
+      {
+        "kind": "rideUpload",
+        "enabled": true
+      }
+    ]
+  },
+  "queue": [
+    {
+      "rideId": "ride-7f3a",
+      "startedAtEpochMs": 1797444000000,
+      "workoutName": "Sweet Spot 60",
+      "destination": "intervals",
+      "state": "conflict",
+      "attempts": 0,
+      "nextAttemptAtEpochMs": null,
+      "httpStatus": null,
+      "errorText": null
+    },
+    {
+      "rideId": "ride-9c2b",
+      "startedAtEpochMs": 1797444600000,
+      "workoutName": "Over-Under 3 × 12",
+      "destination": "intervals",
+      "state": "failed",
+      "attempts": 4,
+      "nextAttemptAtEpochMs": 1797445320000,
+      "httpStatus": 429,
+      "errorText": "429 Too Many Requests"
+    }
+  ]
+}

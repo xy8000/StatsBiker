@@ -1,0 +1,10 @@
+{
+  "atEpochMs": 1797445260000,
+  "destination": "intervals",
+  "category": "rideUpload",
+  "event": "upload",
+  "outcome": "uploaded",
+  "httpStatus": 201,
+  "errorText": null,
+  "actor": "automatic"
+}

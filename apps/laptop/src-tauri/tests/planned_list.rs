@@ -80,6 +80,7 @@ fn open_shell(dir: &DataDir, clock: Arc<ManualClock>) -> Shell {
             probe: Box::new(sb_testkit::FakeProbe::default()),
             library,
             upload_base_url: sb_shell_laptop::DEFAULT_UPLOAD_BASE_URL.to_owned(),
+            secrets: Box::new(sb_testkit::InMemorySecrets::new()),
         },
         SLOW_TICK,
     )

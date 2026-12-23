@@ -17,7 +17,11 @@ pub mod planned;
 pub mod remembered;
 pub mod retention;
 pub mod ride_log;
+pub mod secret;
 pub mod settings;
+pub mod sync_credentials;
+pub mod sync_queue;
+pub mod sync_remote_check;
 pub mod sync_switches;
 pub mod trainer;
 pub mod upload;
@@ -41,7 +45,7 @@ pub use capabilities::FakeProbe;
 pub use duplicates::duplicates_port_contract;
 pub use fake_intervals::{
     CapturedPart, CapturedRequest, FAKE_ATHLETE_ID, FakeAnswer, FakeIntervalsServer,
-    UNSCRIPTED_BODY, upload_already_exists_body, upload_created_body,
+    UNSCRIPTED_BODY, activity_body, upload_already_exists_body, upload_created_body,
 };
 pub use history::history_port_contract;
 pub use library::{InMemoryLibrary, library_source_port_contract};
@@ -49,10 +53,17 @@ pub use planned::{InMemoryPlanned, planned_entry_port_contract};
 pub use remembered::{InMemoryRememberedDevices, remembered_devices_port_contract};
 pub use retention::retention_port_contract;
 pub use ride_log::ride_log_port_contract;
+pub use secret::{InMemorySecrets, secret_port_contract, secret_port_unavailable_contract};
 pub use settings::{InMemorySettings, settings_port_contract};
+pub use sync_credentials::{InMemorySyncCredentials, sync_credentials_port_contract};
+pub use sync_queue::{InMemorySyncQueue, sync_queue_port_contract};
+pub use sync_remote_check::{InMemorySyncRemoteCheck, sync_remote_check_port_contract};
 pub use sync_switches::{InMemorySyncSwitches, sync_switches_port_contract};
 pub use trainer::{read_only_trainer_contract, sensor_port_contract, trainer_port_contract};
-pub use upload::{CapturedUpload, FakeRideFile, FakeUpload, RecordedRender};
+pub use upload::{
+    CapturedActivityRead, CapturedUpload, FakeRemoteActivity, FakeRideFile, FakeUpload,
+    RecordedRender,
+};
 
 /// A programmable trainer: scripted discovery, scripted acknowledgements, a
 /// queue of readings, and a record of every write.
@@ -373,6 +384,12 @@ pub struct InMemoryLog {
     /// The insert-only `ride_deletions` tombstones written by
     /// `RetentionPort::delete_ride` (BE-42, DATA-09), in delete order.
     pub deletions: Vec<RideDeletion>,
+    /// The sync queue, per-ride state, conflict record and audit log in the
+    /// same double (BE-67): the confirmed delete clears the working sync rows
+    /// in the same step, as the SQLite store's transaction does, so a retained
+    /// ride's queue/state/conflict rows disappear with it while the audit rows
+    /// stay. Defaults to empty.
+    pub sync: crate::sync_queue::InMemorySyncQueue,
     /// The remembered-devices store in the same double (BE-48): the pairing
     /// use case takes one store port that is both the ride log and the
     /// remembered store, as the SQLite store is. Defaults to empty.

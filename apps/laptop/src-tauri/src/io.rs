@@ -384,10 +384,8 @@ fn finish_bounded(
         None => false,
     };
     let taken = handle.lock().unwrap_or_else(poisoned).take();
-    if finished {
-        if let Some(handle) = taken {
-            let _ = handle.join();
-        }
+    if finished && let Some(handle) = taken {
+        let _ = handle.join();
     }
 }
 
@@ -511,10 +509,8 @@ fn run_reconnect_job(trainer: &mut dyn TrainerPort, job: &ReconnectJob) -> Recon
                 control = Some(Ok(()));
             }
         }
-        if can_reapply {
-            if let Some(target) = job.reapply_target {
-                reapply = Some(trainer.set_target(target));
-            }
+        if can_reapply && let Some(target) = job.reapply_target {
+            reapply = Some(trainer.set_target(target));
         }
     }
     ReconnectResult {

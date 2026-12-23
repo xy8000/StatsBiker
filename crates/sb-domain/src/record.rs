@@ -266,10 +266,10 @@ impl RideHeader {
         if self.max_hr_source.is_some() && self.max_hr_bpm.is_none() {
             return Err("max_hr_source is set but max_hr_bpm is unset".to_string());
         }
-        if let Some(hr) = self.max_hr_bpm {
-            if hr == 0 {
-                return Err("max_hr_bpm must be greater than zero".to_string());
-            }
+        if let Some(hr) = self.max_hr_bpm
+            && hr == 0
+        {
+            return Err("max_hr_bpm must be greater than zero".to_string());
         }
         Ok(())
     }

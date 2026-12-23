@@ -50,6 +50,13 @@ pub enum PortError {
     #[error("store error: {0}")]
     Store(String),
 
+    /// The OS keystore cannot be used on this build/target, or refused the
+    /// call (BE-59, Q41 = a, SYNC-09): with no plain-text fallback the key is
+    /// not saved and sync asks again. Permanent — a retry cannot find a
+    /// keystore that is not there.
+    #[error("secret store unavailable")]
+    SecretUnavailable,
+
     /// The export file could not be written where the athlete chose (BE-38,
     /// Q32 = c): an empty path, a missing or read-only destination directory,
     /// or a rename that failed after the temp file was written. Permanent —
@@ -57,6 +64,16 @@ pub enum PortError {
     /// (the temp file is removed before the error is returned).
     #[error("could not write the export file: {0}")]
     ExportWrite(String),
+
+    /// Reading the remote copy of a synced activity failed (BE-65, SYNC-05):
+    /// the destination answered with a status other than 200 (found) or 404
+    /// (gone) — a refused credential, a rate limit, a server or transport
+    /// failure — or the answer was not the documented activity. The message
+    /// is the sanitised status line plus the body's message; never a key.
+    /// Nothing was written: the ride keeps its stored state and the next check
+    /// may try again.
+    #[error("remote activity read failed: {0}")]
+    RemoteRead(String),
 }
 
 impl PortError {
@@ -68,6 +85,7 @@ impl PortError {
             | PortError::Unavailable(_)
             | PortError::NotFound(_)
             | PortError::Store(_)
+            | PortError::SecretUnavailable
             | PortError::ExportWrite(_) => true,
             _ => false,
         }

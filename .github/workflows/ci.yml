@@ -200,6 +200,8 @@ jobs:
         run: cargo test -p sb-shell-laptop --features sim --test ble_flow
       - name: Upload seam (BE-57) — one stored ride uploads to the local fake Intervals.icu server
         run: cargo test -p sb-shell-laptop --features sim --test sync_upload
+      - name: Sync core rehearsal (BE-68) — finish -> queue -> fake Intervals.icu -> restart -> ladder -> 401 -> replace key -> repair -> duplicate -> conflict -> delete
+        run: cargo test -p sb-shell-laptop --features sim --test sync_core
 
   # Operator 2026-12-19: 80 % line coverage is a merge gate enforced in this
   # workflow (PRs #128 Codecov and #129 SonarCloud coverage were closed).

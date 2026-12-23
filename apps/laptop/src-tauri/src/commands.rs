@@ -21,7 +21,8 @@ use sb_ipc::{
     EstimateMaxHrDto, ExportFormatDto, ExportPreviewDto, ExportResultDto, HistoryDto,
     HistoryQueryDto, HomeDto, MergeResultDto, MergeRidesDto, PreRideDto, RetentionPolicyDto,
     RetentionPreviewDto, RetentionStateDto, SaveAthleteNameDto, SaveMaxHrDto, SaveSettingsDto,
-    ScanResultDto, SessionStateDto, SummaryDto, WorkoutLibraryDto,
+    ScanResultDto, SessionStateDto, SummaryDto, SyncAuditDto, SyncAuditExportDto,
+    SyncAuditPreviewDto, SyncConflictDto, SyncStatusDto, SyncSwitchesDto, WorkoutLibraryDto,
 };
 use tauri::State;
 
@@ -811,6 +812,226 @@ pub async fn set_device_role(
     run_blocking(move || {
         let shell = startup.shell(STARTUP_WAIT)?;
         shell.set_device_role(&device_id, &role)
+    })
+    .await
+}
+
+// --- Sync surface (BE-62, RC-11, SYNC-01/02/06/07/09) ----------------------
+
+/// The destination's sync status (BE-62, SYNC-07, SYNC-09): aggregate state
+/// word, last upload instant, queue rows, the credential record
+/// (`saved`/`lastFour`/`state` — never the key) and the four switches. Takes
+/// no arguments (`sync_status {}`).
+#[tauri::command]
+pub async fn sync_status(state: State<'_, AppState>) -> Result<SyncStatusDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.sync_status()
+    })
+    .await
+}
+
+/// Write one of the destination's four switches (BE-62, SYNC-16). The JS
+/// payload is `{ kind, enabled }`; `kind` is `metadata`, `plannedWorkouts`,
+/// `templateLibrary` or `rideUpload` and the answer is the four stored rows.
+/// An unknown kind is refused non-retryably.
+#[tauri::command]
+pub async fn set_sync_switch(
+    state: State<'_, AppState>,
+    kind: String,
+    enabled: bool,
+) -> Result<SyncSwitchesDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.set_sync_switch(&kind, enabled)
+    })
+    .await
+}
+
+/// Save or rotate the destination's API key (BE-62, SYNC-09). The JS payload
+/// is `{ apiKey }` (Tauri maps it to `api_key`); the key is input only and
+/// never returned, logged or stored in SQLite. The answer is the freshly read
+/// sync status (`saved`/`lastFour`/`state`); with no keystore the call is
+/// refused non-retryably and saves nothing.
+#[tauri::command]
+pub async fn set_credential(
+    state: State<'_, AppState>,
+    api_key: String,
+) -> Result<SyncStatusDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.set_credential(&api_key)
+    })
+    .await
+}
+
+/// Disconnect the sync destination (Q42 = a, SYNC-16): delete the stored key,
+/// clear the credential record and return all four switches to off. The queue
+/// and every ride stay; nothing is deleted locally or remotely. Takes no
+/// arguments (`disconnect {}`); the answer is the status after, with
+/// `credential.state: none` and the four switches off.
+#[tauri::command]
+pub async fn disconnect(state: State<'_, AppState>) -> Result<SyncStatusDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.disconnect()
+    })
+    .await
+}
+
+/// Attempt every queued ride of the destination now (BE-62, SYNC-06),
+/// regardless of its wait, with actor `manual` on the audit rows. Takes no
+/// arguments (`sync_now {}`); the answer is the status after the run.
+#[tauri::command]
+pub async fn sync_now(state: State<'_, AppState>) -> Result<SyncStatusDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.sync_now()
+    })
+    .await
+}
+
+/// Manual re-sync and repair of one ride at the destination (BE-64, SYNC-08):
+/// reset the backoff, queue a never-uploaded ride, audit with actor `manual`
+/// and attempt the upload at once. The JS payload is `{ rideId }` (Tauri maps
+/// it to `ride_id`); the answer is the status after the repair.
+#[tauri::command]
+pub async fn repair_ride(
+    state: State<'_, AppState>,
+    ride_id: String,
+) -> Result<SyncStatusDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.repair_ride(&ride_id)
+    })
+    .await
+}
+
+/// Read the append-only sync audit log (BE-62, SYNC-07). The JS payload is
+/// `{ rideId }` (Tauri maps it to `ride_id`): `null` for every row, a ride id
+/// for that ride's rows only. The answer carries the entries and the log's
+/// total count; a key never appears.
+#[tauri::command]
+pub async fn sync_audit(
+    state: State<'_, AppState>,
+    ride_id: Option<String>,
+) -> Result<SyncAuditDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.sync_audit(ride_id)
+    })
+    .await
+}
+
+/// The sync audit log export preview (UI-39, SYNC-07): the rows an
+/// `Export log` would write for `ride_id` (`None` for the whole log), their
+/// count and the save dialog's suggested file name. The JS payload is
+/// `{ rideId }`; `entryCount: 0` with `suggestedFileName: null` is the
+/// empty-log shape — no export is offered.
+#[tauri::command]
+pub async fn sync_audit_preview(
+    state: State<'_, AppState>,
+    ride_id: Option<String>,
+) -> Result<SyncAuditPreviewDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.sync_audit_preview(ride_id)
+    })
+    .await
+}
+
+/// Write the sync audit log (the whole log or `ride_id`'s rows) as plain text
+/// to the path the athlete chose in the save dialog (UI-39, SYNC-07). The JS
+/// payload is `{ rideId, destinationPath }` (Tauri maps them to the snake-case
+/// parameters); the save dialog is the existing `pick_export_destination`.
+/// The write is atomic — a temp file beside the target, then a rename — and
+/// answers the written state (file name, size, row count, full path). An
+/// empty path, an unknown ride id and an unwritable directory are
+/// non-retryable `ErrorDto`s that leave no temp or partial file.
+#[tauri::command]
+pub async fn export_sync_audit(
+    state: State<'_, AppState>,
+    ride_id: Option<String>,
+    destination_path: String,
+) -> Result<SyncAuditExportDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.export_sync_audit_to(ride_id, &destination_path)
+    })
+    .await
+}
+
+/// Read one ride's conflict record (BE-66, SYNC-05): the reason word, the
+/// differing fields (`field`, `localValue`, `remoteValue`) and the detection
+/// instant. The JS payload is `{ rideId }` (Tauri maps it to `ride_id`); a
+/// ride with no conflict record is a non-retryable `ErrorDto`.
+#[tauri::command]
+pub async fn sync_conflict(
+    state: State<'_, AppState>,
+    ride_id: String,
+) -> Result<SyncConflictDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.sync_conflict(&ride_id)
+    })
+    .await
+}
+
+/// Close an open conflict with the athlete's choice (BE-66, SYNC-05). The JS
+/// payload is `{ rideId, choice }` (Tauri maps `rideId` to `ride_id`):
+/// `choice` is `keepLocal`, `keepRemoteMetadata` or `detach`. The answer is
+/// the freshly read sync status; a closed or missing conflict and an unknown
+/// choice word are non-retryable `ErrorDto`s that write nothing.
+#[tauri::command]
+pub async fn resolve_conflict(
+    state: State<'_, AppState>,
+    ride_id: String,
+    choice: String,
+) -> Result<SyncStatusDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.resolve_conflict(&ride_id, &choice)
+    })
+    .await
+}
+
+/// How many finalised rides carry no sync state for the destination yet
+/// (Q50 = c): the N of UI-37's switch-on prompt `Upload the N earlier
+/// rides?`. Takes no arguments (`sync_earlier_count {}`); read-only.
+#[tauri::command]
+pub async fn sync_earlier_count(state: State<'_, AppState>) -> Result<u32, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.sync_earlier_count()
+    })
+    .await
+}
+
+/// Apply the athlete's answer to the switch-on prompt (Q50 = c). The JS
+/// payload is `{ answer }`: `upload` queues every earlier ride oldest first
+/// and wakes the runner; `keepLocal` queues nothing. An unknown answer word
+/// is refused non-retryably. Answers the status after.
+#[tauri::command]
+pub async fn enqueue_earlier_rides(
+    state: State<'_, AppState>,
+    answer: String,
+) -> Result<SyncStatusDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.enqueue_earlier_rides(&answer)
     })
     .await
 }

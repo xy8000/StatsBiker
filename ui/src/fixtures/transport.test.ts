@@ -19,7 +19,7 @@ import {
   nextBlockAnswer,
   withControlMode
 } from "./transport";
-import { capabilities, setTransport, type AthleteSettingsDto, type CapabilitiesDto, type ConnectionLogExportDto, type ConnectionLogPreviewDto, type DeleteRideResultDto, type DeviceLineDto, type DevicesDto, type DuplicateCandidateDto, type ExportPreviewDto, type ExportResultDto, type HistoryDto, type HomeDto, type MergeResultDto, type PreRideDto, type RetentionPreviewDto, type RetentionStateDto, type ScanResultDto, type SessionStateDto, type SummaryDto, type WorkoutLibraryDto } from "../ipc";
+import { capabilities, setTransport, type AthleteSettingsDto, type CapabilitiesDto, type ConnectionLogExportDto, type ConnectionLogPreviewDto, type DeleteRideResultDto, type DeviceLineDto, type DevicesDto, type DuplicateCandidateDto, type ExportPreviewDto, type ExportResultDto, type HistoryDto, type HomeDto, type MergeResultDto, type PreRideDto, type RetentionPreviewDto, type RetentionStateDto, type ScanResultDto, type SessionStateDto, type SummaryDto, type SyncAuditDto, type SyncConflictDto, type SyncStatusDto, type SyncSwitchesDto, type WorkoutLibraryDto } from "../ipc";
 
 /** The Tauri command names ipc.ts wraps: every `invoke<Dto>("command"` call. */
 function wrappedCommands(): string[] {
@@ -56,7 +56,10 @@ describe("fixture transport", () => {
       "devices-empty",
       "devices-fault",
       "devices-stale",
-      "error"
+      "error",
+      "sync-rejected",
+      "synced",
+      "sync-sheets"
     ]);
     expect(isFixtureSetName("default")).toBe(true);
     expect(isFixtureSetName("notice")).toBe(true);
@@ -77,6 +80,7 @@ describe("fixture transport", () => {
     expect(isFixtureSetName("devices-fault")).toBe(true);
     expect(isFixtureSetName("devices-stale")).toBe(true);
     expect(isFixtureSetName("error")).toBe(true);
+    expect(isFixtureSetName("synced")).toBe(true);
     expect(isFixtureSetName("nope")).toBe(false);
   });
 
@@ -138,7 +142,21 @@ describe("fixture transport", () => {
       "connection_log_preview",
       "export_connection_log",
       "set_source_priority",
-      "set_device_role"
+      "set_device_role",
+      "sync_switches",
+      "set_sync_switch",
+      "sync_status",
+      "sync_now",
+      "sync_earlier_count",
+      "enqueue_earlier_rides",
+      "set_credential",
+      "sync_audit",
+      "sync_audit_preview",
+      "export_sync_audit",
+      "repair_ride",
+      "sync_conflict",
+      "resolve_conflict",
+      "disconnect"
     ]);
 
     const transport = createFixtureTransport("default");
@@ -911,6 +929,135 @@ describe("fixture transport", () => {
       "ble:11:22:33:44:55:66"
     );
     expect(((await fault("set_device_role", { deviceId: "x", role: "speed" })) as unknown[]).length).toBe(3);
+  });
+
+  it("adds the v0.4 sync fixture answers (UI-36, RC-10, RC-11)", async () => {
+    const transport = createFixtureTransport("default");
+
+    const switches = (await transport("sync_switches")) as SyncSwitchesDto;
+    expect(switches.destination).toBe("intervals");
+    // Always the four rows in the RC-10 fixed order, `Ride upload` on in the
+    // default fixture (the one switch row the screen shows, Q49 = a).
+    expect(switches.switches.map((row) => row.kind)).toEqual([
+      "metadata",
+      "plannedWorkouts",
+      "templateLibrary",
+      "rideUpload"
+    ]);
+    expect(switches.switches.map((row) => row.enabled)).toEqual([false, false, false, true]);
+    const written = (await transport("set_sync_switch", {
+      kind: "metadata",
+      enabled: true
+    })) as SyncSwitchesDto;
+    expect(written.switches).toHaveLength(4);
+
+    const status = (await transport("sync_status")) as SyncStatusDto;
+    expect(status.destination).toBe("intervals");
+    expect(status.state).toBe("queued");
+    expect(status.queuedCount).toBe(1);
+    expect(status.queue.map((row) => row.state)).toEqual(["queued"]);
+    expect(status.queue[0]?.rideId).toBe("ride-7f3a");
+    expect(status.queue[0]?.nextAttemptAtEpochMs).toBe(1797445320000);
+    // The credential record names the last four characters only — never the
+    // key; `set_credential`'s answer is the same status record.
+    expect(status.credential).toEqual({ saved: true, lastFour: "7f2a", state: "saved" });
+    expect(Object.keys(status.credential).sort()).toEqual(["lastFour", "saved", "state"]);
+
+    const afterNow = (await transport("sync_now")) as SyncStatusDto;
+    expect(afterNow.state).toBe("queued");
+    const afterCredential = (await transport("set_credential", {
+      apiKey: "dummy-key-not-in-any-answer"
+    })) as SyncStatusDto;
+    expect(afterCredential.credential.lastFour).toBe("7f2a");
+    expect(JSON.stringify(afterCredential)).not.toContain("apiKey");
+    expect(JSON.stringify(afterCredential)).not.toContain("dummy-key");
+    const afterRepair = (await transport("repair_ride", { rideId: "ride-7f3a" })) as SyncStatusDto;
+    expect(afterRepair.destination).toBe("intervals");
+    const afterResolve = (await transport("resolve_conflict", {
+      rideId: "ride-7f3a",
+      choice: "keepLocal"
+    })) as SyncStatusDto;
+    expect(afterResolve.queue).toHaveLength(1);
+    // `Disconnect` (UI-41, Q42 = a): the credential record is cleared, all four
+    // switches are off, the queue row and its count stay.
+    const afterDisconnect = (await transport("disconnect")) as SyncStatusDto;
+    expect(afterDisconnect.credential).toEqual({ saved: false, lastFour: null, state: "none" });
+    expect(afterDisconnect.switches.switches.map((row) => row.enabled)).toEqual([
+      false,
+      false,
+      false,
+      false
+    ]);
+    expect(afterDisconnect.switches.destination).toBe("intervals");
+    expect(afterDisconnect.queuedCount).toBe(1);
+    expect(afterDisconnect.queue.map((row) => row.rideId)).toEqual(["ride-7f3a"]);
+    // The stored fixture record is untouched (a fresh copy per call).
+    expect((((await transport("sync_status")) as SyncStatusDto).credential).state).toBe("saved");
+
+    const audit = (await transport("sync_audit", { rideId: null })) as SyncAuditDto;
+    expect(audit.totalCount).toBe(2);
+    expect(audit.entries.map((entry) => entry.actor)).toEqual(["automatic", "manual"]);
+    expect(audit.entries.map((entry) => entry.outcome)).toEqual(["uploaded", "repaired"]);
+    expect(audit.entries[0]?.atEpochMs).toBe(1797445260000);
+    const rideAudit = (await transport("sync_audit", { rideId: "ride-7f3a" })) as SyncAuditDto;
+    expect(rideAudit.entries).toHaveLength(2);
+
+    const conflict = (await transport("sync_conflict", { rideId: "ride-7f3a" })) as SyncConflictDto;
+    expect(conflict.rideId).toBe("ride-7f3a");
+    expect(conflict.reason).toBe("remoteEdited");
+    expect(conflict.fields).toEqual([
+      { field: "name", localValue: "Sweet Spot 60", remoteValue: "Sweet Spot" }
+    ]);
+
+    // No fixture file carries key material: `test-key-not-real` is the
+    // contract golden's dummy input and must never reach a fixture.
+    for (const name of [
+      "sync-switches",
+      "sync-status",
+      "sync-status-rejected",
+      "sync-audit",
+      "sync-conflict"
+    ]) {
+      const raw = readFileSync(
+        resolve(process.cwd(), `tests/fixtures/${name}.json`),
+        "utf8"
+      );
+      expect(raw, name).not.toMatch(/apiKey|api_key|test-key|dummy-key/);
+    }
+  });
+
+  it("adds the credential-rejected sync fixture set (UI-38, DSN-07)", async () => {
+    const transport = createFixtureTransport("sync-rejected");
+
+    const status = (await transport("sync_status")) as SyncStatusDto;
+    expect(status.credential).toEqual({ saved: true, lastFour: "7f2a", state: "rejected" });
+    expect(status.state).toBe("failed");
+    expect(status.queue.map((row) => row.state)).toEqual(["failed"]);
+    expect(status.queue[0]?.httpStatus).toBe(401);
+
+    // Replacing the key answers the saved status; no answer carries key material.
+    const saved = (await transport("set_credential", { apiKey: "x" })) as SyncStatusDto;
+    expect(saved.credential).toEqual({ saved: true, lastFour: "7f2a", state: "saved" });
+    expect(JSON.stringify(saved)).not.toContain("apiKey");
+  });
+
+  it("adds the Disconnect answer to the sync sets (UI-41, Q42 = a)", async () => {
+    const sheets = createFixtureTransport("sync-sheets");
+    const status = (await sheets("sync_status")) as SyncStatusDto;
+    expect(status.queuedCount).toBe(3);
+    const after = (await sheets("disconnect")) as SyncStatusDto;
+    // The key is gone and the switches are off; the two queue rows and the two
+    // counts stay exactly as the set's status carries them.
+    expect(after.credential).toEqual({ saved: false, lastFour: null, state: "none" });
+    expect(after.switches.switches.every((row) => row.enabled === false)).toBe(true);
+    expect(after.queuedCount).toBe(3);
+    expect(after.conflictCount).toBe(1);
+    expect(after.queue.map((row) => row.rideId)).toEqual(["ride-7f3a", "ride-9c2b"]);
+
+    const rejected = createFixtureTransport("sync-rejected");
+    const afterRejected = (await rejected("disconnect")) as SyncStatusDto;
+    expect(afterRejected.credential.state).toBe("none");
+    expect(afterRejected.queue.map((row) => row.httpStatus)).toEqual([401]);
   });
 
   it("rejects a command without a fixture as a non-retryable ErrorDto", async () => {

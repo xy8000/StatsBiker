@@ -125,15 +125,15 @@ impl From<&sb_app::AppError> for ErrorDto {
         // #286: an OS-classified Bluetooth contention refusal is worded for
         // the athlete (honest "may be another program", never a proof) and
         // stays retryable — the same sentence the device note carries.
-        if let sb_app::AppError::Port(port) = e {
-            if port.is_contention() {
-                return Self {
-                    message: "Bluetooth is busy — another program may be using this device. \
+        if let sb_app::AppError::Port(port) = e
+            && port.is_contention()
+        {
+            return Self {
+                message: "Bluetooth is busy — another program may be using this device. \
                               Close it and try again."
-                        .to_owned(),
-                    retryable: true,
-                };
-            }
+                    .to_owned(),
+                retryable: true,
+            };
         }
         Self {
             message: e.to_string(),
@@ -1051,16 +1051,25 @@ pub struct RideGraphDto {
 }
 
 /// One destination's sync state on the summary (WKT-23, SYNC-07): `state` is
-/// `notConfigured` in v0.1 — a destination that was never configured shows as
-/// not configured, never as an error.
+/// the destination-level word of D-V4-9 — `notConfigured` (RC-11, SYNC-07:
+/// a destination that was never configured shows as not configured, never as
+/// an error), `queued`, `uploading`, `synced`, `conflict` or `failed` — and
+/// `nextAttemptAtEpochMs` is the core's computed instant of the next attempt
+/// (D-V4-10, ADR-0006), never arithmetic the screen does itself.
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
 pub struct SyncStateDto {
     /// The sync destination the row names (SYNC-07).
     pub destination: String,
-    /// `notConfigured` is the only v0.1 state.
+    /// The destination-level state word (D-V4-9): `notConfigured`, `queued`,
+    /// `uploading`, `synced`, `conflict` or `failed` — never the ride's own
+    /// word of [`HistoryRideDto::sync_state`].
     pub state: &'static str,
+    /// The core's computed instant of the next attempt, epoch milliseconds
+    /// (D-V4-10, ADR-0006); `null` when nothing waits or no attempt is
+    /// scheduled. The screen prints it and does no arithmetic (D-V4-16).
+    pub next_attempt_at_epoch_ms: Option<i64>,
 }
 
 // --- Sync switch and ride-upload contract (RC-10: SYNC-16, SYNC-01) ---------
@@ -1161,6 +1170,237 @@ pub struct RideUploadDto {
     pub uploaded_at_epoch_ms: Option<i64>,
 }
 
+// --- Sync core contract (RC-11: SYNC-02, SYNC-05, SYNC-07, SYNC-09) ---------
+
+/// One row of the destination's sync queue (`SyncStatusDto.queue`, RC-11,
+/// SYNC-02, SYNC-07): the work waiting for one ride at one destination.
+///
+/// `state` is one of the destination-level words of D-V4-9 — `queued`,
+/// `uploading`, `synced`, `conflict` or `failed`; `notConfigured` never names
+/// a queue row (a row exists only once the destination is configured), and
+/// the ride's own word of [`HistoryRideDto::sync_state`] is never used here.
+/// `nextAttemptAtEpochMs` is the core's computed instant (D-V4-10, ADR-0006)
+/// and `attempts` its count so far; the screen prints both and does no
+/// arithmetic itself (D-V4-16). `errorText` never carries a credential value
+/// or the `Authorization` header (D-V4-12).
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct SyncQueueRowDto {
+    /// The queued ride's id (UI-37, UI-38 open the ride or its repair sheet
+    /// from it).
+    pub ride_id: String,
+    /// The ride's own start, epoch milliseconds (UI-37's row date).
+    pub started_at_epoch_ms: i64,
+    /// The executed plan's workout name; `null` on a plan-less or free ride
+    /// (UI-37 prints `—`).
+    pub workout_name: Option<String>,
+    /// The destination word: `intervals` (D-V4-2).
+    pub destination: &'static str,
+    /// The destination-level state word (D-V4-9): `queued`, `uploading`,
+    /// `synced`, `conflict` or `failed`.
+    pub state: &'static str,
+    /// How many attempts this row has had so far (UI-38 `attempts 4 of 5`).
+    pub attempts: u32,
+    /// The core's computed instant of the next attempt, epoch milliseconds
+    /// (D-V4-10, ADR-0006); `null` when no automatic attempt is scheduled
+    /// (a permanent failure or an auth stop) — UI-37's `next attempt HH:MM`.
+    pub next_attempt_at_epoch_ms: Option<i64>,
+    /// The HTTP status of the last attempt, when one reached the server
+    /// (UI-38 `HTTP 429`); `null` before any request or when unreachable.
+    pub http_status: Option<u16>,
+    /// The redacted last error line, if any (UI-38); never the key.
+    pub error_text: Option<String>,
+}
+
+/// The answer of `sync_status {}`, `sync_now {}`, `set_credential { apiKey }`,
+/// `repair_ride { rideId }`, `disconnect {}` and a successful
+/// `resolve_conflict` (RC-11, SYNC-07, SYNC-09, SYNC-16, Q42 = a): one
+/// destination's aggregate state, counts, credential record, four switches and
+/// the queue rows in the core's order.
+///
+/// The credential is the record only — [`SyncCredentialDto`] carries `saved`,
+/// `lastFour` and `state`, never the key (D-V4-12). `state` is the
+/// destination-level word of D-V4-9, `queuedCount`/`conflictCount` are the
+/// counts UI-37 and UI-41 print, and `nextAttemptAtEpochMs` is the earliest
+/// wait across the queue, computed by the core (ADR-0006).
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct SyncStatusDto {
+    /// The destination word: `intervals`.
+    pub destination: &'static str,
+    /// The destination-level state word (D-V4-9): `notConfigured`, `queued`,
+    /// `uploading`, `synced`, `conflict` or `failed`.
+    pub state: &'static str,
+    /// Wall-clock instant of the last successful upload, epoch milliseconds;
+    /// `null` before the first one — UI-37's `synced <time>` line.
+    pub last_synced_at_epoch_ms: Option<i64>,
+    /// How many rides wait in the queue (UI-37, UI-41's unsynced count).
+    pub queued_count: u32,
+    /// How many rides are in conflict (UI-37's state line).
+    pub conflict_count: u32,
+    /// The earliest next attempt across the queue, epoch milliseconds,
+    /// computed by the core (ADR-0006); `null` when nothing is scheduled.
+    pub next_attempt_at_epoch_ms: Option<i64>,
+    /// The credential record — `saved`/`lastFour`/`state` only, never the key.
+    pub credential: SyncCredentialDto,
+    /// The destination's four switches in the fixed order of RC-10.
+    pub switches: SyncSwitchesDto,
+    /// The queue rows, one per waiting (ride, destination).
+    pub queue: Vec<SyncQueueRowDto>,
+}
+
+/// The credential record of one destination (RC-11, SYNC-09, D-V4-12): what
+/// the UI prints as `•••• 7f2a` from `lastFour`, never the key itself.
+///
+/// `state` is the contract's lower-case literal: `none` (no credential
+/// saved), `saved` or `rejected` (the destination stopped on a 401/403 until
+/// the key is replaced). `lastFour` is `null` while `state` is `none`.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct SyncCredentialDto {
+    /// Whether a credential record is stored for the destination
+    /// (`state != none`).
+    pub saved: bool,
+    /// The last four characters of the stored key, or `null` when none is
+    /// saved; never the key.
+    pub last_four: Option<String>,
+    /// The credential state word: `none`, `saved` or `rejected` (SYNC-09).
+    pub state: &'static str,
+}
+
+/// One row of the append-only sync audit log (`sync_audit { rideId }`,
+/// RC-11, SYNC-07, SYNC-09): timestamp, destination, category, event,
+/// outcome, HTTP status, redacted error text and the actor — manual repair
+/// is a distinct actor (`manual` vs `automatic`).
+///
+/// `category` and `event` are the core's own words (for example
+/// `rideUpload` and `upload`); `outcome` names what happened (`uploaded`,
+/// `alreadySynced`, `authRejected`, `rateLimited`, `failed`, `repaired`,
+/// `resolved`, …). `errorText` never carries the key or an `Authorization`
+/// header (D-V4-12).
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct SyncAuditEntryDto {
+    /// When the attempt was recorded, epoch milliseconds (UI-40 audit row).
+    pub at_epoch_ms: i64,
+    /// The destination word: `intervals`.
+    pub destination: &'static str,
+    /// The category word the row belongs to (e.g. `rideUpload`).
+    pub category: String,
+    /// The event word (e.g. `upload`, `repair`, `resolve`).
+    pub event: String,
+    /// What happened (e.g. `uploaded`, `alreadySynced`, `authRejected`,
+    /// `rateLimited`, `repaired`, `resolved`).
+    pub outcome: String,
+    /// The HTTP status of the attempt when one reached the server, else
+    /// `null`.
+    pub http_status: Option<u16>,
+    /// The redacted error line, if any; never the key.
+    pub error_text: Option<String>,
+    /// The actor word: `automatic` or `manual` (SYNC-07's distinct manual
+    /// repair).
+    pub actor: &'static str,
+}
+
+/// The answer of `sync_audit { rideId }` (RC-11, SYNC-07): the audit rows
+/// (all of them, or only one ride's when `rideId` is given) and how many
+/// rows the log holds in total — UI-40's `412 entries over 7 days`.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct SyncAuditDto {
+    /// The rows in the log's order; empty when nothing has been recorded.
+    pub entries: Vec<SyncAuditEntryDto>,
+    /// How many rows the log holds in total (across every ride) — the
+    /// audit screen's count.
+    pub total_count: u32,
+}
+
+/// One differing field of a sync conflict (RC-11, SYNC-05, UI-40): the
+/// field name and the local and remote values, both rendered as the screen
+/// prints them — never an overwrite of the local record.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct ConflictFieldDto {
+    /// The differing field's name (e.g. `name`, `startTime`).
+    pub field: String,
+    /// The local value as the sheet prints it.
+    pub local_value: String,
+    /// The remote value as the sheet prints it.
+    pub remote_value: String,
+}
+
+/// The answer of `sync_conflict { rideId }` (RC-11, SYNC-05, UI-40): why the
+/// ride is in conflict and which fields differ.
+///
+/// `reason` is the contract's lower-case literal: `remoteEdited` (the remote
+/// copy changed) or `remoteMissing` (the remote activity is gone; `fields`
+/// is then empty and only `repair` re-uploads). `fields` is insert-only
+/// evidence of the difference (D-V4-11) and names `field`, `localValue` and
+/// `remoteValue`.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct SyncConflictDto {
+    /// The conflicted ride's id.
+    pub ride_id: String,
+    /// The destination word: `intervals`.
+    pub destination: &'static str,
+    /// The conflict reason word: `remoteEdited` or `remoteMissing`.
+    pub reason: &'static str,
+    /// The differing fields (`remoteEdited`); empty for `remoteMissing`.
+    pub fields: Vec<ConflictFieldDto>,
+    /// When the conflict was detected, epoch milliseconds.
+    pub detected_at_epoch_ms: i64,
+}
+
+/// The input of `set_credential { apiKey }` (RC-11, SYNC-09): the API key
+/// the athlete typed, **input only** — the answer is [`SyncStatusDto`],
+/// which carries the credential record (`saved`, `lastFour`, `state`) and
+/// never this key.
+///
+/// The key must never reach a log or a failure message: `Debug` prints the
+/// redacted form only (D-V4-12). Rotation is the same command (SYNC-09:
+/// rotation keeps the queue).
+#[derive(Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct SetCredentialDto {
+    /// The API key the athlete typed; input only, never echoed back in an
+    /// answer, a log or an audit row.
+    pub api_key: String,
+}
+
+impl std::fmt::Debug for SetCredentialDto {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SetCredentialDto")
+            .field("api_key", &"••••")
+            .finish()
+    }
+}
+
+/// The input of `resolve_conflict { rideId, choice }` (RC-11, SYNC-05,
+/// UI-40): which way the athlete closes a conflict.
+///
+/// `choice` is the contract's lower-case literal: `keepLocal` (local stays
+/// authoritative, the ride returns to `synced`), `keepRemoteMetadata` (the
+/// remote metadata is recorded on the sync state, never rewriting the ride
+/// record) or `detach` (drop the link to the remote copy).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct ResolveConflictDto {
+    /// The conflicted ride's id.
+    pub ride_id: String,
+    /// The choice word: `keepLocal`, `keepRemoteMetadata` or `detach`.
+    pub choice: String,
+}
+
 /// The post-ride summary (WKT-23, PLT-16, Q25 = a): every figure the 05
 /// Summary screen prints, computed from the stored ride by BE-05.
 ///
@@ -1214,7 +1454,10 @@ pub struct SummaryDto {
     pub graph: RideGraphDto,
     /// The devices the ride used (WKT-23), one line each.
     pub devices: Vec<DeviceLineDto>,
-    /// The sync state per destination (WKT-23, SYNC-07); `notConfigured` in v0.1.
+    /// The sync state per destination (WKT-23, SYNC-07); `notConfigured` is
+    /// the default of a destination that was never configured, never an
+    /// error. RC-11 adds the destination-level state word list and the
+    /// core's computed `nextAttemptAtEpochMs` on [`SyncStateDto`].
     pub sync: Vec<SyncStateDto>,
     /// The ride's upload facts per destination (SYNC-01, RC-10): empty until
     /// the ride has been uploaded, then one row per destination. Carries no
@@ -1359,6 +1602,7 @@ pub fn summary_dto(summary: &RideSummary) -> SummaryDto {
         sync: vec![SyncStateDto {
             destination: "Intervals.icu".to_owned(),
             state: "notConfigured",
+            next_attempt_at_epoch_ms: None,
         }],
         // RC-10: nothing is uploaded by default; the contract carries an
         // empty list until the stored upload facts fill it.
@@ -2188,10 +2432,11 @@ pub struct HistoryQueryDto {
 /// prints `—`), `hasPlan: false`, and appears only under `all` with no
 /// template filter; a free ride carries no plan either.
 ///
-/// `syncState` is the ride's own sync state — `localOnly` is the one v0.2
-/// word (PLT-05) — and deliberately not the summary's destination
-/// [`SyncStateDto`] (that one stays `notConfigured`); `pending`/`synced`
-/// arrive with a sync destination in v0.4.
+/// `syncState` is the ride's own sync state (PLT-05, D-V4-9): one of the five
+/// ride-level words `localOnly`, `pending`, `synced`, `conflict` or `failed`
+/// — never the summary's destination [`SyncStateDto`] (that one carries the
+/// destination-level words and stays `notConfigured` until a destination is
+/// configured).
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
@@ -2214,9 +2459,10 @@ pub struct HistoryRideDto {
     /// Average power over the ride, watts; `null` with no power source
     /// (`N.A.`), never 0 (UI-26 AVG W column).
     pub avg_power_w: Option<u16>,
-    /// The ride's own sync state: `localOnly` in v0.2 (PLT-05; UI-25's
-    /// `local only` row word, UI-26's SYNC column) — never the summary's
-    /// destination [`SyncStateDto`].
+    /// The ride's own sync state (PLT-05, D-V4-9): one of the five ride-level
+    /// words `localOnly`, `pending`, `synced`, `conflict` or `failed` — never
+    /// the summary's destination [`SyncStateDto`] (UI-25's `local only` row
+    /// word, UI-26's SYNC column).
     pub sync_state: &'static str,
     /// The ride was a free ride (WKT-26): no plan and no template.
     pub free_ride: bool,
@@ -2465,6 +2711,151 @@ fn history_workout_dto(workout: &HistoryWorkout) -> HistoryWorkoutDto {
         workout_id: workout.workout_id.as_str().to_owned(),
         workout_name: workout.workout_name.clone(),
     }
+}
+
+// --- Sync surface mapping (BE-62: sync_status, sync_audit, ride facts) -----
+
+/// Build the `SyncSwitchesDto` answer from the stored switch record of a
+/// destination (BE-62): the fixed four-row order `metadata`,
+/// `plannedWorkouts`, `templateLibrary`, `rideUpload` with the stored flags.
+pub fn sync_switches_from(
+    destination: &'static str,
+    switches: &sb_app::SyncSwitches,
+) -> SyncSwitchesDto {
+    sync_switches_dto(
+        destination,
+        switches.metadata,
+        switches.planned_workouts,
+        switches.template_library,
+        switches.ride_upload,
+    )
+}
+
+/// Map the credential view onto the contract's record (BE-62, RC-11,
+/// D-V4-12): `saved`, `lastFour` and `state` — never the key.
+pub fn sync_credential_dto(view: &sb_app::CredentialView) -> SyncCredentialDto {
+    SyncCredentialDto {
+        saved: view.saved(),
+        last_four: view.last_four.clone(),
+        state: view.state.word(),
+    }
+}
+
+/// Map the sync status view onto the RC-11 `SyncStatusDto` answer (BE-62,
+/// SYNC-07, SYNC-09): destination word, aggregate state, last upload instant,
+/// counts, earliest wait, the credential record, the four switches and the
+/// queue rows oldest first.
+pub fn sync_status_dto(view: &sb_app::SyncStatusView) -> SyncStatusDto {
+    SyncStatusDto {
+        destination: view.destination,
+        state: view.state,
+        last_synced_at_epoch_ms: view.last_synced_at_epoch_ms,
+        queued_count: view.queued_count,
+        conflict_count: view.conflict_count,
+        next_attempt_at_epoch_ms: view.next_attempt_at_epoch_ms,
+        credential: sync_credential_dto(&view.credential),
+        switches: sync_switches_from(view.destination, &view.switches),
+        queue: view
+            .queue
+            .iter()
+            .map(|row| SyncQueueRowDto {
+                ride_id: row.ride_id.clone(),
+                started_at_epoch_ms: row.started_at_epoch_ms,
+                workout_name: row.workout_name.clone(),
+                destination: row.destination,
+                state: row.state,
+                attempts: row.attempts,
+                next_attempt_at_epoch_ms: row.next_attempt_at_epoch_ms,
+                http_status: row.http_status,
+                error_text: row.error_text.clone(),
+            })
+            .collect(),
+    }
+}
+
+/// Map the audit view onto the RC-11 `SyncAuditDto` answer (BE-62, SYNC-07):
+/// the rows in append order and the total row count of the log.
+pub fn sync_audit_dto(view: &sb_app::SyncAuditView) -> SyncAuditDto {
+    SyncAuditDto {
+        entries: view
+            .entries
+            .iter()
+            .map(|entry| SyncAuditEntryDto {
+                at_epoch_ms: entry.at_epoch_ms,
+                destination: entry.destination,
+                category: entry.category.clone(),
+                event: entry.event.clone(),
+                outcome: entry.outcome.clone(),
+                http_status: entry.http_status,
+                error_text: entry.error_text.clone(),
+                actor: entry.actor,
+            })
+            .collect(),
+        total_count: view.total_count,
+    }
+}
+
+/// Map the core's conflict view onto the RC-11 `SyncConflictDto` answer of
+/// `sync_conflict { rideId }` (BE-66, SYNC-05): the ride, the destination
+/// word, the conflict reason word, the differing fields in recorded order and
+/// the detection instant. The values are the evidence as recorded — never a
+/// rewrite of the local ride record and never a credential.
+pub fn sync_conflict_dto(view: &sb_app::ConflictView) -> SyncConflictDto {
+    SyncConflictDto {
+        ride_id: view.ride_id.clone(),
+        destination: view.destination,
+        reason: view.reason.word(),
+        fields: view
+            .fields
+            .iter()
+            .map(|field| ConflictFieldDto {
+                field: field.field.clone(),
+                local_value: field.local_value.clone(),
+                remote_value: field.remote_value.clone(),
+            })
+            .collect(),
+        detected_at_epoch_ms: view.detected_at_ms,
+    }
+}
+
+/// One ride's sync facts on its summary/detail (BE-62, SYNC-01, RC-10): the
+/// stored destination state word (`None` = no stored state, the summary's
+/// `notConfigured`), the queue row's next attempt instant, the recorded
+/// remote id and upload instant, and the stable `external_id` the core
+/// computed (`statsbiker:<ride id>`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RideSyncFacts<'a> {
+    pub state: Option<&'static str>,
+    pub next_attempt_at_epoch_ms: Option<i64>,
+    pub remote_id: Option<&'a str>,
+    pub uploaded_at_epoch_ms: Option<i64>,
+    pub external_id: String,
+}
+
+/// Fill the summary's `sync` row and `uploads` facts from one ride's stored
+/// sync state (BE-62, RC-10, RC-11): the row's destination stays the
+/// historical display name `Intervals.icu`, its `state` is the stored
+/// destination word or `notConfigured` when the ride has no stored state, and
+/// `nextAttemptAtEpochMs` comes from the ride's queue row. `uploads` carries
+/// one row (`destination: "intervals"`, the core's `external_id`, the remote
+/// id and the upload instant) once an upload has been recorded, and is empty
+/// before.
+pub fn apply_ride_sync(dto: &mut SummaryDto, facts: &RideSyncFacts<'_>) {
+    dto.sync = vec![SyncStateDto {
+        destination: "Intervals.icu".to_owned(),
+        state: facts.state.unwrap_or("notConfigured"),
+        next_attempt_at_epoch_ms: facts.next_attempt_at_epoch_ms,
+    }];
+    dto.uploads = if facts.remote_id.is_some() || facts.uploaded_at_epoch_ms.is_some() {
+        vec![RideUploadDto {
+            destination: "intervals",
+            external_id: facts.external_id.clone(),
+            remote_id: facts.remote_id.map(str::to_owned),
+            uploaded_at_epoch_ms: facts.uploaded_at_epoch_ms,
+        }]
+    } else {
+        Vec::new()
+    };
 }
 
 /// One duplicate candidate as the RC-07 wire type (BE-41, DATA-07, Q36 = b):
@@ -3028,6 +3419,85 @@ pub fn connection_log_export_dto(
 ) -> ConnectionLogExportDto {
     ConnectionLogExportDto {
         format: format.word(),
+        file_name: file_name.to_owned(),
+        byte_count,
+        entry_count,
+        place: place.to_owned(),
+    }
+}
+
+// --- Sync audit log export contract (UI-39: SYNC-07) ------------------------
+
+/// The answer of `sync_audit_preview { rideId }` (UI-39, SYNC-07): the sync
+/// audit rows an `Export log` would write — every row, or only one ride's
+/// when `rideId` is given — their count and the save dialog's default file
+/// name `YYYY-MM-DD_HHMM_sync-audit-log.txt` computed by the core. The UI
+/// never builds a file name and picks no path.
+///
+/// `entryCount: 0` with `suggestedFileName: null` is the empty-log shape: no
+/// export is offered because there is nothing to write.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct SyncAuditPreviewDto {
+    /// The ride the list is filtered to, or `null` for the whole log (the
+    /// sync screen's entry).
+    pub ride_id: Option<String>,
+    /// How many audit rows the view carries; `0` when the log (or the ride's
+    /// rows) is empty.
+    pub entry_count: u32,
+    /// The default file name the core computes for the OS save dialog
+    /// (`YYYY-MM-DD_HHMM_sync-audit-log.txt`), or `null` when there are no
+    /// rows; the UI passes it to `pick_export_destination { suggestedFileName }`.
+    pub suggested_file_name: Option<String>,
+}
+
+/// The written-state answer of `export_sync_audit { rideId, destinationPath }`
+/// (UI-39, SYNC-07): the plain-text audit log written atomically to the path
+/// the athlete chose — file name, size, exported row count and the full path
+/// written. No job, progress or cancel type: the write is one synchronous
+/// answer or an error. The text holds no key (D-V4-12).
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct SyncAuditExportDto {
+    /// The file's name — the last component of `place`.
+    pub file_name: String,
+    /// The file's size in bytes.
+    pub byte_count: u64,
+    /// How many audit rows the exported file carries.
+    pub entry_count: u32,
+    /// The full path actually written — the path the athlete chose in the
+    /// OS save dialog.
+    pub place: String,
+}
+
+/// The preview of `sync_audit_preview` (UI-39): the ride filter (or `None`
+/// for the whole log), the row count and the core-built suggested file name
+/// (`None` when the view is empty).
+pub fn sync_audit_preview_dto(
+    ride_id: Option<&str>,
+    entry_count: usize,
+    suggested_file_name: Option<String>,
+) -> SyncAuditPreviewDto {
+    let empty = entry_count == 0;
+    SyncAuditPreviewDto {
+        ride_id: ride_id.map(str::to_owned),
+        entry_count: u32::try_from(entry_count).unwrap_or(u32::MAX),
+        suggested_file_name: if empty { None } else { suggested_file_name },
+    }
+}
+
+/// The written-state [`SyncAuditExportDto`] (UI-39): what `export_sync_audit`
+/// wrote — the file's name, its size in bytes, the exported row count and the
+/// full path written.
+pub fn sync_audit_export_dto(
+    file_name: &str,
+    byte_count: u64,
+    entry_count: u32,
+    place: &str,
+) -> SyncAuditExportDto {
+    SyncAuditExportDto {
         file_name: file_name.to_owned(),
         byte_count,
         entry_count,

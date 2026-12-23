@@ -127,21 +127,21 @@ impl SignalTracker {
             // the interval we were watching with its boundary beep if the
             // caller had not reported the boundary yet. `skip_block` clears
             // `active` first for a manual `Next`, which must not sound one.
-            if let Some(previous) = self.active.take() {
-                if !previous.boundary_fired {
-                    let kind = if previous.is_last_block {
-                        SignalKind::WorkoutEnd
-                    } else {
-                        SignalKind::IntervalBoundary
-                    };
-                    let block_index = if kind == SignalKind::WorkoutEnd {
-                        None
-                    } else {
-                        Some(previous.block_index)
-                    };
-                    let signal = self.mint(kind, block_index, None, None, None);
-                    out.push(signal);
-                }
+            if let Some(previous) = self.active.take()
+                && !previous.boundary_fired
+            {
+                let kind = if previous.is_last_block {
+                    SignalKind::WorkoutEnd
+                } else {
+                    SignalKind::IntervalBoundary
+                };
+                let block_index = if kind == SignalKind::WorkoutEnd {
+                    None
+                } else {
+                    Some(previous.block_index)
+                };
+                let signal = self.mint(kind, block_index, None, None, None);
+                out.push(signal);
             }
             let mut active = ActiveBlock {
                 block_index: tick.block_index,

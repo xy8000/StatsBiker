@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   formatAge,
   formatCadence,
+  formatClockTime,
   formatDeltaWatts,
   formatDuration,
   formatHeartRate,
@@ -200,5 +201,22 @@ describe("formatZoneLabel (ANA-11)", () => {
     expect(formatZoneLabel("z9")).toBe("z9");
     expect(formatZoneLabel(null)).toBe("");
     expect(formatZoneLabel("  ")).toBe("");
+  });
+});
+
+describe("formatClockTime (UI-37)", () => {
+  it("prints a 24-hour local HH:MM clock time with leading zeros", () => {
+    const morning = new Date(2026, 11, 23, 9, 5, 0).getTime();
+    expect(formatClockTime(morning)).toBe("09:05");
+    const evening = new Date(2026, 11, 23, 15, 10, 0).getTime();
+    expect(formatClockTime(evening)).toBe("15:10");
+    const midnight = new Date(2026, 11, 23, 0, 0, 0).getTime();
+    expect(formatClockTime(midnight)).toBe("00:00");
+  });
+
+  it("renders the empty string for a missing or malformed instant", () => {
+    expect(formatClockTime(null)).toBe("");
+    expect(formatClockTime(undefined)).toBe("");
+    expect(formatClockTime(Number.NaN)).toBe("");
   });
 });

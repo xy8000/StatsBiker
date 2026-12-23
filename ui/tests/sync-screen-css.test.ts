@@ -1,0 +1,120 @@
+// Stylesheet contract for the sync screen (UI-37): no colour literal, every
+// var(--…) resolves in the code token set, no width media query in a screen
+// stylesheet (NFR-63: the breakpoints live only in theme/base.css), no fixed
+// page width, no font-size literal, and the [hidden] rule each screen's own
+// `display` rules would otherwise override.
+//
+// Tests under ui/tests/ live outside src/, so the token lint does not scan
+// this file (fixtures rule of the plan §2.4).
+
+import { describe, expect, it } from "vitest";
+import { colourLiterals, readCss, stripComments, unresolvedVars } from "./css-contract";
+
+const PATH = "src/screens/Sync.css";
+const SCREEN = "sb-screen-sync";
+
+describe("sync screen stylesheet", () => {
+  it(`${PATH} carries no colour literal and every var() resolves`, () => {
+    const css = stripComments(readCss(PATH));
+    expect(colourLiterals(css)).toEqual([]);
+    expect(unresolvedVars(css)).toEqual([]);
+  });
+
+  it(`${PATH} has no width media query and no fixed page width`, () => {
+    const css = stripComments(readCss(PATH));
+    expect(css).not.toMatch(/@media/);
+    expect(css).not.toMatch(/(?:^|[;{\s])(?:width|min-width|max-width)\s*:/);
+  });
+
+  it(`${PATH} has no font-size literal`, () => {
+    const css = stripComments(readCss(PATH));
+    for (const match of css.matchAll(/font-size\s*:\s*([^;]+)/g)) {
+      expect(match[1], "font-size").toContain("var(--type-");
+    }
+  });
+
+  it(`${PATH} honours [hidden] explicitly for its own display rules`, () => {
+    const css = stripComments(readCss(PATH));
+    expect(css).toContain(`.${SCREEN} [hidden]`);
+    expect(css).toMatch(/display\s*:\s*none/);
+  });
+
+  it(`${PATH} draws the phone header, the body inset and the wide 1152 content column`, () => {
+    const css = stripComments(readCss(PATH));
+    expect(css).toMatch(
+      new RegExp(`\\.${SCREEN}__header\\s*\\{[^}]*padding-inline:\\s*var\\(--grid-margin\\)`)
+    );
+    expect(css).toMatch(
+      new RegExp(`\\.${SCREEN}__body\\s*\\{[^}]*padding-inline:\\s*var\\(--grid-margin\\)`)
+    );
+    // Wide: the LaptopShell content slot is the scroll area, so the screen
+    // requests no second viewport height and caps the body at 1152 px.
+    expect(css).toContain(`.${SCREEN}[data-layout="wide"] {`);
+    expect(css).toContain("min-block-size: 0");
+    expect(css).toContain("max-inline-size: 1152px");
+    // The laptop queue rows take the master's 56 px.
+    expect(css).toMatch(
+      new RegExp(
+        `\\.${SCREEN}\\[data-layout="wide"\\] \\.${SCREEN}__row\\s*\\{[^}]*min-block-size:\\s*56px`
+      )
+    );
+  });
+
+  it(`${PATH} carries the state tone rules and structural dividers`, () => {
+    const css = stripComments(readCss(PATH));
+    for (const token of [
+      "--color-text-primary",
+      "--color-text-secondary",
+      "--color-status-success",
+      "--color-status-warning",
+      "--color-status-danger",
+      "--color-accent-brand",
+      "--color-border-subtle",
+      "--radius-pill"
+    ]) {
+      expect(css).toContain(token);
+    }
+    for (const state of ["synced", "uploading", "conflict", "failed"]) {
+      expect(css).toContain(`.${SCREEN}__destination-state[data-state="${state}"]::before`);
+    }
+    expect(css).toMatch(new RegExp(`\\.${SCREEN}__toggle\\s*\\{[^}]*border-block-end:`));
+  });
+
+  it(`${PATH} writes no radius, shadow or transition literal`, () => {
+    const css = stripComments(readCss(PATH));
+    expect(css).not.toMatch(/border-radius\s*:\s*\d/);
+    expect(css).not.toMatch(/box-shadow\s*:/);
+    expect(css).not.toMatch(/transition\s*:/);
+  });
+
+  it(`${PATH} draws the Disconnect footer on the destructive tokens and the 44 px floor`, () => {
+    const css = stripComments(readCss(PATH));
+    // The footer is pinned to the bottom of the content column on the phone.
+    expect(css).toMatch(
+      new RegExp(`\\.${SCREEN}__footer\\s*\\{[^}]*margin-block-start:\\s*auto`)
+    );
+    // DSN-07 12 Sync: `action-disconnect` 358 x 56 on the destructive emphasis
+    // tokens; the wide laptop button is 200 px wide on the 44 px floor.
+    expect(css).toMatch(
+      new RegExp(`\\.${SCREEN}__disconnect\\s*\\{[^}]*min-block-size:\\s*56px`)
+    );
+    for (const token of [
+      "--action-destructive-border",
+      "--action-destructive-fill",
+      "--action-destructive-label",
+      "--action-destructive-weight",
+      "--action-disabled-fill",
+      "--action-disabled-label",
+      "--density-target-min"
+    ]) {
+      expect(css).toContain(token);
+    }
+    expect(css).toMatch(
+      new RegExp(
+        `\\.${SCREEN}\\[data-layout="wide"\\] \\.${SCREEN}__disconnect\\s*\\{[^}]*min-inline-size:\\s*200px`
+      )
+    );
+    expect(css).toContain(`.${SCREEN}__disconnect:focus-visible`);
+    expect(css).toContain(`.${SCREEN}__disconnect:disabled`);
+  });
+});

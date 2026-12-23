@@ -1,0 +1,75 @@
+/* <sb-upload-failed-sheet> — the upload-failed retry-and-repair sheet of the
+ * Sync screen (UI-40, SYNC-06, SYNC-08, DSN-07 `Upload failed — retry and
+ * repair — phone`).
+ *
+ * The card, the scrim and the two-action row are the contract DialogShell /
+ * DialogForm; this stylesheet draws the content the sheet places in the
+ * dialog's body slot — the two facts (`Attempts 4` / `3 rides waiting`), the
+ * repair footnote and the refusal line — plus the 44 px floor on the action
+ * row at the wide analysis density (the credential dialog's precedent).
+ * There is no progress bar and no percentage (the card's rule).
+ *
+ * No colour literal, no new token; [hidden] is honoured explicitly.
+ */
+
+.sb-upload-failed-sheet [hidden] {
+  display: none;
+}
+
+/* NFR-63: the layout gate measures the button rect; at the wide analysis
+ * density the contract button is 40 px tall, so the sheet lifts its two
+ * actions to the 44 px floor. */
+.sb-upload-failed-sheet .sb-dialog-form__actions > * {
+  min-block-size: var(--density-target-min);
+}
+
+.sb-upload-failed-sheet__facts {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  min-inline-size: 0;
+}
+
+.sb-upload-failed-sheet__attempts,
+.sb-upload-failed-sheet__queued,
+.sb-upload-failed-sheet__footnote,
+.sb-upload-failed-sheet__failure {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* `Attempts 4` — the row's count, 13/600 in color.text.primary. */
+.sb-upload-failed-sheet__attempts {
+  font-size: var(--type-small);
+  font-weight: 600;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-primary);
+}
+
+/* `3 rides waiting` — the destination's queued count, 13/400 secondary. */
+.sb-upload-failed-sheet__queued {
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+}
+
+/* The repair footnote: `Repair re-uploads the ride from the local copy and
+ * resets the backoff.` */
+.sb-upload-failed-sheet__footnote {
+  margin-block-start: var(--space-3);
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.2728;
+  color: var(--color-text-secondary);
+}
+
+/* The refusal line under the footnote. */
+.sb-upload-failed-sheet__failure {
+  margin-block-start: var(--space-2);
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-status-danger);
+}

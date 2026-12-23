@@ -47,7 +47,15 @@ pub mod retention;
 pub mod session;
 pub mod settings;
 pub mod signals;
+pub mod sync_audit_export;
+pub mod sync_conflict;
+pub mod sync_credential;
+pub mod sync_dedupe;
+pub mod sync_remote;
+pub mod sync_repair;
+pub mod sync_run;
 pub mod sync_settings;
+pub mod sync_status;
 pub mod sync_upload;
 
 pub use connection_log_export::{
@@ -109,5 +117,26 @@ pub use signals::{
     BEEP_INTERVAL_MS, COUNTDOWN_MS, RideSignal, SHORT_INTERVAL_MAX_S, SignalKind, SignalTick,
     SignalTracker, observe_plan_block,
 };
+pub use sync_audit_export::{read_sync_audit_for_export, sync_audit_suggested_file_name};
+pub use sync_conflict::{ConflictView, ResolvedConflict, resolve, sync_conflict};
+pub use sync_credential::{
+    CredentialView, credential_reference, credential_state, mark_rejected, set_credential,
+    sync_disconnect,
+};
+pub use sync_dedupe::{Suppressed, suppress_duplicate};
+pub use sync_remote::{
+    RemoteCheckOutcome, RemoteCheckPorts, RemoteCheckReport, RemoteCheckSkip, check_remote,
+    check_remote_rides,
+};
+pub use sync_repair::repair;
+pub use sync_run::{
+    CREDENTIAL_REFERENCE, EarlierRidesAnswer, RunCredential, RunStop, SyncRunPorts, SyncRunReport,
+    attempt_ride_now, earlier_ride_count, enqueue_earlier_rides, enqueue_if_enabled, run_due,
+    run_now,
+};
 pub use sync_settings::SyncSettings;
+pub use sync_status::{
+    DESTINATION_WORD, SyncAuditEntryView, SyncAuditView, SyncQueueRowView, SyncStatusView,
+    sync_audit, sync_status,
+};
 pub use sync_upload::upload_finalised_ride;

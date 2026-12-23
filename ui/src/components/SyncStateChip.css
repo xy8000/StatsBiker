@@ -1,0 +1,64 @@
+/* cmp / sync-state-chip -> SyncStateChip
+ *
+ * Master 120 x 24: a pill (--radius-pill) in color.bg.raised, a 6 px dot at
+ * the 12 px inset and the label 12/600/16 in color.text.secondary at x 22
+ * (12 inset + 6 dot + 4 gap = --space-3 + dot + --space-1). The dot colour
+ * follows the state: synced --color-status-success, queued
+ * --color-text-secondary, uploading --color-accent-brand, conflict
+ * --color-status-warning, failed --color-status-danger. An unknown state
+ * word keeps the neutral (queued) dot.
+ *
+ * The master's 120 width is a minimum here like the status chip: a short word
+ * keeps the 120-wide pill, a longer word grows it instead of clipping; 24 is
+ * --space-5. The chip is never a button (style-guide §20 rule 6).
+ */
+
+.sb-sync-state-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-inline-size: 120px;
+  max-inline-size: 100%;
+  min-block-size: var(--space-5);
+  padding-inline: var(--space-3);
+  border-radius: var(--radius-pill);
+  background-color: var(--color-bg-raised);
+  color: var(--color-text-secondary);
+}
+
+/* 6 px dot (cmp / sync-state-chip master; no token step between space-1 (4)
+ * and space-2 (8)). */
+.sb-sync-state-chip__dot {
+  flex: 0 0 auto;
+  inline-size: 6px;
+  block-size: 6px;
+  border-radius: var(--radius-pill);
+  background-color: currentColor;
+}
+
+.sb-sync-state-chip[data-state="synced"] .sb-sync-state-chip__dot {
+  background-color: var(--color-status-success);
+}
+
+.sb-sync-state-chip[data-state="uploading"] .sb-sync-state-chip__dot {
+  background-color: var(--color-accent-brand);
+}
+
+.sb-sync-state-chip[data-state="conflict"] .sb-sync-state-chip__dot {
+  background-color: var(--color-status-warning);
+}
+
+.sb-sync-state-chip[data-state="failed"] .sb-sync-state-chip__dot {
+  background-color: var(--color-status-danger);
+}
+
+.sb-sync-state-chip__label {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  /* type.label 12/600/16 (style-guide §3). */
+  font-size: var(--type-label);
+  font-weight: 600;
+  line-height: 1.3334;
+}

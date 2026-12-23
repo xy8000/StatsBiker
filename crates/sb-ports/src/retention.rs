@@ -15,10 +15,13 @@
 //! and deletes the ride's rows across every ride table — header, devices,
 //! roles, interventions, samples, gaps, connection log, finalisation index,
 //! executed plan and its blocks, HR-zone times, and every merge row naming the
-//! ride — in **one** transaction. A failure halfway rolls the tombstone back
-//! too; nothing is left half-deleted. ADR-0004 is amended accordingly:
-//! "immutable while it exists; deletion only through the explicit confirmed
-//! path".
+//! ride — **and** the ride's working sync rows (`sync_queue`,
+//! `ride_sync_state`, the conflict row and its insert-only field evidence,
+//! BE-67, SYNC-13, ADR-0023) in **one** transaction. The append-only
+//! `sync_audit_log` rows stay as the history of the ride's sync. A failure
+//! halfway rolls the tombstone back too; nothing is left half-deleted.
+//! ADR-0004 is amended accordingly: "immutable while it exists; deletion only
+//! through the explicit confirmed path".
 //!
 //! **Nothing is deleted automatically (NFR-15).** No clock tick, no policy
 //! write and no preview removes a ride; the retention policy is a setting the
@@ -168,9 +171,12 @@ pub trait RetentionPort {
     /// rows across every ride table — header, devices, device roles,
     /// interventions, samples, gaps, connection log, finalisation index,
     /// executed plan and plan blocks, HR-zone times and every merge row
-    /// naming the ride on either side. A failure halfway rolls the tombstone
-    /// back too. An unknown ride and a ride that already carries a tombstone
-    /// are refused; a second delete changes nothing.
+    /// naming the ride on either side — together with the ride's working sync
+    /// rows (`sync_queue`, `ride_sync_state`, its conflict row and field
+    /// evidence; the append-only sync audit rows remain — BE-67, SYNC-13). A
+    /// failure halfway rolls the tombstone back too. An unknown ride and a
+    /// ride that already carries a tombstone are refused; a second delete
+    /// changes nothing.
     fn delete_ride(
         &mut self,
         ride: &RideId,

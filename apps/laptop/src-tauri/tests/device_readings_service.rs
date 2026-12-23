@@ -122,6 +122,7 @@ fn world(tag: &str, trainer: FakeTrainer) -> (DataDir, Shell, Arc<ManualClock>) 
         probe: Box::new(FakeProbe::default()),
         library: WorkoutLibrary::starter(),
         upload_base_url: sb_shell_laptop::DEFAULT_UPLOAD_BASE_URL.to_owned(),
+        secrets: Box::new(sb_testkit::InMemorySecrets::new()),
     };
     let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
     (dir, shell, clock)

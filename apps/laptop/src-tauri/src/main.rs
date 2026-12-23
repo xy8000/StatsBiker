@@ -100,6 +100,19 @@ fn main() {
             sb_shell_laptop::commands::set_device_role,
             sb_shell_laptop::commands::resume_unfinished_ride,
             sb_shell_laptop::commands::start_fresh,
+            sb_shell_laptop::commands::sync_status,
+            sb_shell_laptop::commands::set_sync_switch,
+            sb_shell_laptop::commands::set_credential,
+            sb_shell_laptop::commands::disconnect,
+            sb_shell_laptop::commands::sync_now,
+            sb_shell_laptop::commands::repair_ride,
+            sb_shell_laptop::commands::sync_audit,
+            sb_shell_laptop::commands::sync_audit_preview,
+            sb_shell_laptop::commands::export_sync_audit,
+            sb_shell_laptop::commands::sync_conflict,
+            sb_shell_laptop::commands::resolve_conflict,
+            sb_shell_laptop::commands::sync_earlier_count,
+            sb_shell_laptop::commands::enqueue_earlier_rides,
         ])
         .run(tauri::generate_context!());
     if let Err(error) = outcome {

@@ -394,6 +394,45 @@ export const strings = {
         ride: { icon: "◎", label: "Ride" },
         history: { icon: "◷", label: "History" }
       }
+    },
+    // cmp / sync-state-chip — the five state words of the master (D-V4-9's
+    // destination words, capitalised on the chip; `importing` is the Uploading
+    // chip with an overridden label and is not a contract state).
+    syncStateChip: {
+      synced: "Synced",
+      queued: "Queued",
+      uploading: "Uploading",
+      conflict: "Conflict",
+      failed: "Failed"
+    },
+    // cmp / toggle-row — the master sample label (`Metadata (FTP, max HR)`);
+    // its meta and state layers ship hidden, so they carry no fallback copy.
+    toggleRow: {
+      label: "Metadata (FTP, max HR)"
+    },
+    // cmp / queue-row — the master samples: the label, the meta line and the
+    // nested chip's state word (the chip takes its label from the catalogue).
+    queueRow: {
+      label: "Metadata (FTP, max HR)",
+      meta: "FTP 285 vs 292 W · 1 field differs · open ›",
+      state: "queued"
+    },
+    // The switch of the toggle rows (non-contract, ui/src/lib/switch.ts — the
+    // DSN-07 gap `cmp / toggle` has no contract master): the accessible name
+    // sample of the 44 x 24 track.
+    switch: {
+      label: "Ride upload"
+    },
+    // <sb-question-dialog> — the one reusable question dialog (Q48 = c,
+    // Q50 = c; operator note 2026-12-22: "one component, same wording
+    // structure, the same wherever the app asks such a question"). Its
+    // samples: the question as the title, the consequence line, the
+    // affirmative answer and the other answer.
+    questionDialog: {
+      title: "Question",
+      body: "One line of consequence.",
+      confirm: "Confirm",
+      dismiss: "Cancel"
     }
   },
   screens: {
@@ -823,6 +862,16 @@ export const strings = {
         synced: "Synced",
         conflict: "Conflict",
         failed: "Failed"
+      },
+      // The ride's upload facts on the summary and the ride details (UI-39,
+      // SYNC-01): one row per destination naming the remote id and the upload
+      // time, with the per-ride `Audit log ›` link (`sync_audit { rideId }`).
+      uploads: {
+        label: "Uploads",
+        remote: "remote",
+        noRemote: "not uploaded yet",
+        auditLink: "Audit log ›",
+        auditLabel: "Audit log for this ride"
       }
     },
     // 13 History (UI-25): the phone list, the filter row (`30 days | All` +
@@ -881,7 +930,13 @@ export const strings = {
       // (PLT-05; v0.2 ships `localOnly`) and the trailing chevron glyph.
       sync: {
         localOnly: "local only",
+        // The five ride sync words of HistoryRideDto.syncState (RC-11, UI-39,
+        // SYNC-07): a ride with no state is `local only`; the others follow
+        // the projected stored state (BE-62).
+        pending: "pending",
         synced: "synced",
+        conflict: "conflict",
+        failed: "failed",
         notSynced: "not synced"
       },
       chevron: "›",
@@ -1481,6 +1536,285 @@ export const strings = {
         bodySuffix: "is removed from this device and reconnects only after pairing again.",
         primary: "Forget device",
         cancel: "Cancel"
+      }
+    },
+    // The sync route (UI-36, v0.4 implementation plan order 19; the surface
+    // itself lands with UI-37 … UI-41). The title is the `12 Sync` / `L10
+    // Sync` header word of the 2026-12-12 extension of `dsn-07-sync.md`
+    // (`title Sync`).
+    sync: {
+      title: "Sync",
+      // The header action: the phone shows the `⟳` glyph of the `12 Sync`
+      // action slot (the glyph is its accessible name's word, the summary's
+      // Quit pattern), the wide header the text `Sync now`. Both run
+      // `sync_now`.
+      syncNow: "Sync now",
+      syncGlyph: "⟳",
+      // The destination line (`Intervals.icu`, the state word, `synced <time>`
+      // from `lastSyncedAtEpochMs`).
+      destination: {
+        intervals: "Intervals.icu"
+      },
+      state: {
+        notConfigured: "Not configured",
+        queued: "Queued",
+        uploading: "Uploading",
+        synced: "Synced",
+        conflict: "Conflict",
+        failed: "Failed"
+      },
+      // The aggregate state line (wide header subtitle; the phone's state
+      // line): `1 conflict · 3 waiting`, or the state word when nothing waits.
+      line: {
+        separator: " · ",
+        synced: "synced",
+        conflictOne: "conflict",
+        conflictOther: "conflicts",
+        waiting: "waiting"
+      },
+      // The one switch row of this slice (Q49 = a: `Ride upload` only; the
+      // core, contract and store keep all four).
+      switch: {
+        rideUpload: "Ride upload"
+      },
+      queue: {
+        label: "Queue",
+        empty: "Nothing waiting to upload",
+        // A plan-less or free ride has no workout name (`workoutName: null`):
+        // the DSN-07 rule prints the em dash, never an invented name.
+        noWorkout: "—",
+        // The row meta: `<date> · HTTP 429 · next attempt 15:10 · 2 attempts`
+        // (the parts shown when the DTO carries them).
+        separator: " · ",
+        httpPrefix: "HTTP",
+        nextAttempt: "next attempt",
+        attemptOne: "attempt",
+        attemptOther: "attempts"
+      },
+      // The Q50 = c switch-on prompt (`Upload the N earlier rides?`), built on
+      // the one reusable question dialog (ui/src/lib/questionDialog.ts).
+      prompt: {
+        titlePrefix: "Upload the",
+        rideOne: "earlier ride",
+        rideOther: "earlier rides",
+        body: "They were finished while ride upload was off. Their original start times are kept.",
+        upload: "Upload",
+        keepLocal: "Keep local"
+      },
+      // The credential surface inside the sync screen (UI-38, SYNC-09,
+      // Q41 = a, `DSN-07 · Credential rejected`: `HTTP 401`, `•••• 7f2a`,
+      // state `Paused`, `Replace key` / `Turn sync off`).
+      credential: {
+        // The trigger line on the screen: its label and the masked / empty /
+        // rejected value. The action is `Save key` when no key is saved and
+        // `Replace key` otherwise.
+        label: "API key",
+        empty: "No key saved",
+        mask: "••••",
+        // The dialog: title, the purpose line, the one masked password field.
+        title: "API key",
+        purpose:
+          "StatsBiker sends your finished rides to Intervals.icu with this key. It is kept in the system keystore and never shown again.",
+        fieldLabel: "API key",
+        placeholder: "Intervals.icu API key",
+        saveKey: "Save key",
+        replaceKey: "Replace key",
+        turnSyncOff: "Turn sync off",
+        // The rejected state: the DTO's state word is `rejected`; the
+        // `DSN-07 · Credential rejected` frame prints HTTP 401 and Paused.
+        rejectedHttp: "HTTP 401",
+        rejectedPaused: "Paused",
+        rejectedBody:
+          "Intervals.icu rejected the saved key. Replace it, or turn ride upload off.",
+        // An empty field sends nothing; the core's own refusal for a key
+        // shorter than four characters is `the API key is too short …`.
+        required: "Enter the API key",
+        // Q41 = a: with no OS keystore the key is not saved — no plain-text
+        // fallback. The refusal comes from the core (`secret store
+        // unavailable`); the screen states it and keeps the entry form.
+        noKeystore:
+          "This key cannot be saved here: no system keystore is available. The key is not kept, and sync will ask for it again."
+      },
+      // The conflict sheet (UI-40, SYNC-05, `DSN-07 · Conflict — phone`): the
+      // reason word, the differing fields (field / on this device / at
+      // Intervals.icu), the audit-log consequence line and the three choices.
+      conflict: {
+        title: "Sync conflict",
+        reasonEdited: "The copy at Intervals.icu was edited",
+        reasonMissing: "The ride at Intervals.icu is missing",
+        reasonOther: "The copy at Intervals.icu differs",
+        columnField: "FIELD",
+        columnLocal: "ON THIS DEVICE",
+        columnRemote: "AT INTERVALS.ICU",
+        noValue: "—",
+        emptyFields: "No differing fields are recorded.",
+        missingNote: "Only a repair uploads the ride again from the local copy.",
+        consequence: "The choice is written to the audit log.",
+        keepLocal: "Keep local",
+        keepRemote: "Keep remote",
+        detach: "Detach — keep the ride local, stop syncing it",
+        closeLabel: "Close"
+      },
+      // The upload-failed retry-and-repair sheet (UI-40, SYNC-06, SYNC-08,
+      // `DSN-07 · Upload failed — retry and repair — phone`).
+      failed: {
+        title: "Upload failed",
+        httpPrefix: "HTTP",
+        separator: " · ",
+        nextAttempt: "next attempt",
+        inWait: "in",
+        unitHours: "h",
+        unitMinutes: "min",
+        unitSeconds: "s",
+        noAttempt: "no automatic attempt",
+        attempts: "Attempts",
+        waitingOne: "ride waiting",
+        waitingOther: "rides waiting",
+        retryNow: "Retry now",
+        repair: "Repair",
+        footnote:
+          "Repair re-uploads the ride from the local copy and resets the backoff.",
+        closeLabel: "Close"
+      },
+      // The Disconnect sheet (UI-41, SYNC-16, Q42 = a, `DSN-07 · Disconnect —
+      // queue — phone`): the screen button carries the count (`Disconnect · 2
+      // rides unsynced`, DSN-07 decision 5 — the sheet is never the first
+      // warning), the sheet states the two counts from `sync_status` and the
+      // fate of the data (the master's body sentence, Q42's approved wording:
+      // local only, nothing deleted) and offers `Keep connected` (brand) /
+      // `Disconnect` (danger).
+      disconnect: {
+        title: "Disconnect Intervals.icu?",
+        // The screen button: `Disconnect · N rides unsynced` from
+        // `SyncStatusDto.queuedCount`, plain `Disconnect` with nothing queued.
+        label: "Disconnect",
+        unsyncedOne: "ride unsynced",
+        unsyncedOther: "rides unsynced",
+        // The fate-of-the-data body: `2 rides are not uploaded yet. They stay
+        // on this device as local only and upload when the queue runs again.
+        // Nothing is deleted.`
+        leadOne: "ride is not uploaded yet.",
+        leadOther: "rides are not uploaded yet.",
+        leadNone: "Nothing is waiting to upload.",
+        fateOne: "It stays on this device as local only and uploads when the queue runs again.",
+        fateOther: "They stay on this device as local only and upload when the queue runs again.",
+        fateNone: "Every ride stays on this device as local only.",
+        nothingDeleted: "Nothing is deleted.",
+        // The three fact rows of the master (label left, value right): the
+        // two counts from `sync_status` and the queue's retry rule.
+        pendingLabel: "Rides still pending",
+        conflictLabel: "In conflict",
+        retryLabel: "Retry pending automatically",
+        rowOn: "on",
+        // One quiet footnote: reconnecting needs the key again and the queued
+        // rides upload when ride upload is back on (Q42 = a, SYNC-16).
+        footnote:
+          "Reconnecting needs the API key again; queued rides upload when ride upload is back on.",
+        keepConnected: "Keep connected",
+        confirm: "Disconnect",
+        closeLabel: "Close"
+      },
+      // The queue-row affordance of an actionable row (UI-40): the conflict
+      // row's meta ends in `open ›` (DSN-07 2026-12-15), the failed row too.
+      queueOpen: "open ›",
+      loading: {
+        title: "Loading sync status",
+        body: "Reading the destination and the queue."
+      },
+      error: {
+        title: "Could not read sync status",
+        retry: "Retry"
+      },
+      // The laptop `Audit log ›` link under the queue (DSN-07 L10 Sync
+      // `audit-link` at 264,1060; UI-39) opening the audit log view with the
+      // whole log (`sync_audit { rideId: null }`).
+      auditLink: "Audit log ›"
+    },
+    // The audit log view (UI-39, SYNC-07, DSN-07 `Audit log — laptop`): the
+    // append-only sync log — time · destination · category · event · result
+    // rows, the `manual` actor named distinctly, `Export log` through the
+    // native save dialog and the plain-text writer, 40 rows per page with the
+    // load-more control (`scroll to load`).
+    auditLog: {
+      title: "Audit log",
+      // The wide content overline of `DSN-07 · Audit log — laptop`.
+      overline: "AUDIT LOG",
+      // The count line (`412 entries`, from `SyncAuditDto.totalCount`).
+      count: {
+        entryOne: "entry",
+        entryOther: "entries"
+      },
+      columns: {
+        time: "TIME",
+        destination: "DESTINATION",
+        category: "CATEGORY",
+        event: "EVENT",
+        result: "RESULT"
+      },
+      // The core's category words as the screen prints them; an unknown word
+      // prints as-is.
+      category: {
+        metadata: "Metadata",
+        plannedWorkouts: "Workout download",
+        templateLibrary: "Workout library",
+        rideUpload: "Ride upload"
+      },
+      // The core's event words as the screen prints them; an unknown word
+      // prints as-is.
+      event: {
+        queue: "Queued",
+        upload: "Upload",
+        auth: "Authentication",
+        sameContentHash: "Same content hash",
+        repair: "Repair",
+        conflict: "Remote check",
+        resolve: "Resolve"
+      },
+      // The core's outcome words as the screen prints them; an unknown word
+      // prints as-is.
+      outcome: {
+        queued: "queued",
+        uploaded: "uploaded",
+        alreadySynced: "already synced",
+        authRejected: "auth rejected",
+        rateLimited: "rate limited",
+        failed: "failed",
+        suppressed: "suppressed",
+        remoteEdited: "remote edited",
+        remoteMissing: "remote missing",
+        keepLocal: "keep local",
+        keepRemoteMetadata: "keep remote",
+        detach: "detach"
+      },
+      // The actor word beside the row: `manual` is drawn distinctly (SYNC-07).
+      actor: {
+        automatic: "automatic",
+        manual: "manual"
+      },
+      http: "HTTP",
+      separator: " · ",
+      // The 40-row page and the load-more control (`124 more entries`).
+      moreOne: "1 more entry",
+      moreOther: "more entries",
+      export: "Export log",
+      exporting: "Exporting…",
+      exportRetry: "Retry",
+      // The written state: `<file name> · <size> KB · <N> entries` and the
+      // full path chosen (`place`).
+      writtenPrefix: "Written",
+      sizeUnit: "KB",
+      empty: {
+        whole: "Nothing recorded yet",
+        emptyBody: "Every upload attempt and manual action appears here.",
+        ride: "No entries for this ride yet"
+      },
+      loading: {
+        title: "Loading the audit log",
+        body: "Reading the sync audit rows."
+      },
+      error: {
+        title: "Could not read the audit log",
+        retry: "Retry"
       }
     }
   }
