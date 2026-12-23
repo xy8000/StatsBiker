@@ -27,7 +27,9 @@
  * v0.4 implementation plan order 19) is the destination's sync surface — a
  * flow step entered from Settings, returning to the route it was entered
  * from; it is a route placeholder until UI-37 … UI-41 fill the DSN-07
- * composition.
+ * composition. `audit` (UI-39) is the sync audit log view behind the Sync
+ * screen's laptop link and the ride detail's per-ride link; it remembers the
+ * route it was entered from (sync, or summary for a ride's own rows).
  */
 export type RouteName =
   | "home"
@@ -41,7 +43,8 @@ export type RouteName =
   | "freeRideStart"
   | "pair"
   | "devices"
-  | "sync";
+  | "sync"
+  | "audit";
 
 export interface ScreenContext {
   /** The route this screen is mounted for. */

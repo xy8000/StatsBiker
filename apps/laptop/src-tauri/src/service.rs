@@ -51,13 +51,14 @@ use sb_ipc::{
     HistoryQueryDto, HomeDto, MergeResultDto, MergeRidesDto, PairedDto, PreRideContext, PreRideDto,
     RetentionPolicyDto, RetentionPreviewDto, RetentionStateDto, RideSyncFacts, SaveAthleteNameDto,
     SaveMaxHrDto, SaveSettingsDto, ScanResultDto, SessionStateDto, SummaryDto, SyncAuditDto,
-    SyncConflictDto, SyncStatusDto, SyncSwitchesDto, WorkoutLibraryDto, apply_ride_sync,
-    athlete_settings_dto, connection_log_export_dto, connection_log_preview_dto,
-    delete_ride_result_dto, device_entry_line, device_readings_dto, devices_dto,
-    duplicate_candidates_dto, export_preview_dto, export_result_dto, history_dto, library_dto,
-    merge_result_dto, planned_entry_dto, pre_ride_dto, retention_preview_dto, retention_state_dto,
-    ride_detail_dto, scan_result_dto, session_state, summary_dto, sync_audit_dto,
-    sync_conflict_dto, sync_status_dto, sync_switches_from,
+    SyncAuditExportDto, SyncAuditPreviewDto, SyncConflictDto, SyncStatusDto, SyncSwitchesDto,
+    WorkoutLibraryDto, apply_ride_sync, athlete_settings_dto, connection_log_export_dto,
+    connection_log_preview_dto, delete_ride_result_dto, device_entry_line, device_readings_dto,
+    devices_dto, duplicate_candidates_dto, export_preview_dto, export_result_dto, history_dto,
+    library_dto, merge_result_dto, planned_entry_dto, pre_ride_dto, retention_preview_dto,
+    retention_state_dto, ride_detail_dto, scan_result_dto, session_state, summary_dto,
+    sync_audit_dto, sync_audit_export_dto, sync_audit_preview_dto, sync_conflict_dto,
+    sync_status_dto, sync_switches_from,
 };
 use sb_ports::{
     AthleteSettings, HistoryRange, HistorySort, HostCapabilities, PortError, RememberedDevice,
@@ -1532,6 +1533,67 @@ impl ShellInner {
         Ok(sync_audit_dto(&view))
     }
 
+    /// `sync_audit_preview { rideId }` (UI-39, SYNC-07): the audit rows the
+    /// `Export log` action would write — every row, or only one ride's when
+    /// `rideId` is given — their count and the save dialog's suggested file
+    /// name `YYYY-MM-DD_HHMM_sync-audit-log.txt`, computed by the core from
+    /// the shell clock's local stamp (`local_stamp`, as for the exports of
+    /// BE-38). An empty view answers `suggestedFileName: null`: no export is
+    /// offered.
+    pub(crate) fn sync_audit_preview(
+        &mut self,
+        ride_id: Option<&str>,
+    ) -> Result<SyncAuditPreviewDto, ErrorDto> {
+        let view =
+            sb_app::sync_audit(&self.sync_store, ride_id).map_err(|error| to_error(&error))?;
+        let entry_count = view.entries.len();
+        let suggested = if entry_count == 0 {
+            None
+        } else {
+            let now_ms = self.runtime.clock.epoch_millis();
+            let stamp = local_stamp(now_ms)
+                .ok_or_else(|| message_error("the wall clock is outside the calendar range"))?;
+            Some(sb_app::sync_audit_suggested_file_name(stamp))
+        };
+        Ok(sync_audit_preview_dto(ride_id, entry_count, suggested))
+    }
+
+    /// `export_sync_audit { rideId, destinationPath }` (UI-39, SYNC-07):
+    /// render the audit rows of the whole log (or of `ride_id`) as the plain
+    /// text of `sb-adapter-export::sync_audit` — the connection-log writer's
+    /// shape — and write it synchronously and atomically to exactly
+    /// `destination_path`, the path the athlete chose in the OS save dialog.
+    /// Non-retryable refusals: an empty path, an unknown ride id and a
+    /// destination whose directory cannot be written; a failed write leaves
+    /// no temp or partial file. The rows carry no credential (D-V4-12).
+    pub(crate) fn export_sync_audit_to(
+        &mut self,
+        ride_id: Option<&str>,
+        destination_path: &str,
+    ) -> Result<SyncAuditExportDto, ErrorDto> {
+        if destination_path.trim().is_empty() {
+            return Err(message_error("the export destination path is empty"));
+        }
+        let log = sb_app::read_sync_audit_for_export(&self.sync_store, ride_id)
+            .map_err(|error| to_error(&error))?;
+        let ride = ride_id
+            .map(RideId::new)
+            .transpose()
+            .map_err(|error| to_error(&AppError::Domain(error)))?;
+        let rendered =
+            sb_adapter_export::sync_audit::export_sync_audit_log(ride.as_ref(), &log.entries);
+        let written =
+            sb_adapter_export::write_export_file(Path::new(destination_path), rendered.as_bytes())
+                .map_err(|error| to_error(&AppError::Port(error)))?;
+        let entry_count = u32::try_from(log.entries.len()).unwrap_or(u32::MAX);
+        Ok(sync_audit_export_dto(
+            &written.file_name,
+            written.byte_count,
+            entry_count,
+            &written.place,
+        ))
+    }
+
     /// `sync_conflict { rideId }` (BE-66, SYNC-05, RC-11): the stored conflict
     /// record of one ride as the conflict sheet reads it — the reason word,
     /// the differing fields (local value, remote value) and the detection
@@ -2830,6 +2892,30 @@ impl Shell {
     pub fn sync_audit(&self, ride_id: Option<String>) -> Result<SyncAuditDto, ErrorDto> {
         self.lane
             .call(move |inner| inner.sync_audit(ride_id.as_deref()))
+    }
+
+    /// `sync_audit_preview { rideId }` (UI-39, SYNC-07): the export's row
+    /// count and the core's suggested file name for the whole log (`None`) or
+    /// one ride's rows. An empty view answers `suggestedFileName: null`.
+    pub fn sync_audit_preview(
+        &self,
+        ride_id: Option<String>,
+    ) -> Result<SyncAuditPreviewDto, ErrorDto> {
+        self.lane
+            .call(move |inner| inner.sync_audit_preview(ride_id.as_deref()))
+    }
+
+    /// `export_sync_audit { rideId, destinationPath }` (UI-39, SYNC-07):
+    /// write the audit rows as plain text to `destination_path` and answer
+    /// the written state (file name, size, row count, full path).
+    pub fn export_sync_audit_to(
+        &self,
+        ride_id: Option<String>,
+        destination_path: &str,
+    ) -> Result<SyncAuditExportDto, ErrorDto> {
+        let destination_path = destination_path.to_owned();
+        self.lane
+            .call(move |inner| inner.export_sync_audit_to(ride_id.as_deref(), &destination_path))
     }
 
     /// `sync_conflict { rideId }` (BE-66, SYNC-05): the stored conflict record

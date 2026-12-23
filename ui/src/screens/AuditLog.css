@@ -1,0 +1,302 @@
+/* <sb-screen-audit-log> — the sync audit log view (UI-39, SYNC-07, DSN-07
+ * `Audit log — laptop`).
+ *
+ * Layout only: every colour, type step, radius and spacing comes from the
+ * token layer. The wide composition draws the frame's content column: the
+ * `AUDIT LOG` overline with the right-aligned count, the five-column table
+ * (48 px rows over 1 px rules, header band 40 px) and `Export log` at the
+ * bottom right. The compact composition stacks one row per entry with the
+ * same five fields. No @media here: the breakpoints live in theme/base.css
+ * and the layout is chosen by the screen's `data-layout` attribute.
+ *
+ * [hidden] is honoured explicitly: the author display rules below (and the
+ * contract EmptyState's flex) would otherwise override the user-agent default
+ * for the hidden attribute.
+ */
+
+.sb-screen-audit-log {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  inline-size: 100%;
+  min-inline-size: 0;
+  color: var(--color-text-primary);
+}
+
+.sb-screen-audit-log [hidden] {
+  display: none;
+}
+
+.sb-screen-audit-log__header {
+  padding-block-start: var(--space-4);
+  padding-inline: var(--grid-margin);
+}
+
+.sb-screen-audit-log__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  padding-block: var(--space-5) var(--space-6);
+  padding-inline: var(--grid-margin);
+  min-inline-size: 0;
+}
+
+.sb-screen-audit-log__content {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+
+/* The overline + count band: the count sits at the trailing edge. */
+.sb-screen-audit-log__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-block-end: var(--space-4);
+  min-inline-size: 0;
+}
+
+.sb-screen-audit-log__count {
+  /* type.caption 11/400 (style-guide §3). */
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.2728;
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ---- wide table ----------------------------------------------------------- */
+
+.sb-screen-audit-log__wide-table {
+  min-inline-size: 0;
+}
+
+.sb-screen-audit-log__table {
+  inline-size: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.sb-screen-audit-log__head-cell {
+  padding: 0 var(--space-2) var(--space-2) 0;
+  border-block-end: 1px solid var(--color-border-subtle);
+  text-align: start;
+  /* type.caption 11/600 uppercase (style-guide §3). */
+  font-size: var(--type-caption);
+  font-weight: 600;
+  line-height: 1.2728;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+.sb-screen-audit-log__cell {
+  padding: var(--space-3) var(--space-2) var(--space-3) 0;
+  border-block-end: 1px solid var(--color-border-subtle);
+  text-align: start;
+  vertical-align: top;
+  /* type.small 13/400/19 (style-guide §3). */
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: 1.4667;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-audit-log__cell[data-column="time"] {
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+.sb-screen-audit-log__cell[data-column="event"] {
+  min-inline-size: 0;
+}
+
+.sb-screen-audit-log__event {
+  overflow-wrap: anywhere;
+}
+
+/* The actor word beside the event: `manual` is drawn distinctly (SYNC-07) —
+ * the outcome column carries the result, the accent marks a hand-driven row. */
+.sb-screen-audit-log__actor {
+  display: inline-flex;
+  align-items: center;
+  margin-inline-start: var(--space-2);
+  padding-inline: var(--space-1);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-bg-subtle);
+  /* type.caption 11/600 (style-guide §3). */
+  font-size: var(--type-caption);
+  font-weight: 600;
+  line-height: 1.2728;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+.sb-screen-audit-log__row[data-actor="manual"] .sb-screen-audit-log__actor {
+  color: var(--color-accent-brand);
+}
+
+/* ---- compact list --------------------------------------------------------- */
+
+.sb-screen-audit-log__list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-inline-size: 0;
+}
+
+.sb-screen-audit-log__row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-block: var(--space-3);
+  border-block-end: 1px solid var(--color-border-subtle);
+  min-inline-size: 0;
+}
+
+.sb-screen-audit-log__row-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+  min-inline-size: 0;
+}
+
+.sb-screen-audit-log__field {
+  min-inline-size: 0;
+  /* type.small 13/400/19 (style-guide §3). */
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: 1.4667;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-audit-log__field[data-column="time"],
+.sb-screen-audit-log__field[data-column="destination"],
+.sb-screen-audit-log__field[data-column="category"] {
+  color: var(--color-text-secondary);
+}
+
+.sb-screen-audit-log__field[data-column="time"] {
+  font-variant-numeric: tabular-nums;
+}
+
+.sb-screen-audit-log__field[data-column="destination"] {
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.sb-screen-audit-log__empty {
+  margin: var(--space-4) 0 0;
+  /* type.small 13/400/19 in color.text.secondary. */
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: 1.4667;
+  color: var(--color-text-secondary);
+}
+
+/* The load-more control (40 entries, scroll to load): a 44 px target. */
+.sb-screen-audit-log__more,
+.sb-screen-audit-log__retry {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  justify-content: center;
+  min-block-size: var(--density-target-min);
+  min-inline-size: var(--density-target-min);
+  margin-block-start: var(--space-3);
+  padding-inline: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background-color: transparent;
+  color: var(--color-accent-brand);
+  font-family: inherit;
+  /* type.body.small 13/600. */
+  font-size: var(--type-body-small);
+  font-weight: 600;
+  line-height: var(--type-body-small-line-height);
+  cursor: pointer;
+}
+
+.sb-screen-audit-log__more:focus-visible,
+.sb-screen-audit-log__retry:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.sb-screen-audit-log__status {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+
+.sb-screen-audit-log__written,
+.sb-screen-audit-log__action-error {
+  margin: var(--space-3) 0 0;
+  /* type.small 13/400/19. */
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: 1.4667;
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-audit-log__written {
+  color: var(--color-text-secondary);
+}
+
+.sb-screen-audit-log__action-error {
+  color: var(--color-status-danger);
+}
+
+.sb-screen-audit-log__export {
+  align-self: stretch;
+  margin-block-start: var(--space-4);
+}
+
+/* ---- wide (≥ 1200 px) ----------------------------------------------------- */
+
+.sb-screen-audit-log[data-layout="wide"] {
+  min-block-size: 0;
+}
+
+.sb-screen-audit-log[data-layout="wide"] .sb-screen-audit-log__body {
+  inline-size: 100%;
+  max-inline-size: 1152px;
+  margin-inline: auto;
+  padding-block: var(--space-5) var(--space-6);
+  padding-inline: var(--space-4);
+}
+
+.sb-screen-audit-log[data-layout="wide"] .sb-screen-audit-log__export {
+  align-self: flex-end;
+  inline-size: 200px;
+  /* The analysis density draws the shared button at 40 px; the NFR-63 gate
+   * measures every control against 44 (the Summary export's child-combinator
+   * override precedent). */
+  min-block-size: var(--density-target-min);
+}
+
+/* The frame's 48 px row and its trailing 38 px gap before RESULT (the
+ * responsive.md column plan over the 1152 table). */
+.sb-screen-audit-log[data-layout="wide"] .sb-screen-audit-log__cell,
+.sb-screen-audit-log[data-layout="wide"] .sb-screen-audit-log__head-cell {
+  block-size: 48px;
+}
+
+.sb-screen-audit-log[data-layout="wide"] .sb-screen-audit-log__head-cell {
+  block-size: 40px;
+  vertical-align: bottom;
+}
+
+.sb-screen-audit-log[data-layout="wide"] .sb-screen-audit-log__cell[data-column="event"],
+.sb-screen-audit-log[data-layout="wide"] .sb-screen-audit-log__head-cell[data-column="event"] {
+  padding-inline-end: 38px;
+}

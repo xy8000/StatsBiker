@@ -862,6 +862,16 @@ export const strings = {
         synced: "Synced",
         conflict: "Conflict",
         failed: "Failed"
+      },
+      // The ride's upload facts on the summary and the ride details (UI-39,
+      // SYNC-01): one row per destination naming the remote id and the upload
+      // time, with the per-ride `Audit log ›` link (`sync_audit { rideId }`).
+      uploads: {
+        label: "Uploads",
+        remote: "remote",
+        noRemote: "not uploaded yet",
+        auditLink: "Audit log ›",
+        auditLabel: "Audit log for this ride"
       }
     },
     // 13 History (UI-25): the phone list, the filter row (`30 days | All` +
@@ -920,7 +930,13 @@ export const strings = {
       // (PLT-05; v0.2 ships `localOnly`) and the trailing chevron glyph.
       sync: {
         localOnly: "local only",
+        // The five ride sync words of HistoryRideDto.syncState (RC-11, UI-39,
+        // SYNC-07): a ride with no state is `local only`; the others follow
+        // the projected stored state (BE-62).
+        pending: "pending",
         synced: "synced",
+        conflict: "conflict",
+        failed: "failed",
         notSynced: "not synced"
       },
       chevron: "›",
@@ -1625,6 +1641,97 @@ export const strings = {
       },
       error: {
         title: "Could not read sync status",
+        retry: "Retry"
+      },
+      // The laptop `Audit log ›` link under the queue (DSN-07 L10 Sync
+      // `audit-link` at 264,1060; UI-39) opening the audit log view with the
+      // whole log (`sync_audit { rideId: null }`).
+      auditLink: "Audit log ›"
+    },
+    // The audit log view (UI-39, SYNC-07, DSN-07 `Audit log — laptop`): the
+    // append-only sync log — time · destination · category · event · result
+    // rows, the `manual` actor named distinctly, `Export log` through the
+    // native save dialog and the plain-text writer, 40 rows per page with the
+    // load-more control (`scroll to load`).
+    auditLog: {
+      title: "Audit log",
+      // The wide content overline of `DSN-07 · Audit log — laptop`.
+      overline: "AUDIT LOG",
+      // The count line (`412 entries`, from `SyncAuditDto.totalCount`).
+      count: {
+        entryOne: "entry",
+        entryOther: "entries"
+      },
+      columns: {
+        time: "TIME",
+        destination: "DESTINATION",
+        category: "CATEGORY",
+        event: "EVENT",
+        result: "RESULT"
+      },
+      // The core's category words as the screen prints them; an unknown word
+      // prints as-is.
+      category: {
+        metadata: "Metadata",
+        plannedWorkouts: "Workout download",
+        templateLibrary: "Workout library",
+        rideUpload: "Ride upload"
+      },
+      // The core's event words as the screen prints them; an unknown word
+      // prints as-is.
+      event: {
+        queue: "Queued",
+        upload: "Upload",
+        auth: "Authentication",
+        sameContentHash: "Same content hash",
+        repair: "Repair",
+        conflict: "Remote check",
+        resolve: "Resolve"
+      },
+      // The core's outcome words as the screen prints them; an unknown word
+      // prints as-is.
+      outcome: {
+        queued: "queued",
+        uploaded: "uploaded",
+        alreadySynced: "already synced",
+        authRejected: "auth rejected",
+        rateLimited: "rate limited",
+        failed: "failed",
+        suppressed: "suppressed",
+        remoteEdited: "remote edited",
+        remoteMissing: "remote missing",
+        keepLocal: "keep local",
+        keepRemoteMetadata: "keep remote",
+        detach: "detach"
+      },
+      // The actor word beside the row: `manual` is drawn distinctly (SYNC-07).
+      actor: {
+        automatic: "automatic",
+        manual: "manual"
+      },
+      http: "HTTP",
+      separator: " · ",
+      // The 40-row page and the load-more control (`124 more entries`).
+      moreOne: "1 more entry",
+      moreOther: "more entries",
+      export: "Export log",
+      exporting: "Exporting…",
+      exportRetry: "Retry",
+      // The written state: `<file name> · <size> KB · <N> entries` and the
+      // full path chosen (`place`).
+      writtenPrefix: "Written",
+      sizeUnit: "KB",
+      empty: {
+        whole: "Nothing recorded yet",
+        emptyBody: "Every upload attempt and manual action appears here.",
+        ride: "No entries for this ride yet"
+      },
+      loading: {
+        title: "Loading the audit log",
+        body: "Reading the sync audit rows."
+      },
+      error: {
+        title: "Could not read the audit log",
         retry: "Retry"
       }
     }

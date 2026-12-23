@@ -1518,6 +1518,43 @@ entries: Array<SyncAuditEntryDto>,
  */
 totalCount: number, };
 
+export type SyncAuditPreviewDto = { 
+/**
+ * The ride the list is filtered to, or `null` for the whole log (the
+ * sync screen's entry).
+ */
+rideId: string | null, 
+/**
+ * How many audit rows the view carries; `0` when the log (or the ride's
+ * rows) is empty.
+ */
+entryCount: number, 
+/**
+ * The default file name the core computes for the OS save dialog
+ * (`YYYY-MM-DD_HHMM_sync-audit-log.txt`), or `null` when there are no
+ * rows; the UI passes it to `pick_export_destination { suggestedFileName }`.
+ */
+suggestedFileName: string | null, };
+
+export type SyncAuditExportDto = { 
+/**
+ * The file's name — the last component of `place`.
+ */
+fileName: string, 
+/**
+ * The file's size in bytes.
+ */
+byteCount: number, 
+/**
+ * How many audit rows the exported file carries.
+ */
+entryCount: number, 
+/**
+ * The full path actually written — the path the athlete chose in the
+ * OS save dialog.
+ */
+place: string, };
+
 export type ConflictFieldDto = { 
 /**
  * The differing field's name (e.g. `name`, `startTime`).

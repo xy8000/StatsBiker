@@ -65,6 +65,7 @@ import {
 } from "./ipc";
 import { SbElement } from "./lib/element";
 import { APP_VERSION } from "./version.generated";
+import * as AuditLog from "./screens/AuditLog";
 import * as ChooseWorkout from "./screens/ChooseWorkout";
 import * as Devices from "./screens/Devices";
 import * as FreeRideStart from "./screens/FreeRideStart";
@@ -113,7 +114,8 @@ export const ROUTE_TABLE: readonly {
   { name: "freeRideStart", back: null },
   { name: "pair", back: null },
   { name: "devices", back: "home" },
-  { name: "sync", back: null }
+  { name: "sync", back: null },
+  { name: "audit", back: null }
 ];
 
 export const ROUTES: readonly RouteName[] = ROUTE_TABLE.map((spec) => spec.name);
@@ -131,7 +133,8 @@ export const SCREENS: Record<RouteName, Screen> = {
   freeRideStart: FreeRideStart,
   pair: Pair,
   devices: Devices,
-  sync: Sync
+  sync: Sync,
+  audit: AuditLog
 };
 
 /** The poll cadence on the workout route (NFR-09: ≤ 200 ms sample-to-screen). */
@@ -194,7 +197,8 @@ export const WIDE_ROUTES: readonly RouteName[] = [
   "freeRideStart",
   "pair",
   "devices",
-  "sync"
+  "sync",
+  "audit"
 ];
 
 /**
@@ -230,7 +234,8 @@ const WIDE_NAV_BY_ROUTE: Partial<Record<RouteName, string>> = {
   freeRideStart: "ride",
   pair: "devices",
   devices: "devices",
-  sync: "settings"
+  sync: "settings",
+  audit: "settings"
 };
 
 /**
@@ -250,7 +255,8 @@ const WIDE_TITLE_KEYS: Readonly<Record<RouteName, StringKey>> = {
   freeRideStart: "screens.freeRideStart.title",
   pair: "screens.pair.title",
   devices: "screens.devices.title",
-  sync: "screens.sync.title"
+  sync: "screens.sync.title",
+  audit: "screens.auditLog.title"
 };
 
 /**
@@ -260,7 +266,7 @@ const WIDE_TITLE_KEYS: Readonly<Record<RouteName, StringKey>> = {
  * a stored ride opened from History (the `#rideContext` below) — the live
  * `Ride complete` has no back.
  */
-const WIDE_BACK_ROUTES: readonly RouteName[] = ["preRide", "freeRideStart", "pair", "sync"];
+const WIDE_BACK_ROUTES: readonly RouteName[] = ["preRide", "freeRideStart", "pair", "sync", "audit"];
 
 const SESSION_RUNNING = "running";
 const BACK_ACTION = "back";
@@ -402,6 +408,10 @@ export class SbAppShell extends SbElement {
   // The sync surface's back edge is where it was entered from (Settings;
   // UI-36 — home when unknown, the settings rule).
   #syncOrigin: RouteName | null = null;
+  // The audit log view's back edge (UI-39): the Sync surface when entered
+  // through its laptop link, the ride summary when opened from a ride's
+  // upload facts (`#auditOrigin`, `sync` when unknown).
+  #auditOrigin: RouteName | null = null;
   // True while this shell started a ride that has not finished yet (UI-24):
   // the Ride nav item / tab returns to that ride instead of starting a new
   // free ride.
@@ -450,6 +460,9 @@ export class SbAppShell extends SbElement {
     // The sync surface remembers where it was opened from (Settings) so its
     // back returns there (UI-36, the settings rule).
     if (next === "sync" && isRoute(this.#route)) this.#syncOrigin = this.#route;
+    // The audit log view remembers where it was opened from (the Sync
+    // surface, or a ride's summary for its own rows; UI-39).
+    if (next === "audit" && isRoute(this.#route)) this.#auditOrigin = this.#route;
     // The opened ride belongs to the summary route: leaving that route drops
     // it so the live summary never inherits a ride id (UI-27, UI-28).
     if (this.#rideContext !== null && next !== this.#rideContext.route) {
@@ -541,6 +554,7 @@ export class SbAppShell extends SbElement {
     this.#freeRideOrigin = null;
     this.#pairOrigin = null;
     this.#syncOrigin = null;
+    this.#auditOrigin = null;
     this.#stopPoll();
     this.#unmountScreen();
     this.#restoreTransport();
@@ -652,6 +666,7 @@ export class SbAppShell extends SbElement {
     if (this.#route === "freeRideStart") return this.#freeRideOrigin ?? "rideStart";
     if (this.#route === "pair") return this.#pairOrigin ?? "home";
     if (this.#route === "sync") return this.#syncOrigin ?? "home";
+    if (this.#route === "audit") return this.#auditOrigin ?? "sync";
     if (this.#route === "summary" && this.#rideContext?.route === "summary") return "history";
     return backRouteOf(this.#route);
   }
@@ -1651,6 +1666,12 @@ export class SbAppShell extends SbElement {
           ? mergedFrom.filter((value): value is string => typeof value === "string")
           : [];
         this.#rideContext = { route, rideId: unfinishedRideId, mergedFrom: duplicates };
+      }
+      // The audit log opened for one ride (UI-39: the ride detail's upload
+      // facts link) filters `sync_audit { rideId }`; the Sync screen's own
+      // link carries no ride id and reads the whole log.
+      if (route === "audit" && unfinishedRideId !== null) {
+        this.#rideContext = { route, rideId: unfinishedRideId, mergedFrom: [] };
       }
       this.navigate(route);
       return;

@@ -230,6 +230,35 @@
   color: var(--color-status-danger);
 }
 
+/* The wide `Audit log ›` text link (DSN-07 L10 Sync `audit-link` at 264,1060;
+ * UI-39): a brand-toned native button on the 44 px target floor, the same
+ * text-action treatment as the credential trigger's action. */
+.sb-screen-sync__audit-link {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  justify-content: center;
+  min-block-size: var(--density-target-min);
+  min-inline-size: var(--density-target-min);
+  margin-block-start: var(--space-4);
+  padding-inline: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background-color: transparent;
+  color: var(--color-accent-brand);
+  font-family: inherit;
+  /* type.body.small 13/600. */
+  font-size: var(--type-body-small);
+  font-weight: 600;
+  line-height: var(--type-body-small-line-height);
+  cursor: pointer;
+}
+
+.sb-screen-sync__audit-link:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
 /* Wide (≥ 1200 px): the LaptopShell is the chrome and its content slot is the
  * scroll area, so the screen requests no second viewport height; the body
  * fills the wide 1152 content column (responsive.md R2) and every block keeps
