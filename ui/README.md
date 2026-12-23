@@ -4219,3 +4219,78 @@ loading / error + Retry, wide header writers, late answers and input guards),
 `src/lib/questionDialog.test.ts`, `src/lib/format.test.ts` (`formatClockTime`),
 `tests/sync-screen-css.test.ts`, `e2e/sync.spec.ts` (compact 390 + wide 1440,
 layout gate) and the updated `e2e/routes.spec.ts` sync test.
+
+## Credential surface — key entry and the rejected state (UI-38, v0.4 implementation plan order 21)
+
+`ui/src/lib/credentialDialog.ts` + `credentialDialog.css` (non-contract
+composition, the question dialog's pattern: contract `DialogShell` around the
+contract `DialogForm`, one content region in its body slot) and the credential
+line on `ui/src/screens/Sync.ts` + `Sync.css` implement the credential surface
+inside the Sync screen (SYNC-09, Q41 = a, `DSN-07 · Credential rejected`).
+
+- **Trigger line** (under the destination, before the switch row): `API key`
+  + the credential record's value — `•••• 7f2a` (saved, from `lastFour`),
+  `No key saved` (`none`), or `HTTP 401 · Paused · •••• 7f2a` (rejected, in
+  the danger tone) — and one native text action (`Save key` / `Replace key`,
+  44 px target floor) that opens the surface. It emits the `syncCredential`
+  action; the screen answers it.
+- **Empty state** (`state: none`, or `entry` after `Replace key`): `No key
+  saved` (none only), the purpose line, ONE masked `<input type="password">`
+  field (`autocomplete="off"`, aria-label `API key`) and the primary
+  `Save key`. `Save key` reads the key through the dialog's `keyValue`, clears
+  the field at once and calls `set_credential { apiKey }`; the answer's
+  `SyncStatusDto` re-renders `•••• <lastFour>` on the dialog and the line.
+  Enter in the field presses `Save key`.
+- **Saved state** (`state: saved`): `•••• 7f2a`, the purpose line, `Replace
+  key` (primary, turns the surface into the entry form) and `Turn sync off`
+  (secondary).
+- **Rejected state** (`state: rejected` — `DSN-07 · Credential rejected`):
+  `HTTP 401` (danger tone) · `Paused`, `•••• 7f2a`, the consequence line and
+  `Replace key` / `Turn sync off`.
+- **`Turn sync off`** calls `set_sync_switch("rideUpload", false)` (via the
+  screen's existing switch write), closes the surface and re-reads
+  `sync_status()`; Q51 = a keeps the queued rows.
+- **Keystore unavailable** (Q41 = a): the DTO carries no keystore flag, so the
+  refusal comes from the core — `set_credential` answers the non-retryable
+  `secret store unavailable`. The screen maps that to the catalogue line (`This
+  key cannot be saved here: no system keystore is available…`), keeps `none`
+  and the entry form, and the still-present `Save key` is the retry. Any other
+  refusal (e.g. `the API key is too short…`) is printed as the core worded it.
+- **The key never lingers**: no event detail carries it, no `console` call
+  prints it, `clearKey()` empties the field before the call, and the fixture
+  record holds only `saved` / `lastFour` / `state`.
+- Close control, scrim tap and Escape emit `credentialClose` and detach the
+  surface without a command.
+
+Fixtures: `ui/tests/fixtures/sync-status-rejected.json` and the
+`?fixture=sync-rejected` set (`sync_status` / `sync_now` / `enqueue_earlier_rides`
+/ `repair_ride` / `resolve_conflict` answer the rejected status; `set_credential`
+answers the saved default so the replace-key flow lands on `•••• 7f2a`).
+
+Recorded decisions / conflicts:
+
+- **No drawn credential entry on `12 Sync` / `L10 Sync`**: the trigger line is
+  added under the destination line; the `DSN-07 · Credential rejected` frame is
+  honoured as the dialog's rejected state.
+- **`HTTP 401` comes from the catalogue**: `SyncCredentialDto` carries `saved`
+  / `lastFour` / `state` only — no HTTP status — so the rejected state prints
+  the master's `HTTP 401` (SYNC-06's permanent auth stop).
+- **`Turn sync off` acts directly**: the master's `dialog / Turn sync off —
+  phone` confirm is not drawn; the card says the action calls
+  `set_sync_switch("rideUpload", false)`.
+- **The dialog lifts its own two actions to the 44 px floor** (NFR-63): the
+  contract button is 40 px at the wide analysis density.
+- **No new token, no component-contract change**; the token and
+  component-coverage gates stay untouched.
+
+Tests: `src/lib/credentialDialog.test.ts` (the three states, props/attributes,
+the single masked field, `keyValue`/`clearKey`, refusal, saving, close paths
+and Escape), `src/screens/Sync.test.ts` (credential helpers, the trigger line,
+empty → save → `•••• <lastFour>`, no console/DOM key leak, empty field, the
+keystore refusal + retry, the core's own refusal, rejected state, `Replace key`
+from rejected, `Turn sync off` + kept queue, close paths, double-press and
+busy guards, stray actions, late answers, wide composition),
+`tests/credential-dialog-css.test.ts` (token/var contract, `[hidden]`, field
+and trigger geometry), `src/fixtures/transport.test.ts` (`sync-rejected` set,
+no key material in the fixtures) and `e2e/sync.spec.ts` (compact saved +
+replace, compact rejected, wide rejected, layout gate).

@@ -30,18 +30,34 @@
 //     N attempts` from the DTO's fields, chip = the state word in the five
 //     drawn states); the quiet empty line when the queue is empty. The
 //     conflict row's sheet and its open action are UI-40's;
+//   - the credential surface (UI-38, SYNC-09, Q41 = a): a line under the
+//     destination (`API key · •••• 7f2a | No key saved | HTTP 401 · Paused ·
+//     •••• 7f2a`, action `Save key` / `Replace key`) opening the
+//     `<sb-credential-dialog>` (ui/src/lib/credentialDialog.ts): the empty
+//     state (`No key saved`, purpose line, one masked password field, `Save
+//     key`), the saved state (`•••• 7f2a`, `Replace key`, `Turn sync off`)
+//     and the rejected state (`HTTP 401 · Paused`, `•••• 7f2a`, `Replace key`,
+//     `Turn sync off` — `DSN-07 · Credential rejected`). `Save key` calls
+//     `set_credential { apiKey }` and re-renders the answered record; a
+//     keystore-unavailable refusal (the core's `secret store unavailable`,
+//     Q41 = a) renders the catalogue line and keeps `none` with the field for
+//     the retry; `Turn sync off` calls `set_sync_switch("rideUpload", false)`;
 //   - NO `Disconnect` control: UI-41 owns the sheet (Q42 = a).
 //
 // Reads: `sync_status()` on mount; `sync_now()` + `sync_status()` on `Sync
 // now`; `set_sync_switch()` (+ `sync_earlier_count()` /
-// `enqueue_earlier_rides()`) on the switch. Loading and error are the contract
-// EmptyState; Retry re-reads. Late answers are dropped by a generation token.
+// `enqueue_earlier_rides()`) on the switch; `set_credential()` on `Save key`.
+// Loading and error are the contract EmptyState; Retry re-reads. Late answers
+// are dropped by a generation token.
 //
 // Recorded conflicts (PR body + README): the card's acceptance names "all
 // four switch rows" and the 2026-12-04/12-12 masters draw four; Q49 = a
 // (2026-12-22, binding) makes the screen show `Ride upload` only. The masters
 // print `synced 4 min ago`; the DTO carries no clock, so the screen prints
-// `synced HH:MM` (24-hour, the operator convention).
+// `synced HH:MM` (24-hour, the operator convention). Neither `12 Sync` nor
+// `L10 Sync` draws a credential entry; the trigger line is added under the
+// destination (UI-38). The DTO carries no HTTP status on the credential
+// record, so the rejected state prints the master's `HTTP 401`.
 //
 // Every colour, type step, radius and spacing resolves from the token layer;
 // no colour literal, no new token.
@@ -55,15 +71,23 @@ import { ToggleRow } from "../components/ToggleRow";
 import { t, type StringKey } from "../copy/strings";
 import {
   enqueueEarlierRides,
+  setCredential,
   setSyncSwitch,
   syncEarlierCount,
   syncNow,
   syncStatus,
   toErrorDto,
   type EarlierRidesAnswer,
+  type ErrorDto,
   type SyncQueueRowDto,
   type SyncStatusDto
 } from "../ipc";
+import {
+  CREDENTIAL_ACTIONS,
+  CredentialDialog,
+  normaliseCredentialWord,
+  type CredentialWord
+} from "../lib/credentialDialog";
 import { SbElement } from "../lib/element";
 import { formatClockTime } from "../lib/format";
 import { QuestionDialog } from "../lib/questionDialog";
@@ -83,7 +107,9 @@ export const SYNC_ACTIONS = {
   /** The switch-on prompt's `Keep local` answer (Q50 = c). */
   promptKeepLocal: "promptKeepLocal",
   /** A scrim tap or Escape on the prompt — no answer, nothing written. */
-  promptDismiss: "promptDismiss"
+  promptDismiss: "promptDismiss",
+  /** The credential trigger line on the screen — opens the credential surface. */
+  credential: "syncCredential"
 } as const;
 
 const DESTINATION_KEYS: Readonly<Record<string, StringKey>> = {
@@ -188,6 +214,62 @@ export function promptTitle(count: number): string {
   return `${t("screens.sync.prompt.titlePrefix")} ${count} ${rides}?`;
 }
 
+/** The credential record's state word of a status DTO (normalised). */
+export function credentialStateOf(dto: SyncStatusDto): CredentialWord {
+  const record = dto.credential as { state?: unknown } | null | undefined;
+  if (record === null || record === undefined || typeof record !== "object") return "none";
+  return normaliseCredentialWord(record.state);
+}
+
+/** The stored key's last four characters from the DTO, or "" when unknown. */
+export function credentialLastFour(dto: SyncStatusDto): string {
+  const record = dto.credential as { lastFour?: unknown } | null | undefined;
+  if (record === null || record === undefined || typeof record !== "object") return "";
+  return typeof record.lastFour === "string" ? record.lastFour : "";
+}
+
+/** `•••• 7f2a` from the last four characters; the bare mask when empty. */
+export function maskedCredential(lastFour: string): string {
+  const mask = t("screens.sync.credential.mask");
+  return lastFour === "" ? mask : `${mask} ${lastFour}`;
+}
+
+/**
+ * The credential trigger line's value: `No key saved` in the empty state,
+ * the masked last four when saved, and `HTTP 401 · Paused · •••• 7f2a` in the
+ * rejected state (the `DSN-07 · Credential rejected` words over the masked
+ * key). The DTO carries no last four for `none`.
+ */
+export function credentialSummaryText(dto: SyncStatusDto): string {
+  const state = credentialStateOf(dto);
+  if (state === "none") return t("screens.sync.credential.empty");
+  const masked = maskedCredential(credentialLastFour(dto));
+  if (state === "rejected") {
+    const dot = t("screens.sync.line.separator");
+    return `${t("screens.sync.credential.rejectedHttp")}${dot}${t(
+      "screens.sync.credential.rejectedPaused"
+    )}${dot}${masked}`;
+  }
+  return masked;
+}
+
+/** The credential trigger line's action label: `Save key` or `Replace key`. */
+export function credentialActionLabel(dto: SyncStatusDto): string {
+  return credentialStateOf(dto) === "none"
+    ? t("screens.sync.credential.saveKey")
+    : t("screens.sync.credential.replaceKey");
+}
+
+/**
+ * True when the core refused `set_credential` for want of an OS keystore
+ * (Q41 = a: `PortError::SecretUnavailable`, rendered `secret store
+ * unavailable`). The screen states the catalogue refusal line for it and
+ * keeps the field for the retry; any other refusal prints the core's message.
+ */
+export function isKeystoreUnavailable(error: ErrorDto): boolean {
+  return error.message.toLowerCase().includes("secret store unavailable");
+}
+
 interface SyncParts {
   readonly header: ScreenHeaderPhone;
   readonly body: HTMLDivElement;
@@ -197,6 +279,10 @@ interface SyncParts {
   readonly destinationName: HTMLSpanElement;
   readonly destinationState: HTMLSpanElement;
   readonly destinationSynced: HTMLSpanElement;
+  readonly credential: HTMLDivElement;
+  readonly credentialLabel: HTMLSpanElement;
+  readonly credentialValue: HTMLSpanElement;
+  readonly credentialAction: HTMLButtonElement;
   readonly toggle: ToggleRow;
   readonly queueLabel: SectionLabel;
   readonly queue: HTMLDivElement;
@@ -205,6 +291,7 @@ interface SyncParts {
   readonly loading: EmptyState;
   readonly errorView: EmptyState;
   readonly question: QuestionDialog;
+  readonly credentialDialog: CredentialDialog;
 }
 
 export class ScreenSync extends SbElement {
@@ -217,6 +304,10 @@ export class ScreenSync extends SbElement {
   #errorMessage = "";
   #actionError: string | null = null;
   #promptCount: number | null = null;
+  #credentialOpen = false;
+  #credentialEntry = false;
+  #credentialSaving = false;
+  #credentialRefusal = "";
   #arrangement = "";
   #busy = false;
   #generation = 0;
@@ -273,6 +364,21 @@ export class ScreenSync extends SbElement {
     return this.#promptCount;
   }
 
+  /** True while the credential surface is attached. */
+  get credentialOpen(): boolean {
+    return this.#credentialOpen;
+  }
+
+  /** True while the credential surface shows the key entry form. */
+  get credentialEntry(): boolean {
+    return this.#credentialEntry;
+  }
+
+  /** The credential surface's refusal / error line, or "". */
+  get credentialRefusal(): string {
+    return this.#credentialRefusal;
+  }
+
   /** Start the surface: clear the state and read `sync_status()`. */
   begin(): void {
     this.#generation += 1;
@@ -281,6 +387,10 @@ export class ScreenSync extends SbElement {
     this.#errorMessage = "";
     this.#actionError = null;
     this.#promptCount = null;
+    this.#credentialOpen = false;
+    this.#credentialEntry = false;
+    this.#credentialSaving = false;
+    this.#credentialRefusal = "";
     this.#busy = false;
     this.requestRender();
     this.load();
@@ -462,6 +572,86 @@ export class ScreenSync extends SbElement {
     this.requestRender();
   }
 
+  // ---- credential surface (UI-38, SYNC-09, Q41 = a) -------------------------
+
+  /** Open the credential surface in the state the DTO's record names. */
+  private openCredential(): void {
+    if (this.#dto === null || this.#busy) return;
+    this.#credentialOpen = true;
+    this.#credentialEntry = credentialStateOf(this.#dto) === "none";
+    this.#credentialSaving = false;
+    this.#credentialRefusal = "";
+    this.requestRender();
+  }
+
+  /** Detach the credential surface (close control, scrim, Escape). */
+  private closeCredential(): void {
+    if (!this.#credentialOpen) return;
+    this.#credentialOpen = false;
+    this.#credentialEntry = false;
+    this.#credentialSaving = false;
+    this.#credentialRefusal = "";
+    this.#parts?.credentialDialog.clearKey();
+    this.requestRender();
+  }
+
+  /** `Replace key` in the saved / rejected state: show the masked entry form. */
+  private startReplaceKey(): void {
+    if (this.#dto === null || this.#credentialSaving) return;
+    this.#credentialEntry = true;
+    this.#credentialRefusal = "";
+    this.requestRender();
+  }
+
+  /**
+   * `Save key`: read the typed key from the dialog, drop it from the DOM at
+   * once and call `set_credential { apiKey }`. The answer's status re-renders
+   * the saved (or rejected) record — `•••• 7f2a` from the DTO. A keystore
+   * refusal (Q41 = a) states the catalogue line and keeps the entry form with
+   * `none`; any other refusal prints the core's own message.
+   */
+  private saveCredential(): void {
+    if (this.#dto === null || this.#credentialSaving || !this.#credentialOpen) return;
+    // The surface is only open after render, so its parts (and dialog) exist.
+    const dialog = (this.#parts as SyncParts).credentialDialog;
+    const apiKey = dialog.keyValue;
+    if (apiKey.trim() === "") {
+      this.#credentialRefusal = t("screens.sync.credential.required");
+      this.requestRender();
+      return;
+    }
+    dialog.clearKey();
+    const generation = this.#generation;
+    this.#credentialSaving = true;
+    this.#credentialRefusal = "";
+    this.requestRender();
+    setCredential(apiKey).then(
+      (status) => {
+        if (generation !== this.#generation || !this.isConnected) return;
+        this.#credentialSaving = false;
+        this.#credentialEntry = false;
+        this.#credentialRefusal = "";
+        this.applyDto(status);
+      },
+      (error: unknown) => {
+        if (generation !== this.#generation || !this.isConnected) return;
+        this.#credentialSaving = false;
+        const refusal = toErrorDto(error);
+        this.#credentialRefusal = isKeystoreUnavailable(refusal)
+          ? t("screens.sync.credential.noKeystore")
+          : refusal.message;
+        this.requestRender();
+      }
+    );
+  }
+
+  /** `Turn sync off` (Q51 = a): `set_sync_switch("rideUpload", false)`, then close. */
+  private turnSyncOff(): void {
+    if (this.#dto === null || this.#busy) return;
+    this.closeCredential();
+    this.writeSwitch(false, null);
+  }
+
   // ---- rendering ------------------------------------------------------------
 
   private renderBody(parts: SyncParts): void {
@@ -470,7 +660,13 @@ export class ScreenSync extends SbElement {
     const loading = dto === null && this.#errorMessage === "";
     const error = this.#errorMessage !== "";
 
-    if (!ready) this.#promptCount = null;
+    if (!ready) {
+      this.#promptCount = null;
+      this.#credentialOpen = false;
+      this.#credentialEntry = false;
+      this.#credentialSaving = false;
+      this.#credentialRefusal = "";
+    }
     parts.content.hidden = !ready;
     parts.loading.hidden = !loading;
     parts.errorView.hidden = !error;
@@ -500,6 +696,7 @@ export class ScreenSync extends SbElement {
     parts.actionError.textContent = this.#actionError ?? "";
 
     this.renderPrompt(parts);
+    this.renderCredential(parts);
   }
 
   private renderReady(parts: SyncParts, dto: SyncStatusDto): void {
@@ -514,6 +711,12 @@ export class ScreenSync extends SbElement {
     const synced = destinationSyncedText(dto);
     parts.destinationSynced.hidden = synced === "";
     parts.destinationSynced.textContent = synced;
+
+    parts.credentialLabel.textContent = t("screens.sync.credential.label");
+    parts.credentialValue.textContent = credentialSummaryText(dto);
+    parts.credentialValue.setAttribute("data-credential-state", credentialStateOf(dto));
+    parts.credentialAction.textContent = credentialActionLabel(dto);
+    parts.credentialAction.setAttribute("data-credential-state", credentialStateOf(dto));
 
     parts.toggle.applyProps({
       label: t("screens.sync.switch.rideUpload"),
@@ -553,14 +756,31 @@ export class ScreenSync extends SbElement {
     });
   }
 
-  /** Attach the layout's children, plus the open question dialog. */
+  /** Feed the credential surface from the DTO's record and the screen's mode. */
+  private renderCredential(parts: SyncParts): void {
+    const dto = this.#dto;
+    if (!this.#credentialOpen || dto === null) return;
+    parts.credentialDialog.applyProps({
+      state: credentialStateOf(dto),
+      lastFour: credentialLastFour(dto),
+      entry: this.#credentialEntry,
+      saving: this.#credentialSaving,
+      refusal: this.#credentialRefusal
+    });
+  }
+
+  /** Attach the layout's children, plus the open dialogs. */
   private compose(parts: SyncParts): void {
     const prompt = this.#promptCount !== null;
-    const arrangement = `${this.#wide ? "wide" : "compact"}:${prompt ? "q" : ""}`;
+    const credential = this.#credentialOpen && this.#dto !== null;
+    const arrangement = `${this.#wide ? "wide" : "compact"}:${prompt ? "q" : ""}:${
+      credential ? "c" : ""
+    }`;
     if (arrangement === this.#arrangement) return;
     this.#arrangement = arrangement;
     const children: HTMLElement[] = this.#wide ? [parts.body] : [parts.header, parts.body];
     if (prompt) children.push(parts.question);
+    if (credential) children.push(parts.credentialDialog);
     this.replaceChildren(...children);
   }
 
@@ -593,6 +813,18 @@ export class ScreenSync extends SbElement {
     const toggle = document.createElement("sb-toggle-row") as ToggleRow;
     toggle.classList.add("sb-screen-sync__toggle");
 
+    const credential = document.createElement("div");
+    credential.className = "sb-screen-sync__credential";
+    const credentialLabel = document.createElement("span");
+    credentialLabel.className = "sb-screen-sync__credential-label";
+    const credentialValue = document.createElement("span");
+    credentialValue.className = "sb-screen-sync__credential-value";
+    const credentialAction = document.createElement("button");
+    credentialAction.type = "button";
+    credentialAction.className = "sb-screen-sync__credential-action";
+    credentialAction.addEventListener("click", this.onCredentialClick);
+    credential.append(credentialLabel, credentialValue, credentialAction);
+
     const queueLabel = document.createElement("sb-section-label") as SectionLabel;
     queueLabel.classList.add("sb-screen-sync__queue-label");
     queueLabel.applyProps({ label: t("screens.sync.queue.label") });
@@ -609,7 +841,16 @@ export class ScreenSync extends SbElement {
     actionError.setAttribute("role", "alert");
     actionError.hidden = true;
 
-    content.append(stateLine, destination, toggle, queueLabel, queue, queueEmpty, actionError);
+    content.append(
+      stateLine,
+      destination,
+      credential,
+      toggle,
+      queueLabel,
+      queue,
+      queueEmpty,
+      actionError
+    );
 
     const loading = document.createElement("sb-empty-state") as EmptyState;
     loading.classList.add("sb-screen-sync__loading");
@@ -624,6 +865,9 @@ export class ScreenSync extends SbElement {
     const question = document.createElement("sb-question-dialog") as QuestionDialog;
     question.classList.add("sb-screen-sync__prompt");
 
+    const credentialDialog = document.createElement("sb-credential-dialog") as CredentialDialog;
+    credentialDialog.classList.add("sb-screen-sync__credential-dialog");
+
     this.#parts = {
       header,
       body,
@@ -633,6 +877,10 @@ export class ScreenSync extends SbElement {
       destinationName,
       destinationState,
       destinationSynced,
+      credential,
+      credentialLabel,
+      credentialValue,
+      credentialAction,
       toggle,
       queueLabel,
       queue,
@@ -640,12 +888,18 @@ export class ScreenSync extends SbElement {
       actionError,
       loading,
       errorView,
-      question
+      question,
+      credentialDialog
     };
     return this.#parts;
   }
 
   // ---- events ----------------------------------------------------------------
+
+  /** The credential trigger line's native button asks the screen to open the surface. */
+  private readonly onCredentialClick = (): void => {
+    this.emit("sb-action", { name: SYNC_ACTIONS.credential });
+  };
 
   private readonly onAction = (event: Event): void => {
     const detail = (event as CustomEvent<unknown>).detail;
@@ -671,6 +925,21 @@ export class ScreenSync extends SbElement {
         break;
       case SYNC_ACTIONS.promptDismiss:
         this.closePrompt();
+        break;
+      case SYNC_ACTIONS.credential:
+        this.openCredential();
+        break;
+      case CREDENTIAL_ACTIONS.saveKey:
+        this.saveCredential();
+        break;
+      case CREDENTIAL_ACTIONS.replaceKey:
+        this.startReplaceKey();
+        break;
+      case CREDENTIAL_ACTIONS.turnSyncOff:
+        this.turnSyncOff();
+        break;
+      case CREDENTIAL_ACTIONS.close:
+        this.closeCredential();
         break;
       default:
         // `back` and unknown actions: the shell's route table answers back.
