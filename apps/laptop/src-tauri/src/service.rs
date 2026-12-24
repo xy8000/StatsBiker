@@ -703,10 +703,10 @@ impl ShellInner {
 
     /// The storage facts of the diagnostics read (BE-78, PLT-10): the shell
     /// edge reads the filesystem and the store — the database file's size in
-    /// bytes, the free space on its volume in bytes (`rustix::fs::statvfs`,
-    /// a safe wrapper), the finalised ride count and the template count. A
-    /// missing database file or an unreadable volume is a loud non-retryable
-    /// store error, never a silent zero.
+    /// bytes, the free space on its volume in bytes (`free_bytes_on_volume`),
+    /// the finalised ride count and the template count. A missing database
+    /// file or an unreadable volume is a loud non-retryable store error, never
+    /// a silent zero.
     fn storage_health(&self, data_dir: &Path) -> Result<sb_app::StorageHealth, ErrorDto> {
         let database_path = data_dir.join(DATABASE_FILE_NAME);
         let database_bytes = std::fs::metadata(&database_path)
@@ -717,13 +717,8 @@ impl ShellInner {
                 ))))
             })?
             .len();
-        let stat = rustix::fs::statvfs(data_dir).map_err(|error| {
-            to_error(&AppError::Port(PortError::Store(format!(
-                "could not read the free space of {}: {error}",
-                data_dir.display()
-            ))))
-        })?;
-        let free_bytes = stat.f_bavail.saturating_mul(stat.f_frsize);
+        let free_bytes =
+            free_bytes_on_volume(data_dir).map_err(|error| to_error(&AppError::Port(error)))?;
         let listing = sb_app::ride_history(
             &self.runtime.log,
             self.runtime.clock.as_ref(),
@@ -2938,6 +2933,35 @@ fn sync_loop(lane: Arc<Lane>, signal: Arc<SyncSignal>, stop: Arc<AtomicBool>, do
         lane.call(move |inner| inner.sync_runner_tick());
     }
     let _ = done_tx.send(());
+}
+
+/// The free space (in bytes) of the volume holding `data_dir` (BE-78,
+/// PLT-10): the shell edge reads it through `rustix::fs::statvfs` — a safe
+/// wrapper, so this crate stays `forbid(unsafe_code)` — and takes the space
+/// available to an unprivileged user (`f_bavail`) at the filesystem block
+/// size (`f_frsize`). An unreadable volume is a loud non-retryable store
+/// error, never a silent zero.
+#[cfg(not(windows))]
+fn free_bytes_on_volume(data_dir: &Path) -> Result<u64, PortError> {
+    let stat = rustix::fs::statvfs(data_dir).map_err(|error| {
+        PortError::Store(format!(
+            "could not read the free space of {}: {error}",
+            data_dir.display()
+        ))
+    })?;
+    Ok(stat.f_bavail.saturating_mul(stat.f_frsize))
+}
+
+/// The Linux laptop is the only shipped target (D-V4-1); `rustix::fs` does
+/// not exist on Windows, where the workspace check still compiles this crate.
+/// No Windows build ships the diagnostics screen: the read names the
+/// platform instead of inventing a zero.
+#[cfg(windows)]
+fn free_bytes_on_volume(data_dir: &Path) -> Result<u64, PortError> {
+    Err(PortError::Store(format!(
+        "free space is not read on this platform ({})",
+        data_dir.display()
+    )))
 }
 
 /// Where one restore parks its placeholder store (a fresh database in the temp
