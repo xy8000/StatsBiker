@@ -471,13 +471,12 @@ mod tests {
         let waiter = Connection::open(&path).unwrap();
 
         let started = std::time::Instant::now();
-        let outcome = begin_immediate(&waiter, Duration::from_millis(80));
-        let waited = started.elapsed();
-
-        let error = match outcome {
+        let error = match begin_immediate(&waiter, Duration::from_millis(80)) {
             Ok(_) => panic!("the begin fails after the wait"),
             Err(error) => error,
         };
+        let waited = started.elapsed();
+
         assert!(
             matches!(error, PortError::Store(ref message) if message.contains("locked")),
             "the refusal names the lock: {error:?}"
