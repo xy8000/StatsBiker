@@ -65,6 +65,12 @@ pub enum PortError {
     #[error("could not write the export file: {0}")]
     ExportWrite(String),
 
+    /// The backup document could not be read from the path the operator chose
+    /// (BE-73, DATA-10): a missing, unreadable or non-text file. Permanent —
+    /// the same path cannot succeed on a retry — and nothing was written.
+    #[error("could not read the backup file: {0}")]
+    BackupFile(String),
+
     /// Reading the remote copy of a synced activity failed (BE-65, SYNC-05):
     /// the destination answered with a status other than 200 (found) or 404
     /// (gone) — a refused credential, a rate limit, a server or transport
@@ -86,7 +92,8 @@ impl PortError {
             | PortError::NotFound(_)
             | PortError::Store(_)
             | PortError::SecretUnavailable
-            | PortError::ExportWrite(_) => true,
+            | PortError::ExportWrite(_)
+            | PortError::BackupFile(_) => true,
             _ => false,
         }
     }

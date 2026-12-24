@@ -103,6 +103,8 @@ fn every_dto_is_present() {
         "SyncConflictDto",
         "SetCredentialDto",
         "ResolveConflictDto",
+        "BackupResultDto",
+        "RestoreResultDto",
     ] {
         assert!(
             COMMITTED.contains(&format!("export type {name} = ")),

@@ -78,6 +78,31 @@ pub fn local_stamp(epoch_ms: u64) -> Option<ExportStamp> {
     ExportStamp::new(date, local.hour() as u8, local.minute() as u8).ok()
 }
 
+/// The **local backup stamp** for the suggested backup file name (BE-73,
+/// DATA-10): the local calendar date and wall-clock time including the second
+/// of the wall-clock instant. Like [`local_stamp`], only the shell edge reads
+/// the timezone; the use case receives the stamp and computes the name
+/// `statsbiker-backup-YYYYMMDD-HHMMSS.json`. `None` only for an instant
+/// outside the representable calendar range.
+pub fn local_backup_stamp(epoch_ms: u64) -> Option<ExportStamp> {
+    let millis = i64::try_from(epoch_ms).ok()?;
+    let local = chrono::DateTime::from_timestamp_millis(millis)?.with_timezone(&Local);
+    let date = local.date_naive();
+    let date = CalendarDate::new(
+        u16::try_from(date.year()).ok()?,
+        u8::try_from(date.month()).ok()?,
+        u8::try_from(date.day()).ok()?,
+    )
+    .ok()?;
+    ExportStamp::with_second(
+        date,
+        local.hour() as u8,
+        local.minute() as u8,
+        local.second() as u8,
+    )
+    .ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -120,5 +145,24 @@ mod tests {
         // An instant chrono can represent but the domain calendar cannot (a
         // year past 9999) has no export stamp either.
         assert_eq!(local_stamp(700_000_000_000_000), None);
+    }
+
+    #[test]
+    fn a_wall_clock_instant_maps_to_its_local_date_time_and_second_stamp() {
+        let millis = 1_797_444_123_000_i64;
+        let expected = chrono::DateTime::from_timestamp_millis(millis)
+            .unwrap()
+            .with_timezone(&Local)
+            .format("%Y%m%d-%H%M%S")
+            .to_string();
+        let stamp = local_backup_stamp(millis as u64).expect("the test instant is in range");
+        let date = stamp.date.to_string().replace('-', "");
+        let actual = format!(
+            "{date}-{:02}{:02}{:02}",
+            stamp.hour, stamp.minute, stamp.second
+        );
+        assert_eq!(actual, expected);
+        assert_eq!(local_backup_stamp(u64::MAX), None);
+        assert_eq!(local_backup_stamp(700_000_000_000_000), None);
     }
 }

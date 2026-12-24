@@ -16,13 +16,14 @@
 //! forwarders hold no behaviour of their own.
 
 use sb_ipc::{
-    AthleteSettingsDto, CapabilitiesDto, ConnectionLogExportDto, ConnectionLogPreviewDto,
-    DeleteRideResultDto, DeviceReadingsDto, DevicesDto, DuplicateCandidateDto, ErrorDto,
-    EstimateMaxHrDto, ExportFormatDto, ExportPreviewDto, ExportResultDto, HistoryDto,
-    HistoryQueryDto, HomeDto, MergeResultDto, MergeRidesDto, PreRideDto, RetentionPolicyDto,
-    RetentionPreviewDto, RetentionStateDto, SaveAthleteNameDto, SaveMaxHrDto, SaveSettingsDto,
-    ScanResultDto, SessionStateDto, SummaryDto, SyncAuditDto, SyncAuditExportDto,
-    SyncAuditPreviewDto, SyncConflictDto, SyncStatusDto, SyncSwitchesDto, WorkoutLibraryDto,
+    AthleteSettingsDto, BackupResultDto, CapabilitiesDto, ConnectionLogExportDto,
+    ConnectionLogPreviewDto, DeleteRideResultDto, DeviceReadingsDto, DevicesDto,
+    DuplicateCandidateDto, ErrorDto, EstimateMaxHrDto, ExportFormatDto, ExportPreviewDto,
+    ExportResultDto, HistoryDto, HistoryQueryDto, HomeDto, MergeResultDto, MergeRidesDto,
+    PreRideDto, RestoreResultDto, RetentionPolicyDto, RetentionPreviewDto, RetentionStateDto,
+    SaveAthleteNameDto, SaveMaxHrDto, SaveSettingsDto, ScanResultDto, SessionStateDto, SummaryDto,
+    SyncAuditDto, SyncAuditExportDto, SyncAuditPreviewDto, SyncConflictDto, SyncStatusDto,
+    SyncSwitchesDto, WorkoutLibraryDto,
 };
 use tauri::State;
 
@@ -475,6 +476,48 @@ pub async fn export_ride(
     run_blocking(move || {
         let shell = startup.shell(STARTUP_WAIT)?;
         shell.export_ride(&ride_id, format, &destination_path)
+    })
+    .await
+}
+
+/// Backup the full store to the path the operator chose (BE-73, DATA-10).
+/// The JS payload is `{ destinationPath }`; the save dialog is the existing
+/// `pick_export_destination` with the core's suggested file name
+/// `statsbiker-backup-YYYYMMDD-HHMMSS.json`. The write is atomic — a temp
+/// file beside the target, then a rename — and answers the written state
+/// (file name, size, ride count, full path as `place`); an empty path and an
+/// unwritable destination are non-retryable `ErrorDto`s that leave no temp or
+/// partial file. No screen is carded here (UI-44 is DSN-08-gated).
+#[tauri::command]
+pub async fn backup_store(
+    state: State<'_, AppState>,
+    destination_path: String,
+) -> Result<BackupResultDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.backup_store(&destination_path)
+    })
+    .await
+}
+
+/// Restore a backup document into a fresh data directory (BE-73, DATA-10).
+/// The JS payload is `{ sourcePath, confirmed }`; the open file dialog uses
+/// the existing `pick_export_destination` pattern (the screen card UI-44 is
+/// DSN-08-gated and not carded). Without `confirmed` the command refuses; a
+/// document whose `format_version` is newer than this app knows is refused
+/// non-retryably before any write; restoring into a live store that holds
+/// rides is refused. A successful restore answers the restore report.
+#[tauri::command]
+pub async fn restore_backup(
+    state: State<'_, AppState>,
+    source_path: String,
+    confirmed: bool,
+) -> Result<RestoreResultDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.restore_backup(&source_path, confirmed)
     })
     .await
 }
