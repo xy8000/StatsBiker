@@ -853,8 +853,30 @@ fn malformed_documents_are_refused_with_nothing_written() {
     missing_rides.as_object_mut().unwrap().remove("rides");
     let mut ok_settings_id = dump_doc(&dump);
     ok_settings_id["settings"]["id"] = json!(2);
+    let mut bad_seed_id = dump_doc(&dump);
+    bad_seed_id["library_seed"]["id"] = json!(2);
+    let mut bad_last_ridden_id = dump_doc(&dump);
+    bad_last_ridden_id["last_ridden"]["id"] = json!(2);
+    let mut bad_ride_id = dump_doc(&dump);
+    bad_ride_id["rides"][0]["header"]["ride_id"] = json!("");
+    let mut duplicate_ride = dump_doc(&dump);
+    let first_ride = duplicate_ride["rides"][0].clone();
+    duplicate_ride["rides"]
+        .as_array_mut()
+        .unwrap()
+        .push(first_ride);
+    let mut nested_ride_mismatch = dump_doc(&dump);
+    nested_ride_mismatch["rides"][0]["samples"][0]["ride_id"] = json!("other-ride");
     let mut escaping_template = dump_doc(&dump);
     escaping_template["templates"][0]["file_name"] = json!("../escape.json");
+    let mut duplicate_template = dump_doc(&dump);
+    let first_template = duplicate_template["templates"][0].clone();
+    duplicate_template["templates"]
+        .as_array_mut()
+        .unwrap()
+        .push(first_template);
+    let mut non_json_template = dump_doc(&dump);
+    non_json_template["templates"][0]["file_name"] = json!("notes.txt");
     let mut unknown_version = dump_doc(&dump);
     unknown_version["format_version"] = json!(0);
     let mut unknown_field = dump_doc(&dump);
@@ -878,8 +900,36 @@ fn malformed_documents_are_refused_with_nothing_written() {
             serde_json::to_string(&ok_settings_id).unwrap(),
         ),
         (
+            "bad library seed id",
+            serde_json::to_string(&bad_seed_id).unwrap(),
+        ),
+        (
+            "bad last-ridden id",
+            serde_json::to_string(&bad_last_ridden_id).unwrap(),
+        ),
+        (
+            "empty ride id",
+            serde_json::to_string(&bad_ride_id).unwrap(),
+        ),
+        (
+            "duplicate ride id",
+            serde_json::to_string(&duplicate_ride).unwrap(),
+        ),
+        (
+            "nested ride id mismatch",
+            serde_json::to_string(&nested_ride_mismatch).unwrap(),
+        ),
+        (
             "escaping template name",
             serde_json::to_string(&escaping_template).unwrap(),
+        ),
+        (
+            "duplicate template name",
+            serde_json::to_string(&duplicate_template).unwrap(),
+        ),
+        (
+            "non-json template name",
+            serde_json::to_string(&non_json_template).unwrap(),
         ),
         (
             "unknown section",
@@ -901,5 +951,122 @@ fn malformed_documents_are_refused_with_nothing_written() {
             Err(other) => panic!("{name}: expected a loud Store refusal, got {other:?}"),
         }
         assert!(!target.exists(), "{name}: nothing was written");
+    }
+}
+
+/// BE-72, DATA-10: a target path that is a file (not a directory) is refused
+/// and left untouched.
+#[test]
+fn a_target_that_is_not_a_directory_is_refused() {
+    let (_dir, _store, _folder, _secrets, dump) = seed_dump("file-target");
+    let root = TempDir::new("file-target-root");
+    let target = root.dir().join("not-a-directory");
+    std::fs::write(&target, b"keep me").unwrap();
+    let mut restore = FullStoreRestore::new(&target);
+    match restore.restore(&dump) {
+        Err(sb_ports::PortError::Store(message)) => assert!(
+            message.contains("not a data directory"),
+            "the refusal says why: {message}"
+        ),
+        other => panic!("expected a loud Store refusal, got {other:?}"),
+    }
+    assert_eq!(std::fs::read(&target).unwrap(), b"keep me");
+
+    // A target below a plain file cannot even be inspected: refused loudly
+    // and the file stays untouched.
+    let parent_file = root.dir().join("plain-file");
+    std::fs::write(&parent_file, b"x").unwrap();
+    let nested = parent_file.join("data");
+    let mut restore = FullStoreRestore::new(&nested);
+    match restore.restore(&dump) {
+        Err(sb_ports::PortError::Store(message)) => assert!(!message.is_empty()),
+        other => panic!("expected a loud Store refusal, got {other:?}"),
+    }
+    assert_eq!(std::fs::read(&parent_file).unwrap(), b"x");
+}
+
+/// BE-72, DATA-10: a document whose finalisation summary does not recompute
+/// from the restored record (a changed `work_kj` under an unchanged content
+/// hash) aborts the spot-checked restore with nothing written.
+#[test]
+fn a_corrupt_finalisation_summary_aborts_the_restore() {
+    let (_dir, _store, _folder, _secrets, dump) = seed_dump("corrupt-summary");
+    let mut doc = dump_doc(&dump);
+    let rides = doc["rides"].as_array_mut().unwrap();
+    let rich = rides
+        .iter_mut()
+        .find(|ride| ride["header"]["ride_id"] == "ride-rich")
+        .expect("the rich ride is in the document");
+    rich["finalisation"]["work_kj"] = json!(999_999);
+    let corrupted = serde_json::to_string(&doc).unwrap();
+
+    let root = TempDir::new("corrupt-summary-target");
+    let target = root.dir().join("fresh");
+    let mut restore = FullStoreRestore::new(&target);
+    match restore.restore(&corrupted) {
+        Err(sb_ports::PortError::Store(message)) => {
+            assert!(
+                message.contains("finalisation summary") && message.contains("ride-rich"),
+                "the refusal names the ride and the summary: {message}"
+            );
+        }
+        other => panic!("expected a loud Store refusal, got {other:?}"),
+    }
+    assert!(!target.exists(), "the failed restore leaves nothing behind");
+}
+
+/// BE-72, DATA-10: a document with no finalised ride restores and the spot
+/// check reads the first ride back whole instead.
+#[test]
+fn an_unfinalised_store_restores_and_is_spot_checked() {
+    let (_dir, _store, _folder, _secrets, dump) = seed_dump("unfinalised");
+    let mut doc = dump_doc(&dump);
+    for ride in doc["rides"].as_array_mut().unwrap() {
+        ride["finalisation"] = Value::Null;
+    }
+    let unfinalised = serde_json::to_string(&doc).unwrap();
+
+    let root = TempDir::new("unfinalised-target");
+    let target = root.dir().join("data");
+    let mut restore = FullStoreRestore::new(&target);
+    let report = restore
+        .restore(&unfinalised)
+        .expect("a store without finalisation rows restores");
+    assert_eq!(report.rides, 2);
+
+    let restored = SqliteStore::open_in_data_dir(&target).unwrap();
+    assert!(
+        restored
+            .finalisation(&ride_id("ride-rich"))
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        restored
+            .finalisation(&ride_id("ride-dup"))
+            .unwrap()
+            .is_none()
+    );
+    let rich = restored
+        .read_record(&ride_id("ride-rich"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(rich.samples.len(), 4);
+    assert!(rich.plan.is_some());
+    let folder = TemplateFolder::open_in_data_dir(&target, &restored).unwrap();
+    let restored_doc = dump_doc(
+        &FullStoreExport::new(&restored, &folder)
+            .export_store()
+            .unwrap(),
+    );
+    for (actual, expected) in restored_doc["rides"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(doc["rides"].as_array().unwrap())
+    {
+        assert_eq!(actual["finalisation"], json!(null));
+        assert_eq!(actual["header"], expected["header"]);
+        assert_eq!(actual["samples"], expected["samples"]);
     }
 }

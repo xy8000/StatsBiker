@@ -101,31 +101,20 @@ impl FullStoreRestore {
         // the whole restore (the transaction rolls back on drop).
         verify_content_hashes(&store, document)?;
 
-        // Stage the templates beside the database and rename the folder into
-        // place only once the database work verified; commit after the rename
-        // so a commit failure can still remove the renamed folder.
+        // Stage the templates beside the database, rename the folder into
+        // place and commit. A failure at any step returns to `restore`, which
+        // removes the partial target (including the renamed folder).
         let staging = self.data_dir.join(STAGING_DIR_NAME);
         stage_templates(&staging, &document.templates)?;
         let workouts = self.data_dir.join(WORKOUTS_DIR_NAME);
-        if let Err(error) = fs::rename(&staging, &workouts) {
-            return Err(PortError::Store(format!(
-                "restore: could not place the template folder {}: {error}",
-                workouts.display()
-            )));
-        }
-        if let Err(error) = tx.commit() {
-            let _ = fs::remove_dir_all(&workouts);
-            return Err(db_error(error));
-        }
+        fs::rename(&staging, &workouts)
+            .map_err(io_context("could not place the template folder"))?;
+        tx.commit().map_err(db_error)?;
 
-        let rides = u32::try_from(document.rides.len())
-            .map_err(|_| PortError::Store("restore: too many rides for the report".into()))?;
-        let templates = u32::try_from(document.templates.len())
-            .map_err(|_| PortError::Store("restore: too many templates for the report".into()))?;
         Ok(RestoreReport {
             format_version: document.format_version,
-            rides,
-            templates,
+            rides: document.rides.len() as u32,
+            templates: document.templates.len() as u32,
             settings: true,
             skipped_operational: 0,
         })
@@ -140,12 +129,8 @@ impl StoreRestorePort for FullStoreRestore {
         let document = parse_document(document)?;
         let existed = self.data_dir.exists();
         ensure_fresh_target(&self.data_dir)?;
-        fs::create_dir_all(&self.data_dir).map_err(|error| {
-            PortError::Store(format!(
-                "restore: could not create the data directory {}: {error}",
-                self.data_dir.display()
-            ))
-        })?;
+        fs::create_dir_all(&self.data_dir)
+            .map_err(io_context("could not create the data directory"))?;
         let outcome = self.apply(&document);
         if outcome.is_err() {
             self.remove_partial_target(existed);
@@ -154,34 +139,42 @@ impl StoreRestorePort for FullStoreRestore {
     }
 }
 
+fn restore_error(detail: impl std::fmt::Display) -> PortError {
+    PortError::Store(format!("restore: {detail}"))
+}
+
+fn io_context(what: &'static str) -> impl FnOnce(std::io::Error) -> PortError {
+    move |error| restore_error(format!("{what}: {error}"))
+}
+
+fn ride_id_or_corrupt(raw: &str) -> Result<RideId, PortError> {
+    RideId::new(raw).map_err(|error| restore_error(format!("corrupt ride id {raw:?}: {error}")))
+}
+
+fn required<T>(value: Option<T>, what: &str) -> Result<T, PortError> {
+    value.ok_or_else(|| restore_error(format!("{what} was not stored by the restore")))
+}
+
 /// Whether `dir` is a directory a restore may write into: it must not exist
 /// yet, or exist as an empty directory. Anything else is refused before a
 /// byte is written.
 fn ensure_fresh_target(dir: &Path) -> Result<(), PortError> {
     match fs::metadata(dir) {
-        Ok(metadata) if !metadata.is_dir() => Err(PortError::Store(format!(
-            "restore target {} is not a data directory",
-            dir.display()
-        ))),
+        Ok(metadata) if !metadata.is_dir() => {
+            Err(restore_error("restore target is not a data directory"))
+        }
         Ok(_) => {
-            let mut entries = fs::read_dir(dir).map_err(|error| {
-                PortError::Store(format!(
-                    "restore: could not read the target {}: {error}",
-                    dir.display()
-                ))
-            })?;
+            let mut entries = fs::read_dir(dir).map_err(io_context("could not read the target"))?;
             if entries.next().is_some() {
-                return Err(PortError::Store(format!(
-                    "restore target {} is not empty; restore is into a fresh instance only",
-                    dir.display()
-                )));
+                return Err(restore_error(
+                    "restore target is not empty; restore is into a fresh instance only",
+                ));
             }
             Ok(())
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(PortError::Store(format!(
-            "restore: could not inspect the target {}: {error}",
-            dir.display()
+        Err(error) => Err(restore_error(format!(
+            "could not inspect the target: {error}"
         ))),
     }
 }
@@ -190,31 +183,16 @@ fn ensure_fresh_target(dir: &Path) -> Result<(), PortError> {
 /// already validated and unique; `create_new` keeps a second file from
 /// overwriting the first.
 fn stage_templates(staging: &Path, templates: &[TemplateRow]) -> Result<(), PortError> {
-    fs::create_dir_all(staging).map_err(|error| {
-        PortError::Store(format!(
-            "restore: could not create the staging folder {}: {error}",
-            staging.display()
-        ))
-    })?;
+    fs::create_dir_all(staging).map_err(io_context("could not create the staging folder"))?;
     for template in templates {
         let path = staging.join(&template.file_name);
         let mut file = fs::OpenOptions::new()
             .write(true)
             .create_new(true)
             .open(&path)
-            .map_err(|error| {
-                PortError::Store(format!(
-                    "restore: could not stage template {}: {error}",
-                    template.file_name
-                ))
-            })?;
+            .map_err(io_context("could not stage a template"))?;
         file.write_all(template.content.as_bytes())
-            .map_err(|error| {
-                PortError::Store(format!(
-                    "restore: could not write template {}: {error}",
-                    template.file_name
-                ))
-            })?;
+            .map_err(io_context("could not write a template"))?;
     }
     Ok(())
 }
@@ -638,44 +616,32 @@ fn parse_document(document: &str) -> Result<Document, PortError> {
 }
 
 fn validate_document(document: &Document) -> Result<(), PortError> {
-    if document.settings.id != 1 {
-        return Err(PortError::Store(format!(
-            "restore: settings.id must be 1, found {}",
-            document.settings.id
-        )));
-    }
+    check_one_row_id(document.settings.id, "settings")?;
     if let Some(seed) = &document.library_seed
         && seed.id != 1
     {
-        return Err(PortError::Store(format!(
-            "restore: library_seed.id must be 1, found {}",
-            seed.id
-        )));
+        check_one_row_id(seed.id, "library_seed")?;
     }
     if let Some(last) = &document.last_ridden
         && last.id != 1
     {
-        return Err(PortError::Store(format!(
-            "restore: last_ridden.id must be 1, found {}",
-            last.id
-        )));
+        check_one_row_id(last.id, "last_ridden")?;
     }
 
     let mut ride_ids: BTreeSet<&str> = BTreeSet::new();
     for ride in &document.rides {
         let ride_id = ride.header.ride_id.as_str();
-        RideId::new(ride_id).map_err(|error| {
-            PortError::Store(format!("restore: corrupt ride id {ride_id:?}: {error}"))
-        })?;
+        RideId::new(ride_id)
+            .map_err(|error| restore_error(format!("corrupt ride id {ride_id:?}: {error}")))?;
         if !ride_ids.insert(ride_id) {
-            return Err(PortError::Store(format!(
-                "restore: ride {ride_id:?} appears twice in the document"
+            return Err(restore_error(format!(
+                "ride {ride_id:?} appears twice in the document"
             )));
         }
         let nested = |row_ride_id: &str, section: &str| -> Result<(), PortError> {
             if row_ride_id != ride_id {
-                return Err(PortError::Store(format!(
-                    "restore: {section} row names ride {row_ride_id:?} inside ride {ride_id:?}"
+                return Err(restore_error(format!(
+                    "{section} row names ride {row_ride_id:?} inside ride {ride_id:?}"
                 )));
             }
             Ok(())
@@ -716,8 +682,8 @@ fn validate_document(document: &Document) -> Result<(), PortError> {
     for template in &document.templates {
         validate_template_name(&template.file_name)?;
         if !file_names.insert(template.file_name.as_str()) {
-            return Err(PortError::Store(format!(
-                "restore: template file {:?} appears twice in the document",
+            return Err(restore_error(format!(
+                "template file {:?} appears twice in the document",
                 template.file_name
             )));
         }
@@ -725,6 +691,15 @@ fn validate_document(document: &Document) -> Result<(), PortError> {
     // A format-2 document must carry all eight sync sections; a format-1
     // document carries none (its sync rows are empty).
     let _ = sync_sections(document)?;
+    Ok(())
+}
+
+/// The two one-row tables (`settings`, `library_seed`, `last_ridden`) always
+/// carry `id = 1`; anything else is a corrupt document.
+fn check_one_row_id(id: i64, table: &str) -> Result<(), PortError> {
+    if id != 1 {
+        return Err(restore_error(format!("{table}.id must be 1, found {id}")));
+    }
     Ok(())
 }
 
@@ -1009,32 +984,30 @@ fn write_sections(tx: &Transaction<'_>, document: &Document) -> Result<(), PortE
 }
 
 fn write_settings(tx: &Transaction<'_>, settings: &SettingsRow) -> Result<(), PortError> {
-    let changed = tx
-        .execute(
-            "UPDATE settings SET ftp_w = ?1, ftp_is_default = ?2, start_scale_n = ?3, \
-             control_mode = ?4, audio_countdown = ?5, audio_workout_end = ?6, \
-             audio_notice = ?7, max_hr_bpm = ?8, max_hr_source = ?9, \
-             retention_policy = ?10, athlete_name = ?11 WHERE id = 1",
-            params![
-                settings.ftp_w,
-                i64::from(settings.ftp_is_default),
-                settings.start_scale_n,
-                settings.control_mode,
-                i64::from(settings.audio_countdown),
-                i64::from(settings.audio_workout_end),
-                i64::from(settings.audio_notice),
-                settings.max_hr_bpm,
-                settings.max_hr_source,
-                settings.retention_policy,
-                settings.athlete_name
-            ],
-        )
-        .map_err(db_error)?;
-    if changed != 1 {
-        return Err(PortError::Store(format!(
-            "restore: the fresh store has no settings row to fill (updated {changed} rows)"
-        )));
-    }
+    // The fresh store's migration inserted the default row; replace it with
+    // the document's one settings row (id = 1 was validated before the target
+    // was touched).
+    tx.execute(
+        "INSERT OR REPLACE INTO settings (id, ftp_w, ftp_is_default, start_scale_n, \
+         control_mode, audio_countdown, audio_workout_end, audio_notice, max_hr_bpm, \
+         max_hr_source, retention_policy, athlete_name) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+        params![
+            settings.id,
+            settings.ftp_w,
+            i64::from(settings.ftp_is_default),
+            settings.start_scale_n,
+            settings.control_mode,
+            i64::from(settings.audio_countdown),
+            i64::from(settings.audio_workout_end),
+            i64::from(settings.audio_notice),
+            settings.max_hr_bpm,
+            settings.max_hr_source,
+            settings.retention_policy,
+            settings.athlete_name
+        ],
+    )
+    .map_err(db_error)?;
     Ok(())
 }
 
@@ -1227,84 +1200,58 @@ fn write_ride(tx: &Transaction<'_>, ride: &RideRow) -> Result<(), PortError> {
 /// finalisation hash. A mismatch aborts the whole restore: the open
 /// transaction is rolled back and no template file is placed.
 fn verify_content_hashes(store: &SqliteStore, document: &Document) -> Result<(), PortError> {
-    let mut checked_spot = false;
+    let mut checked_any = false;
     for ride in &document.rides {
-        let Some(finalisation) = &ride.finalisation else {
+        if ride.finalisation.is_none() {
             continue;
-        };
-        let ride_id = RideId::new(ride.header.ride_id.clone()).map_err(|error| {
-            PortError::Store(format!(
-                "restore: corrupt ride id {:?}: {error}",
-                ride.header.ride_id
-            ))
-        })?;
-        let record = store.read_record(&ride_id)?.ok_or_else(|| {
-            PortError::Store(format!(
-                "restore: ride {ride_id} was not stored by the restore"
-            ))
-        })?;
-        let stored = store.finalisation(&ride_id)?.ok_or_else(|| {
-            PortError::Store(format!(
-                "restore: ride {ride_id} has no finalisation row after the restore"
-            ))
-        })?;
-        if stored.content_hash != finalisation.content_hash {
-            return Err(PortError::Store(format!(
-                "restore: finalisation row of ride {ride_id} did not restore its content hash"
-            )));
         }
+        let ride_id = ride_id_or_corrupt(&ride.header.ride_id)?;
+        let record = required(store.read_record(&ride_id)?, &format!("ride {ride_id}"))?;
+        let stored = required(
+            store.finalisation(&ride_id)?,
+            &format!("the finalisation row of ride {ride_id}"),
+        )?;
         let recomputed = sb_domain::content_hash(&record);
         if recomputed != stored.content_hash {
-            return Err(PortError::Store(format!(
-                "restore: content hash of ride {ride_id} does not recompute \
+            return Err(restore_error(format!(
+                "content hash of ride {ride_id} does not recompute \
                  (stored {}, recomputed {recomputed}); nothing was written",
                 stored.content_hash
             )));
         }
-        if !checked_spot {
-            // The first finalised ride is the spot-checked record: its
-            // recomputed summary must agree with the stored finalisation row.
-            let summary = sb_domain::summarize_ride(&record, None, true);
-            let finalised_seq = record.samples.last().map_or(0, |sample| sample.seq);
-            if summary.ended_at_epoch_ms != stored.ended_at_ms
-                || summary.duration_ms.max(0) as u64 != stored.duration_ms
-                || summary.work_kj != stored.work_kj
-                || summary.avg_power_w != stored.avg_power_w
-                || finalised_seq != stored.last_seq
-            {
-                return Err(PortError::Store(format!(
-                    "restore: spot-checked ride {ride_id} does not recompute its finalisation \
-                     summary (stored ended {} / duration {} / work {:?} / avg {:?} / seq {}, \
-                     recomputed ended {} / duration {} / work {:?} / avg {:?} / seq {})",
-                    stored.ended_at_ms,
-                    stored.duration_ms,
-                    stored.work_kj,
-                    stored.avg_power_w,
-                    stored.last_seq,
-                    summary.ended_at_epoch_ms,
-                    summary.duration_ms,
-                    summary.work_kj,
-                    summary.avg_power_w,
-                    finalised_seq
-                )));
-            }
-            checked_spot = true;
+        // The finalisation index row is recomputed from the restored record:
+        // its summary fields and finalised sequence must agree as well.
+        let summary = sb_domain::summarize_ride(&record, None, true);
+        let finalised_seq = record.samples.last().map_or(0, |sample| sample.seq);
+        if summary.ended_at_epoch_ms != stored.ended_at_ms
+            || summary.duration_ms.max(0) as u64 != stored.duration_ms
+            || summary.work_kj != stored.work_kj
+            || summary.avg_power_w != stored.avg_power_w
+            || finalised_seq != stored.last_seq
+        {
+            return Err(restore_error(format!(
+                "finalisation summary of ride {ride_id} does not recompute \
+                 (stored ended {} / duration {} / work {:?} / avg {:?} / seq {}, \
+                 recomputed ended {} / duration {} / work {:?} / avg {:?} / seq {})",
+                stored.ended_at_ms,
+                stored.duration_ms,
+                stored.work_kj,
+                stored.avg_power_w,
+                stored.last_seq,
+                summary.ended_at_epoch_ms,
+                summary.duration_ms,
+                summary.work_kj,
+                summary.avg_power_w,
+                finalised_seq
+            )));
         }
+        checked_any = true;
     }
     // A store with no finalised ride (or no ride at all): spot-check the
     // first ride still reads back whole and its content hash recomputes.
-    if !checked_spot && let Some(ride) = document.rides.first() {
-        let ride_id = RideId::new(ride.header.ride_id.clone()).map_err(|error| {
-            PortError::Store(format!(
-                "restore: corrupt ride id {:?}: {error}",
-                ride.header.ride_id
-            ))
-        })?;
-        let record = store.read_record(&ride_id)?.ok_or_else(|| {
-            PortError::Store(format!(
-                "restore: ride {ride_id} was not stored by the restore"
-            ))
-        })?;
+    if !checked_any && let Some(ride) = document.rides.first() {
+        let ride_id = ride_id_or_corrupt(&ride.header.ride_id)?;
+        let record = required(store.read_record(&ride_id)?, &format!("ride {ride_id}"))?;
         let _ = sb_domain::content_hash(&record);
         let _ = sb_domain::summarize_ride(&record, None, false);
     }
