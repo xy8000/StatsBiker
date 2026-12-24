@@ -474,7 +474,10 @@ mod tests {
         let outcome = begin_immediate(&waiter, Duration::from_millis(80));
         let waited = started.elapsed();
 
-        let error = outcome.err().expect("the begin fails after the wait");
+        let error = match outcome {
+            Ok(_) => panic!("the begin fails after the wait"),
+            Err(error) => error,
+        };
         assert!(
             matches!(error, PortError::Store(ref message) if message.contains("locked")),
             "the refusal names the lock: {error:?}"
