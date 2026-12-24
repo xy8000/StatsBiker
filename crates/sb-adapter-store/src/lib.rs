@@ -54,6 +54,7 @@ mod gear_watts;
 mod history;
 mod planned;
 mod remembered;
+mod restore;
 mod retention;
 mod ride;
 mod settings;
@@ -65,4 +66,5 @@ mod templates;
 
 pub use db::{BUSY_TIMEOUT, DATABASE_FILE_NAME, SqliteStore};
 pub use export::FullStoreExport;
+pub use restore::FullStoreRestore;
 pub use templates::{STARTER_SEEDS, TEMPLATE_FORMAT_VERSION, TemplateFolder, WORKOUTS_DIR_NAME};
