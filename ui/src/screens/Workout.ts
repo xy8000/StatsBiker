@@ -444,6 +444,16 @@ export function noticeOccurrenceKey(notice: NoticeDto): string {
   return `${notice.id}@${notice.raisedAtMs}`;
 }
 
+/** The running block's label as the DTO carries it, or "" when there is none. */
+function runningBlockLabel(dto: SessionStateDto): string {
+  const blocks = dto.plan?.blocks ?? [];
+  const index = dto.blockIndex;
+  if (typeof index === "number" && index >= 0 && index < blocks.length) {
+    return String(blocks[index]?.label ?? "").trim();
+  }
+  return "";
+}
+
 /**
  * The ride header's block name: the running block's label (`plan.blocks` at
  * `blockIndex`), else the workout name, else "" (LIVE-04). The screen falls
@@ -451,24 +461,14 @@ export function noticeOccurrenceKey(notice: NoticeDto): string {
  */
 export function headerBlockName(dto: SessionStateDto | null): string {
   if (dto === null) return "";
-  const blocks = dto.plan?.blocks ?? [];
-  const index = dto.blockIndex;
-  if (typeof index === "number" && index >= 0 && index < blocks.length) {
-    const label = String(blocks[index]?.label ?? "").trim();
-    if (label !== "") return label;
-  }
-  return dto.name ?? "";
+  const label = runningBlockLabel(dto);
+  return label !== "" ? label : dto.name ?? "";
 }
 
 /** The interval context's name: the running block's label, else the workout. */
 function intervalName(dto: SessionStateDto): string {
-  const blocks = dto.plan?.blocks ?? [];
-  const index = dto.blockIndex;
-  if (typeof index === "number" && index >= 0 && index < blocks.length) {
-    const label = String(blocks[index]?.label ?? "").trim();
-    if (label !== "") return label;
-  }
-  return String(dto.name ?? "").trim();
+  const label = runningBlockLabel(dto);
+  return label !== "" ? label : String(dto.name ?? "").trim();
 }
 
 /**
@@ -512,6 +512,15 @@ function rampEndpoints(block: OverviewBlockDto | undefined): RampEndpoints | nul
   return { fromPermille, toPermille, fromW, toW };
 }
 
+/** The target's enforcement state word: paused hold, enforced in ERG, or not enforced. */
+function targetStateLabel(dto: Pick<SessionStateDto, "enforcing" | "paused">): string {
+  return dto.paused
+    ? t("screens.workout.twentyPercentHold")
+    : dto.enforcing
+      ? t("screens.workout.enforcedInErg")
+      : t("screens.workout.notEnforced");
+}
+
 /**
  * The target label rendered beside the ScaleStepper (WKT-29; LIVE-01):
  * `TARGET · ENFORCED IN ERG` while the core enforces the target,
@@ -528,11 +537,7 @@ export function headerTargetLabel(
 ): string {
   if (dto === null || dto.targetW === null) return "";
   const base = t("screens.workout.target");
-  const state = dto.paused
-    ? t("screens.workout.twentyPercentHold")
-    : dto.enforcing
-      ? t("screens.workout.enforcedInErg")
-      : t("screens.workout.notEnforced");
+  const state = targetStateLabel(dto);
   const ramp = rampEndpoints(currentOverviewBlock(dto, live));
   if (ramp !== null) {
     return `${base} · ${formatRampPercent(ramp.fromPermille, ramp.toPermille)} · ${state}`;
@@ -573,11 +578,7 @@ export function wideTargetLabel(
   if (dto === null || dto.targetW === null) return "";
   const base = t("screens.workout.target");
   const zone = formatZoneLabel(live?.targetZone ?? "");
-  const state = dto.paused
-    ? t("screens.workout.twentyPercentHold")
-    : dto.enforcing
-      ? t("screens.workout.enforcedInErg")
-      : t("screens.workout.notEnforced");
+  const state = targetStateLabel(dto);
   const ramp = rampEndpoints(currentOverviewBlock(dto, live));
   const parts = [base];
   if (zone !== "") parts.push(zone);
@@ -1674,27 +1675,38 @@ export class ScreenWorkout extends SbElement {
       value: formatMetricValue(cadence),
       sub: isFiniteNumber(cadence) ? t("screens.workout.unit.cadence") : ""
     };
-    if (freeRide) {
-      // The third cell is the elapsed ride time in SIM and in ERG (operator
-      // report 2026-12-20: the ride time was nowhere on the wide screen in
-      // SIM; the manual resistance is the footer stepper).
-      const third = {
-        label: t("screens.workout.elapsed"),
-        value: isFiniteNumber(elapsedMs) ? formatDuration(elapsedMs) : t("common.notAvailable"),
-        sub: isFiniteNumber(elapsedMs) ? t("screens.workout.unit.time") : ""
-      };
-      wide.trio.applyProps({
-        cell0Label: heartRateCell.label,
-        cell0Value: heartRateCell.value,
-        cell0Sub: heartRateCell.sub,
-        cell1Label: cadenceCell.label,
-        cell1Value: cadenceCell.value,
-        cell1Sub: cadenceCell.sub,
-        cell2Label: third.label,
-        cell2Value: third.value,
-        cell2Sub: third.sub
-      });
+    const durationMs = freeRide ? null : blockDurationMs(dto, live);
+    // The third cell: the elapsed ride time on a free ride (SIM and ERG —
+    // operator report 2026-12-20: the ride time was nowhere on the wide
+    // screen in SIM; the manual resistance is the footer stepper), the
+    // interval's remaining time on a planned ride.
+    const thirdCell = freeRide
+      ? {
+          label: t("screens.workout.elapsed"),
+          value: isFiniteNumber(elapsedMs) ? formatDuration(elapsedMs) : t("common.notAvailable"),
+          sub: isFiniteNumber(elapsedMs) ? t("screens.workout.unit.time") : ""
+        }
+      : {
+          label: t("screens.workout.metric.intervalLeft"),
+          value: this.timeText(live, live?.blockRemainingMs ?? null),
+          sub:
+            durationMs === null
+              ? ""
+              : `${t("screens.workout.wide.blockOf")} ${formatDuration(durationMs)}`
+        };
+    wide.trio.applyProps({
+      cell0Label: heartRateCell.label,
+      cell0Value: heartRateCell.value,
+      cell0Sub: heartRateCell.sub,
+      cell1Label: cadenceCell.label,
+      cell1Value: cadenceCell.value,
+      cell1Sub: cadenceCell.sub,
+      cell2Label: thirdCell.label,
+      cell2Value: thirdCell.value,
+      cell2Sub: thirdCell.sub
+    });
 
+    if (freeRide) {
       // CurrentBlock: the same card as a planned ride (Q5, issue 348) — the ride
       // name and its mode line, with no plan block to draw: empty duration
       // and zone, no progress fill (the track box stays, NFR-59).
@@ -1706,22 +1718,6 @@ export class ScreenWorkout extends SbElement {
         progressPermille: null
       });
     } else {
-      const durationMs = blockDurationMs(dto, live);
-      wide.trio.applyProps({
-        cell0Label: heartRateCell.label,
-        cell0Value: heartRateCell.value,
-        cell0Sub: heartRateCell.sub,
-        cell1Label: cadenceCell.label,
-        cell1Value: cadenceCell.value,
-        cell1Sub: cadenceCell.sub,
-        cell2Label: t("screens.workout.metric.intervalLeft"),
-        cell2Value: this.timeText(live, live?.blockRemainingMs ?? null),
-        cell2Sub:
-          durationMs === null
-            ? ""
-            : `${t("screens.workout.wide.blockOf")} ${formatDuration(durationMs)}`
-      });
-
       // CurrentBlock: the running block's card (LIVE-04, LIVE-11).
       wide.current.applyProps({
         name: headerBlockName(dto),

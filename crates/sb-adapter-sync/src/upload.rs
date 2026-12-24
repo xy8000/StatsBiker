@@ -904,8 +904,7 @@ impl<'a> JsonCursor<'a> {
                 b'"' => {
                     self.parse_string()?;
                 }
-                byte @ (b'{' | b'[') => {
-                    let _ = byte;
+                b'{' | b'[' => {
                     self.pos += 1;
                     depth += 1;
                 }

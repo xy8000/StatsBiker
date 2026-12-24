@@ -705,6 +705,30 @@ pub fn release_then_gear(
     }
 }
 
+/// Adopt the capabilities a connected trainer reported (DEV-01, BE-14): a
+/// read-only trainer (`control == false`) records the ride without a setpoint
+/// write and refuses control writes with its labelled reason; simulation and
+/// resistance support follow the same report. Shared by the connect path, the
+/// blocking reconnect and the device lane's reconnect completion.
+fn adopt_trainer_capabilities(
+    control_writes: &mut ControlWrites,
+    simulation_supported: &mut bool,
+    resistance_supported: &mut bool,
+    capabilities: &Capabilities,
+) {
+    *control_writes = if capabilities.control {
+        ControlWrites::Writable
+    } else {
+        ControlWrites::ReadOnly(
+            capabilities
+                .read_only_reason()
+                .unwrap_or(READ_ONLY_TRAINER_REASON),
+        )
+    };
+    *simulation_supported = capabilities.simulation;
+    *resistance_supported = capabilities.resistance;
+}
+
 /// One device's reconnect ladder (DEV-07, BE-18): which device is
 /// reconnecting and how far its backoff got. Only a device that holds control
 /// re-requests FTMS control and re-applies the target; a sensor's ladder only
@@ -1629,17 +1653,12 @@ impl SessionHost {
     /// See [`Self::with_trainer_capabilities`], for a host already held by a
     /// shell that pairs after construction.
     pub fn set_trainer_capabilities(&mut self, capabilities: &Capabilities) {
-        self.control_writes = if capabilities.control {
-            ControlWrites::Writable
-        } else {
-            ControlWrites::ReadOnly(
-                capabilities
-                    .read_only_reason()
-                    .unwrap_or(sb_ports::READ_ONLY_TRAINER_REASON),
-            )
-        };
-        self.simulation_supported = capabilities.simulation;
-        self.resistance_supported = capabilities.resistance;
+        adopt_trainer_capabilities(
+            &mut self.control_writes,
+            &mut self.simulation_supported,
+            &mut self.resistance_supported,
+            capabilities,
+        );
     }
 
     /// Whether the paired trainer accepts control writes (DEV-01).
@@ -2516,15 +2535,9 @@ impl SessionHost {
                 );
                 record_reconnect_failure(
                     running,
-                    ReconnectFailure {
-                        device: device_id,
-                        attempt: attempt_no,
-                        at: now,
-                        mono_at: mono_now,
-                        delay_ms,
-                        permanent: error.is_permanent(),
-                        control_reacquired: false,
-                    },
+                    ReconnectFailure::from_error(
+                        device_id, attempt_no, now, mono_now, delay_ms, &error, false,
+                    ),
                 );
                 return;
             }
@@ -2544,15 +2557,9 @@ impl SessionHost {
                     );
                     record_reconnect_failure(
                         running,
-                        ReconnectFailure {
-                            device: device_id,
-                            attempt: attempt_no,
-                            at: now,
-                            mono_at: mono_now,
-                            delay_ms,
-                            permanent: error.is_permanent(),
-                            control_reacquired: false,
-                        },
+                        ReconnectFailure::from_error(
+                            device_id, attempt_no, now, mono_now, delay_ms, &error, false,
+                        ),
                     );
                     return;
                 }
@@ -2571,17 +2578,12 @@ impl SessionHost {
             device_id,
         );
         if holds_control {
-            self.control_writes = if capabilities.control {
-                ControlWrites::Writable
-            } else {
-                ControlWrites::ReadOnly(
-                    capabilities
-                        .read_only_reason()
-                        .unwrap_or(READ_ONLY_TRAINER_REASON),
-                )
-            };
-            self.simulation_supported = capabilities.simulation;
-            self.resistance_supported = capabilities.resistance;
+            adopt_trainer_capabilities(
+                &mut self.control_writes,
+                &mut self.simulation_supported,
+                &mut self.resistance_supported,
+                &capabilities,
+            );
         }
 
         // Re-apply the last target (DEV-07, ERG-01) — only for the device that
@@ -2611,15 +2613,15 @@ impl SessionHost {
                             .transition(device_id, DeviceState::Reconnecting, at_epoch_ms);
                     record_reconnect_failure(
                         running,
-                        ReconnectFailure {
-                            device: device_id,
-                            attempt: attempt_no,
-                            at: now,
-                            mono_at: mono_now,
+                        ReconnectFailure::from_error(
+                            device_id,
+                            attempt_no,
+                            now,
+                            mono_now,
                             delay_ms,
-                            permanent: error.is_permanent(),
+                            &error,
                             control_reacquired,
-                        },
+                        ),
                     );
                     return;
                 }
@@ -3611,7 +3613,7 @@ impl SessionHost {
         if let Some(result) = result {
             result?;
         }
-        let at_ms = {
+        {
             let Self {
                 running,
                 gear_watts,
@@ -3637,9 +3639,7 @@ impl SessionHost {
             running.gear_level = Some(prep.level);
             running.gear_chosen = true;
             running.gear_learn.reset_window(at_ms);
-            at_ms
-        };
-        let _ = at_ms;
+        }
         let snapshot = self.snapshot_for(clock);
         self.sync_connection_log_with(log, clock)?;
         Ok(snapshot)
@@ -4001,15 +4001,28 @@ impl SessionHost {
         snapshot
     }
 
+    /// Finish a synchronous intent: a prepared target ticket is written now
+    /// and the answer is re-snapshotted carrying the signals the intent
+    /// already observed (WKT-21); an intent with no ticket answers its own
+    /// snapshot unchanged.
+    fn finish_target_intent(
+        &mut self,
+        ports: &mut SessionPorts<'_>,
+        snapshot: SessionSnapshot,
+        ticket: Option<TargetTicket>,
+    ) -> Result<SessionSnapshot, AppError> {
+        let Some(ticket) = ticket else {
+            return Ok(snapshot);
+        };
+        self.complete_target_write_now(ticket, ports);
+        let snapshot = self.snapshot_carrying_signals(ports, &snapshot);
+        self.sync_connection_log(ports)?;
+        Ok(snapshot)
+    }
+
     pub fn pause(&mut self, ports: &mut SessionPorts<'_>) -> Result<SessionSnapshot, AppError> {
         let (snapshot, ticket) = self.pause_intent(ports)?;
-        if let Some(ticket) = ticket {
-            self.complete_target_write_now(ticket, ports);
-            let snapshot = self.snapshot_carrying_signals(ports, &snapshot);
-            self.sync_connection_log(ports)?;
-            return Ok(snapshot);
-        }
-        Ok(snapshot)
+        self.finish_target_intent(ports, snapshot, ticket)
     }
 
     /// Resume (LIVE-12): the full target immediately and the 5 s lead-in,
@@ -4042,13 +4055,7 @@ impl SessionHost {
 
     pub fn resume(&mut self, ports: &mut SessionPorts<'_>) -> Result<SessionSnapshot, AppError> {
         let (snapshot, ticket) = self.resume_intent(ports)?;
-        if let Some(ticket) = ticket {
-            self.complete_target_write_now(ticket, ports);
-            let snapshot = self.snapshot_carrying_signals(ports, &snapshot);
-            self.sync_connection_log(ports)?;
-            return Ok(snapshot);
-        }
-        Ok(snapshot)
+        self.finish_target_intent(ports, snapshot, ticket)
     }
 
     /// One tick: advance the lead-in, then run the block executor (WKT-11).
@@ -4233,15 +4240,15 @@ impl SessionHost {
                     );
                     record_reconnect_failure(
                         running,
-                        ReconnectFailure {
-                            device: &job.device_id,
-                            attempt: job.attempt_no,
-                            at: job.at,
-                            mono_at: job.mono_at,
-                            delay_ms: job.delay_ms,
-                            permanent: error.is_permanent(),
-                            control_reacquired: false,
-                        },
+                        ReconnectFailure::from_error(
+                            &job.device_id,
+                            job.attempt_no,
+                            job.at,
+                            job.mono_at,
+                            job.delay_ms,
+                            &error,
+                            false,
+                        ),
                     );
                     self.sync_connection_log(ports)?;
                     return Ok(());
@@ -4257,15 +4264,15 @@ impl SessionHost {
                 );
                 record_reconnect_failure(
                     running,
-                    ReconnectFailure {
-                        device: &job.device_id,
-                        attempt: job.attempt_no,
-                        at: job.at,
-                        mono_at: job.mono_at,
-                        delay_ms: job.delay_ms,
-                        permanent: error.is_permanent(),
-                        control_reacquired: false,
-                    },
+                    ReconnectFailure::from_error(
+                        &job.device_id,
+                        job.attempt_no,
+                        job.at,
+                        job.mono_at,
+                        job.delay_ms,
+                        &error,
+                        false,
+                    ),
                 );
                 self.sync_connection_log(ports)?;
                 return Ok(());
@@ -4274,17 +4281,12 @@ impl SessionHost {
             let _ = devices.connected(&job.device_id, &job.name, &capabilities, job.at_epoch_ms);
             note_connect_success_in(devices, connect_failures, worked_before, &job.device_id);
             if job.holds_control {
-                self.control_writes = if capabilities.control {
-                    ControlWrites::Writable
-                } else {
-                    ControlWrites::ReadOnly(
-                        capabilities
-                            .read_only_reason()
-                            .unwrap_or(READ_ONLY_TRAINER_REASON),
-                    )
-                };
-                self.simulation_supported = capabilities.simulation;
-                self.resistance_supported = capabilities.resistance;
+                adopt_trainer_capabilities(
+                    &mut self.control_writes,
+                    &mut self.simulation_supported,
+                    &mut self.resistance_supported,
+                    &capabilities,
+                );
             }
 
             // Re-apply the last target (DEV-07, ERG-01) — only for the device
@@ -4320,15 +4322,15 @@ impl SessionHost {
                         );
                         record_reconnect_failure(
                             running,
-                            ReconnectFailure {
-                                device: &job.device_id,
-                                attempt: job.attempt_no,
-                                at: job.at,
-                                mono_at: job.mono_at,
-                                delay_ms: job.delay_ms,
-                                permanent: error.is_permanent(),
+                            ReconnectFailure::from_error(
+                                &job.device_id,
+                                job.attempt_no,
+                                job.at,
+                                job.mono_at,
+                                job.delay_ms,
+                                &error,
                                 control_reacquired,
-                            },
+                            ),
                         );
                         self.sync_connection_log(ports)?;
                         return Ok(());
@@ -4446,13 +4448,7 @@ impl SessionHost {
         delta: i16,
     ) -> Result<SessionSnapshot, AppError> {
         let (snapshot, ticket) = self.step_scale_intent(ports, delta)?;
-        if let Some(ticket) = ticket {
-            self.complete_target_write_now(ticket, ports);
-            let snapshot = self.snapshot_carrying_signals(ports, &snapshot);
-            self.sync_connection_log(ports)?;
-            return Ok(snapshot);
-        }
-        Ok(snapshot)
+        self.finish_target_intent(ports, snapshot, ticket)
     }
 
     /// `Next` in the block queue (WKT-12, forward only, refused on the last
@@ -4522,14 +4518,9 @@ impl SessionHost {
         ports: &mut SessionPorts<'_>,
     ) -> Result<SessionSnapshot, AppError> {
         let (snapshot, ticket) = self.next_block_intent(ports)?;
-        if let Some(ticket) = ticket {
-            self.complete_target_write_now(ticket, ports);
-            let snapshot = self.snapshot_carrying_signals(ports, &snapshot);
-            self.sync_connection_log(ports)?;
-            return Ok(snapshot);
-        }
-        Ok(snapshot)
+        self.finish_target_intent(ports, snapshot, ticket)
     }
+
     pub fn set_control_mode(
         &mut self,
         ports: &mut SessionPorts<'_>,
@@ -4602,47 +4593,47 @@ impl SessionHost {
                 }
             }
             ControlMode::Erg => {
-                if running.is_free_ride() {
-                    // The free ride's manual target (WKT-26, operator decision
-                    // 2026-12-20): the one last set, or the effective FTP as
-                    // the first-switch default; kept across the round trip.
+                // The target the switch shows or writes: the free ride's
+                // manual target (WKT-26, operator decision 2026-12-20: the
+                // one last set, or the effective FTP as the first-switch
+                // default; kept across the round trip), or the planned ride's
+                // momentary plan target at `at`.
+                let free_ride = running.is_free_ride();
+                let target = if free_ride {
                     let free = running
                         .free_target
                         .unwrap_or_else(|| FreeTarget::default_for(running.scale.effective_ftp()));
                     running.free_target = Some(free);
                     running.last_executed = Some(free.watts());
-                    if control_channel {
-                        let (written, ticket) = running.ride.prepare_enter_erg(free.watts(), at)?;
-                        Some(ModeWrite::EnterErg { written, ticket })
-                    } else {
-                        // Record-only ERG (DEV-05 no device, DEV-01 read-only):
-                        // the target is visible, nothing is written.
-                        running.ride.enter_erg_without_control(free.watts());
-                        running.last_written = None;
-                        None
-                    }
+                    free.watts()
                 } else {
                     let Some(target) = running.momentary_target_at(at) else {
                         return Err(DomainError::EmptyTemplate.into());
                     };
-                    // Record-only ERG (DEV-05 no device, DEV-01 read-only
-                    // trainer; WKT-18, §8.8): the planned ride has no control
-                    // channel or is read-only, so the switch is a pure mode
-                    // change with the plan target visible and nothing written.
-                    // The ride's own `read_only_reason` is the source every
-                    // target write consults; `!control_channel` covers a
-                    // channel that is gone or never paired.
-                    let record_only = running.ride.read_only_reason().is_some() || !control_channel;
-                    if record_only {
-                        running.ride.enter_erg_without_control(target);
+                    target
+                };
+                // Record-only ERG (DEV-05 no device, DEV-01 read-only trainer;
+                // WKT-18, §8.8): the switch is a pure mode change with the
+                // target visible and nothing written. On a planned ride the
+                // ride's own `read_only_reason` is the source every target
+                // write consults and `!control_channel` covers a channel that
+                // is gone or never paired; a free ride writes when the channel
+                // accepts writes.
+                let record_only =
+                    !control_channel || (!free_ride && running.ride.read_only_reason().is_some());
+                if record_only {
+                    running.ride.enter_erg_without_control(target);
+                    running.last_executed = Some(target);
+                    running.last_written = None;
+                    None
+                } else {
+                    let (written, ticket) = running.ride.prepare_enter_erg(target, at)?;
+                    // The free ride already recorded its target above; the
+                    // planned ride records it once the write is prepared.
+                    if !free_ride {
                         running.last_executed = Some(target);
-                        running.last_written = None;
-                        None
-                    } else {
-                        let (written, ticket) = running.ride.prepare_enter_erg(target, at)?;
-                        running.last_executed = Some(target);
-                        Some(ModeWrite::EnterErg { written, ticket })
                     }
+                    Some(ModeWrite::EnterErg { written, ticket })
                 }
             }
         };
@@ -4684,7 +4675,7 @@ impl SessionHost {
             let at_ms = running.ride.ride_time(clock).as_millis();
             match (prep.write, outcome) {
                 (
-                    Some(ModeWrite::ReleaseThenGear { gear }),
+                    Some(ModeWrite::ReleaseThenGear { .. }),
                     Some(ModeOutcome::ReleaseThenGear(result)),
                 ) => {
                     // Only both acknowledgements commit the mode switch
@@ -4692,18 +4683,13 @@ impl SessionHost {
                     // release or gear write leaves the ride in ERG with no
                     // intervention row.
                     result?;
-                    let _ = gear;
                     running.ride.note_released_to_sim();
                     running.last_written = None;
                 }
-                (
-                    Some(ModeWrite::EnterErg { written, ticket }),
-                    Some(ModeOutcome::EnterErg(result)),
-                ) => {
+                (Some(ModeWrite::EnterErg { ticket, .. }), Some(ModeOutcome::EnterErg(result))) => {
                     let at = running.ride.ride_time(clock);
                     running.last_written = None;
                     running.complete_ticket(ticket, result, at);
-                    let _ = written;
                 }
                 (None, _) => {
                     // Record-only switches in either direction write nothing:
@@ -4862,11 +4848,17 @@ impl SessionHost {
         Ok(observed)
     }
 
-    pub fn pump(&mut self, ports: &mut SessionPorts<'_>, max: usize) -> Result<usize, AppError> {
-        let state = self.state;
+    /// The shared half of [`Self::pump`] and [`Self::pump_detached`]: pump up
+    /// to `max` samples through the ride, run fault detection, notices and
+    /// gear learning on them, and feed the device surface's readings cache
+    /// (issue #238, E2). `None` while no ride is running: the caller answers
+    /// its own wrong-state error before any device work.
+    fn pump_ride_samples(
+        &mut self,
+        ports: &mut SessionPorts<'_>,
+        max: usize,
+    ) -> Option<Result<usize, AppError>> {
         let policy = self.erg_policy;
-        let at_epoch_ms = ports.clock.epoch_millis() as i64;
-        let before = self.resolved_sources();
         let learn_writable = self.control_writes.accepts_writes();
         let outcome = {
             let Self {
@@ -4876,9 +4868,7 @@ impl SessionHost {
                 gear_watts_device,
                 ..
             } = self;
-            let Some(running) = running.as_mut() else {
-                return Err(wrong_state(state, "record samples"));
-            };
+            let running = running.as_mut()?;
             let pumped = running
                 .ride
                 .pump(ports.trainer, ports.log, ports.clock, max);
@@ -4928,6 +4918,16 @@ impl SessionHost {
                 }
             }
         }
+        Some(outcome)
+    }
+
+    pub fn pump(&mut self, ports: &mut SessionPorts<'_>, max: usize) -> Result<usize, AppError> {
+        let state = self.state;
+        let at_epoch_ms = ports.clock.epoch_millis() as i64;
+        let before = self.resolved_sources();
+        let Some(outcome) = self.pump_ride_samples(ports, max) else {
+            return Err(wrong_state(state, "record samples"));
+        };
         // DEV-05: a link error leaves the registry's control device `lost`
         // and DEV-07 (BE-18) starts the reconnect ladder; the ride keeps its
         // id, its record and its clock while the device reconnects.
@@ -5059,11 +5059,10 @@ impl SessionHost {
             };
             match (prep.write, outcome) {
                 (
-                    NoticeWrite::ReleaseThenGear { gear },
+                    NoticeWrite::ReleaseThenGear { .. },
                     Some(NoticeOutcome::ReleaseThenGear(result)),
                 ) => {
                     result?;
-                    let _ = gear;
                     running.ride.note_released_to_sim();
                     running.last_written = None;
                 }
@@ -5105,69 +5104,11 @@ impl SessionHost {
         max: usize,
     ) -> (Result<usize, AppError>, Vec<ReconnectJob>) {
         let state = self.state;
-        let policy = self.erg_policy;
         let at_epoch_ms = ports.clock.epoch_millis() as i64;
         let before = self.resolved_sources();
-        let learn_writable = self.control_writes.accepts_writes();
-        let outcome = {
-            let Self {
-                running,
-                devices,
-                settings,
-                gear_watts_device,
-                ..
-            } = self;
-            let Some(running) = running.as_mut() else {
-                return (Err(wrong_state(state, "record samples")), Vec::new());
-            };
-            let pumped = running
-                .ride
-                .pump(ports.trainer, ports.log, ports.clock, max);
-            if let Ok(count) = pumped {
-                if count > 0 {
-                    // Detection runs on the pumped samples (ERG-02, ERG-03).
-                    let ctx = FaultContext {
-                        mode: running.ride.mode(),
-                        paused: false,
-                        device_ready: true,
-                        source_stale: false,
-                        cadence_window: policy.cadence_window,
-                    };
-                    running.ride.evaluate_faults(&ctx);
-                }
-                let now = running.ride.ride_time(ports.clock);
-                let resolved = ResolvedSources::resolve(devices, &settings.source_priority);
-                running.sync_notices(now, devices, &resolved);
-                if count > 0 {
-                    // WKT-26, operator decision 2026-12-23: learn the wattage
-                    // of the settled SIM gear from the resolved power source.
-                    let start = running.ride.samples().len().saturating_sub(count);
-                    let power_source = resolved.get(Metric::Power).cloned();
-                    running.observe_gear_learning(
-                        start,
-                        count,
-                        power_source.as_ref(),
-                        now.as_millis(),
-                        learn_writable && gear_watts_device.is_some(),
-                    );
-                }
-            }
-            pumped
+        let Some(outcome) = self.pump_ride_samples(ports, max) else {
+            return (Err(wrong_state(state, "record samples")), Vec::new());
         };
-        // Issue #238 (E2): the pumped samples also feed the device surface's
-        // readings cache, stamped with the monotonic clock.
-        if let Ok(count) = outcome
-            && count > 0
-        {
-            let at_ms = i64::try_from(ports.clock.monotonic_millis()).unwrap_or(i64::MAX);
-            if let Some(running) = self.running.as_ref() {
-                let samples = running.ride.samples();
-                let start = samples.len().saturating_sub(count);
-                for sample in &samples[start..] {
-                    self.readings.observe_sample(sample, at_ms);
-                }
-            }
-        }
         // DEV-05: a link error leaves the registry's control device `lost`
         // and DEV-07 (BE-18) starts the reconnect ladder; a device that lost
         // its link or stopped sending arms its own ladder and the due attempt
@@ -5596,6 +5537,30 @@ struct ReconnectFailure<'a> {
     delay_ms: i64,
     permanent: bool,
     control_reacquired: bool,
+}
+
+impl<'a> ReconnectFailure<'a> {
+    /// One failed reconnect attempt of `device` at the attempt's backoff and
+    /// ride/monotonic times, carrying the port error's permanence.
+    fn from_error(
+        device: &'a DeviceId,
+        attempt: u32,
+        at: Millis,
+        mono_at: Millis,
+        delay_ms: i64,
+        error: &PortError,
+        control_reacquired: bool,
+    ) -> Self {
+        Self {
+            device,
+            attempt,
+            at,
+            mono_at,
+            delay_ms,
+            permanent: error.is_permanent(),
+            control_reacquired,
+        }
+    }
 }
 
 fn record_reconnect_failure(running: &mut RunningWorkout, failure: ReconnectFailure<'_>) {
