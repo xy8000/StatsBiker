@@ -8,7 +8,10 @@ Screens extended in place: `09 Settings` and `L07 Settings`. Five states live in
 1. **The phone is one settings list with sections** — `ATHLETE` (FTP stepper, max-HR stepper,
    boundary caption, `Heart-rate zones` entry), `DEVICES`, `SIGNALS`, `SYNC`,
    `PRIVACY & DATA`. There is no second settings screen for values; only the detail surfaces
-   below are separate, and each is one tap from the list.
+   below are separate, and each is one tap from the list. *(Shipped realization, #344: the
+   `SYNC` section is the card `Sync` in the Settings card grid between `Connection log` and
+   `Privacy & data` (`sb-screen-settings__sync`), one tap into the Sync screen in both
+   widths — the card grid of v0.1.6+ replaces the drawn list.)*
 2. **Retention is not a setting on the list.** It lives on `Data & privacy` together with
    backup and the outbound switches, because all three answer the
    same question ("what do you hold, and what leaves?"). `Restore starter workouts` moved to

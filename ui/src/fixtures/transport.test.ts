@@ -997,8 +997,19 @@ describe("fixture transport", () => {
     expect(afterDisconnect.switches.destination).toBe("intervals");
     expect(afterDisconnect.queuedCount).toBe(1);
     expect(afterDisconnect.queue.map((row) => row.rideId)).toEqual(["ride-7f3a"]);
-    // The stored fixture record is untouched (a fresh copy per call).
+    // The answer is a fresh copy per call: the set's own record stays saved
+    // (issue 344: the harness remembers the confirmed Disconnect for the next
+    // `sync_status` read only — saving a key again clears that memory).
+    expect((((await transport("sync_status")) as SyncStatusDto).credential).state).toBe("none");
+    const reconnected = (await transport("set_credential", {
+      apiKey: "dummy-key"
+    })) as SyncStatusDto;
+    expect(reconnected.credential.state).toBe("saved");
     expect((((await transport("sync_status")) as SyncStatusDto).credential).state).toBe("saved");
+    // A fresh transport of the same set is untouched by the other instance.
+    expect(
+      (((await createFixtureTransport("default")("sync_status")) as SyncStatusDto).credential).state
+    ).toBe("saved");
 
     const audit = (await transport("sync_audit", { rideId: null })) as SyncAuditDto;
     expect(audit.totalCount).toBe(2);

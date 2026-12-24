@@ -18,6 +18,11 @@
 //                 color.text.secondary (the `Not set` state of Max heart rate).
 //   action-label  the action button label ("" hides the button).
 //   action-name   the sb-action name the action button carries.
+//   credential-state  the credential word the Sync card (v0.4, issue 344) carries
+//                 over from the Sync screen (`saved` / `none` / `rejected`); it
+//                 goes on the value row as `data-credential-state` (the same
+//                 attribute Sync.ts writes) so the DOM tests read the state
+//                 without text search; "" drops it.
 //
 // `bodySlot` is the master's extra-content region (DialogForm's bodySlot
 // mechanism): render() never clears it, so the zones card projects its band
@@ -47,7 +52,8 @@ export class SettingsCard extends SbElement {
     "caption",
     "muted",
     "action-label",
-    "action-name"
+    "action-name",
+    "credential-state"
   ];
   static override booleanAttributes = ["muted"];
 
@@ -58,6 +64,7 @@ export class SettingsCard extends SbElement {
   #muted = false;
   #actionLabel = "";
   #actionName = "";
+  #credentialState = "";
   #parts: SettingsCardParts | null = null;
 
   get label(): string {
@@ -145,6 +152,20 @@ export class SettingsCard extends SbElement {
     this.requestRender();
   }
 
+  /** The credential state word carried on the value row (`data-credential-state`), or "". */
+  get credentialState(): string {
+    return this.#credentialState;
+  }
+
+  set credentialState(value: string) {
+    const next = value ?? "";
+    if (next === this.#credentialState) return;
+    this.#credentialState = next;
+    if (next === "") this.removeAttribute("credential-state");
+    else this.reflectString("credential-state", next);
+    this.requestRender();
+  }
+
   /** The extra-content region under the caption; render() never clears it. */
   get bodySlot(): HTMLDivElement {
     return this.ensureParts().slot;
@@ -165,6 +186,8 @@ export class SettingsCard extends SbElement {
     parts.number.textContent = this.#value;
     parts.unit.textContent = this.#unit;
     parts.unit.hidden = this.#unit === "";
+    if (this.#credentialState === "") parts.value.removeAttribute("data-credential-state");
+    else parts.value.setAttribute("data-credential-state", this.#credentialState);
 
     parts.caption.hidden = this.#caption === "";
     parts.caption.textContent = this.#caption;

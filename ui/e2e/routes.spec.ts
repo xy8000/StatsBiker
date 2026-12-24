@@ -307,3 +307,77 @@ test("the sync route boots compact and wide inside the LaptopShell with Settings
 
   expect(errors).toEqual([]);
 });
+
+test("the Settings Sync card is the entry into the sync screen in both widths — key, Ride upload and Sync now reachable (issue 344)", async ({
+  page
+}) => {
+  const errors = watchErrors(page);
+
+  // Compact 390: Home → gear → Settings → Sync card → Sync. The Sync screen
+  // carries the key line with its action, the one `Ride upload` switch row
+  // (Q49 = a) and the header's `Sync now`.
+  await page.setViewportSize(PHONE);
+  await page.goto("/?route=home&fixture=default");
+  await page.locator("sb-screen-home .sb-screen-header-phone__action").click();
+  const settings = page.locator("sb-screen-settings");
+  await expect(settings).toBeVisible();
+  const card = settings.locator(".sb-screen-settings__sync");
+  await expect(card.locator("sb-section-label")).toHaveText("Sync");
+  await expect(card.locator(".sb-settings-card__number")).toHaveText("Intervals.icu · •••• 7f2a");
+  await expect(card.locator("sb-button-secondary")).toHaveAttribute("label", "Manage…");
+  await card.locator("sb-button-secondary").click();
+
+  const compact = page.locator("sb-screen-sync");
+  await expect(compact).toBeVisible();
+  await expect(compact.locator("sb-screen-header-phone h1")).toHaveText("Sync");
+  await expect(compact.locator(".sb-screen-sync__credential-value")).toHaveText("•••• 7f2a");
+  await expect(compact.locator(".sb-screen-sync__credential-action")).toHaveText("Replace key");
+  const toggles = compact.locator("sb-toggle-row");
+  await expect(toggles).toHaveCount(1);
+  await expect(toggles.locator(".sb-toggle-row__label")).toHaveText("Ride upload");
+  await expect(toggles.locator("sb-switch .sb-switch__control")).toHaveAttribute(
+    "aria-checked",
+    "true"
+  );
+  const syncNow = compact.locator(".sb-screen-header-phone__action");
+  await expect(syncNow).toHaveAttribute("aria-label", "Sync now");
+  await syncNow.click();
+  await expect(compact.locator(".sb-screen-sync__action-error")).toBeHidden();
+
+  // Back returns to Settings (the origin sync was entered from); the Settings
+  // back chevron keeps Settings' own origin (Home), never bounce into Sync.
+  await compact.locator("sb-screen-header-phone .sb-screen-header-phone__back").click();
+  await expect(settings).toBeVisible();
+  await expect(page.locator("sb-screen-sync")).toHaveCount(0);
+  await settings.locator(".sb-screen-header-phone__back").click();
+  await expect(page.locator("sb-screen-home")).toBeVisible();
+
+  // Wide 1440: the rail has five items (no sixth `sync` entry) — `settings`
+  // leads to L07 Settings, the Sync card to L10 Sync with the Settings rail
+  // item lit, and the back chevron returns to Settings.
+  await page.setViewportSize(WIDE);
+  await page.goto("/?route=home&fixture=default");
+  await expect(page.locator("sb-laptop-shell sb-screen-choose-workout")).toBeVisible();
+  const rail = page.locator("sb-laptop-shell sb-nav-rail");
+  await expect(rail.locator(".sb-nav-rail__button")).toHaveCount(5);
+  await expect(rail.locator(".sb-nav-rail__button[data-item='sync']")).toHaveCount(0);
+  await rail.locator(".sb-nav-rail__button[data-item='settings']").click();
+  const wideSettings = page.locator("sb-laptop-shell sb-screen-settings");
+  await expect(wideSettings).toBeVisible();
+  await wideSettings.locator(".sb-screen-settings__sync sb-button-secondary").click();
+  const wideSync = page.locator("sb-laptop-shell sb-screen-sync");
+  await expect(wideSync).toBeVisible();
+  await expect(page.locator("sb-laptop-shell sb-screen-header h1")).toHaveText("Sync");
+  await expect(rail.locator(".sb-nav-rail__button[data-item='settings']")).toHaveAttribute(
+    "aria-current",
+    "page"
+  );
+  await page.locator("sb-laptop-shell sb-screen-header .sb-screen-header__back").click();
+  await expect(wideSettings).toBeVisible();
+  await expect(rail.locator(".sb-nav-rail__button[data-item='settings']")).toHaveAttribute(
+    "aria-current",
+    "page"
+  );
+
+  expect(errors).toEqual([]);
+});

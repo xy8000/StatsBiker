@@ -195,3 +195,53 @@ test("wide 1440: the Disconnect sheet sits over the LaptopShell with the 200 px 
 
   expect(errors).toEqual([]);
 });
+
+test("compact 390: Disconnect reached from the Settings Sync card clears the card on the way back (issue 344)", async ({
+  page
+}) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize(PHONE);
+  await page.goto("/?route=home&fixture=sync-sheets");
+  await page.locator("sb-screen-home .sb-screen-header-phone__action").click();
+  const settings = page.locator("sb-screen-settings");
+  await expect(settings).toBeVisible();
+
+  // Settings reads the set's saved record: the Sync card is the entry.
+  const card = settings.locator(".sb-screen-settings__sync");
+  await expect(card.locator(".sb-settings-card__number")).toHaveText("Intervals.icu · •••• 7f2a");
+  await expect(card.locator(".sb-settings-card__value")).toHaveAttribute(
+    "data-credential-state",
+    "saved"
+  );
+  await expect(card).not.toHaveAttribute("muted", "");
+  await expect(card.locator("sb-button-secondary")).toHaveAttribute("label", "Manage…");
+  await card.locator("sb-button-secondary").click();
+
+  const screen = page.locator("sb-screen-sync");
+  await expect(screen).toBeVisible();
+  const sheet = await openSheet(page);
+  await sheet.locator("sb-button-secondary").click();
+  await expect(screen.locator("sb-disconnect-sheet")).toHaveCount(0);
+  await expect(screen.locator(".sb-screen-sync__credential-value")).toHaveText("No key saved");
+
+  // Back to Settings: the card re-read `sync_status()` and shows the cleared
+  // credential record — `Intervals.icu · No key saved`, muted, `Connect…` —
+  // and the entry still routes into Sync.
+  await screen.locator("sb-screen-header-phone .sb-screen-header-phone__back").click();
+  await expect(settings).toBeVisible();
+  await expect(card.locator(".sb-settings-card__number")).toHaveText(
+    "Intervals.icu · No key saved"
+  );
+  await expect(card.locator(".sb-settings-card__value")).toHaveAttribute(
+    "data-credential-state",
+    "none"
+  );
+  await expect(card).toHaveAttribute("muted", "");
+  await expect(card.locator("sb-button-secondary")).toHaveAttribute("label", "Connect…");
+  await card.locator("sb-button-secondary").click();
+  await expect(screen).toBeVisible();
+  await expect(screen.locator(".sb-screen-sync__credential-value")).toHaveText("No key saved");
+  await assertNoViolations(page, "settings sync card after disconnect 390");
+
+  expect(errors).toEqual([]);
+});

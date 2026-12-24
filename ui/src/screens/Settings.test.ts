@@ -24,6 +24,8 @@ import devicesStateFixture from "../../tests/fixtures/devices-state.json";
 import estimateMaxHrFixture from "../../tests/fixtures/estimate-max-hr.json";
 import saveMaxHrFixture from "../../tests/fixtures/save-max-hr.json";
 import saveSettingsFixture from "../../tests/fixtures/save-settings.json";
+import syncStatusFixture from "../../tests/fixtures/sync-status.json";
+import syncStatusRejectedFixture from "../../tests/fixtures/sync-status-rejected.json";
 import { t } from "../copy/strings";
 import { createFixtureTransport } from "../fixtures/transport";
 import {
@@ -36,6 +38,7 @@ import {
   type RetentionPolicyDto,
   type RetentionPreviewDto,
   type RetentionStateDto,
+  type SyncStatusDto,
   type Transport
 } from "../ipc";
 import {
@@ -67,7 +70,10 @@ import {
   retentionPolicyCaption,
   retentionPolicyLabel,
   powerZoneName,
-  sweetSpotText
+  sweetSpotText,
+  syncCardActionLabel,
+  syncCardMuted,
+  syncCardValue
 } from "./Settings";
 import * as Settings from "./Settings";
 import { SettingsCard } from "./SettingsCard";
@@ -107,6 +113,18 @@ function emitAction(element: Element | null | undefined, detail: unknown): void 
   element.dispatchEvent(new CustomEvent("sb-action", { bubbles: true, detail }));
 }
 
+/** Every sb-action the screen itself emitted (bubbling back to the mount root). */
+function captureOwn(mounted: Mounted): Array<Record<string, unknown>> {
+  const own: Array<Record<string, unknown>> = [];
+  mounted.root.addEventListener("sb-action", (event) => {
+    const detail = (event as CustomEvent<Record<string, unknown>>).detail;
+    if (detail !== null && typeof detail === "object" && event.target === mounted.screen) {
+      own.push({ ...detail });
+    }
+  });
+  return own;
+}
+
 interface Call {
   readonly command: string;
   readonly args: Record<string, unknown> | undefined;
@@ -130,6 +148,11 @@ interface Mounted {
     resolve: (value: ConnectionLogExportDto) => void;
     reject: (error: unknown) => void;
   }>;
+  /** issue 344: the deferred `sync_status` answers (deferSync: true). */
+  pendingSync: Array<{
+    resolve: (value: SyncStatusDto) => void;
+    reject: (error: unknown) => void;
+  }>;
 }
 
 /** Deferred answer helper for the stale-answer guards. */
@@ -150,6 +173,20 @@ function freshDevices(): DevicesDto {
 
 function freshPreview(): ConnectionLogPreviewDto {
   return structuredClone(connectionLogPreviewFixture) as unknown as ConnectionLogPreviewDto;
+}
+
+function freshSyncStatus(): SyncStatusDto {
+  return structuredClone(syncStatusFixture) as unknown as SyncStatusDto;
+}
+
+function rejectedSyncStatus(): SyncStatusDto {
+  return structuredClone(syncStatusRejectedFixture) as unknown as SyncStatusDto;
+}
+
+/** The `none` credential state (no key saved yet). */
+function noKeySyncStatus(): SyncStatusDto {
+  const base = freshSyncStatus();
+  return { ...base, credential: { saved: false, lastFour: null, state: "none" } };
 }
 
 function noLogPreview(): ConnectionLogPreviewDto {
@@ -192,6 +229,13 @@ function mountScreen(
     exportLogResult?: ConnectionLogExportDto;
     failExportLog?: string;
     deferExportLog?: boolean;
+    /** issue 344: the `sync_status()` read of the Sync card. */
+    syncStatus?: SyncStatusDto;
+    failSyncStatus?: string;
+    /** Never resolve `sync_status` (the card stays hidden). */
+    pendingSync?: boolean;
+    /** Hold the `sync_status` answer until the test resolves `pendingSync`. */
+    deferSync?: boolean;
   } = {}
 ): Mounted {
   const root = document.createElement("div");
@@ -220,6 +264,7 @@ function mountScreen(
   };
   const pendingPicks: Mounted["pendingPicks"] = [];
   const pendingExports: Mounted["pendingExports"] = [];
+  const pendingSync: Mounted["pendingSync"] = [];
   const retentionDto: RetentionStateDto = options.retention ?? {
     policy: "keepForever",
     preview: { policy: "keepForever", rideCount: 0 }
@@ -253,6 +298,20 @@ function mountScreen(
             options.connectionLog ?? freshPreview()
           ) as unknown as ConnectionLogPreviewDto
         );
+      case "sync_status": {
+        if (options.failSyncStatus !== undefined) {
+          return Promise.reject({ message: options.failSyncStatus, retryable: false });
+        }
+        if (options.pendingSync === true) return new Promise<SyncStatusDto>(() => {});
+        if (options.deferSync === true) {
+          return new Promise<SyncStatusDto>((resolve, reject) => {
+            pendingSync.push({ resolve, reject });
+          });
+        }
+        return Promise.resolve(
+          structuredClone(options.syncStatus ?? freshSyncStatus()) as unknown as SyncStatusDto
+        );
+      }
       case "pick_export_destination": {
         if (options.pickError !== undefined) {
           return Promise.reject({ message: options.pickError, retryable: false });
@@ -332,7 +391,8 @@ function mountScreen(
     headers,
     pendingSaves: deferredSave.pending,
     pendingPicks,
-    pendingExports
+    pendingExports,
+    pendingSync
   };
 }
 
@@ -357,6 +417,7 @@ function card(
     | "privacy"
     | "devices"
     | "connection-log"
+    | "sync"
 ): SettingsCard {
   const element = screen.querySelector<SettingsCard>(`.sb-screen-settings__${region}`);
   if (element === null) throw new Error(`card missing: ${region}`);
@@ -583,6 +644,24 @@ describe("SettingsCard — the one card template", () => {
     await flush();
     expect(element.bodySlot.contains(child)).toBe(true);
     expect(element.querySelector<HTMLElement>(".sb-settings-card__value")?.hidden).toBe(false);
+
+    // credential-state (issue 344) sits on the value row as data-credential-state;
+    // an empty word drops it again.
+    element.applyProps({ value: "Intervals.icu · •••• 7f2a", credentialState: "saved" });
+    await flush();
+    expect(element.getAttribute("credential-state")).toBe("saved");
+    expect(
+      element.querySelector(".sb-settings-card__value")?.getAttribute("data-credential-state")
+    ).toBe("saved");
+    element.credentialState = "saved";
+    await flush();
+    expect(element.credentialState).toBe("saved");
+    element.credentialState = "";
+    await flush();
+    expect(element.hasAttribute("credential-state")).toBe(false);
+    expect(
+      element.querySelector(".sb-settings-card__value")?.hasAttribute("data-credential-state")
+    ).toBe(false);
   });
 
   it("emits its action button's sb-action", async () => {
@@ -600,7 +679,7 @@ describe("SettingsCard — the one card template", () => {
 });
 
 describe("Settings read-only cards (fresh store)", () => {
-  it("reads athlete_settings + retention_state + devices_state + connection_log_preview once and renders the eight cards", async () => {
+  it("reads athlete_settings + retention_state + devices_state + connection_log_preview + sync_status once and renders the nine cards", async () => {
     const mounted = mountScreen();
     await flush();
     const screen = mounted.screen;
@@ -611,6 +690,8 @@ describe("Settings read-only cards (fresh store)", () => {
     const previews = mounted.calls.filter((call) => call.command === "connection_log_preview");
     expect(previews).toHaveLength(1);
     expect(previews[0]?.args).toEqual({ format: "json" });
+    // issue 344: the Sync card reads `sync_status()` once, on its own request.
+    expect(mounted.calls.filter((call) => call.command === "sync_status")).toHaveLength(1);
     expect(screen.getAttribute("data-route")).toBe("settings");
     expect(screen.getAttribute("data-layout")).toBe("compact");
 
@@ -625,7 +706,7 @@ describe("Settings read-only cards (fresh store)", () => {
 
     // Every card is the same template: no role, no tabindex, not clickable.
     const cards = [...screen.querySelectorAll<SettingsCard>("sb-settings-card")];
-    expect(cards).toHaveLength(8);
+    expect(cards).toHaveLength(9);
     expect(
       cards.map((element) =>
         [...element.classList].find((name) => name.startsWith("sb-screen-settings__"))
@@ -638,6 +719,7 @@ describe("Settings read-only cards (fresh store)", () => {
       "sb-screen-settings__zones",
       "sb-screen-settings__devices",
       "sb-screen-settings__connection-log",
+      "sb-screen-settings__sync",
       "sb-screen-settings__privacy"
     ]);
     for (const element of cards) {
@@ -757,13 +839,30 @@ describe("Settings read-only cards (fresh store)", () => {
     expect(cardAction(privacy).getAttribute("action")).toBe(SETTINGS_ACTIONS.editRetention);
     expect(privacy.querySelector(".sb-screen-settings__delete-old")).toBeNull();
 
+    // 6. Sync card (issue 344): the entry into the Sync screen — the Sync screen's
+    //    own credential words behind the destination word, `Manage…` while a
+    //    key is saved, the action carrying the routed `openSync`.
+    const sync = card(screen, "sync");
+    expect(sync.hidden).toBe(false);
+    expect(text(sync, "sb-section-label")).toBe("Sync");
+    expect(text(sync, ".sb-settings-card__number")).toBe("Intervals.icu · •••• 7f2a");
+    expect(sync.querySelector(".sb-settings-card__value")?.getAttribute("data-credential-state")).toBe(
+      "saved"
+    );
+    expect(text(sync, ".sb-settings-card__caption")).toBe("nothing is uploaded until you connect");
+    expect(sync.hasAttribute("muted")).toBe(false);
+    expect(cardAction(sync).tagName.toLowerCase()).toBe("sb-button-secondary");
+    expect(cardAction(sync).getAttribute("label")).toBe("Manage…");
+    expect(cardAction(sync).getAttribute("action")).toBe(SETTINGS_ACTIONS.openSync);
+
     // No dialog is attached while nothing is open.
     expect(shells(screen)).toHaveLength(0);
 
     // No v0.4 settings row exists on the v0.2 route (Q28 = a). The Devices
-    // card landed with UI-35 (BLE plan order 13); signals, sync, backup,
-    // restore and permissions stay v0.4.
-    for (const word of ["signals", "sync", "backup", "restore", "permissions"]) {
+    // card landed with UI-35 (BLE plan order 13) and the Sync card is the
+    // entry into the Sync screen (issue 344); signals, backup, restore and
+    // permissions stay v0.4.
+    for (const word of ["signals", "backup", "restore", "permissions"]) {
       expect((screen.textContent ?? "").toLowerCase()).not.toContain(word);
     }
 
@@ -2627,17 +2726,6 @@ describe("UI-35 Devices card and Connection log export", () => {
     expect(screen.openDialog).toBe("connectionLog");
   };
 
-  const captureOwn = (mounted: Mounted): Array<Record<string, unknown>> => {
-    const own: Array<Record<string, unknown>> = [];
-    mounted.root.addEventListener("sb-action", (event) => {
-      const detail = (event as CustomEvent<Record<string, unknown>>).detail;
-      if (detail !== null && typeof detail === "object" && event.target === mounted.screen) {
-        own.push({ ...detail });
-      }
-    });
-    return own;
-  };
-
   const exportCalls = (mounted: Mounted): Call[] =>
     mounted.calls.filter(
       (call) =>
@@ -2708,6 +2796,8 @@ describe("UI-35 Devices card and Connection log export", () => {
     expect(SETTINGS_ACTIONS.connDone).toBe("connectionLogDone");
     expect(SETTINGS_ACTIONS.connRetry).toBe("connectionLogRetry");
     expect(SETTINGS_ACTIONS.connCancel).toBe("connectionLogCancel");
+    // issue 344: the Sync card's action name.
+    expect(SETTINGS_ACTIONS.openSync).toBe("openSync");
   });
 
   it("renders both cards from the reads in the one card template", async () => {
@@ -2864,6 +2954,11 @@ describe("UI-35 Devices card and Connection log export", () => {
     await flush();
     expect(screen.error).toBeNull();
     expect(screen.querySelector<HTMLElement>(".sb-screen-settings__body")?.hidden).toBe(false);
+    // issue 344: the retry re-reads `sync_status()` too — the Sync card shows its
+    // value again on the fresh answer.
+    expect(text(card(screen, "sync"), ".sb-settings-card__number")).toBe(
+      "Intervals.icu · •••• 7f2a"
+    );
     expect(text(card(screen, "devices"), ".sb-settings-card__number")).toBe(
       "3 paired · BLE available"
     );
@@ -3237,5 +3332,182 @@ describe("UI-35 Devices card and Connection log export", () => {
     expect(screen.openDialog).toBeNull();
     expect(screen.exportState).toBe("choice");
     expect(screen.exportResult).toBeNull();
+  });
+});
+
+// ---- issue 344: the Sync card — the entry into the Sync screen ---------------------
+
+describe("issue 344 Sync card: the entry into the Sync screen", () => {
+  const credentialStateOfValue = (element: SettingsCard): string | null =>
+    element.querySelector(".sb-settings-card__value")?.getAttribute("data-credential-state") ??
+    null;
+
+  it("formats the Sync card value, muted flag and action label from the status DTO", () => {
+    const saved = freshSyncStatus();
+    expect(syncCardValue(saved)).toBe("Intervals.icu · •••• 7f2a");
+    expect(syncCardMuted(saved)).toBe(false);
+    expect(syncCardActionLabel(saved)).toBe("Manage…");
+
+    const none = noKeySyncStatus();
+    expect(syncCardValue(none)).toBe("Intervals.icu · No key saved");
+    expect(syncCardMuted(none)).toBe(true);
+    expect(syncCardActionLabel(none)).toBe("Connect…");
+
+    const rejected = rejectedSyncStatus();
+    expect(syncCardValue(rejected)).toBe("Intervals.icu · HTTP 401 · Paused · •••• 7f2a");
+    expect(syncCardMuted(rejected)).toBe(false);
+    expect(syncCardActionLabel(rejected)).toBe("Manage…");
+
+    // Malformed DTOs fall back safely: a missing destination word prints the
+    // fixture destination, an unknown word prints as-is, a missing credential
+    // record reads as `none`.
+    expect(syncCardValue({ destination: "", credential: null } as unknown as SyncStatusDto)).toBe(
+      "Intervals.icu · No key saved"
+    );
+    expect(
+      syncCardValue({ destination: null, credential: undefined } as unknown as SyncStatusDto)
+    ).toBe("Intervals.icu · No key saved");
+    expect(
+      syncCardValue({ destination: "garmin", credential: null } as unknown as SyncStatusDto)
+    ).toBe("garmin · No key saved");
+    expect(syncCardMuted({ credential: undefined } as unknown as SyncStatusDto)).toBe(true);
+    expect(syncCardActionLabel({ credential: null } as unknown as SyncStatusDto)).toBe("Connect…");
+  });
+
+  it("renders the saved, the no-key and the rejected states with their action labels", async () => {
+    const saved = mountScreen();
+    await flush();
+    const savedCard = card(saved.screen, "sync");
+    expect(savedCard.hidden).toBe(false);
+    expect(text(savedCard, "sb-section-label")).toBe("Sync");
+    expect(text(savedCard, ".sb-settings-card__number")).toBe("Intervals.icu · •••• 7f2a");
+    expect(credentialStateOfValue(savedCard)).toBe("saved");
+    expect(text(savedCard, ".sb-settings-card__caption")).toBe(
+      "nothing is uploaded until you connect"
+    );
+    expect(savedCard.hasAttribute("muted")).toBe(false);
+    expect(cardAction(savedCard).getAttribute("label")).toBe("Manage…");
+    expect(cardAction(savedCard).getAttribute("action")).toBe(SETTINGS_ACTIONS.openSync);
+
+    const none = mountScreen({ syncStatus: noKeySyncStatus() });
+    await flush();
+    const noneCard = card(none.screen, "sync");
+    expect(noneCard.hidden).toBe(false);
+    expect(text(noneCard, ".sb-settings-card__number")).toBe("Intervals.icu · No key saved");
+    expect(credentialStateOfValue(noneCard)).toBe("none");
+    expect(noneCard.hasAttribute("muted")).toBe(true);
+    expect(cardAction(noneCard).getAttribute("label")).toBe("Connect…");
+    expect(cardAction(noneCard).getAttribute("action")).toBe(SETTINGS_ACTIONS.openSync);
+
+    const rejected = mountScreen({ syncStatus: rejectedSyncStatus() });
+    await flush();
+    const rejectedCard = card(rejected.screen, "sync");
+    expect(rejectedCard.hidden).toBe(false);
+    expect(text(rejectedCard, ".sb-settings-card__number")).toBe(
+      "Intervals.icu · HTTP 401 · Paused · •••• 7f2a"
+    );
+    expect(credentialStateOfValue(rejectedCard)).toBe("rejected");
+    expect(rejectedCard.hasAttribute("muted")).toBe(false);
+    expect(cardAction(rejectedCard).getAttribute("label")).toBe("Manage…");
+  });
+
+  it("the Sync card action emits openSync → sync in both widths", async () => {
+    const compact = mountScreen();
+    await flush();
+    const compactOwn = captureOwn(compact);
+    click(cardAction(card(compact.screen, "sync")));
+    await flush();
+    expect(compactOwn).toEqual([{ name: SETTINGS_ACTIONS.openSync, route: "sync" }]);
+
+    const wide = mountScreen({ wide: true });
+    await flush();
+    const wideOwn = captureOwn(wide);
+    expect(cardAction(card(wide.screen, "sync")).getAttribute("label")).toBe("Manage…");
+    click(cardAction(card(wide.screen, "sync")));
+    await flush();
+    expect(wideOwn).toEqual([{ name: SETTINGS_ACTIONS.openSync, route: "sync" }]);
+  });
+
+  it("a failed sync_status read is not the Settings error state: the card stands, the value hides, the action routes", async () => {
+    const mounted = mountScreen({ failSyncStatus: "sync store unavailable" });
+    await flush();
+    const screen = mounted.screen;
+    expect(screen.error).toBeNull();
+    expect(screen.syncReadFailed).toBe(true);
+    expect(screen.querySelector<HTMLElement>(".sb-screen-settings__body")?.hidden).toBe(false);
+
+    const sync = card(screen, "sync");
+    expect(sync.hidden).toBe(false);
+    expect(text(sync, "sb-section-label")).toBe("Sync");
+    expect(sync.querySelector<HTMLElement>(".sb-settings-card__value")?.hidden).toBe(true);
+    expect(credentialStateOfValue(sync)).toBeNull();
+    expect(sync.hasAttribute("muted")).toBe(false);
+    expect(text(sync, ".sb-settings-card__caption")).toBe("nothing is uploaded until you connect");
+    expect(cardAction(sync).getAttribute("label")).toBe("Manage…");
+
+    const own = captureOwn(mounted);
+    click(cardAction(sync));
+    await flush();
+    expect(own).toEqual([{ name: SETTINGS_ACTIONS.openSync, route: "sync" }]);
+
+    // The other cards still render from their reads.
+    expect(text(card(screen, "devices"), ".sb-settings-card__number")).toBe(
+      "3 paired · BLE available"
+    );
+  });
+
+  it("keeps the Sync card hidden while its read is pending, ignores the action and hides a cleared read", async () => {
+    const mounted = mountScreen({ pendingReads: true, pendingSync: true });
+    await flush();
+    const screen = mounted.screen;
+    expect(card(screen, "sync").hidden).toBe(true);
+
+    // With the Settings DTO delivered but sync_status still pending the card
+    // stays hidden and its action is ignored.
+    Settings.update(measuredDto());
+    await flush();
+    expect(card(screen, "sync").hidden).toBe(true);
+    const own = captureOwn(mounted);
+    emitAction(screen.querySelector(".sb-screen-settings__sections"), {
+      name: SETTINGS_ACTIONS.openSync
+    });
+    click(cardAction(card(screen, "sync")));
+    await flush();
+    expect(own).toEqual([]);
+
+    screen.syncStatus = freshSyncStatus();
+    await flush();
+    expect(card(screen, "sync").hidden).toBe(false);
+    click(cardAction(card(screen, "sync")));
+    await flush();
+    expect(own).toEqual([{ name: SETTINGS_ACTIONS.openSync, route: "sync" }]);
+
+    // A cleared read hides the card and disables the action again.
+    screen.syncStatus = null;
+    await flush();
+    expect(card(screen, "sync").hidden).toBe(true);
+    click(cardAction(card(screen, "sync")));
+    await flush();
+    expect(own).toHaveLength(1);
+  });
+
+  it("drops a late sync_status answer or failure after unmount", async () => {
+    const late = mountScreen({ deferSync: true });
+    await flush();
+    expect(late.pendingSync).toHaveLength(1);
+    Settings.unmount();
+    late.pendingSync[0]?.resolve(freshSyncStatus());
+    await flush();
+    expect(late.screen.syncStatus).toBeNull();
+    expect(late.screen.syncReadFailed).toBe(false);
+
+    const lateFail = mountScreen({ deferSync: true });
+    await flush();
+    expect(lateFail.pendingSync).toHaveLength(1);
+    Settings.unmount();
+    lateFail.pendingSync[0]?.reject({ message: "late failure", retryable: false });
+    await flush();
+    expect(lateFail.screen.syncStatus).toBeNull();
+    expect(lateFail.screen.syncReadFailed).toBe(false);
   });
 });

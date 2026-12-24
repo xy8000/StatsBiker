@@ -847,6 +847,49 @@ describe("wide shell composition (UI-18)", () => {
     );
   });
 
+  it("opens the sync surface wide from the Settings Sync card with the Settings rail item active (issue 344)", async () => {
+    setViewportWidth(1440);
+    const shell = createShell({ fixture: "default", route: "home" });
+    await flush();
+    await flush();
+    const rail = shell.querySelector("sb-laptop-shell sb-nav-rail");
+    expect(rail).not.toBeNull();
+
+    // Rail `settings` → wide L07 Settings; the Sync card is the entry.
+    click(rail?.querySelector(".sb-nav-rail__button[data-item='settings']") ?? null);
+    await flush();
+    await flush();
+    expect(shell.route).toBe("settings");
+    const cardAction = shell.querySelector(
+      "sb-laptop-shell sb-screen-settings .sb-screen-settings__sync sb-button-secondary"
+    );
+    expect(cardAction).not.toBeNull();
+    click(cardAction ?? null);
+    await flush();
+    await flush();
+
+    expect(shell.route).toBe("sync");
+    const laptop = shell.querySelector("sb-laptop-shell");
+    expect(laptop?.querySelector("sb-screen-sync")).not.toBeNull();
+    expect(laptop?.querySelector("sb-screen-header h1")?.textContent).toBe("Sync");
+    // The rail keeps the Settings item lit while the sync surface is open.
+    expect(
+      laptop?.querySelector(".sb-nav-rail__button[data-item='settings']")?.getAttribute("aria-current")
+    ).toBe("page");
+    // The wide header carries the back chevron; it returns to Settings.
+    const back = laptop?.querySelector<HTMLButtonElement>(".sb-screen-header__back");
+    expect(back?.hidden).toBe(false);
+    click(back ?? null);
+    await flush();
+    await flush();
+    expect(shell.route).toBe("settings");
+    expect(
+      shell
+        .querySelector("sb-laptop-shell sb-nav-rail .sb-nav-rail__button[data-item='settings']")
+        ?.getAttribute("aria-current")
+    ).toBe("page");
+  });
+
   it("renders the sync route wide inside the LaptopShell with Settings active and a back chevron (UI-36)", async () => {
     setViewportWidth(1440);
     const shell = createShell({ fixture: "default", route: "sync" });
