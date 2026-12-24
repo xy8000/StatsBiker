@@ -24,6 +24,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod backup;
 pub mod connection_log_export;
 pub mod detail;
 pub mod device_forgetting;
@@ -58,6 +59,10 @@ pub mod sync_settings;
 pub mod sync_status;
 pub mod sync_upload;
 
+pub use backup::{
+    BackupFacts, BackupWritten, backup_store, restore_into_fresh, restore_report_from,
+    restore_report_from_document, restore_target_rides, suggested_backup_file_name,
+};
 pub use connection_log_export::{
     ConnectionLogExportFormat, ConnectionLogPreview, StoredConnectionLog, connection_log_preview,
     connection_log_suggested_file_name, newest_logged_ride, no_connection_log_preview,

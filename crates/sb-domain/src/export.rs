@@ -122,18 +122,39 @@ pub struct ExportStamp {
     pub date: CalendarDate,
     pub hour: u8,
     pub minute: u8,
+    /// The wall-clock second (`0..=59`) for the file names that carry seconds
+    /// (the backup name, DATA-10, BE-73). The export names keep the minute
+    /// display (`YYYY-MM-DD_HHMM`); `new` sets this to `0`.
+    pub second: u8,
 }
 
 impl ExportStamp {
     /// Build a stamp from a local date and wall-clock time; an hour outside
     /// `0..=23` or a minute outside `0..=59` is refused.
     pub fn new(date: CalendarDate, hour: u8, minute: u8) -> Result<Self, DomainError> {
-        if hour > 23 || minute > 59 {
+        Self::with_second(date, hour, minute, 0)
+    }
+
+    /// Build a stamp with the wall-clock second (BE-73, DATA-10): an hour
+    /// outside `0..=23`, a minute outside `0..=59` or a second outside
+    /// `0..=59` is refused.
+    pub fn with_second(
+        date: CalendarDate,
+        hour: u8,
+        minute: u8,
+        second: u8,
+    ) -> Result<Self, DomainError> {
+        if hour > 23 || minute > 59 || second > 59 {
             return Err(DomainError::InvalidExportStamp(format!(
-                "{date} {hour:02}:{minute:02}"
+                "{date} {hour:02}:{minute:02}:{second:02}"
             )));
         }
-        Ok(Self { date, hour, minute })
+        Ok(Self {
+            date,
+            hour,
+            minute,
+            second,
+        })
     }
 }
 
@@ -1363,5 +1384,19 @@ mod tests {
         assert_eq!(stamp.to_string(), "2026-12-16_1805");
         assert!(ExportStamp::new(date, 24, 0).is_err());
         assert!(ExportStamp::new(date, 12, 60).is_err());
+    }
+
+    #[test]
+    fn a_backup_stamp_carries_the_wall_clock_second() {
+        let date = CalendarDate::new(2026, 12, 16).unwrap();
+        let stamp = ExportStamp::with_second(date, 18, 5, 12).unwrap();
+        assert_eq!(stamp.second, 12);
+        assert_eq!(stamp.to_string(), "2026-12-16_1805");
+        assert_eq!(ExportStamp::new(date, 18, 5).unwrap().second, 0);
+        assert!(ExportStamp::with_second(date, 18, 5, 60).is_err());
+        assert!(matches!(
+            ExportStamp::with_second(date, 24, 0, 0),
+            Err(DomainError::InvalidExportStamp(_))
+        ));
     }
 }

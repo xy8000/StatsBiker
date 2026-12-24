@@ -1643,3 +1643,45 @@ rideId: string,
  * The choice word: `keepLocal`, `keepRemoteMetadata` or `detach`.
  */
 choice: string, };
+
+export type BackupResultDto = { 
+/**
+ * The file's name — the last component of `place`.
+ */
+fileName: string, 
+/**
+ * The file's size in bytes.
+ */
+byteCount: number, 
+/**
+ * How many rides the written document lists.
+ */
+rideCount: number, 
+/**
+ * The full path actually written — the path the operator chose in the
+ * OS save dialog.
+ */
+place: string, };
+
+export type RestoreResultDto = { 
+/**
+ * The `format_version` the document itself carried (1 or 2).
+ */
+formatVersion: number, 
+/**
+ * How many rides were restored.
+ */
+rides: number, 
+/**
+ * How many template files were restored.
+ */
+templates: number, 
+/**
+ * Whether the store's settings row was restored.
+ */
+settings: boolean, 
+/**
+ * How many operational records the document carried that the restore
+ * skipped (the exclusion rule of the documented format).
+ */
+skippedOperational: number, };

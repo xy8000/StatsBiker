@@ -18,6 +18,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod backup_files;
 pub mod capabilities;
 pub mod clock;
 pub mod duplicates;
@@ -36,6 +37,7 @@ pub mod store_restore;
 pub mod sync;
 pub mod trainer;
 
+pub use backup_files::{BackupFilesPort, WrittenBackup};
 pub use capabilities::{HostCapabilities, HostCapabilitiesPort};
 pub use clock::ClockPort;
 pub use duplicates::{
