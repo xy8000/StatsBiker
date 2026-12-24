@@ -521,6 +521,7 @@ fn legacy_store_at_26(dir: &TempDir, starter_files: &[(&str, &str)]) {
     let raw =
         rusqlite::Connection::open(dir.dir().join(sb_adapter_store::DATABASE_FILE_NAME)).unwrap();
     raw.execute("DROP TABLE library_seed_starters", []).unwrap();
+    raw.execute("DROP TABLE schema_history", []).unwrap();
     raw.execute("INSERT OR IGNORE INTO library_seed (id) VALUES (1)", [])
         .unwrap();
     raw.pragma_update(None, "user_version", 26).unwrap();
