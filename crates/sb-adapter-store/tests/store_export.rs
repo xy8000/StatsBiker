@@ -16,17 +16,36 @@ use sb_adapter_store::{DATABASE_FILE_NAME, FullStoreExport, SqliteStore, Templat
 use sb_domain::{
     ConnectionLogEntry, ControlMode, DeviceId, DeviceRole, DeviceState, EndedBy, GapCause,
     GearLevel, GearWattModel, InterventionKind, Metric, Millis, RideDevice, RideGap, RideHeader,
-    RideId, RideIntervention, RidePlanSnapshot, Sample, SourceId, StartModeSource, Watt,
-    WorkoutTemplate, build_plan, starter_templates,
+    RideId, RideIntervention, RidePlanSnapshot, Sample, SourceId, StartModeSource,
+    SyncConflictField, SyncConflictReason, Watt, WorkoutTemplate, build_plan, starter_templates,
 };
 use sb_ports::{
     DeletionReason, DuplicatesPort, FULL_STORE_FORMAT_VERSION, PlannedEntry, PlannedEntryPort,
-    RememberedDevice, RememberedDevicesPort, RetentionPolicy, RetentionPort, RideLogPort,
-    SettingsPatch, SettingsPort, StoreExportPort, TrainerGearWattsPort,
+    RememberedDevice, RememberedDevicesPort, RetentionPolicy, RetentionPort, RideLogPort, Secret,
+    SecretPort, SettingsPatch, SettingsPort, StoreExportPort, SyncActor, SyncAuditEntry,
+    SyncCredentialsPort, SyncDestination, SyncQueuePort, SyncRemoteCheckPort, SyncSwitchKind,
+    SyncSwitchesPort, TrainerGearWattsPort,
 };
+use sb_testkit::InMemorySecrets;
 use serde_json::{Value, json};
 
 const DAY_MS: u64 = 86_400_000;
+const DESTINATION: SyncDestination = SyncDestination::Intervals;
+const CREDENTIAL_REFERENCE: &str = "statsbiker.sync.intervals";
+/// A dummy key: not a secret, stored only in `InMemorySecrets` and asserted
+/// absent from the dump.
+const DUMMY_KEY: &str = "test-key-not-real";
+/// The eight sync sections format 2 adds (BE-71, D-V4-13).
+const SYNC_SECTIONS: [&str; 8] = [
+    "sync_switches",
+    "sync_queue",
+    "ride_sync_state",
+    "ride_sync_conflicts",
+    "ride_sync_conflict_fields",
+    "sync_audit_log",
+    "sync_credentials",
+    "sync_remote_checks",
+];
 
 /// A valid user template that is not one of the starters.
 const OWN_TEMPLATE: &str = r#"{
@@ -236,9 +255,12 @@ fn seed_rich(
 /// A store in its data dir with every record kind seeded: settings with max HR
 /// and retention, source priority, a remembered device, a planned entry and
 /// last-ridden, a rich planned ride, a second ride merged into it, a third
-/// ride deleted through the confirmed path, and an own template file beside
-/// the five starters.
-fn seeded_fixture(tag: &str) -> (TempDir, SqliteStore, TemplateFolder) {
+/// ride deleted through the confirmed path, an own template file beside the
+/// five starters, and — format 2 — one row of every sync table: a switch, a
+/// queued ride with its state row, a conflict row with its field evidence, an
+/// audit row, a credential record whose key is held in `InMemorySecrets` and a
+/// remote-check stamp.
+fn seeded_fixture(tag: &str) -> (TempDir, SqliteStore, TemplateFolder, InMemorySecrets) {
     let dir = TempDir::new(tag);
     let mut store = SqliteStore::open_in_data_dir(dir.dir()).unwrap();
     let folder = TemplateFolder::open_in_data_dir(dir.dir(), &store).unwrap();
@@ -294,7 +316,7 @@ fn seeded_fixture(tag: &str) -> (TempDir, SqliteStore, TemplateFolder) {
 
     let now = 1_800_000_000_000u64;
     let templates = starter_templates();
-    seed_rich(
+    let rich_finalised = seed_rich(
         &mut store,
         "ride-rich",
         now - 2 * DAY_MS,
@@ -323,7 +345,57 @@ fn seeded_fixture(tag: &str) -> (TempDir, SqliteStore, TemplateFolder) {
         )
         .expect("confirmed delete");
 
-    (dir, store, folder)
+    // Format 2 (BE-71, D-V4-13): one row of every sync table.
+    let now_ms = i64::try_from(now).unwrap();
+    store
+        .set_sync_switch(DESTINATION, SyncSwitchKind::RideUpload, true)
+        .expect("flip the ride-upload switch");
+    store
+        .enqueue(
+            &ride_id("ride-rich"),
+            DESTINATION,
+            now_ms - 2 * DAY_MS as i64,
+            &rich_finalised.content_hash,
+        )
+        .expect("enqueue the rich ride");
+    store
+        .record_conflict(
+            &ride_id("ride-dup"),
+            DESTINATION,
+            SyncConflictReason::RemoteEdited,
+            &[SyncConflictField {
+                field: "name".to_string(),
+                local_value: "Sweet Spot 60".to_string(),
+                remote_value: "Sweet Spot".to_string(),
+            }],
+            now_ms - 5_000,
+        )
+        .expect("record a conflict on the duplicate");
+    store
+        .audit_append(&SyncAuditEntry {
+            ride_id: Some(ride_id("ride-rich")),
+            at_ms: now_ms - 4_000,
+            destination: DESTINATION,
+            category: "rideUpload".to_string(),
+            event: "upload".to_string(),
+            outcome: "uploaded".to_string(),
+            http_status: Some(200),
+            error_text: None,
+            actor: SyncActor::Automatic,
+        })
+        .expect("append an audit row");
+    let mut secrets = InMemorySecrets::new();
+    secrets
+        .store(CREDENTIAL_REFERENCE, &Secret::new(DUMMY_KEY))
+        .expect("hold the key in the test keystore");
+    store
+        .save_credential_record(DESTINATION, CREDENTIAL_REFERENCE, "real", now_ms - 3_000)
+        .expect("save the credential record");
+    store
+        .record_remote_check(DESTINATION, now_ms - 2_000)
+        .expect("stamp the remote check");
+
+    (dir, store, folder, secrets)
 }
 
 /// The schema's own table list, without SQLite's internal tables.
@@ -384,49 +456,52 @@ fn dumped_object<'a>(doc: &'a Value, table: &str) -> &'a Value {
         "ride_hr_zone_times" => &rich["hr_zone_times"][0],
         "ride_merges" => &doc["ride_merges"][0],
         "ride_deletions" => &doc["ride_deletions"][0],
+        "sync_switches" => &doc["sync_switches"][0],
+        "sync_queue" => &doc["sync_queue"][0],
+        "ride_sync_state" => &doc["ride_sync_state"][0],
+        "ride_sync_conflicts" => &doc["ride_sync_conflicts"][0],
+        "ride_sync_conflict_fields" => &doc["ride_sync_conflict_fields"][0],
+        "sync_audit_log" => &doc["sync_audit_log"][0],
+        "sync_credentials" => &doc["sync_credentials"][0],
+        "sync_remote_checks" => &doc["sync_remote_checks"][0],
         other => panic!("table {other} has no documented section"),
     }
 }
 
-/// BE-43, DATA-12: one record of every kind is seeded; the document contains
-/// every table and every column of the schema and of the format doc and parses
-/// back through a JSON parser.
+/// BE-43, DATA-12 (format 1) and BE-71, DATA-12/DATA-10 (format 2): one
+/// record of every kind is seeded; the document contains every table and
+/// every column of the schema and of the format doc, parses back through a
+/// JSON parser, carries format_version 2 with all eight sync sections, and
+/// carries no key material.
 #[test]
 fn the_dump_contains_every_table_and_every_column_and_parses_back() {
-    let (dir, store, folder) = seeded_fixture("every-table");
+    let (dir, store, folder, secrets) = seeded_fixture("every-table");
+    assert_eq!(
+        secrets
+            .read(CREDENTIAL_REFERENCE)
+            .unwrap()
+            .unwrap()
+            .expose(),
+        DUMMY_KEY,
+        "the key is held in the test keystore, not in the store"
+    );
     let dump = FullStoreExport::new(&store, &folder)
         .export_store()
         .expect("the dump succeeds");
 
-    // The document is valid JSON and carries the format version.
+    // The document is valid JSON and carries the format version 2.
     let doc: Value = serde_json::from_str(&dump).expect("the dump parses back as JSON");
     assert_eq!(doc["format_version"], json!(FULL_STORE_FORMAT_VERSION));
-    assert_eq!(doc["format_version"], json!(1));
+    assert_eq!(doc["format_version"], json!(2));
 
     // Every stored table of the schema appears in exactly one documented
     // section and every column of that table is a field of the dumped object.
-    // The sync tables are the exception until BE-71 raises the document to
-    // format_version 2 with the sync sections (D-V4-13): v1 covers migrations
-    // 1–19 and the v0.4 sync migrations (20: `sync_switches`, BE-53; 21:
-    // `sync_queue`, `ride_sync_state`, `sync_audit_log`, BE-58; 22:
-    // `sync_credentials`, BE-61; 23: `ride_sync_conflicts`,
-    // `ride_sync_conflict_fields`, BE-65; 25: `sync_remote_checks`, BE-65
-    // follow-up) are deliberately excluded until that bump.
+    // Format 2 (BE-71, D-V4-13) carries the sync tables (migrations 20–25)
+    // alongside the migrations 1–19 tables of format 1; only the operational
+    // rows named by the exclusion rule (§9.2 of the format doc) stay out.
     let tables: BTreeSet<String> = schema_tables(&db_path(&dir))
         .into_iter()
-        .filter(|table| {
-            !matches!(
-                table.as_str(),
-                "sync_switches"
-                    | "sync_queue"
-                    | "ride_sync_state"
-                    | "sync_audit_log"
-                    | "sync_credentials"
-                    | "ride_sync_conflicts"
-                    | "ride_sync_conflict_fields"
-                    | "sync_remote_checks"
-            )
-        })
+        .filter(|table| !matches!(table.as_str(), "schema_history"))
         .collect();
     let expected: BTreeSet<String> = [
         "settings",
@@ -450,13 +525,21 @@ fn the_dump_contains_every_table_and_every_column_and_parses_back() {
         "ride_hr_zone_times",
         "ride_merges",
         "ride_deletions",
+        "sync_switches",
+        "sync_queue",
+        "ride_sync_state",
+        "ride_sync_conflicts",
+        "ride_sync_conflict_fields",
+        "sync_audit_log",
+        "sync_credentials",
+        "sync_remote_checks",
     ]
     .into_iter()
     .map(String::from)
     .collect();
     assert_eq!(
         tables, expected,
-        "the fixture covers every table of the migration-18 schema"
+        "the fixture covers every table of the migration-27 schema"
     );
     let mut column_map: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for table in &tables {
@@ -629,6 +712,121 @@ fn the_dump_contains_every_table_and_every_column_and_parses_back() {
             .starts_with("fnv1a64:")
     );
 
+    // Format 2 (BE-71): the sync sections carry the seeded rows in their
+    // documented order and types, and no key material anywhere in the text.
+    assert_eq!(doc["sync_switches"].as_array().unwrap().len(), 1);
+    assert_eq!(doc["sync_switches"][0]["destination"], json!("intervals"));
+    assert_eq!(doc["sync_switches"][0]["metadata"], json!(false));
+    assert_eq!(doc["sync_switches"][0]["planned_workouts"], json!(false));
+    assert_eq!(doc["sync_switches"][0]["template_library"], json!(false));
+    assert_eq!(
+        doc["sync_switches"][0]["ride_upload"],
+        json!(true),
+        "the 0/1 flags are JSON booleans; ride_upload was switched on"
+    );
+
+    assert_eq!(doc["sync_queue"].as_array().unwrap().len(), 1);
+    assert_eq!(doc["sync_queue"][0]["ride_id"], json!("ride-rich"));
+    assert_eq!(doc["sync_queue"][0]["destination"], json!("intervals"));
+    assert_eq!(doc["sync_queue"][0]["state"], json!("queued"));
+    assert_eq!(doc["sync_queue"][0]["attempts"], json!(0));
+    assert_eq!(doc["sync_queue"][0]["next_attempt_at_ms"], json!(null));
+    assert_eq!(
+        doc["sync_queue"][0]["content_hash"], rich["finalisation"]["content_hash"],
+        "the queue row carries the content hash of the ride it queues"
+    );
+
+    let states = doc["ride_sync_state"].as_array().unwrap();
+    assert_eq!(states.len(), 2, "the queued ride and the conflicted one");
+    assert_eq!(states[0]["ride_id"], json!("ride-dup"));
+    assert_eq!(states[0]["state"], json!("conflict"));
+    assert_eq!(states[0]["remote_missing"], json!(false));
+    assert_eq!(states[0]["remote_id"], json!(null));
+    assert_eq!(states[0]["http_status"], json!(null));
+    assert_eq!(states[0]["error_text"], json!(null));
+    assert_eq!(states[1]["ride_id"], json!("ride-rich"));
+    assert_eq!(states[1]["state"], json!("queued"));
+
+    assert_eq!(doc["ride_sync_conflicts"].as_array().unwrap().len(), 1);
+    assert_eq!(doc["ride_sync_conflicts"][0]["ride_id"], json!("ride-dup"));
+    assert_eq!(
+        doc["ride_sync_conflicts"][0]["reason"],
+        json!("remoteEdited")
+    );
+    assert_eq!(doc["ride_sync_conflicts"][0]["resolved_at_ms"], json!(null));
+    assert_eq!(doc["ride_sync_conflicts"][0]["resolution"], json!(null));
+
+    assert_eq!(
+        doc["ride_sync_conflict_fields"].as_array().unwrap().len(),
+        1
+    );
+    assert_eq!(doc["ride_sync_conflict_fields"][0]["field"], json!("name"));
+    assert_eq!(
+        doc["ride_sync_conflict_fields"][0]["local_value"],
+        json!("Sweet Spot 60")
+    );
+    assert_eq!(
+        doc["ride_sync_conflict_fields"][0]["remote_value"],
+        json!("Sweet Spot")
+    );
+
+    assert_eq!(doc["sync_audit_log"].as_array().unwrap().len(), 1);
+    assert_eq!(doc["sync_audit_log"][0]["id"], json!(1));
+    assert_eq!(doc["sync_audit_log"][0]["ride_id"], json!("ride-rich"));
+    assert_eq!(doc["sync_audit_log"][0]["category"], json!("rideUpload"));
+    assert_eq!(doc["sync_audit_log"][0]["event"], json!("upload"));
+    assert_eq!(doc["sync_audit_log"][0]["outcome"], json!("uploaded"));
+    assert_eq!(doc["sync_audit_log"][0]["http_status"], json!(200));
+    assert_eq!(doc["sync_audit_log"][0]["error_text"], json!(null));
+    assert_eq!(doc["sync_audit_log"][0]["actor"], json!("automatic"));
+
+    assert_eq!(doc["sync_credentials"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        doc["sync_credentials"][0]["destination"],
+        json!("intervals")
+    );
+    assert_eq!(
+        doc["sync_credentials"][0]["secret_ref"],
+        json!(CREDENTIAL_REFERENCE)
+    );
+    assert_eq!(doc["sync_credentials"][0]["last_four"], json!("real"));
+    assert_eq!(doc["sync_credentials"][0]["state"], json!("saved"));
+
+    assert_eq!(doc["sync_remote_checks"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        doc["sync_remote_checks"][0]["destination"],
+        json!("intervals")
+    );
+    assert_eq!(
+        doc["sync_remote_checks"][0]["last_checked_at_ms"],
+        json!(1_800_000_000_000i64 - 2_000)
+    );
+
+    // No key material in the document: the key was saved into
+    // `InMemorySecrets` beside the credential record and never reaches the
+    // store or the dump.
+    assert!(
+        !dump.contains(DUMMY_KEY),
+        "the full-store document carries no key material"
+    );
+    assert!(
+        !doc["sync_credentials"].to_string().contains(DUMMY_KEY),
+        "the credential section names the reference and the last four only"
+    );
+    let credential_keys: BTreeSet<&str> = doc["sync_credentials"][0]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert!(credential_keys.contains("secret_ref"));
+    assert!(credential_keys.contains("last_four"));
+    assert_eq!(
+        credential_keys.len(),
+        5,
+        "only the record's own five columns: no key column exists to dump"
+    );
+
     // Templates: the six files (five starters + the own file), raw text,
     // sorted by file name.
     let templates = doc["templates"].as_array().unwrap();
@@ -661,7 +859,7 @@ fn the_dump_contains_every_table_and_every_column_and_parses_back() {
 /// Reading the dump changes nothing.
 #[test]
 fn the_dump_is_byte_identical_for_the_same_store() {
-    let (dir, store, folder) = seeded_fixture("deterministic");
+    let (dir, store, folder, _secrets) = seeded_fixture("deterministic");
     let first = {
         let export = FullStoreExport::new(&store, &folder);
         let first = export.export_store().unwrap();
@@ -720,8 +918,16 @@ fn an_empty_store_produces_a_valid_document() {
     assert_eq!(doc["remembered_devices"], json!([]));
     assert_eq!(doc["trainer_gear_watts"], json!([]));
     assert_eq!(doc["last_ridden"], json!(null));
+    assert_eq!(doc["format_version"], json!(2));
+    for section in SYNC_SECTIONS {
+        assert_eq!(
+            doc[section],
+            json!([]),
+            "a store with no sync row dumps {section} as an empty array"
+        );
+    }
 
-    // Strip the seeded library and the folder: the empty state of §9 of the
+    // Strip the seeded library and the folder: the empty state of §10 of the
     // format doc.
     std::fs::remove_dir_all(dir.dir().join("workouts")).unwrap();
     let raw = Connection::open(db_path(&dir)).unwrap();
@@ -734,7 +940,7 @@ fn an_empty_store_produces_a_valid_document() {
         .unwrap();
     let empty_doc: Value = serde_json::from_str(&empty).unwrap();
     let expected = json!({
-        "format_version": 1,
+        "format_version": 2,
         "last_ridden": null,
         "library_seed": null,
         "library_seed_starters": [],
@@ -742,6 +948,9 @@ fn an_empty_store_produces_a_valid_document() {
         "remembered_devices": [],
         "ride_deletions": [],
         "ride_merges": [],
+        "ride_sync_conflict_fields": [],
+        "ride_sync_conflicts": [],
+        "ride_sync_state": [],
         "rides": [],
         "settings": {
             "athlete_name": "",
@@ -758,11 +967,222 @@ fn an_empty_store_produces_a_valid_document() {
             "start_scale_n": 0
         },
         "source_priority": [],
-        "trainer_gear_watts": [],
-        "templates": []
+        "sync_audit_log": [],
+        "sync_credentials": [],
+        "sync_queue": [],
+        "sync_remote_checks": [],
+        "sync_switches": [],
+        "templates": [],
+        "trainer_gear_watts": []
     });
     assert_eq!(
         empty_doc, expected,
         "the empty store matches the doc example"
     );
+}
+
+// --- format 2: the sync sections and the format doc (BE-71) ---------------- #
+
+/// The format doc's text as committed beside the crate.
+fn format_doc() -> String {
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/architecture/full-store-export.md");
+    std::fs::read_to_string(&path)
+        .unwrap_or_else(|error| panic!("read the format doc {}: {error}", path.display()))
+}
+
+/// The markdown section that starts at the first heading line containing
+/// `heading`, up to the next heading of the same or a higher level.
+fn doc_section(doc: &str, heading: &str) -> String {
+    let lines: Vec<&str> = doc.lines().collect();
+    let start = lines
+        .iter()
+        .position(|line| line.starts_with('#') && line.contains(heading))
+        .unwrap_or_else(|| panic!("the format doc has a heading naming {heading}"));
+    let level = lines[start].chars().take_while(|ch| *ch == '#').count();
+    let end = lines
+        .iter()
+        .enumerate()
+        .skip(start + 1)
+        .find(|(_, line)| {
+            line.starts_with('#') && line.chars().take_while(|ch| *ch == '#').count() <= level
+        })
+        .map(|(index, _)| index)
+        .unwrap_or(lines.len());
+    lines[start..end].join("\n")
+}
+
+/// The first backticked name in the first cell of every row of the first
+/// markdown table of `section` — the documented field list.
+fn doc_table_fields(section: &str) -> BTreeSet<String> {
+    let mut fields = BTreeSet::new();
+    let mut in_table = false;
+    for line in section.lines() {
+        if !line.starts_with('|') {
+            if in_table {
+                break;
+            }
+            continue;
+        }
+        in_table = true;
+        let Some(cell) = line.split('|').nth(1) else {
+            continue;
+        };
+        let cell = cell.trim();
+        if let Some(rest) = cell.strip_prefix('`')
+            && let Some(name) = rest.split('`').next()
+        {
+            fields.insert(name.to_string());
+        }
+    }
+    fields
+}
+
+/// BE-71, DATA-12: the format doc's field list matches the document — the
+/// top-level table names exactly the document's keys, every sync section's
+/// table names exactly its fields, and the doc records v1, v2, the refusal
+/// rule, the exclusion rule and the restored-reference rule.
+#[test]
+fn the_format_doc_lists_every_section_and_field_of_the_document() {
+    let (_dir, store, folder, _secrets) = seeded_fixture("doc-match");
+    let dump = FullStoreExport::new(&store, &folder)
+        .export_store()
+        .expect("the dump succeeds");
+    let doc: Value = serde_json::from_str(&dump).unwrap();
+    let text = format_doc();
+
+    // §3's top-level table names exactly the keys the document carries.
+    let document_keys: BTreeSet<String> = doc
+        .as_object()
+        .expect("the document is an object")
+        .keys()
+        .cloned()
+        .collect();
+    let documented_keys = doc_table_fields(&doc_section(&text, "## 3."));
+    assert_eq!(
+        documented_keys, document_keys,
+        "the doc's top-level table matches the document's keys"
+    );
+    for section in SYNC_SECTIONS {
+        assert!(
+            document_keys.contains(section),
+            "the document carries the {section} section"
+        );
+    }
+
+    // Every sync section's field table names exactly the fields the document
+    // emits for that section.
+    for section in SYNC_SECTIONS {
+        let block = doc_section(&text, &format!("`{section}`"));
+        let documented = doc_table_fields(&block);
+        let dumped: BTreeSet<String> = doc[section][0]
+            .as_object()
+            .unwrap_or_else(|| panic!("{section}: the dumped row is an object"))
+            .keys()
+            .cloned()
+            .collect();
+        assert_eq!(
+            documented, dumped,
+            "{section}: the doc's field table matches the dumped fields"
+        );
+    }
+
+    // The version table records v1 and v2, the refusal rule names a newer
+    // version, the exclusion rule names the operational rows and the OS
+    // keystore, and the restored-reference rule is stated.
+    let versioning = doc_section(&text, "## 9.");
+    assert!(versioning.contains("| `1` |"), "{versioning}");
+    assert!(versioning.contains("| `2` |"), "{versioning}");
+    assert!(
+        versioning.contains("refuses a version it does not know"),
+        "the refusal rule is written"
+    );
+    assert!(
+        versioning.contains("newer than the reader's own"),
+        "the refusal rule names a newer version"
+    );
+    assert!(
+        versioning.contains("schema_history"),
+        "the exclusion rule names the operational rows"
+    );
+    assert!(
+        versioning.contains("keystore"),
+        "the exclusion rule names the OS keystore"
+    );
+    assert!(
+        versioning.contains("restored credential reference without its key"),
+        "the rule for a restored credential reference without its key is stated"
+    );
+    assert!(
+        versioning.contains("missing key"),
+        "the restored reference reads as a missing key"
+    );
+}
+
+/// BE-71, DATA-12/DATA-10: format_version is 2, and a v1 document is not
+/// silently relabelled — the number on a document is its identity; the writer
+/// emits 2 and a v1 document stays 1 (its shape has no sync section).
+#[test]
+fn format_version_is_two_and_a_v1_document_is_not_relabelled() {
+    assert_eq!(FULL_STORE_FORMAT_VERSION, 2);
+
+    let (_dir, store, folder, _secrets) = seeded_fixture("version");
+    let dump = FullStoreExport::new(&store, &folder)
+        .export_store()
+        .expect("the dump succeeds");
+    let doc: Value = serde_json::from_str(&dump).unwrap();
+    assert_eq!(doc["format_version"], json!(2));
+
+    // A v1 document is v1's shape: format_version 1 and no sync section. It
+    // parses back under its own number, which is not the writer's 2 — nothing
+    // reads it as 2 or relabels it.
+    let mut v1 = doc.clone();
+    let object = v1.as_object_mut().unwrap();
+    for section in SYNC_SECTIONS {
+        object.remove(section).expect("the v2 section is removed");
+    }
+    object.insert("format_version".to_string(), json!(1));
+    let parsed: Value = serde_json::from_str(&serde_json::to_string(&v1).unwrap()).unwrap();
+    assert_eq!(parsed["format_version"], json!(1));
+    assert_ne!(parsed["format_version"], json!(FULL_STORE_FORMAT_VERSION));
+    for section in SYNC_SECTIONS {
+        assert!(
+            parsed.get(section).is_none(),
+            "a v1 document has no {section} section"
+        );
+    }
+
+    // The writer's own document still carries 2 and every sync section: the
+    // version number and the shape travel together.
+    assert_eq!(doc["format_version"], json!(2));
+    for section in SYNC_SECTIONS {
+        assert!(doc.get(section).is_some());
+    }
+}
+
+/// BE-71, DATA-12: a store at v1's shape — v1 records only, no sync row —
+/// dumps as valid format 2 with all eight sync sections empty.
+#[test]
+fn a_store_at_v1_shape_dumps_valid_v2_with_empty_sync_sections() {
+    let dir = TempDir::new("v1-shape");
+    let mut store = SqliteStore::open_in_data_dir(dir.dir()).unwrap();
+    let folder = TemplateFolder::open_in_data_dir(dir.dir(), &store).unwrap();
+    seed_free(
+        &mut store,
+        &header("ride-only", 1_800_000_000_000u64, &["kickr"]),
+        60_000,
+    );
+    let dump = FullStoreExport::new(&store, &folder)
+        .export_store()
+        .expect("the dump succeeds");
+    let doc: Value = serde_json::from_str(&dump).expect("valid JSON");
+    assert_eq!(doc["format_version"], json!(2));
+    assert_eq!(doc["rides"].as_array().unwrap().len(), 1);
+    for section in SYNC_SECTIONS {
+        assert_eq!(
+            doc[section],
+            json!([]),
+            "the v1-shape store has no {section} row"
+        );
+    }
 }

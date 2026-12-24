@@ -24,7 +24,14 @@ use crate::error::PortError;
 /// later build writes under a new shape carries a new number; a reader never
 /// guesses at a version it does not know (the WKT-02 rule, applied to the
 /// store dump).
-pub const FULL_STORE_FORMAT_VERSION: u32 = 1;
+///
+/// Format 1 (BE-43, v0.2) covered migrations 1–19. Format 2 (BE-71, D-V4-13,
+/// DATA-12/DATA-10) keeps every v1 section and adds the sync tables
+/// (`sync_switches`, `sync_queue`, `ride_sync_state`, `ride_sync_conflicts`,
+/// `ride_sync_conflict_fields`, `sync_audit_log`, `sync_credentials`,
+/// `sync_remote_checks`). A reader refuses a newer version and accepts 1 and 2;
+/// a format-1 document is never silently relabelled as 2.
+pub const FULL_STORE_FORMAT_VERSION: u32 = 2;
 
 /// The read-only full-store dump port (BE-43, DATA-12, Q34 = a).
 ///

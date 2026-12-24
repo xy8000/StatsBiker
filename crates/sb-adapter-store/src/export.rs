@@ -5,7 +5,13 @@
 //! template folder `<data-dir>/workouts/` ([`TemplateFolder`]). One
 //! `export_store` call renders the documented full-store JSON document
 //! (`docs/architecture/full-store-export.md`): a `format_version` and a
-//! section for every stored table plus the raw template files.
+//! section for every stored table plus the raw template files. Format 2
+//! (BE-71, D-V4-13) keeps every format-1 section and adds the sync sections
+//! (`sync_switches`, `sync_queue`, `ride_sync_state`, `ride_sync_conflicts`,
+//! `ride_sync_conflict_fields`, `sync_audit_log`, `sync_credentials`,
+//! `sync_remote_checks`). The credential section carries the keystore
+//! reference and the last four characters only; no column of the store can
+//! hold a key, and the dump never reads the OS keystore.
 //!
 //! **Read-only.** The dump runs inside one deferred read transaction (a
 //! consistent snapshot of the database), executes `SELECT`s only, and never
@@ -81,6 +87,30 @@ impl StoreExportPort for FullStoreExport<'_> {
         doc.insert("rides".to_string(), export_rides(&tx)?);
         doc.insert("ride_merges".to_string(), export_ride_merges(&tx)?);
         doc.insert("ride_deletions".to_string(), export_ride_deletions(&tx)?);
+        // Format 2 (BE-71, D-V4-13): the sync tables. Every column is
+        // emitted; no column of the store can hold a credential key — the
+        // credential section carries the keystore reference, the last four
+        // and the record's own fields only.
+        doc.insert("sync_switches".to_string(), export_sync_switches(&tx)?);
+        doc.insert("sync_queue".to_string(), export_sync_queue(&tx)?);
+        doc.insert("ride_sync_state".to_string(), export_ride_sync_state(&tx)?);
+        doc.insert(
+            "ride_sync_conflicts".to_string(),
+            export_ride_sync_conflicts(&tx)?,
+        );
+        doc.insert(
+            "ride_sync_conflict_fields".to_string(),
+            export_ride_sync_conflict_fields(&tx)?,
+        );
+        doc.insert("sync_audit_log".to_string(), export_sync_audit_log(&tx)?);
+        doc.insert(
+            "sync_credentials".to_string(),
+            export_sync_credentials(&tx)?,
+        );
+        doc.insert(
+            "sync_remote_checks".to_string(),
+            export_sync_remote_checks(&tx)?,
+        );
         doc.insert("templates".to_string(), export_templates(self.templates)?);
         drop(tx);
 
@@ -538,6 +568,171 @@ fn export_ride_deletions(conn: &Connection) -> Result<Value, PortError> {
             col("deleted_at_ms", Kind::Int),
             col("reason", Kind::Text),
             col("content_hash", Kind::Text),
+        ],
+    )?))
+}
+
+// --- the sync sections (format 2, BE-71, D-V4-13) -------------------------- #
+
+/// The four sync switches per destination (`sync_switches`, migration 20,
+/// BE-53): 0/1 flags read as JSON booleans like every other flag of the
+/// format; ordered `destination ASC`.
+fn export_sync_switches(conn: &Connection) -> Result<Value, PortError> {
+    Ok(Value::Array(rows(
+        conn,
+        "SELECT destination, metadata, planned_workouts, template_library, ride_upload \
+         FROM sync_switches ORDER BY destination ASC",
+        &[],
+        &[
+            col("destination", Kind::Text),
+            col("metadata", Kind::Bool),
+            col("planned_workouts", Kind::Bool),
+            col("template_library", Kind::Bool),
+            col("ride_upload", Kind::Bool),
+        ],
+    )?))
+}
+
+/// The sync queue (`sync_queue`, migration 21, BE-58): the work waiting for
+/// one ride at one destination; ordered `destination ASC, queued_at_ms ASC,
+/// ride_id ASC`.
+fn export_sync_queue(conn: &Connection) -> Result<Value, PortError> {
+    Ok(Value::Array(rows(
+        conn,
+        "SELECT ride_id, destination, queued_at_ms, attempts, next_attempt_at_ms, \
+                state, content_hash FROM sync_queue \
+         ORDER BY destination ASC, queued_at_ms ASC, ride_id ASC",
+        &[],
+        &[
+            col("ride_id", Kind::Text),
+            col("destination", Kind::Text),
+            col("queued_at_ms", Kind::Int),
+            col("attempts", Kind::Int),
+            col("next_attempt_at_ms", Kind::OptInt),
+            col("state", Kind::Text),
+            col("content_hash", Kind::Text),
+        ],
+    )?))
+}
+
+/// The per-ride, per-destination sync state (`ride_sync_state`, migration 21,
+/// BE-58); ordered `destination ASC, ride_id ASC`.
+fn export_ride_sync_state(conn: &Connection) -> Result<Value, PortError> {
+    Ok(Value::Array(rows(
+        conn,
+        "SELECT ride_id, destination, state, remote_id, uploaded_at_epoch_ms, \
+                content_hash, http_status, error_text, remote_missing, updated_at_ms \
+         FROM ride_sync_state ORDER BY destination ASC, ride_id ASC",
+        &[],
+        &[
+            col("ride_id", Kind::Text),
+            col("destination", Kind::Text),
+            col("state", Kind::Text),
+            col("remote_id", Kind::OptText),
+            col("uploaded_at_epoch_ms", Kind::OptInt),
+            col("content_hash", Kind::OptText),
+            col("http_status", Kind::OptInt),
+            col("error_text", Kind::OptText),
+            col("remote_missing", Kind::Bool),
+            col("updated_at_ms", Kind::Int),
+        ],
+    )?))
+}
+
+/// The conflict rows (`ride_sync_conflicts`, migration 23, BE-65); ordered
+/// `destination ASC, ride_id ASC`.
+fn export_ride_sync_conflicts(conn: &Connection) -> Result<Value, PortError> {
+    Ok(Value::Array(rows(
+        conn,
+        "SELECT ride_id, destination, reason, detected_at_ms, resolved_at_ms, resolution \
+         FROM ride_sync_conflicts ORDER BY destination ASC, ride_id ASC",
+        &[],
+        &[
+            col("ride_id", Kind::Text),
+            col("destination", Kind::Text),
+            col("reason", Kind::Text),
+            col("detected_at_ms", Kind::Int),
+            col("resolved_at_ms", Kind::OptInt),
+            col("resolution", Kind::OptText),
+        ],
+    )?))
+}
+
+/// The insert-only conflict-field evidence (`ride_sync_conflict_fields`,
+/// migration 23, BE-65); ordered `destination ASC, ride_id ASC, field ASC`.
+fn export_ride_sync_conflict_fields(conn: &Connection) -> Result<Value, PortError> {
+    Ok(Value::Array(rows(
+        conn,
+        "SELECT ride_id, destination, field, local_value, remote_value \
+         FROM ride_sync_conflict_fields \
+         ORDER BY destination ASC, ride_id ASC, field ASC",
+        &[],
+        &[
+            col("ride_id", Kind::Text),
+            col("destination", Kind::Text),
+            col("field", Kind::Text),
+            col("local_value", Kind::Text),
+            col("remote_value", Kind::Text),
+        ],
+    )?))
+}
+
+/// The append-only sync audit log (`sync_audit_log`, migration 21, BE-58), in
+/// append order (`id ASC`).
+fn export_sync_audit_log(conn: &Connection) -> Result<Value, PortError> {
+    Ok(Value::Array(rows(
+        conn,
+        "SELECT id, ride_id, at_ms, destination, category, event, outcome, \
+                http_status, error_text, actor \
+         FROM sync_audit_log ORDER BY id ASC",
+        &[],
+        &[
+            col("id", Kind::Int),
+            col("ride_id", Kind::OptText),
+            col("at_ms", Kind::Int),
+            col("destination", Kind::Text),
+            col("category", Kind::Text),
+            col("event", Kind::Text),
+            col("outcome", Kind::Text),
+            col("http_status", Kind::OptInt),
+            col("error_text", Kind::OptText),
+            col("actor", Kind::Text),
+        ],
+    )?))
+}
+
+/// The credential records (`sync_credentials`, migration 22, BE-61): the
+/// keystore reference (`secret_ref`), the key's last four characters
+/// (`last_four`), the saved instant and the state word. **No column can hold
+/// the key** — the key lives only in the OS keystore, which the dump never
+/// reads, so the document carries no key material. Ordered `destination ASC`.
+fn export_sync_credentials(conn: &Connection) -> Result<Value, PortError> {
+    Ok(Value::Array(rows(
+        conn,
+        "SELECT destination, secret_ref, last_four, saved_at_ms, state \
+         FROM sync_credentials ORDER BY destination ASC",
+        &[],
+        &[
+            col("destination", Kind::Text),
+            col("secret_ref", Kind::Text),
+            col("last_four", Kind::Text),
+            col("saved_at_ms", Kind::Int),
+            col("state", Kind::Text),
+        ],
+    )?))
+}
+
+/// The remote-check cadence stamps (`sync_remote_checks`, migration 25,
+/// BE-65 follow-up); ordered `destination ASC`.
+fn export_sync_remote_checks(conn: &Connection) -> Result<Value, PortError> {
+    Ok(Value::Array(rows(
+        conn,
+        "SELECT destination, last_checked_at_ms FROM sync_remote_checks \
+         ORDER BY destination ASC",
+        &[],
+        &[
+            col("destination", Kind::Text),
+            col("last_checked_at_ms", Kind::Int),
         ],
     )?))
 }
