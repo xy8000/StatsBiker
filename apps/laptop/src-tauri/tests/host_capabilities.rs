@@ -1,9 +1,10 @@
 //! BE-47 — the host capability probe at the shell boundary (PLT-12, PLT-18).
 //!
-//! A fresh `sim` shell wires `SimProbe` and answers `ble: true, ant: false`;
-//! a shell over a probe double answers the double's current answer on every
-//! call, so flipping the answer flips the next read without rebuilding the
-//! shell — the probe is never cached at boot.
+//! A fresh `sim` shell wires `SimProbe` and answers `ble: true, ant: false,
+//! background_recording: false, notifications: true` (BE-78); a shell over a
+//! probe double answers the double's current answer on every call, so flipping
+//! the answer flips the next read without rebuilding the shell — the probe is
+//! never cached at boot.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -29,6 +30,8 @@ fn a_probe_double_whose_answer_flips_is_answered_flipped_without_rebuilding_the_
     let probe = FakeProbe::new(HostCapabilities {
         ble: false,
         ant: false,
+        background_recording: false,
+        notifications: false,
     });
     let runtime = Runtime {
         clock: Arc::new(ManualClock::new(1_700_000_000_000)) as Arc<dyn ClockPort + Send + Sync>,
@@ -46,28 +49,38 @@ fn a_probe_double_whose_answer_flips_is_answered_flipped_without_rebuilding_the_
         HostCapabilities {
             ble: false,
             ant: false,
+            background_recording: false,
+            notifications: false,
         }
     );
     probe.set_answer(HostCapabilities {
         ble: true,
         ant: false,
+        background_recording: false,
+        notifications: true,
     });
     assert_eq!(
         shell.host_capabilities(),
         HostCapabilities {
             ble: true,
             ant: false,
+            background_recording: false,
+            notifications: true,
         }
     );
     probe.set_answer(HostCapabilities {
         ble: false,
         ant: false,
+        background_recording: false,
+        notifications: false,
     });
     assert_eq!(
         shell.host_capabilities(),
         HostCapabilities {
             ble: false,
             ant: false,
+            background_recording: false,
+            notifications: false,
         }
     );
 
@@ -75,8 +88,8 @@ fn a_probe_double_whose_answer_flips_is_answered_flipped_without_rebuilding_the_
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A fresh `sim` shell answers `ble: true, ant: false` from its wired probe
-/// (A-BLE-2, BE-47).
+/// A fresh `sim` shell answers `ble: true, ant: false, notifications: true`
+/// and no background recording from its wired probe (A-BLE-2, BE-47, BE-78).
 #[cfg(all(feature = "sim", not(feature = "ble")))]
 #[test]
 fn a_fresh_sim_shell_answers_ble_and_no_ant() {
@@ -87,6 +100,8 @@ fn a_fresh_sim_shell_answers_ble_and_no_ant() {
         HostCapabilities {
             ble: true,
             ant: false,
+            background_recording: false,
+            notifications: true,
         }
     );
     shell.shutdown();

@@ -3939,3 +3939,28 @@ pub fn diagnostics_report_dto(
         place: place.to_owned(),
     }
 }
+
+/// Map the diagnostics view onto the RC-12 `DiagnosticsDto` answer (BE-78,
+/// PLT-10, PLT-12, DSN-09): build version, schema version, storage facts, the
+/// four-capability matrix, the BE-51 connection-log preview and the RC-11
+/// sync summary while a destination is configured (`null` otherwise). The
+/// credential record is `saved`/`lastFour`/`state` only — never a key.
+pub fn diagnostics_dto(view: &sb_app::DiagnosticsView) -> DiagnosticsDto {
+    DiagnosticsDto {
+        version: view.version.clone(),
+        schema_version: view.schema_version,
+        storage: storage_dto(
+            view.storage.database_bytes,
+            view.storage.free_bytes,
+            view.storage.ride_count,
+            view.storage.template_count,
+        ),
+        capabilities: view
+            .capabilities
+            .iter()
+            .map(|row| capability_row_dto(row.row, row.state))
+            .collect(),
+        connection_log: connection_log_preview_dto(&view.connection_log),
+        sync_summary: view.sync_summary.as_ref().map(sync_status_dto),
+    }
+}

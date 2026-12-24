@@ -31,6 +31,7 @@ pub mod device_forgetting;
 pub mod device_pairing;
 pub mod devices;
 pub mod devices_state;
+pub mod diagnostics;
 pub mod duplicates;
 pub mod error;
 pub mod export;
@@ -75,6 +76,11 @@ pub use devices::{
     BleContention, DeviceEntry, DeviceRegistry, DeviceTransition, NO_DEVICE_REASON, ResolvedSources,
 };
 pub use devices_state::{DevicesState, MetricPriorityRow, ResolvedSourceRow};
+pub use diagnostics::{
+    CAPABILITY_ROW_ANT, CAPABILITY_ROW_BACKGROUND_RECORDING, CAPABILITY_ROW_BLE,
+    CAPABILITY_ROW_NOTIFICATIONS, CapabilityRow, DiagnosticsSyncPorts, DiagnosticsView,
+    NOT_CONFIGURED_STATE, StorageHealth, capability_rows, diagnostics, report_entries,
+};
 pub use duplicates::{duplicate_candidates, merge_rides};
 pub use error::AppError;
 pub use export::{

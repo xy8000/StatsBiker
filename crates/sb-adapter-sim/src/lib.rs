@@ -32,9 +32,11 @@ pub use sim::{
 
 use sb_ports::{HostCapabilities, HostCapabilitiesPort};
 
-/// The simulator's host capability probe (BE-47, A-BLE-2): the simulator
-/// stands in for a radio-equipped client, so the pair and devices flows are
-/// exercisable over `sim` — BLE is available, ANT+ is not.
+/// The simulator's host capability probe (BE-47, BE-78, A-BLE-2): the
+/// simulator stands in for a laptop client with a radio, so the pair, devices
+/// and diagnostics flows are exercisable over `sim` — BLE is available, ANT+
+/// is not, background recording is not (PLT-22 is out of v0.4) and
+/// notifications are allowed (BE-78).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct SimProbe;
 
@@ -49,6 +51,8 @@ impl HostCapabilitiesPort for SimProbe {
         HostCapabilities {
             ble: true,
             ant: false,
+            background_recording: false,
+            notifications: true,
         }
     }
 }
@@ -64,6 +68,8 @@ mod tests {
             HostCapabilities {
                 ble: true,
                 ant: false,
+                background_recording: false,
+                notifications: true,
             }
         );
     }

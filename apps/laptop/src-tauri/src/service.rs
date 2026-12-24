@@ -51,21 +51,22 @@ use sb_domain::{
 use sb_ipc::{
     AthleteSettingsDto, BackupPreviewDto, BackupResultDto, ConnectionLogExportDto,
     ConnectionLogPreviewDto, DeleteRideResultDto, DeviceLineDto, DeviceReadingsDto, DevicesDto,
-    DuplicateCandidateDto, ErrorDto, EstimateMaxHrDto, ExportFormatDto, ExportPreviewDto,
-    ExportResultDto, HistoryDto, HistoryQueryDto, HomeDto, MergeResultDto, MergeRidesDto,
-    PairedDto, PreRideContext, PreRideDto, RestorePreviewDto, RestoreResultDto, RetentionPolicyDto,
-    RetentionPreviewDto, RetentionStateDto, RideSyncFacts, SaveAthleteNameDto, SaveMaxHrDto,
-    SaveSettingsDto, ScanResultDto, SchemaRollbackDto, SchemaStatusDto, SessionStateDto,
-    StarterRestoreDto, SummaryDto, SyncAuditDto, SyncAuditExportDto, SyncAuditPreviewDto,
-    SyncConflictDto, SyncStatusDto, SyncSwitchesDto, WorkoutLibraryDto, apply_ride_sync,
-    athlete_settings_dto, backup_preview_dto, backup_result_dto, connection_log_export_dto,
-    connection_log_preview_dto, delete_ride_result_dto, device_entry_line, device_readings_dto,
-    devices_dto, duplicate_candidates_dto, export_preview_dto, export_result_dto, history_dto,
-    library_dto, merge_result_dto, planned_entry_dto, pre_ride_dto, restore_preview_dto,
-    restore_result_dto, retention_preview_dto, retention_state_dto, ride_detail_dto,
-    scan_result_dto, schema_rollback_dto, schema_status_dto, session_state, starter_restore_dto,
-    summary_dto, sync_audit_dto, sync_audit_export_dto, sync_audit_preview_dto, sync_conflict_dto,
-    sync_status_dto, sync_switches_from,
+    DiagnosticsDto, DiagnosticsReportDto, DuplicateCandidateDto, ErrorDto, EstimateMaxHrDto,
+    ExportFormatDto, ExportPreviewDto, ExportResultDto, HistoryDto, HistoryQueryDto, HomeDto,
+    MergeResultDto, MergeRidesDto, PairedDto, PreRideContext, PreRideDto, RestorePreviewDto,
+    RestoreResultDto, RetentionPolicyDto, RetentionPreviewDto, RetentionStateDto, RideSyncFacts,
+    SaveAthleteNameDto, SaveMaxHrDto, SaveSettingsDto, ScanResultDto, SchemaRollbackDto,
+    SchemaStatusDto, SessionStateDto, StarterRestoreDto, SummaryDto, SyncAuditDto,
+    SyncAuditExportDto, SyncAuditPreviewDto, SyncConflictDto, SyncStatusDto, SyncSwitchesDto,
+    WorkoutLibraryDto, apply_ride_sync, athlete_settings_dto, backup_preview_dto,
+    backup_result_dto, connection_log_export_dto, connection_log_preview_dto,
+    delete_ride_result_dto, device_entry_line, device_readings_dto, devices_dto, diagnostics_dto,
+    diagnostics_report_dto, duplicate_candidates_dto, export_preview_dto, export_result_dto,
+    history_dto, library_dto, merge_result_dto, planned_entry_dto, pre_ride_dto,
+    restore_preview_dto, restore_result_dto, retention_preview_dto, retention_state_dto,
+    ride_detail_dto, scan_result_dto, schema_rollback_dto, schema_status_dto, session_state,
+    starter_restore_dto, summary_dto, sync_audit_dto, sync_audit_export_dto,
+    sync_audit_preview_dto, sync_conflict_dto, sync_status_dto, sync_switches_from,
 };
 use sb_ports::{
     AthleteSettings, HistoryRange, HistorySort, HostCapabilities, PortError, RememberedDevice,
@@ -620,6 +621,145 @@ impl ShellInner {
             written.byte_count,
             entry_count,
             &written.place,
+        ))
+    }
+
+    /// `diagnostics {}` (BE-78, PLT-10, PLT-12, DSN-09): the local diagnostics
+    /// answer — the build version (`env!("CARGO_PKG_VERSION")` at this edge),
+    /// the schema version, the edge-read storage facts, the capability matrix
+    /// read from the probe per call, the BE-51 connection-log preview and the
+    /// RC-11 sync summary while a destination is configured — mapped onto the
+    /// RC-12 `DiagnosticsDto`. Read-only: nothing is written and nothing is
+    /// uploaded.
+    pub(crate) fn diagnostics(&mut self) -> Result<DiagnosticsDto, ErrorDto> {
+        Ok(diagnostics_dto(&self.diagnostics_view()?))
+    }
+
+    /// `export_diagnostics { format, destinationPath }` (BE-78, PLT-10,
+    /// DEV-10): render the one fact list of the diagnostics read as JSON or
+    /// plain text and write it synchronously and atomically to exactly
+    /// `destination_path` — the path the operator chose in the OS save dialog.
+    /// Both formats carry the same entries (DEV-10's parity rule, by
+    /// construction). An unknown format word, an empty path and an unwritable
+    /// directory are non-retryable refusals that leave no temp or partial
+    /// file. Nothing is uploaded (DSN-09 decision 8).
+    pub(crate) fn export_diagnostics_to(
+        &mut self,
+        format: &str,
+        destination_path: &str,
+    ) -> Result<DiagnosticsReportDto, ErrorDto> {
+        let format = sb_adapter_export::diagnostics::DiagnosticsExportFormat::parse(format)
+            .ok_or_else(|| {
+                message_error(format!(
+                    "diagnostics report format must be \"json\" or \"text\", got \"{format}\""
+                ))
+            })?;
+        if destination_path.trim().is_empty() {
+            return Err(message_error("the export destination path is empty"));
+        }
+        let view = self.diagnostics_view()?;
+        let entries = sb_app::report_entries(&view);
+        let rendered = sb_adapter_export::diagnostics::export_diagnostics_report(&entries, format);
+        let written =
+            sb_adapter_export::write_export_file(Path::new(destination_path), rendered.as_bytes())
+                .map_err(|error| to_error(&AppError::Port(error)))?;
+        Ok(diagnostics_report_dto(
+            format.word(),
+            &written.file_name,
+            written.byte_count,
+            &written.place,
+        ))
+    }
+
+    /// The diagnostics view both commands are built from (BE-78): the edge
+    /// reads the storage facts and the connection-log preview, the core fills
+    /// the capability matrix (probe read per call), the schema version and
+    /// the sync summary.
+    fn diagnostics_view(&mut self) -> Result<sb_app::DiagnosticsView, ErrorDto> {
+        let data_dir = self.store_data_dir()?;
+        let storage = self.storage_health(&data_dir)?;
+        let preview = self.diagnostics_connection_log_preview()?;
+        let ShellInner {
+            runtime,
+            sync_store,
+            ..
+        } = self;
+        sb_app::diagnostics(
+            runtime.probe.as_ref(),
+            env!("CARGO_PKG_VERSION"),
+            &storage,
+            &runtime.log,
+            &preview,
+            sb_app::DiagnosticsSyncPorts {
+                switches: &*sync_store,
+                queue: &*sync_store,
+                records: &*sync_store,
+                secrets: runtime.secrets.as_ref(),
+                log: &runtime.log,
+            },
+        )
+        .map_err(|error| to_error(&error))
+    }
+
+    /// The storage facts of the diagnostics read (BE-78, PLT-10): the shell
+    /// edge reads the filesystem and the store — the database file's size in
+    /// bytes, the free space on its volume in bytes (`rustix::fs::statvfs`,
+    /// a safe wrapper), the finalised ride count and the template count. A
+    /// missing database file or an unreadable volume is a loud non-retryable
+    /// store error, never a silent zero.
+    fn storage_health(&self, data_dir: &Path) -> Result<sb_app::StorageHealth, ErrorDto> {
+        let database_path = data_dir.join(DATABASE_FILE_NAME);
+        let database_bytes = std::fs::metadata(&database_path)
+            .map_err(|error| {
+                to_error(&AppError::Port(PortError::Store(format!(
+                    "could not read the size of {}: {error}",
+                    database_path.display()
+                ))))
+            })?
+            .len();
+        let stat = rustix::fs::statvfs(data_dir).map_err(|error| {
+            to_error(&AppError::Port(PortError::Store(format!(
+                "could not read the free space of {}: {error}",
+                data_dir.display()
+            ))))
+        })?;
+        let free_bytes = stat.f_bavail.saturating_mul(stat.f_frsize);
+        let listing = sb_app::ride_history(
+            &self.runtime.log,
+            self.runtime.clock.as_ref(),
+            &sb_app::HistoryQuery {
+                range: HistoryRange::All,
+                workout_id: None,
+                sort: HistorySort::Newest,
+            },
+        )
+        .map_err(|error| to_error(&error))?;
+        let ride_count = u32::try_from(listing.matched_count()).unwrap_or(u32::MAX);
+        Ok(sb_app::StorageHealth {
+            database_bytes,
+            free_bytes,
+            ride_count,
+            template_count: self.runtime.library.loaded_count(),
+        })
+    }
+
+    /// The BE-51 connection-log preview the diagnostics read carries (BE-78):
+    /// the newest finalised ride with a connection log in the default `json`
+    /// format — the shell edge supplies the ride's local start stamp — or the
+    /// frozen no-ride shape.
+    fn diagnostics_connection_log_preview(&self) -> Result<sb_app::ConnectionLogPreview, ErrorDto> {
+        let format = ConnectionLogExportFormat::Json;
+        let Some(stored) = sb_app::newest_logged_ride(&self.runtime.log, &self.runtime.log)
+            .map_err(|error| to_error(&error))?
+        else {
+            return Ok(sb_app::no_connection_log_preview(format));
+        };
+        let started_local = local_stamp(stored.started_at_epoch_ms)
+            .ok_or_else(|| message_error("the ride's start time is outside the calendar range"))?;
+        Ok(sb_app::connection_log_preview(
+            &stored,
+            format,
+            started_local,
         ))
     }
 
@@ -3116,6 +3256,29 @@ impl Shell {
         let destination_path = destination_path.to_owned();
         self.lane
             .call(move |inner| inner.export_connection_log_to(&ride_id, &format, &destination_path))
+    }
+
+    /// `diagnostics {}` (BE-78, PLT-10, PLT-12, DSN-09): the local diagnostics
+    /// read — build version, schema version, storage facts, the capability
+    /// matrix, the connection-log entry and the sync summary while a
+    /// destination is configured (`DiagnosticsDto`, RC-12).
+    pub fn diagnostics(&self) -> Result<DiagnosticsDto, ErrorDto> {
+        self.lane.call(|inner| inner.diagnostics())
+    }
+
+    /// `export_diagnostics { format, destinationPath }` (BE-78, PLT-10,
+    /// DEV-10): write the diagnostics report as JSON or plain text to
+    /// `destination_path` and answer the written state (`DiagnosticsReportDto`,
+    /// RC-12). Nothing is uploaded.
+    pub fn export_diagnostics(
+        &self,
+        format: &str,
+        destination_path: &str,
+    ) -> Result<DiagnosticsReportDto, ErrorDto> {
+        let format = format.to_owned();
+        let destination_path = destination_path.to_owned();
+        self.lane
+            .call(move |inner| inner.export_diagnostics_to(&format, &destination_path))
     }
 
     pub fn note_os_suspended(&self) {

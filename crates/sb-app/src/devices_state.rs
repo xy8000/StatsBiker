@@ -128,7 +128,12 @@ mod tests {
     }
 
     fn probe(ble: bool) -> FakeProbe {
-        FakeProbe::new(HostCapabilities { ble, ant: false })
+        FakeProbe::new(HostCapabilities {
+            ble,
+            ant: false,
+            background_recording: false,
+            notifications: false,
+        })
     }
 
     /// A registry with a ready control trainer and a ready power meter.
@@ -175,7 +180,9 @@ mod tests {
             state.capabilities,
             HostCapabilities {
                 ble: true,
-                ant: false
+                ant: false,
+                background_recording: false,
+                notifications: false,
             }
         );
         assert!(state.devices.is_empty());
@@ -218,6 +225,8 @@ mod tests {
         probe.set_answer(HostCapabilities {
             ble: true,
             ant: false,
+            background_recording: false,
+            notifications: false,
         });
         let second = DevicesState::read(&probe, &registry, &priority);
         assert!(second.capabilities.ble);

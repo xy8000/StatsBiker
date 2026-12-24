@@ -100,6 +100,8 @@ fn devices_state_answers_the_probe_per_call_and_the_fresh_rows() {
     let probe = FakeProbe::new(HostCapabilities {
         ble: false,
         ant: false,
+        background_recording: false,
+        notifications: false,
     });
     let (_dir, shell) = world(
         "probe",
@@ -139,6 +141,8 @@ fn devices_state_answers_the_probe_per_call_and_the_fresh_rows() {
     probe.set_answer(HostCapabilities {
         ble: true,
         ant: false,
+        background_recording: false,
+        notifications: true,
     });
     let second = shell.devices_state();
     assert!(
@@ -153,6 +157,8 @@ fn devices_state_answers_the_probe_per_call_and_the_fresh_rows() {
     probe.set_answer(HostCapabilities {
         ble: false,
         ant: true,
+        background_recording: false,
+        notifications: true,
     });
     let third = shell.devices_state();
     assert!(!third.capabilities.ble);
@@ -173,6 +179,8 @@ fn a_capability_lacking_device_never_resolves_and_an_absent_id_falls_through() {
     let probe = FakeProbe::new(HostCapabilities {
         ble: true,
         ant: false,
+        background_recording: false,
+        notifications: true,
     });
     let (_dir, shell) = world("capability", trainer, probe);
 

@@ -17,14 +17,14 @@
 
 use sb_ipc::{
     AthleteSettingsDto, BackupPreviewDto, BackupResultDto, CapabilitiesDto, ConnectionLogExportDto,
-    ConnectionLogPreviewDto, DeleteRideResultDto, DeviceReadingsDto, DevicesDto,
-    DuplicateCandidateDto, ErrorDto, EstimateMaxHrDto, ExportFormatDto, ExportPreviewDto,
-    ExportResultDto, HistoryDto, HistoryQueryDto, HomeDto, MergeResultDto, MergeRidesDto,
-    PreRideDto, RestorePreviewDto, RestoreResultDto, RetentionPolicyDto, RetentionPreviewDto,
-    RetentionStateDto, SaveAthleteNameDto, SaveMaxHrDto, SaveSettingsDto, ScanResultDto,
-    SchemaRollbackDto, SchemaStatusDto, SessionStateDto, StarterRestoreDto, SummaryDto,
-    SyncAuditDto, SyncAuditExportDto, SyncAuditPreviewDto, SyncConflictDto, SyncStatusDto,
-    SyncSwitchesDto, WorkoutLibraryDto,
+    ConnectionLogPreviewDto, DeleteRideResultDto, DeviceReadingsDto, DevicesDto, DiagnosticsDto,
+    DiagnosticsReportDto, DuplicateCandidateDto, ErrorDto, EstimateMaxHrDto, ExportFormatDto,
+    ExportPreviewDto, ExportResultDto, HistoryDto, HistoryQueryDto, HomeDto, MergeResultDto,
+    MergeRidesDto, PreRideDto, RestorePreviewDto, RestoreResultDto, RetentionPolicyDto,
+    RetentionPreviewDto, RetentionStateDto, SaveAthleteNameDto, SaveMaxHrDto, SaveSettingsDto,
+    ScanResultDto, SchemaRollbackDto, SchemaStatusDto, SessionStateDto, StarterRestoreDto,
+    SummaryDto, SyncAuditDto, SyncAuditExportDto, SyncAuditPreviewDto, SyncConflictDto,
+    SyncStatusDto, SyncSwitchesDto, WorkoutLibraryDto,
 };
 use tauri::State;
 
@@ -1182,6 +1182,42 @@ pub async fn enqueue_earlier_rides(
     run_blocking(move || {
         let shell = startup.shell(STARTUP_WAIT)?;
         shell.enqueue_earlier_rides(&answer)
+    })
+    .await
+}
+
+/// The local diagnostics read (BE-78, PLT-10, PLT-12, DSN-09): build version,
+/// schema version, storage health, the four-row capability matrix, the
+/// connection-log entry and the sync summary while a destination is
+/// configured. Takes no arguments (`diagnostics {}`); read-only, and nothing
+/// is uploaded.
+#[tauri::command]
+pub async fn diagnostics(state: State<'_, AppState>) -> Result<DiagnosticsDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.diagnostics()
+    })
+    .await
+}
+
+/// Write the diagnostics report as JSON or plain text to the path the
+/// operator chose in the save dialog (BE-78, PLT-10, DEV-10). The JS payload
+/// is `{ format, destinationPath }` (Tauri maps them to the snake-case
+/// parameters); the dialog is the existing `pick_export_destination`. Both
+/// formats carry the same entries; the write is atomic; an unknown format,
+/// an empty path and an unwritable directory are non-retryable `ErrorDto`s
+/// that leave no temp or partial file. Nothing is uploaded.
+#[tauri::command]
+pub async fn export_diagnostics(
+    state: State<'_, AppState>,
+    format: String,
+    destination_path: String,
+) -> Result<DiagnosticsReportDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.export_diagnostics(&format, &destination_path)
     })
     .await
 }

@@ -115,6 +115,8 @@ fn world(tag: &str, trainer: Arc<Mutex<FakeTrainer>>) -> (DataDir, Shell, Arc<Ma
         probe: Box::new(FakeProbe::new(HostCapabilities {
             ble: true,
             ant: false,
+            background_recording: false,
+            notifications: true,
         })),
         library: WorkoutLibrary::starter(),
         upload_base_url: sb_shell_laptop::DEFAULT_UPLOAD_BASE_URL.to_owned(),

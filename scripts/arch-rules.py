@@ -131,9 +131,9 @@ TABLE: dict[str, dict] = {
             "sb-adapter-store", "sb-adapter-export", "sb-adapter-sync", "sb-adapter-secret",
             "sb-adapter-ble", "sb-adapter-sim",
         },
-        "external": {"tauri", "tauri-build", "chrono", "tauri-plugin-dialog"},
+        "external": {"tauri", "tauri-build", "chrono", "tauri-plugin-dialog", "rustix"},
         "banned": ["btleplug", "std::net", "TcpStream", "ureq", "keyring"],
-        "why": "the laptop composition root: the one place allowed to name tauri, the one place allowed to read the local calendar date (chrono) and to pick an adapter (ADR-0001); `ble` selects sb-adapter-ble, `sim` selects sb-adapter-sim; `tauri-plugin-dialog` (shell feature) is the native OS save dialog of the export flow (Q32 = c); the upload seam (BE-57) wires sb-adapter-sync's IntervalsUpload over the Runtime's upload_base_url (default https://intervals.icu, tests the loopback fake server) — ureq and std::net stay banned here (R5, D-V4-15: sb-adapter-sync is the only crate that may open a socket)",
+        "why": "the laptop composition root: the one place allowed to name tauri, the one place allowed to read the local calendar date (chrono) and to pick an adapter (ADR-0001); `ble` selects sb-adapter-ble, `sim` selects sb-adapter-sim; `tauri-plugin-dialog` (shell feature) is the native OS save dialog of the export flow (Q32 = c); `rustix` (BE-78, PLT-10) is the safe statvfs read of the diagnostics storage facts — the shell edge reads the volume's free bytes (no unsafe in this crate, no new lockfile package); the upload seam (BE-57) wires sb-adapter-sync's IntervalsUpload over the Runtime's upload_base_url (default https://intervals.icu, tests the loopback fake server) — ureq and std::net stay banned here (R5, D-V4-15: sb-adapter-sync is the only crate that may open a socket)",
     },
 }
 

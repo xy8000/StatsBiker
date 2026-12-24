@@ -55,6 +55,11 @@ tauri-plugin-dialog = { workspace = true, optional = true }
 # edge that may read the wall clock and the machine's timezone; the domain and
 # the use cases receive the date they compare against.
 chrono = { workspace = true }
+# The free-space read of the diagnostics storage facts (BE-78, PLT-10): the
+# shell edge reads the volume's free bytes through `rustix::fs::statvfs`, a
+# safe wrapper (no `unsafe` in this crate). Only the shell names it
+# (`scripts/arch-rules.py` R5).
+rustix = { workspace = true }
 
 [dev-dependencies]
 # The shell's own flow tests use ManualClock (and the port doubles) so ride

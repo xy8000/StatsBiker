@@ -230,6 +230,8 @@ impl HostCapabilitiesPort for NoProbe {
         sb_ports::HostCapabilities {
             ble: false,
             ant: false,
+            background_recording: false,
+            notifications: false,
         }
     }
 }
@@ -285,13 +287,16 @@ mod tests {
             HostCapabilities {
                 ble: false,
                 ant: false,
+                background_recording: false,
+                notifications: false,
             }
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// The `sim` build wires the simulator's probe: BLE available, ANT+ not
-    /// (BE-47, A-BLE-2).
+    /// The `sim` build wires the simulator's probe: BLE available, ANT+ not,
+    /// background recording not (PLT-22 out of v0.4), notifications allowed
+    /// (BE-47, BE-78, A-BLE-2).
     #[cfg(all(feature = "sim", not(feature = "ble")))]
     #[test]
     fn the_sim_build_reports_ble_and_no_ant() {
@@ -302,6 +307,8 @@ mod tests {
             HostCapabilities {
                 ble: true,
                 ant: false,
+                background_recording: false,
+                notifications: true,
             }
         );
         let _ = std::fs::remove_dir_all(&dir);
