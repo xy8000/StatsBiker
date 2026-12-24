@@ -28,6 +28,16 @@ use sb_testkit::{FakeProbe, FakeTrainer, ManualClock};
 const EPOCH_MS: u64 = 1_797_444_000_000;
 const SLOW_TICK: Duration = Duration::from_secs(600);
 
+/// How long a ride command may take while a setpoint write is blocked in the
+/// device lane. It is NOT a latency budget: the write stays withheld until
+/// the test calls `release_setpoint_writes`, so a command that waited for the
+/// ack would stall for the whole blocked I/O lane (the old 30 s command
+/// timeout), while the bound is generous enough to absorb the instrumented
+/// coverage runner's scheduling and commit stalls — `pause` measured 218 ms
+/// on the CI runner against a 100 ms wall-clock budget, which was a red main
+/// run with no code defect behind it.
+const BLOCKED_WRITE_ANSWER_LIMIT: Duration = Duration::from_secs(2);
+
 struct DataDir(PathBuf);
 
 impl DataDir {
@@ -320,14 +330,15 @@ fn join_within<T: Send + 'static>(
     handle.join().expect("the command thread finishes")
 }
 
-/// Assert one command call answers within 100 ms.
+/// Assert one command call answers while the device lane is blocked on the
+/// withheld setpoint ack (see [`BLOCKED_WRITE_ANSWER_LIMIT`]).
 fn timed<T>(what: &str, call: impl FnOnce() -> T) -> (T, Duration) {
     let asked = Instant::now();
     let result = call();
     let elapsed = asked.elapsed();
     assert!(
-        elapsed < Duration::from_millis(100),
-        "{what} took {elapsed:?}, more than 100 ms"
+        elapsed < BLOCKED_WRITE_ANSWER_LIMIT,
+        "{what} took {elapsed:?} while the setpoint ack was withheld (limit {BLOCKED_WRITE_ANSWER_LIMIT:?})"
     );
     (result, elapsed)
 }
@@ -346,7 +357,7 @@ fn a_ride_command_answers_before_the_setpoint_ack() {
         std::thread::spawn(move || shell.step_scale(-1))
     };
     trainer.wait_setpoint_entered();
-    let scaled = join_within(scaling, Duration::from_millis(100), "step_scale")
+    let scaled = join_within(scaling, BLOCKED_WRITE_ANSWER_LIMIT, "step_scale")
         .expect("the scale step is accepted");
     assert_eq!(scaled.scale_percent, 99);
     assert_eq!(
