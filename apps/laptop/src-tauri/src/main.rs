@@ -59,6 +59,7 @@ fn main() {
             sb_shell_laptop::commands::device_readings,
             sb_shell_laptop::commands::home_state,
             sb_shell_laptop::commands::workout_library,
+            sb_shell_laptop::commands::restore_starter_workouts,
             sb_shell_laptop::commands::choose_workout,
             sb_shell_laptop::commands::set_repeats,
             sb_shell_laptop::commands::pre_ride_check,

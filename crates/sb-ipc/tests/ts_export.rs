@@ -35,6 +35,7 @@ fn every_dto_is_present() {
         "WorkoutSummaryDto",
         "LibrarySlotDto",
         "WorkoutLibraryDto",
+        "StarterRestoreDto",
         "PlannedEntryDto",
         "DeviceLineDto",
         "HomeDto",

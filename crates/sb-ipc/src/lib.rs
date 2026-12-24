@@ -19,7 +19,8 @@ use sb_app::{
     ConnectionLogPreview, DuplicateCandidate, ExportPreview, HistoryListing, HistoryRide,
     HistoryWorkout, LibraryListing, LiveReadout, PlannedRow, PreRideView, READ_ONLY_TRAINER_REASON,
     RepeatControl, RetentionPolicy, RetentionPreview, RideDeletion, RideDetail, RideMerge,
-    RideSignal, SchemaStatusView, SessionSnapshot, WorkoutLibrary, WorkoutRow,
+    RideSignal, SchemaStatusView, SessionSnapshot, StarterRestoreDto as AppStarterRestore,
+    WorkoutLibrary, WorkoutRow,
 };
 use sb_domain::{
     Block, DeviceRole, ExportFormat, FREE_TARGET_MAX_W, FREE_TARGET_MIN_W, FREE_TARGET_STEP_W,
@@ -283,6 +284,20 @@ pub struct WorkoutLibraryDto {
     /// `loadedCount + failedCount` is the number of template files the
     /// library attempted to read.
     pub failed_count: u32,
+}
+
+/// The answer of `restore_starter_workouts {}` (WKT-25, BE-74, D-V4-14): the
+/// starter template ids that were missing and re-added from the shipped
+/// seeds, and those already present and left untouched (an edited copy
+/// included). The screen shows the lengths as the `added` / `kept` counts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct StarterRestoreDto {
+    /// The starter template ids re-added from the shipped seeds.
+    pub added: Vec<String>,
+    /// The starter template ids already present and left untouched.
+    pub kept: Vec<String>,
 }
 
 // --- Home: planned entries and remembered device lines (RC-01) -------------
@@ -2283,6 +2298,15 @@ pub fn library_dto(
         preselected_id: preselected.map(|id| id.as_str().to_owned()),
         loaded_count: library.loaded_count(),
         failed_count: library.failed_count(),
+    }
+}
+
+/// The [`StarterRestoreDto`] of one starter restore (WKT-25, BE-74): the
+/// re-added and kept starter template ids, unchanged from the use case's answer.
+pub fn starter_restore_dto(restore: &AppStarterRestore) -> StarterRestoreDto {
+    StarterRestoreDto {
+        added: restore.added.clone(),
+        kept: restore.kept.clone(),
     }
 }
 

@@ -113,6 +113,7 @@ import {
   estimateMaxHr,
   exportConnectionLog,
   pickExportDestination,
+  restoreStarterWorkouts,
   retentionPreview,
   retentionState,
   saveAthleteName,
@@ -133,6 +134,7 @@ import {
   type RetentionPolicyDto,
   type RetentionPreviewDto,
   type RetentionStateDto,
+  type StarterRestoreDto,
   type SyncStatusDto
 } from "../ipc";
 import { SbElement } from "../lib/element";
@@ -179,8 +181,24 @@ export const SETTINGS_ACTIONS = {
   connRetry: "connectionLogRetry",
   connCancel: "connectionLogCancel",
   // issue 344: the Sync card — the one entry into the Sync screen (`sync` route).
-  openSync: "openSync"
+  openSync: "openSync",
+  // UI-42 (DSN-08, DATA-10, WKT-25): the `Backup & restore` card — the two
+  // flow entries (UI-44) and the `Restore starter workouts` action (BE-74).
+  backupNow: "backupNow",
+  restoreBackup: "restoreBackup",
+  restoreStarters: "restoreStarters"
 } as const;
+
+/**
+ * The backup/restore flow element (UI-44, the export flow's pattern): the
+ * Settings screen appends `<sb-backup-flow mode="backup|restore">` when
+ * `Back up now` / `Restore…` is pressed and drops it when the flow emits
+ * `sb-action { name: "backupFlowClose" }` (the flow may also remove itself).
+ * UI-44 defines the element; this screen supplies only the mode and the slot.
+ */
+export const BACKUP_FLOW_TAG = "sb-backup-flow";
+export const BACKUP_FLOW_CLOSE_ACTION = "backupFlowClose";
+export type BackupFlowMode = "backup" | "restore";
 
 /** The five dialogs the Settings screen can open. */
 export type SettingsDialog = "athleteName" | "ftp" | "maxHr" | "retention" | "connectionLog";
@@ -346,6 +364,19 @@ export function syncCardActionLabel(dto: SyncStatusDto): string {
     : t("screens.settings.cards.sync.manage");
 }
 
+// ---- UI-42: the Backup & restore card (DATA-10, WKT-25) -------------------
+
+/**
+ * The counts line after `Restore starter workouts` (WKT-25, BE-74):
+ * `2 added · 3 kept`. The DTO's `added` / `kept` are the starter template
+ * ids; the card shows their lengths.
+ */
+export function starterRestoreText(answer: Pick<StarterRestoreDto, "added" | "kept">): string {
+  const added = Array.isArray(answer.added) ? answer.added.length : 0;
+  const kept = Array.isArray(answer.kept) ? answer.kept.length : 0;
+  return `${added} ${t("screens.settings.cards.backup.added")}${t("screens.settings.cards.backup.join")}${kept} ${t("screens.settings.cards.backup.kept")}`;
+}
+
 /**
  * True when the preview carries the ride id and the core's suggested file
  * name the export needs: `pick_export_destination(suggestedFileName)` comes
@@ -508,6 +539,12 @@ interface SettingsParts {
   devicesCard: SettingsCard;
   connectionLogCard: SettingsCard;
   syncCard: SettingsCard;
+  backupCard: SettingsCard;
+  backupNowButton: ButtonSecondary;
+  restoreBackupButton: ButtonSecondary;
+  restoreStartersButton: ButtonSecondary;
+  starterStatus: HTMLParagraphElement;
+  starterError: HTMLParagraphElement;
   zonesHost: HTMLDivElement;
   zonesEmpty: HTMLParagraphElement;
   errorView: EmptyState;
@@ -633,6 +670,15 @@ export class ScreenSettings extends SbElement {
   #syncStatus: SyncStatusDto | null = null;
   #syncReadFailed = false;
 
+  // UI-42: the `Restore starter workouts` answer / error (WKT-25) and the
+  // mounted backup/restore flow element (UI-44).
+  #starterRestore: StarterRestoreDto | null = null;
+  #starterError: string | null = null;
+  #starterBusy = false;
+  #starterToken = 0;
+  #backupFlow: HTMLElement | null = null;
+  #backupFlowMode: BackupFlowMode | null = null;
+
   /** Called when the error state's Retry action is pressed (set by mount). */
   retry: (() => void) | null = null;
 
@@ -672,6 +718,10 @@ export class ScreenSettings extends SbElement {
     this.#exportError = "";
     this.#exportResult = EMPTY_EXPORT_RESULT;
     this.#exportState = "choice";
+    // UI-42: a fresh read supersedes an in-flight starter restore too; the
+    // counts of the last answer stay visible.
+    this.#starterToken += 1;
+    this.#starterBusy = false;
     this.requestRender();
   }
 
@@ -715,6 +765,21 @@ export class ScreenSettings extends SbElement {
     this.#syncReadFailed = value;
     if (value) this.#syncStatus = null;
     this.requestRender();
+  }
+
+  /** The last `Restore starter workouts` answer (WKT-25), or null. */
+  get starterRestore(): StarterRestoreDto | null {
+    return this.#starterRestore;
+  }
+
+  /** The inline error of the last `Restore starter workouts` call, or null. */
+  get starterError(): string | null {
+    return this.#starterError;
+  }
+
+  /** The mode of the mounted backup/restore flow element (UI-44), or null. */
+  get backupFlowMode(): BackupFlowMode | null {
+    return this.#backupFlowMode;
   }
 
   /** The state of the Connection log export dialog. */
@@ -904,7 +969,59 @@ export class ScreenSettings extends SbElement {
     this.renderConnectionLogCard(parts);
     this.renderSyncCard(parts);
     this.renderRetentionCard(parts);
+    this.renderBackupCard(parts);
     this.renderDialogs(parts);
+  }
+
+  /**
+   * The Backup & restore card (UI-42, DATA-10, WKT-25 — the operator's
+   * Feature-Creep decision of 2026-12-24): `Back up now` and `Restore…` mount
+   * the backup / restore flow (`<sb-backup-flow mode="backup|restore">`,
+   * UI-44) and `Restore starter workouts` calls `restore_starter_workouts`
+   * (BE-74), showing the `added` / `kept` counts. No OUTBOUND switch row, no
+   * second Sync entry, no storage facts and no schema/version row exist on
+   * this screen: the one `Ride upload` switch lives on the Sync screen and the
+   * Sync card above is the only Sync entry.
+   */
+  private renderBackupCard(parts: SettingsParts): void {
+    parts.backupCard.applyProps({
+      label: t("screens.settings.cards.backup.label"),
+      value: "",
+      unit: "",
+      caption: t("screens.settings.cards.backup.caption"),
+      muted: false,
+      actionLabel: "",
+      actionName: ""
+    });
+    parts.backupNowButton.applyProps({
+      label: t("screens.settings.cards.backup.backupNow"),
+      action: SETTINGS_ACTIONS.backupNow,
+      disabled: false
+    });
+    parts.restoreBackupButton.applyProps({
+      label: t("screens.settings.cards.backup.restore"),
+      action: SETTINGS_ACTIONS.restoreBackup,
+      disabled: false
+    });
+    parts.restoreStartersButton.applyProps({
+      label: t("screens.settings.cards.backup.restoreStarters"),
+      action: SETTINGS_ACTIONS.restoreStarters,
+      disabled: this.#starterBusy
+    });
+    const answer = this.#starterRestore;
+    const status = answer === null ? "" : starterRestoreText(answer);
+    parts.starterStatus.textContent = status;
+    parts.starterStatus.hidden = status === "";
+    parts.starterStatus.setAttribute(
+      "data-added",
+      String(answer !== null && Array.isArray(answer.added) ? answer.added.length : 0)
+    );
+    parts.starterStatus.setAttribute(
+      "data-kept",
+      String(answer !== null && Array.isArray(answer.kept) ? answer.kept.length : 0)
+    );
+    parts.starterError.textContent = this.#starterError ?? "";
+    parts.starterError.hidden = this.#starterError === null;
   }
 
   /**
@@ -1334,6 +1451,9 @@ export class ScreenSettings extends SbElement {
     if (this.#appliedWide === wide) return;
     if (wide) this.replaceChildren(parts.body, parts.errorView);
     else this.replaceChildren(parts.header, parts.body, parts.errorView);
+    // UI-42: the mounted backup/restore flow lives on the host beside the
+    // layout children; a wide <-> compact switch must not drop it.
+    if (this.#backupFlow !== null) this.append(this.#backupFlow);
     this.#appliedWide = wide;
   }
 
@@ -1419,6 +1539,72 @@ export class ScreenSettings extends SbElement {
     if (this.#dto === null) return;
     if (this.#syncStatus === null && !this.#syncReadFailed) return;
     this.emit("sb-action", { name: SETTINGS_ACTIONS.openSync, route: "sync" });
+  }
+
+  /**
+   * `Back up now` / `Restore…` (UI-42 -> UI-44): mount one
+   * `<sb-backup-flow mode="backup|restore">` element on the screen host. The
+   * flow owns its dialog / sheet, its reads (`backup_store`,
+   * `restore_backup`, the OS dialogs — all through `ipc.ts`) and its close:
+   * it emits `sb-action { name: "backupFlowClose" }` (and may remove itself).
+   * A second press replaces the mounted flow.
+   */
+  private openBackupFlow(mode: BackupFlowMode): void {
+    if (this.#dto === null) return;
+    this.removeBackupFlow();
+    const flow = document.createElement(BACKUP_FLOW_TAG);
+    flow.classList.add("sb-screen-settings__backup-flow");
+    flow.setAttribute("mode", mode);
+    this.append(flow);
+    this.#backupFlow = flow;
+    this.#backupFlowMode = mode;
+    this.requestRender();
+  }
+
+  /** Drop the mounted flow element (without restoring focus). */
+  private removeBackupFlow(): void {
+    if (this.#backupFlow === null) return;
+    if (this.#backupFlow.parentElement === this) this.#backupFlow.remove();
+    this.#backupFlow = null;
+    this.#backupFlowMode = null;
+  }
+
+  /** The flow closed (`backupFlowClose`): drop it and restore focus to its entry. */
+  private closeBackupFlow(): void {
+    if (this.#backupFlow === null) return;
+    this.removeBackupFlow();
+    this.requestRender();
+    this.ensureParts().backupNowButton.focus();
+  }
+
+  /**
+   * `Restore starter workouts` (WKT-25, BE-74, D-V4-14): calls
+   * `restore_starter_workouts` once and shows the `added` / `kept` counts
+   * (`2 added · 3 kept`). A refusal shows the one-line reason; nothing is
+   * deleted or overwritten by the core.
+   */
+  private runRestoreStarters(): void {
+    if (this.#dto === null || this.#starterBusy) return;
+    const token = ++this.#starterToken;
+    this.#starterBusy = true;
+    this.#starterError = null;
+    this.requestRender();
+    restoreStarterWorkouts().then(
+      (answer) => {
+        if (token !== this.#starterToken || !this.isConnected) return;
+        this.#starterBusy = false;
+        this.#starterRestore = answer;
+        this.#starterError = null;
+        this.requestRender();
+      },
+      (error: unknown) => {
+        if (token !== this.#starterToken || !this.isConnected) return;
+        this.#starterBusy = false;
+        this.#starterRestore = null;
+        this.#starterError = `${t("screens.settings.cards.backup.restoreStartersFailed")} (${toErrorDto(error).message})`;
+        this.requestRender();
+      }
+    );
   }
 
   /** The Connection log card's action: open the export dialog on the choice state. */
@@ -2047,6 +2233,18 @@ export class ScreenSettings extends SbElement {
       case SETTINGS_ACTIONS.openSync:
         this.openSyncSurface();
         break;
+      case SETTINGS_ACTIONS.backupNow:
+        this.openBackupFlow("backup");
+        break;
+      case SETTINGS_ACTIONS.restoreBackup:
+        this.openBackupFlow("restore");
+        break;
+      case SETTINGS_ACTIONS.restoreStarters:
+        this.runRestoreStarters();
+        break;
+      case BACKUP_FLOW_CLOSE_ACTION:
+        this.closeBackupFlow();
+        break;
       case SETTINGS_ACTIONS.connDone:
       case SETTINGS_ACTIONS.connCancel:
         this.closeDialog("connectionLog");
@@ -2097,6 +2295,27 @@ export class ScreenSettings extends SbElement {
     const syncCard = document.createElement("sb-settings-card") as SettingsCard;
     syncCard.classList.add("sb-screen-settings__sync");
     syncCard.hidden = true;
+    // UI-42: the Backup & restore card — one template, three actions in its
+    // body slot (Back up now, Restore…, Restore starter workouts).
+    const backupCard = document.createElement("sb-settings-card") as SettingsCard;
+    backupCard.classList.add("sb-screen-settings__backup");
+    const backupActions = document.createElement("div");
+    backupActions.className = "sb-screen-settings__backup-actions";
+    const backupNowButton = document.createElement("sb-button-secondary") as ButtonSecondary;
+    backupNowButton.classList.add("sb-screen-settings__backup-action");
+    const restoreBackupButton = document.createElement("sb-button-secondary") as ButtonSecondary;
+    restoreBackupButton.classList.add("sb-screen-settings__backup-action");
+    const restoreStartersButton = document.createElement("sb-button-secondary") as ButtonSecondary;
+    restoreStartersButton.classList.add("sb-screen-settings__backup-action");
+    backupActions.append(backupNowButton, restoreBackupButton, restoreStartersButton);
+    const starterStatus = document.createElement("p");
+    starterStatus.className = "sb-screen-settings__starter-status";
+    starterStatus.hidden = true;
+    const starterError = document.createElement("p");
+    starterError.className = "sb-screen-settings__starter-error";
+    starterError.setAttribute("role", "alert");
+    starterError.hidden = true;
+    backupCard.bodySlot.append(backupActions, starterStatus, starterError);
 
     const powerList = document.createElement("ul");
     powerList.className = "sb-screen-settings__power-list";
@@ -2128,7 +2347,8 @@ export class ScreenSettings extends SbElement {
       devicesCard,
       connectionLogCard,
       syncCard,
-      privacyCard
+      privacyCard,
+      backupCard
     );
 
     const footer = document.createElement("footer");
@@ -2442,6 +2662,12 @@ export class ScreenSettings extends SbElement {
       devicesCard,
       connectionLogCard,
       syncCard,
+      backupCard,
+      backupNowButton,
+      restoreBackupButton,
+      restoreStartersButton,
+      starterStatus,
+      starterError,
       zonesHost,
       zonesEmpty,
       errorView,

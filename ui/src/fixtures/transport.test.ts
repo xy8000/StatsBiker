@@ -106,6 +106,7 @@ describe("fixture transport", () => {
       "home_state",
       "session_state",
       "workout_library",
+      "restore_starter_workouts",
       "choose_workout",
       "set_repeats",
       "pre_ride_check",

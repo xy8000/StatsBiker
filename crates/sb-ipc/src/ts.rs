@@ -27,9 +27,9 @@ use crate::{
     HistoryRideDto, HistoryWorkoutDto, HomeDto, IntervalAvgDto, LibrarySlotDto, LiveGraphDto,
     LiveReadoutDto, LiveSampleDto, NoticeDto, OverviewBlockDto, PairedDto, PlanDto,
     PlannedEntryDto, PreRideDto, ProfileBlockDto, ProfileRepeatDto, RepeatControlDto, RideGraphDto,
-    RideStateDto, SampleDto, SaveSettingsDto, SessionStateDto, SignalDto, SummaryDto,
-    SummaryIntervalDto, SweetSpotDto, SyncStateDto, TargetDto, TargetValueDto, WorkoutLibraryDto,
-    WorkoutProfileDto, WorkoutSummaryDto, ZoneShareDto,
+    RideStateDto, SampleDto, SaveSettingsDto, SessionStateDto, SignalDto, StarterRestoreDto,
+    SummaryDto, SummaryIntervalDto, SweetSpotDto, SyncStateDto, TargetDto, TargetValueDto,
+    WorkoutLibraryDto, WorkoutProfileDto, WorkoutSummaryDto, ZoneShareDto,
 };
 use crate::{
     ConnectionLogExportDto, ConnectionLogPreviewDto, RideUploadDto, SyncSwitchDto, SyncSwitchesDto,
@@ -75,6 +75,7 @@ pub fn typescript() -> String {
         WorkoutSummaryDto::decl(&cfg),
         LibrarySlotDto::decl(&cfg),
         WorkoutLibraryDto::decl(&cfg),
+        StarterRestoreDto::decl(&cfg),
         PlannedEntryDto::decl(&cfg),
         DeviceLineDto::decl(&cfg),
         HomeDto::decl(&cfg),
