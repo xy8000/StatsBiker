@@ -504,3 +504,31 @@ fn the_commands_fixed_by_rc_12() {
         "export_diagnostics {{ format, destinationPath }} answers DiagnosticsReportDto"
     );
 }
+
+#[test]
+fn every_diagnostics_dto_is_debug_clone_and_value_equal() {
+    // The contract DTOs derive Debug, Clone and PartialEq: the UI's error
+    // paths and the shell's comparisons rely on all three, so each one is
+    // exercised here (a derive cannot be dropped silently).
+    let storage = storage();
+    assert_eq!(storage.clone(), storage);
+    assert!(format!("{storage:?}").contains("432128000"));
+
+    let row = capability_ble();
+    assert_eq!(row.clone(), row);
+    assert!(format!("{row:?}").contains("ble"));
+
+    let all = diagnostics();
+    assert_eq!(all.clone(), all);
+    assert!(format!("{all:?}").contains("0.1.17"));
+    assert_eq!(all.storage, storage);
+
+    let report = diagnostics_report_dto(
+        "json",
+        "2026-12-16_1805_diagnostics.json",
+        2048,
+        "/home/athlete/Downloads/2026-12-16_1805_diagnostics.json",
+    );
+    assert_eq!(report.clone(), report);
+    assert!(format!("{report:?}").contains("diagnostics"));
+}
