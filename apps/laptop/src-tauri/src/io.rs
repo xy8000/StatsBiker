@@ -449,6 +449,14 @@ impl DeviceLane {
     }
 
     fn submit(&self, job: DeviceJob) {
+        // The wake mutex is the condvar's own lock, and the lane checks the
+        // queue **under it** before waiting (see `start`). Ringing the condvar
+        // without holding it let a submitter notify into the gap between the
+        // lane's empty check and its `wait`: the job stayed in the queue while
+        // the lane slept through the whole idle wait (the flake that timed out
+        // `wait_io_idle` in `a_ble_busy_refusal_is_shown_on_the_device_line`
+        // under llvm-cov). Same lock order as the lane (wake, then queue).
+        let _armed = self.wake.0.lock().unwrap_or_else(poisoned);
         self.queue.lock().unwrap_or_else(poisoned).push_back(job);
         self.wake.1.notify_all();
     }
@@ -758,6 +766,92 @@ mod tests {
             .expect("cache read")
             .expect("one reading");
         assert_eq!(reading.power.map(|w| w.value()), Some(150));
+    }
+
+    #[test]
+    fn a_submitted_device_job_cannot_slip_past_the_lanes_wake_lock() {
+        // The flaw this guards: `DeviceLane::submit` pushed the job and rang
+        // the condvar without holding the mutex the lane waits on, so a
+        // submitter could notify into the gap between the lane's empty check
+        // and its `wait` — the job sat in the queue while the lane slept and
+        // `wait_io_idle` ran out its 5 s bound (seen as the flake of
+        // `a_ble_busy_refusal_is_shown_on_the_device_line` under llvm-cov).
+        // Holding the wake mutex here plays the lane's check-and-wait critical
+        // section, so the assertion is deterministic: a submitter that rings
+        // the condvar without the lock queues its job during that section and
+        // fails the assertion below.
+        use std::sync::atomic::AtomicU64;
+
+        #[derive(Default)]
+        struct CountingSink {
+            enqueued: AtomicU64,
+            handled: AtomicU64,
+        }
+
+        impl LaneSink for CountingSink {
+            fn complete(&self, _completion: IoCompletion) {
+                self.enqueued.fetch_add(1, Ordering::SeqCst);
+                self.handled.fetch_add(1, Ordering::SeqCst);
+            }
+
+            fn completions_enqueued(&self) -> u64 {
+                self.enqueued.load(Ordering::SeqCst)
+            }
+
+            fn completions_handled(&self) -> u64 {
+                self.handled.load(Ordering::SeqCst)
+            }
+
+            fn mark_handled(&self) {}
+        }
+
+        let access = Arc::new(TrainerAccess::new(Box::new(sb_testkit::FakeTrainer::new(
+            Capabilities::default(),
+        ))));
+        let sink = Arc::new(CountingSink::default());
+        let lane = DeviceLane::start(access, Arc::clone(&sink) as Arc<dyn LaneSink>);
+        let device = RememberedDevice::new(
+            DeviceId::new("fake-kickr"),
+            "Fake Kickr",
+            DeviceRole::Control,
+        );
+
+        let submitted = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            let armed = lane.wake.0.lock().expect("the wake mutex");
+            scope.spawn(|| {
+                lane.submit(DeviceJob::Remembered(device));
+                submitted.store(true, Ordering::SeqCst);
+            });
+            // Long enough for a submitter that ignores the wake lock to push
+            // and return; a submitter that honours it waits for the release.
+            std::thread::sleep(Duration::from_millis(50));
+            assert!(
+                !submitted.load(Ordering::SeqCst),
+                "submit returned while the lane's wake lock was held"
+            );
+            assert!(
+                lane.queue.lock().expect("the lane queue").is_empty(),
+                "the job was queued without the lane's wake lock"
+            );
+            drop(armed);
+        });
+        assert!(
+            submitted.load(Ordering::SeqCst),
+            "submit finished after the release"
+        );
+
+        // The release woke the lane: the job ran and its completion is out.
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while std::time::Instant::now() < deadline && !lane.is_idle() {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert!(
+            lane.is_idle(),
+            "the lane ran the submitted job and reported it"
+        );
+        assert_eq!(sink.completions_enqueued(), 1, "one completion per job");
+        lane.shutdown();
     }
 
     #[test]
