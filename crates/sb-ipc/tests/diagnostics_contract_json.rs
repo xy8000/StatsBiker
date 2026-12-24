@@ -1,0 +1,506 @@
+//! RC-12 — the diagnostics and capability contract (PLT-10, PLT-12): golden
+//! JSON for `StorageDto`, `CapabilityRowDto`, `DiagnosticsDto` (with and
+//! without a sync summary) and `DiagnosticsReportDto`; the capability row
+//! list is the four rows of PLT-12 and no more (Q52 = a: no `replication`
+//! row, no replication field); the five capability state words; every field
+//! is rendered by UI-45/UI-46 or carries the assertion below; the negative
+//! contract (no key, no raw connection-log payload).
+//!
+//! No `std::fs` here — arch rule R5 scans test code too, so the golden files
+//! are read with `include_str!`.
+
+use sb_ipc::{
+    CapabilityRowDto, ConnectionLogPreviewDto, DiagnosticsDto, DiagnosticsReportDto, StorageDto,
+    SyncCredentialDto, SyncStatusDto, diagnostics_report_dto, sync_switches_dto,
+};
+
+const STORAGE_GOLDEN: &str = include_str!("golden/storage_dto.json");
+const CAPABILITY_ROW_GOLDEN: &str = include_str!("golden/capability_row_dto.json");
+const DIAGNOSTICS_GOLDEN: &str = include_str!("golden/diagnostics_dto.json");
+const DIAGNOSTICS_NO_SYNC_GOLDEN: &str = include_str!("golden/diagnostics_no_sync_dto.json");
+const DIAGNOSTICS_REPORT_GOLDEN: &str = include_str!("golden/diagnostics_report_dto.json");
+const DIAGNOSTICS_REPORT_TEXT_GOLDEN: &str =
+    include_str!("golden/diagnostics_report_text_dto.json");
+
+/// PLT-12 / RC-12 / Q52 = a: the capability row list is the four rows and no
+/// more — `replication` lands with the cluster in v0.5.
+const CAPABILITY_ROWS: [&str; 4] = ["ble", "ant", "backgroundRecording", "notifications"];
+
+/// RC-12: the five capability state words.
+const CAPABILITY_STATES: [&str; 5] = [
+    "available",
+    "notOnThisDevice",
+    "allowed",
+    "denied",
+    "notAsked",
+];
+
+/// RC-12 fixes these two commands; the save dialog is the existing
+/// `pick_export_destination { suggestedFileName }` of the export flow.
+const COMMANDS: [&str; 2] = ["diagnostics", "export_diagnostics"];
+
+const DUMMY_KEY: &str = "test-key-not-real";
+
+fn assert_golden(actual: serde_json::Value, golden: &str) {
+    let expected: serde_json::Value = serde_json::from_str(golden).expect("golden is valid JSON");
+    assert_eq!(actual, expected);
+}
+
+fn sorted_keys(value: &serde_json::Value) -> Vec<&str> {
+    let mut keys: Vec<&str> = value
+        .as_object()
+        .expect("an object")
+        .keys()
+        .map(|key| key.as_str())
+        .collect();
+    keys.sort_unstable();
+    keys
+}
+
+fn collect_keys<'a>(value: &'a serde_json::Value, keys: &mut Vec<&'a str>) {
+    match value {
+        serde_json::Value::Object(map) => {
+            for (key, inner) in map {
+                keys.push(key.as_str());
+                collect_keys(inner, keys);
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                collect_keys(item, keys);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn storage() -> StorageDto {
+    StorageDto {
+        database_bytes: 432_128_000,
+        free_bytes: 1_600_000_000,
+        ride_count: 47,
+        template_count: 5,
+    }
+}
+
+fn capability_ble() -> CapabilityRowDto {
+    CapabilityRowDto {
+        row: "ble",
+        state: "available",
+    }
+}
+
+fn capabilities() -> Vec<CapabilityRowDto> {
+    vec![
+        CapabilityRowDto {
+            row: "ble",
+            state: "available",
+        },
+        CapabilityRowDto {
+            row: "ant",
+            state: "notOnThisDevice",
+        },
+        CapabilityRowDto {
+            row: "backgroundRecording",
+            state: "notOnThisDevice",
+        },
+        CapabilityRowDto {
+            row: "notifications",
+            state: "allowed",
+        },
+    ]
+}
+
+fn connection_log_preview() -> ConnectionLogPreviewDto {
+    ConnectionLogPreviewDto {
+        format: "json",
+        ride_id: Some("ride-1792596000000".into()),
+        entry_count: 14,
+        suggested_file_name: Some("2026-12-16_1800_connection-log.json".into()),
+    }
+}
+
+fn connection_log_no_ride() -> ConnectionLogPreviewDto {
+    ConnectionLogPreviewDto {
+        format: "json",
+        ride_id: None,
+        entry_count: 0,
+        suggested_file_name: None,
+    }
+}
+
+fn sync_summary() -> SyncStatusDto {
+    SyncStatusDto {
+        destination: "intervals",
+        state: "synced",
+        last_synced_at_epoch_ms: Some(1_797_445_260_000),
+        queued_count: 0,
+        conflict_count: 0,
+        next_attempt_at_epoch_ms: None,
+        credential: SyncCredentialDto {
+            saved: true,
+            last_four: Some("7f2a".into()),
+            state: "saved",
+        },
+        switches: sync_switches_dto("intervals", false, false, false, true),
+        queue: Vec::new(),
+    }
+}
+
+fn diagnostics() -> DiagnosticsDto {
+    DiagnosticsDto {
+        version: "0.1.17".into(),
+        schema_version: 28,
+        storage: storage(),
+        capabilities: capabilities(),
+        connection_log: connection_log_preview(),
+        sync_summary: Some(sync_summary()),
+    }
+}
+
+fn diagnostics_no_sync() -> DiagnosticsDto {
+    DiagnosticsDto {
+        version: "0.1.17".into(),
+        schema_version: 1,
+        storage: StorageDto {
+            database_bytes: 65_536,
+            free_bytes: 1_600_000_000,
+            ride_count: 0,
+            template_count: 5,
+        },
+        capabilities: capabilities(),
+        connection_log: connection_log_no_ride(),
+        sync_summary: None,
+    }
+}
+
+// --- golden JSON per type ----------------------------------------------------
+
+#[test]
+fn storage_dto_golden() {
+    let json = serde_json::to_value(storage()).unwrap();
+    assert_golden(json.clone(), STORAGE_GOLDEN);
+    assert_eq!(
+        sorted_keys(&json),
+        ["databaseBytes", "freeBytes", "rideCount", "templateCount"]
+    );
+    assert_eq!(json["rideCount"], 47);
+    assert_eq!(json["templateCount"], 5);
+    assert_eq!(json["databaseBytes"], 432_128_000_u64);
+    assert_eq!(json["freeBytes"], 1_600_000_000_u64);
+}
+
+#[test]
+fn capability_row_dto_golden() {
+    let json = serde_json::to_value(capability_ble()).unwrap();
+    assert_golden(json.clone(), CAPABILITY_ROW_GOLDEN);
+    assert_eq!(sorted_keys(&json), ["row", "state"]);
+    assert_eq!(json["row"], "ble");
+    assert_eq!(json["state"], "available");
+}
+
+#[test]
+fn diagnostics_dto_golden_with_sync_summary() {
+    let json = serde_json::to_value(diagnostics()).unwrap();
+    assert_golden(json.clone(), DIAGNOSTICS_GOLDEN);
+    assert_eq!(
+        sorted_keys(&json),
+        [
+            "capabilities",
+            "connectionLog",
+            "schemaVersion",
+            "storage",
+            "syncSummary",
+            "version"
+        ]
+    );
+    assert_eq!(json["version"], "0.1.17");
+    assert_eq!(json["schemaVersion"], 28);
+    assert_eq!(json["syncSummary"]["destination"], "intervals");
+    assert_eq!(json["syncSummary"]["state"], "synced");
+    let rows = json["capabilities"].as_array().unwrap();
+    assert_eq!(rows.len(), 4);
+    let words: Vec<&str> = rows
+        .iter()
+        .map(|row| row["row"].as_str().expect("a row word"))
+        .collect();
+    assert_eq!(words, CAPABILITY_ROWS);
+}
+
+#[test]
+fn diagnostics_dto_golden_without_a_sync_summary() {
+    let json = serde_json::to_value(diagnostics_no_sync()).unwrap();
+    assert_golden(json.clone(), DIAGNOSTICS_NO_SYNC_GOLDEN);
+    assert!(
+        json["syncSummary"].is_null(),
+        "no destination, null summary"
+    );
+    assert_eq!(json["schemaVersion"], 1);
+    assert!(json["connectionLog"]["rideId"].is_null());
+    assert_eq!(json["connectionLog"]["entryCount"], 0);
+    assert!(json["connectionLog"]["suggestedFileName"].is_null());
+    assert_eq!(
+        sorted_keys(&json),
+        [
+            "capabilities",
+            "connectionLog",
+            "schemaVersion",
+            "storage",
+            "syncSummary",
+            "version"
+        ]
+    );
+}
+
+#[test]
+fn diagnostics_report_dto_golden_json() {
+    let dto: DiagnosticsReportDto = diagnostics_report_dto(
+        "json",
+        "2026-12-16_1805_diagnostics.json",
+        2048,
+        "/home/athlete/Downloads/2026-12-16_1805_diagnostics.json",
+    );
+    let json = serde_json::to_value(&dto).unwrap();
+    assert_golden(json.clone(), DIAGNOSTICS_REPORT_GOLDEN);
+    assert_eq!(
+        sorted_keys(&json),
+        ["byteCount", "fileName", "format", "place"]
+    );
+    assert_eq!(dto.format, "json");
+    assert!(dto.file_name.ends_with(".json"));
+    assert_eq!(dto.byte_count, 2048);
+}
+
+#[test]
+fn diagnostics_report_dto_golden_text() {
+    let dto = diagnostics_report_dto(
+        "text",
+        "2026-12-16_1805_diagnostics.txt",
+        1536,
+        "/home/athlete/Downloads/2026-12-16_1805_diagnostics.txt",
+    );
+    let json = serde_json::to_value(&dto).unwrap();
+    assert_golden(json.clone(), DIAGNOSTICS_REPORT_TEXT_GOLDEN);
+    assert_eq!(dto.format, "text");
+    assert!(dto.file_name.ends_with(".txt"));
+}
+
+// --- the capability matrix: four rows of PLT-12 and no more -------------------
+
+#[test]
+fn capability_rows_are_the_four_rows_of_plt_12_and_no_more() {
+    assert_eq!(
+        CAPABILITY_ROWS,
+        ["ble", "ant", "backgroundRecording", "notifications"]
+    );
+    assert_eq!(capabilities().len(), CAPABILITY_ROWS.len());
+    for (index, word) in CAPABILITY_ROWS.iter().enumerate() {
+        assert!(
+            word.chars().next().is_some_and(|c| c.is_ascii_lowercase()),
+            "a capability row word starts lower-case: {word}"
+        );
+        let dto = CapabilityRowDto {
+            row: word,
+            state: "available",
+        };
+        assert_eq!(serde_json::to_value(&dto).unwrap()["row"], *word);
+        assert_eq!(capabilities()[index].row, *word);
+    }
+    assert!(
+        !CAPABILITY_ROWS.contains(&"replication"),
+        "Q52 = a: no replication row in v0.4 — it lands with the cluster"
+    );
+}
+
+#[test]
+fn capability_state_words_are_the_five_contract_words() {
+    assert_eq!(
+        CAPABILITY_STATES,
+        [
+            "available",
+            "notOnThisDevice",
+            "allowed",
+            "denied",
+            "notAsked"
+        ]
+    );
+    for word in CAPABILITY_STATES {
+        assert!(
+            word.chars().next().is_some_and(|c| c.is_ascii_lowercase()),
+            "a capability state word starts lower-case: {word}"
+        );
+        let dto = CapabilityRowDto {
+            row: "ble",
+            state: word,
+        };
+        assert_eq!(serde_json::to_value(&dto).unwrap()["state"], word);
+    }
+}
+
+#[test]
+fn q52_answer_a_no_replication_row_and_no_replication_field() {
+    let json = serde_json::to_value(diagnostics()).unwrap();
+    let mut keys = Vec::new();
+    collect_keys(&json, &mut keys);
+    for key in &keys {
+        assert!(
+            !key.to_ascii_lowercase().contains("replication"),
+            "Q52 = a: the diagnostics contract carries no replication field: {key}"
+        );
+    }
+    for row in json["capabilities"].as_array().unwrap() {
+        assert_ne!(row["row"], "replication");
+    }
+}
+
+// --- every field is rendered by UI-45/UI-46 or carries this test --------------
+
+#[test]
+fn every_field_is_rendered_by_ui_45_or_ui_46_or_carries_this_test() {
+    // (contract field, the surface that renders it — UI-45 diagnostics screen
+    // or UI-46 capability surfaces; the assertion below proves the field is
+    // in the DTO so neither side can drop it silently).
+    let diagnostics_fields = [
+        ("version", "UI-45 build row"),
+        (
+            "schemaVersion",
+            "UI-45 schema row (requirement governs, §6 item 20)",
+        ),
+        ("storage", "UI-45 storage section"),
+        (
+            "capabilities",
+            "UI-45 capability matrix / UI-46 pair surface",
+        ),
+        ("connectionLog", "UI-45 Connection log — last ride entry"),
+        (
+            "syncSummary",
+            "UI-45 sync section (requirement governs, §6 item 20)",
+        ),
+    ];
+    let json = serde_json::to_value(diagnostics()).unwrap();
+    let mut expected: Vec<&str> = diagnostics_fields.iter().map(|(key, _)| *key).collect();
+    expected.sort_unstable();
+    assert_eq!(sorted_keys(&json), expected);
+
+    let storage_fields = [
+        ("databaseBytes", "UI-45 storage row"),
+        ("freeBytes", "UI-45 storage row"),
+        ("rideCount", "UI-45 storage row"),
+        ("templateCount", "UI-45 storage row"),
+    ];
+    let storage_json = serde_json::to_value(storage()).unwrap();
+    let mut expected: Vec<&str> = storage_fields.iter().map(|(key, _)| *key).collect();
+    expected.sort_unstable();
+    assert_eq!(sorted_keys(&storage_json), expected);
+
+    let capability_fields = [
+        ("row", "UI-45/UI-46 capability row label"),
+        ("state", "UI-45/UI-46 capability row dot and state word"),
+    ];
+    let row_json = serde_json::to_value(capability_ble()).unwrap();
+    let mut expected: Vec<&str> = capability_fields.iter().map(|(key, _)| *key).collect();
+    expected.sort_unstable();
+    assert_eq!(sorted_keys(&row_json), expected);
+
+    let report_fields = [
+        ("format", "UI-45 written state"),
+        ("fileName", "UI-45 written state"),
+        ("byteCount", "UI-45 written state"),
+        ("place", "UI-45 written state"),
+    ];
+    let report_json = serde_json::to_value(diagnostics_report_dto(
+        "json",
+        "2026-12-16_1805_diagnostics.json",
+        2048,
+        "/home/athlete/Downloads/2026-12-16_1805_diagnostics.json",
+    ))
+    .unwrap();
+    let mut expected: Vec<&str> = report_fields.iter().map(|(key, _)| *key).collect();
+    expected.sort_unstable();
+    assert_eq!(sorted_keys(&report_json), expected);
+}
+
+// --- the negative contract: no key, no raw connection-log payload ------------
+
+#[test]
+fn no_key_and_no_raw_connection_log_payload() {
+    let mut values = vec![
+        serde_json::to_value(storage()).unwrap(),
+        serde_json::to_value(capability_ble()).unwrap(),
+        serde_json::to_value(diagnostics()).unwrap(),
+        serde_json::to_value(diagnostics_no_sync()).unwrap(),
+        serde_json::to_value(diagnostics_report_dto(
+            "json",
+            "2026-12-16_1805_diagnostics.json",
+            2048,
+            "/home/athlete/Downloads/2026-12-16_1805_diagnostics.json",
+        ))
+        .unwrap(),
+    ];
+    let mut keys = Vec::new();
+    for value in &mut values {
+        collect_keys(value, &mut keys);
+    }
+    assert!(
+        keys.len() > 30,
+        "the sweep walked every field of every diagnostics DTO"
+    );
+
+    for key in &keys {
+        let lower = key.to_ascii_lowercase();
+        for forbidden in [
+            "apikey",
+            "authorization",
+            "secret",
+            "password",
+            "token",
+            "payload",
+            "raw",
+            "entries",
+            "lines",
+            "replication",
+            "progress",
+            "cancel",
+        ] {
+            assert!(
+                !lower.contains(forbidden),
+                "RC-12: the diagnostics contract carries no {forbidden} field: {key}"
+            );
+        }
+    }
+    for value in &values {
+        let text = serde_json::to_string(value).unwrap();
+        assert!(
+            !text.contains(DUMMY_KEY),
+            "no diagnostics answer echoes a key: {text}"
+        );
+    }
+
+    // The connection-log entry is the BE-51 preview and nothing more: the raw
+    // detail stays in the exported file (DSN-09 decision 3).
+    let log = serde_json::to_value(connection_log_preview()).unwrap();
+    assert_eq!(
+        sorted_keys(&log),
+        ["entryCount", "format", "rideId", "suggestedFileName"]
+    );
+
+    // The sync summary carries the credential record only, never a key.
+    let credential = serde_json::to_value(sync_summary().credential).unwrap();
+    assert_eq!(sorted_keys(&credential), ["lastFour", "saved", "state"]);
+    assert_eq!(credential["lastFour"].as_str().unwrap().len(), 4);
+}
+
+#[test]
+fn the_commands_fixed_by_rc_12() {
+    assert_eq!(COMMANDS, ["diagnostics", "export_diagnostics"]);
+    for command in COMMANDS {
+        assert!(
+            command.chars().all(|c| c.is_ascii_lowercase() || c == '_'),
+            "a command name stays a lower-case identifier: {command}"
+        );
+    }
+    assert!(
+        COMMANDS.contains(&"export_diagnostics"),
+        "export_diagnostics {{ format, destinationPath }} answers DiagnosticsReportDto"
+    );
+}

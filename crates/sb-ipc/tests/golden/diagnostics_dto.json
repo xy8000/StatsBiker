@@ -1,0 +1,69 @@
+{
+  "version": "0.1.17",
+  "schemaVersion": 28,
+  "storage": {
+    "databaseBytes": 432128000,
+    "freeBytes": 1600000000,
+    "rideCount": 47,
+    "templateCount": 5
+  },
+  "capabilities": [
+    {
+      "row": "ble",
+      "state": "available"
+    },
+    {
+      "row": "ant",
+      "state": "notOnThisDevice"
+    },
+    {
+      "row": "backgroundRecording",
+      "state": "notOnThisDevice"
+    },
+    {
+      "row": "notifications",
+      "state": "allowed"
+    }
+  ],
+  "connectionLog": {
+    "format": "json",
+    "rideId": "ride-1792596000000",
+    "entryCount": 14,
+    "suggestedFileName": "2026-12-16_1800_connection-log.json"
+  },
+  "syncSummary": {
+    "destination": "intervals",
+    "state": "synced",
+    "lastSyncedAtEpochMs": 1797445260000,
+    "queuedCount": 0,
+    "conflictCount": 0,
+    "nextAttemptAtEpochMs": null,
+    "credential": {
+      "saved": true,
+      "lastFour": "7f2a",
+      "state": "saved"
+    },
+    "switches": {
+      "destination": "intervals",
+      "switches": [
+        {
+          "kind": "metadata",
+          "enabled": false
+        },
+        {
+          "kind": "plannedWorkouts",
+          "enabled": false
+        },
+        {
+          "kind": "templateLibrary",
+          "enabled": false
+        },
+        {
+          "kind": "rideUpload",
+          "enabled": true
+        }
+      ]
+    },
+    "queue": []
+  }
+}

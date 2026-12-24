@@ -31,6 +31,7 @@ use crate::{
     SummaryDto, SummaryIntervalDto, SweetSpotDto, SyncStateDto, TargetDto, TargetValueDto,
     WorkoutLibraryDto, WorkoutProfileDto, WorkoutSummaryDto, ZoneShareDto,
 };
+use crate::{CapabilityRowDto, DiagnosticsDto, DiagnosticsReportDto, StorageDto};
 use crate::{
     ConnectionLogExportDto, ConnectionLogPreviewDto, RideUploadDto, SyncSwitchDto, SyncSwitchesDto,
 };
@@ -153,6 +154,10 @@ pub fn typescript() -> String {
         SchemaBackupDto::decl(&cfg),
         SchemaStatusDto::decl(&cfg),
         SchemaRollbackDto::decl(&cfg),
+        StorageDto::decl(&cfg),
+        CapabilityRowDto::decl(&cfg),
+        DiagnosticsDto::decl(&cfg),
+        DiagnosticsReportDto::decl(&cfg),
     ];
     let mut out = String::from(HEADER);
     out.push('\n');

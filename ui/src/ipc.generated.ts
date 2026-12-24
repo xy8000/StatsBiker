@@ -1764,3 +1764,86 @@ export type SchemaRollbackDto = {
  * The schema version the store reads after the rollback.
  */
 version: number, };
+
+export type StorageDto = { 
+/**
+ * The database file's size in bytes — DSN-09's `412 MB` storage row.
+ */
+databaseBytes: number, 
+/**
+ * Free space on the volume holding the store, in bytes — DSN-09's
+ * `1.6 GB free` value.
+ */
+freeBytes: number, 
+/**
+ * How many rides the store holds — UI-45's storage row.
+ */
+rideCount: number, 
+/**
+ * How many workout templates the library holds — UI-45's storage row.
+ */
+templateCount: number, };
+
+export type CapabilityRowDto = { 
+/**
+ * The capability row word: `ble`, `ant`, `backgroundRecording` or
+ * `notifications` (the four rows of PLT-12, Q52 = a).
+ */
+row: string, 
+/**
+ * The capability state word: `available`, `notOnThisDevice`,
+ * `allowed`, `denied` or `notAsked`.
+ */
+state: string, };
+
+export type DiagnosticsDto = { 
+/**
+ * The build version string (`env!("CARGO_PKG_VERSION")` at the shell
+ * edge) — UI-45's build row.
+ */
+version: string, 
+/**
+ * The schema version the open store runs at (`user_version`, BE-69) —
+ * UI-45's schema row.
+ */
+schemaVersion: number, 
+/**
+ * Storage health: database and free bytes, ride and template counts —
+ * UI-45's storage section.
+ */
+storage: StorageDto, 
+/**
+ * The capability matrix: the four rows of PLT-12 in fixed order —
+ * UI-45's capability section and UI-46's surfaces.
+ */
+capabilities: Array<CapabilityRowDto>, 
+/**
+ * The connection-log entry: the existing BE-51 preview (format, ride
+ * id, entry count, suggested file name) — no raw payload.
+ */
+connectionLog: ConnectionLogPreviewDto, 
+/**
+ * The sync summary: the RC-11 [`SyncStatusDto`] while a destination is
+ * configured, `null` otherwise — UI-45's sync section.
+ */
+syncSummary: SyncStatusDto | null, };
+
+export type DiagnosticsReportDto = { 
+/**
+ * The format that was written: `json` or `text` (UI-45's `Export
+ * report` choice).
+ */
+format: string, 
+/**
+ * The file's name — the last component of `place`.
+ */
+fileName: string, 
+/**
+ * The file's size in bytes (UI-45's written state prints the size).
+ */
+byteCount: number, 
+/**
+ * The full path actually written — the path the operator chose in the
+ * OS save dialog; UI-45's written state names it.
+ */
+place: string, };
