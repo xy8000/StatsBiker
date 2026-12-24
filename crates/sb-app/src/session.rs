@@ -429,13 +429,15 @@ impl RideCore {
         self.mode = ControlMode::Sim;
     }
 
-    /// SIM → ERG on a record-only free ride (WKT-26, operator decision
-    /// 2026-12-20; DEV-05 no device, DEV-01 read-only trainer): nothing can
-    /// carry a setpoint, so the switch is a pure mode change that writes
-    /// nothing to the port. The manual free-ride target lives on the host's
-    /// session state (the snapshot's `target_w`), the setpoint machine stays
-    /// `idle` and `enforcing` stays false — the same shape a record-only ERG
-    /// ride has for a planned workout. The clock and the record are untouched.
+    /// SIM → ERG on a record-only ride — a free ride (WKT-26, operator
+    /// decision 2026-12-20) or a planned ride (WKT-18, §8.8; DEV-05 no device,
+    /// DEV-01 read-only trainer): nothing can carry a setpoint, so the switch
+    /// is a pure mode change that writes nothing to the port. The displayed
+    /// target (the manual free-ride target or the plan's momentary target)
+    /// lives on the host's session state (the snapshot's `target_w`), the
+    /// setpoint machine stays `idle` and `enforcing` stays false — the same
+    /// shape a record-only ERG ride has when it starts. The clock and the
+    /// record are untouched.
     pub fn enter_erg_without_control(&mut self, _target: Watt) {
         if self.mode == ControlMode::Erg {
             return;
@@ -459,8 +461,8 @@ impl RideCore {
     /// transient refusal schedules the identical retry on `retry_due` and a
     /// permanent (or unrecoverable) refusal leaves the machine `warned` so
     /// the §9.7 notice follows on the next sync. A read-only or absent
-    /// trainer is refused by the caller before the switch (§8.8 rule 5: a
-    /// read-only trainer cannot enter ERG at all).
+    /// trainer never reaches this method: the caller takes the record-only
+    /// switch instead ([`Self::enter_erg_without_control`], WKT-18, §8.8).
     pub fn enter_erg(
         &mut self,
         trainer: &mut dyn TrainerPort,

@@ -4546,15 +4546,27 @@ impl SessionHost {
                         None
                     }
                 } else {
-                    if let Some(reason) = running.ride.read_only_reason() {
-                        return Err(PortError::Unsupported(reason).into());
-                    }
                     let Some(target) = running.momentary_target_at(at) else {
                         return Err(DomainError::EmptyTemplate.into());
                     };
-                    let (written, ticket) = running.ride.prepare_enter_erg(target, at)?;
-                    running.last_executed = Some(target);
-                    Some(ModeWrite::EnterErg { written, ticket })
+                    // Record-only ERG (DEV-05 no device, DEV-01 read-only
+                    // trainer; WKT-18, §8.8): the planned ride has no control
+                    // channel or is read-only, so the switch is a pure mode
+                    // change with the plan target visible and nothing written.
+                    // The ride's own `read_only_reason` is the source every
+                    // target write consults; `!control_channel` covers a
+                    // channel that is gone or never paired.
+                    let record_only = running.ride.read_only_reason().is_some() || !control_channel;
+                    if record_only {
+                        running.ride.enter_erg_without_control(target);
+                        running.last_executed = Some(target);
+                        running.last_written = None;
+                        None
+                    } else {
+                        let (written, ticket) = running.ride.prepare_enter_erg(target, at)?;
+                        running.last_executed = Some(target);
+                        Some(ModeWrite::EnterErg { written, ticket })
+                    }
                 }
             }
         };
@@ -4622,7 +4634,9 @@ impl SessionHost {
                     running.complete_ticket(ticket, result, at);
                     let _ = written;
                 }
-                (None, _) if prep.mode == ControlMode::Sim => {
+                (None, _) => {
+                    // Record-only switches in either direction write nothing:
+                    // there is no acknowledged target to show.
                     running.last_written = None;
                 }
                 _ => {}

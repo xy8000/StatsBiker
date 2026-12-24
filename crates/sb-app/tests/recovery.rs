@@ -948,4 +948,36 @@ fn a_pre_migration_ride_without_a_stored_plan_resumes_as_before() {
         trainer.writes.is_empty(),
         "a pre-migration ride writes no target on resume"
     );
+
+    // Without a plan in memory a SIM → ERG switch stays EmptyTemplate and
+    // changes nothing (WKT-18, §8.8): no silent mode change on a plan-less
+    // continuation.
+    let sim = restarted
+        .set_control_mode(
+            &mut SessionPorts::new(&mut trainer, &mut log, &restart_clock),
+            ControlMode::Sim,
+        )
+        .expect("the plan-less ride switches to SIM");
+    assert_eq!(sim.control_mode, ControlMode::Sim);
+    let refused = restarted
+        .set_control_mode(
+            &mut SessionPorts::new(&mut trainer, &mut log, &restart_clock),
+            ControlMode::Erg,
+        )
+        .unwrap_err();
+    assert_eq!(
+        refused,
+        AppError::Domain(sb_domain::DomainError::EmptyTemplate)
+    );
+    assert_eq!(
+        restarted
+            .snapshot(&mut SessionPorts::new(
+                &mut trainer,
+                &mut log,
+                &restart_clock
+            ))
+            .control_mode,
+        ControlMode::Sim,
+        "the refused switch leaves the ride in SIM"
+    );
 }

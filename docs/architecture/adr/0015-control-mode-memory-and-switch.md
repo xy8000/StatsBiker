@@ -15,7 +15,9 @@ enforcing; SIM → ERG takes the plan's target at that moment against the
 effective FTP and holds it, through the ordinary §9.4 retry policy when the
 write is not taken — the switch itself is never retried as a mode change; a
 trainer without simulation control refuses SIM with the reason and stays in
-ERG, and a read-only trainer cannot enter ERG.
+ERG, while a record-only ride (no device or a read-only trainer) enters ERG as
+a mode change with its target visible and nothing written (amended 2026-12-24,
+WKT-18, §8.8).
 
 The BE-06 follow-up delivered the command surface (`set_control_mode`,
 `ControlMode` on the DTO, `RideCore` mode handling, the shell's capability
@@ -65,10 +67,12 @@ full NFR-58 matrix.
    reconnect (`set_trainer_capabilities`, `drive_reconnect`), and
    `set_control_mode` / the notice `Sim` action return
    `PortError::Unsupported(SIM_UNSUPPORTED_REASON)` for a trainer without
-   simulation control — same error shape as any other control refusal — or for
-   a read-only trainer entering ERG, with the ride, its mode, its setpoint and
-   the intervention log untouched. `SIM_UNSUPPORTED_REASON` is the one copy of
-   the message the shell and host share.
+   simulation control — same error shape as any other control refusal — with
+   the ride, its mode, its setpoint and the intervention log untouched. A
+   record-only SIM → ERG switch (no device or read-only trainer, amended
+   2026-12-24) is committed as a mode change with no write and the same
+   untouched state. `SIM_UNSUPPORTED_REASON` is the one copy of the message
+   the shell and host share.
 
 6. **One `ModeSwitch` intervention per effective switch.** Appended only after
    the release or the entry into ERG took effect, with the ride time and block

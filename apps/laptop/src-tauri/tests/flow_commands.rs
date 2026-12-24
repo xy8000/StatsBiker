@@ -782,17 +782,20 @@ fn the_mid_workout_switch_to_sim_works_without_a_trainer_or_control_channel() {
     assert_eq!(shell.session_state().control_mode, "sim");
     assert_eq!(shell.session_state().state, "running");
 
-    // SIM → ERG without a control channel is still refused (§8.8 rule 5).
-    let refused = shell
+    // SIM → ERG without a control channel is the symmetric record-only mode
+    // change (WKT-18, §8.8): the plan target stays visible and no write is
+    // made.
+    let erg = shell
         .set_control_mode("erg")
-        .expect_err("no control channel, no ERG");
-    assert!(!refused.retryable);
-    assert!(
-        refused.message.contains("no device connected"),
-        "the refusal names the missing control channel: {}",
-        refused.message
-    );
-    assert_eq!(shell.session_state().control_mode, "sim");
+        .expect("the switch to ERG works record-only with no trainer");
+    assert_eq!(erg.state, "running");
+    assert_eq!(erg.control_mode, "erg");
+    assert!(!erg.enforcing);
+    assert_eq!(erg.setpoint, "idle");
+    assert_eq!(erg.written_target_w, None);
+    assert_eq!(erg.target_w, sim.target_w);
+    assert_eq!(shell.session_state().control_mode, "erg");
+    assert_eq!(shell.session_state().state, "running");
     let _ = shell.finish_ride();
     shell.shutdown();
 }
@@ -824,17 +827,17 @@ fn a_read_only_trainer_switches_to_sim_without_a_release_write() {
     assert_eq!(sim.setpoint, "idle");
     assert_eq!(sim.written_target_w, None);
 
-    // Back to ERG stays refused with the labelled DEV-01 reason.
-    let refused = shell
+    // Back to ERG is the symmetric record-only mode change (WKT-18, §8.8):
+    // no write reaches the read-only trainer and the plan target stays.
+    let erg = shell
         .set_control_mode("erg")
-        .expect_err("a read-only trainer cannot enter ERG");
-    assert!(!refused.retryable);
-    assert!(
-        refused.message.contains("Control Point"),
-        "the refusal names the missing characteristic: {}",
-        refused.message
-    );
-    assert_eq!(shell.session_state().control_mode, "sim");
+        .expect("the switch to ERG works record-only on a read-only trainer");
+    assert_eq!(erg.control_mode, "erg");
+    assert!(!erg.enforcing);
+    assert_eq!(erg.setpoint, "idle");
+    assert_eq!(erg.written_target_w, None);
+    assert_eq!(erg.target_w, sim.target_w);
+    assert_eq!(shell.session_state().control_mode, "erg");
     let _ = shell.finish_ride();
     shell.shutdown();
 }
