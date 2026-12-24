@@ -3787,3 +3787,155 @@ pub struct SchemaRollbackDto {
 pub fn schema_rollback_dto(version: u32) -> SchemaRollbackDto {
     SchemaRollbackDto { version }
 }
+
+// --- Diagnostics and capability contract (RC-12: PLT-10, PLT-12) -------------
+
+/// Storage health of the local store (`DiagnosticsDto.storage`, RC-12,
+/// PLT-10, DSN-09): the database file's size, the free space on its volume
+/// and the counts of stored rides and workout templates. The shell edge reads
+/// the filesystem and the store; the use case formats nothing (D-V4-16).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct StorageDto {
+    /// The database file's size in bytes — DSN-09's `412 MB` storage row.
+    pub database_bytes: u64,
+    /// Free space on the volume holding the store, in bytes — DSN-09's
+    /// `1.6 GB free` value.
+    pub free_bytes: u64,
+    /// How many rides the store holds — UI-45's storage row.
+    pub ride_count: u32,
+    /// How many workout templates the library holds — UI-45's storage row.
+    pub template_count: u32,
+}
+
+/// The [`StorageDto`] of one diagnostics read (RC-12, PLT-10, BE-78): the
+/// database file's size in bytes, free space in bytes and the ride and
+/// template counts.
+pub fn storage_dto(
+    database_bytes: u64,
+    free_bytes: u64,
+    ride_count: u32,
+    template_count: u32,
+) -> StorageDto {
+    StorageDto {
+        database_bytes,
+        free_bytes,
+        ride_count,
+        template_count,
+    }
+}
+
+/// One row of the capability matrix (`DiagnosticsDto.capabilities`, RC-12,
+/// PLT-12, DSN-09 decision 4, UI-45/UI-46): the row word and the state word
+/// this device reports.
+///
+/// The rows are the four rows of PLT-12 in the fixed order `ble`, `ant`,
+/// `backgroundRecording`, `notifications` and **no more** — there is no
+/// `replication` row in v0.4, it lands with the cluster in v0.5 (Q52 = a).
+/// `state` is one of the five contract words: `available` and
+/// `notOnThisDevice` for the hardware rows (`ble`, `ant`), `allowed`,
+/// `denied` and `notAsked` for the permission rows (`backgroundRecording`,
+/// `notifications`). The screen prints a dot **and** the state word, never
+/// colour alone (DSN-09 decision 4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct CapabilityRowDto {
+    /// The capability row word: `ble`, `ant`, `backgroundRecording` or
+    /// `notifications` (the four rows of PLT-12, Q52 = a).
+    pub row: &'static str,
+    /// The capability state word: `available`, `notOnThisDevice`,
+    /// `allowed`, `denied` or `notAsked`.
+    pub state: &'static str,
+}
+
+/// One [`CapabilityRowDto`] row of the capability matrix (RC-12, PLT-12,
+/// BE-78): the row word and the state word this device reports.
+pub fn capability_row_dto(row: &'static str, state: &'static str) -> CapabilityRowDto {
+    CapabilityRowDto { row, state }
+}
+
+/// The answer of `diagnostics {}` (RC-12, PLT-10, PLT-12, DSN-09, BE-78):
+/// the build version, the schema version, storage health, the capability
+/// matrix, the connection-log entry and the sync summary.
+///
+/// `version` is the shell edge's build version (`env!("CARGO_PKG_VERSION")`
+/// passed as a string); `schemaVersion` is the store's `user_version`
+/// (BE-69) — both are rendered by UI-45 (the requirement governs, plan §6
+/// item 20). `connectionLog` nests the existing BE-51 preview
+/// ([`ConnectionLogPreviewDto`]): format, ride id, entry count and the
+/// suggested file name — never a raw payload and never an entry line
+/// (DSN-09 decision 3: the raw detail lives in the exported file only).
+/// `syncSummary` is the existing RC-11 [`SyncStatusDto`] while a destination
+/// is configured, `null` otherwise; it carries the credential record only
+/// (`saved`/`lastFour`/`state`), never a key (D-V4-12). The DTO carries no
+/// replication field in v0.4 (Q52 = a).
+///
+/// Commands fixed by RC-12: `diagnostics {}` answers this DTO;
+/// `export_diagnostics { format, destinationPath }` answers
+/// [`DiagnosticsReportDto`]; the save dialog is the existing
+/// `pick_export_destination { suggestedFileName }`.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct DiagnosticsDto {
+    /// The build version string (`env!("CARGO_PKG_VERSION")` at the shell
+    /// edge) — UI-45's build row.
+    pub version: String,
+    /// The schema version the open store runs at (`user_version`, BE-69) —
+    /// UI-45's schema row.
+    pub schema_version: u32,
+    /// Storage health: database and free bytes, ride and template counts —
+    /// UI-45's storage section.
+    pub storage: StorageDto,
+    /// The capability matrix: the four rows of PLT-12 in fixed order —
+    /// UI-45's capability section and UI-46's surfaces.
+    pub capabilities: Vec<CapabilityRowDto>,
+    /// The connection-log entry: the existing BE-51 preview (format, ride
+    /// id, entry count, suggested file name) — no raw payload.
+    pub connection_log: ConnectionLogPreviewDto,
+    /// The sync summary: the RC-11 [`SyncStatusDto`] while a destination is
+    /// configured, `null` otherwise — UI-45's sync section.
+    pub sync_summary: Option<SyncStatusDto>,
+}
+
+/// The written-state answer of `export_diagnostics { format,
+/// destinationPath }` (RC-12, PLT-10, BE-78, DSN-09): the format that was
+/// written (`json` or `text`), the file's name, its size in bytes and the
+/// full path written — the written state UI-45 prints without path
+/// arithmetic. Nothing is uploaded (DSN-09 decision 8: the report is written
+/// where the operator chooses). No job, progress or cancel type: the write is
+/// one synchronous answer or an error.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct DiagnosticsReportDto {
+    /// The format that was written: `json` or `text` (UI-45's `Export
+    /// report` choice).
+    pub format: &'static str,
+    /// The file's name — the last component of `place`.
+    pub file_name: String,
+    /// The file's size in bytes (UI-45's written state prints the size).
+    pub byte_count: u64,
+    /// The full path actually written — the path the operator chose in the
+    /// OS save dialog; UI-45's written state names it.
+    pub place: String,
+}
+
+/// The written-state [`DiagnosticsReportDto`] of `export_diagnostics`
+/// (RC-12, PLT-10, BE-78): the format word, the file's name, its size in
+/// bytes and the full path written.
+pub fn diagnostics_report_dto(
+    format: &'static str,
+    file_name: &str,
+    byte_count: u64,
+    place: &str,
+) -> DiagnosticsReportDto {
+    DiagnosticsReportDto {
+        format,
+        file_name: file_name.to_owned(),
+        byte_count,
+        place: place.to_owned(),
+    }
+}

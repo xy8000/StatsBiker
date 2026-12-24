@@ -108,6 +108,10 @@ fn every_dto_is_present() {
         "BackupResultDto",
         "RestorePreviewDto",
         "RestoreResultDto",
+        "StorageDto",
+        "CapabilityRowDto",
+        "DiagnosticsDto",
+        "DiagnosticsReportDto",
     ] {
         assert!(
             COMMITTED.contains(&format!("export type {name} = ")),

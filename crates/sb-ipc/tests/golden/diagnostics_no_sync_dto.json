@@ -1,0 +1,35 @@
+{
+  "version": "0.1.17",
+  "schemaVersion": 1,
+  "storage": {
+    "databaseBytes": 65536,
+    "freeBytes": 1600000000,
+    "rideCount": 0,
+    "templateCount": 5
+  },
+  "capabilities": [
+    {
+      "row": "ble",
+      "state": "available"
+    },
+    {
+      "row": "ant",
+      "state": "notOnThisDevice"
+    },
+    {
+      "row": "backgroundRecording",
+      "state": "notOnThisDevice"
+    },
+    {
+      "row": "notifications",
+      "state": "allowed"
+    }
+  ],
+  "connectionLog": {
+    "format": "json",
+    "rideId": null,
+    "entryCount": 0,
+    "suggestedFileName": null
+  },
+  "syncSummary": null
+}
