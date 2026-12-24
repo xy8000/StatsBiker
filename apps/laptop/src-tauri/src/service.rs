@@ -64,7 +64,7 @@ use sb_ipc::{
 use sb_ports::{
     AthleteSettings, HistoryRange, HistorySort, HostCapabilities, PortError, RememberedDevice,
     RideLogPort, ScanCancel, Secret, SyncDestination, SyncQueuePort, SyncRemoteCheckPort,
-    SyncSwitchKind, SyncSwitchesPort, TrainerGearWattsPort, UploadReport,
+    SyncSwitchKind, SyncSwitchesPort, TrainerGearWattsPort, UploadPort, UploadReport,
 };
 
 use crate::clock::{local_date, local_stamp};
@@ -129,6 +129,25 @@ struct ShellInner {
     published: Arc<Mutex<SessionStateDto>>,
     /// The I/O edge the lane submits tickets and reconnect jobs to.
     io: Arc<Io>,
+    /// The injected upload port of the offline proof (BE-75, PLT-05, D-V4-15):
+    /// `None` in production, where every upload path builds the Intervals.icu
+    /// client at `Runtime::upload_base_url`; `Some(double)` when the shell was
+    /// built through [`Shell::from_runtime_with_upload`], so a test wires the
+    /// sync-port double whose `upload` panics if called (or counts the calls).
+    upload: Option<Box<dyn UploadPort + Send>>,
+}
+
+/// Pick the upload port of one shell call (BE-75, PLT-05, D-V4-15): the
+/// injected sync-port double when the shell has one, else the real
+/// Intervals.icu client built for this call.
+fn pick_upload<'a>(
+    injected: &'a Option<Box<dyn UploadPort + Send>>,
+    real: &'a sb_adapter_sync::IntervalsUpload,
+) -> &'a dyn UploadPort {
+    match injected.as_deref() {
+        Some(double) => double,
+        None => real,
+    }
 }
 
 /// The service the command surface forwards to. Cheap to clone: every method
@@ -1339,12 +1358,14 @@ impl ShellInner {
         let runtime = &self.runtime;
         let upload = sb_adapter_sync::IntervalsUpload::new(runtime.upload_base_url.clone());
         let files = sb_adapter_export::RideFiles::new();
+        // BE-75, PLT-05: the injected port double when the shell carries one.
+        let port = pick_upload(&self.upload, &upload);
         upload_finalised_ride(
             &runtime.log,
             &runtime.log,
             &runtime.log,
             &files,
-            &upload,
+            port,
             ride_id,
             api_key,
         )
@@ -1663,10 +1684,12 @@ impl ShellInner {
             let ShellInner {
                 runtime,
                 sync_store,
+                upload,
                 ..
             } = self;
             let files = sb_adapter_export::RideFiles::new();
-            let upload = sb_adapter_sync::IntervalsUpload::new(runtime.upload_base_url.clone());
+            let real = sb_adapter_sync::IntervalsUpload::new(runtime.upload_base_url.clone());
+            let port = pick_upload(upload, &real);
             let ports = SyncRunPorts {
                 switches: &runtime.log,
                 queue: &mut *sync_store,
@@ -1674,7 +1697,7 @@ impl ShellInner {
                 log: &runtime.log,
                 history: &runtime.log,
                 file: &files,
-                upload: &upload,
+                upload: port,
             };
             match kind {
                 SyncRunKind::Due => sb_app::run_due(ports, &mut credential, now_ms),
@@ -2504,7 +2527,7 @@ impl Shell {
     /// after the window exists (#281).
     pub fn open(data_dir: impl AsRef<Path>) -> Result<Self, ErrorDto> {
         let runtime = wire(data_dir).map_err(port_error)?;
-        Self::build(runtime, TICK_PERIOD, true, true)
+        Self::build(runtime, TICK_PERIOD, true, true, None)
     }
 
     /// Build the shell over an already wired runtime with an explicit tick
@@ -2515,7 +2538,25 @@ impl Shell {
     /// `connecting` until [`Shell::start_remembered_devices`] queues the
     /// background reconnect.
     pub fn from_runtime(runtime: Runtime, tick_period: Duration) -> Result<Self, ErrorDto> {
-        Self::build(runtime, tick_period, false, false)
+        Self::build(runtime, tick_period, false, false, None)
+    }
+
+    /// Build the shell like [`Self::from_runtime`] with an injected upload
+    /// port (BE-75, PLT-05, D-V4-15): the offline proof wires a sync-port
+    /// double whose `upload` panics if called (or a double that answers
+    /// without a socket), so every upload path of the shell — `finish_ride`'s
+    /// enqueue, `sync_tick`/`sync_now`/`repair_ride` and the one-shot
+    /// `upload_ride_once` — goes through that double instead of the
+    /// Intervals.icu client at [`Runtime::upload_base_url`]. Production uses
+    /// `open`/`from_runtime`, which build the client per call. The runner
+    /// thread is not started here (as in `from_runtime`); `start_sync_runner`
+    /// or `sync_tick` drives the passes.
+    pub fn from_runtime_with_upload(
+        runtime: Runtime,
+        tick_period: Duration,
+        upload: Box<dyn UploadPort + Send>,
+    ) -> Result<Self, ErrorDto> {
+        Self::build(runtime, tick_period, false, false, Some(upload))
     }
 
     /// Hand the remembered devices registered as `connecting` to the device
@@ -2534,6 +2575,7 @@ impl Shell {
         tick_period: Duration,
         poller: bool,
         start_sync_runner: bool,
+        upload: Option<Box<dyn UploadPort + Send>>,
     ) -> Result<Self, ErrorDto> {
         // BE-62: the sync queue, the switches and the credential record are
         // written through `&mut` while the ride reads borrow `runtime.log`;
@@ -2611,6 +2653,7 @@ impl Shell {
             last_finished: None,
             published: Arc::clone(&published),
             io: Arc::clone(&io),
+            upload,
         };
         let (done_tx, done_rx) = mpsc::channel();
         let join = std::thread::Builder::new()

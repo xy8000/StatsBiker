@@ -48,7 +48,7 @@ use std::collections::VecDeque;
 use std::fmt;
 use std::io::{self, Read, Write};
 use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
@@ -332,6 +332,16 @@ impl FakeIntervalsServer {
         lock(&self.shared.requests).len()
     }
 
+    /// How many TCP connections the server accepted (BE-75, PLT-05, D-V4-15):
+    /// the offline proof asserts `0` on a fresh install and on a ride that
+    /// never needs a connection. A connection that closes before sending a
+    /// request counts too — the count is the socket-level proof, taken before
+    /// any HTTP request is read. A refused connection never reaches the accept
+    /// loop and leaves the count unchanged.
+    pub fn connection_count(&self) -> usize {
+        self.shared.connections_accepted.load(Ordering::SeqCst)
+    }
+
     /// The most recent captured request, if any.
     pub fn last_request(&self) -> Option<CapturedRequest> {
         lock(&self.shared.requests).last().cloned()
@@ -365,6 +375,7 @@ impl fmt::Debug for FakeIntervalsServer {
         f.debug_struct("FakeIntervalsServer")
             .field("address", &self.address)
             .field("requests", &self.request_count())
+            .field("connections", &self.connection_count())
             .field("answers_remaining", &self.answers_remaining())
             .finish()
     }
@@ -382,6 +393,7 @@ struct Shared {
     requests: Mutex<Vec<CapturedRequest>>,
     connections: Mutex<Vec<JoinHandle<()>>>,
     open_connections: Mutex<Vec<TcpStream>>,
+    connections_accepted: AtomicUsize,
     stop: AtomicBool,
 }
 
@@ -398,6 +410,7 @@ fn accept_loop(listener: TcpListener, shared: Arc<Shared>) {
         }
         match listener.accept() {
             Ok((stream, _peer)) => {
+                shared.connections_accepted.fetch_add(1, Ordering::SeqCst);
                 let connection_shared = Arc::clone(&shared);
                 let spawned = thread::Builder::new()
                     .name("fake-intervals-connection".into())
@@ -1345,6 +1358,42 @@ mod tests {
         // Refusing again is a no-op: the accept thread is already joined.
         server.refuse_connections();
         assert_eq!(server.request_count(), 0);
+    }
+
+    #[test]
+    fn connection_count_counts_accepted_sockets_requests_or_bare_and_never_a_refused_one() {
+        let mut server = FakeIntervalsServer::start();
+        assert_eq!(server.connection_count(), 0, "nothing connected yet");
+
+        // One scripted request: one accepted socket and one captured request.
+        server.script_status(200);
+        let response = send_upload(server.address(), "ride-1", b"FIT");
+        assert_eq!(response.status, 200);
+        assert_eq!(server.request_count(), 1);
+        assert_eq!(server.connection_count(), 1, "the request's own socket");
+
+        // A bare connection that sends nothing is still a connection (the
+        // socket-level proof, BE-75) while no request is captured for it.
+        let stream = TcpStream::connect(server.address()).expect("connect");
+        drop(stream);
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while server.connection_count() < 2 && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(server.connection_count(), 2);
+        assert_eq!(
+            server.request_count(),
+            1,
+            "the empty socket captured no request"
+        );
+
+        // A refused connection never reaches the accept loop: the count stays.
+        let address = server.address();
+        server.refuse_connections();
+        let error = TcpStream::connect(address).expect_err("the port refuses connections");
+        assert_eq!(error.kind(), io::ErrorKind::ConnectionRefused, "{error:?}");
+        assert_eq!(server.connection_count(), 2);
+        assert_eq!(server.request_count(), 1);
     }
 
     #[test]

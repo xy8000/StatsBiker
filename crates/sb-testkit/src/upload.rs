@@ -21,6 +21,8 @@
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::fmt;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use sb_domain::{ExportFormat, ExportModel, RemoteActivity, RideId};
 use sb_ports::{
@@ -82,6 +84,79 @@ impl From<&UploadRequest> for CapturedUpload {
 #[derive(Default)]
 pub struct FakeUpload {
     state: RefCell<UploadState>,
+}
+
+/// The offline-proof upload double (BE-75, PLT-05, D-V4-15): [`UploadPort::upload`]
+/// **panics if called**, so a ride path that reaches the upload port fails the
+/// test loudly instead of answering an upload. [`Self::call_count`] stays
+/// readable for the zero-call assertion (`0` on a pass that never called it).
+///
+/// The shell wires it through `Shell::from_runtime_with_upload`; the `sb-app`
+/// use-case tests pass it straight into `upload_finalised_ride` / `run_due`.
+/// Cloning shares the one call counter, so a test keeps a probe beside the
+/// boxed double it hands over and asserts zero calls after the run.
+#[derive(Clone, Default)]
+pub struct PanickingUpload {
+    calls: Arc<AtomicUsize>,
+}
+
+impl PanickingUpload {
+    /// A fresh double: zero calls so far, panics on the first one.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// How many times `upload` was called — always `0` in a passing test,
+    /// because the first call panics.
+    pub fn call_count(&self) -> usize {
+        self.calls.load(Ordering::SeqCst)
+    }
+}
+
+impl UploadPort for PanickingUpload {
+    fn upload(&self, _request: &UploadRequest) -> Result<UploadReport, PortError> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        panic!(
+            "PLT-05: the upload port was called — a ride never needs a connection, \
+             this offline path must make zero upload calls"
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sb_domain::RideId;
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    #[test]
+    fn the_panicking_upload_double_counts_the_call_then_panics_without_the_key() {
+        let upload = PanickingUpload::new();
+        assert_eq!(upload.call_count(), 0);
+        let request = UploadRequest {
+            destination: SyncDestination::Intervals,
+            ride_id: RideId::new("ride-offline-0").unwrap(),
+            external_id: "statsbiker:ride-offline-0".to_string(),
+            file_name: "ride.fit".to_string(),
+            fit_bytes: b"FIT".to_vec(),
+            name: "Free ride".to_string(),
+            api_key: Secret::new("test-key-not-real"),
+        };
+        let failure = catch_unwind(AssertUnwindSafe(|| upload.upload(&request)))
+            .expect_err("the double panics instead of uploading");
+        let message = failure
+            .downcast_ref::<String>()
+            .cloned()
+            .or_else(|| {
+                failure
+                    .downcast_ref::<&str>()
+                    .map(|text| (*text).to_string())
+            })
+            .unwrap_or_default();
+        assert!(message.contains("PLT-05"), "{message}");
+        assert!(!message.contains("test-key-not-real"), "{message}");
+        assert_eq!(upload.call_count(), 1);
+    }
 }
 
 #[derive(Default)]
