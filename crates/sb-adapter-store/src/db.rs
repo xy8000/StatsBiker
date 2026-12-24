@@ -57,6 +57,13 @@ pub const DATABASE_FILE_NAME: &str = "statsbiker.db";
 /// error instead of a hang.
 pub const BUSY_TIMEOUT: Duration = Duration::from_millis(3_000);
 
+/// How long an opening instance waits for another instance's migration run
+/// before giving up (#282 R2): a migration run is many short transactions,
+/// each committed on its own, so the wait can span the whole run — longer
+/// than any single commit or checkpoint the `BUSY_TIMEOUT` covers. A lock
+/// held for the whole budget still fails loudly with `database is locked`.
+const MIGRATION_WAIT: Duration = Duration::from_secs(30);
+
 /// A Rust step that runs inside the migration transaction after its SQL.
 type MigrationBackfill = fn(&SqliteStore, &rusqlite::Transaction<'_>) -> Result<(), PortError>;
 
@@ -346,9 +353,12 @@ impl SqliteStore {
     fn migrate(&self) -> Result<(), PortError> {
         let conn = self.conn();
         let target = MIGRATIONS.last().map_or(0, |m| m.version);
+        // A second starting instance may find every short migration
+        // transaction of the first one in a row; one busy-timeout window is
+        // sized for a single commit, so the begin is retried across the
+        // migration-run budget instead of failing on the first busy (#282 R2).
         loop {
-            let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)
-                .map_err(|e| PortError::Store(format!("sqlite: begin immediate: {e}")))?;
+            let tx = begin_immediate(conn, MIGRATION_WAIT)?;
             let current: i64 = tx
                 .query_row("PRAGMA user_version", [], |row| row.get(0))
                 .map_err(db_error)?;
@@ -383,6 +393,29 @@ impl SqliteStore {
             tx.pragma_update(None, "user_version", i64::from(migration.version))
                 .map_err(db_error)?;
             tx.commit().map_err(db_error)?;
+        }
+    }
+}
+
+/// Begin the migration's `IMMEDIATE` write transaction, retrying while
+/// another connection holds the lock, for at most `wait` (#282 R2). A lock
+/// held past the budget answers the store error instead of hanging.
+fn begin_immediate<'conn>(
+    conn: &'conn Connection,
+    wait: Duration,
+) -> Result<Transaction<'conn>, PortError> {
+    let deadline = std::time::Instant::now() + wait;
+    loop {
+        match Transaction::new_unchecked(conn, TransactionBehavior::Immediate) {
+            Ok(tx) => return Ok(tx),
+            Err(error) if sqlite_busy(&error) && std::time::Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Err(error) => {
+                return Err(PortError::Store(format!(
+                    "sqlite: begin immediate: {error}"
+                )));
+            }
         }
     }
 }
@@ -428,6 +461,33 @@ mod tests {
             assert_eq!(migration.version, index as u32 + 1);
             assert!(!migration.sql.trim().is_empty());
         }
+    }
+
+    #[test]
+    fn a_lock_held_past_the_migration_wait_fails_with_database_is_locked() {
+        let path = scratch_db("migrate-timeout");
+        let holder = Connection::open(&path).unwrap();
+        holder.execute_batch("BEGIN IMMEDIATE;").unwrap();
+        let waiter = Connection::open(&path).unwrap();
+
+        let started = std::time::Instant::now();
+        let error = match begin_immediate(&waiter, Duration::from_millis(80)) {
+            Ok(_) => panic!("the begin fails after the wait"),
+            Err(error) => error,
+        };
+        let waited = started.elapsed();
+
+        assert!(
+            matches!(error, PortError::Store(ref message) if message.contains("locked")),
+            "the refusal names the lock: {error:?}"
+        );
+        assert!(
+            waited >= Duration::from_millis(80),
+            "the begin retried for the whole wait, took {waited:?}"
+        );
+        drop(waiter);
+        let _ = holder.execute_batch("ROLLBACK;");
+        let _ = fs::remove_dir_all(path.parent().unwrap());
     }
 
     #[test]

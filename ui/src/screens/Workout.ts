@@ -14,10 +14,10 @@
 //     absolutely placed so showing or hiding it never moves the gauge
 //     (NFR-27);
 //   - the zone progress bar (`<sb-zone-progress-bar>`, UI-11) directly under
-//     the gauge. It is NOT mounted on a free ride: WKT-26 and the `07` frame
-//     draw no progress bar (no plan, no zones) and card UI-13 says "no zone
-//     bar" — recorded conflict with LIVE-11's neutral elapsed bar, which the
-//     component can still render for a screen that wants it;
+//     the gauge. It is NOT mounted on a free ride: WKT-26 and LIVE-11
+//     (amended 2026-12-24, issue 348) draw no progress bar at all on a free
+//     ride — with no plan there is no timeline to divide, so the neutral
+//     elapsed bar named in the 2026-12-20 revision is withdrawn;
 //   - the four-row / ten-number body of LIVE-01 (358 x 274 at 16, 404): the
 //     `NOW` / `AVG` captions, POWER / HEART RATE / CADENCE each current left
 //     and interval average right, then `INTERVAL LEFT` and `WORKOUT LEFT`.
@@ -124,24 +124,32 @@
 //     scale control beside the mode switch (operator report 2026-12-20);
 //   - the wide paused state: the same DSN-14 card (DialogForm 406 wide,
 //     centred) over the frozen wide screen;
-//   - the free ride (WKT-26, operator decision 2026-12-20; v0.1.8 fix): the
-//     chart column is the normal `ChartPanel` + `<sb-ride-graph>` composition
-//     showing the watts actually ridden — no plan band, no zones, no overview
-//     strip, no window switch — and the compact/phone screen keeps the greyed
-//     gauge (LIVE-01; no second graph at that width). Its playhead runs from
-//     0:00 at the left edge of the rolling 10-minute window with the ride
-//     time (operator report 2026-12-20: „der sollte eigentlich bei Null direkt
-//     loslaufen"). The mode switch still flips SIM ↔ ERG: in ERG the stats
-//     column carries the `StatTarget` cell (manual watt target) and the footer
-//     the shared `<sb-stepper>` watt target (step/value from the DTO) in the
-//     ScaleStepper's slot; in SIM that stepper is the manual resistance. The
-//     trio's third cell is `ELAPSED` in both modes (operator report
-//     2026-12-20: the ride time was nowhere on the wide screen in SIM). Neither
+//   - the free ride (WKT-26, operator decisions 2026-12-20; issue 348): the
+//     same composition as a workout, only without a plan and — until a manual
+//     watt target exists — without a target. The chart column is the normal
+//     `ChartPanel` + `<sb-ride-graph>` composition showing the watts actually
+//     ridden — no plan band, no zones, no overview strip, no window switch —
+//     and the playhead runs from 0:00 at the left edge of the rolling
+//     10-minute window with the ride time (operator report 2026-12-20: „der
+//     sollte eigentlich bei Null direkt loslaufen"). The compact gauge is the
+//     same instrument, greyed only while no watt target exists and otherwise
+//     live with the band, dot and delta of the manual target (the same
+//     `targetW === null` rule as the wide `StatTarget` cell and the delta
+//     line). The mode switch still flips SIM ↔ ERG: in ERG the footer (wide)
+//     or band (compact) carries the shared `<sb-stepper>` watt target
+//     (step/value from the DTO) and the wide stats column the `StatTarget`
+//     cell; in SIM that stepper is the manual resistance (gear `0..=9`) and
+//     the reference watt target the core keeps after the first ERG visit
+//     shows the same `StatTarget` cell. The stats column also keeps the
+//     `CurrentBlock` card (ride name and mode line, empty duration/zone, no
+//     progress fill) and the trio's third cell is `ELAPSED` in both modes
+//     (operator report 2026-12-20: the ride time was nowhere on the wide
+//     screen in SIM). The wide topbar names `Free ride · Manual …`. Neither
 //     free-ride stepper shows a bounds line (`bounds: ""`, operator report
 //     2026-12-20: „25 bis 1500 Watt unten unter der Wattzahl — weg damit").
 //     The compact 04 puts the same stepper in its control band, with the
 //     target readout beside it in ERG. No scale control anywhere on a free
-//     ride (no plan).
+//     ride (no plan), no progress bar, no `Next`.
 //
 // The live trace and the plan watts: the read DTO carries both. The wide
 // screen hands `live.graph.samples` (`LiveSampleDto[]`, every recorded sample
@@ -171,9 +179,10 @@
 //     gesture), WKT-12 allows one block action, and the 2026-12-15 `04` master
 //     carries one `bottom-bar-2`: `Next` | `Pause`. The bar is the two-slot
 //     master; the guarded exit is UI-22's `DialogDanger`.
-//   - FREE RIDE progress bar: LIVE-11 asks for a neutral elapsed bar while
-//     WKT-26 and the `07` frame draw no bar; UI-13's card says "no zone bar",
-//     so the bar is detached on a free ride.
+//   - Free-ride progress bar: LIVE-11 asked for a neutral elapsed bar while
+//     WKT-26 and the `07` frame draw no bar; LIVE-11 was amended 2026-12-24
+//     (issue 348) to name no bar at all, and the unused `free-ride` variant
+//     of `<sb-zone-progress-bar>` is removed.
 //   - Free-ride header sub line: the `07` frame draws `Free ride` /
 //     `Manual resistance`; the DTO carries no free-ride name, so the screen
 //     falls back to the catalogue's `Free ride` when `name` is empty.
@@ -1244,11 +1253,18 @@ export class ScreenWorkout extends SbElement {
     const hasFreeTarget = freeRide && mode === "erg" && isFiniteNumber(dto?.targetW ?? null);
     const hasResistance = gear !== null;
     const hasGearStepper = hasFreeTarget || hasResistance;
+    // The one "a watt target exists" rule (WKT-26, LIVE-01, issue 348): a
+    // planned ride always carries one; a free ride only once its manual ERG
+    // target is set — enforced in ERG, kept as the SIM reference after the
+    // round trip. It gates the gauge's greyed state, the wide StatTarget cell
+    // and the wide delta line: no free-ride special case.
+    const targetW = dto !== null && isFiniteNumber(dto.targetW) ? dto.targetW : null;
+    const hasTarget = targetW !== null;
 
     setAttributeIfChanged(this, "data-ride", freeRide ? "free" : "plan");
     setAttributeIfChanged(this, "data-layout", this.#wide ? "wide" : "compact");
     setAttributeIfChanged(this, "data-free-stepper", hasGearStepper ? "true" : "false");
-    this.syncLayout(parts, freeRide, mode, hasFreeTarget, hasResistance);
+    this.syncLayout(parts, freeRide, mode, hasFreeTarget, hasResistance, hasTarget);
 
     // The top row: the ride header (LIVE-01, LIVE-04) and the ERG↔SIM switch
     // in its right-hand space (WKT-29, WKT-18).
@@ -1261,15 +1277,19 @@ export class ScreenWorkout extends SbElement {
     });
     parts.mode.applyProps({ mode, action: WORKOUT_ACTIONS.mode });
 
-    // The gauge (UI-11) — greyed on a free ride (WKT-26); the tolerance band
-    // half width comes from the read contract (`live.toleranceW`, ERG-02),
-    // never computed in the UI.
+    // The gauge (UI-11) — the same instrument as a planned ride (LIVE-01,
+    // LIVE-02): greyed while no watt target exists, and live with the band,
+    // the dot and the delta once one does (manual target, issue 348). The
+    // tolerance band half width comes from the read contract
+    // (`live.toleranceW`, ERG-02), never computed in the UI. The effective-FTP
+    // suffix belongs to the planned ride; a manual target shows the plain
+    // delta.
     parts.gauge.applyProps({
       powerW: live?.powerW ?? null,
-      targetW: freeRide ? null : dto?.targetW ?? null,
+      targetW,
       toleranceW: liveToleranceW(live),
-      effectiveFtpW: dto?.effectiveFtpW ?? null,
-      greyed: freeRide
+      effectiveFtpW: freeRide ? null : dto?.effectiveFtpW ?? null,
+      greyed: !hasTarget
     });
 
     // The notice badge in the gauge's free upper-right space (NTC-02).
@@ -1356,9 +1376,10 @@ export class ScreenWorkout extends SbElement {
     }
 
     // The zone progress bar directly under the gauge (LIVE-11) — plan rides
-    // only: WKT-26 and UI-13's free-ride variant draw no bar. Its cursor reads
-    // the one workout clock, like the graph playhead. The clock is sampled
-    // once per render pass, so every consumer sees the same position.
+    // only: a free ride mounts no bar of any kind (WKT-26, LIVE-11 amended
+    // 2026-12-24). Its cursor reads the one workout clock, like the graph
+    // playhead. The clock is sampled once per render pass, so every consumer
+    // sees the same position.
     const clock = workoutClock(dto);
     if (!freeRide) {
       parts.bar.applyProps({
@@ -1366,8 +1387,7 @@ export class ScreenWorkout extends SbElement {
           zone: block.zone,
           durationS: block.durationS
         })),
-        progressPermille: clock.progressPermille,
-        freeRide: false
+        progressPermille: clock.progressPermille
       });
     }
 
@@ -1537,7 +1557,9 @@ export class ScreenWorkout extends SbElement {
     }
 
     // The wide L03 block (UI-20) renders from the same DTO pass.
-    if (this.#wide) this.renderWide(dto, live, freeRide, dto === null ? 0 : dto.elapsedMs);
+    if (this.#wide) {
+      this.renderWide(dto, live, freeRide, dto === null ? 0 : dto.elapsedMs, targetW);
+    }
   }
 
   // ---- wide L03 Ride (UI-20) ------------------------------------------------
@@ -1547,14 +1569,20 @@ export class ScreenWorkout extends SbElement {
     dto: SessionStateDto | null,
     live: LiveReadoutDto | null,
     freeRide: boolean,
-    elapsedMs: number
+    elapsedMs: number,
+    targetW: number | null
   ): void {
     const wide = this.ensureWideParts();
     const mode = this.controlMode;
-    const name =
+    const hasTarget = targetW !== null;
+    const baseName =
       String(dto?.name ?? "").trim() ||
       headerBlockName(dto) ||
       (freeRide ? t("screens.workout.freeRide") : "");
+    // Q6 (issue 348): after issue 349 drops the stepper label the wide topbar carries
+    // the mode line, the same `Free ride · Manual …` context the pause card
+    // prints, so the word resistance stays on the wide free ride.
+    const name = freeRide && baseName !== "" ? `${baseName} · ${freeRideSubtitle(mode)}` : baseName;
 
     wide.topbar.applyProps({
       name,
@@ -1571,7 +1599,9 @@ export class ScreenWorkout extends SbElement {
     // L03 behind the paused scrim keeps its delta line, and dropping the line
     // would move the power cell and the stats column by 24 px (NFR-27).
     const powerW = live?.powerW ?? null;
-    const targetW = targetReadoutW(dto);
+    // The target cell's figure: while paused the 20 % hold the trainer
+    // actually holds (DSN-14), else the full target.
+    const readoutW = targetReadoutW(dto);
     wide.power.applyProps({
       label: metricLabel(
         t("screens.workout.wide.powerLabel"),
@@ -1580,18 +1610,26 @@ export class ScreenWorkout extends SbElement {
       ),
       value: formatMetricValue(powerW),
       unit: isFiniteNumber(powerW) ? t("screens.workout.unit.power") : "",
-      delta: powerDeltaLine(powerW, dto?.targetW ?? null, dto?.effectiveFtpW ?? null),
+      // The delta line reads against an existing target only (issue 348, Befund A):
+      // on a SIM free ride before the first visit to ERG there is none, so the
+      // line stays empty instead of measuring against a hidden target. A
+      // manual target shows the plain `+x W`; the effective-FTP suffix belongs
+      // to the planned ride.
+      delta: freeRide
+        ? powerDeltaLine(powerW, hasTarget ? targetW : null, null)
+        : powerDeltaLine(powerW, targetW, dto?.effectiveFtpW ?? null),
       stale: live?.powerStale === true
     });
 
     // StatTarget: label with the zone word, value 32/600, zone chip. On a free
-    // ride it stands in the target position only in ERG (WKT-26, operator
-    // decision 2026-12-20): the manual watt target takes the slot; in SIM the
-    // free ride has no target (the resistance is the third stat cell below).
-    if (!freeRide || mode === "erg") {
+    // ride it stands in the target position whenever a watt target exists
+    // (WKT-26, issue 348): the enforced manual target in ERG, and the reference the
+    // core keeps in SIM after the first ERG visit; a SIM free ride before that
+    // has no target and no card.
+    if (!freeRide || hasTarget) {
       wide.target.applyProps({
         label: wideTargetLabel(dto, live),
-        value: targetW === null ? "" : formatWatts(targetW),
+        value: readoutW === null ? "" : formatWatts(readoutW),
         zone: live?.targetZone ?? ""
       });
     }
@@ -1639,6 +1677,17 @@ export class ScreenWorkout extends SbElement {
         cell2Label: third.label,
         cell2Value: third.value,
         cell2Sub: third.sub
+      });
+
+      // CurrentBlock: the same card as a planned ride (Q5, issue 348) — the ride
+      // name and its mode line, with no plan block to draw: empty duration
+      // and zone, no progress fill (the track box stays, NFR-59).
+      wide.current.applyProps({
+        name: baseName,
+        sub: freeRideSubtitle(mode),
+        duration: "",
+        zone: "",
+        progressPermille: null
       });
     } else {
       const durationMs = blockDurationMs(dto, live);
@@ -1835,29 +1884,34 @@ export class ScreenWorkout extends SbElement {
 
   /**
    * Plan rides mount the progress bar and the control band; a free ride drops
-   * the progress bar (WKT-26, WKT-29: no plan strip, no scale stepper, no
-   * zone bar) and shows the shared stepper band only while its manual control
-   * has a DTO value (the ERG watt-target in ERG, the resistance in SIM) —
-   * attach/detach instead of `hidden`, so a ride without the control holds
-   * neither element. Since issue 346 a planned ride's SIM band carries the same
-   * gear stepper (with the target readout beside it) and its ERG band keeps
-   * the ScaleStepper. The bar's and steppers' elements keep their identity
-   * across the layouts.
+   * the progress bar (WKT-26, LIVE-11 amended 2026-12-24: no plan strip, no
+   * progress bar of any kind) and shows the shared stepper band only while its
+   * manual control has a DTO value (the ERG watt-target in ERG, the resistance
+   * in SIM) — attach/detach instead of `hidden`, so a ride without the control
+   * holds neither element. Since issue 346 a planned ride's SIM band carries the
+   * same gear stepper (with the target readout beside it) and its ERG band keeps
+   * the ScaleStepper. Since issue 348 a SIM free ride with its reference watt
+   * target keeps the wide `StatTarget` card (and the current-block card stays in
+   * both widths). The bar's and steppers' elements keep their identity across
+   * the layouts.
    */
   private syncLayout(
     parts: WorkoutParts,
     freeRide: boolean,
     mode: ControlMode,
     hasFreeTarget: boolean,
-    hasResistance: boolean
+    hasResistance: boolean,
+    hasTarget: boolean
   ): void {
     const gearStepper = hasFreeTarget || hasResistance;
     const control = `${mode}:${hasFreeTarget ? "target" : ""}${hasResistance ? "resist" : ""}`;
-    const key = `${this.#wide ? "wide" : "compact"}:${freeRide ? "free" : "plan"}:${control}`;
+    // The target's existence is part of the key: a SIM free ride gains the
+    // StatTarget card the moment its reference target exists (issue 348).
+    const key = `${this.#wide ? "wide" : "compact"}:${freeRide ? "free" : "plan"}:${control}:${hasTarget ? "t" : "-"}`;
     if (key === this.#layoutKey) return;
     this.#layoutKey = key;
     if (this.#wide) {
-      this.applyWideLayout(parts, freeRide, mode, gearStepper, hasResistance);
+      this.applyWideLayout(parts, freeRide, mode, hasTarget, gearStepper, hasResistance);
       return;
     }
     // Coming back from the wide footer the steppers return to the band: the
@@ -1896,25 +1950,28 @@ export class ScreenWorkout extends SbElement {
    * dialog) are never attached; the reserved rail takes the place of the
    * notice dialog (NTC-02). The elements handed to the shared rail/panel slots
    * are appended once — render() never clears them. On a free ride the stats
-   * column shows the target cell in ERG (else the resistance/elapsed cell of
-   * the trio), the chart is the plan-less live graph (no overview strip) and
-   * the footer carries the free ride's stepper (WKT-26). A planned ride in SIM
-   * keeps the target cell and puts the gear stepper in the footer slot the
-   * ScaleStepper holds in ERG (issue 346).
+   * column carries `StatPower`, the `StatTarget` cell while a watt target
+   * exists (enforced in ERG, the kept reference in SIM, issue 348), the
+   * `ELAPSED` trio and the `CurrentBlock` card (issue 348: the same four
+   * cards as a workout), the chart is the plan-less live graph (no overview
+   * strip) and the footer carries the free ride's stepper (WKT-26). A planned
+   * ride in SIM keeps the target cell and puts the gear stepper in the footer
+   * slot the ScaleStepper holds in ERG (issue 346).
    */
   private applyWideLayout(
     parts: WorkoutParts,
     freeRide: boolean,
     mode: ControlMode,
+    hasTarget: boolean,
     hasGearStepper: boolean,
     hasResistance: boolean
   ): void {
     const wide = this.ensureWideParts();
 
     const statsChildren: HTMLElement[] = [wide.power];
-    if (!freeRide || mode === "erg") statsChildren.push(wide.target);
+    if (!freeRide || hasTarget) statsChildren.push(wide.target);
     statsChildren.push(wide.trio);
-    if (!freeRide) statsChildren.push(wide.current);
+    statsChildren.push(wide.current);
     ensureChildren(wide.stats, statsChildren);
 
     if (wide.graph.parentElement !== wide.panel.plotSlot) wide.panel.plotSlot.append(wide.graph);

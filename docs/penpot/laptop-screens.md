@@ -106,6 +106,12 @@ exit, never a permanent menu.
 
 ## L05 Free ride
 
+> **Design record (2026-12-24, #348; no Penpot call made):** the live wide free
+> ride is the L03 composition without a plan — stats column with power, target
+> when set, trio and `CurrentBlock`; live graph with playhead; footer stepper;
+> topbar `Free ride · Manual …` — and no bar at all. The sketch below is the
+> frozen 2026-12-06 frame and is kept for the record only.
+
 - Full-screen shell like L03 — no rail — but **no chart while the athlete is working**
   (2026-12-06): a ride in progress shows one instrument, never a wall of traces. The
   chart belongs to the finished ride.

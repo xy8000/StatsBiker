@@ -40,7 +40,7 @@ use sb_domain::{
     ReconnectOutcome, RideDevice, RideGap, RideHeader, RideId, RideIntervention, RidePlanSnapshot,
     SCALE_DEFAULT_N, SCALE_MAX_N, SCALE_MIN_N, SetpointAttempt, SetpointState, SourcePriority,
     StartModeSource, Watt, WorkoutId, WorkoutTemplate, advance_block, block_elapsed_ms, build_plan,
-    momentary_target, notice_phase, reconnect_delay_ms, resume_execution,
+    erg_tolerance, momentary_target, notice_phase, reconnect_delay_ms, resume_execution,
 };
 use sb_ports::{
     Ack, Capabilities, ClockPort, Finalised, PortError, READ_ONLY_TRAINER_REASON, RememberedDevice,
@@ -1324,7 +1324,13 @@ impl RunningWorkout {
             // (issue #324 F2), so a ramp's middle third travels with its
             // centre dot instead of standing at the ramp's start.
             tolerance_w: if free_ride {
-                None
+                // LIVE-01 / ERG-02 (issue #348): a free ride with a manual
+                // watt target carries the same band as a planned block —
+                // `max(10 W, 5 % of target)`, the one rule the D1 fault
+                // decision reads, so the gauge and a notice cannot disagree.
+                // Without a target (SIM before the first visit to ERG) the
+                // band stays empty and the gauge renders greyed.
+                self.free_target.map(|target| erg_tolerance(target.watts()))
             } else {
                 self.plan.as_ref().and_then(|plan| {
                     let block = plan.block(self.block_index)?;

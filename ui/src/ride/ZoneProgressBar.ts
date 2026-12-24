@@ -16,25 +16,21 @@
 //     colour (white at 85 %, style-guide §15) — a hard edge, never a gradient;
 //   - no labels, no ticks, no scrolling, no animation beyond the linear
 //     advance (the stylesheet carries no transition);
-//   - `freeRide` (WKT-26): no plan, no zones — one neutral elapsed bar in
-//     --color-border-strong on a --color-border-subtle track;
 //   - `static` (UI-15, WKT-23): the whole-ride zone distribution of 05 Summary
 //     — one segment per input zone in the DTO's order (Z1 → Z7), a zone with
 //     no time included (the stylesheet floors every segment at 2 px, style-
 //     guide §13 rule 4) and no completed overlay. `progressPermille` is unused
 //     in this mode.
 //
-// Recorded conflict (PR body): LIVE-11 asks for that neutral elapsed bar on a
-// free ride while WKT-26 and the `07 Free ride` frame draw no bar at all; this
-// card's scope names the neutral bar, so the component renders it and the
-// screen card (UI-13) decides whether to mount the bar on a free ride.
+// A free ride mounts no bar at all (LIVE-11 amended 2026-12-24, WKT-26,
+// issue 348): the neutral elapsed bar variant this component used to carry
+// was never mounted and is removed.
 //
 // Props:
 //   segments            one entry per plan block: `{ zone, durationS }` —
 //                       `LiveReadoutDto.overview` fits it structurally; in
 //                       static mode one entry per zone (Z1 → Z7).
 //   progress-permille   0 … 1000, the plan progress from the read contract.
-//   free-ride           boolean; the neutral elapsed bar.
 //   static              boolean; the static zone distribution (UI-15).
 
 import "./ZoneProgressBar.css";
@@ -51,7 +47,6 @@ export interface ZoneBarInput {
   readonly segments: ReadonlyArray<ZoneSegmentInput>;
   /** Progress through the plan, 0 … 1000 per-mille. */
   readonly progressPermille: number;
-  readonly freeRide?: boolean;
   /** Static mode (UI-15, WKT-23): the whole-ride distribution bar — one segment per zone, no completed overlay. */
   readonly static?: boolean;
 }
@@ -68,13 +63,10 @@ export interface ZoneSegmentGeometry {
 }
 
 export interface ZoneBarGeometry {
-  readonly freeRide: boolean;
   /** Static mode (UI-15): the distribution bar of 05 Summary. */
   readonly static: boolean;
   readonly progressPermille: number;
-  /** Free ride only: the elapsed width of the neutral bar, 0 … 1000. */
-  readonly elapsedPermille: number;
-  /** Plan segments in plan order; empty on a free ride or without a plan. */
+  /** Plan segments in plan order; empty without a plan. */
   readonly segments: ReadonlyArray<ZoneSegmentGeometry>;
 }
 
@@ -96,18 +88,7 @@ function finiteOrZero(value: number | null | undefined): number {
 /** The bar's geometry: widths proportional to `durationS`, completed shares. */
 export function barGeometry(input: ZoneBarInput): ZoneBarGeometry {
   const progressPermille = clamp(finiteOrZero(input.progressPermille), 0, MAX_PERMILLE);
-  const freeRide = input.freeRide === true;
   const isStatic = input.static === true;
-
-  if (freeRide) {
-    return {
-      freeRide: true,
-      static: false,
-      progressPermille,
-      elapsedPermille: progressPermille,
-      segments: []
-    };
-  }
 
   const source = Array.isArray(input.segments) ? input.segments : [];
   const durations = source.map((segment) => {
@@ -122,7 +103,7 @@ export function barGeometry(input: ZoneBarInput): ZoneBarGeometry {
     // included so all seven stay drawn (the stylesheet floors every segment at
     // 2 px, style-guide §13 rule 4), and no completed overlay.
     if (total <= 0) {
-      return { freeRide: false, static: true, progressPermille: 0, elapsedPermille: 0, segments: [] };
+      return { static: true, progressPermille: 0, segments: [] };
     }
     const distribution: ZoneSegmentGeometry[] = source.map((segment, position) => {
       const durationS = durations[position] ?? 0;
@@ -135,16 +116,14 @@ export function barGeometry(input: ZoneBarInput): ZoneBarGeometry {
       };
     });
     return {
-      freeRide: false,
       static: true,
       progressPermille: 0,
-      elapsedPermille: 0,
       segments: distribution
     };
   }
 
   if (total <= 0) {
-    return { freeRide: false, static: false, progressPermille, elapsedPermille: 0, segments: [] };
+    return { static: false, progressPermille, segments: [] };
   }
 
   const riddenS = (progressPermille / MAX_PERMILLE) * total;
@@ -165,10 +144,8 @@ export function barGeometry(input: ZoneBarInput): ZoneBarGeometry {
   });
 
   return {
-    freeRide: false,
     static: false,
     progressPermille,
-    elapsedPermille: progressPermille,
     segments
   };
 }
@@ -189,13 +166,12 @@ function segmentSignature(segments: ReadonlyArray<ZoneSegmentInput>): string {
 
 /** <sb-zone-progress-bar> — the light-DOM host of the bar. */
 export class ZoneProgressBar extends SbElement {
-  static observedAttributes = ["progress-permille", "free-ride", "static"];
-  static override booleanAttributes = ["free-ride", "static"];
+  static observedAttributes = ["progress-permille", "static"];
+  static override booleanAttributes = ["static"];
 
   #segments: ReadonlyArray<ZoneSegmentInput> = [];
   #signature = "";
   #progressPermille = 0;
-  #freeRide = false;
   #static = false;
 
   get segments(): ReadonlyArray<ZoneSegmentInput> {
@@ -228,18 +204,6 @@ export class ZoneProgressBar extends SbElement {
     this.requestRender();
   }
 
-  get freeRide(): boolean {
-    return this.#freeRide;
-  }
-
-  set freeRide(input: boolean | string | null) {
-    const next = input === true || input === "" || input === "true" || input === "free-ride";
-    if (next === this.#freeRide) return;
-    this.#freeRide = next;
-    this.reflectBoolean("free-ride", next);
-    this.requestRender();
-  }
-
   /** Static mode (UI-15): the whole-ride zone distribution bar — no completed overlay. */
   get static(): boolean {
     return this.#static;
@@ -262,16 +226,9 @@ export class ZoneProgressBar extends SbElement {
     this.classList.add("sb-zone-progress-bar");
     this.setAttribute("role", "img");
     this.setAttribute("aria-label", t("components.zoneProgressBar.label"));
-    this.setAttribute(
-      "data-state",
-      this.#freeRide ? "free-ride" : this.#static ? "static" : "workout"
-    );
+    this.setAttribute("data-state", this.#static ? "static" : "workout");
     const geometry = barGeometry(this.input());
 
-    if (geometry.freeRide) {
-      this.replaceChildren(this.elapsedChild(geometry.elapsedPermille));
-      return;
-    }
     this.replaceChildren(
       ...geometry.segments.map((segment) => this.segmentChild(segment, geometry.static))
     );
@@ -281,7 +238,6 @@ export class ZoneProgressBar extends SbElement {
     return {
       segments: this.#segments,
       progressPermille: this.#progressPermille,
-      freeRide: this.#freeRide,
       static: this.#static
     };
   }
@@ -302,13 +258,6 @@ export class ZoneProgressBar extends SbElement {
       completed.style.setProperty("width", `${segment.completedPermille / 10}%`);
       element.append(completed);
     }
-    return element;
-  }
-
-  private elapsedChild(elapsedPermille: number): HTMLSpanElement {
-    const element = document.createElement("span");
-    element.className = "sb-zone-progress-bar__elapsed";
-    element.style.setProperty("width", `${elapsedPermille / 10}%`);
     return element;
   }
 }
