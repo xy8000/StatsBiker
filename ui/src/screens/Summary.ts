@@ -97,6 +97,7 @@
 // composes contract components.
 
 import "./Summary.css";
+import "../lib/tableBand.css";
 import { ButtonPrimary } from "../components/ButtonPrimary";
 import { ButtonSecondary } from "../components/ButtonSecondary";
 import { ChartPanel } from "../components/ChartPanel";
@@ -947,6 +948,11 @@ export class ScreenSummary extends SbElement {
     this.setAttribute("data-layout", this.#wide ? "wide" : "compact");
     this.setAttribute("data-mode", this.#historical ? "historical" : "live");
     const parts = this.ensureParts();
+    // The interval table is ONE element in both compositions: the shared 40 px
+    // accent header band (`.sb-table-band`, ui/src/lib/tableBand.css, ISSUE-260,
+    // #347) rides only in the wide layout; the phone table keeps the neutral
+    // caption header of the DSN-05 Blocks sheet.
+    parts.intervalTable.tHead?.classList.toggle("sb-table-band", this.#wide);
     this.applyLayout(parts);
     // The export flow's fixed overlay stays a child of the screen across a
     // layout switch (applyLayout replaces the screen's children).
@@ -1320,6 +1326,9 @@ export class ScreenSummary extends SbElement {
     }
 
     const head = document.createElement("thead");
+    // The 40 px accent header band is the shared `.sb-table-band`
+    // (ui/src/lib/tableBand.css, ISSUE-260); this sheet adds only the layout.
+    head.className = "sb-table-band";
     const headRow = document.createElement("tr");
     for (const column of WIDE_ZONE_COLUMNS) {
       const th = document.createElement("th");

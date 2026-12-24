@@ -3469,7 +3469,7 @@ command followed by a `devices_state()` re-read.
 |---|---|---|
 | Screen | `src/screens/Devices.ts` + `Devices.css` | `ScreenDevices` (`sb-screen-devices`); wide composition at ≥ 1200 px (`data-layout="wide"` from the shell), compact keeps the UI-32 placeholder body (gap S1) |
 | Header / toolbar | `LaptopShell` + `ScreenHeader` | title `Devices` from the shell; the screen body carries the toolbar row with the `Add device` primary (`ButtonPrimary`, 160 px, 44 px floor, opens the `pair` route) |
-| Table | `.sb-screen-devices__table` | five columns `CATEGORY / DEVICE / CONNECTION / SIGNAL / PRIORITY`, measured plan 260 / 300 / 300 / 220 / 72 at the 1152 table (capped fill: extra width goes to CONNECTION, 1200 narrows the three text columns together), 40 px header band over `bg.subtle`, 56 px rows, one row per `DevicesDto.devices` |
+| Table | `.sb-screen-devices__table` | five columns `CATEGORY / DEVICE / CONNECTION / SIGNAL / PRIORITY`, measured plan 260 / 300 / 300 / 220 / 72 at the 1152 table (capped fill: extra width goes to CONNECTION, 1200 narrows the three text columns together), 40 px header band on `accent.brand` (`.sb-table-band`, ISSUE-260), 56 px rows, one row per `DevicesDto.devices` |
 | Row | native `<button>` + five cells | `Category` = `kind` word (`Trainer` / `Power` / `Heart rate` / `Speed and cadence`), `Device` = name over the role word, `Connection` = state word + dot at the `kind`/`control` tone (`Ready` success, `Not ready` warning, `Disconnected`/`Error` danger), `Signal` = three bars + `Good` / `Fair` / `Poor` / `Unknown` (never a number, `signal_word` thresholds), `Priority` = `CONTROL` / `READ-ONLY` / `PRIORITY n`; a read-only line labels `Read-only · FTMS without Control Point` and `ERG disabled` |
 | Detail panel | `.sb-screen-devices__panel` (320 px beside the table) | `DSN-01 · Devices — roles and states`: title, `<kind> · <role>` meta, `FTMS CHARACTERISTICS` with the six entries and `present` / `missing` verdicts from `missingCharacteristics`, `ERG · RESISTANCE` (`Enabled` / `Disabled` + `readOnlyReason` + the reason body), `RECORDING` line (`Power + Cadence · still recorded`), `SOURCE PRIORITY` per measurable metric (`rank n`, resolved source, `Set as measurement source` → `set_source_priority(metric, [id, …rest])`), footer `Change role` + `Forget` |
 | Regulation line | `.sb-screen-devices__regulation` | `ERG regulates on <control device> · <power source> records only` assembled from `devices` + `resolved` (DEV-04); rendered only when a control device exists |
@@ -3957,8 +3957,20 @@ Three operator findings from the v0.1.11 release feedback, one PR.
   (accent.brand limited to primary action / focus ring / selection / gauge
   dot) are deliberately widened to the table header band on the operator's
   2026-12-21 request; the frozen L04/L08/L12 frames lose their neutral
-  `#212936` header fill. The style guide is not edited here — a docs pass can
-  fold the rule in.
+  `#212936` header fill. **Finding #347 folds the rule in:** the band is now
+  ONE shared sheet `ui/src/lib/tableBand.css` (`.sb-table-band`, the
+  `wideActionBar.css` precedent) mounted by History (L12 thead), Devices (L08
+  flex header row), the Summary wide zone table and the Summary interval
+  table (L04/L11) — the fourth place, which had been left without the band;
+  the screen sheets keep only their layout, and the one band value replaces
+  the three diverging copies (letter-spacing 0.01 / 0.02 em, line-height
+  1.2728 / 40 px). The interval table is ONE element in both compositions:
+  `Summary.ts` toggles the class on its `thead` with `data-layout`, so the
+  phone table keeps the neutral `color.text.secondary` caption header (the
+  DSN-05 Blocks-sheet header, and on the phone `Done` is the one brand
+  surface); the wide interval table also takes the 16 px outer inset of the
+  wide tables (ISSUE-259). The style guide now records the band in §2, §14
+  and §19.
 - **#261 — error screen Details toggle** (`app.ts`, `app.css`,
   `copy/strings.ts`, `fixtures/transport.ts`): a native
   `<button type="button">` labelled `Details` (`Hide details` when open,
@@ -3984,7 +3996,8 @@ Three operator findings from the v0.1.11 release feedback, one PR.
   block would print an extra `Detail:` line); `follow-up:` the wrapper copy
   still calls every `#fail` a bridge outage (`app.error.title`) — split the
   heading for device/command failures; `follow-up:` style-guide §2/§14/§19
-  docs pass for the accent header band.
+  docs pass for the accent header band (closed by finding #347, which records
+  the band in those sections).
 
 Tests: `tests/devices-css.test.ts` (ISSUE-259 padding rules + no
 `padding-inline-end: 0`, accent header + neutral hover), `tests/history-css.test.ts`

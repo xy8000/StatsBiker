@@ -87,6 +87,7 @@
 // no colour literal, no new token, no component added under components/.
 
 import "./Devices.css";
+import "../lib/tableBand.css";
 import { ButtonSecondary } from "../components/ButtonSecondary";
 import { DialogDanger } from "../components/DialogDanger";
 import { DialogForm } from "../components/DialogForm";
@@ -1188,7 +1189,9 @@ export class ScreenDevices extends SbElement {
 
   private createHeaderRow(): HTMLDivElement {
     const row = document.createElement("div");
-    row.className = "sb-screen-devices__header-row";
+    // The header row is a flex div, not a table row: the shared
+    // `.sb-table-band` (ui/src/lib/tableBand.css) carries the 40 px accent band.
+    row.className = "sb-screen-devices__header-row sb-table-band";
     row.setAttribute("role", "row");
     for (const column of COLUMNS) {
       const cell = document.createElement("div");

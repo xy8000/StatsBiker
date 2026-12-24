@@ -21,7 +21,7 @@
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use sb_adapter_store::{DATABASE_FILE_NAME, SqliteStore};
@@ -37,6 +37,15 @@ use sb_testkit::{FakeProbe, FakeTrainer, ManualClock};
 
 const EPOCH_MS: u64 = 1_797_444_000_000;
 const SLOW_TICK: Duration = Duration::from_secs(600);
+
+/// How long a command may take while the device lane is blocked on a connect.
+/// The connect stays blocked until the test releases the gate, so a command
+/// that waited for it would stall for the whole gate, not for this bound.
+/// The limit is deliberately generous: under the llvm-cov coverage job the
+/// instrumented run adds scheduling stalls and store commits (the same class
+/// of flake that took `pause` to 218 ms in `shell_threading_service`), and a
+/// 100 ms wall-clock budget turned that jitter into a red main run.
+const BLOCKED_CONNECT_ANSWER_LIMIT: Duration = Duration::from_secs(2);
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 
@@ -318,7 +327,7 @@ fn the_start_reconnect_does_not_block_the_shell_start() {
     let _ = shell.session_state();
     let command_elapsed = command_started.elapsed();
     assert!(
-        command_elapsed < Duration::from_millis(100),
+        command_elapsed < BLOCKED_CONNECT_ANSWER_LIMIT,
         "commands answer while the trainer is connecting, took {command_elapsed:?}"
     );
 
@@ -333,7 +342,7 @@ fn the_start_reconnect_does_not_block_the_shell_start() {
         .expect("GO answers while the trainer is connecting");
     let go_elapsed = choose_started.elapsed();
     assert!(
-        go_elapsed < Duration::from_millis(200),
+        go_elapsed < BLOCKED_CONNECT_ANSWER_LIMIT,
         "choose + GO answer while connecting, took {go_elapsed:?}"
     );
     assert_eq!(running.state, "running");
@@ -374,6 +383,13 @@ fn the_start_reconnect_does_not_block_the_shell_start() {
 
 /// #282 A3: the bounded startup — ready fast, `Opening` while a second
 /// connection holds the store, readable failure, retryable wait error.
+///
+/// The lock is released by a handshake after the `Opening` checks instead of
+/// a sleep: on the llvm-cov runner a fixed 700 ms release plus a 2.5 s wait
+/// let the shell open race the holder and failed the wait spuriously (main CI,
+/// `the shell opens once the lock is released`). Nothing in the assertion
+/// changes — the lock is guaranteed held while `Opening` is observed and the
+/// retryable zero-wait error is read.
 #[test]
 fn a_slow_store_is_opening_and_a_failure_is_readable() {
     let dir = TempDir::new("slow");
@@ -384,9 +400,14 @@ fn a_slow_store_is_opening_and_a_failure_is_readable() {
     holder
         .execute_batch("BEGIN IMMEDIATE;")
         .expect("hold the write lock");
+    let (release_tx, release_rx) = mpsc::channel::<()>();
     let release = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(700));
-        let _ = holder.execute_batch("COMMIT;");
+        release_rx
+            .recv()
+            .expect("the test signals the lock release");
+        holder
+            .execute_batch("COMMIT;")
+            .expect("commit the held lock");
     });
 
     let startup = Startup::open_bounded(&dir.0, STARTUP_BUDGET);
@@ -408,6 +429,9 @@ fn a_slow_store_is_opening_and_a_failure_is_readable() {
     );
 
     // Once the other connection commits, the same slot yields the shell.
+    release_tx
+        .send(())
+        .expect("the holder waits for the release");
     let shell = startup
         .shell(STARTUP_WAIT)
         .expect("the shell opens once the lock is released");
@@ -415,11 +439,13 @@ fn a_slow_store_is_opening_and_a_failure_is_readable() {
     shell.shutdown();
     release.join().expect("the holder finishes");
 
-    // A failed start is a readable non-retryable error, never a panic.
+    // A failed start is a readable non-retryable error, never a panic. The
+    // budget is generous on purpose: the assertion is the failure kind, and a
+    // loaded instrumented runner must not turn the spawn into an `Opening`.
     let broken = TempDir::new("broken");
     std::fs::write(broken.0.join(DATABASE_FILE_NAME), b"not a sqlite file")
         .expect("the corrupt file is written");
-    let failed = Startup::open_bounded(&broken.0, STARTUP_BUDGET);
+    let failed = Startup::open_bounded(&broken.0, STARTUP_WAIT);
     match &failed {
         Startup::Failed(error) => {
             assert!(!error.retryable);

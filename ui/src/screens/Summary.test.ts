@@ -358,6 +358,13 @@ describe("summary zone distribution (ANA-11, WKT-23)", () => {
 });
 
 describe("summary interval table (WKT-23)", () => {
+  it("keeps the phone header neutral — no accent band on the thead (issue 347)", async () => {
+    const screen = await renderDto(fixtureDto());
+    const thead = screen.querySelector("sb-screen-summary .sb-screen-summary__interval-table thead");
+    expect(thead).not.toBeNull();
+    expect(thead?.classList.contains("sb-table-band")).toBe(false);
+  });
+
   it("has exactly the six named columns and no deviation column", async () => {
     const screen = await renderDto(fixtureDto());
     const table = screen.querySelector("sb-screen-summary .sb-screen-summary__interval-table");
@@ -1804,6 +1811,22 @@ describe("wide L04 Summary (UI-21)", () => {
     expect(screen.querySelectorAll("sb-zone-row")).toHaveLength(7);
     expect(screen.querySelectorAll(".sb-screen-summary__plot")).toHaveLength(1);
     expect(screen.querySelector("sb-ride-graph")).toBeNull();
+  });
+
+  it("puts the shared accent band on the wide zone and interval headers and drops it live on compact (issue 347)", async () => {
+    const { screen } = await renderWideDto(fixtureDto());
+    const zoneThead = screen.querySelector(".sb-screen-summary__wide-zone-table thead");
+    const intervalThead = screen.querySelector(".sb-screen-summary__interval-table thead");
+    expect(zoneThead?.classList.contains("sb-table-band")).toBe(true);
+    expect(intervalThead?.classList.contains("sb-table-band")).toBe(true);
+    // ONE table in both compositions: the band class rides on the same thead.
+    expect(screen.querySelectorAll(".sb-screen-summary__interval-table")).toHaveLength(1);
+
+    screen.wide = false;
+    await flush();
+    const compactThead = screen.querySelector(".sb-screen-summary__interval-table thead");
+    expect(compactThead).not.toBeNull();
+    expect(compactThead?.classList.contains("sb-table-band")).toBe(false);
   });
 
   it("draws the wide L04 zone table with the five columns, plan widths and bare averages", async () => {

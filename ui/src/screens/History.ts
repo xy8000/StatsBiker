@@ -72,6 +72,7 @@
 // Q36 = b draws no duplicate dialog.
 
 import "./History.css";
+import "../lib/tableBand.css";
 import { DialogDanger } from "../components/DialogDanger";
 import { DialogShell } from "../components/DialogShell";
 import { EmptyState } from "../components/EmptyState";
@@ -710,6 +711,9 @@ export class ScreenHistory extends SbElement {
     table.append(colgroup);
 
     const head = document.createElement("thead");
+    // The 40 px accent header band is the shared `.sb-table-band`
+    // (ui/src/lib/tableBand.css); this sheet adds only the table layout.
+    head.className = "sb-table-band";
     const headRow = document.createElement("tr");
     for (const column of WIDE_COLUMNS) {
       const th = document.createElement("th");

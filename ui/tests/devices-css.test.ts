@@ -78,8 +78,8 @@ describe("Devices screen stylesheet (UI-34)", () => {
     expect(source).toMatch(
       /\.sb-screen-devices__header-cell\[data-column="category"\],\s*\.sb-screen-devices__cell\[data-column="category"\]\s*\{/
     );
-    // The drawn 40 px header band and 56 px rows (L12 table rhythm).
-    expect(source).toMatch(/\.sb-screen-devices__header-row\s*\{[^}]*block-size:\s*40px;/);
+    // The drawn 40 px header band is the shared `.sb-table-band` (ISSUE-260,
+    // finding #347); the screen keeps the 56 px row rhythm (L12).
     expect(source).toMatch(/\.sb-screen-devices__row\s*\{[^}]*min-block-size:\s*56px;/);
   });
 
@@ -101,12 +101,25 @@ describe("Devices screen stylesheet (UI-34)", () => {
     expect(source).not.toContain("padding-inline-end: 0");
   });
 
-  it("gives the header band the accent fill and the on-brand caption (ISSUE-260)", () => {
+  it("gives the header band the accent fill and the on-brand caption (ISSUE-260, #347)", () => {
     const source = css();
+    // The band is the shared `.sb-table-band` layer (ui/src/lib/tableBand.css),
+    // mounted by Devices.ts on the flex header row; the screen sheet keeps only
+    // the layout (no second copy of the band rule).
+    const shared = stripComments(readCss("src/lib/tableBand.css"));
+    const band = /\.sb-table-band\s*\{([^}]*)\}/.exec(shared)?.[1] ?? "";
+    expect(band).toContain("background-color: var(--color-accent-brand)");
+    expect(band).toContain("color: var(--color-accent-on-brand)");
+    expect(band).toContain("block-size: 40px");
+    expect(band).not.toContain("var(--color-bg-subtle)");
+    expect(colourLiterals(shared)).toEqual([]);
+    expect(unresolvedVars(shared)).toEqual([]);
+    const devicesTs = readCss("src/screens/Devices.ts");
+    expect(devicesTs).toContain('import "../lib/tableBand.css"');
+    expect(devicesTs).toContain("sb-screen-devices__header-row sb-table-band");
     const header = /\.sb-screen-devices__header-row\s*\{[^}]*\}/.exec(source)?.[0] ?? "";
-    expect(header).toContain("background-color: var(--color-accent-brand)");
-    expect(header).toContain("color: var(--color-accent-on-brand)");
-    expect(header).not.toContain("var(--color-bg-subtle)");
+    expect(header).not.toContain("background-color");
+    expect(header).not.toContain("color-accent-brand");
     // The hover fill stays neutral so the band and a hovered row differ.
     expect(source).toMatch(
       /\.sb-screen-devices__row:hover,\s*\.sb-screen-devices__row:focus-visible\s*\{[^}]*background-color:\s*var\(--color-bg-subtle\)/

@@ -384,15 +384,31 @@ test("a History row opens 05 Summary as a past ride at compact and medium width 
   expect(errors).toEqual([]);
 });
 
-test("the tables keep an inline inset and the wide zone table header uses the accent band (ISSUE-259, ISSUE-260)", async ({
+/** Resolve a token to its computed `rgb(...)` value in the live page. */
+async function tokenColor(page: Page, token: string): Promise<string> {
+  return page.evaluate((name: string) => {
+    const probe = document.createElement("span");
+    probe.style.color = `var(${name})`;
+    document.body.append(probe);
+    const resolved = getComputedStyle(probe).color;
+    probe.remove();
+    return resolved;
+  }, token);
+}
+
+test("the tables keep an inline inset and the wide table headers use the accent band (ISSUE-259, ISSUE-260, #347)", async ({
   page
 }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
 
-  // Compact interval table at 390 px: 8 px air on both sides.
+  // Compact interval table at 390 px: 8 px air on both sides, neutral caption
+  // header (no fill — `Done` is the phone's one brand surface, #347).
   await page.setViewportSize({ width: 390, height: 900 });
   await page.goto("/?route=summary&fixture=default");
+  const brand = await tokenColor(page, "--color-accent-brand");
+  const onBrand = await tokenColor(page, "--color-accent-on-brand");
+  const textSecondary = await tokenColor(page, "--color-text-secondary");
   const intervalTable = page.locator("sb-screen-summary .sb-screen-summary__interval-table");
   await expect(intervalTable).toBeVisible();
   const compact = await measureTableEdges(page, {
@@ -406,6 +422,21 @@ test("the tables keep an inline inset and the wide zone table header uses the ac
   expect(compact.rowLastTextRight ?? 0).toBeLessThanOrEqual(compact.tableRight - 6);
   expect(compact.headerFirstCellLeft).toBe(compact.rowFirstCellLeft);
   expect(compact.headerLastCellRight).toBe(compact.rowLastCellRight);
+
+  const compactHeader = await intervalTable
+    .locator("thead th")
+    .first()
+    .evaluate((element) => {
+      const style = getComputedStyle(element);
+      return {
+        fill: style.backgroundColor,
+        color: style.color,
+        height: element.getBoundingClientRect().height
+      };
+    });
+  expect(compactHeader.fill).toBe("rgba(0, 0, 0, 0)");
+  expect(compactHeader.color).toBe(textSecondary);
+  expect(compactHeader.height).toBeLessThan(40);
 
   // Wide L04 zone table at 1440 px: 16 px edge inset, header band the accent.
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -425,18 +456,116 @@ test("the tables keep an inline inset and the wide zone table header uses the ac
   expect(wide.headerFirstCellLeft).toBe(wide.rowFirstCellLeft);
   expect(wide.headerLastCellRight).toBe(wide.rowLastCellRight);
 
-  const headerFill = await zoneTable
+  const zoneHeader = await zoneTable
     .locator("thead th")
     .first()
-    .evaluate((element) => getComputedStyle(element).backgroundColor);
+    .evaluate((element) => {
+      const style = getComputedStyle(element);
+      return {
+        fill: style.backgroundColor,
+        color: style.color,
+        height: element.getBoundingClientRect().height
+      };
+    });
+  expect(zoneHeader.fill).toBe(brand);
+  expect(zoneHeader.color).toBe(onBrand);
+  expect(zoneHeader.height).toBeGreaterThanOrEqual(39.5);
+  expect(zoneHeader.height).toBeLessThanOrEqual(40.5);
   const rowFill = await zoneTable
     .locator("tbody tr")
     .first()
     .locator("td")
     .last()
     .evaluate((element) => getComputedStyle(element).backgroundColor);
-  expect(rowFill).not.toBe(headerFill);
+  expect(rowFill).not.toBe(zoneHeader.fill);
+
+  // Wide interval table (#347): the same 40 px band, the same 16 px edges as
+  // the zone table above it, and the numeric headers right-aligned over their
+  // values (style-guide §19).
+  const wideInterval = await measureTableEdges(page, {
+    table: ".sb-screen-summary__interval-table",
+    headerCell: "thead th",
+    row: ".sb-screen-summary__interval-row",
+    cell: "th, td"
+  });
+  expect(wideInterval.headerFirstTextLeft ?? 0).toBeGreaterThanOrEqual(
+    wideInterval.tableLeft + 12
+  );
+  expect(wideInterval.rowFirstTextLeft ?? 0).toBeGreaterThanOrEqual(wideInterval.tableLeft + 12);
+  expect(wideInterval.headerLastTextRight ?? 0).toBeLessThanOrEqual(
+    wideInterval.tableRight - 12
+  );
+  expect(wideInterval.rowLastTextRight ?? 0).toBeLessThanOrEqual(wideInterval.tableRight - 12);
+  expect(wideInterval.headerFirstCellLeft).toBe(wideInterval.rowFirstCellLeft);
+  expect(wideInterval.headerLastCellRight).toBe(wideInterval.rowLastCellRight);
+  // Both tables of the page start on the same inset (ZONE and BLOCK line up).
+  expect(wideInterval.tableLeft).toBeCloseTo(wide.tableLeft, 0);
+  expect(wideInterval.headerFirstTextLeft ?? 0).toBeCloseTo(wide.headerFirstTextLeft ?? 0, 0);
+
+  const intervalHeader = await intervalTable
+    .locator("thead th")
+    .first()
+    .evaluate((element) => {
+      const style = getComputedStyle(element);
+      return {
+        fill: style.backgroundColor,
+        color: style.color,
+        height: element.getBoundingClientRect().height
+      };
+    });
+  expect(intervalHeader.fill).toBe(zoneHeader.fill);
+  expect(intervalHeader.fill).toBe(brand);
+  expect(intervalHeader.color).toBe(onBrand);
+  expect(intervalHeader.height).toBeGreaterThanOrEqual(39.5);
+  expect(intervalHeader.height).toBeLessThanOrEqual(40.5);
+  const intervalRowFill = await intervalTable
+    .locator(".sb-screen-summary__interval-row")
+    .first()
+    .locator("td")
+    .last()
+    .evaluate((element) => getComputedStyle(element).backgroundColor);
+  expect(intervalRowFill).not.toBe(intervalHeader.fill);
+
+  const alignment = await page.evaluate(() => {
+    const table = document.querySelector("sb-screen-summary .sb-screen-summary__interval-table");
+    const row = document.querySelector(
+      "sb-screen-summary .sb-screen-summary__interval-row"
+    );
+    if (table === null || row === null) throw new Error("interval table missing");
+    const textRight = (cell: Element): number => {
+      const range = document.createRange();
+      range.selectNodeContents(cell);
+      return range.getBoundingClientRect().right;
+    };
+    const headers = Array.from(table.querySelectorAll("thead th"));
+    return ["duration", "targetW", "avgW", "avgCadence", "avgHr"].map((key) => {
+      const header = headers.find((node) => node.getAttribute("data-column") === key);
+      const cell = row.querySelector(`[data-column="${key}"]`);
+      if (header === undefined || cell === null) throw new Error(`interval column ${key} missing`);
+      return {
+        column: key,
+        align: getComputedStyle(header).textAlign,
+        headerRight: textRight(header),
+        cellRight: textRight(cell)
+      };
+    });
+  });
+  for (const column of alignment) {
+    expect(["right", "end"], column.column).toContain(column.align);
+    expect(Math.abs(column.headerRight - column.cellRight), column.column).toBeLessThanOrEqual(1.5);
+  }
+
+  // Live switch to the phone: the band leaves the same thead (#347).
+  await page.setViewportSize({ width: 390, height: 900 });
+  await expect
+    .poll(async () =>
+      page
+        .locator("sb-screen-summary .sb-screen-summary__interval-table thead")
+        .evaluate((element) => getComputedStyle(element.querySelector("th") ?? element).backgroundColor)
+    )
+    .toBe("rgba(0, 0, 0, 0)");
+
   const violations = await collectLayoutViolations(page);
-  expect(violations, formatViolations("summary ISSUE-259/260", violations)).toEqual([]);
+  expect(violations, formatViolations("summary ISSUE-259/260/347", violations)).toEqual([]);
   expect(errors).toEqual([]);
 });

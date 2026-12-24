@@ -108,7 +108,11 @@ describe("history screen stylesheet (UI-25)", () => {
     expect(css).toContain("max-inline-size: 1152px");
     expect(css).toContain(".sb-screen-history__wide-table");
     expect(css).toContain("table-layout: fixed");
-    expect(css).toMatch(/\.sb-screen-history__wide-table thead th\s*\{[^}]*block-size: 40px/);
+    // The 40 px header band is the shared `.sb-table-band` (ISSUE-260, #347).
+    const shared = stripComments(readCss("src/lib/tableBand.css"));
+    expect(shared).toMatch(/\.sb-table-band th\s*\{[^}]*block-size: 40px/);
+    expect(readCss("src/screens/History.ts")).toContain('head.className = "sb-table-band"');
+    expect(css).toMatch(/\.sb-screen-history__wide-table thead th\s*\{[^}]*padding-inline: var\(--space-4\)/);
     expect(css).toMatch(/\.sb-screen-history__wide-cell\s*\{[^}]*block-size: 56px/);
     // The selected row's square 1 px brand outline.
     expect(css).toContain('.sb-screen-history__wide-row[data-selected="true"]');
@@ -140,12 +144,25 @@ describe("history screen stylesheet (UI-25)", () => {
     expect(css).not.toContain("padding-inline-end: 8px");
   });
 
-  it(`${PATH} gives the wide table header band the accent fill and the on-brand caption (ISSUE-260)`, () => {
+  it(`${PATH} gives the wide table header band the accent fill and the on-brand caption (ISSUE-260, #347)`, () => {
     const css = stripComments(readCss(PATH));
+    // The band is the shared `.sb-table-band` layer (ui/src/lib/tableBand.css),
+    // mounted by History.ts on the wide table's `thead`; this sheet keeps only
+    // the layout (no second copy of the band rule).
+    const shared = stripComments(readCss("src/lib/tableBand.css"));
+    const band = /\.sb-table-band\s*\{([^}]*)\}/.exec(shared)?.[1] ?? "";
+    expect(band).toContain("background-color: var(--color-accent-brand)");
+    expect(band).toContain("color: var(--color-accent-on-brand)");
+    expect(band).toContain("block-size: 40px");
+    expect(band).not.toContain("var(--color-bg-subtle)");
+    expect(colourLiterals(shared)).toEqual([]);
+    expect(unresolvedVars(shared)).toEqual([]);
+    const historyTs = readCss("src/screens/History.ts");
+    expect(historyTs).toContain('import "../lib/tableBand.css"');
+    expect(historyTs).toContain('head.className = "sb-table-band"');
     const header = /\.sb-screen-history__wide-table thead th\s*\{[^}]*\}/.exec(css)?.[0] ?? "";
-    expect(header).toContain("background-color: var(--color-accent-brand)");
-    expect(header).toContain("color: var(--color-accent-on-brand)");
-    expect(header).not.toContain("var(--color-bg-subtle)");
+    expect(header).not.toContain("background-color");
+    expect(header).not.toContain("color-accent-brand");
     // The hover fill stays neutral so the band and a hovered row differ.
     expect(css).toMatch(
       /\.sb-screen-history__wide-row:hover td,\s*\.sb-screen-history__wide-row:focus-visible td\s*\{[^}]*background-color:\s*var\(--color-bg-subtle\)/

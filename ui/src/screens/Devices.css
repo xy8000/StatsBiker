@@ -325,21 +325,14 @@
   min-inline-size: 0;
 }
 
-/* Header band: 40 px on accent.brand with the on-brand caption (ISSUE-260,
- * operator decision 2026-12-21): the band must read differently from a
- * hovered row (color.bg.subtle) and from the plain canvas row. Deliberate
- * deviation from style-guide §2/§19 (neutral band) — recorded in the PR body
- * and ui/README.md. */
+/* Header band: the shared 40 px accent band (`.sb-table-band`, ISSUE-260,
+ * finding #347) on the header row — a flex div, not a table row, so the band
+ * carries the fill, the caption type and the on-brand colours; this sheet keeps
+ * only the layout (the cells centre on the cross axis, the bottom rule and
+ * nowrap for the ellipsis). */
 .sb-screen-devices__header-row {
-  block-size: 40px;
-  background-color: var(--color-accent-brand);
+  align-items: center;
   border-block-end: 1px solid var(--color-border-subtle);
-  color: var(--color-accent-on-brand);
-  font-size: var(--type-caption);
-  font-weight: 600;
-  line-height: 40px;
-  letter-spacing: 0.01em;
-  text-transform: uppercase;
   white-space: nowrap;
 }
 
