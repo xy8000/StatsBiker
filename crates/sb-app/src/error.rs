@@ -121,6 +121,35 @@ pub enum AppError {
     /// the store.
     #[error("the API key is too short: at least 4 characters are needed")]
     ApiKeyTooShort,
+
+    /// DATA-10 (BE-73): the backup document carries a `format_version` this
+    /// build does not read — in particular one newer than the reader knows.
+    /// Non-retryable: the document is not guessed at, not read as the nearest
+    /// known version and not rewritten, and nothing is written to the store.
+    #[error(
+        "backup format version {found} is not supported by this app (it reads format version {supported}) — update the app if the file is newer"
+    )]
+    BackupFormatUnsupported { found: u32, supported: u32 },
+
+    /// DATA-10 (BE-73): the file is not the documented full-store JSON
+    /// document (missing `format_version`, missing `rides`, malformed JSON).
+    /// Non-retryable; nothing is written.
+    #[error("the backup file is not a readable full-store document: {reason}")]
+    BackupDocumentInvalid { reason: &'static str },
+
+    /// DATA-10 (BE-73): the restore command refuses without the operator's
+    /// explicit confirmation (NFR-15, the delete pattern). Non-retryable;
+    /// nothing is read or written.
+    #[error("the restore was not confirmed: nothing was written")]
+    RestoreNotConfirmed,
+
+    /// DATA-10 (BE-73): restore is into a fresh instance only, and the open
+    /// data directory already holds rides. Non-retryable; nothing is written
+    /// and the open store is left untouched.
+    #[error(
+        "restore is into a fresh instance only: the open data directory already holds {rides} ride(s)"
+    )]
+    RestoreTargetNotFresh { rides: u32 },
 }
 
 impl AppError {
@@ -148,7 +177,11 @@ impl AppError {
             | AppError::DeleteRefused { .. }
             | AppError::RideUploadOff
             | AppError::RideMerged { .. }
-            | AppError::ApiKeyTooShort => false,
+            | AppError::ApiKeyTooShort
+            | AppError::BackupFormatUnsupported { .. }
+            | AppError::BackupDocumentInvalid { .. }
+            | AppError::RestoreNotConfirmed
+            | AppError::RestoreTargetNotFresh { .. } => false,
         }
     }
 }

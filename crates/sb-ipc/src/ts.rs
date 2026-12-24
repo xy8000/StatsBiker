@@ -17,6 +17,11 @@ use crate::{
     SaveAthleteNameDto, SaveMaxHrDto,
 };
 use crate::{
+    BackupResultDto, ConflictFieldDto, ResolveConflictDto, RestoreResultDto, SetCredentialDto,
+    SyncAuditDto, SyncAuditEntryDto, SyncAuditExportDto, SyncAuditPreviewDto, SyncConflictDto,
+    SyncCredentialDto, SyncQueueRowDto, SyncStatusDto,
+};
+use crate::{
     BlockDto, CapabilitiesDto, DeviceLineDto, ErrorDto, GraphPointDto, HistoryDto, HistoryQueryDto,
     HistoryRideDto, HistoryWorkoutDto, HomeDto, IntervalAvgDto, LibrarySlotDto, LiveGraphDto,
     LiveReadoutDto, LiveSampleDto, NoticeDto, OverviewBlockDto, PairedDto, PlanDto,
@@ -24,11 +29,6 @@ use crate::{
     RideStateDto, SampleDto, SaveSettingsDto, SessionStateDto, SignalDto, SummaryDto,
     SummaryIntervalDto, SweetSpotDto, SyncStateDto, TargetDto, TargetValueDto, WorkoutLibraryDto,
     WorkoutProfileDto, WorkoutSummaryDto, ZoneShareDto,
-};
-use crate::{
-    ConflictFieldDto, ResolveConflictDto, SetCredentialDto, SyncAuditDto, SyncAuditEntryDto,
-    SyncAuditExportDto, SyncAuditPreviewDto, SyncConflictDto, SyncCredentialDto, SyncQueueRowDto,
-    SyncStatusDto,
 };
 use crate::{
     ConnectionLogExportDto, ConnectionLogPreviewDto, RideUploadDto, SyncSwitchDto, SyncSwitchesDto,
@@ -143,6 +143,8 @@ pub fn typescript() -> String {
         SyncConflictDto::decl(&cfg),
         SetCredentialDto::decl(&cfg),
         ResolveConflictDto::decl(&cfg),
+        BackupResultDto::decl(&cfg),
+        RestoreResultDto::decl(&cfg),
     ];
     let mut out = String::from(HEADER);
     out.push('\n');

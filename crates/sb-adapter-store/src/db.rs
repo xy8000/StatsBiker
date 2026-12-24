@@ -322,6 +322,16 @@ impl SqliteStore {
         Self::open(&self.path)
     }
 
+    /// The data directory the store's database file lives in (BE-73): the
+    /// parent of [`Self::path`], so the shell can open the template folder
+    /// beside the database and restore into the directory its store belongs
+    /// to. `None` only for a bare relative file name with no directory part.
+    pub fn data_dir(&self) -> Option<&Path> {
+        self.path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+    }
+
     pub(crate) fn conn(&self) -> &Connection {
         &self.conn
     }

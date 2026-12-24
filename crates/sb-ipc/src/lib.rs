@@ -15,11 +15,11 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use sb_app::{
-    AthleteSettingsView, Capabilities, ConnectionLogExportFormat, ConnectionLogPreview,
-    DuplicateCandidate, ExportPreview, HistoryListing, HistoryRide, HistoryWorkout, LibraryListing,
-    LiveReadout, PlannedRow, PreRideView, READ_ONLY_TRAINER_REASON, RepeatControl, RetentionPolicy,
-    RetentionPreview, RideDeletion, RideDetail, RideMerge, RideSignal, SessionSnapshot,
-    WorkoutLibrary, WorkoutRow,
+    AthleteSettingsView, BackupWritten, Capabilities, ConnectionLogExportFormat,
+    ConnectionLogPreview, DuplicateCandidate, ExportPreview, HistoryListing, HistoryRide,
+    HistoryWorkout, LibraryListing, LiveReadout, PlannedRow, PreRideView, READ_ONLY_TRAINER_REASON,
+    RepeatControl, RetentionPolicy, RetentionPreview, RideDeletion, RideDetail, RideMerge,
+    RideSignal, SessionSnapshot, WorkoutLibrary, WorkoutRow,
 };
 use sb_domain::{
     Block, DeviceRole, ExportFormat, FREE_TARGET_MAX_W, FREE_TARGET_MIN_W, FREE_TARGET_STEP_W,
@@ -3548,5 +3548,82 @@ pub fn sync_audit_export_dto(
         byte_count,
         entry_count,
         place: place.to_owned(),
+    }
+}
+
+// --- Backup and restore contract (DATA-10) -----------------------------------
+
+/// The written-state answer of `backup_store { destinationPath }`: the
+/// full-store JSON document written atomically to the path the operator
+/// chose — file name, size, the ride count the document carries and the full
+/// path written. No job, progress or cancel type: the write is one
+/// synchronous answer or an error. The document carries the credential
+/// reference and the last four characters only, never a key.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct BackupResultDto {
+    /// The file's name — the last component of `place`.
+    pub file_name: String,
+    /// The file's size in bytes.
+    pub byte_count: u64,
+    /// How many rides the written document lists.
+    pub ride_count: u32,
+    /// The full path actually written — the path the operator chose in the
+    /// OS save dialog.
+    pub place: String,
+}
+
+/// The written-state [`BackupResultDto`]: what `backup_store` wrote — the
+/// file's name, its size in bytes, the document's ride count and the full
+/// path written.
+pub fn backup_result_dto(written: &BackupWritten) -> BackupResultDto {
+    BackupResultDto {
+        file_name: written.file_name.clone(),
+        byte_count: written.byte_count,
+        ride_count: written.ride_count,
+        place: written.place.clone(),
+    }
+}
+
+/// The answer of `restore_backup { sourcePath, confirmed }`: the facts of the
+/// restore into a fresh data directory — the document's format version, how
+/// many rides and templates were restored, whether the settings row was
+/// restored and how many operational records (if any) were skipped. A
+/// document whose format version is newer than this app knows is refused
+/// before any write, with the untouched store still in place.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct RestoreResultDto {
+    /// The `format_version` the document itself carried (1 or 2).
+    pub format_version: u32,
+    /// How many rides were restored.
+    pub rides: u32,
+    /// How many template files were restored.
+    pub templates: u32,
+    /// Whether the store's settings row was restored.
+    pub settings: bool,
+    /// How many operational records the document carried that the restore
+    /// skipped (the exclusion rule of the documented format).
+    pub skipped_operational: u32,
+}
+
+/// The [`RestoreResultDto`] of one restored document: the format version, the
+/// restored ride and template counts, the settings flag and the skipped
+/// operational count.
+pub fn restore_result_dto(
+    format_version: u32,
+    rides: u32,
+    templates: u32,
+    settings: bool,
+    skipped_operational: u32,
+) -> RestoreResultDto {
+    RestoreResultDto {
+        format_version,
+        rides,
+        templates,
+        settings,
+        skipped_operational,
     }
 }

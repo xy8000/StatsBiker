@@ -37,6 +37,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod backup;
 pub mod connection_log;
 pub mod csv;
 pub mod fit;
@@ -44,6 +45,7 @@ pub mod sync_audit;
 pub mod tcx;
 pub mod write;
 
+pub use backup::BackupFiles;
 pub use csv::to_csv;
 pub use fit::to_fit;
 pub use tcx::to_tcx;

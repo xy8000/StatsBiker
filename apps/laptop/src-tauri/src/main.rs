@@ -80,6 +80,8 @@ fn main() {
             sb_shell_laptop::commands::ride_detail,
             sb_shell_laptop::commands::export_preview,
             sb_shell_laptop::commands::export_ride,
+            sb_shell_laptop::commands::backup_store,
+            sb_shell_laptop::commands::restore_backup,
             sb_shell_laptop::commands::connection_log_preview,
             sb_shell_laptop::commands::export_connection_log,
             sb_shell_laptop::commands::pick_export_destination,

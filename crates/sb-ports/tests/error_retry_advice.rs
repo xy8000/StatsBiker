@@ -42,6 +42,11 @@ fn port_error_retry_classification_is_stable() {
         "secret store unavailable"
     );
     assert!(PortError::ExportWrite("read-only".into()).is_permanent());
+    assert!(PortError::BackupFile("missing".into()).is_permanent());
+    assert_eq!(
+        PortError::BackupFile("missing".into()).to_string(),
+        "could not read the backup file: missing"
+    );
     assert!(PortError::Busy("adapter busy").is_contention());
     assert!(!PortError::Timeout(2000).is_contention());
 }
