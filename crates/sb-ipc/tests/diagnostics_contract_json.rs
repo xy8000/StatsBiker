@@ -11,7 +11,8 @@
 
 use sb_ipc::{
     CapabilityRowDto, ConnectionLogPreviewDto, DiagnosticsDto, DiagnosticsReportDto, StorageDto,
-    SyncCredentialDto, SyncStatusDto, diagnostics_report_dto, sync_switches_dto,
+    SyncCredentialDto, SyncStatusDto, capability_row_dto, diagnostics_report_dto, storage_dto,
+    sync_switches_dto,
 };
 
 const STORAGE_GOLDEN: &str = include_str!("golden/storage_dto.json");
@@ -75,39 +76,19 @@ fn collect_keys<'a>(value: &'a serde_json::Value, keys: &mut Vec<&'a str>) {
 }
 
 fn storage() -> StorageDto {
-    StorageDto {
-        database_bytes: 432_128_000,
-        free_bytes: 1_600_000_000,
-        ride_count: 47,
-        template_count: 5,
-    }
+    storage_dto(432_128_000, 1_600_000_000, 47, 5)
 }
 
 fn capability_ble() -> CapabilityRowDto {
-    CapabilityRowDto {
-        row: "ble",
-        state: "available",
-    }
+    capability_row_dto("ble", "available")
 }
 
 fn capabilities() -> Vec<CapabilityRowDto> {
     vec![
-        CapabilityRowDto {
-            row: "ble",
-            state: "available",
-        },
-        CapabilityRowDto {
-            row: "ant",
-            state: "notOnThisDevice",
-        },
-        CapabilityRowDto {
-            row: "backgroundRecording",
-            state: "notOnThisDevice",
-        },
-        CapabilityRowDto {
-            row: "notifications",
-            state: "allowed",
-        },
+        capability_row_dto("ble", "available"),
+        capability_row_dto("ant", "notOnThisDevice"),
+        capability_row_dto("backgroundRecording", "notOnThisDevice"),
+        capability_row_dto("notifications", "allowed"),
     ]
 }
 
@@ -162,12 +143,7 @@ fn diagnostics_no_sync() -> DiagnosticsDto {
     DiagnosticsDto {
         version: "0.1.17".into(),
         schema_version: 1,
-        storage: StorageDto {
-            database_bytes: 65_536,
-            free_bytes: 1_600_000_000,
-            ride_count: 0,
-            template_count: 5,
-        },
+        storage: storage_dto(65_536, 1_600_000_000, 0, 5),
         capabilities: capabilities(),
         connection_log: connection_log_no_ride(),
         sync_summary: None,

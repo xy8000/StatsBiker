@@ -3809,6 +3809,23 @@ pub struct StorageDto {
     pub template_count: u32,
 }
 
+/// The [`StorageDto`] of one diagnostics read (RC-12, PLT-10, BE-78): the
+/// database file's size in bytes, free space in bytes and the ride and
+/// template counts.
+pub fn storage_dto(
+    database_bytes: u64,
+    free_bytes: u64,
+    ride_count: u32,
+    template_count: u32,
+) -> StorageDto {
+    StorageDto {
+        database_bytes,
+        free_bytes,
+        ride_count,
+        template_count,
+    }
+}
+
 /// One row of the capability matrix (`DiagnosticsDto.capabilities`, RC-12,
 /// PLT-12, DSN-09 decision 4, UI-45/UI-46): the row word and the state word
 /// this device reports.
@@ -3831,6 +3848,12 @@ pub struct CapabilityRowDto {
     /// The capability state word: `available`, `notOnThisDevice`,
     /// `allowed`, `denied` or `notAsked`.
     pub state: &'static str,
+}
+
+/// One [`CapabilityRowDto`] row of the capability matrix (RC-12, PLT-12,
+/// BE-78): the row word and the state word this device reports.
+pub fn capability_row_dto(row: &'static str, state: &'static str) -> CapabilityRowDto {
+    CapabilityRowDto { row, state }
 }
 
 /// The answer of `diagnostics {}` (RC-12, PLT-10, PLT-12, DSN-09, BE-78):
