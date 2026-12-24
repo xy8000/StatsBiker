@@ -54,16 +54,17 @@ use sb_ipc::{
     ErrorDto, EstimateMaxHrDto, ExportFormatDto, ExportPreviewDto, ExportResultDto, HistoryDto,
     HistoryQueryDto, HomeDto, MergeResultDto, MergeRidesDto, PairedDto, PreRideContext, PreRideDto,
     RestoreResultDto, RetentionPolicyDto, RetentionPreviewDto, RetentionStateDto, RideSyncFacts,
-    SaveAthleteNameDto, SaveMaxHrDto, SaveSettingsDto, ScanResultDto, SessionStateDto, SummaryDto,
-    SyncAuditDto, SyncAuditExportDto, SyncAuditPreviewDto, SyncConflictDto, SyncStatusDto,
-    SyncSwitchesDto, WorkoutLibraryDto, apply_ride_sync, athlete_settings_dto, backup_result_dto,
-    connection_log_export_dto, connection_log_preview_dto, delete_ride_result_dto,
-    device_entry_line, device_readings_dto, devices_dto, duplicate_candidates_dto,
-    export_preview_dto, export_result_dto, history_dto, library_dto, merge_result_dto,
-    planned_entry_dto, pre_ride_dto, restore_result_dto, retention_preview_dto,
-    retention_state_dto, ride_detail_dto, scan_result_dto, session_state, summary_dto,
-    sync_audit_dto, sync_audit_export_dto, sync_audit_preview_dto, sync_conflict_dto,
-    sync_status_dto, sync_switches_from,
+    SaveAthleteNameDto, SaveMaxHrDto, SaveSettingsDto, ScanResultDto, SchemaRollbackDto,
+    SchemaStatusDto, SessionStateDto, SummaryDto, SyncAuditDto, SyncAuditExportDto,
+    SyncAuditPreviewDto, SyncConflictDto, SyncStatusDto, SyncSwitchesDto, WorkoutLibraryDto,
+    apply_ride_sync, athlete_settings_dto, backup_result_dto, connection_log_export_dto,
+    connection_log_preview_dto, delete_ride_result_dto, device_entry_line, device_readings_dto,
+    devices_dto, duplicate_candidates_dto, export_preview_dto, export_result_dto, history_dto,
+    library_dto, merge_result_dto, planned_entry_dto, pre_ride_dto, restore_result_dto,
+    retention_preview_dto, retention_state_dto, ride_detail_dto, scan_result_dto,
+    schema_rollback_dto, schema_status_dto, session_state, summary_dto, sync_audit_dto,
+    sync_audit_export_dto, sync_audit_preview_dto, sync_conflict_dto, sync_status_dto,
+    sync_switches_from,
 };
 use sb_ports::{
     AthleteSettings, HistoryRange, HistorySort, HostCapabilities, PortError, RememberedDevice,
@@ -1124,6 +1125,48 @@ impl ShellInner {
                 Err(error)
             }
         }
+    }
+
+    /// `schema_status {}` (BE-70, PLT-09, DSN-08 item 7): the schema block's
+    /// facts — the version the open store runs at, the newest migration run's
+    /// from/to and instant, the newest pre-migration backup with the ride
+    /// count the backup file itself holds, and whether a rollback is offered
+    /// (with the reason when there is no backup). Read-only: nothing is
+    /// migrated, written or rolled back. A store the adapter cannot read is a
+    /// non-retryable `ErrorDto` naming what is wrong.
+    pub(crate) fn schema_status(&mut self) -> Result<SchemaStatusDto, ErrorDto> {
+        let view = sb_app::schema_status(&self.runtime.log).map_err(|error| to_error(&error))?;
+        Ok(schema_status_dto(&view))
+    }
+
+    /// `rollback_schema { confirmed }` (BE-70, PLT-09, D-V4-13, NFR-15): put
+    /// the newest pre-migration backup back over the database through
+    /// `SchemaPort::rollback_pre_migration` and answer the schema version the
+    /// store now runs at.
+    ///
+    /// **Refused without `confirmed`** — a non-retryable `ErrorDto`, nothing
+    /// read or changed. **Refused without a backup** by the port's permanent
+    /// `PortError::Store` naming the reason; a corrupt backup is refused with
+    /// the live database untouched.
+    ///
+    /// The second WAL connection of the newer schema (`sync_store`) is parked
+    /// on an in-memory placeholder after a successful rollback: the file it
+    /// held is no longer the database, and a commit through it could write a
+    /// stale page over the restored one. Nothing is reloaded or migrated here
+    /// — the running build is newer than the store it now holds, so the
+    /// operator closes the app and goes back to the older build
+    /// (`docs/architecture/migrations.md` §5); a restart of this build would
+    /// migrate the restored store again.
+    pub(crate) fn rollback_schema(
+        &mut self,
+        confirmed: bool,
+    ) -> Result<SchemaRollbackDto, ErrorDto> {
+        let version = sb_app::rollback_schema(&mut self.runtime.log, confirmed)
+            .map_err(|error| to_error(&error))?;
+        let placeholder = SqliteStore::open(":memory:").map_err(port_error)?;
+        let stale = std::mem::replace(&mut self.sync_store, placeholder);
+        drop(stale);
+        Ok(schema_rollback_dto(version))
     }
 
     /// The data directory the open store lives in (BE-73): the parent of the
@@ -3163,6 +3206,24 @@ impl Shell {
         let source_path = source_path.to_owned();
         self.lane
             .call(move |inner| inner.restore_backup(&source_path, confirmed))
+    }
+
+    /// `schema_status {}` (BE-70, PLT-09, DSN-08 item 7): the schema block's
+    /// facts — the version the store runs at, the last migration's from/to
+    /// and instant, the newest pre-migration backup with the ride count the
+    /// backup holds, and whether a rollback is offered (and why not). No
+    /// screen here: UI-43 is the DSN-08 surface.
+    pub fn schema_status(&self) -> Result<SchemaStatusDto, ErrorDto> {
+        self.lane.call(|inner| inner.schema_status())
+    }
+
+    /// `rollback_schema { confirmed }` (BE-70, PLT-09, D-V4-13): put the
+    /// newest pre-migration backup back over the database and answer the
+    /// version the store now runs at. Refused non-retryably without
+    /// `confirmed` (NFR-15) and without a backup (the port's reason).
+    pub fn rollback_schema(&self, confirmed: bool) -> Result<SchemaRollbackDto, ErrorDto> {
+        self.lane
+            .call(move |inner| inner.rollback_schema(confirmed))
     }
 
     /// Upload one finalised ride once to Intervals.icu (BE-57, SYNC-01,

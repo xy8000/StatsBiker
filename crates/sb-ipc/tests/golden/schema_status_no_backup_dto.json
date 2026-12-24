@@ -1,0 +1,11 @@
+{
+  "backup": null,
+  "lastMigration": {
+    "fromVersion": 0,
+    "migratedAtEpochMs": 1797444000000,
+    "toVersion": 28
+  },
+  "rollbackAvailable": false,
+  "rollbackUnavailableReason": "no pre-migration backup exists for this store",
+  "version": 28
+}

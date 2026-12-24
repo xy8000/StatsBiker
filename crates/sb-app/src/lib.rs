@@ -45,6 +45,7 @@ pub mod planned;
 pub mod readings;
 pub mod recovery;
 pub mod retention;
+pub mod schema;
 pub mod session;
 pub mod settings;
 pub mod signals;
@@ -115,6 +116,10 @@ pub use sb_ports::{
     MissingCharacteristic, MissingCharacteristics, READ_ONLY_TRAINER_REASON, RetentionPolicy,
     RetentionPreview, RideDeletion, RideMerge, RideSyncState, SensorFacts, StarterRestore,
     SyncDestination, SyncSwitchKind, SyncSwitches, SyncSwitchesPort,
+};
+pub use schema::{
+    NO_PRE_MIGRATION_BACKUP_REASON, SchemaBackupView, SchemaMigrationView, SchemaStatusView,
+    rollback_schema, schema_status,
 };
 pub use session::{RideCore, RideSession, TargetTicket, TargetWriteOutcome};
 pub use settings::{AthleteSettingsView, Settings, athlete_settings_view};

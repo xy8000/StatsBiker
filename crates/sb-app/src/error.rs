@@ -150,6 +150,12 @@ pub enum AppError {
         "restore is into a fresh instance only: the open data directory already holds {rides} ride(s)"
     )]
     RestoreTargetNotFresh { rides: u32 },
+
+    /// PLT-09 (BE-70, D-V4-13): the schema rollback refuses without the
+    /// operator's explicit confirmation (NFR-15, the delete and restore
+    /// pattern). Non-retryable; the store is not asked and nothing changes.
+    #[error("the schema rollback was not confirmed: nothing was rolled back")]
+    SchemaRollbackNotConfirmed,
 }
 
 impl AppError {
@@ -181,7 +187,8 @@ impl AppError {
             | AppError::BackupFormatUnsupported { .. }
             | AppError::BackupDocumentInvalid { .. }
             | AppError::RestoreNotConfirmed
-            | AppError::RestoreTargetNotFresh { .. } => false,
+            | AppError::RestoreTargetNotFresh { .. }
+            | AppError::SchemaRollbackNotConfirmed => false,
         }
     }
 }

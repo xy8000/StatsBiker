@@ -17,9 +17,10 @@ use crate::{
     SaveAthleteNameDto, SaveMaxHrDto,
 };
 use crate::{
-    BackupResultDto, ConflictFieldDto, ResolveConflictDto, RestoreResultDto, SetCredentialDto,
-    SyncAuditDto, SyncAuditEntryDto, SyncAuditExportDto, SyncAuditPreviewDto, SyncConflictDto,
-    SyncCredentialDto, SyncQueueRowDto, SyncStatusDto,
+    BackupResultDto, ConflictFieldDto, ResolveConflictDto, RestoreResultDto, SchemaBackupDto,
+    SchemaMigrationDto, SchemaRollbackDto, SchemaStatusDto, SetCredentialDto, SyncAuditDto,
+    SyncAuditEntryDto, SyncAuditExportDto, SyncAuditPreviewDto, SyncConflictDto, SyncCredentialDto,
+    SyncQueueRowDto, SyncStatusDto,
 };
 use crate::{
     BlockDto, CapabilitiesDto, DeviceLineDto, ErrorDto, GraphPointDto, HistoryDto, HistoryQueryDto,
@@ -145,6 +146,10 @@ pub fn typescript() -> String {
         ResolveConflictDto::decl(&cfg),
         BackupResultDto::decl(&cfg),
         RestoreResultDto::decl(&cfg),
+        SchemaMigrationDto::decl(&cfg),
+        SchemaBackupDto::decl(&cfg),
+        SchemaStatusDto::decl(&cfg),
+        SchemaRollbackDto::decl(&cfg),
     ];
     let mut out = String::from(HEADER);
     out.push('\n');

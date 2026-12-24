@@ -1,0 +1,14 @@
+{
+  "backup": {
+    "rides": 47,
+    "version": 27
+  },
+  "lastMigration": {
+    "fromVersion": 27,
+    "migratedAtEpochMs": 1797444000000,
+    "toVersion": 28
+  },
+  "rollbackAvailable": true,
+  "rollbackUnavailableReason": null,
+  "version": 28
+}
