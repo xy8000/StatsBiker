@@ -1195,9 +1195,20 @@ describe("04 Workout screen — the WKT-26 free-ride variant", () => {
     expect(stepper).not.toBeNull();
     expect(stepper.classList.contains("sb-screen-workout__free-stepper")).toBe(true);
     expect([...(band?.children ?? [])]).toEqual([stepper]);
-    expect(stepper.label).toBe("RESISTANCE");
+    expect(stepper.label).toBe("");
+    // Issue 349: the SIM gear stepper carries no label line, so it is the same
+    // 44 px box as the ERG watt stepper; the unit `/ 9` stays inline and the
+    // subject lives in the controls' accessible names.
+    expect(stepper.name).toBe("RESISTANCE");
+    const labelLine = stepper.querySelector<HTMLElement>(".sb-stepper__label");
+    expect(labelLine?.hidden).toBe(true);
+    expect(labelLine?.textContent).toBe("");
+    expect(stepper.querySelector(".sb-stepper__button-plus")?.getAttribute("aria-label")).toBe(
+      "Increase RESISTANCE"
+    );
     expect(stepper.value).toBe(3);
     expect(stepper.unit).toBe("/ 9");
+    expect(stepper.querySelector(".sb-stepper__unit")?.textContent).toBe("/ 9");
     expect(stepper.bounds).toBe("");
     const boundsLine = stepper.querySelector<HTMLElement>(".sb-stepper__bounds");
     expect(boundsLine?.hidden).toBe(true);
@@ -1398,6 +1409,12 @@ describe("04 Workout screen — the WKT-26 free-ride variant", () => {
     expect(screen.querySelector("sb-stepper")).toBe(stepper);
     expect((stepper as Stepper).unit).toBe("W");
     expect((stepper as Stepper).value).toBe(225);
+    // The accessible subject moves with the mode (issue 349): the one element
+    // never keeps the gear's `RESISTANCE` on the watt target.
+    expect((stepper as Stepper).name).toBe("POWER");
+    expect(
+      (stepper as Stepper).querySelector(".sb-stepper__button-plus")?.getAttribute("aria-label")
+    ).toBe("Increase POWER");
     expect(screen.querySelector(".sb-screen-workout__target")?.textContent).toContain("225 W");
     expect(screen.querySelector(".sb-ride-header__interval")?.textContent).toBe("Manual target");
     expect(gauge.greyed).toBe(false);
@@ -1407,7 +1424,8 @@ describe("04 Workout screen — the WKT-26 free-ride variant", () => {
     await flush();
     expect(screen.querySelector("sb-stepper")).toBe(stepper);
     expect((stepper as Stepper).unit).toBe("/ 9");
-    expect((stepper as Stepper).label).toBe("RESISTANCE");
+    expect((stepper as Stepper).label).toBe("");
+    expect((stepper as Stepper).name).toBe("RESISTANCE");
     expect(screen.querySelector(".sb-screen-workout__target")).toBeNull();
     expect(screen.querySelector(".sb-ride-header__interval")?.textContent).toBe("Manual resistance");
     expect(gauge.greyed).toBe(true);
@@ -1540,7 +1558,8 @@ describe("04 Workout screen — the planned ride in SIM (WKT-26, issue 346)", ()
       "sb-stepper",
       "div"
     ]);
-    expect(stepper.label).toBe("RESISTANCE");
+    expect(stepper.label).toBe("");
+    expect(stepper.name).toBe("RESISTANCE");
     expect(stepper.value).toBe(2);
     expect(stepper.unit).toBe("/ 9");
     expect(stepper.bounds).toBe("");
@@ -1647,7 +1666,8 @@ describe("04 Workout screen — the planned ride in SIM (WKT-26, issue 346)", ()
     // The topbar's nested contract stepper stays hidden in its slot.
     expect(screen.querySelector<HTMLElement>(".sb-ride-topbar__scale")?.hidden).toBe(true);
     const stepper = screen.querySelector("sb-stepper") as Stepper;
-    expect(stepper.label).toBe("RESISTANCE");
+    expect(stepper.label).toBe("");
+    expect(stepper.name).toBe("RESISTANCE");
     expect(stepper.value).toBe(3);
     expect(stepper.unit).toBe("/ 9");
     expect(stepper.bounds).toBe("");
@@ -3383,9 +3403,11 @@ describe("04 Workout screen — wide L03 Ride (UI-20)", () => {
 
     const stepper = screen.querySelector<Stepper>(".sb-screen-workout__wide-bar sb-stepper");
     expect(stepper).not.toBeNull();
-    expect(stepper?.label).toBe("RESISTANCE");
+    expect(stepper?.label).toBe("");
+    expect(stepper?.name).toBe("RESISTANCE");
     expect(stepper?.value).toBe(3);
     expect(stepper?.unit).toBe("/ 9");
+    expect(stepper?.querySelector<HTMLElement>(".sb-stepper__label")?.hidden).toBe(true);
     // No bounds line under the resistance stepper (operator report 2026-12-20).
     expect(stepper?.bounds).toBe("");
     expect(stepper?.querySelector<HTMLElement>(".sb-stepper__bounds")?.hidden).toBe(true);

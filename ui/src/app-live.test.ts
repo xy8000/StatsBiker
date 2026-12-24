@@ -586,7 +586,12 @@ describe("live shell — the five routes on the BE-06 command surface (UI-22)", 
     // calls `set_gear` with the DTO's gearLevel plus the step (WKT-26, issue 346).
     expect(shell.querySelector("sb-screen-workout sb-scale-stepper")).toBeNull();
     const simGear = shell.querySelector("sb-screen-workout sb-stepper");
-    expect(simGear?.querySelector(".sb-stepper__label")?.textContent).toBe("RESISTANCE");
+    // Issue 349: the gear stepper has no label line; the subject is its name.
+    expect(simGear?.querySelector<HTMLElement>(".sb-stepper__label")?.hidden).toBe(true);
+    expect(simGear?.querySelector(".sb-stepper__button-plus")?.getAttribute("aria-label")).toBe(
+      "Increase RESISTANCE"
+    );
+    expect(simGear?.querySelector(".sb-stepper__unit")?.textContent).toBe("/ 9");
     click(simGear?.querySelector(".sb-stepper__button-plus") ?? null);
     await flush();
     await flush();

@@ -2960,7 +2960,8 @@ resistance stepper has no DTO bounds/step fields (only the ERG target got
 screen constants. The resistance stepper shows its `RESISTANCE` label (the
 planned `ScaleStepper` hides its label because the target readout names it; in
 SIM nothing else labels the control beside it, and the compact `RESISTANCE`
-stat row is a readout). On the compact screen in ERG the `RESISTANCE` stat row
+stat row is a readout) — **superseded by issue 349 (section at the end of this
+file): the gear stepper carries no label line either.** On the compact screen in ERG the `RESISTANCE` stat row
 reads `N.A.` (the core reports no resistance in ERG) while the band stepper
 shows the watt target. No new component was added: the contract `<sb-stepper>`,
 `ChartPanel`, `RideGraph`, `SegmentedControl`, `StatTarget`, `StatTrio`,
@@ -4617,3 +4618,34 @@ contract, hairline rules, danger secondary, 44 px floor),
 `src/fixtures/transport.test.ts` (`disconnect` in the wrapped-command list and
 in every sync set) and `e2e/sync-disconnect.spec.ts` (compact + wide, layout
 gate, the cleared status behind the closed sheet).
+
+## Free ride: the gear stepper carries no label line (ISSUE-349)
+
+Operator report after the v0.1.15 build: *„Zudem re-designe bitte die
+Resistance-Auswahl, sodass sie nicht höher als die Watt-Anzahl ist. Es ist
+eigentlich klar, dass hier Resistance eingestellt wird."* The shared
+`<sb-stepper>` in the compact band and in the wide footer lost its `RESISTANCE`
+overline: the label box and the 4 px gap (18 px) are gone, so the gear stepper
+is the same **190 × 44 px** box as the ERG watt stepper and the compact band
+keeps its **56 px** in both modes (wide: the same footer slot, the stepper at
+the same `y`; phone: stepper `y` 701 and band `y` 689 in SIM and in ERG alike).
+The unit `/ 9` stays inline in the 86 px value slot, the control group
+`− | value | +` and the empty bounds line are unchanged.
+
+| Piece | Change |
+|---|---|
+| `components/Stepper.ts` | New non-visual prop `name` (attribute `name`, default `""`): the accessible subject of the two controls. `controlName()` reads `name`, else the label, else the bare verb (`Decrease` / `Increase`). No markup, no CSS, no master change — the contract `cmp / stepper` still describes the labelled master and `docs/design-system/component-contract.*` is untouched (the prop has no visual layer). |
+| `screens/Workout.ts` | The SIM gear branch passes `label: ""` and `name: t("screens.workout.metric.resistance")`; the ERG manual-watt branch passes `label: ""` and `name: t("screens.workout.metric.power")` — the same element switches modes, so the subject moves with it (`Increase RESISTANCE` in SIM, `Increase POWER` in ERG, never a stale `RESISTANCE` on the watt target). Both ride kinds use this branch: a planned ride in SIM carries the same label-less gear stepper (WKT-26, #346). |
+| Strings | Unchanged. `screens.workout.metric.resistance` stays — the compact `RESISTANCE` stat cell still prints it (operator decision Q1 with #348). |
+| Doku | `docs/requirements.md` (fourth revision, `WKT-26`, §8.8), `docs/penpot/coverage-matrix.md` (design records `07`, `L05`, `WKT-26` — no Penpot call), `docs/openproject/work-packages.csv` regenerated. |
+
+Tests: `src/components/Stepper.test.ts` (`name` sets the accessible names while
+the label stays hidden, the label loses to `name`, clearing removes the
+attribute, the attribute form writes the prop, an unlabelled stepper without a
+name falls back to the bare verb), `src/screens/Workout.test.ts` (free ride SIM
+compact and wide, ERG → SIM round trip, planned ride SIM compact and wide:
+`label === ""`, `name`, hidden label line, `/ 9`, `Increase RESISTANCE` /
+`Increase POWER`), `src/app-live.test.ts` (the shell's gear stepper: label line
+hidden, `name`, unit), `e2e/free-ride.spec.ts` (wide and phone bounding boxes —
+190 × 44 in SIM and ERG, same `y`, band 56 px; the six NFR-63 widths in SIM and
+ERG). Screenshots: `docs/penpot/exports/issue-349-freeride-{wide,phone}-{sim,erg}-*.png`.
