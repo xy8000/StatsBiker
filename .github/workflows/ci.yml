@@ -202,6 +202,8 @@ jobs:
         run: cargo test -p sb-shell-laptop --features sim --test sync_upload
       - name: Sync core rehearsal (BE-68) — finish -> queue -> fake Intervals.icu -> restart -> ladder -> 401 -> replace key -> repair -> duplicate -> conflict -> delete
         run: cargo test -p sb-shell-laptop --features sim --test sync_core
+      - name: No third-party call by default (BE-76, PLT-11) — a fresh install, a ride with every switch off and an unreachable destination make zero requests
+        run: cargo test -p sb-shell-laptop --features sim --test no_outbound
 
   # Operator 2026-12-19: 80 % line coverage is a merge gate enforced in this
   # workflow (PRs #128 Codecov and #129 SonarCloud coverage were closed).
