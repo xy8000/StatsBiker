@@ -41,7 +41,11 @@ tauri = { version = "2", default-features = false }
 # the laptop shell behind its `shell` feature; listed in scripts/arch-rules.py
 # and docs/architecture/README.md since the plan commit.
 tauri-plugin-dialog = "2"
-rusqlite = { version = "0.37", features = ["bundled"] }
+# `backup`: SQLite's online backup API (`sqlite3_backup_*`), the pre-migration
+# byte copy of BE-69 (PLT-09, D-V4-13) — it copies the pages through the
+# write-ahead log a crashed session left behind, which a plain file copy of
+# `statsbiker.db` alone would miss.
+rusqlite = { version = "0.37", features = ["bundled", "backup"] }
 rustyfit = "0.11"
 embedded-io = "0.7"
 fitparser = "0.12"

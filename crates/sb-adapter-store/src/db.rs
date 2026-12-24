@@ -33,18 +33,20 @@
 //! `ride_hr_zone_times` table (BE-39, ANA-12, Q35 = b), backfilling the rows
 //! for finalised rides whose header carries a max HR; migration 17 adds the
 //! `ride_merges` table behind duplicate detection and merge
-//! (BE-41, DATA-07, Q36 = b); migration 18 adds the `settings.retention_policy` setting, the insert-only `ride_deletions` tombstone table and replaces every ride table's `no_delete` trigger with the tombstone-conditioned form of ADR-0004 as amended ("immutable while it exists; deletion only through the explicit confirmed path", BE-42, DATA-09, Q30 = a); migration 19 adds `settings.athlete_name` (operator request 2026-12-20); migration 20 adds the typed `sync_switches` table behind [`SyncSwitchesPort`](sb_ports::SyncSwitchesPort) (BE-53, SYNC-16); migration 21 adds `sync_queue`, `ride_sync_state` and the append-only `sync_audit_log` behind [`SyncQueuePort`](sb_ports::SyncQueuePort) (BE-58, SYNC-02, SYNC-07, D-V4-11, ADR-0023); migration 22 adds the typed `sync_credentials` table behind [`SyncCredentialsPort`](sb_ports::SyncCredentialsPort) — the keystore reference and the key's last four characters, never the key (BE-61, SYNC-09, D-V4-12); migration 23 adds the conflict record behind [`SyncQueuePort`](sb_ports::SyncQueuePort) — `ride_sync_conflicts` and the insert-only `ride_sync_conflict_fields` evidence (BE-65, SYNC-05, D-V4-11); migration 24 replaces the conflict-field `no_delete` trigger with its tombstone-conditioned form so the confirmed delete clears the ride's working sync rows with its tombstone (BE-67, SYNC-13); migration 25 adds the typed `sync_remote_checks` table behind [`SyncRemoteCheckPort`](sb_ports::SyncRemoteCheckPort) — the per-destination instant of the last remote-check pass (BE-65 follow-up, SYNC-05); migration 26 adds the typed `trainer_gear_watts` table behind [`TrainerGearWattsPort`](sb_ports::TrainerGearWattsPort) (WKT-26); migration 27 adds the starter-seed identity ledger `library_seed_starters` (#335, WKT-24): one row per starter identity already handed to the folder, backfilled with the four pre-#285 identities for a store carrying the migration-10 `library_seed` marker, so a later-added starter is written once on upgrade while a deleted starter stays deleted. Each is a new numbered
+//! (BE-41, DATA-07, Q36 = b); migration 18 adds the `settings.retention_policy` setting, the insert-only `ride_deletions` tombstone table and replaces every ride table's `no_delete` trigger with the tombstone-conditioned form of ADR-0004 as amended ("immutable while it exists; deletion only through the explicit confirmed path", BE-42, DATA-09, Q30 = a); migration 19 adds `settings.athlete_name` (operator request 2026-12-20); migration 20 adds the typed `sync_switches` table behind [`SyncSwitchesPort`](sb_ports::SyncSwitchesPort) (BE-53, SYNC-16); migration 21 adds `sync_queue`, `ride_sync_state` and the append-only `sync_audit_log` behind [`SyncQueuePort`](sb_ports::SyncQueuePort) (BE-58, SYNC-02, SYNC-07, D-V4-11, ADR-0023); migration 22 adds the typed `sync_credentials` table behind [`SyncCredentialsPort`](sb_ports::SyncCredentialsPort) — the keystore reference and the key's last four characters, never the key (BE-61, SYNC-09, D-V4-12); migration 23 adds the conflict record behind [`SyncQueuePort`](sb_ports::SyncQueuePort) — `ride_sync_conflicts` and the insert-only `ride_sync_conflict_fields` evidence (BE-65, SYNC-05, D-V4-11); migration 24 replaces the conflict-field `no_delete` trigger with its tombstone-conditioned form so the confirmed delete clears the ride's working sync rows with its tombstone (BE-67, SYNC-13); migration 25 adds the typed `sync_remote_checks` table behind [`SyncRemoteCheckPort`](sb_ports::SyncRemoteCheckPort) — the per-destination instant of the last remote-check pass (BE-65 follow-up, SYNC-05); migration 26 adds the typed `trainer_gear_watts` table behind [`TrainerGearWattsPort`](sb_ports::TrainerGearWattsPort) (WKT-26); migration 27 adds the starter-seed identity ledger `library_seed_starters` (#335, WKT-24): one row per starter identity already handed to the folder, backfilled with the four pre-#285 identities for a store carrying the migration-10 `library_seed` marker, so a later-added starter is written once on upgrade while a deleted starter stays deleted; migration 28 adds the operational `schema_history` table behind [`SchemaPort`](sb_ports::SchemaPort) (BE-69, PLT-09, D-V4-13): one row per migration run — from, to, the instant and the pre-migration backup's file name — written in the run's last transaction, while the run takes its byte copy of the database into `<data-dir>/backups/` before the first pending migration of a non-fresh store and the rollback restores the newest backup over the database (`docs/architecture/migrations.md`). Each is a new numbered
 //! `migrations/NNNN_*.sql` file plus an entry in [`MIGRATIONS`]. A shipped
 //! migration is never edited.
 //!
-//! PLT-09's full migration surface is v0.4; the runner here is the minimal v0.1
-//! form the operator asked for (Q20): numbered, transactional, version-checked.
+//! PLT-09's full migration surface is v0.4 (BE-69): numbered, transactional,
+//! `user_version`-checked; a byte copy of the database before the first
+//! pending migration of a non-fresh store, the `schema_history` journal and
+//! the documented rollback (`docs/architecture/migrations.md`).
 
 use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
-use rusqlite::{Connection, Transaction, TransactionBehavior};
+use rusqlite::{Connection, Transaction, TransactionBehavior, params};
 use sb_ports::PortError;
 
 /// The one database file under the application data directory (Q20, §15).
@@ -218,12 +220,35 @@ const MIGRATIONS: &[Migration] = &[
         sql: include_str!("../migrations/0027_library_seed_starters.sql"),
         backfill: None,
     },
+    Migration {
+        version: 28,
+        sql: include_str!("../migrations/0028_schema_history.sql"),
+        backfill: None,
+    },
 ];
 
 /// The schema version this build migrates to (the newest entry of
 /// [`MIGRATIONS`]) — stored on the open store so a read can tell whether a
 /// table a later migration created exists yet (BE-42: the tombstone guard).
-pub(crate) const CURRENT_SCHEMA_VERSION: u32 = 27;
+pub(crate) const CURRENT_SCHEMA_VERSION: u32 = 28;
+
+/// The one journal row a migration run records in `schema_history` (BE-69,
+/// PLT-09, D-V4-13): the version the run started from, the version it ended
+/// at, the instant it ran and the pre-migration backup it took (`NULL` on a
+/// fresh store, which takes none). `schema_history` is created by migration
+/// 28, so the row goes in the run's **last** transaction — a run that fails
+/// halfway leaves no row for the steps that did not reach the end, and the
+/// backup of the run's start version stays for the rollback.
+const INSERT_SCHEMA_HISTORY: &str = "INSERT INTO schema_history \
+     (from_version, to_version, migrated_at_ms, backup_file) VALUES (?1, ?2, ?3, ?4)";
+
+/// What one migration run remembers while it walks its pending migrations: the
+/// version it started from, the instant it ran and the backup it took.
+struct MigrationRun {
+    from_version: u32,
+    migrated_at_ms: i64,
+    backup_file: Option<String>,
+}
 
 /// The local store's database handle.
 ///
@@ -250,9 +275,27 @@ impl SqliteStore {
     /// if needed), set the durability pragmas and apply pending migrations.
     ///
     /// A database written by a newer schema version is refused with a loud
-    /// error — never opened on a guess (PLT-09 forward rule).
+    /// error — never opened on a guess (PLT-09 forward rule). Before the first
+    /// pending migration of a non-fresh store the run takes the pre-migration
+    /// byte copy into `<data-dir>/backups/` and records the run in
+    /// `schema_history` (BE-69, PLT-09, D-V4-13).
     pub fn open(path: impl AsRef<Path>) -> Result<Self, PortError> {
-        let path = path.as_ref();
+        let store = Self::connect(path.as_ref())?;
+        store.migrate(None)?;
+        // `migrate` brings the file to the newest migration (or refuses a
+        // newer schema), so from here on the store runs at the current schema.
+        let store = Self {
+            schema_version: CURRENT_SCHEMA_VERSION,
+            ..store
+        };
+        Ok(store)
+    }
+
+    /// Open the database file, set the durability pragmas and answer the
+    /// handle **before** the migrations run (BE-69: the migration runner — and
+    /// its unit test — work from here; a backfill reading the store during the
+    /// migrations relies on `schema_version` still being `0`).
+    fn connect(path: &Path) -> Result<Self, PortError> {
         if let Some(parent) = path.parent()
             && !parent.as_os_str().is_empty()
         {
@@ -291,19 +334,11 @@ impl SqliteStore {
             .map_err(db_error)?;
         conn.pragma_update(None, "foreign_keys", "ON")
             .map_err(db_error)?;
-        let store = Self {
+        Ok(Self {
             conn,
             path: path.to_path_buf(),
             schema_version: 0,
-        };
-        store.migrate()?;
-        // `migrate` brings the file to the newest migration (or refuses a
-        // newer schema), so from here on the store runs at the current schema.
-        let store = Self {
-            schema_version: CURRENT_SCHEMA_VERSION,
-            ..store
-        };
-        Ok(store)
+        })
     }
 
     /// Open `<data_dir>/statsbiker.db` — the one database of Q20/§15. The
@@ -340,6 +375,23 @@ impl SqliteStore {
         &mut self.conn
     }
 
+    /// The database file this store is opened on (BE-69: the rollback works
+    /// on the file beside the connection).
+    pub(crate) fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Reopen the connection on the same database file **without** applying a
+    /// migration: the rollback puts an older store back over the file and
+    /// keeps that schema open, reading the restored version from the file
+    /// itself (BE-69, PLT-09).
+    pub(crate) fn reopen_without_migrating(&mut self) -> Result<(), PortError> {
+        let reopened = Self::connect(&self.path)?;
+        self.conn = reopened.conn;
+        self.schema_version = pragma_version(&self.conn)?;
+        Ok(())
+    }
+
     /// Whether the open store runs at a schema that carries `ride_deletions`
     /// (migration 18, BE-42). False only while the migrations still run — the
     /// migration 15 and 16 backfills read ride records through this store
@@ -356,13 +408,34 @@ impl SqliteStore {
     /// supported" check runs after the lock is held too, so it never reads a
     /// stale version while another writer migrates.
     ///
+    /// **The pre-migration backup and the journal row (BE-69, PLT-09,
+    /// D-V4-13).** Before the first pending migration of a **non-fresh** store
+    /// (`user_version > 0`; a fresh store takes no backup) the run takes the
+    /// byte copy of the database into `<data-dir>/backups/` — **after** the
+    /// write lock is held and **before** any migration SQL runs, so the copy is
+    /// the committed pre-run state and no other instance can have migrated
+    /// between the version read and the copy. The run's last transaction
+    /// (the one that reaches the build's newest migration, `schema_history`'s
+    /// own for the run that crosses 28) records the run's one
+    /// `schema_history` row: from, to, the instant and the backup's file name.
+    /// A step that fails rolls its transaction back: no row is written and the
+    /// backup stays where it is for [`SchemaPort::rollback_pre_migration`].
+    ///
     /// The transaction is unchecked on `&Connection` so the optional Rust
     /// backfill can still read the store through `&self` inside the same
     /// transaction (migration 15, BE-32): a failure rolls the schema change and
     /// the backfilled rows back together.
-    fn migrate(&self) -> Result<(), PortError> {
+    ///
+    /// `probe` is the unit test's window into the open transaction (`None` in
+    /// every production open): it runs once per migration, after the backup is
+    /// in place and before that migration's SQL.
+    ///
+    /// [`SchemaPort::rollback_pre_migration`]: sb_ports::SchemaPort::rollback_pre_migration
+    fn migrate(&self, probe: Option<&dyn Fn(u32)>) -> Result<(), PortError> {
         let conn = self.conn();
         let target = MIGRATIONS.last().map_or(0, |m| m.version);
+        // The run, once its first pending migration is found.
+        let mut run: Option<MigrationRun> = None;
         // A second starting instance may find every short migration
         // transaction of the first one in a row; one busy-timeout window is
         // sized for a single commit, so the begin is retried across the
@@ -395,6 +468,29 @@ impl SqliteStore {
                     .map_or(0, |index| index as u32 + 1),
                 "migrations are numbered from 1 without gaps"
             );
+            if run.is_none() {
+                // The run's first pending migration: the version it starts
+                // from (read under the lock) and the backup of that store —
+                // none at version 0, the fresh store.
+                let migrated_at_ms = crate::schema::now_epoch_ms();
+                let backup_file = if current > 0 {
+                    Some(crate::schema::take_pre_migration_backup(
+                        &self.path,
+                        current,
+                        migrated_at_ms,
+                    )?)
+                } else {
+                    None
+                };
+                run = Some(MigrationRun {
+                    from_version: current,
+                    migrated_at_ms,
+                    backup_file,
+                });
+            }
+            if let Some(probe) = probe {
+                probe(migration.version);
+            }
             tx.execute_batch(migration.sql)
                 .map_err(|e| PortError::Store(format!("migration {}: {e}", migration.version)))?;
             if let Some(backfill) = migration.backfill {
@@ -402,6 +498,20 @@ impl SqliteStore {
             }
             tx.pragma_update(None, "user_version", i64::from(migration.version))
                 .map_err(db_error)?;
+            if migration.version == target
+                && let Some(run) = &run
+            {
+                tx.execute(
+                    INSERT_SCHEMA_HISTORY,
+                    params![
+                        run.from_version,
+                        migration.version,
+                        run.migrated_at_ms,
+                        run.backup_file.as_deref()
+                    ],
+                )
+                .map_err(|e| PortError::Store(format!("schema_history: {e}")))?;
+            }
             tx.commit().map_err(db_error)?;
         }
     }
@@ -432,6 +542,17 @@ fn begin_immediate<'conn>(
 
 pub(crate) fn db_error(e: rusqlite::Error) -> PortError {
     PortError::Store(format!("sqlite: {e}"))
+}
+
+/// The schema version the open database records (`PRAGMA user_version`), as
+/// the `u32` a migration version is. A negative or out-of-range value is a
+/// loud store error, never a silent wrap (PLT-09).
+pub(crate) fn pragma_version(conn: &Connection) -> Result<u32, PortError> {
+    let raw: i64 = conn
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .map_err(db_error)?;
+    u32::try_from(raw)
+        .map_err(|_| PortError::Store(format!("database schema version {raw} is invalid")))
 }
 
 /// Whether SQLite refused because another connection holds the lock.
@@ -515,6 +636,69 @@ mod tests {
             .query_row("PRAGMA synchronous", [], |row| row.get(0))
             .unwrap();
         assert_eq!(sync, 2, "NFR-32/NFR-33: synchronous must be FULL");
+        drop(store);
+        let _ = fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    /// BE-69, PLT-09: the pre-migration byte copy is made **before any SQL of
+    /// the migration runs**. The test stands inside the open migration
+    /// transaction — the runner's probe — and sees the backup file already in
+    /// place while the database still records the old version and migration
+    /// 28's table does not exist yet.
+    #[test]
+    fn the_pre_migration_copy_exists_while_the_migration_transaction_is_open() {
+        let path = scratch_db("copy-before-sql");
+        drop(SqliteStore::open(&path).expect("the store opens"));
+        // Rewind to the schema before migration 28: that one has not run yet.
+        {
+            let raw = Connection::open(&path).unwrap();
+            raw.execute_batch("DROP TABLE schema_history; PRAGMA user_version = 27;")
+                .unwrap();
+        }
+        let backups = path.parent().unwrap().join(crate::schema::BACKUPS_DIR_NAME);
+        assert!(!backups.exists(), "no backup exists before the run");
+
+        let store = SqliteStore::connect(&path).expect("the connection opens");
+        let seen = std::cell::RefCell::new(Vec::new());
+        let probe = |version: u32| {
+            let files: Vec<String> = fs::read_dir(&backups)
+                .expect("the backup folder exists inside the migration transaction")
+                .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+                .filter(|name| name.ends_with(".db"))
+                .collect();
+            let recorded: i64 = store
+                .conn()
+                .query_row("PRAGMA user_version", [], |row| row.get(0))
+                .unwrap();
+            let tables: i64 = store
+                .conn()
+                .query_row(
+                    "SELECT COUNT(*) FROM sqlite_master \
+                     WHERE type = 'table' AND name = 'schema_history'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            seen.borrow_mut().push((version, files, recorded, tables));
+        };
+        store
+            .migrate(Some(&probe))
+            .expect("the run migrates the rewind to 28");
+
+        let seen = seen.into_inner();
+        assert_eq!(seen.len(), 1, "one pending migration ran");
+        let (version, files, recorded, tables) = &seen[0];
+        assert_eq!(*version, 28);
+        assert_eq!(
+            *recorded, 27,
+            "the migration's own user_version write has not happened yet"
+        );
+        assert_eq!(*tables, 0, "migration 28's SQL has not run yet");
+        assert_eq!(files.len(), 1, "the backup file is in place: {files:?}");
+        assert!(
+            files[0].starts_with("statsbiker-v27-") && files[0].ends_with(".db"),
+            "named for the version the run started from: {files:?}"
+        );
         drop(store);
         let _ = fs::remove_dir_all(path.parent().unwrap());
     }

@@ -539,7 +539,7 @@ fn the_dump_contains_every_table_and_every_column_and_parses_back() {
     .collect();
     assert_eq!(
         tables, expected,
-        "the fixture covers every table of the migration-27 schema"
+        "the fixture covers every table of the migration-28 schema"
     );
     let mut column_map: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for table in &tables {
