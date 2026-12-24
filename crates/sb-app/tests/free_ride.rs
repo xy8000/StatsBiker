@@ -356,7 +356,7 @@ fn a_free_ride_refuses_scale_and_next_and_a_second_free_ride() {
 }
 
 #[test]
-fn the_resistance_setter_goes_through_the_port_and_a_planned_ride_refuses_it() {
+fn the_resistance_setter_goes_through_the_port_on_both_ride_kinds_and_refuses_erg() {
     let mut host = host();
     let mut trainer = free_ride_trainer();
     let mut log = InMemoryLog::default();
@@ -395,8 +395,9 @@ fn the_resistance_setter_goes_through_the_port_and_a_planned_ride_refuses_it() {
         Some(4)
     );
 
-    // A planned ride has a plan target, not a manual resistance: refused
-    // before the port.
+    // A planned ride in SIM has the same gear control (WKT-26, #346): the
+    // ERG → SIM switch selects the rule gear (unknown map → 2) and writes it,
+    // and the athlete's step goes through the port as well.
     let mut planned_host = host_with_planned_ride();
     let mut planned_log = InMemoryLog::default();
     let planned_clock = ManualClock::new(EPOCH_MS);
@@ -405,23 +406,46 @@ fn the_resistance_setter_goes_through_the_port_and_a_planned_ride_refuses_it() {
     })
     .unwrap();
     let writes_before = trainer.resistance_writes.len();
-    let err = with_ports(&mut trainer, &mut planned_log, &planned_clock, |ports| {
+    let sim = with_ports(&mut trainer, &mut planned_log, &planned_clock, |ports| {
+        planned_host.set_control_mode(ports, ControlMode::Sim)
+    })
+    .unwrap();
+    assert_eq!(
+        sim.live.as_ref().and_then(|live| live.gear_level),
+        Some(2),
+        "an unknown watt/gear relation answers gear 2"
+    );
+    assert_eq!(trainer.resistance_writes.len(), writes_before + 1);
+    let stepped = with_ports(&mut trainer, &mut planned_log, &planned_clock, |ports| {
         planned_host.set_gear(ports, 3)
     })
+    .unwrap();
+    assert_eq!(
+        stepped.live.as_ref().and_then(|live| live.gear_level),
+        Some(3),
+        "the accepted gear is the displayed stat"
+    );
+    assert_eq!(
+        trainer.resistance_writes.last(),
+        Some(&GearLevel::new(3).unwrap())
+    );
+
+    // In ERG the gear control is refused and the live gear is empty again.
+    let erg = with_ports(&mut trainer, &mut planned_log, &planned_clock, |ports| {
+        planned_host.set_control_mode(ports, ControlMode::Erg)
+    })
+    .unwrap();
+    assert_eq!(erg.live.as_ref().and_then(|live| live.gear_level), None);
+    let writes_before = trainer.resistance_writes.len();
+    let err = with_ports(&mut trainer, &mut planned_log, &planned_clock, |ports| {
+        planned_host.set_gear(ports, 4)
+    })
     .unwrap_err();
-    assert!(matches!(err, AppError::NotAFreeRide), "got {err:?}");
+    assert!(matches!(err, AppError::GearUnavailableInErg), "got {err:?}");
     assert_eq!(
         trainer.resistance_writes.len(),
         writes_before,
         "a refused setter never reaches the port"
-    );
-    let planned = with_ports(&mut trainer, &mut planned_log, &planned_clock, |ports| {
-        planned_host.snapshot(ports)
-    });
-    assert_eq!(
-        planned.live.as_ref().and_then(|live| live.gear_level),
-        None,
-        "a planned ride carries no resistance level"
     );
 }
 
@@ -1005,21 +1029,24 @@ fn a_read_only_trainer_records_a_free_ride_with_no_resistance() {
     );
     assert!(running.live.as_ref().is_some_and(|live| live.free_ride));
 
-    // Recording still works, and the resistance setter refuses with the
-    // trainer's labelled reason before the port.
+    // Recording still works, and the gear setter is accepted and shown with
+    // no port write — a record-only ride takes the athlete's gear like the
+    // free ride's ERG target (#346).
     assert_eq!(
         with_ports(&mut trainer, &mut log, &clock, |ports| host.pump(ports, 2)).unwrap(),
         2
     );
-    let err = with_ports(&mut trainer, &mut log, &clock, |ports| {
+    let shown = with_ports(&mut trainer, &mut log, &clock, |ports| {
         host.set_gear(ports, 3)
     })
-    .unwrap_err();
-    assert!(
-        matches!(&err, AppError::Port(PortError::Unsupported(reason)) if *reason == "FTMS Control Point missing"),
-        "got {err:?}"
+    .unwrap();
+    assert_eq!(
+        shown.live.as_ref().and_then(|live| live.gear_level),
+        Some(3),
+        "the accepted gear is shown on a record-only ride"
     );
     assert!(trainer.resistance_writes.is_empty());
+    assert!(trainer.writes.is_empty());
 }
 
 #[test]

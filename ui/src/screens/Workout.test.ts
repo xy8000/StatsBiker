@@ -1447,6 +1447,173 @@ describe("04 Workout screen — the WKT-26 free-ride variant", () => {
   });
 });
 
+describe("04 Workout screen — the planned ride in SIM (WKT-26, issue 346)", () => {
+  /** The planned ride fixture switched to SIM: a gear is in force, the scale
+   * is not enforced and the target stays the plan's reference line. */
+  function plannedSimDto(gear = 2): SessionStateDto {
+    const dto = fixtureDto();
+    dto.controlMode = "sim";
+    dto.enforcing = false;
+    dto.setpoint = "idle";
+    dto.writtenTargetW = null;
+    if (dto.live !== null) dto.live = { ...dto.live, gearLevel: gear };
+    return dto;
+  }
+
+  it("replaces the % ScaleStepper with the gear stepper in the compact band", async () => {
+    const screen = await renderDto(plannedSimDto());
+
+    // No dead % control in SIM: the ScaleStepper is gone, the band carries the
+    // shared contract Stepper as the gear control beside the target readout.
+    expect(screen.querySelector("sb-scale-stepper")).toBeNull();
+    const band = screen.querySelector(".sb-screen-workout__band");
+    expect(band).not.toBeNull();
+    const stepper = screen.querySelector("sb-stepper") as Stepper;
+    expect(stepper).not.toBeNull();
+    expect(stepper.classList.contains("sb-screen-workout__free-stepper")).toBe(true);
+    expect([...(band?.children ?? [])].map((child) => child.tagName.toLowerCase())).toEqual([
+      "sb-stepper",
+      "div"
+    ]);
+    expect(stepper.label).toBe("RESISTANCE");
+    expect(stepper.value).toBe(2);
+    expect(stepper.unit).toBe("/ 9");
+    expect(stepper.bounds).toBe("");
+    const boundsLine = stepper.querySelector<HTMLElement>(".sb-stepper__bounds");
+    expect(boundsLine?.hidden).toBe(true);
+    expect(boundsLine?.textContent).toBe("");
+    expect(stepper.min).toBe(GEAR_MIN);
+    expect(stepper.max).toBe(GEAR_MAX);
+    expect(stepper.step).toBe(GEAR_STEP);
+    expect(stepper.decreaseName).toBe(WORKOUT_ACTIONS.resistanceDown);
+    expect(stepper.increaseName).toBe(WORKOUT_ACTIONS.resistanceUp);
+    expect(stepper.canDecrease).toBe(true);
+    expect(stepper.canIncrease).toBe(true);
+    expect(screen.getAttribute("data-free-stepper")).toBe("true");
+
+    // The plan target stays the reference: `TARGET · NOT ENFORCED`, the plan's
+    // watts in the readout and the plan rows untouched (no extra RESISTANCE).
+    expect(screen.querySelector(".sb-screen-workout__target-label")?.textContent).toBe(
+      "TARGET · NOT ENFORCED"
+    );
+    expect(screen.querySelector(".sb-screen-workout__target-value")?.textContent).toBe("203 W");
+    expect(rowLabel(screen, "intervalLeft")).toBe("INTERVAL LEFT");
+    expect(rowLabel(screen, "workoutLeft")).toBe("WORKOUT LEFT");
+    expect(screen.querySelector("sb-zone-progress-bar")).not.toBeNull();
+  });
+
+  it("disables the − at gear 0 and the + at gear 9 on a planned ride", async () => {
+    const screen = await renderDto(plannedSimDto(0));
+    const stepper = screen.querySelector("sb-stepper") as Stepper;
+    expect(stepper.value).toBe(0);
+    expect(stepper.canDecrease).toBe(false);
+    expect(stepper.canIncrease).toBe(true);
+    expect(stepper.querySelector<HTMLButtonElement>(".sb-stepper__button-minus")?.disabled).toBe(true);
+
+    screen.dto = plannedSimDto(9);
+    await flush();
+    expect(stepper.value).toBe(9);
+    expect(stepper.canDecrease).toBe(true);
+    expect(stepper.canIncrease).toBe(false);
+    expect(stepper.querySelector<HTMLButtonElement>(".sb-stepper__button-plus")?.disabled).toBe(true);
+  });
+
+  it("emits the resistance steps from the DTO's live.gearLevel", async () => {
+    const screen = await renderDto(plannedSimDto(4));
+    const own = listenOwn(screen);
+    const stepper = screen.querySelector("sb-stepper") as Stepper;
+
+    click(stepper.querySelector(".sb-stepper__button-plus"));
+    await flush();
+    click(stepper.querySelector(".sb-stepper__button-minus"));
+    await flush();
+    expect(own).toEqual([
+      { name: WORKOUT_ACTIONS.resistanceUp, gear: 5 },
+      { name: WORKOUT_ACTIONS.resistanceDown, gear: 3 }
+    ]);
+  });
+
+  it("switches the band stepper back to the ScaleStepper when the ride returns to ERG", async () => {
+    const screen = await renderDto(plannedSimDto(2));
+    expect(screen.querySelector("sb-scale-stepper")).toBeNull();
+
+    screen.dto = fixtureDto();
+    await flush();
+    // ERG: the gear stepper leaves with the SIM layout, the scale returns.
+    expect(screen.querySelector("sb-stepper")).toBeNull();
+    expect(scaleStepper(screen).value).toBe(100);
+    expect(screen.querySelector(".sb-screen-workout__target-label")?.textContent).toBe(
+      "TARGET · ENFORCED IN ERG"
+    );
+    const band = screen.querySelector(".sb-screen-workout__band");
+    expect([...(band?.children ?? [])].map((child) => child.tagName.toLowerCase())).toEqual([
+      "sb-scale-stepper",
+      "div"
+    ]);
+  });
+
+  it("shows no stepper for a planned ride in SIM without a gear on the DTO", async () => {
+    const dto = plannedSimDto();
+    if (dto.live !== null) dto.live = { ...dto.live, gearLevel: null };
+    const screen = await renderDto(dto);
+    // Neither the % control nor an empty gear stepper: the band keeps the
+    // target readout alone.
+    expect(screen.querySelector("sb-scale-stepper")).toBeNull();
+    expect(screen.querySelector("sb-stepper")).toBeNull();
+    const band = screen.querySelector(".sb-screen-workout__band");
+    expect([...(band?.children ?? [])].map((child) => child.tagName.toLowerCase())).toEqual([
+      "div"
+    ]);
+    expect(band?.querySelector(".sb-screen-workout__target-label")?.textContent).toBe(
+      "TARGET · NOT ENFORCED"
+    );
+    expect(screen.getAttribute("data-free-stepper")).toBe("false");
+  });
+  it("puts the gear stepper in the wide footer beside StatTarget and no ScaleStepper", async () => {
+    const screen = await renderWideScreen(plannedSimDto(3));
+
+    const footer = screen.querySelector(".sb-screen-workout__wide-bar");
+    expect([...(footer?.children ?? [])].map((child) => child.tagName.toLowerCase())).toEqual([
+      "sb-bottom-bar-two-action",
+      "sb-stepper",
+      "sb-segmented-control"
+    ]);
+    expect(footer?.querySelector("sb-scale-stepper")).toBeNull();
+    // The topbar's nested contract stepper stays hidden in its slot.
+    expect(screen.querySelector<HTMLElement>(".sb-ride-topbar__scale")?.hidden).toBe(true);
+    const stepper = screen.querySelector("sb-stepper") as Stepper;
+    expect(stepper.label).toBe("RESISTANCE");
+    expect(stepper.value).toBe(3);
+    expect(stepper.unit).toBe("/ 9");
+    expect(stepper.bounds).toBe("");
+    // The planned ride keeps its target cell, as the reference it is in SIM.
+    const target = screen.querySelector(".sb-screen-workout__wide-target");
+    expect(target?.querySelector(".sb-stat-target__label")?.textContent).toBe(
+      "TARGET · Z3 · NOT ENFORCED"
+    );
+    expect(target?.querySelector(".sb-stat-target__value")?.textContent).toBe("203 W");
+    // The compact band and the progress bar stay off the wide composition.
+    expect(screen.querySelector(".sb-screen-workout__band")).toBeNull();
+    expect(screen.querySelector("sb-zone-progress-bar")).toBeNull();
+  });
+  it("keeps the wide target cell without a stepper when a planned SIM DTO has no gear", async () => {
+    const dto = plannedSimDto();
+    if (dto.live !== null) dto.live = { ...dto.live, gearLevel: null };
+    const screen = await renderWideScreen(dto);
+    const footer = screen.querySelector(".sb-screen-workout__wide-bar");
+    expect([...(footer?.children ?? [])].map((child) => child.tagName.toLowerCase())).toEqual([
+      "sb-bottom-bar-two-action",
+      "sb-segmented-control"
+    ]);
+    expect(footer?.querySelector("sb-stepper")).toBeNull();
+    expect(footer?.querySelector("sb-scale-stepper")).toBeNull();
+    const target = screen.querySelector(".sb-screen-workout__wide-target");
+    expect(target?.querySelector(".sb-stat-target__label")?.textContent).toBe(
+      "TARGET · Z3 · NOT ENFORCED"
+    );
+  });
+});
+
 describe("04 Workout screen — gauge inputs and variants", () => {
   it("passes the tolerance band from the live DTO to the gauge and never computes it", async () => {
     // The contract's figure (12 W here) is drawn as handed in, not re-derived

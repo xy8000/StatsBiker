@@ -755,11 +755,12 @@ impl From<&RideSignal> for SignalDto {
 /// half-width of that target in watts (`max(10 W, 5 % of target)`, the one
 /// rule the D1 fault decision and the LIVE-01 gauge share, `null` on a free
 /// ride or with no target); `progressPermille` runs 0…1000 through the
-/// plan (0 on a free ride); `gearLevel` is the free ride's SIM gear `0..=9`
-/// while SIM is in force (the `RESISTANCE n / 9` stat, WKT-26, operator
-/// decision 2026-12-23) and `null` otherwise — in ERG the free ride holds its
-/// manual watt target (`SessionStateDto.targetW`) instead and the gear stat
-/// is empty; `leadInRemainingMs` counts the 5 s resume
+/// plan (0 on a free ride); `gearLevel` is the ride's SIM gear `0..=9`
+/// while SIM is in force — on a planned ride and on a free ride alike
+/// (the `RESISTANCE n / 9` stat, WKT-26, operator decision 2026-12-23;
+/// planned rides included since issue 346) — and `null` otherwise: in ERG the
+/// ride holds its ERG target (`SessionStateDto.targetW`) instead and the gear
+/// stat is empty; `leadInRemainingMs` counts the 5 s resume
 /// lead-in down to 0 (0 when no lead-in runs, LIVE-12); `blockRemainingMs` and
 /// `workoutRemainingMs` are the plan's remaining times on the domain clock (0
 /// on a free ride); `planElapsedMs` is the plan clock the ride has reached —
@@ -817,10 +818,10 @@ pub struct LiveReadoutDto {
     pub progress_permille: u32,
     /// A session with no plan (WKT-26).
     pub free_ride: bool,
-    /// The free ride's SIM gear `0..=9` while SIM is in force (WKT-26,
-    /// operator decision 2026-12-23): gear 0 = no resistance, gear 9 the
-    /// highest step; `null` in ERG (the free ride's watt target takes that
-    /// place) and on a planned ride.
+    /// The ride's SIM gear `0..=9` while SIM is in force (WKT-26, operator
+    /// decision 2026-12-23; a planned ride too since issue 346): gear 0 = no
+    /// resistance, gear 9 the highest step; `null` in ERG (the ERG target
+    /// takes that place) and with no ride.
     pub gear_level: Option<u8>,
     /// The 5 s resume lead-in still running, 0 when none is (LIVE-12).
     pub lead_in_remaining_ms: i64,

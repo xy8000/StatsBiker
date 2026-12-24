@@ -52,10 +52,11 @@ pub enum AppError {
     #[error("a free ride has no plan: {0}")]
     FreeRideHasNoPlan(&'static str),
 
-    /// Manual SIM resistance belongs to the free ride (WKT-26, BE-22): a
-    /// planned workout has its plan target, not a manual resistance stat.
-    #[error("manual resistance is only available on a free ride")]
-    NotAFreeRide,
+    /// Manual SIM resistance is only available while SIM governs the ride
+    /// (WKT-18, WKT-26, #346): in ERG the plan target or the free ride's
+    /// manual watt target is in charge.
+    #[error("manual resistance is only available in SIM")]
+    GearUnavailableInErg,
 
     /// The manual ERG watt target belongs to a free ride in ERG mode (WKT-26,
     /// operator decision 2026-12-20): a planned ride takes its plan target and
@@ -138,7 +139,7 @@ impl AppError {
             | AppError::UnknownDevice(_)
             | AppError::RoleRefused { .. }
             | AppError::FreeRideHasNoPlan(_)
-            | AppError::NotAFreeRide
+            | AppError::GearUnavailableInErg
             | AppError::FreeTargetUnavailable
             | AppError::UnfinishedRide(_)
             | AppError::NoUnfinishedRide

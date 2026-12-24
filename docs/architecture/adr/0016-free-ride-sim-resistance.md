@@ -125,10 +125,18 @@ decisions 1, 2, 4, 5 and 6 stand.
    spec range `0..=255` otherwise), clamped to the uint8 parameter. The old
    `[0x04, lo, hi]` UINT16 percent encoding is gone; the `0x11` simulation
    parameters are not implemented and no longer promised in §8.8.
-3. **ERG → SIM selects the gear (WKT-18, §8.8).** On a free ride the switch
-   releases ERG, then writes the selected gear when the trainer accepts gear
-   writes (it additionally needs the resistance target capability, DEV-08); a
-   planned ride keeps release-only control. The selection is a pure domain
+3. **ERG → SIM selects the gear (WKT-18, §8.8).** The switch releases ERG,
+   then writes the selected gear when the trainer accepts gear writes (it
+   additionally needs the resistance target capability, DEV-08). **Amended
+   2026-12-24 (#346):** this holds on **both** ride kinds — a planned ride in
+   SIM selects the gear against the plan's **momentary target** at the switch
+   (falling back to the effective FTP when the ride carries no plan), writes it
+   like the free ride, and carries the gear stepper in the band/footer slot
+   the ScaleStepper holds in ERG; the earlier "a planned ride keeps
+   release-only control" limit is withdrawn. A planned ride started in SIM
+   selects its start gear against the first block's target, the notice `Sim`
+   slot does the same, and a ride resumed in SIM shows the baseline gear 0
+   with no write. The selection is a pure domain
    rule, `GearWattModel::gear_for_watt`: (a) the SIM gear last chosen by the
    athlete — or by this rule — is remembered for the ride across SIM → ERG →
    SIM and written again; the opening baseline 0 is **not** a choice; (b) with

@@ -37,6 +37,7 @@ fn trainer() -> FakeTrainer {
     FakeTrainer::new(Capabilities {
         control: true,
         simulation: true,
+        resistance: true,
         power: true,
         cadence: true,
         ..Capabilities::default()

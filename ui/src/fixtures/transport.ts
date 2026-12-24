@@ -52,6 +52,7 @@ import sessionStateOvertimeFixture from "../../tests/fixtures/session-state-over
 import sessionStatePausedFixture from "../../tests/fixtures/session-state-paused.json";
 import sessionStateRampFixture from "../../tests/fixtures/session-state-ramp.json";
 import sessionStateResumingFixture from "../../tests/fixtures/session-state-resuming.json";
+import sessionStateSimFixture from "../../tests/fixtures/session-state-sim.json";
 import sessionStateStandingFixture from "../../tests/fixtures/session-state-standing.json";
 import sessionStateTonesFixture from "../../tests/fixtures/session-state-tones.json";
 import setRepeatsFixture from "../../tests/fixtures/set-repeats.json";
@@ -91,6 +92,7 @@ export const FIXTURE_SETS = [
   "hr-stale",
   "paused",
   "resuming",
+  "sim",
   "tones",
   "free",
   "dense",
@@ -307,6 +309,15 @@ const FIXTURES: Record<FixtureSetName, Readonly<Record<string, unknown>>> = {
   // The DSN-14 resuming card (`inLeadIn`): the frozen figure, the 5 s lead-in
   // at 3 s remaining (3 of 5 segments lit) and the full target restored.
   resuming: fixtureSet(sessionStateResumingFixture),
+  // A planned ride switched to SIM (WKT-26, issue 346): the same 50:00 plan with
+  // the gear in force (`gearLevel` 2), the target as the reference line
+  // (`TARGET · NOT ENFORCED`, `enforcing` false, `setpoint` idle) — the
+  // `?route=workout&fixture=sim` dev harness and the screenshots of the gear
+  // stepper. The gear setter answers the SIM session.
+  sim: {
+    ...fixtureSet(sessionStateSimFixture),
+    set_gear: sessionStateSimFixture
+  },
   // The interval tones fixture (UI-17, WKT-21): the same ride whose snapshot
   // carries one interval's `countdownStart` and its `intervalBoundary`, so the
   // tones e2e proves the poll → tone wiring in a real browser (4 short beeps

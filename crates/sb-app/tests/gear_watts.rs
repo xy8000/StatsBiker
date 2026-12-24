@@ -24,8 +24,9 @@ use sb_app::{
     AppError, SessionHost, SessionPorts, SessionSettings, SessionSnapshot, WorkoutLibrary,
 };
 use sb_domain::{
-    ControlMode, DeviceId, DomainError, GearLevel, GearWattModel, Metric, Millis, NoticeAction,
-    SourceId, StartModeSource, Watt,
+    ControlMode, DeviceId, DomainError, GearLevel, GearWattModel, InterventionKind, Metric, Millis,
+    NoticeAction, Segment, SegmentKind, SourceId, StartModeSource, Target, TargetSpec,
+    TemplatePart, Watt, WorkoutId, WorkoutTemplate,
 };
 use sb_ports::{Capabilities, PortError, SampleTick};
 use sb_testkit::{FakeTrainer, InMemoryLog, ManualClock};
@@ -713,4 +714,472 @@ fn the_start_free_ride_source_is_an_override_not_a_workout_start() {
         Some((ControlMode::Sim, StartModeSource::Override))
     );
     assert!(started.live.as_ref().is_some_and(|live| live.free_ride));
+}
+
+// ---- planned rides in SIM (WKT-26, #346) ----------------------------------
+
+fn steady_template(id: &str, percent: u16) -> WorkoutTemplate {
+    WorkoutTemplate::new(
+        WorkoutId::new(id).unwrap(),
+        "Gear Steady",
+        "One ten-minute steady block.",
+        false,
+        None,
+        vec![TemplatePart::Segment(Segment {
+            kind: SegmentKind::Work,
+            label: "Steady".into(),
+            duration_s: 600,
+            target: TargetSpec::Power(Target::PercentFtp(percent)),
+            cadence_rpm: None,
+        })],
+    )
+    .unwrap()
+}
+
+fn ramp_template(id: &str, from: u16, to: u16) -> WorkoutTemplate {
+    WorkoutTemplate::new(
+        WorkoutId::new(id).unwrap(),
+        "Gear Ramp",
+        "One ten-minute ramp.",
+        false,
+        None,
+        vec![TemplatePart::Segment(Segment {
+            kind: SegmentKind::Work,
+            label: "Ramp".into(),
+            duration_s: 600,
+            target: TargetSpec::Ramp {
+                from: Target::PercentFtp(from),
+                to: Target::PercentFtp(to),
+            },
+            cadence_rpm: None,
+        })],
+    )
+    .unwrap()
+}
+
+fn planned_host(template: WorkoutTemplate) -> SessionHost {
+    SessionHost::new(
+        WorkoutLibrary::new([template]).unwrap(),
+        SessionSettings::default(),
+    )
+}
+
+/// Start a planned ride on the fake Kickr (paired, controllable, no gear
+/// model yet) in `mode` (default `ERG`).
+fn start_planned(
+    host: &mut SessionHost,
+    trainer: &mut FakeTrainer,
+    log: &mut InMemoryLog,
+    clock: &ManualClock,
+    mode: Option<ControlMode>,
+) -> SessionSnapshot {
+    with_ports(trainer, log, clock, |ports| {
+        host.pair(ports, Duration::from_secs(3))
+    })
+    .unwrap();
+    with_ports(trainer, log, clock, |ports| host.go_with_mode(ports, mode)).unwrap()
+}
+
+#[test]
+fn a_planned_ride_erg_to_sim_selects_and_writes_the_gear_at_the_momentary_target() {
+    let device = DeviceId::new("fake-kickr");
+    let model = GearWattModel::from_pairs([
+        (gear(1), watts(120)),
+        (gear(3), watts(170)),
+        (gear(5), watts(220)),
+    ]);
+    // FTP 200: a 50 → 100 % ramp runs 100 W → 200 W, 150 W at 5 minutes.
+    let mut host = planned_host(ramp_template("test-gear-ramp", 50, 100))
+        .with_trainer_gear_watts(device, model);
+    let mut trainer = free_ride_trainer();
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(EPOCH_MS);
+    host.choose("test-gear-ramp").unwrap();
+    let started = start_planned(&mut host, &mut trainer, &mut log, &clock, None);
+    let ride = started.ride_id.clone().unwrap();
+    assert_eq!(started.control_mode, ControlMode::Erg);
+    assert_eq!(started.target_w, Some(watts(100)));
+    assert_eq!(
+        started.live.as_ref().and_then(|live| live.gear_level),
+        None,
+        "a planned ride in ERG carries no gear"
+    );
+    assert!(trainer.resistance_writes.is_empty());
+
+    // At t = 5 min the momentary target is 150 W: gear 1 (120 W) is the
+    // greatest learned wattage at or below it — never above.
+    clock.advance_ms(300_000);
+    let sim = switch_mode(&mut host, &mut trainer, &mut log, &clock, ControlMode::Sim);
+    assert_eq!(sim.control_mode, ControlMode::Sim);
+    assert_eq!(
+        sim.live.as_ref().and_then(|live| live.gear_level),
+        Some(1),
+        "the gear follows the momentary plan target, not the FTP"
+    );
+    assert_eq!(
+        trainer.resistance_writes,
+        vec![gear(1)],
+        "the ERG → SIM switch writes the selected gear"
+    );
+    assert_eq!(
+        sim.target_w,
+        Some(watts(150)),
+        "the plan target stays as the reference in SIM"
+    );
+    assert!(!sim.enforcing);
+    let switches: Vec<ControlMode> = log
+        .interventions
+        .iter()
+        .filter(|(id, _)| id == &ride)
+        .filter_map(|(_, row)| match row.kind {
+            InterventionKind::ModeSwitch { to } => Some(to),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(switches, vec![ControlMode::Sim]);
+
+    // Roundtrip: ERG writes the plan target again, the remembered gear is
+    // written back on the return to SIM.
+    let erg = switch_mode(&mut host, &mut trainer, &mut log, &clock, ControlMode::Erg);
+    assert_eq!(erg.written_target_w, Some(watts(150)));
+    assert_eq!(erg.live.as_ref().and_then(|live| live.gear_level), None);
+    let sim_again = switch_mode(&mut host, &mut trainer, &mut log, &clock, ControlMode::Sim);
+    assert_eq!(
+        sim_again.live.as_ref().and_then(|live| live.gear_level),
+        Some(1)
+    );
+    assert_eq!(trainer.resistance_writes, vec![gear(1), gear(1)]);
+
+    // The athlete's stepper choice is remembered across the round trip too.
+    with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.set_gear(ports, 6)
+    })
+    .unwrap();
+    switch_mode(&mut host, &mut trainer, &mut log, &clock, ControlMode::Erg);
+    let remembered = switch_mode(&mut host, &mut trainer, &mut log, &clock, ControlMode::Sim);
+    assert_eq!(
+        remembered.live.as_ref().and_then(|live| live.gear_level),
+        Some(6),
+        "the athlete's gear is written back, not the rule gear"
+    );
+    assert_eq!(
+        trainer.resistance_writes,
+        vec![gear(1), gear(1), gear(6), gear(6)]
+    );
+}
+
+#[test]
+fn a_planned_ride_selects_the_gear_from_the_ramp_position_and_falls_back_to_gear_two() {
+    let device = DeviceId::new("fake-kickr");
+    let model = GearWattModel::from_pairs([
+        (gear(1), watts(100)),
+        (gear(2), watts(130)),
+        (gear(4), watts(180)),
+    ]);
+
+    // Switch at t = 0: the ramp is at its 40 % start = 80 W, below every
+    // learned wattage → gear 0.
+    let mut host = planned_host(ramp_template("test-gear-ramp-pos", 40, 100))
+        .with_trainer_gear_watts(device.clone(), model.clone());
+    let mut trainer = free_ride_trainer();
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(EPOCH_MS);
+    host.choose("test-gear-ramp-pos").unwrap();
+    start_planned(&mut host, &mut trainer, &mut log, &clock, None);
+    let at_start = switch_mode(&mut host, &mut trainer, &mut log, &clock, ControlMode::Sim);
+    assert_eq!(
+        at_start.live.as_ref().and_then(|live| live.gear_level),
+        Some(0),
+        "80 W is below every learned gear wattage → gear 0"
+    );
+
+    // Switch at t = 5 min: the ramp is at 140 W → gear 2 (130 W).
+    let mut host = planned_host(ramp_template("test-gear-ramp-mid", 40, 100))
+        .with_trainer_gear_watts(device.clone(), model);
+    let mut trainer = free_ride_trainer();
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(EPOCH_MS);
+    host.choose("test-gear-ramp-mid").unwrap();
+    start_planned(&mut host, &mut trainer, &mut log, &clock, None);
+    clock.advance_ms(300_000);
+    let mid = switch_mode(&mut host, &mut trainer, &mut log, &clock, ControlMode::Sim);
+    assert_eq!(
+        mid.live.as_ref().and_then(|live| live.gear_level),
+        Some(2),
+        "140 W at the ramp's midpoint → gear 2"
+    );
+    assert_eq!(mid.target_w, Some(watts(140)));
+    assert_eq!(trainer.resistance_writes, vec![gear(2)]);
+
+    // An unknown watt/gear relation on a planned ride answers gear 2.
+    let mut host = planned_host(steady_template("test-gear-unknown", 80));
+    let mut trainer = free_ride_trainer();
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(EPOCH_MS);
+    host.choose("test-gear-unknown").unwrap();
+    start_planned(&mut host, &mut trainer, &mut log, &clock, None);
+    let sim = switch_mode(&mut host, &mut trainer, &mut log, &clock, ControlMode::Sim);
+    assert_eq!(
+        sim.live.as_ref().and_then(|live| live.gear_level),
+        Some(2),
+        "unknown watt/gear relation answers gear 2"
+    );
+    assert_eq!(trainer.resistance_writes, vec![gear(2)]);
+}
+
+#[test]
+fn a_planned_ride_started_in_sim_selects_the_start_gear_and_writes_it() {
+    let device = DeviceId::new("fake-kickr");
+    let model = GearWattModel::from_pairs([(gear(1), watts(150)), (gear(3), watts(210))]);
+    // The first block's target is the reference: 80 % of FTP 200 = 160 W.
+    let mut host = planned_host(steady_template("test-gear-sim-start", 80))
+        .with_trainer_gear_watts(device, model);
+    let mut trainer = free_ride_trainer();
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(EPOCH_MS);
+    host.choose("test-gear-sim-start").unwrap();
+    let started = start_planned(
+        &mut host,
+        &mut trainer,
+        &mut log,
+        &clock,
+        Some(ControlMode::Sim),
+    );
+    assert_eq!(started.control_mode, ControlMode::Sim);
+    assert_eq!(
+        started.live.as_ref().and_then(|live| live.gear_level),
+        Some(1),
+        "160 W: gear 1 (150 W) is the greatest learned wattage at or below it"
+    );
+    assert_eq!(
+        trainer.resistance_writes,
+        vec![gear(1)],
+        "the SIM start releases and writes the start gear"
+    );
+    assert_eq!(trainer.releases, 1);
+    assert!(!started.enforcing);
+    assert_eq!(started.target_w, Some(watts(160)));
+    assert!(log.headers[0].start_mode == ControlMode::Sim);
+
+    // Record-only (DEV-05 no device): the same gear rule selects and shows
+    // the gear, nothing is written.
+    let model = GearWattModel::from_pairs([(gear(1), watts(150)), (gear(3), watts(210))]);
+    let mut host = planned_host(steady_template("test-gear-sim-record", 80))
+        .with_trainer_gear_watts(DeviceId::new("fake-kickr"), model)
+        .with_no_device();
+    let mut trainer = free_ride_trainer();
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(EPOCH_MS);
+    host.choose("test-gear-sim-record").unwrap();
+    let started = with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.go_with_mode(ports, Some(ControlMode::Sim))
+    })
+    .unwrap();
+    assert_eq!(
+        started.live.as_ref().and_then(|live| live.gear_level),
+        Some(1),
+        "the start gear is shown on a record-only ride too"
+    );
+    assert!(trainer.resistance_writes.is_empty());
+    assert_eq!(trainer.releases, 0);
+    assert!(trainer.writes.is_empty());
+}
+
+#[test]
+fn a_planned_ride_learns_its_gear_watts_and_flushes_on_the_switch_and_the_finish() {
+    let device = DeviceId::new("fake-kickr");
+    let mut host = planned_host(steady_template("test-gear-learn", 80))
+        .with_trainer_gear_watts(device.clone(), GearWattModel::new());
+    let mut trainer = free_ride_trainer();
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(EPOCH_MS);
+    host.choose("test-gear-learn").unwrap();
+    start_planned(&mut host, &mut trainer, &mut log, &clock, None);
+
+    // ERG: samples never count as SIM gear samples.
+    clock.advance_ms(16_000);
+    push_sample(
+        &mut host,
+        &mut trainer,
+        &mut log,
+        &clock,
+        Some(220),
+        Some(90),
+    );
+    assert!(host.trainer_gear_watts().is_empty());
+
+    // SIM (unknown map → gear 2), settled after 15 s: 180 W counts for gear 2.
+    let sim = switch_mode(&mut host, &mut trainer, &mut log, &clock, ControlMode::Sim);
+    assert_eq!(sim.live.as_ref().and_then(|live| live.gear_level), Some(2));
+    // Inside the settling window the sample is ignored.
+    clock.advance_ms(5_000);
+    push_sample(
+        &mut host,
+        &mut trainer,
+        &mut log,
+        &clock,
+        Some(400),
+        Some(90),
+    );
+    clock.advance_ms(11_000);
+    push_sample(
+        &mut host,
+        &mut trainer,
+        &mut log,
+        &clock,
+        Some(180),
+        Some(90),
+    );
+    assert!(host.trainer_gear_watts().is_empty(), "learned at the flush");
+    // Leaving SIM for ERG merges the ride mean into the model.
+    switch_mode(&mut host, &mut trainer, &mut log, &clock, ControlMode::Erg);
+    assert_eq!(host.trainer_gear_watts().watts(gear(2)), Some(watts(180)));
+    let updates = host.take_gear_watt_updates();
+    assert_eq!(updates.len(), 1);
+    assert_eq!(updates[0].device_id, device);
+    assert_eq!(updates[0].model.watts(gear(2)), Some(watts(180)));
+
+    // Finish on a planned ride started in SIM flushes as well.
+    let mut host = planned_host(steady_template("test-gear-finish", 80))
+        .with_trainer_gear_watts(device.clone(), GearWattModel::new());
+    let mut trainer = free_ride_trainer();
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(EPOCH_MS);
+    host.choose("test-gear-finish").unwrap();
+    let started = start_planned(
+        &mut host,
+        &mut trainer,
+        &mut log,
+        &clock,
+        Some(ControlMode::Sim),
+    );
+    assert_eq!(
+        started.live.as_ref().and_then(|live| live.gear_level),
+        Some(2)
+    );
+    clock.advance_ms(16_000);
+    push_sample(
+        &mut host,
+        &mut trainer,
+        &mut log,
+        &clock,
+        Some(200),
+        Some(90),
+    );
+    with_ports(&mut trainer, &mut log, &clock, |ports| host.finish(ports)).unwrap();
+    assert_eq!(host.trainer_gear_watts().watts(gear(2)), Some(watts(200)));
+    assert_eq!(host.take_gear_watt_updates().len(), 1);
+}
+
+#[test]
+fn a_lost_trainer_link_on_the_switch_to_sim_still_commits_and_shows_the_gear() {
+    let mut host = planned_host(steady_template("test-gear-link-lost", 80));
+    let mut trainer = free_ride_trainer();
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(EPOCH_MS);
+    host.choose("test-gear-link-lost").unwrap();
+    start_planned(&mut host, &mut trainer, &mut log, &clock, None);
+
+    // The link is gone when the gear write runs (DEV-07 lost link): there is
+    // nothing to write to, so the switch still commits, the gear is selected
+    // and shown, and the ride records it like a record-only switch.
+    trainer.fail_next_resistance = Some(PortError::Disconnected("sim: not connected".into()));
+    let sim = switch_mode(&mut host, &mut trainer, &mut log, &clock, ControlMode::Sim);
+    assert_eq!(sim.control_mode, ControlMode::Sim);
+    assert!(!sim.enforcing);
+    assert_eq!(
+        sim.live.as_ref().and_then(|live| live.gear_level),
+        Some(2),
+        "the selected gear is shown even though the gone link takes no write"
+    );
+    assert!(trainer.resistance_writes.is_empty());
+    assert_eq!(trainer.releases, 1);
+}
+
+#[test]
+fn a_planned_ride_without_the_resistance_target_shows_the_gear_and_refuses_the_setter() {
+    let capabilities = Capabilities {
+        control: true,
+        simulation: true,
+        resistance: false,
+        power: true,
+        cadence: true,
+        missing: sb_ports::MissingCharacteristics::TARGET_RESISTANCE,
+        ..Capabilities::default()
+    };
+    let mut host = planned_host(steady_template("test-gear-no-cap", 80))
+        .with_trainer_capabilities(&capabilities);
+    let mut trainer = FakeTrainer::new(capabilities);
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(EPOCH_MS);
+    host.choose("test-gear-no-cap").unwrap();
+    start_planned(&mut host, &mut trainer, &mut log, &clock, None);
+
+    let sim = switch_mode(&mut host, &mut trainer, &mut log, &clock, ControlMode::Sim);
+    assert_eq!(
+        sim.live.as_ref().and_then(|live| live.gear_level),
+        Some(2),
+        "the gear is determined and displayed without the capability"
+    );
+    assert!(trainer.resistance_writes.is_empty());
+    assert_eq!(trainer.releases, 1);
+
+    let err = with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.set_gear(ports, 3)
+    })
+    .unwrap_err();
+    assert_eq!(
+        err,
+        AppError::Port(PortError::Unsupported(
+            sb_ports::MissingCharacteristic::TargetResistance.reason()
+        )),
+        "with a control channel the setter names the missing resistance target"
+    );
+    assert!(trainer.resistance_writes.is_empty());
+}
+
+#[test]
+fn a_planned_ride_on_a_read_only_trainer_shows_the_gear_and_accepts_steps_without_a_write() {
+    let capabilities = Capabilities {
+        control: false,
+        simulation: false,
+        resistance: false,
+        power: true,
+        cadence: true,
+        missing: sb_ports::MissingCharacteristics::CONTROL_POINT,
+        ..Capabilities::default()
+    };
+    let mut host = planned_host(steady_template("test-gear-readonly", 80))
+        .with_trainer_capabilities(&capabilities);
+    let mut trainer = FakeTrainer::read_only();
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(EPOCH_MS);
+    host.choose("test-gear-readonly").unwrap();
+    start_planned(
+        &mut host,
+        &mut trainer,
+        &mut log,
+        &clock,
+        Some(ControlMode::Sim),
+    );
+    let before = with_ports(&mut trainer, &mut log, &clock, |ports| host.snapshot(ports));
+    assert_eq!(
+        before.live.as_ref().and_then(|live| live.gear_level),
+        Some(2),
+        "the gear baseline is shown on a read-only trainer"
+    );
+    assert!(trainer.resistance_writes.is_empty());
+    assert_eq!(trainer.releases, 0);
+
+    // The athlete's step is accepted and shown, nothing is written.
+    let stepped = with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.set_gear(ports, 5)
+    })
+    .unwrap();
+    assert_eq!(
+        stepped.live.as_ref().and_then(|live| live.gear_level),
+        Some(5)
+    );
+    assert!(trainer.resistance_writes.is_empty());
+    assert!(trainer.writes.is_empty());
 }
