@@ -727,6 +727,8 @@ impl sb_ports::HostCapabilitiesPort for NoRadio {
         sb_ports::HostCapabilities {
             ble: false,
             ant: false,
+            background_recording: false,
+            notifications: false,
         }
     }
 }

@@ -3371,6 +3371,7 @@ version = "0.1.17"
 dependencies = [
  "chrono",
  "rusqlite",
+ "rustix",
  "rustyfit",
  "sb-adapter-ble",
  "sb-adapter-export",

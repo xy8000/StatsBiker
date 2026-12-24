@@ -34,12 +34,16 @@
 //!
 //! The connection-log exports of DEV-10 live in [`connection_log`]. The sync
 //! audit log's plain-text export (UI-39, SYNC-07) lives in [`sync_audit`].
+//! The diagnostics report export of BE-78 (PLT-10, DEV-10) lives in
+//! [`diagnostics`] — the JSON and plain-text renderings of one report entry
+//! list.
 
 #![forbid(unsafe_code)]
 
 pub mod backup;
 pub mod connection_log;
 pub mod csv;
+pub mod diagnostics;
 pub mod fit;
 pub mod sync_audit;
 pub mod tcx;
@@ -47,6 +51,11 @@ pub mod write;
 
 pub use backup::BackupFiles;
 pub use csv::to_csv;
+pub use diagnostics::{
+    DIAGNOSTICS_REPORT_VERSION, DiagnosticsExportFormat, ParsedReportEntry,
+    export_diagnostics_report, parse_text as parse_diagnostics_text,
+    to_json as diagnostics_to_json, to_text as diagnostics_to_text,
+};
 pub use fit::to_fit;
 pub use tcx::to_tcx;
 pub use write::{WrittenExport, write_export, write_export_file};

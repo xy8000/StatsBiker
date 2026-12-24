@@ -52,6 +52,8 @@ fn probe() -> FakeProbe {
     FakeProbe::new(HostCapabilities {
         ble: true,
         ant: false,
+        background_recording: false,
+        notifications: true,
     })
 }
 

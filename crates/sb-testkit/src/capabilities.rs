@@ -48,6 +48,8 @@ mod tests {
         let probe = FakeProbe::new(HostCapabilities {
             ble: false,
             ant: false,
+            background_recording: false,
+            notifications: false,
         });
         let handle = probe.clone();
         assert_eq!(
@@ -55,17 +57,23 @@ mod tests {
             HostCapabilities {
                 ble: false,
                 ant: false,
+                background_recording: false,
+                notifications: false,
             }
         );
         handle.set_answer(HostCapabilities {
             ble: true,
             ant: false,
+            background_recording: false,
+            notifications: true,
         });
         assert_eq!(
             probe.host_capabilities(),
             HostCapabilities {
                 ble: true,
                 ant: false,
+                background_recording: false,
+                notifications: true,
             }
         );
     }

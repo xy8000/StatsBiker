@@ -1,10 +1,16 @@
-//! The host capability probe of the BLE adapter (BE-47, PLT-12).
+//! The host capability probe of the BLE adapter (BE-47, BE-78, PLT-12).
 //!
 //! [`BleProbe`] asks the radio seam how many Bluetooth adapters the platform
 //! reports and answers the port's [`HostCapabilitiesPort`] from that count:
 //! at least one adapter means BLE is available on this device. The async call
 //! is confined to this adapter (ADR-0005); a build without the `ble` feature
 //! answers `false` and names no radio stack.
+//!
+//! The two permission-shaped rows of BE-78 are the Linux laptop's answers:
+//! background recording is not available here (PLT-22 is out of v0.4), and
+//! notifications need no runtime permission on the Linux desktop, so the
+//! radio build reports them allowed. A build without the `ble` feature is a
+//! build without a probe: both are `false`.
 
 use sb_ports::{HostCapabilities, HostCapabilitiesPort};
 
@@ -49,6 +55,13 @@ impl BleProbe {
     fn probe_adapters(&self) -> bool {
         false
     }
+
+    /// Notifications on the Linux desktop (BE-78): the OS raises no runtime
+    /// permission for them, so the radio build reports the row allowed. A
+    /// build without the probe reports nothing (`false`).
+    fn notifications_allowed(&self) -> bool {
+        cfg!(feature = "ble")
+    }
 }
 
 impl Default for BleProbe {
@@ -62,6 +75,10 @@ impl HostCapabilitiesPort for BleProbe {
         HostCapabilities {
             ble: self.probe_adapters(),
             ant: false,
+            // PLT-22 is out of v0.4 (D-V4-1): the Linux laptop cannot record
+            // in the background, so the row reads `notOnThisDevice` (BE-78).
+            background_recording: false,
+            notifications: self.notifications_allowed(),
         }
     }
 }
@@ -70,6 +87,11 @@ impl HostCapabilitiesPort for BleProbe {
 mod tests {
     use super::*;
 
+    /// The notifications word the build reports: `true` with the radio
+    /// feature (the Linux desktop), `false` for a build without a probe.
+    #[cfg(feature = "fake-radio")]
+    const NOTIFICATIONS: bool = cfg!(feature = "ble");
+
     #[test]
     fn no_radio_answers_no_capabilities() {
         assert_eq!(
@@ -77,6 +99,8 @@ mod tests {
             HostCapabilities {
                 ble: false,
                 ant: false,
+                background_recording: false,
+                notifications: false,
             }
         );
     }
@@ -90,12 +114,15 @@ mod tests {
             HostCapabilities {
                 ble: false,
                 ant: false,
+                background_recording: false,
+                notifications: false,
             }
         );
     }
 
     /// The probe asks the radio seam: an adapter on the fake answers BLE,
-    /// no adapter answers not-BLE; ANT+ stays `false` either way.
+    /// no adapter answers not-BLE; ANT+ and background recording stay `false`
+    /// either way and notifications are the Linux desktop's answer (BE-78).
     #[cfg(feature = "fake-radio")]
     #[test]
     fn the_probe_answers_ble_from_the_radio_adapter_count() {
@@ -105,6 +132,8 @@ mod tests {
             HostCapabilities {
                 ble: true,
                 ant: false,
+                background_recording: false,
+                notifications: NOTIFICATIONS,
             }
         );
         let absent = BleProbe::with_radio(Box::new(crate::FakeRadio::without_adapter()));
@@ -113,6 +142,8 @@ mod tests {
             HostCapabilities {
                 ble: false,
                 ant: false,
+                background_recording: false,
+                notifications: NOTIFICATIONS,
             }
         );
     }

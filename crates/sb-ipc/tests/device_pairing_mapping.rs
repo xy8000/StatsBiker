@@ -143,6 +143,8 @@ fn devices_dto_builds_rows_priorities_resolved_and_the_probe_answer() {
     let probe = FakeProbe::new(HostCapabilities {
         ble: true,
         ant: false,
+        background_recording: false,
+        notifications: true,
     });
     let state = DevicesState::read(&probe, &registry, &priority);
 
@@ -248,6 +250,8 @@ fn a_device_without_a_scan_reading_has_the_unknown_signal_word() {
     let probe = FakeProbe::new(HostCapabilities {
         ble: false,
         ant: false,
+        background_recording: false,
+        notifications: false,
     });
     let state = DevicesState::read(&probe, &registry, &priority);
     let dto = devices_dto(&state, "macos");
@@ -313,6 +317,8 @@ fn sensor_facts_map_to_the_wire_words_and_stay_null_when_unreported() {
     let probe = FakeProbe::new(HostCapabilities {
         ble: true,
         ant: false,
+        background_recording: false,
+        notifications: true,
     });
     let state = DevicesState::read(&probe, &registry, &SourcePriority::new());
     let dto = devices_dto(&state, "linux");

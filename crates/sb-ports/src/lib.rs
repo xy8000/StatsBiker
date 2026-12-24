@@ -28,6 +28,7 @@ pub mod history;
 pub mod library;
 pub mod planned;
 pub mod remembered;
+pub mod report;
 pub mod retention;
 pub mod ride_log;
 pub mod schema;
@@ -55,6 +56,7 @@ pub use history::{
 pub use library::{LibraryLoad, LibrarySourcePort, StarterRestore};
 pub use planned::{PlannedEntry, PlannedEntryPort};
 pub use remembered::{RememberedDevice, RememberedDevicesPort};
+pub use report::{DiagnosticsReportEntry, diagnostics_report_entry};
 pub use retention::{
     DELETION_REASON_ATHLETE, DELETION_REASON_RETENTION, DeletionReason, RetentionPort,
     RetentionPreview, RetentionPreviewQuery, RideDeletion,
