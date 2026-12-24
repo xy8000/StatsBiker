@@ -8,6 +8,24 @@ footer also name.
 
 <!-- Entries are prepended below this line by the release workflow. -->
 
+## v0.1.17 — 2026-12-24
+
+### Features
+
+- **app**: BE-73 — backup to a chosen path and restore into a fresh data directory (`ffb5cfc`)
+- **store**: BE-72 — restore the full-store document into a fresh instance (`eadb676`)
+- **store**: BE-71 — full-store export document v2 with the sync sections (`4933373`)
+
+### Fixes
+
+- **testkit**: move the panicking-double unit tests below the items (CI clippy items_after_test_module) (`a74a0d1`)
+- **store**: BE-72 — verify every finalisation row and the restore error paths (`8312830`)
+
+### Tests
+
+- **shell**: BE-77 — e2e: three taps with sync on and the destination unreachable (PLT-15, PLT-05) (`ad3e484`)
+- **shell**: BE-75 — the ride's own sync word on history and the offline proof (PLT-05, SYNC-07) (`5470904`)
+- **app**: BE-73 — cover the backup scanner and the restore error paths (`a75219e`)
 ## v0.1.16 — 2026-12-24
 
 ### Fixes

@@ -179,6 +179,18 @@ fn the_default_shell_surface_answers_the_whole_use_case_set() {
         shell.notice_action("no-such", "pause").is_err(),
         "an unknown notice action is refused"
     );
+    // The bad-word arm is otherwise only driven by the `sim`-gated
+    // flow_commands target, which compiles to zero tests in the default
+    // coverage build; without it the two refusal lines flapped Coveralls.
+    let bad_word = shell
+        .notice_action("no-such", "spin")
+        .expect_err("a word that is not one of the two slots is refused");
+    assert!(!bad_word.retryable);
+    assert!(
+        bad_word.message.contains("pause") && bad_word.message.contains("sim"),
+        "the refusal names the two slots: {}",
+        bad_word.message
+    );
 
     // Pairing through the trainer shortcut, then the device registry.
     let paired = shell.pair_trainer(50).expect("the fake trainer pairs");
