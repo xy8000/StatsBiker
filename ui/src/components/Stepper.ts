@@ -22,6 +22,11 @@
 //             passes 5 W per style-guide §16).
 //   decrease-name / increase-name  sb-action names (default `decrease` /
 //             `increase`).
+//   name      the accessible subject of the two controls (default "" — the
+//             label is the subject). A hidden label takes its words out of the
+//             DOM, so a consumer that hides the label names the control here
+//             instead (`decrease RESISTANCE` instead of a bare `decrease`); no
+//             visual layer, no master change.
 //
 // Stateless view: a press emits ONE bubbling `sb-action` with
 // `{ name, delta }` and the screen owns the value. At a bound the control is
@@ -74,10 +79,12 @@ export class Stepper extends SbElement {
     "max",
     "step",
     "decrease-name",
-    "increase-name"
+    "increase-name",
+    "name"
   ];
 
   #label = t("components.stepper.label");
+  #name = "";
   #unit = t("components.stepper.unit");
   #bounds = t("components.stepper.bounds");
   #value = DEFAULT_VALUE;
@@ -102,6 +109,19 @@ export class Stepper extends SbElement {
     if (next === this.#label) return;
     this.#label = next;
     this.reflectString("label", next);
+    this.requestRender();
+  }
+
+  get name(): string {
+    return this.#name;
+  }
+
+  set name(value: string) {
+    const next = value ?? "";
+    if (next === this.#name) return;
+    this.#name = next;
+    if (next === "") this.removeAttribute("name");
+    else this.reflectString("name", next);
     this.requestRender();
   }
 
@@ -243,7 +263,8 @@ export class Stepper extends SbElement {
     const verb = t(
       direction === "decrease" ? "components.stepper.decrease" : "components.stepper.increase"
     );
-    return this.#label === "" ? verb : `${verb} ${this.#label}`;
+    const subject = this.#name !== "" ? this.#name : this.#label;
+    return subject === "" ? verb : `${verb} ${subject}`;
   }
 
   private ensureParts(): StepperParts {

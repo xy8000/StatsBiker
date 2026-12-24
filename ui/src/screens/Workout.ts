@@ -146,7 +146,10 @@
 //     (operator report 2026-12-20: the ride time was nowhere on the wide
 //     screen in SIM). The wide topbar names `Free ride · Manual …`. Neither
 //     free-ride stepper shows a bounds line (`bounds: ""`, operator report
-//     2026-12-20: „25 bis 1500 Watt unten unter der Wattzahl — weg damit").
+//     2026-12-20: „25 bis 1500 Watt unten unter der Wattzahl — weg damit")
+//     and neither shows a label line (issue 349): the gear stepper is the
+//     same 44 px box as the ERG watt stepper, with `/ 9` inline and the
+//     subject `RESISTANCE` carried as the controls' accessible `name`.
 //     The compact 04 puts the same stepper in its control band, with the
 //     target readout beside it in ERG. No scale control anywhere on a free
 //     ride (no plan), no progress bar, no `Next`.
@@ -1480,6 +1483,10 @@ export class ScreenWorkout extends SbElement {
     if (freeRide && hasFreeTarget && dto !== null && isFiniteNumber(dto.targetW)) {
       parts.freeStepper.applyProps({
         label: "",
+        // The same element was the gear stepper a moment ago (SIM): the
+        // accessible subject moves with the mode, so the watt target reads
+        // `Increase POWER`, never a stale `RESISTANCE`.
+        name: t("screens.workout.metric.power"),
         value: dto.targetW,
         unit: t("screens.workout.unit.power"),
         // No bounds line under the watt stepper (operator report 2026-12-20:
@@ -1493,7 +1500,16 @@ export class ScreenWorkout extends SbElement {
       });
     } else if (gear !== null) {
       parts.freeStepper.applyProps({
-        label: t("screens.workout.metric.resistance"),
+        // No label line above the gear stepper (issue 349, operator report
+        // 2026-12-24: „re-designe bitte die Resistance-Auswahl, sodass sie
+        // nicht höher als die Watt-Anzahl ist. Es ist eigentlich klar, dass
+        // hier Resistance eingestellt wird."): with the label hidden the
+        // stepper is the same 44 px box as the ERG watt stepper right above
+        // and the compact band keeps its 56 px in both modes (NFR-27). The
+        // unit `/ 9` stays inline; `name` keeps the subject in the controls'
+        // accessible names, which the hidden label no longer supplies.
+        label: "",
+        name: t("screens.workout.metric.resistance"),
         value: gear,
         unit: t("screens.workout.unit.resistance"),
         // No bounds line under the gear stepper either (same report).

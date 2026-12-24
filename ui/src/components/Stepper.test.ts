@@ -157,6 +157,49 @@ describe("Stepper rendering", () => {
     // The accessible names fall back to the bare verb with no label.
     expect(minus(el).getAttribute("aria-label")).toBe(t("components.stepper.decrease"));
   });
+
+  it("names the controls from `name` while the label stays hidden (issue 349)", async () => {
+    const el = create({ ...stepperFixture, label: "", name: "RESISTANCE" });
+    await flush();
+
+    // No label line in the DOM; the subject is the `name` prop's.
+    expect(el.querySelector<HTMLElement>(".sb-stepper__label")?.hidden).toBe(true);
+    expect(el.getAttribute("name")).toBe("RESISTANCE");
+    expect(minus(el).getAttribute("aria-label")).toBe(
+      `${t("components.stepper.decrease")} RESISTANCE`
+    );
+    expect(plus(el).getAttribute("aria-label")).toBe(
+      `${t("components.stepper.increase")} RESISTANCE`
+    );
+
+    // A visible label still loses to an explicit name; clearing `name` hands
+    // the subject back to the label and removes the attribute.
+    el.label = "GEAR";
+    await flush();
+    expect(minus(el).getAttribute("aria-label")).toBe(
+      `${t("components.stepper.decrease")} RESISTANCE`
+    );
+    el.name = "";
+    await flush();
+    expect(el.name).toBe("");
+    expect(el.hasAttribute("name")).toBe(false);
+    expect(minus(el).getAttribute("aria-label")).toBe(
+      `${t("components.stepper.decrease")} GEAR`
+    );
+
+    // The attribute form writes the same prop (no render pass in between).
+    el.setAttribute("name", "FTP");
+    await flush();
+    expect(el.name).toBe("FTP");
+    expect(plus(el).getAttribute("aria-label")).toBe(
+      `${t("components.stepper.increase")} FTP`
+    );
+    // A cleared name on an unlabelled stepper reads the bare verb again.
+    el.label = "";
+    el.name = "";
+    await flush();
+    expect(minus(el).getAttribute("aria-label")).toBe(t("components.stepper.decrease"));
+  });
 });
 
 describe("Stepper action", () => {
