@@ -34,6 +34,7 @@ import type {
   SaveSettingsDto,
   ScanResultDto,
   SessionStateDto,
+  StarterRestoreDto,
   SummaryDto,
   SyncAuditDto,
   SyncAuditExportDto,
@@ -112,6 +113,7 @@ export type {
   SessionStateDto,
   SetCredentialDto,
   SignalDto,
+  StarterRestoreDto,
   SummaryDto,
   SummaryIntervalDto,
   SweetSpotDto,
@@ -214,6 +216,17 @@ export const sessionState = () => invoke<SessionStateDto>("session_state");
  * pre-selected row. The command name is the one BE-06 fixes for the shell.
  */
 export const workoutLibrary = () => invoke<WorkoutLibraryDto>("workout_library");
+
+/**
+ * Restore the missing starter workouts of the library (WKT-25, BE-74,
+ * D-V4-14; UI-42): the core re-adds each missing starter by starter identity,
+ * keeps every existing file (an edited copy included) untouched and deletes
+ * nothing. The answer names the re-added and kept starter template ids; the
+ * Settings card shows their lengths as the `added` / `kept` counts. No
+ * arguments: the payload is `{}`.
+ */
+export const restoreStarterWorkouts = () =>
+  invoke<StarterRestoreDto>("restore_starter_workouts");
 
 /**
  * Choose a library row and build its session plan (tap 2, WKT-06).

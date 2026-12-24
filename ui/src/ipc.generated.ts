@@ -163,6 +163,16 @@ loadedCount: number,
  */
 failedCount: number, };
 
+export type StarterRestoreDto = { 
+/**
+ * The starter template ids re-added from the shipped seeds.
+ */
+added: Array<string>, 
+/**
+ * The starter template ids already present and left untouched.
+ */
+kept: Array<string>, };
+
 export type PlannedEntryDto = { workoutId: string, name: string, 
 /**
  * The local calendar date of the planned session, `YYYY-MM-DD`.

@@ -55,16 +55,16 @@ use sb_ipc::{
     HistoryQueryDto, HomeDto, MergeResultDto, MergeRidesDto, PairedDto, PreRideContext, PreRideDto,
     RestoreResultDto, RetentionPolicyDto, RetentionPreviewDto, RetentionStateDto, RideSyncFacts,
     SaveAthleteNameDto, SaveMaxHrDto, SaveSettingsDto, ScanResultDto, SchemaRollbackDto,
-    SchemaStatusDto, SessionStateDto, SummaryDto, SyncAuditDto, SyncAuditExportDto,
-    SyncAuditPreviewDto, SyncConflictDto, SyncStatusDto, SyncSwitchesDto, WorkoutLibraryDto,
-    apply_ride_sync, athlete_settings_dto, backup_result_dto, connection_log_export_dto,
-    connection_log_preview_dto, delete_ride_result_dto, device_entry_line, device_readings_dto,
-    devices_dto, duplicate_candidates_dto, export_preview_dto, export_result_dto, history_dto,
-    library_dto, merge_result_dto, planned_entry_dto, pre_ride_dto, restore_result_dto,
-    retention_preview_dto, retention_state_dto, ride_detail_dto, scan_result_dto,
-    schema_rollback_dto, schema_status_dto, session_state, summary_dto, sync_audit_dto,
-    sync_audit_export_dto, sync_audit_preview_dto, sync_conflict_dto, sync_status_dto,
-    sync_switches_from,
+    SchemaStatusDto, SessionStateDto, StarterRestoreDto, SummaryDto, SyncAuditDto,
+    SyncAuditExportDto, SyncAuditPreviewDto, SyncConflictDto, SyncStatusDto, SyncSwitchesDto,
+    WorkoutLibraryDto, apply_ride_sync, athlete_settings_dto, backup_result_dto,
+    connection_log_export_dto, connection_log_preview_dto, delete_ride_result_dto,
+    device_entry_line, device_readings_dto, devices_dto, duplicate_candidates_dto,
+    export_preview_dto, export_result_dto, history_dto, library_dto, merge_result_dto,
+    planned_entry_dto, pre_ride_dto, restore_result_dto, retention_preview_dto,
+    retention_state_dto, ride_detail_dto, scan_result_dto, schema_rollback_dto, schema_status_dto,
+    session_state, starter_restore_dto, summary_dto, sync_audit_dto, sync_audit_export_dto,
+    sync_audit_preview_dto, sync_conflict_dto, sync_status_dto, sync_switches_from,
 };
 use sb_ports::{
     AthleteSettings, HistoryRange, HistorySort, HostCapabilities, PortError, RememberedDevice,
@@ -689,6 +689,29 @@ impl ShellInner {
             preselected.as_ref(),
             self.settings.ftp_w,
         ))
+    }
+
+    /// `restore_starter_workouts` (WKT-25, BE-74, D-V4-14): re-add every
+    /// missing starter of the shipped library through the template folder
+    /// (the source port owns the folder), leave existing files and edits
+    /// untouched and delete nothing; answer the re-added and kept starter
+    /// template ids. The in-memory library and the §8.6 pre-selection are
+    /// refreshed so the chooser lists a restored starter at once; a running
+    /// ride is never rebuilt.
+    pub(crate) fn restore_starter_workouts(&mut self) -> Result<StarterRestoreDto, ErrorDto> {
+        let data_dir = self.store_data_dir()?;
+        let source =
+            TemplateFolder::open_in_data_dir(&data_dir, &self.runtime.log).map_err(port_error)?;
+        let restored = sb_app::restore_starters(&source).map_err(|error| to_error(&error))?;
+        let library = sb_app::WorkoutLibrary::load(&source).map_err(|error| to_error(&error))?;
+        let answer = starter_restore_dto(&restored);
+        self.runtime.library = library;
+        if self.host.state() != SessionState::Running {
+            self.rebuild_host();
+            let today = self.today()?;
+            self.refresh_preselection(&today)?;
+        }
+        Ok(answer)
     }
 
     /// `choose_workout` (tap 2): build the session plan and return the
@@ -3080,6 +3103,14 @@ impl Shell {
 
     pub fn workout_library(&self) -> Result<WorkoutLibraryDto, ErrorDto> {
         self.lane.call(|inner| inner.workout_library())
+    }
+
+    /// `restore_starter_workouts {}` (WKT-25, BE-74, D-V4-14): re-add the
+    /// missing starter workouts by starter identity (an edited copy is kept
+    /// byte-identical, nothing is deleted or overwritten) and answer the
+    /// re-added and kept starter template ids.
+    pub fn restore_starter_workouts(&self) -> Result<StarterRestoreDto, ErrorDto> {
+        self.lane.call(|inner| inner.restore_starter_workouts())
     }
 
     pub fn choose_workout(&self, workout_id: &str) -> Result<PreRideDto, ErrorDto> {

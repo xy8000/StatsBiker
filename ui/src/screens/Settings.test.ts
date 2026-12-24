@@ -38,11 +38,14 @@ import {
   type RetentionPolicyDto,
   type RetentionPreviewDto,
   type RetentionStateDto,
+  type StarterRestoreDto,
   type SyncStatusDto,
   type Transport
 } from "../ipc";
 import {
   ATHLETE_NAME_MAX_CHARS,
+  BACKUP_FLOW_CLOSE_ACTION,
+  BACKUP_FLOW_TAG,
   FTP_MAX_W,
   FTP_MIN_W,
   FTP_STEP_W,
@@ -70,6 +73,7 @@ import {
   retentionPolicyCaption,
   retentionPolicyLabel,
   powerZoneName,
+  starterRestoreText,
   sweetSpotText,
   syncCardActionLabel,
   syncCardMuted,
@@ -153,6 +157,11 @@ interface Mounted {
     resolve: (value: SyncStatusDto) => void;
     reject: (error: unknown) => void;
   }>;
+  /** UI-42: the deferred `restore_starter_workouts` answers. */
+  pendingStarter: Array<{
+    resolve: (value: StarterRestoreDto) => void;
+    reject: (error: unknown) => void;
+  }>;
 }
 
 /** Deferred answer helper for the stale-answer guards. */
@@ -169,6 +178,14 @@ function deferred<T>(): {
 
 function freshDevices(): DevicesDto {
   return structuredClone(devicesStateFixture) as unknown as DevicesDto;
+}
+
+/** UI-42: the default `restore_starter_workouts` answer — two added, three kept. */
+function starterAnswer(): StarterRestoreDto {
+  return {
+    added: ["starter-norwegian-4x4", "starter-sweet-spot-3x20"],
+    kept: ["starter-over-under-3x12", "starter-the-long-ride", "starter-vo2max-30-15"]
+  };
 }
 
 function freshPreview(): ConnectionLogPreviewDto {
@@ -236,6 +253,10 @@ function mountScreen(
     pendingSync?: boolean;
     /** Hold the `sync_status` answer until the test resolves `pendingSync`. */
     deferSync?: boolean;
+    /** UI-42: the `restore_starter_workouts` answer and its failure. */
+    starterAnswer?: StarterRestoreDto;
+    failRestoreStarters?: string;
+    deferRestoreStarters?: boolean;
   } = {}
 ): Mounted {
   const root = document.createElement("div");
@@ -265,6 +286,7 @@ function mountScreen(
   const pendingPicks: Mounted["pendingPicks"] = [];
   const pendingExports: Mounted["pendingExports"] = [];
   const pendingSync: Mounted["pendingSync"] = [];
+  const pendingStarter: Mounted["pendingStarter"] = [];
   const retentionDto: RetentionStateDto = options.retention ?? {
     policy: "keepForever",
     preview: { policy: "keepForever", rideCount: 0 }
@@ -310,6 +332,19 @@ function mountScreen(
         }
         return Promise.resolve(
           structuredClone(options.syncStatus ?? freshSyncStatus()) as unknown as SyncStatusDto
+        );
+      }
+      case "restore_starter_workouts": {
+        if (options.failRestoreStarters !== undefined) {
+          return Promise.reject({ message: options.failRestoreStarters, retryable: false });
+        }
+        if (options.deferRestoreStarters === true) {
+          return new Promise<StarterRestoreDto>((resolve, reject) => {
+            pendingStarter.push({ resolve, reject });
+          });
+        }
+        return Promise.resolve(
+          structuredClone(options.starterAnswer ?? starterAnswer()) as unknown as StarterRestoreDto
         );
       }
       case "pick_export_destination": {
@@ -392,7 +427,8 @@ function mountScreen(
     pendingSaves: deferredSave.pending,
     pendingPicks,
     pendingExports,
-    pendingSync
+    pendingSync,
+    pendingStarter
   };
 }
 
@@ -418,6 +454,7 @@ function card(
     | "devices"
     | "connection-log"
     | "sync"
+    | "backup"
 ): SettingsCard {
   const element = screen.querySelector<SettingsCard>(`.sb-screen-settings__${region}`);
   if (element === null) throw new Error(`card missing: ${region}`);
@@ -679,7 +716,7 @@ describe("SettingsCard — the one card template", () => {
 });
 
 describe("Settings read-only cards (fresh store)", () => {
-  it("reads athlete_settings + retention_state + devices_state + connection_log_preview + sync_status once and renders the nine cards", async () => {
+  it("reads athlete_settings + retention_state + devices_state + connection_log_preview + sync_status once and renders the ten cards", async () => {
     const mounted = mountScreen();
     await flush();
     const screen = mounted.screen;
@@ -706,7 +743,7 @@ describe("Settings read-only cards (fresh store)", () => {
 
     // Every card is the same template: no role, no tabindex, not clickable.
     const cards = [...screen.querySelectorAll<SettingsCard>("sb-settings-card")];
-    expect(cards).toHaveLength(9);
+    expect(cards).toHaveLength(10);
     expect(
       cards.map((element) =>
         [...element.classList].find((name) => name.startsWith("sb-screen-settings__"))
@@ -720,7 +757,8 @@ describe("Settings read-only cards (fresh store)", () => {
       "sb-screen-settings__devices",
       "sb-screen-settings__connection-log",
       "sb-screen-settings__sync",
-      "sb-screen-settings__privacy"
+      "sb-screen-settings__privacy",
+      "sb-screen-settings__backup"
     ]);
     for (const element of cards) {
       expect(element.hasAttribute("role")).toBe(false);
@@ -858,13 +896,59 @@ describe("Settings read-only cards (fresh store)", () => {
     // No dialog is attached while nothing is open.
     expect(shells(screen)).toHaveLength(0);
 
-    // No v0.4 settings row exists on the v0.2 route (Q28 = a). The Devices
-    // card landed with UI-35 (BLE plan order 13) and the Sync card is the
-    // entry into the Sync screen (issue 344); signals, backup, restore and
-    // permissions stay v0.4.
-    for (const word of ["signals", "backup", "restore", "permissions"]) {
-      expect((screen.textContent ?? "").toLowerCase()).not.toContain(word);
+    // 7. UI-42: the Backup & restore card (DATA-10, WKT-25) — the three
+    //    actions in the card's body slot (the card's own action slot stays
+    //    hidden), the DSN-06 caption, no counts line before the first call.
+    const backup = card(screen, "backup");
+    expect(backup.hidden).toBe(false);
+    expect(text(backup, "sb-section-label")).toBe("Backup & restore");
+    expect(text(backup, ".sb-settings-card__caption")).toBe(
+      "A replica is not a backup: a deletion replicates."
+    );
+    expect(backup.querySelector<HTMLElement>(".sb-settings-card__value")?.hidden).toBe(true);
+    expect(backup.querySelector<HTMLElement>(".sb-settings-card__action")?.hidden).toBe(true);
+    const backupButtons = [
+      ...backup.querySelectorAll<HTMLElement>(".sb-screen-settings__backup-action")
+    ];
+    expect(backupButtons.map((button) => button.getAttribute("label"))).toEqual([
+      "Back up now",
+      "Restore…",
+      "Restore starter workouts"
+    ]);
+    expect(backupButtons.map((button) => button.getAttribute("action"))).toEqual([
+      SETTINGS_ACTIONS.backupNow,
+      SETTINGS_ACTIONS.restoreBackup,
+      SETTINGS_ACTIONS.restoreStarters
+    ]);
+    expect(backup.querySelector<HTMLElement>(".sb-screen-settings__starter-status")?.hidden).toBe(
+      true
+    );
+    expect(backup.querySelector<HTMLElement>(".sb-screen-settings__starter-error")?.hidden).toBe(
+      true
+    );
+    expect(screen.querySelector(BACKUP_FLOW_TAG)).toBeNull();
+    // The retention card of `Privacy & data` keeps its one `Change…` action.
+    expect(cardAction(privacy).getAttribute("label")).toBe("Change…");
+
+    // The operator's Feature-Creep cut (2026-12-24): no OUTBOUND switch row,
+    // no duplicated Sync entry, no storage facts and no schema/version row.
+    const words = (screen.textContent ?? "").toLowerCase();
+    for (const word of ["signals", "permissions", "outbound", "schema", "migrated", "roll back"]) {
+      expect(words).not.toContain(word);
     }
+    for (const word of [
+      "ride upload",
+      "planned workouts",
+      "templates",
+      "rides stored",
+      "storage"
+    ]) {
+      expect(words).not.toContain(word);
+    }
+    expect(screen.querySelectorAll(".sb-screen-settings__sync")).toHaveLength(1);
+    expect(screen.querySelectorAll('[action="openSync"]')).toHaveLength(1);
+    expect(screen.querySelector("sb-toggle-row")).toBeNull();
+    expect(screen.querySelectorAll(".sb-toggle-row")).toHaveLength(0);
 
     // The version line closes the screen.
     const footer = screen.querySelector<HTMLElement>(".sb-screen-settings__footer");
@@ -3509,5 +3593,223 @@ describe("issue 344 Sync card: the entry into the Sync screen", () => {
     await flush();
     expect(lateFail.screen.syncStatus).toBeNull();
     expect(lateFail.screen.syncReadFailed).toBe(false);
+  });
+});
+
+describe("UI-42: the Backup & restore card (DATA-10, WKT-25)", () => {
+  it("formats the added/kept counts and tolerates a malformed DTO", () => {
+    expect(starterRestoreText(starterAnswer())).toBe("2 added · 3 kept");
+    expect(starterRestoreText({ added: [], kept: [] })).toBe("0 added · 0 kept");
+    expect(
+      starterRestoreText({ added: null, kept: undefined } as unknown as StarterRestoreDto)
+    ).toBe("0 added · 0 kept");
+  });
+
+  it("opens the backup flow with `Back up now` and the restore flow with `Restore…`, and removes it on close", async () => {
+    const mounted = mountScreen();
+    await flush();
+    const screen = mounted.screen;
+
+    click(screen.querySelector(".sb-screen-settings__backup-actions [action='backupNow']"));
+    await flush();
+    let flow = screen.querySelector(BACKUP_FLOW_TAG);
+    expect(flow).not.toBeNull();
+    expect(flow?.getAttribute("mode")).toBe("backup");
+    expect(flow?.classList.contains("sb-screen-settings__backup-flow")).toBe(true);
+    expect(screen.backupFlowMode).toBe("backup");
+    expect(screen.querySelectorAll(BACKUP_FLOW_TAG)).toHaveLength(1);
+    // The flow is the screen's last child, on the host beside body/error view.
+    expect(screen.lastElementChild).toBe(flow);
+
+    // `Restore…` replaces the mounted flow with the restore mode.
+    click(screen.querySelector(".sb-screen-settings__backup-actions [action='restoreBackup']"));
+    await flush();
+    expect(screen.querySelectorAll(BACKUP_FLOW_TAG)).toHaveLength(1);
+    flow = screen.querySelector(BACKUP_FLOW_TAG);
+    expect(flow?.getAttribute("mode")).toBe("restore");
+    expect(screen.backupFlowMode).toBe("restore");
+
+    // The flow's own close action removes it and returns focus to the entry.
+    emitAction(flow, { name: BACKUP_FLOW_CLOSE_ACTION });
+    await flush();
+    expect(screen.querySelector(BACKUP_FLOW_TAG)).toBeNull();
+    expect(screen.backupFlowMode).toBeNull();
+    expect(document.activeElement).toBe(
+      screen.querySelector(".sb-screen-settings__backup-actions [action='backupNow']")
+    );
+
+    // A close with nothing mounted is a no-op.
+    emitAction(screen.querySelector(".sb-screen-settings__backup-actions"), {
+      name: BACKUP_FLOW_CLOSE_ACTION
+    });
+    await flush();
+    expect(screen.querySelector(BACKUP_FLOW_TAG)).toBeNull();
+
+    // A flow that removed itself before the next press is replaced cleanly.
+    click(screen.querySelector(".sb-screen-settings__backup-actions [action='backupNow']"));
+    await flush();
+    const selfRemoved = screen.querySelector(BACKUP_FLOW_TAG);
+    selfRemoved?.remove();
+    click(screen.querySelector(".sb-screen-settings__backup-actions [action='restoreBackup']"));
+    await flush();
+    expect(screen.querySelectorAll(BACKUP_FLOW_TAG)).toHaveLength(1);
+    expect(screen.querySelector(BACKUP_FLOW_TAG)?.getAttribute("mode")).toBe("restore");
+
+    // A layout switch re-attaches the mounted flow instead of dropping it.
+    screen.setAttribute("data-layout", "wide");
+    Settings.update(freshDto());
+    await flush();
+    expect(screen.querySelectorAll(BACKUP_FLOW_TAG)).toHaveLength(1);
+    expect(screen.backupFlowMode).toBe("restore");
+  });
+
+  it("ignores the flow entries and the starter action while the Settings read is pending", async () => {
+    const mounted = mountScreen({ pendingReads: true });
+    await flush();
+    const screen = mounted.screen;
+    const backup = card(screen, "backup");
+    emitAction(backup, { name: SETTINGS_ACTIONS.backupNow });
+    emitAction(backup, { name: SETTINGS_ACTIONS.restoreStarters });
+    await flush();
+    expect(screen.querySelector(BACKUP_FLOW_TAG)).toBeNull();
+    expect(mounted.calls.filter((call) => call.command === "restore_starter_workouts")).toHaveLength(
+      0
+    );
+    expect(screen.starterRestore).toBeNull();
+  });
+
+  it("calls restore_starter_workouts once and renders the added/kept counts", async () => {
+    const mounted = mountScreen();
+    await flush();
+    const screen = mounted.screen;
+
+    click(screen.querySelector(".sb-screen-settings__backup-actions [action='restoreStarters']"));
+    await flush();
+    const calls = mounted.calls.filter((call) => call.command === "restore_starter_workouts");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.args).toBeUndefined();
+    expect(screen.starterRestore).toEqual(starterAnswer());
+    expect(screen.starterError).toBeNull();
+    const status = screen.querySelector<HTMLElement>(".sb-screen-settings__starter-status");
+    expect(status?.hidden).toBe(false);
+    expect(status?.textContent).toBe("2 added · 3 kept");
+    expect(status?.getAttribute("data-added")).toBe("2");
+    expect(status?.getAttribute("data-kept")).toBe("3");
+    expect(screen.querySelector<HTMLElement>(".sb-screen-settings__starter-error")?.hidden).toBe(
+      true
+    );
+  });
+
+  it("renders zero counts for a malformed answer", async () => {
+    const mounted = mountScreen({
+      starterAnswer: { added: null, kept: null } as unknown as StarterRestoreDto
+    });
+    await flush();
+    const screen = mounted.screen;
+    click(screen.querySelector(".sb-screen-settings__backup-actions [action='restoreStarters']"));
+    await flush();
+    const status = screen.querySelector<HTMLElement>(".sb-screen-settings__starter-status");
+    expect(status?.textContent).toBe("0 added · 0 kept");
+    expect(status?.getAttribute("data-added")).toBe("0");
+    expect(status?.getAttribute("data-kept")).toBe("0");
+  });
+
+  it("shows the one-line reason when restore_starter_workouts fails", async () => {
+    const mounted = mountScreen({ failRestoreStarters: "library folder is read-only" });
+    await flush();
+    const screen = mounted.screen;
+    click(screen.querySelector(".sb-screen-settings__backup-actions [action='restoreStarters']"));
+    await flush();
+    expect(screen.starterRestore).toBeNull();
+    expect(screen.starterError).toBe(
+      "Could not restore the starter workouts (library folder is read-only)"
+    );
+    const error = screen.querySelector<HTMLElement>(".sb-screen-settings__starter-error");
+    expect(error?.hidden).toBe(false);
+    expect(error?.textContent).toBe(
+      "Could not restore the starter workouts (library folder is read-only)"
+    );
+    expect(screen.querySelector<HTMLElement>(".sb-screen-settings__starter-status")?.hidden).toBe(
+      true
+    );
+  });
+
+  it("guards against a double press and drops a late answer after unmount or a fresh read", async () => {
+    const mounted = mountScreen({ deferRestoreStarters: true });
+    await flush();
+    const screen = mounted.screen;
+    const button = screen.querySelector<HTMLButtonElement>(
+      ".sb-screen-settings__backup-actions [action='restoreStarters']"
+    );
+    click(button);
+    await flush();
+    expect(button?.disabled).toBe(true);
+    click(button);
+    await flush();
+    expect(mounted.calls.filter((call) => call.command === "restore_starter_workouts")).toHaveLength(
+      1
+    );
+    expect(mounted.pendingStarter).toHaveLength(1);
+    mounted.pendingStarter[0]?.resolve(starterAnswer());
+    await flush();
+    expect(screen.starterRestore).toEqual(starterAnswer());
+    expect(button?.disabled).toBe(false);
+
+    // A fresh Settings read supersedes an in-flight restore: its answer is
+    // dropped and the last counts stay.
+    const fresh = mountScreen({ deferRestoreStarters: true });
+    await flush();
+    click(
+      fresh.screen.querySelector(".sb-screen-settings__backup-actions [action='restoreStarters']")
+    );
+    await flush();
+    Settings.update(freshDto());
+    await flush();
+    fresh.pendingStarter[0]?.resolve(starterAnswer());
+    await flush();
+    expect(fresh.screen.starterRestore).toBeNull();
+
+    // A late answer after unmount is dropped.
+    const late = mountScreen({ deferRestoreStarters: true });
+    await flush();
+    click(
+      late.screen.querySelector(".sb-screen-settings__backup-actions [action='restoreStarters']")
+    );
+    await flush();
+    Settings.unmount();
+    late.pendingStarter[0]?.resolve(starterAnswer());
+    await flush();
+    expect(late.screen.starterRestore).toBeNull();
+
+    // A late failure after unmount is dropped too (not connected).
+    const lateFail = mountScreen({ deferRestoreStarters: true });
+    await flush();
+    click(
+      lateFail.screen.querySelector(
+        ".sb-screen-settings__backup-actions [action='restoreStarters']"
+      )
+    );
+    await flush();
+    Settings.unmount();
+    lateFail.pendingStarter[0]?.reject({ message: "late failure", retryable: false });
+    await flush();
+    expect(lateFail.screen.starterError).toBeNull();
+    expect(lateFail.screen.starterRestore).toBeNull();
+
+    // A stale failure after a fresh Settings read is dropped as well.
+    const staleFail = mountScreen({ deferRestoreStarters: true });
+    await flush();
+    click(
+      staleFail.screen.querySelector(
+        ".sb-screen-settings__backup-actions [action='restoreStarters']"
+      )
+    );
+    await flush();
+    Settings.update(freshDto());
+    await flush();
+    staleFail.pendingStarter[0]?.reject({ message: "stale failure", retryable: false });
+    await flush();
+    expect(staleFail.screen.starterError).toBeNull();
+    expect(staleFail.screen.starterRestore).toBeNull();
   });
 });

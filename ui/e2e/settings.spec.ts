@@ -59,14 +59,14 @@ function dialogForm(page: Page, shellClass: string) {
   return page.locator(`sb-dialog-shell.${shellClass} sb-dialog-form`);
 }
 
-test("the compact Settings shows the nine read-only cards: no inline edit, no Scale row", async ({
+test("the compact Settings shows the ten read-only cards: no inline edit, no Scale row", async ({
   page
 }) => {
   await openSettings(page, 390);
 
   await expect(page.locator("sb-screen-header-phone h1")).toHaveText("Settings");
   const cards = page.locator("sb-settings-card");
-  await expect(cards).toHaveCount(9);
+  await expect(cards).toHaveCount(10);
 
   // No inline controls on the cards — the action button is the only control.
   await expect(page.locator("sb-settings-card input")).toHaveCount(0);
@@ -213,7 +213,8 @@ test("the compact Settings shows the nine read-only cards: no inline edit, no Sc
   await expect(sync.locator("sb-button-secondary")).toHaveAttribute("action", "openSync");
 
   // The DOM order keeps the existing cards in place: … Power zones,
-  // Heart-rate zones, Devices, Connection log, Sync, Privacy & data.
+  // Heart-rate zones, Devices, Connection log, Sync, Privacy & data, and the
+  // UI-42 Backup & restore card last.
   expect(order).toEqual([
     "sb-screen-settings__athlete-name",
     "sb-screen-settings__ftp",
@@ -223,17 +224,51 @@ test("the compact Settings shows the nine read-only cards: no inline edit, no Sc
     "sb-screen-settings__devices",
     "sb-screen-settings__connection-log",
     "sb-screen-settings__sync",
-    "sb-screen-settings__privacy"
+    "sb-screen-settings__privacy",
+    "sb-screen-settings__backup"
   ]);
+
+  // UI-42: the Backup & restore card (DATA-10, WKT-25) — the three actions in
+  // the card's body slot, the DSN-06 caption, no counts line before a call.
+  const backup = page.locator(".sb-screen-settings__backup");
+  await expect(backup.locator("sb-section-label")).toHaveText("Backup & restore");
+  await expect(backup.locator(".sb-settings-card__caption")).toHaveText(
+    "A replica is not a backup: a deletion replicates."
+  );
+  await expect(backup.locator(".sb-settings-card__action")).toBeHidden();
+  const backupActions = backup.locator(".sb-screen-settings__backup-action");
+  await expect(backupActions).toHaveCount(3);
+  expect(
+    await backupActions.evaluateAll((elements) => elements.map((el) => el.getAttribute("label")))
+  ).toEqual(["Back up now", "Restore…", "Restore starter workouts"]);
+  expect(
+    await backupActions.evaluateAll((elements) => elements.map((el) => el.getAttribute("action")))
+  ).toEqual(["backupNow", "restoreBackup", "restoreStarters"]);
+  await expect(backup.locator(".sb-screen-settings__starter-status")).toBeHidden();
+  await expect(backup.locator(".sb-screen-settings__starter-error")).toBeHidden();
+  await expect(page.locator("sb-backup-flow")).toHaveCount(0);
 
   // No dialog is attached while nothing is open.
   await expect(page.locator("sb-dialog-shell")).toHaveCount(0);
 
-  // No v0.4 settings row exists on the v0.2 route (Q28 = a). The Devices
-  // card landed with UI-35 (BLE plan order 13) and the Sync card is the entry
-  // into the Sync screen (issue 344); signals, backup, restore and permissions
-  // stay v0.4.
-  for (const word of ["signals", "backup", "restore", "permissions"]) {
+  // The operator's Feature-Creep cut (2026-12-24): Settings has no OUTBOUND
+  // switch row, no duplicated Sync entry (the Sync card above is the one
+  // entry, its Ride upload switch lives on the Sync screen), no storage facts
+  // and no schema/version row.
+  await expect(page.locator(".sb-screen-settings__sync")).toHaveCount(1);
+  await expect(page.locator('[action="openSync"]')).toHaveCount(1);
+  await expect(page.locator("sb-toggle-row")).toHaveCount(0);
+  for (const word of [
+    "signals",
+    "permissions",
+    "outbound",
+    "schema",
+    "migrated",
+    "roll back",
+    "ride upload",
+    "planned workouts",
+    "storage"
+  ]) {
     expect(bodyText).not.toContain(word);
   }
 
@@ -579,6 +614,7 @@ test("the wide Settings: the zones row pairs Power zones | Heart-rate zones of e
       connectionLog: pick(".sb-screen-settings__connection-log"),
       sync: pick(".sb-screen-settings__sync"),
       privacy: pick(".sb-screen-settings__privacy"),
+      backup: pick(".sb-screen-settings__backup"),
       grid: pick(".sb-screen-settings__sections")
     };
   });
@@ -625,6 +661,10 @@ test("the wide Settings: the zones row pairs Power zones | Heart-rate zones of e
   expect(boxes.sync.top).toBeGreaterThanOrEqual(
     boxes.connectionLog.top + boxes.connectionLog.height
   );
+  // UI-42: the Backup & restore card closes the grid as one full-raster row.
+  expect(boxes.backup.top).toBeGreaterThanOrEqual(boxes.privacy.top + boxes.privacy.height);
+  expect(Math.abs(boxes.backup.width - boxes.grid.width)).toBeLessThanOrEqual(1);
+  expect(Math.abs(boxes.backup.left - boxes.ftp.left)).toBeLessThanOrEqual(1);
 
   // Saving 185 in the Max-HR dialog renders the five neutral HrZoneRow band
   // rows (one under another on the wide composition too).
@@ -1023,4 +1063,66 @@ test("the Devices card opens the Pair device screen compact and the Devices scre
   await devicesAction.click();
   await expect(page.locator("sb-laptop-shell sb-screen-devices")).toBeVisible();
   await expect(page.locator("sb-laptop-shell sb-screen-header h1")).toHaveText("Devices");
+});
+
+// ---- UI-42: Backup & restore entry and Restore starter workouts (DATA-10, WKT-25) ----
+
+test("the Backup & restore card opens the flows and restores the starter workouts at 390 px", async ({
+  page
+}) => {
+  await openSettings(page, 390);
+  const backup = page.locator(".sb-screen-settings__backup");
+  const actions = backup.locator(".sb-screen-settings__backup-action");
+
+  // Back up now mounts the backup flow (UI-44): one element, mode backup.
+  await actions.nth(0).click();
+  await expect(page.locator("sb-backup-flow")).toHaveCount(1);
+  await expect(page.locator("sb-backup-flow")).toHaveAttribute("mode", "backup");
+
+  // Restore… mounts the restore flow: the single element switches its mode.
+  await actions.nth(1).click();
+  await expect(page.locator("sb-backup-flow")).toHaveCount(1);
+  await expect(page.locator("sb-backup-flow")).toHaveAttribute("mode", "restore");
+
+  // Restore starter workouts calls the command and renders the counts.
+  await actions.nth(2).click();
+  const status = backup.locator(".sb-screen-settings__starter-status");
+  await expect(status).toBeVisible();
+  await expect(status).toHaveText("2 added · 3 kept");
+  await expect(status).toHaveAttribute("data-added", "2");
+  await expect(status).toHaveAttribute("data-kept", "3");
+  await expect(backup.locator(".sb-screen-settings__starter-error")).toBeHidden();
+
+  // The retention entry on Privacy & data is unchanged and still opens.
+  await page.locator(".sb-screen-settings__privacy sb-button-secondary").click();
+  const retention = dialogForm(page, "sb-screen-settings__retention-shell");
+  await expect(retention).toBeVisible();
+  await retention.locator(".sb-dialog-form__actions sb-button-secondary").click();
+  await expect(page.locator("sb-dialog-shell")).toHaveCount(0);
+
+  const violations = await collectLayoutViolations(page);
+  expect(
+    violations,
+    formatViolations("Settings Backup & restore at 390", violations)
+  ).toEqual([]);
+});
+
+test("the wide Settings carries the Backup & restore card at 1440 px", async ({ page }) => {
+  await openSettings(page, 1440);
+  const backup = page.locator("sb-laptop-shell .sb-screen-settings__backup");
+  await expect(backup.locator("sb-section-label")).toHaveText("Backup & restore");
+  await expect(backup.locator(".sb-screen-settings__backup-action")).toHaveCount(3);
+
+  await backup.locator(".sb-screen-settings__backup-action").nth(0).click();
+  await expect(page.locator("sb-backup-flow")).toHaveAttribute("mode", "backup");
+  await backup.locator(".sb-screen-settings__backup-action").nth(2).click();
+  await expect(backup.locator(".sb-screen-settings__starter-status")).toHaveText(
+    "2 added · 3 kept"
+  );
+
+  const violations = await collectLayoutViolations(page);
+  expect(
+    violations,
+    formatViolations("Settings Backup & restore wide at 1440", violations)
+  ).toEqual([]);
 });

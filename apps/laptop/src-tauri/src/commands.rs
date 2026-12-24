@@ -22,8 +22,9 @@ use sb_ipc::{
     ExportResultDto, HistoryDto, HistoryQueryDto, HomeDto, MergeResultDto, MergeRidesDto,
     PreRideDto, RestoreResultDto, RetentionPolicyDto, RetentionPreviewDto, RetentionStateDto,
     SaveAthleteNameDto, SaveMaxHrDto, SaveSettingsDto, ScanResultDto, SchemaRollbackDto,
-    SchemaStatusDto, SessionStateDto, SummaryDto, SyncAuditDto, SyncAuditExportDto,
-    SyncAuditPreviewDto, SyncConflictDto, SyncStatusDto, SyncSwitchesDto, WorkoutLibraryDto,
+    SchemaStatusDto, SessionStateDto, StarterRestoreDto, SummaryDto, SyncAuditDto,
+    SyncAuditExportDto, SyncAuditPreviewDto, SyncConflictDto, SyncStatusDto, SyncSwitchesDto,
+    WorkoutLibraryDto,
 };
 use tauri::State;
 
@@ -195,6 +196,23 @@ pub async fn workout_library(state: State<'_, AppState>) -> Result<WorkoutLibrar
     run_blocking(move || {
         let shell = startup.shell(STARTUP_WAIT)?;
         shell.workout_library()
+    })
+    .await
+}
+
+/// Restore the missing starter workouts of the library (WKT-25, BE-74,
+/// D-V4-14). The JS payload is `{}`; the use case re-adds each missing
+/// starter by starter identity, keeps every existing file (an edited copy
+/// included) untouched and deletes nothing. Answers the re-added and kept
+/// starter template ids — the screen shows their counts (`added` / `kept`).
+#[tauri::command]
+pub async fn restore_starter_workouts(
+    state: State<'_, AppState>,
+) -> Result<StarterRestoreDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.restore_starter_workouts()
     })
     .await
 }

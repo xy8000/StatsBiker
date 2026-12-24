@@ -4662,3 +4662,65 @@ compact and wide, ERG → SIM round trip, planned ride SIM compact and wide:
 hidden, `name`, unit), `e2e/free-ride.spec.ts` (wide and phone bounding boxes —
 190 × 44 in SIM and ERG, same `y`, band 56 px; the six NFR-63 widths in SIM and
 ERG). Screenshots: `docs/penpot/exports/issue-349-freeride-{wide,phone}-{sim,erg}-*.png`.
+
+## Settings — Backup & restore entry and Restore starter workouts (UI-42, v0.4 plan order 34, Feature-Creep-geschnitten)
+
+The operator's Feature-Creep decision of 2026-12-24 trimmed card UI-42 to the
+Export/Import entry points on the shipped Settings: **one new `Backup & restore`
+card** (the v0.1.6 read-only card template, last card of the grid; full raster
+row on the laptop) with three actions in its body slot — `Back up now` and
+`Restore…` open the backup / restore flow (UI-44, the export flow's pattern),
+`Restore starter workouts` calls BE-74 and shows the `added` / `kept` counts
+(`2 added · 3 kept`). The retention entry on `Privacy & data` is unchanged; the
+wired store's cards keep their order (Athlete name … Sync, Privacy & data,
+Backup & restore).
+
+**Recorded deviation (S2):** the wired Settings is the v0.1.6 card grid +
+dialogs, not the `09 Settings` / `L07 Settings` list of the Penpot masters;
+the card lives in that composition. **Cut and deliberately NOT built:** the
+`OUTBOUND` section and four destination switches (the one `Ride upload` switch
+lives on the Sync screen, Q49 = a), any second Sync entry (the Sync card is the
+one entry, `openSync`), storage facts, and every schema/version row (UI-43 is
+dropped; PLT-09's rollback is `docs/architecture/migrations.md` + the
+`rollback_schema` command). No switch command and no further IPC type is added.
+
+**Contract for UI-44:** the screen appends one
+`<sb-backup-flow mode="backup|restore">` element (`sb-screen-settings__backup-flow`)
+on the host when a flow entry is pressed, replaces it on a second press and
+removes it when the flow emits `sb-action { name: "backupFlowClose" }`
+(`BACKUP_FLOW_TAG` / `BACKUP_FLOW_CLOSE_ACTION` exported from
+`src/screens/Settings.ts`); the flow itself owns its dialog/sheet, its reads
+and its close. A wide/compact layout switch re-attaches the mounted element.
+
+**BE-74 had no command yet:** `restore_starter_workouts {}` was added to the
+shell (`Shell::restore_starter_workouts`, `commands.rs` + `main.rs`), the wire
+`StarterRestoreDto { added, kept }` to `sb-ipc` (+ `starter_restore_dto`,
+`ui/src/ipc.generated.ts` regenerated), the `ipc.ts` wrapper
+`restoreStarterWorkouts()` and the `restore-starter-workouts.json` fixture
+(`2 added · 3 kept` in the default set). The shell refreshes the template
+library and the §8.6 pre-selection after a restore while the host is not
+running.
+
+| Piece | Change |
+|---|---|
+| `src/screens/Settings.ts` | `backupCard` (SettingsCard, 10th card) with `sb-screen-settings__backup-actions` (three `sb-button-secondary`), `starterRestoreText`, `openBackupFlow`/`removeBackupFlow`/`closeBackupFlow`, `runRestoreStarters` (busy guard, stale-answer token), `BACKUP_FLOW_TAG` / `BACKUP_FLOW_CLOSE_ACTION` / `BackupFlowMode`. |
+| `src/screens/Settings.css` | full-width wide card rule, wrapping action row, `--density-target-min` on the three actions, `__starter-status` and `__starter-error` (the shared error style). |
+| `src/copy/strings.ts` | `screens.settings.cards.backup.*` (`Backup & restore`, DSN-06 caption `A replica is not a backup: a deletion replicates.`, `Back up now`, `Restore…`, `Restore starter workouts`, `added` / `kept`, the failure prefix). |
+| `src/ipc.ts` + `ipc.generated.ts` | `restoreStarterWorkouts()` (`restore_starter_workouts`) and the regenerated `StarterRestoreDto`. |
+| `src/fixtures/transport.ts` + `tests/fixtures/restore-starter-workouts.json` | the default set answers `restore_starter_workouts` with 2 added / 3 kept (ids mirror the five starter seeds). |
+| `crates/sb-ipc`, `apps/laptop/src-tauri` | `StarterRestoreDto` + mapping + golden, `ShellInner/Shell::restore_starter_workouts`, the Tauri command and its `generate_handler!` entry, `tests/starter_restore_service.rs`. |
+| `docs/architecture/README.md` | the `sb-ipc` and `sb-shell-laptop` rows name the new DTO and command. |
+
+Tests: `src/screens/Settings.test.ts` (ten cards + order, the backup card's
+three actions and caption, flow mount/replace/close/focus/self-removal/layout
+reattach, pending-read guards, starter counts, malformed answer zeros, failure
+line, double-press and late-answer guards, the Feature-Creep absence assertions:
+no OUTBOUND/toggle row, one Sync entry, no schema/migrated/storage words),
+`tests/settings-css.test.ts` (full-width wide row + 44 px action floor),
+`src/fixtures/transport.test.ts` (the wrapped-command list),
+`e2e/settings.spec.ts` (compact 390 and wide 1440: card, flow modes, counts,
+retention unchanged, NFR-63 layout gate, full-raster wide row),
+`crates/sb-ipc/tests/starter_restore_json.rs` (golden + mapping),
+`apps/laptop/src-tauri/tests/starter_restore_service.rs` (missing starter
+re-added, edited copy byte-identical, chooser lists all five, second call adds
+nothing).

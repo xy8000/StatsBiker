@@ -1145,6 +1145,24 @@ export const strings = {
           join: " · ",
           action: "Change…"
         },
+        // UI-42 (DSN-08, DATA-10, WKT-25 — the operator's Feature-Creep
+        // decision of 2026-12-24): the one new `Backup & restore` card of the
+        // shipped Settings. `Back up now` / `Restore…` open the backup /
+        // restore flow (UI-44); `Restore starter workouts` calls BE-74 and
+        // shows the `added` / `kept` counts. The caption is DSN-06 decision 5
+        // (DATA-10). No OUTBOUND switch, no second Sync entry, no storage
+        // facts and no schema row exist here.
+        backup: {
+          label: "Backup & restore",
+          caption: "A replica is not a backup: a deletion replicates.",
+          backupNow: "Back up now",
+          restore: "Restore…",
+          restoreStarters: "Restore starter workouts",
+          added: "added",
+          kept: "kept",
+          join: " · ",
+          restoreStartersFailed: "Could not restore the starter workouts"
+        },
         // UI-35 (BLE plan order 13; S2 of the plan): the Devices card sits in
         // the v0.1.6 read-only card template. `pair` / `manage` are the two
         // layout action labels — compact opens the Pair device surface (the

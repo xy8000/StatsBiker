@@ -35,6 +35,7 @@ import historyFixture from "../../tests/fixtures/history.json";
 import homeStateFixture from "../../tests/fixtures/home-state.json";
 import mergeRidesFixture from "../../tests/fixtures/merge-rides.json";
 import preRideCheckFixture from "../../tests/fixtures/pre-ride-check.json";
+import restoreStarterWorkoutsFixture from "../../tests/fixtures/restore-starter-workouts.json";
 import retentionPreviewFixture from "../../tests/fixtures/retention-preview.json";
 import retentionStateFixture from "../../tests/fixtures/retention-state.json";
 import rideDetailFixture from "../../tests/fixtures/ride-detail.json";
@@ -174,6 +175,9 @@ const DEFAULT_TABLE: Readonly<Record<string, unknown>> = {
   home_state: homeStateFixture,
   session_state: sessionStateFixture,
   workout_library: workoutLibraryFixture,
+  // The Settings `Restore starter workouts` answer (UI-42, WKT-25, BE-74):
+  // `added` / `kept` are starter template ids; the screen shows their lengths.
+  restore_starter_workouts: restoreStarterWorkoutsFixture,
   choose_workout: chooseWorkoutFixture,
   set_repeats: setRepeatsFixture,
   pre_ride_check: preRideCheckFixture,

@@ -179,4 +179,23 @@ describe("settings screen stylesheet (UI-30, UI-31, v0.1.6)", () => {
     expect(css).toContain(".sb-screen-settings__app-name");
     expect(css).toContain(".sb-screen-settings__version");
   });
+
+  it(`${PATH} draws the UI-42 Backup & restore card: one full-width wide row, three actions at the floor`, () => {
+    // The wide card spans the whole raster under the Sync | Privacy & data
+    // pair — one Backup & restore entry, never a second column.
+    expect(css).toMatch(
+      /\.sb-screen-settings\[data-layout="wide"\] \.sb-screen-settings__backup\s*\{[^}]*grid-column:\s*1 \/ -1/
+    );
+    // The three actions wrap inside the card body slot.
+    expect(css).toMatch(
+      /\.sb-screen-settings__backup-actions\s*\{[^}]*display:\s*flex[^}]*flex-wrap:\s*wrap/
+    );
+    // They reach the NFR-63 floor at analysis density too.
+    expect(css).toMatch(
+      /\.sb-screen-settings__backup-actions > \.sb-screen-settings__backup-action\s*\{[^}]*min-block-size:\s*var\(--density-target-min\)/
+    );
+    // The `Restore starter workouts` counts line and its one-line error.
+    expect(css).toMatch(/\.sb-screen-settings__starter-status\s*\{[^}]*color:\s*var\(--color-text-primary\)/);
+    expect(css).toMatch(/\.sb-screen-settings__starter-error\s*\{/);
+  });
 });

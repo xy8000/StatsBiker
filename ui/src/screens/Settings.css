@@ -334,6 +334,37 @@
   border-radius: var(--radius-sm);
 }
 
+/* ---- UI-42: the Backup & restore card (DATA-10, WKT-25) ------------------- */
+
+/* The wide card spans the full raster under the Sync | Privacy & data pair:
+ * one Backup & restore entry (the three actions in the card's body slot). */
+.sb-screen-settings[data-layout="wide"] .sb-screen-settings__backup {
+  grid-column: 1 / -1;
+}
+
+.sb-screen-settings__backup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+/* The three actions reach the NFR-63 floor at analysis density too (the
+ * shared button box follows --density-control-height, 40 px wide). */
+.sb-screen-settings__backup-actions > .sb-screen-settings__backup-action {
+  min-block-size: var(--density-target-min);
+}
+
+/* The `Restore starter workouts` counts line (`2 added · 3 kept`, WKT-25). */
+.sb-screen-settings__starter-status {
+  margin: 0;
+  min-inline-size: 0;
+  font-size: var(--type-small);
+  font-weight: 600;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-primary);
+}
+
 /* ---- dialogs (DialogShell + DialogForm card) ------------------------------- */
 
 .sb-screen-settings__dialog-form {
@@ -438,7 +469,8 @@
   overflow-wrap: anywhere;
 }
 
-.sb-screen-settings__error-text {
+.sb-screen-settings__error-text,
+.sb-screen-settings__starter-error {
   margin: 0;
   font-size: var(--type-small);
   font-weight: 400;
