@@ -16,8 +16,11 @@ one in the graph:
   R6  NFR-56            — only sb-adapter-* may name a radio stack
   R7  completeness      — every workspace member must appear in the table
 
-`--self-test` plants four violations in memory and asserts all four are caught,
-so the check itself is tested and a refactor cannot quietly neuter it.
+`--self-test` plants violations in memory and asserts every one is caught, and
+audits the banned-token table (D-V4-15: `ureq` banned in every crate except
+`sb-adapter-sync`, `std::net` in every crate except `sb-adapter-sync` and
+`sb-testkit`), so the check itself is tested and a refactor cannot quietly
+neuter it.
 """
 
 from __future__ import annotations
@@ -39,7 +42,7 @@ TABLE: dict[str, dict] = {
         "external": {"thiserror"},
         "banned": [
             "serde", "Serialize", "Deserialize", "async", "tokio", "futures",
-            "std::fs", "std::net", "std::env", "std::process", "std::thread",
+            "std::fs", "std::net", "TcpStream", "std::env", "std::process", "std::thread",
             "SystemTime", "Instant", "chrono", "btleplug", "tauri", "ureq", "keyring",
         ],
         "why": "the domain is pure: no I/O, no clock, no runtime, no serialiser (ADR-0002, ADR-0004, ADR-0005)",
@@ -50,7 +53,7 @@ TABLE: dict[str, dict] = {
         "external": {"thiserror"},
         "banned": [
             "serde", "Serialize", "Deserialize", "async", "tokio", "futures",
-            "std::fs", "std::net", "std::env", "std::process", "btleplug", "tauri",
+            "std::fs", "std::net", "TcpStream", "std::env", "std::process", "btleplug", "tauri",
             "ureq", "keyring",
         ],
         "why": "a port is a trait over domain types: synchronous, serialiser-free, implementable by a Vec (ADR-0005)",
@@ -59,7 +62,10 @@ TABLE: dict[str, dict] = {
         "layer": 2,
         "internal": {"sb-domain", "sb-ports"},
         "external": {"thiserror"},
-        "banned": ["serde", "async", "tokio", "btleplug", "tauri", "reqwest", "rusqlite", "std::fs", "std::path", "ureq", "keyring"],
+        "banned": [
+            "serde", "async", "tokio", "btleplug", "tauri", "reqwest", "rusqlite",
+            "std::fs", "std::path", "std::net", "TcpStream", "ureq", "keyring",
+        ],
         "why": "use cases orchestrate ports and name no technology",
     },
     "sb-testkit": {
@@ -73,28 +79,28 @@ TABLE: dict[str, dict] = {
         "layer": 3,
         "internal": {"sb-domain", "sb-app"},
         "external": {"serde", "ts-rs"},
-        "banned": ["btleplug", "tauri", "reqwest", "rusqlite", "std::fs", "ureq", "keyring"],
+        "banned": ["btleplug", "tauri", "reqwest", "rusqlite", "std::fs", "std::net", "TcpStream", "ureq", "keyring"],
         "why": "the UI contract is the only place a ride becomes JSON; it may not reach an adapter",
     },
     "sb-adapter-ble": {
         "layer": 3,
         "internal": {"sb-domain", "sb-ports"},
         "external": {"thiserror", "btleplug", "tokio", "tokio-stream"},
-        "banned": ["tauri", "serde", "ureq", "keyring"],
+        "banned": ["tauri", "serde", "std::net", "TcpStream", "ureq", "keyring"],
         "why": "the radio adapter: btleplug and its runtime stop here (PLT-18, NFR-56)",
     },
     "sb-adapter-sim": {
         "layer": 3,
         "internal": {"sb-domain", "sb-ports"},
         "external": set(),
-        "banned": ["btleplug", "tauri", "serde", "ureq", "keyring"],
+        "banned": ["btleplug", "tauri", "serde", "std::net", "TcpStream", "ureq", "keyring"],
         "why": "the deterministic fault simulator (NFR-26): ports only, no radio, no clock, no I/O (W2)",
     },
     "sb-adapter-store": {
         "layer": 3,
         "internal": {"sb-domain", "sb-ports"},
         "external": {"rusqlite", "serde", "serde_json"},
-        "banned": ["btleplug", "tauri", "reqwest", "ureq", "keyring"],
+        "banned": ["btleplug", "tauri", "reqwest", "std::net", "TcpStream", "ureq", "keyring"],
         "why": "the store owns the on-disk format: the SQLite database and the native template files behind the ports (Q20, ADR-0007, WKT-02, BE-23)",
     },
     "sb-adapter-sync": {
@@ -115,7 +121,7 @@ TABLE: dict[str, dict] = {
         "layer": 3,
         "internal": {"sb-domain", "sb-ports"},
         "external": {"rustyfit", "embedded-io"},
-        "banned": ["btleplug", "tauri", "reqwest", "ureq", "keyring"],
+        "banned": ["btleplug", "tauri", "reqwest", "std::net", "TcpStream", "ureq", "keyring"],
         "why": "exports are derived and read-only; no store, no network (W4); the FIT writer uses the `rustyfit` encoder with a local `embedded-io` sink (BE-37)",
     },
     "sb-shell-laptop": {
@@ -126,8 +132,8 @@ TABLE: dict[str, dict] = {
             "sb-adapter-ble", "sb-adapter-sim",
         },
         "external": {"tauri", "tauri-build", "chrono", "tauri-plugin-dialog"},
-        "banned": ["btleplug", "ureq", "keyring"],
-        "why": "the laptop composition root: the one place allowed to name tauri, the one place allowed to read the local calendar date (chrono) and to pick an adapter (ADR-0001); `ble` selects sb-adapter-ble, `sim` selects sb-adapter-sim; `tauri-plugin-dialog` (shell feature) is the native OS save dialog of the export flow (Q32 = c); the upload seam (BE-57) wires sb-adapter-sync's IntervalsUpload over the Runtime's upload_base_url (default https://intervals.icu, tests the loopback fake server) — ureq stays banned here (R5)",
+        "banned": ["btleplug", "std::net", "TcpStream", "ureq", "keyring"],
+        "why": "the laptop composition root: the one place allowed to name tauri, the one place allowed to read the local calendar date (chrono) and to pick an adapter (ADR-0001); `ble` selects sb-adapter-ble, `sim` selects sb-adapter-sim; `tauri-plugin-dialog` (shell feature) is the native OS save dialog of the export flow (Q32 = c); the upload seam (BE-57) wires sb-adapter-sync's IntervalsUpload over the Runtime's upload_base_url (default https://intervals.icu, tests the loopback fake server) — ureq and std::net stay banned here (R5, D-V4-15: sb-adapter-sync is the only crate that may open a socket)",
     },
 }
 
@@ -483,7 +489,36 @@ def self_test() -> int:
     check_sources(ws)
     cases.append(("keystore named above the secret adapter", ws, "R5"))
 
+    # 8. a raw socket in a use case (BE-76, D-V4-15, PLT-11: only
+    #    sb-adapter-sync may open a socket; sb-testkit's fake server is the
+    #    test-only exception)
+    with open("/tmp/arch-selftest/crates/sb-app/src/lib.rs", "w", encoding="utf-8") as handle:
+        handle.write("use std::net::TcpListener;\n")
+    ws = _synthetic({"sb-app": []})
+    check_sources(ws)
+    cases.append(("raw socket in a use case", ws, "R5"))
+
+    # 9. the upload client named in the composition root (BE-76, D-V4-15, R5)
+    os.makedirs("/tmp/arch-selftest/crates/sb-shell-laptop/src", exist_ok=True)
+    with open(
+        "/tmp/arch-selftest/crates/sb-shell-laptop/src/lib.rs", "w", encoding="utf-8"
+    ) as handle:
+        handle.write("use ureq::Agent;\n")
+    ws = _synthetic({"sb-shell-laptop": []})
+    check_sources(ws)
+    cases.append(("upload client named in the shell", ws, "R5"))
+
+    # 10. a raw socket in the shell (BE-76, D-V4-15, R5)
+    with open(
+        "/tmp/arch-selftest/crates/sb-shell-laptop/src/lib.rs", "w", encoding="utf-8"
+    ) as handle:
+        handle.write("use std::net::TcpStream;\n")
+    ws = _synthetic({"sb-shell-laptop": []})
+    check_sources(ws)
+    cases.append(("raw socket in the shell", ws, "R5"))
+
     failed = 0
+    planted_missed = 0
     for name, ws, rule in cases:
         hit = [e for e in ws.errors if e.startswith(f"[{rule}]")]
         if hit:
@@ -491,7 +526,58 @@ def self_test() -> int:
         else:
             print(f"  MISSED: {name} expected {rule}, got {ws.errors or 'no errors'}", file=sys.stderr)
             failed += 1
-    print(f"architecture self-test: {len(cases) - failed}/{len(cases)} planted violations caught")
+            planted_missed += 1
+
+    # The ban table itself (BE-76, D-V4-15, PLT-11): `ureq` is banned in every
+    # crate except sb-adapter-sync and `std::net`/`TcpStream` in every crate
+    # except sb-adapter-sync and sb-testkit (whose FakeIntervalsServer is the
+    # test-only socket). A table edit that drops a token fails the self-test.
+    table_checks = 0
+    for crate in sorted(TABLE):
+        banned = TABLE[crate]["banned"]
+        if crate != "sb-adapter-sync":
+            table_checks += 1
+            if "ureq" not in banned:
+                print(f"  MISSED: {crate} does not ban ureq", file=sys.stderr)
+                failed += 1
+        if crate not in {"sb-adapter-sync", "sb-testkit"}:
+            for token in ("std::net", "TcpStream"):
+                table_checks += 1
+                if token not in banned:
+                    print(f"  MISSED: {crate} does not ban {token}", file=sys.stderr)
+                    failed += 1
+    print(f"  audited: the token ban table ({table_checks} crate/token pairs)")
+
+    # And the two allowed homes stay allowed: ureq in sb-adapter-sync and
+    # std::net in sb-testkit are the exceptions D-V4-15 names.
+    allowed_checks = 0
+    with open(
+        "/tmp/arch-selftest/crates/sb-adapter-sync/src/lib.rs", "w", encoding="utf-8"
+    ) as handle:
+        handle.write("use ureq::Agent;\n")
+    ws = _synthetic({"sb-adapter-sync": []})
+    check_sources(ws)
+    allowed_checks += 1
+    if ws.errors:
+        print(f"  MISSED: ureq refused in sb-adapter-sync: {ws.errors}", file=sys.stderr)
+        failed += 1
+    os.makedirs("/tmp/arch-selftest/crates/sb-testkit/src", exist_ok=True)
+    with open(
+        "/tmp/arch-selftest/crates/sb-testkit/src/lib.rs", "w", encoding="utf-8"
+    ) as handle:
+        handle.write("use std::net::TcpListener;\n")
+    ws = _synthetic({"sb-testkit": []})
+    check_sources(ws)
+    allowed_checks += 1
+    if ws.errors:
+        print(f"  MISSED: std::net refused in sb-testkit: {ws.errors}", file=sys.stderr)
+        failed += 1
+    print(f"  allowed: {allowed_checks} D-V4-15 socket exceptions")
+
+    print(
+        f"architecture self-test: {len(cases) - planted_missed}/{len(cases)} "
+        f"planted violations caught"
+    )
     return 0 if failed == 0 else 1
 
 

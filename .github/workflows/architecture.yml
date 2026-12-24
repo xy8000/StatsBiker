@@ -61,6 +61,34 @@ jobs:
           cp /tmp/sb-domain-Cargo.toml crates/sb-domain/Cargo.toml
           echo "gate correctly rejected the planted dev-dependency"
 
+      # BE-76 (PLT-11, D-V4-15): the one crate that may open a socket is
+      # sb-adapter-sync. A planted `std::net` import in the use cases and a
+      # planted `ureq` import in the shell must both fail R5 — and R5 must name
+      # the token in the failure line, not just fail for some other reason.
+      - name: Prove the gate bites (planted std::net and ureq imports, R5)
+        run: |
+          cp crates/sb-app/src/lib.rs /tmp/sb-app-lib.rs
+          cp apps/laptop/src-tauri/src/wire.rs /tmp/sb-wire.rs
+          printf '\nuse std::net::TcpListener as _PlantedSocket;\n' >> crates/sb-app/src/lib.rs
+          printf '\nuse ureq::Agent as _PlantedUploadClient;\n' >> apps/laptop/src-tauri/src/wire.rs
+          out=$(scripts/check-architecture.sh 2>&1) && status=0 || status=$?
+          cp /tmp/sb-app-lib.rs crates/sb-app/src/lib.rs
+          cp /tmp/sb-wire.rs apps/laptop/src-tauri/src/wire.rs
+          if [ "$status" -eq 0 ]; then
+            echo "::error::the gate passed a planted std::net and ureq import"
+            exit 1
+          fi
+          echo "$out"
+          echo "$out" | grep -q "'std::net' is banned in sb-app" || {
+            echo "::error::R5 did not name the planted std::net import in sb-app"
+            exit 1
+          }
+          echo "$out" | grep -q "'ureq' is banned in sb-shell-laptop" || {
+            echo "::error::R5 did not name the planted ureq import in sb-shell-laptop"
+            exit 1
+          }
+          echo "gate correctly rejected the planted socket and upload-client imports"
+
   # Everything the domain claims to be must be true without a radio, a webview
   # or a network: the workspace's default features are all off.
   test:
