@@ -791,7 +791,6 @@ mod tests {
         impl LaneSink for CountingSink {
             fn complete(&self, _completion: IoCompletion) {
                 self.enqueued.fetch_add(1, Ordering::SeqCst);
-                self.handled.fetch_add(1, Ordering::SeqCst);
             }
 
             fn completions_enqueued(&self) -> u64 {
@@ -802,7 +801,9 @@ mod tests {
                 self.handled.load(Ordering::SeqCst)
             }
 
-            fn mark_handled(&self) {}
+            fn mark_handled(&self) {
+                self.handled.fetch_add(1, Ordering::SeqCst);
+            }
         }
 
         let access = Arc::new(TrainerAccess::new(Box::new(sb_testkit::FakeTrainer::new(
@@ -846,11 +847,11 @@ mod tests {
         while std::time::Instant::now() < deadline && !lane.is_idle() {
             std::thread::sleep(Duration::from_millis(2));
         }
-        assert!(
-            lane.is_idle(),
-            "the lane ran the submitted job and reported it"
-        );
+        assert!(lane.is_idle(), "the lane ran the submitted job");
         assert_eq!(sink.completions_enqueued(), 1, "one completion per job");
+        // The shell's sink marks the completion handled on its session lane.
+        sink.mark_handled();
+        assert_eq!(sink.completions_handled(), 1);
         lane.shutdown();
     }
 
