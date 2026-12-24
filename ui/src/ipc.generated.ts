@@ -1685,3 +1685,56 @@ settings: boolean,
  * skipped (the exclusion rule of the documented format).
  */
 skippedOperational: number, };
+
+export type SchemaMigrationDto = { 
+/**
+ * `user_version` as the run found it — `0` on a fresh store.
+ */
+fromVersion: number, 
+/**
+ * The version the run ended at.
+ */
+toVersion: number, 
+/**
+ * The epoch-millisecond instant the run committed.
+ */
+migratedAtEpochMs: number, };
+
+export type SchemaBackupDto = { 
+/**
+ * The schema version the backup holds — the version a rollback restores.
+ */
+version: number, 
+/**
+ * How many rides the backup contains (tombstoned rides excluded).
+ */
+rides: number, };
+
+export type SchemaStatusDto = { 
+/**
+ * The schema version the open store runs at.
+ */
+version: number, 
+/**
+ * The newest recorded migration run, `null` when the store's journal
+ * carries no row.
+ */
+lastMigration: SchemaMigrationDto | null, 
+/**
+ * The newest pre-migration backup, `null` when the store holds none.
+ */
+backup: SchemaBackupDto | null, 
+/**
+ * Whether a rollback is offered (exactly when a backup exists).
+ */
+rollbackAvailable: boolean, 
+/**
+ * Why the rollback is not offered; `null` while it is offered.
+ */
+rollbackUnavailableReason: string | null, };
+
+export type SchemaRollbackDto = { 
+/**
+ * The schema version the store reads after the rollback.
+ */
+version: number, };

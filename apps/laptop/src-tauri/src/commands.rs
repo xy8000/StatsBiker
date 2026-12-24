@@ -21,9 +21,9 @@ use sb_ipc::{
     DuplicateCandidateDto, ErrorDto, EstimateMaxHrDto, ExportFormatDto, ExportPreviewDto,
     ExportResultDto, HistoryDto, HistoryQueryDto, HomeDto, MergeResultDto, MergeRidesDto,
     PreRideDto, RestoreResultDto, RetentionPolicyDto, RetentionPreviewDto, RetentionStateDto,
-    SaveAthleteNameDto, SaveMaxHrDto, SaveSettingsDto, ScanResultDto, SessionStateDto, SummaryDto,
-    SyncAuditDto, SyncAuditExportDto, SyncAuditPreviewDto, SyncConflictDto, SyncStatusDto,
-    SyncSwitchesDto, WorkoutLibraryDto,
+    SaveAthleteNameDto, SaveMaxHrDto, SaveSettingsDto, ScanResultDto, SchemaRollbackDto,
+    SchemaStatusDto, SessionStateDto, SummaryDto, SyncAuditDto, SyncAuditExportDto,
+    SyncAuditPreviewDto, SyncConflictDto, SyncStatusDto, SyncSwitchesDto, WorkoutLibraryDto,
 };
 use tauri::State;
 
@@ -518,6 +518,43 @@ pub async fn restore_backup(
     run_blocking(move || {
         let shell = startup.shell(STARTUP_WAIT)?;
         shell.restore_backup(&source_path, confirmed)
+    })
+    .await
+}
+
+/// Read the schema block's facts (BE-70, PLT-09, DSN-08 item 7): the schema
+/// version the store runs at, the newest migration run's from/to and instant,
+/// the newest pre-migration backup with the ride count the backup file holds,
+/// and whether a rollback is offered — with the reason when there is no
+/// backup (the action is disabled and says why, never hidden). The JS payload
+/// is `{}`. Read-only; a store the adapter cannot read is a non-retryable
+/// `ErrorDto`. No screen is carded here (UI-43 is the DSN-08 surface).
+#[tauri::command]
+pub async fn schema_status(state: State<'_, AppState>) -> Result<SchemaStatusDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.schema_status()
+    })
+    .await
+}
+
+/// Roll the store back to its newest pre-migration backup (BE-70, PLT-09,
+/// D-V4-13). The JS payload is `{ confirmed }`; without `confirmed` the
+/// command refuses non-retryably and changes nothing (NFR-15), and without a
+/// backup the store refuses with the reason. With `confirmed` the newest
+/// backup file is put back over the database and the command answers the
+/// schema version the store now runs at — the operator closes the app and
+/// goes back to the older build (`docs/architecture/migrations.md` §5).
+#[tauri::command]
+pub async fn rollback_schema(
+    state: State<'_, AppState>,
+    confirmed: bool,
+) -> Result<SchemaRollbackDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.rollback_schema(confirmed)
     })
     .await
 }
