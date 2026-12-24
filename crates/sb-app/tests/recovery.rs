@@ -981,3 +981,82 @@ fn a_pre_migration_ride_without_a_stored_plan_resumes_as_before() {
         "the refused switch leaves the ride in SIM"
     );
 }
+
+#[test]
+fn a_planned_ride_resumed_in_sim_carries_the_baseline_gear_and_writes_nothing() {
+    let mut trainer = trainer();
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(EPOCH_MS);
+    let mut first = host();
+    first
+        .choose("starter-vo2max-30-15")
+        .expect("the first starter is in the library");
+    let ride_id = {
+        let mut ports = SessionPorts::new(&mut trainer, &mut log, &clock);
+        let running = first.go(&mut ports).expect("GO opens the ride");
+        let ride_id = running.ride_id.clone().expect("GO mints a ride id");
+        // The athlete switches to SIM before the crash (records the
+        // ModeSwitch intervention; the unknown gear map picks gear 2).
+        let sim = first
+            .set_control_mode(&mut ports, ControlMode::Sim)
+            .expect("the planned ride switches to SIM");
+        assert_eq!(sim.live.as_ref().and_then(|live| live.gear_level), Some(2));
+        for index in 0..2 {
+            if index > 0 {
+                clock.advance_ms(1_000);
+            }
+            assert_eq!(first.pump(&mut ports, 1).expect("a sample commits"), 1);
+        }
+        ride_id
+    };
+
+    // The restarted process: the ride comes back in SIM with the baseline
+    // gear 0 shown and no write (WKT-26, #346 — the baseline is not a choice).
+    let restart_clock = ManualClock::new(RESTART_EPOCH_MS);
+    let mut restarted = host();
+    let recovered = restarted
+        .recover(&mut SessionPorts::new(
+            &mut trainer,
+            &mut log,
+            &restart_clock,
+        ))
+        .expect("recovery reads the store")
+        .expect("the crashed ride is recovered");
+    assert_eq!(recovered.ride_id, ride_id);
+    let writes_before = trainer.resistance_writes.clone();
+    let releases_before = trainer.releases;
+    let prep = restarted
+        .prepare_resume_unfinished_ride(&mut log, &restart_clock)
+        .expect("the resume is prepared");
+    let resumed = restarted
+        .complete_resume_unfinished_ride(prep, Ok(()), None, &mut log, &restart_clock)
+        .expect("the ride resumes");
+    assert_eq!(resumed.control_mode, ControlMode::Sim);
+    assert_eq!(
+        resumed.live.as_ref().and_then(|live| live.gear_level),
+        Some(0),
+        "a ride resumed in SIM shows the baseline gear 0"
+    );
+    assert_eq!(
+        trainer.resistance_writes, writes_before,
+        "the resume writes no gear"
+    );
+    assert_eq!(trainer.releases, releases_before);
+
+    // The baseline is not a choice: an ERG → SIM switch after the resume
+    // selects the rule gear (unknown map → gear 2) and writes it.
+    let erg = restarted
+        .set_control_mode(
+            &mut SessionPorts::new(&mut trainer, &mut log, &restart_clock),
+            ControlMode::Erg,
+        )
+        .expect("the resumed ride switches to ERG");
+    assert_eq!(erg.live.as_ref().and_then(|live| live.gear_level), None);
+    let sim = restarted
+        .set_control_mode(
+            &mut SessionPorts::new(&mut trainer, &mut log, &restart_clock),
+            ControlMode::Sim,
+        )
+        .expect("the resumed ride returns to SIM");
+    assert_eq!(sim.live.as_ref().and_then(|live| live.gear_level), Some(2));
+}

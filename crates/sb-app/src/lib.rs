@@ -79,7 +79,7 @@ pub use flow::{
     MAX_READINGS_PER_POLL, ModeOutcome, ModePreparation, ModeWrite, NoticeOutcome,
     NoticePreparation, NoticeWrite, PreRideView, ReconnectJob, ReconnectResult, ResumePreparation,
     SIM_UNSUPPORTED_REASON, SessionHost, SessionPorts, SessionSettings, SessionSnapshot,
-    SessionState, StartWrite, TickWork, WorkoutFlow,
+    SessionState, StartWrite, TickWork, WorkoutFlow, release_then_gear,
 };
 pub use history::{
     HISTORY_WINDOW_30_DAYS_MS, HistoryListing, HistoryQuery, history_cutoff_epoch_ms, ride_history,

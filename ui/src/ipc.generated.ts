@@ -446,10 +446,10 @@ progressPermille: number,
  */
 freeRide: boolean, 
 /**
- * The free ride's SIM gear `0..=9` while SIM is in force (WKT-26,
- * operator decision 2026-12-23): gear 0 = no resistance, gear 9 the
- * highest step; `null` in ERG (the free ride's watt target takes that
- * place) and on a planned ride.
+ * The ride's SIM gear `0..=9` while SIM is in force (WKT-26, operator
+ * decision 2026-12-23; a planned ride too since issue 346): gear 0 = no
+ * resistance, gear 9 the highest step; `null` in ERG (the ERG target
+ * takes that place) and with no ride.
  */
 gearLevel: number | null, 
 /**

@@ -2030,8 +2030,9 @@ fn the_switch_to_sim_works_while_the_trainer_link_is_lost() {
     assert_eq!(ticked.devices[0].state, "reconnecting");
     assert_eq!(ticked.control_mode, "erg");
 
-    // ERG → SIM with the link gone: no trainer link to release, so the switch
-    // succeeds and nothing is enforced.
+    // ERG → SIM with the link gone: no trainer link to release (nor to write a
+    // gear to), so the switch succeeds, the gear is selected and shown, and
+    // nothing is enforced.
     let sim = shell
         .set_control_mode("sim")
         .expect("the switch to SIM works while the link is lost");
@@ -2039,6 +2040,11 @@ fn the_switch_to_sim_works_while_the_trainer_link_is_lost() {
     assert!(!sim.enforcing);
     assert_eq!(sim.setpoint, "idle");
     assert_eq!(sim.written_target_w, None);
+    assert_eq!(
+        sim.live.as_ref().and_then(|live| live.gear_level),
+        Some(2),
+        "the selected gear is shown even though the lost link takes no write"
+    );
     assert_eq!(shell.session_state().control_mode, "sim");
     shell.shutdown();
 }
@@ -2330,8 +2336,9 @@ fn a_free_ride_records_and_finalises_once_and_a_workout_after_it_is_a_new_ride()
 }
 
 /// WKT-26 / BE-22 with no device connected at all: the free ride still opens
-/// and records nothing, its resistance stat is empty and the setter is refused
-/// with the no-device reason (DEV-05).
+/// and records nothing, its resistance stat reads the neutral baseline and the
+/// gear setter is accepted and shown with no port write (#346, like the
+/// free-ride ERG target on a record-only ride).
 #[test]
 fn a_free_ride_with_no_device_records_with_no_resistance_stat() {
     let (_dir, shell, _clock) = world("free-ride-no-device", SLOW_TICK);
@@ -2345,14 +2352,15 @@ fn a_free_ride_with_no_device_records_with_no_resistance_stat() {
         Some(0),
         "no device, no write, but the neutral baseline gear still reads"
     );
-    let refused = shell
+    let stepped = shell
         .set_gear(3)
-        .expect_err("no device accepts a gear write");
-    assert!(
-        refused.message.contains("no device"),
-        "the no-device reason names the missing trainer: {}",
-        refused.message
+        .expect("a record-only ride accepts and shows the gear");
+    assert_eq!(
+        stepped.live.as_ref().and_then(|live| live.gear_level),
+        Some(3),
+        "the accepted gear is shown with no device to write to"
     );
+    assert_eq!(stepped.state, "running");
     let summary = shell.finish_ride().expect("the record-only ride finalises");
     assert!(summary.free_ride);
     assert!(summary.zones.is_empty());

@@ -30,6 +30,7 @@ fn watts(v: u16) -> Watt {
 fn fake_trainer() -> FakeTrainer {
     FakeTrainer::new(Capabilities {
         control: true,
+        resistance: true,
         power: true,
         cadence: true,
         ..Default::default()
@@ -152,6 +153,16 @@ fn sim_action_releases_once_keeps_the_reference_and_writes_no_more_setpoints() {
     .unwrap();
 
     assert_eq!(trainer.releases, 1, "exactly one release command");
+    assert_eq!(
+        trainer.resistance_writes,
+        vec![sb_domain::GearLevel::new(2).unwrap()],
+        "the notice-driven SIM switch on a planned ride writes the rule gear"
+    );
+    assert_eq!(
+        after.live.as_ref().and_then(|live| live.gear_level),
+        Some(2),
+        "the selected gear is the live SIM stat"
+    );
     assert_eq!(
         trainer.writes,
         vec![watts(100)],

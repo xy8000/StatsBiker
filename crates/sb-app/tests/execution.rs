@@ -29,6 +29,7 @@ fn watts(v: u16) -> Watt {
 fn fake_trainer() -> FakeTrainer {
     FakeTrainer::new(Capabilities {
         control: true,
+        resistance: true,
         power: true,
         cadence: true,
         ..Default::default()

@@ -1231,21 +1231,23 @@ export class ScreenWorkout extends SbElement {
     const freeRide = isFreeRide(dto);
     const resuming = dto?.inLeadIn === true;
     const paused = !resuming && dto?.paused === true;
-    // The free ride's manual control (WKT-26, operator decision 2026-12-20):
-    // ERG shows the watt-target stepper and the target readout, SIM shows the
-    // gear stepper. Both values are the DTO's; nothing is derived here.
+    // The SIM gear control (WKT-26, operator decision 2026-12-23; both ride
+    // kinds in SIM since issue 346): ERG shows the ERG control — the ScaleStepper
+    // on a planned ride, the manual watt-target stepper on a free ride — and
+    // SIM always shows the gear stepper. Both values are the DTO's; nothing
+    // is derived here.
     const mode = this.controlMode;
-    const gear = live?.gearLevel ?? null;
+    const reportedGear = live?.gearLevel ?? null;
+    // SIM governs the gear stepper on both ride kinds (issue 346); ERG
+    // reports no gear, so the same check keeps the two modes apart.
+    const gear = mode === "sim" && isFiniteNumber(reportedGear) ? reportedGear : null;
     const hasFreeTarget = freeRide && mode === "erg" && isFiniteNumber(dto?.targetW ?? null);
-    const hasResistance = freeRide && mode === "sim" && isFiniteNumber(gear);
+    const hasResistance = gear !== null;
+    const hasGearStepper = hasFreeTarget || hasResistance;
 
     setAttributeIfChanged(this, "data-ride", freeRide ? "free" : "plan");
     setAttributeIfChanged(this, "data-layout", this.#wide ? "wide" : "compact");
-    setAttributeIfChanged(
-      this,
-      "data-free-stepper",
-      freeRide && (hasFreeTarget || hasResistance) ? "true" : "false"
-    );
+    setAttributeIfChanged(this, "data-free-stepper", hasGearStepper ? "true" : "false");
     this.syncLayout(parts, freeRide, mode, hasFreeTarget, hasResistance);
 
     // The top row: the ride header (LIVE-01, LIVE-04) and the ERG↔SIM switch
@@ -1434,14 +1436,14 @@ export class ScreenWorkout extends SbElement {
       );
     }
 
-    // The control band (compact 04): the ScaleStepper and the target readout on
-    // a planned ride (WKT-29). A free ride has no scale (no plan): the same
-    // band carries the shared `Stepper` — the manual ERG watt target with the
-    // target readout beside it (bounds, step and value from the DTO), or the
-    // manual SIM resistance in percent (WKT-26, operator decision 2026-12-20).
-    // In the wide composition the same two stepper elements sit in the footer
-    // and the target lives in the `StatTarget` cell.
-    if (!freeRide) {
+    // The control band (compact 04): in SIM the shared `Stepper` carries the
+    // gear with the target readout beside it on a planned ride (WKT-26, issue 346)
+    // and alone on a free ride; in ERG a planned ride carries the ScaleStepper
+    // (WKT-29) and a free ride the manual ERG watt target with the readout
+    // beside it (bounds, step and value from the DTO). In the wide composition
+    // the same two stepper elements sit in the footer and the planned ride's
+    // target lives in the `StatTarget` cell.
+    if (!freeRide && !hasResistance) {
       // The footer/band stepper shows no `SCALE` word (operator report
       // 2026-12-20: "unten steht 'scale 100%' — scale streichen"): the value
       // with its `%` speaks for itself, and without the label the stepper is
@@ -1469,7 +1471,7 @@ export class ScreenWorkout extends SbElement {
         decreaseName: WORKOUT_ACTIONS.freeTargetDown,
         increaseName: WORKOUT_ACTIONS.freeTargetUp
       });
-    } else if (freeRide && hasResistance && isFiniteNumber(gear)) {
+    } else if (gear !== null) {
       parts.freeStepper.applyProps({
         label: t("screens.workout.metric.resistance"),
         value: gear,
@@ -1837,7 +1839,9 @@ export class ScreenWorkout extends SbElement {
    * zone bar) and shows the shared stepper band only while its manual control
    * has a DTO value (the ERG watt-target in ERG, the resistance in SIM) —
    * attach/detach instead of `hidden`, so a ride without the control holds
-   * neither element. The bar's and steppers' elements keep their identity
+   * neither element. Since issue 346 a planned ride's SIM band carries the same
+   * gear stepper (with the target readout beside it) and its ERG band keeps
+   * the ScaleStepper. The bar's and steppers' elements keep their identity
    * across the layouts.
    */
   private syncLayout(
@@ -1847,24 +1851,26 @@ export class ScreenWorkout extends SbElement {
     hasFreeTarget: boolean,
     hasResistance: boolean
   ): void {
-    const control = !freeRide
-      ? "plan"
-      : `${mode}:${hasFreeTarget ? "target" : ""}${hasResistance ? "resist" : ""}`;
+    const gearStepper = hasFreeTarget || hasResistance;
+    const control = `${mode}:${hasFreeTarget ? "target" : ""}${hasResistance ? "resist" : ""}`;
     const key = `${this.#wide ? "wide" : "compact"}:${freeRide ? "free" : "plan"}:${control}`;
     if (key === this.#layoutKey) return;
     this.#layoutKey = key;
-    const hasFreeStepper = freeRide && (hasFreeTarget || hasResistance);
     if (this.#wide) {
-      this.applyWideLayout(parts, freeRide, hasFreeStepper);
+      this.applyWideLayout(parts, freeRide, mode, gearStepper, hasResistance);
       return;
     }
     // Coming back from the wide footer the steppers return to the band: the
     // one element of each travels between the two slots (no second stepper).
-    // Planned: [scale, target]; free ERG: [freeStepper, target] (the readout
-    // stands beside the stepper only while a target exists); free SIM:
-    // [freeStepper].
+    // Planned ERG: [scale, target]; planned SIM: [gearStepper, target]; free
+    // ERG: [freeStepper, target] (the readout stands beside the stepper only
+    // while a target exists); free SIM: [freeStepper].
     const bandChildren: HTMLElement[] = !freeRide
-      ? [parts.scale, parts.target]
+      ? mode === "sim"
+        ? hasResistance
+          ? [parts.freeStepper, parts.target]
+          : [parts.target]
+        : [parts.scale, parts.target]
       : hasFreeTarget
         ? [parts.freeStepper, parts.target]
         : hasResistance
@@ -1874,7 +1880,7 @@ export class ScreenWorkout extends SbElement {
     const children: HTMLElement[] = [parts.top, parts.gaugeRegion];
     if (!freeRide) children.push(parts.bar);
     children.push(parts.stats);
-    if (!freeRide || hasFreeStepper) children.push(parts.band);
+    if (!freeRide || gearStepper) children.push(parts.band);
     // The notice shell sits before the DSN-14 scrim, so the pause scrim stays
     // the screen's last layer; both are fixed overlays (z-index in Workout.css).
     // The guarded-leave shell (UI-22) is attached only while it stands.
@@ -1892,15 +1898,18 @@ export class ScreenWorkout extends SbElement {
    * are appended once — render() never clears them. On a free ride the stats
    * column shows the target cell in ERG (else the resistance/elapsed cell of
    * the trio), the chart is the plan-less live graph (no overview strip) and
-   * the footer carries the free ride's stepper (WKT-26).
+   * the footer carries the free ride's stepper (WKT-26). A planned ride in SIM
+   * keeps the target cell and puts the gear stepper in the footer slot the
+   * ScaleStepper holds in ERG (issue 346).
    */
   private applyWideLayout(
     parts: WorkoutParts,
     freeRide: boolean,
-    hasFreeStepper: boolean
+    mode: ControlMode,
+    hasGearStepper: boolean,
+    hasResistance: boolean
   ): void {
     const wide = this.ensureWideParts();
-    const mode = this.controlMode;
 
     const statsChildren: HTMLElement[] = [wide.power];
     if (!freeRide || mode === "erg") statsChildren.push(wide.target);
@@ -1914,14 +1923,20 @@ export class ScreenWorkout extends SbElement {
     }
     ensureChildren(wide.chart, freeRide ? [wide.panel] : [wide.panel, wide.overview]);
 
-    // The footer: Next | Pause at the left, the ScaleStepper beside the one
+    // The footer: Next | Pause at the left, the stepper beside the one
     // ERG|SIM switch at the right (operator report 2026-12-20: the scale
     // control moves out of the topbar into the footer). A free ride has no
     // scale control (WKT-29); its manual target or resistance stepper takes
-    // the same slot.
+    // the same slot — as the gear stepper does on a planned ride in SIM
+    // (issue 346).
     const barChildren: HTMLElement[] = [parts.actions];
-    if (!freeRide) barChildren.push(parts.scale);
-    else if (hasFreeStepper) barChildren.push(parts.freeStepper);
+    if (!freeRide && mode === "sim") {
+      if (hasResistance) barChildren.push(parts.freeStepper);
+    } else if (!freeRide) {
+      barChildren.push(parts.scale);
+    } else if (hasGearStepper) {
+      barChildren.push(parts.freeStepper);
+    }
     barChildren.push(parts.mode);
     ensureChildren(wide.bar, barChildren);
     ensureChildren(wide.body, [wide.stats, wide.chart]);
@@ -2135,7 +2150,8 @@ export class ScreenWorkout extends SbElement {
     // The free ride's manual control (WKT-26): the shared contract Stepper —
     // the ERG watt target or the SIM resistance, one element reconfigured by
     // the mode (it travels between the band and the wide footer like the
-    // ScaleStepper, no second control).
+    // ScaleStepper, no second control). A planned ride's SIM band carries it
+    // as the gear stepper too (issue 346).
     const freeStepper = document.createElement("sb-stepper") as Stepper;
     freeStepper.classList.add("sb-screen-workout__free-stepper");
 
@@ -2320,9 +2336,10 @@ export class ScreenWorkout extends SbElement {
       }
       case WORKOUT_ACTIONS.resistanceDown:
       case WORKOUT_ACTIONS.resistanceUp: {
-        // The free ride's SIM gear (WKT-26, operator decision 2026-12-23):
-        // same step contract — the DTO's `live.gearLevel` plus the stepper's
-        // delta goes to the shell's `set_gear`.
+        // The ride's SIM gear (WKT-26, operator decision 2026-12-23; a
+        // planned ride too since issue 346): same step contract — the DTO's
+        // `live.gearLevel` plus the stepper's delta goes to the shell's
+        // `set_gear`.
         const delta = (detail as { delta?: unknown }).delta;
         const current = this.#dto?.live?.gearLevel ?? null;
         if (typeof delta !== "number" || !Number.isFinite(delta) || !isFiniteNumber(current)) break;

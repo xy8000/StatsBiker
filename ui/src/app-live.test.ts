@@ -154,6 +154,15 @@ function liveBackend(): LiveBackend {
           freeRide && mode === "erg" && backend.session.targetW === null
             ? backend.session.effectiveFtpW
             : backend.session.targetW;
+        // The SIM gear of either ride kind (WKT-26, issue 346): the switch to SIM
+        // selects gear 2 (unknown watt/gear relation), ERG reports none.
+        const live =
+          backend.session.live === null
+            ? null
+            : {
+                ...backend.session.live,
+                gearLevel: mode === "sim" ? (backend.session.live.gearLevel ?? 2) : null
+              };
         backend.session = {
           ...backend.session,
           controlMode: mode,
@@ -161,13 +170,7 @@ function liveBackend(): LiveBackend {
           setpoint: mode === "erg" ? "requested" : "idle",
           targetW,
           writtenTargetW: mode === "erg" ? targetW : null,
-          live:
-            freeRide && backend.session.live !== null
-              ? {
-                  ...backend.session.live,
-                  gearLevel: mode === "sim" ? backend.session.live.gearLevel ?? 3 : null
-                }
-              : backend.session.live
+          live
         };
         return Promise.resolve(structuredClone(backend.session));
       }
@@ -578,6 +581,25 @@ describe("live shell — the five routes on the BE-06 command surface (UI-22)", 
       args: { mode: "sim" }
     });
     expect(modeSwitch()?.getAttribute("data-mode")).toBe("sim");
+
+    // In SIM the planned ride's band carries the gear stepper and its step
+    // calls `set_gear` with the DTO's gearLevel plus the step (WKT-26, issue 346).
+    expect(shell.querySelector("sb-screen-workout sb-scale-stepper")).toBeNull();
+    const simGear = shell.querySelector("sb-screen-workout sb-stepper");
+    expect(simGear?.querySelector(".sb-stepper__label")?.textContent).toBe("RESISTANCE");
+    click(simGear?.querySelector(".sb-stepper__button-plus") ?? null);
+    await flush();
+    await flush();
+    expect(backend.calls[backend.calls.length - 1]).toEqual({
+      command: "set_gear",
+      args: { gear: 3 }
+    });
+    expect(shell.querySelector("sb-screen-workout .sb-stepper__value")?.textContent).toBe("3");
+    // Back to ERG for the scale presses below: the ScaleStepper returns.
+    click(modeSwitch()?.querySelector('[data-option="erg"]') ?? null);
+    await flush();
+    expect(modeSwitch()?.getAttribute("data-mode")).toBe("erg");
+    expect(shell.querySelector("sb-screen-workout sb-stepper")).toBeNull();
 
     // Pause → `pause`, then the paused card's Continue → `resume`.
     click(shell.querySelector(".sb-bottom-bar-two-action__slot-primary"));

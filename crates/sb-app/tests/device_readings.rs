@@ -14,7 +14,7 @@ use sb_app::{
     SessionPorts, SessionSettings, TargetMode, ValueType, WorkoutLibrary,
 };
 use sb_domain::{
-    DeviceId, DeviceRole, DeviceState, Metric, Millis, SourceId, SourcePriority, Watt,
+    ControlMode, DeviceId, DeviceRole, DeviceState, Metric, Millis, SourceId, SourcePriority, Watt,
 };
 use sb_ports::{Capabilities, PortError, SampleTick};
 use sb_testkit::{FakeTrainer, InMemoryLog, ManualClock};
@@ -562,6 +562,41 @@ fn a_sim_free_ride_reads_the_manual_resistance_as_the_target() {
     let target = value_of(&idle, ValueType::Target);
     assert_eq!(target.value, None);
     assert_eq!(target.mode, None);
+}
+
+// Case 6c: a planned ride in SIM reads the gear as the target with the SIM
+// word and the control device, and nothing while it is in ERG (#346).
+#[test]
+fn a_planned_ride_in_sim_reads_the_gear_as_the_target() {
+    let mut host = SessionHost::new(WorkoutLibrary::starter(), SessionSettings::default());
+    let mut trainer = FakeTrainer::new(controllable());
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(EPOCH_MS);
+
+    host.choose("starter-vo2max-30-15")
+        .expect("the starter chooses");
+    with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.pair(ports, Duration::from_secs(3))
+            .expect("the trainer pairs");
+        host.go(ports).expect("the workout starts in ERG");
+    });
+    let erg = host.device_readings(&clock);
+    assert_eq!(
+        value_of(&erg, ValueType::Target).mode,
+        Some(TargetMode::Erg),
+        "in ERG the target is the written ERG setpoint, not a gear"
+    );
+
+    with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.set_control_mode(ports, ControlMode::Sim)
+            .expect("the switch to SIM writes the gear");
+        host.set_gear(ports, 5).expect("the gear is set");
+    });
+    let readings = host.device_readings(&clock);
+    let target = value_of(&readings, ValueType::Target);
+    assert_eq!(target.value, Some(5));
+    assert_eq!(target.mode, Some(TargetMode::Sim));
+    assert_eq!(target.device_id, Some(DeviceId::new("fake-kickr")));
 }
 
 // Case 7: the drain keeps the newest value (three samples ⇒ the third) and

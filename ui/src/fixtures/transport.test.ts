@@ -44,6 +44,7 @@ describe("fixture transport", () => {
       "hr-stale",
       "paused",
       "resuming",
+      "sim",
       "tones",
       "free",
       "dense",
@@ -70,6 +71,7 @@ describe("fixture transport", () => {
     expect(isFixtureSetName("hr-stale")).toBe(true);
     expect(isFixtureSetName("paused")).toBe(true);
     expect(isFixtureSetName("resuming")).toBe(true);
+    expect(isFixtureSetName("sim")).toBe(true);
     expect(isFixtureSetName("tones")).toBe(true);
     expect(isFixtureSetName("free")).toBe(true);
     expect(isFixtureSetName("dense")).toBe(true);

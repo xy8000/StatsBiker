@@ -862,8 +862,50 @@ fn a_planned_ride_has_no_free_ride_fields_and_no_resistance() {
 
     let live = live_of(&mut host, &mut trainer, &mut log, &clock);
     assert!(!live.free_ride, "a planned workout is not a free ride");
-    assert_eq!(live.gear_level, None, "no manual SIM resistance");
+    assert_eq!(live.gear_level, None, "no gear in ERG");
     assert!(!live.overview.is_empty(), "a planned ride has an overview");
+}
+
+#[test]
+fn a_planned_ride_in_sim_reports_the_gear_and_keeps_the_plan_reference() {
+    let mut host = host_with(three_block_template());
+    let mut trainer = FakeTrainer::new(Capabilities {
+        control: true,
+        simulation: true,
+        resistance: true,
+        power: true,
+        ..Capabilities::default()
+    });
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(0);
+    host.choose("test-three-blocks").unwrap();
+    with_ports(&mut trainer, &mut log, &clock, |ports| host.go(ports)).unwrap();
+    let erg = live_of(&mut host, &mut trainer, &mut log, &clock);
+    assert_eq!(
+        erg.gear_level, None,
+        "a planned ride in ERG carries no gear"
+    );
+
+    // ERG → SIM: the unknown watt/gear relation selects gear 2 and the read
+    // model reports it as the live gear of a planned ride (#346).
+    let sim = with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.set_control_mode(ports, sb_domain::ControlMode::Sim)
+    })
+    .unwrap();
+    assert!(!sim.enforcing);
+    assert_eq!(
+        sim.target_w,
+        Some(watts(100)),
+        "the plan target (50 % of 200 W) stays as the reference"
+    );
+    let live = live_of(&mut host, &mut trainer, &mut log, &clock);
+    assert!(!live.free_ride, "a planned workout is not a free ride");
+    assert_eq!(live.gear_level, Some(2), "the SIM gear is reported");
+    assert!(
+        !live.overview.is_empty(),
+        "a planned ride keeps its overview"
+    );
+    assert!(live.block_remaining_ms > 0, "the plan clock keeps running");
 }
 
 #[test]

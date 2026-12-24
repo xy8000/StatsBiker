@@ -3242,6 +3242,9 @@ impl Shell {
         };
         self.scan_cancel.cancel();
         let prep = self.lane.call(move |inner| {
+            // The learned watt-per-gear model of the control trainer is the
+            // reference for a SIM start's gear (WKT-26, #346).
+            inner.load_gear_watts();
             let ShellInner { runtime, host, .. } = inner;
             let clock = Arc::clone(&runtime.clock);
             host.prepare_go(clock.as_ref(), requested)
@@ -3252,7 +3255,10 @@ impl Shell {
                 .io
                 .access
                 .with(|trainer| trainer.set_target(target).map(|_| ())),
-            Some(sb_app::GoWrite::Release) => self.io.access.with(|trainer| trainer.release()),
+            Some(sb_app::GoWrite::ReleaseThenGear { gear }) => self
+                .io
+                .access
+                .with(|trainer| sb_app::release_then_gear(trainer, gear).map(|_| ())),
             None => Ok(()),
         };
         let dto = self.lane.call(move |inner| inner.finish_go(prep, result))?;
@@ -3335,7 +3341,11 @@ impl Shell {
         let prep = self
             .lane
             .call(move |inner| inner.host.prepare_gear(gear).map_err(|e| to_error(&e)))?;
-        let result = self.io.access.with(|trainer| trainer.set_gear(prep.level));
+        // On a record-only ride the gear is accepted and shown with no port
+        // write (WKT-26, #346).
+        let result = prep
+            .write
+            .then(|| self.io.access.with(|trainer| trainer.set_gear(prep.level)));
         self.lane.call(move |inner| {
             let dto = {
                 let ShellInner { runtime, host, .. } = inner;
@@ -3477,17 +3487,12 @@ impl Shell {
         })?;
         let outcome = match prep.write {
             sb_app::NoticeWrite::None => None,
-            sb_app::NoticeWrite::Release => Some(sb_app::NoticeOutcome::Release(
-                self.io.access.with(|trainer| trainer.release()),
-            )),
             sb_app::NoticeWrite::ReleaseThenGear { gear } => {
-                let result = self.io.access.with(|trainer| {
-                    trainer.release().and_then(|()| match gear {
-                        Some(level) => trainer.set_gear(level).map(Some),
-                        None => Ok(None),
-                    })
-                });
-                Some(sb_app::NoticeOutcome::ReleaseThenGear(result))
+                Some(sb_app::NoticeOutcome::ReleaseThenGear(
+                    self.io
+                        .access
+                        .with(|trainer| sb_app::release_then_gear(trainer, gear)),
+                ))
             }
             sb_app::NoticeWrite::Target(ticket) => Some(sb_app::NoticeOutcome::Target(
                 self.io
@@ -3532,17 +3537,12 @@ impl Shell {
                 .map_err(|error| to_error(&error))
         })?;
         let outcome = match prep.write {
-            Some(sb_app::ModeWrite::Release) => Some(sb_app::ModeOutcome::Release(
-                self.io.access.with(|trainer| trainer.release()),
-            )),
             Some(sb_app::ModeWrite::ReleaseThenGear { gear }) => {
-                let result = self.io.access.with(|trainer| {
-                    trainer.release().and_then(|()| match gear {
-                        Some(level) => trainer.set_gear(level).map(Some),
-                        None => Ok(None),
-                    })
-                });
-                Some(sb_app::ModeOutcome::ReleaseThenGear(result))
+                Some(sb_app::ModeOutcome::ReleaseThenGear(
+                    self.io
+                        .access
+                        .with(|trainer| sb_app::release_then_gear(trainer, gear)),
+                ))
             }
             Some(sb_app::ModeWrite::EnterErg { ticket, .. }) => {
                 Some(sb_app::ModeOutcome::EnterErg(
