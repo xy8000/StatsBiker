@@ -864,16 +864,15 @@ fn a_read_only_trainer_switches_from_erg_to_sim_without_a_release() {
 }
 
 /// One record-only planned ride (DEV-05 no device) driven for twelve 1 Hz
-/// steps with the given switch schedule; returns the per-step observations,
-/// the stored sample log, the intervention rows and the plan checksum.
-fn run_record_only_planned_ride(
-    schedule: &[(usize, ControlMode)],
-) -> (
-    Vec<(i64, Option<Watt>, usize)>,
-    Vec<Sample>,
-    Vec<InterventionKind>,
-    String,
-) {
+/// steps with the given switch schedule.
+struct RecordOnlyRide {
+    observations: Vec<(i64, Option<Watt>, usize)>,
+    samples: Vec<Sample>,
+    interventions: Vec<InterventionKind>,
+    checksum: String,
+}
+
+fn run_record_only_planned_ride(schedule: &[(usize, ControlMode)]) -> RecordOnlyRide {
     let mut host = host_with(steady_template(), SessionSettings::default()).with_no_device();
     let mut trainer = fake_trainer().with_samples(12);
     let mut log = InMemoryLog::default();
@@ -936,7 +935,12 @@ fn run_record_only_planned_ride(
         .filter(|(id, _)| *id == ride)
         .map(|(_, row)| row.kind.clone())
         .collect();
-    (observations, samples, interventions, checksum)
+    RecordOnlyRide {
+        observations,
+        samples,
+        interventions,
+        checksum,
+    }
 }
 
 #[test]
@@ -947,9 +951,8 @@ fn a_record_only_planned_round_trip_disturbs_neither_record_nor_clock() {
     // plan target are identical and only the ModeSwitch rows differ (WKT-18,
     // §8.8, NFR-58).
     let control = run_record_only_planned_ride(&[]);
-    let (control_observations, control_samples, control_interventions, control_checksum) = control;
-    assert!(control_interventions.is_empty());
-    assert_eq!(control_samples.len(), 12);
+    assert!(control.interventions.is_empty());
+    assert_eq!(control.samples.len(), 12);
 
     let schedule = [
         (2, ControlMode::Sim),
@@ -957,19 +960,19 @@ fn a_record_only_planned_round_trip_disturbs_neither_record_nor_clock() {
         (7, ControlMode::Sim),
         (10, ControlMode::Erg),
     ];
-    let (switched, switched_samples, switched_interventions, switched_checksum) =
-        run_record_only_planned_ride(&schedule);
+    let switched = run_record_only_planned_ride(&schedule);
 
-    assert_eq!(switched_checksum, control_checksum);
+    assert_eq!(switched.checksum, control.checksum);
     assert_eq!(
-        switched_samples, control_samples,
+        switched.samples, control.samples,
         "the round trip drops no sample and rewrites no sample"
     );
     assert_eq!(
-        switched, control_observations,
+        switched.observations, control.observations,
         "the switch moves neither the clock, the block nor the displayed target"
     );
-    let switches: Vec<ControlMode> = switched_interventions
+    let switches: Vec<ControlMode> = switched
+        .interventions
         .iter()
         .filter_map(|kind| match kind {
             InterventionKind::ModeSwitch { to } => Some(*to),
@@ -987,7 +990,7 @@ fn a_record_only_planned_round_trip_disturbs_neither_record_nor_clock() {
         "exactly one ModeSwitch row per switch"
     );
     assert_eq!(
-        switched_interventions.len(),
+        switched.interventions.len(),
         4,
         "the round trip records nothing but the four ModeSwitch rows"
     );
