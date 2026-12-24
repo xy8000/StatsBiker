@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use sb_adapter_store::SqliteStore;
 use sb_app::WorkoutLibrary;
-use sb_ports::Capabilities;
+use sb_ports::{Capabilities, ClockPort};
 use sb_shell_laptop::{Runtime, Shell};
 use sb_testkit::{FakeTrainer, ManualClock};
 
@@ -48,7 +48,7 @@ const EPOCH_MS: u64 = 1_797_444_000_000;
 /// Long enough that the background tick thread never fires during a test.
 const SLOW_TICK: Duration = Duration::from_secs(600);
 
-fn runtime_in(dir: &TempDir, clock: Arc<ManualClock>) -> Runtime {
+fn runtime_in(dir: &TempDir, clock: Arc<dyn ClockPort + Send + Sync>) -> Runtime {
     Runtime {
         clock,
         log: SqliteStore::open_in_data_dir(dir.path()).expect("the store opens in the temp dir"),
@@ -60,6 +60,23 @@ fn runtime_in(dir: &TempDir, clock: Arc<ManualClock>) -> Runtime {
     }
 }
 
+/// A wall clock whose epoch can jump after the shell opened: the shell opens on
+/// a valid instant and the preview then sees an instant outside the calendar
+/// range (the one refusal the shell does not already make at open).
+struct JumpingClock {
+    epoch: AtomicU64,
+}
+
+impl ClockPort for JumpingClock {
+    fn epoch_millis(&self) -> u64 {
+        self.epoch.load(Ordering::SeqCst)
+    }
+
+    fn monotonic_millis(&self) -> u64 {
+        0
+    }
+}
+
 fn write(path: &Path, document: &str) {
     fs::write(path, document).expect("the document is written");
 }
@@ -68,8 +85,11 @@ fn write(path: &Path, document: &str) {
 fn backup_preview_answers_the_core_name_from_the_shell_clock() {
     let dir = TempDir::new("preview");
     let clock = Arc::new(ManualClock::new(EPOCH_MS + 3_600_000));
-    let shell = Shell::from_runtime(runtime_in(&dir, Arc::clone(&clock)), SLOW_TICK)
-        .expect("the shell opens");
+    let shell = Shell::from_runtime(
+        runtime_in(&dir, Arc::clone(&clock) as Arc<dyn ClockPort + Send + Sync>),
+        SLOW_TICK,
+    )
+    .expect("the shell opens");
 
     let answer = shell.backup_preview().expect("the preview answers");
     let stamp = sb_shell_laptop::local_backup_stamp(EPOCH_MS + 3_600_000)
@@ -106,8 +126,14 @@ fn restore_preview_reads_the_documents_facts_and_refuses_a_newer_format_before_a
     let data = TempDir::new("data");
     let source = TempDir::new("source");
     let clock = Arc::new(ManualClock::new(EPOCH_MS));
-    let shell = Shell::from_runtime(runtime_in(&data, Arc::clone(&clock)), SLOW_TICK)
-        .expect("the shell opens");
+    let shell = Shell::from_runtime(
+        runtime_in(
+            &data,
+            Arc::clone(&clock) as Arc<dyn ClockPort + Send + Sync>,
+        ),
+        SLOW_TICK,
+    )
+    .expect("the shell opens");
 
     // An empty and a blank path are refused non-retryably.
     for bad in ["", "   "] {
@@ -185,6 +211,31 @@ fn restore_preview_reads_the_documents_facts_and_refuses_a_newer_format_before_a
         })
         .expect("the history reads");
     assert!(rides.rides.is_empty(), "the store stayed fresh");
+
+    shell.shutdown();
+}
+
+#[test]
+fn backup_preview_refuses_a_wall_clock_outside_the_calendar_range() {
+    let dir = TempDir::new("clock-range");
+    let jumping = Arc::new(JumpingClock {
+        epoch: AtomicU64::new(EPOCH_MS),
+    });
+    let clock: Arc<dyn ClockPort + Send + Sync> = jumping.clone();
+    let shell = Shell::from_runtime(runtime_in(&dir, clock), SLOW_TICK).expect("the shell opens");
+    // The shell opened on a valid instant; the clock then jumps outside the
+    // calendar range and the preview refuses non-retryably.
+    jumping.epoch.store(u64::MAX, Ordering::SeqCst);
+
+    let error = shell
+        .backup_preview()
+        .expect_err("an out-of-range clock instant is refused");
+    assert!(!error.retryable, "{}", error.message);
+    assert!(
+        error.message.contains("outside the calendar range"),
+        "{}",
+        error.message
+    );
 
     shell.shutdown();
 }
