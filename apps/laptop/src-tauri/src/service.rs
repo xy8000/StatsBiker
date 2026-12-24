@@ -49,22 +49,23 @@ use sb_domain::{
     SourcePriority, external_id, projected_ride_sync_word, remote_check_due, summarize_ride,
 };
 use sb_ipc::{
-    AthleteSettingsDto, BackupResultDto, ConnectionLogExportDto, ConnectionLogPreviewDto,
-    DeleteRideResultDto, DeviceLineDto, DeviceReadingsDto, DevicesDto, DuplicateCandidateDto,
-    ErrorDto, EstimateMaxHrDto, ExportFormatDto, ExportPreviewDto, ExportResultDto, HistoryDto,
-    HistoryQueryDto, HomeDto, MergeResultDto, MergeRidesDto, PairedDto, PreRideContext, PreRideDto,
-    RestoreResultDto, RetentionPolicyDto, RetentionPreviewDto, RetentionStateDto, RideSyncFacts,
-    SaveAthleteNameDto, SaveMaxHrDto, SaveSettingsDto, ScanResultDto, SchemaRollbackDto,
-    SchemaStatusDto, SessionStateDto, StarterRestoreDto, SummaryDto, SyncAuditDto,
-    SyncAuditExportDto, SyncAuditPreviewDto, SyncConflictDto, SyncStatusDto, SyncSwitchesDto,
-    WorkoutLibraryDto, apply_ride_sync, athlete_settings_dto, backup_result_dto,
-    connection_log_export_dto, connection_log_preview_dto, delete_ride_result_dto,
-    device_entry_line, device_readings_dto, devices_dto, duplicate_candidates_dto,
-    export_preview_dto, export_result_dto, history_dto, library_dto, merge_result_dto,
-    planned_entry_dto, pre_ride_dto, restore_result_dto, retention_preview_dto,
-    retention_state_dto, ride_detail_dto, scan_result_dto, schema_rollback_dto, schema_status_dto,
-    session_state, starter_restore_dto, summary_dto, sync_audit_dto, sync_audit_export_dto,
-    sync_audit_preview_dto, sync_conflict_dto, sync_status_dto, sync_switches_from,
+    AthleteSettingsDto, BackupPreviewDto, BackupResultDto, ConnectionLogExportDto,
+    ConnectionLogPreviewDto, DeleteRideResultDto, DeviceLineDto, DeviceReadingsDto, DevicesDto,
+    DuplicateCandidateDto, ErrorDto, EstimateMaxHrDto, ExportFormatDto, ExportPreviewDto,
+    ExportResultDto, HistoryDto, HistoryQueryDto, HomeDto, MergeResultDto, MergeRidesDto,
+    PairedDto, PreRideContext, PreRideDto, RestorePreviewDto, RestoreResultDto, RetentionPolicyDto,
+    RetentionPreviewDto, RetentionStateDto, RideSyncFacts, SaveAthleteNameDto, SaveMaxHrDto,
+    SaveSettingsDto, ScanResultDto, SchemaRollbackDto, SchemaStatusDto, SessionStateDto,
+    StarterRestoreDto, SummaryDto, SyncAuditDto, SyncAuditExportDto, SyncAuditPreviewDto,
+    SyncConflictDto, SyncStatusDto, SyncSwitchesDto, WorkoutLibraryDto, apply_ride_sync,
+    athlete_settings_dto, backup_preview_dto, backup_result_dto, connection_log_export_dto,
+    connection_log_preview_dto, delete_ride_result_dto, device_entry_line, device_readings_dto,
+    devices_dto, duplicate_candidates_dto, export_preview_dto, export_result_dto, history_dto,
+    library_dto, merge_result_dto, planned_entry_dto, pre_ride_dto, restore_preview_dto,
+    restore_result_dto, retention_preview_dto, retention_state_dto, ride_detail_dto,
+    scan_result_dto, schema_rollback_dto, schema_status_dto, session_state, starter_restore_dto,
+    summary_dto, sync_audit_dto, sync_audit_export_dto, sync_audit_preview_dto, sync_conflict_dto,
+    sync_status_dto, sync_switches_from,
 };
 use sb_ports::{
     AthleteSettings, HistoryRange, HistorySort, HostCapabilities, PortError, RememberedDevice,
@@ -72,7 +73,7 @@ use sb_ports::{
     SyncSwitchKind, SyncSwitchesPort, TrainerGearWattsPort, UploadPort, UploadReport,
 };
 
-use crate::clock::{local_date, local_stamp};
+use crate::clock::{local_backup_stamp, local_date, local_stamp};
 use crate::io::{DetachedTrainer, Io, IoCompletion, LaneSink, LaneTrainer};
 use crate::wire::{Runtime, wire};
 
@@ -1039,6 +1040,41 @@ impl ShellInner {
             stored.model.sample_count,
             &written.place,
         ))
+    }
+
+    /// `backup_preview {}` (UI-44, DATA-10, D-V4-16): the save dialog's default
+    /// file name, computed by the core from the shell clock's local backup
+    /// stamp (`local_backup_stamp`, as BE-73 built it) —
+    /// `statsbiker-backup-YYYYMMDD-HHMMSS.json`. Read-only: no file is opened
+    /// and nothing is written; the UI formats no date and builds no name.
+    pub(crate) fn backup_preview(&mut self) -> Result<BackupPreviewDto, ErrorDto> {
+        let now_ms = self.runtime.clock.epoch_millis();
+        let stamp = local_backup_stamp(now_ms)
+            .ok_or_else(|| message_error("the wall clock is outside the calendar range"))?;
+        Ok(backup_preview_dto(&sb_app::suggested_backup_file_name(
+            stamp,
+        )))
+    }
+
+    /// `restore_preview { sourcePath }` (UI-44, DATA-10): the facts of the
+    /// backup document at `source_path` — its `format_version` and how many
+    /// rides its `rides` section lists — read before the destructive
+    /// confirmation. Reading the facts writes nothing: the document's
+    /// `format_version` is validated first (BE-73's `restore_report_from`), so
+    /// a document whose version is newer than this app reads is refused
+    /// non-retryably, naming the version, and the store is left untouched. An
+    /// empty path and an unreadable or malformed file are non-retryable too.
+    pub(crate) fn restore_preview(
+        &mut self,
+        source_path: &str,
+    ) -> Result<RestorePreviewDto, ErrorDto> {
+        if source_path.trim().is_empty() {
+            return Err(message_error("the backup source path is empty"));
+        }
+        let files = sb_adapter_export::BackupFiles::new();
+        let facts =
+            sb_app::restore_report_from(&files, source_path).map_err(|error| to_error(&error))?;
+        Ok(restore_preview_dto(&facts))
     }
 
     /// `backup_store` (BE-73, DATA-10): dump the full store through the
@@ -3210,6 +3246,22 @@ impl Shell {
         let destination_path = destination_path.to_owned();
         self.lane
             .call(move |inner| inner.export_ride(&ride_id, format, &destination_path))
+    }
+
+    /// `backup_preview {}` (UI-44, DATA-10): the core's suggested file name for
+    /// the backup save dialog (`statsbiker-backup-YYYYMMDD-HHMMSS.json`).
+    pub fn backup_preview(&self) -> Result<BackupPreviewDto, ErrorDto> {
+        self.lane.call(|inner| inner.backup_preview())
+    }
+
+    /// `restore_preview { sourcePath }` (UI-44, DATA-10): the backup
+    /// document's `format_version` and ride count, read before the destructive
+    /// confirmation without writing anything; a newer format version is
+    /// refused non-retryably, naming the version.
+    pub fn restore_preview(&self, source_path: &str) -> Result<RestorePreviewDto, ErrorDto> {
+        let source_path = source_path.to_owned();
+        self.lane
+            .call(move |inner| inner.restore_preview(&source_path))
     }
 
     /// `backup_store { destinationPath }` (BE-73, DATA-10): dump the full

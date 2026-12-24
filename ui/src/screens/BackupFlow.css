@@ -1,0 +1,194 @@
+/* <sb-backup-flow> — the backup and restore flow (UI-44, DATA-10, DSN-08,
+ * Q32 = c).
+ *
+ * One composition for both Settings layouts: a 406 px card centred on the
+ * dialog family's scrim (bg.raised, radius.lg, 1 px border.raised — the box's
+ * own fill colour, operator rule 2026-12-19 — elevation.2), fixed over the
+ * screen so nothing behind it moves (NFR-27). No width media query: the
+ * Settings screen mounts the same element compact and wide. All type steps and
+ * colours resolve from the token layer; no progress bar, no Share, no Show in
+ * folder.
+ */
+
+.sb-backup-flow {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  box-sizing: border-box;
+  padding: var(--space-4);
+  align-items: center;
+  justify-content: center;
+}
+
+.sb-backup-flow[hidden],
+.sb-backup-flow [hidden] {
+  display: none;
+}
+
+.sb-backup-flow__scrim {
+  position: absolute;
+  inset: 0;
+  background-color: var(--color-overlay-scrim);
+}
+
+.sb-backup-flow__card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-inline-size: 0;
+  max-inline-size: 406px;
+  max-block-size: 100%;
+  overflow-y: auto;
+  padding: var(--space-5);
+  background-color: var(--color-bg-raised);
+  border: 1px solid var(--color-border-raised);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--elevation-2);
+}
+
+.sb-backup-flow__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.sb-backup-flow__title {
+  margin: 0;
+  /* type.title.section 18/600, the dialog title step. */
+  font-size: var(--type-title-section);
+  font-weight: 600;
+  line-height: 1.3334;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.sb-backup-flow__header-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 0 0 auto;
+}
+
+.sb-backup-flow__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: var(--density-target-min);
+  min-block-size: var(--density-target-min);
+  padding-inline: var(--space-2);
+  background-color: transparent;
+  border: 0;
+  color: var(--color-text-secondary);
+  font-family: inherit;
+  /* The master's ✕ glyph at 15/400. */
+  font-size: var(--type-body);
+  font-weight: 400;
+  line-height: 1.3334;
+  cursor: pointer;
+}
+
+.sb-backup-flow__close:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.sb-backup-flow__lead,
+.sb-backup-flow__note,
+.sb-backup-flow__destination,
+.sb-backup-flow__source,
+.sb-backup-flow__facts,
+.sb-backup-flow__rule-text,
+.sb-backup-flow__destructive,
+.sb-backup-flow__reassurance,
+.sb-backup-flow__file-name,
+.sb-backup-flow__place,
+.sb-backup-flow__report-settings,
+.sb-backup-flow__report-skipped {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.sb-backup-flow__lead {
+  /* type.body 15/400, the dialog body line. */
+  font-size: var(--type-body);
+  font-weight: 400;
+  line-height: 1.4667;
+  color: var(--color-text-primary);
+}
+
+.sb-backup-flow__note,
+.sb-backup-flow__destination,
+.sb-backup-flow__reassurance,
+.sb-backup-flow__report-skipped {
+  /* type.caption 11/400. */
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.3334;
+  color: var(--color-text-secondary);
+}
+
+.sb-backup-flow__rule-text,
+.sb-backup-flow__facts {
+  font-size: var(--type-body-small);
+  font-weight: 600;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-primary);
+}
+
+.sb-backup-flow__destructive {
+  font-size: var(--type-body-small);
+  font-weight: 400;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-primary);
+}
+
+.sb-backup-flow__source {
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.3334;
+  color: var(--color-text-secondary);
+}
+
+.sb-backup-flow__file-name,
+.sb-backup-flow__report-settings {
+  font-size: var(--type-body-small);
+  font-weight: 600;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-primary);
+}
+
+.sb-backup-flow__place {
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.3334;
+  color: var(--color-text-secondary);
+}
+
+.sb-backup-flow__rule {
+  inline-size: 100%;
+  block-size: 1px;
+  background-color: var(--color-border-subtle);
+}
+
+.sb-backup-flow__actions {
+  display: flex;
+  gap: var(--space-3);
+  margin-block-start: var(--space-2);
+}
+
+.sb-backup-flow__actions > sb-button-primary,
+.sb-backup-flow__actions > sb-button-secondary {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  min-block-size: var(--density-target-min);
+}
+
+.sb-backup-flow__notice {
+  display: block;
+}

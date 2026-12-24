@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use sb_app::{
-    AthleteSettingsView, BackupWritten, Capabilities, ConnectionLogExportFormat,
+    AthleteSettingsView, BackupFacts, BackupWritten, Capabilities, ConnectionLogExportFormat,
     ConnectionLogPreview, DuplicateCandidate, ExportPreview, HistoryListing, HistoryRide,
     HistoryWorkout, LibraryListing, LiveReadout, PlannedRow, PreRideView, READ_ONLY_TRAINER_REASON,
     RepeatControl, RetentionPolicy, RetentionPreview, RideDeletion, RideDetail, RideMerge,
@@ -3649,6 +3649,52 @@ pub fn restore_result_dto(
         templates,
         settings,
         skipped_operational,
+    }
+}
+
+/// The answer of `backup_preview {}` (UI-44, DATA-10, D-V4-16): the default
+/// file name the core computes for the OS save dialog —
+/// `statsbiker-backup-YYYYMMDD-HHMMSS.json` from the shell clock's local
+/// stamp. The UI formats no date and builds no name (ADR-0006); it passes
+/// this name to `pick_export_destination { suggestedFileName }`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct BackupPreviewDto {
+    /// The suggested file name the OS save dialog opens with.
+    pub suggested_file_name: String,
+}
+
+/// The [`BackupPreviewDto`] of one backup preview: the core's suggested file
+/// name for the save dialog.
+pub fn backup_preview_dto(suggested_file_name: &str) -> BackupPreviewDto {
+    BackupPreviewDto {
+        suggested_file_name: suggested_file_name.to_owned(),
+    }
+}
+
+/// The facts `restore_preview { sourcePath }` (UI-44, DATA-10) reads from a
+/// backup document before the destructive confirmation: the document's
+/// `format_version` and how many rides its `rides` section lists. Reading the
+/// facts writes nothing; a document whose version is newer than this app
+/// reads is refused non-retryably (`ErrorDto`, naming the version) before
+/// this shape is answered, so the store stays untouched.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct RestorePreviewDto {
+    /// The `format_version` the document itself carries (`1` or `2`).
+    pub format_version: u32,
+    /// How many rides the document's top-level `rides` section lists.
+    pub rides: u32,
+}
+
+/// The [`RestorePreviewDto`] of one backup document: its `format_version` and
+/// its ride count (the BE-73 `BackupFacts`).
+pub fn restore_preview_dto(facts: &BackupFacts) -> RestorePreviewDto {
+    RestorePreviewDto {
+        format_version: facts.format_version,
+        rides: facts.rides,
     }
 }
 

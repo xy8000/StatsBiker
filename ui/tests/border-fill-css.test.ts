@@ -32,6 +32,7 @@ const BOXES: readonly BoxCase[] = [
   },
   { file: "src/lib/menu.css", selector: /\.sb-menu__card\s*\{/, fill: "raised" },
   { file: "src/screens/ExportFlow.css", selector: /\.sb-export-flow__card\s*\{/, fill: "raised" },
+  { file: "src/screens/BackupFlow.css", selector: /\.sb-backup-flow__card\s*\{/, fill: "raised" },
   { file: "src/screens/History.css", selector: /\.sb-screen-history__chip\s*\{/, fill: "raised" },
   {
     file: "src/screens/History.css",

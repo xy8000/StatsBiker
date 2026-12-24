@@ -16,15 +16,15 @@
 //! forwarders hold no behaviour of their own.
 
 use sb_ipc::{
-    AthleteSettingsDto, BackupResultDto, CapabilitiesDto, ConnectionLogExportDto,
+    AthleteSettingsDto, BackupPreviewDto, BackupResultDto, CapabilitiesDto, ConnectionLogExportDto,
     ConnectionLogPreviewDto, DeleteRideResultDto, DeviceReadingsDto, DevicesDto,
     DuplicateCandidateDto, ErrorDto, EstimateMaxHrDto, ExportFormatDto, ExportPreviewDto,
     ExportResultDto, HistoryDto, HistoryQueryDto, HomeDto, MergeResultDto, MergeRidesDto,
-    PreRideDto, RestoreResultDto, RetentionPolicyDto, RetentionPreviewDto, RetentionStateDto,
-    SaveAthleteNameDto, SaveMaxHrDto, SaveSettingsDto, ScanResultDto, SchemaRollbackDto,
-    SchemaStatusDto, SessionStateDto, StarterRestoreDto, SummaryDto, SyncAuditDto,
-    SyncAuditExportDto, SyncAuditPreviewDto, SyncConflictDto, SyncStatusDto, SyncSwitchesDto,
-    WorkoutLibraryDto,
+    PreRideDto, RestorePreviewDto, RestoreResultDto, RetentionPolicyDto, RetentionPreviewDto,
+    RetentionStateDto, SaveAthleteNameDto, SaveMaxHrDto, SaveSettingsDto, ScanResultDto,
+    SchemaRollbackDto, SchemaStatusDto, SessionStateDto, StarterRestoreDto, SummaryDto,
+    SyncAuditDto, SyncAuditExportDto, SyncAuditPreviewDto, SyncConflictDto, SyncStatusDto,
+    SyncSwitchesDto, WorkoutLibraryDto,
 };
 use tauri::State;
 
@@ -498,6 +498,39 @@ pub async fn export_ride(
     .await
 }
 
+/// The save dialog's default file name for a backup (UI-44, DATA-10,
+/// D-V4-16): the core computes `statsbiker-backup-YYYYMMDD-HHMMSS.json` from
+/// the shell clock's local backup stamp. The JS payload is `{}`; the UI passes
+/// the returned name to `pick_export_destination { suggestedFileName }` and
+/// builds no name itself. Read-only.
+#[tauri::command]
+pub async fn backup_preview(state: State<'_, AppState>) -> Result<BackupPreviewDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.backup_preview()
+    })
+    .await
+}
+
+/// The facts of a backup document before the destructive confirmation (UI-44,
+/// DATA-10): the document's `format_version` and how many rides it lists. The
+/// JS payload is `{ sourcePath }`; reading the facts writes nothing — a
+/// document whose `format_version` is newer than this app knows is refused
+/// non-retryably, naming the version, and the store is left untouched.
+#[tauri::command]
+pub async fn restore_preview(
+    state: State<'_, AppState>,
+    source_path: String,
+) -> Result<RestorePreviewDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.restore_preview(&source_path)
+    })
+    .await
+}
+
 /// Backup the full store to the path the operator chose (BE-73, DATA-10).
 /// The JS payload is `{ destinationPath }`; the save dialog is the existing
 /// `pick_export_destination` with the core's suggested file name
@@ -638,6 +671,28 @@ pub async fn pick_export_destination(
             .file()
             .set_file_name(suggested_file_name)
             .blocking_save_file()
+            .map(|path| path.to_string())
+    })
+    .await
+    .unwrap_or(None)
+}
+
+/// Open the native OS open dialog for a backup document (UI-44, DATA-10): the
+/// restore flow's source picker, filtered to the documented JSON documents.
+/// Returns the path the operator chose, or `None` when the dialog was
+/// cancelled — a cancelled dialog reads nothing and is not an error. The
+/// command body exists only in the `shell` build (`tauri-plugin-dialog`,
+/// registered in `main.rs`); the `sim` build has no dialog command and the
+/// service takes the path directly.
+#[cfg(feature = "shell")]
+#[tauri::command]
+pub async fn pick_backup_file(app: tauri::AppHandle) -> Option<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri_plugin_dialog::DialogExt;
+        app.dialog()
+            .file()
+            .add_filter("StatsBiker backup", &["json"])
+            .blocking_pick_file()
             .map(|path| path.to_string())
     })
     .await

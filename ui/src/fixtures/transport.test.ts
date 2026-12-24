@@ -8,6 +8,7 @@ import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   FIXTURE_SETS,
+  BACKUP_NEWER_ERROR,
   CAPABILITIES_ERROR,
   NO_DEVICE_MODE_ERROR,
   PAIR_CONNECT_ERROR,
@@ -63,7 +64,8 @@ describe("fixture transport", () => {
       "error",
       "sync-rejected",
       "synced",
-      "sync-sheets"
+      "sync-sheets",
+      "backup-newer"
     ]);
     expect(isFixtureSetName("default")).toBe(true);
     expect(isFixtureSetName("notice")).toBe(true);
@@ -89,7 +91,36 @@ describe("fixture transport", () => {
     expect(isFixtureSetName("devices-stale")).toBe(true);
     expect(isFixtureSetName("error")).toBe(true);
     expect(isFixtureSetName("synced")).toBe(true);
+    expect(isFixtureSetName("backup-newer")).toBe(true);
     expect(isFixtureSetName("nope")).toBe(false);
+  });
+
+  it("answers the backup and restore reads and refuses the newer document in `backup-newer` (UI-44)", async () => {
+    const plain = createFixtureTransport("default");
+    const preview = (await plain("backup_preview")) as { suggestedFileName: string };
+    expect(preview.suggestedFileName).toBe("statsbiker-backup-20261224-223000.json");
+    expect(await plain("pick_backup_file")).toBe(
+      "/home/athlete/Downloads/statsbiker-backup-20261224-223000.json"
+    );
+    const written = (await plain("backup_store")) as { rideCount: number };
+    expect(written.rideCount).toBe(47);
+    const facts = (await plain("restore_preview")) as { formatVersion: number; rides: number };
+    expect(facts).toEqual({ formatVersion: 2, rides: 47 });
+    const report = (await plain("restore_backup")) as { rides: number; templates: number };
+    expect(report.rides).toBe(47);
+    expect(report.templates).toBe(8);
+
+    // The `backup-newer` set refuses only `restore_preview`; its message names
+    // the found and the supported version.
+    const newer = createFixtureTransport("backup-newer");
+    await expect(newer("restore_preview")).rejects.toEqual(BACKUP_NEWER_ERROR);
+    expect(BACKUP_NEWER_ERROR.message).toContain("format version 3");
+    expect(BACKUP_NEWER_ERROR.message).toContain("format version 2");
+    expect(BACKUP_NEWER_ERROR.retryable).toBe(false);
+    // Every other command still answers the default set.
+    expect(await newer("pick_backup_file")).toBe(
+      "/home/athlete/Downloads/statsbiker-backup-20261224-223000.json"
+    );
   });
 
   it("rejects capabilities in the error set so the error screen is reachable (ISSUE-261)", async () => {
@@ -165,7 +196,12 @@ describe("fixture transport", () => {
       "repair_ride",
       "sync_conflict",
       "resolve_conflict",
-      "disconnect"
+      "disconnect",
+      "backup_preview",
+      "pick_backup_file",
+      "backup_store",
+      "restore_preview",
+      "restore_backup"
     ]);
 
     const transport = createFixtureTransport("default");

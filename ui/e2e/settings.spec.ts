@@ -1075,14 +1075,20 @@ test("the Backup & restore card opens the flows and restores the starter workout
   const actions = backup.locator(".sb-screen-settings__backup-action");
 
   // Back up now mounts the backup flow (UI-44): one element, mode backup.
+  // The flow is a modal dialog over the page, so its own ✕ closes it before the
+  // next entry is pressed.
   await actions.nth(0).click();
   await expect(page.locator("sb-backup-flow")).toHaveCount(1);
   await expect(page.locator("sb-backup-flow")).toHaveAttribute("mode", "backup");
+  await page.locator("sb-backup-flow .sb-backup-flow__close").click();
+  await expect(page.locator("sb-backup-flow")).toHaveCount(0);
 
   // Restore… mounts the restore flow: the single element switches its mode.
   await actions.nth(1).click();
   await expect(page.locator("sb-backup-flow")).toHaveCount(1);
   await expect(page.locator("sb-backup-flow")).toHaveAttribute("mode", "restore");
+  await page.locator("sb-backup-flow .sb-backup-flow__close").click();
+  await expect(page.locator("sb-backup-flow")).toHaveCount(0);
 
   // Restore starter workouts calls the command and renders the counts.
   await actions.nth(2).click();
@@ -1115,6 +1121,8 @@ test("the wide Settings carries the Backup & restore card at 1440 px", async ({ 
 
   await backup.locator(".sb-screen-settings__backup-action").nth(0).click();
   await expect(page.locator("sb-backup-flow")).toHaveAttribute("mode", "backup");
+  await page.locator("sb-backup-flow .sb-backup-flow__close").click();
+  await expect(page.locator("sb-backup-flow")).toHaveCount(0);
   await backup.locator(".sb-screen-settings__backup-action").nth(2).click();
   await expect(backup.locator(".sb-screen-settings__starter-status")).toHaveText(
     "2 added · 3 kept"
@@ -1125,4 +1133,144 @@ test("the wide Settings carries the Backup & restore card at 1440 px", async ({ 
     violations,
     formatViolations("Settings Backup & restore wide at 1440", violations)
   ).toEqual([]);
+});
+
+// ---- UI-44: the backup and restore flow (DATA-10, DSN-08, Q32 = c) ---------
+
+test("the backup flow writes through the save dialog and the restore flow confirms and reports at 390 px", async ({
+  page
+}) => {
+  await openSettings(page, 390);
+  const backup = page.locator(".sb-screen-settings__backup");
+  const actions = backup.locator(".sb-screen-settings__backup-action");
+
+  // Backup: the choice state names the core's file in the native save dialog,
+  // the store scope, the replica note and the no-key note.
+  await actions.nth(0).click();
+  const flow = page.locator("sb-backup-flow");
+  await expect(flow).toHaveAttribute("data-mode", "backup");
+  await expect(flow).toHaveAttribute("data-state", "choose");
+  await expect(flow.locator(".sb-backup-flow__title")).toHaveText("Back up the store");
+  await expect(flow.locator(".sb-backup-flow__destination")).toHaveText(
+    "Native save dialog · statsbiker-backup-20261224-223000.json"
+  );
+  await expect(flow).toContainText("A replica is not a backup: a deletion replicates.");
+  await expect(flow).toContainText("A backup carries no API key — sync asks for it again.");
+  await expect(flow).not.toContainText("%");
+  await expect(flow).not.toContainText("Show in folder");
+
+  // Back up now: the fixture save dialog answers a path, backup_store answers
+  // the written state (file name, size · ride count, full path) and Done
+  // closes the flow.
+  await flow.locator(".sb-backup-flow__backup").click();
+  await expect(flow).toHaveAttribute("data-state", "written");
+  await expect(flow.locator("sb-notice")).toHaveAttribute("label", "Backup written");
+  await expect(flow.locator("sb-notice")).toHaveAttribute("cause", "3.9 MB · 47 rides");
+  await expect(flow.locator(".sb-backup-flow__file-name")).toHaveText(
+    "statsbiker-backup-20261224-223000.json"
+  );
+  await expect(flow.locator(".sb-backup-flow__place")).toHaveText(
+    "/home/athlete/Downloads/statsbiker-backup-20261224-223000.json"
+  );
+  await flow.locator(".sb-backup-flow__done").click();
+  await expect(page.locator("sb-backup-flow")).toHaveCount(0);
+
+  // Restore: Choose file… opens the fixture open dialog, the facts and the
+  // fresh-instance rule render, Restore confirms and the report follows.
+  await actions.nth(1).click();
+  const restore = page.locator("sb-backup-flow");
+  await expect(restore).toHaveAttribute("data-mode", "restore");
+  await expect(restore).toHaveAttribute("data-state", "choose");
+  await expect(restore).toContainText("the store must hold no rides");
+  await restore.locator(".sb-backup-flow__choose").click();
+  await expect(restore).toHaveAttribute("data-state", "confirm");
+  await expect(restore.locator(".sb-backup-flow__facts")).toHaveText("Format version 2 · 47 rides");
+  await expect(restore.locator(".sb-backup-flow__rule-text")).toHaveText(
+    "Into a fresh instance, not merged into this store."
+  );
+  await expect(restore).toContainText("Same ride IDs and summaries; samples spot-checked.");
+  await expect(restore.locator(".sb-backup-flow__source")).toHaveText(
+    "/home/athlete/Downloads/statsbiker-backup-20261224-223000.json"
+  );
+  await restore.locator(".sb-backup-flow__restore").click();
+  await expect(restore).toHaveAttribute("data-state", "written");
+  await expect(restore.locator("sb-notice")).toHaveAttribute("label", "Backup restored");
+  await expect(restore.locator("sb-notice")).toHaveAttribute(
+    "cause",
+    "Format version 2 · 47 rides · 8 templates"
+  );
+  await expect(restore.locator(".sb-backup-flow__report-settings")).toHaveText(
+    "Store settings restored"
+  );
+  await expect(restore.locator(".sb-backup-flow__report-skipped")).toBeHidden();
+  await restore.locator(".sb-backup-flow__done").click();
+  await expect(page.locator("sb-backup-flow")).toHaveCount(0);
+
+  const violations = await collectLayoutViolations(page);
+  expect(violations, formatViolations("Backup and restore flow at 390", violations)).toEqual([]);
+});
+
+test("a newer backup document is refused naming the version and the store stays untouched at 390 px", async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 390, height: VIEWPORT_HEIGHT });
+  await page.goto("/?route=settings&fixture=backup-newer");
+  await expect(page.locator(".sb-screen-settings__ftp")).toBeVisible();
+
+  await page.locator(".sb-screen-settings__backup-action").nth(1).click();
+  const flow = page.locator("sb-backup-flow");
+  await expect(flow).toHaveAttribute("data-mode", "restore");
+  await flow.locator(".sb-backup-flow__choose").click();
+
+  // The refusal names the found and the supported format version; no Restore
+  // is offered, only another file or Cancel.
+  await expect(flow).toHaveAttribute("data-state", "failed");
+  await expect(flow.locator("sb-notice")).toHaveAttribute("label", "Could not read that backup");
+  await expect(flow.locator("sb-notice")).toHaveAttribute(
+    "cause",
+    /backup format version 3 is not supported by this app \(it reads format version 2\)/
+  );
+  await expect(flow).toContainText("Nothing was written · the store is unchanged");
+  await expect(flow.locator(".sb-backup-flow__retry")).toHaveCount(0);
+  await expect(flow.locator(".sb-backup-flow__choose-again")).toHaveText("Choose another file…");
+
+  await flow.locator(".sb-backup-flow__cancel").click();
+  await expect(page.locator("sb-backup-flow")).toHaveCount(0);
+
+  const violations = await collectLayoutViolations(page);
+  expect(violations, formatViolations("Backup refusal at 390", violations)).toEqual([]);
+});
+
+test("the backup and restore flow renders in the wide Settings at 1440 px", async ({ page }) => {
+  await openSettings(page, 1440);
+  const backup = page.locator("sb-laptop-shell .sb-screen-settings__backup");
+  const actions = backup.locator(".sb-screen-settings__backup-action");
+
+  await actions.nth(0).click();
+  const flow = page.locator("sb-backup-flow");
+  await expect(flow).toHaveAttribute("data-mode", "backup");
+  await expect(flow).toHaveAttribute("data-state", "choose");
+  await flow.locator(".sb-backup-flow__backup").click();
+  await expect(flow).toHaveAttribute("data-state", "written");
+  await expect(flow.locator("sb-notice")).toHaveAttribute("label", "Backup written");
+
+  const violations = await collectLayoutViolations(page);
+  expect(violations, formatViolations("Backup flow wide at 1440", violations)).toEqual([]);
+
+  await flow.locator(".sb-backup-flow__done").click();
+  await expect(page.locator("sb-backup-flow")).toHaveCount(0);
+  await actions.nth(1).click();
+  await expect(page.locator("sb-backup-flow")).toHaveAttribute("data-mode", "restore");
+  await page.locator("sb-backup-flow .sb-backup-flow__choose").click();
+  await expect(page.locator("sb-backup-flow")).toHaveAttribute("data-state", "confirm");
+  await expect(page.locator("sb-backup-flow .sb-backup-flow__facts")).toHaveText(
+    "Format version 2 · 47 rides"
+  );
+  const restoreViolations = await collectLayoutViolations(page);
+  expect(
+    restoreViolations,
+    formatViolations("Restore confirm wide at 1440", restoreViolations)
+  ).toEqual([]);
+  await page.locator("sb-backup-flow .sb-backup-flow__cancel").click();
+  await expect(page.locator("sb-backup-flow")).toHaveCount(0);
 });

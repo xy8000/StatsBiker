@@ -1654,6 +1654,12 @@ rideId: string,
  */
 choice: string, };
 
+export type BackupPreviewDto = { 
+/**
+ * The suggested file name the OS save dialog opens with.
+ */
+suggestedFileName: string, };
+
 export type BackupResultDto = { 
 /**
  * The file's name — the last component of `place`.
@@ -1672,6 +1678,16 @@ rideCount: number,
  * OS save dialog.
  */
 place: string, };
+
+export type RestorePreviewDto = { 
+/**
+ * The `format_version` the document itself carries (`1` or `2`).
+ */
+formatVersion: number, 
+/**
+ * How many rides the document's top-level `rides` section lists.
+ */
+rides: number, };
 
 export type RestoreResultDto = { 
 /**

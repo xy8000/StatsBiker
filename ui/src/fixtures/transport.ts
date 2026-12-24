@@ -15,6 +15,10 @@
 
 import capabilitiesFixture from "../../tests/fixtures/capabilities.json";
 import capabilitiesNoBleFixture from "../../tests/fixtures/capabilities-no-ble.json";
+import backupPreviewFixture from "../../tests/fixtures/backup-preview.json";
+import backupResultFixture from "../../tests/fixtures/backup-result.json";
+import restorePreviewFixture from "../../tests/fixtures/restore-preview.json";
+import restoreResultFixture from "../../tests/fixtures/restore-result.json";
 import athleteSettingsFixture from "../../tests/fixtures/athlete-settings.json";
 import chooseWorkoutFixture from "../../tests/fixtures/choose-workout.json";
 import connectionLogPreviewFixture from "../../tests/fixtures/connection-log-preview.json";
@@ -112,7 +116,8 @@ export const FIXTURE_SETS = [
   "error",
   "sync-rejected",
   "synced",
-  "sync-sheets"
+  "sync-sheets",
+  "backup-newer"
 ] as const;
 
 export type FixtureSetName = (typeof FIXTURE_SETS)[number];
@@ -120,6 +125,27 @@ export type FixtureSetName = (typeof FIXTURE_SETS)[number];
 /** The path the fixture save dialog "returns" (Q32 = c: a chosen path). */
 const EXPORT_DESTINATION_FIXTURE =
   "/home/athlete/Downloads/2026-12-16_1800_sweet-spot-60.fit";
+
+/**
+ * The path the fixture backup open dialog "returns" (UI-44, DATA-10): the
+ * document the restore flow previews and restores in the harness — the same
+ * name the `backup_preview` fixture suggests.
+ */
+const BACKUP_SOURCE_FIXTURE =
+  "/home/athlete/Downloads/statsbiker-backup-20261224-223000.json";
+
+/**
+ * The `backup-newer` set's rejected `restore_preview` (UI-44, DATA-10): the
+ * BE-73 refusal of a document whose `format_version` is newer than this app
+ * reads — its message names the found and the supported version, and the
+ * store stays untouched. The `?route=settings&fixture=backup-newer` harness
+ * and the e2e use it to reach the refusal state in a real browser.
+ */
+export const BACKUP_NEWER_ERROR: ErrorDto = {
+  message:
+    "backup format version 3 is not supported by this app (it reads format version 2) — update the app if the file is newer",
+  retryable: false
+};
 
 /**
  * The `set_device_role` answer (UI-32; BE-16): the device lines of the
@@ -178,6 +204,17 @@ const DEFAULT_TABLE: Readonly<Record<string, unknown>> = {
   // The Settings `Restore starter workouts` answer (UI-42, WKT-25, BE-74):
   // `added` / `kept` are starter template ids; the screen shows their lengths.
   restore_starter_workouts: restoreStarterWorkoutsFixture,
+  // The backup and restore flow (UI-44, DATA-10, BE-73): the core's suggested
+  // backup file name, the written backup state, the facts of a chosen document
+  // and the restore report, plus the path the fixture open dialog returns. The
+  // static answers cannot advance state — DOM tests install their own
+  // transport for the failure paths, the e2e only walks the happy path and
+  // the `backup-newer` set's refusal.
+  backup_preview: backupPreviewFixture,
+  pick_backup_file: BACKUP_SOURCE_FIXTURE,
+  backup_store: backupResultFixture,
+  restore_preview: restorePreviewFixture,
+  restore_backup: restoreResultFixture,
   choose_workout: chooseWorkoutFixture,
   set_repeats: setRepeatsFixture,
   pre_ride_check: preRideCheckFixture,
@@ -454,7 +491,13 @@ const FIXTURES: Record<FixtureSetName, Readonly<Record<string, unknown>>> = {
     repair_ride: syncStatusSheetsFixture,
     resolve_conflict: syncStatusSheetsFixture,
     disconnect: disconnectedStatusAnswer(syncStatusSheetsFixture)
-  }
+  },
+  // The newer backup document (UI-44, DATA-10): the same set as `default`, but
+  // `restore_preview` is refused with the BE-73 newer-format error (its message
+  // names the found and the supported version) so the refusal state is
+  // reachable from `?route=settings&fixture=backup-newer`. The store stays
+  // untouched: nothing is restored.
+  "backup-newer": fixtureSet(sessionStateFixture)
 };
 
 export function isFixtureSetName(value: string): value is FixtureSetName {
@@ -690,6 +733,11 @@ export function createFixtureTransport(name: string): Transport {
     }
     if (name === "pair-connect-failed" && command === "pair_device") {
       return Promise.reject({ ...PAIR_CONNECT_ERROR });
+    }
+    if (name === "backup-newer" && command === "restore_preview") {
+      // UI-44: the stored refusal of a newer backup document — its message
+      // names the found and the supported format version; nothing is written.
+      return Promise.reject({ ...BACKUP_NEWER_ERROR });
     }
     if (name === "pair-waiting" && command === "pair_device") {
       // The delayed pairing (ISSUE-272): the busy tile/sheet state stays
