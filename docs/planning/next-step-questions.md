@@ -113,6 +113,8 @@ v0.4 is 27 live features and 173 points; the three coherent ways in are differen
 
 **Answer (2026-12-22, later the same day): DSN-07 approved.** The operator lifted the DSN-07 gate ("Ja — DSN-07 freigeben"); **DSN-08 and DSN-09 stay not signed off**. The DSN-07-gated cards were worked on the long-lived branch `feat/v04-connect` ahead of sign-off and land on `main` at a stop point.
 
+**Answer (2026-12-24): DSN-08 and DSN-09 approved.** The operator approved **DSN-08** („Ja — DSN-08 freigeben und Export/Import-Karten anlegen") and asked that **DSN-09** be checked against the requirement before sign-off („Bitte DSN 09 selber prüfen und anschließend freigegeben"). The review of DSN-09 against its `What must be designed` / `What the design must decide` / `Acceptance` in `docs/requirements.md` and against the answered question Q52 = a reads `docs/penpot/dsn-09-diagnostics.md` as **approved as delivered with the recorded deviations** (the two deviations the review found — the missing schema row and sync state row — are recorded in `v0.4-implementation-plan.md` §6; the requirement governs). **No DSN is left unsigned**: all v0.4 cards whose gate names DSN-07, DSN-08 or DSN-09 are cardable (their own **Depends on** and any remaining `Open question:` still apply).
+
 Roadmap §Design gates: "no implementation story starts on a surface whose design feature is not approved" — a DSN moves from `New` to `Specified` only on the operator's sign-off. v0.2 rested design (Q4 = a) and needed no sign-off; v0.4 does. The written deliveries exist:
 
 | Design | Version | Gates | Written record | Status (`work-packages.csv`) |
