@@ -8,6 +8,75 @@ footer also name.
 
 <!-- Entries are prepended below this line by the release workflow. -->
 
+## v0.1.15 — 2026-12-23
+
+### Features
+
+- **ui**: the Disconnect sheet — queue counts and the fate of the data (UI-41) (`ef19baa`)
+- **ui**: the conflict sheet and the upload-failed retry-and-repair sheet (UI-40) (`23b5e26`)
+- **ui**: audit log view and the ride's sync state on History and the detail (UI-39) (`09b7e3b`)
+- **ui**: credential entry and the credential-rejected state (UI-38) (`c130667`)
+- **ui**: UI-37 — the Sync screen (L10 Sync / 12 Sync): destination, the Ride upload switch, the queue and Sync now (`1033565`)
+- **ui**: UI-36 — sync ipc surface, fixtures and the sync route (`6f45f12`)
+- **sync-core**: BE-65 follow-up — wire the remote-check cadence into the shell's sync run and sync_now (`d638b5b`)
+- **sync-core**: BE-68 — e2e: the sync core rehearsal (finish → queue → fake Intervals.icu → restart → ladder → 401 → replace key → repair → duplicate → conflict → delete) (`871f343`)
+- **sync-core**: BE-67 — app/store: deletions propagate as tombstones (`0fadbc0`)
+- **sync-core**: BE-66 — app/shell: conflict resolution — keep local, keep remote metadata, detach (`a35b494`)
+- **sync-core**: BE-65 — store/ports/app: the remote check and the conflict record (migration 0023) (`44ad3e8`)
+- **sync-core**: BE-64 — app/shell: manual re-sync and repair per ride and destination (`43b5670`)
+- **sync-core**: BE-63 — app/store: duplicate suppression before upload (already synced, same content hash) (`5e83293`)
+- **sync-core**: Disconnect (Q42 = a) — sync_disconnect, Shell::disconnect and the disconnect command (`cd6883c`)
+- **sync-core**: BE-62 — shell: sync runner thread, commands and the ride's upload facts (`37aa248`)
+- **sync-core**: BE-61 — app/store: the credential record and rotation (reference plus last four, never the key, migration 0022) (`5310f5b`)
+- **sync-core**: BE-60 — app: the sync run (enqueue on finish, due run, ladder and Retry-After, auth stop) (`9fd3b4f`)
+- **sync-core**: BE-59 — SecretPort and the keystore adapter (sb-adapter-secret, keyring) (`5e171a1`)
+- **store**: BE-58 — the sync queue, per-ride sync state and the audit log (migration 0021) (`9a8b030`)
+- **sync-core**: RC-11 — the sync queue, per-ride state, audit log and credential contract (`e176c0c`)
+- **store**: BE-74 — restore starter workouts by starter identity, never overwrite an edit (`5b14248`)
+- **sync**: BE-57 — the shell upload seam — one stored ride uploads to the local fake server (`e05e030`)
+- **sync**: BE-56 — the one-shot ride upload — switch enforced, stable external_id, outcome mapped (`2dbc1f1`)
+- **sync**: BE-55 — the Intervals.icu activity upload client behind the upload port (ureq + rustls) (`9e8b3c8`)
+- **sync**: BE-54 — sb-testkit: a local fake Intervals.icu HTTP server for the sync tests (`65dd9f0`)
+- **sync**: BE-53 — the four sync switches as stored settings, all off at first run (migration 0020) (`1eebd0b`)
+- **sync**: RC-10 — the sync switch and ride-upload sb-ipc contract (`95422b9`)
+
+### Fixes
+
+- **store**: seed starters by identity so Norwegian lands on upgrade (`fb92b1f`)
+- **sim**: a missing sensor connect must not drop the linked trainer state (issue 334) (`0da129b`)
+- **ui**: keep rail foot and L08 Devices current from the registry (issue 334) (`bb1e808`)
+- **core,ui**: SIM gears 0..9, learned watts per gear and the ERG→SIM selection (#331) (`31fa886`)
+- **ui,core**: the live graph extends past the plan end with the core's plan clock (#332) (`d9e08fe`)
+- **ui**: breathing room above the ride graph, one step less bottom padding (#327) (`7aecb18`)
+- **#325**: standing sensor-stale notice and per-device background reconnect (`a7ae3f5`)
+- **#324**: ramp endpoints in profile, plan fill and ride target labels (`48591ad`)
+- **#323**: HR trace as a historical line in the ride graph (`b68d1c0`)
+- **sync-core**: BE-65 — count a conflict only while the ride is in the conflict state (`415478e`)
+- keep the ride mounted through refused commands and failed polls (`c5edd30`)
+
+### Documentation
+
+- regenerate the OpenProject mirror for the WKT-24 amendment (`e81e99f`)
+- **#325**: HR-stale screenshots for the PR body (1440x900, 390x844) (`9536414`)
+- **#324**: ramp screenshots for the PR body (1440x900, 390x844) (`28a0b24`)
+- **planning**: record answers Q39, Q42, Q44, Q46–Q52 and the DSN-07 sign-off (`238b54a`)
+- **architecture**: ADR-0023 — the sync tables are not ride tables (amends ADR-0004) (`37f41d6`)
+- **planning**: v0.4 Connect — Linux slice plan, the Q37–Q45 answers and the new questions Q48–Q52 (`42a154f`)
+
+### Tests
+
+- **ui**: cover remaining Devices live-cell and value-cell lines for coverage (issue 334) (`7b2419c`)
+- **ui**: cover rail visibility refresh and state poll rejection paths (issue 334) (`62112af`)
+- **core,ble**: cover the free-ride notice gear switch and the 0x2AD6 range read (#331) (`6633db3`)
+- **ui**: cover the ride graph guard arms so the aggregate coverage holds (#332) (`d772ff3`)
+- **ui**: cover the untouched edge paths so the coverage ratio stays above the base (#327) (`fd9dde6`)
+- **#325**: the strap link loss now reads reconnecting on the next ride tick (`d629748`)
+- **#324**: cover the overview's unresolvable-block watt fallback (`4b78149`)
+- **ports**: cover the PortError retry-advice display lines (`280a8a1`)
+
+### Style
+
+- **shell**: rustfmt the UI-37 earlier-rides seam and its test (`a459a80`)
 ## v0.1.14 — 2026-12-22
 
 ### Features
