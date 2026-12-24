@@ -80,6 +80,18 @@ fn runtime_in(dir: &TempDir, clock: Arc<ManualClock>) -> Runtime {
     }
 }
 
+fn runtime_in_memory(clock: Arc<ManualClock>) -> Runtime {
+    Runtime {
+        clock,
+        log: SqliteStore::open(":memory:").expect("the in-memory store opens"),
+        trainer: Box::new(FakeTrainer::new(Capabilities::default())),
+        probe: Box::new(sb_testkit::FakeProbe::default()),
+        library: WorkoutLibrary::starter(),
+        upload_base_url: sb_shell_laptop::DEFAULT_UPLOAD_BASE_URL.to_owned(),
+        secrets: Box::new(sb_testkit::InMemorySecrets::new()),
+    }
+}
+
 fn watts(value: u16) -> Watt {
     Watt::new(value).unwrap()
 }
@@ -410,6 +422,92 @@ fn a_successful_restore_into_a_fresh_dir_answers_the_report_and_reopens_with_the
         .expect("the restored ride has its summary");
     assert_eq!(summary, original_summary);
     reopened.shutdown();
+}
+
+#[test]
+fn a_store_without_a_data_directory_refuses_backup_and_restore() {
+    let dest = TempDir::new("memory-backup");
+    let doc = dest.path().join("doc.json");
+    write_document(&doc, r#"{"format_version":2,"rides":[]}"#);
+    let clock = Arc::new(ManualClock::new(EPOCH_MS + 3_600_000));
+    let shell = Shell::from_runtime(runtime_in_memory(Arc::clone(&clock)), SLOW_TICK)
+        .expect("the in-memory shell opens");
+
+    let target = dest.path().join("backup.json");
+    let error = shell
+        .backup_store(target.to_str().unwrap())
+        .expect_err("a store with no data directory has no template folder or backup place");
+    assert!(!error.retryable, "{}", error.message);
+    assert!(
+        error.message.contains("no data directory"),
+        "{}",
+        error.message
+    );
+    assert!(!target.exists());
+
+    let error = shell
+        .restore_backup(doc.to_str().unwrap(), true)
+        .expect_err("a store with no data directory is no restore target");
+    assert!(!error.retryable, "{}", error.message);
+    assert!(
+        error.message.contains("no data directory"),
+        "{}",
+        error.message
+    );
+    shell.shutdown();
+}
+
+#[test]
+fn backup_store_refuses_when_the_template_folder_cannot_open() {
+    let data = TempDir::new("backup-broken-folder");
+    fs::write(data.path().join("workouts"), b"not a directory").expect("the blocking file exists");
+    let dest = TempDir::new("backup-broken-dest");
+    let clock = Arc::new(ManualClock::new(EPOCH_MS + 3_600_000));
+    let shell = Shell::from_runtime(runtime_in(&data, clock), SLOW_TICK)
+        .expect("the shell opens over the store");
+    let target = dest.path().join("backup.json");
+    let error = shell
+        .backup_store(target.to_str().unwrap())
+        .expect_err("an unreadable template folder refuses the dump");
+    assert!(!error.retryable, "{}", error.message);
+    assert!(dest.entries().is_empty());
+    shell.shutdown();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_restore_reports_a_failed_staging_directory_as_non_retryable() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let outer = TempDir::new("restore-staging-parent");
+    let data_dir = outer.path().join("data");
+    fs::create_dir_all(&data_dir).expect("the nested data dir is created");
+    let data = TempDir(data_dir);
+    let doc_dir = TempDir::new("restore-staging-doc");
+    let doc = doc_dir.path().join("doc.json");
+    write_document(&doc, r#"{"format_version":2,"rides":[]}"#);
+    let clock = Arc::new(ManualClock::new(EPOCH_MS + 3_600_000));
+    let shell = Shell::from_runtime(runtime_in(&data, clock), SLOW_TICK)
+        .expect("the shell opens over the fresh store");
+
+    // A read-only parent refuses to create the staging directory beside the
+    // data directory; the restore fails non-retryably instead of panicking or
+    // reporting a retryable error.
+    let original = fs::metadata(outer.path()).unwrap().permissions();
+    let mut read_only = original.clone();
+    read_only.set_mode(0o555);
+    fs::set_permissions(outer.path(), read_only).expect("the parent is read-only");
+    let error = shell
+        .restore_backup(doc.to_str().unwrap(), true)
+        .expect_err("the staging directory cannot be prepared");
+    assert!(!error.retryable, "{}", error.message);
+    assert!(
+        error.message.contains("restore staging"),
+        "{}",
+        error.message
+    );
+    fs::set_permissions(outer.path(), original).expect("the parent is writable again");
+    shell.shutdown();
 }
 
 #[test]

@@ -218,10 +218,12 @@ fn restore_report_from_document_validates_the_format_version_first() {
     let empty = restore_report_from_document(r#"{"format_version":2,"rides":[]}"#).unwrap();
     assert_eq!(empty.rides, 0);
     // Escaped quotes and escaped backslashes inside strings do not end a
-    // string early; a number version before the rides array is fine.
-    let escaped =
-        restore_report_from_document(r#"{"format_version":2,"note":"a \" } ] \\","rides":[1]}"#)
-            .unwrap();
+    // string early; a number version before the rides array is fine; null and
+    // boolean values are skipped.
+    let escaped = restore_report_from_document(
+        r#"{"format_version":2,"note":"a \" } ] \\","flag":false,"ok":true,"none":null,"rides":[1]}"#,
+    )
+    .unwrap();
     assert_eq!(escaped.rides, 1);
 }
 
@@ -241,8 +243,13 @@ fn restore_report_from_document_refuses_malformed_documents() {
         "{\"format_version\":2,\"rides\":[]} trailing",
         "{\"format_version\":2,\"rides\":[] x}",
         "{\"format_version\":2,\"note\":tru,\"rides\":[]}",
+        "{\"format_version\":2,\"note\":x,\"rides\":[]}",
         "{\"format_version\":2,\"note\":\"unterminated,\"rides\":[]}",
+        "{\"format_version\":2,\"note\":\"a\\",
         "{\"format_version\":2,\"note\":[1,2,\"rides\":[]}",
+        "{\"format_version\":2, 3:4}",
+        "{\"format_version\" 2}",
+        "{\"format_version\":999999999999999999999999,\"rides\":[]}",
     ] {
         let error = restore_report_from_document(bad).unwrap_err();
         assert!(

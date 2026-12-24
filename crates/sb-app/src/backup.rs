@@ -261,17 +261,10 @@ fn count_array_elements(raw: &str) -> Result<u32, AppError> {
         cursor.skip_whitespace();
         match cursor.peek() {
             Some(b',') => cursor.pos += 1,
-            Some(b']') => {
-                cursor.pos += 1;
-                break;
-            }
+            Some(b']') => break,
             _ => return Err(invalid("the rides section is not an array")),
         }
         cursor.skip_whitespace();
-    }
-    cursor.skip_whitespace();
-    if cursor.pos != cursor.bytes.len() {
-        return Err(invalid("trailing content after the rides array"));
     }
     Ok(count)
 }
@@ -342,9 +335,6 @@ impl<'a> JsonCursor<'a> {
     }
 
     fn skip_string(&mut self) -> Result<(), AppError> {
-        if self.peek() != Some(b'"') {
-            return Err(invalid("expected a JSON string"));
-        }
         self.pos += 1;
         self.scan_to_string_end().map(|_| ())
     }
@@ -363,10 +353,11 @@ impl<'a> JsonCursor<'a> {
     }
 
     fn skip_container(&mut self) -> Result<(), AppError> {
-        let close = match self.peek() {
-            Some(b'{') => b'}',
-            Some(b'[') => b']',
-            _ => return Err(invalid("the document is not valid JSON")),
+        // Called only when the current byte opens a container.
+        let close = if self.peek() == Some(b'{') {
+            b'}'
+        } else {
+            b']'
         };
         self.pos += 1;
         self.skip_whitespace();
@@ -391,15 +382,12 @@ impl<'a> JsonCursor<'a> {
     }
 
     fn skip_number(&mut self) -> Result<(), AppError> {
-        let start = self.pos;
-        while let Some(byte) = self.peek() {
-            match byte {
-                b'0'..=b'9' | b'-' | b'+' | b'.' | b'e' | b'E' => self.pos += 1,
-                _ => break,
-            }
-        }
-        if self.pos == start {
-            return Err(invalid("the document is not valid JSON"));
+        // Called only when the current byte starts a number.
+        while matches!(
+            self.peek(),
+            Some(b'0'..=b'9' | b'-' | b'+' | b'.' | b'e' | b'E')
+        ) {
+            self.pos += 1;
         }
         Ok(())
     }
