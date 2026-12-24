@@ -3812,4 +3812,34 @@ describe("UI-42: the Backup & restore card (DATA-10, WKT-25)", () => {
     expect(staleFail.screen.starterError).toBeNull();
     expect(staleFail.screen.starterRestore).toBeNull();
   });
+
+  it("re-reads the Settings data when the backup flow closes after a restore, and only then (UI-44)", async () => {
+    const mounted = mountScreen();
+    await flush();
+    const screen = mounted.screen;
+    const reads = () => mounted.calls.filter((call) => call.command === "athlete_settings").length;
+    const baseline = reads();
+
+    // A plain close (no restored flag) drops the flow without a re-read.
+    click(screen.querySelector(".sb-screen-settings__backup-actions [action='backupNow']"));
+    await flush();
+    emitAction(screen.querySelector(BACKUP_FLOW_TAG), { name: BACKUP_FLOW_CLOSE_ACTION });
+    await flush();
+    expect(screen.querySelector(BACKUP_FLOW_TAG)).toBeNull();
+    expect(reads()).toBe(baseline);
+
+    // A successful restore replaced the store: the close carries
+    // `restored: true` and the screen re-reads its data once.
+    click(screen.querySelector(".sb-screen-settings__backup-actions [action='restoreBackup']"));
+    await flush();
+    emitAction(screen.querySelector(BACKUP_FLOW_TAG), {
+      name: BACKUP_FLOW_CLOSE_ACTION,
+      restored: true
+    });
+    await flush();
+    expect(screen.querySelector(BACKUP_FLOW_TAG)).toBeNull();
+    expect(reads()).toBe(baseline + 1);
+    // The read answered again and the screen stayed usable.
+    expect(screen.dto).not.toBeNull();
+  });
 });

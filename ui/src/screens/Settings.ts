@@ -93,6 +93,9 @@
 // element and ignores a late answer.
 
 import "./Settings.css";
+// UI-44: the backup and restore flow element the `Backup & restore` card
+// mounts (`<sb-backup-flow mode="backup|restore">`) — registered by its module.
+import "./BackupFlow";
 import "../components/ButtonSecondary";
 import { ButtonSecondary } from "../components/ButtonSecondary";
 import { DialogDanger } from "../components/DialogDanger";
@@ -1569,12 +1572,18 @@ export class ScreenSettings extends SbElement {
     this.#backupFlowMode = null;
   }
 
-  /** The flow closed (`backupFlowClose`): drop it and restore focus to its entry. */
-  private closeBackupFlow(): void {
+  /**
+   * The flow closed (`backupFlowClose`): drop it and restore focus to its
+   * entry. A successful restore (`restored: true` on the close action) replaced
+   * the store, so the screen re-reads its data — the restored settings, rides
+   * and devices show without leaving the screen.
+   */
+  private closeBackupFlow(restored: boolean): void {
     if (this.#backupFlow === null) return;
     this.removeBackupFlow();
     this.requestRender();
     this.ensureParts().backupNowButton.focus();
+    if (restored) this.retry?.();
   }
 
   /**
@@ -2243,7 +2252,7 @@ export class ScreenSettings extends SbElement {
         this.runRestoreStarters();
         break;
       case BACKUP_FLOW_CLOSE_ACTION:
-        this.closeBackupFlow();
+        this.closeBackupFlow((detail as { restored?: unknown }).restored === true);
         break;
       case SETTINGS_ACTIONS.connDone:
       case SETTINGS_ACTIONS.connCancel:

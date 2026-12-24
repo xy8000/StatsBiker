@@ -10,6 +10,8 @@
 
 import type {
   AthleteSettingsDto,
+  BackupPreviewDto,
+  BackupResultDto,
   CapabilitiesDto,
   ConnectionLogExportDto,
   ConnectionLogPreviewDto,
@@ -28,6 +30,8 @@ import type {
   MergeResultDto,
   MergeRidesDto,
   PreRideDto,
+  RestorePreviewDto,
+  RestoreResultDto,
   RetentionPolicyDto,
   RetentionPreviewDto,
   RetentionStateDto,
@@ -59,6 +63,13 @@ export type {
   PowerBandDto,
   PowerZoneDto,
   SaveMaxHrDto,
+} from "./ipc.generated";
+
+export type {
+  BackupPreviewDto,
+  BackupResultDto,
+  RestorePreviewDto,
+  RestoreResultDto
 } from "./ipc.generated";
 
 export type {
@@ -875,3 +886,62 @@ export const resolveConflict = (rideId: string, choice: ConflictChoice) =>
  * none`, the four switches off, the queue rows and counts kept.
  */
 export const disconnect = () => invoke<SyncStatusDto>("disconnect");
+
+// ---- Backup and restore wrappers (UI-44; DATA-10, DSN-08, Q32 = c) ---------
+//
+// The backup and restore flow (`ui/src/screens/BackupFlow.ts`) is the one
+// caller: every command name and payload key below is the one BE-73 fixed for
+// the shell surface (`backup_store`, `restore_backup`) plus the read and the
+// open-dialog command UI-44 adds (`backup_preview`, `restore_preview`,
+// `pick_backup_file`). The UI formats no date and picks no path: the core
+// computes the backup name, and the OS dialogs answer the chosen path or
+// `null` on cancel (a cancel writes nothing and is not an error).
+
+/**
+ * The save dialog's default file name for a backup (UI-44, DATA-10, D-V4-16):
+ * the core computes `statsbiker-backup-YYYYMMDD-HHMMSS.json` from the shell
+ * clock's local backup stamp. The UI passes the name to
+ * `pick_export_destination { suggestedFileName }`. No arguments (`{}`).
+ */
+export const backupPreview = () => invoke<BackupPreviewDto>("backup_preview");
+
+/**
+ * Open the native OS open dialog for a backup document (UI-44, DATA-10; the
+ * open-dialog sibling of `pick_export_destination`): resolves to the chosen
+ * path or `null` when the operator cancelled — a cancel reads nothing and is
+ * not an error. No UI module imports a dialog plugin or touches the Tauri
+ * global — these wrappers are the one entry. No arguments (`{}`).
+ */
+export const pickBackupFile = () => invoke<string | null>("pick_backup_file");
+
+/**
+ * Write the full-store backup document to the path the operator chose
+ * (DATA-10, BE-73, UI-44): atomic — a temp file beside the target, then a
+ * rename — and answers the written state (file name, size, ride count, full
+ * path as `place`). The Tauri command's parameter is `destination_path`, so
+ * the invoke payload is `{ destinationPath }`.
+ */
+export const backupStore = (destinationPath: string) =>
+  invoke<BackupResultDto>("backup_store", { destinationPath });
+
+/**
+ * The facts of a backup document before the destructive confirmation
+ * (UI-44, DATA-10): its `format_version` and how many rides it lists. Reading
+ * the facts writes nothing; a document whose version is newer than this app
+ * reads is refused non-retryably, naming the version. Payload
+ * `{ sourcePath }`.
+ */
+export const restorePreview = (sourcePath: string) =>
+  invoke<RestorePreviewDto>("restore_preview", { sourcePath });
+
+/**
+ * Restore the backup document at `sourcePath` into this fresh instance
+ * (DATA-10, BE-73, UI-44): only the flow's destructive confirmation calls it,
+ * always with `confirmed: true`; without the confirmation the core refuses
+ * and changes nothing, and a newer format version or a store that holds rides
+ * is refused before any write. The answer is the restore report (format
+ * version, rides, templates, settings flag, skipped operational count).
+ * Payload `{ sourcePath, confirmed }`.
+ */
+export const restoreBackup = (sourcePath: string, confirmed: boolean) =>
+  invoke<RestoreResultDto>("restore_backup", { sourcePath, confirmed });

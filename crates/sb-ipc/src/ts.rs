@@ -17,10 +17,10 @@ use crate::{
     SaveAthleteNameDto, SaveMaxHrDto,
 };
 use crate::{
-    BackupResultDto, ConflictFieldDto, ResolveConflictDto, RestoreResultDto, SchemaBackupDto,
-    SchemaMigrationDto, SchemaRollbackDto, SchemaStatusDto, SetCredentialDto, SyncAuditDto,
-    SyncAuditEntryDto, SyncAuditExportDto, SyncAuditPreviewDto, SyncConflictDto, SyncCredentialDto,
-    SyncQueueRowDto, SyncStatusDto,
+    BackupPreviewDto, BackupResultDto, ConflictFieldDto, ResolveConflictDto, RestorePreviewDto,
+    RestoreResultDto, SchemaBackupDto, SchemaMigrationDto, SchemaRollbackDto, SchemaStatusDto,
+    SetCredentialDto, SyncAuditDto, SyncAuditEntryDto, SyncAuditExportDto, SyncAuditPreviewDto,
+    SyncConflictDto, SyncCredentialDto, SyncQueueRowDto, SyncStatusDto,
 };
 use crate::{
     BlockDto, CapabilitiesDto, DeviceLineDto, ErrorDto, GraphPointDto, HistoryDto, HistoryQueryDto,
@@ -145,7 +145,9 @@ pub fn typescript() -> String {
         SyncConflictDto::decl(&cfg),
         SetCredentialDto::decl(&cfg),
         ResolveConflictDto::decl(&cfg),
+        BackupPreviewDto::decl(&cfg),
         BackupResultDto::decl(&cfg),
+        RestorePreviewDto::decl(&cfg),
         RestoreResultDto::decl(&cfg),
         SchemaMigrationDto::decl(&cfg),
         SchemaBackupDto::decl(&cfg),

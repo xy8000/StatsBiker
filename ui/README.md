@@ -4724,3 +4724,102 @@ retention unchanged, NFR-63 layout gate, full-raster wide row),
 `apps/laptop/src-tauri/tests/starter_restore_service.rs` (missing starter
 re-added, edited copy byte-identical, chooser lists all five, second call adds
 nothing).
+
+## Backup and restore flow (UI-44, v0.4 plan order 36)
+
+One shared `<sb-backup-flow mode="backup|restore">` dialog (`src/screens/BackupFlow.ts`
++ `BackupFlow.css`, the export flow's pattern, Q32 = c) mounted by the Settings
+`Backup & restore` card (UI-42) in both compositions: a 406 px card centred on the
+dialog family's scrim.
+
+**Backup** reads `backup_preview` for the core's name
+(`statsbiker-backup-YYYYMMDD-HHMMSS.json` — the UI formats no date, D-V4-16), shows
+the whole-document scope, `A replica is not a backup: a deletion replicates.` and
+`A backup carries no API key — sync asks for it again.` (D-V4-12). `Back up now`
+opens the native OS save dialog through `pickExportDestination(suggestedFileName)`
+and calls `backupStore(path)` only with a returned path; a cancelled dialog writes
+nothing and is not an error. Written state: success Notice `Backup written`
+(`3.9 MB · 47 rides`), file name, full path (`place`), `Done`. Failed state: danger
+Notice with the reason, `Nothing was written · the store is unchanged`, `Retry`
+(the save dialog again with the same name) and `Cancel`. No progress percentage, no
+Share, no Show in folder.
+
+**Restore** offers `Choose file…` which opens the native OS open dialog
+(`pickBackupFile` → the new `pick_backup_file` command), then reads the document's
+facts with `restorePreview(path)` — `format_version` and ride count, nothing
+written. The confirmation renders the source path, `Format version 2 · 47 rides`,
+the fresh-instance rule (`Into a fresh instance, not merged into this store.`,
+DATA-10), `Same ride IDs and summaries; samples spot-checked.`, the destructive
+statement (`Restoring replaces this app's store; a store that already holds rides
+is refused.`) and the no-key note; `Cancel` plus the primary `Restore`. Confirm
+calls `restoreBackup(path, true)` and renders the report (`Backup restored`,
+`Format version 2 · 47 rides · 8 templates`, the store-settings line, the skipped
+operational count when any, `Done`). A document whose `format_version` is newer is
+refused by the core before any write and the refusal renders the core's message
+naming the found and the supported version (`Could not read that backup` +
+`Choose another file…` / `Cancel`); a restore refusal (e.g. the store holds rides)
+renders `Could not restore the backup` with `Retry` / `Cancel`. Closing (Done,
+Cancel, ✕, scrim, Escape) emits `sb-action { name: "backupFlowClose", restored }`;
+`restored: true` after a successful restore makes Settings re-read its data (the
+store was replaced).
+
+**Wire surface added here (BE-73 had none of these three on the wire):**
+`backup_preview {}` → `BackupPreviewDto { suggestedFileName }` (`Shell::backup_preview`,
+`sb_app::suggested_backup_file_name` over the shell edge's `local_backup_stamp`),
+`restore_preview { sourcePath }` → `RestorePreviewDto { formatVersion, rides }`
+(`Shell::restore_preview` → `sb_app::restore_report_from`; a newer version is the
+non-retryable `BackupFormatUnsupported` naming both versions), and `pick_backup_file {}`
+(the native OS open dialog, `#[cfg(feature = "shell")]` like
+`pick_export_destination`, `None` on cancel). Both DTOs have golden JSON in
+`crates/sb-ipc/tests/golden/`; `ui/src/ipc.generated.ts` was regenerated with
+`cargo run -q -p sb-ipc --example export_ts`; `check-command-registry.py` is green
+with the three commands in `generate_handler!`.
+
+**Recorded conflicts / deviations:**
+- The `DSN-08 · Backup & restore — phone / — laptop` masters are full screens
+  (a restorable-file list with a per-row `Restore`, a refused newer row, the
+  `WHAT A BACKUP CONTAINS` block); the wired Settings is the v0.1.6 card grid +
+  dialogs (S2 deviation recorded by UI-42), so the flow is one dialog and the
+  document is chosen in the OS open dialog — the card's scope (UI-44) governs.
+- The masters' rows speak of a `schema` number; the backup document carries
+  `format_version` (1 or 2), and the card asks for the format version. The
+  refusal is the core's message (`backup format version 3 is not supported by
+  this app (it reads format version 2) …`), not the master's `schema 4 is newer
+  than this app's schema 3` — the 2026-12-12 §29 copy pass already cut the schema
+  clause from the frames.
+- `The old store stays, so a wrong restore is a switch back` is **not** claimed:
+  the core restores into the open data directory and refuses while it holds any
+  ride (`RestoreTargetNotFresh`); the confirmation states the fresh-instance rule
+  instead and promises only what the report proves (`Same ride IDs and summaries;
+  samples spot-checked.`).
+- One composition for both Settings layouts (the 406 px dialog), no phone sheet:
+  the Settings composition mounts dialogs, not sheets.
+
+| Piece | Change |
+|---|---|
+| `src/screens/BackupFlow.ts` | `BackupFlow` element, `BACKUP_FLOW_ACTIONS`, `BackupFlowMode`, `BackupFlowState`; helpers `normaliseBackupFlowMode`, `formatBackupFileSize`, `backupWrittenCause`, `backupDestinationLine`, `restoreFactsLine`, `restoreReportCause`, `restoreSkippedLine`; states choose / confirm / written / failed; busy and stale-answer guards. |
+| `src/screens/BackupFlow.css` | fixed overlay + scrim, 406 px raised card, header/close, lead/note/facts/destructive/place typography, rule, 44 px action floor. |
+| `src/screens/Settings.ts` | imports `./BackupFlow` (registers the element) and re-reads the screen data when the flow closes with `restored: true`. |
+| `src/copy/strings.ts` | `screens.backupFlow.*` (backup + restore states, facts, report, refusal and failure copy). |
+| `src/ipc.ts` | `backupPreview`, `pickBackupFile`, `backupStore`, `restorePreview`, `restoreBackup` + the four DTO re-exports. |
+| `src/fixtures/transport.ts` + `tests/fixtures/{backup-preview,backup-result,restore-preview,restore-result}.json` | the default set answers the five commands; the new `backup-newer` fixture set refuses `restore_preview` with `BACKUP_NEWER_ERROR` (names format version 3 and 2). |
+| `crates/sb-ipc`, `apps/laptop/src-tauri` | `BackupPreviewDto` / `RestorePreviewDto` + mappings + goldens, `ShellInner`/`Shell::backup_preview` / `restore_preview`, the three Tauri commands and their `generate_handler!` entries, `tests/backup_preview_service.rs`. |
+| `docs/architecture/README.md` | the `sb-ipc` and `sb-shell-laptop` rows name the new DTOs and commands. |
+
+Tests: `src/screens/BackupFlow.test.ts` (21: helpers; the preview-driven choice
+state; the dialog-then-write call order; the written state and Done; the cancelled
+dialog; the failed write and Retry; a failed preview read; in-flight and late-answer
+guards; Cancel / Escape / scrim / ✕; the restore choose state; a cancelled open
+dialog; facts → confirm → `restore_backup(path, true)` → report; the report's
+settings and skipped lines; the newer-format refusal naming the version and
+`Choose another file…`; a restore refusal and Retry; the mode switch),
+`src/screens/Settings.test.ts` (the `restored: true` re-read, and not without it),
+`src/ipc.test.ts` (the five wrapper payloads and DTO names),
+`src/fixtures/transport.test.ts` (the wrapped-command list, the `backup-newer`
+set), `tests/backup-flow-css.test.ts` + `tests/border-fill-css.test.ts` (the card's
+border is its own fill), `e2e/settings.spec.ts` (backup written state, restore
+confirm + report, the newer-format refusal at 390 px and the wide 1440 px walk),
+`crates/sb-ipc/tests/backup_json.rs` (goldens + the no-key/no-progress negative
+contract), `apps/laptop/src-tauri/tests/backup_preview_service.rs` (the core name
+from the shell clock, the v1/v2 facts, an empty/missing/malformed path, the
+newer-format refusal with the store untouched).

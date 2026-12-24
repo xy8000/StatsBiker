@@ -7,6 +7,8 @@ import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   athleteSettings,
+  backupPreview,
+  backupStore,
   capabilities,
   connectionLogPreview,
   deleteRide,
@@ -19,9 +21,12 @@ import {
   forgetDevice,
   mergeRides,
   pairDevice,
+  pickBackupFile,
   pickExportDestination,
   repairRide,
   resolveConflict,
+  restoreBackup,
+  restorePreview,
   retentionPreview,
   retentionState,
   rideDetail,
@@ -328,6 +333,51 @@ describe("v0.4 sync surface wrappers (UI-36, RC-10, RC-11)", () => {
     expect(source).toContain('invoke<SyncStatusDto>("repair_ride", { rideId })');
     expect(source).toContain('invoke<SyncConflictDto>("sync_conflict", { rideId })');
     expect(source).toContain('invoke<SyncStatusDto>("resolve_conflict", { rideId, choice })');
+  });
+});
+
+describe("backup and restore command wrappers (UI-44, DATA-10)", () => {
+  it("sends the fixed command names and payload keys of the backup and restore flow", async () => {
+    const calls: Array<{ command: string; args?: Record<string, unknown> | undefined }> = [];
+    setTransport(async (command, args) => {
+      calls.push({ command, args });
+      return null;
+    });
+
+    await backupPreview();
+    await pickBackupFile();
+    await backupStore("/home/athlete/Downloads/statsbiker-backup-20261224-223000.json");
+    await restorePreview("/home/athlete/Downloads/statsbiker-backup-20261224-223000.json");
+    await restoreBackup("/home/athlete/Downloads/statsbiker-backup-20261224-223000.json", true);
+
+    expect(calls).toEqual([
+      { command: "backup_preview", args: undefined },
+      { command: "pick_backup_file", args: undefined },
+      {
+        command: "backup_store",
+        args: { destinationPath: "/home/athlete/Downloads/statsbiker-backup-20261224-223000.json" }
+      },
+      {
+        command: "restore_preview",
+        args: { sourcePath: "/home/athlete/Downloads/statsbiker-backup-20261224-223000.json" }
+      },
+      {
+        command: "restore_backup",
+        args: {
+          sourcePath: "/home/athlete/Downloads/statsbiker-backup-20261224-223000.json",
+          confirmed: true
+        }
+      }
+    ]);
+  });
+
+  it("declares the contract types of the backup and restore answers", () => {
+    const source = readFileSync(resolve(process.cwd(), "src/ipc.ts"), "utf8");
+    expect(source).toContain('invoke<BackupPreviewDto>("backup_preview")');
+    expect(source).toContain('invoke<string | null>("pick_backup_file")');
+    expect(source).toContain('invoke<BackupResultDto>("backup_store", { destinationPath })');
+    expect(source).toContain('invoke<RestorePreviewDto>("restore_preview", { sourcePath })');
+    expect(source).toContain('invoke<RestoreResultDto>("restore_backup", { sourcePath, confirmed })');
   });
 });
 

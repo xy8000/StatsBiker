@@ -1304,6 +1304,75 @@ export const strings = {
         retry: "Retry"
       }
     },
+    // The backup and restore flow (UI-44, DATA-10, DSN-08, Q32 = c): one
+    // shared dialog mounted from the Settings `Backup & restore` card
+    // (`<sb-backup-flow mode="backup|restore">`). Backup: the core's suggested
+    // file name in the native save dialog, the atomic write and the written
+    // state (file name, size, ride count, full path) or the failed state with
+    // Retry. Restore: the OS open dialog (`pick_backup_file`), the document's
+    // facts (format version, ride count), the destructive confirmation naming
+    // the fresh-instance rule, then `restore_backup(path, true)` and the
+    // report, or the core's refusal naming the version with the store
+    // untouched. No progress percentage, no Share, no Show in folder.
+    backupFlow: {
+      close: "Close",
+      dot: " · ",
+      backup: {
+        title: "Back up the store",
+        lead: "The whole store in one documented JSON file — rides, settings, athlete values, templates and planned workouts.",
+        replica: "A replica is not a backup: a deletion replicates.",
+        key: "A backup carries no API key — sync asks for it again.",
+        destination: "Native save dialog",
+        action: "Back up now",
+        rides: "rides",
+        written: {
+          title: "Backup written",
+          done: "Done"
+        },
+        failed: {
+          title: "Could not write the backup",
+          reassurance: "Nothing was written · the store is unchanged",
+          retry: "Retry",
+          cancel: "Cancel"
+        }
+      },
+      restore: {
+        title: "Restore a backup",
+        lead: "Restore a backup file into a fresh instance — the store must hold no rides.",
+        choose: "Choose file…",
+        cancel: "Cancel",
+        facts: {
+          formatVersion: "Format version",
+          rides: "rides"
+        },
+        confirm: {
+          rule: "Into a fresh instance, not merged into this store.",
+          same: "Same ride IDs and summaries; samples spot-checked.",
+          destructive: "Restoring replaces this app's store; a store that already holds rides is refused.",
+          key: "A backup carries no API key — sync asks for it again.",
+          action: "Restore"
+        },
+        readFailed: {
+          title: "Could not read that backup",
+          reassurance: "Nothing was written · the store is unchanged",
+          chooseAnother: "Choose another file…"
+        },
+        restored: {
+          title: "Backup restored",
+          templates: "templates",
+          settings: "Store settings restored",
+          noSettings: "No store settings in the file",
+          skipped: "operational rows skipped",
+          done: "Done"
+        },
+        failed: {
+          title: "Could not restore the backup",
+          reassurance: "Nothing was written · the store is unchanged",
+          retry: "Retry",
+          cancel: "Cancel"
+        }
+      }
+    },
     // The Pair device route (UI-33, BLE plan order 11; the route scaffolding
     // landed with UI-32): the capability state, the scan, the nearby list and
     // the 3 + 1 entry, from the frozen record (`10 Pair device`,

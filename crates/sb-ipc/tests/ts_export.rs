@@ -104,7 +104,9 @@ fn every_dto_is_present() {
         "SyncConflictDto",
         "SetCredentialDto",
         "ResolveConflictDto",
+        "BackupPreviewDto",
         "BackupResultDto",
+        "RestorePreviewDto",
         "RestoreResultDto",
     ] {
         assert!(
