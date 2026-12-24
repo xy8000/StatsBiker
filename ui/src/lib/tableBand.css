@@ -1,0 +1,54 @@
+/* .sb-table-band — the one wide table header band (ISSUE-260, operator
+ * decision 2026-12-21: the band must read differently from a hovered row on
+ * `color.bg.subtle` and from the plain canvas row; finding #347 adds the
+ * Summary interval table as the fourth place). The widened `accent.brand` use
+ * is written down in style-guide §2/§14/§19 and `ui/README.md` (Findings B
+ * #260).
+ *
+ * One rule set for every wide table header: History (L12), the Devices header
+ * row (L08 — a flex div, not a table row), the Summary wide zone table and the
+ * Summary interval table (L04/L11). The callers add only their own layout —
+ * column widths, inline padding, borders, ellipsis, flex — and mount this
+ * sheet with a side-effect import (ISSUE-258 precedent, `wideActionBar.css`).
+ *
+ * The band sits on the `thead` of a table (the cells inherit the caption
+ * typography and the band colours) and on the header row element of Devices.
+ * The Summary interval table is ONE element in both compositions and carries
+ * the band only in the wide layout: `Summary.ts` toggles this class on its
+ * `thead` with `data-layout`, so the phone table keeps the neutral caption
+ * header of the DSN-05 Blocks sheet.
+ *
+ * Geometry literals carry the 40 px band with no token step (FocusRing /
+ * RideGraph precedent); every colour resolves from the token layer.
+ */
+
+.sb-table-band {
+  block-size: 40px;
+  box-sizing: border-box;
+  background-color: var(--color-accent-brand);
+  color: var(--color-accent-on-brand);
+  font-size: var(--type-caption);
+  font-weight: 600;
+  line-height: 1.2728;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+/* The header cells in the band: the 40 px box (1 px rule included) with no
+ * block padding, vertically centred, and the band's caption type and colours
+ * explicitly (the user-agent `th` defaults must not leak through). No
+ * `text-align` here — the numeric columns keep their own end alignment over
+ * their right-aligned values (style-guide §19). */
+.sb-table-band th {
+  block-size: 40px;
+  box-sizing: border-box;
+  padding-block: 0;
+  vertical-align: middle;
+  background-color: var(--color-accent-brand);
+  color: var(--color-accent-on-brand);
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+}

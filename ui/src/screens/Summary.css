@@ -209,9 +209,13 @@
   overflow-wrap: break-word;
 }
 
-.sb-screen-summary__interval-table thead th {
-  /* type.caption 11/600/14, +2 % tracking (style-guide §3); uppercased as the
-   * phone table header of the DSN-05 Blocks sheet. */
+/* Phone (DSN-05 Blocks sheet): the header keeps the neutral caption — no fill
+ * and `color.text.secondary`, because on the phone `Done` is the one brand
+ * surface (style-guide §14). The wide composition puts the shared 40 px accent
+ * band (`.sb-table-band`, ISSUE-260) on the same `thead`; the class is toggled
+ * with `data-layout` in the render path (finding #347). */
+.sb-screen-summary[data-layout="compact"] .sb-screen-summary__interval-table thead th {
+  /* type.caption 11/600/14, +2 % tracking (style-guide §3). */
   font-size: var(--type-caption);
   font-weight: 600;
   line-height: 1.2728;
@@ -223,6 +227,25 @@
 /* The numeric column headers sit over their right-aligned values. */
 .sb-screen-summary__interval-table thead th[data-column]:not([data-column="block"]) {
   text-align: end;
+}
+
+/* Wide (L04/L11): the band header drops the phone cell block padding (the
+ * 40 px box is `.sb-table-band`) and the table takes the 16 px outer inset of
+ * the zone table above it (ISSUE-259) — head and cells share the edges, so
+ * `ZONE` and `BLOCK` line up. The phone keeps the 8 px gutter. */
+.sb-screen-summary[data-layout="wide"] .sb-screen-summary__interval-table thead th {
+  padding-block: 0;
+  vertical-align: middle;
+}
+
+.sb-screen-summary[data-layout="wide"] .sb-screen-summary__interval-table th[data-column="block"],
+.sb-screen-summary[data-layout="wide"] .sb-screen-summary__interval-table td[data-column="block"] {
+  padding-inline-start: var(--space-4);
+}
+
+.sb-screen-summary[data-layout="wide"] .sb-screen-summary__interval-table th[data-column="avgHr"],
+.sb-screen-summary[data-layout="wide"] .sb-screen-summary__interval-table td[data-column="avgHr"] {
+  padding-inline-end: var(--space-4);
 }
 
 .sb-screen-summary__interval-table tbody th {
@@ -548,21 +571,9 @@
   padding-inline-end: var(--space-4);
 }
 
-/* The 40 px header row: type.caption 11/600 uppercase over accent.brand with
- * the on-brand caption (ISSUE-260, operator decision 2026-12-21: the band
- * must differ from a hovered row on color.bg.subtle; deviation from
- * style-guide §2/§19 recorded in the PR body). */
-.sb-screen-summary__wide-zone-table thead th {
-  block-size: 40px;
-  box-sizing: border-box;
-  background-color: var(--color-accent-brand);
-  font-size: var(--type-caption);
-  font-weight: 600;
-  line-height: 1.2728;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-  color: var(--color-accent-on-brand);
-}
+/* The header row is the shared 40 px accent band (`.sb-table-band`, ISSUE-260):
+ * type.caption 11/600 uppercase over accent.brand with the on-brand caption and
+ * no block padding of its own — see ui/src/lib/tableBand.css. */
 
 /* 36 px rows in type.table 13/400, the zone number and name in text.primary. */
 .sb-screen-summary__wide-zone-table tbody th,

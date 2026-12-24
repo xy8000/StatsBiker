@@ -56,7 +56,7 @@ separate set tuned so that the chart stays readable on a dim room at 6 a.m.
 | `color.text.secondary` | `#5A6472` | `#A7B1C0` | units, captions, axis labels |
 | `color.text.disabled` | `#9AA3B0` | `#6B7686` | disabled control label |
 | `color.text.inverse` | `#FFFFFF` | `#0E1116` | label on a filled action |
-| `color.accent.brand` | `#1F5EFF` | `#5B8CFF` | primary fill, focus ring, selected state |
+| `color.accent.brand` | `#1F5EFF` | `#5B8CFF` | primary fill, focus ring, selected state, wide table header band |
 | `color.accent.on-brand` | `#FFFFFF` | `#0B1020` | label on the primary fill |
 | `color.status.success` | `#1E8E5A` | `#3DD68C` | synced, calibration passed |
 | `color.status.warning` | `#B26B00` | `#F5A524` | notice severity, stale source, last 10 s |
@@ -732,7 +732,7 @@ palette of many. Everything else is a neutral ramp.
 |---|---|---|
 | **Neutral** | `color.bg.*`, `color.border.*` | every surface, divider, outline |
 | **Text** | `color.text.primary`, `color.text.secondary` | every string, every number |
-| **Accent** | `color.accent.brand` and `color.accent.on-brand` | primary action, focus ring, selection, the gauge dot |
+| **Accent** | `color.accent.brand` and `color.accent.on-brand` | primary action, focus ring, selection, the gauge dot, wide table header band (operator decision 2026-12-21, ISSUE-260, #347) |
 
 **Status colours are semantic, not decorative** (`status.success/warning/danger/info`):
 they may only appear where the meaning *is* the status — a sync state, a gauge zone, a
@@ -868,9 +868,14 @@ window, one nav rail, one content area.
   chart (§9) rather than becoming a third column: the band costs no plot width, and a
   mid-ride notice is written into it and clears itself after 8 s — no screen header chip and
   no toast.
-- **Tables** (history, zones) use `type.table` 13/400 with 36-high rows, a sticky
-  40-high header on `color.bg.subtle`, zebra every other row at `color.bg.subtle` at
-  40 %, and one 1 px horizontal grid line.
+- **Tables** (history, zones, devices, intervals) use `type.table` 13/400 with
+  36-high rows, zebra every other row at `color.bg.subtle` at 40 %, and one
+  1 px horizontal grid line. The header of every **wide** table — History,
+  Devices, the Summary zone table and the Summary interval table — is a
+  40-high band on `color.accent.brand` with its caption on
+  `color.accent.on-brand` (`type.caption` 11/600 uppercase); the compact
+  (phone) table keeps the neutral `color.text.secondary` caption header
+  without a fill (operator decision 2026-12-21, ISSUE-260, #347).
 - **A column is one x-range, shared by its header and its cells** (2026-12-06, operator
   review of `L11`): numbers are right-aligned to the column's right edge and their header
   label is right-aligned to that same edge; text is left-aligned with its header on the

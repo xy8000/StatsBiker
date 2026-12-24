@@ -181,16 +181,19 @@ describe("wide L04 Summary stylesheet contract (UI-21)", () => {
 
 describe("wide L04 zone table stylesheet contract (RC follow-up after UI-21)", () => {
   const css = stripComments(readCss(SUMMARY_CSS));
+  const shared = stripComments(readCss("src/lib/tableBand.css"));
+  const summaryTs = readCss("src/screens/Summary.ts");
 
   it("draws the five-column zone table fixed-layout with a 40 px header and 36 px rows", () => {
     expect(css).toContain(".sb-screen-summary__wide-zone-table {");
     expect(css).toMatch(/\.sb-screen-summary__wide-zone-table\s*\{[^}]*table-layout:\s*fixed/);
-    expect(css).toMatch(
-      /\.sb-screen-summary__wide-zone-table thead th\s*\{[^}]*block-size:\s*40px/
-    );
-    expect(css).toMatch(
-      /\.sb-screen-summary__wide-zone-table thead th\s*\{[^}]*font-size:\s*var\(--type-caption\)/
-    );
+    // The 40 px band is the shared `.sb-table-band` layer (ISSUE-260, #347):
+    // the summary sheet no longer carries a copy of it.
+    expect(shared).toMatch(/\.sb-table-band\s*\{[^}]*block-size:\s*40px/);
+    expect(shared).toMatch(/\.sb-table-band th\s*\{[^}]*block-size:\s*40px/);
+    expect(summaryTs).toContain('import "../lib/tableBand.css"');
+    expect(summaryTs).toContain('head.className = "sb-table-band"');
+    expect(css).not.toMatch(/\.sb-screen-summary__wide-zone-table thead th\s*\{/);
     expect(css).toMatch(
       /\.sb-screen-summary__wide-zone-table tbody th,\s*\.sb-screen-summary__wide-zone-table tbody td\s*\{[^}]*block-size:\s*36px/
     );
@@ -221,11 +224,88 @@ describe("wide L04 zone table stylesheet contract (RC follow-up after UI-21)", (
   });
 
   it("gives the wide zone table header band the accent fill and the on-brand caption (ISSUE-260)", () => {
-    const header =
-      /\.sb-screen-summary__wide-zone-table thead th\s*\{[^}]*\}/.exec(css)?.[0] ?? "";
-    expect(header).toContain("background-color: var(--color-accent-brand)");
-    expect(header).toContain("color: var(--color-accent-on-brand)");
-    expect(header).not.toContain("var(--color-bg-subtle)");
+    const band = /\.sb-table-band\s*\{([^}]*)\}/.exec(shared)?.[1] ?? "";
+    expect(band).toContain("background-color: var(--color-accent-brand)");
+    expect(band).toContain("color: var(--color-accent-on-brand)");
+    expect(band).not.toContain("var(--color-bg-subtle)");
+  });
+});
+
+describe("shared table header band layer (ISSUE-260, finding #347)", () => {
+  const shared = stripComments(readCss("src/lib/tableBand.css"));
+  const css = stripComments(readCss(SUMMARY_CSS));
+
+  it("carries the one band rule set: 40 px, accent.brand fill, on-brand caption, no colour literal", () => {
+    const band = /\.sb-table-band\s*\{([^}]*)\}/.exec(shared)?.[1] ?? "";
+    expect(band).toContain("block-size: 40px");
+    expect(band).toContain("box-sizing: border-box");
+    expect(band).toContain("background-color: var(--color-accent-brand)");
+    expect(band).toContain("color: var(--color-accent-on-brand)");
+    expect(band).toContain("font-size: var(--type-caption)");
+    expect(band).toContain("text-transform: uppercase");
+    const cells = /\.sb-table-band th\s*\{([^}]*)\}/.exec(shared)?.[1] ?? "";
+    expect(cells).toContain("block-size: 40px");
+    expect(cells).toContain("padding-block: 0");
+    expect(cells).toContain("vertical-align: middle");
+    // The band never fixes the column alignment (style-guide §19: the numeric
+    // headers stay right-aligned over their values).
+    expect(shared).not.toMatch(/\.sb-table-band[^{]*\{[^}]*text-align/);
+    expect(colourLiterals(shared)).toEqual([]);
+    expect(unresolvedVars(shared)).toEqual([]);
+  });
+
+  it("is mounted by the four wide tables and copies no band rule into the screen sheets", () => {
+    const summaryTs = readCss("src/screens/Summary.ts");
+    const historyTs = readCss("src/screens/History.ts");
+    const devicesTs = readCss("src/screens/Devices.ts");
+    expect(summaryTs).toContain('import "../lib/tableBand.css"');
+    expect(historyTs).toContain('import "../lib/tableBand.css"');
+    expect(devicesTs).toContain('import "../lib/tableBand.css"');
+    // Summary: the wide zone thead + the interval thead toggled with the layout.
+    expect(summaryTs).toContain('head.className = "sb-table-band"');
+    expect(summaryTs).toContain(
+      'parts.intervalTable.tHead?.classList.toggle("sb-table-band", this.#wide)'
+    );
+    expect(historyTs).toContain('head.className = "sb-table-band"');
+    expect(devicesTs).toContain("sb-screen-devices__header-row sb-table-band");
+    // No screen sheet keeps a filled header band rule of its own.
+    for (const path of [SUMMARY_CSS, "src/screens/History.css", "src/screens/Devices.css"]) {
+      const sheet = stripComments(readCss(path));
+      expect(sheet, path).not.toMatch(
+        /thead th[^{]*\{[^}]*background-color:\s*var\(--color-accent-brand\)/
+      );
+    }
+  });
+
+  it("pads the wide interval table to the 16 px edges of the zone table above (#347, ISSUE-259)", () => {
+    expect(css).toMatch(
+      /\.sb-screen-summary\[data-layout="wide"\] \.sb-screen-summary__interval-table thead th\s*\{[^}]*padding-block:\s*0;/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-summary\[data-layout="wide"\] \.sb-screen-summary__interval-table thead th\s*\{[^}]*vertical-align:\s*middle;/
+    );
+    expect(css).toMatch(
+      /\[data-layout="wide"\] \.sb-screen-summary__interval-table th\[data-column="block"\],\s*\.sb-screen-summary\[data-layout="wide"\] \.sb-screen-summary__interval-table td\[data-column="block"\]\s*\{[^}]*padding-inline-start:\s*var\(--space-4\)/
+    );
+    expect(css).toMatch(
+      /\[data-layout="wide"\] \.sb-screen-summary__interval-table th\[data-column="avgHr"\],\s*\.sb-screen-summary\[data-layout="wide"\] \.sb-screen-summary__interval-table td\[data-column="avgHr"\]\s*\{[^}]*padding-inline-end:\s*var\(--space-4\)/
+    );
+  });
+
+  it("keeps the phone interval header neutral: no fill, color.text.secondary (#347)", () => {
+    const compact =
+      /\.sb-screen-summary\[data-layout="compact"\] \.sb-screen-summary__interval-table thead th\s*\{[^}]*\}/.exec(
+        css
+      )?.[0] ?? "";
+    expect(compact).toContain("font-size: var(--type-caption)");
+    expect(compact).toContain("text-transform: uppercase");
+    expect(compact).toContain("color: var(--color-text-secondary)");
+    expect(compact).not.toContain("background");
+    expect(compact).not.toContain("color-accent-brand");
+    // The numeric headers stay right-aligned over their values in both layouts.
+    expect(css).toMatch(
+      /\.sb-screen-summary__interval-table thead th\[data-column\]:not\(\[data-column="block"\]\)\s*\{[^}]*text-align:\s*end/
+    );
   });
 });
 

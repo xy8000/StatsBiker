@@ -629,26 +629,17 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Header band: 40 px on accent.brand with the on-brand caption (ISSUE-260,
- * operator decision 2026-12-21: the band must differ from a hovered row on
- * color.bg.subtle; deliberate deviation from style-guide §2/§19, recorded in
- * the PR body). The 16 px inline padding is ISSUE-259: header and row cells
- * share the same inset, so no text touches the table edge and the column
- * edges line up. */
+/* Header band: the shared 40 px accent band (`.sb-table-band` on the `thead`,
+ * ISSUE-260, finding #347) carries the fill, the caption type and the on-brand
+ * colours; this sheet keeps only the table layout — the 16 px inline padding
+ * (ISSUE-259: header and row cells share the same inset, so no text touches
+ * the table edge and the column edges line up), the bottom rule and the
+ * ellipsis for the narrow numeric columns. */
 .sb-screen-history__wide-table thead th {
-  block-size: 40px;
-  box-sizing: border-box;
   padding-block: 0;
   padding-inline: var(--space-4);
-  background-color: var(--color-accent-brand);
   border-block-end: 1px solid var(--color-border-subtle);
-  color: var(--color-accent-on-brand);
-  font-size: var(--type-caption);
-  font-weight: 600;
-  line-height: 1.2728;
-  letter-spacing: 0.01em;
   text-align: start;
-  text-transform: uppercase;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
