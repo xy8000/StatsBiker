@@ -6,7 +6,7 @@ members = ["crates/*", "apps/*/src-tauri"]
 # THE one version source of the app (scripts/export-version.py,
 # scripts/release-version.py, .github/workflows/release.yml). The laptop app
 # counts up patch by patch: 0.0.1, 0.0.2, 0.0.3, ... — see README "Releases".
-version = "0.1.16"
+version = "0.1.17"
 edition = "2024"
 # keyring 4.2 (BE-59, D-V4-5) declares rust-version 1.88.0, so the workspace
 # MSRV follows it.
