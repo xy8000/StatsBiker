@@ -32,6 +32,7 @@ pub mod ride_log;
 pub mod secret;
 pub mod settings;
 pub mod store_export;
+pub mod store_restore;
 pub mod sync;
 pub mod trainer;
 
@@ -68,6 +69,7 @@ pub use settings::{
     AthleteSettings, AudioCategories, ControlMode, RetentionPolicy, SettingsPatch, SettingsPort,
 };
 pub use store_export::{FULL_STORE_FORMAT_VERSION, StoreExportPort};
+pub use store_restore::{RestoreReport, StoreRestorePort};
 pub use sync::{
     ActivityRequest, RemoteActivityPort, RideFilePort, RideSyncRecord, SyncActor, SyncAuditEntry,
     SyncAuditLog, SyncConflictRecord, SyncCredentialRecord, SyncCredentialsPort, SyncDestination,
