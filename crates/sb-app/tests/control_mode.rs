@@ -16,17 +16,20 @@
 //!   records nothing;
 //! * ERG → SIM needs a control channel: with no device or a read-only trainer
 //!   there is nothing to release, so the switch sends no write and the ride
-//!   enters SIM (and the counter-direction still refuses ERG);
+//!   enters SIM;
 //! * a trainer without simulation control refuses SIM with the reason and
-//!   stays in ERG, the notice `Sim` slot included; a read-only trainer cannot
-//!   enter ERG at all (§8.8 rule 5).
+//!   stays in ERG, the notice `Sim` slot included;
+//! * a planned ride on a record-only ride (no device DEV-05, read-only trainer
+//!   DEV-01) switches to ERG as a record-only mode change like the free ride:
+//!   the plan target is visible, nothing is written, `enforcing` stays false
+//!   and one `ModeSwitch` row is recorded (WKT-18, §8.8).
 
 use sb_app::{
-    AppError, MissingCharacteristic, NO_DEVICE_REASON, SIM_UNSUPPORTED_REASON, SessionHost,
-    SessionPorts, SessionSettings, SessionSnapshot, WorkoutLibrary,
+    AppError, SIM_UNSUPPORTED_REASON, SessionHost, SessionPorts, SessionSettings, SessionSnapshot,
+    WorkoutLibrary,
 };
 use sb_domain::{
-    ControlMode, Fault, InterventionKind, NoticeCause, PauseEvent, Segment, SegmentKind,
+    ControlMode, Fault, InterventionKind, NoticeCause, PauseEvent, Sample, Segment, SegmentKind,
     SetpointState, StartModeSource, Target, TargetSpec, TemplatePart, Watt, WorkoutId,
     WorkoutTemplate,
 };
@@ -629,12 +632,12 @@ fn the_notice_sim_slot_meets_the_same_capability_check() {
 }
 
 #[test]
-fn a_read_only_trainer_cannot_enter_erg() {
+fn a_read_only_trainer_enters_erg_record_only_after_starting_in_sim() {
+    // DEV-01: FTMS without Control Point is read-only. A planned ride started
+    // in SIM can switch to ERG as a record-only mode change (WKT-18, §8.8):
+    // the plan target stays visible, nothing is written and the switch
+    // records one ModeSwitch intervention.
     let read_only = FakeTrainer::read_only();
-    let reason = read_only
-        .capabilities
-        .read_only_reason()
-        .expect("a read-only trainer carries its labelled reason");
     let mut host = host_with(steady_template(), SessionSettings::default())
         .with_trainer_capabilities(&read_only.capabilities);
     let mut trainer = read_only;
@@ -646,6 +649,7 @@ fn a_read_only_trainer_cannot_enter_erg() {
         host.go_with_mode(ports, Some(ControlMode::Sim))
     })
     .unwrap();
+    let ride = running.ride_id.clone().unwrap();
     assert_eq!(running.control_mode, ControlMode::Sim);
     assert!(trainer.writes.is_empty());
     assert_eq!(
@@ -653,20 +657,31 @@ fn a_read_only_trainer_cannot_enter_erg() {
         "a read-only trainer takes no control command"
     );
 
-    let refused = switch(&mut host, &mut trainer, &mut log, &clock, ControlMode::Erg).unwrap_err();
+    let erg = switch(&mut host, &mut trainer, &mut log, &clock, ControlMode::Erg).unwrap();
+    assert_eq!(erg.control_mode, ControlMode::Erg);
+    assert!(!erg.enforcing, "record-only ERG enforces nothing");
+    assert_eq!(erg.setpoint, SetpointState::Idle);
+    assert_eq!(erg.written_target_w, None);
     assert_eq!(
-        refused,
-        AppError::Port(PortError::Unsupported(reason)),
-        "§8.8 rule 5: a read-only trainer cannot enter ERG at all"
+        erg.target_w,
+        Some(watts(200)),
+        "the plan target stays the displayed target"
     );
-    assert!(refused.to_string().contains(&reason.to_owned()));
-    let still = snapshot(&mut host, &mut trainer, &mut log, &clock);
-    assert_eq!(still.control_mode, ControlMode::Sim);
-    assert!(trainer.writes.is_empty());
     assert!(
-        log.interventions.is_empty(),
-        "a refused switch records no intervention"
+        trainer.writes.is_empty(),
+        "no setpoint write reaches a read-only trainer"
     );
+    assert_eq!(
+        trainer.releases, 0,
+        "a read-only trainer takes no control command"
+    );
+    assert_eq!(mode_switches(&log, &ride), vec![ControlMode::Erg]);
+
+    // A repeated switch to ERG is a no-op: no second row and no write.
+    let again = switch(&mut host, &mut trainer, &mut log, &clock, ControlMode::Erg).unwrap();
+    assert_eq!(again.control_mode, ControlMode::Erg);
+    assert!(trainer.writes.is_empty());
+    assert_eq!(mode_switches(&log, &ride), vec![ControlMode::Erg]);
 }
 
 #[test]
@@ -753,17 +768,44 @@ fn an_erg_ride_without_a_device_switches_to_sim_with_no_release_write() {
     assert!(trainer.writes.is_empty());
     assert_eq!(mode_switches(&log, &ride), vec![ControlMode::Sim]);
 
-    // The counter-direction still refuses: without a control channel there is
-    // no ERG (§8.8 rule 5, DEV-05).
-    let refused = switch(&mut host, &mut trainer, &mut log, &clock, ControlMode::Erg).unwrap_err();
+    // SIM → ERG without a control channel is the symmetric record-only mode
+    // change (WKT-18, §8.8): the plan target stays visible, nothing is written
+    // and one ModeSwitch row records the switch.
+    let erg = switch(&mut host, &mut trainer, &mut log, &clock, ControlMode::Erg).unwrap();
+    assert_eq!(erg.control_mode, ControlMode::Erg);
+    assert!(!erg.enforcing, "record-only ERG enforces nothing");
+    assert_eq!(erg.setpoint, SetpointState::Idle);
+    assert_eq!(erg.written_target_w, None);
     assert_eq!(
-        refused,
-        AppError::Port(PortError::Unsupported(NO_DEVICE_REASON))
+        erg.target_w,
+        Some(watts(200)),
+        "the target stays the plan's displayed reference"
     );
     assert_eq!(
-        snapshot(&mut host, &mut trainer, &mut log, &clock).control_mode,
-        ControlMode::Sim,
-        "the refused counter-switch leaves the ride in SIM"
+        trainer.releases, 0,
+        "there is still no control channel to release"
+    );
+    assert!(trainer.writes.is_empty());
+    assert_eq!(
+        mode_switches(&log, &ride),
+        vec![ControlMode::Sim, ControlMode::Erg]
+    );
+
+    // A second round trip adds one row per switch and still writes nothing.
+    let sim = switch(&mut host, &mut trainer, &mut log, &clock, ControlMode::Sim).unwrap();
+    assert_eq!(sim.control_mode, ControlMode::Sim);
+    let erg = switch(&mut host, &mut trainer, &mut log, &clock, ControlMode::Erg).unwrap();
+    assert_eq!(erg.control_mode, ControlMode::Erg);
+    assert!(trainer.writes.is_empty());
+    assert_eq!(trainer.releases, 0);
+    assert_eq!(
+        mode_switches(&log, &ride),
+        vec![
+            ControlMode::Sim,
+            ControlMode::Erg,
+            ControlMode::Sim,
+            ControlMode::Erg
+        ]
     );
 }
 
@@ -801,17 +843,278 @@ fn a_read_only_trainer_switches_from_erg_to_sim_without_a_release() {
     assert!(trainer.writes.is_empty());
     assert_eq!(mode_switches(&log, &ride), vec![ControlMode::Sim]);
 
-    // Back to ERG stays refused with the labelled DEV-01 reason.
-    let refused = switch(&mut host, &mut trainer, &mut log, &clock, ControlMode::Erg).unwrap_err();
+    // Back to ERG is the symmetric record-only mode change (WKT-18, §8.8):
+    // the plan target stays visible, no write reaches the trainer and one
+    // ModeSwitch row records the switch.
+    let erg = switch(&mut host, &mut trainer, &mut log, &clock, ControlMode::Erg).unwrap();
+    assert_eq!(erg.control_mode, ControlMode::Erg);
+    assert!(!erg.enforcing, "a read-only trainer enforces nothing");
+    assert_eq!(erg.setpoint, SetpointState::Idle);
+    assert_eq!(erg.written_target_w, None);
+    assert_eq!(erg.target_w, Some(watts(200)));
+    assert!(
+        trainer.writes.is_empty(),
+        "no setpoint write reaches a read-only trainer"
+    );
+    assert_eq!(trainer.releases, 0, "the switch sent no control command");
     assert_eq!(
-        refused,
-        AppError::Port(PortError::Unsupported(
-            MissingCharacteristic::ControlPoint.reason()
-        ))
+        mode_switches(&log, &ride),
+        vec![ControlMode::Sim, ControlMode::Erg]
+    );
+}
+
+/// One record-only planned ride (DEV-05 no device) driven for twelve 1 Hz
+/// steps with the given switch schedule.
+struct RecordOnlyRide {
+    observations: Vec<(i64, Option<Watt>, usize)>,
+    samples: Vec<Sample>,
+    interventions: Vec<InterventionKind>,
+    checksum: String,
+}
+
+fn run_record_only_planned_ride(schedule: &[(usize, ControlMode)]) -> RecordOnlyRide {
+    let mut host = host_with(steady_template(), SessionSettings::default()).with_no_device();
+    let mut trainer = fake_trainer().with_samples(12);
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(EPOCH_MS);
+    host.choose("test-control-steady").unwrap();
+    let running = with_ports(&mut trainer, &mut log, &clock, |ports| host.go(ports)).unwrap();
+    let ride = running.ride_id.clone().unwrap();
+    assert_eq!(running.control_mode, ControlMode::Erg);
+    assert!(!running.enforcing);
+    let checksum = running
+        .plan
+        .as_ref()
+        .map(|plan| plan.checksum().to_string())
+        .expect("the plan is in memory");
+
+    let mut observations = Vec::new();
+    let mut mode = ControlMode::Erg;
+    for step in 1..=12usize {
+        clock.advance_ms(1_000);
+        with_ports(&mut trainer, &mut log, &clock, |ports| host.tick(ports)).unwrap();
+        let pumped =
+            with_ports(&mut trainer, &mut log, &clock, |ports| host.pump(ports, 1)).unwrap();
+        assert_eq!(pumped, 1, "one sample per step");
+        for &(_, to) in schedule.iter().filter(|(at, _)| *at == step) {
+            let after = switch(&mut host, &mut trainer, &mut log, &clock, to).unwrap();
+            mode = to;
+            assert_eq!(after.control_mode, to);
+            assert!(!after.enforcing, "record-only ERG enforces nothing");
+            assert_eq!(after.setpoint, SetpointState::Idle);
+            assert_eq!(after.written_target_w, None);
+            assert_eq!(after.target_w, Some(watts(200)));
+        }
+        let after = snapshot(&mut host, &mut trainer, &mut log, &clock);
+        assert_eq!(after.control_mode, mode);
+        assert_eq!(
+            after.plan.as_ref().map(|plan| plan.checksum().to_string()),
+            Some(checksum.clone()),
+            "a switch leaves the plan checksum untouched"
+        );
+        observations.push((
+            after.elapsed_ms,
+            after.target_w,
+            after.block_index.unwrap_or(usize::MAX),
+        ));
+    }
+    assert!(trainer.writes.is_empty(), "a record-only ride never writes");
+    assert_eq!(
+        trainer.releases, 0,
+        "there is no control channel to release"
+    );
+    let samples = log
+        .samples
+        .iter()
+        .find(|(id, _)| *id == ride)
+        .map(|(_, samples)| samples.clone())
+        .expect("the ride has a sample log");
+    let interventions = log
+        .interventions
+        .iter()
+        .filter(|(id, _)| *id == ride)
+        .map(|(_, row)| row.kind.clone())
+        .collect();
+    RecordOnlyRide {
+        observations,
+        samples,
+        interventions,
+        checksum,
+    }
+}
+
+#[test]
+fn a_record_only_planned_round_trip_disturbs_neither_record_nor_clock() {
+    // DEV-05: a planned ride started without a trainer in ERG round-trips
+    // ERG → SIM → ERG → SIM → ERG as a record-only mode change. Against a ride
+    // with no switches on the same script, the sample log, the clock and the
+    // plan target are identical and only the ModeSwitch rows differ (WKT-18,
+    // §8.8, NFR-58).
+    let control = run_record_only_planned_ride(&[]);
+    assert!(control.interventions.is_empty());
+    assert_eq!(control.samples.len(), 12);
+
+    let schedule = [
+        (2, ControlMode::Sim),
+        (4, ControlMode::Erg),
+        (7, ControlMode::Sim),
+        (10, ControlMode::Erg),
+    ];
+    let switched = run_record_only_planned_ride(&schedule);
+
+    assert_eq!(switched.checksum, control.checksum);
+    assert_eq!(
+        switched.samples, control.samples,
+        "the round trip drops no sample and rewrites no sample"
     );
     assert_eq!(
-        snapshot(&mut host, &mut trainer, &mut log, &clock).control_mode,
-        ControlMode::Sim
+        switched.observations, control.observations,
+        "the switch moves neither the clock, the block nor the displayed target"
     );
-    assert_eq!(trainer.releases, 0, "the refused switch sent no write");
+    let switches: Vec<ControlMode> = switched
+        .interventions
+        .iter()
+        .filter_map(|kind| match kind {
+            InterventionKind::ModeSwitch { to } => Some(*to),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        switches,
+        vec![
+            ControlMode::Sim,
+            ControlMode::Erg,
+            ControlMode::Sim,
+            ControlMode::Erg
+        ],
+        "exactly one ModeSwitch row per switch"
+    );
+    assert_eq!(
+        switched.interventions.len(),
+        4,
+        "the round trip records nothing but the four ModeSwitch rows"
+    );
+}
+
+#[test]
+fn a_record_only_sim_to_erg_during_pause_stays_paused_and_writes_nothing() {
+    // WKT-18, §8.8, LIVE-12: SIM → ERG on a paused record-only planned ride is
+    // a mode change only — the pause stays, there is no 20 % hold write, the
+    // plan target stays displayed and resume's 5 s lead-in writes nothing.
+    let mut host = host_with(steady_template(), SessionSettings::default()).with_no_device();
+    let mut trainer = fake_trainer();
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(EPOCH_MS);
+    host.choose("test-control-steady").unwrap();
+    let running = with_ports(&mut trainer, &mut log, &clock, |ports| host.go(ports)).unwrap();
+    let ride = running.ride_id.clone().unwrap();
+    switch(&mut host, &mut trainer, &mut log, &clock, ControlMode::Sim).unwrap();
+
+    let paused = with_ports(&mut trainer, &mut log, &clock, |ports| host.pause(ports)).unwrap();
+    assert!(paused.paused);
+    assert!(trainer.writes.is_empty());
+
+    let erg = switch(&mut host, &mut trainer, &mut log, &clock, ControlMode::Erg).unwrap();
+    assert!(erg.paused, "the switch does not lift the pause");
+    assert_eq!(erg.control_mode, ControlMode::Erg);
+    assert!(!erg.enforcing);
+    assert_eq!(erg.setpoint, SetpointState::Idle);
+    assert_eq!(erg.written_target_w, None);
+    assert_eq!(
+        erg.target_w,
+        Some(watts(200)),
+        "the plan target stays, not a 20 % pause hold"
+    );
+    assert!(trainer.writes.is_empty());
+    assert_eq!(trainer.releases, 0);
+    assert_eq!(
+        mode_switches(&log, &ride),
+        vec![ControlMode::Sim, ControlMode::Erg]
+    );
+
+    let resumed = with_ports(&mut trainer, &mut log, &clock, |ports| host.resume(ports)).unwrap();
+    assert!(resumed.in_lead_in, "resume runs the 5 s lead-in");
+    assert_eq!(resumed.written_target_w, None);
+    assert!(
+        trainer.writes.is_empty(),
+        "resume writes nothing record-only"
+    );
+    clock.advance_ms(5_000);
+    assert_eq!(
+        with_ports(&mut trainer, &mut log, &clock, |ports| host.tick(ports)).unwrap(),
+        Some(PauseEvent::LeadInComplete)
+    );
+    let running = snapshot(&mut host, &mut trainer, &mut log, &clock);
+    assert_eq!(running.control_mode, ControlMode::Erg);
+    assert!(!running.paused);
+    assert_eq!(running.written_target_w, None);
+    assert!(trainer.writes.is_empty());
+}
+
+#[test]
+fn a_record_only_planned_ride_steps_the_scale_and_next_without_writes() {
+    // WKT-29, WKT-12 on a record-only ERG planned ride after the round trip:
+    // the scale step and Next move the displayed target and record their
+    // interventions, while no write reaches a trainer (WKT-18, §8.8).
+    let mut host = host_with(steady_template(), SessionSettings::default()).with_no_device();
+    let mut trainer = fake_trainer();
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(EPOCH_MS);
+    host.choose("test-control-steady").unwrap();
+    let running = with_ports(&mut trainer, &mut log, &clock, |ports| host.go(ports)).unwrap();
+    let ride = running.ride_id.clone().unwrap();
+    switch(&mut host, &mut trainer, &mut log, &clock, ControlMode::Sim).unwrap();
+    switch(&mut host, &mut trainer, &mut log, &clock, ControlMode::Erg).unwrap();
+
+    let stepped = with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.step_scale(ports, 1)
+    })
+    .unwrap();
+    assert_eq!(stepped.scale_percent, 101);
+    assert_eq!(
+        stepped.target_w,
+        Some(watts(202)),
+        "100 % of 200 W at 101 % is 202 W"
+    );
+    assert_eq!(stepped.written_target_w, None);
+    assert!(trainer.writes.is_empty());
+
+    let next = with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.next_block(ports)
+    })
+    .unwrap();
+    assert_eq!(next.block_index, Some(1));
+    assert_eq!(
+        next.target_w,
+        Some(watts(162)),
+        "80 % of 200 W at 101 % is 161.6 W → 162 W"
+    );
+    assert_eq!(next.written_target_w, None);
+    assert!(trainer.writes.is_empty());
+    assert_eq!(trainer.releases, 0);
+
+    let kinds: Vec<InterventionKind> = log
+        .interventions
+        .iter()
+        .filter(|(id, _)| *id == ride)
+        .map(|(_, row)| row.kind.clone())
+        .collect();
+    assert_eq!(kinds.len(), 4);
+    assert!(matches!(
+        kinds[0],
+        InterventionKind::ModeSwitch {
+            to: ControlMode::Sim
+        }
+    ));
+    assert!(matches!(
+        kinds[1],
+        InterventionKind::ModeSwitch {
+            to: ControlMode::Erg
+        }
+    ));
+    assert!(matches!(
+        kinds[2],
+        InterventionKind::ScaleStep { step_count: 1, .. }
+    ));
+    assert!(matches!(kinds[3], InterventionKind::NextBlock));
 }
