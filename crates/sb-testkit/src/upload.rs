@@ -123,42 +123,6 @@ impl UploadPort for PanickingUpload {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use sb_domain::RideId;
-    use std::panic::{AssertUnwindSafe, catch_unwind};
-
-    #[test]
-    fn the_panicking_upload_double_counts_the_call_then_panics_without_the_key() {
-        let upload = PanickingUpload::new();
-        assert_eq!(upload.call_count(), 0);
-        let request = UploadRequest {
-            destination: SyncDestination::Intervals,
-            ride_id: RideId::new("ride-offline-0").unwrap(),
-            external_id: "statsbiker:ride-offline-0".to_string(),
-            file_name: "ride.fit".to_string(),
-            fit_bytes: b"FIT".to_vec(),
-            name: "Free ride".to_string(),
-            api_key: Secret::new("test-key-not-real"),
-        };
-        let failure = catch_unwind(AssertUnwindSafe(|| upload.upload(&request)))
-            .expect_err("the double panics instead of uploading");
-        let message = failure
-            .downcast_ref::<String>()
-            .cloned()
-            .or_else(|| {
-                failure
-                    .downcast_ref::<&str>()
-                    .map(|text| (*text).to_string())
-            })
-            .unwrap_or_default();
-        assert!(message.contains("PLT-05"), "{message}");
-        assert!(!message.contains("test-key-not-real"), "{message}");
-        assert_eq!(upload.call_count(), 1);
-    }
-}
-
 #[derive(Default)]
 struct UploadState {
     requests: Vec<CapturedUpload>,
@@ -392,5 +356,41 @@ impl RideFilePort for FakeRideFile {
             bytes: bytes.clone(),
         });
         Ok(bytes)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sb_domain::RideId;
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    #[test]
+    fn the_panicking_upload_double_counts_the_call_then_panics_without_the_key() {
+        let upload = PanickingUpload::new();
+        assert_eq!(upload.call_count(), 0);
+        let request = UploadRequest {
+            destination: SyncDestination::Intervals,
+            ride_id: RideId::new("ride-offline-0").unwrap(),
+            external_id: "statsbiker:ride-offline-0".to_string(),
+            file_name: "ride.fit".to_string(),
+            fit_bytes: b"FIT".to_vec(),
+            name: "Free ride".to_string(),
+            api_key: Secret::new("test-key-not-real"),
+        };
+        let failure = catch_unwind(AssertUnwindSafe(|| upload.upload(&request)))
+            .expect_err("the double panics instead of uploading");
+        let message = failure
+            .downcast_ref::<String>()
+            .cloned()
+            .or_else(|| {
+                failure
+                    .downcast_ref::<&str>()
+                    .map(|text| (*text).to_string())
+            })
+            .unwrap_or_default();
+        assert!(message.contains("PLT-05"), "{message}");
+        assert!(!message.contains("test-key-not-real"), "{message}");
+        assert_eq!(upload.call_count(), 1);
     }
 }
