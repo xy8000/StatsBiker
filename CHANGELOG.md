@@ -8,6 +8,36 @@ footer also name.
 
 <!-- Entries are prepended below this line by the release workflow. -->
 
+## v0.1.16 — 2026-12-24
+
+### Fixes
+
+- **ui**: shared 40 px accent header band for the wide interval table (#347) (`700743b`)
+- **shell**: hold the device lane's wake mutex in submit (missed wakeup, coverage flake) (`bfc0343`)
+- **ui**: hide the SIM gear stepper's label line, 44 px like the watt stepper (#349) (`8e6c453`)
+- **store**: release the test borrow before dropping the connection (#348 CI) (`36b920c`)
+- **store**: retry the migration lock across the migration-run budget (#348 CI) (`f8d651b`)
+- **workout,core**: free ride renders the workout composition without plan/target (#348) (`1ed81e1`)
+- **workout**: planned ride in SIM shows and writes the SIM gear 0..=9 (#346) (`b0fe4fd`)
+- **core**: clippy-clean record-only round-trip helper and refresh OpenProject mirror (#345) (`4d1a730`)
+- **core**: record-only SIM→ERG on planned rides without a trainer (#345) (`3b37d8a`)
+- **ui**: Settings Sync card as the entry into the Sync screen (issue 344) (`2841d0f`)
+
+### Refactoring
+
+- **core,ui**: share intent, pump and reconnect helpers, drop dead bindings (`98c9ed9`)
+
+### Documentation
+
+- **penpot**: issue 347 screenshots of the summary tables (1440x900, 390x844) (`ff15f0f`)
+- **penpot**: issue 346 screenshots of the planned ride in SIM (390x844, 1440x900) (`0da63ce`)
+
+### Tests
+
+- **shell**: stabilise the blocked-lane timing windows (#347 CI) (`659d5fd`)
+- **shell**: let the device-lane sink count the handled completion (#349 CI) (`22415f4`)
+- **store**: use match instead of err().expect() to satisfy clippy (#348 CI) (`af42427`)
+- **store**: cover the expired migration-lock budget branch (#348 CI) (`e096449`)
 ## v0.1.15 — 2026-12-23
 
 ### Features
