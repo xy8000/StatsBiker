@@ -686,6 +686,133 @@ mod tests {
         );
     }
 
+    /// A queued ride and a finished upload are part of the sync summary and
+    /// its report entries: the last upload instant, the queue row's wait,
+    /// attempts and redacted error line (BE-78, DEV-10).
+    #[test]
+    fn a_queued_ride_and_a_finished_upload_are_in_the_sync_entries() {
+        use sb_ports::{SyncActor, SyncAuditEntry, SyncDestination, SyncFailure};
+        use sb_testkit::InMemorySyncQueue;
+
+        let ride = sb_domain::RideId::new("ride-1777").unwrap();
+        let mut queue = InMemorySyncQueue::new();
+        queue
+            .enqueue(
+                &ride,
+                SyncDestination::Intervals,
+                1_700_000_000_000,
+                "fnv1a64:abc",
+            )
+            .expect("the ride is queued");
+        queue
+            .record_failure(
+                &ride,
+                SyncDestination::Intervals,
+                &SyncFailure {
+                    attempt: 1,
+                    next_attempt_at_ms: Some(1_700_000_060_000),
+                    http_status: Some(429),
+                    error_text: Some("HTTP 429 Too Many Requests"),
+                    at_ms: 1_700_000_010_000,
+                },
+            )
+            .expect("the failed attempt is recorded");
+        queue
+            .audit_append(&SyncAuditEntry {
+                ride_id: Some(ride.clone()),
+                at_ms: 1_700_000_005_000,
+                destination: SyncDestination::Intervals,
+                category: "rideUpload".to_owned(),
+                event: "upload".to_owned(),
+                outcome: "uploaded".to_owned(),
+                http_status: Some(201),
+                error_text: None,
+                actor: SyncActor::Automatic,
+            })
+            .expect("the audit row is written");
+
+        let log = InMemoryLog::default();
+        let switches = InMemorySyncSwitches::new();
+        let mut records = InMemorySyncCredentials::new();
+        let mut secrets = InMemorySecrets::new();
+        set_credential(
+            &mut secrets,
+            &mut records,
+            &Secret::new("test-key-not-real"),
+            1_000,
+        )
+        .expect("the credential saves");
+        let schema = FixedSchema { version: 28 };
+        let view = diagnostics(
+            &probe(),
+            "0.1.17",
+            &storage(),
+            &schema,
+            &preview(),
+            DiagnosticsSyncPorts {
+                switches: &switches,
+                queue: &queue,
+                records: &records,
+                secrets: &secrets,
+                log: &log,
+            },
+        )
+        .expect("the diagnostics read answers");
+        let summary = view
+            .sync_summary
+            .as_ref()
+            .expect("the destination is configured");
+        assert_eq!(summary.last_synced_at_epoch_ms, Some(1_700_000_005_000));
+        assert_eq!(summary.next_attempt_at_epoch_ms, Some(1_700_000_060_000));
+        assert_eq!(summary.queued_count, 1);
+        assert_eq!(summary.queue.len(), 1);
+        let row = &summary.queue[0];
+        assert_eq!(row.ride_id, "ride-1777");
+        assert_eq!(row.started_at_epoch_ms, 1_700_000_000_000);
+        assert_eq!(row.workout_name, None);
+        assert_eq!(row.state, "failed");
+        assert_eq!(row.attempts, 1);
+        assert_eq!(row.next_attempt_at_epoch_ms, Some(1_700_000_060_000));
+        assert_eq!(row.http_status, Some(429));
+        assert_eq!(
+            row.error_text.as_deref(),
+            Some("HTTP 429 Too Many Requests")
+        );
+
+        let entries = report_entries(&view);
+        let sync = entries
+            .iter()
+            .find(|entry| entry.entry == "sync")
+            .expect("the sync entry is in the report");
+        let field = |name: &str| -> &str {
+            sync.fields
+                .iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| value.as_str())
+                .expect("the field is present")
+        };
+        assert_eq!(field("last_synced_at_epoch_ms"), "1700000005000");
+        assert_eq!(field("next_attempt_at_epoch_ms"), "1700000060000");
+        assert_eq!(field("queued_count"), "1");
+        let queued = entries
+            .iter()
+            .find(|entry| entry.entry == "sync_queue")
+            .expect("the queue row is in the report");
+        let queued_field = |name: &str| -> &str {
+            queued
+                .fields
+                .iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| value.as_str())
+                .expect("the field is present")
+        };
+        assert_eq!(queued_field("ride_id"), "ride-1777");
+        assert_eq!(queued_field("state"), "failed");
+        assert_eq!(queued_field("attempts"), "1");
+        assert_eq!(queued_field("http_status"), "429");
+        assert_eq!(queued_field("error_text"), "HTTP 429 Too Many Requests");
+    }
+
     /// A store whose schema cannot be read is a loud non-retryable error, never
     /// a silent zero (BE-78, BE-70's rule).
     #[test]

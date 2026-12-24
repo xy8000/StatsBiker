@@ -362,6 +362,26 @@ fn a_fresh_shell_answers_diagnostics_and_exports_both_formats_with_parity() {
     shell.shutdown();
 }
 
+/// A missing database file is a loud non-retryable diagnostics error, never a
+/// silent zero (BE-78).
+#[test]
+fn a_missing_database_file_is_a_non_retryable_diagnostics_error() {
+    let data = TempDir::new("missing-db");
+    let shell = shell_in(&data, quiet_probe(), String::new());
+    fs::remove_file(data.path().join(sb_adapter_store::DATABASE_FILE_NAME))
+        .expect("the database file is removed while the shell holds it open");
+    let error = shell
+        .diagnostics()
+        .expect_err("the storage read fails loudly");
+    assert!(!error.retryable, "{}", error.message);
+    assert!(
+        error.message.contains("could not read the size of"),
+        "{}",
+        error.message
+    );
+    shell.shutdown();
+}
+
 #[test]
 fn a_seeded_store_counts_its_rides_and_a_configured_destination_adds_the_sync_summary() {
     let data = TempDir::new("seeded");

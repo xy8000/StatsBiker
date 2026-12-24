@@ -400,6 +400,35 @@ mod tests {
     }
 
     #[test]
+    fn malformed_text_lines_are_refused() {
+        assert!(parse_text("build\tno-equals\n").is_none());
+        assert!(parse_text("build\t=value\n").is_none());
+        assert!(parse_text("build\tversion=\\q\n").is_none());
+        // A comment and a blank line are skipped; an entry word without
+        // fields is a valid entry.
+        let parsed = parse_text("# header\n\nbuild\n").expect("comments are skipped");
+        assert_eq!(
+            parsed,
+            vec![ParsedReportEntry {
+                entry: "build".to_owned(),
+                fields: Vec::new(),
+            }]
+        );
+    }
+
+    #[test]
+    fn a_control_character_is_escaped_in_the_json_report() {
+        let entries = vec![diagnostics_report_entry(
+            "sync_queue",
+            vec![("error_text", "bell\u{1}text".to_owned())],
+        )];
+        let json = to_json(&entries);
+        assert!(json.contains("bell\\u0001text"), "{json}");
+        let value: serde_json::Value = serde_json::from_str(&json).expect("valid JSON");
+        assert_eq!(value["entries"][0]["fields"]["error_text"], "bell\u{1}text");
+    }
+
+    #[test]
     fn the_format_word_parses_both_known_exports_and_refuses_others() {
         assert_eq!(
             DiagnosticsExportFormat::parse("json"),
