@@ -57,6 +57,13 @@ pub const DATABASE_FILE_NAME: &str = "statsbiker.db";
 /// error instead of a hang.
 pub const BUSY_TIMEOUT: Duration = Duration::from_millis(3_000);
 
+/// How long an opening instance waits for another instance's migration run
+/// before giving up (#282 R2): a migration run is many short transactions,
+/// each committed on its own, so the wait can span the whole run — longer
+/// than any single commit or checkpoint the `BUSY_TIMEOUT` covers. A lock
+/// held for the whole budget still fails loudly with `database is locked`.
+const MIGRATION_WAIT: Duration = Duration::from_secs(30);
+
 /// A Rust step that runs inside the migration transaction after its SQL.
 type MigrationBackfill = fn(&SqliteStore, &rusqlite::Transaction<'_>) -> Result<(), PortError>;
 
@@ -346,9 +353,27 @@ impl SqliteStore {
     fn migrate(&self) -> Result<(), PortError> {
         let conn = self.conn();
         let target = MIGRATIONS.last().map_or(0, |m| m.version);
+        // A second starting instance may find every short migration
+        // transaction of the first one in a row; one busy-timeout window is
+        // sized for a single commit, so the begin is retried across the
+        // migration-run budget instead of failing on the first busy (#282 R2).
+        let lock_deadline = std::time::Instant::now() + MIGRATION_WAIT;
         loop {
-            let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)
-                .map_err(|e| PortError::Store(format!("sqlite: begin immediate: {e}")))?;
+            let tx = loop {
+                match Transaction::new_unchecked(conn, TransactionBehavior::Immediate) {
+                    Ok(tx) => break tx,
+                    Err(error)
+                        if sqlite_busy(&error) && std::time::Instant::now() < lock_deadline =>
+                    {
+                        std::thread::sleep(Duration::from_millis(20));
+                    }
+                    Err(error) => {
+                        return Err(PortError::Store(format!(
+                            "sqlite: begin immediate: {error}"
+                        )));
+                    }
+                }
+            };
             let current: i64 = tx
                 .query_row("PRAGMA user_version", [], |row| row.get(0))
                 .map_err(db_error)?;

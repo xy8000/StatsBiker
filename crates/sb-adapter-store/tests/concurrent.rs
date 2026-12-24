@@ -122,6 +122,38 @@ fn a_lock_held_past_the_timeout_fails_with_database_is_locked() {
     );
 }
 
+/// An open that finds another connection holding the migration write lock
+/// past the single-write `BUSY_TIMEOUT` still comes up: `migrate` retries the
+/// `BEGIN IMMEDIATE` across the migration-run budget (#282 R2). Deterministic
+/// — the lock is held by the test, no two-thread race decides the outcome.
+#[test]
+fn an_open_waits_out_a_migration_lock_past_the_busy_timeout() {
+    let dir = TempDir::new("migrate-wait");
+    drop(SqliteStore::open(dir.db()).expect("the store opens"));
+
+    let holder = Connection::open(dir.db()).expect("the second connection opens");
+    holder
+        .execute_batch("BEGIN IMMEDIATE;")
+        .expect("hold the write lock");
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(BUSY_TIMEOUT + Duration::from_millis(500));
+        holder
+            .execute_batch("COMMIT;")
+            .expect("commit the held lock");
+    });
+
+    let started = Instant::now();
+    let outcome = SqliteStore::open(dir.db());
+    let waited = started.elapsed();
+    release.join().expect("the holder thread finishes");
+
+    outcome.expect("the open waits for the migration lock instead of failing");
+    assert!(
+        waited >= BUSY_TIMEOUT,
+        "the open waited past the single-write busy timeout, took {waited:?}"
+    );
+}
+
 /// Two starts opening the same older database at the same instant: both come
 /// up on the newest schema and each migration ran exactly once (#282 R2).
 #[test]
