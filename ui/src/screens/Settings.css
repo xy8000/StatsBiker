@@ -170,12 +170,14 @@
   min-block-size: var(--density-target-min);
 }
 
-/* The Devices and Connection log cards (UI-35) carry sentence values, not
- * single metrics: at the half-width laptop card the Connection log value wraps
- * to two lines — `text-wrap: balance` splits it at a word boundary instead of
- * breaking the date `2026-12-16` after its hyphen. */
+/* The Devices, Connection log and Sync cards (UI-35, issue 344) carry sentence
+ * values, not single metrics: at the half-width laptop card the Connection log
+ * value wraps to two lines — `text-wrap: balance` splits it at a word boundary
+ * instead of breaking the date `2026-12-16` after its hyphen, and the Sync
+ * card's `Intervals.icu · •••• 7f2a` line wraps at its separator. */
 .sb-screen-settings__devices .sb-settings-card__value,
-.sb-screen-settings__connection-log .sb-settings-card__value {
+.sb-screen-settings__connection-log .sb-settings-card__value,
+.sb-screen-settings__sync .sb-settings-card__value {
   text-wrap: balance;
 }
 

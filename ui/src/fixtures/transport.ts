@@ -648,6 +648,12 @@ export function createFixtureTransport(name: string): Transport {
   // pending `scan_devices` with what it saw so far, the way the core's
   // stopped scan answers its partial list.
   let pendingScan: ((value: unknown) => void) | null = null;
+  // The confirmed Disconnect (UI-41, issue 344 e2e): the harness remembers the
+  // cleared status the `disconnect` answer returns, so the way back to the
+  // Settings Sync card reads `Intervals.icu · No key saved` / `Connect…` (the
+  // screen re-reads `sync_status` on every mount). Saving a key again drops the
+  // memory; the set still answers its saved status.
+  let disconnectedStatus: SyncStatusDto | null = null;
   const withAthleteName = (value: unknown): unknown => {
     const snapshot = structuredClone(value) as Record<string, unknown>;
     snapshot.athleteName = athleteName;
@@ -767,6 +773,10 @@ export function createFixtureTransport(name: string): Transport {
         preview: previewFor(retentionPolicy)
       });
     }
+    if (command === "set_credential") disconnectedStatus = null;
+    if (command === "sync_status" && disconnectedStatus !== null) {
+      return Promise.resolve(structuredClone(disconnectedStatus));
+    }
     if (!Object.prototype.hasOwnProperty.call(table, command)) {
       const error: ErrorDto = {
         message: `no fixture for command: ${command}`,
@@ -774,6 +784,8 @@ export function createFixtureTransport(name: string): Transport {
       };
       return Promise.reject(error);
     }
-    return Promise.resolve(structuredClone(table[command]));
+    const answer = structuredClone(table[command]);
+    if (command === "disconnect") disconnectedStatus = structuredClone(answer) as SyncStatusDto;
+    return Promise.resolve(answer);
   };
 }

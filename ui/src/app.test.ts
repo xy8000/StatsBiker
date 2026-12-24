@@ -887,22 +887,25 @@ describe("app shell routes", () => {
     expect(direct.querySelector("sb-screen-home")).not.toBeNull();
   });
 
-  it("opens the sync surface from Settings and returns to the origin (UI-36)", async () => {
+  it("opens the sync surface from the Settings Sync card and returns to the origin (UI-36, issue 344)", async () => {
     const shell = createShell({ fixture: "default" });
     await flush();
 
-    shell.navigate("settings");
+    // Home → gear → Settings, so Settings' own origin is home.
+    click(shell.querySelector("sb-screen-home sb-screen-header-phone .sb-screen-header-phone__action"));
     await flush();
+    await flush();
+    expect(shell.route).toBe("settings");
     expect(shell.querySelector("sb-screen-settings")).not.toBeNull();
 
-    // A later Settings row (or any routed action) navigates to `sync`; the
-    // shell only needs the route in the detail.
-    shell.dispatchEvent(
-      new CustomEvent("sb-action", {
-        detail: { name: "openSync", route: "sync" },
-        bubbles: true
-      })
+    // The Sync card is the real entry into the sync surface: its action
+    // carries the routed `{ name: "openSync", route: "sync" }`.
+    const syncCardAction = shell.querySelector(
+      "sb-screen-settings .sb-screen-settings__sync sb-button-secondary"
     );
+    expect(syncCardAction).not.toBeNull();
+    click(syncCardAction ?? null);
+    await flush();
     await flush();
     expect(shell.route).toBe("sync");
     const sync = shell.querySelector("sb-screen-sync");
@@ -915,8 +918,20 @@ describe("app shell routes", () => {
     // Back returns to the route sync was entered from — settings.
     click(sync?.querySelector("sb-screen-header-phone .sb-screen-header-phone__back") ?? null);
     await flush();
+    await flush();
     expect(shell.route).toBe("settings");
     expect(shell.querySelector("sb-screen-settings")).not.toBeNull();
+
+    // The second back returns to Settings' own origin (home), never back into
+    // sync (issue 344: the return from sync does not overwrite the settings origin).
+    click(
+      shell.querySelector(
+        "sb-screen-settings sb-screen-header-phone .sb-screen-header-phone__back"
+      )
+    );
+    await flush();
+    expect(shell.route).toBe("home");
+    expect(shell.querySelector("sb-screen-home")).not.toBeNull();
 
     // A direct boot into sync has no origin: back falls back to home.
     shell.remove();

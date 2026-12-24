@@ -43,6 +43,17 @@
 //     name, size, entry count, full path and `Done`; failure shows the one-line
 //     reason with `Retry` / `Cancel`. No Share, no Show in folder, no progress
 //     percentage.
+//   - Sync card (issue 344; DSN-08 decision 1's SYNC section): the one entry into
+//     the Sync screen (`sync` route, UI-36) in both widths. Value from
+//     `sync_status()` — `Intervals.icu · No key saved` / `Intervals.icu · ••••
+//     7f2a` / `Intervals.icu · HTTP 401 · Paused · •••• 7f2a`, the Sync
+//     screen's own words (`credentialSummaryText`); caption `nothing is
+//     uploaded until you connect` (DSN-08 decision 8); action `Connect…` while
+//     no key is saved, `Manage…` otherwise, emitting `{ name: "openSync",
+//     route: "sync" }` in both widths. The read is tolerant: it runs outside
+//     the `Promise.all` of `load()` (its own token), a failure leaves the
+//     value row hidden while card and action stand, and a pending read keeps
+//     the card hidden (a shell without `sync_status` never loses Settings).
 //
 // The Scale read-out line and the control-mode row of the v0.1.3 athlete
 // block are gone: the start scale is always 100 % and the cards carry only
@@ -108,6 +119,7 @@ import {
   saveMaxHr,
   saveRetentionPolicy,
   saveSettings,
+  syncStatus,
   toErrorDto,
   type AthleteSettingsDto,
   type ConnectionLogExportDto,
@@ -120,10 +132,16 @@ import {
   type PowerZoneDto,
   type RetentionPolicyDto,
   type RetentionPreviewDto,
-  type RetentionStateDto
+  type RetentionStateDto,
+  type SyncStatusDto
 } from "../ipc";
 import { SbElement } from "../lib/element";
 import { formatMetricValue, formatWatts, formatZoneLabel } from "../lib/format";
+import {
+  credentialStateOf,
+  credentialSummaryText,
+  destinationLabel
+} from "../lib/syncWords";
 import { APP_VERSION } from "../version.generated";
 import type { ScreenContext } from "./screen";
 
@@ -159,7 +177,9 @@ export const SETTINGS_ACTIONS = {
   openConnectionLog: "openConnectionLog",
   connDone: "connectionLogDone",
   connRetry: "connectionLogRetry",
-  connCancel: "connectionLogCancel"
+  connCancel: "connectionLogCancel",
+  // issue 344: the Sync card — the one entry into the Sync screen (`sync` route).
+  openSync: "openSync"
 } as const;
 
 /** The five dialogs the Settings screen can open. */
@@ -295,6 +315,35 @@ export function connectionLogValue(preview: ConnectionLogPreviewDto): string {
   const date = connectionLogDate(preview);
   if (date === "") return entries;
   return `${entries}${t("screens.settings.cards.connectionLog.join")}${t("screens.settings.cards.connectionLog.lastRide")} ${date}`;
+}
+
+// ---- issue 344: the Sync card ---------------------------------------------------
+
+/**
+ * The Sync card's value row: the destination word joined to the Sync screen's
+ * own credential line (`Intervals.icu · No key saved`, `Intervals.icu · ••••
+ * 7f2a`, `Intervals.icu · HTTP 401 · Paused · •••• 7f2a`). The words are
+ * reused, never copied: `destinationLabel` and `credentialSummaryText` from
+ * `lib/syncWords.ts` are the ones the Sync screen prints. A malformed DTO
+ * without a destination word falls back to the fixture destination
+ * (`intervals`) rather than printing an empty word.
+ */
+export function syncCardValue(dto: SyncStatusDto): string {
+  const destination =
+    typeof dto.destination === "string" && dto.destination !== "" ? dto.destination : "intervals";
+  return `${destinationLabel(destination)}${t("screens.settings.cards.sync.join")}${credentialSummaryText(dto)}`;
+}
+
+/** True when no key is saved yet: the row reads muted and the action `Connect…`. */
+export function syncCardMuted(dto: SyncStatusDto): boolean {
+  return credentialStateOf(dto) === "none";
+}
+
+/** The Sync card's one action label: `Connect…` while no key is saved, `Manage…` otherwise. */
+export function syncCardActionLabel(dto: SyncStatusDto): string {
+  return credentialStateOf(dto) === "none"
+    ? t("screens.settings.cards.sync.connect")
+    : t("screens.settings.cards.sync.manage");
 }
 
 /**
@@ -458,6 +507,7 @@ interface SettingsParts {
   privacyCard: SettingsCard;
   devicesCard: SettingsCard;
   connectionLogCard: SettingsCard;
+  syncCard: SettingsCard;
   zonesHost: HTMLDivElement;
   zonesEmpty: HTMLParagraphElement;
   errorView: EmptyState;
@@ -579,6 +629,10 @@ export class ScreenSettings extends SbElement {
   #exportBusy = false;
   #exportToken = 0;
 
+  // issue 344: the Sync card (its own tolerant read outside load()'s Promise.all)
+  #syncStatus: SyncStatusDto | null = null;
+  #syncReadFailed = false;
+
   /** Called when the error state's Retry action is pressed (set by mount). */
   retry: (() => void) | null = null;
 
@@ -638,6 +692,28 @@ export class ScreenSettings extends SbElement {
 
   set connectionLog(value: ConnectionLogPreviewDto | null) {
     this.#connectionLog = value;
+    this.requestRender();
+  }
+
+  /** The sync status read (`sync_status()`) the Sync card renders, or null. */
+  get syncStatus(): SyncStatusDto | null {
+    return this.#syncStatus;
+  }
+
+  set syncStatus(value: SyncStatusDto | null) {
+    this.#syncStatus = value;
+    if (value !== null) this.#syncReadFailed = false;
+    this.requestRender();
+  }
+
+  /** True when the `sync_status()` read failed: the card stands with an empty value row. */
+  get syncReadFailed(): boolean {
+    return this.#syncReadFailed;
+  }
+
+  set syncReadFailed(value: boolean) {
+    this.#syncReadFailed = value;
+    if (value) this.#syncStatus = null;
     this.requestRender();
   }
 
@@ -826,6 +902,7 @@ export class ScreenSettings extends SbElement {
 
     this.renderDevicesCard(parts);
     this.renderConnectionLogCard(parts);
+    this.renderSyncCard(parts);
     this.renderRetentionCard(parts);
     this.renderDialogs(parts);
   }
@@ -871,6 +948,33 @@ export class ScreenSettings extends SbElement {
       muted: preview.rideId === null,
       actionLabel: t("screens.settings.cards.connectionLog.action"),
       actionName: SETTINGS_ACTIONS.openConnectionLog
+    });
+  }
+
+  /**
+   * The Sync card (issue 344; DSN-08 decision 1's SYNC section): the one entry into
+   * the Sync screen in both widths. The card stays hidden until its own read
+   * answered — or failed: then it stands with an empty value row and the
+   * `Manage…` action, so a shell without a usable `sync_status` never costs
+   * the athlete Settings or the Sync entry.
+   */
+  private renderSyncCard(parts: SettingsParts): void {
+    const status = this.#syncStatus;
+    const failed = this.#syncReadFailed;
+    parts.syncCard.hidden = status === null && !failed;
+    if (status === null && !failed) return;
+    parts.syncCard.applyProps({
+      label: t("screens.settings.cards.sync.label"),
+      value: status === null ? "" : syncCardValue(status),
+      unit: "",
+      caption: t("screens.settings.cards.sync.caption"),
+      muted: status !== null && syncCardMuted(status),
+      credentialState: status === null ? "" : credentialStateOf(status),
+      actionLabel:
+        status === null
+          ? t("screens.settings.cards.sync.manage")
+          : syncCardActionLabel(status),
+      actionName: SETTINGS_ACTIONS.openSync
     });
   }
 
@@ -1302,6 +1406,19 @@ export class ScreenSettings extends SbElement {
     if (this.#dto === null || this.#devices === null) return;
     const route = this.wideMode ? "devices" : "pair";
     this.emit("sb-action", { name: SETTINGS_ACTIONS.openDevices, route });
+  }
+
+  /**
+   * The Sync card's action (issue 344): one route in both widths — the Sync screen
+   * (`sync`, UI-36; the shell lights the Settings rail item and remembers
+   * Settings as the sync origin). The card is hidden until its read answered
+   * or failed, so a click before that (or without the Settings DTO) is
+   * ignored.
+   */
+  private openSyncSurface(): void {
+    if (this.#dto === null) return;
+    if (this.#syncStatus === null && !this.#syncReadFailed) return;
+    this.emit("sb-action", { name: SETTINGS_ACTIONS.openSync, route: "sync" });
   }
 
   /** The Connection log card's action: open the export dialog on the choice state. */
@@ -1927,6 +2044,9 @@ export class ScreenSettings extends SbElement {
       case SETTINGS_ACTIONS.openConnectionLog:
         this.openConnectionLogDialog();
         break;
+      case SETTINGS_ACTIONS.openSync:
+        this.openSyncSurface();
+        break;
       case SETTINGS_ACTIONS.connDone:
       case SETTINGS_ACTIONS.connCancel:
         this.closeDialog("connectionLog");
@@ -1974,6 +2094,9 @@ export class ScreenSettings extends SbElement {
     const connectionLogCard = document.createElement("sb-settings-card") as SettingsCard;
     connectionLogCard.classList.add("sb-screen-settings__connection-log");
     connectionLogCard.hidden = true;
+    const syncCard = document.createElement("sb-settings-card") as SettingsCard;
+    syncCard.classList.add("sb-screen-settings__sync");
+    syncCard.hidden = true;
 
     const powerList = document.createElement("ul");
     powerList.className = "sb-screen-settings__power-list";
@@ -2004,6 +2127,7 @@ export class ScreenSettings extends SbElement {
       zonesCard,
       devicesCard,
       connectionLogCard,
+      syncCard,
       privacyCard
     );
 
@@ -2317,6 +2441,7 @@ export class ScreenSettings extends SbElement {
       privacyCard,
       devicesCard,
       connectionLogCard,
+      syncCard,
       zonesHost,
       zonesEmpty,
       errorView,
@@ -2380,9 +2505,34 @@ if (!customElements.get("sb-screen-settings")) {
 
 let active: ScreenSettings | null = null;
 let loadToken = 0;
+let syncToken = 0;
+
+/**
+ * Read `sync_status()` for the Sync card (issue 344): its own request and its own
+ * token, outside `load()`'s `Promise.all`. A failure is not the Settings
+ * error state — the card then stands with an empty value row (the same stance
+ * as the rail foot's device read, issue 334), and a late answer after unmount or a
+ * fresh load is dropped.
+ */
+function readSyncStatus(screen: ScreenSettings): void {
+  const token = ++syncToken;
+  syncStatus().then(
+    (status) => {
+      if (token !== syncToken || active !== screen) return;
+      screen.syncStatus = status;
+    },
+    () => {
+      if (token !== syncToken || active !== screen) return;
+      screen.syncReadFailed = true;
+    }
+  );
+}
 
 function load(screen: ScreenSettings): void {
   const token = ++loadToken;
+  screen.syncStatus = null;
+  screen.syncReadFailed = false;
+  readSyncStatus(screen);
   Promise.all([
     athleteSettings(),
     retentionState(),
@@ -2427,6 +2577,7 @@ export function update(dto: unknown): void {
 export function unmount(): void {
   if (active === null) return;
   loadToken += 1;
+  syncToken += 1;
   active.retry = null;
   active.setHeader = null;
   active.remove();

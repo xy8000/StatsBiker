@@ -461,8 +461,12 @@ export class SbAppShell extends SbElement {
     if (this.#booted && !isRoute(next)) return;
     // Entering settings remembers where from (UI-24: a later card can enter
     // it from history too, UI-30 from anywhere); leaving and re-entering
-    // refreshes the origin.
-    if (next === "settings" && isRoute(this.#route)) this.#settingsOrigin = this.#route;
+    // refreshes the origin. Returning from `sync` is not a new origin (issue 344):
+    // Settings → Sync → back → Settings must keep the origin Settings was
+    // entered from, or the Settings back chevron would bounce to Sync.
+    if (next === "settings" && isRoute(this.#route) && this.#route !== "sync") {
+      this.#settingsOrigin = this.#route;
+    }
     // The free-ride start step remembers where it was opened from (rideStart
     // or Home) so its back chevron returns there.
     if (next === "freeRideStart" && isRoute(this.#route)) this.#freeRideOrigin = this.#route;

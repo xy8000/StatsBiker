@@ -99,12 +99,7 @@ import {
   type SyncStatusDto
 } from "../ipc";
 import { CONFLICT_ACTIONS, ConflictSheet } from "../lib/conflictSheet";
-import {
-  CREDENTIAL_ACTIONS,
-  CredentialDialog,
-  normaliseCredentialWord,
-  type CredentialWord
-} from "../lib/credentialDialog";
+import { CREDENTIAL_ACTIONS, CredentialDialog } from "../lib/credentialDialog";
 import { SbElement } from "../lib/element";
 import {
   DISCONNECT_ACTIONS,
@@ -113,7 +108,14 @@ import {
 } from "../lib/disconnectSheet";
 import { formatClockTime } from "../lib/format";
 import { QuestionDialog } from "../lib/questionDialog";
-import { destinationLabel, stateWordLabel } from "../lib/syncWords";
+import {
+  credentialLastFour,
+  credentialStateOf,
+  credentialSummaryText,
+  destinationLabel,
+  maskedCredential,
+  stateWordLabel
+} from "../lib/syncWords";
 import {
   UPLOAD_FAILED_ACTIONS,
   UploadFailedSheet
@@ -148,12 +150,20 @@ export const SYNC_ACTIONS = {
 } as const;
 
 /**
- * The shared destination and state words live in `ui/src/lib/syncWords.ts`
- * (UI-39: the audit log and the summary's upload facts print the same words).
- * Re-exported here so the screen's own module stays the one import for its
- * callers and tests.
+ * The shared destination, state and credential words live in
+ * `ui/src/lib/syncWords.ts` (UI-39: the audit log and the summary's upload
+ * facts print the same words; issue 344: the Settings Sync card prints the same
+ * credential line). Re-exported here so the screen's own module stays the one
+ * import for its callers and tests.
  */
-export { destinationLabel, stateWordLabel };
+export {
+  credentialLastFour,
+  credentialStateOf,
+  credentialSummaryText,
+  destinationLabel,
+  maskedCredential,
+  stateWordLabel
+};
 
 /**
  * The aggregate state line (the wide header subtitle and the phone's line):
@@ -247,45 +257,6 @@ export function disconnectLabel(dto: SyncStatusDto): string {
       ? t("screens.sync.disconnect.unsyncedOne")
       : t("screens.sync.disconnect.unsyncedOther");
   return `${label}${t("screens.sync.line.separator")}${queued} ${word}`;
-}
-
-/** The credential record's state word of a status DTO (normalised). */
-export function credentialStateOf(dto: SyncStatusDto): CredentialWord {
-  const record = dto.credential as { state?: unknown } | null | undefined;
-  if (record === null || record === undefined || typeof record !== "object") return "none";
-  return normaliseCredentialWord(record.state);
-}
-
-/** The stored key's last four characters from the DTO, or "" when unknown. */
-export function credentialLastFour(dto: SyncStatusDto): string {
-  const record = dto.credential as { lastFour?: unknown } | null | undefined;
-  if (record === null || record === undefined || typeof record !== "object") return "";
-  return typeof record.lastFour === "string" ? record.lastFour : "";
-}
-
-/** `•••• 7f2a` from the last four characters; the bare mask when empty. */
-export function maskedCredential(lastFour: string): string {
-  const mask = t("screens.sync.credential.mask");
-  return lastFour === "" ? mask : `${mask} ${lastFour}`;
-}
-
-/**
- * The credential trigger line's value: `No key saved` in the empty state,
- * the masked last four when saved, and `HTTP 401 · Paused · •••• 7f2a` in the
- * rejected state (the `DSN-07 · Credential rejected` words over the masked
- * key). The DTO carries no last four for `none`.
- */
-export function credentialSummaryText(dto: SyncStatusDto): string {
-  const state = credentialStateOf(dto);
-  if (state === "none") return t("screens.sync.credential.empty");
-  const masked = maskedCredential(credentialLastFour(dto));
-  if (state === "rejected") {
-    const dot = t("screens.sync.line.separator");
-    return `${t("screens.sync.credential.rejectedHttp")}${dot}${t(
-      "screens.sync.credential.rejectedPaused"
-    )}${dot}${masked}`;
-  }
-  return masked;
 }
 
 /** The credential trigger line's action label: `Save key` or `Replace key`. */

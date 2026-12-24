@@ -1086,14 +1086,16 @@ export const strings = {
       }
     },
     // Minimal v0.2 Settings (UI-30, UI-31, Q28 = a; v0.1.6 read-only cards):
-    // the `settings` route renders five read-only cards built from one
-    // template (athlete name, FTP, max heart rate, heart-rate zones, privacy &
-    // data) and opens a dialog for every change (athlete name, FTP, max heart
-    // rate, retention). Max HR has no default (ANA-12) and the five heart-rate
-    // bands come from the core (Q35 = b, DSN-08); the athlete name has no
-    // default either — the empty name means "no name" (operator request
-    // 2026-12-20). No permissions, signals, sync, backup or restore card
-    // exists here (v0.4).
+    // the `settings` route renders read-only cards built from one template
+    // (athlete name, FTP, max heart rate, power zones, heart-rate zones,
+    // devices, connection log, sync, privacy & data) and opens a dialog for
+    // every change (athlete name, FTP, max heart rate, retention). Max HR has
+    // no default (ANA-12) and the five heart-rate bands come from the core
+    // (Q35 = b, DSN-08); the athlete name has no default either — the empty
+    // name means "no name" (operator request 2026-12-20). No permissions,
+    // signals, backup or restore card exists here (v0.4). The Sync card is the
+    // entry into the sync screen (issue 344); the connection log is DEV-10 and the
+    // devices card PLT-12 / DEV-05.
     settings: {
       title: "Settings",
       cards: {
@@ -1174,6 +1176,20 @@ export const strings = {
           join: " · ",
           caption: "written where you choose · nothing is uploaded",
           action: "Export…"
+        },
+        // issue 344: the Sync card is the one entry into the Sync screen (`sync`
+        // route, UI-36; DSN-08 decision 1's SYNC section on the shipped card
+        // grid). The value row reuses the Sync screen's own words
+        // (`credentialSummaryText` over `screens.sync.*`, joined behind
+        // `screens.sync.destination.intervals`); `caption` is DSN-08 decision 8
+        // (the same rule as the Sync screen's empty line), `connect` / `manage`
+        // are the two state-dependent action labels.
+        sync: {
+          label: "Sync",
+          caption: "nothing is uploaded until you connect",
+          connect: "Connect…",
+          manage: "Manage…",
+          join: " · "
         }
       },
       athleteNameDialog: {
