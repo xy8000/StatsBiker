@@ -54,7 +54,7 @@ list before calling it done.
 - [ ] **`N.A.` for a missing source**, in the same slot and size the value would have had —
       never `0`, never blank, never a sentence like "power not supplied".
 - [ ] **No gap list.** Sensor gaps are recorded, never surfaced.
-- [ ] **A free ride keeps the gauge**, greyed: no zone colours, no delta line.
+- [ ] **A free ride keeps the gauge**, greyed only while no watt target exists (no zone colours, no delta line); once a manual target is set the band, dot and delta are drawn (#348).
 
 ## Structure
 

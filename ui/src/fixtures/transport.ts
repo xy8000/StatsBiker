@@ -630,9 +630,16 @@ export function createFixtureTransport(name: string): Transport {
     snapshot.targetW = freeTargetW;
     snapshot.writtenTargetW = freeMode === "erg" ? freeTargetW : null;
     // The free fixture always carries a live readout; the spread keeps it.
+    // The ERG-02 band mirrors the core (issue 348): `max(10 W, 5 % of the
+    // manual target, rounded half-up)` while a manual target exists — in ERG
+    // and as the SIM reference the core keeps after the round trip — and
+    // `null` before it (the greyed gauge).
+    const toleranceW =
+      freeTargetW === null ? null : Math.max(10, Math.floor((freeTargetW * 5 + 50) / 100));
     snapshot.live = {
       ...(snapshot.live as LiveReadoutDto),
-      gearLevel: freeMode === "sim" ? freeGear : null
+      gearLevel: freeMode === "sim" ? freeGear : null,
+      toleranceW
     };
     return snapshot;
   };

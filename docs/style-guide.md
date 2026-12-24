@@ -758,7 +758,7 @@ change must be one edit in the token set, not a search across screens.
   athlete. The boundary is a hard edge, not a gradient — a gradient would imply a
   prediction the app cannot make.
 - No labels, no ticks, no scrolling. The exact times live in the `remaining` row.
-- **Free ride:** no plan, no zones — one neutral elapsed bar in `color.border.strong`.
+- **Free ride:** no plan, no zones — no progress bar.
 
 ## 16. Steppers and segmented controls (PLT-24)
 

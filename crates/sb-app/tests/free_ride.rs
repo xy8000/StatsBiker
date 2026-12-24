@@ -488,6 +488,11 @@ fn a_free_ride_switches_to_erg_sets_a_target_and_keeps_it_across_the_round_trip(
     let live = erg.live.as_ref().expect("readout");
     assert!(live.free_ride);
     assert_eq!(live.gear_level, None, "SIM resistance is not in force");
+    assert_eq!(
+        live.tolerance_w,
+        Some(watts(10)),
+        "the ERG-02 band of the manual target (200 W -> max(10, 5 %) = 10 W)"
+    );
     assert_eq!(live.graph.len(), 2, "the live graph keeps the ridden watts");
     assert_eq!(
         live.graph[0].power_w,
@@ -504,6 +509,11 @@ fn a_free_ride_switches_to_erg_sets_a_target_and_keeps_it_across_the_round_trip(
     assert_eq!(target.target_w, Some(watts(250)));
     assert_eq!(target.written_target_w, Some(watts(250)));
     assert_eq!(target.setpoint, SetpointState::Requested);
+    assert_eq!(
+        target.live.as_ref().and_then(|live| live.tolerance_w),
+        Some(watts(13)),
+        "the band follows the new target (250 W -> 13 W)"
+    );
     assert_eq!(trainer.writes, vec![watts(200), watts(250)]);
     assert_eq!(
         mode_switches(&log, &ride),
@@ -544,6 +554,11 @@ fn a_free_ride_switches_to_erg_sets_a_target_and_keeps_it_across_the_round_trip(
     assert_eq!(sim.setpoint, SetpointState::Idle);
     assert_eq!(sim.target_w, Some(watts(250)), "target kept as reference");
     assert_eq!(sim.written_target_w, None);
+    assert_eq!(
+        sim.live.as_ref().and_then(|live| live.tolerance_w),
+        Some(watts(13)),
+        "the SIM reference target keeps the ERG-02 band (LIVE-01, #348)"
+    );
     assert_eq!(trainer.releases, 2);
     assert_eq!(
         trainer.resistance_writes,

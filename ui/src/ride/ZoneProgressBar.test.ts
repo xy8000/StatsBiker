@@ -38,7 +38,6 @@ function input(overrides: Partial<ZoneBarInput> = {}): ZoneBarInput {
   return {
     segments: segments(),
     progressPermille: 0,
-    freeRide: false,
     ...overrides
   };
 }
@@ -129,15 +128,6 @@ describe("zone progress bar geometry (LIVE-11)", () => {
       barGeometry(input({ segments: [{ zone: "z2", durationS: 0 }] })).segments
     ).toEqual([]);
   });
-
-  it("is a neutral elapsed bar on a free ride, with no plan segments", () => {
-    const geometry = barGeometry(
-      input({ freeRide: true, progressPermille: 420, segments: segments() })
-    );
-    expect(geometry.freeRide).toBe(true);
-    expect(geometry.segments).toEqual([]);
-    expect(geometry.elapsedPermille).toBe(420);
-  });
 });
 
 describe("zone progress bar static mode (UI-15, WKT-23)", () => {
@@ -160,7 +150,6 @@ describe("zone progress bar static mode (UI-15, WKT-23)", () => {
     );
 
     expect(geometry.static).toBe(true);
-    expect(geometry.freeRide).toBe(false);
     expect(geometry.segments).toHaveLength(7);
     expect(geometry.segments.map((segment) => segment.zone)).toEqual([
       "z1",
@@ -243,7 +232,7 @@ describe("zone progress bar static mode (UI-15, WKT-23)", () => {
 
 describe("<sb-zone-progress-bar> element", () => {
   it("renders one segment per plan block, coloured by its zone word", async () => {
-    const element = create({ segments: segments(), progressPermille: 0, freeRide: false });
+    const element = create({ segments: segments(), progressPermille: 0 });
     await flush();
 
     expect(element.classList.contains("sb-zone-progress-bar")).toBe(true);
@@ -336,42 +325,20 @@ describe("<sb-zone-progress-bar> element", () => {
     ]);
   });
 
-  it("renders the neutral elapsed bar on a free ride", async () => {
-    const element = create({ freeRide: true, progressPermille: 420, segments: segments() });
-    await flush();
-
-    expect(element.getAttribute("data-state")).toBe("free-ride");
-    expect(element.hasAttribute("free-ride")).toBe(true);
-    expect([...element.children].map((child) => child.className)).toEqual([
-      "sb-zone-progress-bar__elapsed"
-    ]);
-    expect(element.querySelectorAll(".sb-zone-progress-bar__segment")).toHaveLength(0);
-    expect(
-      (element.querySelector(".sb-zone-progress-bar__elapsed") as HTMLElement).style.getPropertyValue(
-        "width"
-      )
-    ).toBe("42%");
-  });
-
   it("draws no text of its own (style-guide §15: no labels, no ticks)", async () => {
     const element = create({ segments: segments(), progressPermille: 500 });
     await flush();
     expect(element.textContent).toBe("");
   });
 
-  it("reads its attributes and reflects progress/free-ride", async () => {
+  it("reads its progress attribute", async () => {
     const element = document.createElement("sb-zone-progress-bar") as ZoneProgressBar;
     element.setAttribute("progress-permille", "250");
-    element.setAttribute("free-ride", "");
     document.body.appendChild(element);
     await flush();
 
     expect(element.progressPermille).toBe(250);
-    expect(element.freeRide).toBe(true);
-
-    element.freeRide = false;
-    await flush();
-    expect(element.hasAttribute("free-ride")).toBe(false);
+    expect(element.getAttribute("progress-permille")).toBe("250");
     expect(element.getAttribute("data-state")).toBe("workout");
   });
 });

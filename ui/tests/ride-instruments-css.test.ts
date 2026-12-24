@@ -149,14 +149,9 @@ describe("ZoneProgressBar.css — the zone bar (LIVE-11, WKT-26)", () => {
     expect(semantic).toContain("--color-progress-overlay: rgba(255, 255, 255, 0.85);");
   });
 
-  it("makes the free ride one neutral elapsed bar, with no zone token in sight", () => {
-    expect(css).toMatch(/\.sb-zone-progress-bar\[free-ride\]\s*\{[^}]*display:\s*block/);
-    expect(css).toMatch(
-      /\.sb-zone-progress-bar\[free-ride\]\s*\{[^}]*background-color:\s*var\(--color-border-subtle\)/
-    );
-    expect(css).toMatch(
-      /\.sb-zone-progress-bar__elapsed\s*\{[^}]*background-color:\s*var\(--color-border-strong\)/
-    );
+  it("carries no free-ride variant: a free ride mounts no bar (LIVE-11 amended 2026-12-24, #348)", () => {
+    expect(css).not.toContain("[free-ride]");
+    expect(css).not.toContain("sb-zone-progress-bar__elapsed");
   });
 
   it("keeps the segments time-proportional and the completed sheet absolute", () => {
