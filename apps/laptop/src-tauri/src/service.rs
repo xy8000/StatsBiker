@@ -26,7 +26,7 @@
 //! clock restarts exactly 5 000 ms after `Continue` instead of up to a second
 //! later on the phase of a former tick (LIVE-12, 2026-12-20).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex};
@@ -34,7 +34,10 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use sb_adapter_export::connection_log::ConnectionLogFormat;
-use sb_adapter_store::SqliteStore;
+use sb_adapter_store::{
+    DATABASE_FILE_NAME, FullStoreExport, FullStoreRestore, SqliteStore, TemplateFolder,
+    WORKOUTS_DIR_NAME,
+};
 use sb_app::{
     AppError, ConnectionLogExportFormat, DeviceEntry, DeviceMemory, HistoryQuery, Paired,
     PreRideView, RemoteCheckPorts, RunCredential, RunStop, SessionHost, SessionPorts,
@@ -46,17 +49,18 @@ use sb_domain::{
     SourcePriority, external_id, projected_ride_sync_word, remote_check_due, summarize_ride,
 };
 use sb_ipc::{
-    AthleteSettingsDto, ConnectionLogExportDto, ConnectionLogPreviewDto, DeleteRideResultDto,
-    DeviceLineDto, DeviceReadingsDto, DevicesDto, DuplicateCandidateDto, ErrorDto,
-    EstimateMaxHrDto, ExportFormatDto, ExportPreviewDto, ExportResultDto, HistoryDto,
+    AthleteSettingsDto, BackupResultDto, ConnectionLogExportDto, ConnectionLogPreviewDto,
+    DeleteRideResultDto, DeviceLineDto, DeviceReadingsDto, DevicesDto, DuplicateCandidateDto,
+    ErrorDto, EstimateMaxHrDto, ExportFormatDto, ExportPreviewDto, ExportResultDto, HistoryDto,
     HistoryQueryDto, HomeDto, MergeResultDto, MergeRidesDto, PairedDto, PreRideContext, PreRideDto,
-    RetentionPolicyDto, RetentionPreviewDto, RetentionStateDto, RideSyncFacts, SaveAthleteNameDto,
-    SaveMaxHrDto, SaveSettingsDto, ScanResultDto, SessionStateDto, SummaryDto, SyncAuditDto,
-    SyncAuditExportDto, SyncAuditPreviewDto, SyncConflictDto, SyncStatusDto, SyncSwitchesDto,
-    WorkoutLibraryDto, apply_ride_sync, athlete_settings_dto, connection_log_export_dto,
-    connection_log_preview_dto, delete_ride_result_dto, device_entry_line, device_readings_dto,
-    devices_dto, duplicate_candidates_dto, export_preview_dto, export_result_dto, history_dto,
-    library_dto, merge_result_dto, planned_entry_dto, pre_ride_dto, retention_preview_dto,
+    RestoreResultDto, RetentionPolicyDto, RetentionPreviewDto, RetentionStateDto, RideSyncFacts,
+    SaveAthleteNameDto, SaveMaxHrDto, SaveSettingsDto, ScanResultDto, SessionStateDto, SummaryDto,
+    SyncAuditDto, SyncAuditExportDto, SyncAuditPreviewDto, SyncConflictDto, SyncStatusDto,
+    SyncSwitchesDto, WorkoutLibraryDto, apply_ride_sync, athlete_settings_dto, backup_result_dto,
+    connection_log_export_dto, connection_log_preview_dto, delete_ride_result_dto,
+    device_entry_line, device_readings_dto, devices_dto, duplicate_candidates_dto,
+    export_preview_dto, export_result_dto, history_dto, library_dto, merge_result_dto,
+    planned_entry_dto, pre_ride_dto, restore_result_dto, retention_preview_dto,
     retention_state_dto, ride_detail_dto, scan_result_dto, session_state, summary_dto,
     sync_audit_dto, sync_audit_export_dto, sync_audit_preview_dto, sync_conflict_dto,
     sync_status_dto, sync_switches_from,
@@ -91,6 +95,10 @@ const SYNC_DESTINATION_WORD: &str = "intervals";
 /// longer wait (the 2 h/6 h ladder steps) is re-checked every minute so a
 /// switch or a new credential is honoured promptly.
 const SYNC_WAIT_CAP: Duration = Duration::from_secs(60);
+
+/// Per-process counter that makes the restore's placeholder and safety
+/// directories unique beside a concurrent restore (BE-73).
+static NEXT_RESTORE_DIR: AtomicU64 = AtomicU64::new(0);
 
 /// The last ride that finished, kept so both `finish_ride` (a second tap
 /// returns the same finalisation, DATA-02) and `ride_summary` recompute its
@@ -988,6 +996,178 @@ impl ShellInner {
             stored.model.sample_count,
             &written.place,
         ))
+    }
+
+    /// `backup_store` (BE-73, DATA-10): dump the full store through the
+    /// documented format (`StoreExportPort`) and write the document
+    /// atomically to `destination_path` with the export writer's helper
+    /// (`BackupFilesPort`: a temp file beside the target, synced, then renamed
+    /// over it). The suggested dialog default is the core's
+    /// `statsbiker-backup-YYYYMMDD-HHMMSS.json`; the path is the one the
+    /// operator chose. A failed write leaves no partial file and a previous
+    /// file at that path stays whole; a refused document and an empty path
+    /// are non-retryable. No job, progress or cancel-while-writing.
+    pub(crate) fn backup_store(
+        &mut self,
+        destination_path: &str,
+    ) -> Result<BackupResultDto, ErrorDto> {
+        if destination_path.trim().is_empty() {
+            return Err(message_error("the backup destination path is empty"));
+        }
+        let data_dir = self.store_data_dir()?;
+        let templates =
+            TemplateFolder::open_in_data_dir(&data_dir, &self.runtime.log).map_err(port_error)?;
+        let export = FullStoreExport::new(&self.runtime.log, &templates);
+        let files = sb_adapter_export::BackupFiles::new();
+        let written = sb_app::backup_store(&export, &files, destination_path)
+            .map_err(|error| to_error(&error))?;
+        Ok(backup_result_dto(&written))
+    }
+
+    /// `restore_backup` (BE-73, DATA-10): restore the backup document at
+    /// `source_path` into this shell's data directory — the fresh instance
+    /// the operator chose — and answer the restore report.
+    ///
+    /// **Refusals before any write:** the command refuses without `confirmed`
+    /// (NFR-15); the document's `format_version` is read and validated before
+    /// anything else, so a newer version answers a non-retryable refusal and
+    /// leaves the store untouched; and the open store must be fresh (no ride
+    /// at all — history list and unfinished ride both empty), otherwise the
+    /// restore is refused and the live store stays whole.
+    ///
+    /// A fresh store opened by the shell already holds its empty database
+    /// and the seeded starter folder, which the store adapter's restore
+    /// refuses as a non-empty target. The fresh store's files are therefore
+    /// set aside in a sibling safety directory (the open handles are parked on
+    /// a placeholder store in the temp dir first so the files are closed), the
+    /// document is restored into the now-empty data directory, and the shell
+    /// reopens the restored store, library, settings and session host. A
+    /// failed restore puts the fresh store back and reopens it, so the shell
+    /// is never left pointing at a half-restored directory.
+    pub(crate) fn restore_backup(
+        &mut self,
+        source_path: &str,
+        confirmed: bool,
+    ) -> Result<RestoreResultDto, ErrorDto> {
+        if !confirmed {
+            return Err(to_error(&AppError::RestoreNotConfirmed));
+        }
+        if source_path.trim().is_empty() {
+            return Err(message_error("the backup source path is empty"));
+        }
+        let files = sb_adapter_export::BackupFiles::new();
+        // The document is read and its format version validated before
+        // anything is written: a newer version is refused non-retryably here.
+        let _facts =
+            sb_app::restore_report_from(&files, source_path).map_err(|error| to_error(&error))?;
+        // Restore is into a fresh instance only: the open data directory must
+        // hold no ride.
+        let rides = sb_app::restore_target_rides(&self.runtime.log, &self.runtime.log)
+            .map_err(|error| to_error(&error))?;
+        if rides > 0 {
+            return Err(to_error(&AppError::RestoreTargetNotFresh { rides }));
+        }
+        let data_dir = self.store_data_dir()?;
+        let (placeholder_dir, safety_dir) = restore_scratch_paths(&data_dir);
+        let placeholder = SqliteStore::open_in_data_dir(&placeholder_dir).map_err(port_error)?;
+        let placeholder_sync = placeholder.reopen().map_err(port_error)?;
+        let old_log = std::mem::replace(&mut self.runtime.log, placeholder);
+        let old_sync = std::mem::replace(&mut self.sync_store, placeholder_sync);
+        drop(old_log);
+        drop(old_sync);
+        let outcome = match park_fresh_store(&data_dir, &safety_dir) {
+            Ok(()) => {
+                let mut restore = FullStoreRestore::new(&data_dir);
+                sb_app::restore_into_fresh(&mut restore, &files, source_path)
+                    .map_err(|error| to_error(&error))
+            }
+            Err(error) => Err(error),
+        };
+        match outcome {
+            Ok(report) => {
+                let _ = std::fs::remove_dir_all(&safety_dir);
+                let reloaded = self.reload_store(&data_dir);
+                let _ = std::fs::remove_dir_all(&placeholder_dir);
+                reloaded?;
+                Ok(restore_result_dto(
+                    report.format_version,
+                    report.rides,
+                    report.templates,
+                    report.settings,
+                    report.skipped_operational,
+                ))
+            }
+            Err(error) => {
+                let _ = unpark_fresh_store(&safety_dir, &data_dir);
+                let _ = std::fs::remove_dir_all(&safety_dir);
+                let _ = self.reload_store(&data_dir);
+                let _ = std::fs::remove_dir_all(&placeholder_dir);
+                Err(error)
+            }
+        }
+    }
+
+    /// The data directory the open store lives in (BE-73): the parent of the
+    /// database file, where the template folder and the restore target sit.
+    fn store_data_dir(&self) -> Result<PathBuf, ErrorDto> {
+        self.runtime
+            .log
+            .data_dir()
+            .map(Path::to_path_buf)
+            .ok_or_else(|| message_error("the open store has no data directory"))
+    }
+
+    /// Reopen the store at `data_dir` and rebuild the shell's in-memory views
+    /// from it (BE-73, after a restore): the database, the second sync
+    /// connection, the template library, the settings, the per-metric source
+    /// priority and an idle session host with the recovered unfinished ride
+    /// (none in a restored fresh store) and the home pre-selection. The open
+    /// handles are replaced (the old ones drop) and the session snapshot is
+    /// published again.
+    fn reload_store(&mut self, data_dir: &Path) -> Result<(), ErrorDto> {
+        let log = SqliteStore::open_in_data_dir(data_dir).map_err(port_error)?;
+        self.runtime.log = log;
+        self.sync_store = self.runtime.log.reopen().map_err(port_error)?;
+        let source =
+            TemplateFolder::open_in_data_dir(data_dir, &self.runtime.log).map_err(port_error)?;
+        let library = sb_app::WorkoutLibrary::load(&source).map_err(|error| to_error(&error))?;
+        self.runtime.library = library;
+        let settings = {
+            let usecase = Settings::new(&mut self.runtime.log);
+            usecase.load().map_err(|error| to_error(&error))?
+        };
+        let source_priority = {
+            let usecase = Settings::new(&mut self.runtime.log);
+            usecase
+                .load_source_priority()
+                .map_err(|error| to_error(&error))?
+        };
+        let today = local_date(self.runtime.clock.epoch_millis())
+            .ok_or_else(|| message_error("the system clock is outside the calendar range"))?;
+        let mut host = SessionHost::new(
+            self.runtime.library.clone(),
+            session_settings(&settings, &source_priority),
+        );
+        host.set_no_device();
+        let preselected = preselect_workout(&self.runtime.log, &self.runtime.library, &today)
+            .map_err(|error| to_error(&error))?;
+        host.set_preselection(preselected);
+        {
+            let mut ports = session_ports(&mut self.runtime);
+            host.recover(&mut ports).map_err(|error| to_error(&error))?;
+        }
+        let snapshot = {
+            let mut ports = session_ports(&mut self.runtime);
+            session_state(&host.snapshot(&mut ports))
+        };
+        self.host = host;
+        self.settings = settings;
+        self.source_priority = source_priority;
+        self.paired = None;
+        self.ride_active = false;
+        self.last_finished = None;
+        self.publish(snapshot);
+        Ok(())
     }
 
     /// `start_fresh` (DATA-01, BE-27): `Start fresh` finalises the ride the
@@ -2495,6 +2675,73 @@ fn sync_loop(lane: Arc<Lane>, signal: Arc<SyncSignal>, stop: Arc<AtomicBool>, do
     let _ = done_tx.send(());
 }
 
+/// Where one restore parks its placeholder store (a fresh database in the temp
+/// directory; the open handles move there so the fresh store's files close)
+/// and its safety directory beside the data directory (the fresh store's
+/// files are moved there while the target is emptied and replaced). The
+/// process id and a counter keep concurrent restores' paths apart.
+fn restore_scratch_paths(data_dir: &Path) -> (PathBuf, PathBuf) {
+    let unique = NEXT_RESTORE_DIR.fetch_add(1, Ordering::Relaxed);
+    let pid = std::process::id();
+    let placeholder =
+        std::env::temp_dir().join(format!("statsbiker-restore-placeholder-{pid}-{unique}"));
+    let parent = data_dir
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let name = data_dir
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("statsbiker");
+    let safety = parent.join(format!(".{name}.restore-old-{pid}-{unique}"));
+    (placeholder, safety)
+}
+
+/// Move the fresh store's database files and template folder into `safety`
+/// so `data_dir` is empty for the restore (BE-73). Only files the fresh open
+/// created are moved; any other entry in the directory makes the restore
+/// refuse its non-empty target and the caller unparks the store again.
+fn park_fresh_store(data_dir: &Path, safety: &Path) -> Result<(), ErrorDto> {
+    std::fs::create_dir_all(safety).map_err(|error| {
+        message_error(format!(
+            "could not prepare the restore staging directory: {error}"
+        ))
+    })?;
+    for suffix in ["", "-wal", "-shm", "-journal"] {
+        let name = format!("{DATABASE_FILE_NAME}{suffix}");
+        let from = data_dir.join(&name);
+        if from.exists() {
+            std::fs::rename(&from, safety.join(&name)).map_err(|error| {
+                message_error(format!("could not set the fresh store aside: {error}"))
+            })?;
+        }
+    }
+    let workouts = data_dir.join(WORKOUTS_DIR_NAME);
+    if workouts.exists() {
+        std::fs::rename(&workouts, safety.join(WORKOUTS_DIR_NAME)).map_err(|error| {
+            message_error(format!("could not set the fresh library aside: {error}"))
+        })?;
+    }
+    Ok(())
+}
+
+/// Move the fresh store's files back from `safety` into `data_dir` after a
+/// failed restore (BE-73), leaving the fresh open store as it was found.
+fn unpark_fresh_store(safety: &Path, data_dir: &Path) -> std::io::Result<()> {
+    for suffix in ["", "-wal", "-shm", "-journal"] {
+        let name = format!("{DATABASE_FILE_NAME}{suffix}");
+        let from = safety.join(&name);
+        if from.exists() {
+            std::fs::rename(&from, data_dir.join(&name))?;
+        }
+    }
+    let workouts = safety.join(WORKOUTS_DIR_NAME);
+    if workouts.exists() {
+        std::fs::rename(&workouts, data_dir.join(WORKOUTS_DIR_NAME))?;
+    }
+    Ok(())
+}
+
 impl Shell {
     /// Open the shell at `data_dir`: the one SQLite database under it holds
     /// the settings and every ride (BE-01, BE-03, Q20/ADR-0007). The production
@@ -2846,6 +3093,33 @@ impl Shell {
         let destination_path = destination_path.to_owned();
         self.lane
             .call(move |inner| inner.export_ride(&ride_id, format, &destination_path))
+    }
+
+    /// `backup_store { destinationPath }` (BE-73, DATA-10): dump the full
+    /// store to the path the operator chose with `pick_export_destination`
+    /// (the dialog default is the core's
+    /// `statsbiker-backup-YYYYMMDD-HHMMSS.json`) and answer the written state
+    /// (file name, size, ride count, full path). The write is atomic; a
+    /// failed write leaves no partial file.
+    pub fn backup_store(&self, destination_path: &str) -> Result<BackupResultDto, ErrorDto> {
+        let destination_path = destination_path.to_owned();
+        self.lane
+            .call(move |inner| inner.backup_store(&destination_path))
+    }
+
+    /// `restore_backup { sourcePath, confirmed }` (BE-73, DATA-10): restore
+    /// the backup document into a fresh data directory — this shell's own
+    /// open data directory, allowed only while it holds no ride — and answer
+    /// the restore report. Refused non-retryably without `confirmed`, for a
+    /// newer format version (before any write) and for a non-fresh store.
+    pub fn restore_backup(
+        &self,
+        source_path: &str,
+        confirmed: bool,
+    ) -> Result<RestoreResultDto, ErrorDto> {
+        let source_path = source_path.to_owned();
+        self.lane
+            .call(move |inner| inner.restore_backup(&source_path, confirmed))
     }
 
     /// Upload one finalised ride once to Intervals.icu (BE-57, SYNC-01,

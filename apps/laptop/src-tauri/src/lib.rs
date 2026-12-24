@@ -25,13 +25,13 @@ pub use sb_app::{
     PreRideView, SessionSettings, SessionSnapshot, SessionState, WorkoutFlow, WorkoutLibrary,
 };
 pub use sb_ipc::{
-    CapabilitiesDto, ErrorDto, ExportFormatDto, ExportPreviewDto, ExportResultDto, HistoryDto,
-    HistoryQueryDto, HomeDto, PairedDto, PlanDto, PreRideDto, SaveSettingsDto, SessionStateDto,
-    SummaryDto, SyncAuditDto, SyncCredentialDto, SyncQueueRowDto, SyncStatusDto, SyncSwitchesDto,
-    WorkoutLibraryDto,
+    BackupResultDto, CapabilitiesDto, ErrorDto, ExportFormatDto, ExportPreviewDto, ExportResultDto,
+    HistoryDto, HistoryQueryDto, HomeDto, PairedDto, PlanDto, PreRideDto, RestoreResultDto,
+    SaveSettingsDto, SessionStateDto, SummaryDto, SyncAuditDto, SyncCredentialDto, SyncQueueRowDto,
+    SyncStatusDto, SyncSwitchesDto, WorkoutLibraryDto,
 };
 
-pub use clock::{SystemClock, local_date, local_stamp};
+pub use clock::{SystemClock, local_backup_stamp, local_date, local_stamp};
 pub use service::{Shell, TICK_PERIOD};
 pub use wire::{DEFAULT_UPLOAD_BASE_URL, Runtime, wire};
 
