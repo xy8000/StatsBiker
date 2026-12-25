@@ -42,7 +42,7 @@ pub(crate) trait RecordingBridge {
 /// `cfg(target_os = "android")` only; on every other target the shell has no
 /// service and the laptop path is untouched.
 pub struct AndroidRecording {
-    bridge: Box<dyn RecordingBridge + Send>,
+    bridge: Box<dyn RecordingBridge + Send + Sync>,
 }
 
 impl AndroidRecording {
@@ -58,7 +58,7 @@ impl AndroidRecording {
     /// A control over a bridge double: the tests run on the host with no
     /// device and no JNI. Never wired by the shell.
     #[cfg(test)]
-    fn with_bridge(bridge: impl RecordingBridge + Send + 'static) -> Self {
+    fn with_bridge(bridge: impl RecordingBridge + Send + Sync + 'static) -> Self {
         Self {
             bridge: Box::new(bridge),
         }
@@ -147,6 +147,15 @@ mod tests {
             state.calls.push("stop".to_owned());
             state.accept
         }
+    }
+
+    /// BE-100: `sb-shell-core` shares the recording control across its
+    /// command threads (`Arc<dyn RideRecordingPort + Send + Sync>`), so the
+    /// adapter type must be `Send + Sync`; this fails to compile otherwise.
+    #[test]
+    fn the_recording_control_is_send_sync_for_the_shell() {
+        fn assert_send_sync<T: Send + Sync + 'static>() {}
+        assert_send_sync::<AndroidRecording>();
     }
 
     #[test]
