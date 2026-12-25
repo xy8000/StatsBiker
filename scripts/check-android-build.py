@@ -20,19 +20,26 @@ fails when:
      target, node 24 + `ui/dist`, `cargo install --locked tauri-cli --version
      '^2'`, the assertion of the committed `gen/android` tree, `scripts/
      android-version.py --write .../gen/android/app/tauri.properties` before
-     the build, `tauri android build --apk --target aarch64 --features
-     shell,ble --ci` (the radio APK, BE-95 — never `shell,sim`), the `aapt2
-     dump badging` assertions (package name, versionName, versionCode,
-     minSdkVersion 24), the `aapt2 dump permissions`/badging permission and
-     optional-BLE-feature assertions (BE-93), the deterministic dex assertion
-     that the btleplug Java classes (`com.nonpolynomial.**`,
-     `io.github.gedgygedgy.**`) are in the APK and the native library
-     `lib/arm64-v8a/libsb_shell_phone_lib.so` is packaged (BE-95), and the APK
+     the build, the release-signing step (BE-97, D-APK-8: the keystore
+     decoded from `ANDROID_KEY_BASE64` into `$RUNNER_TEMP/keystore.jks`,
+     `gen/android/keystore.properties` written with `keyAlias`, `password`,
+     `storeFile` from `ANDROID_KEY_ALIAS` / `ANDROID_KEY_PASSWORD`, the tag
+     guard, the unsigned PR/main notice), `tauri android build --apk --target
+     aarch64 --features shell,ble --ci` (the radio APK, BE-95 — never
+     `shell,sim`), the `aapt2 dump badging` assertions (package name,
+     versionName, versionCode, minSdkVersion 24), the `aapt2 dump
+     permissions`/badging permission and optional-BLE-feature assertions
+     (BE-93), the deterministic dex assertion that the btleplug Java classes
+     (`com.nonpolynomial.**`, `io.github.gedgygedgy.**`) are in the APK and
+     the native library `lib/arm64-v8a/libsb_shell_phone_lib.so` is packaged
+     (BE-95), the `apksigner verify --print-certs --verbose` signer assertion
+     against the repository variable `ANDROID_CERT_SHA256` (BE-97), the
+     cleanup of `keystore.properties` and the decoded keystore, and the APK
      artifact upload (`statsbiker-<v>-android-arm64-v8a.apk`); the job **never
      generates** the project (no `cargo tauri android init`, no
-     `android-generated-project` artifact — BE-92); the job references no
-     signing secret yet (D-APK-4: the APK is unsigned; BE-97 adds the
-     operator's keystore);
+     `android-generated-project` artifact — BE-92); the workflow references
+     `secrets.` for exactly the three signing secrets and no other secret
+     (`ANDROID_CERT_SHA256` is a repository **variable**);
   4. the phone drops out of the `shell` matrix of `architecture.yml` or the
      `android (check)` job of `platforms.yml`, or the `design` job of
      `ci.yml` stops running `scripts/android-version.py --self-test` and
@@ -47,7 +54,9 @@ fails when:
   6. the root `.gitignore` or `gen/android/.gitignore` shadows `gen/android`
      (requirements §15: the generated project is source) or stops ignoring
      its build outputs (`app/build/`, `buildSrc/build/`, `.gradle/`,
-     `local.properties`, `tauri.properties`);
+     `local.properties`, `tauri.properties`), or stops ignoring signing key
+     material (`keystore.properties`, `*.jks`, `*.keystore`, `*.idsig` —
+     BE-97, plan §2.3 item 12);
   7. a signing key material file is tracked anywhere: `*.jks`, `*.keystore`,
      `keystore.properties`, `*.idsig` (plan §2.3 item 12 — no secret anywhere);
   8. the Android manifest of `gen/android` drops a permission BE-93 declares
@@ -75,7 +84,15 @@ fails when:
      app's classes) before `Probe.attach`, `Ble.kt` loses the `nativeInit`
      external or the class-loader line, or the `android (check)` job loses
      `cargo check -p sb-shell-phone --features ble --target
-     aarch64-linux-android --locked`.
+     aarch64-linux-android --locked`;
+ 12. BE-97 (D-APK-8, Q53 = a): `gen/android/app/build.gradle.kts` loses the
+     release signing config (Tauri "Android Code Signing": `signingConfigs {
+     create("release") { … } }` loading `rootProject.file("keystore.properties")`
+     with `keyAlias`, `keyPassword`, `storeFile`, `storePassword`, and
+     `buildTypes { getByName("release") { signingConfig = … } }`) or makes it
+     unconditional (a PR/main run without the secrets must build unsigned);
+     the workflow's `secrets.` references are anything but the three signing
+     secrets; the signer assertion is missing or a secret is echoed.
 
     python3 scripts/check-android-build.py
     python3 scripts/check-android-build.py --self-test
@@ -116,6 +133,14 @@ APK_JOB_NAME = "android (apk, aarch64)"
 
 SECRET_BASENAMES = {"keystore.properties"}
 SECRET_SUFFIXES = (".jks", ".keystore", ".idsig")
+
+# BE-97 (D-APK-8, Q53 = a): the release keystore lives in GitHub Secrets only.
+# These three secrets are the only `secrets.` references the workflow may
+# carry; the signer certificate digest is the public repository variable
+# ANDROID_CERT_SHA256.
+SIGNING_SECRET_NAMES = ("ANDROID_KEY_BASE64", "ANDROID_KEY_ALIAS", "ANDROID_KEY_PASSWORD")
+CERT_VARIABLE = "ANDROID_CERT_SHA256"
+GRADLE_REL = f"{GEN_REL}/app/build.gradle.kts"
 
 ANDROID_NS = "http://schemas.android.com/apk/res/android"
 A = f"{{{ANDROID_NS}}}"
@@ -483,19 +508,22 @@ def check_apk_job(platforms: str, errors: list[str]) -> None:
             "is packaged in the APK (BE-95)"
         )
 
-    # Order: committed-tree assertion -> tauri.properties -> build -> aapt2 ->
-    # dex/native assertions.
+    # Order: committed-tree assertion -> tauri.properties -> signing step ->
+    # build -> aapt2 -> dex/native assertions -> apksigner -> upload.
     policy = [
         (
             "test -f apps/phone/src-tauri/gen/android/app/src/main/AndroidManifest.xml",
             "the committed-tree assertion",
         ),
         ("scripts/android-version.py --write", "android-version.py --write"),
+        ("Configure release signing from GitHub Secrets", "the signing step"),
         ("cargo tauri android build --apk", "tauri android build --apk"),
         ("dump badging", "aapt2 dump badging"),
         ("dump permissions", "aapt2 dump permissions"),
         ("unzip -p \"$APK\" 'classes*.dex'", "the btleplug dex assertion"),
         ("unzip -l \"$APK\"", "the native library assertion"),
+        ("verify --print-certs --verbose", "the apksigner signer assertion"),
+        ("uses: actions/upload-artifact@v4", "the APK artifact upload"),
     ]
     positions = [(label, job.find(token)) for token, label in policy]
     found = [(label, pos) for label, pos in positions if pos != -1]
@@ -505,17 +533,103 @@ def check_apk_job(platforms: str, errors: list[str]) -> None:
                 f"platforms.yml: {APK_JOB} must run {label_a} before {label_b}"
             )
 
-    # D-APK-4: the APK is unsigned in BE-91; no signing secret in this job yet.
-    if "secrets." in job:
+    # BE-97 (D-APK-8, Q53 = a): the release keystore comes from GitHub Secrets
+    # only (ANDROID_KEY_BASE64 / ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD), is
+    # written into gen/android/keystore.properties with storeFile under
+    # $RUNNER_TEMP, signs the APK when all three are present, and is asserted
+    # with apksigner verify --print-certs --verbose against the repository
+    # variable ANDROID_CERT_SHA256. Without the secrets a PR/main run builds
+    # unsigned and says so; a tag run fails loudly.
+    signing_required = [
+        ("Configure release signing from GitHub Secrets", "the signing step (BE-97)"),
+        (
+            "ANDROID_KEY_BASE64: ${{ secrets.ANDROID_KEY_BASE64 }}",
+            "the ANDROID_KEY_BASE64 secret",
+        ),
+        (
+            "ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}",
+            "the ANDROID_KEY_ALIAS secret",
+        ),
+        (
+            "ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}",
+            "the ANDROID_KEY_PASSWORD secret",
+        ),
+        (
+            f"ANDROID_CERT_SHA256: ${{{{ vars.{CERT_VARIABLE} }}}}",
+            "the ANDROID_CERT_SHA256 repository variable",
+        ),
+        (
+            'PROPERTIES="apps/phone/src-tauri/gen/android/keystore.properties"',
+            "the gen/android/keystore.properties write",
+        ),
+        ("base64 -d", "the base64 keystore decode"),
+        ("$RUNNER_TEMP/keystore.jks", "the $RUNNER_TEMP/keystore.jks storeFile"),
+        ("keyAlias=%s", "keyAlias in keystore.properties"),
+        ("password=%s", "password in keystore.properties"),
+        ("storeFile=%s", "storeFile in keystore.properties"),
+        ("APK_SIGNED=1", "the APK_SIGNED=1 signed state"),
+        ("APK_SIGNED=0", "the APK_SIGNED=0 unsigned state"),
+        (
+            "ANDROID_SIGNING_REQUIRED: ${{ github.ref_type == 'tag' }}",
+            "the tag-run guard (a tag run without the signing secrets fails loudly)",
+        ),
+        (
+            '[ "${ANDROID_SIGNING_REQUIRED:-false}" = "true" ]',
+            "the signing-required guard (a tag/release run without the signing secrets fails loudly)",
+        ),
+        (
+            "PR/main run without the secrets builds unsigned and says so",
+            "the unsigned-build log line (a PR/main run without the secrets builds unsigned and says so)",
+        ),
+        ("apksigner", "the apksigner tool"),
+        ("verify --print-certs --verbose", "apksigner verify --print-certs --verbose"),
+        (
+            "Signer #1 certificate SHA-256 digest",
+            "the signer certificate SHA-256 line of apksigner",
+        ),
+        ("-unsigned.apk", "the unsigned APK filename assertion"),
+        (
+            "rm -f apps/phone/src-tauri/gen/android/keystore.properties",
+            "the keystore.properties cleanup",
+        ),
+    ]
+    for token, label in signing_required:
+        if token not in job:
+            errors.append(f"platforms.yml: {APK_JOB} lost {label} (`{token}`)")
+
+    # The whole workflow may reference `secrets.` only for the three signing
+    # secrets (plan §2.3 item 12); the certificate digest is a repository
+    # variable, never a secret.
+    referenced_secrets = set(re.findall(r"\bsecrets\.([A-Za-z0-9_]+)", platforms))
+    for name in sorted(referenced_secrets - set(SIGNING_SECRET_NAMES)):
         errors.append(
-            f"platforms.yml: {APK_JOB} must not reference a signing secret yet (D-APK-4: "
-            "the BE-91 APK is unsigned; BE-97 adds the operator's keystore)"
+            f"platforms.yml: references secrets.{name} — only the three signing "
+            "secrets ANDROID_KEY_BASE64, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD "
+            "may be referenced (BE-97, plan §2.3 item 12); the certificate digest is "
+            f"the repository variable {CERT_VARIABLE}, never a secret"
         )
-    if "ANDROID_KEY" in job:
-        errors.append(
-            f"platforms.yml: {APK_JOB} must not reference ANDROID_KEY_* yet "
-            "(D-APK-4 unsigned APK; signing is BE-97)"
-        )
+    for name in SIGNING_SECRET_NAMES:
+        if name not in referenced_secrets:
+            errors.append(
+                f"platforms.yml: the signing secret {name} is not referenced — "
+                "BE-97 reads the release keystore from GitHub Secrets only "
+                "(D-APK-8, Q53 = a)"
+            )
+
+    # No secret value may be echoed or printed (NFR-20's shape for the key).
+    for bad, label in (
+        ('echo "$ANDROID_KEY', "echoes a signing secret"),
+        ("echo '${ANDROID_KEY", "echoes a signing secret"),
+        ('cat "$PROPERTIES"', "prints keystore.properties"),
+        ('cat "${PROPERTIES}"', "prints keystore.properties"),
+        ("cat apps/phone/src-tauri/gen/android/keystore.properties", "prints keystore.properties"),
+        ("echo ${{ secrets.", "echoes a signing secret"),
+    ):
+        if bad in job:
+            errors.append(
+                f"platforms.yml: {APK_JOB} {label} (`{bad}`) — no secret value may "
+                "appear in a log, an artifact, a test or the repo (plan §2.3 item 12)"
+            )
 
 
 def check_other_workflows(platforms: str, arch: str, ci: str, errors: list[str]) -> None:
@@ -617,6 +731,50 @@ def check_gen_android(tracked: list[str], errors: list[str]) -> None:
             )
 
 
+def check_signing_gradle(gradle: str, errors: list[str]) -> None:
+    """BE-97 (D-APK-8, Q53 = a): the release signing config in app/build.gradle.kts."""
+    required = [
+        (
+            'rootProject.file("keystore.properties")',
+            "the keystore.properties lookup (Tauri Android Code Signing)",
+        ),
+        (
+            "keystorePropertiesFile.exists()",
+            "the keystore.properties existence check",
+        ),
+        ("signingConfigs", "the signingConfigs block"),
+        (
+            'create("release")',
+            'the release signing config (`signingConfigs { create("release") { … } }`)',
+        ),
+        ("keyAlias", "keyAlias from keystore.properties"),
+        ("keyPassword", "keyPassword from keystore.properties"),
+        ("storeFile", "storeFile from keystore.properties"),
+        ("storePassword", "storePassword from keystore.properties"),
+        (
+            'signingConfig = signingConfigs.getByName("release")',
+            "the release buildType's signingConfig",
+        ),
+    ]
+    for token, label in required:
+        if token not in gradle:
+            errors.append(
+                f"gen/android/app/build.gradle.kts lost {label} (`{token}`) — "
+                "D-APK-8: the release signing config reads gen/android/keystore.properties"
+            )
+    # The signing config must be conditional on keystore.properties existing:
+    # a PR/main run without the signing secrets has no keystore.properties and
+    # must still build an unsigned APK (BE-97).
+    conditional = gradle.count("if (hasReleaseKeystore)")
+    if conditional < 2:
+        errors.append(
+            "gen/android/app/build.gradle.kts: the release signing config must be "
+            "conditional on keystore.properties existing (`if (hasReleaseKeystore)` in "
+            "both signingConfigs and the release buildType) — a PR/main run without the "
+            "signing secrets builds unsigned (BE-97)"
+        )
+
+
 def check_gitignore(
     gitignore: str, ignore: dict[str, bool], errors: list[str]
 ) -> None:
@@ -627,6 +785,12 @@ def check_gitignore(
     ]
     if "build/" not in lines:
         errors.append(".gitignore: build/ is not ignored — generated build outputs must stay out")
+    for pattern in ("keystore.properties", "*.jks", "*.keystore", "*.idsig"):
+        if pattern not in lines:
+            errors.append(
+                f".gitignore: {pattern} is not ignored — signing key material must "
+                "never enter the repo (BE-97, plan §2.3 item 12)"
+            )
     for key, label in (
         ("gen_android", "apps/phone/src-tauri/gen/android"),
         ("gen_source", f"{GEN_REL}/app/src/main/AndroidManifest.xml"),
@@ -649,6 +813,18 @@ def check_gitignore(
             errors.append(
                 f".gitignore: build outputs under gen/android ({label}) are not ignored — "
                 "aapt2, Gradle and scripts/android-version.py write them per build (D-APK-5)"
+            )
+    for key, label in (
+        ("keystore_properties", "keystore.properties"),
+        ("keystore_jks", "*.jks"),
+        ("keystore_keystore", "*.keystore"),
+        ("keystore_idsig", "*.idsig"),
+    ):
+        if not ignore.get(key):
+            errors.append(
+                f".gitignore: a signing key file ({label}) is not ignored — the release "
+                "keystore lives only in GitHub Secrets and keystore.properties is written "
+                "per run by the android job (BE-97, plan §2.3 item 12)"
             )
 
 
@@ -864,6 +1040,7 @@ def check_all(sources: dict[str, Any]) -> list[str]:
     check_apk_job(sources["platforms"], errors)
     check_other_workflows(sources["platforms"], sources["arch"], sources["ci"], errors)
     check_gen_android(sources["tracked_android"], errors)
+    check_signing_gradle(sources["gradle"], errors)
     check_gitignore(sources["gitignore"], sources["git_ignore"], errors)
     check_tracked_secrets(sources["tracked_secret_files"], errors)
     check_manifest(sources["manifest"], errors)
@@ -919,6 +1096,40 @@ APK_JOB_FIXTURE = """  android-apk:
           test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/Ble.kt
           test -f apps/phone/src-tauri/gen/android/app/src/main/java/com/nonpolynomial/btleplug/android/impl/Adapter.java
       - run: python3 scripts/android-version.py --write apps/phone/src-tauri/gen/android/app/tauri.properties
+      - name: Configure release signing from GitHub Secrets (BE-97, D-APK-8)
+        env:
+          ANDROID_KEY_BASE64: ${{ secrets.ANDROID_KEY_BASE64 }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_SIGNING_REQUIRED: ${{ github.ref_type == 'tag' }}
+        run: |
+          set -euo pipefail
+          PROPERTIES="apps/phone/src-tauri/gen/android/keystore.properties"
+          rm -f "$PROPERTIES" "$RUNNER_TEMP/keystore.jks"
+          missing=0
+          for name in ANDROID_KEY_BASE64 ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!name:-}" ]; then
+              missing=$((missing + 1))
+            fi
+          done
+          if [ "$missing" -eq 0 ]; then
+            umask 077
+            printf '%s' "$ANDROID_KEY_BASE64" | base64 -d > "$RUNNER_TEMP/keystore.jks"
+            test -s "$RUNNER_TEMP/keystore.jks"
+            printf 'keyAlias=%s\\npassword=%s\\nstoreFile=%s\\n' "$ANDROID_KEY_ALIAS" "$ANDROID_KEY_PASSWORD" "$RUNNER_TEMP/keystore.jks" > "$PROPERTIES"
+            echo "APK_SIGNED=1" >> "$GITHUB_ENV"
+            echo "Signing secrets present"
+          elif [ "$missing" -eq 3 ]; then
+            if [ "${ANDROID_SIGNING_REQUIRED:-false}" = "true" ]; then
+              echo "::error::this run requires the release signing secrets (D-APK-8)"
+              exit 1
+            fi
+            echo "APK_SIGNED=0" >> "$GITHUB_ENV"
+            echo "No signing secrets configured — building an UNSIGNED APK (BE-97: a PR/main run without the secrets builds unsigned and says so)."
+          else
+            echo "::error::partial signing configuration"
+            exit 1
+          fi
       - name: Build APK
         env:
           NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
@@ -941,10 +1152,28 @@ APK_JOB_FIXTURE = """  android-apk:
           grep -qF 'Lio/github/gedgygedgy/rust/stream/Stream;' "$DEX_STRINGS"
           unzip -l "$APK" > "$APK_LISTING"
           grep -qF 'lib/arm64-v8a/libsb_shell_phone_lib.so' "$APK_LISTING"
+      - name: Assert the release signer with apksigner (BE-97, D-APK-8)
+        env:
+          ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          if [ "${APK_SIGNED:-0}" = "1" ]; then
+            "$APKSIGNER" verify --print-certs --verbose "$APK" | tee "$SIGNER_OUT"
+            grep -qx 'Verifies' "$SIGNER_OUT"
+            case "$APK" in *-unsigned.apk) exit 1 ;; esac
+            ACTUAL="$(sed -n 's/^Signer #1 certificate SHA-256 digest: *//p' "$SIGNER_OUT")"
+            if [ "$ACTUAL" != "$ANDROID_CERT_SHA256" ]; then exit 1; fi
+          else
+            case "$APK" in *-unsigned.apk) echo "APK is UNSIGNED" ;; *) exit 1 ;; esac
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: statsbiker-${{ env.VERSION_NAME }}-android-arm64-v8a
           path: statsbiker-${VERSION_NAME}-android-arm64-v8a.apk
+      - name: Remove the decoded keystore and keystore.properties
+        if: always()
+        run: |
+          rm -f apps/phone/src-tauri/gen/android/keystore.properties "$RUNNER_TEMP/keystore.jks" "$RUNNER_TEMP/apksigner.txt"
 """
 
 VALID_MANIFEST = """<?xml version="1.0" encoding="utf-8"?>
@@ -986,6 +1215,37 @@ VALID_MANIFEST = """<?xml version="1.0" encoding="utf-8"?>
 VALID_PROGUARD = """# btleplug's Android Java part (BE-93)
 -keep class com.nonpolynomial.** { *; }
 -keep class io.github.gedgygedgy.** { *; }
+"""
+
+VALID_GRADLE = """import java.util.Properties
+
+val keystorePropertiesFile = rootProject.file("keystore.properties")
+val keystoreProperties = Properties().apply {
+    if (keystorePropertiesFile.exists()) {
+        keystorePropertiesFile.inputStream().use { load(it) }
+    }
+}
+val hasReleaseKeystore = keystorePropertiesFile.exists()
+
+android {
+    signingConfigs {
+        if (hasReleaseKeystore) {
+            create("release") {
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("password")
+                storeFile = file(keystoreProperties.getProperty("storeFile"))
+                storePassword = keystoreProperties.getProperty("password")
+            }
+        }
+    }
+    buildTypes {
+        getByName("release") {
+            if (hasReleaseKeystore) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
+    }
+}
 """
 
 
@@ -1061,11 +1321,15 @@ def valid_sources() -> dict[str, Any]:
             "          python3 scripts/check-android-build.py\n"
             "          python3 scripts/check-android-build.py --self-test\n"
         ),
-        "gitignore": "node_modules/\ndist/\nbuild/\ntarget/\n",
+        "gitignore": (
+            "node_modules/\ndist/\nbuild/\ntarget/\n"
+            "keystore.properties\n*.jks\n*.keystore\n*.idsig\n"
+        ),
         "tracked_android": gen_tracked_files(),
         "tracked_secret_files": [],
         "manifest": VALID_MANIFEST,
         "proguard": VALID_PROGUARD,
+        "gradle": VALID_GRADLE,
         "app_sources": {
             f"{SRC_TAURI_REL}/src/lib.rs": "pub fn run() {}\n",
             MAIN_ACTIVITY_REL: (
@@ -1096,6 +1360,10 @@ def valid_sources() -> dict[str, Any]:
             "gen_gradle_cache": True,
             "gen_local_properties": True,
             "gen_tauri_properties": True,
+            "keystore_properties": True,
+            "keystore_jks": True,
+            "keystore_keystore": True,
+            "keystore_idsig": True,
         },
     }
 
@@ -1156,8 +1424,229 @@ def self_test() -> list[str]:
     plant("versionName assertion lost", lambda s: s.__setitem__("platforms", s["platforms"].replace("versionName='${VERSION_NAME}'", "versionName='1.0'")), "versionName assertion")
     plant("minSdk assertion lost", lambda s: s.__setitem__("platforms", s["platforms"].replace("minSdkVersion:'24'", "minSdkVersion:'21'")), "minSdkVersion 24 assertion")
     plant("apk upload lost", lambda s: s.__setitem__("platforms", s["platforms"].replace("statsbiker-${VERSION_NAME}-android-arm64-v8a.apk", "app.apk")), "APK asset name")
-    plant("signing secret referenced", lambda s: s.__setitem__("platforms", s["platforms"].replace("run: cargo install --locked tauri-cli --version '^2'", "run: echo ${{ secrets.ANDROID_KEY_BASE64 }}")), "must not reference a signing secret")
-    plant("signing alias referenced", lambda s: s.__setitem__("platforms", s["platforms"].replace("run: cargo install --locked tauri-cli --version '^2'", "run: echo $ANDROID_KEY_ALIAS")), "ANDROID_KEY")
+
+    # 3b: BE-97 (D-APK-8, Q53 = a) — the release signing step, the secrets used
+    # and the signer assertion.
+    plant(
+        "signing step lost",
+        lambda s: s.__setitem__(
+            "platforms",
+            s["platforms"].replace(
+                "Configure release signing from GitHub Secrets (BE-97, D-APK-8)", "Signing"
+            ),
+        ),
+        "lost the signing step (BE-97)",
+    )
+    plant(
+        "ANDROID_KEY_BASE64 secret lost",
+        lambda s: s.__setitem__(
+            "platforms",
+            s["platforms"].replace(
+                "ANDROID_KEY_BASE64: ${{ secrets.ANDROID_KEY_BASE64 }}", "ANDROID_KEY_BASE64: x"
+            ),
+        ),
+        "lost the ANDROID_KEY_BASE64 secret",
+    )
+    plant(
+        "ANDROID_KEY_ALIAS secret lost",
+        lambda s: s.__setitem__(
+            "platforms",
+            s["platforms"].replace(
+                "ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}", "ANDROID_KEY_ALIAS: x"
+            ),
+        ),
+        "lost the ANDROID_KEY_ALIAS secret",
+    )
+    plant(
+        "ANDROID_KEY_PASSWORD secret lost",
+        lambda s: s.__setitem__(
+            "platforms",
+            s["platforms"].replace(
+                "ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}", "ANDROID_KEY_PASSWORD: x"
+            ),
+        ),
+        "lost the ANDROID_KEY_PASSWORD secret",
+    )
+    plant(
+        "cert variable lost",
+        lambda s: s.__setitem__(
+            "platforms",
+            s["platforms"].replace(
+                "ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}", "ANDROID_CERT_SHA256: x"
+            ),
+        ),
+        "ANDROID_CERT_SHA256 repository variable",
+    )
+    plant(
+        "cert digest read from secrets",
+        lambda s: s.__setitem__(
+            "platforms",
+            s["platforms"].replace(
+                "${{ vars.ANDROID_CERT_SHA256 }}", "${{ secrets.ANDROID_CERT_SHA256 }}"
+            ),
+        ),
+        "only the three signing secrets",
+    )
+    plant(
+        "extra secret reference",
+        lambda s: s.__setitem__(
+            "platforms",
+            s["platforms"].replace(
+                "ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}",
+                "ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}\n"
+                "          OTHER_TOKEN: ${{ secrets.OTHER_TOKEN }}",
+            ),
+        ),
+        "only the three signing secrets",
+    )
+    plant(
+        "keystore.properties not written",
+        lambda s: s.__setitem__(
+            "platforms",
+            s["platforms"].replace(
+                'PROPERTIES="apps/phone/src-tauri/gen/android/keystore.properties"',
+                'PROPERTIES="$RUNNER_TEMP/keystore.properties"',
+            ),
+        ),
+        "the gen/android/keystore.properties write",
+    )
+    plant(
+        "base64 decode lost",
+        lambda s: s.__setitem__("platforms", s["platforms"].replace("base64 -d", "cat")),
+        "base64 keystore decode",
+    )
+    plant(
+        "tag guard lost",
+        lambda s: s.__setitem__(
+            "platforms",
+            s["platforms"].replace(
+                'if [ "${ANDROID_SIGNING_REQUIRED:-false}" = "true" ]; then', "if false; then"
+            ),
+        ),
+        "the signing-required guard",
+    )
+    plant(
+        "unsigned notice lost",
+        lambda s: s.__setitem__(
+            "platforms",
+            s["platforms"].replace(
+                "PR/main run without the secrets builds unsigned and says so", "build"
+            ),
+        ),
+        "unsigned-build log line",
+    )
+    plant(
+        "apksigner assertion lost",
+        lambda s: s.__setitem__(
+            "platforms", s["platforms"].replace("verify --print-certs --verbose", "verify")
+        ),
+        "apksigner verify --print-certs --verbose",
+    )
+    plant(
+        "signer digest line lost",
+        lambda s: s.__setitem__(
+            "platforms",
+            s["platforms"].replace("Signer #1 certificate SHA-256 digest", "Signer"),
+        ),
+        "signer certificate SHA-256 line",
+    )
+    plant(
+        "keystore cleanup lost",
+        lambda s: s.__setitem__(
+            "platforms",
+            s["platforms"].replace(
+                'rm -f apps/phone/src-tauri/gen/android/keystore.properties "$RUNNER_TEMP/keystore.jks" "$RUNNER_TEMP/apksigner.txt"',
+                "true",
+            ),
+        ),
+        "the keystore.properties cleanup",
+    )
+    plant(
+        "signing secret echoed",
+        lambda s: s.__setitem__(
+            "platforms",
+            s["platforms"].replace(
+                'echo "APK_SIGNED=1" >> "$GITHUB_ENV"',
+                'echo "$ANDROID_KEY_BASE64"\n            echo "APK_SIGNED=1" >> "$GITHUB_ENV"',
+            ),
+        ),
+        "echoes a signing secret",
+    )
+    plant(
+        "signing step after the build",
+        lambda s: s.__setitem__(
+            "platforms",
+            s["platforms"]
+            .replace("      - name: Configure release signing from GitHub Secrets (BE-97, D-APK-8)\n", "")
+            .replace(
+                "      - name: Assert the release signer with apksigner (BE-97, D-APK-8)\n",
+                "      - name: Configure release signing from GitHub Secrets (BE-97, D-APK-8)\n"
+                "      - name: Assert the release signer with apksigner (BE-97, D-APK-8)\n",
+            ),
+        ),
+        "must run the signing step before",
+    )
+
+    def apksigner_after_upload(s: dict[str, Any]) -> None:
+        platforms = s["platforms"]
+        start = platforms.index(
+            "      - name: Assert the release signer with apksigner (BE-97, D-APK-8)"
+        )
+        end = platforms.index("      - uses: actions/upload-artifact@v4", start)
+        step = platforms[start:end]
+        platforms = platforms[:start] + platforms[end:]
+        platforms = platforms.replace(
+            "          path: statsbiker-${VERSION_NAME}-android-arm64-v8a.apk\n",
+            "          path: statsbiker-${VERSION_NAME}-android-arm64-v8a.apk\n" + step,
+        )
+        s["platforms"] = platforms
+
+    plant("apksigner after the upload", apksigner_after_upload, "before the APK artifact upload")
+
+    # 12: BE-97 — the release signing config in gen/android/app/build.gradle.kts
+    plant(
+        "gradle signingConfigs lost",
+        lambda s: s.__setitem__("gradle", s["gradle"].replace("signingConfigs", "renamedConfigs")),
+        "signingConfigs block",
+    )
+    plant(
+        "gradle release signing config lost",
+        lambda s: s.__setitem__("gradle", s["gradle"].replace('create("release")', 'create("debug")')),
+        'signingConfigs { create("release")',
+    )
+    plant(
+        "gradle keystore.properties lookup lost",
+        lambda s: s.__setitem__(
+            "gradle",
+            s["gradle"].replace('rootProject.file("keystore.properties")', 'rootProject.file("other.properties")'),
+        ),
+        "keystore.properties lookup",
+    )
+    plant(
+        "gradle existence check lost",
+        lambda s: s.__setitem__("gradle", s["gradle"].replace("keystorePropertiesFile.exists()", "true")),
+        "keystore.properties existence check",
+    )
+    plant(
+        "gradle keyAlias lost",
+        lambda s: s.__setitem__("gradle", s["gradle"].replace("keyAlias", "alias")),
+        "keyAlias from keystore.properties",
+    )
+    plant(
+        "gradle release buildType signingConfig lost",
+        lambda s: s.__setitem__(
+            "gradle",
+            s["gradle"].replace('signingConfig = signingConfigs.getByName("release")', "// signingConfig"),
+        ),
+        "release buildType's signingConfig",
+    )
+    plant(
+        "gradle signing config unconditional",
+        lambda s: s.__setitem__(
+            "gradle", s["gradle"].replace("if (hasReleaseKeystore)", "if (true)")
+        ),
+        "conditional on keystore.properties existing",
+    )
     plant("build before the tree assertion", lambda s: s.__setitem__(
         "platforms",
         s["platforms"].replace("          test -f apps/phone/src-tauri/gen/android/app/src/main/AndroidManifest.xml\n", "").replace(
@@ -1218,6 +1707,25 @@ def self_test() -> list[str]:
     plant("gen local.properties not ignored", lambda s: s["git_ignore"].__setitem__("gen_local_properties", False), "local.properties")
     plant("gen tauri.properties not ignored", lambda s: s["git_ignore"].__setitem__("gen_tauri_properties", False), "app/tauri.properties")
     plant("build/ not ignored", lambda s: s.__setitem__("gitignore", "dist/\n"), "build/ is not ignored")
+    for pattern in ("keystore.properties", "*.jks", "*.keystore", "*.idsig"):
+        plant(
+            f".gitignore loses {pattern}",
+            lambda s, pat=pattern: s.__setitem__(
+                "gitignore", s["gitignore"].replace(f"{pat}\n", "")
+            ),
+            f"{pattern} is not ignored",
+        )
+    for key, label in (
+        ("keystore_properties", "keystore.properties"),
+        ("keystore_jks", "*.jks"),
+        ("keystore_keystore", "*.keystore"),
+        ("keystore_idsig", "*.idsig"),
+    ):
+        plant(
+            f"{label} not ignored by git",
+            lambda s, k=key: s["git_ignore"].__setitem__(k, False),
+            f"a signing key file ({label}) is not ignored",
+        )
 
     # 7: tracked secrets
     for secret in ("upload.jks", "release.keystore", "keystore.properties", "app.apk.idsig"):
@@ -1587,6 +2095,7 @@ def main(argv: list[str]) -> int:
         GITIGNORE,
         ROOT / MANIFEST_REL,
         ROOT / PROGUARD_REL,
+        ROOT / GRADLE_REL,
     ):
         if not path.is_file():
             print(f"FAIL  check-android-build: missing {path.relative_to(ROOT)}")
@@ -1626,6 +2135,7 @@ def main(argv: list[str]) -> int:
             "tracked_secret_files": tracked_secret_files,
             "manifest": (ROOT / MANIFEST_REL).read_text(encoding="utf-8"),
             "proguard": (ROOT / PROGUARD_REL).read_text(encoding="utf-8"),
+            "gradle": (ROOT / GRADLE_REL).read_text(encoding="utf-8"),
             "app_sources": app_sources,
             "git_ignore": {
                 "gen_android": _git_ignored(GEN_REL),
@@ -1643,6 +2153,12 @@ def main(argv: list[str]) -> int:
                 "gen_gradle_cache": _git_ignored(f"{GEN_REL}/buildSrc/.gradle/cache.properties"),
                 "gen_local_properties": _git_ignored(f"{GEN_REL}/local.properties"),
                 "gen_tauri_properties": _git_ignored(f"{GEN_REL}/app/tauri.properties"),
+                "keystore_properties": _git_ignored(f"{GEN_REL}/keystore.properties"),
+                "keystore_jks": _git_ignored(f"{SRC_TAURI_REL}/statsbiker-upload.jks"),
+                "keystore_keystore": _git_ignored(f"{SRC_TAURI_REL}/release.keystore"),
+                "keystore_idsig": _git_ignored(
+                    f"{GEN_REL}/app/build/outputs/apk/universal/release/app-universal-release.apk.idsig"
+                ),
             },
         }
     )
@@ -1654,15 +2170,22 @@ def main(argv: list[str]) -> int:
         "PASS  check-android-build: phone tauri.conf.json (Q55 identifier, no version, "
         "autoIncrementVersionCode false, minSdk 24, frontendDist -> ui/dist), the "
         "android (apk, aarch64) job asserts the committed gen/android tree and never "
-        "runs init, builds the radio variant (shell,ble), asserts package/version/minSdk "
-        "with aapt2 badging, the Bluetooth/location permissions and the optional ble "
-        "feature (BE-93), the btleplug Java classes in the dex and the native library "
-        "in the APK (BE-95), android (check) (shell, shell,sim, ble) + shell matrix, "
-        "gen/android tracked without build outputs, the BE-93 manifest (BT/location "
-        "permissions, optional BLE feature, no PLT-22 permissions), the btleplug "
-        "ProGuard keep rules, the carried btleplug Java sources and Ble.kt (BE-95), "
-        "Ble.init() in MainActivity.onCreate, no location API in the app sources and "
-        "no tracked keystore agree"
+        "runs init, writes tauri.properties, reads the release keystore from the three "
+        "GitHub Secrets into gen/android/keystore.properties (unsigned PR/main run or "
+        "signed, tag run refuses without them — BE-97), builds the radio variant "
+        "(shell,ble), asserts package/version/minSdk with aapt2 badging, the "
+        "Bluetooth/location permissions and the optional ble feature (BE-93), the "
+        "btleplug Java classes in the dex and the native library in the APK (BE-95), "
+        "asserts the signer with apksigner verify --print-certs --verbose against "
+        "ANDROID_CERT_SHA256 (BE-97), removes the keystore and keystore.properties, "
+        "android (check) (shell, shell,sim, ble) + shell matrix, gen/android tracked "
+        "without build outputs, the release signing config in app/build.gradle.kts "
+        "(conditional on keystore.properties, BE-97), the BE-93 manifest "
+        "(BT/location permissions, optional BLE feature, no PLT-22 permissions), the "
+        "btleplug ProGuard keep rules, the carried btleplug Java sources and Ble.kt "
+        "(BE-95), Ble.init() in MainActivity.onCreate, no location API in the app "
+        "sources, only the three signing secrets. references, signing key material "
+        "ignored and no tracked keystore agree"
     )
     return 0
 

@@ -12,6 +12,13 @@ Thumbs.db
 .env.*
 !.env.example
 
+# Signing key material (BE-97, D-APK-8 — the release keystore lives only in
+# GitHub Secrets; keystore.properties is written per run by the android job)
+keystore.properties
+*.jks
+*.keystore
+*.idsig
+
 # Build output
 # (the generated Android project under apps/phone/src-tauri/gen/android is
 # source, requirements §15 — only its build outputs, e.g. app/build/ and

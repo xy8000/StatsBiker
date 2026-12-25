@@ -106,7 +106,7 @@ jobs:
           python3 scripts/check-desktop-build.py
           python3 scripts/check-desktop-build.py --self-test
 
-      - name: Android build config — phone tauri.conf.json, the apk job, gen/android, no keystore (BE-91, BE-92)
+      - name: Android build config — phone tauri.conf.json, the apk job, gen/android, release signing (BE-91, BE-92, BE-97)
         run: |
           python3 scripts/android-version.py --self-test
           python3 scripts/check-android-build.py

@@ -117,10 +117,33 @@ and the job asserts both the classes in the dex bytes and
 does — scan, pair and control of the Kickr, the Assioma pedals and a Garmin
 strap — is proven only on the device (operator acceptance, PLT-01).
 
-Not here yet: the signing configuration (BE-97), the Android credential store
-(BE-96) and the APK as a release asset (BE-98); the APK itself is uploaded as
-a workflow artifact by `android (apk, aarch64)` (BE-91/BE-95). PLT-22 (Phase
-E, Q56 = c) starts at BE-99.
+**The release signing config (BE-97, D-APK-8, Q53 = a).**
+`gen/android/app/build.gradle.kts` creates the `release` signing config
+(`signingConfigs { create("release") { … } }`, Tauri "Android Code Signing")
+from `rootProject.file("keystore.properties")` with its `keyAlias`,
+`keyPassword`, `storeFile` and `storePassword` keys, and assigns it to the
+`release` buildType — **only when the file exists**: without it a PR/main run
+builds an unsigned `…-release-unsigned.apk`. The `android (apk, aarch64)` job
+writes `gen/android/keystore.properties` (`keyAlias`, `password`, `storeFile`
+→ `$RUNNER_TEMP/keystore.jks`) and decodes the keystore **from GitHub Secrets
+only** (`ANDROID_KEY_BASE64`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`);
+with all three set the APK is signed and `apksigner verify --print-certs
+--verbose` must report `Verifies` and print a certificate SHA-256 equal to
+the repository variable `ANDROID_CERT_SHA256`; without them a PR/main run
+builds unsigned and says so in the log, and a **tag** run fails loudly. The
+step removes `keystore.properties` and the decoded keystore at the end; the
+root `.gitignore` ignores `keystore.properties`, `*.jks`, `*.keystore` and
+`*.idsig`, and `scripts/check-android-build.py` fails if any of them is
+tracked or if the workflow references any secret beyond the three. **The
+signing key is created once by the operator and never changes** (Android's
+update model; a new key needs an uninstall, which deletes the local rides) —
+the one-time `keytool` command and the secret/variable names are in
+[`docs/planning/android-apk-plan.md`](../../docs/planning/android-apk-plan.md) §7 step 5.
+
+Not here yet: the Android credential store (BE-96) and the APK as a release
+asset (BE-98); the APK itself is uploaded as a workflow artifact by
+`android (apk, aarch64)` (BE-91/BE-95/BE-97). PLT-22 (Phase E, Q56 = c) starts
+at BE-99.
 
 ## Toolchain and checks
 
@@ -136,23 +159,32 @@ GitHub Actions jobs are the gate:
 - `architecture.yml` `shell` matrix — the phone shell on Linux with
   `webkit2gtk` (`--features shell` and `--features shell,sim`), like the
   laptop;
-- `android (apk, aarch64)` (BE-91/BE-92/BE-93/BE-95) asserts the committed
-  `gen/android` tree (it does **not** call `tauri android init`), writes
-  `gen/android/app/tauri.properties` from `Cargo.toml`, builds the unsigned
-  `shell,ble` (radio) APK and asserts its package name, versionName,
-  versionCode and minSdk with `aapt2 dump badging`, the Bluetooth/location
-  permissions with `aapt2 dump permissions`, the optional `bluetooth_le`
-  feature (`uses-feature-not-required`, never `uses-feature`), the btleplug
-  Java classes in the dex string pool (`com.nonpolynomial.**`,
+- `android (apk, aarch64)` (BE-91/BE-92/BE-93/BE-95/BE-97) asserts the
+  committed `gen/android` tree (it does **not** call `tauri android init`),
+  writes `gen/android/app/tauri.properties` from `Cargo.toml`, reads the
+  release keystore from the three GitHub Secrets into
+  `gen/android/keystore.properties` (or builds unsigned and says so when they
+  are absent on a PR/main run; a tag run fails loudly), builds the `shell,ble`
+  (radio) APK and asserts its package name, versionName, versionCode and
+  minSdk with `aapt2 dump badging`, the Bluetooth/location permissions with
+  `aapt2 dump permissions`, the optional `bluetooth_le` feature
+  (`uses-feature-not-required`, never `uses-feature`), the btleplug Java
+  classes in the dex string pool (`com.nonpolynomial.**`,
   `io.github.gedgygedgy.**`) and the native library
-  `lib/arm64-v8a/libsb_shell_phone_lib.so` with `unzip`/`strings`;
+  `lib/arm64-v8a/libsb_shell_phone_lib.so` with `unzip`/`strings`, and — when
+  the signing secrets are set — asserts the signer with `apksigner verify
+  --print-certs --verbose` against the repository variable
+  `ANDROID_CERT_SHA256`;
 - `ci.yml` `design` job — `scripts/android-version.py --self-test` and
   `scripts/check-android-build.py` (+ `--self-test`): `tauri.conf.json`, the
-  apk job's steps (radio variant, dex/native assertions), `gen/android`
-  tracked with no build outputs, the root `.gitignore` not shadowing
-  `gen/android`, the BE-93 manifest and ProGuard keep rules, the carried
-  btleplug Java sources and `Ble.kt`/`Ble.init()` (BE-95), no location API in
-  the phone sources and no tracked keystore.
+  apk job's steps (radio variant, dex/native assertions, release signing and
+  the `secrets.` allowlist of the three signing secrets), `gen/android`
+  tracked with no build outputs, the release signing config in
+  `app/build.gradle.kts` (conditional on `keystore.properties`), the root
+  `.gitignore` not shadowing `gen/android` and ignoring signing key material,
+  the BE-93 manifest and ProGuard keep rules, the carried btleplug Java
+  sources and `Ble.kt`/`Ble.init()` (BE-95), no location API in the phone
+  sources and no tracked keystore.
 
 Locally: `cargo check -p sb-shell-phone`, `cargo fmt --all --check`,
 `cargo clippy -p sb-shell-phone --all-targets -- -D warnings` (default
@@ -169,7 +201,9 @@ and [`android-apk-questions.md`](../../docs/planning/android-apk-questions.md)):
   identifier and stays untouched there; the phone identifier is permanent once
   installed).
 - **Q53 = a** — the operator's own release keystore in GitHub Secrets
-  (BE-97/BE-98; this crate carries no secret and no signing config yet).
+  (`ANDROID_KEY_BASE64`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) plus the
+  repository variable `ANDROID_CERT_SHA256`; the release signing config and
+  the signer assertion land with BE-97, the release asset with BE-98.
 - **Q54 = a** — btleplug's own Java/JNI at the pinned version (BE-95).
 - **Q56 = c** — PLT-22 whole is in scope of this round (foreground service,
   notification, wake/screen state, reopen-into-the-same-ride after a system
