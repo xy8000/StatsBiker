@@ -114,9 +114,9 @@ TABLE: dict[str, dict] = {
     "sb-adapter-secret": {
         "layer": 3,
         "internal": {"sb-ports"},
-        "external": {"keyring"},
+        "external": {"keyring", "keyring-core", "android-native-keyring-store", "jni"},
         "banned": ["ureq", "btleplug", "tauri", "serde", "std::net", "TcpStream"],
-        "why": "the keystore adapter (BE-59, D-V4-5, Q41 = a): the OS keystore behind SecretPort — `keyring` 4.2 (`v1`: Secret Service via zbus on Linux, Keychain on macOS, Credential Manager on Windows) is the one crate that may name it (R5); no plain-text fallback, no network, no HTTP client",
+        "why": "the keystore adapter (BE-59, D-V4-5, Q41 = a, BE-96, Q57 = b, D-APK-7): the OS keystore behind SecretPort — `keyring` 4.2 (`v1`: Secret Service via zbus on Linux, Keychain on macOS, Credential Manager on Windows) on the laptop, and on `cfg(target_os = \"android\")` `keyring-core` 1 + `android-native-keyring-store` 2.0.0 (SharedPreferences ciphertext, key in the Android Keystore; `jni` 0.21 for the `Secrets.init(applicationContext)` entry) — this is the one crate that may name the keyring ecosystem (R5); no plain-text fallback, no network, no HTTP client",
     },
     "sb-adapter-android": {
         "layer": 3,
@@ -166,6 +166,16 @@ TABLE: dict[str, dict] = {
 # Crates that may name a radio stack at all (NFR-56, rule R6).
 RADIO_CRATE_PREFIX = "sb-adapter-"
 RADIO_NAMES = {"btleplug", "bluez-async", "bluez", "corebluetooth", "btle", "ant-plus"}
+
+# The whole keyring ecosystem (BE-96, Q57 = b, D-APK-7): a crate whose table
+# bans `keyring` may name no member of it — not the facade, not the shared
+# API crate, not the Android store (R5: only sb-adapter-secret names them).
+KEYRING_ECOSYSTEM = (
+    "keyring_core",
+    "keyring-core",
+    "android_native_keyring_store",
+    "android-native-keyring-store",
+)
 
 # Externals a dev-dependency may add beyond the crate's own allowlist.
 DEV_EXTERNAL_ALLOW = {"thiserror", "serde", "serde_json", "tempfile"}
@@ -384,10 +394,15 @@ def check_sources(ws: Workspace) -> None:
         banned = entry["banned"]
         if not banned:
             continue
+        # BE-96 (Q57 = b): banning `keyring` bans the whole keyring ecosystem
+        # in that crate — the facade, keyring-core and the Android store.
+        tokens = list(banned)
+        if "keyring" in tokens:
+            tokens.extend(token for token in KEYRING_ECOSYSTEM if token not in tokens)
         for path in _rust_files(crate_dir):
             rel = os.path.relpath(path, ws.root)
             for number, code in _code_lines(path):
-                for token in banned:
+                for token in tokens:
                     if re.search(rf"(?<![\w:]){re.escape(token)}(?![\w])", code):
                         ws.fail(
                             "R5",
@@ -514,6 +529,22 @@ def self_test() -> int:
     ws = _synthetic({"sb-app": []})
     check_sources(ws)
     cases.append(("keystore named above the secret adapter", ws, "R5"))
+
+    # 7b. the Android store named outside sb-adapter-secret (BE-96, Q57 = b,
+    #     D-APK-7): `keyring` is banned in the crate, and with it the whole
+    #     keyring ecosystem — keyring-core and the Android store crate.
+    with open("/tmp/arch-selftest/crates/sb-app/src/lib.rs", "w", encoding="utf-8") as handle:
+        handle.write("use android_native_keyring_store::Store;\n")
+    ws = _synthetic({"sb-app": []})
+    check_sources(ws)
+    cases.append(("Android keystore store named above the secret adapter", ws, "R5"))
+
+    # 7c. keyring-core named outside sb-adapter-secret (BE-96, Q57 = b)
+    with open("/tmp/arch-selftest/crates/sb-app/src/lib.rs", "w", encoding="utf-8") as handle:
+        handle.write("use keyring_core::Entry;\n")
+    ws = _synthetic({"sb-app": []})
+    check_sources(ws)
+    cases.append(("keyring-core named above the secret adapter", ws, "R5"))
 
     # 8. a raw socket in a use case (BE-76, D-V4-15, PLT-11: only
     #    sb-adapter-sync may open a socket; sb-testkit's fake server is the
