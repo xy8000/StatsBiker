@@ -140,6 +140,9 @@ fn window_globals_and_the_android_bundle_facts() {
     // Android API 24 is the floor (Tauri v2 / btleplug, D-APK-6).
     assert_eq!(conf["bundle"]["active"], false);
     assert_eq!(conf["bundle"]["android"]["minSdkVersion"], 24);
+    // D-APK-5 / BE-92: no auto-increment — `gen/android/app/tauri.properties`
+    // is derived per build by scripts/android-version.py and stays ignored.
+    assert_eq!(conf["bundle"]["android"]["autoIncrementVersionCode"], false);
 }
 
 #[test]

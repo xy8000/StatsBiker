@@ -99,9 +99,9 @@ jobs:
 
   # BE-91 (PLT-01, D-APK-4, D-APK-5): the first installable artefact — the
   # unsigned `sim` APK for arm64. The container has no JDK, SDK, NDK or Gradle;
-  # this job is the proof. `gen/android` is generated here only while it is
-  # not yet committed (BE-92 commits it from this job's `android-generated-project`
-  # artifact) and is then asserted instead.
+  # this job is the proof. `gen/android` is source (requirements §15, BE-92): it
+  # is committed from the BE-91 job's `android-generated-project` artifact, is
+  # asserted here and is never generated in this job (no init call).
   android-apk:
     name: android (apk, aarch64)
     runs-on: ubuntu-latest
@@ -131,19 +131,16 @@ jobs:
         run: |
           set -euo pipefail
           GEN_GRADLE="apps/phone/src-tauri/gen/android/app/build.gradle.kts"
-          # Before BE-92 commits gen/android the pair is the one tauri-cli 2.x
-          # generates: compileSdk 37 and AGP 9.5's default build-tools 36.0.0.
-          # A bare >= 37 compileSdk resolves to the minor-versioned platform
-          # hash (android-37.0): API 37 platforms are only published with a
-          # minor version. Once gen/android is committed the numbers are read
-          # from the generated build.gradle.kts, never guessed.
-          COMPILE_SDK=37
-          BUILD_TOOLS=36.0.0
-          if [ -f "$GEN_GRADLE" ]; then
-            COMPILE_SDK="$(sed -n 's/^[[:space:]]*compileSdk[[:space:]]*=[[:space:]]*\([0-9][0-9.]*\).*/\1/p' "$GEN_GRADLE" | head -n 1 || true)"
-            BUILD_TOOLS="$(sed -n 's/^[[:space:]]*buildToolsVersion[[:space:]]*=[[:space:]]*"\([0-9.]*\)".*/\1/p' "$GEN_GRADLE" | head -n 1 || true)"
-            : "${BUILD_TOOLS:=36.0.0}"
-          fi
+          # gen/android is committed (BE-92, requirements §15): the numbers come
+          # from the committed build.gradle.kts, never guessed. A bare >= 37
+          # compileSdk resolves to the minor-versioned platform hash
+          # (android-37.0): API 37 platforms are only published with a minor
+          # version. The file names no buildToolsVersion, so AGP 9.5's default
+          # 36.0.0 is the pair the BE-91 run built with.
+          test -f "$GEN_GRADLE"
+          COMPILE_SDK="$(sed -n 's/^[[:space:]]*compileSdk[[:space:]]*=[[:space:]]*\([0-9][0-9.]*\).*/\1/p' "$GEN_GRADLE" | head -n 1 || true)"
+          BUILD_TOOLS="$(sed -n 's/^[[:space:]]*buildToolsVersion[[:space:]]*=[[:space:]]*"\([0-9.]*\)".*/\1/p' "$GEN_GRADLE" | head -n 1 || true)"
+          : "${BUILD_TOOLS:=36.0.0}"
           if [ -z "$COMPILE_SDK" ]; then
             echo "::error::$GEN_GRADLE names no compileSdk"
             exit 1
@@ -188,17 +185,22 @@ jobs:
       - name: Install tauri-cli (the same command as the release workflow)
         run: cargo install --locked tauri-cli --version '^2'
 
-      - name: Generate the Android project only when gen/android is absent (BE-92 commits it)
-        working-directory: apps/phone/src-tauri
-        env:
-          NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+      # BE-92 (requirements §15): the generated gen/android project is source,
+      # committed from the BE-91 run's `android-generated-project` artifact
+      # (run 51794471013). This job asserts the committed tree and never
+      # generates it — the CLI's init command is not called here.
+      - name: Assert the committed gen/android tree (BE-92, requirements §15)
         run: |
-          if [ -d gen/android ]; then
-            echo "gen/android is committed — tauri android init skipped (BE-92)"
-          else
-            cargo tauri android init --ci
-            echo "TAURI_ANDROID_INIT_RAN=1" >> "$GITHUB_ENV"
-          fi
+          set -euo pipefail
+          test -f apps/phone/src-tauri/gen/android/app/src/main/AndroidManifest.xml
+          test -f apps/phone/src-tauri/gen/android/app/build.gradle.kts
+          test -f apps/phone/src-tauri/gen/android/gradlew
+          test -x apps/phone/src-tauri/gen/android/gradlew
+          test -f apps/phone/src-tauri/gen/android/gradle/wrapper/gradle-wrapper.properties
+          test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/MainActivity.kt
+          test ! -e apps/phone/src-tauri/gen/android/app/tauri.properties
+          test ! -e apps/phone/src-tauri/gen/android/local.properties
+          echo "gen/android is the committed tree; the Android project is not generated here"
 
       # D-APK-5: tauri.conf.json carries no `version`, so tauri-cli writes no
       # tauri.properties; the generated build.gradle.kts reads this file.
@@ -249,39 +251,4 @@ jobs:
         with:
           name: statsbiker-${{ env.VERSION_NAME }}-android-arm64-v8a
           path: ${{ runner.temp }}/${{ env.APK_ASSET }}
-          if-no-files-found: error
-
-      # The generated project is source (requirements §15) and BE-92 commits
-      # it; only when init ran in this job is there anything to upload.
-      - name: Stage the generated gen/android tree without build outputs (BE-92 commits it)
-        if: env.TAURI_ANDROID_INIT_RAN == '1'
-        run: |
-          set -euo pipefail
-          DEST="$RUNNER_TEMP/android-generated-project"
-          rm -rf "$DEST"
-          mkdir -p "$DEST"
-          tar -C apps/phone/src-tauri/gen -cf - \
-            --exclude='android/build' \
-            --exclude='android/.gradle' \
-            --exclude='android/.tauri' \
-            --exclude='android/app/build' \
-            --exclude='android/app/.cxx' \
-            --exclude='android/app/src/main/jniLibs' \
-            --exclude='android/local.properties' \
-            --exclude='android/keystore.properties' \
-            --exclude='android/app/tauri.properties' \
-            --exclude='android/app/tauri.build.gradle.kts' \
-            --exclude='android/tauri.settings.gradle' \
-            --exclude='android/app/src/main/assets/tauri.conf.json' \
-            android | tar -C "$DEST" -xf - --strip-components=1
-          test -f "$DEST/app/src/main/AndroidManifest.xml"
-          test -f "$DEST/app/build.gradle.kts"
-
-      - name: Upload the generated gen/android project (only when init ran)
-        if: env.TAURI_ANDROID_INIT_RAN == '1'
-        uses: actions/upload-artifact@v4
-        with:
-          name: android-generated-project
-          path: ${{ runner.temp }}/android-generated-project
-          include-hidden-files: true
           if-no-files-found: error
