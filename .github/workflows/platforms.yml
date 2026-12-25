@@ -99,8 +99,10 @@ jobs:
           cargo check -p sb-shell-phone --features shell,sim --target aarch64-linux-android --locked
           cargo check -p sb-shell-phone --features ble --target aarch64-linux-android --locked
 
-  # BE-91 (PLT-01, D-APK-4, D-APK-5): the installable artefact — the unsigned
-  # radio (`shell,ble`) APK for arm64 since BE-95 (D-APK-6, Q54 = a). The
+  # BE-91 (PLT-01, D-APK-4, D-APK-5): the installable artefact — the radio
+  # (`shell,ble`) APK for arm64 since BE-95 (D-APK-6, Q54 = a), signed with
+  # the operator's release keystore from GitHub Secrets since BE-97 (D-APK-8,
+  # Q53 = a) and unsigned on a PR/main run without those secrets. The
   # container has no JDK, SDK, NDK or Gradle; this job is the proof.
   # `gen/android` is source (requirements §15, BE-92): it is committed from the
   # BE-91 job's `android-generated-project` artifact, is asserted here and is
@@ -215,9 +217,56 @@ jobs:
           python3 scripts/android-version.py --write apps/phone/src-tauri/gen/android/app/tauri.properties
           cat apps/phone/src-tauri/gen/android/app/tauri.properties
 
+      # BE-97 (D-APK-8, Q53 = a): the operator's release keystore lives in
+      # GitHub Secrets only. This step writes gen/android/keystore.properties
+      # (keyAlias, password, storeFile) and decodes the keystore into
+      # $RUNNER_TEMP/keystore.jks; the release signing config in
+      # app/build.gradle.kts reads that file. Without the three secrets a
+      # PR/main run builds unsigned and says so; a tag run without them fails
+      # loudly. The values are never echoed (plan §2.3 item 12).
+      - name: Configure release signing from GitHub Secrets (BE-97, D-APK-8)
+        env:
+          ANDROID_KEY_BASE64: ${{ secrets.ANDROID_KEY_BASE64 }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          # A tag run must be signed; a PR/main run without the secrets builds
+          # unsigned and says so. (A release job can set this to "true".)
+          ANDROID_SIGNING_REQUIRED: ${{ github.ref_type == 'tag' }}
+        run: |
+          set -euo pipefail
+          PROPERTIES="apps/phone/src-tauri/gen/android/keystore.properties"
+          rm -f "$PROPERTIES" "$RUNNER_TEMP/keystore.jks"
+          missing=0
+          for name in ANDROID_KEY_BASE64 ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!name:-}" ]; then
+              missing=$((missing + 1))
+            fi
+          done
+          if [ "$missing" -eq 0 ]; then
+            umask 077
+            printf '%s' "$ANDROID_KEY_BASE64" | base64 -d > "$RUNNER_TEMP/keystore.jks"
+            test -s "$RUNNER_TEMP/keystore.jks"
+            printf 'keyAlias=%s\npassword=%s\nstoreFile=%s\n' \
+              "$ANDROID_KEY_ALIAS" "$ANDROID_KEY_PASSWORD" "$RUNNER_TEMP/keystore.jks" > "$PROPERTIES"
+            echo "APK_SIGNED=1" >> "$GITHUB_ENV"
+            echo "Signing secrets present: the release APK is signed with the operator's keystore and the signer is asserted against ANDROID_CERT_SHA256 (D-APK-8)."
+          elif [ "$missing" -eq 3 ]; then
+            if [ "${ANDROID_SIGNING_REQUIRED:-false}" = "true" ]; then
+              echo "::error::this run requires the release signing secrets (ANDROID_KEY_BASE64, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD) — refusing to build an unsigned release APK (D-APK-8)"
+              exit 1
+            fi
+            echo "APK_SIGNED=0" >> "$GITHUB_ENV"
+            echo "No signing secrets configured for this ${GITHUB_REF_TYPE:-branch} run — building an UNSIGNED APK (BE-97: a PR/main run without the secrets builds unsigned and says so)."
+          else
+            echo "::error::partial signing configuration — ${missing} of the three secrets ANDROID_KEY_BASE64, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD are missing; set all three or none"
+            exit 1
+          fi
+
       # BE-95 (D-APK-4, D-APK-6, Q54 = a): the radio build — btleplug's Java/JNI
-      # part in the app, initialised from MainActivity.onCreate.
-      - name: Build the unsigned ble (radio) APK for aarch64 (D-APK-4, BE-95)
+      # part in the app, initialised from MainActivity.onCreate. BE-97: the
+      # release signing config signs it when keystore.properties is present;
+      # otherwise this is the unsigned PR/main APK.
+      - name: Build the ble (radio) APK for aarch64 — signed when the keystore is present (D-APK-4, BE-95, BE-97)
         working-directory: apps/phone/src-tauri
         env:
           NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
@@ -278,9 +327,75 @@ jobs:
           echo "APK_ASSET=$ASSET" >> "$GITHUB_ENV"
           ls -l "$RUNNER_TEMP/$ASSET"
 
+      # BE-97 (D-APK-8, Q53 = a): with the signing secrets set the release APK
+      # is signed with the operator's keystore; apksigner must verify it and
+      # its signer certificate SHA-256 must equal the repository variable
+      # ANDROID_CERT_SHA256 (the certificate is public, the key stays in
+      # GitHub Secrets). Without the secrets the APK is unsigned and the log
+      # names that state (a PR/main run).
+      - name: Assert the release signer with apksigner (BE-97, D-APK-8)
+        env:
+          ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -z "$SDK" ]; then
+            echo "::error::no ANDROID_HOME/ANDROID_SDK_ROOT"
+            exit 1
+          fi
+          APKSIGNER="$SDK/build-tools/${ANDROID_BUILD_TOOLS}/apksigner"
+          test -x "$APKSIGNER"
+          APK="$(find apps/phone/src-tauri/gen/android/app/build/outputs/apk -type f -name '*.apk' | sort | head -n 1 || true)"
+          if [ -z "$APK" ]; then
+            echo "::error::no APK under gen/android/app/build/outputs/apk"
+            exit 1
+          fi
+          if [ "${APK_SIGNED:-0}" = "1" ]; then
+            SIGNER_OUT="$RUNNER_TEMP/apksigner.txt"
+            "$APKSIGNER" verify --print-certs --verbose "$APK" | tee "$SIGNER_OUT"
+            grep -qx 'Verifies' "$SIGNER_OUT"
+            case "$APK" in
+              *-unsigned.apk)
+                echo "::error::the signing secrets are set but the built APK is unsigned: $APK"
+                exit 1
+                ;;
+            esac
+            if [ -z "${ANDROID_CERT_SHA256:-}" ]; then
+              echo "::error::the repository variable ANDROID_CERT_SHA256 is not set — the release signer cannot be asserted (D-APK-8)"
+              exit 1
+            fi
+            ACTUAL="$(sed -n 's/^Signer #1 certificate SHA-256 digest: *//p' "$SIGNER_OUT" | head -n 1 | tr -d ':[:space:]' | tr 'A-F' 'a-f')"
+            EXPECTED="$(printf '%s' "$ANDROID_CERT_SHA256" | tr -d ':[:space:]' | tr 'A-F' 'a-f')"
+            if [ -z "$ACTUAL" ]; then
+              echo "::error::apksigner printed no signer certificate SHA-256 for $APK"
+              exit 1
+            fi
+            if [ "$ACTUAL" != "$EXPECTED" ]; then
+              echo "::error::the APK signer certificate SHA-256 ${ACTUAL} does not match the repository variable ANDROID_CERT_SHA256 ${EXPECTED} (D-APK-8: the signing key never changes)"
+              exit 1
+            fi
+            echo "release signer verified: apksigner verifies the APK and the certificate SHA-256 matches ANDROID_CERT_SHA256 (${ACTUAL})"
+          else
+            case "$APK" in
+              *-unsigned.apk)
+                echo "APK is UNSIGNED: no signing secrets are configured for this run (BE-97: a PR/main run without the secrets builds unsigned); the apksigner signer assertion is skipped"
+                ;;
+              *)
+                echo "::error::expected an unsigned APK (-unsigned.apk) when no signing secrets are configured, got $APK"
+                exit 1
+                ;;
+            esac
+          fi
+
       - name: Upload the APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: statsbiker-${{ env.VERSION_NAME }}-android-arm64-v8a
           path: ${{ runner.temp }}/${{ env.APK_ASSET }}
           if-no-files-found: error
+
+      # No secret material is left behind in the workspace after the run.
+      - name: Remove the decoded keystore and keystore.properties
+        if: always()
+        run: |
+          rm -f apps/phone/src-tauri/gen/android/keystore.properties "$RUNNER_TEMP/keystore.jks" "$RUNNER_TEMP/apksigner.txt"

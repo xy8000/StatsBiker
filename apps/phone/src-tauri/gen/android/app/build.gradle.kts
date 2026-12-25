@@ -14,6 +14,20 @@ val tauriProperties = Properties().apply {
     }
 }
 
+// BE-97 (D-APK-8, Q53 = a): the release signing config reads
+// gen/android/keystore.properties, written by the build job from the GitHub
+// Secrets ANDROID_KEY_BASE64 / ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD
+// (Tauri "Android Code Signing"). Without the file — a PR/main run without
+// the secrets — no release signing config exists and the release build stays
+// unsigned; a tag run without the secrets is refused in the workflow.
+val keystorePropertiesFile = rootProject.file("keystore.properties")
+val keystoreProperties = Properties().apply {
+    if (keystorePropertiesFile.exists()) {
+        keystorePropertiesFile.inputStream().use { load(it) }
+    }
+}
+val hasReleaseKeystore = keystorePropertiesFile.exists()
+
 android {
     compileSdk = 37
     namespace = "de.xy8000.statsbiker"
@@ -24,6 +38,16 @@ android {
         targetSdk = 37
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
+    }
+    signingConfigs {
+        if (hasReleaseKeystore) {
+            create("release") {
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("password")
+                storeFile = file(keystoreProperties.getProperty("storeFile"))
+                storePassword = keystoreProperties.getProperty("password")
+            }
+        }
     }
     buildTypes {
         getByName("debug") {
@@ -48,6 +72,9 @@ android {
                   exclude("build/**")
                 }.files.toTypedArray()
             )
+            if (hasReleaseKeystore) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
     compileOptions {
