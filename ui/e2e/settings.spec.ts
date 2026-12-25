@@ -59,14 +59,14 @@ function dialogForm(page: Page, shellClass: string) {
   return page.locator(`sb-dialog-shell.${shellClass} sb-dialog-form`);
 }
 
-test("the compact Settings shows the ten read-only cards: no inline edit, no Scale row", async ({
+test("the compact Settings shows the eleven read-only cards: no inline edit, no Scale row", async ({
   page
 }) => {
   await openSettings(page, 390);
 
   await expect(page.locator("sb-screen-header-phone h1")).toHaveText("Settings");
   const cards = page.locator("sb-settings-card");
-  await expect(cards).toHaveCount(10);
+  await expect(cards).toHaveCount(11);
 
   // No inline controls on the cards — the action button is the only control.
   await expect(page.locator("sb-settings-card input")).toHaveCount(0);
@@ -212,9 +212,21 @@ test("the compact Settings shows the ten read-only cards: no inline edit, no Sca
   await expect(sync.locator("sb-button-secondary")).toHaveAttribute("label", "Manage…");
   await expect(sync.locator("sb-button-secondary")).toHaveAttribute("action", "openSync");
 
+  // UI-45: the Diagnostics card is the entry into the diagnostics screen.
+  const diagnosticsCard = page.locator(".sb-screen-settings__diagnostics");
+  await expect(diagnosticsCard.locator("sb-section-label")).toHaveText("Diagnostics");
+  await expect(diagnosticsCard.locator(".sb-settings-card__caption")).toHaveText(
+    "Build, app facts, capabilities and the report export"
+  );
+  await expect(diagnosticsCard.locator("sb-button-secondary")).toHaveAttribute("label", "Open…");
+  await expect(diagnosticsCard.locator("sb-button-secondary")).toHaveAttribute(
+    "action",
+    "openDiagnostics"
+  );
+
   // The DOM order keeps the existing cards in place: … Power zones,
-  // Heart-rate zones, Devices, Connection log, Sync, Privacy & data, and the
-  // UI-42 Backup & restore card last.
+  // Heart-rate zones, Devices, Connection log, Sync, Privacy & data, the
+  // UI-42 Backup & restore card and the UI-45 Diagnostics entry last.
   expect(order).toEqual([
     "sb-screen-settings__athlete-name",
     "sb-screen-settings__ftp",
@@ -225,7 +237,8 @@ test("the compact Settings shows the ten read-only cards: no inline edit, no Sca
     "sb-screen-settings__connection-log",
     "sb-screen-settings__sync",
     "sb-screen-settings__privacy",
-    "sb-screen-settings__backup"
+    "sb-screen-settings__backup",
+    "sb-screen-settings__diagnostics"
   ]);
 
   // UI-42: the Backup & restore card (DATA-10, WKT-25) — the three actions in

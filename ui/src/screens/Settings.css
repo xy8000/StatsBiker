@@ -342,6 +342,12 @@
   grid-column: 1 / -1;
 }
 
+/* UI-45: the Diagnostics entry closes the grid as one full-raster row under
+ * Backup & restore (the card carries the one action `Open…`). */
+.sb-screen-settings[data-layout="wide"] .sb-screen-settings__diagnostics {
+  grid-column: 1 / -1;
+}
+
 .sb-screen-settings__backup-actions {
   display: flex;
   flex-wrap: wrap;

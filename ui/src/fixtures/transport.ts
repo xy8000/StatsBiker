@@ -22,6 +22,9 @@ import restoreResultFixture from "../../tests/fixtures/restore-result.json";
 import athleteSettingsFixture from "../../tests/fixtures/athlete-settings.json";
 import chooseWorkoutFixture from "../../tests/fixtures/choose-workout.json";
 import connectionLogPreviewFixture from "../../tests/fixtures/connection-log-preview.json";
+import diagnosticsFixture from "../../tests/fixtures/diagnostics.json";
+import diagnosticsReportFixture from "../../tests/fixtures/diagnostics-report.json";
+import diagnosticsReportTextFixture from "../../tests/fixtures/diagnostics-report-text.json";
 import deleteExpiredRidesFixture from "../../tests/fixtures/delete-expired-rides.json";
 import deleteRideFixture from "../../tests/fixtures/delete-ride.json";
 import deviceReadingsFixture from "../../tests/fixtures/device-readings.json";
@@ -267,6 +270,12 @@ const DEFAULT_TABLE: Readonly<Record<string, unknown>> = {
   // from these four fixtures; the static answers cannot advance state — DOM
   // tests install their own transport for that and UI-37 … UI-41 call the
   // wrappers.
+  // The v0.4 diagnostics read (UI-45; RC-12, BE-78, PLT-10, PLT-12): the
+  // one `diagnostics` answer and the report export (the harness answers the
+  // format that was asked for below — json or text — so both written states
+  // are reachable through `?route=diagnostics&fixture=default`).
+  diagnostics: diagnosticsFixture,
+  export_diagnostics: diagnosticsReportFixture,
   sync_switches: syncSwitchesFixture,
   set_sync_switch: syncSwitchesFixture,
   sync_status: syncStatusFixture,
@@ -844,6 +853,12 @@ export function createFixtureTransport(name: string): Transport {
       });
     }
     if (command === "set_credential") disconnectedStatus = null;
+    if (command === "export_diagnostics") {
+      // UI-45: the report write answers the written state of the format that
+      // was asked for (`json` or `text`; the harness does not advance state).
+      const fixture = args?.format === "text" ? diagnosticsReportTextFixture : diagnosticsReportFixture;
+      return Promise.resolve(structuredClone(fixture));
+    }
     if (command === "sync_status" && disconnectedStatus !== null) {
       return Promise.resolve(structuredClone(disconnectedStatus));
     }

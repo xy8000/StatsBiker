@@ -4823,3 +4823,93 @@ confirm + report, the newer-format refusal at 390 px and the wide 1440 px walk),
 contract), `apps/laptop/src-tauri/tests/backup_preview_service.rs` (the core name
 from the shell clock, the v1/v2 facts, an empty/missing/malformed path, the
 newer-format refusal with the store untouched).
+
+## Diagnostics — phone and laptop (UI-45, v0.4 implementation plan order 39)
+
+The `diagnostics` route (`src/screens/Diagnostics.ts` + `Diagnostics.css`,
+`<sb-screen-diagnostics>`) after `DSN-09 · Diagnostics — phone` / `— laptop`
+(`docs/penpot/dsn-09-diagnostics.md`, approved 2026-12-24, Q39; PLT-10,
+PLT-12; Q52 = a). One screen with sections, not tabs (DSN-09 decision 1):
+
+- **Build and storage** — five fact rows from `DiagnosticsDto`: build version,
+  schema version (`schemaVersion`; the frame no longer draws it but the
+  requirement governs, plan §6 item 20), database size, free space and the
+  library counts. Sizes are formatted by the screen (D-V4-16): `412 MB`,
+  `1.6 GB`, `500 KB`.
+- **Capabilities** — the four rows of PLT-12 in fixed order (`ble`, `ant`,
+  `backgroundRecording`, `notifications`; Q52 = a — no replication row in
+  v0.4), each row a dot **and** a word: `Available`, `Not on this device`,
+  `Allowed`, `Denied`, `Not asked`. The dot carries the tone per state
+  (`data-state`), the word never rests on hue alone (DSN-09 decision 4). The
+  note under the matrix states that setup asks for the permissions before the
+  first ride.
+- **Logs** — the sync summary (`syncSummary`: `Intervals.icu · Synced · 1
+  queued · last synced 19:41`, or `Not configured` while the DTO's
+  `syncSummary` is null) and the connection-log entry (`Connection log — last
+  ride`: `<N> entries · last ride <date>` or `No ride logged yet` with what
+  the log will hold, DSN-09 decision 6). The entry opens the existing
+  connection-log export (UI-35 / BE-51): `pick_export_destination` with the
+  preview's suggested name, then `export_connection_log` — choice JSON / text,
+  written state, failure with `Retry`; the entry is disabled in the null-ride
+  shape.
+- **Report export** — `Export report` on the phone opens the format choice (a
+  non-contract composite: no `cmp / sheet` master exists, plan §6 item 20);
+  the laptop draws both buttons (`Export JSON` / `Export text`) in the `EXPORT`
+  block. Each calls `pick_export_destination` with the screen-built suggested
+  name (`statsbiker-diagnostics-YYYYMMDD-HHMMSS.<json|txt>`) and writes with
+  `export_diagnostics { format, destinationPath }`, rendering `Written <file> ·
+  <size> · <path>` or the core's line with `Retry`; a cancelled dialog writes
+  nothing and is not an error. Nothing is uploaded (DSN-09 decision 8).
+- **Wide (≥ 1200 px)** — the frame's two columns (1152 px, 32 px gap): left
+  build/storage + capabilities with the note, right logs, export, `WHAT LEAVES`
+  and the six-line report preview (`REPORT PREVIEW` box) built from the DTO.
+- **Entry from Settings** — the shipped Settings grid has a `Diagnostics` card
+  (`Open…`, no value row) in both widths, emitting `{ name: "openDiagnostics",
+  route: "diagnostics" }` (DSN-09 acceptance: "a tester opens diagnostics from
+  settings"). The route remembers its origin like `sync` (`#diagnosticsOrigin`,
+  home on a direct boot); the wide route sits in the LaptopShell with the
+  Settings rail item lit and the back chevron.
+
+**Wire surface:** `src/ipc.ts` gains `diagnostics {}` → `DiagnosticsDto` and
+`export_diagnostics { format, destinationPath }` → `DiagnosticsReportDto` (the
+RC-12 types are re-exported; `screens.diagnostics.*` + the Settings card copy
+in the catalogue; fixture `tests/fixtures/diagnostics.json` plus the two report
+answers — the fixture transport answers the format that was asked for).
+
+**Recorded conflicts / deviations:**
+- The free-space sample of the frame (`1.6 GB`) is matched by the fixture; the
+  formatter is binary (`1.6 GB` = 1.6 GiB, `412 MB` = whole MiB above 100 MiB)
+  rather than the frame's mixed decimal sample.
+- The phone frame's two-slot bottom bar carries no recorded secondary label;
+  the screen shows the one primary `Export report` (the secondary slot is
+  hidden). The wide `EXPORT` block has two format buttons where the frame
+  draws one `Export` primary — DSN-09's own note: "the laptop needs no sheet
+  because both formats are buttons".
+- No `diagnostics_preview` command exists (RC-12 ships only `diagnostics` and
+  `export_diagnostics`), so the screen builds the save dialog's suggested name
+  from the local clock; the answer's `fileName`/`place` come from the chosen
+  path.
+- The wide render lists no `load more` control: the only list on the screen is
+  the four-row capability matrix; the `124 earlier entries — scroll to load`
+  pattern belongs to the connection-log / audit-log views.
+- The on-screen preview is a six-line summary built from the DTO; the complete
+  report is the exported file (DEV-10 parity by construction in BE-78).
+
+Tests: `src/screens/Diagnostics.test.ts` (36: helpers; every compact section
+and row; the dot + state word per capability; `No ride logged yet` and
+`Not configured`; the error state's Retry re-read; the wide two columns,
+buttons, WHAT LEAVES and preview; the phone format choice → save dialog →
+`export_diagnostics` → written state in both formats; a cancelled dialog; a
+failed write with Retry; the laptop buttons; the connection-log dialog choice
+→ `export_connection_log` → written state / cancelled / failed with Retry;
+late answers dropped after unmount / disconnect; the flipped capability on the
+next read), `tests/diagnostics-css.test.ts` (no colour literal, resolved
+tokens, no font-size literal, no `@media`, no physical width, `[hidden]`, the
+wide frame, the dot-state rules and the 44 px controls), `src/app.test.ts` +
+`src/app-wide.test.ts` (routes, mount titles, the Settings card entry and the
+origin back edge in both widths), `src/screens/Settings.test.ts` (the card's
+`openDiagnostics → diagnostics` in both widths, the card list),
+`src/fixtures/transport.test.ts` (the wrapped-command list),
+`e2e/diagnostics.spec.ts` (compact 390 and wide 1440: every section, both
+exports, the preview, the layout gate; the Settings entry in both widths plus
+`e2e/smoke.spec.ts` six-width route gate).

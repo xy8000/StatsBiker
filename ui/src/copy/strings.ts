@@ -1208,6 +1208,15 @@ export const strings = {
           connect: "Connect…",
           manage: "Manage…",
           join: " · "
+        },
+        // UI-45 (v0.4 implementation plan order 39, DSN-09 acceptance "a
+        // tester opens diagnostics from settings"): the one entry into the
+        // diagnostics screen (`diagnostics` route). The card carries no value
+        // row of its own — the facts live on the diagnostics screen.
+        diagnostics: {
+          label: "Diagnostics",
+          caption: "Build, app facts, capabilities and the report export",
+          action: "Open…"
         }
       },
       athleteNameDialog: {
@@ -1922,6 +1931,119 @@ export const strings = {
       error: {
         title: "Could not read the audit log",
         retry: "Retry"
+      }
+    },
+    // 09 Diagnostics (UI-45, v0.4 implementation plan order 39; PLT-10,
+    // PLT-12, DSN-09 `Diagnostics — phone` / `— laptop`). Copy of the one
+    // screen with sections, one catalogue group for both compositions.
+    diagnostics: {
+      title: "Diagnostics",
+      loading: {
+        title: "Loading diagnostics",
+        body: "Reading the build, storage, capabilities and logs."
+      },
+      error: {
+        title: "Could not read the diagnostics",
+        retry: "Retry"
+      },
+      // The section labels (SectionLabel renders them uppercase).
+      sections: {
+        build: "Build & storage",
+        capabilities: "Capabilities",
+        logs: "Logs",
+        export: "Export",
+        leaves: "What leaves",
+        preview: "Report preview"
+      },
+      rows: {
+        version: "Build version",
+        schema: "Schema version",
+        database: "Database",
+        free: "Free space",
+        library: "Library"
+      },
+      unknown: "Unknown",
+      bytes: {
+        kb: "KB",
+        mb: "MB",
+        gb: "GB"
+      },
+      counts: {
+        rideOne: "ride",
+        rideOther: "rides",
+        templateOne: "template",
+        templateOther: "templates"
+      },
+      // The capability matrix (PLT-12, DSN-09 decision 4): the row words and
+      // the state words, each row a dot AND one of these words.
+      capability: {
+        label: {
+          ble: "BLE",
+          ant: "ANT+",
+          backgroundRecording: "Background recording",
+          notifications: "Notifications"
+        },
+        state: {
+          available: "Available",
+          notOnThisDevice: "Not on this device",
+          allowed: "Allowed",
+          denied: "Denied",
+          notAsked: "Not asked"
+        }
+      },
+      capabilityNote:
+        "What this device reports now. Setup asks for the permissions before the first ride.",
+      logs: {
+        sync: "Sync",
+        syncNotConfigured: "Not configured",
+        syncLastSynced: "last synced",
+        queuedOne: "1 queued",
+        queuedOther: "queued",
+        conflictOne: "1 conflict",
+        conflictOther: "conflicts",
+        connectionLog: "Connection log — last ride",
+        noRide: "No ride logged yet",
+        noRideHint:
+          "The log begins with the first ride: connect, disconnect, error code, control timeout, setpoint decision.",
+        entryOne: "entry",
+        entryOther: "entries",
+        lastRide: "last ride",
+        joined: " · "
+      },
+      // The report preview lines: the same fact words the plain-text export
+      // starts with (DEV-10 parity by construction).
+      report: {
+        header: "# statsbiker diagnostics report v1",
+        build: "build",
+        schema: "schema",
+        version: "version",
+        storage: "storage",
+        database: "database",
+        free: "free",
+        capability: "capability",
+        connectionLog: "connection_log",
+        sync: "sync",
+        separator: " · "
+      },
+      export: {
+        report: "Export report",
+        json: "JSON",
+        jsonCaption: "Structured; keeps the payload the screen does not show.",
+        text: "Plain text",
+        textCaption: "The same entries, readable without tooling.",
+        exportJson: "Export JSON",
+        exportText: "Export text",
+        reportTitle: "Export report",
+        reportBody: "Both formats carry every entry. Nothing is uploaded.",
+        logTitle: "Connection log",
+        exporting: "Exporting…",
+        writtenPrefix: "Written",
+        done: "Done",
+        retry: "Retry",
+        sizeUnit: "KB",
+        leavesNothing: "Nothing is uploaded: the report is written where you choose.",
+        leavesJson: "The JSON keeps the payload the screen does not show.",
+        previewFoot: "JSON and text carry the same entries."
       }
     }
   }
