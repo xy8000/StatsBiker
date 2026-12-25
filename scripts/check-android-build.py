@@ -338,7 +338,7 @@ def check_apk_job(platforms: str, errors: list[str]) -> None:
             "the aapt2 optional bluetooth_le feature assertion (BE-93, PLT-12)",
         ),
         (
-            "! grep -q \"^uses-feature: name='android.hardware.bluetooth_le'\"",
+            "! grep -q \"^[[:space:]]*uses-feature: name='android.hardware.bluetooth_le'\"",
             "the negative bluetooth_le `required=true` assertion (BE-93, PLT-12)",
         ),
         ("actions/upload-artifact@v4", "artifact upload"),
@@ -765,8 +765,8 @@ APK_JOB_FIXTURE = """  android-apk:
           grep -q "^uses-permission: name='android.permission.BLUETOOTH_SCAN'" "$PERMISSIONS"
           grep -q "^uses-permission: name='android.permission.BLUETOOTH_CONNECT'" "$PERMISSIONS"
           grep -q "^uses-permission: name='android.permission.ACCESS_FINE_LOCATION'" "$PERMISSIONS"
-          grep -q "^uses-feature-not-required: name='android.hardware.bluetooth_le'" "$BADGING"
-          ! grep -q "^uses-feature: name='android.hardware.bluetooth_le'" "$BADGING"
+          grep -q "^[[:space:]]*uses-feature-not-required: name='android.hardware.bluetooth_le'" "$BADGING"
+          ! grep -q "^[[:space:]]*uses-feature: name='android.hardware.bluetooth_le'" "$BADGING"
       - uses: actions/upload-artifact@v4
         with:
           name: statsbiker-${{ env.VERSION_NAME }}-android-arm64-v8a
@@ -1206,7 +1206,7 @@ def self_test() -> list[str]:
     plant(
         "optional bluetooth_le aapt2 assertion lost",
         lambda s: s.__setitem__("platforms", s["platforms"].replace(
-            "grep -q \"^uses-feature-not-required: name='android.hardware.bluetooth_le'\" \"$BADGING\"",
+            "grep -q \"^[[:space:]]*uses-feature-not-required: name='android.hardware.bluetooth_le'\" \"$BADGING\"",
             "true",
         )),
         "optional bluetooth_le feature assertion",
@@ -1214,7 +1214,7 @@ def self_test() -> list[str]:
     plant(
         "negative bluetooth_le assertion lost",
         lambda s: s.__setitem__("platforms", s["platforms"].replace(
-            "! grep -q \"^uses-feature: name='android.hardware.bluetooth_le'\"",
+            "! grep -q \"^[[:space:]]*uses-feature: name='android.hardware.bluetooth_le'\"",
             "true",
         )),
         "negative bluetooth_le",
