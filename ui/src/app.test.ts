@@ -69,7 +69,7 @@ afterEach(() => {
 });
 
 describe("app shell route table and registry", () => {
-  it("lists the twelve routes with their back edges", () => {
+  it("lists the fifteen routes with their back edges", () => {
     expect(ROUTES).toEqual([
       "home",
       "choose",
@@ -84,7 +84,8 @@ describe("app shell route table and registry", () => {
       "devices",
       "sync",
       "audit",
-      "diagnostics"
+      "diagnostics",
+      "setup"
     ]);
     expect(ROUTE_TABLE.map((spec) => spec.back)).toEqual([
       null,
@@ -98,6 +99,7 @@ describe("app shell route table and registry", () => {
       null,
       null,
       "home",
+      null,
       null,
       null,
       null
@@ -126,6 +128,10 @@ describe("app shell route table and registry", () => {
     // entered from its card, home on a direct boot.
     expect(backRouteOf("diagnostics")).toBeNull();
     expect(isRoute("diagnostics")).toBe(true);
+    // The setup screen (UI-47) remembers its origin too: Settings when
+    // re-opened from its card, Home on the first-run entry.
+    expect(backRouteOf("setup")).toBeNull();
+    expect(isRoute("setup")).toBe(true);
     expect(backRouteOf("home")).toBeNull();
     // The ride-start screen (v0.1.6) is the Ride nav destination with no ride.
     expect(backRouteOf("rideStart")).toBe("home");
@@ -257,7 +263,9 @@ describe("app shell routes", () => {
       // The audit log view (UI-39): the compact ScreenHeaderPhone.
       ["audit", "sb-screen-audit-log", t("screens.auditLog.title")],
       // The diagnostics screen (UI-45): the compact ScreenHeaderPhone.
-      ["diagnostics", "sb-screen-diagnostics", t("screens.diagnostics.title")]
+      ["diagnostics", "sb-screen-diagnostics", t("screens.diagnostics.title")],
+      // The setup screen (UI-47): the compact ScreenHeaderPhone.
+      ["setup", "sb-screen-setup", t("screens.setup.title")]
     ] as const;
 
     for (const [route, tag, title] of expected) {
@@ -527,6 +535,102 @@ describe("app shell routes", () => {
     expect(direct.route).toBe("home");
     direct.remove();
     shell.remove();
+    await flush();
+  });
+
+  it("opens the setup screen from the Settings card and returns to Settings, or home on a direct boot (UI-47)", async () => {
+    const shell = createShell({ fixture: "default", route: "settings" });
+    await flush();
+    await flush();
+    const cardAction = shell.querySelector(
+      "sb-screen-settings .sb-screen-settings__setup sb-button-secondary"
+    );
+    expect(cardAction).not.toBeNull();
+    click(cardAction);
+    await flush();
+    await flush();
+    expect(shell.route).toBe("setup");
+    const screen = shell.querySelector("sb-screen-setup");
+    expect(screen).not.toBeNull();
+    expect(screen?.getAttribute("data-route")).toBe("setup");
+    expect(screen?.getAttribute("data-layout")).toBe("compact");
+    expect(screen?.querySelector("sb-screen-header-phone h1")?.textContent).toBe(
+      t("screens.setup.title")
+    );
+    // The default fixture is the Linux laptop (Q47 = a): no permission rows,
+    // no permission block — the athlete block and Continue only.
+    expect(screen?.querySelector(".sb-screen-setup__permissions")).not.toBeNull();
+    expect((screen?.querySelector(".sb-screen-setup__permissions") as HTMLElement).hidden).toBe(true);
+    expect((screen?.querySelector(".sb-screen-setup__purpose") as HTMLElement).hidden).toBe(true);
+    expect(screen?.querySelectorAll(".sb-screen-setup__permission")).toHaveLength(0);
+    expect(screen?.querySelector(".sb-screen-setup__ftp sb-stepper")).not.toBeNull();
+    expect(screen?.querySelector(".sb-screen-setup__max-hr-input")).not.toBeNull();
+
+    // The compact header has no back chevron (08 Setup draws none); the
+    // bottom bar carries `Back`, which follows the origin — Settings.
+    expect(
+      (screen?.querySelector(".sb-screen-header-phone__back") as HTMLButtonElement | null)?.hidden ??
+        true
+    ).toBe(true);
+    click(screen?.querySelector("sb-bottom-bar-two-action .sb-bottom-bar__slot--secondary") ?? null);
+    await flush();
+    await flush();
+    expect(shell.route).toBe("settings");
+    expect(shell.querySelector("sb-screen-settings")).not.toBeNull();
+
+    // A direct boot has no origin: back falls back to home.
+    const direct = createShell({ fixture: "default", route: "setup" });
+    await flush();
+    await flush();
+    expect(direct.querySelector("sb-screen-setup")).not.toBeNull();
+    click(
+      direct.querySelector("sb-screen-setup sb-bottom-bar-two-action .sb-bottom-bar__slot--secondary")
+    );
+    await flush();
+    await flush();
+    expect(direct.route).toBe("home");
+    direct.remove();
+    shell.remove();
+    await flush();
+  });
+
+  it("boots into the setup step on a fresh store, completes it and leaves for Home; a second start skips it (UI-47)", async () => {
+    const fixture = createFixtureTransport("first-run");
+    const calls: { command: string; args: Record<string, unknown> | undefined }[] = [];
+    setTransport((command, args) => {
+      calls.push({ command, args });
+      return fixture(command, args);
+    });
+
+    const shell = createShell();
+    await flush();
+    await flush();
+    expect(shell.route).toBe("setup");
+    expect(shell.querySelector("sb-screen-setup")).not.toBeNull();
+    expect(calls.map((call) => call.command)).toContain("setup_state");
+
+    // `Continue` calls `complete_setup` with the athlete block (fresh store:
+    // the 200 W default and no max HR) and leaves setup for Home.
+    click(shell.querySelector("sb-screen-setup sb-bottom-bar-two-action .sb-bottom-bar__slot--primary"));
+    await flush();
+    await flush();
+    const complete = calls.filter((call) => call.command === "complete_setup");
+    expect(complete).toHaveLength(1);
+    expect(complete[0]?.args).toEqual({ ftpW: 200, maxHrBpm: null, maxHrSource: null });
+    expect(shell.route).toBe("home");
+    expect(shell.querySelector("sb-screen-home")).not.toBeNull();
+    expect(shell.querySelector("sb-screen-setup")).toBeNull();
+    shell.remove();
+    await flush();
+
+    // A second start (the first run is done now) does not open setup again.
+    const second = createShell();
+    await flush();
+    await flush();
+    expect(second.route).toBe("home");
+    expect(second.querySelector("sb-screen-home")).not.toBeNull();
+    expect(second.querySelector("sb-screen-setup")).toBeNull();
+    second.remove();
     await flush();
   });
 

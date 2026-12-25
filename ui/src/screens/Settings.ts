@@ -57,6 +57,10 @@
 //     value row hidden while card and action stand, and a pending read keeps
 //     the card hidden (a shell without `sync_status` never loses Settings).
 //
+//   - Setup card (UI-47, §8.11 "reachable again from settings"): one entry
+//     into the `setup` route in both widths (`Open…`, no value row) — the
+//     first-run permission rows this platform raises and the athlete block.
+//
 // The Scale read-out line and the control-mode row of the v0.1.3 athlete
 // block are gone: the start scale is always 100 % and the cards carry only
 // the values above.
@@ -188,6 +192,9 @@ export const SETTINGS_ACTIONS = {
   // UI-45: the Diagnostics card's action — the one entry into the
   // diagnostics screen (`diagnostics` route, DSN-09 acceptance).
   openDiagnostics: "openDiagnostics",
+  // UI-47: the Setup card's action — the one entry into the setup screen
+  // (`setup` route, §8.11 "reachable again from settings").
+  openSetup: "openSetup",
   connDone: "connectionLogDone",
   connRetry: "connectionLogRetry",
   connCancel: "connectionLogCancel",
@@ -557,6 +564,7 @@ interface SettingsParts {
   syncCard: SettingsCard;
   backupCard: SettingsCard;
   diagnosticsCard: SettingsCard;
+  setupCard: SettingsCard;
   backupNowButton: ButtonSecondary;
   restoreBackupButton: ButtonSecondary;
   restoreStartersButton: ButtonSecondary;
@@ -1000,7 +1008,27 @@ export class ScreenSettings extends SbElement {
     this.renderRetentionCard(parts);
     this.renderBackupCard(parts);
     this.renderDiagnosticsCard(parts);
+    this.renderSetupCard(parts);
     this.renderDialogs(parts);
+  }
+
+  /**
+   * The Setup card (UI-47, §8.11 "reachable again from settings"): the one
+   * entry into the `setup` route in both widths — the permission rows this
+   * platform raises and the two athlete values. No value row; the content
+   * lives on the setup screen. The action emits
+   * `{ name: openSetup, route: "setup" }`.
+   */
+  private renderSetupCard(parts: SettingsParts): void {
+    parts.setupCard.applyProps({
+      label: t("screens.settings.cards.setup.label"),
+      value: "",
+      unit: "",
+      caption: t("screens.settings.cards.setup.caption"),
+      muted: false,
+      actionLabel: t("screens.settings.cards.setup.action"),
+      actionName: SETTINGS_ACTIONS.openSetup
+    });
   }
 
   /**
@@ -1597,6 +1625,17 @@ export class ScreenSettings extends SbElement {
   private openDiagnosticsSurface(): void {
     if (this.#dto === null) return;
     this.emit("sb-action", { name: SETTINGS_ACTIONS.openDiagnostics, route: "diagnostics" });
+  }
+
+  /**
+   * The Setup card's action (UI-47): one route in both widths — the setup
+   * screen (`setup`; the shell remembers Settings as the setup origin, so
+   * `Continue` and the back chevron return here). Ignored while the Settings
+   * read has not answered (the card is not drawn then).
+   */
+  private openSetupSurface(): void {
+    if (this.#dto === null) return;
+    this.emit("sb-action", { name: SETTINGS_ACTIONS.openSetup, route: "setup" });
   }
 
   /**
@@ -2300,6 +2339,9 @@ export class ScreenSettings extends SbElement {
       case SETTINGS_ACTIONS.openDiagnostics:
         this.openDiagnosticsSurface();
         break;
+      case SETTINGS_ACTIONS.openSetup:
+        this.openSetupSurface();
+        break;
       case SETTINGS_ACTIONS.backupNow:
         this.openBackupFlow("backup");
         break;
@@ -2389,6 +2431,11 @@ export class ScreenSettings extends SbElement {
     const diagnosticsCard = document.createElement("sb-settings-card") as SettingsCard;
     diagnosticsCard.classList.add("sb-screen-settings__diagnostics");
 
+    // UI-47: the Setup card — the one entry into the setup screen (no value
+    // row; the rows and the athlete block live on that screen).
+    const setupCard = document.createElement("sb-settings-card") as SettingsCard;
+    setupCard.classList.add("sb-screen-settings__setup");
+
     const powerList = document.createElement("ul");
     powerList.className = "sb-screen-settings__power-list";
     const sweetSpot = document.createElement("p");
@@ -2421,7 +2468,8 @@ export class ScreenSettings extends SbElement {
       syncCard,
       privacyCard,
       backupCard,
-      diagnosticsCard
+      diagnosticsCard,
+      setupCard
     );
 
     const footer = document.createElement("footer");
@@ -2737,6 +2785,7 @@ export class ScreenSettings extends SbElement {
       syncCard,
       backupCard,
       diagnosticsCard,
+      setupCard,
       backupNowButton,
       restoreBackupButton,
       restoreStartersButton,

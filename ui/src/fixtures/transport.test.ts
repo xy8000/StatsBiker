@@ -20,7 +20,7 @@ import {
   nextBlockAnswer,
   withControlMode
 } from "./transport";
-import { capabilities, setTransport, type AthleteSettingsDto, type CapabilitiesDto, type ConnectionLogExportDto, type ConnectionLogPreviewDto, type DeleteRideResultDto, type DeviceLineDto, type DevicesDto, type DiagnosticsDto, type DuplicateCandidateDto, type ExportPreviewDto, type ExportResultDto, type HistoryDto, type HomeDto, type MergeResultDto, type PreRideDto, type RetentionPreviewDto, type RetentionStateDto, type ScanResultDto, type SessionStateDto, type SummaryDto, type SyncAuditDto, type SyncConflictDto, type SyncStatusDto, type SyncSwitchesDto, type WorkoutLibraryDto } from "../ipc";
+import { capabilities, setTransport, type AthleteSettingsDto, type CapabilitiesDto, type ConnectionLogExportDto, type ConnectionLogPreviewDto, type DeleteRideResultDto, type DeviceLineDto, type DevicesDto, type DiagnosticsDto, type DuplicateCandidateDto, type ExportPreviewDto, type ExportResultDto, type HistoryDto, type HomeDto, type MergeResultDto, type PreRideDto, type RetentionPreviewDto, type RetentionStateDto, type ScanResultDto, type SessionStateDto, type SetupDto, type SummaryDto, type SyncAuditDto, type SyncConflictDto, type SyncStatusDto, type SyncSwitchesDto, type WorkoutLibraryDto } from "../ipc";
 
 /** The Tauri command names ipc.ts wraps: every `invoke<Dto>("command"` call. */
 function wrappedCommands(): string[] {
@@ -65,7 +65,9 @@ describe("fixture transport", () => {
       "sync-rejected",
       "synced",
       "sync-sheets",
-      "backup-newer"
+      "backup-newer",
+      "first-run",
+      "setup-rows"
     ]);
     expect(isFixtureSetName("default")).toBe(true);
     expect(isFixtureSetName("notice")).toBe(true);
@@ -128,6 +130,90 @@ describe("fixture transport", () => {
     await expect(errorSet("capabilities")).rejects.toEqual(CAPABILITIES_ERROR);
     // The other commands still answer the default set.
     expect(((await errorSet("devices_state")) as DevicesDto).devices).toHaveLength(3);
+  });
+
+  it("answers the setup reads and remembers the first run and the asked permission (UI-47)", async () => {
+    // The default set is the Linux laptop (Q47 = a): no permission rows and
+    // the first run already done, with the fresh athlete block.
+    const plain = createFixtureTransport("default");
+    const done = (await plain("setup_state")) as SetupDto;
+    expect(done).toEqual({
+      firstRun: false,
+      permissionRows: [],
+      athlete: { ftpW: 200, ftpIsDefault: true, maxHrBpm: null, maxHrSource: null }
+    });
+    const completing = (await plain("complete_setup", {
+      ftpW: 220,
+      maxHrBpm: 181,
+      maxHrSource: "measured"
+    })) as SetupDto;
+    expect(completing.firstRun).toBe(false);
+    expect(completing.athlete).toEqual({
+      ftpW: 220,
+      ftpIsDefault: false,
+      maxHrBpm: 181,
+      maxHrSource: "measured"
+    });
+
+    // The first-run set answers `firstRun: true`, remembers completion and the
+    // empty list stays empty when a row is asked.
+    const run = createFixtureTransport("first-run");
+    expect(((await run("setup_state")) as SetupDto).firstRun).toBe(true);
+    const askedEmpty = (await run("ask_permission", { row: "location" })) as SetupDto;
+    expect(askedEmpty.permissionRows).toEqual([]);
+    const after = (await run("complete_setup", {
+      ftpW: 205,
+      maxHrBpm: null,
+      maxHrSource: null
+    })) as SetupDto;
+    expect(after).toEqual({
+      firstRun: false,
+      permissionRows: [],
+      athlete: { ftpW: 205, ftpIsDefault: false, maxHrBpm: null, maxHrSource: null }
+    });
+    // A call without numeric values keeps the stored athlete block.
+    const again = (await run("complete_setup", {})) as SetupDto;
+    expect(again.athlete.ftpW).toBe(205);
+
+    // The rows set answers RC-13's three rows; `ask_permission` grants the
+    // asked row and leaves the other rows as they were.
+    const rows = createFixtureTransport("setup-rows");
+    const first = (await rows("setup_state")) as SetupDto;
+    expect(first.firstRun).toBe(true);
+    expect(first.permissionRows.map((row) => row.row)).toEqual([
+      "bluetoothScan",
+      "location",
+      "notifications"
+    ]);
+    expect(first.permissionRows.map((row) => row.state)).toEqual([
+      "granted",
+      "denied",
+      "notAsked"
+    ]);
+    const asked = (await rows("ask_permission", { row: "location" })) as SetupDto;
+    expect(asked.permissionRows.map((row) => row.state)).toEqual([
+      "granted",
+      "granted",
+      "notAsked"
+    ]);
+    // An unknown / missing row word asks no row: the list stays untouched.
+    const untouched = (await rows("ask_permission", undefined)) as SetupDto;
+    expect(untouched.permissionRows.map((row) => row.state)).toEqual([
+      "granted",
+      "granted",
+      "notAsked"
+    ]);
+    // A max-HR pair without its source word falls back to the stored source.
+    const stored = (await rows("complete_setup", {
+      ftpW: 230,
+      maxHrBpm: 182
+    })) as SetupDto;
+    expect(stored.athlete).toEqual({
+      ftpW: 230,
+      ftpIsDefault: false,
+      maxHrBpm: 182,
+      maxHrSource: "estimated"
+    });
   });
 
   it("answers every wrapper in ipc.ts from the JSON fixtures", async () => {
@@ -203,7 +289,10 @@ describe("fixture transport", () => {
       "restore_preview",
       "restore_backup",
       "diagnostics",
-      "export_diagnostics"
+      "export_diagnostics",
+      "setup_state",
+      "ask_permission",
+      "complete_setup"
     ]);
 
     const transport = createFixtureTransport("default");

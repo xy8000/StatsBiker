@@ -486,6 +486,7 @@ function card(
     | "sync"
     | "backup"
     | "diagnostics"
+    | "setup"
 ): SettingsCard {
   const element = screen.querySelector<SettingsCard>(`.sb-screen-settings__${region}`);
   if (element === null) throw new Error(`card missing: ${region}`);
@@ -776,7 +777,7 @@ describe("Settings read-only cards (fresh store)", () => {
 
     // Every card is the same template: no role, no tabindex, not clickable.
     const cards = [...screen.querySelectorAll<SettingsCard>("sb-settings-card")];
-    expect(cards).toHaveLength(11);
+    expect(cards).toHaveLength(12);
     expect(
       cards.map((element) =>
         [...element.classList].find((name) => name.startsWith("sb-screen-settings__"))
@@ -792,7 +793,8 @@ describe("Settings read-only cards (fresh store)", () => {
       "sb-screen-settings__sync",
       "sb-screen-settings__privacy",
       "sb-screen-settings__backup",
-      "sb-screen-settings__diagnostics"
+      "sb-screen-settings__diagnostics",
+      "sb-screen-settings__setup"
     ]);
     for (const element of cards) {
       expect(element.hasAttribute("role")).toBe(false);
@@ -3623,6 +3625,29 @@ describe("issue 344 Sync card: the entry into the Sync screen", () => {
     click(cardAction(card(wide.screen, "diagnostics")));
     await flush();
     expect(wideOwn).toEqual([{ name: SETTINGS_ACTIONS.openDiagnostics, route: "diagnostics" }]);
+  });
+
+  it("the Setup card action emits openSetup → setup in both widths (UI-47)", async () => {
+    const compact = mountScreen();
+    await flush();
+    const compactCard = card(compact.screen, "setup");
+    expect(text(compactCard, "sb-section-label")).toBe("Setup");
+    expect(text(compactCard, ".sb-settings-card__caption")).toBe(
+      "The first-run step and the athlete values"
+    );
+    expect(cardAction(compactCard).getAttribute("label")).toBe("Open…");
+    expect(cardAction(compactCard).getAttribute("action")).toBe(SETTINGS_ACTIONS.openSetup);
+    const compactOwn = captureOwn(compact);
+    click(cardAction(compactCard));
+    await flush();
+    expect(compactOwn).toEqual([{ name: SETTINGS_ACTIONS.openSetup, route: "setup" }]);
+
+    const wide = mountScreen({ wide: true });
+    await flush();
+    const wideOwn = captureOwn(wide);
+    click(cardAction(card(wide.screen, "setup")));
+    await flush();
+    expect(wideOwn).toEqual([{ name: SETTINGS_ACTIONS.openSetup, route: "setup" }]);
   });
 
   it("a failed sync_status read is not the Settings error state: the card stands, the value hides, the action routes", async () => {

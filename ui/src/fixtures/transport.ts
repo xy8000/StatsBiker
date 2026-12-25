@@ -64,6 +64,9 @@ import sessionStateSimFixture from "../../tests/fixtures/session-state-sim.json"
 import sessionStateStandingFixture from "../../tests/fixtures/session-state-standing.json";
 import sessionStateTonesFixture from "../../tests/fixtures/session-state-tones.json";
 import setRepeatsFixture from "../../tests/fixtures/set-repeats.json";
+import setupStateFixture from "../../tests/fixtures/setup-state.json";
+import setupStateFirstRunFixture from "../../tests/fixtures/setup-state-first-run.json";
+import setupStateRowsFixture from "../../tests/fixtures/setup-state-rows.json";
 import summaryFixture from "../../tests/fixtures/summary.json";
 import syncAuditFixture from "../../tests/fixtures/sync-audit.json";
 import syncAuditFullFixture from "../../tests/fixtures/sync-audit-full.json";
@@ -78,7 +81,7 @@ import syncStatusRejectedFixture from "../../tests/fixtures/sync-status-rejected
 import syncStatusSheetsFixture from "../../tests/fixtures/sync-status-sheets.json";
 import syncSwitchesFixture from "../../tests/fixtures/sync-switches.json";
 import workoutLibraryFixture from "../../tests/fixtures/workout-library.json";
-import type { DeviceLineDto, ErrorDto, GoControlMode, LiveReadoutDto, RetentionPolicyDto, SessionStateDto, SyncStatusDto, Transport } from "../ipc";
+import type { DeviceLineDto, ErrorDto, GoControlMode, LiveReadoutDto, RetentionPolicyDto, SessionStateDto, SetupAthleteDto, SetupDto, SetupPermissionRowDto, SyncStatusDto, Transport } from "../ipc";
 
 /**
  * The fixture sets a `?fixture=` value may name. The four `pair-*` sets
@@ -121,7 +124,9 @@ export const FIXTURE_SETS = [
   "sync-rejected",
   "synced",
   "sync-sheets",
-  "backup-newer"
+  "backup-newer",
+  "first-run",
+  "setup-rows"
 ] as const;
 
 export type FixtureSetName = (typeof FIXTURE_SETS)[number];
@@ -271,6 +276,16 @@ const DEFAULT_TABLE: Readonly<Record<string, unknown>> = {
   // from these four fixtures; the static answers cannot advance state — DOM
   // tests install their own transport for that and UI-37 … UI-41 call the
   // wrappers.
+  // The setup screen (UI-47; RC-13, BE-79, PLT-21, §8.11, Q47 = a): the
+  // first-run flag, the permission rows the platform raises (the default is
+  // the Linux laptop's empty list — no row for a permission it cannot
+  // request) and the athlete block with its defaults visible. The harness
+  // remembers `complete_setup` (first run done) and a `granted`
+  // `ask_permission` row for the session — createFixtureTransport below
+  // intercepts the three commands.
+  setup_state: setupStateFixture,
+  ask_permission: setupStateFixture,
+  complete_setup: setupStateFixture,
   // The v0.4 diagnostics read (UI-45; RC-12, BE-78, PLT-10, PLT-12): the
   // one `diagnostics` answer and the report export (the harness answers the
   // format that was asked for below — json or text — so both written states
@@ -511,7 +526,16 @@ const FIXTURES: Record<FixtureSetName, Readonly<Record<string, unknown>>> = {
   // names the found and the supported version) so the refusal state is
   // reachable from `?route=settings&fixture=backup-newer`. The store stays
   // untouched: nothing is restored.
-  "backup-newer": fixtureSet(sessionStateFixture)
+  "backup-newer": fixtureSet(sessionStateFixture),
+  // The first-run setup step (UI-47, PLT-21, §8.11, Q47 = a): a fresh store
+  // answers `firstRun: true` with no permission rows (the Linux laptop), so
+  // `?fixture=first-run` boots into `setup` and `Continue` lands on Home.
+  "first-run": { ...fixtureSet(sessionStateFixture), setup_state: setupStateFirstRunFixture },
+  // The setup step with the three rows of RC-13's golden (`granted` /
+  // `denied` / `notAsked`) and a stored athlete block: `?route=setup&fixture=
+  // setup-rows` shows the purpose block, the rows with the denied
+  // explanation, the `Retry`, and both steppers.
+  "setup-rows": { ...fixtureSet(sessionStateFixture), setup_state: setupStateRowsFixture }
 };
 
 export function isFixtureSetName(value: string): value is FixtureSetName {
@@ -733,6 +757,21 @@ export function createFixtureTransport(name: string): Transport {
   // screen re-reads `sync_status` on every mount). Saving a key again drops the
   // memory; the set still answers its saved status.
   let disconnectedStatus: SyncStatusDto | null = null;
+  // The setup screen's session state (UI-47, PLT-21): the harness remembers
+  // the first run as done after `complete_setup` (so the boot redirect is
+  // walked through the harness), the row state `ask_permission` reported
+  // (a granted row — no OS dialog is simulated) and the athlete values
+  // `complete_setup` stored. The static defaults come from the set's
+  // `setup_state` answer.
+  const setupBase = table.setup_state as SetupDto;
+  let setupFirstRun = setupBase.firstRun === true;
+  let setupRows: SetupPermissionRowDto[] = structuredClone(setupBase.permissionRows);
+  let setupAthlete: SetupAthleteDto = { ...setupBase.athlete };
+  const setupAnswer = (): SetupDto => ({
+    firstRun: setupFirstRun,
+    permissionRows: structuredClone(setupRows),
+    athlete: { ...setupAthlete }
+  });
   const withAthleteName = (value: unknown): unknown => {
     const snapshot = structuredClone(value) as Record<string, unknown>;
     snapshot.athleteName = athleteName;
@@ -858,6 +897,42 @@ export function createFixtureTransport(name: string): Transport {
       });
     }
     if (command === "set_credential") disconnectedStatus = null;
+    if (command === "setup_state") {
+      return Promise.resolve(setupAnswer());
+    }
+    if (command === "ask_permission") {
+      // UI-47: the harness mirrors a granted OS dialog for the row that was
+      // asked for (the other rows stay); the core's refusal of an unknown row
+      // word is not simulated.
+      const asked = typeof args?.row === "string" ? args.row : "";
+      setupRows = setupRows.map((entry) =>
+        entry.row === asked ? { ...entry, state: "granted" } : entry
+      );
+      return Promise.resolve(setupAnswer());
+    }
+    if (command === "complete_setup") {
+      // UI-47: `complete_setup { ftpW, maxHrBpm, maxHrSource }` stores the
+      // values it was given, marks the first run done and answers the rebuilt
+      // DTO with `firstRun: false` — the core's validation refusals stay in
+      // the core's tests.
+      const ftpW =
+        typeof args?.ftpW === "number" && Number.isFinite(args.ftpW)
+          ? Math.round(args.ftpW)
+          : setupAthlete.ftpW;
+      const maxHrBpm =
+        typeof args?.maxHrBpm === "number" && Number.isFinite(args.maxHrBpm)
+          ? Math.round(args.maxHrBpm)
+          : null;
+      const maxHrSource =
+        maxHrBpm === null
+          ? null
+          : typeof args?.maxHrSource === "string"
+            ? args.maxHrSource
+            : setupAthlete.maxHrSource;
+      setupAthlete = { ftpW, ftpIsDefault: false, maxHrBpm, maxHrSource };
+      setupFirstRun = false;
+      return Promise.resolve(setupAnswer());
+    }
     if (command === "export_diagnostics") {
       // UI-45: the report write answers the written state of the format that
       // was asked for (`json` or `text`; the harness does not advance state).

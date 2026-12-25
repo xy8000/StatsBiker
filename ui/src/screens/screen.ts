@@ -33,7 +33,12 @@
  * `diagnostics` (UI-45, v0.4 implementation plan order 39) is the DSN-09
  * diagnostics screen — entered from Settings (DSN-09 acceptance "a tester
  * opens diagnostics from settings"), so it remembers its origin too (the
- * settings rule, home when unknown).
+ * settings rule, home when unknown). `setup` (UI-47, v0.4 implementation plan
+ * order 43) is the first-run setup step (`08 Setup` / `L06 Setup`, PLT-21):
+ * the shell enters it from boot while `setup_state` answers `firstRun: true`
+ * (the entry step on the way to Home) and the Settings `Setup` card re-opens
+ * it, so it remembers its origin like the other settings entries (home when
+ * unknown — the first-run entry).
  */
 export type RouteName =
   | "home"
@@ -49,7 +54,8 @@ export type RouteName =
   | "devices"
   | "sync"
   | "audit"
-  | "diagnostics";
+  | "diagnostics"
+  | "setup";
 
 export interface ScreenContext {
   /** The route this screen is mounted for. */

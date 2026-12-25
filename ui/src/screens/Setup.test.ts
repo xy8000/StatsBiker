@@ -1,0 +1,1238 @@
+// <sb-screen-setup> DOM tests (UI-47, v0.4 implementation plan order 43;
+// PLT-21, PLT-15, §8.11; DSN-08, Q47 = a): the setup screen over a scripted
+// transport — the purpose block and the permission rows the platform raises
+// (three rows with state and the denied explanation; none on the Linux
+// laptop), `ask_permission` on a row tap and the denied `Retry`, the athlete
+// block (FTP on the contract stepper with the visible default, max HR with
+// its source or the typed entry while unset) writing through the Settings
+// block's own commands (`save_settings`, `save_max_hr`), `Continue` calling
+// `complete_setup` and leaving through the shell's back edge, the error state
+// with its Retry, the wide composition's footer primary, and the late-answer
+// guards.
+//
+// The token lint scans this file too (it sits under ui/src), so it carries no
+// colour literal and no custom-property reference.
+
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { t } from "../copy/strings";
+import {
+  askPermission,
+  completeSetup,
+  saveMaxHr,
+  saveSettings,
+  setTransport,
+  setupState,
+  type AthleteSettingsDto,
+  type PreRideDto,
+  type SetupAthleteDto,
+  type SetupDto,
+  type SetupPermissionRowDto
+} from "../ipc";
+import {
+  FTP_MAX_W,
+  FTP_MIN_W,
+  MAX_HR_MAX_BPM,
+  MAX_HR_MIN_BPM,
+  ScreenSetup,
+  SETUP_ACTIONS,
+  clampValue,
+  parseBpmDraft,
+  setupFtpCaption,
+  setupMaxHrCaption,
+  setupMaxHrPair,
+  setupPermissionDeniedText,
+  setupPermissionLabel,
+  setupPermissionMeta,
+  setupPermissionRows,
+  setupPermissionStateWord,
+  wholeBpm
+} from "./Setup";
+import * as Setup from "./Setup";
+import type { ScreenContext } from "./screen";
+
+const flush = async (turns = 30): Promise<void> => {
+  for (let i = 0; i < turns; i += 1) await Promise.resolve();
+};
+
+interface Deferred<T> {
+  readonly promise: Promise<T>;
+  readonly resolve: (value: T) => void;
+  readonly reject: (reason?: unknown) => void;
+}
+
+function deferred<T>(): Deferred<T> {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+interface Call {
+  readonly command: string;
+  readonly args: Record<string, unknown> | undefined;
+}
+
+type Override = (args?: Record<string, unknown>) => unknown;
+
+interface MountOptions {
+  readonly wide?: boolean;
+  readonly overrides?: Record<string, Override>;
+}
+
+interface Mounted {
+  readonly root: HTMLElement;
+  readonly screen: ScreenSetup;
+  readonly calls: Call[];
+  readonly footers: { label: string; action: string; disabled: boolean }[];
+}
+
+function row(
+  word: string,
+  state: string,
+  purpose: string
+): SetupPermissionRowDto {
+  return { row: word, state, purpose };
+}
+
+function athlete(overrides: Partial<SetupAthleteDto> = {}): SetupAthleteDto {
+  return {
+    ftpW: 200,
+    ftpIsDefault: true,
+    maxHrBpm: null,
+    maxHrSource: null,
+    ...overrides
+  };
+}
+
+function setupDto(overrides: Partial<SetupDto> = {}): SetupDto {
+  return {
+    firstRun: true,
+    permissionRows: [],
+    athlete: athlete(),
+    ...overrides
+  };
+}
+
+function rowsDto(): SetupDto {
+  return setupDto({
+    permissionRows: [
+      row("bluetoothScan", "granted", "find and control the trainer, the pedals and the straps"),
+      row(
+        "location",
+        "denied",
+        "Android requires it for BLE discovery; the app does not record or use a position"
+      ),
+      row("notifications", "notAsked", "say that a ride is running and that the trainer dropped, with the screen off")
+    ],
+    athlete: athlete({ ftpW: 225, ftpIsDefault: false, maxHrBpm: 185, maxHrSource: "estimated" })
+  });
+}
+
+function athleteSettings(overrides: Partial<AthleteSettingsDto> = {}): AthleteSettingsDto {
+  return {
+    ftpW: 225,
+    ftpIsDefault: false,
+    startScalePercent: 100,
+    effectiveFtpW: 225,
+    controlMode: "erg",
+    maxHrBpm: 184,
+    maxHrSource: "measured",
+    hrZones: [],
+    powerZones: [],
+    sweetSpot: { name: "Sweet Spot", percentRange: "88–94 %", wattRange: "198–212 W" },
+    athleteName: "",
+    ...overrides
+  } as AthleteSettingsDto;
+}
+
+function preRideAnswer(ftpW: number, ftpIsDefault = false): PreRideDto {
+  return { ftpW, ftpIsDefault } as unknown as PreRideDto;
+}
+
+function mountedTransport(
+  initial: SetupDto,
+  overrides: Record<string, Override> = {}
+): { transport: (command: string, args?: Record<string, unknown>) => Promise<unknown>; calls: Call[] } {
+  const calls: Call[] = [];
+  let state = structuredClone(initial);
+  const transport = (command: string, args?: Record<string, unknown>): Promise<unknown> => {
+    calls.push({ command, args });
+    const override = overrides[command];
+    if (override !== undefined) {
+      try {
+        return Promise.resolve(override(args));
+      } catch (error: unknown) {
+        return Promise.reject(error);
+      }
+    }
+    switch (command) {
+      case "setup_state":
+        return Promise.resolve(structuredClone(state));
+      case "ask_permission": {
+        const asked = typeof args?.row === "string" ? args.row : "";
+        state = {
+          ...state,
+          permissionRows: setupPermissionRows(state).map((entry) =>
+            entry.row === asked ? { ...entry, state: "granted" } : entry
+          )
+        };
+        return Promise.resolve(structuredClone(state));
+      }
+      case "complete_setup": {
+        state = {
+          ...state,
+          firstRun: false,
+          athlete: athlete({
+            ftpW: typeof args?.ftpW === "number" ? args.ftpW : state.athlete.ftpW,
+            ftpIsDefault: false,
+            maxHrBpm: typeof args?.maxHrBpm === "number" ? args.maxHrBpm : null,
+            maxHrSource:
+              typeof args?.maxHrBpm === "number" && typeof args?.maxHrSource === "string"
+                ? args.maxHrSource
+                : null
+          })
+        };
+        return Promise.resolve(structuredClone(state));
+      }
+      case "save_settings": {
+        const patch = (args as { patch?: { ftpW?: unknown } } | undefined)?.patch;
+        const ftpW = typeof patch?.ftpW === "number" ? patch.ftpW : state.athlete.ftpW;
+        state = {
+          ...state,
+          athlete: { ...state.athlete, ftpW, ftpIsDefault: false }
+        };
+        return Promise.resolve(preRideAnswer(ftpW));
+      }
+      case "save_max_hr": {
+        const bpm = (args as { request?: { bpm?: unknown } } | undefined)?.request?.bpm;
+        const value = typeof bpm === "number" ? bpm : state.athlete.maxHrBpm;
+        state = {
+          ...state,
+          athlete: { ...state.athlete, maxHrBpm: value, maxHrSource: "measured" }
+        };
+        return Promise.resolve(athleteSettings({ maxHrBpm: value, maxHrSource: "measured" }));
+      }
+      default:
+        return Promise.reject({ message: `unexpected command: ${command}`, retryable: false });
+    }
+  };
+  return { transport, calls };
+}
+
+function mountScreen(initial: SetupDto, options: MountOptions = {}): Mounted {
+  const { transport, calls } = mountedTransport(initial, options.overrides ?? {});
+  setTransport(transport);
+  const footers: { label: string; action: string; disabled: boolean }[] = [];
+  const root = document.createElement("div");
+  document.body.append(root);
+  const ctx: ScreenContext = {
+    route: "setup",
+    navigate: vi.fn(),
+    wide: options.wide === true,
+    setHeader: vi.fn(),
+    setFooterAction: (label, actionName, disabled) =>
+      footers.push({ label, action: actionName, disabled: disabled === true })
+  };
+  Setup.mount(root, ctx);
+  const screen = root.querySelector("sb-screen-setup") as ScreenSetup;
+  return { root, screen, calls, footers };
+}
+
+function click(element: Element | null | undefined): void {
+  if (element === null || element === undefined) throw new Error("click target missing");
+  element.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+}
+
+function text(element: Element | null | undefined, selector: string): string {
+  return element?.querySelector(selector)?.textContent ?? "";
+}
+
+function texts(root: ParentNode, selector: string): string[] {
+  return [...root.querySelectorAll(selector)].map((element) => element.textContent ?? "");
+}
+
+function visible(element: Element | null | undefined): boolean {
+  return element !== null && element !== undefined && !(element as HTMLElement).hidden;
+}
+
+afterEach(() => {
+  document.body.replaceChildren();
+  setTransport(null);
+  vi.useRealTimers();
+});
+
+describe("setup helpers", () => {
+  it("maps the five row words and the three state words to the catalogue, unknown words as-is", () => {
+    expect(setupPermissionLabel("bluetoothScan")).toBe("Bluetooth");
+    expect(setupPermissionLabel("location")).toBe("Location");
+    expect(setupPermissionLabel("notifications")).toBe("Notifications");
+    expect(setupPermissionLabel("backgroundActivity")).toBe("Background activity");
+    expect(setupPermissionLabel("batteryExemption")).toBe("Battery optimisation");
+    expect(setupPermissionLabel("somethingElse")).toBe("somethingElse");
+    expect(setupPermissionLabel(null as unknown as string)).toBe("");
+
+    expect(setupPermissionStateWord("granted")).toBe("Granted");
+    expect(setupPermissionStateWord("denied")).toBe("Denied");
+    expect(setupPermissionStateWord("notAsked")).toBe("Not asked");
+    expect(setupPermissionStateWord("paused")).toBe("paused");
+    expect(setupPermissionStateWord(undefined as unknown as string)).toBe("");
+  });
+
+  it("states what stops working for every known denied row and nothing for an unknown one", () => {
+    expect(setupPermissionDeniedText("bluetoothScan")).toBe(
+      "Off — the trainer, the pedals and the straps cannot be found"
+    );
+    expect(setupPermissionDeniedText("location")).toBe("Off — nearby devices cannot be found");
+    expect(setupPermissionDeniedText("notifications")).toContain("stay silent with the screen off");
+    expect(setupPermissionDeniedText("backgroundActivity")).toBe(
+      "Off — recording stops when the screen locks"
+    );
+    expect(setupPermissionDeniedText("batteryExemption")).toBe(
+      "Off — the app can be put to sleep while a ride records"
+    );
+    expect(setupPermissionDeniedText("mystery")).toBe("");
+    expect(setupPermissionDeniedText(null as unknown as string)).toBe("");
+
+    // The meta line is the core's purpose, except on a denied row where the
+    // consequence (what stops working) replaces it.
+    expect(setupPermissionMeta(row("location", "granted", "purpose line"))).toBe("purpose line");
+    expect(setupPermissionMeta(row("location", "denied", "purpose line"))).toBe(
+      "Off — nearby devices cannot be found"
+    );
+    expect(setupPermissionMeta(row("mystery", "denied", "purpose line"))).toBe("purpose line");
+    expect(setupPermissionMeta({ row: "location", state: null, purpose: null } as unknown as SetupPermissionRowDto)).toBe("");
+  });
+
+  it("reads permission rows defensively and parses whole bpm values", () => {
+    expect(setupPermissionRows(null)).toEqual([]);
+    expect(setupPermissionRows({ firstRun: true } as unknown as SetupDto)).toEqual([]);
+    expect(setupPermissionRows(rowsDto())).toHaveLength(3);
+
+    expect(wholeBpm(185)).toBe(185);
+    expect(wholeBpm(184.6)).toBe(185);
+    expect(wholeBpm(0)).toBeNull();
+    expect(wholeBpm(256)).toBeNull();
+    expect(wholeBpm("185")).toBeNull();
+    expect(wholeBpm(null)).toBeNull();
+    expect(wholeBpm(Number.NaN)).toBeNull();
+
+    expect(parseBpmDraft(" 185 ")).toBe(185);
+    expect(parseBpmDraft("1")).toBe(1);
+    expect(parseBpmDraft("255")).toBe(255);
+    expect(parseBpmDraft("0")).toBeNull();
+    expect(parseBpmDraft("256")).toBeNull();
+    expect(parseBpmDraft("18.5")).toBeNull();
+    expect(parseBpmDraft("abc")).toBeNull();
+    expect(parseBpmDraft("")).toBeNull();
+    expect(parseBpmDraft(null as unknown as string)).toBeNull();
+
+    expect(clampValue(5, 10, 20)).toBe(10);
+    expect(clampValue(25, 10, 20)).toBe(20);
+    expect(clampValue(15, 10, 20)).toBe(15);
+  });
+
+  it("composes the FTP default caption and the max-HR source caption", () => {
+    expect(setupFtpCaption(athlete())).toBe("defaults to 200 W");
+    expect(setupFtpCaption(athlete({ ftpW: 225, ftpIsDefault: false }))).toBe("");
+    expect(setupFtpCaption(athlete({ ftpIsDefault: null as unknown as boolean }))).toBe("");
+
+    expect(setupMaxHrCaption(athlete())).toBe("not set");
+    expect(setupMaxHrCaption(athlete({ maxHrBpm: 185, maxHrSource: "measured" }))).toBe("measured");
+    expect(setupMaxHrCaption(athlete({ maxHrBpm: 185, maxHrSource: "estimated" }))).toBe(
+      "estimated ±10–12 bpm"
+    );
+    // A value with an unknown source word invents no source label.
+    expect(setupMaxHrCaption(athlete({ maxHrBpm: 185, maxHrSource: "guessed" }))).toBe("");
+    expect(setupMaxHrCaption(athlete({ maxHrBpm: 185, maxHrSource: null }))).toBe("");
+  });
+
+  it("builds the complete_setup max-HR pair only from a whole bpm with its source word", () => {
+    expect(setupMaxHrPair(athlete())).toEqual({ maxHrBpm: null, maxHrSource: null });
+    expect(setupMaxHrPair(athlete({ maxHrBpm: 185, maxHrSource: "measured" }))).toEqual({
+      maxHrBpm: 185,
+      maxHrSource: "measured"
+    });
+    expect(setupMaxHrPair(athlete({ maxHrBpm: 185, maxHrSource: "estimated" }))).toEqual({
+      maxHrBpm: 185,
+      maxHrSource: "estimated"
+    });
+    // Half a pair is never sent (the core refuses it).
+    expect(setupMaxHrPair(athlete({ maxHrBpm: 185, maxHrSource: null }))).toEqual({
+      maxHrBpm: null,
+      maxHrSource: null
+    });
+    expect(setupMaxHrPair(athlete({ maxHrBpm: 999, maxHrSource: "measured" }))).toEqual({
+      maxHrBpm: null,
+      maxHrSource: null
+    });
+  });
+
+  it("exposes the WK-16 and ANA-12 bounds the screen renders", () => {
+    expect(FTP_MIN_W).toBe(150);
+    expect(FTP_MAX_W).toBe(400);
+    expect(MAX_HR_MIN_BPM).toBe(1);
+    expect(MAX_HR_MAX_BPM).toBe(255);
+  });
+});
+
+describe("setup screen — rows and athlete block", () => {
+  it("renders the athlete block and Continue only when the platform raises no rows (Q47 = a)", async () => {
+    const mounted = mountScreen(setupDto());
+    await flush();
+    const screen = mounted.screen;
+
+    expect(mounted.calls.filter((call) => call.command === "setup_state")).toHaveLength(1);
+    expect(screen.getAttribute("data-layout")).toBe("compact");
+    expect(text(screen, "sb-screen-header-phone h1")).toBe(t("screens.setup.title"));
+    expect(screen.querySelector(".sb-screen-header-phone__back")?.hasAttribute("hidden")).toBe(true);
+
+    // No purpose block, no permission block, no checkbox for a permission the
+    // platform cannot request.
+    expect(visible(screen.querySelector(".sb-screen-setup__purpose"))).toBe(false);
+    expect(visible(screen.querySelector(".sb-screen-setup__permissions"))).toBe(false);
+    expect(screen.querySelectorAll(".sb-screen-setup__permission")).toHaveLength(0);
+    expect(screen.querySelector(".sb-screen-setup__permission-label")?.hasAttribute("hidden")).toBe(
+      true
+    );
+
+    // The athlete block: FTP on the contract stepper with the default visible.
+    const ftp = screen.querySelector(".sb-screen-setup__ftp sb-stepper");
+    const ftpProps = ftp as unknown as {
+      label: string;
+      value: number;
+      min: number;
+      max: number;
+      step: number;
+      bounds: string;
+    };
+    // `label` and `min` equal the contract stepper's own defaults, so they
+    // reflect no attribute (the early-return setters); the rendered label and
+    // the value/step/bounds attributes carry the rest.
+    expect(ftpProps.label).toBe("FTP");
+    expect(text(ftp, ".sb-stepper__label")).toBe("FTP");
+    expect(ftpProps.min).toBe(150);
+    expect(ftp?.getAttribute("value")).toBe("200");
+    expect(ftp?.getAttribute("max")).toBe("400");
+    expect(ftp?.getAttribute("step")).toBe("5");
+    expect(ftp?.hasAttribute("bounds")).toBe(true);
+    expect(ftp?.getAttribute("bounds")).toBe("");
+    expect(text(screen, ".sb-screen-setup__ftp .sb-stepper__value")).toBe("200");
+    expect(text(screen, ".sb-screen-setup__ftp .sb-stepper__unit")).toBe("W");
+    expect(text(screen, ".sb-screen-setup__ftp .sb-screen-setup__caption")).toBe("defaults to 200 W");
+    expect(visible(screen.querySelector(".sb-screen-setup__ftp .sb-screen-setup__caption"))).toBe(true);
+
+    // Max HR is unset: the contract word `not set` and the typed entry.
+    expect(visible(screen.querySelector(".sb-screen-setup__max-hr sb-stepper"))).toBe(false);
+    expect(visible(screen.querySelector(".sb-screen-setup__max-hr-entry"))).toBe(true);
+    /* DOM text is sentence case; the CSS uppercases the overline. */
+    expect(text(screen, ".sb-screen-setup__max-hr-label")).toBe("Max heart rate");
+    const input = screen.querySelector<HTMLInputElement>(".sb-screen-setup__max-hr-input");
+    expect(input?.getAttribute("aria-label")).toBe(t("screens.setup.numbers.maxHrAria"));
+    expect(input?.getAttribute("min")).toBe("1");
+    expect(input?.getAttribute("max")).toBe("255");
+    expect(text(screen, ".sb-screen-setup__max-hr-unit")).toBe("bpm");
+    expect(text(screen, ".sb-screen-setup__max-hr-set")).toBe("Set");
+    expect(text(screen, ".sb-screen-setup__max-hr .sb-screen-setup__caption")).toBe("not set");
+
+    // The bottom bar is the frame's two-slot bar: Back | Continue.
+    const bar = screen.querySelector("sb-bottom-bar-two-action");
+    expect(bar?.hasAttribute("hidden")).toBe(false);
+    expect(text(bar, ".sb-bottom-bar__slot--secondary")).toBe("Back");
+    expect(text(bar, ".sb-bottom-bar__slot--primary")).toBe("Continue");
+    expect(visible(screen.querySelector(".sb-screen-setup__action-error"))).toBe(false);
+    expect(screen.querySelector(".sb-screen-setup__loading")?.hasAttribute("hidden")).toBe(true);
+    expect(screen.querySelector(".sb-screen-setup__error")?.hasAttribute("hidden")).toBe(true);
+  });
+
+  it("renders the three rows with purpose, state word and the denied explanation", async () => {
+    const mounted = mountScreen(rowsDto());
+    await flush();
+    const screen = mounted.screen;
+
+    // Purpose block and the compact `PERMISSIONS` section header.
+    expect(visible(screen.querySelector(".sb-screen-setup__purpose"))).toBe(true);
+    expect(text(screen, ".sb-screen-setup__purpose")).toBe(t("screens.setup.purpose"));
+    expect(visible(screen.querySelector(".sb-screen-setup__permissions"))).toBe(true);
+    expect(visible(screen.querySelector(".sb-screen-setup__permission-label"))).toBe(true);
+    expect(text(screen, ".sb-screen-setup__permission-label")).toBe("Permissions");
+    expect(text(screen, ".sb-screen-setup__numbers-label")).toBe("Your numbers");
+
+    const rows = [...screen.querySelectorAll(".sb-screen-setup__permission")];
+    expect(rows.map((element) => element.getAttribute("data-row"))).toEqual([
+      "bluetoothScan",
+      "location",
+      "notifications"
+    ]);
+    expect(rows.map((element) => element.getAttribute("data-state"))).toEqual([
+      "granted",
+      "denied",
+      "notAsked"
+    ]);
+    expect(texts(screen as unknown as ParentNode, ".sb-screen-setup__permission .sb-list-tile__title")).toEqual([
+      "Bluetooth",
+      "Location",
+      "Notifications"
+    ]);
+    expect(
+      texts(screen as unknown as ParentNode, ".sb-screen-setup__permission .sb-list-tile__meta")
+    ).toEqual([
+      "find and control the trainer, the pedals and the straps",
+      // The denied row prints what stops working in place of the purpose line.
+      "Off — nearby devices cannot be found",
+      "say that a ride is running and that the trainer dropped, with the screen off"
+    ]);
+    expect(
+      texts(screen as unknown as ParentNode, ".sb-screen-setup__permission .sb-list-tile__status")
+    ).toEqual(["Granted", "Denied", "Not asked"]);
+    // Every row tile is the contract list tile in its button form; only the
+    // denied row offers the Retry.
+    const tiles = [...screen.querySelectorAll(".sb-screen-setup__permission sb-list-tile")];
+    expect(tiles.every((tile) => tile.getAttribute("role") === "button")).toBe(true);
+    expect(tiles.every((tile) => tile.getAttribute("action") === SETUP_ACTIONS.askPermission)).toBe(
+      true
+    );
+    expect(screen.querySelectorAll(".sb-screen-setup__permission-retry")).toHaveLength(1);
+    expect(rows[1]?.querySelector(".sb-screen-setup__permission-retry")?.textContent).toBe("Retry");
+    expect(rows[0]?.querySelector(".sb-screen-setup__permission-retry")).toBeNull();
+
+    // The athlete block with stored values: both steppers, captions present.
+    const maxHr = screen.querySelector(".sb-screen-setup__max-hr sb-stepper");
+    const maxHrProps = maxHr as unknown as { step: number; min: number; max: number };
+    expect(visible(maxHr)).toBe(true);
+    expect(maxHr?.getAttribute("label")).toBe("Max heart rate");
+    expect(maxHr?.getAttribute("value")).toBe("185");
+    expect(maxHrProps.min).toBe(1);
+    expect(maxHrProps.max).toBe(255);
+    // `step: 1` is the contract stepper's default: no attribute, the behaviour is 1 bpm.
+    expect(maxHrProps.step).toBe(1);
+    expect(maxHr?.getAttribute("value")).toBe("185");
+    expect(text(maxHr, ".sb-stepper__value")).toBe("185");
+    expect(text(maxHr, ".sb-stepper__unit")).toBe("bpm");
+    expect(visible(screen.querySelector(".sb-screen-setup__max-hr-entry"))).toBe(false);
+    expect(text(screen, ".sb-screen-setup__max-hr .sb-screen-setup__caption")).toBe(
+      "estimated ±10–12 bpm"
+    );
+    expect(text(screen, ".sb-screen-setup__ftp .sb-screen-setup__caption")).toBe("");
+    expect(visible(screen.querySelector(".sb-screen-setup__ftp .sb-screen-setup__caption"))).toBe(
+      false
+    );
+  });
+
+  it("asks one permission on a row tap and renders the rebuilt answer", async () => {
+    const mounted = mountScreen(rowsDto());
+    await flush();
+    const screen = mounted.screen;
+
+    const tile = screen.querySelector(
+      ".sb-screen-setup__permission[data-row='location'] sb-list-tile"
+    );
+    click(tile);
+    await flush();
+    expect(mounted.calls.filter((call) => call.command === "ask_permission")).toEqual([
+      { command: "ask_permission", args: { row: "location" } }
+    ]);
+    const denied = screen.querySelector(".sb-screen-setup__permission[data-row='location']");
+    expect(denied?.getAttribute("data-state")).toBe("granted");
+    expect(denied?.querySelector(".sb-screen-setup__permission-retry")).toBeNull();
+    expect(text(denied, ".sb-list-tile__status")).toBe("Granted");
+    expect(text(denied, ".sb-list-tile__meta")).toContain("Android requires it");
+  });
+
+  it("the denied row's Retry asks the permission again", async () => {
+    const mounted = mountScreen(rowsDto());
+    await flush();
+    const screen = mounted.screen;
+    click(screen.querySelector(".sb-screen-setup__permission-retry"));
+    await flush();
+    expect(mounted.calls.filter((call) => call.command === "ask_permission")).toEqual([
+      { command: "ask_permission", args: { row: "location" } }
+    ]);
+    expect(
+      screen.querySelector(".sb-screen-setup__permission[data-row='location']")?.getAttribute("data-state")
+    ).toBe("granted");
+  });
+
+  it("guards one permission ask at a time and shows the core's refusal", async () => {
+    const pending = deferred<SetupDto>();
+    const mounted = mountScreen(rowsDto(), {
+      overrides: { ask_permission: () => pending.promise }
+    });
+    await flush();
+    const screen = mounted.screen;
+
+    click(screen.querySelector(".sb-screen-setup__permission-retry"));
+    await flush();
+    expect(screen.permissionBusy).toBe(true);
+    // The Retry of the denied row is disabled; a second tap asks nothing.
+    const retry = screen.querySelector<HTMLButtonElement>(".sb-screen-setup__permission-retry");
+    expect(retry?.disabled).toBe(true);
+    click(retry);
+    click(screen.querySelector(".sb-screen-setup__permission[data-row='notifications'] sb-list-tile"));
+    await flush();
+    expect(mounted.calls.filter((call) => call.command === "ask_permission")).toHaveLength(1);
+    // Continue is held while a permission ask runs.
+    expect(
+      screen
+        .querySelector<HTMLElement>("sb-bottom-bar-two-action .sb-bottom-bar__slot--primary")
+        ?.getAttribute("disabled")
+    ).not.toBeNull();
+
+    pending.reject({ message: "unknown permission row", retryable: false });
+    await flush();
+    expect(screen.permissionBusy).toBe(false);
+    expect(screen.actionError).toBe(
+      "Could not ask for the permission (unknown permission row)"
+    );
+    expect(visible(screen.querySelector(".sb-screen-setup__action-error"))).toBe(true);
+    expect(text(screen, ".sb-screen-setup__action-error")).toBe(
+      "Could not ask for the permission (unknown permission row)"
+    );
+  });
+
+  it("a row action without a row wrapper asks nothing (guard)", async () => {
+    const mounted = mountScreen(rowsDto());
+    await flush();
+    const screen = mounted.screen;
+    // A bare askPermission action on the host itself has no wrapper: the
+    // guard drops it.
+    screen.dispatchEvent(
+      new CustomEvent("sb-action", {
+        detail: { name: SETUP_ACTIONS.askPermission },
+        bubbles: true
+      })
+    );
+    await flush();
+    expect(mounted.calls.filter((call) => call.command === "ask_permission")).toHaveLength(0);
+  });
+});
+
+describe("setup screen — athlete values (the Settings block's commands)", () => {
+  it("one FTP stepper press writes save_settings and clears the default caption", async () => {
+    const mounted = mountScreen(setupDto());
+    await flush();
+    const screen = mounted.screen;
+
+    click(screen.querySelector(".sb-screen-setup__ftp .sb-stepper__button-plus"));
+    await flush();
+    expect(mounted.calls.filter((call) => call.command === "save_settings")).toEqual([
+      { command: "save_settings", args: { patch: { ftpW: 205 } } }
+    ]);
+    const ftp = screen.querySelector(".sb-screen-setup__ftp sb-stepper");
+    expect(ftp?.getAttribute("value")).toBe("205");
+    expect(text(ftp, ".sb-stepper__value")).toBe("205");
+    expect(visible(screen.querySelector(".sb-screen-setup__ftp .sb-screen-setup__caption"))).toBe(
+      false
+    );
+    expect(screen.dto?.athlete.ftpW).toBe(205);
+    expect(screen.dto?.athlete.ftpIsDefault).toBe(false);
+
+    // The minus press writes the lower value.
+    click(screen.querySelector(".sb-screen-setup__ftp .sb-stepper__button-minus"));
+    await flush();
+    expect(mounted.calls.filter((call) => call.command === "save_settings")).toHaveLength(2);
+    expect(mounted.calls.at(-1)?.args).toEqual({ patch: { ftpW: 200 } });
+  });
+
+  it("an FTP press at a bound sends nothing and a refusal shows the one-line reason", async () => {
+    const mounted = mountScreen(setupDto({ athlete: athlete({ ftpW: 400, ftpIsDefault: false }) }), {
+      overrides: {
+        save_settings: () => {
+          throw { message: "ftp out of range", retryable: false };
+        }
+      }
+    });
+    await flush();
+    const screen = mounted.screen;
+    // At the upper bound the plus cell is a disabled native button.
+    expect(
+      screen.querySelector<HTMLButtonElement>(".sb-screen-setup__ftp .sb-stepper__button-plus")
+        ?.disabled
+    ).toBe(true);
+    click(screen.querySelector(".sb-screen-setup__ftp .sb-stepper__button-plus"));
+    await flush();
+    expect(mounted.calls.filter((call) => call.command === "save_settings")).toHaveLength(0);
+
+    click(screen.querySelector(".sb-screen-setup__ftp .sb-stepper__button-minus"));
+    await flush();
+    expect(mounted.calls.filter((call) => call.command === "save_settings")).toHaveLength(1);
+    expect(screen.actionError).toBe("Could not save the setting (ftp out of range)");
+    // The refused edit falls back to the stored value.
+    expect(screen.dto?.athlete.ftpW).toBe(400);
+    expect(screen.dto?.athlete.ftpIsDefault).toBe(false);
+  });
+
+  it("a max-HR stepper press writes save_max_hr and shows the measured source", async () => {
+    const mounted = mountScreen(rowsDto());
+    await flush();
+    const screen = mounted.screen;
+
+    click(screen.querySelector(".sb-screen-setup__max-hr .sb-stepper__button-plus"));
+    await flush();
+    expect(mounted.calls.filter((call) => call.command === "save_max_hr")).toEqual([
+      { command: "save_max_hr", args: { request: { bpm: 186 } } }
+    ]);
+    expect(screen.dto?.athlete.maxHrBpm).toBe(186);
+    expect(text(screen, ".sb-screen-setup__max-hr .sb-screen-setup__caption")).toBe("measured");
+
+    click(screen.querySelector(".sb-screen-setup__max-hr .sb-stepper__button-minus"));
+    await flush();
+    expect(mounted.calls.at(-1)?.args).toEqual({ request: { bpm: 185 } });
+    // A max-HR refusal keeps the stored value and prints the reason.
+    const failing = mountScreen(rowsDto(), {
+      overrides: {
+        save_max_hr: () => {
+          throw { message: "max hr out of range", retryable: false };
+        }
+      }
+    });
+    await flush();
+    click(failing.screen.querySelector(".sb-screen-setup__max-hr .sb-stepper__button-plus"));
+    await flush();
+    expect(failing.screen.actionError).toBe("Could not save the setting (max hr out of range)");
+    expect(failing.screen.dto?.athlete.maxHrBpm).toBe(185);
+  });
+
+  it("the unset max-HR entry sets a typed value through save_max_hr, never a default", async () => {
+    const mounted = mountScreen(setupDto());
+    await flush();
+    const screen = mounted.screen;
+    const input = screen.querySelector<HTMLInputElement>(".sb-screen-setup__max-hr-input");
+    if (input === null) throw new Error("max-HR input missing");
+
+    // An invalid draft keeps the athlete on the row with the inline message; nothing is sent.
+    input.value = "18";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await flush();
+    expect(screen.maxHrDraft).toBe("18");
+    input.value = "0";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    click(screen.querySelector(".sb-screen-setup__max-hr-set"));
+    await flush();
+    expect(mounted.calls.filter((call) => call.command === "save_max_hr")).toHaveLength(0);
+    expect(screen.actionError).toBe(t("screens.setup.numbers.invalidBpm"));
+    expect(visible(screen.querySelector(".sb-screen-setup__max-hr-entry"))).toBe(true);
+
+    // A whole bpm in 1…=255 → `save_max_hr { request: { bpm } }` and the row
+    // flips to the stepper with the stored source word.
+    input.value = "181";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    click(screen.querySelector(".sb-screen-setup__max-hr-set"));
+    await flush();
+    expect(mounted.calls.filter((call) => call.command === "save_max_hr")).toEqual([
+      { command: "save_max_hr", args: { request: { bpm: 181 } } }
+    ]);
+    expect(screen.maxHrDraft).toBe("");
+    expect(screen.actionError).toBeNull();
+    expect(screen.dto?.athlete.maxHrBpm).toBe(181);
+    expect(visible(screen.querySelector(".sb-screen-setup__max-hr-entry"))).toBe(false);
+    const stepper = screen.querySelector(".sb-screen-setup__max-hr sb-stepper");
+    expect(visible(stepper)).toBe(true);
+    expect(stepper?.getAttribute("value")).toBe("181");
+    expect(text(screen, ".sb-screen-setup__max-hr .sb-screen-setup__caption")).toBe("measured");
+
+    // The Enter key in the field submits the draft as well (fresh mount).
+    const second = mountScreen(setupDto());
+    await flush();
+    const field = second.screen.querySelector<HTMLInputElement>(".sb-screen-setup__max-hr-input");
+    if (field === null) throw new Error("max-HR input missing");
+    field.value = "190";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await flush();
+    expect(second.calls.filter((call) => call.command === "save_max_hr")).toEqual([
+      { command: "save_max_hr", args: { request: { bpm: 190 } } }
+    ]);
+    // Another key (Tab, Esc) submits nothing.
+    const third = mountScreen(setupDto());
+    await flush();
+    const field3 = third.screen.querySelector<HTMLInputElement>(".sb-screen-setup__max-hr-input");
+    if (field3 === null) throw new Error("max-HR input missing");
+    field3.value = "190";
+    field3.dispatchEvent(new Event("input", { bubbles: true }));
+    field3.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+    await flush();
+    expect(third.calls.filter((call) => call.command === "save_max_hr")).toHaveLength(0);
+  });
+});
+
+describe("setup screen — Continue, error state and the wide composition", () => {
+  it("Continue calls complete_setup with the athlete block and leaves through back", async () => {
+    const mounted = mountScreen(rowsDto());
+    await flush();
+    const screen = mounted.screen;
+    const seen: unknown[] = [];
+    mounted.root.addEventListener("sb-action", (event) =>
+      seen.push((event as CustomEvent).detail)
+    );
+
+    click(screen.querySelector("sb-bottom-bar-two-action .sb-bottom-bar__slot--primary"));
+    await flush();
+    expect(mounted.calls.filter((call) => call.command === "complete_setup")).toEqual([
+      {
+        command: "complete_setup",
+        args: { ftpW: 225, maxHrBpm: 185, maxHrSource: "estimated" }
+      }
+    ]);
+    expect(screen.continueBusy).toBe(false);
+    expect(screen.dto?.firstRun).toBe(false);
+    expect(seen).toContainEqual({ name: "back" });
+
+    // A fresh store sends the null max-HR pair (nothing is invented).
+    const fresh = mountScreen(setupDto());
+    await flush();
+    click(fresh.screen.querySelector("sb-bottom-bar-two-action .sb-bottom-bar__slot--primary"));
+    await flush();
+    expect(fresh.calls.filter((call) => call.command === "complete_setup")).toEqual([
+      { command: "complete_setup", args: { ftpW: 200, maxHrBpm: null, maxHrSource: null } }
+    ]);
+  });
+
+  it("a half max-HR pair is sent as both null, and a Continue refusal stays on the screen", async () => {
+    const half = mountScreen(
+      setupDto({ athlete: athlete({ ftpW: 225, ftpIsDefault: false, maxHrBpm: 185, maxHrSource: null }) })
+    );
+    await flush();
+    click(half.screen.querySelector("sb-bottom-bar-two-action .sb-bottom-bar__slot--primary"));
+    await flush();
+    expect(half.calls.filter((call) => call.command === "complete_setup")[0]?.args).toEqual({
+      ftpW: 225,
+      maxHrBpm: null,
+      maxHrSource: null
+    });
+
+    const pending = deferred<SetupDto>();
+    const refused = mountScreen(setupDto(), {
+      overrides: { complete_setup: () => pending.promise }
+    });
+    await flush();
+    const primary = refused.screen.querySelector<HTMLElement>(
+      "sb-bottom-bar-two-action .sb-bottom-bar__slot--primary"
+    );
+    click(primary);
+    await flush();
+    expect(refused.screen.continueBusy).toBe(true);
+    expect(primary?.getAttribute("disabled")).not.toBeNull();
+    // A second press while `complete_setup` runs sends nothing.
+    click(primary);
+    await flush();
+    expect(refused.calls.filter((call) => call.command === "complete_setup")).toHaveLength(1);
+    pending.reject({ message: "ftp out of range", retryable: false });
+    await flush();
+    expect(refused.screen.continueBusy).toBe(false);
+    expect(refused.screen.actionError).toBe("Could not finish the setup (ftp out of range)");
+    expect(refused.calls.some((call) => call.command === "complete_setup")).toBe(true);
+    expect(text(refused.screen, ".sb-screen-setup__action-error")).toBe(
+      "Could not finish the setup (ftp out of range)"
+    );
+  });
+
+  it("shows the loading then the error state, and the Retry re-reads setup_state", async () => {
+    const first = deferred<SetupDto>();
+    let attempts = 0;
+    const mounted = mountScreen(setupDto(), {
+      overrides: {
+        setup_state: () => {
+          attempts += 1;
+          return attempts === 1 ? first.promise : rowsDto();
+        }
+      }
+    });
+    // While `setup_state` is in flight the loading state is the only visible block.
+    await flush();
+    expect(visible(mounted.screen.querySelector(".sb-screen-setup__loading"))).toBe(true);
+    expect(visible(mounted.screen.querySelector(".sb-screen-setup__content"))).toBe(false);
+
+    first.reject({ message: "store busy", retryable: true });
+    await flush();
+    expect(visible(mounted.screen.querySelector(".sb-screen-setup__error"))).toBe(true);
+    expect(visible(mounted.screen.querySelector(".sb-screen-setup__loading"))).toBe(false);
+    expect(mounted.screen.errorMessage).toBe("store busy");
+    expect(visible(mounted.screen.querySelector(".sb-screen-setup__content"))).toBe(false);
+    expect(
+      mounted.screen.querySelector("sb-bottom-bar-two-action")?.hasAttribute("hidden")
+    ).toBe(true);
+
+    mounted.root
+      .querySelector("sb-screen-setup .sb-screen-setup__error")
+      ?.dispatchEvent(new CustomEvent("sb-action", { detail: { name: SETUP_ACTIONS.retry }, bubbles: true }));
+    await flush();
+    expect(mounted.screen.errorMessage).toBe("");
+    expect(visible(mounted.screen.querySelector(".sb-screen-setup__content"))).toBe(true);
+    expect(mounted.screen.querySelectorAll(".sb-screen-setup__permission")).toHaveLength(3);
+  });
+
+  it("drops a late setup_state answer after unmount", async () => {
+    const pending = deferred<SetupDto>();
+    const mounted = mountScreen(setupDto(), {
+      overrides: { setup_state: () => pending.promise }
+    });
+    Setup.unmount();
+    pending.resolve(rowsDto());
+    await flush();
+    expect(mounted.screen.dto).toBeNull();
+  });
+
+  it("accepts a pushed DTO only through its own read and tolerates an unknown action", async () => {
+    const mounted = mountScreen(setupDto());
+    await flush();
+    const called = Setup.update({ anything: true });
+    expect(called).toBeUndefined();
+    mounted.screen.dispatchEvent(
+      new CustomEvent("sb-action", { detail: { name: "unknownAction" }, bubbles: true })
+    );
+    await flush();
+    expect(mounted.calls.filter((call) => call.command === "setup_state")).toHaveLength(1);
+  });
+
+  it("renders the wide composition with the shell footer primary and no compact chrome", async () => {
+    const wide = mountScreen(rowsDto(), { wide: true });
+    await flush();
+    const screen = wide.screen;
+
+    expect(screen.getAttribute("data-layout")).toBe("wide");
+    expect(screen.querySelector("sb-screen-header-phone")).toBeNull();
+    expect(screen.querySelector("sb-bottom-bar-two-action")).toBeNull();
+    expect(wide.footers.at(-1)).toEqual({
+      label: "Continue",
+      action: SETUP_ACTIONS.continue,
+      disabled: false
+    });
+    // L06: the rows render without the compact `PERMISSIONS` header, and the
+    // purpose block names them.
+    expect(visible(screen.querySelector(".sb-screen-setup__permission-label"))).toBe(false);
+    expect(visible(screen.querySelector(".sb-screen-setup__purpose"))).toBe(true);
+    expect(screen.querySelectorAll(".sb-screen-setup__permission")).toHaveLength(3);
+
+    // A wide error state clears the footer bar.
+    const failing = mountScreen(setupDto(), {
+      wide: true,
+      overrides: {
+        setup_state: () => {
+          throw { message: "store busy", retryable: true };
+        }
+      }
+    });
+    await flush();
+    expect(failing.footers.at(-1)).toEqual({ label: "", action: "", disabled: false });
+    expect(failing.screen.errorMessage).toBe("store busy");
+  });
+
+  it("a wide <-> compact switch moves the content without rebuilding the values", async () => {
+    const mounted = mountScreen(rowsDto());
+    await flush();
+    const screen = mounted.screen;
+    expect(screen.querySelector("sb-screen-header-phone")).not.toBeNull();
+    expect(screen.querySelector("sb-bottom-bar-two-action")).not.toBeNull();
+
+    screen.wide = true;
+    await flush();
+    expect(screen.getAttribute("data-layout")).toBe("wide");
+    expect(screen.querySelector("sb-screen-header-phone")).toBeNull();
+    expect(screen.querySelector("sb-bottom-bar-two-action")).toBeNull();
+    expect(screen.querySelectorAll(".sb-screen-setup__permission")).toHaveLength(3);
+    expect(mounted.footers.at(-1)?.label).toBe("Continue");
+
+    // Setting the same value again is a no-op (early-return setter).
+    screen.wide = true;
+    screen.wide = false;
+    await flush();
+    expect(screen.getAttribute("data-layout")).toBe("compact");
+    expect(screen.querySelector("sb-screen-header-phone")).not.toBeNull();
+    expect(mounted.footers.at(-1)).toEqual({ label: "", action: "", disabled: false });
+  });
+
+  it("the facade readers report the live state", async () => {
+    const mounted = mountScreen(setupDto());
+    await flush();
+    expect(mounted.screen.dto).not.toBeNull();
+    expect(mounted.screen.errorMessage).toBe("");
+    expect(mounted.screen.continueBusy).toBe(false);
+    expect(mounted.screen.permissionBusy).toBe(false);
+    expect(mounted.screen.maxHrDraft).toBe("");
+    expect(mounted.screen.wide).toBe(false);
+  });
+});
+
+describe("setup screen — guards, stale answers and malformed DTOs", () => {
+  it("ignores athlete actions before the read answers and drops malformed permission rows", async () => {
+    const pending = deferred<SetupDto>();
+    const before = mountScreen(setupDto(), { overrides: { setup_state: () => pending.promise } });
+    await flush();
+    const screen = before.screen;
+    for (const name of [
+      SETUP_ACTIONS.ftpIncrease,
+      SETUP_ACTIONS.ftpDecrease,
+      SETUP_ACTIONS.maxHrIncrease,
+      SETUP_ACTIONS.maxHrDecrease
+    ]) {
+      screen.dispatchEvent(new CustomEvent("sb-action", { detail: { name }, bubbles: true }));
+    }
+    // The (hidden) typed-entry Set control while nothing has loaded yet.
+    click(screen.querySelector(".sb-screen-setup__max-hr-set"));
+    await flush();
+    expect(
+      before.calls.filter((call) => call.command === "save_settings" || call.command === "save_max_hr")
+    ).toHaveLength(0);
+
+    // A malformed list: a null entry and an entry without a row word are
+    // dropped; a row without state / purpose renders with an empty status.
+    pending.resolve(
+      setupDto({
+        permissionRows: [
+          null,
+          { state: "granted" },
+          { row: "location", state: null, purpose: null }
+        ] as unknown as SetupPermissionRowDto[]
+      })
+    );
+    await flush();
+    expect(screen.querySelectorAll(".sb-screen-setup__permission")).toHaveLength(1);
+    const only = screen.querySelector(".sb-screen-setup__permission");
+    expect(only?.getAttribute("data-row")).toBe("location");
+    expect(only?.getAttribute("data-state")).toBe("");
+    expect(visible(only?.querySelector(".sb-list-tile__status"))).toBe(false);
+    expect(visible(only?.querySelector(".sb-list-tile__meta"))).toBe(false);
+  });
+
+  it("ignores steps at the bounds and while a max-HR write is in flight; default deltas step by the control", async () => {
+    // FTP at the top bound: a + step (direct action) writes nothing.
+    const top = mountScreen(setupDto({ athlete: athlete({ ftpW: 400, ftpIsDefault: false }) }));
+    await flush();
+    top.screen.dispatchEvent(
+      new CustomEvent("sb-action", {
+        detail: { name: SETUP_ACTIONS.ftpIncrease, delta: 5 },
+        bubbles: true
+      })
+    );
+    await flush();
+    expect(top.calls.filter((call) => call.command === "save_settings")).toHaveLength(0);
+
+    // Max HR unset: a step has no base value to step from.
+    const unset = mountScreen(setupDto());
+    await flush();
+    unset.screen.dispatchEvent(
+      new CustomEvent("sb-action", {
+        detail: { name: SETUP_ACTIONS.maxHrIncrease, delta: 1 },
+        bubbles: true
+      })
+    );
+    await flush();
+    expect(unset.calls.filter((call) => call.command === "save_max_hr")).toHaveLength(0);
+
+    // Max HR at the lower bound: a minus step is ignored.
+    const low = mountScreen(
+      setupDto({
+        athlete: athlete({ ftpW: 225, ftpIsDefault: false, maxHrBpm: 1, maxHrSource: "measured" })
+      })
+    );
+    await flush();
+    low.screen.dispatchEvent(
+      new CustomEvent("sb-action", {
+        detail: { name: SETUP_ACTIONS.maxHrDecrease, delta: -1 },
+        bubbles: true
+      })
+    );
+    await flush();
+    expect(low.calls.filter((call) => call.command === "save_max_hr")).toHaveLength(0);
+
+    // While a max-HR save runs a second step and Set send nothing.
+    const pending = deferred<AthleteSettingsDto>();
+    const busy = mountScreen(
+      setupDto({
+        athlete: athlete({ ftpW: 225, ftpIsDefault: false, maxHrBpm: 185, maxHrSource: "measured" })
+      }),
+      { overrides: { save_max_hr: () => pending.promise } }
+    );
+    await flush();
+    click(busy.screen.querySelector(".sb-screen-setup__max-hr .sb-stepper__button-plus"));
+    await flush();
+    busy.screen.dispatchEvent(
+      new CustomEvent("sb-action", {
+        detail: { name: SETUP_ACTIONS.maxHrIncrease, delta: 1 },
+        bubbles: true
+      })
+    );
+    click(busy.screen.querySelector(".sb-screen-setup__max-hr-set"));
+    await flush();
+    expect(busy.calls.filter((call) => call.command === "save_max_hr")).toHaveLength(1);
+    pending.resolve(athleteSettings({ maxHrBpm: 186, maxHrSource: "measured" }));
+    await flush();
+
+    // Actions without a numeric delta fall back to the control's own step
+    // (5 W for FTP, 1 bpm for max HR).
+    const fallback = mountScreen(rowsDto());
+    await flush();
+    fallback.screen.dispatchEvent(
+      new CustomEvent("sb-action", { detail: { name: SETUP_ACTIONS.ftpIncrease }, bubbles: true })
+    );
+    await flush();
+    fallback.screen.dispatchEvent(
+      new CustomEvent("sb-action", { detail: { name: SETUP_ACTIONS.ftpDecrease }, bubbles: true })
+    );
+    await flush();
+    fallback.screen.dispatchEvent(
+      new CustomEvent("sb-action", { detail: { name: SETUP_ACTIONS.maxHrIncrease }, bubbles: true })
+    );
+    await flush();
+    fallback.screen.dispatchEvent(
+      new CustomEvent("sb-action", { detail: { name: SETUP_ACTIONS.maxHrDecrease }, bubbles: true })
+    );
+    await flush();
+    expect(fallback.calls.filter((call) => call.command === "save_settings").map((call) => call.args)).toEqual([
+      { patch: { ftpW: 230 } },
+      { patch: { ftpW: 225 } }
+    ]);
+    expect(fallback.calls.filter((call) => call.command === "save_max_hr").map((call) => call.args)).toEqual([
+      { request: { bpm: 186 } },
+      { request: { bpm: 185 } }
+    ]);
+  });
+
+  it("a Retry supersedes an in-flight read and the stale answer is dropped", async () => {
+    const first = deferred<SetupDto>();
+    const second = deferred<SetupDto>();
+    let attempts = 0;
+    const mounted = mountScreen(setupDto(), {
+      overrides: {
+        setup_state: () => {
+          attempts += 1;
+          return attempts === 1 ? first.promise : second.promise;
+        }
+      }
+    });
+    await flush();
+    mounted.screen.dispatchEvent(
+      new CustomEvent("sb-action", { detail: { name: SETUP_ACTIONS.retry }, bubbles: true })
+    );
+    await flush();
+    first.resolve(rowsDto());
+    await flush();
+    expect(mounted.screen.dto).toBeNull();
+    second.resolve(setupDto({ athlete: athlete({ ftpW: 240, ftpIsDefault: false }) }));
+    await flush();
+    expect(mounted.screen.dto?.athlete.ftpW).toBe(240);
+
+    // The stale failure arm: a superseded read rejects and is ignored too.
+    const a = deferred<SetupDto>();
+    const b = deferred<SetupDto>();
+    let count = 0;
+    const stale = mountScreen(setupDto(), {
+      overrides: {
+        setup_state: () => {
+          count += 1;
+          return count === 1 ? a.promise : b.promise;
+        }
+      }
+    });
+    await flush();
+    stale.screen.dispatchEvent(
+      new CustomEvent("sb-action", { detail: { name: SETUP_ACTIONS.retry }, bubbles: true })
+    );
+    await flush();
+    a.reject({ message: "stale failure", retryable: true });
+    await flush();
+    expect(stale.screen.errorMessage).toBe("");
+    b.resolve(rowsDto());
+    await flush();
+    expect(stale.screen.querySelectorAll(".sb-screen-setup__permission")).toHaveLength(3);
+  });
+
+  it("drops late write answers (success and failure) after the screen unmounted", async () => {
+    const cases = [
+      {
+        command: "save_settings",
+        trigger: (screen: ScreenSetup) => click(screen.querySelector(".sb-screen-setup__ftp .sb-stepper__button-plus")),
+        resolve: () => preRideAnswer(205)
+      },
+      {
+        command: "save_max_hr",
+        trigger: (screen: ScreenSetup) => click(screen.querySelector(".sb-screen-setup__max-hr .sb-stepper__button-plus")),
+        resolve: () => athleteSettings()
+      },
+      {
+        command: "ask_permission",
+        trigger: (screen: ScreenSetup) => click(screen.querySelector(".sb-screen-setup__permission-retry")),
+        resolve: () => rowsDto()
+      },
+      {
+        command: "complete_setup",
+        trigger: (screen: ScreenSetup) =>
+          click(screen.querySelector("sb-bottom-bar-two-action .sb-bottom-bar__slot--primary")),
+        resolve: () => rowsDto()
+      }
+    ] as const;
+
+    for (const entry of cases) {
+      for (const outcome of ["resolve", "reject"] as const) {
+        const pending = deferred<unknown>();
+        const mounted = mountScreen(rowsDto(), {
+          overrides: { [entry.command]: () => pending.promise }
+        });
+        await flush();
+        entry.trigger(mounted.screen);
+        await flush();
+        mounted.root.replaceChildren();
+        await flush();
+        if (outcome === "resolve") pending.resolve(entry.resolve());
+        else pending.reject({ message: "late failure", retryable: false });
+        await flush();
+        expect(mounted.screen.actionError, `${entry.command} ${outcome}`).toBeNull();
+        expect(mounted.screen.dto?.athlete.ftpW, `${entry.command} ${outcome}`).toBe(225);
+      }
+    }
+  });
+
+  it("tolerates a detail-less action, unmounts twice and an unloaded athlete patch", async () => {
+    const mounted = mountScreen(rowsDto());
+    await flush();
+    mounted.screen.dispatchEvent(new CustomEvent("sb-action", { detail: { name: "back" }, bubbles: true }));
+    mounted.screen.dispatchEvent(new CustomEvent("sb-action", { bubbles: true }));
+    await flush();
+    expect(mounted.calls.filter((call) => call.command === "setup_state")).toHaveLength(1);
+
+    // The shared athlete patch guard: nothing to patch before the read lands.
+    const pending = deferred<SetupDto>();
+    const early = mountScreen(setupDto(), { overrides: { setup_state: () => pending.promise } });
+    await flush();
+    const raw = early.screen as unknown as {
+      patchAthlete(patch: Partial<SetupAthleteDto>): void;
+    };
+    raw.patchAthlete({ ftpW: 210 });
+    await flush();
+    expect(early.screen.dto).toBeNull();
+
+    Setup.unmount();
+    Setup.unmount();
+    await flush();
+    expect(early.root.querySelector("sb-screen-setup")).toBeNull();
+  });
+});
+
+describe("setup wrappers (ipc.ts)", () => {
+  it("sends the payload shapes the RC-13 / BE-79 commands take", async () => {
+    const calls: { command: string; args: Record<string, unknown> | undefined }[] = [];
+    setTransport((command, args) => {
+      calls.push({ command, args });
+      return Promise.resolve({
+        firstRun: false,
+        permissionRows: [],
+        athlete: athlete()
+      } as SetupDto);
+    });
+    await setupState();
+    await askPermission("location");
+    await completeSetup(225, 185, "measured");
+    await saveSettings({ ftpW: 205 });
+    await saveMaxHr(184);
+    expect(calls).toEqual([
+      { command: "setup_state", args: undefined },
+      { command: "ask_permission", args: { row: "location" } },
+      { command: "complete_setup", args: { ftpW: 225, maxHrBpm: 185, maxHrSource: "measured" } },
+      { command: "save_settings", args: { patch: { ftpW: 205 } } },
+      { command: "save_max_hr", args: { request: { bpm: 184 } } }
+    ]);
+  });
+});

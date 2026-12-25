@@ -40,6 +40,7 @@ import type {
   SaveSettingsDto,
   ScanResultDto,
   SessionStateDto,
+  SetupDto,
   StarterRestoreDto,
   SummaryDto,
   SyncAuditDto,
@@ -128,6 +129,9 @@ export type {
   SensorFactsDto,
   SessionStateDto,
   SetCredentialDto,
+  SetupAthleteDto,
+  SetupDto,
+  SetupPermissionRowDto,
   SignalDto,
   StarterRestoreDto,
   SummaryDto,
@@ -982,3 +986,45 @@ export const diagnostics = () => invoke<DiagnosticsDto>("diagnostics");
  */
 export const exportDiagnostics = (format: DiagnosticsFormat, destinationPath: string) =>
   invoke<DiagnosticsReportDto>("export_diagnostics", { format, destinationPath });
+
+// ---- Setup wrappers (UI-47; RC-13, BE-79, PLT-21, DSN-08, Q47 = a) --------
+//
+// The three commands the setup screen calls, fixed by RC-13 and implemented in
+// the shell by BE-79 (`apps/laptop/src-tauri/src/commands.rs`): `setup_state {}`
+// — the first-run flag, the permission rows the platform actually raises
+// (empty on the Linux laptop, Q47 = a) and the athlete block; `ask_permission
+// { row }` — raise that one OS dialog and answer the rebuilt `SetupDto`; and
+// `complete_setup { ftpW, maxHrBpm, maxHrSource }` — validate through the
+// WK-16 / ANA-12 settings rules, write the values, mark the first run done and
+// answer the rebuilt `SetupDto` with `firstRun: false`. The athlete edits go
+// through the Settings block's own commands (`save_settings`, `save_max_hr`).
+
+/**
+ * The setup read (BE-79, RC-13, PLT-21, §8.11; UI-47): the first-run flag,
+ * the permission rows the platform raises (possibly none — Q47 = a), and the
+ * athlete block with its defaults visible. Takes no arguments
+ * (`setup_state {}`); read-only and raises no OS dialog.
+ */
+export const setupState = () => invoke<SetupDto>("setup_state");
+
+/**
+ * Ask the platform for one permission row (BE-79, RC-13, PLT-21; UI-47's
+ * permission rows): raises that one system dialog and answers the rebuilt
+ * `SetupDto` (the row's state moves to `granted` or `denied`; on a platform
+ * with no dialog the rows do not change). Payload `{ row }`.
+ */
+export const askPermission = (row: string) => invoke<SetupDto>("ask_permission", { row });
+
+/**
+ * Finish the first-run setup (BE-79, RC-13, PLT-21, WKT-16, ANA-12; UI-47's
+ * `Continue`): the core validates FTP (150–400 W) and the optional
+ * `measured` / `estimated` max-HR pair, writes both through the settings
+ * paths and marks the first run done, answering the rebuilt `SetupDto` with
+ * `firstRun: false`. Payload `{ ftpW, maxHrBpm, maxHrSource }`; a refused
+ * value changes nothing.
+ */
+export const completeSetup = (
+  ftpW: number,
+  maxHrBpm: number | null,
+  maxHrSource: string | null
+) => invoke<SetupDto>("complete_setup", { ftpW, maxHrBpm, maxHrSource });

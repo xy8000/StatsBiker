@@ -53,6 +53,7 @@ import {
   setFreeTarget,
   setGear,
   setTransport,
+  setupState,
   startFreeRide,
   startFresh,
   stepScale,
@@ -77,6 +78,7 @@ import * as PreRideCheck from "./screens/PreRideCheck";
 import * as RideStart from "./screens/RideStart";
 import type { RouteName, Screen, ScreenContext } from "./screens/screen";
 import * as Settings from "./screens/Settings";
+import * as Setup from "./screens/Setup";
 import * as Summary from "./screens/Summary";
 import * as Sync from "./screens/Sync";
 import * as Workout from "./screens/Workout";
@@ -117,7 +119,8 @@ export const ROUTE_TABLE: readonly {
   { name: "devices", back: "home" },
   { name: "sync", back: null },
   { name: "audit", back: null },
-  { name: "diagnostics", back: null }
+  { name: "diagnostics", back: null },
+  { name: "setup", back: null }
 ];
 
 export const ROUTES: readonly RouteName[] = ROUTE_TABLE.map((spec) => spec.name);
@@ -137,7 +140,8 @@ export const SCREENS: Record<RouteName, Screen> = {
   devices: Devices,
   sync: Sync,
   audit: AuditLog,
-  diagnostics: Diagnostics
+  diagnostics: Diagnostics,
+  setup: Setup
 };
 
 /** The poll cadence on the workout route (NFR-09: ≤ 200 ms sample-to-screen). */
@@ -211,7 +215,8 @@ export const WIDE_ROUTES: readonly RouteName[] = [
   "devices",
   "sync",
   "audit",
-  "diagnostics"
+  "diagnostics",
+  "setup"
 ];
 
 /**
@@ -249,7 +254,8 @@ const WIDE_NAV_BY_ROUTE: Partial<Record<RouteName, string>> = {
   devices: "devices",
   sync: "settings",
   audit: "settings",
-  diagnostics: "settings"
+  diagnostics: "settings",
+  setup: "settings"
 };
 
 /**
@@ -271,7 +277,8 @@ const WIDE_TITLE_KEYS: Readonly<Record<RouteName, StringKey>> = {
   devices: "screens.devices.title",
   sync: "screens.sync.title",
   audit: "screens.auditLog.title",
-  diagnostics: "screens.diagnostics.title"
+  diagnostics: "screens.diagnostics.title",
+  setup: "screens.setup.title"
 };
 
 /**
@@ -281,7 +288,7 @@ const WIDE_TITLE_KEYS: Readonly<Record<RouteName, StringKey>> = {
  * a stored ride opened from History (the `#rideContext` below) — the live
  * `Ride complete` has no back.
  */
-const WIDE_BACK_ROUTES: readonly RouteName[] = ["preRide", "freeRideStart", "pair", "sync", "audit", "diagnostics"];
+const WIDE_BACK_ROUTES: readonly RouteName[] = ["preRide", "freeRideStart", "pair", "sync", "audit", "diagnostics", "setup"];
 
 const SESSION_RUNNING = "running";
 const BACK_ACTION = "back";
@@ -430,6 +437,10 @@ export class SbAppShell extends SbElement {
   // The diagnostics screen's back edge (UI-45): Settings when entered through
   // its entry (`#diagnosticsOrigin`, home when unknown — the settings rule).
   #diagnosticsOrigin: RouteName | null = null;
+  // The setup screen's back edge (UI-47, PLT-21): Settings when re-opened
+  // through its card, Home on the first-run entry (`#setupOrigin`, home when
+  // unknown — the settings rule and the first-run step on the way to Home).
+  #setupOrigin: RouteName | null = null;
   // True while this shell started a ride that has not finished yet (UI-24):
   // the Ride nav item / tab returns to that ride instead of starting a new
   // free ride.
@@ -477,7 +488,8 @@ export class SbAppShell extends SbElement {
       next === "settings" &&
       isRoute(this.#route) &&
       this.#route !== "sync" &&
-      this.#route !== "diagnostics"
+      this.#route !== "diagnostics" &&
+      this.#route !== "setup"
     ) {
       this.#settingsOrigin = this.#route;
     }
@@ -496,6 +508,9 @@ export class SbAppShell extends SbElement {
     // The diagnostics screen remembers where it was opened from (Settings;
     // UI-45, the settings rule).
     if (next === "diagnostics" && isRoute(this.#route)) this.#diagnosticsOrigin = this.#route;
+    // The setup screen remembers where it was opened from (Settings through
+    // its card; the first-run entry has Home as its origin — UI-47).
+    if (next === "setup" && isRoute(this.#route)) this.#setupOrigin = this.#route;
     // The opened ride belongs to the summary route: leaving that route drops
     // it so the live summary never inherits a ride id (UI-27, UI-28).
     if (this.#rideContext !== null && next !== this.#rideContext.route) {
@@ -591,6 +606,7 @@ export class SbAppShell extends SbElement {
     this.#syncOrigin = null;
     this.#auditOrigin = null;
     this.#diagnosticsOrigin = null;
+    this.#setupOrigin = null;
     this.#stopRailPoll();
     this.#stopPoll();
     this.#unmountScreen();
@@ -670,6 +686,26 @@ export class SbAppShell extends SbElement {
       this.#athleteName = "";
     }
     if (token !== this.#bootToken || !this.#connected) return;
+    // The first-run step (UI-47, PLT-21, §8.11; Q47 = a): `setup_state`
+    // answers the first-run flag once per boot. A fresh store (`firstRun:
+    // true`) opens the `setup` route as the entry step on the way to Home; a
+    // completed store answers `firstRun: false` and the shell boots on the
+    // requested route. The read never fails the boot — a shell without the
+    // command keeps its route (like the athlete-name read above).
+    try {
+      const setup = await setupState();
+      if (
+        token === this.#bootToken &&
+        this.#connected &&
+        setup.firstRun === true &&
+        this.#route === "home"
+      ) {
+        this.navigate("setup");
+      }
+    } catch {
+      // A shell without `setup_state` boots on its requested route.
+    }
+    if (token !== this.#bootToken || !this.#connected) return;
     this.#booted = true;
     this.#clearBootHint();
     this.reflectString("route", this.#route);
@@ -706,6 +742,7 @@ export class SbAppShell extends SbElement {
     if (this.#route === "sync") return this.#syncOrigin ?? "home";
     if (this.#route === "audit") return this.#auditOrigin ?? "sync";
     if (this.#route === "diagnostics") return this.#diagnosticsOrigin ?? "home";
+    if (this.#route === "setup") return this.#setupOrigin ?? "home";
     if (this.#route === "summary" && this.#rideContext?.route === "summary") return "history";
     return backRouteOf(this.#route);
   }

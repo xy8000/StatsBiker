@@ -82,7 +82,8 @@ describe("wide shell composition (UI-18)", () => {
       "devices",
       "sync",
       "audit",
-      "diagnostics"
+      "diagnostics",
+      "setup"
     ]);
     // L03 Ride is full bleed: no nav rail, no ScreenHeader (UI-20).
     expect([...WIDE_FULL_BLEED_ROUTES]).toEqual(["workout"]);
@@ -968,6 +969,81 @@ describe("wide shell composition (UI-18)", () => {
     await flush();
     await flush();
     expect(direct.querySelector("sb-laptop-shell sb-screen-diagnostics")).not.toBeNull();
+    click(direct.querySelector<HTMLButtonElement>("sb-laptop-shell .sb-screen-header__back") ?? null);
+    await flush();
+    await flush();
+    expect(direct.route).toBe("home");
+    direct.remove();
+    shell.remove();
+    await flush();
+  });
+
+  it("renders the setup screen wide inside the LaptopShell from the Settings card and completes with the footer Continue (UI-47)", async () => {
+    setViewportWidth(1440);
+    const shell = createShell({ fixture: "setup-rows", route: "settings" });
+    await flush();
+    await flush();
+    await flush();
+    const cardAction = shell.querySelector(
+      "sb-laptop-shell sb-screen-settings .sb-screen-settings__setup sb-button-secondary"
+    );
+    expect(cardAction).not.toBeNull();
+    click(cardAction);
+    await flush();
+    await flush();
+    await flush();
+    expect(shell.route).toBe("setup");
+    expect(shell.getAttribute("data-layout")).toBe("wide");
+    const screen = shell.querySelector("sb-laptop-shell sb-screen-setup");
+    expect(screen).not.toBeNull();
+    expect(screen?.getAttribute("data-layout")).toBe("wide");
+    expect(shell.querySelector("sb-laptop-shell sb-screen-header h1")?.textContent).toBe(
+      "Set up StatsBiker"
+    );
+    expect(
+      shell
+        .querySelector("sb-laptop-shell .sb-nav-rail__button[data-item='settings']")
+        ?.getAttribute("aria-current")
+    ).toBe("page");
+    // The three rows of the harness with the denied explanation and its Retry;
+    // the laptop draws no PERMISSIONS header (L06).
+    expect(screen?.querySelectorAll(".sb-screen-setup__permission")).toHaveLength(3);
+    expect(
+      (screen?.querySelector(".sb-screen-setup__permission-label") as HTMLElement | null)?.hidden ??
+        true
+    ).toBe(true);
+    const denied = screen?.querySelector(
+      ".sb-screen-setup__permission[data-row='location'][data-state='denied']"
+    );
+    expect(denied?.querySelector(".sb-list-tile__meta")?.textContent).toBe(
+      "Off — nearby devices cannot be found"
+    );
+    expect(denied?.querySelector(".sb-screen-setup__permission-retry")).not.toBeNull();
+    expect(screen?.querySelector(".sb-screen-setup__ftp sb-stepper")).not.toBeNull();
+    expect(screen?.querySelector(".sb-screen-setup__max-hr sb-stepper")).not.toBeNull();
+    // The one primary lives in the LaptopShell footer (ISSUE-249).
+    const footer = shell.querySelector<HTMLElement>(
+      "sb-laptop-shell .sb-laptop-shell__footer > sb-button-primary"
+    );
+    expect(footer?.querySelector(".sb-button-primary__label")?.textContent).toBe("Continue");
+
+    // Continue calls complete_setup and leaves through the origin — Settings.
+    click(footer);
+    await flush();
+    await flush();
+    await flush();
+    expect(shell.route).toBe("settings");
+    expect(shell.querySelector("sb-screen-settings")).not.toBeNull();
+    expect(
+      (shell.querySelector("sb-laptop-shell .sb-laptop-shell__footer") as HTMLElement | null)?.hidden
+    ).toBe(true);
+
+    // A direct wide boot has no origin: back falls back to home (L01 Workouts).
+    const direct = createShell({ fixture: "setup-rows", route: "setup" });
+    await flush();
+    await flush();
+    await flush();
+    expect(direct.querySelector("sb-laptop-shell sb-screen-setup")).not.toBeNull();
     click(direct.querySelector<HTMLButtonElement>("sb-laptop-shell .sb-screen-header__back") ?? null);
     await flush();
     await flush();
