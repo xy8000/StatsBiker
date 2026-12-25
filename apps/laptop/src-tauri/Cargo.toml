@@ -9,9 +9,12 @@ publish.workspace = true
 
 [features]
 default = []
-# The webview shell itself. Off by default so the workspace builds on a machine
-# with no webkit2gtk; CI builds it on the desktop job (ADR-0001).
-shell = ["dep:tauri", "dep:tauri-plugin-dialog"]
+# The webview shell itself (BE-89): `tauri` here for this root's own
+# `tauri::generate_context!()` and the `run()` entry point, forwarded to
+# `sb-shell-core/shell` for the window, the command surface and the shared
+# `run(context)`. Off by default so the workspace builds on a machine with no
+# webkit2gtk; CI builds it on the desktop job (ADR-0001).
+shell = ["dep:tauri", "sb-shell-core/shell"]
 # Deterministic simulator behind TrainerPort (NFR-26, Q9 = a) instead of a
 # radio: the e2e and fault tests run against it. Pulls in neither `btleplug`
 # nor `sb-adapter-ble`, and is mutually exclusive with `ble`. Forwarded to
@@ -48,11 +51,12 @@ sb-adapter-sim = { workspace = true, optional = true }
 # with `chrono`; the shell's own reads of the calendar date live in
 # `sb-shell-core`'s `clock.rs` (WKT-20, BE-24).
 chrono = { workspace = true }
+# `tauri` here is the app root's own: `run()` in `lib.rs` calls
+# `tauri::generate_context!()` (the macro reads this crate's `tauri.conf.json`,
+# D-APK-3) and `tauri::mobile_entry_point`; the window builder, the command
+# forwarders and `tauri-plugin-dialog` live in `sb-shell-core` behind its
+# `shell` feature. `x11`/`dbus` are this platform's windowing backend.
 tauri = { workspace = true, optional = true, features = ["wry", "x11", "dbus"] }
-# The native OS save dialog for the export flow (Q32 = c, BE-38): the athlete
-# picks the destination, `export_ride` then writes exactly that path. Optional
-# under the `shell` feature so the sim build names no dialog.
-tauri-plugin-dialog = { workspace = true, optional = true }
 
 [dev-dependencies]
 # The shell's own flow tests use ManualClock (and the port doubles) so ride

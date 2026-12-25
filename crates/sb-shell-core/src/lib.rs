@@ -1,23 +1,139 @@
 //! The shared shell library (layer 4, D-APK-2): the composition root, the
-//! session owner, the device I/O lanes, the clock and the app start path.
+//! session owner, the device I/O lanes, the clock, the app start path, the
+//! Tauri command surface and the one `run(context)` every app shell starts.
 //!
 //! Every app shell (`sb-shell-laptop` today, `sb-shell-phone` with PLT-01)
-//! sits above this crate at layer 5 and adds only what is its own: the window,
-//! the Tauri command forwarders and the platform entry point. Sharing the
-//! shell is this crate, not a copy of `service.rs` — the `wire()` composition,
-//! the flow command service, the 1 Hz tick thread, the device I/O lanes, the
-//! clock adapter and `Startup` live here once.
+//! sits above this crate at layer 5 and adds only what is its own: the window
+//! of its `tauri.conf.json`, the `tauri::generate_context!()` macro that reads
+//! it and the platform entry point. Sharing the shell is this crate, not a
+//! copy of `service.rs` — the `wire()` composition, the flow command service,
+//! the 1 Hz tick thread, the device I/O lanes, the clock adapter, `Startup`,
+//! the Tauri command forwarders (`commands.rs`, behind `--features shell`) and
+//! [`run`] live here once.
 //!
-//! It is a library only: no binary target, no `tauri::generate_context!()`
+//! It is a library only: no binary target and no `tauri::generate_context!()`
 //! (the macro resolves `tauri.conf.json` from the compiling app crate, D-APK-3)
-//! and no window. `--features sim` wires `sb-adapter-sim` with no
+//! and no window of its own. `--features sim` wires `sb-adapter-sim` with no
 //! `sb-adapter-ble` and no `btleplug`; `--features ble` wires the radio; the
-//! default build wires `NoTrainer` and `NoProbe` (PLT-12).
+//! default build wires `NoTrainer` and `NoProbe` (PLT-12); `--features shell`
+//! compiles the command forwarders and [`run`].
 
 #![forbid(unsafe_code)]
 
 pub mod clock;
+#[cfg(feature = "shell")]
+pub mod commands;
 pub mod io;
 pub mod service;
 pub mod startup;
 pub mod wire;
+
+/// The one Tauri application every app shell shows (BE-89, D-APK-2/D-APK-3):
+/// the dialog plugin, the bounded store start (`app.path().app_data_dir()` →
+/// [`startup::Startup::open_bounded`], managed as [`commands::AppState`]) and
+/// the single `generate_handler!` list of every command in [`commands`].
+///
+/// The `tauri::generate_context!()` stays in the app root, because the macro
+/// resolves `tauri.conf.json` from the compiling crate's directory; the app
+/// root passes its own context in and names its runtime (`tauri::Wry`).
+#[cfg(feature = "shell")]
+pub fn run<R: tauri::Runtime>(context: tauri::Context<R>) -> tauri::Result<()> {
+    use tauri::Manager;
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            // #281/#282: never open the store on the main thread and never
+            // abort with `.expect`. The window is created and paints first;
+            // a slow or failed start is a readable state the UI shows.
+            let startup = match app.path().app_data_dir() {
+                Ok(dir) => startup::Startup::open_bounded(dir, startup::STARTUP_BUDGET),
+                Err(error) => startup::Startup::Failed(sb_ipc::ErrorDto {
+                    message: format!("the platform has no application data directory: {error}"),
+                    retryable: false,
+                }),
+            };
+            app.manage(commands::AppState(startup));
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::capabilities,
+            commands::scan_devices,
+            commands::stop_scan,
+            commands::pair_device,
+            commands::forget_device,
+            commands::devices_state,
+            commands::device_readings,
+            commands::home_state,
+            commands::workout_library,
+            commands::restore_starter_workouts,
+            commands::choose_workout,
+            commands::set_repeats,
+            commands::pre_ride_check,
+            commands::go,
+            commands::session_state,
+            commands::pause,
+            commands::resume,
+            commands::next_block,
+            commands::step_scale,
+            commands::set_control_mode,
+            commands::reopen_notice,
+            commands::notice_action,
+            commands::start_free_ride,
+            commands::set_gear,
+            commands::set_free_target,
+            commands::finish_ride,
+            commands::ride_summary,
+            commands::ride_history,
+            commands::ride_detail,
+            commands::export_preview,
+            commands::export_ride,
+            commands::backup_preview,
+            commands::restore_preview,
+            commands::backup_store,
+            commands::restore_backup,
+            commands::schema_status,
+            commands::rollback_schema,
+            commands::connection_log_preview,
+            commands::export_connection_log,
+            commands::pick_export_destination,
+            commands::pick_backup_file,
+            commands::save_settings,
+            commands::athlete_settings,
+            commands::save_max_hr,
+            commands::estimate_max_hr,
+            commands::save_athlete_name,
+            commands::retention_state,
+            commands::retention_preview,
+            commands::save_retention_policy,
+            commands::delete_ride,
+            commands::delete_expired_rides,
+            commands::duplicate_candidates,
+            commands::merge_rides,
+            commands::set_ftp,
+            commands::set_source_priority,
+            commands::set_device_role,
+            commands::resume_unfinished_ride,
+            commands::start_fresh,
+            commands::sync_status,
+            commands::set_sync_switch,
+            commands::set_credential,
+            commands::probe_credential,
+            commands::disconnect,
+            commands::sync_now,
+            commands::repair_ride,
+            commands::sync_audit,
+            commands::sync_audit_preview,
+            commands::export_sync_audit,
+            commands::sync_conflict,
+            commands::resolve_conflict,
+            commands::sync_earlier_count,
+            commands::enqueue_earlier_rides,
+            commands::diagnostics,
+            commands::export_diagnostics,
+            commands::setup_state,
+            commands::ask_permission,
+            commands::complete_setup,
+        ])
+        .run(context)
+}

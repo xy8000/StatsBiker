@@ -9,6 +9,12 @@ publish.workspace = true
 
 [features]
 default = []
+# The Tauri command surface (`commands.rs`) and the one `run(context)` builder
+# every app shell calls (BE-89, D-APK-2/D-APK-3). Off by default so the
+# workspace builds on a machine with no webkit2gtk; CI builds it on the desktop
+# job (ADR-0001). The app root still owns `tauri::generate_context!()` and
+# passes its own context in.
+shell = ["dep:tauri", "dep:tauri-plugin-dialog"]
 # Deterministic simulator behind TrainerPort (NFR-26, Q9 = a) instead of a
 # radio: the e2e and fault tests run against it. Pulls in neither `btleplug`
 # nor `sb-adapter-ble`, and is mutually exclusive with `ble`.
@@ -44,6 +50,16 @@ chrono = { workspace = true }
 # safe wrapper (no `unsafe` in this crate). Only the shell names it
 # (`scripts/arch-rules.py` R5).
 rustix = { workspace = true }
+# The one Tauri builder and the command forwarders behind `--features shell`
+# (BE-89, D-APK-2/D-APK-3): the shared shell names the framework here so the
+# app roots only supply their own `generate_context!()`, their platform
+# entry point and the windowing backend features of their platform (the
+# laptop root keeps `x11`/`dbus`).
+tauri = { workspace = true, optional = true, features = ["wry"] }
+# The native OS save/open dialog of the export, backup and restore flows
+# (Q32 = c, BE-38, UI-44): optional under the `shell` feature so the sim build
+# names no dialog.
+tauri-plugin-dialog = { workspace = true, optional = true }
 
 [dev-dependencies]
 # The shell's own unit tests use ManualClock (and the port doubles) so ride

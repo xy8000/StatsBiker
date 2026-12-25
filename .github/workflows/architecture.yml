@@ -103,8 +103,10 @@ jobs:
       # Tauri rejects an invoke whose command is missing from
       # generate_handler! only at runtime, and the sim tests call the Shell
       # methods directly (BE-22's start_free_ride / set_resistance vanished
-      # that way). Source-level gate: no webkit2gtk needed.
-      - name: Tauri commands in commands.rs are all in generate_handler!
+      # that way). Source-level gate: no webkit2gtk needed. BE-89: the command
+      # surface lives in crates/sb-shell-core (commands.rs + run(context)) and
+      # no app root under apps/*/src-tauri/src/ may carry a second list.
+      - name: Tauri commands in sb-shell-core's commands.rs are all in generate_handler!
         run: |
           python3 scripts/check-command-registry.py
           python3 scripts/check-command-registry.py --self-test
