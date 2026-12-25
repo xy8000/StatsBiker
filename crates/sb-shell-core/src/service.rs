@@ -1731,6 +1731,28 @@ impl ShellInner {
         Ok(setup_view_dto(&view))
     }
 
+    /// `open_permission_settings { row }` (BE-94, UI-51, PLT-21, §8.11): open
+    /// this platform's OS settings screen for one permission row and answer
+    /// the rebuilt `SetupDto` — the setup state re-read after the route was
+    /// opened. An unknown row word is refused non-retryably before the probe
+    /// is called. On a platform with no such route (the Linux laptop, Q47 = a)
+    /// the port's `Unavailable` answers as a non-retryable refusal and the
+    /// rows stay unchanged.
+    pub(crate) fn open_permission_settings(&mut self, row: &str) -> Result<SetupDto, ErrorDto> {
+        let row = SetupPermissionRow::parse(row).ok_or_else(|| {
+            message_error(format!(
+                "unknown permission row {row:?} (expected \"bluetoothScan\", \"location\", \"notifications\", \"backgroundActivity\" or \"batteryExemption\")"
+            ))
+        })?;
+        let view = {
+            let ShellInner { runtime, .. } = self;
+            let Runtime { probe, log, .. } = runtime;
+            sb_app::open_permission_settings(probe.as_mut(), log, row)
+                .map_err(|error| to_error(&error))?
+        };
+        Ok(setup_view_dto(&view))
+    }
+
     /// `complete_setup { ftpW, maxHrBpm, maxHrSource }` (BE-79, RC-13,
     /// PLT-21): validate the athlete values through the existing settings
     /// rules (FTP `150–400 W` of WKT-16; max HR a `1…=255` bpm pair with its
@@ -3444,6 +3466,16 @@ impl Shell {
     pub fn ask_permission(&self, row: &str) -> Result<SetupDto, ErrorDto> {
         let row = row.to_owned();
         self.lane.call(move |inner| inner.ask_permission(&row))
+    }
+
+    /// `open_permission_settings { row }` (BE-94, UI-51, PLT-21): open the
+    /// platform's OS settings screen for one permission row and answer the
+    /// rebuilt `SetupDto` (the setup state re-read after the route opened); a
+    /// platform with no such route refuses non-retryably.
+    pub fn open_permission_settings(&self, row: &str) -> Result<SetupDto, ErrorDto> {
+        let row = row.to_owned();
+        self.lane
+            .call(move |inner| inner.open_permission_settings(&row))
     }
 
     /// `complete_setup { ftpW, maxHrBpm, maxHrSource }` (BE-79, RC-13,

@@ -149,9 +149,24 @@ pub fn ask_permission(
     Ok(build_setup_view(first_run, &rows, &stored))
 }
 
+/// `open_permission_settings { row }` (BE-94, UI-51, PLT-21, §8.11): open the
+/// platform's OS settings screen for one permission row — "a denied row …
+/// offers the route into system settings and a retry" — and answer the
+/// rebuilt setup view, re-read after the route was opened. A platform with no
+/// such route (the Linux laptop, Q47 = a) refuses with the port's
+/// `Unavailable` before the view is read: the refusal is non-retryable.
+pub fn open_permission_settings(
+    probe: &mut dyn HostCapabilitiesPort,
+    settings: &dyn SettingsPort,
+    row: SetupPermissionRow,
+) -> Result<SetupView, AppError> {
+    probe.open_settings(row)?;
+    setup_state(probe, settings)
+}
+
 /// `complete_setup { ftpW, maxHrBpm, maxHrSource }` (BE-79, RC-13, PLT-21):
 /// validate the athlete values through the existing settings rules, write
-/// them through [`SettingsPort`] (the WK-16 FTP path and the ANA-12 max-HR
+/// them through the [`SettingsPort`] (the WK-16 FTP path and the ANA-12 max-HR
 /// path), mark the first run done and answer the rebuilt setup view with
 /// `first_run: false`.
 ///

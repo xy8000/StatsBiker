@@ -137,6 +137,7 @@ pub fn run<R: tauri::Runtime>(context: tauri::Context<R>) -> tauri::Result<()> {
             commands::export_diagnostics,
             commands::setup_state,
             commands::ask_permission,
+            commands::open_permission_settings,
             commands::complete_setup,
         ])
         .run(context)

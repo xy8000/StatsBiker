@@ -1,0 +1,185 @@
+//! The JNI side of the Android probe (BE-94): the calls into the Kotlin
+//! `Probe` object of the phone's `gen/android`
+//! (`app/src/main/java/de/xy8000/statsbiker/Probe.kt`).
+//!
+//! Exercised on the device only — the mapping logic is unit-tested over the
+//! fake bridge in `probe.rs`. `Probe.attach(activity)` in
+//! `MainActivity.onCreate` calls
+//! [`Java_de_xy8000_statsbiker_Probe_nativeAttach`], which captures the
+//! JavaVM and the running activity. The `Probe` class is then looked up
+//! through the activity's class loader: `FindClass` on a Rust-spawned thread
+//! only sees the system class loader and cannot find application classes
+//! (Android JNI tips). A call that fails answers the careful default — never
+//! a granted permission.
+
+use std::sync::{Arc, Mutex, OnceLock};
+
+use jni::errors::ThrowRuntimeExAndDefault;
+use jni::objects::{Global, JClass, JObject, JObjectArray, JString};
+use jni::refs::LoaderContext;
+use jni::{Env, EnvUnowned, JValue, JavaVM, jni_sig, jni_str};
+use sb_ports::SetupPermissionRow;
+
+use crate::bridge::{AndroidBridge, OsState};
+
+/// The JavaVM of the app process: captured once, when Kotlin first attaches
+/// the running activity.
+static VM: OnceLock<JavaVM> = OnceLock::new();
+
+/// The running activity: replaced whenever Kotlin attaches a new one (an
+/// activity recreation) and gone once it is destroyed. The `Arc` is cloned
+/// out of the lock before a call, so the Android main thread is never held
+/// up by a permission dialog on another thread (a dialog waits for the
+/// athlete, and `attach` runs on the main thread).
+static ACTIVITY: Mutex<Option<Arc<Global<JObject<'static>>>>> = Mutex::new(None);
+
+/// `Probe.nativeAttach(activity)` — Kotlin hands the running activity to the
+/// probe when `MainActivity.onCreate` runs. The `JObject` is the `Probe`
+/// singleton the instance method is called on.
+// The one place this crate touches `unsafe`: an exported JNI symbol needs
+// `no_mangle` (the JVM resolves the name), and the crate denies unsafe code
+// everywhere else.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_de_xy8000_statsbiker_Probe_nativeAttach<'caller>(
+    mut unowned_env: EnvUnowned<'caller>,
+    _this: JObject<'caller>,
+    activity: JObject<'caller>,
+) {
+    unowned_env
+        .with_env(|env| -> jni::errors::Result<()> {
+            if VM.get().is_none() {
+                let _ = VM.set(env.get_java_vm()?);
+            }
+            let global = env.new_global_ref(&activity)?;
+            *ACTIVITY
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Arc::new(global));
+            Ok(())
+        })
+        .resolve::<ThrowRuntimeExAndDefault>();
+}
+
+/// The production bridge: every call attaches the current thread and calls
+/// the Kotlin `Probe` object of the running activity.
+#[derive(Debug, Default, Clone, Copy)]
+pub(crate) struct JniBridge;
+
+/// Attach this thread and run `call` against the `Probe` class of the running
+/// activity. `None` when no activity was attached yet or the call failed.
+fn with_probe<T>(
+    call: impl FnOnce(&mut Env<'_>, &JClass<'_>) -> jni::errors::Result<T>,
+) -> Option<T> {
+    let vm = VM.get()?;
+    // Clone the handle out of the lock: the call below may wait for the
+    // athlete's answer on the permission dialog and must not block `attach`
+    // on the Android main thread.
+    let activity = ACTIVITY.lock().ok()?.as_ref()?.clone();
+    vm.attach_current_thread(|env: &mut Env<'_>| -> jni::errors::Result<Option<T>> {
+        let class = LoaderContext::FromObject(activity.as_obj()).load_class(
+            env,
+            jni_str!("de.xy8000.statsbiker.Probe"),
+            true,
+        )?;
+        Ok(Some(call(env, &class)?))
+    })
+    .ok()
+    .flatten()
+}
+
+/// Read a `-> String` answer of `Probe` as the OS state word it carries. A
+/// failed call is a denial, never a granted permission.
+fn state_of(
+    call: impl FnOnce(&mut Env<'_>, &JClass<'_>) -> jni::errors::Result<String>,
+) -> OsState {
+    with_probe(call)
+        .as_deref()
+        .map_or(OsState::Denied, OsState::from_word)
+}
+
+impl AndroidBridge for JniBridge {
+    fn api_level(&self) -> u32 {
+        let level = with_probe(|env, class| {
+            env.call_static_method(class, jni_str!("apiLevel"), jni_sig!("()I"), &[])?
+                .i()
+        })
+        .unwrap_or(0);
+        u32::try_from(level).unwrap_or(0)
+    }
+
+    fn permission_state(&self, permission: &str) -> OsState {
+        state_of(|env, class| {
+            let name = JString::from_str(env, permission)?;
+            let answer = env.call_static_method(
+                class,
+                jni_str!("permissionState"),
+                jni_sig!("(Ljava/lang/String;)Ljava/lang/String;"),
+                &[JValue::Object(&name)],
+            )?;
+            let object = answer.l()?;
+            let text: JString = env.cast_local::<JString>(object)?;
+            text.try_to_string(env)
+        })
+    }
+
+    fn battery_exemption(&self) -> OsState {
+        state_of(|env, class| {
+            let answer = env.call_static_method(
+                class,
+                jni_str!("batteryExemption"),
+                jni_sig!("()Ljava/lang/String;"),
+                &[],
+            )?;
+            let object = answer.l()?;
+            let text: JString = env.cast_local::<JString>(object)?;
+            text.try_to_string(env)
+        })
+    }
+
+    fn background_activity(&self) -> OsState {
+        state_of(|env, class| {
+            let answer = env.call_static_method(
+                class,
+                jni_str!("backgroundActivity"),
+                jni_sig!("()Ljava/lang/String;"),
+                &[],
+            )?;
+            let object = answer.l()?;
+            let text: JString = env.cast_local::<JString>(object)?;
+            text.try_to_string(env)
+        })
+    }
+
+    fn request_permissions(&mut self, permissions: &[&str]) -> bool {
+        with_probe(|env, class| {
+            let initial = JString::from_str(env, "")?;
+            let array = JObjectArray::<JString>::new(env, permissions.len(), &initial)?;
+            for (index, permission) in permissions.iter().enumerate() {
+                let name = JString::from_str(env, *permission)?;
+                array.set_element(env, index, &name)?;
+            }
+            let answer = env.call_static_method(
+                class,
+                jni_str!("requestPermissions"),
+                jni_sig!("([Ljava/lang/String;)Z"),
+                &[JValue::Object(&array)],
+            )?;
+            answer.z()
+        })
+        .unwrap_or(false)
+    }
+
+    fn open_settings(&mut self, row: SetupPermissionRow) -> bool {
+        with_probe(|env, class| {
+            let word = JString::from_str(env, row.word())?;
+            let answer = env.call_static_method(
+                class,
+                jni_str!("openSettings"),
+                jni_sig!("(Ljava/lang/String;)Z"),
+                &[JValue::Object(&word)],
+            )?;
+            answer.z()
+        })
+        .unwrap_or(false)
+    }
+}

@@ -118,6 +118,13 @@ TABLE: dict[str, dict] = {
         "banned": ["ureq", "btleplug", "tauri", "serde", "std::net", "TcpStream"],
         "why": "the keystore adapter (BE-59, D-V4-5, Q41 = a): the OS keystore behind SecretPort — `keyring` 4.2 (`v1`: Secret Service via zbus on Linux, Keychain on macOS, Credential Manager on Windows) is the one crate that may name it (R5); no plain-text fallback, no network, no HTTP client",
     },
+    "sb-adapter-android": {
+        "layer": 3,
+        "internal": {"sb-ports"},
+        "external": {"jni"},
+        "banned": ["btleplug", "tauri", "serde", "std::net", "TcpStream", "ureq", "keyring"],
+        "why": "the Android host probe behind HostCapabilitiesPort (BE-94, PLT-21, PLT-12): the OS permission rows the setup screen lists, the one dialog a row raises (`ask_permission`) and the OS-settings route of a denied row (`open_settings`), mapped in Rust over a crate-private bridge — the JNI call into the phone's Kotlin `Probe` (`gen/android/app/src/main/java/de/xy8000/statsbiker/Probe.kt`) is the one crate that may name `jni` 0.22 (R3/R5); Android target only, so no Android crate enters the laptop's or the `sim` graph; no radio stack, no network, no store",
+    },
     "sb-adapter-export": {
         "layer": 3,
         "internal": {"sb-domain", "sb-ports"},
@@ -130,11 +137,11 @@ TABLE: dict[str, dict] = {
         "internal": {
             "sb-domain", "sb-ports", "sb-app", "sb-ipc",
             "sb-adapter-store", "sb-adapter-export", "sb-adapter-sync", "sb-adapter-secret",
-            "sb-adapter-ble", "sb-adapter-sim",
+            "sb-adapter-ble", "sb-adapter-sim", "sb-adapter-android",
         },
         "external": {"chrono", "rustix", "tauri", "tauri-plugin-dialog"},
         "banned": ["btleplug", "std::net", "TcpStream", "ureq", "keyring"],
-        "why": "the shared shell library at layer 4 (BE-88, BE-89, D-APK-2): the composition root (`wire()`), the session owner (`service.rs`), the device I/O lanes (`io.rs`), the clock (`clock.rs`), the app start path (`startup.rs`), the Tauri command forwarders (`commands.rs`, behind `--features shell`) and the one `run<R: tauri::Runtime>(context)` builder every app shell calls — one home below the app shells so the laptop and the phone share it instead of copying it; library only, no binary target, no `tauri::generate_context!()` (that stays in the app root, D-APK-3); `tauri` (optional, `shell`) and `tauri-plugin-dialog` (optional, `shell`: the native OS save/open dialog, Q32 = c, BE-38, UI-44) are the framework the shared command surface names; `--features sim` wires sb-adapter-sim and `--features ble` the radio, mutually exclusive; `chrono` is the local calendar date (WKT-20, BE-24) and `rustix` the safe statvfs read of the diagnostics storage facts (BE-78, PLT-10); the upload seam (BE-57) wires sb-adapter-sync's IntervalsUpload — ureq and std::net stay banned here (R5, D-V4-15: sb-adapter-sync is the only crate that may open a socket), and so does keyring (sb-adapter-secret is the only crate that names it)",
+        "why": "the shared shell library at layer 4 (BE-88, BE-89, D-APK-2): the composition root (`wire()`), the session owner (`service.rs`), the device I/O lanes (`io.rs`), the clock (`clock.rs`), the app start path (`startup.rs`), the Tauri command forwarders (`commands.rs`, behind `--features shell`) and the one `run<R: tauri::Runtime>(context)` builder every app shell calls — one home below the app shells so the laptop and the phone share it instead of copying it; library only, no binary target, no `tauri::generate_context!()` (that stays in the app root, D-APK-3); `tauri` (optional, `shell`) and `tauri-plugin-dialog` (optional, `shell`: the native OS save/open dialog, Q32 = c, BE-38, UI-44) are the framework the shared command surface names; `--features sim` wires sb-adapter-sim and `--features ble` the radio, mutually exclusive; `sb-adapter-android` is an Android-target dependency only and `select_probe()` picks the Android probe there in every feature build (BE-94, PLT-21, PLT-12); `chrono` is the local calendar date (WKT-20, BE-24) and `rustix` the safe statvfs read of the diagnostics storage facts (BE-78, PLT-10); the upload seam (BE-57) wires sb-adapter-sync's IntervalsUpload — ureq and std::net stay banned here (R5, D-V4-15: sb-adapter-sync is the only crate that may open a socket), and so does keyring (sb-adapter-secret is the only crate that names it)",
     },
     "sb-shell-laptop": {
         "layer": 5,

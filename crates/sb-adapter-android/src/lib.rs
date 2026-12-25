@@ -1,0 +1,35 @@
+//! The Android host probe (BE-94, PLT-21, PLT-12, §8.11, D-APK-1).
+//!
+//! Layer 3 adapter: [`AndroidProbe`] implements the ports'
+//! `HostCapabilitiesPort` for the phone — the OS permission rows the setup
+//! screen lists (PLT-21), the one dialog a row raises (`ask_permission`), the
+//! OS-settings route of a denied row (`open_settings`, UI-51) and the
+//! capability answers of PLT-12. `sb-shell-core` selects it under
+//! `#[cfg(target_os = "android")]`; the laptop's probe is unchanged and the
+//! `sim` tree carries no Android crate.
+//!
+//! The mapping — which row is backed by which OS permission at which API
+//! level, which state word it carries, whether asking it raises a dialog —
+//! lives in [`probe`] over the crate-private `AndroidBridge` trait, so it is
+//! unit-tested on the host over a fake bridge. The one production bridge
+//! (`jni_bridge`, Android target only) calls the small Kotlin `Probe` object
+//! in the phone's `gen/android`
+//! (`app/src/main/java/de/xy8000/statsbiker/Probe.kt`); the dialogs, their
+//! denial and the settings intent are exercised on the device only (BE-94).
+//!
+//! The crate's one third-party dependency is `jni` 0.22 (Android target only):
+//! the pinned Tauri (`tauri 2.11.6` / `wry 0.55.1`) carries no `ndk-context`,
+//! so the JavaVM and the running activity are captured from
+//! `Probe.attach(activity)` in `MainActivity.onCreate` instead.
+
+#![deny(unsafe_code)]
+
+mod bridge;
+mod probe;
+
+pub use probe::AndroidProbe;
+
+// The crate denies unsafe code; the one JNI entry point (`jni_bridge`, Android
+// target only) carries a scoped `allow(unsafe_code)` for its exported symbol.
+#[cfg(target_os = "android")]
+mod jni_bridge;

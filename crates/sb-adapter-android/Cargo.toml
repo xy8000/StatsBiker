@@ -1,0 +1,23 @@
+[package]
+name = "sb-adapter-android"
+description = "The Android host probe behind HostCapabilitiesPort (BE-94, PLT-21, PLT-12): the OS permission rows, ask_permission and the settings route, over JNI into the phone's Probe.kt."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+# Forwarded from `sb-shell-core/ble` (BE-95): a phone build compiled without
+# the radio says `ble: false` (PLT-12); the `ble` build reports the radio.
+ble = []
+
+[dependencies]
+sb-ports = { workspace = true }
+
+# The JNI call into the Kotlin glue (`de.xy8000.statsbiker.Probe` in the
+# phone's gen/android, BE-94). Only the Android target carries it: on the host
+# the crate builds the mapping logic over the fake bridge of its tests.
+[target.'cfg(target_os = "android")'.dependencies]
+jni = { workspace = true }

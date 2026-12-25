@@ -26,6 +26,11 @@ sb-adapter-store = { path = "crates/sb-adapter-store" }
 sb-adapter-export = { path = "crates/sb-adapter-export" }
 sb-adapter-sync = { path = "crates/sb-adapter-sync" }
 sb-adapter-secret = { path = "crates/sb-adapter-secret" }
+# The Android host probe (BE-94, PLT-21, PLT-12): the OS permission rows, the
+# one dialog a row raises and the OS-settings route, over JNI into the phone's
+# `gen/android` Kotlin glue. Selected by `sb-shell-core` under
+# `cfg(target_os = "android")` only.
+sb-adapter-android = { path = "crates/sb-adapter-android" }
 sb-ipc = { path = "crates/sb-ipc" }
 # The shared shell library at layer 4 (BE-88, D-APK-2): the composition root,
 # the session owner, the device I/O lanes, the clock and the app start path
@@ -64,6 +69,11 @@ ureq = { version = "3.6", features = ["multipart"] }
 # Manager on Windows), no C dependency. Only sb-adapter-secret may name it
 # (scripts/arch-rules.py R5). Raises the workspace rust-version to 1.88.
 keyring = "4.2"
+# The JNI bindings of the Android host probe (BE-94, Q54 = a): the phone's
+# `Probe.kt` glue is called from `sb-adapter-android`, Android target only.
+# Already in the lockfile through tauri 2.11.6 on `cfg(target_os = "android")`;
+# only sb-adapter-android names it (scripts/arch-rules.py R3/R5).
+jni = "0.22"
 # The free-space read of the diagnostics storage facts (BE-78, PLT-10): a
 # safe `statvfs` wrapper — the shell edge reads the volume's free bytes, no
 # `unsafe` in the shell crate. Already in the lockfile through the desktop
