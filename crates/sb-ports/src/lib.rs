@@ -33,6 +33,7 @@ pub mod report;
 pub mod retention;
 pub mod ride_log;
 pub mod schema;
+pub mod screen_awake;
 pub mod secret;
 pub mod settings;
 pub mod setup;
@@ -73,6 +74,7 @@ pub use sb_domain::SyncCredentialState;
 pub use sb_domain::UploadOutcome;
 pub use sb_domain::{ConflictResolution, RemoteActivity, SyncConflictField};
 pub use schema::{BackupInfo, SchemaMigration, SchemaPort, SchemaStatus};
+pub use screen_awake::ScreenAwakePort;
 pub use secret::{KeystoreAvailability, REDACTED, Secret, SecretPort};
 pub use settings::{
     AthleteSettings, AudioCategories, ControlMode, RetentionPolicy, SettingsPatch, SettingsPort,

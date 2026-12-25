@@ -1309,6 +1309,24 @@ pub async fn complete_setup(
     .await
 }
 
+/// Keep the display awake while the workout screen is visible (BE-101,
+/// PLT-22, D-APK-12 (4)): the JS payload is `{ awake }`. On the Android phone
+/// the shell's bridge sets or clears `FLAG_KEEP_SCREEN_ON` on the running
+/// activity's window; on the laptop the command is a no-op success (the
+/// screen-awake clause is the phone's). No DTO: the answer is `()`. `async`
+/// behind `run_blocking` like `stop_scan`; the call holds no shell state and
+/// never waits on a device.
+#[tauri::command]
+pub async fn set_screen_awake(state: State<'_, AppState>, awake: bool) -> Result<(), ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.set_screen_awake(awake);
+        Ok(())
+    })
+    .await
+}
+
 /// Build the state the app is started with synchronously (`shell` feature
 /// tests); `main` uses [`crate::startup::Startup::open_bounded`] instead.
 pub fn state(data_dir: std::path::PathBuf) -> Result<AppState, String> {

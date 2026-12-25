@@ -148,6 +148,11 @@ fails when:
      (`currentActivity`) the JNI bridge uses; or the `android (apk, aarch64)`
      job drops the `RideRecordingService.kt` committed-tree assertion or the
      built APK's dex assertion `Lde/xy8000/statsbiker/RideRecordingService;`;
+ 17. BE-101 (PLT-22, D-APK-12 (4)): `Probe.kt` loses the screen-awake JNI
+     glue — `setScreenAwake`, `FLAG_KEEP_SCREEN_ON`,
+     `WindowManager.LayoutParams`, `addFlags`, `clearFlags` — the window flag
+     that keeps the display awake while the workout screen is visible (set in
+     the activity, never in a service; nothing cleared on background);
 
     python3 scripts/check-android-build.py
     python3 scripts/check-android-build.py --self-test
@@ -369,6 +374,20 @@ PROBE_KT_TOKENS = (
     ("NotificationManagerCompat", "NotificationManagerCompat (BE-100, §8.11)"),
     ("areNotificationsEnabled", "areNotificationsEnabled() (BE-100, §8.11)"),
     ("currentActivity", "Probe.currentActivity() (BE-100)"),
+)
+# BE-101 (PLT-22, D-APK-12 (4)): the screen-awake flag on the running
+# activity's window — Probe.setScreenAwake(awake) sets or clears
+# WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON (never in a service; nothing
+# cleared on background).
+SCREEN_AWAKE_KT_TOKENS = (
+    ("setScreenAwake", "Probe.setScreenAwake(awake) (BE-101)"),
+    (
+        "FLAG_KEEP_SCREEN_ON",
+        "WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON (BE-101, D-APK-12 (4))",
+    ),
+    ("WindowManager.LayoutParams", "WindowManager.LayoutParams (BE-101)"),
+    ("addFlags", "window.addFlags (BE-101)"),
+    ("clearFlags", "window.clearFlags (BE-101)"),
 )
 BLE_CHECK_COMMAND = (
     "cargo check -p sb-shell-phone --features ble "
@@ -1758,6 +1777,26 @@ def check_ride_recording_wiring(app_sources: dict[str, str], errors: list[str]) 
                 )
 
 
+def check_screen_awake_wiring(app_sources: dict[str, str], errors: list[str]) -> None:
+    """BE-101 (PLT-22, D-APK-12 (4)): the screen-awake glue in the Kotlin
+    bridge — `Probe.setScreenAwake(awake)` sets or clears
+    `WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON` on the running activity's
+    window (never in a service; nothing cleared on background)."""
+    probe = app_sources.get(PROBE_KT_REL)
+    if probe is None:
+        errors.append(
+            f"{PROBE_KT_REL} is missing — the host probe glue carries the "
+            "screen-awake window flag (BE-101, PLT-22)"
+        )
+    else:
+        for token, label in SCREEN_AWAKE_KT_TOKENS:
+            if token not in probe:
+                errors.append(
+                    f"{PROBE_KT_REL}: missing {label} (`{token}`) — BE-101 fixes the "
+                    "screen-awake window flag mechanism"
+                )
+
+
 def check_all(sources: dict[str, Any]) -> list[str]:
     errors: list[str] = []
     check_config(sources["conf"], errors)
@@ -1774,6 +1813,7 @@ def check_all(sources: dict[str, Any]) -> list[str]:
     check_ble_wiring(sources["app_sources"], errors)
     check_secret_store_wiring(sources["app_sources"], errors)
     check_ride_recording_wiring(sources["app_sources"], errors)
+    check_screen_awake_wiring(sources["app_sources"], errors)
     return errors
 
 
@@ -2299,6 +2339,14 @@ def valid_sources() -> dict[str, Any]:
                 "  internal fun currentActivity(): Activity? = activity\n"
                 "  @JvmStatic fun notificationsEnabled(): Boolean {\n"
                 "    return NotificationManagerCompat.from(act).areNotificationsEnabled()\n"
+                "  }\n"
+                "  @JvmStatic fun setScreenAwake(awake: Boolean): Boolean {\n"
+                "    val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON\n"
+                "    act.runOnUiThread {\n"
+                "      if (awake) act.window.addFlags(flag)\n"
+                "      else act.window.clearFlags(flag)\n"
+                "    }\n"
+                "    return true\n"
                 "  }\n"
                 "}\n"
             ),
@@ -3250,6 +3298,18 @@ def self_test() -> list[str]:
             token,
         )
 
+    # 17: BE-101 (PLT-22, D-APK-12 (4)) — the screen-awake window flag in the
+    # Kotlin bridge (`Probe.setScreenAwake`).
+    for token, _label in SCREEN_AWAKE_KT_TOKENS:
+        plant(
+            f"Probe.kt loses {token} (BE-101)",
+            lambda s, t=token: s["app_sources"].__setitem__(
+                PROBE_KT_REL,
+                s["app_sources"][PROBE_KT_REL].replace(t, "__missing__"),
+            ),
+            token,
+        )
+
     # 14: BE-98 (PLT-01, D-APK-8, NFR-64) — the release workflow's android job,
     # the asset naming pattern, the verification before upload, the release
     # job's wiring, the untouched laptop release path and the plan's device
@@ -3838,7 +3898,8 @@ def main(argv: list[str]) -> int:
         "(the four recording foreground-service permissions, the one "
         "RideRecordingService with connectedDevice and exported=false, no other "
         "service or receiver), the BE-100 RideRecordingService.kt source contract and "
-        "Probe.kt glue tokens, the "
+        "Probe.kt glue tokens, the BE-101 Probe.kt screen-awake window flag "
+        "(FLAG_KEEP_SCREEN_ON), the "
         "btleplug ProGuard keep rules, the carried btleplug Java sources and Ble.kt "
         "(BE-95), Ble.init() in MainActivity.onCreate, no location API in the app "
         "sources, only the three signing secrets. references, signing key material "
