@@ -165,7 +165,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [sb-shell-laptop]
+        # One entry per shell under apps/*/src-tauri: the laptop (BE-88/BE-89)
+        # and the phone (BE-90, PLT-01). Both roots hold only the context, the
+        # entry point and the window; the command surface is sb-shell-core's.
+        package: [sb-shell-laptop, sb-shell-phone]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable

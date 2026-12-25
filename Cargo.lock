@@ -3409,6 +3409,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "sb-shell-phone"
+version = "0.1.17"
+dependencies = [
+ "sb-shell-core",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+]
+
+[[package]]
 name = "sb-testkit"
 version = "0.1.17"
 dependencies = [

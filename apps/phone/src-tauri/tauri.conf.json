@@ -1,0 +1,40 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "StatsBiker",
+  "identifier": "de.xy8000.statsbiker",
+  "build": {
+    "frontendDist": "../../../ui/dist",
+    "devUrl": "http://localhost:5173",
+    "beforeDevCommand": {
+      "script": "npm run dev",
+      "cwd": "../../../ui"
+    },
+    "beforeBuildCommand": {
+      "script": "npm ci && npm run build",
+      "cwd": "../../../ui"
+    },
+    "features": ["shell"]
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "title": "StatsBiker",
+        "width": 1440,
+        "height": 900,
+        "minWidth": 320,
+        "resizable": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": false,
+    "android": {
+      "minSdkVersion": 24
+    },
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/512x512.png", "icons/icon.png"]
+  }
+}

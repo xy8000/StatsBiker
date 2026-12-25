@@ -147,6 +147,13 @@ TABLE: dict[str, dict] = {
         "banned": ["btleplug", "std::net", "TcpStream", "ureq", "keyring"],
         "why": "the laptop app root at layer 5 (BE-88, BE-89, D-APK-2): `lib.rs` with its own `run()` over `sb_shell_core::run(tauri::generate_context!())` (the macro stays in the app crate, D-APK-3), `main.rs` (the desktop entry and `--version`) and the laptop's Tauri window — the command surface (`commands.rs`) and the window builder moved to the shared shell library `sb-shell-core` at layer 4 in BE-89; `tauri` here is the app root's own for `generate_context!()` and `mobile_entry_point`, `tauri-build` its build script, and `x11`/`dbus` its platform's windowing backend; the adapters and `sb-domain`/`sb-ports`/`sb-app` it still names are what its integration tests in `tests/` drive over the sim adapter and the store, export and sync adapters; `ble` forwards to `sb-shell-core/ble`, `sim` selects `sb-adapter-sim` and `sb-shell-core/sim`; ureq and std::net stay banned here (R5, D-V4-15: sb-adapter-sync is the only crate that may open a socket)",
     },
+    "sb-shell-phone": {
+        "layer": 5,
+        "internal": {"sb-shell-core"},
+        "external": {"tauri", "tauri-build"},
+        "banned": ["btleplug", "std::net", "TcpStream", "ureq", "keyring"],
+        "why": "the phone (Android) app root at layer 5 (BE-90, D-APK-2, PLT-01): `lib.rs` with its own `run()` over `sb_shell_core::run(tauri::generate_context!())` and the `mobile_entry_point` the generated Android project calls (the macro stays in the app crate, D-APK-3), a desktop-shaped `main.rs` for a local `cargo tauri dev` preview (no `--version` on Android: the version comes from `tauri.properties`, D-APK-5), the window behind `--features shell` and `tauri.conf.json` (identifier `de.xy8000.statsbiker`, Q55 = c, `frontendDist` -> `ui/dist`, `bundle.active: false`, `bundle.android.minSdkVersion 24`, no `version`); the crate is a `cdylib`/`staticlib`/`rlib` library so Tauri's mobile build can load it; `tauri` here is the app root's own for `generate_context!()` and `mobile_entry_point` (`wry` on Android, `wry`, `x11`, `dbus` on a desktop preview build) and `tauri-build` its build script; `shell` forwards to `sb-shell-core/shell`, `sim` to `sb-shell-core/sim` and `ble` to `sb-shell-core/ble` — the phone names no adapter, no radio stack and no upload client itself (R5, D-V4-15: ureq and std::net stay banned here)",
+    },
 }
 
 # Crates that may name a radio stack at all (NFR-56, rule R6).

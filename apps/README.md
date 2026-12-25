@@ -8,7 +8,7 @@ shared shell library `crates/sb-shell-core` at layer 4.
 | Directory | Crate | Release | State |
 |---|---|---|---|
 | `laptop/src-tauri` | `sb-shell-laptop` | v0.1+ | exists: the app root over `sb-shell-core` — `lib.rs` (`run()` over the shared `sb_shell_core::run(context)`), `main.rs`, Tauri window behind `--features shell` (the command surface lives in `sb-shell-core`, BE-89) |
-| `phone/` | `sb-shell-phone` | v0.1+ | reserved: `src-tauri` lands with the Android shell (PLT-01, PLT-22) |
+| `phone/src-tauri` | `sb-shell-phone` | v0.1+ | exists: the Android app root over `sb-shell-core` — `lib.rs` (`run()` with `mobile_entry_point` over the shared `sb_shell_core::run(context)`), `main.rs` (desktop preview entry), `tauri.conf.json` (identifier `de.xy8000.statsbiker`, Q55 = c; `minSdkVersion 24`; no `version`, D-APK-5); `gen/android` and the APK follow with BE-91/BE-92 |
 | `tv/` | `sb-shell-tv` | v0.6 | reserved: display-only shell; no store, no radio (CAP-09) |
 | `node/` | `sb-shell-node` | v0.5+ | reserved (Q11 = b): no crate until the cluster work; no `tauri`, no `ui` |
 

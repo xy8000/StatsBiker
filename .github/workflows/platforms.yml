@@ -52,10 +52,29 @@ jobs:
         with:
           targets: aarch64-linux-android
       - uses: Swatinem/rust-cache@v2
-      # The phone shell (apps/phone/src-tauri, sb-shell-phone) does not exist
-      # yet; until it lands this checks the whole workspace for the Android
-      # target. The phone card (PLT-01) switches this job to the phone shell
-      # with the Android SDK/NDK and a Tauri Android build.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      # generate_context! reads frontendDist (../../../ui/dist) at compile time,
+      # also on the Android target: the phone shell (apps/phone/src-tauri,
+      # sb-shell-phone, BE-90) compiles with `--features shell` here, so this
+      # job builds ui/dist on its own runner from the same commands as the
+      # ci.yml `ui` job and the architecture.yml `shell` job.
+      - name: Build ui/dist (the phone shell's frontendDist)
+        working-directory: ui
+        run: |
+          npm ci
+          npm run build
+      - name: The built bundle is in place for frontendDist
+        run: test -s ui/dist/index.html
+      # The whole workspace is cross-checked for the Android target (the
+      # libraries and the app roots), and the phone shell (BE-90) is checked
+      # with the feature sets its build uses: `shell` (the window, the shared
+      # command surface from sb-shell-core) and `shell,sim` (the `sim` APK of
+      # D-APK-4) — the Android SDK/JDK, `tauri android init/build --apk` and the
+      # APK artifact are the `android (apk, aarch64)` job (BE-91).
       #
       # The NDK is installed here because libsqlite3-sys (rusqlite "bundled")
       # compiles sqlite3.c through cc-rs; without a cross compiler cc-rs dies
@@ -75,3 +94,5 @@ jobs:
           export RANLIB_aarch64_linux_android="$NDK_BIN/llvm-ranlib"
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CC_TARGET"
           cargo check --workspace --all-targets --target aarch64-linux-android --locked
+          cargo check -p sb-shell-phone --features shell --target aarch64-linux-android --locked
+          cargo check -p sb-shell-phone --features shell,sim --target aarch64-linux-android --locked
