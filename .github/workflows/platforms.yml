@@ -72,9 +72,10 @@ jobs:
       # The whole workspace is cross-checked for the Android target (the
       # libraries and the app roots), and the phone shell (BE-90) is checked
       # with the feature sets its build uses: `shell` (the window, the shared
-      # command surface from sb-shell-core) and `shell,sim` (the `sim` APK of
-      # D-APK-4) — the Android SDK/JDK, `tauri android init/build --apk` and the
-      # APK artifact are the `android (apk, aarch64)` job (BE-91).
+      # command surface from sb-shell-core), `shell,sim` (the `sim` APK of
+      # D-APK-4) and `ble` (the radio build's adapter + JNI entry, BE-95) —
+      # the Android SDK/JDK, `tauri android init/build --apk` and the APK
+      # artifact are the `android (apk, aarch64)` job (BE-91).
       #
       # The NDK is installed here because libsqlite3-sys (rusqlite "bundled")
       # compiles sqlite3.c through cc-rs; without a cross compiler cc-rs dies
@@ -96,12 +97,14 @@ jobs:
           cargo check --workspace --all-targets --target aarch64-linux-android --locked
           cargo check -p sb-shell-phone --features shell --target aarch64-linux-android --locked
           cargo check -p sb-shell-phone --features shell,sim --target aarch64-linux-android --locked
+          cargo check -p sb-shell-phone --features ble --target aarch64-linux-android --locked
 
-  # BE-91 (PLT-01, D-APK-4, D-APK-5): the first installable artefact — the
-  # unsigned `sim` APK for arm64. The container has no JDK, SDK, NDK or Gradle;
-  # this job is the proof. `gen/android` is source (requirements §15, BE-92): it
-  # is committed from the BE-91 job's `android-generated-project` artifact, is
-  # asserted here and is never generated in this job (no init call).
+  # BE-91 (PLT-01, D-APK-4, D-APK-5): the installable artefact — the unsigned
+  # radio (`shell,ble`) APK for arm64 since BE-95 (D-APK-6, Q54 = a). The
+  # container has no JDK, SDK, NDK or Gradle; this job is the proof.
+  # `gen/android` is source (requirements §15, BE-92): it is committed from the
+  # BE-91 job's `android-generated-project` artifact, is asserted here and is
+  # never generated in this job (no init call).
   android-apk:
     name: android (apk, aarch64)
     runs-on: ubuntu-latest
@@ -198,6 +201,8 @@ jobs:
           test -x apps/phone/src-tauri/gen/android/gradlew
           test -f apps/phone/src-tauri/gen/android/gradle/wrapper/gradle-wrapper.properties
           test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/MainActivity.kt
+          test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/Ble.kt
+          test -f apps/phone/src-tauri/gen/android/app/src/main/java/com/nonpolynomial/btleplug/android/impl/Adapter.java
           test ! -e apps/phone/src-tauri/gen/android/app/tauri.properties
           test ! -e apps/phone/src-tauri/gen/android/local.properties
           echo "gen/android is the committed tree; the Android project is not generated here"
@@ -209,13 +214,15 @@ jobs:
           python3 scripts/android-version.py --write apps/phone/src-tauri/gen/android/app/tauri.properties
           cat apps/phone/src-tauri/gen/android/app/tauri.properties
 
-      - name: Build the unsigned sim APK for aarch64 (D-APK-4)
+      # BE-95 (D-APK-4, D-APK-6, Q54 = a): the radio build — btleplug's Java/JNI
+      # part in the app, initialised from MainActivity.onCreate.
+      - name: Build the unsigned ble (radio) APK for aarch64 (D-APK-4, BE-95)
         working-directory: apps/phone/src-tauri
         env:
           NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
-        run: cargo tauri android build --apk --target aarch64 --features shell,sim --ci
+        run: cargo tauri android build --apk --target aarch64 --features shell,ble --ci
 
-      - name: Assert package, versionName, versionCode and minSdk on the APK with aapt2
+      - name: Assert package, version, minSdk, permissions, BLE feature, btleplug classes and the native library with aapt2/unzip
         run: |
           set -euo pipefail
           SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
@@ -240,6 +247,30 @@ jobs:
           # Cargo.toml through scripts/android-version.py.
           grep -q "^package: name='de.xy8000.statsbiker' versionCode='${VERSION_CODE}' versionName='${VERSION_NAME}'" "$BADGING"
           grep -q "^minSdkVersion:'24'$" "$BADGING"
+          # BE-93 (PLT-01, PLT-21, PLT-12; D-APK-6): the declared Bluetooth and
+          # location permissions are in the built APK (the scan is unfiltered,
+          # so ACCESS_FINE_LOCATION stays uncapped) and the BLE feature is
+          # optional — the app stays installable on a device without a radio.
+          PERMISSIONS="$RUNNER_TEMP/permissions.txt"
+          "$AAPT2" dump permissions "$APK" | tee "$PERMISSIONS"
+          grep -q "^uses-permission: name='android.permission.BLUETOOTH_SCAN'" "$PERMISSIONS"
+          grep -q "^uses-permission: name='android.permission.BLUETOOTH_CONNECT'" "$PERMISSIONS"
+          grep -q "^uses-permission: name='android.permission.ACCESS_FINE_LOCATION'" "$PERMISSIONS"
+          grep -q "^[[:space:]]*uses-feature-not-required: name='android.hardware.bluetooth_le'" "$BADGING"
+          ! grep -q "^[[:space:]]*uses-feature: name='android.hardware.bluetooth_le'" "$BADGING"
+          # BE-95 (D-APK-6, Q54 = a): the radio APK carries btleplug's own Java
+          # part (com.nonpolynomial.** and the vendored jni-utils) in the dex
+          # bytes and the phone's native library for arm64 — a deterministic
+          # assertion on the APK, not on a log line.
+          DEX_STRINGS="$RUNNER_TEMP/dex-strings.txt"
+          unzip -p "$APK" 'classes*.dex' | strings -a > "$DEX_STRINGS"
+          grep -qF 'Lcom/nonpolynomial/btleplug/android/impl/Adapter;' "$DEX_STRINGS"
+          grep -qF 'Lcom/nonpolynomial/btleplug/android/impl/Peripheral;' "$DEX_STRINGS"
+          grep -qF 'Lio/github/gedgygedgy/rust/ops/FnAdapter;' "$DEX_STRINGS"
+          grep -qF 'Lio/github/gedgygedgy/rust/stream/Stream;' "$DEX_STRINGS"
+          APK_LISTING="$RUNNER_TEMP/apk-listing.txt"
+          unzip -l "$APK" > "$APK_LISTING"
+          grep -qF 'lib/arm64-v8a/libsb_shell_phone_lib.so' "$APK_LISTING"
           ASSET="statsbiker-${VERSION_NAME}-android-arm64-v8a.apk"
           cp "$APK" "$RUNNER_TEMP/$ASSET"
           echo "VERSION_NAME=${VERSION_NAME}" >> "$GITHUB_ENV"

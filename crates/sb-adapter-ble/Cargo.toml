@@ -25,6 +25,13 @@ btleplug = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true, features = ["sync"] }
 tokio-stream = { version = "0.1", optional = true, features = ["time"] }
 
+# BE-95 (D-APK-6, Q54 = a): the JNI entry `Ble.kt` calls from the phone's
+# `MainActivity.onCreate` (`src/android.rs`, Android target in the `ble`
+# build). `btleplug`'s own Android backend already depends on jni 0.22; the
+# version unifies with the workspace pin. Host builds carry no jni.
+[target.'cfg(target_os = "android")'.dependencies]
+jni = { workspace = true }
+
 [dev-dependencies]
 sb-testkit = { workspace = true }
 

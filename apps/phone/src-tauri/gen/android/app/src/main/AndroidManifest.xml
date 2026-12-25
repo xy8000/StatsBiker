@@ -2,6 +2,24 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- BE-93 (PLT-01, PLT-21, PLT-12; D-APK-6, Q54 = a). The scan is unfiltered
+         (`ScanFilter::default()`, crates/sb-adapter-ble/src/radio.rs), so
+         `neverForLocation` cannot be asserted: ACCESS_FINE_LOCATION stays
+         uncapped beside BLUETOOTH_SCAN/BLUETOOTH_CONNECT, and the app records
+         no position (§8.11) — the setup screen says so before any OS dialog.
+         The legacy BLUETOOTH/BLUETOOTH_ADMIN permissions cover API 24-30 only.
+         No POST_NOTIFICATIONS and no FOREGROUND_SERVICE* yet (PLT-22, Q56 = c,
+         Phase E). -->
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+
+    <!-- The app stays installable on a device without a BLE radio (PLT-12): the
+         capability row reports it; `required="true"` would block the install. -->
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
+
     <!-- AndroidTV support -->
     <uses-feature android:name="android.software.leanback" android:required="false" />
 

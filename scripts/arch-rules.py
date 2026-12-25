@@ -86,7 +86,7 @@ TABLE: dict[str, dict] = {
     "sb-adapter-ble": {
         "layer": 3,
         "internal": {"sb-domain", "sb-ports"},
-        "external": {"thiserror", "btleplug", "tokio", "tokio-stream"},
+        "external": {"thiserror", "btleplug", "tokio", "tokio-stream", "jni"},
         "banned": ["tauri", "serde", "std::net", "TcpStream", "ureq", "keyring"],
         "why": "the radio adapter: btleplug and its runtime stop here (PLT-18, NFR-56)",
     },

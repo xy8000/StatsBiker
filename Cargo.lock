@@ -3276,6 +3276,7 @@ name = "sb-adapter-ble"
 version = "0.1.17"
 dependencies = [
  "btleplug",
+ "jni 0.22.4",
  "sb-domain",
  "sb-ports",
  "sb-testkit",
