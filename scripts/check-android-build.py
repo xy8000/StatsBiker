@@ -85,7 +85,13 @@ fails when:
      external or the class-loader line, or the `android (check)` job loses
      `cargo check -p sb-shell-phone --features ble --target
      aarch64-linux-android --locked`;
- 12. BE-97 (D-APK-8, Q53 = a): `gen/android/app/build.gradle.kts` loses the
+ 12. BE-96 (Q57 = b, D-APK-7): `gen/android` loses `Secrets.kt` (the JNI
+     entry of the Android credential store: `external fun
+     nativeInit(context: Context)`, application context hand-over) or
+     `MainActivity.onCreate` stops calling
+     `Secrets.init(applicationContext)` after `super.onCreate`, or the
+     `android (apk)` job drops the `test -f` assertion of `Secrets.kt`;
+ 13. BE-97 (D-APK-8, Q53 = a): `gen/android/app/build.gradle.kts` loses the
      release signing config (Tauri "Android Code Signing": `signingConfigs {
      create("release") { … } }` loading `rootProject.file("keystore.properties")`
      with `keyAlias`, `keyPassword`, `storeFile`, `storePassword`, and
@@ -211,6 +217,9 @@ BTLEPLUG_JAVA_FILES = (
 JAVA_SOURCE_REL = f"{GEN_REL}/app/src/main/java"
 PHONE_KOTLIN_REL = f"{JAVA_SOURCE_REL}/de/xy8000/statsbiker"
 BLE_KT_REL = f"{PHONE_KOTLIN_REL}/Ble.kt"
+# BE-96 (Q57 = b, D-APK-7): the Android credential store's JNI entry, called
+# from `MainActivity.onCreate` with the application context.
+SECRETS_KT_REL = f"{PHONE_KOTLIN_REL}/Secrets.kt"
 MAIN_ACTIVITY_REL = f"{PHONE_KOTLIN_REL}/MainActivity.kt"
 BLE_CHECK_COMMAND = (
     "cargo check -p sb-shell-phone --features ble "
@@ -403,6 +412,10 @@ def check_apk_job(platforms: str, errors: list[str]) -> None:
         (
             "test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/Ble.kt",
             "the assertion of the committed Ble.kt — the JNI init hook (BE-95)",
+        ),
+        (
+            "test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/Secrets.kt",
+            "the assertion of the committed Secrets.kt — the Android credential store's JNI init hook (BE-96)",
         ),
         (
             "test -f apps/phone/src-tauri/gen/android/app/src/main/java/"
@@ -693,6 +706,7 @@ def check_gen_android(tracked: list[str], errors: list[str]) -> None:
         f"{GEN_REL}/app/proguard-rules.pro",
         f"{GEN_REL}/app/src/main/java/{APP_IDENTIFIER.replace('.', '/')}/MainActivity.kt",
         BLE_KT_REL,
+        SECRETS_KT_REL,
         f"{GEN_REL}/app/src/main/res/values/strings.xml",
         f"{GEN_REL}/buildSrc/build.gradle.kts",
         f"{GEN_REL}/.gitignore",
@@ -1034,6 +1048,49 @@ def check_ble_wiring(app_sources: dict[str, str], errors: list[str]) -> None:
                 )
 
 
+def check_secret_store_wiring(app_sources: dict[str, str], errors: list[str]) -> None:
+    """BE-96 (Q57 = b, D-APK-7): the Android credential store opens from the
+    application context the activity hands over."""
+    secrets = app_sources.get(SECRETS_KT_REL)
+    if secrets is None:
+        errors.append(
+            f"{SECRETS_KT_REL} is missing — Secrets.kt is the JNI entry the Android "
+            "credential store opens its vault from (BE-96, Q57 = b, D-APK-7)"
+        )
+    else:
+        if "external fun nativeInit(context: Context)" not in secrets:
+            errors.append(
+                f"{SECRETS_KT_REL}: missing `external fun nativeInit(context: Context)` — "
+                "the JNI entry of the Android credential store (BE-96)"
+            )
+        if "applicationContext" not in secrets:
+            errors.append(
+                f"{SECRETS_KT_REL}: missing the applicationContext hand-over — the store "
+                "keeps the context for the process's life (BE-96)"
+            )
+    activity = app_sources.get(MAIN_ACTIVITY_REL)
+    if activity is None:
+        errors.append(
+            f"{MAIN_ACTIVITY_REL} is missing — MainActivity calls Secrets.init "
+            "(BE-96)"
+        )
+    else:
+        call = activity.find("Secrets.init(applicationContext)")
+        if call == -1:
+            errors.append(
+                f"{MAIN_ACTIVITY_REL}: missing `Secrets.init(applicationContext)` — the "
+                "Android credential store opens from the app context in "
+                "MainActivity.onCreate (BE-96, Q57 = b, D-APK-7)"
+            )
+        else:
+            after = activity.find("super.onCreate(savedInstanceState)")
+            if after != -1 and call < after:
+                errors.append(
+                    f"{MAIN_ACTIVITY_REL}: `Secrets.init(applicationContext)` must run "
+                    "after `super.onCreate(savedInstanceState)` (BE-96)"
+                )
+
+
 def check_all(sources: dict[str, Any]) -> list[str]:
     errors: list[str] = []
     check_config(sources["conf"], errors)
@@ -1047,6 +1104,7 @@ def check_all(sources: dict[str, Any]) -> list[str]:
     check_proguard(sources["proguard"], errors)
     check_no_location_api(sources["app_sources"], errors)
     check_ble_wiring(sources["app_sources"], errors)
+    check_secret_store_wiring(sources["app_sources"], errors)
     return errors
 
 
@@ -1094,6 +1152,7 @@ APK_JOB_FIXTURE = """  android-apk:
           test -f apps/phone/src-tauri/gen/android/gradlew
           test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/MainActivity.kt
           test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/Ble.kt
+          test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/Secrets.kt
           test -f apps/phone/src-tauri/gen/android/app/src/main/java/com/nonpolynomial/btleplug/android/impl/Adapter.java
       - run: python3 scripts/android-version.py --write apps/phone/src-tauri/gen/android/app/tauri.properties
       - name: Configure release signing from GitHub Secrets (BE-97, D-APK-8)
@@ -1266,6 +1325,7 @@ def gen_tracked_files() -> list[str]:
         f"{GEN_REL}/app/src/main/AndroidManifest.xml",
         f"{GEN_REL}/app/src/main/java/{APP_IDENTIFIER.replace('.', '/')}/MainActivity.kt",
         BLE_KT_REL,
+        SECRETS_KT_REL,
         *(f"{JAVA_SOURCE_REL}/{rel}" for rel in BTLEPLUG_JAVA_FILES),
         f"{GEN_REL}/app/src/main/res/values/strings.xml",
         f"{GEN_REL}/buildSrc/build.gradle.kts",
@@ -1337,6 +1397,7 @@ def valid_sources() -> dict[str, Any]:
                 "  override fun onCreate(savedInstanceState: Bundle?) {\n"
                 "    super.onCreate(savedInstanceState)\n"
                 "    Ble.init()\n"
+                "    Secrets.init(applicationContext)\n"
                 "  }\n"
                 "}\n"
             ),
@@ -1347,6 +1408,14 @@ def valid_sources() -> dict[str, Any]:
                 "    return nativeInit()\n"
                 "  }\n"
                 "  private external fun nativeInit(): Boolean\n"
+                "}\n"
+            ),
+            SECRETS_KT_REL: (
+                "object Secrets {\n"
+                "  @JvmStatic fun init(context: Context) {\n"
+                "    nativeInit(context.applicationContext)\n"
+                "  }\n"
+                "  private external fun nativeInit(context: Context)\n"
                 "}\n"
             ),
         },
@@ -1675,6 +1744,9 @@ def self_test() -> list[str]:
     plant("gen/android tracked Ble.kt missing", lambda s: s.__setitem__(
         "tracked_android", [f for f in gen_tracked_files() if f != BLE_KT_REL]
     ), "Ble.kt is missing")
+    plant("gen/android tracked Secrets.kt missing", lambda s: s.__setitem__(
+        "tracked_android", [f for f in gen_tracked_files() if f != SECRETS_KT_REL]
+    ), "Secrets.kt is missing")
     plant("gen/android tracked btleplug Adapter.java missing", lambda s: s.__setitem__(
         "tracked_android", [f for f in gen_tracked_files() if not f.endswith("impl/Adapter.java")]
     ), "btleplug/android/impl/Adapter.java is missing")
@@ -2039,6 +2111,42 @@ def self_test() -> list[str]:
             BLE_KT_REL, s["app_sources"][BLE_KT_REL].replace("contextClassLoader", "other")
         ),
         "missing the contextClassLoader assignment",
+    )
+    plant(
+        "Secrets.kt missing",
+        lambda s: s["app_sources"].pop(SECRETS_KT_REL, None),
+        "Secrets.kt is missing",
+    )
+    plant(
+        "Secrets.kt loses nativeInit",
+        lambda s: s["app_sources"].__setitem__(
+            SECRETS_KT_REL,
+            s["app_sources"][SECRETS_KT_REL].replace(
+                "external fun nativeInit(context: Context)", "external fun other()"
+            ),
+        ),
+        "missing `external fun nativeInit(context: Context)`",
+    )
+    plant(
+        "Secrets.init lost",
+        lambda s: s["app_sources"].__setitem__(
+            MAIN_ACTIVITY_REL,
+            s["app_sources"][MAIN_ACTIVITY_REL].replace(
+                "    Secrets.init(applicationContext)\n", ""
+            ),
+        ),
+        "missing `Secrets.init(applicationContext)`",
+    )
+    plant(
+        "Secrets.init before super.onCreate",
+        lambda s: s["app_sources"].__setitem__(
+            MAIN_ACTIVITY_REL,
+            "override fun onCreate(savedInstanceState: Bundle?) {\n"
+            "    Secrets.init(applicationContext)\n"
+            "    super.onCreate(savedInstanceState)\n"
+            "}\n",
+        ),
+        "`Secrets.init(applicationContext)` must run after",
     )
     return failures
 

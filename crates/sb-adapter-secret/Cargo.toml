@@ -1,6 +1,6 @@
 [package]
 name = "sb-adapter-secret"
-description = "Secret adapter: the OS keystore behind SecretPort (keyring, Q41 = a) and the adapter for a build without one."
+description = "Secret adapter: the OS keystore behind SecretPort (keyring, Q41 = a), the Android credential store (keyring-core + android-native-keyring-store, Q57 = b) and the adapter for a build without one."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,6 +10,21 @@ publish.workspace = true
 [dependencies]
 sb-ports = { workspace = true }
 keyring = { workspace = true }
+
+# BE-96 (Q57 = b, D-APK-7, SYNC-09 on the phone): the Android credential store
+# behind the same SecretPort — `keyring-core` 1 + `android-native-keyring-store`
+# 2.0.0 (SharedPreferences ciphertext, the key in the Android Keystore, Android
+# 7/API 24+). Android target only: the host and the `sim` tree carry neither
+# the store nor the JNI entry `Secrets.init(applicationContext)` calls.
+#
+# The store crate is built on `jni` 0.21 and its `AndroidContext::new` takes
+# jni 0.21's `JNIEnv`/`JObject`, so this crate's one JNI entry uses the same
+# generation (the workspace `jni` pin is 0.22 for sb-adapter-android and
+# btleplug 0.13.5; both versions are already in Cargo.lock through tauri).
+[target.'cfg(target_os = "android")'.dependencies]
+keyring-core = { workspace = true }
+android-native-keyring-store = { workspace = true }
+jni = "0.21"
 
 [dev-dependencies]
 sb-testkit = { workspace = true }

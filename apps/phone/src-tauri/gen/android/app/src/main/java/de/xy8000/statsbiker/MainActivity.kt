@@ -17,6 +17,10 @@ class MainActivity : TauriActivity() {
     // JavaVM and the activity behind the permission rows, ask_permission and
     // the OS-settings route (Probe.kt).
     Probe.attach(this)
+    // BE-96 (Q57 = b, D-APK-7): the Android credential store opens from the
+    // application context — the pinned Tauri initialises no `ndk-context`
+    // (Secrets.kt).
+    Secrets.init(applicationContext)
   }
 
   override fun onRequestPermissionsResult(
