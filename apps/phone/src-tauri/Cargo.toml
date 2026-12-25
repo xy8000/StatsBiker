@@ -1,0 +1,71 @@
+[package]
+name = "sb-shell-phone"
+description = "Phone (Android) shell app root (layer 5, D-APK-2, BE-90): the Tauri v2 mobile entry point over the shared shell library `sb-shell-core`. Library plus a desktop-shaped binary for a local `cargo tauri dev` preview."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Tauri mobile builds link the app crate as a native library loaded by the
+# generated Android project (`gen/android`, BE-91/BE-92): `staticlib` and
+# `cdylib` are what Tauri's mobile template asks for, `rlib` lets the binary
+# and `cargo test` link the same crate on the host.
+[lib]
+name = "sb_shell_phone_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+default = []
+# The webview shell: `tauri` here for this root's own `tauri::generate_context!()`
+# and the `run()` entry point (the `mobile_entry_point` the Android build
+# needs, D-APK-3), forwarded to `sb-shell-core/shell` for the window, the
+# command surface and the shared `run(context)`. Off by default so the
+# workspace builds on a machine with no webkit2gtk and no Android toolchain.
+shell = ["dep:tauri", "sb-shell-core/shell"]
+# Deterministic simulator behind TrainerPort (NFR-26, Q9 = a, D-APK-4) instead
+# of a radio: the `sim` APK is the first one and pulls in neither `btleplug`
+# nor `sb-adapter-ble`. Forwarded to `sb-shell-core`, whose `wire()` picks the
+# simulator; mutually exclusive with `ble`.
+sim = ["sb-shell-core/sim"]
+# Direct BLE, carried into the shell from the adapter (BE-95, D-APK-6).
+# Opt-in, so the default build and the `sim` build never compile the radio
+# stack (PLT-18, NFR-56).
+ble = ["sb-shell-core/ble"]
+# Tauri's convention feature: build the window for production, not dev.
+# `tauri::is_dev()` is `!cfg!(feature = "custom-protocol")` and tauri-codegen
+# sets `dev` from the same feature; while dev, `build.devUrl`
+# (http://localhost:5173) wins over `build.frontendDist` (the embedded
+# ui/dist). `cargo tauri build` turns the tauri feature on by itself; a plain
+# `cargo build --release` has to pass this one.
+custom-protocol = ["tauri/custom-protocol"]
+
+[dependencies]
+# The shared shell library (BE-88, BE-89, D-APK-2, layer 4): the composition
+# root, the session owner, the device I/O lanes, the clock, the app start
+# path, the Tauri command surface and the one `run<R: tauri::Runtime>(context)`
+# builder. The app root owns only the context, the entry point and the
+# platform's own windowing backend features.
+sb-shell-core = { workspace = true }
+
+# `tauri` here is the app root's own: `run()` in `lib.rs` calls
+# `tauri::generate_context!()` (the macro reads this crate's `tauri.conf.json`,
+# D-APK-3) and `tauri::mobile_entry_point`; the window builder, the command
+# surface and `tauri-plugin-dialog` live in `sb-shell-core` behind its `shell`
+# feature. The backend features differ per target (BE-90): a desktop preview
+# build on the host needs the X11/D-Bus windowing backend, the Android target
+# links against its own WebView and has neither.
+[target.'cfg(target_os = "android")'.dependencies]
+tauri = { workspace = true, optional = true, features = ["wry"] }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+tauri = { workspace = true, optional = true, features = ["wry", "x11", "dbus"] }
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dev-dependencies]
+# `tests/tauri_conf.rs` pins the configuration the acceptance criteria name
+# (identifier Q55 = c, no `version`, `frontendDist` -> ui/dist, bundle facts)
+# in the workspace test job — `generate_context!()` only runs with `shell`.
+serde_json = { workspace = true }

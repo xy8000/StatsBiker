@@ -13,6 +13,9 @@ Thumbs.db
 !.env.example
 
 # Build output
+# (the generated Android project under apps/phone/src-tauri/gen/android is
+# source, requirements §15 — only its build outputs, e.g. app/build/ and
+# .gradle/, are ignored)
 node_modules/
 dist/
 build/

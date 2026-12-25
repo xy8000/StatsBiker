@@ -106,6 +106,12 @@ jobs:
           python3 scripts/check-desktop-build.py
           python3 scripts/check-desktop-build.py --self-test
 
+      - name: Android build config — phone tauri.conf.json, the apk job, gen/android, no keystore (BE-91)
+        run: |
+          python3 scripts/android-version.py --self-test
+          python3 scripts/check-android-build.py
+          python3 scripts/check-android-build.py --self-test
+
       - name: Coverage gate self-test — 80.0 passes, 79.9 fails, ignored roots and generated exclusions
         run: python3 scripts/check-coverage.py --self-test
 
