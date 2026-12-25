@@ -1,0 +1,10 @@
+{
+  "firstRun": true,
+  "permissionRows": [],
+  "athlete": {
+    "ftpW": 200,
+    "ftpIsDefault": true,
+    "maxHrBpm": null,
+    "maxHrSource": null
+  }
+}

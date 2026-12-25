@@ -112,6 +112,9 @@ fn every_dto_is_present() {
         "CapabilityRowDto",
         "DiagnosticsDto",
         "DiagnosticsReportDto",
+        "SetupPermissionRowDto",
+        "SetupAthleteDto",
+        "SetupDto",
     ] {
         assert!(
             COMMITTED.contains(&format!("export type {name} = ")),

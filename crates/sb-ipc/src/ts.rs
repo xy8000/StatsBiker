@@ -45,6 +45,7 @@ use crate::{
     DiscoveredDeviceDto, MetricPriorityDto, ResolvedSourceDto, ScanResultDto, SensorFactsDto,
     ValueReadingDto,
 };
+use crate::{SetupAthleteDto, SetupDto, SetupPermissionRowDto};
 
 /// Header of the generated file. No timestamp: the output is deterministic so
 /// regeneration produces no diff.
@@ -158,6 +159,9 @@ pub fn typescript() -> String {
         CapabilityRowDto::decl(&cfg),
         DiagnosticsDto::decl(&cfg),
         DiagnosticsReportDto::decl(&cfg),
+        SetupPermissionRowDto::decl(&cfg),
+        SetupAthleteDto::decl(&cfg),
+        SetupDto::decl(&cfg),
     ];
     let mut out = String::from(HEADER);
     out.push('\n');
