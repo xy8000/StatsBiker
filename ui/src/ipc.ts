@@ -1040,3 +1040,13 @@ export const completeSetup = (
   maxHrBpm: number | null,
   maxHrSource: string | null
 ) => invoke<SetupDto>("complete_setup", { ftpW, maxHrBpm, maxHrSource });
+
+/**
+ * Open this app's OS settings screen for one denied permission row (BE-94,
+ * UI-51, PLT-21, §8.11): the route a denied row offers beside `Retry`. The
+ * core opens the row's OS settings screen and answers the rebuilt
+ * `SetupDto`; a platform with no such route (the Linux laptop, Q47 = a)
+ * refuses with a non-retryable `ErrorDto`. Payload `{ row }`.
+ */
+export const openPermissionSettings = (row: string) =>
+  invoke<SetupDto>("open_permission_settings", { row });

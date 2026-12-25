@@ -4971,22 +4971,24 @@ only — never a checkbox for a permission it cannot request.
 
 | Piece | Where | What it is |
 |---|---|---|
-| Contract wrappers | `src/ipc.ts` | `setupState()` → `setup_state {}`, `askPermission(row)` → `ask_permission { row }`, `completeSetup(ftpW, maxHrBpm, maxHrSource)` → `complete_setup { ftpW, maxHrBpm, maxHrSource }` (RC-13 names, BE-79 shell commands); `SetupDto` / `SetupAthleteDto` / `SetupPermissionRowDto` re-exported from the generated module |
+| Contract wrappers | `src/ipc.ts` | `setupState()` → `setup_state {}`, `askPermission(row)` → `ask_permission { row }`, `completeSetup(ftpW, maxHrBpm, maxHrSource)` → `complete_setup { ftpW, maxHrBpm, maxHrSource }` (RC-13 names, BE-79 shell commands), `openPermissionSettings(row)` → `open_permission_settings { row }` (BE-94 shell command, UI-51 — the route into the OS settings screen); `SetupDto` / `SetupAthleteDto` / `SetupPermissionRowDto` re-exported from the generated module |
 | Route and first-run entry | `src/app.ts`, `src/screens/screen.ts` | `RouteName` gains `"setup"`; `ROUTE_TABLE` has `back: null` (it remembers its origin: Settings when re-opened from its card, Home on the first-run entry — `#setupOrigin`); `WIDE_ROUTES` / `WIDE_NAV_BY_ROUTE` (`settings` item lit) / `WIDE_TITLE_KEYS` (`screens.setup.title`) / `WIDE_BACK_ROUTES`; `boot()` reads `setupState()` after the boot probe and, while it answers `firstRun: true` and the requested route is `home`, enters `setup` as the entry step (the read never fails the boot; a second start answers `firstRun: false` and boots on its route) |
 | Screen | `src/screens/Setup.ts` / `Setup.css` | `<sb-screen-setup>`: the purpose block (only when rows exist — §8.11 "Order"), the permission rows as the contract `ListTile` (the 08 Setup master's own fix takes the `10 Pair device` list tile; the laptop reuses the same tile so the status column cannot drift), the `YOUR NUMBERS` block (FTP and max HR on the contract `Stepper`), `Continue` (`complete_setup`, then leaves through the shell's `back` edge). Compact: `ScreenHeaderPhone` (title, no back per 08) + the frame's two-slot bottom bar `Back` / `Continue`. Wide (L06): the shell header + the single 1152 px column with flat 64 px rows and the two steppers side by side; `Continue` is the LaptopShell footer primary (`setFooterAction`, ISSUE-249) |
-| Permission rows | `Setup.ts` (`permissionRow`), `Setup.css` | The core's purpose line (`SetupPermissionRowDto.purpose`, RC-13 — no UI duplicate) is the tile's meta; a `denied` row prints what stops working in its place and offers `Retry` (→ `ask_permission { row }` again); a row tap raises that one permission (`ask_permission { row }`). The dot is recoloured per state from the screen CSS (`denied` danger, `notAsked` warning; `granted` keeps the component's success green); the state word always stands beside it |
+| Permission rows | `Setup.ts` (`permissionRow`, `requestPermissionSettings`), `Setup.css` | The core's purpose line (`SetupPermissionRowDto.purpose`, RC-13 — no UI duplicate) is the tile's meta; a `denied` row prints what stops working in its place and offers `Open settings` beside `Retry` (UI-51, §8.11 "offers the route into system settings and a retry"). `Open settings` calls `open_permission_settings { row }` and on the answer re-reads `setup_state()`, so a grant made in the OS settings screen turns the row `granted` and removes both actions; a refusal leaves the row and prints the reason on the error line; `Retry` asks again (`ask_permission { row }`). A `granted` or `notAsked` row keeps no action — the row's own tap raises that one permission (`ask_permission { row }`). The dot is recoloured per state from the screen CSS (`denied` danger, `notAsked` warning; `granted` keeps the component's success green); the state word always stands beside it |
 | Athlete values | `Setup.ts` (`changeFtp`, `changeMaxHr`, `submitMaxHrDraft`, `writeMaxHr`) | FTP on the contract stepper, step 5 W, WKT-16's 150–400 W bounds kept invisible (operator rule 2026-12-20), `defaults to 200 W` shown while `ftpIsDefault`; each press writes `save_settings { patch: { ftpW } }` — the Settings FTP dialog's command — and takes `ftpW` / `ftpIsDefault` from the `PreRideDto` answer. Max HR on the same stepper, ±1 bpm, 1…=255, each press writes `save_max_hr { request: { bpm } }` — the Settings max-HR dialog's command — and shows `measured` / `estimated ±10–12 bpm` from `AthleteSettingsDto`. **A fresh store has no max HR** (ANA-12): the row prints the RC-13 contract word `not set` and offers a typed entry (whole bpm 1…=255, `Set` or Enter → `save_max_hr`) so no default is ever invented |
 | Settings entry | `src/screens/Settings.ts`, `Settings.css` | the `Setup` card (`Open…`, no value row) in the same card grid, full-raster row in the wide layout (`.sb-screen-settings[data-layout="wide"] .sb-screen-settings__setup`); its action emits `{ name: openSetup, route: "setup" }`; Settings keeps its own origin when returning from setup (issue 344 rule) |
-| Copy | `src/copy/strings.ts` | `screens.setup.*` (title, purpose, sections, loading/error, the five row labels, the three state words, the five denied consequences, `Retry`, the number labels and the `not set` / `measured` / `estimated ±10–12 bpm` captions, `invalidBpm`, the two failure prefixes) and `screens.settings.cards.setup` |
-| Fixtures | `src/fixtures/transport.ts`, `tests/fixtures/setup-state{,-first-run,-rows}.json` | `setup_state` / `ask_permission` / `complete_setup` in the default table; sets `first-run` (`firstRun: true`, no rows — `?fixture=first-run` boots into setup) and `setup-rows` (RC-13's three rows granted / denied / notAsked with a stored athlete block — `?route=setup&fixture=setup-rows`). The harness remembers `complete_setup` (first run done, values stored) and grants the asked `ask_permission` row for the session |
+| Copy | `src/copy/strings.ts` | `screens.setup.*` (title, purpose, sections, loading/error, the five row labels, the three state words, the five denied consequences, `Open settings`, `Retry`, the number labels and the `not set` / `measured` / `estimated ±10–12 bpm` captions, `invalidBpm`, the three failure prefixes) and `screens.settings.cards.setup` |
+| Fixtures | `src/fixtures/transport.ts`, `tests/fixtures/setup-state{,-first-run,-rows}.json` | `setup_state` / `ask_permission` / `complete_setup` / `open_permission_settings` in the default table; sets `first-run` (`firstRun: true`, no rows — `?fixture=first-run` boots into setup) and `setup-rows` (RC-13's three rows granted / denied / notAsked with a stored athlete block — `?route=setup&fixture=setup-rows`). The harness remembers `complete_setup` (first run done, values stored) and grants the asked `ask_permission` row and the row sent through `open_permission_settings` (the grant a return from the OS settings screen makes) for the session |
 
 **Recorded conflicts / deviations:**
-- **No `open_permission_settings` command exists** in RC-13 / BE-79 (three
-  commands only) and no Linux host offers such a dialog: the denied row states
-  what stops working and offers `Retry`; the route into OS settings is a
-  **follow-up** command (`open_permission_settings { row }`) for the Android
-  slice. On the Linux laptop (the v0.4 shipping target, D-V4-1) `permissionRows`
-  is always empty, so no denied row can appear there.
+- **The denied row's route into OS settings** (`Open settings`, UI-51) calls
+  `open_permission_settings { row }` (BE-94) and re-reads `setup_state()`. No
+  Linux host offers such a route and on the Linux laptop (the v0.4 shipping
+  target, D-V4-1) `permissionRows` is always empty anyway (Q47 = a), so no
+  denied row appears there; a refused call on a platform without the route
+  leaves the row and shows the error line (non-retryable `ErrorDto` from the
+  core). The settings screen itself is the OS's, so the grant is the
+  operator's device acceptance.
 - The frames' stepper bounds lines (`150 – 300 W` on L06, `150 – 220 bpm`)
   are stale against WK-16's 150–400 W and ANA-12's 1…=255; WK-16's 150–400 is
   the range and both bounds lines stay hidden (the operator's 2026-12-20 rule
@@ -5015,21 +5017,27 @@ only — never a checkbox for a permission it cannot request.
 - The Settings `Setup` card is a grid addition (the shipped Settings is the
   card grid, DSN-08 decision 1 record); the frame `L07` has no Setup entry.
 
-Tests: `src/screens/Setup.test.ts` (25: the helpers; the no-rows shape (Q47 =
-a); the three rows with purpose, state word and the denied explanation;
-`ask_permission` on a row tap and on the denied `Retry`; the busy guard and
-the refusal line; both steppers' commands and captions; the typed max-HR
+Tests: `src/screens/Setup.test.ts` (32: the helpers; the no-rows shape (Q47 =
+a); the three rows with purpose, state word and the denied explanation, the
+denied row's `Open settings` beside `Retry` and the no-action granted /
+not-asked rows (UI-51); `ask_permission` on a row tap and on the denied
+`Retry`; `open_permission_settings` on `Open settings` with the `setup_state`
+re-read turning the row `granted` (UI-51); the refusal line that keeps the
+row; the busy guard; both steppers' commands and captions; the typed max-HR
 entry (invalid, valid, Enter, other keys); `Continue` with a stored and a
 fresh athlete block, a half max-HR pair, the refusal; loading → error → Retry;
-late answers after unmount; wide footer primary; wide ↔ compact switch),
+late answers after unmount (both actions and the writes); wide footer primary
+and the wide denied actions; wide ↔ compact switch),
 `tests/setup-css.test.ts` (no colour literal, resolved tokens, no font-size
 literal, no `@media`, no physical width, `[hidden]`, the state-dot rules, the
-44 px floor controls, the wide frame), `src/app.test.ts` + `src/app-wide.test.ts`
+44 px floor controls with the shared action row, the wide frame),
+`src/app.test.ts` + `src/app-wide.test.ts`
 (the route, mount title, Settings card entry and origin back edge compact and
 wide, the first-run boot redirect, `Continue` → complete_setup → Home and the
 second start skipping setup), `src/screens/Settings.test.ts` (the `openSetup`
 action in both widths and the card list), `src/fixtures/transport.test.ts`
-(the wrapped-command list and the two setup sets),
-`e2e/setup.spec.ts` (compact 390 rows walk + first run, wide 1440 via the
+(the wrapped-command list and the two setup sets, plus the
+`open_permission_settings` grant), `e2e/setup.spec.ts` (compact 390 rows walk
+with `Retry` and the `Open settings` walk + first run, wide 1440 via the
 Settings card, layout gate) and the setup route in `e2e/smoke.spec.ts`'s
 six-width gate.

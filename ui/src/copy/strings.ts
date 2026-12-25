@@ -2114,6 +2114,10 @@ export const strings = {
           backgroundActivity: "Off — recording stops when the screen locks",
           batteryExemption: "Off — the app can be put to sleep while a ride records"
         },
+        // The denied row's two actions: the route into the OS settings screen
+        // (UI-51, BE-94 `open_permission_settings`, §8.11 "offers the route
+        // into system settings and a retry") and the ask again.
+        openSettings: "Open settings",
         retry: "Retry"
       },
       numbers: {
@@ -2136,6 +2140,7 @@ export const strings = {
       failed: {
         save: "Could not save the setting",
         permission: "Could not ask for the permission",
+        settings: "Could not open the settings",
         complete: "Could not finish the setup"
       }
     }

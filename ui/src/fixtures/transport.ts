@@ -283,11 +283,15 @@ const DEFAULT_TABLE: Readonly<Record<string, unknown>> = {
   // the Linux laptop's empty list — no row for a permission it cannot
   // request) and the athlete block with its defaults visible. The harness
   // remembers `complete_setup` (first run done) and a `granted`
-  // `ask_permission` row for the session — createFixtureTransport below
-  // intercepts the three commands.
+  // `ask_permission` / `open_permission_settings` row for the session —
+  // createFixtureTransport below intercepts the four commands.
   setup_state: setupStateFixture,
   ask_permission: setupStateFixture,
   complete_setup: setupStateFixture,
+  // UI-51, BE-94: the denied row's `Open settings` (`open_permission_settings
+  // { row }`) answers the rebuilt `SetupDto`; the harness mirrors the grant
+  // made in the OS settings screen below.
+  open_permission_settings: setupStateFixture,
   // The v0.4 diagnostics read (UI-45; RC-12, BE-78, PLT-10, PLT-12): the
   // one `diagnostics` answer and the report export (the harness answers the
   // format that was asked for below — json or text — so both written states
@@ -542,7 +546,7 @@ const FIXTURES: Record<FixtureSetName, Readonly<Record<string, unknown>>> = {
   // The setup step with the three rows of RC-13's golden (`granted` /
   // `denied` / `notAsked`) and a stored athlete block: `?route=setup&fixture=
   // setup-rows` shows the purpose block, the rows with the denied
-  // explanation, the `Retry`, and both steppers.
+  // explanation, the `Open settings` and `Retry` actions, and both steppers.
   "setup-rows": { ...fixtureSet(sessionStateFixture), setup_state: setupStateRowsFixture }
 };
 
@@ -769,8 +773,9 @@ export function createFixtureTransport(name: string): Transport {
   // the first run as done after `complete_setup` (so the boot redirect is
   // walked through the harness), the row state `ask_permission` reported
   // (a granted row — no OS dialog is simulated) and the athlete values
-  // `complete_setup` stored. The static defaults come from the set's
-  // `setup_state` answer.
+  // `complete_setup` stored. UI-51 adds `open_permission_settings`: the
+  // harness mirrors the grant a return from the OS settings screen makes.
+  // The static defaults come from the set's `setup_state` answer.
   const setupBase = table.setup_state as SetupDto;
   let setupFirstRun = setupBase.firstRun === true;
   let setupRows: SetupPermissionRowDto[] = structuredClone(setupBase.permissionRows);
@@ -912,6 +917,18 @@ export function createFixtureTransport(name: string): Transport {
       // UI-47: the harness mirrors a granted OS dialog for the row that was
       // asked for (the other rows stay); the core's refusal of an unknown row
       // word is not simulated.
+      const asked = typeof args?.row === "string" ? args.row : "";
+      setupRows = setupRows.map((entry) =>
+        entry.row === asked ? { ...entry, state: "granted" } : entry
+      );
+      return Promise.resolve(setupAnswer());
+    }
+    if (command === "open_permission_settings") {
+      // UI-51 (BE-94): `open_permission_settings { row }` opens the row's OS
+      // settings screen and answers the rebuilt `SetupDto`; the harness
+      // mirrors the grant a return from settings makes for that row (the
+      // other rows stay). The refusal on a platform with no such route is
+      // not simulated.
       const asked = typeof args?.row === "string" ? args.row : "";
       setupRows = setupRows.map((entry) =>
         entry.row === asked ? { ...entry, state: "granted" } : entry

@@ -1,4 +1,4 @@
-// Stylesheet contract for the setup screen (UI-47, PLT-21, §8.11;
+// Stylesheet contract for the setup screen (UI-47, UI-51, PLT-21, §8.11;
 // DSN-08 `08 Setup` / `L06 Setup`): `src/screens/Setup.css` carries no colour
 // literal, every var(--…) resolves in the code token set, no font-size
 // literal, no width media query, no physical width/height declarations, and
@@ -63,8 +63,27 @@ describe("setup screen stylesheet", () => {
     // Every hand-built control sits on the 44 px target floor.
     expect(css).toMatch(
       new RegExp(
-        `\\.${SCREEN}__permission-retry,\\s*\\n\\.${SCREEN}__max-hr-set\\s*\\{[^}]*min-block-size:\\s*var\\(--density-target-min\\)`
+        `\\.${SCREEN}__permission-settings,\\s*\\n\\.${SCREEN}__permission-retry,\\s*\\n\\.${SCREEN}__max-hr-set\\s*\\{[^}]*min-block-size:\\s*var\\(--density-target-min\\)`
       )
+    );
+    // UI-51: the denied row's `Open settings` and `Retry` sit in one wrapping
+    // action row, beneath the tile in both compositions.
+    expect(css).toMatch(
+      new RegExp(`\\.${SCREEN}__permission-actions\\s*\\{[^}]*flex-wrap:\\s*wrap`)
+    );
+    expect(css).toMatch(
+      new RegExp(`\\.${SCREEN}__permission-actions\\s*\\{[^}]*gap:\\s*var\\(--space-2\\)`)
+    );
+    expect(css).toMatch(
+      new RegExp(
+        `\\.${SCREEN}\\[data-layout="wide"\\] \\.${SCREEN}__permission-actions\\s*\\{[^}]*margin-block-start`
+      )
+    );
+    expect(css).toMatch(
+      new RegExp(`\\.${SCREEN}__permission-settings:disabled`)
+    );
+    expect(css).toMatch(
+      new RegExp(`\\.${SCREEN}__permission-settings:focus-visible`)
     );
     expect(css).toMatch(
       new RegExp(`\\.${SCREEN}__max-hr-input\\s*\\{[^}]*min-block-size:\\s*var\\(--density-target-min\\)`)
