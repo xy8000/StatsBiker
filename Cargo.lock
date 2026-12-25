@@ -3382,6 +3382,8 @@ dependencies = [
  "sb-ipc",
  "sb-ports",
  "sb-testkit",
+ "tauri",
+ "tauri-plugin-dialog",
 ]
 
 [[package]]
@@ -3404,7 +3406,6 @@ dependencies = [
  "serde_json",
  "tauri",
  "tauri-build",
- "tauri-plugin-dialog",
 ]
 
 [[package]]

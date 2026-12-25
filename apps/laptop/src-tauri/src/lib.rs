@@ -1,12 +1,13 @@
-//! The laptop app root (layer 5, D-APK-2): the Tauri v2 window, the command
-//! forwarders and the desktop entry point over the shared shell library
-//! `sb-shell-core`.
+//! The laptop app root (layer 5, D-APK-2): the Tauri v2 window over the shared
+//! shell library `sb-shell-core`.
 //!
 //! The composition root (`wire()`), the session owner (`service.rs`), the
-//! device I/O lanes (`io.rs`), the clock (`clock.rs`) and the app start path
-//! (`startup.rs`) live in `sb-shell-core` at layer 4, so the phone shell
-//! (PLT-01) shares them instead of copying them. This crate is the thin app
-//! root: `commands.rs` forwards the 76 Tauri commands, `main.rs` is the
+//! device I/O lanes (`io.rs`), the clock (`clock.rs`), the app start path
+//! (`startup.rs`), the Tauri command forwarders (`commands.rs`) and the one
+//! `run(context)` builder live in `sb-shell-core` at layer 4, so the phone
+//! shell (PLT-01) shares them instead of copying them. This crate is the thin
+//! app root: [`run`] supplies this app's `tauri::generate_context!()` (the
+//! macro reads this crate's `tauri.conf.json`, D-APK-3), `main.rs` is the
 //! desktop entry, and the re-exports below are the surface `tests/` keeps
 //! using.
 //!
@@ -34,5 +35,19 @@ pub use sb_shell_core::clock::{SystemClock, local_backup_stamp, local_date, loca
 pub use sb_shell_core::service::{Shell, TICK_PERIOD};
 pub use sb_shell_core::wire::{DEFAULT_UPLOAD_BASE_URL, Runtime, wire};
 
-#[cfg(feature = "shell")]
-pub mod commands;
+/// Start the laptop window (BE-89, D-APK-3): this app root's own
+/// `tauri::generate_context!()` — the macro resolves `tauri.conf.json` from
+/// this crate's directory — handed to the shared builder in `sb-shell-core`.
+/// `main.rs` is the desktop entry; `#[cfg_attr(mobile, …)]` is the entry point
+/// Tauri's mobile build needs from the library.
+#[cfg(all(feature = "shell", not(target_os = "android")))]
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    // `generate_context!()` is generic over the runtime; the laptop runs on
+    // Tauri's Wry runtime.
+    let context: tauri::Context<tauri::Wry> = tauri::generate_context!();
+    if let Err(error) = sb_shell_core::run(context) {
+        eprintln!("StatsBiker could not start: {error}");
+        std::process::exit(1);
+    }
+}

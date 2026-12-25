@@ -657,12 +657,12 @@ pub async fn export_connection_log(
 /// (DATA-05, Q32 = c, BE-38): returns the path the athlete chose, or `None`
 /// when the dialog was cancelled — a cancelled dialog writes nothing and is
 /// not an error. The command body exists only in the `shell` build
-/// (`tauri-plugin-dialog`, registered in `main.rs`); the `sim` build has no
+/// (`tauri-plugin-dialog`, registered by `run(context)`); the `sim` build has no
 /// dialog command and the service takes the path directly.
 #[cfg(feature = "shell")]
 #[tauri::command]
-pub async fn pick_export_destination(
-    app: tauri::AppHandle,
+pub async fn pick_export_destination<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     suggested_file_name: String,
 ) -> Option<String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -682,11 +682,11 @@ pub async fn pick_export_destination(
 /// Returns the path the operator chose, or `None` when the dialog was
 /// cancelled — a cancelled dialog reads nothing and is not an error. The
 /// command body exists only in the `shell` build (`tauri-plugin-dialog`,
-/// registered in `main.rs`); the `sim` build has no dialog command and the
+/// registered by `run(context)`); the `sim` build has no dialog command and the
 /// service takes the path directly.
 #[cfg(feature = "shell")]
 #[tauri::command]
-pub async fn pick_backup_file(app: tauri::AppHandle) -> Option<String> {
+pub async fn pick_backup_file<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Option<String> {
     tauri::async_runtime::spawn_blocking(move || {
         use tauri_plugin_dialog::DialogExt;
         app.dialog()
