@@ -98,7 +98,26 @@ fails when:
      `buildTypes { getByName("release") { signingConfig = … } }`) or makes it
      unconditional (a PR/main run without the secrets must build unsigned);
      the workflow's `secrets.` references are anything but the three signing
-     secrets; the signer assertion is missing or a secret is echoed.
+     secrets; the signer assertion is missing or a secret is echoed;
+ 14. BE-98 (PLT-01, CAP-07 AC1, D-APK-8, NFR-64): `release.yml` loses the
+     `android` job (needs `version`, the run condition of `build` at the tag,
+     `release-version.py check --tag` + `export-version.py --check`, python
+     3.12, JDK 17 + Android SDK + NDK r27d + the `aarch64-linux-android` rust
+     target, node 24 + `ui/dist`, `cargo install --locked tauri-cli --version
+     '^2'`, the committed `gen/android` tree assertion, `scripts/
+     android-version.py --write`, the keystore from the three GitHub Secrets —
+     required, never unsigned — `cargo tauri android build --apk --target
+     aarch64 --features shell,ble --ci`, the `aapt2 dump badging` assertions
+     with the TAG's versionName, the `apksigner verify --print-certs` signer
+     assertion against `ANDROID_CERT_SHA256`, the
+     `dist/statsbiker-<v>-android-arm64-v8a.apk` + `.sha256` packaging and the
+     `release-assets-android` upload, all verified before the upload), or the
+     `release` job drops the android dependency / the android asset download /
+     `dist/*.apk` in the published file list, or the laptop's release path
+     (`build`: the plain-cargo laptop build, the AppImage step, the
+     tarball/AppImage checksums and the `release-assets` upload) was changed;
+     or `docs/planning/android-apk-plan.md` §7 loses the operator's device
+     acceptance checklist (step 6).
 
     python3 scripts/check-android-build.py
     python3 scripts/check-android-build.py --self-test
@@ -125,6 +144,8 @@ PROGUARD_REL = f"{GEN_REL}/app/proguard-rules.pro"
 PLATFORMS = ROOT / ".github" / "workflows" / "platforms.yml"
 ARCH = ROOT / ".github" / "workflows" / "architecture.yml"
 CI = ROOT / ".github" / "workflows" / "ci.yml"
+RELEASE = ROOT / ".github" / "workflows" / "release.yml"
+PLAN = ROOT / "docs" / "planning" / "android-apk-plan.md"
 GITIGNORE = ROOT / ".gitignore"
 
 # Q55 = c: the phone identifier and display name (permanent once installed).
@@ -139,6 +160,43 @@ APK_JOB_NAME = "android (apk, aarch64)"
 
 SECRET_BASENAMES = {"keystore.properties"}
 SECRET_SUFFIXES = (".jks", ".keystore", ".idsig")
+
+# BE-98 (PLT-01, CAP-07 AC1, D-APK-8, NFR-64): the release workflow's android
+# job ships the signed APK as a release asset beside the Linux tarball and
+# AppImage. upload-artifact@v4 keeps artifact names unique within a workflow
+# run, so the Android asset set has its own artifact name; the release job
+# downloads both into dist/.
+RELEASE_ANDROID_JOB = "android"
+RELEASE_ANDROID_JOB_NAME = "build, sign and verify the android APK (arm64-v8a)"
+LAPTOP_ASSET_ARTIFACT = "release-assets"
+ANDROID_ASSET_ARTIFACT = "release-assets-android"
+RELEASE_APK_ASSET = "statsbiker-${VERSION_NAME}-android-arm64-v8a.apk"
+
+# BE-98: the operator's device acceptance at the stop point after order 66 lives
+# in §7 step 6 of the plan — the pass on this card is recorded there.
+PLAN_DEVICE_CHECKLIST = (
+    ("## 7. How to run this plan", "§7 `How to run this plan`"),
+    (
+        "6. **The operator's device acceptance at the stop point after order 66**",
+        "the device-acceptance checklist (§7 step 6)",
+    ),
+    (
+        "Download `statsbiker-<v>-android-arm64-v8a.apk` from the release and check `.sha256`",
+        "the checklist's download + `.sha256` step",
+    ),
+    (
+        "Install on the Android 12+ phone (sideload or `adb install`)",
+        "the checklist's install step",
+    ),
+    (
+        "`Start workout` → `Choose` → `GO` (three taps)",
+        "the checklist's three-taps step",
+    ),
+    (
+        "Install the next version over this one without uninstalling (same signing key)",
+        "the checklist's same-signing-key update step",
+    ),
+)
 
 # BE-97 (D-APK-8, Q53 = a): the release keystore lives in GitHub Secrets only.
 # These three secrets are the only `secrets.` references the workflow may
@@ -684,6 +742,385 @@ def check_other_workflows(platforms: str, arch: str, ci: str, errors: list[str])
                 errors.append(f"ci.yml: design job lost `{command}` (BE-91 gates)")
 
 
+def check_release_job(release: str, plan: str, errors: list[str]) -> None:
+    """BE-98 (PLT-01, CAP-07 AC1, D-APK-8, NFR-64): release.yml's android job.
+
+    The signed APK is a release asset beside the Linux tarball and AppImage:
+    the `android` job runs for a tag (or rebuild_tag) like `build`, asserts the
+    tag with `release-version.py check --tag` + `export-version.py --check`,
+    builds the signed radio APK for aarch64 from the operator's keystore in the
+    three GitHub Secrets, asserts it with `aapt2 dump badging` (the TAG's
+    version) and `apksigner verify --print-certs` (`ANDROID_CERT_SHA256`)
+    BEFORE packaging, packages `dist/statsbiker-<v>-android-arm64-v8a.apk` and
+    its `.sha256`, uploads them, and the `release` job downloads both asset
+    sets into dist/ and publishes `dist/*.apk` beside the laptop's files. The
+    laptop's release path stays untouched; §7 carries the operator's device
+    acceptance checklist.
+    """
+    job = job_block(release, RELEASE_ANDROID_JOB)
+    if job is None:
+        errors.append(
+            "release.yml: job `android` not found — BE-98 ships the APK as a release "
+            "asset beside the tarball and the AppImage (PLT-01, D-APK-8)"
+        )
+    else:
+        if not re.search(rf"(?m)^\s+name:\s*{re.escape(RELEASE_ANDROID_JOB_NAME)}\s*$", job):
+            errors.append(
+                f"release.yml: {RELEASE_ANDROID_JOB} must be named `{RELEASE_ANDROID_JOB_NAME}`"
+            )
+        required = [
+            (
+                "needs: version",
+                "the version dependency (`needs: version`) like build — a bump dispatch "
+                "stops after the release PR",
+            ),
+            (
+                "if: ${{ !cancelled() && needs.version.result == 'skipped' }}",
+                "the run condition of build (`!cancelled() && needs.version.result == 'skipped'`)",
+            ),
+            (
+                "ref: ${{ needs.version.outputs.tag || inputs.rebuild_tag || github.ref_name }}",
+                "the checkout at the tag (`needs.version.outputs.tag || inputs.rebuild_tag "
+                "|| github.ref_name`)",
+            ),
+            (
+                'python3 scripts/release-version.py check --tag "$TAG"',
+                "release-version.py check --tag",
+            ),
+            ("python3 scripts/export-version.py --check", "export-version.py --check"),
+            ("actions/setup-python@v5", "the python setup action"),
+            ("python-version: '3.12'", "python 3.12"),
+            ("actions/setup-java@v4", "JDK setup action"),
+            ("distribution: temurin", "Temurin JDK distribution"),
+            ("android-actions/setup-android@v3", "Android SDK command-line tools setup"),
+            ("platform-tools", "sdkmanager platform-tools"),
+            ("platforms;android-", "sdkmanager platforms;android-<compileSdk>"),
+            ("build-tools;", "sdkmanager build-tools;<version>"),
+            ("nttld/setup-ndk@v1", "NDK setup action"),
+            ("ndk-version: r27d", "pinned NDK r27d"),
+            (
+                "NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}",
+                "NDK_HOME exported from the NDK step",
+            ),
+            ("dtolnay/rust-toolchain@stable", "Rust toolchain"),
+            ("targets: aarch64-linux-android", "aarch64-linux-android Rust target"),
+            ("actions/setup-node@v4", "node setup action"),
+            ("node-version: 24", "node 24"),
+            ("working-directory: ui", "the ui/ build steps"),
+            ("npm ci", "ui npm ci"),
+            ("npm run build", "ui npm run build"),
+            ("test -s ui/dist/index.html", "the built ui/dist check"),
+            ("cargo install --locked tauri-cli --version '^2'", "the tauri-cli install"),
+            (
+                "test -f apps/phone/src-tauri/gen/android/app/src/main/AndroidManifest.xml",
+                "the assertion of the committed gen/android tree (BE-92, requirements §15)",
+            ),
+            (
+                "test -f apps/phone/src-tauri/gen/android/app/build.gradle.kts",
+                "the assertion of the committed app/build.gradle.kts (BE-92)",
+            ),
+            (
+                "python3 scripts/android-version.py --write "
+                "apps/phone/src-tauri/gen/android/app/tauri.properties",
+                "scripts/android-version.py --write of gen/android/app/tauri.properties (D-APK-5)",
+            ),
+            (
+                "ANDROID_KEY_BASE64: ${{ secrets.ANDROID_KEY_BASE64 }}",
+                "the ANDROID_KEY_BASE64 secret",
+            ),
+            (
+                "ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}",
+                "the ANDROID_KEY_ALIAS secret",
+            ),
+            (
+                "ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}",
+                "the ANDROID_KEY_PASSWORD secret",
+            ),
+            (
+                'PROPERTIES="apps/phone/src-tauri/gen/android/keystore.properties"',
+                "the gen/android/keystore.properties write",
+            ),
+            ("base64 -d", "the base64 keystore decode"),
+            ("$RUNNER_TEMP/keystore.jks", "the $RUNNER_TEMP/keystore.jks storeFile"),
+            ("keyAlias=%s", "keyAlias in keystore.properties"),
+            ("password=%s", "password in keystore.properties"),
+            ("storeFile=%s", "storeFile in keystore.properties"),
+            (
+                "cargo tauri android build --apk --target aarch64 --features shell,ble --ci",
+                "the one-ABI radio APK build (BE-95, D-APK-4, D-APK-6)",
+            ),
+            ("dump badging", "aapt2 dump badging"),
+            ("aapt2", "aapt2"),
+            ("package: name='de.xy8000.statsbiker'", "the aapt2 package name assertion (Q55 = c)"),
+            ("versionCode='${VERSION_CODE}'", "the aapt2 versionCode assertion (derived)"),
+            (
+                "versionName='${VERSION_NAME}'",
+                "the aapt2 versionName assertion (the tag's version)",
+            ),
+            (
+                'VERSION_NAME="$TAG_VERSION"',
+                "the aapt2 versionName coming from the tag (`VERSION_NAME=\"$TAG_VERSION\"`, "
+                "checked against Cargo.toml)",
+            ),
+            ("minSdkVersion:'24'", "the aapt2 minSdkVersion 24 assertion"),
+            ("dump permissions", "aapt2 dump permissions (BE-93)"),
+            (
+                "uses-permission: name='android.permission.BLUETOOTH_SCAN'",
+                "the aapt2 BLUETOOTH_SCAN permission assertion (BE-93, PLT-01)",
+            ),
+            (
+                "uses-permission: name='android.permission.BLUETOOTH_CONNECT'",
+                "the aapt2 BLUETOOTH_CONNECT permission assertion (BE-93, PLT-01)",
+            ),
+            (
+                "uses-permission: name='android.permission.ACCESS_FINE_LOCATION'",
+                "the aapt2 ACCESS_FINE_LOCATION permission assertion (BE-93, §8.11)",
+            ),
+            (
+                "uses-feature-not-required: name='android.hardware.bluetooth_le'",
+                "the aapt2 optional bluetooth_le feature assertion (BE-93, PLT-12)",
+            ),
+            ("apksigner", "the apksigner tool"),
+            ("verify --print-certs --verbose", "apksigner verify --print-certs --verbose"),
+            (
+                "Signer #1 certificate SHA-256 digest",
+                "the signer certificate SHA-256 line of apksigner",
+            ),
+            (
+                f"ANDROID_CERT_SHA256: ${{{{ vars.{CERT_VARIABLE} }}}}",
+                "the ANDROID_CERT_SHA256 repository variable",
+            ),
+            (
+                f'ASSET="{RELEASE_APK_ASSET}"',
+                "the asset naming pattern `statsbiker-<v>-android-arm64-v8a.apk`",
+            ),
+            (
+                'sha256sum "$APK_ASSET" > "$APK_ASSET.sha256"',
+                "the `.sha256` packaging of the APK",
+            ),
+            (
+                'sha256sum -c "$APK_ASSET.sha256"',
+                "the checksum verification of the packaged APK",
+            ),
+            ("dist/$APK_ASSET", "the dist/ packaging of the APK"),
+            ("name: release-assets-android", "the Android release-asset artifact upload"),
+            ("path: dist/*", "the dist/ artifact path"),
+            (
+                "rm -f apps/phone/src-tauri/gen/android/keystore.properties",
+                "the keystore.properties cleanup",
+            ),
+        ]
+        for token, label in required:
+            if token not in job:
+                errors.append(f"release.yml: {RELEASE_ANDROID_JOB} lost {label} (`{token}`)")
+
+        forbidden = [
+            (
+                "cargo tauri android init",
+                "calling `cargo tauri android init`",
+            ),
+            ("android init --ci", "an init branch"),
+            (
+                "name: android-generated-project",
+                "the android-generated-project upload",
+            ),
+            (
+                "--features shell,sim",
+                "the sim variant (`--features shell,sim`) — the release APK is the radio "
+                "build (D-APK-4, D-APK-6, BE-95)",
+            ),
+            (
+                "APK_SIGNED=0",
+                "the unsigned PR/main path (`APK_SIGNED=0`) — a release build is always "
+                "signed (D-APK-8); the unsigned fallback lives in platforms.yml only",
+            ),
+            (
+                "ANDROID_SIGNING_REQUIRED",
+                "the `github.ref_type` signing guard (`ANDROID_SIGNING_REQUIRED`) — a "
+                "rebuild_tag dispatch has ref_type branch and the release build must still "
+                "be signed (D-APK-8)",
+            ),
+        ]
+        for token, label in forbidden:
+            if token in job:
+                errors.append(
+                    f"release.yml: {RELEASE_ANDROID_JOB} must not carry {label} (`{token}`)"
+                )
+
+        if not re.search(r"(?m)^\s+java-version:\s*['\"]?17['\"]?\s*$", job):
+            errors.append(
+                f"release.yml: {RELEASE_ANDROID_JOB} must set up JDK 17 "
+                "(`java-version: '17'`)"
+            )
+
+        # Before the upload: tauri.properties -> signing -> build -> aapt2 ->
+        # apksigner -> package (sha256) -> upload (BE-98).
+        policy = [
+            ("scripts/android-version.py --write", "android-version.py --write"),
+            ("Require the release keystore from GitHub Secrets", "the signing step"),
+            ("cargo tauri android build --apk", "the signed APK build"),
+            ("dump badging", "aapt2 dump badging"),
+            ("verify --print-certs --verbose", "the apksigner signer assertion"),
+            (
+                'sha256sum "$APK_ASSET" > "$APK_ASSET.sha256"',
+                "the .sha256 packaging",
+            ),
+            ("uses: actions/upload-artifact@v4", "the Android release-asset upload"),
+        ]
+        positions = [(label, job.find(token)) for token, label in policy]
+        found = [(label, pos) for label, pos in positions if pos != -1]
+        for (label_a, pos_a), (label_b, pos_b) in zip(found, found[1:]):
+            if pos_a > pos_b:
+                errors.append(
+                    f"release.yml: {RELEASE_ANDROID_JOB} must run {label_a} before {label_b}"
+                )
+
+        # The signing step must fail without the three secrets: it refuses the
+        # build instead of falling back to an unsigned APK.
+        if "refusing to build an unsigned release APK" not in job:
+            errors.append(
+                f"release.yml: {RELEASE_ANDROID_JOB} lost the loud refusal of an unsigned "
+                "release APK (`refusing to build an unsigned release APK`) — D-APK-8"
+            )
+
+        for bad, label in (
+            ('echo "$ANDROID_KEY', "echoes a signing secret"),
+            ("echo '${ANDROID_KEY", "echoes a signing secret"),
+            ('cat "$PROPERTIES"', "prints keystore.properties"),
+            ('cat "${PROPERTIES}"', "prints keystore.properties"),
+            ("cat apps/phone/src-tauri/gen/android/keystore.properties", "prints keystore.properties"),
+            ("echo ${{ secrets.", "echoes a signing secret"),
+        ):
+            if bad in job:
+                errors.append(
+                    f"release.yml: {RELEASE_ANDROID_JOB} {label} (`{bad}`) — no secret value "
+                    "may appear in a log, an artifact, a test or the repo (plan §2.3 item 12)"
+                )
+
+    # The release workflow references `secrets.` only for the three signing
+    # secrets (plan §2.3 item 12); the certificate digest is a repository
+    # variable, never a secret.
+    referenced_secrets = set(re.findall(r"\bsecrets\.([A-Za-z0-9_]+)", release))
+    for name in sorted(referenced_secrets - set(SIGNING_SECRET_NAMES)):
+        errors.append(
+            f"release.yml: references secrets.{name} — only the three signing secrets "
+            "ANDROID_KEY_BASE64, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD may be "
+            "referenced (BE-97/BE-98, plan §2.3 item 12); the certificate digest is the "
+            f"repository variable {CERT_VARIABLE}, never a secret"
+        )
+    for name in SIGNING_SECRET_NAMES:
+        if name not in referenced_secrets:
+            errors.append(
+                f"release.yml: the signing secret {name} is not referenced — the release "
+                "android job signs with the operator's keystore from GitHub Secrets only "
+                "(D-APK-8, Q53 = a)"
+            )
+
+    # The release job publishes the APK beside the laptop's files only when the
+    # android job is green (NFR-64).
+    release_job = job_block(release, "release")
+    if release_job is None:
+        errors.append("release.yml: release job not found")
+    else:
+        for token, label in (
+            (
+                "needs: [version, build, android]",
+                "the android dependency in `needs: [version, build, android]` — BE-98: a "
+                "red android job blocks the release (NFR-64)",
+            ),
+            (
+                "needs.android.result == 'success'",
+                "the android result condition (`needs.android.result == 'success'`) — a "
+                "red android job blocks the release (NFR-64)",
+            ),
+            (
+                'name="statsbiker-${VERSION}-android-arm64-v8a.apk"',
+                "the APK asset name in the release job (`statsbiker-<v>-android-arm64-v8a.apk`)",
+            ),
+            (
+                'sha256sum -c "$name.sha256"',
+                "the downloaded APK's checksum verification (`sha256sum -c $name.sha256`)",
+            ),
+            ("tag_name: ${{ needs.build.outputs.tag }}", "the release tag (`needs.build.outputs.tag`)"),
+            ("dist/*.tar.gz", "dist/*.tar.gz in the published file list"),
+            ("dist/*.AppImage", "dist/*.AppImage in the published file list"),
+            ("dist/*.apk", "dist/*.apk in the published file list"),
+            ("dist/*.sha256", "dist/*.sha256 in the published file list"),
+            ("fail_on_unmatched_files: true", "fail_on_unmatched_files: true"),
+        ):
+            if token not in release_job:
+                errors.append(f"release.yml: release job lost {label} (`{token}`)")
+        if not re.search(
+            rf"name:\s*{re.escape(LAPTOP_ASSET_ARTIFACT)}\s*\n\s*path:\s*dist\s*$",
+            release_job,
+            re.M,
+        ):
+            errors.append(
+                "release.yml: release job lost the download of the laptop's "
+                f"`{LAPTOP_ASSET_ARTIFACT}` artifact into dist/ (`name: {LAPTOP_ASSET_ARTIFACT}` "
+                "+ `path: dist`)"
+            )
+        if not re.search(
+            rf"name:\s*{re.escape(ANDROID_ASSET_ARTIFACT)}\s*\n\s*path:\s*dist\s*$",
+            release_job,
+            re.M,
+        ):
+            errors.append(
+                "release.yml: release job must download the release-assets-android artifact "
+                "into dist/ beside the laptop's set (`name: release-assets-android` + "
+                "`path: dist`) — BE-98"
+            )
+
+    # The laptop's release path stays untouched (BE-98).
+    build_job = job_block(release, "build")
+    if build_job is None:
+        errors.append("release.yml: build job not found — the laptop's release path")
+    else:
+        for token, label in (
+            (
+                "cargo build --release --locked -p sb-shell-laptop --features shell,ble,custom-protocol",
+                "the laptop release build (`cargo build --release --locked -p sb-shell-laptop "
+                "--features shell,ble,custom-protocol`)",
+            ),
+            ("--bundles appimage", "the AppImage bundle step (`--bundles appimage`)"),
+            (
+                'install -m 0755 "${built[0]}" "dist/${name}.AppImage"',
+                "the AppImage packaging into dist/",
+            ),
+            (
+                'sha256sum "${name}.AppImage" > "${name}.AppImage.sha256"',
+                "the AppImage checksum",
+            ),
+            (
+                'sha256sum "${name}.tar.gz" > "${name}.tar.gz.sha256"',
+                "the tarball checksum",
+            ),
+            (
+                f"name: {LAPTOP_ASSET_ARTIFACT}\n",
+                f"the laptop's `{LAPTOP_ASSET_ARTIFACT}` artifact upload",
+            ),
+            (
+                'python3 scripts/release-notes.py --tag "$TAG" --out release-notes.md',
+                "the release notes step",
+            ),
+        ):
+            if token not in build_job:
+                errors.append(
+                    f"release.yml: build job lost {label} (`{token}`) — the laptop's "
+                    "release path must stay untouched (BE-98)"
+                )
+
+    # BE-98: §7 step 6 carries the operator's device-acceptance checklist; the
+    # pass on the signed release APK is recorded on the card at the stop point
+    # after order 66.
+    for needle, label in PLAN_DEVICE_CHECKLIST:
+        if needle not in plan:
+            errors.append(
+                f"docs/planning/android-apk-plan.md: {label} is missing (`{needle}`) — "
+                "BE-98's device acceptance checklist lives in §7 step 6"
+            )
+
+
 def check_gen_android(tracked: list[str], errors: list[str]) -> None:
     """gen/android is source (requirements §15, BE-92): tracked, complete, no build outputs."""
     if not tracked:
@@ -1096,6 +1533,7 @@ def check_all(sources: dict[str, Any]) -> list[str]:
     check_config(sources["conf"], errors)
     check_apk_job(sources["platforms"], errors)
     check_other_workflows(sources["platforms"], sources["arch"], sources["ci"], errors)
+    check_release_job(sources["release"], sources["plan"], errors)
     check_gen_android(sources["tracked_android"], errors)
     check_signing_gradle(sources["gradle"], errors)
     check_gitignore(sources["gitignore"], sources["git_ignore"], errors)
@@ -1308,6 +1746,193 @@ android {
 """
 
 
+RELEASE_FIXTURE = """jobs:
+  build:
+    name: build, package and verify (linux x86_64)
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo build --release --locked -p sb-shell-laptop --features shell,ble,custom-protocol
+      - name: Package the runnable artifact
+        run: |
+          set -euo pipefail
+          name="statsbiker-${VERSION}-linux-x86_64"
+          tar -C "$stage" -czf "${name}.tar.gz" "${name}"
+          mv "${name}.tar.gz" dist/
+          (cd dist && sha256sum "${name}.tar.gz" > "${name}.tar.gz.sha256")
+      - name: Build the Linux AppImage (Tauri v2 bundler)
+        run: |
+          cargo tauri build \\
+            --bundles appimage \\
+            --features shell,ble
+      - name: Package the AppImage and its checksum
+        run: |
+          set -euo pipefail
+          name="statsbiker-${VERSION}-linux-x86_64"
+          install -m 0755 "${built[0]}" "dist/${name}.AppImage"
+          (cd dist && sha256sum "${name}.AppImage" > "${name}.AppImage.sha256")
+      - name: Release notes from the commits since the previous tag
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: python3 scripts/release-notes.py --tag "$TAG" --out release-notes.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-assets
+          path: dist/*
+  android:
+    name: build, sign and verify the android APK (arm64-v8a)
+    needs: version
+    if: ${{ !cancelled() && needs.version.result == 'skipped' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.tag || inputs.rebuild_tag || github.ref_name }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Tag and the one version source must agree
+        id: version
+        env:
+          TAG: ${{ needs.version.outputs.tag || inputs.rebuild_tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          python3 scripts/release-version.py check --tag "$TAG"
+          python3 scripts/export-version.py --check
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - uses: nttld/setup-ndk@v1
+        id: ndk
+        with:
+          ndk-version: r27d
+      - name: Install the Android SDK platform and build-tools the build names
+        run: |
+          COMPILE_SDK=37
+          BUILD_TOOLS=36.0.0
+          sdkmanager "platform-tools" "platforms;android-37.0" "build-tools;${BUILD_TOOLS}"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Build ui
+        working-directory: ui
+        run: |
+          npm ci
+          npm run build
+      - run: test -s ui/dist/index.html
+      - run: cargo install --locked tauri-cli --version '^2'
+      - name: Assert the committed gen/android tree
+        run: |
+          test -f apps/phone/src-tauri/gen/android/app/src/main/AndroidManifest.xml
+          test -f apps/phone/src-tauri/gen/android/app/build.gradle.kts
+      - run: python3 scripts/android-version.py --write apps/phone/src-tauri/gen/android/app/tauri.properties
+      - name: Require the release keystore from GitHub Secrets (BE-97, D-APK-8)
+        env:
+          ANDROID_KEY_BASE64: ${{ secrets.ANDROID_KEY_BASE64 }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          PROPERTIES="apps/phone/src-tauri/gen/android/keystore.properties"
+          if [ "$missing" -ne 0 ]; then
+            echo "::error::refusing to build an unsigned release APK"
+            exit 1
+          fi
+          printf '%s' "$ANDROID_KEY_BASE64" | base64 -d > "$RUNNER_TEMP/keystore.jks"
+          printf 'keyAlias=%s\\npassword=%s\\nstoreFile=%s\\n' "$ANDROID_KEY_ALIAS" "$ANDROID_KEY_PASSWORD" "$RUNNER_TEMP/keystore.jks" > "$PROPERTIES"
+      - name: Build the signed release APK
+        env:
+          NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+        run: cargo tauri android build --apk --target aarch64 --features shell,ble --ci
+      - name: Assert package, version, minSdk with aapt2/unzip
+        env:
+          TAG_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          DERIVED_VERSION="$(python3 scripts/android-version.py --print-version)"
+          if [ "$DERIVED_VERSION" != "$TAG_VERSION" ]; then exit 1; fi
+          VERSION_NAME="$TAG_VERSION"
+          VERSION_CODE="$(python3 scripts/android-version.py --print-version-code)"
+          "$AAPT2" dump badging "$APK" | tee "$BADGING"
+          grep -q "^package: name='de.xy8000.statsbiker' versionCode='${VERSION_CODE}' versionName='${VERSION_NAME}'" "$BADGING"
+          grep -q "^minSdkVersion:'24'$" "$BADGING"
+          "$AAPT2" dump permissions "$APK" | tee "$PERMISSIONS"
+          grep -q "^uses-permission: name='android.permission.BLUETOOTH_SCAN'" "$PERMISSIONS"
+          grep -q "^uses-permission: name='android.permission.BLUETOOTH_CONNECT'" "$PERMISSIONS"
+          grep -q "^uses-permission: name='android.permission.ACCESS_FINE_LOCATION'" "$PERMISSIONS"
+          grep -q "^[[:space:]]*uses-feature-not-required: name='android.hardware.bluetooth_le'" "$BADGING"
+          ASSET="statsbiker-${VERSION_NAME}-android-arm64-v8a.apk"
+          cp "$APK" "$RUNNER_TEMP/$ASSET"
+          echo "APK_ASSET=$ASSET" >> "$GITHUB_ENV"
+      - name: Assert the release signer with apksigner (BE-97, D-APK-8)
+        env:
+          ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          "$APKSIGNER" verify --print-certs --verbose "$APK" | tee "$SIGNER_OUT"
+          ACTUAL="$(sed -n 's/^Signer #1 certificate SHA-256 digest: *//p' "$SIGNER_OUT")"
+      - name: Package the APK and its checksum into dist/
+        id: package
+        run: |
+          install -m 0644 "$RUNNER_TEMP/$APK_ASSET" "dist/$APK_ASSET"
+          (cd dist && sha256sum "$APK_ASSET" > "$APK_ASSET.sha256")
+          (cd dist && sha256sum -c "$APK_ASSET.sha256")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-assets-android
+          path: dist/*
+      - name: Remove the decoded keystore and keystore.properties
+        if: always()
+        run: rm -f apps/phone/src-tauri/gen/android/keystore.properties "$RUNNER_TEMP/keystore.jks" "$RUNNER_TEMP/apksigner.txt"
+  release:
+    name: publish the GitHub release
+    needs: [version, build, android]
+    if: ${{ !cancelled() && needs.version.result == 'skipped' && needs.build.result == 'success' && needs.android.result == 'success' }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-assets
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-assets-android
+          path: dist
+      - name: Verify the downloaded APK and its checksum
+        env:
+          VERSION: ${{ needs.android.outputs.version }}
+        run: |
+          name="statsbiker-${VERSION}-android-arm64-v8a.apk"
+          test -f "dist/$name"
+          (cd dist && sha256sum -c "$name.sha256")
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.build.outputs.tag }}
+          files: |
+            dist/*.tar.gz
+            dist/*.AppImage
+            dist/*.apk
+            dist/*.sha256
+          fail_on_unmatched_files: true
+"""
+
+PLAN_FIXTURE = """# plan
+
+## 7. How to run this plan
+
+6. **The operator's device acceptance at the stop point after order 66** (recorded on BE-98's card):
+   1. Download `statsbiker-<v>-android-arm64-v8a.apk` from the release and check `.sha256`; the footer shows `Version <v>`.
+   2. Install on the Android 12+ phone (sideload or `adb install`).
+   3. `Start workout` → `Choose` → `GO` (three taps).
+   5. Install the next version over this one without uninstalling (same signing key).
+"""
+
+
 def gen_tracked_files() -> list[str]:
     """The committed gen/android project files (manifest, gradle, wrapper, activity, resources)."""
     return [
@@ -1419,6 +2044,8 @@ def valid_sources() -> dict[str, Any]:
                 "}\n"
             ),
         },
+        "release": RELEASE_FIXTURE,
+        "plan": PLAN_FIXTURE,
         "git_ignore": {
             "gen_android": False,
             "gen_source": False,
@@ -2148,6 +2775,443 @@ def self_test() -> list[str]:
         ),
         "`Secrets.init(applicationContext)` must run after",
     )
+
+    # 14: BE-98 (PLT-01, D-APK-8, NFR-64) — the release workflow's android job,
+    # the asset naming pattern, the verification before upload, the release
+    # job's wiring, the untouched laptop release path and the plan's device
+    # acceptance checklist.
+
+    def release_plant(label: str, old: str, new: str, needle: str) -> None:
+        plant(label, lambda s: s.__setitem__("release", s["release"].replace(old, new)), needle)
+
+    release_plant(
+        "release android job missing",
+        "  android:\n    name: build, sign and verify the android APK (arm64-v8a)",
+        "  android-old:\n    name: build, sign and verify the android APK (arm64-v8a)",
+        "job `android` not found",
+    )
+    release_plant(
+        "release android job name lost",
+        "    name: build, sign and verify the android APK (arm64-v8a)",
+        "    name: android apk",
+        RELEASE_ANDROID_JOB_NAME,
+    )
+    release_plant(
+        "release android needs version lost",
+        "    needs: version\n    if: ${{ !cancelled() && needs.version.result == 'skipped' }}",
+        "    if: ${{ !cancelled() && needs.version.result == 'skipped' }}",
+        "the version dependency",
+    )
+    release_plant(
+        "release android run condition changed",
+        "    if: ${{ !cancelled() && needs.version.result == 'skipped' }}",
+        "    if: ${{ !cancelled() && needs.version.result == 'success' }}",
+        "the run condition of build",
+    )
+    release_plant(
+        "release android checkout ref lost",
+        "          ref: ${{ needs.version.outputs.tag || inputs.rebuild_tag || github.ref_name }}",
+        "          ref: main",
+        "the checkout at the tag",
+    )
+    release_plant(
+        "release android release-version check lost",
+        '          python3 scripts/release-version.py check --tag "$TAG"',
+        "          true",
+        "release-version.py check --tag",
+    )
+    release_plant(
+        "release android export-version check lost",
+        "          python3 scripts/export-version.py --check",
+        "          true",
+        "export-version.py --check",
+    )
+    release_plant(
+        "release android python 3.12 lost",
+        "          python-version: '3.12'",
+        "          python-version: '3.10'",
+        "python 3.12",
+    )
+    release_plant(
+        "release android JDK setup lost",
+        "      - uses: actions/setup-java@v4",
+        "      - uses: actions/setup-java@v3",
+        "JDK setup action",
+    )
+    release_plant(
+        "release android JDK 21",
+        "          java-version: '17'",
+        "          java-version: '21'",
+        "JDK 17",
+    )
+    release_plant(
+        "release android Android SDK setup lost",
+        "      - uses: android-actions/setup-android@v3",
+        "      - uses: actions/setup-android@v1",
+        "Android SDK command-line tools setup",
+    )
+    release_plant(
+        "release android NDK pin lost",
+        "          ndk-version: r27d",
+        "          ndk-version: r26b",
+        "pinned NDK r27d",
+    )
+    release_plant(
+        "release android NDK_HOME lost",
+        "          NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}",
+        "          FOO: bar",
+        "NDK_HOME exported from the NDK step",
+    )
+    release_plant(
+        "release android rust target lost",
+        "          targets: aarch64-linux-android",
+        "          targets: x86_64-unknown-linux-gnu",
+        "aarch64-linux-android Rust target",
+    )
+    release_plant(
+        "release android node 24 lost",
+        "          node-version: 24",
+        "          node-version: 22",
+        "node 24",
+    )
+    release_plant(
+        "release android ui build lost",
+        "          npm ci\n          npm run build",
+        "          true",
+        "ui npm ci",
+    )
+    release_plant(
+        "release android tauri-cli install lost",
+        "      - run: cargo install --locked tauri-cli --version '^2'",
+        "      - run: cargo install tauri-cli",
+        "the tauri-cli install",
+    )
+    release_plant(
+        "release android committed-tree assertion lost",
+        "      - name: Assert the committed gen/android tree\n        run: |\n          test -f apps/phone/src-tauri/gen/android/app/src/main/AndroidManifest.xml\n",
+        "",
+        "the assertion of the committed gen/android tree",
+    )
+    release_plant(
+        "release android-version write lost",
+        "      - run: python3 scripts/android-version.py --write apps/phone/src-tauri/gen/android/app/tauri.properties",
+        "      - run: true",
+        "android-version.py --write",
+    )
+    release_plant(
+        "release ANDROID_KEY_BASE64 secret lost",
+        "          ANDROID_KEY_BASE64: ${{ secrets.ANDROID_KEY_BASE64 }}",
+        "          ANDROID_KEY_BASE64: x",
+        "the ANDROID_KEY_BASE64 secret",
+    )
+    release_plant(
+        "release ANDROID_KEY_ALIAS secret lost",
+        "          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}",
+        "          ANDROID_KEY_ALIAS: x",
+        "the ANDROID_KEY_ALIAS secret",
+    )
+    release_plant(
+        "release ANDROID_KEY_PASSWORD secret lost",
+        "          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}",
+        "          ANDROID_KEY_PASSWORD: x",
+        "the ANDROID_KEY_PASSWORD secret",
+    )
+    release_plant(
+        "release keystore decode lost",
+        '          printf \'%s\' "$ANDROID_KEY_BASE64" | base64 -d > "$RUNNER_TEMP/keystore.jks"',
+        "          true",
+        "the base64 keystore decode",
+    )
+    release_plant(
+        "release unsigned refusal lost",
+        '            echo "::error::refusing to build an unsigned release APK"',
+        "            true",
+        "refusing to build an unsigned release APK",
+    )
+    release_plant(
+        "release unsigned fallback back",
+        "          if [ \"$missing\" -ne 0 ]; then",
+        '          if [ "$missing" -ne 0 ]; then\n            echo "APK_SIGNED=0" >> "$GITHUB_ENV"',
+        "must not carry the unsigned PR/main path",
+    )
+    release_plant(
+        "release ref_type signing guard back",
+        "          if [ \"$missing\" -ne 0 ]; then",
+        '          ANDROID_SIGNING_REQUIRED: ${{ github.ref_type == \'tag\' }}\n          if [ "$missing" -ne 0 ]; then',
+        "must not carry the `github.ref_type` signing guard",
+    )
+    release_plant(
+        "release android sim variant back",
+        "        run: cargo tauri android build --apk --target aarch64 --features shell,ble --ci",
+        "        run: cargo tauri android build --apk --target aarch64 --features shell,sim --ci",
+        "must not carry the sim variant",
+    )
+    release_plant(
+        "release android radio build lost",
+        "        run: cargo tauri android build --apk --target aarch64 --features shell,ble --ci",
+        "        run: cargo tauri android build --apk --target aarch64 --features shell --ci",
+        "the one-ABI radio APK build",
+    )
+    release_plant(
+        "release android init back",
+        "      - name: Assert the committed gen/android tree",
+        "      - name: Init\n        run: cargo tauri android init --ci\n      - name: Assert the committed gen/android tree",
+        "must not carry calling `cargo tauri android init`",
+    )
+    release_plant(
+        "release android aapt2 badging lost",
+        '          "$AAPT2" dump badging "$APK" | tee "$BADGING"',
+        '          "$AAPT2" dump xmltree "$APK"',
+        "aapt2 dump badging",
+    )
+    release_plant(
+        "release android identifier assertion lost",
+        "package: name='de.xy8000.statsbiker'",
+        "package: name='de.lpeters3.statsbiker'",
+        "the aapt2 package name assertion",
+    )
+    release_plant(
+        "release android versionCode assertion lost",
+        "versionCode='${VERSION_CODE}'",
+        "versionCode='1'",
+        "the aapt2 versionCode assertion",
+    )
+    release_plant(
+        "release android versionName assertion lost",
+        "versionName='${VERSION_NAME}'",
+        "versionName='1.0'",
+        "the aapt2 versionName assertion",
+    )
+    release_plant(
+        "release android versionName not from the tag",
+        '          VERSION_NAME="$TAG_VERSION"',
+        '          VERSION_NAME="$DERIVED_VERSION"',
+        "the aapt2 versionName coming from the tag",
+    )
+    release_plant(
+        "release android minSdk assertion lost",
+        "          grep -q \"^minSdkVersion:'24'$\" \"$BADGING\"",
+        "          true",
+        "the aapt2 minSdkVersion 24 assertion",
+    )
+    release_plant(
+        "release android permissions assertions lost",
+        '          grep -q "^uses-permission: name=\'android.permission.BLUETOOTH_SCAN\'" "$PERMISSIONS"',
+        "          true",
+        "the aapt2 BLUETOOTH_SCAN permission assertion",
+    )
+    release_plant(
+        "release android apksigner lost",
+        '          "$APKSIGNER" verify --print-certs --verbose "$APK" | tee "$SIGNER_OUT"',
+        '          "$APKSIGNER" verify "$APK"',
+        "apksigner verify --print-certs --verbose",
+    )
+    release_plant(
+        "release android cert digest line lost",
+        "Signer #1 certificate SHA-256 digest",
+        "Signer #1 certificate",
+        "the signer certificate SHA-256 line",
+    )
+    release_plant(
+        "release android cert variable lost",
+        "          ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}",
+        "          ANDROID_CERT_SHA256: x",
+        "the ANDROID_CERT_SHA256 repository variable",
+    )
+    release_plant(
+        "release android cert digest read from secrets",
+        "          ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}",
+        "          ANDROID_CERT_SHA256: ${{ secrets.ANDROID_CERT_SHA256 }}",
+        "only the three signing secrets",
+    )
+    release_plant(
+        "release android extra secret reference",
+        "          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}",
+        "          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}\n"
+        "          OTHER_TOKEN: ${{ secrets.OTHER_TOKEN }}",
+        "only the three signing secrets",
+    )
+    release_plant(
+        "release android echoes a signing secret",
+        '          printf \'%s\' "$ANDROID_KEY_BASE64"',
+        '          echo "$ANDROID_KEY_BASE64"\n          printf \'%s\' "$ANDROID_KEY_BASE64"',
+        "echoes a signing secret",
+    )
+    release_plant(
+        "release android asset naming pattern lost",
+        '          ASSET="statsbiker-${VERSION_NAME}-android-arm64-v8a.apk"',
+        '          ASSET="app.apk"',
+        "the asset naming pattern",
+    )
+    release_plant(
+        "release android sha256 packaging lost",
+        '          (cd dist && sha256sum "$APK_ASSET" > "$APK_ASSET.sha256")',
+        "          true",
+        "the `.sha256` packaging of the APK",
+    )
+    release_plant(
+        "release android sha256 check lost",
+        '          (cd dist && sha256sum -c "$APK_ASSET.sha256")',
+        "          true",
+        "the checksum verification of the packaged APK",
+    )
+    release_plant(
+        "release android artifact name lost",
+        "          name: release-assets-android\n          path: dist/*",
+        "          name: release-assets\n          path: dist/*",
+        "the Android release-asset artifact upload",
+    )
+    release_plant(
+        "release android keystore cleanup lost",
+        '        run: rm -f apps/phone/src-tauri/gen/android/keystore.properties "$RUNNER_TEMP/keystore.jks" "$RUNNER_TEMP/apksigner.txt"',
+        "        run: true",
+        "the keystore.properties cleanup",
+    )
+    release_plant(
+        "release android uploads before the signer assertion",
+        "        run: cargo tauri android build --apk --target aarch64 --features shell,ble --ci\n",
+        "        run: cargo tauri android build --apk --target aarch64 --features shell,ble --ci\n"
+        "      - uses: actions/upload-artifact@v4\n"
+        "        with:\n"
+        "          name: release-assets-early\n",
+        "before the Android release-asset upload",
+    )
+    release_plant(
+        "release job android dependency lost",
+        "    needs: [version, build, android]",
+        "    needs: [version, build]",
+        "the android dependency in `needs: [version, build, android]`",
+    )
+    release_plant(
+        "release job android result condition lost",
+        " && needs.android.result == 'success'",
+        "",
+        "the android result condition",
+    )
+    release_plant(
+        "release job android asset download lost",
+        "          name: release-assets-android\n          path: dist",
+        "          name: release-assets-android\n          path: tmp",
+        "must download the release-assets-android artifact into dist/",
+    )
+    release_plant(
+        "release job laptop asset download lost",
+        "          name: release-assets\n          path: dist",
+        "          name: release-assets\n          path: tmp",
+        "the download of the laptop's `release-assets` artifact into dist/",
+    )
+    release_plant(
+        "release job downloaded APK checksum check lost",
+        '          (cd dist && sha256sum -c "$name.sha256")',
+        "          true",
+        "the downloaded APK's checksum verification",
+    )
+    release_plant(
+        "release job APK name lost",
+        '          name="statsbiker-${VERSION}-android-arm64-v8a.apk"',
+        '          name="app.apk"',
+        "the APK asset name in the release job",
+    )
+    release_plant(
+        "release job dist/*.apk lost",
+        "            dist/*.apk\n",
+        "",
+        "dist/*.apk in the published file list",
+    )
+    release_plant(
+        "release job dist/*.AppImage lost",
+        "            dist/*.AppImage\n",
+        "",
+        "dist/*.AppImage in the published file list",
+    )
+    release_plant(
+        "release job dist/*.sha256 lost",
+        "            dist/*.sha256\n",
+        "",
+        "dist/*.sha256 in the published file list",
+    )
+    release_plant(
+        "release job fail_on_unmatched_files lost",
+        "          fail_on_unmatched_files: true",
+        "          fail_on_unmatched_files: false",
+        "fail_on_unmatched_files: true",
+    )
+    release_plant(
+        "laptop release build changed",
+        "      - run: cargo build --release --locked -p sb-shell-laptop --features shell,ble,custom-protocol",
+        "      - run: cargo build --release --locked -p sb-shell-laptop --features shell,ble",
+        "the laptop release build",
+    )
+    release_plant(
+        "laptop AppImage step lost",
+        "            --bundles appimage \\",
+        "            --bundles deb \\",
+        "the AppImage bundle step",
+    )
+    release_plant(
+        "laptop tarball checksum lost",
+        '          (cd dist && sha256sum "${name}.tar.gz" > "${name}.tar.gz.sha256")',
+        "          true",
+        "the tarball checksum",
+    )
+    release_plant(
+        "laptop release-assets upload lost",
+        "          name: release-assets\n          path: dist/*",
+        "          name: release-assets-laptop\n          path: dist/*",
+        "the laptop's `release-assets` artifact upload",
+    )
+    release_plant(
+        "laptop release notes step lost",
+        '        run: python3 scripts/release-notes.py --tag "$TAG" --out release-notes.md',
+        "        run: true",
+        "the release notes step",
+    )
+
+    # The plan's §7 device-acceptance checklist (BE-98).
+    plant(
+        "plan device checklist heading lost",
+        lambda s: s.__setitem__(
+            "plan",
+            s["plan"].replace(
+                "6. **The operator's device acceptance at the stop point after order 66**", ""
+            ),
+        ),
+        "the device-acceptance checklist (§7 step 6)",
+    )
+    plant(
+        "plan download + .sha256 step lost",
+        lambda s: s.__setitem__(
+            "plan",
+            s["plan"].replace(
+                "Download `statsbiker-<v>-android-arm64-v8a.apk` from the release and check `.sha256`",
+                "Download the APK",
+            ),
+        ),
+        "the checklist's download + `.sha256` step",
+    )
+    plant(
+        "plan install step lost",
+        lambda s: s.__setitem__("plan", s["plan"].replace("Install on the Android 12+ phone", "Install the app")),
+        "the checklist's install step",
+    )
+    plant(
+        "plan three-taps step lost",
+        lambda s: s.__setitem__(
+            "plan", s["plan"].replace("`Start workout` → `Choose` → `GO` (three taps)", "start a workout")
+        ),
+        "the checklist's three-taps step",
+    )
+    plant(
+        "plan same-signing-key update step lost",
+        lambda s: s.__setitem__(
+            "plan",
+            s["plan"].replace(
+                "Install the next version over this one without uninstalling (same signing key)",
+                "Install the next version",
+            ),
+        ),
+        "the checklist's same-signing-key update step",
+    )
     return failures
 
 
@@ -2200,6 +3264,8 @@ def main(argv: list[str]) -> int:
         PLATFORMS,
         ARCH,
         CI,
+        RELEASE,
+        PLAN,
         GITIGNORE,
         ROOT / MANIFEST_REL,
         ROOT / PROGUARD_REL,
@@ -2238,6 +3304,8 @@ def main(argv: list[str]) -> int:
             "platforms": PLATFORMS.read_text(encoding="utf-8"),
             "arch": ARCH.read_text(encoding="utf-8"),
             "ci": CI.read_text(encoding="utf-8"),
+            "release": RELEASE.read_text(encoding="utf-8"),
+            "plan": PLAN.read_text(encoding="utf-8"),
             "gitignore": GITIGNORE.read_text(encoding="utf-8"),
             "tracked_android": tracked_android,
             "tracked_secret_files": tracked_secret_files,
@@ -2293,7 +3361,14 @@ def main(argv: list[str]) -> int:
         "btleplug ProGuard keep rules, the carried btleplug Java sources and Ble.kt "
         "(BE-95), Ble.init() in MainActivity.onCreate, no location API in the app "
         "sources, only the three signing secrets. references, signing key material "
-        "ignored and no tracked keystore agree"
+        "ignored and no tracked keystore agree; release.yml's android job builds the "
+        "signed tag APK (shell,ble, the three secrets required — never unsigned), "
+        "asserts the tag's versionName/versionCode/minSdk/identifier with aapt2 and the "
+        "signer with apksigner against ANDROID_CERT_SHA256 BEFORE packaging "
+        "dist/statsbiker-<v>-android-arm64-v8a.apk + .sha256, uploads "
+        "release-assets-android, the release job needs the android job and publishes "
+        "dist/*.apk beside the untouched laptop files, and the plan's §7 step 6 "
+        "device-acceptance checklist is in place (BE-98)"
     )
     return 0
 

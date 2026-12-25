@@ -88,11 +88,28 @@ name: release
 #     Cargo.toml, so a tag and the one version source can never disagree.
 #
 # ── Scope ───────────────────────────────────────────────────────────────────
-# Linux laptop (x86_64) first: a tarball with the `statsbiker` binary (built
-# with `--features shell,ble,custom-protocol`, so the window embeds ui/dist
-# instead of loading the Vite dev server), README, licences and a sha256
-# checksum.
-# Windows and Android follow.
+# Linux laptop (x86_64): a tarball with the `statsbiker` binary (built with
+# `--features shell,ble,custom-protocol`, so the window embeds ui/dist instead
+# of loading the Vite dev server), README, licences and a sha256 checksum; the
+# Linux AppImage (Tauri v2 bundler) and its sha256.
+#
+# Android (arm64-v8a) — BE-98 (PLT-01, CAP-07 AC1, D-APK-8, Q53 = a, Q55 = c):
+# the `android` job builds the phone shell's radio APK (`sb-shell-phone`,
+# `--features shell,ble`, the one ABI aarch64 — D-APK-4/D-APK-6) with the
+# operator's release keystore from GitHub Secrets (D-APK-8), asserts the built
+# APK with `aapt2 dump badging` (identifier `de.xy8000.statsbiker`, the tag's
+# versionName, the derived versionCode, `minSdkVersion 24`) and `apksigner
+# verify --print-certs` (the signer certificate SHA-256 = the repository
+# variable ANDROID_CERT_SHA256) BEFORE it is packaged, and attaches
+# `statsbiker-<v>-android-arm64-v8a.apk` and its `.sha256` beside the tarball
+# and the AppImage. The steps mirror the `android (apk, aarch64)` job of
+# platforms.yml (BE-91 … BE-97) so a PR proves what the tag builds. A release
+# build always requires the three signing secrets — an unsigned APK is refused
+# (D-APK-8; the PR-time unsigned build lives in platforms.yml only). A red
+# `android` job blocks the release (NFR-64). The install, start, three-taps,
+# one-ride and BLE pass at the stop point after order 66 is the operator's
+# device acceptance (plan §7 step 6).
+# Windows follows.
 
 on:
   workflow_dispatch:
@@ -462,12 +479,334 @@ jobs:
           path: release-notes.md
           retention-days: 7
 
-  # Publish only when the build is green: a red build blocks the release
-  # (NFR-64).
+  # BE-98 (PLT-01, CAP-07 AC1, D-APK-8, Q53 = a, Q55 = c): the Android APK as a
+  # release asset. Runs only when the version job was skipped: a pushed v* tag
+  # (including the signed tag cut after merging the release PR) or a
+  # workflow_dispatch with rebuild_tag — like `build`. The toolchain and steps
+  # are those of the `android (apk, aarch64)` job of platforms.yml (BE-91,
+  # BE-92, BE-93, BE-95, BE-97): gen/android is committed source (requirements
+  # §15, BE-92), tauri.properties is derived from Cargo.toml (D-APK-5), the
+  # build is the radio variant `shell,ble` for aarch64 (D-APK-4, D-APK-6).
+  # A release build ALWAYS requires the operator's release keystore from GitHub
+  # Secrets (D-APK-8): an unsigned APK is refused, the built APK is asserted
+  # with aapt2 (the TAG's version) and apksigner (the certificate SHA-256 =
+  # the repository variable ANDROID_CERT_SHA256) BEFORE it is packaged, and a
+  # red android job keeps the release from publishing (NFR-64).
+  android:
+    name: build, sign and verify the android APK (arm64-v8a)
+    needs: version
+    if: ${{ !cancelled() && needs.version.result == 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.tag || inputs.rebuild_tag || github.ref_name }}
+          fetch-depth: 0
+
+      # scripts/release-version.py needs tomllib (3.11+); pinned the way
+      # `build` pins it.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Tag and the one version source must agree
+        id: version
+        env:
+          TAG: ${{ needs.version.outputs.tag || inputs.rebuild_tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          case "$TAG" in
+            v*) ;;
+            *)
+              echo "::error::tag '${TAG}' does not start with 'v'"
+              exit 1
+              ;;
+          esac
+          python3 scripts/release-version.py check --tag "$TAG"
+          python3 scripts/export-version.py --check
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+          echo "android build: tag ${TAG} agrees with Cargo.toml (version ${TAG#v})"
+
+      - name: Set up JDK 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up the Android SDK command-line tools (licenses accepted)
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - uses: nttld/setup-ndk@v1
+        id: ndk
+        with:
+          ndk-version: r27d
+
+      - name: Install the Android SDK platform and build-tools the build names
+        run: |
+          set -euo pipefail
+          GEN_GRADLE="apps/phone/src-tauri/gen/android/app/build.gradle.kts"
+          # gen/android is committed (BE-92, requirements §15): the numbers come
+          # from the committed build.gradle.kts, never guessed — the same step
+          # as platforms.yml `android (apk, aarch64)`.
+          test -f "$GEN_GRADLE"
+          COMPILE_SDK="$(sed -n 's/^[[:space:]]*compileSdk[[:space:]]*=[[:space:]]*\([0-9][0-9.]*\).*/\1/p' "$GEN_GRADLE" | head -n 1 || true)"
+          BUILD_TOOLS="$(sed -n 's/^[[:space:]]*buildToolsVersion[[:space:]]*=[[:space:]]*"\([0-9.]*\)".*/\1/p' "$GEN_GRADLE" | head -n 1 || true)"
+          : "${BUILD_TOOLS:=36.0.0}"
+          if [ -z "$COMPILE_SDK" ]; then
+            echo "::error::$GEN_GRADLE names no compileSdk"
+            exit 1
+          fi
+          case "$COMPILE_SDK" in
+            *.*) PLATFORM="platforms;android-${COMPILE_SDK}" ;;
+            *)
+              if [ "$COMPILE_SDK" -ge 37 ]; then
+                PLATFORM="platforms;android-${COMPILE_SDK}.0"
+              else
+                PLATFORM="platforms;android-${COMPILE_SDK}"
+              fi
+              ;;
+          esac
+          echo "compileSdk=${COMPILE_SDK} -> ${PLATFORM}; build-tools;${BUILD_TOOLS}"
+          sdkmanager "platform-tools" "${PLATFORM}" "build-tools;${BUILD_TOOLS}"
+          echo "ANDROID_BUILD_TOOLS=${BUILD_TOOLS}" >> "$GITHUB_ENV"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      # generate_context! reads frontendDist (../../../ui/dist) at compile time.
+      - name: Build ui/dist (the phone shell's frontendDist)
+        working-directory: ui
+        run: |
+          npm ci
+          npm run build
+
+      - name: The version the tag names is in the built web bundle
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          if ! grep -q "${VERSION}" ui/dist/assets/*.js; then
+            echo "::error::ui/dist does not carry version ${VERSION}"
+            exit 1
+          fi
+          echo "ui/dist carries version ${VERSION}"
+
+      - name: The built bundle is in place for frontendDist
+        run: test -s ui/dist/index.html
+
+      - name: Install tauri-cli (the same command as the android (apk) job)
+        run: cargo install --locked tauri-cli --version '^2'
+
+      # BE-92 (requirements §15): gen/android is committed source; this job
+      # asserts the tree and never generates it (no init call).
+      - name: Assert the committed gen/android tree (BE-92, requirements §15)
+        run: |
+          set -euo pipefail
+          test -f apps/phone/src-tauri/gen/android/app/src/main/AndroidManifest.xml
+          test -f apps/phone/src-tauri/gen/android/app/build.gradle.kts
+          test -f apps/phone/src-tauri/gen/android/gradlew
+          test -x apps/phone/src-tauri/gen/android/gradlew
+          test -f apps/phone/src-tauri/gen/android/gradle/wrapper/gradle-wrapper.properties
+          test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/MainActivity.kt
+          test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/Ble.kt
+          test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/Secrets.kt
+          test -f apps/phone/src-tauri/gen/android/app/src/main/java/com/nonpolynomial/btleplug/android/impl/Adapter.java
+          test ! -e apps/phone/src-tauri/gen/android/app/tauri.properties
+          test ! -e apps/phone/src-tauri/gen/android/local.properties
+          echo "gen/android is the committed tree; the Android project is not generated here"
+
+      # D-APK-5: tauri.conf.json carries no `version`, so tauri-cli writes no
+      # tauri.properties; the generated build.gradle.kts reads this file.
+      - name: Derive gen/android/app/tauri.properties from Cargo.toml (D-APK-5)
+        run: |
+          python3 scripts/android-version.py --write apps/phone/src-tauri/gen/android/app/tauri.properties
+          cat apps/phone/src-tauri/gen/android/app/tauri.properties
+
+      # BE-97 / D-APK-8 / Q53 = a: a release build is signed with the operator's
+      # release keystore from GitHub Secrets only — never unsigned. The values
+      # are never echoed (plan §2.3 item 12).
+      - name: Require the release keystore from GitHub Secrets (BE-97, D-APK-8)
+        env:
+          ANDROID_KEY_BASE64: ${{ secrets.ANDROID_KEY_BASE64 }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          PROPERTIES="apps/phone/src-tauri/gen/android/keystore.properties"
+          rm -f "$PROPERTIES" "$RUNNER_TEMP/keystore.jks"
+          missing=0
+          for name in ANDROID_KEY_BASE64 ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!name:-}" ]; then
+              missing=$((missing + 1))
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            echo "::error::a release build requires the signing secrets ANDROID_KEY_BASE64, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD (D-APK-8, Q53 = a) — ${missing} of 3 missing; refusing to build an unsigned release APK"
+            exit 1
+          fi
+          umask 077
+          printf '%s' "$ANDROID_KEY_BASE64" | base64 -d > "$RUNNER_TEMP/keystore.jks"
+          test -s "$RUNNER_TEMP/keystore.jks"
+          printf 'keyAlias=%s\npassword=%s\nstoreFile=%s\n' \
+            "$ANDROID_KEY_ALIAS" "$ANDROID_KEY_PASSWORD" "$RUNNER_TEMP/keystore.jks" > "$PROPERTIES"
+          echo "Release signing keystore decoded from GitHub Secrets into $RUNNER_TEMP/keystore.jks; gen/android/keystore.properties written — the release APK is signed with the operator's keystore (D-APK-8)."
+
+      # BE-95 (D-APK-4, D-APK-6, Q54 = a), BE-97: the radio build for arm64,
+      # signed with the release signing config in app/build.gradle.kts.
+      - name: Build the signed release APK for aarch64 — the radio build (D-APK-4, BE-95, BE-97)
+        working-directory: apps/phone/src-tauri
+        env:
+          NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+        run: cargo tauri android build --apk --target aarch64 --features shell,ble --ci
+
+      # Before upload (BE-98): the built APK carries the identifier (Q55 = c),
+      # the TAG's versionName (the release contract, D-APK-5), the derived
+      # versionCode, minSdkVersion 24, the BE-93 permissions, the optional BLE
+      # feature, the btleplug classes and the arm64 native library.
+      - name: Assert package, version, minSdk and the radio payload with aapt2/unzip
+        env:
+          TAG_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -z "$SDK" ]; then
+            echo "::error::no ANDROID_HOME/ANDROID_SDK_ROOT"
+            exit 1
+          fi
+          AAPT2="$SDK/build-tools/${ANDROID_BUILD_TOOLS}/aapt2"
+          test -x "$AAPT2"
+          APK="$(find apps/phone/src-tauri/gen/android/app/build/outputs/apk -type f -name '*.apk' | sort | head -n 1 || true)"
+          if [ -z "$APK" ]; then
+            echo "::error::no APK under gen/android/app/build/outputs/apk"
+            find apps/phone/src-tauri/gen/android/app/build -maxdepth 4 -ls || true
+            exit 1
+          fi
+          echo "built APK: $APK"
+          DERIVED_VERSION="$(python3 scripts/android-version.py --print-version)"
+          if [ "$DERIVED_VERSION" != "$TAG_VERSION" ]; then
+            echo "::error::Cargo.toml names version ${DERIVED_VERSION}, the tag names v${TAG_VERSION}"
+            exit 1
+          fi
+          VERSION_NAME="$TAG_VERSION"
+          VERSION_CODE="$(python3 scripts/android-version.py --print-version-code)"
+          BADGING="$RUNNER_TEMP/badging.txt"
+          "$AAPT2" dump badging "$APK" | tee "$BADGING"
+          grep -q "^package: name='de.xy8000.statsbiker' versionCode='${VERSION_CODE}' versionName='${VERSION_NAME}'" "$BADGING"
+          grep -q "^minSdkVersion:'24'$" "$BADGING"
+          PERMISSIONS="$RUNNER_TEMP/permissions.txt"
+          "$AAPT2" dump permissions "$APK" | tee "$PERMISSIONS"
+          grep -q "^uses-permission: name='android.permission.BLUETOOTH_SCAN'" "$PERMISSIONS"
+          grep -q "^uses-permission: name='android.permission.BLUETOOTH_CONNECT'" "$PERMISSIONS"
+          grep -q "^uses-permission: name='android.permission.ACCESS_FINE_LOCATION'" "$PERMISSIONS"
+          grep -q "^[[:space:]]*uses-feature-not-required: name='android.hardware.bluetooth_le'" "$BADGING"
+          ! grep -q "^[[:space:]]*uses-feature: name='android.hardware.bluetooth_le'" "$BADGING"
+          DEX_STRINGS="$RUNNER_TEMP/dex-strings.txt"
+          unzip -p "$APK" 'classes*.dex' | strings -a > "$DEX_STRINGS"
+          grep -qF 'Lcom/nonpolynomial/btleplug/android/impl/Adapter;' "$DEX_STRINGS"
+          grep -qF 'Lcom/nonpolynomial/btleplug/android/impl/Peripheral;' "$DEX_STRINGS"
+          grep -qF 'Lio/github/gedgygedgy/rust/ops/FnAdapter;' "$DEX_STRINGS"
+          grep -qF 'Lio/github/gedgygedgy/rust/stream/Stream;' "$DEX_STRINGS"
+          APK_LISTING="$RUNNER_TEMP/apk-listing.txt"
+          unzip -l "$APK" > "$APK_LISTING"
+          grep -qF 'lib/arm64-v8a/libsb_shell_phone_lib.so' "$APK_LISTING"
+          ASSET="statsbiker-${VERSION_NAME}-android-arm64-v8a.apk"
+          cp "$APK" "$RUNNER_TEMP/$ASSET"
+          echo "APK_ASSET=$ASSET" >> "$GITHUB_ENV"
+          ls -l "$RUNNER_TEMP/$ASSET"
+
+      # BE-97 (D-APK-8, Q53 = a): apksigner must verify the release APK and
+      # its signer certificate SHA-256 must equal the repository variable
+      # ANDROID_CERT_SHA256 (the certificate is public, the key stays in
+      # GitHub Secrets). Before upload: an unsigned or foreign-signed APK is
+      # never published.
+      - name: Assert the release signer with apksigner (BE-97, D-APK-8)
+        env:
+          ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -z "$SDK" ]; then
+            echo "::error::no ANDROID_HOME/ANDROID_SDK_ROOT"
+            exit 1
+          fi
+          APKSIGNER="$SDK/build-tools/${ANDROID_BUILD_TOOLS}/apksigner"
+          test -x "$APKSIGNER"
+          APK="$RUNNER_TEMP/$APK_ASSET"
+          test -f "$APK"
+          case "$APK" in
+            *-unsigned.apk)
+              echo "::error::the release APK is unsigned: $APK (D-APK-8: a release is signed with the operator's keystore)"
+              exit 1
+              ;;
+          esac
+          SIGNER_OUT="$RUNNER_TEMP/apksigner.txt"
+          "$APKSIGNER" verify --print-certs --verbose "$APK" | tee "$SIGNER_OUT"
+          grep -qx 'Verifies' "$SIGNER_OUT"
+          if [ -z "${ANDROID_CERT_SHA256:-}" ]; then
+            echo "::error::the repository variable ANDROID_CERT_SHA256 is not set — the release signer cannot be asserted (D-APK-8)"
+            exit 1
+          fi
+          ACTUAL="$(sed -n 's/^Signer #1 certificate SHA-256 digest: *//p' "$SIGNER_OUT" | head -n 1 | tr -d ':[:space:]' | tr 'A-F' 'a-f')"
+          EXPECTED="$(printf '%s' "$ANDROID_CERT_SHA256" | tr -d ':[:space:]' | tr 'A-F' 'a-f')"
+          if [ -z "$ACTUAL" ]; then
+            echo "::error::apksigner printed no signer certificate SHA-256 for $APK"
+            exit 1
+          fi
+          if [ "$ACTUAL" != "$EXPECTED" ]; then
+            echo "::error::the APK signer certificate SHA-256 ${ACTUAL} does not match the repository variable ANDROID_CERT_SHA256 ${EXPECTED} (D-APK-8: the signing key never changes)"
+            exit 1
+          fi
+          echo "release signer verified: apksigner verifies the APK and the certificate SHA-256 matches ANDROID_CERT_SHA256 (${ACTUAL})"
+
+      - name: Package the APK and its checksum into dist/ (BE-98)
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          install -m 0644 "$RUNNER_TEMP/$APK_ASSET" "dist/$APK_ASSET"
+          (cd dist && sha256sum "$APK_ASSET" > "$APK_ASSET.sha256")
+          (cd dist && sha256sum -c "$APK_ASSET.sha256")
+          ls -l dist
+
+      # upload-artifact@v4 keeps artifact names unique within a workflow run,
+      # so the Android asset set travels as `release-assets-android`; the
+      # `release` job downloads it into dist/ beside the laptop's
+      # `release-assets`.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-assets-android
+          path: dist/*
+          retention-days: 7
+
+      # No secret material is left behind in the workspace after the run.
+      - name: Remove the decoded keystore and keystore.properties
+        if: always()
+        run: |
+          rm -f apps/phone/src-tauri/gen/android/keystore.properties "$RUNNER_TEMP/keystore.jks" "$RUNNER_TEMP/apksigner.txt"
+
+  # Publish only when the build and the APK are green: a red build or a red
+  # android job blocks the release (NFR-64, BE-98).
   release:
     name: publish the GitHub release
-    needs: [version, build]
-    if: ${{ !cancelled() && needs.version.result == 'skipped' && needs.build.result == 'success' }}
+    needs: [version, build, android]
+    if: ${{ !cancelled() && needs.version.result == 'skipped' && needs.build.result == 'success' && needs.android.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -478,12 +817,33 @@ jobs:
           name: release-assets
           path: dist
 
+      # BE-98: the Android APK and its .sha256 land in dist/ beside the
+      # tarball and the AppImage (upload-artifact@v4 keeps artifact names
+      # unique per run, so the android job's set has its own name).
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-assets-android
+          path: dist
+
       - uses: actions/download-artifact@v4
         with:
           name: release-notes
           path: notes
 
-      - name: Publish vX.Y.Z with the tarball, AppImage, their checksums and the notes
+      # The downloaded APK must be the asset the android job signed and
+      # checksummed: statsbiker-<v>-android-arm64-v8a.apk + .sha256 (BE-98).
+      - name: Verify the downloaded APK and its checksum (BE-98)
+        env:
+          VERSION: ${{ needs.android.outputs.version }}
+        run: |
+          set -euo pipefail
+          name="statsbiker-${VERSION}-android-arm64-v8a.apk"
+          test -f "dist/$name"
+          test -f "dist/$name.sha256"
+          (cd dist && sha256sum -c "$name.sha256")
+          ls -l dist
+
+      - name: Publish vX.Y.Z with the tarball, AppImage, APK, their checksums and the notes
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.build.outputs.tag }}
@@ -492,6 +852,7 @@ jobs:
           files: |
             dist/*.tar.gz
             dist/*.AppImage
+            dist/*.apk
             dist/*.sha256
           fail_on_unmatched_files: true
           generate_release_notes: false

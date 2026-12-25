@@ -140,10 +140,39 @@ update model; a new key needs an uninstall, which deletes the local rides) —
 the one-time `keytool` command and the secret/variable names are in
 [`docs/planning/android-apk-plan.md`](../../docs/planning/android-apk-plan.md) §7 step 5.
 
-Not here yet: the Android credential store (BE-96) and the APK as a release
-asset (BE-98); the APK itself is uploaded as a workflow artifact by
-`android (apk, aarch64)` (BE-91/BE-95/BE-97). PLT-22 (Phase E, Q56 = c) starts
-at BE-99.
+**The release asset (BE-98, PLT-01, CAP-07 AC1, D-APK-8, NFR-64).**
+`release.yml` gains an `android` job beside `build`: for a pushed `v*` tag or a
+`rebuild_tag` dispatch (the run condition of `build`, `needs: version`) it
+checks out the tag, asserts it with `scripts/release-version.py check --tag` +
+`scripts/export-version.py --check`, sets up JDK 17 + the Android SDK + NDK
+r27d + the `aarch64-linux-android` target + node 24 (`ui/dist`), installs
+`tauri-cli`, asserts the committed `gen/android` tree, writes
+`gen/android/app/tauri.properties` (`scripts/android-version.py --write`),
+**requires** the release keystore from the three GitHub Secrets (a release
+build is never unsigned — the step refuses without them), builds
+`cargo tauri android build --apk --target aarch64 --features shell,ble --ci`,
+and asserts the built APK **before** packaging: `aapt2 dump badging`
+(`package: name='de.xy8000.statsbiker'`, the tag's `versionName`, the derived
+`versionCode`, `minSdkVersion 24`), `aapt2 dump permissions` (the BE-93
+permissions), the dex/native assertions (BE-95), `apksigner verify
+--print-certs --verbose` against `ANDROID_CERT_SHA256`. It packages
+`dist/statsbiker-<v>-android-arm64-v8a.apk` and
+`dist/statsbiker-<v>-android-arm64-v8a.apk.sha256` (`sha256sum`), uploads them
+as `release-assets-android` (upload-artifact@v4 keeps artifact names unique
+per run), and the `release` job — now `needs: [version, build, android]` —
+downloads both asset sets into `dist/`, re-checks the APK's `.sha256` and
+publishes `dist/*.apk` beside the tarball and the AppImage. A red `android`
+job blocks the release. The laptop's release path is untouched;
+`scripts/check-android-build.py` asserts the release job's steps, the asset
+naming pattern, the verification before upload, that laptop path and the plan's
+§7 step 6 device-acceptance checklist. **The install, start, three-taps,
+one-ride and BLE pass on the phone is the operator's device acceptance at the
+stop point after order 66** (recorded on BE-98's card; checklist in
+[`docs/planning/android-apk-plan.md`](../../docs/planning/android-apk-plan.md) §7 step 6).
+
+Not here yet: the recording foreground service (PLT-22); the phone APK is
+built by `android (apk, aarch64)` on every PR (BE-91/BE-95/BE-97) and shipped
+as a release asset by BE-98. PLT-22 (Phase E, Q56 = c) starts at BE-99.
 
 ## Toolchain and checks
 
@@ -175,16 +204,20 @@ GitHub Actions jobs are the gate:
   the signing secrets are set — asserts the signer with `apksigner verify
   --print-certs --verbose` against the repository variable
   `ANDROID_CERT_SHA256`;
+- `release.yml` `android` (BE-98) — the same toolchain and steps for a tag or
+  `rebuild_tag`, with the release keystore **required**, the `aapt2`/`apksigner`
+  assertions before packaging and `statsbiker-<v>-android-arm64-v8a.apk` +
+  `.sha256` published as release assets beside the tarball and AppImage;
 - `ci.yml` `design` job — `scripts/android-version.py --self-test` and
   `scripts/check-android-build.py` (+ `--self-test`): `tauri.conf.json`, the
   apk job's steps (radio variant, dex/native assertions, release signing and
-  the `secrets.` allowlist of the three signing secrets), `gen/android`
-  tracked with no build outputs, the release signing config in
-  `app/build.gradle.kts` (conditional on `keystore.properties`), the root
-  `.gitignore` not shadowing `gen/android` and ignoring signing key material,
-  the BE-93 manifest and ProGuard keep rules, the carried btleplug Java
-  sources and `Ble.kt`/`Ble.init()` (BE-95), no location API in the phone
-  sources and no tracked keystore.
+  the `secrets.` allowlist of the three signing secrets), `release.yml`'s
+  android job and release wiring, `gen/android` tracked with no build outputs,
+  the release signing config in `app/build.gradle.kts` (conditional on
+  `keystore.properties`), the root `.gitignore` not shadowing `gen/android`
+  and ignoring signing key material, the BE-93 manifest and ProGuard keep
+  rules, the carried btleplug Java sources and `Ble.kt`/`Ble.init()` (BE-95),
+  no location API in the phone sources and no tracked keystore.
 
 Locally: `cargo check -p sb-shell-phone`, `cargo fmt --all --check`,
 `cargo clippy -p sb-shell-phone --all-targets -- -D warnings` (default
