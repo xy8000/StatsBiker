@@ -235,10 +235,9 @@ jobs:
           BADGING="$RUNNER_TEMP/badging.txt"
           "$AAPT2" dump badging "$APK" | tee "$BADGING"
           # Q55 = c: the phone identifier. D-APK-5: the version fields come from
-          # Cargo.toml through scripts/android-version.py. aapt2 calls
-          # minSdkVersion `sdkVersion` in its badging output.
+          # Cargo.toml through scripts/android-version.py.
           grep -q "^package: name='de.xy8000.statsbiker' versionCode='${VERSION_CODE}' versionName='${VERSION_NAME}'" "$BADGING"
-          grep -q "^sdkVersion:'24'$" "$BADGING"
+          grep -q "^minSdkVersion:'24'$" "$BADGING"
           ASSET="statsbiker-${VERSION_NAME}-android-arm64-v8a.apk"
           cp "$APK" "$RUNNER_TEMP/$ASSET"
           echo "VERSION_NAME=${VERSION_NAME}" >> "$GITHUB_ENV"

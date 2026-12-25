@@ -21,7 +21,7 @@ fails when:
      --write .../gen/android/app/tauri.properties` before the build,
      `tauri android build --apk --target aarch64 --features shell,sim --ci`,
      the `aapt2 dump badging` assertions (package name, versionName,
-     versionCode, minSdkVersion 24 = aapt's `sdkVersion`) and the artifact
+     versionCode, minSdkVersion 24) and the artifact
      uploads (the APK named `statsbiker-<v>-android-arm64-v8a.apk`, and the
      generated project as `android-generated-project` only when init ran);
      the job references no signing secret yet (D-APK-4: the APK is unsigned;
@@ -190,7 +190,7 @@ def check_config(conf: dict[str, Any], errors: list[str]) -> None:
     if not isinstance(android, dict) or android.get("minSdkVersion") != MIN_SDK:
         errors.append(
             f"tauri.conf.json: bundle.android.minSdkVersion must be {MIN_SDK} "
-            "(Tauri v2 minSdk; the aapt2 assertion expects sdkVersion 24)"
+            "(Tauri v2 minSdk; the aapt2 assertion expects minSdkVersion 24)"
         )
 
 
@@ -239,7 +239,7 @@ def check_apk_job(platforms: str, errors: list[str]) -> None:
         ("package: name='de.xy8000.statsbiker'", "the aapt2 package name assertion (Q55 = c)"),
         ("versionCode='${VERSION_CODE}'", "the aapt2 versionCode assertion (derived)"),
         ("versionName='${VERSION_NAME}'", "the aapt2 versionName assertion (Cargo.toml)"),
-        ("sdkVersion:'24'", "the aapt2 minSdkVersion 24 assertion"),
+        ("minSdkVersion:'24'", "the aapt2 minSdkVersion 24 assertion"),
         ("actions/upload-artifact@v4", "artifact upload"),
         (
             "statsbiker-${VERSION_NAME}-android-arm64-v8a.apk",
@@ -474,7 +474,7 @@ APK_JOB_FIXTURE = """  android-apk:
         run: |
           aapt2 dump badging "$APK" | tee "$BADGING"
           grep -q "^package: name='de.xy8000.statsbiker' versionCode='${VERSION_CODE}' versionName='${VERSION_NAME}'" "$BADGING"
-          grep -q "^sdkVersion:'24'$" "$BADGING"
+          grep -q "^minSdkVersion:'24'$" "$BADGING"
       - uses: actions/upload-artifact@v4
         with:
           name: statsbiker-${{ env.VERSION_NAME }}-android-arm64-v8a
@@ -583,7 +583,7 @@ def self_test() -> list[str]:
     plant("identifier assertion lost", lambda s: s.__setitem__("platforms", s["platforms"].replace("package: name='de.xy8000.statsbiker'", "package: name='de.lpeters3.statsbiker'")), "package name assertion")
     plant("versionCode assertion lost", lambda s: s.__setitem__("platforms", s["platforms"].replace("versionCode='${VERSION_CODE}'", "versionCode='1'")), "versionCode assertion")
     plant("versionName assertion lost", lambda s: s.__setitem__("platforms", s["platforms"].replace("versionName='${VERSION_NAME}'", "versionName='1.0'")), "versionName assertion")
-    plant("minSdk assertion lost", lambda s: s.__setitem__("platforms", s["platforms"].replace("sdkVersion:'24'", "sdkVersion:'21'")), "minSdkVersion 24 assertion")
+    plant("minSdk assertion lost", lambda s: s.__setitem__("platforms", s["platforms"].replace("minSdkVersion:'24'", "minSdkVersion:'21'")), "minSdkVersion 24 assertion")
     plant("apk upload lost", lambda s: s.__setitem__("platforms", s["platforms"].replace("statsbiker-${VERSION_NAME}-android-arm64-v8a.apk", "app.apk")), "APK asset name")
     plant("generated-project upload lost", lambda s: s.__setitem__("platforms", s["platforms"].replace("name: android-generated-project", "name: generated")), "android-generated-project")
     plant("generated upload without init guard", lambda s: s.__setitem__("platforms", s["platforms"].replace("      - if: env.TAURI_ANDROID_INIT_RAN == '1'\n        uses: actions/upload-artifact@v4", "      - uses: actions/upload-artifact@v4")), "only when init ran")
