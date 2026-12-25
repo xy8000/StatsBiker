@@ -900,6 +900,20 @@ describe("wide shell composition (UI-18)", () => {
     expect(shell.querySelector("sb-laptop-shell sb-screen-sync")).not.toBeNull();
     const laptop = shell.querySelector("sb-laptop-shell");
     expect(laptop?.querySelector("sb-screen-header h1")?.textContent).toBe("Sync");
+    // Operator finding V17-1: the wide primary `Sync now` is the shell footer
+    // bar, never a header action.
+    const wideFooter = laptop?.querySelector<HTMLElement>(".sb-laptop-shell__footer");
+    expect(wideFooter?.hidden).toBe(false);
+    expect(wideFooter?.querySelector(".sb-button-primary__label")?.textContent).toBe("Sync now");
+    const headerAction = laptop?.querySelector<HTMLElement>(".sb-screen-header__action");
+    expect(headerAction?.hidden).toBe(true);
+    // The footer primary's sb-action reaches the screen and runs sync_now.
+    click(wideFooter?.querySelector("sb-button-primary") ?? null);
+    await flush();
+    await flush();
+    // The footer bar stays with the same primary and the run reports no error.
+    expect(wideFooter?.querySelector(".sb-button-primary__label")?.textContent).toBe("Sync now");
+    expect(laptop?.querySelector("sb-screen-sync .sb-screen-sync__action-error")?.textContent).toBe("");
     // The rail keeps the Settings item lit while the sync surface is open.
     expect(
       laptop?.querySelector(".sb-nav-rail__button[data-item='settings']")?.getAttribute("aria-current")

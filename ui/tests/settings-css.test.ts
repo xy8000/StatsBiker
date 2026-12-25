@@ -132,7 +132,7 @@ describe("settings screen stylesheet (UI-30, UI-31, v0.1.6)", () => {
     );
     // The sentence-value cards balance their line wrap (the date in
     // `last ride 2026-12-16` is never broken after a hyphen on the laptop; the
-    // Sync card's `Intervals.icu · •••• 7f2a` line wraps at its separator).
+    // Sync card's `Intervals.icu · ••••` line wraps at its separator).
     expect(css).toMatch(
       /\.sb-screen-settings__devices \.sb-settings-card__value,\s*\.sb-screen-settings__connection-log \.sb-settings-card__value,\s*\.sb-screen-settings__sync \.sb-settings-card__value\s*\{[^}]*text-wrap:\s*balance/
     );

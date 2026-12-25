@@ -8,9 +8,12 @@
 //   - the switch press runs through the fixture transport with no console
 //     error;
 //   - wide at 1440 px: the LaptopShell header carries `Sync` + the aggregate
-//     state line as subtitle + the `Sync now` text action, the phone header
+//     state line as subtitle (no header action), the footer primary carries
+//     `Sync now` (Operator finding V17-1), the phone header
 //     is absent, the phone state line is hidden and the laptop queue row takes
 //     the 56 px master height;
+//   - the credential line and dialog print the bare mask `••••`, never a
+//     character of the stored key (Operator finding V17-2);
 //   - the NFR-63 three conditions hold in both compositions (the six-width
 //     gate for the route also runs in e2e/smoke.spec.ts).
 //
@@ -125,7 +128,7 @@ test("compact 390: pressing the switch runs through the fixture transport with n
   expect(errors).toEqual([]);
 });
 
-test("wide 1440: the LaptopShell header carries Sync, the state subtitle and Sync now", async ({
+test("wide 1440: the LaptopShell header carries Sync and the state subtitle; the footer carries Sync now", async ({
   page
 }) => {
   const errors = watchErrors(page);
@@ -140,7 +143,13 @@ test("wide 1440: the LaptopShell header carries Sync, the state subtitle and Syn
   await expect(page.locator("sb-laptop-shell .sb-screen-header__subtitle")).toHaveText(
     "1 waiting"
   );
-  await expect(page.locator("sb-laptop-shell .sb-screen-header__action")).toHaveText("Sync now");
+  // Operator finding V17-1: no header action; `Sync now` is the footer primary.
+  await expect(page.locator("sb-laptop-shell .sb-screen-header__action")).toBeHidden();
+  const footer = page.locator("sb-laptop-shell .sb-laptop-shell__footer");
+  await expect(footer).toBeVisible();
+  const primary = footer.locator("> sb-button-primary");
+  await expect(primary).toHaveCount(1);
+  await expect(primary.locator(".sb-button-primary__label")).toHaveText("Sync now");
 
   // The phone body state line is hidden in the wide composition.
   await expect(screen.locator(".sb-screen-sync__state-line")).toBeHidden();
@@ -155,8 +164,8 @@ test("wide 1440: the LaptopShell header carries Sync, the state subtitle and Syn
   if (bodyBox === null) throw new Error("body has no box");
   expect(Math.round(bodyBox.width)).toBeLessThanOrEqual(1152);
 
-  // The shell header's Sync now action runs through the shell to the screen.
-  await page.locator("sb-laptop-shell .sb-screen-header__action").click();
+  // The shell footer's Sync now primary runs through the shell to the screen.
+  await primary.click();
   await expect(screen.locator(".sb-screen-sync__action-error")).toBeHidden();
 
   await assertNoViolations(page, "sync wide 1440");
@@ -175,9 +184,10 @@ test("compact 390: the saved credential opens the key surface and replaces the k
   const screen = page.locator("sb-screen-sync");
   await expect(screen).toBeVisible();
 
-  // The trigger line: `API key`, the masked last four from the DTO, `Replace key`.
+  // The trigger line: `API key`, the bare mask (no key characters), `Replace key`.
   await expect(screen.locator(".sb-screen-sync__credential-label")).toHaveText("API key");
-  await expect(screen.locator(".sb-screen-sync__credential-value")).toHaveText("•••• 7f2a");
+  await expect(screen.locator(".sb-screen-sync__credential-value")).toHaveText("••••");
+  expect(await screen.textContent()).not.toContain("7f2a");
   const action = screen.locator(".sb-screen-sync__credential-action");
   await expect(action).toHaveText("Replace key");
   const actionBox = await action.boundingBox();
@@ -186,11 +196,12 @@ test("compact 390: the saved credential opens the key surface and replaces the k
   expect(Math.round(actionBox.height)).toBeGreaterThanOrEqual(44);
   await expect(screen.locator("sb-credential-dialog")).toHaveCount(0);
 
-  // Open the saved state: masked last four, Replace key / Turn sync off, no field.
+  // Open the saved state: bare mask, Replace key / Turn sync off, no field.
   await action.click();
   const dialog = screen.locator("sb-credential-dialog");
   await expect(dialog.locator("sb-dialog-shell")).toBeVisible();
-  await expect(dialog.locator(".sb-credential-dialog__masked")).toHaveText("•••• 7f2a");
+  await expect(dialog.locator(".sb-credential-dialog__masked")).toHaveText("••••");
+  expect(await dialog.textContent()).not.toContain("7f2a");
   await expect(dialog.locator(".sb-credential-dialog__field")).toBeHidden();
   await expect(dialog.locator("sb-button-secondary")).toHaveText("Turn sync off");
   await expect(dialog.locator("sb-button-primary")).toHaveText("Replace key");
@@ -208,10 +219,12 @@ test("compact 390: the saved credential opens the key surface and replaces the k
   expect(Math.round(fieldBox.height)).toBeGreaterThanOrEqual(44);
   await field.fill("dummy-key-9f3c");
   await dialog.locator("sb-button-primary").click();
-  await expect(dialog.locator(".sb-credential-dialog__masked")).toHaveText("•••• 7f2a");
+  await expect(dialog.locator(".sb-credential-dialog__masked")).toHaveText("••••");
   await expect(dialog.locator("sb-button-primary")).toHaveText("Replace key");
   await expect(field).toBeHidden();
   expect(await page.locator("sb-screen-sync").innerHTML()).not.toContain("dummy-key-9f3c");
+  // Operator finding V17-2: not even the last four characters of the saved key.
+  expect(await page.locator("sb-screen-sync").textContent()).not.toContain("7f2a");
   await assertNoViolations(page, "sync credential entry 390");
 
   // Closing the surface restores the screen behind it.
@@ -231,8 +244,9 @@ test("compact 390: the rejected credential shows HTTP 401, Paused and the two ac
   const screen = page.locator("sb-screen-sync");
   await expect(screen).toBeVisible();
   await expect(screen.locator(".sb-screen-sync__credential-value")).toHaveText(
-    "HTTP 401 · Paused · •••• 7f2a"
+    "HTTP 401 · Paused · ••••"
   );
+  expect(await screen.textContent()).not.toContain("7f2a");
 
   await screen.locator(".sb-screen-sync__credential-action").click();
   const dialog = screen.locator("sb-credential-dialog");
@@ -240,7 +254,7 @@ test("compact 390: the rejected credential shows HTTP 401, Paused and the two ac
   const rejected = dialog.locator(".sb-credential-dialog__rejected");
   await expect(rejected).toContainText("HTTP 401");
   await expect(rejected).toContainText("Paused");
-  await expect(dialog.locator(".sb-credential-dialog__masked")).toHaveText("•••• 7f2a");
+  await expect(dialog.locator(".sb-credential-dialog__masked")).toHaveText("••••");
   await expect(dialog.locator(".sb-credential-dialog__rejected-body")).toBeVisible();
   await expect(dialog.locator("sb-button-secondary")).toHaveText("Turn sync off");
   await expect(dialog.locator("sb-button-primary")).toHaveText("Replace key");
@@ -260,8 +274,9 @@ test("wide 1440: the rejected credential dialog rides over the wide sync screen"
   await expect(screen).toBeVisible();
   await expect(screen).toHaveAttribute("data-layout", "wide");
   await expect(screen.locator(".sb-screen-sync__credential-value")).toHaveText(
-    "HTTP 401 · Paused · •••• 7f2a"
+    "HTTP 401 · Paused · ••••"
   );
+  expect(await screen.textContent()).not.toContain("7f2a");
 
   await screen.locator(".sb-screen-sync__credential-action").click();
   const dialog = screen.locator("sb-credential-dialog");

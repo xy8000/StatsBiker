@@ -106,6 +106,14 @@ describe("SyncStateChip rendering", () => {
     await flush();
     expect(el.displayState).toBe("synced");
     expect(el.getAttribute("state")).toBe("");
+
+    // A nullish assignment through the property normalises to "".
+    el.state = "failed";
+    await flush();
+    el.state = null as unknown as string;
+    await flush();
+    expect(el.state).toBe("");
+    expect(el.displayState).toBe("synced");
   });
 
   it("keeps the same dot and label nodes across renders", async () => {

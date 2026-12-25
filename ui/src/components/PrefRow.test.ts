@@ -84,6 +84,12 @@ describe("PrefRow rendering", () => {
     expect(el.value).toBe("225 W");
     expect(el.querySelector(".sb-pref-row__label")?.textContent).toBe("FTP");
     expect(el.querySelector(".sb-pref-row__value")?.textContent).toBe("225 W");
+
+    // A nullish assignment through the property normalises to "".
+    el.label = null as unknown as string;
+    await flush();
+    expect(el.label).toBe("");
+    expect(el.getAttribute("label")).toBe("");
   });
 
   it("collapses the label or the value when cleared", async () => {

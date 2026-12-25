@@ -87,6 +87,12 @@ describe("ButtonPrimary rendering", () => {
     expect(el.getAttribute("label")).toBe("Again");
     expect(el.textContent).toBe("Again");
     expect(el.getAttribute("action")).toBe("again");
+
+    // A nullish label through the property normalises to "" (master sample).
+    el.label = null as unknown as string;
+    await flush();
+    expect(el.label).toBe("");
+    expect(el.textContent).toBe(t("components.buttonPrimary.label"));
   });
 });
 

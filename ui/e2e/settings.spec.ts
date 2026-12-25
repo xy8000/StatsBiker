@@ -11,7 +11,7 @@
 //     `Edit`), Max heart rate (`Not set`, muted, `Edit`), Power zones (seven
 //     ANA-11 rows + the Sweet Spot band line), Heart-rate zones (`Set max
 //     heart rate first`, no band), Devices, Connection log, Sync
-//     (`Intervals.icu · •••• 7f2a`, `nothing is uploaded until you connect`,
+//     (`Intervals.icu · ••••`, `nothing is uploaded until you connect`,
 //     `Manage…` — the entry into the Sync screen, issue 344), Privacy & data
 //     (`Retention · Keep raw forever`, `Change…`); no Scale row and no
 //     control-mode row; the version line closes the screen;
@@ -200,7 +200,7 @@ test("the compact Settings shows the twelve read-only cards: no inline edit, no 
   const sync = page.locator(".sb-screen-settings__sync");
   await expect(sync.locator("sb-section-label")).toHaveText("Sync");
   await expect(sync.locator(".sb-settings-card__number")).toHaveText(
-    "Intervals.icu · •••• 7f2a"
+    "Intervals.icu · ••••"
   );
   await expect(sync.locator(".sb-settings-card__value")).toHaveAttribute(
     "data-credential-state",
@@ -612,7 +612,7 @@ test("the wide Settings: the zones row pairs Power zones | Heart-rate zones of e
   const syncCard = page.locator("sb-laptop-shell .sb-screen-settings__sync");
   await expect(syncCard.locator("sb-section-label")).toHaveText("Sync");
   await expect(syncCard.locator(".sb-settings-card__number")).toHaveText(
-    "Intervals.icu · •••• 7f2a"
+    "Intervals.icu · ••••"
   );
   await expect(syncCard.locator(".sb-settings-card__value")).toHaveAttribute(
     "data-credential-state",

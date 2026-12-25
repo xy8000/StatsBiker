@@ -1,9 +1,9 @@
 // <sb-credential-dialog> DOM tests (UI-38, v0.4 implementation plan order 21;
 // SYNC-09, Q41 = a): the credential surface composes the contract
 // DialogShell / DialogForm with the three states — empty (`No key saved`,
-// purpose line, ONE masked password field, `Save key`), saved (`•••• 7f2a`,
+// purpose line, ONE masked password field, `Save key`), saved (`••••`,
 // `Replace key`, `Turn sync off`) and rejected (`HTTP 401 · Paused`,
-// `•••• 7f2a`, `Replace key`, `Turn sync off`) — reflects its props, reads the
+// `••••`, `Replace key`, `Turn sync off`) — reflects its props, reads the
 // typed key only through `keyValue`, and lets its actions, the close control,
 // the scrim tap and Escape bubble out as `sb-action`.
 //
@@ -77,7 +77,7 @@ describe("credential word normalisation", () => {
 
 describe("CredentialDialog — the empty state", () => {
   it("renders No key saved, the purpose line, one masked password field and Save key", async () => {
-    const el = create({ state: "none", lastFour: "", entry: true });
+    const el = create({ state: "none", entry: true });
     await flush();
 
     expect(el.classList.contains("sb-credential-dialog")).toBe(true);
@@ -176,14 +176,20 @@ describe("CredentialDialog — the empty state", () => {
 });
 
 describe("CredentialDialog — the saved state", () => {
-  it("renders the masked last four, Replace key and Turn sync off", async () => {
-    const el = create({ state: "saved", lastFour: "9c1b" });
+  it("renders the bare mask (no key characters), Replace key and Turn sync off", async () => {
+    const el = create({ state: "saved" });
     await flush();
 
     expect(el.entryMode).toBe(false);
     const masked = el.querySelector<HTMLElement>(".sb-credential-dialog__masked");
     expect(masked?.hidden).toBe(false);
-    expect(masked?.textContent).toBe("•••• 9c1b");
+    expect(masked?.textContent).toBe("••••");
+    // Operator finding V17-2: no character of the stored key is rendered,
+    // even when an old caller still passes a last-four prop.
+    el.applyProps({ lastFour: "9c1b" });
+    await flush();
+    expect(masked?.textContent).toBe("••••");
+    expect(el.textContent ?? "").not.toContain("9c1b");
     expect(el.querySelector<HTMLElement>(".sb-credential-dialog__empty")?.hidden).toBe(true);
     expect(el.querySelector<HTMLElement>(".sb-credential-dialog__rejected")?.hidden).toBe(true);
     expect(el.querySelector<HTMLElement>(".sb-credential-dialog__rejected-body")?.hidden).toBe(true);
@@ -197,14 +203,8 @@ describe("CredentialDialog — the saved state", () => {
     expect(el.querySelector<HTMLInputElement>("input")?.value).toBe("");
   });
 
-  it("uses the bare mask when no last four is known", async () => {
-    const el = create({ state: "saved", lastFour: "" });
-    await flush();
-    expect(el.querySelector(".sb-credential-dialog__masked")?.textContent).toBe("••••");
-  });
-
   it("shows the entry form while entry is set on a saved credential", async () => {
-    const el = create({ state: "saved", lastFour: "9c1b", entry: true });
+    const el = create({ state: "saved", entry: true });
     await flush();
     expect(el.entryMode).toBe(true);
     // The stored key's mask stays visible over the field, the empty line does not.
@@ -215,7 +215,7 @@ describe("CredentialDialog — the saved state", () => {
   });
 
   it("emits replaceKey and turnSyncOff from the two actions", async () => {
-    const el = create({ state: "saved", lastFour: "9c1b" });
+    const el = create({ state: "saved" });
     await flush();
     const events = listen(el);
 
@@ -230,8 +230,8 @@ describe("CredentialDialog — the saved state", () => {
 });
 
 describe("CredentialDialog — the rejected state", () => {
-  it("renders HTTP 401 · Paused, the masked last four and the two actions", async () => {
-    const el = create({ state: "rejected", lastFour: "7f2a" });
+  it("renders HTTP 401 · Paused, the bare mask and the two actions", async () => {
+    const el = create({ state: "rejected" });
     await flush();
 
     const rejected = el.querySelector<HTMLElement>(".sb-credential-dialog__rejected");
@@ -244,7 +244,7 @@ describe("CredentialDialog — the rejected state", () => {
     );
     expect(rejected?.textContent).toContain("HTTP 401");
     expect(rejected?.textContent).toContain("Paused");
-    expect(el.querySelector(".sb-credential-dialog__masked")?.textContent).toBe("•••• 7f2a");
+    expect(el.querySelector(".sb-credential-dialog__masked")?.textContent).toBe("••••");
     const body = el.querySelector<HTMLElement>(".sb-credential-dialog__rejected-body");
     expect(body?.hidden).toBe(false);
     expect(body?.textContent).toBe(t("screens.sync.credential.rejectedBody"));
@@ -296,22 +296,19 @@ describe("CredentialDialog — props, refusal and saving", () => {
   });
 
   it("reflects its props into attributes and back", async () => {
-    const el = create({ state: "rejected", lastFour: "9c1b", entry: true, refusal: "nope" });
+    const el = create({ state: "rejected", entry: true, refusal: "nope" });
     await flush();
 
     expect(el.getAttribute("state")).toBe("rejected");
-    expect(el.getAttribute("last-four")).toBe("9c1b");
     expect(el.hasAttribute("entry")).toBe(true);
     expect(el.getAttribute("refusal")).toBe("nope");
 
     el.setAttribute("state", "saved");
-    el.setAttribute("last-four", "4e5d");
     el.setAttribute("refusal", "");
     await flush();
     expect(el.state).toBe("saved");
-    expect(el.lastFour).toBe("4e5d");
     expect(el.refusal).toBe("");
-    expect(el.querySelector(".sb-credential-dialog__masked")?.textContent).toBe("•••• 4e5d");
+    expect(el.querySelector(".sb-credential-dialog__masked")?.textContent).toBe("••••");
     expect(el.querySelector<HTMLElement>(".sb-credential-dialog__rejected")?.hidden).toBe(true);
 
     // An unknown state word falls back to none.
@@ -328,7 +325,6 @@ describe("CredentialDialog — props, refusal and saving", () => {
 
     // Setting primitives to the same value is a no-op (no attribute churn).
     el.state = "none";
-    el.lastFour = "4e5d";
     el.entry = false;
     el.saving = true;
     el.refusal = "";
@@ -336,17 +332,15 @@ describe("CredentialDialog — props, refusal and saving", () => {
     expect(el.getAttribute("state")).toBe("none");
 
     // A nullish assignment through the property normalises to "".
-    el.lastFour = null as unknown as string;
     el.refusal = null as unknown as string;
     await flush();
-    expect(el.lastFour).toBe("");
     expect(el.refusal).toBe("");
   });
 });
 
 describe("CredentialDialog — closing", () => {
   it("emits close from the dialog's close control", async () => {
-    const el = create({ state: "saved", lastFour: "9c1b" });
+    const el = create({ state: "saved" });
     await flush();
     const events = listen(el);
 
@@ -356,7 +350,7 @@ describe("CredentialDialog — closing", () => {
   });
 
   it("emits close from a scrim tap but not from a tap inside the card", async () => {
-    const el = create({ state: "saved", lastFour: "9c1b" });
+    const el = create({ state: "saved" });
     await flush();
     const events = listen(el);
     const shell = el.querySelector("sb-dialog-shell");

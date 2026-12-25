@@ -9,8 +9,10 @@
 //   - header: title `Sync`. Compact: the contract ScreenHeaderPhone with the
 //     back control and the `⟳` action slot (glyph = accessible name `Sync
 //     now`); wide: the LaptopShell header — `Sync` with the aggregate state
-//     line as its subtitle (`setHeader`) and the `Sync now` text action
-//     (`setHeaderAction`). Both call `sync_now()` and re-read `sync_status()`;
+//     line as its subtitle (`setHeader`), no header action. The wide primary
+//     `Sync now` sits in the LaptopShell footer (`setFooterAction`, ISSUE-249;
+//     Operator finding V17-1, 2026-12-25), disabled while the screen is busy.
+//     All of them call `sync_now()` and re-read `sync_status()`;
 //   - the aggregate state line (`1 conflict · 3 waiting`, or the state word
 //     when nothing waits): the phone body line, the wide header subtitle;
 //   - the destination line: `Intervals.icu`, the state word, `synced HH:MM`
@@ -31,14 +33,16 @@
 //     drawn states); the quiet empty line when the queue is empty. The
 //     conflict row's sheet and its open action are UI-40's;
 //   - the credential surface (UI-38, SYNC-09, Q41 = a): a line under the
-//     destination (`API key · •••• 7f2a | No key saved | HTTP 401 · Paused ·
-//     •••• 7f2a`, action `Save key` / `Replace key`) opening the
+//     destination (`API key · •••• | No key saved | HTTP 401 · Paused · ••••`,
+//     action `Save key` / `Replace key`) opening the
 //     `<sb-credential-dialog>` (ui/src/lib/credentialDialog.ts): the empty
 //     state (`No key saved`, purpose line, one masked password field, `Save
-//     key`), the saved state (`•••• 7f2a`, `Replace key`, `Turn sync off`)
-//     and the rejected state (`HTTP 401 · Paused`, `•••• 7f2a`, `Replace key`,
-//     `Turn sync off` — `DSN-07 · Credential rejected`). `Save key` calls
-//     `set_credential { apiKey }` and re-renders the answered record; a
+//     key`), the saved state (`••••`, `Replace key`, `Turn sync off`)
+//     and the rejected state (`HTTP 401 · Paused`, `••••`, `Replace key`,
+//     `Turn sync off` — `DSN-07 · Credential rejected`). No character of the
+//     stored key is rendered anywhere (Operator finding V17-2, 2026-12-25).
+//     `Save key` calls `set_credential { apiKey }` and re-renders the answered
+//     record; a
 //     keystore-unavailable refusal (the core's `secret store unavailable`,
 //     Q41 = a) renders the catalogue line and keeps `none` with the field for
 //     the retry; `Turn sync off` calls `set_sync_switch("rideUpload", false)`;
@@ -109,11 +113,9 @@ import {
 import { formatClockTime } from "../lib/format";
 import { QuestionDialog } from "../lib/questionDialog";
 import {
-  credentialLastFour,
   credentialStateOf,
   credentialSummaryText,
   destinationLabel,
-  maskedCredential,
   stateWordLabel
 } from "../lib/syncWords";
 import {
@@ -125,7 +127,7 @@ import type { ScreenContext } from "./screen";
 
 /** The sb-action names the Sync screen answers (and emits to the shell). */
 export const SYNC_ACTIONS = {
-  /** `Sync now` — the compact header `⟳` and the wide header text action. */
+  /** `Sync now` — the compact header `⟳` and the wide shell footer primary. */
   syncNow: "syncNow",
   /** The error state's `Retry` — re-reads `sync_status()`. */
   retry: "retrySync",
@@ -157,11 +159,9 @@ export const SYNC_ACTIONS = {
  * import for its callers and tests.
  */
 export {
-  credentialLastFour,
   credentialStateOf,
   credentialSummaryText,
   destinationLabel,
-  maskedCredential,
   stateWordLabel
 };
 
@@ -338,8 +338,14 @@ export class ScreenSync extends SbElement {
   /** The wide shell header writer (mount passes ScreenContext.setHeader). */
   public setHeader: ((title: string, subtitle: string) => void) | null = null;
 
-  /** The wide shell header action writer (`Sync now`). */
-  public setHeaderAction: ((label: string, actionName: string) => void) | null = null;
+  /**
+   * The wide shell footer writer (mount passes ScreenContext.setFooterAction):
+   * the LaptopShell footer carries the one `Sync now` primary at the bottom
+   * right (ISSUE-249; Operator finding V17-1). An empty label hides the bar.
+   */
+  public setFooterAction:
+    | ((label: string, actionName: string, disabled?: boolean) => void)
+    | null = null;
 
   constructor() {
     super();
@@ -463,13 +469,20 @@ export class ScreenSync extends SbElement {
     const parts = this.ensureParts();
     if (this.#wide) {
       // The LaptopShell owns the header and the rail; the phone header is
-      // simply not attached in the wide composition.
+      // simply not attached in the wide composition. `Sync now` is the shell
+      // footer primary (V17-1), never a header action, and is disabled while
+      // the screen is busy.
       this.setHeader?.(
         t("screens.sync.title"),
         this.#dto === null ? "" : aggregateStateLine(this.#dto)
       );
-      this.setHeaderAction?.(t("screens.sync.syncNow"), SYNC_ACTIONS.syncNow);
+      this.setFooterAction?.(
+        t("screens.sync.syncNow"),
+        SYNC_ACTIONS.syncNow,
+        this.#busy
+      );
     } else {
+      this.setFooterAction?.("", "", false);
       parts.header.applyProps({
         title: t("screens.sync.title"),
         back: true,
@@ -667,7 +680,8 @@ export class ScreenSync extends SbElement {
   /**
    * `Save key`: read the typed key from the dialog, drop it from the DOM at
    * once and call `set_credential { apiKey }`. The answer's status re-renders
-   * the saved (or rejected) record — `•••• 7f2a` from the DTO. A keystore
+   * the saved (or rejected) record — the mask `••••` from the state word, no
+   * character of the key (V17-2). A keystore
    * refusal (Q41 = a) states the catalogue line and keeps the entry form with
    * `none`; any other refusal prints the core's own message.
    */
@@ -1075,7 +1089,6 @@ export class ScreenSync extends SbElement {
     if (!this.#credentialOpen || dto === null) return;
     parts.credentialDialog.applyProps({
       state: credentialStateOf(dto),
-      lastFour: credentialLastFour(dto),
       entry: this.#credentialEntry,
       saving: this.#credentialSaving,
       refusal: this.#credentialRefusal
@@ -1410,7 +1423,7 @@ export function mount(root: HTMLElement, ctx: ScreenContext): void {
   screen.setAttribute("data-route", ctx.route);
   screen.wide = ctx.wide === true;
   screen.setHeader = ctx.setHeader ?? null;
-  screen.setHeaderAction = ctx.setHeaderAction ?? null;
+  screen.setFooterAction = ctx.setFooterAction ?? null;
   active = screen;
   root.replaceChildren(screen);
   screen.begin();
@@ -1425,8 +1438,8 @@ export function update(_dto: unknown): void {
 export function unmount(): void {
   if (active === null) return;
   active.setHeader = null;
-  active.setHeaderAction?.("", "");
-  active.setHeaderAction = null;
+  active.setFooterAction?.("", "", false);
+  active.setFooterAction = null;
   active.remove();
   active = null;
 }

@@ -716,7 +716,7 @@ describe("SettingsCard — the one card template", () => {
 
     // credential-state (issue 344) sits on the value row as data-credential-state;
     // an empty word drops it again.
-    element.applyProps({ value: "Intervals.icu · •••• 7f2a", credentialState: "saved" });
+    element.applyProps({ value: "Intervals.icu · ••••", credentialState: "saved" });
     await flush();
     expect(element.getAttribute("credential-state")).toBe("saved");
     expect(
@@ -919,7 +919,7 @@ describe("Settings read-only cards (fresh store)", () => {
     const sync = card(screen, "sync");
     expect(sync.hidden).toBe(false);
     expect(text(sync, "sb-section-label")).toBe("Sync");
-    expect(text(sync, ".sb-settings-card__number")).toBe("Intervals.icu · •••• 7f2a");
+    expect(text(sync, ".sb-settings-card__number")).toBe("Intervals.icu · ••••");
     expect(sync.querySelector(".sb-settings-card__value")?.getAttribute("data-credential-state")).toBe(
       "saved"
     );
@@ -3086,7 +3086,7 @@ describe("UI-35 Devices card and Connection log export", () => {
     // issue 344: the retry re-reads `sync_status()` too — the Sync card shows its
     // value again on the fresh answer.
     expect(text(card(screen, "sync"), ".sb-settings-card__number")).toBe(
-      "Intervals.icu · •••• 7f2a"
+      "Intervals.icu · ••••"
     );
     expect(text(card(screen, "devices"), ".sb-settings-card__number")).toBe(
       "3 paired · BLE available"
@@ -3520,7 +3520,10 @@ describe("issue 344 Sync card: the entry into the Sync screen", () => {
 
   it("formats the Sync card value, muted flag and action label from the status DTO", () => {
     const saved = freshSyncStatus();
-    expect(syncCardValue(saved)).toBe("Intervals.icu · •••• 7f2a");
+    // Operator finding V17-2: the DTO carries the key's last four, the card
+    // prints the mask only.
+    expect(syncCardValue(saved)).toBe("Intervals.icu · ••••");
+    expect(syncCardValue(saved)).not.toContain("7f2a");
     expect(syncCardMuted(saved)).toBe(false);
     expect(syncCardActionLabel(saved)).toBe("Manage…");
 
@@ -3530,7 +3533,8 @@ describe("issue 344 Sync card: the entry into the Sync screen", () => {
     expect(syncCardActionLabel(none)).toBe("Connect…");
 
     const rejected = rejectedSyncStatus();
-    expect(syncCardValue(rejected)).toBe("Intervals.icu · HTTP 401 · Paused · •••• 7f2a");
+    expect(syncCardValue(rejected)).toBe("Intervals.icu · HTTP 401 · Paused · ••••");
+    expect(syncCardValue(rejected)).not.toContain("7f2a");
     expect(syncCardMuted(rejected)).toBe(false);
     expect(syncCardActionLabel(rejected)).toBe("Manage…");
 
@@ -3556,7 +3560,8 @@ describe("issue 344 Sync card: the entry into the Sync screen", () => {
     const savedCard = card(saved.screen, "sync");
     expect(savedCard.hidden).toBe(false);
     expect(text(savedCard, "sb-section-label")).toBe("Sync");
-    expect(text(savedCard, ".sb-settings-card__number")).toBe("Intervals.icu · •••• 7f2a");
+    expect(text(savedCard, ".sb-settings-card__number")).toBe("Intervals.icu · ••••");
+    expect(text(savedCard, ".sb-settings-card__number")).not.toContain("7f2a");
     expect(credentialStateOfValue(savedCard)).toBe("saved");
     expect(text(savedCard, ".sb-settings-card__caption")).toBe(
       "nothing is uploaded until you connect"
@@ -3580,8 +3585,9 @@ describe("issue 344 Sync card: the entry into the Sync screen", () => {
     const rejectedCard = card(rejected.screen, "sync");
     expect(rejectedCard.hidden).toBe(false);
     expect(text(rejectedCard, ".sb-settings-card__number")).toBe(
-      "Intervals.icu · HTTP 401 · Paused · •••• 7f2a"
+      "Intervals.icu · HTTP 401 · Paused · ••••"
     );
+    expect(text(rejectedCard, ".sb-settings-card__number")).not.toContain("7f2a");
     expect(credentialStateOfValue(rejectedCard)).toBe("rejected");
     expect(rejectedCard.hasAttribute("muted")).toBe(false);
     expect(cardAction(rejectedCard).getAttribute("label")).toBe("Manage…");
