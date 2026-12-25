@@ -47,6 +47,7 @@ import type {
   SyncAuditExportDto,
   SyncAuditPreviewDto,
   SyncConflictDto,
+  SyncProbeDto,
   SyncStatusDto,
   SyncSwitchesDto,
   WorkoutLibraryDto
@@ -143,6 +144,7 @@ export type {
   SyncAuditPreviewDto,
   SyncConflictDto,
   SyncCredentialDto,
+  SyncProbeDto,
   SyncQueueRowDto,
   SyncStateDto,
   SyncStatusDto,
@@ -827,6 +829,16 @@ export const enqueueEarlierRides = (answer: EarlierRidesAnswer) =>
  */
 export const setCredential = (apiKey: string) =>
   invoke<SyncStatusDto>("set_credential", { apiKey });
+
+/**
+ * Probe the destination with the stored key (Operator finding V17-3,
+ * 2026-12-25): the lightweight authenticated read the sync screen makes right
+ * after a key was saved — no ride is uploaded. Takes no arguments
+ * (`probe_credential {}`); the answer carries the status read after the probe,
+ * the outcome word (`accepted`, `rejected`, `failed`), the HTTP status and the
+ * redacted reason — never the key.
+ */
+export const probeCredential = () => invoke<SyncProbeDto>("probe_credential");
 
 /**
  * The append-only sync audit log (RC-11, BE-62, SYNC-07; UI-39): `null` for

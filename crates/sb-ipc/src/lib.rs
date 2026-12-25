@@ -1318,6 +1318,29 @@ pub struct SyncStatusDto {
     pub queue: Vec<SyncQueueRowDto>,
 }
 
+/// The answer of `probe_credential {}` (Operator finding V17-3, 2026-12-25):
+/// the connection attempt the sync screen makes right after a key is saved.
+///
+/// `status` is the freshly read status after the probe — a 401/403 has marked
+/// the credential `rejected`, so the existing rejected state stands. `outcome`
+/// is the probe's contract word `accepted`, `rejected` or `failed`;
+/// `httpStatus` is the status of the answer when one reached the server
+/// (`null` on a transport failure) and `errorText` the redacted reason of a
+/// refusal or failure — never a key or an `Authorization` value (D-V4-12).
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct SyncProbeDto {
+    /// The sync status read right after the probe.
+    pub status: SyncStatusDto,
+    /// The probe outcome word: `accepted`, `rejected` or `failed`.
+    pub outcome: &'static str,
+    /// The HTTP status of the answer; `null` when no HTTP answer arrived.
+    pub http_status: Option<u16>,
+    /// The redacted reason line of a refusal or failure, if any.
+    pub error_text: Option<String>,
+}
+
 /// The credential record of one destination (RC-11, SYNC-09, D-V4-12): what
 /// the UI prints as `•••• 7f2a` from `lastFour`, never the key itself.
 ///
@@ -2854,6 +2877,22 @@ pub fn sync_status_dto(view: &sb_app::SyncStatusView) -> SyncStatusDto {
                 error_text: row.error_text.clone(),
             })
             .collect(),
+    }
+}
+
+/// Map the credential probe view and the status read after it onto the
+/// `SyncProbeDto` answer of `probe_credential {}` (Operator finding V17-3,
+/// 2026-12-25): the status, the outcome word, the HTTP status and the redacted
+/// reason — never a key.
+pub fn sync_probe_dto(
+    view: &sb_app::CredentialProbeView,
+    status: &sb_app::SyncStatusView,
+) -> SyncProbeDto {
+    SyncProbeDto {
+        status: sync_status_dto(status),
+        outcome: view.outcome_word(),
+        http_status: view.http_status,
+        error_text: view.error_text.clone(),
     }
 }
 

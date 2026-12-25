@@ -24,7 +24,7 @@ use sb_ipc::{
     RetentionPreviewDto, RetentionStateDto, SaveAthleteNameDto, SaveMaxHrDto, SaveSettingsDto,
     ScanResultDto, SchemaRollbackDto, SchemaStatusDto, SessionStateDto, SetupDto,
     StarterRestoreDto, SummaryDto, SyncAuditDto, SyncAuditExportDto, SyncAuditPreviewDto,
-    SyncConflictDto, SyncStatusDto, SyncSwitchesDto, WorkoutLibraryDto,
+    SyncConflictDto, SyncProbeDto, SyncStatusDto, SyncSwitchesDto, WorkoutLibraryDto,
 };
 use tauri::State;
 
@@ -1014,6 +1014,23 @@ pub async fn set_credential(
     run_blocking(move || {
         let shell = startup.shell(STARTUP_WAIT)?;
         shell.set_credential(&api_key)
+    })
+    .await
+}
+
+/// Probe the destination with the stored key (Operator finding V17-3,
+/// 2026-12-25): the lightweight authenticated read the sync screen makes right
+/// after a key was saved — no ride uploaded, no state written except the
+/// `rejected` credential word on a 401/403. Takes no arguments
+/// (`probe_credential {}`); the answer carries the status after the probe, the
+/// outcome word (`accepted`, `rejected`, `failed`), the HTTP status and the
+/// redacted reason — never the key.
+#[tauri::command]
+pub async fn probe_credential(state: State<'_, AppState>) -> Result<SyncProbeDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.probe_credential()
     })
     .await
 }

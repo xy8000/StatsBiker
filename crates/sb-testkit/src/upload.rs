@@ -26,7 +26,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use sb_domain::{ExportFormat, ExportModel, RemoteActivity, RideId};
 use sb_ports::{
-    ActivityRequest, PortError, RemoteActivityPort, RideFilePort, Secret, SyncDestination,
+    ActivityRequest, CredentialProbeOutcome, CredentialProbePort, CredentialProbeReport,
+    CredentialProbeRequest, PortError, RemoteActivityPort, RideFilePort, Secret, SyncDestination,
     UploadOutcome, UploadPort, UploadReport, UploadRequest,
 };
 
@@ -281,6 +282,98 @@ impl RemoteActivityPort for FakeRemoteActivity {
             name: None,
             start_epoch_ms: None,
             duration_ms: None,
+        })
+    }
+}
+
+/// One credential probe as [`FakeCredentialProbe`] recorded it (Operator
+/// finding V17-3, 2026-12-25).
+///
+/// `api_key` is the [`Secret`] the request carried: its `Debug` prints
+/// `Secret(••••)`, so a failing assertion never echoes the key.
+#[derive(Clone)]
+pub struct CapturedProbe {
+    pub destination: SyncDestination,
+    pub api_key: Secret,
+}
+
+impl fmt::Debug for CapturedProbe {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CapturedProbe")
+            .field("destination", &self.destination)
+            .field("api_key", &self.api_key)
+            .finish()
+    }
+}
+
+/// In-memory [`CredentialProbePort`] double (Operator finding V17-3,
+/// 2026-12-25).
+///
+/// Scripted answers (reports or `PortError`s) are consumed in order; with no
+/// script left the probe answers `Accepted` with HTTP 200 — an unscripted
+/// probe never invents a failure. Every call is recorded: a path that does not
+/// probe (a key that was not saved, a switch off) leaves
+/// [`FakeCredentialProbe::call_count`] at zero.
+#[derive(Default)]
+pub struct FakeCredentialProbe {
+    state: RefCell<ProbeState>,
+}
+
+#[derive(Default)]
+struct ProbeState {
+    requests: Vec<CapturedProbe>,
+    answers: VecDeque<Result<CredentialProbeReport, PortError>>,
+}
+
+impl FakeCredentialProbe {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Script the next probe answer (consumed before the default).
+    pub fn push_report(&self, report: CredentialProbeReport) {
+        self.state.borrow_mut().answers.push_back(Ok(report));
+    }
+
+    /// Script the next probe to fail with `error` (a `PortError`, never an
+    /// HTTP answer: the adapter reports every status inside the report).
+    pub fn push_error(&self, error: PortError) {
+        self.state.borrow_mut().answers.push_back(Err(error));
+    }
+
+    /// Every probe recorded so far, in call order.
+    pub fn requests(&self) -> Vec<CapturedProbe> {
+        self.state.borrow().requests.clone()
+    }
+
+    /// How many times `probe_credential` was called.
+    pub fn call_count(&self) -> usize {
+        self.state.borrow().requests.len()
+    }
+
+    /// The most recent probe, if any.
+    pub fn last_request(&self) -> Option<CapturedProbe> {
+        self.state.borrow().requests.last().cloned()
+    }
+}
+
+impl CredentialProbePort for FakeCredentialProbe {
+    fn probe_credential(
+        &self,
+        request: &CredentialProbeRequest,
+    ) -> Result<CredentialProbeReport, PortError> {
+        let mut state = self.state.borrow_mut();
+        state.requests.push(CapturedProbe {
+            destination: request.destination,
+            api_key: request.api_key.clone(),
+        });
+        if let Some(answer) = state.answers.pop_front() {
+            return answer;
+        }
+        Ok(CredentialProbeReport {
+            outcome: CredentialProbeOutcome::Accepted,
+            http_status: Some(200),
+            error_text: None,
         })
     }
 }

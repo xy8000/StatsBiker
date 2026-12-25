@@ -118,12 +118,63 @@
   background-color: var(--color-accent-brand);
 }
 
+.sb-screen-sync__destination-state[data-state="queued"]::before {
+  background-color: var(--color-status-warning);
+}
+
 .sb-screen-sync__destination-state[data-state="conflict"]::before {
   background-color: var(--color-status-warning);
 }
 
 .sb-screen-sync__destination-state[data-state="failed"]::before {
   background-color: var(--color-status-danger);
+}
+
+/* The Devices pattern's bubble tones (Operator finding V17-4): the tone
+ * attribute the screen sets from the state word — success green, waiting
+ * warning, danger red — same token mapping as the L08 connection dot. */
+.sb-screen-sync__destination-state[data-tone="success"]::before {
+  background-color: var(--color-status-success);
+}
+
+.sb-screen-sync__destination-state[data-tone="warning"]::before {
+  background-color: var(--color-status-warning);
+}
+
+.sb-screen-sync__destination-state[data-tone="danger"]::before {
+  background-color: var(--color-status-danger);
+}
+
+/* The background-work spinner beside the state word (Operator finding V17-4,
+ * the Pair screen's `sb-screen-pair__spinner` pattern): 2 px ring and 16 px
+ * box (`--space-4`) mirror the Pair spinner's literals, the 1 s turn is
+ * 4 × motion-slow, transform only (style-guide §11 rule 2). CSS-gated on the
+ * destination line's `data-busy`; while it shows, the state dot steps aside. */
+.sb-screen-sync__spinner {
+  display: none;
+  flex: 0 0 auto;
+  align-self: center;
+  inline-size: var(--space-4);
+  block-size: var(--space-4);
+  box-sizing: border-box;
+  border: 2px solid var(--color-border-subtle);
+  border-block-start-color: var(--color-accent-brand);
+  border-radius: var(--radius-pill);
+  animation: sb-sync-spin calc(var(--motion-slow) * 4) linear infinite;
+}
+
+.sb-screen-sync__destination[data-busy="true"] .sb-screen-sync__spinner {
+  display: block;
+}
+
+.sb-screen-sync__destination[data-busy="true"] .sb-screen-sync__destination-state::before {
+  content: none;
+}
+
+@keyframes sb-sync-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .sb-screen-sync__destination-synced {

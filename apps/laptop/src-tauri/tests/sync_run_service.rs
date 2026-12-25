@@ -2323,3 +2323,122 @@ fn an_old_ride_reads_not_configured_only_while_the_destination_has_no_key() {
     assert_eq!(row.sync_state, "pending");
     shell.shutdown();
 }
+
+/// Operator finding V17-3 (2026-12-25): the `probe_credential` command over
+/// the shell — one lightweight authenticated read of the destination with the
+/// stored key, no ride uploaded. 200 → accepted (the status reads synced),
+/// 401 → rejected (the credential record turns `rejected`, the status reads
+/// failed), a refused connection → failed with its reason; the key never
+/// reaches the answer and an unconfigured destination sends nothing.
+#[test]
+fn probe_credential_reports_accepted_rejected_and_a_failed_connection_over_the_shell() {
+    // --- accepted -----------------------------------------------------------
+    let server = FakeIntervalsServer::start();
+    server.script(FakeAnswer::new(200, r#"{"id":"i55751783"}"#));
+    let dir = DataDir::new("probe-accepted");
+    let clock = Arc::new(ManualClock::new(EPOCH_MS));
+    let shell = Shell::from_runtime(
+        runtime_in(&dir, Arc::clone(&clock), server.base_url()),
+        SLOW_TICK,
+    )
+    .expect("the shell opens");
+
+    // Without a saved key nothing is sent and the answer says why.
+    let before = shell
+        .probe_credential()
+        .expect("the probe without a key answers");
+    assert_eq!(before.outcome, "failed");
+    assert_eq!(before.http_status, None);
+    assert!(
+        before
+            .error_text
+            .as_deref()
+            .unwrap_or("")
+            .contains("no API key"),
+        "{:?}",
+        before.error_text
+    );
+    assert_eq!(before.status.credential.state, "none");
+    assert_eq!(server.request_count(), 0, "no request without a key");
+
+    shell
+        .set_credential(DUMMY_KEY)
+        .expect("the key saves for the probe");
+    let accepted = shell.probe_credential().expect("the probe answers");
+
+    assert_eq!(accepted.outcome, "accepted");
+    assert_eq!(accepted.http_status, Some(200));
+    assert_eq!(accepted.error_text, None);
+    assert_eq!(accepted.status.credential.state, "saved");
+    assert_eq!(accepted.status.state, "synced");
+    assert_eq!(server.request_count(), 1, "one read, no upload");
+    let request = server.last_request().expect("the probe was captured");
+    assert_eq!(request.method, "GET");
+    assert_eq!(request.path, "/api/v1/athlete/0");
+    assert!(request.parts().is_empty(), "no ride was uploaded");
+    request.assert_basic_auth(DUMMY_KEY);
+    let json = serde_json::to_string(&accepted).expect("the probe answer serialises");
+    assert!(!json.contains(DUMMY_KEY), "{json}");
+    assert!(!json.contains("Authorization"), "{json}");
+    let debug = format!("{accepted:?}");
+    assert!(!debug.contains(DUMMY_KEY), "{debug}");
+    shell.shutdown();
+
+    // --- rejected -----------------------------------------------------------
+    let server = FakeIntervalsServer::start();
+    server.script(FakeAnswer::new(401, r#"{"error":"bad key"}"#));
+    let dir = DataDir::new("probe-rejected");
+    let clock = Arc::new(ManualClock::new(EPOCH_MS));
+    let shell = Shell::from_runtime(
+        runtime_in(&dir, Arc::clone(&clock), server.base_url()),
+        SLOW_TICK,
+    )
+    .expect("the shell opens");
+    shell
+        .set_credential(DUMMY_KEY)
+        .expect("the key saves for the probe");
+    let rejected = shell.probe_credential().expect("the probe answers");
+
+    assert_eq!(rejected.outcome, "rejected");
+    assert_eq!(rejected.http_status, Some(401));
+    let reason = rejected.error_text.expect("the refusal reason");
+    assert!(reason.contains("401"), "{reason}");
+    assert!(!reason.contains(DUMMY_KEY), "{reason}");
+    assert_eq!(rejected.status.credential.state, "rejected");
+    assert_eq!(rejected.status.state, "failed");
+    assert!(rejected.status.credential.saved);
+    assert_eq!(
+        shell
+            .sync_status()
+            .expect("the status reads")
+            .credential
+            .state,
+        "rejected",
+        "the rejected word persists for the next status read"
+    );
+    shell.shutdown();
+
+    // --- failed (no HTTP answer) -------------------------------------------
+    let mut server = FakeIntervalsServer::start();
+    let base_url = server.base_url();
+    server.refuse_connections();
+    let dir = DataDir::new("probe-failed");
+    let clock = Arc::new(ManualClock::new(EPOCH_MS));
+    let shell = Shell::from_runtime(runtime_in(&dir, Arc::clone(&clock), base_url), SLOW_TICK)
+        .expect("the shell opens");
+    shell
+        .set_credential(DUMMY_KEY)
+        .expect("the key saves for the probe");
+    let failed = shell.probe_credential().expect("the probe answers");
+
+    assert_eq!(failed.outcome, "failed");
+    assert_eq!(failed.http_status, None);
+    let reason = failed.error_text.expect("the failure reason");
+    assert!(!reason.is_empty(), "the failure names its reason");
+    assert!(!reason.contains(DUMMY_KEY), "{reason}");
+    assert_eq!(
+        failed.status.credential.state, "saved",
+        "a network failure does not reject the credential"
+    );
+    shell.shutdown();
+}

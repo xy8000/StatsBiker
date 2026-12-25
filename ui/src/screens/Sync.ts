@@ -41,8 +41,15 @@
 //     and the rejected state (`HTTP 401 · Paused`, `••••`, `Replace key`,
 //     `Turn sync off` — `DSN-07 · Credential rejected`). No character of the
 //     stored key is rendered anywhere (Operator finding V17-2, 2026-12-25).
-//     `Save key` calls `set_credential { apiKey }` and re-renders the answered
-//     record; a
+//     `Save key` calls `set_credential { apiKey }`, closes the dialog, and the
+//     screen then attempts the connection by itself through
+//     `probe_credential {}` (Operator finding V17-3, 2026-12-25): a 200 keeps
+//     the synced state, a 401/403 shows the rejected state above, a network or
+//     other failure shows the existing failed state with the redacted reason.
+//     While the attempt, an upload or `Sync now` runs a spinner sits beside the
+//     state word and the state bubble carries the Devices pattern's tone
+//     (`data-tone`: success green when synced, warning while queued/conflicting,
+//     danger when failed — Operator finding V17-4, 2026-12-25). A
 //     keystore-unavailable refusal (the core's `secret store unavailable`,
 //     Q41 = a) renders the catalogue line and keeps `none` with the field for
 //     the retry; `Turn sync off` calls `set_sync_switch("rideUpload", false)`;
@@ -59,8 +66,9 @@
 //
 // Reads: `sync_status()` on mount; `sync_now()` + `sync_status()` on `Sync
 // now`; `set_sync_switch()` (+ `sync_earlier_count()` /
-// `enqueue_earlier_rides()`) on the switch; `set_credential()` on `Save key`;
-// `disconnect()` on the Disconnect sheet's confirm.
+// `enqueue_earlier_rides()`) on the switch; `set_credential()` then
+// `probe_credential()` on `Save key`; `disconnect()` on the Disconnect sheet's
+// confirm.
 // Loading and error are the contract EmptyState; Retry re-reads. Late answers
 // are dropped by a generation token.
 //
@@ -86,6 +94,7 @@ import { t } from "../copy/strings";
 import {
   disconnect,
   enqueueEarlierRides,
+  probeCredential,
   repairRide,
   resolveConflict,
   setCredential,
@@ -99,6 +108,7 @@ import {
   type EarlierRidesAnswer,
   type ErrorDto,
   type SyncConflictDto,
+  type SyncProbeDto,
   type SyncQueueRowDto,
   type SyncStatusDto
 } from "../ipc";
@@ -267,6 +277,48 @@ export function credentialActionLabel(dto: SyncStatusDto): string {
 }
 
 /**
+ * The tone of a destination state word — the Devices pattern's bubble tones
+ * (Operator finding V17-4, 2026-12-25): `synced` is the success tone (green),
+ * `queued` and `conflict` the waiting tone (warning), `failed` the danger tone.
+ * `uploading` and `notConfigured` carry no tone (the upload state keeps its
+ * brand-toned dot and the spinner marks the work).
+ */
+export type SyncStateTone = "success" | "warning" | "danger";
+
+export function syncStateTone(state: string): SyncStateTone | "" {
+  if (state === "synced") return "success";
+  if (state === "queued" || state === "conflict") return "warning";
+  if (state === "failed") return "danger";
+  return "";
+}
+
+/** The probe outcome word the screen understands (`accepted`, `rejected`, `failed`). */
+export type SyncProbeOutcome = "accepted" | "rejected" | "failed";
+
+/** Normalise a probe outcome word; an unknown word reads `failed`. */
+export function normaliseProbeOutcome(word: unknown): SyncProbeOutcome {
+  return word === "accepted" || word === "rejected" ? word : "failed";
+}
+
+/**
+ * The destination state word the screen shows: a failed or rejected connection
+ * attempt (Operator finding V17-3) shows the existing `failed` state, else the
+ * status DTO's own word — the screen adds no state of its own.
+ */
+export function displayedState(dto: SyncStatusDto, probeOutcome: SyncProbeOutcome | null): string {
+  if (probeOutcome === "failed" || probeOutcome === "rejected") return "failed";
+  return dto.state;
+}
+
+/** True while a background task runs: the connection attempt, an upload, `Sync now` or a write. */
+export function screenBusy(
+  dto: SyncStatusDto,
+  flags: { busy: boolean; probing: boolean; credentialSaving: boolean }
+): boolean {
+  return flags.busy || flags.probing || flags.credentialSaving || dto.state === "uploading";
+}
+
+/**
  * True when the core refused `set_credential` for want of an OS keystore
  * (Q41 = a: `PortError::SecretUnavailable`, rendered `secret store
  * unavailable`). The screen states the catalogue refusal line for it and
@@ -283,6 +335,7 @@ interface SyncParts {
   readonly stateLine: HTMLParagraphElement;
   readonly destination: HTMLDivElement;
   readonly destinationName: HTMLSpanElement;
+  readonly spinner: HTMLSpanElement;
   readonly destinationState: HTMLSpanElement;
   readonly destinationSynced: HTMLSpanElement;
   readonly credential: HTMLDivElement;
@@ -320,6 +373,9 @@ export class ScreenSync extends SbElement {
   #credentialEntry = false;
   #credentialSaving = false;
   #credentialRefusal = "";
+  #probing = false;
+  #probeOutcome: SyncProbeOutcome | null = null;
+  #probeError = "";
   #conflictRideId: string | null = null;
   #conflictDto: SyncConflictDto | null = null;
   #failedRideId: string | null = null;
@@ -407,6 +463,21 @@ export class ScreenSync extends SbElement {
     return this.#credentialRefusal;
   }
 
+  /** True while the connection attempt after a saved key runs (Operator finding V17-3). */
+  get probing(): boolean {
+    return this.#probing;
+  }
+
+  /** The connection attempt's outcome word, or null before one ran. */
+  get probeOutcome(): SyncProbeOutcome | null {
+    return this.#probeOutcome;
+  }
+
+  /** The connection failure's redacted reason, or "". */
+  get probeError(): string {
+    return this.#probeError;
+  }
+
   /** True while the conflict sheet is attached (after its `sync_conflict` answer). */
   get conflictOpen(): boolean {
     return this.#conflictDto !== null && this.#conflictRideId !== null;
@@ -450,6 +521,9 @@ export class ScreenSync extends SbElement {
     this.#credentialEntry = false;
     this.#credentialSaving = false;
     this.#credentialRefusal = "";
+    this.#probing = false;
+    this.#probeOutcome = null;
+    this.#probeError = "";
     this.#conflictRideId = null;
     this.#conflictDto = null;
     this.#failedRideId = null;
@@ -474,7 +548,7 @@ export class ScreenSync extends SbElement {
       // the screen is busy.
       this.setHeader?.(
         t("screens.sync.title"),
-        this.#dto === null ? "" : aggregateStateLine(this.#dto)
+        this.#dto === null ? "" : aggregateStateLine(this.shownStatus(this.#dto))
       );
       this.setFooterAction?.(
         t("screens.sync.syncNow"),
@@ -503,10 +577,12 @@ export class ScreenSync extends SbElement {
     syncStatus().then(
       (dto) => {
         if (token !== this.#loadToken || !this.isConnected) return;
+        this.clearProbe();
         this.applyDto(dto);
       },
       (error: unknown) => {
         if (token !== this.#loadToken || !this.isConnected) return;
+        this.clearProbe();
         this.#errorMessage = toErrorDto(error).message;
         this.#dto = null;
         this.#promptCount = null;
@@ -522,12 +598,26 @@ export class ScreenSync extends SbElement {
     this.requestRender();
   }
 
+  /** The status the screen draws: a failed/rejected probe shows `failed` (V17-3). */
+  private shownStatus(dto: SyncStatusDto): SyncStatusDto {
+    const state = displayedState(dto, this.#probeOutcome);
+    return state === dto.state ? dto : { ...dto, state };
+  }
+
+  /** Clear the connection attempt's answer (before a fresh read or command). */
+  private clearProbe(): void {
+    this.#probing = false;
+    this.#probeOutcome = null;
+    this.#probeError = "";
+  }
+
   /** `Sync now`: `sync_now()` then re-read `sync_status()` (the card's flow). */
   private runSyncNow(): void {
     if (this.#busy) return;
     const generation = this.#generation;
     this.#busy = true;
     this.#actionError = null;
+    this.clearProbe();
     this.requestRender();
     syncNow().then(
       (status) => {
@@ -554,6 +644,7 @@ export class ScreenSync extends SbElement {
   private requestToggle(next: boolean): void {
     if (this.#dto === null || this.#busy || this.#promptCount !== null) return;
     this.#actionError = null;
+    this.clearProbe();
     if (!next) {
       this.writeSwitch(false, null);
       return;
@@ -594,6 +685,7 @@ export class ScreenSync extends SbElement {
   private writeSwitch(enabled: boolean, answer: EarlierRidesAnswer | null): void {
     const generation = this.#generation;
     this.#busy = true;
+    this.clearProbe();
     this.requestRender();
     setSyncSwitch("rideUpload", enabled).then(
       (switches) => {
@@ -699,6 +791,7 @@ export class ScreenSync extends SbElement {
     const generation = this.#generation;
     this.#credentialSaving = true;
     this.#credentialRefusal = "";
+    this.clearProbe();
     this.requestRender();
     setCredential(apiKey).then(
       (status) => {
@@ -706,7 +799,11 @@ export class ScreenSync extends SbElement {
         this.#credentialSaving = false;
         this.#credentialEntry = false;
         this.#credentialRefusal = "";
+        // The dialog closes on the saved key so the screen shows the
+        // connection attempt it starts next (Operator finding V17-3).
+        this.#credentialOpen = false;
         this.applyDto(status);
+        this.startProbe(generation);
       },
       (error: unknown) => {
         if (generation !== this.#generation || !this.isConnected) return;
@@ -715,6 +812,41 @@ export class ScreenSync extends SbElement {
         this.#credentialRefusal = isKeystoreUnavailable(refusal)
           ? t("screens.sync.credential.noKeystore")
           : refusal.message;
+        this.requestRender();
+      }
+    );
+  }
+
+  /**
+   * The connection attempt after a key was saved (Operator finding V17-3):
+   * `probe_credential {}` with the stored key — no ride uploaded. While it
+   * runs the state shows the spinner; an accepted key keeps the status (read
+   * after the probe), a 401/403 carries the rejected status (`HTTP 401`,
+   * `Paused`, `Replace key`), a network or other failure shows the existing
+   * failed state with its redacted reason.
+   */
+  private startProbe(generation: number): void {
+    this.#probing = true;
+    this.#probeOutcome = null;
+    this.#probeError = "";
+    this.requestRender();
+    probeCredential().then(
+      (probe: SyncProbeDto) => {
+        if (generation !== this.#generation || !this.isConnected) return;
+        this.#probing = false;
+        const outcome = normaliseProbeOutcome(probe?.outcome);
+        this.#probeOutcome = outcome;
+        this.#probeError =
+          outcome === "failed" && typeof probe?.errorText === "string" ? probe.errorText : "";
+        const status = probe?.status ?? this.#dto;
+        if (status !== null && status !== undefined) this.applyDto(status);
+        else this.requestRender();
+      },
+      (error: unknown) => {
+        if (generation !== this.#generation || !this.isConnected) return;
+        this.#probing = false;
+        this.#probeOutcome = "failed";
+        this.#probeError = toErrorDto(error).message;
         this.requestRender();
       }
     );
@@ -961,6 +1093,7 @@ export class ScreenSync extends SbElement {
       this.#credentialEntry = false;
       this.#credentialSaving = false;
       this.#credentialRefusal = "";
+      this.clearProbe();
       this.#conflictRideId = null;
       this.#conflictDto = null;
       this.#failedRideId = null;
@@ -995,8 +1128,14 @@ export class ScreenSync extends SbElement {
       parts.queue.replaceChildren();
     }
 
-    parts.actionError.hidden = this.#actionError === null;
-    parts.actionError.textContent = this.#actionError ?? "";
+    const errorLine =
+      this.#actionError !== null
+        ? this.#actionError
+        : this.#probeOutcome === "failed"
+          ? this.#probeError
+          : "";
+    parts.actionError.hidden = errorLine === "";
+    parts.actionError.textContent = errorLine;
 
     parts.disconnectFooter.hidden = !ready;
     parts.disconnectButton.textContent = ready && dto !== null ? disconnectLabel(dto) : "";
@@ -1009,14 +1148,33 @@ export class ScreenSync extends SbElement {
   }
 
   private renderReady(parts: SyncParts, dto: SyncStatusDto): void {
+    const shown = this.shownStatus(dto);
     // The wide header subtitle carries the aggregate line; the phone body
     // prints it under the header.
     parts.stateLine.hidden = this.#wide;
-    parts.stateLine.textContent = aggregateStateLine(dto);
+    parts.stateLine.textContent = aggregateStateLine(shown);
 
     parts.destinationName.textContent = destinationLabel(dto.destination);
-    parts.destinationState.textContent = stateWordLabel(dto.state);
-    parts.destinationState.setAttribute("data-state", dto.state);
+    parts.destinationState.textContent = stateWordLabel(shown.state);
+    parts.destinationState.setAttribute("data-state", shown.state);
+    // The Devices pattern's bubble tone (Operator finding V17-4): synced is
+    // the success bubble, queued/conflict the waiting tone, failed the danger
+    // tone; `uploading`/`notConfigured` keep the state dot with no tone. The
+    // spinner beside the state marks running background work and steps the
+    // dot aside.
+    const tone = syncStateTone(shown.state);
+    if (tone === "") parts.destinationState.removeAttribute("data-tone");
+    else parts.destinationState.setAttribute("data-tone", tone);
+    parts.destination.setAttribute(
+      "data-busy",
+      screenBusy(dto, {
+        busy: this.#busy,
+        probing: this.#probing,
+        credentialSaving: this.#credentialSaving
+      })
+        ? "true"
+        : "false"
+    );
     const synced = destinationSyncedText(dto);
     parts.destinationSynced.hidden = synced === "";
     parts.destinationSynced.textContent = synced;
@@ -1172,11 +1330,18 @@ export class ScreenSync extends SbElement {
     destination.className = "sb-screen-sync__destination";
     const destinationName = document.createElement("span");
     destinationName.className = "sb-screen-sync__destination-name";
+    // The background-work spinner (Operator finding V17-4, the Pair screen's
+    // `sb-screen-pair__spinner` pattern): shown beside the state word while
+    // the connection attempt, an upload or `Sync now` runs; CSS-gated on the
+    // destination line's `data-busy`.
+    const spinner = document.createElement("span");
+    spinner.className = "sb-screen-sync__spinner";
+    spinner.setAttribute("aria-hidden", "true");
     const destinationState = document.createElement("span");
     destinationState.className = "sb-screen-sync__destination-state";
     const destinationSynced = document.createElement("span");
     destinationSynced.className = "sb-screen-sync__destination-synced";
-    destination.append(destinationName, destinationState, destinationSynced);
+    destination.append(destinationName, spinner, destinationState, destinationSynced);
 
     const toggle = document.createElement("sb-toggle-row") as ToggleRow;
     toggle.classList.add("sb-screen-sync__toggle");
@@ -1275,6 +1440,7 @@ export class ScreenSync extends SbElement {
       stateLine,
       destination,
       destinationName,
+      spinner,
       destinationState,
       destinationSynced,
       credential,

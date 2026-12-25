@@ -1505,6 +1505,24 @@ switches: SyncSwitchesDto,
  */
 queue: Array<SyncQueueRowDto>, };
 
+export type SyncProbeDto = { 
+/**
+ * The sync status read right after the probe.
+ */
+status: SyncStatusDto, 
+/**
+ * The probe outcome word: `accepted`, `rejected` or `failed`.
+ */
+outcome: string, 
+/**
+ * The HTTP status of the answer; `null` when no HTTP answer arrived.
+ */
+httpStatus: number | null, 
+/**
+ * The redacted reason line of a refusal or failure, if any.
+ */
+errorText: string | null, };
+
 export type SyncCredentialDto = { 
 /**
  * Whether a credential record is stored for the destination

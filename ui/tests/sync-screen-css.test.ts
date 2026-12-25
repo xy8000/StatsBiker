@@ -74,10 +74,48 @@ describe("sync screen stylesheet", () => {
     ]) {
       expect(css).toContain(token);
     }
-    for (const state of ["synced", "uploading", "conflict", "failed"]) {
+    for (const state of ["synced", "uploading", "queued", "conflict", "failed"]) {
       expect(css).toContain(`.${SCREEN}__destination-state[data-state="${state}"]::before`);
     }
     expect(css).toMatch(new RegExp(`\\.${SCREEN}__toggle\\s*\\{[^}]*border-block-end:`));
+  });
+
+  it(`${PATH} carries the Devices bubble tones and the Pair-pattern spinner (V17-4)`, () => {
+    const css = stripComments(readCss(PATH));
+    // The tone attributes map onto the status tokens the L08 connection dot uses.
+    for (const [tone, token] of [
+      ["success", "--color-status-success"],
+      ["warning", "--color-status-warning"],
+      ["danger", "--color-status-danger"]
+    ]) {
+      expect(css).toMatch(
+        new RegExp(
+          `\\.${SCREEN}__destination-state\\[data-tone="${tone}"\\]::before\\s*\\{[^}]*background-color:\\s*var\\(${token}\\)`
+        )
+      );
+    }
+    // The queued state carries the waiting tone.
+    expect(css).toMatch(
+      new RegExp(
+        `\\.${SCREEN}__destination-state\\[data-state="queued"\\]::before\\s*\\{[^}]*background-color:\\s*var\\(--color-status-warning\\)`
+      )
+    );
+    // The spinner is a screen-local box like the Pair spinner: 2 px ring, 16 px
+    // box, transform-only turn, shown only while the destination line is busy;
+    // the static state dot steps aside while it runs.
+    expect(css).toMatch(new RegExp(`\\.${SCREEN}__spinner\\s*\\{[^}]*display:\\s*none`));
+    expect(css).toMatch(
+      new RegExp(
+        `\\.${SCREEN}__destination\\[data-busy="true"\\] \\.${SCREEN}__spinner\\s*\\{[^}]*display:\\s*block`
+      )
+    );
+    expect(css).toMatch(
+      new RegExp(
+        `\\.${SCREEN}__destination\\[data-busy="true"\\] \\.${SCREEN}__destination-state::before\\s*\\{[^}]*content:\\s*none`
+      )
+    );
+    expect(css).toMatch(new RegExp(`\\.${SCREEN}__spinner\\s*\\{[^}]*animation:\\s*sb-sync-spin`));
+    expect(css).toMatch(/@keyframes\s+sb-sync-spin\s*\{[^}]*transform:\s*rotate\(360deg\)/);
   });
 
   it(`${PATH} writes no radius, shadow or transition literal`, () => {
