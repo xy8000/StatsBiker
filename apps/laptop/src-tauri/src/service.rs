@@ -431,16 +431,32 @@ impl ShellInner {
 
     /// Fill the summary's `sync` row and `uploads` facts from the ride's
     /// stored per-destination state and queue row (BE-62, RC-10, RC-11): the
-    /// state word (`notConfigured` with no stored row), the queue row's next
-    /// attempt instant, and the remote id and upload instant once written.
+    /// state word the core derives for the ride's row
+    /// ([`sb_app::ride_summary_sync_state`] — the destination-level
+    /// `notConfigured` only while the destination is unconfigured, else the
+    /// ride's own word, `localOnly` with no stored row; Operator finding
+    /// V17-5, 2026-12-25), the queue row's next attempt instant, and the
+    /// remote id and upload instant once written.
     /// The stable `external_id` is the core's `sb_domain::external_id`, passed
     /// in here like `local_stamp` is for the export file name.
     fn apply_ride_sync_facts(&self, dto: &mut SummaryDto, ride_id: &str) -> Result<(), AppError> {
         let ride = RideId::new(ride_id)?;
         let record = self.sync_store.ride_state(&ride, SYNC_DESTINATION)?;
         let job = self.sync_store.queue_row(&ride, SYNC_DESTINATION)?;
+        // V17-5: the row's word follows the destination's current sync status
+        // and the ride's own stored fact — the same derivation the History
+        // list uses (`projected_ride_sync_word`), so an old ride never reads
+        // `notConfigured` once the destination is configured.
+        let state = sb_app::ride_summary_sync_state(
+            &self.sync_store,
+            &self.sync_store,
+            &self.sync_store,
+            self.runtime.secrets.as_ref(),
+            &self.runtime.log,
+            record.as_ref().map(|record| record.state),
+        )?;
         let facts = RideSyncFacts {
-            state: record.as_ref().map(|record| record.state.word()),
+            state,
             next_attempt_at_epoch_ms: job.as_ref().and_then(|job| job.next_attempt_at_ms),
             remote_id: record
                 .as_ref()

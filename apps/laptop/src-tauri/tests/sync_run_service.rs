@@ -313,7 +313,7 @@ fn the_default_build_sync_surface_switches_credentials_queue_and_ride_facts() {
     let detail_before = shell
         .ride_detail(ride.as_str())
         .expect("ride detail answers");
-    assert_eq!(detail_before.sync[0].state, "queued");
+    assert_eq!(detail_before.sync[0].state, "pending");
     assert!(detail_before.uploads.is_empty());
     let history = shell
         .ride_history(&history_query())
@@ -1663,7 +1663,10 @@ fn detach_drops_the_remote_link_and_the_ride_is_not_uploaded_again_until_a_manua
     let detail = shell
         .ride_detail(ride.as_str())
         .expect("ride detail answers");
-    assert_eq!(detail.sync[0].state, "notConfigured");
+    assert_eq!(
+        detail.sync[0].state, "localOnly",
+        "the key is saved, so the row carries the ride's own word (V17-5)"
+    );
     assert!(detail.uploads.is_empty());
     let history = shell
         .ride_history(&history_query())
@@ -2239,5 +2242,84 @@ fn the_audit_log_export_previews_and_writes_the_plain_text_log() {
         .sync_audit_preview(Some(String::new()))
         .expect_err("an empty ride id is refused by the preview");
     assert!(!empty_preview_bad_ride.retryable);
+    shell.shutdown();
+}
+
+/// V17-5 (Operator finding 5, 2026-12-25; WKT-23, SYNC-07, SYNC-01, BE-62): an
+/// old ride finished before Intervals.icu was set up reads the destination's
+/// `notConfigured` word while no key is saved, and the ride's own word once
+/// the key is saved — never `Not configured` after the setup, with the History
+/// row and the summary's sync row carrying the same word for the ride.
+#[test]
+fn an_old_ride_reads_not_configured_only_while_the_destination_has_no_key() {
+    let server = FakeIntervalsServer::start();
+    let dir = DataDir::new("v17-5-old-ride");
+    // The ride was finished before the setup: no stored upload state at all.
+    let ride = seed_stored_finalised_ride(&dir, "ride-1797449001000", EPOCH_MS, 197);
+    let clock = Arc::new(ManualClock::new(EPOCH_MS));
+    let shell = Shell::from_runtime(
+        runtime_in(&dir, Arc::clone(&clock), server.base_url()),
+        SLOW_TICK,
+    )
+    .expect("the shell opens");
+
+    // Before the setup the destination is unconfigured: its word, not a
+    // ride's, and never an error.
+    let before = shell
+        .ride_detail(ride.as_str())
+        .expect("the old ride opens");
+    assert_eq!(before.sync.len(), 1);
+    assert_eq!(before.sync[0].destination, "Intervals.icu");
+    assert_eq!(before.sync[0].state, "notConfigured");
+    assert_eq!(before.sync[0].next_attempt_at_epoch_ms, None);
+    assert!(before.uploads.is_empty());
+
+    // Set Intervals.icu up: the key is saved and `ride upload` is on.
+    shell.set_credential(DUMMY_KEY).expect("the key saves");
+    shell
+        .set_sync_switch("rideUpload", true)
+        .expect("ride upload switches on");
+
+    let after = shell
+        .ride_detail(ride.as_str())
+        .expect("the old ride still opens");
+    assert_eq!(
+        after.sync[0].state, "localOnly",
+        "V17-5: a ride finished before the setup is not `Not configured` once the key is saved"
+    );
+    assert_ne!(after.sync[0].state, "notConfigured");
+    assert!(after.uploads.is_empty(), "the ride was never uploaded");
+    assert_eq!(server.request_count(), 0, "no upload was sent");
+
+    // The History row carries the same word for the same ride.
+    let history = shell
+        .ride_history(&history_query())
+        .expect("history answers");
+    let row = history
+        .rides
+        .iter()
+        .find(|row| row.ride_id == ride.as_str())
+        .expect("the ride is listed");
+    assert_eq!(row.sync_state, after.sync[0].state);
+
+    // Answering the earlier-rides prompt with `Upload` queues the ride: both
+    // views read the ride's pending word, never the destination's queued word.
+    shell
+        .enqueue_earlier_rides("upload")
+        .expect("the earlier rides are queued");
+    let queued = shell
+        .ride_detail(ride.as_str())
+        .expect("the old ride opens queued");
+    assert_eq!(queued.sync[0].state, "pending");
+    assert_ne!(queued.sync[0].state, "notConfigured");
+    let history = shell
+        .ride_history(&history_query())
+        .expect("history answers");
+    let row = history
+        .rides
+        .iter()
+        .find(|row| row.ride_id == ride.as_str())
+        .expect("the ride is listed");
+    assert_eq!(row.sync_state, "pending");
     shell.shutdown();
 }

@@ -764,12 +764,49 @@ describe("summary sync state rows (UI-16, WKT-23, SYNC-07)", () => {
 
   it("maps the SYNC-07 state words and prints an unknown word as-is", () => {
     expect(syncStateLabel("notConfigured")).toBe("Not configured");
+    expect(syncStateLabel("localOnly")).toBe("Local only");
+    expect(syncStateLabel("pending")).toBe("Pending");
     expect(syncStateLabel("synced")).toBe("Synced");
     expect(syncStateLabel("queued")).toBe("Queued");
     expect(syncStateLabel("uploading")).toBe("Uploading");
     expect(syncStateLabel("conflict")).toBe("Conflict");
     expect(syncStateLabel("failed")).toBe("Failed");
     expect(syncStateLabel("paused")).toBe("paused");
+  });
+
+  // V17-5 (Operator finding 5, 2026-12-25): an old ride finished before
+  // Intervals.icu was set up is not `Not configured` once the key is saved —
+  // the DTO carries the ride's own word and the row prints it.
+  it("prints the ride's own word, never not configured, once the destination is configured", async () => {
+    const localOnly = await renderDto(
+      withDto({
+        sync: [{ destination: "Intervals.icu", state: "localOnly", nextAttemptAtEpochMs: null }]
+      })
+    );
+    const localRows = [...localOnly.querySelectorAll(".sb-screen-summary__sync-row")];
+    expect(localRows).toHaveLength(1);
+    expect(localRows[0]?.getAttribute("data-state")).toBe("localOnly");
+    expect(
+      localRows[0]?.querySelector("sb-status-chip .sb-status-chip__label")?.textContent
+    ).toBe("Local only");
+    const localText = localOnly.querySelector(".sb-screen-summary__sync")?.textContent ?? "";
+    expect(localText).not.toContain("Not configured");
+    expect(localText.toLowerCase()).not.toContain("not configured");
+
+    const pending = await renderDto(
+      withDto({
+        sync: [
+          { destination: "Intervals.icu", state: "pending", nextAttemptAtEpochMs: 1_797_451_200_000 }
+        ]
+      })
+    );
+    const pendingRow = pending.querySelector(".sb-screen-summary__sync-row");
+    expect(pendingRow?.getAttribute("data-state")).toBe("pending");
+    expect(
+      pendingRow?.querySelector("sb-status-chip .sb-status-chip__label")?.textContent
+    ).toBe("Pending");
+    const pendingText = pending.querySelector(".sb-screen-summary__sync")?.textContent ?? "";
+    expect(pendingText).not.toContain("Not configured");
   });
 });
 

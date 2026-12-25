@@ -158,6 +158,6 @@ pub use sync_run::{
 pub use sync_settings::SyncSettings;
 pub use sync_status::{
     DESTINATION_WORD, SyncAuditEntryView, SyncAuditView, SyncQueueRowView, SyncStatusView,
-    sync_audit, sync_status,
+    ride_summary_sync_state, ride_summary_sync_state_word, sync_audit, sync_status,
 };
 pub use sync_upload::upload_finalised_ride;

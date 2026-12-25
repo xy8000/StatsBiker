@@ -29,12 +29,14 @@
 
 use sb_domain::{
     AUDIT_OUTCOME_ALREADY_SYNCED, AUDIT_OUTCOME_UPLOADED, RideId, SyncCredentialState, SyncState,
+    projected_ride_sync_word,
 };
 use sb_ports::{
     RideLogPort, SecretPort, SyncCredentialsPort, SyncDestination, SyncJob, SyncQueuePort,
-    SyncSwitches, SyncSwitchesPort,
+    SyncSwitchKind, SyncSwitches, SyncSwitchesPort,
 };
 
+use crate::diagnostics::NOT_CONFIGURED_STATE;
 use crate::error::AppError;
 use crate::sync_credential::{CredentialView, credential_state};
 
@@ -106,7 +108,7 @@ fn destination_state_word(
     if last_synced_at_epoch_ms.is_some() || credential == SyncCredentialState::Saved {
         return "synced";
     }
-    "notConfigured"
+    NOT_CONFIGURED_STATE
 }
 
 /// Read the destination's sync status (BE-62, SYNC-07, SYNC-09): switches,
@@ -174,6 +176,50 @@ pub fn sync_status(
         switches: stored_switches,
         queue: rows,
     })
+}
+
+/// The state word of one ride's sync row on its summary and ride detail
+/// (WKT-23, SYNC-07, SYNC-01, BE-62; Operator finding V17-5, 2026-12-25).
+///
+/// The row names the destination, so an unconfigured destination keeps its
+/// destination-level word `notConfigured` — but only while the destination's
+/// own status reads so ([`sync_status`]: no credential saved and nothing
+/// synced, waiting or failed). `Not configured` is the destination's word,
+/// never a ride's: once the destination is configured the row carries the
+/// ride's own word, derived by the one rule the History list already uses
+/// for the same ride ([`projected_ride_sync_word`]). A ride without a stored
+/// upload state has never been queued and reads `localOnly`, `queued` and
+/// `uploading` read `pending`, and `synced`, `conflict` and `failed` keep
+/// their word; with the `ride upload` switch off the ride reads `localOnly`
+/// even when a queue row is kept (Q51 = a). Summary and History therefore
+/// never disagree about the same ride.
+pub fn ride_summary_sync_state(
+    switches: &dyn SyncSwitchesPort,
+    queue: &dyn SyncQueuePort,
+    records: &dyn SyncCredentialsPort,
+    secrets: &dyn SecretPort,
+    log: &dyn RideLogPort,
+    ride_state: Option<SyncState>,
+) -> Result<&'static str, AppError> {
+    let status = sync_status(switches, queue, records, secrets, log)?;
+    Ok(ride_summary_sync_state_word(&status, ride_state))
+}
+
+/// The ride's summary state word from an already read [`SyncStatusView`]:
+/// the destination's `notConfigured` word only while the view reads so, else
+/// the ride's own projected word ([`ride_summary_sync_state`]).
+pub fn ride_summary_sync_state_word(
+    status: &SyncStatusView,
+    ride_state: Option<SyncState>,
+) -> &'static str {
+    if status.state == NOT_CONFIGURED_STATE {
+        return NOT_CONFIGURED_STATE;
+    }
+    projected_ride_sync_word(
+        status.switches.is_on(SyncSwitchKind::RideUpload),
+        ride_state,
+    )
+    .word()
 }
 
 /// The stored per-ride state row of one queued ride (its last attempt status

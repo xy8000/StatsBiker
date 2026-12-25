@@ -199,7 +199,7 @@ fn apply_ride_sync_fills_the_sync_row_and_uploads_once_an_upload_is_recorded() {
     apply_ride_sync(
         &mut queued,
         &RideSyncFacts {
-            state: Some("queued"),
+            state: "pending",
             next_attempt_at_epoch_ms: Some(1_797_451_200_000),
             remote_id: None,
             uploaded_at_epoch_ms: None,
@@ -207,7 +207,7 @@ fn apply_ride_sync_fills_the_sync_row_and_uploads_once_an_upload_is_recorded() {
         },
     );
     assert_eq!(queued.sync[0].destination, "Intervals.icu");
-    assert_eq!(queued.sync[0].state, "queued");
+    assert_eq!(queued.sync[0].state, "pending");
     assert_eq!(
         queued.sync[0].next_attempt_at_epoch_ms,
         Some(1_797_451_200_000)
@@ -218,7 +218,7 @@ fn apply_ride_sync_fills_the_sync_row_and_uploads_once_an_upload_is_recorded() {
     apply_ride_sync(
         &mut synced,
         &RideSyncFacts {
-            state: Some("synced"),
+            state: "synced",
             next_attempt_at_epoch_ms: None,
             remote_id: Some("i55751783"),
             uploaded_at_epoch_ms: Some(1_797_444_010_000),

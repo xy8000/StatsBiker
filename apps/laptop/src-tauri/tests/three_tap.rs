@@ -596,8 +596,9 @@ fn a_previous_ride_is_queued(dir: &DataDir, clock: &Arc<ManualClock>, base_url: 
     assert_eq!(summary.ride_id, ride_id);
     assert_eq!(summary.sync.len(), 1);
     assert_eq!(
-        summary.sync[0].state, "queued",
-        "SYNC-02: a finished ride is queued while `ride upload` is on"
+        summary.sync[0].state, "pending",
+        "SYNC-02, D-V4-9: a finished ride is queued while `ride upload` is on \
+         and the summary carries the ride's own word"
     );
     let queued = first.sync_status().expect("sync_status answers");
     assert_eq!(queued.queue.len(), 1);
@@ -852,7 +853,7 @@ fn three_taps_with_a_pending_upload_and_the_destination_unreachable_start_the_ri
     assert_eq!(summary.sync.len(), 1);
     assert_eq!(summary.sync[0].destination, "Intervals.icu");
     assert_eq!(
-        summary.sync[0].state, "queued",
+        summary.sync[0].state, "pending",
         "the new ride waits in the queue beside the previous one"
     );
     assert!(summary.uploads.is_empty());
@@ -1001,7 +1002,7 @@ fn the_three_taps_start_a_ride_while_the_runner_waits_on_the_six_hour_backoff() 
     assert_eq!(summary.sync.len(), 1);
     assert_eq!(summary.sync[0].destination, "Intervals.icu");
     assert_eq!(
-        summary.sync[0].state, "queued",
+        summary.sync[0].state, "pending",
         "the finished ride is queued while the destination is unreachable"
     );
     assert!(summary.uploads.is_empty());
