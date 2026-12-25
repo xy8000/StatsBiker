@@ -1,6 +1,6 @@
 [package]
 name = "sb-shell-laptop"
-description = "Tauri v2 laptop shell: composition root, commands and the time adapter. The only crate that may name tauri."
+description = "Laptop shell app root (layer 5, D-APK-2): the Tauri v2 window, the command forwarders and the desktop entry point over the shared shell library `sb-shell-core`."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -14,11 +14,12 @@ default = []
 shell = ["dep:tauri", "dep:tauri-plugin-dialog"]
 # Deterministic simulator behind TrainerPort (NFR-26, Q9 = a) instead of a
 # radio: the e2e and fault tests run against it. Pulls in neither `btleplug`
-# nor `sb-adapter-ble`, and is mutually exclusive with `ble`.
-sim = ["dep:sb-adapter-sim"]
+# nor `sb-adapter-ble`, and is mutually exclusive with `ble`. Forwarded to
+# `sb-shell-core`, whose `wire()` picks the simulator.
+sim = ["dep:sb-adapter-sim", "sb-shell-core/sim"]
 # Direct BLE, carried into the shell from the adapter. Opt-in, so the default
 # build and the `sim` build never compile the radio stack (PLT-18, NFR-56).
-ble = ["dep:sb-adapter-ble", "sb-adapter-ble/ble"]
+ble = ["sb-shell-core/ble"]
 # Tauri's convention feature: build the window for production, not dev.
 # `tauri::is_dev()` is `!cfg!(feature = "custom-protocol")` and tauri-codegen
 # sets `dev` from the same feature; while dev, `build.devUrl`
@@ -29,37 +30,29 @@ ble = ["dep:sb-adapter-ble", "sb-adapter-ble/ble"]
 custom-protocol = ["tauri/custom-protocol"]
 
 [dependencies]
+# The shared shell library (BE-88, D-APK-2, layer 4): the composition root,
+# the session owner, the device I/O lanes, the clock and the app start path.
+# The app root owns only the window and the command forwarders.
+sb-shell-core = { workspace = true }
+# Named by the re-exports below and by `tests/` (the integration tests live
+# with the app root and drive the shell over the sim adapter and the doubles).
 sb-domain = { workspace = true }
 sb-ports = { workspace = true }
 sb-app = { workspace = true }
 sb-ipc = { workspace = true }
 sb-adapter-store = { workspace = true }
 sb-adapter-export = { workspace = true }
-# The one upload client (BE-57, BE-55, D-V4-4): the shell's `upload_ride_once`
-# seam wires it over the runtime's base URL (production `https://intervals.icu`,
-# tests the loopback `FakeIntervalsServer`). No other crate of the shell names it.
 sb-adapter-sync = { workspace = true }
-# The OS keystore behind SecretPort (BE-62, BE-59, D-V4-5, D-V4-12): the
-# production build wires `KeyringSecrets`, the `sim` build `NoKeystore` (the
-# tests inject the testkit double through `Runtime::secrets`). No other crate
-# of the shell names it, and the shell itself never names `keyring`.
-sb-adapter-secret = { workspace = true }
-sb-adapter-ble = { workspace = true, optional = true }
 sb-adapter-sim = { workspace = true, optional = true }
+# `tests/history_export.rs` (BE-44) parses the FIT export's local start stamp
+# with `chrono`; the shell's own reads of the calendar date live in
+# `sb-shell-core`'s `clock.rs` (WKT-20, BE-24).
+chrono = { workspace = true }
 tauri = { workspace = true, optional = true, features = ["wry", "x11", "dbus"] }
 # The native OS save dialog for the export flow (Q32 = c, BE-38): the athlete
 # picks the destination, `export_ride` then writes exactly that path. Optional
 # under the `shell` feature so the sim build names no dialog.
 tauri-plugin-dialog = { workspace = true, optional = true }
-# The local calendar date of "today" (WKT-20, §8.10, BE-24): the shell is the
-# edge that may read the wall clock and the machine's timezone; the domain and
-# the use cases receive the date they compare against.
-chrono = { workspace = true }
-# The free-space read of the diagnostics storage facts (BE-78, PLT-10): the
-# shell edge reads the volume's free bytes through `rustix::fs::statvfs`, a
-# safe wrapper (no `unsafe` in this crate). Only the shell names it
-# (`scripts/arch-rules.py` R5).
-rustix = { workspace = true }
 
 [dev-dependencies]
 # The shell's own flow tests use ManualClock (and the port doubles) so ride

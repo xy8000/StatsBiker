@@ -33,7 +33,8 @@ import sys
 # --- the table -------------------------------------------------------------- #
 # `internal` is the exact set of workspace crates this crate may depend on.
 # `external` is the exact set of third-party crate names it may depend on.
-# Layers: 0 domain, 1 ports, 2 application, 3 adapters/ipc, 4 shell.
+# Layers: 0 domain, 1 ports, 2 application, 3 adapters/ipc, 4 shell library,
+# 5 shell app root (D-APK-2, BE-88).
 
 TABLE: dict[str, dict] = {
     "sb-domain": {
@@ -124,16 +125,27 @@ TABLE: dict[str, dict] = {
         "banned": ["btleplug", "tauri", "reqwest", "std::net", "TcpStream", "ureq", "keyring"],
         "why": "exports are derived and read-only; no store, no network (W4); the FIT writer uses the `rustyfit` encoder with a local `embedded-io` sink (BE-37)",
     },
-    "sb-shell-laptop": {
+    "sb-shell-core": {
         "layer": 4,
         "internal": {
             "sb-domain", "sb-ports", "sb-app", "sb-ipc",
             "sb-adapter-store", "sb-adapter-export", "sb-adapter-sync", "sb-adapter-secret",
             "sb-adapter-ble", "sb-adapter-sim",
         },
-        "external": {"tauri", "tauri-build", "chrono", "tauri-plugin-dialog", "rustix"},
+        "external": {"chrono", "rustix"},
         "banned": ["btleplug", "std::net", "TcpStream", "ureq", "keyring"],
-        "why": "the laptop composition root: the one place allowed to name tauri, the one place allowed to read the local calendar date (chrono) and to pick an adapter (ADR-0001); `ble` selects sb-adapter-ble, `sim` selects sb-adapter-sim; `tauri-plugin-dialog` (shell feature) is the native OS save dialog of the export flow (Q32 = c); `rustix` (BE-78, PLT-10) is the safe statvfs read of the diagnostics storage facts — the shell edge reads the volume's free bytes (no unsafe in this crate, no new lockfile package); the upload seam (BE-57) wires sb-adapter-sync's IntervalsUpload over the Runtime's upload_base_url (default https://intervals.icu, tests the loopback fake server) — ureq and std::net stay banned here (R5, D-V4-15: sb-adapter-sync is the only crate that may open a socket)",
+        "why": "the shared shell library at layer 4 (BE-88, D-APK-2): the composition root (`wire()`), the session owner (`service.rs`), the device I/O lanes (`io.rs`), the clock (`clock.rs`) and the app start path (`startup.rs`) — one home below the app shells so the laptop and the phone share it instead of copying it; library only, no binary target, no `tauri::generate_context!()` (that stays in the app root, D-APK-3); `--features sim` wires sb-adapter-sim and `--features ble` the radio, mutually exclusive; `chrono` is the local calendar date (WKT-20, BE-24) and `rustix` the safe statvfs read of the diagnostics storage facts (BE-78, PLT-10); the upload seam (BE-57) wires sb-adapter-sync's IntervalsUpload — ureq and std::net stay banned here (R5, D-V4-15: sb-adapter-sync is the only crate that may open a socket), and so does keyring (sb-adapter-secret is the only crate that names it)",
+    },
+    "sb-shell-laptop": {
+        "layer": 5,
+        "internal": {
+            "sb-shell-core", "sb-domain", "sb-ports", "sb-app", "sb-ipc",
+            "sb-adapter-store", "sb-adapter-export", "sb-adapter-sync",
+            "sb-adapter-sim",
+        },
+        "external": {"tauri", "tauri-build", "chrono", "tauri-plugin-dialog"},
+        "banned": ["btleplug", "std::net", "TcpStream", "ureq", "keyring"],
+        "why": "the laptop app root at layer 5 (BE-88, D-APK-2): the Tauri v2 window, the 76 command forwarders (`commands.rs`, `--features shell`) and the desktop entry `main.rs` — the one crate of the laptop that may name tauri, beside the shared shell library `sb-shell-core` at layer 4 (the composition, the session, the clock and the start path moved there so the phone shell shares them); the adapters and `sb-domain`/`sb-ports`/`sb-app` it still names are what its integration tests in `tests/` drive over the sim adapter and the store, export and sync adapters; `ble` forwards to `sb-shell-core/ble`, `sim` selects `sb-adapter-sim` and `sb-shell-core/sim`; `tauri-plugin-dialog` (shell feature) is the native OS save dialog of the export flow (Q32 = c); ureq and std::net stay banned here (R5, D-V4-15: sb-adapter-sync is the only crate that may open a socket)",
     },
 }
 
