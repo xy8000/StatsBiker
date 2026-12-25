@@ -79,7 +79,7 @@ fn a_fresh_store_has_no_queue_state_or_audit_rows() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 28, "migration 28 is recorded in user_version");
+    assert_eq!(version, 29, "migration 29 is recorded in user_version");
 }
 
 #[test]
@@ -114,6 +114,7 @@ fn migration_21_applies_on_a_fresh_store_and_on_a_store_at_20() {
          DROP TABLE trainer_gear_watts;
          DROP TABLE library_seed_starters;
          DROP TABLE schema_history;
+         DROP TABLE setup_state;
          PRAGMA user_version = 20;",
     )
     .unwrap();
@@ -126,7 +127,7 @@ fn migration_21_applies_on_a_fresh_store_and_on_a_store_at_20() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 28);
+    assert_eq!(version, 29);
     let tables: Vec<String> = raw
         .prepare(
             "SELECT name FROM sqlite_master WHERE type = 'table' \

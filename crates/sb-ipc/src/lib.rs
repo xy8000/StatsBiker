@@ -4104,3 +4104,24 @@ pub fn setup_dto(
         athlete,
     }
 }
+
+/// Map the setup use case's [`sb_app::SetupView`] onto the RC-13 [`SetupDto`]
+/// (BE-79, PLT-21): the first-run flag, the permission rows the platform
+/// probe reports (possibly none, Q47 = a) and the athlete block. The mapper
+/// is the one place the view's words become the wire fields — no logic and no
+/// arithmetic above the core (ADR-0006).
+pub fn setup_view_dto(view: &sb_app::SetupView) -> SetupDto {
+    setup_dto(
+        view.first_run,
+        view.permission_rows
+            .iter()
+            .map(|row| setup_permission_row_dto(row.row, row.state, row.purpose))
+            .collect(),
+        SetupAthleteDto {
+            ftp_w: view.athlete.ftp_w,
+            ftp_is_default: view.athlete.ftp_is_default,
+            max_hr_bpm: view.athlete.max_hr_bpm,
+            max_hr_source: view.athlete.max_hr_source,
+        },
+    )
+}

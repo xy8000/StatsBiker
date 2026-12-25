@@ -159,8 +159,8 @@ fn the_migration_runner_is_idempotent_on_an_already_migrated_file() {
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
     assert_eq!(
-        version, 28,
-        "migrations 1 to 28 are recorded in user_version"
+        version, 29,
+        "migrations 1 to 29 are recorded in user_version"
     );
     let rows: i64 = raw
         .query_row("SELECT COUNT(*) FROM settings", [], |row| row.get(0))
@@ -326,7 +326,7 @@ fn the_settings_table_has_typed_columns_and_no_json_blob() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 28);
+    assert_eq!(version, 29);
 }
 
 #[test]
@@ -338,6 +338,84 @@ fn the_sqlite_adapter_passes_the_settings_port_contract() {
         let path = dir.0.join(format!("settings-contract-{next}.db"));
         Box::new(SqliteStore::open(&path).expect("open fresh database")) as Box<dyn SettingsPort>
     });
+}
+
+/// BE-79 (PLT-21): the `first_run_done` setting of migration 29 — false on a
+/// fresh store, marked true in a durable transaction that survives reopening,
+/// and a missing or corrupt stored flag is a loud store error, never a
+/// silent default (PLT-09).
+#[test]
+fn first_run_done_persists_over_reopen_and_a_missing_or_corrupt_flag_is_loud() {
+    let dir = TempDir::new("first-run");
+    {
+        let mut store = SqliteStore::open(db_path(&dir)).unwrap();
+        let raw = Connection::open(db_path(&dir)).unwrap();
+        let (columns, row): (i64, i64) = raw
+            .query_row(
+                "SELECT (SELECT COUNT(*) FROM pragma_table_info('setup_state')), \
+                        (SELECT COUNT(*) FROM setup_state WHERE id = 1)",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            (columns, row),
+            (2, 1),
+            "one typed one-row table from migration 29"
+        );
+        assert!(!store.first_run_done().expect("fresh flag reads"));
+        assert!(
+            store
+                .mark_first_run_done()
+                .expect("mark the first run done")
+        );
+    }
+    {
+        let mut store = SqliteStore::open(db_path(&dir)).unwrap();
+        assert!(
+            store.first_run_done().expect("flag after reopen"),
+            "the mark is durable and survives a restart"
+        );
+        assert!(store.mark_first_run_done().expect("a second mark keeps it"));
+    }
+    // A corrupt stored flag value is a loud store error (written with the
+    // CHECK guard off, as a damaged file would).
+    {
+        let raw = Connection::open(db_path(&dir)).unwrap();
+        raw.execute_batch(
+            "PRAGMA ignore_check_constraints = ON; \
+             UPDATE setup_state SET first_run_done = 2 WHERE id = 1; \
+             PRAGMA ignore_check_constraints = OFF;",
+        )
+        .unwrap();
+    }
+    {
+        let store = SqliteStore::open(db_path(&dir)).unwrap();
+        let err = store.first_run_done().expect_err("a corrupt flag is loud");
+        assert!(matches!(err, PortError::Store(_)), "got {err:?}");
+        assert!(err.to_string().contains("first_run_done"), "{err}");
+    }
+    // A missing row is a loud store error too, on read and on mark.
+    {
+        let raw = Connection::open(db_path(&dir)).unwrap();
+        raw.execute("DELETE FROM setup_state WHERE id = 1", [])
+            .unwrap();
+    }
+    {
+        let mut store = SqliteStore::open(db_path(&dir)).unwrap();
+        let err = store.first_run_done().expect_err("a missing row is loud");
+        assert!(
+            err.to_string().contains("setup_state row is missing"),
+            "{err}"
+        );
+        let err = store
+            .mark_first_run_done()
+            .expect_err("marking without the row is loud");
+        assert!(
+            err.to_string().contains("setup_state row is missing"),
+            "{err}"
+        );
+    }
 }
 
 #[test]

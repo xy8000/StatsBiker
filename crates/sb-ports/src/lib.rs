@@ -34,6 +34,7 @@ pub mod ride_log;
 pub mod schema;
 pub mod secret;
 pub mod settings;
+pub mod setup;
 pub mod store_export;
 pub mod store_restore;
 pub mod sync;
@@ -74,6 +75,7 @@ pub use secret::{KeystoreAvailability, REDACTED, Secret, SecretPort};
 pub use settings::{
     AthleteSettings, AudioCategories, ControlMode, RetentionPolicy, SettingsPatch, SettingsPort,
 };
+pub use setup::{SetupPermission, SetupPermissionRow, SetupPermissionState};
 pub use store_export::{FULL_STORE_FORMAT_VERSION, StoreExportPort};
 pub use store_restore::{RestoreReport, StoreRestorePort};
 pub use sync::{

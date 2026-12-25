@@ -200,4 +200,19 @@ pub trait SettingsPort {
         metric: Metric,
         order: &[DeviceId],
     ) -> Result<SourcePriority, PortError>;
+
+    /// Whether the first-run setup step has been completed on this store
+    /// (BE-79, PLT-21, §8.11): `false` on a fresh store, `true` once
+    /// [`SettingsPort::mark_first_run_done`] has committed. The `first_run_done`
+    /// setting is the per-installation flag the setup route reads — it is not
+    /// part of [`AthleteSettings`] and is excluded from the full-store
+    /// document as an operational row (a restore into a fresh instance starts
+    /// at the first-run step). A missing or corrupt stored flag is a loud
+    /// [`PortError::Store`], never a silent default (PLT-09).
+    fn first_run_done(&self) -> Result<bool, PortError>;
+
+    /// Mark the first-run setup step done (BE-79, PLT-21) in one durable
+    /// transaction (NFR-33) and answer the stored `true`. Only
+    /// `complete_setup` writes it; a second call keeps it `true`.
+    fn mark_first_run_done(&mut self) -> Result<bool, PortError>;
 }

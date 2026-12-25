@@ -129,7 +129,7 @@ pub use sync::{
     format_duration_hms, format_utc_stamp, next_wait, projected_ride_sync_word, remote_check_due,
     retry_after, ride_sync_word, state_for_outcome, stops_queue,
 };
-pub use workout::{FTP_DEFAULT_W, FTP_MAX_W, FTP_MIN_W, Target, Watt};
+pub use workout::{FTP_DEFAULT_W, FTP_MAX_W, FTP_MIN_W, Target, Watt, validate_ftp};
 pub use zone::{
     PowerBandRange, PowerZoneRange, SWEET_SPOT_COLOUR_TOKEN, SWEET_SPOT_LABEL,
     SWEET_SPOT_LOWER_PERCENT, SWEET_SPOT_NAME, SWEET_SPOT_UPPER_PERCENT,

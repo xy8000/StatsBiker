@@ -135,6 +135,18 @@ fn a_corrupt_store_error_propagates_and_is_not_retryable() {
         ) -> Result<sb_domain::SourcePriority, PortError> {
             Err(PortError::Store("corrupt source_priority".into()))
         }
+
+        fn first_run_done(&self) -> Result<bool, PortError> {
+            Err(PortError::Store(
+                "corrupt setup_state.first_run_done".into(),
+            ))
+        }
+
+        fn mark_first_run_done(&mut self) -> Result<bool, PortError> {
+            Err(PortError::Store(
+                "corrupt setup_state.first_run_done".into(),
+            ))
+        }
     }
 
     let mut port = CorruptSettings;

@@ -714,6 +714,14 @@ impl sb_ports::SettingsPort for InMemoryLog {
     ) -> Result<sb_domain::SourcePriority, PortError> {
         self.settings.save_metric_priority(metric, order)
     }
+
+    fn first_run_done(&self) -> Result<bool, PortError> {
+        self.settings.first_run_done()
+    }
+
+    fn mark_first_run_done(&mut self) -> Result<bool, PortError> {
+        self.settings.mark_first_run_done()
+    }
 }
 
 /// A clock the test advances by hand. The monotonic counter is an atomic
@@ -752,5 +760,21 @@ impl ClockPort for ManualClock {
 
     fn monotonic_millis(&self) -> u64 {
         self.mono.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sb_ports::SettingsPort;
+
+    /// BE-79 (PLT-21): the log double delegates the `first_run_done` setting
+    /// to its settings double (fresh false, mark true).
+    #[test]
+    fn the_log_double_delegates_the_first_run_flag_to_its_settings() {
+        let mut log = InMemoryLog::default();
+        assert!(!log.first_run_done().expect("fresh flag reads"));
+        assert!(log.mark_first_run_done().expect("mark the first run done"));
+        assert!(log.first_run_done().expect("flag after the mark"));
     }
 }

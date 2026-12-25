@@ -24,9 +24,9 @@ use sb_ports::{Capabilities, RideLogPort};
 use sb_shell_laptop::{Runtime, Shell};
 use sb_testkit::{FakeTrainer, ManualClock};
 
-/// The newest shipped migration this build carries (migration 28:
-/// `schema_history`, BE-69).
-const CURRENT_VERSION: u32 = 28;
+/// The newest shipped migration this build carries (migration 29:
+/// `setup_state`, BE-79).
+const CURRENT_VERSION: u32 = 29;
 /// The version before it — the store an upgrade finds (migrations 1–27, no
 /// `schema_history` table yet).
 const PREVIOUS_VERSION: u32 = 27;
@@ -151,13 +151,15 @@ fn seed_free(store: &mut SqliteStore, ride: &str, started_at_epoch_ms: u64, powe
     store.finalise(&id).expect("finalise the ride");
 }
 
-/// Rewind a store to the schema before migration 28: drop what migration 28
-/// created and record 27 in `user_version`, exactly the file a build without
-/// migration 28 left behind.
+/// Rewind a store to the schema before migration 28: drop what migrations 28
+/// and 29 created and record 27 in `user_version`, exactly the file a build
+/// without migration 28 left behind.
 fn rewind_to_previous_version(dir: &TempDir) {
     let raw = Connection::open(dir.db()).expect("the raw connection opens");
-    raw.execute_batch("DROP TABLE schema_history; PRAGMA user_version = 27;")
-        .expect("the store rewinds to the previous schema");
+    raw.execute_batch(
+        "DROP TABLE schema_history; DROP TABLE setup_state; PRAGMA user_version = 27;",
+    )
+    .expect("the store rewinds to the previous schema");
 }
 
 /// The schema version the file itself records.

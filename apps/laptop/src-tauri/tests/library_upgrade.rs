@@ -78,6 +78,7 @@ fn legacy_dir(tag: &str, omitted: &[&str]) -> (DataDir, BTreeMap<String, Vec<u8>
     let raw = rusqlite::Connection::open(dir.0.join(DATABASE_FILE_NAME)).unwrap();
     raw.execute("DROP TABLE library_seed_starters", []).unwrap();
     raw.execute("DROP TABLE schema_history", []).unwrap();
+    raw.execute("DROP TABLE setup_state", []).unwrap();
     raw.execute("INSERT OR IGNORE INTO library_seed (id) VALUES (1)", [])
         .unwrap();
     raw.pragma_update(None, "user_version", 26).unwrap();

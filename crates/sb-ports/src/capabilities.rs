@@ -1,12 +1,16 @@
-//! The host capability probe (BE-47, BE-78, PLT-12, PLT-18).
+//! The host probe (BE-47, BE-78, BE-79, PLT-12, PLT-18, PLT-21).
 //!
 //! The UI asks what this device can do before the first device call and the
 //! diagnostics read states it now: whether a BLE radio is available here,
 //! whether ANT+ is, whether background recording is allowed and whether
-//! notifications are allowed. The question is answered by an adapter-side
-//! probe behind this port, so the use case and the shell name no radio, and
-//! the answer is read per call rather than cached at boot: a probe whose
-//! answer flips is answered flipped on the next call.
+//! notifications are allowed. The setup screen asks the same probe which OS
+//! permission rows this platform actually raises (BE-79, PLT-21, Q47 = a) and
+//! delegates one permission request to it. The question is answered by an
+//! adapter-side probe behind this port, so the use case and the shell name no
+//! radio, and the answer is read per call rather than cached at boot: a probe
+//! whose answer flips is answered flipped on the next call.
+
+use crate::setup::{SetupPermission, SetupPermissionRow, SetupPermissionState};
 
 /// What this host can do (BE-47, BE-78, PLT-12).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -25,16 +29,39 @@ pub struct HostCapabilities {
     pub notifications: bool,
 }
 
-/// The host capability probe: one synchronous question, answered by the
-/// adapter wired beside the trainer.
+/// The host probe: one synchronous question, answered by the adapter wired
+/// beside the trainer — plus the setup permission surface of PLT-21 (BE-79).
 pub trait HostCapabilitiesPort {
     /// The host's capabilities as the adapter sees them right now.
     fn host_capabilities(&self) -> HostCapabilities;
+
+    /// The setup permission rows this platform actually raises, in PLT-21's
+    /// order (BE-79, §8.11, Q47 = a): **empty** on a platform that raises no
+    /// OS permission dialog — the Linux laptop — and read per call like the
+    /// capabilities. There is no row for a permission the platform cannot
+    /// request and no invented state word: the list is empty or it is real.
+    fn permission_rows(&self) -> Vec<SetupPermission> {
+        Vec::new()
+    }
+
+    /// Raise that one system permission dialog and answer the state the
+    /// platform now reports (BE-79, PLT-21): `granted` or `denied` after a
+    /// dialog, the state the platform reports when it has no dialog for the
+    /// row. The default is the no-dialog answer of Q47 = a: the row's reported
+    /// state when the list names it, `notAsked` otherwise, and the list stays
+    /// unchanged.
+    fn ask_permission(&mut self, row: SetupPermissionRow) -> SetupPermissionState {
+        self.permission_rows()
+            .into_iter()
+            .find(|reported| reported.row == row)
+            .map_or(SetupPermissionState::NotAsked, |reported| reported.state)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::setup::{SetupPermission, SetupPermissionRow, SetupPermissionState};
 
     struct PreferBle;
 
@@ -46,6 +73,23 @@ mod tests {
                 background_recording: false,
                 notifications: true,
             }
+        }
+    }
+
+    /// A probe that raises one row and uses the port's default
+    /// `ask_permission` (no system dialog): the reported state is the answer.
+    struct OneRow;
+
+    impl HostCapabilitiesPort for OneRow {
+        fn host_capabilities(&self) -> HostCapabilities {
+            HostCapabilities::default()
+        }
+
+        fn permission_rows(&self) -> Vec<SetupPermission> {
+            vec![SetupPermission::new(
+                SetupPermissionRow::Location,
+                SetupPermissionState::Denied,
+            )]
         }
     }
 
@@ -68,6 +112,36 @@ mod tests {
                 background_recording: false,
                 notifications: true,
             }
+        );
+    }
+
+    #[test]
+    fn the_default_permission_rows_are_empty_and_the_default_ask_reports_the_platform_state() {
+        // Q47 = a: a platform that raises no dialog reports no rows; the
+        // default ask answers the state the platform reports (the row's
+        // state when listed, `notAsked` when it raises no such row).
+        let mut no_dialog = PreferBle;
+        assert!(no_dialog.permission_rows().is_empty());
+        assert_eq!(
+            no_dialog.ask_permission(SetupPermissionRow::BluetoothScan),
+            SetupPermissionState::NotAsked
+        );
+
+        let mut one_row = OneRow;
+        assert_eq!(
+            one_row.permission_rows(),
+            vec![SetupPermission::new(
+                SetupPermissionRow::Location,
+                SetupPermissionState::Denied,
+            )]
+        );
+        assert_eq!(
+            one_row.ask_permission(SetupPermissionRow::Location),
+            SetupPermissionState::Denied
+        );
+        assert_eq!(
+            one_row.ask_permission(SetupPermissionRow::Notifications),
+            SetupPermissionState::NotAsked
         );
     }
 }

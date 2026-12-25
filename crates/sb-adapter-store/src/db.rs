@@ -33,7 +33,7 @@
 //! `ride_hr_zone_times` table (BE-39, ANA-12, Q35 = b), backfilling the rows
 //! for finalised rides whose header carries a max HR; migration 17 adds the
 //! `ride_merges` table behind duplicate detection and merge
-//! (BE-41, DATA-07, Q36 = b); migration 18 adds the `settings.retention_policy` setting, the insert-only `ride_deletions` tombstone table and replaces every ride table's `no_delete` trigger with the tombstone-conditioned form of ADR-0004 as amended ("immutable while it exists; deletion only through the explicit confirmed path", BE-42, DATA-09, Q30 = a); migration 19 adds `settings.athlete_name` (operator request 2026-12-20); migration 20 adds the typed `sync_switches` table behind [`SyncSwitchesPort`](sb_ports::SyncSwitchesPort) (BE-53, SYNC-16); migration 21 adds `sync_queue`, `ride_sync_state` and the append-only `sync_audit_log` behind [`SyncQueuePort`](sb_ports::SyncQueuePort) (BE-58, SYNC-02, SYNC-07, D-V4-11, ADR-0023); migration 22 adds the typed `sync_credentials` table behind [`SyncCredentialsPort`](sb_ports::SyncCredentialsPort) — the keystore reference and the key's last four characters, never the key (BE-61, SYNC-09, D-V4-12); migration 23 adds the conflict record behind [`SyncQueuePort`](sb_ports::SyncQueuePort) — `ride_sync_conflicts` and the insert-only `ride_sync_conflict_fields` evidence (BE-65, SYNC-05, D-V4-11); migration 24 replaces the conflict-field `no_delete` trigger with its tombstone-conditioned form so the confirmed delete clears the ride's working sync rows with its tombstone (BE-67, SYNC-13); migration 25 adds the typed `sync_remote_checks` table behind [`SyncRemoteCheckPort`](sb_ports::SyncRemoteCheckPort) — the per-destination instant of the last remote-check pass (BE-65 follow-up, SYNC-05); migration 26 adds the typed `trainer_gear_watts` table behind [`TrainerGearWattsPort`](sb_ports::TrainerGearWattsPort) (WKT-26); migration 27 adds the starter-seed identity ledger `library_seed_starters` (#335, WKT-24): one row per starter identity already handed to the folder, backfilled with the four pre-#285 identities for a store carrying the migration-10 `library_seed` marker, so a later-added starter is written once on upgrade while a deleted starter stays deleted; migration 28 adds the operational `schema_history` table behind [`SchemaPort`](sb_ports::SchemaPort) (BE-69, PLT-09, D-V4-13): one row per migration run — from, to, the instant and the pre-migration backup's file name — written in the run's last transaction, while the run takes its byte copy of the database into `<data-dir>/backups/` before the first pending migration of a non-fresh store and the rollback restores the newest backup over the database (`docs/architecture/migrations.md`). Each is a new numbered
+//! (BE-41, DATA-07, Q36 = b); migration 18 adds the `settings.retention_policy` setting, the insert-only `ride_deletions` tombstone table and replaces every ride table's `no_delete` trigger with the tombstone-conditioned form of ADR-0004 as amended ("immutable while it exists; deletion only through the explicit confirmed path", BE-42, DATA-09, Q30 = a); migration 19 adds `settings.athlete_name` (operator request 2026-12-20); migration 20 adds the typed `sync_switches` table behind [`SyncSwitchesPort`](sb_ports::SyncSwitchesPort) (BE-53, SYNC-16); migration 21 adds `sync_queue`, `ride_sync_state` and the append-only `sync_audit_log` behind [`SyncQueuePort`](sb_ports::SyncQueuePort) (BE-58, SYNC-02, SYNC-07, D-V4-11, ADR-0023); migration 22 adds the typed `sync_credentials` table behind [`SyncCredentialsPort`](sb_ports::SyncCredentialsPort) — the keystore reference and the key's last four characters, never the key (BE-61, SYNC-09, D-V4-12); migration 23 adds the conflict record behind [`SyncQueuePort`](sb_ports::SyncQueuePort) — `ride_sync_conflicts` and the insert-only `ride_sync_conflict_fields` evidence (BE-65, SYNC-05, D-V4-11); migration 24 replaces the conflict-field `no_delete` trigger with its tombstone-conditioned form so the confirmed delete clears the ride's working sync rows with its tombstone (BE-67, SYNC-13); migration 25 adds the typed `sync_remote_checks` table behind [`SyncRemoteCheckPort`](sb_ports::SyncRemoteCheckPort) — the per-destination instant of the last remote-check pass (BE-65 follow-up, SYNC-05); migration 26 adds the typed `trainer_gear_watts` table behind [`TrainerGearWattsPort`](sb_ports::TrainerGearWattsPort) (WKT-26); migration 27 adds the starter-seed identity ledger `library_seed_starters` (#335, WKT-24): one row per starter identity already handed to the folder, backfilled with the four pre-#285 identities for a store carrying the migration-10 `library_seed` marker, so a later-added starter is written once on upgrade while a deleted starter stays deleted; migration 28 adds the operational `schema_history` table behind [`SchemaPort`](sb_ports::SchemaPort) (BE-69, PLT-09, D-V4-13): one row per migration run — from, to, the instant and the pre-migration backup's file name — written in the run's last transaction, while the run takes its byte copy of the database into `<data-dir>/backups/` before the first pending migration of a non-fresh store and the rollback restores the newest backup over the database (`docs/architecture/migrations.md`); migration 29 adds the operational one-row `setup_state` table behind the setup use case's `first_run_done` setting (BE-79, PLT-21, §8.11, Q47 = a: `0` on a fresh store, set to `1` by `complete_setup`, excluded from the full-store document as an operational row). Each is a new numbered
 //! `migrations/NNNN_*.sql` file plus an entry in [`MIGRATIONS`]. A shipped
 //! migration is never edited.
 //!
@@ -225,12 +225,17 @@ const MIGRATIONS: &[Migration] = &[
         sql: include_str!("../migrations/0028_schema_history.sql"),
         backfill: None,
     },
+    Migration {
+        version: 29,
+        sql: include_str!("../migrations/0029_setup_state.sql"),
+        backfill: None,
+    },
 ];
 
 /// The schema version this build migrates to (the newest entry of
 /// [`MIGRATIONS`]) — stored on the open store so a read can tell whether a
 /// table a later migration created exists yet (BE-42: the tombstone guard).
-pub(crate) const CURRENT_SCHEMA_VERSION: u32 = 28;
+pub(crate) const CURRENT_SCHEMA_VERSION: u32 = 29;
 
 /// The one journal row a migration run records in `schema_history` (BE-69,
 /// PLT-09, D-V4-13): the version the run started from, the version it ended
@@ -652,8 +657,10 @@ mod tests {
         // Rewind to the schema before migration 28: that one has not run yet.
         {
             let raw = Connection::open(&path).unwrap();
-            raw.execute_batch("DROP TABLE schema_history; PRAGMA user_version = 27;")
-                .unwrap();
+            raw.execute_batch(
+                "DROP TABLE schema_history; DROP TABLE setup_state; PRAGMA user_version = 27;",
+            )
+            .unwrap();
         }
         let backups = path.parent().unwrap().join(crate::schema::BACKUPS_DIR_NAME);
         assert!(!backups.exists(), "no backup exists before the run");
@@ -683,10 +690,10 @@ mod tests {
         };
         store
             .migrate(Some(&probe))
-            .expect("the run migrates the rewind to 28");
+            .expect("the run migrates the rewind forward");
 
         let seen = seen.into_inner();
-        assert_eq!(seen.len(), 1, "one pending migration ran");
+        assert_eq!(seen.len(), 2, "the two pending migrations ran");
         let (version, files, recorded, tables) = &seen[0];
         assert_eq!(*version, 28);
         assert_eq!(
@@ -699,6 +706,13 @@ mod tests {
             files[0].starts_with("statsbiker-v27-") && files[0].ends_with(".db"),
             "named for the version the run started from: {files:?}"
         );
+        // The second pending migration (29, `setup_state`, BE-79) runs after
+        // 28 committed: one backup for the whole run, none taken again.
+        let (version, files, recorded, tables) = &seen[1];
+        assert_eq!(*version, 29);
+        assert_eq!(*recorded, 28, "migration 28 committed before 29 runs");
+        assert_eq!(*tables, 1, "migration 28's table exists when 29 runs");
+        assert_eq!(files.len(), 1, "the run takes one backup: {files:?}");
         drop(store);
         let _ = fs::remove_dir_all(path.parent().unwrap());
     }

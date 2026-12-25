@@ -36,6 +36,13 @@ pub enum DomainError {
     #[error("target {0} W is outside 0..=2500 W")]
     TargetOutOfRange(u16),
 
+    /// A base FTP outside the `150–400 W` range the athlete may enter
+    /// (WKT-16, BE-79; the same bounds [`crate::FTP_MIN_W`] and
+    /// [`crate::FTP_MAX_W`] carry to the pre-ride stepper and the settings
+    /// screen).
+    #[error("FTP {0} W is outside 150..=400 W")]
+    FtpOutOfRange(u16),
+
     #[error("no setpoint target is being enforced")]
     NoActiveTarget,
 
