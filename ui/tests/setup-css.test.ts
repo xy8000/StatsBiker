@@ -1,0 +1,87 @@
+// Stylesheet contract for the setup screen (UI-47, PLT-21, §8.11;
+// DSN-08 `08 Setup` / `L06 Setup`): `src/screens/Setup.css` carries no colour
+// literal, every var(--…) resolves in the code token set, no font-size
+// literal, no width media query, no physical width/height declarations, and
+// the screen honours [hidden] explicitly (its own display rules would
+// otherwise override the user-agent default).
+//
+// Tests under ui/tests/ live outside src/, so the token lint does not scan
+// this file (fixtures rule of the plan §2.4).
+
+import { describe, expect, it } from "vitest";
+import { colourLiterals, readCss, stripComments, unresolvedVars } from "./css-contract";
+
+const SCREEN_PATH = "src/screens/Setup.css";
+const SCREEN = "sb-screen-setup";
+
+describe("setup screen stylesheet", () => {
+  it(`${SCREEN_PATH} carries no colour literal and every var() resolves`, () => {
+    const css = stripComments(readCss(SCREEN_PATH));
+    expect(colourLiterals(css)).toEqual([]);
+    expect(unresolvedVars(css)).toEqual([]);
+  });
+
+  it(`${SCREEN_PATH} has no font-size literal, no width media query and no physical width`, () => {
+    const css = stripComments(readCss(SCREEN_PATH));
+    for (const match of css.matchAll(/font-size\s*:\s*([^;]+)/g)) {
+      expect(match[1], "font-size").toContain("var(--type-");
+    }
+    expect(css).not.toMatch(/@media/);
+    expect(css).not.toMatch(
+      /(?:^|[;{\s])(?:width|min-width|max-width|height|min-height|max-height)\s*:/
+    );
+  });
+
+  it(`${SCREEN_PATH} honours [hidden] explicitly`, () => {
+    const css = stripComments(readCss(SCREEN_PATH));
+    expect(css).toContain(`.${SCREEN} [hidden]`);
+    expect(css).toMatch(/display\s*:\s*none/);
+  });
+
+  it(`${SCREEN_PATH} draws the state dots, the 44 px controls and the wide frame`, () => {
+    const css = stripComments(readCss(SCREEN_PATH));
+    // The permission state dots recolour the contract list tile's success dot
+    // per state word (the word always stands beside it — style-guide §20
+    // rule 3); granted keeps the component's green.
+    expect(css).toContain(`.${SCREEN}__permission[data-state="denied"] .sb-list-tile__dot`);
+    expect(css).toContain(`.${SCREEN}__permission[data-state="notAsked"] .sb-list-tile__dot`);
+    expect(css).toContain("--color-status-danger");
+    expect(css).toContain("--color-status-warning");
+
+    for (const token of [
+      "--density-target-min",
+      "--color-focus-ring",
+      "--color-border-strong",
+      "--color-border-subtle",
+      "--color-bg-subtle",
+      "--color-text-secondary",
+      "--color-status-danger",
+      "--radius-md"
+    ]) {
+      expect(css).toContain(token);
+    }
+    // Every hand-built control sits on the 44 px target floor.
+    expect(css).toMatch(
+      new RegExp(
+        `\\.${SCREEN}__permission-retry,\\s*\\n\\.${SCREEN}__max-hr-set\\s*\\{[^}]*min-block-size:\\s*var\\(--density-target-min\\)`
+      )
+    );
+    expect(css).toMatch(
+      new RegExp(`\\.${SCREEN}__max-hr-input\\s*\\{[^}]*min-block-size:\\s*var\\(--density-target-min\\)`)
+    );
+    // The typed max-HR field and the contract stepper stretch the column.
+    expect(css).toMatch(new RegExp(`\\.${SCREEN}__max-hr-input\\s*\\{[^}]*inline-size:\\s*96px`));
+    expect(css).toMatch(
+      new RegExp(`\\.${SCREEN}__stepper\\s*\\.sb-stepper__controls\\s*\\{[^}]*inline-size:\\s*100%`)
+    );
+    // The wide L06 frame: the 1152 column, the flat 64 px rows, the rule above
+    // YOUR NUMBERS and the two side-by-side steppers.
+    expect(css).toContain(`.${SCREEN}[data-layout="wide"]`);
+    expect(css).toContain("max-inline-size: 1152px");
+    expect(css).toContain("min-block-size: 64px");
+    expect(css).toContain("grid-template-columns: repeat(2, minmax(0, 1fr))");
+    expect(css).toMatch(
+      new RegExp(`\\.${SCREEN}\\[data-layout="wide"\\] \\.${SCREEN}__numbers\\s*\\{[^}]*border-block-start`)
+    );
+  });
+});

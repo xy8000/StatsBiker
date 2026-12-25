@@ -1,0 +1,305 @@
+/* <sb-screen-setup> — 08 Setup / L06 Setup (UI-47, PLT-21, PLT-15, §8.11;
+ * DSN-08 approved 2026-12-24, Q39; Q47 = a).
+ *
+ * Layout only: every colour, type step, radius and spacing comes from the
+ * token layer. The compact composition is the phone column (ScreenHeaderPhone,
+ * the purpose block, the `PERMISSIONS` rows as contract list tiles,
+ * `YOUR NUMBERS` with the two contract steppers and the `Back` / `Continue`
+ * bottom bar). The wide composition is the laptop frame's single 1152 px
+ * column with flat 64 px rows and the two steppers side by side; its header
+ * and `Continue` footer live in the LaptopShell (WIDE_TITLE_KEYS,
+ * setFooterAction). No @media here: the breakpoints live in theme/base.css and
+ * the layout is chosen by the screen's `data-layout` attribute.
+ *
+ * [hidden] is honoured explicitly: the author display rules below (and the
+ * contract EmptyState's flex) would otherwise override the user-agent default
+ * for the hidden attribute.
+ */
+
+.sb-screen-setup {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  inline-size: 100%;
+  min-inline-size: 0;
+  color: var(--color-text-primary);
+}
+
+.sb-screen-setup [hidden] {
+  display: none;
+}
+
+.sb-screen-setup__header {
+  padding-block-start: var(--space-4);
+  padding-inline: var(--grid-margin);
+}
+
+.sb-screen-setup__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  padding-block: var(--space-4) var(--space-5);
+  padding-inline: var(--grid-margin);
+  min-inline-size: 0;
+}
+
+.sb-screen-setup__content {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-5);
+  min-inline-size: 0;
+}
+
+/* The purpose block (§8.11 "Order"): one factual sentence, secondary tone. */
+.sb-screen-setup__purpose {
+  margin: 0;
+  /* type.body 15/400 over the 22 px line box (style-guide §3). */
+  font-size: var(--type-body);
+  font-weight: 400;
+  line-height: 1.4667;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-setup__permissions,
+.sb-screen-setup__numbers {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+
+.sb-screen-setup__section-head {
+  display: flex;
+  align-items: center;
+  min-block-size: var(--space-5);
+  padding-block-end: var(--space-2);
+  min-inline-size: 0;
+}
+
+/* ---- permission rows ------------------------------------------------------ */
+
+/* The 08 Setup pitch is 88 px: a 72 px tile plus one 16 px gap. */
+.sb-screen-setup__permission-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-inline-size: 0;
+}
+
+.sb-screen-setup__permission {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+/* The compact 08 row is the drawn 8 px-radius tile; the laptop frame draws flat
+ * rows without a tile fill (L06 note) and a 64 px height. */
+.sb-screen-setup__permission-tile {
+  border-radius: var(--radius-md);
+}
+
+.sb-screen-setup__permission[data-state="denied"] .sb-list-tile__dot {
+  background-color: var(--color-status-danger);
+}
+
+/* The not-asked state carries the same neutral warning dot as the diagnostics
+ * matrix states for the same word; the state word always stands beside it. */
+.sb-screen-setup__permission[data-state="notAsked"] .sb-list-tile__dot {
+  background-color: var(--color-status-warning);
+}
+
+.sb-screen-setup__permission-retry,
+.sb-screen-setup__max-hr-set {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: var(--density-target-min);
+  min-inline-size: var(--density-target-min);
+  padding-inline: var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background-color: transparent;
+  color: var(--color-text-primary);
+  font-family: inherit;
+  /* type.body.small 13/600. */
+  font-size: var(--type-small);
+  font-weight: 600;
+  line-height: var(--type-body-small-line-height);
+  cursor: pointer;
+}
+
+.sb-screen-setup__permission-retry:disabled,
+.sb-screen-setup__max-hr-set:disabled {
+  border-color: var(--color-border-subtle);
+  color: var(--color-text-disabled);
+  cursor: default;
+}
+
+.sb-screen-setup__permission-retry:focus-visible,
+.sb-screen-setup__max-hr-set:focus-visible,
+.sb-screen-setup__max-hr-input:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+/* ---- YOUR NUMBERS --------------------------------------------------------- */
+
+.sb-screen-setup__numbers-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  padding-block-start: var(--space-2);
+  min-inline-size: 0;
+}
+
+.sb-screen-setup__number {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+/* The contract stepper stretched to the column: the frame draws the minus cell
+ * at the row's start and the plus cell at its end with the value centred. */
+.sb-screen-setup__stepper {
+  display: flex;
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+
+.sb-screen-setup__stepper .sb-stepper__controls {
+  display: flex;
+  inline-size: 100%;
+  gap: var(--space-2);
+}
+
+.sb-screen-setup__stepper .sb-stepper__value-slot {
+  flex: 1 1 auto;
+  inline-size: auto;
+  min-inline-size: 0;
+}
+
+.sb-screen-setup__caption {
+  margin: 0;
+  /* type.caption 11/400/14, tracking +1 % (style-guide §3). */
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.2728;
+  letter-spacing: 0.01em;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* ANA-12: no max HR is stored yet — the typed entry (1…=255 bpm) instead of
+ * the stepper, so no value is ever invented. Its label is the stepper's own
+ * overline (11/400, upper-cased, secondary). */
+.sb-screen-setup__max-hr-entry {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.sb-screen-setup__max-hr-label {
+  margin: 0;
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.2728;
+  letter-spacing: 0.01em;
+  color: var(--color-text-secondary);
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-setup__max-hr-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.sb-screen-setup__max-hr-input {
+  inline-size: 96px;
+  min-block-size: var(--density-target-min);
+  box-sizing: border-box;
+  padding-inline: var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background-color: var(--color-bg-subtle);
+  color: var(--color-text-primary);
+  font-family: inherit;
+  /* title.section 18/600 over the 24 px line box (style-guide §3). */
+  font-size: var(--type-title-section);
+  font-weight: 600;
+  line-height: 1.3334;
+}
+
+.sb-screen-setup__max-hr-unit {
+  /* type.body.small 13/400. */
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+}
+
+.sb-screen-setup__action-error {
+  margin: 0;
+  /* type.small 13/400/19 in the danger tone. */
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: 1.4667;
+  color: var(--color-status-danger);
+  overflow-wrap: anywhere;
+}
+
+/* ---- wide (≥ 1200 px) — L06 Setup ----------------------------------------- */
+
+.sb-screen-setup[data-layout="wide"] {
+  min-block-size: 0;
+}
+
+.sb-screen-setup[data-layout="wide"] .sb-screen-setup__body {
+  inline-size: 100%;
+  max-inline-size: 1152px;
+  margin-inline: auto;
+  padding-block: var(--space-5) var(--space-6);
+  padding-inline: 0;
+}
+
+.sb-screen-setup[data-layout="wide"] .sb-screen-setup__content {
+  flex: 0 1 auto;
+  gap: var(--space-5);
+}
+
+/* L06 rows: 64 px, flat (no tile fill), no `PERMISSIONS` header — the purpose
+ * block names the block above them. */
+.sb-screen-setup[data-layout="wide"] .sb-screen-setup__permission-rows {
+  gap: 0;
+}
+
+.sb-screen-setup[data-layout="wide"] .sb-screen-setup__permission-tile {
+  min-block-size: 64px;
+  padding-inline: 0;
+  background-color: transparent;
+}
+
+.sb-screen-setup[data-layout="wide"] .sb-screen-setup__permission-retry {
+  margin-block-start: var(--space-2);
+}
+
+/* The full-raster rule above `YOUR NUMBERS` and the two side-by-side steppers
+ * of the L06 frame. */
+.sb-screen-setup[data-layout="wide"] .sb-screen-setup__numbers {
+  padding-block-start: var(--space-4);
+  border-block-start: 1px solid var(--color-border-subtle);
+}
+
+.sb-screen-setup[data-layout="wide"] .sb-screen-setup__numbers-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--space-6);
+  row-gap: var(--space-4);
+  padding-block-start: var(--space-3);
+}

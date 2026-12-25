@@ -1217,6 +1217,15 @@ export const strings = {
           label: "Diagnostics",
           caption: "Build, app facts, capabilities and the report export",
           action: "Open…"
+        },
+        // UI-47 (PLT-21, §8.11 "reachable again from settings"): the one
+        // entry into the setup screen (`setup` route) — the permission rows
+        // this platform raises and the two athlete values, re-openable after
+        // the first run.
+        setup: {
+          label: "Setup",
+          caption: "The first-run step and the athlete values",
+          action: "Open…"
         }
       },
       athleteNameDialog: {
@@ -2044,6 +2053,82 @@ export const strings = {
         leavesNothing: "Nothing is uploaded: the report is written where you choose.",
         leavesJson: "The JSON keeps the payload the screen does not show.",
         previewFoot: "JSON and text carry the same entries."
+      }
+    },
+    // 08 Setup / L06 Setup (UI-47, v0.4 implementation plan order 43; PLT-21,
+    // §8.11; Q47 = a — the screen renders only the permission rows the
+    // platform raises, none on the Linux laptop). One catalogue group for
+    // both compositions. The row purpose lines are the core's (RC-13
+    // `SetupPermissionRowDto.purpose`), so only the words the UI owns live
+    // here: the row labels, the three state words, the denied consequences
+    // and the athlete-value copy.
+    setup: {
+      title: "Set up StatsBiker",
+      // The purpose block (§8.11 "Order"): what the app is about to ask for
+      // and what each permission buys on the first ride. Rendered only when
+      // the platform actually raises permission rows.
+      purpose:
+        "What the app asks for before the first ride: the permissions a ride needs, then your FTP and maximum heart rate.",
+      continue: "Continue",
+      sections: {
+        permissions: "Permissions",
+        numbers: "Your numbers"
+      },
+      loading: {
+        title: "Loading setup",
+        body: "Reading the permissions and your numbers."
+      },
+      error: {
+        title: "Could not read the setup",
+        retry: "Retry"
+      },
+      permission: {
+        label: {
+          bluetoothScan: "Bluetooth",
+          location: "Location",
+          notifications: "Notifications",
+          backgroundActivity: "Background activity",
+          batteryExemption: "Battery optimisation"
+        },
+        state: {
+          granted: "Granted",
+          denied: "Denied",
+          notAsked: "Not asked"
+        },
+        // What stops working while the row is denied (PLT-21, §8.11 "a denied
+        // row says which feature stops working"): the denied row prints this
+        // line in place of the purpose line.
+        denied: {
+          bluetoothScan: "Off — the trainer, the pedals and the straps cannot be found",
+          location: "Off — nearby devices cannot be found",
+          notifications:
+            "Off — a running ride and a dropped trainer stay silent with the screen off",
+          backgroundActivity: "Off — recording stops when the screen locks",
+          batteryExemption: "Off — the app can be put to sleep while a ride records"
+        },
+        retry: "Retry"
+      },
+      numbers: {
+        ftp: "FTP",
+        maxHr: "Max heart rate",
+        watts: "W",
+        bpm: "bpm",
+        // WKT-16: the 200 W default stays visible while `ftpIsDefault` (the
+        // screen composes `<defaultsTo> <ftpW> W` from the DTO's own value).
+        defaultsTo: "defaults to",
+        // ANA-12: no default — the contract word while `maxHrBpm` is null
+        // (RC-13 `SetupAthleteDto` doc).
+        notSet: "not set",
+        measured: "measured",
+        estimated: "estimated ±10–12 bpm",
+        set: "Set",
+        maxHrAria: "Max heart rate in bpm",
+        invalidBpm: "Enter a whole number from 1 to 255 bpm."
+      },
+      failed: {
+        save: "Could not save the setting",
+        permission: "Could not ask for the permission",
+        complete: "Could not finish the setup"
       }
     }
   }

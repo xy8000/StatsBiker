@@ -512,6 +512,7 @@ describe("live shell — the five routes on the BE-06 command surface (UI-22)", 
     expect(commands(backend.calls)).toEqual([
       "capabilities",
       "athlete_settings",
+      "setup_state",
       "home_state"
     ]);
 
@@ -522,6 +523,7 @@ describe("live shell — the five routes on the BE-06 command surface (UI-22)", 
     expect(commands(backend.calls)).toEqual([
       "capabilities",
       "athlete_settings",
+      "setup_state",
       "home_state",
       "workout_library"
     ]);

@@ -132,6 +132,17 @@ const ROUTES: readonly RouteCase[] = [
     screen: "sb-screen-diagnostics",
     header: "sb-screen-header-phone h1",
     title: "Diagnostics"
+  },
+  // The setup screen (UI-47, v0.4 implementation plan order 43; PLT-21, §8.11):
+  // loads at the six widths — inside the LaptopShell at ≥ 1200 px, as the
+  // compact phone screen below it — and the title is read at 390 px from the
+  // compact ScreenHeaderPhone. The default fixture is the Linux laptop (Q47 =
+  // a): no permission rows, the athlete block and Continue.
+  {
+    route: "setup",
+    screen: "sb-screen-setup",
+    header: "sb-screen-header-phone h1",
+    title: "Set up StatsBiker"
   }
 ];
 

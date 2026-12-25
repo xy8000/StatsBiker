@@ -59,14 +59,14 @@ function dialogForm(page: Page, shellClass: string) {
   return page.locator(`sb-dialog-shell.${shellClass} sb-dialog-form`);
 }
 
-test("the compact Settings shows the eleven read-only cards: no inline edit, no Scale row", async ({
+test("the compact Settings shows the twelve read-only cards: no inline edit, no Scale row", async ({
   page
 }) => {
   await openSettings(page, 390);
 
   await expect(page.locator("sb-screen-header-phone h1")).toHaveText("Settings");
   const cards = page.locator("sb-settings-card");
-  await expect(cards).toHaveCount(11);
+  await expect(cards).toHaveCount(12);
 
   // No inline controls on the cards — the action button is the only control.
   await expect(page.locator("sb-settings-card input")).toHaveCount(0);
@@ -224,9 +224,20 @@ test("the compact Settings shows the eleven read-only cards: no inline edit, no 
     "openDiagnostics"
   );
 
+  // UI-47: the Setup card is the entry into the setup screen (§8.11
+  // "reachable again from settings").
+  const setupCard = page.locator(".sb-screen-settings__setup");
+  await expect(setupCard.locator("sb-section-label")).toHaveText("Setup");
+  await expect(setupCard.locator(".sb-settings-card__caption")).toHaveText(
+    "The first-run step and the athlete values"
+  );
+  await expect(setupCard.locator("sb-button-secondary")).toHaveAttribute("label", "Open…");
+  await expect(setupCard.locator("sb-button-secondary")).toHaveAttribute("action", "openSetup");
+
   // The DOM order keeps the existing cards in place: … Power zones,
   // Heart-rate zones, Devices, Connection log, Sync, Privacy & data, the
-  // UI-42 Backup & restore card and the UI-45 Diagnostics entry last.
+  // UI-42 Backup & restore card, the UI-45 Diagnostics entry and the UI-47
+  // Setup entry last.
   expect(order).toEqual([
     "sb-screen-settings__athlete-name",
     "sb-screen-settings__ftp",
@@ -238,7 +249,8 @@ test("the compact Settings shows the eleven read-only cards: no inline edit, no 
     "sb-screen-settings__sync",
     "sb-screen-settings__privacy",
     "sb-screen-settings__backup",
-    "sb-screen-settings__diagnostics"
+    "sb-screen-settings__diagnostics",
+    "sb-screen-settings__setup"
   ]);
 
   // UI-42: the Backup & restore card (DATA-10, WKT-25) — the three actions in
