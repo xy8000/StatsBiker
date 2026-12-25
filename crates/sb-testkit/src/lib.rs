@@ -15,6 +15,7 @@ pub mod gear_watts;
 pub mod history;
 pub mod library;
 pub mod planned;
+pub mod recording;
 pub mod remembered;
 pub mod retention;
 pub mod ride_log;
@@ -52,6 +53,7 @@ pub use gear_watts::{InMemoryTrainerGearWatts, trainer_gear_watts_port_contract}
 pub use history::history_port_contract;
 pub use library::{InMemoryLibrary, library_source_port_contract};
 pub use planned::{InMemoryPlanned, planned_entry_port_contract};
+pub use recording::{FakeRideRecording, RecordingCall};
 pub use remembered::{InMemoryRememberedDevices, remembered_devices_port_contract};
 pub use retention::retention_port_contract;
 pub use ride_log::ride_log_port_contract;

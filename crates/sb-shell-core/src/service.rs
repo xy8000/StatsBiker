@@ -70,9 +70,9 @@ use sb_ipc::{
 };
 use sb_ports::{
     AthleteSettings, HistoryRange, HistorySort, HostCapabilities, PortError, RememberedDevice,
-    RideLogPort, ScanCancel, Secret, SetupPermissionRow, SyncDestination, SyncQueuePort,
-    SyncRemoteCheckPort, SyncSwitchKind, SyncSwitchesPort, TrainerGearWattsPort, UploadPort,
-    UploadReport,
+    RideLogPort, RideRecordingPort, ScanCancel, Secret, SetupPermissionRow, SyncDestination,
+    SyncQueuePort, SyncRemoteCheckPort, SyncSwitchKind, SyncSwitchesPort, TrainerGearWattsPort,
+    UploadPort, UploadReport,
 };
 
 use crate::clock::{local_backup_stamp, local_date, local_stamp};
@@ -187,6 +187,13 @@ pub struct Shell {
     scan_cancel: ScanCancel,
     /// At most one manual scan window at a time (ISSUE-247).
     scan_slot: Arc<ScanSlot>,
+    /// The recording foreground service control (BE-100, PLT-22): the
+    /// Android service on the phone, the no-service double elsewhere. The
+    /// shell calls it on the ride state changes (`go` / `start_free_ride` /
+    /// `resume_unfinished_ride` start it, `pause` / `resume` post the state,
+    /// `finish_ride` / `start_fresh` stop it) and never starts it without a
+    /// ride.
+    recording: Arc<dyn RideRecordingPort + Send + Sync>,
 }
 
 /// One-bit gate for the manual scan window (ISSUE-247).
@@ -3188,7 +3195,7 @@ impl Shell {
     /// after the window exists (#281).
     pub fn open(data_dir: impl AsRef<Path>) -> Result<Self, ErrorDto> {
         let runtime = wire(data_dir).map_err(port_error)?;
-        Self::build(runtime, TICK_PERIOD, true, true, None)
+        Self::build(runtime, TICK_PERIOD, true, true, None, None)
     }
 
     /// Build the shell over an already wired runtime with an explicit tick
@@ -3199,7 +3206,7 @@ impl Shell {
     /// `connecting` until [`Shell::start_remembered_devices`] queues the
     /// background reconnect.
     pub fn from_runtime(runtime: Runtime, tick_period: Duration) -> Result<Self, ErrorDto> {
-        Self::build(runtime, tick_period, false, false, None)
+        Self::build(runtime, tick_period, false, false, None, None)
     }
 
     /// Build the shell like [`Self::from_runtime`] with an injected upload
@@ -3217,7 +3224,21 @@ impl Shell {
         tick_period: Duration,
         upload: Box<dyn UploadPort + Send>,
     ) -> Result<Self, ErrorDto> {
-        Self::build(runtime, tick_period, false, false, Some(upload))
+        Self::build(runtime, tick_period, false, false, Some(upload), None)
+    }
+
+    /// Build the shell with an injected recording-service control (BE-100,
+    /// PLT-22): the recording tests drive ride start / pause / resume / finish
+    /// over an `sb_testkit::FakeRideRecording` and read back the calls the
+    /// shell made. Production uses `open`/`from_runtime`, which select the
+    /// Android recording service on the phone and the no-service double
+    /// elsewhere.
+    pub fn from_runtime_with_recording(
+        runtime: Runtime,
+        tick_period: Duration,
+        recording: Arc<dyn RideRecordingPort + Send + Sync>,
+    ) -> Result<Self, ErrorDto> {
+        Self::build(runtime, tick_period, false, false, None, Some(recording))
     }
 
     /// Hand the remembered devices registered as `connecting` to the device
@@ -3237,6 +3258,7 @@ impl Shell {
         poller: bool,
         start_sync_runner: bool,
         upload: Option<Box<dyn UploadPort + Send>>,
+        recording: Option<Arc<dyn RideRecordingPort + Send + Sync>>,
     ) -> Result<Self, ErrorDto> {
         // BE-62: the sync queue, the switches and the credential record are
         // written through `&mut` while the ride reads borrow `runtime.log`;
@@ -3339,6 +3361,7 @@ impl Shell {
             start_remembered: Arc::new(Mutex::new(reconnect_plan)),
             scan_cancel: ScanCancel::new(),
             scan_slot: Arc::new(ScanSlot::new()),
+            recording: recording.unwrap_or_else(crate::wire::select_recording),
         })
     }
 
@@ -4108,6 +4131,8 @@ impl Shell {
         let dto = self.lane.call(move |inner| inner.finish_go(prep, result))?;
         self.io.refresh_reads();
         self.tick.start(Arc::clone(&self.lane));
+        // BE-100 (PLT-22): the ride started — promote the recording service.
+        let _ = self.recording.start_recording();
         Ok(dto)
     }
 
@@ -4147,11 +4172,16 @@ impl Shell {
             .call(move |inner| inner.finish_resume_unfinished(prep, release, target_outcome))?;
         self.io.refresh_reads();
         self.tick.start(Arc::clone(&self.lane));
+        // BE-100 (PLT-22): the resumed ride is running — promote the recording service.
+        let _ = self.recording.start_recording();
         Ok(dto)
     }
 
     pub fn start_fresh(&self) -> Result<SummaryDto, ErrorDto> {
-        self.lane.call(|inner| inner.start_fresh())
+        let summary = self.lane.call(|inner| inner.start_fresh())?;
+        // BE-100 (PLT-22): Start fresh ends the recovered ride — stop the service.
+        let _ = self.recording.stop_recording();
+        Ok(summary)
     }
 
     pub fn start_free_ride(&self) -> Result<SessionStateDto, ErrorDto> {
@@ -4178,6 +4208,8 @@ impl Shell {
             .call(move |inner| inner.finish_start_free_ride(prep, result))?;
         self.io.refresh_reads();
         self.tick.start(Arc::clone(&self.lane));
+        // BE-100 (PLT-22): the free ride started — promote the recording service.
+        let _ = self.recording.start_recording();
         Ok(dto)
     }
 
@@ -4266,6 +4298,8 @@ impl Shell {
                 Ok(((), ticket))
             })
         })?;
+        // BE-100 (PLT-22): a paused ride keeps the service; the notification says paused.
+        let _ = self.recording.set_recording_paused(true);
         Ok(dto)
     }
 
@@ -4277,6 +4311,8 @@ impl Shell {
             })
         })?;
         self.tick.signal_wake();
+        // BE-100 (PLT-22): recording again — the notification leaves the paused state.
+        let _ = self.recording.set_recording_paused(false);
         Ok(dto)
     }
 
@@ -4361,6 +4397,8 @@ impl Shell {
     pub fn finish_ride(&self) -> Result<SummaryDto, ErrorDto> {
         let summary = self.lane.call(|inner| inner.finish_ride())?;
         self.tick.signal_stop();
+        // BE-100 (PLT-22): the ride ended — stop the service and release the wake lock.
+        let _ = self.recording.stop_recording();
         Ok(summary)
     }
 
@@ -4484,7 +4522,9 @@ mod tests {
     use sb_ports::{
         Ack, Capabilities, ClockPort, DiscoveredTrainer, PortError, SampleTick, TrainerPort,
     };
-    use sb_testkit::{FakeProbe, FakeTrainer, InMemorySecrets, ManualClock};
+    use sb_testkit::{
+        FakeProbe, FakeRideRecording, FakeTrainer, InMemorySecrets, ManualClock, RecordingCall,
+    };
 
     /// The testkit trainer behind an `Arc`, so the test can queue the next
     /// second's readings while the shell owns the runtime.
@@ -4660,6 +4700,205 @@ mod tests {
     fn the_shell_is_send_sync_for_the_tauri_state() {
         fn assert_send_sync<T: Send + Sync + 'static>() {}
         assert_send_sync::<Shell>();
+    }
+
+    /// A runtime over a temporary data dir for the BE-100 recording-service
+    /// tests: the shell owns the fake trainer behind `SharedFake`, so the
+    /// test can queue readings while the shell holds the runtime.
+    fn recording_runtime(
+        dir: &std::path::Path,
+        clock: Arc<ManualClock>,
+    ) -> (crate::wire::Runtime, Arc<Mutex<FakeTrainer>>) {
+        let shared = Arc::new(Mutex::new(FakeTrainer::new(Capabilities {
+            control: true,
+            simulation: true,
+            resistance: true,
+            power: true,
+            cadence: true,
+            ..Capabilities::default()
+        })));
+        let runtime = crate::wire::Runtime {
+            clock: Arc::clone(&clock) as Arc<dyn ClockPort + Send + Sync>,
+            log: sb_adapter_store::SqliteStore::open_in_data_dir(dir).expect("the store opens"),
+            trainer: Box::new(SharedFake(Arc::clone(&shared))),
+            probe: Box::new(FakeProbe::default()),
+            library: sb_app::WorkoutLibrary::starter(),
+            upload_base_url: crate::wire::DEFAULT_UPLOAD_BASE_URL.to_owned(),
+            secrets: Box::new(InMemorySecrets::new()),
+        };
+        (runtime, shared)
+    }
+
+    /// Leave one unfinished ride in `dir`: pair, choose, GO, then the shell
+    /// shuts down without finishing. The epoch is the ride id's origin, so
+    /// two crashes need two epochs.
+    fn crash_one_ride(dir: &std::path::Path, epoch_ms: u64) {
+        let clock = Arc::new(ManualClock::new(epoch_ms));
+        let (runtime, _shared) = recording_runtime(dir, clock);
+        let recording = FakeRideRecording::new();
+        let shell = Shell::from_runtime_with_recording(
+            runtime,
+            Duration::from_secs(600),
+            Arc::new(recording),
+        )
+        .expect("the shell opens");
+        shell.pair_trainer(50).expect("the fake trainer pairs");
+        shell
+            .choose_workout("starter-vo2max-30-15")
+            .expect("the starter is in the library");
+        shell.go(None).expect("GO starts the ride");
+        shell.shutdown();
+        drop(shell);
+    }
+
+    /// BE-100 (PLT-22): the shell drives the recording foreground service over
+    /// the port — a ride start promotes it, nothing starts before a ride, a
+    /// paused ride posts the paused state and keeps the service, resuming
+    /// returns it to recording, and the ride end stops it.
+    #[test]
+    fn the_recording_service_starts_on_a_ride_follows_pause_and_stops_on_finish() {
+        let dir = std::env::temp_dir().join(format!("sb-recording-ride-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let clock = Arc::new(ManualClock::new(1_766_000_000_000));
+        let (runtime, _shared) = recording_runtime(&dir, Arc::clone(&clock));
+        let recording = FakeRideRecording::new();
+        let shell = Shell::from_runtime_with_recording(
+            runtime,
+            Duration::from_secs(600),
+            Arc::new(recording.clone()),
+        )
+        .expect("the shell opens");
+
+        // Nothing starts without a ride: opening, pairing and choosing start
+        // no service.
+        assert!(recording.calls().is_empty());
+        assert!(!recording.is_active());
+        shell.pair_trainer(50).expect("the fake trainer pairs");
+        shell
+            .choose_workout("starter-vo2max-30-15")
+            .expect("the starter is in the library");
+        assert!(
+            recording.calls().is_empty(),
+            "BE-100: nothing starts the recording service without a ride"
+        );
+
+        shell.go(None).expect("GO starts the ride");
+        assert_eq!(recording.calls(), [RecordingCall::Start]);
+        assert!(recording.is_active() && !recording.is_paused());
+
+        shell.pause().expect("pause");
+        assert_eq!(
+            recording.calls(),
+            [RecordingCall::Start, RecordingCall::SetPaused(true)]
+        );
+        assert!(recording.is_active(), "a paused ride keeps the service");
+        assert!(recording.is_paused(), "the notification says paused");
+
+        shell.resume().expect("resume");
+        assert_eq!(
+            recording.calls(),
+            [
+                RecordingCall::Start,
+                RecordingCall::SetPaused(true),
+                RecordingCall::SetPaused(false)
+            ]
+        );
+        assert!(!recording.is_paused(), "recording again after resume");
+
+        shell.finish_ride().expect("the ride finalises");
+        assert_eq!(recording.calls().last(), Some(&RecordingCall::Stop));
+        assert!(!recording.is_active(), "the ride end stops the service");
+
+        shell.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// BE-100 (PLT-22): a free ride promotes the recording service and its
+    /// finish stops it too (the card's `start_free_ride` start path).
+    #[test]
+    fn a_free_ride_starts_the_recording_service_and_finish_stops_it() {
+        let dir = std::env::temp_dir().join(format!("sb-recording-free-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let clock = Arc::new(ManualClock::new(1_766_100_000_000));
+        let (runtime, _shared) = recording_runtime(&dir, clock);
+        let recording = FakeRideRecording::new();
+        let shell = Shell::from_runtime_with_recording(
+            runtime,
+            Duration::from_secs(600),
+            Arc::new(recording.clone()),
+        )
+        .expect("the shell opens");
+        assert!(recording.calls().is_empty());
+        shell.start_free_ride().expect("the free ride starts");
+        assert_eq!(recording.calls(), [RecordingCall::Start]);
+        assert!(recording.is_active());
+        shell.finish_ride().expect("the free ride finalises");
+        assert_eq!(
+            recording.calls(),
+            [RecordingCall::Start, RecordingCall::Stop]
+        );
+        assert!(!recording.is_active());
+        shell.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// BE-100 (PLT-22): resuming the recovered unfinished ride promotes the
+    /// service and finishing that ride stops it; Start fresh ends the
+    /// recovered ride and stops the service too.
+    #[test]
+    fn a_resumed_ride_starts_the_recording_service_and_start_fresh_stops_it() {
+        let dir = std::env::temp_dir().join(format!("sb-recording-resume-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        crash_one_ride(&dir, 1_766_000_000_000);
+
+        // Resume the recovered ride: the service starts with it.
+        let clock = Arc::new(ManualClock::new(1_766_000_010_000));
+        let (runtime, _shared) = recording_runtime(&dir, clock);
+        let recording = FakeRideRecording::new();
+        let shell = Shell::from_runtime_with_recording(
+            runtime,
+            Duration::from_secs(600),
+            Arc::new(recording.clone()),
+        )
+        .expect("the shell reopens");
+        let home = shell.home_state().expect("home reads");
+        let ride_id = home
+            .unfinished_ride_id
+            .clone()
+            .expect("the unfinished ride is recovered");
+        assert!(
+            recording.calls().is_empty(),
+            "opening the shell starts no service until the ride is resumed"
+        );
+        shell
+            .resume_unfinished_ride(&ride_id)
+            .expect("Resume continues the same ride");
+        assert_eq!(recording.calls(), [RecordingCall::Start]);
+        assert!(recording.is_active());
+        shell.finish_ride().expect("the resumed ride finalises");
+        assert_eq!(recording.calls().last(), Some(&RecordingCall::Stop));
+        assert!(!recording.is_active());
+        shell.shutdown();
+        drop(shell);
+
+        // A second crash: Start fresh finalises the recovered ride and stops
+        // the recording service.
+        crash_one_ride(&dir, 1_766_000_030_000);
+        let clock = Arc::new(ManualClock::new(1_766_000_040_000));
+        let (runtime, _shared) = recording_runtime(&dir, clock);
+        let recording = FakeRideRecording::new();
+        let shell = Shell::from_runtime_with_recording(
+            runtime,
+            Duration::from_secs(600),
+            Arc::new(recording.clone()),
+        )
+        .expect("the shell reopens");
+        shell
+            .start_fresh()
+            .expect("Start fresh finalises the recovered ride");
+        assert_eq!(recording.calls(), [RecordingCall::Stop]);
+        shell.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// #281: the grace runs out and the thread is detached instead of joined.

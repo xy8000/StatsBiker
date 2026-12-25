@@ -67,6 +67,12 @@ pub(crate) trait AndroidBridge {
     /// `NotAsked` — the OS holds a state from install on.
     fn background_activity(&self) -> OsState;
 
+    /// `NotificationManagerCompat.areNotificationsEnabled()` (BE-100,
+    /// §8.11): whether the OS will show this app's notifications right now —
+    /// the runtime permission on API 33+ and the app's notification toggle on
+    /// every API level.
+    fn notifications_enabled(&self) -> bool;
+
     /// Raise `Activity.requestPermissions` on the running activity for these
     /// permissions together, wait for the answer and report whether the OS was
     /// asked at all (`false`: no running activity to ask from).

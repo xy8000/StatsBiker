@@ -1,4 +1,5 @@
-//! The Android host probe (BE-94, PLT-21, PLT-12, §8.11, D-APK-1).
+//! The Android host probe (BE-94, PLT-21, PLT-12, §8.11, D-APK-1) and the
+//! recording foreground service control (BE-100, PLT-22).
 //!
 //! Layer 3 adapter: [`AndroidProbe`] implements the ports'
 //! `HostCapabilitiesPort` for the phone — the OS permission rows the setup
@@ -26,8 +27,10 @@
 
 mod bridge;
 mod probe;
+mod recording;
 
 pub use probe::AndroidProbe;
+pub use recording::AndroidRecording;
 
 // The crate denies unsafe code; the one JNI entry point (`jni_bridge`, Android
 // target only) carries a scoped `allow(unsafe_code)` for its exported symbol.

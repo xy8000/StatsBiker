@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.app.ActivityCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -76,6 +77,25 @@ object Probe {
     /** `Build.VERSION.SDK_INT`. */
     @JvmStatic
     fun apiLevel(): Int = Build.VERSION.SDK_INT
+
+    /**
+     * The running activity, for the recording foreground service bridge
+     * (BE-100): `RideRecordingService` starts/stops the service from the
+     * visible activity's context.
+     */
+    internal fun currentActivity(): Activity? = activity
+
+    /**
+     * `NotificationManagerCompat.areNotificationsEnabled()` (BE-100, §8.11):
+     * the state the probe reports as the `notifications` capability — the
+     * `POST_NOTIFICATIONS` runtime permission on API 33+ and the app's own
+     * notification toggle on every API level.
+     */
+    @JvmStatic
+    fun notificationsEnabled(): Boolean {
+        val act = activity ?: return false
+        return NotificationManagerCompat.from(act).areNotificationsEnabled()
+    }
 
     /** The OS state of one Android permission: `granted`, `denied`, `notAsked`. */
     @JvmStatic
