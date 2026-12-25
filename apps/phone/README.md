@@ -44,7 +44,8 @@ architecture table (`apps/README.md`, `docs/architecture/README.md`).
   BE-92. Tracked: `build.gradle.kts`, `settings.gradle`, `gradle.properties`,
   the gradle wrapper (`gradlew`, `gradlew.bat`, `gradle/wrapper/`),
   `app/build.gradle.kts`, `app/src/main/AndroidManifest.xml`,
-  `MainActivity.kt`, the `res/` resources and `buildSrc/`. **Not tracked**
+  `app/proguard-rules.pro`, `MainActivity.kt`, the `res/` resources and
+  `buildSrc/`. **Not tracked**
   (`gen/android/.gitignore`, `app/.gitignore`): `build/` (incl.
   `app/build/`, `buildSrc/build/`), `.gradle/` (incl. `buildSrc/.gradle/`),
   `.cxx/`, `jniLibs`, `local.properties`, `keystore.properties`,
@@ -64,10 +65,30 @@ architecture table (`apps/README.md`, `docs/architecture/README.md`).
   permanent once installed (Q55 = c), so this is not expected again.
 - `icons/` — copied from the laptop shell.
 
-Not here yet: the signing configuration (BE-97), the Android permission
-manifest (BE-93 — the committed manifest declares only `INTERNET`) and the APK
-as a release asset (BE-98); the APK itself is uploaded as a workflow artifact
-by `android (apk, aarch64)` (BE-91).
+**The manifest and the keep rules (BE-93).** `app/src/main/AndroidManifest.xml`
+declares `INTERNET` plus the Bluetooth/location set the ride needs:
+`BLUETOOTH_SCAN` and `BLUETOOTH_CONNECT` (API 31+), the legacy
+`BLUETOOTH`/`BLUETOOTH_ADMIN` capped at `android:maxSdkVersion="30"`, and
+`ACCESS_FINE_LOCATION` **without a cap** — the scan is unfiltered
+(`ScanFilter::default()`, `crates/sb-adapter-ble/src/radio.rs`), so
+`neverForLocation` cannot be asserted and Android 12+ still expects the
+location permission for scan results (§8.11: the app does not record or use a
+position; the setup screen says so before any OS dialog). The
+`android.hardware.bluetooth_le` feature is `android:required="false"` so the
+app stays installable on a device without a radio (PLT-12's capability row
+reports it). **No `POST_NOTIFICATIONS`, no `FOREGROUND_SERVICE*`, no
+`<service>`** yet — PLT-22 is Phase E (Q56 = c). Only the generated launcher
+activity is exported. `app/proguard-rules.pro` carries the two btleplug keep
+rules the crate's README names (`com.nonpolynomial.**`,
+`io.github.gedgygedgy.**`), so the `ble` build (BE-95) survives minification
+(D-APK-6, Q54 = a). Both are asserted by `scripts/check-android-build.py`,
+together with the source assertion that no phone source names a location API
+(`LocationManager`, `getLastKnownLocation`).
+
+Not here yet: the signing configuration (BE-97), the Android permission rows
+and their OS dialogs (BE-94), the radio itself (BE-95) and the APK as a release
+asset (BE-98); the APK itself is uploaded as a workflow artifact by
+`android (apk, aarch64)` (BE-91).
 
 ## Toolchain and checks
 
@@ -83,15 +104,18 @@ GitHub Actions jobs are the gate:
 - `architecture.yml` `shell` matrix — the phone shell on Linux with
   `webkit2gtk` (`--features shell` and `--features shell,sim`), like the
   laptop;
-- `android (apk, aarch64)` (BE-91/BE-92) asserts the committed `gen/android`
-  tree (it does **not** call `tauri android init`), writes
+- `android (apk, aarch64)` (BE-91/BE-92/BE-93) asserts the committed
+  `gen/android` tree (it does **not** call `tauri android init`), writes
   `gen/android/app/tauri.properties` from `Cargo.toml`, builds the unsigned
   `shell,sim` APK and asserts its package name, versionName, versionCode and
-  minSdk with `aapt2 dump badging`;
+  minSdk with `aapt2 dump badging`, the Bluetooth/location permissions with
+  `aapt2 dump permissions`, and the optional `bluetooth_le` feature
+  (`uses-feature-not-required`, never `uses-feature`);
 - `ci.yml` `design` job — `scripts/android-version.py --self-test` and
   `scripts/check-android-build.py` (+ `--self-test`): `tauri.conf.json`, the
   apk job's steps, `gen/android` tracked with no build outputs, the root
-  `.gitignore` not shadowing `gen/android` and no tracked keystore.
+  `.gitignore` not shadowing `gen/android`, the BE-93 manifest and ProGuard
+  keep rules, no location API in the phone sources and no tracked keystore.
 
 Locally: `cargo check -p sb-shell-phone`, `cargo fmt --all --check`,
 `cargo clippy -p sb-shell-phone --all-targets -- -D warnings` (default
