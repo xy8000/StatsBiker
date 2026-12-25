@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Android build gate for the phone shell (PLT-01, BE-91, D-APK-4, D-APK-5, Q55 = c).
+"""Android build gate for the phone shell (PLT-01, BE-91/BE-92, D-APK-4, D-APK-5, Q55 = c).
 
 The container has no Android SDK/NDK/JDK and cannot build an APK; this gate
 reads the phone configuration, the workflows and the git tree as text and
@@ -10,31 +10,38 @@ fails when:
      drift from the `ui/` dev server and build;
   2. the phone config loses the Q55 = c identifier `de.xy8000.statsbiker`
      (`StatsBiker`), `app.withGlobalTauri: true`, `bundle.active: false`,
-     `bundle.android.minSdkVersion: 24`, `build.features: ["shell"]` or gains
-     a `version` of its own (D-APK-5: the one version source is Cargo.toml);
+     `bundle.android.minSdkVersion: 24`, `bundle.android.autoIncrementVersionCode:
+     false`, `build.features: ["shell"]` or gains a `version` of its own
+     (D-APK-5: the one version source is Cargo.toml);
   3. the `android (apk, aarch64)` job of `platforms.yml` drops a required
      step: JDK 17 (Temurin), the Android SDK command-line tools + sdkmanager
      with `platform-tools`, the `platforms;android-...` and `build-tools;...`
      packages, NDK r27d with `NDK_HOME`, the `aarch64-linux-android` Rust
      target, node 24 + `ui/dist`, `cargo install --locked tauri-cli --version
-     '^2'`, the guarded `tauri android init --ci`, `scripts/android-version.py
-     --write .../gen/android/app/tauri.properties` before the build,
-     `tauri android build --apk --target aarch64 --features shell,sim --ci`,
-     the `aapt2 dump badging` assertions (package name, versionName,
-     versionCode, minSdkVersion 24) and the artifact
-     uploads (the APK named `statsbiker-<v>-android-arm64-v8a.apk`, and the
-     generated project as `android-generated-project` only when init ran);
-     the job references no signing secret yet (D-APK-4: the APK is unsigned;
-     BE-97 adds the operator's keystore);
+     '^2'`, the assertion of the committed `gen/android` tree, `scripts/
+     android-version.py --write .../gen/android/app/tauri.properties` before
+     the build, `tauri android build --apk --target aarch64 --features
+     shell,sim --ci`, the `aapt2 dump badging` assertions (package name,
+     versionName, versionCode, minSdkVersion 24) and the APK artifact upload
+     (`statsbiker-<v>-android-arm64-v8a.apk`); the job **never generates**
+     the project (no `cargo tauri android init`, no `android-generated-project`
+     artifact — BE-92); the job references no signing secret yet (D-APK-4:
+     the APK is unsigned; BE-97 adds the operator's keystore);
   4. the phone drops out of the `shell` matrix of `architecture.yml` or the
      `android (check)` job of `platforms.yml`, or the `design` job of
      `ci.yml` stops running `scripts/android-version.py --self-test` and
      `scripts/check-android-build.py` (+ `--self-test`);
-  5. `gen/android` exists in the tree but is not tracked, or tracked files
-     under it include build outputs (`build/`, `.gradle/`, `jniLibs`,
-     `local.properties`, `tauri.properties`, generated Gradle scripts);
-  6. the root `.gitignore` ignores `gen/android` (requirements §15: the
-     generated project is source, only its build outputs are ignored);
+  5. `gen/android` is not tracked (requirements §15: the generated project is
+     source, committed from the BE-91 run's `android-generated-project`
+     artifact — BE-92) or loses one of the project files (manifest,
+     `build.gradle.kts`, the gradle wrapper, `MainActivity.kt`, resources,
+     `buildSrc`), or tracked files under it include build outputs (`build/`,
+     `.gradle/`, `jniLibs`, `local.properties`, `tauri.properties`, generated
+     Gradle scripts, `proguard-tauri.pro`, the CLI-generated Kotlin glue);
+  6. the root `.gitignore` or `gen/android/.gitignore` shadows `gen/android`
+     (requirements §15: the generated project is source) or stops ignoring
+     its build outputs (`app/build/`, `buildSrc/build/`, `.gradle/`,
+     `local.properties`, `tauri.properties`);
   7. a signing key material file is tracked anywhere: `*.jks`, `*.keystore`,
      `keystore.properties`, `*.idsig` (plan §2.3 item 12 — no secret anywhere).
 
@@ -192,6 +199,15 @@ def check_config(conf: dict[str, Any], errors: list[str]) -> None:
             f"tauri.conf.json: bundle.android.minSdkVersion must be {MIN_SDK} "
             "(Tauri v2 minSdk; the aapt2 assertion expects minSdkVersion 24)"
         )
+    if (
+        not isinstance(android, dict)
+        or android.get("autoIncrementVersionCode") is not False
+    ):
+        errors.append(
+            "tauri.conf.json: bundle.android.autoIncrementVersionCode must be false "
+            "(D-APK-5: tauri.properties is derived per build by scripts/android-version.py; "
+            "auto-increment would make it a committed source file instead)"
+        )
 
 
 def check_apk_job(platforms: str, errors: list[str]) -> None:
@@ -223,8 +239,22 @@ def check_apk_job(platforms: str, errors: list[str]) -> None:
         ("npm run build", "ui npm run build"),
         ("test -s ui/dist/index.html", "the built ui/dist check"),
         ("cargo install --locked tauri-cli --version '^2'", "the tauri-cli install"),
-        ("if [ -d gen/android ]", "the init guard (only when gen/android is absent)"),
-        ("cargo tauri android init --ci", "tauri android init --ci"),
+        (
+            "test -f apps/phone/src-tauri/gen/android/app/src/main/AndroidManifest.xml",
+            "the assertion of the committed AndroidManifest.xml (BE-92, requirements §15)",
+        ),
+        (
+            "test -f apps/phone/src-tauri/gen/android/app/build.gradle.kts",
+            "the assertion of the committed app/build.gradle.kts (BE-92, requirements §15)",
+        ),
+        (
+            "test -f apps/phone/src-tauri/gen/android/gradlew",
+            "the assertion of the committed gradle wrapper (BE-92)",
+        ),
+        (
+            "app/src/main/java/de/xy8000/statsbiker/MainActivity.kt",
+            "the assertion of the committed MainActivity.kt (BE-92)",
+        ),
         (
             "python3 scripts/android-version.py --write "
             "apps/phone/src-tauri/gen/android/app/tauri.properties",
@@ -245,34 +275,42 @@ def check_apk_job(platforms: str, errors: list[str]) -> None:
             "statsbiker-${VERSION_NAME}-android-arm64-v8a.apk",
             "the APK asset name carrying the ABI and the version (D-APK-4)",
         ),
-        ("name: android-generated-project", "the android-generated-project artifact (BE-92)"),
-        ("TAURI_ANDROID_INIT_RAN", "the run-condition that init ran"),
     ]
     for token, label in required:
         if token not in job:
             errors.append(f"platforms.yml: {APK_JOB} lost {label} (`{token}`)")
 
+    # BE-92 (requirements §15): gen/android is committed source — the job
+    # asserts the tree and must never generate it or upload it again.
+    forbidden = [
+        ("cargo tauri android init", "calling `cargo tauri android init`"),
+        ("android init --ci", "an init branch"),
+        ("if [ -d gen/android ]", "the init-if-absent branch"),
+        ("TAURI_ANDROID_INIT_RAN", "a run-condition for an init call"),
+        ("name: android-generated-project", "the android-generated-project upload"),
+    ]
+    for token, label in forbidden:
+        if token in job:
+            errors.append(
+                f"platforms.yml: {APK_JOB} must not carry {label} (`{token}`) — "
+                "gen/android is committed source (BE-92, requirements §15); the job "
+                "asserts the committed tree"
+            )
+
     if not re.search(r"(?m)^\s+java-version:\s*['\"]?17['\"]?\s*$", job):
         errors.append(f"platforms.yml: {APK_JOB} must set up JDK 17 (`java-version: '17'`)")
     if not re.search(r"compileSdk", job):
         errors.append(
-            f"platforms.yml: {APK_JOB} must derive compileSdk (from build.gradle.kts when "
-            "committed, the tauri-cli pair before BE-92)"
+            f"platforms.yml: {APK_JOB} must derive compileSdk from the committed "
+            "gen/android/app/build.gradle.kts"
         )
 
-    # The generated project is uploaded only when init ran in this job.
-    upload_gen = job.find("name: android-generated-project")
-    if upload_gen != -1:
-        before = job[:upload_gen]
-        if "if: env.TAURI_ANDROID_INIT_RAN == '1'" not in before:
-            errors.append(
-                f"platforms.yml: {APK_JOB} must upload android-generated-project only when "
-                "init ran (`if: env.TAURI_ANDROID_INIT_RAN == '1'`)"
-            )
-
-    # Order: init -> tauri.properties -> build -> aapt2 assertions.
+    # Order: committed-tree assertion -> tauri.properties -> build -> aapt2.
     policy = [
-        ("cargo tauri android init --ci", "tauri android init"),
+        (
+            "test -f apps/phone/src-tauri/gen/android/app/src/main/AndroidManifest.xml",
+            "the committed-tree assertion",
+        ),
         ("scripts/android-version.py --write", "android-version.py --write"),
         ("cargo tauri android build --apk", "tauri android build --apk"),
         ("dump badging", "aapt2 dump badging"),
@@ -336,19 +374,30 @@ def check_other_workflows(platforms: str, arch: str, ci: str, errors: list[str])
                 errors.append(f"ci.yml: design job lost `{command}` (BE-91 gates)")
 
 
-def check_gen_android(
-    tracked: list[str], exists: bool, errors: list[str]
-) -> None:
-    if exists and not tracked:
-        errors.append(
-            "apps/phone/src-tauri/gen/android exists but nothing under it is tracked — "
-            "requirements §15: the generated gen/ project is source (BE-92 commits it)"
-        )
+def check_gen_android(tracked: list[str], errors: list[str]) -> None:
+    """gen/android is source (requirements §15, BE-92): tracked, complete, no build outputs."""
     if not tracked:
+        errors.append(
+            "apps/phone/src-tauri/gen/android is not tracked — requirements §15: the "
+            "generated gen/ project is source (BE-92 commits it from the BE-91 run's "
+            "android-generated-project artifact)"
+        )
         return
     required = [
-        f"{GEN_REL}/app/src/main/AndroidManifest.xml",
+        f"{GEN_REL}/build.gradle.kts",
+        f"{GEN_REL}/settings.gradle",
+        f"{GEN_REL}/gradle.properties",
+        f"{GEN_REL}/gradlew",
+        f"{GEN_REL}/gradlew.bat",
+        f"{GEN_REL}/gradle/wrapper/gradle-wrapper.jar",
+        f"{GEN_REL}/gradle/wrapper/gradle-wrapper.properties",
         f"{GEN_REL}/app/build.gradle.kts",
+        f"{GEN_REL}/app/src/main/AndroidManifest.xml",
+        f"{GEN_REL}/app/src/main/java/{APP_IDENTIFIER.replace('.', '/')}/MainActivity.kt",
+        f"{GEN_REL}/app/src/main/res/values/strings.xml",
+        f"{GEN_REL}/buildSrc/build.gradle.kts",
+        f"{GEN_REL}/.gitignore",
+        f"{GEN_REL}/app/.gitignore",
     ]
     for path in required:
         if path not in tracked:
@@ -362,8 +411,10 @@ def check_gen_android(
             or "/.cxx/" in f"/{rel}/"
             or "/.tauri/" in f"/{rel}/"
             or "/jniLibs/" in f"/{rel}/"
+            or "/generated/" in f"/{rel}/"
             or name in ("local.properties", "tauri.properties", "keystore.properties",
-                        "key.properties", "tauri.build.gradle.kts", "tauri.settings.gradle")
+                        "key.properties", "tauri.build.gradle.kts", "tauri.settings.gradle",
+                        "proguard-tauri.pro")
             or name.endswith(".so")
             or rel.endswith("app/src/main/assets/tauri.conf.json")
         )
@@ -386,16 +437,26 @@ def check_gitignore(
     for key, label in (
         ("gen_android", "apps/phone/src-tauri/gen/android"),
         ("gen_source", f"{GEN_REL}/app/src/main/AndroidManifest.xml"),
+        ("gen_activity", f"{GEN_REL}/app/src/main/java/{APP_IDENTIFIER.replace('.', '/')}/MainActivity.kt"),
+        ("gen_wrapper", f"{GEN_REL}/gradle/wrapper/gradle-wrapper.properties"),
     ):
         if ignore.get(key):
             errors.append(
                 f".gitignore: {label} is ignored — requirements §15: gen/android is source "
                 "(only build outputs are ignored)"
             )
-    if not ignore.get("gen_build"):
-        errors.append(
-            ".gitignore: build outputs under gen/android (app/build/…) are not ignored"
-        )
+    for key, label in (
+        ("gen_build", "app/build/"),
+        ("gen_buildsrc_build", "buildSrc/build/"),
+        ("gen_gradle_cache", "buildSrc/.gradle/"),
+        ("gen_local_properties", "local.properties"),
+        ("gen_tauri_properties", "app/tauri.properties"),
+    ):
+        if not ignore.get(key):
+            errors.append(
+                f".gitignore: build outputs under gen/android ({label}) are not ignored — "
+                "aapt2, Gradle and scripts/android-version.py write them per build (D-APK-5)"
+            )
 
 
 def check_tracked_secrets(secret_files: list[str], errors: list[str]) -> None:
@@ -412,7 +473,7 @@ def check_all(sources: dict[str, Any]) -> list[str]:
     check_config(sources["conf"], errors)
     check_apk_job(sources["platforms"], errors)
     check_other_workflows(sources["platforms"], sources["arch"], sources["ci"], errors)
-    check_gen_android(sources["tracked_android"], sources["gen_android_exists"], errors)
+    check_gen_android(sources["tracked_android"], errors)
     check_gitignore(sources["gitignore"], sources["git_ignore"], errors)
     check_tracked_secrets(sources["tracked_secret_files"], errors)
     return errors
@@ -455,16 +516,12 @@ APK_JOB_FIXTURE = """  android-apk:
           npm run build
       - run: test -s ui/dist/index.html
       - run: cargo install --locked tauri-cli --version '^2'
-      - name: Init only when absent
-        env:
-          NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+      - name: Assert the committed gen/android tree
         run: |
-          if [ -d gen/android ]; then
-            echo skip
-          else
-            cargo tauri android init --ci
-            echo "TAURI_ANDROID_INIT_RAN=1" >> "$GITHUB_ENV"
-          fi
+          test -f apps/phone/src-tauri/gen/android/app/src/main/AndroidManifest.xml
+          test -f apps/phone/src-tauri/gen/android/app/build.gradle.kts
+          test -f apps/phone/src-tauri/gen/android/gradlew
+          test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/MainActivity.kt
       - run: python3 scripts/android-version.py --write apps/phone/src-tauri/gen/android/app/tauri.properties
       - name: Build APK
         env:
@@ -479,12 +536,27 @@ APK_JOB_FIXTURE = """  android-apk:
         with:
           name: statsbiker-${{ env.VERSION_NAME }}-android-arm64-v8a
           path: statsbiker-${VERSION_NAME}-android-arm64-v8a.apk
-      - if: env.TAURI_ANDROID_INIT_RAN == '1'
-        uses: actions/upload-artifact@v4
-        with:
-          name: android-generated-project
-          path: android-generated-project
 """
+
+
+def gen_tracked_files() -> list[str]:
+    """The committed gen/android project files (manifest, gradle, wrapper, activity, resources)."""
+    return [
+        f"{GEN_REL}/.gitignore",
+        f"{GEN_REL}/build.gradle.kts",
+        f"{GEN_REL}/settings.gradle",
+        f"{GEN_REL}/gradle.properties",
+        f"{GEN_REL}/gradlew",
+        f"{GEN_REL}/gradlew.bat",
+        f"{GEN_REL}/gradle/wrapper/gradle-wrapper.jar",
+        f"{GEN_REL}/gradle/wrapper/gradle-wrapper.properties",
+        f"{GEN_REL}/app/.gitignore",
+        f"{GEN_REL}/app/build.gradle.kts",
+        f"{GEN_REL}/app/src/main/AndroidManifest.xml",
+        f"{GEN_REL}/app/src/main/java/{APP_IDENTIFIER.replace('.', '/')}/MainActivity.kt",
+        f"{GEN_REL}/app/src/main/res/values/strings.xml",
+        f"{GEN_REL}/buildSrc/build.gradle.kts",
+    ]
 
 
 def valid_sources() -> dict[str, Any]:
@@ -500,7 +572,13 @@ def valid_sources() -> dict[str, Any]:
                 "features": ["shell"],
             },
             "app": {"withGlobalTauri": True},
-            "bundle": {"active": False, "android": {"minSdkVersion": MIN_SDK}},
+            "bundle": {
+                "active": False,
+                "android": {
+                    "minSdkVersion": MIN_SDK,
+                    "autoIncrementVersionCode": False,
+                },
+            },
         },
         "platforms": (
             "jobs:\n"
@@ -530,10 +608,19 @@ def valid_sources() -> dict[str, Any]:
             "          python3 scripts/check-android-build.py --self-test\n"
         ),
         "gitignore": "node_modules/\ndist/\nbuild/\ntarget/\n",
-        "tracked_android": [],
-        "gen_android_exists": False,
+        "tracked_android": gen_tracked_files(),
         "tracked_secret_files": [],
-        "git_ignore": {"gen_android": False, "gen_source": False, "gen_build": True},
+        "git_ignore": {
+            "gen_android": False,
+            "gen_source": False,
+            "gen_activity": False,
+            "gen_wrapper": False,
+            "gen_build": True,
+            "gen_buildsrc_build": True,
+            "gen_gradle_cache": True,
+            "gen_local_properties": True,
+            "gen_tauri_properties": True,
+        },
     }
 
 
@@ -562,6 +649,8 @@ def self_test() -> list[str]:
     plant("withGlobalTauri false", lambda s: s["conf"]["app"].__setitem__("withGlobalTauri", False), "withGlobalTauri")
     plant("bundle.active true", lambda s: s["conf"]["bundle"].__setitem__("active", True), "bundle.active")
     plant("minSdkVersion 23", lambda s: s["conf"]["bundle"]["android"].__setitem__("minSdkVersion", 23), "minSdkVersion")
+    plant("autoIncrementVersionCode true", lambda s: s["conf"]["bundle"]["android"].__setitem__("autoIncrementVersionCode", True), "autoIncrementVersionCode")
+    plant("autoIncrementVersionCode dropped", lambda s: s["conf"]["bundle"]["android"].pop("autoIncrementVersionCode"), "autoIncrementVersionCode")
 
     # 3: the android (apk, aarch64) job
     plant("apk job missing", lambda s: s.__setitem__("platforms", s["platforms"].replace("  android-apk:", "  android-old:")), "not found")
@@ -576,7 +665,13 @@ def self_test() -> list[str]:
     plant("missing android rust target", lambda s: s.__setitem__("platforms", s["platforms"].replace("targets: aarch64-linux-android", "targets: x86_64-unknown-linux-gnu")), "aarch64-linux-android")
     plant("no ui build", lambda s: s.__setitem__("platforms", s["platforms"].replace("          npm ci\n          npm run build\n", "")), "ui npm ci")
     plant("no tauri-cli install", lambda s: s.__setitem__("platforms", s["platforms"].replace("cargo install --locked tauri-cli --version '^2'", "cargo install tauri-cli")), "tauri-cli install")
-    plant("init without the absent guard", lambda s: s.__setitem__("platforms", s["platforms"].replace("if [ -d gen/android ]; then", "if false; then")), "init guard")
+    plant("committed-tree assertion lost", lambda s: s.__setitem__("platforms", s["platforms"].replace("      - name: Assert the committed gen/android tree\n        run: |\n          test -f apps/phone/src-tauri/gen/android/app/src/main/AndroidManifest.xml\n          test -f apps/phone/src-tauri/gen/android/app/build.gradle.kts\n          test -f apps/phone/src-tauri/gen/android/gradlew\n          test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/MainActivity.kt\n", "")), "committed AndroidManifest.xml")
+    plant("gradlew assertion lost", lambda s: s.__setitem__("platforms", s["platforms"].replace("          test -f apps/phone/src-tauri/gen/android/gradlew\n", "")), "gradle wrapper")
+    plant("MainActivity assertion lost", lambda s: s.__setitem__("platforms", s["platforms"].replace("          test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/MainActivity.kt\n", "")), "MainActivity.kt")
+    plant("init branch back", lambda s: s.__setitem__("platforms", s["platforms"].replace("      - name: Assert the committed gen/android tree", "      - name: Init\n        run: cargo tauri android init --ci\n      - name: Assert the committed gen/android tree")), "must not carry calling `cargo tauri android init`")
+    plant("init guard back", lambda s: s.__setitem__("platforms", s["platforms"].replace("      - name: Assert the committed gen/android tree\n        run: |\n          test -f apps/phone/src-tauri/gen/android/app/src/main/AndroidManifest.xml", "      - name: Init\n        run: |\n          if [ -d gen/android ]; then echo skip; else echo x; fi\n      - name: Assert the committed gen/android tree\n        run: |\n          test -f apps/phone/src-tauri/gen/android/app/src/main/AndroidManifest.xml")), "init-if-absent branch")
+    plant("generated-project upload back", lambda s: s.__setitem__("platforms", s["platforms"].replace("          name: statsbiker-${{ env.VERSION_NAME }}-android-arm64-v8a", "          name: android-generated-project")), "android-generated-project upload")
+    plant("init run flag back", lambda s: s.__setitem__("platforms", s["platforms"].replace("      - run: test -s ui/dist/index.html", "      - run: echo \"TAURI_ANDROID_INIT_RAN=1\" >> \"$GITHUB_ENV\"")), "run-condition for an init call")
     plant("no android-version write", lambda s: s.__setitem__("platforms", s["platforms"].replace("scripts/android-version.py --write", "scripts/other.py")), "android-version.py --write")
     plant("sim feature lost", lambda s: s.__setitem__("platforms", s["platforms"].replace("--features shell,sim", "--features shell")), "one-ABI sim APK build")
     plant("no aapt2 badging", lambda s: s.__setitem__("platforms", s["platforms"].replace("dump badging", "dump xmltree")), "dump badging")
@@ -585,45 +680,57 @@ def self_test() -> list[str]:
     plant("versionName assertion lost", lambda s: s.__setitem__("platforms", s["platforms"].replace("versionName='${VERSION_NAME}'", "versionName='1.0'")), "versionName assertion")
     plant("minSdk assertion lost", lambda s: s.__setitem__("platforms", s["platforms"].replace("minSdkVersion:'24'", "minSdkVersion:'21'")), "minSdkVersion 24 assertion")
     plant("apk upload lost", lambda s: s.__setitem__("platforms", s["platforms"].replace("statsbiker-${VERSION_NAME}-android-arm64-v8a.apk", "app.apk")), "APK asset name")
-    plant("generated-project upload lost", lambda s: s.__setitem__("platforms", s["platforms"].replace("name: android-generated-project", "name: generated")), "android-generated-project")
-    plant("generated upload without init guard", lambda s: s.__setitem__("platforms", s["platforms"].replace("      - if: env.TAURI_ANDROID_INIT_RAN == '1'\n        uses: actions/upload-artifact@v4", "      - uses: actions/upload-artifact@v4")), "only when init ran")
     plant("signing secret referenced", lambda s: s.__setitem__("platforms", s["platforms"].replace("run: cargo install --locked tauri-cli --version '^2'", "run: echo ${{ secrets.ANDROID_KEY_BASE64 }}")), "must not reference a signing secret")
     plant("signing alias referenced", lambda s: s.__setitem__("platforms", s["platforms"].replace("run: cargo install --locked tauri-cli --version '^2'", "run: echo $ANDROID_KEY_ALIAS")), "ANDROID_KEY")
-    plant("init after build", lambda s: s.__setitem__(
+    plant("build before the tree assertion", lambda s: s.__setitem__(
         "platforms",
-        s["platforms"].replace("cargo tauri android init --ci", "XXX").replace(
+        s["platforms"].replace("          test -f apps/phone/src-tauri/gen/android/app/src/main/AndroidManifest.xml\n", "").replace(
             "cargo tauri android build --apk --target aarch64 --features shell,sim --ci",
-            "cargo tauri android init --ci\n      - run: cargo tauri android build --apk --target aarch64 --features shell,sim --ci",
+            "test -f apps/phone/src-tauri/gen/android/app/src/main/AndroidManifest.xml\n      - run: cargo tauri android build --apk --target aarch64 --features shell,sim --ci",
         ),
-    ), "must run tauri android init")
+    ), "must run the committed-tree assertion before")
 
     # 4: other workflows
     plant("android (check) loses the phone check", lambda s: s.__setitem__("platforms", s["platforms"].replace("cargo check -p sb-shell-phone --features shell --target aarch64-linux-android --locked", "cargo check --workspace --target aarch64-linux-android --locked")), "android (check) lost")
     plant("shell matrix loses the phone", lambda s: s.__setitem__("arch", s["arch"].replace("sb-shell-phone", "sb-shell-other")), "shell matrix lost sb-shell-phone")
     plant("design job loses the gates", lambda s: s.__setitem__("ci", s["ci"].replace("python3 scripts/android-version.py --self-test\n", "")), "android-version.py --self-test")
 
-    # 5: gen/android tracked state
-    plant("gen/android exists but untracked", lambda s: s.__setitem__("gen_android_exists", True), "nothing under it is tracked")
-    plant("gen/android tracked manifest missing", lambda s: s.__setitem__("tracked_android", [f"{GEN_REL}/app/build.gradle.kts"]), "AndroidManifest.xml is missing")
-    plant("gen/android tracks tauri.properties", lambda s: s.__setitem__("tracked_android", [
-        f"{GEN_REL}/app/src/main/AndroidManifest.xml",
-        f"{GEN_REL}/app/build.gradle.kts",
-        f"{GEN_REL}/app/tauri.properties",
-    ]), "build output")
-    plant("gen/android tracks app/build output", lambda s: s.__setitem__("tracked_android", [
-        f"{GEN_REL}/app/src/main/AndroidManifest.xml",
-        f"{GEN_REL}/app/build.gradle.kts",
-        f"{GEN_REL}/app/build/outputs/apk/universal/release/app-universal-release.apk",
-    ]), "build output")
-    plant("gen/android tracks local.properties", lambda s: s.__setitem__("tracked_android", [
-        f"{GEN_REL}/app/src/main/AndroidManifest.xml",
-        f"{GEN_REL}/app/build.gradle.kts",
-        f"{GEN_REL}/local.properties",
-    ]), "build output")
+    # 5: gen/android tracked state (requirements §15: it is source, BE-92)
+    plant("gen/android not tracked", lambda s: s.__setitem__("tracked_android", []), "is not tracked")
+    plant("gen/android tracked manifest missing", lambda s: s.__setitem__(
+        "tracked_android", [f for f in gen_tracked_files() if not f.endswith("AndroidManifest.xml")]
+    ), "AndroidManifest.xml is missing")
+    plant("gen/android tracked MainActivity missing", lambda s: s.__setitem__(
+        "tracked_android", [f for f in gen_tracked_files() if not f.endswith("MainActivity.kt")]
+    ), "MainActivity.kt is missing")
+    plant("gen/android tracked gradle wrapper missing", lambda s: s.__setitem__(
+        "tracked_android", [f for f in gen_tracked_files() if not f.endswith("gradle-wrapper.jar")]
+    ), "gradle-wrapper.jar is missing")
+
+    def tracked_plus(*extra: str) -> Any:
+        def mutate(s: dict[str, Any]) -> None:
+            s["tracked_android"] = [*gen_tracked_files(), *extra]
+        return mutate
+
+    plant("gen/android tracks tauri.properties", tracked_plus(f"{GEN_REL}/app/tauri.properties"), "build output")
+    plant("gen/android tracks app/build output", tracked_plus(f"{GEN_REL}/app/build/outputs/apk/universal/release/app-universal-release.apk"), "build output")
+    plant("gen/android tracks buildSrc/build output", tracked_plus(f"{GEN_REL}/buildSrc/build/libs/buildSrc.jar"), "build output")
+    plant("gen/android tracks buildSrc/.gradle cache", tracked_plus(f"{GEN_REL}/buildSrc/.gradle/cache.properties"), "build output")
+    plant("gen/android tracks local.properties", tracked_plus(f"{GEN_REL}/local.properties"), "build output")
+    plant("gen/android tracks the CLI-generated Kotlin glue", tracked_plus(f"{GEN_REL}/app/src/main/java/de/xy8000/statsbiker/generated/Rust.kt"), "build output")
+    plant("gen/android tracks proguard-tauri.pro", tracked_plus(f"{GEN_REL}/app/proguard-tauri.pro"), "build output")
+    plant("gen/android tracks the generated gradle script", tracked_plus(f"{GEN_REL}/app/tauri.build.gradle.kts"), "build output")
 
     # 6: .gitignore
     plant("gen/android ignored", lambda s: s["git_ignore"].__setitem__("gen_android", True), "is ignored")
-    plant("gen build outputs not ignored", lambda s: s["git_ignore"].__setitem__("gen_build", False), "build outputs under gen/android")
+    plant("gen/android manifest ignored", lambda s: s["git_ignore"].__setitem__("gen_source", True), "is ignored")
+    plant("gen/android MainActivity ignored", lambda s: s["git_ignore"].__setitem__("gen_activity", True), "is ignored")
+    plant("gen/android gradle wrapper ignored", lambda s: s["git_ignore"].__setitem__("gen_wrapper", True), "is ignored")
+    plant("gen app/build outputs not ignored", lambda s: s["git_ignore"].__setitem__("gen_build", False), "app/build/")
+    plant("gen buildSrc/build outputs not ignored", lambda s: s["git_ignore"].__setitem__("gen_buildsrc_build", False), "buildSrc/build/")
+    plant("gen buildSrc/.gradle cache not ignored", lambda s: s["git_ignore"].__setitem__("gen_gradle_cache", False), "buildSrc/.gradle/")
+    plant("gen local.properties not ignored", lambda s: s["git_ignore"].__setitem__("gen_local_properties", False), "local.properties")
+    plant("gen tauri.properties not ignored", lambda s: s["git_ignore"].__setitem__("gen_tauri_properties", False), "app/tauri.properties")
     plant("build/ not ignored", lambda s: s.__setitem__("gitignore", "dist/\n"), "build/ is not ignored")
 
     # 7: tracked secrets
@@ -703,14 +810,23 @@ def main(argv: list[str]) -> int:
             "ci": CI.read_text(encoding="utf-8"),
             "gitignore": GITIGNORE.read_text(encoding="utf-8"),
             "tracked_android": tracked_android,
-            "gen_android_exists": (ROOT / GEN_REL).is_dir(),
             "tracked_secret_files": tracked_secret_files,
             "git_ignore": {
                 "gen_android": _git_ignored(GEN_REL),
                 "gen_source": _git_ignored(f"{GEN_REL}/app/src/main/AndroidManifest.xml"),
+                "gen_activity": _git_ignored(
+                    f"{GEN_REL}/app/src/main/java/{APP_IDENTIFIER.replace('.', '/')}/MainActivity.kt"
+                ),
+                "gen_wrapper": _git_ignored(
+                    f"{GEN_REL}/gradle/wrapper/gradle-wrapper.properties"
+                ),
                 "gen_build": _git_ignored(
                     f"{GEN_REL}/app/build/outputs/apk/universal/release/app-universal-release.apk"
                 ),
+                "gen_buildsrc_build": _git_ignored(f"{GEN_REL}/buildSrc/build/libs/buildSrc.jar"),
+                "gen_gradle_cache": _git_ignored(f"{GEN_REL}/buildSrc/.gradle/cache.properties"),
+                "gen_local_properties": _git_ignored(f"{GEN_REL}/local.properties"),
+                "gen_tauri_properties": _git_ignored(f"{GEN_REL}/app/tauri.properties"),
             },
         }
     )
@@ -720,9 +836,10 @@ def main(argv: list[str]) -> int:
         return 1
     print(
         "PASS  check-android-build: phone tauri.conf.json (Q55 identifier, no version, "
-        "minSdk 24, frontendDist -> ui/dist), the android (apk, aarch64) job steps and "
-        "aapt2 assertions, android (check) + shell matrix, gen/android tracked state and "
-        "no tracked keystore agree"
+        "autoIncrementVersionCode false, minSdk 24, frontendDist -> ui/dist), the "
+        "android (apk, aarch64) job asserts the committed gen/android tree and never "
+        "runs init, aapt2 assertions, android (check) + shell matrix, gen/android tracked "
+        "without build outputs and no tracked keystore agree"
     )
     return 0
 

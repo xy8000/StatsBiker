@@ -1,0 +1,25 @@
+*.iml
+.gradle
+/local.properties
+/.idea/caches
+/.idea/libraries
+/.idea/modules.xml
+/.idea/workspace.xml
+/.idea/navEditor.xml
+/.idea/assetWizardSettings.xml
+.DS_Store
+build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+key.properties
+keystore.properties
+
+/.tauri
+/tauri.settings.gradle
+
+# D-APK-5: tauri.conf.json carries no `version` and autoIncrementVersionCode is
+# false; scripts/android-version.py derives gen/android/app/tauri.properties in
+# the build job. It is a build output and is never committed.
+/app/tauri.properties
