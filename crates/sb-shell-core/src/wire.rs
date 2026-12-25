@@ -57,10 +57,11 @@ pub struct Runtime {
     /// this field with the fake server's loopback URL before building the
     /// shell.
     pub upload_base_url: String,
-    /// The OS keystore behind `SecretPort` (BE-62, BE-59, D-V4-5): the
-    /// production `wire()` builds `KeyringSecrets` (the `sim` build
-    /// `NoKeystore`) and tests replace it with `sb_testkit::InMemorySecrets`
-    /// (or an unavailable double) before building the shell.
+    /// The OS keystore behind `SecretPort` (BE-62, BE-59, D-V4-5, BE-96,
+    /// Q57 = b): the production `wire()` builds `KeyringSecrets` (the `sim`
+    /// build `NoKeystore`, Android `AndroidSecrets`) and tests replace it with
+    /// `sb_testkit::InMemorySecrets` (or an unavailable double) before
+    /// building the shell.
     pub secrets: Box<dyn SecretPort + Send>,
 }
 
@@ -107,17 +108,33 @@ pub fn wire(data_dir: impl AsRef<Path>) -> Result<Runtime, PortError> {
     })
 }
 
-/// The one `cfg` that chooses the keystore adapter (BE-62, BE-59, Q41 = a):
-/// the production build (including the `shell` window) wires the OS keystore
-/// `KeyringSecrets`, the `sim` build wires `NoKeystore` so a simulator run
-/// never touches the athlete's keychain — the sync tests inject
-/// `sb_testkit::InMemorySecrets` through [`Runtime::secrets`].
+/// The one `cfg` that chooses the keystore adapter (BE-62, BE-59, Q41 = a,
+/// BE-96, Q57 = b): on Android the phone wires the Android credential store
+/// `AndroidSecrets` (keyring-core + android-native-keyring-store) in every
+/// feature build; elsewhere the production build (including the `shell`
+/// window) wires the OS keystore `KeyringSecrets`, and the `sim` build wires
+/// `NoKeystore` so a simulator run never touches the athlete's keychain — the
+/// sync tests inject `sb_testkit::InMemorySecrets` through
+/// [`Runtime::secrets`].
 fn select_secrets() -> Box<dyn SecretPort + Send> {
-    #[cfg(all(feature = "sim", not(feature = "ble")))]
+    // BE-96 (Q57 = b, D-APK-7): the JVM resolves the `Secrets.nativeInit` JNI
+    // symbol by name, so on Android the object carrying that export has to
+    // stay linked into the app's cdylib. This reference is the one Rust use of
+    // the export; it initialises nothing (Kotlin calls it from
+    // `MainActivity.onCreate`).
+    #[cfg(target_os = "android")]
+    {
+        sb_adapter_secret::android_secrets::bind_jni();
+        Box::new(sb_adapter_secret::AndroidSecrets::new())
+    }
+    #[cfg(all(not(target_os = "android"), feature = "sim", not(feature = "ble")))]
     {
         Box::new(sb_adapter_secret::NoKeystore::new())
     }
-    #[cfg(not(all(feature = "sim", not(feature = "ble"))))]
+    #[cfg(all(
+        not(target_os = "android"),
+        not(all(feature = "sim", not(feature = "ble")))
+    ))]
     {
         Box::new(sb_adapter_secret::KeyringSecrets::new())
     }

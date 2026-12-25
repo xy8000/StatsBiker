@@ -35,11 +35,7 @@ impl KeyringSecrets {
     /// permanent store error and a keystore that cannot be initialised is
     /// `SecretUnavailable`.
     fn entry(reference: &str) -> Result<keyring::Entry, PortError> {
-        if reference.trim().is_empty() {
-            return Err(PortError::Store(
-                "secret reference must not be empty".to_string(),
-            ));
-        }
+        crate::check_reference(reference)?;
         keyring::Entry::new(SERVICE_NAME, reference).map_err(|_| PortError::SecretUnavailable)
     }
 }

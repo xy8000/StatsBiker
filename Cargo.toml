@@ -69,6 +69,17 @@ ureq = { version = "3.6", features = ["multipart"] }
 # Manager on Windows), no C dependency. Only sb-adapter-secret may name it
 # (scripts/arch-rules.py R5). Raises the workspace rust-version to 1.88.
 keyring = "4.2"
+# The Android credential store behind the same SecretPort (BE-96, Q57 = b,
+# D-APK-7): `keyring` 4.2's `v1` build links the Apple, Windows and zbus stores
+# only, so the phone gets the keyring ecosystem's Android store —
+# `android-native-keyring-store` 2.0.0 (SharedPreferences ciphertext, the key
+# in the Android Keystore; keyring-core ^1, jni 0.21, ndk-context, MSRV 1.88 =
+# the workspace's, Android 7/API 24+, MIT OR Apache-2.0) over `keyring-core` 1.
+# Only sb-adapter-secret may name either (scripts/arch-rules.py R3/R5), and
+# only on the Android target: no Android store enters the laptop or the `sim`
+# graph.
+keyring-core = "1"
+android-native-keyring-store = "2.0.0"
 # The JNI bindings of the Android host probe (BE-94, Q54 = a): the phone's
 # `Probe.kt` glue is called from `sb-adapter-android`, Android target only.
 # Already in the lockfile through tauri 2.11.6 on `cfg(target_os = "android")`;
