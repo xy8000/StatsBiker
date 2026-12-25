@@ -96,3 +96,193 @@ jobs:
           cargo check --workspace --all-targets --target aarch64-linux-android --locked
           cargo check -p sb-shell-phone --features shell --target aarch64-linux-android --locked
           cargo check -p sb-shell-phone --features shell,sim --target aarch64-linux-android --locked
+
+  # BE-91 (PLT-01, D-APK-4, D-APK-5): the first installable artefact — the
+  # unsigned `sim` APK for arm64. The container has no JDK, SDK, NDK or Gradle;
+  # this job is the proof. `gen/android` is generated here only while it is
+  # not yet committed (BE-92 commits it from this job's `android-generated-project`
+  # artifact) and is then asserted instead.
+  android-apk:
+    name: android (apk, aarch64)
+    runs-on: ubuntu-latest
+    env:
+      # Android API level the NDK clang wrapper targets (Tauri v2 minSdk is 24).
+      ANDROID_API: 24
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up the Android SDK command-line tools (licenses accepted)
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - uses: nttld/setup-ndk@v1
+        id: ndk
+        with:
+          ndk-version: r27d
+
+      - name: Install the Android SDK platform and build-tools the build names
+        run: |
+          set -euo pipefail
+          GEN_GRADLE="apps/phone/src-tauri/gen/android/app/build.gradle.kts"
+          # Before BE-92 commits gen/android the pair is the one tauri-cli 2.x
+          # generates: compileSdk 37 and AGP 9.5's default build-tools 36.0.0.
+          # A bare >= 37 compileSdk resolves to the minor-versioned platform
+          # hash (android-37.0): API 37 platforms are only published with a
+          # minor version. Once gen/android is committed the numbers are read
+          # from the generated build.gradle.kts, never guessed.
+          COMPILE_SDK=37
+          BUILD_TOOLS=36.0.0
+          if [ -f "$GEN_GRADLE" ]; then
+            COMPILE_SDK="$(sed -n 's/^[[:space:]]*compileSdk[[:space:]]*=[[:space:]]*\([0-9][0-9.]*\).*/\1/p' "$GEN_GRADLE" | head -n 1 || true)"
+            BUILD_TOOLS="$(sed -n 's/^[[:space:]]*buildToolsVersion[[:space:]]*=[[:space:]]*"\([0-9.]*\)".*/\1/p' "$GEN_GRADLE" | head -n 1 || true)"
+            : "${BUILD_TOOLS:=36.0.0}"
+          fi
+          if [ -z "$COMPILE_SDK" ]; then
+            echo "::error::$GEN_GRADLE names no compileSdk"
+            exit 1
+          fi
+          case "$COMPILE_SDK" in
+            *.*) PLATFORM="platforms;android-${COMPILE_SDK}" ;;
+            *)
+              if [ "$COMPILE_SDK" -ge 37 ]; then
+                PLATFORM="platforms;android-${COMPILE_SDK}.0"
+              else
+                PLATFORM="platforms;android-${COMPILE_SDK}"
+              fi
+              ;;
+          esac
+          echo "compileSdk=${COMPILE_SDK} -> ${PLATFORM}; build-tools;${BUILD_TOOLS}"
+          sdkmanager "platform-tools" "${PLATFORM}" "build-tools;${BUILD_TOOLS}"
+          echo "ANDROID_BUILD_TOOLS=${BUILD_TOOLS}" >> "$GITHUB_ENV"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      # generate_context! reads frontendDist (../../../ui/dist) at compile time;
+      # the same ui/ commands as the ci.yml `ui` job, on this job's own runner.
+      - name: Build ui/dist (the phone shell's frontendDist)
+        working-directory: ui
+        run: |
+          npm ci
+          npm run build
+
+      - name: The built bundle is in place for frontendDist
+        run: test -s ui/dist/index.html
+
+      - name: Install tauri-cli (the same command as the release workflow)
+        run: cargo install --locked tauri-cli --version '^2'
+
+      - name: Generate the Android project only when gen/android is absent (BE-92 commits it)
+        working-directory: apps/phone/src-tauri
+        env:
+          NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+        run: |
+          if [ -d gen/android ]; then
+            echo "gen/android is committed — tauri android init skipped (BE-92)"
+          else
+            cargo tauri android init --ci
+            echo "TAURI_ANDROID_INIT_RAN=1" >> "$GITHUB_ENV"
+          fi
+
+      # D-APK-5: tauri.conf.json carries no `version`, so tauri-cli writes no
+      # tauri.properties; the generated build.gradle.kts reads this file.
+      - name: Derive gen/android/app/tauri.properties from Cargo.toml (D-APK-5)
+        run: |
+          python3 scripts/android-version.py --write apps/phone/src-tauri/gen/android/app/tauri.properties
+          cat apps/phone/src-tauri/gen/android/app/tauri.properties
+
+      - name: Build the unsigned sim APK for aarch64 (D-APK-4)
+        working-directory: apps/phone/src-tauri
+        env:
+          NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+        run: cargo tauri android build --apk --target aarch64 --features shell,sim --ci
+
+      - name: Assert package, versionName, versionCode and minSdk on the APK with aapt2
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -z "$SDK" ]; then
+            echo "::error::no ANDROID_HOME/ANDROID_SDK_ROOT"
+            exit 1
+          fi
+          AAPT2="$SDK/build-tools/${ANDROID_BUILD_TOOLS}/aapt2"
+          test -x "$AAPT2"
+          APK="$(find apps/phone/src-tauri/gen/android/app/build/outputs/apk -type f -name '*.apk' | sort | head -n 1 || true)"
+          if [ -z "$APK" ]; then
+            echo "::error::no APK under gen/android/app/build/outputs/apk"
+            find apps/phone/src-tauri/gen/android/app/build -maxdepth 4 -ls || true
+            exit 1
+          fi
+          echo "built APK: $APK"
+          VERSION_NAME="$(python3 scripts/android-version.py --print-version)"
+          VERSION_CODE="$(python3 scripts/android-version.py --print-version-code)"
+          BADGING="$RUNNER_TEMP/badging.txt"
+          "$AAPT2" dump badging "$APK" | tee "$BADGING"
+          # Q55 = c: the phone identifier. D-APK-5: the version fields come from
+          # Cargo.toml through scripts/android-version.py. aapt2 calls
+          # minSdkVersion `sdkVersion` in its badging output.
+          grep -q "^package: name='de.xy8000.statsbiker' versionCode='${VERSION_CODE}' versionName='${VERSION_NAME}'" "$BADGING"
+          grep -q "^sdkVersion:'24'$" "$BADGING"
+          ASSET="statsbiker-${VERSION_NAME}-android-arm64-v8a.apk"
+          cp "$APK" "$RUNNER_TEMP/$ASSET"
+          echo "VERSION_NAME=${VERSION_NAME}" >> "$GITHUB_ENV"
+          echo "APK_ASSET=$ASSET" >> "$GITHUB_ENV"
+          ls -l "$RUNNER_TEMP/$ASSET"
+
+      - name: Upload the APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: statsbiker-${{ env.VERSION_NAME }}-android-arm64-v8a
+          path: ${{ runner.temp }}/${{ env.APK_ASSET }}
+          if-no-files-found: error
+
+      # The generated project is source (requirements §15) and BE-92 commits
+      # it; only when init ran in this job is there anything to upload.
+      - name: Stage the generated gen/android tree without build outputs (BE-92 commits it)
+        if: env.TAURI_ANDROID_INIT_RAN == '1'
+        run: |
+          set -euo pipefail
+          DEST="$RUNNER_TEMP/android-generated-project"
+          rm -rf "$DEST"
+          mkdir -p "$DEST"
+          tar -C apps/phone/src-tauri/gen -cf - \
+            --exclude='android/build' \
+            --exclude='android/.gradle' \
+            --exclude='android/.tauri' \
+            --exclude='android/app/build' \
+            --exclude='android/app/.cxx' \
+            --exclude='android/app/src/main/jniLibs' \
+            --exclude='android/local.properties' \
+            --exclude='android/keystore.properties' \
+            --exclude='android/app/tauri.properties' \
+            --exclude='android/app/tauri.build.gradle.kts' \
+            --exclude='android/tauri.settings.gradle' \
+            --exclude='android/app/src/main/assets/tauri.conf.json' \
+            android | tar -C "$DEST" -xf - --strip-components=1
+          test -f "$DEST/app/src/main/AndroidManifest.xml"
+          test -f "$DEST/app/build.gradle.kts"
+
+      - name: Upload the generated gen/android project (only when init ran)
+        if: env.TAURI_ANDROID_INIT_RAN == '1'
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-generated-project
+          path: ${{ runner.temp }}/android-generated-project
+          include-hidden-files: true
+          if-no-files-found: error
