@@ -318,21 +318,22 @@ jobs:
           grep -q "^uses-permission: name='android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE'" "$PERMISSIONS"
           grep -q "^uses-permission: name='android.permission.WAKE_LOCK'" "$PERMISSIONS"
           # BE-99 (PLT-22; D-APK-12 (1)): the compiled manifest carries exactly one
-          # <service> — .RideRecordingService, one type connectedDevice
+          # <service> — RideRecordingService, one type connectedDevice
           # (Manifest.permission.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE = 16 =
-          # 0x10 in aapt2's flag bitmask; any other type would change the value),
+          # 0x00000010 in aapt2's flag bitmask; any other type changes the value),
           # android:exported="false". aapt2 prints the flag bitmask and the
-          # boolean numerically; the greps tolerate leading whitespace and run
-          # over the service element's own lines.
+          # boolean numerically; the manifest merger expands the relative
+          # android:name to the fully qualified class. The leading-whitespace-
+          # tolerant greps run over the service element's own lines.
           XMLTREE="$RUNNER_TEMP/xmltree.txt"
           "$AAPT2" dump xmltree --file AndroidManifest.xml "$APK" | tee "$XMLTREE"
           SERVICE_COUNT="$(grep -cE '^[[:space:]]*E: service( |$)' "$XMLTREE" || true)"
           test "$SERVICE_COUNT" = "1"
           SERVICE_XML="$RUNNER_TEMP/service-xmltree.txt"
           awk '/^[[:space:]]*E: service( |$)/ { capture = 1; next } capture && /^[[:space:]]*E: / { exit } capture { print }' "$XMLTREE" > "$SERVICE_XML"
-          grep -qE '^[[:space:]]*A: android:name\(0x01010003\)="\.RideRecordingService"' "$SERVICE_XML"
-          grep -qE '^[[:space:]]*A: android:foregroundServiceType\(0x01010599\)=\(type 0x11\)0x10$' "$SERVICE_XML"
-          grep -qE '^[[:space:]]*A: android:exported\(0x01010010\)=\(type 0x12\)0x0$' "$SERVICE_XML"
+          grep -qE '^[[:space:]]*A: [^ ]*:name\(0x01010003\)="de\.xy8000\.statsbiker\.RideRecordingService"' "$SERVICE_XML"
+          grep -qE '^[[:space:]]*A: [^ ]*:exported\(0x01010010\)=false$' "$SERVICE_XML"
+          grep -qE '^[[:space:]]*A: [^ ]*:foregroundServiceType\(0x01010599\)=0x00000010$' "$SERVICE_XML"
           # BE-95 (D-APK-6, Q54 = a): the radio APK carries btleplug's own Java
           # part (com.nonpolynomial.** and the vendored jni-utils) in the dex
           # bytes and the phone's native library for arm64 — a deterministic

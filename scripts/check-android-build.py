@@ -134,7 +134,7 @@ fails when:
      `FOREGROUND_SERVICE_CONNECTED_DEVICE`, `WAKE_LOCK`) or loses the
      `aapt2 dump xmltree --file AndroidManifest.xml` assertions: exactly one
      `<service>`, `.RideRecordingService`, `foregroundServiceType` =
-     connectedDevice (the flags bitmask 0x10), `android:exported` = false;
+     connectedDevice (the flags bitmask 0x00000010), `android:exported` = false;
 
     python3 scripts/check-android-build.py
     python3 scripts/check-android-build.py --self-test
@@ -253,12 +253,17 @@ BE99_PERMISSIONS: dict[str, str | None] = {
 EXPECTED_PERMISSIONS: dict[str, str | None] = {**BE93_PERMISSIONS, **BE99_PERMISSIONS}
 LAUNCHER_ACTIVITY = ".MainActivity"
 # BE-99 (PLT-22; D-APK-12 (1)): the one <service> — one type, connectedDevice,
-# not exported. In aapt2's `dump xmltree` the flags attribute prints as a
-# numeric bitmask: Manifest.permission.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
-# = 16 = 0x10; any second type (e.g. |dataSync, |health, |location) changes it.
+# not exported. The committed manifest declares the relative android:name
+# `.RideRecordingService`; the manifest merger expands it to the fully
+# qualified class `de.xy8000.statsbiker.RideRecordingService` in the built APK
+# (the name the aapt2 xmltree assertion reads). In aapt2's `dump xmltree` the
+# flags attribute prints as a numeric bitmask: Manifest.permission.
+# FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE = 16 = 0x00000010; any second type
+# (e.g. |dataSync, |health, |location) changes the value.
 RIDE_SERVICE_NAME = ".RideRecordingService"
+RIDE_SERVICE_CLASS = f"{APP_IDENTIFIER}.RideRecordingService"
 RIDE_SERVICE_TYPE = "connectedDevice"
-RIDE_SERVICE_TYPE_FLAG = "0x10"
+RIDE_SERVICE_TYPE_FLAG = "0x00000010"
 
 # BE-93 (D-APK-6, Q54 = a): the keep rules btleplug's README names for its
 # Android Java part (`com.nonpolynomial.**`) and the vendored jni-utils
@@ -578,15 +583,15 @@ def check_apk_job(platforms: str, errors: list[str]) -> None:
             "the exactly-one <service> assertion (BE-99)",
         ),
         (
-            f'android:name\\(0x01010003\\)="\\{RIDE_SERVICE_NAME}"',
+            f':name\\(0x01010003\\)="{re.escape(RIDE_SERVICE_CLASS)}"',
             "the RideRecordingService name assertion (BE-99)",
         ),
         (
-            f"android:foregroundServiceType\\(0x01010599\\)=\\(type 0x11\\){RIDE_SERVICE_TYPE_FLAG}$",
+            f":foregroundServiceType\\(0x01010599\\)={RIDE_SERVICE_TYPE_FLAG}$",
             "the connectedDevice foregroundServiceType assertion (BE-99, D-APK-12 (1))",
         ),
         (
-            "android:exported\\(0x01010010\\)=\\(type 0x12\\)0x0$",
+            ":exported\\(0x01010010\\)=false$",
             "the service exported=false assertion (BE-99)",
         ),
         (
@@ -1785,9 +1790,9 @@ APK_JOB_FIXTURE = """  android-apk:
           SERVICE_COUNT="$(grep -cE '^[[:space:]]*E: service( |$)' "$XMLTREE" || true)"
           test "$SERVICE_COUNT" = "1"
           awk '/^[[:space:]]*E: service( |$)/ { capture = 1; next } capture && /^[[:space:]]*E: / { exit } capture { print }' "$XMLTREE" > "$SERVICE_XML"
-          grep -qE '^[[:space:]]*A: android:name\\(0x01010003\\)="\\.RideRecordingService"' "$SERVICE_XML"
-          grep -qE '^[[:space:]]*A: android:foregroundServiceType\\(0x01010599\\)=\\(type 0x11\\)0x10$' "$SERVICE_XML"
-          grep -qE '^[[:space:]]*A: android:exported\\(0x01010010\\)=\\(type 0x12\\)0x0$' "$SERVICE_XML"
+          grep -qE '^[[:space:]]*A: [^ ]*:name\\(0x01010003\\)="de\\.xy8000\\.statsbiker\\.RideRecordingService"' "$SERVICE_XML"
+          grep -qE '^[[:space:]]*A: [^ ]*:exported\\(0x01010010\\)=false$' "$SERVICE_XML"
+          grep -qE '^[[:space:]]*A: [^ ]*:foregroundServiceType\\(0x01010599\\)=0x00000010$' "$SERVICE_XML"
           unzip -p "$APK" 'classes*.dex' | strings -a > "$DEX_STRINGS"
           grep -qF 'Lcom/nonpolynomial/btleplug/android/impl/Adapter;' "$DEX_STRINGS"
           grep -qF 'Lcom/nonpolynomial/btleplug/android/impl/Peripheral;' "$DEX_STRINGS"
@@ -2899,7 +2904,7 @@ def self_test() -> list[str]:
     plant(
         "RideRecordingService name assertion lost",
         lambda s: s.__setitem__("platforms", s["platforms"].replace(
-            "grep -qE '^[[:space:]]*A: android:name\\(0x01010003\\)=\"\\.RideRecordingService\"' \"$SERVICE_XML\"",
+            "grep -qE '^[[:space:]]*A: [^ ]*:name\\(0x01010003\\)=\"de\\.xy8000\\.statsbiker\\.RideRecordingService\"' \"$SERVICE_XML\"",
             "true",
         )),
         "RideRecordingService name assertion",
@@ -2907,7 +2912,7 @@ def self_test() -> list[str]:
     plant(
         "connectedDevice foregroundServiceType assertion lost",
         lambda s: s.__setitem__("platforms", s["platforms"].replace(
-            "grep -qE '^[[:space:]]*A: android:foregroundServiceType\\(0x01010599\\)=\\(type 0x11\\)0x10$' \"$SERVICE_XML\"",
+            "grep -qE '^[[:space:]]*A: [^ ]*:foregroundServiceType\\(0x01010599\\)=0x00000010$' \"$SERVICE_XML\"",
             "true",
         )),
         "connectedDevice foregroundServiceType assertion",
@@ -2915,7 +2920,7 @@ def self_test() -> list[str]:
     plant(
         "service exported=false assertion lost",
         lambda s: s.__setitem__("platforms", s["platforms"].replace(
-            "grep -qE '^[[:space:]]*A: android:exported\\(0x01010010\\)=\\(type 0x12\\)0x0$' \"$SERVICE_XML\"",
+            "grep -qE '^[[:space:]]*A: [^ ]*:exported\\(0x01010010\\)=false$' \"$SERVICE_XML\"",
             "true",
         )),
         "service exported=false assertion",
