@@ -385,8 +385,9 @@ fn with_ride_upload_on_and_the_destination_unreachable_the_ride_is_unaffected_an
     assert_eq!(summary.sync.len(), 1);
     assert_eq!(summary.sync[0].destination, "Intervals.icu");
     assert_eq!(
-        summary.sync[0].state, "queued",
-        "the destination state is queued while the ride waits for an unreachable destination"
+        summary.sync[0].state, "pending",
+        "the summary carries the ride's own word while the ride waits for an \
+         unreachable destination"
     );
     assert_eq!(
         summary.sync[0].next_attempt_at_epoch_ms, None,
@@ -488,7 +489,11 @@ fn history_over_200_seeded_rides_returns_the_five_words_and_the_detail_state_wit
     store
         .set_sync_switch(DESTINATION, SyncSwitchKind::RideUpload, true)
         .expect("ride upload switches on");
-    // (ride, ride word on history, destination word on the detail's sync row)
+    // (ride, ride word on history, word on the detail's sync row) — the row
+    // names the destination with the ride's own word (V17-5, 2026-12-25); the
+    // destination-level `notConfigured` appears only while the destination is
+    // unconfigured, and this store carries queued, synced, conflicted and
+    // failed rows so it is configured.
     let mut expected: Vec<(RideId, &'static str, &'static str)> = Vec::new();
     for i in 0..200u16 {
         let id = format!("ride-offline-{i:03}");
@@ -502,14 +507,15 @@ fn history_over_200_seeded_rides_returns_the_five_words_and_the_detail_state_wit
             .expect("the ride is finalised")
             .content_hash;
         let words = match i % 5 {
-            // Never queued: no stored state row, the ride reads localOnly.
-            0 => ("localOnly", "notConfigured"),
+            // Never queued: no stored state row, the ride reads localOnly on
+            // both the history row and the summary's sync row (V17-5).
+            0 => ("localOnly", "localOnly"),
             // A queue row in the queued state: the ride reads pending.
             1 => {
                 store
                     .enqueue(&ride, DESTINATION, queued_at, &content_hash)
                     .expect("the queue row writes");
-                ("pending", "queued")
+                ("pending", "pending")
             }
             // Uploaded: synced on both records, with the remote id written.
             2 => {

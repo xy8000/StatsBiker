@@ -1109,21 +1109,29 @@ pub struct RideGraphDto {
     pub max_heart_rate_bpm: Option<u8>,
 }
 
-/// One destination's sync state on the summary (WKT-23, SYNC-07): `state` is
-/// the destination-level word of D-V4-9 — `notConfigured` (RC-11, SYNC-07:
-/// a destination that was never configured shows as not configured, never as
-/// an error), `queued`, `uploading`, `synced`, `conflict` or `failed` — and
-/// `nextAttemptAtEpochMs` is the core's computed instant of the next attempt
-/// (D-V4-10, ADR-0006), never arithmetic the screen does itself.
+/// One destination's sync state on the summary (WKT-23, SYNC-07; Operator
+/// finding V17-5, 2026-12-25): `state` is the destination's word for this
+/// ride — the destination-level `notConfigured` while the destination is
+/// really unconfigured (RC-11, SYNC-07: a destination that was never
+/// configured shows as not configured, never as an error), and once the
+/// destination is configured the ride's own word `localOnly`, `pending`,
+/// `synced`, `conflict` or `failed`, derived by the core exactly as the
+/// History row derives it (`sb_app::ride_summary_sync_state`, the same
+/// derivation as [`HistoryRideDto::sync_state`], so the two views never
+/// disagree about the same ride). `nextAttemptAtEpochMs` is the core's
+/// computed instant of the next attempt (D-V4-10, ADR-0006), never arithmetic
+/// the screen does itself.
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
 pub struct SyncStateDto {
     /// The sync destination the row names (SYNC-07).
     pub destination: String,
-    /// The destination-level state word (D-V4-9): `notConfigured`, `queued`,
-    /// `uploading`, `synced`, `conflict` or `failed` — never the ride's own
-    /// word of [`HistoryRideDto::sync_state`].
+    /// The destination's state word for the ride (SYNC-07, D-V4-9): the
+    /// destination-level `notConfigured` only while the destination is
+    /// unconfigured, else the ride's own word `localOnly`, `pending`,
+    /// `synced`, `conflict` or `failed` — never a ride word while the
+    /// destination has no key saved.
     pub state: &'static str,
     /// The core's computed instant of the next attempt, epoch milliseconds
     /// (D-V4-10, ADR-0006); `null` when nothing waits or no attempt is
@@ -1513,10 +1521,13 @@ pub struct SummaryDto {
     pub graph: RideGraphDto,
     /// The devices the ride used (WKT-23), one line each.
     pub devices: Vec<DeviceLineDto>,
-    /// The sync state per destination (WKT-23, SYNC-07); `notConfigured` is
-    /// the default of a destination that was never configured, never an
-    /// error. RC-11 adds the destination-level state word list and the
-    /// core's computed `nextAttemptAtEpochMs` on [`SyncStateDto`].
+    /// The sync state per destination (WKT-23, SYNC-07): the destination's
+    /// word for this ride — `notConfigured` only while the destination is
+    /// unconfigured, never an error, else the ride's own word `localOnly`,
+    /// `pending`, `synced`, `conflict` or `failed` once the ride's stored
+    /// facts fill the row (`apply_ride_sync`, Operator finding V17-5,
+    /// 2026-12-25). RC-11 adds the core's computed `nextAttemptAtEpochMs` on
+    /// [`SyncStateDto`].
     pub sync: Vec<SyncStateDto>,
     /// The ride's upload facts per destination (SYNC-01, RC-10): empty until
     /// the ride has been uploaded, then one row per destination. Carries no
@@ -1595,10 +1606,12 @@ pub struct HrZoneTimeDto {
 /// BE-05's [`RideSummary`] mapped one-to-one.
 ///
 /// Every statistic whose source the ride was missing stays `null` — never
-/// zero; the seven zones are always seven rows; the sync row is
+/// zero; the seven zones are always seven rows; the sync row starts as
 /// `notConfigured` for Intervals.icu, the only v0.1 destination, and never an
-/// error (WKT-23, Q25 = a). The summary carries no load figure (Q18 = a), no
-/// NP/IF/TSS (DATA-14) and no gap list.
+/// error (WKT-23, Q25 = a) — the shell fills it with the ride's own word
+/// through [`apply_ride_sync`] once the destination has a key saved. The
+/// summary carries no load figure (Q18 = a), no NP/IF/TSS (DATA-14) and no
+/// gap list.
 pub fn summary_dto(summary: &RideSummary) -> SummaryDto {
     SummaryDto {
         ride_id: summary.ride_id.as_str().to_owned(),
@@ -2890,13 +2903,15 @@ pub fn sync_conflict_dto(view: &sb_app::ConflictView) -> SyncConflictDto {
 }
 
 /// One ride's sync facts on its summary/detail (BE-62, SYNC-01, RC-10): the
-/// stored destination state word (`None` = no stored state, the summary's
-/// `notConfigured`), the queue row's next attempt instant, the recorded
-/// remote id and upload instant, and the stable `external_id` the core
-/// computed (`statsbiker:<ride id>`).
+/// ride's row state word from the core ([`sb_app::ride_summary_sync_state`] —
+/// the destination's `notConfigured` while the destination is unconfigured,
+/// else the ride's own word `localOnly`, `pending`, `synced`, `conflict` or
+/// `failed`, Operator finding V17-5, 2026-12-25), the queue row's next
+/// attempt instant, the recorded remote id and upload instant, and the stable
+/// `external_id` the core computed (`statsbiker:<ride id>`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RideSyncFacts<'a> {
-    pub state: Option<&'static str>,
+    pub state: &'static str,
     pub next_attempt_at_epoch_ms: Option<i64>,
     pub remote_id: Option<&'a str>,
     pub uploaded_at_epoch_ms: Option<i64>,
@@ -2905,16 +2920,18 @@ pub struct RideSyncFacts<'a> {
 
 /// Fill the summary's `sync` row and `uploads` facts from one ride's stored
 /// sync state (BE-62, RC-10, RC-11): the row's destination stays the
-/// historical display name `Intervals.icu`, its `state` is the stored
-/// destination word or `notConfigured` when the ride has no stored state, and
-/// `nextAttemptAtEpochMs` comes from the ride's queue row. `uploads` carries
-/// one row (`destination: "intervals"`, the core's `external_id`, the remote
-/// id and the upload instant) once an upload has been recorded, and is empty
-/// before.
+/// historical display name `Intervals.icu`, its `state` is the ride's word the
+/// core derived (the destination-level `notConfigured` only while the
+/// destination is unconfigured, else the ride's own word — `localOnly` for a
+/// ride with no stored upload state — Operator finding V17-5, 2026-12-25),
+/// and `nextAttemptAtEpochMs` comes from the ride's queue row. `uploads`
+/// carries one row (`destination: "intervals"`, the core's `external_id`, the
+/// remote id and the upload instant) once an upload has been recorded, and is
+/// empty before.
 pub fn apply_ride_sync(dto: &mut SummaryDto, facts: &RideSyncFacts<'_>) {
     dto.sync = vec![SyncStateDto {
         destination: "Intervals.icu".to_owned(),
-        state: facts.state.unwrap_or("notConfigured"),
+        state: facts.state,
         next_attempt_at_epoch_ms: facts.next_attempt_at_epoch_ms,
     }];
     dto.uploads = if facts.remote_id.is_some() || facts.uploaded_at_epoch_ms.is_some() {

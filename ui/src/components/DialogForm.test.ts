@@ -113,6 +113,13 @@ describe("DialogForm rendering", () => {
     ]);
     expect(el.hasSecondary).toBe(true);
     expect(buttons.map((button) => button.textContent)).toEqual(["Cancel", "Primary"]);
+
+    // The property getters report the defaults the element was created with.
+    expect(el.closable).toBe(true);
+    expect(el.closeLabel).toBe(t("components.dialogForm.closeLabel"));
+    expect(el.primaryLabel).toBe(t("components.dialogForm.primary"));
+    expect(el.secondaryLabel).toBe(t("components.dialogForm.secondary"));
+    expect(el.primaryDisabled).toBe(false);
   });
 
   it("hides the body line when it is cleared", async () => {

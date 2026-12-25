@@ -456,7 +456,10 @@ fn the_sync_core_rehearsal_walks_finish_queue_restart_ladder_auth_repair_duplica
         shell.ride_detail(&ride_a).expect("ride detail answers")
     );
     assert_eq!(detail_before.sync.len(), 1);
-    assert_eq!(detail_before.sync[0].state, "queued");
+    assert_eq!(
+        detail_before.sync[0].state, "pending",
+        "the summary carries the ride's own word for a queued ride"
+    );
     assert!(detail_before.uploads.is_empty());
     let history_before = seen!(
         seen,

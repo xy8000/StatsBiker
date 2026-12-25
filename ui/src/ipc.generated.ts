@@ -595,9 +595,11 @@ export type SyncStateDto = {
  */
 destination: string, 
 /**
- * The destination-level state word (D-V4-9): `notConfigured`, `queued`,
- * `uploading`, `synced`, `conflict` or `failed` — never the ride's own
- * word of [`HistoryRideDto::sync_state`].
+ * The destination's state word for the ride (SYNC-07, D-V4-9): the
+ * destination-level `notConfigured` only while the destination is
+ * unconfigured, else the ride's own word `localOnly`, `pending`,
+ * `synced`, `conflict` or `failed` — never a ride word while the
+ * destination has no key saved.
  */
 state: string, 
 /**
@@ -672,10 +674,13 @@ graph: RideGraphDto,
  */
 devices: Array<DeviceLineDto>, 
 /**
- * The sync state per destination (WKT-23, SYNC-07); `notConfigured` is
- * the default of a destination that was never configured, never an
- * error. RC-11 adds the destination-level state word list and the
- * core's computed `nextAttemptAtEpochMs` on [`SyncStateDto`].
+ * The sync state per destination (WKT-23, SYNC-07): the destination's
+ * word for this ride — `notConfigured` only while the destination is
+ * unconfigured, never an error, else the ride's own word `localOnly`,
+ * `pending`, `synced`, `conflict` or `failed` once the ride's stored
+ * facts fill the row (`apply_ride_sync`, Operator finding V17-5,
+ * 2026-12-25). RC-11 adds the core's computed `nextAttemptAtEpochMs` on
+ * [`SyncStateDto`].
  */
 sync: Array<SyncStateDto>, 
 /**

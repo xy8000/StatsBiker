@@ -858,9 +858,17 @@ export const strings = {
         heartRate: "Heart rate",
         speed: "Speed"
       },
+      // (SYNC-07): the destination's word while it is unconfigured and the
+      // ride's own words once it is configured (V17-5, 2026-12-25) — the
+      // `queued`/`uploading` destination words stay for the contract, the
+      // ride reads `pending`.
       syncLabel: "Sync",
       syncState: {
         notConfigured: "Not configured",
+        // The ride's own words (D-V4-9, PLT-05): the same words the History
+        // row prints, in this chip group's capitalisation.
+        localOnly: "Local only",
+        pending: "Pending",
         queued: "Queued",
         uploading: "Uploading",
         synced: "Synced",

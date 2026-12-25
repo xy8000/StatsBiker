@@ -282,7 +282,7 @@ fn finishing_a_ride_with_ride_upload_on_syncs_it_through_the_runner_and_fills_th
         "the queue row carries the ride's own start"
     );
     let detail_before = shell.ride_detail(&ride_id).expect("ride detail answers");
-    assert_eq!(detail_before.sync[0].state, "queued");
+    assert_eq!(detail_before.sync[0].state, "pending");
     assert!(detail_before.uploads.is_empty());
     let history_before = shell
         .ride_history(&HistoryQueryDto {

@@ -363,8 +363,9 @@ fn with_ride_upload_on_and_the_destination_refusing_the_ride_finishes_and_only_t
     assert_eq!(summary.sync.len(), 1);
     assert_eq!(summary.sync[0].destination, "Intervals.icu");
     assert_eq!(
-        summary.sync[0].state, "queued",
-        "SYNC-02: a finished ride is queued while `ride upload` is on"
+        summary.sync[0].state, "pending",
+        "SYNC-02, D-V4-9: a finished ride is queued while `ride upload` is on \
+         and the summary carries the ride's own word"
     );
     assert_eq!(summary.sync[0].next_attempt_at_epoch_ms, None);
     assert!(summary.uploads.is_empty());

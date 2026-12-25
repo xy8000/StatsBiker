@@ -49,8 +49,10 @@
 //     draws the power trace only; a graph with no trace is not attached;
 //   - the devices used line (UI-16): one contract `DeviceChip` per device of
 //     the summary (`role · name`), and the sync state rows (UI-16): one
-//     `StatusChip` per destination — `Not configured` is the only v0.1 state
-//     and is never an error (WKT-23, SYNC-07);
+//     `StatusChip` per destination — `Not configured` only while the
+//     destination is unconfigured (never an error, WKT-23, SYNC-07), else the
+//     ride's own word `local only` / `pending` / `synced` / `conflict` /
+//     `failed` from the DTO (V17-5, 2026-12-25);
 //   - the ride-details block (L11, UI-27) in both layouts: the merged ride's
 //     sources line (Q36 = b, only when the row named duplicates), the snapshot
 //     line from the ride's own RC-05 fields (DATA-13: `Snapshot in this ride ·
@@ -367,9 +369,14 @@ const DEVICE_ROLE_KEYS: Readonly<Record<string, StringKey>> = {
   speed: "screens.summary.deviceRole.speed"
 };
 
-/** The SYNC-07 state words; v0.1 reaches only `notConfigured`. */
+/** The SYNC-07 state words of the summary's sync row: the destination's word
+ * `notConfigured` while the destination is unconfigured, else the ride's own
+ * word (`localOnly` … `failed`, the same words as the History row — V17-5,
+ * 2026-12-25). */
 const SYNC_STATE_KEYS: Readonly<Record<string, StringKey>> = {
   notConfigured: "screens.summary.syncState.notConfigured",
+  localOnly: "screens.summary.syncState.localOnly",
+  pending: "screens.summary.syncState.pending",
   queued: "screens.summary.syncState.queued",
   uploading: "screens.summary.syncState.uploading",
   synced: "screens.summary.syncState.synced",
