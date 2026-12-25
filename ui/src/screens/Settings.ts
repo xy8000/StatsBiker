@@ -32,7 +32,9 @@
 //     `devices_state()` — `N paired · BLE available`, or the capability line
 //     `BLE not available on this device` — caption `remembered devices
 //     reconnect at app start`, one action: compact `Pair device` -> `pair`,
-//     wide `Manage…` -> the L08 `devices` screen.
+//     wide `Manage…` -> the L08 `devices` screen. Since UI-46 the BLE
+//     statement reads the one capability read (`diagnostics().capabilities`,
+//     RC-12 / BE-78), never the `devices_state` DTO's `capabilities` copy.
 //   - Connection log card (UI-35, DEV-10 / PLT-10): value from
 //     `connection_log_preview("json")` — `<N> entries · last ride <date>` or
 //     `No ride logged yet` — caption `written where you choose · nothing is
@@ -113,6 +115,7 @@ import {
   connectionLogPreview,
   deleteExpiredRides,
   devicesState,
+  diagnostics,
   estimateMaxHr,
   exportConnectionLog,
   pickExportDestination,
@@ -126,6 +129,7 @@ import {
   syncStatus,
   toErrorDto,
   type AthleteSettingsDto,
+  type CapabilityRowDto,
   type ConnectionLogExportDto,
   type ConnectionLogFormat,
   type ConnectionLogPreviewDto,
@@ -141,6 +145,7 @@ import {
   type SyncStatusDto
 } from "../ipc";
 import { SbElement } from "../lib/element";
+import { capabilityAvailable } from "../lib/capabilities";
 import { formatMetricValue, formatWatts, formatZoneLabel } from "../lib/format";
 import {
   credentialStateOf,
@@ -295,15 +300,20 @@ export function retentionDialogPrimary(rideCount: number): string {
 // ---- UI-35: Devices card and Connection log card ---------------------------
 
 /**
- * The Devices card value (UI-35, PLT-12, DEV-05): `N paired · BLE available`
- * while the runtime probe reports BLE, else the capability line
- * `BLE not available on this device`. N is the registry row count of
- * `devices_state()`; the UI derives nothing else from the DTO.
+ * The Devices card value (UI-35, PLT-12, DEV-05; UI-46): `N paired · BLE
+ * available` while the capability matrix says the `ble` row is available,
+ * else the capability line `BLE not available on this device`. N is the
+ * registry row count of `devices_state()`; the BLE statement comes from the
+ * `capabilities` rows of the one capability read (`diagnostics()`), never
+ * from the `devices_state` DTO — the UI derives nothing else from either.
  */
-export function devicesCardValue(dto: Pick<DevicesDto, "devices" | "capabilities">): string {
-  const capabilities = dto.capabilities as { ble?: unknown } | null | undefined;
-  const ble = capabilities !== null && capabilities !== undefined && capabilities.ble === true;
-  if (!ble) return t("screens.settings.cards.devices.bleUnavailable");
+export function devicesCardValue(
+  dto: Pick<DevicesDto, "devices">,
+  capabilities: readonly CapabilityRowDto[] | null | undefined
+): string {
+  if (!capabilityAvailable(capabilities, "ble")) {
+    return t("screens.settings.cards.devices.bleUnavailable");
+  }
   const devices = Array.isArray(dto.devices) ? dto.devices : [];
   return `${devices.length} ${t("screens.settings.cards.devices.paired")}${t("screens.settings.cards.devices.join")}${t("screens.settings.cards.devices.bleAvailable")}`;
 }
@@ -665,6 +675,8 @@ export class ScreenSettings extends SbElement {
 
   // UI-35: Devices card + Connection log card
   #devices: DevicesDto | null = null;
+  /** UI-46: the capability rows of the one capability read (`diagnostics()`). */
+  #capabilityRows: CapabilityRowDto[] | null = null;
   #connectionLog: ConnectionLogPreviewDto | null = null;
   #exportState: ConnectionLogExportState = "choice";
   #exportFormat: ConnectionLogFormat = "json";
@@ -739,6 +751,16 @@ export class ScreenSettings extends SbElement {
 
   set devices(value: DevicesDto | null) {
     this.#devices = value;
+    this.requestRender();
+  }
+
+  /** UI-46: the capability rows of `diagnostics()` the Devices card states BLE from. */
+  get capabilities(): readonly CapabilityRowDto[] | null {
+    return this.#capabilityRows;
+  }
+
+  set capabilities(value: readonly CapabilityRowDto[] | null) {
+    this.#capabilityRows = value === null ? null : [...value];
     this.requestRender();
   }
 
@@ -1059,11 +1081,10 @@ export class ScreenSettings extends SbElement {
     const devices = this.#devices;
     parts.devicesCard.hidden = devices === null;
     if (devices === null) return;
-    const capabilities = devices.capabilities as { ble?: unknown } | null | undefined;
-    const ble = capabilities !== null && capabilities !== undefined && capabilities.ble === true;
+    const ble = capabilityAvailable(this.#capabilityRows, "ble");
     parts.devicesCard.applyProps({
       label: t("screens.settings.cards.devices.label"),
-      value: devicesCardValue(devices),
+      value: devicesCardValue(devices, this.#capabilityRows),
       unit: "",
       caption: t("screens.settings.cards.devices.caption"),
       muted: !ble,
@@ -2816,12 +2837,16 @@ function load(screen: ScreenSettings): void {
     athleteSettings(),
     retentionState(),
     devicesState(),
-    connectionLogPreview("json")
+    connectionLogPreview("json"),
+    diagnostics()
   ]).then(
-    ([dto, retention, devices, connectionLog]) => {
+    ([dto, retention, devices, connectionLog, diagnosticsDto]) => {
       if (token !== loadToken || active !== screen) return;
       screen.retention = retention;
       screen.devices = devices;
+      screen.capabilities = Array.isArray(diagnosticsDto.capabilities)
+        ? diagnosticsDto.capabilities
+        : [];
       screen.connectionLog = connectionLog;
       screen.dto = dto;
     },

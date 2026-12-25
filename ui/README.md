@@ -3360,8 +3360,8 @@ the UI-32 wrappers:
 | Piece | Where | What it is |
 |---|---|---|
 | Pair screen | `src/screens/Pair.ts` + `Pair.css` | `ScreenPair` (`sb-screen-pair`), phases `loading`, `scanning`, `nearby`, `nothing`, `failed`, `unavailable`, `paired`; module `mount`/`update`/`unmount` |
-| Capability state | `PrefRow` rows in a card | `BLE` / `ANT+` from `capabilities()` at mount — `Available` or `Not available on this device` (PLT-12); `ble: false` disables `Scan again`, shows the reason and never calls `scan_devices` |
-| Scan | `scanDevices(12000)` + `stopScan()` | scanning state (animated indeterminate progress line + `If a sensor is missing` tip card, `Stop scan`) renders before the answer; `Stop scan` calls `stop_scan` and renders the partial list the pending scan answers; `Scan again` re-runs the scan (re-reads `capabilities()` first when that read itself failed) |
+| Capability state | `PrefRow` rows in a card | `BLE` / `ANT+` from the capability matrix of the one capability read (`diagnostics().capabilities`, UI-46; the copy of `capabilities.json` that still answers the shell boot probe states nothing) at mount — `Available` or `Not available on this device` (PLT-12); `ble: false` disables `Scan again`, shows the reason and never calls `scan_devices` |
+| Scan | `scanDevices(12000)` + `stopScan()` | scanning state (animated indeterminate progress line + `If a sensor is missing` tip card, `Stop scan`) renders before the answer; `Stop scan` calls `stop_scan` and renders the partial list the pending scan answers; `Scan again` re-runs the scan (re-reads `diagnostics()` first when that read itself failed) |
 | Nearby list | one `ListTile` per `DiscoveredDeviceDto` | name, kind word (`Trainer` / `Heart rate` / `Power` / `Speed and cadence`), `Pair`; an already-paired device reads `Paired` and is inert; the master's `Only one trainer can control at a time.` note at the foot |
 | Trainer confirm | `DialogShell` + `DialogForm` (406 px card) | a controllable device opens `Pair as control` (`<name> · role Control`); Cancel / close / scrim / Escape close without sending; `pair_device(id)` runs only on confirm |
 | Sensor pair | direct | a non-controllable tile calls `pair_device(id)` at once |
@@ -3369,7 +3369,7 @@ the UI-32 wrappers:
 | Nothing found | `EmptyState` + note | `No devices found` (body hidden since the copy pass), `Nearby · scan finished`, the 60 s note at the foot, `Scan again` |
 | Failed | `EmptyState` | `Scan failed` / `Pairing failed` + the `ErrorDto` message and `Scan again`; no dead option rows |
 | 3 + 1 entry | `PreRideCheck.ts` | missing-metric lines are native buttons (`min-block-size: var(--density-target-min)`); a tap emits a routed `openPair` action to `pair`; `ScreenContext.origin` (from the shell's `#pairOrigin`) marks the pre-ride entry and a successful pair emits a routed return to `preRide`, whose mount re-reads `pre_ride_check` |
-| Fixture sets | `src/fixtures/transport.ts` | `default` (nearby), `pair-empty` (nothing found), `pair-failed` (rejected scan, `PAIR_SCAN_ERROR`), `pair-no-ble` (`capabilities-no-ble.json`), `pair-scanning` (pending scan) + `scan-result-empty.json` |
+| Fixture sets | `src/fixtures/transport.ts` | `default` (nearby), `pair-empty` (nothing found), `pair-failed` (rejected scan, `PAIR_SCAN_ERROR`), `pair-no-ble` (`diagnostics-no-ble.json`: capability matrix `ble: notOnThisDevice`, `ant: available`; UI-46), `pair-scanning` (pending scan) + `scan-result-empty.json` |
 
 Recorded decisions / conflicts (frozen record vs. the DTOs and the v0.1.6
 style):
@@ -3550,7 +3550,7 @@ new dialog type, no diagnostics screen (D-BLE-5).
 | Piece | Where | What it is |
 |---|---|---|
 | Settings reads | `src/screens/Settings.ts` (`load()`) | `Promise.all([athlete_settings, retention_state, devices_state, connection_log_preview("json")])` — one failing read (incl. `devices_state` or `connection_log_preview`) is the screen error state with `Retry`; both new cards stay hidden until their read arrives |
-| Devices card | `.sb-screen-settings__devices` (`SettingsCard`) | value from `devices_state()`: `N paired · BLE available` while the runtime probe reports BLE (`capabilities.ble`), else the muted capability line `BLE not available on this device` (PLT-12); caption `remembered devices reconnect at app start`; one action: compact `Pair device` → `pair` (S1: there is no compact Devices screen), wide `Manage…` → the L08 `devices` screen — the route travels in the emitted `sb-action { name: "openDevices", route }` |
+| Devices card | `.sb-screen-settings__devices` (`SettingsCard`) | value from `devices_state()`: `N paired · BLE available` while the capability matrix of the one capability read (`diagnostics().capabilities`, UI-46) says the `ble` row is available, else the muted capability line `BLE not available on this device` (PLT-12); caption `remembered devices reconnect at app start`; one action: compact `Pair device` → `pair` (S1: there is no compact Devices screen), wide `Manage…` → the L08 `devices` screen — the route travels in the emitted `sb-action { name: "openDevices", route }` |
 | Connection log card | `.sb-screen-settings__connection-log` (`SettingsCard`) | value from `connection_log_preview("json")`: `<N> entries · last ride <date>` or the muted `No ride logged yet` (null-ride shape, DSN-09 item 6); caption `written where you choose · nothing is uploaded` (DSN-09 item 8); one `Export…` action → the export dialog |
 | Connection log dialog | `DialogShell` + `DialogForm` (`.sb-screen-settings__connection-log-shell`, 406 px card) | choice state: body repeats the preview value, two option rows sharing the retention-policy row box — `Export JSON` (`every entry with its raw payload and device id`) and `Export text` (`the same lines as the screen, readable without tooling`, DSN-09 item 3), footer `Cancel` (row-single). Pressing an option calls `pick_export_destination(suggestedFileName)` FIRST and `export_connection_log(rideId, format, path)` only with a returned path; a cancelled save dialog (`null`) leaves the dialog open in the choice state, writes nothing and shows no error; while the save dialog/write is in flight both options are disabled and Cancel / Escape / scrim are ignored (no progress percentage, no cancel while writing) |
 | Written state | `.sb-screen-settings__export-result` | file name (13/600), `2 KB · 14 entries` meta (size · entry count), the full written path (`place`, wraps anywhere) and the one primary `Done` (row-single); Done / Escape / scrim close and focus returns to the card action. No Share and no Show in folder (Q32 = c) |
@@ -4913,3 +4913,49 @@ origin back edge in both widths), `src/screens/Settings.test.ts` (the card's
 `e2e/diagnostics.spec.ts` (compact 390 and wide 1440: every section, both
 exports, the preview, the layout gate; the Settings entry in both widths plus
 `e2e/smoke.spec.ts` six-width route gate).
+
+## The capability rows wherever they are stated (UI-46, v0.4 implementation plan order 40)
+
+The capability statement on every surface that states one comes from the
+**one capability read**: `diagnostics().capabilities` — the four-row matrix of
+PLT-12 (`ble`/`ant`/`backgroundRecording`/`notifications` with their state
+words, BE-78 / RC-12, DSN-09 approved 2026-12-24, Q39; PLT-12; Q52 = a — no
+replication row in v0.4). No screen reads the bare `capabilities()` probe or
+`DevicesDto.capabilities` for a statement any more.
+
+| Piece | Where | What it is |
+|---|---|---|
+| Shared helpers | `src/lib/capabilities.ts` (+ `capabilities.test.ts`) | `capabilityLabel` / `capabilityStateWord` / `capabilityStateOf` / `capabilityStateText` (moved from `Diagnostics.ts`, which re-exports them for UI-45's exports) + `capabilityRowState(rows, row)` and `capabilityAvailable(rows, row)`: `available` / `allowed` read as usable, every other state (`notOnThisDevice`, `denied`, `notAsked`, unknown) or a missing / malformed list as not available |
+| Pair surface | `src/screens/Pair.ts` | mounts with `diagnostics()` instead of `capabilities()`; the `Scan sources` `BLE` / `ANT+` rows and the `ble` scan gate derive from `DiagnosticsDto.capabilities` through `capabilityAvailable`; the catalogue words stay the pair surface's own (`Available` / `Scanning` / `Not available on this device`, dsn-01-pair-copy §3). `screen.capabilities` is the derived `{ ble, ant }`, `screen.capabilityRows` the raw rows; `Scan again` after a failed capability read re-reads `diagnostics()` |
+| Settings `Devices` card | `src/screens/Settings.ts` | `load()` reads `diagnostics()` alongside the four existing reads (`Promise.all`; a failed diagnostics read is the screen error state); `devicesCardValue(devices, capabilityRows)` and `renderDevicesCard` take the BLE statement from the matrix (`N paired · BLE available` / muted `BLE not available on this device`), never from the `devices_state` DTO's own `capabilities` copy. `screen.capabilities` carries the rows |
+| Diagnostics screen | `src/screens/Diagnostics.ts` | unchanged behaviour: the four rows of the DTO with `Background recording` and `Notifications` and their dot + word, compact and wide (UI-45); re-exports the shared helpers |
+| Fixtures | `src/fixtures/transport.ts`, `tests/fixtures/diagnostics-no-ble.json` | `pair-no-ble` now answers a `diagnostics` answer with `ble: notOnThisDevice`, `ant: available` (the devices_state fixture still carries `capabilities.ble: true`, proving the one source); `capabilities-no-ble.json` is deleted; `capabilities.json` keeps answering the shell boot probe |
+| Truth guard | `tests/capability-truth.test.ts` | scans the production sources under `ui/src`: no screen hard-codes `ble: true` / `ant: true` / `ble: false`; no screen calls or imports the `capabilities()` probe; Pair and Settings both call `diagnostics()` and `capabilityAvailable(`; the shell boot probe in `app.ts` awaits `capabilities()` and discards the answer; the helpers live in `lib/capabilities.ts` only |
+
+**Recorded decisions / boundaries:**
+- The shell boot probe stays `capabilities()` in `app.ts`: it is a bridge
+  liveness check whose answer is discarded — it states nothing, so it is no
+  second source. The Tauri command and `CapabilitiesDto` stay in the RC
+  contract; `DevicesDto.capabilities` stays in the DTO and only feeds the L08
+  `stateSignature` cache key (no statement).
+- The pair surface keeps its own state words (`Not available on this device`)
+  while the diagnostics matrix prints `Not on this device` (DSN-09): the
+  statement is read from the matrix, the copy belongs to each approved
+  surface (UI-33 / UI-45).
+- Settings has no tolerant capability read: a failed `diagnostics` read puts
+  the screen into its error state with `Retry`, exactly like the other four
+  reads — a guessed `BLE available` line would be the second truth.
+- `capabilities-no-ble.json` was only the UI-33 pair override and is removed
+  with the switch to the diagnostics read.
+
+Tests: `src/lib/capabilities.test.ts` (the words, the row lookup, the usable
+states, malformed lists), `src/screens/Pair.test.ts` (the rows from the
+diagnostics matrix, the flipped capability re-render, no `capabilities` probe
+call), `src/screens/Settings.test.ts` (`devicesCardValue` with matrix rows
+against a stale `devices_state` copy, the muted line, the flipped capability
+via `screen.capabilities`, the failed diagnostics read as error state, the
+`diagnostics` call in the one-shot read test), `tests/capability-truth.test.ts`
+(the source scan), `src/fixtures/transport.test.ts` (`pair-no-ble` diagnostics
+matrix), `e2e/capabilities.spec.ts` (compact 390 and wide 1440: the pair rows,
+the Settings Devices card on the flipped matrix, the four diagnostics rows
+including `Background recording` and `Notifications`, layout gate).
