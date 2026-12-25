@@ -1,10 +1,14 @@
-// UI-47 — the setup screen in the browser harness over the BUILT ui/dist:
+// UI-47 / UI-51 — the setup screen in the browser harness over the BUILT
+// ui/dist:
 //   - compact 390 (`?route=setup&fixture=setup-rows`): the `Set up
 //     StatsBiker` header, the purpose block, the three rows with purpose,
-//     state word and the denied explanation, the denied row's `Retry`
-//     (→ `ask_permission`, the row turns `Granted`), the `YOUR NUMBERS` block
-//     on the two contract steppers (FTP writes `save_settings`, max HR writes
-//     `save_max_hr`), `Continue` (→ `complete_setup`) leaving for Home;
+//     state word and the denied explanation, the denied row's `Open settings`
+//     beside `Retry` (`Retry` → `ask_permission`, the row turns `Granted`;
+//     `Open settings` → `open_permission_settings`, then the `setup_state`
+//     re-read turns the row `Granted` and both actions go), the `YOUR NUMBERS`
+//     block on the two contract steppers (FTP writes `save_settings`, max HR
+//     writes `save_max_hr`), `Continue` (→ `complete_setup`) leaving for
+//     Home;
 //   - compact 390 first run (`?fixture=first-run`): the fresh store opens the
 //     setup step by itself — no permission rows, no permission block (Q47 =
 //     a), the athlete block and `Continue` only;
@@ -63,15 +67,27 @@ test("compact 390: rows with the denied explanation, the steppers and Continue",
   await expect(rows.nth(0).locator(".sb-list-tile__meta")).toHaveText(
     "find and control the trainer, the pedals and the straps"
   );
-  // The denied row says what stops working and offers the Retry.
+  // The denied row says what stops working and offers Open settings beside
+  // Retry (UI-51).
   await expect(rows.nth(1).locator(".sb-list-tile__meta")).toHaveText(
     "Off — nearby devices cannot be found"
   );
   const retry = rows.nth(1).locator(".sb-screen-setup__permission-retry");
   await expect(retry).toBeVisible();
+  const openSettings = rows.nth(1).locator(".sb-screen-setup__permission-settings");
+  await expect(openSettings).toBeVisible();
+  await expect(openSettings).toHaveText("Open settings");
+  await expect(rows.nth(1).locator(".sb-screen-setup__permission-actions button")).toHaveText([
+    "Open settings",
+    "Retry"
+  ]);
+  // A granted or not-asked row keeps no action.
+  await expect(rows.nth(0).locator(".sb-screen-setup__permission-actions")).toHaveCount(0);
+  await expect(rows.nth(2).locator(".sb-screen-setup__permission-actions")).toHaveCount(0);
   await retry.click();
   await expect(rows.nth(1).locator(".sb-list-tile__status")).toHaveText("Granted");
   await expect(rows.nth(1).locator(".sb-screen-setup__permission-retry")).toHaveCount(0);
+  await expect(rows.nth(1).locator(".sb-screen-setup__permission-settings")).toHaveCount(0);
 
   // The athlete block: both steppers with the stored values.
   const ftp = screen.locator(".sb-screen-setup__ftp sb-stepper");
@@ -93,6 +109,31 @@ test("compact 390: rows with the denied explanation, the steppers and Continue",
   await expect(page.locator("sb-screen-home")).toBeVisible();
   await expect(page.locator("sb-screen-setup")).toHaveCount(0);
 
+  expect(errors).toEqual([]);
+});
+
+test("compact 390: the denied row's Open settings opens the OS route and the re-read shows the grant (UI-51)", async ({
+  page
+}) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize(PHONE);
+  await page.goto("/?route=setup&fixture=setup-rows");
+
+  const screen = page.locator("sb-screen-setup");
+  await expect(screen).toBeVisible();
+  const rows = screen.locator(".sb-screen-setup__permission");
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(1).locator(".sb-list-tile__status")).toHaveText("Denied");
+
+  // `Open settings` sends the row word through `open_permission_settings` and
+  // the screen re-reads `setup_state`; the grant made in settings turns the
+  // row `Granted` and removes both actions.
+  await rows.nth(1).locator(".sb-screen-setup__permission-settings").click();
+  await expect(rows.nth(1).locator(".sb-list-tile__status")).toHaveText("Granted");
+  await expect(rows.nth(1).locator(".sb-screen-setup__permission-actions")).toHaveCount(0);
+  await expect(rows.nth(1).locator(".sb-list-tile__meta")).toContainText("Android requires it");
+
+  await assertNoViolations(page, "setup open settings compact 390");
   expect(errors).toEqual([]);
 });
 

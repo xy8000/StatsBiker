@@ -1,14 +1,15 @@
-// <sb-screen-setup> DOM tests (UI-47, v0.4 implementation plan order 43;
-// PLT-21, PLT-15, §8.11; DSN-08, Q47 = a): the setup screen over a scripted
-// transport — the purpose block and the permission rows the platform raises
-// (three rows with state and the denied explanation; none on the Linux
-// laptop), `ask_permission` on a row tap and the denied `Retry`, the athlete
-// block (FTP on the contract stepper with the visible default, max HR with
-// its source or the typed entry while unset) writing through the Settings
-// block's own commands (`save_settings`, `save_max_hr`), `Continue` calling
-// `complete_setup` and leaving through the shell's back edge, the error state
-// with its Retry, the wide composition's footer primary, and the late-answer
-// guards.
+// <sb-screen-setup> DOM tests (UI-47, UI-51, v0.4 implementation plan order
+// 43; PLT-21, PLT-15, §8.11; DSN-08, Q47 = a): the setup screen over a
+// scripted transport — the purpose block and the permission rows the platform
+// raises (three rows with state and the denied explanation; none on the
+// Linux laptop), `ask_permission` on a row tap and the denied `Retry`,
+// `open_permission_settings` on the denied `Open settings` followed by the
+// `setup_state` re-read, the athlete block (FTP on the contract stepper with
+// the visible default, max HR with its source or the typed entry while unset)
+// writing through the Settings block's own commands (`save_settings`,
+// `save_max_hr`), `Continue` calling `complete_setup` and leaving through
+// the shell's back edge, the error state with its Retry, the wide
+// composition's footer primary, and the late-answer guards.
 //
 // The token lint scans this file too (it sits under ui/src), so it carries no
 // colour literal and no custom-property reference.
@@ -18,6 +19,7 @@ import { t } from "../copy/strings";
 import {
   askPermission,
   completeSetup,
+  openPermissionSettings,
   saveMaxHr,
   saveSettings,
   setTransport,
@@ -172,6 +174,17 @@ function mountedTransport(
       case "setup_state":
         return Promise.resolve(structuredClone(state));
       case "ask_permission": {
+        const asked = typeof args?.row === "string" ? args.row : "";
+        state = {
+          ...state,
+          permissionRows: setupPermissionRows(state).map((entry) =>
+            entry.row === asked ? { ...entry, state: "granted" } : entry
+          )
+        };
+        return Promise.resolve(structuredClone(state));
+      }
+      case "open_permission_settings": {
+        // UI-51: the grant a return from the OS settings screen makes.
         const asked = typeof args?.row === "string" ? args.row : "";
         state = {
           ...state,
@@ -488,15 +501,28 @@ describe("setup screen — rows and athlete block", () => {
       texts(screen as unknown as ParentNode, ".sb-screen-setup__permission .sb-list-tile__status")
     ).toEqual(["Granted", "Denied", "Not asked"]);
     // Every row tile is the contract list tile in its button form; only the
-    // denied row offers the Retry.
+    // denied row offers the two actions (UI-51): `Open settings` beside `Retry`.
     const tiles = [...screen.querySelectorAll(".sb-screen-setup__permission sb-list-tile")];
     expect(tiles.every((tile) => tile.getAttribute("role") === "button")).toBe(true);
     expect(tiles.every((tile) => tile.getAttribute("action") === SETUP_ACTIONS.askPermission)).toBe(
       true
     );
+    expect(screen.querySelectorAll(".sb-screen-setup__permission-actions")).toHaveLength(1);
+    expect(screen.querySelectorAll(".sb-screen-setup__permission-settings")).toHaveLength(1);
     expect(screen.querySelectorAll(".sb-screen-setup__permission-retry")).toHaveLength(1);
+    expect(
+      rows[1]?.querySelector(".sb-screen-setup__permission-settings")?.textContent
+    ).toBe("Open settings");
     expect(rows[1]?.querySelector(".sb-screen-setup__permission-retry")?.textContent).toBe("Retry");
-    expect(rows[0]?.querySelector(".sb-screen-setup__permission-retry")).toBeNull();
+    expect(
+      texts(rows[1] as unknown as ParentNode, ".sb-screen-setup__permission-actions button")
+    ).toEqual(["Open settings", "Retry"]);
+    // A granted or not-asked row keeps no action: its own tap asks.
+    for (const index of [0, 2]) {
+      expect(rows[index]?.querySelector(".sb-screen-setup__permission-actions")).toBeNull();
+      expect(rows[index]?.querySelector(".sb-screen-setup__permission-settings")).toBeNull();
+      expect(rows[index]?.querySelector(".sb-screen-setup__permission-retry")).toBeNull();
+    }
 
     // The athlete block with stored values: both steppers, captions present.
     const maxHr = screen.querySelector(".sb-screen-setup__max-hr sb-stepper");
@@ -555,6 +581,75 @@ describe("setup screen — rows and athlete block", () => {
     ).toBe("granted");
   });
 
+  it("the denied row's Open settings calls open_permission_settings, then re-reads setup_state (UI-51)", async () => {
+    const mounted = mountScreen(rowsDto());
+    await flush();
+    const screen = mounted.screen;
+    // Only the mount read has happened so far.
+    expect(mounted.calls.map((call) => call.command)).toEqual(["setup_state"]);
+
+    click(screen.querySelector(".sb-screen-setup__permission-settings"));
+    await flush();
+
+    // The row word goes to the command and the screen re-reads setup_state on
+    // the answer (never renders the command's own answer directly).
+    expect(mounted.calls.slice(1)).toEqual([
+      { command: "open_permission_settings", args: { row: "location" } },
+      { command: "setup_state", args: undefined }
+    ]);
+    // The grant made in settings turns the denied row granted and removes
+    // both actions; the other rows keep their states.
+    const rowEl = screen.querySelector(".sb-screen-setup__permission[data-row='location']");
+    expect(rowEl?.getAttribute("data-state")).toBe("granted");
+    expect(text(rowEl, ".sb-list-tile__status")).toBe("Granted");
+    expect(text(rowEl, ".sb-list-tile__meta")).toContain("Android requires it");
+    expect(rowEl?.querySelector(".sb-screen-setup__permission-actions")).toBeNull();
+    expect(rowEl?.querySelector(".sb-screen-setup__permission-settings")).toBeNull();
+    expect(rowEl?.querySelector(".sb-screen-setup__permission-retry")).toBeNull();
+    expect(
+      screen.querySelector(".sb-screen-setup__permission[data-row='notifications']")?.getAttribute("data-state")
+    ).toBe("notAsked");
+    expect(visible(screen.querySelector(".sb-screen-setup__action-error"))).toBe(false);
+    expect(screen.permissionBusy).toBe(false);
+  });
+
+  it("a refused open_permission_settings leaves the row and shows the error line (UI-51)", async () => {
+    const mounted = mountScreen(rowsDto(), {
+      overrides: {
+        open_permission_settings: () => {
+          throw { message: "permission settings are not available on this platform", retryable: false };
+        }
+      }
+    });
+    await flush();
+    const screen = mounted.screen;
+
+    click(screen.querySelector(".sb-screen-setup__permission-settings"));
+    await flush();
+
+    expect(mounted.calls.filter((call) => call.command === "open_permission_settings")).toEqual([
+      {
+        command: "open_permission_settings",
+        args: { row: "location" }
+      }
+    ]);
+    // No re-read on a refusal; the row stays denied with both actions.
+    expect(mounted.calls.filter((call) => call.command === "setup_state")).toHaveLength(1);
+    expect(screen.permissionBusy).toBe(false);
+    expect(screen.actionError).toBe(
+      "Could not open the settings (permission settings are not available on this platform)"
+    );
+    expect(visible(screen.querySelector(".sb-screen-setup__action-error"))).toBe(true);
+    expect(text(screen, ".sb-screen-setup__action-error")).toBe(
+      "Could not open the settings (permission settings are not available on this platform)"
+    );
+    const rowEl = screen.querySelector(".sb-screen-setup__permission[data-row='location']");
+    expect(rowEl?.getAttribute("data-state")).toBe("denied");
+    expect(text(rowEl, ".sb-list-tile__meta")).toBe("Off — nearby devices cannot be found");
+    expect(rowEl?.querySelector(".sb-screen-setup__permission-settings")).not.toBeNull();
+    expect(rowEl?.querySelector(".sb-screen-setup__permission-retry")).not.toBeNull();
+  });
+
   it("guards one permission ask at a time and shows the core's refusal", async () => {
     const pending = deferred<SetupDto>();
     const mounted = mountScreen(rowsDto(), {
@@ -566,13 +661,19 @@ describe("setup screen — rows and athlete block", () => {
     click(screen.querySelector(".sb-screen-setup__permission-retry"));
     await flush();
     expect(screen.permissionBusy).toBe(true);
-    // The Retry of the denied row is disabled; a second tap asks nothing.
+    // Both actions of the denied row are disabled; a second tap asks nothing.
     const retry = screen.querySelector<HTMLButtonElement>(".sb-screen-setup__permission-retry");
     expect(retry?.disabled).toBe(true);
+    const settings = screen.querySelector<HTMLButtonElement>(
+      ".sb-screen-setup__permission-settings"
+    );
+    expect(settings?.disabled).toBe(true);
     click(retry);
+    click(settings);
     click(screen.querySelector(".sb-screen-setup__permission[data-row='notifications'] sb-list-tile"));
     await flush();
     expect(mounted.calls.filter((call) => call.command === "ask_permission")).toHaveLength(1);
+    expect(mounted.calls.filter((call) => call.command === "open_permission_settings")).toHaveLength(0);
     // Continue is held while a permission ask runs.
     expect(
       screen
@@ -905,6 +1006,12 @@ describe("setup screen — Continue, error state and the wide composition", () =
     expect(visible(screen.querySelector(".sb-screen-setup__permission-label"))).toBe(false);
     expect(visible(screen.querySelector(".sb-screen-setup__purpose"))).toBe(true);
     expect(screen.querySelectorAll(".sb-screen-setup__permission")).toHaveLength(3);
+    // UI-51: the wide composition carries the denied row's two actions too.
+    const wideDenied = screen.querySelector(".sb-screen-setup__permission[data-row='location']");
+    expect(
+      texts(wideDenied as unknown as ParentNode, ".sb-screen-setup__permission-actions button")
+    ).toEqual(["Open settings", "Retry"]);
+    expect(wide.screen.querySelectorAll(".sb-screen-setup__permission-actions")).toHaveLength(1);
 
     // A wide error state clears the footer bar.
     const failing = mountScreen(setupDto(), {
@@ -1158,6 +1265,12 @@ describe("setup screen — guards, stale answers and malformed DTOs", () => {
         resolve: () => rowsDto()
       },
       {
+        command: "open_permission_settings",
+        trigger: (screen: ScreenSetup) =>
+          click(screen.querySelector(".sb-screen-setup__permission-settings")),
+        resolve: () => rowsDto()
+      },
+      {
         command: "complete_setup",
         trigger: (screen: ScreenSetup) =>
           click(screen.querySelector("sb-bottom-bar-two-action .sb-bottom-bar__slot--primary")),
@@ -1225,12 +1338,14 @@ describe("setup wrappers (ipc.ts)", () => {
     await setupState();
     await askPermission("location");
     await completeSetup(225, 185, "measured");
+    await openPermissionSettings("location");
     await saveSettings({ ftpW: 205 });
     await saveMaxHr(184);
     expect(calls).toEqual([
       { command: "setup_state", args: undefined },
       { command: "ask_permission", args: { row: "location" } },
       { command: "complete_setup", args: { ftpW: 225, maxHrBpm: 185, maxHrSource: "measured" } },
+      { command: "open_permission_settings", args: { row: "location" } },
       { command: "save_settings", args: { patch: { ftpW: 205 } } },
       { command: "save_max_hr", args: { request: { bpm: 184 } } }
     ]);

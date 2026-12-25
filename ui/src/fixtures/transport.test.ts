@@ -214,6 +214,32 @@ describe("fixture transport", () => {
       maxHrBpm: 182,
       maxHrSource: "estimated"
     });
+
+    // UI-51 (BE-94): `open_permission_settings { row }` opens the row's OS
+    // settings screen and answers the rebuilt DTO; the harness mirrors the
+    // grant a return from settings makes for the row that was sent there.
+    const settings = createFixtureTransport("setup-rows");
+    const sent = (await settings("open_permission_settings", { row: "location" })) as SetupDto;
+    expect(sent.permissionRows.map((row) => row.state)).toEqual([
+      "granted",
+      "granted",
+      "notAsked"
+    ]);
+    // The screen re-reads `setup_state` on the answer and sees the grant.
+    const reread = (await settings("setup_state")) as SetupDto;
+    expect(reread.permissionRows.map((row) => row.state)).toEqual([
+      "granted",
+      "granted",
+      "notAsked"
+    ]);
+    // An unknown / missing row word grants nothing.
+    const untouchedSettings = createFixtureTransport("setup-rows");
+    const nothing = (await untouchedSettings("open_permission_settings", undefined)) as SetupDto;
+    expect(nothing.permissionRows.map((row) => row.state)).toEqual([
+      "granted",
+      "denied",
+      "notAsked"
+    ]);
   });
 
   it("answers every wrapper in ipc.ts from the JSON fixtures", async () => {
@@ -293,7 +319,8 @@ describe("fixture transport", () => {
       "export_diagnostics",
       "setup_state",
       "ask_permission",
-      "complete_setup"
+      "complete_setup",
+      "open_permission_settings"
     ]);
 
     const transport = createFixtureTransport("default");
