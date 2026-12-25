@@ -55,6 +55,7 @@ pub mod sync_audit_export;
 pub mod sync_conflict;
 pub mod sync_credential;
 pub mod sync_dedupe;
+pub mod sync_probe;
 pub mod sync_remote;
 pub mod sync_repair;
 pub mod sync_run;
@@ -118,11 +119,12 @@ pub use retention::{
     retention_preview,
 };
 pub use sb_ports::{
-    BodyLocation, Capabilities, DeletionReason, DeviceKind, DuplicateCandidate, DuplicateReason,
-    HistoryRange, HistoryRide, HistorySort, HistoryWorkout, HostCapabilities, MergedSources,
-    MissingCharacteristic, MissingCharacteristics, READ_ONLY_TRAINER_REASON, RetentionPolicy,
-    RetentionPreview, RideDeletion, RideMerge, RideSyncState, SensorFacts, StarterRestore,
-    SyncDestination, SyncSwitchKind, SyncSwitches, SyncSwitchesPort,
+    BodyLocation, Capabilities, CredentialProbeOutcome, DeletionReason, DeviceKind,
+    DuplicateCandidate, DuplicateReason, HistoryRange, HistoryRide, HistorySort, HistoryWorkout,
+    HostCapabilities, MergedSources, MissingCharacteristic, MissingCharacteristics,
+    READ_ONLY_TRAINER_REASON, RetentionPolicy, RetentionPreview, RideDeletion, RideMerge,
+    RideSyncState, SensorFacts, StarterRestore, SyncDestination, SyncSwitchKind, SyncSwitches,
+    SyncSwitchesPort,
 };
 pub use schema::{
     NO_PRE_MIGRATION_BACKUP_REASON, SchemaBackupView, SchemaMigrationView, SchemaStatusView,
@@ -145,6 +147,9 @@ pub use sync_credential::{
     sync_disconnect,
 };
 pub use sync_dedupe::{Suppressed, suppress_duplicate};
+pub use sync_probe::{
+    CredentialProbePorts, CredentialProbeView, NO_CREDENTIAL_REASON, probe_credential,
+};
 pub use sync_remote::{
     RemoteCheckOutcome, RemoteCheckPorts, RemoteCheckReport, RemoteCheckSkip, check_remote,
     check_remote_rides,

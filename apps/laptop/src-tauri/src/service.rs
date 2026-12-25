@@ -57,8 +57,8 @@ use sb_ipc::{
     RestoreResultDto, RetentionPolicyDto, RetentionPreviewDto, RetentionStateDto, RideSyncFacts,
     SaveAthleteNameDto, SaveMaxHrDto, SaveSettingsDto, ScanResultDto, SchemaRollbackDto,
     SchemaStatusDto, SessionStateDto, SetupDto, StarterRestoreDto, SummaryDto, SyncAuditDto,
-    SyncAuditExportDto, SyncAuditPreviewDto, SyncConflictDto, SyncStatusDto, SyncSwitchesDto,
-    WorkoutLibraryDto, apply_ride_sync, athlete_settings_dto, backup_preview_dto,
+    SyncAuditExportDto, SyncAuditPreviewDto, SyncConflictDto, SyncProbeDto, SyncStatusDto,
+    SyncSwitchesDto, WorkoutLibraryDto, apply_ride_sync, athlete_settings_dto, backup_preview_dto,
     backup_result_dto, connection_log_export_dto, connection_log_preview_dto,
     delete_ride_result_dto, device_entry_line, device_readings_dto, devices_dto, diagnostics_dto,
     diagnostics_report_dto, duplicate_candidates_dto, export_preview_dto, export_result_dto,
@@ -66,7 +66,7 @@ use sb_ipc::{
     restore_preview_dto, restore_result_dto, retention_preview_dto, retention_state_dto,
     ride_detail_dto, scan_result_dto, schema_rollback_dto, schema_status_dto, session_state,
     setup_view_dto, starter_restore_dto, summary_dto, sync_audit_dto, sync_audit_export_dto,
-    sync_audit_preview_dto, sync_conflict_dto, sync_status_dto, sync_switches_from,
+    sync_audit_preview_dto, sync_conflict_dto, sync_probe_dto, sync_status_dto, sync_switches_from,
 };
 use sb_ports::{
     AthleteSettings, HistoryRange, HistorySort, HostCapabilities, PortError, RememberedDevice,
@@ -1901,6 +1901,46 @@ impl ShellInner {
         Ok(sync_status_dto(&view))
     }
 
+    /// `probe_credential {}` (Operator finding V17-3, 2026-12-25): one
+    /// lightweight authenticated read of the destination with the stored key —
+    /// the same client and base URL as the upload, no ride uploaded and no
+    /// state written except the `rejected` credential word on a 401/403
+    /// (`sb_app::probe_credential`). Answers the status read right after the
+    /// probe, the outcome word (`accepted`, `rejected`, `failed`), the HTTP
+    /// status and the redacted reason — never the key.
+    pub(crate) fn probe_credential(&mut self) -> Result<SyncProbeDto, ErrorDto> {
+        let view = {
+            let ShellInner {
+                runtime,
+                sync_store,
+                ..
+            } = self;
+            let probe = sb_adapter_sync::IntervalsUpload::new(runtime.upload_base_url.clone());
+            let ports = sb_app::CredentialProbePorts {
+                records: &mut *sync_store,
+                secrets: runtime.secrets.as_ref(),
+                probe: &probe,
+            };
+            sb_app::probe_credential(ports).map_err(|error| to_error(&error))?
+        };
+        let status = {
+            let ShellInner {
+                runtime,
+                sync_store,
+                ..
+            } = self;
+            sb_app::sync_status(
+                &*sync_store,
+                &*sync_store,
+                &*sync_store,
+                runtime.secrets.as_ref(),
+                &runtime.log,
+            )
+            .map_err(|error| to_error(&error))?
+        };
+        Ok(sync_probe_dto(&view, &status))
+    }
+
     /// `set_sync_switch { kind, enabled }` (BE-62, SYNC-16, D-V4-8): write one
     /// of the destination's four switches through the sync-settings use case
     /// (an unknown kind word is refused non-retryably) and answer the four
@@ -3635,6 +3675,14 @@ impl Shell {
     /// switches.
     pub fn sync_status(&self) -> Result<SyncStatusDto, ErrorDto> {
         self.lane.call(|inner| inner.sync_status())
+    }
+
+    /// `probe_credential {}` (Operator finding V17-3, 2026-12-25): one
+    /// lightweight authenticated read with the stored key after a key was
+    /// saved, no ride uploaded; answers the status after the probe, the
+    /// outcome word, the HTTP status and the redacted reason.
+    pub fn probe_credential(&self) -> Result<SyncProbeDto, ErrorDto> {
+        self.lane.call(|inner| inner.probe_credential())
     }
 
     /// `set_sync_switch { kind, enabled }` (BE-62, SYNC-16): write one switch

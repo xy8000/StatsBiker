@@ -276,6 +276,7 @@ describe("fixture transport", () => {
       "sync_earlier_count",
       "enqueue_earlier_rides",
       "set_credential",
+      "probe_credential",
       "sync_audit",
       "sync_audit_preview",
       "export_sync_audit",

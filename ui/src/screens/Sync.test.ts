@@ -14,6 +14,7 @@ import { t } from "../copy/strings";
 import { createFixtureTransport } from "../fixtures/transport";
 import {
   setTransport,
+  type SyncProbeDto,
   type SyncQueueRowDto,
   type SyncStatusDto,
   type SyncSwitchesDto,
@@ -29,12 +30,16 @@ import {
   destinationLabel,
   destinationSyncedText,
   disconnectLabel,
+  displayedState,
   isKeystoreUnavailable,
+  normaliseProbeOutcome,
   promptTitle,
   queueRowLabel,
   queueRowMeta,
   rideUploadEnabled,
-  stateWordLabel
+  screenBusy,
+  stateWordLabel,
+  syncStateTone
 } from "./Sync";
 import * as Sync from "./Sync";
 import type { ScreenContext } from "./screen";
@@ -1260,10 +1265,17 @@ describe("sync screen credential surface", () => {
     const base = await defaultStatus();
     const empty = withCredential(base, "none", null);
     const saved = withCredential(base, "saved", "9f3c");
+    const probe: SyncProbeDto = {
+      status: saved,
+      outcome: "accepted",
+      httpStatus: 200,
+      errorText: null
+    };
     const { screen, calls } = await mountScreen({
       overrides: {
         sync_status: () => empty,
-        set_credential: () => saved
+        set_credential: () => saved,
+        probe_credential: () => probe
       }
     });
 
@@ -1292,24 +1304,22 @@ describe("sync screen credential surface", () => {
     click(dialogButton(screen, "Save key"));
     await flush();
 
-    expect(commandNames(calls)).toEqual(["sync_status", "set_credential"]);
+    // Saving closes the dialog and starts the connection attempt by itself
+    // (Operator finding V17-3): status, then set_credential, then the probe.
+    expect(commandNames(calls)).toEqual(["sync_status", "set_credential", "probe_credential"]);
     expect(calls[1]?.args).toEqual({ apiKey: "dummy-key-9f3c" });
 
-    // The answer re-renders the bare mask on the dialog and the line — never a
+    // The answer re-renders the bare mask on the screen line — never a
     // character of the saved key (Operator finding V17-2).
-    expect(screen.credentialEntry).toBe(false);
+    expect(screen.credentialOpen).toBe(false);
+    expect(screen.querySelector("sb-credential-dialog")).toBeNull();
     expect(screen.querySelector(".sb-screen-sync__credential-value")?.textContent).toBe(
       "••••"
     );
     expect(screen.querySelector(".sb-screen-sync__credential-action")?.textContent).toBe(
       "Replace key"
     );
-    const masked = credentialDialog(screen).querySelector(".sb-credential-dialog__masked");
-    expect(masked?.textContent).toBe("••••");
     expect(screen.textContent ?? "").not.toContain("9f3c");
-    expect(credentialDialog(screen).querySelector<HTMLElement>(".sb-credential-dialog__field")?.hidden).toBe(
-      true
-    );
 
     // The typed key is gone from the DOM at once (never in a snapshot).
     expect(input.value).toBe("");
@@ -1335,8 +1345,6 @@ describe("sync screen credential surface", () => {
       await flush();
       typeKey(screen, "dummy-key-9f3c");
       click(dialogButton(screen, "Save key"));
-      await flush();
-      click(credentialDialog(screen).querySelector(".sb-dialog-form__close"));
       await flush();
 
       for (const spy of spies) {
@@ -1521,16 +1529,17 @@ describe("sync screen credential surface", () => {
     click(dialogButton(screen, "Save key"));
     await flush();
 
-    expect(commandNames(calls)).toEqual(["sync_status", "set_credential"]);
+    expect(commandNames(calls)).toEqual(["sync_status", "set_credential", "probe_credential"]);
     expect(calls[1]?.args).toEqual({ apiKey: "dummy-key-9f3c" });
+    expect(screen.credentialOpen).toBe(false);
+    expect(screen.querySelector("sb-credential-dialog")).toBeNull();
     expect(screen.querySelector(".sb-screen-sync__credential-value")?.textContent).toBe(
       "••••"
     );
-    const after = credentialDialog(screen);
-    expect(after.querySelector<HTMLElement>(".sb-credential-dialog__rejected")?.hidden).toBe(true);
-    expect(after.querySelector(".sb-credential-dialog__masked")?.textContent).toBe("••••");
+    expect(screen.querySelector(".sb-screen-sync__credential-action")?.textContent).toBe(
+      "Replace key"
+    );
     expect(screen.textContent ?? "").not.toContain("9f3c");
-    expect(after.querySelector("sb-button-secondary")?.textContent).toBe("Turn sync off");
   });
 
   it("Turn sync off calls set_sync_switch off, closes the surface and keeps the queue", async () => {
@@ -1811,5 +1820,316 @@ describe("sync screen credential surface", () => {
     expect(screen.children).toHaveLength(1);
     expect(screen.firstElementChild?.tagName.toLowerCase()).toBe("div");
     expect(screen.querySelector("sb-credential-dialog")).toBeNull();
+  });
+});
+
+// ---- Operator findings V17-3 + V17-4 (2026-12-25) ---------------------------
+
+describe("sync screen connection attempt after a saved key (V17-3)", () => {
+  const destinationLine = (screen: ScreenSync): HTMLElement =>
+    screen.querySelector<HTMLElement>(".sb-screen-sync__destination") as HTMLElement;
+
+  it("saving a key starts the probe by itself: spinner while it runs, then the green synced bubble", async () => {
+    const base = await defaultStatus();
+    const empty = withCredential(base, "none", null);
+    const saved = withCredential(base, "saved", "9f3c");
+    const synced: SyncStatusDto = {
+      ...saved,
+      state: "synced",
+      queue: [],
+      queuedCount: 0,
+      conflictCount: 0,
+      nextAttemptAtEpochMs: null
+    };
+    const pending = deferred<SyncProbeDto>();
+    const { screen, calls } = await mountScreen({
+      overrides: {
+        sync_status: () => empty,
+        set_credential: () => saved,
+        probe_credential: () => pending.promise
+      }
+    });
+
+    click(screen.querySelector(".sb-screen-sync__credential-action"));
+    await flush();
+    typeKey(screen, "dummy-key-9f3c");
+    click(dialogButton(screen, "Save key"));
+    await flush();
+
+    // The probe runs on its own; the dialog is closed so the screen shows it.
+    expect(commandNames(calls)).toEqual(["sync_status", "set_credential", "probe_credential"]);
+    expect(screen.credentialOpen).toBe(false);
+    expect(screen.probing).toBe(true);
+    expect(screen.probeOutcome).toBeNull();
+    const destination = destinationLine(screen);
+    expect(destination.getAttribute("data-busy")).toBe("true");
+    expect(destination.querySelector(".sb-screen-sync__spinner")?.getAttribute("aria-hidden")).toBe(
+      "true"
+    );
+    const state = screen.querySelector<HTMLElement>(".sb-screen-sync__destination-state");
+    // The state word is still the status word while the probe runs; the spinner
+    // marks the work (no state word of the probe itself is invented).
+    expect(state?.textContent).toBe("Queued");
+
+    // 200 accepted → the synced state in the success tone, spinner off.
+    pending.resolve({ status: synced, outcome: "accepted", httpStatus: 200, errorText: null });
+    await flush();
+
+    expect(screen.probing).toBe(false);
+    expect(screen.probeOutcome).toBe("accepted");
+    expect(destination.getAttribute("data-busy")).toBe("false");
+    expect(state?.textContent).toBe("Synced");
+    expect(state?.getAttribute("data-state")).toBe("synced");
+    expect(state?.getAttribute("data-tone")).toBe("success");
+    expect(screen.querySelector(".sb-screen-sync__state-line")?.textContent).toBe("Synced");
+    const error = screen.querySelector<HTMLElement>(".sb-screen-sync__action-error");
+    expect(error?.hidden).toBe(true);
+    expect(screen.textContent ?? "").not.toContain("9f3c");
+  });
+
+  it("a 401 rejection shows the existing rejected state in the danger tone", async () => {
+    const base = await defaultStatus();
+    const empty = withCredential(base, "none", null);
+    const saved = withCredential(base, "saved", "9f3c");
+    const rejected: SyncStatusDto = {
+      ...withCredential(base, "rejected", "9f3c"),
+      state: "failed",
+      queue: [],
+      queuedCount: 0,
+      conflictCount: 0,
+      nextAttemptAtEpochMs: null
+    };
+    const pending = deferred<SyncProbeDto>();
+    const { screen } = await mountScreen({
+      overrides: {
+        sync_status: () => empty,
+        set_credential: () => saved,
+        probe_credential: () => pending.promise
+      }
+    });
+
+    click(screen.querySelector(".sb-screen-sync__credential-action"));
+    await flush();
+    typeKey(screen, "dummy-key-9f3c");
+    click(dialogButton(screen, "Save key"));
+    await flush();
+    expect(destinationLine(screen).getAttribute("data-busy")).toBe("true");
+
+    pending.resolve({
+      status: rejected,
+      outcome: "rejected",
+      httpStatus: 401,
+      errorText: "401 Unauthorized: bad key"
+    });
+    await flush();
+
+    expect(screen.probing).toBe(false);
+    expect(screen.probeOutcome).toBe("rejected");
+    expect(destinationLine(screen).getAttribute("data-busy")).toBe("false");
+    const state = screen.querySelector<HTMLElement>(".sb-screen-sync__destination-state");
+    expect(state?.textContent).toBe("Failed");
+    expect(state?.getAttribute("data-state")).toBe("failed");
+    expect(state?.getAttribute("data-tone")).toBe("danger");
+    expect(screen.querySelector(".sb-screen-sync__state-line")?.textContent).toBe("Failed");
+    expect(screen.querySelector(".sb-screen-sync__credential-value")?.textContent).toBe(
+      "HTTP 401 · Paused · ••••"
+    );
+    expect(screen.querySelector(".sb-screen-sync__credential-action")?.textContent).toBe(
+      "Replace key"
+    );
+    expect(screen.textContent ?? "").not.toContain("9f3c");
+    // The rejected state carries its own copy; the raw probe reason is not
+    // repeated on the action-error line.
+    expect(screen.querySelector<HTMLElement>(".sb-screen-sync__action-error")?.hidden).toBe(true);
+  });
+
+  it("a network or other failure shows the failed state with its redacted reason", async () => {
+    const base = await defaultStatus();
+    const empty = withCredential(base, "none", null);
+    const saved = withCredential(base, "saved", "9f3c");
+    const stillSynced: SyncStatusDto = {
+      ...saved,
+      state: "synced",
+      queue: [],
+      queuedCount: 0,
+      conflictCount: 0,
+      nextAttemptAtEpochMs: null
+    };
+    const pending = deferred<SyncProbeDto>();
+    const { screen } = await mountScreen({
+      overrides: {
+        sync_status: () => empty,
+        set_credential: () => saved,
+        probe_credential: () => pending.promise
+      }
+    });
+
+    click(screen.querySelector(".sb-screen-sync__credential-action"));
+    await flush();
+    typeKey(screen, "dummy-key-9f3c");
+    click(dialogButton(screen, "Save key"));
+    await flush();
+
+    pending.resolve({
+      status: stillSynced,
+      outcome: "failed",
+      httpStatus: null,
+      errorText: "credential probe request failed: connection refused"
+    });
+    await flush();
+
+    expect(screen.probeOutcome).toBe("failed");
+    expect(screen.probeError).toBe("credential probe request failed: connection refused");
+    const state = screen.querySelector<HTMLElement>(".sb-screen-sync__destination-state");
+    expect(state?.textContent).toBe("Failed");
+    expect(state?.getAttribute("data-state")).toBe("failed");
+    expect(state?.getAttribute("data-tone")).toBe("danger");
+    const error = screen.querySelector<HTMLElement>(".sb-screen-sync__action-error");
+    expect(error?.hidden).toBe(false);
+    expect(error?.textContent).toBe("credential probe request failed: connection refused");
+    expect(screen.querySelector(".sb-screen-sync__state-line")?.textContent).toBe("Failed");
+    // A network failure does not reject the credential.
+    expect(screen.querySelector(".sb-screen-sync__credential-value")?.textContent).toBe("••••");
+  });
+
+  it("a refused probe command shows the failed state with the core's message", async () => {
+    const base = await defaultStatus();
+    const empty = withCredential(base, "none", null);
+    const saved = withCredential(base, "saved", "9f3c");
+    const { screen } = await mountScreen({
+      overrides: {
+        sync_status: () => empty,
+        set_credential: () => saved,
+        probe_credential: () => {
+          throw { message: "the probe task did not finish", retryable: true };
+        }
+      }
+    });
+
+    click(screen.querySelector(".sb-screen-sync__credential-action"));
+    await flush();
+    typeKey(screen, "dummy-key-9f3c");
+    click(dialogButton(screen, "Save key"));
+    await flush();
+
+    expect(screen.probing).toBe(false);
+    expect(screen.probeOutcome).toBe("failed");
+    expect(screen.probeError).toBe("the probe task did not finish");
+    const state = screen.querySelector<HTMLElement>(".sb-screen-sync__destination-state");
+    expect(state?.getAttribute("data-state")).toBe("failed");
+    expect(state?.getAttribute("data-tone")).toBe("danger");
+    expect(screen.querySelector<HTMLElement>(".sb-screen-sync__action-error")?.textContent).toBe(
+      "the probe task did not finish"
+    );
+  });
+
+  it("drops a late probe answer after unmount", async () => {
+    const base = await defaultStatus();
+    const empty = withCredential(base, "none", null);
+    const saved = withCredential(base, "saved", "9f3c");
+    const pending = deferred<SyncProbeDto>();
+    const { screen } = await mountScreen({
+      overrides: {
+        sync_status: () => empty,
+        set_credential: () => saved,
+        probe_credential: () => pending.promise
+      }
+    });
+
+    click(screen.querySelector(".sb-screen-sync__credential-action"));
+    await flush();
+    typeKey(screen, "dummy-key-9f3c");
+    click(dialogButton(screen, "Save key"));
+    await flush();
+    Sync.unmount();
+    pending.resolve({ status: saved, outcome: "accepted", httpStatus: 200, errorText: null });
+    await flush();
+    expect(screen.isConnected).toBe(false);
+    expect(screen.probeOutcome).toBeNull();
+  });
+});
+
+describe("sync screen bubble tones and spinner (V17-4)", () => {
+  it("maps the destination states onto the Devices tone words", () => {
+    expect(syncStateTone("synced")).toBe("success");
+    expect(syncStateTone("queued")).toBe("warning");
+    expect(syncStateTone("conflict")).toBe("warning");
+    expect(syncStateTone("failed")).toBe("danger");
+    expect(syncStateTone("uploading")).toBe("");
+    expect(syncStateTone("notConfigured")).toBe("");
+    expect(syncStateTone("mystery")).toBe("");
+
+    expect(normaliseProbeOutcome("accepted")).toBe("accepted");
+    expect(normaliseProbeOutcome("rejected")).toBe("rejected");
+    expect(normaliseProbeOutcome("failed")).toBe("failed");
+    expect(normaliseProbeOutcome("mystery")).toBe("failed");
+    expect(normaliseProbeOutcome(null)).toBe("failed");
+  });
+
+  it("derives the shown state word from the probe outcome without inventing one", async () => {
+    const base = await defaultStatus();
+    expect(displayedState({ ...base, state: "synced" }, null)).toBe("synced");
+    expect(displayedState({ ...base, state: "synced" }, "accepted")).toBe("synced");
+    expect(displayedState({ ...base, state: "synced" }, "failed")).toBe("failed");
+    expect(displayedState({ ...base, state: "synced" }, "rejected")).toBe("failed");
+    expect(displayedState({ ...base, state: "queued" }, null)).toBe("queued");
+
+    expect(
+      screenBusy({ ...base, state: "uploading" }, { busy: false, probing: false, credentialSaving: false })
+    ).toBe(true);
+    expect(
+      screenBusy({ ...base, state: "synced" }, { busy: false, probing: true, credentialSaving: false })
+    ).toBe(true);
+    expect(
+      screenBusy({ ...base, state: "synced" }, { busy: true, probing: false, credentialSaving: false })
+    ).toBe(true);
+    expect(
+      screenBusy({ ...base, state: "synced" }, { busy: false, probing: false, credentialSaving: false })
+    ).toBe(false);
+  });
+
+  it("renders the tone bubble and the spinner attribute for every destination state", async () => {
+    const base = await defaultStatus();
+    const cases: Array<[string, string, string]> = [
+      ["synced", "success", "false"],
+      ["queued", "warning", "false"],
+      ["conflict", "warning", "false"],
+      ["failed", "danger", "false"],
+      ["uploading", "", "true"],
+      ["notConfigured", "", "false"]
+    ];
+    for (const [word, tone, busy] of cases) {
+      const { screen } = await mountScreen({
+        overrides: { sync_status: () => ({ ...base, state: word }) }
+      });
+      const state = screen.querySelector<HTMLElement>(".sb-screen-sync__destination-state");
+      expect(state?.getAttribute("data-state"), word).toBe(word);
+      expect(state?.getAttribute("data-tone"), word).toBe(tone === "" ? null : tone);
+      expect(
+        screen.querySelector(".sb-screen-sync__destination")?.getAttribute("data-busy"),
+        word
+      ).toBe(busy);
+      expect(screen.querySelector(".sb-screen-sync__spinner"), word).not.toBeNull();
+      Sync.unmount();
+      document.body.replaceChildren();
+    }
+  });
+
+  it("shows the spinner beside the state while Sync now runs and hides it on the answer", async () => {
+    const base = await defaultStatus();
+    const pending = deferred<SyncStatusDto>();
+    const { screen } = await mountScreen({
+      overrides: { sync_now: () => pending.promise, sync_status: () => base }
+    });
+    const destination = screen.querySelector(".sb-screen-sync__destination");
+    expect(destination?.getAttribute("data-busy")).toBe("false");
+
+    click(screen.querySelector(".sb-screen-header-phone__action"));
+    await flush();
+    expect(destination?.getAttribute("data-busy")).toBe("true");
+
+    pending.resolve(base);
+    await flush();
+    expect(destination?.getAttribute("data-busy")).toBe("false");
   });
 });

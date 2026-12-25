@@ -41,8 +41,9 @@ use std::fmt;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use sb_ports::{
-    ActivityRequest, PortError, REDACTED, RemoteActivity, RemoteActivityPort, SyncDestination,
-    UploadOutcome, UploadPort, UploadReport, UploadRequest,
+    ActivityRequest, CredentialProbeOutcome, CredentialProbePort, CredentialProbeReport,
+    CredentialProbeRequest, PortError, REDACTED, RemoteActivity, RemoteActivityPort,
+    SyncDestination, UploadOutcome, UploadPort, UploadReport, UploadRequest,
 };
 use ureq::http::Response;
 use ureq::unversioned::multipart::{Form, Part};
@@ -62,6 +63,13 @@ pub const ACTIVITIES_PATH: &str = "/api/v1/athlete/0/activities";
 /// (linked from `api-docs.html`) on 2026-12-22. The remote activity id is the
 /// last path segment; the answer is the documented `Activity`.
 pub const ACTIVITY_PATH: &str = "/api/v1/activity";
+
+/// The documented athlete read the credential probe uses (Operator finding
+/// V17-3, 2026-12-25; Intervals.icu OpenAPI `getAthlete`): `GET
+/// /api/v1/athlete/{id}` with athlete id `0` — the athlete the API key
+/// belongs to, the same id the upload path uses. One authenticated read, no
+/// ride uploaded and nothing written.
+pub const ATHLETE_PATH: &str = "/api/v1/athlete/0";
 
 /// The HTTP Basic user of the Intervals.icu API (D-V4-6): the password is the
 /// athlete's API key.
@@ -257,6 +265,67 @@ impl RemoteActivityPort for IntervalsUpload {
                 &format!("activity read request failed: {error}"),
                 &secrets,
             ))),
+        }
+    }
+}
+
+impl CredentialProbePort for IntervalsUpload {
+    /// One authenticated `GET /api/v1/athlete/0` with the stored key (Operator
+    /// finding V17-3, 2026-12-25): the destination's 2xx is `Accepted`,
+    /// 401/403 is `AuthRejected`, every other status — and every transport
+    /// failure — is `Failed` with the redacted status line and message. No
+    /// ride is uploaded and nothing is written; `error_text` never carries
+    /// the key or the `Authorization` value.
+    fn probe_credential(
+        &self,
+        request: &CredentialProbeRequest,
+    ) -> Result<CredentialProbeReport, PortError> {
+        match request.destination {
+            SyncDestination::Intervals => {}
+        }
+        if self.base_url.is_empty() {
+            return Err(PortError::Unavailable(
+                "the Intervals.icu upload base URL is empty",
+            ));
+        }
+        let secrets = Secrets::for_key(request.api_key.expose());
+        let url = format!("{}{ATHLETE_PATH}", self.base_url);
+        let answer = self
+            .agent
+            .get(&url)
+            .header("Authorization", secrets.authorization.as_str())
+            .call();
+        match answer {
+            Ok(mut response) => {
+                let status = response.status();
+                let code = status.as_u16();
+                let reason = status.canonical_reason();
+                let body = response.body_mut().read_to_string().unwrap_or_default();
+                let (outcome, error_text) = match code {
+                    200..=299 => (CredentialProbeOutcome::Accepted, None),
+                    401 | 403 => (
+                        CredentialProbeOutcome::AuthRejected,
+                        Some(error_text(code, reason, &body, &secrets)),
+                    ),
+                    _ => (
+                        CredentialProbeOutcome::Failed,
+                        Some(error_text(code, reason, &body, &secrets)),
+                    ),
+                };
+                Ok(CredentialProbeReport {
+                    outcome,
+                    http_status: Some(code),
+                    error_text,
+                })
+            }
+            Err(error) => Ok(CredentialProbeReport {
+                outcome: CredentialProbeOutcome::Failed,
+                http_status: None,
+                error_text: Some(redact(
+                    &format!("credential probe request failed: {error}"),
+                    &secrets,
+                )),
+            }),
         }
     }
 }

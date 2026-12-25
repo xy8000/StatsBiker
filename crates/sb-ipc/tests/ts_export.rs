@@ -95,6 +95,7 @@ fn every_dto_is_present() {
         "RideUploadDto",
         "SyncQueueRowDto",
         "SyncStatusDto",
+        "SyncProbeDto",
         "SyncCredentialDto",
         "SyncAuditEntryDto",
         "SyncAuditDto",

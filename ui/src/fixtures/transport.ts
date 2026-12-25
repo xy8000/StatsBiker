@@ -76,6 +76,8 @@ import rideDetailSyncedFixture from "../../tests/fixtures/ride-detail-synced.jso
 import summarySyncedFixture from "../../tests/fixtures/summary-synced.json";
 import historySyncedFixture from "../../tests/fixtures/history-synced.json";
 import syncConflictFixture from "../../tests/fixtures/sync-conflict.json";
+import syncProbeFixture from "../../tests/fixtures/sync-probe.json";
+import syncProbeRejectedFixture from "../../tests/fixtures/sync-probe-rejected.json";
 import syncStatusFixture from "../../tests/fixtures/sync-status.json";
 import syncStatusRejectedFixture from "../../tests/fixtures/sync-status-rejected.json";
 import syncStatusSheetsFixture from "../../tests/fixtures/sync-status-sheets.json";
@@ -302,6 +304,10 @@ const DEFAULT_TABLE: Readonly<Record<string, unknown>> = {
   sync_earlier_count: 0,
   enqueue_earlier_rides: syncStatusFixture,
   set_credential: syncStatusFixture,
+  // Operator finding V17-3: the connection probe the sync screen makes right
+  // after a key is saved — the default fixture accepts the key (HTTP 200); the
+  // `sync-rejected` set answers the 401 rejection.
+  probe_credential: syncProbeFixture,
   sync_audit: syncAuditFixture,
   sync_audit_preview: syncAuditPreviewFixture,
   export_sync_audit: SYNC_AUDIT_EXPORT_FIXTURE,
@@ -482,6 +488,7 @@ const FIXTURES: Record<FixtureSetName, Readonly<Record<string, unknown>>> = {
     repair_ride: syncStatusRejectedFixture,
     resolve_conflict: syncStatusRejectedFixture,
     set_credential: syncStatusFixture,
+    probe_credential: syncProbeRejectedFixture,
     disconnect: disconnectedStatusAnswer(syncStatusRejectedFixture)
   },
   // The per-ride sync state and audit log set (UI-39, SYNC-07): the History

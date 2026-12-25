@@ -208,8 +208,10 @@ test("compact 390: the saved credential opens the key surface and replaces the k
   await assertNoViolations(page, "sync credential saved 390");
 
   // Replace key shows the one masked password field; saving a dummy key runs
-  // through the fixture transport (which answers the saved status) and the
-  // typed value is not in the page afterwards.
+  // through the fixture transport (which answers the saved status), closes the
+  // dialog and starts the connection probe on its own (Operator finding
+  // V17-3, the default fixture accepts the key). The typed value is not in the
+  // page afterwards.
   await dialog.locator("sb-button-primary").click();
   const field = dialog.locator(".sb-credential-dialog__field");
   await expect(field).toBeVisible();
@@ -219,17 +221,19 @@ test("compact 390: the saved credential opens the key surface and replaces the k
   expect(Math.round(fieldBox.height)).toBeGreaterThanOrEqual(44);
   await field.fill("dummy-key-9f3c");
   await dialog.locator("sb-button-primary").click();
-  await expect(dialog.locator(".sb-credential-dialog__masked")).toHaveText("••••");
-  await expect(dialog.locator("sb-button-primary")).toHaveText("Replace key");
-  await expect(field).toBeHidden();
+  await expect(screen.locator("sb-credential-dialog")).toHaveCount(0);
+  await expect(screen.locator(".sb-screen-sync__credential-value")).toHaveText("••••");
+  await expect(screen.locator(".sb-screen-sync__credential-action")).toHaveText("Replace key");
+  const state = screen.locator(".sb-screen-sync__destination-state");
+  await expect(state).toHaveText("Synced");
+  await expect(state).toHaveAttribute("data-state", "synced");
+  await expect(state).toHaveAttribute("data-tone", "success");
   expect(await page.locator("sb-screen-sync").innerHTML()).not.toContain("dummy-key-9f3c");
   // Operator finding V17-2: not even the last four characters of the saved key.
   expect(await page.locator("sb-screen-sync").textContent()).not.toContain("7f2a");
   await assertNoViolations(page, "sync credential entry 390");
 
-  // Closing the surface restores the screen behind it.
-  await dialog.locator(".sb-dialog-form__close").click();
-  await expect(screen.locator("sb-credential-dialog")).toHaveCount(0);
+  // The answered screen behind the closed surface is clean.
   await expect(screen.locator(".sb-screen-sync__action-error")).toBeHidden();
   expect(errors).toEqual([]);
 });

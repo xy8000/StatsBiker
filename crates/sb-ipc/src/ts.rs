@@ -20,7 +20,7 @@ use crate::{
     BackupPreviewDto, BackupResultDto, ConflictFieldDto, ResolveConflictDto, RestorePreviewDto,
     RestoreResultDto, SchemaBackupDto, SchemaMigrationDto, SchemaRollbackDto, SchemaStatusDto,
     SetCredentialDto, SyncAuditDto, SyncAuditEntryDto, SyncAuditExportDto, SyncAuditPreviewDto,
-    SyncConflictDto, SyncCredentialDto, SyncQueueRowDto, SyncStatusDto,
+    SyncConflictDto, SyncCredentialDto, SyncProbeDto, SyncQueueRowDto, SyncStatusDto,
 };
 use crate::{
     BlockDto, CapabilitiesDto, DeviceLineDto, ErrorDto, GraphPointDto, HistoryDto, HistoryQueryDto,
@@ -138,6 +138,7 @@ pub fn typescript() -> String {
         RideUploadDto::decl(&cfg),
         SyncQueueRowDto::decl(&cfg),
         SyncStatusDto::decl(&cfg),
+        SyncProbeDto::decl(&cfg),
         SyncCredentialDto::decl(&cfg),
         SyncAuditEntryDto::decl(&cfg),
         SyncAuditDto::decl(&cfg),

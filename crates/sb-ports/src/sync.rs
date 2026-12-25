@@ -339,6 +339,91 @@ pub trait RemoteActivityPort {
     fn fetch_activity(&self, request: &ActivityRequest) -> Result<RemoteActivity, PortError>;
 }
 
+/// One credential probe (Operator finding V17-3, 2026-12-25): a lightweight
+/// authenticated read of the destination with the stored key — no ride is
+/// uploaded, no state is written, nothing but the answer is returned.
+///
+/// The credential crosses only as a [`Secret`], which prints redacted in
+/// `Debug` (§2.3 item 12, D-V4-12).
+pub struct CredentialProbeRequest {
+    /// The destination to reach.
+    pub destination: SyncDestination,
+    /// The stored credential, redacted by [`Secret`].
+    pub api_key: Secret,
+}
+
+impl fmt::Debug for CredentialProbeRequest {
+    /// Prints the destination only, never the credential.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CredentialProbeRequest")
+            .field("destination", &self.destination)
+            .field("api_key", &self.api_key)
+            .finish()
+    }
+}
+
+/// What the credential probe found (Operator finding V17-3, 2026-12-25).
+///
+/// `Accepted` — the destination answered a 2xx for the key; `AuthRejected` —
+/// 401/403 (the key is refused); `Failed` — any other answer or no answer at
+/// all (network, timeout, 5xx, an unexpected status), with the redacted
+/// error text naming the reason.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CredentialProbeOutcome {
+    /// The destination accepted the key (2xx).
+    Accepted,
+    /// The destination refused the key (401/403).
+    AuthRejected,
+    /// Any other answer or no answer at all: the connection failed.
+    Failed,
+}
+
+impl CredentialProbeOutcome {
+    /// The contract word the status view and the probe answer carry:
+    /// `accepted`, `rejected` or `failed`.
+    pub fn word(&self) -> &'static str {
+        match self {
+            Self::Accepted => "accepted",
+            Self::AuthRejected => "rejected",
+            Self::Failed => "failed",
+        }
+    }
+
+    /// Every outcome word, in the contract's order.
+    pub const ALL: [CredentialProbeOutcome; 3] = [Self::Accepted, Self::AuthRejected, Self::Failed];
+}
+
+/// The answer of one credential probe: the outcome word, the HTTP status when
+/// one reached the server and the redacted error line for a refusal or
+/// failure. No field can carry the credential.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CredentialProbeReport {
+    /// What the destination answer means.
+    pub outcome: CredentialProbeOutcome,
+    /// The HTTP status of an answer, `None` when no HTTP answer arrived.
+    pub http_status: Option<u16>,
+    /// The status line plus the answer's message (redacted), if any.
+    pub error_text: Option<String>,
+}
+
+/// The credential probe port (Operator finding V17-3, 2026-12-25): the one
+/// lightweight read the sync screen makes right after a key is saved — over
+/// the same client and destination as [`UploadPort`], with no upload.
+///
+/// A sibling of [`UploadPort`] rather than a method on it: the probe never
+/// renders a ride, never touches the queue and a double that scripts uploads
+/// does not have to answer probes. Every HTTP status and every transport
+/// failure is a [`CredentialProbeReport`]; `Err(PortError)` is reserved for a
+/// request this build cannot even attempt (an empty base URL).
+/// Synchronous like every port (ADR-0005); one call is one request.
+pub trait CredentialProbePort {
+    /// Probe the destination with the request's credential and map the answer.
+    fn probe_credential(
+        &self,
+        request: &CredentialProbeRequest,
+    ) -> Result<CredentialProbeReport, PortError>;
+}
+
 /// The facts of one failed attempt ([`SyncQueuePort::record_failure`],
 /// BE-58): the attempt number, the core-computed next attempt instant
 /// (`None` = no automatic next attempt), the HTTP status of the answer when

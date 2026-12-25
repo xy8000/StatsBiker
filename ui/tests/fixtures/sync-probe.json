@@ -1,0 +1,40 @@
+{
+  "status": {
+    "destination": "intervals",
+    "state": "synced",
+    "lastSyncedAtEpochMs": null,
+    "queuedCount": 0,
+    "conflictCount": 0,
+    "nextAttemptAtEpochMs": null,
+    "credential": {
+      "saved": true,
+      "lastFour": "7f2a",
+      "state": "saved"
+    },
+    "switches": {
+      "destination": "intervals",
+      "switches": [
+        {
+          "kind": "metadata",
+          "enabled": false
+        },
+        {
+          "kind": "plannedWorkouts",
+          "enabled": false
+        },
+        {
+          "kind": "templateLibrary",
+          "enabled": false
+        },
+        {
+          "kind": "rideUpload",
+          "enabled": true
+        }
+      ]
+    },
+    "queue": []
+  },
+  "outcome": "accepted",
+  "httpStatus": 200,
+  "errorText": null
+}

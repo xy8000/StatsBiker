@@ -63,8 +63,8 @@ pub use sync_remote_check::{InMemorySyncRemoteCheck, sync_remote_check_port_cont
 pub use sync_switches::{InMemorySyncSwitches, sync_switches_port_contract};
 pub use trainer::{read_only_trainer_contract, sensor_port_contract, trainer_port_contract};
 pub use upload::{
-    CapturedActivityRead, CapturedUpload, FakeRemoteActivity, FakeRideFile, FakeUpload,
-    PanickingUpload, RecordedRender,
+    CapturedActivityRead, CapturedProbe, CapturedUpload, FakeCredentialProbe, FakeRemoteActivity,
+    FakeRideFile, FakeUpload, PanickingUpload, RecordedRender,
 };
 
 /// A programmable trainer: scripted discovery, scripted acknowledgements, a
