@@ -1,23 +1,22 @@
-//! The Tauri v2 shell (ADR-0001): composition root, command surface and the
-//! one driving adapter the product owns — the clock.
+//! The laptop app root (layer 5, D-APK-2): the Tauri v2 window, the command
+//! forwarders and the desktop entry point over the shared shell library
+//! `sb-shell-core`.
 //!
-//! It is the only crate that may name `tauri`, and it is the only crate allowed
-//! to know *which* adapter is in use. Everything it wires is behind a port, so
-//! the wiring is the whole dependency graph in one file: change a line here to
-//! swap BLE for the bridge, or the file log for SQLite, and no other crate
-//! moves.
+//! The composition root (`wire()`), the session owner (`service.rs`), the
+//! device I/O lanes (`io.rs`), the clock (`clock.rs`) and the app start path
+//! (`startup.rs`) live in `sb-shell-core` at layer 4, so the phone shell
+//! (PLT-01) shares them instead of copying them. This crate is the thin app
+//! root: `commands.rs` forwards the 76 Tauri commands, `main.rs` is the
+//! desktop entry, and the re-exports below are the surface `tests/` keeps
+//! using.
 //!
-//! With `--features shell` this crate also builds the window; without it, it
-//! still builds the composition, which is what makes the wiring testable on a
-//! machine with no webview.
+//! With `--features shell` this crate also builds the window; without it, the
+//! library still builds, which is what makes the workspace test job run with
+//! no webview.
 
 #![forbid(unsafe_code)]
 
-pub mod clock;
-pub mod io;
-pub mod service;
-pub mod startup;
-pub mod wire;
+pub use sb_shell_core::{clock, io, service, startup, wire};
 
 /// The UI contract this runtime exposes. Re-exported so the shell's public
 /// surface names the same types the commands return, in every build.
@@ -31,9 +30,9 @@ pub use sb_ipc::{
     SyncStatusDto, SyncSwitchesDto, WorkoutLibraryDto,
 };
 
-pub use clock::{SystemClock, local_backup_stamp, local_date, local_stamp};
-pub use service::{Shell, TICK_PERIOD};
-pub use wire::{DEFAULT_UPLOAD_BASE_URL, Runtime, wire};
+pub use sb_shell_core::clock::{SystemClock, local_backup_stamp, local_date, local_stamp};
+pub use sb_shell_core::service::{Shell, TICK_PERIOD};
+pub use sb_shell_core::wire::{DEFAULT_UPLOAD_BASE_URL, Runtime, wire};
 
 #[cfg(feature = "shell")]
 pub mod commands;

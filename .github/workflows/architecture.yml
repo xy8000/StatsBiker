@@ -68,12 +68,12 @@ jobs:
       - name: Prove the gate bites (planted std::net and ureq imports, R5)
         run: |
           cp crates/sb-app/src/lib.rs /tmp/sb-app-lib.rs
-          cp apps/laptop/src-tauri/src/wire.rs /tmp/sb-wire.rs
+          cp crates/sb-shell-core/src/wire.rs /tmp/sb-wire.rs
           printf '\nuse std::net::TcpListener as _PlantedSocket;\n' >> crates/sb-app/src/lib.rs
-          printf '\nuse ureq::Agent as _PlantedUploadClient;\n' >> apps/laptop/src-tauri/src/wire.rs
+          printf '\nuse ureq::Agent as _PlantedUploadClient;\n' >> crates/sb-shell-core/src/wire.rs
           out=$(scripts/check-architecture.sh 2>&1) && status=0 || status=$?
           cp /tmp/sb-app-lib.rs crates/sb-app/src/lib.rs
-          cp /tmp/sb-wire.rs apps/laptop/src-tauri/src/wire.rs
+          cp /tmp/sb-wire.rs crates/sb-shell-core/src/wire.rs
           if [ "$status" -eq 0 ]; then
             echo "::error::the gate passed a planted std::net and ureq import"
             exit 1
@@ -83,8 +83,8 @@ jobs:
             echo "::error::R5 did not name the planted std::net import in sb-app"
             exit 1
           }
-          echo "$out" | grep -q "'ureq' is banned in sb-shell-laptop" || {
-            echo "::error::R5 did not name the planted ureq import in sb-shell-laptop"
+          echo "$out" | grep -q "'ureq' is banned in sb-shell-core" || {
+            echo "::error::R5 did not name the planted ureq import in sb-shell-core"
             exit 1
           }
           echo "gate correctly rejected the planted socket and upload-client imports"

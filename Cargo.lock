@@ -3366,13 +3366,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "sb-shell-laptop"
+name = "sb-shell-core"
 version = "0.1.17"
 dependencies = [
  "chrono",
- "rusqlite",
  "rustix",
- "rustyfit",
  "sb-adapter-ble",
  "sb-adapter-export",
  "sb-adapter-secret",
@@ -3383,6 +3381,25 @@ dependencies = [
  "sb-domain",
  "sb-ipc",
  "sb-ports",
+ "sb-testkit",
+]
+
+[[package]]
+name = "sb-shell-laptop"
+version = "0.1.17"
+dependencies = [
+ "chrono",
+ "rusqlite",
+ "rustyfit",
+ "sb-adapter-export",
+ "sb-adapter-sim",
+ "sb-adapter-store",
+ "sb-adapter-sync",
+ "sb-app",
+ "sb-domain",
+ "sb-ipc",
+ "sb-ports",
+ "sb-shell-core",
  "sb-testkit",
  "serde_json",
  "tauri",
