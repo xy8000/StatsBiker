@@ -40,7 +40,7 @@ pub mod wire;
 pub fn run<R: tauri::Runtime>(context: tauri::Context<R>) -> tauri::Result<()> {
     use tauri::Manager;
 
-    tauri::Builder::default()
+    tauri::Builder::<R>::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             // #281/#282: never open the store on the main thread and never
