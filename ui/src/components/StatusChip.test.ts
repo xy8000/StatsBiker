@@ -71,6 +71,12 @@ describe("StatusChip rendering", () => {
     expect(el.querySelector(".sb-status-chip__label")?.textContent).toBe(
       "Quorum 2 of 3"
     );
+
+    // A nullish assignment through the property normalises to "".
+    el.label = null as unknown as string;
+    await flush();
+    expect(el.label).toBe("");
+    expect(el.getAttribute("label")).toBe("");
   });
 
   it("keeps its two children across renders", async () => {

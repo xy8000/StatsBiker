@@ -24,14 +24,12 @@ import {
   SYNC_ACTIONS,
   aggregateStateLine,
   credentialActionLabel,
-  credentialLastFour,
   credentialStateOf,
   credentialSummaryText,
   destinationLabel,
   destinationSyncedText,
   disconnectLabel,
   isKeystoreUnavailable,
-  maskedCredential,
   promptTitle,
   queueRowLabel,
   queueRowMeta,
@@ -71,6 +69,7 @@ interface Mounted {
   readonly calls: Call[];
   readonly setHeader: ReturnType<typeof vi.fn>;
   readonly setHeaderAction: ReturnType<typeof vi.fn>;
+  readonly setFooterAction: ReturnType<typeof vi.fn>;
 }
 
 async function mountScreen(options: MountOptions = {}): Promise<Mounted> {
@@ -93,16 +92,17 @@ async function mountScreen(options: MountOptions = {}): Promise<Mounted> {
   document.body.append(root);
   const setHeader = vi.fn();
   const setHeaderAction = vi.fn();
+  const setFooterAction = vi.fn();
   const ctx: ScreenContext = {
     route: "sync",
     navigate: vi.fn() as ScreenContext["navigate"],
     wide: options.wide === true,
-    ...(options.wide === true ? { setHeader, setHeaderAction } : {})
+    ...(options.wide === true ? { setHeader, setHeaderAction, setFooterAction } : {})
   };
   Sync.mount(root, ctx);
   await flush();
   const screen = root.querySelector("sb-screen-sync") as ScreenSync;
-  return { root, screen, calls, setHeader, setHeaderAction };
+  return { root, screen, calls, setHeader, setHeaderAction, setFooterAction };
 }
 
 async function defaultStatus(): Promise<SyncStatusDto> {
@@ -858,6 +858,40 @@ describe("sync screen loading and error states", () => {
     expect(() => Sync.unmount()).not.toThrow();
   });
 
+  it("drops a late sync_now answer and refusal that belong to a previous read", async () => {
+    const base = await defaultStatus();
+    const first = deferred<SyncStatusDto>();
+    const second = deferred<SyncStatusDto>();
+    let runs = 0;
+    const { screen, calls } = await mountScreen({
+      overrides: {
+        sync_now: () => {
+          runs += 1;
+          return runs === 1 ? first.promise : second.promise;
+        }
+      }
+    });
+
+    screen.dispatchEvent(new CustomEvent("sb-action", { detail: { name: SYNC_ACTIONS.syncNow } }));
+    await flush();
+    // A fresh read restarts the surface generation; the stale answer is dropped.
+    screen.begin();
+    await flush();
+    first.resolve({ ...base, queuedCount: 3, state: "queued" });
+    await flush();
+    expect(screen.dto?.queuedCount).toBe(1);
+    expect(screen.actionError).toBeNull();
+
+    screen.dispatchEvent(new CustomEvent("sb-action", { detail: { name: SYNC_ACTIONS.syncNow } }));
+    await flush();
+    screen.begin();
+    await flush();
+    second.reject({ message: "late failure", retryable: true });
+    await flush();
+    expect(screen.actionError).toBeNull();
+    expect(calls.filter((call) => call.command === "sync_now")).toHaveLength(2);
+  });
+
   it("accepts update() without a DTO", async () => {
     const { screen } = await mountScreen();
     expect(() => Sync.update({ state: "queued" })).not.toThrow();
@@ -866,16 +900,42 @@ describe("sync screen loading and error states", () => {
 });
 
 describe("sync screen wide composition", () => {
-  it("attaches only the body and writes the shell header, subtitle and Sync now action", async () => {
-    const { screen, setHeader, setHeaderAction } = await mountScreen({ wide: true });
+  it("attaches only the body, writes the shell header and subtitle and puts Sync now in the footer", async () => {
+    const { screen, setHeader, setHeaderAction, setFooterAction } = await mountScreen({ wide: true });
 
     expect(screen.getAttribute("data-layout")).toBe("wide");
     expect(screen.querySelector("sb-screen-header-phone")).toBeNull();
     expect(screen.firstElementChild).toBe(screen.querySelector(".sb-screen-sync__body"));
     expect(setHeader).toHaveBeenLastCalledWith("Sync", "1 waiting");
-    expect(setHeaderAction).toHaveBeenLastCalledWith("Sync now", SYNC_ACTIONS.syncNow);
+    // Operator finding V17-1: no header action; `Sync now` is the shell footer
+    // primary, enabled while the screen is idle.
+    expect(setHeaderAction).not.toHaveBeenCalled();
+    expect(setFooterAction).toHaveBeenLastCalledWith(
+      "Sync now",
+      SYNC_ACTIONS.syncNow,
+      false
+    );
     // The subtitle carries the aggregate line, so the phone body line is hidden.
     expect(screen.querySelector<HTMLElement>(".sb-screen-sync__state-line")?.hidden).toBe(true);
+  });
+
+  it("disables the footer Sync now while a sync run is in flight and enables it after", async () => {
+    const pending = deferred<SyncStatusDto>();
+    const status = await defaultStatus();
+    const { screen, setFooterAction } = await mountScreen({
+      wide: true,
+      overrides: { sync_now: () => pending.promise }
+    });
+    expect(setFooterAction).toHaveBeenLastCalledWith("Sync now", SYNC_ACTIONS.syncNow, false);
+
+    // The shell forwards the footer primary's sb-action to the screen.
+    screen.dispatchEvent(new CustomEvent("sb-action", { detail: { name: SYNC_ACTIONS.syncNow } }));
+    await flush();
+    expect(setFooterAction).toHaveBeenLastCalledWith("Sync now", SYNC_ACTIONS.syncNow, true);
+
+    pending.resolve(status);
+    await flush();
+    expect(setFooterAction).toHaveBeenLastCalledWith("Sync now", SYNC_ACTIONS.syncNow, false);
   });
 
   it("answers the shell-forwarded Sync now action dispatched on the screen", async () => {
@@ -908,7 +968,7 @@ describe("sync screen wide composition", () => {
   });
 
   it("switches back to compact on the wide prop change and keeps the skeleton", async () => {
-    const { screen } = await mountScreen({ wide: true });
+    const { screen, setFooterAction } = await mountScreen({ wide: true });
     const body = screen.querySelector(".sb-screen-sync__body");
 
     screen.wide = false;
@@ -918,6 +978,8 @@ describe("sync screen wide composition", () => {
     expect(screen.firstElementChild).toBe(screen.querySelector("sb-screen-header-phone"));
     expect(screen.querySelector(".sb-screen-sync__body")).toBe(body);
     expect(screen.querySelector<HTMLElement>(".sb-screen-sync__state-line")?.hidden).toBe(false);
+    // The compact composition clears the wide shell footer bar.
+    expect(setFooterAction).toHaveBeenLastCalledWith("", "", false);
 
     // Setting the same value again is a no-op (no second render).
     const header = screen.querySelector("sb-screen-header-phone");
@@ -1114,33 +1176,31 @@ describe("sync screen credential helpers", () => {
   it("reads the credential record and normalises malformed DTOs", async () => {
     const base = await defaultStatus();
     expect(credentialStateOf(base)).toBe("saved");
-    expect(credentialLastFour(base)).toBe("7f2a");
     expect(credentialStateOf(withCredential(base, "none", null))).toBe("none");
     expect(credentialStateOf(withCredential(base, "rejected", "7f2a"))).toBe("rejected");
-    expect(credentialLastFour(withCredential(base, "none", null))).toBe("");
 
     const odd = { ...base, credential: null as unknown as SyncStatusDto["credential"] };
     expect(credentialStateOf(odd)).toBe("none");
-    expect(credentialLastFour(odd)).toBe("");
     const oddState = {
       ...base,
       credential: { saved: true, lastFour: 42, state: "mystery" } as unknown as SyncStatusDto["credential"]
     };
     expect(credentialStateOf(oddState)).toBe("none");
-    expect(credentialLastFour(oddState)).toBe("");
   });
 
-  it("builds the masked key and the trigger line for the three states", async () => {
+  it("builds the mask line and the trigger line for the three states without key characters", async () => {
     const base = await defaultStatus();
-    expect(maskedCredential("7f2a")).toBe("•••• 7f2a");
-    expect(maskedCredential("")).toBe("••••");
 
     expect(credentialSummaryText(withCredential(base, "none", null))).toBe("No key saved");
-    expect(credentialSummaryText(withCredential(base, "saved", "7f2a"))).toBe("•••• 7f2a");
+    // Operator finding V17-2: the saved and rejected lines print the mask word
+    // only, even when the DTO carries the key's last four characters.
+    const saved = credentialSummaryText(withCredential(base, "saved", "7f2a"));
+    expect(saved).toBe("••••");
+    expect(saved).not.toContain("7f2a");
     expect(credentialSummaryText(withCredential(base, "saved", null))).toBe("••••");
-    expect(credentialSummaryText(withCredential(base, "rejected", "7f2a"))).toBe(
-      "HTTP 401 · Paused · •••• 7f2a"
-    );
+    const rejected = credentialSummaryText(withCredential(base, "rejected", "7f2a"));
+    expect(rejected).toBe("HTTP 401 · Paused · ••••");
+    expect(rejected).not.toContain("7f2a");
     expect(credentialSummaryText(withCredential(base, "rejected", null))).toBe(
       "HTTP 401 · Paused · ••••"
     );
@@ -1173,8 +1233,10 @@ describe("sync screen credential surface", () => {
 
     expect(screen.querySelector(".sb-screen-sync__credential-label")?.textContent).toBe("API key");
     const value = screen.querySelector<HTMLElement>(".sb-screen-sync__credential-value");
-    expect(value?.textContent).toBe("•••• 7f2a");
+    expect(value?.textContent).toBe("••••");
     expect(value?.getAttribute("data-credential-state")).toBe("saved");
+    // No character of the stored key is rendered (Operator finding V17-2).
+    expect(screen.textContent ?? "").not.toContain("7f2a");
     const action = screen.querySelector<HTMLElement>(".sb-screen-sync__credential-action");
     expect(action?.textContent).toBe("Replace key");
     expect(screen.querySelector("sb-credential-dialog")).toBeNull();
@@ -1185,7 +1247,8 @@ describe("sync screen credential surface", () => {
     expect(screen.credentialOpen).toBe(true);
     expect(screen.credentialEntry).toBe(false);
     const dialog = credentialDialog(screen);
-    expect(dialog.querySelector(".sb-credential-dialog__masked")?.textContent).toBe("•••• 7f2a");
+    expect(dialog.querySelector(".sb-credential-dialog__masked")?.textContent).toBe("••••");
+    expect(screen.textContent ?? "").not.toContain("7f2a");
     expect(dialog.querySelector<HTMLElement>(".sb-credential-dialog__field")?.hidden).toBe(true);
     expect(dialog.querySelector("sb-button-primary")?.textContent).toBe("Replace key");
     expect(dialog.querySelector("sb-button-secondary")?.textContent).toBe("Turn sync off");
@@ -1193,7 +1256,7 @@ describe("sync screen credential surface", () => {
     expect(commandNames(calls)).toEqual(["sync_status"]);
   });
 
-  it("renders the empty credential, saves a typed key and re-renders the last four", async () => {
+  it("renders the empty credential, saves a typed key and re-renders the mask without key characters", async () => {
     const base = await defaultStatus();
     const empty = withCredential(base, "none", null);
     const saved = withCredential(base, "saved", "9f3c");
@@ -1232,16 +1295,18 @@ describe("sync screen credential surface", () => {
     expect(commandNames(calls)).toEqual(["sync_status", "set_credential"]);
     expect(calls[1]?.args).toEqual({ apiKey: "dummy-key-9f3c" });
 
-    // The answer re-renders `••••` + the DTO's last four on the dialog and the line.
+    // The answer re-renders the bare mask on the dialog and the line — never a
+    // character of the saved key (Operator finding V17-2).
     expect(screen.credentialEntry).toBe(false);
     expect(screen.querySelector(".sb-screen-sync__credential-value")?.textContent).toBe(
-      "•••• 9f3c"
+      "••••"
     );
     expect(screen.querySelector(".sb-screen-sync__credential-action")?.textContent).toBe(
       "Replace key"
     );
     const masked = credentialDialog(screen).querySelector(".sb-credential-dialog__masked");
-    expect(masked?.textContent).toBe("•••• 9f3c");
+    expect(masked?.textContent).toBe("••••");
+    expect(screen.textContent ?? "").not.toContain("9f3c");
     expect(credentialDialog(screen).querySelector<HTMLElement>(".sb-credential-dialog__field")?.hidden).toBe(
       true
     );
@@ -1383,16 +1448,17 @@ describe("sync screen credential surface", () => {
     expect(screen.credentialRefusal).not.toBe(t("screens.sync.credential.noKeystore"));
   });
 
-  it("renders the rejected state with HTTP 401, the masked last four and the two actions", async () => {
+  it("renders the rejected state with HTTP 401, the bare mask and the two actions", async () => {
     const base = await defaultStatus();
     const rejected = withCredential(base, "rejected", "7f2a");
     const { screen, calls } = await mountScreen({
       overrides: { sync_status: () => rejected }
     });
 
-    // The trigger line: the master's words over the masked key.
+    // The trigger line: the master's words over the bare mask, no key chars.
     const value = screen.querySelector<HTMLElement>(".sb-screen-sync__credential-value");
-    expect(value?.textContent).toBe("HTTP 401 · Paused · •••• 7f2a");
+    expect(value?.textContent).toBe("HTTP 401 · Paused · ••••");
+    expect(screen.textContent ?? "").not.toContain("7f2a");
     expect(value?.getAttribute("data-credential-state")).toBe("rejected");
     const action = screen.querySelector<HTMLElement>(".sb-screen-sync__credential-action");
     expect(action?.textContent).toBe("Replace key");
@@ -1406,7 +1472,7 @@ describe("sync screen credential surface", () => {
     expect(rejectedLine?.hidden).toBe(false);
     expect(rejectedLine?.textContent).toContain("HTTP 401");
     expect(rejectedLine?.textContent).toContain("Paused");
-    expect(dialog.querySelector(".sb-credential-dialog__masked")?.textContent).toBe("•••• 7f2a");
+    expect(dialog.querySelector(".sb-credential-dialog__masked")?.textContent).toBe("••••");
     expect(dialog.querySelector<HTMLElement>(".sb-credential-dialog__rejected-body")?.hidden).toBe(
       false
     );
@@ -1414,12 +1480,13 @@ describe("sync screen credential surface", () => {
     expect(dialog.querySelector("sb-button-primary")?.textContent).toBe("Replace key");
     expect(dialog.querySelector("sb-button-secondary")?.textContent).toBe("Turn sync off");
     // No key material anywhere in the DOM: the DTO record is the only source
-    // and carries the last four characters only.
+    // and its last four characters are never rendered (V17-2).
     expect(JSON.stringify(rejected.credential)).toBe(
       JSON.stringify({ saved: true, lastFour: "7f2a", state: "rejected" })
     );
     expect(dialog.querySelector<HTMLInputElement>("input")?.value).toBe("");
     expect(screen.textContent ?? "").not.toContain("apiKey");
+    expect(screen.textContent ?? "").not.toContain("7f2a");
     expect(commandNames(calls)).toEqual(["sync_status"]);
   });
 
@@ -1444,7 +1511,7 @@ describe("sync screen credential surface", () => {
     expect(dialog.querySelector<HTMLElement>(".sb-credential-dialog__field")?.hidden).toBe(false);
     // The stored key's mask stays visible over the field; the rejected line
     // stays as the context for the replacement.
-    expect(dialog.querySelector(".sb-credential-dialog__masked")?.textContent).toBe("•••• 7f2a");
+    expect(dialog.querySelector(".sb-credential-dialog__masked")?.textContent).toBe("••••");
     expect(dialog.querySelector<HTMLElement>(".sb-credential-dialog__rejected")?.hidden).toBe(
       false
     );
@@ -1457,11 +1524,12 @@ describe("sync screen credential surface", () => {
     expect(commandNames(calls)).toEqual(["sync_status", "set_credential"]);
     expect(calls[1]?.args).toEqual({ apiKey: "dummy-key-9f3c" });
     expect(screen.querySelector(".sb-screen-sync__credential-value")?.textContent).toBe(
-      "•••• 9f3c"
+      "••••"
     );
     const after = credentialDialog(screen);
     expect(after.querySelector<HTMLElement>(".sb-credential-dialog__rejected")?.hidden).toBe(true);
-    expect(after.querySelector(".sb-credential-dialog__masked")?.textContent).toBe("•••• 9f3c");
+    expect(after.querySelector(".sb-credential-dialog__masked")?.textContent).toBe("••••");
+    expect(screen.textContent ?? "").not.toContain("9f3c");
     expect(after.querySelector("sb-button-secondary")?.textContent).toBe("Turn sync off");
   });
 
@@ -1562,8 +1630,9 @@ describe("sync screen credential surface", () => {
     await flush();
     expect(screen.credentialEntry).toBe(false);
     expect(screen.querySelector(".sb-screen-sync__credential-value")?.textContent).toBe(
-      "•••• 9f3c"
+      "••••"
     );
+    expect(screen.textContent ?? "").not.toContain("9f3c");
   });
 
   it("ignores the trigger while busy and Turn sync off while busy", async () => {
@@ -1729,8 +1798,9 @@ describe("sync screen credential surface", () => {
     });
 
     expect(screen.querySelector(".sb-screen-sync__credential-value")?.textContent).toBe(
-      "HTTP 401 · Paused · •••• 7f2a"
+      "HTTP 401 · Paused · ••••"
     );
+    expect(screen.textContent ?? "").not.toContain("7f2a");
     click(screen.querySelector(".sb-screen-sync__credential-action"));
     await flush();
 

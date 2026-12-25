@@ -111,7 +111,7 @@ test("compact 390: the Disconnect button opens the sheet with both counts and Ke
   // Keep connected closes the sheet and changes nothing on the screen behind.
   await sheet.locator("sb-button-primary").click();
   await expect(screen.locator("sb-disconnect-sheet")).toHaveCount(0);
-  await expect(screen.locator(".sb-screen-sync__credential-value")).toHaveText("•••• 7f2a");
+  await expect(screen.locator(".sb-screen-sync__credential-value")).toHaveText("••••");
   await expect(screen.locator("sb-switch .sb-switch__control")).toHaveAttribute(
     "aria-checked",
     "true"
@@ -124,7 +124,7 @@ test("compact 390: the Disconnect button opens the sheet with both counts and Ke
   await expect(reopened.locator("sb-dialog-shell")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(screen.locator("sb-disconnect-sheet")).toHaveCount(0);
-  await expect(screen.locator(".sb-screen-sync__credential-value")).toHaveText("•••• 7f2a");
+  await expect(screen.locator(".sb-screen-sync__credential-value")).toHaveText("••••");
 
   expect(errors).toEqual([]);
 });
@@ -208,7 +208,7 @@ test("compact 390: Disconnect reached from the Settings Sync card clears the car
 
   // Settings reads the set's saved record: the Sync card is the entry.
   const card = settings.locator(".sb-screen-settings__sync");
-  await expect(card.locator(".sb-settings-card__number")).toHaveText("Intervals.icu · •••• 7f2a");
+  await expect(card.locator(".sb-settings-card__number")).toHaveText("Intervals.icu · ••••");
   await expect(card.locator(".sb-settings-card__value")).toHaveAttribute(
     "data-credential-state",
     "saved"

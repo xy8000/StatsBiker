@@ -323,14 +323,14 @@ test("the Settings Sync card is the entry into the sync screen in both widths �
   await expect(settings).toBeVisible();
   const card = settings.locator(".sb-screen-settings__sync");
   await expect(card.locator("sb-section-label")).toHaveText("Sync");
-  await expect(card.locator(".sb-settings-card__number")).toHaveText("Intervals.icu · •••• 7f2a");
+  await expect(card.locator(".sb-settings-card__number")).toHaveText("Intervals.icu · ••••");
   await expect(card.locator("sb-button-secondary")).toHaveAttribute("label", "Manage…");
   await card.locator("sb-button-secondary").click();
 
   const compact = page.locator("sb-screen-sync");
   await expect(compact).toBeVisible();
   await expect(compact.locator("sb-screen-header-phone h1")).toHaveText("Sync");
-  await expect(compact.locator(".sb-screen-sync__credential-value")).toHaveText("•••• 7f2a");
+  await expect(compact.locator(".sb-screen-sync__credential-value")).toHaveText("••••");
   await expect(compact.locator(".sb-screen-sync__credential-action")).toHaveText("Replace key");
   const toggles = compact.locator("sb-toggle-row");
   await expect(toggles).toHaveCount(1);

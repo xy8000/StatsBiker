@@ -40,35 +40,23 @@ export function credentialStateOf(dto: SyncStatusDto): CredentialWord {
   return normaliseCredentialWord(record.state);
 }
 
-/** The stored key's last four characters from the DTO, or "" when unknown. */
-export function credentialLastFour(dto: SyncStatusDto): string {
-  const record = dto.credential as { lastFour?: unknown } | null | undefined;
-  if (record === null || record === undefined || typeof record !== "object") return "";
-  return typeof record.lastFour === "string" ? record.lastFour : "";
-}
-
-/** `•••• 7f2a` from the last four characters; the bare mask when empty. */
-export function maskedCredential(lastFour: string): string {
-  const mask = t("screens.sync.credential.mask");
-  return lastFour === "" ? mask : `${mask} ${lastFour}`;
-}
-
 /**
- * The credential trigger line's value: `No key saved` in the empty state,
- * the masked last four when saved, and `HTTP 401 · Paused · •••• 7f2a` in the
- * rejected state (the `DSN-07 · Credential rejected` words over the masked
- * key). The DTO carries no last four for `none`. The Settings Sync card
- * prints the same words (issue 344).
+ * The credential trigger line's value: `No key saved` in the empty state, the
+ * bare mask `••••` when saved, and `HTTP 401 · Paused · ••••` in the rejected
+ * state (the `DSN-07 · Credential rejected` words over the mask). No character
+ * of the stored key is ever rendered (Operator finding V17-2, 2026-12-25): the
+ * DTO's `lastFour` stays on the wire, the UI prints the mask word only. The
+ * Settings Sync card prints the same words (issue 344).
  */
 export function credentialSummaryText(dto: SyncStatusDto): string {
   const state = credentialStateOf(dto);
   if (state === "none") return t("screens.sync.credential.empty");
-  const masked = maskedCredential(credentialLastFour(dto));
+  const mask = t("screens.sync.credential.mask");
   if (state === "rejected") {
     const dot = t("screens.sync.line.separator");
     return `${t("screens.sync.credential.rejectedHttp")}${dot}${t(
       "screens.sync.credential.rejectedPaused"
-    )}${dot}${masked}`;
+    )}${dot}${mask}`;
   }
-  return masked;
+  return mask;
 }

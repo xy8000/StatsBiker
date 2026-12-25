@@ -48,8 +48,9 @@
 //   - Sync card (issue 344; DSN-08 decision 1's SYNC section): the one entry into
 //     the Sync screen (`sync` route, UI-36) in both widths. Value from
 //     `sync_status()` — `Intervals.icu · No key saved` / `Intervals.icu · ••••
-//     7f2a` / `Intervals.icu · HTTP 401 · Paused · •••• 7f2a`, the Sync
-//     screen's own words (`credentialSummaryText`); caption `nothing is
+//     / `Intervals.icu · HTTP 401 · Paused · ••••` (no character of the key,
+//     Operator finding V17-2), the Sync screen's own words
+//     (`credentialSummaryText`); caption `nothing is
 //     uploaded until you connect` (DSN-08 decision 8); action `Connect…` while
 //     no key is saved, `Manage…` otherwise, emitting `{ name: "openSync",
 //     route: "sync" }` in both widths. The read is tolerant: it runs outside
@@ -363,7 +364,7 @@ export function connectionLogValue(preview: ConnectionLogPreviewDto): string {
 /**
  * The Sync card's value row: the destination word joined to the Sync screen's
  * own credential line (`Intervals.icu · No key saved`, `Intervals.icu · ••••
- * 7f2a`, `Intervals.icu · HTTP 401 · Paused · •••• 7f2a`). The words are
+ * / `Intervals.icu · HTTP 401 · Paused · ••••`, never a key character). The words are
  * reused, never copied: `destinationLabel` and `credentialSummaryText` from
  * `lib/syncWords.ts` are the ones the Sync screen prints. A malformed DTO
  * without a destination word falls back to the fixture destination

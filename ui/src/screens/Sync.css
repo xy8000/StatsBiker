@@ -142,7 +142,7 @@
 }
 
 /* The credential trigger line (UI-38, SYNC-09): `API key` (caption overline),
- * the masked last four / `No key saved` / `HTTP 401 · Paused · •••• 7f2a`
+ * the bare mask / `No key saved` / `HTTP 401 · Paused · ••••`
  * and the `Save key` / `Replace key` text action; it opens the
  * <sb-credential-dialog>. The action is a native button with the 44 px
  * target floor (NFR-63), brand-toned text like the other text actions. */

@@ -68,6 +68,14 @@ describe("SectionLabel rendering", () => {
     await flush();
     expect(el.getAttribute("label")).toBe("Again");
     expect(el.querySelector(".sb-section-label__label")?.textContent).toBe("Again");
+
+    // A nullish assignment through the property normalises to "" (master sample).
+    el.label = null as unknown as string;
+    await flush();
+    expect(el.label).toBe("");
+    expect(el.querySelector(".sb-section-label__label")?.textContent).toBe(
+      t("components.sectionLabel.label")
+    );
   });
 
   it("keeps its one child across renders", async () => {

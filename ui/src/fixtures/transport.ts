@@ -469,8 +469,9 @@ const FIXTURES: Record<FixtureSetName, Readonly<Record<string, unknown>>> = {
   // error screen (and its Details block) from the browser harness.
   error: fixtureSet(sessionStateFixture),
   // The credential-rejected sync state (UI-38, SYNC-09, `DSN-07 · Credential
-  // rejected`): the status reads `credential.state: rejected` with the saved
-  // last four `7f2a` and a failed 401 queue row. `set_credential` still
+  // rejected`): the status reads `credential.state: rejected` with the DTO's
+  // `lastFour` `7f2a` (never rendered — V17-2) and a failed 401 queue row.
+  // `set_credential` still
   // answers the saved status (the harness cannot advance state, so the
   // replace-key flow in `?route=sync&fixture=sync-rejected` lands on saved).
   "sync-rejected": {

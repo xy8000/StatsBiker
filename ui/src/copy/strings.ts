@@ -1735,7 +1735,7 @@ export const strings = {
         keepLocal: "Keep local"
       },
       // The credential surface inside the sync screen (UI-38, SYNC-09,
-      // Q41 = a, `DSN-07 · Credential rejected`: `HTTP 401`, `•••• 7f2a`,
+      // Q41 = a, `DSN-07 · Credential rejected`: `HTTP 401`, the bare mask `••••`,
       // state `Paused`, `Replace key` / `Turn sync off`).
       credential: {
         // The trigger line on the screen: its label and the masked / empty /

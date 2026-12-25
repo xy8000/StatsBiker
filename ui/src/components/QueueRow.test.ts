@@ -123,6 +123,12 @@ describe("QueueRow rendering", () => {
     el.label = "Free ride";
     await flush();
     expect(el.querySelector(".sb-queue-row__label")?.textContent).toBe("Free ride");
+
+    // A nullish assignment through the property normalises to "".
+    el.label = null as unknown as string;
+    await flush();
+    expect(el.label).toBe("");
+    expect(el.getAttribute("label")).toBe("");
   });
 
   it("is an inert row without an action: no role, no tabindex, no event", async () => {

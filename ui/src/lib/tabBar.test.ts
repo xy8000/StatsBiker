@@ -87,6 +87,12 @@ describe("sb-tab-bar", () => {
     expect(
       bar.querySelector(".sb-tab-bar__slot[data-item='home']")?.hasAttribute("aria-current")
     ).toBe(false);
+
+    // A nullish assignment through the property normalises to "".
+    bar.active = null as unknown as string;
+    await flush();
+    expect(bar.active).toBe("");
+    expect(bar.getAttribute("active")).toBe("");
   });
 
   it("emits one bubbling nav action with the item on a slot click, never a route", async () => {

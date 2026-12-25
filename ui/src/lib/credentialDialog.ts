@@ -11,14 +11,16 @@
 //   - empty (`state: none`, or `entry` after `Replace key`): the value line
 //     (`No key saved` when none), the purpose line, ONE masked password field
 //     and the primary `Save key`;
-//   - saved (`state: saved`): `•••• 7f2a` from `lastFour`, the purpose line,
+//   - saved (`state: saved`): the bare mask `••••`, the purpose line,
 //     `Replace key` / `Turn sync off`;
-//   - rejected (`state: rejected`): `HTTP 401 · Paused`, `•••• 7f2a`, the
+//   - rejected (`state: rejected`): `HTTP 401 · Paused`, `••••`, the
 //     consequence line and `Replace key` / `Turn sync off`.
+//
+// No character of the stored key is ever rendered (Operator finding V17-2,
+// 2026-12-25): the mask word stands alone in every stored state.
 //
 // Props:
 //   state      `none` | `saved` | `rejected` (the credential state word).
-//   last-four  the last four characters of the stored key (never the key).
 //   entry      boolean: show the key entry form (empty credential, or after
 //              `Replace key` in the saved / rejected state).
 //   saving     boolean: a `set_credential` call is in flight — the primary is
@@ -84,11 +86,10 @@ interface CredentialDialogParts {
 }
 
 export class CredentialDialog extends SbElement {
-  static observedAttributes = ["state", "last-four", "entry", "saving", "refusal"];
+  static observedAttributes = ["state", "entry", "saving", "refusal"];
   static override booleanAttributes = ["entry", "saving"];
 
   #state: CredentialWord = "none";
-  #lastFour = "";
   #entry = false;
   #saving = false;
   #refusal = "";
@@ -113,18 +114,6 @@ export class CredentialDialog extends SbElement {
     if (next === this.#state) return;
     this.#state = next;
     this.reflectString("state", next);
-    this.requestRender();
-  }
-
-  get lastFour(): string {
-    return this.#lastFour;
-  }
-
-  set lastFour(value: string) {
-    const next = String(value ?? "");
-    if (next === this.#lastFour) return;
-    this.#lastFour = next;
-    this.reflectString("last-four", next);
     this.requestRender();
   }
 
@@ -199,8 +188,8 @@ export class CredentialDialog extends SbElement {
       secondaryName: CREDENTIAL_ACTIONS.turnSyncOff
     });
 
-    // `No key saved` belongs to the empty state; the masked last four (never
-    // the key) to a stored (saved or rejected) credential.
+    // `No key saved` belongs to the empty state; the bare mask `••••` (no
+    // character of the key) to a stored (saved or rejected) credential.
     const emptyShown = this.#state === "none";
     parts.empty.hidden = !emptyShown;
     parts.empty.textContent = emptyShown ? t("screens.sync.credential.empty") : "";
@@ -230,11 +219,10 @@ export class CredentialDialog extends SbElement {
     parts.refusal.textContent = refusalShown ? this.#refusal : "";
   }
 
-  /** The masked key line: `•••• 7f2a`, or the bare mask when no last four is known. */
+  /** The masked key line: the bare mask `••••` for a stored credential. */
   private maskedText(): { show: boolean; text: string } {
     if (this.#state === "none") return { show: false, text: "" };
-    const mask = t("screens.sync.credential.mask");
-    return { show: true, text: this.#lastFour === "" ? mask : `${mask} ${this.#lastFour}` };
+    return { show: true, text: t("screens.sync.credential.mask") };
   }
 
   private ensureParts(): CredentialDialogParts {
