@@ -1,0 +1,192 @@
+// UI-45 — the diagnostics screen in the browser harness over the BUILT
+// ui/dist (`?fixture=default`):
+//   - compact 390: the `Diagnostics` header, the build and storage rows, the
+//     four capability rows each with a dot AND a state word, the connection-log
+//     entry opening the existing export (written state, Done), the
+//     `Export report` bottom bar opening the format choice and the written
+//     state after the save dialog answers;
+//   - wide 1440: inside the LaptopShell (`Diagnostics`), the two columns, the
+//     `Export JSON` / `Export text` buttons above the 44 px floor, the written
+//     state, `WHAT LEAVES` and the six preview lines;
+//   - the Settings Diagnostics card is the entry in both widths and back
+//     returns to Settings (the NFR-63 six-width gate runs in smoke.spec.ts).
+//
+// The harness sits outside ui/src, so the token lint does not scan it — it
+// still carries no colour literal and no custom-property reference.
+
+import { expect, test, type Page } from "@playwright/test";
+import { collectLayoutViolations, formatViolations } from "./layout";
+
+const PHONE = { width: 390, height: 844 } as const;
+const WIDE = { width: 1440, height: 900 } as const;
+
+function watchErrors(page: Page): string[] {
+  const errors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(`console.error: ${message.text()}`);
+  });
+  page.on("pageerror", (error) => {
+    errors.push(`pageerror: ${error.message}`);
+  });
+  return errors;
+}
+
+async function assertNoViolations(page: Page, label: string): Promise<void> {
+  const violations = await collectLayoutViolations(page);
+  if (violations.length > 0) throw new Error(formatViolations(label, violations));
+}
+
+test("compact 390: every section renders its facts and both exports write", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize(PHONE);
+  await page.goto("/?route=diagnostics&fixture=default");
+
+  const screen = page.locator("sb-screen-diagnostics");
+  await expect(screen).toBeVisible();
+  await expect(screen).toHaveAttribute("data-layout", "compact");
+  await expect(screen.locator("sb-screen-header-phone h1")).toHaveText("Diagnostics");
+
+  // Build and storage rows.
+  const rows = screen.locator(".sb-screen-diagnostics__build .sb-screen-diagnostics__row");
+  await expect(rows).toHaveCount(5);
+  await expect(rows.locator(".sb-screen-diagnostics__row-label")).toHaveText([
+    "Build version",
+    "Schema version",
+    "Database",
+    "Free space",
+    "Library"
+  ]);
+  await expect(rows.locator(".sb-screen-diagnostics__row-value")).toHaveText([
+    "0.1.17",
+    "28",
+    "412 MB",
+    "1.6 GB",
+    "47 rides · 5 templates"
+  ]);
+
+  // Capability matrix: a dot AND a state word on every row.
+  const caps = screen.locator(".sb-screen-diagnostics__cap");
+  await expect(caps).toHaveCount(4);
+  await expect(caps.locator(".sb-screen-diagnostics__cap-state")).toHaveText([
+    "Available",
+    "Not on this device",
+    "Not on this device",
+    "Allowed"
+  ]);
+  for (let index = 0; index < 4; index += 1) {
+    const dot = caps.nth(index).locator(".sb-screen-diagnostics__dot");
+    await expect(dot).toBeVisible();
+    const box = await dot.boundingBox();
+    if (box === null) throw new Error("a capability dot has no box");
+    expect(Math.round(box.width)).toBeGreaterThanOrEqual(6);
+    expect(Math.round(box.height)).toBeGreaterThanOrEqual(6);
+  }
+
+  // The log rows: sync summary and the connection-log entry.
+  const entry = screen.locator("button.sb-screen-diagnostics__log-row");
+  await expect(entry).toBeEnabled();
+  await expect(entry.locator(".sb-screen-diagnostics__row-value")).toHaveText(
+    "14 entries · last ride 2026-12-16"
+  );
+
+  // The connection-log entry opens the existing export dialog.
+  await entry.click();
+  const logShell = page.locator("sb-dialog-shell.sb-screen-diagnostics__log-shell");
+  await expect(logShell).toBeVisible();
+  await expect(logShell.locator("sb-dialog-form")).toHaveAttribute("title", "Connection log");
+  await logShell.locator('.sb-screen-diagnostics__export-option[data-format="json"]').click();
+  await expect(logShell.locator(".sb-screen-diagnostics__export-file")).toHaveText(
+    "2026-12-16_1800_connection-log.json"
+  );
+  await expect(logShell.locator(".sb-screen-diagnostics__export-meta")).toHaveText(
+    "2 KB · 14 entries"
+  );
+  await logShell.locator(".sb-dialog-form__actions sb-button-primary").click();
+  await expect(page.locator("sb-dialog-shell.sb-screen-diagnostics__log-shell")).toHaveCount(0);
+
+  // The compact bottom bar opens the format choice; JSON writes the report.
+  const bar = screen.locator("sb-bottom-bar-two-action");
+  await expect(bar.locator(".sb-bottom-bar__slot--primary")).toHaveText("Export report");
+  await bar.locator(".sb-bottom-bar__slot--primary").click();
+  const sheet = page.locator("sb-dialog-shell.sb-screen-diagnostics__sheet");
+  await expect(sheet).toBeVisible();
+  await expect(sheet.locator(".sb-screen-diagnostics__sheet-title")).toHaveText("Export report");
+  await sheet.locator('.sb-screen-diagnostics__export-option[data-format="json"]').click();
+  await expect(page.locator("sb-dialog-shell.sb-screen-diagnostics__sheet")).toHaveCount(0);
+  const written = screen.locator(".sb-screen-diagnostics__written");
+  await expect(written).toBeVisible();
+  await expect(written).toContainText("Written 2026-12-16_1805_diagnostics.json");
+  await expect(written).toContainText("2 KB");
+
+  await assertNoViolations(page, "diagnostics compact 390");
+  expect(errors).toEqual([]);
+});
+
+test("wide 1440: the two columns, the 44 px export buttons and the preview", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize(WIDE);
+  await page.goto("/?route=diagnostics&fixture=default");
+
+  const screen = page.locator("sb-laptop-shell sb-screen-diagnostics");
+  await expect(screen).toBeVisible();
+  await expect(screen).toHaveAttribute("data-layout", "wide");
+  await expect(page.locator("sb-laptop-shell .sb-screen-header h1")).toHaveText("Diagnostics");
+  await expect(screen.locator("sb-screen-header-phone")).toHaveCount(0);
+
+  const left = screen.locator(".sb-screen-diagnostics__col-left");
+  const right = screen.locator(".sb-screen-diagnostics__col-right");
+  await expect(left.locator(".sb-screen-diagnostics__cap")).toHaveCount(4);
+  await expect(right.locator(".sb-screen-diagnostics__preview-line")).toHaveCount(6);
+  await expect(right.locator(".sb-screen-diagnostics__leaves-note")).toContainText(
+    "Nothing is uploaded"
+  );
+
+  const exportJson = screen.locator("sb-button-primary.sb-screen-diagnostics__export-json");
+  const exportText = screen.locator("sb-button-secondary.sb-screen-diagnostics__export-text");
+  await expect(exportJson).toHaveAttribute("label", "Export JSON");
+  await expect(exportText).toHaveAttribute("label", "Export text");
+  for (const button of [exportJson, exportText]) {
+    const box = await button.boundingBox();
+    if (box === null) throw new Error("an export button has no box");
+    expect(Math.round(box.height)).toBeGreaterThanOrEqual(44);
+  }
+
+  await exportText.click();
+  const written = screen.locator(".sb-screen-diagnostics__written");
+  await expect(written).toBeVisible();
+  await expect(written).toContainText("Written 2026-12-16_1805_diagnostics.txt");
+
+  await assertNoViolations(page, "diagnostics wide 1440");
+  expect(errors).toEqual([]);
+});
+
+test("the Settings Diagnostics card opens the screen in both widths and back returns to Settings", async ({
+  page
+}) => {
+  const errors = watchErrors(page);
+
+  await page.setViewportSize(PHONE);
+  await page.goto("/?route=settings&fixture=default");
+  const compactCard = page.locator(".sb-screen-settings__diagnostics");
+  await expect(compactCard).toBeVisible();
+  await compactCard.locator("sb-button-secondary").click();
+  const compact = page.locator("sb-screen-diagnostics");
+  await expect(compact).toBeVisible();
+  await expect(compact.locator("sb-screen-header-phone h1")).toHaveText("Diagnostics");
+  await compact.locator("sb-screen-header-phone .sb-screen-header-phone__back").click();
+  await expect(page.locator("sb-screen-settings")).toBeVisible();
+
+  await page.setViewportSize(WIDE);
+  await page.goto("/?route=settings&fixture=default");
+  await page.locator(".sb-screen-settings__diagnostics sb-button-secondary").click();
+  const wide = page.locator("sb-laptop-shell sb-screen-diagnostics");
+  await expect(wide).toBeVisible();
+  await expect(page.locator("sb-laptop-shell .sb-screen-header h1")).toHaveText("Diagnostics");
+  await expect(
+    page.locator("sb-laptop-shell .sb-nav-rail__button[data-item='settings']")
+  ).toHaveAttribute("aria-current", "page");
+  await page.locator("sb-laptop-shell .sb-screen-header__back").click();
+  await expect(page.locator("sb-laptop-shell sb-screen-settings")).toBeVisible();
+
+  expect(errors).toEqual([]);
+});

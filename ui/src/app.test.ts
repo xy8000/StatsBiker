@@ -83,7 +83,8 @@ describe("app shell route table and registry", () => {
       "pair",
       "devices",
       "sync",
-      "audit"
+      "audit",
+      "diagnostics"
     ]);
     expect(ROUTE_TABLE.map((spec) => spec.back)).toEqual([
       null,
@@ -97,6 +98,7 @@ describe("app shell route table and registry", () => {
       null,
       null,
       "home",
+      null,
       null,
       null
     ]);
@@ -120,6 +122,10 @@ describe("app shell route table and registry", () => {
     // when entered from its laptop link, `sync` on a direct boot.
     expect(backRouteOf("audit")).toBeNull();
     expect(isRoute("audit")).toBe(true);
+    // The diagnostics screen (UI-45) remembers its origin too: Settings when
+    // entered from its card, home on a direct boot.
+    expect(backRouteOf("diagnostics")).toBeNull();
+    expect(isRoute("diagnostics")).toBe(true);
     expect(backRouteOf("home")).toBeNull();
     // The ride-start screen (v0.1.6) is the Ride nav destination with no ride.
     expect(backRouteOf("rideStart")).toBe("home");
@@ -249,7 +255,9 @@ describe("app shell routes", () => {
       // The sync route placeholder (UI-36): the compact ScreenHeaderPhone.
       ["sync", "sb-screen-sync", t("screens.sync.title")],
       // The audit log view (UI-39): the compact ScreenHeaderPhone.
-      ["audit", "sb-screen-audit-log", t("screens.auditLog.title")]
+      ["audit", "sb-screen-audit-log", t("screens.auditLog.title")],
+      // The diagnostics screen (UI-45): the compact ScreenHeaderPhone.
+      ["diagnostics", "sb-screen-diagnostics", t("screens.diagnostics.title")]
     ] as const;
 
     for (const [route, tag, title] of expected) {
@@ -470,6 +478,54 @@ describe("app shell routes", () => {
     await flush();
     expect(shell.route).toBe("home");
     expect(shell.querySelector("sb-screen-ride-detail")).toBeNull();
+    shell.remove();
+    await flush();
+  });
+
+  it("opens the diagnostics screen from the Settings card and returns to Settings, or home on a direct boot (UI-45)", async () => {
+    const shell = createShell({ fixture: "default", route: "settings" });
+    await flush();
+    await flush();
+    const cardAction = shell.querySelector(
+      "sb-screen-settings .sb-screen-settings__diagnostics sb-button-secondary"
+    );
+    expect(cardAction).not.toBeNull();
+    click(cardAction);
+    await flush();
+    await flush();
+    expect(shell.route).toBe("diagnostics");
+    const screen = shell.querySelector("sb-screen-diagnostics");
+    expect(screen).not.toBeNull();
+    expect(screen?.getAttribute("data-route")).toBe("diagnostics");
+    expect(screen?.getAttribute("data-layout")).toBe("compact");
+    expect(screen?.querySelector("sb-screen-header-phone h1")?.textContent).toBe(
+      t("screens.diagnostics.title")
+    );
+    expect(
+      screen?.querySelector(".sb-screen-diagnostics__build .sb-screen-diagnostics__row-value")
+        ?.textContent
+    ).toBe("0.1.17");
+    expect(screen?.querySelectorAll(".sb-screen-diagnostics__cap")).toHaveLength(4);
+
+    // Back returns to the origin — Settings.
+    click(screen?.querySelector("sb-screen-header-phone .sb-screen-header-phone__back") ?? null);
+    await flush();
+    await flush();
+    expect(shell.route).toBe("settings");
+    expect(shell.querySelector("sb-screen-settings")).not.toBeNull();
+
+    // A direct boot has no origin: back falls back to home.
+    const direct = createShell({ fixture: "default", route: "diagnostics" });
+    await flush();
+    await flush();
+    expect(direct.querySelector("sb-screen-diagnostics")).not.toBeNull();
+    click(
+      direct.querySelector("sb-screen-diagnostics sb-screen-header-phone .sb-screen-header-phone__back")
+    );
+    await flush();
+    await flush();
+    expect(direct.route).toBe("home");
+    direct.remove();
     shell.remove();
     await flush();
   });

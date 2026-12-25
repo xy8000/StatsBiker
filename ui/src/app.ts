@@ -68,6 +68,7 @@ import { APP_VERSION } from "./version.generated";
 import * as AuditLog from "./screens/AuditLog";
 import * as ChooseWorkout from "./screens/ChooseWorkout";
 import * as Devices from "./screens/Devices";
+import * as Diagnostics from "./screens/Diagnostics";
 import * as FreeRideStart from "./screens/FreeRideStart";
 import * as History from "./screens/History";
 import * as Home from "./screens/Home";
@@ -115,7 +116,8 @@ export const ROUTE_TABLE: readonly {
   { name: "pair", back: null },
   { name: "devices", back: "home" },
   { name: "sync", back: null },
-  { name: "audit", back: null }
+  { name: "audit", back: null },
+  { name: "diagnostics", back: null }
 ];
 
 export const ROUTES: readonly RouteName[] = ROUTE_TABLE.map((spec) => spec.name);
@@ -134,7 +136,8 @@ export const SCREENS: Record<RouteName, Screen> = {
   pair: Pair,
   devices: Devices,
   sync: Sync,
-  audit: AuditLog
+  audit: AuditLog,
+  diagnostics: Diagnostics
 };
 
 /** The poll cadence on the workout route (NFR-09: ≤ 200 ms sample-to-screen). */
@@ -207,7 +210,8 @@ export const WIDE_ROUTES: readonly RouteName[] = [
   "pair",
   "devices",
   "sync",
-  "audit"
+  "audit",
+  "diagnostics"
 ];
 
 /**
@@ -244,7 +248,8 @@ const WIDE_NAV_BY_ROUTE: Partial<Record<RouteName, string>> = {
   pair: "devices",
   devices: "devices",
   sync: "settings",
-  audit: "settings"
+  audit: "settings",
+  diagnostics: "settings"
 };
 
 /**
@@ -265,7 +270,8 @@ const WIDE_TITLE_KEYS: Readonly<Record<RouteName, StringKey>> = {
   pair: "screens.pair.title",
   devices: "screens.devices.title",
   sync: "screens.sync.title",
-  audit: "screens.auditLog.title"
+  audit: "screens.auditLog.title",
+  diagnostics: "screens.diagnostics.title"
 };
 
 /**
@@ -275,7 +281,7 @@ const WIDE_TITLE_KEYS: Readonly<Record<RouteName, StringKey>> = {
  * a stored ride opened from History (the `#rideContext` below) — the live
  * `Ride complete` has no back.
  */
-const WIDE_BACK_ROUTES: readonly RouteName[] = ["preRide", "freeRideStart", "pair", "sync", "audit"];
+const WIDE_BACK_ROUTES: readonly RouteName[] = ["preRide", "freeRideStart", "pair", "sync", "audit", "diagnostics"];
 
 const SESSION_RUNNING = "running";
 const BACK_ACTION = "back";
@@ -421,6 +427,9 @@ export class SbAppShell extends SbElement {
   // through its laptop link, the ride summary when opened from a ride's
   // upload facts (`#auditOrigin`, `sync` when unknown).
   #auditOrigin: RouteName | null = null;
+  // The diagnostics screen's back edge (UI-45): Settings when entered through
+  // its entry (`#diagnosticsOrigin`, home when unknown — the settings rule).
+  #diagnosticsOrigin: RouteName | null = null;
   // True while this shell started a ride that has not finished yet (UI-24):
   // the Ride nav item / tab returns to that ride instead of starting a new
   // free ride.
@@ -464,7 +473,12 @@ export class SbAppShell extends SbElement {
     // refreshes the origin. Returning from `sync` is not a new origin (issue 344):
     // Settings → Sync → back → Settings must keep the origin Settings was
     // entered from, or the Settings back chevron would bounce to Sync.
-    if (next === "settings" && isRoute(this.#route) && this.#route !== "sync") {
+    if (
+      next === "settings" &&
+      isRoute(this.#route) &&
+      this.#route !== "sync" &&
+      this.#route !== "diagnostics"
+    ) {
       this.#settingsOrigin = this.#route;
     }
     // The free-ride start step remembers where it was opened from (rideStart
@@ -479,6 +493,9 @@ export class SbAppShell extends SbElement {
     // The audit log view remembers where it was opened from (the Sync
     // surface, or a ride's summary for its own rows; UI-39).
     if (next === "audit" && isRoute(this.#route)) this.#auditOrigin = this.#route;
+    // The diagnostics screen remembers where it was opened from (Settings;
+    // UI-45, the settings rule).
+    if (next === "diagnostics" && isRoute(this.#route)) this.#diagnosticsOrigin = this.#route;
     // The opened ride belongs to the summary route: leaving that route drops
     // it so the live summary never inherits a ride id (UI-27, UI-28).
     if (this.#rideContext !== null && next !== this.#rideContext.route) {
@@ -573,6 +590,7 @@ export class SbAppShell extends SbElement {
     this.#pairOrigin = null;
     this.#syncOrigin = null;
     this.#auditOrigin = null;
+    this.#diagnosticsOrigin = null;
     this.#stopRailPoll();
     this.#stopPoll();
     this.#unmountScreen();
@@ -687,6 +705,7 @@ export class SbAppShell extends SbElement {
     if (this.#route === "pair") return this.#pairOrigin ?? "home";
     if (this.#route === "sync") return this.#syncOrigin ?? "home";
     if (this.#route === "audit") return this.#auditOrigin ?? "sync";
+    if (this.#route === "diagnostics") return this.#diagnosticsOrigin ?? "home";
     if (this.#route === "summary" && this.#rideContext?.route === "summary") return "history";
     return backRouteOf(this.#route);
   }

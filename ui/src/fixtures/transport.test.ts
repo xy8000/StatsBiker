@@ -201,7 +201,9 @@ describe("fixture transport", () => {
       "pick_backup_file",
       "backup_store",
       "restore_preview",
-      "restore_backup"
+      "restore_backup",
+      "diagnostics",
+      "export_diagnostics"
     ]);
 
     const transport = createFixtureTransport("default");

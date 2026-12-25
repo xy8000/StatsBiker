@@ -30,6 +30,10 @@
  * composition. `audit` (UI-39) is the sync audit log view behind the Sync
  * screen's laptop link and the ride detail's per-ride link; it remembers the
  * route it was entered from (sync, or summary for a ride's own rows).
+ * `diagnostics` (UI-45, v0.4 implementation plan order 39) is the DSN-09
+ * diagnostics screen — entered from Settings (DSN-09 acceptance "a tester
+ * opens diagnostics from settings"), so it remembers its origin too (the
+ * settings rule, home when unknown).
  */
 export type RouteName =
   | "home"
@@ -44,7 +48,8 @@ export type RouteName =
   | "pair"
   | "devices"
   | "sync"
-  | "audit";
+  | "audit"
+  | "diagnostics";
 
 export interface ScreenContext {
   /** The route this screen is mounted for. */

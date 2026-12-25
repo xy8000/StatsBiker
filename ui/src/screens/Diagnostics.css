@@ -1,0 +1,558 @@
+/* <sb-screen-diagnostics> — 09 Diagnostics (UI-45, PLT-10, PLT-12, DSN-09
+ * `Diagnostics — phone` / `— laptop`).
+ *
+ * Layout only: every colour, type step, radius and spacing comes from the
+ * token layer. The compact composition is the phone column (ScreenHeaderPhone,
+ * `BUILD & STORAGE` rows, the capability matrix with dot and word, the `LOGS`
+ * rows, the export status and the `Export report` bottom bar). The wide
+ * composition is the laptop frame's two columns (1152 px, 32 px gap): left
+ * `BUILD & STORAGE` + `CAPABILITIES` with the capability note, right `LOGS`,
+ * `EXPORT`, `WHAT LEAVES` and `REPORT PREVIEW`. No @media here: the
+ * breakpoints live in theme/base.css and the layout is chosen by the screen's
+ * `data-layout` attribute.
+ *
+ * [hidden] is honoured explicitly: the author display rules below (and the
+ * contract EmptyState's flex) would otherwise override the user-agent default
+ * for the hidden attribute.
+ */
+
+.sb-screen-diagnostics {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  inline-size: 100%;
+  min-inline-size: 0;
+  color: var(--color-text-primary);
+}
+
+.sb-screen-diagnostics [hidden] {
+  display: none;
+}
+
+.sb-screen-diagnostics__header {
+  padding-block-start: var(--space-4);
+  padding-inline: var(--grid-margin);
+}
+
+.sb-screen-diagnostics__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  padding-block: var(--space-4) var(--space-5);
+  padding-inline: var(--grid-margin);
+  min-inline-size: 0;
+}
+
+.sb-screen-diagnostics__content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-inline-size: 0;
+}
+
+.sb-screen-diagnostics__wide {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--space-6);
+  row-gap: 0;
+  align-items: start;
+  min-inline-size: 0;
+}
+
+.sb-screen-diagnostics__col {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+
+/* ---- section heads -------------------------------------------------------- */
+
+.sb-screen-diagnostics__section {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+
+.sb-screen-diagnostics__section-head {
+  display: flex;
+  align-items: center;
+  min-block-size: var(--space-5);
+  padding-block-end: var(--space-2);
+  border-block-end: 1px solid var(--color-border-subtle);
+  min-inline-size: 0;
+}
+
+/* ---- fact rows (build, storage, sync) ------------------------------------- */
+
+.sb-screen-diagnostics__rows,
+.sb-screen-diagnostics__logs-rows,
+.sb-screen-diagnostics__caps {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+
+.sb-screen-diagnostics__row,
+.sb-screen-diagnostics__log-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  inline-size: 100%;
+  min-inline-size: 0;
+  box-sizing: border-box;
+  padding-block: var(--space-2);
+  border-block-end: 1px solid var(--color-border-subtle);
+  text-align: start;
+}
+
+/* The compact phone pref rows are 48 px tall (DSN-09 phone frame measure). */
+.sb-screen-diagnostics__row {
+  min-block-size: var(--density-row-height);
+}
+
+/* The connection-log entry is a control: the 56 px row of the phone frame
+ * also clears the NFR-63 target floor. */
+.sb-screen-diagnostics__log-row {
+  min-block-size: var(--density-target-min);
+  border-inline: 0;
+  border-block-start: 0;
+  background-color: transparent;
+  color: var(--color-text-primary);
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.sb-screen-diagnostics__log-row:disabled {
+  cursor: default;
+}
+
+.sb-screen-diagnostics__log-row:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.sb-screen-diagnostics__row-label {
+  flex: 1 1 auto;
+  /* type.body.small 13/400/18 (style-guide §3). `break-word` keeps the label
+   * whole (a word never breaks mid-letter) while a long value beside it wraps
+   * onto a second line; the flex item's automatic minimum is the longest word,
+   * so the label never collapses into a one-letter column. */
+  font-size: var(--type-small);
+  font-weight: var(--type-body-small-weight);
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+  overflow-wrap: break-word;
+}
+
+.sb-screen-diagnostics__row-value {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  /* row/value 13/600 at the row end. */
+  font-size: var(--type-small);
+  font-weight: 600;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-primary);
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-diagnostics__chevron {
+  flex: 0 0 auto;
+  font-size: var(--type-body);
+  line-height: 1;
+  color: var(--color-text-secondary);
+}
+
+/* ---- capability matrix (dot + word) --------------------------------------- */
+
+.sb-screen-diagnostics__cap {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-block-size: var(--density-target-min);
+  padding-block: var(--space-2);
+  border-block-end: 1px solid var(--color-border-subtle);
+  min-inline-size: 0;
+}
+
+/* Drawn dot (DSN-09 decision 4: a dot AND a word; the word never rests on
+ * hue alone). 8 px is the drawn master mark, no token step between space-2
+ * (8) and the 6 px dots. */
+.sb-screen-diagnostics__dot {
+  flex: 0 0 auto;
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-text-secondary);
+}
+
+.sb-screen-diagnostics__cap[data-state="available"] .sb-screen-diagnostics__dot,
+.sb-screen-diagnostics__cap[data-state="allowed"] .sb-screen-diagnostics__dot {
+  background-color: var(--color-status-success);
+}
+
+.sb-screen-diagnostics__cap[data-state="notOnThisDevice"] .sb-screen-diagnostics__dot {
+  background-color: var(--color-text-disabled);
+}
+
+.sb-screen-diagnostics__cap[data-state="denied"] .sb-screen-diagnostics__dot {
+  background-color: var(--color-status-danger);
+}
+
+.sb-screen-diagnostics__cap[data-state="notAsked"] .sb-screen-diagnostics__dot {
+  background-color: var(--color-status-warning);
+}
+
+.sb-screen-diagnostics__cap-label {
+  flex: 1 1 auto;
+  /* The row name 13/600 in color.text.primary; the automatic minimum keeps
+   * the longest word whole beside the state word. */
+  font-size: var(--type-small);
+  font-weight: 600;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-primary);
+  overflow-wrap: break-word;
+}
+
+.sb-screen-diagnostics__cap-state {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  /* type.label 12/600 (style-guide §3): the state word beside the dot. */
+  font-size: var(--type-label);
+  font-weight: 600;
+  line-height: 1.3334;
+  color: var(--color-text-secondary);
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-diagnostics__note {
+  margin: 0;
+  /* type.caption 11/400 (style-guide §3). */
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.2728;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-diagnostics__cap-note,
+.sb-screen-diagnostics__log-note {
+  margin-block-start: var(--space-3);
+}
+
+/* ---- export block, status and preview ------------------------------------- */
+
+.sb-screen-diagnostics__export-body {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+
+.sb-screen-diagnostics__export-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  min-inline-size: 0;
+}
+
+.sb-screen-diagnostics__report-status {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.sb-screen-diagnostics__written,
+.sb-screen-diagnostics__action-error {
+  margin: 0;
+  /* type.small 13/400/19. */
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: 1.4667;
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-diagnostics__written {
+  color: var(--color-text-secondary);
+}
+
+.sb-screen-diagnostics__action-error {
+  color: var(--color-status-danger);
+}
+
+.sb-screen-diagnostics__retry,
+.sb-screen-diagnostics__sheet-cancel {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  justify-content: center;
+  min-block-size: var(--density-target-min);
+  min-inline-size: var(--density-target-min);
+  padding-inline: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background-color: transparent;
+  color: var(--color-accent-brand);
+  font-family: inherit;
+  /* type.body.small 13/600. */
+  font-size: var(--type-body-small);
+  font-weight: 600;
+  line-height: var(--type-body-small-line-height);
+  cursor: pointer;
+}
+
+.sb-screen-diagnostics__retry:focus-visible,
+.sb-screen-diagnostics__sheet-cancel:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.sb-screen-diagnostics__leaves-note {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-block-start: var(--space-3);
+  min-inline-size: 0;
+}
+
+.sb-screen-diagnostics__preview-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-block-start: var(--space-3);
+  padding: var(--space-4);
+  background-color: var(--color-bg-surface);
+  border: 1px solid var(--color-border-surface);
+  border-radius: var(--radius-md);
+  min-inline-size: 0;
+}
+
+.sb-screen-diagnostics__preview-line,
+.sb-screen-diagnostics__preview-foot {
+  margin: 0;
+  font-family: monospace;
+  /* type.caption 11/400. */
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.4667;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.sb-screen-diagnostics__preview-foot {
+  margin-block-start: var(--space-2);
+  color: var(--color-text-secondary);
+}
+
+/* ---- the compact report format choice (non-contract composite) ------------ */
+
+.sb-screen-diagnostics .sb-screen-diagnostics__sheet {
+  align-items: flex-end;
+}
+
+.sb-screen-diagnostics__sheet-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  inline-size: 100%;
+  min-inline-size: 0;
+  padding: var(--space-4);
+  background-color: var(--color-bg-raised);
+  border: 1px solid var(--color-border-raised);
+  border-radius: var(--radius-lg);
+  color: var(--color-text-primary);
+}
+
+.sb-screen-diagnostics__sheet-title {
+  margin: 0;
+  /* 18/600 over the 24 px section line box. */
+  font-size: var(--type-title-section);
+  font-weight: 600;
+  line-height: 1.3334;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-diagnostics__sheet-body {
+  margin: 0;
+  /* type.body 15/400/22 (style-guide §3). */
+  font-size: var(--type-body);
+  font-weight: 400;
+  line-height: 1.4667;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* ---- export choice buttons (both dialogs) --------------------------------- */
+
+.sb-screen-diagnostics__export-options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.sb-screen-diagnostics__export-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: var(--space-1);
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: var(--density-target-min);
+  box-sizing: border-box;
+  padding: var(--space-2) var(--space-3);
+  background-color: transparent;
+  border: 1px solid var(--color-border-surface);
+  border-radius: var(--radius-sm);
+  color: var(--color-text-primary);
+  font-family: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.sb-screen-diagnostics__export-option:disabled {
+  cursor: default;
+}
+
+.sb-screen-diagnostics__export-option:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.sb-screen-diagnostics__export-option-label {
+  /* type.body 15/600. */
+  font-size: var(--type-body);
+  font-weight: 600;
+  line-height: 1.4667;
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-diagnostics__export-option-caption {
+  /* type.body.small 13/400/18. */
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* ---- connection-log dialog (UI-35's existing export) ---------------------- */
+
+.sb-screen-diagnostics__export-result {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.sb-screen-diagnostics__export-file {
+  margin: 0;
+  /* type.body.small 13/600. */
+  font-size: var(--type-body-small);
+  font-weight: 600;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-diagnostics__export-meta,
+.sb-screen-diagnostics__export-place {
+  margin: 0;
+  /* type.small 13/400/19. */
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: 1.4667;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-diagnostics__export-error {
+  margin: 0;
+  /* type.small 13/400/19 in the danger tone. */
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: 1.4667;
+  color: var(--color-status-danger);
+  overflow-wrap: anywhere;
+}
+
+/* ---- wide (≥ 1200 px) ----------------------------------------------------- */
+
+.sb-screen-diagnostics[data-layout="wide"] {
+  min-block-size: 0;
+}
+
+.sb-screen-diagnostics[data-layout="wide"] .sb-screen-diagnostics__body {
+  inline-size: 100%;
+  max-inline-size: 1152px;
+  margin-inline: auto;
+  padding-block: var(--space-5) var(--space-6);
+  padding-inline: 0;
+}
+
+/* The frame's 56 px rows: 24 px air below the section rule, label left with
+ * the 200 px right inset, the value box 184 px at the row end. */
+.sb-screen-diagnostics[data-layout="wide"] .sb-screen-diagnostics__row,
+.sb-screen-diagnostics[data-layout="wide"] .sb-screen-diagnostics__log-row,
+.sb-screen-diagnostics[data-layout="wide"] .sb-screen-diagnostics__cap {
+  min-block-size: 56px;
+  padding-inline: var(--space-4);
+}
+
+.sb-screen-diagnostics[data-layout="wide"] .sb-screen-diagnostics__row-label,
+.sb-screen-diagnostics[data-layout="wide"] .sb-screen-diagnostics__cap-label {
+  padding-inline-end: var(--space-4);
+}
+
+.sb-screen-diagnostics[data-layout="wide"] .sb-screen-diagnostics__row-value {
+  flex: 0 0 auto;
+  max-inline-size: 184px;
+}
+
+.sb-screen-diagnostics[data-layout="wide"] .sb-screen-diagnostics__cap-state {
+  flex: 0 0 auto;
+  max-inline-size: 184px;
+}
+
+.sb-screen-diagnostics[data-layout="wide"] .sb-screen-diagnostics__cap-note,
+.sb-screen-diagnostics[data-layout="wide"] .sb-screen-diagnostics__log-note {
+  margin-block-start: var(--space-4);
+  padding-inline: var(--space-4);
+}
+
+.sb-screen-diagnostics[data-layout="wide"] .sb-screen-diagnostics__export-body,
+.sb-screen-diagnostics[data-layout="wide"] .sb-screen-diagnostics__report-status,
+.sb-screen-diagnostics[data-layout="wide"] .sb-screen-diagnostics__leaves-note,
+.sb-screen-diagnostics[data-layout="wide"] .sb-screen-diagnostics__preview-box {
+  padding-inline: var(--space-4);
+}
+
+.sb-screen-diagnostics[data-layout="wide"] .sb-screen-diagnostics__report-status {
+  padding-block-start: var(--space-3);
+}
+
+.sb-screen-diagnostics[data-layout="wide"] .sb-screen-diagnostics__leaves-note {
+  padding-block-start: var(--space-4);
+}
+
+.sb-screen-diagnostics[data-layout="wide"] .sb-screen-diagnostics__export-actions > .sb-screen-diagnostics__export-json,
+.sb-screen-diagnostics[data-layout="wide"] .sb-screen-diagnostics__export-actions > .sb-screen-diagnostics__export-text {
+  inline-size: 200px;
+  /* The analysis density draws the shared button at 40 px; the NFR-63 gate
+   * measures every control against 44 (the Summary export's child-combinator
+   * override precedent). */
+  min-block-size: var(--density-target-min);
+}
+
+.sb-screen-diagnostics[data-layout="wide"] .sb-screen-diagnostics__preview-box {
+  min-block-size: 200px;
+}
+
+.sb-screen-diagnostics[data-layout="wide"] .sb-screen-diagnostics__section + .sb-screen-diagnostics__section {
+  margin-block-start: var(--space-5);
+}

@@ -122,6 +122,16 @@ const ROUTES: readonly RouteCase[] = [
     screen: "sb-screen-audit-log",
     header: "sb-screen-header-phone h1",
     title: "Audit log"
+  },
+  // The diagnostics screen (UI-45, v0.4 implementation plan order 39; DSN-09):
+  // loads at the six widths — inside the LaptopShell at ≥ 1200 px, as the
+  // compact phone screen below it — and the title is read at 390 px from the
+  // compact ScreenHeaderPhone.
+  {
+    route: "diagnostics",
+    screen: "sb-screen-diagnostics",
+    header: "sb-screen-header-phone h1",
+    title: "Diagnostics"
   }
 ];
 

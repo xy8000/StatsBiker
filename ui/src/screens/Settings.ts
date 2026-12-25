@@ -180,6 +180,9 @@ export const SETTINGS_ACTIONS = {
   // the Connection log card's export dialog.
   openDevices: "openDevices",
   openConnectionLog: "openConnectionLog",
+  // UI-45: the Diagnostics card's action — the one entry into the
+  // diagnostics screen (`diagnostics` route, DSN-09 acceptance).
+  openDiagnostics: "openDiagnostics",
   connDone: "connectionLogDone",
   connRetry: "connectionLogRetry",
   connCancel: "connectionLogCancel",
@@ -543,6 +546,7 @@ interface SettingsParts {
   connectionLogCard: SettingsCard;
   syncCard: SettingsCard;
   backupCard: SettingsCard;
+  diagnosticsCard: SettingsCard;
   backupNowButton: ButtonSecondary;
   restoreBackupButton: ButtonSecondary;
   restoreStartersButton: ButtonSecondary;
@@ -973,7 +977,26 @@ export class ScreenSettings extends SbElement {
     this.renderSyncCard(parts);
     this.renderRetentionCard(parts);
     this.renderBackupCard(parts);
+    this.renderDiagnosticsCard(parts);
     this.renderDialogs(parts);
+  }
+
+  /**
+   * The Diagnostics card (UI-45, DSN-09 acceptance "a tester opens
+   * diagnostics from settings"): the one entry into the `diagnostics` route
+   * in both widths. No value row — the facts live on the diagnostics screen;
+   * the action emits `{ name: openDiagnostics, route: "diagnostics" }`.
+   */
+  private renderDiagnosticsCard(parts: SettingsParts): void {
+    parts.diagnosticsCard.applyProps({
+      label: t("screens.settings.cards.diagnostics.label"),
+      value: "",
+      unit: "",
+      caption: t("screens.settings.cards.diagnostics.caption"),
+      muted: false,
+      actionLabel: t("screens.settings.cards.diagnostics.action"),
+      actionName: SETTINGS_ACTIONS.openDiagnostics
+    });
   }
 
   /**
@@ -1542,6 +1565,17 @@ export class ScreenSettings extends SbElement {
     if (this.#dto === null) return;
     if (this.#syncStatus === null && !this.#syncReadFailed) return;
     this.emit("sb-action", { name: SETTINGS_ACTIONS.openSync, route: "sync" });
+  }
+
+  /**
+   * The Diagnostics card's action (UI-45): one route in both widths — the
+   * diagnostics screen (`diagnostics`; the shell lights the Settings rail
+   * item and remembers Settings as the diagnostics origin). Ignored while the
+   * Settings read has not answered (the card is not drawn then).
+   */
+  private openDiagnosticsSurface(): void {
+    if (this.#dto === null) return;
+    this.emit("sb-action", { name: SETTINGS_ACTIONS.openDiagnostics, route: "diagnostics" });
   }
 
   /**
@@ -2242,6 +2276,9 @@ export class ScreenSettings extends SbElement {
       case SETTINGS_ACTIONS.openSync:
         this.openSyncSurface();
         break;
+      case SETTINGS_ACTIONS.openDiagnostics:
+        this.openDiagnosticsSurface();
+        break;
       case SETTINGS_ACTIONS.backupNow:
         this.openBackupFlow("backup");
         break;
@@ -2326,6 +2363,11 @@ export class ScreenSettings extends SbElement {
     starterError.hidden = true;
     backupCard.bodySlot.append(backupActions, starterStatus, starterError);
 
+    // UI-45: the Diagnostics card — the one entry into the diagnostics screen
+    // (no value row; the facts live on that screen).
+    const diagnosticsCard = document.createElement("sb-settings-card") as SettingsCard;
+    diagnosticsCard.classList.add("sb-screen-settings__diagnostics");
+
     const powerList = document.createElement("ul");
     powerList.className = "sb-screen-settings__power-list";
     const sweetSpot = document.createElement("p");
@@ -2357,7 +2399,8 @@ export class ScreenSettings extends SbElement {
       connectionLogCard,
       syncCard,
       privacyCard,
-      backupCard
+      backupCard,
+      diagnosticsCard
     );
 
     const footer = document.createElement("footer");
@@ -2672,6 +2715,7 @@ export class ScreenSettings extends SbElement {
       connectionLogCard,
       syncCard,
       backupCard,
+      diagnosticsCard,
       backupNowButton,
       restoreBackupButton,
       restoreStartersButton,

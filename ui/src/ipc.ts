@@ -19,6 +19,8 @@ import type {
   DeviceLineDto,
   DeviceReadingsDto,
   DevicesDto,
+  DiagnosticsDto,
+  DiagnosticsReportDto,
   DuplicateCandidateDto,
   ErrorDto,
   ExportFormatDto,
@@ -75,6 +77,7 @@ export type {
 export type {
   BlockDto,
   CapabilitiesDto,
+  CapabilityRowDto,
   ConflictFieldDto,
   ConnectionLogExportDto,
   ConnectionLogPreviewDto,
@@ -85,6 +88,8 @@ export type {
   DeviceReadingsDto,
   DeviceRowDto,
   DevicesDto,
+  DiagnosticsDto,
+  DiagnosticsReportDto,
   DiscoveredDeviceDto,
   DuplicateCandidateDto,
   ErrorDto,
@@ -945,3 +950,35 @@ export const restorePreview = (sourcePath: string) =>
  */
 export const restoreBackup = (sourcePath: string, confirmed: boolean) =>
   invoke<RestoreResultDto>("restore_backup", { sourcePath, confirmed });
+
+// ---- Diagnostics wrappers (UI-45; RC-12, BE-78, PLT-10, PLT-12) ------------
+//
+// The two commands the diagnostics screen calls (BE-78's shell surface,
+// `apps/laptop/src-tauri/src/commands.rs`): `diagnostics {}` — the local read
+// of build, schema, storage, the capability matrix, the connection-log entry
+// and the sync summary — and `export_diagnostics { format, destinationPath }`
+// — the report write. The save dialog is the existing
+// `pick_export_destination`, and nothing is uploaded (DSN-09 decision 8).
+
+/** The two diagnostics report formats RC-12 fixes (`json | text`). */
+export type DiagnosticsFormat = "json" | "text";
+
+/**
+ * The local diagnostics read (BE-78, RC-12, PLT-10, PLT-12, DSN-09; UI-45's
+ * sections): the build version, the schema version, the storage facts, the
+ * four capability rows in fixed order (Q52 = a), the existing BE-51
+ * connection-log preview and the RC-11 sync summary while a destination is
+ * configured (`null` otherwise). Read-only; nothing is uploaded. Takes no
+ * arguments (`diagnostics {}`).
+ */
+export const diagnostics = () => invoke<DiagnosticsDto>("diagnostics");
+
+/**
+ * Write the diagnostics report as JSON or plain text to the path the athlete
+ * chose in the OS save dialog (BE-78, RC-12, DEV-10; UI-45's `Export
+ * report`): both formats render the same entries and the answer is the
+ * written state (format, file name, byte count, full path as `place`).
+ * Payload `{ format, destinationPath }`.
+ */
+export const exportDiagnostics = (format: DiagnosticsFormat, destinationPath: string) =>
+  invoke<DiagnosticsReportDto>("export_diagnostics", { format, destinationPath });
