@@ -41,10 +41,14 @@ architecture table (`apps/README.md`, `docs/architecture/README.md`).
 - `gen/android/` — **the Android project is source, not build output**
   (requirements §15), committed unchanged from the `android-generated-project`
   artifact of the `android (apk, aarch64)` run 51794471013 (PR #384, BE-91) by
-  BE-92. Tracked: `build.gradle.kts`, `settings.gradle`, `gradle.properties`,
+  BE-92, plus the BE-93 manifest/keep rules, the BE-94 probe glue and the
+  BE-95 btleplug Java part (all tracked files are the source the build uses).
+  Tracked: `build.gradle.kts`, `settings.gradle`, `gradle.properties`,
   the gradle wrapper (`gradlew`, `gradlew.bat`, `gradle/wrapper/`),
   `app/build.gradle.kts`, `app/src/main/AndroidManifest.xml`,
-  `app/proguard-rules.pro`, `MainActivity.kt`, the `res/` resources and
+  `app/proguard-rules.pro`, `MainActivity.kt`, `Ble.kt`, `Probe.kt`, the
+  carried btleplug Java sources (`app/src/main/java/com/nonpolynomial/…`,
+  `app/src/main/java/io/github/gedgygedgy/…`), the `res/` resources and
   `buildSrc/`. **Not tracked**
   (`gen/android/.gitignore`, `app/.gitignore`): `build/` (incl.
   `app/build/`, `buildSrc/build/`), `.gradle/` (incl. `buildSrc/.gradle/`),
@@ -85,10 +89,38 @@ rules the crate's README names (`com.nonpolynomial.**`,
 together with the source assertion that no phone source names a location API
 (`LocationManager`, `getLastKnownLocation`).
 
-Not here yet: the signing configuration (BE-97), the Android permission rows
-and their OS dialogs (BE-94), the radio itself (BE-95) and the APK as a release
-asset (BE-98); the APK itself is uploaded as a workflow artifact by
-`android (apk, aarch64)` (BE-91).
+**The radio build (BE-95, D-APK-6, Q54 = a).** btleplug's own Android Java part
+at the pinned version (`btleplug 0.13.5`, the version in `Cargo.lock`) is
+carried verbatim under `gen/android/app/src/main/java/`:
+`com/nonpolynomial.btleplug.android.impl.*` (the Rust adapter's JNI classes)
+and the vendored `io.github.gedgygedgy.rust.*` jni-utils classes. Gradle
+compiles them from the app module's existing `src/main/java` source set — no
+second gradle module, no hand-edited gradle (`btleplug`'s `LICENSE.md` is
+carried beside them as `LICENSE-btleplug.md`). `Ble.kt` is the Kotlin side of
+`btleplug::platform::init`; `MainActivity.onCreate` calls `Ble.init()` after
+`super.onCreate` (the generated `Rust` object loads the app's native library
+there) on the Java main thread, sets the thread's context class loader to the
+app's class loader (btleplug looks its Java classes up by name through it) and
+calls the exported `Java_de_xy8000_statsbiker_Ble_nativeInit` in
+`crates/sb-adapter-ble/src/android.rs`, which calls
+`btleplug::platform::init(&mut Env)` there. The `sim` build links no btleplug,
+so `Ble.init()` answers `false` there (`UnsatisfiedLinkError` caught); on
+`ble` the call is idempotent across activity recreations. `sb-shell-core::wire`
+references `sb_adapter_ble::android::bind_jni()` on Android in the `ble` build
+so the once-exported JNI symbol stays linked into the app's `cdylib`. The
+`ble` feature of this crate forwards to `sb-shell-core/ble`; the `android (apk)`
+job builds `--features shell,ble`. `btleplug`'s Java classes are in the dex
+because the release build keeps them (the BE-93 ProGuard rules
+`-keep class com.nonpolynomial.** { *; }` / `-keep class io.github.gedgygedgy.** { *; }`),
+and the job asserts both the classes in the dex bytes and
+`lib/arm64-v8a/libsb_shell_phone_lib.so` in the APK. What the radio actually
+does — scan, pair and control of the Kickr, the Assioma pedals and a Garmin
+strap — is proven only on the device (operator acceptance, PLT-01).
+
+Not here yet: the signing configuration (BE-97), the Android credential store
+(BE-96) and the APK as a release asset (BE-98); the APK itself is uploaded as
+a workflow artifact by `android (apk, aarch64)` (BE-91/BE-95). PLT-22 (Phase
+E, Q56 = c) starts at BE-99.
 
 ## Toolchain and checks
 
@@ -98,24 +130,29 @@ GitHub Actions jobs are the gate:
 
 - `platforms.yml` `android (check, aarch64-linux-android)` — NDK r27d,
   `ANDROID_API 24`, the workspace cross-check plus
-  `cargo check -p sb-shell-phone --features shell --target aarch64-linux-android --locked`
-  and `--features shell,sim` (it builds `ui/dist` first: `generate_context!`
-  reads `frontendDist` at compile time);
+  `cargo check -p sb-shell-phone --features shell --target aarch64-linux-android --locked`,
+  `--features shell,sim` and `--features ble` (BE-95; it builds `ui/dist`
+  first: `generate_context!` reads `frontendDist` at compile time);
 - `architecture.yml` `shell` matrix — the phone shell on Linux with
   `webkit2gtk` (`--features shell` and `--features shell,sim`), like the
   laptop;
-- `android (apk, aarch64)` (BE-91/BE-92/BE-93) asserts the committed
+- `android (apk, aarch64)` (BE-91/BE-92/BE-93/BE-95) asserts the committed
   `gen/android` tree (it does **not** call `tauri android init`), writes
   `gen/android/app/tauri.properties` from `Cargo.toml`, builds the unsigned
-  `shell,sim` APK and asserts its package name, versionName, versionCode and
-  minSdk with `aapt2 dump badging`, the Bluetooth/location permissions with
-  `aapt2 dump permissions`, and the optional `bluetooth_le` feature
-  (`uses-feature-not-required`, never `uses-feature`);
+  `shell,ble` (radio) APK and asserts its package name, versionName,
+  versionCode and minSdk with `aapt2 dump badging`, the Bluetooth/location
+  permissions with `aapt2 dump permissions`, the optional `bluetooth_le`
+  feature (`uses-feature-not-required`, never `uses-feature`), the btleplug
+  Java classes in the dex string pool (`com.nonpolynomial.**`,
+  `io.github.gedgygedgy.**`) and the native library
+  `lib/arm64-v8a/libsb_shell_phone_lib.so` with `unzip`/`strings`;
 - `ci.yml` `design` job — `scripts/android-version.py --self-test` and
   `scripts/check-android-build.py` (+ `--self-test`): `tauri.conf.json`, the
-  apk job's steps, `gen/android` tracked with no build outputs, the root
-  `.gitignore` not shadowing `gen/android`, the BE-93 manifest and ProGuard
-  keep rules, no location API in the phone sources and no tracked keystore.
+  apk job's steps (radio variant, dex/native assertions), `gen/android`
+  tracked with no build outputs, the root `.gitignore` not shadowing
+  `gen/android`, the BE-93 manifest and ProGuard keep rules, the carried
+  btleplug Java sources and `Ble.kt`/`Ble.init()` (BE-95), no location API in
+  the phone sources and no tracked keystore.
 
 Locally: `cargo check -p sb-shell-phone`, `cargo fmt --all --check`,
 `cargo clippy -p sb-shell-phone --all-targets -- -D warnings` (default

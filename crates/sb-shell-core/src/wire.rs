@@ -144,6 +144,12 @@ fn select_adapter() -> (
 /// The trainer adapter: `ble` → the radio, `sim` → the simulator, neither →
 /// `NoTrainer` (PLT-12, Q9 = a).
 fn select_trainer() -> Box<dyn TrainerPort + Send> {
+    // BE-95 (D-APK-6, Q54 = a): the JVM resolves the `Ble.nativeInit` JNI
+    // symbol by name, so on Android the `ble` build has to keep that object
+    // linked into the app's cdylib. This reference is the one Rust use of the
+    // export; it initialises nothing (Kotlin calls it from `MainActivity`).
+    #[cfg(all(feature = "ble", target_os = "android"))]
+    sb_adapter_ble::android::bind_jni();
     #[cfg(feature = "ble")]
     {
         Box::new(sb_adapter_ble::BleTrainer::new())

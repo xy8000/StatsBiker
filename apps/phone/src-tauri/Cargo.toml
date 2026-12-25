@@ -29,8 +29,10 @@ shell = ["dep:tauri", "sb-shell-core/shell"]
 # simulator; mutually exclusive with `ble`.
 sim = ["sb-shell-core/sim"]
 # Direct BLE, carried into the shell from the adapter (BE-95, D-APK-6).
-# Opt-in, so the default build and the `sim` build never compile the radio
-# stack (PLT-18, NFR-56).
+# On Android this enables the adapter's JNI entry (`Ble.nativeInit` called
+# from `MainActivity.onCreate`) and `sb-adapter-ble/android` keeps it linked
+# into the app's cdylib. Opt-in, so the default build and the `sim` build
+# never compile the radio stack (PLT-18, NFR-56).
 ble = ["sb-shell-core/ble"]
 # Tauri's convention feature: build the window for production, not dev.
 # `tauri::is_dev()` is `!cfg!(feature = "custom-protocol")` and tauri-codegen

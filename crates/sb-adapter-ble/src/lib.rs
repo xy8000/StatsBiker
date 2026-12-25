@@ -23,7 +23,14 @@
 //! false) but the payload parsers are still compiled and tested: a build with
 //! no radio is a build, not an error (PLT-12).
 
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
+
+// BE-95 (D-APK-6, Q54 = a): the JNI entry `Ble.kt` calls from the phone's
+// `MainActivity.onCreate` -> `btleplug::platform::init`. Android target in the
+// `ble` build only; the crate denies unsafe code everywhere else (the one JNI
+// symbol carries a scoped `allow(unsafe_code)`, like `sb-adapter-android`).
+#[cfg(all(target_os = "android", feature = "ble"))]
+pub mod android;
 
 /// Whether this build carries a radio.
 pub const AVAILABLE: bool = cfg!(feature = "ble");

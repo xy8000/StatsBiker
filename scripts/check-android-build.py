@@ -21,12 +21,18 @@ fails when:
      '^2'`, the assertion of the committed `gen/android` tree, `scripts/
      android-version.py --write .../gen/android/app/tauri.properties` before
      the build, `tauri android build --apk --target aarch64 --features
-     shell,sim --ci`, the `aapt2 dump badging` assertions (package name,
-     versionName, versionCode, minSdkVersion 24) and the APK artifact upload
-     (`statsbiker-<v>-android-arm64-v8a.apk`); the job **never generates**
-     the project (no `cargo tauri android init`, no `android-generated-project`
-     artifact — BE-92); the job references no signing secret yet (D-APK-4:
-     the APK is unsigned; BE-97 adds the operator's keystore);
+     shell,ble --ci` (the radio APK, BE-95 — never `shell,sim`), the `aapt2
+     dump badging` assertions (package name, versionName, versionCode,
+     minSdkVersion 24), the `aapt2 dump permissions`/badging permission and
+     optional-BLE-feature assertions (BE-93), the deterministic dex assertion
+     that the btleplug Java classes (`com.nonpolynomial.**`,
+     `io.github.gedgygedgy.**`) are in the APK and the native library
+     `lib/arm64-v8a/libsb_shell_phone_lib.so` is packaged (BE-95), and the APK
+     artifact upload (`statsbiker-<v>-android-arm64-v8a.apk`); the job **never
+     generates** the project (no `cargo tauri android init`, no
+     `android-generated-project` artifact — BE-92); the job references no
+     signing secret yet (D-APK-4: the APK is unsigned; BE-97 adds the
+     operator's keystore);
   4. the phone drops out of the `shell` matrix of `architecture.yml` or the
      `android (check)` job of `platforms.yml`, or the `design` job of
      `ci.yml` stops running `scripts/android-version.py --self-test` and
@@ -60,7 +66,16 @@ fails when:
      (`LocationManager`, `getLastKnownLocation` — the app records no position,
      §8.11);
  10. the `android (apk)` job stops asserting the permissions and the optional
-     BLE feature with `aapt2 dump permissions`/`dump badging` on the built APK.
+     BLE feature with `aapt2 dump permissions`/`dump badging` on the built APK;
+ 11. BE-95 (D-APK-6, Q54 = a): `gen/android` loses btleplug's carried Java
+     sources (`com.nonpolynomial.btleplug.android.impl.*` and the vendored
+     `io.github.gedgygedgy.rust.*` at the pinned btleplug 0.13.5) or `Ble.kt`,
+     `MainActivity.onCreate` stops calling `Ble.init()` after
+     `super.onCreate` (on the Java thread whose context class loader sees the
+     app's classes) before `Probe.attach`, `Ble.kt` loses the `nativeInit`
+     external or the class-loader line, or the `android (check)` job loses
+     `cargo check -p sb-shell-phone --features ble --target
+     aarch64-linux-android --locked`.
 
     python3 scripts/check-android-build.py
     python3 scripts/check-android-build.py --self-test
@@ -131,6 +146,61 @@ REQUIRED_KEEP_RULES = (
 # §8.11 ("the app does not record or use a position"): the app's own sources
 # must never name a location API (BE-93).
 LOCATION_API_TOKENS = ("LocationManager", "getLastKnownLocation")
+
+# BE-95 (D-APK-6, Q54 = a): btleplug's own Android Java part, carried verbatim
+# under `gen/android/app/src/main/java` from btleplug 0.13.5's
+# `src/droidplug/java/src/main/java` (the pinned version in Cargo.lock): the
+# `com.nonpolynomial.**` classes and the vendored `io.github.gedgygedgy.**`
+# jni-utils. Gradle compiles them from the app module's default java source
+# set; there is no second gradle module.
+BTLEPLUG_JAVA_FILES = (
+    "com/nonpolynomial/btleplug/android/impl/Adapter.java",
+    "com/nonpolynomial/btleplug/android/impl/BluetoothException.java",
+    "com/nonpolynomial/btleplug/android/impl/NoBluetoothAdapterException.java",
+    "com/nonpolynomial/btleplug/android/impl/NoSuchCharacteristicException.java",
+    "com/nonpolynomial/btleplug/android/impl/NotConnectedException.java",
+    "com/nonpolynomial/btleplug/android/impl/Peripheral.java",
+    "com/nonpolynomial/btleplug/android/impl/PermissionDeniedException.java",
+    "com/nonpolynomial/btleplug/android/impl/ScanFilter.java",
+    "com/nonpolynomial/btleplug/android/impl/UnexpectedCallbackException.java",
+    "com/nonpolynomial/btleplug/android/impl/UnexpectedCharacteristicException.java",
+    "io/github/gedgygedgy/rust/future/Future.java",
+    "io/github/gedgygedgy/rust/future/FutureException.java",
+    "io/github/gedgygedgy/rust/future/SimpleFuture.java",
+    "io/github/gedgygedgy/rust/ops/FnAdapter.java",
+    "io/github/gedgygedgy/rust/ops/FnBiFunction.java",
+    "io/github/gedgygedgy/rust/ops/FnBiFunctionImpl.java",
+    "io/github/gedgygedgy/rust/ops/FnFunction.java",
+    "io/github/gedgygedgy/rust/ops/FnFunctionImpl.java",
+    "io/github/gedgygedgy/rust/ops/FnRunnable.java",
+    "io/github/gedgygedgy/rust/ops/FnRunnableImpl.java",
+    "io/github/gedgygedgy/rust/panic/PanicException.java",
+    "io/github/gedgygedgy/rust/stream/QueueStream.java",
+    "io/github/gedgygedgy/rust/stream/Stream.java",
+    "io/github/gedgygedgy/rust/stream/StreamPoll.java",
+    "io/github/gedgygedgy/rust/task/PollResult.java",
+    "io/github/gedgygedgy/rust/task/Waker.java",
+    "io/github/gedgygedgy/rust/thread/LocalThreadChecker.java",
+    "io/github/gedgygedgy/rust/thread/LocalThreadException.java",
+)
+JAVA_SOURCE_REL = f"{GEN_REL}/app/src/main/java"
+PHONE_KOTLIN_REL = f"{JAVA_SOURCE_REL}/de/xy8000/statsbiker"
+BLE_KT_REL = f"{PHONE_KOTLIN_REL}/Ble.kt"
+MAIN_ACTIVITY_REL = f"{PHONE_KOTLIN_REL}/MainActivity.kt"
+BLE_CHECK_COMMAND = (
+    "cargo check -p sb-shell-phone --features ble "
+    "--target aarch64-linux-android --locked"
+)
+
+# BE-95: the deterministic assertions on the built APK's bytes (dex string pool
+# and archive listing) — not a log line.
+BTLEPLUG_DEX_CLASSES = (
+    "Lcom/nonpolynomial/btleplug/android/impl/Adapter;",
+    "Lcom/nonpolynomial/btleplug/android/impl/Peripheral;",
+    "Lio/github/gedgygedgy/rust/ops/FnAdapter;",
+    "Lio/github/gedgygedgy/rust/stream/Stream;",
+)
+NATIVE_LIBRARY = "lib/arm64-v8a/libsb_shell_phone_lib.so"
 
 
 def job_block(workflow: str, job: str) -> str | None:
@@ -306,13 +376,22 @@ def check_apk_job(platforms: str, errors: list[str]) -> None:
             "the assertion of the committed MainActivity.kt (BE-92)",
         ),
         (
+            "test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/Ble.kt",
+            "the assertion of the committed Ble.kt — the JNI init hook (BE-95)",
+        ),
+        (
+            "test -f apps/phone/src-tauri/gen/android/app/src/main/java/"
+            "com/nonpolynomial/btleplug/android/impl/Adapter.java",
+            "the assertion of the carried btleplug Java source (BE-95)",
+        ),
+        (
             "python3 scripts/android-version.py --write "
             "apps/phone/src-tauri/gen/android/app/tauri.properties",
             "scripts/android-version.py --write of gen/android/app/tauri.properties (D-APK-5)",
         ),
         (
-            "cargo tauri android build --apk --target aarch64 --features shell,sim --ci",
-            "the one-ABI sim APK build (D-APK-4)",
+            "cargo tauri android build --apk --target aarch64 --features shell,ble --ci",
+            "the one-ABI ble (radio) APK build (BE-95, D-APK-4, D-APK-6)",
         ),
         ("dump badging", "aapt2 dump badging"),
         ("aapt2", "aapt2"),
@@ -340,6 +419,14 @@ def check_apk_job(platforms: str, errors: list[str]) -> None:
         (
             "! grep -q \"^[[:space:]]*uses-feature: name='android.hardware.bluetooth_le'\"",
             "the negative bluetooth_le `required=true` assertion (BE-93, PLT-12)",
+        ),
+        (
+            "unzip -p \"$APK\" 'classes*.dex' | strings -a",
+            "the deterministic dex string dump of the built APK (BE-95)",
+        ),
+        (
+            NATIVE_LIBRARY,
+            "the packaged arm64 phone native library assertion (BE-95)",
         ),
         ("actions/upload-artifact@v4", "artifact upload"),
         (
@@ -376,7 +463,28 @@ def check_apk_job(platforms: str, errors: list[str]) -> None:
             "gen/android/app/build.gradle.kts"
         )
 
-    # Order: committed-tree assertion -> tauri.properties -> build -> aapt2.
+    # BE-95: the radio variant is built — the apk job never builds the sim APK.
+    if "--features shell,sim" in job:
+        errors.append(
+            f"platforms.yml: {APK_JOB} must not build the sim variant (`--features "
+            "shell,sim`): BE-95 makes the apk job the radio (shell,ble) build (D-APK-4, "
+            "D-APK-6)"
+        )
+    for dex_class in BTLEPLUG_DEX_CLASSES:
+        if f"grep -qF '{dex_class}' \"$DEX_STRINGS\"" not in job:
+            errors.append(
+                f"platforms.yml: {APK_JOB} lost the dex assertion for `{dex_class}` — "
+                "the radio APK must carry btleplug's Java classes (BE-95, D-APK-6, "
+                "Q54 = a)"
+            )
+    if f"grep -qF '{NATIVE_LIBRARY}' \"$APK_LISTING\"" not in job:
+        errors.append(
+            f"platforms.yml: {APK_JOB} lost the `unzip -l` assertion that `{NATIVE_LIBRARY}` "
+            "is packaged in the APK (BE-95)"
+        )
+
+    # Order: committed-tree assertion -> tauri.properties -> build -> aapt2 ->
+    # dex/native assertions.
     policy = [
         (
             "test -f apps/phone/src-tauri/gen/android/app/src/main/AndroidManifest.xml",
@@ -386,6 +494,8 @@ def check_apk_job(platforms: str, errors: list[str]) -> None:
         ("cargo tauri android build --apk", "tauri android build --apk"),
         ("dump badging", "aapt2 dump badging"),
         ("dump permissions", "aapt2 dump permissions"),
+        ("unzip -p \"$APK\" 'classes*.dex'", "the btleplug dex assertion"),
+        ("unzip -l \"$APK\"", "the native library assertion"),
     ]
     positions = [(label, job.find(token)) for token, label in policy]
     found = [(label, pos) for label, pos in positions if pos != -1]
@@ -413,14 +523,15 @@ def check_other_workflows(platforms: str, arch: str, ci: str, errors: list[str])
     if check_job is None:
         errors.append("platforms.yml: android (check) job not found")
     else:
-        for features in ("shell", "shell,sim"):
+        for features in ("shell", "shell,sim", "ble"):
             needle = (
                 f"cargo check -p sb-shell-phone --features {features} "
                 "--target aarch64-linux-android --locked"
             )
             if needle not in check_job:
                 errors.append(
-                    f"platforms.yml: android (check) lost `{needle}` (BE-90's phone cross-check)"
+                    f"platforms.yml: android (check) lost `{needle}` "
+                    "(BE-90's phone cross-check, BE-95's ble check)"
                 )
 
     shell = job_block(arch, "shell")
@@ -467,6 +578,7 @@ def check_gen_android(tracked: list[str], errors: list[str]) -> None:
         f"{GEN_REL}/app/src/main/AndroidManifest.xml",
         f"{GEN_REL}/app/proguard-rules.pro",
         f"{GEN_REL}/app/src/main/java/{APP_IDENTIFIER.replace('.', '/')}/MainActivity.kt",
+        BLE_KT_REL,
         f"{GEN_REL}/app/src/main/res/values/strings.xml",
         f"{GEN_REL}/buildSrc/build.gradle.kts",
         f"{GEN_REL}/.gitignore",
@@ -475,6 +587,14 @@ def check_gen_android(tracked: list[str], errors: list[str]) -> None:
     for path in required:
         if path not in tracked:
             errors.append(f"gen/android is tracked but {path} is missing")
+    for rel in BTLEPLUG_JAVA_FILES:
+        path = f"{JAVA_SOURCE_REL}/{rel}"
+        if path not in tracked:
+            errors.append(
+                f"gen/android is tracked but {path} is missing — btleplug's own Android "
+                "Java part is carried under gen/android/app/src/main/java (BE-95, "
+                "D-APK-6, Q54 = a)"
+            )
     for path in tracked:
         rel = path[len(GEN_REL) + 1 :] if path.startswith(GEN_REL + "/") else path
         name = rel.rsplit("/", 1)[-1]
@@ -694,6 +814,50 @@ def check_no_location_api(app_sources: dict[str, str], errors: list[str]) -> Non
                 )
 
 
+def check_ble_wiring(app_sources: dict[str, str], errors: list[str]) -> None:
+    """BE-95 (D-APK-6, Q54 = a): btleplug's init runs from the activity."""
+    ble = app_sources.get(BLE_KT_REL)
+    if ble is None:
+        errors.append(
+            f"{BLE_KT_REL} is missing — Ble.kt is the Android side of btleplug's "
+            "platform init (BE-95, D-APK-6, Q54 = a)"
+        )
+    else:
+        if "external fun nativeInit" not in ble:
+            errors.append(
+                f"{BLE_KT_REL}: missing `external fun nativeInit` — the JNI entry of "
+                "btleplug's platform init (BE-95)"
+            )
+        if "contextClassLoader" not in ble:
+            errors.append(
+                f"{BLE_KT_REL}: missing the contextClassLoader assignment — btleplug "
+                "looks its Java classes up through the thread's context class loader "
+                "(BE-95, D-APK-6)"
+            )
+    activity = app_sources.get(MAIN_ACTIVITY_REL)
+    if activity is None:
+        errors.append(
+            f"{MAIN_ACTIVITY_REL} is missing — MainActivity calls Ble.init() "
+            "(BE-95)"
+        )
+    else:
+        call = activity.find("Ble.init()")
+        if call == -1:
+            errors.append(
+                f"{MAIN_ACTIVITY_REL}: missing `Ble.init()` — btleplug::platform::init "
+                "runs on the activity's Java thread in MainActivity.onCreate (BE-95, "
+                "D-APK-6, Q54 = a)"
+            )
+        else:
+            after = activity.find("super.onCreate(savedInstanceState)")
+            if after != -1 and call < after:
+                errors.append(
+                    f"{MAIN_ACTIVITY_REL}: `Ble.init()` must run after "
+                    "`super.onCreate(savedInstanceState)` — the app's native library is "
+                    "loaded in super.onCreate (BE-95)"
+                )
+
+
 def check_all(sources: dict[str, Any]) -> list[str]:
     errors: list[str] = []
     check_config(sources["conf"], errors)
@@ -705,6 +869,7 @@ def check_all(sources: dict[str, Any]) -> list[str]:
     check_manifest(sources["manifest"], errors)
     check_proguard(sources["proguard"], errors)
     check_no_location_api(sources["app_sources"], errors)
+    check_ble_wiring(sources["app_sources"], errors)
     return errors
 
 
@@ -751,11 +916,13 @@ APK_JOB_FIXTURE = """  android-apk:
           test -f apps/phone/src-tauri/gen/android/app/build.gradle.kts
           test -f apps/phone/src-tauri/gen/android/gradlew
           test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/MainActivity.kt
+          test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/Ble.kt
+          test -f apps/phone/src-tauri/gen/android/app/src/main/java/com/nonpolynomial/btleplug/android/impl/Adapter.java
       - run: python3 scripts/android-version.py --write apps/phone/src-tauri/gen/android/app/tauri.properties
       - name: Build APK
         env:
           NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
-        run: cargo tauri android build --apk --target aarch64 --features shell,sim --ci
+        run: cargo tauri android build --apk --target aarch64 --features shell,ble --ci
       - name: Assert
         run: |
           aapt2 dump badging "$APK" | tee "$BADGING"
@@ -767,6 +934,13 @@ APK_JOB_FIXTURE = """  android-apk:
           grep -q "^uses-permission: name='android.permission.ACCESS_FINE_LOCATION'" "$PERMISSIONS"
           grep -q "^[[:space:]]*uses-feature-not-required: name='android.hardware.bluetooth_le'" "$BADGING"
           ! grep -q "^[[:space:]]*uses-feature: name='android.hardware.bluetooth_le'" "$BADGING"
+          unzip -p "$APK" 'classes*.dex' | strings -a > "$DEX_STRINGS"
+          grep -qF 'Lcom/nonpolynomial/btleplug/android/impl/Adapter;' "$DEX_STRINGS"
+          grep -qF 'Lcom/nonpolynomial/btleplug/android/impl/Peripheral;' "$DEX_STRINGS"
+          grep -qF 'Lio/github/gedgygedgy/rust/ops/FnAdapter;' "$DEX_STRINGS"
+          grep -qF 'Lio/github/gedgygedgy/rust/stream/Stream;' "$DEX_STRINGS"
+          unzip -l "$APK" > "$APK_LISTING"
+          grep -qF 'lib/arm64-v8a/libsb_shell_phone_lib.so' "$APK_LISTING"
       - uses: actions/upload-artifact@v4
         with:
           name: statsbiker-${{ env.VERSION_NAME }}-android-arm64-v8a
@@ -831,6 +1005,8 @@ def gen_tracked_files() -> list[str]:
         f"{GEN_REL}/app/proguard-rules.pro",
         f"{GEN_REL}/app/src/main/AndroidManifest.xml",
         f"{GEN_REL}/app/src/main/java/{APP_IDENTIFIER.replace('.', '/')}/MainActivity.kt",
+        BLE_KT_REL,
+        *(f"{JAVA_SOURCE_REL}/{rel}" for rel in BTLEPLUG_JAVA_FILES),
         f"{GEN_REL}/app/src/main/res/values/strings.xml",
         f"{GEN_REL}/buildSrc/build.gradle.kts",
     ]
@@ -864,6 +1040,7 @@ def valid_sources() -> dict[str, Any]:
             "    steps:\n"
             "      - run: cargo check -p sb-shell-phone --features shell --target aarch64-linux-android --locked\n"
             "      - run: cargo check -p sb-shell-phone --features shell,sim --target aarch64-linux-android --locked\n"
+            "      - run: cargo check -p sb-shell-phone --features ble --target aarch64-linux-android --locked\n"
             + APK_JOB_FIXTURE
         ),
         "arch": (
@@ -891,8 +1068,23 @@ def valid_sources() -> dict[str, Any]:
         "proguard": VALID_PROGUARD,
         "app_sources": {
             f"{SRC_TAURI_REL}/src/lib.rs": "pub fn run() {}\n",
-            f"{SRC_TAURI_REL}/gen/android/app/src/main/java/"
-            f"{APP_IDENTIFIER.replace('.', '/')}/MainActivity.kt": "class MainActivity : TauriActivity()\n",
+            MAIN_ACTIVITY_REL: (
+                "class MainActivity : TauriActivity() {\n"
+                "  override fun onCreate(savedInstanceState: Bundle?) {\n"
+                "    super.onCreate(savedInstanceState)\n"
+                "    Ble.init()\n"
+                "  }\n"
+                "}\n"
+            ),
+            BLE_KT_REL: (
+                "object Ble {\n"
+                "  @JvmStatic fun init(): Boolean {\n"
+                "    Thread.currentThread().contextClassLoader = javaClass.classLoader\n"
+                "    return nativeInit()\n"
+                "  }\n"
+                "  private external fun nativeInit(): Boolean\n"
+                "}\n"
+            ),
         },
         "git_ignore": {
             "gen_android": False,
@@ -957,7 +1149,7 @@ def self_test() -> list[str]:
     plant("generated-project upload back", lambda s: s.__setitem__("platforms", s["platforms"].replace("          name: statsbiker-${{ env.VERSION_NAME }}-android-arm64-v8a", "          name: android-generated-project")), "android-generated-project upload")
     plant("init run flag back", lambda s: s.__setitem__("platforms", s["platforms"].replace("      - run: test -s ui/dist/index.html", "      - run: echo \"TAURI_ANDROID_INIT_RAN=1\" >> \"$GITHUB_ENV\"")), "run-condition for an init call")
     plant("no android-version write", lambda s: s.__setitem__("platforms", s["platforms"].replace("scripts/android-version.py --write", "scripts/other.py")), "android-version.py --write")
-    plant("sim feature lost", lambda s: s.__setitem__("platforms", s["platforms"].replace("--features shell,sim", "--features shell")), "one-ABI sim APK build")
+    plant("radio feature lost", lambda s: s.__setitem__("platforms", s["platforms"].replace("--features shell,ble", "--features shell")), "one-ABI ble (radio) APK build")
     plant("no aapt2 badging", lambda s: s.__setitem__("platforms", s["platforms"].replace("dump badging", "dump xmltree")), "dump badging")
     plant("identifier assertion lost", lambda s: s.__setitem__("platforms", s["platforms"].replace("package: name='de.xy8000.statsbiker'", "package: name='de.lpeters3.statsbiker'")), "package name assertion")
     plant("versionCode assertion lost", lambda s: s.__setitem__("platforms", s["platforms"].replace("versionCode='${VERSION_CODE}'", "versionCode='1'")), "versionCode assertion")
@@ -969,13 +1161,14 @@ def self_test() -> list[str]:
     plant("build before the tree assertion", lambda s: s.__setitem__(
         "platforms",
         s["platforms"].replace("          test -f apps/phone/src-tauri/gen/android/app/src/main/AndroidManifest.xml\n", "").replace(
-            "cargo tauri android build --apk --target aarch64 --features shell,sim --ci",
-            "test -f apps/phone/src-tauri/gen/android/app/src/main/AndroidManifest.xml\n      - run: cargo tauri android build --apk --target aarch64 --features shell,sim --ci",
+            "cargo tauri android build --apk --target aarch64 --features shell,ble --ci",
+            "test -f apps/phone/src-tauri/gen/android/app/src/main/AndroidManifest.xml\n      - run: cargo tauri android build --apk --target aarch64 --features shell,ble --ci",
         ),
     ), "must run the committed-tree assertion before")
 
     # 4: other workflows
     plant("android (check) loses the phone check", lambda s: s.__setitem__("platforms", s["platforms"].replace("cargo check -p sb-shell-phone --features shell --target aarch64-linux-android --locked", "cargo check --workspace --target aarch64-linux-android --locked")), "android (check) lost")
+    plant("android (check) loses the ble phone check", lambda s: s.__setitem__("platforms", s["platforms"].replace("cargo check -p sb-shell-phone --features ble --target aarch64-linux-android --locked", "true")), "features ble")
     plant("shell matrix loses the phone", lambda s: s.__setitem__("arch", s["arch"].replace("sb-shell-phone", "sb-shell-other")), "shell matrix lost sb-shell-phone")
     plant("design job loses the gates", lambda s: s.__setitem__("ci", s["ci"].replace("python3 scripts/android-version.py --self-test\n", "")), "android-version.py --self-test")
 
@@ -990,6 +1183,15 @@ def self_test() -> list[str]:
     plant("gen/android tracked gradle wrapper missing", lambda s: s.__setitem__(
         "tracked_android", [f for f in gen_tracked_files() if not f.endswith("gradle-wrapper.jar")]
     ), "gradle-wrapper.jar is missing")
+    plant("gen/android tracked Ble.kt missing", lambda s: s.__setitem__(
+        "tracked_android", [f for f in gen_tracked_files() if f != BLE_KT_REL]
+    ), "Ble.kt is missing")
+    plant("gen/android tracked btleplug Adapter.java missing", lambda s: s.__setitem__(
+        "tracked_android", [f for f in gen_tracked_files() if not f.endswith("impl/Adapter.java")]
+    ), "btleplug/android/impl/Adapter.java is missing")
+    plant("gen/android tracked jni-utils FnAdapter.java missing", lambda s: s.__setitem__(
+        "tracked_android", [f for f in gen_tracked_files() if not f.endswith("ops/FnAdapter.java")]
+    ), "rust/ops/FnAdapter.java is missing")
 
     def tracked_plus(*extra: str) -> Any:
         def mutate(s: dict[str, Any]) -> None:
@@ -1227,6 +1429,109 @@ def self_test() -> list[str]:
         ),
         "proguard-rules.pro is missing",
     )
+
+    # 11: BE-95 (D-APK-6, Q54 = a) — the radio APK, the dex/native assertions
+    # and the init hook from the activity.
+    plant(
+        "apk job back to the sim variant",
+        lambda s: s.__setitem__(
+            "platforms", s["platforms"].replace("--features shell,ble --ci", "--features shell,sim --ci")
+        ),
+        "must not build the sim variant",
+    )
+    plant(
+        "dex string dump lost",
+        lambda s: s.__setitem__(
+            "platforms",
+            s["platforms"].replace("unzip -p \"$APK\" 'classes*.dex' | strings -a > \"$DEX_STRINGS\"", "true"),
+        ),
+        "the deterministic dex string dump",
+    )
+    plant(
+        "dex Adapter assertion lost",
+        lambda s: s.__setitem__(
+            "platforms",
+            s["platforms"].replace(
+                "grep -qF 'Lcom/nonpolynomial/btleplug/android/impl/Adapter;' \"$DEX_STRINGS\"", "true"
+            ),
+        ),
+        "btleplug/android/impl/Adapter;",
+    )
+    plant(
+        "dex jni-utils Stream assertion lost",
+        lambda s: s.__setitem__(
+            "platforms",
+            s["platforms"].replace(
+                "grep -qF 'Lio/github/gedgygedgy/rust/stream/Stream;' \"$DEX_STRINGS\"", "true"
+            ),
+        ),
+        "rust/stream/Stream;",
+    )
+    plant(
+        "native library assertion lost",
+        lambda s: s.__setitem__(
+            "platforms",
+            s["platforms"].replace(
+                "grep -qF 'lib/arm64-v8a/libsb_shell_phone_lib.so' \"$APK_LISTING\"", "true"
+            ),
+        ),
+        "is packaged in the APK",
+    )
+    plant(
+        "Ble.kt committed-tree assertion lost",
+        lambda s: s.__setitem__(
+            "platforms",
+            s["platforms"].replace(
+                "          test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/Ble.kt\n",
+                "",
+            ),
+        ),
+        "Ble.kt — the JNI init hook",
+    )
+    plant(
+        "btleplug Adapter.java committed-tree assertion lost",
+        lambda s: s.__setitem__(
+            "platforms",
+            s["platforms"].replace(
+                "          test -f apps/phone/src-tauri/gen/android/app/src/main/java/"
+                "com/nonpolynomial/btleplug/android/impl/Adapter.java\n",
+                "",
+            ),
+        ),
+        "carried btleplug Java source",
+    )
+    plant(
+        "MainActivity loses Ble.init()",
+        lambda s: s["app_sources"].__setitem__(
+            MAIN_ACTIVITY_REL, s["app_sources"][MAIN_ACTIVITY_REL].replace("Ble.init()", "")
+        ),
+        "missing `Ble.init()`",
+    )
+    plant(
+        "Ble.init() before super.onCreate",
+        lambda s: s["app_sources"].__setitem__(
+            MAIN_ACTIVITY_REL,
+            "override fun onCreate(savedInstanceState: Bundle?) {\n"
+            "    Ble.init()\n"
+            "    super.onCreate(savedInstanceState)\n"
+            "}\n",
+        ),
+        "must run after `super.onCreate(savedInstanceState)`",
+    )
+    plant(
+        "Ble.kt loses nativeInit",
+        lambda s: s["app_sources"].__setitem__(
+            BLE_KT_REL, s["app_sources"][BLE_KT_REL].replace("external fun nativeInit", "external fun other")
+        ),
+        "missing `external fun nativeInit`",
+    )
+    plant(
+        "Ble.kt loses the contextClassLoader line",
+        lambda s: s["app_sources"].__setitem__(
+            BLE_KT_REL, s["app_sources"][BLE_KT_REL].replace("contextClassLoader", "other")
+        ),
+        "missing the contextClassLoader assignment",
+    )
     return failures
 
 
@@ -1349,11 +1654,15 @@ def main(argv: list[str]) -> int:
         "PASS  check-android-build: phone tauri.conf.json (Q55 identifier, no version, "
         "autoIncrementVersionCode false, minSdk 24, frontendDist -> ui/dist), the "
         "android (apk, aarch64) job asserts the committed gen/android tree and never "
-        "runs init, aapt2 badging/permissions assertions (Bluetooth, location, optional "
-        "ble feature), android (check) + shell matrix, gen/android tracked without build "
-        "outputs, the BE-93 manifest (BT/location permissions, optional BLE feature, no "
-        "PLT-22 permissions), the btleplug ProGuard keep rules, no location API in the "
-        "app sources and no tracked keystore agree"
+        "runs init, builds the radio variant (shell,ble), asserts package/version/minSdk "
+        "with aapt2 badging, the Bluetooth/location permissions and the optional ble "
+        "feature (BE-93), the btleplug Java classes in the dex and the native library "
+        "in the APK (BE-95), android (check) (shell, shell,sim, ble) + shell matrix, "
+        "gen/android tracked without build outputs, the BE-93 manifest (BT/location "
+        "permissions, optional BLE feature, no PLT-22 permissions), the btleplug "
+        "ProGuard keep rules, the carried btleplug Java sources and Ble.kt (BE-95), "
+        "Ble.init() in MainActivity.onCreate, no location API in the app sources and "
+        "no tracked keystore agree"
     )
     return 0
 
