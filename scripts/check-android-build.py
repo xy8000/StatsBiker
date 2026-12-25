@@ -135,6 +135,19 @@ fails when:
      `aapt2 dump xmltree --file AndroidManifest.xml` assertions: exactly one
      `<service>`, `.RideRecordingService`, `foregroundServiceType` =
      connectedDevice (the flags bitmask 0x00000010), `android:exported` = false;
+ 16. BE-100 (PLT-22, PLT-21, PLT-12, §8.11, D-APK-12): `gen/android` loses
+     `RideRecordingService.kt` (the recording foreground service class) or its
+     contract tokens — `ServiceCompat.startForeground`,
+     `FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE`, `NotificationChannel`,
+     `IMPORTANCE_LOW`, `PRIORITY_LOW`, `setOngoing(true)`, `PARTIAL_WAKE_LOCK`,
+     the `"StatsBiker::ride"` wake-lock tag, `START_NOT_STICKY`,
+     `BLUETOOTH_CONNECT`/`BLUETOOTH_SCAN` prerequisite, `canPromote`,
+     `stopForeground` — or `Probe.kt` loses the notifications probe
+     (`NotificationManagerCompat.areNotificationsEnabled()`,
+     `notificationsEnabled`) or the running-activity accessor
+     (`currentActivity`) the JNI bridge uses; or the `android (apk, aarch64)`
+     job drops the `RideRecordingService.kt` committed-tree assertion or the
+     built APK's dex assertion `Lde/xy8000/statsbiker/RideRecordingService;`;
 
     python3 scripts/check-android-build.py
     python3 scripts/check-android-build.py --self-test
@@ -320,6 +333,43 @@ BLE_KT_REL = f"{PHONE_KOTLIN_REL}/Ble.kt"
 # from `MainActivity.onCreate` with the application context.
 SECRETS_KT_REL = f"{PHONE_KOTLIN_REL}/Secrets.kt"
 MAIN_ACTIVITY_REL = f"{PHONE_KOTLIN_REL}/MainActivity.kt"
+# BE-100 (PLT-22, D-APK-12): the recording foreground service class and the
+# host-probe glue it extends (the notification state and the running activity
+# the JNI bridge starts/stops the service from).
+RIDE_SERVICE_KT_REL = f"{PHONE_KOTLIN_REL}/RideRecordingService.kt"
+PROBE_KT_REL = f"{PHONE_KOTLIN_REL}/Probe.kt"
+RIDE_SERVICE_DEX_CLASS = f"L{APP_IDENTIFIER.replace('.', '/')}/RideRecordingService;"
+# The service source contract of BE-100 (the mechanism tokens of D-APK-12):
+# the ServiceCompat promotion with the connectedDevice type, the low-importance
+# channel and persistent ride-state notification, the partial wake lock with
+# its tag, START_NOT_STICKY and the Bluetooth prerequisite.
+RIDE_SERVICE_TOKENS = (
+    ("ServiceCompat.startForeground", "the ServiceCompat.startForeground promotion (BE-100)"),
+    (
+        "FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE",
+        "the connectedDevice foreground service type (BE-100, D-APK-12 (1))",
+    ),
+    ("NotificationChannel", "the notification channel (BE-100, API 26+)"),
+    ("IMPORTANCE_LOW", "the notification channel importance LOW (BE-100)"),
+    ("PRIORITY_LOW", "the notification priority LOW (BE-100)"),
+    ("setOngoing(true)", "the persistent notification (BE-100)"),
+    ("PARTIAL_WAKE_LOCK", "the partial wake lock (BE-100, D-APK-12 (3))"),
+    ('"StatsBiker::ride"', "the wake-lock tag StatsBiker::ride (BE-100)"),
+    ("START_NOT_STICKY", "START_NOT_STICKY (BE-100, D-APK-12 (6))"),
+    ("BLUETOOTH_CONNECT", "the BLUETOOTH_CONNECT runtime prerequisite (BE-100)"),
+    ("BLUETOOTH_SCAN", "the BLUETOOTH_SCAN runtime prerequisite (BE-100)"),
+    ("canPromote", "the connectedDevice prerequisite refusal (BE-100, D-APK-12 (2))"),
+    ("stopForeground", "the notification removal on stop (BE-100)"),
+)
+# The probe glue BE-100 extends: NotificationManagerCompat.areNotificationsEnabled
+# is the notifications state the probe reports, and the service bridge starts
+# from the running activity.
+PROBE_KT_TOKENS = (
+    ("notificationsEnabled", "Probe.notificationsEnabled() (BE-100)"),
+    ("NotificationManagerCompat", "NotificationManagerCompat (BE-100, §8.11)"),
+    ("areNotificationsEnabled", "areNotificationsEnabled() (BE-100, §8.11)"),
+    ("currentActivity", "Probe.currentActivity() (BE-100)"),
+)
 BLE_CHECK_COMMAND = (
     "cargo check -p sb-shell-phone --features ble "
     "--target aarch64-linux-android --locked"
@@ -517,6 +567,10 @@ def check_apk_job(platforms: str, errors: list[str]) -> None:
             "the assertion of the committed Secrets.kt — the Android credential store's JNI init hook (BE-96)",
         ),
         (
+            "test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/RideRecordingService.kt",
+            "the assertion of the committed RideRecordingService.kt — the recording foreground service (BE-100)",
+        ),
+        (
             "test -f apps/phone/src-tauri/gen/android/app/src/main/java/"
             "com/nonpolynomial/btleplug/android/impl/Adapter.java",
             "the assertion of the carried btleplug Java source (BE-95)",
@@ -597,6 +651,10 @@ def check_apk_job(platforms: str, errors: list[str]) -> None:
         (
             "unzip -p \"$APK\" 'classes*.dex' | strings -a",
             "the deterministic dex string dump of the built APK (BE-95)",
+        ),
+        (
+            RIDE_SERVICE_DEX_CLASS,
+            "the built APK's dex assertion of RideRecordingService (BE-100)",
         ),
         (
             NATIVE_LIBRARY,
@@ -1223,6 +1281,7 @@ def check_gen_android(tracked: list[str], errors: list[str]) -> None:
         f"{GEN_REL}/app/src/main/java/{APP_IDENTIFIER.replace('.', '/')}/MainActivity.kt",
         BLE_KT_REL,
         SECRETS_KT_REL,
+        RIDE_SERVICE_KT_REL,
         f"{GEN_REL}/app/src/main/res/values/strings.xml",
         f"{GEN_REL}/buildSrc/build.gradle.kts",
         f"{GEN_REL}/.gitignore",
@@ -1668,6 +1727,37 @@ def check_secret_store_wiring(app_sources: dict[str, str], errors: list[str]) ->
                 )
 
 
+def check_ride_recording_wiring(app_sources: dict[str, str], errors: list[str]) -> None:
+    """BE-100 (PLT-22, PLT-21, PLT-12, §8.11, D-APK-12): the recording
+    foreground service class and the probe glue it extends."""
+    service = app_sources.get(RIDE_SERVICE_KT_REL)
+    if service is None:
+        errors.append(
+            f"{RIDE_SERVICE_KT_REL} is missing — RideRecordingService.kt is the recording "
+            "foreground service class (BE-100, PLT-22, D-APK-12)"
+        )
+    else:
+        for token, label in RIDE_SERVICE_TOKENS:
+            if token not in service:
+                errors.append(
+                    f"{RIDE_SERVICE_KT_REL}: missing {label} (`{token}`) — BE-100 fixes the "
+                    "recording foreground service mechanism"
+                )
+    probe = app_sources.get(PROBE_KT_REL)
+    if probe is None:
+        errors.append(
+            f"{PROBE_KT_REL} is missing — the host probe glue carries the notifications "
+            "state and the running activity the service bridge starts from (BE-100)"
+        )
+    else:
+        for token, label in PROBE_KT_TOKENS:
+            if token not in probe:
+                errors.append(
+                    f"{PROBE_KT_REL}: missing {label} (`{token}`) — BE-100 extends the host "
+                    "probe glue"
+                )
+
+
 def check_all(sources: dict[str, Any]) -> list[str]:
     errors: list[str] = []
     check_config(sources["conf"], errors)
@@ -1683,6 +1773,7 @@ def check_all(sources: dict[str, Any]) -> list[str]:
     check_no_location_api(sources["app_sources"], errors)
     check_ble_wiring(sources["app_sources"], errors)
     check_secret_store_wiring(sources["app_sources"], errors)
+    check_ride_recording_wiring(sources["app_sources"], errors)
     return errors
 
 
@@ -1731,6 +1822,7 @@ APK_JOB_FIXTURE = """  android-apk:
           test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/MainActivity.kt
           test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/Ble.kt
           test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/Secrets.kt
+          test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/RideRecordingService.kt
           test -f apps/phone/src-tauri/gen/android/app/src/main/java/com/nonpolynomial/btleplug/android/impl/Adapter.java
       - run: python3 scripts/android-version.py --write apps/phone/src-tauri/gen/android/app/tauri.properties
       - name: Configure release signing from GitHub Secrets (BE-97, D-APK-8)
@@ -1798,6 +1890,7 @@ APK_JOB_FIXTURE = """  android-apk:
           grep -qF 'Lcom/nonpolynomial/btleplug/android/impl/Peripheral;' "$DEX_STRINGS"
           grep -qF 'Lio/github/gedgygedgy/rust/ops/FnAdapter;' "$DEX_STRINGS"
           grep -qF 'Lio/github/gedgygedgy/rust/stream/Stream;' "$DEX_STRINGS"
+          grep -qF 'Lde/xy8000/statsbiker/RideRecordingService;' "$DEX_STRINGS"
           unzip -l "$APK" > "$APK_LISTING"
           grep -qF 'lib/arm64-v8a/libsb_shell_phone_lib.so' "$APK_LISTING"
       - name: Assert the release signer with apksigner (BE-97, D-APK-8)
@@ -2105,8 +2198,10 @@ def gen_tracked_files() -> list[str]:
         f"{GEN_REL}/app/proguard-rules.pro",
         f"{GEN_REL}/app/src/main/AndroidManifest.xml",
         f"{GEN_REL}/app/src/main/java/{APP_IDENTIFIER.replace('.', '/')}/MainActivity.kt",
+        PROBE_KT_REL,
         BLE_KT_REL,
         SECRETS_KT_REL,
+        RIDE_SERVICE_KT_REL,
         *(f"{JAVA_SOURCE_REL}/{rel}" for rel in BTLEPLUG_JAVA_FILES),
         f"{GEN_REL}/app/src/main/res/values/strings.xml",
         f"{GEN_REL}/buildSrc/build.gradle.kts",
@@ -2197,6 +2292,31 @@ def valid_sources() -> dict[str, Any]:
                 "    nativeInit(context.applicationContext)\n"
                 "  }\n"
                 "  private external fun nativeInit(context: Context)\n"
+                "}\n"
+            ),
+            PROBE_KT_REL: (
+                "object Probe {\n"
+                "  internal fun currentActivity(): Activity? = activity\n"
+                "  @JvmStatic fun notificationsEnabled(): Boolean {\n"
+                "    return NotificationManagerCompat.from(act).areNotificationsEnabled()\n"
+                "  }\n"
+                "}\n"
+            ),
+            RIDE_SERVICE_KT_REL: (
+                "class RideRecordingService : Service() {\n"
+                "  companion object {\n"
+                "    fun canPromote(context: Context): Boolean = true\n"
+                "    @JvmStatic fun startRecording(): Boolean {\n"
+                "      ServiceCompat.startForeground(this, 1, n, "
+                "ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)\n"
+                "      return true\n"
+                "    }\n"
+                "  }\n"
+                "  // NotificationChannel NotificationManager.IMPORTANCE_LOW\n"
+                "  // NotificationCompat.PRIORITY_LOW setOngoing(true)\n"
+                "  // PowerManager.PARTIAL_WAKE_LOCK \"StatsBiker::ride\"\n"
+                "  // START_NOT_STICKY BLUETOOTH_CONNECT BLUETOOTH_SCAN\n"
+                "  // stopForeground(STOP_FOREGROUND_REMOVE)\n"
                 "}\n"
             ),
         },
@@ -2530,6 +2650,9 @@ def self_test() -> list[str]:
     plant("gen/android tracked Secrets.kt missing", lambda s: s.__setitem__(
         "tracked_android", [f for f in gen_tracked_files() if f != SECRETS_KT_REL]
     ), "Secrets.kt is missing")
+    plant("gen/android tracked RideRecordingService.kt missing", lambda s: s.__setitem__(
+        "tracked_android", [f for f in gen_tracked_files() if f != RIDE_SERVICE_KT_REL]
+    ), "RideRecordingService.kt is missing")
     plant("gen/android tracked btleplug Adapter.java missing", lambda s: s.__setitem__(
         "tracked_android", [f for f in gen_tracked_files() if not f.endswith("impl/Adapter.java")]
     ), "btleplug/android/impl/Adapter.java is missing")
@@ -3072,6 +3195,60 @@ def self_test() -> list[str]:
         ),
         "`Secrets.init(applicationContext)` must run after",
     )
+
+    # 16: BE-100 (PLT-22, PLT-21, PLT-12, §8.11, D-APK-12) — the recording
+    # foreground service class and the probe glue it extends.
+    plant(
+        "RideRecordingService.kt committed-tree assertion lost",
+        lambda s: s.__setitem__(
+            "platforms",
+            s["platforms"].replace(
+                "          test -f apps/phone/src-tauri/gen/android/app/src/main/java/"
+                "de/xy8000/statsbiker/RideRecordingService.kt\n",
+                "",
+            ),
+        ),
+        "RideRecordingService.kt — the recording foreground service",
+    )
+    plant(
+        "dex RideRecordingService assertion lost",
+        lambda s: s.__setitem__(
+            "platforms",
+            s["platforms"].replace(
+                "grep -qF 'Lde/xy8000/statsbiker/RideRecordingService;' \"$DEX_STRINGS\"",
+                "true",
+            ),
+        ),
+        "dex assertion of RideRecordingService",
+    )
+    plant(
+        "RideRecordingService.kt missing",
+        lambda s: s["app_sources"].pop(RIDE_SERVICE_KT_REL, None),
+        "RideRecordingService.kt is missing",
+    )
+    plant(
+        "Probe.kt missing",
+        lambda s: s["app_sources"].pop(PROBE_KT_REL, None),
+        "Probe.kt is missing",
+    )
+    for token, _label in RIDE_SERVICE_TOKENS:
+        plant(
+            f"RideRecordingService.kt loses {token}",
+            lambda s, t=token: s["app_sources"].__setitem__(
+                RIDE_SERVICE_KT_REL,
+                s["app_sources"][RIDE_SERVICE_KT_REL].replace(t, "__missing__"),
+            ),
+            token,
+        )
+    for token, _label in PROBE_KT_TOKENS:
+        plant(
+            f"Probe.kt loses {token}",
+            lambda s, t=token: s["app_sources"].__setitem__(
+                PROBE_KT_REL,
+                s["app_sources"][PROBE_KT_REL].replace(t, "__missing__"),
+            ),
+            token,
+        )
 
     # 14: BE-98 (PLT-01, D-APK-8, NFR-64) — the release workflow's android job,
     # the asset naming pattern, the verification before upload, the release
@@ -3650,6 +3827,7 @@ def main(argv: list[str]) -> int:
         "Bluetooth/location permissions and the optional ble feature (BE-93), the "
         "foreground-service permissions and the one connectedDevice <service> with "
         "aapt2 dump xmltree (BE-99), the "
+        "RideRecordingService class in the dex (BE-100), the "
         "btleplug Java classes in the dex and the native library in the APK (BE-95), "
         "asserts the signer with apksigner verify --print-certs --verbose against "
         "ANDROID_CERT_SHA256 (BE-97), removes the keystore and keystore.properties, "
@@ -3659,7 +3837,8 @@ def main(argv: list[str]) -> int:
         "(BT/location permissions, optional BLE feature), the BE-99 manifest "
         "(the four recording foreground-service permissions, the one "
         "RideRecordingService with connectedDevice and exported=false, no other "
-        "service or receiver), the "
+        "service or receiver), the BE-100 RideRecordingService.kt source contract and "
+        "Probe.kt glue tokens, the "
         "btleplug ProGuard keep rules, the carried btleplug Java sources and Ble.kt "
         "(BE-95), Ble.init() in MainActivity.onCreate, no location API in the app "
         "sources, only the three signing secrets. references, signing key material "

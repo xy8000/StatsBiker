@@ -205,6 +205,7 @@ jobs:
           test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/MainActivity.kt
           test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/Ble.kt
           test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/Secrets.kt
+          test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/RideRecordingService.kt
           test -f apps/phone/src-tauri/gen/android/app/src/main/java/com/nonpolynomial/btleplug/android/impl/Adapter.java
           test ! -e apps/phone/src-tauri/gen/android/app/tauri.properties
           test ! -e apps/phone/src-tauri/gen/android/local.properties
@@ -344,6 +345,9 @@ jobs:
           grep -qF 'Lcom/nonpolynomial/btleplug/android/impl/Peripheral;' "$DEX_STRINGS"
           grep -qF 'Lio/github/gedgygedgy/rust/ops/FnAdapter;' "$DEX_STRINGS"
           grep -qF 'Lio/github/gedgygedgy/rust/stream/Stream;' "$DEX_STRINGS"
+          # BE-100 (PLT-22, PLT-12, D-APK-12): the recording foreground service
+          # class RideRecordingService.kt is compiled into the APK's dex.
+          grep -qF 'Lde/xy8000/statsbiker/RideRecordingService;' "$DEX_STRINGS"
           APK_LISTING="$RUNNER_TEMP/apk-listing.txt"
           unzip -l "$APK" > "$APK_LISTING"
           grep -qF 'lib/arm64-v8a/libsb_shell_phone_lib.so' "$APK_LISTING"

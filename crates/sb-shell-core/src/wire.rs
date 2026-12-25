@@ -23,7 +23,9 @@ use std::sync::Arc;
 
 use sb_adapter_store::{SqliteStore, TemplateFolder};
 use sb_app::{AppError, SessionSettings, WorkoutFlow, WorkoutLibrary};
-use sb_ports::{ClockPort, HostCapabilitiesPort, PortError, SecretPort, TrainerPort};
+use sb_ports::{
+    ClockPort, HostCapabilitiesPort, PortError, RideRecordingPort, SecretPort, TrainerPort,
+};
 
 use crate::clock::SystemClock;
 
@@ -146,6 +148,41 @@ fn library_error(error: AppError) -> PortError {
     match error {
         AppError::Port(port) => port,
         other => PortError::Store(format!("template library: {other}")),
+    }
+}
+
+/// The recording foreground service control (BE-100, PLT-22): on the Android
+/// phone the recording foreground service (`RideRecordingService`, JNI into
+/// `gen/android`) is asked to start on a ride start, follow the paused state
+/// and stop on the ride end; on every other target there is no service and
+/// the laptop path is untouched.
+#[cfg(target_os = "android")]
+pub(crate) fn select_recording() -> Arc<dyn RideRecordingPort + Send + Sync> {
+    Arc::new(sb_adapter_android::AndroidRecording::new())
+}
+
+/// No recording foreground service on this platform (the laptop and the host
+/// tests): every state change is refused and nothing happens.
+#[cfg(not(target_os = "android"))]
+pub(crate) fn select_recording() -> Arc<dyn RideRecordingPort + Send + Sync> {
+    Arc::new(NoRideRecording)
+}
+
+#[cfg(not(target_os = "android"))]
+struct NoRideRecording;
+
+#[cfg(not(target_os = "android"))]
+impl RideRecordingPort for NoRideRecording {
+    fn start_recording(&self) -> bool {
+        false
+    }
+
+    fn set_recording_paused(&self, _paused: bool) -> bool {
+        false
+    }
+
+    fn stop_recording(&self) -> bool {
+        false
     }
 }
 

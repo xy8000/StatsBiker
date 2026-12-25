@@ -46,7 +46,8 @@ architecture table (`apps/README.md`, `docs/architecture/README.md`).
   Tracked: `build.gradle.kts`, `settings.gradle`, `gradle.properties`,
   the gradle wrapper (`gradlew`, `gradlew.bat`, `gradle/wrapper/`),
   `app/build.gradle.kts`, `app/src/main/AndroidManifest.xml`,
-  `app/proguard-rules.pro`, `MainActivity.kt`, `Ble.kt`, `Probe.kt`, the
+  `app/proguard-rules.pro`, `MainActivity.kt`, `Ble.kt`, `Probe.kt`,
+  `Secrets.kt`, `RideRecordingService.kt`, the
   carried btleplug Java sources (`app/src/main/java/com/nonpolynomial/…`,
   `app/src/main/java/io/github/gedgygedgy/…`), the `res/` resources and
   `buildSrc/`. **Not tracked**
@@ -109,6 +110,56 @@ plus the four permissions and no other, the one service with one type and
 `exported="false"`, no other service or receiver) and the `android (apk,
 aarch64)` job asserts the four permissions with `aapt2 dump permissions` and
 the one `<service>` with `aapt2 dump xmltree --file AndroidManifest.xml`.
+
+**The recording foreground service (BE-100, PLT-22, PLT-21, PLT-12, §8.11;
+D-APK-12).** `gen/android/app/src/main/java/de/xy8000/statsbiker/
+RideRecordingService.kt` is the `Service` behind the manifest’s one
+`connectedDevice` `<service>`. Its `onStartCommand` refuses to promote unless
+the `connectedDevice` runtime prerequisite holds — at least one of
+`BLUETOOTH_CONNECT` / `BLUETOOTH_SCAN` granted on API 31+, the legacy
+`BLUETOOTH` permission below, on API 26+ (API 34+ throws `SecurityException`
+otherwise, D-APK-12 (2)) — creates the `IMPORTANCE_LOW` notification channel
+(API 26+), promotes itself with `ServiceCompat.startForeground` and
+`FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE` on API 30+ (0 below), posts the
+persistent (`setOngoing(true)`, `PRIORITY_LOW`) ride-state notification
+(recording / paused plus §8.11’s sentence “A ride is running; a trainer drop
+is reported with the screen off”) updated on ride-state changes, acquires
+`PowerManager.newWakeLock(PARTIAL_WAKE_LOCK, "StatsBiker::ride")` while the
+ride records (released on stop, D-APK-12 (3)) and returns **`START_NOT_STICKY`**
+(D-APK-12 (6); the system never restarts a phantom service, the app’s own
+recovery reopens the ride, BE-103). `POST_NOTIFICATIONS` is not required to
+start the service: when notifications are denied the ride still records and
+the notification appears only in the Task Manager (`Active apps`), not in
+the drawer (§8.11).
+
+**The bridge choice (BE-100):** a **JNI call** into the `@JvmStatic` methods
+of the `RideRecordingService` companion object (`startRecording`,
+`setRecordingState(paused)`, `stopRecording`), not a Tauri mobile plugin class
+— the JNI pattern BE-94 already proved in the `android (apk)` job.
+`crates/sb-adapter-android/src/recording.rs` is the Rust side
+(`AndroidRecording` behind the new `sb_ports::RideRecordingPort`, over the
+same `Probe`-attached activity’s class loader as the probe), unit-tested on
+the host over a fake bridge; `sb-shell-core::wire` selects it under
+`cfg(target_os = "android")` and no-service elsewhere (the laptop path is
+untouched). `sb-shell-core::service.rs` calls it when a ride starts (`go`,
+`start_free_ride`, `resume_unfinished_ride`), posts the paused / recording
+state on `pause` / `resume` (a paused ride keeps the service) and stops it
+when the ride ends (`finish_ride`, `start_fresh`); it starts no service
+without a ride. The probe’s answers become real: `notifications` is
+`NotificationManagerCompat.areNotificationsEnabled()` (the `Probe.notificationsEnabled`
+JNI method, §8.11) and `background_recording` is `true` only when the service
+can promote (API 26+ and the Bluetooth runtime prerequisite, D-APK-12 (2)).
+`scripts/check-android-build.py` asserts `RideRecordingService.kt` is
+committed, the service’s mechanism tokens (channel / `IMPORTANCE_LOW` /
+`PRIORITY_LOW` / `PARTIAL_WAKE_LOCK` / `"StatsBiker::ride"` /
+`START_NOT_STICKY` / the Bluetooth prerequisite), the `Probe.kt` glue tokens
+and the built APK’s dex class
+`de/xy8000/statsbiker/RideRecordingService` with `--self-test` plants; the
+`sb-shell-core` tests drive the shell over `sb_testkit::FakeRideRecording`.
+**The screen-off ride, the drawer / Active-apps notification, the
+denied-permission behaviour and the wake-lock release at finish are proven on
+the device only** (operator acceptance, BE-105). `apps/phone/README.md` (this
+file) names the same facts; `docs/architecture/README.md` records the port.
 
 **The radio build (BE-95, D-APK-6, Q54 = a).** btleplug's own Android Java part
 at the pinned version (`btleplug 0.13.5`, the version in `Cargo.lock`) is
@@ -191,11 +242,13 @@ one-ride and BLE pass on the phone is the operator's device acceptance at the
 stop point after order 66** (recorded on BE-98's card; checklist in
 [`docs/planning/android-apk-plan.md`](../../docs/planning/android-apk-plan.md) §7 step 6).
 
-Not here yet: the recording foreground service class `RideRecordingService.kt`
-(BE-100 starts it on a ride, posts the ride-state notification and holds the
-partial wake lock; the screen-off ride is the device acceptance, BE-105); the
-phone APK is built by `android (apk, aarch64)` on every PR
-(BE-91/BE-95/BE-97/BE-99) and shipped as a release asset by BE-98.
+Not here yet: the awake-screen flag on the workout screen (BE-101/BE-102), the
+reopen with a gap after a system-initiated kill on the phone (BE-103), the
+suspended-radio statement (BE-104) and the PLT-22 device-acceptance pass
+(BE-105: the screen-off ride, the drawer / Active-apps notification, the
+denied-permission behaviour and the wake-lock release at finish); the phone
+APK is built by `android (apk, aarch64)` on every PR
+(BE-91/BE-95/BE-97/BE-99/BE-100) and shipped as a release asset by BE-98.
 
 ## Toolchain and checks
 
@@ -211,7 +264,7 @@ GitHub Actions jobs are the gate:
 - `architecture.yml` `shell` matrix — the phone shell on Linux with
   `webkit2gtk` (`--features shell` and `--features shell,sim`), like the
   laptop;
-- `android (apk, aarch64)` (BE-91/BE-92/BE-93/BE-95/BE-97/BE-99) asserts the
+- `android (apk, aarch64)` (BE-91/BE-92/BE-93/BE-95/BE-97/BE-99/BE-100) asserts the
   committed `gen/android` tree (it does **not** call `tauri android init`),
   writes `gen/android/app/tauri.properties` from `Cargo.toml`, reads the
   release keystore from the three GitHub Secrets into
@@ -226,7 +279,8 @@ GitHub Actions jobs are the gate:
   `aapt2 dump xmltree --file AndroidManifest.xml`, the optional `bluetooth_le`
   feature (`uses-feature-not-required`, never `uses-feature`), the btleplug Java
   classes in the dex string pool (`com.nonpolynomial.**`,
-  `io.github.gedgygedgy.**`) and the native library
+  `io.github.gedgygedgy.**`), the recording foreground service class
+  `de/xy8000/statsbiker/RideRecordingService` in the dex and the native library
   `lib/arm64-v8a/libsb_shell_phone_lib.so` with `unzip`/`strings`, and — when
   the signing secrets are set — asserts the signer with `apksigner verify
   --print-certs --verbose` against the repository variable
@@ -244,7 +298,10 @@ GitHub Actions jobs are the gate:
   `keystore.properties`), the root `.gitignore` not shadowing `gen/android`
   and ignoring signing key material, the BE-93 manifest, the BE-99 recording
   foreground-service manifest contract (the four permissions and the one
-  `connectedDevice` service, no other service or receiver), the ProGuard keep
+  `connectedDevice` service, no other service or receiver), the BE-100
+  `RideRecordingService.kt` source contract (channel, `IMPORTANCE_LOW`,
+  `PRIORITY_LOW`, `PARTIAL_WAKE_LOCK`, `START_NOT_STICKY`, the Bluetooth
+  prerequisite) and the `Probe.kt` glue tokens, the ProGuard keep
   rules, the carried btleplug Java sources and `Ble.kt`/`Ble.init()` (BE-95),
   no location API in the phone sources and no tracked keystore.
 
@@ -271,8 +328,11 @@ and [`android-apk-questions.md`](../../docs/planning/android-apk-questions.md)):
   notification, wake/screen state, reopen-into-the-same-ride after a system
   kill, the suspended-radio statement; BE-94 and the plan amendment after
   order 60). BE-99 declares the four foreground-service permissions and the one
-  `connectedDevice` `<service>` in the manifest; the service class itself
-  (BE-100) and the screen-off ride are still open.
+  `connectedDevice` `<service>` in the manifest; BE-100 implements the service
+  (`RideRecordingService.kt`), the ride-state notification, the partial wake
+  lock, the JNI bridge and the probe’s real `background_recording` /
+  `notifications` answers. The screen-off ride is the operator’s device
+  acceptance (BE-105).
 - **Q57 = b** — the Android keystore (`keyring-core` +
   `android-native-keyring-store`) goes into `sb-adapter-secret`, so the phone
   can upload (BE-96).

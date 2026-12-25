@@ -27,6 +27,19 @@
 //! OS ask is its settings screen (the battery-optimisation list, the app's
 //! OS settings page) — the same route `open_settings` takes for a denied row.
 //!
+//! **The recording foreground service (BE-100, PLT-22).** The probe's
+//! `background_recording` answer is the platform question the service
+//! depends on: it is `true` only when the recording foreground service can
+//! promote — the API level where `startForegroundService` and the
+//! notification channel exist (API 26 / Android 8) and the `connectedDevice`
+//! runtime prerequisite of D-APK-12 (2): at least one of `BLUETOOTH_CONNECT` /
+//! `BLUETOOTH_SCAN` granted on API 31+, the legacy install-time `BLUETOOTH`
+//! permission below. Otherwise it is `false`, no service is started and the
+//! capability matrix / §8.11 state what is off. The `notifications` answer is
+//! `NotificationManagerCompat.areNotificationsEnabled()` — the OS permission
+//! on API 33+ and the app's own notification toggle on every API level —
+//! read per call over the bridge.
+//!
 //! **What is proven where.** The mapping above is unit-tested over the fake
 //! bridge ([`crate::bridge::AndroidBridge`]); the JNI bridge
 //! ([`crate::jni_bridge`]) and with it the dialogs, their denial and the
@@ -51,6 +64,11 @@ pub const API_BLUETOOTH_RUNTIME: u32 = 31;
 /// Android 13 / API 33: `POST_NOTIFICATIONS` is a runtime permission; below it
 /// notifications are granted without a dialog.
 pub const API_POST_NOTIFICATIONS: u32 = 33;
+
+/// Android 8 / API 26: `startForegroundService` and the notification channel
+/// exist — the API level the recording foreground service can promote from
+/// (BE-100, PLT-22).
+pub const API_FOREGROUND_SERVICE: u32 = 26;
 
 /// The legacy Bluetooth permission (API ≤ 30).
 pub const PERMISSION_BLUETOOTH: &str = "android.permission.BLUETOOTH";
@@ -195,19 +213,34 @@ impl AndroidProbe {
             .collect()
     }
 
-    /// Whether notifications are allowed on this phone: the OS permission
-    /// state of the `notifications` row — the same answer the setup row
-    /// carries, so the diagnostics matrix and the setup screen cannot
-    /// disagree (§8.11).
+    /// Whether notifications are allowed on this phone:
+    /// `NotificationManagerCompat.areNotificationsEnabled()` as the JNI bridge
+    /// reads it — the runtime permission on API 33+ and the app's notification
+    /// toggle on every API level (BE-100, §8.11).
     fn notifications_allowed(&self) -> bool {
+        self.bridge.notifications_enabled()
+    }
+
+    /// Whether the recording foreground service can promote on this phone
+    /// (BE-100, PLT-22): the API level carries `startForegroundService` and
+    /// the notification channel (API 26 / Android 8) and the `connectedDevice`
+    /// runtime prerequisite of D-APK-12 (2) is granted — at least one of
+    /// `BLUETOOTH_CONNECT` / `BLUETOOTH_SCAN` on API 31+, the legacy
+    /// install-time `BLUETOOTH` permission below. `false` otherwise: the
+    /// capability matrix says background recording is off and the shell
+    /// starts no service.
+    fn background_recording(&self) -> bool {
         let api_level = self.bridge.api_level();
-        row_backing(SetupPermissionRow::Notifications, api_level).is_some_and(|backing| {
-            row_state(
-                self.bridge.as_ref(),
-                SetupPermissionRow::Notifications,
-                backing,
-            ) == SetupPermissionState::Granted
-        })
+        if api_level < API_FOREGROUND_SERVICE {
+            return false;
+        }
+        if api_level >= API_BLUETOOTH_RUNTIME {
+            [PERMISSION_BLUETOOTH_CONNECT, PERMISSION_BLUETOOTH_SCAN]
+                .into_iter()
+                .any(|permission| self.bridge.permission_state(permission) == OsState::Granted)
+        } else {
+            self.bridge.permission_state(PERMISSION_BLUETOOTH) == OsState::Granted
+        }
     }
 }
 
@@ -225,9 +258,10 @@ impl HostCapabilitiesPort for AndroidProbe {
             // it (BE-95, D-APK-4): the `sim` APK answers `ble: false`.
             ble: cfg!(feature = "ble"),
             ant: false,
-            // PLT-22's background recording becomes an OS answer in BE-100;
-            // until then the matrix says `notOnThisDevice` (BE-94).
-            background_recording: false,
+            // BE-100 (PLT-22, PLT-12): the OS answer — true only when the
+            // recording foreground service can promote (API level and the
+            // Bluetooth runtime prerequisite, D-APK-12 (2)).
+            background_recording: self.background_recording(),
             notifications: self.notifications_allowed(),
         }
     }
@@ -285,6 +319,9 @@ mod tests {
         permissions: BTreeMap<String, OsState>,
         battery: OsState,
         background: OsState,
+        /// Scripted `NotificationManagerCompat.areNotificationsEnabled()`
+        /// answer; `None` derives it from API level and POST_NOTIFICATIONS.
+        notifications: Option<bool>,
         grant_on_request: bool,
         activity: bool,
         /// One entry per `request_permissions` call: the permissions asked
@@ -302,6 +339,7 @@ mod tests {
                 permissions: BTreeMap::new(),
                 battery: OsState::NotAsked,
                 background: OsState::Granted,
+                notifications: None,
                 grant_on_request: false,
                 activity: true,
                 requests: Vec::new(),
@@ -341,6 +379,12 @@ mod tests {
 
         fn background(self, state: OsState) -> Self {
             self.locked().background = state;
+            self
+        }
+
+        /// Script `NotificationManagerCompat.areNotificationsEnabled()`.
+        fn notifications(self, enabled: bool) -> Self {
+            self.locked().notifications = Some(enabled);
             self
         }
 
@@ -395,6 +439,22 @@ mod tests {
 
         fn background_activity(&self) -> OsState {
             self.locked().background
+        }
+
+        fn notifications_enabled(&self) -> bool {
+            let api_level = self.api_level;
+            let state = self.locked();
+            if let Some(enabled) = state.notifications {
+                return enabled;
+            }
+            // Derive like Android does when the test scripts no toggle: below
+            // API 33 notifications are allowed; on API 33+ POST_NOTIFICATIONS
+            // is the runtime permission.
+            if api_level >= API_POST_NOTIFICATIONS {
+                state.permissions.get(PERMISSION_POST_NOTIFICATIONS) == Some(&OsState::Granted)
+            } else {
+                true
+            }
         }
 
         fn request_permissions(&mut self, permissions: &[&str]) -> bool {
@@ -769,7 +829,7 @@ mod tests {
         assert!(!granted.host_capabilities().ant);
         assert!(
             !granted.host_capabilities().background_recording,
-            "BE-94: background_recording stays false until BE-100"
+            "BE-100: no Bluetooth permission granted → the recording service cannot promote"
         );
         assert_eq!(
             granted.host_capabilities().ble,
@@ -806,5 +866,97 @@ mod tests {
         assert!(matches!(refused, PortError::Unavailable(_)));
         assert!(refused.is_permanent());
         assert!(idle.settings().is_empty());
+    }
+
+    /// BE-100 (PLT-22, PLT-12, D-APK-12 (2)): `background_recording` is `true`
+    /// only when the recording foreground service can promote — API 26+ and
+    /// the Bluetooth runtime prerequisite of the `connectedDevice` type.
+    #[test]
+    fn background_recording_is_true_only_when_the_service_can_promote() {
+        // API 33: one of BLUETOOTH_CONNECT / BLUETOOTH_SCAN granted is enough.
+        let connect = FakeBridge::at(33)
+            .permission(PERMISSION_BLUETOOTH_CONNECT, OsState::Granted)
+            .permission(PERMISSION_BLUETOOTH_SCAN, OsState::NotAsked);
+        assert!(
+            AndroidProbe::with_bridge(connect)
+                .host_capabilities()
+                .background_recording
+        );
+
+        let scan = FakeBridge::at(33)
+            .permission(PERMISSION_BLUETOOTH_CONNECT, OsState::Denied)
+            .permission(PERMISSION_BLUETOOTH_SCAN, OsState::Granted);
+        assert!(
+            AndroidProbe::with_bridge(scan)
+                .host_capabilities()
+                .background_recording
+        );
+
+        // None granted (or only the legacy permission below API 31) → false.
+        let none = FakeBridge::at(33)
+            .permission(PERMISSION_BLUETOOTH_CONNECT, OsState::Denied)
+            .permission(PERMISSION_BLUETOOTH_SCAN, OsState::Denied)
+            .permission(PERMISSION_BLUETOOTH, OsState::Granted);
+        assert!(
+            !AndroidProbe::with_bridge(none)
+                .host_capabilities()
+                .background_recording
+        );
+
+        // API 30: no runtime Bluetooth permission exists; the legacy install
+        // permission is the prerequisite.
+        let legacy = FakeBridge::at(30).permission(PERMISSION_BLUETOOTH, OsState::Granted);
+        assert!(
+            AndroidProbe::with_bridge(legacy.clone())
+                .host_capabilities()
+                .background_recording
+        );
+        legacy
+            .locked()
+            .permissions
+            .insert(PERMISSION_BLUETOOTH.into(), OsState::Denied);
+        assert!(
+            !AndroidProbe::with_bridge(legacy)
+                .host_capabilities()
+                .background_recording
+        );
+
+        // Below API 26 (Android 8) the foreground service cannot promote at all.
+        let old = FakeBridge::at(25).permission(PERMISSION_BLUETOOTH, OsState::Granted);
+        assert!(
+            !AndroidProbe::with_bridge(old)
+                .host_capabilities()
+                .background_recording
+        );
+    }
+
+    /// BE-100 (§8.11): the `notifications` capability is
+    /// `NotificationManagerCompat.areNotificationsEnabled()` — the runtime
+    /// permission on API 33+ and the app's own toggle on every API level.
+    #[test]
+    fn notifications_capability_is_the_os_notification_state() {
+        // API 33: permission granted but the app's notifications switched off
+        // in the OS → false.
+        let toggled_off = FakeBridge::at(33)
+            .permission(PERMISSION_POST_NOTIFICATIONS, OsState::Granted)
+            .notifications(false);
+        assert!(
+            !AndroidProbe::with_bridge(toggled_off)
+                .host_capabilities()
+                .notifications
+        );
+
+        // Below API 33 there is no runtime permission: the app toggle decides,
+        // both ways.
+        assert!(
+            AndroidProbe::with_bridge(FakeBridge::at(31).notifications(true))
+                .host_capabilities()
+                .notifications
+        );
+        assert!(
+            !AndroidProbe::with_bridge(FakeBridge::at(31).notifications(false))
+                .host_capabilities()
+                .notifications
+        );
     }
 }

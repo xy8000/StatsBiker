@@ -27,6 +27,7 @@ pub mod gear_watts;
 pub mod history;
 pub mod library;
 pub mod planned;
+pub mod recording;
 pub mod remembered;
 pub mod report;
 pub mod retention;
@@ -56,6 +57,7 @@ pub use history::{
 };
 pub use library::{LibraryLoad, LibrarySourcePort, StarterRestore};
 pub use planned::{PlannedEntry, PlannedEntryPort};
+pub use recording::RideRecordingPort;
 pub use remembered::{RememberedDevice, RememberedDevicesPort};
 pub use report::{DiagnosticsReportEntry, diagnostics_report_entry};
 pub use retention::{

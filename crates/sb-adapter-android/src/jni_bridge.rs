@@ -21,6 +21,7 @@ use jni::{Env, EnvUnowned, JValue, JavaVM, jni_sig, jni_str};
 use sb_ports::SetupPermissionRow;
 
 use crate::bridge::{AndroidBridge, OsState};
+use crate::recording::RecordingBridge;
 
 /// The JavaVM of the app process: captured once, when Kotlin first attaches
 /// the running activity.
@@ -87,6 +88,67 @@ fn with_probe<T>(
     .flatten()
 }
 
+/// Attach this thread and run `call` against the Kotlin
+/// `RideRecordingService` class (its companion object's `@JvmStatic` methods)
+/// through the running activity's class loader (BE-100). `None` when no
+/// activity was attached yet or the call failed.
+fn with_recording_service<T>(
+    call: impl FnOnce(&mut Env<'_>, &JClass<'_>) -> jni::errors::Result<T>,
+) -> Option<T> {
+    let vm = VM.get()?;
+    let activity = ACTIVITY.lock().ok()?.as_ref()?.clone();
+    vm.attach_current_thread(|env: &mut Env<'_>| -> jni::errors::Result<Option<T>> {
+        let class = LoaderContext::FromObject(activity.as_obj()).load_class(
+            env,
+            jni_str!("de.xy8000.statsbiker.RideRecordingService"),
+            true,
+        )?;
+        Ok(Some(call(env, &class)?))
+    })
+    .ok()
+    .flatten()
+}
+
+/// The production recording control: calls the static methods of
+/// `RideRecordingService` (`gen/android/.../RideRecordingService.kt`) over
+/// JNI. A failed call answers `false` — never a panic and never a phantom
+/// service.
+#[derive(Debug, Default, Clone, Copy)]
+pub(crate) struct JniRecording;
+
+impl RecordingBridge for JniRecording {
+    fn start(&self) -> bool {
+        with_recording_service(|env, class| {
+            let answer =
+                env.call_static_method(class, jni_str!("startRecording"), jni_sig!("()Z"), &[])?;
+            answer.z()
+        })
+        .unwrap_or(false)
+    }
+
+    fn set_paused(&self, paused: bool) -> bool {
+        with_recording_service(|env, class| {
+            let answer = env.call_static_method(
+                class,
+                jni_str!("setRecordingState"),
+                jni_sig!("(Z)Z"),
+                &[JValue::Bool(paused)],
+            )?;
+            answer.z()
+        })
+        .unwrap_or(false)
+    }
+
+    fn stop(&self) -> bool {
+        with_recording_service(|env, class| {
+            let answer =
+                env.call_static_method(class, jni_str!("stopRecording"), jni_sig!("()Z"), &[])?;
+            answer.z()
+        })
+        .unwrap_or(false)
+    }
+}
+
 /// Read a `-> String` answer of `Probe` as the OS state word it carries. A
 /// failed call is a denial, never a granted permission.
 fn state_of(
@@ -148,6 +210,19 @@ impl AndroidBridge for JniBridge {
             let text: JString = env.cast_local::<JString>(object)?;
             text.try_to_string(env)
         })
+    }
+
+    fn notifications_enabled(&self) -> bool {
+        with_probe(|env, class| {
+            let answer = env.call_static_method(
+                class,
+                jni_str!("notificationsEnabled"),
+                jni_sig!("()Z"),
+                &[],
+            )?;
+            answer.z()
+        })
+        .unwrap_or(false)
     }
 
     fn request_permissions(&mut self, permissions: &[&str]) -> bool {
