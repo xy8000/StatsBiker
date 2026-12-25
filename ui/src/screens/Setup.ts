@@ -17,11 +17,15 @@
 //     — the 08 Setup master uses the same list tile as 10 Pair device
 //     (`open-fixes.md` item 12) and the laptop uses the same tile so the
 //     status column cannot drift (audit L06 P1). A denied row prints what
-//     stops working in place of the purpose line and offers `Retry`, which
-//     asks again; **on a platform with no rows (the Linux laptop, Q47 = a) the
-//     screen shows no permission block at all** — never a checkbox for a
-//     permission it cannot request. The row's dot is recoloured per state from
-//     this screen's CSS (the component's dot is the success green);
+//     stops working in place of the purpose line and offers `Open settings`
+//     beside `Retry`: `Open settings` calls `open_permission_settings { row }`
+//     (BE-94, UI-51 — the route into the OS settings screen) and re-reads
+//     `setup_state()`, so a grant made in settings turns the row `granted`
+//     and removes both actions; `Retry` asks again (`ask_permission { row }`).
+//     **On a platform with no rows (the Linux laptop, Q47 = a) the screen
+//     shows no permission block at all** — never a checkbox for a permission
+//     it cannot request. The row's dot is recoloured per state from this
+//     screen's CSS (the component's dot is the success green);
 //   - the `YOUR NUMBERS` block: FTP on the contract `Stepper` (44 px cells,
 //     WKT-16's 150–400 W bounds kept invisible per the operator decision of
 //     2026-12-20, `defaults to 200 W` shown while `ftpIsDefault`), writing
@@ -38,12 +42,12 @@
 //     the wide composition uses the LaptopShell footer primary
 //     (`setFooterAction`, ISSUE-249) and the frame's single 1152 column.
 //
-// Recorded deviations (`ui/README.md`): no `open_permission_settings` command
-// exists in the RC-13 contract, so the denied row offers `Retry` only (the
-// route into OS settings is a follow-up); the frames' `150 – 300 W` /
+// Recorded deviations (`ui/README.md`): the frames' `150 – 300 W` /
 // `150 – 220 bpm` bounds lines are stale against WK-16 / ANA-12 and stay
 // hidden; the `08 Setup · Continue` second-step frames carry no requirement
-// row and are not built.
+// row and are not built. The Linux laptop raises no permission rows (Q47 =
+// a), so no denied row appears there; its `open_permission_settings` call
+// would be a non-retryable refusal (the port has no such route).
 //
 // Every colour, type step, radius and spacing resolves from the token layer;
 // no colour literal, no custom property defined locally, no `@media`. Every
@@ -61,6 +65,7 @@ import { t, type StringKey } from "../copy/strings";
 import {
   askPermission,
   completeSetup,
+  openPermissionSettings,
   saveMaxHr,
   saveSettings,
   setupState,
@@ -273,7 +278,8 @@ export class ScreenSetup extends SbElement {
   #maxHrBusy = false;
   #maxHrDraft = "";
   #maxHrToken = 0;
-  // The permission ask (`ask_permission { row }`).
+  // The permission asks and the route into OS settings
+  // (`ask_permission { row }`, `open_permission_settings { row }`).
   #permissionBusy = false;
   #permissionToken = 0;
   // `Continue` (`complete_setup`).
@@ -532,6 +538,37 @@ export class ScreenSetup extends SbElement {
   }
 
   /**
+   * Open this app's OS settings screen for one denied permission row
+   * (`open_permission_settings { row }`, BE-94, UI-51, PLT-21, §8.11) and
+   * re-read `setup_state()` on the answer: a grant made in settings turns the
+   * row `granted` and removes both actions. A refusal (a platform with no
+   * such route, an unknown row word) leaves the row as it was and prints the
+   * reason on the error line.
+   */
+  private requestPermissionSettings(row: string): void {
+    const word = row.trim();
+    if (word === "" || this.#permissionBusy || this.#dto === null) return;
+    this.#permissionBusy = true;
+    this.#actionError = null;
+    this.requestRender();
+    const token = ++this.#permissionToken;
+    openPermissionSettings(word).then(
+      () => {
+        if (token !== this.#permissionToken || !this.isConnected) return;
+        this.#permissionBusy = false;
+        this.requestRender();
+        this.load();
+      },
+      (error: unknown) => {
+        if (token !== this.#permissionToken || !this.isConnected) return;
+        this.#permissionBusy = false;
+        this.#actionError = `${t("screens.setup.failed.settings")} (${toErrorDto(error).message})`;
+        this.requestRender();
+      }
+    );
+  }
+
+  /**
    * The one `Continue`: `complete_setup { ftpW, maxHrBpm, maxHrSource }` marks
    * the first run done, writes the athlete values through the core's settings
    * rules and answers the rebuilt `SetupDto` with `firstRun: false`. On the
@@ -648,13 +685,28 @@ export class ScreenSetup extends SbElement {
     wrapper.append(tile);
 
     if (state === "denied") {
+      // The route into the OS settings screen beside the ask again (§8.11:
+      // "offers the route into system settings and a retry").
+      const actions = document.createElement("div");
+      actions.className = "sb-screen-setup__permission-actions";
+
+      const settings = document.createElement("button");
+      settings.type = "button";
+      settings.className = "sb-screen-setup__permission-settings";
+      settings.textContent = t("screens.setup.permission.openSettings");
+      settings.disabled = this.#permissionBusy;
+      settings.addEventListener("click", () => this.requestPermissionSettings(word));
+      actions.append(settings);
+
       const retry = document.createElement("button");
       retry.type = "button";
       retry.className = "sb-screen-setup__permission-retry";
       retry.textContent = t("screens.setup.permission.retry");
       retry.disabled = this.#permissionBusy;
       retry.addEventListener("click", () => this.requestPermission(word));
-      wrapper.append(retry);
+      actions.append(retry);
+
+      wrapper.append(actions);
     }
     return wrapper;
   }

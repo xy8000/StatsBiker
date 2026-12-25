@@ -111,6 +111,17 @@
   background-color: var(--color-status-warning);
 }
 
+/* The denied row's actions (UI-51): the route into the OS settings screen
+ * beside the ask again, side by side and wrapping on a narrow width. */
+.sb-screen-setup__permission-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.sb-screen-setup__permission-settings,
 .sb-screen-setup__permission-retry,
 .sb-screen-setup__max-hr-set {
   display: inline-flex;
@@ -131,6 +142,7 @@
   cursor: pointer;
 }
 
+.sb-screen-setup__permission-settings:disabled,
 .sb-screen-setup__permission-retry:disabled,
 .sb-screen-setup__max-hr-set:disabled {
   border-color: var(--color-border-subtle);
@@ -138,6 +150,7 @@
   cursor: default;
 }
 
+.sb-screen-setup__permission-settings:focus-visible,
 .sb-screen-setup__permission-retry:focus-visible,
 .sb-screen-setup__max-hr-set:focus-visible,
 .sb-screen-setup__max-hr-input:focus-visible {
@@ -286,7 +299,7 @@
   background-color: transparent;
 }
 
-.sb-screen-setup[data-layout="wide"] .sb-screen-setup__permission-retry {
+.sb-screen-setup[data-layout="wide"] .sb-screen-setup__permission-actions {
   margin-block-start: var(--space-2);
 }
 
