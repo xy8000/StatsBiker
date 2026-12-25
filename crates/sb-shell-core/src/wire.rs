@@ -43,8 +43,9 @@ pub struct Runtime {
     pub log: SqliteStore,
     pub trainer: Box<dyn TrainerPort + Send>,
     /// The host capability probe chosen beside the trainer (BE-47, PLT-12):
-    /// `BleProbe` under `ble`, `SimProbe` under `sim`, `NoProbe` otherwise.
-    /// The shell reads it per call; nothing is cached at boot.
+    /// `BleProbe` under `ble`, `SimProbe` under `sim`, `NoProbe` otherwise —
+    /// on Android the Android probe (BE-94). The shell reads it per call;
+    /// nothing is cached at boot.
     pub probe: Box<dyn HostCapabilitiesPort + Send>,
     /// The workout library the three-tap flow lists and chooses from. It is
     /// owned here so the shell is the one composition root that decides where
@@ -137,23 +138,51 @@ fn select_adapter() -> (
     Box<dyn TrainerPort + Send>,
     Box<dyn HostCapabilitiesPort + Send>,
 ) {
+    (select_trainer(), select_probe())
+}
+
+/// The trainer adapter: `ble` → the radio, `sim` → the simulator, neither →
+/// `NoTrainer` (PLT-12, Q9 = a).
+fn select_trainer() -> Box<dyn TrainerPort + Send> {
     #[cfg(feature = "ble")]
     {
-        (
-            Box::new(sb_adapter_ble::BleTrainer::new()),
-            Box::new(sb_adapter_ble::BleProbe::new()),
-        )
+        Box::new(sb_adapter_ble::BleTrainer::new())
     }
     #[cfg(all(feature = "sim", not(feature = "ble")))]
     {
-        (
-            Box::new(sb_adapter_sim::SimTrainer::new()),
-            Box::new(sb_adapter_sim::SimProbe::new()),
-        )
+        Box::new(sb_adapter_sim::SimTrainer::new())
     }
     #[cfg(not(any(feature = "ble", feature = "sim")))]
     {
-        (Box::new(NoTrainer), Box::new(NoProbe))
+        Box::new(NoTrainer)
+    }
+}
+
+/// The host capability probe. On the phone it is the Android probe (BE-94,
+/// PLT-21, PLT-12) in every feature build: it owns the OS permission rows the
+/// setup screen lists, the one dialog a row raises, the settings route of a
+/// denied row and the Android capability answers. On every other target the
+/// probe is chosen beside the trainer: `BleProbe` under `ble`, `SimProbe`
+/// under `sim`, `NoProbe` otherwise.
+#[cfg(target_os = "android")]
+fn select_probe() -> Box<dyn HostCapabilitiesPort + Send> {
+    Box::new(sb_adapter_android::AndroidProbe::new())
+}
+
+/// The host capability probe of the laptop (unchanged since BE-47/BE-78).
+#[cfg(not(target_os = "android"))]
+fn select_probe() -> Box<dyn HostCapabilitiesPort + Send> {
+    #[cfg(feature = "ble")]
+    {
+        Box::new(sb_adapter_ble::BleProbe::new())
+    }
+    #[cfg(all(feature = "sim", not(feature = "ble")))]
+    {
+        Box::new(sb_adapter_sim::SimProbe::new())
+    }
+    #[cfg(not(any(feature = "ble", feature = "sim")))]
+    {
+        Box::new(NoProbe)
     }
 }
 
@@ -277,7 +306,7 @@ mod tests {
 
     /// A build with neither feature names no radio stack and answers
     /// `ble: false` from its probe (BE-47, PLT-12).
-    #[cfg(not(any(feature = "ble", feature = "sim")))]
+    #[cfg(all(not(any(feature = "ble", feature = "sim")), not(target_os = "android")))]
     #[test]
     fn a_build_with_neither_feature_answers_no_ble() {
         let dir = temp_dir("no-probe");
@@ -297,7 +326,7 @@ mod tests {
     /// The `sim` build wires the simulator's probe: BLE available, ANT+ not,
     /// background recording not (PLT-22 out of v0.4), notifications allowed
     /// (BE-47, BE-78, A-BLE-2).
-    #[cfg(all(feature = "sim", not(feature = "ble")))]
+    #[cfg(all(feature = "sim", not(feature = "ble"), not(target_os = "android")))]
     #[test]
     fn the_sim_build_reports_ble_and_no_ant() {
         let dir = temp_dir("sim-probe");

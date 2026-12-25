@@ -21,7 +21,8 @@ shell = ["dep:tauri", "dep:tauri-plugin-dialog"]
 sim = ["dep:sb-adapter-sim"]
 # Direct BLE, carried into the shell from the adapter. Opt-in, so the default
 # build and the `sim` build never compile the radio stack (PLT-18, NFR-56).
-ble = ["dep:sb-adapter-ble", "sb-adapter-ble/ble"]
+# On the phone the Android probe answers `ble` from the same feature (BE-94).
+ble = ["dep:sb-adapter-ble", "sb-adapter-ble/ble", "sb-adapter-android/ble"]
 
 [dependencies]
 sb-domain = { workspace = true }
@@ -60,6 +61,13 @@ tauri = { workspace = true, optional = true, features = ["wry"] }
 # (Q32 = c, BE-38, UI-44): optional under the `shell` feature so the sim build
 # names no dialog.
 tauri-plugin-dialog = { workspace = true, optional = true }
+
+# The Android host probe (BE-94, PLT-21, PLT-12): the phone's OS permission
+# rows, the one dialog a row raises and the OS-settings route. Android target
+# only — on every other target the probe is chosen beside the trainer (BleProbe,
+# SimProbe, NoProbe) and no Android crate enters the graph.
+[target.'cfg(target_os = "android")'.dependencies]
+sb-adapter-android = { workspace = true }
 
 [dev-dependencies]
 # The shell's own unit tests use ManualClock (and the port doubles) so ride

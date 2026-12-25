@@ -1268,6 +1268,25 @@ pub async fn ask_permission(state: State<'_, AppState>, row: String) -> Result<S
     .await
 }
 
+/// Open this app's OS settings screen for one permission row (BE-94, UI-51,
+/// PLT-21, §8.11): the route a denied setup row offers beside `Retry`. The JS
+/// payload is `{ row }` (one of the five PLT-21 row words); the answer is the
+/// rebuilt `SetupDto`, re-read after the route was opened. An unknown row word
+/// and a platform with no such route (the Linux laptop, Q47 = a) are
+/// non-retryable `ErrorDto`s.
+#[tauri::command]
+pub async fn open_permission_settings(
+    state: State<'_, AppState>,
+    row: String,
+) -> Result<SetupDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.open_permission_settings(&row)
+    })
+    .await
+}
+
 /// Finish the first-run setup (BE-79, RC-13, PLT-21): validate the athlete
 /// values through the settings rules, write them through the settings paths
 /// and mark the first run done, answering the rebuilt `SetupDto` with

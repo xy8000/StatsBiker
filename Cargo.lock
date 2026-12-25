@@ -3264,6 +3264,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "sb-adapter-android"
+version = "0.1.17"
+dependencies = [
+ "jni 0.22.4",
+ "sb-ports",
+]
+
+[[package]]
 name = "sb-adapter-ble"
 version = "0.1.17"
 dependencies = [
@@ -3371,6 +3379,7 @@ version = "0.1.17"
 dependencies = [
  "chrono",
  "rustix",
+ "sb-adapter-android",
  "sb-adapter-ble",
  "sb-adapter-export",
  "sb-adapter-secret",

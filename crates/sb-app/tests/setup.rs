@@ -13,8 +13,8 @@
 //! the no-dialog platform keeps its empty list.
 
 use sb_app::{
-    AppError, Settings, ask_permission, complete_setup, setup_athlete_view, setup_permission_rows,
-    setup_state,
+    AppError, Settings, ask_permission, complete_setup, open_permission_settings,
+    setup_athlete_view, setup_permission_rows, setup_state,
 };
 use sb_domain::{DomainError, MaxHrSource};
 use sb_ports::{
@@ -385,6 +385,83 @@ fn ask_permission_delegates_to_the_platform_and_answers_the_rebuilt_view() {
         .expect("the location row is reported");
     assert_eq!(location.state, "denied", "the reported state comes back");
     assert_eq!(reported.asked, vec![SetupPermissionRow::Location]);
+}
+
+#[test]
+fn open_permission_settings_opens_the_route_and_rereads_the_rebuilt_setup_view() {
+    /// A probe with an OS-settings route (BE-94: the Android probe's shape):
+    /// it records the row the route was opened for and — like a grant made in
+    /// the OS settings — flips that row to `granted` when the route opens.
+    struct SettingsRouteProbe {
+        rows: Vec<SetupPermission>,
+        opened: Vec<SetupPermissionRow>,
+    }
+
+    impl HostCapabilitiesPort for SettingsRouteProbe {
+        fn host_capabilities(&self) -> HostCapabilities {
+            HostCapabilities::default()
+        }
+
+        fn permission_rows(&self) -> Vec<SetupPermission> {
+            self.rows.clone()
+        }
+
+        fn open_settings(&mut self, row: SetupPermissionRow) -> Result<(), sb_ports::PortError> {
+            self.opened.push(row);
+            for reported in &mut self.rows {
+                if reported.row == row {
+                    reported.state = SetupPermissionState::Granted;
+                }
+            }
+            Ok(())
+        }
+    }
+
+    let settings = InMemorySettings::new();
+    let mut probe = SettingsRouteProbe {
+        rows: vec![
+            row(
+                SetupPermissionRow::BluetoothScan,
+                SetupPermissionState::Granted,
+            ),
+            row(SetupPermissionRow::Location, SetupPermissionState::Denied),
+        ],
+        opened: Vec::new(),
+    };
+
+    let view = open_permission_settings(&mut probe, &settings, SetupPermissionRow::Location)
+        .expect("the settings route opens and the view is re-read");
+    assert_eq!(
+        probe.opened,
+        vec![SetupPermissionRow::Location],
+        "BE-94: the probe is asked to open the row's OS settings screen"
+    );
+    let words: Vec<(&str, &str)> = view
+        .permission_rows
+        .iter()
+        .map(|row| (row.row, row.state))
+        .collect();
+    assert_eq!(
+        words,
+        [("bluetoothScan", "granted"), ("location", "granted")],
+        "the view is rebuilt from the probe after the route opened (UI-51)"
+    );
+    assert!(view.first_run, "opening settings never completes setup");
+
+    // A platform with no settings route (the Linux laptop, Q47 = a): the
+    // refusal is the port's `Unavailable` — non-retryable — and the probe is
+    // still the one asked; nothing is opened.
+    let mut linux = FakeProbe::default();
+    let error = open_permission_settings(&mut linux, &settings, SetupPermissionRow::Location)
+        .expect_err("the laptop has no OS settings route");
+    assert!(matches!(
+        error,
+        AppError::Port(sb_ports::PortError::Unavailable(_))
+    ));
+    assert!(
+        !error.is_retryable(),
+        "BE-94: a platform with no such route refuses non-retryably"
+    );
 }
 
 #[test]

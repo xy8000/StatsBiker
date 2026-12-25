@@ -10,6 +10,7 @@
 //! radio, and the answer is read per call rather than cached at boot: a probe
 //! whose answer flips is answered flipped on the next call.
 
+use crate::error::PortError;
 use crate::setup::{SetupPermission, SetupPermissionRow, SetupPermissionState};
 
 /// What this host can do (BE-47, BE-78, PLT-12).
@@ -55,6 +56,19 @@ pub trait HostCapabilitiesPort {
             .into_iter()
             .find(|reported| reported.row == row)
             .map_or(SetupPermissionState::NotAsked, |reported| reported.state)
+    }
+
+    /// Open this platform's OS settings screen for one permission row (BE-94,
+    /// UI-51, PLT-21, §8.11: "a denied row … offers the route into system
+    /// settings and a retry"). `Ok(())` when the platform started its settings
+    /// route for `row`; `Err(PortError::Unavailable(..))` on a platform with
+    /// no such route — the Linux laptop of Q47 = a — which the shell answers
+    /// as a non-retryable refusal. The default is that refusal; the Android
+    /// probe raises this app's OS settings screen (BE-94).
+    fn open_settings(&mut self, _row: SetupPermissionRow) -> Result<(), PortError> {
+        Err(PortError::Unavailable(
+            "this platform has no OS settings screen for permission rows",
+        ))
     }
 }
 
@@ -142,6 +156,27 @@ mod tests {
         assert_eq!(
             one_row.ask_permission(SetupPermissionRow::Notifications),
             SetupPermissionState::NotAsked
+        );
+    }
+
+    #[test]
+    fn the_default_settings_route_is_a_non_retryable_refusal() {
+        // BE-94, UI-51: a platform that raises no OS dialog raises no OS
+        // settings route for a permission row either (the Linux laptop,
+        // Q47 = a) — a permanent refusal, never a silent Ok.
+        let mut no_dialog = PreferBle;
+        let refused = no_dialog
+            .open_settings(SetupPermissionRow::Location)
+            .expect_err("the default has no settings route");
+        assert!(matches!(refused, crate::PortError::Unavailable(_)));
+        assert!(
+            refused.is_permanent(),
+            "a platform with no such route is never retried"
+        );
+        assert_eq!(
+            no_dialog.permission_rows(),
+            Vec::new(),
+            "the refusal changes no row"
         );
     }
 }

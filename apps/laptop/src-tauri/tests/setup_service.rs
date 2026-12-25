@@ -13,13 +13,16 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use sb_adapter_store::SqliteStore;
 use sb_app::WorkoutLibrary;
-use sb_ports::{HostCapabilities, SetupPermission, SetupPermissionRow, SetupPermissionState};
+use sb_ports::{
+    HostCapabilities, HostCapabilitiesPort, SetupPermission, SetupPermissionRow,
+    SetupPermissionState,
+};
 use sb_shell_laptop::{Runtime, Shell};
 use sb_testkit::{FakeProbe, FakeTrainer, InMemorySecrets, ManualClock};
 
@@ -52,16 +55,20 @@ impl Drop for TempDir {
     }
 }
 
-fn runtime_in(dir: &TempDir, probe: &FakeProbe) -> Runtime {
+fn runtime_with_probe(dir: &TempDir, probe: Box<dyn HostCapabilitiesPort + Send>) -> Runtime {
     Runtime {
         clock: Arc::new(ManualClock::new(1_797_444_000_000)),
         log: SqliteStore::open_in_data_dir(dir.path()).expect("the store opens"),
         trainer: Box::new(FakeTrainer::default()),
-        probe: Box::new(probe.clone()),
+        probe,
         library: WorkoutLibrary::starter(),
         upload_base_url: sb_shell_laptop::DEFAULT_UPLOAD_BASE_URL.to_owned(),
         secrets: Box::new(InMemorySecrets::new()),
     }
+}
+
+fn runtime_in(dir: &TempDir, probe: &FakeProbe) -> Runtime {
+    runtime_with_probe(dir, Box::new(probe.clone()))
 }
 
 fn row(row: SetupPermissionRow, state: SetupPermissionState) -> SetupPermission {
@@ -320,6 +327,121 @@ fn a_corrupt_store_makes_the_setup_commands_fail_loudly_and_non_retryably() {
         .setup_state()
         .expect_err("the store still holds no settings row");
     assert!(!error.retryable);
+    shell.shutdown();
+}
+
+#[test]
+fn open_permission_settings_opens_the_rows_route_and_refuses_without_one() {
+    /// A probe with an OS settings route (BE-94: the Android probe's shape):
+    /// it records the row the route was opened for and reports that row
+    /// `granted` afterwards, like a grant made in the OS settings.
+    struct SettingsRouteProbe {
+        rows: Vec<SetupPermission>,
+        opened: Arc<Mutex<Vec<SetupPermissionRow>>>,
+    }
+
+    impl HostCapabilitiesPort for SettingsRouteProbe {
+        fn host_capabilities(&self) -> HostCapabilities {
+            HostCapabilities::default()
+        }
+
+        fn permission_rows(&self) -> Vec<SetupPermission> {
+            self.rows.clone()
+        }
+
+        fn open_settings(&mut self, row: SetupPermissionRow) -> Result<(), sb_ports::PortError> {
+            self.opened
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .push(row);
+            for reported in &mut self.rows {
+                if reported.row == row {
+                    reported.state = SetupPermissionState::Granted;
+                }
+            }
+            Ok(())
+        }
+    }
+
+    let dir = TempDir::new("open-settings");
+    let opened = Arc::new(Mutex::new(Vec::new()));
+    let probe = SettingsRouteProbe {
+        rows: vec![
+            row(SetupPermissionRow::Location, SetupPermissionState::Denied),
+            row(
+                SetupPermissionRow::Notifications,
+                SetupPermissionState::NotAsked,
+            ),
+        ],
+        opened: Arc::clone(&opened),
+    };
+    let shell = Shell::from_runtime(runtime_with_probe(&dir, Box::new(probe)), SLOW_TICK)
+        .expect("the shell opens");
+
+    // BE-94, UI-51: the command opens the row's OS settings screen and answers
+    // the rebuilt SetupDto — the setup state re-read after the route opened.
+    let after = shell
+        .open_permission_settings("location")
+        .expect("the route opens and the setup state is re-read");
+    assert_eq!(
+        *opened
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()),
+        vec![SetupPermissionRow::Location],
+        "the probe was asked for the row"
+    );
+    let words: Vec<(&str, &str)> = after
+        .permission_rows
+        .iter()
+        .map(|reported| (reported.row, reported.state))
+        .collect();
+    assert_eq!(
+        words,
+        [("location", "granted"), ("notifications", "notAsked")],
+        "the rebuilt DTO carries the state re-read after the route opened"
+    );
+    assert!(after.first_run, "opening settings completes no setup");
+
+    // An unknown row word is refused non-retryably before the probe is asked.
+    let refused = shell
+        .open_permission_settings("notARow")
+        .expect_err("an unknown row word is refused");
+    assert!(!refused.retryable);
+    assert_eq!(
+        opened
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .len(),
+        1,
+        "the probe was not called for an unknown row"
+    );
+    shell.shutdown();
+
+    // The Linux laptop's probe has no settings route (Q47 = a): the refusal
+    // is non-retryable and the rows stay unchanged.
+    let dir = TempDir::new("no-settings-route");
+    let probe = FakeProbe::default();
+    let shell = Shell::from_runtime(runtime_in(&dir, &probe), SLOW_TICK).expect("the shell opens");
+    let refused = shell
+        .open_permission_settings("location")
+        .expect_err("the laptop has no OS settings route");
+    assert!(
+        !refused.retryable,
+        "BE-94: a platform with no such route refuses non-retryably"
+    );
+    assert!(
+        refused.message.contains("no OS settings screen"),
+        "the message names the reason: {}",
+        refused.message
+    );
+    assert!(
+        shell
+            .setup_state()
+            .expect("the setup state still answers")
+            .permission_rows
+            .is_empty(),
+        "the refusal changes no row"
+    );
     shell.shutdown();
 }
 
