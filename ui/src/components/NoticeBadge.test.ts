@@ -92,6 +92,7 @@ describe("NoticeBadge rendering", () => {
     expect(el.getAttribute("data-state")).toBe("active");
     expect(el.querySelector<HTMLElement>(".sb-notice-badge__icon")?.hidden).toBe(false);
     expect(el.querySelector<HTMLElement>(".sb-notice-badge__cleared")?.hidden).toBe(true);
+    expect(el.clearedCount).toBeNull();
   });
 
   it("shows the catalogue cleared count while none is set", async () => {

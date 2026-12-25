@@ -104,6 +104,9 @@ describe("DialogDanger rendering", () => {
       "Cancel",
       "Primary"
     ]);
+    // The property getters report the defaults the element was created with.
+    expect(el.primaryLabel).toBe(t("components.dialogDanger.primary"));
+    expect(el.secondaryLabel).toBe(t("components.dialogDanger.secondary"));
   });
 
   it("hides the body line and the rule when the body is cleared", async () => {
