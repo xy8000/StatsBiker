@@ -28,6 +28,7 @@ import { ScaleStepper } from "../components/ScaleStepper";
 import { SegmentedControl } from "../components/SegmentedControl";
 import { Stepper } from "../components/Stepper";
 import { t } from "../copy/strings";
+import { setTransport } from "../ipc";
 import type { NoticeDto, SessionStateDto, SignalDto } from "../ipc";
 import { Gauge } from "../ride/Gauge";
 import { RideGraph, planSegments } from "../ride/RideGraph";
@@ -4008,5 +4009,74 @@ describe("04 Workout — a warm-up ramp reads as a ramp (ISSUE-324)", () => {
     expect(screen.querySelector(".sb-current-block__sub")?.textContent).toBe(
       "203 W · 90 % FTP"
     );
+  });
+});
+
+describe("04 Workout screen — the display awake flag (BE-102, PLT-22)", () => {
+  afterEach(() => {
+    setTransport(null);
+    document.body.replaceChildren();
+  });
+
+  it("calls set_screen_awake(true) once on mount and set_screen_awake(false) once on unmount", async () => {
+    const calls: Array<{ command: string; args?: Record<string, unknown> | undefined }> = [];
+    setTransport(async (command, args) => {
+      calls.push({ command, args });
+      return null;
+    });
+    const awakeCalls = () => calls.filter((call) => call.command === "set_screen_awake");
+
+    const root = document.createElement("div");
+    document.body.append(root);
+    Workout.mount(root, { route: "workout", navigate: vi.fn() });
+    await flush();
+    expect(awakeCalls()).toEqual([{ command: "set_screen_awake", args: { awake: true } }]);
+
+    // Polls while the screen stays visible never repeat the call.
+    Workout.update(fixtureDto());
+    await flush();
+    Workout.update(fixtureDto());
+    await flush();
+    expect(awakeCalls()).toHaveLength(1);
+
+    // Leaving the route (Summary, History or ride end — the shell unmounts the
+    // screen) clears the flag exactly once; a second unmount sends nothing.
+    Workout.unmount();
+    await flush();
+    expect(awakeCalls()).toEqual([
+      { command: "set_screen_awake", args: { awake: true } },
+      { command: "set_screen_awake", args: { awake: false } }
+    ]);
+    Workout.unmount();
+    await flush();
+    expect(awakeCalls()).toHaveLength(2);
+  });
+
+  it("swallows a refused set_screen_awake and leaves the workout screen rendered", async () => {
+    const calls: string[] = [];
+    setTransport(async (command) => {
+      calls.push(command);
+      if (command === "set_screen_awake") {
+        return Promise.reject({ message: "no activity window", retryable: false });
+      }
+      return null;
+    });
+
+    const root = document.createElement("div");
+    document.body.append(root);
+    Workout.mount(root, { route: "workout", navigate: vi.fn() });
+    Workout.update(fixtureDto());
+    await flush();
+
+    // The refusal breaks nothing: the screen renders the ride and the flag
+    // both ways stays swallowed.
+    const screen = root.querySelector("sb-screen-workout") as ScreenWorkout | null;
+    expect(screen).not.toBeNull();
+    expect(screen?.querySelector("sb-ride-header h1")?.textContent).toBe("10 min at 90 %");
+    expect(calls.filter((command) => command === "set_screen_awake")).toHaveLength(1);
+
+    expect(() => Workout.unmount()).not.toThrow();
+    await flush();
+    expect(calls.filter((command) => command === "set_screen_awake")).toHaveLength(2);
   });
 });

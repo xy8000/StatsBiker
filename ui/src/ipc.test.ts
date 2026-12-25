@@ -39,6 +39,7 @@ import {
   setFreeTarget,
   setRepeats,
   setGear,
+  setScreenAwake,
   setSourcePriority,
   setSyncSwitch,
   setTransport,
@@ -378,6 +379,24 @@ describe("backup and restore command wrappers (UI-44, DATA-10)", () => {
     expect(source).toContain('invoke<BackupResultDto>("backup_store", { destinationPath })');
     expect(source).toContain('invoke<RestorePreviewDto>("restore_preview", { sourcePath })');
     expect(source).toContain('invoke<RestoreResultDto>("restore_backup", { sourcePath, confirmed })');
+  });
+});
+
+describe("screen-awake wrapper (BE-102, PLT-22)", () => {
+  it("sends set_screen_awake with the awake flag in both directions", async () => {
+    const calls: Array<{ command: string; args?: Record<string, unknown> | undefined }> = [];
+    setTransport(async (command, args) => {
+      calls.push({ command, args });
+      return null;
+    });
+
+    await setScreenAwake(true);
+    await setScreenAwake(false);
+
+    expect(calls).toEqual([
+      { command: "set_screen_awake", args: { awake: true } },
+      { command: "set_screen_awake", args: { awake: false } }
+    ]);
   });
 });
 

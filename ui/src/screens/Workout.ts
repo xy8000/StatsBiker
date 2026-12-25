@@ -218,7 +218,14 @@ import { StatTarget } from "../components/StatTarget";
 import { StatTrio } from "../components/StatTrio";
 import { Stepper } from "../components/Stepper";
 import { t } from "../copy/strings";
-import type { ErrorDto, LiveReadoutDto, NoticeDto, OverviewBlockDto, SessionStateDto } from "../ipc";
+import {
+  setScreenAwake,
+  type ErrorDto,
+  type LiveReadoutDto,
+  type NoticeDto,
+  type OverviewBlockDto,
+  type SessionStateDto
+} from "../ipc";
 import { SbElement, setAttributeIfChanged, setHiddenIfChanged } from "../lib/element";
 import {
   LeadInCountdown,
@@ -2549,6 +2556,11 @@ export function mount(root: HTMLElement, ctx: ScreenContext): void {
   screen.wide = ctx.wide === true;
   active = screen;
   root.replaceChildren(screen);
+  // The display is held awake exactly while the workout screen is visible
+  // (PLT-22, BE-102): the shell sets the phone's window flag (BE-101; a no-op
+  // on the laptop). A refused call is swallowed — the ride never depends on
+  // the screen flag.
+  void setScreenAwake(true).catch(() => undefined);
 }
 
 /** Accept the polled SessionStateDto (the shell owns the 100 ms poll). */
@@ -2649,9 +2661,14 @@ export function confirmMode(): boolean {
   return true;
 }
 
-/** Remove everything mount created; a late poll answer finds no active screen. */
+/**
+ * Remove everything mount created; a late poll answer finds no active screen.
+ * Leaving the route lets the display turn off normally again (PLT-22, BE-102):
+ * the awake flag is cleared; a refused call is swallowed.
+ */
 export function unmount(): void {
   if (active === null) return;
   active.remove();
   active = null;
+  void setScreenAwake(false).catch(() => undefined);
 }

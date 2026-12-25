@@ -85,6 +85,9 @@ function scaleBackend(patch: Partial<SessionStateDto> = {}): ScaleBackend {
         };
         return Promise.resolve(structuredClone(backend.session));
       }
+      case "set_screen_awake":
+        // The workout screen's display-awake flag (BE-102, PLT-22): a no-op ack.
+        return Promise.resolve(null);
       case "session_state":
         return Promise.resolve(structuredClone(backend.session));
       case "step_scale": {

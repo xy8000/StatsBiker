@@ -320,7 +320,8 @@ describe("fixture transport", () => {
       "setup_state",
       "ask_permission",
       "complete_setup",
-      "open_permission_settings"
+      "open_permission_settings",
+      "set_screen_awake"
     ]);
 
     const transport = createFixtureTransport("default");
