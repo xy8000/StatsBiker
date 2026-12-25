@@ -22,6 +22,7 @@ use sb_ports::SetupPermissionRow;
 
 use crate::bridge::{AndroidBridge, OsState};
 use crate::recording::RecordingBridge;
+use crate::screen_awake::ScreenAwakeBridge;
 
 /// The JavaVM of the app process: captured once, when Kotlin first attaches
 /// the running activity.
@@ -143,6 +144,28 @@ impl RecordingBridge for JniRecording {
         with_recording_service(|env, class| {
             let answer =
                 env.call_static_method(class, jni_str!("stopRecording"), jni_sig!("()Z"), &[])?;
+            answer.z()
+        })
+        .unwrap_or(false)
+    }
+}
+
+/// The production screen-awake control (BE-101, PLT-22): calls
+/// `Probe.setScreenAwake(awake)`, which sets or clears
+/// `FLAG_KEEP_SCREEN_ON` on the running activity's window over JNI. A failed
+/// call answers `false` — never a panic and never a phantom flag.
+#[derive(Debug, Default, Clone, Copy)]
+pub(crate) struct JniScreenAwake;
+
+impl ScreenAwakeBridge for JniScreenAwake {
+    fn set_awake(&self, awake: bool) -> bool {
+        with_probe(|env, class| {
+            let answer = env.call_static_method(
+                class,
+                jni_str!("setScreenAwake"),
+                jni_sig!("(Z)Z"),
+                &[JValue::Bool(awake)],
+            )?;
             answer.z()
         })
         .unwrap_or(false)

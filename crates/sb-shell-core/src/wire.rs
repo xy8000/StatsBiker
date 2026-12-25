@@ -24,7 +24,8 @@ use std::sync::Arc;
 use sb_adapter_store::{SqliteStore, TemplateFolder};
 use sb_app::{AppError, SessionSettings, WorkoutFlow, WorkoutLibrary};
 use sb_ports::{
-    ClockPort, HostCapabilitiesPort, PortError, RideRecordingPort, SecretPort, TrainerPort,
+    ClockPort, HostCapabilitiesPort, PortError, RideRecordingPort, ScreenAwakePort, SecretPort,
+    TrainerPort,
 };
 
 use crate::clock::SystemClock;
@@ -182,6 +183,33 @@ impl RideRecordingPort for NoRideRecording {
     }
 
     fn stop_recording(&self) -> bool {
+        false
+    }
+}
+
+/// The screen-awake window flag (BE-101, PLT-22): on the Android phone the
+/// running activity's window carries `FLAG_KEEP_SCREEN_ON` while the workout
+/// screen is visible (`Probe.setScreenAwake` over JNI into `gen/android`,
+/// D-APK-12 (4)); on every other target there is no window flag and the
+/// laptop path is untouched.
+#[cfg(target_os = "android")]
+pub(crate) fn select_screen_awake() -> Arc<dyn ScreenAwakePort + Send + Sync> {
+    Arc::new(sb_adapter_android::AndroidScreenAwake::new())
+}
+
+/// No screen-awake window flag on this platform (the laptop and the host
+/// tests): the request changes nothing and answers `false`.
+#[cfg(not(target_os = "android"))]
+pub(crate) fn select_screen_awake() -> Arc<dyn ScreenAwakePort + Send + Sync> {
+    Arc::new(NoScreenAwake)
+}
+
+#[cfg(not(target_os = "android"))]
+struct NoScreenAwake;
+
+#[cfg(not(target_os = "android"))]
+impl ScreenAwakePort for NoScreenAwake {
+    fn set_screen_awake(&self, _awake: bool) -> bool {
         false
     }
 }

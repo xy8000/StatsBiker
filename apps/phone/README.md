@@ -161,6 +161,30 @@ denied-permission behaviour and the wake-lock release at finish are proven on
 the device only** (operator acceptance, BE-105). `apps/phone/README.md` (this
 file) names the same facts; `docs/architecture/README.md` records the port.
 
+**The screen awake flag (BE-101, PLT-22, D-APK-12 (4)).** The workout screen
+holds the display awake while it is visible: `sb-shell-core` gains the Tauri
+command `set_screen_awake { awake }` → `()` (no DTO — `ui/src/ipc.generated.ts`
+does not change; the UI wrapper and the workout-screen call are BE-102), the
+registry counts **78** commands. `Shell::set_screen_awake(awake)` forwards the
+argument to the `sb_ports::ScreenAwakePort`: on Android
+`sb-adapter-android::AndroidScreenAwake` calls `Probe.setScreenAwake(awake)`
+over the same JNI bridge pattern as BE-94/BE-100, which sets or clears
+`WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON` on the running activity's
+window on the UI thread (`window.addFlags` / `window.clearFlags`) — "This flag
+may only be set in an activity, never in a service", it holds "as long as this
+window is visible to the user", and the system lets the screen turn off
+normally once the app is in the background, so the shell clears nothing on
+background (D-APK-12 (4)). On the laptop there is no window flag: the command
+is a no-op success and the laptop path is untouched. The bridge is the existing
+Kotlin `Probe` object — one more `@JvmStatic` JNI method, no new class (the
+`RideRecordingService` companion is the service bridge and this flag is never a
+service's). `scripts/check-android-build.py` asserts the `Probe.kt` screen-awake
+tokens (`setScreenAwake`, `FLAG_KEEP_SCREEN_ON`, `WindowManager.LayoutParams`,
+`addFlags`, `clearFlags`) with `--self-test` plants; `sb-shell-core` tests drive
+the shell over `sb_testkit::FakeScreenAwake` and assert the non-Android path
+answers ok. **The screen actually staying on is proven on the device only**
+(operator acceptance, BE-105).
+
 **The radio build (BE-95, D-APK-6, Q54 = a).** btleplug's own Android Java part
 at the pinned version (`btleplug 0.13.5`, the version in `Cargo.lock`) is
 carried verbatim under `gen/android/app/src/main/java/`:

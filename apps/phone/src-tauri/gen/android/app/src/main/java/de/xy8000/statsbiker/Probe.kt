@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import android.view.WindowManager
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -95,6 +96,33 @@ object Probe {
     fun notificationsEnabled(): Boolean {
         val act = activity ?: return false
         return NotificationManagerCompat.from(act).areNotificationsEnabled()
+    }
+
+    /**
+     * `WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON` on the running
+     * activity's window (BE-101, PLT-22, D-APK-12 (4)): the workout screen
+     * holds the display awake while it is visible. The flag may only be set
+     * in an activity, never in a service, holds "as long as this window is
+     * visible to the user", and the system lets the screen turn off normally
+     * once the app is in the background — so the shell clears nothing on
+     * background. Returns whether the flag request was posted; a refused flag
+     * is swallowed (the ride never depends on the screen flag).
+     */
+    @JvmStatic
+    fun setScreenAwake(awake: Boolean): Boolean {
+        val act = activity ?: return false
+        act.runOnUiThread {
+            try {
+                if (awake) {
+                    act.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                } else {
+                    act.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+            } catch (error: RuntimeException) {
+                // The ride never depends on the screen flag.
+            }
+        }
+        return true
     }
 
     /** The OS state of one Android permission: `granted`, `denied`, `notAsked`. */

@@ -28,9 +28,11 @@
 mod bridge;
 mod probe;
 mod recording;
+mod screen_awake;
 
 pub use probe::AndroidProbe;
 pub use recording::AndroidRecording;
+pub use screen_awake::AndroidScreenAwake;
 
 // The crate denies unsafe code; the one JNI entry point (`jni_bridge`, Android
 // target only) carries a scoped `allow(unsafe_code)` for its exported symbol.
