@@ -29,7 +29,10 @@ fails when:
      `shell,sim`), the `aapt2 dump badging` assertions (package name,
      versionName, versionCode, minSdkVersion 24), the `aapt2 dump
      permissions`/badging permission and optional-BLE-feature assertions
-     (BE-93), the deterministic dex assertion that the btleplug Java classes
+     (BE-93), the `aapt2 dump xmltree --file AndroidManifest.xml` assertion that
+     the built APK carries exactly one `<service>` (`.RideRecordingService`,
+     `foregroundServiceType` connectedDevice, `exported="false"`) and the four
+     recording foreground-service permissions (BE-99), the deterministic dex assertion that the btleplug Java classes
      (`com.nonpolynomial.**`, `io.github.gedgygedgy.**`) are in the APK and
      the native library `lib/arm64-v8a/libsb_shell_phone_lib.so` is packaged
      (BE-95), the `apksigner verify --print-certs --verbose` signer assertion
@@ -59,16 +62,23 @@ fails when:
      BE-97, plan §2.3 item 12);
   7. a signing key material file is tracked anywhere: `*.jks`, `*.keystore`,
      `keystore.properties`, `*.idsig` (plan §2.3 item 12 — no secret anywhere);
-  8. the Android manifest of `gen/android` drops a permission BE-93 declares
-     (`BLUETOOTH_SCAN`, `BLUETOOTH_CONNECT`, the uncapped
-     `ACCESS_FINE_LOCATION`, the legacy `BLUETOOTH`/`BLUETOOTH_ADMIN` capped at
-     API 30, alongside `INTERNET`), drops the optional
+  8. the Android manifest of `gen/android` drops a permission BE-93/BE-99
+     declares (BE-93's Bluetooth/location set — `BLUETOOTH_SCAN`,
+     `BLUETOOTH_CONNECT`, the uncapped `ACCESS_FINE_LOCATION`, the legacy
+     `BLUETOOTH`/`BLUETOOTH_ADMIN` capped at API 30, alongside `INTERNET` —
+     and BE-99's recording foreground-service set — `POST_NOTIFICATIONS`,
+     `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_CONNECTED_DEVICE`,
+     `WAKE_LOCK`), declares any other permission, drops the optional
      `android.hardware.bluetooth_le` feature (`required="false"` — the app
-     stays installable on a device without a radio, PLT-12), declares
-     `POST_NOTIFICATIONS`/`FOREGROUND_SERVICE*`/a `<service>` prematurely
-     (PLT-22 is Phase E, Q56 = c), asserts `usesPermissionFlags` such as
-     `neverForLocation` (the scan is unfiltered: `ScanFilter::default()`), or
-     exports any component other than the generated launcher activity;
+     stays installable on a device without a radio, PLT-12), asserts
+     `usesPermissionFlags` such as `neverForLocation` (the scan is unfiltered:
+     `ScanFilter::default()`), loses or alters the one
+     `<service android:name=".RideRecordingService"
+     android:foregroundServiceType="connectedDevice"
+     android:exported="false" />` (BE-99, PLT-22, D-APK-12 (1): one type
+     `connectedDevice`, the `health`/`dataSync`/`location` types rejected),
+     declares a second `<service>` or a `<receiver>`, or exports any component
+     other than the generated launcher activity;
   9. `gen/android/app/proguard-rules.pro` loses the two btleplug keep rules the
      crate's README names (`com.nonpolynomial.**`, `io.github.gedgygedgy.**` —
      D-APK-6, Q54 = a), or the phone app's own sources name a location API
@@ -117,7 +127,14 @@ fails when:
      (`build`: the plain-cargo laptop build, the AppImage step, the
      tarball/AppImage checksums and the `release-assets` upload) was changed;
      or `docs/planning/android-apk-plan.md` §7 loses the operator's device
-     acceptance checklist (step 6).
+     acceptance checklist (step 6);
+ 15. BE-99 (PLT-22, PLT-12, D-APK-12 (1)/(3)/(5)): the `android (apk, aarch64)`
+     job stops asserting the four recording foreground-service permissions with
+     `aapt2 dump permissions` (`POST_NOTIFICATIONS`, `FOREGROUND_SERVICE`,
+     `FOREGROUND_SERVICE_CONNECTED_DEVICE`, `WAKE_LOCK`) or loses the
+     `aapt2 dump xmltree --file AndroidManifest.xml` assertions: exactly one
+     `<service>`, `.RideRecordingService`, `foregroundServiceType` =
+     connectedDevice (the flags bitmask 0x00000010), `android:exported` = false;
 
     python3 scripts/check-android-build.py
     python3 scripts/check-android-build.py --self-test
@@ -214,7 +231,7 @@ A = f"{{{ANDROID_NS}}}"
 # cap). ACCESS_FINE_LOCATION stays uncapped because the scan is unfiltered
 # (`ScanFilter::default()`, crates/sb-adapter-ble/src/radio.rs), so
 # `neverForLocation` cannot be asserted (§8.11).
-EXPECTED_PERMISSIONS: dict[str, str | None] = {
+BE93_PERMISSIONS: dict[str, str | None] = {
     "android.permission.INTERNET": None,
     "android.permission.BLUETOOTH_SCAN": None,
     "android.permission.BLUETOOTH_CONNECT": None,
@@ -222,7 +239,31 @@ EXPECTED_PERMISSIONS: dict[str, str | None] = {
     "android.permission.BLUETOOTH_ADMIN": "30",
     "android.permission.ACCESS_FINE_LOCATION": None,
 }
+# BE-99 (PLT-22, PLT-12; D-APK-12 (1), (3), (5)): the recording foreground
+# service's four permissions — POST_NOTIFICATIONS (API 33+ runtime permission,
+# asked per BE-94/BE-100), FOREGROUND_SERVICE, FOREGROUND_SERVICE_CONNECTED_DEVICE
+# (the one type's permission, API 34+) and WAKE_LOCK (the service's partial wake
+# lock, BE-100) — beside the BE-93 set and no other.
+BE99_PERMISSIONS: dict[str, str | None] = {
+    "android.permission.POST_NOTIFICATIONS": None,
+    "android.permission.FOREGROUND_SERVICE": None,
+    "android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE": None,
+    "android.permission.WAKE_LOCK": None,
+}
+EXPECTED_PERMISSIONS: dict[str, str | None] = {**BE93_PERMISSIONS, **BE99_PERMISSIONS}
 LAUNCHER_ACTIVITY = ".MainActivity"
+# BE-99 (PLT-22; D-APK-12 (1)): the one <service> — one type, connectedDevice,
+# not exported. The committed manifest declares the relative android:name
+# `.RideRecordingService`; the manifest merger expands it to the fully
+# qualified class `de.xy8000.statsbiker.RideRecordingService` in the built APK
+# (the name the aapt2 xmltree assertion reads). In aapt2's `dump xmltree` the
+# flags attribute prints as a numeric bitmask: Manifest.permission.
+# FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE = 16 = 0x00000010; any second type
+# (e.g. |dataSync, |health, |location) changes the value.
+RIDE_SERVICE_NAME = ".RideRecordingService"
+RIDE_SERVICE_CLASS = f"{APP_IDENTIFIER}.RideRecordingService"
+RIDE_SERVICE_TYPE = "connectedDevice"
+RIDE_SERVICE_TYPE_FLAG = "0x00000010"
 
 # BE-93 (D-APK-6, Q54 = a): the keep rules btleplug's README names for its
 # Android Java part (`com.nonpolynomial.**`) and the vendored jni-utils
@@ -517,6 +558,43 @@ def check_apk_job(platforms: str, errors: list[str]) -> None:
             "the negative bluetooth_le `required=true` assertion (BE-93, PLT-12)",
         ),
         (
+            "uses-permission: name='android.permission.POST_NOTIFICATIONS'",
+            "the aapt2 POST_NOTIFICATIONS permission assertion (BE-99, PLT-22)",
+        ),
+        (
+            "uses-permission: name='android.permission.FOREGROUND_SERVICE'",
+            "the aapt2 FOREGROUND_SERVICE permission assertion (BE-99, PLT-22)",
+        ),
+        (
+            "uses-permission: name='android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE'",
+            "the aapt2 FOREGROUND_SERVICE_CONNECTED_DEVICE permission assertion "
+            "(BE-99, D-APK-12 (1))",
+        ),
+        (
+            "uses-permission: name='android.permission.WAKE_LOCK'",
+            "the aapt2 WAKE_LOCK permission assertion (BE-99, D-APK-12 (3))",
+        ),
+        (
+            "dump xmltree --file AndroidManifest.xml",
+            "the aapt2 manifest xmltree assertion (BE-99)",
+        ),
+        (
+            "grep -cE '^[[:space:]]*E: service( |$)'",
+            "the exactly-one <service> assertion (BE-99)",
+        ),
+        (
+            f':name\\(0x01010003\\)="{re.escape(RIDE_SERVICE_CLASS)}"',
+            "the RideRecordingService name assertion (BE-99)",
+        ),
+        (
+            f":foregroundServiceType\\(0x01010599\\)={RIDE_SERVICE_TYPE_FLAG}$",
+            "the connectedDevice foregroundServiceType assertion (BE-99, D-APK-12 (1))",
+        ),
+        (
+            ":exported\\(0x01010010\\)=false$",
+            "the service exported=false assertion (BE-99)",
+        ),
+        (
             "unzip -p \"$APK\" 'classes*.dex' | strings -a",
             "the deterministic dex string dump of the built APK (BE-95)",
         ),
@@ -591,6 +669,7 @@ def check_apk_job(platforms: str, errors: list[str]) -> None:
         ("cargo tauri android build --apk", "tauri android build --apk"),
         ("dump badging", "aapt2 dump badging"),
         ("dump permissions", "aapt2 dump permissions"),
+        ("dump xmltree --file AndroidManifest.xml", "the aapt2 manifest xmltree assertion"),
         ("unzip -p \"$APK\" 'classes*.dex'", "the btleplug dex assertion"),
         ("unzip -l \"$APK\"", "the native library assertion"),
         ("verify --print-certs --verbose", "the apksigner signer assertion"),
@@ -1311,48 +1390,66 @@ def check_manifest(manifest: str, errors: list[str]) -> None:
     remaining = dict(declared)
     for name, max_sdk in EXPECTED_PERMISSIONS.items():
         element = remaining.pop(name, None)
+        short = name.rsplit(".", 1)[-1]
+        is_be99 = name in BE99_PERMISSIONS
         if element is None:
-            errors.append(
-                f"AndroidManifest.xml: missing <uses-permission android:name=\"{name}\" /> "
-                "(BE-93: the phone's Bluetooth/location permission set)"
-            )
+            if is_be99:
+                errors.append(
+                    f"AndroidManifest.xml: missing <uses-permission android:name=\"{name}\" /> "
+                    "(BE-99: the recording foreground service's permission set — "
+                    "POST_NOTIFICATIONS, FOREGROUND_SERVICE, "
+                    "FOREGROUND_SERVICE_CONNECTED_DEVICE, WAKE_LOCK)"
+                )
+            else:
+                errors.append(
+                    f"AndroidManifest.xml: missing <uses-permission android:name=\"{name}\" /> "
+                    "(BE-93: the phone's Bluetooth/location permission set)"
+                )
             continue
         got_max = element.get(A + "maxSdkVersion")
         if max_sdk is None and got_max is not None:
-            errors.append(
-                f"AndroidManifest.xml: android.permission.{name.rsplit('.', 1)[-1]} must carry no "
-                f"android:maxSdkVersion (got {got_max!r}) — the scan is unfiltered "
-                "(ScanFilter::default()), so the permission stays declared on every API "
-                "level (§8.11, BE-93)"
-            )
+            if is_be99:
+                errors.append(
+                    f"AndroidManifest.xml: android.permission.{short} must carry no "
+                    f"android:maxSdkVersion (got {got_max!r}) — the recording foreground "
+                    "service's permission applies on every API level the app supports "
+                    "(BE-99, D-APK-12 (1), (3), (5))"
+                )
+            else:
+                errors.append(
+                    f"AndroidManifest.xml: android.permission.{short} must carry no "
+                    f"android:maxSdkVersion (got {got_max!r}) — the scan is unfiltered "
+                    "(ScanFilter::default()), so the permission stays declared on every API "
+                    "level (§8.11, BE-93)"
+                )
         if max_sdk is not None and got_max != max_sdk:
             errors.append(
-                f"AndroidManifest.xml: android.permission.{name.rsplit('.', 1)[-1]} must declare "
+                f"AndroidManifest.xml: android.permission.{short} must declare "
                 f"android:maxSdkVersion=\"{max_sdk}\" (got {got_max!r}) — the legacy "
                 "Bluetooth permissions apply below API 31 only (BE-93)"
             )
         flags = element.get(A + "usesPermissionFlags")
         if flags is not None:
-            errors.append(
-                f"AndroidManifest.xml: {name} must not carry "
-                f"android:usesPermissionFlags={flags!r} — the scan is unfiltered "
-                "(ScanFilter::default()), so neverForLocation cannot be asserted (BE-93)"
-            )
+            if is_be99:
+                errors.append(
+                    f"AndroidManifest.xml: {name} must not carry "
+                    f"android:usesPermissionFlags={flags!r} — the recording foreground "
+                    "service's permission set declares no permission flags (BE-99)"
+                )
+            else:
+                errors.append(
+                    f"AndroidManifest.xml: {name} must not carry "
+                    f"android:usesPermissionFlags={flags!r} — the scan is unfiltered "
+                    "(ScanFilter::default()), so neverForLocation cannot be asserted (BE-93)"
+                )
     for name in sorted(remaining):
-        if name in (
-            "android.permission.POST_NOTIFICATIONS",
-        ) or name.startswith("android.permission.FOREGROUND_SERVICE"):
-            errors.append(
-                f"AndroidManifest.xml: {name} must not be declared yet — PLT-22 "
-                "(notification, foreground service) is Phase E, not this slice (Q56 = c, BE-93)"
-            )
-        else:
-            errors.append(
-                f"AndroidManifest.xml: unexpected permission {name} — BE-93 fixes the "
-                "manifest's permission set (INTERNET, BLUETOOTH_SCAN, BLUETOOTH_CONNECT, "
-                "BLUETOOTH/BLUETOOTH_ADMIN at maxSdkVersion 30, ACCESS_FINE_LOCATION); "
-                "a change belongs in the gate first"
-            )
+        errors.append(
+            f"AndroidManifest.xml: unexpected permission {name} — BE-93/BE-99 fix the "
+            "manifest's permission set (INTERNET, BLUETOOTH_SCAN, BLUETOOTH_CONNECT, "
+            "BLUETOOTH/BLUETOOTH_ADMIN at maxSdkVersion 30, ACCESS_FINE_LOCATION, "
+            "POST_NOTIFICATIONS, FOREGROUND_SERVICE, FOREGROUND_SERVICE_CONNECTED_DEVICE, "
+            "WAKE_LOCK); a change belongs in the gate first"
+        )
 
     features: dict[str, str | None] = {}
     for element in root.findall("uses-feature"):
@@ -1383,10 +1480,53 @@ def check_manifest(manifest: str, errors: list[str]) -> None:
     if application is None:
         errors.append("AndroidManifest.xml: missing <application>")
         return
-    for element in application.findall("service"):
+    # BE-99 (PLT-22; D-APK-12 (1)): exactly one <service> — .RideRecordingService,
+    # android:foregroundServiceType="connectedDevice" (one type only), not
+    # exported. No second <service>, no <receiver>.
+    services = application.findall("service")
+    if not services:
         errors.append(
-            "AndroidManifest.xml: no <service> may be declared yet — the recording "
-            "foreground service is PLT-22 Phase E (Q56 = c, BE-93)"
+            "AndroidManifest.xml: missing the one <service "
+            f'android:name="{RIDE_SERVICE_NAME}" '
+            f'android:foregroundServiceType="{RIDE_SERVICE_TYPE}" '
+            'android:exported="false" /> — the recording foreground service '
+            "(BE-99, PLT-22, D-APK-12 (1))"
+        )
+    elif len(services) > 1:
+        names = ", ".join(s.get(A + "name") or "?" for s in services)
+        errors.append(
+            "AndroidManifest.xml: exactly one <service> may be declared — the recording "
+            f"foreground service {RIDE_SERVICE_NAME}; found {len(services)}: {names} "
+            "(BE-99: no second service)"
+        )
+    for service in services:
+        service_name = service.get(A + "name")
+        if len(services) == 1 and service_name != RIDE_SERVICE_NAME:
+            errors.append(
+                "AndroidManifest.xml: the one <service> must be "
+                f'android:name="{RIDE_SERVICE_NAME}" (got {service_name!r}) — the '
+                "recording foreground service (BE-99, D-APK-12 (1))"
+            )
+        service_type = service.get(A + "foregroundServiceType")
+        if service_type != RIDE_SERVICE_TYPE:
+            errors.append(
+                f"AndroidManifest.xml: {service_name or '<service>'} must declare "
+                f'android:foregroundServiceType="{RIDE_SERVICE_TYPE}" and one type only '
+                f"(got {service_type!r}) — D-APK-12 (1): connectedDevice is the one "
+                "type; health, dataSync and location are rejected (BE-99, PLT-22)"
+            )
+        service_exported = service.get(A + "exported")
+        if service_exported != "false":
+            errors.append(
+                f"AndroidManifest.xml: {service_name or '<service>'} must declare "
+                f'android:exported="false" (got {service_exported!r}) — the recording '
+                "foreground service is not an exported component (BE-99)"
+            )
+    for element in application.findall("receiver"):
+        errors.append(
+            "AndroidManifest.xml: no <receiver> may be declared — BE-99 fixes the "
+            "component set to the launcher activity, the FileProvider and the one "
+            f"service {RIDE_SERVICE_NAME} (got {element.get(A + 'name') or '?'})"
         )
     exported: list[tuple[str, str]] = []
     for tag in ("activity", "activity-alias", "service", "receiver", "provider"):
@@ -1642,6 +1782,17 @@ APK_JOB_FIXTURE = """  android-apk:
           grep -q "^uses-permission: name='android.permission.ACCESS_FINE_LOCATION'" "$PERMISSIONS"
           grep -q "^[[:space:]]*uses-feature-not-required: name='android.hardware.bluetooth_le'" "$BADGING"
           ! grep -q "^[[:space:]]*uses-feature: name='android.hardware.bluetooth_le'" "$BADGING"
+          grep -q "^uses-permission: name='android.permission.POST_NOTIFICATIONS'" "$PERMISSIONS"
+          grep -q "^uses-permission: name='android.permission.FOREGROUND_SERVICE'" "$PERMISSIONS"
+          grep -q "^uses-permission: name='android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE'" "$PERMISSIONS"
+          grep -q "^uses-permission: name='android.permission.WAKE_LOCK'" "$PERMISSIONS"
+          "$AAPT2" dump xmltree --file AndroidManifest.xml "$APK" | tee "$XMLTREE"
+          SERVICE_COUNT="$(grep -cE '^[[:space:]]*E: service( |$)' "$XMLTREE" || true)"
+          test "$SERVICE_COUNT" = "1"
+          awk '/^[[:space:]]*E: service( |$)/ { capture = 1; next } capture && /^[[:space:]]*E: / { exit } capture { print }' "$XMLTREE" > "$SERVICE_XML"
+          grep -qE '^[[:space:]]*A: [^ ]*:name\\(0x01010003\\)="de\\.xy8000\\.statsbiker\\.RideRecordingService"' "$SERVICE_XML"
+          grep -qE '^[[:space:]]*A: [^ ]*:exported\\(0x01010010\\)=false$' "$SERVICE_XML"
+          grep -qE '^[[:space:]]*A: [^ ]*:foregroundServiceType\\(0x01010599\\)=0x00000010$' "$SERVICE_XML"
           unzip -p "$APK" 'classes*.dex' | strings -a > "$DEX_STRINGS"
           grep -qF 'Lcom/nonpolynomial/btleplug/android/impl/Adapter;' "$DEX_STRINGS"
           grep -qF 'Lcom/nonpolynomial/btleplug/android/impl/Peripheral;' "$DEX_STRINGS"
@@ -1681,6 +1832,10 @@ VALID_MANIFEST = """<?xml version="1.0" encoding="utf-8"?>
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <application
@@ -1696,6 +1851,7 @@ VALID_MANIFEST = """<?xml version="1.0" encoding="utf-8"?>
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <service android:name=".RideRecordingService" android:foregroundServiceType="connectedDevice" android:exported="false" />
         <provider
           android:name="androidx.core.content.FileProvider"
           android:authorities="${applicationId}.fileprovider"
@@ -2479,19 +2635,92 @@ def self_test() -> list[str]:
         '<uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />',
         "BLUETOOTH_ADMIN must declare android:maxSdkVersion=\"30\"",
     )
+    # BE-99 (PLT-22, PLT-12; D-APK-12 (1), (3), (5)): the recording foreground
+    # service's manifest contract — BE-93's set plus the four permissions and
+    # no other, the one <service> (connectedDevice, not exported), no second
+    # service, no receiver.
     manifest_plant(
-        "POST_NOTIFICATIONS declared early",
-        '    <uses-feature android:name="android.hardware.bluetooth_le"',
-        '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n'
-        '    <uses-feature android:name="android.hardware.bluetooth_le"',
-        "PLT-22",
+        "manifest loses POST_NOTIFICATIONS",
+        '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n',
+        "",
+        'missing <uses-permission android:name="android.permission.POST_NOTIFICATIONS"',
     )
     manifest_plant(
-        "FOREGROUND_SERVICE declared early",
-        '    <uses-feature android:name="android.hardware.bluetooth_le"',
-        '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\n'
-        '    <uses-feature android:name="android.hardware.bluetooth_le"',
-        "android.permission.FOREGROUND_SERVICE must not be declared yet",
+        "manifest loses FOREGROUND_SERVICE",
+        '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\n',
+        "",
+        'missing <uses-permission android:name="android.permission.FOREGROUND_SERVICE"',
+    )
+    manifest_plant(
+        "manifest loses FOREGROUND_SERVICE_CONNECTED_DEVICE",
+        '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />\n',
+        "",
+        'missing <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"',
+    )
+    manifest_plant(
+        "manifest loses WAKE_LOCK",
+        '    <uses-permission android:name="android.permission.WAKE_LOCK" />\n',
+        "",
+        'missing <uses-permission android:name="android.permission.WAKE_LOCK"',
+    )
+    for wrong_type in ("HEALTH", "DATA_SYNC", "LOCATION"):
+        manifest_plant(
+            f"FOREGROUND_SERVICE_{wrong_type} declared",
+            '    <uses-permission android:name="android.permission.WAKE_LOCK" />\n',
+            '    <uses-permission android:name="android.permission.WAKE_LOCK" />\n'
+            f'    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_{wrong_type}" />\n',
+            f"unexpected permission android.permission.FOREGROUND_SERVICE_{wrong_type}",
+        )
+    manifest_plant(
+        "manifest loses the RideRecordingService element",
+        '        <service android:name=".RideRecordingService" android:foregroundServiceType="connectedDevice" android:exported="false" />\n',
+        "",
+        "missing the one <service",
+    )
+    manifest_plant(
+        "RideRecordingService gets a second type",
+        '<service android:name=".RideRecordingService" android:foregroundServiceType="connectedDevice" android:exported="false" />',
+        '<service android:name=".RideRecordingService" android:foregroundServiceType="connectedDevice|dataSync" android:exported="false" />',
+        "and one type only",
+    )
+    for rejected_type in ("health", "dataSync", "location"):
+        manifest_plant(
+            f"RideRecordingService declared as {rejected_type}",
+            '<service android:name=".RideRecordingService" android:foregroundServiceType="connectedDevice" android:exported="false" />',
+            f'<service android:name=".RideRecordingService" android:foregroundServiceType="{rejected_type}" android:exported="false" />',
+            'must declare android:foregroundServiceType="connectedDevice"',
+        )
+    manifest_plant(
+        "RideRecordingService exported true",
+        '<service android:name=".RideRecordingService" android:foregroundServiceType="connectedDevice" android:exported="false" />',
+        '<service android:name=".RideRecordingService" android:foregroundServiceType="connectedDevice" android:exported="true" />',
+        'must declare android:exported="false"',
+    )
+    manifest_plant(
+        "RideRecordingService drops exported",
+        '<service android:name=".RideRecordingService" android:foregroundServiceType="connectedDevice" android:exported="false" />',
+        '<service android:name=".RideRecordingService" android:foregroundServiceType="connectedDevice" />',
+        'must declare android:exported="false"',
+    )
+    manifest_plant(
+        "RideRecordingService renamed",
+        '<service android:name=".RideRecordingService" android:foregroundServiceType="connectedDevice" android:exported="false" />',
+        '<service android:name=".RideService" android:foregroundServiceType="connectedDevice" android:exported="false" />',
+        'the one <service> must be android:name=".RideRecordingService"',
+    )
+    manifest_plant(
+        "a second service declared",
+        '        <service android:name=".RideRecordingService" android:foregroundServiceType="connectedDevice" android:exported="false" />\n',
+        '        <service android:name=".RideRecordingService" android:foregroundServiceType="connectedDevice" android:exported="false" />\n'
+        '        <service android:name=".OtherService" android:exported="false" />\n',
+        "exactly one <service> may be declared",
+    )
+    manifest_plant(
+        "a receiver declared",
+        '        <service android:name=".RideRecordingService" android:foregroundServiceType="connectedDevice" android:exported="false" />\n',
+        '        <service android:name=".RideRecordingService" android:foregroundServiceType="connectedDevice" android:exported="false" />\n'
+        '        <receiver android:name=".BootReceiver" android:exported="false" />\n',
+        "no <receiver> may be declared",
     )
     manifest_plant(
         "unexpected location-adjacent permission",
@@ -2517,12 +2746,6 @@ def self_test() -> list[str]:
         '<uses-feature android:name="android.software.leanback" android:required="false" />',
         '<uses-feature android:name="android.software.leanback" android:required="true" />',
         "android.software.leanback must be android:required=\"false\"",
-    )
-    manifest_plant(
-        "service declared early",
-        "    </application>",
-        '        <service android:name=".RideService" android:exported="false" />\n    </application>',
-        "no <service> may be declared yet",
     )
     manifest_plant(
         "exported component beyond the launcher",
@@ -2627,6 +2850,80 @@ def self_test() -> list[str]:
             "true",
         )),
         "negative bluetooth_le",
+    )
+    # BE-99 (PLT-22, PLT-12; D-APK-12 (1)/(3)/(5)): the four foreground-service
+    # permission assertions and the xmltree service assertions in the apk job.
+    plant(
+        "POST_NOTIFICATIONS aapt2 assertion lost",
+        lambda s: s.__setitem__("platforms", s["platforms"].replace(
+            "grep -q \"^uses-permission: name='android.permission.POST_NOTIFICATIONS'\" \"$PERMISSIONS\"",
+            "true",
+        )),
+        "POST_NOTIFICATIONS permission assertion",
+    )
+    plant(
+        "FOREGROUND_SERVICE aapt2 assertion lost",
+        lambda s: s.__setitem__("platforms", s["platforms"].replace(
+            "grep -q \"^uses-permission: name='android.permission.FOREGROUND_SERVICE'\" \"$PERMISSIONS\"",
+            "true",
+        )),
+        "FOREGROUND_SERVICE permission assertion",
+    )
+    plant(
+        "FOREGROUND_SERVICE_CONNECTED_DEVICE aapt2 assertion lost",
+        lambda s: s.__setitem__("platforms", s["platforms"].replace(
+            "grep -q \"^uses-permission: name='android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE'\" \"$PERMISSIONS\"",
+            "true",
+        )),
+        "FOREGROUND_SERVICE_CONNECTED_DEVICE permission assertion",
+    )
+    plant(
+        "WAKE_LOCK aapt2 assertion lost",
+        lambda s: s.__setitem__("platforms", s["platforms"].replace(
+            "grep -q \"^uses-permission: name='android.permission.WAKE_LOCK'\" \"$PERMISSIONS\"",
+            "true",
+        )),
+        "WAKE_LOCK permission assertion",
+    )
+    plant(
+        "manifest xmltree dump lost",
+        lambda s: s.__setitem__("platforms", s["platforms"].replace(
+            "\"$AAPT2\" dump xmltree --file AndroidManifest.xml \"$APK\" | tee \"$XMLTREE\"",
+            "true",
+        )),
+        "aapt2 manifest xmltree assertion",
+    )
+    plant(
+        "exactly-one service assertion lost",
+        lambda s: s.__setitem__("platforms", s["platforms"].replace(
+            "SERVICE_COUNT=\"$(grep -cE '^[[:space:]]*E: service( |$)' \"$XMLTREE\" || true)\"",
+            "SERVICE_COUNT=1",
+        )),
+        "exactly-one <service> assertion",
+    )
+    plant(
+        "RideRecordingService name assertion lost",
+        lambda s: s.__setitem__("platforms", s["platforms"].replace(
+            "grep -qE '^[[:space:]]*A: [^ ]*:name\\(0x01010003\\)=\"de\\.xy8000\\.statsbiker\\.RideRecordingService\"' \"$SERVICE_XML\"",
+            "true",
+        )),
+        "RideRecordingService name assertion",
+    )
+    plant(
+        "connectedDevice foregroundServiceType assertion lost",
+        lambda s: s.__setitem__("platforms", s["platforms"].replace(
+            "grep -qE '^[[:space:]]*A: [^ ]*:foregroundServiceType\\(0x01010599\\)=0x00000010$' \"$SERVICE_XML\"",
+            "true",
+        )),
+        "connectedDevice foregroundServiceType assertion",
+    )
+    plant(
+        "service exported=false assertion lost",
+        lambda s: s.__setitem__("platforms", s["platforms"].replace(
+            "grep -qE '^[[:space:]]*A: [^ ]*:exported\\(0x01010010\\)=false$' \"$SERVICE_XML\"",
+            "true",
+        )),
+        "service exported=false assertion",
     )
     plant(
         "gen/android tracks proguard-rules.pro missing",
@@ -3351,13 +3648,18 @@ def main(argv: list[str]) -> int:
         "signed, tag run refuses without them — BE-97), builds the radio variant "
         "(shell,ble), asserts package/version/minSdk with aapt2 badging, the "
         "Bluetooth/location permissions and the optional ble feature (BE-93), the "
+        "foreground-service permissions and the one connectedDevice <service> with "
+        "aapt2 dump xmltree (BE-99), the "
         "btleplug Java classes in the dex and the native library in the APK (BE-95), "
         "asserts the signer with apksigner verify --print-certs --verbose against "
         "ANDROID_CERT_SHA256 (BE-97), removes the keystore and keystore.properties, "
         "android (check) (shell, shell,sim, ble) + shell matrix, gen/android tracked "
         "without build outputs, the release signing config in app/build.gradle.kts "
         "(conditional on keystore.properties, BE-97), the BE-93 manifest "
-        "(BT/location permissions, optional BLE feature, no PLT-22 permissions), the "
+        "(BT/location permissions, optional BLE feature), the BE-99 manifest "
+        "(the four recording foreground-service permissions, the one "
+        "RideRecordingService with connectedDevice and exported=false, no other "
+        "service or receiver), the "
         "btleplug ProGuard keep rules, the carried btleplug Java sources and Ble.kt "
         "(BE-95), Ble.init() in MainActivity.onCreate, no location API in the app "
         "sources, only the three signing secrets. references, signing key material "

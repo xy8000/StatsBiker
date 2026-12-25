@@ -272,7 +272,7 @@ jobs:
           NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
         run: cargo tauri android build --apk --target aarch64 --features shell,ble --ci
 
-      - name: Assert package, version, minSdk, permissions, BLE feature, btleplug classes and the native library with aapt2/unzip
+      - name: Assert package, version, minSdk, permissions, foreground service, BLE feature, btleplug classes and the native library with aapt2/unzip
         run: |
           set -euo pipefail
           SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
@@ -308,6 +308,32 @@ jobs:
           grep -q "^uses-permission: name='android.permission.ACCESS_FINE_LOCATION'" "$PERMISSIONS"
           grep -q "^[[:space:]]*uses-feature-not-required: name='android.hardware.bluetooth_le'" "$BADGING"
           ! grep -q "^[[:space:]]*uses-feature: name='android.hardware.bluetooth_le'" "$BADGING"
+          # BE-99 (PLT-22, PLT-12; D-APK-12 (1), (3), (5)): the recording
+          # foreground service's four permissions are in the built APK beside
+          # the BE-93 set — POST_NOTIFICATIONS (API 33+ runtime permission),
+          # FOREGROUND_SERVICE, FOREGROUND_SERVICE_CONNECTED_DEVICE (the type's
+          # permission, API 34+) and WAKE_LOCK (BE-100's partial wake lock).
+          grep -q "^uses-permission: name='android.permission.POST_NOTIFICATIONS'" "$PERMISSIONS"
+          grep -q "^uses-permission: name='android.permission.FOREGROUND_SERVICE'" "$PERMISSIONS"
+          grep -q "^uses-permission: name='android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE'" "$PERMISSIONS"
+          grep -q "^uses-permission: name='android.permission.WAKE_LOCK'" "$PERMISSIONS"
+          # BE-99 (PLT-22; D-APK-12 (1)): the compiled manifest carries exactly one
+          # <service> — RideRecordingService, one type connectedDevice
+          # (Manifest.permission.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE = 16 =
+          # 0x00000010 in aapt2's flag bitmask; any other type changes the value),
+          # android:exported="false". aapt2 prints the flag bitmask and the
+          # boolean numerically; the manifest merger expands the relative
+          # android:name to the fully qualified class. The leading-whitespace-
+          # tolerant greps run over the service element's own lines.
+          XMLTREE="$RUNNER_TEMP/xmltree.txt"
+          "$AAPT2" dump xmltree --file AndroidManifest.xml "$APK" | tee "$XMLTREE"
+          SERVICE_COUNT="$(grep -cE '^[[:space:]]*E: service( |$)' "$XMLTREE" || true)"
+          test "$SERVICE_COUNT" = "1"
+          SERVICE_XML="$RUNNER_TEMP/service-xmltree.txt"
+          awk '/^[[:space:]]*E: service( |$)/ { capture = 1; next } capture && /^[[:space:]]*E: / { exit } capture { print }' "$XMLTREE" > "$SERVICE_XML"
+          grep -qE '^[[:space:]]*A: [^ ]*:name\(0x01010003\)="de\.xy8000\.statsbiker\.RideRecordingService"' "$SERVICE_XML"
+          grep -qE '^[[:space:]]*A: [^ ]*:exported\(0x01010010\)=false$' "$SERVICE_XML"
+          grep -qE '^[[:space:]]*A: [^ ]*:foregroundServiceType\(0x01010599\)=0x00000010$' "$SERVICE_XML"
           # BE-95 (D-APK-6, Q54 = a): the radio APK carries btleplug's own Java
           # part (com.nonpolynomial.** and the vendored jni-utils) in the dex
           # bytes and the phone's native library for arm64 — a deterministic
