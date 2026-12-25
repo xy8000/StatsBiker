@@ -266,6 +266,9 @@ const DEFAULT_TABLE: Readonly<Record<string, unknown>> = {
   // The scan cancel (ISSUE-235): a stateless ack; `pair-scanning` special-
   // cases it below to also answer the pending scan.
   stop_scan: null,
+  // The screen-awake flag (BE-102, PLT-22): a stateless ack — the workout
+  // screen holds the display awake while mounted, the laptop shell is a no-op.
+  set_screen_awake: null,
   pair_device: devicesStateFixture,
   forget_device: devicesStateFixture,
   set_device_role: DEVICE_LINE_FIXTURE,

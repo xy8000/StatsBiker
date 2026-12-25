@@ -114,6 +114,9 @@ function liveBackend(): LiveBackend {
         };
         return Promise.resolve(structuredClone(backend.session));
       }
+      case "set_screen_awake":
+        // The workout screen's display-awake flag (BE-102, PLT-22): a no-op ack.
+        return Promise.resolve(null);
       case "session_state":
         return Promise.resolve(structuredClone(backend.session));
       case "start_free_ride": {
@@ -553,8 +556,11 @@ describe("live shell — the five routes on the BE-06 command surface (UI-22)", 
     const goCall = backend.calls.find((call) => call.command === "go");
     expect(goCall?.args).toEqual({ controlMode: "sim" });
     const afterGo = commands(backend.calls);
-    expect(afterGo.slice(afterGo.indexOf("go"), afterGo.indexOf("go") + 2)).toEqual([
+    // The workout route mounts right after `go` and immediately holds the
+    // display awake (BE-102, PLT-22); the 100 ms poll follows.
+    expect(afterGo.slice(afterGo.indexOf("go"), afterGo.indexOf("go") + 3)).toEqual([
       "go",
+      "set_screen_awake",
       "session_state"
     ]);
     const session = sessionFixture as unknown as SessionStateDto;

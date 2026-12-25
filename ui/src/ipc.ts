@@ -1050,3 +1050,17 @@ export const completeSetup = (
  */
 export const openPermissionSettings = (row: string) =>
   invoke<SetupDto>("open_permission_settings", { row });
+
+// ---- Screen-awake wrapper (BE-102; PLT-22, D-APK-12 (4)) -------------------
+
+/**
+ * Hold the display awake while the workout screen is visible (PLT-22,
+ * BE-101, BE-102): `true` on the workout screen's mount, `false` on its
+ * unmount, so the flag is set exactly while the screen is on show. On the
+ * phone the shell sets `FLAG_KEEP_SCREEN_ON` on the activity window; on the
+ * laptop the command is a no-op success. No answer is read and a refusal is
+ * the caller's to swallow — the ride never depends on the screen flag.
+ * Payload `{ awake }`.
+ */
+export const setScreenAwake = (awake: boolean) =>
+  invoke<void>("set_screen_awake", { awake });
