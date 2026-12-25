@@ -1,0 +1,26 @@
+{
+  "firstRun": false,
+  "permissionRows": [
+    {
+      "row": "bluetoothScan",
+      "state": "granted",
+      "purpose": "find and control the trainer, the pedals and the straps"
+    },
+    {
+      "row": "location",
+      "state": "denied",
+      "purpose": "Android requires it for BLE discovery; the app does not record or use a position"
+    },
+    {
+      "row": "notifications",
+      "state": "notAsked",
+      "purpose": "say that a ride is running and that the trainer dropped, with the screen off"
+    }
+  ],
+  "athlete": {
+    "ftpW": 225,
+    "ftpIsDefault": false,
+    "maxHrBpm": 185,
+    "maxHrSource": "estimated"
+  }
+}

@@ -1847,3 +1847,65 @@ byteCount: number,
  * OS save dialog; UI-45's written state names it.
  */
 place: string, };
+
+export type SetupPermissionRowDto = { 
+/**
+ * The permission row word: `bluetoothScan`, `location`, `notifications`,
+ * `backgroundActivity` or `batteryExemption` (PLT-21) — UI-47's row
+ * label and the `row` the `ask_permission { row }` command names.
+ */
+row: string, 
+/**
+ * The setup state word: `notAsked`, `granted` or `denied` — UI-47's row
+ * tick, exclamation mark and status word.
+ */
+state: string, 
+/**
+ * The short purpose line §8.11 states for the row — UI-47's purpose
+ * line under the row label; a denied row prints what stops working.
+ */
+purpose: string, };
+
+export type SetupAthleteDto = { 
+/**
+ * The base FTP in whole watts (WKT-16); `200` while `ftpIsDefault` is
+ * true — UI-47's `FTP` stepper value.
+ */
+ftpW: number, 
+/**
+ * `true` until an FTP is confirmed for the first time (WKT-16); UI-47
+ * shows its default label while true.
+ */
+ftpIsDefault: boolean, 
+/**
+ * The athlete's max HR in bpm (`1…=255`); `null` on a fresh store and
+ * until the athlete types or steps it or estimates it from age — never a
+ * default (ANA-12). UI-47's `MAX HEART RATE` row prints `not set` while
+ * null.
+ */
+maxHrBpm: number | null, 
+/**
+ * The source word of `maxHrBpm`: `measured` when typed or stepped,
+ * `estimated` after `Estimate from age`; `null` together with
+ * `maxHrBpm` (ANA-12). UI-47 labels an estimate as an estimate with the
+ * ±10–12 bpm typical-deviation note.
+ */
+maxHrSource: string | null, };
+
+export type SetupDto = { 
+/**
+ * `true` until `complete_setup` has run once — the flag that makes the
+ * `setup` route the first-run step; `false` on every later start.
+ */
+firstRun: boolean, 
+/**
+ * The permission rows the platform actually raises, in PLT-21's order —
+ * the empty list on a platform with no OS permission dialogs (Q47 = a,
+ * the Linux laptop); UI-47's permission rows.
+ */
+permissionRows: Array<SetupPermissionRowDto>, 
+/**
+ * The athlete block: FTP with its default flagged and max HR with its
+ * source — UI-47's `YOUR NUMBERS` block.
+ */
+athlete: SetupAthleteDto, };
