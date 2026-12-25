@@ -49,6 +49,7 @@ pub mod retention;
 pub mod schema;
 pub mod session;
 pub mod settings;
+pub mod setup;
 pub mod signals;
 pub mod sync_audit_export;
 pub mod sync_conflict;
@@ -129,6 +130,10 @@ pub use schema::{
 };
 pub use session::{RideCore, RideSession, TargetTicket, TargetWriteOutcome};
 pub use settings::{AthleteSettingsView, Settings, athlete_settings_view};
+pub use setup::{
+    SetupAthleteView, SetupPermissionRowView, SetupView, ask_permission, complete_setup,
+    setup_athlete_view, setup_permission_rows, setup_state,
+};
 pub use signals::{
     BEEP_INTERVAL_MS, COUNTDOWN_MS, RideSignal, SHORT_INTERVAL_MAX_S, SignalKind, SignalTick,
     SignalTracker, observe_plan_block,

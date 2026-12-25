@@ -123,6 +123,9 @@ fn main() {
             sb_shell_laptop::commands::enqueue_earlier_rides,
             sb_shell_laptop::commands::diagnostics,
             sb_shell_laptop::commands::export_diagnostics,
+            sb_shell_laptop::commands::setup_state,
+            sb_shell_laptop::commands::ask_permission,
+            sb_shell_laptop::commands::complete_setup,
         ])
         .run(tauri::generate_context!());
     if let Err(error) = outcome {

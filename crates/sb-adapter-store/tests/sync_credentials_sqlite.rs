@@ -65,7 +65,7 @@ fn a_fresh_store_reads_no_credential_and_has_no_row() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 28, "migration 28 is recorded in user_version");
+    assert_eq!(version, 29, "migration 29 is recorded in user_version");
 }
 
 #[test]
@@ -89,6 +89,7 @@ fn migration_22_applies_on_a_fresh_store_and_on_a_store_at_21() {
          DROP TABLE trainer_gear_watts;
          DROP TABLE library_seed_starters;
          DROP TABLE schema_history;
+         DROP TABLE setup_state;
          PRAGMA user_version = 21;",
     )
     .unwrap();
@@ -101,7 +102,7 @@ fn migration_22_applies_on_a_fresh_store_and_on_a_store_at_21() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 28);
+    assert_eq!(version, 29);
     assert_eq!(store.credential_record(DESTINATION).unwrap(), None);
     let saved = store
         .save_credential_record(DESTINATION, REFERENCE, "7f2a", 1_000)

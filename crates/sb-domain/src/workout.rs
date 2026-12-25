@@ -16,6 +16,17 @@ pub const FTP_MIN_W: u16 = 150;
 /// figures; the bounds only stop the step buttons and validate the entry).
 pub const FTP_MAX_W: u16 = 400;
 
+/// Validate an entered base FTP against WKT-16's `150–400 W` range and answer
+/// the [`Watt`] (BE-79): the bounds the pre-ride stepper and the settings
+/// screen read from [`FTP_MIN_W`] / [`FTP_MAX_W`], applied in the core so a
+/// setup write cannot store a value the screen would refuse.
+pub fn validate_ftp(value: u16) -> Result<Watt, DomainError> {
+    if !(FTP_MIN_W..=FTP_MAX_W).contains(&value) {
+        return Err(DomainError::FtpOutOfRange(value));
+    }
+    Watt::new(value)
+}
+
 /// A power value in whole watts. The trainer's own resolution is the floor;
 /// the domain never invents fractions of a watt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -107,6 +118,18 @@ mod tests {
         assert_eq!(FTP_MIN_W, 150);
         assert_eq!(FTP_MAX_W, 400);
         assert_eq!(FTP_DEFAULT_W, 200);
+    }
+
+    #[test]
+    fn an_entered_ftp_is_validated_against_the_150_to_400_watt_range() {
+        // BE-79: the setup write uses the same WKT-16 bounds the stepper does.
+        assert_eq!(validate_ftp(150), Ok(Watt::new(150).unwrap()));
+        assert_eq!(validate_ftp(200), Ok(Watt::new(200).unwrap()));
+        assert_eq!(validate_ftp(400), Ok(Watt::new(400).unwrap()));
+        assert_eq!(validate_ftp(149), Err(DomainError::FtpOutOfRange(149)));
+        assert_eq!(validate_ftp(401), Err(DomainError::FtpOutOfRange(401)));
+        assert_eq!(validate_ftp(0), Err(DomainError::FtpOutOfRange(0)));
+        assert_eq!(validate_ftp(2500), Err(DomainError::FtpOutOfRange(2500)));
     }
 
     #[test]

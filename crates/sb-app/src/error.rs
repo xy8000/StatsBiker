@@ -156,6 +156,13 @@ pub enum AppError {
     /// pattern). Non-retryable; the store is not asked and nothing changes.
     #[error("the schema rollback was not confirmed: nothing was rolled back")]
     SchemaRollbackNotConfirmed,
+
+    /// BE-79 (PLT-21): a setup input the use case refuses before writing —
+    /// a max-HR pair that is not a pair, a max-HR source word other than
+    /// `measured` / `estimated`. Non-retryable; nothing is written and no
+    /// permission or first-run flag changes.
+    #[error("setup refused: {reason}")]
+    SetupRefused { reason: &'static str },
 }
 
 impl AppError {
@@ -188,7 +195,8 @@ impl AppError {
             | AppError::BackupDocumentInvalid { .. }
             | AppError::RestoreNotConfirmed
             | AppError::RestoreTargetNotFresh { .. }
-            | AppError::SchemaRollbackNotConfirmed => false,
+            | AppError::SchemaRollbackNotConfirmed
+            | AppError::SetupRefused { .. } => false,
         }
     }
 }

@@ -19,6 +19,9 @@ use sb_ports::{
 pub struct InMemorySettings {
     pub settings: AthleteSettings,
     pub source_priority: SourcePriority,
+    /// The `first_run_done` setting of BE-79: `false` on a fresh store, set
+    /// by `mark_first_run_done` when `complete_setup` runs.
+    pub first_run_done: bool,
 }
 
 impl InMemorySettings {
@@ -91,6 +94,15 @@ impl SettingsPort for InMemorySettings {
             .map_err(|error| PortError::Store(error.to_string()))?;
         self.source_priority = next;
         Ok(self.source_priority.clone())
+    }
+
+    fn first_run_done(&self) -> Result<bool, PortError> {
+        Ok(self.first_run_done)
+    }
+
+    fn mark_first_run_done(&mut self) -> Result<bool, PortError> {
+        self.first_run_done = true;
+        Ok(true)
     }
 }
 
@@ -519,6 +531,33 @@ pub fn settings_port_contract(mut fresh: impl FnMut() -> Box<dyn SettingsPort>) 
             "a refused name write changes nothing"
         );
         assert_eq!(before.athlete_name, "");
+    }
+
+    // 11. The `first_run_done` setting (BE-79, PLT-21): false on a fresh
+    //     store, true after the one mark, a second mark keeps it true, and
+    //     the flag is independent of the athlete-settings fields.
+    {
+        let mut port = fresh();
+        assert!(
+            !port.first_run_done().expect("fresh store reads the flag"),
+            "BE-79: a fresh store has not completed the first-run setup"
+        );
+        let before = port.load().expect("load before the mark");
+        assert!(
+            port.mark_first_run_done().expect("mark the first run done"),
+            "the mark answers the stored true"
+        );
+        assert!(port.first_run_done().expect("read the flag after the mark"));
+        assert!(
+            port.mark_first_run_done()
+                .expect("a second mark keeps the flag"),
+            "a second mark answers true"
+        );
+        assert_eq!(
+            port.load().expect("load after the mark"),
+            before,
+            "the first-run flag is not an athlete-settings field"
+        );
     }
 }
 

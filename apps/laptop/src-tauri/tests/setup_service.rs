@@ -1,0 +1,310 @@
+//! BE-79 — the setup commands over a real store and the probe double
+//! (PLT-21, §8.11, DSN-08, Q47 = a).
+//!
+//! `setup_state {}` answers the first-run flag, the permission rows the probe
+//! reports now and the athlete block with its defaults visible; `complete_setup
+//! { ftpW, maxHrBpm, maxHrSource }` validates through the existing settings
+//! rules, writes both values through the settings paths and marks the first
+//! run done; a second start (the store reopened) answers `firstRun: false`;
+//! an invalid FTP or max HR is refused non-retryably and changes nothing;
+//! `ask_permission { row }` delegates to the probe (an unknown row word is
+//! refused before the probe is called) and the rows double answers two
+//! different lists that both come back unchanged.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
+
+use sb_adapter_store::SqliteStore;
+use sb_app::WorkoutLibrary;
+use sb_ports::{HostCapabilities, SetupPermission, SetupPermissionRow, SetupPermissionState};
+use sb_shell_laptop::{Runtime, Shell};
+use sb_testkit::{FakeProbe, FakeTrainer, InMemorySecrets, ManualClock};
+
+const SLOW_TICK: Duration = Duration::from_secs(600);
+
+static NEXT: AtomicU64 = AtomicU64::new(0);
+
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new(tag: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!(
+            "sb-setup-{tag}-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("the temp dir is created");
+        Self(dir)
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn runtime_in(dir: &TempDir, probe: &FakeProbe) -> Runtime {
+    Runtime {
+        clock: Arc::new(ManualClock::new(1_797_444_000_000)),
+        log: SqliteStore::open_in_data_dir(dir.path()).expect("the store opens"),
+        trainer: Box::new(FakeTrainer::default()),
+        probe: Box::new(probe.clone()),
+        library: WorkoutLibrary::starter(),
+        upload_base_url: sb_shell_laptop::DEFAULT_UPLOAD_BASE_URL.to_owned(),
+        secrets: Box::new(InMemorySecrets::new()),
+    }
+}
+
+fn row(row: SetupPermissionRow, state: SetupPermissionState) -> SetupPermission {
+    SetupPermission::new(row, state)
+}
+
+#[test]
+fn a_fresh_store_answers_first_run_true_and_complete_setup_persists_over_a_restart() {
+    let dir = TempDir::new("first-run");
+    let probe = FakeProbe::default();
+    {
+        let shell =
+            Shell::from_runtime(runtime_in(&dir, &probe), SLOW_TICK).expect("the shell opens");
+
+        // Fresh store: first run open, no rows on the Linux laptop (Q47 = a),
+        // the athlete block with the FTP default flagged and no max HR.
+        let fresh = shell.setup_state().expect("the fresh setup state answers");
+        assert!(
+            fresh.first_run,
+            "BE-79: a fresh store answers firstRun: true"
+        );
+        assert!(
+            fresh.permission_rows.is_empty(),
+            "Q47 = a: the Linux laptop raises no OS permission dialog"
+        );
+        assert_eq!(fresh.athlete.ftp_w, 200);
+        assert!(fresh.athlete.ftp_is_default);
+        assert_eq!(fresh.athlete.max_hr_bpm, None);
+        assert_eq!(fresh.athlete.max_hr_source, None);
+
+        // An invalid FTP (149 W) is refused with the existing rule and
+        // changes nothing: no setting, no first-run flag.
+        let refused = shell
+            .complete_setup(149, Some(185), Some("measured"))
+            .expect_err("149 W is refused");
+        assert!(!refused.retryable, "a refused FTP is not retryable");
+        let unchanged = shell.setup_state().expect("still the fresh state");
+        assert!(
+            unchanged.first_run,
+            "a refused write never marks the first run"
+        );
+        assert_eq!(unchanged.athlete.ftp_w, 200);
+        assert!(unchanged.athlete.ftp_is_default);
+        assert_eq!(unchanged.athlete.max_hr_bpm, None);
+
+        // An invalid max HR (0 bpm) is refused with ANA-12's rule too.
+        let refused = shell
+            .complete_setup(250, Some(0), Some("measured"))
+            .expect_err("0 bpm is refused");
+        assert!(!refused.retryable);
+        assert!(
+            shell
+                .setup_state()
+                .expect("state after max HR refusal")
+                .first_run
+        );
+
+        // A valid completion writes both values through the settings paths,
+        // marks the first run done and answers the rebuilt SetupDto.
+        let done = shell
+            .complete_setup(250, Some(185), Some("measured"))
+            .expect("a valid setup completes");
+        assert!(!done.first_run, "complete_setup answers firstRun: false");
+        assert_eq!(done.athlete.ftp_w, 250);
+        assert!(!done.athlete.ftp_is_default);
+        assert_eq!(done.athlete.max_hr_bpm, Some(185));
+        assert_eq!(done.athlete.max_hr_source, Some("measured"));
+
+        // The same values the settings block reads: the settings paths wrote
+        // them (WK-16 / ANA-12).
+        let settings = shell.athlete_settings().expect("the settings read");
+        assert_eq!(settings.ftp_w, 250);
+        assert!(!settings.ftp_is_default);
+        assert_eq!(settings.max_hr_bpm, Some(185));
+        assert_eq!(settings.max_hr_source, Some("measured"));
+        shell.shutdown();
+    }
+
+    // A second start (the store reopened) answers firstRun: false and the
+    // stored athlete values.
+    {
+        let shell =
+            Shell::from_runtime(runtime_in(&dir, &probe), SLOW_TICK).expect("the shell reopens");
+        let again = shell.setup_state().expect("the second start reads");
+        assert!(
+            !again.first_run,
+            "BE-79: a second start answers firstRun: false"
+        );
+        assert_eq!(again.athlete.ftp_w, 250);
+        assert!(!again.athlete.ftp_is_default);
+        assert_eq!(again.athlete.max_hr_bpm, Some(185));
+        assert_eq!(again.athlete.max_hr_source, Some("measured"));
+        shell.shutdown();
+    }
+}
+
+#[test]
+fn complete_setup_stores_an_estimated_max_hr_and_accepts_no_max_hr() {
+    let dir = TempDir::new("max-hr");
+    let probe = FakeProbe::default();
+    let shell = Shell::from_runtime(runtime_in(&dir, &probe), SLOW_TICK).expect("the shell opens");
+
+    let estimated = shell
+        .complete_setup(180, Some(186), Some("estimated"))
+        .expect("an estimated max HR completes");
+    assert!(!estimated.first_run);
+    assert_eq!(estimated.athlete.max_hr_bpm, Some(186));
+    assert_eq!(estimated.athlete.max_hr_source, Some("estimated"));
+
+    // An unknown source word and half a pair are refused, nothing written.
+    for (bpm, source) in [
+        (Some(185), Some("guessed")),
+        (Some(185), None),
+        (None, Some("measured")),
+    ] {
+        let refused = shell
+            .complete_setup(200, bpm, source)
+            .expect_err("a malformed max-HR pair is refused");
+        assert!(!refused.retryable);
+    }
+    let still = shell.setup_state().expect("state after malformed pairs");
+    assert_eq!(still.athlete.max_hr_bpm, Some(186));
+    assert_eq!(still.athlete.max_hr_source, Some("estimated"));
+
+    // A completion without max HR keeps the stored pair (no default).
+    let ftp_only = shell
+        .complete_setup(205, None, None)
+        .expect("FTP-only complete");
+    assert_eq!(ftp_only.athlete.ftp_w, 205);
+    assert_eq!(ftp_only.athlete.max_hr_bpm, Some(186));
+    shell.shutdown();
+}
+
+#[test]
+fn the_permission_rows_are_the_probes_list_and_ask_permission_delegates() {
+    let dir = TempDir::new("rows");
+    let probe = FakeProbe::default();
+    let shell = Shell::from_runtime(runtime_in(&dir, &probe), SLOW_TICK).expect("the shell opens");
+
+    // Two different lists come back unchanged (read per call, no cache).
+    let first = vec![row(
+        SetupPermissionRow::BluetoothScan,
+        SetupPermissionState::Granted,
+    )];
+    probe.set_permissions(first.clone());
+    let state = shell.setup_state().expect("the first list reads");
+    assert_eq!(state.permission_rows.len(), 1);
+    assert_eq!(state.permission_rows[0].row, "bluetoothScan");
+    assert_eq!(state.permission_rows[0].state, "granted");
+    assert_eq!(
+        state.permission_rows[0].purpose,
+        "find and control the trainer, the pedals and the straps"
+    );
+
+    let second = vec![
+        row(SetupPermissionRow::Location, SetupPermissionState::Denied),
+        row(
+            SetupPermissionRow::Notifications,
+            SetupPermissionState::NotAsked,
+        ),
+    ];
+    probe.set_permissions(second.clone());
+    let state = shell.setup_state().expect("the second list reads");
+    let words: Vec<(&str, &str)> = state
+        .permission_rows
+        .iter()
+        .map(|row| (row.row, row.state))
+        .collect();
+    assert_eq!(
+        words,
+        [("location", "denied"), ("notifications", "notAsked")]
+    );
+    assert!(!state.permission_rows[0].purpose.is_empty());
+
+    // ask_permission delegates to the probe and answers the reported state.
+    let asked = shell
+        .ask_permission("location")
+        .expect("the ask answers the rebuilt DTO");
+    assert_eq!(
+        probe.asked_permissions(),
+        vec![SetupPermissionRow::Location]
+    );
+    let location = asked
+        .permission_rows
+        .iter()
+        .find(|row| row.row == "location")
+        .expect("the location row is reported");
+    assert_eq!(
+        location.state, "denied",
+        "the platform-reported state comes back"
+    );
+
+    // An unknown row word is refused non-retryably before the probe is asked.
+    let before = probe.asked_permissions();
+    let refused = shell
+        .ask_permission("notARow")
+        .expect_err("an unknown row word is refused");
+    assert!(!refused.retryable);
+    assert_eq!(
+        probe.asked_permissions(),
+        before,
+        "the probe was not called for an unknown row"
+    );
+
+    // The Linux laptop (no dialog) answers an empty list before and after.
+    probe.set_permissions(Vec::new());
+    let before_ask = shell.setup_state().expect("the empty list reads");
+    assert!(before_ask.permission_rows.is_empty());
+    let after_ask = shell
+        .ask_permission("bluetoothScan")
+        .expect("the no-dialog ask answers");
+    assert!(
+        after_ask.permission_rows.is_empty(),
+        "Q47 = a: the rows do not change on a platform with no dialog"
+    );
+    assert!(
+        probe
+            .asked_permissions()
+            .contains(&SetupPermissionRow::BluetoothScan),
+        "the probe still received the request"
+    );
+    shell.shutdown();
+}
+
+#[test]
+fn the_capability_read_still_answers_beside_the_setup_surface() {
+    let dir = TempDir::new("capabilities");
+    let probe = FakeProbe::new(HostCapabilities {
+        ble: true,
+        ant: false,
+        background_recording: false,
+        notifications: true,
+    });
+    let shell = Shell::from_runtime(runtime_in(&dir, &probe), SLOW_TICK).expect("the shell opens");
+    assert_eq!(
+        shell.host_capabilities(),
+        HostCapabilities {
+            ble: true,
+            ant: false,
+            background_recording: false,
+            notifications: true,
+        },
+        "the probe keeps answering the capability matrix beside the setup rows"
+    );
+    shell.shutdown();
+}

@@ -39,7 +39,7 @@ use sb_testkit::{FakeIntervalsServer, FakeProbe, InMemorySecrets, ManualClock};
 
 const EPOCH_MS: u64 = 1_797_444_000_000;
 const SLOW_TICK: Duration = Duration::from_secs(600);
-const CURRENT_SCHEMA_VERSION: u32 = 28;
+const CURRENT_SCHEMA_VERSION: u32 = 29;
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 

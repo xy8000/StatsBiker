@@ -498,10 +498,12 @@ fn the_dump_contains_every_table_and_every_column_and_parses_back() {
     // section and every column of that table is a field of the dumped object.
     // Format 2 (BE-71, D-V4-13) carries the sync tables (migrations 20–25)
     // alongside the migrations 1–19 tables of format 1; only the operational
-    // rows named by the exclusion rule (§9.2 of the format doc) stay out.
+    // rows named by the exclusion rule (§9.2 of the format doc) stay out —
+    // `schema_history` (migration 28, BE-69) and `setup_state` (migration 29,
+    // BE-79: the per-installation first-run flag, not an athlete record).
     let tables: BTreeSet<String> = schema_tables(&db_path(&dir))
         .into_iter()
-        .filter(|table| !matches!(table.as_str(), "schema_history"))
+        .filter(|table| !matches!(table.as_str(), "schema_history" | "setup_state"))
         .collect();
     let expected: BTreeSet<String> = [
         "settings",
@@ -852,6 +854,15 @@ fn the_dump_contains_every_table_and_every_column_and_parses_back() {
         12,
         "the settings section names all twelve columns"
     );
+    // BE-79: the first-run flag is operational and stays out of the document
+    // (no section and no field invented for it — format 2 is unchanged).
+    assert!(
+        !dump.contains("first_run_done") && !dump.contains("setup_state"),
+        "the per-installation first-run flag is excluded by rule (§9.2)"
+    );
+    for key in doc.as_object().unwrap().keys() {
+        assert_ne!(key, "setup_state", "no setup_state section in format 2");
+    }
 }
 
 /// BE-43, DATA-12: deterministic output — two dumps of the same store and a

@@ -3,7 +3,9 @@
 //!
 //! Reads and writes the single row of the typed `settings` table created by
 //! migration 1 and extended by migration 16 (the max HR pair), migration 18
-//! (the retention policy) and migration 19 (the athlete name). A write is one SQLite transaction and returns only
+//! (the retention policy) and migration 19 (the athlete name); migration 29
+//! adds the one-row `setup_state` table behind the first-run flag (BE-79,
+//! PLT-21). A write is one SQLite transaction and returns only
 //! after commit (NFR-32, NFR-33); reading a value the domain cannot accept —
 //! an out-of-range FTP, an unknown mode word, a flag that is not 0/1, a corrupt
 //! max-HR source word, a half-set max-HR pair or an unknown retention policy
@@ -281,6 +283,33 @@ impl SettingsPort for SqliteStore {
         }
         tx.commit().map_err(db_error)?;
         self.load_source_priority()
+    }
+
+    fn first_run_done(&self) -> Result<bool, PortError> {
+        let raw: Option<i64> = self
+            .conn()
+            .query_row(
+                "SELECT first_run_done FROM setup_state WHERE id = 1",
+                [],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(db_error)?;
+        let raw = raw.ok_or_else(|| PortError::Store("setup_state row is missing".to_string()))?;
+        flag("first_run_done", raw)
+    }
+
+    fn mark_first_run_done(&mut self) -> Result<bool, PortError> {
+        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let changed = tx
+            .execute("UPDATE setup_state SET first_run_done = 1 WHERE id = 1", [])
+            .map_err(db_error)?;
+        if changed != 1 {
+            return Err(PortError::Store("setup_state row is missing".to_string()));
+        }
+        // Returns only after the transaction is committed (NFR-33).
+        tx.commit().map_err(db_error)?;
+        self.first_run_done()
     }
 }
 

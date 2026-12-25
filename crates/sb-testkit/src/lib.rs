@@ -714,6 +714,14 @@ impl sb_ports::SettingsPort for InMemoryLog {
     ) -> Result<sb_domain::SourcePriority, PortError> {
         self.settings.save_metric_priority(metric, order)
     }
+
+    fn first_run_done(&self) -> Result<bool, PortError> {
+        self.settings.first_run_done()
+    }
+
+    fn mark_first_run_done(&mut self) -> Result<bool, PortError> {
+        self.settings.mark_first_run_done()
+    }
 }
 
 /// A clock the test advances by hand. The monotonic counter is an atomic

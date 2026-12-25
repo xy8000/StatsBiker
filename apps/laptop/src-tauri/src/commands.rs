@@ -22,9 +22,9 @@ use sb_ipc::{
     ExportPreviewDto, ExportResultDto, HistoryDto, HistoryQueryDto, HomeDto, MergeResultDto,
     MergeRidesDto, PreRideDto, RestorePreviewDto, RestoreResultDto, RetentionPolicyDto,
     RetentionPreviewDto, RetentionStateDto, SaveAthleteNameDto, SaveMaxHrDto, SaveSettingsDto,
-    ScanResultDto, SchemaRollbackDto, SchemaStatusDto, SessionStateDto, StarterRestoreDto,
-    SummaryDto, SyncAuditDto, SyncAuditExportDto, SyncAuditPreviewDto, SyncConflictDto,
-    SyncStatusDto, SyncSwitchesDto, WorkoutLibraryDto,
+    ScanResultDto, SchemaRollbackDto, SchemaStatusDto, SessionStateDto, SetupDto,
+    StarterRestoreDto, SummaryDto, SyncAuditDto, SyncAuditExportDto, SyncAuditPreviewDto,
+    SyncConflictDto, SyncStatusDto, SyncSwitchesDto, WorkoutLibraryDto,
 };
 use tauri::State;
 
@@ -1218,6 +1218,57 @@ pub async fn export_diagnostics(
     run_blocking(move || {
         let shell = startup.shell(STARTUP_WAIT)?;
         shell.export_diagnostics(&format, &destination_path)
+    })
+    .await
+}
+
+/// The setup screen read (BE-79, RC-13, PLT-21, §8.11, Q47 = a): the
+/// first-run flag, the permission rows the platform probe reports — none on
+/// the Linux laptop — and the athlete block with its defaults visible. Takes
+/// no arguments (`setup_state {}`); read-only and raises no OS dialog.
+#[tauri::command]
+pub async fn setup_state(state: State<'_, AppState>) -> Result<SetupDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.setup_state()
+    })
+    .await
+}
+
+/// Ask the platform for one permission row (BE-79, RC-13, PLT-21). The JS
+/// payload is `{ row }` (one of the five PLT-21 row words); the answer is the
+/// rebuilt `SetupDto`. On a platform with no dialog (the Linux laptop) the
+/// rows do not change and the state the platform reports comes back; an
+/// unknown row word is a non-retryable `ErrorDto`.
+#[tauri::command]
+pub async fn ask_permission(state: State<'_, AppState>, row: String) -> Result<SetupDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.ask_permission(&row)
+    })
+    .await
+}
+
+/// Finish the first-run setup (BE-79, RC-13, PLT-21): validate the athlete
+/// values through the settings rules, write them through the settings paths
+/// and mark the first run done, answering the rebuilt `SetupDto` with
+/// `firstRun: false`. The JS payload is `{ ftpW, maxHrBpm, maxHrSource }`
+/// (Tauri maps them to the snake-case parameters); `maxHrSource` is
+/// `"measured"`, `"estimated"` or `null` together with `maxHrBpm` null. An
+/// invalid FTP or max HR is a non-retryable `ErrorDto` that changes nothing.
+#[tauri::command]
+pub async fn complete_setup(
+    state: State<'_, AppState>,
+    ftp_w: u16,
+    max_hr_bpm: Option<u8>,
+    max_hr_source: Option<String>,
+) -> Result<SetupDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.complete_setup(ftp_w, max_hr_bpm, max_hr_source.as_deref())
     })
     .await
 }

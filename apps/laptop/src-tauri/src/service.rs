@@ -56,7 +56,7 @@ use sb_ipc::{
     MergeResultDto, MergeRidesDto, PairedDto, PreRideContext, PreRideDto, RestorePreviewDto,
     RestoreResultDto, RetentionPolicyDto, RetentionPreviewDto, RetentionStateDto, RideSyncFacts,
     SaveAthleteNameDto, SaveMaxHrDto, SaveSettingsDto, ScanResultDto, SchemaRollbackDto,
-    SchemaStatusDto, SessionStateDto, StarterRestoreDto, SummaryDto, SyncAuditDto,
+    SchemaStatusDto, SessionStateDto, SetupDto, StarterRestoreDto, SummaryDto, SyncAuditDto,
     SyncAuditExportDto, SyncAuditPreviewDto, SyncConflictDto, SyncStatusDto, SyncSwitchesDto,
     WorkoutLibraryDto, apply_ride_sync, athlete_settings_dto, backup_preview_dto,
     backup_result_dto, connection_log_export_dto, connection_log_preview_dto,
@@ -65,13 +65,14 @@ use sb_ipc::{
     history_dto, library_dto, merge_result_dto, planned_entry_dto, pre_ride_dto,
     restore_preview_dto, restore_result_dto, retention_preview_dto, retention_state_dto,
     ride_detail_dto, scan_result_dto, schema_rollback_dto, schema_status_dto, session_state,
-    starter_restore_dto, summary_dto, sync_audit_dto, sync_audit_export_dto,
+    setup_view_dto, starter_restore_dto, summary_dto, sync_audit_dto, sync_audit_export_dto,
     sync_audit_preview_dto, sync_conflict_dto, sync_status_dto, sync_switches_from,
 };
 use sb_ports::{
     AthleteSettings, HistoryRange, HistorySort, HostCapabilities, PortError, RememberedDevice,
-    RideLogPort, ScanCancel, Secret, SyncDestination, SyncQueuePort, SyncRemoteCheckPort,
-    SyncSwitchKind, SyncSwitchesPort, TrainerGearWattsPort, UploadPort, UploadReport,
+    RideLogPort, ScanCancel, Secret, SetupPermissionRow, SyncDestination, SyncQueuePort,
+    SyncRemoteCheckPort, SyncSwitchKind, SyncSwitchesPort, TrainerGearWattsPort, UploadPort,
+    UploadReport,
 };
 
 use crate::clock::{local_backup_stamp, local_date, local_stamp};
@@ -1676,6 +1677,75 @@ impl ShellInner {
         request: &SaveAthleteNameDto,
     ) -> Result<AthleteSettingsDto, ErrorDto> {
         self.write_athlete_settings(|usecase| usecase.set_athlete_name(&request.name))
+    }
+
+    /// `setup_state {}` (BE-79, RC-13, PLT-21, §8.11, Q47 = a): the first-run
+    /// flag (the inverse of the stored `first_run_done` setting), the
+    /// permission rows the platform probe reports now — read per call, so a
+    /// probe double that answers two different lists answers both unchanged;
+    /// the Linux laptop answers none — and the athlete block from the stored
+    /// settings with the FTP default flagged and max HR with its source. No
+    /// store write and no OS dialog.
+    pub(crate) fn setup_state(&mut self) -> Result<SetupDto, ErrorDto> {
+        let view = {
+            let ShellInner { runtime, .. } = self;
+            sb_app::setup_state(runtime.probe.as_ref(), &runtime.log)
+                .map_err(|error| to_error(&error))?
+        };
+        Ok(setup_view_dto(&view))
+    }
+
+    /// `ask_permission { row }` (BE-79, RC-13, PLT-21): raise that one system
+    /// permission dialog through the platform probe and answer the rebuilt
+    /// `SetupDto`. An unknown row word is refused non-retryably before the
+    /// probe is called. On a platform with no dialog (Q47 = a, the Linux
+    /// laptop) the rows do not change and the state the platform reports
+    /// comes back; the probe still receives the request.
+    pub(crate) fn ask_permission(&mut self, row: &str) -> Result<SetupDto, ErrorDto> {
+        let row = SetupPermissionRow::parse(row).ok_or_else(|| {
+            message_error(format!(
+                "unknown permission row {row:?} (expected \"bluetoothScan\", \"location\", \"notifications\", \"backgroundActivity\" or \"batteryExemption\")"
+            ))
+        })?;
+        let view = {
+            let ShellInner { runtime, .. } = self;
+            let Runtime { probe, log, .. } = runtime;
+            sb_app::ask_permission(probe.as_mut(), log, row).map_err(|error| to_error(&error))?
+        };
+        Ok(setup_view_dto(&view))
+    }
+
+    /// `complete_setup { ftpW, maxHrBpm, maxHrSource }` (BE-79, RC-13,
+    /// PLT-21): validate the athlete values through the existing settings
+    /// rules (FTP `150–400 W` of WKT-16; max HR a `1…=255` bpm pair with its
+    /// `measured` / `estimated` source word or absent, ANA-12), write them
+    /// through [`SettingsPort`] (the same paths as WK-16/ANA-12), mark the
+    /// first run done and answer the rebuilt `SetupDto` with
+    /// `first_run: false`. A refused value is non-retryable and changes
+    /// nothing — no setting, no first-run flag. The stored settings are
+    /// re-read into the shell and the host is rebuilt unless a ride runs
+    /// (a running ride keeps its header snapshot, ANA-10).
+    pub(crate) fn complete_setup(
+        &mut self,
+        ftp_w: u16,
+        max_hr_bpm: Option<u8>,
+        max_hr_source: Option<&str>,
+    ) -> Result<SetupDto, ErrorDto> {
+        let view = {
+            let ShellInner { runtime, .. } = self;
+            let Runtime { probe, log, .. } = runtime;
+            sb_app::complete_setup(probe.as_ref(), log, ftp_w, max_hr_bpm, max_hr_source)
+                .map_err(|error| to_error(&error))?
+        };
+        let stored = {
+            let usecase = Settings::new(&mut self.runtime.log);
+            usecase.load().map_err(|error| to_error(&error))?
+        };
+        self.settings = stored;
+        if self.host.state() != SessionState::Running {
+            self.rebuild_host();
+        }
+        Ok(setup_view_dto(&view))
     }
 
     /// The operator's per-metric source priority in force (DEV-04, BE-16).
@@ -3303,6 +3373,36 @@ impl Shell {
         let destination_path = destination_path.to_owned();
         self.lane
             .call(move |inner| inner.export_diagnostics_to(&format, &destination_path))
+    }
+
+    /// `setup_state {}` (BE-79, RC-13, PLT-21): the first-run flag, the
+    /// permission rows the platform probe reports now (Q47 = a: none on the
+    /// Linux laptop) and the athlete block with its defaults visible.
+    pub fn setup_state(&self) -> Result<SetupDto, ErrorDto> {
+        self.lane.call(|inner| inner.setup_state())
+    }
+
+    /// `ask_permission { row }` (BE-79, RC-13, PLT-21): delegate the one
+    /// permission request to the platform probe and answer the rebuilt
+    /// `SetupDto`; an unknown row word is refused non-retryably.
+    pub fn ask_permission(&self, row: &str) -> Result<SetupDto, ErrorDto> {
+        let row = row.to_owned();
+        self.lane.call(move |inner| inner.ask_permission(&row))
+    }
+
+    /// `complete_setup { ftpW, maxHrBpm, maxHrSource }` (BE-79, RC-13,
+    /// PLT-21): validate and store the athlete values through the settings
+    /// paths, mark the first run done and answer the rebuilt `SetupDto` with
+    /// `firstRun: false`.
+    pub fn complete_setup(
+        &self,
+        ftp_w: u16,
+        max_hr_bpm: Option<u8>,
+        max_hr_source: Option<&str>,
+    ) -> Result<SetupDto, ErrorDto> {
+        let max_hr_source = max_hr_source.map(str::to_owned);
+        self.lane
+            .call(move |inner| inner.complete_setup(ftp_w, max_hr_bpm, max_hr_source.as_deref()))
     }
 
     pub fn note_os_suspended(&self) {
