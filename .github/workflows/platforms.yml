@@ -215,7 +215,7 @@ jobs:
           NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
         run: cargo tauri android build --apk --target aarch64 --features shell,sim --ci
 
-      - name: Assert package, versionName, versionCode and minSdk on the APK with aapt2
+      - name: Assert package, version, minSdk, permissions and the BLE feature on the APK with aapt2
         run: |
           set -euo pipefail
           SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
@@ -240,6 +240,17 @@ jobs:
           # Cargo.toml through scripts/android-version.py.
           grep -q "^package: name='de.xy8000.statsbiker' versionCode='${VERSION_CODE}' versionName='${VERSION_NAME}'" "$BADGING"
           grep -q "^minSdkVersion:'24'$" "$BADGING"
+          # BE-93 (PLT-01, PLT-21, PLT-12; D-APK-6): the declared Bluetooth and
+          # location permissions are in the built APK (the scan is unfiltered,
+          # so ACCESS_FINE_LOCATION stays uncapped) and the BLE feature is
+          # optional — the app stays installable on a device without a radio.
+          PERMISSIONS="$RUNNER_TEMP/permissions.txt"
+          "$AAPT2" dump permissions "$APK" | tee "$PERMISSIONS"
+          grep -q "^uses-permission: name='android.permission.BLUETOOTH_SCAN'" "$PERMISSIONS"
+          grep -q "^uses-permission: name='android.permission.BLUETOOTH_CONNECT'" "$PERMISSIONS"
+          grep -q "^uses-permission: name='android.permission.ACCESS_FINE_LOCATION'" "$PERMISSIONS"
+          grep -q "^uses-feature-not-required: name='android.hardware.bluetooth_le'" "$BADGING"
+          ! grep -q "^uses-feature: name='android.hardware.bluetooth_le'" "$BADGING"
           ASSET="statsbiker-${VERSION_NAME}-android-arm64-v8a.apk"
           cp "$APK" "$RUNNER_TEMP/$ASSET"
           echo "VERSION_NAME=${VERSION_NAME}" >> "$GITHUB_ENV"

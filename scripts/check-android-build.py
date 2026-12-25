@@ -43,7 +43,24 @@ fails when:
      its build outputs (`app/build/`, `buildSrc/build/`, `.gradle/`,
      `local.properties`, `tauri.properties`);
   7. a signing key material file is tracked anywhere: `*.jks`, `*.keystore`,
-     `keystore.properties`, `*.idsig` (plan §2.3 item 12 — no secret anywhere).
+     `keystore.properties`, `*.idsig` (plan §2.3 item 12 — no secret anywhere);
+  8. the Android manifest of `gen/android` drops a permission BE-93 declares
+     (`BLUETOOTH_SCAN`, `BLUETOOTH_CONNECT`, the uncapped
+     `ACCESS_FINE_LOCATION`, the legacy `BLUETOOTH`/`BLUETOOTH_ADMIN` capped at
+     API 30, alongside `INTERNET`), drops the optional
+     `android.hardware.bluetooth_le` feature (`required="false"` — the app
+     stays installable on a device without a radio, PLT-12), declares
+     `POST_NOTIFICATIONS`/`FOREGROUND_SERVICE*`/a `<service>` prematurely
+     (PLT-22 is Phase E, Q56 = c), asserts `usesPermissionFlags` such as
+     `neverForLocation` (the scan is unfiltered: `ScanFilter::default()`), or
+     exports any component other than the generated launcher activity;
+  9. `gen/android/app/proguard-rules.pro` loses the two btleplug keep rules the
+     crate's README names (`com.nonpolynomial.**`, `io.github.gedgygedgy.**` —
+     D-APK-6, Q54 = a), or the phone app's own sources name a location API
+     (`LocationManager`, `getLastKnownLocation` — the app records no position,
+     §8.11);
+ 10. the `android (apk)` job stops asserting the permissions and the optional
+     BLE feature with `aapt2 dump permissions`/`dump badging` on the built APK.
 
     python3 scripts/check-android-build.py
     python3 scripts/check-android-build.py --self-test
@@ -57,6 +74,7 @@ import os
 import re
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
 
@@ -64,6 +82,8 @@ ROOT = Path(__file__).resolve().parent.parent
 SRC_TAURI_REL = "apps/phone/src-tauri"
 CONF = ROOT / SRC_TAURI_REL / "tauri.conf.json"
 GEN_REL = f"{SRC_TAURI_REL}/gen/android"
+MANIFEST_REL = f"{GEN_REL}/app/src/main/AndroidManifest.xml"
+PROGUARD_REL = f"{GEN_REL}/app/proguard-rules.pro"
 PLATFORMS = ROOT / ".github" / "workflows" / "platforms.yml"
 ARCH = ROOT / ".github" / "workflows" / "architecture.yml"
 CI = ROOT / ".github" / "workflows" / "ci.yml"
@@ -81,6 +101,36 @@ APK_JOB_NAME = "android (apk, aarch64)"
 
 SECRET_BASENAMES = {"keystore.properties"}
 SECRET_SUFFIXES = (".jks", ".keystore", ".idsig")
+
+ANDROID_NS = "http://schemas.android.com/apk/res/android"
+A = f"{{{ANDROID_NS}}}"
+
+# BE-93 (PLT-01, PLT-21, PLT-12; D-APK-6): the exact permission set the phone
+# manifest declares, with the maxSdkVersion each one must carry (None = no
+# cap). ACCESS_FINE_LOCATION stays uncapped because the scan is unfiltered
+# (`ScanFilter::default()`, crates/sb-adapter-ble/src/radio.rs), so
+# `neverForLocation` cannot be asserted (§8.11).
+EXPECTED_PERMISSIONS: dict[str, str | None] = {
+    "android.permission.INTERNET": None,
+    "android.permission.BLUETOOTH_SCAN": None,
+    "android.permission.BLUETOOTH_CONNECT": None,
+    "android.permission.BLUETOOTH": "30",
+    "android.permission.BLUETOOTH_ADMIN": "30",
+    "android.permission.ACCESS_FINE_LOCATION": None,
+}
+LAUNCHER_ACTIVITY = ".MainActivity"
+
+# BE-93 (D-APK-6, Q54 = a): the keep rules btleplug's README names for its
+# Android Java part (`com.nonpolynomial.**`) and the vendored jni-utils
+# (`io.github.gedgygedgy.**`), so the `ble` build (BE-95) survives minification.
+REQUIRED_KEEP_RULES = (
+    "-keep class com.nonpolynomial.** { *; }",
+    "-keep class io.github.gedgygedgy.** { *; }",
+)
+
+# §8.11 ("the app does not record or use a position"): the app's own sources
+# must never name a location API (BE-93).
+LOCATION_API_TOKENS = ("LocationManager", "getLastKnownLocation")
 
 
 def job_block(workflow: str, job: str) -> str | None:
@@ -270,6 +320,27 @@ def check_apk_job(platforms: str, errors: list[str]) -> None:
         ("versionCode='${VERSION_CODE}'", "the aapt2 versionCode assertion (derived)"),
         ("versionName='${VERSION_NAME}'", "the aapt2 versionName assertion (Cargo.toml)"),
         ("minSdkVersion:'24'", "the aapt2 minSdkVersion 24 assertion"),
+        ("dump permissions", "aapt2 dump permissions (BE-93)"),
+        (
+            "uses-permission: name='android.permission.BLUETOOTH_SCAN'",
+            "the aapt2 BLUETOOTH_SCAN permission assertion (BE-93, PLT-01)",
+        ),
+        (
+            "uses-permission: name='android.permission.BLUETOOTH_CONNECT'",
+            "the aapt2 BLUETOOTH_CONNECT permission assertion (BE-93, PLT-01)",
+        ),
+        (
+            "uses-permission: name='android.permission.ACCESS_FINE_LOCATION'",
+            "the aapt2 ACCESS_FINE_LOCATION permission assertion (BE-93, §8.11)",
+        ),
+        (
+            "uses-feature-not-required: name='android.hardware.bluetooth_le'",
+            "the aapt2 optional bluetooth_le feature assertion (BE-93, PLT-12)",
+        ),
+        (
+            "! grep -q \"^uses-feature: name='android.hardware.bluetooth_le'\"",
+            "the negative bluetooth_le `required=true` assertion (BE-93, PLT-12)",
+        ),
         ("actions/upload-artifact@v4", "artifact upload"),
         (
             "statsbiker-${VERSION_NAME}-android-arm64-v8a.apk",
@@ -314,6 +385,7 @@ def check_apk_job(platforms: str, errors: list[str]) -> None:
         ("scripts/android-version.py --write", "android-version.py --write"),
         ("cargo tauri android build --apk", "tauri android build --apk"),
         ("dump badging", "aapt2 dump badging"),
+        ("dump permissions", "aapt2 dump permissions"),
     ]
     positions = [(label, job.find(token)) for token, label in policy]
     found = [(label, pos) for label, pos in positions if pos != -1]
@@ -393,6 +465,7 @@ def check_gen_android(tracked: list[str], errors: list[str]) -> None:
         f"{GEN_REL}/gradle/wrapper/gradle-wrapper.properties",
         f"{GEN_REL}/app/build.gradle.kts",
         f"{GEN_REL}/app/src/main/AndroidManifest.xml",
+        f"{GEN_REL}/app/proguard-rules.pro",
         f"{GEN_REL}/app/src/main/java/{APP_IDENTIFIER.replace('.', '/')}/MainActivity.kt",
         f"{GEN_REL}/app/src/main/res/values/strings.xml",
         f"{GEN_REL}/buildSrc/build.gradle.kts",
@@ -468,6 +541,159 @@ def check_tracked_secrets(secret_files: list[str], errors: list[str]) -> None:
         )
 
 
+def check_manifest(manifest: str, errors: list[str]) -> None:
+    """BE-93 (PLT-01, PLT-21, PLT-12, §8.11; D-APK-6): the Android manifest."""
+    try:
+        root = ET.fromstring(manifest)
+    except ET.ParseError as exc:
+        errors.append(f"AndroidManifest.xml: not well-formed XML ({exc})")
+        return
+    if root.tag != "manifest":
+        errors.append("AndroidManifest.xml: the root element must be <manifest>")
+        return
+
+    declared: dict[str, ET.Element] = {}
+    for element in root.findall("uses-permission"):
+        name = element.get(A + "name")
+        if name is None:
+            errors.append("AndroidManifest.xml: a <uses-permission> carries no android:name")
+            continue
+        if name in declared:
+            errors.append(f"AndroidManifest.xml: {name} is declared twice")
+        declared[name] = element
+    remaining = dict(declared)
+    for name, max_sdk in EXPECTED_PERMISSIONS.items():
+        element = remaining.pop(name, None)
+        if element is None:
+            errors.append(
+                f"AndroidManifest.xml: missing <uses-permission android:name=\"{name}\" /> "
+                "(BE-93: the phone's Bluetooth/location permission set)"
+            )
+            continue
+        got_max = element.get(A + "maxSdkVersion")
+        if max_sdk is None and got_max is not None:
+            errors.append(
+                f"AndroidManifest.xml: android.permission.{name.rsplit('.', 1)[-1]} must carry no "
+                f"android:maxSdkVersion (got {got_max!r}) — the scan is unfiltered "
+                "(ScanFilter::default()), so the permission stays declared on every API "
+                "level (§8.11, BE-93)"
+            )
+        if max_sdk is not None and got_max != max_sdk:
+            errors.append(
+                f"AndroidManifest.xml: android.permission.{name.rsplit('.', 1)[-1]} must declare "
+                f"android:maxSdkVersion=\"{max_sdk}\" (got {got_max!r}) — the legacy "
+                "Bluetooth permissions apply below API 31 only (BE-93)"
+            )
+        flags = element.get(A + "usesPermissionFlags")
+        if flags is not None:
+            errors.append(
+                f"AndroidManifest.xml: {name} must not carry "
+                f"android:usesPermissionFlags={flags!r} — the scan is unfiltered "
+                "(ScanFilter::default()), so neverForLocation cannot be asserted (BE-93)"
+            )
+    for name in sorted(remaining):
+        if name in (
+            "android.permission.POST_NOTIFICATIONS",
+        ) or name.startswith("android.permission.FOREGROUND_SERVICE"):
+            errors.append(
+                f"AndroidManifest.xml: {name} must not be declared yet — PLT-22 "
+                "(notification, foreground service) is Phase E, not this slice (Q56 = c, BE-93)"
+            )
+        else:
+            errors.append(
+                f"AndroidManifest.xml: unexpected permission {name} — BE-93 fixes the "
+                "manifest's permission set (INTERNET, BLUETOOTH_SCAN, BLUETOOTH_CONNECT, "
+                "BLUETOOTH/BLUETOOTH_ADMIN at maxSdkVersion 30, ACCESS_FINE_LOCATION); "
+                "a change belongs in the gate first"
+            )
+
+    features: dict[str, str | None] = {}
+    for element in root.findall("uses-feature"):
+        name = element.get(A + "name")
+        if name is not None:
+            features[name] = element.get(A + "required")
+    for name in ("android.hardware.bluetooth_le", "android.software.leanback"):
+        if name not in features:
+            errors.append(
+                f"AndroidManifest.xml: missing <uses-feature android:name=\"{name}\" "
+                "android:required=\"false\" /> (BE-93, PLT-12: the app stays installable "
+                "without the hardware)"
+            )
+        elif features[name] != "false":
+            if name == "android.hardware.bluetooth_le":
+                errors.append(
+                    "AndroidManifest.xml: android.hardware.bluetooth_le must be "
+                    f"android:required=\"false\" (got {features[name]!r}) — required=\"true\" "
+                    "would block the install on a device without a radio (BE-93, PLT-12)"
+                )
+            else:
+                errors.append(
+                    f"AndroidManifest.xml: {name} must be android:required=\"false\" "
+                    f"(got {features[name]!r})"
+                )
+
+    application = root.find("application")
+    if application is None:
+        errors.append("AndroidManifest.xml: missing <application>")
+        return
+    for element in application.findall("service"):
+        errors.append(
+            "AndroidManifest.xml: no <service> may be declared yet — the recording "
+            "foreground service is PLT-22 Phase E (Q56 = c, BE-93)"
+        )
+    exported: list[tuple[str, str]] = []
+    for tag in ("activity", "activity-alias", "service", "receiver", "provider"):
+        for element in application.findall(tag):
+            if element.get(A + "exported") == "true":
+                exported.append((tag, element.get(A + "name") or "?"))
+    if exported != [("activity", LAUNCHER_ACTIVITY)]:
+        shown = ", ".join(f"{tag} {name}" for tag, name in exported) or "none"
+        errors.append(
+            "AndroidManifest.xml: only the generated launcher activity .MainActivity may be "
+            f"exported — exported components: {shown} (BE-93)"
+        )
+    launcher = application.find("activity")
+    if launcher is not None:
+        intents = launcher.findall("intent-filter")
+        has_main = any(
+            any(a.get(A + "name") == "android.intent.action.MAIN" for a in intent.findall("action"))
+            and any(
+                c.get(A + "name") == "android.intent.category.LAUNCHER"
+                for c in intent.findall("category")
+            )
+            for intent in intents
+        )
+        if not has_main:
+            errors.append(
+                "AndroidManifest.xml: .MainActivity lost its MAIN/LAUNCHER intent filter "
+                "(the generated launcher activity must stay the one exported component)"
+            )
+
+
+def check_proguard(proguard: str, errors: list[str]) -> None:
+    """BE-93 (D-APK-6, Q54 = a): btleplug's keep rules survive minification."""
+    rules = {line.strip() for line in proguard.splitlines()}
+    for rule in REQUIRED_KEEP_RULES:
+        if rule not in rules:
+            errors.append(
+                f"proguard-rules.pro: missing the btleplug keep rule `{rule}` — the `ble` "
+                "build (BE-95) is reached over JNI by class name and must survive "
+                "minification (BE-93, D-APK-6, Q54 = a)"
+            )
+
+
+def check_no_location_api(app_sources: dict[str, str], errors: list[str]) -> None:
+    """§8.11: the app's own sources never name a location API (BE-93)."""
+    for path in sorted(app_sources):
+        text = app_sources[path]
+        for token in LOCATION_API_TOKENS:
+            if token in text:
+                errors.append(
+                    f"app source {path} names the location API token `{token}` — the app "
+                    "records no position and uses no location API (§8.11, BE-93)"
+                )
+
+
 def check_all(sources: dict[str, Any]) -> list[str]:
     errors: list[str] = []
     check_config(sources["conf"], errors)
@@ -476,6 +702,9 @@ def check_all(sources: dict[str, Any]) -> list[str]:
     check_gen_android(sources["tracked_android"], errors)
     check_gitignore(sources["gitignore"], sources["git_ignore"], errors)
     check_tracked_secrets(sources["tracked_secret_files"], errors)
+    check_manifest(sources["manifest"], errors)
+    check_proguard(sources["proguard"], errors)
+    check_no_location_api(sources["app_sources"], errors)
     return errors
 
 
@@ -532,10 +761,57 @@ APK_JOB_FIXTURE = """  android-apk:
           aapt2 dump badging "$APK" | tee "$BADGING"
           grep -q "^package: name='de.xy8000.statsbiker' versionCode='${VERSION_CODE}' versionName='${VERSION_NAME}'" "$BADGING"
           grep -q "^minSdkVersion:'24'$" "$BADGING"
+          aapt2 dump permissions "$APK" | tee "$PERMISSIONS"
+          grep -q "^uses-permission: name='android.permission.BLUETOOTH_SCAN'" "$PERMISSIONS"
+          grep -q "^uses-permission: name='android.permission.BLUETOOTH_CONNECT'" "$PERMISSIONS"
+          grep -q "^uses-permission: name='android.permission.ACCESS_FINE_LOCATION'" "$PERMISSIONS"
+          grep -q "^uses-feature-not-required: name='android.hardware.bluetooth_le'" "$BADGING"
+          ! grep -q "^uses-feature: name='android.hardware.bluetooth_le'" "$BADGING"
       - uses: actions/upload-artifact@v4
         with:
           name: statsbiker-${{ env.VERSION_NAME }}-android-arm64-v8a
           path: statsbiker-${VERSION_NAME}-android-arm64-v8a.apk
+"""
+
+VALID_MANIFEST = """<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
+    <uses-feature android:name="android.software.leanback" android:required="false" />
+    <application
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:theme="@style/Theme.sb_shell_phone"
+        android:usesCleartextTraffic="${usesCleartextTraffic}">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <provider
+          android:name="androidx.core.content.FileProvider"
+          android:authorities="${applicationId}.fileprovider"
+          android:exported="false"
+          android:grantUriPermissions="true">
+          <meta-data
+            android:name="android.support.FILE_PROVIDER_PATHS"
+            android:resource="@xml/file_paths" />
+        </provider>
+    </application>
+</manifest>
+"""
+
+VALID_PROGUARD = """# btleplug's Android Java part (BE-93)
+-keep class com.nonpolynomial.** { *; }
+-keep class io.github.gedgygedgy.** { *; }
 """
 
 
@@ -552,6 +828,7 @@ def gen_tracked_files() -> list[str]:
         f"{GEN_REL}/gradle/wrapper/gradle-wrapper.properties",
         f"{GEN_REL}/app/.gitignore",
         f"{GEN_REL}/app/build.gradle.kts",
+        f"{GEN_REL}/app/proguard-rules.pro",
         f"{GEN_REL}/app/src/main/AndroidManifest.xml",
         f"{GEN_REL}/app/src/main/java/{APP_IDENTIFIER.replace('.', '/')}/MainActivity.kt",
         f"{GEN_REL}/app/src/main/res/values/strings.xml",
@@ -610,6 +887,13 @@ def valid_sources() -> dict[str, Any]:
         "gitignore": "node_modules/\ndist/\nbuild/\ntarget/\n",
         "tracked_android": gen_tracked_files(),
         "tracked_secret_files": [],
+        "manifest": VALID_MANIFEST,
+        "proguard": VALID_PROGUARD,
+        "app_sources": {
+            f"{SRC_TAURI_REL}/src/lib.rs": "pub fn run() {}\n",
+            f"{SRC_TAURI_REL}/gen/android/app/src/main/java/"
+            f"{APP_IDENTIFIER.replace('.', '/')}/MainActivity.kt": "class MainActivity : TauriActivity()\n",
+        },
         "git_ignore": {
             "gen_android": False,
             "gen_source": False,
@@ -736,6 +1020,213 @@ def self_test() -> list[str]:
     # 7: tracked secrets
     for secret in ("upload.jks", "release.keystore", "keystore.properties", "app.apk.idsig"):
         plant(f"tracked {secret}", lambda s, name=secret: s.__setitem__("tracked_secret_files", [f"apps/phone/{name}"]), "signing key material")
+
+    # 8: the BE-93 manifest (PLT-01, PLT-21, PLT-12, §8.11; D-APK-6)
+    def manifest_plant(label: str, old: str, new: str, needle: str) -> None:
+        def mutate(s: dict[str, Any]) -> None:
+            assert old in s["manifest"], f"plant `{label}`: source text not found"
+            s["manifest"] = s["manifest"].replace(old, new)
+        plant(label, mutate, needle)
+
+    manifest_plant(
+        "manifest loses BLUETOOTH_SCAN",
+        '    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />\n',
+        "",
+        'missing <uses-permission android:name="android.permission.BLUETOOTH_SCAN"',
+    )
+    manifest_plant(
+        "manifest loses BLUETOOTH_CONNECT",
+        '    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />\n',
+        "",
+        'missing <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"',
+    )
+    manifest_plant(
+        "manifest loses ACCESS_FINE_LOCATION",
+        '    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />\n',
+        "",
+        'missing <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"',
+    )
+    manifest_plant(
+        "ACCESS_FINE_LOCATION capped",
+        '<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />',
+        '<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />',
+        "ACCESS_FINE_LOCATION must carry no android:maxSdkVersion",
+    )
+    manifest_plant(
+        "BLUETOOTH_SCAN asserts neverForLocation",
+        '<uses-permission android:name="android.permission.BLUETOOTH_SCAN" />',
+        '<uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />',
+        "neverForLocation cannot be asserted",
+    )
+    manifest_plant(
+        "legacy BLUETOOTH uncapped",
+        '<uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />',
+        '<uses-permission android:name="android.permission.BLUETOOTH" />',
+        "BLUETOOTH must declare android:maxSdkVersion=\"30\"",
+    )
+    manifest_plant(
+        "legacy BLUETOOTH_ADMIN uncapped",
+        '<uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />',
+        '<uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />',
+        "BLUETOOTH_ADMIN must declare android:maxSdkVersion=\"30\"",
+    )
+    manifest_plant(
+        "POST_NOTIFICATIONS declared early",
+        '    <uses-feature android:name="android.hardware.bluetooth_le"',
+        '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n'
+        '    <uses-feature android:name="android.hardware.bluetooth_le"',
+        "PLT-22",
+    )
+    manifest_plant(
+        "FOREGROUND_SERVICE declared early",
+        '    <uses-feature android:name="android.hardware.bluetooth_le"',
+        '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\n'
+        '    <uses-feature android:name="android.hardware.bluetooth_le"',
+        "android.permission.FOREGROUND_SERVICE must not be declared yet",
+    )
+    manifest_plant(
+        "unexpected location-adjacent permission",
+        '    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />\n',
+        '    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />\n'
+        '    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />\n',
+        "unexpected permission android.permission.ACCESS_BACKGROUND_LOCATION",
+    )
+    manifest_plant(
+        "bluetooth_le required true",
+        '<uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />',
+        '<uses-feature android:name="android.hardware.bluetooth_le" android:required="true" />',
+        'android.hardware.bluetooth_le must be android:required="false"',
+    )
+    manifest_plant(
+        "bluetooth_le feature dropped",
+        '    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />\n',
+        "",
+        'missing <uses-feature android:name="android.hardware.bluetooth_le"',
+    )
+    manifest_plant(
+        "leanback required true",
+        '<uses-feature android:name="android.software.leanback" android:required="false" />',
+        '<uses-feature android:name="android.software.leanback" android:required="true" />',
+        "android.software.leanback must be android:required=\"false\"",
+    )
+    manifest_plant(
+        "service declared early",
+        "    </application>",
+        '        <service android:name=".RideService" android:exported="false" />\n    </application>',
+        "no <service> may be declared yet",
+    )
+    manifest_plant(
+        "exported component beyond the launcher",
+        "    </application>",
+        '        <receiver android:name=".BootReceiver" android:exported="true" />\n    </application>',
+        "only the generated launcher activity .MainActivity may be exported",
+    )
+    manifest_plant(
+        "launcher activity not exported",
+        '            android:name=".MainActivity"\n            android:exported="true">',
+        '            android:name=".MainActivity"\n            android:exported="false">',
+        "only the generated launcher activity .MainActivity may be exported",
+    )
+    manifest_plant(
+        "launcher activity loses MAIN/LAUNCHER",
+        '                <category android:name="android.intent.category.LAUNCHER" />\n',
+        "",
+        "lost its MAIN/LAUNCHER intent filter",
+    )
+    manifest_plant(
+        "manifest is not XML",
+        "<manifest",
+        "<<manifest",
+        "not well-formed XML",
+    )
+
+    # 9: proguard keep rules and the no-location-API source assertion
+    plant(
+        "proguard loses com.nonpolynomial",
+        lambda s: s.__setitem__("proguard", s["proguard"].replace("-keep class com.nonpolynomial.** { *; }\n", "")),
+        "-keep class com.nonpolynomial.** { *; }",
+    )
+    plant(
+        "proguard loses io.github.gedgygedgy",
+        lambda s: s.__setitem__("proguard", s["proguard"].replace("-keep class io.github.gedgygedgy.** { *; }\n", "")),
+        "-keep class io.github.gedgygedgy.** { *; }",
+    )
+    plant(
+        "proguard rule commented out",
+        lambda s: s.__setitem__("proguard", s["proguard"].replace("-keep class com.nonpolynomial.** { *; }", "#-keep class com.nonpolynomial.** { *; }")),
+        "-keep class com.nonpolynomial.** { *; }",
+    )
+    plant(
+        "app source names LocationManager",
+        lambda s: s["app_sources"].__setitem__(
+            f"{SRC_TAURI_REL}/src/lib.rs", "use android::LocationManager;\n"
+        ),
+        "LocationManager",
+    )
+    plant(
+        "MainActivity names getLastKnownLocation",
+        lambda s: s["app_sources"].__setitem__(
+            f"{SRC_TAURI_REL}/gen/android/app/src/main/java/"
+            f"{APP_IDENTIFIER.replace('.', '/')}/MainActivity.kt",
+            "val last = locationManager.getLastKnownLocation(\"gps\")\n",
+        ),
+        "getLastKnownLocation",
+    )
+
+    # 10: the apk job's aapt2 permission/feature assertions (BE-93)
+    plant(
+        "dump permissions lost",
+        lambda s: s.__setitem__("platforms", s["platforms"].replace("dump permissions", "dump xmltree")),
+        "aapt2 dump permissions",
+    )
+    plant(
+        "BLUETOOTH_SCAN aapt2 assertion lost",
+        lambda s: s.__setitem__("platforms", s["platforms"].replace(
+            "grep -q \"^uses-permission: name='android.permission.BLUETOOTH_SCAN'\" \"$PERMISSIONS\"",
+            "true",
+        )),
+        "BLUETOOTH_SCAN permission assertion",
+    )
+    plant(
+        "BLUETOOTH_CONNECT aapt2 assertion lost",
+        lambda s: s.__setitem__("platforms", s["platforms"].replace(
+            "grep -q \"^uses-permission: name='android.permission.BLUETOOTH_CONNECT'\" \"$PERMISSIONS\"",
+            "true",
+        )),
+        "BLUETOOTH_CONNECT permission assertion",
+    )
+    plant(
+        "ACCESS_FINE_LOCATION aapt2 assertion lost",
+        lambda s: s.__setitem__("platforms", s["platforms"].replace(
+            "grep -q \"^uses-permission: name='android.permission.ACCESS_FINE_LOCATION'\" \"$PERMISSIONS\"",
+            "true",
+        )),
+        "ACCESS_FINE_LOCATION permission assertion",
+    )
+    plant(
+        "optional bluetooth_le aapt2 assertion lost",
+        lambda s: s.__setitem__("platforms", s["platforms"].replace(
+            "grep -q \"^uses-feature-not-required: name='android.hardware.bluetooth_le'\" \"$BADGING\"",
+            "true",
+        )),
+        "optional bluetooth_le feature assertion",
+    )
+    plant(
+        "negative bluetooth_le assertion lost",
+        lambda s: s.__setitem__("platforms", s["platforms"].replace(
+            "! grep -q \"^uses-feature: name='android.hardware.bluetooth_le'\"",
+            "true",
+        )),
+        "negative bluetooth_le",
+    )
+    plant(
+        "gen/android tracks proguard-rules.pro missing",
+        lambda s: s.__setitem__(
+            "tracked_android",
+            [f for f in gen_tracked_files() if not f.endswith("proguard-rules.pro")],
+        ),
+        "proguard-rules.pro is missing",
+    )
     return failures
 
 
@@ -783,7 +1274,15 @@ def main(argv: list[str]) -> int:
         )
         return 0
 
-    for path in (CONF, PLATFORMS, ARCH, CI, GITIGNORE):
+    for path in (
+        CONF,
+        PLATFORMS,
+        ARCH,
+        CI,
+        GITIGNORE,
+        ROOT / MANIFEST_REL,
+        ROOT / PROGUARD_REL,
+    ):
         if not path.is_file():
             print(f"FAIL  check-android-build: missing {path.relative_to(ROOT)}")
             return 1
@@ -802,6 +1301,15 @@ def main(argv: list[str]) -> int:
     tracked_all = [line for line in _git("ls-files").splitlines() if line.strip()]
     tracked_secret_files = [path for path in tracked_all if _is_secret_path(path)]
 
+    # §8.11 (BE-93): the phone app's own sources (Rust, Kotlin, Java) must not
+    # name a location API.
+    app_sources: dict[str, str] = {}
+    for path in tracked_all:
+        if path.startswith(SRC_TAURI_REL + "/") and path.endswith((".rs", ".kt", ".java")):
+            full = ROOT / path
+            if full.is_file():
+                app_sources[path] = full.read_text(encoding="utf-8", errors="replace")
+
     errors = check_all(
         {
             "conf": conf,
@@ -811,6 +1319,9 @@ def main(argv: list[str]) -> int:
             "gitignore": GITIGNORE.read_text(encoding="utf-8"),
             "tracked_android": tracked_android,
             "tracked_secret_files": tracked_secret_files,
+            "manifest": (ROOT / MANIFEST_REL).read_text(encoding="utf-8"),
+            "proguard": (ROOT / PROGUARD_REL).read_text(encoding="utf-8"),
+            "app_sources": app_sources,
             "git_ignore": {
                 "gen_android": _git_ignored(GEN_REL),
                 "gen_source": _git_ignored(f"{GEN_REL}/app/src/main/AndroidManifest.xml"),
@@ -838,8 +1349,11 @@ def main(argv: list[str]) -> int:
         "PASS  check-android-build: phone tauri.conf.json (Q55 identifier, no version, "
         "autoIncrementVersionCode false, minSdk 24, frontendDist -> ui/dist), the "
         "android (apk, aarch64) job asserts the committed gen/android tree and never "
-        "runs init, aapt2 assertions, android (check) + shell matrix, gen/android tracked "
-        "without build outputs and no tracked keystore agree"
+        "runs init, aapt2 badging/permissions assertions (Bluetooth, location, optional "
+        "ble feature), android (check) + shell matrix, gen/android tracked without build "
+        "outputs, the BE-93 manifest (BT/location permissions, optional BLE feature, no "
+        "PLT-22 permissions), the btleplug ProGuard keep rules, no location API in the "
+        "app sources and no tracked keystore agree"
     )
     return 0
 

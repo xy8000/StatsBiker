@@ -19,3 +19,10 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# BE-93 (D-APK-6, Q54 = a): btleplug's Android Java part is reached over JNI by
+# class and method name, and its vendored jni-utils classes are loaded the same
+# way; the crate's README names both packages. Keep them so the `ble` build
+# (BE-95) survives minification in the release APK.
+-keep class com.nonpolynomial.** { *; }
+-keep class io.github.gedgygedgy.** { *; }
