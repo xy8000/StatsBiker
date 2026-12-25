@@ -4806,6 +4806,36 @@ mod tests {
         drop(shell);
     }
 
+    /// Leave one unfinished ride with `samples` committed 1 Hz samples in
+    /// `dir`: pair, choose, GO, commit the samples, then the shell shuts down
+    /// without finishing the ride — the last committed batch a system kill
+    /// leaves behind (BE-103, DATA-01).
+    fn crash_one_ride_with_samples(dir: &std::path::Path, epoch_ms: u64, samples: usize) {
+        let clock = Arc::new(ManualClock::new(epoch_ms));
+        let (runtime, shared) = recording_runtime(dir, Arc::clone(&clock));
+        let recording = FakeRideRecording::new();
+        let shell = Shell::from_runtime_with_recording(
+            runtime,
+            Duration::from_secs(600),
+            Arc::new(recording),
+        )
+        .expect("the shell opens");
+        shell.pair_trainer(50).expect("the fake trainer pairs");
+        shell
+            .choose_workout("starter-vo2max-30-15")
+            .expect("the starter is in the library");
+        shell.go(None).expect("GO starts the ride");
+        for index in 0..samples {
+            if index > 0 {
+                clock.advance_ms(1_000);
+            }
+            shared.lock().unwrap().samples.push_back(power_tick(200));
+            assert_eq!(shell.pump(1).expect("a sample commits"), 1);
+        }
+        shell.shutdown();
+        drop(shell);
+    }
+
     /// BE-100 (PLT-22): the shell drives the recording foreground service over
     /// the port — a ride start promotes it, nothing starts before a ride, a
     /// paused ride posts the paused state and keeps the service, resuming
@@ -4953,6 +4983,141 @@ mod tests {
             .expect("Start fresh finalises the recovered ride");
         assert_eq!(recording.calls(), [RecordingCall::Stop]);
         shell.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// BE-103 (DATA-01, DEV-06, PLT-22, CAP-07 AC5): the shared shell the
+    /// phone runs reopens a store that holds an unfinished ride with committed
+    /// samples. The restart gap is exactly one `app_restart` from the last
+    /// committed sample to the restart; `go` and `start_free_ride` refuse
+    /// while it waits; `Resume` answers the same ride id and continues at the
+    /// restart time; the next sample lands after the gap — never inside it,
+    /// never interpolated.
+    #[test]
+    fn a_killed_ride_resumes_after_the_restart_gap_and_never_interpolates() {
+        let dir = std::env::temp_dir().join(format!("sb-reopen-kill-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let epoch_ms = 1_766_000_000_000u64;
+        let ride_id = format!("ride-{epoch_ms}");
+        let ride = RideId::new(ride_id.clone()).expect("a ride id");
+        crash_one_ride_with_samples(&dir, epoch_ms, 3);
+
+        // The restarted process: 10 s after the ride started.
+        let restart_clock = Arc::new(ManualClock::new(epoch_ms + 10_000));
+        let (runtime, shared) = recording_runtime(&dir, Arc::clone(&restart_clock));
+        let recording = FakeRideRecording::new();
+        let shell = Shell::from_runtime_with_recording(
+            runtime,
+            Duration::from_secs(600),
+            Arc::new(recording.clone()),
+        )
+        .expect("the shell reopens");
+        shell.start_remembered_devices();
+        assert!(
+            shell.wait_io_idle(Duration::from_secs(5)),
+            "the start reconnect completed"
+        );
+
+        let home = shell.home_state().expect("home reads");
+        assert_eq!(home.unfinished_ride_id.as_deref(), Some(ride_id.as_str()));
+        assert!(
+            !home.can_free_ride,
+            "the free-ride entry waits for the Resume / Start fresh decision"
+        );
+        assert_eq!(
+            home.devices.len(),
+            1,
+            "the remembered trainer reconnects at start (DEV-11)"
+        );
+        {
+            let store =
+                sb_adapter_store::SqliteStore::open_in_data_dir(&dir).expect("the store reopens");
+            let record = sb_ports::RideLogPort::read_record(&store, &ride)
+                .expect("the record reads back")
+                .expect("the ride is stored");
+            assert_eq!(
+                record.samples.len(),
+                3,
+                "recovered to the last committed sample"
+            );
+            assert_eq!(record.gaps.len(), 1, "exactly one restart gap");
+            let gap = &record.gaps[0];
+            assert_eq!(gap.cause, sb_domain::GapCause::AppRestart);
+            assert_eq!(
+                gap.start.as_millis(),
+                2_000,
+                "from the last committed sample"
+            );
+            assert_eq!(gap.end.as_millis(), 10_000, "to the restart");
+            assert_eq!(gap.missed_count(), 7);
+        }
+        assert!(
+            recording.calls().is_empty(),
+            "opening the shell starts no recording service until the ride is resumed"
+        );
+
+        // go and start_free_ride refuse while the unfinished ride waits.
+        shell
+            .choose_workout("starter-vo2max-30-15")
+            .expect("the chooser still works");
+        let refused = shell.go(None).expect_err("GO is refused");
+        assert!(
+            refused.message.contains("unfinished ride") && !refused.retryable,
+            "{:?}",
+            refused
+        );
+        let refused_free = shell.start_free_ride().expect_err("a free ride is refused");
+        assert!(
+            refused_free.message.contains("unfinished ride") && !refused_free.retryable,
+            "{:?}",
+            refused_free
+        );
+
+        // Resume answers the same ride id at the restart time and promotes
+        // the phone's recording service.
+        let running = shell
+            .resume_unfinished_ride(&ride_id)
+            .expect("Resume continues the ride");
+        assert_eq!(running.state, "running");
+        assert_eq!(running.ride_id.as_deref(), Some(ride_id.as_str()));
+        assert_eq!(running.samples, 3, "the recovered samples are the ride's");
+        assert_eq!(
+            running.elapsed_ms, 10_000,
+            "the ride clock continues at the restart"
+        );
+        assert_eq!(recording.calls(), [RecordingCall::Start]);
+
+        // The next second records on the same ride, after the gap's end: no
+        // sample is written inside the gap and none is interpolated.
+        restart_clock.advance_ms(1_000);
+        shared.lock().unwrap().samples.push_back(power_tick(210));
+        assert_eq!(shell.pump(1).expect("a sample commits"), 1);
+        {
+            let store =
+                sb_adapter_store::SqliteStore::open_in_data_dir(&dir).expect("the store reopens");
+            let record = sb_ports::RideLogPort::read_record(&store, &ride)
+                .expect("the record reads back")
+                .expect("the ride is stored");
+            assert_eq!(
+                record.samples.len(),
+                4,
+                "no sample was interpolated into the gap"
+            );
+            let times: Vec<i64> = record.samples.iter().map(|s| s.at.as_millis()).collect();
+            assert_eq!(
+                times,
+                vec![0, 1_000, 2_000, 11_000],
+                "the next sample lands after the gap, never inside it"
+            );
+            assert_eq!(record.samples[3].seq, 4, "the sequence carries on");
+            assert_eq!(
+                record.gaps.len(),
+                1,
+                "the resumed sample closes no second gap"
+            );
+        }
+        shell.shutdown();
+        drop(shell);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

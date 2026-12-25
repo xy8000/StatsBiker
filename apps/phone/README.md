@@ -185,6 +185,32 @@ the shell over `sb_testkit::FakeScreenAwake` and assert the non-Android path
 answers ok. **The screen actually staying on is proven on the device only**
 (operator acceptance, BE-105).
 
+**The reopen after a system-initiated kill (BE-103, DATA-01, DEV-06, PLT-22,
+CAP-07 AC5; D-APK-12 (6)).** The phone runs the same shared startup as the
+laptop — `Startup::open_bounded` → `Shell::open` → `host.recover()` in
+`sb-shell-core`, no Android-specific store and no second ride: the last
+committed batch (DATA-01 commits at least once per second) is read back,
+`sb_app::recover_unfinished_ride` (BE-27) writes one `app_restart` gap per
+source from its last committed sample to the restart wall clock, Home offers
+`unfinishedRideId` with `Resume` / `Start fresh` (the existing BE-27 + UI-47
+banner), `resume_unfinished_ride` continues that ride id at the restart time
+(the next sample lands after the gap, never inside it and never interpolated),
+`go` / `start_free_ride` refuse while it waits, a second open writes nothing
+twice, and `Start fresh` finalises the recovered ride without creating a second
+ride. `sb-shell-core` tests cover the shared startup path and the recording
+shell path (`Startup::open_bounded`, the phone recording port over
+`FakeRideRecording`). The Android-side guard is the service's
+`START_NOT_STICKY`: `scripts/check-android-build.py` fails if
+`RideRecordingService.kt` ever carries `START_STICKY` (`--self-test` plants
+it), so a system-killed service is never recreated — no phantom notification,
+no empty ride; the reopen is the app's own recovery read. On the device the
+kill is `adb shell am kill de.xy8000.statsbiker` or the Task Manager `Stop`
+(no callbacks; `ApplicationExitInfo` `REASON_USER_REQUESTED` is what a later
+check would read) during a recording ride, then reopen → Home offers the
+unfinished ride → `Resume` → the same ride id with exactly one gap, no second
+ride, recording resumes — **that kill and reopen are proven on the device only**
+(BE-105's checklist).
+
 **The radio build (BE-95, D-APK-6, Q54 = a).** btleplug's own Android Java part
 at the pinned version (`btleplug 0.13.5`, the version in `Cargo.lock`) is
 carried verbatim under `gen/android/app/src/main/java/`:
@@ -266,13 +292,12 @@ one-ride and BLE pass on the phone is the operator's device acceptance at the
 stop point after order 66** (recorded on BE-98's card; checklist in
 [`docs/planning/android-apk-plan.md`](../../docs/planning/android-apk-plan.md) §7 step 6).
 
-Not here yet: the awake-screen flag on the workout screen (BE-101/BE-102), the
-reopen with a gap after a system-initiated kill on the phone (BE-103), the
-suspended-radio statement (BE-104) and the PLT-22 device-acceptance pass
-(BE-105: the screen-off ride, the drawer / Active-apps notification, the
-denied-permission behaviour and the wake-lock release at finish); the phone
-APK is built by `android (apk, aarch64)` on every PR
-(BE-91/BE-95/BE-97/BE-99/BE-100) and shipped as a release asset by BE-98.
+Not here yet: the suspended-radio statement (BE-104) and the PLT-22 device
+acceptance pass (BE-105: the screen-off ride, the drawer / Active-apps
+notification, the denied-permission behaviour, the wake-lock release at finish
+and the kill/reopen — `adb shell am kill de.xy8000.statsbiker` or the Task
+Manager `Stop`); the phone APK is built by `android (apk, aarch64)` on every
+PR (BE-91/BE-95/BE-97/BE-99/BE-100) and shipped as a release asset by BE-98.
 
 ## Toolchain and checks
 
@@ -325,7 +350,8 @@ GitHub Actions jobs are the gate:
   `connectedDevice` service, no other service or receiver), the BE-100
   `RideRecordingService.kt` source contract (channel, `IMPORTANCE_LOW`,
   `PRIORITY_LOW`, `PARTIAL_WAKE_LOCK`, `START_NOT_STICKY`, the Bluetooth
-  prerequisite) and the `Probe.kt` glue tokens, the ProGuard keep
+  prerequisite), the BE-103 non-sticky guard (never `START_STICKY`) and the
+  `Probe.kt` glue tokens, the ProGuard keep
   rules, the carried btleplug Java sources and `Ble.kt`/`Ble.init()` (BE-95),
   no location API in the phone sources and no tracked keystore.
 
