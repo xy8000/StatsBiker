@@ -287,6 +287,43 @@ fn the_permission_rows_are_the_probes_list_and_ask_permission_delegates() {
 }
 
 #[test]
+fn a_corrupt_store_makes_the_setup_commands_fail_loudly_and_non_retryably() {
+    let dir = TempDir::new("corrupt");
+    let probe = FakeProbe::default();
+    let shell = Shell::from_runtime(runtime_in(&dir, &probe), SLOW_TICK).expect("the shell opens");
+
+    // Delete the settings row behind the shell's back: every setup command
+    // that reads or writes the settings surfaces the store error loudly.
+    {
+        let raw = rusqlite::Connection::open(dir.path().join(sb_adapter_store::DATABASE_FILE_NAME))
+            .expect("the raw connection opens");
+        raw.execute("DELETE FROM settings WHERE id = 1", [])
+            .expect("the settings row is deleted");
+    }
+
+    let error = shell.setup_state().expect_err("a corrupt store is loud");
+    assert!(!error.retryable, "a corrupt store is not retryable");
+    assert!(!error.message.is_empty());
+
+    let error = shell
+        .ask_permission("bluetoothScan")
+        .expect_err("the ask reads the settings and fails loudly");
+    assert!(!error.retryable);
+
+    let error = shell
+        .complete_setup(250, Some(185), Some("measured"))
+        .expect_err("the write fails loudly on the missing row");
+    assert!(!error.retryable);
+
+    // The first-run flag is never marked by a refused completion.
+    let error = shell
+        .setup_state()
+        .expect_err("the store still holds no settings row");
+    assert!(!error.retryable);
+    shell.shutdown();
+}
+
+#[test]
 fn the_capability_read_still_answers_beside_the_setup_surface() {
     let dir = TempDir::new("capabilities");
     let probe = FakeProbe::new(HostCapabilities {

@@ -61,6 +61,7 @@ pub trait HostCapabilitiesPort {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::setup::{SetupPermission, SetupPermissionRow, SetupPermissionState};
 
     struct PreferBle;
 
@@ -72,6 +73,23 @@ mod tests {
                 background_recording: false,
                 notifications: true,
             }
+        }
+    }
+
+    /// A probe that raises one row and uses the port's default
+    /// `ask_permission` (no system dialog): the reported state is the answer.
+    struct OneRow;
+
+    impl HostCapabilitiesPort for OneRow {
+        fn host_capabilities(&self) -> HostCapabilities {
+            HostCapabilities::default()
+        }
+
+        fn permission_rows(&self) -> Vec<SetupPermission> {
+            vec![SetupPermission::new(
+                SetupPermissionRow::Location,
+                SetupPermissionState::Denied,
+            )]
         }
     }
 
@@ -94,6 +112,36 @@ mod tests {
                 background_recording: false,
                 notifications: true,
             }
+        );
+    }
+
+    #[test]
+    fn the_default_permission_rows_are_empty_and_the_default_ask_reports_the_platform_state() {
+        // Q47 = a: a platform that raises no dialog reports no rows; the
+        // default ask answers the state the platform reports (the row's
+        // state when listed, `notAsked` when it raises no such row).
+        let mut no_dialog = PreferBle;
+        assert!(no_dialog.permission_rows().is_empty());
+        assert_eq!(
+            no_dialog.ask_permission(SetupPermissionRow::BluetoothScan),
+            SetupPermissionState::NotAsked
+        );
+
+        let mut one_row = OneRow;
+        assert_eq!(
+            one_row.permission_rows(),
+            vec![SetupPermission::new(
+                SetupPermissionRow::Location,
+                SetupPermissionState::Denied,
+            )]
+        );
+        assert_eq!(
+            one_row.ask_permission(SetupPermissionRow::Location),
+            SetupPermissionState::Denied
+        );
+        assert_eq!(
+            one_row.ask_permission(SetupPermissionRow::Notifications),
+            SetupPermissionState::NotAsked
         );
     }
 }

@@ -762,3 +762,19 @@ impl ClockPort for ManualClock {
         self.mono.load(std::sync::atomic::Ordering::SeqCst)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sb_ports::SettingsPort;
+
+    /// BE-79 (PLT-21): the log double delegates the `first_run_done` setting
+    /// to its settings double (fresh false, mark true).
+    #[test]
+    fn the_log_double_delegates_the_first_run_flag_to_its_settings() {
+        let mut log = InMemoryLog::default();
+        assert!(!log.first_run_done().expect("fresh flag reads"));
+        assert!(log.mark_first_run_done().expect("mark the first run done"));
+        assert!(log.first_run_done().expect("flag after the mark"));
+    }
+}

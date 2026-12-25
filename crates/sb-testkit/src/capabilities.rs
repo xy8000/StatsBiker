@@ -88,6 +88,39 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_probe_premissions_are_scripted_and_the_ask_records_the_row() {
+        let probe = FakeProbe::new(HostCapabilities::default());
+        assert!(probe.permission_rows().is_empty());
+        probe.set_permissions(vec![SetupPermission::new(
+            SetupPermissionRow::Location,
+            SetupPermissionState::Denied,
+        )]);
+        assert_eq!(
+            probe.permission_rows(),
+            vec![SetupPermission::new(
+                SetupPermissionRow::Location,
+                SetupPermissionState::Denied,
+            )]
+        );
+        let mut probe = probe;
+        assert_eq!(
+            probe.ask_permission(SetupPermissionRow::Location),
+            SetupPermissionState::Denied
+        );
+        assert_eq!(
+            probe.ask_permission(SetupPermissionRow::BluetoothScan),
+            SetupPermissionState::NotAsked
+        );
+        assert_eq!(
+            probe.asked_permissions(),
+            vec![
+                SetupPermissionRow::Location,
+                SetupPermissionRow::BluetoothScan
+            ]
+        );
+    }
+
+    #[test]
     fn the_answer_flips_on_the_next_call() {
         let probe = FakeProbe::new(HostCapabilities {
             ble: false,
