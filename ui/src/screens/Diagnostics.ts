@@ -67,6 +67,11 @@ import {
   type DiagnosticsReportDto,
   type SyncStatusDto
 } from "../ipc";
+import {
+  capabilityLabel,
+  capabilityStateOf,
+  capabilityStateText
+} from "../lib/capabilities";
 import { SbElement } from "../lib/element";
 import { formatClockTime } from "../lib/format";
 import { destinationLabel, stateWordLabel } from "../lib/syncWords";
@@ -89,21 +94,18 @@ export const DIAGNOSTICS_ACTIONS = {
   dismissLog: "diagnosticsLogDismiss"
 } as const;
 
-/** The four capability row words PLT-12 fixes (`CapabilityRowDto.row`). */
-const CAPABILITY_LABEL_KEYS: Readonly<Record<string, StringKey>> = {
-  ble: "screens.diagnostics.capability.label.ble",
-  ant: "screens.diagnostics.capability.label.ant",
-  backgroundRecording: "screens.diagnostics.capability.label.backgroundRecording",
-  notifications: "screens.diagnostics.capability.label.notifications"
-};
-
-const CAPABILITY_STATE_KEYS: Readonly<Record<string, StringKey>> = {
-  available: "screens.diagnostics.capability.state.available",
-  notOnThisDevice: "screens.diagnostics.capability.state.notOnThisDevice",
-  allowed: "screens.diagnostics.capability.state.allowed",
-  denied: "screens.diagnostics.capability.state.denied",
-  notAsked: "screens.diagnostics.capability.state.notAsked"
-};
+// The capability row / state words live in `ui/src/lib/capabilities.ts` (UI-46:
+// one capability truth for the diagnostics screen, the pair surface and the
+// Settings Devices card). Re-exported here because UI-45's tests and the
+// screens read them from this module.
+export {
+  capabilityAvailable,
+  capabilityLabel,
+  capabilityRowState,
+  capabilityStateOf,
+  capabilityStateText,
+  capabilityStateWord
+} from "../lib/capabilities";
 
 /** The connection-log export dialog's three rendered states (UI-35's pattern). */
 export type DiagnosticsLogState = "choice" | "busy" | "written" | "failed";
@@ -167,40 +169,6 @@ export function diagnosticsCountsText(rideCount: number, templateCount: number):
       ? t("screens.diagnostics.counts.templateOne")
       : t("screens.diagnostics.counts.templateOther");
   return `${rides} ${rideWord}${t("screens.diagnostics.logs.joined")}${templates} ${templateWord}`;
-}
-
-/** The capability row's label (`ble` → `BLE`, `ant` → `ANT+`); an unknown word prints as-is. */
-export function capabilityLabel(row: string): string {
-  const word = typeof row === "string" ? row : "";
-  const key = CAPABILITY_LABEL_KEYS[word];
-  return key === undefined ? word : t(key);
-}
-
-/** The capability row's state word (`available` → `Available`); an unknown word prints as-is. */
-export function capabilityStateWord(state: string): string {
-  const word = typeof state === "string" ? state : "";
-  const key = CAPABILITY_STATE_KEYS[word];
-  return key === undefined ? word : t(key);
-}
-
-/**
- * The capability row's normalised state word: the trimmed DTO word or "" when
- * absent — the CSS keys its dot off `data-state`, an empty word takes the
- * neutral fallback.
- */
-export function capabilityStateOf(row: CapabilityRowDto): string {
-  const state =
-    row === null || row === undefined ? undefined : (row as { state?: unknown }).state;
-  return typeof state === "string" ? state.trim() : "";
-}
-
-/**
- * The capability row's printed state: the catalogue word or `Unknown` when the
- * DTO carries no state at all — a row never prints an empty word beside its dot.
- */
-export function capabilityStateText(row: CapabilityRowDto): string {
-  const state = capabilityStateOf(row);
-  return state === "" ? t("screens.diagnostics.unknown") : capabilityStateWord(state);
 }
 
 /**

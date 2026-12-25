@@ -14,7 +14,6 @@
 // the next poll.
 
 import capabilitiesFixture from "../../tests/fixtures/capabilities.json";
-import capabilitiesNoBleFixture from "../../tests/fixtures/capabilities-no-ble.json";
 import backupPreviewFixture from "../../tests/fixtures/backup-preview.json";
 import backupResultFixture from "../../tests/fixtures/backup-result.json";
 import restorePreviewFixture from "../../tests/fixtures/restore-preview.json";
@@ -23,6 +22,7 @@ import athleteSettingsFixture from "../../tests/fixtures/athlete-settings.json";
 import chooseWorkoutFixture from "../../tests/fixtures/choose-workout.json";
 import connectionLogPreviewFixture from "../../tests/fixtures/connection-log-preview.json";
 import diagnosticsFixture from "../../tests/fixtures/diagnostics.json";
+import diagnosticsNoBleFixture from "../../tests/fixtures/diagnostics-no-ble.json";
 import diagnosticsReportFixture from "../../tests/fixtures/diagnostics-report.json";
 import diagnosticsReportTextFixture from "../../tests/fixtures/diagnostics-report-text.json";
 import deleteExpiredRidesFixture from "../../tests/fixtures/delete-expired-rides.json";
@@ -84,8 +84,9 @@ import type { DeviceLineDto, ErrorDto, GoControlMode, LiveReadoutDto, RetentionP
  * The fixture sets a `?fixture=` value may name. The four `pair-*` sets
  * (UI-33) make the Pair device states reachable through the harness:
  * `pair-empty` answers an empty scan (nothing found), `pair-failed` rejects
- * `scan_devices` (failed), `pair-no-ble` reports `ble: false`
- * (capabilities-only state, never a scan) and `pair-scanning` keeps the scan
+ * `scan_devices` (failed), `pair-no-ble` answers a `diagnostics` capability
+ * matrix with `ble: notOnThisDevice` (capabilities-only state, never a scan)
+ * and `pair-scanning` keeps the scan
  * open until `stop_scan` cancels it (the scanning state with its progress
  * line, ISSUE-235). `pair-connect-failed` (HR-Tracker, ISSUE-236) rejects
  * `pair_device`, so the failed `Connect` of the remembered Garmin strap (with
@@ -409,7 +410,11 @@ const FIXTURES: Record<FixtureSetName, Readonly<Record<string, unknown>>> = {
   // the default ride snapshot.
   "pair-empty": { ...fixtureSet(sessionStateFixture), scan_devices: scanResultEmptyFixture },
   "pair-failed": fixtureSet(sessionStateFixture),
-  "pair-no-ble": { ...fixtureSet(sessionStateFixture), capabilities: capabilitiesNoBleFixture },
+  // UI-46: the capabilities-only pair state answers a `diagnostics` read whose
+  // `capabilities` matrix carries `ble: notOnThisDevice` and `ant: available` —
+  // the one capability read the pair surface and the Settings Devices card
+  // state from (no `capabilities` probe override any more).
+  "pair-no-ble": { ...fixtureSet(sessionStateFixture), diagnostics: diagnosticsNoBleFixture },
   "pair-scanning": fixtureSet(sessionStateFixture),
   // The failed `Connect` of a remembered Garmin strap (HR-Tracker, ISSUE-236):
   // the default scan list, `pair_device` rejected with PAIR_CONNECT_ERROR so

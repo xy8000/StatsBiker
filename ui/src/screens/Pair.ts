@@ -12,9 +12,12 @@
 // `docs/style-guide.md` are the design input.
 //
 // States (all DTO-driven; the screen computes nothing — ADR-0006):
-//   - mount → `capabilities()` → `scan_devices(12000)` (the capability state
-//     rows of PLT-12 are read first; `ble: false` disables the scan, names the
-//     reason and never calls `scan_devices`);
+//   - mount → `diagnostics()` → the capability rows of the one capability read
+//     (`DiagnosticsDto.capabilities`, RC-12 / BE-78; UI-46: the same DTO the
+//     diagnostics screen prints — no second source of capability truth) →
+//     `scan_devices(12000)`. The `ble` row (`available` / `allowed`) gates the
+//     scan: a `ble` row that is not available disables the scan, names the
+//     reason and never calls `scan_devices`;
 //   - `scanning` — the capability rows (`Scan sources`: while the scan window
 //     runs every available source row — BLE, ANT+ … — reads `Scanning` and
 //     carries a spinner in the row itself; an unavailable source stays
@@ -65,7 +68,7 @@
 //     rule: no dead rows).
 //
 // `Scan again` re-runs `scan_devices(12000)`; when the capability read itself
-// failed it re-reads `capabilities()` first. `Stop scan` cancels the running
+// failed it re-reads `diagnostics()` first. `Stop scan` cancels the running
 // scan through `stop_scan` (ISSUE-235): the pending `scan_devices` answers
 // with what it saw so far and that answer is rendered (nearby / nothing) —
 // the stop is not "ignore the late answer". Late answers after a new mount,
@@ -97,18 +100,19 @@ import { ScreenHeaderPhone } from "../components/ScreenHeaderPhone";
 import { SectionLabel } from "../components/SectionLabel";
 import { t, type StringKey } from "../copy/strings";
 import {
-  capabilities,
+  diagnostics,
   devicesState,
   pairDevice,
   scanDevices,
   stopScan as requestStopScan,
   toErrorDto,
-  type CapabilitiesDto,
+  type CapabilityRowDto,
   type DevicesDto,
   type DeviceRowDto,
   type DiscoveredDeviceDto,
   type ErrorDto
 } from "../ipc";
+import { capabilityAvailable } from "../lib/capabilities";
 import { SbElement } from "../lib/element";
 import { deviceStateLabel, deviceTone } from "./PreRideCheck";
 import type { RouteName, ScreenContext } from "./screen";
@@ -160,6 +164,24 @@ export type PairSourceState = "scanning" | "idle" | "unavailable";
 export function sourceRowState(available: boolean, scanning: boolean): PairSourceState {
   if (!available) return "unavailable";
   return scanning ? "scanning" : "idle";
+}
+
+/** The two Scan-sources capability statements of the pair surface (PLT-12). */
+export interface PairCapabilities {
+  readonly ble: boolean;
+  readonly ant: boolean;
+}
+
+/**
+ * Derive the pair surface's two capability statements from the capability
+ * rows of the one capability read (`DiagnosticsDto.capabilities`, UI-46): the
+ * `ble` and `ant` rows are usable when the matrix states `available` /
+ * `allowed`; every other state (or a missing row) reads as not available.
+ */
+export function pairCapabilities(
+  rows: readonly CapabilityRowDto[] | null | undefined
+): PairCapabilities {
+  return { ble: capabilityAvailable(rows, "ble"), ant: capabilityAvailable(rows, "ant") };
 }
 
 /** The value word of one capability (Scan sources) row. */
@@ -285,7 +307,8 @@ export class ScreenPair extends SbElement {
   #arrangement = "";
   #parts: PairParts | null = null;
   #phase: PairPhase = "loading";
-  #capabilities: CapabilitiesDto | null = null;
+  /** The capability rows of the last `diagnostics()` read, or null before it answered. */
+  #capabilityRows: CapabilityRowDto[] | null = null;
   #devices: DiscoveredDeviceDto[] = [];
   /** Every currently connected device row (`ready` | `degraded`), ISSUE-273. */
   #connectedRows: DeviceRowDto[] = [];
@@ -343,9 +366,17 @@ export class ScreenPair extends SbElement {
     return this.#phase;
   }
 
-  /** The capability state read at mount, or null before it answered. */
-  get capabilities(): CapabilitiesDto | null {
-    return this.#capabilities;
+  /**
+   * The capability statements read at mount from the `diagnostics` capability
+   * rows (the one capability read, UI-46), or null before it answered.
+   */
+  get capabilities(): PairCapabilities | null {
+    return this.#capabilityRows === null ? null : pairCapabilities(this.#capabilityRows);
+  }
+
+  /** The raw capability rows of the last `diagnostics()` answer (tests). */
+  get capabilityRows(): readonly CapabilityRowDto[] | null {
+    return this.#capabilityRows;
   }
 
   /** The discovered devices of the last scan answer. */
@@ -371,8 +402,9 @@ export class ScreenPair extends SbElement {
   /**
    * Start the surface: remember where the route was entered from (the shell's
    * pair origin — `preRide` is the §8.6 3 + 1 entry), reset the state and read
-   * `capabilities()`; with `ble` the scan starts next, with `ble: false` the
-   * scan stays unused and the reason is named.
+   * the capability rows through `diagnostics()`; with the `ble` row available
+   * the scan starts next, otherwise the scan stays unused and the reason is
+   * named.
    */
   begin(origin: RouteName | null = null): void {
     this.#origin = origin;
@@ -409,23 +441,24 @@ export class ScreenPair extends SbElement {
 
   // ---- reads / commands -----------------------------------------------------
 
-  /** Read `capabilities()`; `ble` starts the scan, no `ble` names the reason. */
+  /** Read `diagnostics()`; an available `ble` row starts the scan, else the reason is named. */
   private loadCapabilities(): void {
     this.#phase = "loading";
-    this.#capabilities = null;
+    this.#capabilityRows = null;
     this.#error = null;
     this.#failureMessage = "";
     this.#scanToken += 1;
     this.requestRender();
     const generation = this.#generation;
-    capabilities().then(
-      (caps) => {
+    diagnostics().then(
+      (dto) => {
         if (generation !== this.#generation || !this.isConnected) return;
-        this.#capabilities = caps;
+        const rows = Array.isArray(dto.capabilities) ? dto.capabilities : [];
+        this.#capabilityRows = rows;
         // ISSUE-273: the connected list is read in every phase (also the
         // capabilities-only one), before the scan starts.
         this.refreshConnected();
-        if (!caps.ble) {
+        if (!capabilityAvailable(rows, "ble")) {
           this.#phase = "unavailable";
           this.requestRender();
           return;
@@ -434,7 +467,7 @@ export class ScreenPair extends SbElement {
       },
       (error: unknown) => {
         if (generation !== this.#generation || !this.isConnected) return;
-        this.#capabilities = null;
+        this.#capabilityRows = null;
         this.#failedFrom = "scan";
         const failure = toErrorDto(error);
         this.#error = failure;
@@ -478,17 +511,17 @@ export class ScreenPair extends SbElement {
     );
   }
 
-  /** `Scan again`: scan devices again, or re-read the capability state first. */
+  /** `Scan again`: scan devices again, or re-read the capability rows first. */
   private scanAgain(): void {
     if (this.#pairingId !== null) return;
     if (this.#phase === "loading" || this.#phase === "scanning") return;
-    const caps = this.#capabilities;
-    if (caps === null) {
+    const rows = this.#capabilityRows;
+    if (rows === null) {
       // The capability read itself failed: re-read it before scanning.
       this.loadCapabilities();
       return;
     }
-    if (!caps.ble) return;
+    if (!capabilityAvailable(rows, "ble")) return;
     this.startScan();
   }
 
@@ -656,12 +689,12 @@ export class ScreenPair extends SbElement {
   // ---- rendering ------------------------------------------------------------
 
   private renderCapabilities(parts: PairParts): void {
-    const caps = this.#capabilities;
-    parts.capSection.hidden = caps === null;
-    if (caps === null) return;
+    const rows = this.#capabilityRows;
+    parts.capSection.hidden = rows === null;
+    if (rows === null) return;
     const scanning = this.#phase === "scanning";
-    this.renderSource(parts.bleSource, "screens.pair.capability.ble", caps.ble, scanning);
-    this.renderSource(parts.antSource, "screens.pair.capability.ant", caps.ant, scanning);
+    this.renderSource(parts.bleSource, "screens.pair.capability.ble", capabilityAvailable(rows, "ble"), scanning);
+    this.renderSource(parts.antSource, "screens.pair.capability.ant", capabilityAvailable(rows, "ant"), scanning);
   }
 
   /**

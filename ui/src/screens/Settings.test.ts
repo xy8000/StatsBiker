@@ -21,6 +21,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import athleteSettingsFixture from "../../tests/fixtures/athlete-settings.json";
 import connectionLogPreviewFixture from "../../tests/fixtures/connection-log-preview.json";
 import devicesStateFixture from "../../tests/fixtures/devices-state.json";
+import diagnosticsFixture from "../../tests/fixtures/diagnostics.json";
 import estimateMaxHrFixture from "../../tests/fixtures/estimate-max-hr.json";
 import saveMaxHrFixture from "../../tests/fixtures/save-max-hr.json";
 import saveSettingsFixture from "../../tests/fixtures/save-settings.json";
@@ -31,9 +32,11 @@ import { createFixtureTransport } from "../fixtures/transport";
 import {
   setTransport,
   type AthleteSettingsDto,
+  type CapabilityRowDto,
   type ConnectionLogExportDto,
   type ConnectionLogPreviewDto,
   type DevicesDto,
+  type DiagnosticsDto,
   type PreRideDto,
   type RetentionPolicyDto,
   type RetentionPreviewDto,
@@ -180,6 +183,22 @@ function freshDevices(): DevicesDto {
   return structuredClone(devicesStateFixture) as unknown as DevicesDto;
 }
 
+/** UI-46: the capability rows of the one capability read (`diagnostics()`). */
+function capabilityRows(ble = true): CapabilityRowDto[] {
+  return [
+    { row: "ble", state: ble ? "available" : "notOnThisDevice" },
+    { row: "ant", state: "notOnThisDevice" },
+    { row: "backgroundRecording", state: "notOnThisDevice" },
+    { row: "notifications", state: "allowed" }
+  ];
+}
+
+/** A `diagnostics` answer carrying the given capability rows (null = malformed). */
+function freshDiagnostics(rows: CapabilityRowDto[] | null = capabilityRows()): DiagnosticsDto {
+  const base = structuredClone(diagnosticsFixture) as DiagnosticsDto;
+  return { ...base, capabilities: rows as CapabilityRowDto[] };
+}
+
 /** UI-42: the default `restore_starter_workouts` answer — two added, three kept. */
 function starterAnswer(): StarterRestoreDto {
   return {
@@ -237,6 +256,9 @@ function mountScreen(
     /** UI-35: devices_state / connection_log_preview answers and failures. */
     devices?: DevicesDto;
     failDevices?: string;
+    /** UI-46: the capability rows of the `diagnostics()` read (null = malformed) and its failure. */
+    capabilities?: CapabilityRowDto[] | null;
+    failDiagnostics?: string;
     connectionLog?: ConnectionLogPreviewDto;
     failConnectionLog?: string;
     /** UI-35: the connection-log export flow answers. */
@@ -311,6 +333,14 @@ function mountScreen(
         return Promise.resolve(
           structuredClone(options.devices ?? freshDevices()) as unknown as DevicesDto
         );
+      case "diagnostics": {
+        if (options.failDiagnostics !== undefined) {
+          return Promise.reject({ message: options.failDiagnostics, retryable: false });
+        }
+        return Promise.resolve(
+          freshDiagnostics(options.capabilities === undefined ? capabilityRows() : options.capabilities)
+        );
+      }
       case "connection_log_preview":
         if (options.failConnectionLog !== undefined) {
           return Promise.reject({ message: options.failConnectionLog, retryable: false });
@@ -717,7 +747,7 @@ describe("SettingsCard — the one card template", () => {
 });
 
 describe("Settings read-only cards (fresh store)", () => {
-  it("reads athlete_settings + retention_state + devices_state + connection_log_preview + sync_status once and renders the ten cards", async () => {
+  it("reads athlete_settings + retention_state + devices_state + connection_log_preview + diagnostics + sync_status once and renders the ten cards", async () => {
     const mounted = mountScreen();
     await flush();
     const screen = mounted.screen;
@@ -725,6 +755,8 @@ describe("Settings read-only cards (fresh store)", () => {
     expect(mounted.calls.filter((call) => call.command === "athlete_settings")).toHaveLength(1);
     expect(mounted.calls.filter((call) => call.command === "retention_state")).toHaveLength(1);
     expect(mounted.calls.filter((call) => call.command === "devices_state")).toHaveLength(1);
+    // UI-46: the one capability read for the Devices card's BLE statement.
+    expect(mounted.calls.filter((call) => call.command === "diagnostics")).toHaveLength(1);
     const previews = mounted.calls.filter((call) => call.command === "connection_log_preview");
     expect(previews).toHaveLength(1);
     expect(previews[0]?.args).toEqual({ format: "json" });
@@ -2820,27 +2852,31 @@ describe("UI-35 Devices card and Connection log export", () => {
 
   it("formats the Devices and Connection log card values and the written meta line", () => {
     const devices = freshDevices();
-    expect(devicesCardValue(devices)).toBe("3 paired · BLE available");
+    expect(devicesCardValue(devices, capabilityRows())).toBe("3 paired · BLE available");
+    expect(devicesCardValue(devices, capabilityRows(false))).toBe(
+      "BLE not available on this device"
+    );
+    // UI-46: the BLE statement reads the diagnostics capability matrix rows —
+    // the `devices_state` DTO's own `capabilities` copy never decides it.
+    const staleDevices = freshDevices();
+    staleDevices.capabilities.ble = false;
+    expect(devicesCardValue(staleDevices, capabilityRows(true))).toBe(
+      "3 paired · BLE available"
+    );
+    // Malformed reads fall back safely (no capability rows → the capability
+    // line, a missing devices array → 0 paired).
     expect(
-      devicesCardValue({
-        ...devices,
-        capabilities: { ...devices.capabilities, ble: false }
-      })
+      devicesCardValue({ devices: null as unknown as DevicesDto["devices"] }, null)
     ).toBe("BLE not available on this device");
-    // Malformed reads fall back safely (no capability → the capability line,
-    // a missing devices array → 0 paired).
     expect(
-      devicesCardValue({
-        devices: null as unknown as DevicesDto["devices"],
-        capabilities: null as unknown as DevicesDto["capabilities"]
-      })
+      devicesCardValue({ devices: null as unknown as DevicesDto["devices"] }, undefined)
     ).toBe("BLE not available on this device");
     expect(
-      devicesCardValue({
-        devices: null as unknown as DevicesDto["devices"],
-        capabilities: { ble: true, ant: false, platform: "linux" }
-      })
+      devicesCardValue({ devices: null as unknown as DevicesDto["devices"] }, capabilityRows(true))
     ).toBe("0 paired · BLE available");
+    expect(
+      devicesCardValue(devices, [{ row: "ble", state: "notOnThisDevice" }])
+    ).toBe("BLE not available on this device");
 
     const preview = freshPreview();
     expect(connectionLogValue(preview)).toBe("14 entries · last ride 2026-12-16");
@@ -2929,9 +2965,14 @@ describe("UI-35 Devices card and Connection log export", () => {
   });
 
   it("renders the capability line and the no-ride state muted with both export actions disabled", async () => {
+    // UI-46: the muted BLE line comes from the diagnostics capability rows —
+    // the devices_state DTO still says `capabilities.ble: true` here.
     const devices = freshDevices();
-    devices.capabilities.ble = false;
-    const mounted = mountScreen({ devices, connectionLog: noLogPreview() });
+    const mounted = mountScreen({
+      devices,
+      capabilities: capabilityRows(false),
+      connectionLog: noLogPreview()
+    });
     await flush();
     const screen = mounted.screen;
 
@@ -3025,7 +3066,7 @@ describe("UI-35 Devices card and Connection log export", () => {
     expect(wideOwn).toEqual([{ name: SETTINGS_ACTIONS.openDevices, route: "devices" }]);
   });
 
-  it("a failed devices_state or connection_log_preview read is the screen error state", async () => {
+  it("a failed devices_state, connection_log_preview or diagnostics read is the screen error state", async () => {
     const failedDevices = mountScreen({ failDevices: "device store unavailable" });
     await flush();
     const screen = failedDevices.screen;
@@ -3058,6 +3099,53 @@ describe("UI-35 Devices card and Connection log export", () => {
     expect(failedLog.screen.querySelector<HTMLElement>(".sb-screen-settings__body")?.hidden).toBe(
       true
     );
+
+    // UI-46: the capability read is one of the screen's reads — a failed
+    // diagnostics read is the error state, never a guessed BLE line.
+    const failedDiagnostics = mountScreen({ failDiagnostics: "diagnostics unavailable" });
+    await flush();
+    expect(failedDiagnostics.screen.error?.message).toBe("diagnostics unavailable");
+    expect(
+      failedDiagnostics.screen.querySelector<HTMLElement>(".sb-screen-settings__body")?.hidden
+    ).toBe(true);
+  });
+
+  it("states BLE from the diagnostics capability matrix and re-renders a flipped capability (UI-46)", async () => {
+    const mounted = mountScreen({ capabilities: capabilityRows(false) });
+    await flush();
+    const screen = mounted.screen;
+    expect(screen.capabilities).toEqual(capabilityRows(false));
+    const devicesCard = card(screen, "devices");
+    expect(text(devicesCard, ".sb-settings-card__number")).toBe(
+      "BLE not available on this device"
+    );
+    expect(devicesCard.hasAttribute("muted")).toBe(true);
+
+    // The capability flips on the next read: the card re-renders from it.
+    screen.capabilities = capabilityRows(true);
+    await flush();
+    expect(text(card(screen, "devices"), ".sb-settings-card__number")).toBe(
+      "3 paired · BLE available"
+    );
+    expect(card(screen, "devices").hasAttribute("muted")).toBe(false);
+
+    // A null list reads as not available (never a guessed `available`).
+    screen.capabilities = null;
+    await flush();
+    expect(text(card(screen, "devices"), ".sb-settings-card__number")).toBe(
+      "BLE not available on this device"
+    );
+  });
+
+  it("treats a diagnostics answer without a capability array as an empty matrix (UI-46)", async () => {
+    const mounted = mountScreen({ capabilities: null });
+    await flush();
+    const screen = mounted.screen;
+    expect(screen.capabilities).toEqual([]);
+    expect(text(card(screen, "devices"), ".sb-settings-card__number")).toBe(
+      "BLE not available on this device"
+    );
+    expect(card(screen, "devices").hasAttribute("muted")).toBe(true);
   });
 
   it("opens the Connection log dialog: summary body, two export options, Cancel and focus", async () => {

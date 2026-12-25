@@ -1,5 +1,6 @@
 // <sb-screen-pair> DOM tests (UI-33, BLE plan order 11): the capability state
-// rows from `capabilities()`, the scan and its scanning state, the mixed
+// rows from the one capability read (`diagnostics().capabilities`, UI-46), the
+// scan and its scanning state, the mixed
 // nearby list, the trainer confirm sheet (pair_device only on confirm), the
 // direct sensor pair, the connected device, the nothing-found / failed /
 // capabilities-only states, `Scan again`, the pre-ride 3 + 1 return, the wide
@@ -13,13 +14,15 @@ import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import devicesEmptyFixture from "../../tests/fixtures/devices-empty.json";
 import devicesStateFixture from "../../tests/fixtures/devices-state.json";
+import diagnosticsFixture from "../../tests/fixtures/diagnostics.json";
 import scanResultFixture from "../../tests/fixtures/scan-result.json";
 import { t } from "../copy/strings";
 import { createFixtureTransport } from "../fixtures/transport";
 import {
   setTransport,
-  type CapabilitiesDto,
+  type CapabilityRowDto,
   type DevicesDto,
+  type DiagnosticsDto,
   type ScanResultDto,
   type Transport
 } from "../ipc";
@@ -30,6 +33,7 @@ import {
   connectingLabel,
   deviceKindLabel,
   isConnectedRow,
+  pairCapabilities,
   pairingLabel,
   sourceRowState,
   sourceStateLabel,
@@ -82,8 +86,20 @@ function devicesWithStates(...states: Array<[string, boolean?]>): DevicesDto {
   return dto;
 }
 
-function caps(overrides: Partial<CapabilitiesDto> = {}): CapabilitiesDto {
-  return { ble: true, ant: false, platform: "linux", ...overrides };
+/** The four capability rows of the one capability read from the BLE / ANT+ flags. */
+function capabilityRows(ble: boolean, ant: boolean): CapabilityRowDto[] {
+  return [
+    { row: "ble", state: ble ? "available" : "notOnThisDevice" },
+    { row: "ant", state: ant ? "available" : "notOnThisDevice" },
+    { row: "backgroundRecording", state: "notOnThisDevice" },
+    { row: "notifications", state: "allowed" }
+  ];
+}
+
+/** A `diagnostics` answer carrying the given capability rows (the one capability read). */
+function diagnosticsWith(rows: CapabilityRowDto[] = capabilityRows(true, false)): DiagnosticsDto {
+  const base = structuredClone(diagnosticsFixture) as DiagnosticsDto;
+  return { ...base, capabilities: rows };
 }
 
 /** A `pair_device` answer carrying the paired device's ready device row. */
@@ -300,12 +316,12 @@ describe("pair helpers", () => {
 });
 
 describe("pair screen capability state and scan", () => {
-  it("reads capabilities() then scans with the 12 s timeout and renders the mixed list", async () => {
+  it("reads the diagnostics capability rows then scans with the 12 s timeout and renders the mixed list", async () => {
     const mounted = await mountReady(() => undefined);
     const { screen, calls, headers } = mounted;
 
     expect(calls.map((call) => call.command)).toEqual([
-      "capabilities",
+      "diagnostics",
       "devices_state",
       "scan_devices",
       "devices_state"
@@ -324,7 +340,7 @@ describe("pair screen capability state and scan", () => {
     );
     expect(screen.querySelector("sb-tab-bar")).toBeNull();
 
-    // Capability rows from capabilities() at mount.
+    // Capability rows from the one capability read at mount.
     const ble = screen.querySelector<HTMLElement>('[data-capability="ble"]');
     const ant = screen.querySelector<HTMLElement>('[data-capability="ant"]');
     expect(ble?.textContent).toContain(t("screens.pair.capability.ble"));
@@ -507,10 +523,113 @@ describe("pair screen capability state and scan", () => {
     expect(sourceStateLabel("unavailable")).toBe(t("screens.pair.capability.notAvailable"));
   });
 
+  it("derives the pair capability statements from the capability matrix rows (UI-46)", () => {
+    expect(pairCapabilities(capabilityRows(true, false))).toEqual({ ble: true, ant: false });
+    expect(pairCapabilities(capabilityRows(false, true))).toEqual({ ble: false, ant: true });
+    // `allowed` is the permitted word of the matrix (background recording,
+    // notifications) and counts as usable like `available`.
+    expect(
+      pairCapabilities([
+        { row: "ble", state: "allowed" },
+        { row: "ant", state: "denied" }
+      ])
+    ).toEqual({ ble: true, ant: false });
+    expect(
+      pairCapabilities([
+        { row: "ble", state: "notAsked" },
+        { row: "ant", state: "notOnThisDevice" }
+      ])
+    ).toEqual({ ble: false, ant: false });
+    // A malformed or missing list never reads as available.
+    expect(pairCapabilities([])).toEqual({ ble: false, ant: false });
+    expect(pairCapabilities(null)).toEqual({ ble: false, ant: false });
+    expect(pairCapabilities(undefined)).toEqual({ ble: false, ant: false });
+    expect(
+      pairCapabilities([null as unknown as CapabilityRowDto, { row: "ble", state: "  " }])
+    ).toEqual({ ble: false, ant: false });
+  });
+
+  it("renders its capability rows from the diagnostics capability matrix and re-renders a flipped capability (UI-46)", async () => {
+    let rows = capabilityRows(true, false);
+    const { calls, transport } = transportWith((command) =>
+      command === "diagnostics" ? Promise.resolve(diagnosticsWith(rows)) : undefined
+    );
+    setTransport(transport);
+    const { screen } = mountScreen();
+    await flush();
+
+    // The pair surface reads the same `diagnostics` DTO the diagnostics
+    // screen prints — there is no `capabilities()` probe call.
+    expect(calls.map((call) => call.command)).toEqual([
+      "diagnostics",
+      "devices_state",
+      "scan_devices",
+      "devices_state"
+    ]);
+    expect(calls.filter((call) => call.command === "capabilities")).toHaveLength(0);
+    expect(screen.phase).toBe("nearby");
+    expect(screen.capabilityRows).toEqual(rows);
+    const ble = screen.querySelector<HTMLElement>('[data-capability="ble"]');
+    const ant = screen.querySelector<HTMLElement>('[data-capability="ant"]');
+    expect(ble?.textContent).toContain(t("screens.pair.capability.available"));
+    expect(ant?.textContent).toContain(t("screens.pair.capability.notAvailable"));
+
+    // The capability flips: the next read re-renders both rows from the DTO.
+    rows = capabilityRows(false, true);
+    screen.begin(null);
+    await flush();
+    expect(screen.phase).toBe("unavailable");
+    expect(screen.capabilities).toEqual({ ble: false, ant: true });
+    expect(
+      screen.querySelector<HTMLElement>('[data-capability="ble"]')?.textContent
+    ).toContain(t("screens.pair.capability.notAvailable"));
+    expect(
+      screen.querySelector<HTMLElement>('[data-capability="ant"]')?.textContent
+    ).toContain(t("screens.pair.capability.available"));
+  });
+
+  it("reads a diagnostics answer without a capability array as an empty matrix (UI-46)", async () => {
+    const { transport } = transportWith((command) =>
+      command === "diagnostics"
+        ? Promise.resolve({
+            ...diagnosticsWith(),
+            capabilities: null as unknown as CapabilityRowDto[]
+          })
+        : undefined
+    );
+    setTransport(transport);
+    const { screen } = mountScreen();
+    await flush();
+    expect(screen.phase).toBe("unavailable");
+    expect(screen.capabilityRows).toEqual([]);
+    expect(screen.capabilities).toEqual({ ble: false, ant: false });
+    expect(
+      screen.querySelector<HTMLElement>('[data-capability="ble"]')?.textContent
+    ).toContain(t("screens.pair.capability.notAvailable"));
+    expect(
+      screen.querySelector<HTMLElement>('[data-capability="ant"]')?.textContent
+    ).toContain(t("screens.pair.capability.notAvailable"));
+  });
+
+  it("has no capability statement while the diagnostics read is in flight (UI-46)", async () => {
+    const pending = deferred<DiagnosticsDto>();
+    setTransport(
+      transportWith((command) => (command === "diagnostics" ? pending.promise : undefined)).transport
+    );
+    const { screen } = mountScreen();
+    await flush();
+    expect(screen.phase).toBe("loading");
+    expect(screen.capabilities).toBeNull();
+    expect(screen.capabilityRows).toBeNull();
+    pending.resolve(diagnosticsWith());
+    await flush();
+    expect(screen.capabilities).toEqual({ ble: true, ant: false });
+  });
+
   it("animates every available source row when the platform reports it (ANT+ available)", async () => {
     const pending = deferred<ScanResultDto>();
     const { transport } = transportWith((command) => {
-      if (command === "capabilities") return Promise.resolve(caps({ ble: true, ant: true }));
+      if (command === "diagnostics") return Promise.resolve(diagnosticsWith(capabilityRows(true, true)));
       if (command === "scan_devices") return pending.promise;
       return undefined;
     });
@@ -616,11 +735,11 @@ describe("pair screen capability state and scan", () => {
 
   it("disables the scan with ble: false, names the reason and never calls scan_devices", async () => {
     const mounted = await mountReady((command) =>
-      command === "capabilities" ? Promise.resolve(caps({ ble: false, ant: true })) : undefined
+      command === "diagnostics" ? Promise.resolve(diagnosticsWith(capabilityRows(false, true))) : undefined
     );
     const { screen, calls } = mounted;
 
-    expect(calls.map((call) => call.command)).toEqual(["capabilities", "devices_state"]);
+    expect(calls.map((call) => call.command)).toEqual(["diagnostics", "devices_state"]);
     expect(screen.phase).toBe("unavailable");
     const ble = screen.querySelector<HTMLElement>('[data-capability="ble"]');
     const ant = screen.querySelector<HTMLElement>('[data-capability="ant"]');
@@ -687,18 +806,18 @@ describe("pair screen capability state and scan", () => {
     expect(mounted.screen.phase).toBe("nothing");
   });
 
-  it("re-reads capabilities first when the capability read failed, then scans on Scan again", async () => {
+  it("re-reads the diagnostics capability rows first when the capability read failed, then scans on Scan again", async () => {
     let capabilitiesCalls = 0;
     const mounted = await mountReady((command) => {
-      if (command !== "capabilities") return undefined;
+      if (command !== "diagnostics") return undefined;
       capabilitiesCalls += 1;
       if (capabilitiesCalls === 1) return Promise.reject(new Error("probe failed"));
-      return Promise.resolve(caps());
+      return Promise.resolve(diagnosticsWith());
     });
     const { screen, calls } = mounted;
 
     expect(screen.phase).toBe("failed");
-    expect(calls.map((call) => call.command)).toEqual(["capabilities", "devices_state"]);
+    expect(calls.map((call) => call.command)).toEqual(["diagnostics", "devices_state"]);
     const failed = screen.querySelector<HTMLElement>(".sb-screen-pair__failed");
     expect(failed?.hasAttribute("hidden")).toBe(false);
     expect(failed?.querySelector(".sb-empty-state__title")?.textContent).toBe(
@@ -717,9 +836,9 @@ describe("pair screen capability state and scan", () => {
     click(primaryButton(screen));
     await flush();
     expect(calls.map((call) => call.command)).toEqual([
-      "capabilities",
+      "diagnostics",
       "devices_state",
-      "capabilities",
+      "diagnostics",
       "devices_state",
       "scan_devices",
       "devices_state"
@@ -787,10 +906,10 @@ describe("pair screen capability state and scan", () => {
   });
 
   it("ignores scan actions while loading and stop actions while not scanning", async () => {
-    const pendingCaps = deferred<CapabilitiesDto>();
+    const pendingCaps = deferred<DiagnosticsDto>();
     setTransport(
       transportWith((command) =>
-        command === "capabilities" ? pendingCaps.promise : undefined
+        command === "diagnostics" ? pendingCaps.promise : undefined
       ).transport
     );
     const { screen } = mountScreen();
@@ -801,7 +920,7 @@ describe("pair screen capability state and scan", () => {
     });
     await flush();
     expect(screen.phase).toBe("loading");
-    pendingCaps.resolve(caps());
+    pendingCaps.resolve(diagnosticsWith());
     await flush();
     expect(screen.phase).toBe("nearby");
 
@@ -831,10 +950,10 @@ describe("pair screen capability state and scan", () => {
   });
 
   it("ignores late capability and scan answers after unmount", async () => {
-    const pendingCaps = deferred<CapabilitiesDto>();
+    const pendingCaps = deferred<DiagnosticsDto>();
     setTransport(
       transportWith((command) =>
-        command === "capabilities" ? pendingCaps.promise : undefined
+        command === "diagnostics" ? pendingCaps.promise : undefined
       ).transport
     );
     const first = mountScreen();
@@ -862,13 +981,13 @@ describe("pair screen capability state and scan", () => {
   });
 
   it("ignores a capability answer overtaken by a new pair surface begin()", async () => {
-    const first = deferred<CapabilitiesDto>();
+    const first = deferred<DiagnosticsDto>();
     let capCalls = 0;
     setTransport(
       transportWith((command) => {
-        if (command !== "capabilities") return undefined;
+        if (command !== "diagnostics") return undefined;
         capCalls += 1;
-        return capCalls === 1 ? first.promise : Promise.resolve(caps());
+        return capCalls === 1 ? first.promise : Promise.resolve(diagnosticsWith());
       }).transport
     );
     const { screen } = mountScreen();
@@ -877,19 +996,19 @@ describe("pair screen capability state and scan", () => {
     screen.begin(null);
     await flush();
     expect(screen.phase).toBe("nearby");
-    first.resolve(caps({ ble: false, ant: false }));
+    first.resolve(diagnosticsWith(capabilityRows(false, false)));
     await flush();
     expect(screen.phase).toBe("nearby");
   });
 
   it("ignores a rejected capability answer overtaken by a new begin()", async () => {
-    const first = deferred<CapabilitiesDto>();
+    const first = deferred<DiagnosticsDto>();
     let capCalls = 0;
     setTransport(
       transportWith((command) => {
-        if (command !== "capabilities") return undefined;
+        if (command !== "diagnostics") return undefined;
         capCalls += 1;
-        return capCalls === 1 ? first.promise : Promise.resolve(caps());
+        return capCalls === 1 ? first.promise : Promise.resolve(diagnosticsWith());
       }).transport
     );
     const { screen } = mountScreen();

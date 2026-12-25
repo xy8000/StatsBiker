@@ -20,7 +20,7 @@ import {
   nextBlockAnswer,
   withControlMode
 } from "./transport";
-import { capabilities, setTransport, type AthleteSettingsDto, type CapabilitiesDto, type ConnectionLogExportDto, type ConnectionLogPreviewDto, type DeleteRideResultDto, type DeviceLineDto, type DevicesDto, type DuplicateCandidateDto, type ExportPreviewDto, type ExportResultDto, type HistoryDto, type HomeDto, type MergeResultDto, type PreRideDto, type RetentionPreviewDto, type RetentionStateDto, type ScanResultDto, type SessionStateDto, type SummaryDto, type SyncAuditDto, type SyncConflictDto, type SyncStatusDto, type SyncSwitchesDto, type WorkoutLibraryDto } from "../ipc";
+import { capabilities, setTransport, type AthleteSettingsDto, type CapabilitiesDto, type ConnectionLogExportDto, type ConnectionLogPreviewDto, type DeleteRideResultDto, type DeviceLineDto, type DevicesDto, type DiagnosticsDto, type DuplicateCandidateDto, type ExportPreviewDto, type ExportResultDto, type HistoryDto, type HomeDto, type MergeResultDto, type PreRideDto, type RetentionPreviewDto, type RetentionStateDto, type ScanResultDto, type SessionStateDto, type SummaryDto, type SyncAuditDto, type SyncConflictDto, type SyncStatusDto, type SyncSwitchesDto, type WorkoutLibraryDto } from "../ipc";
 
 /** The Tauri command names ipc.ts wraps: every `invoke<Dto>("command"` call. */
 function wrappedCommands(): string[] {
@@ -869,9 +869,19 @@ describe("fixture transport", () => {
     expect(emptyCaps).toEqual({ ble: true, ant: false, platform: "linux" });
 
     const noBle = createFixtureTransport("pair-no-ble");
-    const caps = (await noBle("capabilities")) as CapabilitiesDto;
-    expect(caps.ble).toBe(false);
-    expect(caps.ant).toBe(false);
+    // UI-46: the capabilities-only pair state answers a `diagnostics` read
+    // whose capability matrix carries `ble: notOnThisDevice` — the pair
+    // surface reads the capability rows of that one read; the bare
+    // `capabilities` probe still answers the default set (the shell boot
+    // liveness probe states nothing).
+    const diagnostics = (await noBle("diagnostics")) as DiagnosticsDto;
+    expect(diagnostics.capabilities).toEqual([
+      { row: "ble", state: "notOnThisDevice" },
+      { row: "ant", state: "available" },
+      { row: "backgroundRecording", state: "notOnThisDevice" },
+      { row: "notifications", state: "allowed" }
+    ]);
+    expect(((await noBle("capabilities")) as CapabilitiesDto).ble).toBe(true);
     // The scan answer is still the default list (the screen never asks).
     expect(((await noBle("scan_devices")) as ScanResultDto).devices).toHaveLength(5);
 
