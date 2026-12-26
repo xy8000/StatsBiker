@@ -11,8 +11,8 @@
 
 use sb_ipc::{
     CapabilityRowDto, ConnectionLogPreviewDto, DiagnosticsDto, DiagnosticsReportDto, StorageDto,
-    SyncCredentialDto, SyncStatusDto, capability_row_dto, diagnostics_report_dto, storage_dto,
-    sync_switches_dto,
+    SyncCredentialDto, SyncDestinationRowDto, SyncStatusDto, capability_row_dto,
+    diagnostics_report_dto, storage_dto, sync_switches_dto,
 };
 
 const STORAGE_GOLDEN: &str = include_str!("golden/storage_dto.json");
@@ -125,6 +125,27 @@ fn sync_summary() -> SyncStatusDto {
         },
         switches: sync_switches_dto("intervals", false, false, false, true),
         queue: Vec::new(),
+        destinations: vec![
+            SyncDestinationRowDto {
+                destination: "intervals",
+                state: "synced",
+                last_synced_at_epoch_ms: Some(1_797_445_260_000),
+                queued_count: 0,
+                remote_id: None,
+                ride_id: None,
+            },
+            SyncDestinationRowDto {
+                destination: "strava",
+                state: "notConfigured",
+                last_synced_at_epoch_ms: None,
+                queued_count: 0,
+                remote_id: None,
+                ride_id: None,
+            },
+        ],
+        // The diagnostics summary is the RC-11 status only: it carries no
+        // field mapping (UI-48).
+        field_mapping: None,
     }
 }
 

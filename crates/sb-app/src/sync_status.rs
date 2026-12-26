@@ -38,7 +38,7 @@ use sb_ports::{
 
 use crate::diagnostics::NOT_CONFIGURED_STATE;
 use crate::error::AppError;
-use crate::sync_credential::{CredentialView, credential_state};
+use crate::sync_credential::{CredentialView, credential_state, credential_state_for};
 
 /// The one destination of the slice (D-V4-2, Q43 = a): Intervals.icu.
 const DESTINATION: SyncDestination = SyncDestination::Intervals;
@@ -61,6 +61,36 @@ pub struct SyncQueueRowView {
     pub error_text: Option<String>,
 }
 
+/// One outbound destination of the sync screen's destination list (UI-48,
+/// SYNC-11, SYNC-12; DSN-07 2026-12-12 `DESTINATIONS`): the destination word,
+/// its aggregate state word, the last successful upload instant, how many
+/// rides wait and — once something reached the destination — the newest
+/// uploaded ride's remote id and ride id, which the tile's identity line
+/// prints (`upload 2847193642 · ride 8f3c2a1b` on the Strava tile).
+///
+/// The same facts a destination's own [`sync_status`] read derives, read per
+/// destination of [`SyncDestination::ALL`] in the contract's order
+/// (Intervals.icu first, then Strava). Every destination is read through the
+/// same ports and the same word rule — the list can never disagree with the
+/// primary destination's status of the same read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SyncDestinationView {
+    /// The destination word: `intervals` or `strava`.
+    pub destination: &'static str,
+    /// The destination-level state word (D-V4-9).
+    pub state: &'static str,
+    /// The newest successful upload of *this* destination, epoch
+    /// milliseconds; `None` before the first one.
+    pub last_synced_at_epoch_ms: Option<i64>,
+    /// How many rides wait in this destination's queue.
+    pub queued_count: u32,
+    /// The newest uploaded ride's remote id at the destination (Strava: the
+    /// upload id, BE-80); `None` before the first upload.
+    pub remote_id: Option<String>,
+    /// The ride that remote id belongs to; `None` before the first upload.
+    pub ride_id: Option<String>,
+}
+
 /// The sync status view of the destination (BE-62, RC-11): what
 /// `SyncStatusDto` carries, with the credential record and never the key.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,6 +104,10 @@ pub struct SyncStatusView {
     pub credential: CredentialView,
     pub switches: SyncSwitches,
     pub queue: Vec<SyncQueueRowView>,
+    /// The destination list of the sync screen (UI-48, SYNC-11, SYNC-12):
+    /// every outbound destination of [`SyncDestination::ALL`] in the
+    /// contract's order, read in the same pass as the primary destination.
+    pub destinations: Vec<SyncDestinationView>,
 }
 
 /// The destination-level state word from the stored facts (D-V4-9).
@@ -111,10 +145,87 @@ fn destination_state_word(
     NOT_CONFIGURED_STATE
 }
 
+/// The newest successful upload instant of ONE destination: the `at_ms` of the
+/// newest audit row of `destination` whose outcome is `uploaded` or
+/// `alreadySynced`. The audit log is one table for every destination, so the
+/// rows are filtered by destination — one destination's upload instant is
+/// never read off another destination's row (UI-48, BE-80).
+fn last_synced_at(audit: &sb_ports::SyncAuditLog, destination: SyncDestination) -> Option<i64> {
+    audit
+        .entries
+        .iter()
+        .rev()
+        .filter(|entry| entry.destination == destination)
+        .find(|entry| {
+            entry.outcome == AUDIT_OUTCOME_UPLOADED || entry.outcome == AUDIT_OUTCOME_ALREADY_SYNCED
+        })
+        .map(|entry| entry.at_ms)
+}
+
+/// The newest uploaded ride of one destination: the ride with the greatest
+/// upload instant among the destination's synced rides that carry a remote id
+/// (ties broken by the smaller ride id, so the pick is deterministic). `None`
+/// before anything reached the destination.
+fn newest_upload(
+    queue: &dyn SyncQueuePort,
+    destination: SyncDestination,
+) -> Result<Option<(String, String)>, AppError> {
+    let mut synced = queue.synced_rides(destination)?;
+    synced.sort_by(|a, b| {
+        b.uploaded_at_epoch_ms
+            .cmp(&a.uploaded_at_epoch_ms)
+            .then_with(|| a.ride_id.as_str().cmp(b.ride_id.as_str()))
+    });
+    Ok(synced.into_iter().find_map(|row| {
+        row.remote_id
+            .map(|remote| (remote, row.ride_id.as_str().to_owned()))
+    }))
+}
+
+/// One destination's row of the sync screen's destination list (UI-48,
+/// SYNC-11, SYNC-12): the destination's own credential record, queue rows,
+/// conflicts and audit rows, read through the same ports and the same state
+/// word rule as [`sync_status`].
+fn destination_view(
+    queue: &dyn SyncQueuePort,
+    records: &dyn SyncCredentialsPort,
+    secrets: &dyn SecretPort,
+    destination: SyncDestination,
+    audit: &sb_ports::SyncAuditLog,
+) -> Result<SyncDestinationView, AppError> {
+    let credential = credential_state_for(destination, records, secrets)?;
+    let jobs = queue.queue_rows(destination)?;
+    let last_synced_at_epoch_ms = last_synced_at(audit, destination);
+    let conflict_count = queue.conflict_count(destination)?;
+    let state = destination_state_word(
+        &jobs,
+        last_synced_at_epoch_ms,
+        credential.state,
+        conflict_count,
+    );
+    let queued_count = u32::try_from(jobs.len()).unwrap_or(u32::MAX);
+    let upload = newest_upload(queue, destination)?;
+    let (remote_id, ride_id) = match upload {
+        Some((remote, ride)) => (Some(remote), Some(ride)),
+        None => (None, None),
+    };
+    Ok(SyncDestinationView {
+        destination: destination.word(),
+        state,
+        last_synced_at_epoch_ms,
+        queued_count,
+        remote_id,
+        ride_id,
+    })
+}
+
 /// Read the destination's sync status (BE-62, SYNC-07, SYNC-09): switches,
 /// credential record checked against the keystore, every queue row with its
 /// ride start, workout name and last stored attempt facts, the newest
-/// successful upload instant and the earliest wait of the queue.
+/// successful upload instant, the earliest wait of the queue and the
+/// destination list of the screen (UI-48) — every outbound destination of
+/// [`SyncDestination::ALL`] in the contract's order (Intervals.icu first, then
+/// Strava), each row from its own stored records.
 pub fn sync_status(
     switches: &dyn SyncSwitchesPort,
     queue: &dyn SyncQueuePort,
@@ -126,14 +237,17 @@ pub fn sync_status(
     let credential = credential_state(records, secrets)?;
     let jobs = queue.queue_rows(DESTINATION)?;
     let audit = queue.audit_read(None)?;
-    let last_synced_at_epoch_ms = audit
-        .entries
-        .iter()
-        .rev()
-        .find(|entry| {
-            entry.outcome == AUDIT_OUTCOME_UPLOADED || entry.outcome == AUDIT_OUTCOME_ALREADY_SYNCED
-        })
-        .map(|entry| entry.at_ms);
+    let last_synced_at_epoch_ms = last_synced_at(&audit, DESTINATION);
+    let mut destinations = Vec::with_capacity(SyncDestination::ALL.len());
+    for destination in SyncDestination::ALL {
+        destinations.push(destination_view(
+            queue,
+            records,
+            secrets,
+            destination,
+            &audit,
+        )?);
+    }
     let next_attempt_at_epoch_ms = jobs.iter().filter_map(|job| job.next_attempt_at_ms).min();
     let queued_count = u32::try_from(jobs.len()).unwrap_or(u32::MAX);
     // BE-65: the open conflicts of the destination — a ride in the `conflict`
@@ -175,6 +289,7 @@ pub fn sync_status(
         credential,
         switches: stored_switches,
         queue: rows,
+        destinations,
     })
 }
 

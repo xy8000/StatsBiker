@@ -282,7 +282,9 @@ test("the sync route boots compact and wide inside the LaptopShell with Settings
   const compact = page.locator("sb-screen-sync");
   await expect(compact).toBeVisible();
   await expect(compact.locator("sb-screen-header-phone h1")).toHaveText("Sync");
-  await expect(compact.locator(".sb-screen-sync__destination-name")).toHaveText("Intervals.icu");
+  await expect(
+    compact.locator('.sb-screen-sync__destination[data-destination="intervals"] .sb-screen-sync__destination-name')
+  ).toHaveText("Intervals.icu");
   await expect(compact.locator("sb-toggle-row .sb-toggle-row__label")).toHaveText("Ride upload");
   await expect(compact.locator("sb-queue-row")).toHaveCount(1);
   await compact.locator("sb-screen-header-phone .sb-screen-header-phone__back").click();

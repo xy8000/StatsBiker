@@ -297,6 +297,7 @@ describe("fixture transport", () => {
       "set_device_role",
       "sync_switches",
       "set_sync_switch",
+      "set_field_mapping",
       "sync_status",
       "sync_now",
       "sync_earlier_count",

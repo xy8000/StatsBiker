@@ -1684,9 +1684,39 @@ export const strings = {
       syncNow: "Sync now",
       syncGlyph: "⟳",
       // The destination line (`Intervals.icu`, the state word, `synced <time>`
-      // from `lastSyncedAtEpochMs`).
+      // from `lastSyncedAtEpochMs`). UI-48 adds the second destination of the
+      // list — `Strava` (SYNC-11, DSN-07 2026-12-12 `DESTINATIONS`).
       destination: {
-        intervals: "Intervals.icu"
+        intervals: "Intervals.icu",
+        strava: "Strava"
+      },
+      // The `DESTINATIONS` block of the screen (UI-48, DSN-07 2026-12-12): the
+      // overline word and the identity-line words of a synced row
+      // (`upload 2847193642 · ride 8f3c2a1b` on the Strava tile).
+      destinations: {
+        label: "Destinations",
+        upload: "upload",
+        ride: "ride"
+      },
+      // The `Field mapping · Strava · 3 of 4` entry row and its sheet (UI-48,
+      // SYNC-12, `DSN-07 · Field mapping — Strava — phone`): the four field
+      // labels of the DSN-07 frame, the `STRAVA · FIELDS SENT` overline and
+      // the `3 of 4` count. The source values beside each field (`Ride
+      // title`, `Ride notes`, `Private`, `Ride`) are data from the core's
+      // mapping record, not copy — the screen prints them as they arrive.
+      fieldMapping: {
+        entry: "Field mapping",
+        title: "Field mapping",
+        overline: "Fields sent",
+        of: "of",
+        fieldsSent: "fields sent",
+        field: {
+          name: "Name",
+          description: "Description",
+          privacy: "Privacy",
+          sportType: "Sport type"
+        },
+        closeLabel: "Close"
       },
       state: {
         notConfigured: "Not configured",

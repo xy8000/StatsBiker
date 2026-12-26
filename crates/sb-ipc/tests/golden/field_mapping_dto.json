@@ -1,0 +1,27 @@
+{
+  "destination": "strava",
+  "fields": [
+    {
+      "field": "name",
+      "source": "Ride title",
+      "enabled": true
+    },
+    {
+      "field": "description",
+      "source": "Ride notes",
+      "enabled": false
+    },
+    {
+      "field": "privacy",
+      "source": "Private",
+      "enabled": true
+    },
+    {
+      "field": "sportType",
+      "source": "Ride",
+      "enabled": true
+    }
+  ],
+  "enabledCount": 3,
+  "fieldCount": 4
+}

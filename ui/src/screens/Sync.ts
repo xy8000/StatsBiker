@@ -53,6 +53,26 @@
 //     keystore-unavailable refusal (the core's `secret store unavailable`,
 //     Q41 = a) renders the catalogue line and keeps `none` with the field for
 //     the retry; `Turn sync off` calls `set_sync_switch("rideUpload", false)`;
+//   - the destination list (UI-48, SYNC-11/12, DSN-07 2026-12-12
+//     `DESTINATIONS`): the `Destinations` overline and one row per destination
+//     the status's `destinations` carries — Intervals.icu (the row above: its
+//     state word with the tone bubble and spinner, `synced HH:MM`) and Strava
+//     (its own state word and the identity line of its newest upload,
+//     `upload 2847193642 · ride 8f3c2a1b`, or `synced HH:MM` before the first
+//     upload). A destination the DTO does not list is not drawn;
+//   - the `Field mapping · Strava · 3 of 4` entry row (UI-48, SYNC-12; `DSN-07
+//     · Field mapping — Strava — phone`), printed from the status's
+//     `fieldMapping` record (`enabledCount` of `fieldCount`, core-computed) and
+//     hidden when the status carries no mapping. Pressing it opens the
+//     `<sb-field-mapping-sheet>` (ui/src/lib/fieldMappingSheet.ts): the
+//     `STRAVA · FIELDS SENT` overline, the four toggle rows in the DSN-07
+//     order (Name `Ride title`, Description `Ride notes`, Privacy `Private`,
+//     Sport type `Ride`) and the count line. A switch calls
+//     `set_field_mapping { destination, field, enabled }` with the row's field
+//     word and the asked-for value; the core's answer is the stored mapping
+//     after commit — the screen takes it into its status, so the rows, the
+//     count line and the `3 of 4` count of the entry row follow. A refusal
+//     stays in the sheet; a second press while the write runs is ignored;
 //   - the `Disconnect` destructive action (UI-41, SYNC-16, Q42 = a, DSN-07
 //     `12 Sync` / `L10 Sync` `action-disconnect`): the full-width phone button
 //     (200 px at the wide edge) whose label carries the count — `Disconnect ·
@@ -67,8 +87,8 @@
 // Reads: `sync_status()` on mount; `sync_now()` + `sync_status()` on `Sync
 // now`; `set_sync_switch()` (+ `sync_earlier_count()` /
 // `enqueue_earlier_rides()`) on the switch; `set_credential()` then
-// `probe_credential()` on `Save key`; `disconnect()` on the Disconnect sheet's
-// confirm.
+// `probe_credential()` on `Save key`; `set_field_mapping()` on a Field mapping
+// switch; `disconnect()` on the Disconnect sheet's confirm.
 // Loading and error are the contract EmptyState; Retry re-reads. Late answers
 // are dropped by a generation token.
 //
@@ -98,6 +118,7 @@ import {
   repairRide,
   resolveConflict,
   setCredential,
+  setFieldMapping,
   setSyncSwitch,
   syncConflict,
   syncEarlierCount,
@@ -107,7 +128,9 @@ import {
   type ConflictChoice,
   type EarlierRidesAnswer,
   type ErrorDto,
+  type FieldMappingDto,
   type SyncConflictDto,
+  type SyncDestinationRowDto,
   type SyncProbeDto,
   type SyncQueueRowDto,
   type SyncStatusDto
@@ -120,12 +143,18 @@ import {
   DisconnectSheet,
   countOrZero
 } from "../lib/disconnectSheet";
+import {
+  FIELD_MAPPING_ACTIONS,
+  FieldMappingSheet
+} from "../lib/fieldMappingSheet";
 import { formatClockTime } from "../lib/format";
 import { QuestionDialog } from "../lib/questionDialog";
 import {
   credentialStateOf,
   credentialSummaryText,
+  destinationIdentityText,
   destinationLabel,
+  fieldMappingEntryLabel,
   stateWordLabel
 } from "../lib/syncWords";
 import {
@@ -158,7 +187,9 @@ export const SYNC_ACTIONS = {
   /** The wide `Audit log ›` link (UI-39) — routes to the audit log view. */
   auditLog: "syncAuditLog",
   /** The `Disconnect` button (UI-41) — opens the Disconnect sheet. */
-  disconnect: "syncDisconnect"
+  disconnect: "syncDisconnect",
+  /** The `Field mapping · Strava · 3 of 4` entry row (UI-48) — opens its sheet. */
+  fieldMapping: "syncFieldMapping"
 } as const;
 
 /**
@@ -171,9 +202,37 @@ export const SYNC_ACTIONS = {
 export {
   credentialStateOf,
   credentialSummaryText,
+  destinationIdentityText,
   destinationLabel,
+  fieldMappingEntryLabel,
   stateWordLabel
 };
+
+/** The one destination the Field mapping sheet is drawn for (UI-48, DSN-07). */
+export const FIELD_MAPPING_DESTINATION = "strava";
+
+/** The destination rows of the status: every row the DTO carries, in order. */
+export function destinationRows(dto: SyncStatusDto): SyncDestinationRowDto[] {
+  return Array.isArray(dto.destinations) ? dto.destinations : [];
+}
+
+/** One destination's row of the list, or null when the DTO carries none. */
+export function destinationRow(dto: SyncStatusDto, destination: string): SyncDestinationRowDto | null {
+  return destinationRows(dto).find((row) => row.destination === destination) ?? null;
+}
+
+/**
+ * The `Field mapping · Strava · 3 of 4` entry row's label (UI-48, SYNC-12):
+ * the entry word, `Strava` and the count the core computed. "" when the status
+ * carries no mapping — the row is hidden then.
+ */
+export function fieldMappingLabel(dto: SyncStatusDto): string {
+  const mapping = dto.fieldMapping ?? null;
+  if (mapping === null) return "";
+  const enabled = Number.isFinite(mapping.enabledCount) ? Math.max(0, Math.round(mapping.enabledCount)) : 0;
+  const total = Number.isFinite(mapping.fieldCount) ? Math.max(0, Math.round(mapping.fieldCount)) : 0;
+  return fieldMappingEntryLabel(mapping.destination ?? FIELD_MAPPING_DESTINATION, enabled, total);
+}
 
 /**
  * The aggregate state line (the wide header subtitle and the phone's line):
@@ -333,15 +392,22 @@ interface SyncParts {
   readonly body: HTMLDivElement;
   readonly content: HTMLDivElement;
   readonly stateLine: HTMLParagraphElement;
+  readonly destinationsLabel: SectionLabel;
+  readonly destinations: HTMLDivElement;
   readonly destination: HTMLDivElement;
   readonly destinationName: HTMLSpanElement;
   readonly spinner: HTMLSpanElement;
   readonly destinationState: HTMLSpanElement;
   readonly destinationSynced: HTMLSpanElement;
+  readonly stravaDestination: HTMLDivElement;
+  readonly stravaName: HTMLSpanElement;
+  readonly stravaState: HTMLSpanElement;
+  readonly stravaIdentity: HTMLSpanElement;
   readonly credential: HTMLDivElement;
   readonly credentialLabel: HTMLSpanElement;
   readonly credentialValue: HTMLSpanElement;
   readonly credentialAction: HTMLButtonElement;
+  readonly fieldMappingEntry: HTMLButtonElement;
   readonly toggle: ToggleRow;
   readonly queueLabel: SectionLabel;
   readonly queue: HTMLDivElement;
@@ -357,6 +423,7 @@ interface SyncParts {
   readonly conflictSheet: ConflictSheet;
   readonly failedSheet: UploadFailedSheet;
   readonly disconnectSheet: DisconnectSheet;
+  readonly fieldMappingSheet: FieldMappingSheet;
 }
 
 export class ScreenSync extends SbElement {
@@ -384,6 +451,10 @@ export class ScreenSync extends SbElement {
   #disconnectOpen = false;
   #disconnectBusy = false;
   #disconnectFailure = "";
+  #fieldMappingOpen = false;
+  #fieldMappingBusy = false;
+  #fieldMappingFailure = "";
+  #fieldMappingToken = 0;
   #sheetToken = 0;
   #arrangement = "";
   #busy = false;
@@ -508,11 +579,27 @@ export class ScreenSync extends SbElement {
     return this.#disconnectBusy;
   }
 
+  /** True while the Field mapping sheet is attached (UI-48). */
+  get fieldMappingOpen(): boolean {
+    return this.#fieldMappingOpen;
+  }
+
+  /** True while `set_field_mapping` runs (a second press is ignored). */
+  get fieldMappingBusy(): boolean {
+    return this.#fieldMappingBusy;
+  }
+
+  /** The Field mapping sheet's refusal line, or "". */
+  get fieldMappingFailure(): string {
+    return this.#fieldMappingFailure;
+  }
+
   /** Start the surface: clear the state and read `sync_status()`. */
   begin(): void {
     this.#generation += 1;
     this.#toggleToken += 1;
     this.#sheetToken += 1;
+    this.#fieldMappingToken += 1;
     this.#dto = null;
     this.#errorMessage = "";
     this.#actionError = null;
@@ -532,6 +619,9 @@ export class ScreenSync extends SbElement {
     this.#disconnectOpen = false;
     this.#disconnectBusy = false;
     this.#disconnectFailure = "";
+    this.#fieldMappingOpen = false;
+    this.#fieldMappingBusy = false;
+    this.#fieldMappingFailure = "";
     this.#busy = false;
     this.requestRender();
     this.load();
@@ -1079,6 +1169,75 @@ export class ScreenSync extends SbElement {
     );
   }
 
+  // ---- the Field mapping sheet (UI-48, SYNC-12; DSN-07) --------------------
+
+  /**
+   * Open the Field mapping sheet on the status's mapping record (UI-48): the
+   * `Field mapping · Strava · 3 of 4` entry row's press. Nothing is read and
+   * nothing is written — the sheet is fed the record the status already
+   * carries; a status without a mapping opens nothing.
+   */
+  private openFieldMapping(): void {
+    const mapping = this.#dto?.fieldMapping ?? null;
+    if (this.#dto === null || mapping === null || this.#fieldMappingBusy) return;
+    this.#fieldMappingOpen = true;
+    this.#fieldMappingFailure = "";
+    this.requestRender();
+  }
+
+  /** Close the sheet without a write (close control, scrim, Escape). */
+  private closeFieldMapping(): void {
+    if (this.#fieldMappingBusy || !this.#fieldMappingOpen) return;
+    this.#fieldMappingToken += 1;
+    this.#fieldMappingOpen = false;
+    this.#fieldMappingFailure = "";
+    this.#parts?.fieldMappingSheet.clear();
+    this.requestRender();
+  }
+
+  /**
+   * One field's switch: `set_field_mapping { destination, field, enabled }`
+   * (UI-48, SYNC-12; BE-81) with the field word the row carries and the value
+   * the press asks for. The core answers the stored mapping after commit; the
+   * screen takes it into its status, so the sheet's rows, the `3 of 4` count
+   * of the entry row and the count line follow. A refusal stays in the open
+   * sheet; a second press while the write runs is ignored.
+   */
+  private toggleFieldMapping(field: string, enabled: boolean): void {
+    const dto = this.#dto;
+    const mapping = dto?.fieldMapping ?? null;
+    if (dto === null || mapping === null || field === "" || this.#fieldMappingBusy) return;
+    const destination = mapping.destination ?? FIELD_MAPPING_DESTINATION;
+    const generation = this.#generation;
+    const token = ++this.#fieldMappingToken;
+    this.#fieldMappingBusy = true;
+    this.#fieldMappingFailure = "";
+    this.requestRender();
+    setFieldMapping(destination, field, enabled).then(
+      (answer: FieldMappingDto) => {
+        if (generation !== this.#generation || token !== this.#fieldMappingToken || !this.isConnected) {
+          return;
+        }
+        this.#fieldMappingBusy = false;
+        this.#fieldMappingFailure = "";
+        const current = this.#dto;
+        if (current !== null) {
+          this.#dto = { ...current, fieldMapping: answer };
+          this.#parts?.fieldMappingSheet.setMapping(answer);
+          this.requestRender();
+        }
+      },
+      (error: unknown) => {
+        if (generation !== this.#generation || token !== this.#fieldMappingToken || !this.isConnected) {
+          return;
+        }
+        this.#fieldMappingBusy = false;
+        this.#fieldMappingFailure = toErrorDto(error).message;
+        this.requestRender();
+      }
+    );
+  }
+
   // ---- rendering ------------------------------------------------------------
 
   private renderBody(parts: SyncParts): void {
@@ -1102,6 +1261,9 @@ export class ScreenSync extends SbElement {
       this.#disconnectOpen = false;
       this.#disconnectBusy = false;
       this.#disconnectFailure = "";
+      this.#fieldMappingOpen = false;
+      this.#fieldMappingBusy = false;
+      this.#fieldMappingFailure = "";
     }
     parts.content.hidden = !ready;
     parts.loading.hidden = !loading;
@@ -1145,6 +1307,7 @@ export class ScreenSync extends SbElement {
     this.renderCredential(parts);
     this.renderSheets(parts);
     this.renderDisconnect(parts);
+    this.renderFieldMapping(parts);
   }
 
   private renderReady(parts: SyncParts, dto: SyncStatusDto): void {
@@ -1184,6 +1347,8 @@ export class ScreenSync extends SbElement {
     parts.credentialValue.setAttribute("data-credential-state", credentialStateOf(dto));
     parts.credentialAction.textContent = credentialActionLabel(dto);
     parts.credentialAction.setAttribute("data-credential-state", credentialStateOf(dto));
+
+    this.renderDestinations(parts, dto);
 
     parts.toggle.applyProps({
       label: t("screens.sync.switch.rideUpload"),
@@ -1278,6 +1443,52 @@ export class ScreenSync extends SbElement {
     }
   }
 
+  /**
+   * The second destination row and the Field mapping entry row (UI-48,
+   * SYNC-11/12; DSN-07 2026-12-12): the Strava row prints its own state word
+   * with the same tone bubble and the identity line of its newest upload
+   * (`upload 2847193642 · ride 8f3c2a1b`, or `synced HH:MM` before the first
+   * upload). The row is hidden when the status carries no Strava entry. The
+   * entry row prints `Field mapping · Strava · 3 of 4` from the core's counts
+   * and is hidden when the status carries no mapping record.
+   */
+  private renderDestinations(parts: SyncParts, dto: SyncStatusDto): void {
+    const strava = destinationRow(dto, FIELD_MAPPING_DESTINATION);
+    parts.stravaDestination.hidden = strava === null;
+    parts.stravaName.textContent = destinationLabel(FIELD_MAPPING_DESTINATION);
+    if (strava === null) {
+      parts.stravaState.textContent = "";
+      parts.stravaState.removeAttribute("data-state");
+      parts.stravaState.removeAttribute("data-tone");
+      parts.stravaIdentity.hidden = true;
+      parts.stravaIdentity.textContent = "";
+    } else {
+      parts.stravaState.textContent = stateWordLabel(strava.state);
+      parts.stravaState.setAttribute("data-state", strava.state);
+      const tone = syncStateTone(strava.state);
+      if (tone === "") parts.stravaState.removeAttribute("data-tone");
+      else parts.stravaState.setAttribute("data-tone", tone);
+      const identity = destinationIdentityText(strava);
+      parts.stravaIdentity.hidden = identity === "";
+      parts.stravaIdentity.textContent = identity;
+    }
+
+    const label = fieldMappingLabel(dto);
+    parts.fieldMappingEntry.hidden = label === "";
+    parts.fieldMappingEntry.textContent = label;
+  }
+
+  /** Feed the open Field mapping sheet the status's mapping record. */
+  private renderFieldMapping(parts: SyncParts): void {
+    const dto = this.#dto;
+    if (!this.#fieldMappingOpen || dto === null) return;
+    parts.fieldMappingSheet.applyProps({
+      busy: this.#fieldMappingBusy,
+      failure: this.#fieldMappingFailure
+    });
+    parts.fieldMappingSheet.setMapping(dto.fieldMapping ?? null);
+  }
+
   /** Feed the open Disconnect sheet the two counts of the status. */
   private renderDisconnect(parts: SyncParts): void {
     const dto = this.#dto;
@@ -1296,9 +1507,12 @@ export class ScreenSync extends SbElement {
     const conflict = this.conflictOpen && this.#dto !== null;
     const failed = this.#failedRideId !== null && this.#dto !== null;
     const disconnect = this.#disconnectOpen && this.#dto !== null;
+    const fieldMapping = this.#fieldMappingOpen && this.#dto !== null;
     const arrangement = `${this.#wide ? "wide" : "compact"}:${prompt ? "q" : ""}:${
       credential ? "c" : ""
-    }:${conflict ? "x" : ""}:${failed ? "u" : ""}:${disconnect ? "d" : ""}`;
+    }:${conflict ? "x" : ""}:${failed ? "u" : ""}:${disconnect ? "d" : ""}:${
+      fieldMapping ? "f" : ""
+    }`;
     if (arrangement === this.#arrangement) return;
     this.#arrangement = arrangement;
     const children: HTMLElement[] = this.#wide ? [parts.body] : [parts.header, parts.body];
@@ -1307,6 +1521,7 @@ export class ScreenSync extends SbElement {
     if (conflict) children.push(parts.conflictSheet);
     if (failed) children.push(parts.failedSheet);
     if (disconnect) children.push(parts.disconnectSheet);
+    if (fieldMapping) children.push(parts.fieldMappingSheet);
     this.replaceChildren(...children);
   }
 
@@ -1328,6 +1543,7 @@ export class ScreenSync extends SbElement {
 
     const destination = document.createElement("div");
     destination.className = "sb-screen-sync__destination";
+    destination.setAttribute("data-destination", "intervals");
     const destinationName = document.createElement("span");
     destinationName.className = "sb-screen-sync__destination-name";
     // The background-work spinner (Operator finding V17-4, the Pair screen's
@@ -1342,6 +1558,41 @@ export class ScreenSync extends SbElement {
     const destinationSynced = document.createElement("span");
     destinationSynced.className = "sb-screen-sync__destination-synced";
     destination.append(destinationName, spinner, destinationState, destinationSynced);
+
+    // The `DESTINATIONS` block of the screen (UI-48, DSN-07 2026-12-12): the
+    // overline and the two destination rows — Intervals.icu (the row above,
+    // with its credential line) and Strava (its own state word and the
+    // identity line of its newest upload).
+    const destinationsLabel = document.createElement("sb-section-label") as SectionLabel;
+    destinationsLabel.classList.add("sb-screen-sync__destinations-label");
+    destinationsLabel.applyProps({ label: t("screens.sync.destinations.label") });
+
+    const destinations = document.createElement("div");
+    destinations.className = "sb-screen-sync__destinations";
+
+    const stravaDestination = document.createElement("div");
+    stravaDestination.className = "sb-screen-sync__destination sb-screen-sync__destination--strava";
+    stravaDestination.setAttribute("data-destination", "strava");
+    stravaDestination.hidden = true;
+    const stravaName = document.createElement("span");
+    stravaName.className = "sb-screen-sync__destination-name";
+    const stravaState = document.createElement("span");
+    stravaState.className = "sb-screen-sync__destination-state";
+    const stravaIdentity = document.createElement("span");
+    stravaIdentity.className = "sb-screen-sync__destination-synced";
+    stravaIdentity.hidden = true;
+    stravaDestination.append(stravaName, stravaState, stravaIdentity);
+
+    destinations.append(destination, stravaDestination);
+
+    // The `Field mapping · Strava · 3 of 4` entry row (UI-48, SYNC-12): a
+    // native button on the 44 px target floor, brand-toned text action like
+    // the credential trigger's action; it opens the Field mapping sheet.
+    const fieldMappingEntry = document.createElement("button");
+    fieldMappingEntry.type = "button";
+    fieldMappingEntry.className = "sb-screen-sync__field-mapping";
+    fieldMappingEntry.hidden = true;
+    fieldMappingEntry.addEventListener("click", this.onFieldMappingClick);
 
     const toggle = document.createElement("sb-toggle-row") as ToggleRow;
     toggle.classList.add("sb-screen-sync__toggle");
@@ -1397,8 +1648,10 @@ export class ScreenSync extends SbElement {
 
     content.append(
       stateLine,
-      destination,
+      destinationsLabel,
+      destinations,
       credential,
+      fieldMappingEntry,
       toggle,
       queueLabel,
       queue,
@@ -1433,20 +1686,30 @@ export class ScreenSync extends SbElement {
     const disconnectSheet = document.createElement("sb-disconnect-sheet") as DisconnectSheet;
     disconnectSheet.classList.add("sb-screen-sync__disconnect-sheet");
 
+    const fieldMappingSheet = document.createElement("sb-field-mapping-sheet") as FieldMappingSheet;
+    fieldMappingSheet.classList.add("sb-screen-sync__field-mapping-sheet");
+
     this.#parts = {
       header,
       body,
       content,
       stateLine,
+      destinationsLabel,
+      destinations,
       destination,
       destinationName,
       spinner,
       destinationState,
       destinationSynced,
+      stravaDestination,
+      stravaName,
+      stravaState,
+      stravaIdentity,
       credential,
       credentialLabel,
       credentialValue,
       credentialAction,
+      fieldMappingEntry,
       toggle,
       queueLabel,
       queue,
@@ -1461,7 +1724,8 @@ export class ScreenSync extends SbElement {
       credentialDialog,
       conflictSheet,
       failedSheet,
-      disconnectSheet
+      disconnectSheet,
+      fieldMappingSheet
     };
     return this.#parts;
   }
@@ -1481,6 +1745,11 @@ export class ScreenSync extends SbElement {
   /** The `Disconnect` button asks the screen to open the Disconnect sheet. */
   private readonly onDisconnectClick = (): void => {
     this.emit("sb-action", { name: SYNC_ACTIONS.disconnect });
+  };
+
+  /** The `Field mapping · Strava · 3 of 4` entry row opens the mapping sheet. */
+  private readonly onFieldMappingClick = (): void => {
+    this.emit("sb-action", { name: SYNC_ACTIONS.fieldMapping });
   };
 
   private readonly onAction = (event: Event): void => {
@@ -1560,6 +1829,17 @@ export class ScreenSync extends SbElement {
       case DISCONNECT_ACTIONS.close:
         this.closeDisconnect();
         break;
+      case SYNC_ACTIONS.fieldMapping:
+        this.openFieldMapping();
+        break;
+      case FIELD_MAPPING_ACTIONS.toggle: {
+        const checked = (detail as { checked?: unknown }).checked;
+        this.toggleFieldMapping(this.fieldOfEvent(event), checked === true);
+        break;
+      }
+      case FIELD_MAPPING_ACTIONS.close:
+        this.closeFieldMapping();
+        break;
       default:
         // `back` and unknown actions: the shell's route table answers back.
         break;
@@ -1571,6 +1851,13 @@ export class ScreenSync extends SbElement {
     const target = event.target as Element | null;
     if (target === null || typeof target.closest !== "function") return "";
     return target.closest("[data-ride-id]")?.getAttribute("data-ride-id") ?? "";
+  }
+
+  /** The `data-field` of the mapping row whose switch raised the event, or "". */
+  private fieldOfEvent(event: Event): string {
+    const target = event.target as Element | null;
+    if (target === null || typeof target.closest !== "function") return "";
+    return target.closest("[data-field]")?.getAttribute("data-field") ?? "";
   }
 }
 

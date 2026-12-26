@@ -52,16 +52,17 @@ use sb_ipc::{
     AthleteSettingsDto, BackupPreviewDto, BackupResultDto, ConnectionLogExportDto,
     ConnectionLogPreviewDto, DeleteRideResultDto, DeviceLineDto, DeviceReadingsDto, DevicesDto,
     DiagnosticsDto, DiagnosticsReportDto, DuplicateCandidateDto, ErrorDto, EstimateMaxHrDto,
-    ExportFormatDto, ExportPreviewDto, ExportResultDto, HistoryDto, HistoryQueryDto, HomeDto,
-    MergeResultDto, MergeRidesDto, PairedDto, PreRideContext, PreRideDto, RestorePreviewDto,
-    RestoreResultDto, RetentionPolicyDto, RetentionPreviewDto, RetentionStateDto, RideSyncFacts,
-    SaveAthleteNameDto, SaveMaxHrDto, SaveSettingsDto, ScanResultDto, SchemaRollbackDto,
-    SchemaStatusDto, SessionStateDto, SetupDto, StarterRestoreDto, SummaryDto, SyncAuditDto,
-    SyncAuditExportDto, SyncAuditPreviewDto, SyncConflictDto, SyncProbeDto, SyncStatusDto,
-    SyncSwitchesDto, WorkoutLibraryDto, apply_ride_sync, athlete_settings_dto, backup_preview_dto,
-    backup_result_dto, connection_log_export_dto, connection_log_preview_dto,
-    delete_ride_result_dto, device_entry_line, device_readings_dto, devices_dto, diagnostics_dto,
-    diagnostics_report_dto, duplicate_candidates_dto, export_preview_dto, export_result_dto,
+    ExportFormatDto, ExportPreviewDto, ExportResultDto, FieldMappingDto, HistoryDto,
+    HistoryQueryDto, HomeDto, MergeResultDto, MergeRidesDto, PairedDto, PreRideContext, PreRideDto,
+    RestorePreviewDto, RestoreResultDto, RetentionPolicyDto, RetentionPreviewDto,
+    RetentionStateDto, RideSyncFacts, SaveAthleteNameDto, SaveMaxHrDto, SaveSettingsDto,
+    ScanResultDto, SchemaRollbackDto, SchemaStatusDto, SessionStateDto, SetupDto,
+    StarterRestoreDto, SummaryDto, SyncAuditDto, SyncAuditExportDto, SyncAuditPreviewDto,
+    SyncConflictDto, SyncProbeDto, SyncStatusDto, SyncSwitchesDto, WorkoutLibraryDto,
+    apply_ride_sync, athlete_settings_dto, backup_preview_dto, backup_result_dto,
+    connection_log_export_dto, connection_log_preview_dto, delete_ride_result_dto,
+    device_entry_line, device_readings_dto, devices_dto, diagnostics_dto, diagnostics_report_dto,
+    duplicate_candidates_dto, export_preview_dto, export_result_dto, field_mapping_dto,
     history_dto, library_dto, merge_result_dto, planned_entry_dto, pre_ride_dto,
     restore_preview_dto, restore_result_dto, retention_preview_dto, retention_state_dto,
     ride_detail_dto, scan_result_dto, schema_rollback_dto, schema_status_dto, session_state,
@@ -1987,8 +1988,11 @@ impl ShellInner {
     /// view over the stored switches, credential record (checked against the
     /// keystore), queue rows, audit log and the ride log's workout names,
     /// mapped to the RC-11 `SyncStatusDto`. The answer carries `lastFour`
-    /// and never the key.
+    /// and never the key, the destination list of the screen (UI-48: every
+    /// outbound destination — Intervals.icu and Strava) and the Strava
+    /// destination's field mapping with its `3 of 4` count (UI-48, SYNC-12).
     pub(crate) fn sync_status(&mut self) -> Result<SyncStatusDto, ErrorDto> {
+        let mapping = self.field_mapping_of(SyncDestination::Strava)?;
         let view = {
             let ShellInner {
                 runtime,
@@ -2004,7 +2008,42 @@ impl ShellInner {
             )
             .map_err(|error| to_error(&error))?
         };
-        Ok(sync_status_dto(&view))
+        Ok(sync_status_dto(&view, Some(&mapping)))
+    }
+
+    /// One destination's stored field mapping (UI-48, SYNC-12; BE-81) through
+    /// the app use case; a destination with no stored row reads as the drawn
+    /// DSN-07 defaults (Name on, Description off, Privacy on, Sport type on).
+    fn field_mapping_of(
+        &mut self,
+        destination: SyncDestination,
+    ) -> Result<sb_app::FieldMapping, ErrorDto> {
+        let ShellInner { sync_store, .. } = self;
+        sb_app::FieldMappingSettings::new(&mut *sync_store)
+            .field_mapping(destination)
+            .map_err(|error| to_error(&error))
+    }
+
+    /// `set_field_mapping { destination, field, enabled }` (UI-48, SYNC-12;
+    /// BE-81): opt one field of one destination's mapping in or out through
+    /// the app use case (`FieldMappingSettings::set_field_by_word` — the
+    /// contract words `strava`/`intervals` and
+    /// `name`/`description`/`privacy`/`sportType`, an unknown word refused
+    /// non-retryably and writing nothing) and answer the stored mapping after
+    /// commit. A changed mapping applies to the next upload attempt; the
+    /// runner keeps its own read per attempt, so nothing is woken and nothing
+    /// is uploaded here.
+    pub(crate) fn set_field_mapping(
+        &mut self,
+        destination: &str,
+        field: &str,
+        enabled: bool,
+    ) -> Result<FieldMappingDto, ErrorDto> {
+        let ShellInner { sync_store, .. } = self;
+        let stored = sb_app::FieldMappingSettings::new(&mut *sync_store)
+            .set_field_by_word(destination, field, enabled)
+            .map_err(|error| to_error(&error))?;
+        Ok(field_mapping_dto(&stored))
     }
 
     /// `probe_credential {}` (Operator finding V17-3, 2026-12-25): one
@@ -2029,6 +2068,7 @@ impl ShellInner {
             };
             sb_app::probe_credential(ports).map_err(|error| to_error(&error))?
         };
+        let mapping = self.field_mapping_of(SyncDestination::Strava)?;
         let status = {
             let ShellInner {
                 runtime,
@@ -2044,7 +2084,7 @@ impl ShellInner {
             )
             .map_err(|error| to_error(&error))?
         };
-        Ok(sync_probe_dto(&view, &status))
+        Ok(sync_probe_dto(&view, &status, Some(&mapping)))
     }
 
     /// `set_sync_switch { kind, enabled }` (BE-62, SYNC-16, D-V4-8): write one
@@ -3946,6 +3986,25 @@ impl Shell {
         let kind = kind.to_owned();
         self.lane
             .call(move |inner| inner.set_sync_switch(&kind, enabled))
+    }
+
+    /// `set_field_mapping { destination, field, enabled }` (UI-48, SYNC-12;
+    /// BE-81): opt one field of one destination's field mapping in or out and
+    /// answer the stored mapping after commit (the four fields and the
+    /// `3 of 4` count). The words are `strava`/`intervals` and
+    /// `name`/`description`/`privacy`/`sportType`; an unknown word is refused
+    /// non-retryably and writes nothing. A changed mapping applies to the next
+    /// upload attempt; nothing is uploaded here.
+    pub fn set_field_mapping(
+        &self,
+        destination: &str,
+        field: &str,
+        enabled: bool,
+    ) -> Result<FieldMappingDto, ErrorDto> {
+        let destination = destination.to_owned();
+        let field = field.to_owned();
+        self.lane
+            .call(move |inner| inner.set_field_mapping(&destination, &field, enabled))
     }
 
     /// `sync_earlier_count {}` (Q50 = c): the N of UI-37's switch-on prompt

@@ -1420,6 +1420,70 @@ remoteId: string | null,
  */
 uploadedAtEpochMs: number | null, };
 
+export type SyncDestinationRowDto = { 
+/**
+ * The destination word: `intervals` or `strava`.
+ */
+destination: string, 
+/**
+ * The destination-level state word (D-V4-9): `notConfigured`, `queued`,
+ * `uploading`, `synced`, `conflict` or `failed`.
+ */
+state: string, 
+/**
+ * The newest successful upload instant of this destination, epoch
+ * milliseconds; `null` before its first upload.
+ */
+lastSyncedAtEpochMs: number | null, 
+/**
+ * How many rides wait in this destination's queue.
+ */
+queuedCount: number, 
+/**
+ * The newest uploaded ride's remote id at the destination (Strava: the
+ * upload id, BE-80); `null` before its first upload.
+ */
+remoteId: string | null, 
+/**
+ * The ride that remote id belongs to; `null` before its first upload.
+ */
+rideId: string | null, };
+
+export type FieldMappingFieldDto = { 
+/**
+ * The field word: `name`, `description`, `privacy` or `sportType`.
+ */
+field: string, 
+/**
+ * The source value written to the destination field when it is on.
+ */
+source: string, 
+/**
+ * Whether the field is sent; `false` = opted out.
+ */
+enabled: boolean, };
+
+export type FieldMappingDto = { 
+/**
+ * The destination word: `strava` (the mapped outbound destination of the
+ * DSN-07 field-mapping sheet) or `intervals`.
+ */
+destination: string, 
+/**
+ * The four fields in the fixed order `name`, `description`, `privacy`,
+ * `sportType`.
+ */
+fields: Array<FieldMappingFieldDto>, 
+/**
+ * How many of the four fields are on — the `3` of `3 of 4`, counted by
+ * the core (D-V4-16).
+ */
+enabledCount: number, 
+/**
+ * How many fields the mapping carries — the `4` of `3 of 4`.
+ */
+fieldCount: number, };
+
 export type SyncQueueRowDto = { 
 /**
  * The queued ride's id (UI-37, UI-38 open the ride or its repair sheet
@@ -1503,7 +1567,22 @@ switches: SyncSwitchesDto,
 /**
  * The queue rows, one per waiting (ride, destination).
  */
-queue: Array<SyncQueueRowDto>, };
+queue: Array<SyncQueueRowDto>, 
+/**
+ * The destination list of the sync screen (UI-48, SYNC-11, SYNC-12):
+ * every outbound destination in the contract's order — Intervals.icu
+ * first, then Strava — each with its own state word, upload instant,
+ * queue count and newest uploaded ride.
+ */
+destinations: Array<SyncDestinationRowDto>, 
+/**
+ * The Strava destination's field mapping (UI-48, SYNC-12; BE-81) — the
+ * four fields and the `3 of 4` count of the screen's `Field mapping ·
+ * Strava · 3 of 4` entry row and its sheet. `null` when the read carries
+ * no mapping (the diagnostics summary of a destination is the RC-11
+ * status only).
+ */
+fieldMapping: FieldMappingDto | null, };
 
 export type SyncProbeDto = { 
 /**

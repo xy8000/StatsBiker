@@ -5041,3 +5041,79 @@ action in both widths and the card list), `src/fixtures/transport.test.ts`
 with `Retry` and the `Open settings` walk + first run, wide 1440 via the
 Settings card, layout gate) and the setup route in `e2e/smoke.spec.ts`'s
 six-width gate.
+
+## The Strava destination row and the Field mapping sheet (UI-48, v0.4 implementation plan order 46)
+
+The Sync screen's destination list gains its second destination — `Strava`
+(SYNC-11) — and the `Field mapping · Strava · 3 of 4` entry row opening the
+Field mapping sheet (SYNC-12, `DSN-07 · Field mapping — Strava — phone`).
+Gated on DSN-07 approval (Q39 = c, approved 2026-12-24); BE-80 (Strava
+upload) and BE-81 (the per-destination field mapping) are on `main`.
+
+| Piece | Where | What it is |
+|---|---|---|
+| Contract | `crates/sb-ipc`, `ui/src/ipc.generated.ts` | `SyncDestinationRowDto { destination, state, lastSyncedAtEpochMs, queuedCount, remoteId, rideId }` and `FieldMappingDto { destination, fields[{ field, source, enabled }], enabledCount, fieldCount }` (+ `FieldMappingFieldDto`); `SyncStatusDto` gains `destinations: SyncDestinationRowDto[]` (Intervals.icu first, then Strava — `sb_app::SyncDestinationView` from the same read as the primary destination) and `fieldMapping: FieldMappingDto \| null` (the Strava mapping); golden JSONs updated; `ipc.generated.ts` regenerated |
+| Core | `crates/sb-app/src/sync_status.rs` | `sync_status` reads every outbound destination (`SyncDestination::ALL`) through the same ports and the same D-V4-9 word rule: its own credential record, queue rows, conflicts, upload instant and newest upload (`synced_rides`, ordered by `uploaded_at_epoch_ms` descending, ties by the smaller ride id). **Fix:** the upload instant is now filtered by destination — the audit log is one table for both destinations, so a Strava upload row is never read as the Intervals.icu instant |
+| Shell | `crates/sb-shell-core/src/{service,commands,lib}.rs` | `set_field_mapping { destination, field, enabled }` → `FieldMappingDto` (`Shell::set_field_mapping` over `sb_app::FieldMappingSettings::set_field_by_word`; an unknown destination or field word is a non-retryable refusal that writes nothing; nothing is uploaded and the runner is not woken — a changed mapping applies to the next attempt, BE-81); `sync_status` and `probe_credential` attach the Strava mapping, so every status answer carries it; command registered in `generate_handler!` (`check-command-registry.py` green, 80 commands) |
+| Screen | `src/screens/Sync.ts` / `Sync.css` | the `Destinations` overline (`SectionLabel`) over the rows of `sync_status.destinations`: the existing Intervals.icu row (credential line, spinner, tone, `synced HH:MM`) and the Strava row (its own state word, tone bubble and the identity line of its newest upload `upload 2847193642 · ride 8f3c2a1b`, `synced HH:MM` before the first upload, nothing when neither); the `Field mapping · Strava · 3 of 4` entry row (native button on the 44 px floor, brand text action), hidden when the status carries no mapping record; wide rows take the laptop master's 56 px |
+| Sheet | `src/lib/fieldMappingSheet.ts` / `fieldMappingSheet.css` | non-contract `<sb-field-mapping-sheet>` (DialogShell + DialogForm, no action row): the `Strava · Fields sent` overline (uppercased by SectionLabel → `STRAVA · FIELDS SENT`), four contract `ToggleRow` rows in the DSN-07 order (Name `Ride title`, Description `Ride notes`, Privacy `Private`, Sport type `Ride` — label from the catalogue, meta = the core's source value), the count line `3 of 4 fields sent`, a refusal line. A press bubbles `FIELD_MAPPING_ACTIONS.toggle { checked }` from the row's switch; the field word rides the row's `data-field`; close control / scrim / Escape emit `close` |
+| Copy | `src/copy/strings.ts` | `screens.sync.destination.strava` (`Strava`), `screens.sync.destinations.*` (`Destinations`, `upload`, `ride`), `screens.sync.fieldMapping.*` (entry, title, `Fields sent` overline, `of`, `fields sent`, the four field words, `Close`); the source values beside each field are data from the core's mapping record, not copy |
+| Fixtures | `src/fixtures/transport.ts`, `tests/fixtures/sync-status*.json`, `diagnostics*.json` | `destinations` and `fieldMapping` on the three sync status fixtures (the default set's Strava row is `synced` with `upload 2847193642 · ride 8f3c2a1b`), `fieldMapping: null` on the diagnostics summaries; `set_field_mapping` in the default table and `createFixtureTransport` remembers each opt-out, so the harness's count follows the toggle (the core's refusals stay in the core's tests) |
+
+**Recorded conflicts / deviations:**
+- **The destination rows keep the screen's own row markup** (`__destination`
+  with `data-destination`) rather than the contract `ListTile` / `PrefRow`:
+  the Intervals.icu row carries the credential action (UI-38), the busy
+  spinner and the tone bubble (V17-3/V17-4) that those read-only components
+  cannot host, and both rows must read the same. The `Destinations` overline is
+  the contract `SectionLabel`.
+- **Two destinations, not the frame's three**: `Garmin Connect` is UI-49's
+  tile (BE-83/BE-84 are not on `main`), so the list renders the rows
+  `sync_status.destinations` carries — Intervals.icu and Strava.
+- **The sheet prints the count** (`3 of 4 fields sent`) under the four rows;
+  the 2026-12-12 frame draws the four rows and the overline only and leaves
+  the count to the entry row (`Field mapping · Strava · 3 of 4`). Both print
+  the core's `enabledCount` / `fieldCount`.
+- **The sheet has no action row** (the frame draws none): the close control,
+  a scrim tap and Escape close it; each switch writes at once and the count
+  follows the core's answer.
+- **The Intervals.icu row still prints the top-level status fields** (so the
+  probe override of V17-3 applies to it); the `destinations` list row for
+  Intervals.icu repeats the same facts, and the two can never disagree inside
+  one read.
+- **The source values** (`Ride title`, `Ride notes`, `Private`, `Ride`) are
+  BE-81's core constants, sent as data; the catalogue carries the field words
+  and the count words.
+- **Follow-up (not this card):** the Strava credential entry — `set_credential`
+  writes the Intervals.icu key only, so a Strava key has no UI yet; the
+  destination row's identity line is what the screen can print today.
+
+Tests: `src/lib/fieldMappingSheet.test.ts` (the helpers, the composition —
+one `sb-dialog-shell`, the title, the hidden contract actions, the overline,
+the four rows in the DSN-07 order with labels, source values and switch
+states, the count line, the hidden refusal; a switch press asks for its own
+field's opposite value; the close control, the scrim and Escape; a changed
+mapping and the busy / failure props, `clear()`),
+`src/screens/SyncFieldMapping.test.ts` (the helpers, both destinations from
+`sync_status` with their states and the `upload … · ride …` identity line, the
+Strava state words and tones, no Strava row without the DTO row, the
+`Field mapping · Strava · 3 of 4` entry with no extra read, the sheet's four
+rows and count, the hidden entry without a mapping, the toggle calling
+`set_field_mapping { destination, field, enabled }` with the count following
+in the sheet and the entry row, a refused write staying in the sheet, the busy
+guard and the late answer after unmount, close without a write, a toggle event
+with no field word), `tests/sync-screen-css.test.ts` (the destination list and
+the 44 px entry row on the brand token, the wide 56 px rows),
+`tests/sync-sheets-css.test.ts` (the field mapping sheet stylesheet: no
+colour literal, resolved tokens, no font-size literal, no `@media`, `[hidden]`,
+the 56 px row, the count and the refusal line),
+`src/fixtures/transport.test.ts` (the command list),
+`e2e/sync.spec.ts` (compact 390: both destinations, the entry row, the sheet,
+the toggle driving the count to `4 of 4` behind the open sheet, the close; wide
+1440: the 56 px rows and the sheet), `crates/sb-app/tests/sync_destinations.rs`
+(the destination list per destination, the audit filter, the newest upload),
+`crates/sb-ipc/tests/sync_core_contract_json.rs` + `sync_surface_mapping.rs`
+(golden JSON, the two counts) and
+`apps/laptop/src-tauri/tests/sync_destination_list_service.rs` (the shell:
+defaults, toggle, refusal, restart, and a Strava upload's identity on its own
+row only).

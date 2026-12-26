@@ -9,12 +9,15 @@
 //! are read with `include_str!`.
 
 use sb_ipc::{
-    ConflictFieldDto, HistoryRideDto, ResolveConflictDto, SetCredentialDto, SyncAuditDto,
-    SyncAuditEntryDto, SyncConflictDto, SyncCredentialDto, SyncQueueRowDto, SyncStateDto,
-    SyncStatusDto, sync_switches_dto,
+    ConflictFieldDto, FieldMappingDto, FieldMappingFieldDto, HistoryRideDto, ResolveConflictDto,
+    SetCredentialDto, SyncAuditDto, SyncAuditEntryDto, SyncConflictDto, SyncCredentialDto,
+    SyncDestinationRowDto, SyncQueueRowDto, SyncStateDto, SyncStatusDto, sync_switches_dto,
 };
 
 const SYNC_QUEUE_ROW_GOLDEN: &str = include_str!("golden/sync_queue_row_dto.json");
+const SYNC_DESTINATION_ROW_GOLDEN: &str = include_str!("golden/sync_destination_row_dto.json");
+const FIELD_MAPPING_FIELD_GOLDEN: &str = include_str!("golden/field_mapping_field_dto.json");
+const FIELD_MAPPING_GOLDEN: &str = include_str!("golden/field_mapping_dto.json");
 const SYNC_STATUS_GOLDEN: &str = include_str!("golden/sync_status_dto.json");
 const SYNC_STATUS_EMPTY_GOLDEN: &str = include_str!("golden/sync_status_empty_dto.json");
 const SYNC_CREDENTIAL_GOLDEN: &str = include_str!("golden/sync_credential_dto.json");
@@ -160,6 +163,8 @@ fn status_with_queue() -> SyncStatusDto {
         credential: credential_saved(),
         switches: sync_switches_dto("intervals", false, false, false, true),
         queue: vec![queue_row()],
+        destinations: vec![destination_row_intervals(), destination_row_strava()],
+        field_mapping: Some(field_mapping_strava()),
     }
 }
 
@@ -174,6 +179,85 @@ fn status_empty() -> SyncStatusDto {
         credential: credential_none(),
         switches: sync_switches_dto("intervals", false, false, false, false),
         queue: Vec::new(),
+        destinations: vec![
+            SyncDestinationRowDto {
+                destination: "intervals",
+                state: "notConfigured",
+                last_synced_at_epoch_ms: None,
+                queued_count: 0,
+                remote_id: None,
+                ride_id: None,
+            },
+            SyncDestinationRowDto {
+                destination: "strava",
+                state: "notConfigured",
+                last_synced_at_epoch_ms: None,
+                queued_count: 0,
+                remote_id: None,
+                ride_id: None,
+            },
+        ],
+        field_mapping: Some(field_mapping_strava()),
+    }
+}
+
+/// The Intervals.icu row of the golden destination list: one ride waiting, the
+/// upload instant of its own last successful upload, no upload identity yet.
+fn destination_row_intervals() -> SyncDestinationRowDto {
+    SyncDestinationRowDto {
+        destination: "intervals",
+        state: "queued",
+        last_synced_at_epoch_ms: Some(1_797_445_260_000),
+        queued_count: 1,
+        remote_id: None,
+        ride_id: None,
+    }
+}
+
+/// The Strava row of the golden destination list (DSN-07 2026-12-12:
+/// `Strava`, `Connected`, `upload 2847193642 · ride 8f3c2a1b`): synced, the
+/// upload id BE-80 recorded as the remote id and the ride it belongs to.
+fn destination_row_strava() -> SyncDestinationRowDto {
+    SyncDestinationRowDto {
+        destination: "strava",
+        state: "synced",
+        last_synced_at_epoch_ms: Some(1_797_444_900_000),
+        queued_count: 0,
+        remote_id: Some("2847193642".into()),
+        ride_id: Some("8f3c2a1b".into()),
+    }
+}
+
+/// The drawn DSN-07 defaults of the Strava field mapping: Name `Ride title`
+/// on, Description `Ride notes` off, Privacy `Private` on, Sport type `Ride`
+/// on — three of four.
+fn field_mapping_strava() -> FieldMappingDto {
+    FieldMappingDto {
+        destination: "strava",
+        fields: vec![
+            FieldMappingFieldDto {
+                field: "name",
+                source: "Ride title".into(),
+                enabled: true,
+            },
+            FieldMappingFieldDto {
+                field: "description",
+                source: "Ride notes".into(),
+                enabled: false,
+            },
+            FieldMappingFieldDto {
+                field: "privacy",
+                source: "Private".into(),
+                enabled: true,
+            },
+            FieldMappingFieldDto {
+                field: "sportType",
+                source: "Ride".into(),
+                enabled: true,
+            },
+        ],
+        enabled_count: 3,
+        field_count: 4,
     }
 }
 
@@ -225,6 +309,8 @@ fn sync_status_dto_golden() {
             "conflictCount",
             "credential",
             "destination",
+            "destinations",
+            "fieldMapping",
             "lastSyncedAtEpochMs",
             "nextAttemptAtEpochMs",
             "queue",
@@ -233,6 +319,78 @@ fn sync_status_dto_golden() {
             "switches",
         ]
     );
+}
+
+#[test]
+fn sync_destination_row_dto_golden() {
+    // The Strava tile of `DESTINATIONS` (DSN-07 2026-12-12): synced, the
+    // upload id as the remote id and the ride it belongs to.
+    let json = serde_json::to_value(destination_row_strava()).unwrap();
+    assert_golden(json.clone(), SYNC_DESTINATION_ROW_GOLDEN);
+    assert_eq!(
+        sorted_keys(&json),
+        [
+            "destination",
+            "lastSyncedAtEpochMs",
+            "queuedCount",
+            "remoteId",
+            "rideId",
+            "state",
+        ]
+    );
+    assert_eq!(json["destination"], "strava");
+    assert_eq!(json["state"], "synced");
+    assert_eq!(json["remoteId"], "2847193642");
+    assert_eq!(json["rideId"], "8f3c2a1b");
+    let empty = serde_json::to_value(SyncDestinationRowDto {
+        destination: "intervals",
+        state: "notConfigured",
+        last_synced_at_epoch_ms: None,
+        queued_count: 0,
+        remote_id: None,
+        ride_id: None,
+    })
+    .unwrap();
+    assert!(empty["remoteId"].is_null());
+    assert!(empty["rideId"].is_null());
+    assert!(empty["lastSyncedAtEpochMs"].is_null());
+}
+
+#[test]
+fn field_mapping_field_dto_golden() {
+    let json = serde_json::to_value(field_mapping_strava().fields[1].clone()).unwrap();
+    assert_golden(json.clone(), FIELD_MAPPING_FIELD_GOLDEN);
+    assert_eq!(sorted_keys(&json), ["enabled", "field", "source"]);
+    assert_eq!(json["field"], "description");
+    assert_eq!(json["source"], "Ride notes");
+    assert_eq!(json["enabled"], false);
+}
+
+#[test]
+fn field_mapping_dto_golden() {
+    let json = serde_json::to_value(field_mapping_strava()).unwrap();
+    assert_golden(json.clone(), FIELD_MAPPING_GOLDEN);
+    assert_eq!(
+        sorted_keys(&json),
+        ["destination", "enabledCount", "fieldCount", "fields"]
+    );
+    assert_eq!(json["destination"], "strava");
+    assert_eq!(json["enabledCount"], 3);
+    assert_eq!(json["fieldCount"], 4);
+    let fields = json["fields"].as_array().expect("the four fields");
+    assert_eq!(fields.len(), 4);
+    let words: Vec<&str> = fields
+        .iter()
+        .map(|field| field["field"].as_str().expect("a field word"))
+        .collect();
+    assert_eq!(words, ["name", "description", "privacy", "sportType"]);
+    // The drawn DSN-07 defaults: Description is the one field opted out.
+    let off: Vec<&str> = fields
+        .iter()
+        .filter(|field| field["enabled"] == serde_json::json!(false))
+        .map(|field| field["field"].as_str().expect("a field word"))
+        .collect();
+    assert_eq!(off, ["description"]);
 }
 
 #[test]
@@ -247,6 +405,22 @@ fn sync_status_empty_dto_golden() {
     assert_eq!(json["conflictCount"], 0);
     assert!(json["lastSyncedAtEpochMs"].is_null());
     assert!(json["nextAttemptAtEpochMs"].is_null());
+    // Both destinations of the list are present on a fresh store and read
+    // their own `notConfigured` word.
+    let rows = json["destinations"]
+        .as_array()
+        .expect("the destination list");
+    let words: Vec<&str> = rows
+        .iter()
+        .map(|row| row["destination"].as_str().expect("a destination word"))
+        .collect();
+    assert_eq!(words, ["intervals", "strava"]);
+    for row in rows {
+        assert_eq!(row["state"], "notConfigured");
+        assert_eq!(row["queuedCount"], 0);
+        assert!(row["remoteId"].is_null());
+        assert!(row["rideId"].is_null());
+    }
 }
 
 #[test]

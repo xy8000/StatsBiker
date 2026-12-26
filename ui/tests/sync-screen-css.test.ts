@@ -118,6 +118,36 @@ describe("sync screen stylesheet", () => {
     expect(css).toMatch(/@keyframes\s+sb-sync-spin\s*\{[^}]*transform:\s*rotate\(360deg\)/);
   });
 
+  it(`${PATH} draws the destination list and the Field mapping entry row (UI-48)`, () => {
+    const css = stripComments(readCss(PATH));
+    // The `DESTINATIONS` overline and the row stack.
+    expect(css).toMatch(new RegExp(`\\.${SCREEN}__destinations-label\\s*\\{[^}]*margin-block-end:`));
+    expect(css).toMatch(new RegExp(`\\.${SCREEN}__destinations\\s*\\{[^}]*display:\\s*flex`));
+    // The `Field mapping · Strava · 3 of 4` entry row on the 44 px floor with
+    // the brand-toned text-action treatment and the focus ring.
+    expect(css).toMatch(
+      new RegExp(
+        `\\.${SCREEN}__field-mapping\\s*\\{[^}]*min-block-size:\\s*var\\(--density-target-min\\)`
+      )
+    );
+    expect(css).toMatch(
+      new RegExp(
+        `\\.${SCREEN}__field-mapping\\s*\\{[^}]*color:\\s*var\\(--color-accent-brand\\)`
+      )
+    );
+    expect(css).toMatch(
+      new RegExp(
+        `\\.${SCREEN}__field-mapping:focus-visible\\s*\\{[^}]*outline:\\s*2px solid var\\(--color-focus-ring\\)`
+      )
+    );
+    // The wide laptop destination rows take the master's 56 px.
+    expect(css).toMatch(
+      new RegExp(
+        `\\.${SCREEN}\\[data-layout="wide"\\] \\.${SCREEN}__destination\\s*\\{[^}]*min-block-size:\\s*56px`
+      )
+    );
+  });
+
   it(`${PATH} writes no radius, shadow or transition literal`, () => {
     const css = stripComments(readCss(PATH));
     expect(css).not.toMatch(/border-radius\s*:\s*\d/);

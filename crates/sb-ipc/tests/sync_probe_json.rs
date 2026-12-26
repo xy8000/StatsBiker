@@ -32,6 +32,24 @@ fn status_view() -> SyncStatusView {
         },
         switches: SyncSwitches::ALL_OFF.with(sb_app::SyncSwitchKind::RideUpload, true),
         queue: Vec::new(),
+        destinations: vec![
+            sb_app::SyncDestinationView {
+                destination: "intervals",
+                state: "failed",
+                last_synced_at_epoch_ms: None,
+                queued_count: 0,
+                remote_id: None,
+                ride_id: None,
+            },
+            sb_app::SyncDestinationView {
+                destination: "strava",
+                state: "notConfigured",
+                last_synced_at_epoch_ms: None,
+                queued_count: 0,
+                remote_id: None,
+                ride_id: None,
+            },
+        ],
     }
 }
 
@@ -51,6 +69,25 @@ fn probe_dto() -> SyncProbeDto {
             },
             switches: sync_switches_dto("intervals", false, false, false, true),
             queue: Vec::new(),
+            destinations: vec![
+                sb_ipc::SyncDestinationRowDto {
+                    destination: "intervals",
+                    state: "failed",
+                    last_synced_at_epoch_ms: None,
+                    queued_count: 0,
+                    remote_id: None,
+                    ride_id: None,
+                },
+                sb_ipc::SyncDestinationRowDto {
+                    destination: "strava",
+                    state: "notConfigured",
+                    last_synced_at_epoch_ms: None,
+                    queued_count: 0,
+                    remote_id: None,
+                    ride_id: None,
+                },
+            ],
+            field_mapping: None,
         },
         outcome: "rejected",
         http_status: Some(401),
@@ -87,7 +124,7 @@ fn the_mapping_carries_the_status_view_and_the_outcome_word_without_a_key() {
             last_four: Some("7f2a".to_string()),
         },
     };
-    let dto = sync_probe_dto(&view, &status_view());
+    let dto = sync_probe_dto(&view, &status_view(), None);
     assert_eq!(dto, probe_dto());
     assert_eq!(dto.outcome, "rejected");
     assert_eq!(dto.status.state, "failed");
