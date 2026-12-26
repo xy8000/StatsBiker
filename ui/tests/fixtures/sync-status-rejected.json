@@ -43,5 +43,50 @@
       "httpStatus": 401,
       "errorText": "401 Unauthorized"
     }
-  ]
+  ],
+  "destinations": [
+    {
+      "destination": "intervals",
+      "state": "failed",
+      "lastSyncedAtEpochMs": 1797445260000,
+      "queuedCount": 1,
+      "remoteId": null,
+      "rideId": null
+    },
+    {
+      "destination": "strava",
+      "state": "notConfigured",
+      "lastSyncedAtEpochMs": null,
+      "queuedCount": 0,
+      "remoteId": null,
+      "rideId": null
+    }
+  ],
+  "fieldMapping": {
+    "destination": "strava",
+    "fields": [
+      {
+        "field": "name",
+        "source": "Ride title",
+        "enabled": true
+      },
+      {
+        "field": "description",
+        "source": "Ride notes",
+        "enabled": false
+      },
+      {
+        "field": "privacy",
+        "source": "Private",
+        "enabled": true
+      },
+      {
+        "field": "sportType",
+        "source": "Ride",
+        "enabled": true
+      }
+    ],
+    "enabledCount": 3,
+    "fieldCount": 4
+  }
 }

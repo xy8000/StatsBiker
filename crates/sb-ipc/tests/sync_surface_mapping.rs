@@ -42,8 +42,26 @@ fn the_status_view_maps_onto_the_contract_and_never_carries_a_key() {
             http_status: Some(429),
             error_text: Some("HTTP 429 Too Many Requests".to_string()),
         }],
+        destinations: vec![
+            sb_app::SyncDestinationView {
+                destination: "intervals",
+                state: "queued",
+                last_synced_at_epoch_ms: Some(1_797_444_000_000),
+                queued_count: 1,
+                remote_id: None,
+                ride_id: None,
+            },
+            sb_app::SyncDestinationView {
+                destination: "strava",
+                state: "synced",
+                last_synced_at_epoch_ms: Some(1_797_443_000_000),
+                queued_count: 0,
+                remote_id: Some("2847193642".to_string()),
+                ride_id: Some("8f3c2a1b".to_string()),
+            },
+        ],
     };
-    let dto = sync_status_dto(&view);
+    let dto = sync_status_dto(&view, None);
     assert_eq!(dto.destination, "intervals");
     assert_eq!(dto.state, "queued");
     assert_eq!(dto.last_synced_at_epoch_ms, Some(1_797_444_000_000));
@@ -233,4 +251,85 @@ fn apply_ride_sync_fills_the_sync_row_and_uploads_once_an_upload_is_recorded() {
     assert_eq!(upload.external_id, "statsbiker:ride-1797444000000");
     assert_eq!(upload.remote_id.as_deref(), Some("i55751783"));
     assert_eq!(upload.uploaded_at_epoch_ms, Some(1_797_444_010_000));
+}
+
+/// A bare status view: the primary destination with nothing waiting, no
+/// credentials and no destinations beyond the one list row being tested.
+fn bare_view(destinations: Vec<sb_app::SyncDestinationView>) -> SyncStatusView {
+    SyncStatusView {
+        destination: "intervals",
+        state: "notConfigured",
+        last_synced_at_epoch_ms: None,
+        queued_count: 0,
+        conflict_count: 0,
+        next_attempt_at_epoch_ms: None,
+        credential: CredentialView::none(),
+        switches: SyncSwitches::ALL_OFF,
+        queue: Vec::new(),
+        destinations,
+    }
+}
+
+#[test]
+fn the_destination_list_and_the_field_mapping_map_onto_the_contract() {
+    // UI-48 (SYNC-11, SYNC-12): the destination list rows of the screen carry
+    // the destination word, the state word and the newest upload identity; the
+    // field mapping carries the four fields in the DSN-07 order with the drawn
+    // defaults and the `3 of 4` count.
+    let strava = sb_app::SyncDestinationView {
+        destination: "strava",
+        state: "synced",
+        last_synced_at_epoch_ms: Some(1_797_443_000_000),
+        queued_count: 0,
+        remote_id: Some("2847193642".to_string()),
+        ride_id: Some("8f3c2a1b".to_string()),
+    };
+    let row = sb_ipc::sync_destination_row_dto(&strava);
+    assert_eq!(row.destination, "strava");
+    assert_eq!(row.state, "synced");
+    assert_eq!(row.last_synced_at_epoch_ms, Some(1_797_443_000_000));
+    assert_eq!(row.remote_id.as_deref(), Some("2847193642"));
+    assert_eq!(row.ride_id.as_deref(), Some("8f3c2a1b"));
+
+    let mapping = sb_app::FieldMapping::defaults(sb_app::SyncDestination::Strava);
+    let dto = sb_ipc::field_mapping_dto(&mapping);
+    assert_eq!(dto.destination, "strava");
+    assert_eq!(dto.field_count, 4);
+    assert_eq!(dto.enabled_count, 3);
+    let words: Vec<&str> = dto.fields.iter().map(|field| field.field).collect();
+    assert_eq!(words, ["name", "description", "privacy", "sportType"]);
+    let sources: Vec<&str> = dto
+        .fields
+        .iter()
+        .map(|field| field.source.as_str())
+        .collect();
+    assert_eq!(sources, ["Ride title", "Ride notes", "Private", "Ride"]);
+    let off: Vec<&str> = dto
+        .fields
+        .iter()
+        .filter(|field| !field.enabled)
+        .map(|field| field.field)
+        .collect();
+    assert_eq!(off, ["description"], "Description is the drawn opt-out");
+    // A stored opt-out changes the count the entry row prints.
+    let mut changed = mapping.clone();
+    changed.set_enabled(sb_app::FieldMappingField::Description, true);
+    assert_eq!(sb_ipc::field_mapping_dto(&changed).enabled_count, 4);
+
+    // The status answer carries the destination list and the mapping when the
+    // read is given one, and none when it is not (the diagnostics summary).
+    let with_mapping = sync_status_dto(&bare_view(vec![strava]), Some(&mapping));
+    assert_eq!(with_mapping.destinations.len(), 1);
+    assert_eq!(with_mapping.destinations[0].destination, "strava");
+    assert_eq!(
+        with_mapping
+            .field_mapping
+            .as_ref()
+            .expect("the mapping rides on the status")
+            .enabled_count,
+        3
+    );
+    let without = sync_status_dto(&bare_view(Vec::new()), None);
+    assert!(without.destinations.is_empty());
+    assert!(without.field_mapping.is_none());
 }

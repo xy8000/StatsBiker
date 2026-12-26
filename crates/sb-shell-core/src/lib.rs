@@ -121,6 +121,7 @@ pub fn run<R: tauri::Runtime>(context: tauri::Context<R>) -> tauri::Result<()> {
             commands::start_fresh,
             commands::sync_status,
             commands::set_sync_switch,
+            commands::set_field_mapping,
             commands::set_credential,
             commands::probe_credential,
             commands::disconnect,

@@ -176,7 +176,8 @@ afterEach(() => {
 describe("sync screen helpers", () => {
   it("labels the destination and the state words from the catalogue", () => {
     expect(destinationLabel("intervals")).toBe("Intervals.icu");
-    expect(destinationLabel("strava")).toBe("strava");
+    expect(destinationLabel("strava")).toBe("Strava");
+    expect(destinationLabel("garmin")).toBe("garmin");
     expect(stateWordLabel("notConfigured")).toBe("Not configured");
     expect(stateWordLabel("queued")).toBe("Queued");
     expect(stateWordLabel("uploading")).toBe("Uploading");

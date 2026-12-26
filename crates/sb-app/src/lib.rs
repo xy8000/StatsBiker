@@ -121,11 +121,11 @@ pub use retention::{
 };
 pub use sb_ports::{
     BodyLocation, Capabilities, CredentialProbeOutcome, DeletionReason, DeviceKind,
-    DuplicateCandidate, DuplicateReason, HistoryRange, HistoryRide, HistorySort, HistoryWorkout,
-    HostCapabilities, MergedSources, MissingCharacteristic, MissingCharacteristics,
-    READ_ONLY_TRAINER_REASON, RetentionPolicy, RetentionPreview, RideDeletion, RideMerge,
-    RideSyncState, SensorFacts, StarterRestore, SyncDestination, SyncSwitchKind, SyncSwitches,
-    SyncSwitchesPort,
+    DuplicateCandidate, DuplicateReason, FieldMapping, FieldMappingField, HistoryRange,
+    HistoryRide, HistorySort, HistoryWorkout, HostCapabilities, MergedSources,
+    MissingCharacteristic, MissingCharacteristics, READ_ONLY_TRAINER_REASON, RetentionPolicy,
+    RetentionPreview, RideDeletion, RideMerge, RideSyncState, SensorFacts, StarterRestore,
+    SyncDestination, SyncSwitchKind, SyncSwitches, SyncSwitchesPort,
 };
 pub use schema::{
     NO_PRE_MIGRATION_BACKUP_REASON, SchemaBackupView, SchemaMigrationView, SchemaStatusView,
@@ -164,7 +164,7 @@ pub use sync_run::{
 };
 pub use sync_settings::SyncSettings;
 pub use sync_status::{
-    DESTINATION_WORD, SyncAuditEntryView, SyncAuditView, SyncQueueRowView, SyncStatusView,
-    ride_summary_sync_state, ride_summary_sync_state_word, sync_audit, sync_status,
+    DESTINATION_WORD, SyncAuditEntryView, SyncAuditView, SyncDestinationView, SyncQueueRowView,
+    SyncStatusView, ride_summary_sync_state, ride_summary_sync_state_word, sync_audit, sync_status,
 };
 pub use sync_upload::upload_finalised_ride;

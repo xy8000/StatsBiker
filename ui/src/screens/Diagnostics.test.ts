@@ -104,6 +104,8 @@ function syncStatus(overrides: Partial<SyncStatusDto> = {}): SyncStatusDto {
       ]
     },
     queue: [],
+    destinations: [],
+    fieldMapping: null,
     ...overrides
   };
 }
@@ -249,7 +251,10 @@ describe("diagnostics text helpers", () => {
     expect(syncSummaryText(syncStatus())).toBe("Intervals.icu · Synced");
     expect(syncSummaryText(syncStatus({ destination: "", state: "" }))).toBe("");
     expect(syncSummaryText(syncStatus({ destination: "strava", state: "queued" }))).toBe(
-      "strava · Queued"
+      "Strava · Queued"
+    );
+    expect(syncSummaryText(syncStatus({ destination: "garmin", state: "queued" }))).toBe(
+      "garmin · Queued"
     );
     expect(
       syncSummaryText(syncStatus({ queuedCount: 1, conflictCount: 1, lastSyncedAtEpochMs: 1797445260000 }))

@@ -1239,6 +1239,79 @@ pub struct RideUploadDto {
 
 // --- Sync core contract (RC-11: SYNC-02, SYNC-05, SYNC-07, SYNC-09) ---------
 
+/// One field of a destination's field mapping (UI-48, SYNC-12; BE-81,
+/// `DSN-07 · Field mapping — Strava — phone`): the field word
+/// (`name`, `description`, `privacy` or `sportType`), the source value the
+/// core writes to it (`Ride title`, `Ride notes`, `Private`, `Ride`) and the
+/// opt-out — `enabled: false` is the opt-out and means the field is absent
+/// from the upload request, never sent empty.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct FieldMappingFieldDto {
+    /// The field word: `name`, `description`, `privacy` or `sportType`.
+    pub field: &'static str,
+    /// The source value written to the destination field when it is on.
+    pub source: String,
+    /// Whether the field is sent; `false` = opted out.
+    pub enabled: bool,
+}
+
+/// The answer of `set_field_mapping { destination, field, enabled }` and the
+/// `fieldMapping` of [`SyncStatusDto`] (UI-48, SYNC-12; BE-81): one
+/// destination's field mapping — the four fields in the DSN-07 frame's order
+/// (Name, Description, Privacy, Sport type), each with its source value and
+/// its opt-out, and the count the entry row prints (`3 of 4`).
+///
+/// The drawn defaults: Name `Ride title` on, Description `Ride notes` **off**
+/// (the opt-out), Privacy `Private` on, Sport type `Ride` on — three of four.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct FieldMappingDto {
+    /// The destination word: `strava` (the mapped outbound destination of the
+    /// DSN-07 field-mapping sheet) or `intervals`.
+    pub destination: &'static str,
+    /// The four fields in the fixed order `name`, `description`, `privacy`,
+    /// `sportType`.
+    pub fields: Vec<FieldMappingFieldDto>,
+    /// How many of the four fields are on — the `3` of `3 of 4`, counted by
+    /// the core (D-V4-16).
+    pub enabled_count: u32,
+    /// How many fields the mapping carries — the `4` of `3 of 4`.
+    pub field_count: u32,
+}
+
+/// One destination row of the sync screen's destination list (UI-48, SYNC-11,
+/// SYNC-12; DSN-07 2026-12-12 `DESTINATIONS`): the destination word, its
+/// aggregate state word, the last successful upload instant of that
+/// destination, how many rides wait and the newest uploaded ride's identity
+/// facts — the remote id the destination recorded (Strava: the upload id) and
+/// the ride it belongs to (`upload 2847193642 · ride 8f3c2a1b`).
+///
+/// `state` is the destination-level word of D-V4-9; `remoteId` and `rideId`
+/// are `null` before the first upload of that destination.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct SyncDestinationRowDto {
+    /// The destination word: `intervals` or `strava`.
+    pub destination: &'static str,
+    /// The destination-level state word (D-V4-9): `notConfigured`, `queued`,
+    /// `uploading`, `synced`, `conflict` or `failed`.
+    pub state: &'static str,
+    /// The newest successful upload instant of this destination, epoch
+    /// milliseconds; `null` before its first upload.
+    pub last_synced_at_epoch_ms: Option<i64>,
+    /// How many rides wait in this destination's queue.
+    pub queued_count: u32,
+    /// The newest uploaded ride's remote id at the destination (Strava: the
+    /// upload id, BE-80); `null` before its first upload.
+    pub remote_id: Option<String>,
+    /// The ride that remote id belongs to; `null` before its first upload.
+    pub ride_id: Option<String>,
+}
+
 /// One row of the destination's sync queue (`SyncStatusDto.queue`, RC-11,
 /// SYNC-02, SYNC-07): the work waiting for one ride at one destination.
 ///
@@ -1316,6 +1389,17 @@ pub struct SyncStatusDto {
     pub switches: SyncSwitchesDto,
     /// The queue rows, one per waiting (ride, destination).
     pub queue: Vec<SyncQueueRowDto>,
+    /// The destination list of the sync screen (UI-48, SYNC-11, SYNC-12):
+    /// every outbound destination in the contract's order — Intervals.icu
+    /// first, then Strava — each with its own state word, upload instant,
+    /// queue count and newest uploaded ride.
+    pub destinations: Vec<SyncDestinationRowDto>,
+    /// The Strava destination's field mapping (UI-48, SYNC-12; BE-81) — the
+    /// four fields and the `3 of 4` count of the screen's `Field mapping ·
+    /// Strava · 3 of 4` entry row and its sheet. `null` when the read carries
+    /// no mapping (the diagnostics summary of a destination is the RC-11
+    /// status only).
+    pub field_mapping: Option<FieldMappingDto>,
 }
 
 /// The answer of `probe_credential {}` (Operator finding V17-3, 2026-12-25):
@@ -2850,9 +2934,13 @@ pub fn sync_credential_dto(view: &sb_app::CredentialView) -> SyncCredentialDto {
 
 /// Map the sync status view onto the RC-11 `SyncStatusDto` answer (BE-62,
 /// SYNC-07, SYNC-09): destination word, aggregate state, last upload instant,
-/// counts, earliest wait, the credential record, the four switches and the
-/// queue rows oldest first.
-pub fn sync_status_dto(view: &sb_app::SyncStatusView) -> SyncStatusDto {
+/// counts, earliest wait, the credential record, the four switches, the queue
+/// rows oldest first, the destination list of the screen and the mapped
+/// destination's field mapping (UI-48, SYNC-12).
+pub fn sync_status_dto(
+    view: &sb_app::SyncStatusView,
+    field_mapping: Option<&sb_app::FieldMapping>,
+) -> SyncStatusDto {
     SyncStatusDto {
         destination: view.destination,
         state: view.state,
@@ -2877,19 +2965,66 @@ pub fn sync_status_dto(view: &sb_app::SyncStatusView) -> SyncStatusDto {
                 error_text: row.error_text.clone(),
             })
             .collect(),
+        destinations: view
+            .destinations
+            .iter()
+            .map(sync_destination_row_dto)
+            .collect(),
+        field_mapping: field_mapping.map(field_mapping_dto),
+    }
+}
+
+/// Map one destination row of the status view onto the screen's destination
+/// list entry (UI-48, SYNC-11, SYNC-12): destination word, state word, upload
+/// instant, waiting count and the newest uploaded ride's remote id and ride
+/// id.
+pub fn sync_destination_row_dto(view: &sb_app::SyncDestinationView) -> SyncDestinationRowDto {
+    SyncDestinationRowDto {
+        destination: view.destination,
+        state: view.state,
+        last_synced_at_epoch_ms: view.last_synced_at_epoch_ms,
+        queued_count: view.queued_count,
+        remote_id: view.remote_id.clone(),
+        ride_id: view.ride_id.clone(),
+    }
+}
+
+/// Map one destination's field mapping onto the contract's answer (UI-48,
+/// SYNC-12; BE-81): the destination word, the four fields in the DSN-07
+/// frame's order with their source values and opt-outs, and the counts the
+/// screen prints (`3 of 4`).
+pub fn field_mapping_dto(mapping: &sb_app::FieldMapping) -> FieldMappingDto {
+    let fields: Vec<FieldMappingFieldDto> = sb_app::FieldMappingField::ALL
+        .iter()
+        .map(|field| {
+            let record = mapping.field(*field);
+            FieldMappingFieldDto {
+                field: field.word(),
+                source: record.source.clone(),
+                enabled: record.enabled,
+            }
+        })
+        .collect();
+    FieldMappingDto {
+        destination: mapping.destination.word(),
+        enabled_count: mapping.enabled_count(),
+        field_count: u32::try_from(fields.len()).unwrap_or(u32::MAX),
+        fields,
     }
 }
 
 /// Map the credential probe view and the status read after it onto the
 /// `SyncProbeDto` answer of `probe_credential {}` (Operator finding V17-3,
 /// 2026-12-25): the status, the outcome word, the HTTP status and the redacted
-/// reason — never a key.
+/// reason — never a key. The status carries the destination list and the
+/// mapped destination's field mapping, exactly as `sync_status {}` answers.
 pub fn sync_probe_dto(
     view: &sb_app::CredentialProbeView,
     status: &sb_app::SyncStatusView,
+    field_mapping: Option<&sb_app::FieldMapping>,
 ) -> SyncProbeDto {
     SyncProbeDto {
-        status: sync_status_dto(status),
+        status: sync_status_dto(status, field_mapping),
         outcome: view.outcome_word(),
         http_status: view.http_status,
         error_text: view.error_text.clone(),
@@ -4017,7 +4152,10 @@ pub fn diagnostics_dto(view: &sb_app::DiagnosticsView) -> DiagnosticsDto {
             .map(|row| capability_row_dto(row.row, row.state))
             .collect(),
         connection_log: connection_log_preview_dto(&view.connection_log),
-        sync_summary: view.sync_summary.as_ref().map(sync_status_dto),
+        sync_summary: view
+            .sync_summary
+            .as_ref()
+            .map(|status| sync_status_dto(status, None)),
     }
 }
 

@@ -19,10 +19,10 @@ use sb_ipc::{
     AthleteSettingsDto, BackupPreviewDto, BackupResultDto, CapabilitiesDto, ConnectionLogExportDto,
     ConnectionLogPreviewDto, DeleteRideResultDto, DeviceReadingsDto, DevicesDto, DiagnosticsDto,
     DiagnosticsReportDto, DuplicateCandidateDto, ErrorDto, EstimateMaxHrDto, ExportFormatDto,
-    ExportPreviewDto, ExportResultDto, HistoryDto, HistoryQueryDto, HomeDto, MergeResultDto,
-    MergeRidesDto, PreRideDto, RestorePreviewDto, RestoreResultDto, RetentionPolicyDto,
-    RetentionPreviewDto, RetentionStateDto, SaveAthleteNameDto, SaveMaxHrDto, SaveSettingsDto,
-    ScanResultDto, SchemaRollbackDto, SchemaStatusDto, SessionStateDto, SetupDto,
+    ExportPreviewDto, ExportResultDto, FieldMappingDto, HistoryDto, HistoryQueryDto, HomeDto,
+    MergeResultDto, MergeRidesDto, PreRideDto, RestorePreviewDto, RestoreResultDto,
+    RetentionPolicyDto, RetentionPreviewDto, RetentionStateDto, SaveAthleteNameDto, SaveMaxHrDto,
+    SaveSettingsDto, ScanResultDto, SchemaRollbackDto, SchemaStatusDto, SessionStateDto, SetupDto,
     StarterRestoreDto, SummaryDto, SyncAuditDto, SyncAuditExportDto, SyncAuditPreviewDto,
     SyncConflictDto, SyncProbeDto, SyncStatusDto, SyncSwitchesDto, WorkoutLibraryDto,
 };
@@ -996,6 +996,28 @@ pub async fn set_sync_switch(
     run_blocking(move || {
         let shell = startup.shell(STARTUP_WAIT)?;
         shell.set_sync_switch(&kind, enabled)
+    })
+    .await
+}
+
+/// Opt one field of a destination's field mapping in or out (UI-48, SYNC-12,
+/// BE-81). The JS payload is `{ destination, field, enabled }`:
+/// `destination` is `strava` (or `intervals`), `field` is `name`,
+/// `description`, `privacy` or `sportType`; an unknown word is refused
+/// non-retryably and writes nothing. The answer is the stored mapping after
+/// commit — the four fields with their source values and opt-outs and the
+/// `3 of 4` count.
+#[tauri::command]
+pub async fn set_field_mapping(
+    state: State<'_, AppState>,
+    destination: String,
+    field: String,
+    enabled: bool,
+) -> Result<FieldMappingDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.set_field_mapping(&destination, &field, enabled)
     })
     .await
 }

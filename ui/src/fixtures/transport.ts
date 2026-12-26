@@ -83,7 +83,7 @@ import syncStatusRejectedFixture from "../../tests/fixtures/sync-status-rejected
 import syncStatusSheetsFixture from "../../tests/fixtures/sync-status-sheets.json";
 import syncSwitchesFixture from "../../tests/fixtures/sync-switches.json";
 import workoutLibraryFixture from "../../tests/fixtures/workout-library.json";
-import type { DeviceLineDto, ErrorDto, GoControlMode, LiveReadoutDto, RetentionPolicyDto, SessionStateDto, SetupAthleteDto, SetupDto, SetupPermissionRowDto, SyncStatusDto, Transport } from "../ipc";
+import type { DeviceLineDto, ErrorDto, FieldMappingDto, GoControlMode, LiveReadoutDto, RetentionPolicyDto, SessionStateDto, SetupAthleteDto, SetupDto, SetupPermissionRowDto, SyncStatusDto, Transport } from "../ipc";
 
 /**
  * The fixture sets a `?fixture=` value may name. The four `pair-*` sets
@@ -303,6 +303,11 @@ const DEFAULT_TABLE: Readonly<Record<string, unknown>> = {
   export_diagnostics: diagnosticsReportFixture,
   sync_switches: syncSwitchesFixture,
   set_sync_switch: syncSwitchesFixture,
+  // UI-48 (SYNC-12): the Strava field mapping — the static answer is the
+  // drawn DSN-07 record of the status fixture (`createFixtureTransport`
+  // intercepts `set_field_mapping` below, so the harness's count follows the
+  // toggle).
+  set_field_mapping: syncStatusFixture.fieldMapping,
   sync_status: syncStatusFixture,
   sync_now: syncStatusFixture,
   // Q50 = c (UI-37): the switch-on prompt's count (`0` by default — the
@@ -772,6 +777,23 @@ export function createFixtureTransport(name: string): Transport {
   // screen re-reads `sync_status` on every mount). Saving a key again drops the
   // memory; the set still answers its saved status.
   let disconnectedStatus: SyncStatusDto | null = null;
+  // The Strava field mapping (UI-48, SYNC-12): the harness remembers each
+  // opt-out `set_field_mapping` writes, so `?route=sync&fixture=default` and
+  // e2e see the sheet's rows, its count line and the `3 of 4` count of the
+  // entry row follow the toggle. The core's validation refusals stay in the
+  // core's tests — the harness never refuses a field it knows.
+  const statusBase = table.sync_status as SyncStatusDto;
+  let fieldMapping: FieldMappingDto | null =
+    statusBase.fieldMapping === null || statusBase.fieldMapping === undefined
+      ? null
+      : structuredClone(statusBase.fieldMapping);
+  const withFieldMapping = (value: unknown): unknown => {
+    if (fieldMapping === null) return value;
+    if (value === null || typeof value !== "object" || !("fieldMapping" in value)) return value;
+    const snapshot = value as { fieldMapping: FieldMappingDto | null };
+    snapshot.fieldMapping = structuredClone(fieldMapping);
+    return snapshot;
+  };
   // The setup screen's session state (UI-47, PLT-21): the harness remembers
   // the first run as done after `complete_setup` (so the boot redirect is
   // walked through the harness), the row state `ask_permission` reported
@@ -968,7 +990,23 @@ export function createFixtureTransport(name: string): Transport {
       return Promise.resolve(structuredClone(fixture));
     }
     if (command === "sync_status" && disconnectedStatus !== null) {
-      return Promise.resolve(structuredClone(disconnectedStatus));
+      return Promise.resolve(withFieldMapping(structuredClone(disconnectedStatus)) as SyncStatusDto);
+    }
+    if (command === "set_field_mapping" && fieldMapping !== null) {
+      // UI-48 (SYNC-12): remember one field's opt-out and answer the rebuilt
+      // mapping — the count follows the toggle (`enabledCount` of
+      // `fieldCount`), the way the core counts the stored record.
+      const field = typeof args?.field === "string" ? args.field : "";
+      const enabled = args?.enabled === true;
+      const fields = fieldMapping.fields.map((entry) =>
+        entry.field === field ? { ...entry, enabled } : { ...entry }
+      );
+      fieldMapping = {
+        ...fieldMapping,
+        fields,
+        enabledCount: fields.filter((entry) => entry.enabled === true).length
+      };
+      return Promise.resolve(structuredClone(fieldMapping));
     }
     if (!Object.prototype.hasOwnProperty.call(table, command)) {
       const error: ErrorDto = {
@@ -979,6 +1017,6 @@ export function createFixtureTransport(name: string): Transport {
     }
     const answer = structuredClone(table[command]);
     if (command === "disconnect") disconnectedStatus = structuredClone(answer) as SyncStatusDto;
-    return Promise.resolve(answer);
+    return Promise.resolve(withFieldMapping(answer));
   };
 }

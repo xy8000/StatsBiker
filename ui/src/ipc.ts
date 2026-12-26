@@ -26,6 +26,7 @@ import type {
   ExportFormatDto,
   ExportPreviewDto,
   ExportResultDto,
+  FieldMappingDto,
   HistoryDto,
   HistoryQueryDto,
   HomeDto,
@@ -95,6 +96,8 @@ export type {
   DiscoveredDeviceDto,
   DuplicateCandidateDto,
   ErrorDto,
+  FieldMappingDto,
+  FieldMappingFieldDto,
   GraphPointDto,
   HistoryDto,
   HistoryQueryDto,
@@ -144,6 +147,7 @@ export type {
   SyncAuditPreviewDto,
   SyncConflictDto,
   SyncCredentialDto,
+  SyncDestinationRowDto,
   SyncProbeDto,
   SyncQueueRowDto,
   SyncStateDto,
@@ -779,6 +783,18 @@ export const syncSwitches = () => invoke<SyncSwitchesDto>("sync_switches");
  */
 export const setSyncSwitch = (kind: SyncSwitchKind, enabled: boolean) =>
   invoke<SyncSwitchesDto>("set_sync_switch", { kind, enabled });
+
+/**
+ * Opt one field of a destination's field mapping in or out (UI-48, SYNC-12,
+ * BE-81) and answer the stored mapping after commit — the four fields with
+ * their source values and opt-outs and the `3 of 4` count. Payload
+ * `{ destination, field, enabled }`: `destination` is `strava` (or
+ * `intervals`), `field` is `name`, `description`, `privacy` or `sportType`; an
+ * unknown word is refused non-retryably and writes nothing. A changed mapping
+ * applies to the next upload attempt; nothing is uploaded here.
+ */
+export const setFieldMapping = (destination: string, field: string, enabled: boolean) =>
+  invoke<FieldMappingDto>("set_field_mapping", { destination, field, enabled });
 
 /**
  * The destination's sync status (RC-11, BE-62, SYNC-07/SYNC-09; UI-37): the

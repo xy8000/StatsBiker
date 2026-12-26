@@ -185,6 +185,57 @@
   color: var(--color-text-secondary);
 }
 
+/* The destination list (UI-48, SYNC-11/12; DSN-07 2026-12-12 `DESTINATIONS`):
+ * the overline over the rows of the status's `destinations` — Intervals.icu
+ * and Strava, one `__destination` row each with the name, the state word and
+ * the `synced HH:MM` / `upload … · ride …` identity line. */
+.sb-screen-sync__destinations-label {
+  display: block;
+  margin-block-end: var(--space-2);
+}
+
+.sb-screen-sync__destinations {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+
+/* The `Field mapping · Strava · 3 of 4` entry row (UI-48, SYNC-12; DSN-07
+ * 2026-12-12 `358 x 56 at 16,9880`): a brand-toned text action on the 44 px
+ * target floor, the same treatment as the credential trigger's action. */
+.sb-screen-sync__field-mapping {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  justify-content: center;
+  min-block-size: var(--density-target-min);
+  min-inline-size: var(--density-target-min);
+  margin-block-end: var(--space-3);
+  padding-inline: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background-color: transparent;
+  color: var(--color-accent-brand);
+  font-family: inherit;
+  /* type.body.small 13/600. */
+  font-size: var(--type-body-small);
+  font-weight: 600;
+  line-height: var(--type-body-small-line-height);
+  cursor: pointer;
+}
+
+.sb-screen-sync__field-mapping:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+/* Wide (≥ 1200 px): the laptop destination rows take the master's 56 px like
+ * the queue rows. */
+.sb-screen-sync[data-layout="wide"] .sb-screen-sync__destination {
+  align-items: center;
+  min-block-size: 56px;
+}
+
 /* The one switch row of this slice (Q49 = a): the ToggleRow's 56 px box over
  * the structural divider, then air before the QUEUE block. */
 .sb-screen-sync__toggle {

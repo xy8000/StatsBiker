@@ -64,9 +64,12 @@ test("compact 390: the 12 Sync screen renders the destination, one switch row an
   await expect(screen.locator(".sb-screen-sync__state-line")).toHaveText("1 waiting");
 
   // The destination line: Intervals.icu, the state word, `synced HH:MM`.
-  await expect(screen.locator(".sb-screen-sync__destination-name")).toHaveText("Intervals.icu");
-  await expect(screen.locator(".sb-screen-sync__destination-state")).toHaveText("Queued");
-  await expect(screen.locator(".sb-screen-sync__destination-synced")).toHaveText(
+  const intervalsRow = screen.locator('.sb-screen-sync__destination[data-destination="intervals"]');
+  await expect(intervalsRow.locator(".sb-screen-sync__destination-name")).toHaveText(
+    "Intervals.icu"
+  );
+  await expect(intervalsRow.locator(".sb-screen-sync__destination-state")).toHaveText("Queued");
+  await expect(intervalsRow.locator(".sb-screen-sync__destination-synced")).toHaveText(
     /^synced \d{2}:\d{2}$/
   );
 
@@ -172,6 +175,132 @@ test("wide 1440: the LaptopShell header carries Sync and the state subtitle; the
   expect(errors).toEqual([]);
 });
 
+// ---- UI-48: the Strava destination row and the Field mapping sheet ---------
+
+test("compact 390: the destination list carries Strava and the Field mapping sheet follows the toggle", async ({
+  page
+}) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize(PHONE);
+  await page.goto("/?route=sync&fixture=default");
+
+  const screen = page.locator("sb-screen-sync");
+  await expect(screen).toBeVisible();
+
+  // Both destinations render from `sync_status` under the DESTINATIONS overline.
+  await expect(screen.locator(".sb-screen-sync__destinations-label")).toHaveText("Destinations");
+  const destinations = screen.locator(".sb-screen-sync__destination");
+  await expect(destinations).toHaveCount(2);
+  await expect(destinations.nth(0).locator(".sb-screen-sync__destination-name")).toHaveText(
+    "Intervals.icu"
+  );
+  const strava = screen.locator('.sb-screen-sync__destination[data-destination="strava"]');
+  await expect(strava).toBeVisible();
+  await expect(strava.locator(".sb-screen-sync__destination-name")).toHaveText("Strava");
+  await expect(strava.locator(".sb-screen-sync__destination-state")).toHaveText("Synced");
+  // The DSN-07 2026-12-12 identity line of the Strava tile.
+  await expect(strava.locator(".sb-screen-sync__destination-synced")).toHaveText(
+    "upload 2847193642 · ride 8f3c2a1b"
+  );
+
+  // The `Field mapping · Strava · 3 of 4` entry row on the 44 px floor.
+  const entry = screen.locator(".sb-screen-sync__field-mapping");
+  await expect(entry).toHaveText("Field mapping · Strava · 3 of 4");
+  const entryBox = await entry.boundingBox();
+  if (entryBox === null) throw new Error("field mapping entry has no box");
+  expect(Math.round(entryBox.height)).toBeGreaterThanOrEqual(44);
+  expect(Math.round(entryBox.width)).toBeGreaterThanOrEqual(44);
+  await expect(screen.locator("sb-field-mapping-sheet")).toHaveCount(0);
+
+  // Opening the entry row shows the sheet: overline, four rows, count.
+  await entry.click();
+  const sheet = screen.locator("sb-field-mapping-sheet");
+  await expect(sheet.locator("sb-dialog-shell")).toBeVisible();
+  await expect(sheet.locator(".sb-dialog-form__title")).toHaveText("Field mapping");
+  await expect(sheet.locator("sb-section-label")).toHaveText("Strava · Fields sent");
+  const rows = sheet.locator("sb-toggle-row");
+  await expect(rows).toHaveCount(4);
+  await expect(rows.locator(".sb-toggle-row__label")).toHaveText([
+    "Name",
+    "Description",
+    "Privacy",
+    "Sport type"
+  ]);
+  await expect(rows.locator(".sb-toggle-row__meta")).toHaveText([
+    "Ride title",
+    "Ride notes",
+    "Private",
+    "Ride"
+  ]);
+  await expect(sheet.locator(".sb-field-mapping-sheet__count")).toHaveText(
+    "3 of 4 fields sent"
+  );
+  const descriptionSwitch = sheet.locator(
+    'sb-toggle-row[data-field="description"] .sb-switch__control'
+  );
+  await expect(descriptionSwitch).toHaveAttribute("aria-checked", "false");
+  const switchBox = await descriptionSwitch.boundingBox();
+  if (switchBox === null) throw new Error("field switch has no box");
+  expect(Math.round(switchBox.width)).toBeGreaterThanOrEqual(44);
+  expect(Math.round(switchBox.height)).toBeGreaterThanOrEqual(44);
+  await assertNoViolations(page, "sync field mapping sheet 390");
+
+  // Toggling Description on runs through the fixture transport (`set_field_mapping`
+  // remembers the opt-out) and the count follows: 4 of 4 in the sheet and on the
+  // entry row behind it.
+  await descriptionSwitch.click();
+  await expect(
+    sheet.locator('sb-toggle-row[data-field="description"] .sb-switch__control')
+  ).toHaveAttribute("aria-checked", "true");
+  await expect(sheet.locator(".sb-field-mapping-sheet__count")).toHaveText(
+    "4 of 4 fields sent"
+  );
+  await expect(entry).toHaveText("Field mapping · Strava · 4 of 4");
+  await expect(screen.locator(".sb-screen-sync__action-error")).toBeHidden();
+  await assertNoViolations(page, "sync field mapping sheet after toggle 390");
+
+  // Closing the sheet leaves the changed count on the entry row.
+  await sheet.locator(".sb-dialog-form__close").click();
+  await expect(screen.locator("sb-field-mapping-sheet")).toHaveCount(0);
+  await expect(entry).toHaveText("Field mapping · Strava · 4 of 4");
+  expect(errors).toEqual([]);
+});
+
+test("wide 1440: the destination rows and the Field mapping sheet ride over the LaptopShell", async ({
+  page
+}) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize(WIDE);
+  await page.goto("/?route=sync&fixture=default");
+
+  const screen = page.locator("sb-screen-sync");
+  await expect(screen).toHaveAttribute("data-layout", "wide");
+
+  // The two destination rows at the laptop master's 56 px.
+  const rows = screen.locator(".sb-screen-sync__destination");
+  await expect(rows).toHaveCount(2);
+  for (const index of [0, 1]) {
+    const box = await rows.nth(index).boundingBox();
+    if (box === null) throw new Error("destination row has no box");
+    expect(Math.round(box.height)).toBeGreaterThanOrEqual(56);
+  }
+  await expect(rows.nth(1).locator(".sb-screen-sync__destination-synced")).toHaveText(
+    "upload 2847193642 · ride 8f3c2a1b"
+  );
+
+  const entry = screen.locator(".sb-screen-sync__field-mapping");
+  await expect(entry).toHaveText("Field mapping · Strava · 3 of 4");
+  await entry.click();
+  const sheet = screen.locator("sb-field-mapping-sheet");
+  await expect(sheet.locator("sb-dialog-shell")).toBeVisible();
+  await expect(sheet.locator("sb-toggle-row")).toHaveCount(4);
+  await assertNoViolations(page, "sync field mapping sheet 1440");
+
+  await sheet.locator(".sb-dialog-form__close").click();
+  await expect(screen.locator("sb-field-mapping-sheet")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 // ---- UI-38: the credential surface (SYNC-09, Q41 = a, DSN-07) --------------
 
 test("compact 390: the saved credential opens the key surface and replaces the key", async ({
@@ -224,7 +353,9 @@ test("compact 390: the saved credential opens the key surface and replaces the k
   await expect(screen.locator("sb-credential-dialog")).toHaveCount(0);
   await expect(screen.locator(".sb-screen-sync__credential-value")).toHaveText("••••");
   await expect(screen.locator(".sb-screen-sync__credential-action")).toHaveText("Replace key");
-  const state = screen.locator(".sb-screen-sync__destination-state");
+  const state = screen.locator(
+    '.sb-screen-sync__destination[data-destination="intervals"] .sb-screen-sync__destination-state'
+  );
   await expect(state).toHaveText("Synced");
   await expect(state).toHaveAttribute("data-state", "synced");
   await expect(state).toHaveAttribute("data-tone", "success");

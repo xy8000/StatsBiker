@@ -1,0 +1,56 @@
+/* <sb-field-mapping-sheet> — the Field mapping sheet of the Sync screen
+ * (UI-48, SYNC-12, DSN-07 `Field mapping — Strava — phone`, 390 x 340).
+ *
+ * The card, the scrim and the title head are the contract DialogShell /
+ * DialogForm; this stylesheet draws what the sheet places in the dialog's
+ * body slot — the `STRAVA · FIELDS SENT` overline (contract SectionLabel,
+ * uppercased by its own stylesheet), the four contract ToggleRow rows at the
+ * frame's 56 px, the count line and the refusal line — and honours [hidden]
+ * explicitly (its own display rules would otherwise override the user-agent
+ * default for the hidden attribute).
+ *
+ * No colour literal, no new token, no width media query.
+ */
+
+.sb-field-mapping-sheet [hidden] {
+  display: none;
+}
+
+/* The frame's overline (`STRAVA · FIELDS SENT`) sits above the four rows. */
+.sb-field-mapping-sheet__overline {
+  display: block;
+  margin-block-end: var(--space-2);
+}
+
+/* The four toggle rows of the frame: 358 x 56 each, the last one over the
+ * card's closing space. A second press while `set_field_mapping` runs is
+ * ignored by the screen's own busy guard. */
+.sb-field-mapping-sheet__rows {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+
+.sb-field-mapping-sheet__row {
+  min-block-size: 56px;
+}
+
+/* The count right under the rows: `3 of 4 fields sent` (the core's counts). */
+.sb-field-mapping-sheet__count {
+  margin: var(--space-2) 0 0;
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.2728;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* The refusal line under the count; `""` hides it. */
+.sb-field-mapping-sheet__failure {
+  margin: var(--space-2) 0 0;
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-status-danger);
+  overflow-wrap: anywhere;
+}

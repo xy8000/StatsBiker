@@ -32,7 +32,26 @@
         }
       ]
     },
-    "queue": []
+    "queue": [],
+    "destinations": [
+      {
+        "destination": "intervals",
+        "state": "failed",
+        "lastSyncedAtEpochMs": null,
+        "queuedCount": 0,
+        "remoteId": null,
+        "rideId": null
+      },
+      {
+        "destination": "strava",
+        "state": "notConfigured",
+        "lastSyncedAtEpochMs": null,
+        "queuedCount": 0,
+        "remoteId": null,
+        "rideId": null
+      }
+    ],
+    "fieldMapping": null
   },
   "outcome": "rejected",
   "httpStatus": 401,

@@ -16,9 +16,11 @@ import { colourLiterals, readCss, stripComments, unresolvedVars } from "./css-co
 const CONFLICT_PATH = "src/lib/conflictSheet.css";
 const FAILED_PATH = "src/lib/uploadFailedSheet.css";
 const DISCONNECT_PATH = "src/lib/disconnectSheet.css";
+const FIELD_MAPPING_PATH = "src/lib/fieldMappingSheet.css";
 const CONFLICT = "sb-conflict-sheet";
 const FAILED = "sb-upload-failed-sheet";
 const DISCONNECT = "sb-disconnect-sheet";
+const FIELD_MAPPING = "sb-field-mapping-sheet";
 
 function commonChecks(path: string, host: string): void {
   describe(`${path} (${host})`, () => {
@@ -136,6 +138,55 @@ describe("disconnect sheet stylesheet specifics", () => {
       "--type-caption",
       "--type-body-small-line-height",
       "--density-target-min"
+    ]) {
+      expect(css).toContain(token);
+    }
+  });
+});
+
+describe("field mapping sheet stylesheet specifics (UI-48)", () => {
+  it(`${FIELD_MAPPING_PATH} carries no colour literal and every var() resolves`, () => {
+    const css = stripComments(readCss(FIELD_MAPPING_PATH));
+    expect(colourLiterals(css)).toEqual([]);
+    expect(unresolvedVars(css)).toEqual([]);
+  });
+
+  it(`${FIELD_MAPPING_PATH} has no font-size literal, no width media query and no fixed page width`, () => {
+    const css = stripComments(readCss(FIELD_MAPPING_PATH));
+    for (const match of css.matchAll(/font-size\s*:\s*([^;]+)/g)) {
+      expect(match[1], "font-size").toContain("var(--type-");
+    }
+    expect(css).not.toMatch(/@media/);
+    expect(css).not.toMatch(/(?:^|[;{\s])(?:width|min-width|max-width)\s*:/);
+    // The only px literal is the DSN-07 56 px toggle row (min-block-size).
+    const withoutRowHeight = css.replace(/min-block-size:\s*56px/g, "ROW-HEIGHT");
+    expect(withoutRowHeight).not.toMatch(/\b\d+px\b/);
+  });
+
+  it(`${FIELD_MAPPING_PATH} honours [hidden] explicitly`, () => {
+    const css = stripComments(readCss(FIELD_MAPPING_PATH));
+    expect(css).toContain(`.${FIELD_MAPPING} [hidden]`);
+    expect(css).toMatch(/display\s*:\s*none/);
+  });
+
+  it(`${FIELD_MAPPING_PATH} draws the overline, the four 56 px rows, the count and the refusal line`, () => {
+    const css = stripComments(readCss(FIELD_MAPPING_PATH));
+    expect(css).toContain(`.${FIELD_MAPPING}__overline`);
+    expect(css).toMatch(
+      new RegExp(`\\.${FIELD_MAPPING}__row\\s*\\{[^}]*min-block-size:\\s*56px`)
+    );
+    expect(css).toMatch(
+      new RegExp(`\\.${FIELD_MAPPING}__count\\s*\\{[^}]*color:\\s*var\\(--color-text-secondary\\)`)
+    );
+    expect(css).toMatch(
+      new RegExp(`\\.${FIELD_MAPPING}__failure\\s*\\{[^}]*color:\\s*var\\(--color-status-danger\\)`)
+    );
+    for (const token of [
+      "--color-text-secondary",
+      "--color-status-danger",
+      "--type-caption",
+      "--type-small",
+      "--type-body-small-line-height"
     ]) {
       expect(css).toContain(token);
     }
