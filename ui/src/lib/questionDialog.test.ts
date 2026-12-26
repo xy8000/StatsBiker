@@ -44,6 +44,19 @@ const QUESTION = {
   dismissName: "promptKeepLocal"
 };
 
+describe("QuestionDialog prop getters", () => {
+  it("reads back the confirm and dismiss labels", async () => {
+    const el = create({
+      ...QUESTION,
+      confirmLabel: "Upload now",
+      dismissLabel: "Keep on device"
+    });
+    await flush();
+    expect(el.confirmLabel).toBe("Upload now");
+    expect(el.dismissLabel).toBe("Keep on device");
+  });
+});
+
 describe("QuestionDialog composition", () => {
   it("wraps the DialogForm in the DialogShell with the two answers", async () => {
     const el = create(QUESTION);

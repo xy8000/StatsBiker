@@ -161,6 +161,20 @@ describe("RideTopbar rendering", () => {
   });
 });
 
+describe("RideTopbar prop getters", () => {
+  it("reads back the nested stepper's action names and the hidden flag", async () => {
+    const el = create({
+      scaleDecreaseName: "slower",
+      scaleIncreaseName: "faster",
+      scaleHidden: true
+    });
+    await flush();
+    expect(el.scaleDecreaseName).toBe("slower");
+    expect(el.scaleIncreaseName).toBe("faster");
+    expect(el.scaleHidden).toBe(true);
+  });
+});
+
 describe("RideTopbar stylesheet", () => {
   it("carries no colour literal and every var() resolves", () => {
     expect(colourLiterals(css)).toEqual([]);
