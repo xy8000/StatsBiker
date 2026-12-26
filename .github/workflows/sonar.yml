@@ -1,0 +1,87 @@
+name: sonar
+
+# SonarQube Cloud (SonarCloud) analysis of the whole tree — operator 2026-12-26:
+# the project xy8000_StatsBiker (badge in README) is bound to this repository,
+# but its Automatic Analysis stopped rescanning (last analysis 2026-12-19,
+# revision 60160ec). PR #129 wired a token-based CI scan that was closed
+# together with the coverage service route, so the project had no live scan.
+#
+# This workflow is SonarQube Cloud's GitHub Actions onboarding for the project:
+# a CI-based scan (no coverage import — the 80 % line gate stays in the
+# `coverage` job of ci.yml and Sonar's coverage service is not used) that
+# authenticates through GitHub OIDC instead of a stored SONAR_TOKEN:
+#   - `id-token: write` lets the job request the OIDC identity token;
+#   - SonarSource/sonarqube-auth-action exchanges it for a short-lived,
+#     project-scoped token and exports it as SONAR_TOKEN for the next step
+#     (it lives 30 minutes by default, so the auth step sits right before the
+#     scan);
+#   - SonarSource/sonarqube-scan-action runs the SonarScanner CLI from the
+#     repository root with the analyzer settings in sonar-project.properties.
+#
+# Operator steps that this workflow cannot do for itself:
+#   - keep the SonarQube Cloud GitHub App installed on the repository and the
+#     project bound to it (the auth action refuses a repo it cannot bind);
+#   - turn Automatic Analysis OFF (Administration -> Analysis method): it is
+#     mutually exclusive with CI-based analysis;
+#   - enable secretless analysis for the organization (Administration ->
+#     Analysis method of the organization) — without it the auth action has
+#     no OIDC exchange and the legacy path is a repository secret
+#     SONAR_TOKEN on the scan step;
+#   - optionally add the `sonar (SonarQube Cloud scan)` job and the
+#     SonarQube Cloud Code Analysis check to branch protection once the first
+#     scan is green.
+#
+# Rust analysis is CI-based only (automatic analysis never fed Rust): Cargo
+# has to be on the PATH, which is what the toolchain step installs. The
+# JavaScript/TypeScript analyzer provisions its own Node runtime on Linux
+# x64 and finds ui/tsconfig.json on its own.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+concurrency:
+  group: sonar-${{ github.ref }}
+  cancel-in-progress: true
+
+# Default to read-only; the scan job adds the OIDC permission it needs.
+permissions:
+  contents: read
+
+jobs:
+  sonarqube:
+    name: sonar (SonarQube Cloud scan)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # GitHub OIDC identity token for the auth action
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # SonarQube Cloud blames new code against the target branch.
+          fetch-depth: 0
+
+      - name: Cache SonarQube packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.sonar/cache
+          key: ${{ runner.os }}-sonar
+          restore-keys: ${{ runner.os }}-sonar
+
+      - name: Install Rust (Cargo is a prerequisite of the CI-based Rust analysis)
+        uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: SonarQube Cloud auth (GitHub OIDC, no stored token)
+        id: auth
+        uses: SonarSource/sonarqube-auth-action@v1.2
+
+      - name: SonarQube Cloud scan
+        uses: SonarSource/sonarqube-scan-action@v9
+        with:
+          args: >
+            -Dsonar.organization=${{ steps.auth.outputs.organization }}
+            -Dsonar.projectKey=${{ steps.auth.outputs.project-key }}
