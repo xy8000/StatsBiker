@@ -460,6 +460,42 @@ describe("setup screen — rows and athlete block", () => {
     expect(screen.querySelector(".sb-screen-setup__error")?.hasAttribute("hidden")).toBe(true);
   });
 
+  it("draws a denied permission row as ONE box: both actions share the row element with its title, meta and status (issue 431)", async () => {
+    const mounted = mountScreen(rowsDto());
+    await flush();
+    const screen = mounted.screen;
+
+    const rows = [...screen.querySelectorAll(".sb-screen-setup__permission")];
+    const deniedRow = rows[1];
+    // The row element itself is the box: the contract ListTile (title, meta,
+    // state word) and the one action row are its only two children, and the
+    // permissions container holds rows only — no action row beside them.
+    expect(deniedRow?.children).toHaveLength(2);
+    expect(deniedRow?.children[0]?.tagName.toLowerCase()).toBe("sb-list-tile");
+    expect(deniedRow?.children[1]?.className).toBe("sb-screen-setup__permission-actions");
+    const container = screen.querySelector(".sb-screen-setup__permission-rows");
+    expect(container?.children).toHaveLength(3);
+    expect([...(container?.children ?? [])].every((child) => child === rows[0] || child === deniedRow || child === rows[2])).toBe(true);
+    // Title, meta and state word live in that box.
+    for (const selector of [".sb-list-tile__title", ".sb-list-tile__meta", ".sb-list-tile__status"]) {
+      const part = deniedRow?.querySelector(selector);
+      expect(part, selector).not.toBeNull();
+      expect(part?.closest(".sb-screen-setup__permission"), selector).toBe(deniedRow);
+    }
+    // Both actions live in the same box, side by side in one action row.
+    const settings = deniedRow?.querySelector(".sb-screen-setup__permission-settings");
+    const retry = deniedRow?.querySelector(".sb-screen-setup__permission-retry");
+    expect(settings?.closest(".sb-screen-setup__permission")).toBe(deniedRow);
+    expect(retry?.closest(".sb-screen-setup__permission")).toBe(deniedRow);
+    expect(settings?.parentElement).toBe(deniedRow?.children[1]);
+    expect(retry?.parentElement).toBe(deniedRow?.children[1]);
+    // A granted or not-asked row stays the bare tile: one child, no action row.
+    for (const index of [0, 2]) {
+      expect(rows[index]?.children).toHaveLength(1);
+      expect(rows[index]?.children[0]?.tagName.toLowerCase()).toBe("sb-list-tile");
+    }
+  });
+
   it("renders the three rows with purpose, state word and the denied explanation", async () => {
     const mounted = mountScreen(rowsDto());
     await flush();
@@ -1006,12 +1042,18 @@ describe("setup screen — Continue, error state and the wide composition", () =
     expect(visible(screen.querySelector(".sb-screen-setup__permission-label"))).toBe(false);
     expect(visible(screen.querySelector(".sb-screen-setup__purpose"))).toBe(true);
     expect(screen.querySelectorAll(".sb-screen-setup__permission")).toHaveLength(3);
-    // UI-51: the wide composition carries the denied row's two actions too.
+    // UI-51: the wide composition carries the denied row's two actions too —
+    // inside the same row element as the tile, not in a row of their own
+    // (issue #431: one box in both compositions).
     const wideDenied = screen.querySelector(".sb-screen-setup__permission[data-row='location']");
     expect(
       texts(wideDenied as unknown as ParentNode, ".sb-screen-setup__permission-actions button")
     ).toEqual(["Open settings", "Retry"]);
     expect(wide.screen.querySelectorAll(".sb-screen-setup__permission-actions")).toHaveLength(1);
+    expect(wideDenied?.children).toHaveLength(2);
+    expect(wideDenied?.children[0]?.tagName.toLowerCase()).toBe("sb-list-tile");
+    expect(wideDenied?.children[1]?.className).toBe("sb-screen-setup__permission-actions");
+    expect(wideDenied?.querySelector(".sb-list-tile__status")?.textContent).toBe("Denied");
 
     // A wide error state clears the footer bar.
     const failing = mountScreen(setupDto(), {

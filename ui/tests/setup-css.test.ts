@@ -66,8 +66,19 @@ describe("setup screen stylesheet", () => {
         `\\.${SCREEN}__permission-settings,\\s*\\n\\.${SCREEN}__permission-retry,\\s*\\n\\.${SCREEN}__max-hr-set\\s*\\{[^}]*min-block-size:\\s*var\\(--density-target-min\\)`
       )
     );
-    // UI-51: the denied row's `Open settings` and `Retry` sit in one wrapping
-    // action row, beneath the tile in both compositions.
+    // UI-51 / issue #431: the denied row is ONE box — the row wrapper itself
+    // carries the tile's surface and radius, and the two actions sit inside it
+    // (inset by the tile's own 16 px text padding, wrapping on a narrow width).
+    expect(css).toMatch(
+      new RegExp(
+        `\\.${SCREEN}__permission\\[data-state="denied"\\]\\s*\\{[^}]*background-color:\\s*var\\(--color-bg-surface\\)`
+      )
+    );
+    expect(css).toMatch(
+      new RegExp(
+        `\\.${SCREEN}__permission\\[data-state="denied"\\]\\s*\\{[^}]*border-radius:\\s*var\\(--radius-md\\)`
+      )
+    );
     expect(css).toMatch(
       new RegExp(`\\.${SCREEN}__permission-actions\\s*\\{[^}]*flex-wrap:\\s*wrap`)
     );
@@ -75,9 +86,30 @@ describe("setup screen stylesheet", () => {
       new RegExp(`\\.${SCREEN}__permission-actions\\s*\\{[^}]*gap:\\s*var\\(--space-2\\)`)
     );
     expect(css).toMatch(
+      new RegExp(`\\.${SCREEN}__permission-actions\\s*\\{[^}]*padding-inline:\\s*var\\(--space-4\\)`)
+    );
+    expect(css).toMatch(
+      new RegExp(`\\.${SCREEN}__permission-actions\\s*\\{[^}]*padding-block-end:\\s*var\\(--space-3\\)`)
+    );
+    // The wide L06 denied row is one flat row: the actions stand at the end of
+    // the tile's own row, inside that row, with no tile fill.
+    expect(css).toMatch(
       new RegExp(
-        `\\.${SCREEN}\\[data-layout="wide"\\] \\.${SCREEN}__permission-actions\\s*\\{[^}]*margin-block-start`
+        `\\.${SCREEN}\\[data-layout="wide"\\] \\.${SCREEN}__permission\\[data-state="denied"\\]\\s*\\{[^}]*flex-direction:\\s*row`
       )
+    );
+    expect(css).toMatch(
+      new RegExp(
+        `\\.${SCREEN}\\[data-layout="wide"\\] \\.${SCREEN}__permission\\[data-state="denied"\\]\\s*\\{[^}]*background-color:\\s*transparent`
+      )
+    );
+    expect(css).toMatch(
+      new RegExp(
+        `\\.${SCREEN}\\[data-layout="wide"\\] \\.${SCREEN}__permission\\[data-state="denied"\\] \\.${SCREEN}__permission-tile\\s*\\{[^}]*flex:\\s*1 1 0`
+      )
+    );
+    expect(css).toMatch(
+      new RegExp(`\\.${SCREEN}\\[data-layout="wide"\\] \\.${SCREEN}__permission-actions\\s*\\{[^}]*flex:\\s*0 0 auto`)
     );
     expect(css).toMatch(
       new RegExp(`\\.${SCREEN}__permission-settings:disabled`)

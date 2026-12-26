@@ -137,6 +137,85 @@ test("compact 390: the denied row's Open settings opens the OS route and the re-
   expect(errors).toEqual([]);
 });
 
+test("the denied permission row is ONE box at 390 / 600 / 768 / 1200 px (issue #431)", async ({
+  page
+}) => {
+  const errors = watchErrors(page);
+  for (const width of [390, 600, 768, 1200] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/?route=setup&fixture=setup-rows");
+    const screen = page.locator("sb-screen-setup");
+    await expect(screen).toBeVisible();
+
+    const row = screen.locator(".sb-screen-setup__permission[data-row='location']");
+    await expect(row.locator(".sb-list-tile__status")).toHaveText("Denied");
+
+    const geometry = await row.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      const tile = element.querySelector("sb-list-tile");
+      const tileRect = tile === null ? null : tile.getBoundingClientRect();
+      const actions = element.querySelector(".sb-screen-setup__permission-actions");
+      const buttons = [...element.querySelectorAll(".sb-screen-setup__permission-actions button")].map(
+        (button) => button.getBoundingClientRect()
+      );
+      const inside = (left: number, top: number, right: number, bottom: number): boolean =>
+        left >= box.left - 0.5 &&
+        right <= box.right + 0.5 &&
+        top >= box.top - 0.5 &&
+        bottom <= box.bottom + 0.5;
+      return {
+        buttonsInside:
+          buttons.length === 2 &&
+          buttons.every((rect) => inside(rect.left, rect.top, rect.right, rect.bottom)),
+        buttonTops: buttons.map((rect) => rect.top),
+        buttonCount: buttons.length,
+        tileInside:
+          tileRect !== null &&
+          inside(tileRect.left, tileRect.top, tileRect.right, tileRect.bottom),
+        tileBottom: tileRect === null ? 0 : tileRect.bottom,
+        actionsInside:
+          actions !== null &&
+          inside(
+            actions.getBoundingClientRect().left,
+            actions.getBoundingClientRect().top,
+            actions.getBoundingClientRect().right,
+            actions.getBoundingClientRect().bottom
+          ),
+        boxFill: getComputedStyle(element).backgroundColor,
+        tileFill: tile === null ? "" : getComputedStyle(tile).backgroundColor
+      };
+    });
+
+    // Both buttons sit inside the row's own box (inside its action row, which
+    // is inside the box) — never in a sibling row beneath it.
+    expect(geometry.buttonCount, `width ${width}`).toBe(2);
+    expect(geometry.tileInside, `width ${width}`).toBe(true);
+    expect(geometry.actionsInside, `width ${width}`).toBe(true);
+    expect(geometry.buttonsInside, `width ${width}`).toBe(true);
+    // The box carries the same fill as the tile at every width, so the two
+    // actions stand on the row's own surface.
+    expect(geometry.boxFill, `width ${width}`).toBe(geometry.tileFill);
+    if (width >= 1200) {
+      // L06: the denied row stays one flat line — the actions share the
+      // tile's own line at the row's end.
+      expect(
+        geometry.buttonTops.every((top) => top < geometry.tileBottom),
+        `width ${width}`
+      ).toBe(true);
+    } else {
+      // The phone composition wraps the actions below the text, but inside the
+      // same box.
+      expect(
+        geometry.buttonTops.every((top) => top >= geometry.tileBottom - 0.5),
+        `width ${width}`
+      ).toBe(true);
+    }
+
+    await assertNoViolations(page, `setup denied row ${width}`);
+  }
+  expect(errors).toEqual([]);
+});
+
 test("compact 390 first run: the fresh store opens setup with no permission rows (Q47 = a)", async ({
   page
 }) => {
