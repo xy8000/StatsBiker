@@ -41,7 +41,9 @@ Checks (one PASS/FAIL line each):
   T6 the APK carries an APK Signing Block (`APK Sig Block 42`);
   T7 the earliest user code is packaged (PLT-25, DSN-09 Error reports): the
      APK's dex carries `Lde/xy8000/statsbiker/SbApplication;` and the binary
-     `AndroidManifest.xml`'s `<application android:name>` is `.SbApplication`
+     `AndroidManifest.xml`'s `<application android:name>` names that class —
+     `.SbApplication` as written in the source manifest, or the qualified
+     `de.xy8000.statsbiker.SbApplication` aapt2 resolves it to in the APK
      — the Application subclass whose `onCreate` writes the launch breadcrumb
      and installs the uncaught-exception handler, so a death before the first
      frame leaves a report behind.
@@ -78,7 +80,10 @@ CHECK_IDS = ("T1", "T2", "T3", "T4", "T5", "T6", "T7")
 # appear verbatim in any dex that holds the class.
 APPLICATION_CLASS_NAME = "de.xy8000.statsbiker.SbApplication"
 APPLICATION_CLASS_DESCRIPTOR = "Lde/xy8000/statsbiker/SbApplication;"
+# The source manifest writes `.SbApplication`; aapt2 resolves the relative
+# name in the packaged binary manifest to the fully qualified class name.
 APPLICATION_MANIFEST_NAME = ".SbApplication"
+APPLICATION_MANIFEST_NAMES = (APPLICATION_MANIFEST_NAME, APPLICATION_CLASS_NAME)
 
 # `external fun name(...)` — the Kotlin declaration of a JNI entry.
 EXTERNAL_FUN_RE = re.compile(r"\bexternal\s+fun\s+([A-Za-z_][A-Za-z0-9_]*)")
@@ -622,18 +627,20 @@ def evaluate(apk_path: Path, kotlin_sources: dict[str, str]) -> list[dict[str, A
                 except ApkError as exc:
                     declared = None
                     problem = str(exc)
-                manifest_ok = declared == APPLICATION_MANIFEST_NAME
+                manifest_ok = declared in APPLICATION_MANIFEST_NAMES
                 emit(
                     "T7",
                     manifest_ok,
                     f"AndroidManifest.xml <application android:name> = "
-                    f"{declared!r} (expected {APPLICATION_MANIFEST_NAME!r})",
+                    f"{declared!r} (expected {APPLICATION_MANIFEST_NAME!r} or "
+                    f"{APPLICATION_CLASS_NAME!r})",
                     [] if manifest_ok else [
                         problem
                         or (
                             f"<application android:name> is {declared!r}, expected "
-                            f"{APPLICATION_MANIFEST_NAME!r} — without it the Application subclass "
-                            "never runs and a launch death leaves no breadcrumb"
+                            f"{APPLICATION_MANIFEST_NAME!r} or {APPLICATION_CLASS_NAME!r} — "
+                            "without it the Application subclass never runs and a launch "
+                            "death leaves no breadcrumb"
                         )
                     ],
                 )
@@ -1097,6 +1104,15 @@ def self_test() -> int:
         symbols=VALID_SYMBOLS,
     )
 
+    # T7: aapt2 resolves the relative `.SbApplication` to the qualified name
+    # in the packaged manifest — both name the same class and pass.
+    run(
+        "manifest with the resolved qualified SbApplication name",
+        all_pass,
+        {"T7": APPLICATION_CLASS_NAME},
+        manifest_application=APPLICATION_CLASS_NAME,
+        symbols=VALID_SYMBOLS,
+    )
     # T7: the Application subclass must be declared in the manifest …
     run(
         "manifest without the SbApplication name",
