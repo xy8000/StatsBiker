@@ -8,6 +8,22 @@ footer also name.
 
 <!-- Entries are prepended below this line by the release workflow. -->
 
+## v0.1.20 — 2026-12-26
+
+### Features
+
+- **platform**: PLT-25 Error reports — capture crashes, a screen that shows them, diagnostics errors section (`89843a2`)
+
+### Fixes
+
+- **android**: T7 accepts the aapt2-resolved qualified SbApplication name in the packaged manifest (`a8ab3b5`)
+- **android**: Os.sysconf(OsConstants._SC_PAGESIZE) — the Os API takes the OsConstants int (`2cb904f`)
+- **android**: read the page size through Os.sysconf("SC_PAGESIZE") — OsConstants has no SC_PAGESIZE field (`fb772f6`)
+- **ui**: keep the diagnostics log-row selector intact; the Error reports entry row carries its own class (`7576b2d`)
+
+### Tests
+
+- raise PLT-25 coverage — hook integration test, error-store failure paths, UI error branches (`8f0457a`)
 ## v0.1.19 — 2026-12-26
 
 ### Features
