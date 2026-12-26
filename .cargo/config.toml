@@ -1,0 +1,25 @@
+# 16 KB page-size alignment for the Android arm64 build (arm64-v8a).
+#
+# NDK r27d — the version both Android jobs pin (`platforms.yml` android-apk and
+# `release.yml` android) — still links aarch64 shared libraries with 4 KB
+# (0x1000) segment alignment; only NDK r28+ defaults to 16 KB. Android 15 QPR+
+# and Android 16 phones use a 16 KB page size, and the APK ships
+# `lib/arm64-v8a/libsb_shell_phone_lib.so` uncompressed with
+# `extractNativeLibs=false`, so bionic mmaps the library straight out of the
+# APK and refuses a 4 KB-aligned ELF:
+#
+#   dlopen failed: ".../libsb_shell_phone_lib.so" has bad ELF magic:
+#     program alignment (4096) cannot be smaller than system page size (16384)
+#
+# The v0.1.18 release APK carried exactly that 4 KB alignment and the app
+# process died before the first frame. `-Wl,-z,max-page-size=16384` aligns every
+# PT_LOAD segment and the GNU_RELRO end to 16 KB (0x4000).
+#
+# `scripts/apk_launch_test.py` is the gate: it proves on the built APK that
+# T2 every PT_LOAD has p_align >= 0x4000 and T3 GNU_RELRO ends 16 KB aligned
+# (plus the stored/16 KB-aligned .so, the JNI symbols, the embedded frontend
+# and the signing block). Do not remove this table without replacing the flag
+# in the Android jobs' environment (CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS)
+# — a 4 KB APK does not start on current phones.
+[target.aarch64-linux-android]
+rustflags = ["-C", "link-arg=-Wl,-z,max-page-size=16384"]

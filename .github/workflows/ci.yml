@@ -112,6 +112,9 @@ jobs:
           python3 scripts/check-android-build.py
           python3 scripts/check-android-build.py --self-test
 
+      - name: APK launch gate self-test — 16 KB page-size ELF/zip fixtures accept the aligned APK and reject the 4 KB shape (no SDK, no network)
+        run: python3 scripts/apk_launch_test.py --self-test
+
       - name: Coverage gate self-test — 80.0 passes, 79.9 fails, ignored roots and generated exclusions
         run: python3 scripts/check-coverage.py --self-test
 

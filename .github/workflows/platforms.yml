@@ -418,6 +418,18 @@ jobs:
             esac
           fi
 
+      # 16 KB page size (Android 15 QPR+ / 16): the v0.1.18 release APK carried
+      # a 4 KB-aligned libsb_shell_phone_lib.so (PT_LOAD p_align=0x1000, the
+      # GNU_RELRO end 4096 past the page) and died in `dlopen` before the first
+      # frame. The linker flag `-Wl,-z,max-page-size=16384` lives in
+      # `.cargo/config.toml`; this step is the gate on the packaged APK —
+      # stored + 16 KB-aligned .so (T1), p_align >= 0x4000 (T2), the GNU_RELRO
+      # end 16 KB aligned (T3), the JNI symbols of the Kotlin external funs
+      # (T4), the embedded frontend (T5) and the signing block (T6). Before the
+      # upload: a 4 KB APK is never artifacted.
+      - name: Assert the APK launch invariants (16 KB page size, JNI symbols, embedded frontend, signature)
+        run: python3 scripts/apk_launch_test.py "$RUNNER_TEMP/$APK_ASSET"
+
       - name: Upload the APK artifact
         uses: actions/upload-artifact@v4
         with:

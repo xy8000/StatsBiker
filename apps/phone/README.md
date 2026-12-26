@@ -399,6 +399,8 @@ GitHub Actions jobs are the gate:
   rules, the carried btleplug Java sources and `Ble.kt`/`Ble.init()` (BE-95),
   no location API in the phone sources and no tracked keystore.
 
+**16 KB page size.** The APK must be 16 KB page-size aligned: `lib/arm64-v8a/libsb_shell_phone_lib.so` ships uncompressed with `extractNativeLibs=false`, so bionic mmaps the `.so` straight out of the APK and refuses a library whose ELF program headers are only 4 KB aligned (`program alignment (4096) cannot be smaller than system page size (16384)`) — the v0.1.18 release APK died in `dlopen` before the first frame on Android 15 QPR+/16. NDK r27d (pinned in both Android jobs) does not default to 16 KB, so `.cargo/config.toml` passes `-Wl,-z,max-page-size=16384` for `aarch64-linux-android`; `scripts/apk_launch_test.py` is the gate (run by `platforms.yml` `android (apk, aarch64)` and `release.yml` `android` on the packaged APK before the artifact upload, and `--self-test` in the `ci.yml` `design` job) — it asserts the stored + 16 KB-aligned `.so`, `p_align >= 0x4000` on every `PT_LOAD`, the 16 KB-aligned `GNU_RELRO` end, the JNI symbol of every Kotlin `external fun`, the embedded frontend and the APK Signing Block. A real launch is still only proven on a device (§7 step 6 of the plan).
+
 Locally: `cargo check -p sb-shell-phone`, `cargo fmt --all --check`,
 `cargo clippy -p sb-shell-phone --all-targets -- -D warnings` (default
 features need no system libraries); `--features shell` needs webkit2gtk.

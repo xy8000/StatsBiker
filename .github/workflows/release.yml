@@ -785,6 +785,15 @@ jobs:
           (cd dist && sha256sum -c "$APK_ASSET.sha256")
           ls -l dist
 
+      # 16 KB page size (Android 15 QPR+ / 16): the packaged release APK must
+      # carry the 16 KB-aligned libsb_shell_phone_lib.so (`.cargo/config.toml`'s
+      # `-Wl,-z,max-page-size=16384`) — a 4 KB PT_LOAD alignment dies in
+      # `dlopen` on current phones before the first frame (v0.1.18 did). The
+      # gate runs on `dist/statsbiker-<v>-android-arm64-v8a.apk` before the
+      # upload: a 4 KB release APK is never published.
+      - name: Assert the APK launch invariants (16 KB page size, JNI symbols, embedded frontend, signature)
+        run: python3 scripts/apk_launch_test.py "dist/$APK_ASSET"
+
       # upload-artifact@v4 keeps artifact names unique within a workflow run,
       # so the Android asset set travels as `release-assets-android`; the
       # `release` job downloads it into dist/ beside the laptop's
