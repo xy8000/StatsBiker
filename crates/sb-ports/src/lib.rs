@@ -44,6 +44,7 @@ pub mod store_export;
 pub mod store_restore;
 pub mod sync;
 pub mod trainer;
+pub mod workout_import;
 
 pub use backup_files::{BackupFilesPort, WrittenBackup};
 pub use capabilities::{HostCapabilities, HostCapabilitiesPort};
@@ -68,7 +69,7 @@ pub use import::{
     ImportAuditLog, ImportAuditOutcome, ImportAuditPort, ImportListOutcome, ImportListReport,
     ImportListRequest, ImportSourcePort, RemoteImportActivity, import_enabled,
 };
-pub use library::{LibraryLoad, LibrarySourcePort, StarterRestore};
+pub use library::{ImportedTemplatePort, LibraryLoad, LibrarySourcePort, StarterRestore};
 pub use planned::{PlannedEntry, PlannedEntryPort};
 pub use radio_signals::{OsRadioSignal, RadioSignalSink};
 pub use recording::RideRecordingPort;
@@ -113,4 +114,7 @@ pub use trainer::{
     Ack, BodyLocation, Capabilities, DeviceKind, DiscoveredTrainer, MissingCharacteristic,
     MissingCharacteristics, READ_ONLY_TRAINER_REASON, SampleTick, ScanCancel, ScanHandle,
     SensorFacts, TrainerPort,
+};
+pub use workout_import::{
+    WorkoutImportReport, WorkoutImportRequest, WorkoutImportSourcePort, WorkoutReadOutcome,
 };
