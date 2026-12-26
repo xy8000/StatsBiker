@@ -48,7 +48,20 @@ Checks (one PASS/FAIL line each):
      `de.xy8000.statsbiker.SbApplication` aapt2 resolves it to in the APK
      — the Application subclass whose `onCreate` writes the launch breadcrumb
      and installs the uncaught-exception handler, so a death before the first
-     frame leaves a report behind.
+     frame leaves a report behind;
+  T8 every Tauri plugin the shared shell registers at runtime
+     (`.plugin(tauri_plugin_X::init())` in `crates/sb-shell-core/src/lib.rs`)
+     has its Android Kotlin class in the dex (`Lapp/tauri/dialog/DialogPlugin;`)
+     and the phone app root (`apps/phone/src-tauri/Cargo.toml`) depends on the
+     plugin crate directly (enabled by its `shell` feature) — tauri-build's
+     `mobile::generate_gradle_files` writes `tauri.settings.gradle` and
+     `app/tauri.build.gradle.kts` from the `DEP_<links>_ANDROID_LIBRARY_PATH`
+     metadata of the app root's own build script, and Cargo passes none of a
+     transitive dependency's metadata: declared only in `sb-shell-core`, the
+     plugin's gradle project never reached the APK and the app died before the
+     first frame with
+     `Caused by: java.lang.ClassNotFoundException: app.tauri.dialog.DialogPlugin`
+     in `WryActivity.getAppClass`.
 
 Exit code 1 and `BLOCKER` lines on any FAIL.
 """
@@ -75,7 +88,7 @@ TAURI_CONF_ASSET = "assets/tauri.conf.json"
 ROOT = Path(__file__).resolve().parent.parent
 KOTLIN_ROOT_REL = "apps/phone/src-tauri/gen/android/app/src/main/java"
 
-CHECK_IDS = ("T1", "T2", "T3", "T4", "T5", "T6", "T7")
+CHECK_IDS = ("T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8")
 
 # T7 (PLT-25): the Application subclass declared in the manifest and packaged
 # in the dex. The class descriptor is a dex string-pool entry; its MUTF-8 bytes
@@ -86,6 +99,23 @@ APPLICATION_CLASS_DESCRIPTOR = "Lde/xy8000/statsbiker/SbApplication;"
 # name in the packaged binary manifest to the fully qualified class name.
 APPLICATION_MANIFEST_NAME = ".SbApplication"
 APPLICATION_MANIFEST_NAMES = (APPLICATION_MANIFEST_NAME, APPLICATION_CLASS_NAME)
+
+# T8: the Tauri plugins the shared shell registers at runtime each bring an
+# Android Kotlin class (`app.tauri.<word>.<Word>Plugin`). The plugin's gradle
+# project enters the APK only when the phone app root names the plugin crate
+# as a *direct* dependency: tauri-build::mobile::generate_gradle_files reads
+# the `DEP_<links>_ANDROID_LIBRARY_PATH` metadata of the build script's own
+# dependencies only (Cargo passes no transitive metadata), so a plugin declared
+# only in `sb-shell-core` is linked into the Rust shell while its Kotlin class
+# is missing from the dex — the app dies before the first frame:
+#   Caused by: java.lang.ClassNotFoundException: app.tauri.dialog.DialogPlugin
+#       at de.xy8000.statsbiker.WryActivity.getAppClass(...)
+PLUGIN_REGISTRATION_RE = re.compile(r"\.plugin\(\s*tauri_plugin_([a-z0-9_]+)::init\(\)")
+TAURI_PLUGIN_ANDROID_CLASSES: dict[str, tuple[str, ...]] = {
+    "dialog": ("Lapp/tauri/dialog/DialogPlugin;",),
+}
+SHELL_LIB_REL = "crates/sb-shell-core/src/lib.rs"
+PHONE_CARGO_REL = "apps/phone/src-tauri/Cargo.toml"
 
 # `external fun name(...)` — the Kotlin declaration of a JNI entry.
 EXTERNAL_FUN_RE = re.compile(r"\bexternal\s+fun\s+([A-Za-z_][A-Za-z0-9_]*)")
@@ -388,11 +418,46 @@ def dex_declares_application(archive: zipfile.ZipFile) -> tuple[bool, list[str]]
     return found, names
 
 
+def registered_tauri_plugins(shell_source: str) -> list[str]:
+    """The `tauri_plugin_<word>` crates the shared shell registers at runtime."""
+    seen: list[str] = []
+    for word in PLUGIN_REGISTRATION_RE.findall(shell_source):
+        if word not in seen:
+            seen.append(word)
+    return seen
+
+
+def dex_carries(archive: zipfile.ZipFile, descriptor: str) -> bool:
+    """Whether any root `classes*.dex` carries a class descriptor string."""
+    needle = descriptor.encode("utf-8")
+    names = [
+        name for name in archive.namelist() if name.endswith(".dex") and "/" not in name
+    ]
+    return any(needle in archive.read(name) for name in names)
+
+
+def repo_shell_plugin_source(root: Path = ROOT) -> str:
+    """The shared shell builder source that names the registered Tauri plugins."""
+    with (root / SHELL_LIB_REL).open(encoding="utf-8") as handle:
+        return handle.read()
+
+
+def repo_phone_cargo(root: Path = ROOT) -> str:
+    """The phone app root's Cargo manifest (the direct plugin dependency, T8)."""
+    return (root / PHONE_CARGO_REL).read_text(encoding="utf-8")
+
+
 # --------------------------------------------------------------------------- checks
 
 
-def evaluate(apk_path: Path, kotlin_sources: dict[str, str]) -> list[dict[str, Any]]:
-    """Run T1..T6 against one APK. Returns one result dict per (check, target)."""
+def evaluate(
+    apk_path: Path,
+    kotlin_sources: dict[str, str],
+    *,
+    shell_source: str | None = None,
+    phone_cargo: str | None = None,
+) -> list[dict[str, Any]]:
+    """Run T1..T8 against one APK. Returns one result dict per (check, target)."""
     apk = apk_path.read_bytes()
     results: list[dict[str, Any]] = []
 
@@ -650,6 +715,89 @@ def evaluate(apk_path: Path, kotlin_sources: dict[str, str]) -> list[dict[str, A
     except zipfile.BadZipFile as exc:
         emit("T7", False, f"{apk_path.name}: unreadable APK ({exc})", [str(exc)])
 
+    # T8: every Tauri plugin the shared shell registers has its Android Kotlin
+    # class in the dex, and the phone app root depends on the plugin crate
+    # directly so tauri-build's generated gradle project includes it.
+    if shell_source is None:
+        shell_source = repo_shell_plugin_source()
+    if phone_cargo is None:
+        phone_cargo = repo_phone_cargo()
+    plugins = registered_tauri_plugins(shell_source)
+    try:
+        with zipfile.ZipFile(apk_path) as archive:
+            if not plugins:
+                emit(
+                    "T8",
+                    False,
+                    f"{SHELL_LIB_REL}: no `.plugin(tauri_plugin_*::init())` registration found",
+                    [
+                        "the shared shell builder registers no Tauri plugin — the T8 scan "
+                        "would be vacuous; the dialog plugin's registration is what needs the "
+                        "Android class in the APK"
+                    ],
+                )
+            for word in plugins:
+                crate = f"tauri-plugin-{word}"
+                descriptors = TAURI_PLUGIN_ANDROID_CLASSES.get(word)
+                if descriptors is None:
+                    emit(
+                        "T8",
+                        False,
+                        f"tauri_plugin_{word}: no Android class descriptor is known",
+                        [
+                            f"`tauri_plugin_{word}::init()` is registered in {SHELL_LIB_REL} but "
+                            f"TAURI_PLUGIN_ANDROID_CLASSES names no dex descriptor for it — add "
+                            f"the plugin's `app.tauri.<word>.*Plugin` descriptor so T8 can check "
+                            f"that its Android class is packaged"
+                        ],
+                    )
+                    continue
+                for descriptor in descriptors:
+                    found = dex_carries(archive, descriptor)
+                    emit(
+                        "T8",
+                        found,
+                        f"dex {'carries' if found else 'does not carry'} `{descriptor}` "
+                        f"(plugin tauri_plugin_{word})",
+                        []
+                        if found
+                        else [
+                            f"no classes*.dex carries `{descriptor}` — the shared shell "
+                            f"registers tauri_plugin_{word}::init() at runtime but its Android "
+                            f"Kotlin class is not in the APK; WryActivity.getAppClass dies with "
+                            f"ClassNotFoundException before the first frame"
+                        ],
+                    )
+                declared = (
+                    re.search(rf"^\s*{re.escape(crate)}\s*=", phone_cargo, re.M) is not None
+                )
+                shell_feature = re.search(r"^shell\s*=\s*\[([^\]]*)\]", phone_cargo, re.M)
+                enabled = shell_feature is not None and f"dep:{crate}" in shell_feature.group(1)
+                ok = declared and enabled
+                emit(
+                    "T8",
+                    ok,
+                    f"{PHONE_CARGO_REL} {'declares' if ok else 'does not declare'} `{crate}` "
+                    f"as a direct dependency under `shell`"
+                    + (
+                        ""
+                        if ok
+                        else f" (dependency line: {'yes' if declared else 'no'}, "
+                        f"`shell` feature: {'yes' if enabled else 'no'})"
+                    ),
+                    []
+                    if ok
+                    else [
+                        f"{PHONE_CARGO_REL} must name `{crate}` directly (optional, enabled "
+                        f"by the `shell` feature): tauri-build::mobile::generate_gradle_files "
+                        f"reads the DEP_<links>_ANDROID_LIBRARY_PATH metadata of the app root's "
+                        f"own dependencies only, so the plugin's gradle project (`:{crate}`) "
+                        f"is missing from the APK otherwise"
+                    ],
+                )
+    except zipfile.BadZipFile as exc:
+        emit("T8", False, f"{apk_path.name}: unreadable APK ({exc})", [str(exc)])
+
     order = {tid: index for index, tid in enumerate(CHECK_IDS)}
     results.sort(key=lambda item: order.get(item["id"], 99))
     return results
@@ -891,12 +1039,16 @@ def build_axml(application_name: str | None) -> bytes:
     return struct.pack("<HHI", 0x0003, 8, 8 + len(body)) + bytes(body)
 
 
-def build_dex(include_application: bool = True) -> bytes:
-    """A dex-shaped fixture: the header and the class descriptor string only."""
+def build_dex(
+    include_application: bool = True,
+    plugin_descriptors: tuple[str, ...] = TAURI_PLUGIN_ANDROID_CLASSES["dialog"],
+) -> bytes:
+    """A dex-shaped fixture: the header and the class descriptor strings only."""
     descriptor = (
         APPLICATION_CLASS_DESCRIPTOR if include_application else "Lde/xy8000/statsbiker/MainActivity;"
     )
-    return b"dex\n035\x00" + b"\x00" * 24 + descriptor.encode("utf-8") + b"\x00" * 8
+    extra = b"".join(d.encode("utf-8") + b"\x00" * 8 for d in plugin_descriptors)
+    return b"dex\n035\x00" + b"\x00" * 24 + descriptor.encode("utf-8") + b"\x00" * 8 + extra
 
 
 def build_apk(
@@ -911,6 +1063,7 @@ def build_apk(
     manifest_present: bool = True,
     manifest_application: str | None = APPLICATION_MANIFEST_NAME,
     dex_application: bool = True,
+    dex_plugins: tuple[str, ...] = TAURI_PLUGIN_ANDROID_CLASSES["dialog"],
 ) -> None:
     """Write a synthetic APK; the .so's data offset is 16 KB aligned unless
     `misaligned` (then off by 0x800)."""
@@ -922,7 +1075,7 @@ def build_apk(
                 archive.writestr("assets/tauri.conf.json", '{"productName": "StatsBiker"}')
             if manifest_present:
                 archive.writestr("AndroidManifest.xml", build_axml(manifest_application))
-            archive.writestr("classes.dex", build_dex(dex_application))
+            archive.writestr("classes.dex", build_dex(dex_application, dex_plugins))
             if pad > 0:
                 padding = zipfile.ZipInfo("assets/pad.bin")
                 padding.compress_type = zipfile.ZIP_STORED
@@ -1004,16 +1157,20 @@ def self_test() -> int:
     def run(label: str, expect: dict[str, bool], needles: dict[str, Any] | None = None, **kwargs: Any) -> None:
         so_kwargs = {}
         apk_kwargs = {}
+        evaluate_kwargs = {}
         for key in ("p_align", "relro_end_mod", "symbols", "frontend"):
             if key in kwargs:
                 so_kwargs[key] = kwargs.pop(key)
+        for key in ("shell_source", "phone_cargo"):
+            if key in kwargs:
+                evaluate_kwargs[key] = kwargs.pop(key)
         kotlin = kwargs.pop("kotlin", VALID_KOTLIN)
         apk_kwargs.update(kwargs)
         so = build_elf64(**so_kwargs)
         with tempfile.TemporaryDirectory() as tmp:
             apk = Path(tmp) / "fixture.apk"
             build_apk(apk, so, **apk_kwargs)
-            results = evaluate(apk, kotlin)
+            results = evaluate(apk, kotlin, **evaluate_kwargs)
             check(label, results, expect, needles)
 
     all_pass = {tid: True for tid in CHECK_IDS}
@@ -1148,6 +1305,50 @@ def self_test() -> int:
         symbols=VALID_SYMBOLS,
     )
 
+    # T8: the dialog plugin's Android class must be packaged (the crash was
+    # `ClassNotFoundException: app.tauri.dialog.DialogPlugin` in
+    # WryActivity.getAppClass) …
+    dialog_descriptor = TAURI_PLUGIN_ANDROID_CLASSES["dialog"][0]
+    run(
+        "dex without the dialog plugin class",
+        {**all_pass, "T8": False},
+        {"T8": dialog_descriptor},
+        dex_plugins=(),
+        symbols=VALID_SYMBOLS,
+    )
+    # … and the phone app root must depend on the plugin crate directly, under
+    # `shell`: the transitive declaration in sb-shell-core gives the phone's
+    # build script no DEP_<links>_ANDROID_LIBRARY_PATH metadata.
+    repo_cargo = repo_phone_cargo()
+    without_dialog = re.sub(r"dep:tauri-plugin-dialog", "dep:other", repo_cargo)
+    without_dialog = re.sub(r"(?m)^\s*tauri-plugin-dialog\s*=.*$", "", without_dialog)
+    if without_dialog == repo_cargo:
+        failures.append(
+            "T8 self-test: repository phone Cargo.toml names no direct tauri-plugin-dialog"
+        )
+    else:
+        run(
+            "phone Cargo.toml without the direct dialog dependency",
+            {**all_pass, "T8": False},
+            {"T8": "tauri-plugin-dialog"},
+            phone_cargo=without_dialog,
+            symbols=VALID_SYMBOLS,
+        )
+    run(
+        "shell without any Tauri plugin registration",
+        {**all_pass, "T8": False},
+        {"T8": "tauri_plugin_"},
+        shell_source="pub fn run() {}\n",
+        symbols=VALID_SYMBOLS,
+    )
+    run(
+        "shell registers an unknown plugin",
+        {**all_pass, "T8": False},
+        {"T8": "TAURI_PLUGIN_ANDROID_CLASSES"},
+        shell_source="fn run() { Builder::default().plugin(tauri_plugin_notification::init()); }\n",
+        symbols=VALID_SYMBOLS,
+    )
+
     # The real Kotlin bridge still maps to the four JNI entries.
     real_symbols, problems = kotlin_jni_symbols(repo_kotlin_sources())
     if problems:
@@ -1170,6 +1371,26 @@ def self_test() -> int:
     if not any("class SbApplication" in text for text in repo_kotlin_sources().values()):
         failures.append("repository Kotlin sources no longer declare `class SbApplication`")
 
+    # The repository shell builder and phone manifest agree with T8's expectation.
+    repo_plugins = registered_tauri_plugins(repo_shell_plugin_source())
+    if not repo_plugins:
+        failures.append(
+            f"repository {SHELL_LIB_REL} registers no Tauri plugin — T8 would be vacuous"
+        )
+    for word in repo_plugins:
+        if word not in TAURI_PLUGIN_ANDROID_CLASSES:
+            failures.append(
+                f"T8: tauri_plugin_{word} has no dex descriptor in "
+                "TAURI_PLUGIN_ANDROID_CLASSES"
+            )
+        crate = f"tauri-plugin-{word}"
+        if not re.search(rf"(?m)^\s*{re.escape(crate)}\s*=", repo_phone_cargo()):
+            failures.append(
+                f"repository {PHONE_CARGO_REL} names no direct dependency `{crate}` — "
+                "tauri-build cannot generate its gradle project (WryActivity.getAppClass "
+                "dies with ClassNotFoundException before the first frame)"
+            )
+
     if failures:
         for failure in failures:
             print(f"FAIL  apk_launch_test --self-test: {failure}")
@@ -1178,7 +1399,8 @@ def self_test() -> int:
         "PASS  apk_launch_test --self-test: synthetic ELF/zip fixtures accept the 16 KB-aligned "
         "APK and reject 4 KB PT_LOAD alignment (0x1000), misaligned GNU_RELRO (%16K=4096), "
         "deflated/misaligned .so (T1), missing JNI symbols (T4), a missing embedded frontend "
-        "(T5), an unsigned APK (T6) and a missing/unpackaged SbApplication (T7); the four "
+        "(T5), an unsigned APK (T6), a missing/unpackaged SbApplication (T7) and a Tauri plugin "
+        "whose Android class or direct phone dependency is missing (T8); the four "
         "repository Kotlin external funs map to "
         + ", ".join(VALID_SYMBOLS)
     )
@@ -1218,7 +1440,16 @@ def main(argv: list[str]) -> int:
             "(the JNI scan would be vacuous)"
         )
         return 1
-    return report(apk_path, evaluate(apk_path, kotlin))
+    root = Path(args.repo_root)
+    return report(
+        apk_path,
+        evaluate(
+            apk_path,
+            kotlin,
+            shell_source=repo_shell_plugin_source(root),
+            phone_cargo=repo_phone_cargo(root),
+        ),
+    )
 
 
 if __name__ == "__main__":
