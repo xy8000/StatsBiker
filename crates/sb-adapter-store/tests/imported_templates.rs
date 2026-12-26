@@ -304,6 +304,21 @@ fn an_absent_folder_is_an_empty_library_and_an_unknown_import_field_fails_to_loa
 }
 
 #[test]
+fn the_read_only_folder_creates_nothing_and_seeds_nothing() {
+    // SYNC-17 (UI-50): the library read names the import provenance through
+    // the read-only folder — no directory, no starter seed, no file.
+    let dir = TempDir::new("readonly");
+    let folder = TemplateFolder::open_existing_in_data_dir(dir.dir());
+    assert_eq!(folder.dir(), dir.dir().join(WORKOUTS_DIR_NAME));
+    assert!(folder.library_templates().unwrap().is_empty());
+    assert!(
+        !dir.dir().join(WORKOUTS_DIR_NAME).exists(),
+        "a read creates no template folder"
+    );
+    assert_eq!(fs::read_dir(dir.dir()).unwrap().count(), 0);
+}
+
+#[test]
 fn an_id_that_cannot_name_a_file_is_refused_and_nothing_is_written() {
     let (dir, folder) = empty_folder("badid");
     let mut imported = imported("46696127", "Big Gear Grinds");

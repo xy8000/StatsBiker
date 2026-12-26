@@ -66,7 +66,9 @@
           "times": 2
         },
         "ftpW": 225
-      }
+      },
+      "importSource": null,
+      "sourceRemoved": false
     }
   ],
   "slots": [
@@ -150,7 +152,9 @@
               "times": 2
             },
             "ftpW": 225
-          }
+          },
+          "importSource": null,
+          "sourceRemoved": false
         }
       ]
     },
@@ -256,7 +260,9 @@
               "times": 3
             },
             "ftpW": 225
-          }
+          },
+          "importSource": null,
+          "sourceRemoved": false
         }
       ]
     },
@@ -362,7 +368,9 @@
               "times": 3
             },
             "ftpW": 225
-          }
+          },
+          "importSource": null,
+          "sourceRemoved": false
         }
       ]
     },
@@ -427,12 +435,15 @@
             ],
             "repeat": null,
             "ftpW": 225
-          }
+          },
+          "importSource": null,
+          "sourceRemoved": false
         }
       ]
     }
   ],
   "preselectedId": "starter-sweet-spot-3x10",
   "loadedCount": 5,
-  "failedCount": 0
+  "failedCount": 0,
+  "importEnabled": false
 }

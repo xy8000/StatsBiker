@@ -90,6 +90,7 @@ pub fn run<R: tauri::Runtime>(context: tauri::Context<R>) -> tauri::Result<()> {
             commands::home_state,
             commands::workout_library,
             commands::restore_starter_workouts,
+            commands::import_workouts_now,
             commands::choose_workout,
             commands::set_repeats,
             commands::pre_ride_check,

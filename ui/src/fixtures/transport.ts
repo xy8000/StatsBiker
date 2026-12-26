@@ -85,6 +85,9 @@ import syncStatusRejectedFixture from "../../tests/fixtures/sync-status-rejected
 import syncStatusSheetsFixture from "../../tests/fixtures/sync-status-sheets.json";
 import syncSwitchesFixture from "../../tests/fixtures/sync-switches.json";
 import workoutLibraryFixture from "../../tests/fixtures/workout-library.json";
+import workoutLibraryImportedFixture from "../../tests/fixtures/workout-library-imported.json";
+import workoutImportRunFixture from "../../tests/fixtures/workout-import-run.json";
+import workoutImportRefusalFixture from "../../tests/fixtures/workout-import-refusal.json";
 import type { AthleteValuesDto, DeviceLineDto, ErrorDto, FieldMappingDto, GoControlMode, LiveReadoutDto, RetentionPolicyDto, SessionStateDto, SetupAthleteDto, SetupDto, SetupPermissionRowDto, SyncStatusDto, Transport } from "../ipc";
 
 /**
@@ -130,7 +133,8 @@ export const FIXTURE_SETS = [
   "sync-sheets",
   "backup-newer",
   "first-run",
-  "setup-rows"
+  "setup-rows",
+  "imported"
 ] as const;
 
 export type FixtureSetName = (typeof FIXTURE_SETS)[number];
@@ -217,6 +221,9 @@ const DEFAULT_TABLE: Readonly<Record<string, unknown>> = {
   // The Settings `Restore starter workouts` answer (UI-42, WKT-25, BE-74):
   // `added` / `kept` are starter template ids; the screen shows their lengths.
   restore_starter_workouts: restoreStarterWorkoutsFixture,
+  // The library import run (SYNC-17, UI-50): one clean `import_workouts_now`
+  // answer — the `imported` set answers with refusals instead.
+  import_workouts_now: workoutImportRunFixture,
   // The backup and restore flow (UI-44, DATA-10, BE-73): the core's suggested
   // backup file name, the written backup state, the facts of a chosen document
   // and the restore report, plus the path the fixture open dialog returns. The
@@ -574,7 +581,18 @@ const FIXTURES: Record<FixtureSetName, Readonly<Record<string, unknown>>> = {
   // `denied` / `notAsked`) and a stored athlete block: `?route=setup&fixture=
   // setup-rows` shows the purpose block, the rows with the denied
   // explanation, the `Open settings` and `Retry` actions, and both steppers.
-  "setup-rows": { ...fixtureSet(sessionStateFixture), setup_state: setupStateRowsFixture }
+  "setup-rows": { ...fixtureSet(sessionStateFixture), setup_state: setupStateRowsFixture },
+  // The imported templates in the library (SYNC-17, UI-50): the `template/
+  // library download` switch is on (`importEnabled: true`), two imported rows
+  // sit in YOUR WORKOUTS — one with its source, one whose workout the source
+  // deleted (`sourceRemoved: true`) — and `import_workouts_now` answers a run
+  // with two refused workouts, so `?route=choose&fixture=imported` reaches the
+  // source word, the `source removed` state and the count-only refusal dialog.
+  imported: {
+    ...fixtureSet(sessionStateFixture),
+    workout_library: workoutLibraryImportedFixture,
+    import_workouts_now: workoutImportRefusalFixture
+  }
 };
 
 export function isFixtureSetName(value: string): value is FixtureSetName {

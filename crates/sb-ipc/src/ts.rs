@@ -31,7 +31,7 @@ use crate::{
     PlannedEntryDto, PreRideDto, ProfileBlockDto, ProfileRepeatDto, RepeatControlDto, RideGraphDto,
     RideStateDto, SampleDto, SaveSettingsDto, SessionStateDto, SignalDto, StarterRestoreDto,
     SummaryDto, SummaryIntervalDto, SweetSpotDto, SyncStateDto, TargetDto, TargetValueDto,
-    WorkoutLibraryDto, WorkoutProfileDto, WorkoutSummaryDto, ZoneShareDto,
+    WorkoutImportRunDto, WorkoutLibraryDto, WorkoutProfileDto, WorkoutSummaryDto, ZoneShareDto,
 };
 use crate::{
     CapabilityRowDto, DiagnosticsDto, DiagnosticsReportDto, ErrorReportDto, ErrorReportsDto,
@@ -82,6 +82,7 @@ pub fn typescript() -> String {
         WorkoutSummaryDto::decl(&cfg),
         LibrarySlotDto::decl(&cfg),
         WorkoutLibraryDto::decl(&cfg),
+        WorkoutImportRunDto::decl(&cfg),
         StarterRestoreDto::decl(&cfg),
         PlannedEntryDto::decl(&cfg),
         DeviceLineDto::decl(&cfg),

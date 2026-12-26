@@ -117,6 +117,57 @@
   box-shadow: inset 3px 0 0 var(--color-accent-brand);
 }
 
+/* SYNC-17 (UI-50): the import control sits above YOUR WORKOUTS and exists
+ * only while the intervals `template/library download` switch is on — the
+ * screen attaches it to the library only then. */
+.sb-screen-choose-workout__import {
+  display: flex;
+  justify-content: flex-end;
+  padding-inline: var(--space-4);
+  padding-block-end: var(--space-2);
+}
+
+/* The analysis density turns the shared button 40 px tall at the wide layout;
+ * the import control keeps the 44 px target floor (NFR-63, PW-01 gate). */
+.sb-screen-choose-workout__import > sb-button-secondary {
+  min-block-size: var(--density-target-min);
+}
+
+/* The import provenance line of an imported row (SYNC-17): the source word
+ * (`Intervals.icu`) and the `source removed` state word in the status-warning
+ * tone (style-guide §9: a status is a dot or a word, never a button). */
+.sb-screen-choose-workout__provenance {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding-inline: var(--space-4);
+  padding-block-end: var(--space-2);
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.2728;
+  letter-spacing: 0.01em;
+  color: var(--color-text-secondary);
+}
+
+.sb-screen-choose-workout__source-removed {
+  font-weight: 600;
+  color: var(--color-status-warning);
+}
+
+/* Both dialogs (the WKT-13 library error and the SYNC-17 import refusal)
+ * keep their actions at the 44 px target floor at analysis density too
+ * (NFR-63, PW-01 gate). */
+.sb-screen-choose-workout__scrim sb-button-primary,
+.sb-screen-choose-workout__scrim sb-button-secondary {
+  min-block-size: var(--density-target-min);
+}
+
+/* Inside the wide row button (which owns its 16 px inset) the provenance
+ * line takes no padding of its own. */
+.sb-screen-choose-workout[data-layout="wide"] .sb-screen-choose-workout__provenance {
+  padding: 0;
+}
+
 .sb-screen-choose-workout__thumb {
   padding-block-end: var(--space-4);
   padding-inline: var(--space-4);

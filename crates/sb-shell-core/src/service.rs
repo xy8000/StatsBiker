@@ -54,17 +54,18 @@ use sb_ipc::{
     ConnectionLogExportDto, ConnectionLogPreviewDto, DeleteRideResultDto, DeviceLineDto,
     DeviceReadingsDto, DevicesDto, DiagnosticsDto, DiagnosticsReportDto, DuplicateCandidateDto,
     ErrorDto, ErrorReportsDto, EstimateMaxHrDto, ExportFormatDto, ExportPreviewDto,
-    ExportResultDto, FieldMappingDto, HistoryDto, HistoryQueryDto, HomeDto, MergeResultDto,
-    MergeRidesDto, PairedDto, PreRideContext, PreRideDto, RestorePreviewDto, RestoreResultDto,
-    RetentionPolicyDto, RetentionPreviewDto, RetentionStateDto, RideSyncFacts, SaveAthleteNameDto,
-    SaveMaxHrDto, SaveSettingsDto, ScanResultDto, SchemaRollbackDto, SchemaStatusDto,
-    SessionStateDto, SetupDto, StarterRestoreDto, StatusExtras, SummaryDto, SyncAuditDto,
-    SyncAuditExportDto, SyncAuditPreviewDto, SyncConflictDto, SyncProbeDto, SyncStatusDto,
-    SyncSwitchesDto, WorkoutLibraryDto, apply_ride_sync, athlete_settings_dto, athlete_values_dto,
+    ExportResultDto, FieldMappingDto, HistoryDto, HistoryQueryDto, HomeDto, LibraryImports,
+    LibraryRowImport, MergeResultDto, MergeRidesDto, PairedDto, PreRideContext, PreRideDto,
+    RestorePreviewDto, RestoreResultDto, RetentionPolicyDto, RetentionPreviewDto,
+    RetentionStateDto, RideSyncFacts, SaveAthleteNameDto, SaveMaxHrDto, SaveSettingsDto,
+    ScanResultDto, SchemaRollbackDto, SchemaStatusDto, SessionStateDto, SetupDto,
+    StarterRestoreDto, StatusExtras, SummaryDto, SyncAuditDto, SyncAuditExportDto,
+    SyncAuditPreviewDto, SyncConflictDto, SyncProbeDto, SyncStatusDto, SyncSwitchesDto,
+    WorkoutLibraryDto, apply_ride_sync, athlete_settings_dto, athlete_values_dto,
     backup_preview_dto, backup_result_dto, connection_log_export_dto, connection_log_preview_dto,
     delete_ride_result_dto, device_entry_line, device_readings_dto, devices_dto, diagnostics_dto,
     diagnostics_report_dto, duplicate_candidates_dto, error_reports_dto, export_preview_dto,
-    export_result_dto, field_mapping_dto, history_dto, library_dto, merge_result_dto,
+    export_result_dto, field_mapping_dto, history_dto, library_dto_with_imports, merge_result_dto,
     planned_entry_dto, pre_ride_dto, restore_preview_dto, restore_result_dto,
     retention_preview_dto, retention_state_dto, ride_detail_dto, scan_result_dto,
     schema_rollback_dto, schema_status_dto, session_state, setup_view_dto, starter_restore_dto,
@@ -73,10 +74,10 @@ use sb_ipc::{
 };
 use sb_ports::{
     AthleteSettings, AthleteValueDirection, ErrorReportPort, HistoryRange, HistorySort,
-    HostCapabilities, OsRadioSignal, PortError, RememberedDevice, RideLogPort, RideRecordingPort,
-    ScanCancel, ScreenAwakePort, Secret, SetupPermissionRow, SyncDestination, SyncQueuePort,
-    SyncRemoteCheckPort, SyncSwitchKind, SyncSwitchesPort, TrainerGearWattsPort, UploadPort,
-    UploadReport,
+    HostCapabilities, ImportedTemplatePort, OsRadioSignal, PortError, RememberedDevice,
+    RideLogPort, RideRecordingPort, ScanCancel, ScreenAwakePort, Secret, SetupPermissionRow,
+    SyncDestination, SyncQueuePort, SyncRemoteCheckPort, SyncSwitchKind, SyncSwitchesPort,
+    TrainerGearWattsPort, UploadPort, UploadReport,
 };
 
 use crate::clock::{local_backup_stamp, local_date, local_stamp};
@@ -952,16 +953,52 @@ impl ShellInner {
     }
 
     /// `workout_library` (UI-09, tap 1): the four slots, user workouts and
-    /// the pre-selected row, each with its thumbnail profile.
+    /// the pre-selected row, each with its thumbnail profile. An imported
+    /// template carries its source word and `source removed` mark and
+    /// `importEnabled` mirrors the `template/library download` switch
+    /// (SYNC-17, UI-50) — both read from the template folder's own `import`
+    /// blocks (BE-86), so the library row and the stored file never disagree.
     pub(crate) fn workout_library(&mut self) -> Result<WorkoutLibraryDto, ErrorDto> {
         let today = self.today()?;
         self.refresh_preselection(&today)?;
         let preselected = self.host.preselect_id();
-        Ok(library_dto(
+        let imports = self.library_imports()?;
+        Ok(library_dto_with_imports(
             self.host.library(),
             preselected.as_ref(),
             self.settings.ftp_w,
+            &imports,
         ))
+    }
+
+    /// The import provenance of the library read (SYNC-17, UI-50): each
+    /// imported template's source word and `source removed` mark from the
+    /// template files' `import` blocks, keyed by template id, plus whether
+    /// the intervals `template/library download` switch is on. A starter or
+    /// the athlete's own template carries no provenance and no entry here.
+    fn library_imports(&mut self) -> Result<LibraryImports, ErrorDto> {
+        let enabled = self
+            .sync_store
+            .sync_switches(SYNC_DESTINATION)
+            .map_err(port_error)?
+            .is_on(SyncSwitchKind::TemplateLibrary);
+        let data_dir = self.store_data_dir()?;
+        let folder = TemplateFolder::open_existing_in_data_dir(&data_dir);
+        let templates = folder.library_templates().map_err(port_error)?;
+        let rows = templates
+            .into_iter()
+            .filter_map(|entry| {
+                let provenance = entry.provenance?;
+                Some((
+                    entry.template.id.as_str().to_owned(),
+                    LibraryRowImport {
+                        source: provenance.source.word(),
+                        source_removed: provenance.source_removed,
+                    },
+                ))
+            })
+            .collect();
+        Ok(LibraryImports { rows, enabled })
     }
 
     /// `restore_starter_workouts` (WKT-25, BE-74, D-V4-14): re-add every
@@ -2093,23 +2130,52 @@ impl ShellInner {
     pub(crate) fn import_workouts_now(&mut self) -> Result<sb_app::WorkoutImportRun, ErrorDto> {
         let now_ms = self.runtime.clock.epoch_millis() as i64;
         let data_dir = self.store_data_dir()?;
-        let runtime = &self.runtime;
-        let source = sb_adapter_sync::IntervalsUpload::new(
-            runtime.destination_base_url(SyncDestination::Intervals),
-        );
-        let folder =
-            TemplateFolder::open_in_data_dir(&data_dir, &runtime.log).map_err(port_error)?;
-        let mut records = self.sync_store.reopen().map_err(port_error)?;
-        let mut audit = self.sync_store.reopen().map_err(port_error)?;
-        let mut ports = sb_app::WorkoutImportPorts {
-            switches: &runtime.log,
-            records: &mut records,
-            secrets: runtime.secrets.as_ref(),
-            source: &source,
-            library: &folder,
-            audit: &mut audit,
+        let run = {
+            let ShellInner {
+                runtime,
+                sync_store,
+                ..
+            } = self;
+            let source = sb_adapter_sync::IntervalsUpload::new(
+                runtime.destination_base_url(SyncDestination::Intervals),
+            );
+            let folder =
+                TemplateFolder::open_in_data_dir(&data_dir, &runtime.log).map_err(port_error)?;
+            let mut records = sync_store.reopen().map_err(port_error)?;
+            let mut audit = sync_store.reopen().map_err(port_error)?;
+            let mut ports = sb_app::WorkoutImportPorts {
+                switches: &runtime.log,
+                records: &mut records,
+                secrets: runtime.secrets.as_ref(),
+                source: &source,
+                library: &folder,
+                audit: &mut audit,
+            };
+            sb_app::run_workout_import(&mut ports, now_ms).map_err(|error| to_error(&error))?
         };
-        sb_app::run_workout_import(&mut ports, now_ms).map_err(|error| to_error(&error))
+        // UI-50: the library read right after the run is the one that shows
+        // the imported templates and a `source removed` mark — reload the
+        // library from the template folder so the chooser lists them without a
+        // restart. A running ride is never rebuilt.
+        self.reload_library_after_import(&data_dir)?;
+        Ok(run)
+    }
+
+    /// Reload the in-memory library from the template folder after an import
+    /// run (SYNC-17, UI-50), and refresh the §8.6 pre-selection when no ride
+    /// is running — the same refresh `restore_starter_workouts` does. A
+    /// running ride keeps its plan and its host untouched (BE-85's rule).
+    fn reload_library_after_import(&mut self, data_dir: &Path) -> Result<(), ErrorDto> {
+        let folder =
+            TemplateFolder::open_in_data_dir(data_dir, &self.runtime.log).map_err(port_error)?;
+        let library = sb_app::WorkoutLibrary::load(&folder).map_err(|error| to_error(&error))?;
+        self.runtime.library = library;
+        if self.host.state() != SessionState::Running {
+            self.rebuild_host();
+            let today = self.today()?;
+            self.refresh_preselection(&today)?;
+        }
+        Ok(())
     }
 
     /// The athlete-value sync (BE-84, SYNC-15, NFR-45): one run of

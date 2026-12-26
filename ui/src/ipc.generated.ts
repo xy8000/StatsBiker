@@ -144,7 +144,17 @@ export type WorkoutProfileDto = { blocks: Array<ProfileBlockDto>, repeat: Profil
  */
 ftpW: number, };
 
-export type WorkoutSummaryDto = { id: string, name: string, description: string, starter: boolean, slotMinutes: number | null, durationS: number, blockCount: number, repeat: RepeatControlDto | null, profile: WorkoutProfileDto, };
+export type WorkoutSummaryDto = { id: string, name: string, description: string, starter: boolean, slotMinutes: number | null, durationS: number, blockCount: number, repeat: RepeatControlDto | null, profile: WorkoutProfileDto, 
+/**
+ * The import source word (`intervals`) of an imported template; `null`
+ * for a starter or the athlete's own template (SYNC-17, UI-50).
+ */
+importSource: string | null, 
+/**
+ * The imported template's workout was deleted at its source: the row
+ * stays in the library marked `source removed` (SYNC-17, UI-50).
+ */
+sourceRemoved: boolean, };
 
 export type LibrarySlotDto = { slotMinutes: number, workouts: Array<WorkoutSummaryDto>, };
 
@@ -161,7 +171,52 @@ loadedCount: number,
  * `loadedCount + failedCount` is the number of template files the
  * library attempted to read.
  */
-failedCount: number, };
+failedCount: number, 
+/**
+ * The `template/library download` switch is on: the import control
+ * exists on the library only then (SYNC-17, UI-50).
+ */
+importEnabled: boolean, };
+
+export type WorkoutImportRunDto = { 
+/**
+ * How many structured workouts the source delivered.
+ */
+total: number, 
+/**
+ * Templates added to the library (first import of that source id).
+ */
+added: number, 
+/**
+ * Unedited imported templates updated in place (revision bumped by one).
+ */
+updated: number, 
+/**
+ * Templates edited locally and kept byte-identical (the incoming
+ * structure stayed a proposal, PLT-17).
+ */
+keptEdited: number, 
+/**
+ * Imported templates the source still holds unchanged.
+ */
+unchanged: number, 
+/**
+ * Templates the source no longer holds, now marked `source removed`.
+ */
+removed: number, 
+/**
+ * Templates whose source workout came back, the mark cleared.
+ */
+restored: number, 
+/**
+ * How many workouts of the batch were refused whole (count only).
+ */
+refused: number, 
+/**
+ * The `WorkoutImportStop` word of an early stop; `null` when the run
+ * completed.
+ */
+stop: string | null, };
 
 export type StarterRestoreDto = { 
 /**

@@ -5257,3 +5257,59 @@ reserved without insets; Setup heading moves down by the top inset and
 Continue ends above the bottom band; Home tab bar above the band; Ready-to-
 ride keeps GO in the frame with no document scroll; layout gate clean in both
 states).
+
+## Imported templates in the library — source, source removed, the refused count (UI-50, v0.4 implementation plan order 53)
+
+The chooser list (02 Choose workout / L01 Workouts) marks an imported template
+with its source and a `source removed` state, offers the Intervals.icu import
+control only while the `template/library download` switch is on, and reports a
+run's refused workouts as the **count only** dialog (WKT-13's shape). Ungated
+(Q44 = a: no release gate); BE-86's run is on `main`.
+
+| Piece | Where | What it is |
+|---|---|---|
+| Contract | `crates/sb-ipc`, `ui/src/ipc.generated.ts` | `WorkoutSummaryDto` gains `importSource: string \| null` (`intervals` for an imported template) and `sourceRemoved: boolean`; `WorkoutLibraryDto` gains `importEnabled: boolean` (the `template/library download` switch); new `WorkoutImportRunDto { total, added, updated, keptEdited, unchanged, removed, restored, refused, stop }` (the BE-86 run; `refused` is a count only, `stop` is the `WorkoutImportStop` word or `null`); `library_dto_with_imports` + `LibraryImports` / `LibraryRowImport` take the provenance keyed by template id, `library_dto` keeps its signature and reads as no imports; `workout_import_run_dto` maps the run; goldens `workout_import_run_dto.json`, `workout_library_imported_dto.json`, and the two library goldens carry the new fields; `ipc.generated.ts` regenerated (`export_ts`) |
+| Shell | `crates/sb-shell-core/src/{service,commands,lib}.rs`, `crates/sb-adapter-store/src/templates.rs` | `workout_library` reads the import provenance from the template files' `import` blocks through the new read-only `TemplateFolder::open_existing_in_data_dir` (no directory, no seed — a read has no side effect) and the `template/library download` switch; `import_workouts_now {}` → `WorkoutImportRunDto` over BE-86's `Shell::import_workouts_now` seam, and the seam reloads the in-memory library from the folder after the run (a running ride is never rebuilt), so the next library read lists the imported rows and a `source removed` mark without a restart; command registered in `generate_handler!` (`check-command-registry.py` green, 88 commands) |
+| Screen | `src/screens/ChooseWorkout.ts` / `ChooseWorkout.css` | the import control (`sb-button-secondary`, `Import from Intervals.icu`) is attached above YOUR WORKOUTS **only** while `importEnabled` is true and removed otherwise, so no import control exists in the DOM with the switch off; an imported row renders a provenance line (`__provenance`, `data-import-source`, `data-source-removed`) with the source word and, for a deleted source, the `Source removed` state word in the `status.warning` tone — compact rows and the wide L01 row alike; a refused run opens its own scrim + `DialogForm`: `Could not load 2 workouts` over `2 of 9 workouts` (M = the source's delivered total), one `OK`, never a per-workout reason; a failed call is the screen's read error with Retry; a second press while a run is in flight is ignored; both dialogs keep their actions on the 44 px floor at analysis density and the import control does too |
+| Copy | `src/copy/strings.ts` | `screens.chooseWorkout.importLabel` (`Import from Intervals.icu`), `importSources.intervals` (`Intervals.icu`), `sourceRemoved` (`Source removed`), `importRefusal.*` (`Could not load`, `workout`/`workouts`, `of`, `OK`) — count words singular/plural; the counts and source words are data |
+| Fixtures | `src/fixtures/transport.ts`, `tests/fixtures/workout-library.json`, `workout-library-imported.json`, `workout-import-run.json`, `workout-import-refusal.json` | the default library carries `importEnabled: false` and `importSource: null` / `sourceRemoved: false` on every row; the new `imported` set (`?route=choose&fixture=imported`) has the switch on, two imported rows (one `sourceRemoved: true`) and an `import_workouts_now` answer of 2 refused of 9; `import_workouts_now` in the default table answers a clean run |
+
+**Recorded conflicts / deviations:**
+- **The refusal dialog reuses WKT-13's copy shape** (`Could not load N …`
+  over `N of M …`) with `workouts` as the unit: WKT-13's `M` is a template-file
+  count, here `M` is the run's `total` (the structured workouts the source
+  delivered). The dialog stays count-only — no workout name, no reason
+  (WKT-13 dropped the per-file reason on 2026-12-12; SYNC-17 says the refusal
+  is reported the same way).
+- **An imported row sits under YOUR WORKOUTS**: BE-85's conversion sets no
+  `slotMinutes` and `starter: false`, so WKT-27's partition puts it there (a
+  template not bound to a time slot). No frame draws an imported row — the
+  library list is a signed-off v0.1 surface (the card's gate) and Penpot is
+  off; the provenance line uses the existing caption token and the status
+  warning tone.
+- **No new design strings for the stop words**: a run that stops early
+  (`stop`: `switchOff`, `noCredential`, `credentialRejected`, `authRejected`,
+  `rateLimited`, `failed`) leaves the library list as the core answered —
+  nothing refused, no dialog.
+
+**Recorded follow-ups (out of this card, no new cards):**
+- `follow-up:` a template copy / delete surface does not exist for any
+  template yet (WKT-14: no in-app editor); imported templates are ordinary
+  library files, so nothing is special-cased here — the copy/delete/preview
+  surface is its own card.
+- `follow-up:` the stop word of an early-stopped import run has no on-screen
+  message on the library; the DTO carries it (`stop`) for the sync screen to
+  surface.
+
+Tests: `crates/sb-ipc/tests/workout_import_json.rs` (run DTO golden + every
+stop word, `library_dto_with_imports` provenance golden and the no-provenance
+default), `crates/sb-adapter-store/tests/imported_templates.rs` (the read-only
+folder creates and seeds nothing), `apps/laptop/src-tauri/tests/workout_import_service.rs`
+(`the_library_read_marks_imported_rows_with_their_source_and_the_source_removed_state`
+over the real store, folder and fake server), `src/screens/ChooseWorkout.test.ts`
+(the source word, the `Source removed` state, wide rows, no import control
+with the switch off, the import run + library re-read, the count-only dialog
+singular/plural, late answers dropped, a failed call as the read error),
+`src/fixtures/transport.test.ts`, `e2e/imported-templates.spec.ts` (compact
+390 and wide 1440: provenance, the import control, the refusal dialog, the
+switch-off default set, the NFR-63 six-width gate).
