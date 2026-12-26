@@ -464,6 +464,33 @@ describe("ScreenSync Field mapping entry and sheet (UI-48, SYNC-12)", () => {
     expect(screen.dto?.fieldMapping?.enabledCount).toBe(3);
   });
 
+  it("drops a refused write that arrives after unmount", async () => {
+    const pending: { reject?: (reason: unknown) => void } = {};
+    const { screen } = await mountScreen({
+      overrides: {
+        set_field_mapping: () =>
+          new Promise<FieldMappingDto>((_resolve, reject) => {
+            pending.reject = reject;
+          })
+      }
+    });
+
+    click(screen.querySelector(".sb-screen-sync__field-mapping"));
+    await flush();
+    const sheet = await openSheet(screen);
+    const description = sheet.querySelector<HTMLElement>('[data-field="description"]');
+    click(description?.querySelector<HTMLElement>(".sb-switch__control") ?? null);
+    await flush();
+    expect(screen.fieldMappingBusy).toBe(true);
+
+    // The refusal lands after the screen is gone: nothing is written into it.
+    Sync.unmount();
+    pending.reject?.({ message: 'unknown field mapping field "description"', retryable: false });
+    await flush();
+    expect(screen.fieldMappingBusy).toBe(true);
+    expect(screen.fieldMappingFailure).toBe("");
+  });
+
   it("closes without a write on the close control, the scrim and Escape", async () => {
     const { screen, calls } = await mountScreen();
     click(screen.querySelector(".sb-screen-sync__field-mapping"));

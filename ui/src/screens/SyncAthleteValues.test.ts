@@ -42,6 +42,7 @@ import {
   athleteDirectionLabel,
   athleteDirectionWord,
   athleteRecordText,
+  athleteValueSourceLabel,
   garminQueueRowMeta,
   garminQueueRowVisible,
   proposalEntryLabel
@@ -693,5 +694,98 @@ describe("ScreenSync Garmin Connect destination tile (UI-49, SYNC-10)", () => {
     );
     expect(screen.querySelector<HTMLElement>(".sb-screen-sync__athlete")?.hidden).toBe(false);
     expect(directionButtons(screen)).toHaveLength(3);
+  });
+});
+
+describe("ScreenSync athlete values — edges and late answers (UI-49)", () => {
+  it("prints an unknown athlete-value source word as-is", () => {
+    expect(athleteValueSourceLabel("whoop")).toBe("whoop");
+  });
+
+  it("keeps the stored record when a run answer carries no values object", async () => {
+    const status = await statusWith();
+    const { screen } = await mountScreen({
+      overrides: {
+        sync_status: () => status,
+        sync_athlete_values: () => ({ outcome: "unchanged", errorText: null, values: null })
+      }
+    });
+
+    click(directionButtons(screen)[2]);
+    await flush();
+
+    expect(screen.athleteBusy).toBe(false);
+    expect(screen.querySelector(".sb-screen-sync__athlete-record")?.textContent).toBe(
+      `FTP 250 W · Local · ${clockOf(1797444000000)}`
+    );
+    expect(directionButtons(screen)[2]?.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("drops an accept answer that arrives after unmount", async () => {
+    let release: (value: unknown) => void = () => {};
+    const pending = new Promise((resolve) => {
+      release = resolve;
+    });
+    const { screen } = await mountScreen({
+      overrides: { accept_athlete_value_proposal: () => pending }
+    });
+
+    click(screen.querySelector(".sb-screen-sync__proposal"));
+    await flush();
+    click(dialogButton(screen, "sb-button-primary"));
+    await flush();
+    expect(screen.proposalBusy).toBe(true);
+
+    Sync.unmount();
+    release({ ...defaultValues(), proposal: null, conflict: null });
+    await flush();
+    // The answer was dropped: the guard and the open dialog state are untouched.
+    expect(screen.proposalBusy).toBe(true);
+    expect(screen.proposalOpen).toBe(true);
+  });
+
+  it("drops a decline answer that arrives after unmount", async () => {
+    let release: (value: unknown) => void = () => {};
+    const pending = new Promise((resolve) => {
+      release = resolve;
+    });
+    const { screen } = await mountScreen({
+      overrides: { decline_athlete_value_proposal: () => pending }
+    });
+
+    click(screen.querySelector(".sb-screen-sync__proposal"));
+    await flush();
+    click(dialogButton(screen, "sb-button-secondary"));
+    await flush();
+    expect(screen.proposalBusy).toBe(true);
+
+    Sync.unmount();
+    release({ ...defaultValues(), proposal: null, conflict: null });
+    await flush();
+    expect(screen.proposalBusy).toBe(true);
+    expect(screen.proposalOpen).toBe(true);
+  });
+
+  it("drops an accept refusal that arrives after unmount", async () => {
+    let fail: (reason: unknown) => void = () => {};
+    const pending = new Promise((_resolve, reject) => {
+      fail = reject;
+    });
+    const { screen } = await mountScreen({
+      overrides: { accept_athlete_value_proposal: () => pending }
+    });
+
+    click(screen.querySelector(".sb-screen-sync__proposal"));
+    await flush();
+    click(dialogButton(screen, "sb-button-primary"));
+    await flush();
+    expect(screen.proposalBusy).toBe(true);
+
+    Sync.unmount();
+    fail({ message: "the value is outside 150-400 W", retryable: false });
+    await flush();
+    // The refusal was dropped: the guard and the open dialog state are untouched.
+    expect(screen.proposalBusy).toBe(true);
+    expect(screen.proposalFailure).toBe("");
   });
 });
