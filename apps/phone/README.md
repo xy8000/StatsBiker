@@ -328,13 +328,20 @@ one-ride and BLE pass on the phone is the operator's device acceptance at the
 stop point after order 66** (recorded on BE-98's card; checklist in
 [`docs/planning/android-apk-plan.md`](../../docs/planning/android-apk-plan.md) §7 step 6).
 
-Not here yet: the PLT-22 device
-acceptance pass (BE-105: the screen-off ride, the drawer / Active-apps
-notification, the denied-permission behaviour, the wake-lock release at finish,
-the suspended radio (Bluetooth off mid-ride) and the kill/reopen — `adb shell
-am kill de.xy8000.statsbiker` or the Task Manager `Stop`); the phone APK is
-built by `android (apk, aarch64)` on every PR
-(BE-91/BE-95/BE-97/BE-99/BE-100/BE-104) and shipped as a release asset by BE-98.
+The **PLT-22 device acceptance checklist** (BE-105) is
+[`docs/planning/android-apk-plan.md`](../../docs/planning/android-apk-plan.md)
+§7 step 6 item 7: the screen-off ride (the clock and samples carry on, no
+second ride, the drawer notification and the service in `Active apps`, the
+awake workout screen), the notification permission (the ride still records,
+the drawer empty, `Active apps` only), the reopen after a system-initiated kill
+(`adb shell am kill de.xy8000.statsbiker` or the Task Manager `Stop`), the
+suspended radio (Bluetooth off mid-ride), the Diagnostics `Background recording`
+/ `Notifications` rows against the OS grants and the report line — executed on
+the signed release APK `statsbiker-<v>-android-arm64-v8a.apk`
+(`de.xy8000.statsbiker`) and recorded on BE-105's card. **The pass itself is
+not claimed here:** the phone APK is built by `android (apk, aarch64)` on every
+PR (BE-91/BE-95/BE-97/BE-99/BE-100/BE-104) and shipped as a release asset by
+BE-98.
 
 ## Toolchain and checks
 
