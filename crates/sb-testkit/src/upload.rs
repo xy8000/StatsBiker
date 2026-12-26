@@ -35,7 +35,10 @@ use sb_ports::{
 ///
 /// `api_key` is the [`Secret`] the request carried: its `Debug` prints
 /// `Secret(••••)`, so a failing assertion never echoes the key. `fit_bytes`
-/// are the bytes the request carried, as they were sent.
+/// are the bytes the request carried, as they were sent. The mapped fields
+/// (`name`, `description`, `private`, `sport_type`) are the request's
+/// [`UploadFields`](sb_ports::UploadFields) — each `None` when the
+/// destination's field mapping opted it out (SYNC-12, BE-81).
 #[derive(Clone)]
 pub struct CapturedUpload {
     pub destination: SyncDestination,
@@ -43,7 +46,10 @@ pub struct CapturedUpload {
     pub external_id: String,
     pub file_name: String,
     pub fit_bytes: Vec<u8>,
-    pub name: String,
+    pub name: Option<String>,
+    pub description: Option<String>,
+    pub private: Option<bool>,
+    pub sport_type: Option<String>,
     pub api_key: Secret,
 }
 
@@ -56,6 +62,9 @@ impl fmt::Debug for CapturedUpload {
             .field("file_name", &self.file_name)
             .field("fit_bytes_len", &self.fit_bytes.len())
             .field("name", &self.name)
+            .field("description", &self.description)
+            .field("private", &self.private)
+            .field("sport_type", &self.sport_type)
             .field("api_key", &self.api_key)
             .finish()
     }
@@ -69,7 +78,10 @@ impl From<&UploadRequest> for CapturedUpload {
             external_id: request.external_id.clone(),
             file_name: request.file_name.clone(),
             fit_bytes: request.fit_bytes.clone(),
-            name: request.name.clone(),
+            name: request.fields.name.clone(),
+            description: request.fields.description.clone(),
+            private: request.fields.private,
+            sport_type: request.fields.sport_type.clone(),
             api_key: request.api_key.clone(),
         }
     }
@@ -468,7 +480,10 @@ mod tests {
             external_id: "statsbiker:ride-offline-0".to_string(),
             file_name: "ride.fit".to_string(),
             fit_bytes: b"FIT".to_vec(),
-            name: "Free ride".to_string(),
+            fields: sb_ports::UploadFields {
+                name: Some("Free ride".to_string()),
+                ..sb_ports::UploadFields::default()
+            },
             api_key: Secret::new("test-key-not-real"),
         };
         let failure = catch_unwind(AssertUnwindSafe(|| upload.upload(&request)))

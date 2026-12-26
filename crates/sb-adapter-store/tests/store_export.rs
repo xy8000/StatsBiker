@@ -23,8 +23,8 @@ use sb_ports::{
     DeletionReason, DuplicatesPort, FULL_STORE_FORMAT_VERSION, PlannedEntry, PlannedEntryPort,
     RememberedDevice, RememberedDevicesPort, RetentionPolicy, RetentionPort, RideLogPort, Secret,
     SecretPort, SettingsPatch, SettingsPort, StoreExportPort, SyncActor, SyncAuditEntry,
-    SyncCredentialsPort, SyncDestination, SyncQueuePort, SyncRemoteCheckPort, SyncSwitchKind,
-    SyncSwitchesPort, TrainerGearWattsPort,
+    SyncCredentialsPort, SyncDestination, SyncFieldMappingPort, SyncQueuePort, SyncRemoteCheckPort,
+    SyncSwitchKind, SyncSwitchesPort, TrainerGearWattsPort,
 };
 use sb_testkit::InMemorySecrets;
 use serde_json::{Value, json};
@@ -35,9 +35,11 @@ const CREDENTIAL_REFERENCE: &str = "statsbiker.sync.intervals";
 /// A dummy key: not a secret, stored only in `InMemorySecrets` and asserted
 /// absent from the dump.
 const DUMMY_KEY: &str = "test-key-not-real";
-/// The eight sync sections format 2 adds (BE-71, D-V4-13).
-const SYNC_SECTIONS: [&str; 8] = [
+/// The nine sync sections format 2 adds / this build emits (BE-71, BE-81,
+/// D-V4-13): the eight of BE-71 and the per-destination field mapping.
+const SYNC_SECTIONS: [&str; 9] = [
     "sync_switches",
+    "sync_field_mapping",
     "sync_queue",
     "ride_sync_state",
     "ride_sync_conflicts",
@@ -394,6 +396,12 @@ fn seeded_fixture(tag: &str) -> (TempDir, SqliteStore, TemplateFolder, InMemoryS
     store
         .record_remote_check(DESTINATION, now_ms - 2_000)
         .expect("stamp the remote check");
+    store
+        .set_field_enabled(DESTINATION, sb_ports::FieldMappingField::Description, true)
+        .expect("opt the description field in");
+    store
+        .set_field_enabled(DESTINATION, sb_ports::FieldMappingField::Name, false)
+        .expect("opt the name field out");
 
     (dir, store, folder, secrets)
 }
@@ -457,6 +465,7 @@ fn dumped_object<'a>(doc: &'a Value, table: &str) -> &'a Value {
         "ride_merges" => &doc["ride_merges"][0],
         "ride_deletions" => &doc["ride_deletions"][0],
         "sync_switches" => &doc["sync_switches"][0],
+        "sync_field_mapping" => &doc["sync_field_mapping"][0],
         "sync_queue" => &doc["sync_queue"][0],
         "ride_sync_state" => &doc["ride_sync_state"][0],
         "ride_sync_conflicts" => &doc["ride_sync_conflicts"][0],
@@ -528,6 +537,7 @@ fn the_dump_contains_every_table_and_every_column_and_parses_back() {
         "ride_merges",
         "ride_deletions",
         "sync_switches",
+        "sync_field_mapping",
         "sync_queue",
         "ride_sync_state",
         "ride_sync_conflicts",
@@ -725,6 +735,43 @@ fn the_dump_contains_every_table_and_every_column_and_parses_back() {
         doc["sync_switches"][0]["ride_upload"],
         json!(true),
         "the 0/1 flags are JSON booleans; ride_upload was switched on"
+    );
+
+    assert_eq!(doc["sync_field_mapping"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        doc["sync_field_mapping"][0]["destination"],
+        json!("intervals")
+    );
+    assert_eq!(
+        doc["sync_field_mapping"][0]["name_source"],
+        json!("Ride title")
+    );
+    assert_eq!(
+        doc["sync_field_mapping"][0]["name_enabled"],
+        json!(false),
+        "the name field was opted out"
+    );
+    assert_eq!(
+        doc["sync_field_mapping"][0]["description_source"],
+        json!("Ride notes")
+    );
+    assert_eq!(
+        doc["sync_field_mapping"][0]["description_enabled"],
+        json!(true),
+        "the description field was opted in"
+    );
+    assert_eq!(
+        doc["sync_field_mapping"][0]["privacy_source"],
+        json!("Private")
+    );
+    assert_eq!(doc["sync_field_mapping"][0]["privacy_enabled"], json!(true));
+    assert_eq!(
+        doc["sync_field_mapping"][0]["sport_type_source"],
+        json!("Ride")
+    );
+    assert_eq!(
+        doc["sync_field_mapping"][0]["sport_type_enabled"],
+        json!(true)
     );
 
     assert_eq!(doc["sync_queue"].as_array().unwrap().len(), 1);
@@ -980,6 +1027,7 @@ fn an_empty_store_produces_a_valid_document() {
         "source_priority": [],
         "sync_audit_log": [],
         "sync_credentials": [],
+        "sync_field_mapping": [],
         "sync_queue": [],
         "sync_remote_checks": [],
         "sync_switches": [],

@@ -27,8 +27,8 @@ use sb_ports::{
     SyncQueuePort, SyncSwitchKind, SyncSwitchesPort, UploadOutcome,
 };
 use sb_testkit::{
-    FakeRideFile, FakeUpload, InMemoryLog, InMemorySecrets, InMemorySyncCredentials,
-    InMemorySyncQueue, InMemorySyncSwitches,
+    DEFAULT_FIELD_MAPPINGS, FakeRideFile, FakeUpload, InMemoryLog, InMemorySecrets,
+    InMemorySyncCredentials, InMemorySyncQueue, InMemorySyncSwitches,
 };
 
 const START_MS: u64 = 1_797_444_000_000;
@@ -346,6 +346,7 @@ fn mark_rejected_persists_the_word_and_replacing_the_key_uploads_the_queued_ride
         SyncRunPorts {
             destination: DESTINATION,
             switches: &switches,
+            field_mapping: &DEFAULT_FIELD_MAPPINGS,
             queue: &mut queue,
             secrets: &secrets,
             log: &log,
@@ -390,6 +391,7 @@ fn mark_rejected_persists_the_word_and_replacing_the_key_uploads_the_queued_ride
         SyncRunPorts {
             destination: DESTINATION,
             switches: &switches,
+            field_mapping: &DEFAULT_FIELD_MAPPINGS,
             queue: &mut queue,
             secrets: &secrets,
             log: &log,
@@ -446,6 +448,7 @@ fn mark_rejected_persists_the_word_and_replacing_the_key_uploads_the_queued_ride
         SyncRunPorts {
             destination: DESTINATION,
             switches: &switches,
+            field_mapping: &DEFAULT_FIELD_MAPPINGS,
             queue: &mut queue,
             secrets: &secrets,
             log: &log,
@@ -626,6 +629,7 @@ fn sync_disconnect_deletes_the_key_clears_the_record_turns_all_four_switches_off
         SyncRunPorts {
             destination: DESTINATION,
             switches: &switches,
+            field_mapping: &DEFAULT_FIELD_MAPPINGS,
             queue: &mut queue,
             secrets: &secrets,
             log: &log,
@@ -675,6 +679,7 @@ fn sync_disconnect_deletes_the_key_clears_the_record_turns_all_four_switches_off
         SyncRunPorts {
             destination: DESTINATION,
             switches: &switches,
+            field_mapping: &DEFAULT_FIELD_MAPPINGS,
             queue: &mut queue,
             secrets: &secrets,
             log: &log,

@@ -523,6 +523,7 @@ fn legacy_store_at_26(dir: &TempDir, starter_files: &[(&str, &str)]) {
     raw.execute("DROP TABLE library_seed_starters", []).unwrap();
     raw.execute("DROP TABLE schema_history", []).unwrap();
     raw.execute("DROP TABLE setup_state", []).unwrap();
+    raw.execute("DROP TABLE sync_field_mapping", []).unwrap();
     raw.execute("INSERT OR IGNORE INTO library_seed (id) VALUES (1)", [])
         .unwrap();
     raw.pragma_update(None, "user_version", 26).unwrap();

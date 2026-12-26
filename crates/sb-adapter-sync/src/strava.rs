@@ -9,11 +9,15 @@
 //! HTTP source of its own.
 //!
 //! **The request** (Strava API documentation, `developers.strava.com/docs/uploads/`
-//! and `/docs/rate-limits/`, read 2026-12-26):
+//! and `/docs/reference/` and `/docs/rate-limits/`, read 2026-12-26):
 //! `POST {base}/api/v3/uploads` as `multipart/form-data` with the parts
 //! `file` = the ride's FIT bytes (`application/octet-stream`, the request's
 //! `file_name`), `data_type` = `fit`, `external_id` = the stable
-//! `statsbiker:<ride id>` and `name` = the activity name the ride carries.
+//! `statsbiker:<ride id>` and the destination's mapped fields (SYNC-12,
+//! BE-81) as the adapter's own form fields: `name`, `description`,
+//! `visibility=only_me` for the privacy field and `sport_type` (e.g. `Ride`).
+//! Each mapped field is sent only while the field mapping has it on — an
+//! opted-out field is absent from the request.
 //! The credential travels as `Authorization: Bearer <token>` — the OAuth
 //! access token the athlete's Strava credential holds (the adapter holds no
 //! token; it arrives with each [`UploadRequest`] as the [`sb_ports::Secret`]).
@@ -86,6 +90,11 @@ pub const FILE_PART_NAME: &str = "file";
 
 /// The documented `data_type` of a FIT file.
 pub const DATA_TYPE_FIT: &str = "fit";
+
+/// The documented `visibility` value of a private activity (`only_me`,
+/// `developers.strava.com/docs/reference`, uploads): the multipart field the
+/// `privacy` mapping writes (`Private`, SYNC-12, BE-81).
+pub const VISIBILITY_ONLY_ME: &str = "only_me";
 
 /// The MIME type of the FIT part (`application/octet-stream`).
 pub const FILE_PART_MIME: &str = "application/octet-stream";
@@ -180,11 +189,26 @@ impl UploadPort for StravaUpload {
             .file_name(&request.file_name)
             .mime_str(FILE_PART_MIME)
             .map_err(|_| PortError::Unavailable("invalid multipart mime type"))?;
-        let form = ureq::unversioned::multipart::Form::new()
+        let mut form = ureq::unversioned::multipart::Form::new()
             .text("data_type", DATA_TYPE_FIT)
-            .text("external_id", request.external_id.as_str())
-            .text("name", request.name.as_str())
-            .part(FILE_PART_NAME, part);
+            .text("external_id", request.external_id.as_str());
+        // SYNC-12, BE-81: the adapter's own documented multipart fields
+        // (`POST /api/v3/uploads`: `name`, `description`, `sport_type`, and
+        // the privacy restriction `visibility=only_me`). An opted-out field
+        // is absent from the request.
+        if let Some(name) = &request.fields.name {
+            form = form.text("name", name.as_str());
+        }
+        if let Some(description) = &request.fields.description {
+            form = form.text("description", description.as_str());
+        }
+        if request.fields.private == Some(true) {
+            form = form.text("visibility", VISIBILITY_ONLY_ME);
+        }
+        if let Some(sport_type) = &request.fields.sport_type {
+            form = form.text("sport_type", sport_type.as_str());
+        }
+        let form = form.part(FILE_PART_NAME, part);
         let url = format!("{}{UPLOADS_PATH}", self.base_url);
         let answer = self
             .agent

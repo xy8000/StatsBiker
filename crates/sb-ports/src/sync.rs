@@ -200,6 +200,195 @@ pub trait SyncSwitchesPort {
     ) -> Result<SyncSwitches, PortError>;
 }
 
+/// One of the four fields a destination's field mapping covers (SYNC-12,
+/// BE-81): the name, the description, the privacy and the sport type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FieldMappingField {
+    /// The activity's name.
+    Name,
+    /// The activity's description.
+    Description,
+    /// The activity's privacy (private).
+    Privacy,
+    /// The activity's sport type.
+    SportType,
+}
+
+impl FieldMappingField {
+    /// The four fields in the fixed order the DSN-07 frame draws them.
+    pub const ALL: [FieldMappingField; 4] = [
+        FieldMappingField::Name,
+        FieldMappingField::Description,
+        FieldMappingField::Privacy,
+        FieldMappingField::SportType,
+    ];
+
+    /// The contract's lower-case word: `name`, `description`, `privacy` or
+    /// `sportType`.
+    pub const fn word(self) -> &'static str {
+        match self {
+            FieldMappingField::Name => "name",
+            FieldMappingField::Description => "description",
+            FieldMappingField::Privacy => "privacy",
+            FieldMappingField::SportType => "sportType",
+        }
+    }
+
+    /// Parse the stored/wire word back; any other value is `None`.
+    pub fn parse(word: &str) -> Option<Self> {
+        match word {
+            "name" => Some(FieldMappingField::Name),
+            "description" => Some(FieldMappingField::Description),
+            "privacy" => Some(FieldMappingField::Privacy),
+            "sportType" => Some(FieldMappingField::SportType),
+            _ => None,
+        }
+    }
+
+    /// Parse the stored/wire word, answering an unknown word as a loud,
+    /// permanent [`PortError::Store`] — never a silent fallback.
+    pub fn from_word(word: &str) -> Result<Self, PortError> {
+        Self::parse(word).ok_or_else(|| {
+            PortError::Store(format!(
+                "unknown field mapping field {word:?} (expected \"name\", \"description\", \
+                 \"privacy\" or \"sportType\")"
+            ))
+        })
+    }
+}
+
+/// The drawn source values of the DSN-07 frame (`DSN-07 · Field mapping —
+/// Strava — phone`: Name `Ride title`, Description `Ride notes`, Privacy
+/// `Private`, Sport type `Ride`). They are the per-destination defaults the
+/// mapping writes and what the screen lists beside each field.
+pub const FIELD_SOURCE_RIDE_TITLE: &str = "Ride title";
+/// The description's drawn source value (`Ride notes`).
+pub const FIELD_SOURCE_RIDE_NOTES: &str = "Ride notes";
+/// The privacy's drawn source value (`Private`).
+pub const FIELD_SOURCE_PRIVATE: &str = "Private";
+/// The sport type's drawn source value (`Ride`).
+pub const FIELD_SOURCE_RIDE: &str = "Ride";
+
+/// One mapped field (SYNC-12, BE-81): its source value and its opt-out.
+///
+/// `enabled == false` is the opt-out: the field is absent from the upload
+/// request the adapter sends (never sent empty). The source value is what the
+/// core writes to the destination field when it is on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MappedField {
+    /// The source value written to the destination field when it is on.
+    pub source: String,
+    /// Whether the field is sent; `false` = opted out.
+    pub enabled: bool,
+}
+
+/// One destination's field mapping (SYNC-12, BE-81): the four fields a ride
+/// upload carries to an outbound destination — name, description, privacy,
+/// sport type — each with its source value and an opt-out, and per-destination
+/// defaults.
+///
+/// Only outbound destinations are mapped (Intervals.icu and Strava); a
+/// pull-only source (Garmin Connect) has no field mapping. The defaults are
+/// the ones the DSN-07 frame draws: Name `Ride title` on, Description `Ride
+/// notes` **off**, Privacy `Private` on, Sport type `Ride` on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FieldMapping {
+    /// The destination the mapping belongs to.
+    pub destination: SyncDestination,
+    /// The activity name field.
+    pub name: MappedField,
+    /// The activity description field.
+    pub description: MappedField,
+    /// The activity privacy field.
+    pub privacy: MappedField,
+    /// The activity sport type field.
+    pub sport_type: MappedField,
+}
+
+impl FieldMapping {
+    /// The per-destination defaults of the DSN-07 frame: Name `Ride title`
+    /// on, Description `Ride notes` off, Privacy `Private` on, Sport type
+    /// `Ride` on.
+    pub fn defaults(destination: SyncDestination) -> Self {
+        Self {
+            destination,
+            name: MappedField {
+                source: FIELD_SOURCE_RIDE_TITLE.to_string(),
+                enabled: true,
+            },
+            description: MappedField {
+                source: FIELD_SOURCE_RIDE_NOTES.to_string(),
+                enabled: false,
+            },
+            privacy: MappedField {
+                source: FIELD_SOURCE_PRIVATE.to_string(),
+                enabled: true,
+            },
+            sport_type: MappedField {
+                source: FIELD_SOURCE_RIDE.to_string(),
+                enabled: true,
+            },
+        }
+    }
+
+    /// The named field's record.
+    pub fn field(&self, field: FieldMappingField) -> &MappedField {
+        match field {
+            FieldMappingField::Name => &self.name,
+            FieldMappingField::Description => &self.description,
+            FieldMappingField::Privacy => &self.privacy,
+            FieldMappingField::SportType => &self.sport_type,
+        }
+    }
+
+    /// Whether the named field is on (not opted out).
+    pub fn is_enabled(&self, field: FieldMappingField) -> bool {
+        self.field(field).enabled
+    }
+
+    /// Opt the named field in or out, leaving the other three unchanged.
+    pub fn set_enabled(&mut self, field: FieldMappingField, enabled: bool) {
+        match field {
+            FieldMappingField::Name => self.name.enabled = enabled,
+            FieldMappingField::Description => self.description.enabled = enabled,
+            FieldMappingField::Privacy => self.privacy.enabled = enabled,
+            FieldMappingField::SportType => self.sport_type.enabled = enabled,
+        }
+    }
+
+    /// How many of the four fields are on — the count the entry row prints
+    /// (`Field mapping · Strava · 3 of 4`).
+    pub fn enabled_count(&self) -> u32 {
+        FieldMappingField::ALL
+            .iter()
+            .filter(|field| self.is_enabled(**field))
+            .count() as u32
+    }
+}
+
+/// The per-destination field mapping (SYNC-12, BE-81).
+///
+/// One call is one durable SQLite transaction: the store creates the
+/// destination's row with the defaults written and the one changed opt-out,
+/// or updates the one named column, commits and returns the stored mapping. A
+/// destination with no row reads as [`FieldMapping::defaults`]. The source
+/// values are stored beside the opt-out flags, so the mapping survives a
+/// restart.
+pub trait SyncFieldMappingPort {
+    /// The destination's stored mapping; a missing row reads as the
+    /// per-destination defaults (`FieldMapping::defaults`).
+    fn field_mapping(&self, destination: SyncDestination) -> Result<FieldMapping, PortError>;
+
+    /// Write one field's opt-out and return the stored mapping after commit;
+    /// the other three fields keep their stored values.
+    fn set_field_enabled(
+        &mut self,
+        destination: SyncDestination,
+        field: FieldMappingField,
+        enabled: bool,
+    ) -> Result<FieldMapping, PortError>;
+}
+
 /// The bytes of one ride export for the upload (BE-56, D-V4-7).
 ///
 /// The upload never reads a file from disk: the use case builds the ride's
@@ -228,20 +417,52 @@ pub trait RideFilePort {
 // them re-export the one definition.
 pub use sb_domain::{ConflictResolution, RemoteActivity, SyncConflictField};
 
+/// The mapped fields an upload request carries (SYNC-12, BE-81).
+///
+/// One field is `None` exactly when the destination's [`FieldMapping`] opted
+/// it out: an opted-out field is absent from the request the adapter sends,
+/// never sent empty. A field that is on carries the source value the core
+/// mapped it to:
+///
+/// - `name` — the ride title (the activity name rule of D-V4-6);
+/// - `description` — the ride notes (built from the stored ride, see
+///   `sb-app`'s `sync_upload`);
+/// - `private` — `Some(true)` when the `privacy` field is on (the activity is
+///   marked private), `None` when it is opted out;
+/// - `sport_type` — the sport type word, e.g. `Ride` (the mapping's source
+///   value of the DSN-07 frame).
+///
+/// The adapters place the fields the destination's documented endpoint
+/// accepts: Intervals.icu reads `name` and `description` as query parameters;
+/// Strava reads its multipart form fields (`name`, `description`, the
+/// privacy switch and `sport_type`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct UploadFields {
+    /// The activity name (the ride title); `None` when opted out.
+    pub name: Option<String>,
+    /// The activity description (the ride notes); `None` when opted out.
+    pub description: Option<String>,
+    /// `Some(true)` when the `privacy` field is on; `None` when opted out.
+    pub private: Option<bool>,
+    /// The sport type word (e.g. `Ride`); `None` when opted out.
+    pub sport_type: Option<String>,
+}
+
 /// One upload attempt of one ride to one destination (BE-55, D-V4-7).
 ///
 /// `external_id` is the stable `statsbiker:<ride id>` the use case built from
 /// the one rule; `ride_id` is the domain ride; `fit_bytes` are the ride's FIT
 /// file bytes rendered from the stored record (never read from disk);
-/// `file_name` is the multipart file name; `name` is the activity name the
-/// destination shows; `api_key` is the credential, redacted by [`Secret`].
+/// `file_name` is the multipart file name; `fields` are the destination's
+/// mapped fields (SYNC-12, BE-81 — each `None` when opted out); `api_key` is
+/// the credential, redacted by [`Secret`].
 pub struct UploadRequest {
     pub destination: SyncDestination,
     pub ride_id: RideId,
     pub external_id: String,
     pub file_name: String,
     pub fit_bytes: Vec<u8>,
-    pub name: String,
+    pub fields: UploadFields,
     pub api_key: Secret,
 }
 
@@ -256,7 +477,7 @@ impl fmt::Debug for UploadRequest {
             .field("external_id", &self.external_id)
             .field("file_name", &self.file_name)
             .field("fit_bytes_len", &self.fit_bytes.len())
-            .field("name", &self.name)
+            .field("fields", &self.fields)
             .field("api_key", &self.api_key)
             .finish()
     }
@@ -1203,7 +1424,12 @@ mod tests {
             external_id: "statsbiker:ride-0001".to_string(),
             file_name: "2026-12-22_1530_sweet-spot.fit".to_string(),
             fit_bytes: vec![0x0e, 0x10, 0x00, 0x06],
-            name: "Sweet spot".to_string(),
+            fields: UploadFields {
+                name: Some("Sweet spot".to_string()),
+                description: Some("Sweet spot · 45 min".to_string()),
+                private: Some(true),
+                sport_type: None,
+            },
             api_key: Secret::new(key),
         };
         let debug = format!("{request:?}");
@@ -1214,6 +1440,99 @@ mod tests {
         assert!(!debug.contains(key), "{debug}");
         assert!(debug.contains(crate::secret::REDACTED), "{debug}");
         assert_eq!(request.api_key.expose(), key);
+    }
+
+    #[test]
+    fn the_field_mapping_defaults_are_the_drawn_ones_with_description_off() {
+        for destination in SyncDestination::ALL {
+            let mapping = FieldMapping::defaults(destination);
+            assert_eq!(mapping.destination, destination);
+            assert_eq!(
+                mapping.name,
+                MappedField {
+                    source: "Ride title".to_string(),
+                    enabled: true,
+                }
+            );
+            assert_eq!(
+                mapping.description,
+                MappedField {
+                    source: "Ride notes".to_string(),
+                    enabled: false,
+                },
+                "Description is off by default (DSN-07 frame)"
+            );
+            assert_eq!(
+                mapping.privacy,
+                MappedField {
+                    source: "Private".to_string(),
+                    enabled: true,
+                }
+            );
+            assert_eq!(
+                mapping.sport_type,
+                MappedField {
+                    source: "Ride".to_string(),
+                    enabled: true,
+                }
+            );
+            assert_eq!(mapping.enabled_count(), 3, "three of four fields are on");
+            for field in FieldMappingField::ALL {
+                assert_eq!(
+                    mapping.is_enabled(field),
+                    field != FieldMappingField::Description,
+                    "{}",
+                    field.word()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn opting_a_field_out_changes_only_that_field_and_the_count_follows() {
+        let defaults = FieldMapping::defaults(SyncDestination::Strava);
+        for field in FieldMappingField::ALL {
+            let mut mapping = defaults.clone();
+            let target = !mapping.is_enabled(field);
+            mapping.set_enabled(field, target);
+            for other in FieldMappingField::ALL {
+                assert_eq!(
+                    mapping.is_enabled(other),
+                    if other == field {
+                        target
+                    } else {
+                        defaults.is_enabled(other)
+                    },
+                    "after setting {} the field {} reads as expected",
+                    field.word(),
+                    other.word()
+                );
+            }
+            let expected_count = if field == FieldMappingField::Description {
+                4
+            } else {
+                2
+            };
+            assert_eq!(mapping.enabled_count(), expected_count, "{}", field.word());
+        }
+    }
+
+    #[test]
+    fn mapping_field_words_round_trip_in_the_drawn_order_and_unknown_words_are_loud() {
+        let words: Vec<&str> = FieldMappingField::ALL
+            .iter()
+            .map(|field| field.word())
+            .collect();
+        assert_eq!(words, ["name", "description", "privacy", "sportType"]);
+        for field in FieldMappingField::ALL {
+            assert_eq!(FieldMappingField::parse(field.word()), Some(field));
+            assert_eq!(FieldMappingField::from_word(field.word()).unwrap(), field);
+        }
+        assert_eq!(FieldMappingField::parse("sport_type"), None);
+        let err = FieldMappingField::from_word("sport_type").expect_err("unknown field word");
+        assert!(matches!(err, PortError::Store(_)), "got {err:?}");
+        assert!(err.is_permanent());
+        assert!(err.to_string().contains("sport_type"), "{err}");
     }
 
     #[test]

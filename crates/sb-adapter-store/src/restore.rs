@@ -218,6 +218,12 @@ struct Document {
     // document does not carry them and restores with the sync tables empty.
     #[serde(default)]
     sync_switches: Option<Vec<SyncSwitchRow>>,
+    /// BE-81, SYNC-12: the per-destination field mapping (migration 31). A
+    /// format-2 document written before the mapping existed carries no such
+    /// section and restores with the mapping table empty — the drawn
+    /// defaults.
+    #[serde(default)]
+    sync_field_mapping: Option<Vec<SyncFieldMappingRow>>,
     #[serde(default)]
     sync_queue: Option<Vec<SyncQueueRow>>,
     #[serde(default)]
@@ -563,6 +569,20 @@ struct SyncCredentialRow {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+struct SyncFieldMappingRow {
+    destination: String,
+    name_source: String,
+    name_enabled: bool,
+    description_source: String,
+    description_enabled: bool,
+    privacy_source: String,
+    privacy_enabled: bool,
+    sport_type_source: String,
+    sport_type_enabled: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct SyncRemoteCheckRow {
     destination: String,
     last_checked_at_ms: i64,
@@ -726,10 +746,13 @@ fn validate_template_name(name: &str) -> Result<(), PortError> {
 
 // --- the sections ----------------------------------------------------------- #
 
-/// The eight sync sections: empty for a format-1 document (its shape has none)
-/// and required for a format-2 document (the writer always emits all eight).
+/// The sync sections: empty for a format-1 document (its shape has none) and
+/// required for a format-2 document (the writer always emits all nine; the
+/// field mapping section of BE-81 is the one an older format-2 document may
+/// lack, and it restores as an empty table — the drawn defaults).
 struct SyncSections<'a> {
     switches: &'a [SyncSwitchRow],
+    field_mapping: &'a [SyncFieldMappingRow],
     queue: &'a [SyncQueueRow],
     states: &'a [RideSyncStateRow],
     conflicts: &'a [SyncConflictRow],
@@ -743,6 +766,7 @@ fn sync_sections(document: &Document) -> Result<SyncSections<'_>, PortError> {
     if document.format_version == 1 {
         return Ok(SyncSections {
             switches: &[],
+            field_mapping: &[],
             queue: &[],
             states: &[],
             conflicts: &[],
@@ -754,6 +778,10 @@ fn sync_sections(document: &Document) -> Result<SyncSections<'_>, PortError> {
     }
     Ok(SyncSections {
         switches: required_section(&document.sync_switches, "sync_switches")?,
+        // The field mapping section is optional: a format-2 document written
+        // before BE-81 carries none and restores with the mapping table empty
+        // (the drawn defaults of SYNC-12).
+        field_mapping: document.sync_field_mapping.as_deref().unwrap_or(&[]),
         queue: required_section(&document.sync_queue, "sync_queue")?,
         states: required_section(&document.ride_sync_state, "ride_sync_state")?,
         conflicts: required_section(&document.ride_sync_conflicts, "ride_sync_conflicts")?,
@@ -977,6 +1005,26 @@ fn write_sections(tx: &Transaction<'_>, document: &Document) -> Result<(), PortE
         tx.execute(
             "INSERT INTO sync_remote_checks (destination, last_checked_at_ms) VALUES (?1, ?2)",
             params![row.destination, row.last_checked_at_ms],
+        )
+        .map_err(db_error)?;
+    }
+    for row in sync.field_mapping {
+        tx.execute(
+            "INSERT INTO sync_field_mapping (destination, name_source, name_enabled, \
+             description_source, description_enabled, privacy_source, privacy_enabled, \
+             sport_type_source, sport_type_enabled) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                row.destination,
+                row.name_source,
+                i64::from(row.name_enabled),
+                row.description_source,
+                i64::from(row.description_enabled),
+                row.privacy_source,
+                i64::from(row.privacy_enabled),
+                row.sport_type_source,
+                i64::from(row.sport_type_enabled)
+            ],
         )
         .map_err(db_error)?;
     }

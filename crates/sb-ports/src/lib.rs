@@ -86,10 +86,12 @@ pub use store_export::{FULL_STORE_FORMAT_VERSION, StoreExportPort};
 pub use store_restore::{RestoreReport, StoreRestorePort};
 pub use sync::{
     ActivityRequest, CredentialProbeOutcome, CredentialProbePort, CredentialProbeReport,
-    CredentialProbeRequest, RemoteActivityPort, RideFilePort, RideSyncRecord, SyncActor,
-    SyncAuditEntry, SyncAuditLog, SyncConflictRecord, SyncCredentialRecord, SyncCredentialsPort,
-    SyncDestination, SyncFailure, SyncJob, SyncQueuePort, SyncRemoteCheckPort, SyncSwitchKind,
-    SyncSwitches, SyncSwitchesPort, UploadPort, UploadReport, UploadRequest, redact_credentials,
+    CredentialProbeRequest, FIELD_SOURCE_PRIVATE, FIELD_SOURCE_RIDE, FIELD_SOURCE_RIDE_NOTES,
+    FIELD_SOURCE_RIDE_TITLE, FieldMapping, FieldMappingField, MappedField, RemoteActivityPort,
+    RideFilePort, RideSyncRecord, SyncActor, SyncAuditEntry, SyncAuditLog, SyncConflictRecord,
+    SyncCredentialRecord, SyncCredentialsPort, SyncDestination, SyncFailure, SyncFieldMappingPort,
+    SyncJob, SyncQueuePort, SyncRemoteCheckPort, SyncSwitchKind, SyncSwitches, SyncSwitchesPort,
+    UploadFields, UploadPort, UploadReport, UploadRequest, redact_credentials,
 };
 pub use trainer::{
     Ack, BodyLocation, Capabilities, DeviceKind, DiscoveredTrainer, MissingCharacteristic,

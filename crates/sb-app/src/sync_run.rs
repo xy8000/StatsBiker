@@ -71,8 +71,8 @@ use sb_domain::{
 };
 use sb_ports::{
     HistoryPort, HistoryRange, HistorySort, PortError, RideFilePort, RideHistoryQuery, RideLogPort,
-    Secret, SecretPort, SyncActor, SyncAuditEntry, SyncDestination, SyncFailure, SyncJob,
-    SyncQueuePort, SyncSwitchKind, SyncSwitchesPort, UploadPort,
+    Secret, SecretPort, SyncActor, SyncAuditEntry, SyncDestination, SyncFailure,
+    SyncFieldMappingPort, SyncJob, SyncQueuePort, SyncSwitchKind, SyncSwitchesPort, UploadPort,
 };
 
 use crate::error::AppError;
@@ -140,6 +140,9 @@ pub struct SyncRunPorts<'a> {
     /// The four switches: `ride upload` off means zero attempts and the queue
     /// rows are kept (Q51 = a, SYNC-16).
     pub switches: &'a dyn SyncSwitchesPort,
+    /// The destination's field mapping (SYNC-12, BE-81): each attempt reads
+    /// the stored mapping, so a changed mapping applies to the next attempt.
+    pub field_mapping: &'a dyn SyncFieldMappingPort,
     /// The queue, the per-ride state and the append-only audit log (BE-58).
     pub queue: &'a mut dyn SyncQueuePort,
     /// The keystore the credential is read from (BE-59).
@@ -439,6 +442,7 @@ pub(crate) fn attempt_job(
     log: &dyn RideLogPort,
     history: &dyn HistoryPort,
     switches: &dyn SyncSwitchesPort,
+    field_mapping: &dyn SyncFieldMappingPort,
     file: &dyn RideFilePort,
     upload: &dyn UploadPort,
     credential: &mut RunCredential,
@@ -455,6 +459,7 @@ pub(crate) fn attempt_job(
         log,
         history,
         switches,
+        field_mapping,
         file,
         upload,
         job.ride_id.as_str(),
@@ -613,6 +618,7 @@ fn run(
     let SyncRunPorts {
         destination,
         switches,
+        field_mapping,
         queue,
         secrets,
         log,
@@ -661,6 +667,7 @@ fn run(
             log,
             history,
             switches,
+            field_mapping,
             file,
             upload,
             credential,

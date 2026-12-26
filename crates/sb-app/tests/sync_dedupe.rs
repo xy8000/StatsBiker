@@ -24,7 +24,8 @@ use sb_ports::{
     SyncSwitchKind, SyncSwitchesPort, UploadOutcome, UploadReport,
 };
 use sb_testkit::{
-    FakeRideFile, FakeUpload, InMemoryLog, InMemorySecrets, InMemorySyncQueue, InMemorySyncSwitches,
+    DEFAULT_FIELD_MAPPINGS, FakeRideFile, FakeUpload, InMemoryLog, InMemorySecrets,
+    InMemorySyncQueue, InMemorySyncSwitches,
 };
 
 const START_MS: u64 = 1_797_444_000_000;
@@ -144,6 +145,7 @@ impl Harness {
         SyncRunPorts {
             destination: DESTINATION,
             switches: &self.switches,
+            field_mapping: &DEFAULT_FIELD_MAPPINGS,
             queue: &mut self.queue,
             secrets: &self.secrets,
             log: &self.log,
