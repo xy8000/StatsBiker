@@ -27,10 +27,14 @@
 
 mod bridge;
 mod probe;
+mod radio;
 mod recording;
 mod screen_awake;
 
 pub use probe::AndroidProbe;
+#[cfg(target_os = "android")]
+pub use radio::bind_jni;
+pub use radio::{deliver_word, install_sink};
 pub use recording::AndroidRecording;
 pub use screen_awake::AndroidScreenAwake;
 

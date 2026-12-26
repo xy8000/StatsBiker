@@ -47,7 +47,7 @@ architecture table (`apps/README.md`, `docs/architecture/README.md`).
   the gradle wrapper (`gradlew`, `gradlew.bat`, `gradle/wrapper/`),
   `app/build.gradle.kts`, `app/src/main/AndroidManifest.xml`,
   `app/proguard-rules.pro`, `MainActivity.kt`, `Ble.kt`, `Probe.kt`,
-  `Secrets.kt`, `RideRecordingService.kt`, the
+  `Secrets.kt`, `RideRecordingService.kt`, `Radio.kt`, the
   carried btleplug Java sources (`app/src/main/java/com/nonpolynomial/…`,
   `app/src/main/java/io/github/gedgygedgy/…`), the `res/` resources and
   `buildSrc/`. **Not tracked**
@@ -211,6 +211,42 @@ unfinished ride → `Resume` → the same ride id with exactly one gap, no secon
 ride, recording resumes — **that kill and reopen are proven on the device only**
 (BE-105's checklist).
 
+**The suspended-radio statement (BE-104, PLT-22, DEV-06, D-APK-12 (7)).** The
+core raises one **standing** notice while the OS reports the radio stack
+suspended: `NoticeCause::StackSuspended` (standing-only — no announcement, no
+8 s cooldown, no action slots, recoverable), title `Radio suspended`, one body
+sentence — `Uploads are paused while the radio is off — nothing is dropped and
+no samples were invented.` — carried in the existing `LiveReadoutDto.notices`
+(no UI change, no new DTO field, no new command); the values stay stale
+(LIVE-06) and the gaps read `os_suspended`. The shell side is
+`Shell::os_radio_signal(OsRadioSignal)` in `sb-shell-core`: `Suspended` /
+`Resumed` forward to the core's `note_os_suspended()` / `note_os_resumed()`,
+a sample arriving again resumes the stack, and `onStop` / `onResume` with the
+time spent in the background (`Background` / `Foreground { away_ms }`) states
+the suspension on the resume when the ride stayed away past twice the 1 Hz
+period (`BACKGROUND_SUSPEND_MS`) with no sample in between. The OS signal
+arrives over JNI from `Radio.kt` (`BluetoothAdapter.ACTION_STATE_CHANGED` with
+`STATE_OFF` / `STATE_TURNING_OFF` → suspended, `STATE_ON` → resumed; the
+activity's `onStop` / `onResume` with `SystemClock.elapsedRealtime` →
+`awayMs`), registered in `MainActivity.onCreate` (`Radio.attach`) and
+forwarded from `MainActivity.onStop` / `onResume`; the receiver is registered
+`RECEIVER_EXPORTED` because Bluetooth is a privileged system app that does not
+send under the system UID (the action is a protected broadcast).
+`sb-adapter-android`'s `radio` bridge (`deliver_word`, `install_sink`, the
+one JNI entry `Java_de_xy8000_statsbiker_Radio_nativeSignal`) maps the signal
+words onto `sb_ports::OsRadioSignal` and forwards them to the session-lane
+sink the shell registers; `scripts/check-android-build.py` asserts `Radio.kt`
+is committed, the adapter-state/lifecycle tokens (`ACTION_STATE_CHANGED`,
+`EXTRA_STATE`, `STATE_OFF`, `STATE_TURNING_OFF`, `STATE_ON`, `onStop`,
+`onResume`, `elapsedRealtime`, `nativeSignal`) and the `MainActivity` hooks
+with `--self-test` plants. The diagnostics answers come from the OS state: the
+probe's `notifications` is `NotificationManagerCompat.areNotificationsEnabled()`
+and `backgroundRecording` needs API 26+, the Bluetooth runtime prerequisite and
+both background setup rows (background activity not restricted, battery
+optimisation exempt). **The statement on a real suspension is proven on the
+device only** (BE-105: Bluetooth off mid-ride, a locked screen with the service
+running).
+
 **The radio build (BE-95, D-APK-6, Q54 = a).** btleplug's own Android Java part
 at the pinned version (`btleplug 0.13.5`, the version in `Cargo.lock`) is
 carried verbatim under `gen/android/app/src/main/java/`:
@@ -292,12 +328,13 @@ one-ride and BLE pass on the phone is the operator's device acceptance at the
 stop point after order 66** (recorded on BE-98's card; checklist in
 [`docs/planning/android-apk-plan.md`](../../docs/planning/android-apk-plan.md) §7 step 6).
 
-Not here yet: the suspended-radio statement (BE-104) and the PLT-22 device
+Not here yet: the PLT-22 device
 acceptance pass (BE-105: the screen-off ride, the drawer / Active-apps
-notification, the denied-permission behaviour, the wake-lock release at finish
-and the kill/reopen — `adb shell am kill de.xy8000.statsbiker` or the Task
-Manager `Stop`); the phone APK is built by `android (apk, aarch64)` on every
-PR (BE-91/BE-95/BE-97/BE-99/BE-100) and shipped as a release asset by BE-98.
+notification, the denied-permission behaviour, the wake-lock release at finish,
+the suspended radio (Bluetooth off mid-ride) and the kill/reopen — `adb shell
+am kill de.xy8000.statsbiker` or the Task Manager `Stop`); the phone APK is
+built by `android (apk, aarch64)` on every PR
+(BE-91/BE-95/BE-97/BE-99/BE-100/BE-104) and shipped as a release asset by BE-98.
 
 ## Toolchain and checks
 

@@ -18,8 +18,9 @@ use std::time::Duration;
 
 use sb_app::{SessionHost, SessionPorts, SessionSettings, SessionState, WorkoutLibrary};
 use sb_domain::{
-    DeviceId, GapCause, Metric, Millis, RideGap, Segment, SegmentKind, SourceId, Target,
-    TargetSpec, TemplatePart, Watt, WorkoutId, WorkoutTemplate,
+    DeviceId, GapCause, Metric, Millis, NoticeActionability, NoticeAnnouncement, NoticeCause,
+    NoticeState, RideGap, Segment, SegmentKind, SourceId, Target, TargetSpec, TemplatePart, Watt,
+    WorkoutId, WorkoutTemplate,
 };
 use sb_ports::{Capabilities, PortError, RideLogPort, SampleTick};
 use sb_testkit::{FakeTrainer, InMemoryLog, ManualClock};
@@ -521,6 +522,185 @@ fn an_os_suspension_gaps_with_cause_os_suspended_and_names_the_missed_samples() 
             1_000
         )
     );
+}
+
+/// PLT-22, DEV-06, D-APK-12 (7): `note_os_suspended` raises the one standing
+/// `Radio suspended` notice — standing-only, no announcement, no action slots,
+/// recoverable — and the live readout carries its title and the one body
+/// sentence beside the still-stale values (LIVE-06). `note_os_resumed`
+/// resolves it, a second suspension raises a fresh record, and the ride end
+/// removes it; outside a running ride both calls are no-ops.
+#[test]
+fn an_os_suspension_raises_one_standing_radio_suspended_notice_and_the_resume_resolves_it() {
+    let mut trainer = FakeTrainer::new(controllable());
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(EPOCH_MS);
+    let mut host = host();
+
+    // Outside a running ride both calls are no-ops: no ride, no notice.
+    host.note_os_suspended();
+    assert!(!host.stack_suspended());
+    assert!(host.notices().is_empty(), "no notice before GO");
+    host.note_os_resumed();
+    assert!(host.notices().is_empty());
+
+    start(&mut host, &mut trainer, &mut log, &clock);
+    for _ in 0..3 {
+        let (pumped, _) = second(
+            &mut host,
+            &mut trainer,
+            &mut log,
+            &clock,
+            Some(trainer_tick()),
+        );
+        assert_eq!(pumped, 1);
+    }
+    assert!(
+        host.notices().is_empty(),
+        "no notice while the radio delivers"
+    );
+
+    // The OS suspends the stack at 3 s: one standing notice, raised at once.
+    host.note_os_suspended();
+    let raised: Vec<_> = host
+        .notices()
+        .iter()
+        .filter(|notice| notice.cause == NoticeCause::StackSuspended)
+        .collect();
+    assert_eq!(raised.len(), 1, "one standing notice, never one per source");
+    let notice = raised[0];
+    assert_eq!(
+        notice.announcement,
+        NoticeAnnouncement::StandingOnly,
+        "standing from the first millisecond — no announcement"
+    );
+    assert_eq!(notice.expires_at, notice.raised_at, "no 8 s deadline");
+    assert_eq!(notice.state, NoticeState::Raised);
+    assert_eq!(notice.actionability, NoticeActionability::Recoverable);
+    assert_eq!(notice.action_slots(), None, "no Pause/Sim slots");
+    assert!(notice.is_standing());
+    let notice_id = notice.id.clone();
+
+    // A second suspension signal while it stands raises no second record.
+    host.note_os_suspended();
+    assert_eq!(
+        host.notices()
+            .iter()
+            .filter(|notice| notice.cause == NoticeCause::StackSuspended)
+            .count(),
+        1
+    );
+
+    // The live readout carries the notice copy beside the stale values —
+    // the last value is never shown as live (LIVE-06).
+    clock.advance_ms(5_000);
+    with_ports(&mut trainer, &mut log, &clock, |ports| host.tick(ports)).unwrap();
+    let suspended = with_ports(&mut trainer, &mut log, &clock, |ports| host.snapshot(ports));
+    let live = suspended.live.expect("a running ride has a live readout");
+    let view = live
+        .notices
+        .iter()
+        .find(|view| view.notice.cause == NoticeCause::StackSuspended)
+        .expect("the live readout carries the suspended-radio notice");
+    assert_eq!(view.title, "Radio suspended");
+    assert_eq!(
+        view.body,
+        "Uploads are paused while the radio is off — nothing is dropped and no samples were invented."
+    );
+    assert!(view.notice.is_standing(), "the standing row stays");
+    assert!(live.power.stale, "the stale value is not shown as live");
+    assert_eq!(live.power.age_ms, Some(5_000));
+
+    // The app is back: the notice resolves (acknowledged system + resolved).
+    host.note_os_resumed();
+    assert!(!host.stack_suspended());
+    let resolved = host
+        .notices()
+        .iter()
+        .find(|notice| notice.id == notice_id)
+        .expect("the record stays in the ride's notice list");
+    assert_eq!(resolved.state, NoticeState::Resolved);
+    assert!(!resolved.is_standing(), "the standing state is gone");
+    assert!(host.notices().iter().all(|notice| !notice.is_open()));
+
+    // A second suspension raises a fresh record with its own id.
+    host.note_os_suspended();
+    let fresh = host
+        .notices()
+        .iter()
+        .find(|notice| notice.is_open() && notice.cause == NoticeCause::StackSuspended)
+        .expect("a new standing record");
+    assert_ne!(fresh.id, notice_id);
+
+    // The ride end removes the standing notice — no notice outlives its ride.
+    with_ports(&mut trainer, &mut log, &clock, |ports| host.finish(ports))
+        .expect("the ride finalises");
+    assert!(
+        host.notices().is_empty(),
+        "the ride end resolves the suspended-radio notice"
+    );
+}
+
+/// PLT-22, DEV-06: a sample arriving again resumes the suspended stack — the
+/// radio is back even before an explicit resume signal — resolves the
+/// standing notice, and the gap opened while suspended keeps `os_suspended`
+/// and closes with that sample.
+#[test]
+fn a_sample_arriving_again_resumes_the_suspended_stack_and_resolves_the_notice() {
+    let mut trainer = FakeTrainer::new(controllable());
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(EPOCH_MS);
+    let mut host = host();
+    start(&mut host, &mut trainer, &mut log, &clock);
+    for _ in 0..3 {
+        let (pumped, _) = second(
+            &mut host,
+            &mut trainer,
+            &mut log,
+            &clock,
+            Some(trainer_tick()),
+        );
+        assert_eq!(pumped, 1);
+    }
+
+    host.note_os_suspended();
+    assert!(host.stack_suspended());
+    assert!(
+        host.notices()
+            .iter()
+            .any(|notice| { notice.is_open() && notice.cause == NoticeCause::StackSuspended })
+    );
+
+    // The stack stays suspended for 5 s; the sample at 8 s arrives without a
+    // separate resume signal and resumes it.
+    clock.advance_ms(5_000);
+    with_ports(&mut trainer, &mut log, &clock, |ports| host.tick(ports)).unwrap();
+    trainer.samples.push_back(trainer_tick());
+    assert_eq!(
+        with_ports(&mut trainer, &mut log, &clock, |ports| host.pump(ports, 1)).unwrap(),
+        1
+    );
+    assert!(
+        !host.stack_suspended(),
+        "a sample arriving again resumes the suspended stack"
+    );
+    assert!(
+        host.notices().iter().all(|notice| !notice.is_open()),
+        "the standing notice resolves on the first sample"
+    );
+    let gaps = host.gaps();
+    assert_eq!(gaps.len(), 1);
+    assert_eq!(gaps[0].cause, GapCause::OsSuspended);
+    assert_eq!(gaps[0].end, ms(8_000));
+
+    // A later silence with the stack back reads no_sample again.
+    clock.advance_ms(6_000);
+    with_ports(&mut trainer, &mut log, &clock, |ports| host.tick(ports)).unwrap();
+    trainer.samples.push_back(trainer_tick());
+    with_ports(&mut trainer, &mut log, &clock, |ports| host.pump(ports, 1)).unwrap();
+    let gaps = host.gaps();
+    assert_eq!(gaps.len(), 2);
+    assert_eq!(gaps[1].cause, GapCause::NoSample);
 }
 
 /// DEV-06: a source still silent when the ride ends has its gap stored with

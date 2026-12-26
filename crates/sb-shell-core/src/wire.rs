@@ -187,6 +187,15 @@ impl RideRecordingPort for NoRideRecording {
     }
 }
 
+/// Keeps the exported JNI entry point of the OS radio signals
+/// (`Java_de_xy8000_statsbiker_Radio_nativeSignal`, BE-104) linked into the
+/// app's cdylib: the JVM resolves the symbol by name. Kotlin calls it from
+/// `Radio.kt` in `gen/android`; this reference initialises nothing.
+#[cfg(target_os = "android")]
+pub(crate) fn bind_android_radio() {
+    sb_adapter_android::bind_jni();
+}
+
 /// The screen-awake window flag (BE-101, PLT-22): on the Android phone the
 /// running activity's window carries `FLAG_KEEP_SCREEN_ON` while the workout
 /// screen is visible (`Probe.setScreenAwake` over JNI into `gen/android`,

@@ -558,6 +558,11 @@ struct RunningWorkout {
     /// The notice records of the ride (NTC-01, NTC-04): announcement, 8 s
     /// cooldown, standing state and the transition log.
     notice_book: NoticeBook,
+    /// The ride time of the last notice sync or tick (BE-104, PLT-22): the
+    /// stamp of a standing notice raised or resolved by an OS suspension
+    /// signal, which arrives between two polls and carries no clock of its
+    /// own. Read-only history for the notice record; never a measured value.
+    last_sync_at: Millis,
     /// How many `FaultEvent`s of the ride the notice book has seen.
     fault_cursor: usize,
     /// The detection of the fault whose notice is still to be raised: a fault
@@ -866,6 +871,38 @@ impl RunningWorkout {
         }
     }
 
+    /// Raise the standing `Radio suspended` notice (BE-104, PLT-22, DEV-06,
+    /// D-APK-12 (7)) when the OS reports the stack suspended and no record is
+    /// open yet: one standing-only notice — no announcement, no cooldown, no
+    /// action slots — stamped with the ride time of the last sync. A second
+    /// suspension signal while it stands raises nothing.
+    fn raise_suspended_radio_notice(&mut self) {
+        if self.notice_book.open_stack_suspended_notice().is_some() {
+            return;
+        }
+        self.notice_book.raise(NoticeSpec {
+            at: self.last_sync_at,
+            cause: NoticeCause::StackSuspended,
+            severity: NoticeSeverity::Warning,
+            phase: self.notice_phase_now(),
+            audio_enabled: self.audio_notice,
+            recoverable: true,
+            announce: false,
+            target_w: Watt::saturating(0),
+            measured_w: None,
+            attempts: 1,
+            block_index: self.block_index as u32,
+        });
+    }
+
+    /// Resolve the standing `Radio suspended` notice (BE-104, PLT-22): the
+    /// radio is back (`note_os_resumed`) or the stack is no longer reported
+    /// suspended. `acknowledged system` + `resolved`; the next suspension
+    /// raises a new record.
+    fn resolve_suspended_radio_notice(&mut self) {
+        self.notice_book.resolve_stack_suspended(self.last_sync_at);
+    }
+
     /// One tick of the block executor (WKT-11): advance across a block
     /// boundary at the boundary tick, write the new block's target once
     /// against the effective FTP, resolve ramps to their momentary target,
@@ -1049,6 +1086,7 @@ impl RunningWorkout {
     ///    standing source notice never blocks an ERG fault notice and is never
     ///    escalated or given action slots.
     fn sync_notices(&mut self, now: Millis, devices: &DeviceRegistry, resolved: &ResolvedSources) {
+        self.last_sync_at = now;
         let audio_notice = self.audio_notice;
         let notice_phase = self.notice_phase_now();
         let event_count = self.ride.fault_events().len();
@@ -1183,12 +1221,22 @@ impl RunningWorkout {
             .into_iter()
             .filter_map(|notice| match &notice.cause {
                 NoticeCause::SourceStale(source) => Some(source.device.clone()),
-                NoticeCause::Fault(_) => None,
+                NoticeCause::Fault(_) | NoticeCause::StackSuspended => None,
             })
             .filter(|device| !stale.iter().any(|(known, _)| known == device))
             .collect();
         for device in fresh {
             self.notice_book.resolve_source_stale(now, &device);
+        }
+
+        // 7. The suspended-radio standing notice (PLT-22, DEV-06,
+        // D-APK-12 (7)): one standing-only record exactly while the stack is
+        // reported suspended — raised for the whole ride state on every sync,
+        // resolved the moment the stack resumes.
+        if self.ride.stack_suspended() {
+            self.raise_suspended_radio_notice();
+        } else {
+            self.resolve_suspended_radio_notice();
         }
     }
 
@@ -2329,23 +2377,37 @@ impl SessionHost {
         self.persist_connection_log(log)
     }
 
-    /// The OS suspended the app and the BLE stack mid-ride (PLT-22, DEV-06):
-    /// every source of the running ride is from now on in a gap whose cause is
-    /// the suspended stack, until a sample arrives again or the ride ends. A
-    /// no-op before `GO` and after the ride finished.
+    /// The OS suspended the app and the BLE stack mid-ride (PLT-22, DEV-06,
+    /// D-APK-12 (7)): every source of the running ride is from now on in a
+    /// gap whose cause is the suspended stack, until a sample arrives again or
+    /// the ride ends, and the core raises its one standing `Radio suspended`
+    /// notice. A no-op before `GO` and after the ride finished.
     pub fn note_os_suspended(&mut self) {
         if let Some(running) = self.running.as_mut() {
             running.ride.note_os_suspended();
+            running.raise_suspended_radio_notice();
         }
     }
 
     /// The app is back in the foreground (PLT-22, DEV-06): later gaps take
     /// their cause from the link again; the gaps opened while suspended keep
-    /// `os_suspended` until a sample closes them.
+    /// `os_suspended` until a sample closes them, and the standing
+    /// `Radio suspended` notice resolves.
     pub fn note_os_resumed(&mut self) {
         if let Some(running) = self.running.as_mut() {
             running.ride.note_os_resumed();
+            running.resolve_suspended_radio_notice();
         }
+    }
+
+    /// How many samples the running ride has recorded (BE-104, PLT-22): the
+    /// shell's background/foreground comparison of the OS lifecycle signal —
+    /// an away window in which no sample arrived is a suspended stack.
+    pub fn sample_count(&self) -> usize {
+        self.running
+            .as_ref()
+            .map(|running| running.ride.samples().len())
+            .unwrap_or(0)
     }
 
     /// Arm the automatic reconnect ladder of every device of a running ride
@@ -3040,6 +3102,7 @@ impl SessionHost {
             free_target: None,
             repeat,
             notice_book: NoticeBook::new(),
+            last_sync_at: Millis::from_millis(block_started_at_ms),
             fault_cursor: 0,
             open_detection: None,
             audio_notice,
@@ -3342,6 +3405,7 @@ impl SessionHost {
             free_target: None,
             repeat,
             notice_book: NoticeBook::new(),
+            last_sync_at: Millis::from_millis(block_started_at_ms),
             fault_cursor: 0,
             open_detection: None,
             audio_notice: self.settings.audio_notice,
@@ -3527,6 +3591,7 @@ impl SessionHost {
             free_target: None,
             repeat: None,
             notice_book: NoticeBook::new(),
+            last_sync_at: Millis::from_millis(block_started_at_ms),
             fault_cursor: 0,
             open_detection: None,
             audio_notice,
@@ -4874,6 +4939,16 @@ impl SessionHost {
                 .pump(ports.trainer, ports.log, ports.clock, max);
             if let Ok(count) = pumped {
                 if count > 0 {
+                    // BE-104 (PLT-22, DEV-06, D-APK-12 (7)): a sample arriving
+                    // again means the radio is back — the suspended stack
+                    // resumes. The gaps opened while it was suspended keep
+                    // their `os_suspended` cause and close with this sample;
+                    // the standing `Radio suspended` notice resolves in the
+                    // sync below and later gaps take their cause from the
+                    // link again.
+                    if running.ride.stack_suspended() {
+                        running.ride.note_os_resumed();
+                    }
                     // Detection runs on the pumped samples (ERG-02, ERG-03).
                     let ctx = FaultContext {
                         mode: running.ride.mode(),

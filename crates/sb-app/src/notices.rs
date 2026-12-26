@@ -54,6 +54,8 @@ pub fn notice_title(cause: &NoticeCause) -> &'static str {
             Some(Metric::Cadence) => "Cadence sensor not sending",
             _ => "Sensor not sending",
         },
+        // PLT-22, DEV-06, PLT-19: the `DSN-02 · Locked — ride continues` row.
+        NoticeCause::StackSuspended => "Radio suspended",
     }
 }
 
@@ -102,6 +104,14 @@ pub fn notice_body(notice: &Notice) -> String {
                 source.name.as_str()
             };
             format!("{missing} {name}. The system is still retrying.")
+        }
+        // PLT-22, DEV-06, PLT-19: one body sentence in the `DSN-02 · Locked`
+        // wording — uploads paused, nothing dropped, nothing invented. The
+        // stale values stay stale in the LIVE-06 labels; no age is printed
+        // into the frozen notice text.
+        NoticeCause::StackSuspended => {
+            "Uploads are paused while the radio is off — nothing is dropped and no samples were invented."
+                .to_owned()
         }
         NoticeCause::Fault(fault) => {
             let measured = match notice.measured_w {
@@ -234,6 +244,41 @@ mod tests {
         let id = book.raise(spec);
         let view = NoticeView::from_notice(book.get(&id).unwrap());
         assert!(view.body.contains("measured no reading"));
+    }
+
+    #[test]
+    fn the_suspended_radio_notice_states_the_dsn_wording_in_one_sentence() {
+        let spec = NoticeSpec {
+            at: Millis::from_millis(3_000),
+            cause: NoticeCause::StackSuspended,
+            severity: NoticeSeverity::Warning,
+            phase: NoticePhase::Work,
+            audio_enabled: true,
+            recoverable: true,
+            announce: false,
+            target_w: Watt::saturating(0),
+            measured_w: None,
+            attempts: 1,
+            block_index: 0,
+        };
+        let mut book = sb_domain::NoticeBook::new();
+        let id = book.raise(spec);
+        let view = NoticeView::from_notice(book.get(&id).unwrap());
+        assert_eq!(view.title, "Radio suspended");
+        assert_eq!(
+            view.body,
+            "Uploads are paused while the radio is off — nothing is dropped and no samples were invented."
+        );
+        assert!(
+            !view.body.contains("Pause") && !view.body.contains("Sim"),
+            "NTC-04: a recoverable notice names no action"
+        );
+        assert!(view.notice.is_standing(), "the standing row stays");
+        assert_eq!(
+            view.notice.action_slots(),
+            None,
+            "no action group at all while recoverable (NTC-04)"
+        );
     }
 
     #[test]

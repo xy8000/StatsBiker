@@ -160,6 +160,15 @@ fails when:
      reopened by the app's own startup recovery (`recover_unfinished_ride`,
      `GapCause::AppRestart`, BE-27); `--self-test` plants `START_STICKY` in
      place of `START_NOT_STICKY`;
+ 19. BE-104 (PLT-22, DEV-06, D-APK-12 (7)): `gen/android` loses `Radio.kt`
+     (the OS suspension signal — the `BluetoothAdapter.ACTION_STATE_CHANGED`
+     receiver with `EXTRA_STATE` and `STATE_OFF`/`STATE_TURNING_OFF` →
+     suspended, `STATE_ON` → resumed, and the `onStop`/`onResume` activity
+     lifecycle with `elapsedRealtime` → `awayMs`, all through `nativeSignal`)
+     or its contract tokens, or `MainActivity.kt` stops calling
+     `Radio.attach(applicationContext)` / forwarding `onStop` → `Radio.onStop()`
+     and `onResume` → `Radio.onResume()`; or the `android (apk, aarch64)` job
+     drops the committed-tree assertion of `Radio.kt`;
 
     python3 scripts/check-android-build.py
     python3 scripts/check-android-build.py --self-test
@@ -404,6 +413,37 @@ SCREEN_AWAKE_KT_TOKENS = (
 # `GapCause::AppRestart`, BE-27).
 RIDE_SERVICE_STICKY_FORBIDDEN = "START_STICKY"
 
+# BE-104 (PLT-22, DEV-06, D-APK-12 (7)): the OS suspension signal the Kotlin
+# `Radio` object reports over JNI (`nativeSignal(signal, awayMs)`) and the
+# activity forwards to it.
+RADIO_KT_REL = f"{PHONE_KOTLIN_REL}/Radio.kt"
+# The adapter-state and lifecycle tokens of `Radio.kt`: the Bluetooth state
+# broadcast (`ACTION_STATE_CHANGED`, `EXTRA_STATE`, `STATE_OFF`,
+# `STATE_TURNING_OFF`, `STATE_ON`), the activity lifecycle (`onStop`,
+# `onResume`, `elapsedRealtime` for the away window) and the JNI entry.
+RADIO_KT_TOKENS = (
+    ("ACTION_STATE_CHANGED", "the BluetoothAdapter.ACTION_STATE_CHANGED receiver (BE-104)"),
+    ("EXTRA_STATE", "BluetoothAdapter.EXTRA_STATE (BE-104)"),
+    ("STATE_OFF", "BluetoothAdapter.STATE_OFF → suspended (BE-104, PLT-22)"),
+    (
+        "STATE_TURNING_OFF",
+        "BluetoothAdapter.STATE_TURNING_OFF → suspended (BE-104, PLT-22)",
+    ),
+    ("STATE_ON", "BluetoothAdapter.STATE_ON → resumed (BE-104, PLT-22)"),
+    ("onStop", "the activity onStop lifecycle hook (BE-104)"),
+    ("onResume", "the activity onResume lifecycle hook (BE-104)"),
+    ("elapsedRealtime", "SystemClock.elapsedRealtime for the away window (BE-104)"),
+    ("nativeSignal", "Radio.nativeSignal(signal, awayMs) (BE-104)"),
+)
+# The MainActivity hook points that wire the signal into the activity: the
+# receiver registration on the application context and the lifecycle
+# forwarders.
+RADIO_ACTIVITY_TOKENS = (
+    ("Radio.attach(applicationContext)", "Radio.attach(applicationContext) in MainActivity.onCreate (BE-104)"),
+    ("Radio.onStop()", "Radio.onStop() in MainActivity.onStop (BE-104)"),
+    ("Radio.onResume()", "Radio.onResume() in MainActivity.onResume (BE-104)"),
+)
+
 BLE_CHECK_COMMAND = (
     "cargo check -p sb-shell-phone --features ble "
     "--target aarch64-linux-android --locked"
@@ -603,6 +643,10 @@ def check_apk_job(platforms: str, errors: list[str]) -> None:
         (
             "test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/RideRecordingService.kt",
             "the assertion of the committed RideRecordingService.kt — the recording foreground service (BE-100)",
+        ),
+        (
+            "test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/Radio.kt",
+            "the assertion of the committed Radio.kt — the OS suspension signal (BE-104)",
         ),
         (
             "test -f apps/phone/src-tauri/gen/android/app/src/main/java/"
@@ -1316,6 +1360,7 @@ def check_gen_android(tracked: list[str], errors: list[str]) -> None:
         BLE_KT_REL,
         SECRETS_KT_REL,
         RIDE_SERVICE_KT_REL,
+        RADIO_KT_REL,
         f"{GEN_REL}/app/src/main/res/values/strings.xml",
         f"{GEN_REL}/buildSrc/build.gradle.kts",
         f"{GEN_REL}/.gitignore",
@@ -1820,6 +1865,40 @@ def check_screen_awake_wiring(app_sources: dict[str, str], errors: list[str]) ->
                 )
 
 
+def check_radio_signal_wiring(app_sources: dict[str, str], errors: list[str]) -> None:
+    """BE-104 (PLT-22, DEV-06, D-APK-12 (7)): the OS suspension signal in the
+    Kotlin `Radio` object — the Bluetooth adapter state broadcast and the
+    activity lifecycle — and its MainActivity hooks."""
+    radio = app_sources.get(RADIO_KT_REL)
+    if radio is None:
+        errors.append(
+            f"{RADIO_KT_REL} is missing — Radio.kt is the OS suspension signal "
+            "the shell forwards to note_os_suspended / note_os_resumed (BE-104, "
+            "PLT-22, D-APK-12 (7))"
+        )
+    else:
+        for token, label in RADIO_KT_TOKENS:
+            if token not in radio:
+                errors.append(
+                    f"{RADIO_KT_REL}: missing {label} (`{token}`) — BE-104 fixes the "
+                    "adapter-state and lifecycle tokens of the suspended-radio signal"
+                )
+    activity = app_sources.get(MAIN_ACTIVITY_REL)
+    if activity is None:
+        errors.append(
+            f"{MAIN_ACTIVITY_REL} is missing — MainActivity wires the radio signal "
+            "into the activity (BE-104)"
+        )
+    else:
+        for token, label in RADIO_ACTIVITY_TOKENS:
+            if token not in activity:
+                errors.append(
+                    f"{MAIN_ACTIVITY_REL}: missing {label} (`{token}`) — BE-104 wires "
+                    "the adapter state broadcast and the activity's stop/resume to "
+                    "the shell"
+                )
+
+
 def check_all(sources: dict[str, Any]) -> list[str]:
     errors: list[str] = []
     check_config(sources["conf"], errors)
@@ -1837,6 +1916,7 @@ def check_all(sources: dict[str, Any]) -> list[str]:
     check_secret_store_wiring(sources["app_sources"], errors)
     check_ride_recording_wiring(sources["app_sources"], errors)
     check_screen_awake_wiring(sources["app_sources"], errors)
+    check_radio_signal_wiring(sources["app_sources"], errors)
     return errors
 
 
@@ -1886,6 +1966,7 @@ APK_JOB_FIXTURE = """  android-apk:
           test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/Ble.kt
           test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/Secrets.kt
           test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/RideRecordingService.kt
+          test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/Radio.kt
           test -f apps/phone/src-tauri/gen/android/app/src/main/java/com/nonpolynomial/btleplug/android/impl/Adapter.java
       - run: python3 scripts/android-version.py --write apps/phone/src-tauri/gen/android/app/tauri.properties
       - name: Configure release signing from GitHub Secrets (BE-97, D-APK-8)
@@ -2265,6 +2346,7 @@ def gen_tracked_files() -> list[str]:
         BLE_KT_REL,
         SECRETS_KT_REL,
         RIDE_SERVICE_KT_REL,
+        RADIO_KT_REL,
         *(f"{JAVA_SOURCE_REL}/{rel}" for rel in BTLEPLUG_JAVA_FILES),
         f"{GEN_REL}/app/src/main/res/values/strings.xml",
         f"{GEN_REL}/buildSrc/build.gradle.kts",
@@ -2336,8 +2418,34 @@ def valid_sources() -> dict[str, Any]:
                 "  override fun onCreate(savedInstanceState: Bundle?) {\n"
                 "    super.onCreate(savedInstanceState)\n"
                 "    Ble.init()\n"
+                "    Radio.attach(applicationContext)\n"
                 "    Secrets.init(applicationContext)\n"
                 "  }\n"
+                "  override fun onStop() {\n"
+                "    super.onStop()\n"
+                "    Radio.onStop()\n"
+                "  }\n"
+                "  override fun onResume() {\n"
+                "    super.onResume()\n"
+                "    Radio.onResume()\n"
+                "  }\n"
+                "}\n"
+            ),
+            RADIO_KT_REL: (
+                "object Radio {\n"
+                "  private val stateReceiver = object : BroadcastReceiver() {\n"
+                "    override fun onReceive(context: Context?, intent: Intent?) {\n"
+                "      when (intent?.getIntExtra(BluetoothAdapter.EXTRA_STATE, 0)) {\n"
+                "        BluetoothAdapter.STATE_OFF, BluetoothAdapter.STATE_TURNING_OFF ->\n"
+                "          nativeSignal(SUSPENDED, 0L)\n"
+                "        BluetoothAdapter.STATE_ON -> nativeSignal(RESUMED, 0L)\n"
+                "      }\n"
+                "    }\n"
+                "  }\n"
+                "  // IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED)\n"
+                "  // onStop { stoppedAtMs = SystemClock.elapsedRealtime() }\n"
+                "  // onResume { nativeSignal(FOREGROUND, awayMs) }\n"
+                "  private external fun nativeSignal(signal: Int, awayMs: Long)\n"
                 "}\n"
             ),
             BLE_KT_REL: (
@@ -2724,6 +2832,9 @@ def self_test() -> list[str]:
     plant("gen/android tracked RideRecordingService.kt missing", lambda s: s.__setitem__(
         "tracked_android", [f for f in gen_tracked_files() if f != RIDE_SERVICE_KT_REL]
     ), "RideRecordingService.kt is missing")
+    plant("gen/android tracked Radio.kt missing", lambda s: s.__setitem__(
+        "tracked_android", [f for f in gen_tracked_files() if f != RADIO_KT_REL]
+    ), "Radio.kt is missing")
     plant("gen/android tracked btleplug Adapter.java missing", lambda s: s.__setitem__(
         "tracked_android", [f for f in gen_tracked_files() if not f.endswith("impl/Adapter.java")]
     ), "btleplug/android/impl/Adapter.java is missing")
@@ -3348,6 +3459,44 @@ def self_test() -> list[str]:
         f"carries `{RIDE_SERVICE_STICKY_FORBIDDEN}`",
     )
 
+    # 19: BE-104 (PLT-22, DEV-06, D-APK-12 (7)) — the OS suspension signal in
+    # `Radio.kt` (adapter state + lifecycle tokens) and its MainActivity hooks.
+    plant(
+        "Radio.kt missing",
+        lambda s: s["app_sources"].pop(RADIO_KT_REL, None),
+        "Radio.kt is missing",
+    )
+    for token, _label in RADIO_KT_TOKENS:
+        plant(
+            f"Radio.kt loses {token} (BE-104)",
+            lambda s, t=token: s["app_sources"].__setitem__(
+                RADIO_KT_REL,
+                s["app_sources"][RADIO_KT_REL].replace(t, "__missing__"),
+            ),
+            token,
+        )
+    for token, _label in RADIO_ACTIVITY_TOKENS:
+        plant(
+            f"MainActivity.kt loses {token} (BE-104)",
+            lambda s, t=token: s["app_sources"].__setitem__(
+                MAIN_ACTIVITY_REL,
+                s["app_sources"][MAIN_ACTIVITY_REL].replace(t, "__missing__"),
+            ),
+            token,
+        )
+    plant(
+        "Radio.kt committed-tree assertion lost (BE-104)",
+        lambda s: s.__setitem__(
+            "platforms",
+            s["platforms"].replace(
+                "          test -f apps/phone/src-tauri/gen/android/app/src/main/java/"
+                "de/xy8000/statsbiker/Radio.kt\n",
+                "",
+            ),
+        ),
+        "the assertion of the committed Radio.kt — the OS suspension signal (BE-104)",
+    )
+
     # 14: BE-98 (PLT-01, D-APK-8, NFR-64) — the release workflow's android job,
     # the asset naming pattern, the verification before upload, the release
     # job's wiring, the untouched laptop release path and the plan's device
@@ -3938,7 +4087,9 @@ def main(argv: list[str]) -> int:
         "service or receiver), the BE-100 RideRecordingService.kt source contract and "
         "Probe.kt glue tokens, the BE-101 Probe.kt screen-awake window flag "
         "(FLAG_KEEP_SCREEN_ON), the BE-103 non-sticky service guard (never "
-        "START_STICKY, D-APK-12 (6)), the "
+        "START_STICKY, D-APK-12 (6)), the BE-104 Radio.kt OS suspension signal "
+        "(Bluetooth state broadcast and activity lifecycle tokens) and its "
+        "MainActivity hooks, the "
         "btleplug ProGuard keep rules, the carried btleplug Java sources and Ble.kt "
         "(BE-95), Ble.init() in MainActivity.onCreate, no location API in the app "
         "sources, only the three signing secrets. references, signing key material "
