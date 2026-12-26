@@ -31,7 +31,7 @@ use sb_ports::{
     Ack, Capabilities, ClockPort, DiscoveredTrainer, PortError, RememberedDevice,
     RememberedDevicesPort, SampleTick, ScanCancel, ScanHandle, TrainerPort,
 };
-use sb_shell_laptop::startup::{STARTUP_BUDGET, STARTUP_WAIT, Startup};
+use sb_shell_laptop::startup::{STARTUP_BUDGET, Startup};
 use sb_shell_laptop::{Runtime, Shell};
 use sb_testkit::{FakeProbe, FakeTrainer, ManualClock, test_budget};
 
@@ -48,6 +48,15 @@ const SLOW_TICK: Duration = Duration::from_secs(600);
 /// The base is scaled by `test_budget` on the instrumented coverage runner
 /// (`SB_TEST_TIME_SCALE=4`), and stays 2 s everywhere else.
 const BLOCKED_CONNECT_ANSWER_LIMIT: Duration = Duration::from_secs(2);
+
+/// How long the test waits for one store open to finish (#292) — the same
+/// allowance `sb-shell-core/src/startup.rs`'s own startup tests use. The
+/// wait only bounds a hang: a fresh store runs the pending migrations as one
+/// fsync'd transaction each (`synchronous=FULL`), which a busy shared runner
+/// can stretch past the production 2.5 s command wait (`STARTUP_WAIT`) — the
+/// `shell sim (no radio)` job proved that on the run that introduced the
+/// commit handshake. `Ready` still has to appear.
+const FRESH_STORE_WAIT: Duration = Duration::from_secs(30);
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 
@@ -395,9 +404,10 @@ fn the_start_reconnect_does_not_block_the_shell_start() {
 /// the llvm-cov runner the shell's wait raced the holder's commit and failed
 /// spuriously (main CI, `the shell opens once the lock is released`). Nothing
 /// in the assertion changes — the lock is guaranteed held while `Opening` is
-/// observed and the retryable zero-wait error is read, and the remaining
-/// budgets (`STARTUP_BUDGET`, `STARTUP_WAIT`) scale through `test_budget` on
-/// the instrumented runner.
+/// observed and the retryable zero-wait error is read. The budgets scale
+/// through `test_budget` on the instrumented runner: `STARTUP_BUDGET` for the
+/// bounded open, `FRESH_STORE_WAIT` for the wait after the commit handshake
+/// (the fresh store's migrations, not the 2.5 s production command wait).
 #[test]
 fn a_slow_store_is_opening_and_a_failure_is_readable() {
     let dir = TempDir::new("slow");
@@ -452,7 +462,7 @@ fn a_slow_store_is_opening_and_a_failure_is_readable() {
         .recv()
         .expect("the holder commits the held lock");
     let shell = startup
-        .shell(test_budget(STARTUP_WAIT))
+        .shell(test_budget(FRESH_STORE_WAIT))
         .expect("the shell opens once the lock is released");
     assert!(shell.home_state().is_ok());
     shell.shutdown();
@@ -464,7 +474,7 @@ fn a_slow_store_is_opening_and_a_failure_is_readable() {
     let broken = TempDir::new("broken");
     std::fs::write(broken.0.join(DATABASE_FILE_NAME), b"not a sqlite file")
         .expect("the corrupt file is written");
-    let failed = Startup::open_bounded(&broken.0, test_budget(STARTUP_WAIT));
+    let failed = Startup::open_bounded(&broken.0, test_budget(FRESH_STORE_WAIT));
     match &failed {
         Startup::Failed(error) => {
             assert!(!error.retryable);
