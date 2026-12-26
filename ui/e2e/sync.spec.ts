@@ -85,10 +85,12 @@ test("compact 390: the 12 Sync screen renders the destination, one switch row an
   expect(Math.round(switchBox.width)).toBeGreaterThanOrEqual(44);
   expect(Math.round(switchBox.height)).toBeGreaterThanOrEqual(44);
 
-  // The QUEUE section: overline, one row with its label, meta and chip.
+  // The QUEUE section: overline, one ride row with its label, meta and chip
+  // (UI-49's Garmin row follows the ride rows and is not a ride row).
   await expect(screen.locator(".sb-screen-sync__queue-label")).toHaveText("Queue");
-  const rows = screen.locator("sb-queue-row");
+  const rows = screen.locator("sb-queue-row[data-ride-id]");
   await expect(rows).toHaveCount(1);
+  await expect(screen.locator("sb-queue-row[data-destination='garmin']")).toHaveCount(1);
   await expect(rows.locator(".sb-queue-row__label")).toHaveText("Sweet Spot 60");
   const meta = rows.locator(".sb-queue-row__meta");
   await expect(meta).toContainText("HTTP 429");
@@ -190,7 +192,7 @@ test("compact 390: the destination list carries Strava and the Field mapping she
   // Both destinations render from `sync_status` under the DESTINATIONS overline.
   await expect(screen.locator(".sb-screen-sync__destinations-label")).toHaveText("Destinations");
   const destinations = screen.locator(".sb-screen-sync__destination");
-  await expect(destinations).toHaveCount(2);
+  await expect(destinations).toHaveCount(3);
   await expect(destinations.nth(0).locator(".sb-screen-sync__destination-name")).toHaveText(
     "Intervals.icu"
   );
@@ -276,10 +278,10 @@ test("wide 1440: the destination rows and the Field mapping sheet ride over the 
   const screen = page.locator("sb-screen-sync");
   await expect(screen).toHaveAttribute("data-layout", "wide");
 
-  // The two destination rows at the laptop master's 56 px.
+  // The three destination rows at the laptop master's 56 px.
   const rows = screen.locator(".sb-screen-sync__destination");
-  await expect(rows).toHaveCount(2);
-  for (const index of [0, 1]) {
+  await expect(rows).toHaveCount(3);
+  for (const index of [0, 1, 2]) {
     const box = await rows.nth(index).boundingBox();
     if (box === null) throw new Error("destination row has no box");
     expect(Math.round(box.height)).toBeGreaterThanOrEqual(56);

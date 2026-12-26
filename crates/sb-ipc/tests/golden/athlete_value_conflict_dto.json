@@ -1,0 +1,9 @@
+{
+  "localFtpW": 250,
+  "localSource": "local",
+  "localAtEpochMs": 1797444000000,
+  "remoteFtpW": 270,
+  "remoteAtEpochMs": 1797444900000,
+  "newer": "remote",
+  "winner": "local"
+}

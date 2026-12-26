@@ -199,9 +199,10 @@ describe("ScreenSync destination list (UI-48, SYNC-11)", () => {
     const { screen } = await mountScreen();
 
     const rows = screen.querySelectorAll(".sb-screen-sync__destination");
-    expect(rows).toHaveLength(2);
+    expect(rows).toHaveLength(3);
     expect(rows[0]?.getAttribute("data-destination")).toBe("intervals");
     expect(rows[1]?.getAttribute("data-destination")).toBe("strava");
+    expect(rows[2]?.getAttribute("data-destination")).toBe("garmin");
 
     // The Intervals.icu row: the primary destination, unchanged.
     expect(rows[0]?.querySelector(".sb-screen-sync__destination-name")?.textContent).toBe(
@@ -285,8 +286,10 @@ describe("ScreenSync destination list (UI-48, SYNC-11)", () => {
     });
     const { screen } = await mountScreen({ overrides: { sync_status: () => status } });
     const rows = screen.querySelectorAll<HTMLElement>(".sb-screen-sync__destination");
-    expect(rows).toHaveLength(2);
+    expect(rows).toHaveLength(3);
     expect(rows[1]?.hidden).toBe(true);
+    // The Garmin tile is the default fixture record, not a Strava row.
+    expect(rows[2]?.hidden).toBe(false);
   });
 });
 
@@ -459,6 +462,33 @@ describe("ScreenSync Field mapping entry and sheet (UI-48, SYNC-12)", () => {
     pending.resolve?.(mappingWith("description", true));
     await flush();
     expect(screen.dto?.fieldMapping?.enabledCount).toBe(3);
+  });
+
+  it("drops a refused write that arrives after unmount", async () => {
+    const pending: { reject?: (reason: unknown) => void } = {};
+    const { screen } = await mountScreen({
+      overrides: {
+        set_field_mapping: () =>
+          new Promise<FieldMappingDto>((_resolve, reject) => {
+            pending.reject = reject;
+          })
+      }
+    });
+
+    click(screen.querySelector(".sb-screen-sync__field-mapping"));
+    await flush();
+    const sheet = await openSheet(screen);
+    const description = sheet.querySelector<HTMLElement>('[data-field="description"]');
+    click(description?.querySelector<HTMLElement>(".sb-switch__control") ?? null);
+    await flush();
+    expect(screen.fieldMappingBusy).toBe(true);
+
+    // The refusal lands after the screen is gone: nothing is written into it.
+    Sync.unmount();
+    pending.reject?.({ message: 'unknown field mapping field "description"', retryable: false });
+    await flush();
+    expect(screen.fieldMappingBusy).toBe(true);
+    expect(screen.fieldMappingFailure).toBe("");
   });
 
   it("closes without a write on the close control, the scrim and Escape", async () => {

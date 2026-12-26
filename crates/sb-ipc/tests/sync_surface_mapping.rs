@@ -9,7 +9,7 @@ use sb_app::{
 };
 use sb_domain::SyncCredentialState;
 use sb_ipc::{
-    RideSyncFacts, SummaryDto, apply_ride_sync, sync_audit_dto, sync_conflict_dto,
+    RideSyncFacts, StatusExtras, SummaryDto, apply_ride_sync, sync_audit_dto, sync_conflict_dto,
     sync_credential_dto, sync_status_dto, sync_switches_from,
 };
 
@@ -61,7 +61,7 @@ fn the_status_view_maps_onto_the_contract_and_never_carries_a_key() {
             },
         ],
     };
-    let dto = sync_status_dto(&view, None);
+    let dto = sync_status_dto(&view, &StatusExtras::none());
     assert_eq!(dto.destination, "intervals");
     assert_eq!(dto.state, "queued");
     assert_eq!(dto.last_synced_at_epoch_ms, Some(1_797_444_000_000));
@@ -318,7 +318,11 @@ fn the_destination_list_and_the_field_mapping_map_onto_the_contract() {
 
     // The status answer carries the destination list and the mapping when the
     // read is given one, and none when it is not (the diagnostics summary).
-    let with_mapping = sync_status_dto(&bare_view(vec![strava]), Some(&mapping));
+    let extras = StatusExtras {
+        field_mapping: Some(&mapping),
+        ..StatusExtras::none()
+    };
+    let with_mapping = sync_status_dto(&bare_view(vec![strava]), &extras);
     assert_eq!(with_mapping.destinations.len(), 1);
     assert_eq!(with_mapping.destinations[0].destination, "strava");
     assert_eq!(
@@ -329,7 +333,125 @@ fn the_destination_list_and_the_field_mapping_map_onto_the_contract() {
             .enabled_count,
         3
     );
-    let without = sync_status_dto(&bare_view(Vec::new()), None);
+    let without = sync_status_dto(&bare_view(Vec::new()), &StatusExtras::none());
     assert!(without.destinations.is_empty());
     assert!(without.field_mapping.is_none());
+}
+
+#[test]
+fn the_athlete_value_state_and_the_garmin_record_map_onto_the_contract() {
+    // UI-49 (SYNC-15, SYNC-10): the athlete-value state carries the direction
+    // word, the stored FTP, the athlete record, the proposal and the conflict
+    // statement; the Garmin record carries its state word and the last run's
+    // counts. Neither carries a credential.
+    let watts = |value: u16| sb_domain::Watt::new(value).unwrap();
+    let state = sb_app::AthleteValueState {
+        destination: sb_app::SyncDestination::Intervals,
+        direction: sb_domain::AthleteValueDirection::Download,
+        switch_on: true,
+        local_ftp_w: watts(250),
+        record: Some(sb_app::AthleteValueRecord {
+            destination: sb_app::SyncDestination::Intervals,
+            ftp_w: watts(250),
+            source: sb_domain::AthleteValueSource::Local,
+            at_ms: 1_797_444_000_000,
+            pushed_ftp_w: None,
+            pushed_at_ms: None,
+        }),
+        proposal: Some(sb_app::AthleteValueProposal {
+            destination: sb_app::SyncDestination::Intervals,
+            value: watts(270),
+            source: sb_domain::AthleteValueSource::Intervals,
+            fetched_at_ms: 1_797_445_300_000,
+            current_local: watts(250),
+            remote_updated_at_ms: Some(1_797_444_900_000),
+            declined: false,
+        }),
+        conflict: Some(sb_domain::AthleteValueConflict {
+            local_ftp_w: watts(250),
+            local_source: sb_domain::AthleteValueSource::Local,
+            local_at_ms: Some(1_797_444_000_000),
+            remote_ftp_w: watts(270),
+            remote_at_ms: Some(1_797_444_900_000),
+            newer: sb_domain::AthleteValueNewer::Remote,
+            winner: sb_domain::AthleteValueWinner::Local,
+        }),
+    };
+    let dto = sb_ipc::athlete_values_dto(&state);
+    assert_eq!(dto.destination, "intervals");
+    assert_eq!(dto.direction, "download");
+    assert!(dto.switch_on);
+    assert_eq!(dto.local_ftp_w, 250);
+    let record = dto.record.as_ref().expect("the athlete record");
+    assert_eq!(record.ftp_w, 250);
+    assert_eq!(record.source, "local");
+    assert_eq!(record.at_epoch_ms, 1_797_444_000_000);
+    let proposal = dto.proposal.as_ref().expect("the proposal");
+    assert_eq!(proposal.value_w, 270);
+    assert_eq!(proposal.source, "intervals");
+    assert_eq!(proposal.fetched_at_epoch_ms, 1_797_445_300_000);
+    assert_eq!(proposal.current_local_w, 250);
+    assert_eq!(proposal.remote_updated_at_epoch_ms, Some(1_797_444_900_000));
+    let conflict = dto.conflict.as_ref().expect("the conflict statement");
+    assert_eq!(conflict.local_ftp_w, 250);
+    assert_eq!(conflict.local_source, "local");
+    assert_eq!(conflict.remote_ftp_w, 270);
+    assert_eq!(conflict.remote_at_epoch_ms, Some(1_797_444_900_000));
+    assert_eq!(conflict.newer, "remote");
+    assert_eq!(conflict.winner, "local");
+
+    // A fresh store: direction off, the 200 W default, no record, no proposal.
+    let fresh = sb_ipc::athlete_values_dto(&sb_app::AthleteValueState {
+        destination: sb_app::SyncDestination::Intervals,
+        direction: sb_domain::AthleteValueDirection::Off,
+        switch_on: false,
+        local_ftp_w: watts(200),
+        record: None,
+        proposal: None,
+        conflict: None,
+    });
+    assert_eq!(fresh.direction, "off");
+    assert_eq!(fresh.local_ftp_w, 200);
+    assert!(fresh.record.is_none());
+    assert!(fresh.proposal.is_none());
+    assert!(fresh.conflict.is_none());
+
+    let garmin = sb_ipc::garmin_import_dto(&sb_app::GarminImportView {
+        destination: "garmin",
+        state: "synced",
+        last_run_at_epoch_ms: Some(1_797_445_400_000),
+        imported_count: 2,
+        duplicate_count: 1,
+        unparsable_count: 0,
+        failed_count: 0,
+    });
+    assert_eq!(garmin.destination, "garmin");
+    assert_eq!(garmin.state, "synced");
+    assert_eq!(garmin.last_run_at_epoch_ms, Some(1_797_445_400_000));
+    assert_eq!(garmin.imported_count, 2);
+    assert_eq!(garmin.duplicate_count, 1);
+
+    // The status carries both records when its read has them, and null when it
+    // does not (the diagnostics summary).
+    let extras = StatusExtras {
+        athlete_values: Some(&state),
+        garmin_import: Some(&sb_app::GarminImportView {
+            destination: "garmin",
+            state: "synced",
+            last_run_at_epoch_ms: Some(1_797_445_400_000),
+            imported_count: 2,
+            duplicate_count: 1,
+            unparsable_count: 0,
+            failed_count: 0,
+        }),
+        ..StatusExtras::none()
+    };
+    let status = sync_status_dto(&bare_view(Vec::new()), &extras);
+    assert!(status.athlete_values.is_some());
+    assert!(status.garmin_import.is_some());
+    let bare = sync_status_dto(&bare_view(Vec::new()), &StatusExtras::none());
+    assert!(bare.athlete_values.is_none());
+    assert!(bare.garmin_import.is_none());
+    let json = serde_json::to_string(&status).unwrap();
+    assert!(!json.contains("test-key-not-real"));
 }

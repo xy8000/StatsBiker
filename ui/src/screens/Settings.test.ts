@@ -3549,7 +3549,10 @@ describe("issue 344 Sync card: the entry into the Sync screen", () => {
     ).toBe("Intervals.icu · No key saved");
     expect(
       syncCardValue({ destination: "garmin", credential: null } as unknown as SyncStatusDto)
-    ).toBe("garmin · No key saved");
+    ).toBe("Garmin Connect · No key saved");
+    expect(
+      syncCardValue({ destination: "whoop", credential: null } as unknown as SyncStatusDto)
+    ).toBe("whoop · No key saved");
     expect(syncCardMuted({ credential: undefined } as unknown as SyncStatusDto)).toBe(true);
     expect(syncCardActionLabel({ credential: null } as unknown as SyncStatusDto)).toBe("Connect…");
   });

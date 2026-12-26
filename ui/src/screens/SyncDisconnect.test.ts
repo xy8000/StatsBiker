@@ -205,7 +205,7 @@ describe("sync screen — the Disconnect button and sheet", () => {
       false,
       false
     ]);
-    expect(screen.querySelectorAll("sb-queue-row")).toHaveLength(2);
+    expect(screen.querySelectorAll("sb-queue-row[data-ride-id]")).toHaveLength(2);
     expect(screen.querySelector(".sb-screen-sync__credential-value")?.textContent).toBe(
       "No key saved"
     );

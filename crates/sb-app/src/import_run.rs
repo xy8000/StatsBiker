@@ -131,6 +131,88 @@ impl ImportRunReport {
     }
 }
 
+/// The Garmin Connect destination's read model for the sync screen (UI-49,
+/// SYNC-10, BE-83): the pull-only destination's state word, the instant of the
+/// last import run and that run's counts, derived from the stored credential
+/// record and the append-only import audit log. Nothing is requested and
+/// nothing is written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GarminImportView {
+    /// The destination word: `garmin`.
+    pub destination: &'static str,
+    /// The destination-level state word (D-V4-9): `notConfigured` (no
+    /// credential and nothing imported yet), `synced` (a credential is saved or
+    /// a run recorded at least one ride or duplicate) or `failed` (the
+    /// credential was refused, or the last run's rows all failed or could not
+    /// be read).
+    pub state: &'static str,
+    /// The instant of the newest import audit row — the last run — epoch
+    /// milliseconds; `None` before the first run.
+    pub last_run_at_epoch_ms: Option<i64>,
+    /// How many activities the last run imported as rides.
+    pub imported_count: u32,
+    /// How many the last run found already held locally (the DATA-07 rules).
+    pub duplicate_count: u32,
+    /// How many activities the last run could not read.
+    pub unparsable_count: u32,
+    /// How many activity fetches the last run failed.
+    pub failed_count: u32,
+}
+
+/// The Garmin Connect destination's state for the sync screen's Garmin tile and
+/// its queue row (UI-49, SYNC-10, BE-83): the credential record (checked
+/// against the keystore) and the append-only import audit log — no request, no
+/// write, no clock. A fresh store reads `notConfigured`; a saved credential
+/// reads `synced`; a refused credential or a last run whose rows all failed or
+/// could not be read reads `failed`.
+pub fn garmin_import_state(
+    records: &dyn SyncCredentialsPort,
+    secrets: &dyn SecretPort,
+    audit: &dyn ImportAuditPort,
+) -> Result<GarminImportView, AppError> {
+    let credential = credential_state_for(DESTINATION, records, secrets)?;
+    let log = audit.import_audit()?;
+    let entries: Vec<&ImportAuditEntry> = log
+        .entries
+        .iter()
+        .filter(|entry| entry.destination == DESTINATION)
+        .collect();
+    let last_run_at_epoch_ms = entries.iter().map(|entry| entry.at_ms).max();
+    let mut imported_count = 0_u32;
+    let mut duplicate_count = 0_u32;
+    let mut unparsable_count = 0_u32;
+    let mut failed_count = 0_u32;
+    if let Some(last) = last_run_at_epoch_ms {
+        for entry in entries.iter().filter(|entry| entry.at_ms == last) {
+            match entry.outcome {
+                ImportAuditOutcome::Imported => imported_count += 1,
+                ImportAuditOutcome::Duplicate => duplicate_count += 1,
+                ImportAuditOutcome::Unparsable => unparsable_count += 1,
+                ImportAuditOutcome::Failed => failed_count += 1,
+            }
+        }
+    }
+    let last_run_failed = last_run_at_epoch_ms.is_some()
+        && imported_count + duplicate_count == 0
+        && unparsable_count + failed_count > 0;
+    let state = if credential.state == SyncCredentialState::Rejected || last_run_failed {
+        "failed"
+    } else if credential.state == SyncCredentialState::Saved || last_run_at_epoch_ms.is_some() {
+        "synced"
+    } else {
+        crate::diagnostics::NOT_CONFIGURED_STATE
+    };
+    Ok(GarminImportView {
+        destination: DESTINATION.word(),
+        state,
+        last_run_at_epoch_ms,
+        imported_count,
+        duplicate_count,
+        unparsable_count,
+        failed_count,
+    })
+}
+
 /// The ride log one import run needs: the insert-only log
 /// ([`RideLogPort`]) and the read of the local rides it de-duplicates against
 /// ([`HistoryPort`]) — one store, one borrow (the SQLite store and the

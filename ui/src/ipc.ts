@@ -10,6 +10,8 @@
 
 import type {
   AthleteSettingsDto,
+  AthleteValueRunDto,
+  AthleteValuesDto,
   BackupPreviewDto,
   BackupResultDto,
   CapabilitiesDto,
@@ -63,7 +65,13 @@ export type {
 
 export type {
   AthleteSettingsDto,
+  AthleteValueConflictDto,
+  AthleteValueProposalDto,
+  AthleteValueRecordDto,
+  AthleteValueRunDto,
+  AthleteValuesDto,
   EstimateMaxHrDto,
+  GarminImportDto,
   HeartRateZoneDto,
   PowerBandDto,
   PowerZoneDto,
@@ -795,6 +803,52 @@ export const setSyncSwitch = (kind: SyncSwitchKind, enabled: boolean) =>
  */
 export const setFieldMapping = (destination: string, field: string, enabled: boolean) =>
   invoke<FieldMappingDto>("set_field_mapping", { destination, field, enabled });
+
+// ---- UI-49: the ATHLETE VALUES control, the proposal dialog, Garmin ------
+
+/** The three direction words of the ATHLETE VALUES control (UI-49, SYNC-15). */
+export type AthleteValueDirectionWord = "off" | "download" | "twoWay";
+
+/**
+ * Write the athlete-value direction of the Intervals.icu destination (UI-49,
+ * SYNC-15, BE-84) and answer the athlete-value state read after the write —
+ * the direction, whether the `metadata` switch is on, the stored FTP, the
+ * athlete record, the proposal on the table and the conflict statement.
+ * Payload `{ direction }` with `off`, `download` or `twoWay`; an unknown word
+ * is refused non-retryably and writes nothing. Nothing is requested here.
+ */
+export const setAthleteValueDirection = (direction: AthleteValueDirectionWord) =>
+  invoke<AthleteValuesDto>("set_athlete_value_direction", { direction });
+
+/**
+ * Accept the athlete-value proposal on the table (UI-49, SYNC-15, NFR-45;
+ * BE-84): an ordinary confirmed FTP write through WKT-16's path — the stored
+ * FTP becomes the proposed value, the athlete record names `intervals` and
+ * the fetch instant, the proposal is cleared and a running ride applies the
+ * value from the next segment boundary. Takes no arguments; the answer is the
+ * athlete-value state after the write.
+ */
+export const acceptAthleteValueProposal = () =>
+  invoke<AthleteValuesDto>("accept_athlete_value_proposal");
+
+/**
+ * Decline the athlete-value proposal on the table (UI-49, SYNC-15; BE-84):
+ * the stored FTP, the athlete record and the direction are untouched and the
+ * same remote value is not offered again. Takes no arguments; the answer is
+ * the athlete-value state after the decline (`proposal: null`).
+ */
+export const declineAthleteValueProposal = () =>
+  invoke<AthleteValuesDto>("decline_athlete_value_proposal");
+
+/**
+ * One athlete-value run of the Intervals.icu destination (UI-49, SYNC-15;
+ * BE-84): the documented athlete read behind the direction and the `metadata`
+ * switch. A remote FTP arrives as a proposal and the stored FTP is never
+ * written by this call. Takes no arguments; the answer carries the run's
+ * outcome word, the redacted reason (never a key) and the athlete-value state
+ * read right after the run.
+ */
+export const syncAthleteValues = () => invoke<AthleteValueRunDto>("sync_athlete_values");
 
 /**
  * The destination's sync status (RC-11, BE-62, SYNC-07/SYNC-09; UI-37): the

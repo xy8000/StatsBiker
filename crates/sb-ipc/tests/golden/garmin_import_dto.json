@@ -1,0 +1,9 @@
+{
+  "destination": "garmin",
+  "state": "synced",
+  "lastRunAtEpochMs": 1797445400000,
+  "importedCount": 2,
+  "duplicateCount": 1,
+  "unparsableCount": 0,
+  "failedCount": 0
+}

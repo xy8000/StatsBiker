@@ -16,15 +16,16 @@
 //! forwarders hold no behaviour of their own.
 
 use sb_ipc::{
-    AthleteSettingsDto, BackupPreviewDto, BackupResultDto, CapabilitiesDto, ConnectionLogExportDto,
-    ConnectionLogPreviewDto, DeleteRideResultDto, DeviceReadingsDto, DevicesDto, DiagnosticsDto,
-    DiagnosticsReportDto, DuplicateCandidateDto, ErrorDto, EstimateMaxHrDto, ExportFormatDto,
-    ExportPreviewDto, ExportResultDto, FieldMappingDto, HistoryDto, HistoryQueryDto, HomeDto,
-    MergeResultDto, MergeRidesDto, PreRideDto, RestorePreviewDto, RestoreResultDto,
-    RetentionPolicyDto, RetentionPreviewDto, RetentionStateDto, SaveAthleteNameDto, SaveMaxHrDto,
-    SaveSettingsDto, ScanResultDto, SchemaRollbackDto, SchemaStatusDto, SessionStateDto, SetupDto,
-    StarterRestoreDto, SummaryDto, SyncAuditDto, SyncAuditExportDto, SyncAuditPreviewDto,
-    SyncConflictDto, SyncProbeDto, SyncStatusDto, SyncSwitchesDto, WorkoutLibraryDto,
+    AthleteSettingsDto, AthleteValueRunDto, AthleteValuesDto, BackupPreviewDto, BackupResultDto,
+    CapabilitiesDto, ConnectionLogExportDto, ConnectionLogPreviewDto, DeleteRideResultDto,
+    DeviceReadingsDto, DevicesDto, DiagnosticsDto, DiagnosticsReportDto, DuplicateCandidateDto,
+    ErrorDto, EstimateMaxHrDto, ExportFormatDto, ExportPreviewDto, ExportResultDto,
+    FieldMappingDto, HistoryDto, HistoryQueryDto, HomeDto, MergeResultDto, MergeRidesDto,
+    PreRideDto, RestorePreviewDto, RestoreResultDto, RetentionPolicyDto, RetentionPreviewDto,
+    RetentionStateDto, SaveAthleteNameDto, SaveMaxHrDto, SaveSettingsDto, ScanResultDto,
+    SchemaRollbackDto, SchemaStatusDto, SessionStateDto, SetupDto, StarterRestoreDto, SummaryDto,
+    SyncAuditDto, SyncAuditExportDto, SyncAuditPreviewDto, SyncConflictDto, SyncProbeDto,
+    SyncStatusDto, SyncSwitchesDto, WorkoutLibraryDto, athlete_value_run_dto,
 };
 use tauri::State;
 
@@ -1036,6 +1037,87 @@ pub async fn set_credential(
     run_blocking(move || {
         let shell = startup.shell(STARTUP_WAIT)?;
         shell.set_credential(&api_key)
+    })
+    .await
+}
+
+/// Write the athlete-value direction of the Intervals.icu destination (UI-49,
+/// SYNC-15; BE-84). The JS payload is `{ direction }` — the ATHLETE VALUES
+/// control's words `off`, `download` (`intervals → local`, the default when
+/// enabled) or `twoWay`; an unknown word is refused non-retryably and writes
+/// nothing. The answer is the athlete-value state read after the write: the
+/// stored direction, the `metadata` switch, the stored FTP, the athlete record,
+/// the proposal on the table and the conflict statement. Nothing is requested
+/// and turning the direction off deletes nothing.
+#[tauri::command]
+pub async fn set_athlete_value_direction(
+    state: State<'_, AppState>,
+    direction: String,
+) -> Result<AthleteValuesDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.set_athlete_value_direction(&direction)?;
+        shell.athlete_values()
+    })
+    .await
+}
+
+/// Accept the athlete-value proposal on the table (UI-49, SYNC-15, NFR-45;
+/// BE-84): an ordinary confirmed FTP write through WKT-16's path — the stored
+/// FTP becomes the proposed value, the athlete record names `intervals` and the
+/// fetch instant, the proposal is cleared and a running ride applies the value
+/// from the next segment boundary. Takes no arguments
+/// (`accept_athlete_value_proposal {}`); the answer is the athlete-value state
+/// after the write. A refused accept (no proposal, a declined one, a value out
+/// of the WKT-16 range) changes nothing and leaves the stored FTP as it was.
+#[tauri::command]
+pub async fn accept_athlete_value_proposal(
+    state: State<'_, AppState>,
+) -> Result<AthleteValuesDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.accept_athlete_value_proposal()?;
+        shell.athlete_values()
+    })
+    .await
+}
+
+/// Decline the athlete-value proposal on the table (UI-49, SYNC-15; BE-84):
+/// the stored FTP, the athlete record and the direction are untouched and the
+/// same remote value is not offered again. Takes no arguments
+/// (`decline_athlete_value_proposal {}`); the answer is the athlete-value state
+/// after the decline (`proposal: null`).
+#[tauri::command]
+pub async fn decline_athlete_value_proposal(
+    state: State<'_, AppState>,
+) -> Result<AthleteValuesDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.decline_athlete_value_proposal()?;
+        shell.athlete_values()
+    })
+    .await
+}
+
+/// One athlete-value run of the Intervals.icu destination (UI-49, SYNC-15;
+/// BE-84): the documented athlete read behind the direction and the
+/// `metadata` switch. A remote FTP arrives as a proposal and the stored FTP is
+/// never written by this call. Takes no arguments (`sync_athlete_values {}`);
+/// the answer carries the run's outcome word, the redacted reason (never a key)
+/// and the athlete-value state read right after the run.
+#[tauri::command]
+pub async fn sync_athlete_values(
+    state: State<'_, AppState>,
+) -> Result<AthleteValueRunDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        let report = shell.sync_athlete_values()?;
+        let values = shell.athlete_values()?;
+        Ok(athlete_value_run_dto(&report, values))
     })
     .await
 }

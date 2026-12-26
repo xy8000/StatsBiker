@@ -99,5 +99,28 @@
     ],
     "enabledCount": 3,
     "fieldCount": 4
+  },
+  "athleteValues": {
+    "destination": "intervals",
+    "direction": "twoWay",
+    "switchOn": true,
+    "localFtpW": 225,
+    "record": {
+      "destination": "intervals",
+      "ftpW": 225,
+      "source": "local",
+      "atEpochMs": 1797444000000
+    },
+    "proposal": null,
+    "conflict": null
+  },
+  "garminImport": {
+    "destination": "garmin",
+    "state": "notConfigured",
+    "lastRunAtEpochMs": null,
+    "importedCount": 0,
+    "duplicateCount": 0,
+    "unparsableCount": 0,
+    "failedCount": 0
   }
 }

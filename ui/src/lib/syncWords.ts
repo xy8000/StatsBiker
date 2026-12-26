@@ -5,14 +5,152 @@
 // catalogue's display word.
 
 import { t, type StringKey } from "../copy/strings";
-import type { SyncDestinationRowDto, SyncStatusDto } from "../ipc";
+import type {
+  AthleteValuesDto,
+  GarminImportDto,
+  SyncDestinationRowDto,
+  SyncStatusDto
+} from "../ipc";
 import { normaliseCredentialWord, type CredentialWord } from "./credentialDialog";
 import { formatClockTime } from "./format";
 
 const DESTINATION_KEYS: Readonly<Record<string, StringKey>> = {
   intervals: "screens.sync.destination.intervals",
-  strava: "screens.sync.destination.strava"
+  strava: "screens.sync.destination.strava",
+  garmin: "screens.sync.destination.garmin"
 };
+
+/** The three direction words of the ATHLETE VALUES control, in its drawn order. */
+export const ATHLETE_VALUE_DIRECTIONS = ["off", "download", "twoWay"] as const;
+
+/** One of the three direction words the control writes (SYNC-15). */
+export type AthleteDirectionWord = (typeof ATHLETE_VALUE_DIRECTIONS)[number];
+
+/** The segment index (`0..2`) of a direction word; an unknown word reads 0 (`off`). */
+export function athleteDirectionIndex(word: string): 0 | 1 | 2 {
+  const index = ATHLETE_VALUE_DIRECTIONS.indexOf(word as AthleteDirectionWord);
+  return index === 1 ? 1 : index === 2 ? 2 : 0;
+}
+
+/** The direction word of a segment index (`0..2`); any other value reads `off`. */
+export function athleteDirectionWord(index: unknown): AthleteDirectionWord {
+  if (index === 1) return "download";
+  if (index === 2) return "twoWay";
+  return "off";
+}
+
+/** The direction word's catalogue label (`Off` / `Download` / `Two-way`). */
+export function athleteDirectionLabel(word: string): string {
+  if (word === "download") return t("screens.sync.athleteValues.download");
+  if (word === "twoWay") return t("screens.sync.athleteValues.twoWay");
+  return t("screens.sync.athleteValues.off");
+}
+
+/**
+ * The source word of an athlete value (`default`, `local`, `intervals`): the
+ * catalogue's `Default` / `Local`, or the destination's display name for
+ * `intervals`. An unknown word prints as-is.
+ */
+export function athleteValueSourceLabel(source: string): string {
+  if (source === "default") return t("screens.sync.athleteValues.sourceDefault");
+  if (source === "local") return t("screens.sync.athleteValues.sourceLocal");
+  if (source === "intervals") return destinationLabel("intervals");
+  return source;
+}
+
+/** The watt figure the screens print: `270 W` from the core's whole watts. */
+export function athleteWattText(valueW: number): string {
+  const watts = Number.isFinite(valueW) ? Math.max(0, Math.round(valueW)) : 0;
+  return `${watts} ${t("screens.sync.athleteValues.watt")}`;
+}
+
+/**
+ * The athlete record line under the ATHLETE VALUES control (SYNC-15: "the
+ * athlete record names the source and time of the value it holds"):
+ * `FTP 250 W · Local · 09:12`, or `FTP 200 W · Default` while the 200 W
+ * default stands. The parts come from the DTO; the screen does no arithmetic.
+ */
+export function athleteRecordText(values: AthleteValuesDto): string {
+  const dot = t("screens.sync.line.separator");
+  const parts: string[] = [
+    `${t("screens.sync.athleteValues.ftp")} ${athleteWattText(values.localFtpW)}`
+  ];
+  const record = values.record ?? null;
+  if (record === null) {
+    parts.push(athleteValueSourceLabel("default"));
+    return parts.join(dot);
+  }
+  parts.push(athleteValueSourceLabel(record.source));
+  const clock = formatClockTime(record.atEpochMs);
+  if (clock !== "") parts.push(clock);
+  return parts.join(dot);
+}
+
+/**
+ * The proposal entry row's label (UI-49, SYNC-15): the destination's display
+ * name, the proposed FTP and `Review ›` —
+ * `Intervals.icu proposes FTP 270 W · Review ›`. "" when no proposal is on
+ * the table (the row is hidden then).
+ */
+export function proposalEntryLabel(values: AthleteValuesDto | null | undefined): string {
+  const proposal = values?.proposal ?? null;
+  if (values === null || values === undefined || proposal === null) return "";
+  const who = destinationLabel(proposal.destination ?? values.destination ?? "intervals");
+  const dot = t("screens.sync.line.separator");
+  return [
+    `${who} ${t("screens.sync.athleteValues.proposes")} ${athleteWattText(proposal.valueW)}`,
+    t("screens.sync.athleteValues.review")
+  ].join(dot);
+}
+
+/**
+ * The Garmin Connect queue row's meta line (UI-49, SYNC-10): the last import
+ * run's counts and its instant in the queue's label/meta language
+ * (`2 imported · 1 duplicate · last import 09:30`). Each part only when the
+ * DTO carries it; "" when the DTO carries nothing to print.
+ */
+export function garminQueueRowMeta(garmin: GarminImportDto | null | undefined): string {
+  if (garmin === null || garmin === undefined) return "";
+  const dot = t("screens.sync.queue.separator");
+  const parts: string[] = [];
+  const count = (value: unknown): number =>
+    typeof value === "number" && Number.isFinite(value) ? Math.max(0, Math.round(value)) : 0;
+  const imported = count(garmin.importedCount);
+  if (imported > 0) {
+    parts.push(`${imported} ${t("screens.sync.garmin.imported")}`);
+  }
+  const duplicates = count(garmin.duplicateCount);
+  if (duplicates > 0) {
+    const word =
+      duplicates === 1
+        ? t("screens.sync.garmin.duplicateOne")
+        : t("screens.sync.garmin.duplicateOther");
+    parts.push(`${duplicates} ${word}`);
+  }
+  const unreadable = count(garmin.unparsableCount);
+  if (unreadable > 0) {
+    parts.push(`${unreadable} ${t("screens.sync.garmin.unreadable")}`);
+  }
+  const failed = count(garmin.failedCount);
+  if (failed > 0) {
+    parts.push(`${failed} ${t("screens.sync.garmin.failed")}`);
+  }
+  const clock = formatClockTime(garmin.lastRunAtEpochMs ?? null);
+  if (clock !== "") {
+    parts.push(`${t("screens.sync.garmin.lastImport")} ${clock}`);
+  }
+  return parts.join(dot);
+}
+
+/**
+ * Whether the Garmin Connect queue row is drawn: a configured destination
+ * (credential saved or refused) or a recorded import run. A fresh store shows
+ * the tile's `Not configured` word and no queue row.
+ */
+export function garminQueueRowVisible(garmin: GarminImportDto | null | undefined): boolean {
+  if (garmin === null || garmin === undefined) return false;
+  return garmin.state !== "notConfigured" || garmin.lastRunAtEpochMs !== null;
+}
 
 const FIELD_KEYS: Readonly<Record<string, StringKey>> = {
   name: "screens.sync.fieldMapping.field.name",

@@ -1282,6 +1282,172 @@ pub struct FieldMappingDto {
     pub field_count: u32,
 }
 
+/// One athlete-value record on the contract (UI-49, SYNC-15; BE-84): the FTP
+/// the app holds with the source and instant the athlete record names — the
+/// `local` value the athlete confirmed, or the `intervals` proposal they
+/// accepted.
+///
+/// `source` is the contract's lower-case literal of
+/// `sb_domain::AthleteValueSource` (`local` or `intervals`; the 200 W default
+/// has no record and reads `null` on [`AthleteValuesDto::record`]).
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct AthleteValueRecordDto {
+    /// The destination the record belongs to.
+    pub destination: &'static str,
+    /// The FTP the record holds, in whole watts.
+    pub ftp_w: u16,
+    /// Where the value came from: `local` or `intervals`.
+    pub source: &'static str,
+    /// When the value was recorded, epoch milliseconds (the confirmed write's
+    /// instant, or the proposal's fetch instant on an accepted proposal).
+    pub at_epoch_ms: i64,
+}
+
+/// One remote athlete value on the table as a proposal (UI-49, SYNC-15,
+/// NFR-45; BE-84): the value the destination holds, its source, when it was
+/// fetched and the local FTP it was compared against — **never a write**. The
+/// value only becomes the stored FTP when the athlete accepts it.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct AthleteValueProposalDto {
+    /// The destination the proposal was read from: `intervals`.
+    pub destination: &'static str,
+    /// The remote FTP in whole watts — the proposed value.
+    pub value_w: u16,
+    /// Where the value came from: `intervals`.
+    pub source: &'static str,
+    /// When the value was fetched, epoch milliseconds (the run's instant).
+    pub fetched_at_epoch_ms: i64,
+    /// The local FTP the remote value was compared against, in whole watts.
+    pub current_local_w: u16,
+    /// The destination's own `updated` instant of its value, epoch
+    /// milliseconds; `null` when the destination exposes none.
+    pub remote_updated_at_epoch_ms: Option<i64>,
+}
+
+/// The athlete-value conflict statement on the contract (UI-49, SYNC-15,
+/// NFR-45; BE-84): both values with their timestamps, which one is newer and
+/// which one would win — the local value always stands until the athlete
+/// accepts the proposal (0 silent overwrites).
+///
+/// `newer` is the contract's literal `local`, `remote`, `same` or `unknown`;
+/// `winner` is `local` or `remote` (the comparison answers `local` only until
+/// the athlete confirms).
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct AthleteValueConflictDto {
+    /// The stored local FTP, in whole watts.
+    pub local_ftp_w: u16,
+    /// Where the stored local value came from: `default`, `local` or
+    /// `intervals`.
+    pub local_source: &'static str,
+    /// When the stored local value was recorded, epoch milliseconds; `null`
+    /// while the store still holds the 200 W default.
+    pub local_at_epoch_ms: Option<i64>,
+    /// The remote FTP, in whole watts.
+    pub remote_ftp_w: u16,
+    /// The remote value's own timestamp, epoch milliseconds; `null` when the
+    /// destination exposes none.
+    pub remote_at_epoch_ms: Option<i64>,
+    /// Which timestamp is the later one: `local`, `remote`, `same` or
+    /// `unknown`.
+    pub newer: &'static str,
+    /// Which value would win: `local` (the stored value) — `remote` only after
+    /// the athlete accepted the proposal.
+    pub winner: &'static str,
+}
+
+/// The athlete-value read of the intervals destination (UI-49, SYNC-15;
+/// BE-84) — the `athleteValues` record of [`SyncStatusDto`] and the answer of
+/// `set_athlete_value_direction`, `accept_athlete_value_proposal` and
+/// `decline_athlete_value_proposal`: the stored direction, whether the
+/// destination's `metadata` switch is on, the stored FTP, the athlete record,
+/// the proposal on the table and the conflict statement.
+///
+/// Nothing here carries a credential. `direction` is the contract's lower-case
+/// word `off`, `download` (`intervals → local`, the default when enabled) or
+/// `twoWay`; `proposal` and `conflict` are `null` when nothing is on the table.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct AthleteValuesDto {
+    /// The destination the state belongs to: `intervals`.
+    pub destination: &'static str,
+    /// The stored direction word: `off`, `download` or `twoWay`.
+    pub direction: &'static str,
+    /// Whether the destination's `metadata` switch is on — the gate of the
+    /// athlete-value path (D-V4-8, SYNC-16).
+    pub switch_on: bool,
+    /// The FTP the athlete settings hold, in whole watts.
+    pub local_ftp_w: u16,
+    /// The athlete record — the source and time of the value the app holds;
+    /// `null` while the store still holds the 200 W default.
+    pub record: Option<AthleteValueRecordDto>,
+    /// The proposal the athlete may accept; `null` when none is on the table
+    /// (a declined proposal is never offered again).
+    pub proposal: Option<AthleteValueProposalDto>,
+    /// Both values with their timestamps and which one would win; `null` when
+    /// the remote value equals the stored one (or nothing is proposed).
+    pub conflict: Option<AthleteValueConflictDto>,
+}
+
+/// The answer of `sync_athlete_values {}` (UI-49, SYNC-15; BE-84): what the
+/// athlete-value run did — its outcome word and redacted reason — and the
+/// state read right after it. The stored FTP is unchanged by the run; a remote
+/// value arrives as a proposal in `values`.
+///
+/// `outcome` is `sb_app::ValueSyncOutcome::word()`: `off`, `switchOff`,
+/// `noCredential`, `credentialRejected`, `unchanged`, `proposed`,
+/// `declinedBefore`, `pushed`, `pushFailed`, `alreadyPushed`, `noRemoteValue`,
+/// `outOfRange`, `authRejected` or `failed`. `errorText` never carries a key.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct AthleteValueRunDto {
+    /// What the run did (the `ValueSyncOutcome` word).
+    pub outcome: &'static str,
+    /// The redacted reason line of a refusal or failure, if any; never a key.
+    pub error_text: Option<String>,
+    /// The athlete-value state read right after the run.
+    pub values: AthleteValuesDto,
+}
+
+/// The Garmin Connect destination's record on the sync screen (UI-49, SYNC-10;
+/// BE-83) — the `garminImport` record of [`SyncStatusDto`]: the pull-only
+/// destination's state word, the instant of its last import run and that run's
+/// counts, read from the stored Garmin credential record and the append-only
+/// import audit log.
+///
+/// The destination word is `garmin`; the tile's identity line (`Pull-only ·
+/// JSON, FIT`) is copy, not data. `state` is a D-V4-9 destination word:
+/// `notConfigured`, `synced` or `failed`. `lastRunAtEpochMs` and the four
+/// counts are `null`/`0` before the first run.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct GarminImportDto {
+    /// The destination word: `garmin`.
+    pub destination: &'static str,
+    /// The destination-level state word (D-V4-9): `notConfigured`, `synced` or
+    /// `failed`.
+    pub state: &'static str,
+    /// The instant of the newest import audit row — the last run — epoch
+    /// milliseconds; `null` before the first run.
+    pub last_run_at_epoch_ms: Option<i64>,
+    /// How many activities the last run imported as rides.
+    pub imported_count: u32,
+    /// How many the last run found already held locally.
+    pub duplicate_count: u32,
+    /// How many activities the last run could not read.
+    pub unparsable_count: u32,
+    /// How many activity fetches the last run failed.
+    pub failed_count: u32,
+}
+
 /// One destination row of the sync screen's destination list (UI-48, SYNC-11,
 /// SYNC-12; DSN-07 2026-12-12 `DESTINATIONS`): the destination word, its
 /// aggregate state word, the last successful upload instant of that
@@ -1400,6 +1566,17 @@ pub struct SyncStatusDto {
     /// no mapping (the diagnostics summary of a destination is the RC-11
     /// status only).
     pub field_mapping: Option<FieldMappingDto>,
+    /// The ATHLETE VALUES read of the intervals destination (UI-49, SYNC-15;
+    /// BE-84): the direction (`off` / `download` / `twoWay`), the athlete
+    /// record, the proposal on the table and the conflict statement. `null`
+    /// when the read carries no athlete-value record (the diagnostics summary
+    /// carries the RC-11 status only).
+    pub athlete_values: Option<AthleteValuesDto>,
+    /// The Garmin Connect destination's record (UI-49, SYNC-10; BE-83): its
+    /// state word, the last import run and that run's counts — the pull-only
+    /// destination tile and its queue row. `null` when the read carries no
+    /// Garmin record (the diagnostics summary).
+    pub garmin_import: Option<GarminImportDto>,
 }
 
 /// The answer of `probe_credential {}` (Operator finding V17-3, 2026-12-25):
@@ -2932,15 +3109,37 @@ pub fn sync_credential_dto(view: &sb_app::CredentialView) -> SyncCredentialDto {
     }
 }
 
+/// The extras a status read carries beyond the core's [`sb_app::SyncStatusView`]
+/// (UI-48, UI-49): the Strava field mapping, the intervals athlete-value state
+/// and the Garmin Connect record. A read that carries none of them (the
+/// diagnostics summary) passes [`StatusExtras::none`].
+pub struct StatusExtras<'a> {
+    /// The Strava field mapping (UI-48, SYNC-12).
+    pub field_mapping: Option<&'a sb_app::FieldMapping>,
+    /// The athlete-value state of the intervals destination (UI-49, SYNC-15).
+    pub athlete_values: Option<&'a sb_app::AthleteValueState>,
+    /// The Garmin Connect destination record (UI-49, SYNC-10).
+    pub garmin_import: Option<&'a sb_app::GarminImportView>,
+}
+
+impl<'a> StatusExtras<'a> {
+    /// No extras at all — every record reads `null` on the status.
+    pub const fn none() -> Self {
+        Self {
+            field_mapping: None,
+            athlete_values: None,
+            garmin_import: None,
+        }
+    }
+}
+
 /// Map the sync status view onto the RC-11 `SyncStatusDto` answer (BE-62,
 /// SYNC-07, SYNC-09): destination word, aggregate state, last upload instant,
 /// counts, earliest wait, the credential record, the four switches, the queue
-/// rows oldest first, the destination list of the screen and the mapped
-/// destination's field mapping (UI-48, SYNC-12).
-pub fn sync_status_dto(
-    view: &sb_app::SyncStatusView,
-    field_mapping: Option<&sb_app::FieldMapping>,
-) -> SyncStatusDto {
+/// rows oldest first, the destination list of the screen, the mapped
+/// destination's field mapping (UI-48, SYNC-12), the athlete-value read
+/// (UI-49, SYNC-15) and the Garmin Connect record (UI-49, SYNC-10).
+pub fn sync_status_dto(view: &sb_app::SyncStatusView, extras: &StatusExtras<'_>) -> SyncStatusDto {
     SyncStatusDto {
         destination: view.destination,
         state: view.state,
@@ -2970,7 +3169,9 @@ pub fn sync_status_dto(
             .iter()
             .map(sync_destination_row_dto)
             .collect(),
-        field_mapping: field_mapping.map(field_mapping_dto),
+        field_mapping: extras.field_mapping.map(field_mapping_dto),
+        athlete_values: extras.athlete_values.map(athlete_values_dto),
+        garmin_import: extras.garmin_import.map(garmin_import_dto),
     }
 }
 
@@ -3013,18 +3214,92 @@ pub fn field_mapping_dto(mapping: &sb_app::FieldMapping) -> FieldMappingDto {
     }
 }
 
+/// Map the core's athlete-value state onto the contract's `AthleteValuesDto`
+/// (UI-49, SYNC-15; BE-84): the destination word, the stored direction word,
+/// whether the `metadata` switch is on, the stored FTP, the athlete record, the
+/// proposal on the table and the conflict statement — never a credential.
+pub fn athlete_values_dto(state: &sb_app::AthleteValueState) -> AthleteValuesDto {
+    AthleteValuesDto {
+        destination: state.destination.word(),
+        direction: state.direction.word(),
+        switch_on: state.switch_on,
+        local_ftp_w: state.local_ftp_w.value(),
+        record: state.record.as_ref().map(|record| AthleteValueRecordDto {
+            destination: record.destination.word(),
+            ftp_w: record.ftp_w.value(),
+            source: record.source.word(),
+            at_epoch_ms: record.at_ms,
+        }),
+        proposal: state
+            .proposal
+            .as_ref()
+            .map(|proposal| AthleteValueProposalDto {
+                destination: proposal.destination.word(),
+                value_w: proposal.value.value(),
+                source: proposal.source.word(),
+                fetched_at_epoch_ms: proposal.fetched_at_ms,
+                current_local_w: proposal.current_local.value(),
+                remote_updated_at_epoch_ms: proposal.remote_updated_at_ms,
+            }),
+        conflict: state
+            .conflict
+            .as_ref()
+            .map(|conflict| AthleteValueConflictDto {
+                local_ftp_w: conflict.local_ftp_w.value(),
+                local_source: conflict.local_source.word(),
+                local_at_epoch_ms: conflict.local_at_ms,
+                remote_ftp_w: conflict.remote_ftp_w.value(),
+                remote_at_epoch_ms: conflict.remote_at_ms,
+                newer: conflict.newer.word(),
+                winner: conflict.winner.word(),
+            }),
+    }
+}
+
+/// Map one athlete-value run's report and the state read right after it onto
+/// the `AthleteValueRunDto` answer of `sync_athlete_values {}` (UI-49,
+/// SYNC-15; BE-84): the outcome word, the redacted reason (never a key) and the
+/// athlete-value state after the run.
+pub fn athlete_value_run_dto(
+    report: &sb_app::ValueSyncReport,
+    values: AthleteValuesDto,
+) -> AthleteValueRunDto {
+    AthleteValueRunDto {
+        outcome: report.outcome.word(),
+        error_text: report.error_text.clone(),
+        values,
+    }
+}
+
+/// Map the core's Garmin Connect record onto the contract's `GarminImportDto`
+/// (UI-49, SYNC-10; BE-83): the destination word, the state word, the last
+/// import run's instant and its four counts — the pull-only destination tile
+/// and its queue row.
+pub fn garmin_import_dto(view: &sb_app::GarminImportView) -> GarminImportDto {
+    GarminImportDto {
+        destination: view.destination,
+        state: view.state,
+        last_run_at_epoch_ms: view.last_run_at_epoch_ms,
+        imported_count: view.imported_count,
+        duplicate_count: view.duplicate_count,
+        unparsable_count: view.unparsable_count,
+        failed_count: view.failed_count,
+    }
+}
+
 /// Map the credential probe view and the status read after it onto the
 /// `SyncProbeDto` answer of `probe_credential {}` (Operator finding V17-3,
 /// 2026-12-25): the status, the outcome word, the HTTP status and the redacted
-/// reason — never a key. The status carries the destination list and the
-/// mapped destination's field mapping, exactly as `sync_status {}` answers.
+/// reason — never a key. The status carries the destination list, the mapped
+/// destination's field mapping, the athlete-value read and the Garmin record,
+/// exactly as `sync_status {}` answers.
 pub fn sync_probe_dto(
     view: &sb_app::CredentialProbeView,
     status: &sb_app::SyncStatusView,
-    field_mapping: Option<&sb_app::FieldMapping>,
+    extras: &StatusExtras<'_>,
 ) -> SyncProbeDto {
     SyncProbeDto {
-        status: sync_status_dto(status, field_mapping),
+        status: sync_status_dto(status, extras),
         outcome: view.outcome_word(),
         http_status: view.http_status,
         error_text: view.error_text.clone(),
@@ -4155,7 +4430,7 @@ pub fn diagnostics_dto(view: &sb_app::DiagnosticsView) -> DiagnosticsDto {
         sync_summary: view
             .sync_summary
             .as_ref()
-            .map(|status| sync_status_dto(status, None)),
+            .map(|status| sync_status_dto(status, &StatusExtras::none())),
     }
 }
 

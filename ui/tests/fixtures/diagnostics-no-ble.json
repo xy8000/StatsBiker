@@ -83,6 +83,8 @@
         "rideId": null
       }
     ],
-    "fieldMapping": null
+    "fieldMapping": null,
+    "athleteValues": null,
+    "garminImport": null
   }
 }

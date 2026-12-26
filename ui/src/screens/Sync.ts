@@ -73,6 +73,36 @@
 //     after commit — the screen takes it into its status, so the rows, the
 //     count line and the `3 of 4` count of the entry row follow. A refusal
 //     stays in the sheet; a second press while the write runs is ignored;
+//   - the `ATHLETE VALUES` block (UI-49, SYNC-15, NFR-45): the overline
+//     `Athlete values`, the three-way contract control (`Off` / `Download` /
+//     `Two-way`, `cmp / segmented-3`, active = the DTO's `direction`,
+//     `Download` the default when enabled — the requirement governs over the
+//     frame's `Two-way` active, plan §6 item 1) and the athlete record line
+//     (`FTP 250 W · Local · 09:12`, or `FTP 200 W · Default`). A press writes
+//     the direction (`set_athlete_value_direction { direction }`) and moves
+//     the destination's `metadata` switch with it (`set_sync_switch
+//     "metadata"`): the control is the one SYNC-15 setting, and D-V4-8's
+//     switch is the gate of the path — with the switch off the control would
+//     be inert (Q49 = a keeps the four toggle rows off the screen). Switching
+//     it on then runs one athlete-value read (`sync_athlete_values {}`) so a
+//     remote value arrives as a proposal; switching to `Off` stops both
+//     directions and deletes nothing. A proposal on the table shows the entry
+//     row `Intervals.icu proposes FTP 270 W · Review ›` which opens the
+//     `<sb-athlete-value-dialog>` (ui/src/lib/athleteValueDialog.ts): the
+//     value, its source and timestamp, the conflict statement (both values
+//     with their timestamps, the newer word and `The local value stays until
+//     you accept`), `Accept` (`accept_athlete_value_proposal {}` — an
+//     ordinary confirmed FTP write through WKT-16's path) and `Decline`
+//     (`decline_athlete_value_proposal {}` — the stored value untouched). A
+//     refused answer stays in the dialog;
+//   - the `Garmin Connect` destination tile and its queue row (UI-49, SYNC-10):
+//     the pull-only destination of the status's `garminImport` record — its
+//     state word with the tone bubble and the fixed identity line `Pull-only ·
+//     JSON, FIT` — and, once the destination is configured or a run is
+//     recorded, its queue row (`Garmin Connect`, the last import run's counts
+//     and instant). The master's `Importing` chip and its `12 of 40 · cancel?`
+//     progress have no bearer (BE-83's import is one-shot; RC-11 carries no
+//     progress or cancel type — plan §6 item 17);
 //   - the `Disconnect` destructive action (UI-41, SYNC-16, Q42 = a, DSN-07
 //     `12 Sync` / `L10 Sync` `action-disconnect`): the full-width phone button
 //     (200 px at the wide edge) whose label carries the count — `Disconnect ·
@@ -88,7 +118,10 @@
 // now`; `set_sync_switch()` (+ `sync_earlier_count()` /
 // `enqueue_earlier_rides()`) on the switch; `set_credential()` then
 // `probe_credential()` on `Save key`; `set_field_mapping()` on a Field mapping
-// switch; `disconnect()` on the Disconnect sheet's confirm.
+// switch; `set_sync_switch("metadata")` + `set_athlete_value_direction()` (+
+// `sync_athlete_values()`) on the ATHLETE VALUES control;
+// `accept_athlete_value_proposal()` / `decline_athlete_value_proposal()` on
+// the proposal dialog; `disconnect()` on the Disconnect sheet's confirm.
 // Loading and error are the contract EmptyState; Retry re-reads. Late answers
 // are dropped by a generation token.
 //
@@ -109,32 +142,43 @@ import { EmptyState } from "../components/EmptyState";
 import { QueueRow } from "../components/QueueRow";
 import { ScreenHeaderPhone } from "../components/ScreenHeaderPhone";
 import { SectionLabel } from "../components/SectionLabel";
+import { SegmentedControlThree } from "../components/SegmentedControlThree";
 import { ToggleRow } from "../components/ToggleRow";
 import { t } from "../copy/strings";
 import {
+  acceptAthleteValueProposal,
+  declineAthleteValueProposal,
   disconnect,
   enqueueEarlierRides,
   probeCredential,
   repairRide,
   resolveConflict,
+  setAthleteValueDirection,
   setCredential,
   setFieldMapping,
   setSyncSwitch,
+  syncAthleteValues,
   syncConflict,
   syncEarlierCount,
   syncNow,
   syncStatus,
   toErrorDto,
+  type AthleteValuesDto,
   type ConflictChoice,
   type EarlierRidesAnswer,
   type ErrorDto,
   type FieldMappingDto,
+  type GarminImportDto,
   type SyncConflictDto,
   type SyncDestinationRowDto,
   type SyncProbeDto,
   type SyncQueueRowDto,
   type SyncStatusDto
 } from "../ipc";
+import {
+  ATHLETE_VALUE_ACTIONS,
+  AthleteValueDialog
+} from "../lib/athleteValueDialog";
 import { CONFLICT_ACTIONS, ConflictSheet } from "../lib/conflictSheet";
 import { CREDENTIAL_ACTIONS, CredentialDialog } from "../lib/credentialDialog";
 import { SbElement } from "../lib/element";
@@ -150,12 +194,19 @@ import {
 import { formatClockTime } from "../lib/format";
 import { QuestionDialog } from "../lib/questionDialog";
 import {
+  athleteDirectionIndex,
+  athleteDirectionWord,
+  athleteRecordText,
   credentialStateOf,
   credentialSummaryText,
   destinationIdentityText,
   destinationLabel,
   fieldMappingEntryLabel,
-  stateWordLabel
+  garminQueueRowMeta,
+  garminQueueRowVisible,
+  proposalEntryLabel,
+  stateWordLabel,
+  type AthleteDirectionWord
 } from "../lib/syncWords";
 import {
   UPLOAD_FAILED_ACTIONS,
@@ -189,7 +240,11 @@ export const SYNC_ACTIONS = {
   /** The `Disconnect` button (UI-41) — opens the Disconnect sheet. */
   disconnect: "syncDisconnect",
   /** The `Field mapping · Strava · 3 of 4` entry row (UI-48) — opens its sheet. */
-  fieldMapping: "syncFieldMapping"
+  fieldMapping: "syncFieldMapping",
+  /** The ATHLETE VALUES three-way control (UI-49) — `{ index }` carries the segment. */
+  athleteDirection: "syncAthleteDirection",
+  /** The proposal entry row (UI-49) — opens the proposal dialog. */
+  proposal: "syncProposal"
 } as const;
 
 /**
@@ -210,6 +265,41 @@ export {
 
 /** The one destination the Field mapping sheet is drawn for (UI-48, DSN-07). */
 export const FIELD_MAPPING_DESTINATION = "strava";
+
+/** The request the ATHLETE VALUES control writes as a segment (UI-49). */
+export function athleteActionWord(index: unknown): AthleteDirectionWord {
+  return athleteDirectionWord(index);
+}
+
+/** The status's athlete-value read (UI-49, SYNC-15), or null when it carries none. */
+export function athleteValuesOf(dto: SyncStatusDto): AthleteValuesDto | null {
+  return dto.athleteValues ?? null;
+}
+
+/** The direction word of the ATHLETE VALUES control from the DTO (`off` without one). */
+export function athleteDirectionOf(dto: SyncStatusDto): string {
+  return dto.athleteValues?.direction ?? "off";
+}
+
+/** The segment index the ATHLETE VALUES control shows active (0 = off, 1 = download, 2 = twoWay). */
+export function athleteSelectedIndex(dto: SyncStatusDto): 0 | 1 | 2 {
+  return athleteDirectionIndex(athleteDirectionOf(dto));
+}
+
+/** The proposal entry row's label; "" when nothing is on the table. */
+export function athleteProposalLabel(dto: SyncStatusDto): string {
+  return proposalEntryLabel(dto.athleteValues ?? null);
+}
+
+/** The status's Garmin Connect record (UI-49, SYNC-10), or null when it carries none. */
+export function garminImportOf(dto: SyncStatusDto): GarminImportDto | null {
+  return dto.garminImport ?? null;
+}
+
+/** The Garmin queue row's meta line (the last import run's counts and instant). */
+export function garminQueueMeta(dto: SyncStatusDto): string {
+  return garminQueueRowMeta(dto.garminImport ?? null);
+}
 
 /** The destination rows of the status: every row the DTO carries, in order. */
 export function destinationRows(dto: SyncStatusDto): SyncDestinationRowDto[] {
@@ -403,11 +493,20 @@ interface SyncParts {
   readonly stravaName: HTMLSpanElement;
   readonly stravaState: HTMLSpanElement;
   readonly stravaIdentity: HTMLSpanElement;
+  readonly garminDestination: HTMLDivElement;
+  readonly garminName: HTMLSpanElement;
+  readonly garminState: HTMLSpanElement;
+  readonly garminIdentity: HTMLSpanElement;
   readonly credential: HTMLDivElement;
   readonly credentialLabel: HTMLSpanElement;
   readonly credentialValue: HTMLSpanElement;
   readonly credentialAction: HTMLButtonElement;
   readonly fieldMappingEntry: HTMLButtonElement;
+  readonly athlete: HTMLDivElement;
+  readonly athleteLabel: SectionLabel;
+  readonly athleteControl: SegmentedControlThree;
+  readonly athleteRecord: HTMLParagraphElement;
+  readonly proposalEntry: HTMLButtonElement;
   readonly toggle: ToggleRow;
   readonly queueLabel: SectionLabel;
   readonly queue: HTMLDivElement;
@@ -424,6 +523,7 @@ interface SyncParts {
   readonly failedSheet: UploadFailedSheet;
   readonly disconnectSheet: DisconnectSheet;
   readonly fieldMappingSheet: FieldMappingSheet;
+  readonly athleteDialog: AthleteValueDialog;
 }
 
 export class ScreenSync extends SbElement {
@@ -455,6 +555,11 @@ export class ScreenSync extends SbElement {
   #fieldMappingBusy = false;
   #fieldMappingFailure = "";
   #fieldMappingToken = 0;
+  #athleteBusy = false;
+  #athleteToken = 0;
+  #proposalOpen = false;
+  #proposalBusy = false;
+  #proposalFailure = "";
   #sheetToken = 0;
   #arrangement = "";
   #busy = false;
@@ -484,6 +589,7 @@ export class ScreenSync extends SbElement {
     this.#generation += 1;
     this.#toggleToken += 1;
     this.#sheetToken += 1;
+    this.#athleteToken += 1;
   }
 
   /** True when the screen draws its wide composition (the LaptopShell route). */
@@ -594,6 +700,26 @@ export class ScreenSync extends SbElement {
     return this.#fieldMappingFailure;
   }
 
+  /** True while a direction write / athlete-value run runs (UI-49). */
+  get athleteBusy(): boolean {
+    return this.#athleteBusy;
+  }
+
+  /** True while the proposal dialog is attached (UI-49). */
+  get proposalOpen(): boolean {
+    return this.#proposalOpen;
+  }
+
+  /** True while `accept_athlete_value_proposal` / `decline_…` runs. */
+  get proposalBusy(): boolean {
+    return this.#proposalBusy;
+  }
+
+  /** The proposal dialog's refusal line, or "". */
+  get proposalFailure(): string {
+    return this.#proposalFailure;
+  }
+
   /** Start the surface: clear the state and read `sync_status()`. */
   begin(): void {
     this.#generation += 1;
@@ -622,6 +748,11 @@ export class ScreenSync extends SbElement {
     this.#fieldMappingOpen = false;
     this.#fieldMappingBusy = false;
     this.#fieldMappingFailure = "";
+    this.#athleteBusy = false;
+    this.#athleteToken += 1;
+    this.#proposalOpen = false;
+    this.#proposalBusy = false;
+    this.#proposalFailure = "";
     this.#busy = false;
     this.requestRender();
     this.load();
@@ -1238,6 +1369,171 @@ export class ScreenSync extends SbElement {
     );
   }
 
+  // ---- the ATHLETE VALUES control and the proposal dialog (UI-49) ----------
+
+  /**
+   * A press on the ATHLETE VALUES control (UI-49, SYNC-15): the segment's
+   * direction word. Nothing is sent for the already-active segment. The
+   * control is the one SYNC-15 setting, so the destination's `metadata`
+   * switch (D-V4-8's gate, SYNC-16 `metadata sync`) moves with it:
+   * `set_sync_switch("metadata", direction !== "off")`, then
+   * `set_athlete_value_direction { direction }` (whose answer is the read
+   * after the write). A direction that reads (`download`, `twoWay`) then runs
+   * one athlete-value read (`sync_athlete_values {}`) so a remote value
+   * arrives as a proposal; `off` makes zero requests and deletes nothing.
+   * A second press while the chain runs is ignored.
+   */
+  private requestDirection(word: AthleteDirectionWord): void {
+    const dto = this.#dto;
+    if (dto === null || this.#athleteBusy || this.#proposalBusy) return;
+    const current = dto.athleteValues?.direction ?? "off";
+    if (word === current) return;
+    const generation = this.#generation;
+    const token = ++this.#athleteToken;
+    this.#athleteBusy = true;
+    this.#actionError = null;
+    this.clearProbe();
+    this.requestRender();
+    const opening = word !== "off";
+    const stale = (): boolean =>
+      generation !== this.#generation || token !== this.#athleteToken || !this.isConnected;
+    const fail = (error: unknown): void => {
+      if (stale()) return;
+      this.#athleteBusy = false;
+      this.#actionError = toErrorDto(error).message;
+      this.requestRender();
+    };
+    setSyncSwitch("metadata", opening).then(
+      (switches) => {
+        if (stale()) return;
+        const currentDto = this.#dto;
+        if (currentDto !== null) this.#dto = { ...currentDto, switches };
+        setAthleteValueDirection(word).then(
+          (answer: AthleteValuesDto) => {
+            if (stale()) return;
+            const answered = this.#dto;
+            if (answered !== null) {
+              this.#dto = { ...answered, athleteValues: answer };
+            }
+            if (!opening) {
+              this.#athleteBusy = false;
+              this.requestRender();
+              return;
+            }
+            syncAthleteValues().then(
+              (run) => {
+                if (stale()) return;
+                this.#athleteBusy = false;
+                this.applyAthleteRun(run);
+              },
+              fail
+            );
+          },
+          fail
+        );
+      },
+      fail
+    );
+  }
+
+  /** Apply one athlete-value read answer to the status and re-render. */
+  private applyAthleteValues(answer: AthleteValuesDto): void {
+    const current = this.#dto;
+    if (current !== null) {
+      this.#dto = { ...current, athleteValues: answer };
+    }
+    this.requestRender();
+  }
+
+  /**
+   * Apply one athlete-value run answer: its state read becomes the screen's
+   * athlete-value record; a failed or refused run states its redacted reason
+   * on the action-error line. An outcome that proposed a value needs no line
+   * — the proposal entry row appears.
+   */
+  private applyAthleteRun(run: { outcome?: unknown; errorText?: unknown; values?: unknown }): void {
+    const values = (run?.values ?? null) as AthleteValuesDto | null;
+    if (values !== null && typeof values === "object") {
+      this.applyAthleteValues(values);
+    } else {
+      this.requestRender();
+    }
+    const outcome = typeof run?.outcome === "string" ? run.outcome : "";
+    const reason = typeof run?.errorText === "string" ? run.errorText : "";
+    if ((outcome === "failed" || outcome === "authRejected") && reason !== "") {
+      this.#actionError = reason;
+      this.requestRender();
+    }
+  }
+
+  /** Open the proposal dialog on the proposal the status carries (UI-49). */
+  private openProposal(): void {
+    const proposal = this.#dto?.athleteValues?.proposal ?? null;
+    if (this.#dto === null || proposal === null || this.#proposalBusy) return;
+    this.#proposalOpen = true;
+    this.#proposalFailure = "";
+    this.requestRender();
+  }
+
+  /** Close the proposal dialog without an answer (close control, scrim, Escape). */
+  private closeProposal(): void {
+    if (this.#proposalBusy || !this.#proposalOpen) return;
+    this.#athleteToken += 1;
+    this.#proposalOpen = false;
+    this.#proposalFailure = "";
+    this.#parts?.athleteDialog.clear();
+    this.requestRender();
+  }
+
+  /**
+   * The proposal dialog's two answers (UI-49, SYNC-15, NFR-45): `Accept` is
+   * `accept_athlete_value_proposal {}` — an ordinary confirmed FTP write
+   * through WKT-16's path (the stored value changes, the next segment boundary
+   * picks it up) — and `Decline` is `decline_athlete_value_proposal {}` —
+   * the stored value is untouched and the same remote value is not offered
+   * again. The core answers the athlete-value state after the write; the
+   * dialog closes on it and the screen re-renders that record. A refusal
+   * stays in the open dialog.
+   */
+  private answerProposal(kind: "accept" | "decline"): void {
+    if (this.#dto === null || !this.#proposalOpen || this.#proposalBusy) return;
+    const generation = this.#generation;
+    const token = ++this.#athleteToken;
+    this.#proposalBusy = true;
+    this.#proposalFailure = "";
+    this.requestRender();
+    const command =
+      kind === "accept" ? acceptAthleteValueProposal : declineAthleteValueProposal;
+    command().then(
+      (answer: AthleteValuesDto) => {
+        if (
+          generation !== this.#generation ||
+          token !== this.#athleteToken ||
+          !this.isConnected
+        ) {
+          return;
+        }
+        this.#proposalBusy = false;
+        this.#proposalOpen = false;
+        this.#proposalFailure = "";
+        this.#parts?.athleteDialog.clear();
+        this.applyAthleteValues(answer);
+      },
+      (error: unknown) => {
+        if (
+          generation !== this.#generation ||
+          token !== this.#athleteToken ||
+          !this.isConnected
+        ) {
+          return;
+        }
+        this.#proposalBusy = false;
+        this.#proposalFailure = toErrorDto(error).message;
+        this.requestRender();
+      }
+    );
+  }
+
   // ---- rendering ------------------------------------------------------------
 
   private renderBody(parts: SyncParts): void {
@@ -1264,6 +1560,10 @@ export class ScreenSync extends SbElement {
       this.#fieldMappingOpen = false;
       this.#fieldMappingBusy = false;
       this.#fieldMappingFailure = "";
+      this.#athleteBusy = false;
+      this.#proposalOpen = false;
+      this.#proposalBusy = false;
+      this.#proposalFailure = "";
     }
     parts.content.hidden = !ready;
     parts.loading.hidden = !loading;
@@ -1308,6 +1608,7 @@ export class ScreenSync extends SbElement {
     this.renderSheets(parts);
     this.renderDisconnect(parts);
     this.renderFieldMapping(parts);
+    this.renderProposal(parts);
   }
 
   private renderReady(parts: SyncParts, dto: SyncStatusDto): void {
@@ -1350,6 +1651,8 @@ export class ScreenSync extends SbElement {
 
     this.renderDestinations(parts, dto);
 
+    this.renderAthleteValues(parts, dto);
+
     parts.toggle.applyProps({
       label: t("screens.sync.switch.rideUpload"),
       checked: rideUploadEnabled(dto),
@@ -1357,9 +1660,15 @@ export class ScreenSync extends SbElement {
     });
 
     const rows = Array.isArray(dto.queue) ? dto.queue : [];
-    parts.queue.replaceChildren(...rows.map((row) => this.createQueueRow(row)));
-    parts.queueEmpty.hidden = rows.length > 0;
-    parts.queueEmpty.textContent = rows.length > 0 ? "" : t("screens.sync.queue.empty");
+    const queueRows: QueueRow[] = rows.map((row) => this.createQueueRow(row));
+    const garmin = dto.garminImport ?? null;
+    if (garmin !== null && garminQueueRowVisible(garmin)) {
+      queueRows.push(this.createGarminQueueRow(garmin));
+    }
+    parts.queue.replaceChildren(...queueRows);
+    parts.queueEmpty.hidden = queueRows.length > 0;
+    parts.queueEmpty.textContent =
+      queueRows.length > 0 ? "" : t("screens.sync.queue.empty");
     // The `Audit log ›` link is the laptop's entry (DSN-07: the phone column
     // has no audit entry; UI-39). The phone keeps the link hidden.
     parts.auditLink.hidden = !this.#wide;
@@ -1390,6 +1699,64 @@ export class ScreenSync extends SbElement {
       action
     });
     return el;
+  }
+
+  private createGarminQueueRow(garmin: GarminImportDto): QueueRow {
+    const el = document.createElement("sb-queue-row") as QueueRow;
+    el.classList.add("sb-screen-sync__row", "sb-screen-sync__garmin-row");
+    el.setAttribute("data-destination", "garmin");
+    el.applyProps({
+      label: destinationLabel("garmin"),
+      meta: garminQueueRowMeta(garmin),
+      state: garmin.state,
+      action: ""
+    });
+    return el;
+  }
+
+  /**
+   * The `ATHLETE VALUES` block (UI-49, SYNC-15): the overline, the three-way
+   * control with the DTO's direction active (`Download` is the default when
+   * the path is enabled — the requirement governs over the frame's `Two-way`
+   * active, plan §6 item 1), the athlete record line (`FTP 250 W · Local ·
+   * 09:12` / `FTP 200 W · Default`) and the proposal entry row
+   * (`Intervals.icu proposes FTP 270 W · Review ›`, hidden when nothing is on
+   * the table). The whole block is hidden when the status carries no
+   * `athleteValues` record.
+   */
+  private renderAthleteValues(parts: SyncParts, dto: SyncStatusDto): void {
+    const values = dto.athleteValues ?? null;
+    parts.athlete.hidden = values === null;
+    if (values === null) {
+      parts.athleteRecord.textContent = "";
+      parts.proposalEntry.hidden = true;
+      parts.proposalEntry.textContent = "";
+      return;
+    }
+    parts.athleteLabel.applyProps({ label: t("screens.sync.athleteValues.label") });
+    parts.athleteControl.applyProps({
+      selected: athleteDirectionIndex(values.direction),
+      firstLabel: t("screens.sync.athleteValues.off"),
+      secondLabel: t("screens.sync.athleteValues.download"),
+      thirdLabel: t("screens.sync.athleteValues.twoWay"),
+      action: SYNC_ACTIONS.athleteDirection,
+      label: t("screens.sync.athleteValues.label")
+    });
+    parts.athleteRecord.textContent = athleteRecordText(values);
+    const entry = proposalEntryLabel(values);
+    parts.proposalEntry.hidden = entry === "";
+    parts.proposalEntry.textContent = entry;
+  }
+
+  /** Feed the open proposal dialog the athlete-value record and its guard. */
+  private renderProposal(parts: SyncParts): void {
+    const dto = this.#dto;
+    if (!this.#proposalOpen || dto === null) return;
+    parts.athleteDialog.applyProps({
+      busy: this.#proposalBusy,
+      failure: this.#proposalFailure
+    });
+    parts.athleteDialog.setValues(dto.athleteValues ?? null);
   }
 
   private renderPrompt(parts: SyncParts): void {
@@ -1476,6 +1843,28 @@ export class ScreenSync extends SbElement {
     const label = fieldMappingLabel(dto);
     parts.fieldMappingEntry.hidden = label === "";
     parts.fieldMappingEntry.textContent = label;
+
+    // The `Garmin Connect` tile (UI-49, SYNC-10): the pull-only destination's
+    // state word, tone bubble and its fixed identity line `Pull-only · JSON,
+    // FIT`. Hidden when the status carries no Garmin record.
+    const garmin = dto.garminImport ?? null;
+    parts.garminDestination.hidden = garmin === null;
+    parts.garminName.textContent = destinationLabel("garmin");
+    if (garmin === null) {
+      parts.garminState.textContent = "";
+      parts.garminState.removeAttribute("data-state");
+      parts.garminState.removeAttribute("data-tone");
+      parts.garminIdentity.hidden = true;
+      parts.garminIdentity.textContent = "";
+    } else {
+      parts.garminState.textContent = stateWordLabel(garmin.state);
+      parts.garminState.setAttribute("data-state", garmin.state);
+      const tone = syncStateTone(garmin.state);
+      if (tone === "") parts.garminState.removeAttribute("data-tone");
+      else parts.garminState.setAttribute("data-tone", tone);
+      parts.garminIdentity.hidden = false;
+      parts.garminIdentity.textContent = t("screens.sync.destinations.pullOnly");
+    }
   }
 
   /** Feed the open Field mapping sheet the status's mapping record. */
@@ -1508,11 +1897,12 @@ export class ScreenSync extends SbElement {
     const failed = this.#failedRideId !== null && this.#dto !== null;
     const disconnect = this.#disconnectOpen && this.#dto !== null;
     const fieldMapping = this.#fieldMappingOpen && this.#dto !== null;
+    const proposal = this.#proposalOpen && this.#dto !== null;
     const arrangement = `${this.#wide ? "wide" : "compact"}:${prompt ? "q" : ""}:${
       credential ? "c" : ""
     }:${conflict ? "x" : ""}:${failed ? "u" : ""}:${disconnect ? "d" : ""}:${
       fieldMapping ? "f" : ""
-    }`;
+    }:${proposal ? "p" : ""}`;
     if (arrangement === this.#arrangement) return;
     this.#arrangement = arrangement;
     const children: HTMLElement[] = this.#wide ? [parts.body] : [parts.header, parts.body];
@@ -1522,6 +1912,7 @@ export class ScreenSync extends SbElement {
     if (failed) children.push(parts.failedSheet);
     if (disconnect) children.push(parts.disconnectSheet);
     if (fieldMapping) children.push(parts.fieldMappingSheet);
+    if (proposal) children.push(parts.athleteDialog);
     this.replaceChildren(...children);
   }
 
@@ -1583,7 +1974,22 @@ export class ScreenSync extends SbElement {
     stravaIdentity.hidden = true;
     stravaDestination.append(stravaName, stravaState, stravaIdentity);
 
-    destinations.append(destination, stravaDestination);
+    // The `Garmin Connect` tile (UI-49, SYNC-10): the pull-only destination —
+    // its state word and the fixed identity line `Pull-only · JSON, FIT`.
+    const garminDestination = document.createElement("div");
+    garminDestination.className = "sb-screen-sync__destination sb-screen-sync__destination--garmin";
+    garminDestination.setAttribute("data-destination", "garmin");
+    garminDestination.hidden = true;
+    const garminName = document.createElement("span");
+    garminName.className = "sb-screen-sync__destination-name";
+    const garminState = document.createElement("span");
+    garminState.className = "sb-screen-sync__destination-state";
+    const garminIdentity = document.createElement("span");
+    garminIdentity.className = "sb-screen-sync__destination-synced";
+    garminIdentity.hidden = true;
+    garminDestination.append(garminName, garminState, garminIdentity);
+
+    destinations.append(destination, stravaDestination, garminDestination);
 
     // The `Field mapping · Strava · 3 of 4` entry row (UI-48, SYNC-12): a
     // native button on the 44 px target floor, brand-toned text action like
@@ -1593,6 +1999,26 @@ export class ScreenSync extends SbElement {
     fieldMappingEntry.className = "sb-screen-sync__field-mapping";
     fieldMappingEntry.hidden = true;
     fieldMappingEntry.addEventListener("click", this.onFieldMappingClick);
+
+    // The `ATHLETE VALUES` block (UI-49, SYNC-15): the overline, the contract
+    // three-way control (`Off` / `Download` / `Two-way`) and the athlete
+    // record line; the proposal entry row opens the proposal dialog.
+    const athlete = document.createElement("div");
+    athlete.className = "sb-screen-sync__athlete";
+    athlete.hidden = true;
+    const athleteLabel = document.createElement("sb-section-label") as SectionLabel;
+    athleteLabel.classList.add("sb-screen-sync__athlete-label");
+    athleteLabel.applyProps({ label: t("screens.sync.athleteValues.label") });
+    const athleteControl = document.createElement("sb-segmented-control-three") as SegmentedControlThree;
+    athleteControl.classList.add("sb-screen-sync__athlete-values");
+    const athleteRecord = document.createElement("p");
+    athleteRecord.className = "sb-screen-sync__athlete-record";
+    const proposalEntry = document.createElement("button");
+    proposalEntry.type = "button";
+    proposalEntry.className = "sb-screen-sync__proposal";
+    proposalEntry.hidden = true;
+    proposalEntry.addEventListener("click", this.onProposalClick);
+    athlete.append(athleteLabel, athleteControl, athleteRecord, proposalEntry);
 
     const toggle = document.createElement("sb-toggle-row") as ToggleRow;
     toggle.classList.add("sb-screen-sync__toggle");
@@ -1656,6 +2082,7 @@ export class ScreenSync extends SbElement {
       queueLabel,
       queue,
       queueEmpty,
+      athlete,
       auditLink,
       actionError,
       disconnectFooter
@@ -1689,6 +2116,9 @@ export class ScreenSync extends SbElement {
     const fieldMappingSheet = document.createElement("sb-field-mapping-sheet") as FieldMappingSheet;
     fieldMappingSheet.classList.add("sb-screen-sync__field-mapping-sheet");
 
+    const athleteDialog = document.createElement("sb-athlete-value-dialog") as AthleteValueDialog;
+    athleteDialog.classList.add("sb-screen-sync__athlete-dialog");
+
     this.#parts = {
       header,
       body,
@@ -1705,11 +2135,20 @@ export class ScreenSync extends SbElement {
       stravaName,
       stravaState,
       stravaIdentity,
+      garminDestination,
+      garminName,
+      garminState,
+      garminIdentity,
       credential,
       credentialLabel,
       credentialValue,
       credentialAction,
       fieldMappingEntry,
+      athlete,
+      athleteLabel,
+      athleteControl,
+      athleteRecord,
+      proposalEntry,
       toggle,
       queueLabel,
       queue,
@@ -1725,7 +2164,8 @@ export class ScreenSync extends SbElement {
       conflictSheet,
       failedSheet,
       disconnectSheet,
-      fieldMappingSheet
+      fieldMappingSheet,
+      athleteDialog
     };
     return this.#parts;
   }
@@ -1750,6 +2190,11 @@ export class ScreenSync extends SbElement {
   /** The `Field mapping · Strava · 3 of 4` entry row opens the mapping sheet. */
   private readonly onFieldMappingClick = (): void => {
     this.emit("sb-action", { name: SYNC_ACTIONS.fieldMapping });
+  };
+
+  /** The proposal entry row opens the proposal dialog (UI-49). */
+  private readonly onProposalClick = (): void => {
+    this.emit("sb-action", { name: SYNC_ACTIONS.proposal });
   };
 
   private readonly onAction = (event: Event): void => {
@@ -1839,6 +2284,23 @@ export class ScreenSync extends SbElement {
       }
       case FIELD_MAPPING_ACTIONS.close:
         this.closeFieldMapping();
+        break;
+      case SYNC_ACTIONS.athleteDirection: {
+        const index = (detail as { index?: unknown }).index;
+        this.requestDirection(athleteDirectionWord(index));
+        break;
+      }
+      case SYNC_ACTIONS.proposal:
+        this.openProposal();
+        break;
+      case ATHLETE_VALUE_ACTIONS.accept:
+        this.answerProposal("accept");
+        break;
+      case ATHLETE_VALUE_ACTIONS.decline:
+        this.answerProposal("decline");
+        break;
+      case ATHLETE_VALUE_ACTIONS.close:
+        this.closeProposal();
         break;
       default:
         // `back` and unknown actions: the shell's route table answers back.

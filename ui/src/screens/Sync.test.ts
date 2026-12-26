@@ -177,7 +177,8 @@ describe("sync screen helpers", () => {
   it("labels the destination and the state words from the catalogue", () => {
     expect(destinationLabel("intervals")).toBe("Intervals.icu");
     expect(destinationLabel("strava")).toBe("Strava");
-    expect(destinationLabel("garmin")).toBe("garmin");
+    expect(destinationLabel("garmin")).toBe("Garmin Connect");
+    expect(destinationLabel("whoop")).toBe("whoop");
     expect(stateWordLabel("notConfigured")).toBe("Not configured");
     expect(stateWordLabel("queued")).toBe("Queued");
     expect(stateWordLabel("uploading")).toBe("Uploading");
@@ -339,8 +340,16 @@ describe("sync screen compact composition", () => {
 
     // The QUEUE section: label, one row with its chip and meta.
     expect(screen.querySelector(".sb-screen-sync__queue-label")?.textContent).toBe("Queue");
-    const rows = screen.querySelectorAll("sb-queue-row");
+    // UI-49: the pull-only Garmin destination adds its own queue row after
+    // the ride rows; the ride rows keep their `data-ride-id`.
+    const rows = screen.querySelectorAll("sb-queue-row[data-ride-id]");
     expect(rows).toHaveLength(1);
+    const garminRow = screen.querySelector("sb-queue-row[data-destination='garmin']");
+    expect(garminRow).not.toBeNull();
+    expect(garminRow?.querySelector(".sb-queue-row__label")?.textContent).toBe(
+      "Garmin Connect"
+    );
+    expect(screen.querySelectorAll("sb-queue-row")).toHaveLength(2);
     expect(rows[0]?.getAttribute("data-ride-id")).toBe("ride-7f3a");
     expect(rows[0]?.querySelector(".sb-queue-row__label")?.textContent).toBe("Sweet Spot 60");
     const meta = rows[0]?.querySelector(".sb-queue-row__meta")?.textContent ?? "";
@@ -389,12 +398,14 @@ describe("sync screen compact composition", () => {
       overrides: { sync_status: () => status }
     });
 
-    const rows = screen.querySelectorAll("sb-queue-row");
+    const rows = screen.querySelectorAll("sb-queue-row[data-ride-id]");
     expect(rows).toHaveLength(3);
     expect(
-      [...screen.querySelectorAll("sb-sync-state-chip .sb-sync-state-chip__label")].map(
-        (node) => node.textContent
-      )
+      [
+        ...screen.querySelectorAll(
+          "sb-queue-row[data-ride-id] sb-sync-state-chip .sb-sync-state-chip__label"
+        )
+      ].map((node) => node.textContent)
     ).toEqual(["Queued", "Failed", "Conflict"]);
     expect(rows[0]?.querySelector(".sb-queue-row__label")?.textContent).toBe("Sweet Spot 60");
     expect(rows[1]?.querySelector(".sb-queue-row__label")?.textContent).toBe("—");
@@ -412,13 +423,15 @@ describe("sync screen compact composition", () => {
 
   it("shows the empty queue line and drops the synced phrase without a last sync", async () => {
     const base = await defaultStatus();
+    // No Garmin record: the only queue is the ride queue (UI-49).
     const status: SyncStatusDto = {
       ...base,
       state: "synced",
       lastSyncedAtEpochMs: null,
       queuedCount: 0,
       conflictCount: 0,
-      queue: []
+      queue: [],
+      garminImport: null
     };
     const { screen } = await mountScreen({ overrides: { sync_status: () => status } });
 
@@ -435,7 +448,11 @@ describe("sync screen compact composition", () => {
 
   it("keeps the empty line when a malformed DTO carries no queue array", async () => {
     const base = await defaultStatus();
-    const status = { ...base, queue: null as unknown as SyncQueueRowDto[] };
+    const status = {
+      ...base,
+      queue: null as unknown as SyncQueueRowDto[],
+      garminImport: null
+    };
     const { screen } = await mountScreen({ overrides: { sync_status: () => status } });
 
     expect(screen.querySelectorAll("sb-queue-row").length).toBe(0);
@@ -517,7 +534,7 @@ describe("sync screen switch and the Q50 prompt", () => {
       screen.querySelector("sb-switch .sb-switch__control")?.getAttribute("aria-checked")
     ).toBe("false");
     // Q51 = a: the queued row is still there after switching off.
-    expect(screen.querySelectorAll("sb-queue-row")).toHaveLength(1);
+    expect(screen.querySelectorAll("sb-queue-row[data-ride-id]")).toHaveLength(1);
   });
 
   it("switching on with no earlier rides writes the switch without asking", async () => {
@@ -612,7 +629,7 @@ describe("sync screen switch and the Q50 prompt", () => {
     expect(calls[3]?.args).toEqual({ answer: "upload" });
     expect(screen.querySelector("sb-question-dialog")).toBeNull();
     expect(screen.promptEarlierCount).toBeNull();
-    expect(screen.querySelectorAll("sb-queue-row")).toHaveLength(4);
+    expect(screen.querySelectorAll("sb-queue-row[data-ride-id]")).toHaveLength(4);
     expect(screen.querySelector(".sb-screen-sync__state-line")?.textContent).toBe("4 waiting");
   });
 
@@ -1572,7 +1589,7 @@ describe("sync screen credential surface", () => {
     expect(screen.querySelector("sb-credential-dialog")).toBeNull();
     expect(screen.credentialOpen).toBe(false);
     // Q51 = a: the queued row stays after switching off.
-    expect(screen.querySelectorAll("sb-queue-row")).toHaveLength(1);
+    expect(screen.querySelectorAll("sb-queue-row[data-ride-id]")).toHaveLength(1);
     expect(screen.querySelector("sb-switch .sb-switch__control")?.getAttribute("aria-checked")).toBe(
       "false"
     );

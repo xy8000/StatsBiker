@@ -142,7 +142,8 @@ describe("audit log text helpers", () => {
     expect(auditTimeText({ atEpochMs: NaN })).toBe("");
     expect(auditDestinationText({ destination: "intervals" })).toBe("Intervals.icu");
     expect(auditDestinationText({ destination: "strava" })).toBe("Strava");
-    expect(auditDestinationText({ destination: "garmin" })).toBe("garmin");
+    expect(auditDestinationText({ destination: "garmin" })).toBe("Garmin Connect");
+    expect(auditDestinationText({ destination: "whoop" })).toBe("whoop");
     expect(auditCategoryLabel("rideUpload")).toBe("Ride upload");
     expect(auditCategoryLabel("metadata")).toBe("Metadata");
     expect(auditCategoryLabel("other")).toBe("other");

@@ -65,6 +65,9 @@ function commonChecks(path: string, host: string): void {
   });
 }
 
+const ATHLETE_VALUE_PATH = "src/lib/athleteValueDialog.css";
+const ATHLETE_VALUE = "sb-athlete-value-dialog";
+
 commonChecks(CONFLICT_PATH, CONFLICT);
 commonChecks(FAILED_PATH, FAILED);
 commonChecks(DISCONNECT_PATH, DISCONNECT);
@@ -215,6 +218,66 @@ describe("upload-failed sheet stylesheet specifics", () => {
       "--color-text-primary",
       "--color-text-secondary",
       "--color-status-danger",
+      "--type-caption",
+      "--type-small"
+    ]) {
+      expect(css).toContain(token);
+    }
+  });
+});
+
+describe("athlete-value dialog stylesheet specifics (UI-49, SYNC-15)", () => {
+  it(`${ATHLETE_VALUE_PATH} carries no colour literal and every var() resolves`, () => {
+    const css = stripComments(readCss(ATHLETE_VALUE_PATH));
+    expect(colourLiterals(css)).toEqual([]);
+    expect(unresolvedVars(css)).toEqual([]);
+  });
+
+  it(`${ATHLETE_VALUE_PATH} has no font-size literal, no width media query and no fixed width`, () => {
+    const css = stripComments(readCss(ATHLETE_VALUE_PATH));
+    for (const match of css.matchAll(/font-size\s*:\s*([^;]+)/g)) {
+      expect(match[1], "font-size").toContain("var(--type-");
+    }
+    expect(css).not.toMatch(/@media/);
+    expect(css).not.toMatch(/(?:^|[;{\s])(?:width|min-width|max-width)\s*:/);
+  });
+
+  it(`${ATHLETE_VALUE_PATH} honours [hidden] explicitly`, () => {
+    const css = stripComments(readCss(ATHLETE_VALUE_PATH));
+    expect(css).toContain(`.${ATHLETE_VALUE} [hidden]`);
+    expect(css).toMatch(/display\s*:\s*none/);
+  });
+
+  it(`${ATHLETE_VALUE_PATH} lifts the action row to the 44 px floor`, () => {
+    const css = stripComments(readCss(ATHLETE_VALUE_PATH));
+    expect(css).toMatch(
+      new RegExp(
+        `\\.${ATHLETE_VALUE} \\.sb-dialog-form__actions > \\*\\s*\\{[^}]*min-block-size:\\s*var\\(--density-target-min\\)`
+      )
+    );
+  });
+
+  it(`${ATHLETE_VALUE_PATH} draws the overline, the value, the conflict statement and the refusal line`, () => {
+    const css = stripComments(readCss(ATHLETE_VALUE_PATH));
+    expect(css).toContain(`.${ATHLETE_VALUE}__overline`);
+    expect(css).toMatch(
+      new RegExp(`\\.${ATHLETE_VALUE}__value\\s*\\{[^}]*font-size:\\s*var\\(--type-metric-medium\\)`)
+    );
+    expect(css).toMatch(
+      new RegExp(`\\.${ATHLETE_VALUE}__meta\\s*\\{[^}]*color:\\s*var\\(--color-text-secondary\\)`)
+    );
+    expect(css).toContain(`.${ATHLETE_VALUE}__conflict`);
+    expect(css).toContain(`.${ATHLETE_VALUE}__side-value`);
+    expect(css).toContain(`.${ATHLETE_VALUE}__statement`);
+    expect(css).toContain(`.${ATHLETE_VALUE}__note`);
+    expect(css).toMatch(
+      new RegExp(`\\.${ATHLETE_VALUE}__failure\\s*\\{[^}]*color:\\s*var\\(--color-status-danger\\)`)
+    );
+    for (const token of [
+      "--color-text-primary",
+      "--color-text-secondary",
+      "--color-status-danger",
+      "--type-metric-medium",
       "--type-caption",
       "--type-small"
     ]) {
