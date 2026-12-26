@@ -347,8 +347,40 @@ coverage** (worst files are printed so the gap is actionable):
   `COVERALLS_REPO_TOKEN` secret (the action uses the built-in
   `GITHUB_TOKEN`).
 - **Rejected routes:** PRs #128 (Codecov) and #129 (SonarCloud coverage) were
-  closed — the coverage gate lives in the workflow itself. SonarCloud's
-  automatic analysis stays as it is; it is not used for coverage.
+  closed — the coverage gate lives in the workflow itself. SonarQube Cloud's
+  coverage service is not used.
+
+## Static analysis (SonarQube Cloud)
+
+[`.github/workflows/sonar.yml`](.github/workflows/sonar.yml) scans the tree
+with SonarQube Cloud on every pull request and on `main`, into the project
+`xy8000_StatsBiker` (the badge above). It is a **scan-only** CI-based analysis
+— no coverage is imported, the 80 % line gate stays in the `coverage` job of
+ci.yml — and it authenticates through **GitHub OIDC**, not a stored token:
+`SonarSource/sonarqube-auth-action@v1.2` exchanges the job's identity token
+(`id-token: write`) for a short-lived, project-scoped token and exports it as
+`SONAR_TOKEN` for `SonarSource/sonarqube-scan-action@v9` right after it. The
+analyzer scope (Rust `crates/`, `apps/`, the UI under `ui/src`, the test roots
+and the exclusions for generated files) is in
+[`sonar-project.properties`](sonar-project.properties); the toolchain step
+installs Cargo, which the CI-based Rust analysis requires.
+
+Settings on the SonarQube Cloud side that the workflow depends on but cannot
+set itself:
+
+- the SonarQube Cloud **GitHub App** stays installed on the repository and the
+  project stays **bound** to it (the auth action only issues tokens for a
+  project bound to the repo);
+- **Automatic Analysis is OFF** (Administration → Analysis method) — it is
+  mutually exclusive with CI-based analysis, and it was the path that stopped
+  rescanning on 2026-12-19;
+- **secretless analysis** is enabled for the organization; without it the
+  exchange fails and the scan step needs a repository secret `SONAR_TOKEN`
+  instead.
+
+The `sonar (SonarQube Cloud scan)` job and SonarQube Cloud's own
+`SonarQube Cloud Code Analysis` check can be added to branch protection once
+the first scan has run green; until then they are advisory.
 
 ## Deliberately out of scope
 
@@ -377,6 +409,8 @@ Commits are signed and use conventional messages.
   - `.github/workflows/licences.yml` — `licence files and dependency inventory`
   - `.github/workflows/platforms.yml` — `linux (check)`, `windows (check)`,
     `android (check, aarch64-linux-android)`
+  - `.github/workflows/sonar.yml` — `sonar (SonarQube Cloud scan)` (advisory
+    until the first run is green on `main`, see *Static analysis* above)
 - **Signed commits** — `required_signatures` is enabled; every commit on
   `main` must carry a verified signature.
 - `enforce_admins` stays `false`, so the operator can still bypass the gate
