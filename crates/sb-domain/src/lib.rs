@@ -43,6 +43,7 @@ pub mod starter;
 pub mod summary;
 pub mod sync;
 pub mod workout;
+pub mod workout_import;
 pub mod zone;
 
 pub use athlete_name::{ATHLETE_NAME_MAX_CHARS, normalize_athlete_name};
@@ -142,6 +143,12 @@ pub use sync::{
     retry_after, ride_sync_word, state_for_outcome, stops_queue,
 };
 pub use workout::{FTP_DEFAULT_W, FTP_MAX_W, FTP_MIN_W, Target, Watt, validate_ftp};
+pub use workout_import::{
+    FIRST_IMPORT_REVISION, ImportedDuration, ImportedSegment, ImportedStep, ImportedTarget,
+    ImportedTemplate, ImportedWorkout, LibraryTemplate, TemplateDecision, TemplateProvenance,
+    WORKOUT_IMPORT_ID_MAX_CHARS, WorkoutImportOutcome, WorkoutImportSource,
+    convert_imported_workout, imported_template_id, reconcile_workout_import, template_fingerprint,
+};
 pub use zone::{
     PowerBandRange, PowerZoneRange, SWEET_SPOT_COLOUR_TOKEN, SWEET_SPOT_LABEL,
     SWEET_SPOT_LOWER_PERCENT, SWEET_SPOT_NAME, SWEET_SPOT_UPPER_PERCENT,
