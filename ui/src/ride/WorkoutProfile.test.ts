@@ -1075,3 +1075,65 @@ describe("workout profile renderer — ramps (ISSUE-324)", () => {
     expect(rampPoints(svg, 0).startsWith("56,190 ")).toBe(true);
   });
 });
+
+describe("WorkoutProfile edge paths", () => {
+  it("renders a profile without a block array as an empty scene", () => {
+    const scene = render({ blocks: null } as unknown as WorkoutProfileDto, "full");
+    expect(scene.svg).toContain("<svg");
+    expect(scene.svg).not.toContain("sb-workout-profile__block");
+  });
+
+  it("tolerates missing block fields, a zero-duration block and a blank label", () => {
+    const odd: ProfileBlockDto[] = [
+      block({
+        index: 0,
+        label: null as unknown as string,
+        kind: null as unknown as string,
+        zone: null as unknown as string,
+        durationS: 600,
+        heightPermille: Number.NaN,
+        fromPermille: Number.NaN,
+        toPermille: Number.NaN
+      }),
+      block({
+        index: 1,
+        label: "   ",
+        durationS: 0,
+        heightPermille: 800,
+        fromPermille: 800,
+        toPermille: 800
+      }),
+      block({
+        index: 2,
+        label: "",
+        durationS: "x" as unknown as number,
+        heightPermille: 800,
+        fromPermille: 800,
+        toPermille: 800
+      })
+    ];
+    const scene = render(profile({ blocks: odd }), "full");
+    expect(scene.svg).toContain("sb-workout-profile__block");
+    expect(scene.svg).not.toContain("znull");
+  });
+
+  it("drops a repeat bracket with a non-integer span and wraps a long single-word label", () => {
+    const blocks = [
+      block({ index: 0, label: "Warm-up", durationS: 300 }),
+      block({ index: 1, label: "Supercalifragilistic", durationS: 1200 }),
+      block({ index: 2, label: "Recovery spin", durationS: 120 })
+    ];
+    const broken = render(
+      profile({ blocks, repeat: { firstIndex: 0.5, blockCount: 2, times: 3 } as unknown as WorkoutProfileDto["repeat"] }),
+      "full"
+    );
+    expect(broken.svg).toContain("sb-workout-profile__block");
+    const misplaced = render(
+      profile({ blocks, repeat: { firstIndex: 9, blockCount: 2, times: 3 } as unknown as WorkoutProfileDto["repeat"] }),
+      "full"
+    );
+    expect(misplaced.svg).not.toContain("sb-workout-profile__bracket");
+    const wrapped = render(profile({ blocks, repeat: null }), "full");
+    expect(wrapped.svg).toContain("sb-workout-profile__block");
+  });
+});

@@ -598,3 +598,154 @@ describe("ExportFlow formatting helpers", () => {
     expect(normaliseExportFormat("nope")).toBe("fit");
   });
 });
+
+describe("ExportFlow edge paths", () => {
+  const send = (flow: ExportFlow, detail: unknown): void => {
+    const child = flow.querySelector(".sb-export-flow__submit") ?? flow;
+    child.dispatchEvent(new CustomEvent("sb-action", { detail, bubbles: true }));
+  };
+
+  it("normalises a missing format and a non-finite file size", () => {
+    expect(normaliseExportFormat(null)).toBe("fit");
+    expect(normaliseExportFormat(undefined)).toBe("fit");
+    expect(formatExportFileSize(Number.NaN)).toBe("1 KB");
+    expect(formatExportFileSize(-5)).toBe("1 KB");
+  });
+
+  it("coerces nullable props before the element connects", async () => {
+    const calls = installTransport();
+    const flow = document.createElement("sb-export-flow") as ExportFlow;
+    // A detached flow never loads a preview from its setters.
+    flow.format = "tcx";
+    flow.rideId = null as unknown as string;
+    flow.layout = null as unknown as string;
+    expect(flow.rideId).toBe("");
+    expect(flow.layout).toBe("dialog");
+    expect(flow.format).toBe("tcx");
+    document.body.appendChild(flow);
+    await flush();
+    expect(calls).toHaveLength(0);
+
+    // Connected but without a ride id the format change loads nothing either.
+    flow.format = "csv";
+    await flush();
+    expect(calls).toHaveLength(0);
+  });
+
+  it("ignores an unknown format index and the current format, and a stray non-object action", async () => {
+    const calls = installTransport();
+    const flow = createFlow();
+    await flush();
+    const before = calls.length;
+    send(flow, { name: EXPORT_FLOW_ACTIONS.format, index: 9 });
+    send(flow, { name: EXPORT_FLOW_ACTIONS.format, index: 0 });
+    send(flow, 5);
+    send(flow, null);
+    await flush();
+    expect(calls.length).toBe(before);
+    expect(flow.format).toBe("fit");
+  });
+
+  it("ignores export, retry and close while an export runs", async () => {
+    let resolvePick!: (value: string | null) => void;
+    const pick = new Promise<string | null>((resolve) => {
+      resolvePick = resolve;
+    });
+    installTransport({ pick_export_destination: () => pick });
+    const flow = createFlow();
+    await flush();
+    send(flow, { name: EXPORT_FLOW_ACTIONS.export });
+    await flush();
+    expect(flow.getAttribute("aria-busy")).toBe("true");
+    const before = flow.textContent;
+    send(flow, { name: EXPORT_FLOW_ACTIONS.export });
+    send(flow, { name: EXPORT_FLOW_ACTIONS.retry });
+    send(flow, { name: EXPORT_FLOW_ACTIONS.format, index: 1 });
+    send(flow, { name: EXPORT_FLOW_ACTIONS.cancel });
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    flow.querySelector(".sb-export-flow__scrim")?.dispatchEvent(
+      new MouseEvent("click", { bubbles: true })
+    );
+    await flush();
+    expect(flow.isConnected).toBe(true);
+    expect(flow.textContent).toBe(before);
+    resolvePick("/home/athlete/Downloads/out.fit");
+    await flush();
+    expect(flow.getAttribute("data-state")).toBe("written");
+  });
+
+  it("does nothing on export without a ride id", async () => {
+    const calls = installTransport();
+    const flow = createFlow({ rideId: "" });
+    await flush();
+    const before = calls.length;
+    send(flow, { name: EXPORT_FLOW_ACTIONS.export });
+    await flush();
+    expect(calls.length).toBe(before);
+    expect(flow.getAttribute("data-state")).toBe("choice");
+  });
+
+  it("drops a late save pick, a late export answer and a late failure after a disconnect", async () => {
+    let resolvePick!: (value: string | null) => void;
+    const pick = new Promise<string | null>((resolve) => {
+      resolvePick = resolve;
+    });
+    installTransport({ pick_export_destination: () => pick });
+    const first = createFlow();
+    await flush();
+    send(first, { name: EXPORT_FLOW_ACTIONS.export });
+    await flush();
+    first.remove();
+    resolvePick("/home/athlete/Downloads/out.fit");
+    await flush();
+
+    let resolveExport!: (value: ExportResultDto) => void;
+    const write = new Promise<ExportResultDto>((resolve) => {
+      resolveExport = resolve;
+    });
+    installTransport({
+      pick_export_destination: () => "/home/athlete/Downloads/out.fit",
+      export_ride: () => write
+    });
+    const second = createFlow();
+    await flush();
+    send(second, { name: EXPORT_FLOW_ACTIONS.export });
+    await flush();
+    second.remove();
+    resolveExport(resultFor("fit"));
+    await flush();
+
+    let rejectExport!: (reason: unknown) => void;
+    const failing = new Promise<ExportResultDto>((_resolve, reject) => {
+      rejectExport = reject;
+    });
+    installTransport({
+      pick_export_destination: () => "/home/athlete/Downloads/out.fit",
+      export_ride: () => failing
+    });
+    const third = createFlow();
+    await flush();
+    send(third, { name: EXPORT_FLOW_ACTIONS.export });
+    await flush();
+    third.remove();
+    rejectExport({ message: "late export failure", retryable: false });
+    await flush();
+    expect(third.getAttribute("data-state")).not.toBe("written");
+  });
+
+  it("drops a late pick rejection after the flow disconnected", async () => {
+    let rejectPick!: (reason: unknown) => void;
+    const pick = new Promise<string | null>((_resolve, reject) => {
+      rejectPick = reject;
+    });
+    installTransport({ pick_export_destination: () => pick });
+    const flow = createFlow();
+    await flush();
+    send(flow, { name: EXPORT_FLOW_ACTIONS.export });
+    await flush();
+    flow.remove();
+    rejectPick({ message: "late pick failure", retryable: false });
+    await flush();
+    expect(flow.isConnected).toBe(false);
+  });
+});
