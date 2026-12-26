@@ -33,7 +33,7 @@ use sb_ports::{
 };
 use sb_shell_laptop::startup::{STARTUP_BUDGET, STARTUP_WAIT, Startup};
 use sb_shell_laptop::{Runtime, Shell};
-use sb_testkit::{FakeProbe, FakeTrainer, ManualClock};
+use sb_testkit::{FakeProbe, FakeTrainer, ManualClock, test_budget};
 
 const EPOCH_MS: u64 = 1_797_444_000_000;
 const SLOW_TICK: Duration = Duration::from_secs(600);
@@ -45,6 +45,8 @@ const SLOW_TICK: Duration = Duration::from_secs(600);
 /// instrumented run adds scheduling stalls and store commits (the same class
 /// of flake that took `pause` to 218 ms in `shell_threading_service`), and a
 /// 100 ms wall-clock budget turned that jitter into a red main run.
+/// The base is scaled by `test_budget` on the instrumented coverage runner
+/// (`SB_TEST_TIME_SCALE=4`), and stays 2 s everywhere else.
 const BLOCKED_CONNECT_ANSWER_LIMIT: Duration = Duration::from_secs(2);
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
@@ -293,9 +295,10 @@ fn the_start_reconnect_does_not_block_the_shell_start() {
     let started = Instant::now();
     let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
     let elapsed = started.elapsed();
+    let open_limit = test_budget(Duration::from_millis(250));
     assert!(
-        elapsed < Duration::from_millis(250),
-        "the shell opens without any device call, took {elapsed:?}"
+        elapsed < open_limit,
+        "the shell opens without any device call, took {elapsed:?} (limit {open_limit:?})"
     );
     assert_eq!(
         connects.load(Ordering::SeqCst),
@@ -320,15 +323,16 @@ fn the_start_reconnect_does_not_block_the_shell_start() {
     // Now the background reconnect starts; the first connect blocks in the
     // device lane while the command surface keeps answering fast.
     shell.start_remembered_devices();
-    gate.wait_entered(Duration::from_secs(5));
+    gate.wait_entered(test_budget(Duration::from_secs(5)));
     let command_started = Instant::now();
     let _ = shell.home_state().expect("home answers while connecting");
     let _ = shell.devices_state();
     let _ = shell.session_state();
+    let answer_limit = test_budget(BLOCKED_CONNECT_ANSWER_LIMIT);
     let command_elapsed = command_started.elapsed();
     assert!(
-        command_elapsed < BLOCKED_CONNECT_ANSWER_LIMIT,
-        "commands answer while the trainer is connecting, took {command_elapsed:?}"
+        command_elapsed < answer_limit,
+        "commands answer while the trainer is connecting, took {command_elapsed:?} (limit {answer_limit:?})"
     );
 
     // #281 T2: choosing a workout and GO answer while the trainer is still
@@ -342,8 +346,8 @@ fn the_start_reconnect_does_not_block_the_shell_start() {
         .expect("GO answers while the trainer is connecting");
     let go_elapsed = choose_started.elapsed();
     assert!(
-        go_elapsed < BLOCKED_CONNECT_ANSWER_LIMIT,
-        "choose + GO answer while connecting, took {go_elapsed:?}"
+        go_elapsed < answer_limit,
+        "choose + GO answer while connecting, took {go_elapsed:?} (limit {answer_limit:?})"
     );
     assert_eq!(running.state, "running");
     assert_eq!(
@@ -357,7 +361,7 @@ fn the_start_reconnect_does_not_block_the_shell_start() {
     block.store(false, Ordering::SeqCst);
     gate.release();
     assert!(
-        shell.wait_io_idle(Duration::from_secs(5)),
+        shell.wait_io_idle(test_budget(Duration::from_secs(5))),
         "the start reconnect finishes"
     );
     let home = shell
@@ -384,12 +388,16 @@ fn the_start_reconnect_does_not_block_the_shell_start() {
 /// #282 A3: the bounded startup — ready fast, `Opening` while a second
 /// connection holds the store, readable failure, retryable wait error.
 ///
-/// The lock is released by a handshake after the `Opening` checks instead of
-/// a sleep: on the llvm-cov runner a fixed 700 ms release plus a 2.5 s wait
-/// let the shell open race the holder and failed the wait spuriously (main CI,
-/// `the shell opens once the lock is released`). Nothing in the assertion
-/// changes — the lock is guaranteed held while `Opening` is observed and the
-/// retryable zero-wait error is read.
+/// The lock release is a two-step **handshake**, not a budget: the holder
+/// thread signals on a second `mpsc` channel only after its `COMMIT` returned
+/// and the main thread waits for that signal before `startup.shell(...)`. The
+/// earlier version signalled the release *sent* rather than *committed*, so on
+/// the llvm-cov runner the shell's wait raced the holder's commit and failed
+/// spuriously (main CI, `the shell opens once the lock is released`). Nothing
+/// in the assertion changes — the lock is guaranteed held while `Opening` is
+/// observed and the retryable zero-wait error is read, and the remaining
+/// budgets (`STARTUP_BUDGET`, `STARTUP_WAIT`) scale through `test_budget` on
+/// the instrumented runner.
 #[test]
 fn a_slow_store_is_opening_and_a_failure_is_readable() {
     let dir = TempDir::new("slow");
@@ -401,6 +409,9 @@ fn a_slow_store_is_opening_and_a_failure_is_readable() {
         .execute_batch("BEGIN IMMEDIATE;")
         .expect("hold the write lock");
     let (release_tx, release_rx) = mpsc::channel::<()>();
+    // Signalled only *after* the `COMMIT` returned: the lock being released is
+    // what the caller may wait on, never the release merely having been sent.
+    let (committed_tx, committed_rx) = mpsc::channel::<()>();
     let release = std::thread::spawn(move || {
         release_rx
             .recv()
@@ -408,12 +419,15 @@ fn a_slow_store_is_opening_and_a_failure_is_readable() {
         holder
             .execute_batch("COMMIT;")
             .expect("commit the held lock");
+        committed_tx
+            .send(())
+            .expect("the test waits for the commit");
     });
 
-    let startup = Startup::open_bounded(&dir.0, STARTUP_BUDGET);
+    let startup = Startup::open_bounded(&dir.0, test_budget(STARTUP_BUDGET));
     match &startup {
         Startup::Opening(_) => {}
-        Startup::Ready(_) => panic!("a locked store cannot be ready within 500 ms"),
+        Startup::Ready(_) => panic!("a locked store cannot be ready within the budget"),
         Startup::Failed(error) => panic!("a locked store is opening, not failed: {error:?}"),
     }
     // A zero wait answers the retryable "still opening" error (#282).
@@ -428,12 +442,17 @@ fn a_slow_store_is_opening_and_a_failure_is_readable() {
         wait_error.message
     );
 
-    // Once the other connection commits, the same slot yields the shell.
+    // Once the other connection commits — the handshake waits for the commit
+    // signal, not for the release having been sent — the same slot yields the
+    // shell.
     release_tx
         .send(())
         .expect("the holder waits for the release");
+    committed_rx
+        .recv()
+        .expect("the holder commits the held lock");
     let shell = startup
-        .shell(STARTUP_WAIT)
+        .shell(test_budget(STARTUP_WAIT))
         .expect("the shell opens once the lock is released");
     assert!(shell.home_state().is_ok());
     shell.shutdown();
@@ -445,7 +464,7 @@ fn a_slow_store_is_opening_and_a_failure_is_readable() {
     let broken = TempDir::new("broken");
     std::fs::write(broken.0.join(DATABASE_FILE_NAME), b"not a sqlite file")
         .expect("the corrupt file is written");
-    let failed = Startup::open_bounded(&broken.0, STARTUP_WAIT);
+    let failed = Startup::open_bounded(&broken.0, test_budget(STARTUP_WAIT));
     match &failed {
         Startup::Failed(error) => {
             assert!(!error.retryable);
@@ -592,7 +611,7 @@ fn a_ble_busy_refusal_is_shown_on_the_device_line() {
     let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
     shell.start_remembered_devices();
     assert!(
-        shell.wait_io_idle(Duration::from_secs(5)),
+        shell.wait_io_idle(test_budget(Duration::from_secs(5))),
         "the busy connect is recorded"
     );
 

@@ -239,6 +239,12 @@ jobs:
       - uses: taiki-e/install-action@cargo-llvm-cov
 
       - name: Workspace tests with coverage (cargo llvm-cov -> lcov-rust.info)
+        # The instrumented runner is 2-4x slower than the plain `workspace
+        # tests` job, which sets no scale and so keeps catching real slowness.
+        # `sb_testkit::test_budget` multiplies only the test-side wall-clock
+        # budgets; production timing defaults never read this variable.
+        env:
+          SB_TEST_TIME_SCALE: 4
         run: cargo llvm-cov --workspace --lcov --output-path lcov-rust.info
 
       - uses: actions/setup-node@v4

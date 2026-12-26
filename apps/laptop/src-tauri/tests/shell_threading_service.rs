@@ -23,7 +23,7 @@ use sb_ports::{
     ScanCancel, ScanHandle, TrainerPort,
 };
 use sb_shell_laptop::{Runtime, Shell};
-use sb_testkit::{FakeProbe, FakeTrainer, ManualClock};
+use sb_testkit::{FakeProbe, FakeTrainer, ManualClock, test_budget};
 
 const EPOCH_MS: u64 = 1_797_444_000_000;
 const SLOW_TICK: Duration = Duration::from_secs(600);
@@ -36,6 +36,8 @@ const SLOW_TICK: Duration = Duration::from_secs(600);
 /// coverage runner's scheduling and commit stalls — `pause` measured 218 ms
 /// on the CI runner against a 100 ms wall-clock budget, which was a red main
 /// run with no code defect behind it.
+/// The base is scaled by `test_budget` on the instrumented coverage runner
+/// (`SB_TEST_TIME_SCALE=4`) and stays 2 s in the plain `workspace tests` job.
 const BLOCKED_WRITE_ANSWER_LIMIT: Duration = Duration::from_secs(2);
 
 struct DataDir(PathBuf);
@@ -168,7 +170,8 @@ impl ThreadedTrainer {
     }
 
     fn wait_setpoint_entered(&self) {
-        self.setpoint_gate.wait_entered(Duration::from_secs(5));
+        self.setpoint_gate
+            .wait_entered(test_budget(Duration::from_secs(5)));
     }
 
     fn release_setpoint_writes(&self) {
@@ -182,7 +185,8 @@ impl ThreadedTrainer {
     }
 
     fn wait_connect_entered(&self) {
-        self.connect_gate.wait_entered(Duration::from_secs(5));
+        self.connect_gate
+            .wait_entered(test_budget(Duration::from_secs(5)));
     }
 
     fn release_connects(&self) {
@@ -333,12 +337,13 @@ fn join_within<T: Send + 'static>(
 /// Assert one command call answers while the device lane is blocked on the
 /// withheld setpoint ack (see [`BLOCKED_WRITE_ANSWER_LIMIT`]).
 fn timed<T>(what: &str, call: impl FnOnce() -> T) -> (T, Duration) {
+    let limit = test_budget(BLOCKED_WRITE_ANSWER_LIMIT);
     let asked = Instant::now();
     let result = call();
     let elapsed = asked.elapsed();
     assert!(
-        elapsed < BLOCKED_WRITE_ANSWER_LIMIT,
-        "{what} took {elapsed:?} while the setpoint ack was withheld (limit {BLOCKED_WRITE_ANSWER_LIMIT:?})"
+        elapsed < limit,
+        "{what} took {elapsed:?} while the setpoint ack was withheld (limit {limit:?})"
     );
     (result, elapsed)
 }
@@ -357,8 +362,12 @@ fn a_ride_command_answers_before_the_setpoint_ack() {
         std::thread::spawn(move || shell.step_scale(-1))
     };
     trainer.wait_setpoint_entered();
-    let scaled = join_within(scaling, BLOCKED_WRITE_ANSWER_LIMIT, "step_scale")
-        .expect("the scale step is accepted");
+    let scaled = join_within(
+        scaling,
+        test_budget(BLOCKED_WRITE_ANSWER_LIMIT),
+        "step_scale",
+    )
+    .expect("the scale step is accepted");
     assert_eq!(scaled.scale_percent, 99);
     assert_eq!(
         scaled.target_w,
@@ -442,8 +451,12 @@ fn a_blocked_connect_never_blocks_a_command() {
     assert!(resumed.0.in_lead_in);
 
     trainer.release_connects();
-    let ready = join_within(ticking, Duration::from_secs(5), "the reconnect tick")
-        .expect("the tick publishes");
+    let ready = join_within(
+        ticking,
+        test_budget(Duration::from_secs(5)),
+        "the reconnect tick",
+    )
+    .expect("the tick publishes");
     assert_eq!(ready.devices[0].state, "ready");
     assert_eq!(ready.ride_id.as_deref(), session.ride_id.as_deref());
     assert_eq!(shell.reconnect_attempts().len(), 1);
@@ -557,7 +570,11 @@ fn the_tick_does_not_interleave_with_a_command() {
         let snapshot = shell.tick().expect("the tick publishes");
         assert_eq!(snapshot.samples, expected, "one sample per tick");
     }
-    let seen = join_within(commands, Duration::from_secs(5), "the read loop");
+    let seen = join_within(
+        commands,
+        test_budget(Duration::from_secs(5)),
+        "the read loop",
+    );
     assert!(!seen.is_empty());
     assert!(
         seen.windows(2).all(|pair| pair[0] <= pair[1]),
@@ -582,8 +599,9 @@ fn the_tick_does_not_interleave_with_a_command() {
 
 /// E5 — a command waits at most one store commit: 200 reads and 50 scale
 /// steps against the real `SqliteStore` in a temp dir stay far below the
-/// budgets (p95 < 50 ms, max < 400 ms). The numbers are printed for the PR
-/// body (`cargo test ... -- --nocapture`).
+/// budgets (p95 < 50 ms, max < 400 ms — the base values that `test_budget`
+/// scales on the instrumented coverage runner). The numbers are printed for
+/// the PR body (`cargo test ... -- --nocapture`).
 #[test]
 fn a_command_waits_at_most_one_commit() {
     let (_dir, shell, _clock, _trainer) = start_ride("e5");
@@ -611,13 +629,15 @@ fn a_command_waits_at_most_one_commit() {
     let p95 = samples[(count * 95) / 100];
     let max = *samples.last().expect("samples were taken");
     println!("E5 command latency: n={count} p50={p50:?} p95={p95:?} max={max:?}");
+    let p95_limit = test_budget(Duration::from_millis(50));
+    let max_limit = test_budget(Duration::from_millis(400));
     assert!(
-        p95 < Duration::from_millis(50),
-        "p95 command latency {p95:?} exceeds 50 ms"
+        p95 < p95_limit,
+        "p95 command latency {p95:?} exceeds {p95_limit:?}"
     );
     assert!(
-        max < Duration::from_millis(400),
-        "max command latency {max:?} exceeds 400 ms"
+        max < max_limit,
+        "max command latency {max:?} exceeds {max_limit:?}"
     );
     shell.shutdown();
 }
