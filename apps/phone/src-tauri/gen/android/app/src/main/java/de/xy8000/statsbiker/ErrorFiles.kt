@@ -3,6 +3,7 @@ package de.xy8000.statsbiker
 import android.content.Context
 import android.os.Build
 import android.system.Os
+import android.system.OsConstants
 import java.io.File
 import java.io.FileOutputStream
 
@@ -123,7 +124,9 @@ object ErrorFiles {
 
     private fun pageSize(): String {
         return try {
-            Os.sysconf("SC_PAGESIZE").toString()
+            // Os.sysconf takes the OsConstants int (the Linux `_SC_PAGESIZE`),
+            // not a String — this is the 16-KB page-size signal.
+            Os.sysconf(OsConstants._SC_PAGESIZE).toString()
         } catch (_: Throwable) {
             "unknown"
         }

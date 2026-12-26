@@ -1638,7 +1638,7 @@ athlete cannot report. PLT-25 therefore makes the capture and its screen one pro
 
 The Android crash and Kotlin-init reports carry the exception class, message, full stack, thread
 name, timestamp, `Build.MODEL`, `Build.VERSION.RELEASE`/`SDK_INT`, `Build.SUPPORTED_ABIS`,
-`Os.sysconf("SC_PAGESIZE")` (the 16-KB page-size signal) and the app version. The Kotlin writer
+`Os.sysconf(OsConstants._SC_PAGESIZE)` (the 16-KB page-size signal) and the app version. The Kotlin writer
 never throws (every step wrapped — a broken capturer must not crash the app). The Rust hook
 never panics; the data directory is resolved once in `setup` and held in a `OnceLock`, an unset
 path is a silent no-op, and the hook is installed only in `run` — a normal test run writes no
