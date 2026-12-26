@@ -298,6 +298,38 @@ fn a_corrupt_stored_flag_is_a_loud_read_error_not_a_default() {
 }
 
 #[test]
+fn a_corrupt_empty_source_value_is_a_loud_read_error_not_a_default() {
+    let dir = TempDir::new("corrupt-source");
+    let path = db_path(&dir);
+    {
+        let mut store = SqliteStore::open(&path).unwrap();
+        store
+            .set_field_enabled(SyncDestination::Intervals, FieldMappingField::Privacy, true)
+            .unwrap();
+    }
+    {
+        let raw = Connection::open(&path).unwrap();
+        raw.execute_batch("PRAGMA ignore_check_constraints = ON;")
+            .unwrap();
+        raw.execute(
+            "UPDATE sync_field_mapping SET privacy_source = '' WHERE destination = 'intervals'",
+            [],
+        )
+        .unwrap();
+    }
+    let store = SqliteStore::open(&path).unwrap();
+    let err = store
+        .field_mapping(SyncDestination::Intervals)
+        .expect_err("an empty stored source value must be a loud read error");
+    assert!(matches!(err, PortError::Store(_)), "got {err:?}");
+    assert!(err.is_permanent());
+    assert!(
+        err.to_string().contains("privacy_source"),
+        "the error names the column: {err}"
+    );
+}
+
+#[test]
 fn migration_31_applies_on_a_fresh_store_and_on_a_store_at_30() {
     // Fresh store: user_version is 31 and the table exists.
     let dir = TempDir::new("mig31");

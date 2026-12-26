@@ -19,12 +19,13 @@ use sb_domain::{
     SyncConflictField, SyncConflictReason, Watt, WorkoutTemplate, build_plan, starter_templates,
     summarize_ride,
 };
+use sb_ports::FieldMappingField;
 use sb_ports::{
     DeletionReason, DuplicatesPort, PlannedEntry, PlannedEntryPort, RememberedDevice,
     RememberedDevicesPort, RestoreReport, RetentionPolicy, RetentionPort, RideLogPort, Secret,
     SecretPort, SettingsPatch, SettingsPort, StoreExportPort, StoreRestorePort, SyncActor,
-    SyncAuditEntry, SyncCredentialsPort, SyncDestination, SyncQueuePort, SyncRemoteCheckPort,
-    SyncSwitchKind, SyncSwitchesPort, TrainerGearWattsPort,
+    SyncAuditEntry, SyncCredentialsPort, SyncDestination, SyncFieldMappingPort, SyncQueuePort,
+    SyncRemoteCheckPort, SyncSwitchKind, SyncSwitchesPort, TrainerGearWattsPort,
 };
 use sb_testkit::InMemorySecrets;
 use serde_json::{Value, json};
@@ -35,9 +36,10 @@ const CREDENTIAL_REFERENCE: &str = "statsbiker.sync.intervals";
 /// A dummy key: not a secret, stored only in `InMemorySecrets` and asserted
 /// absent from the document and the restored store.
 const DUMMY_KEY: &str = "test-key-not-real";
-/// The eight sync sections format 2 adds (BE-71, D-V4-13).
-const SYNC_SECTIONS: [&str; 8] = [
+/// The nine sync sections the format-2 writer emits (BE-71, BE-81, D-V4-13).
+const SYNC_SECTIONS: [&str; 9] = [
     "sync_switches",
+    "sync_field_mapping",
     "sync_queue",
     "ride_sync_state",
     "ride_sync_conflicts",
@@ -386,6 +388,12 @@ fn seeded_fixture(tag: &str) -> (TempDir, SqliteStore, TemplateFolder, InMemoryS
     store
         .record_remote_check(DESTINATION, now_ms - 2_000)
         .expect("stamp the remote check");
+    store
+        .set_field_enabled(DESTINATION, FieldMappingField::Description, true)
+        .expect("opt the description field in");
+    store
+        .set_field_enabled(DESTINATION, FieldMappingField::SportType, false)
+        .expect("opt the sport type field out");
 
     (dir, store, folder, secrets)
 }
@@ -573,6 +581,20 @@ fn a_seeded_store_round_trips_into_a_fresh_data_dir() {
     assert_eq!(
         doc["sync_remote_checks"][0]["destination"],
         json!("intervals")
+    );
+    assert_eq!(
+        doc["sync_field_mapping"][0]["description_enabled"],
+        json!(true),
+        "the restored field mapping carries the stored opt-ins"
+    );
+    assert_eq!(
+        doc["sync_field_mapping"][0]["sport_type_enabled"],
+        json!(false)
+    );
+    assert_eq!(doc["sync_field_mapping"][0]["name_enabled"], json!(true));
+    assert_eq!(
+        doc["sync_field_mapping"][0]["description_source"],
+        json!("Ride notes")
     );
 
     // The port reads answer the restored sync rows too.

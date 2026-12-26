@@ -183,4 +183,29 @@ mod tests {
     fn in_memory_field_mappings_pass_the_port_contract() {
         field_mapping_port_contract(|| Box::new(InMemoryFieldMappings::new()));
     }
+
+    #[test]
+    fn the_defaults_only_double_reads_the_defaults_and_refuses_a_write() {
+        let mut double = DefaultFieldMappings;
+        for destination in SyncDestination::ALL {
+            assert_eq!(
+                double.field_mapping(destination).unwrap(),
+                FieldMapping::defaults(destination)
+            );
+        }
+        let err = double
+            .set_field_enabled(
+                SyncDestination::Strava,
+                FieldMappingField::Description,
+                true,
+            )
+            .expect_err("the defaults-only double stores no write");
+        assert!(matches!(err, PortError::Store(_)), "got {err:?}");
+        assert_eq!(
+            DEFAULT_FIELD_MAPPINGS
+                .field_mapping(SyncDestination::Strava)
+                .unwrap(),
+            FieldMapping::defaults(SyncDestination::Strava)
+        );
+    }
 }
