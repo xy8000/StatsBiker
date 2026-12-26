@@ -8,6 +8,30 @@ footer also name.
 
 <!-- Entries are prepended below this line by the release workflow. -->
 
+## v0.1.19 — 2026-12-26
+
+### Features
+
+- **sync**: UI-49 — the ATHLETE VALUES control, the proposal dialog and the Garmin destination tile (SYNC-15, SYNC-10, NFR-45) (`b3475c0`)
+- **sync**: BE-84 — athlete-value sync: a remote FTP arrives as a proposal, accept is a confirmed FTP write, direction per destination (SYNC-15, NFR-45) (`cd8b416`)
+- **sync**: BE-83 — the Garmin Connect client (pull-only, JSON and FIT) and the import run with de-duplication (SYNC-10, DATA-11, DATA-07) (`5a93612`)
+- **sync**: BE-82 — a Garmin activity becomes the native ride record — one conversion, provenance kept (SYNC-10, DATA-11) (`05aa88b`)
+- **ui**: the Strava destination row and the Field mapping sheet (UI-48, SYNC-11, SYNC-12) (`681de0a`)
+- **sync**: BE-81 — the per-destination field mapping — name, description, privacy, sport type (SYNC-12) (`1d856f9`)
+- **sync**: BE-80 — the Strava ride upload destination behind the same queue (SYNC-11) (`b250e8f`)
+
+### Fixes
+
+- **android**: 16 KB page-size link flag, apk_launch_test.py as the launch gate (`d0b9b58`)
+
+### Tests
+
+- **ui**: UI-49 — cover the athlete-value edges and the dropped late answers (SYNC-15, SYNC-10) (`01d001f`)
+- **sync**: BE-84 — cover the athlete-value failure curves, the parse edges and the restore round trip (SYNC-15, NFR-45) (`1157439`)
+- **sync**: BE-83 — the failure curves of the Garmin client and the import run's refusal paths (SYNC-10) (`7570b98`)
+- **store**: BE-82 — the diagnostics tests' schema version constant is 32 (SYNC-10, DATA-11) (`83c436a`)
+- **sync**: BE-81 — the restore of the field mapping and the corrupt-source branches (SYNC-12) (`360cdd9`)
+- **sync**: BE-80 — the per-destination wiring, the Intervals destination guard and the Strava helper branches (SYNC-11) (`f3e3b25`)
 ## v0.1.18 — 2026-12-26
 
 ### Features
