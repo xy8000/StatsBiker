@@ -143,6 +143,13 @@ impl IntervalsUpload {
     pub fn timeout(&self) -> Duration {
         self.timeout
     }
+
+    /// The shared agent the crate's Intervals.icu reads use (BE-65's activity
+    /// read, the credential probe, BE-84's athlete-value read and push): the
+    /// same status-as-answer, no-redirect, bounded-timeout configuration.
+    pub(crate) fn agent(&self) -> &ureq::Agent {
+        &self.agent
+    }
 }
 
 impl fmt::Debug for IntervalsUpload {
@@ -424,7 +431,7 @@ fn parse_activity_object(
 /// (`2026-12-22T15:30:00.000Z`, or a numeric offset `+01:00`) into epoch
 /// milliseconds. Fractional digits are read to milliseconds (truncated);
 /// anything else answers `None`.
-fn parse_iso8601_ms(text: &str) -> Option<i64> {
+pub(crate) fn parse_iso8601_ms(text: &str) -> Option<i64> {
     let text = text.trim();
     let bytes = text.as_bytes();
     if bytes.len() < 20
@@ -875,6 +882,20 @@ impl<'a> JsonCursor<'a> {
             bytes: text.as_bytes(),
             pos: 0,
         }
+    }
+
+    /// The cursor's byte offset into the document (BE-84, SYNC-15): the
+    /// athlete-value scanner needs the raw text of one `sportSettings` object
+    /// so a push can send it back with only its `ftp` replaced.
+    pub(crate) fn pos(&self) -> usize {
+        self.pos
+    }
+
+    /// Rewind or jump the cursor to a byte offset it stood at before (BE-84:
+    /// a value that turned out not to be an integer is read again by
+    /// [`JsonCursor::skip_value`]).
+    pub(crate) fn seek(&mut self, pos: usize) {
+        self.pos = pos.min(self.bytes.len());
     }
 
     pub(crate) fn peek(&self) -> Option<u8> {

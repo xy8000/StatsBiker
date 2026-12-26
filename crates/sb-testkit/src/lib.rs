@@ -8,6 +8,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod athlete_value_client;
 pub mod capabilities;
 pub mod duplicates;
 pub mod fake_intervals;
@@ -25,6 +26,7 @@ pub mod ride_log;
 pub mod screen_awake;
 pub mod secret;
 pub mod settings;
+pub mod sync_athlete_values;
 pub mod sync_credentials;
 pub mod sync_field_mapping;
 pub mod sync_queue;
@@ -48,12 +50,13 @@ use sb_ports::{
     TrainerPort,
 };
 
+pub use athlete_value_client::{AthleteValueCall, FakeAthleteValueClient};
 pub use capabilities::FakeProbe;
 pub use duplicates::duplicates_port_contract;
 pub use fake_intervals::{
     CapturedPart, CapturedRequest, FAKE_ATHLETE_ID, FakeAnswer, FakeIntervalsServer,
-    UNSCRIPTED_BODY, activity_body, strava_upload_created_body, strava_upload_error_body,
-    upload_already_exists_body, upload_created_body,
+    UNSCRIPTED_BODY, activity_body, athlete_body, sport_settings_body, strava_upload_created_body,
+    strava_upload_error_body, upload_already_exists_body, upload_created_body,
 };
 pub use garmin_fixtures::{
     FAKE_GARMIN_TOKEN, GARMIN_FIT_FIXTURE, GARMIN_FIXTURE_START_EPOCH_MS,
@@ -74,6 +77,7 @@ pub use ride_log::ride_log_port_contract;
 pub use screen_awake::FakeScreenAwake;
 pub use secret::{InMemorySecrets, secret_port_contract, secret_port_unavailable_contract};
 pub use settings::{InMemorySettings, settings_port_contract};
+pub use sync_athlete_values::{InMemoryAthleteValues, athlete_values_port_contract};
 pub use sync_credentials::{InMemorySyncCredentials, sync_credentials_port_contract};
 pub use sync_field_mapping::{
     DEFAULT_FIELD_MAPPINGS, DefaultFieldMappings, InMemoryFieldMappings,

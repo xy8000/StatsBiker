@@ -461,7 +461,7 @@ fn a_store_before_migration_32_migrates_with_no_provenance_on_its_rides() {
              ALTER TABLE ride_headers DROP COLUMN import_activity_id;
              ALTER TABLE ride_headers DROP COLUMN import_format;
              DROP TABLE import_audit;
-             DROP TABLE import_state;",
+             DROP TABLE import_state; DROP TABLE sync_athlete_value_proposals; DROP TABLE sync_athlete_values;",
         )
         .unwrap();
         raw.pragma_update(None, "user_version", 31).unwrap();
@@ -472,7 +472,7 @@ fn a_store_before_migration_32_migrates_with_no_provenance_on_its_rides() {
         .unwrap()
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 33, "the store migrated to migration 33");
+    assert_eq!(version, 34, "the store migrated to migration 34");
 
     let old = store
         .read_record(&recorded.ride_id)

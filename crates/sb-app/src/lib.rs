@@ -64,6 +64,7 @@ pub mod sync_run;
 pub mod sync_settings;
 pub mod sync_status;
 pub mod sync_upload;
+pub mod values;
 
 pub use backup::{
     BackupFacts, BackupWritten, backup_store, restore_into_fresh, restore_report_from,
@@ -170,3 +171,10 @@ pub use sync_status::{
     SyncStatusView, ride_summary_sync_state, ride_summary_sync_state_word, sync_audit, sync_status,
 };
 pub use sync_upload::upload_finalised_ride;
+pub use values::{
+    ATHLETE_VALUE_DESTINATION, AcceptedAthleteValue, AthleteValueState, ValueDecision,
+    ValueSyncOutcome, ValueSyncPorts, ValueSyncReport, accept_athlete_value_proposal,
+    athlete_value_state, decide_athlete_value, decline_athlete_value_proposal,
+    record_local_ftp_confirmation, set_athlete_value_direction,
+    set_athlete_value_direction_by_word, sync_athlete_values,
+};

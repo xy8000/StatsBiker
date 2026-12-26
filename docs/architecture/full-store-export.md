@@ -56,6 +56,8 @@ An object with exactly these keys (keys appear in lexicographic order; the logic
 | `sync_remote_checks` | array | The remote-check cadence stamps (`sync_remote_checks`, §7.8), ordered `destination ASC`. |
 | `import_audit` | array | The append-only import audit log (`import_audit`, §7.10, BE-83, SYNC-10), in append order (`id ASC`). |
 | `import_state` | array | The import watermark per pull destination (`import_state`, §7.11, BE-83, SYNC-10), ordered `destination ASC`. |
+| `sync_athlete_values` | array | The athlete-value direction, the athlete record and the push bookkeeping per destination (`sync_athlete_values`, §7.12, BE-84, SYNC-15), ordered `destination ASC`. Empty when no direction was ever written. |
+| `sync_athlete_value_proposals` | array | The proposal on the table per destination (`sync_athlete_value_proposals`, §7.13, BE-84, SYNC-15), ordered `destination ASC`. Empty when no value was ever proposed. |
 | `templates` | array | The raw template files of `<data-dir>/workouts/` (§8), ordered `file_name ASC` (byte order). |
 
 Every stored table of the database maps onto exactly one place in this document, except the operational rows excluded by §9:
@@ -94,10 +96,12 @@ Every stored table of the database maps onto exactly one place in this document,
 | `sync_remote_checks` | `sync_remote_checks[]` |
 | `import_audit` | `import_audit[]` |
 | `import_state` | `import_state[]` |
+| `sync_athlete_values` | `sync_athlete_values[]` |
+| `sync_athlete_value_proposals` | `sync_athlete_value_proposals[]` |
 
 The template files are the one stored thing that is not a SQL table (§8).
 
-**Format 1 carried migrations 1–19 and no sync section.** Format 2 (BE-71, D-V4-13) keeps every format-1 section unchanged and adds the eight sync sections of §7 — the tables of migrations 20 (`sync_switches`), 21 (`sync_queue`, `ride_sync_state`, `sync_audit_log`), 22 (`sync_credentials`), 23 (`ride_sync_conflicts`, `ride_sync_conflict_fields`) and 25 (`sync_remote_checks`); BE-81 (SYNC-12) adds the ninth, `sync_field_mapping` (migration 31). A store with no sync rows (a store in format 1's shape) dumps as a valid format-2 document with those nine sections as empty arrays. A format-2 document written before BE-81 carries no `sync_field_mapping` section and restores with the mapping table empty — the drawn defaults. BE-82 (SYNC-10) adds the three import-provenance fields of the ride header (`import_source`, `import_activity_id`, `import_format`, §5.1, migration 32) inside the same format 2: a document written before it carries no such fields and restores its rides with `null` — no provenance, as the rides recorded before the migration have none. BE-83 (SYNC-10) adds the two import sections — `import_audit` (migration 33) and `import_state` (migration 33) — inside the same format 2: a document written before it carries no such sections and restores with them empty. The exclusion rule is §9.2.
+**Format 1 carried migrations 1–19 and no sync section.** Format 2 (BE-71, D-V4-13) keeps every format-1 section unchanged and adds the eight sync sections of §7 — the tables of migrations 20 (`sync_switches`), 21 (`sync_queue`, `ride_sync_state`, `sync_audit_log`), 22 (`sync_credentials`), 23 (`ride_sync_conflicts`, `ride_sync_conflict_fields`) and 25 (`sync_remote_checks`); BE-81 (SYNC-12) adds the ninth, `sync_field_mapping` (migration 31). A store with no sync rows (a store in format 1's shape) dumps as a valid format-2 document with those nine sections as empty arrays. A format-2 document written before BE-81 carries no `sync_field_mapping` section and restores with the mapping table empty — the drawn defaults. BE-82 (SYNC-10) adds the three import-provenance fields of the ride header (`import_source`, `import_activity_id`, `import_format`, §5.1, migration 32) inside the same format 2: a document written before it carries no such fields and restores its rides with `null` — no provenance, as the rides recorded before the migration have none. BE-83 (SYNC-10) adds the two import sections — `import_audit` (migration 33) and `import_state` (migration 33) — inside the same format 2: a document written before it carries no such sections and restores with them empty. BE-84 (SYNC-15, NFR-45) adds the two athlete-value sections — `sync_athlete_values` (migration 34) and `sync_athlete_value_proposals` (migration 34) — inside the same format 2: a document written before it carries no such sections and restores with them empty (every destination's direction `off`, no athlete record, no proposal). The exclusion rule is §9.2.
 
 ## 4. Settings database sections
 
@@ -561,6 +565,38 @@ One object per row of `import_state` (migration 33, BE-83, SYNC-10): the waterma
 
 Order: `destination ASC`. Empty array before the first completed run (a run that stopped early stores no watermark).
 
+### 7.12 `sync_athlete_values`
+
+One object per row of `sync_athlete_values` (migration 34, BE-84, SYNC-15, NFR-45): one destination's athlete-value direction, **the athlete record** the requirement speaks of (the FTP the app holds, where it came from and the instant it names) and the bookkeeping of the last `twoWay` push. All columns:
+
+| Field | Type | Column |
+|---|---|---|
+| `destination` | string | `sync_athlete_values.destination` — `intervals`, `strava` or `garmin` |
+| `direction` | string | `sync_athlete_values.direction` — `off`, `download` or `twoWay` (`off` at first run) |
+| `ftp_w` | number \| null | `sync_athlete_values.ftp_w` — the FTP the athlete record holds, in watts; `null` until a value was confirmed locally or accepted |
+| `source` | string \| null | `sync_athlete_values.source` — where that value came from: `local` (a confirmed FTP, WKT-16) or `intervals` (an accepted proposal); `null` with `ftp_w` |
+| `at_ms` | number \| null | `sync_athlete_values.at_ms` — the instant the value names: the confirmation instant for `local`, the proposal's `fetched_at_ms` for `intervals` |
+| `pushed_ftp_w` | number \| null | `sync_athlete_values.pushed_ftp_w` — the FTP the last `twoWay` push sent; `null` until a push succeeded |
+| `pushed_at_ms` | number \| null | `sync_athlete_values.pushed_at_ms` — when that push succeeded |
+
+Order: `destination ASC`. A row with `direction` and no record is a destination whose direction was written before any value was confirmed or accepted. `pushed_ftp_w` and `pushed_at_ms` are always both set or both `null`. Turning the direction off changes only the `direction` column — the record and the proposal stay (SYNC-15: "keeps what was already imported and deletes nothing"). No column can hold a credential.
+
+### 7.13 `sync_athlete_value_proposals`
+
+One object per row of `sync_athlete_value_proposals` (migration 34, BE-84, SYNC-15, NFR-45): the proposal on the table for one destination — the remote value with its source, the instant it was fetched, the local value it was compared against and the destination's own `updated` instant (the identity a decline is recorded against). All columns:
+
+| Field | Type | Column |
+|---|---|---|
+| `destination` | string | `sync_athlete_value_proposals.destination` — the destination the value was read from |
+| `ftp_w` | number | `sync_athlete_value_proposals.ftp_w` — the remote FTP in watts (the proposal's `value`) |
+| `source` | string | `sync_athlete_value_proposals.source` — always `intervals` |
+| `fetched_at_ms` | number | `sync_athlete_value_proposals.fetched_at_ms` — when the value was fetched (the run's instant) |
+| `current_local_w` | number | `sync_athlete_value_proposals.current_local_w` — the local FTP the remote value was compared against (`current_local`) |
+| `remote_updated_at_ms` | number \| null | `sync_athlete_value_proposals.remote_updated_at_ms` — the destination's own `updated` instant of the value, when it exposes one |
+| `declined` | boolean | `sync_athlete_value_proposals.declined` — whether the athlete declined this proposal (0/1 flag) |
+
+Order: `destination ASC`. A proposal is **never a write**: nothing in this row is the stored FTP — the stored value lives in `settings` and in the athlete record of `sync_athlete_values`. A declined proposal stays stored with its identity so the same remote value is not offered again.
+
 ## 8. `templates` — the library folder
 
 One object per `*.json` file in `<data-dir>/workouts/` (WKT-01: only `.json` files are template files, the file stem is the template id), ordered `file_name ASC`:
@@ -639,12 +675,16 @@ An empty store (fresh database, before the starter seeding, no sync row) seriali
     "start_scale_n": 0
   },
   "source_priority": [],
+  "sync_athlete_value_proposals": [],
+  "sync_athlete_values": [],
   "sync_audit_log": [],
   "sync_credentials": [],
   "sync_field_mapping": [],
   "sync_queue": [],
   "sync_remote_checks": [],
   "sync_switches": [],
+  "import_audit": [],
+  "import_state": [],
   "templates": [],
   "trainer_gear_watts": []
 }

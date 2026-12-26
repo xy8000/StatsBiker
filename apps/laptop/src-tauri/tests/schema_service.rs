@@ -24,9 +24,10 @@ use sb_ports::{Capabilities, RideLogPort};
 use sb_shell_laptop::{Runtime, Shell};
 use sb_testkit::{FakeTrainer, ManualClock};
 
-/// The newest shipped migration this build carries (migration 33: the Garmin
-/// import — `import_audit` and `import_state`, BE-83).
-const CURRENT_VERSION: u32 = 33;
+/// The newest shipped migration this build carries (migration 34: the
+/// athlete-value sync — `sync_athlete_values` and
+/// `sync_athlete_value_proposals`, BE-84).
+const CURRENT_VERSION: u32 = 34;
 /// The version before it — the store an upgrade finds (migrations 1–27, no
 /// `schema_history` table yet).
 const PREVIOUS_VERSION: u32 = 27;
@@ -157,7 +158,7 @@ fn seed_free(store: &mut SqliteStore, ride: &str, started_at_epoch_ms: u64, powe
 fn rewind_to_previous_version(dir: &TempDir) {
     let raw = Connection::open(dir.db()).expect("the raw connection opens");
     raw.execute_batch(
-        "DROP TRIGGER ride_headers_import_provenance_insert; ALTER TABLE ride_headers DROP COLUMN import_source; ALTER TABLE ride_headers DROP COLUMN import_activity_id; ALTER TABLE ride_headers DROP COLUMN import_format; DROP TABLE import_audit; DROP TABLE import_state; DROP TABLE schema_history; DROP TABLE setup_state; DROP TABLE sync_field_mapping; PRAGMA user_version = 27;",
+        "DROP TRIGGER ride_headers_import_provenance_insert; ALTER TABLE ride_headers DROP COLUMN import_source; ALTER TABLE ride_headers DROP COLUMN import_activity_id; ALTER TABLE ride_headers DROP COLUMN import_format; DROP TABLE sync_athlete_value_proposals; DROP TABLE sync_athlete_values; DROP TABLE import_audit; DROP TABLE import_state; DROP TABLE schema_history; DROP TABLE setup_state; DROP TABLE sync_field_mapping; PRAGMA user_version = 27;",
     )
     .expect("the store rewinds to the previous schema");
 }

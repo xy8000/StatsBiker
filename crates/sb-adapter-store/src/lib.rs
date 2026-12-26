@@ -60,6 +60,7 @@ mod retention;
 mod ride;
 mod schema;
 mod settings;
+mod sync_athlete_values;
 mod sync_credentials;
 mod sync_field_mapping;
 mod sync_queue;

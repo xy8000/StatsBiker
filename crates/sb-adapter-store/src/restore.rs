@@ -247,6 +247,18 @@ struct Document {
     /// optional for the same reason.
     #[serde(default)]
     import_state: Option<Vec<ImportStateRow>>,
+    /// BE-84, SYNC-15: the athlete-value rows (`sync_athlete_values`,
+    /// migration 34) — the direction, the athlete record and the push
+    /// bookkeeping. Optional: a format-2 document written before the athlete
+    /// value sync existed carries no such section and restores with the table
+    /// empty (every destination off, no record).
+    #[serde(default)]
+    sync_athlete_values: Option<Vec<SyncAthleteValueRow>>,
+    /// BE-84, SYNC-15: the proposal on the table
+    /// (`sync_athlete_value_proposals`, migration 34); optional for the same
+    /// reason.
+    #[serde(default)]
+    sync_athlete_value_proposals: Option<Vec<SyncAthleteValueProposalRow>>,
     templates: Vec<TemplateRow>,
 }
 
@@ -632,6 +644,39 @@ struct ImportStateRow {
     last_run_at_ms: i64,
 }
 
+/// One row of the athlete-value table (`sync_athlete_values`, migration 34,
+/// BE-84, SYNC-15): the direction, the athlete record's value/source/instant
+/// and the `pushed_*` pair of the last `twoWay` push (both `null` until a push
+/// succeeded, and every record column `null` until a value was confirmed or
+/// accepted).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SyncAthleteValueRow {
+    destination: String,
+    direction: String,
+    ftp_w: Option<i64>,
+    source: Option<String>,
+    at_ms: Option<i64>,
+    pushed_ftp_w: Option<i64>,
+    pushed_at_ms: Option<i64>,
+}
+
+/// One row of the proposal table (`sync_athlete_value_proposals`, migration 34,
+/// BE-84, SYNC-15): the remote value, its source, the fetch instant, the local
+/// value it was compared against, the destination's own `updated` instant and
+/// the declined flag.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SyncAthleteValueProposalRow {
+    destination: String,
+    ftp_w: i64,
+    source: String,
+    fetched_at_ms: i64,
+    current_local_w: i64,
+    remote_updated_at_ms: Option<i64>,
+    declined: bool,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct TemplateRow {
@@ -806,6 +851,8 @@ struct SyncSections<'a> {
     remote_checks: &'a [SyncRemoteCheckRow],
     import_audit: &'a [ImportAuditRow],
     import_state: &'a [ImportStateRow],
+    athlete_values: &'a [SyncAthleteValueRow],
+    athlete_value_proposals: &'a [SyncAthleteValueProposalRow],
 }
 
 fn sync_sections(document: &Document) -> Result<SyncSections<'_>, PortError> {
@@ -822,6 +869,8 @@ fn sync_sections(document: &Document) -> Result<SyncSections<'_>, PortError> {
             remote_checks: &[],
             import_audit: &[],
             import_state: &[],
+            athlete_values: &[],
+            athlete_value_proposals: &[],
         });
     }
     Ok(SyncSections {
@@ -845,6 +894,14 @@ fn sync_sections(document: &Document) -> Result<SyncSections<'_>, PortError> {
         // restores with the import log and watermark empty.
         import_audit: document.import_audit.as_deref().unwrap_or(&[]),
         import_state: document.import_state.as_deref().unwrap_or(&[]),
+        // The athlete-value sections are optional for the same reason: a
+        // format-2 document written before BE-84 carries none and restores
+        // with every destination off and no record.
+        athlete_values: document.sync_athlete_values.as_deref().unwrap_or(&[]),
+        athlete_value_proposals: document
+            .sync_athlete_value_proposals
+            .as_deref()
+            .unwrap_or(&[]),
     })
 }
 
@@ -1109,6 +1166,38 @@ fn write_sections(tx: &Transaction<'_>, document: &Document) -> Result<(), PortE
                 row.destination,
                 row.last_activity_started_at_ms,
                 row.last_run_at_ms
+            ],
+        )
+        .map_err(db_error)?;
+    }
+    for row in sync.athlete_values {
+        tx.execute(
+            "INSERT INTO sync_athlete_values (destination, direction, ftp_w, source, at_ms, \
+             pushed_ftp_w, pushed_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                row.destination,
+                row.direction,
+                row.ftp_w,
+                row.source,
+                row.at_ms,
+                row.pushed_ftp_w,
+                row.pushed_at_ms
+            ],
+        )
+        .map_err(db_error)?;
+    }
+    for row in sync.athlete_value_proposals {
+        tx.execute(
+            "INSERT INTO sync_athlete_value_proposals (destination, ftp_w, source, fetched_at_ms, \
+             current_local_w, remote_updated_at_ms, declined) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                row.destination,
+                row.ftp_w,
+                row.source,
+                row.fetched_at_ms,
+                row.current_local_w,
+                row.remote_updated_at_ms,
+                i64::from(row.declined)
             ],
         )
         .map_err(db_error)?;

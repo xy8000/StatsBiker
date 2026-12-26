@@ -70,10 +70,11 @@ use sb_ipc::{
     sync_audit_preview_dto, sync_conflict_dto, sync_probe_dto, sync_status_dto, sync_switches_from,
 };
 use sb_ports::{
-    AthleteSettings, HistoryRange, HistorySort, HostCapabilities, OsRadioSignal, PortError,
-    RememberedDevice, RideLogPort, RideRecordingPort, ScanCancel, ScreenAwakePort, Secret,
-    SetupPermissionRow, SyncDestination, SyncQueuePort, SyncRemoteCheckPort, SyncSwitchKind,
-    SyncSwitchesPort, TrainerGearWattsPort, UploadPort, UploadReport,
+    AthleteSettings, AthleteValueDirection, HistoryRange, HistorySort, HostCapabilities,
+    OsRadioSignal, PortError, RememberedDevice, RideLogPort, RideRecordingPort, ScanCancel,
+    ScreenAwakePort, Secret, SetupPermissionRow, SyncDestination, SyncQueuePort,
+    SyncRemoteCheckPort, SyncSwitchKind, SyncSwitchesPort, TrainerGearWattsPort, UploadPort,
+    UploadReport,
 };
 
 use crate::clock::{local_backup_stamp, local_date, local_stamp};
@@ -516,6 +517,18 @@ impl ShellInner {
             }
         }
         self.settings = stored.clone();
+        // BE-84 (SYNC-15): a confirmed FTP write through the pre-ride check is
+        // a local confirmation too — the athlete record names `local` at this
+        // instant.
+        if let Some(ftp) = ftp {
+            let now_ms = self.runtime.clock.epoch_millis() as i64;
+            sb_app::record_local_ftp_confirmation(
+                &mut self.runtime.log,
+                sb_app::ATHLETE_VALUE_DESTINATION,
+                ftp,
+                now_ms,
+            )?;
+        }
         if self.host.state() != SessionState::Running {
             self.rebuild_host();
         }
@@ -1678,6 +1691,18 @@ impl ShellInner {
             usecase.set_ftp(ftp).map_err(|error| to_error(&error))?
         };
         self.settings = stored;
+        // BE-84 (SYNC-15): the athlete record names the source and time of
+        // the confirmed value — `local` at this instant — so a `twoWay` run
+        // can tell a locally confirmed FTP from the 200 W default and knows
+        // when it was confirmed.
+        let now_ms = self.runtime.clock.epoch_millis() as i64;
+        sb_app::record_local_ftp_confirmation(
+            &mut self.runtime.log,
+            sb_app::ATHLETE_VALUE_DESTINATION,
+            ftp,
+            now_ms,
+        )
+        .map_err(|error| to_error(&error))?;
         let snapshot = {
             let ShellInner { runtime, host, .. } = self;
             let mut ports = session_ports(runtime);
@@ -2021,6 +2046,123 @@ impl ShellInner {
             log: &mut log,
         };
         sb_app::run_import(&mut ports, now_ms).map_err(|error| to_error(&error))
+    }
+
+    /// The athlete-value sync (BE-84, SYNC-15, NFR-45): one run of
+    /// `sb_app::sync_athlete_values` over the shell's store, keystore and the
+    /// `IntervalsUpload` client pointed at the intervals destination's base
+    /// URL ([`Runtime::destination_base_url`]). No Tauri command and no screen
+    /// in this card — the direction control and the proposal dialog are UI-49;
+    /// a service test drives this seam over the fake server.
+    ///
+    /// The run reads the direction and the destination's `metadata` switch
+    /// first (off or switch off → zero requests), then the credential record
+    /// and the keystore key. A remote value only ever arrives as a proposal:
+    /// the stored FTP is read and never written by this call.
+    pub(crate) fn sync_athlete_values(&mut self) -> Result<sb_app::ValueSyncReport, ErrorDto> {
+        let now_ms = self.runtime.clock.epoch_millis() as i64;
+        let client = sb_adapter_sync::IntervalsUpload::new(
+            self.runtime
+                .destination_base_url(SyncDestination::Intervals),
+        );
+        let mut values_store = self.sync_store.reopen().map_err(port_error)?;
+        let ShellInner {
+            runtime,
+            sync_store,
+            ..
+        } = self;
+        let mut ports = sb_app::ValueSyncPorts {
+            switches: &runtime.log,
+            records: &mut *sync_store,
+            values: &mut values_store,
+            settings: &runtime.log,
+            secrets: runtime.secrets.as_ref(),
+            client: &client,
+        };
+        sb_app::sync_athlete_values(&mut ports, sb_app::ATHLETE_VALUE_DESTINATION, now_ms)
+            .map_err(|error| to_error(&error))
+    }
+
+    /// The athlete-value state (BE-84, SYNC-15, NFR-45): the direction, the
+    /// athlete record, the proposal on the table and the conflict statement of
+    /// the intervals destination. Nothing is written and no request is made.
+    pub(crate) fn athlete_value_state(&mut self) -> Result<sb_app::AthleteValueState, ErrorDto> {
+        let ShellInner {
+            runtime,
+            sync_store,
+            ..
+        } = self;
+        sb_app::athlete_value_state(
+            &runtime.log,
+            &runtime.log,
+            &*sync_store,
+            sb_app::ATHLETE_VALUE_DESTINATION,
+        )
+        .map_err(|error| to_error(&error))
+    }
+
+    /// `set_athlete_value_direction` (BE-84, SYNC-15): write the direction
+    /// word (`off`, `download` or `twoWay`) of the intervals destination and
+    /// answer the stored word. An unknown word is refused non-retryably and
+    /// changes nothing; turning the direction off deletes nothing.
+    pub(crate) fn set_athlete_value_direction(
+        &mut self,
+        direction: &str,
+    ) -> Result<AthleteValueDirection, ErrorDto> {
+        let ShellInner { sync_store, .. } = self;
+        sb_app::set_athlete_value_direction_by_word(
+            sync_store,
+            sb_app::ATHLETE_VALUE_DESTINATION,
+            direction,
+        )
+        .map_err(|error| to_error(&error))
+    }
+
+    /// Accept the athlete-value proposal (BE-84, SYNC-15): an ordinary
+    /// confirmed FTP write through WKT-16's path — the settings half
+    /// (`Settings::set_ftp`, `ftp_is_default` cleared) and the session half
+    /// (`SessionHost::set_ftp`, which applies the value from the next segment
+    /// boundary) — plus the athlete record naming the source and time of the
+    /// value and the clearing of the proposal. Nothing changes when there is
+    /// no proposal or it was declined.
+    pub(crate) fn accept_athlete_value_proposal(
+        &mut self,
+    ) -> Result<sb_app::AcceptedAthleteValue, ErrorDto> {
+        let accepted = {
+            let ShellInner {
+                runtime,
+                sync_store,
+                ..
+            } = self;
+            sb_app::accept_athlete_value_proposal(
+                &mut runtime.log,
+                sync_store,
+                sb_app::ATHLETE_VALUE_DESTINATION,
+            )
+            .map_err(|error| to_error(&error))?
+        };
+        self.settings = accepted.settings.clone();
+        let snapshot = {
+            let ShellInner { runtime, host, .. } = self;
+            let mut ports = session_ports(runtime);
+            let snapshot = host
+                .set_ftp(&mut ports, accepted.record.ftp_w)
+                .map_err(|error| to_error(&error))?;
+            session_state(&snapshot)
+        };
+        self.publish(snapshot);
+        Ok(accepted)
+    }
+
+    /// Decline the athlete-value proposal (BE-84, SYNC-15): the stored FTP,
+    /// the athlete record and the direction are untouched; the proposal stays
+    /// stored with its identity so the same remote value is not offered again.
+    pub(crate) fn decline_athlete_value_proposal(
+        &mut self,
+    ) -> Result<sb_ports::AthleteValueProposal, ErrorDto> {
+        let ShellInner { sync_store, .. } = self;
+        sb_app::decline_athlete_value_proposal(sync_store, sb_app::ATHLETE_VALUE_DESTINATION)
+            .map_err(|error| to_error(&error))
     }
 
     /// `sync_status {}` (BE-62, SYNC-07, SYNC-09): the destination's status
@@ -4035,6 +4177,56 @@ impl Shell {
     /// card); a service test drives this seam over the fake server.
     pub fn import_now(&self) -> Result<ImportRunReport, ErrorDto> {
         self.lane.call(|inner| inner.import_now())
+    }
+
+    /// `athlete_values_sync` (BE-84, SYNC-15, NFR-45): one athlete-value run
+    /// over the shell's store, keystore and the Intervals.icu client — a
+    /// remote FTP arrives as a proposal and the stored FTP is never written by
+    /// this call. No Tauri command, no DTO and no screen in this card (UI-49
+    /// owns the direction control and the proposal dialog); a service test
+    /// drives this seam over the fake server.
+    pub fn sync_athlete_values(&self) -> Result<sb_app::ValueSyncReport, ErrorDto> {
+        self.lane.call(|inner| inner.sync_athlete_values())
+    }
+
+    /// `athlete_value_state` (BE-84, SYNC-15): the direction, the athlete
+    /// record, the proposal on the table and the conflict statement of the
+    /// intervals destination; nothing is written and no request is made.
+    pub fn athlete_value_state(&self) -> Result<sb_app::AthleteValueState, ErrorDto> {
+        self.lane.call(|inner| inner.athlete_value_state())
+    }
+
+    /// `set_athlete_value_direction { direction }` (BE-84, SYNC-15): write
+    /// the direction word (`off`, `download` or `twoWay`) of the intervals
+    /// destination; an unknown word is refused non-retryably and nothing is
+    /// written. Turning the direction off deletes nothing.
+    pub fn set_athlete_value_direction(
+        &self,
+        direction: &str,
+    ) -> Result<AthleteValueDirection, ErrorDto> {
+        let direction = direction.to_owned();
+        self.lane
+            .call(move |inner| inner.set_athlete_value_direction(&direction))
+    }
+
+    /// `accept_athlete_value_proposal` (BE-84, SYNC-15, NFR-45): accept the
+    /// proposal as an ordinary confirmed FTP write — the settings write, the
+    /// athlete record naming `intervals` and the fetch instant, the proposal
+    /// cleared — and tell the session half (`SessionHost::set_ftp`), so a
+    /// running planned ride applies the value from the next segment boundary.
+    pub fn accept_athlete_value_proposal(&self) -> Result<sb_app::AcceptedAthleteValue, ErrorDto> {
+        self.lane
+            .call(|inner| inner.accept_athlete_value_proposal())
+    }
+
+    /// `decline_athlete_value_proposal` (BE-84, SYNC-15): decline the
+    /// proposal; the stored FTP, the athlete record and the direction are
+    /// untouched and the same remote value is not offered again.
+    pub fn decline_athlete_value_proposal(
+        &self,
+    ) -> Result<sb_ports::AthleteValueProposal, ErrorDto> {
+        self.lane
+            .call(|inner| inner.decline_athlete_value_proposal())
     }
 
     /// `set_sync_switch { kind, enabled }` (BE-62, SYNC-16): write one switch

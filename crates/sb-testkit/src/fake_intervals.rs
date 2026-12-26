@@ -227,6 +227,19 @@ impl FakeAnswer {
             .with_header("Content-Type", "text/plain")
     }
 
+    /// The documented athlete answer of the athlete-value read (BE-84,
+    /// SYNC-15): a 200 `WithSportSettings` carrying one ride entry with the
+    /// given FTP, exposed zone boundaries and `updated` instant.
+    pub fn athlete(ftp_w: u32, updated: &str, power_zones: &[u32]) -> Self {
+        Self::new(200, athlete_body(ftp_w, updated, power_zones))
+    }
+
+    /// The documented `SportSettings` answer of a confirmed-FTP push (BE-84,
+    /// SYNC-15): a 200 with the ride entry carrying the pushed FTP.
+    pub fn sport_settings(ftp_w: u32, updated: &str, power_zones: &[u32]) -> Self {
+        Self::new(200, sport_settings_body(ftp_w, updated, power_zones))
+    }
+
     /// The Garmin activity search's `200` answer: the JSON array of the
     /// `SummarizedActivityDTO`s (built with
     /// [`crate::garmin_fixtures::garmin_activity_list_body`]).
@@ -317,6 +330,51 @@ pub fn activity_body(activity_id: &str, name: &str, start_date: &str, duration_s
         json_string(start_date),
         json_string(start_date),
         json_string(FAKE_ATHLETE_ID),
+    )
+}
+
+/// The documented `WithSportSettings` athlete answer (BE-84, SYNC-15; read
+/// from the Intervals.icu OpenAPI document at `https://intervals.icu/api/v1/docs`
+/// on 2026-12-26): one `sportSettings` entry for `Ride` carrying the athlete's
+/// FTP in watts, the exposed power-zone boundaries and the destination's own
+/// `updated` instant — beside a `Run` entry and the athlete's own fields the
+/// athlete-value scanner skips. `ftp_w = 0` is the destination's "no FTP set"
+/// state; `updated` is an ISO-8601 UTC instant (`2026-12-25T08:30:00.000Z`),
+/// or the empty string for an answer without an `updated` instant.
+pub fn athlete_body(ftp_w: u32, updated: &str, power_zones: &[u32]) -> String {
+    let zones = power_zones
+        .iter()
+        .map(u32::to_string)
+        .collect::<Vec<_>>()
+        .join(", ");
+    let updated_field = if updated.is_empty() {
+        String::new()
+    } else {
+        format!(",\"updated\":{}", json_string(updated))
+    };
+    format!(
+        r#"{{"id":{},"name":"Alex","timezone":"Europe/Berlin","sportSettings":[{{"id":1,"types":["Run"],"ftp":0,"power_zones":[],"updated":"2026-12-01T10:00:00.000Z"}},{{"id":2,"types":["Ride","MountainBikeRide"],"ftp":{ftp_w},"indoor_ftp":240,"power_zones":[{zones}],"power_zone_names":["Z1","Z2","Z3","Z4","Z5"]{updated_field}}}]}}"#,
+        json_string(FAKE_ATHLETE_ID)
+    )
+}
+
+/// The documented `SportSettings` answer of a push (`PUT
+/// /api/v1/athlete/0/sport-settings/Ride`, BE-84, SYNC-15): the ride entry
+/// with the pushed FTP. The fake server answers the same body the destination
+/// documents for `updateSettings`.
+pub fn sport_settings_body(ftp_w: u32, updated: &str, power_zones: &[u32]) -> String {
+    let zones = power_zones
+        .iter()
+        .map(u32::to_string)
+        .collect::<Vec<_>>()
+        .join(", ");
+    let updated_field = if updated.is_empty() {
+        String::new()
+    } else {
+        format!(",\"updated\":{}", json_string(updated))
+    };
+    format!(
+        r#"{{"id":2,"types":["Ride","MountainBikeRide"],"ftp":{ftp_w},"indoor_ftp":240,"power_zones":[{zones}]{updated_field}}}"#
     )
 }
 
@@ -425,6 +483,18 @@ impl FakeIntervalsServer {
     /// access token the data calls then send as `Authorization: Bearer ***.
     pub fn script_garmin_token(&self) {
         self.script(FakeAnswer::garmin_token());
+    }
+
+    /// Script the documented athlete answer of the athlete-value read (BE-84,
+    /// SYNC-15) with the given FTP, zone boundaries and `updated` instant.
+    pub fn script_athlete(&self, ftp_w: u32, updated: &str, power_zones: &[u32]) {
+        self.script(FakeAnswer::athlete(ftp_w, updated, power_zones));
+    }
+
+    /// Script the documented `SportSettings` answer of a confirmed-FTP push
+    /// (BE-84, SYNC-15) with the pushed FTP.
+    pub fn script_sport_settings(&self, ftp_w: u32, updated: &str, power_zones: &[u32]) {
+        self.script(FakeAnswer::sport_settings(ftp_w, updated, power_zones));
     }
 
     /// Script the Garmin activity search's 200 answer with `body`.

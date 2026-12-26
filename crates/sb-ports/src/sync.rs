@@ -26,7 +26,7 @@ use std::fmt;
 
 use sb_domain::{
     ExportFormat, ExportModel, RideId, SyncConflictReason, SyncCredentialState, SyncState,
-    UploadOutcome,
+    UploadOutcome, Watt,
 };
 
 use crate::error::PortError;
@@ -447,6 +447,15 @@ pub trait RideFilePort {
 // and the conflict vocabulary live in `sb-domain`, and the ports that carry
 // them re-export the one definition.
 pub use sb_domain::{ConflictResolution, RemoteActivity, SyncConflictField};
+
+// The athlete-value vocabulary (SYNC-15, NFR-45, BE-84) lives in `sb-domain`
+// with its one pure rule (`compare_athlete_value`) and is re-exported here
+// under the same names: the ports that carry the stored record and the adapter
+// report cannot be a second definition of the words or of the winner rule.
+pub use sb_domain::{
+    AthleteValueConflict, AthleteValueDirection, AthleteValueNewer, AthleteValueSource,
+    AthleteValueWinner, LocalAthleteValue, RemoteAthleteValue, compare_athlete_value,
+};
 
 /// The mapped fields an upload request carries (SYNC-12, BE-81).
 ///
@@ -1308,6 +1317,343 @@ pub trait SyncCredentialsPort {
     fn clear_credential_record(&mut self, destination: SyncDestination) -> Result<(), PortError>;
 }
 
+/// One destination's stored athlete-value record (SYNC-15, BE-84):
+/// **the athlete record** — the FTP the app holds on the athlete's behalf, the
+/// source the value came from and the instant it names, plus the last value a
+/// `twoWay` push sent to the destination.
+///
+/// The record is written by the two paths that put a value into the store and
+/// by nothing else:
+///
+/// * a locally confirmed FTP (WKT-16) → `source` [`AthleteValueSource::Local`],
+///   `at_ms` = the confirmation instant;
+/// * an accepted proposal → `source` [`AthleteValueSource::Intervals`],
+///   `at_ms` = the proposal's `fetched_at_ms` (the time of the value).
+///
+/// A destination with no record reads `None`: the store still holds the 200 W
+/// default of WKT-16, and no source or time is named for a value that was never
+/// confirmed or imported.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AthleteValueRecord {
+    /// The destination the record belongs to.
+    pub destination: SyncDestination,
+    /// The FTP the record holds, in watts.
+    pub ftp_w: Watt,
+    /// Where the value came from: `local` or `intervals`.
+    pub source: AthleteValueSource,
+    /// The instant the value names, epoch milliseconds.
+    pub at_ms: i64,
+    /// The FTP the last `twoWay` push sent, when one ever succeeded.
+    pub pushed_ftp_w: Option<Watt>,
+    /// When that push succeeded, epoch milliseconds.
+    pub pushed_at_ms: Option<i64>,
+}
+
+/// The proposal on the table for one destination (SYNC-15, NFR-45, BE-84): the
+/// remote value with its source and timestamp and the local value it was
+/// compared against — **never a write**.
+///
+/// The card's read model
+/// (`AthleteValueProposal { value, source, fetched_at_ms, current_local }`) is
+/// exactly `value`, `source`, `fetched_at_ms` and `current_local`; the stored
+/// row also carries the destination, the destination's own `updated` instant
+/// (the identity of the remote value, so a declined proposal does not come back
+/// while the destination still holds the same value) and the `declined` flag.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AthleteValueProposal {
+    /// The destination the remote value was read from.
+    pub destination: SyncDestination,
+    /// The remote FTP in watts (`value`).
+    pub value: Watt,
+    /// Where the value came from — [`AthleteValueSource::Intervals`].
+    pub source: AthleteValueSource,
+    /// When the value was fetched, epoch milliseconds (the run's `now_ms`).
+    pub fetched_at_ms: i64,
+    /// The local FTP the remote value was compared against (`current_local`).
+    pub current_local: Watt,
+    /// The destination's own `updated` instant of the value, when it exposes
+    /// one — the identity a decline is recorded against.
+    pub remote_updated_at_ms: Option<i64>,
+    /// Whether the athlete declined this proposal. A declined proposal is still
+    /// stored (the identity is what stops a second proposal of the same remote
+    /// value); it is not offered again and it never wrote anything.
+    pub declined: bool,
+}
+
+/// The per-destination athlete-value direction, the athlete record and the
+/// proposal on the table (SYNC-15, NFR-45, BE-84).
+///
+/// One call is one durable SQLite transaction (NFR-32, NFR-33): a write commits
+/// and returns the stored row read back after commit. The port reads no clock —
+/// every instant is passed in by the use case.
+///
+/// **The direction is off by default**: a destination with no row reads
+/// [`AthleteValueDirection::Off`], and turning the direction off **deletes
+/// nothing** — the record and the proposal stay as they are (SYNC-15: "turning
+/// the setting off stops both directions, keeps what was already imported and
+/// deletes nothing").
+///
+/// The store is keyed by destination and stores the direction, the athlete
+/// record and the proposal of each destination separately; the value path is
+/// Intervals.icu's alone (SYNC-15) and the use case refuses the other
+/// destinations — the port keeps one table for every destination word so a
+/// later destination adds no migration.
+///
+/// **No credential.** No method takes a key: a key lives only in the keystore
+/// ([`SecretPort`](crate::SecretPort)) under the destination's `secret_ref`
+/// (D-V4-12), never in a row of this table.
+pub trait SyncAthleteValuesPort {
+    /// The destination's stored direction; a missing row reads
+    /// [`AthleteValueDirection::Off`] — never an invented on (SYNC-15).
+    fn athlete_value_direction(
+        &self,
+        destination: SyncDestination,
+    ) -> Result<AthleteValueDirection, PortError>;
+
+    /// Write the destination's direction (creating the row when it does not
+    /// exist yet) and return the stored word after commit. Nothing else is
+    /// touched: turning the direction off keeps the record and the proposal
+    /// (SYNC-15 — it deletes nothing).
+    fn set_athlete_value_direction(
+        &mut self,
+        destination: SyncDestination,
+        direction: AthleteValueDirection,
+    ) -> Result<AthleteValueDirection, PortError>;
+
+    /// The destination's athlete record; `None` when no value was ever
+    /// confirmed locally or accepted from the destination (the store then holds
+    /// the 200 W default of WKT-16).
+    fn athlete_value_record(
+        &self,
+        destination: SyncDestination,
+    ) -> Result<Option<AthleteValueRecord>, PortError>;
+
+    /// Write the athlete record — the value the app now holds with its source
+    /// and time — and return the stored record after commit. The `pushed_*`
+    /// columns keep their stored value (a new confirmation does not forget what
+    /// was pushed before; the use case compares the two). The direction and any
+    /// stored proposal are untouched: whether a proposal is closed is the use
+    /// case's separate call.
+    fn save_athlete_value_record(
+        &mut self,
+        destination: SyncDestination,
+        ftp_w: Watt,
+        source: AthleteValueSource,
+        at_ms: i64,
+    ) -> Result<AthleteValueRecord, PortError>;
+
+    /// Record that a `twoWay` push of the locally confirmed FTP succeeded at
+    /// `at_ms` and return the stored record after commit. A destination with no
+    /// athlete record is a loud, permanent [`PortError::Store`] and changes
+    /// nothing (only a confirmed local value is ever pushed, WKT-16); a stored
+    /// record whose source is not `local` is refused the same way.
+    fn record_athlete_value_pushed(
+        &mut self,
+        destination: SyncDestination,
+        ftp_w: Watt,
+        at_ms: i64,
+    ) -> Result<AthleteValueRecord, PortError>;
+
+    /// The proposal stored for the destination (offered or declined), or `None`
+    /// when the destination has none.
+    fn athlete_value_proposal(
+        &self,
+        destination: SyncDestination,
+    ) -> Result<Option<AthleteValueProposal>, PortError>;
+
+    /// Store `proposal` as the destination's proposal (replacing any earlier
+    /// one) and return the stored row after commit. A proposal whose `source`
+    /// is not `intervals` is a loud, permanent [`PortError::Store`] and changes
+    /// nothing — a remote value is the one source a proposal has.
+    fn save_athlete_value_proposal(
+        &mut self,
+        proposal: &AthleteValueProposal,
+    ) -> Result<AthleteValueProposal, PortError>;
+
+    /// Mark the destination's stored proposal declined and return it after
+    /// commit. The proposal stays stored with its identity (value, fetched
+    /// instant, the destination's own `updated` instant) so the same remote
+    /// value is not offered again while the destination still holds it. A
+    /// destination with no proposal is a loud, permanent [`PortError::Store`]
+    /// and changes nothing.
+    fn mark_athlete_value_proposal_declined(
+        &mut self,
+        destination: SyncDestination,
+    ) -> Result<AthleteValueProposal, PortError>;
+
+    /// Drop the destination's stored proposal (the athlete accepted it, or the
+    /// destination now holds the local value). Deleting an absent proposal is a
+    /// no-op. The athlete record and the direction are untouched.
+    fn clear_athlete_value_proposal(
+        &mut self,
+        destination: SyncDestination,
+    ) -> Result<(), PortError>;
+}
+
+/// One read of the destination's athlete value (SYNC-15, BE-84): the
+/// destination and the credential, redacted by [`Secret`].
+pub struct AthleteValueRequest {
+    /// The destination to read from.
+    pub destination: SyncDestination,
+    /// The stored credential, redacted by [`Secret`].
+    pub api_key: Secret,
+}
+
+impl fmt::Debug for AthleteValueRequest {
+    /// Prints the destination only, never the credential (§2.3 item 12).
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AthleteValueRequest")
+            .field("destination", &self.destination)
+            .field("api_key", &self.api_key)
+            .finish()
+    }
+}
+
+/// What one athlete-value read means (SYNC-15, BE-84): the destination answered
+/// with a value (`Ok` — the `value` field may still be `None` when the
+/// destination holds no FTP settings for a ride), refused the key
+/// (`AuthRejected`, 401/403) or failed for any other reason (`Failed`: another
+/// status, a transport failure, an answer that is not the documented athlete).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AthleteValueReadOutcome {
+    /// The destination answered; `value` carries the read value when it had
+    /// one.
+    Ok,
+    /// The destination refused the credential (401/403).
+    AuthRejected,
+    /// Any other status, no answer at all or an unreadable answer.
+    Failed,
+}
+
+impl AthleteValueReadOutcome {
+    /// The contract's word: `ok`, `authRejected` or `failed`.
+    pub const fn word(self) -> &'static str {
+        match self {
+            AthleteValueReadOutcome::Ok => "ok",
+            AthleteValueReadOutcome::AuthRejected => "authRejected",
+            AthleteValueReadOutcome::Failed => "failed",
+        }
+    }
+
+    /// Every outcome word.
+    pub const ALL: [AthleteValueReadOutcome; 3] = [
+        AthleteValueReadOutcome::Ok,
+        AthleteValueReadOutcome::AuthRejected,
+        AthleteValueReadOutcome::Failed,
+    ];
+}
+
+/// The answer of one athlete-value read: the outcome, the HTTP status when one
+/// reached the destination, the remote value when the destination holds one and
+/// the redacted reason line for a refusal or failure. No field can carry the
+/// credential.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AthleteValueRead {
+    /// What the destination's answer means.
+    pub outcome: AthleteValueReadOutcome,
+    /// The HTTP status of an answer, `None` when none arrived.
+    pub http_status: Option<u16>,
+    /// The remote value the destination holds, when it holds one.
+    pub value: Option<RemoteAthleteValue>,
+    /// The status line plus the answer's message (redacted), if any.
+    pub error_text: Option<String>,
+}
+
+/// One `twoWay` push of a locally confirmed FTP (SYNC-15, BE-84): the
+/// destination, the confirmed value and the credential, redacted by [`Secret`].
+pub struct AthleteFtpPushRequest {
+    /// The destination to push to.
+    pub destination: SyncDestination,
+    /// The locally confirmed FTP in watts.
+    pub ftp_w: Watt,
+    /// The stored credential, redacted by [`Secret`].
+    pub api_key: Secret,
+}
+
+impl fmt::Debug for AthleteFtpPushRequest {
+    /// Prints the destination and the value only, never the credential.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AthleteFtpPushRequest")
+            .field("destination", &self.destination)
+            .field("ftp_w", &self.ftp_w)
+            .field("api_key", &self.api_key)
+            .finish()
+    }
+}
+
+/// What one push of the confirmed FTP means (SYNC-15, BE-84): the destination
+/// stored the value (`Pushed`), refused the key (`AuthRejected`, 401/403) or
+/// failed for any other reason (`Failed`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AthleteFtpPushOutcome {
+    /// The destination took the value (a 2xx answer).
+    Pushed,
+    /// The destination refused the credential (401/403).
+    AuthRejected,
+    /// Any other status, no answer at all or an unreadable answer.
+    Failed,
+}
+
+impl AthleteFtpPushOutcome {
+    /// The contract's word: `pushed`, `authRejected` or `failed`.
+    pub const fn word(self) -> &'static str {
+        match self {
+            AthleteFtpPushOutcome::Pushed => "pushed",
+            AthleteFtpPushOutcome::AuthRejected => "authRejected",
+            AthleteFtpPushOutcome::Failed => "failed",
+        }
+    }
+
+    /// Every outcome word.
+    pub const ALL: [AthleteFtpPushOutcome; 3] = [
+        AthleteFtpPushOutcome::Pushed,
+        AthleteFtpPushOutcome::AuthRejected,
+        AthleteFtpPushOutcome::Failed,
+    ];
+}
+
+/// The answer of one push of the confirmed FTP. No field can carry the
+/// credential.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AthleteFtpPushReport {
+    /// What the destination's answer means.
+    pub outcome: AthleteFtpPushOutcome,
+    /// The HTTP status of an answer, `None` when none arrived.
+    pub http_status: Option<u16>,
+    /// The status line plus the answer's message (redacted), if any.
+    pub error_text: Option<String>,
+}
+
+/// The destination's athlete-value read and the confirmed-FTP push (SYNC-15,
+/// BE-84): the two calls of the athlete-value path that leave the app.
+///
+/// A sibling of [`UploadPort`] rather than a method on it: the value path reads
+/// the athlete's settings and never uploads a ride, and a double that scripts
+/// uploads does not have to answer athlete reads. Both calls are synchronous
+/// like every port (ADR-0005).
+///
+/// The adapter owns the destination's documented endpoints and the mapping of
+/// every answer: no HTTP status is an `Err` — an answer is an
+/// [`AthleteValueRead`] / [`AthleteFtpPushReport`] — and `Err(PortError)` is
+/// reserved for a request this build cannot even attempt (an empty base URL, a
+/// destination the client does not serve).
+pub trait AthleteValuePort {
+    /// Read the destination's athlete value (the FTP and the zone boundaries it
+    /// exposes). One call is one request; never a write.
+    fn read_athlete_value(
+        &self,
+        request: &AthleteValueRequest,
+    ) -> Result<AthleteValueRead, PortError>;
+
+    /// Push the locally confirmed FTP to the destination's ride settings. One
+    /// call is one push of one already-confirmed value; never a fetch of the
+    /// local value and never a write of anything else.
+    fn push_athlete_ftp(
+        &self,
+        request: &AthleteFtpPushRequest,
+    ) -> Result<AthleteFtpPushReport, PortError>;
+}
+
 /// What [`SyncQueuePort`] stores in place of the credential in an error text.
 const REDACTED_VALUE: &str = "••••";
 
@@ -1564,6 +1910,49 @@ mod tests {
         assert!(matches!(err, PortError::Store(_)), "got {err:?}");
         assert!(err.is_permanent());
         assert!(err.to_string().contains("sport_type"), "{err}");
+    }
+
+    #[test]
+    fn an_athlete_value_request_and_push_debug_print_the_key_redacted() {
+        let key = "test-key-not-real";
+        let read = AthleteValueRequest {
+            destination: SyncDestination::Intervals,
+            api_key: Secret::new(key),
+        };
+        let debug = format!("{read:?}");
+        assert!(debug.contains("AthleteValueRequest"), "{debug}");
+        assert!(debug.contains("Intervals"), "{debug}");
+        assert!(!debug.contains(key), "{debug}");
+        assert!(debug.contains(crate::secret::REDACTED), "{debug}");
+        let push = AthleteFtpPushRequest {
+            destination: SyncDestination::Intervals,
+            ftp_w: Watt::new(250).unwrap(),
+            api_key: Secret::new(key),
+        };
+        let debug = format!("{push:?}");
+        assert!(debug.contains("AthleteFtpPushRequest"), "{debug}");
+        assert!(debug.contains("250"), "{debug}");
+        assert!(!debug.contains(key), "{debug}");
+        assert_eq!(push.api_key.expose(), key);
+        assert_eq!(read.api_key.expose(), key);
+    }
+
+    #[test]
+    fn athlete_value_outcome_words_round_trip() {
+        assert_eq!(
+            AthleteValueReadOutcome::ALL.map(AthleteValueReadOutcome::word),
+            ["ok", "authRejected", "failed"]
+        );
+        assert_eq!(
+            AthleteFtpPushOutcome::ALL.map(AthleteFtpPushOutcome::word),
+            ["pushed", "authRejected", "failed"]
+        );
+        for outcome in AthleteValueReadOutcome::ALL {
+            assert!(!outcome.word().is_empty());
+        }
+        for outcome in AthleteFtpPushOutcome::ALL {
+            assert!(!outcome.word().is_empty());
+        }
     }
 
     #[test]

@@ -21,10 +21,11 @@ use sb_domain::{
 };
 use sb_ports::FieldMappingField;
 use sb_ports::{
-    DeletionReason, DuplicatesPort, ImportAuditPort, PlannedEntry, PlannedEntryPort,
-    RememberedDevice, RememberedDevicesPort, RestoreReport, RetentionPolicy, RetentionPort,
-    RideLogPort, Secret, SecretPort, SettingsPatch, SettingsPort, StoreExportPort,
-    StoreRestorePort, SyncActor, SyncAuditEntry, SyncCredentialsPort, SyncDestination,
+    AthleteValueDirection, AthleteValueProposal, AthleteValueSource, DeletionReason,
+    DuplicatesPort, ImportAuditPort, PlannedEntry, PlannedEntryPort, RememberedDevice,
+    RememberedDevicesPort, RestoreReport, RetentionPolicy, RetentionPort, RideLogPort, Secret,
+    SecretPort, SettingsPatch, SettingsPort, StoreExportPort, StoreRestorePort, SyncActor,
+    SyncAthleteValuesPort, SyncAuditEntry, SyncCredentialsPort, SyncDestination,
     SyncFieldMappingPort, SyncQueuePort, SyncRemoteCheckPort, SyncSwitchKind, SyncSwitchesPort,
     TrainerGearWattsPort,
 };
@@ -416,6 +417,33 @@ fn seeded_fixture(tag: &str) -> (TempDir, SqliteStore, TemplateFolder, InMemoryS
             now_ms - 1_000,
         )
         .expect("record the import watermark");
+    // BE-84: the athlete-value direction, the athlete record with its push
+    // bookkeeping and the proposal on the table travel in the document.
+    store
+        .set_athlete_value_direction(DESTINATION, AthleteValueDirection::TwoWay)
+        .expect("turn the athlete-value direction on");
+    store
+        .save_athlete_value_record(
+            DESTINATION,
+            watts(255),
+            AthleteValueSource::Local,
+            now_ms - 6_000,
+        )
+        .expect("seed the athlete record");
+    store
+        .record_athlete_value_pushed(DESTINATION, watts(255), now_ms - 5_500)
+        .expect("seed the push bookkeeping");
+    store
+        .save_athlete_value_proposal(&AthleteValueProposal {
+            destination: DESTINATION,
+            value: watts(270),
+            source: AthleteValueSource::Intervals,
+            fetched_at_ms: now_ms - 4_500,
+            current_local: watts(255),
+            remote_updated_at_ms: Some(now_ms - 9_000),
+            declined: false,
+        })
+        .expect("seed the proposal on the table");
 
     (dir, store, folder, secrets)
 }
@@ -618,6 +646,25 @@ fn a_seeded_store_round_trips_into_a_fresh_data_dir() {
         doc["sync_field_mapping"][0]["description_source"],
         json!("Ride notes")
     );
+    // BE-84: the athlete-value direction, the athlete record and the proposal
+    // on the table are restored row for row.
+    assert_eq!(
+        doc["sync_athlete_values"][0]["destination"],
+        json!("intervals")
+    );
+    assert_eq!(doc["sync_athlete_values"][0]["direction"], json!("twoWay"));
+    assert_eq!(doc["sync_athlete_values"][0]["ftp_w"], json!(255));
+    assert_eq!(doc["sync_athlete_values"][0]["source"], json!("local"));
+    assert_eq!(doc["sync_athlete_values"][0]["pushed_ftp_w"], json!(255));
+    assert_eq!(doc["sync_athlete_value_proposals"][0]["ftp_w"], json!(270));
+    assert_eq!(
+        doc["sync_athlete_value_proposals"][0]["source"],
+        json!("intervals")
+    );
+    assert_eq!(
+        doc["sync_athlete_value_proposals"][0]["declined"],
+        json!(false)
+    );
 
     // The port reads answer the restored sync rows too.
     assert_eq!(
@@ -627,6 +674,28 @@ fn a_seeded_store_round_trips_into_a_fresh_data_dir() {
             .expect("credential record")
             .last_four,
         "real"
+    );
+    assert_eq!(
+        restored
+            .athlete_value_direction(DESTINATION)
+            .expect("the direction reads back"),
+        AthleteValueDirection::TwoWay
+    );
+    assert_eq!(
+        restored
+            .athlete_value_record(DESTINATION)
+            .expect("the record reads back")
+            .expect("the record exists")
+            .ftp_w,
+        watts(255)
+    );
+    assert_eq!(
+        restored
+            .athlete_value_proposal(DESTINATION)
+            .expect("the proposal reads back")
+            .expect("the proposal exists")
+            .value,
+        watts(270)
     );
 }
 
@@ -842,6 +911,13 @@ fn a_v1_document_restores_with_empty_sync_sections() {
     object
         .remove("import_state")
         .expect("the import watermark section is removed");
+    // Nor does a document written before BE-84 carry the athlete-value
+    // sections.
+    for section in ["sync_athlete_values", "sync_athlete_value_proposals"] {
+        object
+            .remove(section)
+            .expect("the athlete-value section is removed");
+    }
     object.insert("format_version".to_string(), json!(1));
     let v1 = serde_json::to_string(&v1_doc).unwrap();
 
@@ -880,6 +956,13 @@ fn a_v1_document_restores_with_empty_sync_sections() {
             "a v1 document restores {section} empty"
         );
     }
+    for section in ["sync_athlete_values", "sync_athlete_value_proposals"] {
+        assert_eq!(
+            restored_doc[section],
+            json!([]),
+            "a v1 document restores {section} empty"
+        );
+    }
     // Every format-1 section is identical to the document that was restored;
     // the writer still emits format_version 2.
     let mut actual = restored_doc.clone();
@@ -889,6 +972,8 @@ fn a_v1_document_restores_with_empty_sync_sections() {
     }
     actual_object.remove("import_audit");
     actual_object.remove("import_state");
+    actual_object.remove("sync_athlete_values");
+    actual_object.remove("sync_athlete_value_proposals");
     actual_object.insert("format_version".to_string(), json!(1));
     assert_eq!(actual, v1_doc);
 
