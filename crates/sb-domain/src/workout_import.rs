@@ -127,14 +127,31 @@ pub enum ImportedTarget {
     None,
 }
 
+/// What cadence a pulled step asks for, as the source gave it (SYNC-17,
+/// BE-86). The native model holds **one** target cadence per segment
+/// (`Segment::cadence_rpm`), so a cadence the source gave as a range is a
+/// construct the native model cannot express and refuses the workout whole —
+/// never reduced to one of its ends or to a midpoint.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImportedCadence {
+    /// The step names no cadence.
+    None,
+    /// One target cadence in rpm.
+    Rpm(u8),
+    /// A cadence band the source gave as `start`..`end` rpm: the native model
+    /// holds a single value only.
+    Range { from: u8, to: u8 },
+}
+
 /// One step of a pulled workout before the conversion (SYNC-17, BE-85).
 ///
 /// This is the domain's view of a structured-workout step: what it is for, its
 /// label, how long it lasts, its target and an optional target cadence. Every
 /// field the native model cannot carry has its own shape
 /// ([`ImportedDuration::DistanceMeters`], [`ImportedDuration::Unspecified`],
-/// [`ImportedTarget::NonPower`], [`ImportedTarget::None`]) so the refusal is
-/// the domain's decision and never the adapter's.
+/// [`ImportedTarget::NonPower`], [`ImportedTarget::None`],
+/// [`ImportedCadence::Range`]) so the refusal is the domain's decision and
+/// never the adapter's.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImportedSegment {
     /// What the step is for (WKT-02's segment types).
@@ -145,8 +162,8 @@ pub struct ImportedSegment {
     pub duration: ImportedDuration,
     /// What the step asks for, as the source gave it.
     pub target: ImportedTarget,
-    /// The target cadence in rpm, when the source named one.
-    pub cadence_rpm: Option<u8>,
+    /// The target cadence the source named, if any.
+    pub cadence: ImportedCadence,
 }
 
 /// One entry of a pulled workout: a step or a repeat group (SYNC-17, BE-85).
@@ -322,12 +339,21 @@ fn convert_segment(segment: &ImportedSegment) -> Result<Segment, DomainError> {
             return Err(unsupported("a step without a target"));
         }
     };
+    let cadence_rpm = match segment.cadence {
+        ImportedCadence::None => None,
+        ImportedCadence::Rpm(rpm) => Some(rpm),
+        ImportedCadence::Range { from, to } => {
+            return Err(unsupported(format!(
+                "a cadence range ({from}–{to} rpm; the native model holds one target cadence)"
+            )));
+        }
+    };
     Ok(Segment {
         kind: segment.kind,
         label: segment.label.clone(),
         duration_s,
         target,
-        cadence_rpm: segment.cadence_rpm,
+        cadence_rpm,
     })
 }
 
@@ -808,7 +834,10 @@ mod tests {
             label: label.to_string(),
             duration: ImportedDuration::Seconds(duration_s),
             target,
-            cadence_rpm,
+            cadence: match cadence_rpm {
+                Some(rpm) => ImportedCadence::Rpm(rpm),
+                None => ImportedCadence::None,
+            },
         }
     }
 
@@ -1034,10 +1063,39 @@ mod tests {
             label: "2 km".to_string(),
             duration: ImportedDuration::DistanceMeters(2000),
             target: power(80),
-            cadence_rpm: None,
+            cadence: ImportedCadence::None,
         }));
         let error = convert_imported_workout(&pulled).unwrap_err();
         assert!(matches!(error, DomainError::InvalidImportedWorkout(_)));
+    }
+
+    #[test]
+    fn a_cadence_range_refuses_the_whole_workout() {
+        let mut pulled = four_by_eight("w-cadence-range", "Cadence band");
+        pulled.steps.push(ImportedStep::Segment(ImportedSegment {
+            kind: SegmentKind::Steady,
+            label: "90-100 rpm".to_string(),
+            duration: ImportedDuration::Seconds(600),
+            target: power(80),
+            cadence: ImportedCadence::Range { from: 90, to: 100 },
+        }));
+        let error = convert_imported_workout(&pulled).unwrap_err();
+        assert!(matches!(error, DomainError::InvalidImportedWorkout(_)));
+        // The same step with a single cadence converts: one target cadence is
+        // what the native model holds (WKT-02).
+        let mut ok = four_by_eight("w-cadence-single", "Cadence single");
+        ok.steps.push(ImportedStep::Segment(ImportedSegment {
+            kind: SegmentKind::Steady,
+            label: "90 rpm".to_string(),
+            duration: ImportedDuration::Seconds(600),
+            target: power(80),
+            cadence: ImportedCadence::Rpm(90),
+        }));
+        let template = convert_imported_workout(&ok).unwrap();
+        let TemplatePart::Segment(last) = template.parts.last().unwrap() else {
+            panic!("expected a segment");
+        };
+        assert_eq!(last.cadence_rpm, Some(90));
     }
 
     #[test]
@@ -1050,7 +1108,7 @@ mod tests {
                 label: String::new(),
                 duration: ImportedDuration::Unspecified,
                 target: power(80),
-                cadence_rpm: None,
+                cadence: ImportedCadence::None,
             })],
         );
         assert!(matches!(
@@ -1706,7 +1764,7 @@ mod tests {
                     label: "2 km".to_string(),
                     duration: ImportedDuration::DistanceMeters(2000),
                     target: ImportedTarget::NonPower("heart-rate"),
-                    cadence_rpm: None,
+                    cadence: ImportedCadence::None,
                 }),
                 ImportedStep::Repeat {
                     label: "Nested".to_string(),

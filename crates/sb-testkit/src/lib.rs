@@ -36,6 +36,7 @@ pub mod sync_remote_check;
 pub mod sync_switches;
 pub mod trainer;
 pub mod upload;
+pub mod workout_import;
 
 use std::collections::VecDeque;
 
@@ -94,6 +95,10 @@ pub use trainer::{read_only_trainer_contract, sensor_port_contract, trainer_port
 pub use upload::{
     CapturedActivityRead, CapturedProbe, CapturedUpload, FakeCredentialProbe, FakeRemoteActivity,
     FakeRideFile, FakeUpload, PanickingUpload, RecordedRender,
+};
+pub use workout_import::{
+    FakeWorkoutImportSource, InMemoryImportedLibrary, WorkoutImportCall,
+    imported_template_port_contract,
 };
 
 /// A programmable trainer: scripted discovery, scripted acknowledgements, a
