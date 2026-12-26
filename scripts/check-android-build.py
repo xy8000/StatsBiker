@@ -172,7 +172,8 @@ fails when:
  20. 16 KB page size (Android 15 QPR+ / 16): `scripts/apk_launch_test.py` is
      gone, or `.cargo/config.toml` loses the
      `[target.aarch64-linux-android]` table with
-     `rustflags = ["-C", "link-arg=-Wl,-z,max-page-size=16384"]` (NDK r27d links
+     `rustflags` with `-Wl,-z,max-page-size=16384` and
+     `-Wl,-z,common-page-size=16384` (NDK r27d links
      4 KB-aligned by default; a 4 KB `PT_LOAD` does not load on a 16 KB device
      — the v0.1.18 APK died in `dlopen` before the first frame), or the
      `android (apk, aarch64)` job of `platforms.yml` drops the launch-invariant
@@ -220,6 +221,9 @@ LAUNCH_TEST_REL = "scripts/apk_launch_test.py"
 LAUNCH_TEST_COMMAND = "python3 scripts/apk_launch_test.py"
 PAGE_SIZE_LINK_FLAG = "link-arg=-Wl,-z,max-page-size=16384"
 PAGE_SIZE_VALUE = "max-page-size=16384"
+# lld pads `.relro_padding` (the GNU_RELRO end, T3) to the common page size, so
+# the max-page-size flag alone aligns RELRO only by layout luck.
+PAGE_SIZE_RELRO_LINK_FLAG = "link-arg=-Wl,-z,common-page-size=16384"
 ANDROID_TARGET = "aarch64-linux-android"
 
 # Q55 = c: the phone identifier and display name (permanent once installed).
@@ -1031,6 +1035,13 @@ def check_page_size_gate(sources: dict[str, Any], errors: list[str]) -> None:
                 f"link flag `{PAGE_SIZE_LINK_FLAG}` — without it NDK r27d links PT_LOAD "
                 "segments with p_align=0x1000 and the APK dies in dlopen on a 16 KB "
                 "page-size device (v0.1.18)"
+            )
+        if PAGE_SIZE_RELRO_LINK_FLAG not in block:
+            errors.append(
+                f"{CARGO_CONFIG_REL}: [target.{ANDROID_TARGET}] lost the RELRO page-size "
+                f"flag `{PAGE_SIZE_RELRO_LINK_FLAG}` — lld pads `.relro_padding` to the "
+                "common page size (4 KB), so without it the GNU_RELRO end (T3) is 16 KB "
+                "aligned only by luck"
             )
 
     launch_test = sources.get("launch_test")
@@ -2518,7 +2529,12 @@ def valid_sources() -> dict[str, Any]:
         "cargo_config": (
             "# 16 KB page size\n"
             "[target.aarch64-linux-android]\n"
-            'rustflags = ["-C", "link-arg=-Wl,-z,max-page-size=16384"]\n'
+            'rustflags = [\n'
+            '    "-C",\n'
+            '    "link-arg=-Wl,-z,max-page-size=16384",\n'
+            '    "-C",\n'
+            '    "link-arg=-Wl,-z,common-page-size=16384",\n'
+            ']\n'
         ),
         "launch_test": (
             "#!/usr/bin/env python3\n"
@@ -4077,6 +4093,14 @@ def self_test() -> list[str]:
             s["cargo_config"].replace("max-page-size=16384", "max-page-size=4096"),
         ),
         "lost the 16 KB page-size link flag",
+    )
+    plant(
+        "cargo config relro page-size link flag lost",
+        lambda s: s.__setitem__(
+            "cargo_config",
+            s["cargo_config"].replace("common-page-size=16384", "common-page-size=4096"),
+        ),
+        "lost the RELRO page-size flag",
     )
     plant(
         "cargo config rustflags lost",

@@ -12,8 +12,10 @@ program headers are only 4 KB aligned:
 
 The process dies before the first frame. NDK r27d does not default to 16 KB
 alignment (NDK r28+ does), so the build has to pass
-`-Wl,-z,max-page-size=16384` (`.cargo/config.toml`) — and a gate has to prove
-the packaged APK really carries it.
+`-Wl,-z,max-page-size=16384` plus `-Wl,-z,common-page-size=16384`
+(`.cargo/config.toml` — lld pads the GNU_RELRO end to the common page size, not
+to the max page size) — and a gate has to prove the packaged APK really carries
+it.
 
 This script is that gate. It reads only the APK bytes and the committed Kotlin
 sources: no Android SDK, no NDK, no device, no network — it runs in the dev
@@ -503,7 +505,8 @@ def evaluate(apk_path: Path, kotlin_sources: dict[str, str]) -> list[dict[str, A
                 if not ok:
                     blockers.append(
                         f"{name}: GNU_RELRO ends at {end:#x} %16K={mod} — must be 16 KB aligned "
-                        "(a 4 KB build leaves a half page at the RELRO boundary)"
+                        "(lld pads RELRO to `-Wl,-z,common-page-size=`; a 4 KB common "
+                        "page leaves a half page at the RELRO boundary)"
                     )
                 emit(
                     "T3",
