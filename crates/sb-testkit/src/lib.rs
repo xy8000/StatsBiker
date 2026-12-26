@@ -9,6 +9,7 @@
 #![forbid(unsafe_code)]
 
 pub mod athlete_value_client;
+pub mod budget;
 pub mod capabilities;
 pub mod duplicates;
 pub mod error_reports;
@@ -52,6 +53,7 @@ use sb_ports::{
 };
 
 pub use athlete_value_client::{AthleteValueCall, FakeAthleteValueClient};
+pub use budget::{TIME_SCALE_ENV, test_budget};
 pub use capabilities::FakeProbe;
 pub use duplicates::duplicates_port_contract;
 pub use error_reports::InMemoryErrorReports;
