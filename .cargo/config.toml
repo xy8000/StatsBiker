@@ -18,8 +18,20 @@
 # `scripts/apk_launch_test.py` is the gate: it proves on the built APK that
 # T2 every PT_LOAD has p_align >= 0x4000 and T3 GNU_RELRO ends 16 KB aligned
 # (plus the stored/16 KB-aligned .so, the JNI symbols, the embedded frontend
-# and the signing block). Do not remove this table without replacing the flag
+# and the signing block). Do not remove this table without replacing the flags
 # in the Android jobs' environment (CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS)
 # — a 4 KB APK does not start on current phones.
+#
+# `-z common-page-size=16384` is required beside `-z max-page-size=16384`: lld
+# pads the `.relro_padding` section (the GNU_RELRO end, T3) to the COMMON page
+# size (default 4 KB), not to the max page size. With max-page-size alone the
+# RELRO end lands on a 16 KB boundary only by layout luck — main passed T3 and
+# the v0.1.20 release branch (same source, version bump only) failed it with
+# `GNU_RELRO end 0x135f000 %16K=12288`.
 [target.aarch64-linux-android]
-rustflags = ["-C", "link-arg=-Wl,-z,max-page-size=16384"]
+rustflags = [
+    "-C",
+    "link-arg=-Wl,-z,max-page-size=16384",
+    "-C",
+    "link-arg=-Wl,-z,common-page-size=16384",
+]
