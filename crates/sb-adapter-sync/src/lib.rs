@@ -24,8 +24,10 @@
 
 #![forbid(unsafe_code)]
 
+pub mod strava;
 pub mod upload;
 
+pub use strava::StravaUpload;
 pub use upload::IntervalsUpload;
 
 /// SYNC-01/03: the id a destination sees — `statsbiker:<ride id>`, the one

@@ -150,8 +150,17 @@ fn with_ride_upload_off_the_call_refuses_and_no_other_port_is_called() {
 
     // A fresh store: all four switches off.
     let fresh = InMemorySyncSwitches::new();
-    let err = upload_finalised_ride(&log, &log, &fresh, &file, &upload, ride.as_str(), &key)
-        .expect_err("ride upload is off");
+    let err = upload_finalised_ride(
+        SyncDestination::Intervals,
+        &log,
+        &log,
+        &fresh,
+        &file,
+        &upload,
+        ride.as_str(),
+        &key,
+    )
+    .expect_err("ride upload is off");
     assert!(matches!(err, AppError::RideUploadOff), "got {err:?}");
     assert!(!err.is_retryable(), "the refusal is not retryable");
     assert!(
@@ -161,8 +170,17 @@ fn with_ride_upload_off_the_call_refuses_and_no_other_port_is_called() {
 
     // The other three switches on and ride upload still off: still refused.
     let others = switches(false, true);
-    let err = upload_finalised_ride(&log, &log, &others, &file, &upload, ride.as_str(), &key)
-        .expect_err("only ride upload counts");
+    let err = upload_finalised_ride(
+        SyncDestination::Intervals,
+        &log,
+        &log,
+        &others,
+        &file,
+        &upload,
+        ride.as_str(),
+        &key,
+    )
+    .expect_err("only ride upload counts");
     assert!(matches!(err, AppError::RideUploadOff), "got {err:?}");
     assert!(!err.is_retryable());
 
@@ -186,8 +204,17 @@ fn a_finalised_ride_uploads_the_fit_render_with_the_stable_external_id() {
     let upload = FakeUpload::new();
     let key = Secret::new(DUMMY_KEY);
 
-    let report = upload_finalised_ride(&log, &log, &switches, &file, &upload, ride.as_str(), &key)
-        .expect("the upload answers a report");
+    let report = upload_finalised_ride(
+        SyncDestination::Intervals,
+        &log,
+        &log,
+        &switches,
+        &file,
+        &upload,
+        ride.as_str(),
+        &key,
+    )
+    .expect("the upload answers a report");
     assert_eq!(report.outcome, UploadOutcome::Uploaded);
     assert_eq!(report.http_status, Some(201));
     assert!(
@@ -234,16 +261,34 @@ fn a_second_call_sends_the_same_external_id_and_the_all_dups_answer_is_already_s
     let upload = FakeUpload::new();
     let key = Secret::new(DUMMY_KEY);
 
-    let first = upload_finalised_ride(&log, &log, &switches, &file, &upload, ride.as_str(), &key)
-        .expect("first upload");
+    let first = upload_finalised_ride(
+        SyncDestination::Intervals,
+        &log,
+        &log,
+        &switches,
+        &file,
+        &upload,
+        ride.as_str(),
+        &key,
+    )
+    .expect("first upload");
     assert_eq!(first.outcome, UploadOutcome::Uploaded);
     let remote_id = first
         .remote_id
         .clone()
         .expect("the first upload's remote id");
 
-    let second = upload_finalised_ride(&log, &log, &switches, &file, &upload, ride.as_str(), &key)
-        .expect("second upload");
+    let second = upload_finalised_ride(
+        SyncDestination::Intervals,
+        &log,
+        &log,
+        &switches,
+        &file,
+        &upload,
+        ride.as_str(),
+        &key,
+    )
+    .expect("second upload");
     assert_eq!(second.outcome, UploadOutcome::AlreadySynced);
     assert_eq!(second.http_status, Some(200));
     assert_eq!(
@@ -287,8 +332,17 @@ fn an_unknown_unfinished_or_tombstoned_ride_is_refused_non_retryably() {
     let key = Secret::new(DUMMY_KEY);
 
     for ride_id in ["ride-unknown", unfinished.as_str(), tombstoned.as_str()] {
-        let err = upload_finalised_ride(&log, &log, &switches, &file, &upload, ride_id, &key)
-            .expect_err("only a finalised, stored ride uploads");
+        let err = upload_finalised_ride(
+            SyncDestination::Intervals,
+            &log,
+            &log,
+            &switches,
+            &file,
+            &upload,
+            ride_id,
+            &key,
+        )
+        .expect_err("only a finalised, stored ride uploads");
         assert!(
             matches!(&err, AppError::RideNotFound(id) if id == ride_id),
             "{ride_id}: expected RideNotFound, got {err:?}"
@@ -317,6 +371,7 @@ fn a_merged_duplicate_is_refused_and_only_the_primary_uploads() {
     let key = Secret::new(DUMMY_KEY);
 
     let err = upload_finalised_ride(
+        SyncDestination::Intervals,
         &log,
         &log,
         &switches,
@@ -339,6 +394,7 @@ fn a_merged_duplicate_is_refused_and_only_the_primary_uploads() {
     assert_eq!(file.call_count(), 0);
 
     let report = upload_finalised_ride(
+        SyncDestination::Intervals,
         &log,
         &log,
         &switches,
@@ -364,9 +420,19 @@ fn a_free_ride_is_named_free_ride_and_a_plan_less_ride_keeps_its_id() {
     let upload = FakeUpload::new();
     let key = Secret::new(DUMMY_KEY);
 
-    upload_finalised_ride(&log, &log, &switches, &file, &upload, free.as_str(), &key)
-        .expect("the free ride uploads");
     upload_finalised_ride(
+        SyncDestination::Intervals,
+        &log,
+        &log,
+        &switches,
+        &file,
+        &upload,
+        free.as_str(),
+        &key,
+    )
+    .expect("the free ride uploads");
+    upload_finalised_ride(
+        SyncDestination::Intervals,
         &log,
         &log,
         &switches,
@@ -403,8 +469,17 @@ fn the_ports_report_passes_through_unchanged_and_a_render_error_uploads_nothing(
         error_text: Some("HTTP 429 Too Many Requests".to_string()),
     };
     upload.push_answer(scripted.clone());
-    let report = upload_finalised_ride(&log, &log, &switches, &file, &upload, ride.as_str(), &key)
-        .expect("the report is the answer");
+    let report = upload_finalised_ride(
+        SyncDestination::Intervals,
+        &log,
+        &log,
+        &switches,
+        &file,
+        &upload,
+        ride.as_str(),
+        &key,
+    )
+    .expect("the report is the answer");
     assert_eq!(report, scripted);
     assert_eq!(upload.call_count(), 1);
 
@@ -413,6 +488,7 @@ fn the_ports_report_passes_through_unchanged_and_a_render_error_uploads_nothing(
     failing_file.fail_next(PortError::Store("the FIT writer failed".to_string()));
     let uploads = FakeUpload::new();
     let err = upload_finalised_ride(
+        SyncDestination::Intervals,
         &log,
         &log,
         &switches,
@@ -436,6 +512,7 @@ fn the_ports_report_passes_through_unchanged_and_a_render_error_uploads_nothing(
         "the destination link dropped".to_string(),
     ));
     let err = upload_finalised_ride(
+        SyncDestination::Intervals,
         &log,
         &log,
         &switches,

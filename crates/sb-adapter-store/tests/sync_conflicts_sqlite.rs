@@ -67,7 +67,7 @@ fn a_fresh_store_has_no_conflict_rows_and_the_newest_schema_version() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 29, "migration 29 is recorded in user_version");
+    assert_eq!(version, 30, "migration 30 is recorded in user_version");
     let tables: Vec<String> = raw
         .prepare(
             "SELECT name FROM sqlite_master WHERE type = 'table' \
@@ -126,7 +126,7 @@ fn migration_23_applies_on_a_store_at_22() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 29);
+    assert_eq!(version, 30);
     let triggers: Vec<String> = raw
         .prepare(
             "SELECT name FROM sqlite_master WHERE type = 'trigger' \
@@ -252,7 +252,7 @@ fn the_conflict_tables_have_typed_columns_checks_and_an_insert_only_field_table(
         .execute(
             "INSERT INTO ride_sync_conflicts \
              (ride_id, destination, reason, detected_at_ms, resolved_at_ms, resolution) \
-             VALUES ('ride-a', 'strava', 'remoteEdited', 1, NULL, NULL)",
+             VALUES ('ride-a', 'garmin', 'remoteEdited', 1, NULL, NULL)",
             [],
         )
         .expect_err("an unknown destination is refused by the CHECK");

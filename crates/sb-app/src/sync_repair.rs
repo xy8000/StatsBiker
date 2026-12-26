@@ -64,14 +64,19 @@ use crate::sync_run::{
 /// The switch and credential rules of the run still hold: with `ride upload`
 /// off or without a usable credential the report answers the stop reason, no
 /// queue row is written and no request is made.
+///
+/// The destination is `ports.destination` and `ports.upload` that
+/// destination's adapter (BE-80, SYNC-11: one `UploadPort` per destination,
+/// wired in the shell); the queue rows, the audit row and the keystore
+/// reference are the destination's own.
 pub fn repair(
     ports: SyncRunPorts<'_>,
     credential: &mut RunCredential,
     ride_id: &str,
-    destination: SyncDestination,
     now_ms: i64,
 ) -> Result<SyncRunReport, AppError> {
     let SyncRunPorts {
+        destination,
         switches,
         queue,
         secrets,
@@ -102,7 +107,7 @@ pub fn repair(
 
     // 2. The switch and credential prelude: nothing is queued and no request
     //    is made while `ride upload` is off or the credential is not usable.
-    let key = match attempt_prelude(switches, secrets, credential)? {
+    let key = match attempt_prelude(destination, switches, secrets, credential)? {
         Prelude::Ready(key) => key,
         Prelude::Stopped(stop) => {
             report.stop = Some(stop);
@@ -139,6 +144,7 @@ pub fn repair(
     };
     report.attempted = 1;
     match attempt_job(
+        destination,
         queue,
         log,
         history,

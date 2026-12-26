@@ -153,7 +153,7 @@ impl fmt::Debug for IntervalsUpload {
 /// (the outcome mapping reads the status and the body), no redirect is
 /// followed (a 3xx is an unexpected answer — `Permanent`), and the whole
 /// exchange is bounded by `timeout`.
-fn build_agent(timeout: Duration) -> ureq::Agent {
+pub(crate) fn build_agent(timeout: Duration) -> ureq::Agent {
     let config = ureq::Agent::config_builder()
         .http_status_as_error(false)
         .max_redirects(0)
@@ -164,8 +164,10 @@ fn build_agent(timeout: Duration) -> ureq::Agent {
 
 impl UploadPort for IntervalsUpload {
     fn upload(&self, request: &UploadRequest) -> Result<UploadReport, PortError> {
-        match request.destination {
-            SyncDestination::Intervals => {}
+        if request.destination != SyncDestination::Intervals {
+            return Err(PortError::Unavailable(
+                "the Intervals.icu client uploads to the intervals destination only",
+            ));
         }
         if self.base_url.is_empty() {
             return Err(PortError::Unavailable(
@@ -207,8 +209,10 @@ impl UploadPort for IntervalsUpload {
 
 impl RemoteActivityPort for IntervalsUpload {
     fn fetch_activity(&self, request: &ActivityRequest) -> Result<RemoteActivity, PortError> {
-        match request.destination {
-            SyncDestination::Intervals => {}
+        if request.destination != SyncDestination::Intervals {
+            return Err(PortError::RemoteRead(
+                "the Intervals.icu client reads the intervals destination only".to_string(),
+            ));
         }
         if self.base_url.is_empty() {
             return Err(PortError::Unavailable(
@@ -280,8 +284,10 @@ impl CredentialProbePort for IntervalsUpload {
         &self,
         request: &CredentialProbeRequest,
     ) -> Result<CredentialProbeReport, PortError> {
-        match request.destination {
-            SyncDestination::Intervals => {}
+        if request.destination != SyncDestination::Intervals {
+            return Err(PortError::Unavailable(
+                "the Intervals.icu client probes the intervals destination only",
+            ));
         }
         if self.base_url.is_empty() {
             return Err(PortError::Unavailable(
@@ -468,17 +474,32 @@ fn parse_iso8601_ms(text: &str) -> Option<i64> {
 
 /// The credential forms an answer could echo; `redact` replaces every one of
 /// them with [`REDACTED`].
-struct Secrets {
-    authorization: String,
-    encoded: String,
-    credentials: String,
-    key: String,
+///
+/// Shared with the Strava client ([`crate::strava`]): the two destinations
+/// differ only in how the header is built (`Basic` + `API_KEY:<key>` here,
+/// `Bearer <token>` there) and that is what [`Secrets::for_bearer`] states.
+pub(crate) struct Secrets {
+    pub(crate) authorization: String,
+    pub(crate) encoded: String,
+    pub(crate) credentials: String,
+    pub(crate) key: String,
 }
 
 impl Secrets {
+    /// The bearer form of one OAuth token (Strava, BE-80): `Bearer <token>`
+    /// and the raw token — the two strings an answer could echo.
+    pub(crate) fn for_bearer(token: &str) -> Self {
+        Self {
+            authorization: format!("Bearer {token}"),
+            encoded: String::new(),
+            credentials: String::new(),
+            key: token.to_string(),
+        }
+    }
+
     /// The four forms of one API key: `Basic <base64>`, the bare base64,
     /// `API_KEY:<key>` and the raw key.
-    fn for_key(key: &str) -> Self {
+    pub(crate) fn for_key(key: &str) -> Self {
         let credentials = format!("{BASIC_AUTH_USER}:{key}");
         let encoded = base64_encode(credentials.as_bytes());
         let authorization = format!("Basic {encoded}");
@@ -553,7 +574,7 @@ fn report_for_response(mut response: Response<ureq::Body>, secrets: &Secrets) ->
 
 /// The status line (`422 Unprocessable Entity`) plus the body's message,
 /// whitespace-collapsed, credential forms redacted and length-capped.
-fn error_text(code: u16, reason: Option<&str>, body: &str, secrets: &Secrets) -> String {
+pub(crate) fn error_text(code: u16, reason: Option<&str>, body: &str, secrets: &Secrets) -> String {
     let mut text = match reason {
         Some(reason) => format!("{code} {reason}"),
         None => code.to_string(),
@@ -568,7 +589,7 @@ fn error_text(code: u16, reason: Option<&str>, body: &str, secrets: &Secrets) ->
 
 /// Replace every credential form in `text` with [`REDACTED`]. The longest
 /// forms go first (`Basic <b64>`, then `API_KEY:<key>`, then the raw key).
-fn redact(text: &str, secrets: &Secrets) -> String {
+pub(crate) fn redact(text: &str, secrets: &Secrets) -> String {
     let mut redacted = text.to_string();
     for needle in [
         &secrets.authorization,
@@ -603,7 +624,7 @@ fn truncate_chars(text: &str, max: usize) -> String {
 }
 
 /// Now as Unix epoch seconds — the reference for an HTTP-date `Retry-After`.
-fn now_epoch_seconds() -> i64 {
+pub(crate) fn now_epoch_seconds() -> i64 {
     match SystemTime::now().duration_since(UNIX_EPOCH) {
         Ok(elapsed) => i64::try_from(elapsed.as_secs()).unwrap_or(i64::MAX),
         Err(_) => 0,
@@ -614,7 +635,7 @@ fn now_epoch_seconds() -> i64 {
 /// delta-seconds (`120`) or an HTTP-date (`Wed, 21 Oct 2015 07:28:00 GMT`),
 /// whose wait is its distance from `now_epoch_s` (never negative). An absent
 /// or unparseable value answers `None` — the caller falls back to the ladder.
-fn retry_after_seconds(value: Option<&str>, now_epoch_s: i64) -> Option<u32> {
+pub(crate) fn retry_after_seconds(value: Option<&str>, now_epoch_s: i64) -> Option<u32> {
     let value = value?.trim();
     if value.is_empty() {
         return None;
@@ -636,7 +657,7 @@ fn retry_after_seconds(value: Option<&str>, now_epoch_s: i64) -> Option<u32> {
 /// Parse an RFC 7231 IMF-fixdate (`Sun, 06 Nov 1994 08:49:37 GMT`) into Unix
 /// epoch seconds. The obsolete formats are not accepted; an unparseable date
 /// answers `None`.
-fn parse_http_date(value: &str) -> Option<i64> {
+pub(crate) fn parse_http_date(value: &str) -> Option<i64> {
     let (weekday, rest) = value.split_once(',')?;
     if !matches!(
         weekday,
@@ -804,41 +825,44 @@ fn parse_upload_object(cursor: &mut JsonCursor<'_>) -> Option<(Option<String>, O
 
 /// A minimal byte cursor over a JSON document: enough to read the documented
 /// `UploadResponse`'s string fields and skip every other value.
-struct JsonCursor<'a> {
+///
+/// Shared with the Strava client ([`crate::strava`]), whose upload status
+/// object is read the same serde-free way.
+pub(crate) struct JsonCursor<'a> {
     bytes: &'a [u8],
     pos: usize,
 }
 
 impl<'a> JsonCursor<'a> {
-    fn new(text: &'a str) -> Self {
+    pub(crate) fn new(text: &'a str) -> Self {
         Self {
             bytes: text.as_bytes(),
             pos: 0,
         }
     }
 
-    fn peek(&self) -> Option<u8> {
+    pub(crate) fn peek(&self) -> Option<u8> {
         self.bytes.get(self.pos).copied()
     }
 
-    fn bump(&mut self) -> Option<u8> {
+    pub(crate) fn bump(&mut self) -> Option<u8> {
         let byte = self.peek()?;
         self.pos += 1;
         Some(byte)
     }
 
-    fn skip_ws(&mut self) {
+    pub(crate) fn skip_ws(&mut self) {
         while matches!(self.peek(), Some(b' ' | b'\t' | b'\n' | b'\r')) {
             self.pos += 1;
         }
     }
 
-    fn expect(&mut self, byte: u8) -> Option<()> {
+    pub(crate) fn expect(&mut self, byte: u8) -> Option<()> {
         (self.bump()? == byte).then_some(())
     }
 
     /// Parse a JSON string, decoding the escapes; raw UTF-8 passes through.
-    fn parse_string(&mut self) -> Option<String> {
+    pub(crate) fn parse_string(&mut self) -> Option<String> {
         self.expect(b'"')?;
         let mut out = String::new();
         loop {
@@ -942,7 +966,7 @@ impl<'a> JsonCursor<'a> {
     }
 
     /// Skip one JSON value of any kind.
-    fn skip_value(&mut self) -> Option<()> {
+    pub(crate) fn skip_value(&mut self) -> Option<()> {
         self.skip_ws();
         match self.peek()? {
             b'"' => {
@@ -1010,7 +1034,7 @@ impl<'a> JsonCursor<'a> {
 
     /// Parse a JSON integer (an optional `-` and digits); a fraction, an
     /// exponent or no digit at all answers `None`.
-    fn parse_integer(&mut self) -> Option<i64> {
+    pub(crate) fn parse_integer(&mut self) -> Option<i64> {
         let start = self.pos;
         if self.peek() == Some(b'-') {
             self.pos += 1;

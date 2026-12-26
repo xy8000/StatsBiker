@@ -307,7 +307,15 @@ fn mark_rejected_persists_the_word_and_replacing_the_key_uploads_the_queued_ride
         .unwrap();
     let enqueue_ms = 1_797_444_010_000;
     assert!(
-        enqueue_if_enabled(&log, &switches, &mut queue, ride.as_str(), enqueue_ms).unwrap(),
+        enqueue_if_enabled(
+            DESTINATION,
+            &log,
+            &switches,
+            &mut queue,
+            ride.as_str(),
+            enqueue_ms
+        )
+        .unwrap(),
         "the ride is queued"
     );
 
@@ -336,6 +344,7 @@ fn mark_rejected_persists_the_word_and_replacing_the_key_uploads_the_queued_ride
     let run_ms = 1_797_444_020_000;
     let report = run_due(
         SyncRunPorts {
+            destination: DESTINATION,
             switches: &switches,
             queue: &mut queue,
             secrets: &secrets,
@@ -379,6 +388,7 @@ fn mark_rejected_persists_the_word_and_replacing_the_key_uploads_the_queued_ride
     let mut rejected_credential = RunCredential::new(rejected.state);
     let stopped = run_due(
         SyncRunPorts {
+            destination: DESTINATION,
             switches: &switches,
             queue: &mut queue,
             secrets: &secrets,
@@ -434,6 +444,7 @@ fn mark_rejected_persists_the_word_and_replacing_the_key_uploads_the_queued_ride
     let run_ms = 1_797_444_050_000;
     let synced = run_due(
         SyncRunPorts {
+            destination: DESTINATION,
             switches: &switches,
             queue: &mut queue,
             secrets: &secrets,
@@ -506,8 +517,15 @@ fn sync_disconnect_deletes_the_key_clears_the_record_turns_all_four_switches_off
     }
     let enqueue_ms = 1_797_444_010_000;
     assert!(
-        enqueue_if_enabled(&log, &switches, &mut queue, ride.as_str(), enqueue_ms)
-            .expect("the ride is queued")
+        enqueue_if_enabled(
+            DESTINATION,
+            &log,
+            &switches,
+            &mut queue,
+            ride.as_str(),
+            enqueue_ms
+        )
+        .expect("the ride is queued")
     );
     let saved = set_credential(&mut secrets, &mut records, &Secret::new(DUMMY_KEY), 1_100)
         .expect("save the key");
@@ -606,6 +624,7 @@ fn sync_disconnect_deletes_the_key_clears_the_record_turns_all_four_switches_off
     let due_ms = 1_797_444_020_000;
     let report = run_due(
         SyncRunPorts {
+            destination: DESTINATION,
             switches: &switches,
             queue: &mut queue,
             secrets: &secrets,
@@ -654,6 +673,7 @@ fn sync_disconnect_deletes_the_key_clears_the_record_turns_all_four_switches_off
     let run_ms = 1_797_444_040_000;
     let synced = run_due(
         SyncRunPorts {
+            destination: DESTINATION,
             switches: &switches,
             queue: &mut queue,
             secrets: &secrets,

@@ -77,7 +77,7 @@ use sb_ports::{
 
 use crate::clock::{local_backup_stamp, local_date, local_stamp};
 use crate::io::{DetachedTrainer, Io, IoCompletion, LaneSink, LaneTrainer};
-use crate::wire::{Runtime, wire};
+use crate::wire::{Runtime, SyncUploads, wire};
 
 /// The production tick period: 1 Hz (NFR-09, plan §2.4).
 pub const TICK_PERIOD: Duration = Duration::from_secs(1);
@@ -93,7 +93,11 @@ const SAMPLES_PER_TICK: usize = sb_app::MAX_READINGS_PER_POLL;
 /// 1 Hz expected sample period, the same threshold the DEV-06 gap rule uses.
 pub const BACKGROUND_SUSPEND_MS: u64 = 2_000;
 
-/// The one destination of the slice (D-V4-2, Q43 = a): Intervals.icu.
+/// The destination of the single-destination RC-11 contract (D-V4-2,
+/// Q43 = a): Intervals.icu. The status view, the credential command, the
+/// probe and the remote check of this build answer this one destination; the
+/// sync run and the enqueue path cover every destination of
+/// [`SyncDestination::ALL`] (BE-80, SYNC-11).
 const SYNC_DESTINATION: SyncDestination = SyncDestination::Intervals;
 
 /// The destination's contract word (RC-11 `destination`).
@@ -160,11 +164,11 @@ struct ShellInner {
 }
 
 /// Pick the upload port of one shell call (BE-75, PLT-05, D-V4-15): the
-/// injected sync-port double when the shell has one, else the real
-/// Intervals.icu client built for this call.
+/// injected sync-port double when the shell has one, else the destination's
+/// real client (`SyncUploads::port`, one `UploadPort` per destination, BE-80).
 fn pick_upload<'a>(
     injected: &'a Option<Box<dyn UploadPort + Send>>,
-    real: &'a sb_adapter_sync::IntervalsUpload,
+    real: &'a dyn UploadPort,
 ) -> &'a dyn UploadPort {
     match injected.as_deref() {
         Some(double) => double,
@@ -1590,10 +1594,11 @@ impl ShellInner {
             ride: finalised.ride.clone(),
             finalised: true,
         };
-        // BE-62, SYNC-02, SYNC-16: a finished ride is queued while `ride
-        // upload` is on, then the `sb-sync` runner is woken. The enqueue
-        // never fails the finish: the ride is already finalised, and sync
-        // stays off the ride's path (SYNC-07).
+        // BE-62, SYNC-02, SYNC-16: a finished ride is queued for every
+        // destination whose `ride upload` is on (BE-80: one switches row and
+        // one queue per destination), then the `sb-sync` runner is woken. The
+        // enqueue never fails the finish: the ride is already finalised, and
+        // sync stays off the ride's path (SYNC-07).
         let now_ms = self.runtime.clock.epoch_millis() as i64;
         {
             let ShellInner {
@@ -1601,13 +1606,16 @@ impl ShellInner {
                 sync_store,
                 ..
             } = self;
-            let _ = sb_app::enqueue_if_enabled(
-                &runtime.log,
-                &runtime.log,
-                &mut *sync_store,
-                finished.ride.as_str(),
-                now_ms,
-            );
+            for destination in SyncDestination::ALL {
+                let _ = sb_app::enqueue_if_enabled(
+                    destination,
+                    &runtime.log,
+                    &runtime.log,
+                    &mut *sync_store,
+                    finished.ride.as_str(),
+                    now_ms,
+                );
+            }
         }
         self.sync_signal.wake();
         let summary = self
@@ -1955,11 +1963,12 @@ impl ShellInner {
         api_key: &Secret,
     ) -> Result<UploadReport, ErrorDto> {
         let runtime = &self.runtime;
-        let upload = sb_adapter_sync::IntervalsUpload::new(runtime.upload_base_url.clone());
+        let uploads = SyncUploads::for_runtime(runtime);
         let files = sb_adapter_export::RideFiles::new();
         // BE-75, PLT-05: the injected port double when the shell carries one.
-        let port = pick_upload(&self.upload, &upload);
+        let port = pick_upload(&self.upload, uploads.port(SYNC_DESTINATION));
         upload_finalised_ride(
+            SYNC_DESTINATION,
             &runtime.log,
             &runtime.log,
             &runtime.log,
@@ -2069,7 +2078,8 @@ impl ShellInner {
             sync_store,
             ..
         } = self;
-        sb_app::earlier_ride_count(&runtime.log, &*sync_store).map_err(|error| to_error(&error))
+        sb_app::earlier_ride_count(SYNC_DESTINATION, &runtime.log, &*sync_store)
+            .map_err(|error| to_error(&error))
     }
 
     /// `enqueue_earlier_rides { answer }` (Q50 = c): apply the athlete's answer
@@ -2100,6 +2110,7 @@ impl ShellInner {
                 ..
             } = self;
             sb_app::enqueue_earlier_rides(
+                SYNC_DESTINATION,
                 parsed,
                 &runtime.log,
                 &runtime.log,
@@ -2297,58 +2308,86 @@ impl ShellInner {
         self.sync_status()
     }
 
-    /// The credential for one run (BE-60's [`RunCredential`]): the stored
-    /// state word checked against the keystore (BE-61's `credential_state`),
-    /// so a restored record without its key reads `none` (D-V4-12).
-    fn sync_credential_for_run(&self) -> Result<RunCredential, AppError> {
-        let view = sb_app::credential_state(&self.sync_store, self.runtime.secrets.as_ref())?;
+    /// The credential for one run of `destination` (BE-60's [`RunCredential`]):
+    /// the stored state word checked against the keystore (BE-61's
+    /// `credential_state_for`), so a restored record without its key reads
+    /// `none` (D-V4-12).
+    fn sync_credential_for_run(
+        &self,
+        destination: SyncDestination,
+    ) -> Result<RunCredential, AppError> {
+        let view = sb_app::credential_state_for(
+            destination,
+            &self.sync_store,
+            self.runtime.secrets.as_ref(),
+        )?;
         Ok(RunCredential::new(view.state))
     }
 
-    /// One sync run over the destination's ports (BE-62): the switch and
-    /// credential prelude and the outcome mapping are BE-60's use cases; this
-    /// wires the ports the shell holds (the store, the keystore, the ride log,
-    /// the FIT renderer and the upload client at the runtime's base URL) and
-    /// persists the rejected credential word after a 401/403 (BE-61).
+    /// One sync run over the destinations' ports (BE-62, BE-80): the switch
+    /// and credential prelude and the outcome mapping are BE-60's use cases;
+    /// this wires the ports the shell holds (the store, the keystore, the ride
+    /// log, the FIT renderer and the per-destination upload client,
+    /// [`SyncUploads`]: one `UploadPort` per destination) and persists the
+    /// rejected credential word of the destination that answered 401/403
+    /// (BE-61).
+    ///
+    /// The automatic due run and `sync_now` run every destination of
+    /// [`SyncDestination::ALL`] (SYNC-11): each destination reads its own
+    /// switches row and its own credential under `statsbiker.sync.<destination>`
+    /// and uploads through its own adapter; a destination whose `ride upload`
+    /// switch is off makes no request. `repair_ride` is the Intervals.icu
+    /// command of the RC-11 contract and repairs that one destination's ride.
     ///
     /// After the automatic due run and on `sync_now` — and only there, never
     /// after a ride's repair — the destination's remote-check cadence runs
     /// ([`Self::run_remote_check_if_due`], BE-65 follow-up).
     fn run_sync(&mut self, now_ms: i64, kind: SyncRunKind<'_>) -> Result<(), ErrorDto> {
         let runs_cadence = !matches!(kind, SyncRunKind::Repair(_));
-        let mut credential = self
-            .sync_credential_for_run()
-            .map_err(|error| to_error(&error))?;
-        let report = {
-            let ShellInner {
-                runtime,
-                sync_store,
-                upload,
-                ..
-            } = self;
-            let files = sb_adapter_export::RideFiles::new();
-            let real = sb_adapter_sync::IntervalsUpload::new(runtime.upload_base_url.clone());
-            let port = pick_upload(upload, &real);
-            let ports = SyncRunPorts {
-                switches: &runtime.log,
-                queue: &mut *sync_store,
-                secrets: runtime.secrets.as_ref(),
-                log: &runtime.log,
-                history: &runtime.log,
-                file: &files,
-                upload: port,
-            };
-            match kind {
-                SyncRunKind::Due => sb_app::run_due(ports, &mut credential, now_ms),
-                SyncRunKind::All => sb_app::run_now(ports, &mut credential, now_ms),
-                SyncRunKind::Repair(ride) => {
-                    sb_app::repair(ports, &mut credential, ride, SYNC_DESTINATION, now_ms)
-                }
-            }
-            .map_err(|error| to_error(&error))?
+        let destinations: &[SyncDestination] = match kind {
+            SyncRunKind::Repair(_) => &[SYNC_DESTINATION],
+            SyncRunKind::Due | SyncRunKind::All => &SyncDestination::ALL,
         };
-        if report.stop == Some(RunStop::AuthRejected) {
-            sb_app::mark_rejected(&mut self.sync_store).map_err(|error| to_error(&error))?;
+        for &destination in destinations {
+            let mut credential = self
+                .sync_credential_for_run(destination)
+                .map_err(|error| to_error(&error))?;
+            let report = {
+                let ShellInner {
+                    runtime,
+                    sync_store,
+                    upload,
+                    ..
+                } = self;
+                let files = sb_adapter_export::RideFiles::new();
+                let uploads = SyncUploads::for_runtime(runtime);
+                let port: &dyn UploadPort = match destination {
+                    SyncDestination::Intervals => pick_upload(upload, uploads.port(destination)),
+                    SyncDestination::Strava => uploads.port(destination),
+                };
+                let ports = SyncRunPorts {
+                    destination,
+                    switches: &runtime.log,
+                    queue: &mut *sync_store,
+                    secrets: runtime.secrets.as_ref(),
+                    log: &runtime.log,
+                    history: &runtime.log,
+                    file: &files,
+                    upload: port,
+                };
+                match kind {
+                    SyncRunKind::Due => sb_app::run_due(ports, &mut credential, now_ms),
+                    SyncRunKind::All => sb_app::run_now(ports, &mut credential, now_ms),
+                    SyncRunKind::Repair(ride) => {
+                        sb_app::repair(ports, &mut credential, ride, now_ms)
+                    }
+                }
+                .map_err(|error| to_error(&error))?
+            };
+            if report.stop == Some(RunStop::AuthRejected) {
+                sb_app::mark_rejected_for(destination, &mut self.sync_store)
+                    .map_err(|error| to_error(&error))?;
+            }
         }
         if runs_cadence {
             self.run_remote_check_if_due(now_ms)?;
@@ -2381,7 +2420,7 @@ impl ShellInner {
             return Ok(());
         }
         let credential = self
-            .sync_credential_for_run()
+            .sync_credential_for_run(SYNC_DESTINATION)
             .map_err(|error| to_error(&error))?;
         let report = {
             let ShellInner {
@@ -2407,37 +2446,45 @@ impl ShellInner {
         Ok(())
     }
 
-    /// The runner's wait until the next due attempt (BE-62): zero when a row
-    /// is due now, `min(instant − now, SYNC_WAIT_CAP)` for the earliest
-    /// scheduled row, and the cap when nothing can run (switch off, no usable
-    /// credential, empty queue). Every instant comes from the runtime clock,
-    /// so a `ManualClock` test sees the same arithmetic (NFR-14 shape).
+    /// The runner's wait until the next due attempt (BE-62, BE-80): zero when
+    /// a row of any destination is due now, `min(instant − now,
+    /// SYNC_WAIT_CAP)` for the earliest scheduled row, and the cap when
+    /// nothing can run (every destination's switch off or without a usable
+    /// credential, empty queues). A destination is runnable only with its own
+    /// `ride upload` on and its own saved credential. Every instant comes from
+    /// the runtime clock, so a `ManualClock` test sees the same arithmetic
+    /// (NFR-14 shape).
     fn sync_runner_wait(&mut self) -> Duration {
         let now_ms = self.runtime.clock.epoch_millis() as i64;
-        let Ok(switches) = self.sync_store.sync_switches(SYNC_DESTINATION) else {
-            return SYNC_WAIT_CAP;
-        };
-        if !switches.is_on(SyncSwitchKind::RideUpload) {
-            return SYNC_WAIT_CAP;
-        }
-        let Ok(view) = sb_app::credential_state(&self.sync_store, self.runtime.secrets.as_ref())
-        else {
-            return SYNC_WAIT_CAP;
-        };
-        if view.state != sb_domain::SyncCredentialState::Saved {
-            return SYNC_WAIT_CAP;
-        }
-        let Ok(rows) = self.sync_store.queue_rows(SYNC_DESTINATION) else {
-            return SYNC_WAIT_CAP;
-        };
         let mut next: Option<i64> = None;
-        for row in rows {
-            let instant = match row.state {
-                sb_domain::SyncState::Failed => row.next_attempt_at_ms,
-                _ => Some(row.next_attempt_at_ms.unwrap_or(now_ms)),
+        for destination in SyncDestination::ALL {
+            let Ok(switches) = self.sync_store.sync_switches(destination) else {
+                continue;
             };
-            if let Some(instant) = instant {
-                next = Some(next.map_or(instant, |current| current.min(instant)));
+            if !switches.is_on(SyncSwitchKind::RideUpload) {
+                continue;
+            }
+            let Ok(view) = sb_app::credential_state_for(
+                destination,
+                &self.sync_store,
+                self.runtime.secrets.as_ref(),
+            ) else {
+                continue;
+            };
+            if view.state != sb_domain::SyncCredentialState::Saved {
+                continue;
+            }
+            let Ok(rows) = self.sync_store.queue_rows(destination) else {
+                continue;
+            };
+            for row in rows {
+                let instant = match row.state {
+                    sb_domain::SyncState::Failed => row.next_attempt_at_ms,
+                    _ => Some(row.next_attempt_at_ms.unwrap_or(now_ms)),
+                };
+                if let Some(instant) = instant {
+                    next = Some(next.map_or(instant, |current| current.min(instant)));
+                }
             }
         }
         let Some(next) = next else {
@@ -2461,6 +2508,7 @@ impl ShellInner {
 /// automatic due run, every queued row (`sync_now`) or one ride's repair
 /// (`Repair`, `repair_ride` — the backoff reset, the queue row and the
 /// attempt).
+#[derive(Clone, Copy)]
 enum SyncRunKind<'a> {
     Due,
     All,

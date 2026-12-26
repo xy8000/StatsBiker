@@ -143,8 +143,8 @@ pub use signals::{
 pub use sync_audit_export::{read_sync_audit_for_export, sync_audit_suggested_file_name};
 pub use sync_conflict::{ConflictView, ResolvedConflict, resolve, sync_conflict};
 pub use sync_credential::{
-    CredentialView, credential_reference, credential_state, mark_rejected, set_credential,
-    sync_disconnect,
+    CredentialView, credential_reference, credential_state, credential_state_for, mark_rejected,
+    mark_rejected_for, set_credential, set_credential_for, sync_disconnect,
 };
 pub use sync_dedupe::{Suppressed, suppress_duplicate};
 pub use sync_probe::{

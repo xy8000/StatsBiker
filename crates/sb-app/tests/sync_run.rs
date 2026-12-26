@@ -118,12 +118,20 @@ impl Harness {
     }
 
     fn enqueue(&mut self, ride_id: &str, now_ms: i64) -> Result<bool, AppError> {
-        enqueue_if_enabled(&self.log, &self.switches, &mut self.queue, ride_id, now_ms)
+        enqueue_if_enabled(
+            DESTINATION,
+            &self.log,
+            &self.switches,
+            &mut self.queue,
+            ride_id,
+            now_ms,
+        )
     }
 
     fn run(&mut self, credential: &mut RunCredential, now_ms: i64) -> SyncRunReport {
         run_due(
             SyncRunPorts {
+                destination: DESTINATION,
                 switches: &self.switches,
                 queue: &mut self.queue,
                 secrets: &self.secrets,
@@ -828,10 +836,14 @@ fn the_switch_on_prompt_counts_the_earlier_rides_and_upload_queues_them_oldest_f
 
     // Three finalised rides with no sync state: the N of `Upload the N earlier
     // rides?` (Q50 = c).
-    assert_eq!(earlier_ride_count(&h.log, &h.queue).unwrap(), 3);
+    assert_eq!(
+        earlier_ride_count(DESTINATION, &h.log, &h.queue).unwrap(),
+        3
+    );
 
     // While `ride upload` is off nothing is queued even if the answer is Upload.
     let queued = enqueue_earlier_rides(
+        DESTINATION,
         EarlierRidesAnswer::Upload,
         &h.log,
         &h.log,
@@ -846,6 +858,7 @@ fn the_switch_on_prompt_counts_the_earlier_rides_and_upload_queues_them_oldest_f
     // Switch on: the athlete answers `Keep local` — nothing is queued.
     h.ride_upload(true);
     let kept = enqueue_earlier_rides(
+        DESTINATION,
         EarlierRidesAnswer::KeepLocal,
         &h.log,
         &h.log,
@@ -861,11 +874,15 @@ fn the_switch_on_prompt_counts_the_earlier_rides_and_upload_queues_them_oldest_f
     // A ride finished while the switch is on is not part of the earlier set.
     let fourth = seed_free_ride(&mut h.log, "ride-now", START_MS + 360_000, 350);
     assert!(h.enqueue(fourth.as_str(), now_ms).unwrap());
-    assert_eq!(earlier_ride_count(&h.log, &h.queue).unwrap(), 3);
+    assert_eq!(
+        earlier_ride_count(DESTINATION, &h.log, &h.queue).unwrap(),
+        3
+    );
 
     // The answer `Upload` queues the three earlier rides, oldest first, each
     // with one queue row carrying its own start time and one manual audit row.
     let queued = enqueue_earlier_rides(
+        DESTINATION,
         EarlierRidesAnswer::Upload,
         &h.log,
         &h.log,
@@ -876,7 +893,10 @@ fn the_switch_on_prompt_counts_the_earlier_rides_and_upload_queues_them_oldest_f
     .unwrap();
     assert_eq!(queued, 3);
     assert_eq!(h.queue.pending_count(DESTINATION).unwrap(), 4);
-    assert_eq!(earlier_ride_count(&h.log, &h.queue).unwrap(), 0);
+    assert_eq!(
+        earlier_ride_count(DESTINATION, &h.log, &h.queue).unwrap(),
+        0
+    );
 
     let due: Vec<String> = h
         .queue
@@ -923,6 +943,7 @@ fn the_switch_on_prompt_counts_the_earlier_rides_and_upload_queues_them_oldest_f
 
     // A second `Upload` answer has nothing left to queue.
     let again = enqueue_earlier_rides(
+        DESTINATION,
         EarlierRidesAnswer::Upload,
         &h.log,
         &h.log,
@@ -937,7 +958,10 @@ fn the_switch_on_prompt_counts_the_earlier_rides_and_upload_queues_them_oldest_f
     let mut credential = RunCredential::saved();
     let ran = h.run(&mut credential, now_ms + 2_000);
     assert_eq!(ran.synced, 4);
-    assert_eq!(earlier_ride_count(&h.log, &h.queue).unwrap(), 0);
+    assert_eq!(
+        earlier_ride_count(DESTINATION, &h.log, &h.queue).unwrap(),
+        0
+    );
 }
 
 #[test]
@@ -971,6 +995,7 @@ fn the_manual_run_attempts_a_waiting_row_early_and_records_actor_manual() {
     // the waiting row anyway and records actor `manual`.
     let manual = run_now(
         SyncRunPorts {
+            destination: DESTINATION,
             switches: &h.switches,
             queue: &mut h.queue,
             secrets: &h.secrets,
@@ -999,6 +1024,7 @@ fn the_manual_run_attempts_a_waiting_row_early_and_records_actor_manual() {
     let before = h.upload.call_count();
     let refused = run_now(
         SyncRunPorts {
+            destination: DESTINATION,
             switches: &h.switches,
             queue: &mut h.queue,
             secrets: &h.secrets,
@@ -1028,6 +1054,7 @@ fn the_manual_run_attempts_a_waiting_row_early_and_records_actor_manual() {
     });
     let repaired = attempt_ride_now(
         SyncRunPorts {
+            destination: DESTINATION,
             switches: &h.switches,
             queue: &mut h.queue,
             secrets: &h.secrets,
@@ -1050,6 +1077,7 @@ fn the_manual_run_attempts_a_waiting_row_early_and_records_actor_manual() {
     let mut credential = RunCredential::saved();
     let err = attempt_ride_now(
         SyncRunPorts {
+            destination: DESTINATION,
             switches: &h.switches,
             queue: &mut h.queue,
             secrets: &h.secrets,

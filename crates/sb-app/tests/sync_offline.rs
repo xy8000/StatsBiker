@@ -121,13 +121,21 @@ impl Offline {
     }
 
     fn enqueue(&mut self, ride_id: &str, now_ms: i64) -> bool {
-        enqueue_if_enabled(&self.log, &self.switches, &mut self.queue, ride_id, now_ms)
-            .expect("the enqueue answers")
+        enqueue_if_enabled(
+            DESTINATION,
+            &self.log,
+            &self.switches,
+            &mut self.queue,
+            ride_id,
+            now_ms,
+        )
+        .expect("the enqueue answers")
     }
 
     fn run(&mut self, credential: &mut RunCredential, now_ms: i64) -> sb_app::SyncRunReport {
         run_due(
             SyncRunPorts {
+                destination: DESTINATION,
                 switches: &self.switches,
                 queue: &mut self.queue,
                 secrets: &self.secrets,
@@ -168,6 +176,7 @@ fn with_every_switch_off_the_finish_path_and_the_upload_seam_make_zero_upload_ca
     // The one-shot upload seam refuses non-retryably before any port call:
     // the panicking double is never reached.
     let error = upload_finalised_ride(
+        DESTINATION,
         &off.log,
         &off.log,
         &off.switches,
@@ -256,6 +265,7 @@ fn with_ride_upload_on_no_credential_an_empty_keystore_or_an_empty_queue_makes_z
     let mut empty = InMemorySyncQueue::new();
     let report = run_due(
         SyncRunPorts {
+            destination: DESTINATION,
             switches: &off.switches,
             queue: &mut empty,
             secrets: &off.secrets,

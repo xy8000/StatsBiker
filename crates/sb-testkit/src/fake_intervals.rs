@@ -36,6 +36,19 @@
 //! `FakeAnswer::activity_missing` and the server's `script_activity` /
 //! `script_activity_missing` script the unchanged, edited and deleted answers.
 //!
+//! **The scripted Strava answers** (BE-80, SYNC-11; Strava API docs
+//! `developers.strava.com/docs/uploads/` and `/docs/rate-limits/`, read
+//! 2026-12-26): [`FakeAnswer::strava_upload_created`] is the documented
+//! `201 Created` upload status object naming the upload in `id` / `id_str`,
+//! [`FakeAnswer::strava_upload_error`] the same object with a processing
+//! `error`, and [`FakeAnswer::strava_upload_rate_limited`] the documented
+//! `429` with `X-RateLimit-Limit`, `X-RateLimit-Usage` and the answer's own
+//! `Date` header. The server answers both destinations' paths on its one
+//! loopback port; the Strava client's token is asserted with
+//! [`CapturedRequest::has_bearer_auth`] (`Authorization: Bearer <token>`) and
+//! its form fields with [`CapturedRequest::form_field`]. No Strava credential
+//! lives in this server: the token is whatever the test passes.
+//!
 //! **What the tests assert about a captured request:** the `external_id` query
 //! parameter (`external_id=statsbiker:<ride id>`), the multipart part names
 //! and the bytes of the `file` part, and the HTTP Basic `API_KEY:<dummy>`
@@ -63,6 +76,10 @@ pub const UNSCRIPTED_BODY: &str = r#"{"error":"fake intervals server: no scripte
 /// The stand-in body of the scripted 429 answers; the adapter reads the status
 /// code and the `Retry-After` header, not the body.
 const RATE_LIMITED_BODY: &str = r#"{"error":"rate limited"}"#;
+
+/// The documented Strava body of a `429 Too Many Requests` (BE-80, SYNC-11:
+/// "along with a JSON error message").
+const STRAVA_RATE_LIMITED_BODY: &str = r#"{"message":"Rate Limit Exceeded","errors":[{"resource":"Application","field":"rate limit","code":"exceeded"}]}"#;
 
 /// How the captured `Authorization` value is printed by `Debug`/`Display`.
 const REDACTED: &str = "••••";
@@ -163,6 +180,64 @@ impl FakeAnswer {
     /// activity is gone (`remoteMissing`).
     pub fn activity_missing() -> Self {
         Self::new(404, r#"{"error":"activity not found"}"#)
+    }
+
+    /// The documented Strava `201 Created` answer of a created upload (BE-80,
+    /// SYNC-11): the upload status object naming the upload in `id` and
+    /// `id_str` with a null `error`.
+    pub fn strava_upload_created(upload_id: &str) -> Self {
+        Self::new(201, strava_upload_created_body(upload_id))
+    }
+
+    /// The documented Strava `201` answer with a processing `error` (the
+    /// duplicate-file example of the docs): the upload was accepted but the
+    /// destination reports the file could not become a new activity.
+    pub fn strava_upload_error(upload_id: &str, error: &str) -> Self {
+        Self::new(201, strava_upload_error_body(upload_id, error))
+    }
+
+    /// The documented Strava `429 Too Many Requests` answer of the rate-limit
+    /// page (BE-80, SYNC-11): the two `X-RateLimit-Limit` /
+    /// `X-RateLimit-Usage` header pairs (`"<short>,<daily>"`), the answer's
+    /// own `Date` header and the JSON error body.
+    pub fn strava_upload_rate_limited(limit: &str, usage: &str, date_http_date: &str) -> Self {
+        Self::new(429, STRAVA_RATE_LIMITED_BODY)
+            .with_header("X-RateLimit-Limit", limit)
+            .with_header("X-RateLimit-Usage", usage)
+            .with_header("Date", date_http_date)
+    }
+}
+
+/// The documented Strava upload status object of a `201 Created` (BE-80,
+/// SYNC-11; `developers.strava.com/docs/uploads/`): `id`, `id_str`,
+/// `external_id`, the null `error`, the English `status` and the null
+/// `activity_id` (the activity id is answered by the status poll).
+pub fn strava_upload_created_body(upload_id: &str) -> String {
+    let numeric = strava_numeric_id(upload_id);
+    format!(
+        r#"{{"id":{numeric},"id_str":{},"external_id":null,"error":null,"status":"Your activity is still being processed.","activity_id":null}}"#,
+        json_string(upload_id)
+    )
+}
+
+/// The documented Strava upload status object with a processing `error` (the
+/// docs' duplicate-file example); `error` is escaped, never printed raw.
+pub fn strava_upload_error_body(upload_id: &str, error: &str) -> String {
+    let numeric = strava_numeric_id(upload_id);
+    format!(
+        r#"{{"id":{numeric},"id_str":{},"external_id":null,"error":{},"status":"There was an error processing your activity.","activity_id":null}}"#,
+        json_string(upload_id),
+        json_string(error)
+    )
+}
+
+/// The numeric `id` of the upload status object: the upload id when it is a
+/// plain number, `0` otherwise (the adapter reads `id_str` first).
+fn strava_numeric_id(upload_id: &str) -> String {
+    if !upload_id.is_empty() && upload_id.bytes().all(|byte| byte.is_ascii_digit()) {
+        upload_id.to_string()
+    } else {
+        "0".to_string()
     }
 }
 
@@ -558,6 +633,35 @@ impl CapturedRequest {
         let credentials = format!("API_KEY:{api_key}");
         let expected = format!("Basic {}", base64_encode(credentials.as_bytes()));
         value == expected
+    }
+
+    /// Whether the `Authorization` header is the Strava bearer form
+    /// (`Bearer <token>`) with exactly this token (BE-80, SYNC-11).
+    pub fn has_bearer_auth(&self, token: &str) -> bool {
+        match self.authorization() {
+            Some(value) => value == format!("Bearer {token}"),
+            None => false,
+        }
+    }
+
+    /// Assert that the `Authorization` header is `Bearer <token>` with the
+    /// expected dummy token. The failure message never prints the header
+    /// value or the token.
+    pub fn assert_bearer_auth(&self, token: &str) {
+        match self.authorization() {
+            None => panic!("request carries no Authorization header"),
+            Some(_) if self.has_bearer_auth(token) => {}
+            Some(_) => {
+                panic!("Authorization header is not the Bearer form with the expected token")
+            }
+        }
+    }
+
+    /// The text value of one multipart form field (a part without a file
+    /// name), e.g. the Strava `external_id`, `data_type` or `name` fields.
+    pub fn form_field(&self, name: &str) -> Option<String> {
+        self.part(name)
+            .map(|part| String::from_utf8_lossy(&part.bytes).into_owned())
     }
 
     /// Assert that the query carries `external_id=statsbiker:<ride id>`.

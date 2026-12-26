@@ -130,11 +130,19 @@ impl Harness {
     }
 
     fn enqueue(&mut self, ride_id: &str, now_ms: i64) -> Result<bool, AppError> {
-        enqueue_if_enabled(&self.log, &self.switches, &mut self.queue, ride_id, now_ms)
+        enqueue_if_enabled(
+            DESTINATION,
+            &self.log,
+            &self.switches,
+            &mut self.queue,
+            ride_id,
+            now_ms,
+        )
     }
 
     fn ports(&mut self) -> SyncRunPorts<'_> {
         SyncRunPorts {
+            destination: DESTINATION,
             switches: &self.switches,
             queue: &mut self.queue,
             secrets: &self.secrets,
@@ -155,7 +163,7 @@ impl Harness {
         ride_id: &str,
         now_ms: i64,
     ) -> Result<SyncRunReport, AppError> {
-        repair(self.ports(), credential, ride_id, DESTINATION, now_ms)
+        repair(self.ports(), credential, ride_id, now_ms)
     }
 
     fn audit_rows(&self) -> Vec<SyncAuditEntry> {

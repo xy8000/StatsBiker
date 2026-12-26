@@ -178,6 +178,7 @@ impl Harness {
 
     fn ports(&mut self) -> SyncRunPorts<'_> {
         SyncRunPorts {
+            destination: DESTINATION,
             switches: &self.switches,
             queue: &mut self.queue,
             secrets: &self.secrets,
@@ -389,14 +390,8 @@ fn detach_clears_the_remote_link_and_the_ride_is_not_uploaded_until_a_manual_rep
 
     // A manual repair is the only path that queues and re-uploads it again;
     // it records the remote id the destination answers.
-    let repaired = repair(
-        h.ports(),
-        &mut credential,
-        ride.as_str(),
-        DESTINATION,
-        NOW_MS + 3_000,
-    )
-    .expect("repair answers");
+    let repaired =
+        repair(h.ports(), &mut credential, ride.as_str(), NOW_MS + 3_000).expect("repair answers");
     assert_eq!(repaired.attempted, 1);
     assert_eq!(repaired.synced, 1);
     assert_eq!(repaired.stop, None);
@@ -476,14 +471,8 @@ fn remote_missing_keep_local_keeps_the_marker_marks_it_closed_and_only_a_repair_
     assert_eq!(h.log.read_record(&ride).unwrap(), record_before);
 
     // Repair is the one path that re-uploads and records a NEW remote id.
-    let repaired = repair(
-        h.ports(),
-        &mut credential,
-        ride.as_str(),
-        DESTINATION,
-        NOW_MS + 3_000,
-    )
-    .expect("repair answers");
+    let repaired =
+        repair(h.ports(), &mut credential, ride.as_str(), NOW_MS + 3_000).expect("repair answers");
     assert_eq!(repaired.synced, 1);
     assert_eq!(h.upload.call_count(), 1);
     let reuploaded = h.queue.ride_state(&ride, DESTINATION).unwrap().unwrap();

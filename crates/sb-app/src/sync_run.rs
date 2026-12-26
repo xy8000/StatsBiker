@@ -1,7 +1,12 @@
-//! The sync run (BE-60, SYNC-02, SYNC-06, SYNC-07, SYNC-09, D-V4-10).
+//! The sync run (BE-60, BE-80, SYNC-02, SYNC-06, SYNC-07, SYNC-09, SYNC-11,
+//! D-V4-10).
 //!
-//! One pass over the queue of the one destination of the slice (Intervals.icu,
-//! D-V4-2), plus the two enqueue paths a finished ride takes:
+//! One pass over the queue of **one destination** — the Intervals.icu
+//! destination of D-V4-2 or the Strava destination of BE-80, named by
+//! [`SyncRunPorts::destination`], each with its own switches row, its own
+//! credential under `statsbiker.sync.<destination>` and its own upload adapter
+//! (one `UploadPort` per destination, wired in the shell) — plus the two
+//! enqueue paths a finished ride takes:
 //!
 //! * [`enqueue_if_enabled`] — the finish path: queues a finalised ride (its own
 //!   start time and its content hash, SYNC-02) only while `ride upload` is on
@@ -74,17 +79,17 @@ use crate::error::AppError;
 use crate::sync_dedupe::suppress_duplicate;
 use crate::sync_upload::upload_finalised_ride;
 
-/// The one destination of the slice (D-V4-2, Q43 = a): Intervals.icu.
-const DESTINATION: SyncDestination = SyncDestination::Intervals;
-
 /// The keystore reference the Intervals.icu key lives under (D-V4-12):
-/// `statsbiker.sync.<destination>`.
+/// `statsbiker.sync.<destination>` — the Intervals.icu form of
+/// [`crate::credential_reference`]. Every destination has its own reference
+/// (`statsbiker.sync.strava` for the Strava destination, BE-80).
 pub const CREDENTIAL_REFERENCE: &str = "statsbiker.sync.intervals";
 
 /// The destination's credential as one sync run sees it (BE-60, SYNC-09,
 /// D-V4-12): the state word of the stored credential record — `none`, `saved`
 /// or `rejected` — and nothing else. The key itself lives in [`SecretPort`]
-/// under [`CREDENTIAL_REFERENCE`] and is read only when the state is `saved`.
+/// under the destination's reference (`statsbiker.sync.<destination>`) and is
+/// read only when the state is `saved`.
 ///
 /// The run never stores a credential; it reports a refused key by turning
 /// `state` to `rejected` and stopping ([`RunStop::CredentialRejected`] /
@@ -123,8 +128,15 @@ impl RunCredential {
     }
 }
 
-/// The ports one sync run works over (BE-60).
+/// The ports one sync run works over — the run of **one** destination
+/// (BE-60, BE-80): `destination` names the queue and state rows and the
+/// keystore reference, and `upload` is that destination's adapter, one
+/// `UploadPort` per destination wired in the shell (SYNC-11).
 pub struct SyncRunPorts<'a> {
+    /// The destination this run is for: its switches row, its queue and state
+    /// rows, its audit rows and its keystore reference
+    /// (`statsbiker.sync.<destination>`).
+    pub destination: SyncDestination,
     /// The four switches: `ride upload` off means zero attempts and the queue
     /// rows are kept (Q51 = a, SYNC-16).
     pub switches: &'a dyn SyncSwitchesPort,
@@ -138,7 +150,8 @@ pub struct SyncRunPorts<'a> {
     pub history: &'a dyn HistoryPort,
     /// The ride-file renderer of the upload bytes (BE-56).
     pub file: &'a dyn RideFilePort,
-    /// The destination client (BE-55).
+    /// The destination client of this run's destination (BE-55, BE-80): the
+    /// Intervals.icu adapter or the Strava adapter, chosen by the shell.
     pub upload: &'a dyn UploadPort,
 }
 
@@ -190,8 +203,8 @@ pub enum EarlierRidesAnswer {
     KeepLocal,
 }
 
-/// Queue one finalised ride when `ride upload` is on (BE-60, SYNC-02, SYNC-16,
-/// D-V4-8).
+/// Queue one finalised ride for `destination` when that destination's
+/// `ride upload` is on (BE-60, BE-80, SYNC-02, SYNC-16, D-V4-8).
 ///
 /// The switch is read first: when `ride upload` is off the call answers `false`
 /// and nothing is written — no queue row, no state row, no audit row, no other
@@ -202,41 +215,48 @@ pub enum EarlierRidesAnswer {
 /// `queued` state row and one audit row (`queue` / `queued`, actor
 /// `automatic`). A ride already queued or already `synced` is not queued again
 /// and writes no second audit row (`false`).
+///
+/// Every destination has its own switches row and its own queue rows (BE-58,
+/// BE-80): the shell calls this once per destination of [`SyncDestination::ALL`].
 pub fn enqueue_if_enabled(
+    destination: SyncDestination,
     log: &dyn RideLogPort,
     switches: &dyn SyncSwitchesPort,
     queue: &mut dyn SyncQueuePort,
     ride_id: &str,
     now_ms: i64,
 ) -> Result<bool, AppError> {
-    let stored = switches.sync_switches(DESTINATION)?;
+    let stored = switches.sync_switches(destination)?;
     if !stored.is_on(SyncSwitchKind::RideUpload) {
         return Ok(false);
     }
     let ride = RideId::new(ride_id)?;
-    enqueue_ride(log, queue, &ride, now_ms, SyncActor::Automatic)
+    enqueue_ride(destination, log, queue, &ride, now_ms, SyncActor::Automatic)
 }
 
-/// The earlier rides the switch-on prompt asks about (Q50 = c): every
-/// finalised ride that has no stored sync state for the destination yet — the
-/// rides finished while `ride upload` was off. Merged duplicates and
-/// tombstoned rides are excluded by the history read port.
+/// The earlier rides the switch-on prompt asks about (Q50 = c, BE-80): every
+/// finalised ride that has no stored sync state for `destination` yet — the
+/// rides finished while that destination's `ride upload` was off. Merged
+/// duplicates and tombstoned rides are excluded by the history read port.
 pub fn earlier_ride_count(
+    destination: SyncDestination,
     history: &dyn HistoryPort,
     queue: &dyn SyncQueuePort,
 ) -> Result<u32, AppError> {
-    let count = earlier_rides(history, queue)?.len();
+    let count = earlier_rides(destination, history, queue)?.len();
     Ok(u32::try_from(count).unwrap_or(u32::MAX))
 }
 
-/// Apply the athlete's answer to `Upload the N earlier rides?` (Q50 = c) and
-/// answer how many rides were queued.
+/// Apply the athlete's answer to `Upload the N earlier rides?` (Q50 = c, BE-80)
+/// for `destination` and answer how many rides were queued.
 ///
 /// `KeepLocal` queues nothing. `Upload` queues every earlier ride oldest first
 /// — one queue row, the `queued` state row and one audit row (actor `manual`)
-/// each — and answers the count. Nothing is queued while `ride upload` is
-/// off: the switch rule of SYNC-16 holds for the switch-on branch too.
+/// each — and answers the count. Nothing is queued while that destination's
+/// `ride upload` is off: the switch rule of SYNC-16 holds for the switch-on
+/// branch too.
 pub fn enqueue_earlier_rides(
+    destination: SyncDestination,
     answer: EarlierRidesAnswer,
     log: &dyn RideLogPort,
     history: &dyn HistoryPort,
@@ -247,13 +267,13 @@ pub fn enqueue_earlier_rides(
     if answer == EarlierRidesAnswer::KeepLocal {
         return Ok(0);
     }
-    let stored = switches.sync_switches(DESTINATION)?;
+    let stored = switches.sync_switches(destination)?;
     if !stored.is_on(SyncSwitchKind::RideUpload) {
         return Ok(0);
     }
     let mut queued = 0u32;
-    for ride in earlier_rides(history, queue)? {
-        if enqueue_ride(log, queue, &ride, now_ms, SyncActor::Manual)? {
+    for ride in earlier_rides(destination, history, queue)? {
+        if enqueue_ride(destination, log, queue, &ride, now_ms, SyncActor::Manual)? {
             queued = queued.saturating_add(1);
         }
     }
@@ -343,17 +363,19 @@ pub enum Prelude {
     Stopped(RunStop),
 }
 
-/// The prelude every attempt path shares (BE-60, BE-62, BE-64): the switch
-/// first (Q51 = a, SYNC-16 — off keeps the rows and attempts nothing), then
-/// the credential state (`none`/`rejected` make no request, SYNC-09), then
-/// the key read from the keystore (D-V4-12). The key crosses as a [`Secret`]
-/// and never reaches a state row, an audit row or an error line.
+/// The prelude every attempt path shares (BE-60, BE-62, BE-64, BE-80): the
+/// switch first (Q51 = a, SYNC-16 — off keeps the rows and attempts nothing),
+/// then the credential state (`none`/`rejected` make no request, SYNC-09),
+/// then the key read from the keystore under the destination's reference
+/// (D-V4-12). The key crosses as a [`Secret`] and never reaches a state row,
+/// an audit row or an error line.
 pub fn attempt_prelude(
+    destination: SyncDestination,
     switches: &dyn SyncSwitchesPort,
     secrets: &dyn SecretPort,
     credential: &RunCredential,
 ) -> Result<Prelude, AppError> {
-    let stored = switches.sync_switches(DESTINATION)?;
+    let stored = switches.sync_switches(destination)?;
     if !stored.is_on(SyncSwitchKind::RideUpload) {
         return Ok(Prelude::Stopped(RunStop::SwitchOff));
     }
@@ -364,7 +386,7 @@ pub fn attempt_prelude(
         }
         SyncCredentialState::Saved => {}
     }
-    let key = match secrets.read(CREDENTIAL_REFERENCE) {
+    let key = match secrets.read(&crate::sync_credential::credential_reference(destination)) {
         Ok(Some(key)) => key,
         Ok(None) => return Ok(Prelude::Stopped(RunStop::NoCredential)),
         Err(PortError::SecretUnavailable) => {
@@ -412,6 +434,7 @@ pub(crate) enum Attempted {
 ///   failed attempt with no HTTP status.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn attempt_job(
+    destination: SyncDestination,
     queue: &mut dyn SyncQueuePort,
     log: &dyn RideLogPort,
     history: &dyn HistoryPort,
@@ -425,9 +448,10 @@ pub(crate) fn attempt_job(
     actor: SyncActor,
 ) -> Result<Attempted, AppError> {
     let attempt = job.attempts.saturating_add(1);
-    queue.mark_uploading(&job.ride_id, DESTINATION, attempt, now_ms)?;
+    queue.mark_uploading(&job.ride_id, destination, attempt, now_ms)?;
 
     let answer = upload_finalised_ride(
+        destination,
         log,
         history,
         switches,
@@ -442,7 +466,15 @@ pub(crate) fn attempt_job(
             // The attempt could not be sent at all (a tombstoned ride, a
             // merge, a failed render): recorded as a failed attempt, never
             // left `uploading`.
-            record_path_failure(queue, &job.ride_id, attempt, &error, now_ms, actor)?;
+            record_path_failure(
+                destination,
+                queue,
+                &job.ride_id,
+                attempt,
+                &error,
+                now_ms,
+                actor,
+            )?;
             return Ok(Attempted::Failed);
         }
     };
@@ -457,7 +489,7 @@ pub(crate) fn attempt_job(
                 let error_text = "the destination's answer named no remote id";
                 queue.record_failure(
                     &job.ride_id,
-                    DESTINATION,
+                    destination,
                     &SyncFailure {
                         attempt,
                         next_attempt_at_ms: wait_instant(
@@ -472,6 +504,7 @@ pub(crate) fn attempt_job(
                     },
                 )?;
                 append_audit(
+                    destination,
                     queue,
                     &job.ride_id,
                     AuditDraft {
@@ -485,8 +518,9 @@ pub(crate) fn attempt_job(
                 )?;
                 return Ok(Attempted::Failed);
             };
-            queue.record_uploaded(&job.ride_id, DESTINATION, remote_id, now_ms)?;
+            queue.record_uploaded(&job.ride_id, destination, remote_id, now_ms)?;
             append_audit(
+                destination,
                 queue,
                 &job.ride_id,
                 AuditDraft {
@@ -507,7 +541,7 @@ pub(crate) fn attempt_job(
                 // attempt (SYNC-06, SYNC-09, D-V4-10).
                 queue.record_auth_stop(
                     &job.ride_id,
-                    DESTINATION,
+                    destination,
                     attempt,
                     answer.http_status,
                     answer.error_text.as_deref(),
@@ -515,6 +549,7 @@ pub(crate) fn attempt_job(
                 )?;
                 credential.state = SyncCredentialState::Rejected;
                 append_audit(
+                    destination,
                     queue,
                     &job.ride_id,
                     AuditDraft {
@@ -530,7 +565,7 @@ pub(crate) fn attempt_job(
             }
             queue.record_failure(
                 &job.ride_id,
-                DESTINATION,
+                destination,
                 &SyncFailure {
                     attempt,
                     next_attempt_at_ms: wait_instant(
@@ -545,6 +580,7 @@ pub(crate) fn attempt_job(
                 },
             )?;
             append_audit(
+                destination,
                 queue,
                 &job.ride_id,
                 AuditDraft {
@@ -575,6 +611,7 @@ fn run(
     actor: SyncActor,
 ) -> Result<SyncRunReport, AppError> {
     let SyncRunPorts {
+        destination,
         switches,
         queue,
         secrets,
@@ -585,7 +622,7 @@ fn run(
     } = ports;
     let mut report = SyncRunReport::default();
 
-    let key = match attempt_prelude(switches, secrets, credential)? {
+    let key = match attempt_prelude(destination, switches, secrets, credential)? {
         Prelude::Ready(key) => key,
         Prelude::Stopped(stop) => {
             report.stop = Some(stop);
@@ -594,9 +631,9 @@ fn run(
     };
 
     let jobs = match selection {
-        Selection::Due => queue.due(DESTINATION, now_ms)?,
-        Selection::All => queue.queue_rows(DESTINATION)?,
-        Selection::Ride(ride) => queue.queue_row(&ride, DESTINATION)?.into_iter().collect(),
+        Selection::Due => queue.due(destination, now_ms)?,
+        Selection::All => queue.queue_rows(destination)?,
+        Selection::Ride(ride) => queue.queue_row(&ride, destination)?.into_iter().collect(),
     };
     for job in jobs {
         // A ride that was deleted after it reached the queue is never
@@ -605,7 +642,7 @@ fn run(
         // this guard drops a stale row if one ever reaches the runner. No
         // request, no state move and no audit row for a tombstoned ride.
         if log.finalisation(&job.ride_id)?.is_none() {
-            queue.forget_ride(&job.ride_id, DESTINATION)?;
+            queue.forget_ride(&job.ride_id, destination)?;
             continue;
         }
         // BE-63, SYNC-04: duplicate suppression before the attempt. A ride
@@ -619,7 +656,18 @@ fn run(
         }
         report.attempted = report.attempted.saturating_add(1);
         match attempt_job(
-            queue, log, history, switches, file, upload, credential, &key, &job, now_ms, actor,
+            destination,
+            queue,
+            log,
+            history,
+            switches,
+            file,
+            upload,
+            credential,
+            &key,
+            &job,
+            now_ms,
+            actor,
         )? {
             Attempted::Synced => report.synced = report.synced.saturating_add(1),
             Attempted::Failed => report.failed = report.failed.saturating_add(1),
@@ -633,9 +681,11 @@ fn run(
     Ok(report)
 }
 
-/// The earlier rides of the switch-on prompt: finalised rides (oldest first)
-/// that carry no stored sync state for the destination yet.
+/// The earlier rides of the switch-on prompt for `destination`: finalised
+/// rides (oldest first) that carry no stored sync state for the destination
+/// yet.
 fn earlier_rides(
+    destination: SyncDestination,
     history: &dyn HistoryPort,
     queue: &dyn SyncQueuePort,
 ) -> Result<Vec<RideId>, AppError> {
@@ -647,18 +697,19 @@ fn earlier_rides(
     })?;
     let mut earlier = Vec::new();
     for ride in listing {
-        if queue.ride_state(&ride.ride_id, DESTINATION)?.is_none() {
+        if queue.ride_state(&ride.ride_id, destination)?.is_none() {
             earlier.push(ride.ride_id);
         }
     }
     Ok(earlier)
 }
 
-/// Queue one finalised ride: one queue row (its own start time as
-/// `queued_at_ms`, its stored content hash), the `queued` state row and one
-/// audit row with `actor`. Answers whether anything was queued — a ride
-/// already queued or already `synced` is left as it is (BE-63).
+/// Queue one finalised ride for `destination`: one queue row (its own start
+/// time as `queued_at_ms`, its stored content hash), the `queued` state row
+/// and one audit row with `actor`. Answers whether anything was queued — a
+/// ride already queued or already `synced` is left as it is (BE-63).
 fn enqueue_ride(
+    destination: SyncDestination,
     log: &dyn RideLogPort,
     queue: &mut dyn SyncQueuePort,
     ride: &RideId,
@@ -672,11 +723,11 @@ fn enqueue_ride(
     let Some(record) = log.read_record(ride)? else {
         return Err(not_found());
     };
-    if queue.queue_row(ride, DESTINATION)?.is_some() {
+    if queue.queue_row(ride, destination)?.is_some() {
         return Ok(false);
     }
     if queue
-        .ride_state(ride, DESTINATION)?
+        .ride_state(ride, destination)?
         .is_some_and(|state| state.state == SyncState::Synced)
     {
         return Ok(false);
@@ -686,8 +737,9 @@ fn enqueue_ride(
             "the ride start time is outside the supported epoch-millisecond range".to_string(),
         ))
     })?;
-    queue.enqueue(ride, DESTINATION, started_at_ms, &finalised.content_hash)?;
+    queue.enqueue(ride, destination, started_at_ms, &finalised.content_hash)?;
     append_audit(
+        destination,
         queue,
         ride,
         AuditDraft {
@@ -707,6 +759,7 @@ fn enqueue_ride(
 /// the ladder step, a permanent one schedules nothing, and no request was made
 /// so `http_status` stays `None`.
 fn record_path_failure(
+    destination: SyncDestination,
     queue: &mut dyn SyncQueuePort,
     ride: &RideId,
     attempt: u32,
@@ -722,7 +775,7 @@ fn record_path_failure(
     let error_text = error.to_string();
     queue.record_failure(
         ride,
-        DESTINATION,
+        destination,
         &SyncFailure {
             attempt,
             next_attempt_at_ms,
@@ -732,6 +785,7 @@ fn record_path_failure(
         },
     )?;
     append_audit(
+        destination,
         queue,
         ride,
         AuditDraft {
@@ -774,8 +828,10 @@ struct AuditDraft<'a> {
     actor: SyncActor,
 }
 
-/// Append one ride-upload audit row to the append-only log (BE-58, SYNC-07).
+/// Append one ride-upload audit row of `destination` to the append-only log
+/// (BE-58, SYNC-07, BE-80).
 fn append_audit(
+    destination: SyncDestination,
     queue: &mut dyn SyncQueuePort,
     ride: &RideId,
     draft: AuditDraft<'_>,
@@ -783,7 +839,7 @@ fn append_audit(
     queue.audit_append(&SyncAuditEntry {
         ride_id: Some(ride.clone()),
         at_ms: draft.at_ms,
-        destination: DESTINATION,
+        destination,
         category: AUDIT_CATEGORY_RIDE_UPLOAD.to_string(),
         event: draft.event.to_string(),
         outcome: draft.outcome.to_string(),

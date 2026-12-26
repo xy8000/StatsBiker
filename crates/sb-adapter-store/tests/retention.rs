@@ -1125,7 +1125,7 @@ fn the_tombstone_and_triggers_enforce_the_one_deletion_path() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 29, "migration 29 is recorded in user_version");
+    assert_eq!(version, 30, "migration 30 is recorded in user_version");
 
     // `ride_deletions` is a STRICT, typed table with no JSON or BLOB column.
     let mut stmt = raw.prepare("PRAGMA table_info(ride_deletions)").unwrap();
