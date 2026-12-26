@@ -1125,7 +1125,7 @@ fn the_tombstone_and_triggers_enforce_the_one_deletion_path() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 31, "migration 31 is recorded in user_version");
+    assert_eq!(version, 32, "migration 32 is recorded in user_version");
 
     // `ride_deletions` is a STRICT, typed table with no JSON or BLOB column.
     let mut stmt = raw.prepare("PRAGMA table_info(ride_deletions)").unwrap();
@@ -1184,6 +1184,7 @@ fn the_tombstone_and_triggers_enforce_the_one_deletion_path() {
     assert_eq!(
         triggers,
         vec![
+            "ride_headers_import_provenance_insert".to_string(),
             "ride_headers_max_hr_pair_insert".to_string(),
             "ride_headers_no_delete".to_string(),
             "ride_headers_no_update".to_string(),

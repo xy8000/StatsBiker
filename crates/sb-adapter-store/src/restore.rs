@@ -43,7 +43,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use rusqlite::{Transaction, params};
-use sb_domain::RideId;
+use sb_domain::{ImportProvenance, RideId};
 use sb_ports::{
     FULL_STORE_FORMAT_VERSION, PortError, RestoreReport, RideLogPort, StoreRestorePort,
 };
@@ -343,6 +343,15 @@ struct HeaderRow {
     max_hr_source: Option<String>,
     free_ride: bool,
     plan_checksum: Option<String>,
+    // Migration 32 (BE-82): an imported ride's provenance. Optional with a
+    // default, so a document written before migration 32 (and every format-1
+    // document) restores its rides with no provenance, as they had none.
+    #[serde(default)]
+    import_source: Option<String>,
+    #[serde(default)]
+    import_activity_id: Option<String>,
+    #[serde(default)]
+    import_format: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1061,12 +1070,22 @@ fn write_settings(tx: &Transaction<'_>, settings: &SettingsRow) -> Result<(), Po
 
 fn write_ride(tx: &Transaction<'_>, ride: &RideRow) -> Result<(), PortError> {
     let header = &ride.header;
+    // BE-82: the provenance columns are validated the way the domain reads
+    // them (all set or none, a known source and format) — a corrupt document
+    // is refused whole, never partly written.
+    ImportProvenance::from_stored(
+        header.import_source.as_deref(),
+        header.import_activity_id.clone(),
+        header.import_format.as_deref(),
+    )
+    .map_err(|error| PortError::Store(format!("invalid restore document: {error}")))?;
     tx.execute(
         "INSERT INTO ride_headers \
          (ride_id, schema_version, started_at_ms, base_ftp_w, start_scale_n, step_count, \
           effective_ftp_w, zone_model, max_hr_bpm, start_mode, start_mode_source, \
-          max_hr_source, free_ride, plan_checksum) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+          max_hr_source, free_ride, plan_checksum, import_source, import_activity_id, \
+          import_format) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
         params![
             header.ride_id,
             header.schema_version,
@@ -1081,7 +1100,10 @@ fn write_ride(tx: &Transaction<'_>, ride: &RideRow) -> Result<(), PortError> {
             header.start_mode_source,
             header.max_hr_source,
             i64::from(header.free_ride),
-            header.plan_checksum
+            header.plan_checksum,
+            header.import_source,
+            header.import_activity_id,
+            header.import_format
         ],
     )
     .map_err(db_error)?;

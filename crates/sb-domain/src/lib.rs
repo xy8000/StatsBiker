@@ -27,6 +27,7 @@ pub mod free_target;
 pub mod gap;
 pub mod gear;
 pub mod hr_zone;
+pub mod import;
 pub mod mode;
 pub mod notice;
 pub mod pause;
@@ -80,6 +81,10 @@ pub use hr_zone::{
     MAX_HR_ESTIMATE_MAX_AGE, MAX_HR_ESTIMATE_MIN_AGE, MAX_HR_MAX_BPM, MAX_HR_MIN_BPM,
     MAX_HR_TYPICAL_DEVIATION, MaxHr, MaxHrSource, estimate_max_hr, hr_zone_times, hr_zones,
     ride_hr_zone_times,
+};
+pub use import::{
+    IMPORT_ACTIVITY_ID_MAX_CHARS, ImportFormat, ImportProvenance, ImportSource, ImportedActivity,
+    import_ride_id, imported_ride_record,
 };
 pub use mode::ControlMode;
 pub use notice::{

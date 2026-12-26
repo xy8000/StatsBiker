@@ -345,9 +345,10 @@ fn migration_31_applies_on_a_fresh_store_and_on_a_store_at_30() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 31, "migration 31 is recorded in user_version");
+    assert_eq!(version, 32, "migration 32 is recorded in user_version");
     // Roll back to a store at 30: only the migration-31 table is gone.
     raw.execute("DROP TABLE sync_field_mapping", []).unwrap();
+    undo_import_provenance(&raw);
     raw.pragma_update(None, "user_version", 30).unwrap();
     drop(raw);
 
@@ -356,7 +357,7 @@ fn migration_31_applies_on_a_fresh_store_and_on_a_store_at_30() {
         .unwrap()
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 31);
+    assert_eq!(version, 32);
     assert_eq!(
         store.field_mapping(SyncDestination::Intervals).unwrap(),
         FieldMapping::defaults(SyncDestination::Intervals)
@@ -385,4 +386,18 @@ fn the_sqlite_adapter_passes_the_field_mapping_port_contract() {
         Box::new(SqliteStore::open(&path).expect("open fresh database"))
             as Box<dyn SyncFieldMappingPort>
     });
+}
+
+/// Migration 32 added the three import-provenance columns to `ride_headers`
+/// and the trigger that keeps them whole (BE-82). A rewind that re-runs the
+/// pending migrations undoes them first: `ADD COLUMN` has no `IF NOT EXISTS`
+/// and the column drop needs the trigger gone.
+fn undo_import_provenance(raw: &rusqlite::Connection) {
+    raw.execute_batch(
+        "DROP TRIGGER ride_headers_import_provenance_insert;
+         ALTER TABLE ride_headers DROP COLUMN import_source;
+         ALTER TABLE ride_headers DROP COLUMN import_activity_id;
+         ALTER TABLE ride_headers DROP COLUMN import_format;",
+    )
+    .unwrap();
 }

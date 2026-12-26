@@ -17,20 +17,36 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use sb_domain::{
     Block, CADENCE_MAX_RPM, CADENCE_MIN_RPM, ConnectionLogEntry, ControlMode, DeviceId, DeviceRole,
-    EndedBy, GapCause, HrSample, HrZoneTime, InterventionKind, MAX_REPEATS, MIN_REPEATS,
-    MaxHrSource, Metric, Millis, Plan, PlanChecksum, RIDE_RECORD_SCHEMA_VERSION, RideDevice,
-    RideGap, RideHeader, RideId, RideIntervention, RidePlanSnapshot, RideRecord, SCALE_MAX_N,
-    SCALE_MIN_N, SCALE_STEP_MAX_D, SCALE_STEP_MIN_D, Sample, SegmentKind, SourceId,
+    EndedBy, GapCause, HrSample, HrZoneTime, ImportProvenance, InterventionKind, MAX_REPEATS,
+    MIN_REPEATS, MaxHrSource, Metric, Millis, Plan, PlanChecksum, RIDE_RECORD_SCHEMA_VERSION,
+    RideDevice, RideGap, RideHeader, RideId, RideIntervention, RidePlanSnapshot, RideRecord,
+    SCALE_MAX_N, SCALE_MIN_N, SCALE_STEP_MAX_D, SCALE_STEP_MIN_D, Sample, SegmentKind, SourceId,
     StartModeSource, Target, TargetSpec, Watt, WorkoutId, ride_export, ride_hr_zone_times,
     summarize_ride,
 };
 use sb_ports::{Committed, Finalised, PortError, RideLogPort};
 
-use crate::db::{SqliteStore, db_error};
+use crate::db::{CURRENT_SCHEMA_VERSION, SqliteStore, db_error, pragma_version};
 
 const SELECT_HEADER: &str = "SELECT ride_id, schema_version, started_at_ms, base_ftp_w, \
      start_scale_n, step_count, effective_ftp_w, zone_model, max_hr_bpm, max_hr_source, \
-     start_mode, start_mode_source, free_ride, plan_checksum FROM ride_headers WHERE ride_id = ?1";
+     start_mode, start_mode_source, free_ride, plan_checksum, import_source, import_activity_id, \
+     import_format FROM ride_headers WHERE ride_id = ?1";
+
+/// Which header columns a read may name. The two migration backfills read the
+/// header as the schema looked when they ran — a current-schema SELECT names
+/// the `import_source` columns of migration 32, which a store still at a lower
+/// version does not have yet, and a plain `*` would hide a renamed column.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HeaderColumns {
+    /// The migration-15 backfill: before migration 16 added `max_hr_source`.
+    BeforeMigration16,
+    /// The migration-16 backfill: `max_hr_source` exists, the migration-32
+    /// import provenance does not.
+    BeforeMigration32,
+    /// The current schema.
+    Current,
+}
 
 /// The header read of the migration-15 backfill: migration 15 runs before
 /// migration 16 has added the `max_hr_source` column, so a current-schema
@@ -39,10 +55,17 @@ const SELECT_HEADER_BEFORE_MIGRATION_16: &str = "SELECT ride_id, schema_version,
      base_ftp_w, start_scale_n, step_count, effective_ftp_w, zone_model, max_hr_bpm, start_mode, \
      start_mode_source, free_ride, plan_checksum FROM ride_headers WHERE ride_id = ?1";
 
+/// The header read of the migration-16 backfill: `max_hr_source` exists, the
+/// three `import_source` columns of migration 32 do not yet.
+const SELECT_HEADER_BEFORE_MIGRATION_32: &str = "SELECT ride_id, schema_version, started_at_ms, \
+     base_ftp_w, start_scale_n, step_count, effective_ftp_w, zone_model, max_hr_bpm, max_hr_source, \
+     start_mode, start_mode_source, free_ride, plan_checksum FROM ride_headers WHERE ride_id = ?1";
+
 const INSERT_HEADER: &str = "INSERT INTO ride_headers (ride_id, schema_version, started_at_ms, \
      base_ftp_w, start_scale_n, step_count, effective_ftp_w, zone_model, max_hr_bpm, max_hr_source, \
-     start_mode, start_mode_source, free_ride, plan_checksum) \
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)";
+     start_mode, start_mode_source, free_ride, plan_checksum, import_source, import_activity_id, \
+     import_format) \
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)";
 
 const INSERT_DEVICE: &str = "INSERT INTO ride_devices (ride_id, ordinal, device_id, device_name) \
      VALUES (?1, ?2, ?3, ?4)";
@@ -214,56 +237,99 @@ impl SqliteStore {
             .is_some())
     }
 
-    /// `with_max_hr_source` is false only inside the migration-15 backfill,
-    /// which runs before migration 16 has added the column.
+    /// The header columns the open store's schema carries. A store that was
+    /// rolled back to an older schema (PLT-09, `rollback_pre_migration`) is
+    /// still read through this build: the current-schema SELECT would name a
+    /// column that schema does not have, so the read names the columns of the
+    /// version the file records — migration 16 added `max_hr_source`,
+    /// migration 32 the import provenance. A card that adds another header
+    /// column names its new variant here.
+    fn header_columns(&self) -> Result<HeaderColumns, PortError> {
+        let version = pragma_version(self.conn())?;
+        Ok(if version >= CURRENT_SCHEMA_VERSION {
+            HeaderColumns::Current
+        } else if version >= 16 {
+            HeaderColumns::BeforeMigration32
+        } else {
+            HeaderColumns::BeforeMigration16
+        })
+    }
+
+    /// Read the header with the column set of `columns`: the migration-15 and
+    /// migration-16 backfills run before later migrations have added their
+    /// columns.
     fn read_header_variant(
         &self,
         ride: &RideId,
-        with_max_hr_source: bool,
+        columns: HeaderColumns,
     ) -> Result<Option<RideHeader>, PortError> {
-        let sql = if with_max_hr_source {
-            SELECT_HEADER
-        } else {
-            SELECT_HEADER_BEFORE_MIGRATION_16
+        let sql = match columns {
+            HeaderColumns::Current => SELECT_HEADER,
+            HeaderColumns::BeforeMigration32 => SELECT_HEADER_BEFORE_MIGRATION_32,
+            HeaderColumns::BeforeMigration16 => SELECT_HEADER_BEFORE_MIGRATION_16,
         };
         let raw = self
             .conn()
-            .query_row(sql, [ride.as_str()], |row| {
-                if with_max_hr_source {
-                    Ok(RawHeader {
-                        ride_id: row.get(0)?,
-                        schema_version: row.get(1)?,
-                        started_at_ms: row.get(2)?,
-                        base_ftp_w: row.get(3)?,
-                        start_scale_n: row.get(4)?,
-                        step_count: row.get(5)?,
-                        effective_ftp_w: row.get(6)?,
-                        zone_model: row.get(7)?,
-                        max_hr_bpm: row.get(8)?,
-                        max_hr_source: row.get(9)?,
-                        start_mode: row.get(10)?,
-                        start_mode_source: row.get(11)?,
-                        free_ride: row.get(12)?,
-                        plan_checksum: row.get(13)?,
-                    })
-                } else {
-                    Ok(RawHeader {
-                        ride_id: row.get(0)?,
-                        schema_version: row.get(1)?,
-                        started_at_ms: row.get(2)?,
-                        base_ftp_w: row.get(3)?,
-                        start_scale_n: row.get(4)?,
-                        step_count: row.get(5)?,
-                        effective_ftp_w: row.get(6)?,
-                        zone_model: row.get(7)?,
-                        max_hr_bpm: row.get(8)?,
-                        max_hr_source: None,
-                        start_mode: row.get(9)?,
-                        start_mode_source: row.get(10)?,
-                        free_ride: row.get(11)?,
-                        plan_checksum: row.get(12)?,
-                    })
-                }
+            .query_row(sql, [ride.as_str()], |row| match columns {
+                HeaderColumns::Current => Ok(RawHeader {
+                    ride_id: row.get(0)?,
+                    schema_version: row.get(1)?,
+                    started_at_ms: row.get(2)?,
+                    base_ftp_w: row.get(3)?,
+                    start_scale_n: row.get(4)?,
+                    step_count: row.get(5)?,
+                    effective_ftp_w: row.get(6)?,
+                    zone_model: row.get(7)?,
+                    max_hr_bpm: row.get(8)?,
+                    max_hr_source: row.get(9)?,
+                    start_mode: row.get(10)?,
+                    start_mode_source: row.get(11)?,
+                    free_ride: row.get(12)?,
+                    plan_checksum: row.get(13)?,
+                    import_source: row.get(14)?,
+                    import_activity_id: row.get(15)?,
+                    import_format: row.get(16)?,
+                }),
+                HeaderColumns::BeforeMigration32 => Ok(RawHeader {
+                    ride_id: row.get(0)?,
+                    schema_version: row.get(1)?,
+                    started_at_ms: row.get(2)?,
+                    base_ftp_w: row.get(3)?,
+                    start_scale_n: row.get(4)?,
+                    step_count: row.get(5)?,
+                    effective_ftp_w: row.get(6)?,
+                    zone_model: row.get(7)?,
+                    max_hr_bpm: row.get(8)?,
+                    max_hr_source: row.get(9)?,
+                    start_mode: row.get(10)?,
+                    start_mode_source: row.get(11)?,
+                    free_ride: row.get(12)?,
+                    plan_checksum: row.get(13)?,
+                    // Migration 32 has not run at the migration-16 backfill,
+                    // the only caller of this read.
+                    import_source: None,
+                    import_activity_id: None,
+                    import_format: None,
+                }),
+                HeaderColumns::BeforeMigration16 => Ok(RawHeader {
+                    ride_id: row.get(0)?,
+                    schema_version: row.get(1)?,
+                    started_at_ms: row.get(2)?,
+                    base_ftp_w: row.get(3)?,
+                    start_scale_n: row.get(4)?,
+                    step_count: row.get(5)?,
+                    effective_ftp_w: row.get(6)?,
+                    zone_model: row.get(7)?,
+                    max_hr_bpm: row.get(8)?,
+                    max_hr_source: None,
+                    start_mode: row.get(9)?,
+                    start_mode_source: row.get(10)?,
+                    free_ride: row.get(11)?,
+                    plan_checksum: row.get(12)?,
+                    import_source: None,
+                    import_activity_id: None,
+                    import_format: None,
+                }),
             })
             .optional()
             .map_err(db_error)?;
@@ -616,6 +682,11 @@ struct RawHeader {
     start_mode_source: String,
     free_ride: i64,
     plan_checksum: Option<String>,
+    /// The imported ride's provenance (migration 32, BE-82): the three
+    /// columns are all set or none is.
+    import_source: Option<String>,
+    import_activity_id: Option<String>,
+    import_format: Option<String>,
 }
 
 impl RawHeader {
@@ -673,6 +744,17 @@ impl RawHeader {
                     .ok_or_else(|| corrupt("ride_headers.plan_checksum", &text))
             })
             .transpose()?;
+        // The provenance of an imported ride (BE-82): three typed columns, all
+        // set or none. A partly stored or unknown provenance is a loud read
+        // error, never a guess.
+        let import_source = ImportProvenance::from_stored(
+            self.import_source.as_deref(),
+            self.import_activity_id,
+            self.import_format.as_deref(),
+        )
+        .map_err(|error| {
+            PortError::Store(format!("corrupt ride record import provenance: {error}"))
+        })?;
         Ok(RideHeader {
             schema_version: RIDE_RECORD_SCHEMA_VERSION,
             ride_id,
@@ -688,6 +770,7 @@ impl RawHeader {
             start_mode_source,
             free_ride,
             plan_checksum,
+            import_source,
             devices: Vec::new(),
         })
     }
@@ -1185,6 +1268,18 @@ fn insert_header(tx: &Transaction<'_>, header: &RideHeader) -> Result<(), PortEr
             header.start_mode_source.as_str(),
             if header.free_ride { 1 } else { 0 },
             header.plan_checksum.map(|checksum| checksum.to_string()),
+            header
+                .import_source
+                .as_ref()
+                .map(|provenance| provenance.source.word()),
+            header
+                .import_source
+                .as_ref()
+                .map(|provenance| provenance.activity_id.as_str()),
+            header
+                .import_source
+                .as_ref()
+                .map(|provenance| provenance.format.word()),
         ],
     )
     .map_err(db_error)?;
@@ -1463,7 +1558,7 @@ impl RideLogPort for SqliteStore {
         if self.ride_is_deleted(ride)? {
             return Ok(None);
         }
-        self.read_record_variant(ride, true)
+        self.read_record_variant(ride, self.header_columns()?)
     }
 
     fn finalisation(&self, ride: &RideId) -> Result<Option<Finalised>, PortError> {
@@ -1664,14 +1759,14 @@ fn read_finalisation(conn: &Connection, ride: &RideId) -> Result<Option<Finalise
 }
 
 impl SqliteStore {
-    /// The record reader with the migration-15 variant: `with_max_hr_source`
-    /// false reads the header before migration 16 has added the column.
+    /// The record reader with the column set of `columns`: the two migration
+    /// backfills read the header as the schema looked when they ran.
     fn read_record_variant(
         &self,
         ride: &RideId,
-        with_max_hr_source: bool,
+        columns: HeaderColumns,
     ) -> Result<Option<RideRecord>, PortError> {
-        let Some(header) = self.read_header_variant(ride, with_max_hr_source)? else {
+        let Some(header) = self.read_header_variant(ride, columns)? else {
             return Ok(None);
         };
         let interventions = self.read_interventions(ride)?;
@@ -1710,7 +1805,7 @@ impl SqliteStore {
             let ride =
                 RideId::new(raw.clone()).map_err(|error| corrupt("ride_headers.ride_id", error))?;
             let record = self
-                .read_record_variant(&ride, false)?
+                .read_record_variant(&ride, HeaderColumns::BeforeMigration16)?
                 .ok_or_else(|| corrupt("ride_headers.ride_id", &raw))?;
             let mut row = finalisation_row(&record, 0);
             row.finalised_at_ms = row.ended_at_ms;
@@ -1743,7 +1838,7 @@ impl SqliteStore {
             let ride =
                 RideId::new(raw.clone()).map_err(|error| corrupt("ride_headers.ride_id", error))?;
             let record = self
-                .read_record(&ride)?
+                .read_record_variant(&ride, HeaderColumns::BeforeMigration32)?
                 .ok_or_else(|| corrupt("ride_headers.ride_id", &raw))?;
             let rows = hr_zone_time_rows(&record)?;
             insert_hr_zone_times(tx, &ride, &rows)?;

@@ -216,7 +216,11 @@ pub fn summarize_ride(record: &RideRecord, plan: Option<&Plan>, finalised: bool)
     let avg_cadence_rpm = mean(&cadence, u32::from).map(as_u8);
     let avg_heart_rate_bpm = mean(&heart_rate, u32::from).map(as_u8);
 
-    let (zones, sweet_spot) = if free_ride {
+    let (zones, sweet_spot) = if free_ride || !header.carries_ftp_snapshot() {
+        // A free ride has no zone distribution (WKT-26) and neither has a ride
+        // with no FTP snapshot — an imported ride (BE-82, ANA-10): a zone is a
+        // share of FTP, and a table of zero-second zones computed from a
+        // made-up FTP would be a fabricated figure.
         (Vec::new(), None)
     } else {
         zones_and_sweet_spot(record, &power, &heart_rate, &timeline)

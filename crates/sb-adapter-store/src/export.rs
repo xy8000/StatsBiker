@@ -316,7 +316,8 @@ fn export_rides(conn: &Connection) -> Result<Value, PortError> {
         conn,
         "SELECT ride_id, schema_version, started_at_ms, base_ftp_w, start_scale_n, \
                 step_count, effective_ftp_w, zone_model, max_hr_bpm, start_mode, \
-                start_mode_source, max_hr_source, free_ride, plan_checksum \
+                start_mode_source, max_hr_source, free_ride, plan_checksum, import_source, \
+                import_activity_id, import_format \
          FROM ride_headers ORDER BY started_at_ms ASC, ride_id ASC",
         &[],
         &[
@@ -334,6 +335,9 @@ fn export_rides(conn: &Connection) -> Result<Value, PortError> {
             col("max_hr_source", Kind::OptText),
             col("free_ride", Kind::Bool),
             col("plan_checksum", Kind::OptText),
+            col("import_source", Kind::OptText),
+            col("import_activity_id", Kind::OptText),
+            col("import_format", Kind::OptText),
         ],
     )?;
 

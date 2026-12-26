@@ -86,6 +86,13 @@ pub enum DomainError {
     #[error("invalid template: {0}")]
     InvalidTemplate(&'static str),
 
+    /// An imported activity cannot be converted into the native ride record
+    /// (SYNC-10, DATA-11, BE-82): an empty or padded source activity id, no
+    /// device or no sample, a sample with no value, a gap that names no missed
+    /// sample. The whole activity is refused, never partly converted.
+    #[error("invalid imported activity: {0}")]
+    InvalidImportedActivity(String),
+
     #[error("cadence window {low_rpm}..={high_rpm} rpm is invalid")]
     InvalidCadenceWindow { low_rpm: u8, high_rpm: u8 },
 
