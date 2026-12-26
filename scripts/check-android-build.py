@@ -153,6 +153,13 @@ fails when:
      `WindowManager.LayoutParams`, `addFlags`, `clearFlags` — the window flag
      that keeps the display awake while the workout screen is visible (set in
      the activity, never in a service; nothing cleared on background);
+ 18. BE-103 (DATA-01, DEV-06, PLT-22, D-APK-12 (6)): `RideRecordingService.kt`
+     carries `START_STICKY` — the service must return `START_NOT_STICKY` so a
+     system-initiated kill neither leaves a zombie service that posts a
+     phantom notification nor starts an empty ride; the killed ride is
+     reopened by the app's own startup recovery (`recover_unfinished_ride`,
+     `GapCause::AppRestart`, BE-27); `--self-test` plants `START_STICKY` in
+     place of `START_NOT_STICKY`;
 
     python3 scripts/check-android-build.py
     python3 scripts/check-android-build.py --self-test
@@ -389,6 +396,14 @@ SCREEN_AWAKE_KT_TOKENS = (
     ("addFlags", "window.addFlags (BE-101)"),
     ("clearFlags", "window.clearFlags (BE-101)"),
 )
+# BE-103 (DATA-01, DEV-06, PLT-22, D-APK-12 (6)): the recording service is
+# never restarted by the system — it returns START_NOT_STICKY (BE-100's token)
+# and must never carry START_STICKY: a system-restarted service would post a
+# phantom notification and start an empty ride; the killed ride is reopened by
+# the app's own startup recovery (`recover_unfinished_ride`,
+# `GapCause::AppRestart`, BE-27).
+RIDE_SERVICE_STICKY_FORBIDDEN = "START_STICKY"
+
 BLE_CHECK_COMMAND = (
     "cargo check -p sb-shell-phone --features ble "
     "--target aarch64-linux-android --locked"
@@ -1762,6 +1777,14 @@ def check_ride_recording_wiring(app_sources: dict[str, str], errors: list[str]) 
                     f"{RIDE_SERVICE_KT_REL}: missing {label} (`{token}`) — BE-100 fixes the "
                     "recording foreground service mechanism"
                 )
+        if RIDE_SERVICE_STICKY_FORBIDDEN in service:
+            errors.append(
+                f"{RIDE_SERVICE_KT_REL}: carries `{RIDE_SERVICE_STICKY_FORBIDDEN}` — the "
+                "recording foreground service must return START_NOT_STICKY (BE-103, "
+                "D-APK-12 (6)): a system-restarted service would post a phantom notification "
+                "and start an empty ride; the killed ride is reopened by the app's own "
+                "startup recovery (`recover_unfinished_ride`, GapCause::AppRestart)"
+            )
     probe = app_sources.get(PROBE_KT_REL)
     if probe is None:
         errors.append(
@@ -3310,6 +3333,21 @@ def self_test() -> list[str]:
             token,
         )
 
+    # 18: BE-103 (DATA-01, DEV-06, PLT-22, D-APK-12 (6)) — the service returns
+    # START_NOT_STICKY, never START_STICKY: a system-restarted service would
+    # post a phantom notification and start an empty ride; the killed ride is
+    # reopened by the app's own recovery read.
+    plant(
+        "RideRecordingService.kt returns START_STICKY",
+        lambda s: s["app_sources"].__setitem__(
+            RIDE_SERVICE_KT_REL,
+            s["app_sources"][RIDE_SERVICE_KT_REL].replace(
+                "START_NOT_STICKY", RIDE_SERVICE_STICKY_FORBIDDEN
+            ),
+        ),
+        f"carries `{RIDE_SERVICE_STICKY_FORBIDDEN}`",
+    )
+
     # 14: BE-98 (PLT-01, D-APK-8, NFR-64) — the release workflow's android job,
     # the asset naming pattern, the verification before upload, the release
     # job's wiring, the untouched laptop release path and the plan's device
@@ -3899,7 +3937,8 @@ def main(argv: list[str]) -> int:
         "RideRecordingService with connectedDevice and exported=false, no other "
         "service or receiver), the BE-100 RideRecordingService.kt source contract and "
         "Probe.kt glue tokens, the BE-101 Probe.kt screen-awake window flag "
-        "(FLAG_KEEP_SCREEN_ON), the "
+        "(FLAG_KEEP_SCREEN_ON), the BE-103 non-sticky service guard (never "
+        "START_STICKY, D-APK-12 (6)), the "
         "btleplug ProGuard keep rules, the carried btleplug Java sources and Ble.kt "
         "(BE-95), Ble.init() in MainActivity.onCreate, no location API in the app "
         "sources, only the three signing secrets. references, signing key material "
