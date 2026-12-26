@@ -92,3 +92,37 @@ pub trait LibrarySourcePort {
     /// source that cannot be read or written at all is an `Err`.
     fn restore_starter_workouts(&self) -> Result<StarterRestore, PortError>;
 }
+
+/// Where the structured-workout import reads and writes the library (SYNC-17,
+/// BE-86).
+///
+/// The library folder is the single source of every template (WKT-01): an
+/// imported template is an ordinary template file that carries its import
+/// provenance beside its structure (BE-85's [`TemplateProvenance`]: the
+/// source, the source workout id, the revision, the `source removed` mark and
+/// the fingerprint of the structure the import last wrote).
+///
+/// **Reading.** `library_templates` answers every template the library holds
+/// with the provenance it carries — `None` for a starter or an athlete's own
+/// template — so the reconciliation of BE-85 sees the library as it is and
+/// never writes over a template that carries no provenance.
+///
+/// **Writing.** `write_imported_template` writes one imported template with
+/// its provenance: a new file when the library does not hold it yet, the
+/// template's own file replaced in place when a re-import updated it or its
+/// source disappeared or came back. The file's identity is the template's id;
+/// an existing file of another identity is never touched, and nothing is
+/// deleted. A template written here is an ordinary library member: the
+/// athlete can preview, adjust, copy and delete it like any other (WKT-24).
+pub trait ImportedTemplatePort {
+    /// Every template the library holds, in the library's own deterministic
+    /// order, each with its import provenance when it carries one.
+    fn library_templates(&self) -> Result<Vec<sb_domain::LibraryTemplate>, PortError>;
+
+    /// Write one imported template with its provenance (add it, or replace
+    /// the library's copy of the same id in place).
+    fn write_imported_template(
+        &self,
+        imported: &sb_domain::ImportedTemplate,
+    ) -> Result<(), PortError>;
+}

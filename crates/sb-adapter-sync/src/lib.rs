@@ -28,6 +28,7 @@ pub mod athlete;
 pub mod garmin;
 pub mod strava;
 pub mod upload;
+pub mod workouts;
 
 pub use garmin::GarminConnect;
 pub use strava::StravaUpload;

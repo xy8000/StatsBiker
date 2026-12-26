@@ -96,10 +96,10 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use sb_domain::{
-    RepeatGroup, Segment, SegmentKind, Target, TargetSpec, TemplatePart, Watt, WorkoutId,
-    WorkoutTemplate,
+    ImportedTemplate, LibraryTemplate, RepeatGroup, Segment, SegmentKind, Target, TargetSpec,
+    TemplatePart, TemplateProvenance, Watt, WorkoutId, WorkoutImportSource, WorkoutTemplate,
 };
-use sb_ports::{LibraryLoad, LibrarySourcePort, PortError, StarterRestore};
+use sb_ports::{ImportedTemplatePort, LibraryLoad, LibrarySourcePort, PortError, StarterRestore};
 use serde::Deserialize;
 
 use crate::db::{SqliteStore, db_error};
@@ -415,6 +415,17 @@ enum TemplateFileError {
 
 /// Parse one template file into a validated domain template.
 fn parse_template(stem: &str, text: &str) -> Result<WorkoutTemplate, TemplateFileError> {
+    parse_template_with_provenance(stem, text).map(|(template, _provenance)| template)
+}
+
+/// Parse one template file into a validated domain template and the import
+/// provenance the file carries (SYNC-17, BE-86): `None` for a starter or the
+/// athlete's own template, the `import` block for a template the structured-
+/// workout import wrote.
+fn parse_template_with_provenance(
+    stem: &str,
+    text: &str,
+) -> Result<(WorkoutTemplate, Option<TemplateProvenance>), TemplateFileError> {
     let file: TemplateFileV1 = serde_json::from_str(text).map_err(|_| TemplateFileError::Syntax)?;
     if file.version != TEMPLATE_FORMAT_VERSION {
         return Err(TemplateFileError::Version(file.version));
@@ -438,7 +449,31 @@ fn parse_template(stem: &str, text: &str) -> Result<WorkoutTemplate, TemplateFil
         parts,
     )
     .map_err(|_| TemplateFileError::Invalid)?;
-    Ok(template)
+    let provenance = match &file.import {
+        None => None,
+        Some(provenance) => Some(provenance_from(provenance)?),
+    };
+    Ok((template, provenance))
+}
+
+/// The `import` block of a template file as the domain's
+/// [`TemplateProvenance`] (SYNC-17, BE-86). An unknown source word, a
+/// revision below the first import's or an empty fingerprint is an invalid
+/// file — the domain's [`TemplateProvenance::validate`] decides, never a
+/// default.
+fn provenance_from(import: &ImportV1) -> Result<TemplateProvenance, TemplateFileError> {
+    let source = WorkoutImportSource::parse(&import.source).ok_or(TemplateFileError::Invalid)?;
+    let provenance = TemplateProvenance {
+        source,
+        source_workout_id: import.source_id.clone(),
+        revision: import.revision,
+        source_removed: import.source_removed,
+        imported_fingerprint: import.fingerprint.clone(),
+    };
+    provenance
+        .validate()
+        .map_err(|_| TemplateFileError::Invalid)?;
+    Ok(provenance)
 }
 
 fn part_from(part: &PartV1) -> Result<TemplatePart, TemplateFileError> {
@@ -533,6 +568,27 @@ struct TemplateFileV1 {
     #[serde(default)]
     slot_minutes: Option<u16>,
     segments: Vec<PartV1>,
+    /// The import provenance of a template the structured-workout import
+    /// wrote (SYNC-17, BE-86): the source, the source workout id, the
+    /// revision, the `source removed` mark and the fingerprint of the
+    /// structure the import last wrote. Absent on a starter or the athlete's
+    /// own template.
+    #[serde(default)]
+    import: Option<ImportV1>,
+}
+
+/// The `import` block of a template file (BE-86). Field names are the
+/// contract the plan names: `source`, `source_id`, `revision` (+ the
+/// `source removed` state and the fingerprint BE-85's provenance carries).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ImportV1 {
+    source: String,
+    source_id: String,
+    revision: u32,
+    #[serde(default)]
+    source_removed: bool,
+    fingerprint: String,
 }
 
 /// v0.1 is a cycling trainer: `bike` is the only sport a template can name
@@ -613,6 +669,181 @@ enum TargetKindV1 {
 enum TargetValueV1 {
     Watts(u16),
     Percent(String),
+}
+
+/// The template folder behind [`ImportedTemplatePort`] (SYNC-17, BE-86): the
+/// structured-workout import reads the library as it is and writes the
+/// templates it imported back as ordinary native files with their `import`
+/// block.
+impl ImportedTemplatePort for TemplateFolder {
+    fn library_templates(&self) -> Result<Vec<LibraryTemplate>, PortError> {
+        let entries = match fs::read_dir(&self.dir) {
+            Ok(entries) => entries,
+            // No folder, no template — an empty library (WKT-01).
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(io_error(error)),
+        };
+        let mut files: Vec<PathBuf> = Vec::new();
+        for entry in entries {
+            let path = entry.map_err(io_error)?.path();
+            if path.is_file() && is_template_file(&path) {
+                files.push(path);
+            }
+        }
+        files.sort();
+
+        let mut templates: Vec<LibraryTemplate> = Vec::with_capacity(files.len());
+        for path in &files {
+            let Some(stem) = path.file_stem().and_then(|stem| stem.to_str()) else {
+                continue;
+            };
+            let Ok(text) = fs::read_to_string(path) else {
+                continue;
+            };
+            // A file that fails to parse or validate is not a library member
+            // (it is counted by `load`, WKT-13, and never guessed at here).
+            let Ok((template, provenance)) = parse_template_with_provenance(stem, &text) else {
+                continue;
+            };
+            templates.push(match provenance {
+                Some(provenance) => LibraryTemplate::imported(template, provenance),
+                None => LibraryTemplate::local(template),
+            });
+        }
+        // The same deterministic library order `load` answers in.
+        templates.sort_by_key(|entry| {
+            (
+                !entry.template.starter,
+                entry.template.slot_minutes.unwrap_or(u16::MAX),
+            )
+        });
+        Ok(templates)
+    }
+
+    fn write_imported_template(&self, imported: &ImportedTemplate) -> Result<(), PortError> {
+        imported
+            .template
+            .validate()
+            .map_err(|error| PortError::Store(format!("template folder: {error}")))?;
+        imported
+            .provenance
+            .validate()
+            .map_err(|error| PortError::Store(format!("template folder: {error}")))?;
+        let id = imported.template.id.as_str();
+        if id.is_empty()
+            || id.starts_with('.')
+            || id.contains('/')
+            || id.contains('\\')
+            || id.contains("..")
+        {
+            return Err(PortError::Store(
+                "template folder: the template id cannot name a file".to_string(),
+            ));
+        }
+        let document = template_document(&imported.template, &imported.provenance);
+        let mut text = serde_json::to_string_pretty(&document)
+            .map_err(|error| PortError::Store(format!("template folder: {error}")))?;
+        text.push('\n');
+        fs::create_dir_all(&self.dir).map_err(io_error)?;
+        // Temp file beside the target, synced, then renamed over it: a failed
+        // write never leaves a half template in the library.
+        let temp = self.dir.join(format!(".{id}.json.tmp"));
+        let path = self.dir.join(format!("{id}.json"));
+        let mut file = fs::File::create(&temp).map_err(io_error)?;
+        file.write_all(text.as_bytes()).map_err(io_error)?;
+        file.sync_all().map_err(io_error)?;
+        drop(file);
+        fs::rename(&temp, &path).map_err(io_error)?;
+        Ok(())
+    }
+}
+
+/// One imported template as its native JSON v1 file (SYNC-17, BE-86): the
+/// same shape `parse_template_with_provenance` reads, with the `import` block
+/// carrying the provenance.
+fn template_document(
+    template: &WorkoutTemplate,
+    provenance: &TemplateProvenance,
+) -> serde_json::Value {
+    use serde_json::{Map, Value, json};
+
+    let mut segments: Vec<Value> = Vec::with_capacity(template.parts.len());
+    for part in &template.parts {
+        segments.push(match part {
+            TemplatePart::Segment(segment) => segment_document(segment),
+            TemplatePart::Repeat(group) => {
+                let block: Vec<Value> = group.block.iter().map(segment_document).collect();
+                let mut object = Map::new();
+                object.insert("label".to_string(), json!(group.label));
+                object.insert("repeat".to_string(), json!(group.repeats));
+                object.insert("block".to_string(), Value::Array(block));
+                if let Some(between) = &group.between {
+                    object.insert("between".to_string(), segment_document(between));
+                }
+                Value::Object(object)
+            }
+        });
+    }
+
+    let mut object = Map::new();
+    object.insert("version".to_string(), json!(TEMPLATE_FORMAT_VERSION));
+    object.insert("name".to_string(), json!(template.name));
+    object.insert("description".to_string(), json!(template.description));
+    object.insert("sport".to_string(), json!("bike"));
+    object.insert("starter".to_string(), json!(template.starter));
+    if let Some(slot_minutes) = template.slot_minutes {
+        object.insert("slot_minutes".to_string(), json!(slot_minutes));
+    }
+    object.insert("segments".to_string(), Value::Array(segments));
+    object.insert(
+        "import".to_string(),
+        json!({
+            "source": provenance.source.word(),
+            "source_id": provenance.source_workout_id,
+            "revision": provenance.revision,
+            "source_removed": provenance.source_removed,
+            "fingerprint": provenance.imported_fingerprint,
+        }),
+    );
+    Value::Object(object)
+}
+
+fn segment_document(segment: &Segment) -> serde_json::Value {
+    use serde_json::{Map, Value, json};
+
+    let mut object = Map::new();
+    object.insert("type".to_string(), json!(segment.kind.as_str()));
+    object.insert("label".to_string(), json!(segment.label));
+    object.insert("duration_s".to_string(), json!(segment.duration_s));
+    object.insert("target".to_string(), target_document(&segment.target));
+    if let Some(cadence_rpm) = segment.cadence_rpm {
+        object.insert("cadence_rpm".to_string(), json!(cadence_rpm));
+    }
+    Value::Object(object)
+}
+
+fn target_document(spec: &TargetSpec) -> serde_json::Value {
+    use serde_json::json;
+
+    match spec {
+        TargetSpec::Power(target) => {
+            json!({ "kind": "power", "value": target_value_document(*target) })
+        }
+        TargetSpec::Ramp { from, to } => json!({
+            "kind": "ramp",
+            "from": target_value_document(*from),
+            "to": target_value_document(*to),
+        }),
+    }
+}
+
+fn target_value_document(target: Target) -> serde_json::Value {
+    use serde_json::json;
+
+    match target {
+        Target::Absolute(watts) => json!(watts.value()),
+        Target::PercentFtp(percent) => json!(format!("{percent}%")),
+    }
 }
 
 #[cfg(test)]

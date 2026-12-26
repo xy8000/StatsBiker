@@ -2076,6 +2076,42 @@ impl ShellInner {
         sb_app::run_import(&mut ports, now_ms).map_err(|error| to_error(&error))
     }
 
+    /// The Intervals.icu structured-workout import run (BE-86, SYNC-17): one
+    /// run of `sb_app::run_workout_import` over the shell's own store, keystore,
+    /// the template folder (`<data-dir>/workouts/`, which carries the import
+    /// provenance in each imported template's file) and the `IntervalsUpload`
+    /// client pointed at the intervals destination's base URL
+    /// ([`Runtime::destination_base_url`]). No Tauri command and no screen in
+    /// this card — UI-50 owns the library rows and the refused-count dialog; a
+    /// service test drives this seam over the fake server.
+    ///
+    /// The run reads the intervals switch row first: `template/library
+    /// download` off makes zero requests and adds nothing. The credential
+    /// record and the append-only audit log go through two further WAL
+    /// connections so the borrows are clean; the switch row is read from the
+    /// main connection.
+    pub(crate) fn import_workouts_now(&mut self) -> Result<sb_app::WorkoutImportRun, ErrorDto> {
+        let now_ms = self.runtime.clock.epoch_millis() as i64;
+        let data_dir = self.store_data_dir()?;
+        let runtime = &self.runtime;
+        let source = sb_adapter_sync::IntervalsUpload::new(
+            runtime.destination_base_url(SyncDestination::Intervals),
+        );
+        let folder =
+            TemplateFolder::open_in_data_dir(&data_dir, &runtime.log).map_err(port_error)?;
+        let mut records = self.sync_store.reopen().map_err(port_error)?;
+        let mut audit = self.sync_store.reopen().map_err(port_error)?;
+        let mut ports = sb_app::WorkoutImportPorts {
+            switches: &runtime.log,
+            records: &mut records,
+            secrets: runtime.secrets.as_ref(),
+            source: &source,
+            library: &folder,
+            audit: &mut audit,
+        };
+        sb_app::run_workout_import(&mut ports, now_ms).map_err(|error| to_error(&error))
+    }
+
     /// The athlete-value sync (BE-84, SYNC-15, NFR-45): one run of
     /// `sb_app::sync_athlete_values` over the shell's store, keystore and the
     /// `IntervalsUpload` client pointed at the intervals destination's base
@@ -4303,6 +4339,16 @@ impl Shell {
     /// card); a service test drives this seam over the fake server.
     pub fn import_now(&self) -> Result<ImportRunReport, ErrorDto> {
         self.lane.call(|inner| inner.import_now())
+    }
+
+    /// `workout_import_now` (BE-86, SYNC-17): one Intervals.icu structured-
+    /// workout import run over the shell's store, keystore, template folder and
+    /// client, answering the run's counts and stop reason. No Tauri command, no
+    /// DTO and no screen in this card (UI-50 owns the library rows and the
+    /// refused-count dialog); a service test drives this seam over the fake
+    /// server.
+    pub fn import_workouts_now(&self) -> Result<sb_app::WorkoutImportRun, ErrorDto> {
+        self.lane.call(|inner| inner.import_workouts_now())
     }
 
     /// `athlete_values_sync` (BE-84, SYNC-15, NFR-45): one athlete-value run

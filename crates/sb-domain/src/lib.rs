@@ -144,9 +144,9 @@ pub use sync::{
 };
 pub use workout::{FTP_DEFAULT_W, FTP_MAX_W, FTP_MIN_W, Target, Watt, validate_ftp};
 pub use workout_import::{
-    FIRST_IMPORT_REVISION, ImportedDuration, ImportedSegment, ImportedStep, ImportedTarget,
-    ImportedTemplate, ImportedWorkout, LibraryTemplate, TemplateDecision, TemplateProvenance,
-    WORKOUT_IMPORT_ID_MAX_CHARS, WorkoutImportOutcome, WorkoutImportSource,
+    FIRST_IMPORT_REVISION, ImportedCadence, ImportedDuration, ImportedSegment, ImportedStep,
+    ImportedTarget, ImportedTemplate, ImportedWorkout, LibraryTemplate, TemplateDecision,
+    TemplateProvenance, WORKOUT_IMPORT_ID_MAX_CHARS, WorkoutImportOutcome, WorkoutImportSource,
     convert_imported_workout, imported_template_id, reconcile_workout_import, template_fingerprint,
 };
 pub use zone::{

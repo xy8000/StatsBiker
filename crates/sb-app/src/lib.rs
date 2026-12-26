@@ -66,6 +66,7 @@ pub mod sync_settings;
 pub mod sync_status;
 pub mod sync_upload;
 pub mod values;
+pub mod workout_import;
 
 pub use backup::{
     BackupFacts, BackupWritten, backup_store, restore_into_fresh, restore_report_from,
@@ -185,4 +186,10 @@ pub use values::{
     athlete_value_state, decide_athlete_value, decline_athlete_value_proposal,
     record_local_ftp_confirmation, set_athlete_value_direction,
     set_athlete_value_direction_by_word, sync_athlete_values,
+};
+pub use workout_import::{
+    DESTINATION as WORKOUT_IMPORT_DESTINATION, WORKOUT_IMPORT_AUDIT_CATEGORY,
+    WORKOUT_IMPORT_AUDIT_EVENT, WORKOUT_IMPORT_NEWEST, WORKOUT_IMPORT_OLDEST,
+    WORKOUT_IMPORT_OUTCOME_IMPORTED, WorkoutImportPorts, WorkoutImportRun, WorkoutImportStop,
+    run_workout_import,
 };
