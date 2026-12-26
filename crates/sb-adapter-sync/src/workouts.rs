@@ -1093,6 +1093,43 @@ mod tests {
     }
 
     #[test]
+    fn the_empty_shapes_of_the_document_parse_as_empty() {
+        let body = r#"[ { "id": 31, "category": "WORKOUT", "name": "Empty shapes", "workout_doc": { "steps": [
+            {},
+            { "reps": 2, "steps": [] },
+            { "text": "C", "duration": 10, "power": { "value": 50, "units": "%ftp" },
+              "cadence": {} }
+        ] } },
+        { "id": 32, "category": "WORKOUT", "name": "No steps key", "workout_doc": {} } ]"#;
+        let workouts = workouts_from_body(body).expect("the answer parses");
+        assert_eq!(workouts.len(), 2);
+        let steps = &workouts[0].steps;
+        assert_eq!(steps.len(), 3);
+        let ImportedStep::Segment(empty) = &steps[0] else {
+            panic!("expected a segment");
+        };
+        assert_eq!(empty.duration, ImportedDuration::Unspecified);
+        assert_eq!(empty.target, ImportedTarget::None);
+        let ImportedStep::Repeat {
+            steps: inner_steps, ..
+        } = &steps[1]
+        else {
+            panic!("expected a repeat group");
+        };
+        assert!(
+            inner_steps.is_empty(),
+            "a repeat group without steps is the domain's to refuse"
+        );
+        let ImportedStep::Segment(cadence) = &steps[2] else {
+            panic!("expected a segment");
+        };
+        assert_eq!(cadence.cadence, ImportedCadence::None);
+        assert!(workouts[1].steps.is_empty());
+        assert!(sb_domain::convert_imported_workout(&workouts[0]).is_err());
+        assert!(sb_domain::convert_imported_workout(&workouts[1]).is_err());
+    }
+
+    #[test]
     fn a_pace_target_and_the_other_power_units_keep_their_meaning() {
         let body = r#"[ { "id": 21, "category": "WORKOUT", "name": "Units", "workout_doc": { "steps": [
             { "text": "Run", "duration": 300, "pace": { "value": 300, "units": "secs/km" } },
