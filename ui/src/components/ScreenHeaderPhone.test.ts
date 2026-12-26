@@ -203,6 +203,17 @@ describe("ScreenHeaderPhone action slot", () => {
   });
 });
 
+describe("ScreenHeaderPhone prop getters", () => {
+  it("reads back the trailing action glyph and action name", async () => {
+    const el = create({ actionLabel: "Details", actionGlyph: "›", actionName: "details" });
+    await flush();
+    expect(el.actionGlyph).toBe("›");
+    expect(el.actionName).toBe("details");
+    expect(el.getAttribute("action-glyph")).toBe("›");
+    expect(el.getAttribute("action-name")).toBe("details");
+  });
+});
+
 describe("ScreenHeaderPhone stylesheet", () => {
   it("resolves only tokens (no colour literal, size or duration)", () => {
     expect(colourLiterals(allCss)).toEqual([]);

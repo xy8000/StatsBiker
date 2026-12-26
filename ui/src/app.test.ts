@@ -990,6 +990,22 @@ describe("app shell routes", () => {
     expect(shell.querySelector("sb-screen-home")).not.toBeNull();
   });
 
+  it("ignores an unknown nav item without leaving the current route", async () => {
+    const shell = createShell({ fixture: "default" });
+    await flush();
+    expect(shell.route).toBe("home");
+
+    shell.dispatchEvent(
+      new CustomEvent("sb-action", {
+        detail: { name: "nav", item: "something-else" },
+        bubbles: true
+      })
+    );
+    await flush();
+    expect(shell.route).toBe("home");
+    expect(shell.querySelector("sb-screen-home")).not.toBeNull();
+  });
+
   it("opens the Pair device surface from the Settings entry and returns to the origin (UI-32)", async () => {
     const shell = createShell({ fixture: "default" });
     await flush();
@@ -1550,6 +1566,30 @@ describe("app shell theme and density", () => {
     expect(shell.density).toBe("analysis");
     expect(document.documentElement.getAttribute("data-theme")).toBe("light");
     expect(document.documentElement.getAttribute("data-density")).toBe("analysis");
+  });
+
+  it("leaves the safe-area custom properties the phone bridge writes on <html> untouched", async () => {
+    // Issue 430: the Android WindowInsets bridge writes the two inset custom
+    // properties inline on <html>; booting, navigating and switching the
+    // layout must neither clear nor overwrite them.
+    document.documentElement.style.setProperty("--sb-inset-top", "32px");
+    document.documentElement.style.setProperty("--sb-inset-bottom", "24px");
+    try {
+      const shell = createShell({ fixture: "default" });
+      await flush();
+      expect(document.documentElement.style.getPropertyValue("--sb-inset-top")).toBe("32px");
+      expect(document.documentElement.style.getPropertyValue("--sb-inset-bottom")).toBe("24px");
+      expect(shell.getAttribute("style")).toBeNull();
+
+      shell.navigate("settings");
+      await flush();
+      expect(document.documentElement.style.getPropertyValue("--sb-inset-top")).toBe("32px");
+      expect(document.documentElement.style.getPropertyValue("--sb-inset-bottom")).toBe("24px");
+      expect(shell.getAttribute("style")).toBeNull();
+    } finally {
+      document.documentElement.style.removeProperty("--sb-inset-top");
+      document.documentElement.style.removeProperty("--sb-inset-bottom");
+    }
   });
 });
 

@@ -227,6 +227,20 @@ describe("DialogForm body slot", () => {
   });
 });
 
+describe("DialogForm prop getters", () => {
+  it("reads back a non-default close label on the getter and the close control", async () => {
+    const el = create();
+    await flush();
+    el.closeLabel = "Close the dialog";
+    await flush();
+    expect(el.closeLabel).toBe("Close the dialog");
+    expect(el.getAttribute("close-label")).toBe("Close the dialog");
+    expect(el.querySelector(".sb-dialog-form__close")?.getAttribute("aria-label")).toBe(
+      "Close the dialog"
+    );
+  });
+});
+
 describe("DialogForm stylesheet", () => {
   it("carries no colour literal and every var() resolves", () => {
     expect(colourLiterals(css)).toEqual([]);

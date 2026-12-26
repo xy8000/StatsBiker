@@ -32,7 +32,8 @@
   flex-direction: column;
   inline-size: 100%;
   min-inline-size: 0;
-  min-block-size: 100dvh;
+  /* The viewport minus the shell's safe-area bands (issue 430). */
+  min-block-size: var(--sb-viewport-block);
   color: var(--color-text-primary);
 }
 

@@ -5210,3 +5210,50 @@ run's counts, the audit filter), `crates/sb-ipc/tests/sync_core_contract_json.rs
 `sync_status` carrying both records, the direction command's composition, an
 unknown word refused, the run proposing without writing the stored FTP, the
 accept writing it, the decline leaving it, the Garmin record per state).
+
+## Android edge-to-edge safe area — the UI contract (issue 430, card t_8fa66706)
+
+The phone shell calls `enableEdgeToEdge()` (targetSdk 37), so every screen
+draws under the status bar and the gesture bar. Operator finding on v0.1.20:
+the Setup heading sat behind the status bar and the bottom action bar behind
+the gesture bar. This is the UI half of #430; the Kotlin WindowInsets bridge
+is the Android card directly behind it (`t_395e53df`, `Closes #430`).
+
+| Piece | Where | What it is |
+|---|---|---|
+| Viewport | `index.html` | `viewport-fit=cover` in the viewport meta (without it the WebView reports no safe area at all) |
+| Contract vars | `src/theme/base.css` (`:root`) | `--sb-inset-top: env(safe-area-inset-top, 0px)`, `--sb-inset-bottom: env(safe-area-inset-bottom, 0px)` — the names the Kotlin bridge writes inline on `<html>` (inline wins over this fallback) — and `--sb-viewport-block: calc(100dvh - var(--sb-inset-top) - var(--sb-inset-bottom))` |
+| Shell | `src/app.css` (`.sb-app-shell`) | `padding-block-start: var(--sb-inset-top)`, `padding-block-end: var(--sb-inset-bottom)`: the one place the system bars are reserved, for every screen; the canvas fill still reaches the frame edges |
+| Full-height screens | `src/screens/{ChooseWorkout,Workout,PreRideCheck,Summary}.css` | `min-block-size: var(--sb-viewport-block)` instead of `100dvh`: a `100dvh` screen inside the padded shell overflows the viewport by both insets and pushes its pinned footer back under the gesture bar |
+| Shell guard | `src/app.test.ts` | boot, navigation and layout switches never clear or overwrite the two inline custom properties on `<html>` |
+
+**Contract with the Android card (part 2):** the bridge reads
+`WindowInsetsCompat.Type.systemBars() | Type.displayCutout()` and calls
+`document.documentElement.style.setProperty('--sb-inset-top', '<N>px')` /
+`'--sb-inset-bottom'` on every inset change. `env(safe-area-inset-*)` alone is
+not enough: Android WebView < 140 reports 0 even with `viewport-fit=cover`
+(ionic-team/capacitor#8651, tauri-apps/tauri#14240, both cited in #430). On
+every surface without a safe area the fallback is 0 px, so desktop (laptop
+shell, Playwright's 390 x 844) is unchanged.
+
+**Recorded follow-ups (out of this card, no new cards):**
+- Fixed-position overlays are laid out against the viewport, not the shell:
+  the phone export/backup sheets (`position: fixed; inset: 0` with the card at
+  the bottom) and the row menus can still end under the gesture bar once a
+  real inset exists; they need the same two variables in their own padding.
+- The wide (≥ 1200 px) `LaptopShell` is `block-size: 100dvh`: on a wide
+  device that reports insets it would overflow by both bands; it needs the
+  same `--sb-viewport-block`.
+
+Tests: `tests/safe-area.test.ts` (`viewport-fit=cover` + the NFR-63 device
+width, the two inset names and the `env()` 0 px fallback in `base.css`, the
+derived `--sb-viewport-block`, and the four full-height screens using it
+instead of `100dvh`), `tests/base-theme.test.ts` (the `:root` values),
+`tests/app-shell-css.test.ts` (the shell padding and no `env()` in `app.css`),
+`tests/{pre-ride-check,summary-screen,workout-screen}-css.test.ts` (the
+changed viewport floor), `src/app.test.ts` (the inline custom properties
+survive boot and navigation), `e2e/safe-area.spec.ts` (390 x 844: nothing
+reserved without insets; Setup heading moves down by the top inset and
+Continue ends above the bottom band; Home tab bar above the band; Ready-to-
+ride keeps GO in the frame with no document scroll; layout gate clean in both
+states).

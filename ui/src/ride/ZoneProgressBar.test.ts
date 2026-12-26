@@ -53,6 +53,15 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
+describe("ZoneProgressBar segments getter", () => {
+  it("returns the normalised segments of the last assignment", async () => {
+    const element = create({ segments: segments() });
+    await flush();
+    expect(element.segments).toHaveLength(7);
+    expect(element.segments[0]?.zone).toBe("z2");
+  });
+});
+
 describe("zone progress bar geometry (LIVE-11)", () => {
   it("makes segment widths proportional to durationS", () => {
     const geometry = barGeometry(

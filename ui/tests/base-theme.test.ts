@@ -343,6 +343,21 @@ describe("NFR-63 layout grid — 4 / 8 / 12 columns", () => {
   });
 });
 
+describe("safe-area inset contract (issue 430)", () => {
+  it("defines the two system-bar insets with an env() 0 px fallback in :root", () => {
+    const vars = rootVarsAt(parseRules(baseCss), 390);
+    expect(vars.get("--sb-inset-top")).toBe("env(safe-area-inset-top, 0px)");
+    expect(vars.get("--sb-inset-bottom")).toBe("env(safe-area-inset-bottom, 0px)");
+  });
+
+  it("derives --sb-viewport-block from the viewport minus both insets", () => {
+    const vars = rootVarsAt(parseRules(baseCss), 390);
+    expect(vars.get("--sb-viewport-block")).toBe(
+      "calc(100dvh - var(--sb-inset-top) - var(--sb-inset-bottom))"
+    );
+  });
+});
+
 describe("focus, motion and density tokens", () => {
   it("draws :focus-visible with --color-focus-ring at 2 px, 2 px offset", () => {
     const rule = parseRules(baseCss).find((candidate) => candidate.prelude === ":focus-visible");
