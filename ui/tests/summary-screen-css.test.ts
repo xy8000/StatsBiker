@@ -44,7 +44,9 @@ describe("summary screen stylesheet", () => {
     const css = stripComments(readCss(SUMMARY_CSS));
     expect(css).toContain(".sb-screen-summary [hidden]");
     expect(css).toMatch(/display\s*:\s*none/);
-    expect(css).toContain("min-block-size: 100dvh");
+    // The viewport height minus the shell's safe-area bands (issue 430).
+    expect(css).toContain("min-block-size: var(--sb-viewport-block)");
+    expect(css).not.toContain("min-block-size: 100dvh");
     expect(css).toContain("flex-direction: column");
     expect(css).toContain("flex: 1 1 auto");
   });

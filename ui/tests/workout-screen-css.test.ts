@@ -53,7 +53,9 @@ describe("04 Workout screen stylesheet", () => {
     const css = stripComments(readCss(WORKOUT));
     expect(css).toContain("flex-direction: column");
     expect(css).toContain("padding-inline: var(--grid-margin)");
-    expect(css).toContain("min-block-size: 100dvh");
+    // The viewport height minus the shell's safe-area bands (issue 430).
+    expect(css).toContain("min-block-size: var(--sb-viewport-block)");
+    expect(css).not.toContain("min-block-size: 100dvh");
     expect(css).toContain("font-size: var(--type-title-screen)");
     expect(css).toContain("font-variant-numeric: tabular-nums");
     // The eight extra pixels before the first time row (style-guide §10).

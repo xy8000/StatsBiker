@@ -26,6 +26,22 @@ describe("app shell stylesheets", () => {
   }
 });
 
+describe("app shell safe-area contract (issue 430)", () => {
+  const css = stripComments(readCss("src/app.css"));
+  const shell = /\.sb-app-shell\s*\{[^}]*\}/.exec(css)?.[0] ?? "";
+
+  it("reserves the system-bar insets above and below every screen", () => {
+    expect(shell).toContain("padding-block-start: var(--sb-inset-top)");
+    expect(shell).toContain("padding-block-end: var(--sb-inset-bottom)");
+  });
+
+  it("reads the insets from the two custom properties, never env() itself", () => {
+    // The env() fallback lives once, in theme/base.css; the phone bridge
+    // writes the same two names inline on <html>.
+    expect(css).not.toContain("env(");
+  });
+});
+
 describe("app shell error details stylesheet contract (ISSUE-261)", () => {
   const css = stripComments(readCss("src/app.css"));
 

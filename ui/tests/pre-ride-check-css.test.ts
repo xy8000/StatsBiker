@@ -47,7 +47,10 @@ describe("pre-ride check screen stylesheet", () => {
 
   it(`${PATH} keeps GO pinned to the bottom of a short viewport`, () => {
     const css = stripComments(readCss(PATH));
-    expect(css).toContain("min-block-size: 100dvh");
+    // The viewport height minus the shell's safe-area bands (issue 430);
+    // equals 100dvh wherever the insets are 0 px.
+    expect(css).toContain("min-block-size: var(--sb-viewport-block)");
+    expect(css).not.toContain("min-block-size: 100dvh");
     expect(css).toContain("flex-direction: column");
     expect(css).toContain("flex: 1 1 auto");
   });

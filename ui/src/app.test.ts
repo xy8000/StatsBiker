@@ -1551,6 +1551,30 @@ describe("app shell theme and density", () => {
     expect(document.documentElement.getAttribute("data-theme")).toBe("light");
     expect(document.documentElement.getAttribute("data-density")).toBe("analysis");
   });
+
+  it("leaves the safe-area custom properties the phone bridge writes on <html> untouched", async () => {
+    // Issue 430: the Android WindowInsets bridge writes the two inset custom
+    // properties inline on <html>; booting, navigating and switching the
+    // layout must neither clear nor overwrite them.
+    document.documentElement.style.setProperty("--sb-inset-top", "32px");
+    document.documentElement.style.setProperty("--sb-inset-bottom", "24px");
+    try {
+      const shell = createShell({ fixture: "default" });
+      await flush();
+      expect(document.documentElement.style.getPropertyValue("--sb-inset-top")).toBe("32px");
+      expect(document.documentElement.style.getPropertyValue("--sb-inset-bottom")).toBe("24px");
+      expect(shell.getAttribute("style")).toBeNull();
+
+      shell.navigate("settings");
+      await flush();
+      expect(document.documentElement.style.getPropertyValue("--sb-inset-top")).toBe("32px");
+      expect(document.documentElement.style.getPropertyValue("--sb-inset-bottom")).toBe("24px");
+      expect(shell.getAttribute("style")).toBeNull();
+    } finally {
+      document.documentElement.style.removeProperty("--sb-inset-top");
+      document.documentElement.style.removeProperty("--sb-inset-bottom");
+    }
+  });
 });
 
 describe("dev harness query", () => {
