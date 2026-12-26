@@ -93,8 +93,7 @@
 }
 
 .sb-screen-diagnostics__row,
-.sb-screen-diagnostics__log-row,
-.sb-screen-diagnostics__entry-row {
+.sb-screen-diagnostics__log-row {
   display: flex;
   align-items: center;
   gap: var(--space-4);
@@ -113,8 +112,7 @@
 
 /* The connection-log entry is a control: the 56 px row of the phone frame
  * also clears the NFR-63 target floor. */
-.sb-screen-diagnostics__log-row,
-.sb-screen-diagnostics__entry-row {
+.sb-screen-diagnostics__log-row {
   min-block-size: var(--density-target-min);
   border-inline: 0;
   border-block-start: 0;
@@ -124,12 +122,36 @@
   cursor: pointer;
 }
 
-.sb-screen-diagnostics__log-row:disabled,
-.sb-screen-diagnostics__entry-row:disabled {
+.sb-screen-diagnostics__log-row:disabled {
   cursor: default;
 }
 
-.sb-screen-diagnostics__log-row:focus-visible,
+.sb-screen-diagnostics__log-row:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+/* PLT-25: the Error reports entry row reads like the connection-log entry
+ * (same hit target, same row look) without sharing its class. */
+.sb-screen-diagnostics__entry-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  inline-size: 100%;
+  min-inline-size: 0;
+  box-sizing: border-box;
+  padding-block: var(--space-2);
+  min-block-size: var(--density-target-min);
+  border-inline: 0;
+  border-block-start: 0;
+  border-block-end: 1px solid var(--color-border-subtle);
+  background-color: transparent;
+  color: var(--color-text-primary);
+  font-family: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
 .sb-screen-diagnostics__entry-row:focus-visible {
   outline: 2px solid var(--color-focus-ring);
   outline-offset: 2px;
