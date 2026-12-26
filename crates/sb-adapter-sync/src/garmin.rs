@@ -1523,3 +1523,430 @@ fn find_end_of_central_directory(body: &[u8]) -> Option<usize> {
         position -= 1;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sb_ports::Secret;
+
+    const START_MS: i64 = 1_767_000_000_000;
+
+    fn request(activity_id: &str, format: ImportFormat) -> ImportActivityRequest {
+        ImportActivityRequest {
+            destination: SyncDestination::Garmin,
+            activity_id: activity_id.to_string(),
+            started_at_epoch_ms: START_MS,
+            device: RideDevice::new(
+                DeviceId::new("garmin-1"),
+                "Garmin",
+                Vec::<DeviceRole>::new(),
+            ),
+            format,
+            api_key: Secret::new("garmin-test-key-not-real"),
+        }
+    }
+
+    fn sample(
+        seq: u64,
+        at_ms: i64,
+        power: Option<u16>,
+        heart_rate: Option<u8>,
+        cadence: Option<u8>,
+        speed: Option<u16>,
+    ) -> Sample {
+        Sample {
+            seq,
+            at: Millis::from_millis(at_ms),
+            source: SourceId::new(DeviceId::new("garmin-1"), Metric::Power),
+            power: power.and_then(|watts| Watt::new(watts).ok()),
+            cadence_rpm: cadence,
+            heart_rate_bpm: heart_rate,
+            speed_kmh: speed,
+        }
+    }
+
+    #[test]
+    fn a_path_segment_escapes_everything_but_the_unreserved_characters() {
+        assert_eq!(encode_path_segment("1234567890"), "1234567890");
+        assert_eq!(encode_path_segment("a-b._~c"), "a-b._~c");
+        assert_eq!(encode_path_segment("a/b c"), "a%2Fb%20c");
+        assert_eq!(encode_path_segment("ä"), "%C3%A4");
+    }
+
+    #[test]
+    fn a_timestamp_outside_the_fields_is_refused_and_a_leap_day_is_known() {
+        assert_eq!(parse_gmt_timestamp("2025-13-01 00:00:00"), None);
+        assert_eq!(parse_gmt_timestamp("2025-00-10 00:00:00"), None);
+        assert_eq!(parse_gmt_timestamp("2025-01-01 24:00:00"), None);
+        assert_eq!(parse_gmt_timestamp("2025-01-01 00:60:00"), None);
+        assert_eq!(parse_gmt_timestamp("2025-01-01 00:00:61"), None);
+        assert_eq!(parse_gmt_timestamp("2023-02-29 00:00:00"), None);
+        assert!(parse_gmt_timestamp("2024-02-29 00:00:00").is_some());
+        // The date helper agrees with the timestamp the fixture carries.
+        assert_eq!(utc_date(0), "1970-01-01");
+        assert_eq!(utc_date(1_767_000_000_000), "2025-12-29");
+    }
+
+    #[test]
+    fn a_listing_body_that_is_empty_or_carries_a_foreign_element() {
+        assert_eq!(activities_from_body("[]").map(|list| list.len()), Some(0));
+        // A non-object element is skipped, not read.
+        assert_eq!(activities_from_body("[42]").map(|list| list.len()), Some(0));
+        assert_eq!(
+            activities_from_body("[{\"activityId\":1,\"beginTimestamp\":1700000000},7]")
+                .map(|list| list.len()),
+            Some(1),
+            "a foreign element after a valid one is skipped"
+        );
+        // A body that is not an array, an empty object and a broken object are
+        // all refused.
+        assert!(activities_from_body("{\"not\":\"a list\"}").is_none());
+        assert!(activities_from_body("[{}]").is_none());
+        assert!(activities_from_body("[{\"activityId\":1 \"x\"}]").is_none());
+        assert!(activities_from_body("[{\"activityId\":1}]").is_none());
+    }
+
+    #[test]
+    fn a_listing_activity_reads_its_ids_as_numbers_or_strings_and_names_its_device() {
+        let list = activities_from_body(
+            "[{\"activityId\":\"1234567890\",\"beginTimestamp\":1767000000000,\
+             \"deviceId\":\"55\",\"manufacturer\":\"garmin\",\"extra\":[1,{\"a\":2}]}]",
+        )
+        .expect("the list parses");
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].activity_id, "1234567890");
+        assert_eq!(list[0].started_at_epoch_ms, START_MS);
+        assert_eq!(list[0].device.device.as_str(), "garmin-55");
+        assert_eq!(list[0].device.name, "Garmin");
+
+        // A listing that names no device id falls back to the manufacturer
+        // alone, and an empty manufacturer to the Garmin Connect default.
+        let list = activities_from_body("[{\"activityId\":1,\"beginTimestamp\":1767000000000}]")
+            .expect("the list parses");
+        assert_eq!(list[0].device.device.as_str(), "garmin-connect");
+        assert_eq!(list[0].device.name, "Garmin Connect");
+        assert_eq!(listing_device(None, Some("")).name, "Garmin Connect");
+        assert_eq!(
+            listing_device(Some("  "), None).device.as_str(),
+            "garmin-connect"
+        );
+        assert_eq!(listing_device(Some("7"), Some("garmin")).name, "Garmin");
+    }
+
+    #[test]
+    fn a_details_answer_that_is_not_the_documented_object_is_refused() {
+        let request = request("1234567890", ImportFormat::Json);
+        let refused = [
+            "not json",
+            "{}",
+            "[]",
+            // no directTimestamp column
+            "{\"metricDescriptors\":[{\"key\":\"directPower\",\"metricsIndex\":0}],\
+             \"activityDetailMetrics\":[{\"metrics\":[100]}]}",
+            // a row that carries no timestamp
+            "{\"metricDescriptors\":[{\"key\":\"directTimestamp\",\"metricsIndex\":0}],\
+             \"activityDetailMetrics\":[{\"metrics\":[null]}]}",
+            // an empty metrics array is a row with no timestamp
+            "{\"metricDescriptors\":[{\"key\":\"directTimestamp\",\"metricsIndex\":0}],\
+             \"activityDetailMetrics\":[{\"metrics\":[]}]}",
+            // a row that starts before the activity
+            "{\"metricDescriptors\":[{\"key\":\"directTimestamp\",\"metricsIndex\":0}],\
+             \"activityDetailMetrics\":[{\"metrics\":[1000]}]}",
+        ];
+        for body in refused {
+            let error = parse_details_json(body, &request).expect_err("the body is refused");
+            assert!(!error.is_empty(), "body {body}");
+        }
+    }
+
+    #[test]
+    fn a_details_answer_with_foreign_members_and_odd_values_still_parses() {
+        // A details object with an unknown member (an object), a descriptor
+        // list with a foreign element, an empty descriptor object, a
+        // descriptor with a null index, a row with an unknown member, a row
+        // object without metrics and a metrics array holding a nested value.
+        let body = "{\
+            \"activityDetailMetrics\":[\
+                {\"unknown\":{\"a\":[1,2]},\"metrics\":[1767000000000,180,null,2.0]},\
+                {},\
+                7,\
+                {\"metrics\":[1767000010000,185,90,[3]]}\
+            ],\
+            \"metricDescriptors\":[\
+                5,\
+                {},\
+                {\"key\":\"directTimestamp\",\"metricsIndex\":0},\
+                {\"key\":\"directPower\",\"metricsIndex\":1},\
+                {\"key\":\"directHeartRate\",\"metricsIndex\":2,\"extra\":{\"x\":1}},\
+                {\"key\":\"directSpeed\",\"metricsIndex\":3},\
+                {\"key\":\"directCadence\",\"metricsIndex\":null}\
+            ],\
+            \"other\":{\"a\":1}\
+        }";
+        let activity = parse_details_json(body, &request("1234567890", ImportFormat::Json))
+            .expect("the odd body still parses");
+        assert_eq!(
+            activity.samples.len(),
+            2,
+            "the empty and the foreign row are skipped"
+        );
+        assert_eq!(activity.samples[0].at.as_millis(), 0);
+        assert_eq!(activity.samples[0].power, Watt::new(180).ok());
+        assert_eq!(
+            activity.samples[0].heart_rate_bpm, None,
+            "null is no reading"
+        );
+        assert_eq!(activity.samples[0].speed_kmh, Some(7), "2.0 m/s is 7 km/h");
+        assert_eq!(activity.samples[1].power, Watt::new(185).ok());
+        assert_eq!(
+            activity.samples[1].speed_kmh, None,
+            "a nested value is no reading"
+        );
+    }
+
+    #[test]
+    fn a_details_body_that_is_an_empty_object_has_no_row() {
+        let error =
+            parse_details_json("{}", &request("1", ImportFormat::Json)).expect_err("no row at all");
+        assert!(error.contains("no sample row"), "{error}");
+        // An answer that is not an object at all is refused as such.
+        let error = parse_details_json("[1]", &request("1", ImportFormat::Json))
+            .expect_err("not an object");
+        assert!(
+            error.contains("not the documented activity details object"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn the_sample_metric_rules_read_power_then_heart_rate_then_cadence_then_speed() {
+        assert_eq!(provisional_metric(true, true, true, true), Metric::Power);
+        assert_eq!(
+            provisional_metric(false, true, true, true),
+            Metric::HeartRate
+        );
+        assert_eq!(
+            provisional_metric(false, true, false, true),
+            Metric::Cadence
+        );
+        assert_eq!(provisional_metric(false, false, false, true), Metric::Speed);
+        assert_eq!(
+            provisional_metric(false, false, false, false),
+            Metric::Power
+        );
+    }
+
+    #[test]
+    fn a_value_out_of_the_domains_range_is_no_reading() {
+        assert_eq!(watt_from_f64(-1.0), None);
+        assert_eq!(watt_from_f64(f64::NAN), None);
+        assert_eq!(watt_from_f64(70_000.0), None);
+        assert_eq!(watt_from_f64(180.4), Watt::new(180).ok());
+        assert_eq!(u8_from_f64(-0.5), None);
+        assert_eq!(u8_from_f64(f64::INFINITY), None);
+        assert_eq!(u8_from_f64(300.0), None);
+        assert_eq!(u8_from_f64(88.0), Some(88));
+        assert_eq!(speed_kmh_from_mps(-1.0), None);
+        assert_eq!(speed_kmh_from_mps(f64::NAN), None);
+        assert_eq!(speed_kmh_from_mps(1.0e6), None);
+        assert_eq!(speed_kmh_from_mps(5.0), Some(18));
+    }
+
+    #[test]
+    fn the_fit_value_readers_take_the_types_the_decoder_hands_back() {
+        assert_eq!(
+            fit_string(&FitValue::String("  Edge 830 ".to_string())).as_deref(),
+            Some("Edge 830")
+        );
+        assert_eq!(fit_string(&FitValue::String("   ".to_string())), None);
+        assert_eq!(fit_string(&FitValue::UInt8(1)), None);
+        assert_eq!(fit_u16(&FitValue::UInt16(250)), Some(250));
+        assert_eq!(fit_u16(&FitValue::UInt8(90)), Some(90));
+        assert_eq!(fit_u16(&FitValue::UInt32(70_000)), None);
+        assert_eq!(fit_u16(&FitValue::SInt32(-5)), None);
+        assert_eq!(fit_u16(&FitValue::Float64(180.4)), Some(180));
+        assert_eq!(fit_u16(&FitValue::Float64(-1.0)), None);
+        assert_eq!(fit_u16(&FitValue::Float64(70_000.0)), None);
+        assert_eq!(fit_u16(&FitValue::String("x".to_string())), None);
+        assert_eq!(fit_u8(&FitValue::UInt8(120)), Some(120));
+        assert_eq!(fit_u8(&FitValue::UInt16(300)), None);
+        assert_eq!(fit_u8(&FitValue::String("x".to_string())), None);
+        assert_eq!(fit_speed_kmh(&FitValue::UInt16(5_000)), Some(18));
+        assert_eq!(fit_speed_kmh(&FitValue::UInt32(5_000)), Some(18));
+        assert_eq!(fit_speed_kmh(&FitValue::Float64(5.0)), Some(18));
+        assert_eq!(fit_speed_kmh(&FitValue::String("x".to_string())), None);
+    }
+
+    #[test]
+    fn an_activity_with_no_sample_or_an_unreadable_header_is_refused() {
+        let error = finish_activity(
+            &request("1", ImportFormat::Fit),
+            listing_device(None, None),
+            Vec::new(),
+        )
+        .expect_err("no sample");
+        assert!(error.contains("no sample"), "{error}");
+
+        // A provenance the domain refuses (a space in the activity id).
+        let device = listing_device(Some("7"), None);
+        let error = finish_activity(
+            &request("bad id", ImportFormat::Fit),
+            device.clone(),
+            vec![sample(1, 0, Some(180), None, None, None)],
+        )
+        .expect_err("the provenance is refused");
+        assert!(error.contains("provenance"), "{error}");
+
+        // A start before the Unix epoch cannot be an epoch-ms instant.
+        let mut early = request("1", ImportFormat::Fit);
+        early.started_at_epoch_ms = -1;
+        let error = finish_activity(
+            &early,
+            device.clone(),
+            vec![sample(1, 0, Some(180), None, None, None)],
+        )
+        .expect_err("the start is refused");
+        assert!(error.contains("before the Unix epoch"), "{error}");
+
+        // The domain validation refuses a sequence that goes back in time.
+        let error = finish_activity(
+            &request("1", ImportFormat::Fit),
+            device,
+            vec![
+                sample(1, 1_000, Some(180), None, None, None),
+                sample(2, 500, Some(185), None, None, None),
+            ],
+        )
+        .expect_err("the validation refuses the record");
+        assert!(error.contains("not importable"), "{error}");
+    }
+
+    #[test]
+    fn the_activity_metric_falls_back_to_heart_rate_cadence_and_speed() {
+        let device = listing_device(Some("7"), None);
+        let heart = finish_activity(
+            &request("1", ImportFormat::Json),
+            device.clone(),
+            vec![sample(1, 0, None, Some(140), None, None)],
+        )
+        .expect("heart-rate only");
+        assert_eq!(heart.devices[0].roles, vec![DeviceRole::HeartRate]);
+
+        let cadence = finish_activity(
+            &request("1", ImportFormat::Json),
+            device.clone(),
+            vec![sample(1, 0, None, None, Some(88), None)],
+        )
+        .expect("cadence only");
+        assert_eq!(cadence.devices[0].roles, vec![DeviceRole::Cadence]);
+
+        let speed = finish_activity(
+            &request("1", ImportFormat::Json),
+            device,
+            vec![sample(1, 0, None, None, None, Some(30))],
+        )
+        .expect("speed only");
+        assert_eq!(speed.devices[0].roles, vec![DeviceRole::Speed]);
+        assert_eq!(speed.samples[0].source.metric, Metric::Speed);
+    }
+
+    /// A minimal stored (method 0) ZIP of the given entries: the local header,
+    /// the data, the central directory and the end-of-central-directory record.
+    fn stored_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut body: Vec<u8> = Vec::new();
+        let mut directory: Vec<u8> = Vec::new();
+        let mut offsets: Vec<usize> = Vec::new();
+        for (name, data) in entries {
+            offsets.push(body.len());
+            body.extend_from_slice(b"PK\x03\x04");
+            body.extend_from_slice(&20_u16.to_le_bytes());
+            body.extend_from_slice(&0_u16.to_le_bytes());
+            body.extend_from_slice(&0_u16.to_le_bytes());
+            body.extend_from_slice(&0_u16.to_le_bytes());
+            body.extend_from_slice(&0_u16.to_le_bytes());
+            body.extend_from_slice(&0_u32.to_le_bytes());
+            body.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            body.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            body.extend_from_slice(&(name.len() as u16).to_le_bytes());
+            body.extend_from_slice(&0_u16.to_le_bytes());
+            body.extend_from_slice(name.as_bytes());
+            body.extend_from_slice(data);
+        }
+        let directory_offset = body.len();
+        for ((name, data), offset) in entries.iter().zip(&offsets) {
+            directory.extend_from_slice(b"PK\x01\x02");
+            directory.extend_from_slice(&20_u16.to_le_bytes());
+            directory.extend_from_slice(&20_u16.to_le_bytes());
+            directory.extend_from_slice(&0_u16.to_le_bytes());
+            directory.extend_from_slice(&0_u16.to_le_bytes());
+            directory.extend_from_slice(&0_u16.to_le_bytes());
+            directory.extend_from_slice(&0_u16.to_le_bytes());
+            directory.extend_from_slice(&0_u32.to_le_bytes());
+            directory.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            directory.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            directory.extend_from_slice(&(name.len() as u16).to_le_bytes());
+            directory.extend_from_slice(&0_u16.to_le_bytes());
+            directory.extend_from_slice(&0_u16.to_le_bytes());
+            directory.extend_from_slice(&0_u16.to_le_bytes());
+            directory.extend_from_slice(&0_u16.to_le_bytes());
+            directory.extend_from_slice(&0_u32.to_le_bytes());
+            directory.extend_from_slice(&(*offset as u32).to_le_bytes());
+            directory.extend_from_slice(name.as_bytes());
+        }
+        let directory_size = directory.len() as u32;
+        body.extend_from_slice(&directory);
+        body.extend_from_slice(b"PK\x05\x06");
+        body.extend_from_slice(&0_u16.to_le_bytes());
+        body.extend_from_slice(&0_u16.to_le_bytes());
+        body.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+        body.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+        body.extend_from_slice(&directory_size.to_le_bytes());
+        body.extend_from_slice(&(directory_offset as u32).to_le_bytes());
+        body.extend_from_slice(&0_u16.to_le_bytes());
+        body
+    }
+
+    #[test]
+    fn a_zip_holding_a_fit_file_is_read_and_anything_else_is_refused() {
+        // A stored (uncompressed) entry, found after a foreign entry.
+        let zip = stored_zip(&[("notes.txt", b"hello"), ("activity.fit", b"FITDATA")]);
+        assert_eq!(unwrap_zip(&zip).as_deref(), Some(b"FITDATA".as_slice()));
+
+        // An entry that is not named .fit is still read when it is the only one.
+        let zip = stored_zip(&[("activity.bin", b"RAW")]);
+        assert_eq!(unwrap_zip(&zip).as_deref(), Some(b"RAW".as_slice()));
+
+        // Neither a ZIP nor a FIT file.
+        assert!(unwrap_zip(b"").is_none());
+        assert!(unwrap_zip(b"PK\x03\x04short").is_none(), "no end record");
+        assert!(unwrap_zip(b"not a fit file").is_none());
+
+        // A ZIP with no entry at all.
+        let mut empty = b"PK\x03\x04".to_vec();
+        empty.extend_from_slice(&[0_u8; 18]);
+        empty.extend_from_slice(b"PK\x05\x06");
+        empty.extend_from_slice(&[0_u8; 18]);
+        assert!(unwrap_zip(&empty).is_none());
+
+        // A central directory that does not start with its signature.
+        let mut broken = stored_zip(&[("activity.fit", b"FITDATA")]);
+        let directory = find_end_of_central_directory(&broken).expect("the directory offset");
+        let directory_offset =
+            u32::from_le_bytes(broken[directory + 16..directory + 20].try_into().unwrap()) as usize;
+        broken[directory_offset] = b'X';
+        assert!(unwrap_zip(&broken).is_none());
+
+        // A local header that does not start with its signature.
+        let mut broken = stored_zip(&[("activity.fit", b"FITDATA")]);
+        broken[0..4].copy_from_slice(b"PK\x03\x05");
+        assert!(unwrap_zip(&broken).is_none());
+
+        // A compression method that is neither stored nor deflated.
+        let mut odd = stored_zip(&[("activity.fit", b"FITDATA")]);
+        let directory = find_end_of_central_directory(&odd).expect("the directory offset");
+        let directory_offset =
+            u32::from_le_bytes(odd[directory + 16..directory + 20].try_into().unwrap()) as usize;
+        odd[directory_offset + 10..directory_offset + 12].copy_from_slice(&99_u16.to_le_bytes());
+        assert!(unwrap_zip(&odd).is_none());
+    }
+}

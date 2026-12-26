@@ -512,3 +512,237 @@ fn the_half_fit_download_is_accepted_and_the_date_helpers_agree_with_the_fixture
     assert_eq!(parse_gmt_timestamp("not a timestamp"), None);
     assert_eq!(garmin_token_body().split_whitespace().count(), 1);
 }
+
+// --- the failure curves of the endpoints (BE-83, SYNC-10) -------------------
+
+#[test]
+fn a_token_answer_that_is_not_one_token_is_a_failed_listing_and_no_key_leaks() {
+    // An empty body and a body of several words are not one access token.
+    for body in ["", "two tokens here"] {
+        let server = FakeIntervalsServer::start();
+        server.script(FakeAnswer::new(200, body));
+        let report = client(&server)
+            .list_activities(&list_request(None))
+            .expect("the listing answers a report");
+        assert_eq!(report.outcome, ImportListOutcome::Failed, "body {body:?}");
+        assert_eq!(report.http_status, Some(200));
+        let text = report.error_text.expect("a reason line");
+        assert!(text.contains("not one access token"), "{text}");
+        assert!(!text.contains(DUMMY_KEY), "no key in {text}");
+        assert_eq!(server.request_count(), 1, "no data call followed");
+    }
+}
+
+#[test]
+fn a_failing_token_exchange_maps_its_status_and_its_wait() {
+    // A 500 at the token endpoint is a failed listing with its status.
+    let server = FakeIntervalsServer::start();
+    server.script(FakeAnswer::new(500, "upstream exploded"));
+    let report = client(&server)
+        .list_activities(&list_request(None))
+        .expect("the listing answers a report");
+    assert_eq!(report.outcome, ImportListOutcome::Failed);
+    assert_eq!(report.http_status, Some(500));
+    assert_eq!(report.retry_after_s, None);
+    let text = report.error_text.expect("a reason line");
+    assert!(text.contains("500"), "{text}");
+    assert!(!text.contains(DUMMY_KEY), "no key in {text}");
+
+    // A 429 at the token endpoint carries the wait of the answer.
+    let server = FakeIntervalsServer::start();
+    server.script(FakeAnswer::new(429, "slow down").with_header("Retry-After", "120"));
+    let report = client(&server)
+        .list_activities(&list_request(None))
+        .expect("the listing answers a report");
+    assert_eq!(report.outcome, ImportListOutcome::RateLimited);
+    assert_eq!(report.http_status, Some(429));
+    assert_eq!(report.retry_after_s, Some(120));
+}
+
+#[test]
+fn a_token_exchange_that_cannot_reach_the_server_is_a_failed_listing_with_no_status() {
+    let mut server = FakeIntervalsServer::start();
+    let connect = client(&server);
+    server.refuse_connections();
+    let report = connect
+        .list_activities(&list_request(None))
+        .expect("the listing answers a report");
+    assert_eq!(report.outcome, ImportListOutcome::Failed);
+    assert_eq!(report.http_status, None, "no request reached a server");
+    let text = report.error_text.expect("a reason line");
+    assert!(text.contains("the token request failed"), "{text}");
+    assert!(!text.contains(DUMMY_KEY), "no key in {text}");
+}
+
+#[test]
+fn the_listing_maps_its_own_refusals_a_rate_limit_a_bad_gateway_and_a_foreign_body() {
+    let server = FakeIntervalsServer::start();
+    // 401 after a good token exchange.
+    server.script_garmin_token();
+    server.script(FakeAnswer::new(401, "{\"message\":\"unauthorized\"}"));
+    // 429 after a good token exchange, with its wait.
+    server.script_garmin_token();
+    server.script(FakeAnswer::new(429, "slow down").with_header("Retry-After", "42"));
+    // 503 after a good token exchange.
+    server.script_garmin_token();
+    server.script(FakeAnswer::new(503, "gateway"));
+    // 200 with a body that is not the documented activity list.
+    server.script_garmin_token();
+    server.script(FakeAnswer::new(200, "{\"not\":\"a list\"}"));
+
+    let connect = client(&server);
+    let first = connect.list_activities(&list_request(None)).unwrap();
+    assert_eq!(first.outcome, ImportListOutcome::AuthRejected);
+    assert_eq!(first.http_status, Some(401));
+    assert!(!first.error_text.unwrap().contains(DUMMY_KEY));
+
+    let second = connect.list_activities(&list_request(None)).unwrap();
+    assert_eq!(second.outcome, ImportListOutcome::RateLimited);
+    assert_eq!(second.retry_after_s, Some(42));
+
+    let third = connect.list_activities(&list_request(None)).unwrap();
+    assert_eq!(third.outcome, ImportListOutcome::Failed);
+    assert_eq!(third.http_status, Some(503));
+
+    let fourth = connect.list_activities(&list_request(None)).unwrap();
+    assert_eq!(fourth.outcome, ImportListOutcome::Failed);
+    assert_eq!(fourth.http_status, Some(200));
+    let text = fourth.error_text.expect("a reason line");
+    assert!(text.contains("not the documented activity list"), "{text}");
+}
+
+#[test]
+fn a_listing_call_that_times_out_is_a_failed_listing_with_no_status() {
+    let server = FakeIntervalsServer::start();
+    server.script_garmin_token();
+    server.script_timeout();
+    let report = client(&server)
+        .list_activities(&list_request(None))
+        .expect("the listing answers a report");
+    assert_eq!(report.outcome, ImportListOutcome::Failed);
+    assert_eq!(report.http_status, None);
+    let text = report.error_text.expect("a reason line");
+    assert!(text.contains("the activity list request failed"), "{text}");
+    assert!(
+        !text.contains(sb_testkit::FAKE_GARMIN_TOKEN),
+        "the bearer token never reaches the text: {text}"
+    );
+}
+
+#[test]
+fn a_full_page_of_one_hundred_activities_is_followed_by_the_next_page() {
+    let mut summaries = Vec::new();
+    for index in 0..100_i64 {
+        summaries.push(garmin_activity_summary(
+            &format!("{}", 2_000_000 + index),
+            GARMIN_FIXTURE_START_EPOCH_MS + index * 1_000,
+            GARMIN_FIXTURE_START_TIME_GMT,
+            DEVICE_ID,
+            "Bulk ride",
+        ));
+    }
+    let server = FakeIntervalsServer::start();
+    server.script_garmin_token();
+    server.script_garmin_activity_list(garmin_activity_list_body(&summaries));
+    server.script_garmin_activity_list(fixture_list());
+    let report = client(&server)
+        .list_activities(&list_request(None))
+        .expect("the listing answers a report");
+    assert_eq!(report.outcome, ImportListOutcome::Listed);
+    assert_eq!(report.activities.len(), 102, "one full page and the next");
+    let requests = server.requests();
+    assert_eq!(requests.len(), 3, "one token exchange and two pages");
+    assert_eq!(
+        requests[1].query_param("start").as_deref(),
+        Some("0"),
+        "the first page starts at the beginning"
+    );
+    assert_eq!(
+        requests[2].query_param("start").as_deref(),
+        Some("100"),
+        "the second page asks from the count the first returned"
+    );
+}
+
+#[test]
+fn an_empty_activity_id_is_refused_through_the_port_with_zero_requests() {
+    let server = FakeIntervalsServer::start();
+    let err = client(&server)
+        .fetch_activity(&fetch_request("   ", ImportFormat::Fit))
+        .expect_err("an empty activity id is refused");
+    assert!(
+        matches!(err, sb_ports::PortError::Unavailable(_)),
+        "got {err:?}"
+    );
+    assert_eq!(server.request_count(), 0);
+}
+
+#[test]
+fn a_fetch_maps_a_refused_token_a_token_rate_limit_and_a_failed_token() {
+    let server = FakeIntervalsServer::start();
+    server.script(FakeAnswer::new(401, "nope"));
+    server.script(FakeAnswer::new(429, "slow").with_header("Retry-After", "7"));
+    server.script(FakeAnswer::new(500, "broken"));
+
+    let connect = client(&server);
+    let request = fetch_request("1234567890", ImportFormat::Fit);
+    let first = connect.fetch_activity(&request).unwrap();
+    assert_eq!(first.outcome, ImportActivityOutcome::AuthRejected);
+    assert_eq!(first.http_status, Some(401));
+    assert!(first.activity.is_none());
+
+    let second = connect.fetch_activity(&request).unwrap();
+    assert_eq!(second.outcome, ImportActivityOutcome::RateLimited);
+    assert_eq!(second.retry_after_s, Some(7));
+
+    let third = connect.fetch_activity(&request).unwrap();
+    assert_eq!(third.outcome, ImportActivityOutcome::Failed);
+    assert_eq!(third.http_status, Some(500));
+    assert!(third.activity.is_none());
+}
+
+#[test]
+fn a_fetch_of_a_refusing_answer_maps_its_status_and_a_binary_error_body() {
+    let server = FakeIntervalsServer::start();
+    // The data call itself answers 403 (a token was issued first).
+    server.script_garmin_token();
+    server.script(FakeAnswer::new(403, "forbidden"));
+    // Then a 429 with a wait.
+    server.script_garmin_token();
+    server.script(FakeAnswer::new(429, "slow").with_header("Retry-After", "11"));
+    // Then a 500 whose body is not valid UTF-8 (a binary error page).
+    server.script_garmin_token();
+    server.script(FakeAnswer::bytes(500, vec![0xff, 0xfe, 0x00, 0x41]));
+
+    let connect = client(&server);
+    let request = fetch_request("1234567890", ImportFormat::Fit);
+    let refused = connect.fetch_activity(&request).unwrap();
+    assert_eq!(refused.outcome, ImportActivityOutcome::AuthRejected);
+    assert_eq!(refused.http_status, Some(403));
+
+    let limited = connect.fetch_activity(&request).unwrap();
+    assert_eq!(limited.outcome, ImportActivityOutcome::RateLimited);
+    assert_eq!(limited.retry_after_s, Some(11));
+
+    let failed = connect.fetch_activity(&request).unwrap();
+    assert_eq!(failed.outcome, ImportActivityOutcome::Failed);
+    assert_eq!(failed.http_status, Some(500));
+    let text = failed.error_text.expect("a reason line");
+    assert!(text.contains("500"), "{text}");
+    assert!(!text.contains(DUMMY_KEY));
+}
+
+#[test]
+fn a_fetch_that_times_out_is_a_failed_fetch_with_no_status() {
+    let server = FakeIntervalsServer::start();
+    server.script_garmin_token();
+    server.script_timeout();
+    let report = client(&server)
+        .fetch_activity(&fetch_request("1234567890", ImportFormat::Fit))
+        .expect("the fetch answers a report");
+    assert_eq!(report.outcome, ImportActivityOutcome::Failed);
+    assert_eq!(report.http_status, None);
+    let text = report.error_text.expect("a reason line");
+    assert!(text.contains("the activity fetch failed"), "{text}");
+    assert!(!text.contains(sb_testkit::FAKE_GARMIN_TOKEN), "{text}");
+}

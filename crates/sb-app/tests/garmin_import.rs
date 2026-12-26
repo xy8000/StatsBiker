@@ -615,3 +615,204 @@ fn a_failed_listing_stops_the_run_and_no_credential_reaches_an_audit_row() {
         "no audit row holds the key: {printed}"
     );
 }
+
+#[test]
+fn every_stop_word_is_the_contract_word() {
+    assert_eq!(ImportRunStop::SwitchOff.word(), "switchOff");
+    assert_eq!(ImportRunStop::NoCredential.word(), "noCredential");
+    assert_eq!(
+        ImportRunStop::CredentialRejected.word(),
+        "credentialRejected"
+    );
+    assert_eq!(
+        ImportRunStop::KeystoreUnavailable.word(),
+        "keystoreUnavailable"
+    );
+    assert_eq!(ImportRunStop::AuthRejected.word(), "authRejected");
+    assert_eq!(ImportRunStop::ListingFailed.word(), "listingFailed");
+}
+
+#[test]
+fn a_keystore_that_is_unavailable_stops_the_run_without_a_call() {
+    let mut harness = Harness::new();
+    harness.download_switch(true);
+    harness.save_credential();
+    harness.secrets.set_available(false);
+    let report = harness.run(5_000);
+    assert_eq!(report.stop, Some(ImportRunStop::NoCredential));
+    assert!(harness.source.made_no_call());
+    assert_eq!(harness.audit.import_audit().unwrap().total_count, 0);
+}
+
+#[test]
+fn an_empty_listing_stores_no_watermark_and_no_audit_row() {
+    let mut harness = Harness::new();
+    harness.download_switch(true);
+    harness.save_credential();
+    harness.source.script_listing(listed_report(Vec::new()));
+    let report = harness.run(5_000);
+    assert_eq!(report.stop, None);
+    assert_eq!(report.listed, 0);
+    assert_eq!(report.imported, 0);
+    assert_eq!(harness.audit.import_audit().unwrap().total_count, 0);
+    assert_eq!(
+        harness.audit.import_watermark(GARMIN).unwrap(),
+        None,
+        "nothing listed, nothing to watermark"
+    );
+}
+
+#[test]
+fn an_activity_id_the_domain_refuses_is_counted_as_unparsable_and_the_batch_continues() {
+    let mut harness = Harness::new();
+    harness.download_switch(true);
+    harness.save_credential();
+    harness.source.script_listing(listed_report(vec![
+        listed("bad id", START_MS),
+        listed("1234567890", START_MS + 1_000),
+    ]));
+    harness
+        .source
+        .script_fetch(imported_report(imported_activity(
+            "1234567890",
+            START_MS + 1_000,
+            ImportFormat::Fit,
+        )));
+    let report = harness.run(5_000);
+    assert_eq!(report.stop, None);
+    assert_eq!(report.listed, 2);
+    assert_eq!(
+        report.unparsable, 1,
+        "the refused id is counted, not stored"
+    );
+    assert_eq!(report.imported, 1, "the rest of the batch imports");
+    assert_eq!(
+        harness.source.fetch_count(),
+        1,
+        "the refused activity is not fetched"
+    );
+    let audit = harness.audit.import_audit().unwrap();
+    assert_eq!(audit.entries[0].outcome, ImportAuditOutcome::Unparsable);
+    assert!(
+        audit.entries[0]
+            .detail
+            .as_deref()
+            .unwrap()
+            .contains("whitespace"),
+        "{:?}",
+        audit.entries[0].detail
+    );
+    assert_eq!(audit.entries[1].outcome, ImportAuditOutcome::Imported);
+}
+
+#[test]
+fn an_activity_the_one_conversion_refuses_is_counted_in_both_formats() {
+    let mut harness = Harness::new();
+    harness.download_switch(true);
+    harness.save_credential();
+    // An activity the source hands over that the domain's conversion refuses:
+    // no device at all (the provenance itself is fine).
+    let mut broken = imported_activity("1234567890", START_MS, ImportFormat::Fit);
+    broken.devices.clear();
+    harness
+        .source
+        .script_listing(listed_report(vec![listed("1234567890", START_MS)]));
+    harness.source.script_fetch(imported_report(broken.clone()));
+    let report = harness.run(5_000);
+    assert_eq!(report.stop, None);
+    assert_eq!(report.imported, 0);
+    assert_eq!(report.unparsable, 1);
+    assert_eq!(harness.rides(), 0, "never a partly stored ride");
+    let audit = harness.audit.import_audit().unwrap();
+    assert_eq!(audit.entries[0].outcome, ImportAuditOutcome::Unparsable);
+    assert!(
+        audit.entries[0]
+            .detail
+            .as_deref()
+            .unwrap()
+            .contains("no device"),
+        "{:?}",
+        audit.entries[0].detail
+    );
+}
+
+#[test]
+fn a_failed_fetch_stops_the_run_and_is_counted_with_the_default_reasons() {
+    // A failed fetch (no reason line) stops the run at the first activity.
+    let mut harness = Harness::new();
+    harness.download_switch(true);
+    harness.save_credential();
+    harness.source.script_listing(listed_report(vec![
+        listed("1234567890", START_MS),
+        listed("1234567891", START_MS + 1_000),
+    ]));
+    harness.source.script_fetch(ImportActivityReport {
+        outcome: ImportActivityOutcome::Failed,
+        http_status: None,
+        activity: None,
+        retry_after_s: None,
+        error_text: None,
+    });
+    let report = harness.run(5_000);
+    assert_eq!(report.stop, Some(ImportRunStop::ListingFailed));
+    assert_eq!(report.failed, 1);
+    assert_eq!(report.imported, 0);
+    let audit = harness.audit.import_audit().unwrap();
+    assert_eq!(audit.total_count, 1, "the batch stops at the failed one");
+    assert_eq!(audit.entries[0].outcome, ImportAuditOutcome::Failed);
+    assert_eq!(
+        audit.entries[0].detail.as_deref(),
+        Some("the activity fetch failed")
+    );
+    assert_eq!(harness.audit.import_watermark(GARMIN).unwrap(), None);
+
+    // An auth refusal at the token stage carries no server reason either.
+    let mut harness = Harness::new();
+    harness.download_switch(true);
+    harness.save_credential();
+    harness
+        .source
+        .script_listing(listed_report(vec![listed("1234567890", START_MS)]));
+    harness.source.script_fetch(ImportActivityReport {
+        outcome: ImportActivityOutcome::AuthRejected,
+        http_status: Some(401),
+        activity: None,
+        retry_after_s: None,
+        error_text: None,
+    });
+    let report = harness.run(5_000);
+    assert_eq!(report.stop, Some(ImportRunStop::AuthRejected));
+    assert_eq!(report.failed, 1);
+    let audit = harness.audit.import_audit().unwrap();
+    assert_eq!(
+        audit.entries[0].detail.as_deref(),
+        Some("the credential was refused")
+    );
+
+    // An unparsable answer without a reason line still reads as one reason.
+    let mut harness = Harness::new();
+    harness.download_switch(true);
+    harness.save_credential();
+    harness
+        .source
+        .script_listing(listed_report(vec![RemoteImportActivity {
+            activity_id: "1234567890".to_string(),
+            started_at_epoch_ms: START_MS,
+            device: garmin_device(),
+            formats: vec![ImportFormat::Json],
+        }]));
+    harness.source.script_fetch(ImportActivityReport {
+        outcome: ImportActivityOutcome::Unparsable,
+        http_status: Some(200),
+        activity: None,
+        retry_after_s: None,
+        error_text: None,
+    });
+    let report = harness.run(5_000);
+    assert_eq!(report.unparsable, 1);
+    let audit = harness.audit.import_audit().unwrap();
+    assert_eq!(
+        audit.entries[0].detail.as_deref(),
+        Some("the activity could not be parsed")
+    );
+}
