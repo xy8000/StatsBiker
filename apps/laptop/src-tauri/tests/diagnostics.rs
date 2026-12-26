@@ -31,7 +31,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use sb_adapter_export::{ParsedReportEntry, parse_diagnostics_text};
-use sb_adapter_store::SqliteStore;
+use sb_adapter_store::{CURRENT_SCHEMA_VERSION, SqliteStore};
 use sb_app::WorkoutLibrary;
 use sb_ports::{ClockPort, HostCapabilities};
 use sb_shell_laptop::{Runtime, Shell, wire};
@@ -39,7 +39,6 @@ use sb_testkit::{FakeIntervalsServer, FakeProbe, InMemorySecrets, ManualClock};
 
 const EPOCH_MS: u64 = 1_797_444_000_000;
 const SLOW_TICK: Duration = Duration::from_secs(600);
-const CURRENT_SCHEMA_VERSION: u32 = 34;
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 

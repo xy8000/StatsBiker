@@ -260,7 +260,9 @@ const MIGRATIONS: &[Migration] = &[
 /// The schema version this build migrates to (the newest entry of
 /// [`MIGRATIONS`]) — stored on the open store so a read can tell whether a
 /// table a later migration created exists yet (BE-42: the tombstone guard).
-pub(crate) const CURRENT_SCHEMA_VERSION: u32 = 34;
+/// Public so a test (the laptop's diagnostics surface) reads the one number
+/// the store owns instead of hard-coding it beside a migration.
+pub const CURRENT_SCHEMA_VERSION: u32 = 34;
 
 /// The one journal row a migration run records in `schema_history` (BE-69,
 /// PLT-09, D-V4-13): the version the run started from, the version it ended
@@ -622,6 +624,28 @@ mod tests {
             assert_eq!(migration.version, index as u32 + 1);
             assert!(!migration.sql.trim().is_empty());
         }
+    }
+
+    #[test]
+    fn sqlite_busy_covers_the_busy_and_locked_error_codes() {
+        let busy = rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(5),
+            Some("database is locked".into()),
+        );
+        let locked = rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(6),
+            Some("database table is locked".into()),
+        );
+        let other = rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(1),
+            Some("no such table".into()),
+        );
+        assert!(
+            sqlite_busy(&busy),
+            "SQLITE_BUSY (5) is what a lock held past busy_timeout reports: the retry catches it"
+        );
+        assert!(sqlite_busy(&locked), "SQLITE_LOCKED (6) is retried too");
+        assert!(!sqlite_busy(&other), "any other code is a real store error");
     }
 
     #[test]

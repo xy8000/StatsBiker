@@ -11,9 +11,10 @@ use std::sync::{Arc, Barrier};
 use std::time::{Duration, Instant};
 
 use rusqlite::Connection;
-use sb_adapter_store::{BUSY_TIMEOUT, DATABASE_FILE_NAME, SqliteStore};
+use sb_adapter_store::{BUSY_TIMEOUT, CURRENT_SCHEMA_VERSION, DATABASE_FILE_NAME, SqliteStore};
 use sb_domain::Watt;
 use sb_ports::{PortError, SettingsPatch, SettingsPort};
+use sb_testkit::test_budget;
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
@@ -61,8 +62,13 @@ fn a_write_waits_for_the_other_connections_lock_and_then_succeeds() {
     holder
         .execute_batch("BEGIN IMMEDIATE;")
         .expect("hold the write lock");
+    // The holder keeps the lock for a scaled fraction of the busy timeout, so
+    // the instrumented runner's stalls cannot eat the whole margin; the floor
+    // is two thirds of that hold (a write that did not wait would be far
+    // below it).
+    let hold = test_budget(Duration::from_millis(300)).min(BUSY_TIMEOUT / 2);
     let release = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(300));
+        std::thread::sleep(hold);
         holder
             .execute_batch("COMMIT;")
             .expect("commit the held lock");
@@ -75,8 +81,8 @@ fn a_write_waits_for_the_other_connections_lock_and_then_succeeds() {
 
     assert_eq!(saved.ftp_w.value(), 231);
     assert!(
-        waited >= Duration::from_millis(200),
-        "the write waited for the lock, took {waited:?}"
+        waited >= hold * 2 / 3,
+        "the write waited for the lock, took {waited:?} (held {hold:?})"
     );
     assert!(
         waited < BUSY_TIMEOUT,
@@ -95,8 +101,11 @@ fn a_lock_held_past_the_timeout_fails_with_database_is_locked() {
     holder
         .execute_batch("BEGIN IMMEDIATE;")
         .expect("hold the write lock");
+    // The holder outlasts the busy timeout by a scaled margin: a stall between
+    // spawning the thread and the save call must not let the lock go early.
+    let hold = BUSY_TIMEOUT + test_budget(Duration::from_millis(700));
     let release = std::thread::spawn(move || {
-        std::thread::sleep(BUSY_TIMEOUT + Duration::from_millis(700));
+        std::thread::sleep(hold);
         let _ = holder.execute_batch("COMMIT;");
     });
 
@@ -112,13 +121,15 @@ fn a_lock_held_past_the_timeout_fails_with_database_is_locked() {
         ),
         other => panic!("expected a store lock error, got {other:?}"),
     }
+    let timeout_floor = BUSY_TIMEOUT - test_budget(Duration::from_millis(200));
     assert!(
-        waited >= Duration::from_millis(2_800),
-        "the write waited out the busy timeout, took {waited:?}"
+        waited >= timeout_floor,
+        "the write waited out the busy timeout, took {waited:?} (floor {timeout_floor:?})"
     );
+    let hang_limit = test_budget(Duration::from_millis(6_000));
     assert!(
-        waited < Duration::from_millis(6_000),
-        "the write failed instead of hanging, took {waited:?}"
+        waited < hang_limit,
+        "the write failed instead of hanging, took {waited:?} (limit {hang_limit:?})"
     );
 }
 
@@ -135,8 +146,11 @@ fn an_open_waits_out_a_migration_lock_past_the_busy_timeout() {
     holder
         .execute_batch("BEGIN IMMEDIATE;")
         .expect("hold the write lock");
+    // A scaled margin past the single-write busy timeout: the open must still
+    // wait for the migration lock instead of failing at the first busy error.
+    let hold = BUSY_TIMEOUT + test_budget(Duration::from_millis(500));
     let release = std::thread::spawn(move || {
-        std::thread::sleep(BUSY_TIMEOUT + Duration::from_millis(500));
+        std::thread::sleep(hold);
         holder
             .execute_batch("COMMIT;")
             .expect("commit the held lock");
@@ -191,7 +205,11 @@ fn two_concurrent_opens_of_an_older_database_both_migrate_once() {
     let version: i64 = verify
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .expect("user_version reads");
-    assert_eq!(version, 34, "the newest shipped migration is recorded");
+    assert_eq!(
+        version,
+        i64::from(CURRENT_SCHEMA_VERSION),
+        "the newest shipped migration is recorded"
+    );
 
     let mut columns = Vec::new();
     let mut statement = verify

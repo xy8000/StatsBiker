@@ -68,7 +68,7 @@ mod sync_remote_check;
 mod sync_switches;
 mod templates;
 
-pub use db::{BUSY_TIMEOUT, DATABASE_FILE_NAME, SqliteStore};
+pub use db::{BUSY_TIMEOUT, CURRENT_SCHEMA_VERSION, DATABASE_FILE_NAME, SqliteStore};
 pub use export::FullStoreExport;
 pub use restore::FullStoreRestore;
 pub use schema::BACKUPS_DIR_NAME;
