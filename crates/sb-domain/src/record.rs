@@ -165,8 +165,18 @@ pub struct RideHeader {
     pub free_ride: bool,
     /// The checksum of the plan this ride executes (WKT-10, BE-25): the
     /// previewed plan's [`PlanChecksum`], written at Start. `None` on a free
-    /// ride (there is no plan) and on records written before migration 12.
+    /// ride (there is no plan), on an imported ride (a plan-less record,
+    /// BE-82) and on records written before migration 12.
     pub plan_checksum: Option<PlanChecksum>,
+    /// Where an imported ride came from (SYNC-10, DATA-11, BE-82): the source,
+    /// the source's activity id and the format the activity arrived in. `None`
+    /// on a ride this app recorded itself — every ride of the session flow.
+    ///
+    /// Stored in the three typed columns of migration 32
+    /// (`import_source`, `import_activity_id`, `import_format`, all set or
+    /// none) and never an edit of an existing header: the header is
+    /// insert-only (ADR-0004).
+    pub import_source: Option<crate::import::ImportProvenance>,
     /// The devices and their assigned roles (DEV-04, DATA-14).
     pub devices: Vec<RideDevice>,
 }
@@ -201,6 +211,7 @@ impl RideHeader {
             start_mode_source,
             free_ride: false,
             plan_checksum: None,
+            import_source: None,
             devices: Vec::new(),
         }
     }
@@ -210,6 +221,26 @@ impl RideHeader {
     pub fn with_free_ride(mut self) -> Self {
         self.free_ride = true;
         self
+    }
+
+    /// Record the provenance of an imported ride (SYNC-10, BE-82): the source,
+    /// the source's activity id and the format the activity arrived in.
+    pub fn with_import_source(mut self, provenance: crate::import::ImportProvenance) -> Self {
+        self.import_source = Some(provenance);
+        self
+    }
+
+    /// Does this header carry an FTP snapshot (DATA-13, ANA-10)?
+    ///
+    /// Every ride this app records does: the athlete's base FTP in force at
+    /// start, with its scale and step count. An **imported** ride does not
+    /// (BE-82, ANA-10): the source delivered sample values, not the FTP this
+    /// app interpreted them against, so the snapshot fields stay at zero
+    /// (`0 W`) and this answers `false`. Nothing is computed from a zero FTP:
+    /// [`crate::summarize_ride`] produces no zone distribution and no Sweet
+    /// Spot line for such a ride.
+    pub fn carries_ftp_snapshot(&self) -> bool {
+        self.base_ftp_w.value() > 0
     }
 
     /// Record the checksum of the plan this ride executes (WKT-10, BE-25):
@@ -258,10 +289,21 @@ impl RideHeader {
         }
         match (self.free_ride, self.plan_checksum) {
             (true, Some(_)) => return Err("a free ride carries no plan checksum".to_string()),
-            (false, None) => {
+            // An imported ride is plan-less like a pre-v0.2 record and is not a
+            // free ride (BE-82): its provenance is what says so, and it must
+            // not claim a plan it never had.
+            (false, None) if self.import_source.is_none() => {
                 return Err("a planned ride header must carry the plan checksum".to_string());
             }
             _ => {}
+        }
+        if self.import_source.is_some() && (self.free_ride || self.plan_checksum.is_some()) {
+            return Err(
+                "an imported ride carries no plan and is not a free ride (BE-82)".to_string(),
+            );
+        }
+        if let Some(provenance) = &self.import_source {
+            provenance.validate().map_err(|error| error.to_string())?;
         }
         if self.max_hr_source.is_some() && self.max_hr_bpm.is_none() {
             return Err("max_hr_source is set but max_hr_bpm is unset".to_string());
@@ -435,5 +477,55 @@ mod tests {
         let legacy = header(200).with_max_hr_bpm(Some(185));
         assert_eq!(legacy.max_hr_source, None);
         assert_eq!(legacy.validate_snapshot(), Ok(()));
+    }
+
+    #[test]
+    fn a_planned_header_without_a_plan_checksum_is_still_refused() {
+        let mut planned = header(200);
+        planned.free_ride = false;
+        assert!(planned.validate_snapshot().is_err());
+    }
+
+    #[test]
+    fn an_imported_header_carries_no_plan_and_is_not_a_free_ride() {
+        let provenance = crate::import::ImportProvenance::new(
+            crate::import::ImportSource::Garmin,
+            "1234567890",
+            crate::import::ImportFormat::Fit,
+        )
+        .unwrap();
+        let mut imported = RideHeader::at_start(
+            RideId::new("import-garmin-1234567890").unwrap(),
+            1_767_000_000_000,
+            Watt::ZERO,
+            0,
+            ControlMode::Sim,
+            StartModeSource::Carried,
+        )
+        .with_import_source(provenance.clone());
+        assert_eq!(imported.validate_snapshot(), Ok(()));
+        assert!(!imported.carries_ftp_snapshot());
+
+        // The plan-shaped record stays a loud refusal: an imported ride never
+        // claims a plan checksum, and it is not a free ride either.
+        imported.plan_checksum = PlanChecksum::parse("fnv1a64:0123456789abcdef");
+        assert!(imported.validate_snapshot().is_err());
+        imported.plan_checksum = None;
+        imported.free_ride = true;
+        assert!(imported.validate_snapshot().is_err());
+    }
+
+    #[test]
+    fn a_recorded_header_carries_an_ftp_snapshot_and_no_import_provenance() {
+        let recorded = RideHeader::at_start(
+            RideId::new("ride-1797444000000").unwrap(),
+            1_700_000_000_000,
+            Watt::new(200).unwrap(),
+            0,
+            ControlMode::Erg,
+            StartModeSource::Carried,
+        );
+        assert!(recorded.carries_ftp_snapshot());
+        assert_eq!(recorded.import_source, None);
     }
 }

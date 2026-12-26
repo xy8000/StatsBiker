@@ -9,12 +9,12 @@
 
 use sb_domain::{
     AttemptOutcome, ConnectionLogEntry, ControlMode, DeviceId, DeviceRole, DeviceState, EndedBy,
-    Fault, FaultClass, FaultEvent, GapCause, HrSample, HrZoneTime, InterventionKind, MaxHr,
-    MaxHrSource, Metric, Millis, NoticeLogEntry, NoticeLogEvent, PlanChecksum,
-    RIDE_RECORD_SCHEMA_VERSION, ReconnectAttempt, ReconnectOutcome, ResolutionBy, RideDevice,
-    RideGap, RideHeader, RideId, RideIntervention, RidePlanSnapshot, Sample, SetpointAttempt,
-    SourceId, StartModeSource, Watt, ZONE_MODEL, build_plan, hr_zone_times, hr_zones,
-    starter_templates,
+    Fault, FaultClass, FaultEvent, GapCause, HrSample, HrZoneTime, ImportFormat, ImportProvenance,
+    ImportSource, InterventionKind, MaxHr, MaxHrSource, Metric, Millis, NoticeLogEntry,
+    NoticeLogEvent, PlanChecksum, RIDE_RECORD_SCHEMA_VERSION, ReconnectAttempt, ReconnectOutcome,
+    ResolutionBy, RideDevice, RideGap, RideHeader, RideId, RideIntervention, RidePlanSnapshot,
+    Sample, SetpointAttempt, SourceId, StartModeSource, Watt, ZONE_MODEL, build_plan,
+    hr_zone_times, hr_zones, starter_templates,
 };
 use sb_ports::{PortError, RideLogPort};
 
@@ -725,6 +725,84 @@ pub fn ride_log_port_contract(mut fresh: impl FnMut() -> Box<dyn RideLogPort>) {
         assert!(
             log.hr_zone_times(&no_hr).unwrap().is_empty(),
             "a ride finalised with no max HR stores zero HR-zone rows"
+        );
+    }
+
+    // 11. Import provenance on the ride header (SYNC-10, DATA-11, BE-82): an
+    //     imported ride opened with its provenance reads back the source, the
+    //     activity id and the format, its samples at their own timestamps and
+    //     no plan / no FTP snapshot / no control claim; a ride this app
+    //     recorded reads no provenance; opening the same imported ride twice
+    //     is refused like any other header.
+    {
+        let mut log = fresh();
+        let ride = RideId::new("import-garmin-1234567890").expect("a non-empty id");
+        let provenance =
+            ImportProvenance::new(ImportSource::Garmin, "1234567890", ImportFormat::Fit)
+                .expect("a valid provenance");
+        let imported = RideHeader::at_start(
+            ride.clone(),
+            1_767_000_000_000,
+            Watt::ZERO,
+            0,
+            ControlMode::Sim,
+            StartModeSource::Carried,
+        )
+        .with_import_source(provenance.clone())
+        .with_devices(vec![RideDevice::new(
+            DeviceId::new("garmin-edge-830"),
+            "Garmin Edge 830",
+            [
+                DeviceRole::Power,
+                DeviceRole::Cadence,
+                DeviceRole::HeartRate,
+            ],
+        )]);
+        assert_eq!(imported.validate_snapshot(), Ok(()));
+        log.open_ride(&imported).unwrap();
+        log.append(&ride, &[sample(1), sample(2)]).unwrap();
+        log.finalise(&ride).unwrap();
+
+        let stored = log
+            .read_record(&ride)
+            .unwrap()
+            .expect("the imported ride is stored");
+        assert_eq!(
+            stored.header.import_source,
+            Some(provenance),
+            "the provenance round-trips through the store"
+        );
+        assert_eq!(stored.header.ride_id, ride);
+        assert_eq!(stored.header.started_at_epoch_ms, 1_767_000_000_000);
+        assert_eq!(stored.header.base_ftp_w, Watt::ZERO);
+        assert!(
+            !stored.header.carries_ftp_snapshot(),
+            "an imported ride carries no FTP snapshot (ANA-10)"
+        );
+        assert_eq!(stored.header.devices, imported.devices);
+        assert_eq!(
+            stored.samples,
+            vec![sample(1), sample(2)],
+            "the samples at their own timestamps"
+        );
+        assert_eq!(stored.plan, None, "an imported ride has no plan");
+        assert_eq!(stored.header.plan_checksum, None);
+        assert!(stored.interventions.is_empty());
+        assert_store_error(
+            log.open_ride(&imported),
+            "the same imported ride opened twice",
+        );
+
+        let recorded = ride_id();
+        log.open_ride(&header()).unwrap();
+        assert_eq!(
+            log.read_record(&recorded)
+                .unwrap()
+                .expect("the recorded ride is stored")
+                .header
+                .import_source,
+            None,
+            "a ride this app recorded carries no import provenance"
         );
     }
 }

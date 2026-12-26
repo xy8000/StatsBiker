@@ -56,7 +56,7 @@ fn a_fresh_store_migrates_to_27_and_has_an_empty_model() {
     let version: u32 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 31, "migration 31 is recorded in user_version");
+    assert_eq!(version, 32, "migration 32 is recorded in user_version");
     assert!(
         store
             .load_trainer_gear_watts(&DeviceId::new("kickr"))
@@ -76,6 +76,7 @@ fn a_store_at_25_migrates_past_26_and_keeps_its_rows() {
         raw.execute("DROP TABLE schema_history", []).unwrap();
         raw.execute("DROP TABLE setup_state", []).unwrap();
         raw.execute("DROP TABLE sync_field_mapping", []).unwrap();
+        undo_import_provenance(&raw);
         raw.pragma_update(None, "user_version", 25).unwrap();
     }
     let store = SqliteStore::open_in_data_dir(&dir.0).unwrap();
@@ -83,7 +84,7 @@ fn a_store_at_25_migrates_past_26_and_keeps_its_rows() {
     let version: u32 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 31);
+    assert_eq!(version, 32);
     assert!(
         store
             .load_trainer_gear_watts(&DeviceId::new("kickr"))
@@ -192,4 +193,18 @@ fn the_sqlite_store_satisfies_the_trainer_gear_watts_contract() {
             Box::new(SqliteStore::open_in_data_dir(&path).unwrap())
         },
     );
+}
+
+/// Migration 32 added the three import-provenance columns to `ride_headers`
+/// and the trigger that keeps them whole (BE-82). A rewind that re-runs the
+/// pending migrations undoes them first: `ADD COLUMN` has no `IF NOT EXISTS`
+/// and the column drop needs the trigger gone.
+fn undo_import_provenance(raw: &rusqlite::Connection) {
+    raw.execute_batch(
+        "DROP TRIGGER ride_headers_import_provenance_insert;
+         ALTER TABLE ride_headers DROP COLUMN import_source;
+         ALTER TABLE ride_headers DROP COLUMN import_activity_id;
+         ALTER TABLE ride_headers DROP COLUMN import_format;",
+    )
+    .unwrap();
 }

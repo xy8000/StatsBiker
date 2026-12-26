@@ -148,8 +148,8 @@ fn the_planned_list_tables_are_typed_strict_columns_and_no_json_blob() {
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
     assert_eq!(
-        version, 31,
-        "migrations 1 to 31 are recorded in user_version"
+        version, 32,
+        "migrations 1 to 32 are recorded in user_version"
     );
 
     let columns = [
@@ -318,6 +318,10 @@ fn opening_a_migration_10_database_adds_the_planned_list() {
              ALTER TABLE ride_headers DROP COLUMN max_hr_source; \
              DROP TABLE ride_finalisations; \
              ALTER TABLE ride_headers DROP COLUMN plan_checksum; \
+             DROP TRIGGER ride_headers_import_provenance_insert; \
+             ALTER TABLE ride_headers DROP COLUMN import_source; \
+             ALTER TABLE ride_headers DROP COLUMN import_activity_id; \
+             ALTER TABLE ride_headers DROP COLUMN import_format; \
              ALTER TABLE settings DROP COLUMN retention_policy;",
         )
         .unwrap();
@@ -338,5 +342,5 @@ fn opening_a_migration_10_database_adds_the_planned_list() {
         .unwrap()
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 31);
+    assert_eq!(version, 32);
 }

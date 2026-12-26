@@ -80,6 +80,7 @@ fn legacy_dir(tag: &str, omitted: &[&str]) -> (DataDir, BTreeMap<String, Vec<u8>
     raw.execute("DROP TABLE schema_history", []).unwrap();
     raw.execute("DROP TABLE setup_state", []).unwrap();
     raw.execute("DROP TABLE sync_field_mapping", []).unwrap();
+    undo_import_provenance(&raw);
     raw.execute("INSERT OR IGNORE INTO library_seed (id) VALUES (1)", [])
         .unwrap();
     raw.pragma_update(None, "user_version", 26).unwrap();
@@ -257,4 +258,18 @@ fn an_edited_starter_and_an_own_file_on_the_new_seed_name_are_never_overwritten(
             .loaded_count,
         5
     );
+}
+
+/// Migration 32 added the three import-provenance columns to `ride_headers`
+/// and the trigger that keeps them whole (BE-82). A rewind that re-runs the
+/// pending migrations undoes them first: `ADD COLUMN` has no `IF NOT EXISTS`
+/// and the column drop needs the trigger gone.
+fn undo_import_provenance(raw: &rusqlite::Connection) {
+    raw.execute_batch(
+        "DROP TRIGGER ride_headers_import_provenance_insert;
+         ALTER TABLE ride_headers DROP COLUMN import_source;
+         ALTER TABLE ride_headers DROP COLUMN import_activity_id;
+         ALTER TABLE ride_headers DROP COLUMN import_format;",
+    )
+    .unwrap();
 }

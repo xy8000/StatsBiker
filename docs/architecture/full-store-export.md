@@ -93,7 +93,7 @@ Every stored table of the database maps onto exactly one place in this document,
 
 The template files are the one stored thing that is not a SQL table (§8).
 
-**Format 1 carried migrations 1–19 and no sync section.** Format 2 (BE-71, D-V4-13) keeps every format-1 section unchanged and adds the eight sync sections of §7 — the tables of migrations 20 (`sync_switches`), 21 (`sync_queue`, `ride_sync_state`, `sync_audit_log`), 22 (`sync_credentials`), 23 (`ride_sync_conflicts`, `ride_sync_conflict_fields`) and 25 (`sync_remote_checks`); BE-81 (SYNC-12) adds the ninth, `sync_field_mapping` (migration 31). A store with no sync rows (a store in format 1's shape) dumps as a valid format-2 document with those nine sections as empty arrays. A format-2 document written before BE-81 carries no `sync_field_mapping` section and restores with the mapping table empty — the drawn defaults. The exclusion rule is §9.2.
+**Format 1 carried migrations 1–19 and no sync section.** Format 2 (BE-71, D-V4-13) keeps every format-1 section unchanged and adds the eight sync sections of §7 — the tables of migrations 20 (`sync_switches`), 21 (`sync_queue`, `ride_sync_state`, `sync_audit_log`), 22 (`sync_credentials`), 23 (`ride_sync_conflicts`, `ride_sync_conflict_fields`) and 25 (`sync_remote_checks`); BE-81 (SYNC-12) adds the ninth, `sync_field_mapping` (migration 31). A store with no sync rows (a store in format 1's shape) dumps as a valid format-2 document with those nine sections as empty arrays. A format-2 document written before BE-81 carries no `sync_field_mapping` section and restores with the mapping table empty — the drawn defaults. BE-82 (SYNC-10) adds the three import-provenance fields of the ride header (`import_source`, `import_activity_id`, `import_format`, §5.1, migration 32) inside the same format 2: a document written before it carries no such fields and restores its rides with `null` — no provenance, as the rides recorded before the migration have none. The exclusion rule is §9.2.
 
 ## 4. Settings database sections
 
@@ -211,6 +211,11 @@ All columns of `ride_headers`:
 | `max_hr_source` | string \| null | `ride_headers.max_hr_source` — `measured` \| `estimated` \| `null` (BE-39) |
 | `free_ride` | boolean | `ride_headers.free_ride` — `true` for a free ride (BE-22) |
 | `plan_checksum` | string \| null | `ride_headers.plan_checksum` — the executed plan's `fnv1a64:…` checksum, `null` without a plan (BE-25) |
+| `import_source` | string \| null | `ride_headers.import_source` — `garmin` for an imported ride, `null` for a ride this app recorded (BE-82, SYNC-10) |
+| `import_activity_id` | string \| null | `ride_headers.import_activity_id` — the source's activity id, the DATA-07 de-duplication key (BE-82) |
+| `import_format` | string \| null | `ride_headers.import_format` — `json` \| `fit`, the format the activity arrived in (BE-82) |
+
+The three provenance fields are set together on an imported ride and are `null` together on a ride this app recorded itself (migration 32, BE-82); a document whose ride carries only some of them is refused whole.
 
 ### 5.2 `rides[].devices`
 

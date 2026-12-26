@@ -17,12 +17,15 @@
 //! a checkpoint.
 //!
 //! **What is deliberately not covered.** The ride's identity and its position
-//! in wall-clock time — `ride_id` and `started_at_epoch_ms`. A re-record or a
-//! recovery edge that stored the same ride's content under a new id or a new
-//! start is exactly the duplicate DATA-07 must detect with the `sameContentHash`
-//! rule; hashing the identity would make that rule unfirable (two stored rows
-//! never share a ride id) and the start is compared by the separate
-//! `sameStartAndDevices` rule instead.
+//! in wall-clock time — `ride_id` and `started_at_epoch_ms` — and the import
+//! provenance (`import_source`, the source's activity id and format, BE-82): a
+//! re-record or a recovery edge that stored the same ride's content under a new
+//! id or a new start is exactly the duplicate DATA-07 must detect with the
+//! `sameContentHash` rule; hashing the identity would make that rule unfirable
+//! (two stored rows never share a ride id) and the start is compared by the
+//! separate `sameStartAndDevices` rule instead. An imported ride and a ride
+//! this app recorded with the same samples hash equal for the same reason: the
+//! duplicate rule compares what was recorded, not where it came from.
 //!
 //! Pure: no I/O, no clock, no serde. The SQLite adapter and the in-memory
 //! double both call this one function, so the two can never disagree on what
@@ -338,6 +341,27 @@ mod tests {
         let original = base_record("ride-original", 1_700_000_000_000);
         let re_recorded = base_record("ride-re-recorded", 1_700_000_500_000);
         assert_eq!(content_hash(&original), content_hash(&re_recorded));
+    }
+
+    #[test]
+    fn the_content_hash_ignores_the_import_provenance() {
+        // BE-82: the provenance is identity, like the ride id — the duplicate
+        // rule compares what was recorded, not where it came from.
+        let recorded = base_record("ride-a", 1_700_000_000_000);
+        let mut imported = recorded.clone();
+        imported.header = imported.header.with_import_source(
+            crate::import::ImportProvenance::new(
+                crate::import::ImportSource::Garmin,
+                "1234567890",
+                crate::import::ImportFormat::Fit,
+            )
+            .unwrap(),
+        );
+        assert_eq!(
+            content_hash(&recorded),
+            content_hash(&imported),
+            "the same recorded content hashes equal with and without provenance"
+        );
     }
 
     #[test]
