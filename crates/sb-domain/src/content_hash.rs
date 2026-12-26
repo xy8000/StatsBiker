@@ -195,47 +195,48 @@ fn hash_target(h: &mut Hasher, tag: &str, target: Target) {
     }
 }
 
-/// The FNV-1a 64-bit streaming hasher the plan checksum and this hash share:
-/// tagged length-prefixed values, so no two different records can encode to
+/// The canonical FNV-1a 64-bit streaming hasher the plan checksum, the ride
+/// content hash and the imported-template fingerprint (BE-85) share:
+/// tagged length-prefixed values, so no two different values can encode to
 /// the same byte sequence.
-struct Hasher {
+pub(crate) struct Hasher {
     hash: u64,
 }
 
 impl Hasher {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             hash: 0xcbf2_9ce4_8422_2325,
         }
     }
 
-    fn bytes(&mut self, bytes: &[u8]) {
+    pub(crate) fn bytes(&mut self, bytes: &[u8]) {
         for byte in bytes {
             self.hash ^= u64::from(*byte);
             self.hash = self.hash.wrapping_mul(0x0000_0100_0000_01b3);
         }
     }
 
-    fn str(&mut self, tag: &str, value: &str) {
+    pub(crate) fn str(&mut self, tag: &str, value: &str) {
         self.bytes(tag.as_bytes());
         self.bytes(b"=");
         self.u64("len", value.len() as u64);
         self.bytes(value.as_bytes());
     }
 
-    fn u64(&mut self, tag: &str, value: u64) {
+    pub(crate) fn u64(&mut self, tag: &str, value: u64) {
         self.bytes(tag.as_bytes());
         self.bytes(b"=");
         self.bytes(&value.to_be_bytes());
     }
 
-    fn i64(&mut self, tag: &str, value: i64) {
+    pub(crate) fn i64(&mut self, tag: &str, value: i64) {
         self.bytes(tag.as_bytes());
         self.bytes(b"=");
         self.bytes(&value.to_be_bytes());
     }
 
-    fn opt_u8(&mut self, tag: &str, value: Option<u8>) {
+    pub(crate) fn opt_u8(&mut self, tag: &str, value: Option<u8>) {
         match value {
             None => {
                 self.bytes(tag.as_bytes());
@@ -249,7 +250,7 @@ impl Hasher {
         }
     }
 
-    fn opt_u16(&mut self, tag: &str, value: Option<u16>) {
+    pub(crate) fn opt_u16(&mut self, tag: &str, value: Option<u16>) {
         match value {
             None => {
                 self.bytes(tag.as_bytes());
@@ -263,7 +264,7 @@ impl Hasher {
         }
     }
 
-    fn finish(&self) -> u64 {
+    pub(crate) fn finish(&self) -> u64 {
         self.hash
     }
 }

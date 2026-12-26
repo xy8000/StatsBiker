@@ -93,6 +93,15 @@ pub enum DomainError {
     #[error("invalid imported activity: {0}")]
     InvalidImportedActivity(String),
 
+    /// An imported structured workout cannot be converted into the native
+    /// template model (SYNC-17, BE-85): the source delivered a construct the
+    /// model cannot express (a distance-based or target-less step, a non-power
+    /// target, a repeat inside a repeat, a second repeat group …). The whole
+    /// workout is refused, never flattened or truncated, and the import run
+    /// counts it once (WKT-13's count-only wording).
+    #[error("invalid imported workout: {0}")]
+    InvalidImportedWorkout(String),
+
     #[error("cadence window {low_rpm}..={high_rpm} rpm is invalid")]
     InvalidCadenceWindow { low_rpm: u8, high_rpm: u8 },
 
