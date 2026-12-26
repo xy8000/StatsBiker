@@ -172,6 +172,24 @@ impl ScreenAwakeBridge for JniScreenAwake {
     }
 }
 
+/// `Radio.nativeSignal(signal, awayMs)` — `Radio.kt` reports one OS signal
+/// over JNI (BE-104): Bluetooth state changes and the activity's
+/// stop/resume. The signal is mapped and forwarded to the shell's sink; an
+/// unknown word or no registered sink is a no-op.
+// The one place this crate touches `unsafe` for the radio signals: an
+// exported JNI symbol needs `no_mangle` (the JVM resolves the name), and the
+// crate denies unsafe code everywhere else.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_de_xy8000_statsbiker_Radio_nativeSignal<'caller>(
+    _unowned_env: EnvUnowned<'caller>,
+    _this: JObject<'caller>,
+    signal: jni::sys::jint,
+    away_ms: jni::sys::jlong,
+) {
+    crate::radio::deliver_word(signal, away_ms);
+}
+
 /// Read a `-> String` answer of `Probe` as the OS state word it carries. A
 /// failed call is a denial, never a granted permission.
 fn state_of(

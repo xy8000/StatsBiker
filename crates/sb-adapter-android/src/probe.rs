@@ -27,15 +27,21 @@
 //! OS ask is its settings screen (the battery-optimisation list, the app's
 //! OS settings page) — the same route `open_settings` takes for a denied row.
 //!
-//! **The recording foreground service (BE-100, PLT-22).** The probe's
-//! `background_recording` answer is the platform question the service
-//! depends on: it is `true` only when the recording foreground service can
-//! promote — the API level where `startForegroundService` and the
-//! notification channel exist (API 26 / Android 8) and the `connectedDevice`
-//! runtime prerequisite of D-APK-12 (2): at least one of `BLUETOOTH_CONNECT` /
-//! `BLUETOOTH_SCAN` granted on API 31+, the legacy install-time `BLUETOOTH`
-//! permission below. Otherwise it is `false`, no service is started and the
-//! capability matrix / §8.11 state what is off. The `notifications` answer is
+//! **The recording foreground service (BE-100, PLT-22; the rows BE-104).**
+//! The probe's `background_recording` answer is the platform question the
+//! recording depends on, read from the OS state of the setup rows: the API
+//! level where `startForegroundService` and the notification channel exist
+//! (API 26 / Android 8), the `connectedDevice` runtime prerequisite of
+//! D-APK-12 (2) — at least one of `BLUETOOTH_CONNECT` / `BLUETOOTH_SCAN`
+//! granted on API 31+, the legacy install-time `BLUETOOTH` permission below —
+//! and the two background rows granted: the OS does not restrict the app's
+//! background activity (`ActivityManager.isBackgroundRestricted`, the
+//! `backgroundActivity` row) and the battery-optimisation exemption is in
+//! place (`PowerManager.isIgnoringBatteryOptimizations`, the
+//! `batteryExemption` row, §8.11 "keep recording when the screen is locked").
+//! Otherwise it is `false`, no service is started and the capability matrix /
+//! §8.11 state what is off, so the Diagnostics capability matrix and the
+//! setup rows state the same facts. The `notifications` answer is
 //! `NotificationManagerCompat.areNotificationsEnabled()` — the OS permission
 //! on API 33+ and the app's own notification toggle on every API level —
 //! read per call over the bridge.
@@ -221,26 +227,35 @@ impl AndroidProbe {
         self.bridge.notifications_enabled()
     }
 
-    /// Whether the recording foreground service can promote on this phone
-    /// (BE-100, PLT-22): the API level carries `startForegroundService` and
-    /// the notification channel (API 26 / Android 8) and the `connectedDevice`
-    /// runtime prerequisite of D-APK-12 (2) is granted — at least one of
+    /// Whether background recording is allowed on this phone (BE-100,
+    /// BE-104, PLT-22, PLT-12, §8.11): the recording foreground service can
+    /// promote — the API level carries `startForegroundService` and the
+    /// notification channel (API 26 / Android 8) and the `connectedDevice`
+    /// runtime prerequisite of D-APK-12 (2) is granted (at least one of
     /// `BLUETOOTH_CONNECT` / `BLUETOOTH_SCAN` on API 31+, the legacy
-    /// install-time `BLUETOOTH` permission below. `false` otherwise: the
-    /// capability matrix says background recording is off and the shell
-    /// starts no service.
+    /// install-time `BLUETOOTH` permission below) — and both background rows
+    /// of the setup screen hold: the OS does not restrict the app's
+    /// background activity (`ActivityManager.isBackgroundRestricted`) and the
+    /// battery-optimisation exemption is granted
+    /// (`PowerManager.isIgnoringBatteryOptimizations`). So the Diagnostics
+    /// capability matrix, PLT-12's report and the setup rows state the same
+    /// facts. `false` otherwise: the capability says so and the shell starts
+    /// no service.
     fn background_recording(&self) -> bool {
         let api_level = self.bridge.api_level();
         if api_level < API_FOREGROUND_SERVICE {
             return false;
         }
-        if api_level >= API_BLUETOOTH_RUNTIME {
+        let bluetooth = if api_level >= API_BLUETOOTH_RUNTIME {
             [PERMISSION_BLUETOOTH_CONNECT, PERMISSION_BLUETOOTH_SCAN]
                 .into_iter()
                 .any(|permission| self.bridge.permission_state(permission) == OsState::Granted)
         } else {
             self.bridge.permission_state(PERMISSION_BLUETOOTH) == OsState::Granted
-        }
+        };
+        bluetooth
+            && self.bridge.background_activity() == OsState::Granted
+            && self.bridge.battery_exemption() == OsState::Granted
     }
 }
 
@@ -868,15 +883,20 @@ mod tests {
         assert!(idle.settings().is_empty());
     }
 
-    /// BE-100 (PLT-22, PLT-12, D-APK-12 (2)): `background_recording` is `true`
-    /// only when the recording foreground service can promote — API 26+ and
-    /// the Bluetooth runtime prerequisite of the `connectedDevice` type.
+    /// BE-100 (PLT-22, PLT-12, D-APK-12 (2)), BE-104 (§8.11): background
+    /// recording is allowed only when the recording foreground service can
+    /// promote — API 26+, the Bluetooth runtime prerequisite of the
+    /// `connectedDevice` type — and both background setup rows hold: the app's
+    /// background activity is not restricted and the battery-optimisation
+    /// exemption is granted (`PowerManager.isIgnoringBatteryOptimizations`).
     #[test]
     fn background_recording_is_true_only_when_the_service_can_promote() {
-        // API 33: one of BLUETOOTH_CONNECT / BLUETOOTH_SCAN granted is enough.
+        // API 33: one of BLUETOOTH_CONNECT / BLUETOOTH_SCAN granted is enough,
+        // with both background rows granted.
         let connect = FakeBridge::at(33)
             .permission(PERMISSION_BLUETOOTH_CONNECT, OsState::Granted)
-            .permission(PERMISSION_BLUETOOTH_SCAN, OsState::NotAsked);
+            .permission(PERMISSION_BLUETOOTH_SCAN, OsState::NotAsked)
+            .battery(OsState::Granted);
         assert!(
             AndroidProbe::with_bridge(connect)
                 .host_capabilities()
@@ -885,7 +905,8 @@ mod tests {
 
         let scan = FakeBridge::at(33)
             .permission(PERMISSION_BLUETOOTH_CONNECT, OsState::Denied)
-            .permission(PERMISSION_BLUETOOTH_SCAN, OsState::Granted);
+            .permission(PERMISSION_BLUETOOTH_SCAN, OsState::Granted)
+            .battery(OsState::Granted);
         assert!(
             AndroidProbe::with_bridge(scan)
                 .host_capabilities()
@@ -896,16 +917,49 @@ mod tests {
         let none = FakeBridge::at(33)
             .permission(PERMISSION_BLUETOOTH_CONNECT, OsState::Denied)
             .permission(PERMISSION_BLUETOOTH_SCAN, OsState::Denied)
-            .permission(PERMISSION_BLUETOOTH, OsState::Granted);
+            .permission(PERMISSION_BLUETOOTH, OsState::Granted)
+            .battery(OsState::Granted);
         assert!(
             !AndroidProbe::with_bridge(none)
                 .host_capabilities()
                 .background_recording
         );
 
+        // The battery-optimisation exemption is not granted (the setup row
+        // reads `notAsked` or `denied`) → background recording is off, the
+        // same fact the `batteryExemption` row states (§8.11).
+        for battery in [OsState::NotAsked, OsState::Denied] {
+            let unexempt = FakeBridge::at(33)
+                .permission(PERMISSION_BLUETOOTH_CONNECT, OsState::Granted)
+                .permission(PERMISSION_BLUETOOTH_SCAN, OsState::Granted)
+                .battery(battery);
+            assert!(
+                !AndroidProbe::with_bridge(unexempt)
+                    .host_capabilities()
+                    .background_recording,
+                "battery exemption {battery:?} → background recording off"
+            );
+        }
+
+        // The OS restricts the app's background activity (`isBackgroundRestricted`,
+        // the `backgroundActivity` row) → background recording is off too.
+        let restricted = FakeBridge::at(33)
+            .permission(PERMISSION_BLUETOOTH_CONNECT, OsState::Granted)
+            .permission(PERMISSION_BLUETOOTH_SCAN, OsState::Granted)
+            .background(OsState::Denied)
+            .battery(OsState::Granted);
+        assert!(
+            !AndroidProbe::with_bridge(restricted)
+                .host_capabilities()
+                .background_recording,
+            "background activity restricted → background recording off"
+        );
+
         // API 30: no runtime Bluetooth permission exists; the legacy install
         // permission is the prerequisite.
-        let legacy = FakeBridge::at(30).permission(PERMISSION_BLUETOOTH, OsState::Granted);
+        let legacy = FakeBridge::at(30)
+            .permission(PERMISSION_BLUETOOTH, OsState::Granted)
+            .battery(OsState::Granted);
         assert!(
             AndroidProbe::with_bridge(legacy.clone())
                 .host_capabilities()
@@ -922,7 +976,9 @@ mod tests {
         );
 
         // Below API 26 (Android 8) the foreground service cannot promote at all.
-        let old = FakeBridge::at(25).permission(PERMISSION_BLUETOOTH, OsState::Granted);
+        let old = FakeBridge::at(25)
+            .permission(PERMISSION_BLUETOOTH, OsState::Granted)
+            .battery(OsState::Granted);
         assert!(
             !AndroidProbe::with_bridge(old)
                 .host_capabilities()

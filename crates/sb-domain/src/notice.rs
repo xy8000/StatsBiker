@@ -212,12 +212,19 @@ impl NoticeSource {
     }
 }
 
-/// What a notice is about: an ERG fault code (§9.3) or a source that stopped
-/// sending (§9.5 sensor stale).
+/// What a notice is about: an ERG fault code (§9.3), a source that stopped
+/// sending (§9.5 sensor stale), or the OS having suspended the radio stack
+/// mid-ride (PLT-22, DEV-06).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NoticeCause {
     Fault(Fault),
     SourceStale(NoticeSource),
+    /// The OS suspended the radio stack mid-ride (PLT-22, DEV-06,
+    /// D-APK-12 (7)): Bluetooth was turned off or the app slept in the
+    /// background and the sources went silent. One standing-only record per
+    /// ride — raised by the session on the suspension and resolved by the
+    /// resume or the ride end.
+    StackSuspended,
 }
 
 impl NoticeCause {
@@ -225,7 +232,7 @@ impl NoticeCause {
     pub fn fault(&self) -> Option<Fault> {
         match self {
             NoticeCause::Fault(fault) => Some(*fault),
-            NoticeCause::SourceStale(_) => None,
+            NoticeCause::SourceStale(_) | NoticeCause::StackSuspended => None,
         }
     }
 
@@ -427,6 +434,14 @@ impl NoticeBook {
         })
     }
 
+    /// The open standing notice that the OS suspended the radio stack, if any
+    /// (PLT-22, DEV-06). One record per ride, never one per source.
+    pub fn open_stack_suspended_notice(&self) -> Option<&Notice> {
+        self.notices
+            .iter()
+            .find(|notice| notice.is_open() && notice.cause == NoticeCause::StackSuspended)
+    }
+
     /// Raise a notice: an announcing notice's deadline is `at + 8 s`, fixed
     /// here; a standing-only one (`announce = false`) starts with
     /// `expires_at == raised_at`, no tone and no visible announcement.
@@ -439,6 +454,7 @@ impl NoticeBook {
             NoticeCause::SourceStale(source) => {
                 format!("source-{}-{}", source.device.as_str(), self.next_seq)
             }
+            NoticeCause::StackSuspended => format!("radio-suspended-{}", self.next_seq),
         };
         let tone = spec.announce && spec.phase == NoticePhase::Warmup && spec.audio_enabled;
         let (actionability, primary_action, secondary_action) = if spec.recoverable {
@@ -640,6 +656,27 @@ impl NoticeBook {
                 notice.is_open()
                     && matches!(&notice.cause, NoticeCause::SourceStale(source) if &source.device == device)
             })
+            .map(|notice| notice.id.clone())
+            .collect();
+        let mut closed = 0;
+        for id in ids {
+            if self.resolve_by_system(at, &id) {
+                closed += 1;
+            }
+        }
+        closed
+    }
+
+    /// Resolve the standing suspended-radio notice (PLT-22, DEV-06): the
+    /// radio is back (`note_os_resumed`) or the ride ended — `acknowledged
+    /// system` + `resolved`, the standing state and the record are gone; the
+    /// next suspension raises a new record with its own id. Returns how many
+    /// notices closed.
+    pub fn resolve_stack_suspended(&mut self, at: Millis) -> usize {
+        let ids: Vec<String> = self
+            .notices
+            .iter()
+            .filter(|notice| notice.is_open() && notice.cause == NoticeCause::StackSuspended)
             .map(|notice| notice.id.clone())
             .collect();
         let mut closed = 0;
@@ -1170,6 +1207,87 @@ mod tests {
         assert_ne!(second, id);
         assert_eq!(book.resolve_source_stale(t(10_000), &device), 1);
         assert_eq!(book.open_source_notice(&device), None);
+    }
+
+    /// PLT-22, DEV-06, D-APK-12 (7): the suspended-radio statement is one
+    /// standing-only notice — no announcement, no cooldown, no action slots —
+    /// resolved by the resume (`resolve_stack_suspended`), never escalated and
+    /// gone with the ride end.
+    #[test]
+    fn a_standing_radio_suspended_notice_never_announces_and_resolves_on_the_resume() {
+        let mut book = NoticeBook::new();
+        let spec = NoticeSpec {
+            at: t(3_000),
+            cause: NoticeCause::StackSuspended,
+            severity: NoticeSeverity::Warning,
+            phase: NoticePhase::Work,
+            audio_enabled: true,
+            recoverable: true,
+            announce: false,
+            target_w: watts(0),
+            measured_w: None,
+            attempts: 1,
+            block_index: 0,
+        };
+        let id = book.raise(spec);
+        assert_eq!(id, "radio-suspended-1");
+        let notice = book.get(&id).unwrap();
+        assert_eq!(notice.cause, NoticeCause::StackSuspended);
+        assert_eq!(notice.cause.fault(), None, "not an ERG fault");
+        assert!(!notice.cause.is_fault());
+        assert_eq!(
+            notice.announcement,
+            NoticeAnnouncement::StandingOnly,
+            "standing from the first millisecond, no announcement"
+        );
+        assert_eq!(
+            notice.expires_at, notice.raised_at,
+            "clearsAtMs == raisedAtMs — no 8 s deadline"
+        );
+        assert!(!notice.tone, "a standing-only notice never sounds");
+        assert_eq!(notice.actionability, NoticeActionability::Recoverable);
+        assert_eq!(notice.action_slots(), None, "no Pause/Sim slots");
+        assert!(notice.is_standing());
+        assert_eq!(book.open_stack_suspended_notice().unwrap().id, id);
+
+        // No cooldown runs; C2 escalation and attempt refreshes never touch it.
+        assert_eq!(book.expire(t(60_000)), 0);
+        book.evaluate_actionability(t(4_000), false);
+        book.refresh_attempts(watts(200), 3);
+        let notice = book.get(&id).unwrap();
+        assert_eq!(notice.actionability, NoticeActionability::Recoverable);
+        assert_eq!(notice.state, NoticeState::Raised);
+        assert_eq!(notice.attempts, 1);
+
+        // The radio is back: acknowledged system + resolved, the standing
+        // state is gone; a second suspension raises a fresh record.
+        assert_eq!(book.resolve_stack_suspended(t(5_000)), 1);
+        let resolved = book.get(&id).unwrap();
+        assert_eq!(resolved.state, NoticeState::Resolved);
+        assert!(!resolved.is_standing());
+        assert_eq!(resolved.acknowledged_by, Some(NoticeAcknowledgedBy::System));
+        assert!(book.open_stack_suspended_notice().is_none());
+        assert_eq!(book.resolve_stack_suspended(t(6_000)), 0, "idempotent");
+        let second = book.raise(NoticeSpec {
+            at: t(7_000),
+            cause: NoticeCause::StackSuspended,
+            severity: NoticeSeverity::Warning,
+            phase: NoticePhase::Work,
+            audio_enabled: true,
+            recoverable: true,
+            announce: false,
+            target_w: watts(0),
+            measured_w: None,
+            attempts: 1,
+            block_index: 0,
+        });
+        assert_eq!(second, "radio-suspended-2");
+        assert_ne!(second, id);
+
+        // The ride end removes it without resolving the condition (§9.2 rule 5).
+        book.end_ride();
+        assert!(book.notices().is_empty());
+        assert!(book.open_stack_suspended_notice().is_none());
     }
 
     #[test]

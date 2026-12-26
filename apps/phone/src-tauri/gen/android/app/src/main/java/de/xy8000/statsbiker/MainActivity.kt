@@ -17,6 +17,11 @@ class MainActivity : TauriActivity() {
     // JavaVM and the activity behind the permission rows, ask_permission and
     // the OS-settings route (Probe.kt).
     Probe.attach(this)
+    // BE-104 (PLT-22, DEV-06, D-APK-12 (7)): the OS suspension signal — the
+    // Bluetooth adapter state broadcast and this activity's stop/resume
+    // (Radio.kt) — forwarded to the shell's note_os_suspended /
+    // note_os_resumed.
+    Radio.attach(applicationContext)
     // BE-96 (Q57 = b, D-APK-7): the Android credential store opens from the
     // application context — the pinned Tauri initialises no `ndk-context`
     // (Secrets.kt).
@@ -30,6 +35,16 @@ class MainActivity : TauriActivity() {
   ) {
     super.onRequestPermissionsResult(requestCode, permissions, grantResults)
     Probe.onRequestPermissionsResult(requestCode)
+  }
+
+  override fun onStop() {
+    super.onStop()
+    Radio.onStop()
+  }
+
+  override fun onResume() {
+    super.onResume()
+    Radio.onResume()
   }
 
   override fun onDestroy() {

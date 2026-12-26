@@ -69,10 +69,10 @@ use sb_ipc::{
     sync_audit_preview_dto, sync_conflict_dto, sync_probe_dto, sync_status_dto, sync_switches_from,
 };
 use sb_ports::{
-    AthleteSettings, HistoryRange, HistorySort, HostCapabilities, PortError, RememberedDevice,
-    RideLogPort, RideRecordingPort, ScanCancel, ScreenAwakePort, Secret, SetupPermissionRow,
-    SyncDestination, SyncQueuePort, SyncRemoteCheckPort, SyncSwitchKind, SyncSwitchesPort,
-    TrainerGearWattsPort, UploadPort, UploadReport,
+    AthleteSettings, HistoryRange, HistorySort, HostCapabilities, OsRadioSignal, PortError,
+    RememberedDevice, RideLogPort, RideRecordingPort, ScanCancel, ScreenAwakePort, Secret,
+    SetupPermissionRow, SyncDestination, SyncQueuePort, SyncRemoteCheckPort, SyncSwitchKind,
+    SyncSwitchesPort, TrainerGearWattsPort, UploadPort, UploadReport,
 };
 
 use crate::clock::{local_backup_stamp, local_date, local_stamp};
@@ -87,6 +87,11 @@ pub const TICK_PERIOD: Duration = Duration::from_secs(1);
 /// (NFR-02, DATA-01). A budget of one dropped one of two 1 Hz sources on every
 /// tick (trainer power and strap heart rate are separate `SourceId` ticks).
 const SAMPLES_PER_TICK: usize = sb_app::MAX_READINGS_PER_POLL;
+
+/// The background/screen-off window after which a resume with no sample in
+/// between is a suspended radio stack (BE-104, PLT-22, DEV-06): twice the
+/// 1 Hz expected sample period, the same threshold the DEV-06 gap rule uses.
+pub const BACKGROUND_SUSPEND_MS: u64 = 2_000;
 
 /// The one destination of the slice (D-V4-2, Q43 = a): Intervals.icu.
 const SYNC_DESTINATION: SyncDestination = SyncDestination::Intervals;
@@ -134,6 +139,11 @@ struct ShellInner {
     /// True from a successful `go` until `finish_ride`: the tick thread ticks
     /// only while it is true.
     ride_active: bool,
+    /// The ride's sample count when the activity left the foreground (`onStop`,
+    /// BE-104, PLT-22, DEV-06): `onResume` after a background/screen-off
+    /// window states the suspended stack when no sample arrived in between.
+    /// `None` while the app is in the foreground or no ride ran at the stop.
+    background_samples: Option<usize>,
     last_finished: Option<FinishedRide>,
     /// The latest snapshot, published on the lane (review #280, A2): the
     /// 100 ms poll reads a clone of `Shell::published` and never enters the
@@ -791,17 +801,66 @@ impl ShellInner {
     }
 
     /// The OS suspended the app or the BLE stack mid-ride (PLT-22, DEV-06):
-    /// the gaps written from now on carry `os_suspended`. A no-op without a
-    /// running ride. The shell's platform layer calls this when the OS reports
-    /// a suspension and [`Self::note_os_resumed`] when the app is back.
+    /// the gaps written from now on carry `os_suspended` and the core raises
+    /// its one standing `Radio suspended` notice. A no-op without a running
+    /// ride. The shell's platform layer calls this when the OS reports a
+    /// suspension and [`Self::note_os_resumed`] when the app is back.
     pub(crate) fn note_os_suspended(&mut self) {
         self.host.note_os_suspended();
+        self.publish_after_os_signal();
     }
 
     /// The app is back in the foreground after an OS suspension (PLT-22,
-    /// DEV-06): later gaps take their cause from the link again.
+    /// DEV-06): later gaps take their cause from the link again and the
+    /// standing `Radio suspended` notice resolves.
     pub(crate) fn note_os_resumed(&mut self) {
         self.host.note_os_resumed();
+        self.publish_after_os_signal();
+    }
+
+    /// One OS radio signal forwarded from the phone's platform bridge
+    /// (BE-104, PLT-22, DEV-06, D-APK-12 (7)): `Suspended` and `Resumed`
+    /// forward to the core's `note_os_suspended` / `note_os_resumed`;
+    /// `Background` (`onStop`) remembers the ride's sample count and
+    /// `Foreground` (`onResume`, after `away_ms`) states the suspension when
+    /// the ride was away past twice the expected period with no sample in
+    /// between. A signal while no ride runs changes nothing.
+    pub(crate) fn os_radio_signal(&mut self, signal: OsRadioSignal) {
+        match signal {
+            OsRadioSignal::Suspended => self.note_os_suspended(),
+            OsRadioSignal::Resumed => self.note_os_resumed(),
+            OsRadioSignal::Background => {
+                self.background_samples = self.ride_active.then(|| self.host.sample_count());
+            }
+            OsRadioSignal::Foreground { away_ms } => {
+                let before = self.background_samples.take();
+                if let Some(before) = before
+                    && self.ride_active
+                    && away_ms >= BACKGROUND_SUSPEND_MS
+                    && self.host.sample_count() == before
+                    && !self.host.stack_suspended()
+                {
+                    // The app was away long enough for a sample and none
+                    // arrived: the OS suspended the ride's sources while the
+                    // screen was off or the app was in the background.
+                    self.note_os_suspended();
+                }
+            }
+        }
+    }
+
+    /// Republish the running ride's snapshot after an OS signal (BE-104): the
+    /// standing `Radio suspended` notice and the stale flags must reach the
+    /// screen on the next poll without waiting for the 1 Hz tick.
+    fn publish_after_os_signal(&mut self) {
+        if !self.ride_active {
+            return;
+        }
+        let snapshot = {
+            let clock = Arc::clone(&self.runtime.clock);
+            session_state(&self.host.snapshot_for(clock.as_ref()))
+        };
+        self.publish(snapshot);
     }
 
     /// True while the OS is reported to have suspended the stack (PLT-22,
@@ -2466,6 +2525,31 @@ impl Drop for Lane {
     }
 }
 
+/// The shell's receiver of the Android radio signals (BE-104, PLT-22): the
+/// Kotlin `Radio` object reports the Bluetooth state changes and the
+/// activity's stop/resume over JNI, the adapter bridge calls this sink, and
+/// the sink posts the signal to the session lane as a plain job so the
+/// Android main thread never blocks on the ride. A signal that arrives after
+/// the shell shut its lane down is dropped.
+#[cfg(target_os = "android")]
+struct LaneRadioSink {
+    lane: std::sync::Weak<Lane>,
+}
+
+#[cfg(target_os = "android")]
+impl sb_ports::RadioSignalSink for LaneRadioSink {
+    fn forward(&self, signal: OsRadioSignal) {
+        let Some(lane) = self.lane.upgrade() else {
+            return;
+        };
+        let _ = lane
+            .tx
+            .send(Msg::Job(Box::new(move |inner: &mut ShellInner| {
+                inner.os_radio_signal(signal);
+            })));
+    }
+}
+
 /// Wait at most `grace` for a thread's `done` signal; join it when it
 /// finished, drop the handle (detach) when the grace ran out (#281).
 fn finish_thread(
@@ -3372,6 +3456,7 @@ impl Shell {
             source_priority,
             paired,
             ride_active: false,
+            background_samples: None,
             last_finished: None,
             published: Arc::clone(&published),
             io: Arc::clone(&io),
@@ -3387,6 +3472,19 @@ impl Shell {
             join: Mutex::new(Some(join)),
             done: Mutex::new(Some(done_rx)),
         });
+        // BE-104 (PLT-22, DEV-06, D-APK-12 (7)): on the phone the Kotlin
+        // `Radio` object reports the OS suspension signals over JNI
+        // (`BluetoothAdapter.ACTION_STATE_CHANGED`, `onStop`/`onResume`); the
+        // bridge forwards each one to the shell's sink, which posts it to the
+        // session lane as a plain job — the Android main thread never waits
+        // for a ride.
+        #[cfg(target_os = "android")]
+        {
+            crate::wire::bind_android_radio();
+            sb_adapter_android::install_sink(Arc::new(LaneRadioSink {
+                lane: Arc::downgrade(&lane),
+            }));
+        }
         let sync_runner = Arc::new(SyncRunner::new(Arc::clone(&lane), sync_signal));
         if start_sync_runner {
             sync_runner.start();
@@ -3562,6 +3660,17 @@ impl Shell {
 
     pub fn note_os_resumed(&self) {
         self.lane.call(|inner| inner.note_os_resumed());
+    }
+
+    /// One OS radio signal forwarded from the phone's platform bridge
+    /// (BE-104, PLT-22, DEV-06, D-APK-12 (7)): `Suspended` / `Resumed`
+    /// forward to the core's `note_os_suspended` / `note_os_resumed` (the
+    /// `os_suspended` gap cause and the standing `Radio suspended` notice);
+    /// `Background` / `Foreground { away_ms }` state the suspension on the
+    /// resume when the ride's sources stayed silent through the whole away
+    /// window. A signal outside a running ride is a no-op.
+    pub fn os_radio_signal(&self, signal: OsRadioSignal) {
+        self.lane.call(move |inner| inner.os_radio_signal(signal));
     }
 
     pub fn stack_suspended(&self) -> bool {
@@ -4572,9 +4681,10 @@ mod tests {
     use std::sync::{Arc, Condvar, Mutex, mpsc};
     use std::time::{Duration, Instant};
 
-    use sb_domain::{DeviceId, GearLevel, Metric, Millis, RideId, SourceId, Watt};
+    use sb_domain::{DeviceId, GapCause, GearLevel, Metric, Millis, RideId, SourceId, Watt};
     use sb_ports::{
-        Ack, Capabilities, ClockPort, DiscoveredTrainer, PortError, SampleTick, TrainerPort,
+        Ack, Capabilities, ClockPort, DiscoveredTrainer, OsRadioSignal, PortError, SampleTick,
+        TrainerPort,
     };
     use sb_testkit::{
         FakeProbe, FakeRideRecording, FakeScreenAwake, FakeTrainer, InMemorySecrets, ManualClock,
@@ -4638,6 +4748,20 @@ mod tests {
     fn power_tick(power: u16) -> SampleTick {
         SampleTick {
             source: source_trainer(),
+            at: Millis::ZERO,
+            power: Some(Watt::new(power).unwrap()),
+            cadence_rpm: Some(90),
+            heart_rate_bpm: None,
+            speed_kmh: None,
+        }
+    }
+
+    /// A trainer power tick from the fake trainer's own device id
+    /// (`fake-kickr`, the device `pair_trainer` connects): the live readout
+    /// resolves power from that device, so its freshness shows on the DTO.
+    fn fake_kickr_power_tick(power: u16) -> SampleTick {
+        SampleTick {
+            source: SourceId::new(DeviceId::new("fake-kickr"), Metric::Power),
             at: Millis::ZERO,
             power: Some(Watt::new(power).unwrap()),
             cadence_rpm: Some(90),
@@ -5184,6 +5308,208 @@ mod tests {
         );
         shell.shutdown();
         drop(shell);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// BE-104 (PLT-22, DEV-06, D-APK-12 (7)): the shell forwards the OS radio
+    /// signals to the core — the published live readout carries the standing
+    /// `Radio suspended` notice, the gaps read `os_suspended` and the stale
+    /// value stays stale; the resume signal and a sample arriving again both
+    /// resolve the notice, and a resume from a background window in which the
+    /// ride's sources stayed silent states the suspension. A signal outside a
+    /// running ride changes nothing.
+    #[test]
+    fn os_radio_signals_forward_to_the_core_and_state_the_radio_suspended_notice() {
+        let dir = std::env::temp_dir().join(format!("sb-radio-suspended-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let clock = Arc::new(ManualClock::new(1_766_200_000_000));
+        let (runtime, shared) = recording_runtime(&dir, Arc::clone(&clock));
+        let shell =
+            Shell::from_runtime(runtime, Duration::from_secs(600)).expect("the shell opens");
+
+        // Outside a running ride the signals change nothing.
+        shell.os_radio_signal(OsRadioSignal::Suspended);
+        assert!(!shell.stack_suspended());
+        shell.os_radio_signal(OsRadioSignal::Background);
+        shell.os_radio_signal(OsRadioSignal::Foreground { away_ms: 30_000 });
+        assert!(!shell.stack_suspended(), "no ride, no suspended stack");
+        assert!(shell.session_state().live.is_none());
+        shell.os_radio_signal(OsRadioSignal::Resumed);
+        assert!(shell.gaps().is_empty());
+
+        // A recording ride with two committed 1 Hz samples.
+        shell.pair_trainer(50).expect("the fake trainer pairs");
+        shell
+            .choose_workout("starter-vo2max-30-15")
+            .expect("the starter is in the library");
+        shell.go(None).expect("GO starts the ride");
+        for _ in 0..2 {
+            clock.advance_ms(1_000);
+            shared
+                .lock()
+                .unwrap()
+                .samples
+                .push_back(fake_kickr_power_tick(200));
+            assert_eq!(shell.pump(1).expect("a sample commits"), 1);
+        }
+        let start = shell.session_state();
+        let live = start.live.expect("a running ride has a live readout");
+        assert!(
+            live.notices.is_empty(),
+            "no notice while the radio delivers"
+        );
+
+        // Bluetooth turned off mid-ride: the bridge forwards the OS signal to
+        // the core and the published readout states the suspended radio.
+        shell.os_radio_signal(OsRadioSignal::Suspended);
+        assert!(shell.stack_suspended());
+        let suspended = shell.session_state();
+        let live = suspended.live.expect("a running ride has a live readout");
+        let notice = live
+            .notices
+            .iter()
+            .find(|notice| notice.title == "Radio suspended")
+            .expect("the live readout states the suspended radio");
+        assert_eq!(notice.state, "raised");
+        assert!(notice.standing, "the standing row stays");
+        assert_eq!(notice.actionability, "recoverable");
+        assert_eq!(notice.actions, None, "no Pause/Sim slots (NTC-04)");
+        assert_eq!(
+            notice.body,
+            "Uploads are paused while the radio is off — nothing is dropped and no samples were invented."
+        );
+
+        // 5 s on with no sample: the stale value is never shown as live.
+        clock.advance_ms(5_000);
+        let stale = shell.tick().expect("a tick runs");
+        let live = stale.live.expect("a running ride has a live readout");
+        assert!(live.power_stale, "the stale value stays stale (LIVE-06)");
+        assert_eq!(live.power_w, Some(200), "the last value, marked stale");
+        assert_eq!(live.power_age_ms, Some(5_000));
+
+        // Bluetooth on again: the resume resolves the standing notice.
+        shell.os_radio_signal(OsRadioSignal::Resumed);
+        assert!(!shell.stack_suspended());
+        let resumed = shell.session_state();
+        let notice = resumed
+            .live
+            .expect("a running ride has a live readout")
+            .notices
+            .into_iter()
+            .find(|notice| notice.title == "Radio suspended")
+            .expect("the record stays in the ride's notice list");
+        assert_eq!(notice.state, "resolved");
+        assert!(!notice.standing);
+
+        // The sample at 8 s closes the gap the suspension opened: it reads
+        // `os_suspended` and the ride carries on.
+        shared
+            .lock()
+            .unwrap()
+            .samples
+            .push_back(fake_kickr_power_tick(205));
+        assert_eq!(shell.pump(1).expect("a sample commits"), 1);
+        let gaps = shell.gaps();
+        assert_eq!(gaps.len(), 1);
+        assert_eq!(gaps[0].cause, GapCause::OsSuspended);
+
+        // Bluetooth off again, and the sample arriving again resumes the
+        // stack without a separate resume signal.
+        shell.os_radio_signal(OsRadioSignal::Suspended);
+        clock.advance_ms(5_000);
+        let _ = shell.tick().expect("a tick runs");
+        shared
+            .lock()
+            .unwrap()
+            .samples
+            .push_back(fake_kickr_power_tick(210));
+        assert_eq!(shell.pump(1).expect("a sample commits"), 1);
+        assert!(
+            !shell.stack_suspended(),
+            "a sample arriving again resumes the suspended stack"
+        );
+        let after_sample = shell.session_state();
+        assert!(
+            after_sample
+                .live
+                .expect("a running ride has a live readout")
+                .notices
+                .iter()
+                .all(|notice| !(notice.title == "Radio suspended" && notice.standing)),
+            "the standing notice resolves on the first sample"
+        );
+        assert_eq!(
+            shell
+                .gaps()
+                .iter()
+                .filter(|gap| gap.cause == GapCause::OsSuspended)
+                .count(),
+            2
+        );
+
+        // A background window in which the sources stayed silent suspends on
+        // the resume; a short window or one with a sample does not.
+        shell.os_radio_signal(OsRadioSignal::Background);
+        clock.advance_ms(1_000);
+        shell.os_radio_signal(OsRadioSignal::Foreground { away_ms: 1_000 });
+        assert!(
+            !shell.stack_suspended(),
+            "an away window shorter than twice the sample period is no suspension"
+        );
+        shell.os_radio_signal(OsRadioSignal::Background);
+        clock.advance_ms(5_000);
+        shell.os_radio_signal(OsRadioSignal::Foreground { away_ms: 5_000 });
+        assert!(
+            shell.stack_suspended(),
+            "a 5 s background window with no sample is a suspended stack"
+        );
+        let background = shell.session_state();
+        assert!(
+            background
+                .live
+                .expect("a running ride has a live readout")
+                .notices
+                .iter()
+                .any(|notice| notice.title == "Radio suspended" && notice.standing),
+            "the resume states the suspended radio"
+        );
+        // The first sample after the background window resumes it.
+        clock.advance_ms(1_000);
+        shared
+            .lock()
+            .unwrap()
+            .samples
+            .push_back(fake_kickr_power_tick(215));
+        assert_eq!(shell.pump(1).expect("a sample commits"), 1);
+        assert!(!shell.stack_suspended());
+        // With samples arriving while backgrounded the resume suspends nothing.
+        shell.os_radio_signal(OsRadioSignal::Background);
+        clock.advance_ms(3_000);
+        shared
+            .lock()
+            .unwrap()
+            .samples
+            .push_back(fake_kickr_power_tick(220));
+        assert_eq!(shell.pump(1).expect("a sample commits"), 1);
+        shell.os_radio_signal(OsRadioSignal::Foreground { away_ms: 3_000 });
+        assert!(
+            !shell.stack_suspended(),
+            "a background window with a sample is not a suspended stack"
+        );
+
+        // The ride end removes the standing notice.
+        shell.os_radio_signal(OsRadioSignal::Suspended);
+        shell.finish_ride().expect("the ride finalises");
+        let ended = shell.session_state();
+        assert!(ended.live.is_none(), "no live readout after the ride end");
+        shell.os_radio_signal(OsRadioSignal::Suspended);
+        assert!(
+            !shell.stack_suspended(),
+            "no suspended stack without a ride"
+        );
+        shell.os_radio_signal(OsRadioSignal::Resumed);
+
+        shell.shutdown();
         let _ = std::fs::remove_dir_all(&dir);
     }
 
