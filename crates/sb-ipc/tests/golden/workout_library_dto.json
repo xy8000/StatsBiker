@@ -25,7 +25,9 @@
         ],
         "repeat": null,
         "ftpW": 200
-      }
+      },
+      "importSource": null,
+      "sourceRemoved": false
     }
   ],
   "slots": [
@@ -48,5 +50,6 @@
   ],
   "preselectedId": null,
   "loadedCount": 1,
-  "failedCount": 0
+  "failedCount": 0,
+  "importEnabled": false
 }

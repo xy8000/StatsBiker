@@ -582,6 +582,23 @@ export const strings = {
         of: "of",
         templates: "templates",
         action: "OK"
+      },
+      // SYNC-17 (UI-50): the import control of the library — it exists only
+      // while the intervals `template/library download` switch is on — the
+      // source word of an imported row, its `source removed` state and the
+      // count-only refusal dialog (`Could not load 2 workouts` over
+      // `2 of 9 workouts` — WKT-13's shape, never a per-workout reason).
+      importLabel: "Import from Intervals.icu",
+      importSources: {
+        intervals: "Intervals.icu"
+      },
+      sourceRemoved: "Source removed",
+      importRefusal: {
+        title: "Could not load",
+        workoutOne: "workout",
+        workoutOther: "workouts",
+        of: "of",
+        action: "OK"
       }
     },
     // 03 Pre-ride check (UI-10): the plan summary (name, duration from the

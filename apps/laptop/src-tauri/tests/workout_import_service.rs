@@ -533,3 +533,108 @@ fn a_refused_read_changes_nothing_and_a_refused_credential_is_marked() {
         "no request after the refusal (SYNC-09)"
     );
 }
+
+/// UI-50 (SYNC-17): the `workout_library` read the screen renders carries the
+/// import provenance — `importEnabled` mirrors the `template/library download`
+/// switch, an imported row names its source (`importSource: "intervals"`) and
+/// a template whose workout the source deleted renders the `source removed`
+/// state (`sourceRemoved: true`) while staying in the library. With the switch
+/// off the read offers no import and names no source (the shipped defaults).
+#[test]
+fn the_library_read_marks_imported_rows_with_their_source_and_the_source_removed_state() {
+    // Switch off: no import control, no imported row, starters carry no
+    // provenance.
+    let (off_dir, off_secrets) = prepared_dir("u50-off", false);
+    let off_server = FakeIntervalsServer::start();
+    let off_shell = shell_in(&off_dir, &off_server, off_secrets);
+    let listing = off_shell.workout_library().expect("the library lists");
+    assert!(
+        !listing.import_enabled,
+        "the template/library download switch is off"
+    );
+    assert!(listing.your_workouts.is_empty());
+    assert!(
+        listing
+            .slots
+            .iter()
+            .flat_map(|slot| slot.workouts.iter())
+            .all(|row| row.import_source.is_none() && !row.source_removed)
+    );
+    assert_eq!(
+        off_server.request_count(),
+        0,
+        "reading the history of the library makes no request"
+    );
+
+    // Switch on: the run imports and the library read lists the rows with
+    // their source word.
+    let (dir, secrets) = prepared_dir("u50-on", true);
+    let server = FakeIntervalsServer::start();
+    server.script(FakeAnswer::new(
+        200,
+        events_body(&[
+            event(46696127, "Big Gear Grinds", 100),
+            event(46696128, "Sweet Spot", 90),
+        ]),
+    ));
+    let shell = shell_in(&dir, &server, secrets);
+    let run = shell.import_workouts_now().expect("the run answers");
+    assert_eq!(run.added, 2);
+
+    let listing = shell.workout_library().expect("the library lists");
+    assert!(listing.import_enabled, "the switch is on");
+    assert_eq!(
+        listing.your_workouts.len(),
+        2,
+        "the imported templates are the athlete's own rows"
+    );
+    let first = listing
+        .your_workouts
+        .iter()
+        .find(|row| row.id == "import-intervals-46696127")
+        .expect("the imported row is listed");
+    assert_eq!(first.import_source.as_deref(), Some("intervals"));
+    assert!(!first.source_removed);
+    assert!(
+        listing
+            .slots
+            .iter()
+            .flat_map(|slot| slot.workouts.iter())
+            .all(|row| row.import_source.is_none() && !row.source_removed),
+        "a starter row carries no import provenance"
+    );
+
+    // The source deleted one workout: the template stays in the library and
+    // the read marks it `source removed`; the one still at the source is not
+    // marked.
+    server.script(FakeAnswer::new(
+        200,
+        events_body(&[event(46696127, "Big Gear Grinds", 100)]),
+    ));
+    let removed = shell.import_workouts_now().expect("the run answers");
+    assert_eq!(removed.removed, 1);
+
+    let listing = shell.workout_library().expect("the library lists");
+    assert_eq!(
+        listing.your_workouts.len(),
+        2,
+        "a removed source keeps the row in the library"
+    );
+    let gone = listing
+        .your_workouts
+        .iter()
+        .find(|row| row.id == "import-intervals-46696128")
+        .expect("the removed-source row is listed");
+    assert_eq!(gone.import_source.as_deref(), Some("intervals"));
+    assert!(
+        gone.source_removed,
+        "the row renders the source removed state"
+    );
+    let kept = listing
+        .your_workouts
+        .iter()
+        .find(|row| row.id == "import-intervals-46696127")
+        .expect("the row still at the source is listed");
+    assert_eq!(kept.import_source.as_deref(), Some("intervals"));
+    assert!(!kept.source_removed);
+}

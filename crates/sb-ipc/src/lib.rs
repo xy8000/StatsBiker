@@ -241,6 +241,11 @@ pub struct ProfileRepeatDto {
 
 /// One row of the workout library (WKT-03, WKT-27), with the thumbnail
 /// profile its row draws (WKT-03, WKT-05).
+///
+/// **Import provenance (SYNC-17, UI-50).** `import_source` is the source word
+/// of an imported template (`intervals`) and `null` for a starter or an
+/// athlete-made template; `source_removed` is the `source removed` mark of a
+/// template whose workout was deleted at the source (it stays in the library).
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
@@ -254,6 +259,12 @@ pub struct WorkoutSummaryDto {
     pub block_count: usize,
     pub repeat: Option<RepeatControlDto>,
     pub profile: WorkoutProfileDto,
+    /// The import source word (`intervals`) of an imported template; `null`
+    /// for a starter or the athlete's own template (SYNC-17, UI-50).
+    pub import_source: Option<String>,
+    /// The imported template's workout was deleted at its source: the row
+    /// stays in the library marked `source removed` (SYNC-17, UI-50).
+    pub source_removed: bool,
 }
 
 /// One starter slot group; an empty list is still a group on screen.
@@ -268,6 +279,10 @@ pub struct LibrarySlotDto {
 /// The chooser list: `yourWorkouts` above the four slots (WKT-27), with the
 /// PLT-15 pre-selected entry when the shell has one and the WKT-13 load
 /// counts of the folder library (BE-23).
+///
+/// `importEnabled` is the `template/library download` switch of the intervals
+/// destination (SYNC-16, SYNC-17): the library offers the import control only
+/// while it is on.
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
@@ -284,6 +299,44 @@ pub struct WorkoutLibraryDto {
     /// `loadedCount + failedCount` is the number of template files the
     /// library attempted to read.
     pub failed_count: u32,
+    /// The `template/library download` switch is on: the import control
+    /// exists on the library only then (SYNC-17, UI-50).
+    pub import_enabled: bool,
+}
+
+/// The answer of `import_workouts_now {}` (SYNC-17, UI-50; BE-86's run): the
+/// counts of one Intervals.icu structured-workout import run and the word of
+/// the reason when it stopped early.
+///
+/// **`refused` is a count only** (WKT-13, SYNC-17): a refused workout has no
+/// template and no per-workout reason in this answer. `stop` is the
+/// `WorkoutImportStop` word — `switchOff`, `noCredential`, `credentialRejected`,
+/// `authRejected`, `rateLimited`, `failed` — and `null` when the read answered
+/// and every decision was applied.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct WorkoutImportRunDto {
+    /// How many structured workouts the source delivered.
+    pub total: u32,
+    /// Templates added to the library (first import of that source id).
+    pub added: u32,
+    /// Unedited imported templates updated in place (revision bumped by one).
+    pub updated: u32,
+    /// Templates edited locally and kept byte-identical (the incoming
+    /// structure stayed a proposal, PLT-17).
+    pub kept_edited: u32,
+    /// Imported templates the source still holds unchanged.
+    pub unchanged: u32,
+    /// Templates the source no longer holds, now marked `source removed`.
+    pub removed: u32,
+    /// Templates whose source workout came back, the mark cleared.
+    pub restored: u32,
+    /// How many workouts of the batch were refused whole (count only).
+    pub refused: u32,
+    /// The `WorkoutImportStop` word of an early stop; `null` when the run
+    /// completed.
+    pub stop: Option<String>,
 }
 
 /// The answer of `restore_starter_workouts {}` (WKT-25, BE-74, D-V4-14): the
@@ -2517,6 +2570,43 @@ pub fn workout_summary_dto(
         block_count: row.block_count,
         repeat: row.repeat.as_ref().map(RepeatControlDto::from),
         profile: profile_dto(&plan, template, ftp),
+        import_source: None,
+        source_removed: false,
+    }
+}
+
+/// The import provenance one library row carries (SYNC-17, UI-50): the
+/// source word and the `source removed` mark, read from the template file's
+/// `import` block (BE-86) and keyed by the template's id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LibraryRowImport {
+    /// The source word (`intervals`).
+    pub source: &'static str,
+    /// The workout was deleted at the source: the row stays in the library
+    /// marked `source removed`.
+    pub source_removed: bool,
+}
+
+/// The import provenance of the library read and whether the import is on
+/// (SYNC-17, UI-50): what [`library_dto_with_imports`] stamps onto the rows
+/// and the DTO's `importEnabled` flag.
+///
+/// The default is the library without any imported template and with the
+/// `template/library download` switch off — the shipped-defaults picture.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LibraryImports {
+    /// The provenance per imported template id; a starter or the athlete's
+    /// own template has no entry.
+    pub rows: std::collections::BTreeMap<String, LibraryRowImport>,
+    /// The `template/library download` switch is on: the library offers the
+    /// import control only then.
+    pub enabled: bool,
+}
+
+impl LibraryImports {
+    /// The provenance of one row, `None` for a local template.
+    pub fn row(&self, id: &str) -> Option<&LibraryRowImport> {
+        self.rows.get(id)
     }
 }
 
@@ -2557,28 +2647,54 @@ pub fn planned_entry_dto(row: &PlannedRow, library: &WorkoutLibrary, ftp: Watt) 
     }
 }
 
-fn summary_for(library: &WorkoutLibrary, row: &WorkoutRow, ftp: Watt) -> WorkoutSummaryDto {
+fn summary_for(
+    library: &WorkoutLibrary,
+    row: &WorkoutRow,
+    ftp: Watt,
+    imports: &LibraryImports,
+) -> WorkoutSummaryDto {
     let template = library
         .get(row.id.as_str())
         .expect("a library row names one of its templates");
-    workout_summary_dto(row, template, ftp)
+    let mut summary = workout_summary_dto(row, template, ftp);
+    if let Some(import) = imports.row(row.id.as_str()) {
+        summary.import_source = Some(import.source.to_owned());
+        summary.source_removed = import.source_removed;
+    }
+    summary
 }
 
 /// The chooser list (tap 1, PLT-15) with the pre-selected entry highlighted
 /// and every row carrying its thumbnail profile (WKT-03). `ftp` is the
 /// athlete's FTP in watts; a row that uses `% FTP` only is independent of it,
 /// an absolute target is converted to per-mille of it.
+///
+/// This is the read without any import provenance: no row is marked as
+/// imported and `importEnabled` is `false` (the shipped defaults).
 pub fn library_dto(
     library: &WorkoutLibrary,
     preselected: Option<&WorkoutId>,
     ftp: Watt,
+) -> WorkoutLibraryDto {
+    library_dto_with_imports(library, preselected, ftp, &LibraryImports::default())
+}
+
+/// The chooser list with the import provenance of the folder library (SYNC-17,
+/// UI-50): each imported row carries its source word and `source removed` mark
+/// from `imports`, and `importEnabled` says whether the `template/library
+/// download` switch is on.
+pub fn library_dto_with_imports(
+    library: &WorkoutLibrary,
+    preselected: Option<&WorkoutId>,
+    ftp: Watt,
+    imports: &LibraryImports,
 ) -> WorkoutLibraryDto {
     let listing: LibraryListing = library.list();
     WorkoutLibraryDto {
         your_workouts: listing
             .your_workouts
             .iter()
-            .map(|row| summary_for(library, row, ftp))
+            .map(|row| summary_for(library, row, ftp, imports))
             .collect(),
         slots: listing
             .slots
@@ -2588,13 +2704,14 @@ pub fn library_dto(
                 workouts: slot
                     .workouts
                     .iter()
-                    .map(|row| summary_for(library, row, ftp))
+                    .map(|row| summary_for(library, row, ftp, imports))
                     .collect(),
             })
             .collect(),
         preselected_id: preselected.map(|id| id.as_str().to_owned()),
         loaded_count: library.loaded_count(),
         failed_count: library.failed_count(),
+        import_enabled: imports.enabled,
     }
 }
 
@@ -3253,6 +3370,24 @@ pub fn athlete_values_dto(state: &sb_app::AthleteValueState) -> AthleteValuesDto
                 newer: conflict.newer.word(),
                 winner: conflict.winner.word(),
             }),
+    }
+}
+
+/// Map the core's structured-workout import run onto the contract's
+/// [`WorkoutImportRunDto`] (SYNC-17, UI-50): the run's counts and the stop
+/// word when it stopped early. **The refused workouts are a count only**
+/// (WKT-13) — the run has no per-workout reason to carry and none is added.
+pub fn workout_import_run_dto(run: &sb_app::WorkoutImportRun) -> WorkoutImportRunDto {
+    WorkoutImportRunDto {
+        total: run.total,
+        added: run.added,
+        updated: run.updated,
+        kept_edited: run.kept_edited,
+        unchanged: run.unchanged,
+        removed: run.removed,
+        restored: run.restored,
+        refused: run.refused,
+        stop: run.stop.map(|stop| stop.word().to_owned()),
     }
 }
 

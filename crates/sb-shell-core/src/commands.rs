@@ -25,8 +25,8 @@ use sb_ipc::{
     RetentionPreviewDto, RetentionStateDto, SaveAthleteNameDto, SaveMaxHrDto, SaveSettingsDto,
     ScanResultDto, SchemaRollbackDto, SchemaStatusDto, SessionStateDto, SetupDto,
     StarterRestoreDto, SummaryDto, SyncAuditDto, SyncAuditExportDto, SyncAuditPreviewDto,
-    SyncConflictDto, SyncProbeDto, SyncStatusDto, SyncSwitchesDto, WorkoutLibraryDto,
-    athlete_value_run_dto,
+    SyncConflictDto, SyncProbeDto, SyncStatusDto, SyncSwitchesDto, WorkoutImportRunDto,
+    WorkoutLibraryDto, athlete_value_run_dto, workout_import_run_dto,
 };
 use tauri::State;
 
@@ -216,6 +216,26 @@ pub async fn restore_starter_workouts(
     run_blocking(move || {
         let shell = startup.shell(STARTUP_WAIT)?;
         shell.restore_starter_workouts()
+    })
+    .await
+}
+
+/// Import the Intervals.icu structured workouts into the library (SYNC-17,
+/// UI-50; BE-86's run). The JS payload is `{}`. The run reads the
+/// `template/library download` switch first — off means zero requests and no
+/// imported template — and answers the run's counts and the word of an early
+/// stop. The refused workouts are a count only (WKT-13): no per-workout
+/// reason, no key. The library read right after this command lists the
+/// imported rows.
+#[tauri::command]
+pub async fn import_workouts_now(
+    state: State<'_, AppState>,
+) -> Result<WorkoutImportRunDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        let run = shell.import_workouts_now()?;
+        Ok(workout_import_run_dto(&run))
     })
     .await
 }

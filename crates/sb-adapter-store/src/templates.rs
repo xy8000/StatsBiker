@@ -181,6 +181,16 @@ impl TemplateFolder {
         &self.dir
     }
 
+    /// Open `<data-dir>/workouts/` **for reading only** (SYNC-17, UI-50): no
+    /// directory is created and no starter is seeded, so a read that names the
+    /// import provenance of the library rows has no side effect. A folder
+    /// that is not there yet reads as the empty library (WKT-01).
+    pub fn open_existing_in_data_dir(data_dir: impl AsRef<Path>) -> Self {
+        Self {
+            dir: data_dir.as_ref().join(WORKOUTS_DIR_NAME),
+        }
+    }
+
     /// Write the embedded seeds of `pending` whose file is not there yet. A
     /// file that already exists belongs to the athlete: `create_new` refuses
     /// it and the bytes stay untouched — the identity is still recorded by the

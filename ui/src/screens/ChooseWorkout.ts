@@ -50,6 +50,7 @@
 
 import "./ChooseWorkout.css";
 import { ButtonPrimary } from "../components/ButtonPrimary";
+import { ButtonSecondary } from "../components/ButtonSecondary";
 import { DialogForm } from "../components/DialogForm";
 import { EmptyState } from "../components/EmptyState";
 import { ListTile } from "../components/ListTile";
@@ -59,11 +60,13 @@ import { Stepper } from "../components/Stepper";
 import { t, type StringKey } from "../copy/strings";
 import {
   chooseWorkout,
+  importWorkoutsNow,
   setRepeats,
   toErrorDto,
   workoutLibrary,
   type ErrorDto,
   type PreRideDto,
+  type WorkoutImportRunDto,
   type WorkoutLibraryDto,
   type WorkoutSummaryDto
 } from "../ipc";
@@ -80,7 +83,9 @@ export const CHOOSE_WORKOUT_ACTIONS = {
   repeatUp: "repeatUp",
   retry: "retry",
   retryDetail: "retryDetail",
-  dismissLibraryError: "dismissLibraryError"
+  dismissLibraryError: "dismissLibraryError",
+  import: "importWorkouts",
+  dismissImportRefusal: "dismissImportRefusal"
 } as const;
 
 /** The four starter slots of WKT-27, always rendered in this order. */
@@ -111,6 +116,41 @@ export interface LibraryError {
 export function libraryErrorOf(dto: WorkoutLibraryDto): LibraryError | null {
   if (dto.failedCount <= 0) return null;
   return { failedCount: dto.failedCount, loadedCount: dto.loadedCount };
+}
+
+/**
+ * The count an import run refused (SYNC-17, WKT-13): how many workouts the
+ * source delivered were refused whole and how many it delivered in total —
+ * `2 of 9 workouts`, **no per-workout reason**. The field names are the
+ * `import_workouts_now` DTO's (`WorkoutImportRunDto.refused` / `total`).
+ */
+export interface ImportRefusal {
+  readonly refusedCount: number;
+  readonly totalCount: number;
+}
+
+/**
+ * The count-only refusal dialog input an `import_workouts_now` answer yields:
+ * a refused workout shows the dialog with the run's two counts, a clean run
+ * shows no dialog.
+ */
+export function importRefusalOf(run: WorkoutImportRunDto): ImportRefusal | null {
+  if (run.refused <= 0) return null;
+  return { refusedCount: run.refused, totalCount: run.total };
+}
+
+/** The catalogue word of an import source word (`intervals`). */
+const IMPORT_SOURCE_KEYS: Readonly<Record<string, StringKey>> = {
+  intervals: "screens.chooseWorkout.importSources.intervals"
+};
+
+/**
+ * The row's source word for an imported template: the catalogue label of the
+ * source the DTO names (`Intervals.icu`); an unknown word prints as given.
+ */
+export function importSourceLabel(word: string): string {
+  const key = IMPORT_SOURCE_KEYS[word];
+  return key === undefined ? word : t(key);
 }
 
 /** The group heading of a slot, `30 minutes` … `120 minutes` (uppercased by CSS). */
@@ -211,6 +251,8 @@ interface ChooseParts {
   readonly header: ScreenHeaderPhone;
   readonly body: HTMLDivElement;
   readonly library: HTMLDivElement;
+  readonly importBar: HTMLDivElement;
+  readonly importButton: ButtonSecondary;
   readonly yourRows: HTMLUListElement;
   readonly yourEmpty: HTMLParagraphElement;
   readonly slots: SlotParts[];
@@ -219,6 +261,8 @@ interface ChooseParts {
   readonly errorView: EmptyState;
   readonly scrim: HTMLDivElement;
   readonly dialog: DialogForm;
+  readonly importScrim: HTMLDivElement;
+  readonly importDialog: DialogForm;
 }
 
 export class ScreenChooseWorkout extends SbElement {
@@ -228,6 +272,8 @@ export class ScreenChooseWorkout extends SbElement {
   #dto: WorkoutLibraryDto | null = null;
   #error: ErrorDto | null = null;
   #libraryError: LibraryError | null = null;
+  #imports: ImportRefusal | null = null;
+  #importing = false;
   #activeId: string | null = null;
   #preRide: PreRideDto | null = null;
   #detailError: ErrorDto | null = null;
@@ -310,6 +356,14 @@ export class ScreenChooseWorkout extends SbElement {
     return this.#libraryError;
   }
 
+  /**
+   * The SYNC-17 refusal count the import dialog shows after an import run,
+   * or null (no dialog). Set from the `import_workouts_now` answer only.
+   */
+  get importRefusal(): ImportRefusal | null {
+    return this.#imports;
+  }
+
   /** The row whose detail block is open, or null. */
   get activeWorkoutId(): string | null {
     return this.#activeId;
@@ -334,6 +388,7 @@ export class ScreenChooseWorkout extends SbElement {
     this.setAttribute("data-layout", this.#wide ? "wide" : "compact");
     const parts = this.ensureParts();
     this.applyLayout(parts);
+    parts.importButton.disabled = this.#importing;
 
     const showContent = this.#error === null && this.#dto !== null;
     parts.body.hidden = !showContent || this.#wide;
@@ -350,6 +405,7 @@ export class ScreenChooseWorkout extends SbElement {
       });
       this.renderDetail();
       this.renderDialog();
+      this.renderImportDialog();
       return;
     }
 
@@ -357,6 +413,7 @@ export class ScreenChooseWorkout extends SbElement {
     if (this.#dto === null) {
       this.renderDetail();
       this.renderDialog();
+      this.renderImportDialog();
       return;
     }
 
@@ -369,6 +426,7 @@ export class ScreenChooseWorkout extends SbElement {
     }
     this.renderDetail();
     this.renderDialog();
+    this.renderImportDialog();
   }
 
   /**
@@ -399,10 +457,17 @@ export class ScreenChooseWorkout extends SbElement {
     if (this.#wide) {
       const wide = this.ensureWideParts();
       wide.list.append(parts.library);
-      this.replaceChildren(wide.layout, parts.errorView, parts.scrim);
+      this.replaceChildren(wide.layout, parts.errorView, parts.scrim, parts.importScrim);
     } else {
       parts.body.append(parts.library);
-      this.replaceChildren(parts.header, parts.body, parts.footer, parts.errorView, parts.scrim);
+      this.replaceChildren(
+        parts.header,
+        parts.body,
+        parts.footer,
+        parts.errorView,
+        parts.scrim,
+        parts.importScrim
+      );
     }
     this.#appliedWide = this.#wide;
   }
@@ -412,6 +477,19 @@ export class ScreenChooseWorkout extends SbElement {
   private buildLibrary(dto: WorkoutLibraryDto): void {
     const parts = this.ensureParts();
     const preselectedId = dto.preselectedId;
+
+    // SYNC-17: the import control exists only while `template/library
+    // download` is on. It is attached/removed (never just hidden) so no import
+    // control exists in the DOM with the switch off.
+    if (dto.importEnabled === true) {
+      if (!parts.importBar.isConnected) parts.library.prepend(parts.importBar);
+    } else {
+      parts.importBar.remove();
+    }
+    parts.importButton.applyProps({
+      label: t("screens.chooseWorkout.importLabel"),
+      action: CHOOSE_WORKOUT_ACTIONS.import
+    });
 
     parts.yourRows.replaceChildren(
       ...dto.yourWorkouts.map((summary) => this.createRow(summary, preselectedId))
@@ -464,8 +542,37 @@ export class ScreenChooseWorkout extends SbElement {
     thumb.mode = "thumbnail";
     thumb.profile = summary.profile;
 
+    const provenance = this.createProvenance(summary);
+    if (provenance !== null) item.append(provenance);
     item.append(tile, thumb);
     return item;
+  }
+
+  /**
+   * The import provenance line of an imported row (SYNC-17): the source word
+   * (`Intervals.icu`) and, when the workout was deleted at the source, the
+   * `source removed` state word. A starter or an athlete-made template
+   * carries none and gets no element.
+   */
+  private createProvenance(summary: WorkoutSummaryDto): HTMLDivElement | null {
+    const source = summary.importSource ?? "";
+    if (source === "") return null;
+    const box = document.createElement("div");
+    box.className = "sb-screen-choose-workout__provenance";
+    box.setAttribute("data-import-source", source);
+    const removed = summary.sourceRemoved === true;
+    box.setAttribute("data-source-removed", removed ? "true" : "false");
+    const from = document.createElement("span");
+    from.className = "sb-screen-choose-workout__source";
+    from.textContent = importSourceLabel(source);
+    box.append(from);
+    if (removed) {
+      const state = document.createElement("span");
+      state.className = "sb-screen-choose-workout__source-removed";
+      state.textContent = t("screens.chooseWorkout.sourceRemoved");
+      box.append(state);
+    }
+    return box;
   }
 
   /**
@@ -506,6 +613,8 @@ export class ScreenChooseWorkout extends SbElement {
     description.hidden = descriptionText === "";
 
     text.append(head, description);
+    const provenance = this.createProvenance(summary);
+    if (provenance !== null) text.append(provenance);
 
     const thumb = document.createElement("sb-workout-profile") as WorkoutProfile;
     thumb.classList.add("sb-screen-choose-workout__wide-thumb");
@@ -658,6 +767,41 @@ export class ScreenChooseWorkout extends SbElement {
     parts.scrim.hidden = false;
   }
 
+  // ---- import refusal dialog (SYNC-17, WKT-13) ----------------------------
+
+  /**
+   * The count-only refusal dialog of an import run: `Could not load 2
+   * workouts` over `2 of 9 workouts`, one OK action — never a per-workout
+   * reason (WKT-13, SYNC-17).
+   */
+  private renderImportDialog(): void {
+    const parts = this.ensureParts();
+    const refusal = this.#imports;
+    if (refusal === null) {
+      parts.importScrim.hidden = true;
+      return;
+    }
+    const refused = Math.max(0, Math.trunc(refusal.refusedCount));
+    const total = Math.max(refused, Math.trunc(refusal.totalCount));
+    const one = refused === 1;
+    const workouts = t(
+      one
+        ? "screens.chooseWorkout.importRefusal.workoutOne"
+        : "screens.chooseWorkout.importRefusal.workoutOther"
+    );
+    parts.importDialog.applyProps({
+      title: `${t("screens.chooseWorkout.importRefusal.title")} ${refused} ${workouts}`,
+      body: `${refused} ${t("screens.chooseWorkout.importRefusal.of")} ${total} ${t(
+        "screens.chooseWorkout.importRefusal.workoutOther"
+      )}`,
+      closable: false,
+      secondaryLabel: "",
+      primaryLabel: t("screens.chooseWorkout.importRefusal.action"),
+      primaryName: CHOOSE_WORKOUT_ACTIONS.dismissImportRefusal
+    });
+    parts.importScrim.hidden = false;
+  }
+
   // ---- actions ------------------------------------------------------------
 
   private toggleRow(id: string): void {
@@ -721,6 +865,35 @@ export class ScreenChooseWorkout extends SbElement {
     );
   }
 
+  /**
+   * One Intervals.icu structured-workout import run (SYNC-17, UI-50): the
+   * `import_workouts_now` command, then the library read again — the fresh
+   * DTO lists the imported rows with their source. A run that refused
+   * workouts shows the count-only dialog (WKT-13); a failed call is the
+   * screen's read error with Retry. A second press while the first run is in
+   * flight is ignored.
+   */
+  private runImport(): void {
+    if (this.#importing) return;
+    this.#importing = true;
+    this.#imports = null;
+    this.requestRender();
+    importWorkoutsNow().then(
+      (run) => {
+        if (!this.isConnected) return;
+        this.#importing = false;
+        this.#imports = importRefusalOf(run);
+        this.retry?.();
+        this.requestRender();
+      },
+      (error: unknown) => {
+        if (!this.isConnected) return;
+        this.#importing = false;
+        this.error = toErrorDto(error);
+      }
+    );
+  }
+
   // ---- skeleton -----------------------------------------------------------
 
   private ensureParts(): ChooseParts {
@@ -735,6 +908,17 @@ export class ScreenChooseWorkout extends SbElement {
 
     const library = document.createElement("div");
     library.className = "sb-screen-choose-workout__library";
+
+    // SYNC-17: the import control lives above YOUR WORKOUTS and is attached
+    // to `library` only while `template/library download` is on.
+    const importBar = document.createElement("div");
+    importBar.className = "sb-screen-choose-workout__import";
+    const importButton = document.createElement("sb-button-secondary") as ButtonSecondary;
+    importButton.applyProps({
+      label: t("screens.chooseWorkout.importLabel"),
+      action: CHOOSE_WORKOUT_ACTIONS.import
+    });
+    importBar.append(importButton);
 
     const yourGroup = document.createElement("section");
     yourGroup.className = "sb-screen-choose-workout__group";
@@ -790,11 +974,21 @@ export class ScreenChooseWorkout extends SbElement {
     const dialog = document.createElement("sb-dialog-form") as DialogForm;
     scrim.append(dialog);
 
-    this.replaceChildren(header, body, footer, errorView, scrim);
+    // The import refusal dialog carries its own scrim (SYNC-17): it can open
+    // while the WKT-13 library-error dialog is dismissed or present.
+    const importScrim = document.createElement("div");
+    importScrim.className = "sb-screen-choose-workout__scrim sb-screen-choose-workout__import-scrim";
+    importScrim.hidden = true;
+    const importDialog = document.createElement("sb-dialog-form") as DialogForm;
+    importScrim.append(importDialog);
+
+    this.replaceChildren(header, body, footer, errorView, scrim, importScrim);
     this.#parts = {
       header,
       body,
       library,
+      importBar,
+      importButton,
       yourRows,
       yourEmpty,
       slots,
@@ -802,7 +996,9 @@ export class ScreenChooseWorkout extends SbElement {
       choose,
       errorView,
       scrim,
-      dialog
+      dialog,
+      importScrim,
+      importDialog
     };
     return this.#parts;
   }
@@ -955,6 +1151,13 @@ export class ScreenChooseWorkout extends SbElement {
       }
       case CHOOSE_WORKOUT_ACTIONS.dismissLibraryError:
         this.#libraryError = null;
+        this.requestRender();
+        break;
+      case CHOOSE_WORKOUT_ACTIONS.import:
+        this.runImport();
+        break;
+      case CHOOSE_WORKOUT_ACTIONS.dismissImportRefusal:
+        this.#imports = null;
         this.requestRender();
         break;
       default:

@@ -54,6 +54,7 @@ import type {
   SyncProbeDto,
   SyncStatusDto,
   SyncSwitchesDto,
+  WorkoutImportRunDto,
   WorkoutLibraryDto
 } from "./ipc.generated";
 
@@ -168,6 +169,7 @@ export type {
   TargetDto,
   TargetValueDto,
   ValueReadingDto,
+  WorkoutImportRunDto,
   WorkoutLibraryDto,
   WorkoutProfileDto,
   WorkoutSummaryDto,
@@ -264,6 +266,19 @@ export const workoutLibrary = () => invoke<WorkoutLibraryDto>("workout_library")
  */
 export const restoreStarterWorkouts = () =>
   invoke<StarterRestoreDto>("restore_starter_workouts");
+
+/**
+ * Import the Intervals.icu structured workouts into the library (SYNC-17,
+ * UI-50; BE-86's run): one `import_workouts_now {}` call with no arguments.
+ *
+ * The core reads the `template/library download` switch first (off means zero
+ * requests and no imported template) and answers the run's counts and the
+ * word of an early stop. `refused` is a count only (WKT-13): there is no
+ * per-workout reason in the answer. The library read right after the call
+ * lists the imported rows with their source.
+ */
+export const importWorkoutsNow = () =>
+  invoke<WorkoutImportRunDto>("import_workouts_now");
 
 /**
  * Choose a library row and build its session plan (tap 2, WKT-06).

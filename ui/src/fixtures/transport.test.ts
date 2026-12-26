@@ -67,7 +67,8 @@ describe("fixture transport", () => {
       "sync-sheets",
       "backup-newer",
       "first-run",
-      "setup-rows"
+      "setup-rows",
+      "imported"
     ]);
     expect(isFixtureSetName("default")).toBe(true);
     expect(isFixtureSetName("notice")).toBe(true);
@@ -94,6 +95,7 @@ describe("fixture transport", () => {
     expect(isFixtureSetName("error")).toBe(true);
     expect(isFixtureSetName("synced")).toBe(true);
     expect(isFixtureSetName("backup-newer")).toBe(true);
+    expect(isFixtureSetName("imported")).toBe(true);
     expect(isFixtureSetName("nope")).toBe(false);
   });
 
@@ -250,6 +252,7 @@ describe("fixture transport", () => {
       "session_state",
       "workout_library",
       "restore_starter_workouts",
+      "import_workouts_now",
       "choose_workout",
       "set_repeats",
       "pre_ride_check",

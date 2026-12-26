@@ -20,6 +20,7 @@ import {
   setTransport,
   type ErrorDto,
   type PreRideDto,
+  type WorkoutImportRunDto,
   type WorkoutLibraryDto
 } from "../ipc";
 import { formatDuration, formatKj } from "../lib/format";
@@ -27,6 +28,8 @@ import {
   CHOOSE_WORKOUT_ACTIONS,
   ScreenChooseWorkout,
   SLOT_MINUTES,
+  importRefusalOf,
+  importSourceLabel,
   librarySubtitle,
   rowMeta,
   slotHeading
@@ -120,6 +123,7 @@ interface TransportOptions {
   library?: () => Promise<WorkoutLibraryDto>;
   choose?: (workoutId: string) => Promise<PreRideDto>;
   repeats?: (count: number) => Promise<PreRideDto>;
+  importRun?: () => Promise<WorkoutImportRunDto>;
 }
 
 function installTransport(options: TransportOptions = {}): Call[] {
@@ -137,11 +141,54 @@ function installTransport(options: TransportOptions = {}): Call[] {
         return options.repeats
           ? options.repeats(Number(args?.count))
           : Promise.resolve(preRideFor(Number(args?.count)));
+      case "import_workouts_now":
+        return options.importRun ? options.importRun() : Promise.resolve(cleanImportRun());
       default:
         return Promise.reject({ message: `no fixture for command: ${command}`, retryable: false });
     }
   });
   return calls;
+}
+
+/** A clean `import_workouts_now` answer (nothing refused). */
+function cleanImportRun(): WorkoutImportRunDto {
+  return {
+    total: 2,
+    added: 2,
+    updated: 0,
+    keptEdited: 0,
+    unchanged: 0,
+    removed: 0,
+    restored: 0,
+    refused: 0,
+    stop: null
+  };
+}
+
+/** A library DTO whose `template/library download` switch is on. */
+function importEnabledLibrary(): WorkoutLibraryDto {
+  const dto = libraryFixture();
+  dto.importEnabled = true;
+  return dto;
+}
+
+/** One imported row appended to YOUR WORKOUTS, with its provenance. */
+function withImportedRow(
+  dto: WorkoutLibraryDto,
+  id: string,
+  name: string,
+  sourceRemoved: boolean
+): WorkoutLibraryDto {
+  const base = dto.yourWorkouts[0];
+  if (base === undefined) throw new Error("the library fixture needs one own row");
+  dto.yourWorkouts.push({
+    ...structuredClone(base),
+    id,
+    name,
+    importSource: "intervals",
+    sourceRemoved
+  });
+  return dto;
 }
 
 function click(element: Element | null | undefined): void {
@@ -1307,3 +1354,273 @@ function deferredAnswer(): {
   });
   return { promise, resolve, reject };
 }
+
+/** A deferred `import_workouts_now` answer. */
+function deferredImportRun(): {
+  promise: Promise<WorkoutImportRunDto>;
+  resolve: (value: WorkoutImportRunDto) => void;
+  reject: (reason: unknown) => void;
+} {
+  let resolve!: (value: WorkoutImportRunDto) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<WorkoutImportRunDto>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+describe("imported templates in the library (UI-50, SYNC-17)", () => {
+  it("marks an imported row with its source and a source-removed row with the state", async () => {
+    installTransport();
+    const dto = withImportedRow(
+      importEnabledLibrary(),
+      "import-intervals-1",
+      "Big Gear Grinds",
+      false
+    );
+    withImportedRow(dto, "import-intervals-2", "Sweet Spot", true);
+    const screen = await renderDto(dto);
+
+    const live = rowOf(screen, "import-intervals-1");
+    const liveSource = live.querySelector<HTMLElement>(".sb-screen-choose-workout__provenance");
+    expect(liveSource?.getAttribute("data-import-source")).toBe("intervals");
+    expect(liveSource?.getAttribute("data-source-removed")).toBe("false");
+    expect(
+      liveSource?.querySelector(".sb-screen-choose-workout__source")?.textContent
+    ).toBe("Intervals.icu");
+    expect(liveSource?.querySelector(".sb-screen-choose-workout__source-removed")).toBeNull();
+
+    const gone = rowOf(screen, "import-intervals-2");
+    const goneSource = gone.querySelector<HTMLElement>(".sb-screen-choose-workout__provenance");
+    expect(goneSource?.getAttribute("data-source-removed")).toBe("true");
+    expect(
+      goneSource?.querySelector(".sb-screen-choose-workout__source-removed")?.textContent
+    ).toBe("Source removed");
+
+    // A starter or the athlete's own template carries no provenance line.
+    expect(
+      rowOf(screen, "starter-sweet-spot-3x10").querySelector(
+        ".sb-screen-choose-workout__provenance"
+      )
+    ).toBeNull();
+    expect(
+      rowOf(screen, "own-over-under").querySelector(".sb-screen-choose-workout__provenance")
+    ).toBeNull();
+  });
+
+  it("marks the wide L01 rows with the same provenance line", async () => {
+    installTransport();
+    const dto = withImportedRow(
+      importEnabledLibrary(),
+      "import-intervals-2",
+      "Sweet Spot",
+      true
+    );
+    const screen = await renderDto(dto);
+    screen.wide = true;
+    await flush();
+
+    const row = rowOf(screen, "import-intervals-2");
+    const wide = row.querySelector(".sb-screen-choose-workout__wide-row");
+    expect(wide).not.toBeNull();
+    expect(
+      wide?.querySelector(".sb-screen-choose-workout__source")?.textContent
+    ).toBe("Intervals.icu");
+    expect(
+      wide?.querySelector(".sb-screen-choose-workout__source-removed")?.textContent
+    ).toBe("Source removed");
+    expect(
+      rowOf(screen, "own-over-under").querySelector(".sb-screen-choose-workout__provenance")
+    ).toBeNull();
+  });
+
+  it("renders no import control while `template/library download` is off (the shipped defaults)", async () => {
+    installTransport();
+    const screen = await renderDto(libraryFixture());
+
+    expect(screen.querySelector(".sb-screen-choose-workout__import")).toBeNull();
+    expect(
+      screen.querySelector(".sb-screen-choose-workout__library sb-button-secondary")
+    ).toBeNull();
+    // The shipped starter library is the whole list.
+    expect(rows(screen)).toHaveLength(5);
+  });
+
+  it("draws the import control with the switch on, runs import_workouts_now and re-reads the library", async () => {
+    const imported = withImportedRow(
+      importEnabledLibrary(),
+      "import-intervals-1",
+      "Big Gear Grinds",
+      false
+    );
+    let reads = 0;
+    const calls = installTransport({
+      library: () => {
+        reads += 1;
+        return Promise.resolve(reads === 1 ? importEnabledLibrary() : imported);
+      }
+    });
+    const { screen } = mountScreen();
+    await flush();
+
+    const button = screen.querySelector<HTMLElement>(
+      ".sb-screen-choose-workout__import sb-button-secondary"
+    );
+    expect(button?.getAttribute("label")).toBe(t("screens.chooseWorkout.importLabel"));
+    click(button);
+    await flush();
+
+    expect(calls.filter((call) => call.command === "import_workouts_now")).toHaveLength(1);
+    expect(calls.filter((call) => call.command === "workout_library")).toHaveLength(2);
+    // The fresh library DTO lists the imported row with its source.
+    expect(
+      rowOf(screen, "import-intervals-1").querySelector(
+        ".sb-screen-choose-workout__provenance"
+      )
+    ).not.toBeNull();
+    // A clean run opens no refusal dialog.
+    expect(screen.importRefusal).toBeNull();
+    expect(
+      screen.querySelector<HTMLElement>(".sb-screen-choose-workout__import-scrim")?.hidden
+    ).toBe(true);
+  });
+
+  it("shows the count-only refusal dialog after a run that refused workouts — no per-workout reason", async () => {
+    const refusalRun: WorkoutImportRunDto = {
+      ...cleanImportRun(),
+      total: 9,
+      added: 5,
+      refused: 2
+    };
+    installTransport({
+      library: () => Promise.resolve(importEnabledLibrary()),
+      importRun: () => Promise.resolve(refusalRun)
+    });
+    const { screen } = mountScreen();
+    await flush();
+
+    click(screen.querySelector(".sb-screen-choose-workout__import sb-button-secondary"));
+    await flush();
+
+    expect(screen.importRefusal).toEqual({ refusedCount: 2, totalCount: 9 });
+    const scrim = screen.querySelector<HTMLElement>(".sb-screen-choose-workout__import-scrim");
+    expect(scrim?.hidden).toBe(false);
+    const dialog = scrim?.querySelector("sb-dialog-form");
+    expect(dialog?.querySelector(".sb-dialog-form__title")?.textContent).toBe(
+      "Could not load 2 workouts"
+    );
+    expect(dialog?.querySelector(".sb-dialog-form__body")?.textContent).toBe("2 of 9 workouts");
+    expect(dialog?.querySelector("sb-button-primary")?.textContent).toBe("OK");
+    expect(dialog?.querySelector<HTMLElement>("sb-button-secondary")?.hidden).toBe(true);
+    expect(dialog?.querySelectorAll("li")).toHaveLength(0);
+    expect(dialog?.textContent ?? "").not.toContain("distance");
+    // The library stays visible under the dialog.
+    expect(rows(screen)).toHaveLength(5);
+
+    click(dialog?.querySelector("sb-button-primary"));
+    await flush();
+    expect(screen.importRefusal).toBeNull();
+    expect(scrim?.hidden).toBe(true);
+  });
+
+  it("words one refused workout in the singular and derives the refusal from the run", () => {
+    expect(importRefusalOf(cleanImportRun())).toBeNull();
+    expect(importRefusalOf({ ...cleanImportRun(), refused: 1, total: 4 })).toEqual({
+      refusedCount: 1,
+      totalCount: 4
+    });
+    expect(importSourceLabel("intervals")).toBe("Intervals.icu");
+    expect(importSourceLabel("garmin")).toBe("garmin");
+  });
+
+  it("words one refused workout in the singular in the dialog", async () => {
+    installTransport({
+      library: () => Promise.resolve(importEnabledLibrary()),
+      importRun: () => Promise.resolve({ ...cleanImportRun(), total: 4, refused: 1 })
+    });
+    const screen = await renderDto(importEnabledLibrary());
+    click(screen.querySelector(".sb-screen-choose-workout__import sb-button-secondary"));
+    await flush();
+
+    const dialog = screen.querySelector(
+      ".sb-screen-choose-workout__import-scrim sb-dialog-form"
+    );
+    expect(dialog?.querySelector(".sb-dialog-form__title")?.textContent).toBe(
+      "Could not load 1 workout"
+    );
+    expect(dialog?.querySelector(".sb-dialog-form__body")?.textContent).toBe("1 of 4 workouts");
+  });
+
+  it("drops a late import answer after the screen was unmounted", async () => {
+    const pending = deferredImportRun();
+    installTransport({
+      library: () => Promise.resolve(importEnabledLibrary()),
+      importRun: () => pending.promise
+    });
+    const screen = await renderDto(importEnabledLibrary());
+    click(screen.querySelector(".sb-screen-choose-workout__import sb-button-secondary"));
+    await flush();
+    screen.remove();
+    pending.resolve({ ...cleanImportRun(), refused: 1, total: 3 });
+    await flush();
+    expect(screen.importRefusal).toBeNull();
+  });
+
+  it("drops a late import failure after the screen was unmounted", async () => {
+    const pending = deferredImportRun();
+    installTransport({
+      library: () => Promise.resolve(importEnabledLibrary()),
+      importRun: () => pending.promise
+    });
+    const screen = await renderDto(importEnabledLibrary());
+    click(screen.querySelector(".sb-screen-choose-workout__import sb-button-secondary"));
+    await flush();
+    screen.remove();
+    pending.reject({ message: "gone", retryable: true } as ErrorDto);
+    await flush();
+    expect(screen.error).toBeNull();
+  });
+
+  it("ignores a second import press while the first run is in flight", async () => {
+    const pending = deferredImportRun();
+    const calls = installTransport({
+      library: () => Promise.resolve(importEnabledLibrary()),
+      importRun: () => pending.promise
+    });
+    const { screen } = mountScreen();
+    await flush();
+
+    const button = screen.querySelector<HTMLElement>(
+      ".sb-screen-choose-workout__import sb-button-secondary"
+    );
+    click(button);
+    click(button);
+    await flush();
+    expect(calls.filter((call) => call.command === "import_workouts_now")).toHaveLength(1);
+
+    pending.resolve(cleanImportRun());
+    await flush();
+    expect(screen.importRefusal).toBeNull();
+  });
+
+  it("surfaces a failed import call as the screen's read error with Retry", async () => {
+    const failure: ErrorDto = { message: "import unavailable", retryable: true };
+    installTransport({
+      library: () => Promise.resolve(importEnabledLibrary()),
+      importRun: () => Promise.reject(failure)
+    });
+    const { screen } = mountScreen();
+    await flush();
+
+    click(screen.querySelector(".sb-screen-choose-workout__import sb-button-secondary"));
+    await flush();
+
+    expect(screen.error).toEqual(failure);
+    expect(screen.importRefusal).toBeNull();
+    expect(screen.querySelector<HTMLElement>(".sb-screen-choose-workout__error")?.hidden).toBe(
+      false
+    );
+  });
+});
+
