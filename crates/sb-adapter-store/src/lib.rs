@@ -52,6 +52,7 @@ mod duplicates;
 mod export;
 mod gear_watts;
 mod history;
+mod import_audit;
 mod planned;
 mod remembered;
 mod restore;

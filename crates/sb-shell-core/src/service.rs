@@ -39,8 +39,8 @@ use sb_adapter_store::{
     WORKOUTS_DIR_NAME,
 };
 use sb_app::{
-    AppError, ConnectionLogExportFormat, DeviceEntry, DeviceMemory, HistoryQuery, Paired,
-    PreRideView, RemoteCheckPorts, RunCredential, RunStop, SessionHost, SessionPorts,
+    AppError, ConnectionLogExportFormat, DeviceEntry, DeviceMemory, HistoryQuery, ImportRunReport,
+    Paired, PreRideView, RemoteCheckPorts, RunCredential, RunStop, SessionHost, SessionPorts,
     SessionSettings, SessionState, Settings, SyncRunPorts, check_remote_rides, planned_from,
     preselect_workout, reconnect_order, record_last_ridden, upload_finalised_ride,
 };
@@ -1967,7 +1967,12 @@ impl ShellInner {
         let uploads = SyncUploads::for_runtime(runtime);
         let files = sb_adapter_export::RideFiles::new();
         // BE-75, PLT-05: the injected port double when the shell carries one.
-        let port = pick_upload(&self.upload, uploads.port(SYNC_DESTINATION));
+        let Some(intervals) = uploads.port(SYNC_DESTINATION) else {
+            return Err(to_error(&AppError::Port(sb_ports::PortError::Unavailable(
+                "the intervals destination has an upload client",
+            ))));
+        };
+        let port = pick_upload(&self.upload, intervals);
         upload_finalised_ride(
             SYNC_DESTINATION,
             &runtime.log,
@@ -1983,6 +1988,40 @@ impl ShellInner {
     }
 
     // --- The sync surface (BE-62, SYNC-01/02/06/07/09, RC-11) --------------
+
+    /// The Garmin Connect import run (BE-83, SYNC-10) over the shell's own
+    /// store, keystore and the `GarminConnect` client pointed at the Garmin
+    /// destination's base URL ([`Runtime::destination_base_url`]): one run of
+    /// `sb_app::run_import` against the pull-only destination. No Tauri
+    /// command and no screen in this card — the command surface and the
+    /// `importing` state belong to the import's own extension card; a test
+    /// drives this seam over the fake server.
+    ///
+    /// The run reads the Garmin switch row and the Garmin credential record
+    /// (`statsbiker.sync.garmin`) first: off or unconfigured makes zero
+    /// requests. The credential record and the import audit log go through
+    /// two further WAL connections and the ride log (insert-only) through
+    /// another, so the borrows are clean; the switch row is read from the main
+    /// connection.
+    pub(crate) fn import_now(&mut self) -> Result<ImportRunReport, ErrorDto> {
+        let now_ms = self.runtime.clock.epoch_millis() as i64;
+        let runtime = &self.runtime;
+        let source = sb_adapter_sync::GarminConnect::new(
+            runtime.destination_base_url(SyncDestination::Garmin),
+        );
+        let mut records = self.sync_store.reopen().map_err(port_error)?;
+        let mut audit = self.sync_store.reopen().map_err(port_error)?;
+        let mut log = runtime.log.reopen().map_err(port_error)?;
+        let mut ports = sb_app::ImportRunPorts {
+            switches: &runtime.log,
+            records: &mut records,
+            secrets: runtime.secrets.as_ref(),
+            source: &source,
+            audit: &mut audit,
+            log: &mut log,
+        };
+        sb_app::run_import(&mut ports, now_ms).map_err(|error| to_error(&error))
+    }
 
     /// `sync_status {}` (BE-62, SYNC-07, SYNC-09): the destination's status
     /// view over the stored switches, credential record (checked against the
@@ -2403,8 +2442,18 @@ impl ShellInner {
                 let files = sb_adapter_export::RideFiles::new();
                 let uploads = SyncUploads::for_runtime(runtime);
                 let port: &dyn UploadPort = match destination {
-                    SyncDestination::Intervals => pick_upload(upload, uploads.port(destination)),
-                    SyncDestination::Strava => uploads.port(destination),
+                    // BE-83: the pull-only Garmin source uploads nothing and
+                    // has no upload client — the upload run skips it.
+                    SyncDestination::Garmin => continue,
+                    destination => {
+                        let Some(port) = uploads.port(destination) else {
+                            continue;
+                        };
+                        match destination {
+                            SyncDestination::Intervals => pick_upload(upload, port),
+                            _ => port,
+                        }
+                    }
                 };
                 let ports = SyncRunPorts {
                     destination,
@@ -3977,6 +4026,15 @@ impl Shell {
     /// outcome word, the HTTP status and the redacted reason.
     pub fn probe_credential(&self) -> Result<SyncProbeDto, ErrorDto> {
         self.lane.call(|inner| inner.probe_credential())
+    }
+
+    /// `import_now` (BE-83, SYNC-10): one pull of the Garmin Connect import
+    /// run over the shell's store, keystore and client, answering the run's
+    /// counts and stop reason. No Tauri command, no screen and no DTO in this
+    /// card (the import's `importing` state and its commands are the follow-up
+    /// card); a service test drives this seam over the fake server.
+    pub fn import_now(&self) -> Result<ImportRunReport, ErrorDto> {
+        self.lane.call(|inner| inner.import_now())
     }
 
     /// `set_sync_switch { kind, enabled }` (BE-62, SYNC-16): write one switch

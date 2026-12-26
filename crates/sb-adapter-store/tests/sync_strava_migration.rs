@@ -113,7 +113,7 @@ fn migration_30_widens_the_destination_check_keeps_every_row_index_and_trigger()
     let version: i64 = conn
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 32, "the store is at schema version 32");
+    assert_eq!(version, 33, "the store is at schema version 33");
 
     // Every version-29 row survived the table rebuilds unchanged.
     for table in [
@@ -206,20 +206,36 @@ fn migration_30_widens_the_destination_check_keeps_every_row_index_and_trigger()
     assert_eq!(count(&conn, "sync_queue"), 2);
     assert_eq!(count(&conn, "sync_audit_log"), 2);
 
-    // An unknown destination word is still refused everywhere.
+    // An unknown destination word is still refused everywhere. (The `garmin`
+    // word is a destination of its own since BE-83, but only of the two tables
+    // every destination has — the switches and the credential record — so it
+    // is still refused by the queue, the per-ride state, the audit log, the
+    // conflict tables and the remote-check stamps.)
     for sql in [
-        "INSERT INTO sync_switches (destination) VALUES ('garmin')",
-        "INSERT INTO sync_queue (ride_id, destination, queued_at_ms, state, content_hash) VALUES ('ride-x', 'garmin', 1, 'queued', 'h')",
-        "INSERT INTO ride_sync_state (ride_id, destination, state, updated_at_ms) VALUES ('ride-x', 'garmin', 'queued', 1)",
-        "INSERT INTO sync_audit_log (ride_id, at_ms, destination, category, event, outcome, actor) VALUES ('ride-x', 1, 'garmin', 'c', 'e', 'o', 'automatic')",
-        "INSERT INTO sync_credentials (destination, secret_ref, last_four, saved_at_ms) VALUES ('garmin', 'r', 'real', 1)",
-        "INSERT INTO ride_sync_conflicts (ride_id, destination, reason, detected_at_ms) VALUES ('ride-x', 'garmin', 'remoteEdited', 1)",
-        "INSERT INTO ride_sync_conflict_fields (ride_id, destination, field, local_value, remote_value) VALUES ('ride-x', 'garmin', 'f', 'l', 'r')",
-        "INSERT INTO sync_remote_checks (destination, last_checked_at_ms) VALUES ('garmin', 1)",
+        "INSERT INTO sync_switches (destination) VALUES ('zwift')",
+        "INSERT INTO sync_queue (ride_id, destination, queued_at_ms, state, content_hash) VALUES ('ride-x', 'zwift', 1, 'queued', 'h')",
+        "INSERT INTO ride_sync_state (ride_id, destination, state, updated_at_ms) VALUES ('ride-x', 'zwift', 'queued', 1)",
+        "INSERT INTO sync_audit_log (ride_id, at_ms, destination, category, event, outcome, actor) VALUES ('ride-x', 1, 'zwift', 'c', 'e', 'o', 'automatic')",
+        "INSERT INTO sync_credentials (destination, secret_ref, last_four, saved_at_ms) VALUES ('zwift', 'r', 'real', 1)",
+        "INSERT INTO ride_sync_conflicts (ride_id, destination, reason, detected_at_ms) VALUES ('ride-x', 'zwift', 'remoteEdited', 1)",
+        "INSERT INTO ride_sync_conflict_fields (ride_id, destination, field, local_value, remote_value) VALUES ('ride-x', 'zwift', 'f', 'l', 'r')",
+        "INSERT INTO sync_remote_checks (destination, last_checked_at_ms) VALUES ('zwift', 1)",
     ] {
         assert!(
             conn.execute(sql, []).is_err(),
             "an unknown destination is refused: {sql}"
+        );
+    }
+    // The pull-only Garmin destination stores no queue row, no per-ride state
+    // and no remote check (BE-83: it never uploads).
+    for sql in [
+        "INSERT INTO sync_queue (ride_id, destination, queued_at_ms, state, content_hash) VALUES ('ride-x', 'garmin', 1, 'queued', 'h')",
+        "INSERT INTO ride_sync_state (ride_id, destination, state, updated_at_ms) VALUES ('ride-x', 'garmin', 'queued', 1)",
+        "INSERT INTO sync_remote_checks (destination, last_checked_at_ms) VALUES ('garmin', 1)",
+    ] {
+        assert!(
+            conn.execute(sql, []).is_err(),
+            "garmin has no upload table row: {sql}"
         );
     }
 
@@ -264,7 +280,7 @@ fn a_fresh_store_applies_migration_30_with_the_strava_destination_ready() {
     let version: i64 = conn
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 32);
+    assert_eq!(version, 33);
     conn.execute(
         "INSERT INTO sync_switches (destination) VALUES ('strava')",
         [],

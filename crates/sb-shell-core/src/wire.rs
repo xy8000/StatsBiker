@@ -42,6 +42,12 @@ pub const DEFAULT_UPLOAD_BASE_URL: &str = sb_adapter_sync::upload::DEFAULT_BASE_
 /// which answers both destinations' paths on its one port.
 pub const DEFAULT_STRAVA_BASE_URL: &str = sb_adapter_sync::strava::DEFAULT_BASE_URL;
 
+/// The production base URL of the pull-only Garmin Connect source (BE-83,
+/// SYNC-10): [`Runtime::destination_base_url`] answers it for the `garmin`
+/// destination. The Garmin client itself is wired by the import's own card
+/// follow-up; this constant keeps the destination list complete.
+pub const DEFAULT_GARMIN_BASE_URL: &str = sb_adapter_sync::garmin::DEFAULT_BASE_URL;
+
 /// One upload port per destination, wired in the shell (BE-80, SYNC-11): the
 /// Intervals.icu client and the Strava client, each pointed at its own base
 /// URL ([`Runtime::destination_base_url`]). The sync run takes the port of the
@@ -65,11 +71,14 @@ impl SyncUploads {
         }
     }
 
-    /// The upload client of `destination` (one `UploadPort` per destination).
-    pub fn port(&self, destination: SyncDestination) -> &dyn UploadPort {
+    /// The upload client of `destination` (one `UploadPort` per outbound
+    /// destination); `None` for the pull-only Garmin source (BE-83), which
+    /// uploads nothing and has no upload client.
+    pub fn port(&self, destination: SyncDestination) -> Option<&dyn UploadPort> {
         match destination {
-            SyncDestination::Intervals => &self.intervals,
-            SyncDestination::Strava => &self.strava,
+            SyncDestination::Intervals => Some(&self.intervals),
+            SyncDestination::Strava => Some(&self.strava),
+            SyncDestination::Garmin => None,
         }
     }
 }
@@ -121,6 +130,19 @@ impl Runtime {
             SyncDestination::Strava => {
                 if self.upload_base_url == DEFAULT_UPLOAD_BASE_URL {
                     DEFAULT_STRAVA_BASE_URL.to_owned()
+                } else {
+                    self.upload_base_url.clone()
+                }
+            }
+            // The pull-only Garmin source is a pull, not an upload (BE-83),
+            // but the override seam is the same: production answers the
+            // Garmin Connect host, and a test that points `upload_base_url`
+            // at the fake server points the Garmin client there too (one
+            // loopback server answers every destination's paths on its port,
+            // as it does for Strava).
+            SyncDestination::Garmin => {
+                if self.upload_base_url == DEFAULT_UPLOAD_BASE_URL {
+                    DEFAULT_GARMIN_BASE_URL.to_owned()
                 } else {
                     self.upload_base_url.clone()
                 }

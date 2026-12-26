@@ -24,9 +24,11 @@
 
 #![forbid(unsafe_code)]
 
+pub mod garmin;
 pub mod strava;
 pub mod upload;
 
+pub use garmin::GarminConnect;
 pub use strava::StravaUpload;
 pub use upload::IntervalsUpload;
 

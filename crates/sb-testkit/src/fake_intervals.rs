@@ -100,7 +100,7 @@ const MAX_HEADER_BYTES: usize = 64 * 1024;
 pub struct FakeAnswer {
     status: u16,
     headers: Vec<(String, String)>,
-    body: String,
+    body: Vec<u8>,
     hang: bool,
 }
 
@@ -109,6 +109,18 @@ impl FakeAnswer {
     /// is served as `application/json` unless a `Content-Type` header says
     /// otherwise.
     pub fn new(status: u16, body: impl Into<String>) -> Self {
+        Self {
+            status,
+            headers: Vec::new(),
+            body: body.into().into_bytes(),
+            hang: false,
+        }
+    }
+
+    /// A response whose body is raw bytes — the FIT file (and the ZIP that
+    /// carries it) of the Garmin import (BE-83, SYNC-10). The default
+    /// `Content-Type` of `new` does not apply: a binary answer names its own.
+    pub fn bytes(status: u16, body: impl Into<Vec<u8>>) -> Self {
         Self {
             status,
             headers: Vec::new(),
@@ -151,7 +163,7 @@ impl FakeAnswer {
         Self {
             status: 0,
             headers: Vec::new(),
-            body: String::new(),
+            body: Vec::new(),
             hang: true,
         }
     }
@@ -205,6 +217,35 @@ impl FakeAnswer {
             .with_header("X-RateLimit-Limit", limit)
             .with_header("X-RateLimit-Usage", usage)
             .with_header("Date", date_http_date)
+    }
+
+    /// The Garmin Connect token exchange's `200` answer (BE-83, SYNC-10): the
+    /// body is the **raw access token**, not JSON (the dummy
+    /// [`crate::garmin_fixtures::FAKE_GARMIN_TOKEN`]).
+    pub fn garmin_token() -> Self {
+        Self::new(200, crate::garmin_fixtures::garmin_token_body())
+            .with_header("Content-Type", "text/plain")
+    }
+
+    /// The Garmin activity search's `200` answer: the JSON array of the
+    /// `SummarizedActivityDTO`s (built with
+    /// [`crate::garmin_fixtures::garmin_activity_list_body`]).
+    pub fn garmin_activity_list(body: impl Into<String>) -> Self {
+        Self::new(200, body)
+    }
+
+    /// The Garmin activity details' `200` answer (the JSON time series, built
+    /// with [`crate::garmin_fixtures::garmin_activity_details_body`]).
+    pub fn garmin_activity_details(body: impl Into<String>) -> Self {
+        Self::new(200, body)
+    }
+
+    /// The Garmin activity file's `200` answer (BE-83, SYNC-10): the original
+    /// FIT file inside the ZIP the endpoint answers
+    /// (`application/x-zip-compressed`, one `.fit` entry).
+    pub fn garmin_activity_file_zip() -> Self {
+        Self::bytes(200, crate::garmin_fixtures::GARMIN_ZIP_FIXTURE)
+            .with_header("Content-Type", "application/x-zip-compressed")
     }
 }
 
@@ -378,6 +419,28 @@ impl FakeIntervalsServer {
     /// is gone (`remoteMissing`, BE-65).
     pub fn script_activity_missing(&self) {
         self.script(FakeAnswer::activity_missing());
+    }
+
+    /// Script the Garmin token exchange's 200 answer (BE-83, SYNC-10): the raw
+    /// access token the data calls then send as `Authorization: Bearer ***.
+    pub fn script_garmin_token(&self) {
+        self.script(FakeAnswer::garmin_token());
+    }
+
+    /// Script the Garmin activity search's 200 answer with `body`.
+    pub fn script_garmin_activity_list(&self, body: impl Into<String>) {
+        self.script(FakeAnswer::garmin_activity_list(body));
+    }
+
+    /// Script the Garmin activity details' 200 answer with `body`.
+    pub fn script_garmin_activity_details(&self, body: impl Into<String>) {
+        self.script(FakeAnswer::garmin_activity_details(body));
+    }
+
+    /// Script the Garmin activity file's 200 answer: the ZIP holding the FIT
+    /// fixture.
+    pub fn script_garmin_activity_file_zip(&self) {
+        self.script(FakeAnswer::garmin_activity_file_zip());
     }
 
     /// Close the listening socket now: every later connection to
@@ -806,7 +869,7 @@ fn write_response(stream: &mut TcpStream, answer: &FakeAnswer) {
         answer.body.len()
     ));
     let _ = stream.write_all(head.as_bytes());
-    let _ = stream.write_all(answer.body.as_bytes());
+    let _ = stream.write_all(&answer.body);
     let _ = stream.flush();
 }
 

@@ -107,9 +107,9 @@ TABLE: dict[str, dict] = {
     "sb-adapter-sync": {
         "layer": 3,
         "internal": {"sb-domain", "sb-ports"},
-        "external": {"ureq"},
+        "external": {"ureq", "fitparser", "flate2"},
         "banned": ["btleplug", "tauri", "serde", "std::net", "TcpStream", "keyring"],
-        "why": "the destination policy and the one upload client (BE-55, D-V4-4): `ureq` 3.6 with its default rustls TLS is the whole transport — no HTTP source written by hand (PLT-20, NFR-60), no serde (the UploadResponse id is read without it), and this is the only crate outside sb-testkit that may open a socket (D-V4-15)",
+        "why": "the destination policy and the sync clients (BE-55, D-V4-4): `ureq` 3.6 with its default rustls TLS is the whole transport of the Intervals.icu and Strava uploads and of the Garmin Connect import — no HTTP source written by hand (PLT-20, NFR-60), no serde (every answer is read with the crate's own scanner); BE-83 adds the two crates the Garmin activity file needs: `fitparser` decodes the FIT file (never hand-written) and `flate2` inflates the ZIP the file endpoint answers; and this is the only crate outside sb-testkit that may open a socket (D-V4-15)",
     },
     "sb-adapter-secret": {
         "layer": 3,

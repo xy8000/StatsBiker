@@ -21,11 +21,12 @@ use sb_domain::{
 };
 use sb_ports::FieldMappingField;
 use sb_ports::{
-    DeletionReason, DuplicatesPort, PlannedEntry, PlannedEntryPort, RememberedDevice,
-    RememberedDevicesPort, RestoreReport, RetentionPolicy, RetentionPort, RideLogPort, Secret,
-    SecretPort, SettingsPatch, SettingsPort, StoreExportPort, StoreRestorePort, SyncActor,
-    SyncAuditEntry, SyncCredentialsPort, SyncDestination, SyncFieldMappingPort, SyncQueuePort,
-    SyncRemoteCheckPort, SyncSwitchKind, SyncSwitchesPort, TrainerGearWattsPort,
+    DeletionReason, DuplicatesPort, ImportAuditPort, PlannedEntry, PlannedEntryPort,
+    RememberedDevice, RememberedDevicesPort, RestoreReport, RetentionPolicy, RetentionPort,
+    RideLogPort, Secret, SecretPort, SettingsPatch, SettingsPort, StoreExportPort,
+    StoreRestorePort, SyncActor, SyncAuditEntry, SyncCredentialsPort, SyncDestination,
+    SyncFieldMappingPort, SyncQueuePort, SyncRemoteCheckPort, SyncSwitchKind, SyncSwitchesPort,
+    TrainerGearWattsPort,
 };
 use sb_testkit::InMemorySecrets;
 use serde_json::{Value, json};
@@ -394,6 +395,27 @@ fn seeded_fixture(tag: &str) -> (TempDir, SqliteStore, TemplateFolder, InMemoryS
     store
         .set_field_enabled(DESTINATION, FieldMappingField::SportType, false)
         .expect("opt the sport type field out");
+    // BE-83: one import audit row and the watermark travel in the document.
+    store
+        .append_import_audit(&sb_ports::ImportAuditEntry {
+            at_ms: now_ms - 1_000,
+            destination: SyncDestination::Garmin,
+            activity_id: "1234567890".to_string(),
+            started_at_epoch_ms: Some(now_ms - 3 * DAY_MS as i64),
+            ride_id: None,
+            event: sb_domain::IMPORT_EVENT_ACTIVITY.to_string(),
+            outcome: sb_ports::ImportAuditOutcome::Imported,
+            detail: None,
+            actor: SyncActor::Automatic,
+        })
+        .expect("append an import audit row");
+    store
+        .record_import_run(
+            SyncDestination::Garmin,
+            now_ms - 3 * DAY_MS as i64,
+            now_ms - 1_000,
+        )
+        .expect("record the import watermark");
 
     (dir, store, folder, secrets)
 }
@@ -813,6 +835,13 @@ fn a_v1_document_restores_with_empty_sync_sections() {
             .remove(section)
             .expect("the v2 sync section is removed");
     }
+    // A document written before BE-83 carries no import section either.
+    object
+        .remove("import_audit")
+        .expect("the import audit section is removed");
+    object
+        .remove("import_state")
+        .expect("the import watermark section is removed");
     object.insert("format_version".to_string(), json!(1));
     let v1 = serde_json::to_string(&v1_doc).unwrap();
 
@@ -844,6 +873,13 @@ fn a_v1_document_restores_with_empty_sync_sections() {
             "a v1 document restores {section} empty"
         );
     }
+    for section in ["import_audit", "import_state"] {
+        assert_eq!(
+            restored_doc[section],
+            json!([]),
+            "a v1 document restores {section} empty"
+        );
+    }
     // Every format-1 section is identical to the document that was restored;
     // the writer still emits format_version 2.
     let mut actual = restored_doc.clone();
@@ -851,6 +887,8 @@ fn a_v1_document_restores_with_empty_sync_sections() {
     for section in SYNC_SECTIONS {
         actual_object.remove(section);
     }
+    actual_object.remove("import_audit");
+    actual_object.remove("import_state");
     actual_object.insert("format_version".to_string(), json!(1));
     assert_eq!(actual, v1_doc);
 

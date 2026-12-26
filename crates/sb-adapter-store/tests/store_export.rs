@@ -20,11 +20,11 @@ use sb_domain::{
     SyncConflictField, SyncConflictReason, Watt, WorkoutTemplate, build_plan, starter_templates,
 };
 use sb_ports::{
-    DeletionReason, DuplicatesPort, FULL_STORE_FORMAT_VERSION, PlannedEntry, PlannedEntryPort,
-    RememberedDevice, RememberedDevicesPort, RetentionPolicy, RetentionPort, RideLogPort, Secret,
-    SecretPort, SettingsPatch, SettingsPort, StoreExportPort, SyncActor, SyncAuditEntry,
-    SyncCredentialsPort, SyncDestination, SyncFieldMappingPort, SyncQueuePort, SyncRemoteCheckPort,
-    SyncSwitchKind, SyncSwitchesPort, TrainerGearWattsPort,
+    DeletionReason, DuplicatesPort, FULL_STORE_FORMAT_VERSION, ImportAuditPort, PlannedEntry,
+    PlannedEntryPort, RememberedDevice, RememberedDevicesPort, RetentionPolicy, RetentionPort,
+    RideLogPort, Secret, SecretPort, SettingsPatch, SettingsPort, StoreExportPort, SyncActor,
+    SyncAuditEntry, SyncCredentialsPort, SyncDestination, SyncFieldMappingPort, SyncQueuePort,
+    SyncRemoteCheckPort, SyncSwitchKind, SyncSwitchesPort, TrainerGearWattsPort,
 };
 use sb_testkit::InMemorySecrets;
 use serde_json::{Value, json};
@@ -402,6 +402,26 @@ fn seeded_fixture(tag: &str) -> (TempDir, SqliteStore, TemplateFolder, InMemoryS
     store
         .set_field_enabled(DESTINATION, sb_ports::FieldMappingField::Name, false)
         .expect("opt the name field out");
+    store
+        .append_import_audit(&sb_ports::ImportAuditEntry {
+            at_ms: now_ms - 1_000,
+            destination: SyncDestination::Garmin,
+            activity_id: "1234567890".to_string(),
+            started_at_epoch_ms: Some(now_ms - 604_800_000),
+            ride_id: None,
+            event: sb_domain::IMPORT_EVENT_ACTIVITY.to_string(),
+            outcome: sb_ports::ImportAuditOutcome::Imported,
+            detail: None,
+            actor: SyncActor::Automatic,
+        })
+        .expect("append an import audit row");
+    store
+        .record_import_run(
+            SyncDestination::Garmin,
+            now_ms - 604_800_000,
+            now_ms - 1_000,
+        )
+        .expect("record the import watermark");
 
     (dir, store, folder, secrets)
 }
@@ -473,6 +493,8 @@ fn dumped_object<'a>(doc: &'a Value, table: &str) -> &'a Value {
         "sync_audit_log" => &doc["sync_audit_log"][0],
         "sync_credentials" => &doc["sync_credentials"][0],
         "sync_remote_checks" => &doc["sync_remote_checks"][0],
+        "import_audit" => &doc["import_audit"][0],
+        "import_state" => &doc["import_state"][0],
         other => panic!("table {other} has no documented section"),
     }
 }
@@ -545,13 +567,15 @@ fn the_dump_contains_every_table_and_every_column_and_parses_back() {
         "sync_audit_log",
         "sync_credentials",
         "sync_remote_checks",
+        "import_audit",
+        "import_state",
     ]
     .into_iter()
     .map(String::from)
     .collect();
     assert_eq!(
         tables, expected,
-        "the fixture covers every table of the migration-28 schema"
+        "the fixture covers every table of the migration-33 schema"
     );
     let mut column_map: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for table in &tables {
@@ -1031,6 +1055,8 @@ fn an_empty_store_produces_a_valid_document() {
         "sync_queue": [],
         "sync_remote_checks": [],
         "sync_switches": [],
+        "import_audit": [],
+        "import_state": [],
         "templates": [],
         "trainer_gear_watts": []
     });

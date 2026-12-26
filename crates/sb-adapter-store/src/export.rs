@@ -115,6 +115,11 @@ impl StoreExportPort for FullStoreExport<'_> {
             "sync_remote_checks".to_string(),
             export_sync_remote_checks(&tx)?,
         );
+        // BE-83 (SYNC-10): the import's append-only audit log and its
+        // watermark. Like `sync_audit_log` and `sync_remote_checks` they are
+        // the import's own records — no column can hold a credential.
+        doc.insert("import_audit".to_string(), export_import_audit(&tx)?);
+        doc.insert("import_state".to_string(), export_import_state(&tx)?);
         doc.insert("templates".to_string(), export_templates(self.templates)?);
         drop(tx);
 
@@ -766,6 +771,50 @@ fn export_sync_remote_checks(conn: &Connection) -> Result<Value, PortError> {
         &[
             col("destination", Kind::Text),
             col("last_checked_at_ms", Kind::Int),
+        ],
+    )?))
+}
+
+/// The import audit log (`import_audit`, migration 33, BE-83): the append-only
+/// rows of the pull-only Garmin import — one per activity the run pulled, with
+/// its source activity id, its own start, the ride it became (or `null`), the
+/// event word and the outcome word (the detail names the DATA-07 rule of a
+/// duplicate). Ordered `id ASC` (append order). No column can hold a credential.
+fn export_import_audit(conn: &Connection) -> Result<Value, PortError> {
+    Ok(Value::Array(rows(
+        conn,
+        "SELECT id, at_ms, destination, activity_id, started_at_epoch_ms, ride_id, \
+                event, outcome, detail, actor \
+         FROM import_audit ORDER BY id ASC",
+        &[],
+        &[
+            col("id", Kind::Int),
+            col("at_ms", Kind::Int),
+            col("destination", Kind::Text),
+            col("activity_id", Kind::Text),
+            col("started_at_epoch_ms", Kind::OptInt),
+            col("ride_id", Kind::OptText),
+            col("event", Kind::Text),
+            col("outcome", Kind::Text),
+            col("detail", Kind::OptText),
+            col("actor", Kind::Text),
+        ],
+    )?))
+}
+
+/// The import watermark (`import_state`, migration 33, BE-83): the pull-only
+/// destination's newest activity start a completed import listed and when the
+/// run ran; ordered `destination ASC`.
+fn export_import_state(conn: &Connection) -> Result<Value, PortError> {
+    Ok(Value::Array(rows(
+        conn,
+        "SELECT destination, last_activity_started_at_ms, last_run_at_ms \
+         FROM import_state ORDER BY destination ASC",
+        &[],
+        &[
+            col("destination", Kind::Text),
+            col("last_activity_started_at_ms", Kind::Int),
+            col("last_run_at_ms", Kind::Int),
         ],
     )?))
 }

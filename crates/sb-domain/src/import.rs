@@ -202,6 +202,29 @@ impl ImportProvenance {
 /// a payload, and it becomes part of the ride id.
 pub const IMPORT_ACTIVITY_ID_MAX_CHARS: usize = 128;
 
+/// The import audit's event word (BE-83, SYNC-10): one row per activity the
+/// import run pulled — the row's outcome word says what became of it.
+pub const IMPORT_EVENT_ACTIVITY: &str = "activity";
+/// The import audit outcome of an activity that became a new local ride
+/// (BE-83, DATA-11).
+pub const IMPORT_OUTCOME_IMPORTED: &str = "imported";
+/// The import audit outcome of an activity already held locally (BE-83,
+/// DATA-07): the row's detail names the rule that recognised it — the source
+/// activity id or the start and device set.
+pub const IMPORT_OUTCOME_DUPLICATE: &str = "duplicate";
+/// The duplicate rule word of a ride already stored under the same source
+/// activity id (BE-82's `import-<source>-<activity id>` ride id).
+pub const IMPORT_DUPLICATE_SAME_ID: &str = "sameActivityId";
+/// The duplicate rule word of a local ride starting at the same instant with
+/// the same device set (DATA-07).
+pub const IMPORT_DUPLICATE_SAME_START_AND_DEVICES: &str = "sameStartAndDevices";
+/// The import audit outcome of an activity the source delivered in a shape
+/// this build could not read (BE-83): counted, never a partly stored ride.
+pub const IMPORT_OUTCOME_UNPARSABLE: &str = "unparsable";
+/// The import audit outcome of an activity whose fetch failed at the source
+/// (BE-83): counted, nothing stored.
+pub const IMPORT_OUTCOME_FAILED: &str = "failed";
+
 /// One activity pulled from an import source, before the conversion (SYNC-10,
 /// DATA-11, BE-82).
 ///

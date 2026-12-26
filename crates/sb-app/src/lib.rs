@@ -37,6 +37,7 @@ pub mod error;
 pub mod export;
 pub mod flow;
 pub mod history;
+pub mod import_run;
 pub mod library;
 pub mod live;
 pub mod memory;
@@ -99,6 +100,7 @@ pub use flow::{
 pub use history::{
     HISTORY_WINDOW_30_DAYS_MS, HistoryListing, HistoryQuery, history_cutoff_epoch_ms, ride_history,
 };
+pub use import_run::{ImportRideLog, ImportRunPorts, ImportRunReport, ImportRunStop, run_import};
 pub use library::{
     LibraryListing, LibrarySlot, RepeatControl, SLOT_MINUTES, StarterRestoreDto, WorkoutLibrary,
     WorkoutRow, nearest_slot, restore_starters,

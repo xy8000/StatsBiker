@@ -57,7 +57,15 @@ tauri-plugin-dialog = "2"
 rusqlite = { version = "0.37", features = ["bundled", "backup"] }
 rustyfit = "0.11"
 embedded-io = "0.7"
+# The FIT decoder of the Garmin Connect import (BE-83, SYNC-10): `fitparser`
+# decodes the downloaded activity file into its messages — the FIT decode is
+# never hand-written (PLT-20). Already in the lockfile as sb-adapter-export's
+# round-trip decoder; here it is a normal dependency of `sb-adapter-sync`.
 fitparser = "0.12"
+# The inflater behind the Garmin activity-file download (BE-83): the file
+# endpoint answers a ZIP holding one `.fit`; `flate2` (already in the lockfile
+# through `ureq`) inflates the deflated entry.
+flate2 = "1.1"
 # The Intervals.icu upload client (BE-55, D-V4-4): blocking HTTP with the
 # default rustls TLS stack (rustls 0.23 + aws-lc-rs + webpki-roots). Only
 # sb-adapter-sync may name it (scripts/arch-rules.py R5). `multipart` is the
