@@ -1484,6 +1484,167 @@ enabledCount: number,
  */
 fieldCount: number, };
 
+export type AthleteValueRecordDto = { 
+/**
+ * The destination the record belongs to.
+ */
+destination: string, 
+/**
+ * The FTP the record holds, in whole watts.
+ */
+ftpW: number, 
+/**
+ * Where the value came from: `local` or `intervals`.
+ */
+source: string, 
+/**
+ * When the value was recorded, epoch milliseconds (the confirmed write's
+ * instant, or the proposal's fetch instant on an accepted proposal).
+ */
+atEpochMs: number, };
+
+export type AthleteValueProposalDto = { 
+/**
+ * The destination the proposal was read from: `intervals`.
+ */
+destination: string, 
+/**
+ * The remote FTP in whole watts — the proposed value.
+ */
+valueW: number, 
+/**
+ * Where the value came from: `intervals`.
+ */
+source: string, 
+/**
+ * When the value was fetched, epoch milliseconds (the run's instant).
+ */
+fetchedAtEpochMs: number, 
+/**
+ * The local FTP the remote value was compared against, in whole watts.
+ */
+currentLocalW: number, 
+/**
+ * The destination's own `updated` instant of its value, epoch
+ * milliseconds; `null` when the destination exposes none.
+ */
+remoteUpdatedAtEpochMs: number | null, };
+
+export type AthleteValueConflictDto = { 
+/**
+ * The stored local FTP, in whole watts.
+ */
+localFtpW: number, 
+/**
+ * Where the stored local value came from: `default`, `local` or
+ * `intervals`.
+ */
+localSource: string, 
+/**
+ * When the stored local value was recorded, epoch milliseconds; `null`
+ * while the store still holds the 200 W default.
+ */
+localAtEpochMs: number | null, 
+/**
+ * The remote FTP, in whole watts.
+ */
+remoteFtpW: number, 
+/**
+ * The remote value's own timestamp, epoch milliseconds; `null` when the
+ * destination exposes none.
+ */
+remoteAtEpochMs: number | null, 
+/**
+ * Which timestamp is the later one: `local`, `remote`, `same` or
+ * `unknown`.
+ */
+newer: string, 
+/**
+ * Which value would win: `local` (the stored value) — `remote` only after
+ * the athlete accepted the proposal.
+ */
+winner: string, };
+
+export type AthleteValuesDto = { 
+/**
+ * The destination the state belongs to: `intervals`.
+ */
+destination: string, 
+/**
+ * The stored direction word: `off`, `download` or `twoWay`.
+ */
+direction: string, 
+/**
+ * Whether the destination's `metadata` switch is on — the gate of the
+ * athlete-value path (D-V4-8, SYNC-16).
+ */
+switchOn: boolean, 
+/**
+ * The FTP the athlete settings hold, in whole watts.
+ */
+localFtpW: number, 
+/**
+ * The athlete record — the source and time of the value the app holds;
+ * `null` while the store still holds the 200 W default.
+ */
+record: AthleteValueRecordDto | null, 
+/**
+ * The proposal the athlete may accept; `null` when none is on the table
+ * (a declined proposal is never offered again).
+ */
+proposal: AthleteValueProposalDto | null, 
+/**
+ * Both values with their timestamps and which one would win; `null` when
+ * the remote value equals the stored one (or nothing is proposed).
+ */
+conflict: AthleteValueConflictDto | null, };
+
+export type AthleteValueRunDto = { 
+/**
+ * What the run did (the `ValueSyncOutcome` word).
+ */
+outcome: string, 
+/**
+ * The redacted reason line of a refusal or failure, if any; never a key.
+ */
+errorText: string | null, 
+/**
+ * The athlete-value state read right after the run.
+ */
+values: AthleteValuesDto, };
+
+export type GarminImportDto = { 
+/**
+ * The destination word: `garmin`.
+ */
+destination: string, 
+/**
+ * The destination-level state word (D-V4-9): `notConfigured`, `synced` or
+ * `failed`.
+ */
+state: string, 
+/**
+ * The instant of the newest import audit row — the last run — epoch
+ * milliseconds; `null` before the first run.
+ */
+lastRunAtEpochMs: number | null, 
+/**
+ * How many activities the last run imported as rides.
+ */
+importedCount: number, 
+/**
+ * How many the last run found already held locally.
+ */
+duplicateCount: number, 
+/**
+ * How many activities the last run could not read.
+ */
+unparsableCount: number, 
+/**
+ * How many activity fetches the last run failed.
+ */
+failedCount: number, };
+
 export type SyncQueueRowDto = { 
 /**
  * The queued ride's id (UI-37, UI-38 open the ride or its repair sheet
@@ -1582,7 +1743,22 @@ destinations: Array<SyncDestinationRowDto>,
  * no mapping (the diagnostics summary of a destination is the RC-11
  * status only).
  */
-fieldMapping: FieldMappingDto | null, };
+fieldMapping: FieldMappingDto | null, 
+/**
+ * The ATHLETE VALUES read of the intervals destination (UI-49, SYNC-15;
+ * BE-84): the direction (`off` / `download` / `twoWay`), the athlete
+ * record, the proposal on the table and the conflict statement. `null`
+ * when the read carries no athlete-value record (the diagnostics summary
+ * carries the RC-11 status only).
+ */
+athleteValues: AthleteValuesDto | null, 
+/**
+ * The Garmin Connect destination's record (UI-49, SYNC-10; BE-83): its
+ * state word, the last import run and that run's counts — the pull-only
+ * destination tile and its queue row. `null` when the read carries no
+ * Garmin record (the diagnostics summary).
+ */
+garminImport: GarminImportDto | null, };
 
 export type SyncProbeDto = { 
 /**

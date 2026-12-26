@@ -101,7 +101,10 @@ pub use flow::{
 pub use history::{
     HISTORY_WINDOW_30_DAYS_MS, HistoryListing, HistoryQuery, history_cutoff_epoch_ms, ride_history,
 };
-pub use import_run::{ImportRideLog, ImportRunPorts, ImportRunReport, ImportRunStop, run_import};
+pub use import_run::{
+    GarminImportView, ImportRideLog, ImportRunPorts, ImportRunReport, ImportRunStop,
+    garmin_import_state, run_import,
+};
 pub use library::{
     LibraryListing, LibrarySlot, RepeatControl, SLOT_MINUTES, StarterRestoreDto, WorkoutLibrary,
     WorkoutRow, nearest_slot, restore_starters,
@@ -123,12 +126,12 @@ pub use retention::{
     retention_preview,
 };
 pub use sb_ports::{
-    BodyLocation, Capabilities, CredentialProbeOutcome, DeletionReason, DeviceKind,
-    DuplicateCandidate, DuplicateReason, FieldMapping, FieldMappingField, HistoryRange,
-    HistoryRide, HistorySort, HistoryWorkout, HostCapabilities, MergedSources,
-    MissingCharacteristic, MissingCharacteristics, READ_ONLY_TRAINER_REASON, RetentionPolicy,
-    RetentionPreview, RideDeletion, RideMerge, RideSyncState, SensorFacts, StarterRestore,
-    SyncDestination, SyncSwitchKind, SyncSwitches, SyncSwitchesPort,
+    AthleteValueProposal, AthleteValueRecord, BodyLocation, Capabilities, CredentialProbeOutcome,
+    DeletionReason, DeviceKind, DuplicateCandidate, DuplicateReason, FieldMapping,
+    FieldMappingField, HistoryRange, HistoryRide, HistorySort, HistoryWorkout, HostCapabilities,
+    MergedSources, MissingCharacteristic, MissingCharacteristics, READ_ONLY_TRAINER_REASON,
+    RetentionPolicy, RetentionPreview, RideDeletion, RideMerge, RideSyncState, SensorFacts,
+    StarterRestore, SyncDestination, SyncSwitchKind, SyncSwitches, SyncSwitchesPort,
 };
 pub use schema::{
     NO_PRE_MIGRATION_BACKUP_REASON, SchemaBackupView, SchemaMigrationView, SchemaStatusView,

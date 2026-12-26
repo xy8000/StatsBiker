@@ -83,7 +83,8 @@ describe("field mapping sheet helpers", () => {
 
   it("builds the overline from the destination's display name", () => {
     expect(fieldMappingOverline("strava")).toBe("Strava · Fields sent");
-    expect(fieldMappingOverline("garmin")).toBe("garmin · Fields sent");
+    expect(fieldMappingOverline("garmin")).toBe("Garmin Connect · Fields sent");
+    expect(fieldMappingOverline("whoop")).toBe("whoop · Fields sent");
   });
 });
 

@@ -9,15 +9,23 @@
 //! are read with `include_str!`.
 
 use sb_ipc::{
-    ConflictFieldDto, FieldMappingDto, FieldMappingFieldDto, HistoryRideDto, ResolveConflictDto,
-    SetCredentialDto, SyncAuditDto, SyncAuditEntryDto, SyncConflictDto, SyncCredentialDto,
-    SyncDestinationRowDto, SyncQueueRowDto, SyncStateDto, SyncStatusDto, sync_switches_dto,
+    AthleteValueConflictDto, AthleteValueProposalDto, AthleteValueRecordDto, AthleteValueRunDto,
+    AthleteValuesDto, ConflictFieldDto, FieldMappingDto, FieldMappingFieldDto, GarminImportDto,
+    HistoryRideDto, ResolveConflictDto, SetCredentialDto, SyncAuditDto, SyncAuditEntryDto,
+    SyncConflictDto, SyncCredentialDto, SyncDestinationRowDto, SyncQueueRowDto, SyncStateDto,
+    SyncStatusDto, sync_switches_dto,
 };
 
 const SYNC_QUEUE_ROW_GOLDEN: &str = include_str!("golden/sync_queue_row_dto.json");
 const SYNC_DESTINATION_ROW_GOLDEN: &str = include_str!("golden/sync_destination_row_dto.json");
 const FIELD_MAPPING_FIELD_GOLDEN: &str = include_str!("golden/field_mapping_field_dto.json");
 const FIELD_MAPPING_GOLDEN: &str = include_str!("golden/field_mapping_dto.json");
+const ATHLETE_VALUE_RECORD_GOLDEN: &str = include_str!("golden/athlete_value_record_dto.json");
+const ATHLETE_VALUE_PROPOSAL_GOLDEN: &str = include_str!("golden/athlete_value_proposal_dto.json");
+const ATHLETE_VALUE_CONFLICT_GOLDEN: &str = include_str!("golden/athlete_value_conflict_dto.json");
+const ATHLETE_VALUES_GOLDEN: &str = include_str!("golden/athlete_values_dto.json");
+const ATHLETE_VALUE_RUN_GOLDEN: &str = include_str!("golden/athlete_value_run_dto.json");
+const GARMIN_IMPORT_GOLDEN: &str = include_str!("golden/garmin_import_dto.json");
 const SYNC_STATUS_GOLDEN: &str = include_str!("golden/sync_status_dto.json");
 const SYNC_STATUS_EMPTY_GOLDEN: &str = include_str!("golden/sync_status_empty_dto.json");
 const SYNC_CREDENTIAL_GOLDEN: &str = include_str!("golden/sync_credential_dto.json");
@@ -165,6 +173,8 @@ fn status_with_queue() -> SyncStatusDto {
         queue: vec![queue_row()],
         destinations: vec![destination_row_intervals(), destination_row_strava()],
         field_mapping: Some(field_mapping_strava()),
+        athlete_values: Some(athlete_values()),
+        garmin_import: Some(garmin_import()),
     }
 }
 
@@ -198,6 +208,8 @@ fn status_empty() -> SyncStatusDto {
             },
         ],
         field_mapping: Some(field_mapping_strava()),
+        athlete_values: Some(athlete_values_fresh()),
+        garmin_import: Some(garmin_import_fresh()),
     }
 }
 
@@ -277,6 +289,99 @@ fn history_row(sync_state: &'static str) -> HistoryRideDto {
     }
 }
 
+/// The athlete record of the golden (UI-49, SYNC-15): a locally confirmed
+/// 250 W FTP.
+fn athlete_value_record() -> AthleteValueRecordDto {
+    AthleteValueRecordDto {
+        destination: "intervals",
+        ftp_w: 250,
+        source: "local",
+        at_epoch_ms: 1_797_444_000_000,
+    }
+}
+
+/// The proposal on the table of the golden: Intervals.icu holds 270 W, fetched
+/// at the run's instant and updated at its own `updated` instant.
+fn athlete_value_proposal() -> AthleteValueProposalDto {
+    AthleteValueProposalDto {
+        destination: "intervals",
+        value_w: 270,
+        source: "intervals",
+        fetched_at_epoch_ms: 1_797_445_300_000,
+        current_local_w: 250,
+        remote_updated_at_epoch_ms: Some(1_797_444_900_000),
+    }
+}
+
+/// The conflict statement of the golden: 250 W local vs 270 W remote, the
+/// remote value newer, the local value the winner until it is accepted.
+fn athlete_value_conflict() -> AthleteValueConflictDto {
+    AthleteValueConflictDto {
+        local_ftp_w: 250,
+        local_source: "local",
+        local_at_epoch_ms: Some(1_797_444_000_000),
+        remote_ftp_w: 270,
+        remote_at_epoch_ms: Some(1_797_444_900_000),
+        newer: "remote",
+        winner: "local",
+    }
+}
+
+/// The athlete-value read of the golden: direction `download`, the proposal
+/// on the table with its conflict statement.
+fn athlete_values() -> AthleteValuesDto {
+    AthleteValuesDto {
+        destination: "intervals",
+        direction: "download",
+        switch_on: true,
+        local_ftp_w: 250,
+        record: Some(athlete_value_record()),
+        proposal: Some(athlete_value_proposal()),
+        conflict: Some(athlete_value_conflict()),
+    }
+}
+
+/// The fresh-store athlete-value read: direction `off`, the 200 W default, no
+/// record and nothing on the table.
+fn athlete_values_fresh() -> AthleteValuesDto {
+    AthleteValuesDto {
+        destination: "intervals",
+        direction: "off",
+        switch_on: false,
+        local_ftp_w: 200,
+        record: None,
+        proposal: None,
+        conflict: None,
+    }
+}
+
+/// The Garmin Connect record of the golden: configured, a completed import run
+/// with two rides imported and one duplicate.
+fn garmin_import() -> GarminImportDto {
+    GarminImportDto {
+        destination: "garmin",
+        state: "synced",
+        last_run_at_epoch_ms: Some(1_797_445_400_000),
+        imported_count: 2,
+        duplicate_count: 1,
+        unparsable_count: 0,
+        failed_count: 0,
+    }
+}
+
+/// The fresh-store Garmin record: `notConfigured`, no run, all counts zero.
+fn garmin_import_fresh() -> GarminImportDto {
+    GarminImportDto {
+        destination: "garmin",
+        state: "notConfigured",
+        last_run_at_epoch_ms: None,
+        imported_count: 0,
+        duplicate_count: 0,
+        unparsable_count: 0,
+        failed_count: 0,
+    }
+}
+
 // --- golden JSON per new type -------------------------------------------------
 
 #[test]
@@ -306,11 +411,13 @@ fn sync_status_dto_golden() {
     assert_eq!(
         sorted_keys(&json),
         [
+            "athleteValues",
             "conflictCount",
             "credential",
             "destination",
             "destinations",
             "fieldMapping",
+            "garminImport",
             "lastSyncedAtEpochMs",
             "nextAttemptAtEpochMs",
             "queue",
@@ -391,6 +498,154 @@ fn field_mapping_dto_golden() {
         .map(|field| field["field"].as_str().expect("a field word"))
         .collect();
     assert_eq!(off, ["description"]);
+}
+
+#[test]
+fn athlete_value_record_dto_golden() {
+    let json = serde_json::to_value(athlete_value_record()).unwrap();
+    assert_golden(json.clone(), ATHLETE_VALUE_RECORD_GOLDEN);
+    assert_eq!(
+        sorted_keys(&json),
+        ["atEpochMs", "destination", "ftpW", "source"]
+    );
+    assert_eq!(json["source"], "local");
+    assert_eq!(json["ftpW"], 250);
+}
+
+#[test]
+fn athlete_value_proposal_dto_golden() {
+    let json = serde_json::to_value(athlete_value_proposal()).unwrap();
+    assert_golden(json.clone(), ATHLETE_VALUE_PROPOSAL_GOLDEN);
+    assert_eq!(
+        sorted_keys(&json),
+        [
+            "currentLocalW",
+            "destination",
+            "fetchedAtEpochMs",
+            "remoteUpdatedAtEpochMs",
+            "source",
+            "valueW",
+        ]
+    );
+    assert_eq!(json["valueW"], 270);
+    assert_eq!(json["source"], "intervals");
+    let no_updated = serde_json::to_value(AthleteValueProposalDto {
+        remote_updated_at_epoch_ms: None,
+        ..athlete_value_proposal()
+    })
+    .unwrap();
+    assert!(no_updated["remoteUpdatedAtEpochMs"].is_null());
+}
+
+#[test]
+fn athlete_value_conflict_dto_golden() {
+    let json = serde_json::to_value(athlete_value_conflict()).unwrap();
+    assert_golden(json.clone(), ATHLETE_VALUE_CONFLICT_GOLDEN);
+    assert_eq!(
+        sorted_keys(&json),
+        [
+            "localAtEpochMs",
+            "localFtpW",
+            "localSource",
+            "newer",
+            "remoteAtEpochMs",
+            "remoteFtpW",
+            "winner",
+        ]
+    );
+    assert_eq!(json["newer"], "remote");
+    assert_eq!(
+        json["winner"], "local",
+        "NFR-45: the stored value stays until the athlete accepts"
+    );
+}
+
+#[test]
+fn athlete_values_dto_golden() {
+    let json = serde_json::to_value(athlete_values()).unwrap();
+    assert_golden(json.clone(), ATHLETE_VALUES_GOLDEN);
+    assert_eq!(
+        sorted_keys(&json),
+        [
+            "conflict",
+            "destination",
+            "direction",
+            "localFtpW",
+            "proposal",
+            "record",
+            "switchOn",
+        ]
+    );
+    assert_eq!(json["direction"], "download");
+    assert_eq!(json["switchOn"], true);
+    // The fresh store: direction off, the 200 W default, nothing on the table.
+    let fresh = serde_json::to_value(athlete_values_fresh()).unwrap();
+    assert_eq!(fresh["direction"], "off");
+    assert_eq!(fresh["localFtpW"], 200);
+    assert!(fresh["record"].is_null());
+    assert!(fresh["proposal"].is_null());
+    assert!(fresh["conflict"].is_null());
+    // The three direction words are the contract's lower-case literals.
+    for word in ["off", "download", "twoWay"] {
+        let mut state = athlete_values();
+        state.direction = word;
+        assert_eq!(serde_json::to_value(state).unwrap()["direction"], word);
+    }
+}
+
+#[test]
+fn athlete_value_run_dto_golden() {
+    let dto = AthleteValueRunDto {
+        outcome: "proposed",
+        error_text: None,
+        values: athlete_values(),
+    };
+    let json = serde_json::to_value(dto).unwrap();
+    assert_golden(json.clone(), ATHLETE_VALUE_RUN_GOLDEN);
+    assert_eq!(sorted_keys(&json), ["errorText", "outcome", "values"]);
+    assert_eq!(json["outcome"], "proposed");
+    assert!(json["errorText"].is_null());
+    assert_eq!(json["values"]["direction"], "download");
+}
+
+#[test]
+fn garmin_import_dto_golden() {
+    let json = serde_json::to_value(garmin_import()).unwrap();
+    assert_golden(json.clone(), GARMIN_IMPORT_GOLDEN);
+    assert_eq!(
+        sorted_keys(&json),
+        [
+            "destination",
+            "duplicateCount",
+            "failedCount",
+            "importedCount",
+            "lastRunAtEpochMs",
+            "state",
+            "unparsableCount",
+        ]
+    );
+    assert_eq!(json["destination"], "garmin");
+    assert_eq!(json["state"], "synced");
+    assert_eq!(json["importedCount"], 2);
+    // The fresh store: not configured, no run, all counts zero.
+    let fresh = serde_json::to_value(garmin_import_fresh()).unwrap();
+    assert_eq!(fresh["state"], "notConfigured");
+    assert!(fresh["lastRunAtEpochMs"].is_null());
+    for key in [
+        "importedCount",
+        "duplicateCount",
+        "unparsableCount",
+        "failedCount",
+    ] {
+        assert_eq!(fresh[key], 0, "{key}");
+    }
+    // The state words are D-V4-9 destination words.
+    for word in ["notConfigured", "synced", "failed"] {
+        assert!(
+            DESTINATION_STATE_WORDS.contains(&word),
+            "the Garmin state word is a D-V4-9 destination word: {word}"
+        );
+    }
 }
 
 #[test]

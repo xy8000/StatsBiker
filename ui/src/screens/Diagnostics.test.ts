@@ -106,6 +106,8 @@ function syncStatus(overrides: Partial<SyncStatusDto> = {}): SyncStatusDto {
     queue: [],
     destinations: [],
     fieldMapping: null,
+    athleteValues: null,
+    garminImport: null,
     ...overrides
   };
 }
@@ -254,7 +256,10 @@ describe("diagnostics text helpers", () => {
       "Strava · Queued"
     );
     expect(syncSummaryText(syncStatus({ destination: "garmin", state: "queued" }))).toBe(
-      "garmin · Queued"
+      "Garmin Connect · Queued"
+    );
+    expect(syncSummaryText(syncStatus({ destination: "whoop", state: "queued" }))).toBe(
+      "whoop · Queued"
     );
     expect(
       syncSummaryText(syncStatus({ queuedCount: 1, conflictCount: 1, lastSyncedAtEpochMs: 1797445260000 }))

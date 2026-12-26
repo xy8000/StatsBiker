@@ -51,7 +51,9 @@
         "rideId": null
       }
     ],
-    "fieldMapping": null
+    "fieldMapping": null,
+    "athleteValues": null,
+    "garminImport": null
   },
   "outcome": "rejected",
   "httpStatus": 401,

@@ -1688,15 +1688,73 @@ export const strings = {
       // list — `Strava` (SYNC-11, DSN-07 2026-12-12 `DESTINATIONS`).
       destination: {
         intervals: "Intervals.icu",
-        strava: "Strava"
+        strava: "Strava",
+        garmin: "Garmin Connect"
       },
       // The `DESTINATIONS` block of the screen (UI-48, DSN-07 2026-12-12): the
       // overline word and the identity-line words of a synced row
-      // (`upload 2847193642 · ride 8f3c2a1b` on the Strava tile).
+      // (`upload 2847193642 · ride 8f3c2a1b` on the Strava tile). UI-49 adds
+      // the pull-only tile's fixed identity line (`Pull-only · JSON, FIT`,
+      // DSN-07 2026-12-12 `Garmin Connect`).
       destinations: {
         label: "Destinations",
         upload: "upload",
-        ride: "ride"
+        ride: "ride",
+        pullOnly: "Pull-only · JSON, FIT"
+      },
+      // The ATHLETE VALUES block of the screen and its proposal dialog (UI-49,
+      // SYNC-15, `DSN-07` `cmp / segmented-3` Off / Download / Two-way;
+      // NFR-45: the conflict shows both values with their timestamps and which
+      // one would win). `Download` is the default when the operator enables
+      // the path (the requirement governs over the frame's `Two-way` active,
+      // plan §6 item 1). The numbers, source words and timestamps are data
+      // from the core's `athleteValues` record, not copy.
+      athleteValues: {
+        label: "Athlete values",
+        off: "Off",
+        download: "Download",
+        twoWay: "Two-way",
+        // The record line: `FTP 250 W · Local · 09:12` (or `FTP 200 W ·
+        // Default` while the 200 W default stands).
+        ftp: "FTP",
+        watt: "W",
+        sourceDefault: "Default",
+        sourceLocal: "Local",
+        // The proposal entry row: `Intervals.icu proposes FTP 270 W · Review ›`.
+        proposes: "proposes FTP",
+        review: "Review ›",
+        // The proposal dialog (non-contract `<sb-athlete-value-dialog>`).
+        dialog: {
+          title: "Athlete value proposal",
+          overline: "Proposed value",
+          source: "Source",
+          fetched: "fetched",
+          updated: "updated",
+          localSide: "On this device",
+          remoteSide: "At Intervals.icu",
+          newerLocal: "The local value is newer.",
+          newerRemote: "The remote value is newer.",
+          newerSame: "Both carry the same instant.",
+          newerUnknown: "No timestamp to compare.",
+          winnerLocal: "The local value stays until you accept.",
+          winnerRemote: "The remote value would stand once you accept.",
+          acceptNote:
+            "Accepting writes this value as your FTP. It applies from the next segment boundary.",
+          accept: "Accept",
+          decline: "Decline",
+          closeLabel: "Close"
+        }
+      },
+      // The `Garmin Connect` destination tile's queue row (UI-49, SYNC-10):
+      // the last import run's counts and instant in the queue's label/meta
+      // language (`2 imported · 1 duplicate · last import 09:30`).
+      garmin: {
+        imported: "imported",
+        duplicateOne: "duplicate",
+        duplicateOther: "duplicates",
+        unreadable: "unreadable",
+        failed: "failed",
+        lastImport: "last import"
       },
       // The `Field mapping · Strava · 3 of 4` entry row and its sheet (UI-48,
       // SYNC-12, `DSN-07 · Field mapping — Strava — phone`): the four field

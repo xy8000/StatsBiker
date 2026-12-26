@@ -88,5 +88,43 @@
     ],
     "enabledCount": 3,
     "fieldCount": 4
+  },
+  "athleteValues": {
+    "destination": "intervals",
+    "direction": "download",
+    "switchOn": true,
+    "localFtpW": 250,
+    "record": {
+      "destination": "intervals",
+      "ftpW": 250,
+      "source": "local",
+      "atEpochMs": 1797444000000
+    },
+    "proposal": {
+      "destination": "intervals",
+      "valueW": 270,
+      "source": "intervals",
+      "fetchedAtEpochMs": 1797445300000,
+      "currentLocalW": 250,
+      "remoteUpdatedAtEpochMs": 1797444900000
+    },
+    "conflict": {
+      "localFtpW": 250,
+      "localSource": "local",
+      "localAtEpochMs": 1797444000000,
+      "remoteFtpW": 270,
+      "remoteAtEpochMs": 1797444900000,
+      "newer": "remote",
+      "winner": "local"
+    }
+  },
+  "garminImport": {
+    "destination": "garmin",
+    "state": "synced",
+    "lastRunAtEpochMs": 1797445400000,
+    "importedCount": 2,
+    "duplicateCount": 1,
+    "unparsableCount": 0,
+    "failedCount": 0
   }
 }

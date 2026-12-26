@@ -168,7 +168,7 @@ describe("sync screen — actionable queue rows", () => {
     ]);
     const { screen } = await mountScreen({ overrides: { sync_status: () => status } });
 
-    const rows = [...screen.querySelectorAll("sb-queue-row")];
+    const rows = [...screen.querySelectorAll("sb-queue-row[data-ride-id]")];
     expect(rows).toHaveLength(3);
     expect(rows[0]?.getAttribute("role")).toBeNull();
     expect(rows[1]?.getAttribute("role")).toBe("button");
@@ -269,7 +269,7 @@ describe("sync screen — the conflict sheet", () => {
       expect(base.screen.querySelector("sb-conflict-sheet")).toBeNull();
       expect(base.screen.conflictDto).toBeNull();
       // The answered status re-renders the screen (the queue rows come back).
-      expect(base.screen.querySelectorAll("sb-queue-row")).toHaveLength(1);
+      expect(base.screen.querySelectorAll("sb-queue-row[data-ride-id]")).toHaveLength(1);
       Sync.unmount();
       document.body.replaceChildren();
     }

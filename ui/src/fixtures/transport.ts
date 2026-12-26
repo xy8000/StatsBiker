@@ -83,7 +83,7 @@ import syncStatusRejectedFixture from "../../tests/fixtures/sync-status-rejected
 import syncStatusSheetsFixture from "../../tests/fixtures/sync-status-sheets.json";
 import syncSwitchesFixture from "../../tests/fixtures/sync-switches.json";
 import workoutLibraryFixture from "../../tests/fixtures/workout-library.json";
-import type { DeviceLineDto, ErrorDto, FieldMappingDto, GoControlMode, LiveReadoutDto, RetentionPolicyDto, SessionStateDto, SetupAthleteDto, SetupDto, SetupPermissionRowDto, SyncStatusDto, Transport } from "../ipc";
+import type { AthleteValuesDto, DeviceLineDto, ErrorDto, FieldMappingDto, GoControlMode, LiveReadoutDto, RetentionPolicyDto, SessionStateDto, SetupAthleteDto, SetupDto, SetupPermissionRowDto, SyncStatusDto, Transport } from "../ipc";
 
 /**
  * The fixture sets a `?fixture=` value may name. The four `pair-*` sets
@@ -308,6 +308,17 @@ const DEFAULT_TABLE: Readonly<Record<string, unknown>> = {
   // intercepts `set_field_mapping` below, so the harness's count follows the
   // toggle).
   set_field_mapping: syncStatusFixture.fieldMapping,
+  // UI-49 (SYNC-15): the athlete-value record the ATHLETE VALUES control and
+  // the proposal dialog read (`createFixtureTransport` intercepts the four
+  // commands below, so the harness's direction, accept and decline follow).
+  set_athlete_value_direction: syncStatusFixture.athleteValues,
+  accept_athlete_value_proposal: syncStatusFixture.athleteValues,
+  decline_athlete_value_proposal: syncStatusFixture.athleteValues,
+  sync_athlete_values: {
+    outcome: "unchanged",
+    errorText: null,
+    values: syncStatusFixture.athleteValues
+  },
   sync_status: syncStatusFixture,
   sync_now: syncStatusFixture,
   // Q50 = c (UI-37): the switch-on prompt's count (`0` by default — the
@@ -794,6 +805,24 @@ export function createFixtureTransport(name: string): Transport {
     snapshot.fieldMapping = structuredClone(fieldMapping);
     return snapshot;
   };
+  // The ATHLETE VALUES record (UI-49, SYNC-15): the harness remembers the
+  // direction the control wrote and the proposal the dialog accepted or
+  // declined, so `?route=sync&fixture=default` and the e2e see the active
+  // option, the athlete record and the proposal entry row follow. The core's
+  // refusals (an unknown direction word, an accept without a proposal) stay in
+  // the core's tests — the harness never refuses what the screen can send.
+  let athleteValues: AthleteValuesDto | null =
+    statusBase.athleteValues === null || statusBase.athleteValues === undefined
+      ? null
+      : structuredClone(statusBase.athleteValues);
+  const withAthleteValues = (value: unknown): unknown => {
+    if (athleteValues === null) return value;
+    if (value === null || typeof value !== "object" || !("athleteValues" in value)) return value;
+    const snapshot = value as { athleteValues: AthleteValuesDto | null };
+    snapshot.athleteValues = structuredClone(athleteValues);
+    return snapshot;
+  };
+  const withSyncRecords = (value: unknown): unknown => withFieldMapping(withAthleteValues(value));
   // The setup screen's session state (UI-47, PLT-21): the harness remembers
   // the first run as done after `complete_setup` (so the boot redirect is
   // walked through the harness), the row state `ask_permission` reported
@@ -990,7 +1019,7 @@ export function createFixtureTransport(name: string): Transport {
       return Promise.resolve(structuredClone(fixture));
     }
     if (command === "sync_status" && disconnectedStatus !== null) {
-      return Promise.resolve(withFieldMapping(structuredClone(disconnectedStatus)) as SyncStatusDto);
+      return Promise.resolve(withSyncRecords(structuredClone(disconnectedStatus)) as SyncStatusDto);
     }
     if (command === "set_field_mapping" && fieldMapping !== null) {
       // UI-48 (SYNC-12): remember one field's opt-out and answer the rebuilt
@@ -1008,6 +1037,49 @@ export function createFixtureTransport(name: string): Transport {
       };
       return Promise.resolve(structuredClone(fieldMapping));
     }
+    if (command === "set_athlete_value_direction" && athleteValues !== null) {
+      // UI-49 (SYNC-15): remember the direction word the control wrote and
+      // answer the read after it — the stored direction and the `metadata`
+      // switch the screen moves with it.
+      const asked = typeof args?.direction === "string" ? args.direction : "off";
+      const word = asked === "download" || asked === "twoWay" ? asked : "off";
+      athleteValues = { ...athleteValues, direction: word, switchOn: word !== "off" };
+      return Promise.resolve(structuredClone(athleteValues));
+    }
+    if (command === "accept_athlete_value_proposal" && athleteValues !== null) {
+      // UI-49 (SYNC-15, NFR-45): the confirmed FTP write — the proposed value
+      // becomes the stored FTP, the athlete record names `intervals` and the
+      // fetch instant, the proposal is cleared.
+      const proposal = athleteValues.proposal ?? null;
+      if (proposal !== null) {
+        athleteValues = {
+          ...athleteValues,
+          localFtpW: proposal.valueW,
+          record: {
+            destination: proposal.destination,
+            ftpW: proposal.valueW,
+            source: proposal.source,
+            atEpochMs: proposal.fetchedAtEpochMs
+          },
+          proposal: null,
+          conflict: null
+        };
+      }
+      return Promise.resolve(structuredClone(athleteValues));
+    }
+    if (command === "decline_athlete_value_proposal" && athleteValues !== null) {
+      // UI-49 (SYNC-15): the stored FTP stays; the proposal is no longer
+      // offered.
+      athleteValues = { ...athleteValues, proposal: null, conflict: null };
+      return Promise.resolve(structuredClone(athleteValues));
+    }
+    if (command === "sync_athlete_values" && athleteValues !== null) {
+      return Promise.resolve({
+        outcome: "unchanged",
+        errorText: null,
+        values: structuredClone(athleteValues)
+      });
+    }
     if (!Object.prototype.hasOwnProperty.call(table, command)) {
       const error: ErrorDto = {
         message: `no fixture for command: ${command}`,
@@ -1017,6 +1089,6 @@ export function createFixtureTransport(name: string): Transport {
     }
     const answer = structuredClone(table[command]);
     if (command === "disconnect") disconnectedStatus = structuredClone(answer) as SyncStatusDto;
-    return Promise.resolve(withFieldMapping(answer));
+    return Promise.resolve(withSyncRecords(answer));
   };
 }

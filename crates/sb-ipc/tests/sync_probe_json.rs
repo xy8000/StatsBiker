@@ -8,7 +8,9 @@
 
 use sb_app::{CredentialProbeView, CredentialView, SyncStatusView, SyncSwitches};
 use sb_domain::SyncCredentialState;
-use sb_ipc::{SyncCredentialDto, SyncProbeDto, SyncStatusDto, sync_probe_dto, sync_switches_dto};
+use sb_ipc::{
+    StatusExtras, SyncCredentialDto, SyncProbeDto, SyncStatusDto, sync_probe_dto, sync_switches_dto,
+};
 
 const SYNC_PROBE_GOLDEN: &str = include_str!("golden/sync_probe_dto.json");
 const DUMMY_KEY: &str = "test-key-not-real";
@@ -88,6 +90,8 @@ fn probe_dto() -> SyncProbeDto {
                 },
             ],
             field_mapping: None,
+            athlete_values: None,
+            garmin_import: None,
         },
         outcome: "rejected",
         http_status: Some(401),
@@ -124,7 +128,7 @@ fn the_mapping_carries_the_status_view_and_the_outcome_word_without_a_key() {
             last_four: Some("7f2a".to_string()),
         },
     };
-    let dto = sync_probe_dto(&view, &status_view(), None);
+    let dto = sync_probe_dto(&view, &status_view(), &StatusExtras::none());
     assert_eq!(dto, probe_dto());
     assert_eq!(dto.outcome, "rejected");
     assert_eq!(dto.status.state, "failed");

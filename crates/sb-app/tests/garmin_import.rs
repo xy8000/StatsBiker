@@ -816,3 +816,126 @@ fn a_failed_fetch_stops_the_run_and_is_counted_with_the_default_reasons() {
         Some("the activity could not be parsed")
     );
 }
+
+#[test]
+fn the_garmin_record_reads_the_credential_and_the_last_run_from_the_stored_rows() {
+    // UI-49 (SYNC-10, BE-83): the Garmin record the sync screen's tile and its
+    // queue row read — the state word from the credential record and the
+    // import audit log, the last run's instant and its four counts.
+    use sb_app::garmin_import_state;
+    use sb_testkit::import_audit_entry;
+
+    let records = InMemorySyncCredentials::new();
+    let secrets = InMemorySecrets::new();
+    let audit = InMemoryImportAudit::new();
+
+    // A fresh store: no credential and no audit row — not configured.
+    let fresh = garmin_import_state(&records, &secrets, &audit).expect("the record reads");
+    assert_eq!(fresh.destination, "garmin");
+    assert_eq!(fresh.state, "notConfigured");
+    assert_eq!(fresh.last_run_at_epoch_ms, None);
+    assert_eq!(fresh.imported_count, 0);
+    assert_eq!(fresh.duplicate_count, 0);
+    assert_eq!(fresh.unparsable_count, 0);
+    assert_eq!(fresh.failed_count, 0);
+
+    // A saved credential with no run yet: configured (the same word a saved
+    // Strava credential reads with an empty queue).
+    let mut records = InMemorySyncCredentials::new();
+    let mut secrets = InMemorySecrets::new();
+    set_credential_for(
+        GARMIN,
+        &mut secrets,
+        &mut records,
+        &Secret::new(DUMMY_KEY),
+        1_000,
+    )
+    .expect("the Garmin credential saves");
+    let saved = garmin_import_state(&records, &secrets, &audit).expect("the record reads");
+    assert_eq!(saved.state, "synced");
+    assert_eq!(saved.last_run_at_epoch_ms, None);
+
+    // Two runs: the older run's failed row is not the last run's count.
+    let mut audit = InMemoryImportAudit::new();
+    for (activity, outcome, ride, detail, at_ms) in [
+        (
+            "old-1",
+            ImportAuditOutcome::Failed,
+            None,
+            Some("HTTP 500"),
+            1_000_i64,
+        ),
+        (
+            "a-1",
+            ImportAuditOutcome::Imported,
+            Some("import-garmin-a-1"),
+            None,
+            2_000,
+        ),
+        (
+            "a-2",
+            ImportAuditOutcome::Imported,
+            Some("import-garmin-a-2"),
+            None,
+            2_000,
+        ),
+        (
+            "a-3",
+            ImportAuditOutcome::Duplicate,
+            Some("import-garmin-a-1"),
+            Some(IMPORT_DUPLICATE_SAME_ID),
+            2_000,
+        ),
+    ] {
+        let mut entry = import_audit_entry(activity, outcome, ride, detail);
+        entry.destination = GARMIN;
+        entry.at_ms = at_ms;
+        audit.append_import_audit(&entry).expect("the row appends");
+    }
+    let run = garmin_import_state(&records, &secrets, &audit).expect("the record reads");
+    assert_eq!(run.state, "synced");
+    assert_eq!(run.last_run_at_epoch_ms, Some(2_000));
+    assert_eq!(run.imported_count, 2);
+    assert_eq!(run.duplicate_count, 1);
+    assert_eq!(run.unparsable_count, 0);
+    assert_eq!(run.failed_count, 0);
+
+    // A last run whose rows all failed or could not be read reads `failed`.
+    let mut entry =
+        import_audit_entry("a-4", ImportAuditOutcome::Unparsable, None, Some("bad fit"));
+    entry.destination = GARMIN;
+    entry.at_ms = 3_000;
+    audit.append_import_audit(&entry).expect("the row appends");
+    let unreadable = garmin_import_state(&records, &secrets, &audit).expect("the record reads");
+    assert_eq!(unreadable.state, "failed");
+    assert_eq!(unreadable.last_run_at_epoch_ms, Some(3_000));
+    assert_eq!(unreadable.unparsable_count, 1);
+    assert_eq!(unreadable.imported_count, 0);
+
+    // A refused credential reads `failed` whatever the last run stored, and
+    // no credential of any other destination changes the Garmin record.
+    let mut with_intervals = records.clone();
+    set_credential_for(
+        SyncDestination::Intervals,
+        &mut secrets,
+        &mut with_intervals,
+        &Secret::new(DUMMY_KEY),
+        1_000,
+    )
+    .expect("the Intervals credential saves");
+    assert_eq!(
+        garmin_import_state(&with_intervals, &secrets, &audit)
+            .expect("the record reads")
+            .destination,
+        "garmin"
+    );
+    records
+        .mark_rejected(GARMIN)
+        .expect("the record is marked rejected");
+    let refused = garmin_import_state(&records, &secrets, &audit).expect("the record reads");
+    assert_eq!(refused.state, "failed");
+
+    // The view prints no key.
+    let printed = format!("{refused:?}");
+    assert!(!printed.contains(DUMMY_KEY), "{printed}");
+}

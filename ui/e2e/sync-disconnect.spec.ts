@@ -116,7 +116,7 @@ test("compact 390: the Disconnect button opens the sheet with both counts and Ke
     "aria-checked",
     "true"
   );
-  await expect(screen.locator("sb-queue-row")).toHaveCount(2);
+  await expect(screen.locator("sb-queue-row[data-ride-id]")).toHaveCount(2);
   await expect(screen.locator(".sb-screen-sync__action-error")).toBeHidden();
 
   // Escape closes the sheet without sending anything.
@@ -152,7 +152,7 @@ test("compact 390: Disconnect calls the command, clears the key and turns the sw
     "false"
   );
   // The two queue rows stay and the label still carries their count.
-  await expect(screen.locator("sb-queue-row")).toHaveCount(2);
+  await expect(screen.locator("sb-queue-row[data-ride-id]")).toHaveCount(2);
   await expect(screen.locator(".sb-screen-sync__disconnect")).toHaveText(
     "Disconnect · 3 rides unsynced"
   );
@@ -191,7 +191,7 @@ test("wide 1440: the Disconnect sheet sits over the LaptopShell with the 200 px 
   await sheet.locator("sb-button-secondary").click();
   await expect(screen.locator("sb-disconnect-sheet")).toHaveCount(0);
   await expect(screen.locator(".sb-screen-sync__credential-value")).toHaveText("No key saved");
-  await expect(screen.locator("sb-queue-row")).toHaveCount(2);
+  await expect(screen.locator("sb-queue-row[data-ride-id]")).toHaveCount(2);
 
   expect(errors).toEqual([]);
 });

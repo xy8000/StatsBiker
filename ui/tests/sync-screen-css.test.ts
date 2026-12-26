@@ -60,7 +60,28 @@ describe("sync screen stylesheet", () => {
     );
   });
 
-  it(`${PATH} carries the state tone rules and structural dividers`, () => {
+  it(`${PATH} draws the ATHLETE VALUES block on the 44 px floor (UI-49, SYNC-15)`, () => {
+    const css = stripComments(readCss(PATH));
+    expect(css).toContain(`.${SCREEN}__athlete`);
+    expect(css).toMatch(
+      new RegExp(`\\.${SCREEN}__athlete-values\\s*\\{[^}]*min-block-size:\\s*calc\\(var\\(--density-target-min\\)`)
+    );
+    expect(css).toMatch(
+      new RegExp(`\\.${SCREEN}__athlete-record\\s*\\{[^}]*font-size:\\s*var\\(--type-caption\\)`)
+    );
+    expect(css).toMatch(
+      new RegExp(`\\.${SCREEN}__proposal\\s*\\{[^}]*min-block-size:\\s*var\\(--density-target-min\\)`)
+    );
+    expect(css).toMatch(
+      new RegExp(
+        `\\.${SCREEN}__proposal:focus-visible\\s*\\{[^}]*outline:\\s*2px solid var\\(--color-focus-ring\\)`
+      )
+    );
+    // Colour only from the token layer (no literal, the file's own check covers it).
+    expect(css).toContain(`.${SCREEN}__proposal`);
+  });
+
+  it(`${PATH} draws the state tone rules and structural dividers`, () => {
     const css = stripComments(readCss(PATH));
     for (const token of [
       "--color-text-primary",

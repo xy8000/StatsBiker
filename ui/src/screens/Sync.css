@@ -200,6 +200,68 @@
   min-inline-size: 0;
 }
 
+/* The ATHLETE VALUES block (UI-49, SYNC-15; DSN-07 `cmp / segmented-3`): the
+ * overline, the three-way control, the athlete record line and the proposal
+ * entry row. The three-way track is raised so its 1 px border leaves 44 px
+ * options at the analysis density (NFR-63, the ExportFlow dialog precedent:
+ * the master's 40 px track reaches the floor through the clickable
+ * pseudo-element and the box itself must measure at least 44 px). */
+.sb-screen-sync__athlete {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-block-start: var(--space-5);
+  min-inline-size: 0;
+}
+
+.sb-screen-sync__athlete-label {
+  display: block;
+}
+
+.sb-screen-sync__athlete-values {
+  min-block-size: calc(var(--density-target-min) + 2px);
+}
+
+/* The athlete record line: `FTP 250 W · Local · 09:12` (or `FTP 200 W ·
+ * Default`) — type.caption 11/400 in color.text.secondary. */
+.sb-screen-sync__athlete-record {
+  margin: 0;
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.2728;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* The proposal entry row (`Intervals.icu proposes FTP 270 W · Review ›`): a
+ * brand-toned text action on the 44 px target floor, the same treatment as
+ * the Field mapping entry row. It opens the `<sb-athlete-value-dialog>`. */
+.sb-screen-sync__proposal {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  justify-content: center;
+  min-block-size: var(--density-target-min);
+  min-inline-size: var(--density-target-min);
+  padding-inline: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background-color: transparent;
+  color: var(--color-accent-brand);
+  font-family: inherit;
+  /* type.body.small 13/600. */
+  font-size: var(--type-body-small);
+  font-weight: 600;
+  line-height: var(--type-body-small-line-height);
+  text-align: start;
+  cursor: pointer;
+}
+
+.sb-screen-sync__proposal:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
 /* The `Field mapping · Strava · 3 of 4` entry row (UI-48, SYNC-12; DSN-07
  * 2026-12-12 `358 x 56 at 16,9880`): a brand-toned text action on the 44 px
  * target floor, the same treatment as the credential trigger's action. */

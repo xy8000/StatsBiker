@@ -49,21 +49,21 @@ use sb_domain::{
     SourcePriority, external_id, projected_ride_sync_word, remote_check_due, summarize_ride,
 };
 use sb_ipc::{
-    AthleteSettingsDto, BackupPreviewDto, BackupResultDto, ConnectionLogExportDto,
-    ConnectionLogPreviewDto, DeleteRideResultDto, DeviceLineDto, DeviceReadingsDto, DevicesDto,
-    DiagnosticsDto, DiagnosticsReportDto, DuplicateCandidateDto, ErrorDto, EstimateMaxHrDto,
-    ExportFormatDto, ExportPreviewDto, ExportResultDto, FieldMappingDto, HistoryDto,
-    HistoryQueryDto, HomeDto, MergeResultDto, MergeRidesDto, PairedDto, PreRideContext, PreRideDto,
-    RestorePreviewDto, RestoreResultDto, RetentionPolicyDto, RetentionPreviewDto,
-    RetentionStateDto, RideSyncFacts, SaveAthleteNameDto, SaveMaxHrDto, SaveSettingsDto,
-    ScanResultDto, SchemaRollbackDto, SchemaStatusDto, SessionStateDto, SetupDto,
-    StarterRestoreDto, SummaryDto, SyncAuditDto, SyncAuditExportDto, SyncAuditPreviewDto,
-    SyncConflictDto, SyncProbeDto, SyncStatusDto, SyncSwitchesDto, WorkoutLibraryDto,
-    apply_ride_sync, athlete_settings_dto, backup_preview_dto, backup_result_dto,
-    connection_log_export_dto, connection_log_preview_dto, delete_ride_result_dto,
-    device_entry_line, device_readings_dto, devices_dto, diagnostics_dto, diagnostics_report_dto,
-    duplicate_candidates_dto, export_preview_dto, export_result_dto, field_mapping_dto,
-    history_dto, library_dto, merge_result_dto, planned_entry_dto, pre_ride_dto,
+    AthleteSettingsDto, AthleteValuesDto, BackupPreviewDto, BackupResultDto,
+    ConnectionLogExportDto, ConnectionLogPreviewDto, DeleteRideResultDto, DeviceLineDto,
+    DeviceReadingsDto, DevicesDto, DiagnosticsDto, DiagnosticsReportDto, DuplicateCandidateDto,
+    ErrorDto, EstimateMaxHrDto, ExportFormatDto, ExportPreviewDto, ExportResultDto,
+    FieldMappingDto, HistoryDto, HistoryQueryDto, HomeDto, MergeResultDto, MergeRidesDto,
+    PairedDto, PreRideContext, PreRideDto, RestorePreviewDto, RestoreResultDto, RetentionPolicyDto,
+    RetentionPreviewDto, RetentionStateDto, RideSyncFacts, SaveAthleteNameDto, SaveMaxHrDto,
+    SaveSettingsDto, ScanResultDto, SchemaRollbackDto, SchemaStatusDto, SessionStateDto, SetupDto,
+    StarterRestoreDto, StatusExtras, SummaryDto, SyncAuditDto, SyncAuditExportDto,
+    SyncAuditPreviewDto, SyncConflictDto, SyncProbeDto, SyncStatusDto, SyncSwitchesDto,
+    WorkoutLibraryDto, apply_ride_sync, athlete_settings_dto, athlete_values_dto,
+    backup_preview_dto, backup_result_dto, connection_log_export_dto, connection_log_preview_dto,
+    delete_ride_result_dto, device_entry_line, device_readings_dto, devices_dto, diagnostics_dto,
+    diagnostics_report_dto, duplicate_candidates_dto, export_preview_dto, export_result_dto,
+    field_mapping_dto, history_dto, library_dto, merge_result_dto, planned_entry_dto, pre_ride_dto,
     restore_preview_dto, restore_result_dto, retention_preview_dto, retention_state_dto,
     ride_detail_dto, scan_result_dto, schema_rollback_dto, schema_status_dto, session_state,
     setup_view_dto, starter_restore_dto, summary_dto, sync_audit_dto, sync_audit_export_dto,
@@ -2165,15 +2165,41 @@ impl ShellInner {
             .map_err(|error| to_error(&error))
     }
 
+    /// The athlete-value read as the contract's `AthleteValuesDto` (UI-49,
+    /// SYNC-15): the direction, the athlete record, the proposal and the
+    /// conflict statement. Nothing is written and no request is made.
+    pub(crate) fn athlete_values(&mut self) -> Result<AthleteValuesDto, ErrorDto> {
+        let state = self.athlete_value_state()?;
+        Ok(athlete_values_dto(&state))
+    }
+
+    /// The Garmin Connect destination's record (UI-49, SYNC-10; BE-83): the
+    /// pull-only destination's state word, the last import run's instant and
+    /// its counts, read from the stored Garmin credential record and the
+    /// append-only import audit log. No request and no write.
+    pub(crate) fn garmin_import_state(&mut self) -> Result<sb_app::GarminImportView, ErrorDto> {
+        let ShellInner {
+            runtime,
+            sync_store,
+            ..
+        } = self;
+        sb_app::garmin_import_state(&*sync_store, runtime.secrets.as_ref(), &*sync_store)
+            .map_err(|error| to_error(&error))
+    }
+
     /// `sync_status {}` (BE-62, SYNC-07, SYNC-09): the destination's status
     /// view over the stored switches, credential record (checked against the
     /// keystore), queue rows, audit log and the ride log's workout names,
     /// mapped to the RC-11 `SyncStatusDto`. The answer carries `lastFour`
     /// and never the key, the destination list of the screen (UI-48: every
-    /// outbound destination — Intervals.icu and Strava) and the Strava
-    /// destination's field mapping with its `3 of 4` count (UI-48, SYNC-12).
+    /// outbound destination — Intervals.icu and Strava), the Strava
+    /// destination's field mapping with its `3 of 4` count (UI-48, SYNC-12),
+    /// the athlete-value read (UI-49, SYNC-15) and the Garmin Connect record
+    /// (UI-49, SYNC-10).
     pub(crate) fn sync_status(&mut self) -> Result<SyncStatusDto, ErrorDto> {
         let mapping = self.field_mapping_of(SyncDestination::Strava)?;
+        let values = self.athlete_value_state()?;
+        let garmin = self.garmin_import_state()?;
         let view = {
             let ShellInner {
                 runtime,
@@ -2189,7 +2215,12 @@ impl ShellInner {
             )
             .map_err(|error| to_error(&error))?
         };
-        Ok(sync_status_dto(&view, Some(&mapping)))
+        let extras = StatusExtras {
+            field_mapping: Some(&mapping),
+            athlete_values: Some(&values),
+            garmin_import: Some(&garmin),
+        };
+        Ok(sync_status_dto(&view, &extras))
     }
 
     /// One destination's stored field mapping (UI-48, SYNC-12; BE-81) through
@@ -2250,6 +2281,8 @@ impl ShellInner {
             sb_app::probe_credential(ports).map_err(|error| to_error(&error))?
         };
         let mapping = self.field_mapping_of(SyncDestination::Strava)?;
+        let values = self.athlete_value_state()?;
+        let garmin = self.garmin_import_state()?;
         let status = {
             let ShellInner {
                 runtime,
@@ -2265,7 +2298,12 @@ impl ShellInner {
             )
             .map_err(|error| to_error(&error))?
         };
-        Ok(sync_probe_dto(&view, &status, Some(&mapping)))
+        let extras = StatusExtras {
+            field_mapping: Some(&mapping),
+            athlete_values: Some(&values),
+            garmin_import: Some(&garmin),
+        };
+        Ok(sync_probe_dto(&view, &status, &extras))
     }
 
     /// `set_sync_switch { kind, enabled }` (BE-62, SYNC-16, D-V4-8): write one
@@ -4194,6 +4232,14 @@ impl Shell {
     /// intervals destination; nothing is written and no request is made.
     pub fn athlete_value_state(&self) -> Result<sb_app::AthleteValueState, ErrorDto> {
         self.lane.call(|inner| inner.athlete_value_state())
+    }
+
+    /// `athlete_values {}` (UI-49, SYNC-15): the athlete-value read as the
+    /// contract's `AthleteValuesDto` — the direction of the ATHLETE VALUES
+    /// control, the athlete record, the proposal on the table and the conflict
+    /// statement. Nothing is written and no request is made.
+    pub fn athlete_values(&self) -> Result<AthleteValuesDto, ErrorDto> {
+        self.lane.call(|inner| inner.athlete_values())
     }
 
     /// `set_athlete_value_direction { direction }` (BE-84, SYNC-15): write

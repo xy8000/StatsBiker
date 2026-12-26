@@ -5117,3 +5117,96 @@ the toggle driving the count to `4 of 4` behind the open sheet, the close; wide
 `apps/laptop/src-tauri/tests/sync_destination_list_service.rs` (the shell:
 defaults, toggle, refusal, restart, and a Strava upload's identity on its own
 row only).
+
+## The ATHLETE VALUES control, the proposal dialog and the Garmin destination tile (UI-49, v0.4 implementation plan order 50)
+
+The Sync screen gains the `ATHLETE VALUES` block (SYNC-15, NFR-45) — the
+`Off / Download / Two-way` control that writes the athlete-value direction,
+the athlete record line and the proposal entry row opening the proposal dialog
+— and the pull-only `Garmin Connect` destination tile with its queue row
+(SYNC-10). Gated on DSN-07 approval (Q39 = c, approved 2026-12-24); BE-83
+(Garmin Connect import) and BE-84 (athlete-value sync) are on `main`.
+
+| Piece | Where | What it is |
+|---|---|---|
+| Contract | `crates/sb-ipc`, `ui/src/ipc.generated.ts` | `AthleteValuesDto { destination, direction, switchOn, localFtpW, record, proposal, conflict }` (+ `AthleteValueRecordDto`, `AthleteValueProposalDto { destination, valueW, source, fetchedAtEpochMs, currentLocalW, remoteUpdatedAtEpochMs }`, `AthleteValueConflictDto`, `AthleteValueRunDto { outcome, errorText, values }`) and `GarminImportDto { destination, state, lastRunAtEpochMs, importedCount, duplicateCount, unparsableCount, failedCount }`; `SyncStatusDto` gains `athleteValues: AthleteValuesDto \| null` and `garminImport: GarminImportDto \| null`; golden JSONs added (`athlete_values_dto.json`, `athlete_value_record_dto.json`, `athlete_value_proposal_dto.json`, `athlete_value_conflict_dto.json`, `athlete_value_run_dto.json`, `garmin_import_dto.json`) and the status goldens updated; `ipc.generated.ts` regenerated (`export_ts`) |
+| Core | `crates/sb-app/src/import_run.rs` | `GarminImportView` + `garmin_import_state(records, secrets, audit)`: a read model, not a queue — the credential record (`credential_state_for(SyncDestination::Garmin, …)`) and the append-only `import_audit` log filtered to Garmin, the last run = the entries at `max(at_ms)` with per-outcome counts. The state word (D-V4-9): a `Rejected` credential → `failed`; a last run with `imported + duplicate == 0` and `unparsable + failed > 0` → `failed`; a `Saved` credential or any run → `synced`; otherwise `notConfigured`. No request, no write, no clock |
+| Shell | `crates/sb-shell-core/src/{service,commands,lib}.rs` | `set_athlete_value_direction { direction }` → `AthleteValuesDto`, `accept_athlete_value_proposal {}` → `AthleteValuesDto`, `decline_athlete_value_proposal {}` → `AthleteValuesDto`, `sync_athlete_values {}` → `AthleteValueRunDto` (each over the BE-84 `Shell::…` seam and its read after the write; an unknown direction word is refused non-retryably and writes nothing); `sync_status` and `probe_credential` attach the athlete-value read and the Garmin record, so every status answer carries them; commands registered in `generate_handler!` (`check-command-registry.py` green, 84 commands) |
+| Screen | `src/screens/Sync.ts` / `Sync.css` | the `ATHLETE VALUES` block under the queue: the contract `SectionLabel`, the contract `SegmentedControlThree` (`Off` / `Download` / `Two-way`) with the DTO's direction active (`Download` is the default when the path is enabled — the requirement governs over the frame's `Two-way` active, plan §6 item 1), its track raised to `calc(var(--density-target-min) + 2px)` so the bounded track still measures ≥ 44 px, the athlete record line (`FTP 250 W · Local · 09:12` / `FTP 200 W · Default`), and the proposal entry row (`Intervals.icu proposes FTP 270 W · Review ›`, native button on the 44 px floor, brand text action). The whole block is hidden when the status carries no `athleteValues` record. The `Garmin Connect` destination tile sits in the destination list after Strava: its own state word with the tone bubble and the fixed `Pull-only · JSON, FIT` identity line; its queue row (`sb-queue-row[data-destination="garmin"]`, appended after the ride rows, non-interactive, no `data-ride-id`) prints the last run's counts (`2 imported · 1 duplicate · last import 09:30`) |
+| Dialog | `src/lib/athleteValueDialog.ts` / `athleteValueDialog.css` | non-contract `<sb-athlete-value-dialog>` (DialogShell + DialogForm, `Accept` / `Decline` on the 44 px floor): the `Intervals.icu · Proposed value` overline (uppercased by SectionLabel → `INTERVALS.ICU · PROPOSED VALUE`), the proposed value as the big figure (`270 W`, `--type-metric-medium`), the meta line (`Source Intervals.icu · fetched 09:30 · updated 09:29`), the conflict statement with both sides (`250 W · Local · 09:12` / `270 W · updated 09:29`), the newer word and the winner line (NFR-45 — the local value stays until the athlete accepts), the accept note and a refusal line. `Accept` / `Decline` bubble `ATHLETE_VALUE_ACTIONS.accept` / `.decline`; close control / scrim / Escape `close` |
+| Copy | `src/copy/strings.ts` | `screens.sync.athleteValues.*` (label `Athlete values`, `Off`, `Download`, `Two-way`, `FTP`, `W`, `Default`, `Local`, `proposes FTP`, `Review ›`, the dialog block), `screens.sync.destination.garmin` (`Garmin Connect`), `screens.sync.destinations.pullOnly` (`Pull-only · JSON, FIT`), `screens.sync.garmin.*` (the count words and `last import`); the numbers, source words and timestamps are data from the core's record, not copy |
+| Fixtures | `src/fixtures/transport.ts`, `tests/fixtures/sync-status*.json`, `diagnostics*.json` | `athleteValues` and `garminImport` on the three sync status fixtures (the default set carries direction `download`, the local 250 W record, the 270 W proposal with its conflict and a `synced` Garmin run of 2 imported / 1 duplicate; the rejected set reads `off` / default 200 W / no proposal and `notConfigured`; the sheets set reads `twoWay` / no proposal), `null` on the diagnostics summaries; the four commands in the default table and `createFixtureTransport` remembers the direction, the accept and the decline so the harness's control, record line and proposal row follow (the core's refusals stay in the core's tests) |
+
+**Recorded conflicts / deviations:**
+- **The direction control moves the `metadata` switch with it**: a press
+  chains `set_sync_switch("metadata", direction !== "off")`, then
+  `set_athlete_value_direction { direction }`, then one `sync_athlete_values {}`
+  when the direction reads (`download`, `twoWay`); `Off` makes no read and
+  deletes nothing (SYNC-15). A second press while the chain runs is ignored;
+  a refusal writes the action-error line and the control keeps the stored
+  direction.
+- **The `Download` segment is the default when the path is enabled** — the
+  DSN-07 frame `12 Sync` draws `Two-way` active; SYNC-15 requires
+  `intervals → local` (`Download`) as the default, the requirement governs
+  (plan §6 item 1). The screen renders whatever direction word the core's
+  record carries (`off` = index 0, `download` = index 1, `twoWay` = index 2);
+  the status fixture's `download` record is what the harness draws.
+- **The Garmin tile's state word follows D-V4-9's three words**
+  (`Not configured` / `Synced` / `Failed`) rather than the frame's
+  `Connected`/`Importing`: the import run is synchronous and the read model
+  has no in-flight counter, so there is no `Importing` state to draw. The
+  frame's `importing 12 of 40 · cancel?` meta is not drawn; the queue row
+  prints the last run's counts instead.
+- **The Garmin queue row is only drawn when there is something to say**: a
+  `notConfigured` record with no run draws the tile (with `Not configured`)
+  and no queue row, so the queue's empty line is not suppressed by a
+  placeholder row. The row carries no `data-ride-id` and no action.
+- **The proposal dialog's `Decline` keeps the stored value** and the screen
+  re-renders the record the core answers; the entry row disappears because
+  the core's declined proposal carries the remote identity and is not offered
+  again (BE-84). A refused accept stays in the open dialog with the refusal
+  line.
+- **The dialog prints the proposal's source as the destination's display
+  name** (`Intervals.icu`) through the same `athleteValueSourceLabel` the
+  record line uses; `default` / `local` print `Default` / `Local` (the
+  catalogue).
+- **No credential is rendered anywhere** on the tile, the queue row or the
+  dialog: the Garmin record carries no key (BE-83/84 keep the secret in the
+  keystore), and the fixture's dummy key never enters a DTO.
+
+Tests: `src/screens/SyncAthleteValues.test.ts` (the direction, record and
+proposal helpers; the control's labels, active segment and hidden block; the
+`metadata` switch + direction + read chain on `Two-way`; `Off` making no read;
+the active-segment press ignored; the busy guard with a pending answer; the
+action error on a refused direction; a failed run's redacted reason; the
+dialog's value, meta, both conflict sides, statements and note; `Accept` /
+`Decline` through the commands with the record following; a refused accept
+staying open; close and Escape writing nothing; no dialog without a proposal;
+the Garmin tile's state word, tone and identity line, its queue row's meta,
+the failed state, neither without a record, the `notConfigured` tile with no
+row and the wide composition),
+`src/lib/athleteValueDialog.test.ts` (the overline, meta, conflict sides,
+newer/winner words; the composition, hidden conflict, hidden note, the three
+actions, the failure line and `busy`, `clear()`),
+`tests/sync-screen-css.test.ts` (the athlete block, the raised control track,
+the 44 px proposal row on the brand token),
+`tests/sync-sheets-css.test.ts` (the athlete-value dialog stylesheet: no
+colour literal, resolved tokens, no font-size literal, no `@media`,
+`[hidden]`, the 44 px action row, the value / conflict / failure rules),
+`src/fixtures/transport.test.ts` (the command list),
+`e2e/sync-athlete-values.spec.ts` (compact 390: the block, the active
+`Download` segment on the floor, the record line, the entry row opening the
+dialog with the conflict statement, `Accept` updating the record, the Garmin
+tile and its queue row; `Decline` keeping the stored 250 W; wide 1440: the
+block, the control on the floor, the tile at 56 px, the dialog open with no
+layout violation), `e2e/sync.spec.ts` + `e2e/routes.spec.ts` +
+`e2e/sync-disconnect.spec.ts` (the ride-row counts scoped to
+`sb-queue-row[data-ride-id]`, the three destination tiles),
+`crates/sb-app/tests/garmin_import.rs` (the Garmin record per state, the last
+run's counts, the audit filter), `crates/sb-ipc/tests/sync_core_contract_json.rs`
++ `sync_surface_mapping.rs` + `sync_probe_json.rs` + `diagnostics_contract_json.rs`
++ `ts_export.rs` (the goldens, the DTO mapping, the exported type names) and
+`apps/laptop/src-tauri/tests/athlete_values_surface_service.rs` (the shell:
+`sync_status` carrying both records, the direction command's composition, an
+unknown word refused, the run proposing without writing the stored FTP, the
+accept writing it, the decline leaving it, the Garmin record per state).

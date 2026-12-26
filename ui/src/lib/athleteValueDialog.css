@@ -1,0 +1,109 @@
+/* <sb-athlete-value-dialog> — the athlete-value proposal dialog of the Sync
+ * screen (UI-49, SYNC-15, NFR-45).
+ *
+ * The card, the scrim and the title head are the contract DialogShell /
+ * DialogForm; this stylesheet draws what the dialog places in its body slot —
+ * the `INTERVALS.ICU · PROPOSED VALUE` overline (contract SectionLabel,
+ * uppercased by its own stylesheet), the proposed value as the big figure,
+ * the meta line, the conflict statement (both values with their timestamps,
+ * the newer word and the winner line), the accept note and the refusal line —
+ * and honours [hidden] explicitly (its own display rules would otherwise
+ * override the user-agent default for the hidden attribute).
+ *
+ * No colour literal, no new token, no width media query.
+ */
+
+.sb-athlete-value-dialog [hidden] {
+  display: none;
+}
+
+/* The dialog's two actions (`Accept` / `Decline`) sit on the 44 px target
+ * floor at the analysis density (NFR-63), the contract sheets' rule. */
+.sb-athlete-value-dialog .sb-dialog-form__actions > * {
+  min-block-size: var(--density-target-min);
+}
+
+.sb-athlete-value-dialog__overline {
+  display: block;
+  margin-block-end: var(--space-2);
+}
+
+/* The proposed value: 32/600 in color.text.primary (type.metric.medium). */
+.sb-athlete-value-dialog__value {
+  margin: 0;
+  font-size: var(--type-metric-medium);
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--color-text-primary);
+}
+
+/* `Source Intervals.icu · fetched 09:30 · updated 09:29` (the core's instants). */
+.sb-athlete-value-dialog__meta {
+  margin: var(--space-1) 0 0;
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: 1.4667;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* The conflict statement: the two sides, the newer word and the winner line. */
+.sb-athlete-value-dialog__conflict {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-block-start: var(--space-3);
+  min-inline-size: 0;
+}
+
+.sb-athlete-value-dialog__side {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  min-inline-size: 0;
+}
+
+.sb-athlete-value-dialog__side-label {
+  font-size: var(--type-caption);
+  font-weight: 600;
+  line-height: 1.2728;
+  color: var(--color-text-secondary);
+}
+
+.sb-athlete-value-dialog__side-value {
+  font-size: var(--type-small);
+  font-weight: 600;
+  line-height: 1.4667;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.sb-athlete-value-dialog__statement {
+  margin: 0;
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: 1.4667;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* The accept note: WKT-16's confirmed write and the next segment boundary. */
+.sb-athlete-value-dialog__note {
+  margin: var(--space-3) 0 0;
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.2728;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* The refusal line under the note; `""` hides it. */
+.sb-athlete-value-dialog__failure {
+  margin: var(--space-2) 0 0;
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-status-danger);
+  overflow-wrap: anywhere;
+}

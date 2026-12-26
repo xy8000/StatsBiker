@@ -199,9 +199,10 @@ describe("ScreenSync destination list (UI-48, SYNC-11)", () => {
     const { screen } = await mountScreen();
 
     const rows = screen.querySelectorAll(".sb-screen-sync__destination");
-    expect(rows).toHaveLength(2);
+    expect(rows).toHaveLength(3);
     expect(rows[0]?.getAttribute("data-destination")).toBe("intervals");
     expect(rows[1]?.getAttribute("data-destination")).toBe("strava");
+    expect(rows[2]?.getAttribute("data-destination")).toBe("garmin");
 
     // The Intervals.icu row: the primary destination, unchanged.
     expect(rows[0]?.querySelector(".sb-screen-sync__destination-name")?.textContent).toBe(
@@ -285,8 +286,10 @@ describe("ScreenSync destination list (UI-48, SYNC-11)", () => {
     });
     const { screen } = await mountScreen({ overrides: { sync_status: () => status } });
     const rows = screen.querySelectorAll<HTMLElement>(".sb-screen-sync__destination");
-    expect(rows).toHaveLength(2);
+    expect(rows).toHaveLength(3);
     expect(rows[1]?.hidden).toBe(true);
+    // The Garmin tile is the default fixture record, not a Strava row.
+    expect(rows[2]?.hidden).toBe(false);
   });
 });
 

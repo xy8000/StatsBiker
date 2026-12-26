@@ -144,8 +144,11 @@ fn sync_summary() -> SyncStatusDto {
             },
         ],
         // The diagnostics summary is the RC-11 status only: it carries no
-        // field mapping (UI-48).
+        // field mapping (UI-48), no athlete-value read and no Garmin record
+        // (UI-49).
         field_mapping: None,
+        athlete_values: None,
+        garmin_import: None,
     }
 }
 
