@@ -21,7 +21,8 @@ use sb_ports::{
     SyncDestination, SyncQueuePort, SyncSwitchKind, SyncSwitchesPort, UploadOutcome, UploadReport,
 };
 use sb_testkit::{
-    FakeRideFile, FakeUpload, InMemoryLog, InMemorySecrets, InMemorySyncQueue, InMemorySyncSwitches,
+    DEFAULT_FIELD_MAPPINGS, FakeRideFile, FakeUpload, InMemoryLog, InMemorySecrets,
+    InMemorySyncQueue, InMemorySyncSwitches,
 };
 
 const START_MS: u64 = 1_797_444_000_000;
@@ -133,6 +134,7 @@ impl Harness {
             SyncRunPorts {
                 destination: DESTINATION,
                 switches: &self.switches,
+                field_mapping: &DEFAULT_FIELD_MAPPINGS,
                 queue: &mut self.queue,
                 secrets: &self.secrets,
                 log: &self.log,
@@ -311,7 +313,7 @@ fn a_due_run_uploads_once_records_synced_with_the_remote_id_and_drops_the_queue_
     assert_eq!(requests[0].ride_id, ride);
     assert_eq!(requests[0].external_id, "statsbiker:ride-1797444000000");
     assert_eq!(requests[0].file_name, "ride-1797444000000.fit");
-    assert_eq!(requests[0].name, "Free ride");
+    assert_eq!(requests[0].name.as_deref(), Some("Free ride"));
     assert_eq!(
         requests[0].fit_bytes,
         FakeRideFile::rendered_bytes(&model, ExportFormat::Fit)
@@ -997,6 +999,7 @@ fn the_manual_run_attempts_a_waiting_row_early_and_records_actor_manual() {
         SyncRunPorts {
             destination: DESTINATION,
             switches: &h.switches,
+            field_mapping: &DEFAULT_FIELD_MAPPINGS,
             queue: &mut h.queue,
             secrets: &h.secrets,
             log: &h.log,
@@ -1026,6 +1029,7 @@ fn the_manual_run_attempts_a_waiting_row_early_and_records_actor_manual() {
         SyncRunPorts {
             destination: DESTINATION,
             switches: &h.switches,
+            field_mapping: &DEFAULT_FIELD_MAPPINGS,
             queue: &mut h.queue,
             secrets: &h.secrets,
             log: &h.log,
@@ -1056,6 +1060,7 @@ fn the_manual_run_attempts_a_waiting_row_early_and_records_actor_manual() {
         SyncRunPorts {
             destination: DESTINATION,
             switches: &h.switches,
+            field_mapping: &DEFAULT_FIELD_MAPPINGS,
             queue: &mut h.queue,
             secrets: &h.secrets,
             log: &h.log,
@@ -1079,6 +1084,7 @@ fn the_manual_run_attempts_a_waiting_row_early_and_records_actor_manual() {
         SyncRunPorts {
             destination: DESTINATION,
             switches: &h.switches,
+            field_mapping: &DEFAULT_FIELD_MAPPINGS,
             queue: &mut h.queue,
             secrets: &h.secrets,
             log: &h.log,

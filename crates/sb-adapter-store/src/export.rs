@@ -92,6 +92,10 @@ impl StoreExportPort for FullStoreExport<'_> {
         // credential section carries the keystore reference, the last four
         // and the record's own fields only.
         doc.insert("sync_switches".to_string(), export_sync_switches(&tx)?);
+        doc.insert(
+            "sync_field_mapping".to_string(),
+            export_sync_field_mapping(&tx)?,
+        );
         doc.insert("sync_queue".to_string(), export_sync_queue(&tx)?);
         doc.insert("ride_sync_state".to_string(), export_ride_sync_state(&tx)?);
         doc.insert(
@@ -589,6 +593,31 @@ fn export_sync_switches(conn: &Connection) -> Result<Value, PortError> {
             col("planned_workouts", Kind::Bool),
             col("template_library", Kind::Bool),
             col("ride_upload", Kind::Bool),
+        ],
+    )?))
+}
+
+/// The per-destination field mapping (`sync_field_mapping`, migration 31,
+/// BE-81, SYNC-12): the four fields' source values and opt-out flags per
+/// outbound destination, ordered `destination ASC`. Empty when no mapping was
+/// ever written (the drawn defaults are the port's read of a missing row).
+fn export_sync_field_mapping(conn: &Connection) -> Result<Value, PortError> {
+    Ok(Value::Array(rows(
+        conn,
+        "SELECT destination, name_source, name_enabled, description_source, \
+                description_enabled, privacy_source, privacy_enabled, sport_type_source, \
+                sport_type_enabled FROM sync_field_mapping ORDER BY destination ASC",
+        &[],
+        &[
+            col("destination", Kind::Text),
+            col("name_source", Kind::Text),
+            col("name_enabled", Kind::Bool),
+            col("description_source", Kind::Text),
+            col("description_enabled", Kind::Bool),
+            col("privacy_source", Kind::Text),
+            col("privacy_enabled", Kind::Bool),
+            col("sport_type_source", Kind::Text),
+            col("sport_type_enabled", Kind::Bool),
         ],
     )?))
 }

@@ -1972,6 +1972,7 @@ impl ShellInner {
             &runtime.log,
             &runtime.log,
             &runtime.log,
+            &runtime.log,
             &files,
             port,
             ride_id,
@@ -2368,6 +2369,7 @@ impl ShellInner {
                 let ports = SyncRunPorts {
                     destination,
                     switches: &runtime.log,
+                    field_mapping: &runtime.log,
                     queue: &mut *sync_store,
                     secrets: runtime.secrets.as_ref(),
                     log: &runtime.log,

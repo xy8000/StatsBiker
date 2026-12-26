@@ -34,7 +34,7 @@ use sb_testkit::{FakeIntervalsServer, FakeProbe, FakeTrainer, InMemorySecrets, M
 
 const EPOCH_MS: u64 = 1_797_444_000_000;
 const SLOW_TICK: Duration = Duration::from_secs(600);
-const CURRENT_SCHEMA_VERSION: u32 = 30;
+const CURRENT_SCHEMA_VERSION: u32 = 31;
 const DUMMY_KEY: &str = "test-key-not-real";
 
 static NEXT: AtomicU64 = AtomicU64::new(0);

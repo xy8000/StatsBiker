@@ -60,6 +60,7 @@ mod ride;
 mod schema;
 mod settings;
 mod sync_credentials;
+mod sync_field_mapping;
 mod sync_queue;
 mod sync_remote_check;
 mod sync_switches;

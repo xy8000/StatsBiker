@@ -19,9 +19,9 @@ use sb_domain::{
 };
 use sb_ports::{DeletionReason, PortError, RetentionPort, RideLogPort, SchemaPort};
 
-/// The newest shipped migration this build carries (migration 30:
-/// the strava destination, BE-80).
-const CURRENT_VERSION: u32 = 30;
+/// The newest shipped migration this build carries (migration 31:
+/// the sync field mapping, BE-81).
+const CURRENT_VERSION: u32 = 31;
 /// The version before it — the store an upgrade finds (migrations 1–27, no
 /// `schema_history` table yet).
 const PREVIOUS_VERSION: u32 = 27;
@@ -130,7 +130,7 @@ fn seed_free(store: &mut SqliteStore, ride: &str, started_at_epoch_ms: u64, powe
 fn rewind_to_previous_version(dir: &TempDir) {
     let raw = Connection::open(db_path(dir)).expect("the raw connection opens");
     raw.execute_batch(
-        "DROP TABLE schema_history; DROP TABLE setup_state; PRAGMA user_version = 27;",
+        "DROP TABLE schema_history; DROP TABLE setup_state; DROP TABLE sync_field_mapping; PRAGMA user_version = 27;",
     )
     .expect("the store rewinds to the previous schema");
 }
@@ -506,7 +506,7 @@ fn the_newest_backup_is_the_one_the_status_names_and_the_rollback_restores() {
     let status = store.schema_status().expect("the status reads");
     assert_eq!(
         status.version, CURRENT_VERSION,
-        "a 30 store migrates nothing"
+        "a store at the newest migration migrates nothing"
     );
     let backup = status.backup.expect("a backup is named");
     assert_eq!(backup.file_name, later, "the newest stamp wins");

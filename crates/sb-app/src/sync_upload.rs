@@ -39,8 +39,9 @@
 
 use sb_domain::{ExportFormat, RideId, external_id};
 use sb_ports::{
-    HistoryPort, RideFilePort, RideLogPort, Secret, SyncDestination, SyncSwitchKind,
-    SyncSwitchesPort, UploadPort, UploadReport, UploadRequest,
+    FieldMapping, HistoryPort, RideFilePort, RideLogPort, Secret, SyncDestination,
+    SyncFieldMappingPort, SyncSwitchKind, SyncSwitchesPort, UploadFields, UploadPort, UploadReport,
+    UploadRequest,
 };
 
 use crate::error::AppError;
@@ -68,8 +69,62 @@ pub(crate) fn activity_name(workout_name: Option<&str>, free_ride: bool, ride: &
     }
 }
 
+/// The duration text the ride notes carry (SYNC-12, BE-81): whole seconds
+/// below one minute, whole minutes below one hour, then `h mm min` — computed
+/// by the core from the stored ride's own duration, no clock.
+pub(crate) fn duration_text(duration_ms: i64) -> String {
+    let seconds = duration_ms.max(0) / 1_000;
+    if seconds < 60 {
+        return format!("{seconds} s");
+    }
+    let minutes = seconds / 60;
+    if minutes < 60 {
+        return format!("{minutes} min");
+    }
+    format!("{} h {:02} min", minutes / 60, minutes % 60)
+}
+
+/// The ride's notes (SYNC-12, BE-81): the description line the app writes to
+/// a destination when its `description` field is on — the DSN-07 frame names
+/// the source `Ride notes`.
+///
+/// The native ride record carries no free-text notes field, so the line is
+/// built from the ride's own stored facts only (DATA-13, no clock, no template
+/// read): the ride's title and its duration as the core formats it
+/// (`Sweet Spot 3 × 20 · 45 min`, `Free ride · 32 min`). Nothing is invented
+/// beyond those stored facts.
+pub(crate) fn ride_notes(title: &str, duration_ms: i64) -> String {
+    format!("{title} · {}", duration_text(duration_ms))
+}
+
+/// The mapped fields one upload request carries (SYNC-12, BE-81): the
+/// destination's stored mapping decides per field whether it is sent at all
+/// (`None` when opted out — the field is absent from the request) and the
+/// field's own source value decides what is written.
+///
+/// - `name` — the ride title (`activity_name`) while `name` is on;
+/// - `description` — the ride notes ([`ride_notes`]) while `description` is
+///   on; the DSN-07 default is off;
+/// - `private` — `Some(true)` while `privacy` is on (`Private`);
+/// - `sport_type` — the mapping's own source value while `sport_type` is on
+///   (`Ride`).
+pub(crate) fn upload_fields(mapping: &FieldMapping, title: &str, duration_ms: i64) -> UploadFields {
+    UploadFields {
+        name: mapping.name.enabled.then(|| title.to_owned()),
+        description: mapping
+            .description
+            .enabled
+            .then(|| ride_notes(title, duration_ms)),
+        private: mapping.privacy.enabled.then_some(true),
+        sport_type: mapping
+            .sport_type
+            .enabled
+            .then(|| mapping.sport_type.source.clone()),
+    }
+}
+
 /// Upload one finalised ride to `destination` — one attempt (BE-56, BE-80,
-/// SYNC-01, SYNC-03, SYNC-16).
+/// BE-81, SYNC-01, SYNC-03, SYNC-12, SYNC-16).
 ///
 /// `switches` is read **first** and an off `ride_upload` of the destination
 /// refuses with [`AppError::RideUploadOff`] before any other port is called.
@@ -79,18 +134,21 @@ pub(crate) fn activity_name(workout_name: Option<&str>, free_ride: bool, ride: &
 ///
 /// Otherwise the ride's stored record is rendered to FIT through `file` (via
 /// the export gate [`read_for_export`], so the bytes are the rendering the
-/// athlete's own FIT export writes), the request carries the destination and
-/// `external_id = statsbiker:<ride id>` (the one rule in
-/// `sb_domain::external_id`) and the port's [`UploadReport`] is answered as it
-/// came back. `upload` is that destination's adapter (one `UploadPort` per
-/// destination, wired in the shell — SYNC-11). The credential crosses as a
-/// [`Secret`] and is never printed.
+/// athlete's own FIT export writes), the destination's stored field mapping
+/// (`mapping`, SYNC-12) decides which of the four fields the request carries
+/// — an opted-out field is `None` in the request and therefore absent from
+/// what the adapter sends, and a changed mapping applies to this very attempt
+/// — and the port's [`UploadReport`] is answered as it came back. `upload` is
+/// that destination's adapter (one `UploadPort` per destination, wired in the
+/// shell — SYNC-11). The credential crosses as a [`Secret`] and is never
+/// printed.
 #[allow(clippy::too_many_arguments)]
 pub fn upload_finalised_ride(
     destination: SyncDestination,
     log: &dyn RideLogPort,
     history: &dyn HistoryPort,
     switches: &dyn SyncSwitchesPort,
+    mapping: &dyn SyncFieldMappingPort,
     file: &dyn RideFilePort,
     upload: &dyn UploadPort,
     ride_id: &str,
@@ -124,16 +182,18 @@ pub fn upload_finalised_ride(
     let fit_bytes = file.render(&stored.model, ExportFormat::Fit)?;
 
     // 5. One request: the one definition of external_id, the FIT bytes, the
-    //    activity name and the credential in its redacted newtype.
+    //    mapped fields (SYNC-12) and the credential in its redacted newtype.
+    let title = activity_name(
+        stored.model.snapshot.workout_name.as_deref(),
+        stored.free_ride,
+        &ride,
+    );
+    let stored_mapping = mapping.field_mapping(destination)?;
     let request = UploadRequest {
         destination,
         external_id: external_id(&ride),
         file_name: fit_file_name(&ride),
-        name: activity_name(
-            stored.model.snapshot.workout_name.as_deref(),
-            stored.free_ride,
-            &ride,
-        ),
+        fields: upload_fields(&stored_mapping, &title, stored.model.duration_ms),
         ride_id: ride,
         fit_bytes,
         api_key: api_key.clone(),
@@ -171,5 +231,62 @@ mod tests {
             "ride-1797444000000",
             "a plan-less legacy ride is named by its ride id"
         );
+    }
+
+    #[test]
+    fn the_duration_text_is_seconds_then_minutes_then_hours_and_minutes() {
+        assert_eq!(duration_text(0), "0 s");
+        assert_eq!(duration_text(-5_000), "0 s");
+        assert_eq!(duration_text(59_999), "59 s");
+        assert_eq!(duration_text(60_000), "1 min");
+        assert_eq!(duration_text(2_700_000), "45 min");
+        assert_eq!(duration_text(3_599_999), "59 min");
+        assert_eq!(duration_text(3_600_000), "1 h 00 min");
+        assert_eq!(duration_text(3_930_000), "1 h 05 min");
+        assert_eq!(duration_text(7_200_000), "2 h 00 min");
+    }
+
+    #[test]
+    fn the_ride_notes_are_the_title_and_the_duration_of_the_stored_ride() {
+        assert_eq!(
+            ride_notes("Sweet Spot 3 × 20", 2_700_000),
+            "Sweet Spot 3 × 20 · 45 min"
+        );
+        assert_eq!(ride_notes("Free ride", 1_920_000), "Free ride · 32 min");
+    }
+
+    #[test]
+    fn the_mapped_fields_follow_the_mapping_defaults_and_its_opt_outs() {
+        let defaults = FieldMapping::defaults(SyncDestination::Strava);
+        let fields = upload_fields(&defaults, "Sweet Spot 3 × 20", 2_700_000);
+        assert_eq!(fields.name.as_deref(), Some("Sweet Spot 3 × 20"));
+        assert_eq!(
+            fields.description, None,
+            "Description is opted out by default"
+        );
+        assert_eq!(fields.private, Some(true));
+        assert_eq!(fields.sport_type.as_deref(), Some("Ride"));
+
+        // Turning Description on adds the ride notes; opting Privacy and
+        // Sport type out removes those fields; opting Name out removes the
+        // name — the other fields are unchanged.
+        let mut mapping = defaults.clone();
+        mapping.set_enabled(sb_ports::FieldMappingField::Description, true);
+        mapping.set_enabled(sb_ports::FieldMappingField::Privacy, false);
+        mapping.set_enabled(sb_ports::FieldMappingField::SportType, false);
+        let fields = upload_fields(&mapping, "Sweet Spot 3 × 20", 2_700_000);
+        assert_eq!(fields.name.as_deref(), Some("Sweet Spot 3 × 20"));
+        assert_eq!(
+            fields.description.as_deref(),
+            Some("Sweet Spot 3 × 20 · 45 min")
+        );
+        assert_eq!(fields.private, None);
+        assert_eq!(fields.sport_type, None);
+
+        let mut mapping = defaults.clone();
+        mapping.set_enabled(sb_ports::FieldMappingField::Name, false);
+        let fields = upload_fields(&mapping, "Sweet Spot 3 × 20", 2_700_000);
+        assert_eq!(fields.name, None);
+        assert_eq!(fields.private, Some(true));
     }
 }

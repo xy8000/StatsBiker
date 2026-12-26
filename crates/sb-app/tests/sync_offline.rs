@@ -22,8 +22,8 @@ use sb_ports::{
     SyncSwitchesPort,
 };
 use sb_testkit::{
-    FakeRideFile, InMemoryLog, InMemorySecrets, InMemorySyncQueue, InMemorySyncSwitches,
-    PanickingUpload,
+    DEFAULT_FIELD_MAPPINGS, FakeRideFile, InMemoryLog, InMemorySecrets, InMemorySyncQueue,
+    InMemorySyncSwitches, PanickingUpload,
 };
 
 const START_MS: u64 = 1_797_444_000_000;
@@ -137,6 +137,7 @@ impl Offline {
             SyncRunPorts {
                 destination: DESTINATION,
                 switches: &self.switches,
+                field_mapping: &DEFAULT_FIELD_MAPPINGS,
                 queue: &mut self.queue,
                 secrets: &self.secrets,
                 log: &self.log,
@@ -180,6 +181,7 @@ fn with_every_switch_off_the_finish_path_and_the_upload_seam_make_zero_upload_ca
         &off.log,
         &off.log,
         &off.switches,
+        &DEFAULT_FIELD_MAPPINGS,
         &off.file,
         &off.upload,
         ride.as_str(),
@@ -267,6 +269,7 @@ fn with_ride_upload_on_no_credential_an_empty_keystore_or_an_empty_queue_makes_z
         SyncRunPorts {
             destination: DESTINATION,
             switches: &off.switches,
+            field_mapping: &DEFAULT_FIELD_MAPPINGS,
             queue: &mut empty,
             secrets: &off.secrets,
             log: &off.log,

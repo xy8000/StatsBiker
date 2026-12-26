@@ -78,6 +78,7 @@ pub fn repair(
     let SyncRunPorts {
         destination,
         switches,
+        field_mapping,
         queue,
         secrets,
         log,
@@ -149,6 +150,7 @@ pub fn repair(
         log,
         history,
         switches,
+        field_mapping,
         file,
         upload,
         credential,

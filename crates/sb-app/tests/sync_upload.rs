@@ -17,7 +17,9 @@ use sb_ports::{
     DeletionReason, DuplicatesPort, PortError, RetentionPort, RideLogPort, Secret, SyncDestination,
     SyncSwitchKind, SyncSwitchesPort, UploadOutcome, UploadReport,
 };
-use sb_testkit::{FakeRideFile, FakeUpload, InMemoryLog, InMemorySyncSwitches};
+use sb_testkit::{
+    DEFAULT_FIELD_MAPPINGS, FakeRideFile, FakeUpload, InMemoryLog, InMemorySyncSwitches,
+};
 
 const START_MS: u64 = 1_797_444_000_000;
 const DUMMY_KEY: &str = "test-key-not-real";
@@ -155,6 +157,7 @@ fn with_ride_upload_off_the_call_refuses_and_no_other_port_is_called() {
         &log,
         &log,
         &fresh,
+        &DEFAULT_FIELD_MAPPINGS,
         &file,
         &upload,
         ride.as_str(),
@@ -175,6 +178,7 @@ fn with_ride_upload_off_the_call_refuses_and_no_other_port_is_called() {
         &log,
         &log,
         &others,
+        &DEFAULT_FIELD_MAPPINGS,
         &file,
         &upload,
         ride.as_str(),
@@ -209,6 +213,7 @@ fn a_finalised_ride_uploads_the_fit_render_with_the_stable_external_id() {
         &log,
         &log,
         &switches,
+        &DEFAULT_FIELD_MAPPINGS,
         &file,
         &upload,
         ride.as_str(),
@@ -242,7 +247,7 @@ fn a_finalised_ride_uploads_the_fit_render_with_the_stable_external_id() {
     assert_eq!(request.ride_id, ride);
     assert_eq!(request.external_id, "statsbiker:ride-1797444000000");
     assert_eq!(request.file_name, "ride-1797444000000.fit");
-    assert_eq!(request.name, "Sweet Spot 3 × 20");
+    assert_eq!(request.name.as_deref(), Some("Sweet Spot 3 × 20"));
     assert_eq!(
         request.fit_bytes, renders[0].bytes,
         "the rendered FIT bytes"
@@ -266,6 +271,7 @@ fn a_second_call_sends_the_same_external_id_and_the_all_dups_answer_is_already_s
         &log,
         &log,
         &switches,
+        &DEFAULT_FIELD_MAPPINGS,
         &file,
         &upload,
         ride.as_str(),
@@ -283,6 +289,7 @@ fn a_second_call_sends_the_same_external_id_and_the_all_dups_answer_is_already_s
         &log,
         &log,
         &switches,
+        &DEFAULT_FIELD_MAPPINGS,
         &file,
         &upload,
         ride.as_str(),
@@ -337,6 +344,7 @@ fn an_unknown_unfinished_or_tombstoned_ride_is_refused_non_retryably() {
             &log,
             &log,
             &switches,
+            &DEFAULT_FIELD_MAPPINGS,
             &file,
             &upload,
             ride_id,
@@ -375,6 +383,7 @@ fn a_merged_duplicate_is_refused_and_only_the_primary_uploads() {
         &log,
         &log,
         &switches,
+        &DEFAULT_FIELD_MAPPINGS,
         &file,
         &upload,
         duplicate.as_str(),
@@ -398,6 +407,7 @@ fn a_merged_duplicate_is_refused_and_only_the_primary_uploads() {
         &log,
         &log,
         &switches,
+        &DEFAULT_FIELD_MAPPINGS,
         &file,
         &upload,
         primary.as_str(),
@@ -425,6 +435,7 @@ fn a_free_ride_is_named_free_ride_and_a_plan_less_ride_keeps_its_id() {
         &log,
         &log,
         &switches,
+        &DEFAULT_FIELD_MAPPINGS,
         &file,
         &upload,
         free.as_str(),
@@ -436,6 +447,7 @@ fn a_free_ride_is_named_free_ride_and_a_plan_less_ride_keeps_its_id() {
         &log,
         &log,
         &switches,
+        &DEFAULT_FIELD_MAPPINGS,
         &file,
         &upload,
         plan_less.as_str(),
@@ -445,8 +457,8 @@ fn a_free_ride_is_named_free_ride_and_a_plan_less_ride_keeps_its_id() {
 
     let requests = upload.requests();
     assert_eq!(requests.len(), 2);
-    assert_eq!(requests[0].name, "Free ride");
-    assert_eq!(requests[1].name, "ride-legacy");
+    assert_eq!(requests[0].name.as_deref(), Some("Free ride"));
+    assert_eq!(requests[1].name.as_deref(), Some("ride-legacy"));
     assert_eq!(requests[1].external_id, "statsbiker:ride-legacy");
 }
 
@@ -474,6 +486,7 @@ fn the_ports_report_passes_through_unchanged_and_a_render_error_uploads_nothing(
         &log,
         &log,
         &switches,
+        &DEFAULT_FIELD_MAPPINGS,
         &file,
         &upload,
         ride.as_str(),
@@ -492,6 +505,7 @@ fn the_ports_report_passes_through_unchanged_and_a_render_error_uploads_nothing(
         &log,
         &log,
         &switches,
+        &DEFAULT_FIELD_MAPPINGS,
         &failing_file,
         &uploads,
         ride.as_str(),
@@ -516,6 +530,7 @@ fn the_ports_report_passes_through_unchanged_and_a_render_error_uploads_nothing(
         &log,
         &log,
         &switches,
+        &DEFAULT_FIELD_MAPPINGS,
         &file,
         &failing_upload,
         ride.as_str(),
@@ -528,4 +543,130 @@ fn the_ports_report_passes_through_unchanged_and_a_render_error_uploads_nothing(
     );
     assert!(err.is_retryable(), "a dropped link is retryable");
     assert_eq!(failing_upload.call_count(), 1);
+}
+
+#[test]
+fn the_default_mapping_sends_name_privacy_and_sport_type_and_no_description() {
+    let mut log = InMemoryLog::default();
+    let ride = seed_planned(&mut log, "ride-mapping-defaults");
+    let switches = switches(true, false);
+    let file = FakeRideFile::new();
+    let upload = FakeUpload::new();
+    let key = Secret::new(DUMMY_KEY);
+
+    upload_finalised_ride(
+        SyncDestination::Intervals,
+        &log,
+        &log,
+        &switches,
+        &DEFAULT_FIELD_MAPPINGS,
+        &file,
+        &upload,
+        ride.as_str(),
+        &key,
+    )
+    .expect("the upload answers a report");
+
+    let requests = upload.requests();
+    assert_eq!(requests.len(), 1);
+    let request = &requests[0];
+    assert_eq!(request.name.as_deref(), Some("Sweet Spot 3 × 20"));
+    assert_eq!(
+        request.description, None,
+        "Description is off by default (DSN-07 frame): the request carries no description"
+    );
+    assert_eq!(request.private, Some(true), "Privacy `Private` is on");
+    assert_eq!(
+        request.sport_type.as_deref(),
+        Some("Ride"),
+        "Sport type `Ride` is on"
+    );
+}
+
+#[test]
+fn a_changed_mapping_applies_to_the_next_attempt_and_an_opted_out_field_is_absent() {
+    use sb_ports::{FieldMappingField, SyncFieldMappingPort};
+    use sb_testkit::InMemoryFieldMappings;
+
+    let mut log = InMemoryLog::default();
+    let ride = seed_planned(&mut log, "ride-mapping-changed");
+    let switches = switches(true, false);
+    let file = FakeRideFile::new();
+    let upload = FakeUpload::new();
+    let key = Secret::new(DUMMY_KEY);
+
+    // The stored mapping starts at the drawn defaults.
+    let mut mapping = InMemoryFieldMappings::new();
+    assert_eq!(
+        mapping.field_mapping(SyncDestination::Intervals).unwrap(),
+        sb_ports::FieldMapping::defaults(SyncDestination::Intervals)
+    );
+    upload_finalised_ride(
+        SyncDestination::Intervals,
+        &log,
+        &log,
+        &switches,
+        &mapping,
+        &file,
+        &upload,
+        ride.as_str(),
+        &key,
+    )
+    .expect("the first upload answers a report");
+
+    // The athlete changes the mapping: description on, name/privacy/sport type
+    // opted out. The next attempt carries exactly that — and the opted-out
+    // fields are absent (`None`), never sent empty.
+    mapping
+        .set_field_enabled(
+            SyncDestination::Intervals,
+            FieldMappingField::Description,
+            true,
+        )
+        .unwrap();
+    mapping
+        .set_field_enabled(SyncDestination::Intervals, FieldMappingField::Name, false)
+        .unwrap();
+    mapping
+        .set_field_enabled(
+            SyncDestination::Intervals,
+            FieldMappingField::Privacy,
+            false,
+        )
+        .unwrap();
+    mapping
+        .set_field_enabled(
+            SyncDestination::Intervals,
+            FieldMappingField::SportType,
+            false,
+        )
+        .unwrap();
+    upload_finalised_ride(
+        SyncDestination::Intervals,
+        &log,
+        &log,
+        &switches,
+        &mapping,
+        &file,
+        &upload,
+        ride.as_str(),
+        &key,
+    )
+    .expect("the second upload answers a report");
+
+    let requests = upload.requests();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(
+        requests[0].description, None,
+        "the first attempt followed the defaults"
+    );
+    let second = &requests[1];
+    assert_eq!(second.name, None, "the name is opted out");
+    assert_eq!(
+        second.description.as_deref(),
+        Some("Sweet Spot 3 × 20 · 3 s"),
+        "the changed mapping applies to the next attempt: the ride notes line"
+    );
+    assert_eq!(second.private, None, "the privacy is opted out");
+    assert_eq!(second.sport_type, None, "the sport type is opted out");
 }

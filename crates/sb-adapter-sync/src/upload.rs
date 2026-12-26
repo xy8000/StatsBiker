@@ -10,10 +10,15 @@
 //! `ureq`'s API, never on a raw `TcpStream`.
 //!
 //! **The request** (D-V4-6, read from Intervals.icu's API docs 2026-12-22):
-//! `POST {base}/api/v1/athlete/0/activities?external_id=<external_id>&name=<name>`
+//! `POST {base}/api/v1/athlete/0/activities?external_id=<external_id>&name=<name>[&description=<description>]`
 //! as `multipart/form-data` with the one part `file` = the ride's FIT bytes
 //! (`application/octet-stream`, the request's `file_name`), HTTP Basic
-//! `API_KEY:<key>` (`athlete id 0` = the athlete the key belongs to).
+//! `API_KEY:<key>` (`athlete id 0` = the athlete the key belongs to). The
+//! `name` and `description` query parameters are the destination's mapped
+//! fields (SYNC-12, BE-81): each is sent only while the destination's field
+//! mapping has it on — an opted-out field is absent from the request.
+//! Intervals.icu has no parameter for the privacy or the sport type, so those
+//! two mapped fields are not sent here.
 //!
 //! **The answer** (D-V4-6/D-V4-10):
 //!
@@ -186,13 +191,20 @@ impl UploadPort for IntervalsUpload {
             .map_err(|_| PortError::Unavailable("invalid multipart mime type"))?;
         let form = Form::new().part(FILE_PART_NAME, part);
         let url = format!("{}{ACTIVITIES_PATH}", self.base_url);
-        let answer = self
+        let mut request_builder = self
             .agent
             .post(&url)
             .header("Authorization", secrets.authorization.as_str())
-            .query("external_id", request.external_id.as_str())
-            .query("name", request.name.as_str())
-            .send(form);
+            .query("external_id", request.external_id.as_str());
+        // SYNC-12, BE-81: the mapped fields the endpoint accepts as query
+        // parameters; an opted-out field is absent from the request.
+        if let Some(name) = &request.fields.name {
+            request_builder = request_builder.query("name", name.as_str());
+        }
+        if let Some(description) = &request.fields.description {
+            request_builder = request_builder.query("description", description.as_str());
+        }
+        let answer = request_builder.send(form);
 
         match answer {
             Ok(response) => Ok(report_for_response(response, &secrets)),
@@ -1382,7 +1394,10 @@ mod tests {
             external_id: "statsbiker:ride-0001".to_string(),
             file_name: "ride.fit".to_string(),
             fit_bytes: b"FIT".to_vec(),
-            name: "Sweet spot".to_string(),
+            fields: sb_ports::UploadFields {
+                name: Some("Sweet spot".to_string()),
+                ..sb_ports::UploadFields::default()
+            },
             api_key: Secret::new("test-key-not-real"),
         };
         let debug = format!("{request:?}");

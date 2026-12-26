@@ -36,7 +36,12 @@ fn upload_request() -> UploadRequest {
         external_id: EXTERNAL_ID.to_string(),
         file_name: FILE_NAME.to_string(),
         fit_bytes: FIT_BYTES.to_vec(),
-        name: ACTIVITY_NAME.to_string(),
+        fields: sb_ports::UploadFields {
+            name: Some(ACTIVITY_NAME.to_string()),
+            description: None,
+            private: None,
+            sport_type: None,
+        },
         api_key: Secret::new(DUMMY_TOKEN),
     }
 }
@@ -289,4 +294,81 @@ fn the_default_base_url_is_stravas_and_the_client_debug_prints_no_token() {
     let request = upload_request();
     let debug = format!("{request:?}");
     assert!(!debug.contains(DUMMY_TOKEN), "{debug}");
+}
+
+#[test]
+fn the_mapped_fields_arrive_as_the_adapters_own_documented_form_fields() {
+    let server = FakeIntervalsServer::start();
+    server.script(FakeAnswer::strava_upload_created(UPLOAD_ID));
+    let mut request = upload_request();
+    request.fields = sb_ports::UploadFields {
+        name: Some(ACTIVITY_NAME.to_string()),
+        description: Some("Sweet Spot 3 × 20 · 45 min".to_string()),
+        private: Some(true),
+        sport_type: Some("Ride".to_string()),
+    };
+    let report = uploader(&server).upload(&request).expect("upload report");
+    assert_eq!(report.outcome, UploadOutcome::Uploaded);
+    let captured = server.last_request().expect("the upload was captured");
+    assert_eq!(
+        captured.form_field("name").as_deref(),
+        Some(ACTIVITY_NAME),
+        "the name mapping is the form's name field"
+    );
+    assert_eq!(
+        captured.form_field("description").as_deref(),
+        Some("Sweet Spot 3 × 20 · 45 min"),
+        "the description mapping is the form's description field"
+    );
+    assert_eq!(
+        captured.form_field("visibility").as_deref(),
+        Some("only_me"),
+        "the privacy mapping is the documented visibility restriction"
+    );
+    assert_eq!(
+        captured.form_field("sport_type").as_deref(),
+        Some("Ride"),
+        "the sport type mapping is the form's sport_type field"
+    );
+    // The fixed parts are still there: data_type, external_id and the file.
+    assert_eq!(captured.form_field("data_type").as_deref(), Some("fit"));
+    assert_eq!(
+        captured.form_field("external_id").as_deref(),
+        Some(EXTERNAL_ID)
+    );
+    captured.assert_file_part(FIT_BYTES);
+}
+
+#[test]
+fn an_opted_out_field_is_absent_from_the_strava_request() {
+    let server = FakeIntervalsServer::start();
+    server.script(FakeAnswer::strava_upload_created(UPLOAD_ID));
+    let mut request = upload_request();
+    request.fields = sb_ports::UploadFields {
+        name: None,
+        description: None,
+        private: None,
+        sport_type: None,
+    };
+    let report = uploader(&server).upload(&request).expect("upload report");
+    assert_eq!(report.outcome, UploadOutcome::Uploaded);
+    let captured = server.last_request().expect("the upload was captured");
+    for field in ["name", "description", "visibility", "sport_type"] {
+        assert_eq!(
+            captured.form_field(field),
+            None,
+            "the opted-out field {field} is absent from the request"
+        );
+        assert!(
+            !captured.part_names().contains(&field),
+            "no part named {field} is sent: {:?}",
+            captured.part_names()
+        );
+    }
+    assert_eq!(captured.form_field("data_type").as_deref(), Some("fit"));
+    assert_eq!(
+        captured.form_field("external_id").as_deref(),
+        Some(EXTERNAL_ID)
+    );
+    captured.assert_file_part(FIT_BYTES);
 }

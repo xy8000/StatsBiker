@@ -37,7 +37,12 @@ fn upload_request() -> UploadRequest {
         external_id: EXTERNAL_ID.to_string(),
         file_name: FILE_NAME.to_string(),
         fit_bytes: FIT_BYTES.to_vec(),
-        name: ACTIVITY_NAME.to_string(),
+        fields: sb_ports::UploadFields {
+            name: Some(ACTIVITY_NAME.to_string()),
+            description: None,
+            private: None,
+            sport_type: None,
+        },
         api_key: Secret::new(DUMMY_KEY),
     }
 }
@@ -349,7 +354,7 @@ fn query_values_are_percent_encoded_for_names_with_special_characters() {
     let server = FakeIntervalsServer::start();
     server.script_upload_created("i1");
     let mut request = upload_request();
-    request.name = "Sweet spot & 3x10 = 30/30".to_string();
+    request.fields.name = Some("Sweet spot & 3x10 = 30/30".to_string());
     let report = uploader(&server).upload(&request).expect("upload report");
     assert_eq!(report.outcome, UploadOutcome::Uploaded);
     let captured = server.last_request().expect("captured");
@@ -474,6 +479,47 @@ fn the_intervals_client_refuses_every_strava_destination_request_before_a_socket
         0,
         "no request is sent for a foreign destination"
     );
+}
+
+#[test]
+fn the_mapped_description_is_a_query_parameter_and_an_opted_out_field_is_absent() {
+    let server = FakeIntervalsServer::start();
+    server.script_upload_created("i1");
+    let mut request = upload_request();
+    request.fields = sb_ports::UploadFields {
+        name: Some(ACTIVITY_NAME.to_string()),
+        description: Some("Sweet spot · 45 min".to_string()),
+        private: Some(true),
+        sport_type: Some("Ride".to_string()),
+    };
+    let report = uploader(&server).upload(&request).expect("upload report");
+    assert_eq!(report.outcome, UploadOutcome::Uploaded);
+    let captured = server.last_request().expect("captured");
+    assert_eq!(captured.query_param("name").as_deref(), Some(ACTIVITY_NAME));
+    assert_eq!(
+        captured.query_param("description").as_deref(),
+        Some("Sweet spot · 45 min"),
+        "the mapped description travels as the documented description query parameter"
+    );
+    captured.assert_external_id(RIDE_ID);
+
+    // Opting a field out removes the query parameter: the request carries no
+    // `name`, no `description` and the external_id alone.
+    let server = FakeIntervalsServer::start();
+    server.script_upload_created("i1");
+    let mut request = upload_request();
+    request.fields = sb_ports::UploadFields {
+        name: None,
+        description: None,
+        private: None,
+        sport_type: None,
+    };
+    let report = uploader(&server).upload(&request).expect("upload report");
+    assert_eq!(report.outcome, UploadOutcome::Uploaded);
+    let captured = server.last_request().expect("captured");
+    assert_eq!(captured.query_param("name"), None);
+    assert_eq!(captured.query_param("description"), None);
+    captured.assert_external_id(RIDE_ID);
 }
 
 fn civil_from_days(days: i64) -> (i64, u32, u32) {

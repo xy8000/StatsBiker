@@ -23,6 +23,7 @@ pub mod screen_awake;
 pub mod secret;
 pub mod settings;
 pub mod sync_credentials;
+pub mod sync_field_mapping;
 pub mod sync_queue;
 pub mod sync_remote_check;
 pub mod sync_switches;
@@ -63,6 +64,10 @@ pub use screen_awake::FakeScreenAwake;
 pub use secret::{InMemorySecrets, secret_port_contract, secret_port_unavailable_contract};
 pub use settings::{InMemorySettings, settings_port_contract};
 pub use sync_credentials::{InMemorySyncCredentials, sync_credentials_port_contract};
+pub use sync_field_mapping::{
+    DEFAULT_FIELD_MAPPINGS, DefaultFieldMappings, InMemoryFieldMappings,
+    field_mapping_port_contract,
+};
 pub use sync_queue::{InMemorySyncQueue, sync_queue_port_contract};
 pub use sync_remote_check::{InMemorySyncRemoteCheck, sync_remote_check_port_contract};
 pub use sync_switches::{InMemorySyncSwitches, sync_switches_port_contract};

@@ -55,6 +55,7 @@ pub mod sync_audit_export;
 pub mod sync_conflict;
 pub mod sync_credential;
 pub mod sync_dedupe;
+pub mod sync_field_mapping;
 pub mod sync_probe;
 pub mod sync_remote;
 pub mod sync_repair;
@@ -147,6 +148,7 @@ pub use sync_credential::{
     mark_rejected_for, set_credential, set_credential_for, sync_disconnect,
 };
 pub use sync_dedupe::{Suppressed, suppress_duplicate};
+pub use sync_field_mapping::FieldMappingSettings;
 pub use sync_probe::{
     CredentialProbePorts, CredentialProbeView, NO_CREDENTIAL_REASON, probe_credential,
 };
