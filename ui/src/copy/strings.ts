@@ -22,6 +22,10 @@ export const strings = {
       title: "Could not reach the app shell",
       body: "The desktop bridge did not answer.",
       retry: "Retry",
+      // PLT-25, DSN-09: the one secondary action of the failed-start state —
+      // opens the Error reports screen, which reads the error-report directory
+      // without the store.
+      errorReports: "Error reports",
       // ISSUE-261: the Details toggle reveals the technical error block (full
       // message, retryable flag, failing action, route, version, time).
       details: "Details",
@@ -2107,6 +2111,7 @@ export const strings = {
         conflictOne: "1 conflict",
         conflictOther: "conflicts",
         connectionLog: "Connection log — last ride",
+        errorReports: "Error reports",
         noRide: "No ride logged yet",
         noRideHint:
           "The log begins with the first ride: connect, disconnect, error code, control timeout, setpoint decision.",
@@ -2149,6 +2154,60 @@ export const strings = {
         leavesNothing: "Nothing is uploaded: the report is written where you choose.",
         leavesJson: "The JSON keeps the payload the screen does not show.",
         previewFoot: "JSON and text carry the same entries."
+      }
+    },
+    // Error reports (PLT-25, DSN-09): the screen that explains a failure
+    // without a terminal. One catalogue group for both compositions; product
+    // language (NFR-57). The four kinds are the operator's words: Launch,
+    // Android crash, Rust panic, Start error.
+    errorReports: {
+      title: "Error reports",
+      loading: {
+        title: "Loading error reports",
+        body: "Reading what the app left behind on this device."
+      },
+      error: {
+        title: "Could not read the error reports",
+        retry: "Retry"
+      },
+      empty: {
+        title: "No error reports",
+        body: "Nothing has died on this device yet. A failed launch, a crash or a start error leaves a report here."
+      },
+      kind: {
+        launch: "Launch",
+        androidCrash: "Android crash",
+        rustPanic: "Rust panic",
+        startError: "Start error",
+        report: "Report"
+      },
+      unknownTime: "Unknown time",
+      listLabel: "Reports",
+      detailLabel: "Report text",
+      detailHint: "Select a report to read it.",
+      actions: {
+        copy: "Copy",
+        copied: "Copied to the clipboard",
+        copyFailed: "Could not copy to the clipboard",
+        export: "Export",
+        exportAll: "Export all",
+        exporting: "Exporting…",
+        deleteAll: "Delete all",
+        retry: "Retry"
+      },
+      export: {
+        writtenPrefix: "Written",
+        separator: " · "
+      },
+      deleteConfirm: {
+        title: "Delete all error reports?",
+        body: "Every report on this device is removed. This cannot be undone.",
+        confirm: "Delete all",
+        cancel: "Cancel",
+        done: "Error reports deleted"
+      },
+      notes: {
+        leaves: "Nothing is uploaded: a report stays on this device until you export or delete it."
       }
     },
     // 08 Setup / L06 Setup (UI-47, v0.4 implementation plan order 43; PLT-21,

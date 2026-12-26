@@ -47,6 +47,10 @@ pub fn run() {
     // Tauri's Wry runtime.
     let context: tauri::Context<tauri::Wry> = tauri::generate_context!();
     if let Err(error) = sb_shell_core::run(context) {
+        // PLT-10, DSN-09: write `errors/start-error-<epoch>.txt` before
+        // the process ends (a silent no-op while `setup` never resolved the
+        // data directory).
+        sb_shell_core::error_hook::record_start_error(&error.to_string());
         eprintln!("StatsBiker could not start: {error}");
         std::process::exit(1);
     }

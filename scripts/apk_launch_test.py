@@ -38,7 +38,15 @@ Checks (one PASS/FAIL line each):
   T5 when the APK carries `assets/tauri.conf.json`, the `.so` carries the
      embedded frontend (`<!doctype html>` / `index.html` marker) — an APK
      without the bundle starts into a blank webview;
-  T6 the APK carries an APK Signing Block (`APK Sig Block 42`).
+  T6 the APK carries an APK Signing Block (`APK Sig Block 42`);
+  T7 the earliest user code is packaged (PLT-25, DSN-09 Error reports): the
+     APK's dex carries `Lde/xy8000/statsbiker/SbApplication;` and the binary
+     `AndroidManifest.xml`'s `<application android:name>` names that class —
+     `.SbApplication` as written in the source manifest, or the qualified
+     `de.xy8000.statsbiker.SbApplication` aapt2 resolves it to in the APK
+     — the Application subclass whose `onCreate` writes the launch breadcrumb
+     and installs the uncaught-exception handler, so a death before the first
+     frame leaves a report behind.
 
 Exit code 1 and `BLOCKER` lines on any FAIL.
 """
@@ -65,7 +73,17 @@ TAURI_CONF_ASSET = "assets/tauri.conf.json"
 ROOT = Path(__file__).resolve().parent.parent
 KOTLIN_ROOT_REL = "apps/phone/src-tauri/gen/android/app/src/main/java"
 
-CHECK_IDS = ("T1", "T2", "T3", "T4", "T5", "T6")
+CHECK_IDS = ("T1", "T2", "T3", "T4", "T5", "T6", "T7")
+
+# T7 (PLT-25): the Application subclass declared in the manifest and packaged
+# in the dex. The class descriptor is a dex string-pool entry; its MUTF-8 bytes
+# appear verbatim in any dex that holds the class.
+APPLICATION_CLASS_NAME = "de.xy8000.statsbiker.SbApplication"
+APPLICATION_CLASS_DESCRIPTOR = "Lde/xy8000/statsbiker/SbApplication;"
+# The source manifest writes `.SbApplication`; aapt2 resolves the relative
+# name in the packaged binary manifest to the fully qualified class name.
+APPLICATION_MANIFEST_NAME = ".SbApplication"
+APPLICATION_MANIFEST_NAMES = (APPLICATION_MANIFEST_NAME, APPLICATION_CLASS_NAME)
 
 # `external fun name(...)` — the Kotlin declaration of a JNI entry.
 EXTERNAL_FUN_RE = re.compile(r"\bexternal\s+fun\s+([A-Za-z_][A-Za-z0-9_]*)")
@@ -263,6 +281,109 @@ def repo_kotlin_sources(root: Path = ROOT) -> dict[str, str]:
         rel = path.relative_to(root).as_posix()
         sources[rel] = path.read_text(encoding="utf-8", errors="replace")
     return sources
+
+
+# --------------------------------------------------------------------------- AXML/DEX (T7)
+
+
+def _axml_string_pool(data: bytes, start: int) -> list[str]:
+    """Decode one `ResStringPool` chunk (UTF-8 or UTF-16) of a binary AXML."""
+    if start + 28 > len(data):
+        raise ApkError("string pool chunk is truncated")
+    chunk_type, header_size, _size, string_count, _style_count, flags, strings_start, _styles = (
+        struct.unpack_from("<HHIIIIII", data, start)
+    )
+    if chunk_type != 0x0001:
+        raise ApkError("expected a string pool chunk (0x0001)")
+    base = start + strings_start
+    utf8 = (flags & 0x100) != 0
+    out: list[str] = []
+    for index in range(string_count):
+        offset = struct.unpack_from("<I", data, start + header_size + 4 * index)[0]
+        pos = base + offset
+        if utf8:
+            value = data[pos]
+            pos += 1
+            if value & 0x80:
+                value = ((value & 0x7F) << 8) | data[pos]
+                pos += 1
+            byte_len = data[pos]
+            pos += 1
+            if byte_len & 0x80:
+                byte_len = ((byte_len & 0x7F) << 8) | data[pos]
+                pos += 1
+            out.append(data[pos : pos + byte_len].decode("utf-8", "replace"))
+        else:
+            length = struct.unpack_from("<H", data, pos)[0]
+            pos += 2
+            if length & 0x8000:
+                low = struct.unpack_from("<H", data, pos)[0]
+                pos += 2
+                length = ((length & 0x7FFF) << 16) | low
+            out.append(data[pos : pos + 2 * length].decode("utf-16-le", "replace"))
+    return out
+
+
+def axml_application_name(manifest: bytes) -> str | None:
+    """The `android:name` of the `<application>` element of a binary AXML.
+
+    A minimal decoder: the string pool and the start-element attribute list of
+    the first `<application>` element. `None` when the element carries no
+    `name` attribute (or the file is not binary AXML — `ApkError`).
+    """
+    if len(manifest) < 8:
+        raise ApkError("AndroidManifest.xml is too short")
+    chunk_type, header_size, chunk_size = struct.unpack_from("<HHI", manifest, 0)
+    if chunk_type != 0x0003:
+        raise ApkError("AndroidManifest.xml is not a binary AXML document (0x0003)")
+    end = min(chunk_size if chunk_size > 0 else len(manifest), len(manifest))
+    strings: list[str] = []
+    pos = header_size
+    while pos + 8 <= end:
+        ctype, hdr, size = struct.unpack_from("<HHI", manifest, pos)
+        if size < 8 or pos + size > len(manifest):
+            raise ApkError("truncated AXML chunk")
+        if ctype == 0x0001:
+            strings = _axml_string_pool(manifest, pos)
+        elif ctype == 0x0102:
+            # ResXMLTree_node (lineNumber, comment) + ResXMLTree_attrExt:
+            # ns(4), name(4), attributeStart(2), attributeSize(2), attributeCount(2) …
+            name_idx = struct.unpack_from("<i", manifest, pos + hdr + 4)[0]
+            element = strings[name_idx] if 0 <= name_idx < len(strings) else ""
+            if element == "application":
+                attr_start, attr_size, attr_count = struct.unpack_from(
+                    "<HHH", manifest, pos + hdr + 8
+                )
+                attrs_base = pos + hdr + attr_start
+                for index in range(attr_count):
+                    attr = attrs_base + index * attr_size
+                    _ns, a_name, a_raw = struct.unpack_from("<iii", manifest, attr)
+                    attr_name = strings[a_name] if 0 <= a_name < len(strings) else ""
+                    if attr_name != "name":
+                        continue
+                    if 0 <= a_raw < len(strings):
+                        return strings[a_raw]
+                    data_type = manifest[attr + 15]
+                    data_value = struct.unpack_from("<i", manifest, attr + 16)[0]
+                    if data_type == 0x03 and 0 <= data_value < len(strings):
+                        return strings[data_value]
+                    return None
+        pos += size
+    return None
+
+
+def dex_declares_application(archive: zipfile.ZipFile) -> tuple[bool, list[str]]:
+    """Whether any root `classes*.dex` carries the Application class descriptor.
+
+    The descriptor is a dex string-pool entry, so its MUTF-8 bytes occur
+    verbatim in the dex; no dex parser is needed for the presence check.
+    """
+    names = sorted(
+        name for name in archive.namelist() if name.endswith(".dex") and "/" not in name
+    )
+    needle = APPLICATION_CLASS_DESCRIPTOR.encode("utf-8")
+    found = any(needle in archive.read(name) for name in names)
+    return found, names
 
 
 # --------------------------------------------------------------------------- checks
@@ -473,6 +594,59 @@ def evaluate(apk_path: Path, kotlin_sources: dict[str, str]) -> list[dict[str, A
         ],
     )
 
+    # T7: the earliest user code is packaged — the Application subclass in the
+    # dex and declared as `android:name` in the binary manifest (PLT-25).
+    try:
+        with zipfile.ZipFile(apk_path) as archive:
+            dex_found, dex_names = dex_declares_application(archive)
+            emit(
+                "T7",
+                dex_found,
+                f"dex [{', '.join(dex_names) or 'none'}] "
+                f"{'carries' if dex_found else 'does not carry'} `{APPLICATION_CLASS_DESCRIPTOR}`",
+                [] if dex_found else [
+                    f"no classes*.dex carries `{APPLICATION_CLASS_DESCRIPTOR}` — the Application "
+                    "subclass (launch breadcrumb + uncaught-exception handler) is not packaged"
+                ],
+            )
+            try:
+                manifest_bytes = archive.read("AndroidManifest.xml")
+            except KeyError:
+                manifest_bytes = b""
+            if not manifest_bytes:
+                emit(
+                    "T7",
+                    False,
+                    "AndroidManifest.xml is missing from the APK",
+                    ["AndroidManifest.xml is missing — <application android:name> cannot be checked"],
+                )
+            else:
+                try:
+                    declared = axml_application_name(manifest_bytes)
+                    problem = ""
+                except ApkError as exc:
+                    declared = None
+                    problem = str(exc)
+                manifest_ok = declared in APPLICATION_MANIFEST_NAMES
+                emit(
+                    "T7",
+                    manifest_ok,
+                    f"AndroidManifest.xml <application android:name> = "
+                    f"{declared!r} (expected {APPLICATION_MANIFEST_NAME!r} or "
+                    f"{APPLICATION_CLASS_NAME!r})",
+                    [] if manifest_ok else [
+                        problem
+                        or (
+                            f"<application android:name> is {declared!r}, expected "
+                            f"{APPLICATION_MANIFEST_NAME!r} or {APPLICATION_CLASS_NAME!r} — "
+                            "without it the Application subclass never runs and a launch "
+                            "death leaves no breadcrumb"
+                        )
+                    ],
+                )
+    except zipfile.BadZipFile as exc:
+        emit("T7", False, f"{apk_path.name}: unreadable APK ({exc})", [str(exc)])
+
     order = {tid: index for index, tid in enumerate(CHECK_IDS)}
     results.sort(key=lambda item: order.get(item["id"], 99))
     return results
@@ -626,6 +800,102 @@ def build_elf64(
     return bytes(out)
 
 
+def build_axml(application_name: str | None) -> bytes:
+    """A minimal binary AndroidManifest.xml (AXML) for the T7 self-test.
+
+    One UTF-16 string pool, a `<manifest>` element and an `<application>`
+    element carrying `android:name` when `application_name` is given. The
+    chunk layout is the one `axml_application_name` reads.
+    """
+    strings = [
+        "",
+        "android",
+        "http://schemas.android.com/apk/res/android",
+        "manifest",
+        "application",
+        "name",
+    ]
+    if application_name is not None:
+        strings.append(application_name)
+
+    def index_of(value: str) -> int:
+        return strings.index(value)
+
+    offsets: list[int] = []
+    blob = bytearray()
+    for text in strings:
+        offsets.append(len(blob))
+        encoded = text.encode("utf-16-le")
+        blob += struct.pack("<H", len(text)) + encoded + b"\x00\x00"
+        while len(blob) % 4:
+            blob += b"\x00"
+    pool_header = 28
+    strings_start = pool_header + 4 * len(strings)
+    pool_size = strings_start + len(blob)
+    pool = struct.pack(
+        "<HHIIIIII",
+        0x0001,
+        pool_header,
+        pool_size,
+        len(strings),
+        0,
+        0,
+        strings_start,
+        0,
+    )
+    pool += b"".join(struct.pack("<I", offset) for offset in offsets)
+    pool += bytes(blob)
+
+    def start_element(
+        element_name: str, attributes: list[tuple[int, str, str]]
+    ) -> bytes:
+        attr_start = 20
+        attr_size = 20
+        size = 16 + attr_start + len(attributes) * attr_size
+        chunk = struct.pack("<HHIII", 0x0102, 16, size, 1, 0xFFFFFFFF)
+        chunk += struct.pack(
+            "<iiHHHHHH",
+            -1,
+            index_of(element_name),
+            attr_start,
+            attr_size,
+            len(attributes),
+            0,
+            0,
+            0,
+        )
+        for ns_index, attr_name, value in attributes:
+            chunk += struct.pack("<iii", ns_index, index_of(attr_name), index_of(value))
+            chunk += struct.pack("<HBBI", 8, 0, 0x03, index_of(value))
+        return chunk
+
+    def end_element(element_name: str) -> bytes:
+        return struct.pack(
+            "<HHIIiii", 0x0103, 16, 24, 1, -1, -1, index_of(element_name)
+        )
+
+    body = bytearray(pool)
+    body += start_element("manifest", [])
+    if application_name is None:
+        body += start_element("application", [])
+    else:
+        body += start_element(
+            "application",
+            [(index_of("http://schemas.android.com/apk/res/android"), "name", application_name)],
+        )
+    body += end_element("application")
+    body += end_element("manifest")
+    return struct.pack("<HHI", 0x0003, 8, 8 + len(body)) + bytes(body)
+
+
+def build_dex(include_application: bool = True) -> bytes:
+    """A dex-shaped fixture: the header and the class descriptor string only."""
+    descriptor = (
+        APPLICATION_CLASS_DESCRIPTOR if include_application else "Lde/xy8000/statsbiker/MainActivity;"
+    )
+    return b"dex\n035\x00" + b"\x00" * 24 + descriptor.encode("utf-8") + b"\x00" * 8
+
+
 def build_apk(
     path: Path,
     so_bytes: bytes,
@@ -635,6 +905,9 @@ def build_apk(
     signing_block: bool = True,
     tauri_conf: bool = True,
     so_name: str = "lib/arm64-v8a/libsb_shell_phone_lib.so",
+    manifest_present: bool = True,
+    manifest_application: str | None = APPLICATION_MANIFEST_NAME,
+    dex_application: bool = True,
 ) -> None:
     """Write a synthetic APK; the .so's data offset is 16 KB aligned unless
     `misaligned` (then off by 0x800)."""
@@ -644,6 +917,9 @@ def build_apk(
         with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
             if tauri_conf:
                 archive.writestr("assets/tauri.conf.json", '{"productName": "StatsBiker"}')
+            if manifest_present:
+                archive.writestr("AndroidManifest.xml", build_axml(manifest_application))
+            archive.writestr("classes.dex", build_dex(dex_application))
             if pad > 0:
                 padding = zipfile.ZipInfo("assets/pad.bin")
                 padding.compress_type = zipfile.ZIP_STORED
@@ -828,6 +1104,47 @@ def self_test() -> int:
         symbols=VALID_SYMBOLS,
     )
 
+    # T7: aapt2 resolves the relative `.SbApplication` to the qualified name
+    # in the packaged manifest — both name the same class and pass.
+    run(
+        "manifest with the resolved qualified SbApplication name",
+        all_pass,
+        {"T7": APPLICATION_CLASS_NAME},
+        manifest_application=APPLICATION_CLASS_NAME,
+        symbols=VALID_SYMBOLS,
+    )
+    # T7: the Application subclass must be declared in the manifest …
+    run(
+        "manifest without the SbApplication name",
+        {**all_pass, "T7": False},
+        {"T7": "application android:name"},
+        manifest_application=".OtherApplication",
+        symbols=VALID_SYMBOLS,
+    )
+    # … with no name attribute at all …
+    run(
+        "manifest application without a name",
+        {**all_pass, "T7": False},
+        {"T7": "application android:name"},
+        manifest_application=None,
+        symbols=VALID_SYMBOLS,
+    )
+    # … and packaged in the dex.
+    run(
+        "dex without SbApplication",
+        {**all_pass, "T7": False},
+        {"T7": APPLICATION_CLASS_DESCRIPTOR},
+        dex_application=False,
+        symbols=VALID_SYMBOLS,
+    )
+    run(
+        "manifest missing from the APK",
+        {**all_pass, "T7": False},
+        {"T7": "AndroidManifest.xml is missing"},
+        manifest_present=False,
+        symbols=VALID_SYMBOLS,
+    )
+
     # The real Kotlin bridge still maps to the four JNI entries.
     real_symbols, problems = kotlin_jni_symbols(repo_kotlin_sources())
     if problems:
@@ -837,6 +1154,19 @@ def self_test() -> int:
         if symbol not in real_names:
             failures.append(f"repository Kotlin sources no longer declare {symbol}")
 
+    # The repository manifest and Kotlin sources agree with T7's expectation.
+    repo_manifest = (
+        ROOT
+        / "apps/phone/src-tauri/gen/android/app/src/main/AndroidManifest.xml"
+    )
+    manifest_text = repo_manifest.read_text(encoding="utf-8", errors="replace")
+    if 'android:name=".SbApplication"' not in manifest_text:
+        failures.append(
+            "repository AndroidManifest.xml no longer declares android:name=\".SbApplication\""
+        )
+    if not any("class SbApplication" in text for text in repo_kotlin_sources().values()):
+        failures.append("repository Kotlin sources no longer declare `class SbApplication`")
+
     if failures:
         for failure in failures:
             print(f"FAIL  apk_launch_test --self-test: {failure}")
@@ -845,7 +1175,8 @@ def self_test() -> int:
         "PASS  apk_launch_test --self-test: synthetic ELF/zip fixtures accept the 16 KB-aligned "
         "APK and reject 4 KB PT_LOAD alignment (0x1000), misaligned GNU_RELRO (%16K=4096), "
         "deflated/misaligned .so (T1), missing JNI symbols (T4), a missing embedded frontend "
-        "(T5) and an unsigned APK (T6); the four repository Kotlin external funs map to "
+        "(T5), an unsigned APK (T6) and a missing/unpackaged SbApplication (T7); the four "
+        "repository Kotlin external funs map to "
         + ", ".join(VALID_SYMBOLS)
     )
     return 0

@@ -46,13 +46,14 @@
 //! (BE-70).
 
 use sb_ports::{
-    DiagnosticsReportEntry, HostCapabilities, HostCapabilitiesPort, RideLogPort, SchemaPort,
-    SecretPort, SyncCredentialsPort, SyncQueuePort, SyncSwitchKind, SyncSwitchesPort,
+    DiagnosticsReportEntry, ErrorReportPort, HostCapabilities, HostCapabilitiesPort, RideLogPort,
+    SchemaPort, SecretPort, SyncCredentialsPort, SyncQueuePort, SyncSwitchKind, SyncSwitchesPort,
     diagnostics_report_entry,
 };
 
 use crate::connection_log_export::ConnectionLogPreview;
 use crate::error::AppError;
+use crate::error_reports::{ErrorReport, error_reports};
 use crate::sync_status::{SyncStatusView, sync_status};
 
 /// The destination-level state word of a destination nobody configured
@@ -105,9 +106,11 @@ pub struct DiagnosticsSyncPorts<'a> {
 
 /// What the diagnostics read answers (BE-78, PLT-10, PLT-12, RC-12): the
 /// build version, the schema version, the storage facts, the capability
-/// matrix, the connection-log entry and the sync summary when a destination
-/// is configured. `sb_ipc::diagnostics_dto` maps this view onto the RC-12
-/// `DiagnosticsDto`.
+/// matrix, the connection-log entry, the error reports the error-report directory
+/// holds (newest first, capped — DSN-09's error-report surface) and the sync summary
+/// when a destination is configured. `sb_ipc::diagnostics_dto` maps this view
+/// onto the RC-12 `DiagnosticsDto`; the error reports live beside it in the
+/// `error_reports` answer and in the report export's `crash` entries.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DiagnosticsView {
     pub version: String,
@@ -115,6 +118,7 @@ pub struct DiagnosticsView {
     pub storage: StorageHealth,
     pub capabilities: Vec<CapabilityRow>,
     pub connection_log: ConnectionLogPreview,
+    pub errors: Vec<ErrorReport>,
     pub sync_summary: Option<SyncStatusView>,
 }
 
@@ -172,10 +176,13 @@ fn permission_state(allowed: bool) -> &'static str {
 ///
 /// `version` is the shell edge's build version string (`env!(
 /// "CARGO_PKG_VERSION")`); `storage` the edge-read storage facts; `schema` the
-/// store's schema port (BE-69); `log_preview` the existing BE-51 preview; and
+/// store's schema port (BE-69); `log_preview` the existing BE-51 preview;
 /// `sync` the ports of the destination's sync summary, which is `Some` exactly
 /// while a destination is configured (the aggregate state is not
-/// `notConfigured`). The probe is read here, per call — nothing is cached.
+/// `notConfigured`); `errors` the error-report port the newest-first,
+/// capped report list is read from (DSN-09). The probe is read here, per call
+/// — nothing is cached.
+#[allow(clippy::too_many_arguments)]
 pub fn diagnostics(
     probe: &dyn HostCapabilitiesPort,
     version: &str,
@@ -183,6 +190,7 @@ pub fn diagnostics(
     schema: &dyn SchemaPort,
     log_preview: &ConnectionLogPreview,
     sync: DiagnosticsSyncPorts<'_>,
+    errors: &dyn ErrorReportPort,
 ) -> Result<DiagnosticsView, AppError> {
     let capabilities = capability_rows(probe.host_capabilities());
     let schema_version = schema.schema_status()?.version;
@@ -198,12 +206,14 @@ pub fn diagnostics(
     } else {
         Some(status)
     };
+    let reports = error_reports(errors)?;
     Ok(DiagnosticsView {
         version: version.to_owned(),
         schema_version,
         storage: *storage,
         capabilities,
         connection_log: log_preview.clone(),
+        errors: reports,
         sync_summary,
     })
 }
@@ -256,6 +266,23 @@ pub fn report_entries(view: &DiagnosticsView) -> Vec<DiagnosticsReportEntry> {
             ),
         ],
     ));
+    for report in &view.errors {
+        entries.push(diagnostics_report_entry(
+            "errors",
+            vec![
+                ("file_name", report.file_name.clone()),
+                ("kind", report.kind.to_owned()),
+                (
+                    "timestamp_ms",
+                    report
+                        .timestamp_ms
+                        .map(|value| value.to_string())
+                        .unwrap_or_default(),
+                ),
+                ("text", report.text.clone()),
+            ],
+        ));
+    }
     if let Some(sync) = &view.sync_summary {
         entries.push(diagnostics_report_entry(
             "sync",
@@ -340,7 +367,8 @@ mod tests {
     use sb_domain::{CalendarDate, ExportStamp};
     use sb_ports::{PortError, SchemaStatus, Secret, SyncCredentialState, SyncSwitches};
     use sb_testkit::{
-        FakeProbe, InMemoryLog, InMemorySecrets, InMemorySyncCredentials, InMemorySyncSwitches,
+        FakeProbe, InMemoryErrorReports, InMemoryLog, InMemorySecrets, InMemorySyncCredentials,
+        InMemorySyncSwitches,
     };
 
     struct FixedSchema {
@@ -427,6 +455,7 @@ mod tests {
                 secrets: &secrets,
                 log: &log,
             },
+            &InMemoryErrorReports::default(),
         )
         .expect("the diagnostics read answers");
         assert_eq!(
@@ -471,6 +500,7 @@ mod tests {
                 secrets: &secrets,
                 log: &log,
             },
+            &InMemoryErrorReports::default(),
         )
         .expect("the diagnostics read answers");
         assert_eq!(
@@ -519,6 +549,7 @@ mod tests {
                 secrets: &secrets,
                 log: &log,
             },
+            &InMemoryErrorReports::default(),
         )
         .expect("the diagnostics read answers");
         assert_eq!(view.version, "0.1.17");
@@ -549,6 +580,7 @@ mod tests {
                 secrets: &secrets,
                 log: &log,
             },
+            &InMemoryErrorReports::default(),
         )
         .expect("the diagnostics read answers");
         assert_eq!(empty.connection_log.ride_id, None);
@@ -580,6 +612,7 @@ mod tests {
                 secrets: &secrets,
                 log: &log,
             },
+            &InMemoryErrorReports::default(),
         )
         .expect("the diagnostics read answers");
         let summary = view
@@ -640,6 +673,7 @@ mod tests {
                 secrets: &secrets,
                 log: &log,
             },
+            &InMemoryErrorReports::default(),
         )
         .expect("the diagnostics read answers");
         let entries = report_entries(&view);
@@ -756,6 +790,7 @@ mod tests {
                 secrets: &secrets,
                 log: &log,
             },
+            &InMemoryErrorReports::default(),
         )
         .expect("the diagnostics read answers");
         let summary = view
@@ -834,9 +869,162 @@ mod tests {
                 secrets: &secrets,
                 log: &log,
             },
+            &InMemoryErrorReports::default(),
         )
         .expect_err("the refusing schema fails the read");
         assert!(matches!(error, AppError::Port(PortError::Store(_))));
         assert!(!error.is_retryable());
+    }
+
+    /// The error reports ride in the diagnostics view and become one `crash`
+    /// report entry each (file_name, kind, timestamp_ms, text); with no report
+    /// the entry list and the read are unchanged (PLT-10, DSN-09, BE-78).
+    #[test]
+    fn error_reports_are_in_the_view_and_the_report_entries_only_when_present() {
+        use sb_ports::{ERROR_KIND_LAUNCH, ERROR_KIND_RUST_PANIC, ErrorReportFile};
+
+        let log = InMemoryLog::default();
+        let switches = InMemorySyncSwitches::new();
+        let records = InMemorySyncCredentials::new();
+        let secrets = InMemorySecrets::new();
+        let schema = FixedSchema { version: 28 };
+
+        // No report: the empty list and the byte-stable entry list.
+        let empty = diagnostics(
+            &probe(),
+            "0.1.17",
+            &storage(),
+            &schema,
+            &preview(),
+            DiagnosticsSyncPorts {
+                switches: &switches,
+                queue: &log.sync,
+                records: &records,
+                secrets: &secrets,
+                log: &log,
+            },
+            &InMemoryErrorReports::default(),
+        )
+        .expect("the diagnostics read answers");
+        assert!(empty.errors.is_empty());
+        let words: Vec<&str> = report_entries(&empty).iter().map(|e| e.entry).collect();
+        assert_eq!(
+            words,
+            vec![
+                "build",
+                "schema",
+                "storage",
+                "capability",
+                "capability",
+                "capability",
+                "capability",
+                "connection_log"
+            ]
+        );
+
+        let crash_port = InMemoryErrorReports::new(vec![
+            ErrorReportFile {
+                file_name: "rust-panic-1798284737000.txt".to_owned(),
+                kind: ERROR_KIND_RUST_PANIC,
+                timestamp_ms: Some(1_798_284_737_000),
+                text: "kind: rust-panic\nmessage: boom\n".to_owned(),
+            },
+            ErrorReportFile {
+                file_name: "launch.log".to_owned(),
+                kind: ERROR_KIND_LAUNCH,
+                timestamp_ms: Some(1_798_284_700_000),
+                text: "1798284700000 launch pid=1 version=0.1.19\n".to_owned(),
+            },
+        ]);
+        let view = diagnostics(
+            &probe(),
+            "0.1.17",
+            &storage(),
+            &schema,
+            &preview(),
+            DiagnosticsSyncPorts {
+                switches: &switches,
+                queue: &log.sync,
+                records: &records,
+                secrets: &secrets,
+                log: &log,
+            },
+            &crash_port,
+        )
+        .expect("the diagnostics read answers");
+        assert_eq!(view.errors.len(), 2);
+        assert_eq!(view.errors[0].kind, ERROR_KIND_RUST_PANIC);
+        assert_eq!(view.errors[1].kind, ERROR_KIND_LAUNCH);
+
+        let entries = report_entries(&view);
+        let errors: Vec<&DiagnosticsReportEntry> = entries
+            .iter()
+            .filter(|entry| entry.entry == "errors")
+            .collect();
+        assert_eq!(errors.len(), 2);
+        assert_eq!(
+            errors[0].fields,
+            vec![
+                ("file_name", "rust-panic-1798284737000.txt".to_owned()),
+                ("kind", "rust-panic".to_owned()),
+                ("timestamp_ms", "1798284737000".to_owned()),
+                ("text", "kind: rust-panic\nmessage: boom\n".to_owned()),
+            ]
+        );
+        assert_eq!(errors[1].fields[1], ("kind", "launch".to_owned()));
+        // The `crash` entries follow the connection-log entry; with no
+        // destination configured nothing follows them.
+        let words: Vec<&str> = entries.iter().map(|e| e.entry).collect();
+        let crash_index = words
+            .iter()
+            .position(|w| *w == "errors")
+            .expect("a crash entry");
+        assert_eq!(words[crash_index - 1], "connection_log");
+        assert_eq!(&words[crash_index..], &["errors", "errors"]);
+    }
+
+    /// A refusing error-report port fails the diagnostics read with the
+    /// port's store error (never a silently empty crash section).
+    #[test]
+    fn a_refusing_error_report_port_fails_the_diagnostics_read() {
+        struct RefusingReports;
+
+        impl sb_ports::ErrorReportPort for RefusingReports {
+            fn reports(&self) -> Result<Vec<sb_ports::ErrorReportFile>, PortError> {
+                Err(PortError::Store(
+                    "the error-report directory is unreadable".to_owned(),
+                ))
+            }
+
+            fn clear(&self) -> Result<(), PortError> {
+                Err(PortError::Store(
+                    "the error-report directory is unreadable".to_owned(),
+                ))
+            }
+        }
+
+        let log = InMemoryLog::default();
+        let switches = InMemorySyncSwitches::new();
+        let records = InMemorySyncCredentials::new();
+        let secrets = InMemorySecrets::new();
+        let schema = FixedSchema { version: 28 };
+        let error = diagnostics(
+            &probe(),
+            "0.1.17",
+            &storage(),
+            &schema,
+            &preview(),
+            DiagnosticsSyncPorts {
+                switches: &switches,
+                queue: &log.sync,
+                records: &records,
+                secrets: &secrets,
+                log: &log,
+            },
+            &RefusingReports,
+        )
+        .expect_err("the refusing port fails the read");
+        assert!(matches!(error, AppError::Port(PortError::Store(_))));
+        assert!(error.to_string().contains("unreadable"));
     }
 }

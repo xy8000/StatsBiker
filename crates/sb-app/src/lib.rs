@@ -34,6 +34,7 @@ pub mod devices_state;
 pub mod diagnostics;
 pub mod duplicates;
 pub mod error;
+pub mod error_reports;
 pub mod export;
 pub mod flow;
 pub mod history;
@@ -88,6 +89,10 @@ pub use diagnostics::{
 };
 pub use duplicates::{duplicate_candidates, merge_rides};
 pub use error::AppError;
+pub use error_reports::{
+    ERROR_REPORTS_EXPORT_VERSION, ErrorReport, MAX_ERROR_REPORT_BYTES, MAX_ERROR_REPORTS,
+    clear_error_reports, error_reports, error_reports_export_text, order_reports,
+};
 pub use export::{
     ExportPreview, StoredExport, export_preview, read_for_export, suggested_file_name,
 };

@@ -66,7 +66,7 @@ afterEach(() => {
 });
 
 describe("wide shell composition (UI-18)", () => {
-  it("declares the twelve routes as the wide routes at the 1200 px query", () => {
+  it("declares the thirteen routes as the wide routes at the 1200 px query", () => {
     expect(WIDE_MEDIA_QUERY).toBe("(min-width: 1200px)");
     expect([...WIDE_ROUTES]).toEqual([
       "home",
@@ -83,6 +83,7 @@ describe("wide shell composition (UI-18)", () => {
       "sync",
       "audit",
       "diagnostics",
+      "errorReports",
       "setup"
     ]);
     // L03 Ride is full bleed: no nav rail, no ScreenHeader (UI-20).

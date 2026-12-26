@@ -19,16 +19,18 @@ use sb_ipc::{
     AthleteSettingsDto, AthleteValueRunDto, AthleteValuesDto, BackupPreviewDto, BackupResultDto,
     CapabilitiesDto, ConnectionLogExportDto, ConnectionLogPreviewDto, DeleteRideResultDto,
     DeviceReadingsDto, DevicesDto, DiagnosticsDto, DiagnosticsReportDto, DuplicateCandidateDto,
-    ErrorDto, EstimateMaxHrDto, ExportFormatDto, ExportPreviewDto, ExportResultDto,
-    FieldMappingDto, HistoryDto, HistoryQueryDto, HomeDto, MergeResultDto, MergeRidesDto,
-    PreRideDto, RestorePreviewDto, RestoreResultDto, RetentionPolicyDto, RetentionPreviewDto,
-    RetentionStateDto, SaveAthleteNameDto, SaveMaxHrDto, SaveSettingsDto, ScanResultDto,
-    SchemaRollbackDto, SchemaStatusDto, SessionStateDto, SetupDto, StarterRestoreDto, SummaryDto,
-    SyncAuditDto, SyncAuditExportDto, SyncAuditPreviewDto, SyncConflictDto, SyncProbeDto,
-    SyncStatusDto, SyncSwitchesDto, WorkoutLibraryDto, athlete_value_run_dto,
+    ErrorDto, ErrorReportsDto, EstimateMaxHrDto, ExportFormatDto, ExportPreviewDto,
+    ExportResultDto, FieldMappingDto, HistoryDto, HistoryQueryDto, HomeDto, MergeResultDto,
+    MergeRidesDto, PreRideDto, RestorePreviewDto, RestoreResultDto, RetentionPolicyDto,
+    RetentionPreviewDto, RetentionStateDto, SaveAthleteNameDto, SaveMaxHrDto, SaveSettingsDto,
+    ScanResultDto, SchemaRollbackDto, SchemaStatusDto, SessionStateDto, SetupDto,
+    StarterRestoreDto, SummaryDto, SyncAuditDto, SyncAuditExportDto, SyncAuditPreviewDto,
+    SyncConflictDto, SyncProbeDto, SyncStatusDto, SyncSwitchesDto, WorkoutLibraryDto,
+    athlete_value_run_dto,
 };
 use tauri::State;
 
+use crate::error_store::ErrorReportsState;
 use crate::service::Shell;
 use crate::startup::{STARTUP_WAIT, Startup};
 
@@ -1341,6 +1343,46 @@ pub async fn export_diagnostics(
         shell.export_diagnostics(&format, &destination_path)
     })
     .await
+}
+
+/// The error-report read (PLT-25, DSN-09 Error reports screen): the
+/// error-report directory's reports, newest first, at most ten and at most
+/// 256 KB of text. Takes no arguments (`error_reports {}`); read-only, and
+/// nothing is uploaded. Reads the directory port directly, so the screen
+/// opens while `Startup::Failed` (the store could not open).
+#[tauri::command]
+pub async fn error_reports(
+    state: State<'_, ErrorReportsState>,
+) -> Result<ErrorReportsDto, ErrorDto> {
+    let reports = state.inner().clone();
+    run_blocking(move || reports.read()).await
+}
+
+/// Delete every error report on the explicit operator action
+/// (`clear_error_reports {}`, PLT-25, DSN-09) and answer the list after the
+/// delete (an empty list). Takes no arguments; nothing is uploaded. Works
+/// while the store failed to start, like [`error_reports`].
+#[tauri::command]
+pub async fn clear_error_reports(
+    state: State<'_, ErrorReportsState>,
+) -> Result<ErrorReportsDto, ErrorDto> {
+    let reports = state.inner().clone();
+    run_blocking(move || reports.clear()).await
+}
+
+/// Export one error report (or all of them as one text file) to the path the
+/// operator chose in the save dialog (PLT-25, DSN-09). The JS payload is
+/// `{ reportFileName, destinationPath }`; `reportFileName` absent or null
+/// exports every report. The answer is the written state (`format: "text"`),
+/// rendered like the diagnostics export's written line. Nothing is uploaded.
+#[tauri::command]
+pub async fn export_error_reports(
+    state: State<'_, ErrorReportsState>,
+    report_file_name: Option<String>,
+    destination_path: String,
+) -> Result<DiagnosticsReportDto, ErrorDto> {
+    let reports = state.inner().clone();
+    run_blocking(move || reports.export(report_file_name.as_deref(), &destination_path)).await
 }
 
 /// The setup screen read (BE-79, RC-13, PLT-21, §8.11, Q47 = a): the

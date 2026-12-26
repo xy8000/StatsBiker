@@ -133,6 +133,15 @@ const ROUTES: readonly RouteCase[] = [
     header: "sb-screen-header-phone h1",
     title: "Diagnostics"
   },
+  // The Error reports screen (PLT-25, DSN-09 Error reports section, approved
+  // 2026-12-26): loads at the six widths — inside the LaptopShell at ≥ 1200 px
+  // — with the default fixture's two reports.
+  {
+    route: "errorReports",
+    screen: "sb-screen-error-reports",
+    header: "sb-screen-header-phone h1",
+    title: "Error reports"
+  },
   // The setup screen (UI-47, v0.4 implementation plan order 43; PLT-21, §8.11):
   // loads at the six widths — inside the LaptopShell at ≥ 1200 px, as the
   // compact phone screen below it — and the title is read at 390 px from the

@@ -1,6 +1,6 @@
 # Design ↔ requirements coverage matrix
 
-Read-only reconciliation of the 26 named Penpot frames on `Page 1` against the **130 counted
+Read-only reconciliation of the 26 named Penpot frames on `Page 1` against the **131 counted
 features** — 132 active feature IDs: nine `n/a` rows are counted nowhere and `DATA-12` shares
 `DATA-10`'s row — and 8 active capabilities held in OpenProject project `statsbiker` (135).
 Nothing in the design file was changed; the work-package changes of 2026-12-12 are listed in
@@ -9,7 +9,7 @@ the 2026-12-12 sweep (§18) recounted the rows from the document: 139 was the fi
 could carry, because two deleted WKT rows were still inside the old sum; PLT-04's withdrawal on
 the same day (§20) took the active base to **138**, the scope cut of 2026-12-12 (§21) took it to **134**, the `DATA-08` withdrawal of the same day (§22) took it to **133**, the `n/a` reclassification plus the `DATA-12` merge (§26) took it to **126**, §27 took it to **119** (four earlier withdrawals moved out of the count, three storage rows to `n/a`), and §29 takes it to **118** (`PLT-09` to `n/a`), the SYNC-17 recount of 2026-12-13 takes it to
 **120**, and §33 brings CAP-09's eleven TV rows in — `TV-10` leaving CAP-07 for its own capability
-— to **130**, and §34 adds the in-ride scale control row **`WKT-29`** to **131**, and §35 withdraws `LIVE-05` to **130**.
+— to **130**, and §34 adds the in-ride scale control row **`WKT-29`** to **131**, and §35 withdraws `LIVE-05` to **130**, and §36 adds the Error reports row **`PLT-25`** (a feature, no frame yet) to **131**.
 
 - **Design source:** Penpot, `Page 1`, 12 mobile frames (390×844), 12 laptop frames (1440×900) and
   the two TV frames (1920×1080), plus `COMPONENTS` (24 masters at the 2026-12-07 build; 52 at the
@@ -268,8 +268,8 @@ under their new capabilities.
 
 ### CAP-07 — Platform and operations
 
-**18 counted features** (4 `n/a`: `PLT-09`, `PLT-14`, `PLT-18`, `PLT-20`) · **15 shown**, 0 partial, 0 missing,
-3 interaction only.
+**19 counted features** (4 `n/a`: `PLT-09`, `PLT-14`, `PLT-18`, `PLT-20`) · **15 shown**, 0 partial, 0 missing,
+4 interaction only.
 
 | Feature | WP | Subject | Frames | Status | Evidence / what is missing |
 |---|---|---|---|---|---|
@@ -297,6 +297,7 @@ under their new capabilities.
 | `PLT-22` | 435 | Record without a screen: an active ride keeps recording with the screen locked, the app… | `DSN-02 · Locked — ride continues`, `08`, `L06` | **shown** | `While the screen was off` → `Recording continued · ride clock never stopped`, `Radio suspended · uploads paused, nothing dropped`, `1 gap in the record 23:36:48 – 23:37:00`, `Target re-applied`. |
 | `PLT-24` | 437 | Make the pre-ride check editable in place (2026-12-05): FTP with −5 / +5 W steppers, max HR… | `03`, `L02` | **withdrawn** | **Withdrawn 2026-12-12 for the phone mechanism only.** `03 Pre-ride check` keeps FTP, max HR and scale read-only — no `−`/`+`, no path to Settings; `L02 Ready to ride` carries the three steppers again (restored the same day) and they write the stored settings: one stored value behind both, and neither screen links into Settings (`PLT-15`, §22.2). |
 | `ANA-12` | 397 | Moved from CAP-05 to CAP-07 (2026-12-07). Derive heart-rate zones always from the athlete's… | `DSN-08 · Heart-rate zones — phone`, `- laptop` | **shown** | Z1–Z5 from max HR only, `Estimated` with `estimated from age 34`, `Estimate from age`, `Type a measured value`, and `stored as an estimate`. |
+| `PLT-25` | — (no tracker WP yet) | Explain a failure without a terminal: every launch that dies, panics or returns an error leaves a report on the device, the app lists and shows those reports on its own screen and exports them — on every platform | `Error reports` screen — design record only (§36; no Penpot frame, Penpot off) | **interaction only** | The capture (launch breadcrumb, uncaught-exception handler, `MainActivity.onCreate` report, Rust panic hook, `run()` error report) is runtime behaviour a static frame cannot show; the screen itself is specified in `docs/requirements.md` §8.13 and `docs/penpot/dsn-09-diagnostics.md` `Error reports` (approved 2026-12-26) and live in `ui/src/screens/ErrorReports.ts`. No frame is drawn (Penpot off since 2026-12-20) — an open design record to draw when Penpot returns. |
 
 ### CAP-08 — Local multi-device cluster
 
@@ -436,10 +437,10 @@ frame), so no trace, block, gridline or tick moved with the rule.
 | CAP-04 — Ride persistence and history | 10 | 9 | 0 | 0 | 1 | 0 | 0 | 90 % |
 | CAP-05 — Analysis | 0 | 0 | 0 | 0 | 0 | 0 | 9 | — |
 | CAP-06 — Interoperability and sync | 15 | 13 | 0 | 0 | 2 | 0 | 0 | 87 % |
-| CAP-07 — Platform and operations | 18 | 15 | 0 | 0 | 3 | 0 | 0 | 83 % |
+| CAP-07 — Platform and operations | 19 | 15 | 0 | 0 | 4 | 0 | 0 | 79 % |
 | CAP-08 — Local multi-device cluster | 21 | 21 | 0 | 0 | 0 | 0 | 0 | 100 % |
 | CAP-09 — TV client | 11 | 3 | 3 | 0 | 4 | 1 | 0 | 55 % |
-| **Total** | **130** | **109** | **4** | **0** | **14** | **3** | **11** | **87 %** |
+| **Total** | **131** | **109** | **4** | **0** | **15** | **3** | **11** | **86 %** |
 
 Eleven rows are `dropped` and excluded from the counted totals: the nine CAP-05 analysis rows plus
 `WKT-14` and `WKT-15`, deleted from `docs/requirements.md` on 2026-12-07. ANA-10, ANA-11 and ANA-12
@@ -558,7 +559,7 @@ needs and the spec has no row for.
 - Evidence is limited to text (`characters`), shape names and the named sub-boards. Colour,
   arc geometry, fill and trace shape were not measured and are never used to credit a feature;
   rows where only a visual could prove the point say so.
-- Counts: 130 counted features (15 / 13 / 27 / 10 / 0 / 15 / 18 / 21 / 11 by capability; nine rows are
+- Counts: 131 counted features (15 / 13 / 27 / 10 / 0 / 15 / 19 / 21 / 11 by capability; nine rows are
   `n/a` and counted nowhere — `ERG-04`, `SYNC-13`, `PLT-14`, `PLT-18`, `PLT-20`, `DATA-01`,
   `DATA-06`, `DATA-11`, `PLT-09`; eleven rows dropped — the nine CAP-05 rows plus `WKT-14`/`WKT-15`; eleven rows
   carry `withdrawn` (§20, §21, §22, §27, §35 adds `LIVE-05`), three rows are `backlog` (§33 adds `TV-10`), and
@@ -2504,3 +2505,32 @@ every member reads the same boundaries and none is re-derived.`; the four `Found
 rewritten without the word. Twelve frames were exported and read back:
 `docs/penpot/exports/split-removal-*.png` (`fixes-2026-12-14-split-removal.md` carries the per-frame
 measurements).
+
+
+## 36. PLT-25 — the Error reports screen (2026-12-26)
+
+**Operator (2026-12-26):** „Baue bitte einen Error Capture screen für die APK (ggf. für alle
+Plattformen?) Das ist ein Feature und auch als solches zu sehen." The row **`PLT-25`** is added
+to CAP-07 as a feature with its own screen on both clients.
+
+**Design record, not a frame.** Penpot has been off since 2026-12-20 (no tab, no background
+mode): no frame was drawn and none is claimed. The written design source is
+`docs/penpot/dsn-09-diagnostics.md` → `Error reports — PLT-25` (decisions 9–12, approved
+2026-12-26) with `docs/requirements.md` §8.13 and `docs/style-guide.md`; the surface is live in
+`ui/src/screens/ErrorReports.ts`.
+
+**What the row carries.** The matrix counts `PLT-25` inside CAP-07 (19 counted features, 15
+shown, 4 interaction only) and gives it **`interaction only`**: the capture at the earliest user
+code (Kotlin `Application` launch breadcrumb and uncaught handler, `MainActivity.onCreate`
+report, Rust panic hook, `run()` error report) is runtime behaviour no static frame can show,
+and the screen (Diagnostics row `Error reports · <count>` and the startup-failure entry, a
+newest-first list with kind/time/message, a selectable report detail, `Copy` · `Export` ·
+`Export all` · `Delete all`, the honest empty state, the `errors` section of the diagnostics
+export) has a written record but no drawn frame. Drawing the two compositions (compact 390,
+laptop 1440) is an **open design record** for a later Penpot pass.
+
+**Counts.** §3's CAP-07 row is 19 features / 15 shown / 4 interaction only; the total is **131
+counted features** (15 / 13 / 27 / 10 / 0 / 15 / 19 / 21 / 11), 109 shown / 4 partial / 0
+missing / 15 interaction only / 3 backlog, shown share **86 %**. The tracker WP for `PLT-25`
+(and its story) is a `follow-up:` of the PR — the listing snapshot this matrix's `WP` column
+reads for the other rows is the 2026-12-14 one.

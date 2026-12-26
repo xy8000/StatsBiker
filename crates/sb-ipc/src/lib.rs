@@ -4434,6 +4434,63 @@ pub fn diagnostics_dto(view: &sb_app::DiagnosticsView) -> DiagnosticsDto {
     }
 }
 
+/// One error report of the error-report directory (`ErrorReportsDto.reports`,
+/// PLT-25, DSN-09 diagnostics error-report surface): the kind word the file name
+/// carries (`launch`, `android-crash`, `kotlin-init`, `rust-panic`,
+/// `start-error` or `report`), the timestamp the file name (or, for
+/// `launch.log`, the newest breadcrumb line) carries — `null` when none — and
+/// the report's text, readable and selectable in Diagnostics and carried
+/// verbatim in the diagnostics report export.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct ErrorReportDto {
+    /// The report file's name inside the error-report directory
+    /// (`rust-panic-<epoch>.txt`, `launch.log`, …). An identity only — never a
+    /// path; the export command takes it to write one report.
+    pub file_name: String,
+    /// The kind word: `launch`, `android-crash`, `kotlin-init`,
+    /// `rust-panic`, `start-error` or `report`.
+    pub kind: &'static str,
+    /// The epoch milliseconds the report's file name (or the `launch.log`
+    /// breadcrumb) carries; `null` when none could be read.
+    pub timestamp_ms: Option<u64>,
+    /// The report's text (capped at 256 KB in total across the answer).
+    pub text: String,
+}
+
+/// One [`ErrorReportDto`] (PLT-25, DSN-09).
+pub fn error_report_dto(report: &sb_app::ErrorReport) -> ErrorReportDto {
+    ErrorReportDto {
+        file_name: report.file_name.clone(),
+        kind: report.kind,
+        timestamp_ms: report.timestamp_ms,
+        text: report.text.clone(),
+    }
+}
+
+/// The answer of `error_reports {}` and `clear_error_reports {}` (PLT-25,
+/// DSN-09 diagnostics error-report surface): the error reports the error-report directory
+/// holds, newest first, at most ten and at most 256 KB of text — the same
+/// list the Diagnostics export carries as its `errors` entries. An
+/// empty directory (or none yet) answers an empty list, never an error.
+/// Nothing is uploaded and no report carries a credential or ride data.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct ErrorReportsDto {
+    /// The error reports, newest first (capped at ten / 256 KB).
+    pub reports: Vec<ErrorReportDto>,
+}
+
+/// The [`ErrorReportsDto`] of `error_reports {}` / `clear_error_reports {}`
+/// (PLT-25, DSN-09): the newest-first, capped error report list.
+pub fn error_reports_dto(reports: &[sb_app::ErrorReport]) -> ErrorReportsDto {
+    ErrorReportsDto {
+        reports: reports.iter().map(error_report_dto).collect(),
+    }
+}
+
 // --- Setup contract (RC-13: PLT-21) -----------------------------------------
 
 /// One permission row of the setup screen (`SetupDto.permissionRows`, RC-13,

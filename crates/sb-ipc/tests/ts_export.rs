@@ -119,6 +119,8 @@ fn every_dto_is_present() {
         "CapabilityRowDto",
         "DiagnosticsDto",
         "DiagnosticsReportDto",
+        "ErrorReportDto",
+        "ErrorReportsDto",
         "SetupPermissionRowDto",
         "SetupAthleteDto",
         "SetupDto",

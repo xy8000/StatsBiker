@@ -7,6 +7,12 @@ LIVE-05 is withdrawn (2026-12-14): its two stories, 3 points each, are withdrawn
 A story is a child of exactly one feature, describes one user-visible outcome, and names that
 feature in its `## Feature` section. Points are in `storyPoints`, the release in `version`.
 
+**Pending tracker row (2026-12-26):** `docs/requirements.md` gains **`PLT-25`** (CAP-07, `must`,
+v0.4 — the Error reports screen, §8.13; 153 feature rows, 142 active, 163 with the ten design
+features). The row and its story are not yet cut in project 135 (the tracker holds the 2026-12-14
+snapshot below), so the counts here deliberately still derive from that listing; the tracker sync
+is a `follow-up:` of the PLT-25 PR.
+
 Every count in this file — the header, the two tables below and the read-back at the end — is a
 block-by-block sum of **one** listing of project 135
 (`filters=[{"status":{"operator":"*","values":[""]}}]`, 404 rows) read **2026-12-14T22:11:19+01:00**,

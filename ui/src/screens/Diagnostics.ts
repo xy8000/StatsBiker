@@ -55,6 +55,7 @@ import { SectionLabel } from "../components/SectionLabel";
 import { t, type StringKey } from "../copy/strings";
 import {
   diagnostics,
+  errorReports,
   exportConnectionLog,
   exportDiagnostics,
   pickExportDestination,
@@ -91,7 +92,9 @@ export const DIAGNOSTICS_ACTIONS = {
   logClose: "diagnosticsLogClose",
   /** A scrim tap dismisses the open surface (phone format choice or log dialog). */
   dismissReport: "diagnosticsReportDismiss",
-  dismissLog: "diagnosticsLogDismiss"
+  dismissLog: "diagnosticsLogDismiss",
+  /** PLT-25: the `Error reports · <count>` row opens the Error reports screen. */
+  openErrorReports: "openErrorReports"
 } as const;
 
 // The capability row / state words live in `ui/src/lib/capabilities.ts` (UI-46:
@@ -375,6 +378,7 @@ export class ScreenDiagnostics extends SbElement {
   #wide = false;
   #parts: DiagnosticsParts | null = null;
   #dto: DiagnosticsDto | null = null;
+  #errorCount: number | null = null;
   #errorMessage = "";
   #loadToken = 0;
   #generation = 0;
@@ -502,6 +506,7 @@ export class ScreenDiagnostics extends SbElement {
 
   private load(): void {
     const token = ++this.#loadToken;
+    this.loadErrorCount();
     diagnostics().then(
       (dto) => {
         if (token !== this.#loadToken || !this.isConnected) return;
@@ -513,6 +518,30 @@ export class ScreenDiagnostics extends SbElement {
         if (token !== this.#loadToken || !this.isConnected) return;
         this.#errorMessage = toErrorDto(error).message;
         this.#dto = null;
+        this.requestRender();
+      }
+    );
+  }
+
+  // ---- error reports row (PLT-25) -------------------------------------------
+
+  /**
+   * Read the error-report count for the `Error reports · <count>` row. A
+   * failed read leaves the count unknown and never fails the diagnostics
+   * screen: the row still opens the Error reports screen, which reads the
+   * directory itself.
+   */
+  private loadErrorCount(): void {
+    const token = this.#loadToken;
+    errorReports().then(
+      (dto) => {
+        if (token !== this.#loadToken || !this.isConnected) return;
+        this.#errorCount = Array.isArray(dto?.reports) ? dto.reports.length : 0;
+        this.requestRender();
+      },
+      () => {
+        if (token !== this.#loadToken || !this.isConnected) return;
+        this.#errorCount = null;
         this.requestRender();
       }
     );
@@ -830,6 +859,29 @@ export class ScreenDiagnostics extends SbElement {
     entry.append(label, value, chevron);
     entry.addEventListener("click", () => this.openLogDialog());
     nodes.push(entry);
+
+    // PLT-25, DSN-09: the one entry into the Error reports screen, carrying
+    // the report count. The row is always enabled: the Error reports screen
+    // reads the error-report directory without the store.
+    const errors = document.createElement("button");
+    errors.type = "button";
+    errors.className = "sb-screen-diagnostics__entry-row sb-screen-diagnostics__error-row";
+    errors.setAttribute("data-kind", "errorReports");
+    const errorsLabel = document.createElement("span");
+    errorsLabel.className = "sb-screen-diagnostics__row-label";
+    errorsLabel.textContent =
+      this.#errorCount === null
+        ? t("screens.diagnostics.logs.errorReports")
+        : `${t("screens.diagnostics.logs.errorReports")}${t("screens.diagnostics.logs.joined")}${this.#errorCount}`;
+    const errorsChevron = document.createElement("span");
+    errorsChevron.className = "sb-screen-diagnostics__chevron";
+    errorsChevron.setAttribute("aria-hidden", "true");
+    errorsChevron.textContent = "›";
+    errors.append(errorsLabel, errorsChevron);
+    errors.addEventListener("click", () => {
+      this.emit("sb-action", { name: DIAGNOSTICS_ACTIONS.openErrorReports, route: "errorReports" });
+    });
+    nodes.push(errors);
     return nodes;
   }
 

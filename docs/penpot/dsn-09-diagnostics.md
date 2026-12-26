@@ -81,3 +81,56 @@ order is create → `createComponent` → move into the library board.
 - **The ride-side entry on the phone is an overflow, not a row.** `05 Summary` is full (bottom bar
   `Quit` / `Done`), so the log sits behind `⋯`. If the operator prefers a visible row, the summary
   needs a second action row and a taller frame — a layout decision, not a fix.
+
+## Error reports — PLT-25 (amended 2026-12-26, **approved 2026-12-26**)
+
+**Operator (2026-12-26), verbatim:** „Kein PR apk. Baue bitte einen Error Capture screen für die
+APK (ggf. für alle Plattformen?) Das ist ein Feature und auch als solches zu sehen. Implementieren
+und Release" — after the v0.1.19 release APK passed `scripts/apk_launch_test.py` T1–T6 yet died on
+the phone before the first frame with no visible error. **Penpot is off (2026-12-20): no frame is
+drawn; this written record is the design source** (with `docs/requirements.md` §8.13, `PLT-25` and
+`docs/style-guide.md`). The open design record for a later frame is stated in §1's matrix row.
+
+**Decision 9 — its own screen, not a third list inside Diagnostics.** The Error reports screen
+opens when the store failed (`Startup::Failed`): its three commands (`error_reports`,
+`clear_error_reports`, `export_error_reports`) read the error-report directory through their own
+port and never wait for the shell. Diagnostics therefore carries one **entry row**
+`Error reports · <count>` under `LOGS`, and the startup-failure state (the shell's error view)
+carries an `Error reports` button beside `Retry` and `Details`. Settings reaches the screen through
+its existing Diagnostics card — no second card.
+
+**Decision 10 — newest first, one line per report, the full text one tap away.** The list row is
+the kind word (`Launch`, `Android crash`, `Rust panic`, `Start error`), the time
+(`YYYY-MM-DD HH:MM`, 24-hour, device timezone, `Unknown time` without one) and the one-line message
+(the report's `message:` line, else its first line, cut at 140 characters). The newest report is
+open by default; tapping a row shows the full report text in a selectable monospace panel, so
+nothing has to leave the device to be read.
+
+**Decision 11 — one action row, `Copy` · `Export` · `Export all` · `Delete all`.** `Copy` copies
+the selected report's text. `Export` writes the selected report and `Export all` writes all reports
+as one `.txt`, both through the existing save dialog and atomic write, showing the same written
+line as the diagnostics export (`Written <file> · <size> · <path>`). `Delete all` is the
+destructive action and goes through the shared danger confirmation; only the confirmation calls
+`clear_error_reports`. Nothing is uploaded; a one-line note says so.
+
+**Decision 12 — honest empty state and a bounded store.** `No error reports` with what would
+leave a report (a failed launch, a crash, a start error). The store holds at most 10 files and
+256 KB in total, oldest deleted first — on both the Kotlin and the Rust writer, and the reader
+applies the same ten-report / 256 KB cap.
+
+**Diagnostics export.** `Export diagnostics` (JSON + text) gains the `errors` section: one entry
+per report with `file_name`, `kind`, `timestamp_ms` and the verbatim text. With no report the
+export is unchanged.
+
+**Compositions (NFR-63, style guide).**
+
+- **Compact 390:** `ScreenHeaderPhone` `Error reports` with back; one action row (buttons wrap,
+  each at the 44 px floor); the report list (56 px rows — kind + time on the first line, the
+  message on the second); the `REPORT TEXT` section with the selectable `<pre>`; status/error line
+  and the nothing-is-uploaded note. The empty state replaces list and detail. The delete
+  confirmation is `DialogShell` + `DialogDanger`.
+- **Wide 1440:** inside the `LaptopShell` (header `Error reports`, Settings rail item lit, back
+  chevron), two columns: action row + list + status/note left, the report detail right; the
+  `<pre>` is no longer height-capped on the wide screen. No new master is owed; the screen uses
+  the contract components (`ScreenHeaderPhone`, `ButtonPrimary`, `ButtonSecondary`, `EmptyState`,
+  `SectionLabel`, `DialogShell`, `DialogDanger`).

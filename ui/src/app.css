@@ -49,6 +49,12 @@
   padding-inline: var(--grid-margin);
 }
 
+/* PLT-25: the failed-start state's Error reports button (a contract secondary
+ * button) clears the NFR-63 44 px floor beside the Details toggle. */
+.sb-app-shell__error-reports {
+  min-block-size: var(--density-target-min);
+}
+
 /* ISSUE-261: the Details toggle beside the error EmptyState and its selectable
  * text block. The wrapper mirrors the EmptyState's inline margin so both sit
  * on the same x edge; the block wraps anywhere and never overflows the

@@ -44,6 +44,7 @@ pub mod backup;
 pub mod connection_log;
 pub mod csv;
 pub mod diagnostics;
+pub mod error_reports;
 pub mod fit;
 pub mod sync_audit;
 pub mod tcx;
@@ -55,6 +56,11 @@ pub use diagnostics::{
     DIAGNOSTICS_REPORT_VERSION, DiagnosticsExportFormat, ParsedReportEntry,
     export_diagnostics_report, parse_text as parse_diagnostics_text,
     to_json as diagnostics_to_json, to_text as diagnostics_to_text,
+};
+pub use error_reports::{
+    ERROR_DIR_NAME, ErrorReports, LAUNCH_LOG_NAME, MAX_REPORT_BYTES, MAX_REPORT_FILES,
+    NoErrorReports, epoch_ms, parse_report_name, prune, rust_panic_report, start_error_report,
+    write_report, write_timestamped_report,
 };
 pub use fit::to_fit;
 pub use tcx::to_tcx;
