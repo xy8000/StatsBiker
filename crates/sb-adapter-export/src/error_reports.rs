@@ -636,4 +636,21 @@ mod tests {
         assert!(port.reports().expect("answers").is_empty());
         port.clear().expect("clears");
     }
+
+    /// A report file larger than the read cap is cut to the cap, never read
+    /// whole into the UI answer.
+    #[test]
+    fn a_report_beyond_the_read_cap_is_truncated() {
+        let temp = TempDir::new("read-cap");
+        fs::write(
+            temp.join("android-1000-main.txt"),
+            vec![b'x'; MAX_REPORT_TEXT_BYTES + 1024],
+        )
+        .expect("the big report writes");
+        let port = ErrorReports::new(temp.path());
+        let reports = port.reports().expect("the reader answers");
+        assert_eq!(reports.len(), 1);
+        assert_eq!(reports[0].text.len(), MAX_REPORT_TEXT_BYTES);
+        assert_eq!(reports[0].kind, ERROR_KIND_ANDROID);
+    }
 }

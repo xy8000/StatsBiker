@@ -157,5 +157,13 @@ describe("issue 282 a failed start is shown, not silent", () => {
     await flush();
     expect(shell.querySelector("sb-screen-error-reports")).not.toBeNull();
     expect(shell.querySelector<HTMLElement>(".sb-app-shell__error")?.hidden).toBe(true);
+
+    // Back from the Error reports screen returns to the failed-start state.
+    shell.dispatchEvent(
+      new CustomEvent("sb-action", { detail: { name: "back" }, bubbles: true })
+    );
+    await flush();
+    expect(shell.querySelector<HTMLElement>(".sb-app-shell__error")?.hidden).toBe(false);
+    expect(shell.querySelector<HTMLElement>(".sb-app-shell__screen")?.hidden).toBe(true);
   });
 });

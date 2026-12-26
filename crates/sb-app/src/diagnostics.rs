@@ -982,4 +982,49 @@ mod tests {
         assert_eq!(words[crash_index - 1], "connection_log");
         assert_eq!(&words[crash_index..], &["errors", "errors"]);
     }
+
+    /// A refusing error-report port fails the diagnostics read with the
+    /// port's store error (never a silently empty crash section).
+    #[test]
+    fn a_refusing_error_report_port_fails_the_diagnostics_read() {
+        struct RefusingReports;
+
+        impl sb_ports::ErrorReportPort for RefusingReports {
+            fn reports(&self) -> Result<Vec<sb_ports::ErrorReportFile>, PortError> {
+                Err(PortError::Store(
+                    "the error-report directory is unreadable".to_owned(),
+                ))
+            }
+
+            fn clear(&self) -> Result<(), PortError> {
+                Err(PortError::Store(
+                    "the error-report directory is unreadable".to_owned(),
+                ))
+            }
+        }
+
+        let log = InMemoryLog::default();
+        let switches = InMemorySyncSwitches::new();
+        let records = InMemorySyncCredentials::new();
+        let secrets = InMemorySecrets::new();
+        let schema = FixedSchema { version: 28 };
+        let error = diagnostics(
+            &probe(),
+            "0.1.17",
+            &storage(),
+            &schema,
+            &preview(),
+            DiagnosticsSyncPorts {
+                switches: &switches,
+                queue: &log.sync,
+                records: &records,
+                secrets: &secrets,
+                log: &log,
+            },
+            &RefusingReports,
+        )
+        .expect_err("the refusing port fails the read");
+        assert!(matches!(error, AppError::Port(PortError::Store(_))));
+        assert!(error.to_string().contains("unreadable"));
+    }
 }

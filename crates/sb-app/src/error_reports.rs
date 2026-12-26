@@ -323,4 +323,24 @@ mod tests {
             "# statsbiker error reports v1\n# reports 0\n"
         );
     }
+
+    /// A truncation that lands inside a multi-byte character backs off to the
+    /// character boundary instead of splitting it.
+    #[test]
+    fn the_truncation_never_splits_a_character() {
+        // "aä" is 3 bytes: max_bytes 2 lands inside the two-byte 'ä'.
+        assert_eq!(truncate_at_char_boundary("aä", 2), "a");
+        assert_eq!(truncate_at_char_boundary("aä", 3), "aä");
+        // A budget of zero answers the empty string, never a panic.
+        assert_eq!(truncate_at_char_boundary("abc", 0), "");
+        let oversized = "ä".repeat(MAX_ERROR_REPORT_BYTES / 2 + 5);
+        let reports = order_reports(vec![file(
+            "big.txt",
+            ERROR_KIND_RUST_PANIC,
+            Some(1),
+            &oversized,
+        )]);
+        assert!(reports[0].text.len() <= MAX_ERROR_REPORT_BYTES);
+        assert_eq!(reports[0].text.len() % 2, 0);
+    }
 }

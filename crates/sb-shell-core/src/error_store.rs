@@ -249,4 +249,23 @@ mod tests {
                 .is_empty()
         );
     }
+
+    /// A failing port is a loud, non-retryable error on all three calls,
+    /// never an empty answer or a silent success.
+    #[test]
+    fn a_failing_port_is_a_loud_error_on_read_clear_and_export() {
+        let port = InMemoryErrorReports::new(vec![report("a.txt", Some(1), "text")]);
+        port.set_failing(true);
+        let state = ErrorReportsState::new(Arc::new(port.clone()));
+        let read = state.read().expect_err("the read fails");
+        assert!(read.message.contains("unreadable"));
+        assert!(!read.retryable);
+        let clear = state.clear().expect_err("the clear fails");
+        assert!(clear.message.contains("unreadable"));
+        assert!(!clear.retryable);
+        let export = state
+            .export(None, "/tmp/sb-error-store-never-written.txt")
+            .expect_err("the export fails");
+        assert!(export.message.contains("unreadable"));
+    }
 }

@@ -348,6 +348,110 @@ describe("the Error reports screen", () => {
       else Reflect.deleteProperty(navigator, "clipboard");
     }
   });
+
+  it("reports a copy failure instead of claiming a copy", async () => {
+    const original = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
+    const originalExec = document.execCommand;
+    Object.defineProperty(document, "execCommand", {
+      value: () => false,
+      configurable: true
+    });
+    try {
+      const { screen } = await mountScreen({ error_reports: () => ({ reports: [PANIC] }) });
+      screen.dispatchEvent(
+        new CustomEvent("sb-action", {
+          detail: { name: ERROR_REPORTS_ACTIONS.copy },
+          bubbles: true
+        })
+      );
+      await flush();
+      expect(screen.statusText).toBe(t("screens.errorReports.actions.copyFailed"));
+      expect(screen.actionError).toBe(t("screens.errorReports.actions.copyFailed"));
+    } finally {
+      if (original !== undefined) Object.defineProperty(navigator, "clipboard", original);
+      else Reflect.deleteProperty(navigator, "clipboard");
+      if (originalExec !== undefined) Object.defineProperty(document, "execCommand", originalExec);
+      else Reflect.deleteProperty(document, "execCommand");
+    }
+  });
+
+  it("writes nothing and reports no error when the save dialog is cancelled", async () => {
+    const { screen, calls } = await mountScreen({
+      pick_export_destination: () => ""
+    });
+    screen.dispatchEvent(
+      new CustomEvent("sb-action", {
+        detail: { name: ERROR_REPORTS_ACTIONS.exportSelected },
+        bubbles: true
+      })
+    );
+    await flush();
+    expect(calls.find((call) => call.command === "export_error_reports")).toBeUndefined();
+    expect(screen.busy).toBe(false);
+    expect(screen.actionError).toBe("");
+    expect(screen.statusText).toBe("");
+  });
+
+  it("shows the failure of the export write and of the save dialog", async () => {
+    const failedWrite = await mountScreen({
+      pick_export_destination: () => "/home/athlete/Downloads/x.txt",
+      export_error_reports: () => {
+        throw { message: "could not write the export", retryable: false };
+      }
+    });
+    failedWrite.screen.dispatchEvent(
+      new CustomEvent("sb-action", {
+        detail: { name: ERROR_REPORTS_ACTIONS.exportAll },
+        bubbles: true
+      })
+    );
+    await flush();
+    expect(failedWrite.screen.busy).toBe(false);
+    expect(failedWrite.screen.actionError).toBe("could not write the export");
+
+    const failedDialog = await mountScreen({
+      pick_export_destination: () => {
+        throw { message: "the save dialog is unavailable", retryable: true };
+      }
+    });
+    failedDialog.screen.dispatchEvent(
+      new CustomEvent("sb-action", {
+        detail: { name: ERROR_REPORTS_ACTIONS.exportSelected },
+        bubbles: true
+      })
+    );
+    await flush();
+    expect(failedDialog.screen.busy).toBe(false);
+    expect(failedDialog.screen.actionError).toBe("the save dialog is unavailable");
+  });
+
+  it("keeps the reports and shows the error when the delete fails", async () => {
+    const { screen } = await mountScreen({
+      clear_error_reports: () => {
+        throw { message: "the error-report directory is unreadable", retryable: false };
+      }
+    });
+    screen.dispatchEvent(
+      new CustomEvent("sb-action", {
+        detail: { name: ERROR_REPORTS_ACTIONS.deleteAll },
+        bubbles: true
+      })
+    );
+    await flush();
+    expect(screen.confirmOpen).toBe(true);
+    screen.dispatchEvent(
+      new CustomEvent("sb-action", {
+        detail: { name: ERROR_REPORTS_ACTIONS.confirmDelete },
+        bubbles: true
+      })
+    );
+    await flush();
+    expect(screen.confirmOpen).toBe(false);
+    expect(screen.busy).toBe(false);
+    expect(screen.reports).toHaveLength(2);
+    expect(screen.actionError).toBe("the error-report directory is unreadable");
+  });
 });
 
 describe("the Diagnostics entry into Error reports", () => {
