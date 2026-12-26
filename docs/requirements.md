@@ -3,6 +3,7 @@
 **Status:** draft for review · **Date:** 4 December 2026 · **Supersedes:** nothing
 **Companion documents:** [`market-analysis.md`](market-analysis.md) · [`style-guide.md`](style-guide.md) · [`roadmap.md`](roadmap.md)
 **Release numbering (2026-12-07):** the product ships as **0.x minors only** — v0.1 Ride, v0.2 History & Export, v0.3 Every trainer, v0.4 Connect, v0.5 Local cluster, v0.6 TV client. There is **no 1.0**: no major release, no horizon marker and no 1.0 milestone. Where this document says "v1" it names the product's first complete scope, not a version number; a later release is written as v0.4, v0.5 or v0.6.
+**This revision (2026-12-26):** **an Error reports screen explains a failure without a terminal — on every platform, as a product feature.** Operator (2026-12-26), verbatim: *„Kein PR apk. Baue bitte einen Error Capture screen für die APK (ggf. für alle Plattformen?) Das ist ein Feature und auch als solches zu sehen. Implementieren und Release"* — after the v0.1.19 release APK passed `scripts/apk_launch_test.py` T1–T6 yet died on the operator's phone before the first frame with no visible error. The new feature row **`PLT-25`** (CAP-07, `must`) makes the capture and the screen one product feature: every launch that dies (the Kotlin `SbApplication` launch breadcrumb and default uncaught-exception handler, a `MainActivity.onCreate` death before the first frame), a Rust panic (`std::panic::set_hook` in `sb_shell_core::run`) and a `run()` error leave a small text report in the app data directory's `errors/` folder (at most 10 files and 256 KB, oldest deleted first, nothing uploaded, no secret, credential or ride data inside); the app lists them newest first on its own **Error reports** screen (kind `Launch`, `Android crash`, `Rust panic` or `Start error`, time, one-line message; row → full selectable report text; `Copy`, `Export`, `Export all`, `Delete all` behind the confirmation; honest empty state; compact and wide per NFR-63), reached from Diagnostics (`Error reports · <count>`) and from the startup-failure state — the screen reads the error-report directory without the store, so it opens when `Startup::Failed` — and the existing `Export diagnostics` report carries an `errors` section with the same reports. §8.13 specifies the screen and `DSN-09` (amended, approved 2026-12-26) is its design record. The feature rows move from **152 to 153** (CAP-07 from 24 to 25; `must` 96 → 97) and active features from 141 to 142 (163 with the ten design features); the NFR set stays **NFR-01…NFR-64**.
 **This revision (2026-12-24, fourth pass):** **the SIM gear stepper carries no label line — it is the same 44-px box as the ERG watt stepper.** Operator report after the v0.1.15 build: *„Zudem re-designe bitte die Resistance-Auswahl, sodass sie nicht höher als die Watt-Anzahl ist. Es ist eigentlich klar, dass hier Resistance eingestellt wird."* (issue #349). The shared `−`/`+` gear stepper in the compact band and in the wide footer loses its `RESISTANCE` overline (the label box and its 4 px gap, 18 px in all); the unit `/ 9` stays inline in the value slot beside the figure, the control group `− | value | +` is unchanged and the pop-in of the mode switch is gone — the compact band keeps its 56 px and the stepper its top edge in SIM and ERG alike (wide: the same footer slot, 190 × 44 at the same `y`). The compact `RESISTANCE` stat cell stays (operator decision Q1, with #348) and the wide topbar keeps `Free ride · Manual resistance` (Q6, shipped with #348). The two controls keep their subject in the accessible name through an explicit `name` on the stepper (SIM gear → `RESISTANCE`, ERG manual watt target → `POWER`), so a label-less stepper does not degrade to a bare „decrease" / „increase". `WKT-26` and §8.8 are amended; no feature row is added or withdrawn: the document still carries **152 feature rows, 141 active** (162 with the ten design features), and the NFR set stays **NFR-01…NFR-64**.
 **This revision (2026-12-24, third pass):** **the free ride renders the workout screen without a plan and without a watt target — it is a workout with no plan.** Operator report after the v0.1.15 build: *„Halte bitte die Free-Ride ansicht analog zur Workout ansicht. Eigentlich ist ein Free Ride nur ein Workout ohne watt-vorgaben."* (issue #348). Both widths keep every workout part; what falls away is plan-dependent (zone bar, overview strip, plan band, window switch, `Next`, `SCALE`) and does not come back. The gauge is the workout instrument: **greyed only while no watt target exists**, otherwise live with the band `±max(10 W, 5 % of target)` (the core reports `live.toleranceW` for a free ride's manual target — enforced in ERG, kept as the SIM reference after the round trip), the dot and the delta; the same target-existence rule shows the wide `StatTarget` cell and gates the wide delta line (measured against an existing target only; a manual target prints the plain `+x W`, no `effective FTP` suffix). The wide stats column keeps the `CurrentBlock` card (ride name and mode line, empty duration and zone, no progress fill) and the topbar names `Free ride · Manual …`; the compact stats keep `ELAPSED` and the SIM `RESISTANCE` row. There is **no progress bar of any kind** on a free ride (the neutral elapsed bar named in the 2026-12-20 revision is withdrawn; the unused `free-ride` variant of `<sb-zone-progress-bar>` is removed). `LIVE-01`, `LIVE-02`, `LIVE-04`, `LIVE-11`, `WKT-26` and §8.8 are amended; no feature row is added or withdrawn: the document still carries **152 feature rows, 141 active** (162 with the ten design features), and the NFR set stays **NFR-01…NFR-64**.
 **This revision (2026-12-24, second pass):** **a planned workout in SIM is controlled by the SIM gear `0..=9`, not by a `%`-stepper that steers no trainer.** Operator report after the v0.1.15 build: *„Wenn ich ohne Trainer Connection ein Workout starte, fängt er auf ERG an, wenn ich dann auf SIM wechsle, wechselt er die Visualisierung unten nicht in Gears, sondern bleibt in %.“* (issue #346). SIM now carries the gear on **both** ride kinds: the ERG → SIM switch of a planned ride writes the gear selected against the plan's **momentary target** (greatest learned wattage `≤` it, tie → lower gear, all learned above → gear 0, unknown → gear 2), a planned ride started in SIM selects its start gear against the first block's target, the notice `Sim` slot does the same, and the watts-per-gear model learns during **any** SIM phase (planned or free) — flushed when SIM is left and at finish. A `set_gear` press is accepted on any ride in SIM and refused in ERG (`GearUnavailableInErg`); on a record-only ride (DEV-05 no device, DEV-01 read-only trainer) the gear is accepted and shown with no port write, as the free-ride ERG target already is. The bottom stepper of a planned ride is the **gear stepper** in SIM (`RESISTANCE`, `n / 9`, step 1, no bounds line; the target readout stays the plan's reference, `TARGET · NOT ENFORCED`) and the **ScaleStepper** in ERG; a ride resumed in SIM shows the baseline gear 0 with no write. `WKT-18`, `WKT-19`, `WKT-26`, `WKT-29`, `DEV-08`, §8.8 (table, rules 3 and 5) and §13 are amended; no feature row is added or withdrawn: the document still carries **152 feature rows, 141 active** (162 with the ten design features), and the NFR set stays **NFR-01…NFR-64**.
@@ -150,7 +151,7 @@ this requirements set:
 
 ## 3. Capability map
 
-These eight active capabilities and their 152 feature rows — 162 feature rows with the ten design
+These eight active capabilities and their 153 feature rows — 163 feature rows with the ten design
 features of §4 — are exported as work packages for
 OpenProject — see [`openproject/migration.md`](openproject/migration.md) for the field
 mapping and `openproject/work-packages.csv` for the data, regenerated by
@@ -180,25 +181,25 @@ Feature counts and v1 commitment:
 | CAP-04 | 15 | 12 | 2 | 0 | 1 |
 | CAP-05 | 0 | 0 | 0 | 0 | 0 |
 | CAP-06 | 17 | 11 | 4 | 1 | 1 |
-| CAP-07 | 24 | 20 | 2 | 0 | 2 |
+| CAP-07 | 25 | 21 | 2 | 0 | 2 |
 | CAP-08 | 23 | 3 | 19 | 0 | 1 |
 | CAP-09 | 11 | 0 | 10 | 1 | 0 |
-| **Total** | **152** | **96** | **41** | **4** | **11** |
+| **Total** | **153** | **97** | **41** | **4** | **11** |
 
 Counts exclude the **eleven withdrawn rows** — DEV-09 (calibration), LIVE-08 (deviation alarm),
 LIVE-09 (standalone viewer, superseded by CLU-10), WKT-28 (duration control), PLT-04 (the second
 layout, withdrawn 2026-12-12), DATA-08 (editing a ride, withdrawn 2026-12-12), and the four of the
 same day's third pass: SYNC-14 (Garmin workout push), CLU-14 (session across networks), LIVE-07
 (metric picker) and PLT-24 (editable pre-ride fields) — and LIVE-05 (manual split, withdrawn
-2026-12-14: an athlete can never split a block). So **152 rows carry 141 active features**; the
+2026-12-14: an athlete can never split a block). So **153 rows carry 142 active features**; the
 rows stay in the tables because a feature ID is never reused. The earlier total read 151 (147 active)
 because it still counted the two WKT rows deleted on 2026-12-07 and did not carry WKT-28's
 withdrawal. CAP-05 is closed and carries no rows.
 The ten design features (`DSN-01…DSN-10`) are counted in none of these columns — they carry no MoSCoW
 marker, their priority follows the version rule in §4, and they are feature rows of the export
-nonetheless: 152 + 10 = the 162 the generator emits.
+nonetheless: 153 + 10 = the 163 the generator emits.
 The three backlog rows (DEV-03, DEV-12, TV-10) keep their `could` priority and remain inside the
-141; all three sit in OpenProject's `Backlog` version rather than a release. `SYNC-17` is the
+142; all three sit in OpenProject's `Backlog` version rather than a release. `SYNC-17` is the
 fourth `could` row and the only one outside that version: Q2 lands the import in v0.4 with the rest
 of the sync work.
 
@@ -440,6 +441,7 @@ facts, only on presentation.
 | PLT-21 | must | Run a **setup screen before any operating-system permission dialog**: it states what the app is about to ask for and why it matters for a ride, then lists each permission as one row with a short purpose line and a **checkbox** — Bluetooth scan/connect, location where the platform requires it for scanning, notifications, background activity, battery-optimisation exemption — so granting them all is an explicit, motivated act rather than a chain of surprise popups. Tapping a row raises that one system dialog, a granted row ticks, a denied row says what stops working and offers the route into system settings and a retry; the athlete may continue with fewer permissions, and the app states then exactly which feature is disabled instead of failing later at the first device call (§8.11, PLT-12). The same screen collects the two athlete values a ride needs — **FTP** and **maximum heart rate** (ANA-12) — with their defaults visible and editable, so the first ride is never computed against an unknown. |
 | PLT-22 | must | **Record without a screen**: an active ride keeps recording with the screen locked, the app backgrounded, the device in a pocket or the display off, and the ride never ends because the app left the foreground. Keep the screen awake while the workout screen is visible, run the platform's background execution mode for an active ride (Android foreground service with the correct type, iOS background mode with state restoration), survive a system-initiated process kill by reopening into the same ride and marking the gap (DATA-01, DEV-06), and state plainly when the OS has suspended the radio instead of showing stale values as live. A ride that stops because the phone was locked is a defect, not a limitation (NFR-62). |
 | PLT-24 | withdrawn | **Withdrawn 2026-12-12: the phone pre-ride fields are not adjustable.** FTP, max HR and scale stay read-only on `03`; the laptop check `L02` is adjustable again by three steppers that write the stored settings (PLT-15). Neither screen carries a Settings link or a hint, and no `−`/`+` control remains on `03`. Devices stay listed by category with their state and name, which the check keeps. |
+| PLT-25 | must | Explain a failure without a terminal: every launch that dies, panics or returns an error leaves a report on the device, the app lists and shows those reports on its own screen and exports them — on every platform. The capture sits at the earliest user code (Android `Application` subclass: a launch breadcrumb and the default uncaught-exception handler; `MainActivity.onCreate` wrapped for a death before the first frame; a Rust panic hook and the `run()` error path in the shared shell) and writes at most ten small text reports capped at 256 KB in the app data directory's `errors/` folder — nothing uploaded, no secret, credential or ride data. The **Error reports** screen lists them newest first (kind `Launch`, `Android crash`, `Rust panic`, `Start error`, time, one-line message), shows the full report text readable and selectable, offers `Copy`, `Export`, `Export all` and a confirmed `Delete all`, states an honest empty state, and is reachable from Diagnostics (`Error reports · <count>`) and from the startup-failure state without the store; the diagnostics export carries an `errors` section with the same reports (§8.13, DSN-09). |
 | ANA-12 | must | **Moved from CAP-05 to CAP-07 (2026-12-07).** Derive **heart-rate zones always from the athlete's maximum heart rate**, never from FTP and never from a ride: **five zones** at **50–60 / 60–70 / 70–80 / 80–90 / 90–100 % of max HR**. Max HR is an athlete value maintained exactly like FTP — entered by hand, shown with its source, edited in settings, captured on the setup screen (PLT-21), and carried by the metadata sync switch (SYNC-16). There is **no default** (2026-12-04): the value is typed in, or derived from the age with a dedicated `estimate from age` action (`220 − age`), whose result is labelled an **estimate** with its typical deviation (about ±10–12 bpm) and a hint that a measured value differs — it is stored as an estimate, not as a measurement, and a ride records which one was in force. Power zones and HR zones never share a palette meaning: a chart states which model it is showing, and a ride stores the max HR its HR zones were computed with (DATA-13). |
 
 **Local-first values, and who wins when devices disagree.** Athlete values — FTP
@@ -628,7 +630,7 @@ surface starts. The rule is repeated in the feature description and in
 | DSN-06 | CAP-04 | v0.2 — History & Export | 3 features: DATA-03, DATA-05, DATA-07 |
 | DSN-07 | CAP-06 | v0.4 — Connect | 7 features: SYNC-02, SYNC-04, SYNC-05, SYNC-06, SYNC-07, SYNC-08, SYNC-09 |
 | DSN-08 | CAP-07 | v0.1 — Ride | 6 features: PLT-17, ANA-12, PLT-09, PLT-11, WKT-16, DATA-09 |
-| DSN-09 | CAP-07 | v0.1 — Ride | 4 features: PLT-10, DEV-10, ERG-04, PLT-12 |
+| DSN-09 | CAP-07 | v0.1 — Ride | 5 features: PLT-10, DEV-10, ERG-04, PLT-12, PLT-25 |
 | DSN-10 | CAP-08 | v0.5 — Local cluster | 8 features: CLU-03, CLU-06, CLU-07, CLU-10, CLU-11, CLU-12, CLU-18, CLU-23 |
 
 Ten design features, one story each and 58 `blocks` relations were added on 2026-12-07. No TV design
@@ -727,15 +729,15 @@ Approval: operator sign-off required before implementation. Status moves New to 
 
 #### DSN-09 · Design: diagnostics and connection log
 
-**What must be designed.** The diagnostics surface behind settings and the per-ride connection log: build and version, schema version, storage use, the capability matrix (BLE, ANT+, background recording, notifications), permission states, the connection log (connect, disconnect, error codes, control timeouts), the setpoint log (write, retry, fault decision, notice transition), and export or share of the log. Include the empty state and the no-ride state.
+**What must be designed.** The diagnostics surface behind settings and the per-ride connection log: build and version, schema version, storage use, the capability matrix (BLE, ANT+, background recording, notifications), permission states, the connection log (connect, disconnect, error codes, control timeouts), the setpoint log (write, retry, fault decision, notice transition), and export or share of the log. Include the empty state and the no-ride state. **Amended 2026-12-26 (PLT-25): the Error reports surface** — one screen reached from Diagnostics (`Error reports · <count>`) and from the startup-failure state, reading the error-report directory without the store: a newest-first list of the captured reports (kind `Launch`, `Android crash`, `Rust panic`, `Start error`, time, one-line message), a detail panel with the full selectable report text, one action row (`Copy`, `Export`, `Export all`, `Delete all` behind a confirmation), an honest empty state, compact and wide per NFR-63, no network — and the `errors` section of the diagnostics export. The live screen is specified in §8.13; the written design record is [`penpot/dsn-09-diagnostics.md`](penpot/dsn-09-diagnostics.md) `Error reports` (no Penpot frame is drawn — Penpot is off since 2026-12-20; the record is the design source).
 
-**What the design must decide.** Whether diagnostics is a screen with tabs or a single exportable report; how a per-ride log is reached from that ride as well as from settings; how much raw detail is shown versus exported; whether the capability matrix belongs in diagnostics or setup; and how the log stays readable when it is long.
+**What the design must decide.** Whether diagnostics is a screen with tabs or a single exportable report; how a per-ride log is reached from that ride as well as from settings; how much raw detail is shown versus exported; whether the capability matrix belongs in diagnostics or setup; and how the log stays readable when it is long. *(Error reports: decided 2026-12-26 — its own screen rather than a third list inside Diagnostics, because it must open when the store failed; the entry row in Diagnostics carries the count; newest first with the newest report open by default; the kind word, the time and the first message line per row; one action row; an empty state that names what would leave a report; no frame drawn.)*
 
-**Acceptance.** A tester opens diagnostics from settings, sees build, schema and capabilities, opens the connection log of a finished ride, finds the disconnect and the control timeout with timestamps, and exports the log; the same log is reachable from the ride without duplicating the data.
+**Acceptance.** A tester opens diagnostics from settings, sees build, schema and capabilities, opens the connection log of a finished ride, finds the disconnect and the control timeout with timestamps, and exports the log; the same log is reachable from the ride without duplicating the data. *(Error reports: a launch that dies before the first frame leaves `errors/launch.log` or a `kotlin-init` report, a Rust panic and a `run()` error leave theirs, the next start shows the newest report on the Error reports screen and in `Export diagnostics`, the screen opens while the store failed to start, the ten-file / 256 KB cap and `Delete all` hold, and nothing is uploaded.)*
 
-**Version.** This surface spans v0.1 — Ride and v0.4 — Connect (PLT-10, PLT-12 and the diagnostics screen are v0.4); it is versioned in the earlier release, v0.1 — Ride, because the per-ride connection log starts with the first ride.
+**Version.** This surface spans v0.1 — Ride and v0.4 — Connect (PLT-10, PLT-12, PLT-25 and the diagnostics screen are v0.4); it is versioned in the earlier release, v0.1 — Ride, because the per-ride connection log starts with the first ride.
 
-Approval: operator sign-off required before implementation. Status moves New to Specified only after approval.
+Approval: operator sign-off required before implementation. Status moves New to Specified only after approval. **Error reports section (PLT-25): approved 2026-12-26 on the operator's directive (`docs/requirements.md` revision 2026-12-26, §8.13).**
 
 #### DSN-10 · Design: cluster states (quorum, lease, read-only, failover)
 
@@ -1612,6 +1614,69 @@ NP, IF or TSS (DATA-14).
 Every session is built from repeat groups, so WKT-06's "whole blocks only" adjustment
 works on them, and every one is rideable at the 200 W default, which is the point of
 shipping them.
+
+---
+
+### 8.13 The Error reports screen: what killed the last launch, without a terminal
+
+**Why it exists (PLT-25).** The v0.1.19 APK passed `scripts/apk_launch_test.py` T1–T6 yet died
+on the operator's phone before the first frame with no visible error, no log access and a
+release APK that `adb run-as` cannot read. A failure the athlete cannot see is a failure the
+athlete cannot report. PLT-25 therefore makes the capture and its screen one product feature on
+**every platform** (phone and laptop share the shell and the `ui/`).
+
+**Capture — what leaves a report.** Every writer lands one small text file in
+`<app-data-dir>/errors/` (`<filesDir>/errors/` on Android):
+
+| file | written by | when |
+|---|---|---|
+| `launch.log` | Kotlin `SbApplication.onCreate` via `ErrorFiles.launchBreadcrumb` | every process start, one appended line `<epoch-ms> launch pid=<pid> version=<versionName>` — a death before any handler still leaves "the process started" |
+| `android-<epoch>-<thread>.txt` | Kotlin `SbApplication`'s `Thread.setDefaultUncaughtExceptionHandler` via `ErrorFiles.androidCrashReport` | any uncaught exception; the handler then delegates to the previous handler (never swallows) |
+| `kotlin-init-<epoch>.txt` | `MainActivity.onCreate`'s `try/catch` around `super.onCreate` via `ErrorFiles.kotlinInitReport`, then the throwable is rethrown | a death before the first frame (the native library load fails / dlopen); the library is never loaded a second time |
+| `rust-panic-<epoch>.txt` | `std::panic::set_hook` installed at the top of `sb_shell_core::run` | any Rust panic; the previous hook still runs; backtrace only when `RUST_BACKTRACE` is set |
+| `start-error-<epoch>.txt` | the `Err` path of `sb_shell_core::run` in each app root, before `exit(1)` | "StatsBiker could not start: …" |
+
+The Android crash and Kotlin-init reports carry the exception class, message, full stack, thread
+name, timestamp, `Build.MODEL`, `Build.VERSION.RELEASE`/`SDK_INT`, `Build.SUPPORTED_ABIS`,
+`Os.sysconf("SC_PAGESIZE")` (the 16-KB page-size signal) and the app version. The Kotlin writer
+never throws (every step wrapped — a broken capturer must not crash the app). The Rust hook
+never panics; the data directory is resolved once in `setup` and held in a `OnceLock`, an unset
+path is a silent no-op, and the hook is installed only in `run` — a normal test run writes no
+report. **Cap:** at most 10 files and 256 KB in total in `errors/`, the oldest deleted first; the
+reader applies the same ten-report / 256 KB cap. **Nothing leaves the device** and no report
+carries a secret, credential or ride datum.
+
+**Entry points.** (1) Diagnostics → row `Error reports · <count>`; (2) the startup-failure state
+(a failed start shows the error, `Retry`, `Details` and `Error reports`); (3) Settings reaches it
+through its Diagnostics card (no second Settings card). The screen's three commands
+(`error_reports`, `clear_error_reports`, `export_error_reports`) read the `errors/` directory
+through their own port and **do not wait for the store**, so the screen opens while
+`Startup::Failed`.
+
+**List, detail, actions.** Newest first: kind word — `Launch`, `Android crash`, `Rust panic` or
+`Start error` (both the `start-error` and `kotlin-init` files read `Start error`; an unknown name
+reads `Report`) — the time (`YYYY-MM-DD HH:MM`, 24-hour, device timezone; `Unknown time` when the
+name carries none) and a one-line message (the report's `message:` line, else its first line,
+collapsed and cut at 140 characters). The newest report is open by default; a row tap shows
+**the full report text** in a selectable `<pre>`. One action row: **`Copy`** (the selected
+report's text), **`Export`** (the selected report as one `.txt` through the existing save dialog
+and atomic write), **`Export all`** (all reports as one `.txt`), **`Delete all`** (the shared
+danger confirmation; only the confirmation calls `clear_error_reports`). The written state uses
+the diagnostics written line (`Written <file> · <size> · <path>`). The **empty state** is honest:
+`No error reports` with what would leave one. Nothing is uploaded; a line on the screen states it.
+
+**Diagnostics export.** `Export diagnostics` (JSON + text) carries an **`errors`** section: one
+entry per report with `file_name`, `kind`, `timestamp_ms` and the verbatim `text` — the same
+reports, same text one export hands us. With no report the diagnostics export is unchanged (no
+`errors` entry, byte-stable).
+
+**Layout (NFR-63, style guide).** One screen header (compact `ScreenHeaderPhone` `Error reports`
+with back; wide the LaptopShell header), one action row, shared components only — no copies.
+Compact stacks action row → report list → detail panel → status/note; wide draws two columns
+inside the LaptopShell (action row + list left, detail right). Every control clears the 44 px
+target floor, no horizontal overflow, no clipped text at 390 / 600 / 768 / 1200 / 1440 / 1920 px.
+The screen is a route of its own (`errorReports`); back returns to where it was entered from
+(Diagnostics, Settings, or home when the failed start has no origin).
 
 ---
 

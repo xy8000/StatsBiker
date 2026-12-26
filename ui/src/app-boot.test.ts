@@ -131,4 +131,31 @@ describe("issue 282 a failed start is shown, not silent", () => {
     expect(shell.error).toBeNull();
     expect(shell.querySelector(".sb-screen-home")).not.toBeNull();
   });
+
+  // PLT-25: the startup-failure state offers `Error reports`; the screen reads
+  // the error-report directory without the store (`capabilities` still fails)
+  // and opens even while the shell is in its error state.
+  it("opens the Error reports screen from the failed-start state without the store", async () => {
+    setTransport((command) => {
+      if (command === "capabilities") {
+        return Promise.reject({ message: "the store could not open", retryable: false });
+      }
+      if (command === "error_reports") {
+        return Promise.resolve({ reports: [] });
+      }
+      return Promise.reject(new Error("unexpected"));
+    });
+    const shell = createShell();
+    await flush();
+
+    const button = shell.querySelector<HTMLElement>(".sb-app-shell__error-reports");
+    expect(button).not.toBeNull();
+    expect(button?.hidden).toBe(false);
+    expect(button?.textContent).toBe(t("app.error.errorReports"));
+
+    click(button);
+    await flush();
+    expect(shell.querySelector("sb-screen-error-reports")).not.toBeNull();
+    expect(shell.querySelector<HTMLElement>(".sb-app-shell__error")?.hidden).toBe(true);
+  });
 });

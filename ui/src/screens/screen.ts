@@ -33,7 +33,11 @@
  * `diagnostics` (UI-45, v0.4 implementation plan order 39) is the DSN-09
  * diagnostics screen — entered from Settings (DSN-09 acceptance "a tester
  * opens diagnostics from settings"), so it remembers its origin too (the
- * settings rule, home when unknown). `setup` (UI-47, v0.4 implementation plan
+ * settings rule, home when unknown). `errorReports` (PLT-25, DSN-09 Error
+ * reports section, approved 2026-12-26) is the screen that explains a failure
+ * without a terminal — entered from Diagnostics (`Error reports · <count>`),
+ * from the startup-failure state and from Settings through its Diagnostics
+ * card, so it remembers its origin too (home when unknown). `setup` (UI-47, v0.4 implementation plan
  * order 43) is the first-run setup step (`08 Setup` / `L06 Setup`, PLT-21):
  * the shell enters it from boot while `setup_state` answers `firstRun: true`
  * (the entry step on the way to Home) and the Settings `Setup` card re-opens
@@ -55,6 +59,7 @@ export type RouteName =
   | "sync"
   | "audit"
   | "diagnostics"
+  | "errorReports"
   | "setup";
 
 export interface ScreenContext {

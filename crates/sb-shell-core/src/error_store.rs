@@ -1,0 +1,252 @@
+//! The error-report store behind `error_reports {}`, `clear_error_reports {}`
+//! and `export_error_reports {}` (PLT-25, DSN-09).
+//!
+//! The Error reports screen has to open while `Startup::Failed` — the store
+//! could not open, which is exactly when the operator needs to read what
+//! killed the last launch. So these three commands do not go through the
+//! shell's lane (that waits for the store): they hold the [`ErrorReportPort`]
+//! the composition root built from `<app-data-dir>/errors` and read, clear and
+//! export it directly. The domain use case (`sb_app::error_reports`) orders
+//! and caps the list; the adapter (`sb_adapter_export::ErrorReports`) owns the
+//! files; this struct is the one edge between them and the Tauri commands.
+//!
+//! Nothing is uploaded and no report carries a secret, a credential or a ride
+//! datum: the writers on the Kotlin and Rust sides put only what the process
+//! itself says into the file.
+
+use std::path::Path;
+use std::sync::Arc;
+
+use sb_ipc::{DiagnosticsReportDto, ErrorDto, ErrorReportsDto, error_reports_dto};
+use sb_ports::ErrorReportPort;
+
+use crate::error_hook::error_dir;
+
+/// The managed state of the three error-report commands: the port over the
+/// error-report directory, independent of the shell and the store.
+#[derive(Clone)]
+pub struct ErrorReportsState {
+    port: Arc<dyn ErrorReportPort + Send + Sync>,
+}
+
+impl ErrorReportsState {
+    /// A state over `port` (`sb_adapter_export::ErrorReports` in production,
+    /// an `sb_testkit::InMemoryErrorReports` in the tests).
+    pub fn new(port: Arc<dyn ErrorReportPort + Send + Sync>) -> Self {
+        Self { port }
+    }
+
+    /// The production state of one resolved error-report directory.
+    pub fn for_dir(dir: impl Into<std::path::PathBuf>) -> Self {
+        Self::new(Arc::new(sb_adapter_export::ErrorReports::new(dir)))
+    }
+
+    /// A state over the error-report directory `setup` resolved for the hooks
+    /// (`<app-data-dir>/errors`), or the empty adapter when the platform has
+    /// no data directory. The commands then still answer (an empty list), so
+    /// the Error reports screen opens on a failed start.
+    pub fn from_resolved_dir() -> Self {
+        match error_dir() {
+            Some(dir) => Self::for_dir(dir),
+            None => Self::new(Arc::new(sb_adapter_export::NoErrorReports)),
+        }
+    }
+
+    /// `error_reports {}`: the reports newest first, at most ten and 256 KB of
+    /// text (the same list the Diagnostics export carries as its `errors`
+    /// entries). Read-only; nothing is uploaded.
+    pub fn read(&self) -> Result<ErrorReportsDto, ErrorDto> {
+        let reports =
+            sb_app::error_reports(self.port.as_ref()).map_err(|error| app_error(&error))?;
+        Ok(error_reports_dto(&reports))
+    }
+
+    /// `clear_error_reports {}`: delete every report on the explicit operator
+    /// action and answer the list after the delete (an empty list).
+    pub fn clear(&self) -> Result<ErrorReportsDto, ErrorDto> {
+        sb_app::clear_error_reports(self.port.as_ref()).map_err(|error| app_error(&error))?;
+        self.read()
+    }
+
+    /// `export_error_reports { reportFileName, destinationPath }`: render one
+    /// report (when `report_file_name` names one of the listed files) or all
+    /// of them as one plain-text file and write it atomically to the path the
+    /// operator chose in the save dialog. The answer is the written state
+    /// (`DiagnosticsReportDto` with `format: "text"`), so the screen renders
+    /// the same line the diagnostics export shows.
+    pub fn export(
+        &self,
+        report_file_name: Option<&str>,
+        destination_path: &str,
+    ) -> Result<DiagnosticsReportDto, ErrorDto> {
+        if destination_path.trim().is_empty() {
+            return Err(message_error("the export destination path is empty"));
+        }
+        let reports =
+            sb_app::error_reports(self.port.as_ref()).map_err(|error| app_error(&error))?;
+        let selected: Vec<sb_app::ErrorReport> = match report_file_name {
+            Some(name) => {
+                let found: Vec<sb_app::ErrorReport> = reports
+                    .into_iter()
+                    .filter(|report| report.file_name == name)
+                    .collect();
+                if found.is_empty() {
+                    return Err(message_error(format!(
+                        "no error report named \"{name}\" is on this device"
+                    )));
+                }
+                found
+            }
+            None => reports,
+        };
+        let rendered = sb_app::error_reports_export_text(&selected);
+        let written =
+            sb_adapter_export::write_export_file(Path::new(destination_path), rendered.as_bytes())
+                .map_err(|error| app_error(&sb_app::AppError::Port(error)))?;
+        Ok(DiagnosticsReportDto {
+            format: "text",
+            file_name: written.file_name,
+            byte_count: written.byte_count,
+            place: written.place,
+        })
+    }
+}
+
+fn app_error(error: &sb_app::AppError) -> ErrorDto {
+    ErrorDto::from(error)
+}
+
+fn message_error(message: impl Into<String>) -> ErrorDto {
+    ErrorDto {
+        message: message.into(),
+        retryable: false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sb_ports::{ERROR_KIND_RUST_PANIC, ErrorReportFile};
+    use sb_testkit::InMemoryErrorReports;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+
+    struct TempDir(std::path::PathBuf);
+
+    impl TempDir {
+        fn new(tag: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!(
+                "sb-error-store-{tag}-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).expect("the temp dir is created");
+            Self(dir)
+        }
+
+        fn path(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn report(name: &str, timestamp: Option<u64>, text: &str) -> ErrorReportFile {
+        ErrorReportFile {
+            file_name: name.to_owned(),
+            kind: ERROR_KIND_RUST_PANIC,
+            timestamp_ms: timestamp,
+            text: text.to_owned(),
+        }
+    }
+
+    #[test]
+    fn the_state_reads_and_clears_over_the_port_without_a_file_system() {
+        let port = InMemoryErrorReports::new(vec![
+            report("rust-panic-200.txt", Some(200), "newer"),
+            report("rust-panic-100.txt", Some(100), "older"),
+        ]);
+        let state = ErrorReportsState::new(Arc::new(port.clone()));
+        let answer = state.read().expect("the read answers");
+        assert_eq!(answer.reports.len(), 2);
+        assert_eq!(answer.reports[0].text, "newer");
+        assert_eq!(answer.reports[0].timestamp_ms, Some(200));
+
+        let after = state.clear().expect("the delete answers");
+        assert!(after.reports.is_empty());
+        assert_eq!(port.clear_calls(), 1);
+    }
+
+    #[test]
+    fn the_state_exports_one_or_all_reports_to_the_chosen_path() {
+        let temp = TempDir::new("export");
+        let port = InMemoryErrorReports::new(vec![
+            report(
+                "rust-panic-200.txt",
+                Some(200),
+                "kind: rust-panic\nmessage: boom\n",
+            ),
+            report("error-100.txt", Some(100), "second report\n"),
+        ]);
+        let state = ErrorReportsState::new(Arc::new(port));
+
+        // All reports as one text file.
+        let all_path = temp.path().join("all-errors.txt");
+        let answer = state
+            .export(None, &all_path.to_string_lossy())
+            .expect("the export writes");
+        assert_eq!(answer.format, "text");
+        assert_eq!(answer.file_name, "all-errors.txt");
+        let text = std::fs::read_to_string(&all_path).expect("the export is readable");
+        assert!(text.contains("# statsbiker error reports v1"));
+        assert!(text.contains("message: boom"));
+        assert!(text.contains("second report"));
+        assert!(text.contains("rust-panic-200.txt"));
+        assert_eq!(answer.byte_count as usize, text.len());
+
+        // One named report only.
+        let one_path = temp.path().join("one-error.txt");
+        state
+            .export(Some("error-100.txt"), &one_path.to_string_lossy())
+            .expect("the single export writes");
+        let one = std::fs::read_to_string(&one_path).expect("the export is readable");
+        assert!(one.contains("second report"));
+        assert!(!one.contains("message: boom"));
+
+        // An unknown name, an empty path and a directory target are refusals.
+        let unknown = state
+            .export(Some("missing.txt"), &one_path.to_string_lossy())
+            .expect_err("an unknown report is refused");
+        assert!(unknown.message.contains("missing.txt"));
+        assert!(!unknown.retryable);
+        let empty = state
+            .export(None, "   ")
+            .expect_err("an empty path is refused");
+        assert!(empty.message.contains("empty"));
+        let directory = state
+            .export(None, &temp.path().to_string_lossy())
+            .expect_err("a directory target is refused");
+        assert!(!directory.message.is_empty());
+    }
+
+    #[test]
+    fn the_resolved_state_is_the_empty_adapter_without_a_data_directory() {
+        // No test sets the hook's error directory: the fallback reads empty.
+        assert!(error_dir().is_none());
+        let state = ErrorReportsState::from_resolved_dir();
+        assert!(state.read().expect("the read answers").reports.is_empty());
+        assert!(
+            state
+                .clear()
+                .expect("the delete answers")
+                .reports
+                .is_empty()
+        );
+    }
+}

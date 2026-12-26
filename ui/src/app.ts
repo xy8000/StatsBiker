@@ -30,6 +30,7 @@
 
 import "./app.css";
 import { EmptyState } from "./components/EmptyState";
+import { ButtonSecondary } from "./components/ButtonSecondary";
 import { LaptopShell } from "./components/LaptopShell";
 import { NAV_RAIL_ACTION, type NavRailDeviceRow } from "./components/NavRail";
 import { t, type StringKey } from "./copy/strings";
@@ -70,6 +71,7 @@ import * as AuditLog from "./screens/AuditLog";
 import * as ChooseWorkout from "./screens/ChooseWorkout";
 import * as Devices from "./screens/Devices";
 import * as Diagnostics from "./screens/Diagnostics";
+import * as ErrorReports from "./screens/ErrorReports";
 import * as FreeRideStart from "./screens/FreeRideStart";
 import * as History from "./screens/History";
 import * as Home from "./screens/Home";
@@ -120,6 +122,7 @@ export const ROUTE_TABLE: readonly {
   { name: "sync", back: null },
   { name: "audit", back: null },
   { name: "diagnostics", back: null },
+  { name: "errorReports", back: null },
   { name: "setup", back: null }
 ];
 
@@ -141,6 +144,7 @@ export const SCREENS: Record<RouteName, Screen> = {
   sync: Sync,
   audit: AuditLog,
   diagnostics: Diagnostics,
+  errorReports: ErrorReports,
   setup: Setup
 };
 
@@ -216,6 +220,7 @@ export const WIDE_ROUTES: readonly RouteName[] = [
   "sync",
   "audit",
   "diagnostics",
+  "errorReports",
   "setup"
 ];
 
@@ -255,6 +260,7 @@ const WIDE_NAV_BY_ROUTE: Partial<Record<RouteName, string>> = {
   sync: "settings",
   audit: "settings",
   diagnostics: "settings",
+  errorReports: "settings",
   setup: "settings"
 };
 
@@ -278,6 +284,7 @@ const WIDE_TITLE_KEYS: Readonly<Record<RouteName, StringKey>> = {
   sync: "screens.sync.title",
   audit: "screens.auditLog.title",
   diagnostics: "screens.diagnostics.title",
+  errorReports: "screens.errorReports.title",
   setup: "screens.setup.title"
 };
 
@@ -288,7 +295,7 @@ const WIDE_TITLE_KEYS: Readonly<Record<RouteName, StringKey>> = {
  * a stored ride opened from History (the `#rideContext` below) — the live
  * `Ride complete` has no back.
  */
-const WIDE_BACK_ROUTES: readonly RouteName[] = ["preRide", "freeRideStart", "pair", "sync", "audit", "diagnostics", "setup"];
+const WIDE_BACK_ROUTES: readonly RouteName[] = ["preRide", "freeRideStart", "pair", "sync", "audit", "diagnostics", "errorReports", "setup"];
 
 const SESSION_RUNNING = "running";
 const BACK_ACTION = "back";
@@ -342,6 +349,8 @@ interface ShellParts {
   errorDetails: HTMLElement;
   errorDetailsToggle: HTMLButtonElement;
   errorDetailsText: HTMLPreElement;
+  /** PLT-25: the failed-start state's `Error reports` entry (opens the screen). */
+  errorReportsButton: ButtonSecondary;
 }
 
 /** How long `boot()` may take before the quiet start hint appears (issue 281). */
@@ -437,6 +446,10 @@ export class SbAppShell extends SbElement {
   // The diagnostics screen's back edge (UI-45): Settings when entered through
   // its entry (`#diagnosticsOrigin`, home when unknown — the settings rule).
   #diagnosticsOrigin: RouteName | null = null;
+  // The Error reports screen's back edge (PLT-25): Diagnostics, Settings or
+  // the failed-start state when entered from one (`#errorReportsOrigin`, home
+  // when unknown).
+  #errorReportsOrigin: RouteName | null = null;
   // The setup screen's back edge (UI-47, PLT-21): Settings when re-opened
   // through its card, Home on the first-run entry (`#setupOrigin`, home when
   // unknown — the settings rule and the first-run step on the way to Home).
@@ -489,6 +502,7 @@ export class SbAppShell extends SbElement {
       isRoute(this.#route) &&
       this.#route !== "sync" &&
       this.#route !== "diagnostics" &&
+      this.#route !== "errorReports" &&
       this.#route !== "setup"
     ) {
       this.#settingsOrigin = this.#route;
@@ -508,6 +522,11 @@ export class SbAppShell extends SbElement {
     // The diagnostics screen remembers where it was opened from (Settings;
     // UI-45, the settings rule).
     if (next === "diagnostics" && isRoute(this.#route)) this.#diagnosticsOrigin = this.#route;
+    // The Error reports screen remembers where it was opened from (Diagnostics,
+    // Settings, or the startup-failure state; PLT-25).
+    if (next === "errorReports" && isRoute(this.#route)) {
+      this.#errorReportsOrigin = this.#route;
+    }
     // The setup screen remembers where it was opened from (Settings through
     // its card; the first-run entry has Home as its origin — UI-47).
     if (next === "setup" && isRoute(this.#route)) this.#setupOrigin = this.#route;
@@ -606,6 +625,7 @@ export class SbAppShell extends SbElement {
     this.#syncOrigin = null;
     this.#auditOrigin = null;
     this.#diagnosticsOrigin = null;
+    this.#errorReportsOrigin = null;
     this.#setupOrigin = null;
     this.#stopRailPoll();
     this.#stopPoll();
@@ -742,6 +762,7 @@ export class SbAppShell extends SbElement {
     if (this.#route === "sync") return this.#syncOrigin ?? "home";
     if (this.#route === "audit") return this.#auditOrigin ?? "sync";
     if (this.#route === "diagnostics") return this.#diagnosticsOrigin ?? "home";
+    if (this.#route === "errorReports") return this.#errorReportsOrigin ?? "home";
     if (this.#route === "setup") return this.#setupOrigin ?? "home";
     if (this.#route === "summary" && this.#rideContext?.route === "summary") return "history";
     return backRouteOf(this.#route);
@@ -798,11 +819,16 @@ export class SbAppShell extends SbElement {
     const parts = this.ensureParts();
     this.applyLayout(wide, parts);
 
-    if (this.#error !== null) {
+    // PLT-25: the Error reports screen opens from the startup-failure state
+    // too — its commands read the error-report directory without the store, so
+    // the screen is shown even while `#error` is set.
+    const errorReportsOpen = this.#error !== null && this.#route === "errorReports";
+    if (this.#error !== null && !errorReportsOpen) {
       parts.screenHost.hidden = true;
       parts.bootHint.hidden = true;
       parts.errorView.hidden = false;
       parts.errorDetails.hidden = false;
+      parts.errorReportsButton.hidden = false;
       parts.errorView.applyProps({
         title: t("app.error.title"),
         body: `${t("app.error.body")} (${this.#error.message})`,
@@ -815,11 +841,12 @@ export class SbAppShell extends SbElement {
 
     parts.errorView.hidden = true;
     parts.errorDetails.hidden = true;
+    parts.errorReportsButton.hidden = true;
     parts.errorDetailsText.hidden = true;
     parts.screenHost.hidden = false;
     parts.bootHint.hidden =
       this.getAttribute("data-boot") !== "pending" || this.#booted;
-    if (this.#booted) this.#syncScreen(wide);
+    if (this.#booted || errorReportsOpen) this.#syncScreen(wide);
   }
 
   /**
@@ -910,7 +937,18 @@ export class SbAppShell extends SbElement {
     errorDetailsText.hidden = true;
     errorDetailsToggle.setAttribute("aria-controls", errorDetailsText.id);
     errorDetailsToggle.addEventListener("click", () => this.#toggleErrorDetails());
-    errorDetails.append(errorDetailsToggle, errorDetailsText);
+    // PLT-25: the failed-start state's entry into the Error reports screen —
+    // visible only in the error state; the report screen reads the
+    // error-report directory without the store. A contract secondary button,
+    // not a copy of the Details toggle's CSS.
+    const errorReportsButton = document.createElement("sb-button-secondary") as ButtonSecondary;
+    errorReportsButton.classList.add("sb-app-shell__error-reports");
+    errorReportsButton.applyProps({
+      label: t("app.error.errorReports"),
+      action: "openErrorReports"
+    });
+    errorReportsButton.hidden = true;
+    errorDetails.append(errorDetailsToggle, errorReportsButton, errorDetailsText);
     this.replaceChildren(screenHost, bootHint, errorView, errorDetails);
     this.#parts = {
       screenHost,
@@ -918,7 +956,8 @@ export class SbAppShell extends SbElement {
       errorView,
       errorDetails,
       errorDetailsToggle,
-      errorDetailsText
+      errorDetailsText,
+      errorReportsButton
     };
     return this.#parts;
   }
@@ -1677,6 +1716,14 @@ export class SbAppShell extends SbElement {
     // the ride id it offers; the pause-resume action of the ride screen
     // carries none, so this interception never swallows it.
     const unfinishedRideId = typeof rideId === "string" ? rideId : null;
+
+    // PLT-25: the failed-start state's `Error reports` button (a contract
+    // secondary button) opens the Error reports screen even while the shell
+    // stays in its error state — its commands do not wait for the store.
+    if (name === "openErrorReports") {
+      this.navigate("errorReports");
+      return;
+    }
 
     // The Settings screen saved the athlete's own display name: refresh the
     // wide rail foot at once (empty = no name line).

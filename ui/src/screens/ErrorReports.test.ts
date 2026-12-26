@@ -1,0 +1,380 @@
+// <sb-screen-error-reports> DOM tests (PLT-25, DSN-09 Error reports section,
+// approved 2026-12-26): the screen over a scripted transport — empty state,
+// one report, many reports with selection, Copy, Export one / Export all
+// through the save dialog and `export_error_reports`, Delete all behind the
+// confirmation, the read error with Retry, the wide two-column composition,
+// and the Diagnostics entry row `Error reports · <count>`.
+
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { t } from "../copy/strings";
+import { createFixtureTransport } from "../fixtures/transport";
+import {
+  setTransport,
+  type DiagnosticsReportDto,
+  type ErrorReportDto,
+  type Transport
+} from "../ipc";
+import {
+  ERROR_REPORTS_ACTIONS,
+  ScreenErrorReports,
+  errorReportKindLabel,
+  errorReportMessage,
+  errorReportTimeText,
+  errorReportsExportName,
+  errorReportsWrittenText
+} from "./ErrorReports";
+import * as ErrorReports from "./ErrorReports";
+import * as Diagnostics from "./Diagnostics";
+import type { ScreenContext } from "./screen";
+
+const flush = async (turns = 40): Promise<void> => {
+  for (let i = 0; i < turns; i += 1) await Promise.resolve();
+};
+
+interface Call {
+  readonly command: string;
+  readonly args: Record<string, unknown> | undefined;
+}
+
+type Override = (args?: Record<string, unknown>) => unknown;
+
+interface Mounted {
+  readonly root: HTMLElement;
+  readonly screen: ScreenErrorReports;
+  readonly calls: Call[];
+}
+
+function report(
+  fileName: string,
+  kind: string,
+  timestampMs: number | null,
+  text: string
+): ErrorReportDto {
+  return { fileName, kind, timestampMs, text };
+}
+
+const PANIC = report(
+  "rust-panic-1798284737000.txt",
+  "rust-panic",
+  1798284737000,
+  "kind: rust-panic\ntimestamp: 1798284737000\nthread: main\nmessage: boom\n"
+);
+const LAUNCH = report(
+  "launch.log",
+  "launch",
+  1798284700000,
+  "1798284700000 launch pid=4242 version=0.1.19\n"
+);
+const ANDROID = report(
+  "android-1798284730000-main.txt",
+  "android-crash",
+  1798284730000,
+  "kind: android-crash\ntimestamp: 1798284730000\nexception: java.lang.UnsatisfiedLinkError\nmessage: dlopen failed\n"
+);
+
+const EXPORT_ANSWER: DiagnosticsReportDto = {
+  format: "text",
+  fileName: "statsbiker-error-reports-20261226-123200.txt",
+  byteCount: 420,
+  place: "/home/athlete/Downloads/statsbiker-error-reports-20261226-123200.txt"
+};
+
+async function mountScreen(
+  overrides: Record<string, Override> = {},
+  wide = false
+): Promise<Mounted> {
+  const inner = createFixtureTransport("default");
+  const calls: Call[] = [];
+  const transport: Transport = (command, args) => {
+    calls.push({ command, args });
+    const override = overrides[command];
+    if (override !== undefined) {
+      try {
+        return Promise.resolve(override(args));
+      } catch (error: unknown) {
+        return Promise.reject(error);
+      }
+    }
+    return inner(command, args);
+  };
+  setTransport(transport);
+  const root = document.createElement("div");
+  document.body.append(root);
+  const ctx: ScreenContext = {
+    route: "errorReports",
+    navigate: vi.fn() as ScreenContext["navigate"],
+    wide
+  };
+  ErrorReports.mount(root, ctx);
+  await flush();
+  const screen = root.querySelector("sb-screen-error-reports") as ScreenErrorReports;
+  return { root, screen, calls };
+}
+
+function rowButton(root: HTMLElement, index: number): HTMLButtonElement {
+  const rows = root.querySelectorAll<HTMLButtonElement>(".sb-screen-error-reports__row");
+  const row = rows[index];
+  if (row === undefined) throw new Error(`no report row ${index}`);
+  return row;
+}
+
+afterEach(() => {
+  document.body.replaceChildren();
+  setTransport(null);
+  vi.useRealTimers();
+});
+
+describe("error report text helpers", () => {
+  it("labels the four kinds and falls back to Report", () => {
+    expect(errorReportKindLabel("launch")).toBe(t("screens.errorReports.kind.launch"));
+    expect(errorReportKindLabel("android-crash")).toBe(t("screens.errorReports.kind.androidCrash"));
+    expect(errorReportKindLabel("rust-panic")).toBe(t("screens.errorReports.kind.rustPanic"));
+    expect(errorReportKindLabel("start-error")).toBe(t("screens.errorReports.kind.startError"));
+    expect(errorReportKindLabel("kotlin-init")).toBe(t("screens.errorReports.kind.startError"));
+    expect(errorReportKindLabel("unknown-kind")).toBe(t("screens.errorReports.kind.report"));
+  });
+
+  it("reads the one-line message from the report text", () => {
+    expect(errorReportMessage(PANIC.text)).toBe("boom");
+    expect(errorReportMessage(ANDROID.text)).toBe("dlopen failed");
+    expect(errorReportMessage(LAUNCH.text)).toBe("1798284700000 launch pid=4242 version=0.1.19");
+    expect(errorReportMessage("")).toBe("");
+    expect(errorReportMessage("x".repeat(200))).toHaveLength(138);
+  });
+
+  it("formats the report time in local 24-hour time and names the missing one", () => {
+    const stamp = new Date(2026, 11, 26, 12, 32, 0).getTime();
+    expect(errorReportTimeText(stamp)).toBe("2026-12-26 12:32");
+    expect(errorReportTimeText(null)).toBe(t("screens.errorReports.unknownTime"));
+    expect(errorReportTimeText(undefined)).toBe(t("screens.errorReports.unknownTime"));
+  });
+
+  it("builds the suggested export file names and the written line", () => {
+    const now = new Date(2026, 11, 26, 12, 32, 0);
+    expect(errorReportsExportName(null, now)).toBe("statsbiker-error-reports-20261226-123200.txt");
+    expect(errorReportsExportName("launch.log", now)).toBe(
+      "statsbiker-error-report-20261226-123200.txt"
+    );
+    expect(errorReportsWrittenText(EXPORT_ANSWER)).toContain("Written");
+    expect(errorReportsWrittenText(EXPORT_ANSWER)).toContain("420 B");
+    expect(errorReportsWrittenText(EXPORT_ANSWER)).toContain(EXPORT_ANSWER.place);
+  });
+});
+
+describe("the Error reports screen", () => {
+  it("shows the honest empty state when no report exists", async () => {
+    const { screen } = await mountScreen({ error_reports: () => ({ reports: [] }) });
+    const empty = screen.querySelector<HTMLElement>(".sb-screen-error-reports__empty");
+    expect(empty?.hidden).toBe(false);
+    expect(screen.textContent).toContain(t("screens.errorReports.empty.title"));
+    expect(screen.querySelectorAll(".sb-screen-error-reports__row")).toHaveLength(0);
+  });
+
+  it("shows one report with its kind, time, message and full selectable text", async () => {
+    const { screen } = await mountScreen({ error_reports: () => ({ reports: [PANIC] }) });
+    const rows = screen.querySelectorAll(".sb-screen-error-reports__row");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.textContent).toContain(t("screens.errorReports.kind.rustPanic"));
+    expect(rows[0]?.textContent).toContain("boom");
+    const text = screen.querySelector<HTMLPreElement>(".sb-screen-error-reports__text");
+    expect(text?.hidden).toBe(false);
+    expect(text?.textContent).toBe(PANIC.text);
+    expect(screen.querySelector<HTMLElement>(".sb-screen-error-reports__empty")?.hidden).toBe(true);
+  });
+
+  it("lists many reports newest first and switches the detail on a row tap", async () => {
+    const { screen } = await mountScreen({
+      error_reports: () => ({ reports: [PANIC, ANDROID, LAUNCH] })
+    });
+    const rows = screen.querySelectorAll<HTMLButtonElement>(".sb-screen-error-reports__row");
+    expect(rows).toHaveLength(3);
+    expect(rows[0]?.getAttribute("data-selected")).toBe("true");
+    expect(screen.querySelector<HTMLPreElement>(".sb-screen-error-reports__text")?.textContent).toBe(
+      PANIC.text
+    );
+
+    rowButton(screen, 1).dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await flush();
+    expect(screen.querySelector<HTMLPreElement>(".sb-screen-error-reports__text")?.textContent).toBe(
+      ANDROID.text
+    );
+    expect(rowButton(screen, 1).getAttribute("data-selected")).toBe("true");
+    expect(rowButton(screen, 0).getAttribute("data-selected")).toBe("false");
+  });
+
+  it("exports the selected report through the save dialog and the command", async () => {
+    const { screen, calls } = await mountScreen({
+      error_reports: () => ({ reports: [PANIC, LAUNCH] }),
+      pick_export_destination: () => "/home/athlete/Downloads/chosen.txt",
+      export_error_reports: () => EXPORT_ANSWER
+    });
+    screen.dispatchEvent(
+      new CustomEvent("sb-action", {
+        detail: { name: ERROR_REPORTS_ACTIONS.exportSelected },
+        bubbles: true
+      })
+    );
+    await flush();
+    const pick = calls.find((call) => call.command === "pick_export_destination");
+    expect(pick?.args?.suggestedFileName).toMatch(/^statsbiker-error-report-.*\.txt$/);
+    const write = calls.find((call) => call.command === "export_error_reports");
+    expect(write?.args).toEqual({
+      reportFileName: PANIC.fileName,
+      destinationPath: "/home/athlete/Downloads/chosen.txt"
+    });
+    const status = screen.querySelector<HTMLElement>(".sb-screen-error-reports__status");
+    expect(status?.hidden).toBe(false);
+    expect(status?.textContent).toContain("statsbiker-error-reports-20261226-123200.txt");
+  });
+
+  it("exports all reports as one text file when Export all is pressed", async () => {
+    const { screen, calls } = await mountScreen({
+      pick_export_destination: () => "/home/athlete/Downloads/all.txt",
+      export_error_reports: () => EXPORT_ANSWER
+    });
+    screen.dispatchEvent(
+      new CustomEvent("sb-action", {
+        detail: { name: ERROR_REPORTS_ACTIONS.exportAll },
+        bubbles: true
+      })
+    );
+    await flush();
+    const write = calls.find((call) => call.command === "export_error_reports");
+    expect(write?.args).toEqual({
+      reportFileName: null,
+      destinationPath: "/home/athlete/Downloads/all.txt"
+    });
+  });
+
+  it("asks before deleting and clears only after the confirmation", async () => {
+    const { screen, calls } = await mountScreen();
+    screen.dispatchEvent(
+      new CustomEvent("sb-action", {
+        detail: { name: ERROR_REPORTS_ACTIONS.deleteAll },
+        bubbles: true
+      })
+    );
+    await flush();
+    expect(screen.confirmOpen).toBe(true);
+    expect(calls.find((call) => call.command === "clear_error_reports")).toBeUndefined();
+    expect(screen.querySelector("sb-dialog-danger")).not.toBeNull();
+
+    // Cancel keeps the reports.
+    screen.dispatchEvent(
+      new CustomEvent("sb-action", {
+        detail: { name: ERROR_REPORTS_ACTIONS.cancelDelete },
+        bubbles: true
+      })
+    );
+    await flush();
+    expect(screen.confirmOpen).toBe(false);
+    expect(calls.find((call) => call.command === "clear_error_reports")).toBeUndefined();
+    expect(screen.reports).toHaveLength(2);
+
+    // Confirm deletes and shows the empty state.
+    screen.dispatchEvent(
+      new CustomEvent("sb-action", {
+        detail: { name: ERROR_REPORTS_ACTIONS.deleteAll },
+        bubbles: true
+      })
+    );
+    await flush();
+    screen.dispatchEvent(
+      new CustomEvent("sb-action", {
+        detail: { name: ERROR_REPORTS_ACTIONS.confirmDelete },
+        bubbles: true
+      })
+    );
+    await flush();
+    expect(calls.filter((call) => call.command === "clear_error_reports")).toHaveLength(1);
+    expect(screen.confirmOpen).toBe(false);
+    expect(screen.reports).toEqual([]);
+    expect(screen.querySelector<HTMLElement>(".sb-screen-error-reports__empty")?.hidden).toBe(false);
+  });
+
+  it("shows the read error with Retry and re-reads", async () => {
+    let fail = true;
+    const { screen } = await mountScreen({
+      error_reports: () => {
+        if (fail) throw { message: "the error-report directory is unreadable", retryable: false };
+        return { reports: [PANIC] };
+      }
+    });
+    expect(screen.querySelector<HTMLElement>(".sb-screen-error-reports__error")?.hidden).toBe(false);
+    expect(screen.textContent).toContain("the error-report directory is unreadable");
+
+    fail = false;
+    screen.dispatchEvent(
+      new CustomEvent("sb-action", {
+        detail: { name: ERROR_REPORTS_ACTIONS.retry },
+        bubbles: true
+      })
+    );
+    await flush();
+    expect(screen.errorMessage).toBe("");
+    expect(screen.reports).toHaveLength(1);
+  });
+
+  it("renders the wide two-column composition inside the shell content", async () => {
+    const { screen } = await mountScreen({}, true);
+    expect(screen.getAttribute("data-layout")).toBe("wide");
+    const wide = screen.querySelector<HTMLElement>(".sb-screen-error-reports__wide");
+    expect(wide?.hidden).toBe(false);
+    const columns = wide?.querySelectorAll(".sb-screen-error-reports__col") ?? [];
+    expect(columns).toHaveLength(2);
+    expect(screen.querySelector("sb-screen-header-phone")).toBeNull();
+  });
+
+  it("copies the selected report's text to the clipboard", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const original = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true
+    });
+    try {
+      const { screen } = await mountScreen({ error_reports: () => ({ reports: [PANIC] }) });
+      screen.dispatchEvent(
+        new CustomEvent("sb-action", {
+          detail: { name: ERROR_REPORTS_ACTIONS.copy },
+          bubbles: true
+        })
+      );
+      await flush();
+      expect(writeText).toHaveBeenCalledWith(PANIC.text);
+      expect(screen.statusText).toBe(t("screens.errorReports.actions.copied"));
+    } finally {
+      if (original !== undefined) Object.defineProperty(navigator, "clipboard", original);
+      else Reflect.deleteProperty(navigator, "clipboard");
+    }
+  });
+});
+
+describe("the Diagnostics entry into Error reports", () => {
+  it("shows `Error reports · <count>` and emits the route action", async () => {
+    const inner = createFixtureTransport("default");
+    setTransport(inner);
+    const root = document.createElement("div");
+    document.body.append(root);
+    const ctx: ScreenContext = {
+      route: "diagnostics",
+      navigate: vi.fn() as ScreenContext["navigate"],
+      wide: false
+    };
+    Diagnostics.mount(root, ctx);
+    await flush();
+    const row = root.querySelector<HTMLButtonElement>(
+      ".sb-screen-diagnostics__error-row"
+    ) as HTMLButtonElement | null;
+    expect(row).not.toBeNull();
+    expect(row?.textContent).toContain("Error reports");
+    expect(row?.textContent).toContain("2");
+
+    const seen: Array<{ name?: unknown; route?: unknown }> = [];
+    root.addEventListener("sb-action", (event) => {
+      seen.push((event as CustomEvent<{ name?: unknown; route?: unknown }>).detail);
+    });
+    row?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(seen.some((detail) => detail.route === "errorReports")).toBe(true);
+  });
+});

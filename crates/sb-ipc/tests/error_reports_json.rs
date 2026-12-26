@@ -1,0 +1,101 @@
+//! The error-report diagnostics contract (PLT-25, DSN-09 Error reports surface): golden JSON for `ErrorReportDto` and `ErrorReportsDto` (empty and
+//! populated), the mapping from the `sb-app` view, the kind vocabulary and
+//! the negative contract — a report carries the kind word, the timestamp and
+//! the text only, never a file-system path, a credential or ride data.
+//!
+//! No `std::fs` here — arch rule R5 scans test code too, so the golden files
+//! are read with `include_str!`.
+
+use sb_app::ErrorReport;
+use sb_ipc::{ErrorReportDto, ErrorReportsDto, error_report_dto, error_reports_dto};
+
+const REPORT_GOLDEN: &str = include_str!("golden/error_report_dto.json");
+const REPORTS_GOLDEN: &str = include_str!("golden/error_reports_dto.json");
+
+fn assert_golden(actual: serde_json::Value, golden_str: &str) {
+    let golden: serde_json::Value = serde_json::from_str(golden_str).expect("golden is valid JSON");
+    assert_eq!(actual, golden);
+}
+
+fn panic_report() -> ErrorReport {
+    ErrorReport {
+        file_name: "rust-panic-1798284737000.txt".to_owned(),
+        kind: "rust-panic",
+        timestamp_ms: Some(1_798_284_737_000),
+        text: "kind: rust-panic\ntimestamp: 1798284737000\nthread: main\n\
+               location: crates/sb-shell-core/src/lib.rs:42:17\nmessage: boom\n"
+            .to_owned(),
+    }
+}
+
+fn launch_log() -> ErrorReport {
+    ErrorReport {
+        file_name: "launch.log".to_owned(),
+        kind: "launch",
+        timestamp_ms: None,
+        text: "1798284700000 launch pid=1 version=0.1.19\n".to_owned(),
+    }
+}
+
+#[test]
+fn error_report_dto_golden() {
+    let dto = error_report_dto(&panic_report());
+    assert_eq!(
+        dto,
+        ErrorReportDto {
+            file_name: "rust-panic-1798284737000.txt".to_owned(),
+            kind: "rust-panic",
+            timestamp_ms: Some(1_798_284_737_000),
+            text: panic_report().text,
+        }
+    );
+    assert_golden(
+        serde_json::to_value(&dto).expect("the DTO serialises"),
+        REPORT_GOLDEN,
+    );
+}
+
+#[test]
+fn error_reports_dto_golden() {
+    let empty = error_reports_dto(&[]);
+    assert_eq!(empty, ErrorReportsDto { reports: vec![] });
+    assert_eq!(
+        serde_json::to_value(&empty).expect("the DTO serialises"),
+        serde_json::json!({ "reports": [] })
+    );
+
+    let dto = error_reports_dto(&[panic_report(), launch_log()]);
+    assert_eq!(dto.reports.len(), 2);
+    assert_eq!(dto.reports[1].kind, "launch");
+    assert_eq!(dto.reports[1].timestamp_ms, None);
+    assert_golden(
+        serde_json::to_value(&dto).expect("the DTO serialises"),
+        REPORTS_GOLDEN,
+    );
+}
+
+#[test]
+fn the_report_dto_carries_only_file_name_kind_timestamp_and_text() {
+    let value = serde_json::to_value(error_report_dto(&panic_report())).expect("serialises");
+    let mut keys: Vec<&str> = value
+        .as_object()
+        .expect("an object")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    assert_eq!(keys, vec!["fileName", "kind", "text", "timestampMs"]);
+    // The file name is an identity only — never a directory or a full path —
+    // and the report text travels verbatim.
+    assert_eq!(
+        value["fileName"].as_str().expect("a string"),
+        "rust-panic-1798284737000.txt"
+    );
+    assert!(!value["fileName"].as_str().expect("a string").contains('/'));
+    assert!(
+        value["text"]
+            .as_str()
+            .expect("a string")
+            .contains("message: boom")
+    );
+}

@@ -2126,6 +2126,34 @@ byteCount: number,
  */
 place: string, };
 
+export type ErrorReportDto = { 
+/**
+ * The report file's name inside the error-report directory
+ * (`rust-panic-<epoch>.txt`, `launch.log`, …). An identity only — never a
+ * path; the export command takes it to write one report.
+ */
+fileName: string, 
+/**
+ * The kind word: `launch`, `android-crash`, `kotlin-init`,
+ * `rust-panic`, `start-error` or `report`.
+ */
+kind: string, 
+/**
+ * The epoch milliseconds the report's file name (or the `launch.log`
+ * breadcrumb) carries; `null` when none could be read.
+ */
+timestampMs: number | null, 
+/**
+ * The report's text (capped at 256 KB in total across the answer).
+ */
+text: string, };
+
+export type ErrorReportsDto = { 
+/**
+ * The error reports, newest first (capped at ten / 256 KB).
+ */
+reports: Array<ErrorReportDto>, };
+
 export type SetupPermissionRowDto = { 
 /**
  * The permission row word: `bluetoothScan`, `location`, `notifications`,

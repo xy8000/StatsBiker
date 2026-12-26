@@ -6,7 +6,18 @@ import androidx.activity.enableEdgeToEdge
 class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
-    super.onCreate(savedInstanceState)
+    // PLT-25, DSN-09: `super.onCreate` loads the app's native library (the
+    // generated `Rust` object's `System.loadLibrary`). An `UnsatisfiedLinkError`
+    // there is only a logcat crash without a report, so a death before the
+    // first frame leaves `errors/kotlin-init-<epoch>.txt`. The throwable is
+    // rethrown unchanged and the library is never loaded a second time (a
+    // double `JNI_OnLoad` risk).
+    try {
+      super.onCreate(savedInstanceState)
+    } catch (error: Throwable) {
+      ErrorFiles.kotlinInitReport(applicationContext, error)
+      throw error
+    }
     // BE-95 (D-APK-6, Q54 = a): btleplug's Java/JNI part is initialised on
     // this Java thread — whose context class loader sees the app's classes —
     // before the Rust worker makes its first radio call. `super.onCreate`

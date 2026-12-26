@@ -34,6 +34,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use sb_adapter_export::connection_log::ConnectionLogFormat;
+use sb_adapter_export::error_reports::ErrorReports;
 use sb_adapter_store::{
     DATABASE_FILE_NAME, FullStoreExport, FullStoreRestore, SqliteStore, TemplateFolder,
     WORKOUTS_DIR_NAME,
@@ -52,27 +53,28 @@ use sb_ipc::{
     AthleteSettingsDto, AthleteValuesDto, BackupPreviewDto, BackupResultDto,
     ConnectionLogExportDto, ConnectionLogPreviewDto, DeleteRideResultDto, DeviceLineDto,
     DeviceReadingsDto, DevicesDto, DiagnosticsDto, DiagnosticsReportDto, DuplicateCandidateDto,
-    ErrorDto, EstimateMaxHrDto, ExportFormatDto, ExportPreviewDto, ExportResultDto,
-    FieldMappingDto, HistoryDto, HistoryQueryDto, HomeDto, MergeResultDto, MergeRidesDto,
-    PairedDto, PreRideContext, PreRideDto, RestorePreviewDto, RestoreResultDto, RetentionPolicyDto,
-    RetentionPreviewDto, RetentionStateDto, RideSyncFacts, SaveAthleteNameDto, SaveMaxHrDto,
-    SaveSettingsDto, ScanResultDto, SchemaRollbackDto, SchemaStatusDto, SessionStateDto, SetupDto,
-    StarterRestoreDto, StatusExtras, SummaryDto, SyncAuditDto, SyncAuditExportDto,
-    SyncAuditPreviewDto, SyncConflictDto, SyncProbeDto, SyncStatusDto, SyncSwitchesDto,
-    WorkoutLibraryDto, apply_ride_sync, athlete_settings_dto, athlete_values_dto,
+    ErrorDto, ErrorReportsDto, EstimateMaxHrDto, ExportFormatDto, ExportPreviewDto,
+    ExportResultDto, FieldMappingDto, HistoryDto, HistoryQueryDto, HomeDto, MergeResultDto,
+    MergeRidesDto, PairedDto, PreRideContext, PreRideDto, RestorePreviewDto, RestoreResultDto,
+    RetentionPolicyDto, RetentionPreviewDto, RetentionStateDto, RideSyncFacts, SaveAthleteNameDto,
+    SaveMaxHrDto, SaveSettingsDto, ScanResultDto, SchemaRollbackDto, SchemaStatusDto,
+    SessionStateDto, SetupDto, StarterRestoreDto, StatusExtras, SummaryDto, SyncAuditDto,
+    SyncAuditExportDto, SyncAuditPreviewDto, SyncConflictDto, SyncProbeDto, SyncStatusDto,
+    SyncSwitchesDto, WorkoutLibraryDto, apply_ride_sync, athlete_settings_dto, athlete_values_dto,
     backup_preview_dto, backup_result_dto, connection_log_export_dto, connection_log_preview_dto,
     delete_ride_result_dto, device_entry_line, device_readings_dto, devices_dto, diagnostics_dto,
-    diagnostics_report_dto, duplicate_candidates_dto, export_preview_dto, export_result_dto,
-    field_mapping_dto, history_dto, library_dto, merge_result_dto, planned_entry_dto, pre_ride_dto,
-    restore_preview_dto, restore_result_dto, retention_preview_dto, retention_state_dto,
-    ride_detail_dto, scan_result_dto, schema_rollback_dto, schema_status_dto, session_state,
-    setup_view_dto, starter_restore_dto, summary_dto, sync_audit_dto, sync_audit_export_dto,
-    sync_audit_preview_dto, sync_conflict_dto, sync_probe_dto, sync_status_dto, sync_switches_from,
+    diagnostics_report_dto, duplicate_candidates_dto, error_reports_dto, export_preview_dto,
+    export_result_dto, field_mapping_dto, history_dto, library_dto, merge_result_dto,
+    planned_entry_dto, pre_ride_dto, restore_preview_dto, restore_result_dto,
+    retention_preview_dto, retention_state_dto, ride_detail_dto, scan_result_dto,
+    schema_rollback_dto, schema_status_dto, session_state, setup_view_dto, starter_restore_dto,
+    summary_dto, sync_audit_dto, sync_audit_export_dto, sync_audit_preview_dto, sync_conflict_dto,
+    sync_probe_dto, sync_status_dto, sync_switches_from,
 };
 use sb_ports::{
-    AthleteSettings, AthleteValueDirection, HistoryRange, HistorySort, HostCapabilities,
-    OsRadioSignal, PortError, RememberedDevice, RideLogPort, RideRecordingPort, ScanCancel,
-    ScreenAwakePort, Secret, SetupPermissionRow, SyncDestination, SyncQueuePort,
+    AthleteSettings, AthleteValueDirection, ErrorReportPort, HistoryRange, HistorySort,
+    HostCapabilities, OsRadioSignal, PortError, RememberedDevice, RideLogPort, RideRecordingPort,
+    ScanCancel, ScreenAwakePort, Secret, SetupPermissionRow, SyncDestination, SyncQueuePort,
     SyncRemoteCheckPort, SyncSwitchKind, SyncSwitchesPort, TrainerGearWattsPort, UploadPort,
     UploadReport,
 };
@@ -163,6 +165,11 @@ struct ShellInner {
     /// built through [`Shell::from_runtime_with_upload`], so a test wires the
     /// sync-port double whose `upload` panics if called (or counts the calls).
     upload: Option<Box<dyn UploadPort + Send>>,
+    /// The error-report directory behind the diagnostics crash section
+    /// (PLT-10, DSN-09): `<data-dir>/errors` in production, an
+    /// `sb_testkit::InMemoryErrorReports` in the shell tests that prove the
+    /// section without a file system.
+    error_reports: Arc<dyn ErrorReportPort + Send + Sync>,
 }
 
 /// Pick the upload port of one shell call (BE-75, PLT-05, D-V4-15): the
@@ -695,6 +702,25 @@ impl ShellInner {
         Ok(diagnostics_dto(&self.diagnostics_view()?))
     }
 
+    /// `error_reports {}` (PLT-10, DSN-09 diagnostics error-report surface): read
+    /// the error-report directory back into the newest-first, capped report list
+    /// (`ErrorReportsDto`). Read-only: nothing is written and nothing is
+    /// uploaded.
+    pub(crate) fn read_error_reports(&mut self) -> Result<ErrorReportsDto, ErrorDto> {
+        let reports =
+            sb_app::error_reports(self.error_reports.as_ref()).map_err(|error| to_error(&error))?;
+        Ok(error_reports_dto(&reports))
+    }
+
+    /// `clear_error_reports {}` (PLT-10, DSN-09): delete every error report on
+    /// the explicit operator action and answer the list after the delete (an
+    /// empty list). Never uploads anything.
+    pub(crate) fn clear_error_reports(&mut self) -> Result<ErrorReportsDto, ErrorDto> {
+        sb_app::clear_error_reports(self.error_reports.as_ref())
+            .map_err(|error| to_error(&error))?;
+        self.read_error_reports()
+    }
+
     /// `export_diagnostics { format, destinationPath }` (BE-78, PLT-10,
     /// DEV-10): render the one fact list of the diagnostics read as JSON or
     /// plain text and write it synchronously and atomically to exactly
@@ -742,6 +768,7 @@ impl ShellInner {
         let ShellInner {
             runtime,
             sync_store,
+            error_reports,
             ..
         } = self;
         sb_app::diagnostics(
@@ -757,6 +784,7 @@ impl ShellInner {
                 secrets: runtime.secrets.as_ref(),
                 log: &runtime.log,
             },
+            error_reports.as_ref(),
         )
         .map_err(|error| to_error(&error))
     }
@@ -3606,7 +3634,7 @@ impl Shell {
     /// after the window exists (#281).
     pub fn open(data_dir: impl AsRef<Path>) -> Result<Self, ErrorDto> {
         let runtime = wire(data_dir).map_err(port_error)?;
-        Self::build(runtime, TICK_PERIOD, true, true, None, None, None)
+        Self::build(runtime, TICK_PERIOD, true, true, None, None, None, None)
     }
 
     /// Build the shell over an already wired runtime with an explicit tick
@@ -3617,7 +3645,7 @@ impl Shell {
     /// `connecting` until [`Shell::start_remembered_devices`] queues the
     /// background reconnect.
     pub fn from_runtime(runtime: Runtime, tick_period: Duration) -> Result<Self, ErrorDto> {
-        Self::build(runtime, tick_period, false, false, None, None, None)
+        Self::build(runtime, tick_period, false, false, None, None, None, None)
     }
 
     /// Build the shell like [`Self::from_runtime`] with an injected upload
@@ -3635,7 +3663,16 @@ impl Shell {
         tick_period: Duration,
         upload: Box<dyn UploadPort + Send>,
     ) -> Result<Self, ErrorDto> {
-        Self::build(runtime, tick_period, false, false, Some(upload), None, None)
+        Self::build(
+            runtime,
+            tick_period,
+            false,
+            false,
+            Some(upload),
+            None,
+            None,
+            None,
+        )
     }
 
     /// Build the shell with an injected recording-service control (BE-100,
@@ -3657,6 +3694,30 @@ impl Shell {
             None,
             Some(recording),
             None,
+            None,
+        )
+    }
+
+    /// Build the shell with an injected error-report port (PLT-10, DSN-09
+    /// diagnostics error-report surface): the shell tests drive the crash section
+    /// over an `sb_testkit::InMemoryErrorReports` (no file system), and the
+    /// read and the delete are proved without touching `<data-dir>/errors`.
+    /// Production uses `open`/`from_runtime`, which read the data dir's
+    /// `errors/` directory.
+    pub fn from_runtime_with_error_reports(
+        runtime: Runtime,
+        tick_period: Duration,
+        error_reports: Arc<dyn ErrorReportPort + Send + Sync>,
+    ) -> Result<Self, ErrorDto> {
+        Self::build(
+            runtime,
+            tick_period,
+            false,
+            false,
+            None,
+            None,
+            None,
+            Some(error_reports),
         )
     }
 
@@ -3679,6 +3740,7 @@ impl Shell {
             None,
             None,
             Some(screen_awake),
+            None,
         )
     }
 
@@ -3693,15 +3755,25 @@ impl Shell {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn build(
-        mut runtime: Runtime,
+        runtime: Runtime,
         tick_period: Duration,
         poller: bool,
         start_sync_runner: bool,
         upload: Option<Box<dyn UploadPort + Send>>,
         recording: Option<Arc<dyn RideRecordingPort + Send + Sync>>,
         screen_awake: Option<Arc<dyn ScreenAwakePort + Send + Sync>>,
+        error_reports: Option<Arc<dyn ErrorReportPort + Send + Sync>>,
     ) -> Result<Self, ErrorDto> {
+        let mut runtime = runtime;
+        let error_reports: Arc<dyn ErrorReportPort + Send + Sync> =
+            error_reports.unwrap_or_else(|| match runtime.log.data_dir() {
+                Some(dir) => Arc::new(ErrorReports::new(
+                    dir.join(sb_adapter_export::ERROR_DIR_NAME),
+                )),
+                None => Arc::new(sb_adapter_export::NoErrorReports),
+            });
         // BE-62: the sync queue, the switches and the credential record are
         // written through `&mut` while the ride reads borrow `runtime.log`;
         // the second connection to the one file carries those writes.
@@ -3780,6 +3852,7 @@ impl Shell {
             published: Arc::clone(&published),
             io: Arc::clone(&io),
             upload,
+            error_reports,
         };
         let (done_tx, done_rx) = mpsc::channel();
         let join = std::thread::Builder::new()
@@ -3916,6 +3989,21 @@ impl Shell {
     /// destination is configured (`DiagnosticsDto`, RC-12).
     pub fn diagnostics(&self) -> Result<DiagnosticsDto, ErrorDto> {
         self.lane.call(|inner| inner.diagnostics())
+    }
+
+    /// `error_reports {}` (PLT-10, DSN-09 diagnostics error-report surface): read the
+    /// error-report directory back into the newest-first, capped report list
+    /// (`ErrorReportsDto`). Read-only: nothing is written and nothing is
+    /// uploaded.
+    pub fn error_reports(&self) -> Result<ErrorReportsDto, ErrorDto> {
+        self.lane.call(|inner| inner.read_error_reports())
+    }
+
+    /// `clear_error_reports {}` (PLT-10, DSN-09): delete every error report on
+    /// the explicit operator action and answer the list after the delete (an
+    /// empty list). Nothing is uploaded.
+    pub fn clear_error_reports(&self) -> Result<ErrorReportsDto, ErrorDto> {
+        self.lane.call(|inner| inner.clear_error_reports())
     }
 
     /// `export_diagnostics { format, destinationPath }` (BE-78, PLT-10,
@@ -5315,7 +5403,7 @@ mod tests {
 
     /// Leave one unfinished ride in `dir`: pair, choose, GO, then the shell
     /// shuts down without finishing. The epoch is the ride id's origin, so
-    /// two crashes need two epochs.
+    /// two error reports need two epochs.
     fn crash_one_ride(dir: &std::path::Path, epoch_ms: u64) {
         let clock = Arc::new(ManualClock::new(epoch_ms));
         let (runtime, _shared) = recording_runtime(dir, clock);
@@ -5972,5 +6060,89 @@ mod tests {
             "the wait is bounded by the grace: {elapsed:?}"
         );
         let _ = release_tx.send(());
+    }
+
+    /// PLT-25, DSN-09: the shell's error-report read and delete over the fake
+    /// port (no file system behind the port), and the same reports reaching
+    /// the diagnostics export as `errors` entries in both formats.
+    #[test]
+    fn error_reports_read_clear_and_reach_the_diagnostics_export_over_the_fake_port() {
+        use sb_ports::{ERROR_KIND_LAUNCH, ERROR_KIND_RUST_PANIC, ErrorReportFile};
+        use sb_testkit::InMemoryErrorReports;
+
+        let dir = std::env::temp_dir().join(format!(
+            "sb-shell-error-reports-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|elapsed| elapsed.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("the temp dir is created");
+        let clock = Arc::new(ManualClock::new(1_000));
+        let (runtime, _shared) = recording_runtime(&dir, clock);
+        let port = InMemoryErrorReports::new(vec![
+            ErrorReportFile {
+                file_name: "rust-panic-2000.txt".to_owned(),
+                kind: ERROR_KIND_RUST_PANIC,
+                timestamp_ms: Some(2_000),
+                text: "kind: rust-panic\ntimestamp: 2000\nmessage: boom\n".to_owned(),
+            },
+            ErrorReportFile {
+                file_name: "launch.log".to_owned(),
+                kind: ERROR_KIND_LAUNCH,
+                timestamp_ms: Some(1_000),
+                text: "1000 launch pid=1 version=0.1.19\n".to_owned(),
+            },
+        ]);
+        let shell = Shell::from_runtime_with_error_reports(
+            runtime,
+            Duration::from_secs(600),
+            Arc::new(port.clone()),
+        )
+        .expect("the shell opens");
+
+        // Read: newest first, over the port (no files written to the store dir).
+        let answer = shell.error_reports().expect("the read answers");
+        assert_eq!(answer.reports.len(), 2);
+        assert_eq!(answer.reports[0].file_name, "rust-panic-2000.txt");
+        assert_eq!(answer.reports[0].kind, "rust-panic");
+        assert_eq!(answer.reports[1].file_name, "launch.log");
+        assert_eq!(answer.reports[1].kind, "launch");
+
+        // Export diagnostics (JSON + text) carries the reports as `errors`.
+        let json_path = dir.join("diagnostics.json");
+        let written = shell
+            .export_diagnostics("json", json_path.to_str().expect("a path"))
+            .expect("the json export writes");
+        assert_eq!(written.format, "json");
+        let json = std::fs::read_to_string(&json_path).expect("the json export is readable");
+        assert!(json.contains("\"entry\":\"errors\""));
+        assert!(json.contains("message: boom"));
+        assert!(json.contains("launch pid=1 version=0.1.19"));
+
+        let text_path = dir.join("diagnostics.txt");
+        shell
+            .export_diagnostics("text", text_path.to_str().expect("a path"))
+            .expect("the text export writes");
+        let text = std::fs::read_to_string(&text_path).expect("the text export is readable");
+        assert!(text.contains("errors\tfile_name=rust-panic-2000.txt"));
+        assert!(text.contains("errors\tfile_name=launch.log"));
+
+        // Delete: one clear call on the port, the answer after it is empty.
+        let after = shell.clear_error_reports().expect("the delete answers");
+        assert!(after.reports.is_empty());
+        assert_eq!(port.clear_calls(), 1);
+        assert!(
+            shell
+                .error_reports()
+                .expect("the re-read answers")
+                .reports
+                .is_empty()
+        );
+
+        shell.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -11,6 +11,7 @@
 pub mod athlete_value_client;
 pub mod capabilities;
 pub mod duplicates;
+pub mod error_reports;
 pub mod fake_intervals;
 pub mod garmin_fixtures;
 pub mod gear_watts;
@@ -53,6 +54,7 @@ use sb_ports::{
 pub use athlete_value_client::{AthleteValueCall, FakeAthleteValueClient};
 pub use capabilities::FakeProbe;
 pub use duplicates::duplicates_port_contract;
+pub use error_reports::InMemoryErrorReports;
 pub use fake_intervals::{
     CapturedPart, CapturedRequest, FAKE_ATHLETE_ID, FakeAnswer, FakeIntervalsServer,
     UNSCRIPTED_BODY, activity_body, athlete_body, sport_settings_body, strava_upload_created_body,

@@ -33,7 +33,10 @@ use crate::{
     SummaryDto, SummaryIntervalDto, SweetSpotDto, SyncStateDto, TargetDto, TargetValueDto,
     WorkoutLibraryDto, WorkoutProfileDto, WorkoutSummaryDto, ZoneShareDto,
 };
-use crate::{CapabilityRowDto, DiagnosticsDto, DiagnosticsReportDto, StorageDto};
+use crate::{
+    CapabilityRowDto, DiagnosticsDto, DiagnosticsReportDto, ErrorReportDto, ErrorReportsDto,
+    StorageDto,
+};
 use crate::{
     ConnectionLogExportDto, ConnectionLogPreviewDto, RideUploadDto, SyncSwitchDto, SyncSwitchesDto,
 };
@@ -171,6 +174,8 @@ pub fn typescript() -> String {
         CapabilityRowDto::decl(&cfg),
         DiagnosticsDto::decl(&cfg),
         DiagnosticsReportDto::decl(&cfg),
+        ErrorReportDto::decl(&cfg),
+        ErrorReportsDto::decl(&cfg),
         SetupPermissionRowDto::decl(&cfg),
         SetupAthleteDto::decl(&cfg),
         SetupDto::decl(&cfg),

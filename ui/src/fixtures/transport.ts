@@ -25,6 +25,8 @@ import diagnosticsFixture from "../../tests/fixtures/diagnostics.json";
 import diagnosticsNoBleFixture from "../../tests/fixtures/diagnostics-no-ble.json";
 import diagnosticsReportFixture from "../../tests/fixtures/diagnostics-report.json";
 import diagnosticsReportTextFixture from "../../tests/fixtures/diagnostics-report-text.json";
+import errorReportsFixture from "../../tests/fixtures/error-reports.json";
+import errorReportExportFixture from "../../tests/fixtures/error-report-export.json";
 import deleteExpiredRidesFixture from "../../tests/fixtures/delete-expired-rides.json";
 import deleteRideFixture from "../../tests/fixtures/delete-ride.json";
 import deviceReadingsFixture from "../../tests/fixtures/device-readings.json";
@@ -301,6 +303,12 @@ const DEFAULT_TABLE: Readonly<Record<string, unknown>> = {
   // are reachable through `?route=diagnostics&fixture=default`).
   diagnostics: diagnosticsFixture,
   export_diagnostics: diagnosticsReportFixture,
+  // PLT-25, DSN-09 Error reports: the two reports the default fixture set
+  // holds (a rust panic and the launch breadcrumb); `createFixtureTransport`
+  // intercepts `clear_error_reports` below so Delete all empties the list.
+  error_reports: errorReportsFixture,
+  clear_error_reports: { reports: [] },
+  export_error_reports: errorReportExportFixture,
   sync_switches: syncSwitchesFixture,
   set_sync_switch: syncSwitchesFixture,
   // UI-48 (SYNC-12): the Strava field mapping — the static answer is the
@@ -705,6 +713,9 @@ export function createFixtureTransport(name: string): Transport {
     throw new Error(`unknown fixture: ${name}`);
   }
   const table = FIXTURES[name];
+  // PLT-25: the harness remembers `clear_error_reports` for the session so the
+  // Error reports screen's Delete all empties the list like the core does.
+  let errorReportsState = structuredClone(errorReportsFixture) as { reports: unknown[] };
   // The retention session state (UI-31): the harness remembers the policy
   // `save_retention_policy` stored so a route change and return still shows it,
   // and answers `retention_preview` / `save_retention_policy` for the policy
@@ -1017,6 +1028,16 @@ export function createFixtureTransport(name: string): Transport {
       // was asked for (`json` or `text`; the harness does not advance state).
       const fixture = args?.format === "text" ? diagnosticsReportTextFixture : diagnosticsReportFixture;
       return Promise.resolve(structuredClone(fixture));
+    }
+    if (command === "error_reports") {
+      return Promise.resolve(structuredClone(errorReportsState));
+    }
+    if (command === "clear_error_reports") {
+      errorReportsState = { reports: [] };
+      return Promise.resolve(structuredClone(errorReportsState));
+    }
+    if (command === "export_error_reports") {
+      return Promise.resolve(structuredClone(errorReportExportFixture));
     }
     if (command === "sync_status" && disconnectedStatus !== null) {
       return Promise.resolve(withSyncRecords(structuredClone(disconnectedStatus)) as SyncStatusDto);

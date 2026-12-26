@@ -405,6 +405,25 @@ Locally: `cargo check -p sb-shell-phone`, `cargo fmt --all --check`,
 `cargo clippy -p sb-shell-phone --all-targets -- -D warnings` (default
 features need no system libraries); `--features shell` needs webkit2gtk.
 
+## Error reports — what to do when the app dies at launch (PLT-25, DSN-09)
+
+The APK writes what killed it to its own storage and shows it on the next start:
+`<filesDir>/errors/` (`launch.log` breadcrumbs one line per process start;
+`android-<epoch>-<thread>.txt` for an uncaught exception; `kotlin-init-<epoch>.txt`
+when `MainActivity.onCreate` dies before the first frame — written by the
+`SbApplication` `Application` subclass, declared `android:name=".SbApplication"`
+in the manifest, and the `try/catch` around `super.onCreate`), plus
+`rust-panic-<epoch>.txt` (the panic hook in `sb_shell_core::run`) and
+`start-error-<epoch>.txt` (the `run()` error path before `exit(1)`). The folder
+keeps at most 10 files and 256 KB, oldest deleted first; nothing is uploaded and
+no report carries a secret, credential or ride data. **Next time the app dies:**
+start it again → **Settings → Diagnostics → `Error reports · <count>`** (or the
+`Error reports` button on the failed-start screen) → tap the newest report to
+read it → **`Export`** (or **`Export all`**) and send us the `.txt`; the same
+reports ride in **`Export diagnostics`** under `errors`. With a cable and adb
+the system crash buffer has the same death: `adb logcat -b crash` (a release
+APK is not `debuggable`, so `adb run-as` cannot read the app's files).
+
 ## The questions this round carries
 
 Answers of 2026-12-25 (see

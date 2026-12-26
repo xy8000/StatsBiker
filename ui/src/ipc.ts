@@ -23,6 +23,7 @@ import type {
   DevicesDto,
   DiagnosticsDto,
   DiagnosticsReportDto,
+  ErrorReportsDto,
   DuplicateCandidateDto,
   ErrorDto,
   ExportFormatDto,
@@ -101,6 +102,8 @@ export type {
   DevicesDto,
   DiagnosticsDto,
   DiagnosticsReportDto,
+  ErrorReportDto,
+  ErrorReportsDto,
   DiscoveredDeviceDto,
   DuplicateCandidateDto,
   ErrorDto,
@@ -1068,6 +1071,37 @@ export const diagnostics = () => invoke<DiagnosticsDto>("diagnostics");
  */
 export const exportDiagnostics = (format: DiagnosticsFormat, destinationPath: string) =>
   invoke<DiagnosticsReportDto>("export_diagnostics", { format, destinationPath });
+
+// ---- Error reports wrappers (PLT-25, DSN-09 Error reports screen) ----------
+//
+// The three commands the Error reports screen calls. They read, clear and
+// export the `<data-dir>/errors` directory through a port that does not wait
+// for the store, so the screen opens while `Startup::Failed` — the state the
+// operator is in when the last launch died. Nothing is uploaded.
+
+/**
+ * The error reports the device holds, newest first (at most ten and 256 KB of
+ * text): the launch breadcrumb, Android crashes, Kotlin start failures, Rust
+ * panics and start errors. Takes no arguments (`error_reports {}`).
+ */
+export const errorReports = () => invoke<ErrorReportsDto>("error_reports");
+
+/**
+ * Delete every error report on the explicit operator action
+ * (`clear_error_reports {}`, confirmed on the screen) and answer the list
+ * after the delete (empty).
+ */
+export const clearErrorReports = () => invoke<ErrorReportsDto>("clear_error_reports");
+
+/**
+ * Write one report (`reportFileName`) or all of them (`null`) as one plain
+ * text file to the path the operator chose in the save dialog (PLT-25). The
+ * answer is the written state (`format: "text"`), rendered like the
+ * diagnostics export's written line. Payload `{ reportFileName,
+ * destinationPath }`; nothing is uploaded.
+ */
+export const exportErrorReports = (reportFileName: string | null, destinationPath: string) =>
+  invoke<DiagnosticsReportDto>("export_error_reports", { reportFileName, destinationPath });
 
 // ---- Setup wrappers (UI-47; RC-13, BE-79, PLT-21, DSN-08, Q47 = a) --------
 //

@@ -1,7 +1,7 @@
 # StatsBiker release roadmap
 
 Derived from [`requirements.md`](requirements.md) and persisted in OpenProject project
-`statsbiker` (id 135). **Six releases and 152 feature rows — 149 in a release, three in
+`statsbiker` (id 135). **Six releases and 153 feature rows — 150 in a release, three in
 `Backlog`** — each feature in exactly one version.
 
 The product is numbered **0.x**: every release is the next minor, and **there is no 1.0** — no
@@ -27,10 +27,10 @@ the three rows the tracker defers to `Backlog` (145) are counted in that column 
 | CAP-03 | 28 | 25 | 2 | 1 | 27 | 0 | 0 | 1 | 0 | 0 | 0 |
 | CAP-04 | 15 | 12 | 2 | 1 | 7 | 7 | 0 | 1 | 0 | 0 | 0 |
 | CAP-06 | 17 | 11 | 4 | 2 | 0 | 0 | 0 | 17 | 0 | 0 | 0 |
-| CAP-07 | 24 | 20 | 2 | 2 | 6 | 2 | 0 | 10 | 6 | 0 | 0 |
+| CAP-07 | 25 | 21 | 2 | 2 | 6 | 2 | 0 | 11 | 6 | 0 | 0 |
 | CAP-08 | 23 | 3 | 19 | 1 | 0 | 0 | 0 | 0 | 23 | 0 | 0 |
 | CAP-09 | 11 | 0 | 10 | 1 | 0 | 0 | 0 | 0 | 0 | 10 | 1 |
-| **Total** | **152** | **96** | **41** | **15** | **66** | **9** | **5** | **29** | **29** | **10** | **3** |
+| **Total** | **153** | **97** | **41** | **15** | **66** | **9** | **5** | **30** | **29** | **10** | **3** |
 
 The eleven withdrawn features keep their IDs and carry no work, each in the release it was withdrawn
 from: DEV-09 (calibration), LIVE-08 (deviation alarm), LIVE-09 and LIVE-07 (metric picker) in v0.3,
@@ -82,7 +82,8 @@ stories and 15 points in `Backlog`.
 7. **LIVE-07** (metric and layout picker, Normal) sat in **v0.3** with the trainer breadth until it
    was withdrawn on 2026-12-12: it was the layout half of "every trainer and every layout", not a
    later release's work. **WKT-25** (restore starter workouts) is in **v0.4** with the library work,
-   **PLT-10** (local diagnostics) with the beta's operator tools.
+   **PLT-10** (local diagnostics) and **PLT-25** (the Error reports screen, 2026-12-26) with the
+   beta's operator tools.
 8. **PLT-02** names the Linux client first and Windows second; it is versioned in v0.1 with the
    Linux target, and the Windows target is built with the beta install work in v0.4. Neither
    milestone claims more than its AC tests: M1 requires the Linux client, M3 the Android build
@@ -271,22 +272,24 @@ adapter DEV-03 describes.
 
 ## v0.4 — Connect
 
-OpenProject version **140**, 2028-01-31 → 2028-05-31. **29 features, 40 stories, 173 points.**
+OpenProject version **140**, 2028-01-31 → 2028-05-31. **30 features, 40 stories, 173 points** —
+**PLT-25** (the Error reports screen, 2026-12-26) joins v0.4 with the diagnostics work; the
+story count follows in the tracker sync (`follow-up:` in the PR body).
 
 **Theme.** The ride leaves the machine and workouts come back in. Intervals.icu upload with a
 persistent queue and an explicit conflict policy, Strava upload, Garmin activity import,
 structured-workout **import** from Garmin and Intervals.icu, credentials encrypted at rest,
 opt-in athlete-value sync — plus the platform work a beta needs: Android and Windows builds,
 the local-only ride, schema migration with a backup, the permission setup screen, recording with
-the screen off, local diagnostics.
+the screen off, local diagnostics and — added 2026-12-26 — the Error reports screen (PLT-25).
 
 | Capability | Features in this release | Features |
 |---|---|---|
 | CAP-03 | WKT-25 | 1 of 28 |
 | CAP-04 | DATA-10 | 1 of 15 |
 | CAP-06 | SYNC-01…SYNC-17 | 17 of 17 |
-| CAP-07 | PLT-01, PLT-05, PLT-09…PLT-12, PLT-15, PLT-21, PLT-22, PLT-24 | 10 of 24 |
-| **Total** | | **29** |
+| CAP-07 | PLT-01, PLT-05, PLT-09…PLT-12, PLT-15, PLT-21, PLT-22, PLT-24, PLT-25 | 11 of 25 |
+| **Total** | | **30** |
 
 **Ships when these hold.**
 

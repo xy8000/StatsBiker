@@ -23,6 +23,8 @@
 pub mod clock;
 #[cfg(feature = "shell")]
 pub mod commands;
+pub mod error_hook;
+pub mod error_store;
 pub mod io;
 pub mod service;
 pub mod startup;
@@ -40,6 +42,12 @@ pub mod wire;
 pub fn run<R: tauri::Runtime>(context: tauri::Context<R>) -> tauri::Result<()> {
     use tauri::Manager;
 
+    // PLT-10, DSN-09: the Rust panic hook is installed before anything can
+    // panic — it writes `rust-panic-<epoch>.txt` into the error-report directory
+    // (resolved in `setup` below) and chains to the previous hook. Never
+    // installed in a test binary: this function is the only caller.
+    error_hook::install_panic_hook();
+
     // `Builder::new()` rather than `Builder::default()`: with the `wry`
     // feature on, `Default` is implemented only for `Builder<Wry>` and would
     // pin the runtime; `new()` is generic over `R` and does what `default()`
@@ -47,16 +55,27 @@ pub fn run<R: tauri::Runtime>(context: tauri::Context<R>) -> tauri::Result<()> {
     tauri::Builder::<R>::new()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            // PLT-10, DSN-09: the error-report directory is `<app_data_dir>/errors`
+            // — the same directory the phone's Kotlin `SbApplication` writes
+            // to — resolved once here (the panic hook reads the OnceLock; an
+            // unset path is a silent no-op).
+            let data_dir = app.path().app_data_dir();
+            if let Ok(dir) = &data_dir {
+                error_hook::set_error_dir(
+                    dir.join(sb_adapter_export::error_reports::ERROR_DIR_NAME),
+                );
+            }
             // #281/#282: never open the store on the main thread and never
             // abort with `.expect`. The window is created and paints first;
             // a slow or failed start is a readable state the UI shows.
-            let startup = match app.path().app_data_dir() {
+            let startup = match data_dir {
                 Ok(dir) => startup::Startup::open_bounded(dir, startup::STARTUP_BUDGET),
                 Err(error) => startup::Startup::Failed(sb_ipc::ErrorDto {
                     message: format!("the platform has no application data directory: {error}"),
                     retryable: false,
                 }),
             };
+            app.manage(error_store::ErrorReportsState::from_resolved_dir());
             app.manage(commands::AppState(startup));
             Ok(())
         })
@@ -140,6 +159,9 @@ pub fn run<R: tauri::Runtime>(context: tauri::Context<R>) -> tauri::Result<()> {
             commands::enqueue_earlier_rides,
             commands::diagnostics,
             commands::export_diagnostics,
+            commands::error_reports,
+            commands::clear_error_reports,
+            commands::export_error_reports,
             commands::setup_state,
             commands::ask_permission,
             commands::open_permission_settings,

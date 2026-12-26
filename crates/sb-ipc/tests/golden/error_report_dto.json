@@ -1,0 +1,6 @@
+{
+  "fileName": "rust-panic-1798284737000.txt",
+  "kind": "rust-panic",
+  "timestampMs": 1798284737000,
+  "text": "kind: rust-panic\ntimestamp: 1798284737000\nthread: main\nlocation: crates/sb-shell-core/src/lib.rs:42:17\nmessage: boom\n"
+}
