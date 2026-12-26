@@ -1,6 +1,7 @@
 package de.xy8000.statsbiker
 
 import android.os.Bundle
+import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
 
 class MainActivity : TauriActivity() {
@@ -37,6 +38,20 @@ class MainActivity : TauriActivity() {
     // application context — the pinned Tauri initialises no `ndk-context`
     // (Secrets.kt).
     Secrets.init(applicationContext)
+    // Issue 430 (edge-to-edge, targetSdk 37): the WindowInsets bridge — the
+    // root view's system-bar and cutout insets become the CSS variables
+    // `--sb-inset-top` / `--sb-inset-bottom` on the WebView page (SafeArea.kt;
+    // the UI contract is in `ui/README.md`). WebView below 140 reports
+    // `env(safe-area-inset-*)` as 0 px, so the insets come from Android.
+    SafeArea.attach(this)
+  }
+
+  // Issue 430: Tauri calls this hook from `setWebView` (before setContentView
+  // and loadUrl) with the WebView it built — the page the insets are written
+  // to (SafeArea.kt).
+  override fun onWebViewCreate(webView: WebView) {
+    super.onWebViewCreate(webView)
+    SafeArea.onWebViewCreate(webView)
   }
 
   override fun onRequestPermissionsResult(
@@ -60,6 +75,7 @@ class MainActivity : TauriActivity() {
 
   override fun onDestroy() {
     Probe.detach(this)
+    SafeArea.detach()
     super.onDestroy()
   }
 }

@@ -47,7 +47,7 @@ architecture table (`apps/README.md`, `docs/architecture/README.md`).
   the gradle wrapper (`gradlew`, `gradlew.bat`, `gradle/wrapper/`),
   `app/build.gradle.kts`, `app/src/main/AndroidManifest.xml`,
   `app/proguard-rules.pro`, `MainActivity.kt`, `Ble.kt`, `Probe.kt`,
-  `Secrets.kt`, `RideRecordingService.kt`, `Radio.kt`, the
+  `Secrets.kt`, `RideRecordingService.kt`, `Radio.kt`, `SafeArea.kt`, the
   carried btleplug Java sources (`app/src/main/java/com/nonpolynomial/…`,
   `app/src/main/java/io/github/gedgygedgy/…`), the `res/` resources and
   `buildSrc/`. **Not tracked**
@@ -246,6 +246,41 @@ both background setup rows (background activity not restricted, battery
 optimisation exempt). **The statement on a real suspension is proven on the
 device only** (BE-105: Bluetooth off mid-ride, a locked screen with the service
 running).
+
+**The edge-to-edge safe-area bridge (issue 430, card t_395e53df).** The shell
+runs `enableEdgeToEdge()` and targetSdk 37 draws every page under the status
+bar and the gesture bar; the UI half (#430 part 1, `ui/README.md` "Android
+edge-to-edge safe area") reserves the two bands in `.sb-app-shell` from the
+CSS variables `--sb-inset-top` / `--sb-inset-bottom` (fallback
+`env(safe-area-inset-*)`). Android WebView below 140 reports `env()` as 0 px
+even with `viewport-fit=cover` (Chromium issue 441253216; ionic-team/
+capacitor#8651, tauri-apps/tauri#14240), so the insets come from Android:
+`SafeArea.kt` installs `ViewCompat.setOnApplyWindowInsetsListener` on the
+activity's root content view (`android.R.id.content`), reads
+`WindowInsetsCompat.Type.systemBars() or Type.displayCutout()` and writes
+`document.documentElement.style.setProperty('--sb-inset-top', '<N>px')` /
+`'--sb-inset-bottom'` through `WebView.evaluateJavascript` on every inset
+change (physical px divided by `displayMetrics.density` — the variables are
+CSS px). The listener returns the insets **unchanged**: it never consumes
+them, so the WebView keeps its own Chromium handling and the shell applies the
+variables once. `MainActivity` calls `SafeArea.attach(this)` in `onCreate`
+(after `super.onCreate`), overrides the wry hook `onWebViewCreate(webView:
+WebView)` (called from `setWebView` before `setContentView`/`loadUrl`,
+`wry/src/android/main_pipe.rs`) to hand the WebView to
+`SafeArea.onWebViewCreate`, and calls `SafeArea.detach()` in `onDestroy`.
+Because the first insets arrive before the page loads, the bridge also keeps
+one `WebViewCompat.addDocumentStartJavaScript` registration armed with the
+latest values for the next page load (the same androidx.webkit feature wry's
+own `RustWebView` uses) and `evaluateJavascript` covers the current document.
+`scripts/check-android-build.py` asserts `SafeArea.kt` is committed, its
+mechanism tokens (`setOnApplyWindowInsetsListener`, `systemBars()`,
+`displayCutout()`, the two CSS variable names,
+`document.documentElement.style.setProperty`, `evaluateJavascript`,
+`addDocumentStartJavaScript`) and the `MainActivity` hooks, with
+`--self-test` plants. **On a device the Setup heading below the status bar and
+the bottom action bar above the gesture bar are proven on the Android build
+only** (the CI `android (apk, aarch64)` job compiles the Kotlin; the container
+has no Android toolchain).
 
 **The radio build (BE-95, D-APK-6, Q54 = a).** btleplug's own Android Java part
 at the pinned version (`btleplug 0.13.5`, the version in `Cargo.lock`) is
