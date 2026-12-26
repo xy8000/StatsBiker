@@ -127,3 +127,35 @@ pub trait WorkoutImportSourcePort {
         request: &WorkoutImportRequest,
     ) -> Result<WorkoutImportReport, PortError>;
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_request_debug_prints_the_window_and_never_the_credential() {
+        let request = WorkoutImportRequest {
+            destination: SyncDestination::Intervals,
+            oldest: "2000-01-01".to_string(),
+            newest: "2099-12-31".to_string(),
+            api_key: Secret::new("test-key-not-real"),
+        };
+        let printed = format!("{request:?}");
+        assert!(printed.contains("2000-01-01"));
+        assert!(printed.contains("2099-12-31"));
+        assert!(printed.contains("Intervals"));
+        assert!(
+            !printed.contains("test-key-not-real"),
+            "the key is never printed"
+        );
+        assert!(printed.contains("••••"));
+    }
+
+    #[test]
+    fn every_outcome_has_its_contract_word() {
+        assert_eq!(WorkoutReadOutcome::Read.word(), "read");
+        assert_eq!(WorkoutReadOutcome::AuthRejected.word(), "authRejected");
+        assert_eq!(WorkoutReadOutcome::RateLimited.word(), "rateLimited");
+        assert_eq!(WorkoutReadOutcome::Failed.word(), "failed");
+    }
+}

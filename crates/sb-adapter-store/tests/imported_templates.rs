@@ -322,3 +322,49 @@ fn an_id_that_cannot_name_a_file_is_refused_and_nothing_is_written() {
     assert_eq!(folder.library_templates().unwrap().len(), 1);
     let _ = dir;
 }
+
+#[test]
+fn an_empty_fingerprint_is_an_invalid_import_block_and_a_slotted_imported_template_round_trips() {
+    let (dir, folder) = empty_folder("fingerprint");
+    fs::write(
+        dir.dir()
+            .join(WORKOUTS_DIR_NAME)
+            .join("import-intervals-5.json"),
+        r#"{ "version": 1, "name": "No fingerprint", "sport": "bike",
+             "segments": [ { "type": "steady", "duration_s": 60,
+                             "target": { "kind": "power", "value": "70%" } } ],
+             "import": { "source": "intervals", "source_id": "5", "revision": 1, "fingerprint": "" } }"#,
+    )
+    .unwrap();
+    let load = folder.load().unwrap();
+    assert_eq!(load.templates.len(), 0);
+    assert_eq!(
+        load.failed, 1,
+        "an empty fingerprint fails the domain's provenance check"
+    );
+    assert!(folder.library_templates().unwrap().is_empty());
+
+    // A template that carries a starter flag and a slot (fields the writer
+    // keeps when they are set) round-trips through the file unchanged.
+    let (dir2, folder2) = empty_folder("slotted");
+    let mut slotted = imported("46696127", "Slotted");
+    slotted.template.starter = true;
+    slotted.template.slot_minutes = Some(90);
+    folder2.write_imported_template(&slotted).unwrap();
+    let held = folder2.library_templates().unwrap();
+    assert_eq!(held.len(), 1);
+    assert_eq!(held[0].template, slotted.template);
+    assert_eq!(held[0].template.slot_minutes, Some(90));
+    assert_eq!(held[0].provenance.as_ref(), Some(&slotted.provenance));
+    let document: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(
+            dir2.dir()
+                .join(WORKOUTS_DIR_NAME)
+                .join("import-intervals-46696127.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(document["starter"], true);
+    assert_eq!(document["slot_minutes"], 90);
+}

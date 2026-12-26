@@ -5,6 +5,8 @@
 //! bound to `127.0.0.1:0`; no test opens a non-loopback socket. No assertion
 //! message prints the dummy key or the `Authorization` header (§2.3 item 12).
 
+use std::time::Duration;
+
 use sb_adapter_sync::IntervalsUpload;
 use sb_ports::{
     PortError, Secret, SyncDestination, WorkoutImportRequest, WorkoutImportSourcePort,
@@ -167,4 +169,22 @@ fn a_read_on_another_destination_or_an_empty_base_url_is_unavailable() {
         Err(PortError::Unavailable(_))
     ));
     assert_eq!(server.request_count(), 0);
+}
+
+#[test]
+fn a_transport_failure_is_a_failed_report_with_the_key_stripped_from_its_reason() {
+    let server = FakeIntervalsServer::start();
+    server.script_timeout();
+    let client = IntervalsUpload::new(server.base_url()).with_timeout(Duration::from_millis(60));
+    let report = client
+        .read_structured_workouts(&request())
+        .expect("a transport failure is a report, not a port error");
+    assert_eq!(report.outcome, WorkoutReadOutcome::Failed);
+    assert_eq!(report.http_status, None);
+    assert!(report.workouts.is_empty());
+    let reason = report.error_text.expect("the redacted reason");
+    assert!(
+        !reason.contains(DUMMY_KEY),
+        "the key is stripped from the failure"
+    );
 }

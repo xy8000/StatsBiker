@@ -92,8 +92,6 @@ pub enum WorkoutImportStop {
     /// The credential record says `rejected`: no request is made until the
     /// key is replaced (SYNC-09).
     CredentialRejected,
-    /// The keystore is unavailable: the key cannot be read (Q41 = a).
-    KeystoreUnavailable,
     /// The source refused the credential (401/403): the record is marked
     /// `rejected` and the run stops.
     AuthRejected,
@@ -111,7 +109,6 @@ impl WorkoutImportStop {
             WorkoutImportStop::SwitchOff => "switchOff",
             WorkoutImportStop::NoCredential => "noCredential",
             WorkoutImportStop::CredentialRejected => "credentialRejected",
-            WorkoutImportStop::KeystoreUnavailable => "keystoreUnavailable",
             WorkoutImportStop::AuthRejected => "authRejected",
             WorkoutImportStop::RateLimited => "rateLimited",
             WorkoutImportStop::ReadFailed => "failed",
@@ -205,11 +202,10 @@ pub fn run_workout_import(
     }
     let key = match ports.secrets.read(&credential_reference(DESTINATION)) {
         Ok(Some(key)) => key,
-        Ok(None) => return Ok(WorkoutImportRun::stopped(WorkoutImportStop::NoCredential)),
-        Err(PortError::SecretUnavailable) => {
-            return Ok(WorkoutImportRun::stopped(
-                WorkoutImportStop::KeystoreUnavailable,
-            ));
+        // A keystore that lost the key (or refuses to read it) leaves no
+        // usable credential and makes no request (Q41 = a).
+        Ok(None) | Err(PortError::SecretUnavailable) => {
+            return Ok(WorkoutImportRun::stopped(WorkoutImportStop::NoCredential));
         }
         Err(error) => return Err(AppError::Port(error)),
     };

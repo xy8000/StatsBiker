@@ -1091,4 +1091,47 @@ mod tests {
         let note = r#"[ { "id": 5, "category": "NOTE", "name": "Note", "workout_doc": { "steps": [] } } ]"#;
         assert!(workouts_from_body(note).unwrap().is_empty());
     }
+
+    #[test]
+    fn a_pace_target_and_the_other_power_units_keep_their_meaning() {
+        let body = r#"[ { "id": 21, "category": "WORKOUT", "name": "Units", "workout_doc": { "steps": [
+            { "text": "Run", "duration": 300, "pace": { "value": 300, "units": "secs/km" } },
+            { "text": "Watts", "duration": 300, "power": { "value": 240, "units": "watts" } },
+            { "text": "W", "duration": 300, "power": { "value": 240, "units": "W" } },
+            { "text": "Percent", "duration": 300, "power": { "value": 80, "units": "%" } }
+        ] } } ]"#;
+        let workouts = workouts_from_body(body).unwrap();
+        let steps = &workouts[0].steps;
+        let ImportedStep::Segment(pace) = &steps[0] else {
+            panic!("expected a segment");
+        };
+        assert_eq!(pace.target, ImportedTarget::NonPower("pace"));
+        for step in &steps[1..] {
+            let ImportedStep::Segment(segment) = step else {
+                panic!("expected a segment");
+            };
+            let _ = segment;
+        }
+        let ImportedStep::Segment(watts) = &steps[1] else {
+            panic!("expected a segment");
+        };
+        assert_eq!(
+            watts.target,
+            ImportedTarget::Power(TargetSpec::Power(Target::Absolute(Watt::new(240).unwrap())))
+        );
+        let ImportedStep::Segment(percent) = &steps[3] else {
+            panic!("expected a segment");
+        };
+        assert_eq!(
+            percent.target,
+            ImportedTarget::Power(TargetSpec::Power(Target::PercentFtp(80)))
+        );
+        // An id that is neither a number nor a string fails the read.
+        assert!(
+            workouts_from_body(r#"[ { "id": null, "workout_doc": { "steps": [] } } ]"#).is_none()
+        );
+        assert!(
+            workouts_from_body(r#"[ { "id": true, "workout_doc": { "steps": [] } } ]"#).is_none()
+        );
+    }
 }
