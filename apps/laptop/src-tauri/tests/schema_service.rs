@@ -24,9 +24,9 @@ use sb_ports::{Capabilities, RideLogPort};
 use sb_shell_laptop::{Runtime, Shell};
 use sb_testkit::{FakeTrainer, ManualClock};
 
-/// The newest shipped migration this build carries (migration 29:
-/// `setup_state`, BE-79).
-const CURRENT_VERSION: u32 = 29;
+/// The newest shipped migration this build carries (migration 30:
+/// the strava destination, BE-80).
+const CURRENT_VERSION: u32 = 30;
 /// The version before it — the store an upgrade finds (migrations 1–27, no
 /// `schema_history` table yet).
 const PREVIOUS_VERSION: u32 = 27;

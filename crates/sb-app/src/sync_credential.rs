@@ -38,7 +38,10 @@ use sb_ports::{
 
 use crate::error::AppError;
 
-/// The one destination of the slice (D-V4-2, Q43 = a): Intervals.icu.
+/// The one destination of the RC-11 contract (D-V4-2, Q43 = a): Intervals.icu.
+/// The credential record, the switches row and the keepsake reference of every
+/// other destination (`strava`, BE-80) go through the `_for` forms below; the
+/// single-destination commands of this build answer this one.
 const DESTINATION: SyncDestination = SyncDestination::Intervals;
 
 /// The keystore reference of `destination` (D-V4-12):
@@ -109,15 +112,30 @@ pub fn set_credential(
     api_key: &Secret,
     now_ms: i64,
 ) -> Result<CredentialView, AppError> {
+    set_credential_for(DESTINATION, secrets, records, api_key, now_ms)
+}
+
+/// Save or rotate `destination`'s key (BE-61, BE-80, SYNC-09, Q41 = a,
+/// D-V4-12): the destination parameter of [`set_credential`] — the key is
+/// stored in the keystore under `statsbiker.sync.<destination>` and the
+/// record is saved for that destination. Every destination has its own key
+/// and its own reference.
+pub fn set_credential_for(
+    destination: SyncDestination,
+    secrets: &mut dyn SecretPort,
+    records: &mut dyn SyncCredentialsPort,
+    api_key: &Secret,
+    now_ms: i64,
+) -> Result<CredentialView, AppError> {
     let Some(last_four) = last_four_characters(api_key.expose()) else {
         return Err(AppError::ApiKeyTooShort);
     };
     if secrets.availability() != KeystoreAvailability::Available {
         return Err(AppError::Port(PortError::SecretUnavailable));
     }
-    let reference = credential_reference(DESTINATION);
+    let reference = credential_reference(destination);
     secrets.store(&reference, api_key)?;
-    let record = records.save_credential_record(DESTINATION, &reference, &last_four, now_ms)?;
+    let record = records.save_credential_record(destination, &reference, &last_four, now_ms)?;
     Ok(CredentialView::from_record(&record))
 }
 
@@ -133,7 +151,17 @@ pub fn credential_state(
     records: &dyn SyncCredentialsPort,
     secrets: &dyn SecretPort,
 ) -> Result<CredentialView, AppError> {
-    let Some(record) = records.credential_record(DESTINATION)? else {
+    credential_state_for(DESTINATION, records, secrets)
+}
+
+/// [`credential_state`] for any destination (BE-80, SYNC-11): the stored
+/// record of `destination` checked against the keystore.
+pub fn credential_state_for(
+    destination: SyncDestination,
+    records: &dyn SyncCredentialsPort,
+    secrets: &dyn SecretPort,
+) -> Result<CredentialView, AppError> {
+    let Some(record) = records.credential_record(destination)? else {
         return Ok(CredentialView::none());
     };
     if secrets.availability() != KeystoreAvailability::Available {
@@ -153,7 +181,17 @@ pub fn credential_state(
 /// [`set_credential`]. A destination with no credential record is a loud,
 /// permanent [`PortError::Store`].
 pub fn mark_rejected(records: &mut dyn SyncCredentialsPort) -> Result<CredentialView, AppError> {
-    let record = records.mark_rejected(DESTINATION)?;
+    mark_rejected_for(DESTINATION, records)
+}
+
+/// [`mark_rejected`] for any destination (BE-80, SYNC-11): the refused key of
+/// `destination` turns that destination's credential record `rejected` and
+/// stops that destination's queue.
+pub fn mark_rejected_for(
+    destination: SyncDestination,
+    records: &mut dyn SyncCredentialsPort,
+) -> Result<CredentialView, AppError> {
+    let record = records.mark_rejected(destination)?;
     Ok(CredentialView::from_record(&record))
 }
 

@@ -48,7 +48,8 @@ pub use capabilities::FakeProbe;
 pub use duplicates::duplicates_port_contract;
 pub use fake_intervals::{
     CapturedPart, CapturedRequest, FAKE_ATHLETE_ID, FakeAnswer, FakeIntervalsServer,
-    UNSCRIPTED_BODY, activity_body, upload_already_exists_body, upload_created_body,
+    UNSCRIPTED_BODY, activity_body, strava_upload_created_body, strava_upload_error_body,
+    upload_already_exists_body, upload_created_body,
 };
 pub use gear_watts::{InMemoryTrainerGearWatts, trainer_gear_watts_port_contract};
 pub use history::history_port_contract;

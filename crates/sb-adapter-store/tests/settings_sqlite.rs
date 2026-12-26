@@ -159,8 +159,8 @@ fn the_migration_runner_is_idempotent_on_an_already_migrated_file() {
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
     assert_eq!(
-        version, 29,
-        "migrations 1 to 29 are recorded in user_version"
+        version, 30,
+        "migrations 1 to 30 are recorded in user_version"
     );
     let rows: i64 = raw
         .query_row("SELECT COUNT(*) FROM settings", [], |row| row.get(0))
@@ -326,7 +326,7 @@ fn the_settings_table_has_typed_columns_and_no_json_blob() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 29);
+    assert_eq!(version, 30);
 }
 
 #[test]

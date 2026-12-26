@@ -19,9 +19,9 @@ use sb_domain::{
 };
 use sb_ports::{DeletionReason, PortError, RetentionPort, RideLogPort, SchemaPort};
 
-/// The newest shipped migration this build carries (migration 29:
-/// `setup_state`, BE-79).
-const CURRENT_VERSION: u32 = 29;
+/// The newest shipped migration this build carries (migration 30:
+/// the strava destination, BE-80).
+const CURRENT_VERSION: u32 = 30;
 /// The version before it — the store an upgrade finds (migrations 1–27, no
 /// `schema_history` table yet).
 const PREVIOUS_VERSION: u32 = 27;
@@ -192,7 +192,7 @@ fn a_store_at_the_previous_version_takes_a_backup_and_one_journal_row_and_ends_a
         "no backup exists before the migration run"
     );
 
-    let store = SqliteStore::open_in_data_dir(dir.dir()).expect("the store migrates to 29");
+    let store = SqliteStore::open_in_data_dir(dir.dir()).expect("the store migrates to 30");
 
     let status = store.schema_status().expect("the status reads");
     assert_eq!(status.version, CURRENT_VERSION, "the store ends at N+1");
@@ -269,7 +269,7 @@ fn the_backup_ride_count_leaves_out_a_tombstoned_ride() {
     }
     rewind_to_previous_version(&dir);
 
-    let store = SqliteStore::open_in_data_dir(dir.dir()).expect("the store migrates to 29");
+    let store = SqliteStore::open_in_data_dir(dir.dir()).expect("the store migrates to 30");
     let backup = store
         .schema_status()
         .expect("the status reads")
@@ -378,8 +378,8 @@ fn rollback_restores_the_backup_and_the_store_reads_the_old_version_with_all_rid
     }
     rewind_to_previous_version(&dir);
 
-    // Opening on this build migrates to 29 and keeps the pre-run copy.
-    let mut store = SqliteStore::open_in_data_dir(dir.dir()).expect("the store migrates to 29");
+    // Opening on this build migrates to 30 and keeps the pre-run copy.
+    let mut store = SqliteStore::open_in_data_dir(dir.dir()).expect("the store migrates to 30");
     assert_eq!(
         store.schema_status().expect("the status reads").version,
         CURRENT_VERSION
@@ -468,7 +468,7 @@ fn a_rollback_without_a_backup_is_refused_and_changes_nothing() {
         other => panic!("expected a loud refusal, got {other:?}"),
     }
 
-    // Nothing changed: the fresh store stays at 29 with its ride and no backup.
+    // Nothing changed: the fresh store stays at 30 with its ride and no backup.
     let status = store.schema_status().expect("the status reads");
     assert_eq!(status.version, CURRENT_VERSION);
     assert_eq!(status.backup, None);
@@ -492,7 +492,7 @@ fn the_newest_backup_is_the_one_the_status_names_and_the_rollback_restores() {
         seed_free(&mut store, "ride-a", 1_766_000_000_000, 210);
     }
     rewind_to_previous_version(&dir);
-    drop(SqliteStore::open_in_data_dir(dir.dir()).expect("the store migrates to 29"));
+    drop(SqliteStore::open_in_data_dir(dir.dir()).expect("the store migrates to 30"));
 
     let taken = dir.backups().join(&backup_files(&dir)[0]);
     // A second backup of the same v27 store with a later stamp, and two files
@@ -502,11 +502,11 @@ fn the_newest_backup_is_the_one_the_status_names_and_the_rollback_restores() {
     std::fs::write(dir.backups().join(".statsbiker-backup-1-0.tmp"), b"partial").unwrap();
     std::fs::write(dir.backups().join("notes.txt"), b"not a backup").unwrap();
 
-    let mut store = SqliteStore::open_in_data_dir(dir.dir()).expect("the store reopens at 29");
+    let mut store = SqliteStore::open_in_data_dir(dir.dir()).expect("the store reopens at 30");
     let status = store.schema_status().expect("the status reads");
     assert_eq!(
         status.version, CURRENT_VERSION,
-        "a 29 store migrates nothing"
+        "a 30 store migrates nothing"
     );
     let backup = status.backup.expect("a backup is named");
     assert_eq!(backup.file_name, later, "the newest stamp wins");
@@ -533,7 +533,7 @@ fn a_corrupt_newest_backup_is_refused_and_the_live_store_is_untouched() {
         seed_free(&mut store, "ride-a", 1_766_000_000_000, 210);
     }
     rewind_to_previous_version(&dir);
-    let mut store = SqliteStore::open_in_data_dir(dir.dir()).expect("the store migrates to 29");
+    let mut store = SqliteStore::open_in_data_dir(dir.dir()).expect("the store migrates to 30");
 
     let broken = "statsbiker-v27-20991231-235959.db";
     std::fs::write(dir.backups().join(broken), b"not a sqlite database at all").unwrap();
@@ -551,7 +551,7 @@ fn a_corrupt_newest_backup_is_refused_and_the_live_store_is_untouched() {
         }
     }
 
-    // The live database is untouched: still 29, the ride is there.
+    // The live database is untouched: still 30, the ride is there.
     assert!(
         store
             .read_record(&ride_id("ride-a"))

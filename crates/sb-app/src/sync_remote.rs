@@ -180,7 +180,7 @@ pub fn check_remote(
     let Some(remote_id) = state.remote_id else {
         return Ok(RemoteCheckOutcome::Skipped(RemoteCheckSkip::NotSynced));
     };
-    let key = match attempt_prelude(switches, secrets, credential)? {
+    let key = match attempt_prelude(DESTINATION, switches, secrets, credential)? {
         Prelude::Ready(key) => key,
         Prelude::Stopped(stop) => {
             return Ok(RemoteCheckOutcome::Skipped(RemoteCheckSkip::Stopped(stop)));
@@ -213,7 +213,7 @@ pub fn check_remote_rides(
     } = ports;
     let mut report = RemoteCheckReport::default();
 
-    let key = match attempt_prelude(switches, secrets, credential)? {
+    let key = match attempt_prelude(DESTINATION, switches, secrets, credential)? {
         Prelude::Ready(key) => key,
         Prelude::Stopped(stop) => {
             report.stop = Some(stop);

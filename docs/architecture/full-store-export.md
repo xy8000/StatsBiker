@@ -383,7 +383,7 @@ One object per row of `sync_switches` (migration 20, BE-53, SYNC-16, PLT-11): th
 
 | Field | Type | Column |
 |---|---|---|
-| `destination` | string | `sync_switches.destination` — `intervals` |
+| `destination` | string | `sync_switches.destination` — `intervals` or `strava` |
 | `metadata` | boolean | `sync_switches.metadata` — metadata upload switch (0/1 flag) |
 | `planned_workouts` | boolean | `sync_switches.planned_workouts` — planned-workout download switch (0/1 flag) |
 | `template_library` | boolean | `sync_switches.template_library` — library download switch (0/1 flag) |
@@ -398,7 +398,7 @@ One object per row of `sync_queue` (migration 21, BE-58, SYNC-02, SYNC-07): the 
 | Field | Type | Column |
 |---|---|---|
 | `ride_id` | string | `sync_queue.ride_id` |
-| `destination` | string | `sync_queue.destination` — `intervals` |
+| `destination` | string | `sync_queue.destination` — `intervals` or `strava` |
 | `queued_at_ms` | number | `sync_queue.queued_at_ms` — the ride's own start instant, written on the first enqueue and never rewritten |
 | `attempts` | number | `sync_queue.attempts` — attempts started so far |
 | `next_attempt_at_ms` | number \| null | `sync_queue.next_attempt_at_ms` — epoch ms of the next attempt, `null` when none is scheduled |
@@ -414,7 +414,7 @@ One object per row of `ride_sync_state` (migration 21, BE-58, D-V4-9): what the 
 | Field | Type | Column |
 |---|---|---|
 | `ride_id` | string | `ride_sync_state.ride_id` |
-| `destination` | string | `ride_sync_state.destination` — `intervals` |
+| `destination` | string | `ride_sync_state.destination` — `intervals` or `strava` |
 | `state` | string | `ride_sync_state.state` — `queued` \| `uploading` \| `synced` \| `conflict` \| `failed` |
 | `remote_id` | string \| null | `ride_sync_state.remote_id` — the remote activity id, written once on the first successful upload |
 | `uploaded_at_epoch_ms` | number \| null | `ride_sync_state.uploaded_at_epoch_ms` — the upload instant, written once with `remote_id` |
@@ -433,7 +433,7 @@ One object per row of `ride_sync_conflicts` (migration 23, BE-65, SYNC-05): the 
 | Field | Type | Column |
 |---|---|---|
 | `ride_id` | string | `ride_sync_conflicts.ride_id` |
-| `destination` | string | `ride_sync_conflicts.destination` — `intervals` |
+| `destination` | string | `ride_sync_conflicts.destination` — `intervals` or `strava` |
 | `reason` | string | `ride_sync_conflicts.reason` — `remoteEdited` \| `remoteMissing` |
 | `detected_at_ms` | number | `ride_sync_conflicts.detected_at_ms` — when the check detected the conflict |
 | `resolved_at_ms` | number \| null | `ride_sync_conflicts.resolved_at_ms` — when the athlete closed it, `null` while open |
@@ -448,7 +448,7 @@ One object per row of the insert-only `ride_sync_conflict_fields` (migration 23,
 | Field | Type | Column |
 |---|---|---|
 | `ride_id` | string | `ride_sync_conflict_fields.ride_id` |
-| `destination` | string | `ride_sync_conflict_fields.destination` — `intervals` |
+| `destination` | string | `ride_sync_conflict_fields.destination` — `intervals` or `strava` |
 | `field` | string | `ride_sync_conflict_fields.field` — the differing field (`name`, `startTime`, `duration`) |
 | `local_value` | string | `ride_sync_conflict_fields.local_value` — the local value as the sheet prints it |
 | `remote_value` | string | `ride_sync_conflict_fields.remote_value` — the remote value as the sheet prints it |
@@ -464,7 +464,7 @@ One object per row of the append-only `sync_audit_log` (migration 21, BE-58, SYN
 | `id` | number | `sync_audit_log.id` (`AUTOINCREMENT`, the append order) |
 | `ride_id` | string \| null | `sync_audit_log.ride_id` — `null` for a destination-level row |
 | `at_ms` | number | `sync_audit_log.at_ms` — when the event happened |
-| `destination` | string | `sync_audit_log.destination` — `intervals` |
+| `destination` | string | `sync_audit_log.destination` — `intervals` or `strava` |
 | `category` | string | `sync_audit_log.category` — the core's category word (e.g. `rideUpload`) |
 | `event` | string | `sync_audit_log.event` — the core's event word (e.g. `upload`) |
 | `outcome` | string | `sync_audit_log.outcome` — the outcome word (e.g. `uploaded`) |
@@ -480,7 +480,7 @@ One object per row of `sync_credentials` (migration 22, BE-61, SYNC-09, D-V4-12,
 
 | Field | Type | Column |
 |---|---|---|
-| `destination` | string | `sync_credentials.destination` — `intervals` |
+| `destination` | string | `sync_credentials.destination` — `intervals` or `strava` |
 | `secret_ref` | string | `sync_credentials.secret_ref` — the reference into the OS keystore (`statsbiker.sync.<destination>`) |
 | `last_four` | string | `sync_credentials.last_four` — the key's last four characters, exactly four characters |
 | `saved_at_ms` | number | `sync_credentials.saved_at_ms` — when the record was written |
@@ -496,7 +496,7 @@ One object per row of `sync_remote_checks` (migration 25, BE-65 follow-up, SYNC-
 
 | Field | Type | Column |
 |---|---|---|
-| `destination` | string | `sync_remote_checks.destination` — `intervals` |
+| `destination` | string | `sync_remote_checks.destination` — `intervals` or `strava` |
 | `last_checked_at_ms` | number | `sync_remote_checks.last_checked_at_ms` — the instant of the last remote-check pass |
 
 Order: `destination ASC`. Empty array when no pass has run (a missing row reads as "no pass yet").

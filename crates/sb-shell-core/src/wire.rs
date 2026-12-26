@@ -25,7 +25,7 @@ use sb_adapter_store::{SqliteStore, TemplateFolder};
 use sb_app::{AppError, SessionSettings, WorkoutFlow, WorkoutLibrary};
 use sb_ports::{
     ClockPort, HostCapabilitiesPort, PortError, RideRecordingPort, ScreenAwakePort, SecretPort,
-    TrainerPort,
+    SyncDestination, TrainerPort, UploadPort,
 };
 
 use crate::clock::SystemClock;
@@ -34,6 +34,45 @@ use crate::clock::SystemClock;
 /// `Runtime::upload_base_url` default. Tests override the runtime field with
 /// the loopback `sb_testkit::FakeIntervalsServer::base_url()`.
 pub const DEFAULT_UPLOAD_BASE_URL: &str = sb_adapter_sync::upload::DEFAULT_BASE_URL;
+
+/// The production base URL of the Strava upload destination (BE-80, SYNC-11):
+/// [`Runtime::destination_base_url`] answers it for the `strava` destination
+/// while `Runtime::upload_base_url` still carries the production Intervals.icu
+/// default. A test overrides `upload_base_url` with the loopback fake server,
+/// which answers both destinations' paths on its one port.
+pub const DEFAULT_STRAVA_BASE_URL: &str = sb_adapter_sync::strava::DEFAULT_BASE_URL;
+
+/// One upload port per destination, wired in the shell (BE-80, SYNC-11): the
+/// Intervals.icu client and the Strava client, each pointed at its own base
+/// URL ([`Runtime::destination_base_url`]). The sync run takes the port of the
+/// destination it runs for; the composition root is still the only place that
+/// names a concrete adapter.
+pub struct SyncUploads {
+    intervals: sb_adapter_sync::IntervalsUpload,
+    strava: sb_adapter_sync::StravaUpload,
+}
+
+impl SyncUploads {
+    /// Build the per-destination upload clients over the runtime's base URLs.
+    pub fn for_runtime(runtime: &Runtime) -> Self {
+        Self {
+            intervals: sb_adapter_sync::IntervalsUpload::new(
+                runtime.destination_base_url(SyncDestination::Intervals),
+            ),
+            strava: sb_adapter_sync::StravaUpload::new(
+                runtime.destination_base_url(SyncDestination::Strava),
+            ),
+        }
+    }
+
+    /// The upload client of `destination` (one `UploadPort` per destination).
+    pub fn port(&self, destination: SyncDestination) -> &dyn UploadPort {
+        match destination {
+            SyncDestination::Intervals => &self.intervals,
+            SyncDestination::Strava => &self.strava,
+        }
+    }
+}
 
 /// Everything a running shell needs. Deliberately owned, not borrowed: the
 /// session borrows these for its lifetime and the shell lives longer.
@@ -69,6 +108,26 @@ pub struct Runtime {
 }
 
 impl Runtime {
+    /// The base URL the upload client of `destination` posts to (BE-80,
+    /// SYNC-11): the `intervals` destination posts to
+    /// [`Runtime::upload_base_url`]; the `strava` destination posts to
+    /// [`DEFAULT_STRAVA_BASE_URL`] in production and to the same loopback URL
+    /// when a test points `upload_base_url` at the fake server (one fake
+    /// server answers both paths on its port). No separate runtime field
+    /// exists, so a test's one override wires every destination's client.
+    pub fn destination_base_url(&self, destination: SyncDestination) -> String {
+        match destination {
+            SyncDestination::Intervals => self.upload_base_url.clone(),
+            SyncDestination::Strava => {
+                if self.upload_base_url == DEFAULT_UPLOAD_BASE_URL {
+                    DEFAULT_STRAVA_BASE_URL.to_owned()
+                } else {
+                    self.upload_base_url.clone()
+                }
+            }
+        }
+    }
+
     /// Borrow the runtime for one three-tap flow: list → choose → GO
     /// (PLT-15). The flow keeps its selection and running session on the
     /// caller's stack, so the shell can hold one per window/session without

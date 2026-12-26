@@ -1,8 +1,8 @@
 //! The one-shot ride upload (BE-56, SYNC-01, SYNC-03, SYNC-16, D-V4-7, D-V4-8).
 //!
 //! [`upload_finalised_ride`] is the core's upload path: one call is one upload
-//! attempt of one finalised ride to the one destination of the slice
-//! (Intervals.icu, D-V4-2). It writes no state, queues nothing, stores no
+//! attempt of one finalised ride to the named destination (Intervals.icu or
+//! Strava, BE-80). It writes no state, queues nothing, stores no
 //! credential and retries nothing (D-V4-10 — the runner of BE-60 builds on
 //! this path). The order of the checks is the contract:
 //!
@@ -46,9 +46,6 @@ use sb_ports::{
 use crate::error::AppError;
 use crate::export::read_for_export;
 
-/// The one destination of the slice (D-V4-2, Q43 = a): Intervals.icu.
-const DESTINATION: SyncDestination = SyncDestination::Intervals;
-
 /// The multipart file name the request carries: `<ride id>.fit` — stable
 /// across attempts, like the `external_id`, and no local clock is needed to
 /// build it.
@@ -71,22 +68,26 @@ pub(crate) fn activity_name(workout_name: Option<&str>, free_ride: bool, ride: &
     }
 }
 
-/// Upload one finalised ride to Intervals.icu — one attempt (BE-56, SYNC-01,
-/// SYNC-03, SYNC-16).
+/// Upload one finalised ride to `destination` — one attempt (BE-56, BE-80,
+/// SYNC-01, SYNC-03, SYNC-16).
 ///
-/// `switches` is read **first** and an off `ride_upload` refuses with
-/// [`AppError::RideUploadOff`] before any other port is called. An unknown,
-/// unfinished or tombstoned ride is [`AppError::RideNotFound`]; a ride merged
-/// into a primary is [`AppError::RideMerged`]. Both are non-retryable
-/// refusals.
+/// `switches` is read **first** and an off `ride_upload` of the destination
+/// refuses with [`AppError::RideUploadOff`] before any other port is called.
+/// An unknown, unfinished or tombstoned ride is [`AppError::RideNotFound`]; a
+/// ride merged into a primary is [`AppError::RideMerged`]. Both are
+/// non-retryable refusals.
 ///
 /// Otherwise the ride's stored record is rendered to FIT through `file` (via
 /// the export gate [`read_for_export`], so the bytes are the rendering the
-/// athlete's own FIT export writes), the request carries
+/// athlete's own FIT export writes), the request carries the destination and
 /// `external_id = statsbiker:<ride id>` (the one rule in
 /// `sb_domain::external_id`) and the port's [`UploadReport`] is answered as it
-/// came back. The credential crosses as a [`Secret`] and is never printed.
+/// came back. `upload` is that destination's adapter (one `UploadPort` per
+/// destination, wired in the shell — SYNC-11). The credential crosses as a
+/// [`Secret`] and is never printed.
+#[allow(clippy::too_many_arguments)]
 pub fn upload_finalised_ride(
+    destination: SyncDestination,
     log: &dyn RideLogPort,
     history: &dyn HistoryPort,
     switches: &dyn SyncSwitchesPort,
@@ -97,7 +98,7 @@ pub fn upload_finalised_ride(
 ) -> Result<UploadReport, AppError> {
     // 1. The switch first (SYNC-16, D-V4-8): off means zero attempts and no
     //    other port call for the ride.
-    let stored_switches = switches.sync_switches(DESTINATION)?;
+    let stored_switches = switches.sync_switches(destination)?;
     if !stored_switches.is_on(SyncSwitchKind::RideUpload) {
         return Err(AppError::RideUploadOff);
     }
@@ -125,7 +126,7 @@ pub fn upload_finalised_ride(
     // 5. One request: the one definition of external_id, the FIT bytes, the
     //    activity name and the credential in its redacted newtype.
     let request = UploadRequest {
-        destination: DESTINATION,
+        destination,
         external_id: external_id(&ride),
         file_name: fit_file_name(&ride),
         name: activity_name(

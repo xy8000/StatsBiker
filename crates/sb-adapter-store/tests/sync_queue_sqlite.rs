@@ -79,7 +79,7 @@ fn a_fresh_store_has_no_queue_state_or_audit_rows() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 29, "migration 29 is recorded in user_version");
+    assert_eq!(version, 30, "migration 30 is recorded in user_version");
 }
 
 #[test]
@@ -127,7 +127,7 @@ fn migration_21_applies_on_a_fresh_store_and_on_a_store_at_20() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 29);
+    assert_eq!(version, 30);
     let tables: Vec<String> = raw
         .prepare(
             "SELECT name FROM sqlite_master WHERE type = 'table' \
@@ -263,7 +263,7 @@ fn the_sync_tables_have_typed_columns_and_checks() {
         .execute(
             "INSERT INTO sync_queue (ride_id, destination, queued_at_ms, attempts, \
              next_attempt_at_ms, state, content_hash) \
-             VALUES ('ride-a', 'strava', 1, 0, NULL, 'queued', 'h')",
+             VALUES ('ride-a', 'garmin', 1, 0, NULL, 'queued', 'h')",
             [],
         )
         .expect_err("an unknown destination is refused by the CHECK");

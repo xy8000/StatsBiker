@@ -9,10 +9,10 @@
 //! by default (NFR-60, PLT-11): `ride upload off` means zero upload attempts
 //! and nothing queued, enforced by the upload use case before any port call.
 //!
-//! The words are the contract's lower-case literals (RC-10): the destination
-//! `intervals` and the kinds `metadata`, `plannedWorkouts`, `templateLibrary`,
-//! `rideUpload`. An unknown word is a loud [`PortError::Store`], never a
-//! silent fallback to a default.
+//! The words are the contract's lower-case literals (RC-10, BE-80): the
+//! destinations `intervals` and `strava` and the kinds `metadata`,
+//! `plannedWorkouts`, `templateLibrary`, `rideUpload`. An unknown word is a
+//! loud [`PortError::Store`], never a silent fallback to a default.
 //!
 //! [`UploadPort`] is the one way a finished ride leaves the client: one call
 //! is one upload attempt of one (ride, destination). The port carries the
@@ -32,21 +32,29 @@ use sb_domain::{
 use crate::error::PortError;
 use crate::secret::Secret;
 
-/// The one destination of the v0.4 slice (D-V4-2, Q43 = a).
+/// The sync destinations of v0.4 (D-V4-2, Q43 = a; BE-80, SYNC-11): the
+/// Intervals.icu ride upload of the first slice and the Strava ride upload
+/// behind the same queue. Every destination has its own four-switch row, its
+/// own credential (keystore reference `statsbiker.sync.<destination>`), its
+/// own application rate limit and its own upload adapter; the queue and the
+/// per-ride state rows are keyed by `(ride, destination)` (BE-58).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SyncDestination {
-    /// Intervals.icu — the only destination of this slice.
+    /// Intervals.icu — the first destination (D-V4-2, Q43 = a).
     Intervals,
+    /// Strava — the second outbound destination (BE-80, SYNC-11).
+    Strava,
 }
 
 impl SyncDestination {
     /// Every destination in the fixed order the contract lists them.
-    pub const ALL: [SyncDestination; 1] = [SyncDestination::Intervals];
+    pub const ALL: [SyncDestination; 2] = [SyncDestination::Intervals, SyncDestination::Strava];
 
-    /// The contract's lower-case destination word: `intervals`.
+    /// The contract's lower-case destination word: `intervals` or `strava`.
     pub const fn word(self) -> &'static str {
         match self {
             SyncDestination::Intervals => "intervals",
+            SyncDestination::Strava => "strava",
         }
     }
 
@@ -54,6 +62,7 @@ impl SyncDestination {
     pub fn parse(word: &str) -> Option<Self> {
         match word {
             "intervals" => Some(SyncDestination::Intervals),
+            "strava" => Some(SyncDestination::Strava),
             _ => None,
         }
     }
@@ -63,7 +72,7 @@ impl SyncDestination {
     pub fn from_word(word: &str) -> Result<Self, PortError> {
         Self::parse(word).ok_or_else(|| {
             PortError::Store(format!(
-                "unknown sync destination {word:?} (expected \"intervals\")"
+                "unknown sync destination {word:?} (expected \"intervals\" or \"strava\")"
             ))
         })
     }
@@ -1228,21 +1237,40 @@ mod tests {
 
     #[test]
     fn destination_words_round_trip_and_unknown_words_are_a_loud_store_error() {
-        assert_eq!(SyncDestination::ALL, [SyncDestination::Intervals]);
+        assert_eq!(
+            SyncDestination::ALL,
+            [SyncDestination::Intervals, SyncDestination::Strava]
+        );
         assert_eq!(SyncDestination::Intervals.word(), "intervals");
+        assert_eq!(SyncDestination::Strava.word(), "strava");
+        for destination in SyncDestination::ALL {
+            assert_eq!(
+                SyncDestination::parse(destination.word()),
+                Some(destination),
+                "{}",
+                destination.word()
+            );
+            assert_eq!(
+                SyncDestination::from_word(destination.word()).unwrap(),
+                destination,
+                "{}",
+                destination.word()
+            );
+        }
         assert_eq!(
             SyncDestination::parse("intervals"),
             Some(SyncDestination::Intervals)
         );
-        assert_eq!(SyncDestination::parse("strava"), None);
         assert_eq!(
-            SyncDestination::from_word("intervals").unwrap(),
-            SyncDestination::Intervals
+            SyncDestination::parse("strava"),
+            Some(SyncDestination::Strava)
         );
-        let err = SyncDestination::from_word("strava").expect_err("unknown destination");
+        assert_eq!(SyncDestination::parse("garmin"), None);
+        assert_eq!(SyncDestination::parse("Strava"), None);
+        let err = SyncDestination::from_word("garmin").expect_err("unknown destination");
         assert!(matches!(err, PortError::Store(_)), "got {err:?}");
         assert!(err.is_permanent());
-        assert!(err.to_string().contains("strava"), "{err}");
+        assert!(err.to_string().contains("garmin"), "{err}");
     }
 
     #[test]
