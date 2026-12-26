@@ -3,7 +3,6 @@ package de.xy8000.statsbiker
 import android.content.Context
 import android.os.Build
 import android.system.Os
-import android.system.OsConstants
 import java.io.File
 import java.io.FileOutputStream
 
@@ -124,7 +123,7 @@ object ErrorFiles {
 
     private fun pageSize(): String {
         return try {
-            Os.sysconf(OsConstants.SC_PAGESIZE).toString()
+            Os.sysconf("SC_PAGESIZE").toString()
         } catch (_: Throwable) {
             "unknown"
         }
