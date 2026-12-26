@@ -342,3 +342,107 @@ fn a_remote_value_that_is_not_a_confirmable_ftp_is_reported_and_not_proposed() {
         "nothing was written for another destination"
     );
 }
+
+#[test]
+fn the_direction_control_writes_the_word_refuses_an_unknown_one_and_off_keeps_what_was_imported() {
+    let server = FakeIntervalsServer::start();
+    let (dir, secrets) = prepared_dir("direction", true, "off");
+    let shell = shell_in(&dir, &server, secrets);
+
+    // The drawn words write the direction column and read back.
+    assert_eq!(
+        shell
+            .set_athlete_value_direction("download")
+            .expect("the direction writes"),
+        AthleteValueDirection::Download
+    );
+    assert_eq!(
+        shell
+            .athlete_value_state()
+            .expect("the state reads")
+            .direction,
+        AthleteValueDirection::Download
+    );
+    assert_eq!(
+        shell
+            .set_athlete_value_direction("twoWay")
+            .expect("the direction writes"),
+        AthleteValueDirection::TwoWay
+    );
+
+    // An unknown word is refused and changes nothing.
+    let refused = shell
+        .set_athlete_value_direction("sideways")
+        .expect_err("an unknown word is refused");
+    assert!(!refused.retryable, "the refusal is permanent");
+    assert!(
+        refused.message.contains("sideways"),
+        "the refusal names the word: {}",
+        refused.message
+    );
+    assert_eq!(
+        shell
+            .athlete_value_state()
+            .expect("the state reads")
+            .direction,
+        AthleteValueDirection::TwoWay
+    );
+
+    // A proposal arrives, then the direction goes off: the proposal stays and
+    // the next run makes zero requests.
+    server.script_athlete(270, REMOTE_UPDATED, &ZONES);
+    let report = shell.sync_athlete_values().expect("the run answers");
+    assert_eq!(report.outcome, ValueSyncOutcome::Proposed);
+    assert_eq!(
+        shell
+            .set_athlete_value_direction("off")
+            .expect("the direction writes"),
+        AthleteValueDirection::Off
+    );
+    let state = shell.athlete_value_state().expect("the state reads");
+    assert_eq!(state.direction, AthleteValueDirection::Off);
+    assert!(
+        state.proposal.is_some(),
+        "turning the direction off deletes nothing"
+    );
+    let requests = server.request_count();
+    let report = shell.sync_athlete_values().expect("the run answers");
+    assert_eq!(report.outcome, ValueSyncOutcome::Off);
+    assert_eq!(server.request_count(), requests, "off makes zero requests");
+}
+
+#[test]
+fn accepting_or_declining_without_a_proposal_is_refused_loudly_and_changes_nothing() {
+    let server = FakeIntervalsServer::start();
+    let (dir, secrets) = prepared_dir("no-proposal", true, "download");
+    let shell = shell_in(&dir, &server, secrets);
+
+    let accepted = shell
+        .accept_athlete_value_proposal()
+        .expect_err("there is no proposal to accept");
+    assert!(!accepted.retryable);
+    assert!(
+        accepted.message.contains("no athlete value proposal"),
+        "{}",
+        accepted.message
+    );
+    let declined = shell
+        .decline_athlete_value_proposal()
+        .expect_err("there is no proposal to decline");
+    assert!(!declined.retryable);
+    assert!(
+        declined.message.contains("no athlete value proposal"),
+        "{}",
+        declined.message
+    );
+
+    assert_eq!(stored_ftp(&dir), (200, true));
+    let state = shell.athlete_value_state().expect("the state reads");
+    assert_eq!(state.record, None);
+    assert_eq!(state.proposal, None);
+    assert_eq!(
+        server.request_count(),
+        0,
+        "neither call reached the network"
+    );
+}

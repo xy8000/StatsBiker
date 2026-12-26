@@ -272,7 +272,9 @@ impl<'a> RideSettings<'a> {
 
     /// The ride settings object with its `ftp` replaced by `ftp_w` — every
     /// other byte of the destination's own object is kept as it was sent.
-    /// When the object carries no `ftp` key, `"ftp":<w>` is added at the front.
+    /// When the object carries no `ftp` key, `"ftp":<w>` is added at the front
+    /// (a ride entry always carries at least its `types`, so the rest of the
+    /// object follows the added key).
     pub(crate) fn with_ftp(&self, ftp_w: u16) -> String {
         match self.ftp_span {
             Some((start, end)) => {
@@ -280,11 +282,7 @@ impl<'a> RideSettings<'a> {
             }
             None => {
                 let rest = &self.object[1..];
-                if rest.trim_start().starts_with('}') {
-                    format!("{{\"ftp\":{ftp_w}}}")
-                } else {
-                    format!("{{\"ftp\":{ftp_w},{rest}")
-                }
+                format!("{{\"ftp\":{ftp_w},{rest}")
             }
         }
     }
@@ -674,5 +672,105 @@ mod tests {
         );
         assert_eq!(push_outcome_for_status(500), AthleteFtpPushOutcome::Failed);
         assert_eq!(push_outcome_for_status(422), AthleteFtpPushOutcome::Failed);
+    }
+
+    #[test]
+    fn the_ride_entry_is_found_past_non_ride_entries_and_odd_values_are_skipped() {
+        // `sportSettings` is not an array, or empty: no ride settings.
+        assert_eq!(
+            parse_athlete_body(r#"{"sportSettings":{"types":["Ride"],"ftp":250}}"#),
+            None
+        );
+        assert_eq!(parse_athlete_body(r#"{"sportSettings":[]}"#), None);
+        assert_eq!(parse_athlete_body(r#"{"sportSettings":null}"#), None);
+        // `types` is not an array, is empty, or names no ride type.
+        assert_eq!(
+            parse_athlete_body(r#"{"sportSettings":[{"types":"Ride","ftp":250}]}"#),
+            None
+        );
+        assert_eq!(
+            parse_athlete_body(r#"{"sportSettings":[{"types":[],"ftp":250}]}"#),
+            None
+        );
+        assert_eq!(
+            parse_athlete_body(r#"{"sportSettings":[{"types":[1,"Run"],"ftp":250}]}"#),
+            None
+        );
+        // An empty sport settings object is no ride entry.
+        assert_eq!(parse_athlete_body(r#"{"sportSettings":[{}]}"#), None);
+        // A non-object element in the array is skipped and the ride found.
+        let ride =
+            parse_athlete_body(r#"{"sportSettings":[42,{"types":["Run","Ride"],"ftp":250}]}"#)
+                .expect("the ride entry");
+        assert_eq!(ride.value().expect("an FTP").ftp_w, Watt::new(250).unwrap());
+        // power_zones keeps the positive integers and skips anything else; an
+        // empty array exposes no boundary.
+        let ride = parse_athlete_body(
+            r#"{"sportSettings":[{"types":["Ride"],"ftp":250,"power_zones":[150,"x",200,[],null,250]}]}"#,
+        )
+        .expect("the ride entry");
+        assert_eq!(
+            ride.value().expect("an FTP").power_zones,
+            vec![150, 200, 250]
+        );
+        let ride = parse_athlete_body(
+            r#"{"sportSettings":[{"types":["Ride"],"ftp":250,"power_zones":[]}]}"#,
+        )
+        .expect("the ride entry");
+        assert!(ride.value().expect("an FTP").power_zones.is_empty());
+        // An `updated` that is not a documented instant names no time.
+        let ride = parse_athlete_body(
+            r#"{"sportSettings":[{"types":["Ride"],"ftp":250,"updated":"yesterday"}]}"#,
+        )
+        .expect("the ride entry");
+        assert_eq!(ride.value().expect("an FTP").updated_at_ms, None);
+        // The first `ftp` key is the value; a second one is skipped.
+        let ride =
+            parse_athlete_body(r#"{"sportSettings":[{"types":["Ride"],"ftp":250,"ftp":999}]}"#)
+                .expect("the ride entry");
+        assert_eq!(ride.value().expect("an FTP").ftp_w, Watt::new(250).unwrap());
+        // Keys before `sportSettings` (with nested containers) are skipped and
+        // the answer after the array is still read.
+        let ride = parse_athlete_body(
+            r#"{"id":"i1","plan":{"a":[1,2,{"b":null}]},"sportSettings":[{"types":["Ride"],"ftp":250}],"extra":true}"#,
+        )
+        .expect("the ride entry");
+        assert_eq!(ride.value().expect("an FTP").ftp_w, Watt::new(250).unwrap());
+    }
+
+    #[test]
+    fn a_truncated_or_mistyped_athlete_answer_is_no_value() {
+        // A body that ends inside the ride entry, inside its array or after a
+        // wrong separator answer no ride settings at all.
+        assert_eq!(
+            parse_athlete_body(r#"{"sportSettings":[{"types":["Ride"],"ftp":250"#),
+            None
+        );
+        assert_eq!(
+            parse_athlete_body(r#"{"sportSettings":[{"types":["Ride"]"#),
+            None
+        );
+        assert_eq!(
+            parse_athlete_body(r#"{"sportSettings":[{"types":["Ride"],"ftp":250,}]}"#),
+            None
+        );
+        assert_eq!(
+            parse_athlete_body(r#"{"sportSettings":[{"types":["Ride"],"ftp":250}]"#),
+            None
+        );
+        assert_eq!(
+            parse_athlete_body(r#"{sportSettings:[{"types":["Ride"],"ftp":250}]}"#),
+            None
+        );
+        // A negative `ftp` is skipped as a value and the push still adds one.
+        let ride = parse_athlete_body(
+            r#"{"sportSettings":[{"types":["Ride"],"ftp":-5,"indoor_ftp":240}]}"#,
+        )
+        .expect("the ride entry");
+        assert_eq!(ride.value(), None);
+        assert_eq!(
+            ride.with_ftp(265),
+            r#"{"ftp":265,"types":["Ride"],"ftp":-5,"indoor_ftp":240}"#
+        );
     }
 }

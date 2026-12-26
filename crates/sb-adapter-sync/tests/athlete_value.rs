@@ -371,3 +371,53 @@ fn the_sport_settings_path_of_a_push_is_the_documented_one() {
     );
     assert_eq!(sb_adapter_sync::upload::ATHLETE_PATH, "/api/v1/athlete/0");
 }
+
+#[test]
+fn a_push_for_another_destination_or_without_a_base_url_cannot_be_attempted() {
+    let stranger = AthleteFtpPushRequest {
+        destination: SyncDestination::Strava,
+        ftp_w: sb_domain::Watt::new(265).unwrap(),
+        api_key: Secret::new(DUMMY_KEY),
+    };
+    let refused = IntervalsUpload::new("http://127.0.0.1:1")
+        .push_athlete_ftp(&stranger)
+        .expect_err("the Intervals.icu client pushes the intervals destination only");
+    assert!(matches!(refused, PortError::Unavailable(_)), "{refused:?}");
+    assert!(!refused.to_string().contains(DUMMY_KEY), "{refused}");
+
+    let refused = IntervalsUpload::new("")
+        .push_athlete_ftp(&push_request(265))
+        .expect_err("an empty base URL cannot push");
+    assert!(matches!(refused, PortError::Unavailable(_)), "{refused:?}");
+    assert!(!refused.to_string().contains(DUMMY_KEY), "{refused}");
+}
+
+#[test]
+fn a_read_of_another_destination_is_refused_and_the_key_stays_out_of_the_error() {
+    let stranger = AthleteValueRequest {
+        destination: SyncDestination::Garmin,
+        api_key: Secret::new(DUMMY_KEY),
+    };
+    let refused = IntervalsUpload::new("http://127.0.0.1:1")
+        .read_athlete_value(&stranger)
+        .expect_err("the Intervals.icu client reads the intervals destination only");
+    assert!(matches!(refused, PortError::Unavailable(_)), "{refused:?}");
+    assert!(!refused.to_string().contains(DUMMY_KEY), "{refused}");
+}
+
+#[test]
+fn a_push_whose_settings_answer_is_not_json_is_failed_and_sends_no_put() {
+    let server = FakeIntervalsServer::start();
+    server.script(FakeAnswer::new(200, "not json at all"));
+
+    let report = client(&server)
+        .push_athlete_ftp(&push_request(265))
+        .expect("a push report");
+
+    assert_eq!(report.outcome, AthleteFtpPushOutcome::Failed);
+    assert_eq!(report.http_status, None);
+    assert_eq!(server.request_count(), 1, "no ride settings, no PUT");
+    let text = report.error_text.expect("the reason");
+    assert!(text.contains("ride sport settings"), "{text}");
+    assert!(!text.contains(DUMMY_KEY), "{text}");
+}

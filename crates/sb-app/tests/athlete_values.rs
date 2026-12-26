@@ -880,3 +880,156 @@ fn an_accepted_proposal_reaches_the_next_segment_boundary_through_the_confirmed_
         "exactly one write for the boundary, on the accepted base"
     );
 }
+
+#[test]
+fn an_unavailable_keystore_is_no_credential_and_makes_zero_requests() {
+    let mut harness = Harness::enabled();
+    harness
+        .values
+        .set_athlete_value_direction(DESTINATION, AthleteValueDirection::Download)
+        .unwrap();
+    harness.secrets = InMemorySecrets::unavailable();
+    harness.client.script_read(270, &ZONES, Some(4_000));
+
+    let report = harness.run(10_000);
+
+    assert_eq!(report.outcome, ValueSyncOutcome::NoCredential);
+    assert!(
+        !report.outcome.made_a_request(),
+        "the keystore is no request"
+    );
+    assert!(harness.client.made_no_call());
+    assert_eq!(harness.settings.load().unwrap().ftp_w, watts(200));
+    assert_eq!(harness.state().proposal, None);
+}
+
+#[test]
+fn a_stale_proposal_is_cleared_when_the_destination_and_the_store_agree() {
+    let mut harness = Harness::enabled();
+    harness
+        .values
+        .set_athlete_value_direction(DESTINATION, AthleteValueDirection::Download)
+        .unwrap();
+    harness.client.script_read(270, &ZONES, Some(4_000));
+    let first = harness.run(10_000);
+    assert_eq!(first.outcome, ValueSyncOutcome::Proposed);
+    assert!(first.has_proposal());
+
+    // The athlete confirms the same value locally (not through the proposal):
+    // the destination now agrees and the waiting proposal is no conflict.
+    harness.confirm_local_ftp(270, 12_000);
+    harness.client.script_read(270, &ZONES, Some(4_000));
+    let second = harness.run(14_000);
+
+    assert_eq!(second.outcome, ValueSyncOutcome::Unchanged);
+    assert!(!second.has_proposal());
+    assert_eq!(
+        second.record.expect("the local record").source,
+        AthleteValueSource::Local
+    );
+    let state = harness.state();
+    assert_eq!(state.proposal, None, "the stale proposal is cleared");
+    assert_eq!(state.conflict, None);
+}
+
+#[test]
+fn a_changed_local_value_replaces_the_waiting_proposal_with_a_new_fetch_instant() {
+    let mut harness = Harness::enabled();
+    harness
+        .values
+        .set_athlete_value_direction(DESTINATION, AthleteValueDirection::Download)
+        .unwrap();
+    harness.client.script_read(270, &ZONES, Some(4_000));
+    let first = harness.run(10_000);
+    let waiting = first.proposal.expect("the proposal is on the table");
+    assert_eq!(waiting.current_local, watts(200));
+    assert_eq!(waiting.fetched_at_ms, 10_000);
+
+    // A confirmed local edit moves the value the remote is compared against:
+    // the same remote value is now a conflict against a different local one,
+    // so a fresh proposal names the new local value and the new fetch instant.
+    harness.confirm_local_ftp(210, 12_000);
+    harness.client.script_read(270, &ZONES, Some(4_000));
+    let second = harness.run(20_000);
+
+    assert_eq!(second.outcome, ValueSyncOutcome::Proposed);
+    let renewed = second.proposal.expect("a fresh proposal");
+    assert_eq!(renewed.value, watts(270));
+    assert_eq!(renewed.current_local, watts(210));
+    assert_eq!(renewed.fetched_at_ms, 20_000);
+    assert_eq!(renewed.remote_updated_at_ms, Some(4_000));
+    let conflict = harness.state().conflict.expect("both values named");
+    assert_eq!(conflict.local_ftp_w, watts(210));
+    assert_eq!(conflict.remote_ftp_w, watts(270));
+    assert_eq!(conflict.winner, AthleteValueWinner::Local);
+}
+
+#[test]
+fn accepting_or_declining_without_a_proposal_is_a_loud_store_error() {
+    let mut harness = Harness::enabled();
+
+    let accepted =
+        accept_athlete_value_proposal(&mut harness.settings, &mut harness.values, DESTINATION)
+            .expect_err("there is no proposal to accept");
+    assert!(
+        matches!(accepted, AppError::Port(PortError::Store(_))),
+        "{accepted:?}"
+    );
+    let declined = decline_athlete_value_proposal(&mut harness.values, DESTINATION)
+        .expect_err("there is no proposal to decline");
+    assert!(
+        matches!(declined, AppError::Port(PortError::Store(_))),
+        "{declined:?}"
+    );
+
+    assert_eq!(harness.settings.load().unwrap().ftp_w, watts(200));
+    let state = harness.state();
+    assert_eq!(state.record, None);
+    assert_eq!(state.proposal, None);
+}
+
+#[test]
+fn a_declined_proposal_is_hidden_from_the_state_and_an_out_of_range_one_cannot_be_applied() {
+    let mut harness = Harness::enabled();
+    harness
+        .values
+        .set_athlete_value_direction(DESTINATION, AthleteValueDirection::Download)
+        .unwrap();
+    harness.client.script_read(270, &ZONES, Some(4_000));
+    assert_eq!(harness.run(10_000).outcome, ValueSyncOutcome::Proposed);
+    harness.decline();
+
+    let state = harness.state();
+    assert_eq!(
+        state.proposal, None,
+        "a declined proposal is never offered again"
+    );
+    assert_eq!(state.conflict, None);
+    assert_eq!(state.local_ftp_w, watts(200));
+
+    // The store refuses a value outside the WKT-16 range at the confirmed
+    // write even if a proposal carrying it reached the table: nothing changes.
+    let mut harness = Harness::enabled();
+    harness
+        .values
+        .save_athlete_value_proposal(&sb_ports::AthleteValueProposal {
+            destination: DESTINATION,
+            value: watts(120),
+            source: AthleteValueSource::Intervals,
+            fetched_at_ms: 8_000,
+            current_local: watts(200),
+            remote_updated_at_ms: Some(4_000),
+            declined: false,
+        })
+        .unwrap();
+    let refused =
+        accept_athlete_value_proposal(&mut harness.settings, &mut harness.values, DESTINATION)
+            .expect_err("120 W is not a confirmable FTP");
+    assert!(matches!(refused, AppError::Domain(_)), "{refused:?}");
+    assert_eq!(harness.settings.load().unwrap().ftp_w, watts(200));
+    assert_eq!(harness.state().record, None);
+    assert!(
+        harness.state().proposal.is_some(),
+        "the refused accept changed nothing"
+    );
+}
