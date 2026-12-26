@@ -842,6 +842,13 @@ fn a_v1_document_restores_with_empty_sync_sections() {
     object
         .remove("import_state")
         .expect("the import watermark section is removed");
+    // Nor does a document written before BE-84 carry the athlete-value
+    // sections.
+    for section in ["sync_athlete_values", "sync_athlete_value_proposals"] {
+        object
+            .remove(section)
+            .expect("the athlete-value section is removed");
+    }
     object.insert("format_version".to_string(), json!(1));
     let v1 = serde_json::to_string(&v1_doc).unwrap();
 
@@ -880,6 +887,13 @@ fn a_v1_document_restores_with_empty_sync_sections() {
             "a v1 document restores {section} empty"
         );
     }
+    for section in ["sync_athlete_values", "sync_athlete_value_proposals"] {
+        assert_eq!(
+            restored_doc[section],
+            json!([]),
+            "a v1 document restores {section} empty"
+        );
+    }
     // Every format-1 section is identical to the document that was restored;
     // the writer still emits format_version 2.
     let mut actual = restored_doc.clone();
@@ -889,6 +903,8 @@ fn a_v1_document_restores_with_empty_sync_sections() {
     }
     actual_object.remove("import_audit");
     actual_object.remove("import_state");
+    actual_object.remove("sync_athlete_values");
+    actual_object.remove("sync_athlete_value_proposals");
     actual_object.insert("format_version".to_string(), json!(1));
     assert_eq!(actual, v1_doc);
 

@@ -113,7 +113,7 @@ fn migration_30_widens_the_destination_check_keeps_every_row_index_and_trigger()
     let version: i64 = conn
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 33, "the store is at schema version 33");
+    assert_eq!(version, 34, "the store is at schema version 34");
 
     // Every version-29 row survived the table rebuilds unchanged.
     for table in [
@@ -280,7 +280,7 @@ fn a_fresh_store_applies_migration_30_with_the_strava_destination_ready() {
     let version: i64 = conn
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 33);
+    assert_eq!(version, 34);
     conn.execute(
         "INSERT INTO sync_switches (destination) VALUES ('strava')",
         [],

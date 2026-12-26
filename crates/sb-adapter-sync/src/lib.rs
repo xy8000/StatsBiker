@@ -24,6 +24,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod athlete;
 pub mod garmin;
 pub mod strava;
 pub mod upload;

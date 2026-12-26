@@ -20,9 +20,10 @@ use sb_domain::{
     SyncConflictField, SyncConflictReason, Watt, WorkoutTemplate, build_plan, starter_templates,
 };
 use sb_ports::{
-    DeletionReason, DuplicatesPort, FULL_STORE_FORMAT_VERSION, ImportAuditPort, PlannedEntry,
-    PlannedEntryPort, RememberedDevice, RememberedDevicesPort, RetentionPolicy, RetentionPort,
-    RideLogPort, Secret, SecretPort, SettingsPatch, SettingsPort, StoreExportPort, SyncActor,
+    AthleteValueDirection, AthleteValueProposal, AthleteValueSource, DeletionReason,
+    DuplicatesPort, FULL_STORE_FORMAT_VERSION, ImportAuditPort, PlannedEntry, PlannedEntryPort,
+    RememberedDevice, RememberedDevicesPort, RetentionPolicy, RetentionPort, RideLogPort, Secret,
+    SecretPort, SettingsPatch, SettingsPort, StoreExportPort, SyncActor, SyncAthleteValuesPort,
     SyncAuditEntry, SyncCredentialsPort, SyncDestination, SyncFieldMappingPort, SyncQueuePort,
     SyncRemoteCheckPort, SyncSwitchKind, SyncSwitchesPort, TrainerGearWattsPort,
 };
@@ -48,6 +49,11 @@ const SYNC_SECTIONS: [&str; 9] = [
     "sync_credentials",
     "sync_remote_checks",
 ];
+
+/// The two athlete-value sections format 2 carries since BE-84 (SYNC-15):
+/// they stand beside the sync sections in every document and are optional for
+/// a document written before the athlete-value sync existed.
+const ATHLETE_VALUE_SECTIONS: [&str; 2] = ["sync_athlete_values", "sync_athlete_value_proposals"];
 
 /// A valid user template that is not one of the starters.
 const OWN_TEMPLATE: &str = r#"{
@@ -422,6 +428,31 @@ fn seeded_fixture(tag: &str) -> (TempDir, SqliteStore, TemplateFolder, InMemoryS
             now_ms - 1_000,
         )
         .expect("record the import watermark");
+    store
+        .set_athlete_value_direction(DESTINATION, AthleteValueDirection::TwoWay)
+        .expect("turn the athlete-value direction on");
+    store
+        .save_athlete_value_record(
+            DESTINATION,
+            watts(250),
+            AthleteValueSource::Local,
+            now_ms - 3_500,
+        )
+        .expect("confirm a local FTP");
+    store
+        .record_athlete_value_pushed(DESTINATION, watts(250), now_ms - 3_250)
+        .expect("record the two-way push");
+    store
+        .save_athlete_value_proposal(&AthleteValueProposal {
+            destination: DESTINATION,
+            value: watts(270),
+            source: AthleteValueSource::Intervals,
+            fetched_at_ms: now_ms - 3_000,
+            current_local: watts(250),
+            remote_updated_at_ms: Some(now_ms - 3_100),
+            declined: false,
+        })
+        .expect("store an athlete-value proposal");
 
     (dir, store, folder, secrets)
 }
@@ -495,6 +526,8 @@ fn dumped_object<'a>(doc: &'a Value, table: &str) -> &'a Value {
         "sync_remote_checks" => &doc["sync_remote_checks"][0],
         "import_audit" => &doc["import_audit"][0],
         "import_state" => &doc["import_state"][0],
+        "sync_athlete_values" => &doc["sync_athlete_values"][0],
+        "sync_athlete_value_proposals" => &doc["sync_athlete_value_proposals"][0],
         other => panic!("table {other} has no documented section"),
     }
 }
@@ -569,13 +602,15 @@ fn the_dump_contains_every_table_and_every_column_and_parses_back() {
         "sync_remote_checks",
         "import_audit",
         "import_state",
+        "sync_athlete_values",
+        "sync_athlete_value_proposals",
     ]
     .into_iter()
     .map(String::from)
     .collect();
     assert_eq!(
         tables, expected,
-        "the fixture covers every table of the migration-33 schema"
+        "the fixture covers every table of the migration-34 schema"
     );
     let mut column_map: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for table in &tables {
@@ -1008,6 +1043,13 @@ fn an_empty_store_produces_a_valid_document() {
             "a store with no sync row dumps {section} as an empty array"
         );
     }
+    for section in ATHLETE_VALUE_SECTIONS {
+        assert_eq!(
+            doc[section],
+            json!([]),
+            "a store with no athlete-value row dumps {section} as an empty array"
+        );
+    }
 
     // Strip the seeded library and the folder: the empty state of §10 of the
     // format doc.
@@ -1057,6 +1099,8 @@ fn an_empty_store_produces_a_valid_document() {
         "sync_switches": [],
         "import_audit": [],
         "import_state": [],
+        "sync_athlete_values": [],
+        "sync_athlete_value_proposals": [],
         "templates": [],
         "trainer_gear_watts": []
     });
@@ -1157,10 +1201,10 @@ fn the_format_doc_lists_every_section_and_field_of_the_document() {
 
     // Every sync section's field table names exactly the fields the document
     // emits for that section.
-    for section in SYNC_SECTIONS {
+    for section in SYNC_SECTIONS.iter().chain(ATHLETE_VALUE_SECTIONS.iter()) {
         let block = doc_section(&text, &format!("`{section}`"));
         let documented = doc_table_fields(&block);
-        let dumped: BTreeSet<String> = doc[section][0]
+        let dumped: BTreeSet<String> = doc[*section][0]
             .as_object()
             .unwrap_or_else(|| panic!("{section}: the dumped row is an object"))
             .keys()

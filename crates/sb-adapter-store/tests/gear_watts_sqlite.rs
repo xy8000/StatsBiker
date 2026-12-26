@@ -56,7 +56,7 @@ fn a_fresh_store_migrates_to_27_and_has_an_empty_model() {
     let version: u32 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 33, "migration 33 is recorded in user_version");
+    assert_eq!(version, 34, "migration 34 is recorded in user_version");
     assert!(
         store
             .load_trainer_gear_watts(&DeviceId::new("kickr"))
@@ -84,7 +84,7 @@ fn a_store_at_25_migrates_past_26_and_keeps_its_rows() {
     let version: u32 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 33);
+    assert_eq!(version, 34);
     assert!(
         store
             .load_trainer_gear_watts(&DeviceId::new("kickr"))
@@ -206,7 +206,7 @@ fn undo_import_provenance(raw: &rusqlite::Connection) {
          ALTER TABLE ride_headers DROP COLUMN import_activity_id;
          ALTER TABLE ride_headers DROP COLUMN import_format;
          DROP TABLE import_audit;
-         DROP TABLE import_state;",
+         DROP TABLE import_state; DROP TABLE sync_athlete_value_proposals; DROP TABLE sync_athlete_values;",
     )
     .unwrap();
 }

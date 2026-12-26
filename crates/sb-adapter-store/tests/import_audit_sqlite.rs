@@ -1,5 +1,5 @@
 //! BE-83 — the real SQLite import audit and watermark adapter (SYNC-10,
-//! migration 33): the shared port contract over a real database file, the
+//! migration 34): the shared port contract over a real database file, the
 //! append-only triggers, the typed columns and CHECKs, the `garmin` switch row
 //! and credential record the migration widens, the migration itself on a
 //! fresh store and on a store at 32, and that no credential can be stored in
@@ -316,11 +316,11 @@ fn migration_33_applies_on_a_fresh_store_and_on_a_store_at_32() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 33, "migration 33 is recorded in user_version");
+    assert_eq!(version, 34, "migration 34 is recorded in user_version");
     // Roll back to a store at 32: the migration-33 tables are gone and the
     // two widened CHECKs shrink back with them (a garmin row can no longer
-    // be written until migration 33 runs again).
-    raw.execute_batch("DROP TABLE import_audit; DROP TABLE import_state;")
+    // be written until migration 34 runs again).
+    raw.execute_batch("DROP TABLE import_audit; DROP TABLE import_state; DROP TABLE sync_athlete_value_proposals; DROP TABLE sync_athlete_values;")
         .unwrap();
     raw.pragma_update(None, "user_version", 32).unwrap();
     drop(raw);
@@ -330,7 +330,7 @@ fn migration_33_applies_on_a_fresh_store_and_on_a_store_at_32() {
         .unwrap()
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 33);
+    assert_eq!(version, 34);
     let log = store.import_audit().unwrap();
     assert!(log.entries.is_empty(), "the log starts empty again");
     assert_eq!(

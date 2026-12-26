@@ -270,6 +270,8 @@ fn undo_import_provenance(raw: &rusqlite::Connection) {
          ALTER TABLE ride_headers DROP COLUMN import_source;
          ALTER TABLE ride_headers DROP COLUMN import_activity_id;
          ALTER TABLE ride_headers DROP COLUMN import_format;
+         DROP TABLE sync_athlete_value_proposals;
+         DROP TABLE sync_athlete_values;
          DROP TABLE import_audit;
          DROP TABLE import_state;",
     )

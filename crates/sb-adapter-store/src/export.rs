@@ -120,6 +120,17 @@ impl StoreExportPort for FullStoreExport<'_> {
         // the import's own records — no column can hold a credential.
         doc.insert("import_audit".to_string(), export_import_audit(&tx)?);
         doc.insert("import_state".to_string(), export_import_state(&tx)?);
+        // BE-84 (SYNC-15, NFR-45): the athlete-value direction, the athlete
+        // record and the proposal on the table. No column can hold a
+        // credential — the direction and the values are settings-shaped rows.
+        doc.insert(
+            "sync_athlete_values".to_string(),
+            export_sync_athlete_values(&tx)?,
+        );
+        doc.insert(
+            "sync_athlete_value_proposals".to_string(),
+            export_sync_athlete_value_proposals(&tx)?,
+        );
         doc.insert("templates".to_string(), export_templates(self.templates)?);
         drop(tx);
 
@@ -815,6 +826,53 @@ fn export_import_state(conn: &Connection) -> Result<Value, PortError> {
             col("destination", Kind::Text),
             col("last_activity_started_at_ms", Kind::Int),
             col("last_run_at_ms", Kind::Int),
+        ],
+    )?))
+}
+
+/// The athlete-value rows (`sync_athlete_values`, migration 34, BE-84,
+/// SYNC-15): one row per destination with a direction, a record or a push —
+/// the direction word, the athlete record's value/source/instant and the
+/// `pushed_*` pair of the last `twoWay` push; ordered `destination ASC`. The
+/// nullable record columns are `null` for a destination whose direction was
+/// written before any value was confirmed or accepted.
+fn export_sync_athlete_values(conn: &Connection) -> Result<Value, PortError> {
+    Ok(Value::Array(rows(
+        conn,
+        "SELECT destination, direction, ftp_w, source, at_ms, pushed_ftp_w, pushed_at_ms \
+         FROM sync_athlete_values ORDER BY destination ASC",
+        &[],
+        &[
+            col("destination", Kind::Text),
+            col("direction", Kind::Text),
+            col("ftp_w", Kind::OptInt),
+            col("source", Kind::OptText),
+            col("at_ms", Kind::OptInt),
+            col("pushed_ftp_w", Kind::OptInt),
+            col("pushed_at_ms", Kind::OptInt),
+        ],
+    )?))
+}
+
+/// The proposal on the table (`sync_athlete_value_proposals`, migration 34,
+/// BE-84, SYNC-15): the remote value, its source, the fetch instant, the local
+/// value it was compared against, the destination's own `updated` instant and
+/// the declined flag; ordered `destination ASC`.
+fn export_sync_athlete_value_proposals(conn: &Connection) -> Result<Value, PortError> {
+    Ok(Value::Array(rows(
+        conn,
+        "SELECT destination, ftp_w, source, fetched_at_ms, current_local_w, \
+                remote_updated_at_ms, declined \
+         FROM sync_athlete_value_proposals ORDER BY destination ASC",
+        &[],
+        &[
+            col("destination", Kind::Text),
+            col("ftp_w", Kind::Int),
+            col("source", Kind::Text),
+            col("fetched_at_ms", Kind::Int),
+            col("current_local_w", Kind::Int),
+            col("remote_updated_at_ms", Kind::OptInt),
+            col("declined", Kind::Bool),
         ],
     )?))
 }
