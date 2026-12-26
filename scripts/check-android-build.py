@@ -169,7 +169,18 @@ fails when:
      `Radio.attach(applicationContext)` / forwarding `onStop` → `Radio.onStop()`
      and `onResume` → `Radio.onResume()`; or the `android (apk, aarch64)` job
      drops the committed-tree assertion of `Radio.kt`;
- 20. 16 KB page size (Android 15 QPR+ / 16): `scripts/apk_launch_test.py` is
+ 20. Issue 430 (edge-to-edge safe area, targetSdk 37): `gen/android` loses
+     `SafeArea.kt` (the WindowInsets bridge — `ViewCompat.setOnApplyWindowInsetsListener`
+     on the root content view, `WindowInsetsCompat.Type.systemBars()` and
+     `displayCutout()`, the CSS variables `--sb-inset-top` / `--sb-inset-bottom`
+     written with `document.documentElement.style.setProperty(...)` through
+     `evaluateJavascript` and the `addDocumentStartJavaScript` registration for
+     the next page load) or its contract tokens, or `MainActivity.kt` stops
+     calling `SafeArea.attach(this)`, overriding `onWebViewCreate(webView:
+     WebView)` to forward `SafeArea.onWebViewCreate(webView)`, or calls
+     `SafeArea.detach()` in `onDestroy()`; or the `android (apk, aarch64)` job
+     drops the committed-tree assertion of `SafeArea.kt`;
+ 21. 16 KB page size (Android 15 QPR+ / 16): `scripts/apk_launch_test.py` is
      gone, or `.cargo/config.toml` loses the
      `[target.aarch64-linux-android]` table with
      `rustflags` with `-Wl,-z,max-page-size=16384` and
@@ -471,6 +482,57 @@ RADIO_ACTIVITY_TOKENS = (
     ("Radio.onResume()", "Radio.onResume() in MainActivity.onResume (BE-104)"),
 )
 
+# Issue 430 (card t_395e53df): the edge-to-edge WindowInsets bridge — the
+# root content view's system-bar and cutout insets become the CSS variables
+# `--sb-inset-top` / `--sb-inset-bottom` of the UI contract (`ui/README.md`,
+# `ui/src/theme/base.css`). WebView below 140 reports `env(safe-area-inset-*)`
+# as 0 px (ionic-team/capacitor#8651, tauri-apps/tauri#14240), so the insets
+# come from Android.
+SAFE_AREA_KT_REL = f"{PHONE_KOTLIN_REL}/SafeArea.kt"
+# The bridge tokens of `SafeArea.kt`: the insets listener on the root view,
+# both inset types, the two CSS variable names, the inline setProperty write
+# through evaluateJavascript and the document-start registration for the next
+# page load.
+SAFE_AREA_KT_TOKENS = (
+    (
+        "setOnApplyWindowInsetsListener",
+        "ViewCompat.setOnApplyWindowInsetsListener on the root view (issue 430)",
+    ),
+    (
+        "WindowInsetsCompat.Type.systemBars()",
+        "WindowInsetsCompat.Type.systemBars() (issue 430)",
+    ),
+    (
+        "WindowInsetsCompat.Type.displayCutout()",
+        "WindowInsetsCompat.Type.displayCutout() (issue 430)",
+    ),
+    ("--sb-inset-top", "the --sb-inset-top CSS variable of the UI contract (issue 430)"),
+    ("--sb-inset-bottom", "the --sb-inset-bottom CSS variable of the UI contract (issue 430)"),
+    (
+        "document.documentElement.style.setProperty",
+        "the inline custom property write on <html> (issue 430)",
+    ),
+    ("evaluateJavascript", "WebView.evaluateJavascript (issue 430)"),
+    (
+        "addDocumentStartJavaScript",
+        "WebViewCompat.addDocumentStartJavaScript for the next page load (issue 430)",
+    ),
+)
+# The MainActivity hook points that wire the bridge into the activity: the
+# listener attachment, the WebView hook and the onDestroy cleanup.
+SAFE_AREA_ACTIVITY_TOKENS = (
+    ("SafeArea.attach(this)", "SafeArea.attach(this) in MainActivity.onCreate (issue 430)"),
+    (
+        "override fun onWebViewCreate(webView: WebView)",
+        "MainActivity.onWebViewCreate(webView) overriding the wry hook (issue 430)",
+    ),
+    (
+        "SafeArea.onWebViewCreate(webView)",
+        "SafeArea.onWebViewCreate(webView) in MainActivity.onWebViewCreate (issue 430)",
+    ),
+    ("SafeArea.detach()", "SafeArea.detach() in MainActivity.onDestroy (issue 430)"),
+)
+
 BLE_CHECK_COMMAND = (
     "cargo check -p sb-shell-phone --features ble "
     "--target aarch64-linux-android --locked"
@@ -674,6 +736,10 @@ def check_apk_job(platforms: str, errors: list[str]) -> None:
         (
             "test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/Radio.kt",
             "the assertion of the committed Radio.kt — the OS suspension signal (BE-104)",
+        ),
+        (
+            "test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/SafeArea.kt",
+            "the assertion of the committed SafeArea.kt — the WindowInsets bridge (issue 430)",
         ),
         (
             "test -f apps/phone/src-tauri/gen/android/app/src/main/java/"
@@ -1479,6 +1545,7 @@ def check_gen_android(tracked: list[str], errors: list[str]) -> None:
         SECRETS_KT_REL,
         RIDE_SERVICE_KT_REL,
         RADIO_KT_REL,
+        SAFE_AREA_KT_REL,
         f"{GEN_REL}/app/src/main/res/values/strings.xml",
         f"{GEN_REL}/buildSrc/build.gradle.kts",
         f"{GEN_REL}/.gitignore",
@@ -2017,6 +2084,37 @@ def check_radio_signal_wiring(app_sources: dict[str, str], errors: list[str]) ->
                 )
 
 
+def check_safe_area_wiring(app_sources: dict[str, str], errors: list[str]) -> None:
+    """Issue 430 (card t_395e53df): the edge-to-edge WindowInsets bridge in
+    the Kotlin `SafeArea` object and its MainActivity hooks."""
+    bridge = app_sources.get(SAFE_AREA_KT_REL)
+    if bridge is None:
+        errors.append(
+            f"{SAFE_AREA_KT_REL} is missing — SafeArea.kt is the WindowInsets bridge "
+            "into the WebView page (issue 430)"
+        )
+    else:
+        for token, label in SAFE_AREA_KT_TOKENS:
+            if token not in bridge:
+                errors.append(
+                    f"{SAFE_AREA_KT_REL}: missing {label} (`{token}`) — issue 430 fixes "
+                    "the WindowInsets bridge mechanism"
+                )
+    activity = app_sources.get(MAIN_ACTIVITY_REL)
+    if activity is None:
+        errors.append(
+            f"{MAIN_ACTIVITY_REL} is missing — MainActivity wires the insets bridge "
+            "into the activity (issue 430)"
+        )
+    else:
+        for token, label in SAFE_AREA_ACTIVITY_TOKENS:
+            if token not in activity:
+                errors.append(
+                    f"{MAIN_ACTIVITY_REL}: missing {label} (`{token}`) — issue 430 wires "
+                    "the root view's insets and the WebView hook into the page"
+                )
+
+
 def check_all(sources: dict[str, Any]) -> list[str]:
     errors: list[str] = []
     check_config(sources["conf"], errors)
@@ -2035,6 +2133,7 @@ def check_all(sources: dict[str, Any]) -> list[str]:
     check_ride_recording_wiring(sources["app_sources"], errors)
     check_screen_awake_wiring(sources["app_sources"], errors)
     check_radio_signal_wiring(sources["app_sources"], errors)
+    check_safe_area_wiring(sources["app_sources"], errors)
     check_page_size_gate(sources, errors)
     return errors
 
@@ -2086,6 +2185,7 @@ APK_JOB_FIXTURE = """  android-apk:
           test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/Secrets.kt
           test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/RideRecordingService.kt
           test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/Radio.kt
+          test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/SafeArea.kt
           test -f apps/phone/src-tauri/gen/android/app/src/main/java/com/nonpolynomial/btleplug/android/impl/Adapter.java
       - run: python3 scripts/android-version.py --write apps/phone/src-tauri/gen/android/app/tauri.properties
       - name: Configure release signing from GitHub Secrets (BE-97, D-APK-8)
@@ -2470,6 +2570,7 @@ def gen_tracked_files() -> list[str]:
         SECRETS_KT_REL,
         RIDE_SERVICE_KT_REL,
         RADIO_KT_REL,
+        SAFE_AREA_KT_REL,
         *(f"{JAVA_SOURCE_REL}/{rel}" for rel in BTLEPLUG_JAVA_FILES),
         f"{GEN_REL}/app/src/main/res/values/strings.xml",
         f"{GEN_REL}/buildSrc/build.gradle.kts",
@@ -2561,6 +2662,11 @@ def valid_sources() -> dict[str, Any]:
                 "    Ble.init()\n"
                 "    Radio.attach(applicationContext)\n"
                 "    Secrets.init(applicationContext)\n"
+                "    SafeArea.attach(this)\n"
+                "  }\n"
+                "  override fun onWebViewCreate(webView: WebView) {\n"
+                "    super.onWebViewCreate(webView)\n"
+                "    SafeArea.onWebViewCreate(webView)\n"
                 "  }\n"
                 "  override fun onStop() {\n"
                 "    super.onStop()\n"
@@ -2570,6 +2676,26 @@ def valid_sources() -> dict[str, Any]:
                 "    super.onResume()\n"
                 "    Radio.onResume()\n"
                 "  }\n"
+                "  override fun onDestroy() {\n"
+                "    SafeArea.detach()\n"
+                "    super.onDestroy()\n"
+                "  }\n"
+                "}\n"
+            ),
+            SAFE_AREA_KT_REL: (
+                "object SafeArea {\n"
+                "  @JvmStatic fun attach(activity: Activity) {\n"
+                "    ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->\n"
+                "      val bars = insets.getInsets(\n"
+                "        WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()\n"
+                "      )\n"
+                "      insets\n"
+                "    }\n"
+                "  }\n"
+                "  // document.documentElement.style.setProperty('--sb-inset-top', '$top');\n"
+                "  // document.documentElement.style.setProperty('--sb-inset-bottom', '$bottom');\n"
+                "  // webView.evaluateJavascript(script, null)\n"
+                "  // WebViewCompat.addDocumentStartJavaScript(webView, script, setOf(\"*\"))\n"
                 "}\n"
             ),
             RADIO_KT_REL: (
@@ -2976,6 +3102,9 @@ def self_test() -> list[str]:
     plant("gen/android tracked Radio.kt missing", lambda s: s.__setitem__(
         "tracked_android", [f for f in gen_tracked_files() if f != RADIO_KT_REL]
     ), "Radio.kt is missing")
+    plant("gen/android tracked SafeArea.kt missing", lambda s: s.__setitem__(
+        "tracked_android", [f for f in gen_tracked_files() if f != SAFE_AREA_KT_REL]
+    ), "SafeArea.kt is missing")
     plant("gen/android tracked btleplug Adapter.java missing", lambda s: s.__setitem__(
         "tracked_android", [f for f in gen_tracked_files() if not f.endswith("impl/Adapter.java")]
     ), "btleplug/android/impl/Adapter.java is missing")
@@ -3636,6 +3765,45 @@ def self_test() -> list[str]:
             ),
         ),
         "the assertion of the committed Radio.kt — the OS suspension signal (BE-104)",
+    )
+
+    # 20: Issue 430 (card t_395e53df) — the edge-to-edge WindowInsets bridge in
+    # `SafeArea.kt` (insets listener, CSS variables, evaluateJavascript) and
+    # its MainActivity hooks.
+    plant(
+        "SafeArea.kt missing",
+        lambda s: s["app_sources"].pop(SAFE_AREA_KT_REL, None),
+        "SafeArea.kt is missing",
+    )
+    for token, _label in SAFE_AREA_KT_TOKENS:
+        plant(
+            f"SafeArea.kt loses {token} (issue 430)",
+            lambda s, t=token: s["app_sources"].__setitem__(
+                SAFE_AREA_KT_REL,
+                s["app_sources"][SAFE_AREA_KT_REL].replace(t, "__missing__"),
+            ),
+            token,
+        )
+    for token, _label in SAFE_AREA_ACTIVITY_TOKENS:
+        plant(
+            f"MainActivity.kt loses {token} (issue 430)",
+            lambda s, t=token: s["app_sources"].__setitem__(
+                MAIN_ACTIVITY_REL,
+                s["app_sources"][MAIN_ACTIVITY_REL].replace(t, "__missing__"),
+            ),
+            token,
+        )
+    plant(
+        "SafeArea.kt committed-tree assertion lost (issue 430)",
+        lambda s: s.__setitem__(
+            "platforms",
+            s["platforms"].replace(
+                "          test -f apps/phone/src-tauri/gen/android/app/src/main/java/"
+                "de/xy8000/statsbiker/SafeArea.kt\n",
+                "",
+            ),
+        ),
+        "the assertion of the committed SafeArea.kt — the WindowInsets bridge (issue 430)",
     )
 
     # 14: BE-98 (PLT-01, D-APK-8, NFR-64) — the release workflow's android job,
@@ -4403,7 +4571,9 @@ def main(argv: list[str]) -> int:
         "(FLAG_KEEP_SCREEN_ON), the BE-103 non-sticky service guard (never "
         "START_STICKY, D-APK-12 (6)), the BE-104 Radio.kt OS suspension signal "
         "(Bluetooth state broadcast and activity lifecycle tokens) and its "
-        "MainActivity hooks, the "
+        "MainActivity hooks, the issue 430 SafeArea.kt WindowInsets bridge "
+        "(--sb-inset-top/--sb-inset-bottom via evaluateJavascript and the wry "
+        "onWebViewCreate hook) and its MainActivity hooks, the "
         "btleplug ProGuard keep rules, the carried btleplug Java sources and Ble.kt "
         "(BE-95), Ble.init() in MainActivity.onCreate, no location API in the app "
         "sources, only the three signing secrets. references, signing key material "
