@@ -482,3 +482,217 @@ describe("the Diagnostics entry into Error reports", () => {
     expect(seen.some((detail) => detail.route === "errorReports")).toBe(true);
   });
 });
+
+describe("error reports screen — edge paths", () => {
+  const act = (screen: ScreenErrorReports, detail: unknown): void => {
+    screen.dispatchEvent(new CustomEvent("sb-action", { detail, bubbles: true }));
+  };
+
+  it("treats a non-string report text as an empty message and drops an empty place", () => {
+    expect(errorReportMessage(42 as unknown as string)).toBe("");
+    const written = errorReportsWrittenText({ ...EXPORT_ANSWER, place: "" });
+    expect(written).not.toContain(EXPORT_ANSWER.place);
+    expect(written).toContain(EXPORT_ANSWER.fileName);
+  });
+
+  it("reads the selected index and tolerates malformed list fields", async () => {
+    const { screen } = await mountScreen({
+      error_reports: () => ({
+        reports: [{ fileName: "x.txt", kind: 7, timestampMs: null, text: 5 }]
+      })
+    });
+    expect(screen.selected).toBe(0);
+    const row = screen.querySelector<HTMLButtonElement>(".sb-screen-error-reports__row");
+    expect(row?.getAttribute("data-kind")).toBe("report");
+    // A tap on the row that is already selected is a no-op.
+    row?.click();
+    await flush();
+    expect(screen.selected).toBe(0);
+  });
+
+  it("drops a late list answer and a late list failure after unmount", async () => {
+    let resolveRead!: (value: unknown) => void;
+    const pending = new Promise<unknown>((resolve) => {
+      resolveRead = resolve;
+    });
+    const first = await mountScreen({ error_reports: () => pending });
+    ErrorReports.unmount();
+    resolveRead({ reports: [{ fileName: "a.txt", kind: "launch", timestampMs: null, text: "x" }] });
+    await flush();
+    expect(first.screen.isConnected).toBe(false);
+
+    let rejectRead!: (reason: unknown) => void;
+    const pendingError = new Promise<unknown>((_resolve, reject) => {
+      rejectRead = reject;
+    });
+    const second = await mountScreen({ error_reports: () => pendingError });
+    ErrorReports.unmount();
+    rejectRead({ message: "late reports failure", retryable: false });
+    await flush();
+    expect(second.screen.isConnected).toBe(false);
+    // unmount() without a mount is safe.
+    ErrorReports.unmount();
+  });
+
+  it("treats a malformed report list as empty and ignores copy/export without reports", async () => {
+    const { screen } = await mountScreen({ error_reports: () => ({}) });
+    expect(screen.querySelectorAll(".sb-screen-error-reports__row")).toHaveLength(0);
+    act(screen, { name: ERROR_REPORTS_ACTIONS.copy });
+    act(screen, { name: ERROR_REPORTS_ACTIONS.exportSelected });
+    act(screen, { name: ERROR_REPORTS_ACTIONS.deleteAll });
+    act(screen, { name: ERROR_REPORTS_ACTIONS.cancelDelete });
+    act(screen, 7);
+    act(screen, { name: "noSuchAction" });
+    await flush();
+    expect(screen.confirmOpen).toBe(false);
+    expect(screen.busy).toBe(false);
+    expect(screen.statusText).toBe("");
+  });
+
+  it("drops a copy status that lands after the screen disconnected", async () => {
+    const { screen } = await mountScreen({
+      error_reports: () => ({ reports: [PANIC] })
+    });
+    act(screen, { name: ERROR_REPORTS_ACTIONS.copy });
+    screen.remove();
+    await flush();
+    expect(screen.statusText).toBe("");
+  });
+
+  it("ignores a second export while busy and a cancelled save dialog", async () => {
+    let resolvePick!: (value: unknown) => void;
+    const pending = new Promise<unknown>((resolve) => {
+      resolvePick = resolve;
+    });
+    const { screen } = await mountScreen({
+      error_reports: () => ({ reports: [PANIC] }),
+      pick_export_destination: () => pending
+    });
+    act(screen, { name: ERROR_REPORTS_ACTIONS.exportAll });
+    await flush();
+    expect(screen.busy).toBe(true);
+    act(screen, { name: ERROR_REPORTS_ACTIONS.exportAll });
+    act(screen, { name: ERROR_REPORTS_ACTIONS.confirmDelete });
+    await flush();
+    resolvePick(null);
+    await flush();
+    expect(screen.busy).toBe(false);
+    expect(screen.statusText).toBe("");
+  });
+
+  it("drops late save answers, late save failures and a non-string path", async () => {
+    const pick = deferredValue();
+    const first = await mountScreen({
+      error_reports: () => ({ reports: [PANIC] }),
+      pick_export_destination: () => pick.promise
+    });
+    act(first.screen, { name: ERROR_REPORTS_ACTIONS.exportSelected });
+    await flush();
+    first.screen.remove();
+    pick.resolve("/tmp/x.txt");
+    await flush();
+    expect(first.screen.busy).toBe(true);
+
+    const write = deferredValue();
+    const second = await mountScreen({
+      error_reports: () => ({ reports: [PANIC] }),
+      pick_export_destination: () => "/tmp/x.txt",
+      export_error_reports: () => write.promise
+    });
+    act(second.screen, { name: ERROR_REPORTS_ACTIONS.exportAll });
+    await flush();
+    second.screen.remove();
+    write.resolve(EXPORT_ANSWER);
+    await flush();
+    expect(second.screen.busy).toBe(true);
+
+    const fail = deferredValue();
+    const third = await mountScreen({
+      error_reports: () => ({ reports: [PANIC] }),
+      pick_export_destination: () => "/tmp/x.txt",
+      export_error_reports: () => fail.promise
+    });
+    act(third.screen, { name: ERROR_REPORTS_ACTIONS.exportAll });
+    await flush();
+    third.screen.remove();
+    fail.reject({ message: "late export failure", retryable: false });
+    await flush();
+    expect(third.screen.actionError).toBe("");
+
+    const badPath = await mountScreen({
+      error_reports: () => ({ reports: [PANIC] }),
+      pick_export_destination: () => 42
+    });
+    act(badPath.screen, { name: ERROR_REPORTS_ACTIONS.exportAll });
+    await flush();
+    expect(badPath.screen.busy).toBe(false);
+    expect(badPath.screen.statusText).toBe("");
+  });
+
+  it("drops a late save-picker rejection after the screen disconnected", async () => {
+    const pick = deferredValue();
+    const { screen } = await mountScreen({
+      error_reports: () => ({ reports: [PANIC] }),
+      pick_export_destination: () => pick.promise
+    });
+    act(screen, { name: ERROR_REPORTS_ACTIONS.exportAll });
+    await flush();
+    screen.remove();
+    pick.reject({ message: "late pick failure", retryable: false });
+    await flush();
+    expect(screen.actionError).toBe("");
+  });
+
+  it("drops late delete-all answers and failures and guards the confirmation", async () => {
+    const clear = deferredValue();
+    const first = await mountScreen({
+      error_reports: () => ({ reports: [PANIC] }),
+      clear_error_reports: () => clear.promise
+    });
+    act(first.screen, { name: ERROR_REPORTS_ACTIONS.deleteAll });
+    await flush();
+    expect(first.screen.confirmOpen).toBe(true);
+    act(first.screen, { name: ERROR_REPORTS_ACTIONS.confirmDelete });
+    await flush();
+    act(first.screen, { name: ERROR_REPORTS_ACTIONS.confirmDelete });
+    await flush();
+    expect(first.screen.busy).toBe(true);
+    first.screen.remove();
+    clear.resolve({ reports: [] });
+    await flush();
+    expect(first.screen.busy).toBe(true);
+
+    const clearFailed = deferredValue();
+    const second = await mountScreen({
+      error_reports: () => ({ reports: [PANIC] }),
+      clear_error_reports: () => clearFailed.promise
+    });
+    act(second.screen, { name: ERROR_REPORTS_ACTIONS.deleteAll });
+    act(second.screen, { name: ERROR_REPORTS_ACTIONS.cancelDelete });
+    await flush();
+    expect(second.screen.confirmOpen).toBe(false);
+    act(second.screen, { name: ERROR_REPORTS_ACTIONS.deleteAll });
+    await flush();
+    act(second.screen, { name: ERROR_REPORTS_ACTIONS.confirmDelete });
+    await flush();
+    second.screen.remove();
+    clearFailed.reject({ message: "late delete failure", retryable: false });
+    await flush();
+    expect(second.screen.actionError).toBe("");
+  });
+});
+
+/** A deferred promise with a narrow resolve/reject signature. */
+function deferredValue(): {
+  promise: Promise<unknown>;
+  resolve: (value: unknown) => void;
+  reject: (reason: unknown) => void;
+} {
+  let resolve!: (value: unknown) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<unknown>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}

@@ -557,3 +557,100 @@ describe("Home Bluetooth contention note (issue 286)", () => {
     expect(lines[1]?.querySelector(".sb-screen-home__device-note")).toBeNull();
   });
 });
+
+describe("home screen — edge paths", () => {
+  it("keeps the read error when the dto is cleared", async () => {
+    const screen = await renderDto(fixtureDto());
+    screen.error = { message: "store locked", retryable: true };
+    await flush();
+    screen.dto = null;
+    await flush();
+    expect(screen.dto).toBeNull();
+    expect(screen.error?.message).toBe("store locked");
+  });
+
+  it("opens the planned workout and the resume offer without a DTO value", async () => {
+    const dto = withDto({ plannedToday: [], unfinishedRideId: null });
+    const screen = await renderDto(dto);
+    const routed: Array<Record<string, unknown>> = [];
+    document.body.addEventListener("sb-action", (event) => {
+      const detail = (event as CustomEvent<Record<string, unknown>>).detail;
+      if (detail !== null && typeof detail === "object" && "route" in detail) {
+        routed.push({ ...detail });
+      }
+    });
+    const child = screen.querySelector(".sb-screen-home__actions");
+    if (child === null) throw new Error("home actions missing");
+    child.dispatchEvent(
+      new CustomEvent("sb-action", {
+        detail: { name: HOME_ACTIONS.openPlanned },
+        bubbles: true
+      })
+    );
+    child.dispatchEvent(
+      new CustomEvent("sb-action", {
+        detail: { name: HOME_ACTIONS.resume },
+        bubbles: true
+      })
+    );
+    await flush();
+    const planned = routed.find((action) => action.name === HOME_ACTIONS.openPlanned);
+    const resume = routed.find((action) => action.name === HOME_ACTIONS.resume);
+    expect(planned?.workoutId).toBeNull();
+    expect(resume?.rideId).toBeNull();
+  });
+
+  it("ignores a non-object action detail and an unknown action", async () => {
+    const screen = await renderDto(fixtureDto());
+    const child = screen.querySelector(".sb-screen-home__actions");
+    if (child === null) throw new Error("home actions missing");
+    child.dispatchEvent(new CustomEvent("sb-action", { detail: 5, bubbles: true }));
+    child.dispatchEvent(new CustomEvent("sb-action", { detail: null, bubbles: true }));
+    child.dispatchEvent(
+      new CustomEvent("sb-action", { detail: { name: "noSuchAction" }, bubbles: true })
+    );
+    await flush();
+    expect(screen.isConnected).toBe(true);
+  });
+
+  it("keeps the module update() inert without a mount and drops non-DTO values", async () => {
+    Home.update({ ignored: true });
+    Home.unmount();
+    const screen = await renderDto(fixtureDto());
+    const before = screen.dto;
+    Home.update("not a dto");
+    Home.update(null);
+    await flush();
+    expect(screen.dto).toBe(before);
+  });
+
+  it("drops a late home read answer and a late home read failure after unmount", async () => {
+    let resolveRead!: (value: HomeDto) => void;
+    const pending = new Promise<HomeDto>((resolve) => {
+      resolveRead = resolve;
+    });
+    let rejectRead!: (reason: unknown) => void;
+    const failing = new Promise<HomeDto>((_resolve, reject) => {
+      rejectRead = reject;
+    });
+    let first = true;
+    setTransport(() => {
+      if (first) {
+        first = false;
+        return pending;
+      }
+      return failing;
+    });
+    const mounted = mountHome();
+    Home.unmount();
+    resolveRead(fixtureDto());
+    await flush();
+    expect(mounted.screen.isConnected).toBe(false);
+
+    const second = mountHome();
+    Home.unmount();
+    rejectRead({ message: "late home failure", retryable: false });
+    await flush();
+    expect(second.screen.isConnected).toBe(false);
+  });
+});

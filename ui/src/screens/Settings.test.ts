@@ -3990,3 +3990,98 @@ describe("UI-42: the Backup & restore card (DATA-10, WKT-25)", () => {
     expect(screen.dto).not.toBeNull();
   });
 });
+
+describe("settings screen — edge paths", () => {
+  it("rejects a non-numeric FTP parse", () => {
+    expect(parseFtpW("abc")).toBeNull();
+    expect(parseFtpW("200.5")).toBeNull();
+    expect(parseFtpW("200")).toBe(200);
+  });
+
+  it("preserves the read error when the dto is cleared and tolerates a cleared retention", async () => {
+    const mounted = mountScreen({ failRead: true });
+    await flush();
+    expect(mounted.screen.error).not.toBeNull();
+    mounted.screen.dto = null;
+    mounted.screen.retention = null;
+    await flush();
+    expect(mounted.screen.retention).toBeNull();
+  });
+
+  it("renders the wide error state without a header writer", async () => {
+    const screen = document.createElement("sb-screen-settings") as ScreenSettings;
+    screen.setAttribute("data-layout", "wide");
+    document.body.append(screen);
+    screen.error = { message: "store locked", retryable: true };
+    await flush();
+    expect(screen.getAttribute("data-layout")).toBe("wide");
+    expect(screen.error?.message).toBe("store locked");
+  });
+
+  it("opens the athlete-name dialog with an empty draft for a non-string name", async () => {
+    const store = freshDto();
+    (store as unknown as { athleteName: unknown }).athleteName = 42;
+    const mounted = mountScreen({ store });
+    await flush();
+    click(cardAction(card(mounted.screen, "athlete-name")));
+    await flush();
+    expect(athleteInputOf(mounted.screen).value).toBe("");
+  });
+
+  it("ignores the Sync, Diagnostics and Setup card actions while the read is pending", async () => {
+    const mounted = mountScreen({ pendingReads: true });
+    await flush();
+    const routed: unknown[] = [];
+    mounted.root.addEventListener("sb-action", (event) => {
+      const detail = (event as CustomEvent<Record<string, unknown>>).detail;
+      if (detail !== null && typeof detail === "object" && "route" in detail) {
+        routed.push(detail);
+      }
+    });
+    for (const name of [
+      SETTINGS_ACTIONS.openSync,
+      SETTINGS_ACTIONS.openDiagnostics,
+      SETTINGS_ACTIONS.openSetup
+    ]) {
+      emitAction(mounted.screen, { name });
+    }
+    await flush();
+    expect(routed).toHaveLength(0);
+  });
+
+  it("drops the dialog focus restore when the screen was disconnected meanwhile", async () => {
+    const mounted = mountScreen();
+    await flush();
+    click(cardAction(card(mounted.screen, "ftp")));
+    mounted.screen.remove();
+    await flush();
+    expect(document.activeElement).not.toBe(mounted.screen);
+  });
+
+  it("ignores a non-numeric FTP draft step and stray non-object actions", async () => {
+    const mounted = mountScreen();
+    await flush();
+    const screen = mounted.screen;
+    click(cardAction(card(screen, "ftp")));
+    await flush();
+    setInput(ftpInputOf(screen), "abc");
+    emitAction(screen.querySelector("sb-ftp-stepper"), {
+      name: SETTINGS_ACTIONS.ftpIncrease,
+      delta: 5
+    });
+    await flush();
+    expect(ftpInputOf(screen).value).not.toBe("205");
+    expect(screen.ftpError).toBeNull();
+    emitAction(screen, 5);
+    emitAction(screen, null);
+    await flush();
+  });
+
+  it("ignores Escape when no dialog is open", async () => {
+    const mounted = mountScreen();
+    await flush();
+    press(cardAction(card(mounted.screen, "ftp")), "Escape");
+    await flush();
+    expect(mounted.screen.openDialog).toBeNull();
+  });
+});

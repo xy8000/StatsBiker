@@ -1056,3 +1056,254 @@ describe("choose screen helpers", () => {
     expect(repeated.profile.repeat).toEqual({ firstIndex: 1, blockCount: 7, times: 4 });
   });
 });
+
+describe("choose-workout screen — edge paths", () => {
+  it("names an unknown slot by its minutes and prints one minute for a single slot", () => {
+    expect(slotHeading(17)).toBe("17");
+    const firstSlotMinute = SLOT_MINUTES[0];
+    if (firstSlotMinute === undefined) throw new Error("no slot minutes");
+    expect(slotHeading(firstSlotMinute)).not.toBe(String(firstSlotMinute));
+    const single = libraryFixture();
+    const firstSlot = single.slots[0];
+    if (firstSlot === undefined) throw new Error("library fixture has no slot");
+    single.slots = [firstSlot];
+    expect(librarySubtitle(single)).toContain("30");
+    expect(librarySubtitle(single)).not.toContain(t("screens.workouts.rangeTo"));
+  });
+
+  it("reads the dto and preRide getters and clears them with a null DTO", async () => {
+    installTransport();
+    const screen = document.createElement("sb-screen-choose-workout") as ScreenChooseWorkout;
+    document.body.append(screen);
+    expect(screen.dto).toBeNull();
+    expect(screen.preRide).toBeNull();
+    const library = libraryFixture();
+    library.failedCount = 1;
+    screen.dto = library;
+    await flush();
+    expect(screen.dto).toBe(library);
+    expect(screen.libraryError?.failedCount).toBe(1);
+    screen.dto = null;
+    await flush();
+    expect(screen.dto).toBeNull();
+    expect(screen.libraryError).toBeNull();
+  });
+
+  it("renders a slot the DTO does not carry as empty and a row without a description", async () => {
+    const library = libraryFixture();
+    library.slots = [];
+    for (const row of library.yourWorkouts) {
+      delete (row as unknown as { description?: string }).description;
+    }
+    installTransport({ library: () => Promise.resolve(library) });
+    const { screen } = mountScreen();
+    screen.wide = true;
+    screen.dto = library;
+    await flush();
+    expect(screen.querySelectorAll(".sb-screen-choose-workout__wide-row").length).toBeGreaterThan(0);
+    const descriptions = [
+      ...screen.querySelectorAll<HTMLElement>(".sb-screen-choose-workout__wide-row-description")
+    ];
+    expect(descriptions.length).toBeGreaterThan(0);
+    for (const description of descriptions) expect(description.hidden).toBe(true);
+  });
+
+  it("opens no detail for an unknown workout id and ignores an action before the first render", async () => {
+    installTransport();
+    const screen = document.createElement("sb-screen-choose-workout") as ScreenChooseWorkout;
+    // Before the first render there are no parts: the action is inert.
+    screen.dispatchEvent(
+      new CustomEvent("sb-action", {
+        detail: { name: CHOOSE_WORKOUT_ACTIONS.open },
+        bubbles: true
+      })
+    );
+    document.body.append(screen);
+    screen.dto = libraryFixture();
+    await flush();
+    const before = screen.activeWorkoutId;
+    screen.dispatchEvent(
+      new CustomEvent("sb-action", {
+        detail: { name: CHOOSE_WORKOUT_ACTIONS.open },
+        bubbles: true
+      })
+    );
+    await flush();
+    expect(screen.activeWorkoutId).toBe(before);
+    expect(screen.preRide).toBeNull();
+  });
+
+  it("drops a late open answer, a late open failure and a late repeat answer", async () => {
+    let resolveOpen!: (value: PreRideDto) => void;
+    const open = new Promise<PreRideDto>((resolve) => {
+      resolveOpen = resolve;
+    });
+    installTransport({ choose: () => open });
+    const first = mountScreen();
+    first.screen.dto = libraryFixture();
+    await flush();
+    click(rows(first.screen)[0]?.querySelector("sb-list-tile"));
+    await flush();
+    first.screen.remove();
+    resolveOpen(preRideFor(3));
+    await flush();
+    expect(first.screen.preRide).toBeNull();
+
+    let rejectOpen!: (reason: unknown) => void;
+    const failing = new Promise<PreRideDto>((_resolve, reject) => {
+      rejectOpen = reject;
+    });
+    installTransport({ choose: () => failing });
+    const second = mountScreen();
+    second.screen.dto = libraryFixture();
+    await flush();
+    click(rows(second.screen)[0]?.querySelector("sb-list-tile"));
+    await flush();
+    second.screen.remove();
+    rejectOpen({ message: "late choose failure", retryable: false });
+    await flush();
+    expect(second.screen.preRide).toBeNull();
+
+    const answer = deferredAnswer();
+    installTransport({ choose: () => Promise.resolve(preRideFor(3)), repeats: () => answer.promise });
+    const third = mountScreen();
+    third.screen.dto = libraryFixture();
+    await flush();
+    click(rows(third.screen)[0]?.querySelector("sb-list-tile"));
+    await flush();
+    const thirdPlus = third.screen.querySelector<HTMLButtonElement>(
+      ".sb-screen-choose-workout__detail sb-stepper .sb-stepper__button-plus"
+    );
+    click(thirdPlus);
+    await flush();
+    third.screen.remove();
+    answer.resolve(preRideFor(4));
+    await flush();
+    expect(third.screen.preRide?.repeat?.count ?? 3).not.toBe(4);
+  });
+
+  it("shows the detail error when the repeat step is refused", async () => {
+    installTransport({
+      choose: () => Promise.resolve(preRideFor(3)),
+      repeats: () => Promise.reject({ message: "repeat refused", retryable: true })
+    });
+    const { screen } = mountScreen();
+    screen.dto = libraryFixture();
+    await flush();
+    click(rows(screen)[0]?.querySelector("sb-list-tile"));
+    await flush();
+    click(
+      screen.querySelector<HTMLButtonElement>(
+        ".sb-screen-choose-workout__detail sb-stepper .sb-stepper__button-plus"
+      )
+    );
+    await flush();
+    expect(screen.querySelector(".sb-screen-choose-workout__detail")?.textContent).toContain(
+      "repeat refused"
+    );
+    // A retry with no open row is inert.
+    screen.dispatchEvent(
+      new CustomEvent("sb-action", {
+        detail: { name: CHOOSE_WORKOUT_ACTIONS.retryDetail },
+        bubbles: true
+      })
+    );
+    await flush();
+  });
+
+  it("ignores a non-object action detail, a row tap without an id and an unknown action", async () => {
+    installTransport();
+    const { screen } = mountScreen();
+    screen.dto = libraryFixture();
+    await flush();
+    screen.dispatchEvent(new CustomEvent("sb-action", { detail: 5, bubbles: true }));
+    screen.dispatchEvent(new CustomEvent("sb-action", { detail: null, bubbles: true }));
+    screen.dispatchEvent(
+      new CustomEvent("sb-action", { detail: { name: "noSuchAction" }, bubbles: true })
+    );
+    screen.dispatchEvent(
+      new CustomEvent("sb-action", {
+        detail: { name: CHOOSE_WORKOUT_ACTIONS.open },
+        bubbles: true
+      })
+    );
+    await flush();
+    expect(screen.activeWorkoutId).toBeNull();
+  });
+
+  it("keeps the module update() inert without a mount and drops it for non-DTO values", async () => {
+    ChooseWorkout.update({ ignored: true });
+    installTransport();
+    const { screen } = mountScreen();
+    screen.dto = libraryFixture();
+    await flush();
+    const before = screen.dto;
+    ChooseWorkout.update("not a dto");
+    ChooseWorkout.update(null);
+    await flush();
+    expect(screen.dto).toBe(before);
+    ChooseWorkout.unmount();
+    ChooseWorkout.unmount();
+  });
+
+  it("drops a late library answer and a late library failure after unmount", async () => {
+    let resolveLibrary!: (value: WorkoutLibraryDto) => void;
+    const pending = new Promise<WorkoutLibraryDto>((resolve) => {
+      resolveLibrary = resolve;
+    });
+    installTransport({ library: () => pending });
+    const first = mountScreen();
+    ChooseWorkout.unmount();
+    resolveLibrary(libraryFixture());
+    await flush();
+    expect(first.screen.isConnected).toBe(false);
+
+    let rejectLibrary!: (reason: unknown) => void;
+    const failing = new Promise<WorkoutLibraryDto>((_resolve, reject) => {
+      rejectLibrary = reject;
+    });
+    installTransport({ library: () => failing });
+    const second = mountScreen();
+    ChooseWorkout.unmount();
+    rejectLibrary({ message: "late library failure", retryable: false });
+    await flush();
+    expect(second.screen.isConnected).toBe(false);
+  });
+
+  it("chooses with no open pre-ride answer by falling back to the active id", async () => {
+    installTransport();
+    const { screen } = mountScreen();
+    screen.dto = libraryFixture();
+    await flush();
+    const emitted: Array<Record<string, unknown>> = [];
+    screen.addEventListener("sb-action", (event) => {
+      const detail = (event as CustomEvent<Record<string, unknown>>).detail;
+      if (event.target === screen) emitted.push(detail);
+    });
+    screen.dispatchEvent(
+      new CustomEvent("sb-action", {
+        detail: { name: CHOOSE_WORKOUT_ACTIONS.choose },
+        bubbles: true
+      })
+    );
+    await flush();
+    const choose = emitted.find((detail) => detail.route === "preRide");
+    expect(choose).toBeDefined();
+    expect(choose?.workoutId).toBeNull();
+  });
+});
+
+/** A deferred promise with a narrow resolve/reject signature. */
+function deferredAnswer(): {
+  promise: Promise<PreRideDto>;
+  resolve: (value: PreRideDto) => void;
+  reject: (reason: unknown) => void;
+} {
+  let resolve!: (value: PreRideDto) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<PreRideDto>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}

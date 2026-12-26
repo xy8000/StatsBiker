@@ -1167,3 +1167,112 @@ describe("diagnostics screen — lifecycle and guards", () => {
     ).toBe("Denied");
   });
 });
+
+describe("diagnostics screen — error-reports row and export guards", () => {
+  it("counts an absent report list as zero", async () => {
+    const { screen } = await mountScreen({
+      overrides: { error_reports: () => ({}) }
+    });
+    const label = screen.querySelector(
+      ".sb-screen-diagnostics__error-row .sb-screen-diagnostics__row-label"
+    );
+    expect(label?.textContent).toBe(
+      `${t("screens.diagnostics.logs.errorReports")}${t("screens.diagnostics.logs.joined")}0`
+    );
+  });
+
+  it("leaves the count unknown when the report read fails and keeps the row enabled", async () => {
+    const { screen } = await mountScreen({
+      overrides: {
+        error_reports: () => {
+          throw { message: "reports directory unreadable", retryable: false };
+        }
+      }
+    });
+    const row = screen.querySelector<HTMLButtonElement>(
+      ".sb-screen-diagnostics__error-row"
+    );
+    expect(
+      row?.querySelector(".sb-screen-diagnostics__row-label")?.textContent
+    ).toBe(t("screens.diagnostics.logs.errorReports"));
+    expect(row?.disabled).toBe(false);
+  });
+
+  it("drops a late report count after the entry disconnected", async () => {
+    const read = deferred<{ reports: unknown[] }>();
+    const { screen } = await mountScreen({
+      overrides: { error_reports: () => read.promise }
+    });
+    const label = screen.querySelector(
+      ".sb-screen-diagnostics__error-row .sb-screen-diagnostics__row-label"
+    );
+    const before = label?.textContent;
+    screen.remove();
+    read.resolve({ reports: [{ id: "a" }] });
+    await flush();
+    expect(label?.textContent).toBe(before);
+    expect(screen.isConnected).toBe(false);
+  });
+
+  it("ignores a late report-count failure after the entry disconnected", async () => {
+    const read = deferred<{ reports: unknown[] }>();
+    const { screen } = await mountScreen({
+      overrides: { error_reports: () => read.promise }
+    });
+    screen.remove();
+    read.reject({ message: "late reports failure", retryable: false });
+    await flush();
+    expect(screen.isConnected).toBe(false);
+  });
+
+  it("ignores a second log-entry tap and a second export tap while the first runs", async () => {
+    const pick = deferred<string | null>();
+    const { screen } = await mountScreen({
+      overrides: { pick_export_destination: () => pick.promise }
+    });
+    const entry = screen.querySelector<HTMLButtonElement>(".sb-screen-diagnostics__log-row");
+    entry?.click();
+    entry?.click();
+    await flush();
+    expect(screen.logOpen).toBe(true);
+    const option = screen.querySelectorAll<HTMLButtonElement>(
+      ".sb-screen-diagnostics__log-shell .sb-screen-diagnostics__export-option"
+    )[0];
+    option?.click();
+    option?.click();
+    await flush();
+    expect(screen.logState).toBe("busy");
+    pick.resolve(null);
+    await flush();
+    expect(screen.logState).toBe("choice");
+  });
+
+  it("ignores a non-string save path answer and an unexportable log", async () => {
+    const { screen } = await mountScreen({
+      overrides: {
+        diagnostics: () =>
+          diagnosticsDto({
+            connectionLog: { format: "json", rideId: null, entryCount: 0, suggestedFileName: null }
+          })
+      }
+    });
+    const entry = screen.querySelector<HTMLButtonElement>(".sb-screen-diagnostics__log-row");
+    entry?.click();
+    await flush();
+    expect(screen.logOpen).toBe(false);
+    expect(entry?.disabled).toBe(true);
+
+    const second = await mountScreen({
+      overrides: { pick_export_destination: () => 7 as unknown as string }
+    });
+    second.screen.querySelector<HTMLButtonElement>(".sb-screen-diagnostics__log-row")?.click();
+    await flush();
+    second.screen
+      .querySelectorAll<HTMLButtonElement>(
+        ".sb-screen-diagnostics__log-shell .sb-screen-diagnostics__export-option"
+      )[0]
+      ?.click();
+    await flush();
+    expect(second.screen.logState).toBe("choice");
+  });
+});

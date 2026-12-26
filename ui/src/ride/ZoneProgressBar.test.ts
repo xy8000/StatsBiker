@@ -351,3 +351,46 @@ describe("<sb-zone-progress-bar> element", () => {
     expect(element.getAttribute("data-state")).toBe("workout");
   });
 });
+
+describe("ZoneProgressBar edge paths", () => {
+  it("treats a missing segment list, a non-numeric duration and a missing zone as empty", () => {
+    const empty = barGeometry({
+      segments: null as unknown as ZoneBarInput["segments"],
+      progressPermille: 0
+    });
+    expect(empty.segments).toEqual([]);
+    const odd = barGeometry({
+      segments: [
+        { zone: null as unknown as string, durationS: "x" as unknown as number },
+        { zone: "z3", durationS: 600 }
+      ],
+      progressPermille: 0
+    });
+    expect(odd.segments).toHaveLength(1);
+    expect(odd.segments[0]?.zone).toBe("z3");
+    const staticOdd = barGeometry({
+      segments: [{ zone: null as unknown as string, durationS: 600 }],
+      progressPermille: 0,
+      static: true
+    });
+    expect(staticOdd.segments[0]?.zone).toBe("");
+    expect(staticOdd.segments[0]?.durationS).toBe(600);
+  });
+
+  it("ignores a non-numeric progress attribute and a non-array segment assignment", async () => {
+    const element = create({ segments: segments(), progressPermille: 500 });
+    await flush();
+    element.progressPermille = "abc";
+    element.progressPermille = Number.NaN;
+    element.progressPermille = "  ";
+    element.progressPermille = null as unknown as number;
+    await flush();
+    expect(element.progressPermille).toBe(500);
+    element.segments = null as unknown as ReadonlyArray<{ zone: string; durationS: number }>;
+    await flush();
+    expect(element.segments).toEqual([]);
+    element.static = false;
+    await flush();
+    expect(element.static).toBe(false);
+  });
+});

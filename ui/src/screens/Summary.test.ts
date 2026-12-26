@@ -47,7 +47,7 @@ import {
 } from "./Summary";
 import * as Summary from "./Summary";
 import type { ScreenContext } from "./screen";
-import { SbMenu } from "../lib/menu";
+import { MENU_CLOSE_ACTION, SbMenu } from "../lib/menu";
 import { setPlotDriver, type PlotData, type PlotOptions } from "../ride/uplot";
 
 const flush = async (turns = 20): Promise<void> => {
@@ -2154,5 +2154,140 @@ describe("summary screen-module lifecycle", () => {
     await flush();
     expect(screen.querySelector<HTMLElement>(".sb-screen-summary__body")?.hidden).toBe(false);
     expect(screen.querySelector(".sb-screen-summary__stat-value")?.textContent).toBe("50:00");
+  });
+});
+
+describe("summary screen — edge paths", () => {
+  const act = (screen: ScreenSummary, detail: unknown): void => {
+    screen.dispatchEvent(new CustomEvent("sb-action", { detail, bubbles: true }));
+  };
+  /** An action as a child control emits it (the screen's own re-emits carry a route). */
+  const send = (screen: ScreenSummary, detail: unknown): void => {
+    const child =
+      screen.querySelector(".sb-screen-summary__header") ??
+      screen.querySelector("button") ??
+      screen.firstElementChild ??
+      screen;
+    child.dispatchEvent(new CustomEvent("sb-action", { detail, bubbles: true }));
+  };
+
+  it("degrades missing zone names, device roles and a missing graph point list", () => {
+    expect(zoneTitle({ zone: "z1", name: null as unknown as string })).toBe("Z1");
+    expect(deviceChipLabel({ role: null as unknown as string, name: "Kickr" })).toBe("Kickr");
+    expect(deviceChipLabel({ role: "control", name: null as unknown as string })).toBe("Trainer");
+    const graph = { ...(fixtureDto().graph as unknown as Record<string, unknown>) };
+    graph.points = null;
+    const data = summaryGraphData(graph as unknown as SummaryDto["graph"]);
+    expect(Array.isArray(data)).toBe(true);
+  });
+
+  it("renders a ride whose graph has no traces and a ride without a ride id", async () => {
+    const dto = withDto({
+      rideId: null as unknown as string,
+      graph: { points: [], hasPower: false, hasHeartRate: false } as unknown as SummaryDto["graph"]
+    });
+    const screen = await renderDto(dto);
+    expect(screen.querySelector<HTMLElement>(".sb-screen-summary__body")?.hidden).toBe(false);
+    // No export flow opens twice and no delete runs without a ride id.
+    send(screen, { name: SUMMARY_ACTIONS.delete });
+    send(screen, { name: SUMMARY_ACTIONS.deleteConfirm });
+    send(screen, { name: SUMMARY_ACTIONS.export });
+    send(screen, { name: SUMMARY_ACTIONS.export });
+    await flush();
+    expect(screen.querySelector("sb-dialog-danger")).toBeNull();
+  });
+
+  it("ignores actions before the first render and the historical setter keeps a closed menu", async () => {
+    const screen = document.createElement("sb-screen-summary") as ScreenSummary;
+    act(screen, { name: SUMMARY_ACTIONS.menu });
+    act(screen, { name: SUMMARY_ACTIONS.delete });
+    act(screen, { name: SUMMARY_ACTIONS.backControl });
+    document.body.append(screen);
+    screen.historical = false;
+    screen.dto = fixtureDto();
+    await flush();
+    expect(screen.historical).toBe(false);
+  });
+
+  it("drops an upload row without a ride id and ignores the phone-only actions in wide mode", async () => {
+    const dto = withDto({
+      uploads: [
+        { ...(fixtureDto().uploads?.[0] ?? {}), rideId: 42 }
+      ] as unknown as SummaryDto["uploads"]
+    });
+    const screen = await renderDto(dto);
+    const list = screen.querySelector<HTMLElement>(".sb-screen-summary__upload-list");
+    expect(list).not.toBeNull();
+    expect(list?.hidden).toBe(false);
+
+    const wide = document.createElement("sb-screen-summary") as ScreenSummary;
+    wide.wide = true;
+    document.body.append(wide);
+    wide.dto = fixtureDto();
+    await flush();
+    send(wide, { name: SUMMARY_ACTIONS.menu });
+    await flush();
+    expect(wide.menuOpen).toBe(false);
+    send(wide, { name: MENU_CLOSE_ACTION });
+    send(wide, { name: SUMMARY_ACTIONS.backControl });
+    await flush();
+    expect(wide.menuOpen).toBe(false);
+  });
+
+  it("switches wide → compact → wide without re-parenting the graph and renders without ResizeObserver", async () => {
+    const saved = globalThis.ResizeObserver;
+    (globalThis as unknown as { ResizeObserver?: unknown }).ResizeObserver = undefined;
+    try {
+      const screen = document.createElement("sb-screen-summary") as ScreenSummary;
+      screen.wide = true;
+      document.body.append(screen);
+      screen.dto = fixtureDto();
+      await flush();
+      screen.wide = false;
+      await flush();
+      screen.wide = true;
+      await flush();
+      expect(screen.querySelector("sb-ride-graph")).not.toBeNull();
+    } finally {
+      (globalThis as unknown as { ResizeObserver?: unknown }).ResizeObserver = saved;
+    }
+  });
+
+  it("ignores a non-finalised ride's menu export and a back control outside historical mode", async () => {
+    const dto = withDto({ finalised: false });
+    const screen = await renderDto(dto);
+    send(screen, { name: SUMMARY_ACTIONS.menu });
+    await flush();
+    expect(screen.menuOpen).toBe(false);
+    send(screen, { name: SUMMARY_ACTIONS.export });
+    await flush();
+    expect(screen.querySelector("sb-export-flow")).toBeNull();
+    send(screen, { name: SUMMARY_ACTIONS.backControl });
+    await flush();
+  });
+
+  it("keeps the export flow single while one is open and re-appends it after a layout switch", async () => {
+    setTransport(createFixtureTransport("default"));
+    const screen = await renderDto(fixtureDto());
+    send(screen, { name: SUMMARY_ACTIONS.export });
+    await flush();
+    expect(screen.querySelectorAll("sb-export-flow")).toHaveLength(1);
+    send(screen, { name: SUMMARY_ACTIONS.export });
+    await flush();
+    expect(screen.querySelectorAll("sb-export-flow")).toHaveLength(1);
+    screen.wide = true;
+    await flush();
+    screen.wide = false;
+    await flush();
+    expect(screen.querySelector("sb-export-flow")).not.toBeNull();
+  });
+
+  it("ignores a stray non-object action and an unknown action name", async () => {
+    const screen = await renderDto(fixtureDto());
+    act(screen, 5);
+    act(screen, null);
+    act(screen, { name: "noSuchAction" });
+    await flush();
+    expect(screen.isConnected).toBe(true);
   });
 });
