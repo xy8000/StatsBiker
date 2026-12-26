@@ -169,6 +169,18 @@ fails when:
      `Radio.attach(applicationContext)` / forwarding `onStop` → `Radio.onStop()`
      and `onResume` → `Radio.onResume()`; or the `android (apk, aarch64)` job
      drops the committed-tree assertion of `Radio.kt`;
+ 20. 16 KB page size (Android 15 QPR+ / 16): `scripts/apk_launch_test.py` is
+     gone, or `.cargo/config.toml` loses the
+     `[target.aarch64-linux-android]` table with
+     `rustflags = ["-C", "link-arg=-Wl,-z,max-page-size=16384"]` (NDK r27d links
+     4 KB-aligned by default; a 4 KB `PT_LOAD` does not load on a 16 KB device
+     — the v0.1.18 APK died in `dlopen` before the first frame), or the
+     `android (apk, aarch64)` job of `platforms.yml` drops the launch-invariant
+     step on `$RUNNER_TEMP/$APK_ASSET` (after the build and the signer
+     assertion, before the artifact upload), or `release.yml`'s `android` job
+     drops it on the packaged `dist/statsbiker-<v>-android-arm64-v8a.apk`
+     (after packaging, before the upload), or the `design` job of `ci.yml`
+     stops running `scripts/apk_launch_test.py --self-test`;
 
     python3 scripts/check-android-build.py
     python3 scripts/check-android-build.py --self-test
@@ -198,6 +210,17 @@ CI = ROOT / ".github" / "workflows" / "ci.yml"
 RELEASE = ROOT / ".github" / "workflows" / "release.yml"
 PLAN = ROOT / "docs" / "planning" / "android-apk-plan.md"
 GITIGNORE = ROOT / ".gitignore"
+# 16 KB page size (Android 15 QPR+ / 16): the link flag lives in the cargo
+# config of the Android target and `scripts/apk_launch_test.py` is the gate on
+# the packaged APK. The v0.1.18 release APK carried a 4 KB-aligned
+# libsb_shell_phone_lib.so and its process died in `dlopen` before the first
+# frame on a 16 KB page-size device.
+CARGO_CONFIG_REL = ".cargo/config.toml"
+LAUNCH_TEST_REL = "scripts/apk_launch_test.py"
+LAUNCH_TEST_COMMAND = "python3 scripts/apk_launch_test.py"
+PAGE_SIZE_LINK_FLAG = "link-arg=-Wl,-z,max-page-size=16384"
+PAGE_SIZE_VALUE = "max-page-size=16384"
+ANDROID_TARGET = "aarch64-linux-android"
 
 # Q55 = c: the phone identifier and display name (permanent once installed).
 APP_IDENTIFIER = "de.xy8000.statsbiker"
@@ -743,6 +766,12 @@ def check_apk_job(platforms: str, errors: list[str]) -> None:
             "statsbiker-${VERSION_NAME}-android-arm64-v8a.apk",
             "the APK asset name carrying the ABI and the version (D-APK-4)",
         ),
+        (
+            f'{LAUNCH_TEST_COMMAND} "$RUNNER_TEMP/$APK_ASSET"',
+            "the APK launch-invariant gate (16 KB page size, JNI symbols, embedded "
+            "frontend, signature) on the packaged APK — the v0.1.18 APK carried a 4 KB "
+            "PT_LOAD alignment and did not start on a 16 KB page-size device",
+        ),
     ]
     for token, label in required:
         if token not in job:
@@ -809,6 +838,10 @@ def check_apk_job(platforms: str, errors: list[str]) -> None:
         ("unzip -p \"$APK\" 'classes*.dex'", "the btleplug dex assertion"),
         ("unzip -l \"$APK\"", "the native library assertion"),
         ("verify --print-certs --verbose", "the apksigner signer assertion"),
+        (
+            f'{LAUNCH_TEST_COMMAND} "$RUNNER_TEMP/$APK_ASSET"',
+            "the APK launch-invariant gate",
+        ),
         ("uses: actions/upload-artifact@v4", "the APK artifact upload"),
     ]
     positions = [(label, job.find(token)) for token, label in policy]
@@ -952,9 +985,73 @@ def check_other_workflows(platforms: str, arch: str, ci: str, errors: list[str])
             "python3 scripts/android-version.py --self-test",
             "python3 scripts/check-android-build.py",
             "python3 scripts/check-android-build.py --self-test",
+            "python3 scripts/apk_launch_test.py --self-test",
         ):
             if command not in design:
-                errors.append(f"ci.yml: design job lost `{command}` (BE-91 gates)")
+                errors.append(
+                    f"ci.yml: design job lost `{command}` (BE-91 gates, 16 KB page-size "
+                    "launch gate)"
+                )
+
+
+def check_page_size_gate(sources: dict[str, Any], errors: list[str]) -> None:
+    """16 KB page size (Android 15 QPR+ / 16): the link flag and the gate.
+
+    NDK r27d links aarch64 shared libraries with 4 KB segment alignment; the
+    v0.1.18 release APK shipped such a library (PT_LOAD p_align=0x1000, the
+    GNU_RELRO end 4096 past the page) and bionic refused to map it out of the
+    APK on a 16 KB device — the process died before the first frame. The flag
+    `-Wl,-z,max-page-size=16384` lives in `.cargo/config.toml` under
+    `[target.aarch64-linux-android]`, and `scripts/apk_launch_test.py` is the
+    gate that proves the packaged APK carries it.
+    """
+    cargo_config = sources.get("cargo_config") or ""
+    table = re.search(
+        rf"(?m)^\[target\.{re.escape(ANDROID_TARGET)}\]\s*$", cargo_config
+    )
+    if table is None:
+        errors.append(
+            f"{CARGO_CONFIG_REL}: missing the `[target.{ANDROID_TARGET}]` table — the 16 KB "
+            "page-size link flag lives there (NDK r27d links 4 KB-aligned by default; a "
+            "4 KB APK does not start on a 16 KB page-size device)"
+        )
+    else:
+        rest = cargo_config[table.end() :]
+        nxt = re.search(r"(?m)^\[", rest)
+        block = rest[: nxt.start()] if nxt else rest
+        if "rustflags" not in block:
+            errors.append(
+                f"{CARGO_CONFIG_REL}: [target.{ANDROID_TARGET}] carries no `rustflags` — "
+                "the 16 KB page-size link flag is passed as "
+                f'`rustflags = ["-C", "link-arg=-Wl,-z,{PAGE_SIZE_VALUE}"]`'
+            )
+        if PAGE_SIZE_LINK_FLAG not in block:
+            errors.append(
+                f"{CARGO_CONFIG_REL}: [target.{ANDROID_TARGET}] lost the 16 KB page-size "
+                f"link flag `{PAGE_SIZE_LINK_FLAG}` — without it NDK r27d links PT_LOAD "
+                "segments with p_align=0x1000 and the APK dies in dlopen on a 16 KB "
+                "page-size device (v0.1.18)"
+            )
+
+    launch_test = sources.get("launch_test")
+    if launch_test is None:
+        errors.append(
+            f"{LAUNCH_TEST_REL} is missing — it is the launch gate of the APK "
+            "(T1 stored/16 KB-aligned .so, T2 PT_LOAD p_align >= 0x4000, T3 GNU_RELRO end "
+            "16 KB aligned, T4 JNI symbols, T5 embedded frontend, T6 signing block)"
+        )
+    else:
+        for token, label in (
+            ("APK Sig Block 42", "the APK Signing Block check (T6)"),
+            ("--self-test", "the --self-test fixture mode"),
+            ("max-page-size=16384", "the 16 KB page-size explanation and check"),
+            ("0x4000", "the PT_LOAD p_align >= 0x4000 check (T2)"),
+        ):
+            if token not in launch_test:
+                errors.append(
+                    f"{LAUNCH_TEST_REL}: lost {label} (`{token}`) — the launch gate must "
+                    "stay able to fail the 4 KB APK shape"
+                )
 
 
 def check_release_job(release: str, plan: str, errors: list[str]) -> None:
@@ -1110,6 +1207,12 @@ def check_release_job(release: str, plan: str, errors: list[str]) -> None:
                 "the asset naming pattern `statsbiker-<v>-android-arm64-v8a.apk`",
             ),
             (
+                f'{LAUNCH_TEST_COMMAND} "dist/$APK_ASSET"',
+                "the APK launch-invariant gate (16 KB page size, JNI symbols, embedded "
+                "frontend, signature) on the packaged release APK — a 4 KB release APK "
+                "does not start on a 16 KB page-size device",
+            ),
+            (
                 'sha256sum "$APK_ASSET" > "$APK_ASSET.sha256"',
                 "the `.sha256` packaging of the APK",
             ),
@@ -1179,6 +1282,10 @@ def check_release_job(release: str, plan: str, errors: list[str]) -> None:
             (
                 'sha256sum "$APK_ASSET" > "$APK_ASSET.sha256"',
                 "the .sha256 packaging",
+            ),
+            (
+                f'{LAUNCH_TEST_COMMAND} "dist/$APK_ASSET"',
+                "the APK launch-invariant gate",
             ),
             ("uses: actions/upload-artifact@v4", "the Android release-asset upload"),
         ]
@@ -1917,6 +2024,7 @@ def check_all(sources: dict[str, Any]) -> list[str]:
     check_ride_recording_wiring(sources["app_sources"], errors)
     check_screen_awake_wiring(sources["app_sources"], errors)
     check_radio_signal_wiring(sources["app_sources"], errors)
+    check_page_size_gate(sources, errors)
     return errors
 
 
@@ -2051,6 +2159,8 @@ APK_JOB_FIXTURE = """  android-apk:
           else
             case "$APK" in *-unsigned.apk) echo "APK is UNSIGNED" ;; *) exit 1 ;; esac
           fi
+      - name: Assert the APK launch invariants (16 KB page size, JNI symbols, embedded frontend, signature)
+        run: python3 scripts/apk_launch_test.py "$RUNNER_TEMP/$APK_ASSET"
       - uses: actions/upload-artifact@v4
         with:
           name: statsbiker-${{ env.VERSION_NAME }}-android-arm64-v8a
@@ -2276,6 +2386,8 @@ RELEASE_FIXTURE = """jobs:
           install -m 0644 "$RUNNER_TEMP/$APK_ASSET" "dist/$APK_ASSET"
           (cd dist && sha256sum "$APK_ASSET" > "$APK_ASSET.sha256")
           (cd dist && sha256sum -c "$APK_ASSET.sha256")
+      - name: Assert the APK launch invariants (16 KB page size, JNI symbols, embedded frontend, signature)
+        run: python3 scripts/apk_launch_test.py "dist/$APK_ASSET"
       - uses: actions/upload-artifact@v4
         with:
           name: release-assets-android
@@ -2401,6 +2513,19 @@ def valid_sources() -> dict[str, Any]:
             "          python3 scripts/android-version.py --self-test\n"
             "          python3 scripts/check-android-build.py\n"
             "          python3 scripts/check-android-build.py --self-test\n"
+            "          python3 scripts/apk_launch_test.py --self-test\n"
+        ),
+        "cargo_config": (
+            "# 16 KB page size\n"
+            "[target.aarch64-linux-android]\n"
+            'rustflags = ["-C", "link-arg=-Wl,-z,max-page-size=16384"]\n'
+        ),
+        "launch_test": (
+            "#!/usr/bin/env python3\n"
+            '"""APK launch gate: PT_LOAD p_align >= 0x4000, GNU_RELRO end 16 KB aligned,\n'
+            "the stored/16 KB-aligned .so, the JNI symbols, the embedded frontend and the\n"
+            'APK Signing Block (`APK Sig Block 42`). NDK r27d needs\n'
+            '`-Wl,-z,max-page-size=16384`; --self-test builds synthetic ELF/zip fixtures."""\n'
         ),
         "gitignore": (
             "node_modules/\ndist/\nbuild/\ntarget/\n"
@@ -3933,6 +4058,164 @@ def self_test() -> list[str]:
         ),
         "the checklist's same-signing-key update step",
     )
+
+    # 20: 16 KB page size — the link flag, the launch gate script and its wiring.
+    plant(
+        "cargo config target table lost",
+        lambda s: s.__setitem__(
+            "cargo_config",
+            s["cargo_config"].replace(
+                "[target.aarch64-linux-android]", "[target.aarch64-linux-gnu]"
+            ),
+        ),
+        "missing the `[target.aarch64-linux-android]` table",
+    )
+    plant(
+        "cargo config page-size link flag lost",
+        lambda s: s.__setitem__(
+            "cargo_config",
+            s["cargo_config"].replace("max-page-size=16384", "max-page-size=4096"),
+        ),
+        "lost the 16 KB page-size link flag",
+    )
+    plant(
+        "cargo config rustflags lost",
+        lambda s: s.__setitem__(
+            "cargo_config", s["cargo_config"].replace("rustflags", "flags")
+        ),
+        "carries no `rustflags`",
+    )
+    plant(
+        "launch gate script missing",
+        lambda s: s.__setitem__("launch_test", None),
+        "scripts/apk_launch_test.py is missing",
+    )
+    plant(
+        "launch gate signing-block check lost",
+        lambda s: s.__setitem__(
+            "launch_test", s["launch_test"].replace("APK Sig Block 42", "sig")
+        ),
+        "the APK Signing Block check (T6)",
+    )
+    plant(
+        "launch gate self-test lost",
+        lambda s: s.__setitem__(
+            "launch_test", s["launch_test"].replace("--self-test", "--fixture")
+        ),
+        "the --self-test fixture mode",
+    )
+    plant(
+        "launch gate 16 KB alignment check lost",
+        lambda s: s.__setitem__(
+            "launch_test", s["launch_test"].replace("0x4000", "0x1000")
+        ),
+        "the PT_LOAD p_align >= 0x4000 check (T2)",
+    )
+
+    launch_step = (
+        "      - name: Assert the APK launch invariants (16 KB page size, JNI symbols, "
+        "embedded frontend, signature)\n"
+    )
+    plant(
+        "apk job launch gate lost",
+        lambda s: s.__setitem__(
+            "platforms",
+            s["platforms"].replace(
+                launch_step + '        run: python3 scripts/apk_launch_test.py "$RUNNER_TEMP/$APK_ASSET"\n',
+                "",
+            ),
+        ),
+        "lost the APK launch-invariant gate",
+    )
+
+    def apk_launch_gate_after_upload(s: dict[str, Any]) -> None:
+        step = (
+            launch_step
+            + '        run: python3 scripts/apk_launch_test.py "$RUNNER_TEMP/$APK_ASSET"\n'
+        )
+        platforms = s["platforms"].replace(step, "")
+        platforms = platforms.replace(
+            "          path: statsbiker-${VERSION_NAME}-android-arm64-v8a.apk\n",
+            "          path: statsbiker-${VERSION_NAME}-android-arm64-v8a.apk\n" + step,
+        )
+        s["platforms"] = platforms
+
+    plant(
+        "apk job launch gate after the upload",
+        apk_launch_gate_after_upload,
+        "must run the APK launch-invariant gate before the APK artifact upload",
+    )
+
+    def apk_launch_gate_before_the_signer(s: dict[str, Any]) -> None:
+        step = (
+            launch_step
+            + '        run: python3 scripts/apk_launch_test.py "$RUNNER_TEMP/$APK_ASSET"\n'
+        )
+        platforms = s["platforms"].replace(step, "")
+        platforms = platforms.replace(
+            "        run: cargo tauri android build --apk --target aarch64 --features shell,ble --ci\n",
+            "        run: cargo tauri android build --apk --target aarch64 --features shell,ble --ci\n"
+            + step,
+        )
+        s["platforms"] = platforms
+
+    plant(
+        "apk job launch gate before the signer assertion",
+        apk_launch_gate_before_the_signer,
+        "must run the apksigner signer assertion before the APK launch-invariant gate",
+    )
+
+    release_plant(
+        "release android launch gate lost",
+        '        run: python3 scripts/apk_launch_test.py "dist/$APK_ASSET"',
+        "        run: true",
+        "lost the APK launch-invariant gate",
+    )
+
+    def release_launch_gate_after_upload(s: dict[str, Any]) -> None:
+        step = (
+            launch_step
+            + '        run: python3 scripts/apk_launch_test.py "dist/$APK_ASSET"\n'
+        )
+        release = s["release"].replace(step, "")
+        release = release.replace(
+            "          name: release-assets-android\n          path: dist/*\n",
+            "          name: release-assets-android\n          path: dist/*\n" + step,
+        )
+        s["release"] = release
+
+    plant(
+        "release android launch gate after the upload",
+        release_launch_gate_after_upload,
+        "must run the APK launch-invariant gate before the Android release-asset upload",
+    )
+
+    def release_launch_gate_before_packaging(s: dict[str, Any]) -> None:
+        step = (
+            launch_step
+            + '        run: python3 scripts/apk_launch_test.py "dist/$APK_ASSET"\n'
+        )
+        release = s["release"].replace(step, "")
+        release = release.replace(
+            "      - name: Package the APK and its checksum into dist/\n",
+            step + "      - name: Package the APK and its checksum into dist/\n",
+        )
+        s["release"] = release
+
+    plant(
+        "release android launch gate before packaging",
+        release_launch_gate_before_packaging,
+        "must run the .sha256 packaging before the APK launch-invariant gate",
+    )
+
+    plant(
+        "design job loses the launch gate self-test",
+        lambda s: s.__setitem__(
+            "ci",
+            s["ci"].replace("python3 scripts/apk_launch_test.py --self-test\n", ""),
+        ),
+        "apk_launch_test.py --self-test",
+    )
     return failures
 
 
@@ -3991,6 +4274,7 @@ def main(argv: list[str]) -> int:
         ROOT / MANIFEST_REL,
         ROOT / PROGUARD_REL,
         ROOT / GRADLE_REL,
+        ROOT / CARGO_CONFIG_REL,
     ):
         if not path.is_file():
             print(f"FAIL  check-android-build: missing {path.relative_to(ROOT)}")
@@ -4033,6 +4317,12 @@ def main(argv: list[str]) -> int:
             "manifest": (ROOT / MANIFEST_REL).read_text(encoding="utf-8"),
             "proguard": (ROOT / PROGUARD_REL).read_text(encoding="utf-8"),
             "gradle": (ROOT / GRADLE_REL).read_text(encoding="utf-8"),
+            "cargo_config": (ROOT / CARGO_CONFIG_REL).read_text(encoding="utf-8"),
+            "launch_test": (
+                (ROOT / LAUNCH_TEST_REL).read_text(encoding="utf-8")
+                if (ROOT / LAUNCH_TEST_REL).is_file()
+                else None
+            ),
             "app_sources": app_sources,
             "git_ignore": {
                 "gen_android": _git_ignored(GEN_REL),
@@ -4100,7 +4390,13 @@ def main(argv: list[str]) -> int:
         "dist/statsbiker-<v>-android-arm64-v8a.apk + .sha256, uploads "
         "release-assets-android, the release job needs the android job and publishes "
         "dist/*.apk beside the untouched laptop files, and the plan's §7 step 6 "
-        "device-acceptance checklist is in place (BE-98)"
+        "device-acceptance checklist is in place (BE-98); the 16 KB page-size launch gate "
+        f"agrees: {CARGO_CONFIG_REL} passes `-Wl,-z,{PAGE_SIZE_VALUE}` for "
+        f"{ANDROID_TARGET}, {LAUNCH_TEST_REL} exists and stays a real gate, "
+        "platforms.yml's android (apk, aarch64) runs it on the packaged APK after the "
+        "build and the signer assertion and before the artifact upload, release.yml's "
+        "android job runs it on dist/statsbiker-<v>-android-arm64-v8a.apk before the "
+        "upload, and ci.yml's design job runs its --self-test"
     )
     return 0
 
