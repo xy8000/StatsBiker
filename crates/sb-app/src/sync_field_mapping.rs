@@ -73,13 +73,20 @@ mod tests {
     #[test]
     fn the_use_case_reads_the_defaults_and_parses_contract_words() {
         // A test double that answers the defaults: the word rules live in the
-        // use case, the durable write in the port.
+        // use case, the durable write in the port. It enforces the port's
+        // pull-only rule (a pull-only source has no field mapping, BE-83).
         struct Double;
         impl SyncFieldMappingPort for Double {
             fn field_mapping(
                 &self,
                 destination: SyncDestination,
             ) -> Result<FieldMapping, sb_ports::PortError> {
+                if !destination.is_outbound() {
+                    return Err(sb_ports::PortError::Store(format!(
+                        "{} is pull-only: no field mapping",
+                        destination.word()
+                    )));
+                }
                 Ok(FieldMapping::defaults(destination))
             }
             fn set_field_enabled(
@@ -88,6 +95,12 @@ mod tests {
                 field: FieldMappingField,
                 enabled: bool,
             ) -> Result<FieldMapping, sb_ports::PortError> {
+                if !destination.is_outbound() {
+                    return Err(sb_ports::PortError::Store(format!(
+                        "{} is pull-only: no field mapping",
+                        destination.word()
+                    )));
+                }
                 let mut mapping = FieldMapping::defaults(destination);
                 mapping.set_enabled(field, enabled);
                 Ok(mapping)
@@ -102,7 +115,14 @@ mod tests {
             .expect("description is a field word");
         assert!(mapping.is_enabled(FieldMappingField::Description));
         assert_eq!(mapping.enabled_count(), 4);
-        assert!(settings.mapping_of("garmin").is_err());
+        assert!(
+            settings.mapping_of("garmin").is_err(),
+            "the pull-only source has no field mapping (BE-83)"
+        );
+        assert!(
+            settings.mapping_of("wahoo").is_err(),
+            "an unknown destination word is refused"
+        );
         assert!(settings.set_field_by_word("strava", "sport", true).is_err());
     }
 }

@@ -25,6 +25,7 @@ pub mod duplicates;
 pub mod error;
 pub mod gear_watts;
 pub mod history;
+pub mod import;
 pub mod library;
 pub mod planned;
 pub mod radio_signals;
@@ -56,6 +57,11 @@ pub use gear_watts::TrainerGearWattsPort;
 pub use history::{
     HistoryPort, HistoryRange, HistoryRide, HistorySort, HistoryWorkout, RideHistoryQuery,
     RideSyncState,
+};
+pub use import::{
+    ImportActivityOutcome, ImportActivityReport, ImportActivityRequest, ImportAuditEntry,
+    ImportAuditLog, ImportAuditOutcome, ImportAuditPort, ImportListOutcome, ImportListReport,
+    ImportListRequest, ImportSourcePort, RemoteImportActivity, import_enabled,
 };
 pub use library::{LibraryLoad, LibrarySourcePort, StarterRestore};
 pub use planned::{PlannedEntry, PlannedEntryPort};

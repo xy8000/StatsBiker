@@ -238,6 +238,15 @@ struct Document {
     sync_credentials: Option<Vec<SyncCredentialRow>>,
     #[serde(default)]
     sync_remote_checks: Option<Vec<SyncRemoteCheckRow>>,
+    /// BE-83, SYNC-10: the import's append-only audit log (migration 33). A
+    /// format-2 document written before the import existed carries no such
+    /// section and restores with the log empty.
+    #[serde(default)]
+    import_audit: Option<Vec<ImportAuditRow>>,
+    /// BE-83, SYNC-10: the import watermark (`import_state`, migration 33);
+    /// optional for the same reason.
+    #[serde(default)]
+    import_state: Option<Vec<ImportStateRow>>,
     templates: Vec<TemplateRow>,
 }
 
@@ -597,6 +606,32 @@ struct SyncRemoteCheckRow {
     last_checked_at_ms: i64,
 }
 
+/// One row of the import audit log (`import_audit`, migration 33, BE-83): the
+/// activity a run pulled, what became of it and the ride it became.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ImportAuditRow {
+    id: i64,
+    at_ms: i64,
+    destination: String,
+    activity_id: String,
+    started_at_epoch_ms: Option<i64>,
+    ride_id: Option<String>,
+    event: String,
+    outcome: String,
+    detail: Option<String>,
+    actor: String,
+}
+
+/// One row of the import watermark (`import_state`, migration 33, BE-83).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ImportStateRow {
+    destination: String,
+    last_activity_started_at_ms: i64,
+    last_run_at_ms: i64,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct TemplateRow {
@@ -769,6 +804,8 @@ struct SyncSections<'a> {
     audit: &'a [SyncAuditLogRow],
     credentials: &'a [SyncCredentialRow],
     remote_checks: &'a [SyncRemoteCheckRow],
+    import_audit: &'a [ImportAuditRow],
+    import_state: &'a [ImportStateRow],
 }
 
 fn sync_sections(document: &Document) -> Result<SyncSections<'_>, PortError> {
@@ -783,6 +820,8 @@ fn sync_sections(document: &Document) -> Result<SyncSections<'_>, PortError> {
             audit: &[],
             credentials: &[],
             remote_checks: &[],
+            import_audit: &[],
+            import_state: &[],
         });
     }
     Ok(SyncSections {
@@ -801,6 +840,11 @@ fn sync_sections(document: &Document) -> Result<SyncSections<'_>, PortError> {
         audit: required_section(&document.sync_audit_log, "sync_audit_log")?,
         credentials: required_section(&document.sync_credentials, "sync_credentials")?,
         remote_checks: required_section(&document.sync_remote_checks, "sync_remote_checks")?,
+        // The import sections are optional for the same reason as the field
+        // mapping: a format-2 document written before BE-83 carries none and
+        // restores with the import log and watermark empty.
+        import_audit: document.import_audit.as_deref().unwrap_or(&[]),
+        import_state: document.import_state.as_deref().unwrap_or(&[]),
     })
 }
 
@@ -1033,6 +1077,38 @@ fn write_sections(tx: &Transaction<'_>, document: &Document) -> Result<(), PortE
                 i64::from(row.privacy_enabled),
                 row.sport_type_source,
                 i64::from(row.sport_type_enabled)
+            ],
+        )
+        .map_err(db_error)?;
+    }
+    for row in sync.import_audit {
+        tx.execute(
+            "INSERT INTO import_audit (id, at_ms, destination, activity_id, \
+             started_at_epoch_ms, ride_id, event, outcome, detail, actor) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            params![
+                row.id,
+                row.at_ms,
+                row.destination,
+                row.activity_id,
+                row.started_at_epoch_ms,
+                row.ride_id,
+                row.event,
+                row.outcome,
+                row.detail,
+                row.actor
+            ],
+        )
+        .map_err(db_error)?;
+    }
+    for row in sync.import_state {
+        tx.execute(
+            "INSERT INTO import_state (destination, last_activity_started_at_ms, last_run_at_ms) \
+             VALUES (?1, ?2, ?3)",
+            params![
+                row.destination,
+                row.last_activity_started_at_ms,
+                row.last_run_at_ms
             ],
         )
         .map_err(db_error)?;

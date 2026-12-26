@@ -490,6 +490,7 @@ fn parse_iso8601_ms(text: &str) -> Option<i64> {
 /// Shared with the Strava client ([`crate::strava`]): the two destinations
 /// differ only in how the header is built (`Basic` + `API_KEY:<key>` here,
 /// `Bearer <token>` there) and that is what [`Secrets::for_bearer`] states.
+#[derive(Clone)]
 pub(crate) struct Secrets {
     pub(crate) authorization: String,
     pub(crate) encoded: String,
@@ -506,6 +507,29 @@ impl Secrets {
             encoded: String::new(),
             credentials: String::new(),
             key: token.to_string(),
+        }
+    }
+
+    /// The Garmin Connect Personal API form of one key (BE-83, SYNC-10): the
+    /// `ApiKey <key>` header value of the token exchange and the raw key.
+    pub(crate) fn for_api_key(key: &str) -> Self {
+        Self {
+            authorization: format!("ApiKey {key}"),
+            encoded: String::new(),
+            credentials: String::new(),
+            key: key.to_string(),
+        }
+    }
+
+    /// The same forms plus the access token of a data call (`Bearer <token>`
+    /// and the raw token, BE-83): the Garmin client strips both the key and
+    /// the token the call exchanged from any answer text.
+    pub(crate) fn with_bearer(&self, token: &str) -> Self {
+        Self {
+            authorization: self.authorization.clone(),
+            encoded: format!("Bearer {token}"),
+            credentials: token.to_string(),
+            key: self.key.clone(),
         }
     }
 
@@ -1060,6 +1084,41 @@ impl<'a> JsonCursor<'a> {
         }
         let text = std::str::from_utf8(&self.bytes[start..self.pos]).ok()?;
         text.parse().ok()
+    }
+
+    /// Take the text of one JSON number (an optional `-`, digits, a fraction
+    /// and an exponent — the whole token), leaving the cursor after it. Used
+    /// by the Garmin details stream (BE-83), whose positional metrics are
+    /// floats as well as integers.
+    pub(crate) fn take_number(&mut self) -> Option<&'a str> {
+        let start = self.pos;
+        if self.peek() == Some(b'-') {
+            self.pos += 1;
+        }
+        let digits_start = self.pos;
+        while matches!(self.peek(), Some(b'0'..=b'9')) {
+            self.pos += 1;
+        }
+        if self.pos == digits_start {
+            self.pos = start;
+            return None;
+        }
+        if self.peek() == Some(b'.') {
+            self.pos += 1;
+            while matches!(self.peek(), Some(b'0'..=b'9')) {
+                self.pos += 1;
+            }
+        }
+        if matches!(self.peek(), Some(b'e' | b'E')) {
+            self.pos += 1;
+            if matches!(self.peek(), Some(b'+' | b'-')) {
+                self.pos += 1;
+            }
+            while matches!(self.peek(), Some(b'0'..=b'9')) {
+                self.pos += 1;
+            }
+        }
+        std::str::from_utf8(&self.bytes[start..self.pos]).ok()
     }
 }
 

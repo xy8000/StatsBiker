@@ -11,6 +11,8 @@ publish.workspace = true
 sb-domain = { workspace = true }
 sb-ports = { workspace = true }
 ureq = { workspace = true }
+fitparser = { workspace = true }
+flate2 = { workspace = true }
 
 [dev-dependencies]
 sb-testkit = { workspace = true }

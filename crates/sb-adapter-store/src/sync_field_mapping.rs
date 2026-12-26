@@ -30,6 +30,13 @@ const INSERT_FIELD_MAPPING: &str = "INSERT OR IGNORE INTO sync_field_mapping \
 
 impl SyncFieldMappingPort for SqliteStore {
     fn field_mapping(&self, destination: SyncDestination) -> Result<FieldMapping, PortError> {
+        if !destination.is_outbound() {
+            return Err(PortError::Store(format!(
+                "{} is a pull-only source: its fields arrive from the source, there is no field \
+                 mapping to read (SYNC-12, BE-83)",
+                destination.word()
+            )));
+        }
         let raw = self
             .conn()
             .query_row(SELECT_FIELD_MAPPING, params![destination.word()], |row| {
@@ -76,6 +83,13 @@ impl SyncFieldMappingPort for SqliteStore {
         field: FieldMappingField,
         enabled: bool,
     ) -> Result<FieldMapping, PortError> {
+        if !destination.is_outbound() {
+            return Err(PortError::Store(format!(
+                "{} is a pull-only source: its fields arrive from the source, there is no field \
+                 mapping to write (SYNC-12, BE-83)",
+                destination.word()
+            )));
+        }
         // Validate the stored row first: a corrupt row is refused before any
         // write, so a refused call changes nothing.
         let mut next = self.field_mapping(destination)?;

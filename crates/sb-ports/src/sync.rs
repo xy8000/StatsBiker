@@ -32,29 +32,59 @@ use sb_domain::{
 use crate::error::PortError;
 use crate::secret::Secret;
 
-/// The sync destinations of v0.4 (D-V4-2, Q43 = a; BE-80, SYNC-11): the
-/// Intervals.icu ride upload of the first slice and the Strava ride upload
-/// behind the same queue. Every destination has its own four-switch row, its
-/// own credential (keystore reference `statsbiker.sync.<destination>`), its
-/// own application rate limit and its own upload adapter; the queue and the
-/// per-ride state rows are keyed by `(ride, destination)` (BE-58).
+/// The sync destinations of v0.4 (D-V4-2, Q43 = a; BE-80, SYNC-11; BE-83,
+/// SYNC-10): the Intervals.icu ride upload of the first slice, the Strava ride
+/// upload behind the same queue, and the pull-only Garmin Connect activity
+/// import. Every destination has its own four-switch row, its own credential
+/// (keystore reference `statsbiker.sync.<destination>`) and its own client;
+/// the queue and the per-ride state rows are keyed by `(ride, destination)`
+/// (BE-58) and belong to the two **outbound** destinations only — a
+/// pull-only source uploads nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SyncDestination {
     /// Intervals.icu — the first destination (D-V4-2, Q43 = a).
     Intervals,
     /// Strava — the second outbound destination (BE-80, SYNC-11).
     Strava,
+    /// Garmin Connect — the pull-only activity source (SYNC-10, BE-83): it
+    /// has its own switch row and its own credential, pulls activities
+    /// (JSON and FIT) and never uploads a ride.
+    Garmin,
 }
 
 impl SyncDestination {
-    /// Every destination in the fixed order the contract lists them.
+    /// Every **outbound** destination in the fixed order the contract lists
+    /// them — the sync screen's destination list (UI-48): Intervals.icu first,
+    /// then Strava. The pull-only Garmin source ([`SyncDestination::Garmin`],
+    /// BE-83) uploads nothing and is therefore not in this list.
     pub const ALL: [SyncDestination; 2] = [SyncDestination::Intervals, SyncDestination::Strava];
 
-    /// The contract's lower-case destination word: `intervals` or `strava`.
+    /// Every destination, outbound or pull-only, in the contract's order —
+    /// the list a contract suite sweeps over the tables every destination has
+    /// (its switch row, its credential record).
+    pub const EVERY: [SyncDestination; 3] = [
+        SyncDestination::Intervals,
+        SyncDestination::Strava,
+        SyncDestination::Garmin,
+    ];
+
+    /// The contract's lower-case destination word: `intervals`, `strava` or
+    /// `garmin`.
     pub const fn word(self) -> &'static str {
         match self {
             SyncDestination::Intervals => "intervals",
             SyncDestination::Strava => "strava",
+            SyncDestination::Garmin => "garmin",
+        }
+    }
+
+    /// Whether this destination is an outbound upload destination (it sends
+    /// rides, it has a queue and a field mapping) rather than a pull-only
+    /// import source (BE-83, SYNC-10).
+    pub const fn is_outbound(self) -> bool {
+        match self {
+            SyncDestination::Intervals | SyncDestination::Strava => true,
+            SyncDestination::Garmin => false,
         }
     }
 
@@ -63,6 +93,7 @@ impl SyncDestination {
         match word {
             "intervals" => Some(SyncDestination::Intervals),
             "strava" => Some(SyncDestination::Strava),
+            "garmin" => Some(SyncDestination::Garmin),
             _ => None,
         }
     }
@@ -72,7 +103,7 @@ impl SyncDestination {
     pub fn from_word(word: &str) -> Result<Self, PortError> {
         Self::parse(word).ok_or_else(|| {
             PortError::Store(format!(
-                "unknown sync destination {word:?} (expected \"intervals\" or \"strava\")"
+                "unknown sync destination {word:?} (expected \"intervals\", \"strava\" or \"garmin\")"
             ))
         })
     }
@@ -1584,12 +1615,28 @@ mod tests {
             SyncDestination::parse("strava"),
             Some(SyncDestination::Strava)
         );
-        assert_eq!(SyncDestination::parse("garmin"), None);
+        assert_eq!(
+            SyncDestination::parse("garmin"),
+            Some(SyncDestination::Garmin),
+            "the pull-only Garmin source is a destination word (BE-83)"
+        );
+        assert!(!SyncDestination::Garmin.is_outbound());
+        assert!(SyncDestination::Intervals.is_outbound());
+        assert!(SyncDestination::Strava.is_outbound());
+        assert_eq!(
+            SyncDestination::EVERY.map(SyncDestination::word),
+            ["intervals", "strava", "garmin"]
+        );
+        assert_eq!(
+            SyncDestination::ALL.map(SyncDestination::word),
+            ["intervals", "strava"],
+            "the outbound list is the two upload destinations"
+        );
         assert_eq!(SyncDestination::parse("Strava"), None);
-        let err = SyncDestination::from_word("garmin").expect_err("unknown destination");
+        let err = SyncDestination::from_word("wahoo").expect_err("unknown destination");
         assert!(matches!(err, PortError::Store(_)), "got {err:?}");
         assert!(err.is_permanent());
-        assert!(err.to_string().contains("garmin"), "{err}");
+        assert!(err.to_string().contains("wahoo"), "{err}");
     }
 
     #[test]

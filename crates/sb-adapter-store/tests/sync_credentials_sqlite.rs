@@ -65,7 +65,7 @@ fn a_fresh_store_reads_no_credential_and_has_no_row() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 32, "migration 32 is recorded in user_version");
+    assert_eq!(version, 33, "migration 33 is recorded in user_version");
 }
 
 #[test]
@@ -87,6 +87,8 @@ fn migration_22_applies_on_a_fresh_store_and_on_a_store_at_21() {
          DROP TABLE ride_sync_conflicts;
          DROP TABLE sync_remote_checks;
          DROP TABLE sync_field_mapping;
+         DROP TABLE import_audit;
+         DROP TABLE import_state;
          DROP TABLE trainer_gear_watts;
          DROP TABLE library_seed_starters;
          DROP TABLE schema_history;
@@ -107,7 +109,7 @@ fn migration_22_applies_on_a_fresh_store_and_on_a_store_at_21() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 32);
+    assert_eq!(version, 33);
     assert_eq!(store.credential_record(DESTINATION).unwrap(), None);
     let saved = store
         .save_credential_record(DESTINATION, REFERENCE, "7f2a", 1_000)
@@ -300,11 +302,18 @@ fn the_sync_credentials_table_has_typed_columns_and_checks_and_no_key_column() {
     }
 
     // The CHECKs keep an unknown destination, a last_four that is not four
-    // characters and an unknown state word out of the table.
+    // characters and an unknown state word out of the table. The `garmin`
+    // destination word is accepted beside `intervals` and `strava` (BE-83).
+    raw.execute(
+        "INSERT INTO sync_credentials (destination, secret_ref, last_four, \
+         saved_at_ms, state) VALUES ('garmin', 'statsbiker.sync.garmin', '7f2a', 1, 'saved')",
+        [],
+    )
+    .expect("the garmin destination word stores its own credential record");
     let err = raw
         .execute(
             "INSERT INTO sync_credentials (destination, secret_ref, last_four, \
-             saved_at_ms, state) VALUES ('garmin', 'statsbiker.sync.garmin', '7f2a', 1, 'saved')",
+             saved_at_ms, state) VALUES ('zwift', 'statsbiker.sync.zwift', '7f2a', 1, 'saved')",
             [],
         )
         .expect_err("an unknown destination is refused by the CHECK");

@@ -83,8 +83,10 @@ pub use hr_zone::{
     ride_hr_zone_times,
 };
 pub use import::{
-    IMPORT_ACTIVITY_ID_MAX_CHARS, ImportFormat, ImportProvenance, ImportSource, ImportedActivity,
-    import_ride_id, imported_ride_record,
+    IMPORT_ACTIVITY_ID_MAX_CHARS, IMPORT_DUPLICATE_SAME_ID,
+    IMPORT_DUPLICATE_SAME_START_AND_DEVICES, IMPORT_EVENT_ACTIVITY, IMPORT_OUTCOME_DUPLICATE,
+    IMPORT_OUTCOME_FAILED, IMPORT_OUTCOME_IMPORTED, IMPORT_OUTCOME_UNPARSABLE, ImportFormat,
+    ImportProvenance, ImportSource, ImportedActivity, import_ride_id, imported_ride_record,
 };
 pub use mode::ControlMode;
 pub use notice::{

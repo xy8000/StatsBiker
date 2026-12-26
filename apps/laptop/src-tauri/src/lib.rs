@@ -33,7 +33,7 @@ pub use sb_ipc::{
 
 pub use sb_shell_core::clock::{SystemClock, local_backup_stamp, local_date, local_stamp};
 pub use sb_shell_core::service::{Shell, TICK_PERIOD};
-pub use sb_shell_core::wire::{DEFAULT_UPLOAD_BASE_URL, Runtime, wire};
+pub use sb_shell_core::wire::{DEFAULT_GARMIN_BASE_URL, DEFAULT_UPLOAD_BASE_URL, Runtime, wire};
 
 /// Start the laptop window (BE-89, D-APK-3): this app root's own
 /// `tauri::generate_context!()` — the macro resolves `tauri.conf.json` from

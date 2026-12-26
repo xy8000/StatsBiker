@@ -53,7 +53,7 @@ pub fn sync_switches_port_contract(mut fresh: impl FnMut() -> Box<dyn SyncSwitch
     // 1. A fresh store reads all four off for every destination (SYNC-16).
     {
         let port = fresh();
-        for destination in SyncDestination::ALL {
+        for destination in SyncDestination::EVERY {
             let switches = port
                 .sync_switches(destination)
                 .expect("a fresh store reads its switches");
@@ -141,7 +141,7 @@ pub fn sync_switches_port_contract(mut fresh: impl FnMut() -> Box<dyn SyncSwitch
 
     // 4. An invalid destination or switch word is a loud `PortError::Store`.
     {
-        let err = SyncDestination::from_word("garmin").expect_err("invalid destination word");
+        let err = SyncDestination::from_word("wahoo").expect_err("invalid destination word");
         assert!(matches!(err, PortError::Store(_)), "got {err:?}");
         assert!(err.is_permanent());
         let err = SyncSwitchKind::from_word("rideupload").expect_err("invalid switch word");

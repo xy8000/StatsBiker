@@ -81,7 +81,7 @@ fn an_invalid_destination_or_switch_word_is_a_loud_store_error_and_changes_nothi
         .unwrap();
 
     for (destination, kind) in [
-        ("garmin", "rideUpload"),
+        ("wahoo", "rideUpload"),
         ("Intervals", "rideUpload"),
         ("intervals", "rideupload"),
         ("intervals", "bogus"),
@@ -102,13 +102,33 @@ fn an_invalid_destination_or_switch_word_is_a_loud_store_error_and_changes_nothi
     }
 
     let err = settings
-        .sync_switches("garmin")
+        .sync_switches("wahoo")
         .expect_err("an unknown destination read is refused");
     assert!(
         matches!(err, AppError::Port(PortError::Store(_))),
         "got {err:?}"
     );
     assert!(!err.is_retryable());
+
+    // BE-83, SYNC-10: `garmin` is the pull-only destination word; its switches
+    // row is its own (all off at first run) and leaves the others untouched.
+    assert_eq!(
+        settings.sync_switches("garmin").unwrap(),
+        SyncSwitches::ALL_OFF,
+        "the pull-only source starts with every switch off"
+    );
+    let garmin = settings
+        .set_sync_switch("garmin", "metadata", true)
+        .expect("the garmin destination word is valid");
+    assert_eq!(
+        garmin,
+        SyncSwitches::ALL_OFF.with(SyncSwitchKind::Metadata, true)
+    );
+    assert_eq!(settings.sync_switches("intervals").unwrap(), saved);
+    assert_eq!(
+        settings.sync_switches("strava").unwrap(),
+        SyncSwitches::ALL_OFF
+    );
 
     // BE-80, SYNC-11: `strava` is the second valid destination word; its
     // switches row is its own and leaves the Intervals.icu row untouched.

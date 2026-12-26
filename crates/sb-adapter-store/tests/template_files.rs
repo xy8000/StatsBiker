@@ -868,7 +868,9 @@ fn undo_import_provenance(raw: &rusqlite::Connection) {
         "DROP TRIGGER ride_headers_import_provenance_insert;
          ALTER TABLE ride_headers DROP COLUMN import_source;
          ALTER TABLE ride_headers DROP COLUMN import_activity_id;
-         ALTER TABLE ride_headers DROP COLUMN import_format;",
+         ALTER TABLE ride_headers DROP COLUMN import_format;
+         DROP TABLE import_audit;
+         DROP TABLE import_state;",
     )
     .unwrap();
 }

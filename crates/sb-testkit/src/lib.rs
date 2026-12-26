@@ -11,8 +11,11 @@
 pub mod capabilities;
 pub mod duplicates;
 pub mod fake_intervals;
+pub mod garmin_fixtures;
 pub mod gear_watts;
 pub mod history;
+pub mod import_audit;
+pub mod import_source;
 pub mod library;
 pub mod planned;
 pub mod recording;
@@ -52,8 +55,16 @@ pub use fake_intervals::{
     UNSCRIPTED_BODY, activity_body, strava_upload_created_body, strava_upload_error_body,
     upload_already_exists_body, upload_created_body,
 };
+pub use garmin_fixtures::{
+    FAKE_GARMIN_TOKEN, GARMIN_FIT_FIXTURE, GARMIN_FIXTURE_START_EPOCH_MS,
+    GARMIN_FIXTURE_START_TIME_GMT, GARMIN_ZIP_FIXTURE, GarminDetailsRow,
+    garmin_activity_details_body, garmin_activity_list_body, garmin_activity_summary,
+    garmin_fixture_rows, garmin_token_body,
+};
 pub use gear_watts::{InMemoryTrainerGearWatts, trainer_gear_watts_port_contract};
 pub use history::history_port_contract;
+pub use import_audit::{InMemoryImportAudit, import_audit_entry, import_audit_port_contract};
+pub use import_source::{FakeImportSource, ImportSourceCall};
 pub use library::{InMemoryLibrary, library_source_port_contract};
 pub use planned::{InMemoryPlanned, planned_entry_port_contract};
 pub use recording::{FakeRideRecording, RecordingCall};

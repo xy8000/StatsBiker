@@ -39,15 +39,21 @@ pub static DEFAULT_FIELD_MAPPINGS: DefaultFieldMappings = DefaultFieldMappings;
 
 impl SyncFieldMappingPort for DefaultFieldMappings {
     fn field_mapping(&self, destination: SyncDestination) -> Result<FieldMapping, PortError> {
+        if !destination.is_outbound() {
+            return Err(pull_only("read", destination));
+        }
         Ok(FieldMapping::defaults(destination))
     }
 
     fn set_field_enabled(
         &mut self,
-        _destination: SyncDestination,
+        destination: SyncDestination,
         _field: FieldMappingField,
         _enabled: bool,
     ) -> Result<FieldMapping, PortError> {
+        if !destination.is_outbound() {
+            return Err(pull_only("write", destination));
+        }
         Err(PortError::Store(
             "the defaults-only field-mapping double stores no write; use InMemoryFieldMappings"
                 .to_string(),
@@ -57,6 +63,9 @@ impl SyncFieldMappingPort for DefaultFieldMappings {
 
 impl SyncFieldMappingPort for InMemoryFieldMappings {
     fn field_mapping(&self, destination: SyncDestination) -> Result<FieldMapping, PortError> {
+        if !destination.is_outbound() {
+            return Err(pull_only("read", destination));
+        }
         Ok(self
             .by_destination
             .get(&destination)
@@ -70,6 +79,9 @@ impl SyncFieldMappingPort for InMemoryFieldMappings {
         field: FieldMappingField,
         enabled: bool,
     ) -> Result<FieldMapping, PortError> {
+        if !destination.is_outbound() {
+            return Err(pull_only("write", destination));
+        }
         let entry = self
             .by_destination
             .entry(destination)
@@ -77,6 +89,17 @@ impl SyncFieldMappingPort for InMemoryFieldMappings {
         entry.set_enabled(field, enabled);
         Ok(entry.clone())
     }
+}
+
+/// The loud refusal of a pull-only source's field mapping (BE-83, SYNC-12):
+/// Garmin's fields arrive from the source, so there is nothing to read or
+/// write.
+fn pull_only(verb: &str, destination: SyncDestination) -> PortError {
+    PortError::Store(format!(
+        "{} is a pull-only source: its fields arrive from the source, there is no field mapping \
+         to {verb} (SYNC-12, BE-83)",
+        destination.word()
+    ))
 }
 
 /// The `SyncFieldMappingPort` contract (SYNC-12, BE-81).
