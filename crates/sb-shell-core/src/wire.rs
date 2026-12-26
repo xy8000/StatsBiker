@@ -578,4 +578,40 @@ mod tests {
             .expect("the simulator accepts a target");
         assert_eq!(ack.at.as_millis(), 0);
     }
+
+    /// BE-80 (SYNC-11): the per-destination base URL — production answers each
+    /// destination's own documented base (`https://intervals.icu`,
+    /// `https://www.strava.com`), and a test's one override of
+    /// `upload_base_url` (the loopback fake server) points every destination's
+    /// client at it. `SyncUploads` hands out one port per destination.
+    #[test]
+    fn each_destination_has_its_own_base_url_and_one_test_override_wires_both() {
+        let dir = temp_dir("destinations");
+        let mut runtime = wire(&dir).expect("the store opens on an empty directory");
+        assert_eq!(
+            runtime.destination_base_url(SyncDestination::Intervals),
+            DEFAULT_UPLOAD_BASE_URL
+        );
+        assert_eq!(
+            runtime.destination_base_url(SyncDestination::Strava),
+            DEFAULT_STRAVA_BASE_URL
+        );
+        assert_eq!(DEFAULT_UPLOAD_BASE_URL, "https://intervals.icu");
+        assert_eq!(DEFAULT_STRAVA_BASE_URL, "https://www.strava.com");
+
+        runtime.upload_base_url = "http://127.0.0.1:9".to_string();
+        assert_eq!(
+            runtime.destination_base_url(SyncDestination::Intervals),
+            "http://127.0.0.1:9"
+        );
+        assert_eq!(
+            runtime.destination_base_url(SyncDestination::Strava),
+            "http://127.0.0.1:9",
+            "a test override points both destinations' clients at the fake server"
+        );
+        let uploads = SyncUploads::for_runtime(&runtime);
+        let _intervals = uploads.port(SyncDestination::Intervals);
+        let _strava = uploads.port(SyncDestination::Strava);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

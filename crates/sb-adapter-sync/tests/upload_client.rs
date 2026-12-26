@@ -12,7 +12,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use sb_adapter_sync::IntervalsUpload;
 use sb_domain::RideId;
 use sb_ports::{
-    PortError, Secret, SyncDestination, UploadOutcome, UploadPort, UploadReport, UploadRequest,
+    ActivityRequest, CredentialProbePort, CredentialProbeRequest, PortError, RemoteActivityPort,
+    Secret, SyncDestination, UploadOutcome, UploadPort, UploadReport, UploadRequest,
 };
 use sb_testkit::{
     FakeAnswer, FakeIntervalsServer, upload_already_exists_body, upload_created_body,
@@ -435,6 +436,44 @@ fn format_http_date(at: SystemTime) -> String {
         "{weekday}, {day:02} {} {year:04} {hour:02}:{minute:02}:{second:02} GMT",
         months[(month - 1) as usize]
     )
+}
+
+/// BE-80: the Intervals.icu client is the `intervals` destination's adapter far
+/// only — a request for the Strava destination is refused before any request
+/// (the shell wires one `UploadPort` per destination, `SyncUploads`, and never
+/// crosses them).
+#[test]
+fn the_intervals_client_refuses_every_strava_destination_request_before_a_socket_send() {
+    let server = FakeIntervalsServer::start();
+    let client = uploader(&server);
+
+    let mut request = upload_request();
+    request.destination = SyncDestination::Strava;
+    let err = client.upload(&request).expect_err("upload refuses strava");
+    assert!(matches!(err, PortError::Unavailable(_)), "got {err:?}");
+
+    let err = client
+        .fetch_activity(&ActivityRequest {
+            destination: SyncDestination::Strava,
+            remote_id: "2847193642".to_string(),
+            api_key: Secret::new(DUMMY_KEY),
+        })
+        .expect_err("the activity read refuses strava");
+    assert!(matches!(err, PortError::RemoteRead(_)), "got {err:?}");
+
+    let err = client
+        .probe_credential(&CredentialProbeRequest {
+            destination: SyncDestination::Strava,
+            api_key: Secret::new(DUMMY_KEY),
+        })
+        .expect_err("the credential probe refuses strava");
+    assert!(matches!(err, PortError::Unavailable(_)), "got {err:?}");
+
+    assert_eq!(
+        server.request_count(),
+        0,
+        "no request is sent for a foreign destination"
+    );
 }
 
 fn civil_from_days(days: i64) -> (i64, u32, u32) {

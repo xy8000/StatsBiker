@@ -260,6 +260,25 @@ fn an_empty_base_url_and_a_foreign_destination_are_port_errors_before_any_reques
 }
 
 #[test]
+fn the_form_and_bearer_helpers_see_what_they_should_and_nothing_else() {
+    let server = FakeIntervalsServer::start();
+    server.script(FakeAnswer::strava_upload_created("upload-abc"));
+    let report = run(&server);
+    // A non-numeric upload id still becomes the remote id (id_str first; the
+    // helper writes 0 as the numeric `id` for a non-numeric id).
+    assert_eq!(report.outcome, UploadOutcome::Uploaded);
+    assert_eq!(report.remote_id.as_deref(), Some("upload-abc"));
+    let request = server.last_request().expect("the upload was captured");
+    assert!(request.has_bearer_auth(DUMMY_TOKEN));
+    assert!(!request.has_bearer_auth("another-token"));
+    assert_eq!(
+        request.form_field("no-such-field"),
+        None,
+        "an absent form field reads None"
+    );
+}
+
+#[test]
 fn the_default_base_url_is_stravas_and_the_client_debug_prints_no_token() {
     let client = StravaUpload::new(sb_adapter_sync::strava::DEFAULT_BASE_URL);
     assert_eq!(client.base_url(), "https://www.strava.com");
