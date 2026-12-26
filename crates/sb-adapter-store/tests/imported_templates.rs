@@ -274,3 +274,51 @@ fn a_removed_source_mark_and_a_local_edit_travel_in_the_file() {
     );
     assert_eq!(held.len(), 1, "still one file");
 }
+
+#[test]
+fn an_absent_folder_is_an_empty_library_and_an_unknown_import_field_fails_to_load() {
+    let (dir, folder) = empty_folder("absent");
+    // The folder itself is gone: no folder, no template — never an error.
+    fs::remove_dir_all(folder.dir()).unwrap();
+    assert!(folder.library_templates().unwrap().is_empty());
+
+    // A file whose `import` block carries a field this build does not know
+    // fails to load like any other invalid template (WKT-02) and is counted.
+    let (dir2, folder2) = empty_folder("unknown");
+    fs::write(
+        dir2.dir()
+            .join(WORKOUTS_DIR_NAME)
+            .join("import-intervals-9.json"),
+        r#"{ "version": 1, "name": "Future", "sport": "bike",
+             "segments": [ { "type": "steady", "duration_s": 60,
+                             "target": { "kind": "power", "value": "70%" } } ],
+             "import": { "source": "intervals", "source_id": "9", "revision": 1,
+                         "fingerprint": "fnv1a64:00", "future_field": true } }"#,
+    )
+    .unwrap();
+    let load = folder2.load().unwrap();
+    assert_eq!(load.templates.len(), 0);
+    assert_eq!(load.failed, 1);
+    assert!(folder2.library_templates().unwrap().is_empty());
+    let _ = dir;
+}
+
+#[test]
+fn an_id_that_cannot_name_a_file_is_refused_and_nothing_is_written() {
+    let (dir, folder) = empty_folder("badid");
+    let mut imported = imported("46696127", "Big Gear Grinds");
+    imported.template.id = sb_domain::WorkoutId::new("../escape").unwrap();
+    let error = folder.write_imported_template(&imported).unwrap_err();
+    assert!(matches!(error, sb_ports::PortError::Store(_)));
+    let files: Vec<String> = fs::read_dir(folder.dir())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert!(files.is_empty(), "nothing was written: {files:?}");
+    // The same template (a plain id) is written without trouble.
+    let mut good = imported;
+    good.template.id = sb_domain::WorkoutId::new("import-intervals-46696127").unwrap();
+    folder.write_imported_template(&good).unwrap();
+    assert_eq!(folder.library_templates().unwrap().len(), 1);
+    let _ = dir;
+}

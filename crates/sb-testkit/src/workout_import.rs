@@ -370,4 +370,35 @@ mod tests {
     fn the_in_memory_library_passes_the_imported_template_contract() {
         imported_template_port_contract(|| Box::new(InMemoryImportedLibrary::empty()));
     }
+
+    #[test]
+    fn a_failing_library_and_an_unscripted_source_answer_their_errors() {
+        let failing = InMemoryImportedLibrary::failing(PortError::Store("disk full".to_string()));
+        assert!(failing.library_templates().is_err());
+        assert!(
+            failing
+                .write_imported_template(&imported_template("1", "One", 1, false))
+                .is_err()
+        );
+        assert!(failing.entries().is_empty());
+
+        let library = InMemoryImportedLibrary::new([LibraryTemplate::local(
+            sb_domain::starter_templates().remove(0),
+        )]);
+        assert_eq!(library.len(), 1);
+        assert!(!library.is_empty());
+        assert!(library.imported("nope").is_none());
+        assert!(library.entries()[0].provenance.is_none());
+
+        let source = FakeWorkoutImportSource::new();
+        let request = WorkoutImportRequest {
+            destination: SyncDestination::Intervals,
+            oldest: "2000-01-01".to_string(),
+            newest: "2099-12-31".to_string(),
+            api_key: sb_ports::Secret::new("test-key-not-real"),
+        };
+        assert!(source.read_structured_workouts(&request).is_err());
+        assert_eq!(source.calls().len(), 1);
+        assert!(!source.made_no_call());
+    }
 }

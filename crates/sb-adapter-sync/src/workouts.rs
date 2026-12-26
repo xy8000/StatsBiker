@@ -293,9 +293,14 @@ fn parse_workout_doc(cursor: &mut JsonCursor<'_>) -> Option<Vec<ImportedStep>> {
         cursor.expect(b':')?;
         cursor.skip_ws();
         match key.as_str() {
-            "steps" if steps.is_none() => {
-                steps = Some(parse_steps(cursor, false)?);
-            }
+            "steps" if steps.is_none() => match cursor.peek()? {
+                b'n' => {
+                    expect_null(cursor)?;
+                    steps = Some(Vec::new());
+                }
+                b'[' => steps = Some(parse_steps(cursor, false)?),
+                _ => return None,
+            },
             _ => cursor.skip_value()?,
         }
         cursor.skip_ws();
@@ -882,5 +887,208 @@ mod tests {
         assert_eq!(workouts.len(), 1);
         assert!(workouts[0].steps.is_empty());
         assert!(sb_domain::convert_imported_workout(&workouts[0]).is_err());
+    }
+
+    #[test]
+    fn the_wire_values_map_without_guessing() {
+        // Units the native model has no meaning for, a power without a value,
+        // a power beyond the model's range, a cadence without a value: each
+        // keeps its refusal shape.
+        assert_eq!(
+            power_target(&DocValue {
+                value: Some(90.0),
+                units: Some("rpm".to_string()),
+                ..DocValue::default()
+            }),
+            ImportedTarget::NonPower("power in an unsupported unit")
+        );
+        assert_eq!(
+            power_target(&DocValue {
+                start: Some(50.0),
+                units: Some("%ftp".to_string()),
+                ..DocValue::default()
+            }),
+            ImportedTarget::NonPower("power without a value")
+        );
+        assert_eq!(
+            power_target(&DocValue {
+                value: Some(70_000.0),
+                units: Some("w".to_string()),
+                ..DocValue::default()
+            }),
+            ImportedTarget::NonPower("power above the native model's range")
+        );
+        assert_eq!(
+            power_target(&DocValue {
+                start: Some(100.0),
+                end: Some(70_000.0),
+                units: Some("w".to_string()),
+                ..DocValue::default()
+            }),
+            ImportedTarget::NonPower("power above the native model's range")
+        );
+        assert_eq!(
+            power_target(&DocValue {
+                value: Some(300.0),
+                units: None,
+                ..DocValue::default()
+            }),
+            ImportedTarget::Power(TargetSpec::Power(Target::PercentFtp(300)))
+        );
+        assert_eq!(cadence_of(&DocValue::default()), ImportedCadence::None);
+        assert_eq!(
+            cadence_of(&DocValue {
+                value: Some(999.0),
+                ..DocValue::default()
+            }),
+            ImportedCadence::Rpm(u8::MAX)
+        );
+    }
+
+    #[test]
+    fn the_clamps_keep_the_domains_refusal_and_never_a_wrapped_number() {
+        assert_eq!(seconds_to_u32(90.6), 91);
+        assert_eq!(seconds_to_u32(-5.0), 0);
+        assert_eq!(seconds_to_u32(f64::NAN), 0);
+        assert_eq!(seconds_to_u32(1e20), u32::MAX);
+        assert_eq!(f64_to_u16(-1.0), 0);
+        assert_eq!(f64_to_u16(1e9), u16::MAX);
+        assert_eq!(f64_to_u8(-1.0), 0);
+        assert_eq!(f64_to_u8(f64::INFINITY), 0);
+    }
+
+    #[test]
+    fn the_segment_kind_follows_the_flags_then_the_intensity_word_then_the_structure() {
+        let kind = |intensity: Option<&str>, inside_repeat: bool| {
+            step_kind(
+                &StepDoc {
+                    intensity: intensity.map(str::to_string),
+                    ..StepDoc::default()
+                },
+                inside_repeat,
+            )
+        };
+        assert_eq!(kind(Some("warmup"), false), SegmentKind::Warmup);
+        assert_eq!(kind(Some("cooldown"), false), SegmentKind::Cooldown);
+        assert_eq!(kind(Some("interval"), false), SegmentKind::Work);
+        assert_eq!(kind(Some("work"), true), SegmentKind::Work);
+        assert_eq!(kind(Some("rest"), true), SegmentKind::Recovery);
+        assert_eq!(kind(Some("recovery"), true), SegmentKind::Recovery);
+        assert_eq!(kind(Some("other"), true), SegmentKind::Steady);
+        assert_eq!(kind(None, true), SegmentKind::Work);
+        assert_eq!(kind(None, false), SegmentKind::Steady);
+        let flags = StepDoc {
+            warmup: true,
+            cooldown: true,
+            intensity: Some("rest".to_string()),
+            ..StepDoc::default()
+        };
+        assert_eq!(step_kind(&flags, false), SegmentKind::Warmup);
+        assert_eq!(
+            step_kind(
+                &StepDoc {
+                    cooldown: true,
+                    ..StepDoc::default()
+                },
+                false
+            ),
+            SegmentKind::Cooldown
+        );
+    }
+
+    #[test]
+    fn the_odd_but_documented_step_shapes_parse() {
+        let body = r#"[
+            { "id": "str-id", "category": "WORKOUT", "name": "Odd shapes", "workout_doc": { "steps": [
+                { "text": "Ramp", "duration": 120, "ramp": true, "power": { "start": 60, "end": 80, "units": "%ftp" },
+                  "cadence": { "units": "rpm" } },
+                { "text": "Null flags", "duration": 60.5, "warmup": null, "cooldown": false, "freeride": false,
+                  "hr": null, "pace": null, "power": { "value": 70, "units": "%ftp" } },
+                { "text": "Other", "duration": 60, "intensity": "other", "power": { "value": 70, "units": "%ftp" } },
+                { "text": "Empty reps", "reps": 0, "steps": [ { "duration": 30, "power": { "value": 50, "units": "%ftp" } } ] }
+            ] } },
+            { "id": 12, "category": "WORKOUT", "name": null, "workout_doc": { "steps": null } },
+            { "id": 13, "workout_doc": null }
+        ]"#;
+        let workouts = workouts_from_body(body).expect("the answer parses");
+        assert_eq!(
+            workouts.len(),
+            2,
+            "the event with a null workout_doc has no structure"
+        );
+        let odd = &workouts[0];
+        assert_eq!(
+            odd.source_workout_id, "str-id",
+            "a string id is read like a numeric one"
+        );
+        let ImportedStep::Segment(ramp) = &odd.steps[0] else {
+            panic!("expected a segment");
+        };
+        assert_eq!(
+            ramp.target,
+            ImportedTarget::Power(TargetSpec::Ramp {
+                from: Target::PercentFtp(60),
+                to: Target::PercentFtp(80),
+            })
+        );
+        assert_eq!(
+            ramp.cadence,
+            ImportedCadence::None,
+            "a cadence without a value names none"
+        );
+        let ImportedStep::Segment(nulls) = &odd.steps[1] else {
+            panic!("expected a segment");
+        };
+        assert_eq!(nulls.duration, ImportedDuration::Seconds(61));
+        assert_eq!(nulls.kind, SegmentKind::Steady);
+        assert_eq!(
+            nulls.target,
+            ImportedTarget::Power(TargetSpec::Power(Target::PercentFtp(70)))
+        );
+        let ImportedStep::Segment(other) = &odd.steps[2] else {
+            panic!("expected a segment");
+        };
+        assert_eq!(other.kind, SegmentKind::Steady);
+        let ImportedStep::Repeat { repeats, steps, .. } = &odd.steps[3] else {
+            panic!("expected a repeat group");
+        };
+        assert_eq!(*repeats, 0, "a repeat of zero is the domain's to refuse");
+        assert_eq!(steps.len(), 1);
+        assert!(sb_domain::convert_imported_workout(odd).is_err());
+
+        // The second workout: a null name and no steps — both the domain's to
+        // refuse, never a guess.
+        assert_eq!(workouts[1].name, "");
+        assert!(workouts[1].steps.is_empty());
+    }
+
+    #[test]
+    fn a_broken_answer_is_not_an_answer() {
+        // Wrong delimiters, an unknown value shape, a non-object step, a
+        // dangling field: every one fails the read instead of guessing.
+        for body in [
+            "[ { \"id\": 1, \"workout_doc\": [] } ]",
+            "[ { \"id\": 1, \"workout_doc\": { \"steps\": { } } } ]",
+            "[ { \"id\": 1, \"workout_doc\": { \"steps\": [ true ] } } ]",
+            "[ { \"id\": 1, \"name\": 5, \"workout_doc\": { \"steps\": [] } } ]",
+            "[ { \"id\": 1, \"category\": 7, \"workout_doc\": { \"steps\": [] } } ]",
+            "[ { \"id\": 1, \"workout_doc\": { \"steps\": [] }, } ]",
+            "[ { \"id\": 1, \"workout_doc\": { \"steps\": [ { \"power\": 5 } ] } } ]",
+            "[ { \"id\": 1, \"workout_doc\": { \"steps\": [ { \"reps\": \"two\" } ] } } ]",
+            "[ { \"id\": 1, \"workout_doc\": { \"steps\": [ { \"duration\": 60, \"power\": { \"value\": \"x\" } } ] } } ]",
+            "[ { \"id\": 1, \"workout_doc\": { \"steps\": [ { \"warmup\": \"yes\" } ] } } ]",
+            "[ { \"id\": 1, \"workout_doc\": { \"steps\": [ { \"cadence\": 90 } ] } } ]",
+            "[ { \"id\": 1, \"workout_doc\": { \"steps\": [ { \"duration\": 60, \"steps\": null } ] } }, ]",
+            "nope",
+        ] {
+            assert!(
+                workouts_from_body(body).is_none(),
+                "a broken answer must not read as an answer: {body}"
+            );
+        }
+        // An event whose category is a note is skipped even when it carries a
+        // document; an explicit `WORKOUT` is imported.
+        let note = r#"[ { "id": 5, "category": "NOTE", "name": "Note", "workout_doc": { "steps": [] } } ]"#;
+        assert!(workouts_from_body(note).unwrap().is_empty());
     }
 }
