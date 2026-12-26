@@ -8,6 +8,77 @@ footer also name.
 
 <!-- Entries are prepended below this line by the release workflow. -->
 
+## v0.1.18 — 2026-12-26
+
+### Features
+
+- **phone**: BE-104 — the suspended-radio statement: the shell notes the OS suspension, the core raises a standing notice (PLT-22, DEV-06, PLT-12, PLT-21) (`ad2d508`)
+- **phone**: BE-103 — reopen into the same ride with an app_restart gap after a system-initiated kill (DATA-01, DEV-06, PLT-22, CAP-07 AC5) (`9ba7d9d`)
+- **ui**: BE-102 — the workout screen holds the display awake while it is visible (set_screen_awake, PLT-22) (`c6e99d5`)
+- **android**: BE-101 — set_screen_awake keeps the workout screen awake (FLAG_KEEP_SCREEN_ON on the activity window, PLT-22, D-APK-12 (4)) (`2ed8e17`)
+- **android**: BE-100 — the recording foreground service: start on the ride, ride-state notification, partial wake lock, stop on finish (PLT-22, PLT-21, PLT-12, §8.11) (`6e8fb03`)
+- **android**: BE-99 — the recording foreground service's manifest and build surface: POST_NOTIFICATIONS, FOREGROUND_SERVICE(_CONNECTED_DEVICE), WAKE_LOCK and the .RideRecordingService element (PLT-22, PLT-12, D-APK-12) (`c3a809e`)
+- **store**: BE-98 — the release android job ships statsbiker-<v>-android-arm64-v8a.apk + .sha256 as a release asset (PLT-01, CAP-07 AC1, D-APK-8) (`4c1f84b`)
+- **store**: BE-97 — release signing from GitHub Secrets, the signing config and the signer assertion (PLT-01, D-APK-8, Q53 = a) (`40f743f`)
+- **store**: BE-96 — the Android credential store behind SecretPort (SYNC-09, Q41 = a, Q57 = b, D-APK-7) (`615f0fc`)
+- **android**: BE-95 — ble on Android: btleplug's Java/JNI part in the app, init from the activity, the radio APK (PLT-01, PLT-12, D-APK-6) (`5a53c09`)
+- **ui**: UI-51 — the setup screen's denied row offers Open settings (open_permission_settings) (`1dfe8b1`)
+- **android**: BE-94 — sb-adapter-android: the Android host probe, the permission rows and ask_permission (PLT-21, PLT-12) (`734047f`)
+- **android**: BE-93 — the manifest declares the Bluetooth and location permissions, the optional BLE feature and btleplug's ProGuard keep rules (`358e84d`)
+- **android**: BE-92 — gen/android committed from the job's artifact; the job asserts the committed tree and stops generating (`945e9ca`)
+- **shell**: BE-90 — sb-shell-phone: the phone app root, tauri.conf.json and the Android cross-compile check (PLT-01, D-APK-2, D-APK-3, D-APK-5, Q55 = c) (`d4b10f3`)
+- **shell**: BE-89 — commands.rs and run(context) move into sb-shell-core; the laptop root keeps main.rs and its run() entry point (`f7ff028`)
+- **shell**: BE-88 — sb-shell-core, the shared shell library at layer 4; the laptop app root moves to layer 5 (`3fe4243`)
+- **ui**: the setup screen — 08 Setup / L06 Setup (UI-47, PLT-21, PLT-15) (`96b5ccb`)
+- **setup**: BE-79 — the first-run step and the athlete-values capture (PLT-21) (`7af8c8b`)
+- **setup**: RC-13 — the setup contract (PLT-21, DSN-08) (`e9d6645`)
+- **ui**: state capability rows from the one capability read (UI-46, PLT-12) (`d3efece`)
+- **ui**: diagnostics screen — phone and laptop (UI-45, PLT-10, PLT-12, DSN-09) (`d27a7af`)
+- **diagnostics**: BE-78 — the diagnostics read and the capability matrix (PLT-10, PLT-12, DEV-10) (`03ed59c`)
+- **diagnostics**: RC-12 — storage_dto and capability_row_dto constructors for BE-78 (`a182c54`)
+- **diagnostics**: RC-12 — the diagnostics and capability contract (`049cdb6`)
+- **ui**: UI-44 — the backup and restore flow (DATA-10) (`cefefa7`)
+- **ui**: UI-42 — Settings Backup & restore entry and Restore starter workouts (DATA-10, WKT-25) (`58d655f`)
+- **app**: BE-70 — schema status and pre-migration rollback commands (PLT-09) (`701a46a`)
+- **store**: BE-69 — schema version, a pre-migration backup and the documented rollback (PLT-09, NFR-24) (`b36125f`)
+
+### Fixes
+
+- **android**: BE-100 — AndroidRecording holds a Send + Sync bridge so the shell can share the port (PLT-22) (`5353ebb`)
+- **android**: BE-99 — aapt2 dump xmltree prints the namespace URI, the merged class name and numeric false/flag values; assert those (PLT-22) (`d17cd0d`)
+- **android**: BE-93 — aapt2 dump badging indents uses-feature lines under feature-group; allow leading whitespace (`92339e1`)
+- **android**: BE-91 — aapt2 dump badging prints minSdkVersion, not sdkVersion (the APK built and the version assertions passed) (`4edac57`)
+- **shell**: BE-89 — the two dialog commands take AppHandle<R> so the shared run<R> compiles for any runtime (NFR-56) (`7ebf424`)
+- **shell**: BE-89 — Builder::<R>::new(); with wry on, Default exists only for Builder<Wry> (NFR-56) (`f68f8f4`)
+- **shell**: BE-89 — Builder::<R>::default() so run(context) stays generic over the runtime (NFR-56) (`9be3dc4`)
+- **sync**: probe the connection after a saved key and show the BLE/ANT+ tones and spinner (V17-3, V17-4) (`88d1885`)
+- **sync**: put Sync now in the laptop footer and never render key characters (V17-1, V17-2) (`410e9fb`)
+- **sync**: the ride's sync row carries the ride's own word once the destination is configured (V17-5) (`0b37fb4`)
+- **diagnostics**: BE-78 — gate the free-space read off Windows (PLT-10) (`e339d7a`)
+
+### Documentation
+
+- **planning**: BE-105 — the PLT-22 device acceptance checklist: the screen-off ride, the notification, the suspended radio and the reopen after a kill (PLT-22, CAP-07 AC5) (`4029dc9`)
+- **planning**: BE-103 keeps the plan's text to the code card — the Task Manager Stop case is BE-105's checklist (`f8d2322`)
+- **planning**: Q53–Q57 answered 2026-12-25 — identifier de.xy8000.statsbiker, PLT-22 as Phase E (BE-99 … BE-105) (`861ec97`)
+- **planning**: the Android/APK slice — phone shell, Android build in Actions, APK as a release asset (PLT-01) (`56ceebd`)
+- **planning**: Q39 — DSN-08 and DSN-09 approved, priority Export/Import → App → Cluster → Strava (`23d6357`)
+
+### Tests
+
+- **phone**: BE-91 — run the default-build phone binary so main.rs is covered (Coveralls diff gate on the new app root, PLT-01) (`73c2987`)
+- **ui**: the e2e key-save flow closes the dialog and shows the probe's answer (V17-3) (`c9d5f85`)
+- **ui**: cover the component property getters so the reported ratio holds (V17-5) (`95c3679`)
+- **setup**: cover the probe defaults, the log double and the loud shell errors (BE-79, PLT-21) (`b968886`)
+- **sb-ipc**: cover the live-row and session projections so the reported ratio holds (RC-13, PLT-21) (`4705a6b`)
+- **diagnostics**: BE-78 — cover the sync queue entries, the malformed report lines and the missing database (PLT-10, DEV-10) (`9e8ba10`)
+- **diagnostics**: RC-12 — exercise Debug, Clone and PartialEq on the diagnostics DTOs (`4cfcb4d`)
+- **ui**: UI-44 — cover the out-of-range clock refusal of backup_preview (DATA-10) (`51e4826`)
+- **shell**: BE-76 — e2e: no third-party call by default (PLT-11, PLT-05, NFR-22) (`0f9b835`)
+
+### Build and CI
+
+- **android**: BE-91 — the android (apk, aarch64) job builds the unsigned sim APK, asserts it with aapt2 and uploads it (PLT-01, D-APK-4, D-APK-5) (`9e0da53`)
 ## v0.1.17 — 2026-12-24
 
 ### Features
