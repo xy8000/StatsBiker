@@ -15,8 +15,8 @@ use std::sync::{Arc, Mutex};
 use sb_ports::{
     CLUSTER_PROTOCOL_VERSION, ClusterDiscoveryPort, ClusterIdentityPort, ClusterLinkPort,
     ClusterPeerLink, ClusterPlatform, ClusterServicePort, ClusterSnapshot, ClusterTransportKind,
-    ClusterTrustStorePort, DialIntent, LinkOutcome, PairingCode, PeerAdvert, PortError,
-    RefusalReason, RefusedPeer, ThisDevice, TrustedPeer,
+    ClusterTrustStorePort, DialIntent, LinkOutcome, PairingCode, PeerAdvert, PeerReplicationState,
+    PortError, RefusalReason, RefusedPeer, ThisDevice, TrustedPeer,
 };
 
 /// The six-digit code the fake service always shows.
@@ -336,6 +336,7 @@ struct ServiceData {
     refused: Vec<RefusedPeer>,
     links: HashMap<String, ClusterPeerLink>,
     pairing: Option<FakePairing>,
+    replication: Vec<PeerReplicationState>,
     snapshots: usize,
     connect_calls: usize,
     connect_refused: bool,
@@ -361,6 +362,7 @@ impl FakeClusterService {
                 refused: Vec::new(),
                 links: HashMap::new(),
                 pairing: None,
+                replication: Vec::new(),
                 snapshots: 0,
                 connect_calls: 0,
                 connect_refused: false,
@@ -409,6 +411,16 @@ impl FakeClusterService {
         }
     }
 
+    /// Seed the replication state of one paired peer (the snapshot's
+    /// `replication` list).
+    pub fn set_replication_state(&self, state: PeerReplicationState) {
+        if let Ok(mut data) = self.data.lock() {
+            data.replication
+                .retain(|row| row.device_id != state.device_id);
+            data.replication.push(state);
+        }
+    }
+
     /// Seed a refused row.
     pub fn add_refused(&self, peer: RefusedPeer) {
         if let Ok(mut data) = self.data.lock() {
@@ -446,7 +458,8 @@ impl FakeClusterService {
             links: data.links.values().cloned().collect(),
             pairing,
             protocol_version: CLUSTER_PROTOCOL_VERSION,
-            data_version: 35,
+            data_version: 36,
+            replication: data.replication.clone(),
         }
     }
 
@@ -488,7 +501,8 @@ impl ClusterServicePort for FakeClusterService {
                 links: Vec::new(),
                 pairing: None,
                 protocol_version: CLUSTER_PROTOCOL_VERSION,
-                data_version: 35,
+                data_version: 36,
+                replication: Vec::new(),
             },
         }
     }
@@ -672,7 +686,7 @@ mod tests {
             name: "Peer".to_string(),
             platform,
             proto_version: 1,
-            data_version: 35,
+            data_version: 36,
             port: 47820,
             addresses: vec!["192.168.0.20".to_string()],
             transport: ClusterTransportKind::Wifi,
@@ -798,7 +812,7 @@ mod tests {
             1_000,
         );
         let clock = service.clock();
-        assert_eq!(service.snapshot().data_version, 35);
+        assert_eq!(service.snapshot().data_version, 36);
         service.refresh_discovery();
         assert_eq!(service.snapshot_reads(), 2);
 
@@ -850,7 +864,7 @@ mod tests {
             panic!("poison the fake");
         }));
         assert_eq!(service.clock().now_ms(), 0);
-        assert_eq!(service.snapshot().data_version, 35);
+        assert_eq!(service.snapshot().data_version, 36);
         assert_eq!(service.snapshot_reads(), 0);
         service.refresh_discovery();
         assert!(service.start_pairing().pairing.is_none());

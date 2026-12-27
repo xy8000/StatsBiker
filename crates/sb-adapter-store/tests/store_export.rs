@@ -556,7 +556,7 @@ fn the_dump_contains_every_table_and_every_column_and_parses_back() {
     // The document is valid JSON and carries the format version 2.
     let doc: Value = serde_json::from_str(&dump).expect("the dump parses back as JSON");
     assert_eq!(doc["format_version"], json!(FULL_STORE_FORMAT_VERSION));
-    assert_eq!(doc["format_version"], json!(2));
+    assert_eq!(doc["format_version"], json!(3));
 
     // Every stored table of the schema appears in exactly one documented
     // section and every column of that table is a field of the dumped object.
@@ -572,7 +572,14 @@ fn the_dump_contains_every_table_and_every_column_and_parses_back() {
         .filter(|table| {
             !matches!(
                 table.as_str(),
-                "schema_history" | "setup_state" | "cluster_self" | "cluster_peers"
+                "schema_history"
+                    | "setup_state"
+                    | "cluster_self"
+                    | "cluster_peers"
+                    | "cluster_replication_meta"
+                    | "cluster_replication_tombstones"
+                    | "cluster_replication_cursors"
+                    | "cluster_replication_replaced"
             )
         })
         .collect();
@@ -618,6 +625,27 @@ fn the_dump_contains_every_table_and_every_column_and_parses_back() {
     assert_eq!(
         tables, expected,
         "the fixture covers every table of the migration-35 schema"
+    );
+    // Format 3 (replication plan §4.7): the two replication tables travel in
+    // the nested `cluster_replication` section (meta and tombstones); the
+    // cursor and the replaced-value rows are device-local and stay out of the
+    // document (§9.2).
+    let replication = doc["cluster_replication"]
+        .as_object()
+        .expect("the cluster_replication section is an object");
+    assert_eq!(
+        replication.keys().cloned().collect::<BTreeSet<String>>(),
+        ["meta".to_string(), "tombstones".to_string()]
+            .into_iter()
+            .collect::<BTreeSet<String>>(),
+        "the section carries meta and tombstones only"
+    );
+    assert!(replication["meta"].is_array());
+    assert!(replication["tombstones"].is_array());
+    assert!(
+        doc.get("cluster_replication_cursors").is_none()
+            && doc.get("cluster_replication_replaced").is_none(),
+        "the cursor and the replaced-value rows never enter the document"
     );
     let mut column_map: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for table in &tables {
@@ -1038,10 +1066,21 @@ fn cluster_rows_are_device_local_and_never_enter_the_dump() {
         "cluster rows change nothing in the document — they are excluded by rule"
     );
     let doc: Value = serde_json::from_str(&after).unwrap();
-    assert_eq!(doc["format_version"], json!(2));
+    assert_eq!(doc["format_version"], json!(3));
     for key in doc.as_object().unwrap().keys() {
-        assert!(!key.starts_with("cluster_"), "no cluster section: {key}");
+        assert!(
+            !key.starts_with("cluster_") || key == "cluster_replication",
+            "no cluster section besides the replication one: {key}"
+        );
     }
+    // The replication section carries no row: the peers, the cursor and the
+    // replaced-value rows are device-local (the last two never enter the
+    // document at all, §9.2).
+    assert_eq!(
+        doc["cluster_replication"],
+        json!({"meta": [], "tombstones": []}),
+        "trust rows create no replication meta row"
+    );
     for needle in [
         "cluster_self",
         "cluster_peers",
@@ -1121,7 +1160,7 @@ fn an_empty_store_produces_a_valid_document() {
     assert_eq!(doc["remembered_devices"], json!([]));
     assert_eq!(doc["trainer_gear_watts"], json!([]));
     assert_eq!(doc["last_ridden"], json!(null));
-    assert_eq!(doc["format_version"], json!(2));
+    assert_eq!(doc["format_version"], json!(3));
     for section in SYNC_SECTIONS {
         assert_eq!(
             doc[section],
@@ -1150,7 +1189,8 @@ fn an_empty_store_produces_a_valid_document() {
         .unwrap();
     let empty_doc: Value = serde_json::from_str(&empty).unwrap();
     let expected = json!({
-        "format_version": 2,
+        "format_version": 3,
+        "cluster_replication": {"meta": [], "tombstones": []},
         "last_ridden": null,
         "library_seed": null,
         "library_seed_starters": [],
@@ -1347,14 +1387,14 @@ fn the_format_doc_lists_every_section_and_field_of_the_document() {
 /// emits 2 and a v1 document stays 1 (its shape has no sync section).
 #[test]
 fn format_version_is_two_and_a_v1_document_is_not_relabelled() {
-    assert_eq!(FULL_STORE_FORMAT_VERSION, 2);
+    assert_eq!(FULL_STORE_FORMAT_VERSION, 3);
 
     let (_dir, store, folder, _secrets) = seeded_fixture("version");
     let dump = FullStoreExport::new(&store, &folder)
         .export_store()
         .expect("the dump succeeds");
     let doc: Value = serde_json::from_str(&dump).unwrap();
-    assert_eq!(doc["format_version"], json!(2));
+    assert_eq!(doc["format_version"], json!(3));
 
     // A v1 document is v1's shape: format_version 1 and no sync section. It
     // parses back under its own number, which is not the writer's 2 — nothing
@@ -1377,7 +1417,7 @@ fn format_version_is_two_and_a_v1_document_is_not_relabelled() {
 
     // The writer's own document still carries 2 and every sync section: the
     // version number and the shape travel together.
-    assert_eq!(doc["format_version"], json!(2));
+    assert_eq!(doc["format_version"], json!(3));
     for section in SYNC_SECTIONS {
         assert!(doc.get(section).is_some());
     }
@@ -1399,7 +1439,7 @@ fn a_store_at_v1_shape_dumps_valid_v2_with_empty_sync_sections() {
         .export_store()
         .expect("the dump succeeds");
     let doc: Value = serde_json::from_str(&dump).expect("valid JSON");
-    assert_eq!(doc["format_version"], json!(2));
+    assert_eq!(doc["format_version"], json!(3));
     assert_eq!(doc["rides"].as_array().unwrap().len(), 1);
     for section in SYNC_SECTIONS {
         assert_eq!(

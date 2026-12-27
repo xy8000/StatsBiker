@@ -15,6 +15,7 @@
 //! never a remote wipe — the other device keeps its own store.
 
 use crate::clock::ClockPort;
+use crate::cluster_replication::PeerReplicationState;
 use crate::error::PortError;
 
 /// The DNS-SD service type both sides advertise and browse (plan §5.2).
@@ -25,8 +26,11 @@ pub const CLUSTER_SERVICE_TYPE: &str = "_statsbiker._tcp.local.";
 /// port (plan §5.2).
 pub const CLUSTER_PREFERRED_PORT: u16 = 47820;
 
-/// The wire protocol version of the MVP (`Hello.proto`, plan §5.3).
-pub const CLUSTER_PROTOCOL_VERSION: u16 = 1;
+/// The wire protocol version (`Hello.proto`, plan §5.3, replication plan
+/// §4.4): 2 adds the five `Rep*` frames of the replication. A v0.1.22 peer
+/// (protocol 1) is refused with `protocol version` before anything is read
+/// or written (PLT-13).
+pub const CLUSTER_PROTOCOL_VERSION: u16 = 2;
 
 /// The OS-keystore reference of the device's private key (`SecretPort`,
 /// plan §5.4). The key is never in the database, a dump or a log.
@@ -275,6 +279,9 @@ pub struct ClusterSnapshot {
     pub pairing: Option<PairingCode>,
     pub protocol_version: u16,
     pub data_version: u32,
+    /// One entry per paired peer: the replication status of the peer
+    /// (replication plan §4.1, §4.6).
+    pub replication: Vec<PeerReplicationState>,
 }
 
 impl ClusterSnapshot {
@@ -296,6 +303,13 @@ impl ClusterSnapshot {
     /// The refused row of one peer, if it has one.
     pub fn refused_of(&self, device_id: &str) -> Option<&RefusedPeer> {
         self.refused.iter().find(|peer| peer.device_id == device_id)
+    }
+
+    /// The replication state of one paired peer, if it has one.
+    pub fn replication_of(&self, device_id: &str) -> Option<&PeerReplicationState> {
+        self.replication
+            .iter()
+            .find(|state| state.device_id == device_id)
     }
 }
 
@@ -571,10 +585,23 @@ mod tests {
                 code: "418907".to_string(),
                 issued_at_ms: 100_000,
             }),
-            protocol_version: 1,
-            data_version: 35,
+            protocol_version: 2,
+            data_version: 36,
+            replication: vec![PeerReplicationState {
+                device_id: "p1".to_string(),
+                state: crate::ReplicationState::Current,
+                pending_count: 0,
+                last_converged_at_ms: Some(100_000),
+                last_hlc: None,
+                last_replaced: None,
+            }],
         };
         assert!(snapshot.is_paired("p1"));
+        assert_eq!(
+            snapshot.replication_of("p1").map(|state| state.state),
+            Some(crate::ReplicationState::Current)
+        );
+        assert!(snapshot.replication_of("p2").is_none());
         assert!(!snapshot.is_paired("p2"));
         assert_eq!(snapshot.link_of("p1"), (true, Some(400)));
         assert_eq!(snapshot.link_of("unknown"), (false, None));

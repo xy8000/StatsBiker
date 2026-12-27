@@ -168,6 +168,7 @@ impl SettingsPort for SqliteStore {
             Err(error) => return Err(PortError::Store(error.to_string())),
         }
         let audio = patch.audio_categories;
+        let stamp = self.next_local_hlc()?;
         let tx = self.conn_mut().transaction().map_err(db_error)?;
         let changed = tx
             .execute(
@@ -188,6 +189,43 @@ impl SettingsPort for SqliteStore {
             .map_err(db_error)?;
         if changed != 1 {
             return Err(PortError::Store("settings row is missing".to_string()));
+        }
+        // The columns this patch touched travel as replicated records
+        // (replication plan §2 item 1, §4.3): the ten replicated settings
+        // columns, each its own LWW key. `retention_policy` stays local.
+        if let Some(hlc) = &stamp {
+            let mut columns: Vec<&'static str> = Vec::new();
+            if patch.ftp_w.is_some() {
+                columns.push("ftp_w");
+                columns.push("ftp_is_default");
+            }
+            if patch.start_scale_n.is_some() {
+                columns.push("start_scale_n");
+            }
+            if patch.control_mode.is_some() {
+                columns.push("control_mode");
+            }
+            if audio.is_some() {
+                columns.push("audio_countdown");
+                columns.push("audio_workout_end");
+                columns.push("audio_notice");
+            }
+            if patch.max_hr.is_some() {
+                columns.push("max_hr_bpm");
+                columns.push("max_hr_source");
+            }
+            if patch.athlete_name.is_some() {
+                columns.push("athlete_name");
+            }
+            for column in columns {
+                crate::cluster_replication::record_local_change_in(
+                    &tx,
+                    sb_ports::EntityKind::Setting,
+                    column,
+                    hlc,
+                    sb_ports::ChangeOp::Upsert,
+                )?;
+            }
         }
         // Returns only after the transaction is committed (NFR-33).
         tx.commit().map_err(db_error)?;

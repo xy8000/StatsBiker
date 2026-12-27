@@ -136,14 +136,14 @@ fn backup_store_dumps_through_the_port_and_writes_the_document_atomically() {
 
 #[test]
 fn backup_store_refuses_a_newer_document_before_writing_anything() {
-    let export = FakeExport::ok(r#"{"format_version":3,"rides":[]}"#);
+    let export = FakeExport::ok(r#"{"format_version":4,"rides":[]}"#);
     let files = FakeFiles::default();
     let error = backup_store(&export, &files, "/home/athlete/backup.json").unwrap_err();
     assert!(matches!(
         error,
         AppError::BackupFormatUnsupported {
-            found: 3,
-            supported: 2
+            found: 4,
+            supported: 3
         }
     ));
     assert!(!error.is_retryable());
@@ -165,27 +165,27 @@ fn restore_report_from_document_validates_the_format_version_first() {
     // A newer version is refused non-retryably before its other sections are
     // read — even when the rest of the document is a shape this build does
     // not know.
-    let newer = r#"{"format_version":3,"rides":"not even an array"}"#;
+    let newer = r#"{"format_version":4,"rides":"not even an array"}"#;
     let error = restore_report_from_document(newer).unwrap_err();
     assert!(matches!(
         error,
         AppError::BackupFormatUnsupported {
-            found: 3,
-            supported: 2
+            found: 4,
+            supported: 3
         }
     ));
     assert!(!error.is_retryable());
-    assert!(error.to_string().contains("format version 3"));
+    assert!(error.to_string().contains("format version 4"));
     assert!(error.to_string().contains("newer"));
     assert!(error.to_string().contains("update the app"));
 
     // The version may sit behind other fields; it is still validated before
     // the rides section is counted.
-    let later = r#"{"rides":"wrong","format_version":4}"#;
+    let later = r#"{"rides":"wrong","format_version":5}"#;
     let error = restore_report_from_document(later).unwrap_err();
     assert!(matches!(
         error,
-        AppError::BackupFormatUnsupported { found: 4, .. }
+        AppError::BackupFormatUnsupported { found: 5, .. }
     ));
 
     // An unsupported older/zero version is refused too, never read as the
@@ -276,9 +276,9 @@ fn restore_report_from_reads_the_file_and_refuses_a_missing_one() {
 #[test]
 fn restore_into_fresh_refuses_a_newer_document_before_calling_the_restore_port() {
     let files = FakeFiles::default();
-    *files.document.borrow_mut() = Some(r#"{"format_version":3,"rides":[]}"#.to_owned());
+    *files.document.borrow_mut() = Some(r#"{"format_version":4,"rides":[]}"#.to_owned());
     let report = RestoreReport {
-        format_version: 2,
+        format_version: 3,
         rides: 0,
         templates: 0,
         settings: true,
@@ -288,7 +288,7 @@ fn restore_into_fresh_refuses_a_newer_document_before_calling_the_restore_port()
     let error = restore_into_fresh(&mut restore, &files, "backup.json").unwrap_err();
     assert!(matches!(
         error,
-        AppError::BackupFormatUnsupported { found: 3, .. }
+        AppError::BackupFormatUnsupported { found: 4, .. }
     ));
     assert!(
         restore.calls.borrow().is_empty(),

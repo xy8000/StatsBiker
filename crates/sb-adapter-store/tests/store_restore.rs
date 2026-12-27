@@ -495,7 +495,7 @@ fn a_seeded_store_round_trips_into_a_fresh_data_dir() {
         DUMMY_KEY,
         "the key is held in the test keystore, not in the store"
     );
-    assert_eq!(dump_doc(&dump)["format_version"], json!(2));
+    assert_eq!(dump_doc(&dump)["format_version"], json!(3));
     assert!(!dump.contains(DUMMY_KEY));
 
     let target_root = TempDir::new("round-trip-target");
@@ -506,7 +506,7 @@ fn a_seeded_store_round_trips_into_a_fresh_data_dir() {
     assert_eq!(
         report,
         RestoreReport {
-            format_version: 2,
+            format_version: 3,
             rides: 2,
             templates: 6,
             settings: true,
@@ -720,7 +720,7 @@ fn the_sqlite_restore_passes_the_store_restore_port_contract() {
     assert_eq!(
         report,
         RestoreReport {
-            format_version: 2,
+            format_version: 3,
             rides: 0,
             templates: 5,
             settings: true,
@@ -764,18 +764,18 @@ fn the_sqlite_restore_passes_the_store_restore_port_contract() {
 fn a_newer_format_version_is_refused_and_the_target_is_untouched() {
     let (_dir, _store, _folder, _secrets, dump) = seed_dump("newer-version");
     let mut doc = dump_doc(&dump);
-    doc["format_version"] = json!(3);
+    doc["format_version"] = json!(4);
     let newer = serde_json::to_string(&doc).unwrap();
 
     let root = TempDir::new("newer-version-target");
     let existing_empty = root.dir().join("empty");
     std::fs::create_dir_all(&existing_empty).unwrap();
     let mut restore = FullStoreRestore::new(&existing_empty);
-    let error = restore.restore(&newer).expect_err("format 3 is refused");
+    let error = restore.restore(&newer).expect_err("format 4 is refused");
     match error {
         sb_ports::PortError::Store(message) => {
             assert!(
-                message.contains("format_version 3") && message.contains("newer"),
+                message.contains("format_version 4") && message.contains("newer"),
                 "the refusal names the newer version: {message}"
             );
         }
@@ -789,7 +789,7 @@ fn a_newer_format_version_is_refused_and_the_target_is_untouched() {
 
     let absent = root.dir().join("absent");
     let mut restore = FullStoreRestore::new(&absent);
-    let error = restore.restore(&newer).expect_err("format 3 is refused");
+    let error = restore.restore(&newer).expect_err("format 4 is refused");
     assert!(matches!(error, sb_ports::PortError::Store(_)));
     assert!(!absent.exists(), "a not-yet-existing target is not created");
 }

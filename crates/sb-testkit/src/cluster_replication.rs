@@ -1,0 +1,629 @@
+//! The in-memory replication store double (Cluster-Sync replication slice,
+//! CLU-20, CLU-21, CLU-22; `docs/planning/cluster-sync-plan.md` §4.2).
+//!
+//! One [`InMemoryClusterReplication`] is one device's replication state: the
+//! stored payloads, the meta rows, the tombstones, the per-peer cursors and
+//! the replaced-value rows. It applies the same pure rules as the SQLite
+//! adapter (`sb_ports::decide_apply` / `decide_delete`), so the engine tests
+//! in `sb-cluster` run over loopback without a database and without a socket
+//! to the outside — and the store adapter has its own SQLite tests beside the
+//! real database.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+
+use sb_ports::{
+    ApplyOutcome, ChangeOp, ClusterReplicationStorePort, EntityKind, Hlc, KindDigest, PeerCursor,
+    PortError, RepChange, ReplacedValue, ReplicatedRecord, decide_apply, decide_delete,
+};
+
+#[derive(Debug, Clone)]
+struct MetaRow {
+    hlc: Hlc,
+    origin_device_id: String,
+    local_seq: u64,
+}
+
+#[derive(Debug, Clone)]
+struct TombRow {
+    hlc: Hlc,
+    local_seq: u64,
+    deleted_at_ms: i64,
+}
+
+#[derive(Debug, Default)]
+struct RepData {
+    values: BTreeMap<(EntityKind, String), Vec<u8>>,
+    meta: BTreeMap<(EntityKind, String), MetaRow>,
+    tombstones: BTreeMap<(EntityKind, String), TombRow>,
+    cursors: BTreeMap<String, PeerCursor>,
+    replaced: Vec<ReplacedValue>,
+}
+
+impl RepData {
+    fn next_seq(&self) -> u64 {
+        let meta_max = self.meta.values().map(|row| row.local_seq).max();
+        let tomb_max = self.tombstones.values().map(|row| row.local_seq).max();
+        meta_max.max(tomb_max).unwrap_or(0) + 1
+    }
+}
+
+/// The in-memory `ClusterReplicationStorePort`; cloneable, so a "restarted"
+/// service and the test share the same rows.
+#[derive(Debug, Clone, Default)]
+pub struct InMemoryClusterReplication {
+    data: Arc<Mutex<RepData>>,
+}
+
+impl InMemoryClusterReplication {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Simulate one local write: store the payload and record the local change
+    /// at `hlc` (what the store's own write paths do inside their
+    /// transaction).
+    pub fn write_local(&self, kind: EntityKind, entity_id: &str, payload: &[u8], hlc: &Hlc) -> u64 {
+        let Ok(mut data) = self.data.lock() else {
+            return 0;
+        };
+        data.values
+            .insert((kind, entity_id.to_string()), payload.to_vec());
+        let seq = data.next_seq();
+        data.meta.insert(
+            (kind, entity_id.to_string()),
+            MetaRow {
+                hlc: hlc.clone(),
+                origin_device_id: hlc.device_id.clone(),
+                local_seq: seq,
+            },
+        );
+        seq
+    }
+
+    /// Simulate one local delete at `hlc`.
+    pub fn delete_local(&self, kind: EntityKind, entity_id: &str, hlc: &Hlc, now_ms: i64) -> u64 {
+        let Ok(mut data) = self.data.lock() else {
+            return 0;
+        };
+        // The sequence is taken before the meta row leaves: the chain must
+        // never hand out a number it already used (the peer's cursor may
+        // already sit on it).
+        let seq = data.next_seq();
+        data.values.remove(&(kind, entity_id.to_string()));
+        data.meta.remove(&(kind, entity_id.to_string()));
+        data.tombstones.insert(
+            (kind, entity_id.to_string()),
+            TombRow {
+                hlc: hlc.clone(),
+                local_seq: seq,
+                deleted_at_ms: now_ms,
+            },
+        );
+        seq
+    }
+
+    /// The stored payload of one entity, as the tests compare two nodes.
+    pub fn payload(&self, kind: EntityKind, entity_id: &str) -> Option<Vec<u8>> {
+        self.data
+            .lock()
+            .ok()
+            .and_then(|data| data.values.get(&(kind, entity_id.to_string())).cloned())
+    }
+
+    /// Every stored entity id of one kind (sorted).
+    pub fn ids(&self, kind: EntityKind) -> Vec<String> {
+        self.data
+            .lock()
+            .map(|data| {
+                data.values
+                    .keys()
+                    .filter(|(k, _)| *k == kind)
+                    .map(|(_, id)| id.clone())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Whether a tombstone exists for the entity.
+    pub fn is_tombstoned(&self, kind: EntityKind, entity_id: &str) -> bool {
+        self.data
+            .lock()
+            .map(|data| data.tombstones.contains_key(&(kind, entity_id.to_string())))
+            .unwrap_or(false)
+    }
+
+    /// The deletion instant of the tombstone of one entity, if any.
+    pub fn tombstone_deleted_at(&self, kind: EntityKind, entity_id: &str) -> Option<i64> {
+        self.data.lock().ok().and_then(|data| {
+            data.tombstones
+                .get(&(kind, entity_id.to_string()))
+                .map(|row| row.deleted_at_ms)
+        })
+    }
+
+    /// The meta HLC of one entity.
+    pub fn meta_hlc(&self, kind: EntityKind, entity_id: &str) -> Option<Hlc> {
+        self.data.lock().ok().and_then(|data| {
+            data.meta
+                .get(&(kind, entity_id.to_string()))
+                .map(|row| row.hlc.clone())
+        })
+    }
+
+    /// Every replaced-value row recorded so far.
+    pub fn replaced(&self) -> Vec<ReplacedValue> {
+        self.data
+            .lock()
+            .map(|data| data.replaced.clone())
+            .unwrap_or_default()
+    }
+
+    /// The cursor of one peer, if any.
+    pub fn cursor_of(&self, device_id: &str) -> Option<PeerCursor> {
+        self.data
+            .lock()
+            .ok()
+            .and_then(|data| data.cursors.get(device_id).cloned())
+    }
+}
+
+impl ClusterReplicationStorePort for InMemoryClusterReplication {
+    fn seed_missing_meta(&mut self, device_id: &str) -> Result<u32, PortError> {
+        let mut data = self
+            .data
+            .lock()
+            .map_err(|_| PortError::Store("replication fake lock".to_string()))?;
+        let missing: Vec<(EntityKind, String)> = data
+            .values
+            .keys()
+            .filter(|key| !data.meta.contains_key(*key))
+            .cloned()
+            .collect();
+        let mut written = 0;
+        for key in missing {
+            let seq = data.next_seq();
+            data.meta.insert(
+                key,
+                MetaRow {
+                    hlc: Hlc {
+                        phys_ms: 0,
+                        logical: 0,
+                        device_id: device_id.to_string(),
+                    },
+                    origin_device_id: device_id.to_string(),
+                    local_seq: seq,
+                },
+            );
+            written += 1;
+        }
+        Ok(written)
+    }
+
+    fn changes_after(&self, seq: u64) -> Result<Vec<RepChange>, PortError> {
+        let data = self
+            .data
+            .lock()
+            .map_err(|_| PortError::Store("replication fake lock".to_string()))?;
+        let mut changes: Vec<RepChange> = Vec::new();
+        for ((kind, entity_id), row) in &data.meta {
+            if row.local_seq > seq {
+                changes.push(RepChange {
+                    local_seq: row.local_seq,
+                    kind: *kind,
+                    entity_id: entity_id.clone(),
+                    hlc: row.hlc.clone(),
+                    op: ChangeOp::Upsert,
+                });
+            }
+        }
+        for ((kind, entity_id), row) in &data.tombstones {
+            if row.local_seq > seq {
+                changes.push(RepChange {
+                    local_seq: row.local_seq,
+                    kind: *kind,
+                    entity_id: entity_id.clone(),
+                    hlc: row.hlc.clone(),
+                    op: ChangeOp::Delete,
+                });
+            }
+        }
+        changes.sort_by_key(|change| change.local_seq);
+        Ok(changes)
+    }
+
+    fn record_for(
+        &self,
+        kind: EntityKind,
+        entity_id: &str,
+    ) -> Result<Option<ReplicatedRecord>, PortError> {
+        let data = self
+            .data
+            .lock()
+            .map_err(|_| PortError::Store("replication fake lock".to_string()))?;
+        let key = (kind, entity_id.to_string());
+        let (Some(payload), Some(meta)) = (data.values.get(&key), data.meta.get(&key)) else {
+            return Ok(None);
+        };
+        Ok(Some(ReplicatedRecord {
+            kind,
+            entity_id: entity_id.to_string(),
+            hlc: meta.hlc.clone(),
+            payload: payload.clone(),
+        }))
+    }
+
+    fn local_value_of(
+        &self,
+        kind: EntityKind,
+        entity_id: &str,
+    ) -> Result<Option<String>, PortError> {
+        let data = self
+            .data
+            .lock()
+            .map_err(|_| PortError::Store("replication fake lock".to_string()))?;
+        Ok(data
+            .values
+            .get(&(kind, entity_id.to_string()))
+            .map(|bytes| String::from_utf8_lossy(bytes).into_owned()))
+    }
+
+    fn apply_remote(
+        &mut self,
+        record: &ReplicatedRecord,
+        own_device_id: &str,
+        now_ms: i64,
+    ) -> Result<ApplyOutcome, PortError> {
+        let mut data = self
+            .data
+            .lock()
+            .map_err(|_| PortError::Store("replication fake lock".to_string()))?;
+        let key = (record.kind, record.entity_id.clone());
+        let outcome = decide_apply(
+            record.kind,
+            &record.hlc,
+            data.meta.get(&key).map(|row| &row.hlc),
+            data.tombstones.get(&key).map(|row| &row.hlc),
+        );
+        if outcome != ApplyOutcome::Applied {
+            return Ok(outcome);
+        }
+        let old = data.meta.get(&key).cloned();
+        let old_value = data
+            .values
+            .get(&key)
+            .map(|bytes| String::from_utf8_lossy(bytes).into_owned());
+        if record.kind == EntityKind::Ride
+            && let Some(existing) = data.values.get(&key)
+            && existing != &record.payload
+        {
+            // Rides are append-only: the same ride id is the same ride.
+            return Ok(ApplyOutcome::KeptLocalConflict);
+        }
+        // One sequence for this apply, taken before any row moves: the chain
+        // never reuses a number.
+        let seq = data.next_seq();
+        if record.kind == EntityKind::Ride && data.values.contains_key(&key) {
+            data.meta.insert(
+                key,
+                MetaRow {
+                    hlc: record.hlc.clone(),
+                    origin_device_id: record.hlc.device_id.clone(),
+                    local_seq: seq,
+                },
+            );
+            return Ok(ApplyOutcome::Applied);
+        }
+        let new_value = String::from_utf8_lossy(&record.payload).into_owned();
+        if let Some(previous) = old.as_ref()
+            && previous.origin_device_id == own_device_id
+            && record.kind != EntityKind::Ride
+            && old_value.as_deref() != Some(new_value.as_str())
+        {
+            data.replaced.push(ReplacedValue {
+                kind: record.kind,
+                entity_id: record.entity_id.clone(),
+                key: record.entity_id.clone(),
+                old_value: old_value.unwrap_or_default(),
+                new_value,
+                from_device_id: record.hlc.device_id.clone(),
+                at_ms: now_ms,
+            });
+        }
+        data.values.insert(key.clone(), record.payload.clone());
+        data.tombstones.remove(&key);
+        data.meta.insert(
+            key,
+            MetaRow {
+                hlc: record.hlc.clone(),
+                origin_device_id: record.hlc.device_id.clone(),
+                local_seq: seq,
+            },
+        );
+        Ok(ApplyOutcome::Applied)
+    }
+
+    fn apply_remote_delete(
+        &mut self,
+        change: &RepChange,
+        _own_device_id: &str,
+        now_ms: i64,
+    ) -> Result<ApplyOutcome, PortError> {
+        let mut data = self
+            .data
+            .lock()
+            .map_err(|_| PortError::Store("replication fake lock".to_string()))?;
+        let key = (change.kind, change.entity_id.clone());
+        let outcome = decide_delete(
+            &change.hlc,
+            data.meta.get(&key).map(|row| &row.hlc),
+            data.tombstones.get(&key).map(|row| &row.hlc),
+        );
+        if outcome != ApplyOutcome::Applied {
+            return Ok(outcome);
+        }
+        // Taken before the rows move: the chain never reuses a number.
+        let seq = data.next_seq();
+        data.values.remove(&key);
+        data.meta.remove(&key);
+        data.tombstones.insert(
+            key,
+            TombRow {
+                hlc: change.hlc.clone(),
+                local_seq: seq,
+                deleted_at_ms: now_ms,
+            },
+        );
+        Ok(ApplyOutcome::Applied)
+    }
+
+    fn record_local_change(
+        &mut self,
+        kind: EntityKind,
+        entity_id: &str,
+        hlc: &Hlc,
+        op: ChangeOp,
+    ) -> Result<u64, PortError> {
+        let mut data = self
+            .data
+            .lock()
+            .map_err(|_| PortError::Store("replication fake lock".to_string()))?;
+        let key = (kind, entity_id.to_string());
+        let seq = data.next_seq();
+        match op {
+            ChangeOp::Upsert => {
+                data.tombstones.remove(&key);
+                data.meta.insert(
+                    key,
+                    MetaRow {
+                        hlc: hlc.clone(),
+                        origin_device_id: hlc.device_id.clone(),
+                        local_seq: seq,
+                    },
+                );
+            }
+            ChangeOp::Delete => {
+                data.meta.remove(&key);
+                data.tombstones.insert(
+                    key,
+                    TombRow {
+                        hlc: hlc.clone(),
+                        local_seq: seq,
+                        deleted_at_ms: hlc.phys_ms as i64,
+                    },
+                );
+            }
+        }
+        Ok(seq)
+    }
+
+    fn cursors(&self) -> Result<Vec<PeerCursor>, PortError> {
+        let data = self
+            .data
+            .lock()
+            .map_err(|_| PortError::Store("replication fake lock".to_string()))?;
+        Ok(data.cursors.values().cloned().collect())
+    }
+
+    fn save_cursor(&mut self, cursor: &PeerCursor) -> Result<(), PortError> {
+        let mut data = self
+            .data
+            .lock()
+            .map_err(|_| PortError::Store("replication fake lock".to_string()))?;
+        data.cursors
+            .insert(cursor.device_id.clone(), cursor.clone());
+        Ok(())
+    }
+
+    fn pending_count(&self, peer_acked_local_seq: u64) -> Result<u32, PortError> {
+        let data = self
+            .data
+            .lock()
+            .map_err(|_| PortError::Store("replication fake lock".to_string()))?;
+        let pending = data
+            .meta
+            .values()
+            .map(|row| row.local_seq)
+            .chain(data.tombstones.values().map(|row| row.local_seq))
+            .filter(|seq| *seq > peer_acked_local_seq)
+            .count();
+        Ok(pending as u32)
+    }
+
+    fn digest(&self, kind: EntityKind) -> Result<KindDigest, PortError> {
+        let data = self
+            .data
+            .lock()
+            .map_err(|_| PortError::Store("replication fake lock".to_string()))?;
+        let hlcs: Vec<&Hlc> = data
+            .meta
+            .iter()
+            .filter(|((k, _), _)| *k == kind)
+            .map(|(_, row)| &row.hlc)
+            .chain(
+                data.tombstones
+                    .iter()
+                    .filter(|((k, _), _)| *k == kind)
+                    .map(|(_, row)| &row.hlc),
+            )
+            .collect();
+        let newest = hlcs.iter().copied().max_by(|a, b| a.order(b)).cloned();
+        Ok(KindDigest {
+            kind,
+            count: hlcs.len() as u64,
+            newest_hlc: newest,
+        })
+    }
+
+    fn last_replaced(
+        &self,
+        kind: EntityKind,
+        entity_id: &str,
+    ) -> Result<Option<ReplacedValue>, PortError> {
+        let data = self
+            .data
+            .lock()
+            .map_err(|_| PortError::Store("replication fake lock".to_string()))?;
+        Ok(data
+            .replaced
+            .iter()
+            .rev()
+            .find(|row| row.kind == kind && row.entity_id == entity_id)
+            .cloned())
+    }
+
+    fn latest_replaced(&self) -> Result<Option<ReplacedValue>, PortError> {
+        let data = self
+            .data
+            .lock()
+            .map_err(|_| PortError::Store("replication fake lock".to_string()))?;
+        Ok(data.replaced.last().cloned())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hlc(phys: u64, logical: u32, device: &str) -> Hlc {
+        Hlc {
+            phys_ms: phys,
+            logical,
+            device_id: device.to_string(),
+        }
+    }
+
+    #[test]
+    fn local_writes_stamp_the_chain_and_a_foreign_win_records_the_replaced_own_value() {
+        let mut store = InMemoryClusterReplication::new();
+        let own = hlc(100, 0, "aa");
+        store.write_local(EntityKind::Setting, "ftp_w", b"285", &own);
+        assert_eq!(store.pending_count(0).unwrap(), 1);
+        assert_eq!(store.changes_after(0).unwrap().len(), 1);
+        // A newer foreign value wins and names the replaced own value.
+        let foreign = ReplicatedRecord {
+            kind: EntityKind::Setting,
+            entity_id: "ftp_w".to_string(),
+            hlc: hlc(200, 0, "bb"),
+            payload: b"292".to_vec(),
+        };
+        let outcome = store.apply_remote(&foreign, "aa", 250).unwrap();
+        assert_eq!(outcome, ApplyOutcome::Applied);
+        assert_eq!(
+            store.local_value_of(EntityKind::Setting, "ftp_w").unwrap(),
+            Some("292".to_string())
+        );
+        let replaced = store
+            .latest_replaced()
+            .unwrap()
+            .expect("own value replaced");
+        assert_eq!(replaced.old_value, "285");
+        assert_eq!(replaced.new_value, "292");
+        assert_eq!(replaced.from_device_id, "bb");
+        // The foreign value is raw: it did not take the own device id.
+        assert_eq!(
+            store
+                .meta_hlc(EntityKind::Setting, "ftp_w")
+                .unwrap()
+                .device_id,
+            "bb"
+        );
+        // An older foreign value is stale and changes nothing.
+        let older = ReplicatedRecord {
+            kind: EntityKind::Setting,
+            entity_id: "ftp_w".to_string(),
+            hlc: hlc(150, 0, "cc"),
+            payload: b"300".to_vec(),
+        };
+        assert_eq!(
+            store.apply_remote(&older, "aa", 260).unwrap(),
+            ApplyOutcome::RejectedStale
+        );
+        assert_eq!(
+            store.local_value_of(EntityKind::Setting, "ftp_w").unwrap(),
+            Some("292".to_string())
+        );
+    }
+
+    #[test]
+    fn a_tombstone_forbids_the_ride_and_the_digest_counts_meta_and_tombstones() {
+        let mut store = InMemoryClusterReplication::new();
+        let ride = hlc(10, 0, "aa");
+        store.write_local(EntityKind::Ride, "r1", b"{}", &ride);
+        store.delete_local(EntityKind::Ride, "r1", &hlc(20, 0, "aa"), 20);
+        assert!(store.is_tombstoned(EntityKind::Ride, "r1"));
+        let resurrect = ReplicatedRecord {
+            kind: EntityKind::Ride,
+            entity_id: "r1".to_string(),
+            hlc: hlc(999, 0, "bb"),
+            payload: b"{}".to_vec(),
+        };
+        assert_eq!(
+            store.apply_remote(&resurrect, "aa", 1_000).unwrap(),
+            ApplyOutcome::RejectedTombstoned
+        );
+        let digest = store.digest(EntityKind::Ride).unwrap();
+        assert_eq!(digest.count, 1);
+        assert_eq!(digest.newest_hlc.unwrap().phys_ms, 20);
+        // A foreign delete removes the local copy and leaves the tombstone.
+        store.write_local(
+            EntityKind::Planned,
+            "w@2026-12-27",
+            b"{}",
+            &hlc(30, 0, "aa"),
+        );
+        let delete = RepChange {
+            local_seq: 9,
+            kind: EntityKind::Planned,
+            entity_id: "w@2026-12-27".to_string(),
+            hlc: hlc(40, 0, "bb"),
+            op: ChangeOp::Delete,
+        };
+        assert_eq!(
+            store.apply_remote_delete(&delete, "aa", 40).unwrap(),
+            ApplyOutcome::Applied
+        );
+        assert!(store.is_tombstoned(EntityKind::Planned, "w@2026-12-27"));
+        assert_eq!(store.payload(EntityKind::Planned, "w@2026-12-27"), None);
+    }
+
+    #[test]
+    fn seeding_stamps_records_without_meta_with_the_origin_stamp_once() {
+        let mut seeded = InMemoryClusterReplication::new();
+        seeded
+            .data
+            .lock()
+            .unwrap()
+            .values
+            .insert((EntityKind::Setting, "ftp_w".to_string()), b"285".to_vec());
+        assert_eq!(seeded.seed_missing_meta("aa").unwrap(), 1);
+        // Idempotent: a second seed writes nothing.
+        assert_eq!(seeded.seed_missing_meta("aa").unwrap(), 0);
+        let meta = seeded.meta_hlc(EntityKind::Setting, "ftp_w").unwrap();
+        assert_eq!((meta.phys_ms, meta.logical), (0, 0));
+        assert_eq!(meta.device_id, "aa");
+        let changes = seeded.changes_after(0).unwrap();
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].op, ChangeOp::Upsert);
+    }
+}

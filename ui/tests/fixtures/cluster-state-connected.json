@@ -36,7 +36,25 @@
       "pairedAtMs": 1798342697000,
       "keyPinned": true,
       "connected": true,
-      "lastSeenAgeMs": 400
+      "lastSeenAgeMs": 400,
+      "replication": {
+        "state": "current",
+        "pendingCount": 0,
+        "lastConvergedAtMs": 1798342697318,
+        "lastHlc": {
+          "physMs": 1798342697318,
+          "logical": 0,
+          "deviceShortId": "8f3c"
+        },
+        "lastReplaced": {
+          "key": "ftp",
+          "oldValue": "285",
+          "newValue": "292",
+          "fromDeviceId": "a41f0b2c3d4e5f60718293a4b5c6d7e8",
+          "fromDeviceName": "Pixel 8",
+          "atMs": 1798342697000
+        }
+      }
     },
     {
       "deviceId": "b07d2e4f6a8c0e1f2a3b4c5d6e7f8a9b",
@@ -45,11 +63,22 @@
       "pairedAtMs": 1798342697000,
       "keyPinned": false,
       "connected": false,
-      "lastSeenAgeMs": 12400
+      "lastSeenAgeMs": 12400,
+      "replication": {
+        "state": "pending",
+        "pendingCount": 3,
+        "lastConvergedAtMs": 1798342690000,
+        "lastHlc": {
+          "physMs": 1798342691000,
+          "logical": 1,
+          "deviceShortId": "8f3c"
+        },
+        "lastReplaced": null
+      }
     }
   ],
   "refused": [],
   "pairing": null,
-  "protocolVersion": 1,
-  "dataVersion": 35
+  "protocolVersion": 2,
+  "dataVersion": 36
 }

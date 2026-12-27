@@ -418,6 +418,21 @@ impl TlsConn {
         }
     }
 
+    /// Read and discard whatever the peer already sent (bounded to a few
+    /// frames of 20 ms). A socket that is closed with unread data in its
+    /// receive buffer answers with a RST, which would discard the `Refuse`
+    /// frame the peer is about to read; draining first lets the close be a
+    /// clean FIN (CLU-22).
+    pub fn drain_pending(&mut self) {
+        self.set_read_timeout(Some(Duration::from_millis(20)));
+        for _ in 0..64 {
+            if self.read_frame().is_err() {
+                break;
+            }
+        }
+        self.set_read_timeout(Some(HANDSHAKE_TIMEOUT));
+    }
+
     /// Shut the connection down immediately (both directions).
     pub fn shutdown(&mut self) {
         let _ = self.sock().shutdown(Shutdown::Both);

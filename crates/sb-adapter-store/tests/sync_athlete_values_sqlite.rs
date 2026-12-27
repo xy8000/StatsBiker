@@ -329,9 +329,9 @@ fn migration_34_applies_on_a_fresh_store_and_on_a_store_at_33() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 35, "migration 35 is recorded in user_version");
+    assert_eq!(version, 36, "migration 35 is recorded in user_version");
     // Rewind to a store at 33: only the two migration-34 tables are gone.
-    raw.execute_batch("DROP TABLE sync_athlete_value_proposals; DROP TABLE sync_athlete_values; DROP TABLE cluster_peers; DROP TABLE cluster_self;")
+    raw.execute_batch("DROP TABLE sync_athlete_value_proposals; DROP TABLE sync_athlete_values; DROP TABLE cluster_replication_cursors; DROP TABLE cluster_replication_replaced; DROP TABLE cluster_replication_tombstones; DROP TABLE cluster_replication_meta; DROP TABLE cluster_peers; DROP TABLE cluster_self;")
         .unwrap();
     raw.pragma_update(None, "user_version", 33).unwrap();
     drop(raw);
@@ -341,7 +341,7 @@ fn migration_34_applies_on_a_fresh_store_and_on_a_store_at_33() {
         .unwrap()
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 35, "the store migrated from 33 to 35");
+    assert_eq!(version, 36, "the store migrated from 33 to 35");
     assert_eq!(
         store.athlete_value_direction(DESTINATION).unwrap(),
         AthleteValueDirection::Off

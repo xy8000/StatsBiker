@@ -19,6 +19,12 @@
 //!   messages; five wrong codes invalidate the session.
 //! * `unpair` removes the trust row, sends `Refuse { not in the trust list }`
 //!   on the open connection and closes it. It is never a remote wipe.
+//! * **replication** (replication plan §4.4): every installed link (only
+//!   after `Accepted` or `PairConfirm`) runs its own replication lane on the
+//!   same connection reader — `RepHello`, `RepRecord`/`RepChunk`, `RepAck`,
+//!   `RepDigest` — never on the ride lane (PLT-05). The lane reads the
+//!   replication store at its own tick and after each frame; a link that is
+//!   not in the trust list never gets that far.
 
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
@@ -29,14 +35,16 @@ use std::time::{Duration, Instant};
 
 use sb_ports::{
     CLUSTER_PROTOCOL_VERSION, ClockPort, ClusterDiscoveryPort, ClusterIdentityPort,
-    ClusterPeerLink, ClusterPlatform, ClusterServicePort, ClusterSnapshot, ClusterTransportKind,
-    ClusterTrustStorePort, PairingCode, PeerAdvert, PortError, RefusalReason, RefusedPeer,
+    ClusterPeerLink, ClusterPlatform, ClusterReplicationStorePort, ClusterServicePort,
+    ClusterSnapshot, ClusterTransportKind, ClusterTrustStorePort, EntityKind, PairingCode,
+    PeerAdvert, PeerReplicationState, PortError, RefusalReason, RefusedPeer, ReplicationState,
     SecretPort, ThisDevice, TrustedPeer, is_pairing_code,
 };
 use spake2::{Ed25519Group, Identity, Password, Spake2};
 
 use crate::identity::ensure_device_identity;
 use crate::protocol::{Frame, HelloIntent, PairResponse};
+use crate::replication::{EngineOutput, ReplicationEngine};
 use crate::transport::{TlsConn, cert_der_from_pem, detect_local_transport, ensure_provider};
 use crate::trust::{
     Confirmation, PairingSession, confirm_hash, der_to_pem, hex_decode, hex_encode, sha256_hex,
@@ -74,8 +82,8 @@ pub struct ClusterConfig {
 }
 
 impl ClusterConfig {
-    /// The production defaults for `name`/`platform`: wire protocol 1, bind
-    /// `0.0.0.0`, preferred port 47820.
+    /// The production defaults for `name`/`platform`: the build's wire
+    /// protocol (2), bind `0.0.0.0`, preferred port 47820.
     pub fn new(name: &str, platform: ClusterPlatform, data_version: u32) -> Self {
         Self {
             name: name.to_string(),
@@ -124,6 +132,9 @@ struct ServiceState {
 struct Inner {
     trust: Mutex<Box<dyn ClusterTrustStorePort + Send>>,
     discovery: Mutex<Box<dyn ClusterDiscoveryPort + Send>>,
+    /// The replication store of this device (rides, settings, templates,
+    /// planned entries, meta, tombstones, cursors).
+    replication: Mutex<Box<dyn ClusterReplicationStorePort + Send>>,
     clock: Arc<dyn ClockPort + Send + Sync>,
     config: ClusterConfig,
     cert_der: Vec<u8>,
@@ -204,6 +215,105 @@ impl Inner {
             })
     }
 
+    /// Run one step against the replication store under its lock.
+    fn with_replication<R>(
+        &self,
+        step: impl FnOnce(&mut dyn ClusterReplicationStorePort) -> R,
+    ) -> Option<R> {
+        let mut guard = self.replication.lock().ok()?;
+        Some(step(guard.as_mut()))
+    }
+
+    /// Send an engine step's frames on the link and log them. Answers whether
+    /// the channel is still usable.
+    ///
+    /// The frames are logged **before** the connection lock is taken: the lock
+    /// order is `state` → `conn` (as in `close_link` and `Drop`), never the
+    /// other way round — logging inside the connection lock would deadlock
+    /// against a service being dropped while the lane sends.
+    fn send_engine_output(&self, conn: &Arc<Mutex<TlsConn>>, output: EngineOutput) -> bool {
+        let mut frames = output.frames;
+        if let Some(reason) = output.refuse {
+            frames.push(Frame::Refuse {
+                reason: reason.word().to_string(),
+            });
+        }
+        for frame in &frames {
+            self.log_frame("tx", frame);
+        }
+        let Ok(mut guard) = conn.lock() else {
+            return false;
+        };
+        for frame in &frames {
+            if guard.write_frame(frame).is_err() {
+                return false;
+            }
+        }
+        !output.close
+    }
+
+    /// The replication state of every paired peer (replication plan §4.6):
+    /// `blocked` beats `stale`, `stale` is a peer that is not connected,
+    /// `pending` means the peer has not confirmed everything, `current` is
+    /// the converged connected peer.
+    fn replication_states(
+        &self,
+        paired: &[TrustedPeer],
+        links: &[ClusterPeerLink],
+    ) -> Vec<PeerReplicationState> {
+        let Ok(store) = self.replication.lock() else {
+            return Vec::new();
+        };
+        let cursors = store.cursors().unwrap_or_default();
+        let latest_replaced = store.latest_replaced().ok().flatten();
+        let last_hlc = EntityKind::ALL
+            .iter()
+            .filter_map(|kind| store.digest(*kind).ok())
+            .filter_map(|digest| digest.newest_hlc)
+            .max_by(|a, b| a.order(b));
+        paired
+            .iter()
+            .map(|peer| {
+                let cursor = cursors
+                    .iter()
+                    .find(|cursor| cursor.device_id == peer.device_id);
+                let (peer_acked, last_converged_at_ms, stored_state) = match cursor {
+                    Some(cursor) => (
+                        cursor.peer_acked_local_seq,
+                        cursor.last_converged_at_ms,
+                        cursor.state,
+                    ),
+                    None => (0, None, ReplicationState::Pending),
+                };
+                let pending_count = store.pending_count(peer_acked).unwrap_or(0);
+                let connected = links
+                    .iter()
+                    .find(|link| link.device_id == peer.device_id)
+                    .map(|link| link.connected)
+                    .unwrap_or(false);
+                let state = if stored_state == ReplicationState::Blocked {
+                    ReplicationState::Blocked
+                } else if !connected {
+                    ReplicationState::Stale
+                } else if stored_state == ReplicationState::Current && pending_count == 0 {
+                    ReplicationState::Current
+                } else {
+                    ReplicationState::Pending
+                };
+                PeerReplicationState {
+                    device_id: peer.device_id.clone(),
+                    state,
+                    pending_count,
+                    last_converged_at_ms,
+                    last_hlc: last_hlc.clone(),
+                    last_replaced: latest_replaced
+                        .clone()
+                        .filter(|replaced| replaced.from_device_id == peer.device_id),
+                }
+            })
+            .collect()
+    }
+
     fn snapshot(&self) -> ClusterSnapshot {
         let now_ms = self.now_ms();
         let this_device = self.device();
@@ -230,6 +340,7 @@ impl Inner {
                 pairing: None,
                 protocol_version: self.config.proto_version,
                 data_version: self.config.data_version,
+                replication: Vec::new(),
             };
         };
         let pairing = state
@@ -250,7 +361,7 @@ impl Inner {
         for device_id in state.last_seen.keys() {
             device_ids.insert(device_id.clone());
         }
-        let links = device_ids
+        let links: Vec<ClusterPeerLink> = device_ids
             .into_iter()
             .map(|device_id| {
                 let (connected, last_seen_ms) = match state.links.get(&device_id) {
@@ -264,6 +375,7 @@ impl Inner {
                 }
             })
             .collect();
+        let replication = self.replication_states(&paired, &links);
         ClusterSnapshot {
             this_device,
             nearby,
@@ -273,6 +385,7 @@ impl Inner {
             pairing,
             protocol_version: self.config.proto_version,
             data_version: self.config.data_version,
+            replication,
         }
     }
 
@@ -346,6 +459,18 @@ impl Inner {
     ) {
         let mut last_ping = Instant::now();
         let mut last_rx = Instant::now();
+        // The replication lane of this channel (replication plan §4.4): it
+        // starts with `RepHello` only because this link was installed after
+        // `Accepted` / `PairConfirm` — never before trust (CLU-22).
+        let own_id = self.device().id;
+        let mut engine = ReplicationEngine::new(&own_id, &device_id);
+        let began = self
+            .with_replication(|store| engine.begin(store, self.now_ms()))
+            .unwrap_or_default();
+        // A failed write does not end the reader at once: the peer may have
+        // sent `Refuse` just before closing, and that frame still has to be
+        // read (the refused row would otherwise never be recorded).
+        let mut can_send = self.send_engine_output(&conn, began);
         loop {
             if closed.load(Ordering::SeqCst) || self.stop.load(Ordering::SeqCst) {
                 break;
@@ -385,21 +510,51 @@ impl Inner {
                             self.record_refused(&device_id, &name, platform, reason);
                             break;
                         }
+                        Frame::RepHello { .. }
+                        | Frame::RepRecord { .. }
+                        | Frame::RepChunk { .. }
+                        | Frame::RepAck { .. }
+                        | Frame::RepDigest { .. } => {
+                            self.note_link_seen(&device_id, link_id);
+                            let output = self
+                                .with_replication(|store| {
+                                    engine.on_frame(&frame, store, self.now_ms())
+                                })
+                                .unwrap_or_default();
+                            if can_send && !self.send_engine_output(&conn, output) {
+                                can_send = false;
+                            }
+                        }
                         _ => break,
                     }
                 }
                 LinkStep::Idle => {}
             }
-            if last_ping.elapsed() >= PING_INTERVAL {
+            // The lane's own tick: send what changed since the last one and
+            // exchange the digests once quiescent. A broken writer keeps
+            // reading (for the peer's `Refuse`) but stops sending.
+            if engine.is_failed() {
+                can_send = false;
+            }
+            if can_send {
+                let output = self
+                    .with_replication(|store| engine.tick(store, self.now_ms()))
+                    .unwrap_or_default();
+                if !self.send_engine_output(&conn, output) {
+                    can_send = false;
+                }
+            }
+            if can_send && last_ping.elapsed() >= PING_INTERVAL {
                 let sent = conn
                     .lock()
                     .map(|mut guard| guard.write_frame(&Frame::Ping).is_ok())
                     .unwrap_or(false);
                 if !sent {
-                    break;
+                    can_send = false;
+                } else {
+                    self.log_frame("tx", &Frame::Ping);
+                    last_ping = Instant::now();
                 }
-                self.log_frame("tx", &Frame::Ping);
-                last_ping = Instant::now();
             }
             if last_rx.elapsed() > PING_TIMEOUT
                 && let Ok(mut state) = self.state.lock()
@@ -407,6 +562,11 @@ impl Inner {
                 && link.link_id == link_id
             {
                 link.connected = false;
+            }
+            // A reader that can no longer send gives the peer's `Refuse` a
+            // few seconds, then ends the lane.
+            if !can_send && last_rx.elapsed() > PING_TIMEOUT {
+                break;
             }
         }
         if let Ok(mut state) = self.state.lock()
@@ -919,6 +1079,9 @@ impl Inner {
                 };
                 let _ = conn.write_frame(&frame);
                 self.log_frame("tx", &frame);
+                // Drain the peer's in-flight frames before the close so the
+                // Refuse is read instead of a RST discarding it.
+                conn.drain_pending();
             }
             conn.shutdown();
         }
@@ -991,6 +1154,7 @@ impl ClusterService {
         mut trust: Box<dyn ClusterTrustStorePort + Send>,
         secrets: &mut dyn SecretPort,
         discovery: Box<dyn ClusterDiscoveryPort + Send>,
+        replication: Box<dyn ClusterReplicationStorePort + Send>,
         clock: Arc<dyn ClockPort + Send + Sync>,
     ) -> Result<Self, PortError> {
         ensure_provider();
@@ -1015,6 +1179,7 @@ impl ClusterService {
         let inner = Arc::new(Inner {
             trust: Mutex::new(trust),
             discovery: Mutex::new(discovery),
+            replication: Mutex::new(replication),
             clock,
             config,
             cert_der: cert_der.clone(),
@@ -1234,6 +1399,7 @@ mod tests {
             Box::new(sb_testkit::InMemoryClusterTrust::new()),
             &mut secrets,
             Box::new(sb_testkit::InMemoryClusterDiscovery::new()),
+            Box::new(sb_testkit::InMemoryClusterReplication::new()),
             clock,
         )
         .expect("the service opens on loopback");
@@ -1268,7 +1434,7 @@ mod tests {
         assert!(snapshot.refused.is_empty());
         assert!(snapshot.links.is_empty());
         assert!(snapshot.pairing.is_none());
-        assert_eq!(snapshot.protocol_version, 1);
+        assert_eq!(snapshot.protocol_version, 2);
         assert_eq!(snapshot.data_version, 35);
         service.refresh_discovery();
         assert!(service.start_pairing().pairing.is_none());
@@ -1299,6 +1465,7 @@ mod tests {
             Box::new(sb_testkit::InMemoryClusterTrust::new()),
             &mut secrets,
             Box::new(sb_testkit::InMemoryClusterDiscovery::new()),
+            Box::new(sb_testkit::InMemoryClusterReplication::new()),
             clock,
         )
         .expect("the host opens on loopback");
@@ -1324,7 +1491,7 @@ mod tests {
         )
         .unwrap();
         conn.write_frame(&Frame::Hello {
-            proto: 1,
+            proto: 2,
             data: 35,
             device_id: client_id.to_string(),
             name: "Intruder".to_string(),
@@ -1348,7 +1515,7 @@ mod tests {
             joiner_id: client_id,
             host_fingerprint: &host_fingerprint,
             joiner_fingerprint: &client_fingerprint,
-            proto_version: 1,
+            proto_version: 2,
             data_version: 35,
         };
         let response = PairResponse {
@@ -1377,7 +1544,7 @@ mod tests {
         )
         .unwrap();
         conn.write_frame(&Frame::Hello {
-            proto: 1,
+            proto: 2,
             data: 35,
             device_id: client_id.to_string(),
             name: "Intruder".to_string(),

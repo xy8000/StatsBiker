@@ -3,8 +3,9 @@
 //! `serde_json`.
 
 use sb_app::{
-    ClusterPairedPeerView, ClusterPairingView, ClusterPeerView, ClusterPlatform, ClusterStateView,
-    ClusterTransportKind, PeerAdvert, RefusalReason, RefusedPeer, ThisDevice, TrustedPeer,
+    ClusterHlcView, ClusterPairedPeerView, ClusterPairingView, ClusterPeerView, ClusterPlatform,
+    ClusterReplacedValueView, ClusterReplicationView, ClusterStateView, ClusterTransportKind,
+    PeerAdvert, RefusalReason, RefusedPeer, ReplicationState, ThisDevice, TrustedPeer,
 };
 use sb_ipc::cluster_state_dto;
 
@@ -22,8 +23,8 @@ fn view_with_pairing() -> ClusterStateView {
                 id: "a41f2a3b4c5d6e7f8091a2b3c4d5e9a41".to_string(),
                 name: "Pixel 8".to_string(),
                 platform: ClusterPlatform::Phone,
-                proto_version: 1,
-                data_version: 35,
+                proto_version: 2,
+                data_version: 36,
                 port: 47820,
                 addresses: vec!["192.168.0.20".to_string()],
                 transport: ClusterTransportKind::Wifi,
@@ -45,8 +46,8 @@ fn view_with_pairing() -> ClusterStateView {
             valid_for_ms: 84_000,
             rolls_in_ms: 12_000,
         }),
-        protocol_version: 1,
-        data_version: 35,
+        protocol_version: 2,
+        data_version: 36,
     }
 }
 
@@ -81,8 +82,8 @@ fn the_golden_json_uses_the_exact_camel_case_field_names_and_words() {
             "reason": "not in the trust list"
         }],
         "pairing": {"code": "418907", "validForMs": 84_000, "rollsInMs": 12_000},
-        "protocolVersion": 1,
-        "dataVersion": 35
+        "protocolVersion": 2,
+        "dataVersion": 36
     });
     assert_eq!(json, expected);
     // And the serialised form parses back as the same JSON object (keys and
@@ -109,12 +110,24 @@ fn pairing_and_unknown_values_serialise_as_null() {
         key_pinned: true,
         connected: true,
         last_seen_age_ms: None,
+        replication: ClusterReplicationView::default(),
     }];
     let json = serde_json::to_value(cluster_state_dto(&view)).unwrap();
     assert_eq!(json["pairing"], serde_json::Value::Null);
     assert_eq!(json["paired"][0]["keyPinned"], serde_json::json!(true));
     assert_eq!(json["paired"][0]["connected"], serde_json::json!(true));
     assert_eq!(json["paired"][0]["lastSeenAgeMs"], serde_json::Value::Null);
+    // The replication object is always present; its optional fields are null.
+    assert_eq!(
+        json["paired"][0]["replication"],
+        serde_json::json!({
+            "state": "stale",
+            "pendingCount": 0,
+            "lastConvergedAtMs": null,
+            "lastHlc": null,
+            "lastReplaced": null
+        })
+    );
     assert_eq!(
         json["paired"][0]["pairedAtMs"],
         serde_json::json!(1_798_342_697_000i64)
@@ -125,6 +138,77 @@ fn pairing_and_unknown_values_serialise_as_null() {
     assert!(!text.contains("cert_fingerprint"));
     assert!(!text.contains("certFingerprint"));
     assert!(!text.contains("BEGIN CERTIFICATE"));
+}
+
+/// The replication block of one paired peer with every field filled — the
+/// exact golden of replication plan §4.6.
+#[test]
+fn a_filled_replication_object_serialises_the_documented_camel_case_fields() {
+    let mut view = view_with_pairing();
+    view.paired = vec![ClusterPairedPeerView {
+        peer: TrustedPeer {
+            device_id: "a41f0b2c3d4e5f60718293a4b5c6d7e8".to_string(),
+            name: "Pixel 8".to_string(),
+            platform: ClusterPlatform::Phone,
+            cert_fingerprint: "ab".repeat(32),
+            cert_pem: "pem".to_string(),
+            paired_at_ms: 1_798_342_697_000,
+        },
+        key_pinned: true,
+        connected: true,
+        last_seen_age_ms: Some(400),
+        replication: ClusterReplicationView {
+            state: ReplicationState::Current,
+            pending_count: 0,
+            last_converged_at_ms: Some(1_798_342_697_318),
+            last_hlc: Some(ClusterHlcView {
+                phys_ms: 1_798_342_697_318,
+                logical: 0,
+                device_short_id: "8f3c".to_string(),
+            }),
+            last_replaced: Some(ClusterReplacedValueView {
+                key: "ftp".to_string(),
+                old_value: "285".to_string(),
+                new_value: "292".to_string(),
+                from_device_id: "a41f0b2c3d4e5f60718293a4b5c6d7e8".to_string(),
+                from_device_name: "Pixel 8".to_string(),
+                at_ms: 1_798_342_697_000,
+            }),
+        },
+    }];
+    let dto = cluster_state_dto(&view);
+    let json = serde_json::to_value(&dto).unwrap();
+    assert_eq!(
+        json["paired"][0]["replication"],
+        serde_json::json!({
+            "state": "current",
+            "pendingCount": 0,
+            "lastConvergedAtMs": 1_798_342_697_318i64,
+            "lastHlc": {"physMs": 1_798_342_697_318i64, "logical": 0, "deviceShortId": "8f3c"},
+            "lastReplaced": {
+                "key": "ftp",
+                "oldValue": "285",
+                "newValue": "292",
+                "fromDeviceId": "a41f0b2c3d4e5f60718293a4b5c6d7e8",
+                "fromDeviceName": "Pixel 8",
+                "atMs": 1_798_342_697_000i64
+            }
+        })
+    );
+    // Every state word is the contract word.
+    for (state, word) in [
+        (ReplicationState::Current, "current"),
+        (ReplicationState::Pending, "pending"),
+        (ReplicationState::Stale, "stale"),
+        (ReplicationState::Blocked, "blocked"),
+    ] {
+        let mut variant = view.clone();
+        variant.paired[0].replication.state = state;
+        variant.paired[0].replication.pending_count = 3;
+        let dto = cluster_state_dto(&variant);
+        assert_eq!(dto.paired[0].replication.state, word);
+        assert_eq!(dto.paired[0].replication.pending_count, 3);
+    }
 }
 
 #[test]

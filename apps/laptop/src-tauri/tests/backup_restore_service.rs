@@ -223,7 +223,7 @@ fn backup_store_writes_a_v2_document_and_refuses_bad_destinations() {
     let bytes = fs::read(&target).expect("the backup file exists");
     assert_eq!(bytes.len() as u64, written.byte_count);
     let parsed: serde_json::Value = serde_json::from_slice(&bytes).expect("the backup is JSON");
-    assert_eq!(parsed["format_version"], 2);
+    assert_eq!(parsed["format_version"], 3);
     assert_eq!(
         parsed["rides"].as_array().expect("rides is an array").len(),
         1
@@ -292,7 +292,7 @@ fn restore_backup_refuses_without_confirmation_a_bad_source_and_a_newer_document
     // A newer format version is refused non-retryably before any write; the
     // store stays fresh and the directory is untouched.
     let newer = backup_dir.path().join("newer.json");
-    write_document(&newer, r#"{"format_version":3,"rides":[]}"#);
+    write_document(&newer, r#"{"format_version":4,"rides":[]}"#);
     let error = shell
         .restore_backup(newer.to_str().unwrap(), true)
         .expect_err("a newer document is refused");
@@ -384,7 +384,7 @@ fn a_successful_restore_into_a_fresh_dir_answers_the_report_and_reopens_with_the
     let report = shell
         .restore_backup(backup.to_str().unwrap(), true)
         .expect("the restore succeeds into the fresh directory");
-    assert_eq!(report.format_version, 2);
+    assert_eq!(report.format_version, 3);
     assert_eq!(report.rides, 1);
     assert_eq!(report.templates, 5);
     assert!(report.settings);

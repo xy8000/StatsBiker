@@ -23,6 +23,7 @@ pub mod backup_files;
 pub mod capabilities;
 pub mod clock;
 pub mod cluster;
+pub mod cluster_replication;
 pub mod duplicates;
 pub mod error;
 pub mod error_reports;
@@ -60,6 +61,11 @@ pub use cluster::{
     PAIRING_CODE_LEN, PAIRING_CODE_VALID_MS, PAIRING_MAX_ATTEMPTS, PAIRING_ROLL_MS,
     PAIRING_VALID_ROLLS, PairingCode, PeerAdvert, RefusalReason, RefusedPeer, ThisDevice,
     TrustedPeer, is_pairing_code, pairing_view, short_id,
+};
+pub use cluster_replication::{
+    ApplyOutcome, ChangeOp, ClusterReplicationStorePort, EntityKind, Hlc, KindDigest, PeerCursor,
+    PeerReplicationState, REP_CHUNK_RAW_BYTES, REP_VERSION, RepChange, ReplacedValue,
+    ReplicatedRecord, ReplicationState, decide_apply, decide_delete,
 };
 pub use duplicates::{
     DUPLICATE_REASON_SAME_CONTENT_HASH, DUPLICATE_REASON_SAME_START_AND_DEVICES,

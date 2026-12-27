@@ -13,6 +13,7 @@ pub mod athlete_value_client;
 pub mod budget;
 pub mod capabilities;
 pub mod cluster;
+pub mod cluster_replication;
 pub mod duplicates;
 pub mod error_reports;
 pub mod fake_intervals;
@@ -63,6 +64,7 @@ pub use cluster::{
     FAKE_PAIRING_CODE, FakeClock, FakeClusterIdentity, FakeClusterLink, FakeClusterService,
     InMemoryClusterDiscovery, InMemoryClusterTrust, fake_this_device,
 };
+pub use cluster_replication::InMemoryClusterReplication;
 pub use duplicates::duplicates_port_contract;
 pub use error_reports::InMemoryErrorReports;
 pub use fake_intervals::{

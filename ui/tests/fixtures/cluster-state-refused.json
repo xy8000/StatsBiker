@@ -36,6 +36,6 @@
     }
   ],
   "pairing": null,
-  "protocolVersion": 1,
-  "dataVersion": 35
+  "protocolVersion": 2,
+  "dataVersion": 36
 }

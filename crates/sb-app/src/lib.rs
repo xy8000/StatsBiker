@@ -26,6 +26,7 @@
 
 pub mod backup;
 pub mod cluster;
+pub mod cluster_replication;
 pub mod connection_log_export;
 pub mod detail;
 pub mod device_forgetting;
@@ -78,6 +79,11 @@ pub use cluster::{
     PAIRING_ROLL_EVERY_MS, PAIRING_VALID_FOR_MS, build_view, cancel_pairing, cluster_state,
     connect, disconnect, ensure_identity, link_class_word, link_of, pair_with_code,
     pairing_is_live, platform_word, refresh_discovery, short_id, start_pairing, unpair,
+};
+pub use cluster_replication::{
+    ClusterHlcView, ClusterReplacedValueView, ClusterReplicationView, ReplicationState,
+    peer_replication_view, replaced_key, replaced_value_view, replication_state_line,
+    value_key_word,
 };
 pub use connection_log_export::{
     ConnectionLogExportFormat, ConnectionLogPreview, StoredConnectionLog, connection_log_preview,

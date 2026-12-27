@@ -31,7 +31,7 @@ use crate::error::PortError;
 /// `ride_sync_conflict_fields`, `sync_audit_log`, `sync_credentials`,
 /// `sync_remote_checks`). A reader refuses a newer version and accepts 1 and 2;
 /// a format-1 document is never silently relabelled as 2.
-pub const FULL_STORE_FORMAT_VERSION: u32 = 2;
+pub const FULL_STORE_FORMAT_VERSION: u32 = 3;
 
 /// The read-only full-store dump port (BE-43, DATA-12, Q34 = a).
 ///

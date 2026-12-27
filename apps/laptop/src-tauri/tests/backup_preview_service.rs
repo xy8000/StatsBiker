@@ -188,18 +188,18 @@ fn restore_preview_reads_the_documents_facts_and_refuses_a_newer_format_before_a
     // A newer format version is refused non-retryably, naming the version, and
     // the store is untouched (a fresh store stays fresh).
     let newer = source.path().join("newer.json");
-    write(&newer, "{\"format_version\": 3, \"rides\": []}");
+    write(&newer, "{\"format_version\": 4, \"rides\": []}");
     let error = shell
         .restore_preview(newer.to_str().unwrap())
         .expect_err("a newer format is refused");
     assert!(!error.retryable, "{}", error.message);
     assert!(
-        error.message.contains("format version 3"),
+        error.message.contains("format version 4"),
         "{}",
         error.message
     );
     assert!(
-        error.message.contains("format version 2"),
+        error.message.contains("format version 3"),
         "{}",
         error.message
     );

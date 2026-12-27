@@ -17,9 +17,11 @@
 //!   connected and why it was refused; each paired row knows `keyPinned`,
 //!   `connected` and `lastSeenAgeMs`.
 //!
-//! No data moves before trust (there is no record channel in the MVP) and
-//! `unpair` is never a remote wipe: it revokes local trust and stops the
-//! connection; the other device keeps its store.
+//! No data moves before trust: the replication of `sb-cluster` only starts on
+//! a channel where `Accepted` flowed, and `unpair` is never a remote wipe —
+//! it revokes local trust and stops the connection; the other device keeps
+//! its store. Each paired row carries the replication view of its peer
+//! (`ClusterReplicationView`, replication plan §4.6).
 
 use sb_ports::{
     CLUSTER_PROTOCOL_VERSION, ClockPort, ClusterIdentityPort, ClusterPeerLink, ClusterPlatform,
@@ -28,6 +30,7 @@ use sb_ports::{
     is_pairing_code, pairing_view,
 };
 
+use crate::cluster_replication::{ClusterReplicationView, peer_replication_view};
 use crate::error::AppError;
 
 /// One discovered device as the use case aggregates it: the advert plus the
@@ -49,6 +52,9 @@ pub struct ClusterPairedPeerView {
     pub key_pinned: bool,
     pub connected: bool,
     pub last_seen_age_ms: Option<u64>,
+    /// The replication status of this peer (always present; a peer without
+    /// any exchange reads `stale`, `0 pending`).
+    pub replication: ClusterReplicationView,
 }
 
 /// The running pairing session with its DTO-near window numbers.
@@ -213,11 +219,16 @@ pub fn build_view(snapshot: &ClusterSnapshot, clock: &dyn ClockPort) -> ClusterS
         .iter()
         .map(|peer| {
             let (connected, last_seen_age_ms) = snapshot.link_of(&peer.device_id);
+            let replication = match snapshot.replication_of(&peer.device_id) {
+                Some(state) => peer_replication_view(state, &peer.name),
+                None => ClusterReplicationView::default(),
+            };
             ClusterPairedPeerView {
                 peer: peer.clone(),
                 key_pinned: !peer.cert_fingerprint.trim().is_empty(),
                 connected,
                 last_seen_age_ms,
+                replication,
             }
         })
         .collect();
@@ -313,7 +324,7 @@ mod tests {
             name: "Pixel 8".to_string(),
             platform: ClusterPlatform::Phone,
             proto_version: 1,
-            data_version: 35,
+            data_version: 36,
             port: 47820,
             addresses: vec!["192.168.0.20".to_string()],
             transport: ClusterTransportKind::Wifi,
@@ -343,6 +354,18 @@ mod tests {
             cert_pem: "-----BEGIN CERTIFICATE-----\nfoo\n-----END CERTIFICATE-----\n".to_string(),
             paired_at_ms: now_ms - 5_000,
         });
+        service.set_replication_state(sb_ports::PeerReplicationState {
+            device_id: peer().id,
+            state: sb_ports::ReplicationState::Pending,
+            pending_count: 2,
+            last_converged_at_ms: Some(now_ms - 1_000),
+            last_hlc: Some(sb_ports::Hlc {
+                phys_ms: (now_ms - 500) as u64,
+                logical: 1,
+                device_id: "9c1f0b2c3d4e5f60718293a4b5c6d8f3c".to_string(),
+            }),
+            last_replaced: None,
+        });
         service.add_refused(RefusedPeer {
             device_id: "ffff".to_string(),
             name: "ThinkPad".to_string(),
@@ -364,8 +387,20 @@ mod tests {
         assert_eq!(pairing.code, FAKE_PAIRING_CODE);
         assert_eq!(pairing.valid_for_ms, 120_000);
         assert_eq!(pairing.rolls_in_ms, 30_000);
-        assert_eq!(state.protocol_version, 1);
-        assert_eq!(state.data_version, 35);
+        assert_eq!(state.protocol_version, 2);
+        assert_eq!(state.data_version, 36);
+        let replication = &state.paired[0].replication;
+        assert_eq!(replication.state, sb_ports::ReplicationState::Pending);
+        assert_eq!(replication.pending_count, 2);
+        assert_eq!(replication.last_converged_at_ms, Some(now_ms - 1_000));
+        assert_eq!(
+            replication
+                .last_hlc
+                .as_ref()
+                .map(|hlc| hlc.device_short_id.as_str()),
+            Some("8f3c")
+        );
+        assert!(replication.last_replaced.is_none());
         assert!(service.snapshot_reads() > 0);
     }
 
@@ -521,8 +556,9 @@ mod tests {
                 code: "418907".to_string(),
                 issued_at_ms: 2_000_000,
             }),
-            protocol_version: 1,
-            data_version: 35,
+            protocol_version: 2,
+            data_version: 36,
+            replication: Vec::new(),
         };
         assert_eq!(link_class_word(&wired_snapshot), "wired");
         assert!(pairing_is_live(&wired_snapshot, 2_030_000));
@@ -545,7 +581,7 @@ mod tests {
             reason: RefusalReason::CodeExpired,
         });
         let view = refresh_discovery(&service, &clock).unwrap();
-        assert_eq!(view.protocol_version, 1);
+        assert_eq!(view.protocol_version, 2);
         // The fake keeps its own lists; the view reflects the snapshot.
         assert_eq!(view.nearby.len(), 1);
         assert_eq!(view.paired.len(), 1);
@@ -571,7 +607,8 @@ mod tests {
             links: Vec::new(),
             pairing: None,
             protocol_version: 0,
-            data_version: 35,
+            data_version: 36,
+            replication: Vec::new(),
         };
         assert_eq!(link_class_word(&snapshot), "wifi");
         assert_eq!(platform_word(&snapshot), "phone");

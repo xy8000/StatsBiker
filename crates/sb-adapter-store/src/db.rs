@@ -33,7 +33,7 @@
 //! `ride_hr_zone_times` table (BE-39, ANA-12, Q35 = b), backfilling the rows
 //! for finalised rides whose header carries a max HR; migration 17 adds the
 //! `ride_merges` table behind duplicate detection and merge
-//! (BE-41, DATA-07, Q36 = b); migration 18 adds the `settings.retention_policy` setting, the insert-only `ride_deletions` tombstone table and replaces every ride table's `no_delete` trigger with the tombstone-conditioned form of ADR-0004 as amended ("immutable while it exists; deletion only through the explicit confirmed path", BE-42, DATA-09, Q30 = a); migration 19 adds `settings.athlete_name` (operator request 2026-12-20); migration 20 adds the typed `sync_switches` table behind [`SyncSwitchesPort`](sb_ports::SyncSwitchesPort) (BE-53, SYNC-16); migration 21 adds `sync_queue`, `ride_sync_state` and the append-only `sync_audit_log` behind [`SyncQueuePort`](sb_ports::SyncQueuePort) (BE-58, SYNC-02, SYNC-07, D-V4-11, ADR-0023); migration 22 adds the typed `sync_credentials` table behind [`SyncCredentialsPort`](sb_ports::SyncCredentialsPort) — the keystore reference and the key's last four characters, never the key (BE-61, SYNC-09, D-V4-12); migration 23 adds the conflict record behind [`SyncQueuePort`](sb_ports::SyncQueuePort) — `ride_sync_conflicts` and the insert-only `ride_sync_conflict_fields` evidence (BE-65, SYNC-05, D-V4-11); migration 24 replaces the conflict-field `no_delete` trigger with its tombstone-conditioned form so the confirmed delete clears the ride's working sync rows with its tombstone (BE-67, SYNC-13); migration 25 adds the typed `sync_remote_checks` table behind [`SyncRemoteCheckPort`](sb_ports::SyncRemoteCheckPort) — the per-destination instant of the last remote-check pass (BE-65 follow-up, SYNC-05); migration 26 adds the typed `trainer_gear_watts` table behind [`TrainerGearWattsPort`](sb_ports::TrainerGearWattsPort) (WKT-26); migration 27 adds the starter-seed identity ledger `library_seed_starters` (#335, WKT-24): one row per starter identity already handed to the folder, backfilled with the four pre-#285 identities for a store carrying the migration-10 `library_seed` marker, so a later-added starter is written once on upgrade while a deleted starter stays deleted; migration 28 adds the operational `schema_history` table behind [`SchemaPort`](sb_ports::SchemaPort) (BE-69, PLT-09, D-V4-13): one row per migration run — from, to, the instant and the pre-migration backup's file name — written in the run's last transaction, while the run takes its byte copy of the database into `<data-dir>/backups/` before the first pending migration of a non-fresh store and the rollback restores the newest backup over the database (`docs/architecture/migrations.md`); migration 29 adds the operational one-row `setup_state` table behind the setup use case's `first_run_done` setting (BE-79, PLT-21, §8.11, Q47 = a: `0` on a fresh store, set to `1` by `complete_setup`, excluded from the full-store document as an operational row); migration 30 widens the sync tables' destination CHECK with the `strava` word (BE-80, SYNC-11: every sync table of migrations 20–25 is rebuilt with `destination IN ('intervals', 'strava')`, its rows, indexes and triggers kept); migration 31 adds the typed `sync_field_mapping` table behind [`SyncFieldMappingPort`](sb_ports::SyncFieldMappingPort) — the per-destination field mapping of SYNC-12 (BE-81): the four fields name, description, privacy and sport type, each with its source value and its opt-out, no JSON blob, a missing row reads as the drawn DSN-07 defaults; migration 32 adds the provenance of an imported ride to `ride_headers` (BE-82, SYNC-10, DATA-11, ANA-10): the three typed columns `import_source` (`garmin`), `import_activity_id` and `import_format` (`json` | `fit`), set together on an imported ride and NULL on a ride this app recorded, with an insert-only trigger refusing a partly set provenance; migration 33 adds the pull-only Garmin Connect import (BE-83, SYNC-10): the `garmin` destination word on the two tables every destination has (`sync_switches`, `sync_credentials`, both rebuilt with the widened CHECK and their rows kept), the append-only `import_audit` log (one row per activity the run pulled: its source id, its own start, the ride it became and what became of it) and the `import_state` watermark (the newest activity start a completed run listed). Each is a new numbered
+//! (BE-41, DATA-07, Q36 = b); migration 18 adds the `settings.retention_policy` setting, the insert-only `ride_deletions` tombstone table and replaces every ride table's `no_delete` trigger with the tombstone-conditioned form of ADR-0004 as amended ("immutable while it exists; deletion only through the explicit confirmed path", BE-42, DATA-09, Q30 = a); migration 19 adds `settings.athlete_name` (operator request 2026-12-20); migration 20 adds the typed `sync_switches` table behind [`SyncSwitchesPort`](sb_ports::SyncSwitchesPort) (BE-53, SYNC-16); migration 21 adds `sync_queue`, `ride_sync_state` and the append-only `sync_audit_log` behind [`SyncQueuePort`](sb_ports::SyncQueuePort) (BE-58, SYNC-02, SYNC-07, D-V4-11, ADR-0023); migration 22 adds the typed `sync_credentials` table behind [`SyncCredentialsPort`](sb_ports::SyncCredentialsPort) — the keystore reference and the key's last four characters, never the key (BE-61, SYNC-09, D-V4-12); migration 23 adds the conflict record behind [`SyncQueuePort`](sb_ports::SyncQueuePort) — `ride_sync_conflicts` and the insert-only `ride_sync_conflict_fields` evidence (BE-65, SYNC-05, D-V4-11); migration 24 replaces the conflict-field `no_delete` trigger with its tombstone-conditioned form so the confirmed delete clears the ride's working sync rows with its tombstone (BE-67, SYNC-13); migration 25 adds the typed `sync_remote_checks` table behind [`SyncRemoteCheckPort`](sb_ports::SyncRemoteCheckPort) — the per-destination instant of the last remote-check pass (BE-65 follow-up, SYNC-05); migration 26 adds the typed `trainer_gear_watts` table behind [`TrainerGearWattsPort`](sb_ports::TrainerGearWattsPort) (WKT-26); migration 27 adds the starter-seed identity ledger `library_seed_starters` (#335, WKT-24): one row per starter identity already handed to the folder, backfilled with the four pre-#285 identities for a store carrying the migration-10 `library_seed` marker, so a later-added starter is written once on upgrade while a deleted starter stays deleted; migration 28 adds the operational `schema_history` table behind [`SchemaPort`](sb_ports::SchemaPort) (BE-69, PLT-09, D-V4-13): one row per migration run — from, to, the instant and the pre-migration backup's file name — written in the run's last transaction, while the run takes its byte copy of the database into `<data-dir>/backups/` before the first pending migration of a non-fresh store and the rollback restores the newest backup over the database (`docs/architecture/migrations.md`); migration 29 adds the operational one-row `setup_state` table behind the setup use case's `first_run_done` setting (BE-79, PLT-21, §8.11, Q47 = a: `0` on a fresh store, set to `1` by `complete_setup`, excluded from the full-store document as an operational row); migration 30 widens the sync tables' destination CHECK with the `strava` word (BE-80, SYNC-11: every sync table of migrations 20–25 is rebuilt with `destination IN ('intervals', 'strava')`, its rows, indexes and triggers kept); migration 31 adds the typed `sync_field_mapping` table behind [`SyncFieldMappingPort`](sb_ports::SyncFieldMappingPort) — the per-destination field mapping of SYNC-12 (BE-81): the four fields name, description, privacy and sport type, each with its source value and its opt-out, no JSON blob, a missing row reads as the drawn DSN-07 defaults; migration 32 adds the provenance of an imported ride to `ride_headers` (BE-82, SYNC-10, DATA-11, ANA-10): the three typed columns `import_source` (`garmin`), `import_activity_id` and `import_format` (`json` | `fit`), set together on an imported ride and NULL on a ride this app recorded, with an insert-only trigger refusing a partly set provenance; migration 33 adds the pull-only Garmin Connect import (BE-83, SYNC-10): the `garmin` destination word on the two tables every destination has (`sync_switches`, `sync_credentials`, both rebuilt with the widened CHECK and their rows kept), the append-only `import_audit` log (one row per activity the run pulled: its source id, its own start, the ride it became and what became of it) and the `import_state` watermark (the newest activity start a completed run listed); migration 36 adds the four cluster-replication tables of the replication slice (CLU-20, CLU-21, CLU-22, PLT-06) — `cluster_replication_meta`, `cluster_replication_tombstones`, `cluster_replication_cursors` (foreign key on `cluster_peers` `ON DELETE CASCADE`) and `cluster_replication_replaced` (`docs/planning/cluster-sync-plan.md` §4.3). Each is a new numbered
 //! `migrations/NNNN_*.sql` file plus an entry in [`MIGRATIONS`]. A shipped
 //! migration is never edited.
 //!
@@ -44,9 +44,10 @@
 
 use std::fs;
 use std::path::Path;
+use std::sync::Mutex;
 use std::time::Duration;
 
-use rusqlite::{Connection, Transaction, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use sb_ports::PortError;
 
 /// The one database file under the application data directory (Q20, §15).
@@ -260,6 +261,11 @@ const MIGRATIONS: &[Migration] = &[
         sql: include_str!("../migrations/0035_cluster_devices.sql"),
         backfill: None,
     },
+    Migration {
+        version: 36,
+        sql: include_str!("../migrations/0036_cluster_replication.sql"),
+        backfill: None,
+    },
 ];
 
 /// The schema version this build migrates to (the newest entry of
@@ -267,7 +273,7 @@ const MIGRATIONS: &[Migration] = &[
 /// table a later migration created exists yet (BE-42: the tombstone guard).
 /// Public so a test (the laptop's diagnostics surface) reads the one number
 /// the store owns instead of hard-coding it beside a migration.
-pub const CURRENT_SCHEMA_VERSION: u32 = 35;
+pub const CURRENT_SCHEMA_VERSION: u32 = 36;
 
 /// The one journal row a migration run records in `schema_history` (BE-69,
 /// PLT-09, D-V4-13): the version the run started from, the version it ended
@@ -285,6 +291,18 @@ struct MigrationRun {
     from_version: u32,
     migrated_at_ms: i64,
     backup_file: Option<String>,
+}
+
+/// The replication stamping context of the store (replication plan §4.5): the
+/// injected clock (the shell passes `ClockPort::epoch_millis`), the cached own
+/// device id of `cluster_self` and the last HLC issued — the clock never runs
+/// backwards. Nothing here is persisted: the last stamp is read back from the
+/// meta and tombstone rows on the first stamp after a restart.
+#[derive(Default)]
+struct ReplicationStamp {
+    clock: Option<std::sync::Arc<dyn Fn() -> i64 + Send + Sync>>,
+    device_id: Option<String>,
+    last: Option<sb_ports::Hlc>,
 }
 
 /// The local store's database handle.
@@ -305,6 +323,10 @@ pub struct SqliteStore {
     /// migrations run, so a backfill that reads a ride (migration 15/16)
     /// never queries a table a later migration has not created yet.
     schema_version: u32,
+    /// The replication stamping context (migration 36): the clock of the
+    /// local HLC tick (`set_replication_clock`). `None` until the shell
+    /// installs it — a store without the clock stamps no local change.
+    replication: Mutex<ReplicationStamp>,
 }
 
 impl SqliteStore {
@@ -375,6 +397,7 @@ impl SqliteStore {
             conn,
             path: path.to_path_buf(),
             schema_version: 0,
+            replication: Mutex::new(ReplicationStamp::default()),
         })
     }
 
@@ -392,6 +415,95 @@ impl SqliteStore {
     /// each other's committed rows (no write here is held open across a call).
     pub fn reopen(&self) -> Result<Self, PortError> {
         Self::open(&self.path)
+    }
+
+    /// Install the replication clock (replication plan §4.5): the shell
+    /// passes this device's clock (`ClockPort::epoch_millis`), the tests a
+    /// fixed one. Without it the store stamps no local change — the records
+    /// still travel on the first contact from `seed_missing_meta`.
+    pub fn set_replication_clock(&self, clock: std::sync::Arc<dyn Fn() -> i64 + Send + Sync>) {
+        if let Ok(mut stamp) = self.replication.lock() {
+            stamp.clock = Some(clock);
+        }
+    }
+
+    /// The local HLC of the next change this store stamps: `None` when no
+    /// clock was installed or no cluster identity exists yet (a store that
+    /// never joined a cluster stamps nothing).
+    pub(crate) fn next_local_hlc(&self) -> Result<Option<sb_ports::Hlc>, PortError> {
+        let mut stamp = self
+            .replication
+            .lock()
+            .map_err(|_| PortError::Store("replication stamp lock".to_string()))?;
+        let Some(clock) = stamp.clock.as_ref().map(std::sync::Arc::clone) else {
+            return Ok(None);
+        };
+        if stamp.device_id.is_none() {
+            let device_id: Option<String> = self
+                .conn
+                .query_row(
+                    "SELECT device_id FROM cluster_self WHERE id = 1",
+                    [],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(db_error)?;
+            match device_id {
+                Some(device_id) if !device_id.trim().is_empty() => {
+                    stamp.device_id = Some(device_id);
+                }
+                _ => return Ok(None),
+            }
+        }
+        let device_id = stamp.device_id.clone().unwrap_or_default();
+        if stamp.last.is_none() {
+            stamp.last = self.newest_own_hlc(&device_id)?;
+        }
+        let now_ms = u64::try_from(clock().max(0)).unwrap_or(0);
+        let hlc = sb_ports::Hlc::tick(stamp.last.as_ref(), now_ms, &device_id);
+        stamp.last = Some(hlc.clone());
+        Ok(Some(hlc))
+    }
+
+    /// The newest HLC this device itself ever wrote (meta rows and
+    /// tombstones) — the floor of the next tick after a restart.
+    fn newest_own_hlc(&self, device_id: &str) -> Result<Option<sb_ports::Hlc>, PortError> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT hlc_phys_ms, hlc_logical, origin_device_id FROM cluster_replication_meta \
+                 WHERE origin_device_id = ?1 \
+                 UNION ALL \
+                 SELECT hlc_phys_ms, hlc_logical, origin_device_id FROM cluster_replication_tombstones \
+                 WHERE origin_device_id = ?1",
+            )
+            .map_err(db_error)?;
+        let rows = stmt
+            .query_map(params![device_id], |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            })
+            .map_err(db_error)?;
+        let mut newest: Option<sb_ports::Hlc> = None;
+        for row in rows {
+            let (phys, logical, device) = row.map_err(db_error)?;
+            let hlc = sb_ports::Hlc {
+                phys_ms: u64::try_from(phys).unwrap_or(0),
+                logical: u32::try_from(logical).unwrap_or(0),
+                device_id: device,
+            };
+            if newest
+                .as_ref()
+                .map(|current| hlc.beats(current))
+                .unwrap_or(true)
+            {
+                newest = Some(hlc);
+            }
+        }
+        Ok(newest)
     }
 
     /// The data directory the store's database file lives in (BE-73): the
@@ -712,7 +824,7 @@ mod tests {
         {
             let raw = Connection::open(&path).unwrap();
             raw.execute_batch(
-                "DROP TRIGGER ride_headers_import_provenance_insert; ALTER TABLE ride_headers DROP COLUMN import_source; ALTER TABLE ride_headers DROP COLUMN import_activity_id; ALTER TABLE ride_headers DROP COLUMN import_format; DROP TABLE import_audit; DROP TABLE import_state; DROP TABLE sync_athlete_value_proposals; DROP TABLE sync_athlete_values; DROP TABLE cluster_peers; DROP TABLE cluster_self; DROP TABLE schema_history; DROP TABLE setup_state; DROP TABLE sync_field_mapping; PRAGMA user_version = 27;",
+                "DROP TRIGGER ride_headers_import_provenance_insert; ALTER TABLE ride_headers DROP COLUMN import_source; ALTER TABLE ride_headers DROP COLUMN import_activity_id; ALTER TABLE ride_headers DROP COLUMN import_format; DROP TABLE import_audit; DROP TABLE import_state; DROP TABLE sync_athlete_value_proposals; DROP TABLE sync_athlete_values; DROP TABLE cluster_replication_cursors; DROP TABLE cluster_replication_replaced; DROP TABLE cluster_replication_tombstones; DROP TABLE cluster_replication_meta; DROP TABLE cluster_peers; DROP TABLE cluster_self; DROP TABLE schema_history; DROP TABLE setup_state; DROP TABLE sync_field_mapping; PRAGMA user_version = 27;",
             )
             .unwrap();
         }
@@ -749,8 +861,8 @@ mod tests {
         let seen = seen.into_inner();
         assert_eq!(
             seen.len(),
-            8,
-            "the eight pending migrations (28, 29, 30, 31, 32, 33, 34, 35) ran"
+            9,
+            "the nine pending migrations (28, 29, 30, 31, 32, 33, 34, 35, 36) ran"
         );
         let (version, files, recorded, tables) = &seen[0];
         assert_eq!(*version, 28);
@@ -816,6 +928,13 @@ mod tests {
         assert_eq!(*version, 35);
         assert_eq!(*recorded, 34, "migration 34 committed before 35 runs");
         assert_eq!(*tables, 1, "migration 28's table exists when 35 runs");
+        assert_eq!(files.len(), 1, "the run takes one backup: {files:?}");
+        // The ninth pending migration (36, the four cluster-replication
+        // tables) runs after 35 committed: still the one backup of the run.
+        let (version, files, recorded, tables) = &seen[8];
+        assert_eq!(*version, 36);
+        assert_eq!(*recorded, 35, "migration 35 committed before 36 runs");
+        assert_eq!(*tables, 1, "migration 28's table exists when 36 runs");
         assert_eq!(files.len(), 1, "the run takes one backup: {files:?}");
         drop(store);
         let _ = fs::remove_dir_all(path.parent().unwrap());
