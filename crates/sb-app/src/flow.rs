@@ -33,14 +33,15 @@
 use sb_domain::{
     Block, ConnectionLogEntry, ControlMode, DeviceId, DeviceRole, DeviceState, DomainError,
     EndedBy, ErgPolicy, FTP_DEFAULT_W, FTP_MAX_W, FTP_MIN_W, Fault, FaultClass, FaultContext,
-    FaultDetection, FaultEvent, FreeTarget, FtpScale, GEAR_DEFAULT, GEAR_WATT_SETTLE_MS, GearLevel,
+    FaultDetection, FaultEvent, FreeTarget, FtpScale, GEAR_DEFAULT, GearLearn, GearLevel,
     GearWattModel, InterventionKind, MaxHr, Metric, Millis, Notice, NoticeAcknowledgedBy,
     NoticeAction, NoticeBook, NoticeCause, NoticeLogEntry, NoticePhase, NoticeSeverity,
     NoticeSource, NoticeSpec, PauseEvent, Plan, RESUME_LEAD_IN, ReconnectAttempt, ReconnectLadder,
     ReconnectOutcome, RideDevice, RideGap, RideHeader, RideId, RideIntervention, RidePlanSnapshot,
-    SCALE_DEFAULT_N, SCALE_MAX_N, SCALE_MIN_N, SetpointAttempt, SetpointState, SourcePriority,
-    StartModeSource, Watt, WorkoutId, WorkoutTemplate, advance_block, block_elapsed_ms, build_plan,
-    erg_tolerance, momentary_target, notice_phase, reconnect_delay_ms, resume_execution,
+    SCALE_DEFAULT_N, SCALE_MAX_N, SCALE_MIN_N, SetpointAttempt, SetpointState, SimGear,
+    SourcePriority, StartModeSource, Watt, WorkoutId, WorkoutTemplate, advance_block,
+    block_elapsed_ms, build_plan, erg_tolerance, momentary_target, notice_phase,
+    reconnect_delay_ms, resume_execution, sim_entry_target,
 };
 use sb_ports::{
     Ack, Capabilities, ClockPort, Finalised, PortError, READ_ONLY_TRAINER_REASON, RememberedDevice,
@@ -538,16 +539,13 @@ struct RunningWorkout {
     /// changes the ride's mode, never these.
     start_mode: ControlMode,
     start_mode_source: StartModeSource,
-    /// The SIM gear in force on a free ride (WKT-26, operator decision
-    /// 2026-12-23): kept across a switch to ERG so returning to SIM shows and
-    /// re-writes the same gear; the live DTO reports it only while SIM is in
-    /// force. `Some(0)` on a fresh free ride (the neutral baseline), even in
-    /// record-only, so the screen shows a gear.
-    gear_level: Option<GearLevel>,
-    /// Whether the gear is the athlete's choice (set with the stepper or
-    /// determined by the ERG → SIM rule). The start baseline 0 is **not** a
-    /// choice: the first switch back to SIM must not fall back to it.
-    gear_chosen: bool,
+    /// The SIM gear in force and whether it is a remembered choice (WKT-26
+    /// rule 1, domain [`SimGear`]): kept across a switch to ERG so returning
+    /// to SIM restores and re-writes the same gear; the live DTO reports it
+    /// only while SIM is in force. The neutral baseline 0 is in force on a
+    /// fresh free ride — even in record-only, so the screen shows a gear —
+    /// but it is not a choice.
+    sim_gear: SimGear,
     /// The grade-2 SIM learning state of this ride (WKT-26, operator decision
     /// 2026-12-23): settle timer and per-gear power sums.
     gear_learn: GearLearn,
@@ -596,65 +594,18 @@ struct RunningWorkout {
     reconnect_attempts: Vec<ReconnectAttempt>,
 }
 
-/// The per-ride SIM gear-watt learning state (WKT-26, operator decision
-/// 2026-12-23): one settling time after a gear or mode change before samples
-/// count, then a per-gear power sum/count. Each gear is merged into the
-/// trainer's model at most once per ride (`flushed`).
-#[derive(Debug, Clone, Default)]
-struct GearLearn {
-    /// Ride time the current gear/mode has been stable since; `None` until a
-    /// reset (start, gear change, mode switch).
-    settled_from_ms: Option<i64>,
-    sum_watts: [u64; 10],
-    count: [u64; 10],
-    flushed: [bool; 10],
-}
-
-impl GearLearn {
-    /// Restart the settling window at `at_ms` (gear or mode changed).
-    fn reset_window(&mut self, at_ms: i64) {
-        self.settled_from_ms = Some(at_ms);
-    }
-
-    /// Take the ride mean of one gear (rounded half-up, at least 1 W) and
-    /// clear its accumulator; `None` when no sample counted.
-    fn take_mean(&mut self, gear: GearLevel) -> Option<Watt> {
-        let index = usize::from(gear.value());
-        let count = std::mem::take(&mut self.count[index]);
-        let sum = std::mem::take(&mut self.sum_watts[index]);
-        if count == 0 {
-            return None;
-        }
-        let mean = ((sum + count / 2) / count).max(1);
-        Some(Watt::saturating(u16::try_from(mean).unwrap_or(u16::MAX)))
-    }
-}
-
-/// The gear a ride enters SIM with (WKT-26, operator decision 2026-12-23;
-/// both ride kinds since #346): the remembered choice when the athlete (or an
-/// earlier switch) chose one; otherwise the learned gear whose wattage is the
-/// greatest `≤` `target` — the ERG target in force — never above it, falling
-/// back to gear 2 when the watt/gear relation is unknown.
-fn sim_gear_selection(model: &GearWattModel, running: &RunningWorkout, target: Watt) -> GearLevel {
-    if running.gear_chosen
-        && let Some(gear) = running.gear_level
-    {
-        return gear;
-    }
-    model.gear_for_watt(target)
-}
-
 /// The ERG target a ride's ERG → SIM switch selects its gear against (WKT-26,
 /// #346): the free ride's manual watt target, or the planned ride's momentary
 /// plan target at `at`; either falls back to the effective FTP when the ride
-/// carries no target at all (a pre-migration recovery with no plan in memory).
+/// carries no target at all (a pre-migration recovery with no plan in memory,
+/// [`sim_entry_target`]).
 fn sim_gear_target(running: &RunningWorkout, at: Millis) -> Watt {
-    let target = if running.is_free_ride() {
+    let current = if running.is_free_ride() {
         running.free_target.map(FreeTarget::watts)
     } else {
         running.momentary_target_at(at)
     };
-    target.unwrap_or_else(|| running.scale.effective_ftp())
+    sim_entry_target(current, running.scale.effective_ftp())
 }
 
 /// Merge the ride mean of `only` (`Some(gear)`) or of every pending gear
@@ -671,24 +622,10 @@ fn flush_gear_watt(
     let Some(device_id) = device else {
         return;
     };
-    let gears: Vec<GearLevel> = match only {
-        Some(gear) => vec![gear],
-        None => (sb_domain::GEAR_MIN..=sb_domain::GEAR_MAX)
-            .filter_map(|value| GearLevel::new(value).ok())
-            .collect(),
+    let changed = match only {
+        Some(gear) => running.gear_learn.flush(gear, model),
+        None => running.gear_learn.flush_all(model),
     };
-    let mut changed = false;
-    for gear in gears {
-        let index = usize::from(gear.value());
-        if running.gear_learn.flushed[index] {
-            continue;
-        }
-        if let Some(mean) = running.gear_learn.take_mean(gear) {
-            model.learn_ride_mean(gear, mean);
-            running.gear_learn.flushed[index] = true;
-            changed = true;
-        }
-    }
     if changed {
         updates.push(GearWattUpdate {
             device_id: device_id.clone(),
@@ -1305,7 +1242,8 @@ impl RunningWorkout {
     /// Feed the newly pumped samples into the SIM gear-watt learning of this
     /// ride (WKT-26, operator decision 2026-12-23; both ride kinds since
     /// #346): only in SIM, only for the settled gear (one
-    /// [`GEAR_WATT_SETTLE_MS`] after the last gear/mode change), only power
+    /// [`sb_domain::GEAR_WATT_SETTLE_MS`] after the last gear/mode change),
+    /// only power
     /// of the resolved source (DEV-04, the number the screen shows) with
     /// cadence > 0, fresh and > 0 W.
     fn observe_gear_learning(
@@ -1319,11 +1257,10 @@ impl RunningWorkout {
         if !learn_enabled || self.ride.mode() != ControlMode::Sim || self.ride.is_paused() {
             return;
         }
-        let Some(gear) = self.gear_level else {
+        let Some(gear) = self.sim_gear.level() else {
             return;
         };
-        let index = usize::from(gear.value());
-        if self.gear_learn.flushed[index] {
+        if self.gear_learn.is_flushed(gear) {
             return;
         }
         let samples = self.ride.samples();
@@ -1349,18 +1286,9 @@ impl RunningWorkout {
             if cadence.unwrap_or(0) == 0 || power_w == 0 {
                 continue;
             }
-            let settled = match self.gear_learn.settled_from_ms {
-                Some(settled) => settled,
-                None => {
-                    self.gear_learn.settled_from_ms = Some(at_ms);
-                    at_ms
-                }
-            };
-            if at_ms.saturating_sub(settled) < GEAR_WATT_SETTLE_MS {
-                continue;
-            }
-            self.gear_learn.sum_watts[index] += u64::from(power_w);
-            self.gear_learn.count[index] += 1;
+            // The domain owns the settling window and the per-gear sum.
+            self.gear_learn
+                .observe(gear, at_ms, Watt::saturating(power_w));
         }
     }
 
@@ -1478,7 +1406,7 @@ impl RunningWorkout {
             // back to SIM shows the same gear again. Both ride kinds carry a
             // gear in SIM since #346.
             gear_level: if self.ride.mode() == ControlMode::Sim {
-                self.gear_level.map(GearLevel::value)
+                self.sim_gear.level().map(GearLevel::value)
             } else {
                 None
             },
@@ -1871,7 +1799,7 @@ impl SessionHost {
                 mode: TargetMode::Erg,
                 device_id,
             }),
-            ControlMode::Sim => running.gear_level.map(|gear| TargetReading {
+            ControlMode::Sim => running.sim_gear.level().map(|gear| TargetReading {
                 value: u16::from(gear.value()),
                 mode: TargetMode::Sim,
                 device_id,
@@ -3059,8 +2987,9 @@ impl SessionHost {
         // A ride resumed in SIM carries the baseline gear 0 (WKT-26, #346):
         // the SIM gear stepper needs a gear to show, and a resumed ride has no
         // ERG switch behind it to select one against — no gear write is made
-        // on the resume, and the baseline is not a choice (`gear_chosen`
-        // stays false), like a freshly opened free ride.
+        // on the resume, and the baseline is not a choice (the domain's
+        // `SimGear::in_force` stays unchosen), like a freshly opened free
+        // ride.
         let gear = (mode == ControlMode::Sim).then_some(GearLevel::default());
         // ISSUE-274: the restored block position seeds the plan-clock table.
         let plan_offsets = match (plan.as_ref(), header.free_ride) {
@@ -3149,8 +3078,7 @@ impl SessionHost {
             description: None,
             start_mode,
             start_mode_source,
-            gear_level: gear,
-            gear_chosen: false,
+            sim_gear: gear.map_or_else(SimGear::default, SimGear::in_force),
             gear_learn: GearLearn::default(),
             free_target: None,
             repeat,
@@ -3453,8 +3381,7 @@ impl SessionHost {
             description: Some(selected.template.description),
             start_mode: prep.start_mode,
             start_mode_source: prep.start_mode_source,
-            gear_level: prep.gear,
-            gear_chosen: false,
+            sim_gear: prep.gear.map_or_else(SimGear::default, SimGear::in_force),
             gear_learn,
             free_target: None,
             repeat,
@@ -3636,8 +3563,7 @@ impl SessionHost {
             description: None,
             start_mode: ControlMode::Sim,
             start_mode_source: StartModeSource::Override,
-            gear_level: Some(GearLevel::new(GEAR_DEFAULT)?),
-            gear_chosen: false,
+            sim_gear: SimGear::baseline(),
             gear_learn: {
                 let mut learn = GearLearn::default();
                 learn.reset_window(block_started_at_ms);
@@ -3745,7 +3671,7 @@ impl SessionHost {
             let Some(running) = running.as_mut() else {
                 return Err(wrong_state(self.state, "set the gear"));
             };
-            let previous = running.gear_level;
+            let previous = running.sim_gear.level();
             if previous != Some(prep.level) {
                 flush_gear_watt(
                     running,
@@ -3757,8 +3683,8 @@ impl SessionHost {
             }
             let at_ms = running.ride.ride_time(clock).as_millis();
             running.ride.note_control_ready();
-            running.gear_level = Some(prep.level);
-            running.gear_chosen = true;
+            // A stepper press is a remembered choice (WKT-26 rule 1).
+            running.sim_gear.choose(prep.level);
             running.gear_learn.reset_window(at_ms);
         }
         let snapshot = self.snapshot_for(clock);
@@ -4727,7 +4653,7 @@ impl SessionHost {
                 // writes the gear after the release when the trainer accepts
                 // it.
                 let target = sim_gear_target(running, at);
-                let chosen = sim_gear_selection(&gear_watts, running, target);
+                let chosen = running.sim_gear.selection(&gear_watts, target);
                 gear = Some(chosen);
                 if control_channel {
                     let gear_write = resistance_supported.then_some(chosen);
@@ -4850,8 +4776,7 @@ impl SessionHost {
                     // The switch selected the remembered or learned gear: it
                     // counts as the SIM choice from now on and restarts the
                     // learning settling window.
-                    running.gear_level = Some(gear);
-                    running.gear_chosen = true;
+                    running.sim_gear.choose(gear);
                     running.gear_learn.reset_window(at_ms);
                 }
             } else {
@@ -5177,7 +5102,7 @@ impl SessionHost {
                     // switch as the header control — on either ride kind it
                     // writes the selected SIM gear.
                     let target = sim_gear_target(running, now);
-                    let chosen = sim_gear_selection(&self.gear_watts, running, target);
+                    let chosen = running.sim_gear.selection(&self.gear_watts, target);
                     gear = Some(chosen);
                     if control_channel {
                         let gear_write = self.resistance_supported.then_some(chosen);
@@ -5232,8 +5157,7 @@ impl SessionHost {
             if prep.sim_intervention {
                 if let Some(gear) = prep.gear {
                     let at_ms = running.ride.ride_time(clock).as_millis();
-                    running.gear_level = Some(gear);
-                    running.gear_chosen = true;
+                    running.sim_gear.choose(gear);
                     running.gear_learn.reset_window(at_ms);
                 }
                 let kind = InterventionKind::ModeSwitch {
