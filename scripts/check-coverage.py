@@ -41,6 +41,15 @@ DEFAULT_MIN = "80"
 WORST_FILES = 10
 GROUP_ORDER = ("rust", "ui")
 
+# Operator rule (2026-12-27): the domain (crates/sb-domain) is tested with
+# **domain tests only** — its own unit tests, no adapter, no fake port of
+# another crate — and that test set alone must reach 95 % line coverage.
+# `.github/workflows/ci.yml` runs `cargo llvm-cov -p sb-domain --lcov` and this
+# gate with `--domain-min 95`; a report carrying any file outside the domain
+# crate is refused, so the workspace lcov can never stand in for it.
+DOMAIN_ROOT = "crates/sb-domain/"
+DEFAULT_DOMAIN_MIN = "95"
+
 # Explicit, minimal exclusions: generated files only, never product code.
 EXCLUDED_GENERATED = (
     "ui/src/ipc.generated.ts",
@@ -257,6 +266,43 @@ def evaluate(cov: Coverage, min_pct: Decimal) -> tuple[bool, list[str]]:
     return passed, out
 
 
+def evaluate_domain(cov: Coverage, min_pct: Decimal) -> tuple[bool, list[str]]:
+    """Domain-only gate: the lcov must hold crates/sb-domain/ files and nothing else."""
+    files = sorted(cov.files.values(), key=lambda f: (f.ratio, -f.lines, f.path))
+    outside = [item.path for item in files if not item.path.startswith(DOMAIN_ROOT)]
+    out: list[str] = ["domain coverage (crates/sb-domain, domain tests only):"]
+    if outside:
+        out.append(
+            f"FAIL  domain coverage gate: the report carries {len(outside)} file(s) outside "
+            f"{DOMAIN_ROOT} (e.g. {outside[0]}) — pass the lcov of "
+            f"`cargo llvm-cov -p sb-domain --lcov`, never the workspace report"
+        )
+        return False, out
+    total = Totals()
+    for item in files:
+        total.hits += item.hits
+        total.lines += item.lines
+    if total.lines == 0:
+        out.append(f"FAIL  domain coverage gate: no line-coverage records under {DOMAIN_ROOT}")
+        return False, out
+    out.append(f"  {'domain':<6} {total.hits:>8} / {total.lines:<8} {percent_text(total.hits, total.lines)}")
+    out.append("")
+    out.append(f"worst domain files (lowest line coverage, top {WORST_FILES}):")
+    for rank, item in enumerate(files[:WORST_FILES], start=1):
+        out.append(
+            f"  {rank:>2}. {percent_text(item.hits, item.lines):>8}  "
+            f"{item.hits:>6} / {item.lines:<6}  {item.path}"
+        )
+    passed = Decimal(total.hits) * 100 >= min_pct * total.lines
+    out.append("")
+    out.append(
+        f"{'PASS' if passed else 'FAIL'}  domain coverage gate: "
+        f"{percent_text(total.hits, total.lines)} line coverage "
+        f"{'>=' if passed else '<'} {min_text(min_pct)} minimum (crates/sb-domain, domain tests only)"
+    )
+    return passed, out
+
+
 def lcov_text(records: list[tuple[str, int, int]]) -> str:
     blocks = []
     for sf, lh, lf in records:
@@ -457,6 +503,49 @@ def self_test() -> int:
             text,
         )
 
+        # --- domain-only gate (--domain-min, operator rule 2026-12-27) --------
+        def run_domain(records: list[tuple[str, int, int]], min_pct: str = "95") -> tuple[bool, str]:
+            nonlocal counter
+            counter += 1
+            fixture = tmp / f"lcov-{counter}.info"
+            fixture.write_text(lcov_text(records), encoding="utf-8")
+            cov = parse_lcov([str(fixture)])
+            passed, lines = evaluate_domain(cov, Decimal(min_pct))
+            return passed, "\n".join(lines)
+
+        clean += 1
+        ok, text = run_domain([("crates/sb-domain/src/reconnect.rs", 950, 1000)])
+        case(
+            "domain 95.00 % passes",
+            ok is True and "PASS  domain coverage gate: 95.00 %" in text and "domain tests only" in text,
+            text,
+        )
+
+        faults += 1
+        ok, text = run_domain([("crates/sb-domain/src/reconnect.rs", 9499, 10000)])
+        case(
+            "domain 94.99 % fails and prints 94.99 %",
+            ok is False and "94.99 %" in text and "95.00 % line coverage" not in text,
+            text,
+        )
+
+        faults += 1
+        ok, text = run_domain(
+            [
+                ("crates/sb-domain/src/reconnect.rs", 100, 100),
+                ("crates/sb-app/src/flow.rs", 100, 100),
+            ]
+        )
+        case(
+            "domain gate refuses a report carrying files outside crates/sb-domain/",
+            ok is False and "outside crates/sb-domain/" in text and "crates/sb-app/src/flow.rs" in text,
+            text,
+        )
+
+        faults += 1
+        ok, text = run_domain([])
+        case("domain gate refuses an empty report", ok is False and "no line-coverage records" in text, text)
+
     if failures:
         for failure in failures:
             print(f"FAIL  check-coverage --self-test: {failure}")
@@ -479,6 +568,16 @@ def main(argv: list[str]) -> int:
         help=f"minimum total line coverage in percent (default {DEFAULT_MIN})",
     )
     parser.add_argument(
+        "--domain-min",
+        dest="domain_min",
+        default=None,
+        help=(
+            "domain-only gate: minimum line coverage of crates/sb-domain from its own "
+            f"tests alone (CI: {DEFAULT_DOMAIN_MIN}); the report must contain only "
+            "crates/sb-domain files"
+        ),
+    )
+    parser.add_argument(
         "--self-test",
         action="store_true",
         help="run fixture checks (80.0 passes, 79.9 fails, ignored roots, exclusions)",
@@ -493,12 +592,14 @@ def main(argv: list[str]) -> int:
         parser.error("no lcov files given (or pass --self-test)")
 
     try:
-        min_pct = Decimal(args.min_pct)
+        min_pct = Decimal(args.domain_min if args.domain_min is not None else args.min_pct)
     except InvalidOperation:
-        print(f"FAIL  coverage gate: --min {args.min_pct!r} is not a number")
+        value = args.domain_min if args.domain_min is not None else args.min_pct
+        print(f"FAIL  coverage gate: --min/--domain-min {value!r} is not a number")
         return 2
     if not (Decimal(0) < min_pct <= Decimal(100)):
-        print(f"FAIL  coverage gate: --min must be > 0 and <= 100 (got {args.min_pct})")
+        value = args.domain_min if args.domain_min is not None else args.min_pct
+        print(f"FAIL  coverage gate: --min/--domain-min must be > 0 and <= 100 (got {value})")
         return 2
 
     try:
@@ -507,7 +608,10 @@ def main(argv: list[str]) -> int:
         print(f"FAIL  coverage gate: {error}")
         return 2
 
-    passed, out = evaluate(cov, min_pct)
+    if args.domain_min is not None:
+        passed, out = evaluate_domain(cov, min_pct)
+    else:
+        passed, out = evaluate(cov, min_pct)
     print("\n".join(out))
     return 0 if passed else 1
 
