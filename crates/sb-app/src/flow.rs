@@ -34,14 +34,15 @@ use sb_domain::{
     Block, ConnectionLogEntry, ControlMode, DeviceId, DeviceRole, DeviceState, DomainError,
     EndedBy, ErgPolicy, FTP_DEFAULT_W, FTP_MAX_W, FTP_MIN_W, Fault, FaultClass, FaultContext,
     FaultDetection, FaultEvent, FreeTarget, FtpScale, GEAR_DEFAULT, GearLearn, GearLevel,
-    GearWattModel, HrZoneBand, InterventionKind, MaxHr, Metric, Millis, Notice,
-    NoticeAcknowledgedBy, NoticeAction, NoticeBook, NoticeCause, NoticeLogEntry, NoticePhase,
-    NoticeSeverity, NoticeSource, NoticeSpec, PauseEvent, Plan, RESUME_LEAD_IN, ReconnectAttempt,
-    ReconnectLadder, ReconnectOutcome, RideDevice, RideGap, RideHeader, RideId, RideIntervention,
-    RidePlanSnapshot, RunningSettings, SCALE_DEFAULT_N, SCALE_MAX_N, SCALE_MIN_N, SetpointAttempt,
-    SetpointState, SettingsPatch, SimGear, SourcePriority, StartModeSource, Watt, WorkoutId,
-    WorkoutTemplate, advance_block, block_elapsed_ms, build_plan, erg_tolerance, momentary_target,
-    notice_phase, reconnect_delay_ms, resume_execution, sim_entry_target,
+    GearWattModel, HrZoneBand, InterventionKind, LadderStep, MaxHr, Metric, Millis, ModeSwitch,
+    ModeSwitchDecision, ModeSwitchEffect, Notice, NoticeAcknowledgedBy, NoticeAction, NoticeBook,
+    NoticeCause, NoticeLogEntry, NoticePhase, NoticeSeverity, NoticeSource, NoticeSpec, PauseEvent,
+    Plan, RESUME_LEAD_IN, ReconnectAttempt, ReconnectLadder, ReconnectOutcome, RideDevice, RideGap,
+    RideHeader, RideId, RideIntervention, RidePlanSnapshot, RunningSettings, SCALE_DEFAULT_N,
+    SCALE_MAX_N, SCALE_MIN_N, SetpointAttempt, SetpointState, SettingsPatch, SimGear,
+    SourcePriority, StartModeSource, SwitchLink, SwitchTarget, Watt, WorkoutId, WorkoutTemplate,
+    advance_block, block_elapsed_ms, build_plan, erg_tolerance, momentary_target, notice_phase,
+    reconnect_delay_ms, resume_execution, sim_entry_target,
 };
 use sb_ports::{
     Ack, Capabilities, ClockPort, Finalised, PortError, READ_ONLY_TRAINER_REASON, RememberedDevice,
@@ -68,9 +69,9 @@ use crate::session::{
 use crate::signals::{RideSignal, SignalTick, SignalTracker};
 
 /// §8.8 rule 5: the refusal of a switch to SIM on a trainer that does not
-/// expose the FTMS simulation control. The ride stays in ERG.
-pub const SIM_UNSUPPORTED_REASON: &str =
-    "the trainer does not expose simulation control (SIM); staying in ERG";
+/// expose the FTMS simulation control. The ride stays in ERG. The wording is
+/// the domain switch rule's ([`sb_domain::mode_switch::SwitchRefusal`]).
+pub const SIM_UNSUPPORTED_REASON: &str = sb_domain::mode_switch::SIM_UNSUPPORTED_REASON;
 
 /// The three states the three-tap path moves through (PLT-15).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -430,6 +431,9 @@ pub struct ModePreparation {
     /// learned watt model against the current ERG target); `None` on ERG
     /// switches.
     pub gear: Option<GearLevel>,
+    /// The domain switch rule's answer (WKT-18, §8.8): what the commit does to
+    /// the ride core, the SIM gear and the record. `None` for a no-op.
+    pub effect: Option<ModeSwitchEffect>,
 }
 
 /// The port outcome of a mode switch, matching [`ModeWrite`].
@@ -770,14 +774,25 @@ impl RunningWorkout {
             .any(|entry| entry.control && entry.ladder.is_active())
     }
 
-    /// A new interval wants the trainer back: shorten the control ladder's
-    /// wait so its next attempt is due immediately (#467, DEV-07).
+    /// A new interval wants the trainer back: the block-boundary rule of the
+    /// reconnect ladder (`LadderStep::Boundary`, #467, DEV-07) shortens the
+    /// control ladder's wait so its next attempt is due immediately. A mode
+    /// switch is no block boundary and never comes through here (operator
+    /// answer 2026-12-27).
     fn hurry_control_reconnect(&mut self, mono_now: Millis) {
         for entry in self.reconnects.iter_mut() {
             if entry.control {
-                entry.ladder.hurry(mono_now);
+                LadderStep::Boundary.apply(&mut entry.ladder, mono_now);
             }
         }
+    }
+
+    /// The reconnect ladder of the control device while one runs (DEV-07).
+    fn control_ladder_mut(&mut self) -> Option<&mut ReconnectLadder> {
+        self.reconnects
+            .iter_mut()
+            .find(|entry| entry.control && entry.ladder.is_active())
+            .map(|entry| &mut entry.ladder)
     }
 
     /// Record that a sensor's reconnect connected at `at` (ride time): its
@@ -2668,6 +2683,9 @@ impl SessionHost {
         // holds control: the setpoint target in ERG, the 20 % hold while
         // paused, nothing in SIM or read-only. A sensor reconnect writes
         // nothing to the trainer: no extra setpoint attempt, no target write.
+        // A switch taken while the link was reconnecting left its target on
+        // the setpoint machine (operator answer 2026-12-27): the re-apply
+        // below writes it once control is back.
         let mut target_reapplied = None;
         if holds_control {
             match running.ride.reapply_after_reconnect(ports.trainer, now) {
@@ -4406,7 +4424,9 @@ impl SessionHost {
             // Re-apply the last target (DEV-07, ERG-01) — only for the device
             // that holds control: the setpoint target in ERG, the 20 % hold
             // while paused, nothing in SIM or read-only. A sensor's reconnect
-            // writes nothing to the trainer.
+            // writes nothing to the trainer. A switch taken while the link was
+            // reconnecting left its target on the setpoint machine (operator
+            // answer 2026-12-27): the re-apply writes it once control is back.
             let mut target_reapplied = None;
             if job.holds_control {
                 match running
@@ -4659,10 +4679,15 @@ impl SessionHost {
     }
 
     /// The decision half of a mid-workout mode switch (review #280, A5): the
-    /// in-memory state moves (SIM → ERG enters ERG with its ticket; ERG → SIM
-    /// without a control channel is a pure mode change) and the answer names
-    /// the port write the command thread makes before
-    /// [`Self::complete_control_mode`].
+    /// domain switch rule (`sb_domain::mode_switch::ModeSwitch`) decides what
+    /// the switch does to setpoint, target, gear, the reconnect ladder and the
+    /// record (WKT-18, §8.8; operator answers 2026-12-27), the in-memory state
+    /// moves and the answer names the port write the command thread makes
+    /// before [`Self::complete_control_mode`].
+    ///
+    /// A switch while the control device is reconnecting is accepted: the
+    /// ride moves, and the port write waits for the reconnect (the domain
+    /// effect's `deferred`; the reconnect's re-apply writes the ERG target).
     pub fn prepare_control_mode(
         &mut self,
         mode: ControlMode,
@@ -4676,99 +4701,151 @@ impl SessionHost {
         let Some(running) = self.running.as_mut() else {
             return Err(wrong_state(state, "switch the control mode"));
         };
-        if running.ride.mode() == mode {
-            return Ok(ModePreparation {
-                write: None,
-                noop: true,
-                at: Millis::from_millis(0),
-                mode,
-                gear: None,
-            });
-        }
-        if mode == ControlMode::Sim && control_channel && !simulation_supported {
-            return Err(PortError::Unsupported(SIM_UNSUPPORTED_REASON).into());
-        }
         let at = running.ride.ride_time(clock);
-        let mut gear = None;
-        let write = match mode {
+        let from = running.ride.mode();
+        let free_ride = running.is_free_ride();
+        // The link the switch rule decides against (DEV-01, DEV-05, DEV-07):
+        // no control channel or a read-only planned ride is a pure mode
+        // change, a running control reconnect ladder remembers the intent.
+        let record_only =
+            !control_channel || (!free_ride && running.ride.read_only_reason().is_some());
+        let link = if running.control_reconnecting() {
+            SwitchLink::Reconnecting
+        } else if record_only {
+            SwitchLink::RecordOnly
+        } else {
+            SwitchLink::Live {
+                simulation: simulation_supported,
+                resistance: resistance_supported,
+            }
+        };
+        // The free ride's manual ERG target (WKT-26, operator decision
+        // 2026-12-20): the one last set or the effective FTP as the
+        // first-switch default; kept across the round trip.
+        let free = (mode == ControlMode::Erg && free_ride).then(|| {
+            running
+                .free_target
+                .unwrap_or_else(|| FreeTarget::default_for(running.scale.effective_ftp()))
+        });
+        let target = match mode {
+            // ERG → SIM: the gear is selected against the ERG target the ride
+            // carries at the switch (plan momentary target, the free ride's
+            // manual target, or the effective FTP without one).
+            ControlMode::Sim => SwitchTarget::Manual(sim_gear_target(running, at)),
+            ControlMode::Erg if free_ride => SwitchTarget::Manual(
+                free.map_or_else(|| running.scale.effective_ftp(), FreeTarget::watts),
+            ),
+            // SIM → ERG: the plan's target at this moment against the
+            // effective FTP in force (WKT-19), resolved by the domain rule.
+            ControlMode::Erg => {
+                let Some(block) = running
+                    .plan
+                    .as_ref()
+                    .and_then(|plan| plan.block(running.block_index))
+                else {
+                    return Err(DomainError::EmptyTemplate.into());
+                };
+                let elapsed =
+                    block_elapsed_ms(block, running.block_started_at_ms, running.plan_time_ms(at));
+                SwitchTarget::Plan {
+                    block,
+                    scale: &running.scale,
+                    elapsed_ms: elapsed,
+                }
+            }
+        };
+        let block_index = u32::try_from(running.block_index).unwrap_or(u32::MAX);
+        let decision = {
+            let request = ModeSwitch {
+                from,
+                to: mode,
+                link,
+                at,
+                block_index,
+                paused: running.ride.is_paused(),
+                setpoint: running.ride.setpoint(),
+                gear_watts: &gear_watts,
+                remembered_gear: running.sim_gear.remembered(),
+                target,
+            };
+            request.decide()?
+        };
+        let effect = match decision {
+            ModeSwitchDecision::Noop => {
+                return Ok(ModePreparation {
+                    write: None,
+                    noop: true,
+                    at,
+                    mode,
+                    gear: None,
+                    effect: None,
+                });
+            }
+            ModeSwitchDecision::Refused(refusal) => {
+                return Err(PortError::Unsupported(refusal.reason()).into());
+            }
+            ModeSwitchDecision::Applied(effect) => effect,
+        };
+        let mut write = None;
+        match mode {
             ControlMode::Sim => {
                 // WKT-26, operator decision 2026-12-23; both ride kinds since
                 // #346: the remembered SIM gear returns; without one the
                 // learned watt model picks the closest gear at or below the
-                // current ERG target (unknown map → gear 2). The switch
-                // writes the gear after the release when the trainer accepts
-                // it.
-                let target = sim_gear_target(running, at);
-                let chosen = running.sim_gear.selection(&gear_watts, target);
-                gear = Some(chosen);
-                if control_channel {
-                    let gear_write = resistance_supported.then_some(chosen);
-                    Some(ModeWrite::ReleaseThenGear { gear: gear_write })
-                } else {
-                    // Record-only: the gear is determined and shown, there is
-                    // no release write and no gear write.
-                    running.ride.release_to_sim_without_control();
-                    None
+                // current ERG target (unknown map → gear 2). The switch writes
+                // the gear after the release when the trainer accepts it.
+                if effect.release {
+                    write = Some(ModeWrite::ReleaseThenGear {
+                        gear: effect.gear_write,
+                    });
                 }
             }
             ControlMode::Erg => {
-                // The target the switch shows or writes: the free ride's
-                // manual target (WKT-26, operator decision 2026-12-20: the
-                // one last set, or the effective FTP as the first-switch
-                // default; kept across the round trip), or the planned ride's
-                // momentary plan target at `at`.
-                let free_ride = running.is_free_ride();
-                let target = if free_ride {
-                    let free = running
-                        .free_target
-                        .unwrap_or_else(|| FreeTarget::default_for(running.scale.effective_ftp()));
-                    running.free_target = Some(free);
-                    running.last_executed = Some(free.watts());
-                    free.watts()
-                } else {
-                    let Some(target) = running.momentary_target_at(at) else {
-                        return Err(DomainError::EmptyTemplate.into());
-                    };
-                    target
+                let Some(target) = effect.target else {
+                    return Err(DomainError::EmptyTemplate.into());
                 };
-                // Record-only ERG (DEV-05 no device, DEV-01 read-only trainer;
-                // WKT-18, §8.8): the switch is a pure mode change with the
-                // target visible and nothing written. On a planned ride the
-                // ride's own `read_only_reason` is the source every target
-                // write consults and `!control_channel` covers a channel that
-                // is gone or never paired; a free ride writes when the channel
-                // accepts writes.
-                let record_only =
-                    !control_channel || (!free_ride && running.ride.read_only_reason().is_some());
-                if record_only {
-                    running.ride.enter_erg_without_control(target);
-                    running.last_executed = Some(target);
-                    running.last_written = None;
-                    None
+                if let Some(free) = free {
+                    running.free_target = Some(free);
+                }
+                running.last_executed = Some(target);
+                if effect.enforcing && !effect.deferred {
+                    // The domain rule already commanded the fresh target on
+                    // the setpoint machine (write 1, fault stand and retry
+                    // ladder reset); the write goes out as a ticket.
+                    let (written, ticket) =
+                        running
+                            .ride
+                            .prepare_enter_erg(target, at, effect.setpoint.clone())?;
+                    write = Some(ModeWrite::EnterErg { written, ticket });
                 } else {
-                    let (written, ticket) = running.ride.prepare_enter_erg(target, at)?;
-                    // The free ride already recorded its target above; the
-                    // planned ride records it once the write is prepared.
-                    if !free_ride {
-                        running.last_executed = Some(target);
-                    }
-                    Some(ModeWrite::EnterErg { written, ticket })
+                    // Record-only ERG (DEV-05 no device, DEV-01 read-only
+                    // trainer; WKT-18, §8.8) and a switch taken while the link
+                    // was reconnecting: the target stays visible and nothing is
+                    // written now. The commit installs the effect; for the
+                    // reconnect the target is on the setpoint machine, so the
+                    // reconnect's re-apply writes it.
+                    running.last_written = None;
                 }
             }
-        };
+        }
         Ok(ModePreparation {
             write,
             noop: false,
             at,
             mode,
-            gear,
+            gear: effect.gear,
+            effect: Some(effect),
         })
     }
 
     /// The commit half of a mode switch (review #280, A5): applies the write
-    /// outcome and records the `ModeSwitch` intervention. A refused release
-    /// leaves the ride in ERG with no row; a refused ERG target keeps the
-    /// ride in ERG and hands the write to the §9.4 ladder.
+    /// outcome and carries out the domain switch effect — the fresh setpoint
+    /// machine, the mode, the one `ModeSwitch` row (ride time, block index)
+    /// and the ladder step. A refused release leaves the ride in ERG with no
+    /// row; a refused ERG target keeps the ride in ERG and hands the write to
+    /// the §9.4 ladder. A switch taken while the control link was reconnecting
+    /// (`deferred`) writes nothing now — the ride moves and the reconnect's
+    /// re-apply writes its target.
     pub fn complete_control_mode(
         &mut self,
         prep: ModePreparation,
@@ -4792,6 +4869,7 @@ impl SessionHost {
                 return Err(wrong_state(state, "switch the control mode"));
             };
             let at_ms = running.ride.ride_time(clock).as_millis();
+            let effect = prep.effect.as_ref();
             match (prep.write, outcome) {
                 (
                     Some(ModeWrite::ReleaseThenGear { .. }),
@@ -4802,7 +4880,13 @@ impl SessionHost {
                     // release or gear write leaves the ride in ERG with no
                     // intervention row.
                     result?;
-                    running.ride.note_released_to_sim();
+                    if let Some(effect) = effect {
+                        running.ride.apply_mode_switch(
+                            effect.mode,
+                            effect.setpoint.clone(),
+                            effect.intervention.at,
+                        );
+                    }
                     running.last_written = None;
                 }
                 (Some(ModeWrite::EnterErg { ticket, .. }), Some(ModeOutcome::EnterErg(result))) => {
@@ -4812,7 +4896,15 @@ impl SessionHost {
                 }
                 (None, _) => {
                     // Record-only switches in either direction write nothing:
-                    // there is no acknowledged target to show.
+                    // the effect moves the mode and leaves the setpoint
+                    // machine as the rule answered (idle in SIM).
+                    if let Some(effect) = effect {
+                        running.ride.apply_mode_switch(
+                            effect.mode,
+                            effect.setpoint.clone(),
+                            effect.intervention.at,
+                        );
+                    }
                     running.last_written = None;
                 }
                 _ => {}
@@ -4835,13 +4927,19 @@ impl SessionHost {
                     None,
                 );
             }
-            let block_index = u32::try_from(running.block_index).unwrap_or(u32::MAX);
-            let intervention = RideIntervention::new(
-                prep.at,
-                block_index,
-                InterventionKind::ModeSwitch { to: prep.mode },
-            );
-            log.append_intervention(running.ride.ride(), &intervention)?;
+            if let Some(effect) = effect {
+                // The domain answer carries the one row: ride time and block
+                // index of the switch.
+                log.append_intervention(running.ride.ride(), &effect.intervention)?;
+                // Operator answer 2026-12-27: a switch is no block boundary,
+                // so its ladder step is `Untouched` and the reconnect ladder
+                // keeps its attempt count and its due time.
+                if let Some(ladder) = running.control_ladder_mut() {
+                    effect
+                        .ladder
+                        .apply(ladder, Millis::from_millis(clock.monotonic_millis() as i64));
+                }
+            }
         }
         let snapshot = self.snapshot_for(clock);
         self.sync_connection_log_with(log, clock)?;

@@ -24,7 +24,7 @@ use sb_domain::{
     ControlMode, InterventionKind, PauseEvent, RideHeader, RideId, Segment, SegmentKind,
     StartModeSource, Target, TargetSpec, TemplatePart, Watt, WorkoutId, WorkoutTemplate,
 };
-use sb_ports::{Capabilities, SampleTick};
+use sb_ports::{Capabilities, PortError, SampleTick};
 use sb_testkit::{FakeTrainer, InMemoryLog, ManualClock};
 
 const EPOCH_MS: u64 = 1_797_444_000_000;
@@ -531,4 +531,213 @@ fn the_switch_is_refused_before_a_ride_is_running() {
 
     // The flow stays Selected for the retry.
     assert_eq!(host.state(), SessionState::Selected);
+}
+
+/// Operator answer 2026-12-27: a switch while the trainer is disconnected and
+/// reconnecting is accepted at once — not refused and not written into the
+/// void; the port write follows the reconnect (the ERG target is re-applied by
+/// the reconnect, a SIM release is not replayed). A switch is no block
+/// boundary, so the reconnect ladder is not hurried by it.
+#[test]
+fn a_switch_while_reconnecting_is_remembered_and_applied_after_the_reconnect() {
+    let mut host = host();
+    let mut trainer = trainer();
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(EPOCH_MS);
+    trainer.samples.extend([sample(), sample(), sample()]);
+    with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.pair(ports, std::time::Duration::from_millis(50))
+            .expect("the fake trainer pairs")
+    });
+
+    let running = go_erg(&mut host, &mut trainer, &mut log, &clock);
+    let ride = running.ride_id.clone().expect("GO opens the ride");
+    assert_eq!(trainer.writes, vec![watts(200)]);
+    assert_eq!(
+        with_ports(&mut trainer, &mut log, &clock, |ports| host.pump(ports, 1)).unwrap(),
+        1
+    );
+    clock.advance_ms(1_000);
+    assert_eq!(
+        with_ports(&mut trainer, &mut log, &clock, |ports| host.pump(ports, 1)).unwrap(),
+        1
+    );
+    clock.advance_ms(1_000);
+    trainer
+        .poll_errors
+        .push_back(PortError::Disconnected("link dropped".into()));
+    assert!(with_ports(&mut trainer, &mut log, &clock, |ports| host.pump(ports, 1)).is_err());
+    assert!(host.reconnecting());
+
+    // The athlete asks for SIM while the trainer is disconnected: accepted at
+    // once (operator answer 2026-12-27) — the ride moves to SIM and the one
+    // row is recorded, but no release goes into the void and no gear is
+    // written behind the trainer's back.
+    let sim = switch(&mut host, &mut trainer, &mut log, &clock, ControlMode::Sim);
+    assert_eq!(sim.control_mode, ControlMode::Sim);
+    assert!(!sim.enforcing);
+    assert_eq!(sim.setpoint, sb_domain::SetpointState::Idle);
+    assert_eq!(
+        sim.target_w,
+        Some(watts(200)),
+        "the target stays the reference"
+    );
+    assert_eq!(sim.samples, 2, "the switch drops no sample");
+    assert_eq!(trainer.releases, 0, "no release write while disconnected");
+    assert!(trainer.resistance_writes.is_empty());
+    assert_eq!(
+        interventions(&log, &ride),
+        vec![(
+            2_000,
+            0,
+            InterventionKind::ModeSwitch {
+                to: ControlMode::Sim
+            }
+        )],
+        "accepted at the switch time, with the block index"
+    );
+
+    // A mode switch is not a block boundary: one millisecond before the first
+    // reconnect attempt is due, the ladder has not been hurried.
+    clock.advance_ms(999);
+    with_ports(&mut trainer, &mut log, &clock, |ports| host.tick(ports)).unwrap();
+    assert!(
+        host.reconnect_attempts().is_empty(),
+        "the switch neither hurried nor reset the reconnect ladder"
+    );
+
+    // At 1 s the reconnect lands: the SIM ride stays SIM, the release is not
+    // replayed (a freshly reconnected trainer holds no target) and no gear is
+    // written behind its back.
+    clock.advance_ms(1);
+    with_ports(&mut trainer, &mut log, &clock, |ports| host.tick(ports)).unwrap();
+    assert_eq!(host.reconnect_attempts().len(), 1);
+    let sim = with_ports(&mut trainer, &mut log, &clock, |ports| host.snapshot(ports));
+    assert_eq!(sim.control_mode, ControlMode::Sim);
+    assert!(!sim.enforcing);
+    assert_eq!(sim.setpoint, sb_domain::SetpointState::Idle);
+    assert_eq!(trainer.releases, 0);
+    assert!(trainer.resistance_writes.is_empty());
+    assert_eq!(trainer.writes, vec![watts(200)]);
+    assert_eq!(sim.elapsed_ms, 3_000, "the clock neither paused nor jumped");
+    assert_eq!(interventions(&log, &ride).len(), 1);
+
+    // And back: a SIM ride that drops again accepts the switch to ERG as the
+    // ride's intent — the mode moves and the target stands on the setpoint
+    // machine — and the reconnect's re-apply writes it once control is back.
+    clock.advance_ms(1_000);
+    trainer.samples.push_back(sample());
+    assert_eq!(
+        with_ports(&mut trainer, &mut log, &clock, |ports| host.pump(ports, 1)).unwrap(),
+        1
+    );
+    clock.advance_ms(1_000);
+    trainer
+        .poll_errors
+        .push_back(PortError::Disconnected("link dropped again".into()));
+    assert!(with_ports(&mut trainer, &mut log, &clock, |ports| host.pump(ports, 1)).is_err());
+    assert!(host.reconnecting());
+    let intent = switch(&mut host, &mut trainer, &mut log, &clock, ControlMode::Erg);
+    assert_eq!(intent.control_mode, ControlMode::Erg, "accepted at once");
+    assert_eq!(
+        intent.target_w,
+        Some(watts(200)),
+        "the plan's target against the effective FTP"
+    );
+    assert_eq!(
+        trainer.writes,
+        vec![watts(200)],
+        "nothing is written while disconnected"
+    );
+    assert_eq!(
+        interventions(&log, &ride).last().cloned(),
+        Some((
+            5_000,
+            0,
+            InterventionKind::ModeSwitch {
+                to: ControlMode::Erg
+            }
+        ))
+    );
+    clock.advance_ms(1_000);
+    with_ports(&mut trainer, &mut log, &clock, |ports| host.tick(ports)).unwrap();
+    let erg = with_ports(&mut trainer, &mut log, &clock, |ports| host.snapshot(ports));
+    assert_eq!(erg.control_mode, ControlMode::Erg);
+    assert!(erg.enforcing);
+    assert_eq!(
+        trainer.writes,
+        vec![watts(200), watts(200)],
+        "the reconnect re-applied the target of the remembered switch"
+    );
+    assert_eq!(host.reconnect_attempts().len(), 2);
+    assert_eq!(erg.elapsed_ms, 6_000);
+    assert_eq!(interventions(&log, &ride).len(), 2);
+}
+
+/// Operator answer 2026-12-27: a switch resets the setpoint fault and the
+/// retry ladder's backoff — the next target starts at write 1 and its first
+/// retry is due after 0.5 s again, not at the spent ladder's 15 s cap.
+#[test]
+fn a_mode_switch_resets_the_setpoint_fault_and_retry_backoff() {
+    let mut host = host();
+    let mut trainer = trainer();
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(EPOCH_MS);
+    trainer.samples.extend([sample(), sample(), sample()]);
+
+    go_erg(&mut host, &mut trainer, &mut log, &clock);
+
+    // A switch whose write is refused transiently opens a fresh ladder:
+    // write 1 refused, the first retry due after 0.5 s.
+    switch(&mut host, &mut trainer, &mut log, &clock, ControlMode::Sim);
+    trainer.fail_next = Some(PortError::Timeout(2_000));
+    let refused = switch(&mut host, &mut trainer, &mut log, &clock, ControlMode::Erg);
+    assert_eq!(refused.setpoint, sb_domain::SetpointState::Retrying);
+
+    // Spend the six-write budget (0.5, 1, 2, 4 and 8 s): the ladder stands at
+    // `advisory` with the 15 s cap.
+    for delay in [500u64, 1_000, 2_000, 4_000, 8_000] {
+        trainer.fail_next = Some(PortError::Timeout(2_000));
+        clock.advance_ms(delay);
+        with_ports(&mut trainer, &mut log, &clock, |ports| host.tick(ports)).unwrap();
+    }
+    let exhausted = with_ports(&mut trainer, &mut log, &clock, |ports| host.snapshot(ports));
+    assert_eq!(
+        exhausted.setpoint,
+        sb_domain::SetpointState::Advisory,
+        "the old target's ladder is spent"
+    );
+    assert!(host.setpoint_attempts().len() >= 6);
+
+    // The switch resets the fault and the backoff: the fresh target starts at
+    // write 1 and its retry is due 0.5 s later, not at the 15 s cap.
+    switch(&mut host, &mut trainer, &mut log, &clock, ControlMode::Sim);
+    trainer.fail_next = Some(PortError::Timeout(2_000));
+    let fresh = switch(&mut host, &mut trainer, &mut log, &clock, ControlMode::Erg);
+    assert_eq!(fresh.setpoint, sb_domain::SetpointState::Retrying);
+    let last = host
+        .setpoint_attempts()
+        .last()
+        .cloned()
+        .expect("an attempt");
+    assert_eq!(last.write, 1, "the new target starts at write 1");
+    assert_eq!(last.target, watts(200));
+    let writes_after_switch = trainer.writes.len();
+
+    // Nothing is due 400 ms later …
+    clock.advance_ms(400);
+    with_ports(&mut trainer, &mut log, &clock, |ports| host.tick(ports)).unwrap();
+    assert_eq!(
+        trainer.writes.len(),
+        writes_after_switch,
+        "the backoff is 0.5 s again, not the spent ladder's 15 s cap"
+    );
+    // … and at 500 ms the ordinary §9.4 ladder re-writes the fresh target.
+    clock.advance_ms(100);
+    with_ports(&mut trainer, &mut log, &clock, |ports| host.tick(ports)).unwrap();
+    assert_eq!(trainer.writes.len(), writes_after_switch + 1);
+    assert_eq!(
+        host.setpoint_attempts().last().map(|attempt| attempt.write),
+        Some(2)
+    );
 }

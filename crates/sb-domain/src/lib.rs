@@ -30,6 +30,7 @@ pub mod gear;
 pub mod hr_zone;
 pub mod import;
 pub mod mode;
+pub mod mode_switch;
 pub mod notice;
 pub mod pause;
 pub mod plan;
@@ -97,6 +98,10 @@ pub use import::{
     ImportProvenance, ImportSource, ImportedActivity, import_ride_id, imported_ride_record,
 };
 pub use mode::ControlMode;
+pub use mode_switch::{
+    LadderStep, ModeSwitch, ModeSwitchDecision, ModeSwitchEffect, SIM_UNSUPPORTED_REASON,
+    SwitchLink, SwitchRefusal, SwitchTarget,
+};
 pub use notice::{
     NOTICE_COOLDOWN_MS, NOTICE_PRIMARY_ACTION, NOTICE_SECONDARY_ACTION, Notice,
     NoticeAcknowledgedBy, NoticeAction, NoticeActionability, NoticeAnnouncement, NoticeBook,

@@ -533,18 +533,24 @@ fn ten_switches_per_direction_at_random_points_disturb_neither_record_nor_clock(
             in_context(&|record, _| record.paused) >= 1,
             "no {direction:?} switch while paused"
         );
-        assert!(
-            in_context(&|record, _| record.notices_open_before > 0) >= 1,
-            "no {direction:?} switch while a notice was open"
-        );
     }
-    // The notice-open switches are real: the notice was open in the switched
-    // ride before the switch and the control ride confirms the script.
+    // The notice-open context (NFR-58): the switch under the open notice is an
+    // ERG → SIM switch. Operator answer 2026-12-27: a mode switch resets the
+    // setpoint fault, and with the fault cleared its notice closes — so the
+    // later switches of the same band see no open notice any more.
     let notice_switches: Vec<&SwitchRecord> = switched
         .switches
         .iter()
         .filter(|record| record.notices_open_before > 0)
         .collect();
+    assert!(
+        notice_switches
+            .iter()
+            .any(|record| record.to == ControlMode::Sim),
+        "no ERG → SIM switch while a notice was open"
+    );
+    // The notice-open switches are real: the notice was open in the switched
+    // ride before the switch and the control ride confirms the script.
     assert!(!notice_switches.is_empty());
     for record in &notice_switches {
         assert_eq!(
@@ -554,6 +560,19 @@ fn ten_switches_per_direction_at_random_points_disturb_neither_record_nor_clock(
             record.step
         );
     }
+    // The first switch under the notice closed it: the control ride keeps the
+    // notice open, the switched ride is out from under it at the next step.
+    let after_notice_switch = notice_switches[0].step + 1;
+    assert_eq!(
+        control.observations[after_notice_switch - 1].notices_open,
+        1,
+        "the control ride keeps the notice open"
+    );
+    assert_eq!(
+        switched.observations[after_notice_switch - 1].notices_open,
+        0,
+        "the switch reset the setpoint fault and closed its notice"
+    );
 
     // 9. Read the mode memory back after the ride: the stored start mode and
     //    the mode memory are what the ride started in, never a switch.
