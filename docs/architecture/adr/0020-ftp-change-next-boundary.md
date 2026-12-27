@@ -112,3 +112,32 @@ how the ride's own record stays self-contained.
 - The FTP stepper on the pre-ride check still writes through `save_settings`;
   both paths end in `Settings::set_ftp` and `SettingsPort`, so there is one
   stored value and one default flag behind both clients (PLT-17).
+
+## Amendment 2026-12-27 — an FTP (and max-HR) change acts on the running ride at once
+
+Operator rule 2026-12-27: *eine FTP- oder max-HR-Änderung während einer
+laufenden Fahrt wirkt sofort* — the running target is re-priced against the
+new effective FTP and the HR zones re-derive immediately (Settings view and
+running ride), not only from the next ride. This supersedes decisions 2, 3 and
+4 above for a running ride:
+
+- The parked `pending_base_ftp` is gone. `SessionHost::set_ftp` calls the
+  domain's `RunningSettings::apply_patch`: the scale re-bases at once on the
+  new base with `n = n0 + d` carried over, the executing block is re-priced
+  against the new effective FTP and the repriced target goes out as a target
+  intent through the setpoint ladder. While paused the 20 % hold stands on the
+  trainer and resume restores the repriced target; SIM shows the repriced
+  reference with no write; a read-only trainer writes nothing.
+- A max-HR change during a running ride replaces the running ride's max HR and
+  source at once (`SessionHost::set_max_hr`, the same domain rule), so the
+  running snapshot's five HR bands re-derive from the new value.
+- The ride header stays immutable (DATA-13, ANA-10): the finished ride keeps
+  the FTP and max HR it recorded at Start.
+- The settings rules live in the domain's `settings` module: patch
+  normalisation (start-scale clamp 50–200 %, athlete-name trim and rejection),
+  the atomic `apply_settings_patch` (a confirmed FTP clears the default flag,
+  `None` keeps the stored value, an invalid field refuses the whole patch), the
+  read view (`AthleteSettingsView` with effective FTP and the five HR bands)
+  and `RunningSettings` (what a settings change does to a running ride). The
+  store adapter calls the same normalisation instead of carrying its own copy
+  of the rejection rule.

@@ -34,14 +34,14 @@ use sb_domain::{
     Block, ConnectionLogEntry, ControlMode, DeviceId, DeviceRole, DeviceState, DomainError,
     EndedBy, ErgPolicy, FTP_DEFAULT_W, FTP_MAX_W, FTP_MIN_W, Fault, FaultClass, FaultContext,
     FaultDetection, FaultEvent, FreeTarget, FtpScale, GEAR_DEFAULT, GearLearn, GearLevel,
-    GearWattModel, InterventionKind, MaxHr, Metric, Millis, Notice, NoticeAcknowledgedBy,
-    NoticeAction, NoticeBook, NoticeCause, NoticeLogEntry, NoticePhase, NoticeSeverity,
-    NoticeSource, NoticeSpec, PauseEvent, Plan, RESUME_LEAD_IN, ReconnectAttempt, ReconnectLadder,
-    ReconnectOutcome, RideDevice, RideGap, RideHeader, RideId, RideIntervention, RidePlanSnapshot,
-    SCALE_DEFAULT_N, SCALE_MAX_N, SCALE_MIN_N, SetpointAttempt, SetpointState, SimGear,
-    SourcePriority, StartModeSource, Watt, WorkoutId, WorkoutTemplate, advance_block,
-    block_elapsed_ms, build_plan, erg_tolerance, momentary_target, notice_phase,
-    reconnect_delay_ms, resume_execution, sim_entry_target,
+    GearWattModel, HrZoneBand, InterventionKind, MaxHr, Metric, Millis, Notice,
+    NoticeAcknowledgedBy, NoticeAction, NoticeBook, NoticeCause, NoticeLogEntry, NoticePhase,
+    NoticeSeverity, NoticeSource, NoticeSpec, PauseEvent, Plan, RESUME_LEAD_IN, ReconnectAttempt,
+    ReconnectLadder, ReconnectOutcome, RideDevice, RideGap, RideHeader, RideId, RideIntervention,
+    RidePlanSnapshot, RunningSettings, SCALE_DEFAULT_N, SCALE_MAX_N, SCALE_MIN_N, SetpointAttempt,
+    SetpointState, SettingsPatch, SimGear, SourcePriority, StartModeSource, Watt, WorkoutId,
+    WorkoutTemplate, advance_block, block_elapsed_ms, build_plan, erg_tolerance, momentary_target,
+    notice_phase, reconnect_delay_ms, resume_execution, sim_entry_target,
 };
 use sb_ports::{
     Ack, Capabilities, ClockPort, Finalised, PortError, READ_ONLY_TRAINER_REASON, RememberedDevice,
@@ -121,6 +121,19 @@ impl<'a> SessionPorts<'a> {
             clock,
         }
     }
+}
+
+/// The max-HR fields of a session snapshot: the value, its source word and the
+/// five bands derived from it (empty without a max HR, ANA-12).
+fn max_hr_fields(max_hr: Option<MaxHr>) -> (Option<u8>, Option<&'static str>, Vec<HrZoneBand>) {
+    (
+        max_hr.map(MaxHr::bpm),
+        max_hr.map(|value| value.source().word()),
+        max_hr
+            .and_then(MaxHr::zones)
+            .map(|bands| bands.to_vec())
+            .unwrap_or_default(),
+    )
 }
 
 /// The athlete's pre-ride values (PLT-15, WKT-16, WKT-17, WKT-19). FTP
@@ -260,6 +273,15 @@ pub struct SessionSnapshot {
     pub start_scale_percent: u16,
     pub scale_percent: u16,
     pub effective_ftp: Watt,
+    /// The max HR in force for this session and its source word (`measured` /
+    /// `estimated`, ANA-12): the stored value before GO, the running ride's
+    /// live value while it runs — a max-HR change replaces it at once
+    /// (operator rule 2026-12-27).
+    pub max_hr_bpm: Option<u8>,
+    pub max_hr_source: Option<&'static str>,
+    /// The five heart-rate bands of `max_hr_bpm`; empty when no max HR is
+    /// stored (ANA-12).
+    pub hr_zones: Vec<HrZoneBand>,
     pub can_scale_up: bool,
     pub can_scale_down: bool,
     /// The live read model of the running ride (LIVE-01, LIVE-06); `None`
@@ -505,14 +527,11 @@ struct RunningWorkout {
     /// remaining times stay where the ride ended.
     execution_ended_at_ms: Option<i64>,
     scale: FtpScale,
-    /// A confirmed FTP edit that has not taken effect yet (WKT-16, NFR-33, BE-26).
-    /// While a planned workout runs, the new base FTP applies **from the next
-    /// segment boundary**: the running block keeps the target it started with
-    /// and no written setpoint is recomputed, so `scale` stays on the old base
-    /// until a boundary (automatic or `Next`) lands. `n = n0 + d` carries over
-    /// to the new base (§8.9). A free ride has no boundary and no target: the
-    /// host re-bases its scale at once instead of parking it here.
-    pending_base_ftp: Option<Watt>,
+    /// The athlete's max HR and its source in force for this running ride
+    /// (ANA-12, BE-39). A max-HR change during the ride replaces it at once
+    /// through the domain's running-settings rule (operator rule 2026-12-27),
+    /// so the snapshot's five HR bands re-derive immediately.
+    max_hr: Option<MaxHr>,
     block_index: usize,
     /// Ride time the executing block began: 0 for block 0, the ride time of
     /// the manual `Next` otherwise (WKT-12).
@@ -777,27 +796,46 @@ impl RunningWorkout {
         })
     }
 
-    /// Let a confirmed FTP edit take over (WKT-16, NFR-33, BE-26): re-base the
-    /// ride's scale on the new base FTP, keeping `n = n0 + d` (§8.9). Called at
-    /// a segment boundary only — the block that just ended keeps every watt it
-    /// was ridden at, and nothing already written to the trainer is recomputed.
-    fn apply_pending_ftp(&mut self) {
-        if let Some(base) = self.pending_base_ftp.take() {
-            self.scale = self.scale.with_base(base);
+    /// A confirmed FTP edit acts on the running ride **at once** (WKT-16,
+    /// operator rule 2026-12-27): the domain's running-settings rule re-bases
+    /// the scale on the new base with `n = n0 + d` carried over, then the
+    /// executing block is re-priced against the new effective FTP and the
+    /// repriced target goes out as a target intent through the setpoint ladder.
+    /// While paused the trainer keeps its 20 % hold and the pause records the
+    /// repriced resume target; SIM and a read-only trainer write nothing.
+    fn reprice_for_ftp_change(
+        &mut self,
+        clock: &dyn ClockPort,
+        ftp: Watt,
+    ) -> Result<Option<TargetTicket>, AppError> {
+        let rebased =
+            RunningSettings::new(self.scale, self.max_hr).apply_patch(&SettingsPatch {
+                ftp_w: Some(ftp),
+                ..SettingsPatch::default()
+            })?;
+        self.scale = rebased.scale();
+        if self.execution_ended_at_ms.is_some() {
+            return Ok(None);
         }
-    }
-
-    /// The scale this ride will execute the next segment on: the one in force
-    /// with a confirmed FTP edit already applied (WKT-16, BE-26) — the same
-    /// scale when no edit is waiting. Used by `Next`, which starts the next
-    /// segment now and so resolves its target on the new base; the caller
-    /// commits it only once the target was taken, so a refused `Next` moves
-    /// nothing.
-    fn next_segment_scale(&self) -> FtpScale {
-        match self.pending_base_ftp {
-            Some(base) => self.scale.with_base(base),
-            None => self.scale,
+        let ride_time = self.ride.ride_time(clock);
+        let Some(target) = self.momentary_target_at(ride_time) else {
+            return Ok(None);
+        };
+        if self.ride.is_paused() {
+            // The pause holds 20 % on the trainer; the repriced full target is
+            // what resume restores.
+            self.ride.reprice_pause_target(target);
+            return Ok(None);
         }
+        self.last_executed = Some(target);
+        if self.ride.mode() != ControlMode::Erg || !self.ride.control_enabled() {
+            return Ok(None);
+        }
+        let ticket = self.ride.prepare_target_intent(target, ride_time)?;
+        if self.control_reconnecting() {
+            return Ok(None);
+        }
+        Ok(ticket)
     }
 
     /// The ride time whose plan position governs the display, execution and
@@ -934,12 +972,9 @@ impl RunningWorkout {
             // the ride clock reaches its boundary — the offset is unchanged;
             // after a manual skip the earlier offset carries over.
             self.record_plan_offset(cursor.started_at_ms, plan_start - cursor.started_at_ms);
-            // WKT-16, BE-26: a confirmed FTP edit applies from this boundary
-            // on. The block that just ended kept its target; this block
-            // resolves against the new base FTP with `n = n0 + d` carried over
-            // (§8.9). The re-base is committed here, at the boundary, so the
-            // write below and every later snapshot read the new base.
-            self.apply_pending_ftp();
+            // WKT-16, operator rule 2026-12-27: an FTP edit already re-based
+            // the scale the moment it was confirmed, so this block resolves on
+            // the new base FTP with `n = n0 + d` carried over (§8.9).
             // #467: a new interval needs the trainer back. Shorten the control
             // ladder's backoff so the attempt runs in this tick instead of
             // waiting out up to 15 s.
@@ -3066,7 +3101,7 @@ impl SessionHost {
             free_ride,
             execution_ended_at_ms,
             scale,
-            pending_base_ftp: None,
+            max_hr: self.settings.max_hr,
             block_index,
             block_started_at_ms,
             plan_offsets,
@@ -3368,7 +3403,7 @@ impl SessionHost {
             free_ride: false,
             execution_ended_at_ms: None,
             scale: selected.scale,
-            pending_base_ftp: None,
+            max_hr: self.settings.max_hr,
             block_index: 0,
             block_started_at_ms,
             plan_offsets: Vec::new(),
@@ -3551,7 +3586,7 @@ impl SessionHost {
             free_ride: true,
             execution_ended_at_ms: None,
             scale,
-            pending_base_ftp: None,
+            max_hr: self.settings.max_hr,
             block_index: 0,
             block_started_at_ms,
             plan_offsets: Vec::new(),
@@ -3808,6 +3843,8 @@ impl SessionHost {
     /// the phase-completion half of the shell's commands holds no trainer
     /// port, and the snapshot never read one — only the clock and the store.
     pub fn snapshot_for(&mut self, clock: &dyn ClockPort) -> SessionSnapshot {
+        let (stored_max_hr_bpm, stored_max_hr_source, stored_hr_zones) =
+            max_hr_fields(self.settings.max_hr);
         let snapshot = match self.state {
             SessionState::Idle => {
                 let scale = FtpScale::starting_at(self.settings.ftp, SCALE_DEFAULT_N);
@@ -3835,6 +3872,9 @@ impl SessionHost {
                     start_scale_percent: scale.start_percent(),
                     scale_percent: scale.percent(),
                     effective_ftp: scale.effective_ftp(),
+                    max_hr_bpm: stored_max_hr_bpm,
+                    max_hr_source: stored_max_hr_source,
+                    hr_zones: stored_hr_zones,
                     can_scale_up: false,
                     can_scale_down: false,
                     live: None,
@@ -3876,6 +3916,9 @@ impl SessionHost {
                     start_scale_percent: selected.scale.start_percent(),
                     scale_percent: selected.scale.percent(),
                     effective_ftp: selected.scale.effective_ftp(),
+                    max_hr_bpm: stored_max_hr_bpm,
+                    max_hr_source: stored_max_hr_source,
+                    hr_zones: stored_hr_zones,
                     can_scale_up: false,
                     can_scale_down: false,
                     live: None,
@@ -3912,6 +3955,8 @@ impl SessionHost {
                 // free ride and a pre-migration resumed continuation (BE-27)
                 // whose record carries no plan have none.
                 let planned = running.plan.is_some();
+                let (running_max_hr_bpm, running_max_hr_source, running_hr_zones) =
+                    max_hr_fields(running.max_hr);
                 SessionSnapshot {
                     state: SessionState::Running,
                     workout_id: running.workout_id.clone(),
@@ -3939,6 +3984,9 @@ impl SessionHost {
                     start_scale_percent: running.scale.start_percent(),
                     scale_percent: running.scale.percent(),
                     effective_ftp: running.scale.effective_ftp(),
+                    max_hr_bpm: running_max_hr_bpm,
+                    max_hr_source: running_max_hr_source,
+                    hr_zones: running_hr_zones,
                     can_scale_up: planned
                         && !running.ride.is_paused()
                         && running.scale.can_step_up(),
@@ -4550,12 +4598,11 @@ impl SessionHost {
             .plan
             .as_ref()
             .map_or(0, |plan| plan_start_ms(plan, next_index));
-        // WKT-16, BE-26: `Next` starts the next segment right now, so it is
-        // the next segment boundary — a confirmed FTP edit waiting for one
-        // applies here and the target resolves on the new base. The re-base is
-        // committed at once (review #280, C2); the write goes out as a ticket
-        // and its refusal runs the retry ladder.
-        let scale = running.next_segment_scale();
+        // `Next` starts the next segment right now on the scale in force: an
+        // FTP edit already re-based the scale at confirmation (operator rule
+        // 2026-12-27). The write goes out as a ticket and its refusal runs the
+        // retry ladder.
+        let scale = running.scale;
         let target = scale.resolve_spec(&block.target)?.start();
         let ride_time = running.ride.ride_time(ports.clock);
         let mut ticket = None;
@@ -4564,7 +4611,6 @@ impl SessionHost {
         }
         running.block_index = next_index;
         running.scale = scale;
-        running.pending_base_ftp = None;
         // A manual skip starts the next interval at its beginning on the ride
         // clock and sounds no boundary beep for the interval left behind.
         running.block_started_at_ms = ride_time.as_millis();
@@ -4802,13 +4848,13 @@ impl SessionHost {
         Ok(snapshot)
     }
 
-    /// Confirm a new base FTP while the host lives (WKT-16, NFR-33, BE-26).
+    /// Confirm a new base FTP while the host lives (WKT-16, NFR-33; operator
+    /// rule 2026-12-27).
     ///
     /// The durable write is the caller's (`SettingsPort` in the shell) and
     /// returns before this call: the value is stored the moment the athlete
     /// confirms it. This is the session half — what the edit does to the flow.
-    /// It never recomputes a setpoint that was already written and never opens
-    /// a second ride:
+    /// It never opens a second ride:
     ///
     /// * **Idle**: the host remembers the new base; the next `choose` builds
     ///   the pre-ride check on it.
@@ -4816,15 +4862,14 @@ impl SessionHost {
     ///   and the estimates (duration, total work kJ, WKT-09) recompute on the
     ///   new base with the stored `n0` unchanged (Q18 = a: there is no load
     ///   figure).
-    /// * **Running, planned workout**: the new base applies **from the next
-    ///   segment boundary** (§8.9 "Interaction with an FTP change"). The
-    ///   running block keeps the target it started with and no written setpoint
-    ///   is recomputed; `n = n0 + d` carries over, so the next block resolves
-    ///   `percentage × new base × (1 + n/100)`. Until that boundary the
-    ///   snapshot keeps reporting the scale in force — the ride's own base
-    ///   (DATA-13). A confirmation back to the base in force clears the
-    ///   pending edit. A free ride has no plan, no target and no boundary: its
-    ///   scale follows the new base at once.
+    /// * **Running**: the edit acts **at once** — the running target is
+    ///   re-priced against the new effective FTP (operator rule 2026-12-27;
+    ///   the domain's [`RunningSettings::apply_patch`] re-bases the scale with
+    ///   `n = n0 + d` carried over) and the repriced target goes out through
+    ///   the setpoint ladder. While paused the 20 % hold stands and resume
+    ///   restores the repriced target; SIM and a read-only trainer write
+    ///   nothing and show the repriced reference. A free ride has no target:
+    ///   its scale follows the new base at once.
     ///
     /// An unconfirmed edit never reaches this call: an explicit cancel before
     /// confirmation discards it without a store write (WKT-16, UI-19).
@@ -4833,7 +4878,22 @@ impl SessionHost {
         ports: &mut SessionPorts<'_>,
         ftp: Watt,
     ) -> Result<SessionSnapshot, AppError> {
+        let (snapshot, ticket) = self.set_ftp_intent(ports, ftp)?;
+        self.finish_target_intent(ports, snapshot, ticket)
+    }
+
+    /// The decision half of [`Self::set_ftp`] (review #280, A5): updates the
+    /// host's settings and running scale/target intent and answers the target
+    /// ticket that sends the repriced target through the setpoint ladder — the
+    /// shell submits the ticket to its I/O lane; the direct call path writes it
+    /// synchronously in [`Self::set_ftp`].
+    pub fn set_ftp_intent(
+        &mut self,
+        ports: &mut SessionPorts<'_>,
+        ftp: Watt,
+    ) -> Result<(SessionSnapshot, Option<TargetTicket>), AppError> {
         self.settings.ftp = ftp;
+        let mut ticket = None;
         match self.state {
             SessionState::Idle => {}
             SessionState::Selected => {
@@ -4843,18 +4903,37 @@ impl SessionHost {
             }
             SessionState::Running => {
                 if let Some(running) = self.running.as_mut() {
-                    if running.is_free_ride() {
-                        running.scale = running.scale.with_base(ftp);
-                        running.pending_base_ftp = None;
-                    } else if running.scale.base() == ftp {
-                        running.pending_base_ftp = None;
-                    } else {
-                        running.pending_base_ftp = Some(ftp);
-                    }
+                    ticket = running.reprice_for_ftp_change(ports.clock, ftp)?;
                 }
             }
         }
-        Ok(self.snapshot(ports))
+        let snapshot = self.snapshot(ports);
+        self.sync_connection_log(ports)?;
+        Ok((snapshot, ticket))
+    }
+
+    /// Apply a stored max-HR change to a live host (ANA-12; operator rule
+    /// 2026-12-27): while a ride runs the running ride's max HR and its source
+    /// are replaced **at once** through the domain's running-settings rule, so
+    /// the snapshot's five HR zones re-derive immediately; idle and selected
+    /// hosts carry the stored value for the next snapshot and ride.
+    pub fn set_max_hr(&mut self, max_hr: Option<MaxHr>) {
+        self.settings.max_hr = max_hr;
+        let Some(running) = self.running.as_mut() else {
+            return;
+        };
+        if max_hr.is_none() {
+            running.max_hr = None;
+            return;
+        }
+        let patch = SettingsPatch {
+            max_hr,
+            ..SettingsPatch::default()
+        };
+        if let Ok(updated) = RunningSettings::new(running.scale, running.max_hr).apply_patch(&patch)
+        {
+            running.max_hr = updated.max_hr();
+        }
     }
 
     /// The idle read of the device surface (Issue #238, E2, E3): drain the

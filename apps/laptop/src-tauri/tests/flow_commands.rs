@@ -2550,11 +2550,11 @@ fn short_block_shell(tag: &str) -> (DataDir, Shell, Arc<ManualClock>) {
     (dir, shell, clock)
 }
 
-/// WKT-16 / NFR-33: an FTP edit confirmed mid-interval is durable the moment
-/// the command returns, leaves the running block's target and the written
-/// setpoint untouched, and applies at the next segment boundary.
+/// WKT-16 / NFR-33 + operator rule 2026-12-27: an FTP edit confirmed
+/// mid-interval is durable the moment the command returns and re-prices the
+/// running block's target at once through the setpoint ladder.
 #[test]
-fn an_ftp_edit_confirmed_mid_interval_is_persisted_at_once_and_applies_from_the_next_boundary() {
+fn an_ftp_edit_confirmed_mid_interval_is_persisted_at_once_and_reprices_the_running_target() {
     let (dir, shell, clock) = short_block_shell("ftp-boundary");
     shell.pair_trainer(50).expect("the simulator pairs");
     let chosen = shell
@@ -2582,19 +2582,21 @@ fn an_ftp_edit_confirmed_mid_interval_is_persisted_at_once_and_applies_from_the_
     assert_eq!(edited.block_index, Some(0), "still the running block");
     assert_eq!(
         edited.target_w,
-        Some(100),
-        "WKT-16: the running interval keeps the target it started with"
+        Some(125),
+        "operator rule 2026-12-27: 50 % of 250 W — the running target is re-priced at once"
     );
-    assert_eq!(
-        edited.written_target_w,
-        Some(100),
-        "WKT-16: no already-written setpoint is recomputed"
-    );
-    assert_eq!(
-        edited.ftp_w, 200,
-        "the ride reports the base in force until the boundary (DATA-13)"
-    );
-    assert_eq!(edited.effective_ftp_w, 200);
+    assert_eq!(edited.ftp_w, 250, "the new base is in force at once");
+    assert_eq!(edited.effective_ftp_w, 250);
+    // The target intent goes out on the I/O lane (ADR-0022); its
+    // acknowledgement lands on the published snapshot shortly after.
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while shell.session_state().written_target_w != Some(125) {
+        assert!(
+            Instant::now() < deadline,
+            "the repriced target went through the setpoint ladder"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
 
     // NFR-33: the confirmed value is durable the moment the command returns —
     // a second connection to the same database reads it back at once, with
@@ -2607,13 +2609,13 @@ fn an_ftp_edit_confirmed_mid_interval_is_persisted_at_once_and_applies_from_the_
         "WKT-16: ftpIsDefault false from the first confirmed value"
     );
 
-    // Ticks inside the block write nothing and keep the old target.
+    // Ticks inside the block write nothing more and keep the repriced target.
     clock.advance_ms(2_000);
     shell.tick().expect("a tick inside the block");
     let inside = shell.session_state();
     assert_eq!(inside.block_index, Some(0));
-    assert_eq!(inside.target_w, Some(100));
-    assert_eq!(inside.effective_ftp_w, 200);
+    assert_eq!(inside.target_w, Some(125));
+    assert_eq!(inside.effective_ftp_w, 250);
 
     // The boundary at exactly 10 s resolves the next block against the new
     // base FTP: 100 % of 250 W = 250 W, written at the boundary tick.
@@ -2627,10 +2629,7 @@ fn an_ftp_edit_confirmed_mid_interval_is_persisted_at_once_and_applies_from_the_
         "the next boundary resolves against the new FTP"
     );
     assert_eq!(boundary.written_target_w, Some(250));
-    assert_eq!(
-        boundary.ftp_w, 250,
-        "the new base is in force from the boundary"
-    );
+    assert_eq!(boundary.ftp_w, 250, "the new base is in force");
     assert_eq!(boundary.effective_ftp_w, 250);
 
     let summary = shell.finish_ride().expect("finish finalises the ride");
