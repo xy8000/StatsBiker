@@ -4,8 +4,9 @@
 //
 // The seam: every wrapper goes through one `invoke()` which calls the active
 // transport — the Tauri bridge by default, or whatever setTransport() installed
-// (tests, the dev fixture backend). The default transport is the one and only
-// place in the UI that reads the Tauri global, and every failure leaves as an
+// (tests, the dev fixture backend). The default transport and the default
+// system-back bridge (`onSystemBack`, the Android back key) are the only places
+// in the UI that read the Tauri global, and every failure leaves as an
 // ErrorDto (`message`, `retryable`) for the screens.
 
 import type {
@@ -190,6 +191,9 @@ declare global {
   interface Window {
     __TAURI__?: {
       core: { invoke: <T>(command: string, args?: Record<string, unknown>) => Promise<T> };
+      app?: {
+        onBackButtonPress?: (handler: () => void) => Promise<BackButtonSubscription | void>;
+      };
     };
   }
 }
@@ -1183,3 +1187,93 @@ export const openPermissionSettings = (row: string) =>
  */
 export const setScreenAwake = (awake: boolean) =>
   invoke<void>("set_screen_awake", { awake });
+
+// ---- System back (Android hardware key / gesture; issue 437) --------------
+
+/**
+ * What one `back-button` registration answers: the plugin listener of Tauri's
+ * `app` plugin, whose `unregister()` removes the listener again.
+ */
+export type BackButtonSubscription = {
+  unregister?: () => Promise<void>;
+};
+
+/**
+ * The system back source: registers the press handler and answers the
+ * subscription. The default reads `window.__TAURI__.app.onBackButtonPress`
+ * (Tauri's `back-button` event of the `app` plugin — the very listener
+ * `AppPlugin.kt` on Android checks before it hands the press to the page
+ * instead of finishing the activity itself); tests install a fake through
+ * [`setBackBridge`].
+ */
+export type BackBridge = (
+  handler: () => void
+) => Promise<BackButtonSubscription | void>;
+
+/** The default bridge — the one read of the Tauri global outside the transport. */
+const defaultBackBridge: BackBridge = (handler) => {
+  const onBack = window.__TAURI__?.app?.onBackButtonPress;
+  if (typeof onBack !== "function") {
+    return Promise.reject({
+      message: "not running inside the shell",
+      retryable: false
+    } satisfies ErrorDto);
+  }
+  return onBack(handler);
+};
+
+let backBridge: BackBridge | null = null;
+
+/** Install a back bridge (tests); null restores the default — the Tauri global. */
+export function setBackBridge(next: BackBridge | null): void {
+  backBridge = next;
+}
+
+/**
+ * Subscribe to the Android system back press (issue 437): the hardware key or
+ * the gesture. Registers a JS listener on the `app` plugin's `back-button`
+ * event, so `AppPlugin.kt` triggers the event instead of calling
+ * `activity.onBackPressed()` → `finish()`; the shell (`ui/src/app.ts`) then
+ * decides what the press means. Answers the unsubscribe: the listener is
+ * removed again and a press arriving meanwhile is dropped. Outside the shell
+ * (the laptop, the dev browser, a test without a bridge) the registration
+ * fails silently and the returned unsubscribe does nothing — the laptop has no
+ * Android back key.
+ */
+export function onSystemBack(handler: () => void): () => void {
+  const bridge = backBridge ?? defaultBackBridge;
+  let active = true;
+  let listener: BackButtonSubscription | null = null;
+  let registered = false;
+  const unregisterListener = (): void => {
+    const unregister = listener?.unregister;
+    if (registered && typeof unregister === "function") {
+      registered = false;
+      void unregister().catch(() => undefined);
+    }
+  };
+  void bridge(() => {
+    if (active) handler();
+  })
+    .then((answer) => {
+      listener = answer ?? null;
+      registered = true;
+      // The shell unmounted while the registration was on its way: the
+      // listener is removed again as soon as it exists.
+      if (!active) unregisterListener();
+    })
+    .catch(() => undefined);
+  return () => {
+    active = false;
+    unregisterListener();
+  };
+}
+
+/**
+ * Leave the app (issue 437): the system back press on `home` has no route edge
+ * to walk, so the shell asks the platform to leave — on the phone the running
+ * activity finishes (Android's own root back), on a platform with no Android
+ * system back the command changes nothing. The shell calls it and nothing
+ * else: a refusal leaves the press a no-op and the next press asks again.
+ */
+export const leaveApp = () => invoke<void>("leave_app");

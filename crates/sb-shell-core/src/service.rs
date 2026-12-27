@@ -73,11 +73,11 @@ use sb_ipc::{
     sync_probe_dto, sync_status_dto, sync_switches_from,
 };
 use sb_ports::{
-    AthleteSettings, AthleteValueDirection, ErrorReportPort, HistoryRange, HistorySort,
-    HostCapabilities, ImportedTemplatePort, OsRadioSignal, PortError, RememberedDevice,
-    RideLogPort, RideRecordingPort, ScanCancel, ScreenAwakePort, Secret, SetupPermissionRow,
-    SyncDestination, SyncQueuePort, SyncRemoteCheckPort, SyncSwitchKind, SyncSwitchesPort,
-    TrainerGearWattsPort, UploadPort, UploadReport,
+    AppExitPort, AthleteSettings, AthleteValueDirection, ErrorReportPort, HistoryRange,
+    HistorySort, HostCapabilities, ImportedTemplatePort, OsRadioSignal, PortError,
+    RememberedDevice, RideLogPort, RideRecordingPort, ScanCancel, ScreenAwakePort, Secret,
+    SetupPermissionRow, SyncDestination, SyncQueuePort, SyncRemoteCheckPort, SyncSwitchKind,
+    SyncSwitchesPort, TrainerGearWattsPort, UploadPort, UploadReport,
 };
 
 use crate::clock::{local_backup_stamp, local_date, local_stamp};
@@ -226,6 +226,13 @@ pub struct Shell {
     /// long as the window is visible and the system lets the screen turn off
     /// normally once the app is left (D-APK-12 (4)).
     screen_awake: Arc<dyn ScreenAwakePort + Send + Sync>,
+    /// The app exit (issue 437): the Android system back press on the root
+    /// route `home` has no route edge, so the shell asks the platform to leave
+    /// — on the phone the running activity finishes (`Probe.leaveApp`); the
+    /// no-system-back double answers `false` on the laptop and in the host
+    /// tests. A refusal is swallowed: the press is a no-op and the next press
+    /// asks again.
+    app_exit: Arc<dyn AppExitPort + Send + Sync>,
 }
 
 /// One-bit gate for the manual scan window (ISSUE-247).
@@ -3736,7 +3743,17 @@ impl Shell {
     /// after the window exists (#281).
     pub fn open(data_dir: impl AsRef<Path>) -> Result<Self, ErrorDto> {
         let runtime = wire(data_dir).map_err(port_error)?;
-        Self::build(runtime, TICK_PERIOD, true, true, None, None, None, None)
+        Self::build(
+            runtime,
+            TICK_PERIOD,
+            true,
+            true,
+            None,
+            None,
+            None,
+            None,
+            None,
+        )
     }
 
     /// Build the shell over an already wired runtime with an explicit tick
@@ -3747,7 +3764,17 @@ impl Shell {
     /// `connecting` until [`Shell::start_remembered_devices`] queues the
     /// background reconnect.
     pub fn from_runtime(runtime: Runtime, tick_period: Duration) -> Result<Self, ErrorDto> {
-        Self::build(runtime, tick_period, false, false, None, None, None, None)
+        Self::build(
+            runtime,
+            tick_period,
+            false,
+            false,
+            None,
+            None,
+            None,
+            None,
+            None,
+        )
     }
 
     /// Build the shell like [`Self::from_runtime`] with an injected upload
@@ -3774,6 +3801,7 @@ impl Shell {
             None,
             None,
             None,
+            None,
         )
     }
 
@@ -3795,6 +3823,7 @@ impl Shell {
             false,
             None,
             Some(recording),
+            None,
             None,
             None,
         )
@@ -3820,6 +3849,7 @@ impl Shell {
             None,
             None,
             Some(error_reports),
+            None,
         )
     }
 
@@ -3843,6 +3873,30 @@ impl Shell {
             None,
             Some(screen_awake),
             None,
+            None,
+        )
+    }
+
+    /// Build the shell with an injected app exit (issue 437): the shell tests
+    /// drive `leave_app` over an `sb_testkit::FakeAppExit` and read back the
+    /// leave requests the shell forwarded. Production uses `open`/
+    /// `from_runtime`, which select the Android activity finish on the phone
+    /// and the no-system-back double elsewhere.
+    pub fn from_runtime_with_app_exit(
+        runtime: Runtime,
+        tick_period: Duration,
+        app_exit: Arc<dyn AppExitPort + Send + Sync>,
+    ) -> Result<Self, ErrorDto> {
+        Self::build(
+            runtime,
+            tick_period,
+            false,
+            false,
+            None,
+            None,
+            None,
+            None,
+            Some(app_exit),
         )
     }
 
@@ -3867,6 +3921,7 @@ impl Shell {
         recording: Option<Arc<dyn RideRecordingPort + Send + Sync>>,
         screen_awake: Option<Arc<dyn ScreenAwakePort + Send + Sync>>,
         error_reports: Option<Arc<dyn ErrorReportPort + Send + Sync>>,
+        app_exit: Option<Arc<dyn AppExitPort + Send + Sync>>,
     ) -> Result<Self, ErrorDto> {
         let mut runtime = runtime;
         let error_reports: Arc<dyn ErrorReportPort + Send + Sync> =
@@ -3994,6 +4049,7 @@ impl Shell {
             scan_slot: Arc::new(ScanSlot::new()),
             recording: recording.unwrap_or_else(crate::wire::select_recording),
             screen_awake: screen_awake.unwrap_or_else(crate::wire::select_screen_awake),
+            app_exit: app_exit.unwrap_or_else(crate::wire::select_app_exit),
         })
     }
 
@@ -4695,6 +4751,18 @@ impl Shell {
         let _ = self.screen_awake.set_screen_awake(awake);
     }
 
+    /// `leave_app` (issue 437): the Android system back press on the root
+    /// route `home` — the one route of the table with no back edge — asks the
+    /// platform to leave. On the phone the running activity finishes
+    /// (`Probe.leaveApp`, the system's own root back); the laptop has no
+    /// Android system back and answers `false`. Not through the session lane
+    /// (like [`Shell::set_screen_awake`]): it holds no shell state. The answer
+    /// is the platform's acceptance only — a refusal leaves the press a no-op
+    /// and the next press asks again.
+    pub fn leave_app(&self) -> bool {
+        self.app_exit.leave_app()
+    }
+
     pub fn pair_device(&self, device_id: &str) -> Result<DevicesDto, ErrorDto> {
         self.scan_cancel.cancel();
         let id = DeviceId::new(device_id);
@@ -5292,8 +5360,8 @@ mod tests {
         TrainerPort,
     };
     use sb_testkit::{
-        FakeProbe, FakeRideRecording, FakeScreenAwake, FakeTrainer, InMemorySecrets, ManualClock,
-        RecordingCall,
+        FakeAppExit, FakeProbe, FakeRideRecording, FakeScreenAwake, FakeTrainer, InMemorySecrets,
+        ManualClock, RecordingCall,
     };
 
     /// The testkit trainer behind an `Arc`, so the test can queue the next
@@ -5914,6 +5982,52 @@ mod tests {
         shell.shutdown();
         drop(shell);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Issue 437: `leave_app` — the Android system back press on `home` —
+    /// forwards the one leave request to the platform; the shell itself
+    /// neither navigates nor throws, and a refusal is simply `false`.
+    #[test]
+    fn leave_app_forwards_the_leave_request_to_the_platform() {
+        let dir = std::env::temp_dir().join(format!("sb-app-exit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let clock = Arc::new(ManualClock::new(1_766_100_020_000));
+        let (runtime, _shared) = recording_runtime(&dir, clock);
+        let app_exit = FakeAppExit::new();
+        let shell = Shell::from_runtime_with_app_exit(
+            runtime,
+            Duration::from_secs(600),
+            Arc::new(app_exit.clone()),
+        )
+        .expect("the shell opens");
+        assert_eq!(app_exit.calls(), 0, "no leave request at open");
+
+        assert!(shell.leave_app(), "the platform accepts the leave request");
+        assert_eq!(
+            app_exit.calls(),
+            1,
+            "issue 437: the leave request reaches the platform once"
+        );
+
+        // A refusal is the answer `false` — never a panic and no second call.
+        app_exit.refuse();
+        assert!(!shell.leave_app());
+        assert_eq!(app_exit.calls(), 2);
+        shell.shutdown();
+        drop(shell);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Issue 437: on a platform with no Android system back (the laptop) the
+    /// port changes nothing and answers `false` — the press has already been
+    /// decided by the shell before this point.
+    #[cfg(not(target_os = "android"))]
+    #[test]
+    fn the_non_android_platform_has_no_app_exit() {
+        assert!(
+            !crate::wire::select_app_exit().leave_app(),
+            "the laptop has no Android system back: the port changes nothing"
+        );
     }
 
     /// BE-104 (PLT-22, DEV-06, D-APK-12 (7)): the shell forwards the OS radio

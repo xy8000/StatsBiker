@@ -18,6 +18,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod app_exit;
 pub mod backup_files;
 pub mod capabilities;
 pub mod clock;
@@ -46,6 +47,7 @@ pub mod sync;
 pub mod trainer;
 pub mod workout_import;
 
+pub use app_exit::AppExitPort;
 pub use backup_files::{BackupFilesPort, WrittenBackup};
 pub use capabilities::{HostCapabilities, HostCapabilitiesPort};
 pub use clock::ClockPort;

@@ -8,6 +8,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod app_exit;
 pub mod athlete_value_client;
 pub mod budget;
 pub mod capabilities;
@@ -53,6 +54,7 @@ use sb_ports::{
     TrainerPort,
 };
 
+pub use app_exit::FakeAppExit;
 pub use athlete_value_client::{AthleteValueCall, FakeAthleteValueClient};
 pub use budget::{TIME_SCALE_ENV, test_budget};
 pub use capabilities::FakeProbe;

@@ -1493,6 +1493,31 @@ pub async fn set_screen_awake(state: State<'_, AppState>, awake: bool) -> Result
     .await
 }
 
+/// Leave the app from the root route (issue 437): the Android system back
+/// press on `home` — the one route of the table with no back edge — finishes
+/// the running activity on the phone (the system's own root back) instead of
+/// the press being swallowed. No payload and no DTO: the answer is `()`.
+/// `async` behind `run_blocking` like `set_screen_awake`; the call holds no
+/// shell state and never waits on a device. A platform with no Android system
+/// back (the laptop) refuses with a non-retryable `ErrorDto` — the laptop has
+/// no system back key that would ever ask.
+#[tauri::command]
+pub async fn leave_app(state: State<'_, AppState>) -> Result<(), ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        if shell.leave_app() {
+            Ok(())
+        } else {
+            Err(ErrorDto {
+                message: "this platform has no Android system back to leave from".to_owned(),
+                retryable: false,
+            })
+        }
+    })
+    .await
+}
+
 /// Build the state the app is started with synchronously (`shell` feature
 /// tests); `main` uses [`crate::startup::Startup::open_bounded`] instead.
 pub fn state(data_dir: std::path::PathBuf) -> Result<AppState, String> {

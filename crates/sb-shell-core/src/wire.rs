@@ -24,8 +24,8 @@ use std::sync::Arc;
 use sb_adapter_store::{SqliteStore, TemplateFolder};
 use sb_app::{AppError, SessionSettings, WorkoutFlow, WorkoutLibrary};
 use sb_ports::{
-    ClockPort, HostCapabilitiesPort, PortError, RideRecordingPort, ScreenAwakePort, SecretPort,
-    SyncDestination, TrainerPort, UploadPort,
+    AppExitPort, ClockPort, HostCapabilitiesPort, PortError, RideRecordingPort, ScreenAwakePort,
+    SecretPort, SyncDestination, TrainerPort, UploadPort,
 };
 
 use crate::clock::SystemClock;
@@ -300,6 +300,32 @@ struct NoScreenAwake;
 #[cfg(not(target_os = "android"))]
 impl ScreenAwakePort for NoScreenAwake {
     fn set_screen_awake(&self, _awake: bool) -> bool {
+        false
+    }
+}
+
+/// The app exit (issue 437): on the Android phone the system back press on the
+/// root route `home` finishes the running activity (`Probe.leaveApp` over JNI
+/// into `gen/android` — Android's own root back); on every other target there
+/// is no Android system back and the press changes nothing.
+#[cfg(target_os = "android")]
+pub(crate) fn select_app_exit() -> Arc<dyn AppExitPort + Send + Sync> {
+    Arc::new(sb_adapter_android::AndroidAppExit::new())
+}
+
+/// No Android system back on this platform (the laptop and the host tests):
+/// the request changes nothing and answers `false`.
+#[cfg(not(target_os = "android"))]
+pub(crate) fn select_app_exit() -> Arc<dyn AppExitPort + Send + Sync> {
+    Arc::new(NoAppExit)
+}
+
+#[cfg(not(target_os = "android"))]
+struct NoAppExit;
+
+#[cfg(not(target_os = "android"))]
+impl AppExitPort for NoAppExit {
+    fn leave_app(&self) -> bool {
         false
     }
 }

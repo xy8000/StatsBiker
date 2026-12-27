@@ -23,6 +23,7 @@ import devicesStateFixture from "../tests/fixtures/devices-state.json";
 import preRideCheckFixture from "../tests/fixtures/pre-ride-check.json";
 import {
   capabilities,
+  setBackBridge,
   setTransport,
   type DeviceLineDto,
   type DevicesDto,
@@ -65,6 +66,7 @@ const sessionCalls = (calls: string[]): number =>
 afterEach(() => {
   document.body.replaceChildren();
   setTransport(null);
+  setBackBridge(null);
   vi.useRealTimers();
 });
 
@@ -1625,3 +1627,154 @@ function errorTitle(shell: SbAppShell): string | null | undefined {
 function errorBody(shell: SbAppShell): string | null {
   return shell.querySelector(".sb-empty-state__body")?.textContent ?? null;
 }
+
+// ---- the Android system back (issue 437) ---------------------------------
+
+/**
+ * A fake Tauri event bridge for the Android system back (issue 437): the
+ * `app` plugin's `back-button` listener is installed through `setBackBridge`
+ * and `press()` is the hardware key / gesture. No Android device runs here.
+ */
+function fakeSystemBack(): {
+  press: () => void;
+  registered: () => number;
+  unregistered: () => number;
+} {
+  let handlers: Array<() => void> = [];
+  let unregisteredCount = 0;
+  setBackBridge((handler) => {
+    handlers.push(handler);
+    return Promise.resolve({
+      unregister: async () => {
+        handlers = handlers.filter((candidate) => candidate !== handler);
+        unregisteredCount += 1;
+      }
+    });
+  });
+  return {
+    press: () => {
+      for (const handler of [...handlers]) handler();
+    },
+    registered: () => handlers.length,
+    unregistered: () => unregisteredCount
+  };
+}
+
+describe("app shell system back (issue 437)", () => {
+  it("walks the header chevron's back edge on every route of the table", async () => {
+    const edges: Array<[string, string]> = [
+      ["choose", "home"],
+      ["preRide", "choose"],
+      ["history", "home"],
+      ["devices", "home"],
+      ["rideStart", "home"],
+      ["freeRideStart", "home"],
+      ["pair", "home"],
+      ["sync", "home"],
+      ["audit", "home"],
+      ["diagnostics", "home"],
+      ["errorReports", "home"],
+      ["setup", "home"],
+      ["settings", "home"],
+      ["summary", "home"]
+    ];
+    for (const [from, to] of edges) {
+      document.body.replaceChildren();
+      const back = fakeSystemBack();
+      const shell = createShell({ fixture: "default", route: from });
+      await flush();
+      await flush();
+      expect(shell.route).toBe(from);
+
+      back.press();
+      await flush();
+
+      expect([from, shell.route]).toEqual([from, to]);
+      shell.remove();
+      await flush();
+    }
+  });
+
+  it("keeps the guarded mid-workout leave: system back on workout opens the dialog", async () => {
+    const back = fakeSystemBack();
+    const shell = createShell({ fixture: "default", route: "workout" });
+    await flush();
+    await flush();
+    expect(shell.route).toBe("workout");
+    expect(shell.querySelector(".sb-screen-workout")).not.toBeNull();
+
+    back.press();
+    await flush();
+
+    // Never leaves the ride: the route stays and the DialogDanger stands
+    // (PLT-16, UI-22) — the same edge the header chevron walks.
+    expect(shell.route).toBe("workout");
+    expect(shell.querySelector("sb-screen-workout")).not.toBeNull();
+    const leave = shell.querySelector<HTMLElement>(".sb-screen-workout__leave-shell");
+    expect(leave).not.toBeNull();
+    expect(leave?.hidden).toBe(false);
+    expect(shell.querySelector("sb-dialog-danger")?.getAttribute("role")).not.toBeNull();
+  });
+
+  it("returns the opened past ride's summary to History", async () => {
+    const { transport } = spyTransport();
+    setTransport(transport);
+    const back = fakeSystemBack();
+    const shell = createShell({ route: "history" });
+    await flush();
+    await flush();
+
+    const row = shell.querySelector<HTMLElement>(".sb-screen-history__row[data-ride-id]");
+    expect(row).not.toBeNull();
+    click(row);
+    await flush();
+    await flush();
+    await flush();
+    expect(shell.route).toBe("summary");
+    expect(shell.querySelector("sb-screen-summary")?.getAttribute("data-mode")).toBe("historical");
+
+    back.press();
+    await flush();
+    await flush();
+
+    expect(shell.route).toBe("history");
+    expect(shell.querySelector("sb-screen-history")).not.toBeNull();
+    shell.remove();
+    await flush();
+  });
+
+  it("leaves the app on home — the one route with no back edge", async () => {
+    const { calls, transport } = spyTransport();
+    setTransport(transport);
+    const back = fakeSystemBack();
+    const shell = createShell({ route: "home" });
+    await flush();
+    await flush();
+    expect(shell.route).toBe("home");
+    expect(calls).not.toContain("leave_app");
+
+    back.press();
+    await flush();
+
+    expect(shell.route).toBe("home");
+    expect(calls.filter((command) => command === "leave_app")).toHaveLength(1);
+    shell.remove();
+    await flush();
+  });
+
+  it("removes the back-button listener when the shell unmounts", async () => {
+    const back = fakeSystemBack();
+    const shell = createShell({ fixture: "default" });
+    await flush();
+    await flush();
+    expect(back.registered()).toBe(1);
+
+    shell.remove();
+    await flush();
+
+    expect(back.unregistered()).toBe(1);
+    // A detached shell answers no press: nothing navigates and nothing leaves.
+    back.press();
+    await flush();
+  });
+});

@@ -25,12 +25,14 @@
 
 #![deny(unsafe_code)]
 
+mod app_exit;
 mod bridge;
 mod probe;
 mod radio;
 mod recording;
 mod screen_awake;
 
+pub use app_exit::AndroidAppExit;
 pub use probe::AndroidProbe;
 #[cfg(target_os = "android")]
 pub use radio::bind_jni;

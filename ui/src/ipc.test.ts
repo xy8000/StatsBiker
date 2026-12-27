@@ -19,7 +19,9 @@ import {
   exportPreview,
   exportRide,
   forgetDevice,
+  leaveApp,
   mergeRides,
+  onSystemBack,
   pairDevice,
   pickBackupFile,
   pickExportDestination,
@@ -35,6 +37,7 @@ import {
   saveRetentionPolicy,
   scanDevices,
   setCredential,
+  setBackBridge,
   setDeviceRole,
   setFreeTarget,
   setRepeats,
@@ -76,6 +79,7 @@ function installBridge(invoke: ReturnType<typeof vi.fn>): void {
 
 afterEach(() => {
   setTransport(null);
+  setBackBridge(null);
   delete window.__TAURI__;
 });
 
@@ -401,13 +405,13 @@ describe("screen-awake wrapper (BE-102, PLT-22)", () => {
 });
 
 describe("ipc.ts owns the Tauri global", () => {
-  it("touches window.__TAURI__ at exactly one place in ipc.ts", () => {
+  it("touches window.__TAURI__ at exactly two places in ipc.ts — the transport and the system-back bridge", () => {
     const source = readFileSync(resolve(process.cwd(), "src/ipc.ts"), "utf8");
     const code = source
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/\/\/[^\n]*/g, "");
     const touches = code.match(/window\.__TAURI__/g) ?? [];
-    expect(touches).toHaveLength(1);
+    expect(touches).toHaveLength(2);
   });
 
   it("keeps app.withGlobalTauri true — the global this transport reads", () => {
@@ -467,5 +471,126 @@ describe("ipc.ts owns the Tauri global", () => {
     await setRepeats(10);
     await flush();
     expect(read).toBe(false);
+  });
+});
+
+describe("system back seam (issue 437)", () => {
+  it("subscribes through the app plugin's back-button listener and unsubscribes again", async () => {
+    const back = { pressed: null as (() => void) | null };
+    const unregister = vi.fn(async () => undefined);
+    window.__TAURI__ = {
+      core: {
+        invoke: (async () => invokeResult) as unknown as <T>(
+          command: string,
+          args?: Record<string, unknown>
+        ) => Promise<T>
+      },
+      app: {
+        onBackButtonPress: async (handler: () => void) => {
+          back.pressed = handler;
+          return { unregister };
+        }
+      }
+    };
+    const onPress = vi.fn();
+    const stop = onSystemBack(onPress);
+    await flush();
+    await flush();
+    expect(back.pressed).not.toBeNull();
+
+    back.pressed?.();
+    expect(onPress).toHaveBeenCalledTimes(1);
+
+    stop();
+    await flush();
+    expect(unregister).toHaveBeenCalledTimes(1);
+    // A press after the unsubscribe is dropped.
+    back.pressed?.();
+    expect(onPress).toHaveBeenCalledTimes(1);
+  });
+
+  it("is a silent no-op outside the shell and swallows a refused registration", async () => {
+    const onPress = vi.fn();
+    const stopOutside = onSystemBack(onPress);
+    await flush();
+    expect(() => stopOutside()).not.toThrow();
+    expect(onPress).not.toHaveBeenCalled();
+
+    // Inside the shell, but the app plugin refuses the listener (a desktop
+    // build without the Android app plugin): no throw, no press arrives.
+    window.__TAURI__ = {
+      core: {
+        invoke: (async () => invokeResult) as unknown as <T>(
+          command: string,
+          args?: Record<string, unknown>
+        ) => Promise<T>
+      },
+      app: {
+        onBackButtonPress: async () => {
+          throw new Error("Command plugin:app|register_listener not allowed by ACL");
+        }
+      }
+    };
+    const stopRefused = onSystemBack(onPress);
+    await flush();
+    await flush();
+    expect(() => stopRefused()).not.toThrow();
+    expect(onPress).not.toHaveBeenCalled();
+  });
+
+  it("installs a fake bridge and removes a listener registered after the unsubscribe", async () => {
+    const pending: { resolve: ((value: { unregister: () => Promise<void> }) => void) | null } = {
+      resolve: null
+    };
+    const unregister = vi.fn(async () => undefined);
+    const seen: Array<() => void> = [];
+    setBackBridge((handler) => {
+      seen.push(handler);
+      return new Promise((resolve) => {
+        pending.resolve = resolve;
+      });
+    });
+
+    const onPress = vi.fn();
+    const stop = onSystemBack(onPress);
+    // The shell unmounted before the registration answered.
+    stop();
+    pending.resolve?.({ unregister });
+    await flush();
+    await flush();
+
+    expect(seen).toHaveLength(1);
+    expect(unregister).toHaveBeenCalledTimes(1);
+    seen[0]?.();
+    expect(onPress).not.toHaveBeenCalled();
+  });
+
+  it("wraps leave_app", async () => {
+    const calls: string[] = [];
+    setTransport(async (command) => {
+      calls.push(command);
+      return null;
+    });
+
+    await leaveApp();
+
+    expect(calls).toEqual(["leave_app"]);
+  });
+
+  it("grants the app plugin's back-button listener — the capability the phone needs", () => {
+    const capabilityPath = resolve(
+      process.cwd(),
+      "../apps/phone/src-tauri/capabilities/default.json"
+    );
+    const capability = JSON.parse(readFileSync(capabilityPath, "utf8")) as {
+      windows?: unknown;
+      permissions?: unknown;
+    };
+    // AppPlugin.kt triggers the `back-button` event — and finishes nothing
+    // itself — only while a JS listener exists; Tauri v2 refuses the plugin's
+    // register_listener command without this grant, and then every system back
+    // would close the app again.
+    expect(capability.windows).toEqual(["main"]);
+    expect(capability.permissions).toContain("core:app:default");
   });
 });
