@@ -3267,17 +3267,19 @@ impl ShellInner {
             let mut ports =
                 SessionPorts::new(runtime.trainer.as_mut(), &mut runtime.log, clock.as_ref());
             let mut target = None;
-            let mut reconnect: Vec<sb_app::ReconnectJob> = Vec::new();
+            // Pump the samples read before this tick first: a sample already
+            // on the wire this second must be recorded before the stale rule
+            // runs, otherwise a device delivering again would arm and settle
+            // its reconnect ladder within the same tick (#467 flap series).
+            let (pumped, mut reconnect) = host.pump_detached(&mut ports, SAMPLES_PER_TICK);
+            let _ = pumped;
             if let Ok(work) = host.tick_detached(&mut ports) {
                 target = work.target;
-                reconnect = work.reconnect;
-            }
-            let (pumped, jobs) = host.pump_detached(&mut ports, SAMPLES_PER_TICK);
-            let _ = pumped;
-            // A device due in both halves of the tick is one attempt, not two.
-            for job in jobs {
-                if !reconnect.iter().any(|due| due.device_id == job.device_id) {
-                    reconnect.push(job);
+                // A device due in both halves of the tick is one attempt, not two.
+                for job in work.reconnect {
+                    if !reconnect.iter().any(|due| due.device_id == job.device_id) {
+                        reconnect.push(job);
+                    }
                 }
             }
             (

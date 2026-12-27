@@ -1924,15 +1924,21 @@ impl SessionHost {
         for metric in Metric::ALL {
             let from = before.get(metric);
             let to = after.get(metric);
-            if from.is_some() && from != to {
+            // A failover is a move to another resolved source. A source that
+            // simply went away (reconnecting or lost, no fallback ready) is a
+            // gap, not a source switch: recording `to: None` would hide every
+            // later sample of that source from the export timeline.
+            if let (Some(from), Some(to)) = (from, to)
+                && from != to
+            {
                 let at = running.ride.ride_time(clock);
                 running.record_intervention(
                     log,
                     at,
                     InterventionKind::SourceSwitch {
                         metric,
-                        from: from.cloned(),
-                        to: to.cloned(),
+                        from: Some(from.clone()),
+                        to: Some(to.clone()),
                     },
                 )?;
             }

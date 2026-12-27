@@ -1699,10 +1699,17 @@ fn notice_action_on_a_recoverable_notice_is_refused_non_retryable() {
         assert_eq!(shell.pump(1).expect("one sample appends"), 1);
     }
     // The retry ladder fails its five retries; the setpoint reaches advisory
-    // and the tick raises the recoverable notice (no action slots).
+    // and the tick raises the recoverable notice (no action slots). Keep the
+    // trainer streaming: this test is about the recoverable notice, not a
+    // silent control link.
     for delay_ms in [500, 1_000, 2_000, 4_000, 8_000] {
         clock.advance_ms(delay_ms);
         trainer.lock().unwrap().fail_next = Some(PortError::Timeout(2_000));
+        trainer
+            .lock()
+            .unwrap()
+            .samples
+            .push_back(deviation_sample());
         shell.tick().expect("the retry tick");
     }
     let state = shell.session_state();
