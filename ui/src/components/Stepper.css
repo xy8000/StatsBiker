@@ -67,6 +67,7 @@
  * segmented-control cell: filled color.bg.subtle, radius.md, no rim. */
 .sb-stepper__button {
   display: inline-flex;
+  flex: 0 0 auto;
   align-items: center;
   justify-content: center;
   inline-size: 44px;
@@ -123,6 +124,59 @@
   font-weight: 400;
   line-height: 1;
   color: var(--color-text-secondary);
+}
+
+/* Editable value slot (operator findings 2026-12-26, issues #432 + #433): the
+ * value cell becomes a native number field drawn as one of the filled cells —
+ * color.bg.subtle, radius.md, no rim — at the metric-medium 32/600 step of the
+ * master's value slot, with the unit beside it. The slot grows across the
+ * control group so the field fills the space between the cells. */
+.sb-stepper[editable] {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  inline-size: 100%;
+}
+
+.sb-stepper[editable] .sb-stepper__controls {
+  display: flex;
+  inline-size: 100%;
+}
+
+.sb-stepper[editable] .sb-stepper__value-slot {
+  flex: 1 1 0;
+  inline-size: auto;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--space-2);
+  padding-block-start: 0;
+}
+
+.sb-stepper__input {
+  flex: 1 1 0;
+  inline-size: auto;
+  min-inline-size: 0;
+  min-block-size: 44px;
+  padding-inline: var(--space-3);
+  border: 0;
+  border-radius: var(--radius-md);
+  background-color: var(--color-bg-subtle);
+  color: var(--color-text-primary);
+  font-family: inherit;
+  font-size: var(--type-metric-medium);
+  font-weight: 600;
+  /* type.metric.medium 32/600 line box 36 (style-guide §3). */
+  line-height: 1.125;
+  text-align: center;
+}
+
+/* The optional `Set` cell: the same 44 x 44 filled cell as the − / + controls
+ * (the shared `.sb-stepper__button` look), its word at the small 13/600 step. */
+.sb-stepper__button-set {
+  font-family: inherit;
+  font-size: var(--type-small);
+  font-weight: 600;
+  line-height: var(--type-body-small-line-height);
 }
 
 .sb-stepper__bounds {

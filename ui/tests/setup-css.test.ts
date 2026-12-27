@@ -53,7 +53,6 @@ describe("setup screen stylesheet", () => {
       "--color-focus-ring",
       "--color-border-strong",
       "--color-border-subtle",
-      "--color-bg-subtle",
       "--color-text-secondary",
       "--color-status-danger",
       "--radius-md"
@@ -63,7 +62,7 @@ describe("setup screen stylesheet", () => {
     // Every hand-built control sits on the 44 px target floor.
     expect(css).toMatch(
       new RegExp(
-        `\\.${SCREEN}__permission-settings,\\s*\\n\\.${SCREEN}__permission-retry,\\s*\\n\\.${SCREEN}__max-hr-set\\s*\\{[^}]*min-block-size:\\s*var\\(--density-target-min\\)`
+        `\\.${SCREEN}__permission-settings,\\s*\\n\\.${SCREEN}__permission-retry\\s*\\{[^}]*min-block-size:\\s*var\\(--density-target-min\\)`
       )
     );
     // UI-51 / issue #431: the denied row is ONE box — the row wrapper itself
@@ -117,13 +116,17 @@ describe("setup screen stylesheet", () => {
     expect(css).toMatch(
       new RegExp(`\\.${SCREEN}__permission-settings:focus-visible`)
     );
-    expect(css).toMatch(
-      new RegExp(`\\.${SCREEN}__max-hr-input\\s*\\{[^}]*min-block-size:\\s*var\\(--density-target-min\\)`)
-    );
-    // The typed max-HR field and the contract stepper stretch the column.
-    expect(css).toMatch(new RegExp(`\\.${SCREEN}__max-hr-input\\s*\\{[^}]*inline-size:\\s*96px`));
+    // Issues #432 / #433: the number blocks are the contract `Stepper` in its
+    // editable mode — no screen-drawn max-HR field or Set button any more;
+    // the stepper stretches the column and its value/cells come from
+    // `Stepper.css` (color.bg.subtle, radius.md, no rim, 32/600 value).
+    expect(css).not.toContain("__max-hr-input");
+    expect(css).not.toContain("__max-hr-set");
     expect(css).toMatch(
       new RegExp(`\\.${SCREEN}__stepper\\s*\\.sb-stepper__controls\\s*\\{[^}]*inline-size:\\s*100%`)
+    );
+    expect(css).toMatch(
+      new RegExp(`\\.${SCREEN}__stepper\\s*\\.sb-stepper__value-slot\\s*\\{[^}]*flex:\\s*1 1 auto`)
     );
     // The wide L06 frame: the 1152 column, the flat 64 px rows, the rule above
     // YOUR NUMBERS and the two side-by-side steppers.
