@@ -567,8 +567,13 @@ export class SbAppShell extends SbElement {
     // its card; the first-run entry has Home as its origin — UI-47).
     if (next === "setup" && isRoute(this.#route)) this.#setupOrigin = this.#route;
     // The cluster screen remembers where it was opened from (Settings through
-    // its card; Cluster-Sync-MVP UI card).
-    if (next === "cluster" && isRoute(this.#route)) this.#clusterOrigin = this.#route;
+    // its card; Cluster-Sync-MVP UI card). Returning from `setup` is not a new
+    // origin (issue 493): the error state's permission jump opens the Setup
+    // permission rows and their Back returns here, so the cluster screen keeps
+    // the origin it was entered from (the settings rule).
+    if (next === "cluster" && isRoute(this.#route) && this.#route !== "setup") {
+      this.#clusterOrigin = this.#route;
+    }
     // The opened ride belongs to the summary route: leaving that route drops
     // it so the live summary never inherits a ride id (UI-27, UI-28).
     if (this.#rideContext !== null && next !== this.#rideContext.route) {

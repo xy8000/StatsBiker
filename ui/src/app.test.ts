@@ -600,6 +600,63 @@ describe("app shell routes", () => {
     await flush();
   });
 
+  it("jumps from a permission-caused cluster error to the Setup permission rows and re-reads cluster_state on the way back (issue 493)", async () => {
+    const { calls, transport } = spyTransport("cluster-permission");
+    setTransport(transport);
+    const shell = createShell({ route: "settings" });
+    await flush();
+    await flush();
+
+    click(
+      shell.querySelector(
+        "sb-screen-settings .sb-screen-settings__cluster [action='openCluster']"
+      )
+    );
+    await flush();
+    await flush();
+    expect(shell.route).toBe("cluster");
+
+    const cluster = shell.querySelector("sb-screen-cluster");
+    expect(cluster?.getAttribute("data-phase")).toBe("error");
+    const jump = cluster?.querySelector<HTMLElement>(".sb-screen-cluster__permissions");
+    expect(jump?.hidden).toBe(false);
+    // The jump's own action: the screen re-emits it carrying the `setup` route
+    // and the shell follows it.
+    click(jump ?? null);
+    await flush();
+    await flush();
+    expect(shell.route).toBe("setup");
+
+    // The Setup screen's own permission rows are the destination (no copy).
+    const setup = shell.querySelector("sb-screen-setup");
+    expect(setup?.querySelectorAll(".sb-screen-setup__permission")).toHaveLength(3);
+
+    // A denied row's `Open settings` asks the core and re-reads `setup_state`
+    // (UI-51) — the fixture grants nothing, the row stays denied.
+    click(setup?.querySelector(".sb-screen-setup__permission-settings") ?? null);
+    await flush();
+    await flush();
+    expect(calls).toContain("open_permission_settings");
+
+    // Back returns to the cluster screen (setup's own origin), which mounts
+    // fresh and re-reads `cluster_state`.
+    const before = calls.filter((command) => command === "cluster_state").length;
+    click(setup?.querySelector("sb-bottom-bar-two-action .sb-bottom-bar__slot--secondary") ?? null);
+    await flush();
+    await flush();
+    expect(shell.route).toBe("cluster");
+    expect(calls.filter((command) => command === "cluster_state").length).toBeGreaterThan(before);
+
+    // The cluster screen kept its own origin (Settings): returning from setup
+    // is not a new origin.
+    click(shell.querySelector("sb-screen-cluster .sb-screen-header-phone__back"));
+    await flush();
+    await flush();
+    expect(shell.route).toBe("settings");
+    shell.remove();
+    await flush();
+  });
+
   it("boots into the setup step on a fresh store, completes it and leaves for Home; a second start skips it (UI-47)", async () => {
     const fixture = createFixtureTransport("first-run");
     const calls: { command: string; args: Record<string, unknown> | undefined }[] = [];

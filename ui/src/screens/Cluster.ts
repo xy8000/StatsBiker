@@ -17,8 +17,10 @@
 // — no clock or count arithmetic in the UI).
 //
 // States: loading (the first `cluster_state()` is in flight), error (the
-// contract EmptyState with the reason and `Retry`), empty nearby (a quiet
-// note), and the filled surface. The screen polls `cluster_state()` at 1 Hz
+// contract EmptyState with the reason and `Retry`, plus the jump to the Setup
+// screen's permission rows when the reason is a missing permission — issue 493,
+// `isPermissionFailure`), empty nearby (a quiet note), and the filled surface.
+// The screen polls `cluster_state()` at 1 Hz
 // (`CLUSTER_POLL_MS = 1000`), one request at a time; a late answer after
 // unmount or a fresh mount is dropped through the module token and
 // `isConnected`. Every action re-reads the state (`requestRefresh`).
@@ -90,7 +92,8 @@ export const CLUSTER_ACTIONS = {
   connect: "clusterConnect",
   disconnect: "clusterDisconnect",
   unpair: "clusterUnpair",
-  closeRefusal: "clusterCloseRefusal"
+  closeRefusal: "clusterCloseRefusal",
+  openPermissions: "clusterOpenPermissions"
 } as const;
 
 /** The six `WHAT TRUST MEANS` statements in the plan §4.1 order. */
@@ -120,6 +123,34 @@ export function formatPairingCode(code: string): string {
 export function transportWord(transport: string): string {
   const key = TRANSPORT_KEYS[transport];
   return key === undefined ? transport : t(key);
+}
+
+/**
+ * The fixed permission wording of a failed cluster start (issue 493).
+ * `ErrorDto` carries no code (`message` + `retryable` only) and the start
+ * failure travels as text from the discovery adapter into `ErrorDto.message`:
+ * the Android NSD bridge answers `err:permission:…` and
+ * `sb_adapter_android::cluster::describe_start_failure` words it
+ * `local network permission required (step permission: …)`, which the cluster
+ * runtime prefixes with `the cluster service could not start: `. Both markers
+ * are literals of that one function, so a listener or network failure (another
+ * step word) and a shell with no LAN cluster wired (`CLUSTER_NOT_WIRED`) never
+ * match.
+ */
+export const CLUSTER_PERMISSION_MARKERS: readonly string[] = [
+  "local network permission required",
+  "step permission:"
+];
+
+/**
+ * True when a cluster read failed for want of a permission (issue 493): the
+ * Cluster error state offers the jump to the permission rows beside `Retry`
+ * only then. An empty or malformed message is never a permission cause.
+ */
+export function isPermissionFailure(error: { message?: unknown } | null): boolean {
+  const message = typeof error?.message === "string" ? error.message.toLowerCase() : "";
+  if (message === "") return false;
+  return CLUSTER_PERMISSION_MARKERS.some((marker) => message.includes(marker));
 }
 
 /** `id 8f3c` — the short device id of CLU-01. */
@@ -195,7 +226,9 @@ interface ClusterParts {
   block: ClusterBlock;
   sections: HTMLDivElement;
   loading: HTMLParagraphElement;
+  errorBlock: HTMLDivElement;
   errorView: EmptyState;
+  permissionJump: ButtonSecondary;
   actionError: HTMLParagraphElement;
   thisSection: HTMLElement;
   thisList: HTMLUListElement;
@@ -344,7 +377,12 @@ export class ScreenCluster extends SbElement {
     this.setAttribute("data-phase", phase);
 
     parts.loading.hidden = phase !== "loading";
+    parts.errorBlock.hidden = phase !== "error";
     parts.errorView.hidden = phase !== "error";
+    // issue 493: the permission jump sits beside `Retry` only while the failure
+    // names a missing permission; a listener or network failure keeps Retry
+    // alone.
+    parts.permissionJump.hidden = phase !== "error" || !isPermissionFailure(this.#error);
     if (phase === "error" && this.#error !== null) {
       parts.errorView.applyProps({
         title: t("screens.cluster.error.title"),
@@ -620,7 +658,7 @@ export class ScreenCluster extends SbElement {
         parts.block,
         parts.actionError,
         parts.loading,
-        parts.errorView
+        parts.errorBlock
       );
       this.replaceChildren(parts.body);
     } else {
@@ -629,7 +667,7 @@ export class ScreenCluster extends SbElement {
         parts.compactPair,
         parts.actionError,
         parts.loading,
-        parts.errorView
+        parts.errorBlock
       );
       this.replaceChildren(parts.header, parts.body);
     }
@@ -720,6 +758,13 @@ export class ScreenCluster extends SbElement {
     switch (name) {
       case CLUSTER_ACTIONS.retry:
         this.retryRead();
+        break;
+      case CLUSTER_ACTIONS.openPermissions:
+        // issue 493: the jump opens the permission rows of the Setup screen.
+        // Route `setup` remembers `cluster` as its origin (`#setupOrigin`), so
+        // its Back walks here again and the fresh mount re-reads
+        // `cluster_state` — the UI-51 re-read after a grant.
+        this.emit("sb-action", { name: CLUSTER_ACTIONS.openPermissions, route: "setup" });
         break;
       case CLUSTER_ACTIONS.startPairing:
         this.runAction(() => clusterStartPairing());
@@ -995,6 +1040,24 @@ export class ScreenCluster extends SbElement {
     errorView.classList.add("sb-screen-cluster__error");
     errorView.hidden = true;
 
+    // issue 493: the jump to the Setup screen's permission rows, beside the
+    // EmptyState's `Retry`. A contract secondary button as a sibling — never a
+    // child of the EmptyState, whose render() owns its children and has one
+    // action slot (the shell error state's Error reports precedent) — shown
+    // only while the read failed for want of a permission.
+    const permissionJump = document.createElement("sb-button-secondary") as ButtonSecondary;
+    permissionJump.classList.add("sb-screen-cluster__permissions");
+    permissionJump.applyProps({
+      label: t("screens.cluster.error.permissions"),
+      action: CLUSTER_ACTIONS.openPermissions
+    });
+    permissionJump.hidden = true;
+
+    const errorBlock = document.createElement("div");
+    errorBlock.className = "sb-screen-cluster__error-block";
+    errorBlock.hidden = true;
+    errorBlock.append(errorView, permissionJump);
+
     const actionError = document.createElement("p");
     actionError.className = "sb-screen-cluster__action-error";
     actionError.setAttribute("role", "alert");
@@ -1123,7 +1186,9 @@ export class ScreenCluster extends SbElement {
       block,
       sections,
       loading,
+      errorBlock,
       errorView,
+      permissionJump,
       actionError,
       thisSection: thisParts.section,
       thisList: thisParts.list,

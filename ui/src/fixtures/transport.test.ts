@@ -10,6 +10,7 @@ import {
   FIXTURE_SETS,
   BACKUP_NEWER_ERROR,
   CAPABILITIES_ERROR,
+  CLUSTER_PERMISSION_ERROR,
   NO_DEVICE_MODE_ERROR,
   PAIR_CONNECT_ERROR,
   PAIR_SCAN_ERROR,
@@ -75,6 +76,7 @@ describe("fixture transport", () => {
       "cluster-pairing",
       "cluster-connected",
       "cluster-refused",
+      "cluster-permission",
       "unfinished"
     ]);
     expect(isFixtureSetName("default")).toBe(true);
@@ -132,6 +134,15 @@ describe("fixture transport", () => {
     expect(await newer("pick_backup_file")).toBe(
       "/home/athlete/Downloads/statsbiker-backup-20261224-223000.json"
     );
+  });
+
+  it("rejects cluster_state with the Android permission start failure in the cluster-permission set (issue 493)", async () => {
+    const permission = createFixtureTransport("cluster-permission");
+    await expect(permission("cluster_state")).rejects.toEqual(CLUSTER_PERMISSION_ERROR);
+    // The set's Setup answer is a re-open with the three permission rows.
+    const setup = (await permission("setup_state")) as SetupDto;
+    expect(setup.firstRun).toBe(false);
+    expect(setup.permissionRows).toHaveLength(3);
   });
 
   it("rejects capabilities in the error set so the error screen is reachable (ISSUE-261)", async () => {

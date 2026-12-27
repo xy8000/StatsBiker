@@ -26,6 +26,7 @@ import {
   ScreenCluster,
   TRUST_KEYS,
   formatPairingCode,
+  isPermissionFailure,
   isReachable,
   nearbyAction,
   nearbyStateWord,
@@ -246,6 +247,29 @@ describe("Cluster helpers", () => {
     expect(protocolWithoutDto?.title).toBe("Cannot join — protocol version");
     expect(protocolWithoutDto?.body).toContain("0");
   });
+
+  it("recognises the Android permission start failure and nothing else (issue 493)", () => {
+    expect(
+      isPermissionFailure({
+        message:
+          "the cluster service could not start: unavailable: Android NSD: local network permission required (step permission: denied: android.permission.ACCESS_LOCAL_NETWORK is not granted)"
+      })
+    ).toBe(true);
+    // Either marker alone: the adapter's lead sentence and its step word.
+    expect(
+      isPermissionFailure({ message: "Android NSD: local network permission required" })
+    ).toBe(true);
+    expect(isPermissionFailure({ message: "step permission: denied: android.permission.CAMERA" })).toBe(
+      true
+    );
+    expect(isPermissionFailure({ message: "no listener on the WLAN" })).toBe(false);
+    expect(
+      isPermissionFailure({ message: "step registerService: onRegistrationFailed code 3" })
+    ).toBe(false);
+    expect(isPermissionFailure({ message: "" })).toBe(false);
+    expect(isPermissionFailure({ message: 42 })).toBe(false);
+    expect(isPermissionFailure(null)).toBe(false);
+  });
 });
 
 describe("Cluster mounting and states", () => {
@@ -408,6 +432,9 @@ describe("Cluster mounting and states", () => {
     expect(errorView?.getAttribute("action-name")).toBe(CLUSTER_ACTIONS.retry);
     expect(errorView?.getAttribute("action-label")).toBe("Retry");
     expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__sections")?.hidden).toBe(true);
+    // issue 493: a listener failure carries no permission cause, so the jump
+    // to the Setup permission rows stays hidden beside Retry.
+    expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__permissions")?.hidden).toBe(true);
 
     const before = calls.length;
     fail = false;
@@ -416,6 +443,50 @@ describe("Cluster mounting and states", () => {
     expect(calls.length).toBeGreaterThan(before);
     expect(screen.getAttribute("data-phase")).toBe("ready");
     expect(screen.querySelector("sb-empty-state")?.hasAttribute("hidden")).toBe(true);
+    expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__error-block")?.hidden).toBe(true);
+  });
+
+  it("offers the permission jump beside Retry on a permission-caused read failure (issue 493)", async () => {
+    const permissionMessage =
+      "the cluster service could not start: unavailable: Android NSD: local network permission required (step permission: denied: android.permission.ACCESS_LOCAL_NETWORK is not granted)";
+    const { calls, transport } = recordingTransport((command) =>
+      command === "cluster_state"
+        ? Promise.reject({ message: permissionMessage, retryable: true })
+        : undefined
+    );
+    setTransport(transport);
+    const { screen } = mountScreen();
+    await flush();
+
+    expect(screen.getAttribute("data-phase")).toBe("error");
+    expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__error-block")?.hidden).toBe(false);
+    const jump = screen.querySelector<HTMLElement>(".sb-screen-cluster__permissions");
+    expect(jump?.hidden).toBe(false);
+    expect(jump?.getAttribute("label")).toBe(t("screens.cluster.error.permissions"));
+    expect(jump?.getAttribute("action")).toBe(CLUSTER_ACTIONS.openPermissions);
+    // The EmptyState keeps its one action: Retry.
+    expect(screen.querySelector("sb-empty-state")?.getAttribute("action-label")).toBe("Retry");
+
+    // The jump re-emits its action carrying the `setup` route, which the shell
+    // follows; the screen ignores its own routed re-emit (no loop, no command).
+    const routed: Array<Record<string, unknown>> = [];
+    screen.addEventListener("sb-action", (event) => {
+      const detail = (event as CustomEvent<Record<string, unknown>>).detail;
+      if (event.target === screen && typeof detail?.route === "string") routed.push(detail);
+    });
+    sendAction(jump as Element, { name: CLUSTER_ACTIONS.openPermissions });
+    await flush();
+    expect(routed).toEqual([{ name: CLUSTER_ACTIONS.openPermissions, route: "setup" }]);
+    expect(calls.filter((call) => call.command !== "cluster_state")).toHaveLength(0);
+
+    // The wide composition carries the same error block and jump.
+    Cluster.unmount();
+    const wide = mountScreen({ wide: true });
+    await flush();
+    expect(wide.screen.getAttribute("data-layout")).toBe("wide");
+    expect(wide.screen.querySelector<HTMLElement>(".sb-screen-cluster__permissions")?.hidden).toBe(
+      false
+    );
   });
 
   it("ignores an answer that arrives after unmount and after a fresh mount", async () => {

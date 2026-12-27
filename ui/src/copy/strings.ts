@@ -1148,7 +1148,12 @@ export const strings = {
       loading: "Looking for devices on this WLAN…",
       error: {
         title: "Could not read the cluster state",
-        retry: "Retry"
+        retry: "Retry",
+        // issue 493: the jump beside Retry to the permission rows of the Setup
+        // screen, offered only when the read failed for want of a permission.
+        // The word is the Setup permission block's own heading
+        // (`screens.setup.sections.permissions`).
+        permissions: "Permissions"
       },
       sections: {
         thisDevice: "This device",

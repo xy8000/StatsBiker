@@ -149,6 +149,10 @@ export const FIXTURE_SETS = [
   "cluster-pairing",
   "cluster-connected",
   "cluster-refused",
+  // Issue 493 (v0.1.23 finding): a cluster start refused for want of the
+  // Android local-network permission, so the Cluster error state's jump to the
+  // Setup permission rows is reachable (`?route=cluster&fixture=cluster-permission`).
+  "cluster-permission",
   // issue 462 finding 11 (DATA-01): a ride a crash left unfinished is waiting —
   // `home_state` carries `unfinishedRideId` and `canFreeRide: false`, and the
   // harness clears the marker once `resume_unfinished_ride` or `start_fresh`
@@ -659,6 +663,13 @@ const FIXTURES: Record<FixtureSetName, Readonly<Record<string, unknown>>> = {
     ...fixtureSet(sessionStateFixture),
     cluster_state: clusterStateRefusedFixture
   },
+  // Issue 493: `cluster_state` rejects with the Android permission start
+  // failure (`CLUSTER_PERMISSION_ERROR` below) and `setup_state` answers the
+  // three permission rows of RC-13's golden, so the jump lands on real rows.
+  "cluster-permission": {
+    ...fixtureSet(sessionStateFixture),
+    setup_state: { ...setupStateRowsFixture, firstRun: false }
+  },
   // issue 462 finding 11 (DATA-01): a ride a crash left unfinished is waiting — the
   // `home_state` carries the ride id and `canFreeRide: false`; the harness
   // (createFixtureTransport) clears the marker once `resume_unfinished_ride`
@@ -752,6 +763,21 @@ export const PAIR_SLOW_MS = 1500;
 export const CAPABILITIES_ERROR: ErrorDto = {
   message: "unsupported: characteristic not found",
   retryable: false
+};
+
+/**
+ * The `cluster-permission` set's rejected `cluster_state` (issue 493): the
+ * Android NSD start failure the operator reported in v0.1.23. The Kotlin
+ * bridge answered `err:permission:denied:android.permission.ACCESS_LOCAL_NETWORK
+ * is not granted`; `sb_adapter_android::cluster::describe_start_failure` words
+ * that step as `local network permission required (step permission: …)` and the
+ * cluster runtime prefixes `the cluster service could not start: `. Retryable —
+ * a grant in the OS settings makes the next read work.
+ */
+export const CLUSTER_PERMISSION_ERROR: ErrorDto = {
+  message:
+    "the cluster service could not start: unavailable: Android NSD: local network permission required (step permission: denied: android.permission.ACCESS_LOCAL_NETWORK is not granted)",
+  retryable: true
 };
 
 /**
@@ -1051,6 +1077,9 @@ export function createFixtureTransport(name: string): Transport {
     return dto;
   };
   return (command, args) => {
+    if (name === "cluster-permission" && command === "cluster_state") {
+      return Promise.reject({ ...CLUSTER_PERMISSION_ERROR });
+    }
     if (command === "cluster_state") return Promise.resolve(clusterAnswer());
     if (command === "cluster_start_pairing") {
       const pairing = (clusterStatePairingFixture as ClusterStateDto).pairing;
