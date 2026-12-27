@@ -2457,7 +2457,6 @@ export const strings = {
         notSet: "not set",
         measured: "measured",
         estimated: "estimated ±10–12 bpm",
-        set: "Set",
         ftpAria: "FTP in watts",
         maxHrAria: "Max heart rate in bpm",
         invalidBpm: "Enter a whole number from 1 to 255 bpm."

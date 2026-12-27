@@ -27,13 +27,16 @@
 //     it cannot request. The row's dot is recoloured per state from this
 //     screen's CSS (the component's dot is the success green);
 //   - the `YOUR NUMBERS` block: FTP and max HR on the contract `Stepper` in
-//     its editable mode (issues #432 + #433, operator findings 2026-12-26):
-//     the value slot is a native number field with `inputmode="numeric"`, the
-//     ± cells step beside it and a `Set` cell commits the typed value
-//     (Enter in the field does the same). FTP: 150–400 W whole watts, WKT-16's
-//     bounds kept invisible per the operator decision of 2026-12-20,
-//     `defaults to 200 W` shown while `ftpIsDefault`, `Set`/step through the
-//     Settings block's own `save_settings { patch: { ftpW } }`. Max HR:
+//     its editable mode (issues #432 + #433, operator findings 2026-12-26;
+//     issue 460 finding 9): the value slot is a native number field with
+//     `inputmode="numeric"`, the ± cells step beside it, and a typed value is
+//     applied on its own after a ~500 ms pause — there is no `Set` cell any
+//     more (Enter and blur commit at once, ± commits immediately and drops the
+//     pending pause, partial/invalid text writes nothing). FTP: 150–400 W
+//     whole watts, WKT-16's bounds kept invisible per the operator decision of
+//     2026-12-20, `defaults to 200 W` shown while `ftpIsDefault`, each
+//     commit/step through the Settings block's own
+//     `save_settings { patch: { ftpW } }`. Max HR:
 //     1…=255 bpm through `save_max_hr` (ANA-12 — the source word `measured` /
 //     `estimated ±10–12 bpm` under it), the field available in both states —
 //     a fresh store has **no** max HR, so the field is empty and both cells
@@ -96,10 +99,8 @@ export const SETUP_ACTIONS = {
   askPermission: "askPermission",
   ftpDecrease: "setupFtpDecrease",
   ftpIncrease: "setupFtpIncrease",
-  ftpSet: "setupFtpSet",
   maxHrDecrease: "setupMaxHrDecrease",
-  maxHrIncrease: "setupMaxHrIncrease",
-  maxHrSet: "setupMaxHrSet"
+  maxHrIncrease: "setupMaxHrIncrease"
 } as const;
 
 /** The shell's back action: `Continue` leaves through the route's back edge. */
@@ -113,6 +114,8 @@ export const FTP_STEP_W = 5;
 /** ANA-12's max-HR bounds (`MaxHr::new`, 1…=255). */
 export const MAX_HR_MIN_BPM = 1;
 export const MAX_HR_MAX_BPM = 255;
+/** The pause after the last keystroke before the typed value is applied (issue 460). */
+export const SETUP_COMMIT_DEBOUNCE_MS = 500;
 
 const PERMISSION_LABEL_KEYS: Readonly<Record<string, StringKey>> = {
   bluetoothScan: "screens.setup.permission.label.bluetoothScan",
@@ -295,9 +298,11 @@ export class ScreenSetup extends SbElement {
   // The athlete-value writes (save_settings / save_max_hr).
   #ftpPending: number | null = null;
   #ftpDraft: string | null = null;
+  #ftpCommitTimer: ReturnType<typeof setTimeout> | null = null;
   #ftpToken = 0;
   #maxHrBusy = false;
   #maxHrDraft: string | null = null;
+  #maxHrCommitTimer: ReturnType<typeof setTimeout> | null = null;
   #maxHrToken = 0;
   // The permission asks and the route into OS settings
   // (`ask_permission { row }`, `open_permission_settings { row }`).
@@ -328,6 +333,8 @@ export class ScreenSetup extends SbElement {
   }
 
   disconnectedCallback(): void {
+    this.cancelFtpCommit();
+    this.cancelMaxHrCommit();
     this.#loadToken += 1;
     this.#ftpToken += 1;
     this.#maxHrToken += 1;
@@ -390,6 +397,8 @@ export class ScreenSetup extends SbElement {
 
   /** Start the view: reset state, then read `setup_state`. */
   begin(): void {
+    this.cancelFtpCommit();
+    this.cancelMaxHrCommit();
     this.#dto = null;
     this.#errorMessage = "";
     this.clearErrors();
@@ -443,9 +452,11 @@ export class ScreenSetup extends SbElement {
 
   /**
    * One FTP stepper press: the next value is the typed draft (when valid), the
-   * pending draft or the DTO's, ±5 W clamped to WKT-16's 150–400 W.
+   * pending draft or the DTO's, ±5 W clamped to WKT-16's 150–400 W. A pending
+   * debounce pause is dropped: the step writes immediately (issue 460).
    */
   private changeFtp(delta: number): void {
+    this.cancelFtpCommit();
     const dto = this.#dto;
     if (dto === null) return;
     const drafted = this.#ftpDraft === null ? null : parseFtpDraft(this.#ftpDraft);
@@ -455,18 +466,64 @@ export class ScreenSetup extends SbElement {
     this.writeFtp(next);
   }
 
-  /** `Set` on the FTP field (or Enter): whole watts 150–400 → `save_settings`, else the inline message. */
-  private submitFtpDraft(): void {
+  /** Every FTP keystroke: keep the draft, clear a stale message, restart the ~500 ms pause. */
+  private onFtpInput(raw: string): void {
+    this.#ftpDraft = raw;
+    this.clearActionError();
+    this.cancelFtpCommit();
+    this.#ftpCommitTimer = setTimeout(() => {
+      this.#ftpCommitTimer = null;
+      this.commitFtpDraft();
+    }, SETUP_COMMIT_DEBOUNCE_MS);
+  }
+
+  /** Enter or blur on the FTP field: commit the draft at once and drop the pending pause. */
+  private flushFtpDraft(): void {
+    this.cancelFtpCommit();
+    this.commitFtpDraft();
+  }
+
+  private cancelFtpCommit(): void {
+    if (this.#ftpCommitTimer === null) return;
+    clearTimeout(this.#ftpCommitTimer);
+    this.#ftpCommitTimer = null;
+  }
+
+  /**
+   * Commit the FTP draft when it is a whole watt value inside 150–400 W and
+   * differs from the last written/stored value. A whole number outside the
+   * range shows the Settings dialog's inline message (once, after the pause);
+   * empty, fractional or non-numeric text writes nothing and prints nothing
+   * while the athlete is still typing.
+   */
+  private commitFtpDraft(): void {
     const dto = this.#dto;
-    if (dto === null) return;
-    const raw = this.#ftpDraft ?? String(this.#ftpPending ?? Math.round(dto.athlete.ftpW));
-    const ftpW = parseFtpDraft(raw);
-    if (ftpW === null) {
-      this.#actionError = t("screens.settings.ftpDialog.invalid");
-      this.requestRender();
+    const raw = this.#ftpDraft;
+    if (dto === null || raw === null) return;
+    const text = raw.trim();
+    if (!/^\d+$/.test(text)) return;
+    const ftpW = Number(text);
+    if (!Number.isFinite(ftpW) || ftpW < FTP_MIN_W || ftpW > FTP_MAX_W) {
+      this.setActionError(t("screens.settings.ftpDialog.invalid"));
+      return;
+    }
+    const last = this.#ftpPending ?? Math.round(dto.athlete.ftpW);
+    if (ftpW === last) {
+      this.clearActionError();
       return;
     }
     this.writeFtp(ftpW);
+  }
+
+  private setActionError(message: string): void {
+    this.#actionError = message;
+    this.requestRender();
+  }
+
+  private clearActionError(): void {
+    if (this.#actionError === null) return;
+    this.#actionError = null;
+    this.requestRender();
   }
 
   /**
@@ -477,6 +534,7 @@ export class ScreenSetup extends SbElement {
    * `defaults to 200 W` caption the moment a value is confirmed.
    */
   private writeFtp(ftpW: number): void {
+    this.cancelFtpCommit();
     this.#ftpPending = ftpW;
     this.#ftpDraft = null;
     this.clearErrors();
@@ -512,9 +570,10 @@ export class ScreenSetup extends SbElement {
   /**
    * One max-HR stepper press: `±1 bpm` from the typed draft (when valid) or
    * the stored value, clamped to ANA-12's `1…=255`; no value = no base, so
-   * nothing is invented.
+   * nothing is invented. A pending debounce pause is dropped (issue 460).
    */
   private changeMaxHr(delta: number): void {
+    this.cancelMaxHrCommit();
     const dto = this.#dto;
     if (dto === null || this.#maxHrBusy) return;
     const drafted = this.#maxHrDraft === null ? null : parseBpmDraft(this.#maxHrDraft);
@@ -525,16 +584,49 @@ export class ScreenSetup extends SbElement {
     this.writeMaxHr(next);
   }
 
-  /** `Set` on the max-HR field (or Enter): a whole bpm `1…=255` → `save_max_hr`, else the inline message. */
-  private submitMaxHrDraft(): void {
+  /** Every max-HR keystroke: keep the draft, clear a stale message, restart the ~500 ms pause. */
+  private onMaxHrInput(raw: string): void {
+    if (this.#maxHrBusy) return;
+    this.#maxHrDraft = raw;
+    this.clearActionError();
+    this.cancelMaxHrCommit();
+    this.#maxHrCommitTimer = setTimeout(() => {
+      this.#maxHrCommitTimer = null;
+      this.commitMaxHrDraft();
+    }, SETUP_COMMIT_DEBOUNCE_MS);
+  }
+
+  /** Enter or blur on the max-HR field: commit the draft at once and drop the pending pause. */
+  private flushMaxHrDraft(): void {
+    this.cancelMaxHrCommit();
+    this.commitMaxHrDraft();
+  }
+
+  private cancelMaxHrCommit(): void {
+    if (this.#maxHrCommitTimer === null) return;
+    clearTimeout(this.#maxHrCommitTimer);
+    this.#maxHrCommitTimer = null;
+  }
+
+  /**
+   * Commit the max-HR draft when it is a whole bpm inside `1…=255` and differs
+   * from the stored value. A whole number outside the range shows the inline
+   * message after the pause; empty or non-numeric text writes nothing.
+   */
+  private commitMaxHrDraft(): void {
     const dto = this.#dto;
-    if (dto === null || this.#maxHrBusy) return;
+    const raw = this.#maxHrDraft;
+    if (dto === null || raw === null || this.#maxHrBusy) return;
+    const text = raw.trim();
+    if (!/^\d+$/.test(text)) return;
+    const bpm = Number(text);
+    if (!Number.isFinite(bpm) || bpm < MAX_HR_MIN_BPM || bpm > MAX_HR_MAX_BPM) {
+      this.setActionError(t("screens.setup.numbers.invalidBpm"));
+      return;
+    }
     const stored = wholeBpm(dto.athlete.maxHrBpm);
-    const raw = this.#maxHrDraft ?? (stored === null ? "" : String(stored));
-    const bpm = parseBpmDraft(raw);
-    if (bpm === null) {
-      this.#actionError = t("screens.setup.numbers.invalidBpm");
-      this.requestRender();
+    if (bpm === stored) {
+      this.clearActionError();
       return;
     }
     this.writeMaxHr(bpm);
@@ -546,6 +638,7 @@ export class ScreenSetup extends SbElement {
    * the rebuilt athlete settings).
    */
   private writeMaxHr(bpm: number): void {
+    this.cancelMaxHrCommit();
     this.#maxHrBusy = true;
     this.#maxHrDraft = null;
     this.clearErrors();
@@ -815,8 +908,6 @@ export class ScreenSetup extends SbElement {
       bounds: "",
       decreaseName: SETUP_ACTIONS.ftpDecrease,
       increaseName: SETUP_ACTIONS.ftpIncrease,
-      setLabel: t("screens.setup.numbers.set"),
-      setName: SETUP_ACTIONS.ftpSet,
       inputLabel: t("screens.setup.numbers.ftpAria"),
       name: t("screens.setup.numbers.ftp")
     });
@@ -839,8 +930,6 @@ export class ScreenSetup extends SbElement {
       bounds: "",
       decreaseName: SETUP_ACTIONS.maxHrDecrease,
       increaseName: SETUP_ACTIONS.maxHrIncrease,
-      setLabel: t("screens.setup.numbers.set"),
-      setName: SETUP_ACTIONS.maxHrSet,
       inputLabel: t("screens.setup.numbers.maxHrAria"),
       name: t("screens.setup.numbers.maxHr")
     });
@@ -917,13 +1006,23 @@ export class ScreenSetup extends SbElement {
     const ftpStepper = document.createElement("sb-stepper") as Stepper;
     ftpStepper.classList.add("sb-screen-setup__stepper");
     ftpStepper.input.addEventListener("input", () => {
-      this.#ftpDraft = ftpStepper.input.value;
+      this.onFtpInput(ftpStepper.input.value);
     });
     ftpStepper.input.addEventListener("keydown", (event: KeyboardEvent) => {
       if (event.key === "Enter") {
         event.preventDefault();
-        this.submitFtpDraft();
+        this.flushFtpDraft();
       }
+    });
+    ftpStepper.input.addEventListener("blur", (event: FocusEvent) => {
+      // A press on this stepper's own ± cells moves focus inside the host and
+      // must step from the draft instead of committing it twice.
+      const related = event.relatedTarget;
+      if (related instanceof Node && ftpStepper.contains(related)) {
+        this.cancelFtpCommit();
+        return;
+      }
+      this.flushFtpDraft();
     });
     const ftpCaption = document.createElement("p");
     ftpCaption.className = "sb-screen-setup__caption";
@@ -935,13 +1034,21 @@ export class ScreenSetup extends SbElement {
     const maxHrStepper = document.createElement("sb-stepper") as Stepper;
     maxHrStepper.classList.add("sb-screen-setup__stepper");
     maxHrStepper.input.addEventListener("input", () => {
-      this.#maxHrDraft = maxHrStepper.input.value;
+      this.onMaxHrInput(maxHrStepper.input.value);
     });
     maxHrStepper.input.addEventListener("keydown", (event: KeyboardEvent) => {
       if (event.key === "Enter") {
         event.preventDefault();
-        this.submitMaxHrDraft();
+        this.flushMaxHrDraft();
       }
+    });
+    maxHrStepper.input.addEventListener("blur", (event: FocusEvent) => {
+      const related = event.relatedTarget;
+      if (related instanceof Node && maxHrStepper.contains(related)) {
+        this.cancelMaxHrCommit();
+        return;
+      }
+      this.flushMaxHrDraft();
     });
     const maxHrCaption = document.createElement("p");
     maxHrCaption.className = "sb-screen-setup__caption";
@@ -1021,17 +1128,11 @@ export class ScreenSetup extends SbElement {
       case SETUP_ACTIONS.ftpIncrease:
         this.changeFtp(step ?? FTP_STEP_W);
         break;
-      case SETUP_ACTIONS.ftpSet:
-        this.submitFtpDraft();
-        break;
       case SETUP_ACTIONS.maxHrDecrease:
         this.changeMaxHr(-(step ?? 1));
         break;
       case SETUP_ACTIONS.maxHrIncrease:
         this.changeMaxHr(step ?? 1);
-        break;
-      case SETUP_ACTIONS.maxHrSet:
-        this.submitMaxHrDraft();
         break;
       default:
         // `back` and unknown actions: the shell's route table answers back.
