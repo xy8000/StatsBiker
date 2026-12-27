@@ -423,7 +423,17 @@ mod tests {
             !priority.remove_device(&assioma),
             "a second removal of the same device changes nothing"
         );
-        assert_eq!(priority.order(Metric::Power), &[kickr]);
+        assert_eq!(priority.order(Metric::Power), std::slice::from_ref(&kickr));
+        assert!(!priority.is_empty(), "the kickr is still listed");
+        assert!(priority.remove_device(&kickr));
+        assert!(priority.remove_device(&strap));
+        assert!(
+            priority.is_empty(),
+            "after removing every listed device the priority is empty"
+        );
+        for metric in Metric::ALL {
+            assert!(priority.order(metric).is_empty());
+        }
     }
 
     #[test]
@@ -462,6 +472,204 @@ mod tests {
         );
     }
 
+    const STATES: [DeviceState; 8] = [
+        DeviceState::Idle,
+        DeviceState::Scanning,
+        DeviceState::Connecting,
+        DeviceState::Ready,
+        DeviceState::Degraded,
+        DeviceState::Reconnecting,
+        DeviceState::Lost,
+        DeviceState::Closed,
+    ];
+
+    /// The DEV-05 transition table from the doc block on `can_move_to`.
+    fn documented_targets(from: DeviceState) -> &'static [DeviceState] {
+        use DeviceState::*;
+        match from {
+            Idle => &[Scanning, Connecting, Closed],
+            Scanning => &[Idle, Connecting, Lost, Closed],
+            Connecting => &[Scanning, Ready, Lost, Closed],
+            Ready => &[Degraded, Reconnecting, Lost, Closed],
+            Degraded => &[Ready, Reconnecting, Lost, Closed],
+            Reconnecting => &[Ready, Connecting, Lost, Closed],
+            Lost => &[Reconnecting, Scanning, Closed],
+            Closed => &[],
+        }
+    }
+
+    #[test]
+    fn every_dev05_transition_matches_the_documented_matrix() {
+        use crate::error::DomainError;
+        let mut checked = 0;
+        for from in STATES {
+            let allowed = documented_targets(from);
+            for to in STATES {
+                let expected = from != to && allowed.contains(&to);
+                assert_eq!(
+                    from.can_move_to(to),
+                    expected,
+                    "can_move_to({from:?} -> {to:?})"
+                );
+                let outcome = from.move_to(to);
+                if from == to || expected {
+                    assert_eq!(outcome, Ok(to), "move_to({from:?} -> {to:?})");
+                } else {
+                    match outcome {
+                        Err(DomainError::IllegalDeviceTransition { from: f, to: t }) => {
+                            assert_eq!(f, from.word());
+                            assert_eq!(t, to.word());
+                        }
+                        other => panic!("expected IllegalDeviceTransition, got {other:?}"),
+                    }
+                }
+                checked += 1;
+            }
+        }
+        assert_eq!(checked, 64, "the whole 8x8 matrix is checked");
+    }
+
+    #[test]
+    fn a_self_transition_is_a_noop() {
+        for state in STATES {
+            assert_eq!(state.move_to(state), Ok(state), "{state:?}");
+        }
+    }
+
+    #[test]
+    fn an_illegal_transition_names_both_words() {
+        use crate::error::DomainError;
+        let err = DeviceState::Lost
+            .move_to(DeviceState::Ready)
+            .expect_err("a lost link returns through reconnecting, never straight to ready");
+        assert_eq!(
+            err,
+            DomainError::IllegalDeviceTransition {
+                from: "lost",
+                to: "ready"
+            }
+        );
+        let text = err.to_string();
+        assert!(text.contains("lost"), "{text}");
+        assert!(text.contains("ready"), "{text}");
+
+        let err = DeviceState::Idle
+            .move_to(DeviceState::Degraded)
+            .expect_err("idle cannot jump straight to degraded");
+        assert_eq!(
+            err,
+            DomainError::IllegalDeviceTransition {
+                from: "idle",
+                to: "degraded"
+            }
+        );
+        let text = err.to_string();
+        assert!(text.contains("idle"), "{text}");
+        assert!(text.contains("degraded"), "{text}");
+    }
+
+    #[test]
+    fn closed_is_terminal() {
+        assert!(DeviceState::Closed.is_terminal());
+        for state in STATES {
+            if state != DeviceState::Closed {
+                assert!(!state.is_terminal(), "{state:?}");
+            }
+        }
+        for next in STATES {
+            assert!(!DeviceState::Closed.can_move_to(next), "{next:?}");
+            if next != DeviceState::Closed {
+                assert_eq!(
+                    DeviceState::Closed.move_to(next),
+                    Err(crate::error::DomainError::IllegalDeviceTransition {
+                        from: "closed",
+                        to: next.word(),
+                    })
+                );
+            }
+        }
+        // Every live state can be closed; closed itself stays a no-op.
+        for state in STATES {
+            if state != DeviceState::Closed {
+                assert_eq!(state.move_to(DeviceState::Closed), Ok(DeviceState::Closed));
+            }
+        }
+        assert_eq!(
+            DeviceState::Closed.move_to(DeviceState::Closed),
+            Ok(DeviceState::Closed)
+        );
+    }
+
+    #[test]
+    fn lost_returns_only_through_reconnecting_or_scanning() {
+        let allowed: Vec<DeviceState> = STATES
+            .iter()
+            .copied()
+            .filter(|next| DeviceState::Lost.can_move_to(*next))
+            .collect();
+        assert_eq!(allowed.len(), 3);
+        assert!(allowed.contains(&DeviceState::Reconnecting));
+        assert!(allowed.contains(&DeviceState::Scanning));
+        assert!(allowed.contains(&DeviceState::Closed));
+        assert!(
+            !DeviceState::Lost.can_move_to(DeviceState::Ready),
+            "DEV-07: never directly from lost to ready"
+        );
+        assert!(!DeviceState::Lost.can_move_to(DeviceState::Connecting));
+        assert!(!DeviceState::Lost.can_move_to(DeviceState::Degraded));
+        assert_eq!(
+            DeviceState::Lost
+                .move_to(DeviceState::Reconnecting)
+                .and_then(|reconnecting| reconnecting.move_to(DeviceState::Ready)),
+            Ok(DeviceState::Ready)
+        );
+        assert_eq!(
+            DeviceState::Lost.move_to(DeviceState::Scanning),
+            Ok(DeviceState::Scanning)
+        );
+    }
+
+    #[test]
+    fn only_ready_accepts_control_writes_never_degraded() {
+        for state in STATES {
+            assert_eq!(
+                state.accepts_control_writes(),
+                state == DeviceState::Ready,
+                "{state:?}"
+            );
+        }
+        assert!(DeviceState::Ready.accepts_control_writes());
+        assert!(
+            !DeviceState::Degraded.accepts_control_writes(),
+            "ERG-01: degraded gets no ERG target"
+        );
+    }
+
+    #[test]
+    fn every_state_has_its_dev05_word() {
+        let words: Vec<&'static str> = STATES.iter().map(|state| state.word()).collect();
+        assert_eq!(
+            words,
+            vec![
+                "idle",
+                "scanning",
+                "connecting",
+                "ready",
+                "degraded",
+                "reconnecting",
+                "lost",
+                "closed"
+            ]
+        );
+        let mut unique = words.clone();
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(unique.len(), STATES.len(), "every word is distinct");
+        assert_eq!(DeviceState::Idle.word(), "idle");
+        assert_eq!(DeviceState::Ready.word(), "ready");
+        assert_eq!(DeviceState::Closed.word(), "closed");
+    }
+
     #[test]
     fn metric_words_parse_both_wire_and_storage_spellings() {
         assert_eq!(Metric::parse("power"), Some(Metric::Power));
@@ -471,7 +679,44 @@ mod tests {
         assert_eq!(Metric::parse("hr"), Some(Metric::HeartRate));
         assert_eq!(Metric::parse("speed"), Some(Metric::Speed));
         assert_eq!(Metric::parse("spin"), None);
+        assert_eq!(Metric::parse(""), None);
+        assert_eq!(
+            Metric::ALL,
+            [
+                Metric::Power,
+                Metric::Cadence,
+                Metric::HeartRate,
+                Metric::Speed
+            ],
+            "fixed DEV-04 order"
+        );
+        assert_eq!(Metric::Power.word(), "power");
+        assert_eq!(Metric::Cadence.word(), "cadence");
         assert_eq!(Metric::HeartRate.word(), "heartRate");
+        assert_eq!(Metric::Speed.word(), "speed");
+        for metric in Metric::ALL {
+            assert_eq!(Metric::parse(metric.word()), Some(metric));
+        }
+    }
+
+    #[test]
+    fn source_id_key_uses_the_device_and_the_metric_slug() {
+        let device = DeviceId::new("kickr");
+        assert_eq!(device.as_str(), "kickr");
+        assert_eq!(device.to_string(), "kickr");
+        assert_eq!(
+            SourceId::new(device.clone(), Metric::Power).key(),
+            "kickr:power"
+        );
+        assert_eq!(
+            SourceId::new(device.clone(), Metric::Cadence).key(),
+            "kickr:cadence"
+        );
+        assert_eq!(
+            SourceId::new(device.clone(), Metric::HeartRate).key(),
+            "kickr:hr"
+        );
+        assert_eq!(SourceId::new(device, Metric::Speed).key(), "kickr:speed");
     }
 
     #[test]
