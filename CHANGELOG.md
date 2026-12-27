@@ -8,6 +8,40 @@ footer also name.
 
 <!-- Entries are prepended below this line by the release workflow. -->
 
+## v0.1.22 — 2026-12-27
+
+### Features
+
+- **cluster**: wire the seven cluster commands and the Android NSD bridge (`6dc5e24`)
+- **ui**: cluster device management screen with pairing code and trust list (`ff2a362`)
+- **cluster**: Cluster-Sync-MVP core — identity, mDNS discovery, pairing/trust, LAN connection (`7319b9b`)
+- **sync**: BE-87 — the v0.4 Linux rehearsal in the e2e job (DATA-10, PLT-09, WKT-25, SYNC-01…SYNC-09, SYNC-13, SYNC-16, NFR-64) (`a8f7556`)
+
+### Fixes
+
+- **android**: resolve NSD services through the API 34 Executor overload (`50128db`)
+- **cluster**: keep ClusterDiscovery for R8 and teach the APK launch gate T9 (`2e20e24`)
+- **cluster**: log a sent frame before writing it; cover more core branches (`efd65b7`)
+- **cluster**: correct the roll remainder expectation in the pairing-view unit test (`e303f31`)
+- **cluster**: record refusals before the wire answer; raise coverage of the core (`0315809`)
+- **cluster**: gate the LAN smoke test off Android; raise coverage of the transport and discovery adapters (`ae06eaa`)
+- **cluster**: bump the Linux rehearsal's schema-version constant to 35 (`06c705c`)
+
+### Documentation
+
+- **cluster**: Cluster-Sync-MVP plan — LAN device management (discovery, pairing, connection) spec + contract (`a8db1e7`)
+
+### Tests
+
+- **cluster**: cover the cluster runtime paths and the lane shutdown grace (`70627c4`)
+- **ui**: tighten cluster branch coverage and fixture session guards (`ec02d5e`)
+- **cluster**: cover the cancelled-mid-pairing refusals and the poisoned fake locks (`b9de3ee`)
+- **cluster**: close the remaining coverage gaps in the core (`bbd001e`)
+- **cluster**: cover the malformed-pairing, scripted-peer and keepalive branches (`61db198`)
+
+### Style
+
+- **cluster**: name the scripted-reply type in the pairing failure test (`12e321c`)
 ## v0.1.21 — 2026-12-27
 
 ### Features
