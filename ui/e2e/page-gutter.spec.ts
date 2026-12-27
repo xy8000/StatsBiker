@@ -36,7 +36,6 @@ const CHROME_SELECTORS = [
   ".sb-screen-workout__wide-bar",
   ".sb-screen-summary__header",
   ".sb-screen-summary__footer",
-  ".sb-screen-choose-workout__footer",
   ".sb-screen-pre-ride-check__footer",
   ".sb-screen-workout__actions",
   ".sb-screen-pair__footer"

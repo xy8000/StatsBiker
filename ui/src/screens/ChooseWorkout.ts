@@ -16,9 +16,13 @@
 //     profile of UI-08 (`<sb-workout-profile mode="thumbnail">`, WKT-03/05 —
 //     no stored image).
 //
-// Tapping a row opens the detail block in place, under that row. The detail
-// renders from the `PreRideDto` the `choose_workout` command answers with — the
-// plan that will execute (WKT-10):
+// Tapping anywhere on a compact row — the tile and its profile strip — opens
+// the detail block in place, under that row (ISSUE-439: the row owns the tap
+// target; the contract ListTile keeps its own click / Enter / Space emit). An
+// open row draws its profile once: its thumbnail is detached while the
+// detail's full profile is on screen and comes back when the row closes. The
+// detail renders from the `PreRideDto` the `choose_workout` command answers
+// with — the plan that will execute (WKT-10):
 //   - the full profile (`<sb-workout-profile mode="full">`, WKT-04);
 //   - the repeat `Stepper` (one whole block per press, bounded by the DTO's
 //     `repeat.min` / `repeat.max` — 1..99, a disabled control at the bound and
@@ -28,8 +32,11 @@
 //     duration right, WKT-07 — no duration control, no caption since the
 //     operator decision 2026-12-20) and the estimate block: duration and total
 //     work in kJ, no load figure (Q18 = a; WKT-09);
-//   - `Choose` (tap 2) — ButtonPrimary — which emits ONE routed `sb-action`
-//     `{ name: "choose", route: "preRide", workoutId }` (PLT-15).
+//   - `Choose` (tap 2) — ButtonPrimary at the end of the detail block, after
+//     the estimate block (ISSUE-439; the compact screen has no footer bar any
+//     more) — which emits ONE routed `sb-action`
+//     `{ name: "choose", route: "preRide", workoutId }` (PLT-15). Wide (L01)
+//     keeps its primary in the LaptopShell footer (ISSUE-270).
 // A template without a repeat group shows no stepper and its `repeat.count`
 // stays the DTO's.
 //
@@ -238,6 +245,7 @@ interface DetailParts {
   readonly derivedValue: HTMLSpanElement;
   readonly estimateDuration: HTMLSpanElement;
   readonly estimateWork: HTMLSpanElement;
+  readonly choose: ButtonPrimary;
   readonly errorView: EmptyState;
 }
 
@@ -256,8 +264,6 @@ interface ChooseParts {
   readonly yourRows: HTMLUListElement;
   readonly yourEmpty: HTMLParagraphElement;
   readonly slots: SlotParts[];
-  readonly footer: HTMLDivElement;
-  readonly choose: ButtonPrimary;
   readonly errorView: EmptyState;
   readonly scrim: HTMLDivElement;
   readonly dialog: DialogForm;
@@ -287,6 +293,8 @@ export class ScreenChooseWorkout extends SbElement {
   #wideParts: WideParts | null = null;
   #detailParts: DetailParts | null = null;
   #renderedDto: WorkoutLibraryDto | null = null;
+  /** The compact rows' thumbnails by workout id (ISSUE-439, one graph per row). */
+  #thumbs = new Map<string, WorkoutProfile>();
 
   /** Called when the read error state's Retry action is pressed (set by mount). */
   retry: (() => void) | null = null;
@@ -393,7 +401,7 @@ export class ScreenChooseWorkout extends SbElement {
     const showContent = this.#error === null && this.#dto !== null;
     parts.body.hidden = !showContent || this.#wide;
     if (this.#wide) this.ensureWideParts().layout.hidden = !showContent;
-    this.renderFooter(parts, showContent);
+    this.renderFooter(showContent);
 
     if (this.#error !== null) {
       parts.errorView.hidden = false;
@@ -430,28 +438,30 @@ export class ScreenChooseWorkout extends SbElement {
   }
 
   /**
-   * The screen's one primary `Choose` (ISSUE-270): compact/medium draws the
-   * screen-owned footer bar (header → body → footer in the DOM, the same bar
-   * as Ready to ride's compact footer); wide writes the same primary into the
-   * LaptopShell footer bar. Disabled until a workout counts as selected
-   * (`canChoose`); with no library on screen the footer is hidden / the bar's
-   * label is empty so the shell hides it.
+   * The wide composition's one primary `Choose` (ISSUE-270): wide writes it
+   * into the LaptopShell footer bar, disabled until a workout counts as
+   * selected (`canChoose`); with no library on screen the bar's label is
+   * empty so the shell hides it. The compact/medium composition has no footer
+   * bar any more (ISSUE-439): its `Choose` sits at the end of the open detail
+   * block (`ensureDetail` / `attachDetail`).
    */
-  private renderFooter(parts: ChooseParts, showContent: boolean): void {
-    const disabled = !this.canChoose;
-    parts.footer.hidden = !showContent || this.#wide;
-    if (!this.#wide) {
-      parts.choose.disabled = disabled;
-      return;
-    }
+  private renderFooter(showContent: boolean): void {
+    if (!this.#wide) return;
     if (!showContent) {
       this.setFooterAction?.("", "", false);
       return;
     }
-    this.setFooterAction?.(t("screens.chooseWorkout.choose"), CHOOSE_WORKOUT_ACTIONS.choose, disabled);
+    this.setFooterAction?.(
+      t("screens.chooseWorkout.choose"),
+      CHOOSE_WORKOUT_ACTIONS.choose,
+      !this.canChoose
+    );
   }
 
-  /** Put the library in the compact body or the wide list column. */
+  /**
+   * Put the library in the compact body or the wide list column. The compact
+   * DOM order is header → body (ISSUE-439: no footer bar).
+   */
   private applyLayout(parts: ChooseParts): void {
     if (this.#appliedWide === this.#wide) return;
     if (this.#wide) {
@@ -463,7 +473,6 @@ export class ScreenChooseWorkout extends SbElement {
       this.replaceChildren(
         parts.header,
         parts.body,
-        parts.footer,
         parts.errorView,
         parts.scrim,
         parts.importScrim
@@ -477,6 +486,7 @@ export class ScreenChooseWorkout extends SbElement {
   private buildLibrary(dto: WorkoutLibraryDto): void {
     const parts = this.ensureParts();
     const preselectedId = dto.preselectedId;
+    this.#thumbs.clear();
 
     // SYNC-17: the import control exists only while `template/library
     // download` is on. It is attached/removed (never just hidden) so no import
@@ -541,10 +551,23 @@ export class ScreenChooseWorkout extends SbElement {
     thumb.classList.add("sb-screen-choose-workout__thumb");
     thumb.mode = "thumbnail";
     thumb.profile = summary.profile;
+    this.#thumbs.set(summary.id, thumb);
 
     const provenance = this.createProvenance(summary);
     if (provenance !== null) item.append(provenance);
     item.append(tile, thumb);
+
+    // ISSUE-439: the whole card is the tap target, not only the ListTile. The
+    // tile still emits its own `openWorkout` on click / Enter / Space (the
+    // contract ListTile stays untouched), so a click inside the tile is left
+    // to the tile and the detail block's own controls answer for themselves.
+    item.addEventListener("click", (event) => {
+      const target = event.target as Element | null;
+      if (target === null) return;
+      if (target.closest(".sb-screen-choose-workout__detail") !== null) return;
+      if (target.closest("sb-list-tile") !== null) return;
+      this.toggleRow(summary.id);
+    });
     return item;
   }
 
@@ -696,15 +719,23 @@ export class ScreenChooseWorkout extends SbElement {
     this.attachDetail(detail, row);
   }
 
-  /** Place the detail under its row (compact) or beside the list (wide L01). */
+  /**
+   * Place the detail under its row (compact) or beside the list (wide L01).
+   * ISSUE-439: the compact detail carries `Choose` as its last block (after
+   * the estimate); the wide detail panel has no primary of its own — its
+   * `Choose` stays in the LaptopShell footer (ISSUE-270).
+   */
   private attachDetail(detail: DetailParts, row: HTMLElement): void {
     if (this.#wide) {
+      detail.choose.remove();
       const wide = this.ensureWideParts();
       wide.layout.setAttribute("data-detail", "true");
       wide.detail.hidden = false;
       wide.detail.append(detail.root);
       return;
     }
+    detail.choose.disabled = !this.canChoose;
+    detail.content.append(detail.choose);
     row.append(detail.root);
   }
 
@@ -720,6 +751,8 @@ export class ScreenChooseWorkout extends SbElement {
    * Mark the one row whose detail is open (`data-open="true"`); every other
    * row — the pre-selected one included — stays unmarked. `null` clears the
    * mark so a closed row keeps no highlight (operator decision 2026-12-20).
+   * In compact, an open row also loses its thumbnail (ISSUE-439): the
+   * detail's full profile is the open row's only `<sb-workout-profile>`.
    */
   private markOpen(activeId: string | null): void {
     const parts = this.#parts;
@@ -730,6 +763,24 @@ export class ScreenChooseWorkout extends SbElement {
       const open =
         activeId !== null && row.getAttribute("data-workout-id") === activeId;
       row.setAttribute("data-open", open ? "true" : "false");
+      if (!this.#wide) this.syncThumb(row, open);
+    }
+  }
+
+  /**
+   * ISSUE-439: a compact row draws its profile once. While the row is open
+   * its thumbnail is detached from the DOM (never merely hidden), so the
+   * detail's full profile is the row's one `<sb-workout-profile>`; a closed
+   * row gets its thumbnail appended back after the tile.
+   */
+  private syncThumb(row: HTMLElement, open: boolean): void {
+    const id = row.getAttribute("data-workout-id");
+    const thumb = id === null ? undefined : this.#thumbs.get(id);
+    if (thumb === undefined) return;
+    if (open) {
+      thumb.remove();
+    } else if (!thumb.isConnected) {
+      row.append(thumb);
     }
   }
 
@@ -952,17 +1003,8 @@ export class ScreenChooseWorkout extends SbElement {
 
     body.append(library);
 
-    // The compact/medium footer bar (ISSUE-270): the screen's one `Choose`
-    // primary, always in the footer and disabled until a workout is selected.
-    const footer = document.createElement("div");
-    footer.className = "sb-screen-choose-workout__footer";
-    const choose = document.createElement("sb-button-primary") as ButtonPrimary;
-    choose.applyProps({
-      label: t("screens.chooseWorkout.choose"),
-      action: CHOOSE_WORKOUT_ACTIONS.choose,
-      disabled: true
-    });
-    footer.append(choose);
+    // ISSUE-439: the compact composition has no footer bar — its `Choose`
+    // primary sits at the end of the opened detail block (ensureDetail).
 
     const errorView = document.createElement("sb-empty-state") as EmptyState;
     errorView.classList.add("sb-screen-choose-workout__error");
@@ -982,7 +1024,7 @@ export class ScreenChooseWorkout extends SbElement {
     const importDialog = document.createElement("sb-dialog-form") as DialogForm;
     importScrim.append(importDialog);
 
-    this.replaceChildren(header, body, footer, errorView, scrim, importScrim);
+    this.replaceChildren(header, body, errorView, scrim, importScrim);
     this.#parts = {
       header,
       body,
@@ -992,8 +1034,6 @@ export class ScreenChooseWorkout extends SbElement {
       yourRows,
       yourEmpty,
       slots,
-      footer,
-      choose,
       errorView,
       scrim,
       dialog,
@@ -1068,9 +1108,17 @@ export class ScreenChooseWorkout extends SbElement {
     estimateRow.append(durationCell, workCell);
     estimate.append(estimateLabel, estimateRow);
 
-    // ISSUE-270: the `Choose` primary lives in the screen's footer (compact
-    // bar / wide LaptopShell footer), never in the detail panel.
+    // ISSUE-439: the compact detail ends with the `Choose` primary (after the
+    // estimate block); attachDetail appends it in compact only — the wide
+    // detail panel keeps the LaptopShell footer primary (ISSUE-270).
     content.append(profile, setup, estimate);
+    const choose = document.createElement("sb-button-primary") as ButtonPrimary;
+    choose.classList.add("sb-screen-choose-workout__detail-choose");
+    choose.applyProps({
+      label: t("screens.chooseWorkout.choose"),
+      action: CHOOSE_WORKOUT_ACTIONS.choose,
+      disabled: true
+    });
 
     const errorView = document.createElement("sb-empty-state") as EmptyState;
     errorView.classList.add("sb-screen-choose-workout__detail-error");
@@ -1086,6 +1134,7 @@ export class ScreenChooseWorkout extends SbElement {
       derivedValue,
       estimateDuration,
       estimateWork,
+      choose,
       errorView
     };
     return this.#detailParts;

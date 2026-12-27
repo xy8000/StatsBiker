@@ -856,7 +856,11 @@ window, one nav rail, one content area.
   stops at the gesture band (`--sb-inset-bottom`), and it keeps its place in the flow so
   the last content row still scrolls clear of it. It closes Ride complete (`Done` /
   `Back`), Ready to ride (`GO`), Sync (`Disconnect`) and the bottom-bar screens (Pair,
-  Setup, Diagnostics, Ride); the phone tab bar sticks the same way. *Recorded deviation:* the frozen
+  Setup, Diagnostics, Ride); the phone tab bar sticks the same way. The Workouts screen is the
+  one exception on the narrow composition (ISSUE-439): its `Choose` primary sits at the end of
+  the selected workout's card — the opened detail block — not in a footer bar, so the compact
+  screen is header → body only; the wide `L01` screen keeps `Choose` in the content footer
+  above. *Recorded deviation:* the frozen
   `penpot/laptop-screens.md` "Bottom rule" (content footers 40 high, 48 px above the window
   bottom at the 1152 column), the L08 / DSN-01 frames (12 / 32) and the L01 / L02 frames
   (Choose in the detail panel, GO as the last body row) draw the old form; the L03 frame's

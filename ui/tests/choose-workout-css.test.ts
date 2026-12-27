@@ -127,6 +127,22 @@ describe("choose workout screen stylesheet", () => {
     expect(css).toContain("min-block-size: var(--density-target-min)");
   });
 
+  it(`${PATH} has no compact footer bar: the primary sits in the detail block (ISSUE-439)`, () => {
+    const css = stripComments(readCss(PATH));
+    // The compact/medium footer bar and its full-width primary rule are gone.
+    expect(css).not.toContain("choose-workout__footer");
+    // The detail's last block: inset on the 16 px content column, full width,
+    // on the 44 px target floor.
+    const rule = css.slice(css.indexOf(".sb-screen-choose-workout__detail-choose {"));
+    const block = rule.slice(0, rule.indexOf("}"));
+    expect(block).toContain("margin-inline: var(--space-4)");
+    expect(block).toContain("min-block-size: var(--density-target-min)");
+    // The compact row is the whole-card tap target (cursor only; the tile
+    // contract is untouched).
+    const row = css.slice(css.indexOf(".sb-screen-choose-workout__row {"));
+    expect(row.slice(0, row.indexOf("}"))).toContain("cursor: pointer");
+  });
+
   it(`${PATH} sizes the wide L01 thumbnail at the profile's own 326 x 72 aspect`, () => {
     const css = stripComments(readCss(PATH));
     const rule = css.slice(css.indexOf(".sb-screen-choose-workout__wide-thumb {"));
