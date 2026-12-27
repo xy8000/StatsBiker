@@ -42,6 +42,10 @@ fn status_view() -> SyncStatusView {
                 queued_count: 0,
                 remote_id: None,
                 ride_id: None,
+                credential: CredentialView {
+                    state: SyncCredentialState::Rejected,
+                    last_four: Some("7f2a".to_string()),
+                },
             },
             sb_app::SyncDestinationView {
                 destination: "strava",
@@ -50,6 +54,7 @@ fn status_view() -> SyncStatusView {
                 queued_count: 0,
                 remote_id: None,
                 ride_id: None,
+                credential: CredentialView::none(),
             },
         ],
     }
@@ -79,6 +84,11 @@ fn probe_dto() -> SyncProbeDto {
                     queued_count: 0,
                     remote_id: None,
                     ride_id: None,
+                    credential: SyncCredentialDto {
+                        saved: true,
+                        last_four: Some("7f2a".to_string()),
+                        state: "rejected",
+                    },
                 },
                 sb_ipc::SyncDestinationRowDto {
                     destination: "strava",
@@ -87,6 +97,11 @@ fn probe_dto() -> SyncProbeDto {
                     queued_count: 0,
                     remote_id: None,
                     ride_id: None,
+                    credential: SyncCredentialDto {
+                        saved: false,
+                        last_four: None,
+                        state: "none",
+                    },
                 },
             ],
             field_mapping: None,

@@ -214,7 +214,21 @@ pub fn sync_disconnect(
     records: &mut dyn SyncCredentialsPort,
     switches: &mut dyn SyncSwitchesPort,
 ) -> Result<CredentialView, AppError> {
-    let reference = credential_reference(DESTINATION);
+    sync_disconnect_for(DESTINATION, secrets, records, switches)
+}
+
+/// [`sync_disconnect`] for any destination (SYNC-16, #455): delete
+/// `destination`'s keystore entry, clear that destination's credential record
+/// and return that destination's four switches to off. Every other
+/// destination's credential and switches stay untouched; every ride, queue row
+/// and audit row stays for every destination.
+pub fn sync_disconnect_for(
+    destination: SyncDestination,
+    secrets: &mut dyn SecretPort,
+    records: &mut dyn SyncCredentialsPort,
+    switches: &mut dyn SyncSwitchesPort,
+) -> Result<CredentialView, AppError> {
+    let reference = credential_reference(destination);
     match secrets.delete(&reference) {
         Ok(()) => {}
         // Q41 = a: without a keystore no key is stored there and none can be
@@ -222,9 +236,9 @@ pub fn sync_disconnect(
         Err(PortError::SecretUnavailable) => {}
         Err(error) => return Err(AppError::Port(error)),
     }
-    records.clear_credential_record(DESTINATION)?;
+    records.clear_credential_record(destination)?;
     for kind in SyncSwitchKind::ALL {
-        switches.set_sync_switch(DESTINATION, kind, false)?;
+        switches.set_sync_switch(destination, kind, false)?;
     }
     Ok(CredentialView::none())
 }

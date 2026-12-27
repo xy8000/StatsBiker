@@ -1502,7 +1502,12 @@ remoteId: string | null,
 /**
  * The ride that remote id belongs to; `null` before its first upload.
  */
-rideId: string | null, };
+rideId: string | null, 
+/**
+ * This destination's own credential record — state, `saved` and
+ * `lastFour` only, never the key (#455).
+ */
+credential: SyncCredentialDto, };
 
 export type FieldMappingFieldDto = { 
 /**
@@ -1698,7 +1703,12 @@ unparsableCount: number,
 /**
  * How many activity fetches the last run failed.
  */
-failedCount: number, };
+failedCount: number, 
+/**
+ * The Garmin destination's own credential record — state, `saved` and
+ * `lastFour` only, never the key (#455).
+ */
+credential: SyncCredentialDto, };
 
 export type SyncQueueRowDto = { 
 /**
@@ -1971,6 +1981,11 @@ fields: Array<ConflictFieldDto>,
 detectedAtEpochMs: number, };
 
 export type SetCredentialDto = { 
+/**
+ * The destination word the key belongs to: `intervals`, `strava` or
+ * `garmin` (#455). Required — no hidden default.
+ */
+destination: string, 
 /**
  * The API key the athlete typed; input only, never echoed back in an
  * answer, a log or an audit row.

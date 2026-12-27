@@ -838,6 +838,8 @@ fn the_garmin_record_reads_the_credential_and_the_last_run_from_the_stored_rows(
     assert_eq!(fresh.duplicate_count, 0);
     assert_eq!(fresh.unparsable_count, 0);
     assert_eq!(fresh.failed_count, 0);
+    assert_eq!(fresh.credential.state, SyncCredentialState::None);
+    assert_eq!(fresh.credential.last_four, None);
 
     // A saved credential with no run yet: configured (the same word a saved
     // Strava credential reads with an empty queue).
@@ -854,6 +856,8 @@ fn the_garmin_record_reads_the_credential_and_the_last_run_from_the_stored_rows(
     let saved = garmin_import_state(&records, &secrets, &audit).expect("the record reads");
     assert_eq!(saved.state, "synced");
     assert_eq!(saved.last_run_at_epoch_ms, None);
+    assert_eq!(saved.credential.state, SyncCredentialState::Saved);
+    assert_eq!(saved.credential.last_four.as_deref(), Some("real"));
 
     // Two runs: the older run's failed row is not the last run's count.
     let mut audit = InMemoryImportAudit::new();

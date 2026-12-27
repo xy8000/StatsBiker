@@ -5,5 +5,10 @@
   "importedCount": 2,
   "duplicateCount": 1,
   "unparsableCount": 0,
-  "failedCount": 0
+  "failedCount": 0,
+  "credential": {
+    "saved": true,
+    "lastFour": "7f2a",
+    "state": "saved"
+  }
 }

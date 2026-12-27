@@ -566,7 +566,7 @@ fn a_previous_ride_is_queued(dir: &DataDir, clock: &Arc<ManualClock>, base_url: 
     )
     .expect("the first shell opens over the store");
     let saved = first
-        .set_credential(DUMMY_KEY)
+        .set_credential("intervals", DUMMY_KEY)
         .expect("the dummy key saves in the in-memory keystore");
     assert_eq!(saved.credential.state, "saved");
     first

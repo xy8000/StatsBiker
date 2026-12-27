@@ -400,7 +400,7 @@ fn a_seeded_store_counts_its_rides_and_a_configured_destination_adds_the_sync_su
 
     // A configured destination: save a credential through the shell.
     let status = shell
-        .set_credential(DUMMY_KEY)
+        .set_credential("intervals", DUMMY_KEY)
         .expect("the credential saves into the in-memory keystore");
     assert_eq!(status.credential.state, "saved");
 

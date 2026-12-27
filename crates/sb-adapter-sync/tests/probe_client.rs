@@ -8,7 +8,8 @@
 
 use std::time::{Duration, Instant};
 
-use sb_adapter_sync::IntervalsUpload;
+use sb_adapter_sync::garmin::TOKEN_PATH;
+use sb_adapter_sync::{GarminConnect, IntervalsUpload, StravaUpload};
 use sb_ports::{
     CredentialProbeOutcome, CredentialProbePort, CredentialProbeRequest, PortError, Secret,
     SyncDestination,
@@ -164,6 +165,146 @@ fn an_empty_base_url_is_unavailable_before_any_request() {
     let error = client
         .probe_credential(&probe_request())
         .expect_err("no request can be attempted without a base URL");
+    assert!(matches!(error, PortError::Unavailable(_)), "{error}");
+}
+
+#[test]
+fn the_strava_probe_reads_the_athlete_endpoint_with_the_bearer_token_and_accepts_200() {
+    let server = FakeIntervalsServer::start();
+    server.script(FakeAnswer::new(200, r#"{"id":123456,"firstname":"Test"}"#));
+    let request = CredentialProbeRequest {
+        destination: SyncDestination::Strava,
+        api_key: Secret::new(DUMMY_KEY),
+    };
+    let report = StravaUpload::new(server.base_url())
+        .probe_credential(&request)
+        .expect("an HTTP answer is a probe report");
+    assert_eq!(report.outcome, CredentialProbeOutcome::Accepted);
+    assert_eq!(report.http_status, Some(200));
+    assert_eq!(report.error_text, None);
+    assert_eq!(server.request_count(), 1);
+    let captured = server.last_request().expect("the probe was captured");
+    assert_eq!(captured.method, "GET");
+    assert_eq!(captured.path, "/api/v3/athlete");
+    assert!(captured.parts().is_empty(), "no upload is sent");
+    captured.assert_bearer_auth(DUMMY_KEY);
+}
+
+#[test]
+fn the_strava_probe_marks_401_and_403_auth_rejected_with_redacted_text() {
+    for status in [401u16, 403u16] {
+        let server = FakeIntervalsServer::start();
+        server.script(FakeAnswer::new(
+            status,
+            format!(r#"{{"message":"bad token","echo":"Authorization: Bearer {DUMMY_KEY}"}}"#),
+        ));
+        let request = CredentialProbeRequest {
+            destination: SyncDestination::Strava,
+            api_key: Secret::new(DUMMY_KEY),
+        };
+        let report = StravaUpload::new(server.base_url())
+            .probe_credential(&request)
+            .expect("a refusal is a probe report");
+        assert_eq!(report.outcome, CredentialProbeOutcome::AuthRejected);
+        assert_eq!(report.http_status, Some(status));
+        let text = report.error_text.expect("the refusal reason");
+        assert!(text.starts_with(&format!("{status} ")), "{text}");
+        assert!(text.contains("bad token"), "{text}");
+        assert!(!text.contains(DUMMY_KEY), "{text}");
+        assert!(!text.contains("Bearer "), "{text}");
+    }
+}
+
+#[test]
+fn the_garmin_probe_exchanges_the_personal_api_key_once_and_accepts_a_token() {
+    let server = FakeIntervalsServer::start();
+    server.script_garmin_token();
+    let request = CredentialProbeRequest {
+        destination: SyncDestination::Garmin,
+        api_key: Secret::new(DUMMY_KEY),
+    };
+    let report = GarminConnect::new(server.base_url())
+        .with_timeout(Duration::from_millis(400))
+        .probe_credential(&request)
+        .expect("an HTTP answer is a probe report");
+    assert_eq!(report.outcome, CredentialProbeOutcome::Accepted);
+    assert_eq!(report.http_status, Some(200));
+    assert_eq!(report.error_text, None);
+    assert_eq!(
+        server.request_count(),
+        1,
+        "only the token exchange is sent; no activity listing"
+    );
+    let captured = server.last_request().expect("the probe was captured");
+    assert_eq!(captured.method, "POST");
+    assert_eq!(captured.path, TOKEN_PATH);
+    let expected = format!("ApiKey {DUMMY_KEY}");
+    assert!(
+        captured
+            .header("authorization")
+            .is_some_and(|value| value == expected),
+        "the token exchange sends the Personal API key header"
+    );
+}
+
+#[test]
+fn the_garmin_probe_marks_a_refused_key_auth_rejected_without_leaking_it() {
+    let server = FakeIntervalsServer::start();
+    server.script(FakeAnswer::new(
+        401,
+        format!(r#"{{"message":"bad key","echo":"ApiKey {DUMMY_KEY}"}}"#),
+    ));
+    let request = CredentialProbeRequest {
+        destination: SyncDestination::Garmin,
+        api_key: Secret::new(DUMMY_KEY),
+    };
+    let report = GarminConnect::new(server.base_url())
+        .with_timeout(Duration::from_millis(400))
+        .probe_credential(&request)
+        .expect("a refusal is a probe report");
+    assert_eq!(report.outcome, CredentialProbeOutcome::AuthRejected);
+    assert_eq!(report.http_status, Some(401));
+    let text = report.error_text.expect("the refusal reason");
+    assert!(text.starts_with("401 "), "{text}");
+    assert!(text.contains("bad key"), "{text}");
+    assert!(!text.contains(DUMMY_KEY), "{text}");
+    assert!(!text.contains("ApiKey "), "{text}");
+}
+
+#[test]
+fn the_strava_and_garmin_probes_refuse_a_wrong_destination_and_an_empty_base_url() {
+    let strava = StravaUpload::new("http://127.0.0.1:9");
+    let error = strava
+        .probe_credential(&probe_request())
+        .expect_err("the Strava client probes strava only");
+    assert!(matches!(error, PortError::Unavailable(_)), "{error}");
+    let garmin = GarminConnect::new("http://127.0.0.1:9");
+    let strava_request = CredentialProbeRequest {
+        destination: SyncDestination::Strava,
+        api_key: Secret::new(DUMMY_KEY),
+    };
+    let error = garmin
+        .probe_credential(&strava_request)
+        .expect_err("the Garmin client probes garmin only");
+    assert!(matches!(error, PortError::Unavailable(_)), "{error}");
+
+    let strava_empty = StravaUpload::new("   ");
+    let strava_request = CredentialProbeRequest {
+        destination: SyncDestination::Strava,
+        api_key: Secret::new(DUMMY_KEY),
+    };
+    let error = strava_empty
+        .probe_credential(&strava_request)
+        .expect_err("no Strava request without a base URL");
+    assert!(matches!(error, PortError::Unavailable(_)), "{error}");
+    let garmin_empty = GarminConnect::new("");
+    let garmin_request = CredentialProbeRequest {
+        destination: SyncDestination::Garmin,
+        api_key: Secret::new(DUMMY_KEY),
+    };
+    let error = garmin_empty
+        .probe_credential(&garmin_request)
+        .expect_err("no Garmin request without a base URL");
     assert!(matches!(error, PortError::Unavailable(_)), "{error}");
 }
 

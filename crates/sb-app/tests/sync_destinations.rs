@@ -92,6 +92,11 @@ fn the_destination_list_reads_each_destination_from_its_own_records() {
     assert_eq!(intervals.queued_count, 0);
     assert_eq!(intervals.remote_id, None);
     assert_eq!(intervals.ride_id, None);
+    assert_eq!(
+        intervals.credential,
+        sb_app::CredentialView::none(),
+        "a Strava key is not the Intervals.icu credential"
+    );
 
     let strava = &status.destinations[1];
     assert_eq!(strava.state, "synced");
@@ -99,6 +104,11 @@ fn the_destination_list_reads_each_destination_from_its_own_records() {
     assert_eq!(strava.queued_count, 0);
     assert_eq!(strava.remote_id.as_deref(), Some("2847193642"));
     assert_eq!(strava.ride_id.as_deref(), Some("ride-8f3c2a1b"));
+    assert_eq!(
+        strava.credential.state,
+        sb_domain::SyncCredentialState::Saved
+    );
+    assert_eq!(strava.credential.last_four.as_deref(), Some("7f2a"));
 
     // The primary destination's own fields stay the Intervals.icu read.
     assert_eq!(status.destination, "intervals");

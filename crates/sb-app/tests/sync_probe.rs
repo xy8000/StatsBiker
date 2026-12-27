@@ -7,7 +7,8 @@
 //! and `FakeCredentialProbe` — no network, no adapter, no wall clock.
 
 use sb_app::{
-    CredentialProbePorts, NO_CREDENTIAL_REASON, credential_state, probe_credential, set_credential,
+    CredentialProbePorts, NO_CREDENTIAL_REASON, credential_state, credential_state_for,
+    probe_credential, probe_credential_for, set_credential, set_credential_for,
 };
 use sb_ports::{
     CredentialProbeOutcome, CredentialProbeReport, PortError, Secret, SyncCredentialState,
@@ -17,6 +18,95 @@ use sb_testkit::{FakeCredentialProbe, InMemorySecrets, InMemorySyncCredentials};
 
 const DUMMY_KEY: &str = "test-key-not-real";
 const NOW_MS: i64 = 1_797_444_000_000;
+
+#[test]
+fn probing_one_destination_reads_and_marks_only_that_destination() {
+    let mut secrets = InMemorySecrets::new();
+    let mut records = InMemorySyncCredentials::new();
+    let keys = [
+        (SyncDestination::Intervals, "intervals-key-1111"),
+        (SyncDestination::Strava, "strava-token-2222"),
+        (SyncDestination::Garmin, "garmin-key-3333"),
+    ];
+    for (destination, key) in keys {
+        set_credential_for(
+            destination,
+            &mut secrets,
+            &mut records,
+            &Secret::new(key),
+            NOW_MS,
+        )
+        .expect("the key saves for its destination");
+    }
+    let probe = FakeCredentialProbe::new();
+    for (destination, key) in keys {
+        let view = probe_credential_for(
+            destination,
+            CredentialProbePorts {
+                records: &mut records,
+                secrets: &secrets,
+                probe: &probe,
+            },
+        )
+        .expect("the probe answers");
+        assert_eq!(view.outcome, CredentialProbeOutcome::Accepted);
+        assert_eq!(view.credential.state, SyncCredentialState::Saved);
+        let request = probe.last_request().expect("the probe was recorded");
+        assert_eq!(request.destination, destination);
+        assert_eq!(request.api_key.expose(), key);
+    }
+    assert_eq!(probe.call_count(), 3);
+
+    // A Strava 401 marks only Strava rejected: Intervals and Garmin stay saved.
+    probe.push_report(CredentialProbeReport {
+        outcome: CredentialProbeOutcome::AuthRejected,
+        http_status: Some(401),
+        error_text: Some("401 Unauthorized".to_string()),
+    });
+    let rejected = probe_credential_for(
+        SyncDestination::Strava,
+        CredentialProbePorts {
+            records: &mut records,
+            secrets: &secrets,
+            probe: &probe,
+        },
+    )
+    .expect("the refusal answers");
+    assert_eq!(rejected.outcome, CredentialProbeOutcome::AuthRejected);
+    assert_eq!(rejected.credential.state, SyncCredentialState::Rejected);
+    assert_eq!(
+        credential_state_for(SyncDestination::Strava, &records, &secrets)
+            .expect("the credential reads")
+            .state,
+        SyncCredentialState::Rejected
+    );
+    for other in [SyncDestination::Intervals, SyncDestination::Garmin] {
+        assert_eq!(
+            credential_state_for(other, &records, &secrets)
+                .expect("the credential reads")
+                .state,
+            SyncCredentialState::Saved,
+            "a rejection of one destination leaves the others saved"
+        );
+    }
+
+    // A destination with no saved credential sends nothing.
+    let secrets = InMemorySecrets::new();
+    let mut records = InMemorySyncCredentials::new();
+    let probe = FakeCredentialProbe::new();
+    let view = probe_credential_for(
+        SyncDestination::Garmin,
+        CredentialProbePorts {
+            records: &mut records,
+            secrets: &secrets,
+            probe: &probe,
+        },
+    )
+    .expect("the no-credential answer");
+    assert_eq!(view.outcome, CredentialProbeOutcome::Failed);
+    assert_eq!(view.error_text.as_deref(), Some(NO_CREDENTIAL_REASON));
+    assert_eq!(probe.call_count(), 0);
+}
 
 fn saved() -> (InMemorySecrets, InMemorySyncCredentials) {
     let mut secrets = InMemorySecrets::new();

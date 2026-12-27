@@ -58,6 +58,7 @@ use sb_domain::{
     ImportedActivity, Metric, Millis, RideDevice, Sample, SourceId, Watt,
 };
 use sb_ports::{
+    CredentialProbeOutcome, CredentialProbePort, CredentialProbeReport, CredentialProbeRequest,
     ImportActivityOutcome, ImportActivityReport, ImportActivityRequest, ImportListOutcome,
     ImportListReport, ImportListRequest, ImportSourcePort, PortError, RemoteImportActivity,
     SyncDestination,
@@ -540,6 +541,51 @@ impl fmt::Debug for GarminConnect {
             .field("base_url", &self.base_url)
             .field("timeout", &self.timeout)
             .finish()
+    }
+}
+
+impl CredentialProbePort for GarminConnect {
+    /// One read-only credential check: the documented token exchange
+    /// (`POST` the token path with `Authorization: ApiKey <key>`) (#455).
+    /// A 200 with one raw access token is `Accepted`; 401/403 is
+    /// `AuthRejected`; any other answer or transport failure is `Failed`.
+    /// The token is dropped with this call (no activity request is made) and
+    /// every reason line is redacted of the key and the token.
+    fn probe_credential(
+        &self,
+        request: &CredentialProbeRequest,
+    ) -> Result<CredentialProbeReport, PortError> {
+        self.check_ready(request.destination)?;
+        let secrets = Secrets::for_api_key(request.api_key.expose());
+        let report = |outcome: CredentialProbeOutcome,
+                      http_status: Option<u16>,
+                      error_text: Option<String>| CredentialProbeReport {
+            outcome,
+            http_status,
+            error_text,
+        };
+        Ok(
+            match self.access_token(request.api_key.expose(), &secrets) {
+                TokenAnswer::Token(_) => report(CredentialProbeOutcome::Accepted, Some(200), None),
+                TokenAnswer::AuthRejected {
+                    http_status,
+                    error_text,
+                } => report(
+                    CredentialProbeOutcome::AuthRejected,
+                    http_status,
+                    error_text,
+                ),
+                TokenAnswer::RateLimited {
+                    http_status,
+                    error_text,
+                    ..
+                }
+                | TokenAnswer::Failed {
+                    http_status,
+                    error_text,
+                } => report(CredentialProbeOutcome::Failed, http_status, error_text),
+            },
+        )
     }
 }
 

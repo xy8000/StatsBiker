@@ -160,7 +160,8 @@ describe("sync screen destination list helpers", () => {
       lastSyncedAtEpochMs: 1797444900000,
       queuedCount: 0,
       remoteId: "2847193642",
-      rideId: "8f3c2a1b"
+      rideId: "8f3c2a1b",
+      credential: { saved: true, lastFour: "3b1c", state: "saved" }
     };
     expect(destinationIdentityText(strava)).toBe("upload 2847193642 · ride 8f3c2a1b");
     // Before the first upload the identity line falls back to `synced HH:MM`.
@@ -245,7 +246,8 @@ describe("ScreenSync destination list (UI-48, SYNC-11)", () => {
             lastSyncedAtEpochMs: null,
             queuedCount: 1,
             remoteId: null,
-            rideId: null
+            rideId: null,
+            credential: { saved: true, lastFour: "7f2a", state: "saved" }
           },
           {
             destination: "strava",
@@ -253,7 +255,8 @@ describe("ScreenSync destination list (UI-48, SYNC-11)", () => {
             lastSyncedAtEpochMs: null,
             queuedCount: 0,
             remoteId: null,
-            rideId: null
+            rideId: null,
+            credential: { saved: false, lastFour: null, state: "none" }
           }
         ]
       });
@@ -280,7 +283,8 @@ describe("ScreenSync destination list (UI-48, SYNC-11)", () => {
           lastSyncedAtEpochMs: null,
           queuedCount: 1,
           remoteId: null,
-          rideId: null
+          rideId: null,
+          credential: { saved: true, lastFour: "7f2a", state: "saved" }
         }
       ]
     });

@@ -50,6 +50,10 @@ fn the_status_view_maps_onto_the_contract_and_never_carries_a_key() {
                 queued_count: 1,
                 remote_id: None,
                 ride_id: None,
+                credential: CredentialView {
+                    state: SyncCredentialState::Saved,
+                    last_four: Some("7f2a".to_string()),
+                },
             },
             sb_app::SyncDestinationView {
                 destination: "strava",
@@ -58,6 +62,10 @@ fn the_status_view_maps_onto_the_contract_and_never_carries_a_key() {
                 queued_count: 0,
                 remote_id: Some("2847193642".to_string()),
                 ride_id: Some("8f3c2a1b".to_string()),
+                credential: CredentialView {
+                    state: SyncCredentialState::Saved,
+                    last_four: Some("3b1c".to_string()),
+                },
             },
         ],
     };
@@ -283,6 +291,10 @@ fn the_destination_list_and_the_field_mapping_map_onto_the_contract() {
         queued_count: 0,
         remote_id: Some("2847193642".to_string()),
         ride_id: Some("8f3c2a1b".to_string()),
+        credential: CredentialView {
+            state: SyncCredentialState::Saved,
+            last_four: Some("3b1c".to_string()),
+        },
     };
     let row = sb_ipc::sync_destination_row_dto(&strava);
     assert_eq!(row.destination, "strava");
@@ -290,6 +302,8 @@ fn the_destination_list_and_the_field_mapping_map_onto_the_contract() {
     assert_eq!(row.last_synced_at_epoch_ms, Some(1_797_443_000_000));
     assert_eq!(row.remote_id.as_deref(), Some("2847193642"));
     assert_eq!(row.ride_id.as_deref(), Some("8f3c2a1b"));
+    assert_eq!(row.credential.state, "saved");
+    assert_eq!(row.credential.last_four.as_deref(), Some("3b1c"));
 
     let mapping = sb_app::FieldMapping::defaults(sb_app::SyncDestination::Strava);
     let dto = sb_ipc::field_mapping_dto(&mapping);
@@ -342,8 +356,8 @@ fn the_destination_list_and_the_field_mapping_map_onto_the_contract() {
 fn the_athlete_value_state_and_the_garmin_record_map_onto_the_contract() {
     // UI-49 (SYNC-15, SYNC-10): the athlete-value state carries the direction
     // word, the stored FTP, the athlete record, the proposal and the conflict
-    // statement; the Garmin record carries its state word and the last run's
-    // counts. Neither carries a credential.
+    // statement; the Garmin record carries its state word, the last run's
+    // counts and its own credential record (#455) — never a key.
     let watts = |value: u16| sb_domain::Watt::new(value).unwrap();
     let state = sb_app::AthleteValueState {
         destination: sb_app::SyncDestination::Intervals,
@@ -424,12 +438,18 @@ fn the_athlete_value_state_and_the_garmin_record_map_onto_the_contract() {
         duplicate_count: 1,
         unparsable_count: 0,
         failed_count: 0,
+        credential: CredentialView {
+            state: SyncCredentialState::Saved,
+            last_four: Some("9a4d".to_string()),
+        },
     });
     assert_eq!(garmin.destination, "garmin");
     assert_eq!(garmin.state, "synced");
     assert_eq!(garmin.last_run_at_epoch_ms, Some(1_797_445_400_000));
     assert_eq!(garmin.imported_count, 2);
     assert_eq!(garmin.duplicate_count, 1);
+    assert_eq!(garmin.credential.state, "saved");
+    assert_eq!(garmin.credential.last_four.as_deref(), Some("9a4d"));
 
     // The status carries both records when its read has them, and null when it
     // does not (the diagnostics summary).
@@ -443,6 +463,7 @@ fn the_athlete_value_state_and_the_garmin_record_map_onto_the_contract() {
             duplicate_count: 1,
             unparsable_count: 0,
             failed_count: 0,
+            credential: CredentialView::none(),
         }),
         ..StatusExtras::none()
     };

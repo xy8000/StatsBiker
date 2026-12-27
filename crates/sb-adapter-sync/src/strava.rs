@@ -69,6 +69,7 @@ use std::fmt;
 use std::time::Duration;
 
 use sb_ports::{
+    CredentialProbeOutcome, CredentialProbePort, CredentialProbeReport, CredentialProbeRequest,
     PortError, SyncDestination, UploadOutcome, UploadPort, UploadReport, UploadRequest,
 };
 
@@ -84,6 +85,10 @@ pub const DEFAULT_BASE_URL: &str = "https://www.strava.com";
 
 /// The documented upload path (`POST /api/v3/uploads`).
 pub const UPLOADS_PATH: &str = "/api/v3/uploads";
+
+/// The documented athlete identity path (`GET /api/v3/athlete`), read by the
+/// read-only credential probe (#455) with `Authorization: Bearer <token>`.
+pub const ATHLETE_PATH: &str = "/api/v3/athlete";
 
 /// The multipart part the endpoint reads for the ride file.
 pub const FILE_PART_NAME: &str = "file";
@@ -224,6 +229,67 @@ impl UploadPort for StravaUpload {
                 remote_id: None,
                 retry_after_s: None,
                 error_text: Some(redact(&format!("upload request failed: {error}"), &secrets)),
+            }),
+        }
+    }
+}
+
+impl CredentialProbePort for StravaUpload {
+    /// One authenticated read-only `GET /api/v3/athlete` with the OAuth
+    /// access token (#455): the documented athlete identity endpoint. The
+    /// destination's 2xx is `Accepted`, 401/403 is `AuthRejected`, every other
+    /// status — and every transport failure — is `Failed` with the redacted
+    /// status line and message. Nothing is uploaded and nothing is written;
+    /// `error_text` never carries the token or the `Authorization` value.
+    fn probe_credential(
+        &self,
+        request: &CredentialProbeRequest,
+    ) -> Result<CredentialProbeReport, PortError> {
+        if request.destination != SyncDestination::Strava {
+            return Err(PortError::Unavailable(
+                "the Strava client probes the strava destination only",
+            ));
+        }
+        if self.base_url.is_empty() {
+            return Err(PortError::Unavailable("the Strava base URL is empty"));
+        }
+        let secrets = Secrets::for_bearer(request.api_key.expose());
+        let url = format!("{}{ATHLETE_PATH}", self.base_url);
+        let answer = self
+            .agent
+            .get(&url)
+            .header("Authorization", secrets.authorization.as_str())
+            .call();
+        match answer {
+            Ok(mut response) => {
+                let status = response.status();
+                let code = status.as_u16();
+                let reason = status.canonical_reason();
+                let body = response.body_mut().read_to_string().unwrap_or_default();
+                let (outcome, error_text) = match code {
+                    200..=299 => (CredentialProbeOutcome::Accepted, None),
+                    401 | 403 => (
+                        CredentialProbeOutcome::AuthRejected,
+                        Some(error_text(code, reason, &body, &secrets)),
+                    ),
+                    _ => (
+                        CredentialProbeOutcome::Failed,
+                        Some(error_text(code, reason, &body, &secrets)),
+                    ),
+                };
+                Ok(CredentialProbeReport {
+                    outcome,
+                    http_status: Some(code),
+                    error_text,
+                })
+            }
+            Err(error) => Ok(CredentialProbeReport {
+                outcome: CredentialProbeOutcome::Failed,
+                http_status: None,
+                error_text: Some(redact(
+                    &format!("credential probe request failed: {error}"),
+                    &secrets,
+                )),
             }),
         }
     }

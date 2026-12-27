@@ -584,7 +584,7 @@ fn the_linux_rehearsal_walks_upload_restart_conflict_repair_delete_backup_restor
         seen,
         "set_credential",
         shell1
-            .set_credential(DUMMY_KEY)
+            .set_credential("intervals", DUMMY_KEY)
             .expect("the key saves in the in-memory keystore")
     );
     assert_eq!(saved.credential.state, "saved");
@@ -1429,7 +1429,7 @@ fn the_linux_rehearsal_walks_upload_restart_conflict_repair_delete_backup_restor
         seen,
         "restored set_credential",
         shell5
-            .set_credential(DUMMY_KEY)
+            .set_credential("intervals", DUMMY_KEY)
             .expect("the key saves again in the fresh instance's keystore")
     );
     assert_eq!(re_saved.credential.state, "saved");

@@ -40,7 +40,12 @@
         "lastSyncedAtEpochMs": null,
         "queuedCount": 0,
         "remoteId": null,
-        "rideId": null
+        "rideId": null,
+        "credential": {
+          "saved": true,
+          "lastFour": "7f2a",
+          "state": "rejected"
+        }
       },
       {
         "destination": "strava",
@@ -48,7 +53,12 @@
         "lastSyncedAtEpochMs": null,
         "queuedCount": 0,
         "remoteId": null,
-        "rideId": null
+        "rideId": null,
+        "credential": {
+          "saved": false,
+          "lastFour": null,
+          "state": "none"
+        }
       }
     ],
     "fieldMapping": null,

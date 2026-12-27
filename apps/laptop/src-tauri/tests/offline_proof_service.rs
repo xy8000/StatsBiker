@@ -375,7 +375,7 @@ fn with_ride_upload_on_and_the_destination_unreachable_the_ride_is_unaffected_an
         }
     }
     let saved = shell
-        .set_credential(DUMMY_KEY)
+        .set_credential("intervals", DUMMY_KEY)
         .expect("the dummy key saves in the in-memory keystore");
     assert_eq!(saved.credential.state, "saved");
     assert!(saved.credential.saved);

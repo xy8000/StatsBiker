@@ -165,12 +165,13 @@ pub use sync_audit_export::{read_sync_audit_for_export, sync_audit_suggested_fil
 pub use sync_conflict::{ConflictView, ResolvedConflict, resolve, sync_conflict};
 pub use sync_credential::{
     CredentialView, credential_reference, credential_state, credential_state_for, mark_rejected,
-    mark_rejected_for, set_credential, set_credential_for, sync_disconnect,
+    mark_rejected_for, set_credential, set_credential_for, sync_disconnect, sync_disconnect_for,
 };
 pub use sync_dedupe::{Suppressed, suppress_duplicate};
 pub use sync_field_mapping::FieldMappingSettings;
 pub use sync_probe::{
     CredentialProbePorts, CredentialProbeView, NO_CREDENTIAL_REASON, probe_credential,
+    probe_credential_for,
 };
 pub use sync_remote::{
     RemoteCheckOutcome, RemoteCheckPorts, RemoteCheckReport, RemoteCheckSkip, check_remote,
