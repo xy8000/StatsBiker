@@ -12,8 +12,9 @@
 
 use sb_app::{
     AppError, CREDENTIAL_REFERENCE, CredentialView, RunCredential, RunStop, SyncRunPorts,
-    credential_reference, credential_state, enqueue_if_enabled, mark_rejected, run_due,
-    set_credential, sync_disconnect, sync_status,
+    credential_reference, credential_state, credential_state_for, enqueue_if_enabled,
+    mark_rejected, run_due, set_credential, set_credential_for, sync_disconnect,
+    sync_disconnect_for, sync_status,
 };
 use sb_domain::ride_export;
 use sb_domain::{
@@ -776,6 +777,102 @@ fn sync_disconnect_without_a_keystore_still_clears_the_record_and_the_switches_a
             .is_some(),
         "the record stays when the key could not be deleted"
     );
+}
+
+#[test]
+fn per_destination_credentials_and_disconnect_touch_only_their_own_destination() {
+    let mut secrets = InMemorySecrets::new();
+    let mut records = InMemorySyncCredentials::new();
+    let mut switches = InMemorySyncSwitches::new();
+    let keys = [
+        (SyncDestination::Intervals, "intervals-key-1111"),
+        (SyncDestination::Strava, "strava-token-2222"),
+        (SyncDestination::Garmin, "garmin-key-3333"),
+    ];
+    for (destination, key) in keys {
+        let view = set_credential_for(
+            destination,
+            &mut secrets,
+            &mut records,
+            &Secret::new(key),
+            1_000,
+        )
+        .expect("the key saves for its destination");
+        assert_eq!(view.state, SyncCredentialState::Saved);
+        assert_eq!(view.last_four.as_deref(), Some(&key[key.len() - 4..]));
+        for kind in SyncSwitchKind::ALL {
+            switches
+                .set_sync_switch(destination, kind, true)
+                .expect("the destination's switches turn on");
+        }
+    }
+    for (destination, _) in keys {
+        assert_eq!(
+            credential_state_for(destination, &records, &secrets)
+                .expect("the credential reads")
+                .state,
+            SyncCredentialState::Saved
+        );
+        assert!(
+            secrets
+                .read(&credential_reference(destination))
+                .expect("the keystore reads")
+                .is_some(),
+            "each destination has its own keystore entry"
+        );
+    }
+
+    // Disconnect Strava only: its key, record and switches clear; Intervals
+    // and Garmin keep their keys, records and switches.
+    let view = sync_disconnect_for(
+        SyncDestination::Strava,
+        &mut secrets,
+        &mut records,
+        &mut switches,
+    )
+    .expect("disconnect answers");
+    assert_eq!(view, CredentialView::none());
+    assert_eq!(
+        credential_state_for(SyncDestination::Strava, &records, &secrets)
+            .expect("the credential reads"),
+        CredentialView::none()
+    );
+    assert!(
+        secrets
+            .read(&credential_reference(SyncDestination::Strava))
+            .expect("the keystore reads")
+            .is_none(),
+        "only Strava's keystore entry is deleted"
+    );
+    for kind in SyncSwitchKind::ALL {
+        assert!(
+            !switches
+                .sync_switches(SyncDestination::Strava)
+                .expect("the switches read")
+                .is_on(kind),
+            "Strava switch {kind:?} is off"
+        );
+    }
+    for other in [SyncDestination::Intervals, SyncDestination::Garmin] {
+        let view = credential_state_for(other, &records, &secrets).expect("the credential reads");
+        assert_eq!(view.state, SyncCredentialState::Saved);
+        assert!(
+            secrets
+                .read(&credential_reference(other))
+                .expect("the keystore reads")
+                .is_some(),
+            "the other destination's key stays"
+        );
+        for kind in SyncSwitchKind::ALL {
+            assert!(
+                switches
+                    .sync_switches(other)
+                    .expect("the switches read")
+                    .is_on(kind),
+                "the other destination's switch {kind:?} stays on"
+            );
+        }
+    }
 }
 
 #[test]

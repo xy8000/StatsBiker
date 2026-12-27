@@ -270,7 +270,7 @@ fn the_default_build_sync_surface_switches_credentials_queue_and_ride_facts() {
         .expect_err("an unknown switch word is refused");
     assert!(!bad_switch.retryable);
     let short = shell
-        .set_credential("abc")
+        .set_credential("intervals", "abc")
         .expect_err("a key shorter than four characters is refused");
     assert!(!short.retryable);
     assert_eq!(
@@ -280,7 +280,7 @@ fn the_default_build_sync_surface_switches_credentials_queue_and_ride_facts() {
 
     // Save the key and switch ride upload on.
     let saved = shell
-        .set_credential(DUMMY_KEY)
+        .set_credential("intervals", DUMMY_KEY)
         .expect("the key saves in the in-memory keystore");
     assert_eq!(saved.credential.state, "saved");
     assert_eq!(saved.credential.last_four.as_deref(), Some("real"));
@@ -452,7 +452,9 @@ fn deleting_a_synced_or_queued_ride_clears_its_sync_rows_and_never_uploads_it_ag
         SLOW_TICK,
     )
     .expect("the shell opens over the store");
-    shell.set_credential(DUMMY_KEY).expect("the key saves");
+    shell
+        .set_credential("intervals", DUMMY_KEY)
+        .expect("the key saves");
     shell
         .set_sync_switch("rideUpload", true)
         .expect("ride upload switches on");
@@ -621,7 +623,9 @@ fn the_runner_thread_drains_a_queued_ride_in_the_default_build() {
         SLOW_TICK,
     )
     .expect("the shell opens");
-    shell.set_credential(DUMMY_KEY).expect("the key saves");
+    shell
+        .set_credential("intervals", DUMMY_KEY)
+        .expect("the key saves");
     shell
         .set_sync_switch("rideUpload", true)
         .expect("ride upload switches on");
@@ -660,7 +664,9 @@ fn the_default_build_auth_stop_reject_switch_off_and_manual_retry() {
         SLOW_TICK,
     )
     .expect("the shell opens");
-    shell.set_credential(DUMMY_KEY).expect("the key saves");
+    shell
+        .set_credential("intervals", DUMMY_KEY)
+        .expect("the key saves");
     shell
         .set_sync_switch("rideUpload", true)
         .expect("ride upload switches on");
@@ -685,7 +691,9 @@ fn the_default_build_auth_stop_reject_switch_off_and_manual_retry() {
 
     // Replacing the key resumes at the next pass; the first row's `external_id`
     // is the same one and the second row is attempted behind it.
-    let rotated = shell.set_credential(ROTATED_KEY).expect("rotation saves");
+    let rotated = shell
+        .set_credential("intervals", ROTATED_KEY)
+        .expect("rotation saves");
     assert_eq!(rotated.credential.state, "saved");
     // Switch off keeps both rows and makes no attempt (Q51 = a) — the history
     // projection reads localOnly while off.
@@ -783,7 +791,7 @@ fn disconnect_removes_the_key_clears_the_record_and_switches_and_the_pending_rid
     // Save a key, switch all four on and queue a ride; one audit row exists
     // before the disconnect and must survive it.
     let saved = shell
-        .set_credential(DUMMY_KEY)
+        .set_credential("intervals", DUMMY_KEY)
         .expect("the key saves in the in-memory keystore");
     assert_eq!(saved.credential.state, "saved");
     for kind in [
@@ -831,7 +839,7 @@ fn disconnect_removes_the_key_clears_the_record_and_switches_and_the_pending_rid
 
     // Disconnect: the key leaves the keystore, the record is cleared and all
     // four switches are off; the queue row, the ride and the audit row stay.
-    let disconnected = shell.disconnect().expect("disconnect answers");
+    let disconnected = shell.disconnect("intervals").expect("disconnect answers");
     assert_eq!(disconnected.credential.state, "none");
     assert!(!disconnected.credential.saved);
     assert_eq!(disconnected.credential.last_four, None);
@@ -916,7 +924,7 @@ fn disconnect_removes_the_key_clears_the_record_and_switches_and_the_pending_rid
         .set_sync_switch("rideUpload", true)
         .expect("ride upload switches on again");
     let resaved = shell
-        .set_credential(ROTATED_KEY)
+        .set_credential("intervals", ROTATED_KEY)
         .expect("the key saves again");
     assert_eq!(resaved.credential.state, "saved");
     assert_eq!(resaved.queue.len(), 1);
@@ -977,7 +985,7 @@ fn the_default_build_refuses_a_missing_keystore_and_saves_nothing() {
     runtime.secrets = Box::new(InMemorySecrets::unavailable());
     let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
     let error = shell
-        .set_credential(DUMMY_KEY)
+        .set_credential("intervals", DUMMY_KEY)
         .expect_err("no keystore refuses the key");
     assert!(!error.retryable);
     assert!(!error.message.contains(DUMMY_KEY));
@@ -1010,7 +1018,9 @@ fn a_re_recorded_duplicate_is_suppressed_without_a_request_and_reads_synced() {
         SLOW_TICK,
     )
     .expect("the shell opens");
-    shell.set_credential(DUMMY_KEY).expect("the key saves");
+    shell
+        .set_credential("intervals", DUMMY_KEY)
+        .expect("the key saves");
     shell
         .set_sync_switch("rideUpload", true)
         .expect("ride upload switches on");
@@ -1129,7 +1139,9 @@ fn repair_resets_a_failed_wait_repeats_idempotently_refuses_a_tombstone_and_re_u
         SLOW_TICK,
     )
     .expect("the shell opens");
-    shell.set_credential(DUMMY_KEY).expect("the key saves");
+    shell
+        .set_credential("intervals", DUMMY_KEY)
+        .expect("the key saves");
     shell
         .set_sync_switch("rideUpload", true)
         .expect("ride upload switches on");
@@ -1380,7 +1392,9 @@ fn conflict_resolution_keeps_local_and_keeps_remote_metadata_without_touching_th
         SLOW_TICK,
     )
     .expect("the shell opens");
-    shell.set_credential(DUMMY_KEY).expect("the key saves");
+    shell
+        .set_credential("intervals", DUMMY_KEY)
+        .expect("the key saves");
     shell
         .set_sync_switch("rideUpload", true)
         .expect("ride upload switches on");
@@ -1604,7 +1618,9 @@ fn detach_drops_the_remote_link_and_the_ride_is_not_uploaded_again_until_a_manua
         SLOW_TICK,
     )
     .expect("the shell opens");
-    shell.set_credential(DUMMY_KEY).expect("the key saves");
+    shell
+        .set_credential("intervals", DUMMY_KEY)
+        .expect("the key saves");
     shell
         .set_sync_switch("rideUpload", true)
         .expect("ride upload switches on");
@@ -1741,7 +1757,9 @@ fn the_remote_check_cadence_checks_synced_rides_once_per_interval_and_records_co
         SLOW_TICK,
     )
     .expect("the shell opens");
-    shell.set_credential(DUMMY_KEY).expect("the key saves");
+    shell
+        .set_credential("intervals", DUMMY_KEY)
+        .expect("the key saves");
     shell
         .set_sync_switch("rideUpload", true)
         .expect("ride upload switches on");
@@ -1986,7 +2004,9 @@ fn sync_now_fires_the_remote_check_cadence_once_per_interval() {
         SLOW_TICK,
     )
     .expect("the shell opens");
-    first.set_credential(DUMMY_KEY).expect("the key saves");
+    first
+        .set_credential("intervals", DUMMY_KEY)
+        .expect("the key saves");
     first
         .set_sync_switch("rideUpload", true)
         .expect("ride upload switches on");
@@ -2095,7 +2115,9 @@ fn the_earlier_rides_prompt_counts_keeps_local_or_uploads_oldest_first() {
 
     // With the key saved and the switch on, `upload` queues every earlier ride
     // oldest first and the runner uploads them.
-    shell.set_credential(DUMMY_KEY).expect("the key saves");
+    shell
+        .set_credential("intervals", DUMMY_KEY)
+        .expect("the key saves");
     shell
         .set_sync_switch("rideUpload", true)
         .expect("ride upload switches on");
@@ -2172,7 +2194,9 @@ fn the_audit_log_export_previews_and_writes_the_plain_text_log() {
     assert_eq!(empty_ride.ride_id.as_deref(), Some(ride.as_str()));
 
     // Upload one ride so the log carries a row (`uploaded`, automatic).
-    shell.set_credential(DUMMY_KEY).expect("the key saves");
+    shell
+        .set_credential("intervals", DUMMY_KEY)
+        .expect("the key saves");
     shell
         .set_sync_switch("rideUpload", true)
         .expect("ride upload switches on");
@@ -2275,7 +2299,9 @@ fn an_old_ride_reads_not_configured_only_while_the_destination_has_no_key() {
     assert!(before.uploads.is_empty());
 
     // Set Intervals.icu up: the key is saved and `ride upload` is on.
-    shell.set_credential(DUMMY_KEY).expect("the key saves");
+    shell
+        .set_credential("intervals", DUMMY_KEY)
+        .expect("the key saves");
     shell
         .set_sync_switch("rideUpload", true)
         .expect("ride upload switches on");
@@ -2345,7 +2371,7 @@ fn probe_credential_reports_accepted_rejected_and_a_failed_connection_over_the_s
 
     // Without a saved key nothing is sent and the answer says why.
     let before = shell
-        .probe_credential()
+        .probe_credential("intervals")
         .expect("the probe without a key answers");
     assert_eq!(before.outcome, "failed");
     assert_eq!(before.http_status, None);
@@ -2362,9 +2388,11 @@ fn probe_credential_reports_accepted_rejected_and_a_failed_connection_over_the_s
     assert_eq!(server.request_count(), 0, "no request without a key");
 
     shell
-        .set_credential(DUMMY_KEY)
+        .set_credential("intervals", DUMMY_KEY)
         .expect("the key saves for the probe");
-    let accepted = shell.probe_credential().expect("the probe answers");
+    let accepted = shell
+        .probe_credential("intervals")
+        .expect("the probe answers");
 
     assert_eq!(accepted.outcome, "accepted");
     assert_eq!(accepted.http_status, Some(200));
@@ -2395,9 +2423,11 @@ fn probe_credential_reports_accepted_rejected_and_a_failed_connection_over_the_s
     )
     .expect("the shell opens");
     shell
-        .set_credential(DUMMY_KEY)
+        .set_credential("intervals", DUMMY_KEY)
         .expect("the key saves for the probe");
-    let rejected = shell.probe_credential().expect("the probe answers");
+    let rejected = shell
+        .probe_credential("intervals")
+        .expect("the probe answers");
 
     assert_eq!(rejected.outcome, "rejected");
     assert_eq!(rejected.http_status, Some(401));
@@ -2427,9 +2457,11 @@ fn probe_credential_reports_accepted_rejected_and_a_failed_connection_over_the_s
     let shell = Shell::from_runtime(runtime_in(&dir, Arc::clone(&clock), base_url), SLOW_TICK)
         .expect("the shell opens");
     shell
-        .set_credential(DUMMY_KEY)
+        .set_credential("intervals", DUMMY_KEY)
         .expect("the key saves for the probe");
-    let failed = shell.probe_credential().expect("the probe answers");
+    let failed = shell
+        .probe_credential("intervals")
+        .expect("the probe answers");
 
     assert_eq!(failed.outcome, "failed");
     assert_eq!(failed.http_status, None);
@@ -2439,6 +2471,215 @@ fn probe_credential_reports_accepted_rejected_and_a_failed_connection_over_the_s
     assert_eq!(
         failed.status.credential.state, "saved",
         "a network failure does not reject the credential"
+    );
+    shell.shutdown();
+}
+
+/// #455 — per-destination credentials, probe and disconnect over the shell: a
+/// key saved for one destination appears only in that destination's credential
+/// record, the probe routes to that destination's client (Strava bearer
+/// athlete read, Garmin Personal API key token exchange), disconnect clears
+/// only its target, and an unknown destination word is refused before
+/// anything is written or sent.
+#[test]
+fn per_destination_credentials_probe_and_disconnect_touch_only_the_named_destination() {
+    let server = FakeIntervalsServer::start();
+    server.script(FakeAnswer::new(200, r#"{"id":123456}"#));
+    server.script_garmin_token();
+    let dir = DataDir::new("per-destination-credentials");
+    let clock = Arc::new(ManualClock::new(EPOCH_MS));
+    let shell = Shell::from_runtime(
+        runtime_in(&dir, Arc::clone(&clock), server.base_url()),
+        SLOW_TICK,
+    )
+    .expect("the shell opens");
+
+    let fresh = shell.sync_status().expect("the status reads");
+    for row in &fresh.destinations {
+        assert_eq!(row.credential.state, "none");
+    }
+    assert_eq!(
+        fresh
+            .garmin_import
+            .as_ref()
+            .expect("the Garmin record")
+            .credential
+            .state,
+        "none"
+    );
+
+    // Saving a key for one destination touches only that destination.
+    let after_strava = shell
+        .set_credential("strava", "strava-token-2222")
+        .expect("the Strava token saves");
+    let strava_row = after_strava
+        .destinations
+        .iter()
+        .find(|row| row.destination == "strava")
+        .expect("the Strava row");
+    assert_eq!(strava_row.credential.state, "saved");
+    assert_eq!(strava_row.credential.last_four.as_deref(), Some("2222"));
+    let intervals_row = after_strava
+        .destinations
+        .iter()
+        .find(|row| row.destination == "intervals")
+        .expect("the Intervals row");
+    assert_eq!(intervals_row.credential.state, "none");
+    assert_eq!(
+        after_strava
+            .garmin_import
+            .as_ref()
+            .expect("the Garmin record")
+            .credential
+            .state,
+        "none"
+    );
+
+    let after_garmin = shell
+        .set_credential("garmin", "garmin-key-3333")
+        .expect("the Garmin key saves");
+    let garmin_record = after_garmin
+        .garmin_import
+        .as_ref()
+        .expect("the Garmin record");
+    assert_eq!(garmin_record.credential.state, "saved");
+    assert_eq!(garmin_record.credential.last_four.as_deref(), Some("3333"));
+    assert_eq!(
+        after_garmin
+            .destinations
+            .iter()
+            .find(|row| row.destination == "strava")
+            .expect("the Strava row")
+            .credential
+            .state,
+        "saved"
+    );
+
+    let after_intervals = shell
+        .set_credential("intervals", DUMMY_KEY)
+        .expect("the Intervals key saves");
+    assert_eq!(
+        after_intervals
+            .destinations
+            .iter()
+            .find(|row| row.destination == "intervals")
+            .expect("the Intervals row")
+            .credential
+            .last_four
+            .as_deref(),
+        Some("real")
+    );
+
+    // An unknown destination word is refused non-retryably and writes nothing.
+    for error in [
+        shell
+            .set_credential("polar", DUMMY_KEY)
+            .expect_err("unknown set"),
+        shell.probe_credential("polar").expect_err("unknown probe"),
+        shell.disconnect("polar").expect_err("unknown disconnect"),
+    ] {
+        assert!(!error.retryable, "{error:?}");
+        assert!(
+            error.message.contains("unknown sync destination"),
+            "{error:?}"
+        );
+    }
+    assert_eq!(server.request_count(), 0, "no request from unknown words");
+
+    // Intervals switch on; disconnecting Strava or Garmin must leave it on.
+    shell
+        .set_sync_switch("rideUpload", true)
+        .expect("the Intervals upload switch turns on");
+
+    // Probe Strava: one GET /api/v3/athlete with the stored bearer token.
+    let strava_probe = shell
+        .probe_credential("strava")
+        .expect("the Strava probe answers");
+    assert_eq!(strava_probe.outcome, "accepted");
+    assert_eq!(strava_probe.http_status, Some(200));
+    assert_eq!(server.request_count(), 1);
+    let request = server
+        .last_request()
+        .expect("the Strava probe was captured");
+    assert_eq!(request.method, "GET");
+    assert_eq!(request.path, "/api/v3/athlete");
+    request.assert_bearer_auth("strava-token-2222");
+
+    // Probe Garmin: one token exchange with the stored ApiKey header.
+    let garmin_probe = shell
+        .probe_credential("garmin")
+        .expect("the Garmin probe answers");
+    assert_eq!(garmin_probe.outcome, "accepted");
+    assert_eq!(garmin_probe.http_status, Some(200));
+    assert_eq!(server.request_count(), 2);
+    let request = server
+        .last_request()
+        .expect("the Garmin probe was captured");
+    assert_eq!(request.method, "POST");
+    assert_eq!(request.path, sb_adapter_sync::garmin::TOKEN_PATH);
+    let expected = "ApiKey garmin-key-3333".to_string();
+    assert!(
+        request
+            .header("authorization")
+            .is_some_and(|value| value == expected),
+        "the Garmin probe sends the Personal API key header"
+    );
+    let printed = serde_json::to_string(&garmin_probe).expect("the probe serialises");
+    assert!(!printed.contains("garmin-key-3333"), "{printed}");
+
+    // Disconnect Strava: only Strava clears; Intervals and Garmin stay saved.
+    let after_disconnect = shell.disconnect("strava").expect("disconnect Strava");
+    let strava_row = after_disconnect
+        .destinations
+        .iter()
+        .find(|row| row.destination == "strava")
+        .expect("the Strava row");
+    assert_eq!(strava_row.credential.state, "none");
+    assert_eq!(strava_row.credential.last_four, None);
+    let intervals_row = after_disconnect
+        .destinations
+        .iter()
+        .find(|row| row.destination == "intervals")
+        .expect("the Intervals row");
+    assert_eq!(intervals_row.credential.state, "saved");
+    assert_eq!(
+        after_disconnect
+            .garmin_import
+            .as_ref()
+            .expect("the Garmin record")
+            .credential
+            .state,
+        "saved"
+    );
+    assert!(
+        after_disconnect
+            .switches
+            .switches
+            .iter()
+            .any(|switch| { switch.kind == "rideUpload" && switch.enabled }),
+        "Intervals' switch stays on"
+    );
+
+    // Disconnect Garmin: only Garmin clears; Intervals stays saved.
+    let after_garmin_disconnect = shell.disconnect("garmin").expect("disconnect Garmin");
+    assert_eq!(
+        after_garmin_disconnect
+            .garmin_import
+            .as_ref()
+            .expect("the Garmin record")
+            .credential
+            .state,
+        "none"
+    );
+    assert_eq!(
+        after_garmin_disconnect
+            .destinations
+            .iter()
+            .find(|row| row.destination == "intervals")
+            .expect("the Intervals row")
+            .credential
+            .state,
+        "saved"
     );
     shell.shutdown();
 }

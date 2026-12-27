@@ -133,6 +133,11 @@ fn sync_summary() -> SyncStatusDto {
                 queued_count: 0,
                 remote_id: None,
                 ride_id: None,
+                credential: SyncCredentialDto {
+                    saved: true,
+                    last_four: Some("7f2a".into()),
+                    state: "saved",
+                },
             },
             SyncDestinationRowDto {
                 destination: "strava",
@@ -141,6 +146,11 @@ fn sync_summary() -> SyncStatusDto {
                 queued_count: 0,
                 remote_id: None,
                 ride_id: None,
+                credential: SyncCredentialDto {
+                    saved: false,
+                    last_four: None,
+                    state: "none",
+                },
             },
         ],
         // The diagnostics summary is the RC-11 status only: it carries no

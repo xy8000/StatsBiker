@@ -406,7 +406,7 @@ fn the_sync_core_rehearsal_walks_finish_queue_restart_ladder_auth_repair_duplica
         seen,
         "set_credential",
         shell
-            .set_credential(DUMMY_KEY)
+            .set_credential("intervals", DUMMY_KEY)
             .expect("the key saves in the in-memory keystore")
     );
     assert_eq!(saved.credential.state, "saved");
@@ -1006,7 +1006,7 @@ fn the_sync_core_rehearsal_walks_finish_queue_restart_ladder_auth_repair_duplica
         seen,
         "set_credential rotated",
         shell6
-            .set_credential(ROTATED_KEY)
+            .set_credential("intervals", ROTATED_KEY)
             .expect("the replaced key saves")
     );
     assert_eq!(rotated.credential.state, "saved");

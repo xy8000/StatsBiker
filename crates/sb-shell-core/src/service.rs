@@ -298,6 +298,17 @@ fn to_error(error: &AppError) -> ErrorDto {
     ErrorDto::from(error)
 }
 
+/// Parse a required destination word of the sync command surface (`intervals`,
+/// `strava` or `garmin`); an unknown word is refused non-retryably — there is
+/// no hidden Intervals fallback (#455).
+fn parse_sync_destination(word: &str) -> Result<SyncDestination, ErrorDto> {
+    SyncDestination::parse(word).ok_or_else(|| {
+        message_error(format!(
+            "unknown sync destination {word:?} (expected \"intervals\", \"strava\" or \"garmin\")"
+        ))
+    })
+}
+
 fn message_error(message: impl Into<String>) -> ErrorDto {
     ErrorDto {
         message: message.into(),
@@ -2413,27 +2424,56 @@ impl ShellInner {
         Ok(field_mapping_dto(&stored))
     }
 
-    /// `probe_credential {}` (Operator finding V17-3, 2026-12-25): one
-    /// lightweight authenticated read of the destination with the stored key —
-    /// the same client and base URL as the upload, no ride uploaded and no
-    /// state written except the `rejected` credential word on a 401/403
-    /// (`sb_app::probe_credential`). Answers the status read right after the
-    /// probe, the outcome word (`accepted`, `rejected`, `failed`), the HTTP
-    /// status and the redacted reason — never the key.
-    pub(crate) fn probe_credential(&mut self) -> Result<SyncProbeDto, ErrorDto> {
+    /// `probe_credential { destination }` (Operator finding V17-3,
+    /// 2026-12-25; #455): one lightweight authenticated read of `destination`
+    /// with its stored key — Intervals.icu's athlete read, Strava's
+    /// `GET /api/v3/athlete` bearer check, Garmin Connect's Personal API key
+    /// token exchange. No ride is uploaded and no state is written except
+    /// `destination`'s `rejected` credential word on a 401/403
+    /// (`sb_app::probe_credential_for`). Answers the status read right after
+    /// the probe, the outcome word (`accepted`, `rejected`, `failed`), the
+    /// HTTP status and the redacted reason — never the key.
+    pub(crate) fn probe_credential(&mut self, destination: &str) -> Result<SyncProbeDto, ErrorDto> {
+        let destination = parse_sync_destination(destination)?;
         let view = {
             let ShellInner {
                 runtime,
                 sync_store,
                 ..
             } = self;
-            let probe = sb_adapter_sync::IntervalsUpload::new(runtime.upload_base_url.clone());
-            let ports = sb_app::CredentialProbePorts {
-                records: &mut *sync_store,
-                secrets: runtime.secrets.as_ref(),
-                probe: &probe,
-            };
-            sb_app::probe_credential(ports).map_err(|error| to_error(&error))?
+            let base_url = runtime.destination_base_url(destination);
+            match destination {
+                SyncDestination::Intervals => {
+                    let probe = sb_adapter_sync::IntervalsUpload::new(base_url);
+                    let ports = sb_app::CredentialProbePorts {
+                        records: &mut *sync_store,
+                        secrets: runtime.secrets.as_ref(),
+                        probe: &probe,
+                    };
+                    sb_app::probe_credential_for(destination, ports)
+                        .map_err(|error| to_error(&error))?
+                }
+                SyncDestination::Strava => {
+                    let probe = sb_adapter_sync::StravaUpload::new(base_url);
+                    let ports = sb_app::CredentialProbePorts {
+                        records: &mut *sync_store,
+                        secrets: runtime.secrets.as_ref(),
+                        probe: &probe,
+                    };
+                    sb_app::probe_credential_for(destination, ports)
+                        .map_err(|error| to_error(&error))?
+                }
+                SyncDestination::Garmin => {
+                    let probe = sb_adapter_sync::GarminConnect::new(base_url);
+                    let ports = sb_app::CredentialProbePorts {
+                        records: &mut *sync_store,
+                        secrets: runtime.secrets.as_ref(),
+                        probe: &probe,
+                    };
+                    sb_app::probe_credential_for(destination, ports)
+                        .map_err(|error| to_error(&error))?
+                }
+            }
         };
         let mapping = self.field_mapping_of(SyncDestination::Strava)?;
         let values = self.athlete_value_state()?;
@@ -2539,14 +2579,21 @@ impl ShellInner {
         self.sync_status()
     }
 
-    /// `set_credential { apiKey }` (BE-62, BE-61, SYNC-09, D-V4-12): save or
-    /// rotate the destination's key. The key crosses as a [`Secret`] only and
-    /// never reaches the store, an audit row, the answer or an error line; a
-    /// keystore that is unavailable or a key shorter than four characters is
-    /// refused non-retryably and writes nothing (Q41 = a). Replacing a
-    /// rejected key resumes the queue with the same `external_id`; the runner
-    /// is woken. Answers the freshly read status.
-    pub(crate) fn set_credential(&mut self, api_key: &str) -> Result<SyncStatusDto, ErrorDto> {
+    /// `set_credential { destination, apiKey }` (BE-62, BE-61, SYNC-09,
+    /// D-V4-12; #455): save or rotate `destination`'s key. `destination` is a
+    /// required contract word (`intervals`, `strava` or `garmin`) — an unknown
+    /// word is refused non-retryably and writes nothing. The key crosses as a
+    /// [`Secret`] only and never reaches the store, an audit row, the answer
+    /// or an error line; a keystore that is unavailable or a key shorter than
+    /// four characters is refused non-retryably and writes nothing (Q41 = a).
+    /// Replacing a rejected key resumes the queue with the same `external_id`;
+    /// the runner is woken. Answers the freshly read status.
+    pub(crate) fn set_credential(
+        &mut self,
+        destination: &str,
+        api_key: &str,
+    ) -> Result<SyncStatusDto, ErrorDto> {
+        let destination = parse_sync_destination(destination)?;
         let secret = Secret::new(api_key);
         let now_ms = self.runtime.clock.epoch_millis() as i64;
         {
@@ -2555,25 +2602,34 @@ impl ShellInner {
                 sync_store,
                 ..
             } = self;
-            sb_app::set_credential(runtime.secrets.as_mut(), &mut *sync_store, &secret, now_ms)
-                .map_err(|error| to_error(&error))?;
+            sb_app::set_credential_for(
+                destination,
+                runtime.secrets.as_mut(),
+                &mut *sync_store,
+                &secret,
+                now_ms,
+            )
+            .map_err(|error| to_error(&error))?;
         }
         self.sync_signal.wake();
         self.sync_status()
     }
 
-    /// `disconnect {}` (Q42 = a, SYNC-16): delete the stored key from the
-    /// keystore, clear the credential record and return all four switches to
-    /// off through the `sync_disconnect` use case. Every ride, queue row and
-    /// audit row stays and nothing is deleted remotely; the runner is woken so
-    /// it sees the switches off and the credential `none`. Answers the freshly
-    /// read status (`credential.state: none`, all four switches off, the queue
-    /// rows still listed).
+    /// `disconnect { destination }` (Q42 = a, SYNC-16; #455): delete
+    /// `destination`'s stored key from the keystore, clear that destination's
+    /// credential record and return that destination's four switches to off
+    /// through the `sync_disconnect_for` use case. Every other destination's
+    /// credential and switches stay untouched; every ride, queue row and audit
+    /// row stays and nothing is deleted remotely. The runner is woken so it
+    /// sees the switches off and the credential `none`. Answers the freshly
+    /// read status (that destination's `credential.state: none`, its switches
+    /// off, the queue rows still listed).
     ///
     /// The switch writes run on a short second WAL connection
     /// ([`SqliteStore::reopen`]) so the use case can hold the record port and
     /// the switch port of the one store at once.
-    pub(crate) fn disconnect(&mut self) -> Result<SyncStatusDto, ErrorDto> {
+    pub(crate) fn disconnect(&mut self, destination: &str) -> Result<SyncStatusDto, ErrorDto> {
+        let destination = parse_sync_destination(destination)?;
         {
             let ShellInner {
                 runtime,
@@ -2581,8 +2637,13 @@ impl ShellInner {
                 ..
             } = self;
             let mut switches = sync_store.reopen().map_err(port_error)?;
-            sb_app::sync_disconnect(runtime.secrets.as_mut(), &mut *sync_store, &mut switches)
-                .map_err(|error| to_error(&error))?;
+            sb_app::sync_disconnect_for(
+                destination,
+                runtime.secrets.as_mut(),
+                &mut *sync_store,
+                &mut switches,
+            )
+            .map_err(|error| to_error(&error))?;
         }
         self.sync_signal.wake();
         self.sync_status()
@@ -4577,12 +4638,15 @@ impl Shell {
         self.lane.call(|inner| inner.sync_status())
     }
 
-    /// `probe_credential {}` (Operator finding V17-3, 2026-12-25): one
-    /// lightweight authenticated read with the stored key after a key was
-    /// saved, no ride uploaded; answers the status after the probe, the
-    /// outcome word, the HTTP status and the redacted reason.
-    pub fn probe_credential(&self) -> Result<SyncProbeDto, ErrorDto> {
-        self.lane.call(|inner| inner.probe_credential())
+    /// `probe_credential { destination }` (Operator finding V17-3,
+    /// 2026-12-25; #455): one lightweight authenticated read with the stored
+    /// key after a key was saved, no ride uploaded; answers the status after
+    /// the probe, the outcome word, the HTTP status and the redacted reason.
+    /// `destination` is required (`intervals`, `strava` or `garmin`).
+    pub fn probe_credential(&self, destination: &str) -> Result<SyncProbeDto, ErrorDto> {
+        let destination = destination.to_owned();
+        self.lane
+            .call(move |inner| inner.probe_credential(&destination))
     }
 
     /// `import_now` (BE-83, SYNC-10): one pull of the Garmin Connect import
@@ -4706,21 +4770,32 @@ impl Shell {
             .call(move |inner| inner.enqueue_earlier_rides(&answer))
     }
 
-    /// `set_credential { apiKey }` (BE-62, BE-61, SYNC-09): save or rotate
-    /// the destination's API key; the key is input only and never echoed in
-    /// the answer or an error line. With no keystore the call is refused
-    /// non-retryably and saves nothing (Q41 = a). Answers `sync_status`.
-    pub fn set_credential(&self, api_key: &str) -> Result<SyncStatusDto, ErrorDto> {
+    /// `set_credential { destination, apiKey }` (BE-62, BE-61, SYNC-09;
+    /// #455): save or rotate `destination`'s key; the key is input only and
+    /// never echoed in the answer or an error line. `destination` is required
+    /// (`intervals`, `strava` or `garmin`); an unknown word is refused
+    /// non-retryably. With no keystore the call is refused non-retryably and
+    /// saves nothing (Q41 = a). Answers `sync_status`.
+    pub fn set_credential(
+        &self,
+        destination: &str,
+        api_key: &str,
+    ) -> Result<SyncStatusDto, ErrorDto> {
+        let destination = destination.to_owned();
         let api_key = api_key.to_owned();
-        self.lane.call(move |inner| inner.set_credential(&api_key))
+        self.lane
+            .call(move |inner| inner.set_credential(&destination, &api_key))
     }
 
-    /// `disconnect {}` (Q42 = a, SYNC-16): delete the stored key from the
-    /// keystore, clear the credential record and return all four switches to
-    /// off; the queue and every ride stay and nothing is deleted remotely.
-    /// Answers the status after (`credential.state: none`, switches off).
-    pub fn disconnect(&self) -> Result<SyncStatusDto, ErrorDto> {
-        self.lane.call(|inner| inner.disconnect())
+    /// `disconnect { destination }` (Q42 = a, SYNC-16; #455): delete
+    /// `destination`'s stored key from the keystore, clear that destination's
+    /// credential record and return that destination's four switches to off;
+    /// the other destinations, the queue and every ride stay and nothing is
+    /// deleted remotely. `destination` is required (`intervals`, `strava` or
+    /// `garmin`). Answers the status after.
+    pub fn disconnect(&self, destination: &str) -> Result<SyncStatusDto, ErrorDto> {
+        let destination = destination.to_owned();
+        self.lane.call(move |inner| inner.disconnect(&destination))
     }
 
     /// `sync_now {}` (BE-62, SYNC-06): attempt every queued ride now

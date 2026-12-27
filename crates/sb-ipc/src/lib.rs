@@ -1505,6 +1505,9 @@ pub struct GarminImportDto {
     pub unparsable_count: u32,
     /// How many activity fetches the last run failed.
     pub failed_count: u32,
+    /// The Garmin destination's own credential record — state, `saved` and
+    /// `lastFour` only, never the key.
+    pub credential: SyncCredentialDto,
 }
 
 /// One destination row of the sync screen's destination list (UI-48, SYNC-11,
@@ -1535,6 +1538,9 @@ pub struct SyncDestinationRowDto {
     pub remote_id: Option<String>,
     /// The ride that remote id belongs to; `null` before its first upload.
     pub ride_id: Option<String>,
+    /// This destination's own credential record — state, `saved` and
+    /// `lastFour` only, never the key.
+    pub credential: SyncCredentialDto,
 }
 
 /// One row of the destination's sync queue (`SyncStatusDto.queue`, RC-11,
@@ -1781,6 +1787,9 @@ pub struct SyncConflictDto {
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
 pub struct SetCredentialDto {
+    /// The destination word the key belongs to: `intervals`, `strava` or
+    /// `garmin`. Required — no hidden default.
+    pub destination: String,
     /// The API key the athlete typed; input only, never echoed back in an
     /// answer, a log or an audit row.
     pub api_key: String,
@@ -1789,6 +1798,7 @@ pub struct SetCredentialDto {
 impl std::fmt::Debug for SetCredentialDto {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("SetCredentialDto")
+            .field("destination", &self.destination)
             .field("api_key", &"••••")
             .finish()
     }
@@ -3310,6 +3320,7 @@ pub fn sync_destination_row_dto(view: &sb_app::SyncDestinationView) -> SyncDesti
         queued_count: view.queued_count,
         remote_id: view.remote_id.clone(),
         ride_id: view.ride_id.clone(),
+        credential: sync_credential_dto(&view.credential),
     }
 }
 
@@ -3425,6 +3436,7 @@ pub fn garmin_import_dto(view: &sb_app::GarminImportView) -> GarminImportDto {
         duplicate_count: view.duplicate_count,
         unparsable_count: view.unparsable_count,
         failed_count: view.failed_count,
+        credential: sync_credential_dto(&view.credential),
     }
 }
 

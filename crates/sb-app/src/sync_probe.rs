@@ -27,7 +27,7 @@ use sb_ports::{
 
 use crate::error::AppError;
 use crate::sync_credential::{
-    CredentialView, credential_reference, credential_state, mark_rejected,
+    CredentialView, credential_reference, credential_state_for, mark_rejected_for,
 };
 
 /// The one destination of the slice (D-V4-2, Q43 = a): Intervals.icu.
@@ -81,21 +81,33 @@ impl CredentialProbeView {
 /// and every text answered is scrubbed of credential forms. No ride is
 /// uploaded, no queue row and no audit row is written.
 pub fn probe_credential(ports: CredentialProbePorts<'_>) -> Result<CredentialProbeView, AppError> {
+    probe_credential_for(DESTINATION, ports)
+}
+
+/// [`probe_credential`] for any destination (#455): read `destination`'s
+/// stored credential against the keystore, call the probe of that destination
+/// with its key, and apply the answer to that destination's record only. A
+/// 401/403 marks only `destination` rejected; every other destination's
+/// credential record and queue stay untouched.
+pub fn probe_credential_for(
+    destination: SyncDestination,
+    ports: CredentialProbePorts<'_>,
+) -> Result<CredentialProbeView, AppError> {
     let CredentialProbePorts {
         records,
         secrets,
         probe,
     } = ports;
-    let view = credential_state(records, secrets)?;
+    let view = credential_state_for(destination, records, secrets)?;
     if view.state == SyncCredentialState::None {
         return Ok(failed_without_request(view, NO_CREDENTIAL_REASON));
     }
-    let key = match secrets.read(&credential_reference(DESTINATION))? {
+    let key = match secrets.read(&credential_reference(destination))? {
         Some(key) => key,
         None => return Ok(failed_without_request(view, NO_CREDENTIAL_REASON)),
     };
     let report = match probe.probe_credential(&CredentialProbeRequest {
-        destination: DESTINATION,
+        destination,
         api_key: key,
     }) {
         Ok(report) => report,
@@ -108,19 +120,20 @@ pub fn probe_credential(ports: CredentialProbePorts<'_>) -> Result<CredentialPro
             });
         }
     };
-    finish(records, view, report)
+    finish(destination, records, view, report)
 }
 
 /// Apply the probe's answer: a 401/403 marks the record `rejected`, and every
 /// reason line is scrubbed once more before it leaves the core.
 fn finish(
+    destination: SyncDestination,
     records: &mut dyn SyncCredentialsPort,
     view: CredentialView,
     report: CredentialProbeReport,
 ) -> Result<CredentialProbeView, AppError> {
     let credential = match report.outcome {
         CredentialProbeOutcome::Accepted => view,
-        CredentialProbeOutcome::AuthRejected => mark_rejected(records)?,
+        CredentialProbeOutcome::AuthRejected => mark_rejected_for(destination, records)?,
         CredentialProbeOutcome::Failed => view,
     };
     let error_text = match report.outcome {

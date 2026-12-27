@@ -197,6 +197,7 @@ fn status_empty() -> SyncStatusDto {
                 queued_count: 0,
                 remote_id: None,
                 ride_id: None,
+                credential: credential_none(),
             },
             SyncDestinationRowDto {
                 destination: "strava",
@@ -205,6 +206,7 @@ fn status_empty() -> SyncStatusDto {
                 queued_count: 0,
                 remote_id: None,
                 ride_id: None,
+                credential: credential_none(),
             },
         ],
         field_mapping: Some(field_mapping_strava()),
@@ -223,6 +225,7 @@ fn destination_row_intervals() -> SyncDestinationRowDto {
         queued_count: 1,
         remote_id: None,
         ride_id: None,
+        credential: credential_saved(),
     }
 }
 
@@ -237,6 +240,7 @@ fn destination_row_strava() -> SyncDestinationRowDto {
         queued_count: 0,
         remote_id: Some("2847193642".into()),
         ride_id: Some("8f3c2a1b".into()),
+        credential: credential_saved(),
     }
 }
 
@@ -366,6 +370,7 @@ fn garmin_import() -> GarminImportDto {
         duplicate_count: 1,
         unparsable_count: 0,
         failed_count: 0,
+        credential: credential_saved(),
     }
 }
 
@@ -379,6 +384,7 @@ fn garmin_import_fresh() -> GarminImportDto {
         duplicate_count: 0,
         unparsable_count: 0,
         failed_count: 0,
+        credential: credential_none(),
     }
 }
 
@@ -437,6 +443,7 @@ fn sync_destination_row_dto_golden() {
     assert_eq!(
         sorted_keys(&json),
         [
+            "credential",
             "destination",
             "lastSyncedAtEpochMs",
             "queuedCount",
@@ -449,6 +456,8 @@ fn sync_destination_row_dto_golden() {
     assert_eq!(json["state"], "synced");
     assert_eq!(json["remoteId"], "2847193642");
     assert_eq!(json["rideId"], "8f3c2a1b");
+    assert_eq!(json["credential"]["state"], "saved");
+    assert_eq!(json["credential"]["lastFour"], "7f2a");
     let empty = serde_json::to_value(SyncDestinationRowDto {
         destination: "intervals",
         state: "notConfigured",
@@ -456,11 +465,15 @@ fn sync_destination_row_dto_golden() {
         queued_count: 0,
         remote_id: None,
         ride_id: None,
+        credential: credential_none(),
     })
     .unwrap();
     assert!(empty["remoteId"].is_null());
     assert!(empty["rideId"].is_null());
     assert!(empty["lastSyncedAtEpochMs"].is_null());
+    assert_eq!(empty["credential"]["state"], "none");
+    assert_eq!(empty["credential"]["saved"], false);
+    assert!(empty["credential"]["lastFour"].is_null());
 }
 
 #[test]
@@ -615,6 +628,7 @@ fn garmin_import_dto_golden() {
     assert_eq!(
         sorted_keys(&json),
         [
+            "credential",
             "destination",
             "duplicateCount",
             "failedCount",
@@ -627,10 +641,14 @@ fn garmin_import_dto_golden() {
     assert_eq!(json["destination"], "garmin");
     assert_eq!(json["state"], "synced");
     assert_eq!(json["importedCount"], 2);
+    assert_eq!(json["credential"]["state"], "saved");
+    assert_eq!(json["credential"]["lastFour"], "7f2a");
     // The fresh store: not configured, no run, all counts zero.
     let fresh = serde_json::to_value(garmin_import_fresh()).unwrap();
     assert_eq!(fresh["state"], "notConfigured");
     assert!(fresh["lastRunAtEpochMs"].is_null());
+    assert_eq!(fresh["credential"]["state"], "none");
+    assert_eq!(fresh["credential"]["saved"], false);
     for key in [
         "importedCount",
         "duplicateCount",
@@ -800,15 +818,17 @@ fn sync_conflict_remote_missing_dto_golden() {
 #[test]
 fn set_credential_dto_golden_and_parse() {
     let dto = SetCredentialDto {
+        destination: "intervals".into(),
         api_key: DUMMY_KEY.into(),
     };
     let json = serde_json::to_value(&dto).unwrap();
     assert_golden(json.clone(), SET_CREDENTIAL_GOLDEN);
-    assert_eq!(sorted_keys(&json), ["apiKey"]);
+    assert_eq!(sorted_keys(&json), ["apiKey", "destination"]);
 
     let parsed: SetCredentialDto =
         serde_json::from_str(SET_CREDENTIAL_GOLDEN).expect("the input parses");
     assert_eq!(parsed, dto);
+    assert_eq!(parsed.destination, "intervals");
     assert_eq!(parsed.api_key, DUMMY_KEY);
 }
 
@@ -932,6 +952,7 @@ fn the_ride_and_destination_word_lists_stay_distinct() {
 #[test]
 fn set_credential_debug_prints_the_redacted_form_only() {
     let dto = SetCredentialDto {
+        destination: "intervals".into(),
         api_key: DUMMY_KEY.into(),
     };
     let debug = format!("{dto:?}");
@@ -942,6 +963,10 @@ fn set_credential_debug_prints_the_redacted_form_only() {
     assert!(
         debug.contains("••••"),
         "the key is redacted, not hidden by accident"
+    );
+    assert!(
+        debug.contains("intervals"),
+        "the destination is not a secret"
     );
 }
 
@@ -1053,6 +1078,7 @@ fn no_job_progress_or_cancel_type_or_field_exists() {
         })
         .unwrap(),
         serde_json::to_value(SetCredentialDto {
+            destination: "intervals".into(),
             api_key: DUMMY_KEY.into(),
         })
         .unwrap(),

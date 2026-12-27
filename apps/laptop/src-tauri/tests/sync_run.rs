@@ -238,7 +238,7 @@ fn finishing_a_ride_with_ride_upload_on_syncs_it_through_the_runner_and_fills_th
 
     // Save the key and switch ride upload on through the shell's commands.
     let saved = shell
-        .set_credential(DUMMY_KEY)
+        .set_credential("intervals", DUMMY_KEY)
         .expect("the key is saved in the in-memory keystore");
     assert_eq!(saved.credential.state, "saved");
     assert!(saved.credential.saved);
@@ -380,7 +380,9 @@ fn a_queued_ride_uploads_after_a_restart_with_its_original_start_and_same_extern
         SLOW_TICK,
     )
     .expect("the first shell opens");
-    first.set_credential(DUMMY_KEY).expect("the key saves");
+    first
+        .set_credential("intervals", DUMMY_KEY)
+        .expect("the key saves");
     first
         .set_sync_switch("rideUpload", true)
         .expect("ride upload switches on");
@@ -445,7 +447,9 @@ fn switching_ride_upload_off_keeps_the_queued_rows_and_makes_no_attempt_until_it
         SLOW_TICK,
     )
     .expect("the shell opens");
-    shell.set_credential(DUMMY_KEY).expect("the key saves");
+    shell
+        .set_credential("intervals", DUMMY_KEY)
+        .expect("the key saves");
     shell
         .set_sync_switch("rideUpload", true)
         .expect("ride upload switches on");
@@ -518,7 +522,7 @@ fn set_credential_without_a_keystore_refuses_non_retryably_and_saves_nothing() {
     .expect("the shell opens");
 
     let error = shell
-        .set_credential(DUMMY_KEY)
+        .set_credential("intervals", DUMMY_KEY)
         .expect_err("no keystore refuses the key");
     assert!(!error.retryable, "the refusal is non-retryable");
     assert!(!error.message.contains(DUMMY_KEY), "{}", error.message);
@@ -559,7 +563,9 @@ fn sync_now_attempts_a_waiting_ride_before_its_wait_and_records_actor_manual() {
         SLOW_TICK,
     )
     .expect("the shell opens");
-    shell.set_credential(DUMMY_KEY).expect("the key saves");
+    shell
+        .set_credential("intervals", DUMMY_KEY)
+        .expect("the key saves");
     shell
         .set_sync_switch("rideUpload", true)
         .expect("ride upload switches on");
@@ -622,7 +628,9 @@ fn a_401_persists_the_rejected_credential_and_a_replaced_key_resumes_the_same_ex
         SLOW_TICK,
     )
     .expect("the shell opens");
-    shell.set_credential(DUMMY_KEY).expect("the key saves");
+    shell
+        .set_credential("intervals", DUMMY_KEY)
+        .expect("the key saves");
     shell
         .set_sync_switch("rideUpload", true)
         .expect("ride upload switches on");
@@ -656,7 +664,7 @@ fn a_401_persists_the_rejected_credential_and_a_replaced_key_resumes_the_same_ex
     // Replace the key: the rejected word clears and the kept row uploads with
     // the same stable external_id.
     let rotated = shell
-        .set_credential(ROTATED_KEY)
+        .set_credential("intervals", ROTATED_KEY)
         .expect("the replaced key saves");
     assert_eq!(rotated.credential.state, "saved");
     assert_eq!(rotated.credential.last_four.as_deref(), Some("real"));
@@ -692,7 +700,9 @@ fn repair_ride_attempts_a_failed_row_by_hand_and_a_never_queued_finalised_ride_i
         SLOW_TICK,
     )
     .expect("the shell opens");
-    shell.set_credential(DUMMY_KEY).expect("the key saves");
+    shell
+        .set_credential("intervals", DUMMY_KEY)
+        .expect("the key saves");
     shell
         .set_sync_switch("rideUpload", true)
         .expect("ride upload switches on");
@@ -754,7 +764,7 @@ fn disconnect_removes_the_key_clears_the_record_and_switches_and_the_pending_rid
 
     assert_eq!(
         shell
-            .set_credential(DUMMY_KEY)
+            .set_credential("intervals", DUMMY_KEY)
             .expect("the key saves")
             .credential
             .state,
@@ -788,7 +798,7 @@ fn disconnect_removes_the_key_clears_the_record_and_switches_and_the_pending_rid
     assert!(audit_before.total_count >= 1);
     assert_eq!(server.request_count(), 0);
 
-    let disconnected = shell.disconnect().expect("disconnect answers");
+    let disconnected = shell.disconnect("intervals").expect("disconnect answers");
     assert_eq!(disconnected.credential.state, "none");
     assert!(!disconnected.credential.saved);
     assert_eq!(disconnected.credential.last_four, None);
@@ -858,7 +868,7 @@ fn disconnect_removes_the_key_clears_the_record_and_switches_and_the_pending_rid
         .set_sync_switch("rideUpload", true)
         .expect("ride upload switches on again");
     let resaved = shell
-        .set_credential(ROTATED_KEY)
+        .set_credential("intervals", ROTATED_KEY)
         .expect("the key saves again");
     assert_eq!(resaved.credential.state, "saved");
     assert_eq!(resaved.queue.len(), 1);

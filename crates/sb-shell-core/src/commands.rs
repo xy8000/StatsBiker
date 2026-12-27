@@ -1045,20 +1045,23 @@ pub async fn set_field_mapping(
     .await
 }
 
-/// Save or rotate the destination's API key (BE-62, SYNC-09). The JS payload
-/// is `{ apiKey }` (Tauri maps it to `api_key`); the key is input only and
-/// never returned, logged or stored in SQLite. The answer is the freshly read
-/// sync status (`saved`/`lastFour`/`state`); with no keystore the call is
-/// refused non-retryably and saves nothing.
+/// Save or rotate `destination`'s key (BE-62, SYNC-09, #455). The JS payload
+/// is `{ destination, apiKey }` (Tauri maps `apiKey` to `api_key`);
+/// `destination` is required — `intervals`, `strava` or `garmin` — and an
+/// unknown word is refused non-retryably. The key is input only and never
+/// returned, logged or stored in SQLite. The answer is the freshly read sync
+/// status (`saved`/`lastFour`/`state`); with no keystore the call is refused
+/// non-retryably and saves nothing.
 #[tauri::command]
 pub async fn set_credential(
     state: State<'_, AppState>,
+    destination: String,
     api_key: String,
 ) -> Result<SyncStatusDto, ErrorDto> {
     let startup = state.0.clone();
     run_blocking(move || {
         let shell = startup.shell(STARTUP_WAIT)?;
-        shell.set_credential(&api_key)
+        shell.set_credential(&destination, &api_key)
     })
     .await
 }
@@ -1144,34 +1147,42 @@ pub async fn sync_athlete_values(
     .await
 }
 
-/// Probe the destination with the stored key (Operator finding V17-3,
-/// 2026-12-25): the lightweight authenticated read the sync screen makes right
-/// after a key was saved — no ride uploaded, no state written except the
-/// `rejected` credential word on a 401/403. Takes no arguments
-/// (`probe_credential {}`); the answer carries the status after the probe, the
-/// outcome word (`accepted`, `rejected`, `failed`), the HTTP status and the
-/// redacted reason — never the key.
+/// Probe `destination` with its stored key (Operator finding V17-3,
+/// 2026-12-25; #455): the lightweight authenticated read the sync screen makes
+/// right after a key was saved — no ride uploaded, no state written except the
+/// `rejected` credential word on a 401/403. The JS payload is `{ destination }`
+/// (`intervals`, `strava` or `garmin`, required); the answer carries the status
+/// after the probe, the outcome word (`accepted`, `rejected`, `failed`), the
+/// HTTP status and the redacted reason — never the key.
 #[tauri::command]
-pub async fn probe_credential(state: State<'_, AppState>) -> Result<SyncProbeDto, ErrorDto> {
+pub async fn probe_credential(
+    state: State<'_, AppState>,
+    destination: String,
+) -> Result<SyncProbeDto, ErrorDto> {
     let startup = state.0.clone();
     run_blocking(move || {
         let shell = startup.shell(STARTUP_WAIT)?;
-        shell.probe_credential()
+        shell.probe_credential(&destination)
     })
     .await
 }
 
-/// Disconnect the sync destination (Q42 = a, SYNC-16): delete the stored key,
-/// clear the credential record and return all four switches to off. The queue
-/// and every ride stay; nothing is deleted locally or remotely. Takes no
-/// arguments (`disconnect {}`); the answer is the status after, with
-/// `credential.state: none` and the four switches off.
+/// Disconnect one sync destination (Q42 = a, SYNC-16; #455): delete that
+/// destination's stored key, clear its credential record and return its four
+/// switches to off. Every other destination, the queue and every ride stay;
+/// nothing is deleted locally or remotely. The JS payload is `{ destination }`
+/// (`intervals`, `strava` or `garmin`, required); the answer is the status
+/// after, with that destination's `credential.state: none` and its switches
+/// off.
 #[tauri::command]
-pub async fn disconnect(state: State<'_, AppState>) -> Result<SyncStatusDto, ErrorDto> {
+pub async fn disconnect(
+    state: State<'_, AppState>,
+    destination: String,
+) -> Result<SyncStatusDto, ErrorDto> {
     let startup = state.0.clone();
     run_blocking(move || {
         let shell = startup.shell(STARTUP_WAIT)?;
-        shell.disconnect()
+        shell.disconnect(&destination)
     })
     .await
 }

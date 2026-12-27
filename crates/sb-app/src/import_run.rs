@@ -157,6 +157,9 @@ pub struct GarminImportView {
     pub unparsable_count: u32,
     /// How many activity fetches the last run failed.
     pub failed_count: u32,
+    /// The Garmin destination's own credential record (state, lastFour —
+    /// never the key), read from `statsbiker.sync.garmin` (#455).
+    pub credential: crate::CredentialView,
 }
 
 /// The Garmin Connect destination's state for the sync screen's Garmin tile and
@@ -210,6 +213,7 @@ pub fn garmin_import_state(
         duplicate_count,
         unparsable_count,
         failed_count,
+        credential,
     })
 }
 

@@ -177,7 +177,8 @@ function defaultGarmin(): GarminImportDto {
     importedCount: 2,
     duplicateCount: 1,
     unparsableCount: 0,
-    failedCount: 0
+    failedCount: 0,
+    credential: { saved: true, lastFour: "9a4d", state: "saved" }
   };
 }
 

@@ -89,6 +89,9 @@ pub struct SyncDestinationView {
     pub remote_id: Option<String>,
     /// The ride that remote id belongs to; `None` before the first upload.
     pub ride_id: Option<String>,
+    /// This destination's own credential record (state, lastFour — never the
+    /// key), read from its own keystore reference (#455).
+    pub credential: CredentialView,
 }
 
 /// The sync status view of the destination (BE-62, RC-11): what
@@ -216,6 +219,7 @@ fn destination_view(
         queued_count,
         remote_id,
         ride_id,
+        credential,
     })
 }
 
