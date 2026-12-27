@@ -80,6 +80,10 @@ fn legacy_dir(tag: &str, omitted: &[&str]) -> (DataDir, BTreeMap<String, Vec<u8>
     raw.execute("DROP TABLE schema_history", []).unwrap();
     raw.execute("DROP TABLE setup_state", []).unwrap();
     raw.execute("DROP TABLE sync_field_mapping", []).unwrap();
+    raw.execute("DROP TABLE cluster_replication_cursors", []).unwrap();
+    raw.execute("DROP TABLE cluster_replication_replaced", []).unwrap();
+    raw.execute("DROP TABLE cluster_replication_tombstones", []).unwrap();
+    raw.execute("DROP TABLE cluster_replication_meta", []).unwrap();
     raw.execute("DROP TABLE cluster_peers", []).unwrap();
     raw.execute("DROP TABLE cluster_self", []).unwrap();
     undo_import_provenance(&raw);
