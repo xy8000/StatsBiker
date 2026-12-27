@@ -1808,15 +1808,11 @@ impl ShellInner {
             now_ms,
         )
         .map_err(|error| to_error(&error))?;
-        let snapshot = {
-            let ShellInner { runtime, host, .. } = self;
-            let mut ports = session_ports(runtime);
-            let snapshot = host
-                .set_ftp(&mut ports, ftp)
-                .map_err(|error| to_error(&error))?;
-            session_state(&snapshot)
-        };
-        Ok(self.publish(snapshot))
+        let ((), snapshot) = self.ride_intent(move |host, ports| {
+            let (_snapshot, ticket) = host.set_ftp_intent(ports, ftp)?;
+            Ok(((), ticket))
+        })?;
+        Ok(snapshot)
     }
 
     /// `save_settings` (UI-19, PLT-15, WKT-16): write the athlete FTP the

@@ -4954,6 +4954,20 @@ impl SessionHost {
         ports: &mut SessionPorts<'_>,
         ftp: Watt,
     ) -> Result<SessionSnapshot, AppError> {
+        let (snapshot, ticket) = self.set_ftp_intent(ports, ftp)?;
+        self.finish_target_intent(ports, snapshot, ticket)
+    }
+
+    /// The decision half of [`Self::set_ftp`] (review #280, A5): updates the
+    /// host's settings and running scale/target intent and answers the target
+    /// ticket that sends the repriced target through the setpoint ladder — the
+    /// shell submits the ticket to its I/O lane; the direct call path writes it
+    /// synchronously in [`Self::set_ftp`].
+    pub fn set_ftp_intent(
+        &mut self,
+        ports: &mut SessionPorts<'_>,
+        ftp: Watt,
+    ) -> Result<(SessionSnapshot, Option<TargetTicket>), AppError> {
         self.settings.ftp = ftp;
         let mut ticket = None;
         match self.state {
@@ -4971,7 +4985,7 @@ impl SessionHost {
         }
         let snapshot = self.snapshot(ports);
         self.sync_connection_log(ports)?;
-        self.finish_target_intent(ports, snapshot, ticket)
+        Ok((snapshot, ticket))
     }
 
     /// Apply a stored max-HR change to a live host (ANA-12; operator rule

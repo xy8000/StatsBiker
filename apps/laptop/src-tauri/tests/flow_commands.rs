@@ -2585,13 +2585,18 @@ fn an_ftp_edit_confirmed_mid_interval_is_persisted_at_once_and_reprices_the_runn
         Some(125),
         "operator rule 2026-12-27: 50 % of 250 W — the running target is re-priced at once"
     );
-    assert_eq!(
-        edited.written_target_w,
-        Some(125),
-        "the repriced target went through the setpoint ladder"
-    );
     assert_eq!(edited.ftp_w, 250, "the new base is in force at once");
     assert_eq!(edited.effective_ftp_w, 250);
+    // The target intent goes out on the I/O lane (ADR-0022); its
+    // acknowledgement lands on the published snapshot shortly after.
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while shell.session_state().written_target_w != Some(125) {
+        assert!(
+            Instant::now() < deadline,
+            "the repriced target went through the setpoint ladder"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
 
     // NFR-33: the confirmed value is durable the moment the command returns —
     // a second connection to the same database reads it back at once, with
