@@ -512,9 +512,7 @@ mod tests {
                     "can_move_to({from:?} -> {to:?})"
                 );
                 let outcome = from.move_to(to);
-                if from == to {
-                    assert_eq!(outcome, Ok(to), "move_to({from:?} -> {to:?})");
-                } else if expected {
+                if from == to || expected {
                     assert_eq!(outcome, Ok(to), "move_to({from:?} -> {to:?})");
                 } else {
                     match outcome {
