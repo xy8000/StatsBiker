@@ -21,7 +21,7 @@ use sb_app::{
     WorkoutLibrary,
 };
 use sb_domain::{
-    ControlMode, GearLevel, InterventionKind, PauseEvent, RideHeader, RideId, Segment, SegmentKind,
+    ControlMode, InterventionKind, PauseEvent, RideHeader, RideId, Segment, SegmentKind,
     StartModeSource, Target, TargetSpec, TemplatePart, Watt, WorkoutId, WorkoutTemplate,
 };
 use sb_ports::{Capabilities, PortError, SampleTick};
@@ -534,9 +534,10 @@ fn the_switch_is_refused_before_a_ride_is_running() {
 }
 
 /// Operator answer 2026-12-27: a switch while the trainer is disconnected and
-/// reconnecting is accepted and remembered as intent — not refused — and
-/// applied once the reconnect is back. A switch is no block boundary, so the
-/// reconnect ladder is not hurried by it.
+/// reconnecting is accepted at once — not refused and not written into the
+/// void; the port write follows the reconnect (the ERG target is re-applied by
+/// the reconnect, a SIM release is not replayed). A switch is no block
+/// boundary, so the reconnect ladder is not hurried by it.
 #[test]
 fn a_switch_while_reconnecting_is_remembered_and_applied_after_the_reconnect() {
     let mut host = host();
@@ -568,25 +569,32 @@ fn a_switch_while_reconnecting_is_remembered_and_applied_after_the_reconnect() {
     assert!(with_ports(&mut trainer, &mut log, &clock, |ports| host.pump(ports, 1)).is_err());
     assert!(host.reconnecting());
 
-    let before = with_ports(&mut trainer, &mut log, &clock, |ports| host.snapshot(ports));
-    // The athlete asks for SIM while the trainer is disconnected: accepted and
-    // remembered, the ride stays in ERG and nothing goes into the void.
-    let remembered = switch(&mut host, &mut trainer, &mut log, &clock, ControlMode::Sim);
+    // The athlete asks for SIM while the trainer is disconnected: accepted at
+    // once (operator answer 2026-12-27) — the ride moves to SIM and the one
+    // row is recorded, but no release goes into the void and no gear is
+    // written behind the trainer's back.
+    let sim = switch(&mut host, &mut trainer, &mut log, &clock, ControlMode::Sim);
+    assert_eq!(sim.control_mode, ControlMode::Sim);
+    assert!(!sim.enforcing);
+    assert_eq!(sim.setpoint, sb_domain::SetpointState::Idle);
     assert_eq!(
-        remembered.control_mode,
-        ControlMode::Erg,
-        "the switch waits for the link to be back"
+        sim.target_w,
+        Some(watts(200)),
+        "the target stays the reference"
     );
-    assert_eq!(
-        remembered.setpoint, before.setpoint,
-        "a remembered switch moves no setpoint"
-    );
-    assert_eq!(remembered.samples, before.samples);
+    assert_eq!(sim.samples, 2, "the switch drops no sample");
     assert_eq!(trainer.releases, 0, "no release write while disconnected");
     assert!(trainer.resistance_writes.is_empty());
-    assert!(
-        interventions(&log, &ride).is_empty(),
-        "no row before the switch is applied"
+    assert_eq!(
+        interventions(&log, &ride),
+        vec![(
+            2_000,
+            0,
+            InterventionKind::ModeSwitch {
+                to: ControlMode::Sim
+            }
+        )],
+        "accepted at the switch time, with the block index"
     );
 
     // A mode switch is not a block boundary: one millisecond before the first
@@ -598,8 +606,9 @@ fn a_switch_while_reconnecting_is_remembered_and_applied_after_the_reconnect() {
         "the switch neither hurried nor reset the reconnect ladder"
     );
 
-    // At 1 s the attempt succeeds and the remembered switch is applied: one
-    // release, the determined gear, the mode and its one row.
+    // At 1 s the reconnect lands: the SIM ride stays SIM, the release is not
+    // replayed (a freshly reconnected trainer holds no target) and no gear is
+    // written behind its back.
     clock.advance_ms(1);
     with_ports(&mut trainer, &mut log, &clock, |ports| host.tick(ports)).unwrap();
     assert_eq!(host.reconnect_attempts().len(), 1);
@@ -607,32 +616,15 @@ fn a_switch_while_reconnecting_is_remembered_and_applied_after_the_reconnect() {
     assert_eq!(sim.control_mode, ControlMode::Sim);
     assert!(!sim.enforcing);
     assert_eq!(sim.setpoint, sb_domain::SetpointState::Idle);
-    assert_eq!(
-        sim.target_w,
-        Some(watts(200)),
-        "the target stays the reference"
-    );
-    assert_eq!(trainer.releases, 1);
-    assert_eq!(
-        trainer.resistance_writes,
-        vec![GearLevel::new(2).unwrap()],
-        "unknown watt/gear relation → fallback gear 2"
-    );
+    assert_eq!(trainer.releases, 0);
+    assert!(trainer.resistance_writes.is_empty());
+    assert_eq!(trainer.writes, vec![watts(200)]);
     assert_eq!(sim.elapsed_ms, 3_000, "the clock neither paused nor jumped");
-    assert_eq!(
-        interventions(&log, &ride),
-        vec![(
-            3_000,
-            0,
-            InterventionKind::ModeSwitch {
-                to: ControlMode::Sim
-            }
-        )],
-        "applied at the reconnect tick, with its ride time and block index"
-    );
+    assert_eq!(interventions(&log, &ride).len(), 1);
 
-    // And back: a SIM ride that drops again remembers a switch to ERG and puts
-    // the plan target in force once the link is back.
+    // And back: a SIM ride that drops again accepts the switch to ERG as the
+    // ride's intent — the mode moves and the target stands on the setpoint
+    // machine — and the reconnect's re-apply writes it once control is back.
     clock.advance_ms(1_000);
     trainer.samples.push_back(sample());
     assert_eq!(
@@ -645,16 +637,27 @@ fn a_switch_while_reconnecting_is_remembered_and_applied_after_the_reconnect() {
         .push_back(PortError::Disconnected("link dropped again".into()));
     assert!(with_ports(&mut trainer, &mut log, &clock, |ports| host.pump(ports, 1)).is_err());
     assert!(host.reconnecting());
-    let waiting = switch(&mut host, &mut trainer, &mut log, &clock, ControlMode::Erg);
+    let intent = switch(&mut host, &mut trainer, &mut log, &clock, ControlMode::Erg);
+    assert_eq!(intent.control_mode, ControlMode::Erg, "accepted at once");
     assert_eq!(
-        waiting.control_mode,
-        ControlMode::Sim,
-        "still SIM until the link is back"
+        intent.target_w,
+        Some(watts(200)),
+        "the plan's target against the effective FTP"
     );
     assert_eq!(
         trainer.writes,
         vec![watts(200)],
         "nothing is written while disconnected"
+    );
+    assert_eq!(
+        interventions(&log, &ride).last().cloned(),
+        Some((
+            5_000,
+            0,
+            InterventionKind::ModeSwitch {
+                to: ControlMode::Erg
+            }
+        ))
     );
     clock.advance_ms(1_000);
     with_ports(&mut trainer, &mut log, &clock, |ports| host.tick(ports)).unwrap();
@@ -662,24 +665,13 @@ fn a_switch_while_reconnecting_is_remembered_and_applied_after_the_reconnect() {
     assert_eq!(erg.control_mode, ControlMode::Erg);
     assert!(erg.enforcing);
     assert_eq!(
-        erg.target_w,
-        Some(watts(200)),
-        "the plan's target against the effective FTP"
+        trainer.writes,
+        vec![watts(200), watts(200)],
+        "the reconnect re-applied the target of the remembered switch"
     );
-    assert_eq!(trainer.writes, vec![watts(200), watts(200)]);
+    assert_eq!(host.reconnect_attempts().len(), 2);
     assert_eq!(erg.elapsed_ms, 6_000);
-    let rows = interventions(&log, &ride);
-    assert_eq!(rows.len(), 2);
-    assert_eq!(
-        rows[1],
-        (
-            6_000,
-            0,
-            InterventionKind::ModeSwitch {
-                to: ControlMode::Erg
-            }
-        )
-    );
+    assert_eq!(interventions(&log, &ride).len(), 2);
 }
 
 /// Operator answer 2026-12-27: a switch resets the setpoint fault and the

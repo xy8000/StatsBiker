@@ -425,11 +425,6 @@ pub enum ModeWrite {
 pub struct ModePreparation {
     pub write: Option<ModeWrite>,
     pub noop: bool,
-    /// The switch was accepted while the control device was reconnecting
-    /// (operator answer 2026-12-27): the mode is remembered as intent and
-    /// applied after the reconnect; nothing is written and no row is recorded
-    /// now.
-    pub deferred: bool,
     pub at: Millis,
     pub mode: ControlMode,
     /// The SIM gear selected by this switch (remembered or chosen from the
@@ -437,8 +432,7 @@ pub struct ModePreparation {
     /// switches.
     pub gear: Option<GearLevel>,
     /// The domain switch rule's answer (WKT-18, §8.8): what the commit does to
-    /// the ride core, the SIM gear and the record. `None` for a no-op and for
-    /// a switch remembered until the reconnect.
+    /// the ride core, the SIM gear and the record. `None` for a no-op.
     pub effect: Option<ModeSwitchEffect>,
 }
 
@@ -621,10 +615,6 @@ struct RunningWorkout {
     /// Every reconnect attempt of this ride, oldest first — the reconnect
     /// rows of the connection log (DEV-10, BE-20).
     reconnect_attempts: Vec<ReconnectAttempt>,
-    /// The mode a switch asked for while the control device was reconnecting
-    /// (operator answer 2026-12-27; domain `ModeSwitchDecision::Remembered`):
-    /// the intent stands here and is applied once the reconnect is back.
-    pending_mode: Option<ControlMode>,
 }
 
 /// The ERG target a ride's ERG → SIM switch selects its gear against (WKT-26,
@@ -2693,10 +2683,11 @@ impl SessionHost {
         // holds control: the setpoint target in ERG, the 20 % hold while
         // paused, nothing in SIM or read-only. A sensor reconnect writes
         // nothing to the trainer: no extra setpoint attempt, no target write.
-        // A switch remembered while the link was reconnecting (operator answer
-        // 2026-12-27) is applied instead, below.
+        // A switch taken while the link was reconnecting left its target on
+        // the setpoint machine (operator answer 2026-12-27): the re-apply
+        // below writes it once control is back.
         let mut target_reapplied = None;
-        if holds_control && running.pending_mode.is_none() {
+        if holds_control {
             match running.ride.reapply_after_reconnect(ports.trainer, now) {
                 Ok(written) => {
                     target_reapplied = written;
@@ -2750,9 +2741,6 @@ impl SessionHost {
             control_reacquired,
             target_reapplied,
         });
-        // A switch remembered while the link was reconnecting is applied now
-        // that the trainer is back (operator answer 2026-12-27).
-        self.apply_remembered_mode_switch(ports);
     }
 
     /// Override the WKT-11 execution parameters (ramp policy, readout
@@ -3154,7 +3142,6 @@ impl SessionHost {
             audio_notice,
             pending_signals: Vec::new(),
             reconnects: Vec::new(),
-            pending_mode: None,
             reconnect_generation: 0,
             reconnected_at: Vec::new(),
             reconnect_attempts: Vec::new(),
@@ -3458,7 +3445,6 @@ impl SessionHost {
             audio_notice: self.settings.audio_notice,
             pending_signals: Vec::new(),
             reconnects: Vec::new(),
-            pending_mode: None,
             reconnect_generation: 0,
             reconnected_at: Vec::new(),
             reconnect_attempts: Vec::new(),
@@ -3645,7 +3631,6 @@ impl SessionHost {
             audio_notice,
             pending_signals: Vec::new(),
             reconnects: Vec::new(),
-            pending_mode: None,
             reconnect_generation: 0,
             reconnected_at: Vec::new(),
             reconnect_attempts: Vec::new(),
@@ -4316,10 +4301,7 @@ impl SessionHost {
                 .is_some_and(|entry| entry.role == DeviceRole::Control);
             // A sensor's reconnect writes nothing to the trainer: only the
             // device that holds control re-applies the target (DEV-07, ERG-01).
-            // A switch remembered while the link was reconnecting (operator
-            // answer 2026-12-27) is applied once the reconnect is back; the
-            // reconnect itself re-applies nothing for it.
-            let reapply_target = if holds_control && running.pending_mode.is_none() {
+            let reapply_target = if holds_control {
                 running.ride.reconnect_reapply_target()
             } else {
                 None
@@ -4442,11 +4424,11 @@ impl SessionHost {
             // Re-apply the last target (DEV-07, ERG-01) — only for the device
             // that holds control: the setpoint target in ERG, the 20 % hold
             // while paused, nothing in SIM or read-only. A sensor's reconnect
-            // writes nothing to the trainer. A switch remembered while the
-            // link was reconnecting (operator answer 2026-12-27) is applied
-            // right after the ladder ends instead.
+            // writes nothing to the trainer. A switch taken while the link was
+            // reconnecting left its target on the setpoint machine (operator
+            // answer 2026-12-27): the re-apply writes it once control is back.
             let mut target_reapplied = None;
-            if job.holds_control && running.pending_mode.is_none() {
+            if job.holds_control {
                 match running
                     .ride
                     .complete_reapply(job.reapply_target, result.reapply, at_now)
@@ -4509,9 +4491,6 @@ impl SessionHost {
             });
         }
         self.sync_connection_log(ports)?;
-        // A switch remembered while the link was reconnecting is applied now
-        // that the trainer is back (operator answer 2026-12-27).
-        self.apply_remembered_mode_switch(ports);
         Ok(())
     }
 
@@ -4681,25 +4660,6 @@ impl SessionHost {
         self.finish_target_intent(ports, snapshot, ticket)
     }
 
-    /// Apply the mode switch remembered while the control device was
-    /// reconnecting (operator answer 2026-12-27; domain
-    /// `ModeSwitchDecision::Remembered`): the reconnect is back, so the switch
-    /// is decided again against the link as it is now and applied like a
-    /// switch made at this moment — release and gear for SIM, the plan target
-    /// for ERG, with its one `ModeSwitch` row. A switch the freshly connected
-    /// trainer refuses (no simulation control, WKT-18) leaves the ride in its
-    /// mode with nothing recorded.
-    fn apply_remembered_mode_switch(&mut self, ports: &mut SessionPorts<'_>) {
-        let Some(mode) = self
-            .running
-            .as_mut()
-            .and_then(|running| running.pending_mode.take())
-        else {
-            return;
-        };
-        let _ = self.set_control_mode(ports, mode);
-    }
-
     pub fn set_control_mode(
         &mut self,
         ports: &mut SessionPorts<'_>,
@@ -4725,9 +4685,9 @@ impl SessionHost {
     /// moves and the answer names the port write the command thread makes
     /// before [`Self::complete_control_mode`].
     ///
-    /// A switch while the control device is reconnecting is accepted and
-    /// remembered as intent ([`ModeSwitchDecision::Remembered`]): nothing is
-    /// written, the mode does not move and no row is recorded yet.
+    /// A switch while the control device is reconnecting is accepted: the
+    /// ride moves, and the port write waits for the reconnect (the domain
+    /// effect's `deferred`; the reconnect's re-apply writes the ERG target).
     pub fn prepare_control_mode(
         &mut self,
         mode: ControlMode,
@@ -4812,13 +4772,9 @@ impl SessionHost {
         };
         let effect = match decision {
             ModeSwitchDecision::Noop => {
-                // Asking for the mode in force also drops an intent that was
-                // remembered while the link was reconnecting.
-                running.pending_mode = None;
                 return Ok(ModePreparation {
                     write: None,
                     noop: true,
-                    deferred: false,
                     at,
                     mode,
                     gear: None,
@@ -4827,21 +4783,6 @@ impl SessionHost {
             }
             ModeSwitchDecision::Refused(refusal) => {
                 return Err(PortError::Unsupported(refusal.reason()).into());
-            }
-            ModeSwitchDecision::Remembered(to) => {
-                // Operator answer 2026-12-27: a switch while the trainer is
-                // disconnected/reconnecting is accepted and remembered as
-                // intent and applied once the reconnect is back.
-                running.pending_mode = Some(to);
-                return Ok(ModePreparation {
-                    write: None,
-                    noop: false,
-                    deferred: true,
-                    at,
-                    mode: from,
-                    gear: None,
-                    effect: None,
-                });
             }
             ModeSwitchDecision::Applied(effect) => effect,
         };
@@ -4867,7 +4808,7 @@ impl SessionHost {
                     running.free_target = Some(free);
                 }
                 running.last_executed = Some(target);
-                if effect.enforcing {
+                if effect.enforcing && !effect.deferred {
                     // The domain rule already commanded the fresh target on
                     // the setpoint machine (write 1, fault stand and retry
                     // ladder reset); the write goes out as a ticket.
@@ -4878,8 +4819,11 @@ impl SessionHost {
                     write = Some(ModeWrite::EnterErg { written, ticket });
                 } else {
                     // Record-only ERG (DEV-05 no device, DEV-01 read-only
-                    // trainer; WKT-18, §8.8): the target stays visible and
-                    // nothing is written. The commit installs the effect.
+                    // trainer; WKT-18, §8.8) and a switch taken while the link
+                    // was reconnecting: the target stays visible and nothing is
+                    // written now. The commit installs the effect; for the
+                    // reconnect the target is on the setpoint machine, so the
+                    // reconnect's re-apply writes it.
                     running.last_written = None;
                 }
             }
@@ -4887,7 +4831,6 @@ impl SessionHost {
         Ok(ModePreparation {
             write,
             noop: false,
-            deferred: false,
             at,
             mode,
             gear: effect.gear,
@@ -4900,9 +4843,9 @@ impl SessionHost {
     /// machine, the mode, the one `ModeSwitch` row (ride time, block index)
     /// and the ladder step. A refused release leaves the ride in ERG with no
     /// row; a refused ERG target keeps the ride in ERG and hands the write to
-    /// the §9.4 ladder. A switch remembered while the link was reconnecting
-    /// (`deferred`) writes nothing and records nothing here; it is applied
-    /// once the reconnect is back.
+    /// the §9.4 ladder. A switch taken while the control link was reconnecting
+    /// (`deferred`) writes nothing now — the ride moves and the reconnect's
+    /// re-apply writes its target.
     pub fn complete_control_mode(
         &mut self,
         prep: ModePreparation,
@@ -4910,7 +4853,7 @@ impl SessionHost {
         log: &mut dyn RideLogPort,
         clock: &dyn ClockPort,
     ) -> Result<SessionSnapshot, AppError> {
-        if prep.noop || prep.deferred {
+        if prep.noop {
             return Ok(self.snapshot_for(clock));
         }
         let state = self.state;

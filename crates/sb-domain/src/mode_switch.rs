@@ -15,8 +15,9 @@
 //!   new interval, so the reconnect ladder is neither hurried nor reset
 //!   ([`LadderStep::Untouched`] against the block-boundary [`LadderStep::Boundary`]);
 //! * a switch while the control device is disconnected and reconnecting is
-//!   accepted and remembered as intent and applied after the reconnect
-//!   ([`ModeSwitchDecision::Remembered`]).
+//!   accepted — the ride moves now, the port write follows the reconnect
+//!   (no release goes into the void; the ERG target is re-applied by the
+//!   reconnect itself, [`ModeSwitchEffect::deferred`]).
 
 use crate::error::DomainError;
 use crate::execution::momentary_target;
@@ -151,6 +152,13 @@ pub struct ModeSwitchEffect {
     pub retry_due: Option<Millis>,
     /// What the switch does to the reconnect ladder: nothing.
     pub ladder: LadderStep,
+    /// The switch was accepted while the control device was disconnected and
+    /// reconnecting (DEV-07; operator answer 2026-12-27): the ride moves to
+    /// `mode` and the effect stands, but the port write waits for the
+    /// reconnect — the ERG target is re-applied by the reconnect's own
+    /// re-apply path, and no release is replayed (a reconnected trainer holds
+    /// no target until one is written).
+    pub deferred: bool,
     /// The one `ModeSwitch` row, with the ride time and block index of the
     /// switch.
     pub intervention: RideIntervention,
@@ -163,11 +171,9 @@ pub enum ModeSwitchDecision {
     Noop,
     /// Refused with its reason; the ride stays in `from`.
     Refused(SwitchRefusal),
-    /// Accepted while the control link was reconnecting (DEV-07): remember
-    /// the mode as the intent and decide again once the link is back. Nothing
-    /// moves now — no mode, no setpoint, no write and no row.
-    Remembered(ControlMode),
-    /// Accepted: the effect the use case carries out.
+    /// Accepted: the effect the use case carries out (`deferred` when the
+    /// control link was reconnecting: the ride moves now, the port write
+    /// follows the reconnect).
     Applied(ModeSwitchEffect),
 }
 
@@ -203,13 +209,6 @@ impl ModeSwitch<'_> {
         if self.from == self.to {
             return Ok(ModeSwitchDecision::Noop);
         }
-        // Operator answer 2026-12-27: a switch while the control device is
-        // disconnected and reconnecting is accepted, remembered as intent and
-        // applied after the reconnect — the capabilities of the next connect
-        // decide it then, so no refusal is made against stale capabilities.
-        if self.link == SwitchLink::Reconnecting {
-            return Ok(ModeSwitchDecision::Remembered(self.to));
-        }
         // WKT-18, §8.8 rule 5: a trainer without simulation control refuses
         // the switch to SIM with its reason; the ride stays in ERG.
         if self.to == ControlMode::Sim
@@ -223,24 +222,30 @@ impl ModeSwitch<'_> {
         {
             return Ok(ModeSwitchDecision::Refused(SwitchRefusal::NoSimulation));
         }
+        // Operator answer 2026-12-27: a switch while the control device is
+        // disconnected and reconnecting is accepted — the ride moves now and
+        // the port write is applied after the reconnect.
+        let deferred = self.link == SwitchLink::Reconnecting;
         let target = self.target.resolve()?;
         Ok(ModeSwitchDecision::Applied(match self.to {
-            ControlMode::Sim => self.enter_sim(target),
-            ControlMode::Erg => self.enter_erg(target)?,
+            ControlMode::Sim => self.enter_sim(target, deferred),
+            ControlMode::Erg => self.enter_erg(target, deferred)?,
         }))
     }
 
     /// ERG → SIM (WKT-18, §8.8 rule 2): one release frees the setpoint, the
     /// target stays as the displayed reference, the SIM gear is determined
     /// against the current target and written when the trainer accepts it.
-    fn enter_sim(&self, gear_target: Watt) -> ModeSwitchEffect {
+    fn enter_sim(&self, gear_target: Watt, deferred: bool) -> ModeSwitchEffect {
         let gear = match self.remembered_gear {
             Some(gear) => gear,
             None => self.gear_watts.gear_for_watt(gear_target),
         };
+        // A record-only ride and a switch remembered while the link was
+        // reconnecting write nothing: the gear is determined and shown either
+        // way, and no release goes into the void.
         let (release, gear_write) = match self.link {
-            SwitchLink::Live { resistance, .. } => (true, resistance.then_some(gear)),
-            // Record-only: the gear is determined and shown, nothing is written.
+            SwitchLink::Live { resistance, .. } if !deferred => (true, resistance.then_some(gear)),
             _ => (false, None),
         };
         let mut setpoint = self.setpoint.clone();
@@ -255,6 +260,7 @@ impl ModeSwitch<'_> {
             setpoint,
             retry_due: None,
             ladder: LadderStep::Untouched,
+            deferred,
             intervention: self.intervention(ControlMode::Sim),
         }
     }
@@ -263,10 +269,12 @@ impl ModeSwitch<'_> {
     /// now against the effective FTP in force (or the free ride's manual
     /// target) is commanded as a fresh target — fault stand and retry ladder
     /// reset (operator answer 2026-12-27). On a record-only ride the target
-    /// stays visible, the machine stays `idle` and nothing is enforced.
-    fn enter_erg(&self, target: Watt) -> Result<ModeSwitchEffect, DomainError> {
+    /// stays visible, the machine stays `idle` and nothing is enforced. While
+    /// the link is reconnecting the target is commanded as the ride's intent
+    /// and written after the reconnect (DEV-07 re-apply).
+    fn enter_erg(&self, target: Watt, deferred: bool) -> Result<ModeSwitchEffect, DomainError> {
         let (setpoint, enforcing) = match self.link {
-            SwitchLink::Live { .. } => {
+            SwitchLink::Live { .. } | SwitchLink::Reconnecting => {
                 let mut setpoint = self.setpoint.clone();
                 setpoint.command(target)?;
                 if self.paused {
@@ -277,9 +285,6 @@ impl ModeSwitch<'_> {
                 (setpoint, true)
             }
             SwitchLink::RecordOnly => (self.setpoint.clone(), false),
-            SwitchLink::Reconnecting => {
-                unreachable!("a reconnecting link is remembered, not applied")
-            }
         };
         Ok(ModeSwitchEffect {
             mode: ControlMode::Erg,
@@ -291,6 +296,7 @@ impl ModeSwitch<'_> {
             setpoint,
             retry_due: None,
             ladder: LadderStep::Untouched,
+            deferred,
             intervention: self.intervention(ControlMode::Erg),
         })
     }
@@ -814,38 +820,54 @@ mod tests {
             &model,
             SwitchTarget::Manual(watts(200)),
         );
-        // Operator answer 2026-12-27: accepted as intent, not refused.
-        assert!(
-            matches!(
-                disconnected.decide().unwrap(),
-                ModeSwitchDecision::Remembered(ControlMode::Sim)
-            ),
-            "the switch is remembered, not refused"
+        // Operator answer 2026-12-27: accepted, not refused — the ride moves
+        // to SIM at once and the one row is recorded, but nothing is written
+        // into the void.
+        let effect = applied(&disconnected);
+        assert!(effect.deferred, "the port write waits for the reconnect");
+        assert_eq!(effect.mode, ControlMode::Sim);
+        assert!(!effect.release, "no release goes into the void");
+        assert_eq!(
+            effect.gear,
+            Some(gear(3)),
+            "the gear is determined and shown"
         );
-        // Nothing moves while the link is away.
+        assert_eq!(
+            effect.gear_write, None,
+            "and not written while disconnected"
+        );
+        assert!(!effect.enforcing);
+        assert_eq!(effect.setpoint.state(), SetpointState::Idle);
+        assert_eq!(
+            effect.intervention,
+            RideIntervention::new(
+                at(120_000),
+                1,
+                InterventionKind::ModeSwitch {
+                    to: ControlMode::Sim
+                }
+            )
+        );
+        // The machine that was handed in is untouched: the effect is the new
+        // state, the use case installs it.
         assert_eq!(machine.state(), SetpointState::Applied);
         assert_eq!(machine.target(), Some(watts(200)));
-        assert_eq!(machine.diverted(), None);
 
-        // The reconnect lands: the same request decided against the live link
-        // is applied — release, gear, mode and the one row.
+        // The live decision on the reconnected link carries the write: one
+        // release and the gear, no longer deferred.
         let reconnected = ModeSwitch {
             link: live(),
             ..disconnected
         };
-        let effect = applied(&reconnected);
-        assert_eq!(effect.mode, ControlMode::Sim);
-        assert!(effect.release);
-        assert_eq!(effect.gear_write, Some(gear(3)));
-        assert_eq!(
-            effect.intervention.kind,
-            InterventionKind::ModeSwitch {
-                to: ControlMode::Sim
-            }
-        );
+        let live_effect = applied(&reconnected);
+        assert!(!live_effect.deferred);
+        assert!(live_effect.release);
+        assert_eq!(live_effect.gear_write, Some(gear(3)));
 
-        // And the other way: SIM → ERG while disconnected is remembered too
-        // and puts the plan target in force once the link is back.
+        // The other way — SIM → ERG while disconnected: accepted as the ride's
+        // intent, the plan target is commanded on a fresh ladder and written
+        // by the reconnect's own re-apply (mode ERG with the target on the
+        // machine), no write now.
         let sim = sim_machine_at(watts(200));
         let back = request(
             ControlMode::Sim,
@@ -855,20 +877,24 @@ mod tests {
             &model,
             SwitchTarget::Manual(watts(170)),
         );
-        assert!(
-            matches!(
-                back.decide().unwrap(),
-                ModeSwitchDecision::Remembered(ControlMode::Erg)
-            ),
-            "the switch back is remembered too"
-        );
-        let effect = applied(&ModeSwitch {
-            link: live(),
-            ..back
-        });
+        let effect = applied(&back);
+        assert!(effect.deferred);
         assert_eq!(effect.mode, ControlMode::Erg);
         assert_eq!(effect.target, Some(watts(170)));
+        assert!(effect.enforcing);
+        assert!(!effect.release);
         assert_eq!(effect.setpoint.state(), SetpointState::Requested);
+        assert_eq!(
+            effect.setpoint.target(),
+            Some(watts(170)),
+            "the target the reconnect's re-apply writes"
+        );
+        assert_eq!(
+            effect.intervention.kind,
+            InterventionKind::ModeSwitch {
+                to: ControlMode::Erg
+            }
+        );
     }
 
     #[test]
