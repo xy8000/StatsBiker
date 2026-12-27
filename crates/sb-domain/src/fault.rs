@@ -1103,4 +1103,261 @@ mod tests {
             assert!(at < 100_000, "repeat decision must arrive");
         }
     }
+
+    #[test]
+    fn a_new_target_command_closes_an_open_fault_as_cleared() {
+        let mut m = FaultMonitor::new();
+        target(&mut m, 0, 200);
+        let c = ctx();
+        for at in [1_000, 2_000, 3_000, 4_000, 5_000] {
+            assert!(feed(&mut m, at, 211, 90, &c).fault.is_none());
+        }
+        assert!(feed(&mut m, 6_000, 211, 90, &c).fault.is_some());
+        assert_eq!(m.open_fault(), Some(Fault::Deviation));
+        let events_before = m.events().len();
+
+        // A block boundary commands a new target: the previous target's fault
+        // is closed and does not travel into the new target.
+        m.on_target_command(t(7_000), watts(230));
+        assert_eq!(m.open_fault(), None);
+        assert_eq!(m.events().len(), events_before + 1);
+        match m.events().last().copied() {
+            Some(FaultEvent::Cleared { at, fault }) => {
+                assert_eq!(at, t(7_000));
+                assert_eq!(fault, Fault::Deviation);
+            }
+            other => panic!("expected the cleared event, got {other:?}"),
+        }
+        assert_eq!(
+            m.target(),
+            Some(watts(200)),
+            "the target itself changes on the ack"
+        );
+
+        // The new target is acknowledged and followed: no fault opens for it.
+        m.on_target_acknowledged(t(7_500), watts(230));
+        for at in steps(8_000, 15_000) {
+            assert!(feed(&mut m, at, 230, 90, &c).fault.is_none());
+        }
+        assert_eq!(m.target(), Some(watts(230)));
+        assert_eq!(m.open_fault(), None);
+    }
+
+    #[test]
+    fn a_reapplication_while_control_is_lost_starts_the_ready_clock() {
+        // §9.8 steps 2–3: control restored and target re-applied within 2 s.
+        // A write acknowledged while the ready clock was never started starts
+        // it; a write more than 2 s after ready restarts the clock.
+        let mut m = FaultMonitor::new();
+        target(&mut m, 0, 200);
+        let gone = FaultContext {
+            device_ready: false,
+            ..ctx()
+        };
+        m.note_fault(
+            t(10_000),
+            Fault::Deviation,
+            watts(200),
+            Some(watts(180)),
+            false,
+        )
+        .expect("note_fault opens the fault");
+        assert_eq!(m.open_fault(), Some(Fault::Deviation));
+        m.observe_sample(sample(10_000, 180, 90));
+        assert!(m.evaluate(&gone).resolved.is_none());
+
+        // Acked at 11 s while the ready clock is unset: it starts at 11 s.
+        m.on_target_acknowledged(t(11_000), watts(200));
+        // Acked again at 14 s, more than 2 s later: the clock restarts at 14 s.
+        m.on_target_acknowledged(t(14_000), watts(200));
+
+        // Inside the band from 14 s: resolved 5 s later, by system.
+        let ready = ctx();
+        for at in steps(14_000, 18_000) {
+            m.observe_sample(sample(at, 200, 90));
+            let update = m.evaluate(&ready);
+            assert!(update.resolved.is_none(), "not yet resolved at {at}");
+        }
+        m.observe_sample(sample(19_000, 200, 90));
+        let resolved = m
+            .evaluate(&ready)
+            .resolved
+            .expect("5 s in band after the restarted ready clock");
+        assert_eq!(resolved.by, ResolutionBy::System);
+        assert_eq!(resolved.at, t(19_000));
+        assert_eq!(m.open_fault(), None);
+    }
+
+    #[test]
+    fn note_fault_while_a_fault_is_open_is_a_no_op() {
+        let mut m = FaultMonitor::new();
+        target(&mut m, 0, 200);
+        assert!(
+            m.note_fault(t(10_000), Fault::WriteTimeout, watts(200), None, true)
+                .is_some()
+        );
+        let events = m.events().len();
+        assert!(
+            m.note_fault(t(11_000), Fault::LinkLost, watts(200), None, false)
+                .is_none(),
+            "the first open fault stands"
+        );
+        assert_eq!(m.events().len(), events, "no second detection is recorded");
+        assert_eq!(m.open_fault(), Some(Fault::WriteTimeout));
+    }
+
+    #[test]
+    fn evaluate_without_a_sample_or_a_target_decides_nothing() {
+        let c = ctx();
+        let mut m = FaultMonitor::new();
+        assert_eq!(m.evaluate(&c), FaultUpdate::default(), "no sample yet");
+        m.observe_sample(sample(1_000, 250, 90));
+        assert_eq!(
+            m.evaluate(&c),
+            FaultUpdate::default(),
+            "a sample with no enforced target decides nothing"
+        );
+        assert_eq!(m.open_fault(), None);
+        assert!(m.events().is_empty());
+    }
+
+    #[test]
+    fn a_window_with_a_single_sample_cannot_decide_a_deviation() {
+        let mut m = FaultMonitor::new();
+        target(&mut m, 0, 200);
+        let c = ctx();
+        // At 6 s the 5 s window holds one sample only: no median, no fault.
+        let lone = feed(&mut m, 6_000, 250, 90, &c);
+        assert!(lone.fault.is_none(), "one sample is not a median");
+        assert_eq!(m.open_fault(), None);
+        // One sample later the window holds two and the same power fires D1.
+        let fired = feed(&mut m, 7_000, 250, 90, &c);
+        assert_eq!(fired.fault.map(|f| f.fault), Some(Fault::Deviation));
+    }
+
+    #[test]
+    fn a_deviation_redecides_after_each_reapplication() {
+        // §9.4: a retry re-writes the identical target; when the power is still
+        // outside the band after its settling window, the deviation is decided
+        // again so the ladder advances to the 15 s advisory cap.
+        let mut m = FaultMonitor::new();
+        target(&mut m, 0, 200);
+        let c = ctx();
+        for at in [1_000, 2_000, 3_000, 4_000, 5_000] {
+            assert!(feed(&mut m, at, 211, 90, &c).fault.is_none());
+        }
+        assert_eq!(
+            feed(&mut m, 6_000, 211, 90, &c).fault.map(|f| f.fault),
+            Some(Fault::Deviation)
+        );
+        // The retry writes 200 W again at 6.5 s.
+        m.on_target_acknowledged(t(6_500), watts(200));
+        // Power stays at 211 W: the re-applied target settles outside the band.
+        for at in steps(7_000, 12_000) {
+            assert!(
+                feed(&mut m, at, 211, 90, &c).fault.is_none(),
+                "no decision during the re-application's settling at {at}"
+            );
+        }
+        // 6 s after the re-application (12.5 s) the deviation is decided again.
+        let again = feed(&mut m, 13_000, 211, 90, &c)
+            .fault
+            .expect("the ladder advances on the re-decided deviation");
+        assert_eq!(again.fault, Fault::Deviation);
+        assert_eq!(again.at, t(13_000));
+        assert_eq!(again.target, watts(200));
+        assert_eq!(again.measured_w, Some(watts(211)));
+        assert_eq!(
+            m.open_fault(),
+            Some(Fault::Deviation),
+            "still the same open fault"
+        );
+    }
+
+    #[test]
+    fn a_retry_that_brings_the_power_back_is_not_decided_again() {
+        // The re-applied target settles with the power back inside the band:
+        // no repeat deviation, and 5 s in the band resolves the fault as a
+        // retry (ERG-01).
+        let mut m = FaultMonitor::new();
+        target(&mut m, 0, 200);
+        let c = ctx();
+        for at in [1_000, 2_000, 3_000, 4_000, 5_000] {
+            assert!(feed(&mut m, at, 211, 90, &c).fault.is_none());
+        }
+        assert_eq!(
+            feed(&mut m, 6_000, 211, 90, &c).fault.map(|f| f.fault),
+            Some(Fault::Deviation)
+        );
+        m.on_target_acknowledged(t(6_500), watts(200));
+        for at in [7_000, 8_000, 9_000] {
+            assert!(feed(&mut m, at, 211, 90, &c).fault.is_none());
+        }
+        // Inside the band from 10 s; the re-application settles at 12.5 s.
+        let mut resolved = None;
+        for at in steps(10_000, 15_000) {
+            let update = feed(&mut m, at, 200, 90, &c);
+            assert!(update.fault.is_none(), "no repeat deviation at {at}");
+            if at < 15_000 {
+                assert!(update.resolved.is_none(), "not yet resolved at {at}");
+            } else {
+                resolved = update.resolved;
+            }
+        }
+        let resolved = resolved.expect("5 s in band resolves the fault");
+        assert_eq!(resolved.by, ResolutionBy::Retry);
+        assert_eq!(resolved.at, t(15_000));
+        assert_eq!(m.open_fault(), None);
+    }
+
+    #[test]
+    fn a_retry_that_moves_the_power_without_reaching_the_target_is_no_response_no_more() {
+        // The repeat probe of `no_response` asks whether the retry moved the
+        // power at all: a shift of 20 W is a response even though 170 W is
+        // still outside the 200 W band, so no second detection is reported.
+        let mut m = FaultMonitor::new();
+        target(&mut m, 0, 150);
+        let c = ctx();
+        for at in [1_000, 2_000, 3_000, 4_000, 5_000] {
+            feed(&mut m, at, 150, 90, &c);
+        }
+        m.on_target_command(t(6_000), watts(200));
+        m.on_target_acknowledged(t(6_000), watts(200));
+        for at in steps(7_000, 15_000) {
+            assert!(feed(&mut m, at, 150, 90, &c).fault.is_none());
+        }
+        assert_eq!(
+            feed(&mut m, 16_000, 150, 90, &c).fault.map(|f| f.fault),
+            Some(Fault::NoResponse)
+        );
+        // The retry re-writes 200 W at 16.5 s; the trainer moves to 170 W.
+        m.on_target_acknowledged(t(16_500), watts(200));
+        let events = m.events().len();
+        for at in steps(17_000, 27_000) {
+            let update = feed(&mut m, at, 170, 90, &c);
+            assert!(update.fault.is_none(), "the retry did respond at {at}");
+        }
+        assert_eq!(m.events().len(), events, "no second detection is recorded");
+        assert_eq!(
+            m.open_fault(),
+            Some(Fault::NoResponse),
+            "170 W is still outside the 200 W band"
+        );
+    }
+
+    #[test]
+    fn only_deviation_and_no_response_are_decided_again_after_a_reapplication() {
+        // A write_timeout is not a detection rule: a re-applied target that
+        // settles outside the band raises no deviation under it.
+        let mut m = FaultMonitor::new();
+        target(&mut m, 0, 200);
+        let c = ctx();
+        m.note_fault(t(5_000), Fault::WriteTimeout, watts(200), None, true);
+        m.on_target_acknowledged(t(5_500), watts(200));
+        for at in steps(6_000, 15_000) {
+            let update = feed(&mut m, at, 250, 90, &c);
+            assert!(update.fault.is_none(), "no re-decision at {at}");
+        }
+        assert_eq!(m.open_fault(), Some(Fault::WriteTimeout));
+    }
 }

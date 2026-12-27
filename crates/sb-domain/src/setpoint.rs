@@ -321,16 +321,24 @@ impl SetpointMachine {
     }
 
     /// A target re-applied after a reconnect was acknowledged (DEV-07, ERG-03
-    /// §9.8 step 3): the machine re-enters `requested` from `warned` (or from
-    /// a ladder state), waiting for the settling window and the band to apply
-    /// it. A paused diversion is left alone — reconnect never resumes a
+    /// §9.8 step 3, §9.2 rule 3): the machine re-enters `requested` from
+    /// `warned` (or from a ladder state) as a **fresh attempt** — the retry
+    /// count resets to the re-applied write (write 1, §9.4 "Reconnect —
+    /// counter resets"), so the old ladder or fault stand does not run on. The
+    /// target is applied only when the settling window ends inside the band.
+    /// A paused or SIM diversion is left alone — reconnect never resumes a
     /// paused ride.
     pub fn reconnected_acknowledged(&mut self) {
         if matches!(
             self.state,
-            SetpointState::Warned | SetpointState::Retrying | SetpointState::Advisory
+            SetpointState::Requested
+                | SetpointState::Drift
+                | SetpointState::Retrying
+                | SetpointState::Advisory
+                | SetpointState::Warned
         ) {
             self.state = SetpointState::Requested;
+            self.writes = 1;
         }
     }
 
@@ -691,5 +699,271 @@ mod tests {
         assert_eq!(m.attempts().len(), 3);
         assert_eq!(m.attempts()[2].write, 1);
         assert_eq!(m.attempts()[2].target, watts(250));
+    }
+
+    #[test]
+    fn every_fault_code_carries_its_table_word_and_class() {
+        // §9.3 table: the fault code and the class that decides the retry path.
+        let cases: &[(Fault, &str, FaultClass)] = &[
+            (Fault::Deviation, "deviation", FaultClass::Transient),
+            (Fault::NoResponse, "no_response", FaultClass::Transient),
+            (Fault::WriteTimeout, "write_timeout", FaultClass::Transient),
+            (
+                Fault::OperationFailed,
+                "operation_failed",
+                FaultClass::Transient,
+            ),
+            (Fault::LinkLost, "link_lost", FaultClass::Transient),
+            (Fault::Unsupported, "unsupported", FaultClass::Permanent),
+            (
+                Fault::InvalidParameter,
+                "invalid_parameter",
+                FaultClass::Permanent,
+            ),
+            (Fault::NotPermitted, "not_permitted", FaultClass::Permanent),
+            (Fault::DeviceFault, "device_fault", FaultClass::Permanent),
+        ];
+        for &(fault, word, class) in cases {
+            assert_eq!(fault.as_str(), word);
+            assert_eq!(fault.class(), class, "{word} class");
+        }
+    }
+
+    #[test]
+    fn the_default_machine_is_the_fresh_idle_machine() {
+        let m = SetpointMachine::default();
+        assert_eq!(m.state(), SetpointState::Idle);
+        assert_eq!(m.target(), None);
+        assert_eq!(m.writes(), 0);
+        assert_eq!(m.diverted(), None);
+        assert!(m.attempts().is_empty());
+        assert!(!m.is_enforcing(), "an idle machine enforces nothing");
+    }
+
+    #[test]
+    fn the_retry_delay_of_retry_zero_is_no_delay_and_the_cap_holds_above_six() {
+        // §9.4: 0.5, 1, 2, 4, 8 s and the 15 s cap from write 6 on.
+        assert_eq!(retry_delay(0), Duration::ZERO);
+        assert_eq!(retry_delay(6), BACKOFF_CAP);
+        assert_eq!(retry_delay(7), BACKOFF_CAP);
+        assert_eq!(retry_delay(u8::MAX), BACKOFF_CAP);
+    }
+
+    #[test]
+    fn a_target_is_applied_when_the_settling_window_of_a_retry_ends_in_the_band() {
+        // §9.2: an acknowledged retry still needs the band after settling.
+        let mut m = SetpointMachine::new();
+        m.command(watts(200)).unwrap();
+        m.settled_in_band();
+        assert_eq!(m.writes(), 0, "an applied target has no ladder running");
+        m.settled_in_band();
+        assert_eq!(
+            m.state(),
+            SetpointState::Applied,
+            "settling does not leave an applied machine"
+        );
+
+        // A second target fails once: the ladder runs, and a settling window
+        // that ends inside the band applies it silently.
+        m.command(watts(220)).unwrap();
+        assert_eq!(m.fault(Fault::WriteTimeout, true).unwrap().as_millis(), 500);
+        assert_eq!(m.state(), SetpointState::Retrying);
+        assert_eq!(m.writes(), 2);
+        m.retry_acknowledged();
+        assert_eq!(m.state(), SetpointState::Requested);
+        assert_eq!(m.writes(), 2, "the ack alone keeps the ladder number");
+        m.settled_in_band();
+        assert_eq!(m.state(), SetpointState::Applied);
+        assert_eq!(m.writes(), 0);
+
+        // An idle machine has nothing that could settle.
+        let mut idle = SetpointMachine::new();
+        idle.settled_in_band();
+        assert_eq!(idle.state(), SetpointState::Idle);
+    }
+
+    #[test]
+    fn a_retry_that_loses_recoverability_warns_at_once() {
+        // §9.7: C2 false stops the ladder; only the two actions remain.
+        let mut m = SetpointMachine::new();
+        m.command(watts(200)).unwrap();
+        m.settled_in_band();
+        m.fault(Fault::Deviation, true);
+        assert_eq!(m.state(), SetpointState::Retrying);
+        assert_eq!(m.retry(false), None, "no further retry is scheduled");
+        assert_eq!(m.state(), SetpointState::Warned);
+    }
+
+    #[test]
+    fn retry_acknowledged_keeps_the_ladder_count_and_only_moves_a_running_ladder() {
+        let mut m = SetpointMachine::new();
+        m.command(watts(200)).unwrap();
+        m.settled_in_band();
+        m.fault(Fault::Deviation, true);
+        assert_eq!(m.writes(), 2);
+        m.retry_acknowledged();
+        assert_eq!(m.state(), SetpointState::Requested);
+        assert_eq!(m.writes(), 2, "used while a fault is open: count kept");
+        // The acknowledgement of an applied target is not a retry ack.
+        m.settled_in_band();
+        m.retry_acknowledged();
+        assert_eq!(m.state(), SetpointState::Applied);
+    }
+
+    #[test]
+    fn retry_succeeded_on_a_warned_machine_closes_the_notice_silently() {
+        // ERG-01: a retry applied and held closes the notice with no click,
+        // even after the ladder escalated to `warned`.
+        let mut m = SetpointMachine::new();
+        m.command(watts(200)).unwrap();
+        m.settled_in_band();
+        m.fault(Fault::Unsupported, true);
+        assert_eq!(m.state(), SetpointState::Warned);
+        m.retry_succeeded();
+        assert_eq!(m.state(), SetpointState::Applied);
+        assert_eq!(m.writes(), 0);
+        assert_eq!(m.diverted(), None);
+        // A machine that is already applied is not moved by a late success.
+        m.retry_succeeded();
+        assert_eq!(m.state(), SetpointState::Applied);
+        assert_eq!(m.writes(), 0);
+    }
+
+    #[test]
+    fn pause_without_a_target_keeps_the_machine_idle() {
+        let mut m = SetpointMachine::new();
+        m.pause();
+        assert_eq!(m.state(), SetpointState::Idle);
+        assert_eq!(m.diverted(), None, "nothing to freeze before a target");
+        // Pause of an applied target freezes it in `diverted`.
+        m.command(watts(200)).unwrap();
+        m.pause();
+        assert_eq!(m.state(), SetpointState::Diverted);
+        assert_eq!(m.diverted(), Some(Diverted::Paused));
+    }
+
+    #[test]
+    fn resolve_closes_an_open_notice_and_clears_the_diversion() {
+        // §9.2 table: `resolved` is entered from advisory, warned and diverted.
+        let mut m = SetpointMachine::new();
+        m.command(watts(200)).unwrap();
+        m.settled_in_band();
+        m.resolve();
+        assert_eq!(m.state(), SetpointState::Applied, "nothing to resolve");
+
+        m.fault(Fault::Deviation, true);
+        while !matches!(m.state(), SetpointState::Advisory) {
+            m.retry(true);
+        }
+        m.resolve();
+        assert_eq!(m.state(), SetpointState::Resolved);
+        assert_eq!(m.diverted(), None);
+        assert!(!m.is_enforcing(), "a resolved machine enforces nothing");
+
+        let mut warned = SetpointMachine::new();
+        warned.command(watts(200)).unwrap();
+        warned.fault(Fault::Unsupported, true);
+        assert_eq!(warned.state(), SetpointState::Warned);
+        warned.resolve();
+        assert_eq!(warned.state(), SetpointState::Resolved);
+
+        let mut paused = SetpointMachine::new();
+        paused.command(watts(200)).unwrap();
+        paused.pause();
+        assert_eq!(paused.diverted(), Some(Diverted::Paused));
+        paused.resolve();
+        assert_eq!(paused.state(), SetpointState::Resolved);
+        assert_eq!(
+            paused.diverted(),
+            None,
+            "the diversion closes with the notice"
+        );
+
+        let mut idle = SetpointMachine::new();
+        idle.resolve();
+        assert_eq!(idle.state(), SetpointState::Idle);
+    }
+
+    #[test]
+    fn a_reconnect_acknowledgement_is_a_fresh_attempt_not_the_old_ladder() {
+        // DEV-07 / §9.2 rule 3 / §9.4: on `ready` the retry count resets and
+        // the last target is re-applied through `requested` — a fresh attempt,
+        // not a continuation of the old ladder or fault stand.
+        let mut m = SetpointMachine::new();
+        m.command(watts(200)).unwrap();
+        m.settled_in_band();
+        m.fault(Fault::Deviation, true);
+        while !matches!(m.state(), SetpointState::Advisory) {
+            m.retry(true);
+        }
+        assert!(
+            m.writes() >= MAX_WRITES_PER_TARGET,
+            "the ladder is spent before the reconnect"
+        );
+
+        m.reconnected_acknowledged();
+        assert_eq!(
+            m.state(),
+            SetpointState::Requested,
+            "the re-applied target waits for settling and the band"
+        );
+        assert_eq!(
+            m.writes(),
+            1,
+            "the re-applied write is write 1 of a fresh ladder"
+        );
+        // The next failure asks for 0.5 s again, not the 15 s advisory cap.
+        assert_eq!(
+            m.fault(Fault::WriteTimeout, true).unwrap().as_millis(),
+            500,
+            "the fresh ladder starts at 0.5 s again"
+        );
+        assert_eq!(m.writes(), 2);
+
+        // The same restart out of `warned`.
+        let mut warned = SetpointMachine::new();
+        warned.command(watts(200)).unwrap();
+        warned.settled_in_band();
+        warned.fault(Fault::Unsupported, true);
+        assert_eq!(warned.state(), SetpointState::Warned);
+        warned.reconnected_acknowledged();
+        assert_eq!(warned.state(), SetpointState::Requested);
+        assert_eq!(warned.writes(), 1);
+
+        // And out of a half-walked ladder whose retry ack left the old count.
+        let mut walking = SetpointMachine::new();
+        walking.command(watts(200)).unwrap();
+        walking.settled_in_band();
+        walking.fault(Fault::Deviation, true);
+        assert_eq!(walking.retry(true).unwrap().as_millis(), 1_000);
+        assert_eq!(walking.writes(), 3);
+        walking.retry_acknowledged();
+        assert_eq!(walking.state(), SetpointState::Requested);
+        walking.reconnected_acknowledged();
+        assert_eq!(walking.state(), SetpointState::Requested);
+        assert_eq!(
+            walking.writes(),
+            1,
+            "reconnect never resumes the old ladder count"
+        );
+    }
+
+    #[test]
+    fn a_reconnect_never_resumes_a_paused_or_sim_diverted_ride() {
+        let mut paused = SetpointMachine::new();
+        paused.command(watts(200)).unwrap();
+        paused.settled_in_band();
+        paused.pause();
+        paused.reconnected_acknowledged();
+        assert_eq!(paused.state(), SetpointState::Diverted);
+        assert_eq!(paused.diverted(), Some(Diverted::Paused));
+
+        let mut sim = SetpointMachine::new();
+        sim.command(watts(200)).unwrap();
+        sim.settled_in_band();
+        sim.release_to_sim();
+        sim.reconnected_acknowledged();
+        assert_eq!(sim.state(), SetpointState::Idle);
+        assert_eq!(sim.diverted(), Some(Diverted::Sim));
     }
 }
