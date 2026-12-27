@@ -234,11 +234,11 @@ describe("Cluster helpers", () => {
     const dto = defaultState();
     const data = refusalForMessage(dto, "Pixel 8", "refused: data version mismatch");
     expect(data?.title).toBe("Cannot join — data version");
-    expect(data?.body).toContain("35");
+    expect(data?.body).toContain("36");
     expect(data?.body).toContain("Pixel 8");
     const protocol = refusalForMessage(dto, "Pixel 8", "Protocol Version 2 not supported");
     expect(protocol?.title).toBe("Cannot join — protocol version");
-    expect(protocol?.body).toContain("1");
+    expect(protocol?.body).toContain("2");
     expect(refusalForMessage(dto, "Pixel 8", "wrong code")).toBeNull();
     const withoutDto = refusalForMessage(null, "Pixel 8", "data version mismatch");
     expect(withoutDto?.body).toContain("0");
@@ -841,7 +841,7 @@ describe("Cluster enter-the-code dialog", () => {
     expect(form?.querySelector(".sb-dialog-form__title")?.textContent).toBe(
       "Cannot join — data version"
     );
-    expect(form?.querySelector(".sb-dialog-form__body")?.textContent).toContain("35");
+    expect(form?.querySelector(".sb-dialog-form__body")?.textContent).toContain("36");
     expect(form?.querySelector(".sb-screen-cluster__refusal-footer")?.textContent).toBe(
       "Nothing was written · your store stays usable"
     );
@@ -878,7 +878,7 @@ describe("Cluster enter-the-code dialog", () => {
     expect(form?.querySelector(".sb-dialog-form__title")?.textContent).toBe(
       "Cannot join — protocol version"
     );
-    expect(form?.querySelector(".sb-dialog-form__body")?.textContent).toContain("1");
+    expect(form?.querySelector(".sb-dialog-form__body")?.textContent).toContain("2");
     // The refusal dialog's Close primary
     const refusalShell = [...screen.querySelectorAll("sb-dialog-shell")].find(
       (shell) => shell.querySelector(".sb-screen-cluster__refusal-footer") !== null
