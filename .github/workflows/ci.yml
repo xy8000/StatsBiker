@@ -213,6 +213,8 @@ jobs:
         run: cargo test -p sb-shell-laptop --features sim --test sync_core
       - name: No third-party call by default (BE-76, PLT-11) — a fresh install, a ride with every switch off and an unreachable destination make zero requests
         run: cargo test -p sb-shell-laptop --features sim --test no_outbound
+      - name: Linux rehearsal (BE-87) — upload -> restart -> conflict -> repair -> delete -> backup -> restore -> restore starters -> migrate with a backup
+        run: cargo test -p sb-shell-laptop --features sim --test connect_linux
 
   # Operator 2026-12-19: 80 % line coverage is a merge gate enforced in this
   # workflow (PRs #128 Codecov and #129 SonarCloud coverage were closed).
