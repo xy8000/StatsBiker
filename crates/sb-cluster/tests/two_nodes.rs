@@ -289,9 +289,15 @@ fn a_paired_device_rejoins_without_a_code_using_only_the_pin() {
         rejoined.link_of(&host_id).0,
         "rejoin connects without a code"
     );
+    // The rejoin uses the pinned certificate and the connection is live.
     assert!(wait_until(2_000, || host.snapshot().link_of(&joiner_id).0));
     assert_eq!(host.snapshot().paired.len(), 1);
     assert_eq!(joiner.snapshot().paired.len(), 1);
+    // Connecting while already connected replaces the link (the old stream is
+    // closed and the new one stays live).
+    let again = joiner.service.connect(&host_id);
+    assert!(again.link_of(&host_id).0);
+    assert!(wait_until(2_000, || host.snapshot().link_of(&joiner_id).0));
 }
 
 #[test]
@@ -631,6 +637,58 @@ fn an_untrusted_rejoin_a_listen_intent_and_a_bad_pairing_frame_are_refused_with_
 }
 
 #[test]
+fn a_non_hello_first_frame_and_an_unknown_platform_are_handled_without_a_store_write() {
+    let clock = clock_at(12_500_000);
+    let host = node_with("LP-XPS 15", ClusterPlatform::Laptop, clock.clone(), 35);
+    let intruder = generate_device_certificate("garbage-device").unwrap();
+    let port = host.service.port();
+
+    // A first frame that is not Hello closes the connection silently.
+    let (mut conn, _der) = TlsConn::dial(
+        "127.0.0.1",
+        port,
+        &intruder.cert_der,
+        &intruder.key_der,
+        None,
+    )
+    .unwrap();
+    conn.write_frame(&Frame::Ping).unwrap();
+    assert!(conn.read_frame().is_err());
+    conn.shutdown();
+
+    // An unknown platform word falls back to this device's platform and the
+    // rejoin of the untrusted peer is refused with a reason.
+    let (mut conn, _der) = TlsConn::dial(
+        "127.0.0.1",
+        port,
+        &intruder.cert_der,
+        &intruder.key_der,
+        None,
+    )
+    .unwrap();
+    conn.write_frame(&Frame::Hello {
+        proto: 1,
+        data: 35,
+        device_id: "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee".to_string(),
+        name: "Mystery".to_string(),
+        platform: "tv".to_string(),
+        port: 1111,
+        intent: HelloIntent::Rejoin,
+    })
+    .unwrap();
+    let reply = conn.read_frame().unwrap();
+    assert!(matches!(reply, Frame::Refuse { .. }), "{reply:?}");
+    conn.shutdown();
+    assert!(wait_until(2_000, || {
+        host.snapshot().refused.iter().any(|row| {
+            row.device_id == "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+                && row.platform == ClusterPlatform::Laptop
+                && row.reason == RefusalReason::NotInTrustList
+        })
+    }));
+}
+
+#[test]
 fn invalid_inputs_and_unreachable_or_missing_peers_leave_the_state_unchanged() {
     let clock = clock_at(13_000_000);
     let host = node_with("LP-XPS 15", ClusterPlatform::Laptop, clock.clone(), 35);
@@ -709,6 +767,21 @@ fn invalid_inputs_and_unreachable_or_missing_peers_leave_the_state_unchanged() {
         addresses: Vec::new(),
         transport: ClusterTransportKind::Unknown,
     });
+    let state = joiner.service.connect(&host_id);
+    assert!(!state.link_of(&host_id).0);
+    assert_eq!(
+        state
+            .refused
+            .iter()
+            .find(|row| row.device_id == host_id)
+            .map(|row| row.reason),
+        Some(RefusalReason::NotInTrustList)
+    );
+
+    // The host drops the trust row; a rejoin from the still-paired joiner is
+    // refused with the reason and recorded on the joiner side.
+    joiner.discovery.inject(host.advert());
+    host.service.unpair(&joiner_id);
     let state = joiner.service.connect(&host_id);
     assert!(!state.link_of(&host_id).0);
     assert_eq!(

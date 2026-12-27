@@ -152,9 +152,10 @@ impl Inner {
     }
 
     fn send_frame(&self, conn: &mut TlsConn, frame: &Frame) -> bool {
-        let sent = conn.write_frame(frame).is_ok();
+        // Log before the write: the peer's frame log is read right after it
+        // receives the frame, so the entry must exist by then.
         self.log_frame("tx", frame);
-        sent
+        conn.write_frame(frame).is_ok()
     }
 
     fn record_refused(
