@@ -777,7 +777,7 @@ describe("Settings read-only cards (fresh store)", () => {
 
     // Every card is the same template: no role, no tabindex, not clickable.
     const cards = [...screen.querySelectorAll<SettingsCard>("sb-settings-card")];
-    expect(cards).toHaveLength(12);
+    expect(cards).toHaveLength(13);
     expect(
       cards.map((element) =>
         [...element.classList].find((name) => name.startsWith("sb-screen-settings__"))
@@ -792,6 +792,7 @@ describe("Settings read-only cards (fresh store)", () => {
       "sb-screen-settings__connection-log",
       "sb-screen-settings__sync",
       "sb-screen-settings__privacy",
+      "sb-screen-settings__cluster",
       "sb-screen-settings__backup",
       "sb-screen-settings__diagnostics",
       "sb-screen-settings__setup"

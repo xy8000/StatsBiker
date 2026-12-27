@@ -42,7 +42,12 @@
  * the shell enters it from boot while `setup_state` answers `firstRun: true`
  * (the entry step on the way to Home) and the Settings `Setup` card re-opens
  * it, so it remembers its origin like the other settings entries (home when
- * unknown — the first-run entry).
+ * unknown — the first-run entry). `cluster` (Cluster-Sync-MVP UI card, plan
+ * §4.1) is the LAN cluster device-management surface (THIS DEVICE, NEARBY,
+ * PAIRED DEVICES, REFUSED, WHAT TRUST MEANS plus the pairing code and the
+ * enter-the-code dialog), entered from the Settings `Cluster` card in both
+ * widths, so it remembers its origin like the other settings entries (home
+ * when unknown) and renders the same screen compact and wide.
  */
 export type RouteName =
   | "home"
@@ -60,7 +65,8 @@ export type RouteName =
   | "audit"
   | "diagnostics"
   | "errorReports"
-  | "setup";
+  | "setup"
+  | "cluster";
 
 export interface ScreenContext {
   /** The route this screen is mounted for. */

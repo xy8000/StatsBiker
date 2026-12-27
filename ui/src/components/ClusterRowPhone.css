@@ -1,0 +1,81 @@
+/* cmp / cluster-row-phone -> ClusterRowPhone
+ *
+ * Master 358 x 64 (component-contract "Local cluster"): the 8 px scan dot, the
+ * name 15/600 over the meta line 12/400, the state word 12/600 at the row end
+ * and the full-width 1 px color.border.subtle rule. DSN-10 decision 3 ("a role
+ * never rests on hue"): the state word carries the message.
+ *
+ * Fluid width (NFR-63): 358 is the master board, the row stretches to its
+ * column; a long name or meta wraps and grows the row (style-guide §7 rule 1).
+ */
+
+.sb-cluster-row-phone {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) auto;
+  grid-template-areas:
+    "dot name state"
+    ". meta state"
+    "rule rule rule";
+  align-items: center;
+  row-gap: var(--space-1);
+  column-gap: var(--space-2);
+  inline-size: 100%;
+  min-inline-size: 0;
+  /* 64 px master row (space-8). */
+  min-block-size: var(--space-8);
+  padding-block: var(--space-2);
+}
+
+.sb-cluster-row-phone [hidden] {
+  display: none;
+}
+
+/* 8 px scan dot (cmp / cluster-row-phone master; space-2 = 8 px). */
+.sb-cluster-row-phone__dot {
+  grid-area: dot;
+  inline-size: var(--space-2);
+  block-size: var(--space-2);
+  border-radius: var(--radius-full);
+  background-color: var(--color-status-success);
+}
+
+.sb-cluster-row-phone__name {
+  grid-area: name;
+  min-inline-size: 0;
+  /* name 15/600 (type.body at the 600 weight). */
+  font-size: var(--type-body);
+  font-weight: 600;
+  line-height: 1.3334;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.sb-cluster-row-phone__meta {
+  grid-area: meta;
+  min-inline-size: 0;
+  /* type.label 12/400/16 (style-guide §3). */
+  font-size: var(--type-label);
+  font-weight: 400;
+  line-height: 1.3334;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sb-cluster-row-phone__state {
+  grid-area: state;
+  min-inline-size: 0;
+  /* type.label 12/600/16: the state word, never colour alone. */
+  font-size: var(--type-label);
+  font-weight: 600;
+  line-height: 1.3334;
+  color: var(--color-text-primary);
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+
+.sb-cluster-row-phone__rule {
+  grid-area: rule;
+  block-size: 1px;
+  margin-block-start: var(--space-1);
+  background-color: var(--color-border-subtle);
+}

@@ -1,0 +1,15 @@
+{
+  "thisDevice": {
+    "id": "9c1f4a2b7d8e3f6051a2b3c4d5e6f708",
+    "shortId": "8f3c",
+    "name": "LP-XPS 15",
+    "platform": "laptop",
+    "transport": "wired"
+  },
+  "nearby": [],
+  "paired": [],
+  "refused": [],
+  "pairing": null,
+  "protocolVersion": 1,
+  "dataVersion": 35
+}

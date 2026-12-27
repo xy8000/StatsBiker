@@ -71,6 +71,7 @@ import { SbElement } from "./lib/element";
 import { APP_VERSION } from "./version.generated";
 import * as AuditLog from "./screens/AuditLog";
 import * as ChooseWorkout from "./screens/ChooseWorkout";
+import * as Cluster from "./screens/Cluster";
 import * as Devices from "./screens/Devices";
 import * as Diagnostics from "./screens/Diagnostics";
 import * as ErrorReports from "./screens/ErrorReports";
@@ -125,7 +126,8 @@ export const ROUTE_TABLE: readonly {
   { name: "audit", back: null },
   { name: "diagnostics", back: null },
   { name: "errorReports", back: null },
-  { name: "setup", back: null }
+  { name: "setup", back: null },
+  { name: "cluster", back: null }
 ];
 
 export const ROUTES: readonly RouteName[] = ROUTE_TABLE.map((spec) => spec.name);
@@ -147,7 +149,8 @@ export const SCREENS: Record<RouteName, Screen> = {
   audit: AuditLog,
   diagnostics: Diagnostics,
   errorReports: ErrorReports,
-  setup: Setup
+  setup: Setup,
+  cluster: Cluster
 };
 
 /** The poll cadence on the workout route (NFR-09: ≤ 200 ms sample-to-screen). */
@@ -223,7 +226,8 @@ export const WIDE_ROUTES: readonly RouteName[] = [
   "audit",
   "diagnostics",
   "errorReports",
-  "setup"
+  "setup",
+  "cluster"
 ];
 
 /**
@@ -263,7 +267,8 @@ const WIDE_NAV_BY_ROUTE: Partial<Record<RouteName, string>> = {
   audit: "settings",
   diagnostics: "settings",
   errorReports: "settings",
-  setup: "settings"
+  setup: "settings",
+  cluster: "settings"
 };
 
 /**
@@ -287,7 +292,8 @@ const WIDE_TITLE_KEYS: Readonly<Record<RouteName, StringKey>> = {
   audit: "screens.auditLog.title",
   diagnostics: "screens.diagnostics.title",
   errorReports: "screens.errorReports.title",
-  setup: "screens.setup.title"
+  setup: "screens.setup.title",
+  cluster: "screens.cluster.title"
 };
 
 /**
@@ -297,7 +303,7 @@ const WIDE_TITLE_KEYS: Readonly<Record<RouteName, StringKey>> = {
  * a stored ride opened from History (the `#rideContext` below) — the live
  * `Ride complete` has no back.
  */
-const WIDE_BACK_ROUTES: readonly RouteName[] = ["preRide", "freeRideStart", "pair", "sync", "audit", "diagnostics", "errorReports", "setup"];
+const WIDE_BACK_ROUTES: readonly RouteName[] = ["preRide", "freeRideStart", "pair", "sync", "audit", "diagnostics", "errorReports", "setup", "cluster"];
 
 const SESSION_RUNNING = "running";
 const BACK_ACTION = "back";
@@ -456,6 +462,10 @@ export class SbAppShell extends SbElement {
   // through its card, Home on the first-run entry (`#setupOrigin`, home when
   // unknown — the settings rule and the first-run step on the way to Home).
   #setupOrigin: RouteName | null = null;
+  // The cluster screen's back edge (Cluster-Sync-MVP UI card): Settings when
+  // entered through its card (`#clusterOrigin`, home when unknown — the
+  // settings rule).
+  #clusterOrigin: RouteName | null = null;
   // True while this shell started a ride that has not finished yet (UI-24):
   // the Ride nav item / tab returns to that ride instead of starting a new
   // free ride.
@@ -509,7 +519,8 @@ export class SbAppShell extends SbElement {
       this.#route !== "sync" &&
       this.#route !== "diagnostics" &&
       this.#route !== "errorReports" &&
-      this.#route !== "setup"
+      this.#route !== "setup" &&
+      this.#route !== "cluster"
     ) {
       this.#settingsOrigin = this.#route;
     }
@@ -536,6 +547,9 @@ export class SbAppShell extends SbElement {
     // The setup screen remembers where it was opened from (Settings through
     // its card; the first-run entry has Home as its origin — UI-47).
     if (next === "setup" && isRoute(this.#route)) this.#setupOrigin = this.#route;
+    // The cluster screen remembers where it was opened from (Settings through
+    // its card; Cluster-Sync-MVP UI card).
+    if (next === "cluster" && isRoute(this.#route)) this.#clusterOrigin = this.#route;
     // The opened ride belongs to the summary route: leaving that route drops
     // it so the live summary never inherits a ride id (UI-27, UI-28).
     if (this.#rideContext !== null && next !== this.#rideContext.route) {
@@ -636,6 +650,7 @@ export class SbAppShell extends SbElement {
     this.#diagnosticsOrigin = null;
     this.#errorReportsOrigin = null;
     this.#setupOrigin = null;
+    this.#clusterOrigin = null;
     this.#stopRailPoll();
     this.#stopPoll();
     this.#unmountScreen();
@@ -773,6 +788,7 @@ export class SbAppShell extends SbElement {
     if (this.#route === "diagnostics") return this.#diagnosticsOrigin ?? "home";
     if (this.#route === "errorReports") return this.#errorReportsOrigin ?? "home";
     if (this.#route === "setup") return this.#setupOrigin ?? "home";
+    if (this.#route === "cluster") return this.#clusterOrigin ?? "home";
     if (this.#route === "summary" && this.#rideContext?.route === "summary") return "history";
     return backRouteOf(this.#route);
   }

@@ -68,7 +68,12 @@ describe("fixture transport", () => {
       "backup-newer",
       "first-run",
       "setup-rows",
-      "imported"
+      "imported",
+      "cluster",
+      "cluster-empty",
+      "cluster-pairing",
+      "cluster-connected",
+      "cluster-refused"
     ]);
     expect(isFixtureSetName("default")).toBe(true);
     expect(isFixtureSetName("notice")).toBe(true);
@@ -333,7 +338,14 @@ describe("fixture transport", () => {
       "complete_setup",
       "open_permission_settings",
       "set_screen_awake",
-      "leave_app"
+      "leave_app",
+      "cluster_state",
+      "cluster_start_pairing",
+      "cluster_cancel_pairing",
+      "cluster_pair_with_code",
+      "cluster_connect",
+      "cluster_disconnect",
+      "cluster_unpair"
     ]);
 
     const transport = createFixtureTransport("default");

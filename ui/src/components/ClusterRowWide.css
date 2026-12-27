@@ -1,0 +1,98 @@
+/* cmp / cluster-row-wide -> ClusterRowWide
+ *
+ * Master 1152 x 56 (component-contract "Local cluster"): a seven-column grid —
+ * the scan dot, then name 16/600 (type.body 15/600, the 18 px section step
+ * carries no 16), role 12/600, owns 13/400, controls 13/400, fence 12/400 and
+ * the state word 12/600 — over the full-width 1 px color.border.subtle rule.
+ * DSN-10 decision 3 ("a role never rests on hue"): the dot is the scan aid,
+ * the state word carries the message (style-guide §20 rule 3).
+ *
+ * Fluid width (NFR-63): 1152 is the master board, the row stretches to its
+ * column; a long value wraps instead of truncating (style-guide §7 rule 1).
+ * [hidden] is honoured explicitly for a collapsed slot.
+ */
+
+.sb-cluster-row-wide {
+  display: grid;
+  grid-template-columns:
+    8px minmax(0, 1.6fr) minmax(0, 0.8fr) minmax(0, 1fr)
+    minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.2fr);
+  align-items: center;
+  column-gap: var(--space-4);
+  inline-size: 100%;
+  min-inline-size: 0;
+  /* 56 px master row. */
+  min-block-size: 56px;
+  padding-block: var(--space-2);
+}
+
+.sb-cluster-row-wide [hidden] {
+  display: none;
+}
+
+/* 8 px scan dot (cmp / cluster-row-wide master; space-2 = 8 px). */
+.sb-cluster-row-wide__dot {
+  inline-size: var(--space-2);
+  block-size: var(--space-2);
+  border-radius: var(--radius-full);
+  background-color: var(--color-status-success);
+}
+
+.sb-cluster-row-wide__name {
+  min-inline-size: 0;
+  /* name 16/600 in the master: type.body 15/600, no 16 px step exists. */
+  font-size: var(--type-body);
+  font-weight: 600;
+  line-height: 1.3334;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.sb-cluster-row-wide__role {
+  min-inline-size: 0;
+  /* type.label 12/600/16 (style-guide §3). */
+  font-size: var(--type-label);
+  font-weight: 600;
+  line-height: 1.3334;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.sb-cluster-row-wide__owns,
+.sb-cluster-row-wide__controls {
+  min-inline-size: 0;
+  /* type.body.small 13/400/18 (style-guide §3). */
+  font-size: var(--type-small);
+  font-weight: var(--type-body-small-weight);
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sb-cluster-row-wide__fence {
+  min-inline-size: 0;
+  /* type.label 12/400/16 (style-guide §3). */
+  font-size: var(--type-label);
+  font-weight: 400;
+  line-height: 1.3334;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sb-cluster-row-wide__state {
+  min-inline-size: 0;
+  /* type.label 12/600/16: the state word, never colour alone. */
+  font-size: var(--type-label);
+  font-weight: 600;
+  line-height: 1.3334;
+  color: var(--color-text-primary);
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+
+.sb-cluster-row-wide__rule {
+  grid-column: 1 / -1;
+  block-size: 1px;
+  margin-block-start: var(--space-2);
+  background-color: var(--color-border-subtle);
+}

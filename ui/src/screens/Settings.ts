@@ -117,6 +117,7 @@ import { t } from "../copy/strings";
 import { FtpStepper } from "../lib/ftpStepper";
 import {
   athleteSettings,
+  clusterState,
   connectionLogPreview,
   deleteExpiredRides,
   devicesState,
@@ -135,6 +136,7 @@ import {
   toErrorDto,
   type AthleteSettingsDto,
   type CapabilityRowDto,
+  type ClusterStateDto,
   type ConnectionLogExportDto,
   type ConnectionLogFormat,
   type ConnectionLogPreviewDto,
@@ -201,6 +203,9 @@ export const SETTINGS_ACTIONS = {
   connCancel: "connectionLogCancel",
   // issue 344: the Sync card — the one entry into the Sync screen (`sync` route).
   openSync: "openSync",
+  // Cluster-Sync-MVP: the Cluster card — the one entry into the cluster screen
+  // (`cluster` route) in both widths (DSN-10 entry, plan §4.3).
+  openCluster: "openCluster",
   // UI-42 (DSN-08, DATA-10, WKT-25): the `Backup & restore` card — the two
   // flow entries (UI-44) and the `Restore starter workouts` action (BE-74).
   backupNow: "backupNow",
@@ -388,6 +393,21 @@ export function syncCardActionLabel(dto: SyncStatusDto): string {
     : t("screens.settings.cards.sync.manage");
 }
 
+/**
+ * The Cluster card value (Cluster-Sync-MVP, DSN-10 entry): `No paired devices`
+ * while the trust list is empty, else `N paired · M connected` from
+ * `cluster_state()` — the paired row count and how many of them report a live
+ * link. Every number comes from the DTO (ADR-0006).
+ */
+export function clusterCardValue(dto: Pick<ClusterStateDto, "paired">): string {
+  const paired = Array.isArray(dto.paired) ? dto.paired : [];
+  if (paired.length === 0) return t("screens.settings.cards.cluster.noPaired");
+  const connected = paired.filter((peer) => peer.connected === true).length;
+  return `${paired.length} ${t("screens.settings.cards.cluster.paired")}${t(
+    "screens.settings.cards.cluster.join"
+  )}${connected} ${t("screens.settings.cards.cluster.connected")}`;
+}
+
 // ---- UI-42: the Backup & restore card (DATA-10, WKT-25) -------------------
 
 /**
@@ -563,6 +583,7 @@ interface SettingsParts {
   devicesCard: SettingsCard;
   connectionLogCard: SettingsCard;
   syncCard: SettingsCard;
+  clusterCard: SettingsCard;
   backupCard: SettingsCard;
   diagnosticsCard: SettingsCard;
   setupCard: SettingsCard;
@@ -698,6 +719,12 @@ export class ScreenSettings extends SbElement {
   #syncStatus: SyncStatusDto | null = null;
   #syncReadFailed = false;
 
+  // Cluster-Sync-MVP: the Cluster card (its own tolerant read outside
+  // load()'s Promise.all, like the Sync card — a failed read keeps the card
+  // and its Manage… entry standing).
+  #clusterInfo: ClusterStateDto | null = null;
+  #clusterReadFailed = false;
+
   // UI-42: the `Restore starter workouts` answer / error (WKT-25) and the
   // mounted backup/restore flow element (UI-44).
   #starterRestore: StarterRestoreDto | null = null;
@@ -802,6 +829,28 @@ export class ScreenSettings extends SbElement {
   set syncReadFailed(value: boolean) {
     this.#syncReadFailed = value;
     if (value) this.#syncStatus = null;
+    this.requestRender();
+  }
+
+  /** The cluster read (`cluster_state()`) the Cluster card renders, or null. */
+  get clusterInfo(): ClusterStateDto | null {
+    return this.#clusterInfo;
+  }
+
+  set clusterInfo(value: ClusterStateDto | null) {
+    this.#clusterInfo = value;
+    if (value !== null) this.#clusterReadFailed = false;
+    this.requestRender();
+  }
+
+  /** True when the `cluster_state()` read failed: the card stands with an empty value row. */
+  get clusterReadFailed(): boolean {
+    return this.#clusterReadFailed;
+  }
+
+  set clusterReadFailed(value: boolean) {
+    this.#clusterReadFailed = value;
+    if (value) this.#clusterInfo = null;
     this.requestRender();
   }
 
@@ -1007,6 +1056,7 @@ export class ScreenSettings extends SbElement {
     this.renderConnectionLogCard(parts);
     this.renderSyncCard(parts);
     this.renderRetentionCard(parts);
+    this.renderClusterCard(parts);
     this.renderBackupCard(parts);
     this.renderDiagnosticsCard(parts);
     this.renderSetupCard(parts);
@@ -1168,6 +1218,31 @@ export class ScreenSettings extends SbElement {
           ? t("screens.settings.cards.sync.manage")
           : syncCardActionLabel(status),
       actionName: SETTINGS_ACTIONS.openSync
+    });
+  }
+
+  /**
+   * The Cluster card (Cluster-Sync-MVP, DSN-10 entry, plan §4.3): the one
+   * entry into the cluster screen in both widths — `Manage…` -> `{ name:
+   * "openCluster", route: "cluster" }`. Value from `cluster_state()` (`N
+   * paired · M connected` or `No paired devices`), caption `Devices on this
+   * WLAN`. The read is tolerant like the Sync card: it stays hidden until its
+   * own read answered — or failed: then the card stands with an empty value
+   * row and the `Manage…` action, so the entry is never lost.
+   */
+  private renderClusterCard(parts: SettingsParts): void {
+    const info = this.#clusterInfo;
+    const failed = this.#clusterReadFailed;
+    parts.clusterCard.hidden = info === null && !failed;
+    if (info === null && !failed) return;
+    parts.clusterCard.applyProps({
+      label: t("screens.settings.cards.cluster.label"),
+      value: info === null ? "" : clusterCardValue(info),
+      unit: "",
+      caption: t("screens.settings.cards.cluster.caption"),
+      muted: info !== null && info.paired.length === 0,
+      actionLabel: t("screens.settings.cards.cluster.action"),
+      actionName: SETTINGS_ACTIONS.openCluster
     });
   }
 
@@ -1615,6 +1690,19 @@ export class ScreenSettings extends SbElement {
     if (this.#dto === null) return;
     if (this.#syncStatus === null && !this.#syncReadFailed) return;
     this.emit("sb-action", { name: SETTINGS_ACTIONS.openSync, route: "sync" });
+  }
+
+  /**
+   * The Cluster card's action (Cluster-Sync-MVP): one route in both widths —
+   * the cluster screen (`cluster`; the shell lights the Settings rail item and
+   * remembers Settings as the cluster origin). The card is hidden until its
+   * read answered or failed, so a click before that (or without the Settings
+   * DTO) is ignored.
+   */
+  private openClusterSurface(): void {
+    if (this.#dto === null) return;
+    if (this.#clusterInfo === null && !this.#clusterReadFailed) return;
+    this.emit("sb-action", { name: SETTINGS_ACTIONS.openCluster, route: "cluster" });
   }
 
   /**
@@ -2337,6 +2425,9 @@ export class ScreenSettings extends SbElement {
       case SETTINGS_ACTIONS.openSync:
         this.openSyncSurface();
         break;
+      case SETTINGS_ACTIONS.openCluster:
+        this.openClusterSurface();
+        break;
       case SETTINGS_ACTIONS.openDiagnostics:
         this.openDiagnosticsSurface();
         break;
@@ -2405,6 +2496,11 @@ export class ScreenSettings extends SbElement {
     const syncCard = document.createElement("sb-settings-card") as SettingsCard;
     syncCard.classList.add("sb-screen-settings__sync");
     syncCard.hidden = true;
+    // Cluster-Sync-MVP: the Cluster card — the one entry into the cluster
+    // screen (`cluster` route) in both widths.
+    const clusterCard = document.createElement("sb-settings-card") as SettingsCard;
+    clusterCard.classList.add("sb-screen-settings__cluster");
+    clusterCard.hidden = true;
     // UI-42: the Backup & restore card — one template, three actions in its
     // body slot (Back up now, Restore…, Restore starter workouts).
     const backupCard = document.createElement("sb-settings-card") as SettingsCard;
@@ -2468,6 +2564,7 @@ export class ScreenSettings extends SbElement {
       connectionLogCard,
       syncCard,
       privacyCard,
+      clusterCard,
       backupCard,
       diagnosticsCard,
       setupCard
@@ -2784,6 +2881,7 @@ export class ScreenSettings extends SbElement {
       devicesCard,
       connectionLogCard,
       syncCard,
+      clusterCard,
       backupCard,
       diagnosticsCard,
       setupCard,
@@ -2856,6 +2954,7 @@ if (!customElements.get("sb-screen-settings")) {
 let active: ScreenSettings | null = null;
 let loadToken = 0;
 let syncToken = 0;
+let clusterToken = 0;
 
 /**
  * Read `sync_status()` for the Sync card (issue 344): its own request and its own
@@ -2878,11 +2977,35 @@ function readSyncStatus(screen: ScreenSettings): void {
   );
 }
 
+/**
+ * Read `cluster_state()` for the Cluster card (Cluster-Sync-MVP): its own
+ * request and its own token, outside `load()`'s `Promise.all` — a shell or a
+ * failing command never costs the Cluster entry: a failure leaves the card
+ * standing with an empty value row and the `Manage…` action, and a late
+ * answer after unmount or a fresh load is dropped.
+ */
+function readClusterInfo(screen: ScreenSettings): void {
+  const token = ++clusterToken;
+  clusterState().then(
+    (info) => {
+      if (token !== clusterToken || active !== screen) return;
+      screen.clusterInfo = info;
+    },
+    () => {
+      if (token !== clusterToken || active !== screen) return;
+      screen.clusterReadFailed = true;
+    }
+  );
+}
+
 function load(screen: ScreenSettings): void {
   const token = ++loadToken;
   screen.syncStatus = null;
   screen.syncReadFailed = false;
   readSyncStatus(screen);
+  screen.clusterInfo = null;
+  screen.clusterReadFailed = false;
+  readClusterInfo(screen);
   Promise.all([
     athleteSettings(),
     retentionState(),
@@ -2932,6 +3055,7 @@ export function unmount(): void {
   if (active === null) return;
   loadToken += 1;
   syncToken += 1;
+  clusterToken += 1;
   active.retry = null;
   active.setHeader = null;
   active.remove();

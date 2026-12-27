@@ -1,0 +1,29 @@
+/* cmp / cluster-block -> ClusterBlock
+ *
+ * Master 1152 x 774 (component-contract "Local cluster"): the wide cluster
+ * surface inside the 1152 content column — a raised panel (color.bg.raised,
+ * 1 px color.border.subtle rule, radius.md) holding the screen's sections in
+ * one vertical column. Fluid width (NFR-63): 1152 is the master board and the
+ * column cap, the block stretches below it and grows with its sections.
+ * "A role never rests on hue" (DSN-10 decision 3) is honoured by the rows; the
+ * panel adds no colour of its own.
+ */
+
+.sb-cluster-block {
+  display: block;
+  inline-size: 100%;
+  max-inline-size: 1152px;
+  min-inline-size: 0;
+  margin-inline: auto;
+  background-color: var(--color-bg-raised);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.sb-cluster-block__content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  min-inline-size: 0;
+  padding: var(--space-5);
+}

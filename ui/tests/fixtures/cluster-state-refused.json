@@ -1,0 +1,41 @@
+{
+  "thisDevice": {
+    "id": "9c1f4a2b7d8e3f6051a2b3c4d5e6f708",
+    "shortId": "8f3c",
+    "name": "LP-XPS 15",
+    "platform": "laptop",
+    "transport": "wired"
+  },
+  "nearby": [
+    {
+      "deviceId": "c5e2f7a1b3d4e5f60718293a4b5c6d7e",
+      "shortId": "c5e2",
+      "name": "ThinkPad",
+      "platform": "laptop",
+      "transport": "wired",
+      "paired": false,
+      "connected": false,
+      "refusedReason": "not in the trust list"
+    }
+  ],
+  "paired": [],
+  "refused": [
+    {
+      "deviceId": "c5e2f7a1b3d4e5f60718293a4b5c6d7e",
+      "name": "ThinkPad",
+      "platform": "laptop",
+      "askedAtMs": 1798340000000,
+      "reason": "not in the trust list"
+    },
+    {
+      "deviceId": "d9a3b4c5e6f70819a2b3c4d5e6f70819",
+      "name": "OldPhone",
+      "platform": "phone",
+      "askedAtMs": 1798339800000,
+      "reason": "data version"
+    }
+  ],
+  "pairing": null,
+  "protocolVersion": 1,
+  "dataVersion": 35
+}

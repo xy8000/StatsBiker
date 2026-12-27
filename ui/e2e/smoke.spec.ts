@@ -152,6 +152,16 @@ const ROUTES: readonly RouteCase[] = [
     screen: "sb-screen-setup",
     header: "sb-screen-header-phone h1",
     title: "Set up StatsBiker"
+  },
+  // The cluster screen (Cluster-Sync-MVP UI card; DSN-10, DSN-13): loads at
+  // the six widths — inside the LaptopShell at ≥ 1200 px, as the compact
+  // phone screen below it — and the title is read at 390 px from the compact
+  // ScreenHeaderPhone.
+  {
+    route: "cluster",
+    screen: "sb-screen-cluster",
+    header: "sb-screen-header-phone h1",
+    title: "Cluster"
   }
 ];
 
