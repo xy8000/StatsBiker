@@ -1991,7 +1991,39 @@ export const strings = {
         // fallback. The refusal comes from the core (`secret store
         // unavailable`); the screen states it and keeps the entry form.
         noKeystore:
-          "This key cannot be saved here: no system keystore is available. The key is not kept, and sync will ask for it again."
+          "This key cannot be saved here: no system keystore is available. The key is not kept, and sync will ask for it again.",
+        // Strava (#455): every provider owns its line, its dialog copy and its
+        // action words. Strava connects with a manually entered OAuth access
+        // token (Operator decision 2026-12-27: no browser OAuth login).
+        strava: {
+          label: "OAuth access token",
+          title: "Strava access token",
+          purpose:
+            "StatsBiker sends your finished rides to Strava with this access token. It is kept in the system keystore and never shown again.",
+          fieldLabel: "Access token",
+          placeholder: "Strava access token",
+          saveKey: "Save token",
+          replaceKey: "Replace token",
+          required: "Enter the access token",
+          rejectedBody:
+            "Strava rejected the saved access token. Replace it, or disconnect Strava."
+        },
+        // Garmin Connect (#455): a Personal API key feeds the pull-only
+        // import — there is no upload switch, so its dialog offers no
+        // `Turn sync off`.
+        garmin: {
+          label: "Personal API key",
+          title: "Garmin personal API key",
+          purpose:
+            "StatsBiker imports your Garmin Connect activities with this personal API key. It is kept in the system keystore and never shown again.",
+          fieldLabel: "Personal API key",
+          placeholder: "Garmin Connect personal API key",
+          saveKey: "Save key",
+          replaceKey: "Replace key",
+          required: "Enter the personal API key",
+          rejectedBody:
+            "Garmin Connect rejected the saved key. Replace it, or disconnect Garmin Connect."
+        }
       },
       // The conflict sheet (UI-40, SYNC-05, `DSN-07 · Conflict — phone`): the
       // reason word, the differing fields (field / on this device / at
@@ -2042,9 +2074,13 @@ export const strings = {
       // local only, nothing deleted) and offers `Keep connected` (brand) /
       // `Disconnect` (danger).
       disconnect: {
+        // The title names the provider the sheet is scoped to (#455):
+        // `Disconnect Intervals.icu?` — built from this prefix, the provider's
+        // display word and the question mark.
+        titlePrefix: "Disconnect",
         title: "Disconnect Intervals.icu?",
-        // The screen button: `Disconnect · N rides unsynced` from
-        // `SyncStatusDto.queuedCount`, plain `Disconnect` with nothing queued.
+        // The screen button: `Disconnect · N rides unsynced` from that
+        // provider's queue count, plain `Disconnect` with nothing queued.
         label: "Disconnect",
         unsyncedOne: "ride unsynced",
         unsyncedOther: "rides unsynced",
@@ -2064,10 +2100,18 @@ export const strings = {
         conflictLabel: "In conflict",
         retryLabel: "Retry pending automatically",
         rowOn: "on",
-        // One quiet footnote: reconnecting needs the key again and the queued
-        // rides upload when ride upload is back on (Q42 = a, SYNC-16).
-        footnote:
-          "Reconnecting needs the API key again; queued rides upload when ride upload is back on.",
+        // One quiet footnote per provider (#455): what Disconnect removes —
+        // only that provider's key/token and its switches; the queue and every
+        // ride stay — and that reconnecting needs the key again (Q42 = a,
+        // SYNC-16).
+        footnote: {
+          intervals:
+            "Disconnecting removes only the Intervals.icu API key and its switches; the queue and every ride stay. Reconnecting needs the API key again.",
+          strava:
+            "Disconnecting removes only the Strava access token and its switches; the queue and every ride stay. Reconnecting needs the access token again.",
+          garmin:
+            "Disconnecting removes only the Garmin Connect personal API key and its switches; the queue and every ride stay. Reconnecting needs the personal API key again."
+        },
         keepConnected: "Keep connected",
         confirm: "Disconnect",
         closeLabel: "Close"

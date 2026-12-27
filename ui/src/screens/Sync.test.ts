@@ -344,7 +344,7 @@ describe("sync screen compact composition", () => {
     // the ride rows; the ride rows keep their `data-ride-id`.
     const rows = screen.querySelectorAll("sb-queue-row[data-ride-id]");
     expect(rows).toHaveLength(1);
-    const garminRow = screen.querySelector("sb-queue-row[data-destination='garmin']");
+    const garminRow = screen.querySelector("sb-queue-row.sb-screen-sync__garmin-row");
     expect(garminRow).not.toBeNull();
     expect(garminRow?.querySelector(".sb-queue-row__label")?.textContent).toBe(
       "Garmin Connect"
@@ -362,12 +362,18 @@ describe("sync screen compact composition", () => {
     expect(screen.querySelector<HTMLElement>(".sb-screen-sync__queue-empty")?.hidden).toBe(true);
     expect(rows[0]?.hasAttribute("role")).toBe(false);
 
-    // The Disconnect button (UI-41, Q42 = a) carries the count from
-    // `SyncStatusDto.queuedCount` — the default fixture has one queued ride.
+    // The Disconnect button (UI-41, Q42 = a; per provider since #455) carries
+    // the Intervals.icu count from `SyncStatusDto.queuedCount` — the default
+    // fixture has one queued ride — and lives inside the Intervals.icu
+    // section; the screen carries no global footer bar any more.
     const disconnect = screen.querySelector<HTMLButtonElement>(".sb-screen-sync__disconnect");
     expect(disconnect?.textContent).toBe("Disconnect · 1 ride unsynced");
     expect(disconnect?.hidden).toBe(false);
-    expect(screen.querySelector<HTMLElement>(".sb-screen-sync__footer")?.hidden).toBe(false);
+    const intervalsSection = screen.querySelector<HTMLElement>(
+      "section.sb-screen-sync__provider[data-destination='intervals']"
+    );
+    expect(intervalsSection?.contains(disconnect ?? null)).toBe(true);
+    expect(screen.querySelector(".sb-screen-sync__footer")).toBeNull();
     // No sheet exists before the button is pressed.
     expect(screen.querySelector("sb-disconnect-sheet")).toBeNull();
 
@@ -1325,7 +1331,7 @@ describe("sync screen credential surface", () => {
     // Saving closes the dialog and starts the connection attempt by itself
     // (Operator finding V17-3): status, then set_credential, then the probe.
     expect(commandNames(calls)).toEqual(["sync_status", "set_credential", "probe_credential"]);
-    expect(calls[1]?.args).toEqual({ apiKey: "dummy-key-9f3c" });
+    expect(calls[1]?.args).toEqual({ destination: "intervals", apiKey: "dummy-key-9f3c" });
 
     // The answer re-renders the bare mask on the screen line — never a
     // character of the saved key (Operator finding V17-2).
@@ -1548,7 +1554,7 @@ describe("sync screen credential surface", () => {
     await flush();
 
     expect(commandNames(calls)).toEqual(["sync_status", "set_credential", "probe_credential"]);
-    expect(calls[1]?.args).toEqual({ apiKey: "dummy-key-9f3c" });
+    expect(calls[1]?.args).toEqual({ destination: "intervals", apiKey: "dummy-key-9f3c" });
     expect(screen.credentialOpen).toBe(false);
     expect(screen.querySelector("sb-credential-dialog")).toBeNull();
     expect(screen.querySelector(".sb-screen-sync__credential-value")?.textContent).toBe(

@@ -5395,3 +5395,62 @@ caption top 66.0 / 66.0 at every width and for `setup-rows` (max HR set) and
 <= 0`). Screenshots: `docs/penpot/exports/issue-432-433-setup-before-390.png`,
 `issue-432-433-setup-390.png`, `issue-432-433-setup-first-run-390.png`,
 `issue-432-433-setup-1440.png`.
+
+## Per-provider Sync sections — key/token, options and Disconnect per provider (issue 455, Operator findings 1-4)
+
+- One `section.sb-screen-sync__provider[data-destination]` per provider —
+  Intervals.icu, Strava, Garmin Connect — under the `Destinations` overline.
+  Each section owns its destination row (name, state word with tone bubble and
+  spinner, `synced HH:MM` / the newest upload's identity / `Pull-only · JSON,
+  FIT`), its credential line (`API key` / `OAuth access token` / `Personal API
+  key`, `Save key` / `Replace key` or `Save token` / `Replace token`) and its
+  own `Disconnect`. A provider the status does not carry is not drawn.
+- Each provider's options hang INSIDE its own section: Intervals.icu keeps
+  ATHLETE VALUES and the `Ride upload` switch, Strava its
+  `Field mapping · Strava · 3 of 4` entry (and its sheet), Garmin Connect has
+  neither (pull-only). The old global credential line, the global Field mapping
+  entry, the ATHLETE VALUES block and the upload switch are gone from the
+  content flow.
+- Connect: `Save key` / `Save token` calls `set_credential { destination, apiKey }`
+  for that provider only, closes the dialog and probes it via
+  `probe_credential { destination }`; `accepted` keeps the answered status,
+  `rejected` shows `HTTP 401 · Paused · ••••` and the `failed` state word in
+  that row, a network/other failure the `failed` word plus the redacted reason
+  on the action-error line — the other providers' rows stay untouched.
+- The one global bottom `Disconnect` footer (UI-41, ISSUE-438) is removed;
+  each section carries its own `Disconnect · N rides unsynced` (from that
+  destination's queue count; hidden while it holds no credential) opening
+  `<sb-disconnect-sheet>` scoped to the provider: title `Disconnect
+  Intervals.icu?` / `Disconnect Strava?` / `Disconnect Garmin Connect?`, that
+  provider's counts and its own footnote, confirm calls
+  `disconnect { destination }`.
+- Credential dialog copy per provider (`credentialCopyOf`): label, title,
+  purpose, field label/placeholder, rejected line and action words; only
+  Intervals.icu's dialog offers `Turn sync off` (the `rideUpload` switch).
+- Per-destination credential records come from the BE DTO: `SyncStatusDto.credential`
+  (Intervals.icu), `SyncDestinationRowDto.credential` (Strava),
+  `GarminImportDto.credential` (Garmin Connect) — `state`/`saved`/`lastFour`
+  only, never a key character.
+- New helpers: `providerOf`, `SYNC_PROVIDERS`, `credentialRecordOf`,
+  `credentialLineLabel`, `credentialSaveLabel`, `credentialReplaceLabel`,
+  `credentialCopyOf`, `disconnectTitle`, `disconnectFootnote`,
+  `destinationCounts`, `destinationStateOf`, `displayedDestinationState`.
+- The e2e specs scope their selectors per
+  `section.sb-screen-sync__provider[data-destination=…]` (Playwright strict
+  mode); the Garmin queue row is `.sb-screen-sync__garmin-row` and no longer
+  carries `data-destination` (that attribute names one provider section).
+- Tests: `src/screens/SyncProviders.test.ts` (new, per-provider sections,
+  connect/probe/disconnect, helpers), the updated `Sync.test.ts`,
+  `SyncDisconnect.test.ts`, `SyncFieldMapping.test.ts`,
+  `SyncAthleteValues.test.ts`, `lib/disconnectSheet.test.ts`,
+  `ipc.test.ts`, `fixtures/transport.test.ts`,
+  `tests/sync-screen-css.test.ts`, `tests/compact-footer-bar-css.test.ts`,
+  `e2e/sync.spec.ts`, `e2e/sync-disconnect.spec.ts`,
+  `e2e/sync-athlete-values.spec.ts`, `e2e/routes.spec.ts`,
+  `e2e/safe-area.spec.ts` and the new `e2e/sync-providers.spec.ts`.
+- Recorded conflicts: the `12 Sync` master draws one global `action-disconnect`
+  footer and the Strava/Garmin tiles without their own controls; issue 455 and
+  the review's target design replace that with one section per provider. The
+  DTO still carries no per-destination conflict count beyond the queue rows —
+  `destinationCounts` counts the Strava/Garmin queue rows for their sheets,
+  Intervals.icu keeps the status's aggregate `queuedCount`/`conflictCount`.

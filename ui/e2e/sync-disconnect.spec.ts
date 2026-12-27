@@ -60,7 +60,11 @@ async function assertControlsAtFloor(controls: Locator, label: string): Promise<
 
 async function openSheet(page: Page): Promise<Locator> {
   const screen = page.locator("sb-screen-sync");
-  await screen.locator(".sb-screen-sync__disconnect").click();
+  // #455: every provider owns its Disconnect — open the Intervals.icu one
+  // (the sheet's counts below are the Intervals.icu counts of the set).
+  await screen
+    .locator('section.sb-screen-sync__provider[data-destination="intervals"] .sb-screen-sync__disconnect')
+    .click();
   const sheet = screen.locator("sb-disconnect-sheet");
   await expect(sheet.locator(".sb-dialog-form")).toBeVisible();
   return sheet;
@@ -76,7 +80,10 @@ test("compact 390: the Disconnect button opens the sheet with both counts and Ke
   const screen = page.locator("sb-screen-sync");
   await expect(screen).toBeVisible();
   await expect(screen).toHaveAttribute("data-layout", "compact");
-  const button = screen.locator(".sb-screen-sync__disconnect");
+  const intervals = screen.locator(
+    'section.sb-screen-sync__provider[data-destination="intervals"]'
+  );
+  const button = intervals.locator(".sb-screen-sync__disconnect");
   await expect(button).toHaveText("Disconnect · 3 rides unsynced");
   await expect(screen.locator("sb-disconnect-sheet")).toHaveCount(0);
   await assertControlsAtFloor(button, "disconnect button compact");
@@ -95,7 +102,7 @@ test("compact 390: the Disconnect button opens the sheet with both counts and Ke
   ]);
   await expect(rows.locator(".sb-disconnect-sheet__row-value")).toHaveText(["3", "1", "on"]);
   await expect(sheet.locator(".sb-disconnect-sheet__footnote")).toHaveText(
-    "Reconnecting needs the API key again; queued rides upload when ride upload is back on."
+    "Disconnecting removes only the Intervals.icu API key and its switches; the queue and every ride stay. Reconnecting needs the API key again."
   );
 
   const actions = sheet.locator(".sb-dialog-form__actions > *");
@@ -111,7 +118,7 @@ test("compact 390: the Disconnect button opens the sheet with both counts and Ke
   // Keep connected closes the sheet and changes nothing on the screen behind.
   await sheet.locator("sb-button-primary").click();
   await expect(screen.locator("sb-disconnect-sheet")).toHaveCount(0);
-  await expect(screen.locator(".sb-screen-sync__credential-value")).toHaveText("••••");
+  await expect(intervals.locator(".sb-screen-sync__credential-value")).toHaveText("••••");
   await expect(screen.locator("sb-switch .sb-switch__control")).toHaveAttribute(
     "aria-checked",
     "true"
@@ -124,7 +131,7 @@ test("compact 390: the Disconnect button opens the sheet with both counts and Ke
   await expect(reopened.locator("sb-dialog-shell")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(screen.locator("sb-disconnect-sheet")).toHaveCount(0);
-  await expect(screen.locator(".sb-screen-sync__credential-value")).toHaveText("••••");
+  await expect(intervals.locator(".sb-screen-sync__credential-value")).toHaveText("••••");
 
   expect(errors).toEqual([]);
 });
@@ -138,6 +145,9 @@ test("compact 390: Disconnect calls the command, clears the key and turns the sw
 
   const screen = page.locator("sb-screen-sync");
   await expect(screen).toBeVisible();
+  const intervals = screen.locator(
+    'section.sb-screen-sync__provider[data-destination="intervals"]'
+  );
   const sheet = await openSheet(page);
 
   // Disconnect is the secondary action (toned danger by the stylesheet); the
@@ -145,17 +155,24 @@ test("compact 390: Disconnect calls the command, clears the key and turns the sw
   // switches off, the queue rows and counts kept (Q42 = a).
   await sheet.locator("sb-button-secondary").click();
   await expect(screen.locator("sb-disconnect-sheet")).toHaveCount(0);
-  await expect(screen.locator(".sb-screen-sync__credential-value")).toHaveText("No key saved");
-  await expect(screen.locator(".sb-screen-sync__credential-action")).toHaveText("Save key");
+  await expect(intervals.locator(".sb-screen-sync__credential-value")).toHaveText("No key saved");
+  await expect(intervals.locator(".sb-screen-sync__credential-action")).toHaveText("Save key");
   await expect(screen.locator("sb-switch .sb-switch__control")).toHaveAttribute(
     "aria-checked",
     "false"
   );
-  // The two queue rows stay and the label still carries their count.
+  // The two queue rows stay; the Intervals.icu Disconnect keeps its count and
+  // hides because the provider holds no credential any more — the other
+  // providers keep theirs (#455).
   await expect(screen.locator("sb-queue-row[data-ride-id]")).toHaveCount(2);
-  await expect(screen.locator(".sb-screen-sync__disconnect")).toHaveText(
-    "Disconnect · 3 rides unsynced"
-  );
+  const intervalsDisconnect = intervals.locator(".sb-screen-sync__disconnect");
+  await expect(intervalsDisconnect).toHaveText("Disconnect · 3 rides unsynced");
+  await expect(intervalsDisconnect).toBeHidden();
+  await expect(
+    screen.locator(
+      'section.sb-screen-sync__provider[data-destination="strava"] .sb-screen-sync__credential-value'
+    )
+  ).toHaveText("No key saved");
   await expect(screen.locator(".sb-screen-sync__action-error")).toBeHidden();
   await assertNoViolations(page, "sync after disconnect compact 390");
 
@@ -172,7 +189,10 @@ test("wide 1440: the Disconnect sheet sits over the LaptopShell with the 200 px 
   const screen = page.locator("sb-screen-sync");
   await expect(screen).toBeVisible();
   await expect(screen).toHaveAttribute("data-layout", "wide");
-  const button = screen.locator(".sb-screen-sync__disconnect");
+  const intervals = screen.locator(
+    'section.sb-screen-sync__provider[data-destination="intervals"]'
+  );
+  const button = intervals.locator(".sb-screen-sync__disconnect");
   await expect(button).toHaveText("Disconnect · 3 rides unsynced");
   const buttonBox = await button.boundingBox();
   if (buttonBox === null) throw new Error("disconnect button has no box");
@@ -190,7 +210,7 @@ test("wide 1440: the Disconnect sheet sits over the LaptopShell with the 200 px 
 
   await sheet.locator("sb-button-secondary").click();
   await expect(screen.locator("sb-disconnect-sheet")).toHaveCount(0);
-  await expect(screen.locator(".sb-screen-sync__credential-value")).toHaveText("No key saved");
+  await expect(intervals.locator(".sb-screen-sync__credential-value")).toHaveText("No key saved");
   await expect(screen.locator("sb-queue-row[data-ride-id]")).toHaveCount(2);
 
   expect(errors).toEqual([]);
@@ -219,10 +239,13 @@ test("compact 390: Disconnect reached from the Settings Sync card clears the car
 
   const screen = page.locator("sb-screen-sync");
   await expect(screen).toBeVisible();
+  const intervals = screen.locator(
+    'section.sb-screen-sync__provider[data-destination="intervals"]'
+  );
   const sheet = await openSheet(page);
   await sheet.locator("sb-button-secondary").click();
   await expect(screen.locator("sb-disconnect-sheet")).toHaveCount(0);
-  await expect(screen.locator(".sb-screen-sync__credential-value")).toHaveText("No key saved");
+  await expect(intervals.locator(".sb-screen-sync__credential-value")).toHaveText("No key saved");
 
   // Back to Settings: the card re-read `sync_status()` and shows the cleared
   // credential record — `Intervals.icu · No key saved`, muted, `Connect…` —
@@ -240,7 +263,7 @@ test("compact 390: Disconnect reached from the Settings Sync card clears the car
   await expect(card.locator("sb-button-secondary")).toHaveAttribute("label", "Connect…");
   await card.locator("sb-button-secondary").click();
   await expect(screen).toBeVisible();
-  await expect(screen.locator(".sb-screen-sync__credential-value")).toHaveText("No key saved");
+  await expect(intervals.locator(".sb-screen-sync__credential-value")).toHaveText("No key saved");
   await assertNoViolations(page, "settings sync card after disconnect 390");
 
   expect(errors).toEqual([]);

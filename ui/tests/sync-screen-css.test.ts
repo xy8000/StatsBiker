@@ -176,14 +176,18 @@ describe("sync screen stylesheet", () => {
     expect(css).not.toMatch(/transition\s*:/);
   });
 
-  it(`${PATH} draws the Disconnect footer on the destructive tokens and the 44 px floor`, () => {
+  it(`${PATH} draws the provider sections and each section's own Disconnect on the destructive tokens`, () => {
     const css = stripComments(readCss(PATH));
-    // The footer is pinned to the bottom of the content column on the phone.
+    // One section per provider (#455): a flex column closed by a 1 px rule.
+    expect(css).toMatch(new RegExp(`\\.${SCREEN}__provider\\s*\\{[^}]*display:\\s*flex`));
     expect(css).toMatch(
-      new RegExp(`\\.${SCREEN}__footer\\s*\\{[^}]*margin-block-start:\\s*auto`)
+      new RegExp(
+        `\\.${SCREEN}__provider\\s*\\{[^}]*border-block-end:\\s*1px solid var\\(--color-border-subtle\\)`
+      )
     );
     // DSN-07 12 Sync: `action-disconnect` 358 x 56 on the destructive emphasis
-    // tokens; the wide laptop button is 200 px wide on the 44 px floor.
+    // tokens inside that provider's section; the wide laptop button is 200 px
+    // wide on the 44 px floor.
     expect(css).toMatch(
       new RegExp(`\\.${SCREEN}__disconnect\\s*\\{[^}]*min-block-size:\\s*56px`)
     );
@@ -205,5 +209,7 @@ describe("sync screen stylesheet", () => {
     );
     expect(css).toContain(`.${SCREEN}__disconnect:focus-visible`);
     expect(css).toContain(`.${SCREEN}__disconnect:disabled`);
+    // No global Disconnect footer any more: every provider owns its own.
+    expect(css).not.toContain(`.${SCREEN}__footer`);
   });
 });

@@ -586,7 +586,7 @@ describe("ScreenSync Garmin Connect destination tile (UI-49, SYNC-10)", () => {
     const { screen } = await mountScreen();
 
     const tile = screen.querySelector<HTMLElement>(
-      ".sb-screen-sync__destination[data-destination='garmin']"
+      ".sb-screen-sync__provider[data-destination='garmin']"
     );
     expect(tile).not.toBeNull();
     expect(tile?.hidden).toBe(false);
@@ -602,7 +602,7 @@ describe("ScreenSync Garmin Connect destination tile (UI-49, SYNC-10)", () => {
     );
 
     // Its queue row: the same label and the last run's counts.
-    const row = screen.querySelector("sb-queue-row[data-destination='garmin']");
+    const row = screen.querySelector("sb-queue-row.sb-screen-sync__garmin-row");
     expect(row).not.toBeNull();
     expect(row?.querySelector(".sb-queue-row__label")?.textContent).toBe("Garmin Connect");
     expect(row?.querySelector(".sb-queue-row__meta")?.textContent).toBe(
@@ -631,13 +631,13 @@ describe("ScreenSync Garmin Connect destination tile (UI-49, SYNC-10)", () => {
     const { screen } = await mountScreen({ overrides: { sync_status: () => status } });
 
     const tile = screen.querySelector<HTMLElement>(
-      ".sb-screen-sync__destination[data-destination='garmin']"
+      ".sb-screen-sync__provider[data-destination='garmin']"
     );
     expect(tile?.querySelector(".sb-screen-sync__destination-state")?.textContent).toBe("Failed");
     expect(
       tile?.querySelector(".sb-screen-sync__destination-state")?.getAttribute("data-tone")
     ).toBe("danger");
-    const row = screen.querySelector("sb-queue-row[data-destination='garmin']");
+    const row = screen.querySelector("sb-queue-row.sb-screen-sync__garmin-row");
     expect(row?.querySelector(".sb-queue-row__meta")?.textContent).toBe(
       `1 unreadable · 1 failed · last import ${clockOf(1797445400000)}`
     );
@@ -652,10 +652,10 @@ describe("ScreenSync Garmin Connect destination tile (UI-49, SYNC-10)", () => {
       overrides: { sync_status: () => ({ ...base, garminImport: null }) }
     });
     expect(
-      screen.querySelector<HTMLElement>(".sb-screen-sync__destination[data-destination='garmin']")
+      screen.querySelector<HTMLElement>(".sb-screen-sync__provider[data-destination='garmin']")
         ?.hidden
     ).toBe(true);
-    expect(screen.querySelector("sb-queue-row[data-destination='garmin']")).toBeNull();
+    expect(screen.querySelector("sb-queue-row.sb-screen-sync__garmin-row")).toBeNull();
   });
 
   it("draws no queue row while Garmin is not configured and has no run", async () => {
@@ -671,7 +671,7 @@ describe("ScreenSync Garmin Connect destination tile (UI-49, SYNC-10)", () => {
     const { screen } = await mountScreen({ overrides: { sync_status: () => status } });
 
     const tile = screen.querySelector<HTMLElement>(
-      ".sb-screen-sync__destination[data-destination='garmin']"
+      ".sb-screen-sync__provider[data-destination='garmin']"
     );
     expect(tile?.hidden).toBe(false);
     expect(tile?.querySelector(".sb-screen-sync__destination-state")?.textContent).toBe(
@@ -680,14 +680,14 @@ describe("ScreenSync Garmin Connect destination tile (UI-49, SYNC-10)", () => {
     expect(tile?.querySelector(".sb-screen-sync__destination-synced")?.textContent).toBe(
       "Pull-only · JSON, FIT"
     );
-    expect(screen.querySelector("sb-queue-row[data-destination='garmin']")).toBeNull();
+    expect(screen.querySelector("sb-queue-row.sb-screen-sync__garmin-row")).toBeNull();
   });
 
   it("renders the Garmin tile and the athlete block on the wide layout too", async () => {
     const { screen } = await mountScreen({ wide: true });
 
     const tile = screen.querySelector<HTMLElement>(
-      ".sb-screen-sync__destination[data-destination='garmin']"
+      ".sb-screen-sync__provider[data-destination='garmin']"
     );
     expect(tile?.hidden).toBe(false);
     expect(tile?.querySelector(".sb-screen-sync__destination-synced")?.textContent).toBe(

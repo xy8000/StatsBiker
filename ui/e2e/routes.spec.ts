@@ -283,7 +283,9 @@ test("the sync route boots compact and wide inside the LaptopShell with Settings
   await expect(compact).toBeVisible();
   await expect(compact.locator("sb-screen-header-phone h1")).toHaveText("Sync");
   await expect(
-    compact.locator('.sb-screen-sync__destination[data-destination="intervals"] .sb-screen-sync__destination-name')
+    compact.locator(
+      'section.sb-screen-sync__provider[data-destination="intervals"] .sb-screen-sync__destination-name'
+    )
   ).toHaveText("Intervals.icu");
   await expect(compact.locator("sb-toggle-row .sb-toggle-row__label")).toHaveText("Ride upload");
   await expect(compact.locator("sb-queue-row[data-ride-id]")).toHaveCount(1);
@@ -332,8 +334,13 @@ test("the Settings Sync card is the entry into the sync screen in both widths �
   const compact = page.locator("sb-screen-sync");
   await expect(compact).toBeVisible();
   await expect(compact.locator("sb-screen-header-phone h1")).toHaveText("Sync");
-  await expect(compact.locator(".sb-screen-sync__credential-value")).toHaveText("••••");
-  await expect(compact.locator(".sb-screen-sync__credential-action")).toHaveText("Replace key");
+  const compactIntervals = compact.locator(
+    'section.sb-screen-sync__provider[data-destination="intervals"]'
+  );
+  await expect(compactIntervals.locator(".sb-screen-sync__credential-value")).toHaveText("••••");
+  await expect(compactIntervals.locator(".sb-screen-sync__credential-action")).toHaveText(
+    "Replace key"
+  );
   const toggles = compact.locator("sb-toggle-row");
   await expect(toggles).toHaveCount(1);
   await expect(toggles.locator(".sb-toggle-row__label")).toHaveText("Ride upload");

@@ -93,7 +93,7 @@ import workoutLibraryFixture from "../../tests/fixtures/workout-library.json";
 import workoutLibraryImportedFixture from "../../tests/fixtures/workout-library-imported.json";
 import workoutImportRunFixture from "../../tests/fixtures/workout-import-run.json";
 import workoutImportRefusalFixture from "../../tests/fixtures/workout-import-refusal.json";
-import type { AthleteValuesDto, ClusterStateDto, DeviceLineDto, ErrorDto, FieldMappingDto, GoControlMode, LiveReadoutDto, RetentionPolicyDto, SessionStateDto, SetupAthleteDto, SetupDto, SetupPermissionRowDto, SyncStatusDto, Transport } from "../ipc";
+import type { AthleteValuesDto, ClusterStateDto, DeviceLineDto, ErrorDto, FieldMappingDto, GoControlMode, LiveReadoutDto, RetentionPolicyDto, SessionStateDto, SetupAthleteDto, SetupDto, SetupPermissionRowDto, SyncProbeDto, SyncStatusDto, Transport } from "../ipc";
 
 /**
  * The fixture sets a `?fixture=` value may name. The four `pair-*` sets
@@ -873,6 +873,39 @@ export function createFixtureTransport(name: string): Transport {
   // entry row follow the toggle. The core's validation refusals stay in the
   // core's tests — the harness never refuses a field it knows.
   const statusBase = table.sync_status as SyncStatusDto;
+  // The per-provider credentials (#455): the harness remembers what
+  // `set_credential { destination, apiKey }` stored, what `probe_credential`
+  // answered and which provider `disconnect { destination }` removed, so
+  // `?route=sync&fixture=default` connects and disconnects one provider at a
+  // time. Intervals.icu's record is the status's own `credential`, Strava's
+  // its destination row's and Garmin Connect's its import record's. The core's
+  // refusals (an unknown destination word, a missing keystore) stay in the
+  // core's tests — the harness never refuses what the screen can send.
+  let syncStatusState: SyncStatusDto | null = null;
+  const applyDestinationCredential = (
+    status: SyncStatusDto,
+    destination: string,
+    credential: { saved: boolean; lastFour: string | null; state: string }
+  ): void => {
+    const record = { ...credential };
+    if (destination === "strava") {
+      const row = status.destinations.find((entry) => entry.destination === "strava");
+      if (row !== undefined) row.credential = { ...record };
+      return;
+    }
+    if (destination === "garmin") {
+      const garmin = status.garminImport ?? null;
+      if (garmin !== null) garmin.credential = { ...record };
+      return;
+    }
+    status.credential = { ...record };
+    const row = status.destinations.find((entry) => entry.destination === "intervals");
+    if (row !== undefined) row.credential = { ...record };
+  };
+  // The status the next sync command starts from: the harness's own memory,
+  // the cleared status a Disconnect answered, or the set's static status.
+  const syncBaseStatus = (): SyncStatusDto =>
+    structuredClone(syncStatusState ?? disconnectedStatus ?? statusBase) as SyncStatusDto;
   let fieldMapping: FieldMappingDto | null =
     statusBase.fieldMapping === null || statusBase.fieldMapping === undefined
       ? null
@@ -1117,7 +1150,73 @@ export function createFixtureTransport(name: string): Transport {
         preview: previewFor(retentionPolicy)
       });
     }
-    if (command === "set_credential") disconnectedStatus = null;
+    if (command === "set_credential") {
+      // #455: save the typed key/token for ONE provider (the last four go on
+      // the record, never the key) and answer the status the core would read.
+      const destination = typeof args?.destination === "string" ? args.destination : "intervals";
+      const apiKey = typeof args?.apiKey === "string" ? args.apiKey : "";
+      const status = syncBaseStatus();
+      applyDestinationCredential(status, destination, {
+        saved: true,
+        lastFour: apiKey.slice(-4),
+        state: "saved"
+      });
+      disconnectedStatus = null;
+      syncStatusState = status;
+      return Promise.resolve(withSyncRecords(structuredClone(status)) as SyncStatusDto);
+    }
+    if (command === "probe_credential") {
+      // #455: the set's probe outcome (`accepted` by default, `rejected` for
+      // the `sync-rejected` set) against the status the command starts from;
+      // a rejection marks that provider's credential `rejected`.
+      const destination = typeof args?.destination === "string" ? args.destination : "intervals";
+      const probe = table.probe_credential as SyncProbeDto | undefined;
+      const outcome =
+        probe?.outcome === "rejected"
+          ? "rejected"
+          : probe?.outcome === "failed"
+            ? "failed"
+            : "accepted";
+      const status = syncBaseStatus();
+      if (outcome === "rejected") {
+        const current =
+          destination === "strava"
+            ? status.destinations.find((entry) => entry.destination === "strava")?.credential
+            : destination === "garmin"
+              ? status.garminImport?.credential
+              : status.credential;
+        applyDestinationCredential(status, destination, {
+          saved: current?.saved ?? true,
+          lastFour: current?.lastFour ?? null,
+          state: "rejected"
+        });
+      }
+      syncStatusState = status;
+      return Promise.resolve({
+        outcome,
+        httpStatus: probe?.httpStatus ?? null,
+        errorText: probe?.errorText ?? null,
+        status: structuredClone(status)
+      } as SyncProbeDto);
+    }
+    if (command === "disconnect") {
+      // #455: disconnect ONE provider — Intervals.icu's answer is the cleared
+      // status of Q42 = a (its key gone, its four switches off; the queue and
+      // every ride stay); Strava and Garmin Connect only lose their own record.
+      const destination = typeof args?.destination === "string" ? args.destination : "intervals";
+      const status = syncBaseStatus();
+      if (destination === "intervals") {
+        syncStatusState = disconnectedStatusAnswer(status);
+      } else {
+        applyDestinationCredential(status, destination, {
+          saved: false,
+          lastFour: null,
+          state: "none"
+        });
+        syncStatusState = status;
+      }
+      return Promise.resolve(withSyncRecords(structuredClone(syncStatusState)) as SyncStatusDto);
+    }
     if (command === "setup_state") {
       return Promise.resolve(setupAnswer());
     }
@@ -1182,8 +1281,8 @@ export function createFixtureTransport(name: string): Transport {
     if (command === "export_error_reports") {
       return Promise.resolve(structuredClone(errorReportExportFixture));
     }
-    if (command === "sync_status" && disconnectedStatus !== null) {
-      return Promise.resolve(withSyncRecords(structuredClone(disconnectedStatus)) as SyncStatusDto);
+    if (command === "sync_status" && syncStatusState !== null) {
+      return Promise.resolve(withSyncRecords(structuredClone(syncStatusState)) as SyncStatusDto);
     }
     if (command === "set_field_mapping" && fieldMapping !== null) {
       // UI-48 (SYNC-12): remember one field's opt-out and answer the rebuilt
@@ -1252,7 +1351,6 @@ export function createFixtureTransport(name: string): Transport {
       return Promise.reject(error);
     }
     const answer = structuredClone(table[command]);
-    if (command === "disconnect") disconnectedStatus = structuredClone(answer) as SyncStatusDto;
     return Promise.resolve(withSyncRecords(answer));
   };
 }

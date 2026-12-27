@@ -16,7 +16,6 @@ const PATH = "src/lib/compactFooterBar.css";
 const OWNERS = [
   "src/screens/Summary.ts",
   "src/screens/PreRideCheck.ts",
-  "src/screens/Sync.ts",
   "src/screens/Pair.ts",
   "src/screens/Setup.ts",
   "src/screens/Diagnostics.ts",

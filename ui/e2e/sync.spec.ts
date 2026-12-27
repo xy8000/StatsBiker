@@ -63,8 +63,11 @@ test("compact 390: the 12 Sync screen renders the destination, one switch row an
   // The aggregate state line under the header.
   await expect(screen.locator(".sb-screen-sync__state-line")).toHaveText("1 waiting");
 
-  // The destination line: Intervals.icu, the state word, `synced HH:MM`.
-  const intervalsRow = screen.locator('.sb-screen-sync__destination[data-destination="intervals"]');
+  // The Intervals.icu provider section: its destination row (name, state word,
+  // `synced HH:MM`) — one section per provider since #455.
+  const intervalsRow = screen.locator(
+    'section.sb-screen-sync__provider[data-destination="intervals"]'
+  );
   await expect(intervalsRow.locator(".sb-screen-sync__destination-name")).toHaveText(
     "Intervals.icu"
   );
@@ -90,7 +93,7 @@ test("compact 390: the 12 Sync screen renders the destination, one switch row an
   await expect(screen.locator(".sb-screen-sync__queue-label")).toHaveText("Queue");
   const rows = screen.locator("sb-queue-row[data-ride-id]");
   await expect(rows).toHaveCount(1);
-  await expect(screen.locator("sb-queue-row[data-destination='garmin']")).toHaveCount(1);
+  await expect(screen.locator("sb-queue-row.sb-screen-sync__garmin-row")).toHaveCount(1);
   await expect(rows.locator(".sb-queue-row__label")).toHaveText("Sweet Spot 60");
   const meta = rows.locator(".sb-queue-row__meta");
   await expect(meta).toContainText("HTTP 429");
@@ -98,9 +101,10 @@ test("compact 390: the 12 Sync screen renders the destination, one switch row an
   await expect(meta).toContainText("2 attempts");
   await expect(rows.locator(".sb-sync-state-chip__label")).toHaveText("Queued");
 
-  // The Disconnect button (UI-41, Q42 = a): its label carries the queued
-  // count of the status; no sheet exists until it is pressed.
-  const disconnect = screen.locator(".sb-screen-sync__disconnect");
+  // The Intervals.icu Disconnect button (UI-41, Q42 = a; per provider since
+  // #455): it sits inside the Intervals.icu section and its label carries that
+  // provider's queued count; no sheet exists until it is pressed.
+  const disconnect = intervalsRow.locator(".sb-screen-sync__disconnect");
   await expect(disconnect).toHaveText("Disconnect · 1 ride unsynced");
   const disconnectBox = await disconnect.boundingBox();
   if (disconnectBox === null) throw new Error("disconnect button has no box");
@@ -189,14 +193,17 @@ test("compact 390: the destination list carries Strava and the Field mapping she
   const screen = page.locator("sb-screen-sync");
   await expect(screen).toBeVisible();
 
-  // Both destinations render from `sync_status` under the DESTINATIONS overline.
+  // The three provider sections render from `sync_status` under the
+  // DESTINATIONS overline — Intervals.icu, Strava, Garmin Connect (#455).
   await expect(screen.locator(".sb-screen-sync__destinations-label")).toHaveText("Destinations");
-  const destinations = screen.locator(".sb-screen-sync__destination");
+  const destinations = screen.locator("section.sb-screen-sync__provider");
   await expect(destinations).toHaveCount(3);
   await expect(destinations.nth(0).locator(".sb-screen-sync__destination-name")).toHaveText(
     "Intervals.icu"
   );
-  const strava = screen.locator('.sb-screen-sync__destination[data-destination="strava"]');
+  const strava = screen.locator(
+    'section.sb-screen-sync__provider[data-destination="strava"]'
+  );
   await expect(strava).toBeVisible();
   await expect(strava.locator(".sb-screen-sync__destination-name")).toHaveText("Strava");
   await expect(strava.locator(".sb-screen-sync__destination-state")).toHaveText("Synced");
@@ -315,11 +322,17 @@ test("compact 390: the saved credential opens the key surface and replaces the k
   const screen = page.locator("sb-screen-sync");
   await expect(screen).toBeVisible();
 
-  // The trigger line: `API key`, the bare mask (no key characters), `Replace key`.
-  await expect(screen.locator(".sb-screen-sync__credential-label")).toHaveText("API key");
-  await expect(screen.locator(".sb-screen-sync__credential-value")).toHaveText("••••");
+  // The Intervals.icu trigger line: `API key`, the bare mask (no key
+  // characters), `Replace key` — inside the Intervals.icu section (#455).
+  const intervalsSection = screen.locator(
+    'section.sb-screen-sync__provider[data-destination="intervals"]'
+  );
+  await expect(intervalsSection.locator(".sb-screen-sync__credential-label")).toHaveText(
+    "API key"
+  );
+  await expect(intervalsSection.locator(".sb-screen-sync__credential-value")).toHaveText("••••");
   expect(await screen.textContent()).not.toContain("7f2a");
-  const action = screen.locator(".sb-screen-sync__credential-action");
+  const action = intervalsSection.locator(".sb-screen-sync__credential-action");
   await expect(action).toHaveText("Replace key");
   const actionBox = await action.boundingBox();
   if (actionBox === null) throw new Error("credential action has no box");
@@ -353,14 +366,17 @@ test("compact 390: the saved credential opens the key surface and replaces the k
   await field.fill("dummy-key-9f3c");
   await dialog.locator("sb-button-primary").click();
   await expect(screen.locator("sb-credential-dialog")).toHaveCount(0);
-  await expect(screen.locator(".sb-screen-sync__credential-value")).toHaveText("••••");
-  await expect(screen.locator(".sb-screen-sync__credential-action")).toHaveText("Replace key");
-  const state = screen.locator(
-    '.sb-screen-sync__destination[data-destination="intervals"] .sb-screen-sync__destination-state'
+  await expect(intervalsSection.locator(".sb-screen-sync__credential-value")).toHaveText("••••");
+  await expect(intervalsSection.locator(".sb-screen-sync__credential-action")).toHaveText(
+    "Replace key"
   );
-  await expect(state).toHaveText("Synced");
-  await expect(state).toHaveAttribute("data-state", "synced");
-  await expect(state).toHaveAttribute("data-tone", "success");
+  // The accepted probe keeps the answered status: the default fixture still
+  // holds its one queued ride, so the row keeps `Queued` with the waiting tone
+  // — the probe neither failed nor rejected the key.
+  const state = intervalsSection.locator(".sb-screen-sync__destination-state");
+  await expect(state).toHaveText("Queued");
+  await expect(state).toHaveAttribute("data-state", "queued");
+  await expect(state).toHaveAttribute("data-tone", "warning");
   expect(await page.locator("sb-screen-sync").innerHTML()).not.toContain("dummy-key-9f3c");
   // Operator finding V17-2: not even the last four characters of the saved key.
   expect(await page.locator("sb-screen-sync").textContent()).not.toContain("7f2a");
@@ -380,12 +396,15 @@ test("compact 390: the rejected credential shows HTTP 401, Paused and the two ac
 
   const screen = page.locator("sb-screen-sync");
   await expect(screen).toBeVisible();
-  await expect(screen.locator(".sb-screen-sync__credential-value")).toHaveText(
+  const intervalsSection = screen.locator(
+    'section.sb-screen-sync__provider[data-destination="intervals"]'
+  );
+  await expect(intervalsSection.locator(".sb-screen-sync__credential-value")).toHaveText(
     "HTTP 401 · Paused · ••••"
   );
   expect(await screen.textContent()).not.toContain("7f2a");
 
-  await screen.locator(".sb-screen-sync__credential-action").click();
+  await intervalsSection.locator(".sb-screen-sync__credential-action").click();
   const dialog = screen.locator("sb-credential-dialog");
   await expect(dialog.locator("sb-dialog-shell")).toBeVisible();
   const rejected = dialog.locator(".sb-credential-dialog__rejected");
@@ -410,12 +429,15 @@ test("wide 1440: the rejected credential dialog rides over the wide sync screen"
   const screen = page.locator("sb-screen-sync");
   await expect(screen).toBeVisible();
   await expect(screen).toHaveAttribute("data-layout", "wide");
-  await expect(screen.locator(".sb-screen-sync__credential-value")).toHaveText(
+  const intervalsSection = screen.locator(
+    'section.sb-screen-sync__provider[data-destination="intervals"]'
+  );
+  await expect(intervalsSection.locator(".sb-screen-sync__credential-value")).toHaveText(
     "HTTP 401 · Paused · ••••"
   );
   expect(await screen.textContent()).not.toContain("7f2a");
 
-  await screen.locator(".sb-screen-sync__credential-action").click();
+  await intervalsSection.locator(".sb-screen-sync__credential-action").click();
   const dialog = screen.locator("sb-credential-dialog");
   await expect(dialog.locator("sb-dialog-shell")).toBeVisible();
   await expect(dialog.locator(".sb-credential-dialog__rejected")).toContainText("HTTP 401");

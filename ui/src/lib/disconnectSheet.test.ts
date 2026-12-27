@@ -118,7 +118,7 @@ describe("DisconnectSheet composition", () => {
       "on"
     ]);
     expect(el.querySelector(".sb-disconnect-sheet__footnote")?.textContent).toBe(
-      t("screens.sync.disconnect.footnote")
+      t("screens.sync.disconnect.footnote.intervals")
     );
 
     const actions = [...(form?.querySelector(".sb-dialog-form__actions")?.children ?? [])];

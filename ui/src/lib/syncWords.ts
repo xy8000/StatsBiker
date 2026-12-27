@@ -8,6 +8,7 @@ import { t, type StringKey } from "../copy/strings";
 import type {
   AthleteValuesDto,
   GarminImportDto,
+  SyncCredentialDto,
   SyncDestinationRowDto,
   SyncStatusDto
 } from "../ipc";
@@ -19,6 +20,17 @@ const DESTINATION_KEYS: Readonly<Record<string, StringKey>> = {
   strava: "screens.sync.destination.strava",
   garmin: "screens.sync.destination.garmin"
 };
+
+/** The three providers the Sync screen draws one section each for (issue 455). */
+export type SyncProvider = "intervals" | "strava" | "garmin";
+
+/** Every provider in the screen's order: Intervals.icu, Strava, Garmin Connect. */
+export const SYNC_PROVIDERS: readonly SyncProvider[] = ["intervals", "strava", "garmin"];
+
+/** Normalise a destination word to one of the three providers (`intervals` fallback). */
+export function providerOf(word: unknown): SyncProvider {
+  return word === "strava" || word === "garmin" ? word : "intervals";
+}
 
 /** The three direction words of the ATHLETE VALUES control, in its drawn order. */
 export const ATHLETE_VALUE_DIRECTIONS = ["off", "download", "twoWay"] as const;
@@ -229,10 +241,29 @@ export function stateWordLabel(word: string): string {
 }
 
 /** The credential record's state word of a status DTO (normalised). */
-export function credentialStateOf(dto: SyncStatusDto): CredentialWord {
-  const record = dto.credential as { state?: unknown } | null | undefined;
+export function credentialStateOf(dto: SyncStatusDto, destination: string = "intervals"): CredentialWord {
+  const record = credentialRecordOf(dto, destination) as { state?: unknown } | null | undefined;
   if (record === null || record === undefined || typeof record !== "object") return "none";
   return normaliseCredentialWord(record.state);
+}
+
+/**
+ * One provider's credential record from the status DTO (issue 455): Intervals.icu
+ * is the status's own `credential`, Strava's is its destination row's and
+ * Garmin Connect's the import record's. `null` when the status carries none.
+ * The record holds `saved` / `lastFour` / `state` only — never the key.
+ */
+export function credentialRecordOf(
+  dto: SyncStatusDto,
+  destination: string = "intervals"
+): SyncCredentialDto | null {
+  if (destination === "strava") {
+    const rows = Array.isArray(dto.destinations) ? dto.destinations : [];
+    return rows.find((row) => row.destination === "strava")?.credential ?? null;
+  }
+  if (destination === "garmin") return dto.garminImport?.credential ?? null;
+  const record = dto.credential;
+  return record === null || record === undefined ? null : record;
 }
 
 /**
@@ -243,8 +274,8 @@ export function credentialStateOf(dto: SyncStatusDto): CredentialWord {
  * DTO's `lastFour` stays on the wire, the UI prints the mask word only. The
  * Settings Sync card prints the same words (issue 344).
  */
-export function credentialSummaryText(dto: SyncStatusDto): string {
-  const state = credentialStateOf(dto);
+export function credentialSummaryText(dto: SyncStatusDto, destination: string = "intervals"): string {
+  const state = credentialStateOf(dto, destination);
   if (state === "none") return t("screens.sync.credential.empty");
   const mask = t("screens.sync.credential.mask");
   if (state === "rejected") {
@@ -254,4 +285,25 @@ export function credentialSummaryText(dto: SyncStatusDto): string {
     )}${dot}${mask}`;
   }
   return mask;
+}
+
+/** The credential line's label per provider (`API key` / `OAuth access token` / `Personal API key`). */
+export function credentialLineLabel(destination: string): string {
+  if (destination === "strava") return t("screens.sync.credential.strava.label");
+  if (destination === "garmin") return t("screens.sync.credential.garmin.label");
+  return t("screens.sync.credential.label");
+}
+
+/** The credential line's `Save…` action word per provider (`Save key` / `Save token`). */
+export function credentialSaveLabel(destination: string): string {
+  return destination === "strava"
+    ? t("screens.sync.credential.strava.saveKey")
+    : t("screens.sync.credential.saveKey");
+}
+
+/** The credential line's `Replace…` action word per provider (`Replace key` / `Replace token`). */
+export function credentialReplaceLabel(destination: string): string {
+  return destination === "strava"
+    ? t("screens.sync.credential.strava.replaceKey")
+    : t("screens.sync.credential.replaceKey");
 }

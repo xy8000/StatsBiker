@@ -185,10 +185,9 @@
   color: var(--color-text-secondary);
 }
 
-/* The destination list (UI-48, SYNC-11/12; DSN-07 2026-12-12 `DESTINATIONS`):
- * the overline over the rows of the status's `destinations` — Intervals.icu
- * and Strava, one `__destination` row each with the name, the state word and
- * the `synced HH:MM` / `upload … · ride …` identity line. */
+/* The destination list (UI-48, SYNC-11/12; DSN-07 2026-12-12 `DESTINATIONS`;
+ * one section per provider since #455, Operator findings 1-4): the overline
+ * over the three provider sections — Intervals.icu, Strava, Garmin Connect. */
 .sb-screen-sync__destinations-label {
   display: block;
   margin-block-end: var(--space-2);
@@ -198,6 +197,23 @@
   display: flex;
   flex-direction: column;
   min-inline-size: 0;
+}
+
+/* One provider's section (#455): its destination row, its own credential
+ * line, its own options (ATHLETE VALUES and the upload switch; the Field
+ * mapping entry; nothing for pull-only Garmin Connect) and its own Disconnect.
+ * The 1 px rule separates the sections; the queue block follows below. */
+.sb-screen-sync__provider {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  padding-block-end: var(--space-4);
+  margin-block-end: var(--space-5);
+  border-block-end: 1px solid var(--color-border-subtle);
+}
+
+.sb-screen-sync__provider:last-child {
+  margin-block-end: var(--space-6);
 }
 
 /* The ATHLETE VALUES block (UI-49, SYNC-15; DSN-07 `cmp / segmented-3`): the
@@ -432,30 +448,17 @@
   min-block-size: 0;
 }
 
-/* The `Disconnect · N rides unsynced` footer (UI-41, SYNC-16, Q42 = a; DSN-07
- * `12 Sync` `action-disconnect` 358 x 56 at the bottom of the phone frame,
- * `L10 Sync` 200 x 40 at the right edge): a compact footer bar on the screen
- * inset — block `--space-4`, inline `--grid-margin`, full width on the phone —
- * pinned to the bottom edge of the visible screen by the shared
- * `.sb-compact-footer-bar` rule (ISSUE-438; surface fill and the 1 px
- * border.subtle top rule come from there). Wide: the same control is a 200 px
- * block at the right edge of the content column, in flow at the end of the
- * body (the shared wide footer bar carries `Sync now` there). The destructive
- * emphasis tokens are the semantic action group (style-guide §8); at the wide
- * analysis density the button is lifted to the 44 px target floor (NFR-63). */
-.sb-screen-sync__footer {
-  display: flex;
-  margin-block-start: auto;
-  padding-block: var(--space-4);
-  padding-inline: var(--grid-margin);
-  min-inline-size: 0;
-}
-
+/* A provider's own `Disconnect · N rides unsynced` (#455; UI-41, SYNC-16,
+ * Q42 = a, DSN-07 `action-disconnect` 358 x 56): it closes its own provider
+ * section — full width inside the section on the phone, a 200 px block on the
+ * 44 px floor in the wide composition (the destructive emphasis tokens are the
+ * semantic action group, style-guide §8). The screen carries no global footer
+ * bar any more. */
 .sb-screen-sync__disconnect {
   display: flex;
   align-items: center;
   justify-content: center;
-  flex: 1 1 auto;
+  align-self: stretch;
   min-block-size: 56px;
   min-inline-size: var(--density-target-min);
   padding-block: var(--space-1);
@@ -485,18 +488,8 @@
   cursor: default;
 }
 
-.sb-screen-sync[data-layout="wide"] .sb-screen-sync__footer {
-  justify-content: flex-end;
-  margin-block-start: var(--space-5);
-  /* The wide control is a body block, not a bar: the body's 16 px inset and
-   * the 24 px step above it stay its only spacing (ISSUE-438 re-partitions
-   * the compact bar only). */
-  padding-block: var(--space-4) 0;
-  padding-inline: 0;
-}
-
 .sb-screen-sync[data-layout="wide"] .sb-screen-sync__disconnect {
-  flex: 0 1 auto;
+  align-self: flex-start;
   min-block-size: var(--density-target-min);
   min-inline-size: 200px;
 }
