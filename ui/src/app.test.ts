@@ -1422,6 +1422,46 @@ describe("app shell error state", () => {
     expect(shell.error).toBeNull();
     expect(screen(shell, "sb-screen-home")).toBe(true);
   });
+
+  // issue 463 (findings 12-13): the error screen has a visible way out — a
+  // Close control in the ISSUE-261 details column that emits `closeError`,
+  // clears the error and lands on Home with fresh shell state.
+  it("offers a Close control that emits closeError and lands on Home", async () => {
+    const shell = createShell();
+    await flush();
+    const close = shell.querySelector<HTMLElement>(".sb-app-shell__error-close");
+    const details = shell.querySelector<HTMLElement>(".sb-app-shell__error-details");
+    expect(close).not.toBeNull();
+    expect(close?.hidden).toBe(false);
+    expect(close?.tagName).toBe("SB-BUTTON-SECONDARY");
+    expect(close?.textContent).toBe(t("app.error.close"));
+    expect(details?.contains(close ?? null)).toBe(true);
+
+    const acts: unknown[] = [];
+    shell.addEventListener("sb-action", (event) => {
+      acts.push((event as CustomEvent).detail);
+    });
+    setTransport(createFixtureTransport("default"));
+    click(close);
+    expect(acts).toEqual([{ name: "closeError" }]);
+    await flush();
+
+    expect(shell.error).toBeNull();
+    expect(shell.route).toBe("home");
+    expect(errorView(shell)?.hidden).toBe(true);
+    expect(screen(shell, "sb-screen-home")).toBe(true);
+    expect(close?.hidden).toBe(true);
+  });
+
+  it("renders the Close control only while the error state is showing", async () => {
+    setTransport(createFixtureTransport("default"));
+    const shell = createShell();
+    await flush();
+    expect(shell.error).toBeNull();
+    const close = shell.querySelector<HTMLElement>(".sb-app-shell__error-close");
+    expect(close).not.toBeNull();
+    expect(close?.hidden).toBe(true);
+  });
 });
 
 describe("app shell error details (ISSUE-261)", () => {
@@ -1781,6 +1821,41 @@ describe("app shell system back (issue 437)", () => {
     expect(back.unregistered()).toBe(1);
     // A detached shell answers no press: nothing navigates and nothing leaves.
     back.press();
+    await flush();
+  });
+
+  // issue 463 (findings 12-13): with the error state showing, the system back
+  // press is that state's Close action — it clears the error and boots Home
+  // again. On Home (the route with no back edge) it must not reach leaveApp().
+  it("closes the error state on Home instead of leaving the app", async () => {
+    const fixture = createFixtureTransport("default");
+    const calls: string[] = [];
+    let failing = true;
+    setTransport((command, args) => {
+      calls.push(command);
+      if (command === "capabilities" && failing) {
+        return Promise.reject({ message: "the store is locked", retryable: false });
+      }
+      return fixture(command, args);
+    });
+    const back = fakeSystemBack();
+    const shell = createShell({ route: "home" });
+    await flush();
+    await flush();
+    expect(shell.error?.message).toBe("the store is locked");
+    expect(shell.querySelector<HTMLElement>(".sb-app-shell__error")?.hidden).toBe(false);
+
+    failing = false;
+    back.press();
+    await flush();
+    await flush();
+
+    expect(shell.error).toBeNull();
+    expect(shell.route).toBe("home");
+    expect(shell.querySelector("sb-screen-home")).not.toBeNull();
+    expect(shell.querySelector<HTMLElement>(".sb-app-shell__error")?.hidden).toBe(true);
+    expect(calls).not.toContain("leave_app");
+    shell.remove();
     await flush();
   });
 });

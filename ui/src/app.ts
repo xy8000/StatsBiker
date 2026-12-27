@@ -312,6 +312,13 @@ const WIDE_BACK_ROUTES: readonly RouteName[] = ["preRide", "freeRideStart", "pai
 const SESSION_RUNNING = "running";
 const BACK_ACTION = "back";
 const RETRY_ACTION = "retry";
+/**
+ * issue 463 (findings 12-13): the error state's Close action — the visible
+ * way out of a failed boot/read. It clears the error and returns to Home with
+ * a fresh boot, the same path the Android back press takes while the error is
+ * showing (never `leaveApp()` there).
+ */
+const CLOSE_ERROR_ACTION = "closeError";
 /** The `Action:` word of the error details when boot itself failed (ISSUE-261). */
 const BOOT_ACTION = "boot";
 /** Module counter for the unique details block id (`aria-controls`, ISSUE-261). */
@@ -361,6 +368,8 @@ interface ShellParts {
   errorDetails: HTMLElement;
   errorDetailsToggle: HTMLButtonElement;
   errorDetailsText: HTMLPreElement;
+  /** issue 463: the error state's Close/Back action (clears the error, Home). */
+  errorCloseButton: ButtonSecondary;
   /** PLT-25: the failed-start state's `Error reports` entry (opens the screen). */
   errorReportsButton: ButtonSecondary;
 }
@@ -816,11 +825,16 @@ export class SbAppShell extends SbElement {
    * where the caller decides what a press means.
    */
   private handleBack(): boolean {
-    if (
-      this.#error === null &&
-      this.#mounted === "workout" &&
-      Workout.requestExit()
-    ) {
+    // issue 463 (findings 12-13): while the error state is showing, back is
+    // that state's Close action — clear the error and land on Home with a
+    // fresh boot. The route table is never walked under the still-rendered
+    // error view, and the press answers `true` so `handleSystemBack` never
+    // reaches `leaveApp()` from the error screen.
+    if (this.#error !== null) {
+      this.#closeError();
+      return true;
+    }
+    if (this.#mounted === "workout" && Workout.requestExit()) {
       return true;
     }
     const back = this.backTarget();
@@ -830,12 +844,27 @@ export class SbAppShell extends SbElement {
   }
 
   /**
+   * issue 463: leave the error state — clear the error, go to Home and boot
+   * again so the shell comes back with fresh state instead of the failed read
+   * (the same `boot()` the Retry action runs, on the Home route). Nothing is
+   * sent to the core here: no command and no `leaveApp()`. Inert while no
+   * error is showing.
+   */
+  #closeError(): void {
+    if (this.#error === null) return;
+    this.navigate("home");
+    void this.boot();
+  }
+
+  /**
    * The Android system back press (hardware key or gesture; issue 437): the
    * same edge as the header chevron through [`handleBack`]. On `home` — the
    * route with no back edge — there is nothing to walk, so the shell leaves the
-   * app instead (Android's own root back: the activity finishes). A refused
-   * leave is swallowed: the listener stays registered, the press is a no-op and
-   * the next press asks again.
+   * app instead (Android's own root back: the activity finishes). While the
+   * error state is showing `handleBack` closes it (issue 463), so the press
+   * never reaches `leaveApp()` from the error screen. A refused leave is
+   * swallowed: the listener stays registered, the press is a no-op and the
+   * next press asks again.
    */
   private readonly handleSystemBack = (): void => {
     if (!this.#connected) return;
@@ -903,6 +932,7 @@ export class SbAppShell extends SbElement {
       parts.bootHint.hidden = true;
       parts.errorView.hidden = false;
       parts.errorDetails.hidden = false;
+      parts.errorCloseButton.hidden = false;
       parts.errorReportsButton.hidden = false;
       parts.errorView.applyProps({
         title: t("app.error.title"),
@@ -916,6 +946,7 @@ export class SbAppShell extends SbElement {
 
     parts.errorView.hidden = true;
     parts.errorDetails.hidden = true;
+    parts.errorCloseButton.hidden = true;
     parts.errorReportsButton.hidden = true;
     parts.errorDetailsText.hidden = true;
     parts.screenHost.hidden = false;
@@ -1023,7 +1054,24 @@ export class SbAppShell extends SbElement {
       action: "openErrorReports"
     });
     errorReportsButton.hidden = true;
-    errorDetails.append(errorDetailsToggle, errorReportsButton, errorDetailsText);
+    // issue 463 (findings 12-13): the error state's Close/Back control — the
+    // first action of the details column, beside the Details toggle and the
+    // Error reports entry, and the same contract secondary button (44 px
+    // floor under `.sb-app-shell__error-close`). It emits `closeError`, which
+    // clears the error and returns to Home with a fresh boot.
+    const errorCloseButton = document.createElement("sb-button-secondary") as ButtonSecondary;
+    errorCloseButton.classList.add("sb-app-shell__error-close");
+    errorCloseButton.applyProps({
+      label: t("app.error.close"),
+      action: CLOSE_ERROR_ACTION
+    });
+    errorCloseButton.hidden = true;
+    errorDetails.append(
+      errorCloseButton,
+      errorDetailsToggle,
+      errorReportsButton,
+      errorDetailsText
+    );
     this.replaceChildren(screenHost, bootHint, errorView, errorDetails);
     this.#parts = {
       screenHost,
@@ -1032,6 +1080,7 @@ export class SbAppShell extends SbElement {
       errorDetails,
       errorDetailsToggle,
       errorDetailsText,
+      errorCloseButton,
       errorReportsButton
     };
     return this.#parts;
@@ -1890,6 +1939,14 @@ export class SbAppShell extends SbElement {
     // stays in its error state — its commands do not wait for the store.
     if (name === "openErrorReports") {
       this.navigate("errorReports");
+      return;
+    }
+
+    // issue 463 (findings 12-13): the error state's Close control — the same
+    // path as the Android back press while the error is showing: clear the
+    // error and go to Home with a fresh boot. Inert while the shell is healthy.
+    if (name === CLOSE_ERROR_ACTION) {
+      this.#closeError();
       return;
     }
 

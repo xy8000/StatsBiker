@@ -22,6 +22,10 @@ export const strings = {
       title: "Could not reach the app shell",
       body: "The desktop bridge did not answer.",
       retry: "Retry",
+      // issue 463 (findings 12-13): the visible Close/Back action of the error
+      // state — clears the error and returns to Home with a fresh boot (the
+      // Android back press does the same while the error is showing).
+      close: "Close",
       // PLT-25, DSN-09: the one secondary action of the failed-start state —
       // opens the Error reports screen, which reads the error-report directory
       // without the store.

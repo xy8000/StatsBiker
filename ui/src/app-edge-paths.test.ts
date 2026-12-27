@@ -11,7 +11,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { POLL_INTERVAL_MS, SCREENS, SbAppShell } from "./app";
 import { createFixtureTransport } from "./fixtures/transport";
-import { setTransport, type Transport } from "./ipc";
+import { setBackBridge, setTransport, type Transport } from "./ipc";
 import { FREE_RIDE_START_ACTIONS } from "./screens/FreeRideStart";
 import { HOME_ACTIONS } from "./screens/Home";
 import { PRE_RIDE_ACTIONS } from "./screens/PreRideCheck";
@@ -107,6 +107,7 @@ const originalWidth = window.innerWidth;
 afterEach(() => {
   document.body.replaceChildren();
   setTransport(null);
+  setBackBridge(null);
   (window as unknown as { innerWidth: number }).innerWidth = originalWidth;
   vi.useRealTimers();
 });
@@ -731,5 +732,62 @@ describe("settings and device notifications the shell answers in place", () => {
     act(shell, { name: "devicesChanged" });
     await flush();
     expect(backend.calls.filter((c) => c === "devices_state").length).toBe(before + 1);
+  });
+});
+
+describe("back while the error state is showing (issue 463)", () => {
+  /** A fake Android back bridge: the `app` plugin's `back-button` listener. */
+  function fakeSystemBack(): { press: () => void } {
+    let handler: (() => void) | null = null;
+    setBackBridge((registered) => {
+      handler = registered;
+      return Promise.resolve({ unregister: async () => undefined });
+    });
+    return {
+      press: () => {
+        handler?.();
+      }
+    };
+  }
+
+  it("leaves a route with a back edge to Home with fresh state, never walking it", async () => {
+    const backend = controlled();
+    backend.answer("go", () =>
+      Promise.reject({ message: "no control channel", retryable: false })
+    );
+    setTransport(backend.transport);
+    const back = fakeSystemBack();
+    const shell = createShell({ route: "preRide" });
+    await flush();
+    expect(shell.route).toBe("preRide");
+    act(shell, { name: PRE_RIDE_ACTIONS.go });
+    await flush();
+    expect(shell.error?.message).toBe("no control channel");
+    expect(shell.querySelector<HTMLElement>(".sb-app-shell__error")?.hidden).toBe(false);
+
+    back.press();
+    await flush();
+    await flush();
+
+    // Home — not the route table's back edge (`choose`) under the error view,
+    // and never `leaveApp()`.
+    expect(shell.error).toBeNull();
+    expect(shell.route).toBe("home");
+    expect(shell.querySelector(".sb-screen-home")).not.toBeNull();
+    expect(shell.querySelector<HTMLElement>(".sb-app-shell__error")?.hidden).toBe(true);
+    expect(backend.calls).not.toContain("leave_app");
+  });
+
+  it("keeps the Close action inert while the shell is healthy", async () => {
+    const backend = controlled();
+    setTransport(backend.transport);
+    const shell = createShell();
+    await flush();
+    const before = backend.calls.length;
+    act(shell, { name: "closeError" });
+    await flush();
+    expect(backend.calls.length).toBe(before);
+    expect(shell.route).toBe("home");
+    expect(shell.error).toBeNull();
   });
 });
