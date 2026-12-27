@@ -157,7 +157,7 @@ async function bootWorkout(shell: SbAppShell): Promise<void> {
   await flush();
   click(
     shell.querySelector(
-      "sb-screen-choose-workout .sb-screen-choose-workout__footer > sb-button-primary"
+      "sb-screen-choose-workout .sb-screen-choose-workout__detail sb-button-primary"
     )
   );
   await flush();

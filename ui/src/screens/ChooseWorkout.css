@@ -47,22 +47,6 @@
   min-inline-size: 0;
 }
 
-/* The compact/medium footer bar (ISSUE-270): the screen's one `Choose`
- * primary sits here — the same bar as the Ready-to-ride compact footer
- * (padding 16 / grid margin, full-width primary on the 44 px floor) and in
- * the DOM after the body, so the body ends above it. Wide screens write the
- * same primary into the LaptopShell footer instead and hide this bar. */
-.sb-screen-choose-workout__footer {
-  display: flex;
-  padding-block: var(--space-4);
-  padding-inline: var(--grid-margin);
-}
-
-.sb-screen-choose-workout__footer > sb-button-primary {
-  inline-size: 100%;
-  min-block-size: var(--density-target-min);
-}
-
 .sb-screen-choose-workout__library {
   display: flex;
   flex-direction: column;
@@ -105,6 +89,8 @@
   background-color: var(--color-bg-surface);
   border-radius: var(--radius-md);
   overflow: hidden;
+  /* ISSUE-439: the whole card opens/closes the detail, not only the tile. */
+  cursor: pointer;
 }
 
 /* Operator decision 2026-12-20: the DTO's pre-selected row carries no mark of
@@ -184,6 +170,7 @@
   gap: var(--space-4);
   padding-block: var(--space-4);
   border-block-start: 1px solid var(--color-border-subtle);
+  cursor: default;
 }
 
 .sb-screen-choose-workout__detail-content {
@@ -307,9 +294,15 @@
   overflow-wrap: anywhere;
 }
 
-/* The primary action is no longer drawn inside the detail panel: since
- * ISSUE-270 the one `Choose` lives in the screen footer (compact bar / wide
- * LaptopShell footer). */
+/* ISSUE-439: the compact `Choose` primary sits at the end of the open detail
+ * block, after the estimate card — on the same 16 px content column as the
+ * other detail blocks, full width and on the 44 px target floor. There is no
+ * compact footer bar any more; wide keeps the LaptopShell footer primary
+ * (ISSUE-270) and never attaches this button. */
+.sb-screen-choose-workout__detail-choose {
+  margin-inline: var(--space-4);
+  min-block-size: var(--density-target-min);
+}
 
 /* The WKT-13 dialog scrim: color.overlay.scrim over the live library, the
  * card centred with the grid margin at each side. */

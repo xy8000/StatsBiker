@@ -41,7 +41,8 @@ async function openRow(page: Page, width: number): Promise<void> {
     await row.locator(".sb-screen-choose-workout__wide-row").click();
     await expect(page.locator(".sb-screen-choose-workout__wide-detail")).toBeVisible();
   } else {
-    await row.locator(".sb-list-tile").click();
+    // ISSUE-439: the whole card is the tap target — the profile strip opens it.
+    await row.locator(".sb-screen-choose-workout__thumb").click();
     await expect(row.locator(".sb-screen-choose-workout__detail")).toBeVisible();
   }
 }

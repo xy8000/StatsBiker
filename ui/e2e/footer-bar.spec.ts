@@ -180,7 +180,7 @@ test("the Workouts footer: one Choose primary, disabled without a selection, ena
   expect(violations, formatViolations("workouts footer at 1440", violations)).toEqual([]);
 });
 
-test("compact 390: the Workouts footer bar carries one full-width Choose, disabled until a workout is selected (ISSUE-270)", async ({
+test("compact 390: the Workouts Choose sits at the end of the open detail block, no screen footer (ISSUE-439)", async ({
   page
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -188,36 +188,57 @@ test("compact 390: the Workouts footer bar carries one full-width Choose, disabl
   const screen = page.locator("sb-screen-choose-workout");
   await expect(screen).toBeVisible();
 
-  const bar = screen.locator(".sb-screen-choose-workout__footer");
-  await expect(bar).toBeVisible();
-  const primary = bar.locator(":scope > sb-button-primary");
-  await expect(primary).toHaveText("Choose");
-  await expect(primary).toHaveAttribute("aria-disabled", "true");
-  const box = await primary.boundingBox();
-  if (box === null) throw new Error("no compact footer Choose box");
-  // 16 px page gutter at 390, full column width, on the 44 px floor.
-  expect(Math.round(box.x)).toBe(16);
-  expect(Math.round(box.width)).toBe(390 - 32);
-  expect(Math.round(box.height)).toBeGreaterThanOrEqual(44);
-  // DOM order: header -> body -> footer; the body ends above the footer.
+  // ISSUE-439: the compact screen footer bar is gone — DOM order is
+  // header → body, and no primary exists before a workout is selected.
+  expect(await screen.locator(".sb-screen-choose-workout__footer").count()).toBe(0);
   const order = await screen.evaluate((node) =>
     [...node.children].map((child) => child.tagName.toLowerCase())
   );
-  expect(order.slice(0, 3)).toEqual(["sb-screen-header-phone", "div", "div"]);
-  await expect(screen.locator(".sb-screen-choose-workout__footer").first()).toHaveClass(
-    /sb-screen-choose-workout__footer/
+  expect(order.slice(0, 2)).toEqual(["sb-screen-header-phone", "div"]);
+  // The hidden dialogs carry their own dialog primaries; the screen body
+  // holds no primary until a row's detail is open.
+  expect(
+    await screen.locator(".sb-screen-choose-workout__body sb-button-primary").count()
+  ).toBe(0);
+
+  // A tap on the profile strip (the lower half of the card) opens the detail.
+  const row = screen.locator(
+    ".sb-screen-choose-workout__row[data-workout-id='starter-sweet-spot-3x10']"
   );
+  await row.locator(".sb-screen-choose-workout__thumb").click();
+  const detail = screen.locator(".sb-screen-choose-workout__detail");
+  await expect(detail).toBeVisible();
+  // One graph in the open row: the thumbnail is detached and the detail's
+  // full profile is the row's only <sb-workout-profile>.
+  expect(await row.locator("sb-workout-profile").count()).toBe(1);
+  await expect(row.locator("sb-workout-profile")).toHaveAttribute("data-mode", "full");
 
-  await screen
-    .locator(
-      ".sb-screen-choose-workout__row[data-workout-id='starter-sweet-spot-3x10'] sb-list-tile"
-    )
-    .click();
-  await expect(screen.locator(".sb-screen-choose-workout__detail")).toBeVisible();
+  // Choose is the detail block's last child (after the estimate block), on
+  // the 16 px content inset of the card and on the 44 px target floor.
+  const primary = detail.locator("sb-button-primary");
+  await expect(primary).toHaveText("Choose");
   await expect(primary).not.toHaveAttribute("aria-disabled", "true");
-  expect(await screen.locator(".sb-screen-choose-workout__detail sb-button-primary").count()).toBe(0);
+  const last = await detail.evaluate((node) => {
+    const content = node.querySelector(".sb-screen-choose-workout__detail-content");
+    return content?.lastElementChild?.tagName.toLowerCase() ?? "";
+  });
+  expect(last).toBe("sb-button-primary");
+  const box = await primary.boundingBox();
+  if (box === null) throw new Error("no detail Choose box");
+  expect(Math.round(box.x)).toBe(32);
+  expect(Math.round(box.width)).toBe(390 - 64);
+  expect(Math.round(box.height)).toBeGreaterThanOrEqual(44);
 
-  await primary.click();
+  // A second tap on the card closes it and the thumbnail comes back.
+  await row.locator("sb-list-tile").click();
+  await expect(detail).toBeHidden();
+  expect(await row.locator("sb-workout-profile").count()).toBe(1);
+  await expect(row.locator("sb-workout-profile")).toHaveAttribute("data-mode", "thumbnail");
+
+  // Open again and route from the card's primary.
+  await row.locator("sb-list-tile").click();
+  await expect(detail).toBeVisible();
+  await detail.locator("sb-button-primary").click();
   await expect(page.locator("sb-screen-pre-ride-check")).toBeVisible();
 });
 

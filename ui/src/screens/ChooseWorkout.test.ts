@@ -394,15 +394,25 @@ describe("choose screen detail", () => {
     // count` caption is gone — no text, no empty placeholder node.
     expect(screen.querySelector(".sb-screen-choose-workout__derived-caption")).toBeNull();
     expect(open?.textContent ?? "").not.toContain("from the repeat count");
-    // ISSUE-270: no Choose in the detail panel — the one primary sits in the
-    // screen footer and is enabled once the plan is on screen.
-    expect(open?.querySelector("sb-button-primary")).toBeNull();
-    const footer = screen.querySelector<HTMLElement>(".sb-screen-choose-workout__footer");
-    expect(footer?.hidden).toBe(false);
-    const choose = footer?.querySelector("sb-button-primary");
+    // ISSUE-439: the compact `Choose` sits at the end of the detail block
+    // (after the estimate) and the screen has no footer bar any more. The
+    // open row draws its graph once — the detail's full profile — while a
+    // closed row keeps its thumbnail.
+    expect(screen.querySelector(".sb-screen-choose-workout__footer")).toBeNull();
+    const content = open?.querySelector(".sb-screen-choose-workout__detail-content");
+    const choose = open?.querySelector("sb-button-primary");
     expect(choose?.textContent).toBe(t("screens.chooseWorkout.choose"));
     expect(choose?.hasAttribute("disabled")).toBe(false);
     expect(choose?.getAttribute("aria-disabled")).toBeNull();
+    expect(content?.lastElementChild).toBe(choose);
+    const openRow = rowOf(screen, "starter-sweet-spot-3x10");
+    expect(openRow.querySelectorAll("sb-workout-profile")).toHaveLength(1);
+    expect(openRow.querySelector("sb-workout-profile")?.getAttribute("data-mode")).toBe("full");
+    const closedRow = rowOf(screen, "starter-the-long-ride");
+    expect(closedRow.querySelectorAll("sb-workout-profile")).toHaveLength(1);
+    expect(closedRow.querySelector("sb-workout-profile")?.getAttribute("data-mode")).toBe(
+      "thumbnail"
+    );
   });
 
   it("sets the repeat stepper and the derived duration in one row — repeats left, duration right", async () => {
@@ -420,7 +430,8 @@ describe("choose screen detail", () => {
     ]);
     // The two blocks live in the same row wrapper under the profile, before
     // the estimate block; no caption node sits inside the derived block (label
-    // + value only) and no primary lives in the detail any more (ISSUE-270).
+    // + value only) and the `Choose` primary is the detail's last block
+    // (ISSUE-439).
     expect(
       [...(open?.querySelector(".sb-screen-choose-workout__detail-content")?.children ?? [])].map(
         (child) =>
@@ -432,7 +443,8 @@ describe("choose screen detail", () => {
     ).toEqual([
       "sb-workout-profile",
       "sb-screen-choose-workout__setup",
-      "sb-screen-choose-workout__estimate"
+      "sb-screen-choose-workout__estimate",
+      "sb-button-primary"
     ]);
     expect(
       [...(open?.querySelectorAll(".sb-screen-choose-workout__derived > *") ?? [])].map(
@@ -469,6 +481,47 @@ describe("choose screen detail", () => {
     await flush();
     expect(detail(screen)).toBeNull();
     expect(screen.activeWorkoutId).toBeNull();
+  });
+
+  it("opens and closes the row from anywhere on the card — tile and thumbnail — with one profile in the open row (ISSUE-439)", async () => {
+    installTransport();
+    const screen = await renderDto(libraryFixture());
+
+    const sweetSpot = rowOf(screen, "starter-sweet-spot-3x10");
+    // Tap the profile strip (the lower half of the card): the row opens.
+    click(sweetSpot.querySelector("sb-workout-profile"));
+    await flush();
+    expect(screen.activeWorkoutId).toBe("starter-sweet-spot-3x10");
+    expect(sweetSpot.getAttribute("data-open")).toBe("true");
+    expect(sweetSpot.querySelectorAll("sb-workout-profile")).toHaveLength(1);
+    expect(sweetSpot.querySelector("sb-workout-profile")?.getAttribute("data-mode")).toBe("full");
+    // Every other row keeps its thumbnail.
+    for (const row of rows(screen)) {
+      if (row === sweetSpot) continue;
+      expect(row.querySelectorAll("sb-workout-profile")).toHaveLength(1);
+      expect(row.querySelector("sb-workout-profile")?.getAttribute("data-mode")).toBe("thumbnail");
+    }
+
+    // The tile closes it again — and the thumbnail comes back.
+    click(sweetSpot.querySelector("sb-list-tile"));
+    await flush();
+    expect(screen.activeWorkoutId).toBeNull();
+    expect(sweetSpot.querySelectorAll("sb-workout-profile")).toHaveLength(1);
+    expect(sweetSpot.querySelector("sb-workout-profile")?.getAttribute("data-mode")).toBe(
+      "thumbnail"
+    );
+
+    // The tile opens it again; a tap on the card body closes it.
+    click(sweetSpot.querySelector("sb-list-tile"));
+    await flush();
+    expect(screen.activeWorkoutId).toBe("starter-sweet-spot-3x10");
+    click(sweetSpot);
+    await flush();
+    expect(screen.activeWorkoutId).toBeNull();
+    expect(sweetSpot.querySelectorAll("sb-workout-profile")).toHaveLength(1);
+    expect(sweetSpot.querySelector("sb-workout-profile")?.getAttribute("data-mode")).toBe(
+      "thumbnail"
+    );
   });
 
   it("re-renders the detail in one pass per repeat step from the returned PreRideDto", async () => {
@@ -674,7 +727,7 @@ describe("choose screen actions", () => {
       }
     });
 
-    click(screen.querySelector(".sb-screen-choose-workout__footer > sb-button-primary"));
+    click(detail(screen)?.querySelector("sb-button-primary"));
     await flush();
 
     expect(routed).toHaveLength(1);
@@ -684,36 +737,38 @@ describe("choose screen actions", () => {
       workoutId: "starter-sweet-spot-3x10",
       target: screen
     });
+    // The detail's own primary does not bubble into the row's open/close tap.
+    expect(screen.activeWorkoutId).toBe("starter-sweet-spot-3x10");
   });
 
-  it("keeps the compact footer Choose disabled until a workout is selected, enabled after the open and disabled again on close (ISSUE-270)", async () => {
+  it("draws the compact Choose only inside the open detail — no footer bar, no orphan primary (ISSUE-439)", async () => {
     installTransport();
     const screen = await renderDto(libraryFixture());
 
-    const footer = screen.querySelector<HTMLElement>(".sb-screen-choose-workout__footer");
-    expect(footer?.hidden).toBe(false);
-    const choose = footer?.querySelector<HTMLElement>("sb-button-primary");
-    if (choose === null || choose === undefined) throw new Error("footer Choose missing");
-    expect(choose.textContent).toBe(t("screens.chooseWorkout.choose"));
-    // No selection yet: the one Choose is present but inert.
-    expect(choose.hasAttribute("disabled")).toBe(true);
-    expect(choose.getAttribute("aria-disabled")).toBe("true");
-    expect(choose.getAttribute("tabindex")).toBe("-1");
-    // The detail panel carries no primary of its own.
+    // No selection: no footer bar and no primary anywhere in the body.
+    expect(screen.querySelector(".sb-screen-choose-workout__footer")).toBeNull();
+    expect(screen.querySelector(".sb-screen-choose-workout__body sb-button-primary")).toBeNull();
+
+    // Opening a row brings the detail's Choose, enabled with the plan on screen.
     click(rowOf(screen, "starter-sweet-spot-3x10").querySelector("sb-list-tile"));
     await flush();
-    expect(detail(screen)?.querySelector("sb-button-primary")).toBeNull();
+    const open = detail(screen);
+    const choose = open?.querySelector<HTMLElement>("sb-button-primary");
+    if (choose === null || choose === undefined) throw new Error("detail Choose missing");
+    expect(choose.textContent).toBe(t("screens.chooseWorkout.choose"));
     expect(choose.hasAttribute("disabled")).toBe(false);
     expect(choose.getAttribute("aria-disabled")).toBeNull();
     expect(choose.getAttribute("tabindex")).toBe("0");
+    expect(choose.parentElement?.lastElementChild).toBe(choose);
 
+    // Closing the row takes the Choose with the detail.
     click(rowOf(screen, "starter-sweet-spot-3x10").querySelector("sb-list-tile"));
     await flush();
-    expect(choose.hasAttribute("disabled")).toBe(true);
-    expect(choose.getAttribute("aria-disabled")).toBe("true");
+    expect(detail(screen)).toBeNull();
+    expect(screen.querySelector(".sb-screen-choose-workout__body sb-button-primary")).toBeNull();
   });
 
-  it("hides the compact footer while the library read failed and shows it again after Retry (ISSUE-270)", async () => {
+  it("shows no compact Choose while the library read failed and none again after Retry until a row opens (ISSUE-439)", async () => {
     let attempts = 0;
     installTransport({
       library: () => {
@@ -727,8 +782,9 @@ describe("choose screen actions", () => {
     const { screen } = mountScreen();
     await flush();
 
-    const footer = screen.querySelector<HTMLElement>(".sb-screen-choose-workout__footer");
-    expect(footer?.hidden).toBe(true);
+    expect(screen.querySelector(".sb-screen-choose-workout__footer")).toBeNull();
+    expect(screen.querySelector(".sb-screen-choose-workout__detail")).toBeNull();
+    expect(screen.querySelector(".sb-screen-choose-workout__body sb-button-primary")).toBeNull();
 
     click(
       screen.querySelector(
@@ -736,8 +792,9 @@ describe("choose screen actions", () => {
       )
     );
     await flush();
-    expect(footer?.hidden).toBe(false);
-    expect(footer?.querySelector("sb-button-primary")?.hasAttribute("disabled")).toBe(true);
+    expect(rows(screen)).toHaveLength(5);
+    // Still no primary until a row is opened.
+    expect(screen.querySelector(".sb-screen-choose-workout__body sb-button-primary")).toBeNull();
   });
 
   it("the library-error dialog shows the count only and leaves the library visible (WKT-13)", async () => {
