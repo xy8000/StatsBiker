@@ -4974,7 +4974,7 @@ only — never a checkbox for a permission it cannot request.
 | Contract wrappers | `src/ipc.ts` | `setupState()` → `setup_state {}`, `askPermission(row)` → `ask_permission { row }`, `completeSetup(ftpW, maxHrBpm, maxHrSource)` → `complete_setup { ftpW, maxHrBpm, maxHrSource }` (RC-13 names, BE-79 shell commands), `openPermissionSettings(row)` → `open_permission_settings { row }` (BE-94 shell command, UI-51 — the route into the OS settings screen); `SetupDto` / `SetupAthleteDto` / `SetupPermissionRowDto` re-exported from the generated module |
 | Route and first-run entry | `src/app.ts`, `src/screens/screen.ts` | `RouteName` gains `"setup"`; `ROUTE_TABLE` has `back: null` (it remembers its origin: Settings when re-opened from its card, Home on the first-run entry — `#setupOrigin`); `WIDE_ROUTES` / `WIDE_NAV_BY_ROUTE` (`settings` item lit) / `WIDE_TITLE_KEYS` (`screens.setup.title`) / `WIDE_BACK_ROUTES`; `boot()` reads `setupState()` after the boot probe and, while it answers `firstRun: true` and the requested route is `home`, enters `setup` as the entry step (the read never fails the boot; a second start answers `firstRun: false` and boots on its route) |
 | Screen | `src/screens/Setup.ts` / `Setup.css` | `<sb-screen-setup>`: the purpose block (only when rows exist — §8.11 "Order"), the permission rows as the contract `ListTile` (the 08 Setup master's own fix takes the `10 Pair device` list tile; the laptop reuses the same tile so the status column cannot drift), the `YOUR NUMBERS` block (FTP and max HR on the contract `Stepper`), `Continue` (`complete_setup`, then leaves through the shell's `back` edge). Compact: `ScreenHeaderPhone` (title, no back per 08) + the frame's two-slot bottom bar `Back` / `Continue`. Wide (L06): the shell header + the single 1152 px column with flat 64 px rows and the two steppers side by side; `Continue` is the LaptopShell footer primary (`setFooterAction`, ISSUE-249) |
-| Permission rows | `Setup.ts` (`permissionRow`, `requestPermissionSettings`), `Setup.css` | The core's purpose line (`SetupPermissionRowDto.purpose`, RC-13 — no UI duplicate) is the tile's meta; a `denied` row prints what stops working in its place and offers `Open settings` beside `Retry` (UI-51, §8.11 "offers the route into system settings and a retry"). `Open settings` calls `open_permission_settings { row }` and on the answer re-reads `setup_state()`, so a grant made in the OS settings screen turns the row `granted` and removes both actions; a refusal leaves the row and prints the reason on the error line; `Retry` asks again (`ask_permission { row }`). A `granted` or `notAsked` row keeps no action — the row's own tap raises that one permission (`ask_permission { row }`). The dot is recoloured per state from the screen CSS (`denied` danger, `notAsked` warning; `granted` keeps the component's success green); the state word always stands beside it |
+| Permission rows | `Setup.ts` (`permissionRow`, `requestPermissionSettings`), `Setup.css` | The core's purpose line (`SetupPermissionRowDto.purpose`, RC-13 — no UI duplicate) is the tile's meta; a `denied` row prints what stops working in its place and offers `Open settings` beside `Retry` (UI-51, §8.11 "offers the route into system settings and a retry"). `Open settings` calls `open_permission_settings { row }` and on the answer re-reads `setup_state()`, so a grant made in the OS settings screen turns the row `granted` and removes both actions; a refusal leaves the row and prints the reason on the error line; `Retry` asks again (`ask_permission { row }`). A `granted` or `notAsked` row keeps no action — the row's own tap raises that one permission (`ask_permission { row }`). The dot is recoloured per state from the screen CSS (`denied` danger, `notAsked` warning; `granted` keeps the component's success green); the state word always stands beside it. **Issue 431: the denied row is ONE box** — the row element itself carries the tile's 8 px-radius surface and both actions sit inside it, under the tile's 16 px text inset (below the text on the phone, inside the box); the laptop composition keeps one flat 64 px row with the tile shrinking and the actions at its end in the same row. A granted or not-asked row stays the bare tile |
 | Athlete values | `Setup.ts` (`changeFtp`, `changeMaxHr`, `submitMaxHrDraft`, `writeMaxHr`) | FTP on the contract stepper, step 5 W, WKT-16's 150–400 W bounds kept invisible (operator rule 2026-12-20), `defaults to 200 W` shown while `ftpIsDefault`; each press writes `save_settings { patch: { ftpW } }` — the Settings FTP dialog's command — and takes `ftpW` / `ftpIsDefault` from the `PreRideDto` answer. Max HR on the same stepper, ±1 bpm, 1…=255, each press writes `save_max_hr { request: { bpm } }` — the Settings max-HR dialog's command — and shows `measured` / `estimated ±10–12 bpm` from `AthleteSettingsDto`. **A fresh store has no max HR** (ANA-12): the row prints the RC-13 contract word `not set` and offers a typed entry (whole bpm 1…=255, `Set` or Enter → `save_max_hr`) so no default is ever invented |
 | Settings entry | `src/screens/Settings.ts`, `Settings.css` | the `Setup` card (`Open…`, no value row) in the same card grid, full-raster row in the wide layout (`.sb-screen-settings[data-layout="wide"] .sb-screen-settings__setup`); its action emits `{ name: openSetup, route: "setup" }`; Settings keeps its own origin when returning from setup (issue 344 rule) |
 | Copy | `src/copy/strings.ts` | `screens.setup.*` (title, purpose, sections, loading/error, the five row labels, the three state words, the five denied consequences, `Open settings`, `Retry`, the number labels and the `not set` / `measured` / `estimated ±10–12 bpm` captions, `invalidBpm`, the three failure prefixes) and `screens.settings.cards.setup` |
@@ -5016,9 +5016,20 @@ only — never a checkbox for a permission it cannot request.
   widths mount the contract `ListTile` instead.
 - The Settings `Setup` card is a grid addition (the shipped Settings is the
   card grid, DSN-08 decision 1 record); the frame `L07` has no Setup entry.
+- **The denied row's action placement (issue 431, operator finding
+  2026-12-26)**: DSN-08's phone note reads "`Open system settings`
+  immediately below it", and UI-51 first drew the two actions as a separate
+  row under the tile. The operator's finding on Android v0.1.20 was that the
+  actions must be in the same row/box as the permission row; the row is now
+  one box (phone: surface + 8 px radius on the row element, actions inside it
+  under the tile's text; laptop L06: one flat 64 px row with the actions at
+  the tile's end). `ListTile` keeps no action slot — the row composes the
+  contract tile inside the screen's own box.
 
-Tests: `src/screens/Setup.test.ts` (32: the helpers; the no-rows shape (Q47 =
-a); the three rows with purpose, state word and the denied explanation, the
+Tests: `src/screens/Setup.test.ts` (33: the helpers; the no-rows shape (Q47 =
+a); the denied row as ONE box — title, meta, state word and both actions in
+the same row element, the granted / not-asked rows the bare tile (issue 431);
+the three rows with purpose, state word and the denied explanation, the
 denied row's `Open settings` beside `Retry` and the no-action granted /
 not-asked rows (UI-51); `ask_permission` on a row tap and on the denied
 `Retry`; `open_permission_settings` on `Open settings` with the `setup_state`
@@ -5030,7 +5041,8 @@ late answers after unmount (both actions and the writes); wide footer primary
 and the wide denied actions; wide ↔ compact switch),
 `tests/setup-css.test.ts` (no colour literal, resolved tokens, no font-size
 literal, no `@media`, no physical width, `[hidden]`, the state-dot rules, the
-44 px floor controls with the shared action row, the wide frame),
+44 px floor controls with the shared action row, the denied-row box surface /
+inset / wide single-row rules, the wide frame),
 `src/app.test.ts` + `src/app-wide.test.ts`
 (the route, mount title, Settings card entry and origin back edge compact and
 wide, the first-run boot redirect, `Continue` → complete_setup → Home and the
@@ -5038,7 +5050,8 @@ second start skipping setup), `src/screens/Settings.test.ts` (the `openSetup`
 action in both widths and the card list), `src/fixtures/transport.test.ts`
 (the wrapped-command list and the two setup sets, plus the
 `open_permission_settings` grant), `e2e/setup.spec.ts` (compact 390 rows walk
-with `Retry` and the `Open settings` walk + first run, wide 1440 via the
+with `Retry` and the `Open settings` walk + first run, the denied-row box
+geometry walk at 390 / 600 / 768 / 1200 px (issue 431), wide 1440 via the
 Settings card, layout gate) and the setup route in `e2e/smoke.spec.ts`'s
 six-width gate.
 

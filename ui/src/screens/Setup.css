@@ -91,8 +91,18 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: var(--space-2);
+  gap: 0;
   min-inline-size: 0;
+}
+
+/* Issue #431: a denied row is ONE box. The tile and its two actions share the
+ * row's own surface, so `Open settings` / `Retry` stand inside the same box as
+ * the name, the purpose and the state word instead of a detached row beneath
+ * it. The box takes the tile's own 8 px-radius surface; a granted or not-asked
+ * row is the bare tile, unchanged. */
+.sb-screen-setup__permission[data-state="denied"] {
+  background-color: var(--color-bg-surface);
+  border-radius: var(--radius-md);
 }
 
 /* The compact 08 row is the drawn 8 px-radius tile; the laptop frame draws flat
@@ -111,14 +121,17 @@
   background-color: var(--color-status-warning);
 }
 
-/* The denied row's actions (UI-51): the route into the OS settings screen
- * beside the ask again, side by side and wrapping on a narrow width. */
+/* The denied row's actions (UI-51, issue #431): the route into the OS settings
+ * screen beside the ask again, inside the row's own box, under the tile's 16 px
+ * text inset and wrapping on a narrow width. */
 .sb-screen-setup__permission-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
   min-inline-size: 0;
+  padding-inline: var(--space-4);
+  padding-block-end: var(--space-3);
 }
 
 .sb-screen-setup__permission-settings,
@@ -299,8 +312,27 @@
   background-color: transparent;
 }
 
+/* Issue #431: the laptop frame's denied row stays one flat 64 px row — no tile
+ * fill, the tile shrinks and the two actions stand at its end inside the same
+ * row (the phone composition keeps them inside the box under the text). */
+.sb-screen-setup[data-layout="wide"] .sb-screen-setup__permission[data-state="denied"] {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-4);
+  background-color: transparent;
+  border-radius: 0;
+}
+
+.sb-screen-setup[data-layout="wide"] .sb-screen-setup__permission[data-state="denied"] .sb-screen-setup__permission-tile {
+  flex: 1 1 0;
+  min-inline-size: 0;
+}
+
 .sb-screen-setup[data-layout="wide"] .sb-screen-setup__permission-actions {
-  margin-block-start: var(--space-2);
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  padding-inline: 0;
+  padding-block-end: 0;
 }
 
 /* The full-raster rule above `YOUR NUMBERS` and the two side-by-side steppers
