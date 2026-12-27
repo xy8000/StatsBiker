@@ -848,8 +848,15 @@ window, one nav rail, one content area.
   `color.border.subtle` top rule, 12 / 24 padding, 16 gap, one 200 × 44 primary at the
   right end on the gutter line). This is the operator decision of 2026-12-20 (ISSUE-249,
   ISSUE-258) and is the footer of Devices, Add device, Workouts (`Choose`, ISSUE-270) and
-  Ready to ride (`GO`, ISSUE-271); the narrow composition keeps the screen's own footer
-  bar (`padding: 16 G`, a full-width primary). *Recorded deviation:* the frozen
+  Ready to ride (`GO`, ISSUE-271). The narrow composition (under 1200 px) keeps the
+  screen's own footer bar (`padding: 16 G`, a full-width primary) with the same anatomy
+  as the wide bar (surface fill, 1 px `color.border.subtle` top rule) and **pins it to
+  the bottom edge of the visible screen** (shared `.sb-compact-footer-bar`, ISSUE-438):
+  the bar never scrolls out of view while the content scrolls behind it, its bottom edge
+  stops at the gesture band (`--sb-inset-bottom`), and it keeps its place in the flow so
+  the last content row still scrolls clear of it. It closes Ride complete (`Done` /
+  `Back`), Ready to ride (`GO`), Sync (`Disconnect`) and the bottom-bar screens (Pair,
+  Setup, Diagnostics, Ride); the phone tab bar sticks the same way. *Recorded deviation:* the frozen
   `penpot/laptop-screens.md` "Bottom rule" (content footers 40 high, 48 px above the window
   bottom at the 1152 column), the L08 / DSN-01 frames (12 / 32) and the L01 / L02 frames
   (Choose in the detail panel, GO as the last body row) draw the old form; the L03 frame's

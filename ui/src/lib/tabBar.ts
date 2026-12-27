@@ -23,6 +23,7 @@
 // surfaces in one place. The module never navigates and never reads a route.
 
 import "./tabBar.css";
+import "./compactFooterBar.css";
 import { t, type StringKey } from "../copy/strings";
 import { SbElement } from "./element";
 
@@ -76,7 +77,7 @@ export class SbTabBar extends SbElement {
   }
 
   protected render(): void {
-    this.classList.add("sb-tab-bar");
+    this.classList.add("sb-tab-bar", "sb-compact-footer-bar");
     this.setAttribute("role", "navigation");
     this.setAttribute("aria-label", t("components.tabBar.label"));
     // Reflect the effective active slot so the attribute always names it

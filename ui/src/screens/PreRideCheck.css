@@ -182,8 +182,11 @@
   background-color: var(--color-status-warning);
 }
 
-/* GO (tap 3) floats at the bottom of the 844-high frame: the compact footer
- * keeps the screen inset and the full column width of the 358 x 56 button.
+/* GO (tap 3) keeps the 358 x 56 button at the bottom of the 844-high frame:
+ * the compact footer bar keeps the screen inset and the full column width and
+ * is pinned to the bottom edge of the visible screen by the shared
+ * `.sb-compact-footer-bar` rule (ISSUE-438), so a check column that outgrows
+ * the viewport still leaves GO in view.
  * Since ISSUE-271 this bar is the compact composition's only footer — the
  * wide screen writes GO into the LaptopShell footer bar instead. */
 .sb-screen-pre-ride-check__footer {

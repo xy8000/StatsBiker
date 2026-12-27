@@ -99,6 +99,7 @@
 // composes contract components.
 
 import "./Summary.css";
+import "../lib/compactFooterBar.css";
 import "../lib/tableBand.css";
 import { ButtonPrimary } from "../components/ButtonPrimary";
 import { ButtonSecondary } from "../components/ButtonSecondary";
@@ -1693,7 +1694,9 @@ export class ScreenSummary extends SbElement {
     // `Done` on the laptop. The buttons are attached only when the mode and
     // the ride's finalised state allow them (renderDto), never merely hidden.
     const footer = document.createElement("div");
-    footer.className = "sb-screen-summary__footer";
+    // The shared compact pin (ISSUE-438): the bar sticks to the screen bottom
+    // while the body scrolls; the wide L04 band resets it via data-layout.
+    footer.className = "sb-screen-summary__footer sb-compact-footer-bar";
     footer.hidden = true;
 
     const done = document.createElement("sb-button-primary") as ButtonPrimary;

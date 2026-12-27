@@ -262,6 +262,13 @@ test("compact 390: Ready to ride keeps its footer bar with GO and starts the rid
 
   const bar = screen.locator(".sb-screen-pre-ride-check__footer");
   await expect(bar).toBeVisible();
+  // ISSUE-438: the compact footer bar is the shared pinned bar.
+  expect(
+    await bar.evaluate((element): string => getComputedStyle(element).position)
+  ).toBe("sticky");
+  const barBox = await bar.boundingBox();
+  if (barBox === null) throw new Error("no compact footer bar box");
+  expect(Math.round(barBox.y + barBox.height)).toBe(844);
   const primary = bar.locator(":scope > sb-button-primary");
   await expect(primary).toHaveText("GO");
   const box = await primary.boundingBox();

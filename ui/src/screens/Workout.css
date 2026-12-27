@@ -278,7 +278,12 @@
 /* 10 px of air between the band's controls and the bar (DSN-04). The bar is
  * full-bleed: the screen's grid inset is cancelled and the bar's own box
  * carries the 16 px slot inset (the two-slot master sets inline-size 100 %,
- * so the width returns to auto and the bar stretches across the screen). */
+ * so the width returns to auto and the bar stretches across the screen).
+ * The bar is the compact footer bar (the contract BottomBarTwoAction, 390 x 88
+ * at the screen bottom): the shared `.sb-compact-footer-bar` rule pins it to
+ * the bottom edge of the visible screen (ISSUE-438) — the L03 wide bar resets
+ * that pin through the screen's `data-layout="wide"` (see the wide-bar rules
+ * below). */
 .sb-screen-workout .sb-screen-workout__actions {
   inline-size: auto;
   align-self: stretch;

@@ -194,6 +194,7 @@
 //     `targetW` so the readout never blanks.
 
 import "./Workout.css";
+import "../lib/compactFooterBar.css";
 import "../lib/wideActionBar.css";
 import { BottomBarTwoAction } from "../components/BottomBarTwoAction";
 import { ButtonPrimary } from "../components/ButtonPrimary";
@@ -2247,7 +2248,7 @@ export class ScreenWorkout extends SbElement {
     // (secondary 132) | Pause (primary 200) — anchored at the screen's bottom
     // edge (frame 0, 756 · 390 x 88).
     const actions = document.createElement("sb-bottom-bar-two-action") as BottomBarTwoAction;
-    actions.classList.add("sb-screen-workout__actions");
+    actions.classList.add("sb-screen-workout__actions", "sb-compact-footer-bar");
 
     // The DSN-14 overlay: a full-frame scrim with the dialog card centred on
     // it. The card's body slot carries the shared <sb-lead-in-countdown> —

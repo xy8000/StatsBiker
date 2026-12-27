@@ -1,0 +1,50 @@
+/* .sb-compact-footer-bar — the one pinned compact footer bar (ISSUE-438,
+ * operator finding 2026-12-26: `Done` on Ride complete and the other compact
+ * footers sat at the end of a multi-viewport document, behind a scroll).
+ *
+ * Every compact/medium (under 1200 px) screen that closes with a footer bar
+ * sticks that bar to the bottom edge of the visible screen while the content
+ * scrolls behind it — the bar never scrolls out of view. Callers: the screen
+ * footer of the Summary (`Done` / `Back`), the Pre-ride check (`GO`) and the
+ * Sync screen (`Disconnect`); the contract BottomBarTwoAction hosts (Pair,
+ * Setup, Diagnostics, Workout) and the phone tab bar (`ui/src/lib/tabBar.ts`).
+ *
+ * The rule carries the pin and the bar anatomy the wide `.sb-wide-action-bar`
+ * already draws (surface fill and the 1 px color.border.subtle top rule) and
+ * nothing else: the padding stays the caller's own (block `--space-4` and
+ * inline `--grid-margin` on the screen footer bars, the contract bar box on
+ * the BottomBarTwoAction hosts), so no screen changes its geometry.
+ *
+ * `inset-block-end` is the shell's gesture-band contract (issue 430): the bar
+ * ends `--sb-inset-bottom` above the viewport bottom, the same edge the
+ * shell's bottom padding puts the flow footer on, so the last scroll position
+ * moves nothing. A sticky bar keeps its flow space, so the last content row
+ * still scrolls completely clear of it (nothing is covered at the end of the
+ * scroll) and the bar is one element in the DOM.
+ *
+ * No z-index: the bar stays in tree order inside the positioned layer, above
+ * the scrolled content but behind the fixed overlays that come later in the
+ * DOM or carry their own layer (dialogs, scrims, the phone menu).
+ *
+ * Wide (≥ 1200 px) keeps its own composition: the shared wide footer bar
+ * (`.sb-wide-action-bar`) owns the window bottom there. A screen that carries
+ * its footer element into the wide layout (Summary's L04 actions band, Sync's
+ * `Disconnect` at the content column's right edge, the L03 Ride bottom bar)
+ * drops the pin and the bar anatomy with the reset below.
+ *
+ * Layout only: every colour and spacing resolves from the token layer.
+ */
+
+.sb-compact-footer-bar {
+  position: sticky;
+  inset-block-end: var(--sb-inset-bottom);
+  background-color: var(--color-bg-surface);
+  border-block-start: 1px solid var(--color-border-subtle);
+}
+
+[data-layout="wide"] .sb-compact-footer-bar {
+  position: static;
+  inset-block-end: auto;
+  background-color: transparent;
+  border-block-start: 0;
+}

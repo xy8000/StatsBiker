@@ -148,3 +148,101 @@ test("a full-height screen keeps its footer above the gesture band and no docume
   );
   await assertNoViolations(page, "safe-area: ready to ride with insets");
 });
+
+// ---- ISSUE-438: the compact footer bar is pinned to the screen bottom ------
+//
+// Before: `.sb-screen-summary__footer` was a flex item after the body, so on
+// Ride complete (`Done`) it sat at the end of a document two viewports tall —
+// the operator had to scroll to finish the ride. Now the bar sticks to the
+// bottom edge of the visible screen (`.sb-compact-footer-bar`), ends above
+// the gesture band like every other bottom bar and keeps its flow space, so
+// the last body row scrolls clear of it.
+
+for (const viewport of [
+  { width: 390, height: 844 },
+  { width: 600, height: 900 }
+] as const) {
+  test(`ISSUE-438: Done on Ride complete sits on the screen bottom at ${viewport.width} x ${viewport.height}`, async ({
+    page
+  }) => {
+    await page.setViewportSize(viewport);
+    await page.goto("/?route=summary&fixture=default");
+    const screen = page.locator("sb-screen-summary");
+    await expect(screen).toBeVisible();
+    const done = screen.locator(".sb-screen-summary__footer > sb-button-primary");
+    await expect(done).toHaveText("Done");
+
+    // The body is taller than the frame: the proof is the bar, not a short page.
+    const doc = await page.evaluate((): { innerHeight: number; scrollHeight: number; scrollY: number } => ({
+      innerHeight: window.innerHeight,
+      scrollHeight: document.documentElement.scrollHeight,
+      scrollY: window.scrollY
+    }));
+    expect(doc.scrollHeight).toBeGreaterThan(doc.innerHeight * 1.5);
+    expect(doc.scrollY).toBe(0);
+
+    // Without scrolling: one bar on the frame bottom, the whole button inside it.
+    expect(await page.locator(".sb-screen-summary__footer").count()).toBe(1);
+    expect(
+      await page
+        .locator(".sb-screen-summary__footer")
+        .evaluate((element): string => getComputedStyle(element).position)
+    ).toBe("sticky");
+    expect(await boxBottom(page, ".sb-screen-summary__footer")).toBeCloseTo(viewport.height, 0);
+    const doneBox = await done.boundingBox();
+    if (doneBox === null) throw new Error("no Done box");
+    expect(doneBox.y).toBeGreaterThan(0);
+    expect(doneBox.y + doneBox.height).toBeLessThanOrEqual(viewport.height);
+
+    // The gesture band pushes the bar up, never under it.
+    await setInsets(page, INSET_TOP, INSET_BOTTOM);
+    expect(await boxBottom(page, ".sb-screen-summary__footer")).toBeCloseTo(
+      viewport.height - INSET_BOTTOM,
+      0
+    );
+
+    // At the end of the scroll the bar is still the one element on that edge
+    // and the last body row ends above it (nothing is covered).
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    expect(await page.locator(".sb-screen-summary__footer").count()).toBe(1);
+    expect(await boxBottom(page, ".sb-screen-summary__footer")).toBeCloseTo(
+      viewport.height - INSET_BOTTOM,
+      0
+    );
+    const lastBodyRowBottom = await page.evaluate((): number => {
+      const body = document.querySelector(".sb-screen-summary__body");
+      if (body === null) throw new Error("summary body missing");
+      return Math.max(...[...body.children].map((child) => child.getBoundingClientRect().bottom));
+    });
+    expect(lastBodyRowBottom).toBeLessThanOrEqual(
+      (await boxTop(page, ".sb-screen-summary__footer")) + 1
+    );
+    await assertNoViolations(page, `safe-area: summary footer pin at ${viewport.width}`);
+  });
+}
+
+test("ISSUE-438: Disconnect on Sync sits on the screen bottom without scrolling", async ({
+  page
+}) => {
+  await page.setViewportSize(PHONE);
+  await page.goto("/?route=sync&fixture=default");
+  const screen = page.locator("sb-screen-sync");
+  await expect(screen).toBeVisible();
+  const disconnect = screen.locator(".sb-screen-sync__disconnect");
+  await expect(disconnect).toBeVisible();
+
+  // The compact Sync body overflows the 844 frame; the bar is still on the edge.
+  expect(await page.locator(".sb-screen-sync__footer").count()).toBe(1);
+  expect(await boxBottom(page, ".sb-screen-sync__footer")).toBeCloseTo(PHONE.height, 0);
+  const box = await disconnect.boundingBox();
+  if (box === null) throw new Error("no Disconnect box");
+  expect(box.y).toBeGreaterThan(0);
+  expect(box.y + box.height).toBeLessThanOrEqual(PHONE.height);
+
+  await setInsets(page, INSET_TOP, INSET_BOTTOM);
+  expect(await boxBottom(page, ".sb-screen-sync__footer")).toBeCloseTo(
+    PHONE.height - INSET_BOTTOM,
+    0
+  );
+  await assertNoViolations(page, "safe-area: sync footer pin");
+});

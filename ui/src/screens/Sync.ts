@@ -138,6 +138,7 @@
 // no colour literal, no new token.
 
 import "./Sync.css";
+import "../lib/compactFooterBar.css";
 import { EmptyState } from "../components/EmptyState";
 import { QueueRow } from "../components/QueueRow";
 import { ScreenHeaderPhone } from "../components/ScreenHeaderPhone";
@@ -1905,7 +1906,20 @@ export class ScreenSync extends SbElement {
     }:${proposal ? "p" : ""}`;
     if (arrangement === this.#arrangement) return;
     this.#arrangement = arrangement;
-    const children: HTMLElement[] = this.#wide ? [parts.body] : [parts.header, parts.body];
+    // ISSUE-438: the pinned compact footer bar is the screen's last flow
+    // child, outside the padded body, so its containing block is the whole
+    // screen height (a footer inside the body's bottom padding would stop
+    // short of the viewport bottom). The wide L10 composition keeps the
+    // control at the right edge of the content column, where the body's
+    // `max-inline-size` puts it (the frame's 200 x 40 at the column edge).
+    if (this.#wide) {
+      if (parts.disconnectFooter.parentElement !== parts.content) {
+        parts.content.append(parts.disconnectFooter);
+      }
+    }
+    const children: HTMLElement[] = this.#wide
+      ? [parts.body]
+      : [parts.header, parts.body, parts.disconnectFooter];
     if (prompt) children.push(parts.question);
     if (credential) children.push(parts.credentialDialog);
     if (conflict) children.push(parts.conflictSheet);
@@ -2064,7 +2078,11 @@ export class ScreenSync extends SbElement {
     // a native button in the body's footer, full width on the phone and a
     // 200 px block at the wide right edge; it opens the Disconnect sheet.
     const disconnectFooter = document.createElement("div");
-    disconnectFooter.className = "sb-screen-sync__footer";
+    // The shared compact pin (ISSUE-438): `Disconnect` keeps its bar on the
+    // screen bottom while the body scrolls. The element is attached by
+    // `compose()` — as the screen's last flow child in the compact/medium
+    // composition, and at the right edge of the content column in the wide one.
+    disconnectFooter.className = "sb-screen-sync__footer sb-compact-footer-bar";
     disconnectFooter.hidden = true;
     const disconnectButton = document.createElement("button");
     disconnectButton.type = "button";
@@ -2084,8 +2102,7 @@ export class ScreenSync extends SbElement {
       queueEmpty,
       athlete,
       auditLink,
-      actionError,
-      disconnectFooter
+      actionError
     );
 
     const loading = document.createElement("sb-empty-state") as EmptyState;

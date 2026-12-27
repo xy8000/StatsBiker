@@ -266,8 +266,11 @@
 }
 
 /* The one primary `Done` (WKT-23) keeps the screen inset and the full column
- * width like the other screens' single footer action (P1). The footer is
- * pinned to the bottom of a short viewport by the flex column. */
+ * width like the other screens' single footer action (P1). The bar is pinned
+ * to the bottom edge of the visible screen by the shared
+ * `.sb-compact-footer-bar` rule (ISSUE-438): the body scrolls behind it and
+ * `Done` never leaves the view. The wide L04 actions band resets the pin
+ * through `[data-layout="wide"]`. */
 .sb-screen-summary__footer {
   display: flex;
   padding-block: var(--space-4);

@@ -7,8 +7,11 @@
  * is accent.brand on glyph and label, the label 600 (style-guide §2 rule 3:
  * state never by colour alone — the active slot also carries aria-current).
  *
- * A margin-block-start of auto pins the bar to the bottom of a flex-column
- * screen the way the frames draw it; in a non-flex parent it computes to 0.
+ * The bar is pinned to the bottom edge of the visible screen by the shared
+ * `.sb-compact-footer-bar` rule (ISSUE-438): a margin-block-start of auto
+ * still pushes it to the bottom of a flex-column screen the way the frames
+ * draw it and computes to 0 in a non-flex parent, and the shared sticky pin
+ * keeps it in view when the document scrolls (a long History list).
  * No width media query here: the bar is fluid at every compact width and the
  * shell only mounts it below 1200 px (where the laptop shows the NavRail).
  */
