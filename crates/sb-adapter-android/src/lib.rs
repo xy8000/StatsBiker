@@ -1,5 +1,10 @@
-//! The Android host probe (BE-94, PLT-21, PLT-12, §8.11, D-APK-1) and the
-//! recording foreground service control (BE-100, PLT-22).
+//! The Android host probe (BE-94, PLT-21, PLT-12, §8.11, D-APK-1), the
+//! recording foreground service control (BE-100, PLT-22) and the LAN-cluster
+//! discovery (Cluster-Sync-MVP, CLU-01, PLT-20): `AndroidClusterDiscovery`
+//! answers `sb_ports::ClusterDiscoveryPort` over the platform `NsdManager`
+//! (`ClusterDiscovery.kt` in the phone's `gen/android`), selected by
+//! `sb-shell-core` under `cfg(target_os = "android")` instead of the desktop
+//! `mdns-sd` discovery of `sb-cluster`.
 //!
 //! Layer 3 adapter: [`AndroidProbe`] implements the ports'
 //! `HostCapabilitiesPort` for the phone — the OS permission rows the setup
@@ -27,12 +32,16 @@
 
 mod app_exit;
 mod bridge;
+mod cluster;
 mod probe;
 mod radio;
 mod recording;
 mod screen_awake;
 
 pub use app_exit::AndroidAppExit;
+pub use cluster::AndroidClusterDiscovery;
+#[cfg(target_os = "android")]
+pub use cluster::cluster_identity_seed;
 pub use probe::AndroidProbe;
 #[cfg(target_os = "android")]
 pub use radio::bind_jni;

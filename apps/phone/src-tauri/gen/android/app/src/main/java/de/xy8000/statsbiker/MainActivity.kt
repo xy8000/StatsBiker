@@ -34,6 +34,10 @@ class MainActivity : TauriActivity() {
     // (Radio.kt) — forwarded to the shell's note_os_suspended /
     // note_os_resumed.
     Radio.attach(applicationContext)
+    // Cluster-Sync-MVP (CLU-01, PLT-20): the LAN-cluster discovery — the
+    // platform NsdManager bridge (ClusterDiscovery.kt) receives the
+    // application context here; the Rust discovery calls it over JNI.
+    ClusterDiscovery.attach(applicationContext)
     // BE-96 (Q57 = b, D-APK-7): the Android credential store opens from the
     // application context — the pinned Tauri initialises no `ndk-context`
     // (Secrets.kt).

@@ -30,6 +30,16 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
+    <!-- Cluster-Sync-MVP (CLU-01, PLT-20): the link-class word of THIS DEVICE
+         (`wired` | `wifi` | `unknown`) is read through
+         `ConnectivityManager.getNetworkCapabilities(activeNetwork)` in
+         ClusterDiscovery.kt — the normal install-time ACCESS_NETWORK_STATE
+         permission, no runtime dialog. The platform NSD itself needs no
+         permission (`INTERNET` is declared above); no MulticastLock is held
+         (plan §7.3: built without it first; CHANGE_WIFI_MULTICAST_STATE is not
+         declared). -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
     <!-- The app stays installable on a device without a BLE radio (PLT-12): the
          capability row reports it; `required="true"` would block the install. -->
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />

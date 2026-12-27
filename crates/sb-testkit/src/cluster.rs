@@ -337,6 +337,9 @@ struct ServiceData {
     links: HashMap<String, ClusterPeerLink>,
     pairing: Option<FakePairing>,
     snapshots: usize,
+    connect_calls: usize,
+    connect_refused: bool,
+    connect_delay: Option<std::time::Duration>,
 }
 
 /// The deterministic `ClusterServicePort` double for the use-case tests.
@@ -359,6 +362,9 @@ impl FakeClusterService {
                 links: HashMap::new(),
                 pairing: None,
                 snapshots: 0,
+                connect_calls: 0,
+                connect_refused: false,
+                connect_delay: None,
             })),
         }
     }
@@ -387,12 +393,33 @@ impl FakeClusterService {
         }
     }
 
+    /// Let every `connect` answer without linking the peer — a peer that
+    /// never completes the handshake; the shell's cluster lane keeps retrying.
+    pub fn set_connect_refused(&self, refused: bool) {
+        if let Ok(mut data) = self.data.lock() {
+            data.connect_refused = refused;
+        }
+    }
+
+    /// Make every `connect` call block for `delay` first — a dial stuck in
+    /// the port timeout (the cluster lane shutdown grace test).
+    pub fn set_connect_delay(&self, delay: std::time::Duration) {
+        if let Ok(mut data) = self.data.lock() {
+            data.connect_delay = Some(delay);
+        }
+    }
+
     /// Seed a refused row.
     pub fn add_refused(&self, peer: RefusedPeer) {
         if let Ok(mut data) = self.data.lock() {
             data.refused.retain(|p| p.device_id != peer.device_id);
             data.refused.push(peer);
         }
+    }
+
+    /// How many times `connect` was called.
+    pub fn connect_calls(&self) -> usize {
+        self.data.lock().map(|data| data.connect_calls).unwrap_or(0)
     }
 
     /// How many times `snapshot` was read.
@@ -556,9 +583,17 @@ impl ClusterServicePort for FakeClusterService {
     }
 
     fn connect(&self, device_id: &str) -> ClusterSnapshot {
+        let delay = self.data.lock().ok().and_then(|data| data.connect_delay);
+        if let Some(delay) = delay {
+            std::thread::sleep(delay);
+        }
         let Ok(mut data) = self.data.lock() else {
             return self.snapshot();
         };
+        data.connect_calls += 1;
+        if data.connect_refused {
+            return self.build(&mut data);
+        }
         if let Some(trusted) = data
             .paired
             .iter()

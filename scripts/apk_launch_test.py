@@ -1158,8 +1158,10 @@ def build_axml(application_name: str | None) -> bytes:
 
 
 # T9: the JNI names the Rust probe looks up (`jni_looked_up_methods` reads the
-# same twelve from `crates/sb-adapter-android/src/jni_bridge.rs`; the self-test
-# asserts they stay a subset of the repository list).
+# same list from `crates/sb-adapter-android/src/jni_bridge.rs`; the self-test
+# asserts they stay a subset of the repository list). The Cluster-Sync-MVP
+# Android NSD bridge (`ClusterDiscovery.kt`, CLU-01, PLT-20) adds its class and
+# five methods: startService, stopService, peers, transportWord, deviceName.
 VALID_JNI_METHODS = (
     "apiLevel",
     "permissionState",
@@ -1173,10 +1175,16 @@ VALID_JNI_METHODS = (
     "startRecording",
     "setRecordingState",
     "stopRecording",
+    "startService",
+    "stopService",
+    "peers",
+    "transportWord",
+    "deviceName",
 )
 VALID_JNI_CLASS_DESCRIPTORS = (
     "Lde/xy8000/statsbiker/Probe;",
     "Lde/xy8000/statsbiker/RideRecordingService;",
+    "Lde/xy8000/statsbiker/ClusterDiscovery;",
 )
 VALID_JNI_DEX_STRINGS = VALID_JNI_CLASS_DESCRIPTORS + VALID_JNI_METHODS
 

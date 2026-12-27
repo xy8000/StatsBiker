@@ -21,6 +21,7 @@
 #![forbid(unsafe_code)]
 
 pub mod clock;
+pub mod cluster;
 #[cfg(feature = "shell")]
 pub mod commands;
 pub mod error_hook;
@@ -169,6 +170,13 @@ pub fn run<R: tauri::Runtime>(context: tauri::Context<R>) -> tauri::Result<()> {
             commands::complete_setup,
             commands::set_screen_awake,
             commands::leave_app,
+            commands::cluster_state,
+            commands::cluster_start_pairing,
+            commands::cluster_cancel_pairing,
+            commands::cluster_pair_with_code,
+            commands::cluster_connect,
+            commands::cluster_disconnect,
+            commands::cluster_unpair,
         ])
         .run(context)
 }

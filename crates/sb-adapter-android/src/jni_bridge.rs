@@ -22,6 +22,7 @@ use sb_ports::SetupPermissionRow;
 
 use crate::app_exit::AppExitBridge;
 use crate::bridge::{AndroidBridge, OsState};
+use crate::cluster::ClusterBridge;
 use crate::recording::RecordingBridge;
 use crate::screen_awake::ScreenAwakeBridge;
 
@@ -218,6 +219,127 @@ impl AppExitBridge for JniAppExit {
             answer.z()
         })
         .unwrap_or(false)
+    }
+}
+
+/// Attach this thread and run `call` against the Kotlin `ClusterDiscovery`
+/// object (its `@JvmStatic` methods) through the running activity's class
+/// loader (Cluster-Sync-MVP, CLU-01, PLT-20). `None` when no activity was
+/// attached yet or the call failed.
+fn with_cluster_discovery<T>(
+    call: impl FnOnce(&mut Env<'_>, &JClass<'_>) -> jni::errors::Result<T>,
+) -> Option<T> {
+    let vm = VM.get()?;
+    let activity = ACTIVITY.lock().ok()?.as_ref()?.clone();
+    vm.attach_current_thread(|env: &mut Env<'_>| -> jni::errors::Result<Option<T>> {
+        let class = LoaderContext::FromObject(activity.as_obj()).load_class(
+            env,
+            jni_str!("de.xy8000.statsbiker.ClusterDiscovery"),
+            true,
+        )?;
+        Ok(Some(call(env, &class)?))
+    })
+    .ok()
+    .flatten()
+}
+
+/// Read a `-> String` answer of `ClusterDiscovery` (the TXT-attribute lines
+/// of `peers()`, a words of `transportWord()` / `deviceName()`) as text.
+fn cluster_text(
+    call: impl FnOnce(&mut Env<'_>, &JClass<'_>) -> jni::errors::Result<String>,
+) -> Option<String> {
+    with_cluster_discovery(call)
+}
+
+/// The production Android NSD discovery: calls the static methods of
+/// `ClusterDiscovery` (`gen/android/.../ClusterDiscovery.kt`) over JNI — the
+/// platform `NsdManager` behind `sb_ports::ClusterDiscoveryPort`. A failed
+/// call answers the careful default: a refused registration is `Err` (never a
+/// phantom advert) and an unreadable peer list is empty.
+#[derive(Debug, Default, Clone, Copy)]
+pub(crate) struct JniClusterDiscovery;
+
+impl ClusterBridge for JniClusterDiscovery {
+    fn start(&self, instance: &str, port: u16, txt: &[(String, String)]) -> Result<(), String> {
+        let answer = with_cluster_discovery(|env, class| -> jni::errors::Result<bool> {
+            let name = JString::from_str(env, instance)?;
+            let empty = JString::from_str(env, "")?;
+            let keys = JObjectArray::<JString>::new(env, txt.len(), &empty)?;
+            let values = JObjectArray::<JString>::new(env, txt.len(), &empty)?;
+            for (index, (key, value)) in txt.iter().enumerate() {
+                let key_text = JString::from_str(env, key.as_str())?;
+                let value_text = JString::from_str(env, value.as_str())?;
+                keys.set_element(env, index, &key_text)?;
+                values.set_element(env, index, &value_text)?;
+            }
+            let answer = env.call_static_method(
+                class,
+                jni_str!("startService"),
+                jni_sig!("(Ljava/lang/String;I[Ljava/lang/String;[Ljava/lang/String;)Z"),
+                &[
+                    JValue::Object(&name),
+                    JValue::Int(i32::from(port)),
+                    JValue::Object(&keys),
+                    JValue::Object(&values),
+                ],
+            )?;
+            answer.z()
+        });
+        match answer {
+            Some(true) => Ok(()),
+            Some(false) => Err("NsdManager refused the service registration".to_string()),
+            None => Err("the Android NSD bridge is not attached to an activity yet".to_string()),
+        }
+    }
+
+    fn stop(&self) {
+        with_cluster_discovery(|env, class| {
+            env.call_static_method(class, jni_str!("stopService"), jni_sig!("()V"), &[])
+                .map(|_| ())
+        });
+    }
+
+    fn peers_text(&self) -> String {
+        cluster_text(|env, class| {
+            let answer = env.call_static_method(
+                class,
+                jni_str!("peers"),
+                jni_sig!("()Ljava/lang/String;"),
+                &[],
+            )?;
+            let object = answer.l()?;
+            let text: JString = env.cast_local::<JString>(object)?;
+            text.try_to_string(env)
+        })
+        .unwrap_or_default()
+    }
+
+    fn transport_word(&self) -> Option<String> {
+        cluster_text(|env, class| {
+            let answer = env.call_static_method(
+                class,
+                jni_str!("transportWord"),
+                jni_sig!("()Ljava/lang/String;"),
+                &[],
+            )?;
+            let object = answer.l()?;
+            let text: JString = env.cast_local::<JString>(object)?;
+            text.try_to_string(env)
+        })
+    }
+
+    fn device_name(&self) -> Option<String> {
+        cluster_text(|env, class| {
+            let answer = env.call_static_method(
+                class,
+                jni_str!("deviceName"),
+                jni_sig!("()Ljava/lang/String;"),
+                &[],
+            )?;
+            let object = answer.l()?;
+            let text: JString = env.cast_local::<JString>(object)?;
+            text.try_to_string(env)
+        })
     }
 }
 

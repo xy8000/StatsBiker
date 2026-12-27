@@ -50,7 +50,7 @@ use sb_domain::{
     SourcePriority, external_id, projected_ride_sync_word, remote_check_due, summarize_ride,
 };
 use sb_ipc::{
-    AthleteSettingsDto, AthleteValuesDto, BackupPreviewDto, BackupResultDto,
+    AthleteSettingsDto, AthleteValuesDto, BackupPreviewDto, BackupResultDto, ClusterStateDto,
     ConnectionLogExportDto, ConnectionLogPreviewDto, DeleteRideResultDto, DeviceLineDto,
     DeviceReadingsDto, DevicesDto, DiagnosticsDto, DiagnosticsReportDto, DuplicateCandidateDto,
     ErrorDto, ErrorReportsDto, EstimateMaxHrDto, ExportFormatDto, ExportPreviewDto,
@@ -73,14 +73,15 @@ use sb_ipc::{
     sync_probe_dto, sync_status_dto, sync_switches_from,
 };
 use sb_ports::{
-    AppExitPort, AthleteSettings, AthleteValueDirection, ErrorReportPort, HistoryRange,
-    HistorySort, HostCapabilities, ImportedTemplatePort, OsRadioSignal, PortError,
+    AppExitPort, AthleteSettings, AthleteValueDirection, ClusterServicePort, ErrorReportPort,
+    HistoryRange, HistorySort, HostCapabilities, ImportedTemplatePort, OsRadioSignal, PortError,
     RememberedDevice, RideLogPort, RideRecordingPort, ScanCancel, ScreenAwakePort, Secret,
     SetupPermissionRow, SyncDestination, SyncQueuePort, SyncRemoteCheckPort, SyncSwitchKind,
     SyncSwitchesPort, TrainerGearWattsPort, UploadPort, UploadReport,
 };
 
 use crate::clock::{local_backup_stamp, local_date, local_stamp};
+use crate::cluster::ClusterRuntime;
 use crate::io::{DetachedTrainer, Io, IoCompletion, LaneSink, LaneTrainer};
 use crate::wire::{Runtime, SyncUploads, wire};
 
@@ -233,6 +234,23 @@ pub struct Shell {
     /// tests. A refusal is swallowed: the press is a no-op and the next press
     /// asks again.
     app_exit: Arc<dyn AppExitPort + Send + Sync>,
+    /// The LAN cluster runtime (Cluster-Sync-MVP, plan §5.6): the cluster
+    /// service behind its own `sb-cluster` lane, never the session lane — a
+    /// dial or a dead network must not block a ride (PLT-05).
+    cluster: Arc<ClusterRuntime>,
+}
+
+/// Where the shell's cluster runtime comes from (Cluster-Sync-MVP, plan §5.6).
+enum ClusterSource {
+    /// The production wiring: `wire::open_cluster` builds the cluster service
+    /// from the store, the keystore and the platform discovery (`sb-cluster`
+    /// with `mdns-sd` on the desktop, the Android NSD bridge on the phone; the
+    /// simulator build's in-process port).
+    Wired,
+    /// An injected cluster port (`from_runtime_with_cluster`, the tests).
+    Service(Arc<dyn ClusterServicePort + Send + Sync>),
+    /// No cluster port: every cluster command answers the reason.
+    Unavailable,
 }
 
 /// One-bit gate for the manual scan window (ISSUE-247).
@@ -3753,6 +3771,7 @@ impl Shell {
             None,
             None,
             None,
+            ClusterSource::Wired,
         )
     }
 
@@ -3774,6 +3793,7 @@ impl Shell {
             None,
             None,
             None,
+            ClusterSource::Unavailable,
         )
     }
 
@@ -3802,6 +3822,7 @@ impl Shell {
             None,
             None,
             None,
+            ClusterSource::Unavailable,
         )
     }
 
@@ -3826,6 +3847,7 @@ impl Shell {
             None,
             None,
             None,
+            ClusterSource::Unavailable,
         )
     }
 
@@ -3850,6 +3872,7 @@ impl Shell {
             None,
             Some(error_reports),
             None,
+            ClusterSource::Unavailable,
         )
     }
 
@@ -3874,6 +3897,7 @@ impl Shell {
             Some(screen_awake),
             None,
             None,
+            ClusterSource::Unavailable,
         )
     }
 
@@ -3897,6 +3921,31 @@ impl Shell {
             None,
             None,
             Some(app_exit),
+            ClusterSource::Unavailable,
+        )
+    }
+
+    /// Build the shell over a runtime with an injected cluster port
+    /// (Cluster-Sync-MVP, plan §6.3): the cluster tests drive the seven
+    /// commands over `sb_testkit::FakeClusterService` — deterministic, no
+    /// socket, no background lane until [`Shell::start_cluster_runner`].
+    /// Production uses `open`, which wires the real cluster runtime.
+    pub fn from_runtime_with_cluster(
+        runtime: Runtime,
+        tick_period: Duration,
+        cluster: Arc<dyn ClusterServicePort + Send + Sync>,
+    ) -> Result<Self, ErrorDto> {
+        Self::build(
+            runtime,
+            tick_period,
+            false,
+            false,
+            None,
+            None,
+            None,
+            None,
+            None,
+            ClusterSource::Service(cluster),
         )
     }
 
@@ -3922,8 +3971,28 @@ impl Shell {
         screen_awake: Option<Arc<dyn ScreenAwakePort + Send + Sync>>,
         error_reports: Option<Arc<dyn ErrorReportPort + Send + Sync>>,
         app_exit: Option<Arc<dyn AppExitPort + Send + Sync>>,
+        cluster: ClusterSource,
     ) -> Result<Self, ErrorDto> {
         let mut runtime = runtime;
+        // Cluster-Sync-MVP (plan §5.6): the cluster runtime is built here, over
+        // its own lane — independent of the session lane and of the sync
+        // runner, so no network call of the cluster can ever block a ride
+        // (PLT-05). A production start that cannot open the service still
+        // starts the shell: the cluster commands answer the reason.
+        let cluster = Arc::new(match cluster {
+            ClusterSource::Wired => crate::wire::open_cluster(
+                &runtime.log,
+                runtime.secrets.as_mut(),
+                Arc::clone(&runtime.clock),
+            ),
+            ClusterSource::Service(service) => {
+                ClusterRuntime::new(service, Arc::clone(&runtime.clock))
+            }
+            ClusterSource::Unavailable => ClusterRuntime::unavailable(
+                crate::cluster::CLUSTER_NOT_WIRED,
+                Arc::clone(&runtime.clock),
+            ),
+        });
         let error_reports: Arc<dyn ErrorReportPort + Send + Sync> =
             error_reports.unwrap_or_else(|| match runtime.log.data_dir() {
                 Some(dir) => Arc::new(ErrorReports::new(
@@ -4037,6 +4106,10 @@ impl Shell {
         let sync_runner = Arc::new(SyncRunner::new(Arc::clone(&lane), sync_signal));
         if start_sync_runner {
             sync_runner.start();
+            // The production start also starts the `sb-cluster` lane
+            // (discovery polling, auto-rejoin every 2 s). A runtime with no
+            // cluster port starts no thread.
+            cluster.start();
         }
         Ok(Self {
             tick: Arc::new(TickControl::new(tick_period)),
@@ -4050,6 +4123,7 @@ impl Shell {
             recording: recording.unwrap_or_else(crate::wire::select_recording),
             screen_awake: screen_awake.unwrap_or_else(crate::wire::select_screen_awake),
             app_exit: app_exit.unwrap_or_else(crate::wire::select_app_exit),
+            cluster,
         })
     }
 
@@ -4070,6 +4144,7 @@ impl Shell {
     /// the window ends the process instead of hanging on the BLE worker.
     pub fn shutdown(&self) {
         let _ = self.io.wait_idle(Duration::from_millis(300));
+        self.cluster.shutdown();
         self.sync_runner.shutdown();
         self.tick.shutdown();
         self.io.shutdown();
@@ -4087,6 +4162,62 @@ impl Shell {
     /// Whether the `sb-sync` runner thread is alive (BE-62, tests).
     pub fn sync_thread_running(&self) -> bool {
         self.sync_runner.is_running()
+    }
+
+    /// Start the `sb-cluster` background lane (Cluster-Sync-MVP, plan §5.6).
+    /// `Shell::open` starts it; the tests built through
+    /// `from_runtime_with_cluster` call this to drive the auto-rejoin.
+    pub fn start_cluster_runner(&self) {
+        self.cluster.start();
+    }
+
+    /// Whether the `sb-cluster` lane is alive (tests).
+    pub fn cluster_thread_running(&self) -> bool {
+        self.cluster.is_running()
+    }
+
+    /// `cluster_state {}` (Cluster-Sync-MVP, plan §5.6): the full cluster
+    /// state — this device, the discovered peers, the trust list, the refused
+    /// rows and the pairing window. Runs off the session lane (PLT-05).
+    pub fn cluster_state(&self) -> Result<ClusterStateDto, ErrorDto> {
+        self.cluster.state()
+    }
+
+    /// `cluster_start_pairing {}`: open the admitting side's pairing session
+    /// (six-digit code, valid 120 s, rolling every 30 s, CLU-02).
+    pub fn cluster_start_pairing(&self) -> Result<ClusterStateDto, ErrorDto> {
+        self.cluster.start_pairing()
+    }
+
+    /// `cluster_cancel_pairing {}`: close the running pairing session.
+    pub fn cluster_cancel_pairing(&self) -> Result<ClusterStateDto, ErrorDto> {
+        self.cluster.cancel_pairing()
+    }
+
+    /// `cluster_pair_with_code { deviceId, code }`: redeem the code shown on
+    /// the other device (the joining side of CLU-02).
+    pub fn cluster_pair_with_code(
+        &self,
+        device_id: &str,
+        code: &str,
+    ) -> Result<ClusterStateDto, ErrorDto> {
+        self.cluster.pair_with_code(device_id, code)
+    }
+
+    /// `cluster_connect { deviceId }`: rejoin a paired device without a code.
+    pub fn cluster_connect(&self, device_id: &str) -> Result<ClusterStateDto, ErrorDto> {
+        self.cluster.connect(device_id)
+    }
+
+    /// `cluster_disconnect { deviceId }`: close the link, keep the trust row.
+    pub fn cluster_disconnect(&self, device_id: &str) -> Result<ClusterStateDto, ErrorDto> {
+        self.cluster.disconnect(device_id)
+    }
+
+    /// `cluster_unpair { deviceId }`: remove the trust row, refuse the peer on
+    /// the open link and close it (never a remote wipe, PLT-08).
+    pub fn cluster_unpair(&self, device_id: &str) -> Result<ClusterStateDto, ErrorDto> {
+        self.cluster.unpair(device_id)
     }
 
     /// Wait until the I/O lanes are idle and every completion they posted has

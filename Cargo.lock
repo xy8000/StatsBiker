@@ -3664,6 +3664,7 @@ dependencies = [
  "sb-adapter-store",
  "sb-adapter-sync",
  "sb-app",
+ "sb-cluster",
  "sb-domain",
  "sb-ipc",
  "sb-ports",
