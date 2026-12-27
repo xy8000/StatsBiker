@@ -34,6 +34,12 @@ name: ci
 #           80 %. Coveralls (coveralls.io, enabled for the public repo) only
 #           receives the same lcov reports for history / PR reports via the
 #           built-in GITHUB_TOKEN — no COVERALLS_REPO_TOKEN secret.
+#   Domain gate (operator 2026-12-27): the domain is tested with DOMAIN TESTS
+#           ONLY — crates/sb-domain's own unit tests, no adapter, no fake of
+#           another crate — and that set alone must reach 95 % line coverage.
+#           The same job runs `cargo llvm-cov -p sb-domain` -> lcov-domain.info
+#           and `check-coverage.py --domain-min 95`, which refuses any report
+#           carrying files outside crates/sb-domain/.
 
 on:
   pull_request:
@@ -248,6 +254,18 @@ jobs:
         env:
           SB_TEST_TIME_SCALE: 4
         run: cargo llvm-cov --workspace --lcov --output-path lcov-rust.info
+
+      # Operator rule (2026-12-27): the domain is tested with DOMAIN TESTS ONLY
+      # (sb-domain's own unit tests, no adapter, no fake from another crate) and
+      # that test set alone must reach 95 % line coverage. `-p sb-domain`
+      # compiles only the domain crate and its tests; the gate refuses any
+      # report that carries files outside crates/sb-domain/, so the workspace
+      # lcov above can never stand in for it.
+      - name: Domain tests with coverage — domain tests only (cargo llvm-cov -p sb-domain -> lcov-domain.info)
+        run: cargo llvm-cov -p sb-domain --lcov --output-path lcov-domain.info
+
+      - name: Domain coverage gate — 95 % line coverage of crates/sb-domain from its own tests
+        run: python3 scripts/check-coverage.py --domain-min 95 lcov-domain.info
 
       - uses: actions/setup-node@v4
         with:
