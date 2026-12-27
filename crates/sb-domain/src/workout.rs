@@ -197,4 +197,30 @@ mod tests {
             "a zero FTP cannot express a relative height"
         );
     }
+
+    #[test]
+    fn a_watt_displays_as_whole_watts_with_its_unit() {
+        assert_eq!(Watt::new(250).unwrap().to_string(), "250 W");
+        assert_eq!(Watt::ZERO.to_string(), "0 W");
+        assert_eq!(Watt::new(Watt::MAX).unwrap().to_string(), "2500 W");
+        assert_eq!(format!("{}", Watt::saturating(3000)), "2500 W");
+    }
+
+    #[test]
+    fn saturating_watt_clamps_to_the_ceiling_and_keeps_valid_values() {
+        assert_eq!(Watt::saturating(0), Watt::ZERO);
+        assert_eq!(Watt::saturating(200), Watt::new(200).unwrap());
+        assert_eq!(Watt::saturating(Watt::MAX), Watt::new(Watt::MAX).unwrap());
+        assert_eq!(
+            Watt::saturating(Watt::MAX + 1).value(),
+            Watt::MAX,
+            "one watt over the ceiling clamps down to it"
+        );
+        assert_eq!(
+            Watt::saturating(u16::MAX).value(),
+            Watt::MAX,
+            "a value far above the ceiling clamps, never wraps"
+        );
+        assert_eq!(Watt::saturating(200).value(), 200);
+    }
 }

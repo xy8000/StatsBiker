@@ -414,4 +414,368 @@ mod tests {
         with_plan.plan = Some(crate::plan_snapshot::RidePlanSnapshot::from_plan(&plan));
         assert_ne!(baseline, content_hash(&with_plan), "executed plan");
     }
+
+    /// A template with a ramp warm-up, a repeated work block (cadence target)
+    /// and an absolute steady block: between them every plan branch the
+    /// content hash encodes — repeat count, both target kinds, ramp and
+    /// cadence — is present.
+    fn rich_template() -> crate::plan::WorkoutTemplate {
+        use crate::plan::{
+            RepeatGroup, Segment, SegmentKind, TargetSpec, TemplatePart, WorkoutId, WorkoutTemplate,
+        };
+
+        let seg = |kind, label: &str, duration_s, target, cadence_rpm| Segment {
+            kind,
+            label: label.into(),
+            duration_s,
+            target,
+            cadence_rpm,
+        };
+        WorkoutTemplate::new(
+            WorkoutId::new("hash-plan").unwrap(),
+            "Hash plan",
+            "Ramp warm-up, repeated work, absolute steady block.",
+            false,
+            None,
+            vec![
+                TemplatePart::Segment(seg(
+                    SegmentKind::Warmup,
+                    "Warm-up",
+                    600,
+                    TargetSpec::Ramp {
+                        from: Target::PercentFtp(50),
+                        to: Target::PercentFtp(75),
+                    },
+                    Some(85),
+                )),
+                TemplatePart::Repeat(RepeatGroup {
+                    label: "Threshold".into(),
+                    repeats: 2,
+                    block: vec![seg(
+                        SegmentKind::Work,
+                        "Work",
+                        480,
+                        TargetSpec::Power(Target::PercentFtp(100)),
+                        Some(90),
+                    )],
+                    between: None,
+                }),
+                TemplatePart::Segment(seg(
+                    SegmentKind::Steady,
+                    "Steady",
+                    300,
+                    TargetSpec::Power(Target::Absolute(watts(170))),
+                    None,
+                )),
+            ],
+        )
+        .unwrap()
+    }
+
+    fn record_with_plan(plan: &crate::plan::Plan) -> RideRecord {
+        let mut record = base_record("ride-planned", 1_700_000_000_000);
+        record.header.plan_checksum = Some(plan.checksum());
+        record.plan = Some(crate::plan_snapshot::RidePlanSnapshot::from_plan(plan));
+        record
+    }
+
+    #[test]
+    fn the_content_hash_carries_the_plan_repeats_and_absolute_targets() {
+        let template = rich_template();
+        let plan = crate::plan::build_plan(&template, None).unwrap();
+        let record = record_with_plan(&plan);
+        let baseline = content_hash(&record);
+
+        // The repeat count itself is hashed: the same expanded blocks with a
+        // changed repeat count is a different ride, and dropping the count
+        // takes the `none` branch of `plan_repeat`.
+        assert_eq!(record.plan.as_ref().unwrap().repeat_count, Some(2));
+        let mut fewer = record.clone();
+        fewer.plan.as_mut().unwrap().repeat_count = Some(1);
+        assert_ne!(
+            baseline,
+            content_hash(&fewer),
+            "a changed repeat count changes the hash"
+        );
+        let mut unrepeated = record.clone();
+        unrepeated.plan.as_mut().unwrap().repeat_count = None;
+        assert_ne!(
+            baseline,
+            content_hash(&unrepeated),
+            "dropping the repeat count changes the hash"
+        );
+        // A plan with no repeat group at all is the `none` branch of
+        // `plan_repeat` on its own.
+        let steady_only = crate::plan::WorkoutTemplate::new(
+            crate::plan::WorkoutId::new("steady-hash").unwrap(),
+            "Steady",
+            "One steady block without repeats.",
+            false,
+            None,
+            vec![crate::plan::TemplatePart::Segment(crate::plan::Segment {
+                kind: crate::plan::SegmentKind::Steady,
+                label: "Steady".into(),
+                duration_s: 600,
+                target: TargetSpec::Power(Target::PercentFtp(70)),
+                cadence_rpm: None,
+            })],
+        )
+        .unwrap();
+        let no_repeat_plan = crate::plan::build_plan(&steady_only, None).unwrap();
+        assert_eq!(no_repeat_plan.repeat_count, None);
+        let no_repeat_record = record_with_plan(&no_repeat_plan);
+        assert_eq!(no_repeat_record.plan.as_ref().unwrap().repeat_count, None);
+        assert_eq!(
+            content_hash(&no_repeat_record),
+            content_hash(&no_repeat_record.clone()),
+            "a repeat-less plan hashes deterministically"
+        );
+
+        // An absolute target is hashed as absolute watts, and differs from a
+        // percentage of the same watts.
+        let absolute_index = record
+            .plan
+            .as_ref()
+            .unwrap()
+            .blocks
+            .iter()
+            .position(|block| {
+                matches!(
+                    block.target,
+                    TargetSpec::Power(Target::Absolute(absolute)) if absolute == watts(170)
+                )
+            })
+            .expect("the rich plan carries one absolute steady block");
+        let mut other_watts = record.clone();
+        other_watts.plan.as_mut().unwrap().blocks[absolute_index].target =
+            TargetSpec::Power(Target::Absolute(watts(171)));
+        assert_ne!(
+            baseline,
+            content_hash(&other_watts),
+            "absolute watts are part of the hash"
+        );
+        let mut as_percent = record.clone();
+        as_percent.plan.as_mut().unwrap().blocks[absolute_index].target =
+            TargetSpec::Power(Target::PercentFtp(85));
+        assert_ne!(
+            baseline,
+            content_hash(&as_percent),
+            "an absolute target and a percentage target never hash equal"
+        );
+
+        // A changed ramp endpoint and a changed block cadence count too.
+        let mut other_ramp = record.clone();
+        other_ramp.plan.as_mut().unwrap().blocks[0].target = TargetSpec::Ramp {
+            from: Target::PercentFtp(50),
+            to: Target::PercentFtp(80),
+        };
+        assert_ne!(
+            baseline,
+            content_hash(&other_ramp),
+            "a ramp endpoint is part of the hash"
+        );
+        let mut other_cadence = record.clone();
+        other_cadence.plan.as_mut().unwrap().blocks[0].cadence_rpm = Some(86);
+        assert_ne!(
+            baseline,
+            content_hash(&other_cadence),
+            "a plan cadence target is part of the hash"
+        );
+    }
+
+    #[test]
+    fn the_content_hash_names_the_metric_of_every_sample_and_gap() {
+        let base = base_record("ride-a", 1_700_000_000_000);
+        let with_metric = |metric: Metric| {
+            let mut record = base.clone();
+            record.samples[0].source = SourceId::new(DeviceId::new("kickr"), metric);
+            record
+        };
+        // The same sample with the same values, only its metric word differs:
+        // every metric word must hash differently from the others.
+        let words = [
+            Metric::Power,
+            Metric::Cadence,
+            Metric::HeartRate,
+            Metric::Speed,
+        ];
+        for (i, a) in words.iter().enumerate() {
+            for b in &words[i + 1..] {
+                assert_ne!(
+                    content_hash(&with_metric(*a)),
+                    content_hash(&with_metric(*b)),
+                    "{a:?} and {b:?} must not hash equal"
+                );
+            }
+        }
+        // The gap metric word goes through the same function.
+        let gap_with = |metric: Metric| {
+            let mut record = base.clone();
+            record.gaps.push(RideGap::new(
+                SourceId::new(DeviceId::new("kickr"), metric),
+                Millis::from_millis(2_000),
+                Millis::from_millis(6_000),
+                GapCause::NoSample,
+                1_000,
+            ));
+            record
+        };
+        assert_ne!(
+            content_hash(&gap_with(Metric::Cadence)),
+            content_hash(&gap_with(Metric::Power)),
+            "a gap on the cadence stream is not a gap on power"
+        );
+    }
+
+    #[test]
+    fn the_content_hash_covers_every_intervention_kind_and_the_connection_log() {
+        use crate::connection_log::ConnectionLogEntry;
+        use crate::device::DeviceState;
+
+        let base = base_record("ride-a", 1_700_000_000_000);
+        let with_intervention = |kind: InterventionKind| {
+            let mut record = base.clone();
+            record
+                .interventions
+                .push(RideIntervention::new(Millis::from_millis(5_000), 1, kind));
+            record
+        };
+        // Every intervention kind hashes as itself: no two kinds share a hash.
+        let kinds = [
+            InterventionKind::Pause,
+            InterventionKind::Resume { lead_in_ms: 5_000 },
+            InterventionKind::NextBlock,
+            InterventionKind::ModeSwitch {
+                to: ControlMode::Sim,
+            },
+            InterventionKind::SourceSwitch {
+                metric: Metric::Power,
+                from: Some(DeviceId::new("kickr")),
+                to: Some(DeviceId::new("stages")),
+            },
+            InterventionKind::ScaleStep {
+                step_count: 2,
+                effective_ftp_w: watts(204),
+            },
+            InterventionKind::EndedBy(EndedBy::Athlete),
+        ];
+        let hashes: Vec<String> = kinds
+            .iter()
+            .map(|kind| content_hash(&with_intervention(kind.clone())))
+            .collect();
+        for (i, hash_a) in hashes.iter().enumerate() {
+            for (j, hash_b) in hashes.iter().enumerate().skip(i + 1) {
+                assert_ne!(
+                    hash_a, hash_b,
+                    "{:?} and {:?} must not hash equal",
+                    kinds[i], kinds[j]
+                );
+            }
+        }
+        // Every payload field of a kind moves the hash too.
+        let one = |kind: InterventionKind| content_hash(&with_intervention(kind));
+        assert_ne!(
+            one(InterventionKind::Resume { lead_in_ms: 5_000 }),
+            one(InterventionKind::Resume { lead_in_ms: 5_001 }),
+            "the resume lead-in is hashed"
+        );
+        assert_ne!(
+            one(InterventionKind::ModeSwitch {
+                to: ControlMode::Sim
+            }),
+            one(InterventionKind::ModeSwitch {
+                to: ControlMode::Erg
+            }),
+            "the switched-to mode is hashed"
+        );
+        assert_ne!(
+            one(InterventionKind::ScaleStep {
+                step_count: 2,
+                effective_ftp_w: watts(204),
+            }),
+            one(InterventionKind::ScaleStep {
+                step_count: 3,
+                effective_ftp_w: watts(206),
+            }),
+            "the scale step count and its effective FTP are hashed"
+        );
+        assert_ne!(
+            one(InterventionKind::SourceSwitch {
+                metric: Metric::Power,
+                from: Some(DeviceId::new("kickr")),
+                to: Some(DeviceId::new("stages")),
+            }),
+            one(InterventionKind::SourceSwitch {
+                metric: Metric::Cadence,
+                from: Some(DeviceId::new("kickr")),
+                to: None,
+            }),
+            "the source-switch metric, old and new source are hashed"
+        );
+        assert_ne!(
+            one(InterventionKind::SourceSwitch {
+                metric: Metric::Power,
+                from: None,
+                to: Some(DeviceId::new("kickr")),
+            }),
+            one(InterventionKind::SourceSwitch {
+                metric: Metric::Power,
+                from: Some(DeviceId::new("kickr")),
+                to: Some(DeviceId::new("kickr")),
+            }),
+            "no previously resolved source is hashed as its own value"
+        );
+        assert_ne!(
+            one(InterventionKind::EndedBy(EndedBy::Athlete)),
+            one(InterventionKind::EndedBy(EndedBy::WorkoutComplete)),
+            "who ended the ride is hashed"
+        );
+
+        // Connection-log rows: the row itself, its time and its fields count.
+        let logged = {
+            let mut record = base.clone();
+            record.connection_log.push(ConnectionLogEntry::device(
+                Millis::from_millis(500),
+                DeviceId::new("kickr"),
+                DeviceState::Scanning,
+                DeviceState::Ready,
+            ));
+            record
+        };
+        assert_ne!(
+            content_hash(&base),
+            content_hash(&logged),
+            "a connection-log row counts"
+        );
+        let later = {
+            let mut record = base.clone();
+            record.connection_log.push(ConnectionLogEntry::device(
+                Millis::from_millis(501),
+                DeviceId::new("kickr"),
+                DeviceState::Scanning,
+                DeviceState::Ready,
+            ));
+            record
+        };
+        assert_ne!(
+            content_hash(&logged),
+            content_hash(&later),
+            "the connection-log time is hashed"
+        );
+        let other_move = {
+            let mut record = base.clone();
+            record.connection_log.push(ConnectionLogEntry::device(
+                Millis::from_millis(500),
+                DeviceId::new("kickr"),
+                DeviceState::Ready,
+                DeviceState::Degraded,
+            ));
+            record
+        };
+        assert_ne!(
+            content_hash(&logged),
+            content_hash(&other_move),
+            "the connection-log kind and fields are hashed"
+        );
+    }
 }

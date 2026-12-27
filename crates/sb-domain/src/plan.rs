@@ -821,4 +821,209 @@ mod tests {
         };
         assert_eq!(descending.permille_range_of(ftp), (700, 550));
     }
+
+    #[test]
+    fn a_workout_id_must_not_be_blank_and_displays_as_written() {
+        assert_eq!(WorkoutId::new("").unwrap_err(), DomainError::EmptyWorkoutId);
+        assert_eq!(
+            WorkoutId::new("   ").unwrap_err(),
+            DomainError::EmptyWorkoutId,
+            "a whitespace-only id is no library key"
+        );
+        let id = WorkoutId::new("test-4x8").unwrap();
+        assert_eq!(id.as_str(), "test-4x8");
+        assert_eq!(id.to_string(), "test-4x8", "Display is the library key");
+    }
+
+    #[test]
+    fn every_segment_kind_names_itself_in_lower_case() {
+        assert_eq!(SegmentKind::Warmup.as_str(), "warmup");
+        assert_eq!(SegmentKind::Work.as_str(), "work");
+        assert_eq!(SegmentKind::Recovery.as_str(), "recovery");
+        assert_eq!(SegmentKind::Steady.as_str(), "steady");
+        assert_eq!(SegmentKind::Cooldown.as_str(), "cooldown");
+    }
+
+    #[test]
+    fn a_template_with_a_zero_duration_segment_is_refused() {
+        let zero = segment(SegmentKind::Work, "Work", 0, pct(100));
+        assert_eq!(zero.validate().unwrap_err(), DomainError::ZeroDuration);
+        let result = WorkoutTemplate::new(
+            WorkoutId::new("zero").unwrap(),
+            "Zero",
+            "A block with no duration.",
+            false,
+            None,
+            vec![TemplatePart::Segment(zero)],
+        );
+        assert_eq!(result.unwrap_err(), DomainError::ZeroDuration);
+    }
+
+    #[test]
+    fn a_repeat_group_outside_one_to_99_is_refused_at_load() {
+        for repeats in [0u16, 100, u16::MAX] {
+            let result = WorkoutTemplate::new(
+                WorkoutId::new("bad-repeat").unwrap(),
+                "Bad repeat",
+                "Repeat count outside the WKT-08 band.",
+                false,
+                None,
+                vec![TemplatePart::Repeat(RepeatGroup {
+                    label: "Set".into(),
+                    repeats,
+                    block: vec![segment(SegmentKind::Work, "Work", 60, pct(100))],
+                    between: None,
+                })],
+            );
+            assert_eq!(
+                result.unwrap_err(),
+                DomainError::RepeatCountOutOfRange(repeats)
+            );
+        }
+        // Both ends of 1..=99 are valid repeat counts.
+        for repeats in [MIN_REPEATS, MAX_REPEATS] {
+            let group = RepeatGroup {
+                label: "Set".into(),
+                repeats,
+                block: vec![segment(SegmentKind::Work, "Work", 60, pct(100))],
+                between: None,
+            };
+            assert_eq!(group.validate(), Ok(()), "{repeats} repeats are allowed");
+        }
+    }
+
+    #[test]
+    fn a_template_without_a_name_parts_or_repeat_block_is_refused() {
+        let unnamed = WorkoutTemplate::new(
+            WorkoutId::new("unnamed").unwrap(),
+            "   ",
+            "No name.",
+            false,
+            None,
+            vec![TemplatePart::Segment(segment(
+                SegmentKind::Steady,
+                "Steady",
+                60,
+                pct(70),
+            ))],
+        );
+        assert_eq!(
+            unnamed.unwrap_err(),
+            DomainError::InvalidTemplate("name is empty")
+        );
+
+        let empty = WorkoutTemplate::new(
+            WorkoutId::new("empty").unwrap(),
+            "Empty",
+            "No parts.",
+            false,
+            None,
+            vec![],
+        );
+        assert_eq!(empty.unwrap_err(), DomainError::EmptyTemplate);
+
+        let empty_block = RepeatGroup {
+            label: "Set".into(),
+            repeats: 2,
+            block: vec![],
+            between: None,
+        };
+        assert_eq!(
+            empty_block.validate().unwrap_err(),
+            DomainError::InvalidTemplate("repeat block is empty")
+        );
+    }
+
+    #[test]
+    fn a_target_spec_starts_at_its_steady_value_or_the_ramps_from_endpoint() {
+        let absolute = TargetSpec::Power(Target::Absolute(Watt::new(180).unwrap()));
+        assert_eq!(
+            absolute.start_value(),
+            Target::Absolute(Watt::new(180).unwrap())
+        );
+        assert_eq!(pct(90).start_value(), Target::PercentFtp(90));
+        let ramp_spec = TargetSpec::Ramp {
+            from: Target::PercentFtp(50),
+            to: Target::PercentFtp(100),
+        };
+        assert_eq!(
+            ramp_spec.start_value(),
+            Target::PercentFtp(50),
+            "a ramp starts at its from endpoint, not its mean"
+        );
+    }
+
+    #[test]
+    fn the_plan_checksum_value_is_the_64_bit_digest_behind_its_text() {
+        let plan = simple_template().default_plan().unwrap();
+        let checksum = plan.checksum();
+        let text = checksum.to_string();
+        assert_eq!(
+            PlanChecksum::parse(&text).unwrap().value(),
+            checksum.value()
+        );
+        assert_eq!(format!("fnv1a64:{:016x}", checksum.value()), text);
+        // A ramp and an absolute target reach the checksum as declared.
+        let mut ramped = plan.clone();
+        ramped.blocks[0].target = TargetSpec::Ramp {
+            from: Target::PercentFtp(50),
+            to: Target::PercentFtp(75),
+        };
+        assert_ne!(
+            checksum,
+            ramped.checksum(),
+            "a ramp target differs from a steady one"
+        );
+        let mut absolute = plan.clone();
+        absolute.blocks[0].target = TargetSpec::Power(Target::Absolute(Watt::new(100).unwrap()));
+        assert_ne!(
+            checksum,
+            absolute.checksum(),
+            "an absolute target differs from a percentage of the same watts"
+        );
+    }
+
+    #[test]
+    fn resolve_block_answers_the_blocks_starting_watts_at_the_scale() {
+        let plan = simple_template().default_plan().unwrap();
+        let scale = FtpScale::starting_at(Watt::new(200).unwrap(), 0);
+        assert_eq!(
+            resolve_block(&plan.blocks[0], &scale).unwrap(),
+            Watt::new(100).unwrap(),
+            "the warm-up asks for 50 % of 200 W"
+        );
+        let ramp = Block {
+            index: 0,
+            label: "Ramp".into(),
+            kind: SegmentKind::Steady,
+            duration_s: 60,
+            target: TargetSpec::Ramp {
+                from: Target::PercentFtp(50),
+                to: Target::PercentFtp(100),
+            },
+            cadence_rpm: None,
+        };
+        assert_eq!(
+            resolve_block(&ramp, &scale).unwrap(),
+            Watt::new(100).unwrap(),
+            "a ramp starts at its resolved start endpoint"
+        );
+        let absolute = Block {
+            target: TargetSpec::Power(Target::Absolute(Watt::new(173).unwrap())),
+            ..ramp.clone()
+        };
+        assert_eq!(
+            resolve_block(&absolute, &scale).unwrap(),
+            Watt::new(173).unwrap(),
+            "an absolute target is not scaled"
+        );
+        let too_hard = Block {
+            target: pct(251),
+            ..ramp
+        };
+        assert_eq!(
+            resolve_block(&too_hard, &scale).unwrap_err(),
+            DomainError::PercentOutOfRange(251)
+        );
+    }
 }

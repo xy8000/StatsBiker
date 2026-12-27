@@ -694,4 +694,113 @@ mod tests {
         );
         assert_eq!(resumed.block_started_at_ms, 10_000);
     }
+
+    #[test]
+    fn advancing_an_empty_plan_keeps_the_cursor_as_given() {
+        let empty = Plan {
+            workout_id: WorkoutId::new("empty-execution").unwrap(),
+            name: "Empty".into(),
+            repeat_count: None,
+            blocks: Vec::new(),
+            total_duration_s: 0,
+        };
+        assert!(empty.is_empty());
+        let cursor = advance_block(&empty, 3, 1_000, 99_000);
+        assert_eq!(
+            cursor,
+            BlockCursor {
+                index: 3,
+                started_at_ms: 1_000,
+                crossed: 0,
+            },
+            "an empty plan has no boundary to cross and moves nothing"
+        );
+    }
+
+    #[test]
+    fn block_elapsed_runs_from_zero_to_the_full_duration_and_clamps() {
+        let plan = three_block_plan();
+        let block = plan.block(0).unwrap();
+        assert_eq!(block.duration_s, 10);
+        assert_eq!(block_elapsed_ms(block, 0, 0), 0, "start of the block");
+        assert_eq!(block_elapsed_ms(block, 0, 5_000), 5_000, "middle");
+        assert_eq!(
+            block_elapsed_ms(block, 0, 10_000),
+            10_000,
+            "end of the block"
+        );
+        assert_eq!(
+            block_elapsed_ms(block, 0, 25_000),
+            10_000,
+            "past the end the ramp holds its end target"
+        );
+        assert_eq!(
+            block_elapsed_ms(block, 5_000, 2_000),
+            0,
+            "before the block start is 0"
+        );
+        assert_eq!(
+            block_elapsed_ms(block, 5_000, 15_000),
+            10_000,
+            "a block that starts late still ends after its own duration"
+        );
+        // The same elapsed value drives the momentary target of a ramp.
+        let ramp_plan = plan_of(vec![segment(
+            10,
+            TargetSpec::Ramp {
+                from: Target::PercentFtp(50),
+                to: Target::PercentFtp(100),
+            },
+        )]);
+        let ramp_block = ramp_plan.block(0).unwrap();
+        let scale = FtpScale::starting_at(watts(200), 0);
+        let elapsed = block_elapsed_ms(ramp_block, 2_000, 7_000);
+        assert_eq!(elapsed, 5_000);
+        assert_eq!(
+            momentary_target(ramp_block, &scale, elapsed).unwrap(),
+            watts(150)
+        );
+    }
+
+    #[test]
+    fn a_next_block_row_never_moves_the_cursor_backwards() {
+        let plan = three_block_plan();
+        // At 12 s the ride executes block 1 (10..20 s). A stored NextBlock row
+        // whose destination is the earlier block 0 must not rewind the cursor;
+        // the natural position stands.
+        let interventions = vec![at(12_000, 0, InterventionKind::NextBlock)];
+        let resumed = resume_execution(&plan, ControlMode::Erg, &interventions, 13_000);
+        assert_eq!(resumed.block_index, 1);
+        assert_eq!(resumed.block_started_at_ms, 10_000);
+        assert_eq!(resumed.mode, ControlMode::Erg);
+        assert_eq!(resumed.step_count, 0);
+
+        // A destination past the last block clamps to the last block, and a
+        // NextBlock to the block already executing restarts it at that time.
+        let at_last = vec![at(12_000, 99, InterventionKind::NextBlock)];
+        let clamped = resume_execution(&plan, ControlMode::Erg, &at_last, 13_000);
+        assert_eq!(clamped.block_index, 2);
+        assert_eq!(clamped.block_started_at_ms, 12_000);
+
+        let same_block = vec![at(12_000, 1, InterventionKind::NextBlock)];
+        let restarted = resume_execution(&plan, ControlMode::Erg, &same_block, 13_000);
+        assert_eq!(restarted.block_index, 1);
+        assert_eq!(restarted.block_started_at_ms, 12_000);
+    }
+
+    #[test]
+    fn the_off_smoothing_policy_reads_raw_with_a_zero_window() {
+        let off = SmoothingPolicy::from_window_seconds(0).unwrap();
+        assert_eq!(off, SmoothingPolicy::Off);
+        assert_eq!(off.window_seconds(), 0, "raw reading has no window");
+        assert_ne!(
+            SmoothingPolicy::Off.window_seconds(),
+            DEFAULT_SMOOTHING_SECONDS
+        );
+        assert_eq!(
+            SmoothingPolicy::Off,
+            SmoothingPolicy::Off,
+            "the off policy is one value, chosen by the 0 s window"
+        );
+    }
 }
