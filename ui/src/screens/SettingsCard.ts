@@ -23,6 +23,12 @@
 //                 goes on the value row as `data-credential-state` (the same
 //                 attribute Sync.ts writes) so the DOM tests read the state
 //                 without text search; "" drops it.
+//   lines         the Sync card's per-destination lines (issue 456): one
+//                 `{ destination, text }` entry per provider, rendered as one
+//                 `.sb-settings-card__line` span in the value row, each with
+//                 `data-destination`. Non-empty, the lines replace the single
+//                 value text and print stacked in the body step (the same step
+//                 the muted value reads); single-value cards leave it empty.
 //
 // `bodySlot` is the master's extra-content region (DialogForm's bodySlot
 // mechanism): render() never clears it, so the zones card projects its band
@@ -33,11 +39,20 @@ import { ButtonSecondary } from "../components/ButtonSecondary";
 import { SectionLabel } from "../components/SectionLabel";
 import { SbElement } from "../lib/element";
 
+/** One line of the card's value area (`Intervals.icu · ••••`, issue 456). */
+export interface SettingsCardLine {
+  /** The provider word the line belongs to (`intervals` / `strava` / `garmin`), carried as `data-destination`. */
+  destination: string;
+  /** The line's text, in the Sync screen's own words. */
+  text: string;
+}
+
 interface SettingsCardParts {
   label: SectionLabel;
   value: HTMLParagraphElement;
   number: HTMLSpanElement;
   unit: HTMLSpanElement;
+  lines: HTMLSpanElement[];
   caption: HTMLParagraphElement;
   slot: HTMLDivElement;
   action: HTMLDivElement;
@@ -65,6 +80,7 @@ export class SettingsCard extends SbElement {
   #actionLabel = "";
   #actionName = "";
   #credentialState = "";
+  #lines: SettingsCardLine[] = [];
   #parts: SettingsCardParts | null = null;
 
   get label(): string {
@@ -166,6 +182,24 @@ export class SettingsCard extends SbElement {
     this.requestRender();
   }
 
+  /** The per-destination lines of the value area (issue 456); empty on single-value cards. */
+  get lines(): readonly SettingsCardLine[] {
+    return this.#lines;
+  }
+
+  set lines(value: readonly SettingsCardLine[]) {
+    const next = value.map((line) => ({ destination: line.destination, text: line.text }));
+    const same =
+      next.length === this.#lines.length &&
+      next.every((line, index) => {
+        const current = this.#lines[index] as SettingsCardLine;
+        return current.text === line.text && current.destination === line.destination;
+      });
+    if (same) return;
+    this.#lines = next;
+    this.requestRender();
+  }
+
   /** The extra-content region under the caption; render() never clears it. */
   get bodySlot(): HTMLDivElement {
     return this.ensureParts().slot;
@@ -182,10 +216,14 @@ export class SettingsCard extends SbElement {
     parts.label.hidden = this.#label === "";
     parts.label.applyProps({ label: this.#label });
 
-    parts.value.hidden = this.#value === "";
-    parts.number.textContent = this.#value;
+    const hasLines = this.#lines.length > 0;
+    parts.value.hidden = this.#value === "" && !hasLines;
+    parts.value.classList.toggle("sb-settings-card__value--lines", hasLines);
+    parts.number.textContent = hasLines ? "" : this.#value;
+    parts.number.hidden = hasLines;
     parts.unit.textContent = this.#unit;
-    parts.unit.hidden = this.#unit === "";
+    parts.unit.hidden = this.#unit === "" || hasLines;
+    this.renderLines(parts);
     if (this.#credentialState === "") parts.value.removeAttribute("data-credential-state");
     else parts.value.setAttribute("data-credential-state", this.#credentialState);
 
@@ -194,6 +232,22 @@ export class SettingsCard extends SbElement {
 
     parts.action.hidden = this.#actionLabel === "";
     parts.button.applyProps({ label: this.#actionLabel, action: this.#actionName });
+  }
+
+  /** One span per line inside the value row, each carrying its `data-destination`. */
+  private renderLines(parts: SettingsCardParts): void {
+    while (parts.lines.length > this.#lines.length) parts.lines.pop()?.remove();
+    while (parts.lines.length < this.#lines.length) {
+      const line = document.createElement("span");
+      line.className = "sb-settings-card__line";
+      parts.value.append(line);
+      parts.lines.push(line);
+    }
+    this.#lines.forEach((entry, index) => {
+      const node = parts.lines[index] as HTMLSpanElement;
+      node.textContent = entry.text;
+      node.setAttribute("data-destination", entry.destination);
+    });
   }
 
   private ensureParts(): SettingsCardParts {
@@ -222,7 +276,7 @@ export class SettingsCard extends SbElement {
     action.append(button);
 
     this.replaceChildren(label, value, caption, slot, action);
-    this.#parts = { label, value, number, unit, caption, slot, action, button };
+    this.#parts = { label, value, number, unit, lines: [], caption, slot, action, button };
     return this.#parts;
   }
 }

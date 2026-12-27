@@ -79,8 +79,10 @@ import {
   starterRestoreText,
   sweetSpotText,
   syncCardActionLabel,
-  syncCardMuted,
-  syncCardValue
+  syncCardCredentialState,
+  syncCardLine,
+  syncCardLines,
+  syncCardMuted
 } from "./Settings";
 import * as Settings from "./Settings";
 import { SettingsCard } from "./SettingsCard";
@@ -219,10 +221,35 @@ function rejectedSyncStatus(): SyncStatusDto {
   return structuredClone(syncStatusRejectedFixture) as unknown as SyncStatusDto;
 }
 
-/** The `none` credential state (no key saved yet). */
+/** The `none` credential state (no key saved yet, on any of the three destinations). */
 function noKeySyncStatus(): SyncStatusDto {
   const base = freshSyncStatus();
-  return { ...base, credential: { saved: false, lastFour: null, state: "none" } };
+  const none = { saved: false, lastFour: null, state: "none" };
+  base.credential = { ...none };
+  for (const row of base.destinations) row.credential = { ...none };
+  if (base.garminImport !== null) base.garminImport.credential = { ...none };
+  return base;
+}
+
+/** Sets one destination's credential record on a status DTO (issue 455/456). */
+function setCredential(
+  dto: SyncStatusDto,
+  destination: "intervals" | "strava" | "garmin",
+  state: "saved" | "rejected" | "none",
+  lastFour: string | null
+): SyncStatusDto {
+  const record = { saved: state !== "none", lastFour, state };
+  if (destination === "garmin") {
+    if (dto.garminImport !== null) dto.garminImport.credential = { ...record };
+    return dto;
+  }
+  if (destination === "strava") {
+    const row = dto.destinations.find((entry) => entry.destination === "strava");
+    if (row !== undefined) row.credential = { ...record };
+    return dto;
+  }
+  dto.credential = { ...record };
+  return dto;
 }
 
 function noLogPreview(): ConnectionLogPreviewDto {
@@ -470,6 +497,13 @@ function setInput(input: HTMLInputElement | null | undefined, value: string): vo
 
 function text(root: ParentNode, selector: string): string | null {
   return root.querySelector(selector)?.textContent ?? null;
+}
+
+/** The card value's per-destination lines (issue 456), in DOM order. */
+function cardLineTexts(card: SettingsCard): string[] {
+  return Array.from(card.querySelectorAll(".sb-settings-card__line")).map(
+    (node) => node.textContent ?? ""
+  );
 }
 
 function card(
@@ -914,13 +948,18 @@ describe("Settings read-only cards (fresh store)", () => {
     expect(cardAction(privacy).getAttribute("action")).toBe(SETTINGS_ACTIONS.editRetention);
     expect(privacy.querySelector(".sb-screen-settings__delete-old")).toBeNull();
 
-    // 6. Sync card (issue 344): the entry into the Sync screen — the Sync screen's
-    //    own credential words behind the destination word, `Manage…` while a
-    //    key is saved, the action carrying the routed `openSync`.
+    // 6. Sync card (issue 344 / 456): the entry into the Sync screen — one line per
+    //    destination (Intervals.icu, Strava, Garmin Connect) in the Sync screen's
+    //    own credential words, `Manage…` while a key is saved, the action
+    //    carrying the routed `openSync`.
     const sync = card(screen, "sync");
     expect(sync.hidden).toBe(false);
     expect(text(sync, "sb-section-label")).toBe("Sync");
-    expect(text(sync, ".sb-settings-card__number")).toBe("Intervals.icu · ••••");
+    expect(cardLineTexts(sync)).toEqual([
+      "Intervals.icu · ••••",
+      "Strava · ••••",
+      "Garmin Connect · ••••"
+    ]);
     expect(sync.querySelector(".sb-settings-card__value")?.getAttribute("data-credential-state")).toBe(
       "saved"
     );
@@ -3084,11 +3123,13 @@ describe("UI-35 Devices card and Connection log export", () => {
     await flush();
     expect(screen.error).toBeNull();
     expect(screen.querySelector<HTMLElement>(".sb-screen-settings__body")?.hidden).toBe(false);
-    // issue 344: the retry re-reads `sync_status()` too — the Sync card shows its
-    // value again on the fresh answer.
-    expect(text(card(screen, "sync"), ".sb-settings-card__number")).toBe(
-      "Intervals.icu · ••••"
-    );
+    // issue 344 / 456: the retry re-reads `sync_status()` too — the Sync card
+    // shows its three destination lines again on the fresh answer.
+    expect(cardLineTexts(card(screen, "sync"))).toEqual([
+      "Intervals.icu · ••••",
+      "Strava · ••••",
+      "Garmin Connect · ••••"
+    ]);
     expect(text(card(screen, "devices"), ".sb-settings-card__number")).toBe(
       "3 paired · BLE available"
     );
@@ -3514,58 +3555,128 @@ describe("UI-35 Devices card and Connection log export", () => {
 
 // ---- issue 344: the Sync card — the entry into the Sync screen ---------------------
 
-describe("issue 344 Sync card: the entry into the Sync screen", () => {
+describe("issue 344 / 456 Sync card: the entry into the Sync screen, one line per destination", () => {
   const credentialStateOfValue = (element: SettingsCard): string | null =>
     element.querySelector(".sb-settings-card__value")?.getAttribute("data-credential-state") ??
     null;
+  const lineTexts = (element: SettingsCard): string[] => cardLineTexts(element);
+  const lineDestinations = (element: SettingsCard): string[] =>
+    Array.from(element.querySelectorAll(".sb-settings-card__line")).map(
+      (node) => node.getAttribute("data-destination") ?? ""
+    );
 
-  it("formats the Sync card value, muted flag and action label from the status DTO", () => {
+  it("formats the Sync card's three destination lines, muted flag and action label from the status DTO", () => {
     const saved = freshSyncStatus();
-    // Operator finding V17-2: the DTO carries the key's last four, the card
+    // Operator finding V17-2: the DTO carries each key's last four, the card
     // prints the mask only.
-    expect(syncCardValue(saved)).toBe("Intervals.icu · ••••");
-    expect(syncCardValue(saved)).not.toContain("7f2a");
+    expect(syncCardLines(saved)).toEqual([
+      "Intervals.icu · ••••",
+      "Strava · ••••",
+      "Garmin Connect · ••••"
+    ]);
+    expect(syncCardLines(saved).join(" ")).not.toContain("7f2a");
+    expect(syncCardLines(saved).join(" ")).not.toContain("3b1c");
+    expect(syncCardLines(saved).join(" ")).not.toContain("9a4d");
+    expect(syncCardLine(saved, "strava")).toBe("Strava · ••••");
+    expect(syncCardLine(saved, "garmin")).toBe("Garmin Connect · ••••");
     expect(syncCardMuted(saved)).toBe(false);
     expect(syncCardActionLabel(saved)).toBe("Manage…");
+    expect(syncCardCredentialState(saved)).toBe("saved");
 
     const none = noKeySyncStatus();
-    expect(syncCardValue(none)).toBe("Intervals.icu · No key saved");
+    expect(syncCardLines(none)).toEqual([
+      "Intervals.icu · No key saved",
+      "Strava · No key saved",
+      "Garmin Connect · No key saved"
+    ]);
     expect(syncCardMuted(none)).toBe(true);
     expect(syncCardActionLabel(none)).toBe("Connect…");
+    expect(syncCardCredentialState(none)).toBe("none");
 
     const rejected = rejectedSyncStatus();
-    expect(syncCardValue(rejected)).toBe("Intervals.icu · HTTP 401 · Paused · ••••");
-    expect(syncCardValue(rejected)).not.toContain("7f2a");
+    expect(syncCardLines(rejected)).toEqual([
+      "Intervals.icu · HTTP 401 · Paused · ••••",
+      "Strava · No key saved",
+      "Garmin Connect · No key saved"
+    ]);
+    expect(syncCardLines(rejected).join(" ")).not.toContain("7f2a");
     expect(syncCardMuted(rejected)).toBe(false);
     expect(syncCardActionLabel(rejected)).toBe("Manage…");
+    expect(syncCardCredentialState(rejected)).toBe("rejected");
 
-    // Malformed DTOs fall back safely: a missing destination word prints the
-    // fixture destination, an unknown word prints as-is, a missing credential
-    // record reads as `none`.
-    expect(syncCardValue({ destination: "", credential: null } as unknown as SyncStatusDto)).toBe(
-      "Intervals.icu · No key saved"
-    );
+    // One destination with a credential is enough for `Manage…` and the
+    // un-muted row; one rejected destination outranks a saved one.
+    const stravaOnly = setCredential(noKeySyncStatus(), "strava", "saved", "ab12");
+    expect(syncCardLines(stravaOnly)).toEqual([
+      "Intervals.icu · No key saved",
+      "Strava · ••••",
+      "Garmin Connect · No key saved"
+    ]);
+    expect(syncCardMuted(stravaOnly)).toBe(false);
+    expect(syncCardActionLabel(stravaOnly)).toBe("Manage…");
+    expect(syncCardCredentialState(stravaOnly)).toBe("saved");
+
+    const garminOnly = setCredential(noKeySyncStatus(), "garmin", "saved", "9c3d");
+    expect(syncCardLines(garminOnly)).toEqual([
+      "Intervals.icu · No key saved",
+      "Strava · No key saved",
+      "Garmin Connect · ••••"
+    ]);
+    expect(syncCardMuted(garminOnly)).toBe(false);
+    expect(syncCardActionLabel(garminOnly)).toBe("Manage…");
+    expect(syncCardCredentialState(garminOnly)).toBe("saved");
+
+    const stravaRejected = setCredential(structuredClone(stravaOnly), "strava", "rejected", "ab12");
+    expect(syncCardLines(stravaRejected)[1]).toBe("Strava · HTTP 401 · Paused · ••••");
+    expect(syncCardMuted(stravaRejected)).toBe(false);
+    expect(syncCardActionLabel(stravaRejected)).toBe("Manage…");
+    expect(syncCardCredentialState(stravaRejected)).toBe("rejected");
+
+    // Malformed DTOs fall back safely: a missing credential record, a missing
+    // destination row or a missing Garmin import record all read as `none`.
     expect(
-      syncCardValue({ destination: null, credential: undefined } as unknown as SyncStatusDto)
-    ).toBe("Intervals.icu · No key saved");
+      syncCardLines({
+        credential: null,
+        destinations: undefined,
+        garminImport: undefined
+      } as unknown as SyncStatusDto)
+    ).toEqual([
+      "Intervals.icu · No key saved",
+      "Strava · No key saved",
+      "Garmin Connect · No key saved"
+    ]);
     expect(
-      syncCardValue({ destination: "garmin", credential: null } as unknown as SyncStatusDto)
-    ).toBe("Garmin Connect · No key saved");
-    expect(
-      syncCardValue({ destination: "whoop", credential: null } as unknown as SyncStatusDto)
-    ).toBe("whoop · No key saved");
+      syncCardLines({
+        credential: undefined,
+        destinations: [{ destination: "strava", credential: null }],
+        garminImport: null
+      } as unknown as SyncStatusDto)
+    ).toEqual([
+      "Intervals.icu · No key saved",
+      "Strava · No key saved",
+      "Garmin Connect · No key saved"
+    ]);
     expect(syncCardMuted({ credential: undefined } as unknown as SyncStatusDto)).toBe(true);
+    expect(syncCardCredentialState({ credential: null } as unknown as SyncStatusDto)).toBe("none");
     expect(syncCardActionLabel({ credential: null } as unknown as SyncStatusDto)).toBe("Connect…");
   });
 
-  it("renders the saved, the no-key and the rejected states with their action labels", async () => {
+  it("renders the three destination lines with the saved, the no-key and the rejected states", async () => {
     const saved = mountScreen();
     await flush();
     const savedCard = card(saved.screen, "sync");
     expect(savedCard.hidden).toBe(false);
     expect(text(savedCard, "sb-section-label")).toBe("Sync");
-    expect(text(savedCard, ".sb-settings-card__number")).toBe("Intervals.icu · ••••");
-    expect(text(savedCard, ".sb-settings-card__number")).not.toContain("7f2a");
+    expect(lineTexts(savedCard)).toEqual([
+      "Intervals.icu · ••••",
+      "Strava · ••••",
+      "Garmin Connect · ••••"
+    ]);
+    expect(lineDestinations(savedCard)).toEqual(["intervals", "strava", "garmin"]);
+    expect(lineTexts(savedCard).join(" ")).not.toContain("7f2a");
+    expect(lineTexts(savedCard).join(" ")).not.toContain("3b1c");
+    expect(lineTexts(savedCard).join(" ")).not.toContain("9a4d");
+    expect(text(savedCard, ".sb-settings-card__number")).toBe("");
     expect(credentialStateOfValue(savedCard)).toBe("saved");
     expect(text(savedCard, ".sb-settings-card__caption")).toBe(
       "nothing is uploaded until you connect"
@@ -3578,7 +3689,11 @@ describe("issue 344 Sync card: the entry into the Sync screen", () => {
     await flush();
     const noneCard = card(none.screen, "sync");
     expect(noneCard.hidden).toBe(false);
-    expect(text(noneCard, ".sb-settings-card__number")).toBe("Intervals.icu · No key saved");
+    expect(lineTexts(noneCard)).toEqual([
+      "Intervals.icu · No key saved",
+      "Strava · No key saved",
+      "Garmin Connect · No key saved"
+    ]);
     expect(credentialStateOfValue(noneCard)).toBe("none");
     expect(noneCard.hasAttribute("muted")).toBe(true);
     expect(cardAction(noneCard).getAttribute("label")).toBe("Connect…");
@@ -3588,13 +3703,32 @@ describe("issue 344 Sync card: the entry into the Sync screen", () => {
     await flush();
     const rejectedCard = card(rejected.screen, "sync");
     expect(rejectedCard.hidden).toBe(false);
-    expect(text(rejectedCard, ".sb-settings-card__number")).toBe(
-      "Intervals.icu · HTTP 401 · Paused · ••••"
-    );
-    expect(text(rejectedCard, ".sb-settings-card__number")).not.toContain("7f2a");
+    expect(lineTexts(rejectedCard)).toEqual([
+      "Intervals.icu · HTTP 401 · Paused · ••••",
+      "Strava · No key saved",
+      "Garmin Connect · No key saved"
+    ]);
+    expect(lineTexts(rejectedCard).join(" ")).not.toContain("7f2a");
     expect(credentialStateOfValue(rejectedCard)).toBe("rejected");
     expect(rejectedCard.hasAttribute("muted")).toBe(false);
     expect(cardAction(rejectedCard).getAttribute("label")).toBe("Manage…");
+
+    // One connected destination: the card reads `Manage…`, is not muted and
+    // still shows the two other destinations with their `No key saved` line.
+    const one = mountScreen({
+      syncStatus: setCredential(noKeySyncStatus(), "garmin", "saved", "9c3d")
+    });
+    await flush();
+    const oneCard = card(one.screen, "sync");
+    expect(lineTexts(oneCard)).toEqual([
+      "Intervals.icu · No key saved",
+      "Strava · No key saved",
+      "Garmin Connect · ••••"
+    ]);
+    expect(credentialStateOfValue(oneCard)).toBe("saved");
+    expect(oneCard.hasAttribute("muted")).toBe(false);
+    expect(cardAction(oneCard).getAttribute("label")).toBe("Manage…");
+    expect(cardAction(oneCard).getAttribute("action")).toBe(SETTINGS_ACTIONS.openSync);
   });
 
   it("the Sync card action emits openSync → sync in both widths", async () => {
@@ -3672,6 +3806,7 @@ describe("issue 344 Sync card: the entry into the Sync screen", () => {
     expect(sync.hidden).toBe(false);
     expect(text(sync, "sb-section-label")).toBe("Sync");
     expect(sync.querySelector<HTMLElement>(".sb-settings-card__value")?.hidden).toBe(true);
+    expect(lineTexts(sync)).toEqual([]);
     expect(credentialStateOfValue(sync)).toBeNull();
     expect(sync.hasAttribute("muted")).toBe(false);
     expect(text(sync, ".sb-settings-card__caption")).toBe("nothing is uploaded until you connect");

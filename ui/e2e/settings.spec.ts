@@ -11,8 +11,10 @@
 //     `Edit`), Max heart rate (`Not set`, muted, `Edit`), Power zones (seven
 //     ANA-11 rows + the Sweet Spot band line), Heart-rate zones (`Set max
 //     heart rate first`, no band), Devices, Connection log, Sync
-//     (`Intervals.icu · ••••`, `nothing is uploaded until you connect`,
-//     `Manage…` — the entry into the Sync screen, issue 344), Privacy & data
+//     (`Intervals.icu · ••••` / `Strava · ••••` / `Garmin Connect · ••••` — one
+//     line per destination, issue 456 —, `nothing is uploaded until you
+//     connect`, `Manage…` — the entry into the Sync screen, issue 344),
+//     Privacy & data
 //     (`Retention · Keep raw forever`, `Change…`); no Scale row and no
 //     control-mode row; the version line closes the screen;
 //   - the Athlete-name dialog: text field (empty by default), Save through
@@ -194,14 +196,25 @@ test("the compact Settings shows the thirteen read-only cards: no inline edit, n
   );
   await expect(connectionLog.locator("sb-button-secondary")).toHaveAttribute("label", "Export…");
 
-  // issue 344: the Sync card is the entry into the Sync screen — the Sync screen's
-  // own credential words behind the destination word, the one rule caption
-  // and `Manage…` while the default fixture's key is saved.
+  // issue 344 / 456: the Sync card is the entry into the Sync screen — one
+  // line per destination (Intervals.icu, Strava, Garmin Connect) in the Sync
+  // screen's own credential words, never a key character, the one rule caption
+  // and `Manage…` while the default fixture's keys are saved.
   const sync = page.locator(".sb-screen-settings__sync");
   await expect(sync.locator("sb-section-label")).toHaveText("Sync");
-  await expect(sync.locator(".sb-settings-card__number")).toHaveText(
-    "Intervals.icu · ••••"
+  await expect(sync.locator(".sb-settings-card__line")).toHaveCount(3);
+  await expect(
+    sync.locator('.sb-settings-card__line[data-destination="intervals"]')
+  ).toHaveText("Intervals.icu · ••••");
+  await expect(sync.locator('.sb-settings-card__line[data-destination="strava"]')).toHaveText(
+    "Strava · ••••"
   );
+  await expect(sync.locator('.sb-settings-card__line[data-destination="garmin"]')).toHaveText(
+    "Garmin Connect · ••••"
+  );
+  await expect(sync).not.toContainText("7f2a");
+  await expect(sync).not.toContainText("3b1c");
+  await expect(sync).not.toContainText("9a4d");
   await expect(sync.locator(".sb-settings-card__value")).toHaveAttribute(
     "data-credential-state",
     "saved"
@@ -607,13 +620,20 @@ test("the wide Settings: the zones row pairs Power zones | Heart-rate zones of e
   await expect(page.locator("sb-laptop-shell sb-screen-settings")).toBeVisible();
   await expect(page.locator("sb-laptop-shell sb-screen-header h1")).toHaveText("Settings");
 
-  // issue 344: the Sync card is the entry into the Sync screen on the wide
-  // composition too — same label, value, caption and `Manage…` action as on
-  // the phone.
+  // issue 344 / 456: the Sync card is the entry into the Sync screen on the wide
+  // composition too — same label, the three destination lines, caption and
+  // `Manage…` action as on the phone.
   const syncCard = page.locator("sb-laptop-shell .sb-screen-settings__sync");
   await expect(syncCard.locator("sb-section-label")).toHaveText("Sync");
-  await expect(syncCard.locator(".sb-settings-card__number")).toHaveText(
-    "Intervals.icu · ••••"
+  await expect(syncCard.locator(".sb-settings-card__line")).toHaveCount(3);
+  await expect(
+    syncCard.locator('.sb-settings-card__line[data-destination="intervals"]')
+  ).toHaveText("Intervals.icu · ••••");
+  await expect(syncCard.locator('.sb-settings-card__line[data-destination="strava"]')).toHaveText(
+    "Strava · ••••"
+  );
+  await expect(syncCard.locator('.sb-settings-card__line[data-destination="garmin"]')).toHaveText(
+    "Garmin Connect · ••••"
   );
   await expect(syncCard.locator(".sb-settings-card__value")).toHaveAttribute(
     "data-credential-state",

@@ -132,9 +132,23 @@ describe("settings screen stylesheet (UI-30, UI-31, v0.1.6)", () => {
     );
     // The sentence-value cards balance their line wrap (the date in
     // `last ride 2026-12-16` is never broken after a hyphen on the laptop; the
-    // Sync card's `Intervals.icu · ••••` line wraps at its separator).
+    // Sync card's per-destination lines wrap at their separators).
     expect(css).toMatch(
       /\.sb-screen-settings__devices \.sb-settings-card__value,\s*\.sb-screen-settings__connection-log \.sb-settings-card__value,\s*\.sb-screen-settings__sync \.sb-settings-card__value,\s*\.sb-screen-settings__cluster \.sb-settings-card__value\s*\{[^}]*text-wrap:\s*balance/
+    );
+  });
+
+  it(`${PATH} stacks the Sync card's per-destination lines in the body step (issue 456)`, () => {
+    // One line per destination (Intervals.icu, Strava, Garmin Connect): the
+    // value row becomes a column in the body step, so three provider lines fit
+    // the one card without outgrowing the single-metric cards.
+    expect(css).toMatch(/\.sb-settings-card__value--lines\s*\{[^}]*flex-direction:\s*column/);
+    expect(css).toMatch(/\.sb-settings-card__value--lines\s*\{[^}]*font-size:\s*var\(--type-body\)/);
+    expect(css).toMatch(/\.sb-settings-card__value--lines\s*\{[^}]*font-weight:\s*400/);
+    expect(css).toMatch(/\.sb-settings-card__line\s*\{[^}]*display:\s*block/);
+    // The muted state keeps its colour step over the same lines.
+    expect(css).toMatch(
+      /\.sb-settings-card\[muted\] \.sb-settings-card__value\s*\{[^}]*color:\s*var\(--color-text-secondary\)/
     );
   });
 

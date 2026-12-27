@@ -182,6 +182,26 @@
   text-wrap: balance;
 }
 
+/* The Sync card's per-destination value (issue 456): one line per provider —
+ * Intervals.icu, Strava, Garmin Connect — stacked in the value row (not beside
+ * a unit) and set in the body step the muted value reads (type.body 15/400/22,
+ * style-guide §3), so three provider lines fit the one card without shouting
+ * louder than the single-metric cards. The muted state above only switches the
+ * colour to text.secondary. */
+.sb-settings-card__value--lines {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-1);
+  font-size: var(--type-body);
+  font-weight: 400;
+  line-height: 1.4667;
+}
+
+.sb-settings-card__line {
+  display: block;
+  min-inline-size: 0;
+}
+
 /* ---- heart-rate zones: the five neutral bands, one under another ---------- */
 
 .sb-screen-settings__zones-host {
