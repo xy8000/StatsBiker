@@ -1,0 +1,1200 @@
+//! The cluster service: the runtime behind [`ClusterServicePort`]
+//! (Cluster-Sync-MVP, CLU-01, CLU-02, CLU-22, PLT-07, PLT-08, PLT-13).
+//!
+//! One `ClusterService` per device holds the identity, the listener, the
+//! discovery adapter, the trust store and the pairing session. It is
+//! synchronous and blocking on purpose: no async runtime is linked into the
+//! `sim` graph (plan §5.1, architecture gate). The accept loop, the
+//! per-connection reader (keepalive `Ping` every second, three seconds without
+//! one ⇒ `connected = false`) and the mDNS receiver run on plain threads; the
+//! use cases read a snapshot through the port.
+//!
+//! Handshake rules (plan §5.3):
+//! * `Hello` carries `proto`, `data`, the identity, name, platform and the
+//!   sender's listener port. A version mismatch is refused with `protocol
+//!   version` / `data version` before any store access beyond the refused row.
+//! * `rejoin` needs a paired device and a matching certificate pin.
+//! * `pair` needs a running pairing session on the accepting side; the joiner
+//!   sends the six-digit code through SPAKE2 against up to four offered roll
+//!   messages; five wrong codes invalidate the session.
+//! * `unpair` removes the trust row, sends `Refuse { not in the trust list }`
+//!   on the open connection and closes it. It is never a remote wipe.
+
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
+use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use sb_ports::{
+    CLUSTER_PROTOCOL_VERSION, ClockPort, ClusterDiscoveryPort, ClusterIdentityPort,
+    ClusterPeerLink, ClusterPlatform, ClusterServicePort, ClusterSnapshot, ClusterTransportKind,
+    ClusterTrustStorePort, PairingCode, PeerAdvert, PortError, RefusalReason, RefusedPeer,
+    SecretPort, ThisDevice, TrustedPeer, is_pairing_code,
+};
+use spake2::{Ed25519Group, Identity, Password, Spake2};
+
+use crate::identity::ensure_device_identity;
+use crate::protocol::{Frame, HelloIntent, PairResponse};
+use crate::transport::{TlsConn, cert_der_from_pem, detect_local_transport, ensure_provider};
+use crate::trust::{
+    Confirmation, PairingSession, confirm_hash, der_to_pem, hex_decode, hex_encode, sha256_hex,
+};
+
+/// How often the accept loop looks at the stop flag while no connection
+/// arrives.
+const ACCEPT_POLL: Duration = Duration::from_millis(25);
+/// The socket read timeout of a connection reader: one keepalive tick.
+const LINK_POLL: Duration = Duration::from_millis(200);
+/// The keepalive interval of an open trust channel (plan §5.3.6).
+const PING_INTERVAL: Duration = Duration::from_secs(1);
+/// Three seconds without a `Ping` mark the link not connected.
+const PING_TIMEOUT: Duration = Duration::from_secs(3);
+/// The frame log keeps the newest entries for tests and diagnostics.
+const FRAME_LOG_LIMIT: usize = 256;
+
+/// Configuration of one service (the identity comes from the store and the
+/// keystore).
+#[derive(Debug, Clone)]
+pub struct ClusterConfig {
+    /// The device name on first start (later starts keep the stored name).
+    pub name: String,
+    pub platform: ClusterPlatform,
+    pub proto_version: u16,
+    /// The store schema version this build reads (`CURRENT_SCHEMA_VERSION`).
+    pub data_version: u32,
+    /// The address the TCP listener binds (`0.0.0.0` in production).
+    pub bind_addr: String,
+    /// The preferred listener port (47820; a busy port falls back to an OS
+    /// port and the SRV record carries the real one).
+    pub preferred_port: u16,
+    /// Override the detected local link class (`None` = best-effort detect).
+    pub transport: Option<ClusterTransportKind>,
+}
+
+impl ClusterConfig {
+    /// The production defaults for `name`/`platform`: wire protocol 1, bind
+    /// `0.0.0.0`, preferred port 47820.
+    pub fn new(name: &str, platform: ClusterPlatform, data_version: u32) -> Self {
+        Self {
+            name: name.to_string(),
+            platform,
+            proto_version: CLUSTER_PROTOCOL_VERSION,
+            data_version,
+            bind_addr: "0.0.0.0".to_string(),
+            preferred_port: sb_ports::CLUSTER_PREFERRED_PORT,
+            transport: None,
+        }
+    }
+
+    /// Bind another address and port (tests: `127.0.0.1`, `0`).
+    pub fn with_bind(mut self, bind_addr: &str, preferred_port: u16) -> Self {
+        self.bind_addr = bind_addr.to_string();
+        self.preferred_port = preferred_port;
+        self
+    }
+
+    /// Override the local link class (tests and the shell).
+    pub fn with_transport(mut self, transport: ClusterTransportKind) -> Self {
+        self.transport = Some(transport);
+        self
+    }
+}
+
+struct LinkHandle {
+    link_id: u64,
+    conn: Arc<Mutex<TlsConn>>,
+    closed: Arc<AtomicBool>,
+    name: String,
+    platform: ClusterPlatform,
+    connected: bool,
+    last_seen_ms: i64,
+}
+
+struct ServiceState {
+    device: ThisDevice,
+    pairing: Option<PairingSession>,
+    links: HashMap<String, LinkHandle>,
+    last_seen: HashMap<String, i64>,
+    manual_blocks: HashSet<String>,
+    frames: VecDeque<String>,
+}
+
+struct Inner {
+    trust: Mutex<Box<dyn ClusterTrustStorePort + Send>>,
+    discovery: Mutex<Box<dyn ClusterDiscoveryPort + Send>>,
+    clock: Arc<dyn ClockPort + Send + Sync>,
+    config: ClusterConfig,
+    cert_der: Vec<u8>,
+    key_der: Vec<u8>,
+    fingerprint: String,
+    state: Mutex<ServiceState>,
+    port: u16,
+    stop: AtomicBool,
+    next_link_id: AtomicU64,
+}
+
+impl Inner {
+    fn now_ms(&self) -> i64 {
+        self.clock.epoch_millis() as i64
+    }
+
+    fn log_frame(&self, direction: &str, frame: &Frame) {
+        if let Ok(mut state) = self.state.lock() {
+            if state.frames.len() == FRAME_LOG_LIMIT {
+                state.frames.pop_front();
+            }
+            state
+                .frames
+                .push_back(format!("{direction}>{}", frame.kind()));
+        }
+    }
+
+    fn send_frame(&self, conn: &mut TlsConn, frame: &Frame) -> bool {
+        let sent = conn.write_frame(frame).is_ok();
+        self.log_frame("tx", frame);
+        sent
+    }
+
+    fn record_refused(
+        &self,
+        device_id: &str,
+        name: &str,
+        platform: ClusterPlatform,
+        reason: RefusalReason,
+    ) {
+        let asked_at_ms = self.now_ms();
+        let refused = RefusedPeer {
+            device_id: device_id.to_string(),
+            name: name.to_string(),
+            platform,
+            asked_at_ms,
+            reason,
+        };
+        if let Ok(mut trust) = self.trust.lock() {
+            let _ = trust.upsert_refused(&refused);
+        }
+    }
+
+    fn refuse(&self, conn: &mut TlsConn, peer: &PeerAdvert, reason: RefusalReason) {
+        self.send_frame(
+            conn,
+            &Frame::Refuse {
+                reason: reason.word().to_string(),
+            },
+        );
+        self.record_refused(&peer.id, &peer.name, peer.platform, reason);
+    }
+
+    fn device(&self) -> ThisDevice {
+        self.state
+            .lock()
+            .map(|state| state.device.clone())
+            .unwrap_or_else(|_| ThisDevice {
+                id: String::new(),
+                short_id: String::new(),
+                name: self.config.name.clone(),
+                platform: self.config.platform,
+                transport: ClusterTransportKind::Unknown,
+            })
+    }
+
+    fn snapshot(&self) -> ClusterSnapshot {
+        let now_ms = self.now_ms();
+        let this_device = self.device();
+        let mut nearby: Vec<PeerAdvert> = self
+            .discovery
+            .lock()
+            .map(|discovery| discovery.peers())
+            .unwrap_or_default();
+        nearby.retain(|peer| peer.id != this_device.id);
+        let (paired, refused) = match self.trust.lock() {
+            Ok(trust) => (
+                trust.peers().unwrap_or_default(),
+                trust.refused().unwrap_or_default(),
+            ),
+            Err(_) => (Vec::new(), Vec::new()),
+        };
+        let Ok(state) = self.state.lock() else {
+            return ClusterSnapshot {
+                this_device,
+                nearby,
+                paired,
+                refused,
+                links: Vec::new(),
+                pairing: None,
+                protocol_version: self.config.proto_version,
+                data_version: self.config.data_version,
+            };
+        };
+        let pairing = state
+            .pairing
+            .as_ref()
+            .filter(|session| !session.is_expired(now_ms))
+            .map(|session| PairingCode {
+                code: session.shown_code(now_ms),
+                issued_at_ms: session.issued_at_ms(),
+            });
+        let mut device_ids: BTreeSet<String> = BTreeSet::new();
+        for peer in &paired {
+            device_ids.insert(peer.device_id.clone());
+        }
+        for device_id in state.links.keys() {
+            device_ids.insert(device_id.clone());
+        }
+        for device_id in state.last_seen.keys() {
+            device_ids.insert(device_id.clone());
+        }
+        let links = device_ids
+            .into_iter()
+            .map(|device_id| {
+                let (connected, last_seen_ms) = match state.links.get(&device_id) {
+                    Some(link) => (link.connected, Some(link.last_seen_ms)),
+                    None => (false, state.last_seen.get(&device_id).copied()),
+                };
+                ClusterPeerLink {
+                    device_id,
+                    connected,
+                    last_seen_age_ms: last_seen_ms.map(|ms| (now_ms - ms).max(0) as u64),
+                }
+            })
+            .collect();
+        ClusterSnapshot {
+            this_device,
+            nearby,
+            paired,
+            refused,
+            links,
+            pairing,
+            protocol_version: self.config.proto_version,
+            data_version: self.config.data_version,
+        }
+    }
+
+    fn nearby_peer(&self, device_id: &str) -> Option<PeerAdvert> {
+        self.discovery
+            .lock()
+            .ok()
+            .map(|discovery| {
+                discovery
+                    .peers()
+                    .into_iter()
+                    .find(|peer| peer.id == device_id)
+            })
+            .unwrap_or(None)
+    }
+
+    fn paired_peer(&self, device_id: &str) -> Option<TrustedPeer> {
+        self.trust
+            .lock()
+            .ok()
+            .and_then(|trust| trust.peers().ok())
+            .and_then(|peers| peers.into_iter().find(|peer| peer.device_id == device_id))
+    }
+
+    fn install_link(
+        self: &Arc<Self>,
+        device_id: String,
+        name: String,
+        platform: ClusterPlatform,
+        conn: TlsConn,
+    ) {
+        let conn = Arc::new(Mutex::new(conn));
+        let closed = Arc::new(AtomicBool::new(false));
+        let link_id = self.next_link_id.fetch_add(1, Ordering::SeqCst);
+        let previous = {
+            let Ok(mut state) = self.state.lock() else {
+                return;
+            };
+            let now_ms = self.now_ms();
+            state.manual_blocks.remove(&device_id);
+            state.last_seen.insert(device_id.clone(), now_ms);
+            state.links.insert(
+                device_id.clone(),
+                LinkHandle {
+                    link_id,
+                    conn: conn.clone(),
+                    closed: closed.clone(),
+                    name: name.clone(),
+                    platform,
+                    connected: true,
+                    last_seen_ms: now_ms,
+                },
+            )
+        };
+        if let Some(previous) = previous {
+            previous.closed.store(true, Ordering::SeqCst);
+            if let Ok(mut old) = previous.conn.lock() {
+                old.shutdown();
+            }
+        }
+        let inner = self.clone();
+        std::thread::spawn(move || inner.run_link_loop(device_id, link_id, conn, closed));
+    }
+
+    fn run_link_loop(
+        self: Arc<Self>,
+        device_id: String,
+        link_id: u64,
+        conn: Arc<Mutex<TlsConn>>,
+        closed: Arc<AtomicBool>,
+    ) {
+        let mut last_ping = Instant::now();
+        let mut last_rx = Instant::now();
+        loop {
+            if closed.load(Ordering::SeqCst) || self.stop.load(Ordering::SeqCst) {
+                break;
+            }
+            let step = match conn.lock() {
+                Ok(mut guard) => {
+                    guard.set_read_timeout(Some(LINK_POLL));
+                    match guard.read_frame() {
+                        Ok(frame) => LinkStep::Frame(frame),
+                        Err(error) if error.is_timeout() => LinkStep::Idle,
+                        Err(_) => LinkStep::Closed,
+                    }
+                }
+                Err(_) => LinkStep::Closed,
+            };
+            match step {
+                LinkStep::Closed => break,
+                LinkStep::Frame(frame) => {
+                    self.log_frame("rx", &frame);
+                    last_rx = Instant::now();
+                    match frame {
+                        Frame::Ping => self.note_link_seen(&device_id, link_id),
+                        Frame::Refuse { reason } => {
+                            let reason = RefusalReason::parse(&reason)
+                                .unwrap_or(RefusalReason::NotInTrustList);
+                            let (name, platform) = self
+                                .state
+                                .lock()
+                                .ok()
+                                .and_then(|state| {
+                                    state
+                                        .links
+                                        .get(&device_id)
+                                        .map(|link| (link.name.clone(), link.platform))
+                                })
+                                .unwrap_or_else(|| (device_id.clone(), self.config.platform));
+                            self.record_refused(&device_id, &name, platform, reason);
+                            break;
+                        }
+                        _ => break,
+                    }
+                }
+                LinkStep::Idle => {}
+            }
+            if last_ping.elapsed() >= PING_INTERVAL {
+                let sent = conn
+                    .lock()
+                    .map(|mut guard| guard.write_frame(&Frame::Ping).is_ok())
+                    .unwrap_or(false);
+                if !sent {
+                    break;
+                }
+                self.log_frame("tx", &Frame::Ping);
+                last_ping = Instant::now();
+            }
+            if last_rx.elapsed() > PING_TIMEOUT
+                && let Ok(mut state) = self.state.lock()
+                && let Some(link) = state.links.get_mut(&device_id)
+                && link.link_id == link_id
+            {
+                link.connected = false;
+            }
+        }
+        if let Ok(mut state) = self.state.lock()
+            && state
+                .links
+                .get(&device_id)
+                .map(|link| link.link_id == link_id)
+                .unwrap_or(false)
+        {
+            state.links.remove(&device_id);
+        }
+    }
+
+    fn note_link_seen(&self, device_id: &str, link_id: u64) {
+        let now_ms = self.now_ms();
+        if let Ok(mut state) = self.state.lock() {
+            state.last_seen.insert(device_id.to_string(), now_ms);
+            if let Some(link) = state.links.get_mut(device_id)
+                && link.link_id == link_id
+            {
+                link.connected = true;
+                link.last_seen_ms = now_ms;
+            }
+        }
+    }
+
+    fn handle_incoming(self: &Arc<Self>, tcp: TcpStream, peer_addr: SocketAddr) {
+        let (mut conn, peer_der) = match TlsConn::accept(tcp, &self.cert_der, &self.key_der) {
+            Ok(pair) => pair,
+            Err(_) => return,
+        };
+        let peer_fingerprint = sha256_hex(&peer_der);
+        let frame = match conn.read_frame() {
+            Ok(frame) => {
+                self.log_frame("rx", &frame);
+                frame
+            }
+            Err(_) => return,
+        };
+        let Frame::Hello {
+            proto,
+            data,
+            device_id,
+            name,
+            platform,
+            port,
+            intent,
+        } = frame
+        else {
+            return;
+        };
+        let peer_platform = ClusterPlatform::parse(&platform).unwrap_or(self.config.platform);
+        let peer = PeerAdvert {
+            id: device_id,
+            name,
+            platform: peer_platform,
+            proto_version: proto,
+            data_version: data,
+            port,
+            addresses: vec![peer_addr.ip().to_string()],
+            transport: ClusterTransportKind::Unknown,
+        };
+        if peer.proto_version != self.config.proto_version {
+            self.refuse(&mut conn, &peer, RefusalReason::ProtocolVersion);
+            return;
+        }
+        if peer.data_version != self.config.data_version {
+            self.refuse(&mut conn, &peer, RefusalReason::DataVersion);
+            return;
+        }
+        match intent {
+            HelloIntent::Rejoin => self.handle_rejoin(conn, peer, peer_fingerprint, peer_der),
+            HelloIntent::Pair => self.handle_pair(conn, peer, peer_fingerprint, peer_der),
+            HelloIntent::Listen => self.refuse(&mut conn, &peer, RefusalReason::NotInTrustList),
+        }
+    }
+
+    fn handle_rejoin(
+        self: &Arc<Self>,
+        mut conn: TlsConn,
+        peer: PeerAdvert,
+        peer_fingerprint: String,
+        _peer_der: Vec<u8>,
+    ) {
+        let trusted = self
+            .trust
+            .lock()
+            .ok()
+            .and_then(|trust| trust.peers().ok())
+            .map(|peers| {
+                peers.iter().any(|trusted| {
+                    trusted.device_id == peer.id && trusted.cert_fingerprint == peer_fingerprint
+                })
+            })
+            .unwrap_or(false);
+        if !trusted {
+            self.refuse(&mut conn, &peer, RefusalReason::NotInTrustList);
+            return;
+        }
+        if !self.send_frame(&mut conn, &Frame::Accepted) {
+            return;
+        }
+        let name = peer.name.clone();
+        let platform = peer.platform;
+        self.install_link(peer.id, name, platform, conn);
+    }
+
+    fn handle_pair(
+        self: &Arc<Self>,
+        mut conn: TlsConn,
+        peer: PeerAdvert,
+        peer_fingerprint: String,
+        peer_der: Vec<u8>,
+    ) {
+        let now_ms = self.now_ms();
+        let session = {
+            let Ok(mut state) = self.state.lock() else {
+                return;
+            };
+            match state.pairing.clone() {
+                None => None,
+                Some(current) if current.is_expired(now_ms) => {
+                    state.pairing = None;
+                    Some(current)
+                }
+                Some(current) => Some(current),
+            }
+        };
+        let Some(session) = session else {
+            self.refuse(&mut conn, &peer, RefusalReason::NotInTrustList);
+            return;
+        };
+        if session.is_expired(now_ms) {
+            self.refuse(&mut conn, &peer, RefusalReason::CodeExpired);
+            return;
+        }
+        let own_id = self.device().id;
+        let own_fingerprint = self.fingerprint.clone();
+        let codes = session.valid_codes(now_ms);
+        let mut states = Vec::with_capacity(codes.len());
+        let mut offers = Vec::with_capacity(codes.len());
+        for code in codes {
+            let (state_a, msg_a) = Spake2::<Ed25519Group>::start_a(
+                &Password::new(code.as_bytes()),
+                &Identity::new(own_id.as_bytes()),
+                &Identity::new(peer.id.as_bytes()),
+            );
+            states.push(state_a);
+            offers.push(hex_encode(&msg_a));
+        }
+        if !self.send_frame(&mut conn, &Frame::PairOffer { msgs: offers }) {
+            return;
+        }
+        let frame = match conn.read_frame() {
+            Ok(frame) => {
+                self.log_frame("rx", &frame);
+                frame
+            }
+            Err(_) => return,
+        };
+        let Frame::PairMsg { responses } = frame else {
+            return;
+        };
+        let confirmation = Confirmation {
+            host_id: &own_id,
+            joiner_id: &peer.id,
+            host_fingerprint: &own_fingerprint,
+            joiner_fingerprint: &peer_fingerprint,
+            proto_version: self.config.proto_version,
+            data_version: self.config.data_version,
+        };
+        let mut matched: Option<Vec<u8>> = None;
+        for (index, state_a) in states.into_iter().enumerate() {
+            let Some(response) = responses.get(index) else {
+                continue;
+            };
+            let Some(msg_b) = hex_decode(&response.msg) else {
+                continue;
+            };
+            let Ok(key) = state_a.finish(&msg_b) else {
+                continue;
+            };
+            if confirm_hash(&key, &confirmation, "joiner") == response.confirm {
+                matched = Some(key);
+                break;
+            }
+        }
+        if let Some(key) = matched {
+            let still_current = self
+                .state
+                .lock()
+                .ok()
+                .and_then(|state| state.pairing.as_ref().map(|current| current.issued_at_ms()))
+                == Some(session.issued_at_ms());
+            if !still_current {
+                self.refuse(&mut conn, &peer, RefusalReason::CodeCancelled);
+                return;
+            }
+            let host_confirm = confirm_hash(&key, &confirmation, "host");
+            let trusted = TrustedPeer {
+                device_id: peer.id.clone(),
+                name: peer.name.clone(),
+                platform: peer.platform,
+                cert_fingerprint: peer_fingerprint,
+                cert_pem: der_to_pem(&peer_der),
+                paired_at_ms: self.now_ms(),
+            };
+            if let Ok(mut trust) = self.trust.lock() {
+                let _ = trust.upsert_paired(&trusted);
+            }
+            if let Ok(mut state) = self.state.lock() {
+                state.pairing = None;
+            }
+            if !self.send_frame(
+                &mut conn,
+                &Frame::PairConfirm {
+                    confirm: host_confirm,
+                },
+            ) {
+                return;
+            }
+            let name = peer.name.clone();
+            let platform = peer.platform;
+            self.install_link(peer.id, name, platform, conn);
+            return;
+        }
+        let attempts_left = {
+            let Ok(mut state) = self.state.lock() else {
+                return;
+            };
+            match state.pairing.as_mut() {
+                Some(current) if current.issued_at_ms() == session.issued_at_ms() => {
+                    current.record_wrong_attempt()
+                }
+                _ => {
+                    drop(state);
+                    self.refuse(&mut conn, &peer, RefusalReason::CodeCancelled);
+                    return;
+                }
+            }
+        };
+        if !self.send_frame(&mut conn, &Frame::WrongCode { attempts_left }) {
+            return;
+        }
+        if attempts_left == 0 {
+            if let Ok(mut state) = self.state.lock() {
+                state.pairing = None;
+            }
+            self.send_frame(
+                &mut conn,
+                &Frame::Refuse {
+                    reason: RefusalReason::CodeCancelled.word().to_string(),
+                },
+            );
+            self.record_refused(
+                &peer.id,
+                &peer.name,
+                peer.platform,
+                RefusalReason::CodeCancelled,
+            );
+        }
+    }
+
+    fn dial_peer(
+        &self,
+        peer: &PeerAdvert,
+        intent: HelloIntent,
+        pin: Option<&str>,
+    ) -> Result<(TlsConn, Vec<u8>), sb_ports::ClusterError> {
+        if peer.addresses.is_empty() {
+            return Err(sb_ports::ClusterError::Unreachable(
+                "no address".to_string(),
+            ));
+        }
+        let mut last_error = String::from("no address answered");
+        let mut dialed = None;
+        for address in &peer.addresses {
+            match TlsConn::dial(address, peer.port, &self.cert_der, &self.key_der, pin) {
+                Ok(pair) => {
+                    dialed = Some(pair);
+                    break;
+                }
+                Err(error) => last_error = error.to_string(),
+            }
+        }
+        let Some((mut conn, peer_der)) = dialed else {
+            return Err(sb_ports::ClusterError::Unreachable(last_error));
+        };
+        let device = self.device();
+        let hello = Frame::Hello {
+            proto: self.config.proto_version,
+            data: self.config.data_version,
+            device_id: device.id,
+            name: device.name,
+            platform: device.platform.word().to_string(),
+            port: self.port,
+            intent,
+        };
+        let sent = conn.write_frame(&hello).is_ok();
+        self.log_frame("tx", &hello);
+        if !sent {
+            return Err(sb_ports::ClusterError::Unreachable(
+                "hello could not be sent".to_string(),
+            ));
+        }
+        Ok((conn, peer_der))
+    }
+
+    fn pair_with_code(self: &Arc<Self>, device_id: &str, code: &str) -> ClusterSnapshot {
+        let _ = is_pairing_code(code);
+        if !is_pairing_code(code) {
+            return self.snapshot();
+        }
+        let Some(peer) = self.nearby_peer(device_id) else {
+            return self.snapshot();
+        };
+        let (mut conn, peer_der) = match self.dial_peer(&peer, HelloIntent::Pair, None) {
+            Ok(pair) => pair,
+            Err(_) => return self.snapshot(),
+        };
+        let host_fingerprint = sha256_hex(&peer_der);
+        let host_pem = der_to_pem(&peer_der);
+        match self.joiner_pairing(&mut conn, &peer, &host_fingerprint, code) {
+            JoinerPair::Paired => {
+                let trusted = TrustedPeer {
+                    device_id: peer.id.clone(),
+                    name: peer.name.clone(),
+                    platform: peer.platform,
+                    cert_fingerprint: host_fingerprint,
+                    cert_pem: host_pem,
+                    paired_at_ms: self.now_ms(),
+                };
+                if let Ok(mut trust) = self.trust.lock() {
+                    let _ = trust.upsert_paired(&trusted);
+                }
+                let name = peer.name.clone();
+                let platform = peer.platform;
+                self.install_link(peer.id, name, platform, conn);
+            }
+            JoinerPair::Refused(reason) => {
+                self.record_refused(&peer.id, &peer.name, peer.platform, reason);
+            }
+            JoinerPair::WrongCode(attempts_left) => {
+                if attempts_left == 0 {
+                    self.record_refused(
+                        &peer.id,
+                        &peer.name,
+                        peer.platform,
+                        RefusalReason::CodeCancelled,
+                    );
+                }
+            }
+            JoinerPair::Failed => {}
+        }
+        self.snapshot()
+    }
+
+    fn joiner_pairing(
+        &self,
+        conn: &mut TlsConn,
+        peer: &PeerAdvert,
+        host_fingerprint: &str,
+        code: &str,
+    ) -> JoinerPair {
+        let frame = match conn.read_frame() {
+            Ok(frame) => {
+                self.log_frame("rx", &frame);
+                frame
+            }
+            Err(_) => return JoinerPair::Failed,
+        };
+        let Frame::PairOffer { msgs } = frame else {
+            return match frame {
+                Frame::Refuse { reason } => JoinerPair::Refused(
+                    RefusalReason::parse(&reason).unwrap_or(RefusalReason::NotInTrustList),
+                ),
+                _ => JoinerPair::Failed,
+            };
+        };
+        let own_id = self.device().id;
+        let own_fingerprint = self.fingerprint.clone();
+        let confirmation = Confirmation {
+            host_id: &peer.id,
+            joiner_id: &own_id,
+            host_fingerprint,
+            joiner_fingerprint: &own_fingerprint,
+            proto_version: self.config.proto_version,
+            data_version: self.config.data_version,
+        };
+        let mut responses = Vec::with_capacity(msgs.len());
+        let mut keys = Vec::with_capacity(msgs.len());
+        for msg_hex in &msgs {
+            let Some(msg_a) = hex_decode(msg_hex) else {
+                return JoinerPair::Failed;
+            };
+            let (state_b, msg_b) = Spake2::<Ed25519Group>::start_b(
+                &Password::new(code.as_bytes()),
+                &Identity::new(peer.id.as_bytes()),
+                &Identity::new(own_id.as_bytes()),
+            );
+            let Ok(key) = state_b.finish(&msg_a) else {
+                continue;
+            };
+            let confirm = confirm_hash(&key, &confirmation, "joiner");
+            responses.push(PairResponse {
+                msg: hex_encode(&msg_b),
+                confirm,
+            });
+            keys.push(key);
+        }
+        let frame = Frame::PairMsg { responses };
+        if !self.send_frame(conn, &frame) {
+            return JoinerPair::Failed;
+        }
+        loop {
+            let frame = match conn.read_frame() {
+                Ok(frame) => {
+                    self.log_frame("rx", &frame);
+                    frame
+                }
+                Err(_) => return JoinerPair::Failed,
+            };
+            match frame {
+                Frame::PairConfirm { confirm } => {
+                    let verified = keys
+                        .iter()
+                        .any(|key| confirm_hash(key, &confirmation, "host") == confirm);
+                    return if verified {
+                        JoinerPair::Paired
+                    } else {
+                        JoinerPair::Failed
+                    };
+                }
+                Frame::WrongCode { attempts_left } => {
+                    if attempts_left == 0 {
+                        continue;
+                    }
+                    return JoinerPair::WrongCode(attempts_left);
+                }
+                Frame::Refuse { reason } => {
+                    return JoinerPair::Refused(
+                        RefusalReason::parse(&reason).unwrap_or(RefusalReason::NotInTrustList),
+                    );
+                }
+                _ => return JoinerPair::Failed,
+            }
+        }
+    }
+
+    fn connect(self: &Arc<Self>, device_id: &str) -> ClusterSnapshot {
+        if let Ok(mut state) = self.state.lock() {
+            state.manual_blocks.remove(device_id);
+        }
+        let Some(trusted) = self.paired_peer(device_id) else {
+            return self.snapshot();
+        };
+        let Some(peer) = self.nearby_peer(device_id) else {
+            return self.snapshot();
+        };
+        let pin = trusted.cert_fingerprint.clone();
+        let (mut conn, _peer_der) = match self.dial_peer(&peer, HelloIntent::Rejoin, Some(&pin)) {
+            Ok(pair) => pair,
+            Err(_) => {
+                self.record_refused(
+                    &peer.id,
+                    &peer.name,
+                    peer.platform,
+                    RefusalReason::NotInTrustList,
+                );
+                return self.snapshot();
+            }
+        };
+        let frame = match conn.read_frame() {
+            Ok(frame) => {
+                self.log_frame("rx", &frame);
+                frame
+            }
+            Err(_) => return self.snapshot(),
+        };
+        match frame {
+            Frame::Accepted => {
+                self.install_link(peer.id.clone(), peer.name.clone(), peer.platform, conn);
+            }
+            Frame::Refuse { reason } => {
+                let reason = RefusalReason::parse(&reason).unwrap_or(RefusalReason::NotInTrustList);
+                self.record_refused(&peer.id, &peer.name, peer.platform, reason);
+            }
+            _ => {}
+        }
+        self.snapshot()
+    }
+
+    fn close_link(&self, device_id: &str, refuse: Option<RefusalReason>) {
+        let handle = self.state.lock().ok().and_then(|mut state| {
+            state.manual_blocks.insert(device_id.to_string());
+            state.links.remove(device_id)
+        });
+        let Some(link) = handle else {
+            return;
+        };
+        link.closed.store(true, Ordering::SeqCst);
+        if let Ok(mut conn) = link.conn.lock() {
+            if let Some(reason) = refuse {
+                let frame = Frame::Refuse {
+                    reason: reason.word().to_string(),
+                };
+                let _ = conn.write_frame(&frame);
+                self.log_frame("tx", &frame);
+            }
+            conn.shutdown();
+        }
+    }
+
+    fn disconnect(&self, device_id: &str) -> ClusterSnapshot {
+        self.close_link(device_id, None);
+        self.snapshot()
+    }
+
+    fn unpair(&self, device_id: &str) -> ClusterSnapshot {
+        if let Ok(mut trust) = self.trust.lock() {
+            let _ = trust.remove_peer(device_id);
+        }
+        self.close_link(device_id, Some(RefusalReason::NotInTrustList));
+        self.snapshot()
+    }
+
+    fn start_pairing(&self) -> ClusterSnapshot {
+        let issued_at_ms = self.now_ms();
+        if let Ok(session) = PairingSession::start(issued_at_ms)
+            && let Ok(mut state) = self.state.lock()
+        {
+            state.pairing = Some(session);
+        }
+        self.snapshot()
+    }
+
+    fn cancel_pairing(&self) -> ClusterSnapshot {
+        if let Ok(mut state) = self.state.lock() {
+            state.pairing = None;
+        }
+        self.snapshot()
+    }
+
+    fn frame_log(&self) -> Vec<String> {
+        self.state
+            .lock()
+            .map(|state| state.frames.iter().cloned().collect())
+            .unwrap_or_default()
+    }
+}
+
+enum LinkStep {
+    Frame(Frame),
+    Idle,
+    Closed,
+}
+
+enum JoinerPair {
+    Paired,
+    Refused(RefusalReason),
+    WrongCode(u8),
+    Failed,
+}
+
+/// The cluster service of this device (plan §5.1). Construct with
+/// [`ClusterService::open`]; drive through [`ClusterServicePort`].
+pub struct ClusterService {
+    inner: Arc<Inner>,
+    accept_thread: Option<JoinHandle<()>>,
+}
+
+impl ClusterService {
+    /// Open the service: load or create the identity (private key in the OS
+    /// keystore), start the listener (preferred port 47820, else an OS port)
+    /// and start discovery advertising the real port.
+    pub fn open(
+        config: ClusterConfig,
+        mut trust: Box<dyn ClusterTrustStorePort + Send>,
+        secrets: &mut dyn SecretPort,
+        discovery: Box<dyn ClusterDiscoveryPort + Send>,
+        clock: Arc<dyn ClockPort + Send + Sync>,
+    ) -> Result<Self, PortError> {
+        ensure_provider();
+        let identity = ensure_device_identity(
+            trust.as_mut(),
+            secrets,
+            clock.as_ref(),
+            config.platform,
+            &config.name,
+        )?;
+        let transport = config.transport.unwrap_or_else(detect_local_transport);
+        let device = ThisDevice {
+            transport,
+            ..identity.device.clone()
+        };
+        let cert_der = cert_der_from_pem(&identity.cert_pem)?;
+        let listener = bind_listener(&config.bind_addr, config.preferred_port)?;
+        let port = listener
+            .local_addr()
+            .map_err(|error| PortError::Cluster(format!("listener address: {error}")))?
+            .port();
+        let inner = Arc::new(Inner {
+            trust: Mutex::new(trust),
+            discovery: Mutex::new(discovery),
+            clock,
+            config,
+            cert_der: cert_der.clone(),
+            key_der: identity.key_der.clone(),
+            fingerprint: identity.fingerprint.clone(),
+            state: Mutex::new(ServiceState {
+                device: device.clone(),
+                pairing: None,
+                links: HashMap::new(),
+                last_seen: HashMap::new(),
+                manual_blocks: HashSet::new(),
+                frames: VecDeque::new(),
+            }),
+            port,
+            stop: AtomicBool::new(false),
+            next_link_id: AtomicU64::new(1),
+        });
+        let advert = PeerAdvert {
+            id: device.id.clone(),
+            name: device.name.clone(),
+            platform: device.platform,
+            proto_version: inner.config.proto_version,
+            data_version: inner.config.data_version,
+            port,
+            addresses: Vec::new(),
+            transport: device.transport,
+        };
+        {
+            let mut discovery_guard = inner
+                .discovery
+                .lock()
+                .map_err(|_| PortError::Cluster("discovery lock".to_string()))?;
+            discovery_guard.start(advert)?;
+        }
+        listener
+            .set_nonblocking(true)
+            .map_err(|error| PortError::Cluster(format!("listener nonblocking: {error}")))?;
+        let accept_inner = inner.clone();
+        let handle = std::thread::spawn(move || accept_loop(accept_inner, listener));
+        Ok(Self {
+            inner,
+            accept_thread: Some(handle),
+        })
+    }
+
+    /// The real TCP port of the listener (in the SRV record of the advert).
+    pub fn port(&self) -> u16 {
+        self.inner.port
+    }
+
+    /// This device's own advert, as discovery advertises it (tests inject it
+    /// into the other node's fake discovery).
+    pub fn local_advert(&self) -> PeerAdvert {
+        let device = self.inner.device();
+        PeerAdvert {
+            id: device.id,
+            name: device.name,
+            platform: device.platform,
+            proto_version: self.inner.config.proto_version,
+            data_version: self.inner.config.data_version,
+            port: self.inner.port,
+            addresses: vec!["127.0.0.1".to_string()],
+            transport: device.transport,
+        }
+    }
+
+    /// The newest frames sent (`tx>`) and received (`rx>`) by this service,
+    /// payload-free — the frame log the PLT-08 "nothing after Refuse" test
+    /// asserts on.
+    pub fn frame_log(&self) -> Vec<String> {
+        self.inner.frame_log()
+    }
+
+    /// This device's own certificate fingerprint (SHA-256 hex of the DER).
+    pub fn fingerprint(&self) -> String {
+        self.inner.fingerprint.clone()
+    }
+}
+
+impl Drop for ClusterService {
+    fn drop(&mut self) {
+        self.inner.stop.store(true, Ordering::SeqCst);
+        if let Ok(mut state) = self.inner.state.lock() {
+            for link in state.links.drain().map(|(_, link)| link) {
+                link.closed.store(true, Ordering::SeqCst);
+                if let Ok(mut conn) = link.conn.lock() {
+                    conn.shutdown();
+                }
+            }
+        }
+        if let Ok(mut discovery) = self.inner.discovery.lock() {
+            discovery.stop();
+        }
+        if let Some(handle) = self.accept_thread.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+impl ClusterServicePort for ClusterService {
+    fn snapshot(&self) -> ClusterSnapshot {
+        self.inner.snapshot()
+    }
+
+    fn refresh_discovery(&self) {
+        if let Ok(discovery) = self.inner.discovery.lock() {
+            let _ = discovery.peers();
+        }
+    }
+
+    fn start_pairing(&self) -> ClusterSnapshot {
+        self.inner.start_pairing()
+    }
+
+    fn cancel_pairing(&self) -> ClusterSnapshot {
+        self.inner.cancel_pairing()
+    }
+
+    fn pair_with_code(&self, device_id: &str, code: &str) -> ClusterSnapshot {
+        self.inner.pair_with_code(device_id, code)
+    }
+
+    fn connect(&self, device_id: &str) -> ClusterSnapshot {
+        self.inner.connect(device_id)
+    }
+
+    fn disconnect(&self, device_id: &str) -> ClusterSnapshot {
+        self.inner.disconnect(device_id)
+    }
+
+    fn unpair(&self, device_id: &str) -> ClusterSnapshot {
+        self.inner.unpair(device_id)
+    }
+}
+
+impl ClusterIdentityPort for ClusterService {
+    fn ensure_identity(&mut self) -> Result<ThisDevice, PortError> {
+        Ok(self.inner.device())
+    }
+}
+
+fn bind_listener(bind_addr: &str, preferred_port: u16) -> Result<TcpListener, PortError> {
+    let ip: IpAddr = bind_addr
+        .parse()
+        .map_err(|_| PortError::Cluster(format!("bind address {bind_addr:?} is not an IP")))?;
+    if preferred_port != 0
+        && let Ok(listener) = TcpListener::bind(SocketAddr::new(ip, preferred_port))
+    {
+        return Ok(listener);
+    }
+    TcpListener::bind(SocketAddr::new(ip, 0))
+        .map_err(|error| PortError::Cluster(format!("cluster listener: {error}")))
+}
+
+fn accept_loop(inner: Arc<Inner>, listener: TcpListener) {
+    while !inner.stop.load(Ordering::SeqCst) {
+        match listener.accept() {
+            Ok((stream, peer_addr)) => {
+                let inner = inner.clone();
+                std::thread::spawn(move || inner.handle_incoming(stream, peer_addr));
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                std::thread::sleep(ACCEPT_POLL);
+            }
+            Err(_) => std::thread::sleep(ACCEPT_POLL),
+        }
+    }
+}
+
+/// The local link class as the service advertises it (`None` = detect).
+pub fn local_transport(override_value: Option<ClusterTransportKind>) -> ClusterTransportKind {
+    override_value.unwrap_or_else(detect_local_transport)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::transport::transport_from_route;
+
+    #[test]
+    fn the_route_parser_is_reused_for_the_local_transport() {
+        assert_eq!(
+            local_transport(Some(ClusterTransportKind::Wifi)),
+            ClusterTransportKind::Wifi
+        );
+        assert_eq!(
+            transport_from_route("Iface\tDestination\n", |_| None),
+            ClusterTransportKind::Unknown
+        );
+    }
+}

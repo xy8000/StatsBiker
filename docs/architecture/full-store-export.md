@@ -621,11 +621,12 @@ An entry changes only with a new number: any change to a section name, a field n
 
 The writer always emits `format_version` 2. A format-1 document is never silently re-labelled as 2: it is recognised by its own `format_version` and either accepted as v1 (empty sync sections) or refused, never rewritten as a different version by a read. A document whose `format_version` is newer than 2 (e.g. `3`) is refused before anything is written.
 
-### 9.2 Excluded by rule: the operational rows and the OS keystore
+### 9.2 Excluded by rule: the operational rows, the device-local cluster trust and the OS keystore
 
-Two kinds of stored or stored-adjacent data are **deliberately not in the document**:
+Three kinds of stored or stored-adjacent data are **deliberately not in the document**:
 
 * **The operational rows**: `schema_history` (migration 0028, BE-69: the migration run journal — `from_version`, `to_version`, `migrated_at_ms`, `backup_file`; the procedure in [`migrations.md`](migrations.md)), `setup_state` (migration 0029, BE-79: the one-row `first_run_done` flag of this installation — a per-install first-run marker, not an athlete record; a restore into a fresh instance starts at the first-run step like any fresh install) and the pre-migration **backup metadata** (the backup file names and the backup copies under `<data-dir>/backups/` of D-V4-13). They are operational facts about the database file, its installation and its migrations, not records of the athlete; a restore into a fresh instance starts with a fresh migration run and takes no old backup metadata with it.
+* **The device-local cluster trust**: `cluster_self` and `cluster_peers` (migration 0035, Cluster-Sync-MVP: the one-row device identity — 128-bit device id, short id, name, platform and the self-signed certificate with its SHA-256 fingerprint — and the trust list of `paired` peers with their pinned certificates and `refused` peers with instant and reason). They are identity and trust of **this installation**, not athlete records. A restore into a fresh instance must neither clone a device identity nor import pins: the document carries no cluster section, a restored store starts without cluster rows and its first start creates a fresh identity (new id, new certificate, new key in the OS keystore). The `format_version` stays 2: only this exclusion rule grew — no section, field or order of the document changed.
 * **The OS keystore**: the key material behind `SecretPort` (Q41 = a: no plain-text fallback) is not part of the store, lives only in the operating system's keystore, and the dump never reads it. The OS keystore is never dumped, never backed up and never restored by this format.
 
 Every other table of the schema maps onto exactly one place in the document (§3). A new table is added to the document (or to this exclusion rule) in the same commit that creates it; it is never left unmapped.

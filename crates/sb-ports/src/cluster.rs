@@ -1,0 +1,487 @@
+//! The cluster ports (Cluster-Sync-MVP, CLU-01, CLU-02, CLU-22, PLT-08,
+//! PLT-13, PLT-20, PLT-07).
+//!
+//! `docs/planning/cluster-mvp-plan.md` §5.1 fixes these names. A port is a
+//! trait plus the plain types it speaks: synchronous, no `serde`, no async, no
+//! socket — the runtime, TLS, mDNS and the wire format live in `sb-cluster`
+//! (and on Android in `sb-adapter-android` behind the same traits). The use
+//! cases in `sb-app` and the commands in `sb-shell-core` see only these
+//! traits, which is what lets the whole device management run against a fake
+//! without a network.
+//!
+//! What the MVP does not carry: no replication, no session, no ride or
+//! settings record crosses the trust channel (CLU-22, PLT-08). The channel is
+//! the trust handshake and a keepalive; unpairing stops the connection and is
+//! never a remote wipe — the other device keeps its own store.
+
+use crate::clock::ClockPort;
+use crate::error::PortError;
+
+/// The DNS-SD service type both sides advertise and browse (plan §5.2).
+pub const CLUSTER_SERVICE_TYPE: &str = "_statsbiker._tcp.local.";
+
+/// The TCP port the listener binds first; a busy port falls back to an
+/// OS-assigned one, and the SRV record of the advert always carries the real
+/// port (plan §5.2).
+pub const CLUSTER_PREFERRED_PORT: u16 = 47820;
+
+/// The wire protocol version of the MVP (`Hello.proto`, plan §5.3).
+pub const CLUSTER_PROTOCOL_VERSION: u16 = 1;
+
+/// The OS-keystore reference of the device's private key (`SecretPort`,
+/// plan §5.4). The key is never in the database, a dump or a log.
+pub const CLUSTER_IDENTITY_KEY_REF: &str = "cluster-identity-key";
+
+/// A pairing code is six ASCII digits (CLU-02).
+pub const PAIRING_CODE_LEN: usize = 6;
+
+/// How long a pairing session's code window lasts from `start_pairing`
+/// (CLU-02: 120 s valid).
+pub const PAIRING_CODE_VALID_MS: i64 = 120_000;
+
+/// How often the shown code rolls (CLU-02: rolls every 30 s).
+pub const PAIRING_ROLL_MS: i64 = 30_000;
+
+/// How many wrong codes invalidate the running pairing session (CLU-02).
+pub const PAIRING_MAX_ATTEMPTS: u8 = 5;
+
+/// The currently shown code plus the three previous roll codes are the four
+/// valid codes of the session (120 s / 30 s, plan §5.3.5).
+pub const PAIRING_VALID_ROLLS: u32 = 4;
+
+/// One wire frame is at most 4 KiB (plan §5.3.4); a larger frame closes the
+/// connection without touching the store.
+pub const CLUSTER_MAX_FRAME_BYTES: usize = 4096;
+
+/// The cluster error vocabulary of the port boundary (plan §5.1 error
+/// variants): why a pairing or a connection attempt did not succeed. The
+/// service's snapshot carries the same facts as state (`RefusedPeer`,
+/// `pairing = None`); this enum is for a caller that needs the reason
+/// directly.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum ClusterError {
+    /// The pairing code was presented after the 120 s window closed.
+    #[error("code expired")]
+    CodeExpired,
+    /// The six-digit code did not match.
+    #[error("wrong code")]
+    WrongCode,
+    /// Five wrong codes or `cancel_pairing` invalidated the session.
+    #[error("code cancelled")]
+    CodeInvalidated,
+    /// The peer speaks another wire protocol or store schema version.
+    #[error("incompatible version: {0}")]
+    IncompatibleVersion(&'static str),
+    /// The peer is not in the trust list (unpaired or a pin mismatch).
+    #[error("not in the trust list")]
+    NotTrusted,
+    /// No address of the peer accepted a connection.
+    #[error("unreachable: {0}")]
+    Unreachable(String),
+    /// This build or platform cannot do the requested cluster step.
+    #[error("unsupported: {0}")]
+    Unsupported(&'static str),
+}
+
+impl From<ClusterError> for PortError {
+    fn from(error: ClusterError) -> Self {
+        PortError::Cluster(error.to_string())
+    }
+}
+
+/// The link class of a device or a discovered peer (CLU-01). The DTO words
+/// are `wired` | `wifi` | `unknown`; `unknown` is the honest answer when the
+/// link class cannot be read, never a guess.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ClusterTransportKind {
+    Wired,
+    Wifi,
+    Unknown,
+}
+
+impl ClusterTransportKind {
+    /// The contract word (`wired` | `wifi` | `unknown`).
+    pub fn word(self) -> &'static str {
+        match self {
+            ClusterTransportKind::Wired => "wired",
+            ClusterTransportKind::Wifi => "wifi",
+            ClusterTransportKind::Unknown => "unknown",
+        }
+    }
+
+    /// Parse a contract word; an unknown word is `None`, never a fallback.
+    pub fn parse(word: &str) -> Option<Self> {
+        match word {
+            "wired" => Some(ClusterTransportKind::Wired),
+            "wifi" => Some(ClusterTransportKind::Wifi),
+            "unknown" => Some(ClusterTransportKind::Unknown),
+            _ => None,
+        }
+    }
+}
+
+/// The device platform word (CLU-01: `laptop` | `phone`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ClusterPlatform {
+    Laptop,
+    Phone,
+}
+
+impl ClusterPlatform {
+    /// The contract word (`laptop` | `phone`).
+    pub fn word(self) -> &'static str {
+        match self {
+            ClusterPlatform::Laptop => "laptop",
+            ClusterPlatform::Phone => "phone",
+        }
+    }
+
+    /// Parse a contract word; an unknown word is `None`.
+    pub fn parse(word: &str) -> Option<Self> {
+        match word {
+            "laptop" => Some(ClusterPlatform::Laptop),
+            "phone" => Some(ClusterPlatform::Phone),
+            _ => None,
+        }
+    }
+}
+
+/// Why a peer was refused (CLU-02, PLT-08, PLT-13). The five words are the
+/// DTO words of plan §5.4/§5.5 and the CHECK of `cluster_peers.refused_reason`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RefusalReason {
+    /// The peer is not in the trust list: an unpaired device, no running
+    /// pairing session, or a certificate that does not match the pin.
+    NotInTrustList,
+    /// `Hello.proto` does not match this build's wire protocol.
+    ProtocolVersion,
+    /// `Hello.data` does not match this build's store schema version.
+    DataVersion,
+    /// The pairing code was presented after the 120 s window closed.
+    CodeExpired,
+    /// The pairing session was cancelled or invalidated (five wrong codes,
+    /// or `cancel_pairing`).
+    CodeCancelled,
+}
+
+impl RefusalReason {
+    /// Every reason, in the order the refusal words are listed.
+    pub const ALL: [RefusalReason; 5] = [
+        RefusalReason::NotInTrustList,
+        RefusalReason::ProtocolVersion,
+        RefusalReason::DataVersion,
+        RefusalReason::CodeExpired,
+        RefusalReason::CodeCancelled,
+    ];
+
+    /// The contract word (`not in the trust list`, `protocol version`, …).
+    pub fn word(self) -> &'static str {
+        match self {
+            RefusalReason::NotInTrustList => "not in the trust list",
+            RefusalReason::ProtocolVersion => "protocol version",
+            RefusalReason::DataVersion => "data version",
+            RefusalReason::CodeExpired => "code expired",
+            RefusalReason::CodeCancelled => "code cancelled",
+        }
+    }
+
+    /// Parse a contract word; an unknown word is `None`.
+    pub fn parse(word: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|reason| reason.word() == word)
+    }
+}
+
+/// This device's stable identity (CLU-01, plan §5.1). `id` is 128 bit as 32
+/// lowercase hex; `short_id` is its last four hex characters (`id 8f3c`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ThisDevice {
+    pub id: String,
+    pub short_id: String,
+    pub name: String,
+    pub platform: ClusterPlatform,
+    pub transport: ClusterTransportKind,
+}
+
+/// One discovered peer's advert: the mDNS TXT keys plus the SRV port and the
+/// resolved addresses (CLU-01, plan §5.2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PeerAdvert {
+    pub id: String,
+    pub name: String,
+    pub platform: ClusterPlatform,
+    pub proto_version: u16,
+    pub data_version: u32,
+    pub port: u16,
+    pub addresses: Vec<String>,
+    pub transport: ClusterTransportKind,
+}
+
+/// A peer the trust list pins (CLU-02, `cluster_peers`, state `paired`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrustedPeer {
+    pub device_id: String,
+    pub name: String,
+    pub platform: ClusterPlatform,
+    /// SHA-256 of the peer's certificate DER, lowercase hex.
+    pub cert_fingerprint: String,
+    /// The peer's self-signed device certificate (PEM).
+    pub cert_pem: String,
+    pub paired_at_ms: i64,
+}
+
+/// A peer that was refused, with the reason (CLU-02, `cluster_peers`,
+/// state `refused`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefusedPeer {
+    pub device_id: String,
+    pub name: String,
+    pub platform: ClusterPlatform,
+    pub asked_at_ms: i64,
+    pub reason: RefusalReason,
+}
+
+/// The running pairing session as the snapshot carries it: the code shown at
+/// the read instant and the instant the session started (the 120 s window).
+/// `rollsInMs` / `validForMs` are derived from [`ClockPort`] by the use case.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PairingCode {
+    /// The six digits shown right now (raw, without the `418 907` grouping).
+    pub code: String,
+    /// The instant the pairing session started (`start_pairing`).
+    pub issued_at_ms: i64,
+}
+
+/// The live connection state of one peer (keepalive, plan §5.3.6): `Ping`
+/// every second, three seconds without one ⇒ not connected.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClusterPeerLink {
+    pub device_id: String,
+    pub connected: bool,
+    /// Milliseconds since the last frame of the peer; `None` when it was never
+    /// seen in this process.
+    pub last_seen_age_ms: Option<u64>,
+}
+
+/// The port-internal state of the cluster service (plan §5.1). The use case
+/// turns it 1:1 into the `ClusterStateView` / `ClusterStateDto`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClusterSnapshot {
+    pub this_device: ThisDevice,
+    pub nearby: Vec<PeerAdvert>,
+    pub paired: Vec<TrustedPeer>,
+    pub refused: Vec<RefusedPeer>,
+    pub links: Vec<ClusterPeerLink>,
+    pub pairing: Option<PairingCode>,
+    pub protocol_version: u16,
+    pub data_version: u32,
+}
+
+impl ClusterSnapshot {
+    /// The link state of one peer: `(connected, last_seen_age_ms)`. A peer
+    /// with no link entry is not connected and was never seen.
+    pub fn link_of(&self, device_id: &str) -> (bool, Option<u64>) {
+        self.links
+            .iter()
+            .find(|link| link.device_id == device_id)
+            .map(|link| (link.connected, link.last_seen_age_ms))
+            .unwrap_or((false, None))
+    }
+
+    /// Whether the peer is in the trust list.
+    pub fn is_paired(&self, device_id: &str) -> bool {
+        self.paired.iter().any(|peer| peer.device_id == device_id)
+    }
+
+    /// The refused row of one peer, if it has one.
+    pub fn refused_of(&self, device_id: &str) -> Option<&RefusedPeer> {
+        self.refused.iter().find(|peer| peer.device_id == device_id)
+    }
+}
+
+/// The last six hex characters of the device id, or the whole id when it is
+/// shorter (the `id 8f3c` short form of CLU-01).
+pub fn short_id(device_id: &str) -> String {
+    let trimmed = device_id.trim();
+    let start = trimmed.len().saturating_sub(4);
+    trimmed[start..].to_ascii_lowercase()
+}
+
+/// Whether `code` is a pairing code: exactly six ASCII digits (CLU-02).
+pub fn is_pairing_code(code: &str) -> bool {
+    code.len() == PAIRING_CODE_LEN && code.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+/// The discovery port: advertise this device and list the peers found on the
+/// LAN (CLU-01). Linux implements it with `mdns-sd` in `sb-cluster`; Android
+/// with the platform `NsdManager` (`sb-adapter-android`, card 4).
+pub trait ClusterDiscoveryPort {
+    /// Start advertising `advert` and browsing the same service type.
+    fn start(&mut self, advert: PeerAdvert) -> Result<(), PortError>;
+
+    /// Stop advertising and browsing.
+    fn stop(&mut self);
+
+    /// The current peer list in discover order, with adverts older than 3 s
+    /// already expired (CLU-01).
+    fn peers(&self) -> Vec<PeerAdvert>;
+}
+
+/// The device-local trust store (`cluster_self`, `cluster_peers`; migration
+/// 0035). Only public data: the private key lives in the OS keystore behind
+/// `SecretPort`.
+pub trait ClusterTrustStorePort {
+    /// This installation's identity; `None` before the first start creates it.
+    fn self_identity(&self) -> Result<Option<ThisDevice>, PortError>;
+
+    /// Persist the identity fields (the certificate columns stay untouched).
+    fn save_self_identity(&mut self, device: &ThisDevice) -> Result<(), PortError>;
+
+    /// This device's certificate as `(pem, fingerprint)`; `None` until saved.
+    fn certificate(&self) -> Result<Option<(String, String)>, PortError>;
+
+    /// Persist this device's certificate PEM and its SHA-256 hex fingerprint.
+    fn save_certificate(&mut self, pem: &str, fingerprint: &str) -> Result<(), PortError>;
+
+    /// The paired peers (`state = paired`) in pairing order.
+    fn peers(&self) -> Result<Vec<TrustedPeer>, PortError>;
+
+    /// The refused peers (`state = refused`) in the order they were asked.
+    fn refused(&self) -> Result<Vec<RefusedPeer>, PortError>;
+
+    /// Insert or update a paired peer; an existing refused row becomes paired
+    /// with its new certificate and `paired_at_ms`.
+    fn upsert_paired(&mut self, peer: &TrustedPeer) -> Result<(), PortError>;
+
+    /// Insert or update a refused peer; an existing paired row keeps its
+    /// certificate and pin (only the state, instant and reason change).
+    fn upsert_refused(&mut self, peer: &RefusedPeer) -> Result<(), PortError>;
+
+    /// Remove one peer from the trust list (unpair).
+    fn remove_peer(&mut self, device_id: &str) -> Result<(), PortError>;
+}
+
+/// What a dialing side intends with a connection (plan §5.3.2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DialIntent {
+    /// A paired device reconnects with its pinned certificate — no code.
+    Rejoin,
+    /// A joiner presents the six-digit code shown on the accepting device.
+    Pair { code: String },
+}
+
+/// The outcome of one connection handshake (plan §5.3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LinkOutcome {
+    /// The code was accepted; both sides pin each other's certificate.
+    Paired {
+        peer: PeerAdvert,
+        cert_pem: String,
+        fingerprint: String,
+    },
+    /// A paired device reconnected with its pinned certificate.
+    Rejoined { peer: PeerAdvert },
+    /// The other side refused with a reason.
+    Refused {
+        peer: PeerAdvert,
+        reason: RefusalReason,
+    },
+    /// The code did not match; `attempts_left` is the remaining budget of the
+    /// accepting device's session (0 means the session was invalidated).
+    WrongCode { attempts_left: u8 },
+}
+
+/// The link port: one synchronous, blocking connection attempt with a timeout
+/// (plan §5.1). The transport (TCP + mutual TLS + frames) lives in
+/// `sb-cluster`.
+pub trait ClusterLinkPort {
+    /// Bind the listener at `preferred_port`, falling back to an OS port; the
+    /// real port is returned (it goes into the SRV record).
+    fn listen(&mut self, preferred_port: u16) -> Result<u16, PortError>;
+
+    /// Accept one connection and run the accepting side of the handshake.
+    fn accept_and_handshake(&mut self) -> Result<LinkOutcome, PortError>;
+
+    /// Dial `addr:port` and run the joining side of the handshake.
+    fn dial_and_handshake(
+        &mut self,
+        addr: &str,
+        port: u16,
+        intent: DialIntent,
+    ) -> Result<LinkOutcome, PortError>;
+
+    /// Send `Refuse { reason }` on the open connection and close it.
+    fn send_refuse(&mut self, reason: RefusalReason) -> Result<(), PortError>;
+
+    /// Close the current connection immediately.
+    fn close(&mut self);
+}
+
+/// The identity port: load this device's identity, or create and persist it
+/// on first use — 128-bit id, name, platform, self-signed certificate and the
+/// private key in the OS keystore (`cluster-identity-key`).
+pub trait ClusterIdentityPort {
+    /// The loaded or newly created identity.
+    fn ensure_identity(&mut self) -> Result<ThisDevice, PortError>;
+}
+
+/// The cluster service port: the runtime the use cases drive (plan §5.1).
+///
+/// Every operation answers with the full snapshot, never a delta, so the UI
+/// can render statelessly (plan §5.5). A refused peer, an expired or cancelled
+/// code and a version mismatch are states of the snapshot (`refused`, `pairing`
+/// = `None`), not errors; a hard failure to start is the service's own
+/// construction error.
+pub trait ClusterServicePort {
+    /// The current full state (this device, nearby, paired, refused, links,
+    /// the shown pairing code).
+    fn snapshot(&self) -> ClusterSnapshot;
+
+    /// Refresh the discovery list now (the service also refreshes it on its
+    /// own as adverts arrive and expire).
+    fn refresh_discovery(&self);
+
+    /// Open a pairing session: a new 16-byte secret, the code shown now, valid
+    /// 120 s, rolling every 30 s; five wrong codes invalidate it (CLU-02).
+    fn start_pairing(&self) -> ClusterSnapshot;
+
+    /// Close the running pairing session immediately (`code cancelled`).
+    fn cancel_pairing(&self) -> ClusterSnapshot;
+
+    /// Redeem the code shown on `device_id`: the joiner side of the pairing
+    /// handshake. On success both sides pin each other's certificate and the
+    /// `paired` rows are persisted.
+    fn pair_with_code(&self, device_id: &str, code: &str) -> ClusterSnapshot;
+
+    /// Connect to a paired device without a code (pin check only). The
+    /// automatic rejoin is stopped for this peer until `connect` or a restart.
+    fn connect(&self, device_id: &str) -> ClusterSnapshot;
+
+    /// Close the connection to `device_id` and hold it closed until `connect`
+    /// or a restart.
+    fn disconnect(&self, device_id: &str) -> ClusterSnapshot;
+
+    /// Remove `device_id` from the trust list, send `Refuse { reason: not in
+    /// the trust list }` on an open connection and close it. Never a remote
+    /// wipe: the other device keeps its own store.
+    fn unpair(&self, device_id: &str) -> ClusterSnapshot;
+}
+
+/// A snapshot with the pairing window computed against `clock` (the use case
+/// helper shared by the DTO mapping): `(code, valid_for_ms, rolls_in_ms)`.
+/// `None` when no session runs or its 120 s window has closed.
+pub fn pairing_view(
+    snapshot: &ClusterSnapshot,
+    clock: &dyn ClockPort,
+) -> Option<(String, u64, u64)> {
+    let pairing = snapshot.pairing.as_ref()?;
+    let now_ms = clock.epoch_millis() as i64;
+    let elapsed = now_ms - pairing.issued_at_ms;
+    if !(0..PAIRING_CODE_VALID_MS).contains(&elapsed) {
+        return None;
+    }
+    let valid_for_ms = (PAIRING_CODE_VALID_MS - elapsed) as u64;
+    let remainder = elapsed % PAIRING_ROLL_MS;
+    let rolls_in_ms = (PAIRING_ROLL_MS - remainder) as u64;
+    Some((pairing.code.clone(), valid_for_ms, rolls_in_ms))
+}

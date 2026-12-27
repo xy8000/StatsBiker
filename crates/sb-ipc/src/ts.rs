@@ -38,6 +38,10 @@ use crate::{
     StorageDto,
 };
 use crate::{
+    ClusterPairedPeerDto, ClusterPairingDto, ClusterPeerDto, ClusterRefusedPeerDto,
+    ClusterStateDto, ClusterThisDeviceDto,
+};
+use crate::{
     ConnectionLogExportDto, ConnectionLogPreviewDto, RideUploadDto, SyncSwitchDto, SyncSwitchesDto,
 };
 use crate::{
@@ -180,6 +184,12 @@ pub fn typescript() -> String {
         SetupPermissionRowDto::decl(&cfg),
         SetupAthleteDto::decl(&cfg),
         SetupDto::decl(&cfg),
+        ClusterThisDeviceDto::decl(&cfg),
+        ClusterPeerDto::decl(&cfg),
+        ClusterPairedPeerDto::decl(&cfg),
+        ClusterRefusedPeerDto::decl(&cfg),
+        ClusterPairingDto::decl(&cfg),
+        ClusterStateDto::decl(&cfg),
     ];
     let mut out = String::from(HEADER);
     out.push('\n');

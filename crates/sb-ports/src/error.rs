@@ -88,6 +88,13 @@ pub enum PortError {
     /// may try again.
     #[error("remote activity read failed: {0}")]
     RemoteRead(String),
+
+    /// The cluster transport or its crypto failed (CLU-01, CLU-02, PLT-20): a
+    /// device certificate that could not be generated or loaded, a TLS
+    /// handshake that failed, a frame that did not parse. The message names no
+    /// key material.
+    #[error("cluster error: {0}")]
+    Cluster(String),
 }
 
 impl PortError {

@@ -282,7 +282,7 @@ fn migration_20_applies_on_a_fresh_store_and_on_a_store_at_19() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 34, "migration 34 is recorded in user_version");
+    assert_eq!(version, 35, "migration 35 is recorded in user_version");
     // Roll back to a store at 19: the migration-20 table and the tables of
     // the later migrations 21 (BE-58), 22 (BE-61) and 23 (BE-65) are gone.
     raw.execute_batch(
@@ -304,7 +304,9 @@ fn migration_20_applies_on_a_fresh_store_and_on_a_store_at_19() {
          DROP TRIGGER ride_headers_import_provenance_insert;
          ALTER TABLE ride_headers DROP COLUMN import_source;
          ALTER TABLE ride_headers DROP COLUMN import_activity_id;
-         ALTER TABLE ride_headers DROP COLUMN import_format;",
+         ALTER TABLE ride_headers DROP COLUMN import_format;
+         DROP TABLE cluster_peers;
+         DROP TABLE cluster_self;",
     )
     .unwrap();
     raw.pragma_update(None, "user_version", 19).unwrap();
@@ -317,7 +319,7 @@ fn migration_20_applies_on_a_fresh_store_and_on_a_store_at_19() {
         .unwrap()
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 34);
+    assert_eq!(version, 35);
     assert_eq!(
         store.sync_switches(SyncDestination::Intervals).unwrap(),
         SyncSwitches::ALL_OFF

@@ -1,0 +1,518 @@
+//! The TCP + mutual-TLS transport (plan §5.3.1, PLT-20).
+//!
+//! `rustls` 0.23 with the workspace's `aws-lc-rs` provider, a self-signed
+//! device certificate from `rcgen` (10-year validity) and a custom verifier on
+//! both sides:
+//!
+//! * the **dialer** verifies the server certificate by pin (SHA-256 of the DER)
+//!   on a rejoin, and accepts an unknown certificate only in the pairing
+//!   intent (the pin is written after the SPAKE2 code matched);
+//! * the **acceptor** records the client certificate's DER and enforces the
+//!   pin in the `Hello` handler, so a refused peer gets a reason
+//!   (`not in the trust list`) instead of a bare TLS alert.
+//!
+//! TLS 1.2/1.3 signature verification still runs through rustls's own
+//! `verify_tls12_signature` / `verify_tls13_signature` with the provider's
+//! algorithms: only the chain/hostname check is replaced by the pin.
+
+use std::net::{IpAddr, Shutdown, SocketAddr, TcpStream};
+use std::path::Path;
+use std::sync::{Arc, Mutex, Once};
+use std::time::Duration;
+
+use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::crypto::aws_lc_rs::default_provider;
+use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName, UnixTime};
+use rustls::server::danger::{ClientCertVerified, ClientCertVerifier};
+use rustls::server::{ClientHello, ResolvesServerCert};
+use rustls::sign::CertifiedKey;
+use rustls::{
+    ClientConfig, ClientConnection, DigitallySignedStruct, DistinguishedName, Error as TlsError,
+    ServerConfig, ServerConnection, SignatureScheme, StreamOwned,
+};
+use sb_ports::{ClusterTransportKind, PortError};
+
+use crate::protocol::{Frame, ReadFrameError, read_frame, write_frame};
+use crate::trust::{hex_decode, pem_to_der, sha256_hex};
+
+/// How long one outbound TCP connect may take (plan §7.3).
+pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// How long a connection may spend on one frame during the handshake.
+pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Install the process-wide rustls crypto provider (idempotent).
+pub fn ensure_provider() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        let _ = default_provider().install_default();
+    });
+}
+
+/// A freshly generated device certificate and its private key (PEM + DER).
+pub struct DeviceCertificate {
+    pub cert_pem: String,
+    pub cert_der: Vec<u8>,
+    pub key_pem: String,
+    pub key_der: Vec<u8>,
+    pub fingerprint: String,
+}
+
+/// Generate the self-signed device certificate with `rcgen`: ECDSA, valid
+/// 2026-01-01 to 2036-12-31 (the 10-year rule of plan §5.3), SAN = the boot
+/// name and the device id.
+pub fn generate_device_certificate(device_id: &str) -> Result<DeviceCertificate, PortError> {
+    let mut params =
+        rcgen::CertificateParams::new(vec!["statsbiker".to_string(), device_id.to_string()])
+            .map_err(|error| PortError::Cluster(format!("certificate params: {error}")))?;
+    params.not_before = rcgen::date_time_ymd(2026, 1, 1);
+    params.not_after = rcgen::date_time_ymd(2036, 12, 31);
+    let key = rcgen::KeyPair::generate()
+        .map_err(|error| PortError::Cluster(format!("key generation: {error}")))?;
+    let cert = params
+        .self_signed(&key)
+        .map_err(|error| PortError::Cluster(format!("certificate signing: {error}")))?;
+    let cert_der = cert.der().to_vec();
+    let fingerprint = sha256_hex(&cert_der);
+    Ok(DeviceCertificate {
+        cert_pem: cert.pem(),
+        cert_der,
+        key_pem: key.serialize_pem(),
+        key_der: key.serialize_der(),
+        fingerprint,
+    })
+}
+
+/// Parse a stored private key PEM into its PKCS#8 DER bytes (via `rcgen`'s
+/// own key parser — no hand-written key decoding).
+pub fn key_der_from_pem(key_pem: &str) -> Result<Vec<u8>, PortError> {
+    let key = rcgen::KeyPair::from_pem(key_pem)
+        .map_err(|error| PortError::Cluster(format!("stored device key: {error}")))?;
+    Ok(key.serialize_der())
+}
+
+/// The certificate DER of a stored PEM.
+pub fn cert_der_from_pem(cert_pem: &str) -> Result<Vec<u8>, PortError> {
+    pem_to_der(cert_pem)
+}
+
+/// The client-side verifier: records the server certificate's DER and, when a
+/// pin is set (rejoin), accepts only the pinned fingerprint.
+#[derive(Debug)]
+pub struct RecordingServerVerifier {
+    presented: Mutex<Option<Vec<u8>>>,
+    pin: Option<String>,
+}
+
+impl RecordingServerVerifier {
+    pub fn new(pin: Option<String>) -> Self {
+        Self {
+            presented: Mutex::new(None),
+            pin,
+        }
+    }
+
+    /// The DER bytes of the server certificate seen in this handshake.
+    pub fn presented(&self) -> Option<Vec<u8>> {
+        self.presented.lock().ok().and_then(|guard| guard.clone())
+    }
+
+    fn check_pin(&self, end_entity: &CertificateDer<'_>) -> Result<(), TlsError> {
+        match &self.pin {
+            Some(expected) if *expected != sha256_hex(end_entity.as_ref()) => Err(
+                TlsError::InvalidCertificate(rustls::CertificateError::BadSignature),
+            ),
+            _ => Ok(()),
+        }
+    }
+}
+
+impl ServerCertVerifier for RecordingServerVerifier {
+    fn verify_server_cert(
+        &self,
+        end_entity: &CertificateDer<'_>,
+        _intermediates: &[CertificateDer<'_>],
+        _server_name: &ServerName<'_>,
+        _ocsp_response: &[u8],
+        _now: UnixTime,
+    ) -> Result<ServerCertVerified, TlsError> {
+        self.check_pin(end_entity)?;
+        if let Ok(mut guard) = self.presented.lock() {
+            *guard = Some(end_entity.as_ref().to_vec());
+        }
+        Ok(ServerCertVerified::assertion())
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, TlsError> {
+        rustls::crypto::verify_tls12_signature(
+            message,
+            cert,
+            dss,
+            &default_provider().signature_verification_algorithms,
+        )
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, TlsError> {
+        rustls::crypto::verify_tls13_signature(
+            message,
+            cert,
+            dss,
+            &default_provider().signature_verification_algorithms,
+        )
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        default_provider()
+            .signature_verification_algorithms
+            .supported_schemes()
+    }
+}
+
+/// The server-side verifier: records the client certificate's DER; the
+/// `Hello` handler enforces the pin and answers a contract reason.
+#[derive(Debug, Default)]
+pub struct RecordingClientVerifier {
+    presented: Mutex<Option<Vec<u8>>>,
+}
+
+impl RecordingClientVerifier {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The DER bytes of the client certificate seen in this handshake.
+    pub fn presented(&self) -> Option<Vec<u8>> {
+        self.presented.lock().ok().and_then(|guard| guard.clone())
+    }
+}
+
+impl ClientCertVerifier for RecordingClientVerifier {
+    fn offer_client_auth(&self) -> bool {
+        true
+    }
+
+    fn client_auth_mandatory(&self) -> bool {
+        true
+    }
+
+    fn root_hint_subjects(&self) -> &[DistinguishedName] {
+        &[]
+    }
+
+    fn verify_client_cert(
+        &self,
+        end_entity: &CertificateDer<'_>,
+        _intermediates: &[CertificateDer<'_>],
+        _now: UnixTime,
+    ) -> Result<ClientCertVerified, TlsError> {
+        if let Ok(mut guard) = self.presented.lock() {
+            *guard = Some(end_entity.as_ref().to_vec());
+        }
+        Ok(ClientCertVerified::assertion())
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, TlsError> {
+        rustls::crypto::verify_tls12_signature(
+            message,
+            cert,
+            dss,
+            &default_provider().signature_verification_algorithms,
+        )
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, TlsError> {
+        rustls::crypto::verify_tls13_signature(
+            message,
+            cert,
+            dss,
+            &default_provider().signature_verification_algorithms,
+        )
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        default_provider()
+            .signature_verification_algorithms
+            .supported_schemes()
+    }
+}
+
+/// The server's only certificate.
+#[derive(Debug)]
+struct StaticResolver {
+    certified: Arc<CertifiedKey>,
+}
+
+impl ResolvesServerCert for StaticResolver {
+    fn resolve(&self, _client_hello: ClientHello<'_>) -> Option<Arc<CertifiedKey>> {
+        Some(self.certified.clone())
+    }
+}
+
+/// Build the server TLS config with this device's certificate and a client
+/// verifier that records the peer certificate.
+pub fn server_config(
+    cert_der: Vec<u8>,
+    key_der: Vec<u8>,
+) -> Result<(Arc<ServerConfig>, Arc<RecordingClientVerifier>), PortError> {
+    ensure_provider();
+    let verifier = Arc::new(RecordingClientVerifier::new());
+    let signing_key = rustls::crypto::aws_lc_rs::sign::any_supported_type(&PrivateKeyDer::Pkcs8(
+        PrivatePkcs8KeyDer::from(key_der),
+    ))
+    .map_err(|error| PortError::Cluster(format!("device key: {error}")))?;
+    let certified = Arc::new(CertifiedKey::new(
+        vec![CertificateDer::from(cert_der)],
+        signing_key,
+    ));
+    let provider = Arc::new(default_provider());
+    let config = ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .map_err(|error| PortError::Cluster(format!("tls versions: {error}")))?
+        .with_client_cert_verifier(verifier.clone())
+        .with_cert_resolver(Arc::new(StaticResolver { certified }));
+    Ok((Arc::new(config), verifier))
+}
+
+/// Build the client TLS config with this device's certificate and a server
+/// verifier that records the peer certificate (pinned on a rejoin).
+pub fn client_config(
+    cert_der: Vec<u8>,
+    key_der: Vec<u8>,
+    pin: Option<String>,
+) -> Result<(Arc<ClientConfig>, Arc<RecordingServerVerifier>), PortError> {
+    ensure_provider();
+    let verifier = Arc::new(RecordingServerVerifier::new(pin));
+    let provider = Arc::new(default_provider());
+    let config = ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .map_err(|error| PortError::Cluster(format!("tls versions: {error}")))?
+        .dangerous()
+        .with_custom_certificate_verifier(verifier.clone())
+        .with_client_auth_cert(
+            vec![CertificateDer::from(cert_der)],
+            PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key_der)),
+        )
+        .map_err(|error| PortError::Cluster(format!("device certificate: {error}")))?;
+    Ok((Arc::new(config), verifier))
+}
+
+/// One open TLS stream (client or server side) with frame helpers.
+pub enum TlsConn {
+    Client(StreamOwned<ClientConnection, TcpStream>),
+    Server(StreamOwned<ServerConnection, TcpStream>),
+}
+
+impl TlsConn {
+    /// Dial `addr:port`, run the mutual-TLS handshake and answer the stream
+    /// plus the server certificate's DER. `pinned` refuses any certificate
+    /// whose SHA-256 fingerprint differs (the rejoin path).
+    pub fn dial(
+        addr: &str,
+        port: u16,
+        cert_der: &[u8],
+        key_der: &[u8],
+        pinned: Option<&str>,
+    ) -> Result<(Self, Vec<u8>), PortError> {
+        let ip: IpAddr = addr
+            .trim()
+            .parse()
+            .map_err(|_| PortError::Cluster(format!("address {addr:?} is not an IP address")))?;
+        let socket = SocketAddr::new(ip, port);
+        let tcp = TcpStream::connect_timeout(&socket, CONNECT_TIMEOUT)
+            .map_err(|error| PortError::Cluster(format!("connect {socket}: {error}")))?;
+        tcp.set_read_timeout(Some(HANDSHAKE_TIMEOUT)).ok();
+        tcp.set_write_timeout(Some(HANDSHAKE_TIMEOUT)).ok();
+        let (config, verifier) = client_config(
+            cert_der.to_vec(),
+            key_der.to_vec(),
+            pinned.map(str::to_string),
+        )?;
+        let server_name = ServerName::try_from("statsbiker".to_string())
+            .map_err(|_| PortError::Cluster("invalid server name".to_string()))?;
+        let connection = ClientConnection::new(config, server_name)
+            .map_err(|error| PortError::Cluster(format!("tls client: {error}")))?;
+        let mut stream = StreamOwned::new(connection, tcp);
+        while stream.conn.is_handshaking() {
+            stream
+                .conn
+                .complete_io(&mut stream.sock)
+                .map_err(|error| PortError::Cluster(format!("tls handshake: {error}")))?;
+        }
+        let peer_cert = verifier
+            .presented()
+            .ok_or_else(|| PortError::Cluster("peer sent no certificate".to_string()))?;
+        Ok((TlsConn::Client(stream), peer_cert))
+    }
+
+    /// Run the accepting side of the mutual-TLS handshake on `tcp` and answer
+    /// the stream plus the client certificate's DER.
+    pub fn accept(
+        tcp: TcpStream,
+        cert_der: &[u8],
+        key_der: &[u8],
+    ) -> Result<(Self, Vec<u8>), PortError> {
+        tcp.set_nonblocking(false).ok();
+        tcp.set_read_timeout(Some(HANDSHAKE_TIMEOUT)).ok();
+        tcp.set_write_timeout(Some(HANDSHAKE_TIMEOUT)).ok();
+        let (config, verifier) = server_config(cert_der.to_vec(), key_der.to_vec())?;
+        let connection = ServerConnection::new(config)
+            .map_err(|error| PortError::Cluster(format!("tls server: {error}")))?;
+        let mut stream = StreamOwned::new(connection, tcp);
+        while stream.conn.is_handshaking() {
+            stream
+                .conn
+                .complete_io(&mut stream.sock)
+                .map_err(|error| PortError::Cluster(format!("tls handshake: {error}")))?;
+        }
+        let peer_cert = verifier
+            .presented()
+            .ok_or_else(|| PortError::Cluster("peer sent no certificate".to_string()))?;
+        Ok((TlsConn::Server(stream), peer_cert))
+    }
+
+    fn sock(&self) -> &TcpStream {
+        match self {
+            TlsConn::Client(stream) => &stream.sock,
+            TlsConn::Server(stream) => &stream.sock,
+        }
+    }
+
+    /// Set the socket's read timeout (`None` = blocking).
+    pub fn set_read_timeout(&mut self, timeout: Option<Duration>) {
+        let _ = self.sock().set_read_timeout(timeout);
+    }
+
+    /// Write one frame and flush.
+    pub fn write_frame(&mut self, frame: &Frame) -> Result<(), ReadFrameError> {
+        match self {
+            TlsConn::Client(stream) => write_frame(stream, frame),
+            TlsConn::Server(stream) => write_frame(stream, frame),
+        }
+    }
+
+    /// Read one frame.
+    pub fn read_frame(&mut self) -> Result<Frame, ReadFrameError> {
+        match self {
+            TlsConn::Client(stream) => read_frame(stream),
+            TlsConn::Server(stream) => read_frame(stream),
+        }
+    }
+
+    /// Shut the connection down immediately (both directions).
+    pub fn shutdown(&mut self) {
+        let _ = self.sock().shutdown(Shutdown::Both);
+    }
+}
+
+/// Read the local link class, best effort and never a guess: parse the
+/// default route of `/proc/net/route`, then ask whether the interface
+/// directory carries a `wireless` entry (`wifi`), exists without one
+/// (`wired`), or cannot be read (`unknown`). Loopback and a missing
+/// `/proc/net/route` answer `unknown`.
+pub fn detect_local_transport() -> ClusterTransportKind {
+    let route = std::fs::read_to_string("/proc/net/route").unwrap_or_default();
+    transport_from_route(&route, |iface| {
+        let base = Path::new("/sys/class/net").join(iface);
+        if !base.exists() {
+            return None;
+        }
+        Some(base.join("wireless").exists())
+    })
+}
+
+/// The pure part of [`detect_local_transport`], so the rule is testable
+/// without `/proc` or `/sys`.
+pub fn transport_from_route(
+    route: &str,
+    iface_is_wireless: impl Fn(&str) -> Option<bool>,
+) -> ClusterTransportKind {
+    for line in route.lines().skip(1) {
+        let columns: Vec<&str> = line.split_whitespace().collect();
+        if columns.len() < 2 {
+            continue;
+        }
+        let iface = columns[0];
+        if columns[1] != "00000000" || iface == "lo" {
+            continue;
+        }
+        return match iface_is_wireless(iface) {
+            Some(true) => ClusterTransportKind::Wifi,
+            Some(false) => ClusterTransportKind::Wired,
+            None => ClusterTransportKind::Unknown,
+        };
+    }
+    ClusterTransportKind::Unknown
+}
+
+/// Decode a hex-encoded SPAKE2 message; `None` when it is not hex.
+pub fn decode_hex_bytes(text: &str) -> Option<Vec<u8>> {
+    hex_decode(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sb_ports::ClusterTransportKind;
+
+    #[test]
+    fn a_generated_certificate_has_a_stable_sha256_fingerprint_and_parses_from_pem() {
+        let first = generate_device_certificate("9c1f").unwrap();
+        let second = generate_device_certificate("9c1f").unwrap();
+        assert_eq!(first.fingerprint.len(), 64);
+        assert_ne!(first.fingerprint, second.fingerprint);
+        assert_eq!(first.fingerprint, sha256_hex(&first.cert_der));
+        assert_eq!(cert_der_from_pem(&first.cert_pem).unwrap(), first.cert_der);
+        assert_eq!(key_der_from_pem(&first.key_pem).unwrap(), first.key_der);
+        assert!(first.cert_pem.contains("BEGIN CERTIFICATE"));
+        assert!(!first.cert_pem.contains("PRIVATE KEY"));
+        assert!(first.key_pem.contains("PRIVATE KEY"));
+    }
+
+    #[test]
+    fn the_route_parser_answers_wifi_wired_or_unknown_and_never_guesses() {
+        let route = "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n\
+                     wlp1s0\t00000000\t0100A8C0\t0003\t0\t0\t600\t00000000\t0\t0\t0\n";
+        assert_eq!(
+            transport_from_route(route, |_| Some(true)),
+            ClusterTransportKind::Wifi
+        );
+        assert_eq!(
+            transport_from_route(route, |_| Some(false)),
+            ClusterTransportKind::Wired
+        );
+        assert_eq!(
+            transport_from_route(route, |_| None),
+            ClusterTransportKind::Unknown
+        );
+        assert_eq!(
+            transport_from_route("Iface\tDestination\n", |_| Some(false)),
+            ClusterTransportKind::Unknown
+        );
+        let loopback_only = "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n\
+                             lo\t00000000\t00000000\t0001\t0\t0\t0\t000000FF\t0\t0\t0\n";
+        assert_eq!(
+            transport_from_route(loopback_only, |_| Some(false)),
+            ClusterTransportKind::Unknown
+        );
+    }
+}

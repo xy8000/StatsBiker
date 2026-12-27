@@ -493,6 +493,7 @@ fn rewind_to_previous_version(dir: &DataDir) {
          DROP TABLE sync_athlete_value_proposals; DROP TABLE sync_athlete_values; \
          DROP TABLE import_audit; DROP TABLE import_state; DROP TABLE schema_history; \
          DROP TABLE setup_state; DROP TABLE sync_field_mapping; \
+         DROP TABLE cluster_peers; DROP TABLE cluster_self; \
          PRAGMA user_version = 27;",
     )
     .expect("the store rewinds to the previous schema");

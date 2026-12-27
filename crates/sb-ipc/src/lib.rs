@@ -11,6 +11,12 @@
 
 #![forbid(unsafe_code)]
 
+pub mod cluster;
+pub use cluster::{
+    ClusterPairedPeerDto, ClusterPairingDto, ClusterPeerDto, ClusterRefusedPeerDto,
+    ClusterStateDto, ClusterThisDeviceDto, cluster_state_dto,
+};
+
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 

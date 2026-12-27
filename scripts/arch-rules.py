@@ -18,9 +18,9 @@ one in the graph:
 
 `--self-test` plants violations in memory and asserts every one is caught, and
 audits the banned-token table (D-V4-15: `ureq` banned in every crate except
-`sb-adapter-sync`, `std::net` in every crate except `sb-adapter-sync` and
-`sb-testkit`), so the check itself is tested and a refactor cannot quietly
-neuter it.
+`sb-adapter-sync`, `std::net` in every crate except `sb-adapter-sync`,
+`sb-cluster` and `sb-testkit`), so the check itself is tested and a refactor
+cannot quietly neuter it.
 """
 
 from __future__ import annotations
@@ -131,6 +131,19 @@ TABLE: dict[str, dict] = {
         "external": {"rustyfit", "embedded-io"},
         "banned": ["btleplug", "tauri", "reqwest", "std::net", "TcpStream", "ureq", "keyring"],
         "why": "exports are derived and read-only; no store, no network (W4); the FIT writer uses the `rustyfit` encoder with a local `embedded-io` sink (BE-37)",
+    },
+    "sb-cluster": {
+        "layer": 3,
+        "internal": {"sb-domain", "sb-ports"},
+        "external": {
+            "mdns-sd", "rcgen", "rustls", "serde", "serde_json", "spake2", "sha2", "hkdf",
+            "getrandom",
+        },
+        "banned": [
+            "ureq", "btleplug", "tauri", "reqwest", "rusqlite", "keyring", "tokio", "async",
+            "futures", "std::process",
+        ],
+        "why": "the LAN cluster adapter (Cluster-Sync-MVP, CLU-01, CLU-02, CLU-22, PLT-08, PLT-13, PLT-20): mDNS discovery (`mdns-sd`), the TCP+rustls trust transport, the rcgen device certificate, the SPAKE2 code pairing and the trust store port behind `sb_ports::cluster` — synchronous and blocking, no async runtime (the `sim` graph stays runtime-free), no HTTP client, no radio, no keystore, no store; the second layer-3 crate beside sb-adapter-sync that may open a socket (R5, D-V4-15)",
     },
     "sb-shell-core": {
         "layer": 4,
@@ -574,6 +587,27 @@ def self_test() -> int:
     check_sources(ws)
     cases.append(("raw socket in the shell", ws, "R5"))
 
+    # 11. an async runtime in the cluster adapter (Cluster-Sync-MVP: the
+    #     crate is synchronous; no tokio in the sim graph)
+    os.makedirs("/tmp/arch-selftest/crates/sb-cluster/src", exist_ok=True)
+    with open(
+        "/tmp/arch-selftest/crates/sb-cluster/src/lib.rs", "w", encoding="utf-8"
+    ) as handle:
+        handle.write("use tokio::net::TcpListener;\n")
+    ws = _synthetic({"sb-cluster": []})
+    check_sources(ws)
+    cases.append(("async runtime named in the cluster adapter", ws, "R5"))
+
+    # 12. the upload client named in the cluster adapter (R5: only
+    #     sb-adapter-sync may name ureq)
+    with open(
+        "/tmp/arch-selftest/crates/sb-cluster/src/lib.rs", "w", encoding="utf-8"
+    ) as handle:
+        handle.write("use ureq::Agent;\n")
+    ws = _synthetic({"sb-cluster": []})
+    check_sources(ws)
+    cases.append(("upload client named in the cluster adapter", ws, "R5"))
+
     failed = 0
     planted_missed = 0
     for name, ws, rule in cases:
@@ -587,8 +621,10 @@ def self_test() -> int:
 
     # The ban table itself (BE-76, D-V4-15, PLT-11): `ureq` is banned in every
     # crate except sb-adapter-sync and `std::net`/`TcpStream` in every crate
-    # except sb-adapter-sync and sb-testkit (whose FakeIntervalsServer is the
-    # test-only socket). A table edit that drops a token fails the self-test.
+    # except sb-adapter-sync, sb-testkit (whose FakeIntervalsServer is the
+    # test-only socket) and sb-cluster (the LAN cluster transport of the
+    # Cluster-Sync-MVP, CLU-01/CLU-02). A table edit that drops a token fails
+    # the self-test.
     table_checks = 0
     for crate in sorted(TABLE):
         banned = TABLE[crate]["banned"]
@@ -597,7 +633,7 @@ def self_test() -> int:
             if "ureq" not in banned:
                 print(f"  MISSED: {crate} does not ban ureq", file=sys.stderr)
                 failed += 1
-        if crate not in {"sb-adapter-sync", "sb-testkit"}:
+        if crate not in {"sb-adapter-sync", "sb-testkit", "sb-cluster"}:
             for token in ("std::net", "TcpStream"):
                 table_checks += 1
                 if token not in banned:
@@ -628,6 +664,17 @@ def self_test() -> int:
     allowed_checks += 1
     if ws.errors:
         print(f"  MISSED: std::net refused in sb-testkit: {ws.errors}", file=sys.stderr)
+        failed += 1
+    os.makedirs("/tmp/arch-selftest/crates/sb-cluster/src", exist_ok=True)
+    with open(
+        "/tmp/arch-selftest/crates/sb-cluster/src/lib.rs", "w", encoding="utf-8"
+    ) as handle:
+        handle.write("use std::net::TcpStream;\n")
+    ws = _synthetic({"sb-cluster": []})
+    check_sources(ws)
+    allowed_checks += 1
+    if ws.errors:
+        print(f"  MISSED: std::net refused in sb-cluster: {ws.errors}", file=sys.stderr)
         failed += 1
     print(f"  allowed: {allowed_checks} D-V4-15 socket exceptions")
 

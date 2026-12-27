@@ -1,0 +1,805 @@
+//! The cluster port doubles (Cluster-Sync-MVP, CLU-01, CLU-02, CLU-22,
+//! PLT-08, PLT-13): deterministic, no socket, no thread, no real clock.
+//!
+//! [`InMemoryClusterTrust`] is the trust store across a simulated restart (a
+//! second service opened on the same double sees the same identity and pins),
+//! [`InMemoryClusterDiscovery`] holds injected adverts, [`FakeClusterLink`] is
+//! a scripted one-shot link and [`FakeClusterService`] drives the `sb-app` use
+//! cases (start/cancel pairing, code redemption, connect/disconnect/unpair,
+//! refused rows and pairing expiry).
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::{Arc, Mutex};
+
+use sb_ports::{
+    CLUSTER_PROTOCOL_VERSION, ClusterDiscoveryPort, ClusterIdentityPort, ClusterLinkPort,
+    ClusterPeerLink, ClusterPlatform, ClusterServicePort, ClusterSnapshot, ClusterTransportKind,
+    ClusterTrustStorePort, DialIntent, LinkOutcome, PairingCode, PeerAdvert, PortError,
+    RefusalReason, RefusedPeer, ThisDevice, TrustedPeer,
+};
+
+/// The six-digit code the fake service always shows.
+pub const FAKE_PAIRING_CODE: &str = "418907";
+
+/// A clock the fake service and the test share (milliseconds since epoch).
+#[derive(Debug, Clone)]
+pub struct FakeClock {
+    now_ms: Arc<AtomicI64>,
+}
+
+impl FakeClock {
+    pub fn new(now_ms: i64) -> Self {
+        Self {
+            now_ms: Arc::new(AtomicI64::new(now_ms)),
+        }
+    }
+
+    pub fn now_ms(&self) -> i64 {
+        self.now_ms.load(Ordering::SeqCst)
+    }
+
+    pub fn set_ms(&self, now_ms: i64) {
+        self.now_ms.store(now_ms, Ordering::SeqCst);
+    }
+
+    pub fn advance_ms(&self, delta_ms: i64) {
+        self.now_ms.fetch_add(delta_ms, Ordering::SeqCst);
+    }
+}
+
+#[derive(Debug, Default)]
+struct TrustData {
+    identity: Option<ThisDevice>,
+    certificate: Option<(String, String)>,
+    peers: Vec<TrustedPeer>,
+    refused: Vec<RefusedPeer>,
+}
+
+/// The in-memory trust store; cloneable so a "restarted" service shares the
+/// same rows with the first instance.
+#[derive(Debug, Clone, Default)]
+pub struct InMemoryClusterTrust {
+    data: Arc<Mutex<TrustData>>,
+}
+
+impl InMemoryClusterTrust {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Seed a paired peer (a device that paired in an earlier session).
+    pub fn seed_paired(&self, peer: TrustedPeer) {
+        if let Ok(mut data) = self.data.lock() {
+            data.refused.retain(|p| p.device_id != peer.device_id);
+            data.peers.retain(|p| p.device_id != peer.device_id);
+            data.peers.push(peer);
+        }
+    }
+}
+
+impl sb_ports::ClockPort for FakeClock {
+    fn epoch_millis(&self) -> u64 {
+        self.now_ms().max(0) as u64
+    }
+
+    fn monotonic_millis(&self) -> u64 {
+        self.now_ms().max(0) as u64
+    }
+}
+
+impl ClusterTrustStorePort for InMemoryClusterTrust {
+    fn self_identity(&self) -> Result<Option<ThisDevice>, PortError> {
+        Ok(self
+            .data
+            .lock()
+            .map_err(|_| PortError::Store("fake trust lock".to_string()))?
+            .identity
+            .clone())
+    }
+
+    fn save_self_identity(&mut self, device: &ThisDevice) -> Result<(), PortError> {
+        self.data
+            .lock()
+            .map_err(|_| PortError::Store("fake trust lock".to_string()))?
+            .identity = Some(ThisDevice {
+            transport: ClusterTransportKind::Unknown,
+            ..device.clone()
+        });
+        Ok(())
+    }
+
+    fn certificate(&self) -> Result<Option<(String, String)>, PortError> {
+        Ok(self
+            .data
+            .lock()
+            .map_err(|_| PortError::Store("fake trust lock".to_string()))?
+            .certificate
+            .clone())
+    }
+
+    fn save_certificate(&mut self, pem: &str, fingerprint: &str) -> Result<(), PortError> {
+        self.data
+            .lock()
+            .map_err(|_| PortError::Store("fake trust lock".to_string()))?
+            .certificate = Some((pem.to_string(), fingerprint.to_string()));
+        Ok(())
+    }
+
+    fn peers(&self) -> Result<Vec<TrustedPeer>, PortError> {
+        Ok(self
+            .data
+            .lock()
+            .map_err(|_| PortError::Store("fake trust lock".to_string()))?
+            .peers
+            .clone())
+    }
+
+    fn refused(&self) -> Result<Vec<RefusedPeer>, PortError> {
+        Ok(self
+            .data
+            .lock()
+            .map_err(|_| PortError::Store("fake trust lock".to_string()))?
+            .refused
+            .clone())
+    }
+
+    fn upsert_paired(&mut self, peer: &TrustedPeer) -> Result<(), PortError> {
+        let mut data = self
+            .data
+            .lock()
+            .map_err(|_| PortError::Store("fake trust lock".to_string()))?;
+        data.refused.retain(|p| p.device_id != peer.device_id);
+        data.peers.retain(|p| p.device_id != peer.device_id);
+        data.peers.push(peer.clone());
+        Ok(())
+    }
+
+    fn upsert_refused(&mut self, peer: &RefusedPeer) -> Result<(), PortError> {
+        let mut data = self
+            .data
+            .lock()
+            .map_err(|_| PortError::Store("fake trust lock".to_string()))?;
+        data.peers.retain(|p| p.device_id != peer.device_id);
+        data.refused.retain(|p| p.device_id != peer.device_id);
+        data.refused.push(peer.clone());
+        Ok(())
+    }
+
+    fn remove_peer(&mut self, device_id: &str) -> Result<(), PortError> {
+        let mut data = self
+            .data
+            .lock()
+            .map_err(|_| PortError::Store("fake trust lock".to_string()))?;
+        data.peers.retain(|p| p.device_id != device_id);
+        data.refused.retain(|p| p.device_id != device_id);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Default)]
+struct DiscoveryData {
+    advertised: Option<PeerAdvert>,
+    peers: Vec<PeerAdvert>,
+}
+
+/// The injected discovery: no multicast, the test pushes the adverts the
+/// other node would have announced.
+#[derive(Debug, Clone, Default)]
+pub struct InMemoryClusterDiscovery {
+    data: Arc<Mutex<DiscoveryData>>,
+}
+
+impl InMemoryClusterDiscovery {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Inject a discovered peer.
+    pub fn inject(&self, advert: PeerAdvert) {
+        if let Ok(mut data) = self.data.lock() {
+            data.peers.retain(|peer| peer.id != advert.id);
+            data.peers.push(advert);
+        }
+    }
+
+    /// Drop a discovered peer (it stopped advertising).
+    pub fn remove(&self, device_id: &str) {
+        if let Ok(mut data) = self.data.lock() {
+            data.peers.retain(|peer| peer.id != device_id);
+        }
+    }
+
+    /// The advert this node registered (its SRV port is the real listener
+    /// port).
+    pub fn advertised(&self) -> Option<PeerAdvert> {
+        self.data
+            .lock()
+            .ok()
+            .and_then(|data| data.advertised.clone())
+    }
+}
+
+impl ClusterDiscoveryPort for InMemoryClusterDiscovery {
+    fn start(&mut self, advert: PeerAdvert) -> Result<(), PortError> {
+        self.data
+            .lock()
+            .map_err(|_| PortError::Store("fake discovery lock".to_string()))?
+            .advertised = Some(advert);
+        Ok(())
+    }
+
+    fn stop(&mut self) {
+        if let Ok(mut data) = self.data.lock() {
+            data.advertised = None;
+        }
+    }
+
+    fn peers(&self) -> Vec<PeerAdvert> {
+        self.data
+            .lock()
+            .map(|data| data.peers.clone())
+            .unwrap_or_default()
+    }
+}
+
+/// The scripted one-shot link double: queues of outcomes for `accept` and
+/// `dial`, plus a record of the calls.
+#[derive(Debug, Default)]
+pub struct FakeClusterLink {
+    port: u16,
+    accept_queue: std::collections::VecDeque<LinkOutcome>,
+    dial_queue: std::collections::VecDeque<LinkOutcome>,
+    pub dials: Vec<(String, u16, DialIntent)>,
+    pub refuses: Vec<RefusalReason>,
+    pub closed: usize,
+}
+
+impl FakeClusterLink {
+    pub fn new(port: u16) -> Self {
+        Self {
+            port,
+            ..Self::default()
+        }
+    }
+
+    pub fn push_accept(&mut self, outcome: LinkOutcome) {
+        self.accept_queue.push_back(outcome);
+    }
+
+    pub fn push_dial(&mut self, outcome: LinkOutcome) {
+        self.dial_queue.push_back(outcome);
+    }
+}
+
+impl ClusterLinkPort for FakeClusterLink {
+    fn listen(&mut self, _preferred_port: u16) -> Result<u16, PortError> {
+        Ok(self.port)
+    }
+
+    fn accept_and_handshake(&mut self) -> Result<LinkOutcome, PortError> {
+        self.accept_queue
+            .pop_front()
+            .ok_or(PortError::Timeout(1_000))
+    }
+
+    fn dial_and_handshake(
+        &mut self,
+        addr: &str,
+        port: u16,
+        intent: DialIntent,
+    ) -> Result<LinkOutcome, PortError> {
+        self.dials.push((addr.to_string(), port, intent));
+        self.dial_queue.pop_front().ok_or(PortError::Timeout(1_000))
+    }
+
+    fn send_refuse(&mut self, reason: RefusalReason) -> Result<(), PortError> {
+        self.refuses.push(reason);
+        Ok(())
+    }
+
+    fn close(&mut self) {
+        self.closed += 1;
+    }
+}
+
+/// The fixed identity double.
+#[derive(Debug, Clone)]
+pub struct FakeClusterIdentity {
+    pub device: ThisDevice,
+}
+
+impl FakeClusterIdentity {
+    pub fn new(device: ThisDevice) -> Self {
+        Self { device }
+    }
+}
+
+impl ClusterIdentityPort for FakeClusterIdentity {
+    fn ensure_identity(&mut self) -> Result<ThisDevice, PortError> {
+        Ok(self.device.clone())
+    }
+}
+
+#[derive(Debug, Clone)]
+struct FakePairing {
+    code: String,
+    issued_at_ms: i64,
+    attempts_left: u8,
+}
+
+#[derive(Debug)]
+struct ServiceData {
+    clock: FakeClock,
+    nearby: Vec<PeerAdvert>,
+    paired: Vec<TrustedPeer>,
+    refused: Vec<RefusedPeer>,
+    links: HashMap<String, ClusterPeerLink>,
+    pairing: Option<FakePairing>,
+    snapshots: usize,
+}
+
+/// The deterministic `ClusterServicePort` double for the use-case tests.
+#[derive(Debug, Clone)]
+pub struct FakeClusterService {
+    this_device: ThisDevice,
+    data: Arc<Mutex<ServiceData>>,
+}
+
+impl FakeClusterService {
+    /// A fresh fake at `now_ms` with no nearby or paired device.
+    pub fn new(this_device: ThisDevice, now_ms: i64) -> Self {
+        Self {
+            this_device,
+            data: Arc::new(Mutex::new(ServiceData {
+                clock: FakeClock::new(now_ms),
+                nearby: Vec::new(),
+                paired: Vec::new(),
+                refused: Vec::new(),
+                links: HashMap::new(),
+                pairing: None,
+                snapshots: 0,
+            })),
+        }
+    }
+
+    /// The clock the fake reads (share it with the test's real `ClockPort`).
+    pub fn clock(&self) -> FakeClock {
+        self.data
+            .lock()
+            .map(|data| data.clock.clone())
+            .unwrap_or_else(|_| FakeClock::new(0))
+    }
+
+    /// Inject a nearby peer.
+    pub fn add_nearby(&self, peer: PeerAdvert) {
+        if let Ok(mut data) = self.data.lock() {
+            data.nearby.retain(|p| p.id != peer.id);
+            data.nearby.push(peer);
+        }
+    }
+
+    /// Seed a paired peer from an earlier session.
+    pub fn add_paired(&self, peer: TrustedPeer) {
+        if let Ok(mut data) = self.data.lock() {
+            data.paired.retain(|p| p.device_id != peer.device_id);
+            data.paired.push(peer);
+        }
+    }
+
+    /// Seed a refused row.
+    pub fn add_refused(&self, peer: RefusedPeer) {
+        if let Ok(mut data) = self.data.lock() {
+            data.refused.retain(|p| p.device_id != peer.device_id);
+            data.refused.push(peer);
+        }
+    }
+
+    /// How many times `snapshot` was read.
+    pub fn snapshot_reads(&self) -> usize {
+        self.data.lock().map(|data| data.snapshots).unwrap_or(0)
+    }
+
+    fn build(&self, data: &mut ServiceData) -> ClusterSnapshot {
+        data.snapshots += 1;
+        let now_ms = data.clock.now_ms();
+        let pairing = data
+            .pairing
+            .as_ref()
+            .filter(|pairing| now_ms - pairing.issued_at_ms < sb_ports::PAIRING_CODE_VALID_MS)
+            .map(|pairing| PairingCode {
+                code: pairing.code.clone(),
+                issued_at_ms: pairing.issued_at_ms,
+            });
+        ClusterSnapshot {
+            this_device: self.this_device.clone(),
+            nearby: data.nearby.clone(),
+            paired: data.paired.clone(),
+            refused: data.refused.clone(),
+            links: data.links.values().cloned().collect(),
+            pairing,
+            protocol_version: CLUSTER_PROTOCOL_VERSION,
+            data_version: 35,
+        }
+    }
+
+    fn record_wrong(&self, data: &mut ServiceData, peer: &PeerAdvert) {
+        let Some(pairing) = data.pairing.as_mut() else {
+            data.refused.push(RefusedPeer {
+                device_id: peer.id.clone(),
+                name: peer.name.clone(),
+                platform: peer.platform,
+                asked_at_ms: data.clock.now_ms(),
+                reason: RefusalReason::NotInTrustList,
+            });
+            return;
+        };
+        pairing.attempts_left = pairing.attempts_left.saturating_sub(1);
+        if pairing.attempts_left == 0 {
+            data.pairing = None;
+            data.refused.retain(|p| p.device_id != peer.id);
+            data.refused.push(RefusedPeer {
+                device_id: peer.id.clone(),
+                name: peer.name.clone(),
+                platform: peer.platform,
+                asked_at_ms: data.clock.now_ms(),
+                reason: RefusalReason::CodeCancelled,
+            });
+        }
+    }
+}
+
+impl ClusterServicePort for FakeClusterService {
+    fn snapshot(&self) -> ClusterSnapshot {
+        match self.data.lock() {
+            Ok(mut data) => self.build(&mut data),
+            Err(_) => ClusterSnapshot {
+                this_device: self.this_device.clone(),
+                nearby: Vec::new(),
+                paired: Vec::new(),
+                refused: Vec::new(),
+                links: Vec::new(),
+                pairing: None,
+                protocol_version: CLUSTER_PROTOCOL_VERSION,
+                data_version: 35,
+            },
+        }
+    }
+
+    fn refresh_discovery(&self) {
+        if let Ok(mut data) = self.data.lock() {
+            data.snapshots += 1;
+        }
+    }
+
+    fn start_pairing(&self) -> ClusterSnapshot {
+        if let Ok(mut data) = self.data.lock() {
+            let issued_at_ms = data.clock.now_ms();
+            data.pairing = Some(FakePairing {
+                code: FAKE_PAIRING_CODE.to_string(),
+                issued_at_ms,
+                attempts_left: sb_ports::PAIRING_MAX_ATTEMPTS,
+            });
+            return self.build(&mut data);
+        }
+        self.snapshot()
+    }
+
+    fn cancel_pairing(&self) -> ClusterSnapshot {
+        if let Ok(mut data) = self.data.lock() {
+            data.pairing = None;
+            return self.build(&mut data);
+        }
+        self.snapshot()
+    }
+
+    fn pair_with_code(&self, device_id: &str, code: &str) -> ClusterSnapshot {
+        let Ok(mut data) = self.data.lock() else {
+            return self.snapshot();
+        };
+        let Some(peer) = data
+            .nearby
+            .iter()
+            .find(|peer| peer.id == device_id)
+            .cloned()
+        else {
+            return self.build(&mut data);
+        };
+        let now_ms = data.clock.now_ms();
+        let expired = data
+            .pairing
+            .as_ref()
+            .map(|pairing| now_ms - pairing.issued_at_ms >= sb_ports::PAIRING_CODE_VALID_MS)
+            .unwrap_or(false);
+        if expired {
+            data.pairing = None;
+            data.refused.retain(|p| p.device_id != peer.id);
+            data.refused.push(RefusedPeer {
+                device_id: peer.id.clone(),
+                name: peer.name.clone(),
+                platform: peer.platform,
+                asked_at_ms: now_ms,
+                reason: RefusalReason::CodeExpired,
+            });
+            return self.build(&mut data);
+        }
+        let active_code = data
+            .pairing
+            .as_ref()
+            .map(|pairing| pairing.code.clone())
+            .filter(|_| data.pairing.is_some());
+        if active_code.as_deref() == Some(code) {
+            data.pairing = None;
+            data.refused.retain(|p| p.device_id != peer.id);
+            data.paired.retain(|p| p.device_id != peer.id);
+            data.paired.push(TrustedPeer {
+                device_id: peer.id.clone(),
+                name: peer.name.clone(),
+                platform: peer.platform,
+                cert_fingerprint: fingerprint_for(&peer.id),
+                cert_pem: "-----BEGIN CERTIFICATE-----\nfake\n-----END CERTIFICATE-----\n"
+                    .to_string(),
+                paired_at_ms: now_ms,
+            });
+            data.links.insert(
+                peer.id.clone(),
+                ClusterPeerLink {
+                    device_id: peer.id.clone(),
+                    connected: true,
+                    last_seen_age_ms: Some(0),
+                },
+            );
+            return self.build(&mut data);
+        }
+        self.record_wrong(&mut data, &peer);
+        self.build(&mut data)
+    }
+
+    fn connect(&self, device_id: &str) -> ClusterSnapshot {
+        let Ok(mut data) = self.data.lock() else {
+            return self.snapshot();
+        };
+        if let Some(trusted) = data
+            .paired
+            .iter()
+            .find(|peer| peer.device_id == device_id)
+            .cloned()
+        {
+            if data.nearby.iter().any(|peer| peer.id == device_id) {
+                data.links.insert(
+                    device_id.to_string(),
+                    ClusterPeerLink {
+                        device_id: device_id.to_string(),
+                        connected: true,
+                        last_seen_age_ms: Some(0),
+                    },
+                );
+            } else {
+                let asked_at_ms = data.clock.now_ms();
+                data.refused.retain(|p| p.device_id != device_id);
+                data.refused.push(RefusedPeer {
+                    device_id: trusted.device_id,
+                    name: trusted.name,
+                    platform: trusted.platform,
+                    asked_at_ms,
+                    reason: RefusalReason::NotInTrustList,
+                });
+            }
+        }
+        self.build(&mut data)
+    }
+
+    fn disconnect(&self, device_id: &str) -> ClusterSnapshot {
+        if let Ok(mut data) = self.data.lock() {
+            data.links.remove(device_id);
+            return self.build(&mut data);
+        }
+        self.snapshot()
+    }
+
+    fn unpair(&self, device_id: &str) -> ClusterSnapshot {
+        if let Ok(mut data) = self.data.lock() {
+            data.paired.retain(|peer| peer.device_id != device_id);
+            data.links.remove(device_id);
+            return self.build(&mut data);
+        }
+        self.snapshot()
+    }
+}
+
+fn fingerprint_for(device_id: &str) -> String {
+    let digest = format!("{:0>64}", device_id);
+    digest[..64.min(digest.len())].to_string()
+}
+
+/// A laptop/phone identity for tests.
+pub fn fake_this_device(id: &str, name: &str, platform: ClusterPlatform) -> ThisDevice {
+    ThisDevice {
+        id: id.to_string(),
+        short_id: sb_ports::short_id(id),
+        name: name.to_string(),
+        platform,
+        transport: ClusterTransportKind::Unknown,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sb_ports::{
+        ClusterIdentityPort, ClusterLinkPort, ClusterServicePort, DialIntent, LinkOutcome,
+    };
+
+    fn peer(id: &str, platform: ClusterPlatform) -> PeerAdvert {
+        PeerAdvert {
+            id: id.to_string(),
+            name: "Peer".to_string(),
+            platform,
+            proto_version: 1,
+            data_version: 35,
+            port: 47820,
+            addresses: vec!["192.168.0.20".to_string()],
+            transport: ClusterTransportKind::Wifi,
+        }
+    }
+
+    #[test]
+    fn the_trust_double_stores_identity_certificate_peers_and_refusals() {
+        let mut trust = InMemoryClusterTrust::new();
+        assert!(trust.self_identity().unwrap().is_none());
+        assert!(trust.certificate().unwrap().is_none());
+        let device = fake_this_device("abc123", "LP", ClusterPlatform::Laptop);
+        trust.save_self_identity(&device).unwrap();
+        assert_eq!(trust.self_identity().unwrap().unwrap().id, "abc123");
+        trust.save_certificate("pem", "fp").unwrap();
+        assert_eq!(
+            trust.certificate().unwrap(),
+            Some(("pem".to_string(), "fp".to_string()))
+        );
+
+        let paired = TrustedPeer {
+            device_id: "dev-1".to_string(),
+            name: "Phone".to_string(),
+            platform: ClusterPlatform::Phone,
+            cert_fingerprint: "ab".to_string(),
+            cert_pem: "pem".to_string(),
+            paired_at_ms: 1_000,
+        };
+        trust.upsert_paired(&paired).unwrap();
+        assert_eq!(trust.peers().unwrap().len(), 1);
+        // A refused row replaces the paired row of the same device.
+        trust
+            .upsert_refused(&RefusedPeer {
+                device_id: "dev-1".to_string(),
+                name: "Phone".to_string(),
+                platform: ClusterPlatform::Phone,
+                asked_at_ms: 2_000,
+                reason: RefusalReason::CodeExpired,
+            })
+            .unwrap();
+        assert!(trust.peers().unwrap().is_empty());
+        assert_eq!(
+            trust.refused().unwrap()[0].reason,
+            RefusalReason::CodeExpired
+        );
+        // Pairing again clears the refusal; remove_peer clears both lists.
+        trust.upsert_paired(&paired).unwrap();
+        assert!(trust.refused().unwrap().is_empty());
+        trust.seed_paired(paired.clone());
+        assert_eq!(trust.peers().unwrap().len(), 1);
+        trust.remove_peer("dev-1").unwrap();
+        assert!(trust.peers().unwrap().is_empty());
+        assert!(trust.refused().unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_discovery_double_advertises_injects_and_removes() {
+        let mut discovery = InMemoryClusterDiscovery::new();
+        let advert = peer("h1", ClusterPlatform::Laptop);
+        discovery.start(advert.clone()).unwrap();
+        assert_eq!(discovery.advertised().unwrap().id, "h1");
+        assert!(discovery.peers().is_empty());
+        discovery.inject(peer("p1", ClusterPlatform::Phone));
+        discovery.inject(peer("p1", ClusterPlatform::Phone));
+        assert_eq!(discovery.peers().len(), 1, "injecting twice keeps one peer");
+        discovery.remove("p1");
+        assert!(discovery.peers().is_empty());
+        discovery.stop();
+        assert!(discovery.advertised().is_none());
+    }
+
+    #[test]
+    fn the_link_double_scripts_outcomes_and_records_calls() {
+        let mut link = FakeClusterLink::new(47820);
+        assert_eq!(link.listen(47820).unwrap(), 47820);
+        let outcome = LinkOutcome::Refused {
+            peer: peer("p1", ClusterPlatform::Phone),
+            reason: RefusalReason::NotInTrustList,
+        };
+        link.push_accept(outcome.clone());
+        link.push_dial(LinkOutcome::WrongCode { attempts_left: 4 });
+        assert_eq!(link.accept_and_handshake().unwrap(), outcome);
+        assert!(link.accept_and_handshake().is_err());
+        let dialed = link
+            .dial_and_handshake(
+                "192.168.0.20",
+                47820,
+                DialIntent::Pair {
+                    code: "123456".into(),
+                },
+            )
+            .unwrap();
+        assert_eq!(dialed, LinkOutcome::WrongCode { attempts_left: 4 });
+        assert_eq!(link.dials.len(), 1);
+        assert!(
+            link.dial_and_handshake("127.0.0.1", 1, DialIntent::Rejoin)
+                .is_err()
+        );
+        link.send_refuse(RefusalReason::DataVersion).unwrap();
+        assert_eq!(link.refuses, vec![RefusalReason::DataVersion]);
+        link.close();
+        assert_eq!(link.closed, 1);
+    }
+
+    #[test]
+    fn the_identity_and_clock_doubles_answer_the_port_contract() {
+        let mut identity =
+            FakeClusterIdentity::new(fake_this_device("dev-abcd", "LP", ClusterPlatform::Laptop));
+        assert_eq!(identity.ensure_identity().unwrap().short_id, "abcd");
+        let clock = FakeClock::new(5_000);
+        let port: &dyn sb_ports::ClockPort = &clock;
+        assert_eq!(port.epoch_millis(), 5_000);
+        clock.advance_ms(250);
+        assert_eq!(clock.now_ms(), 5_250);
+        clock.set_ms(6_000);
+        assert_eq!(port.monotonic_millis(), 6_000);
+    }
+
+    #[test]
+    fn the_service_double_connects_through_a_missing_nearby_peer_and_unpairs() {
+        let service = FakeClusterService::new(
+            fake_this_device("self", "LP", ClusterPlatform::Laptop),
+            1_000,
+        );
+        let clock = service.clock();
+        assert_eq!(service.snapshot().data_version, 35);
+        service.refresh_discovery();
+        assert_eq!(service.snapshot_reads(), 2);
+
+        // Connect to a paired device that is not nearby: refused row.
+        service.add_paired(TrustedPeer {
+            device_id: "p1".to_string(),
+            name: "Phone".to_string(),
+            platform: ClusterPlatform::Phone,
+            cert_fingerprint: "ab".to_string(),
+            cert_pem: "pem".to_string(),
+            paired_at_ms: 1_000,
+        });
+        let state = service.connect("p1");
+        assert_eq!(state.refused.len(), 1);
+        assert_eq!(state.refused[0].reason, RefusalReason::NotInTrustList);
+        assert!(!state.links.iter().any(|link| link.connected));
+
+        // Nearby again: connect succeeds, disconnect closes, unpair removes.
+        service.add_nearby(peer("p1", ClusterPlatform::Phone));
+        let state = service.connect("p1");
+        assert!(state.links.iter().any(|link| link.connected));
+        let state = service.disconnect("p1");
+        assert!(state.links.is_empty());
+        let state = service.unpair("p1");
+        assert!(state.paired.is_empty());
+        // A wrong code with no session is refused as not in the trust list.
+        let state = service.pair_with_code("p1", "000000");
+        assert!(state.paired.is_empty());
+        assert!(
+            state
+                .refused
+                .iter()
+                .any(|row| row.reason == RefusalReason::NotInTrustList)
+        );
+        assert_eq!(clock.now_ms(), 1_000);
+        // Pairing unknown device leaves the state untouched.
+        let state = service.pair_with_code("unknown-device", "000000");
+        assert!(state.paired.is_empty());
+    }
+}

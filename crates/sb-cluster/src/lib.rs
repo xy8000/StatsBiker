@@ -1,0 +1,91 @@
+//! `sb-cluster` — the LAN cluster adapter at layer 3 (Cluster-Sync-MVP,
+//! CLU-01, CLU-02, CLU-22, PLT-07, PLT-08, PLT-13, PLT-20).
+//!
+//! What it implements behind `sb_ports::cluster`:
+//!
+//! * **discovery** — `mdns-sd` on the desktop (`discovery::linux`), service
+//!   `_statsbiker._tcp.local.`, TXT `id`/`name`/`platform`/`proto`/`data`/
+//!   `transport`, 3 s expiry. No mDNS stack on Android; the NSD bridge lands
+//!   behind the same port in `sb-adapter-android` (card 4).
+//! * **transport** — TCP with mutual TLS (`rustls` 0.23 + `aws-lc-rs`,
+//!   self-signed 10-year device certificate from `rcgen`), certificate pin as
+//!   SHA-256 of the DER, JSON frames ≤ 4 KiB (`protocol`).
+//! * **pairing/trust** — six-digit code, 120 s window, rolls every 30 s,
+//!   five wrong codes invalidate the session, SPAKE2 (`spake2` 0.4) binds the
+//!   code to the TLS certificates, both sides pin after the code matched,
+//!   paired devices rejoin without a code (`trust`, `service`).
+//!
+//! Everything is synchronous and blocking: no `tokio`, no async runtime — the
+//! `sim` graph stays free of one (architecture gate, plan §5.1).
+//!
+//! ```text
+//! ClusterService::open(config, trust_store, secrets, discovery, clock)
+//!     ├─ ensure_device_identity   identity (store + OS keystore key)
+//!     ├─ listener 47820 / OS port + discovery advert (SRV = real port)
+//!     └─ ClusterServicePort: snapshot, start/cancel_pairing, pair_with_code,
+//!        connect, disconnect, unpair
+//! ```
+
+#![forbid(unsafe_code)]
+
+pub mod discovery;
+pub mod identity;
+pub mod protocol;
+pub mod service;
+pub mod transport;
+pub mod trust;
+
+pub use identity::{DeviceIdentity, ensure_device_identity};
+pub use service::{ClusterConfig, ClusterService};
+pub use trust::{PairingSession, derive_code};
+
+/// Deterministic, advanceable clock for the timeout and roll tests (the
+/// testkit's `ManualClock` keeps its epoch fixed).
+pub mod test_support {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    use sb_ports::ClockPort;
+
+    /// A clock whose epoch and monotonic counters advance by hand.
+    #[derive(Debug, Clone)]
+    pub struct StepClock {
+        epoch_ms: Arc<AtomicU64>,
+        mono_ms: Arc<AtomicU64>,
+    }
+
+    impl StepClock {
+        pub fn new(epoch_ms: u64) -> Self {
+            Self {
+                epoch_ms: Arc::new(AtomicU64::new(epoch_ms)),
+                mono_ms: Arc::new(AtomicU64::new(0)),
+            }
+        }
+
+        /// Set the wall-clock epoch.
+        pub fn set_epoch_ms(&self, epoch_ms: u64) {
+            self.epoch_ms.store(epoch_ms, Ordering::SeqCst);
+        }
+
+        /// Advance both the wall-clock epoch and the monotonic counter.
+        pub fn advance(&self, delta_ms: u64) {
+            self.epoch_ms.fetch_add(delta_ms, Ordering::SeqCst);
+            self.mono_ms.fetch_add(delta_ms, Ordering::SeqCst);
+        }
+
+        /// The current epoch.
+        pub fn epoch_ms(&self) -> u64 {
+            self.epoch_ms.load(Ordering::SeqCst)
+        }
+    }
+
+    impl ClockPort for StepClock {
+        fn epoch_millis(&self) -> u64 {
+            self.epoch_ms.load(Ordering::SeqCst)
+        }
+
+        fn monotonic_millis(&self) -> u64 {
+            self.mono_ms.load(Ordering::SeqCst)
+        }
+    }
+}

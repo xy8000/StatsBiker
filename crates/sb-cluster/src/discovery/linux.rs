@@ -1,0 +1,307 @@
+//! The desktop discovery adapter over `mdns-sd` 0.23.1 (CLU-01, PLT-20,
+//! plan §5.2). Advertises and browses `_statsbiker._tcp.local.` on the local
+//! multicast group; no server and no internet are contacted.
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use mdns_sd::{Receiver, ServiceDaemon, ServiceEvent, ServiceInfo};
+use sb_ports::{
+    CLUSTER_SERVICE_TYPE, ClockPort, ClusterDiscoveryPort, ClusterTransportKind, PeerAdvert,
+    PortError,
+};
+
+use super::{PEER_TTL_MS, build_txt_properties, host_name, instance_name, parse_txt};
+
+/// One discovered peer with the instant it was last resolved.
+#[derive(Debug, Clone)]
+struct DiscoveredEntry {
+    fullname: String,
+    advert: PeerAdvert,
+    last_seen_ms: i64,
+}
+
+/// The `mdns-sd` discovery adapter: `start` registers the advert and browses
+/// the same service type; a receiver thread turns `ServiceResolved` /
+/// `ServiceRemoved` events into the peer list, and `peers()` expires every
+/// entry older than [`PEER_TTL_MS`].
+pub struct MdnsDiscovery {
+    daemon: Option<ServiceDaemon>,
+    registered: Option<String>,
+    entries: Arc<Mutex<Vec<DiscoveredEntry>>>,
+    clock: Arc<dyn ClockPort + Send + Sync>,
+    own_id: String,
+}
+
+impl MdnsDiscovery {
+    /// A stopped adapter reading time from `clock`.
+    pub fn new(clock: Arc<dyn ClockPort + Send + Sync>) -> Self {
+        Self {
+            daemon: None,
+            registered: None,
+            entries: Arc::new(Mutex::new(Vec::new())),
+            clock,
+            own_id: String::new(),
+        }
+    }
+
+    /// Every entry currently held, expired ones included (test/diagnostics
+    /// view of the cache before the expiry filter).
+    pub fn cached_count(&self) -> usize {
+        self.entries.lock().map(|guard| guard.len()).unwrap_or(0)
+    }
+}
+
+impl Drop for MdnsDiscovery {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+fn mdns_error(context: &str, error: impl std::fmt::Display) -> PortError {
+    PortError::Cluster(format!("mdns {context}: {error}"))
+}
+
+/// Build the advertised `ServiceInfo` from an advert: instance `sb-<short
+/// id>`, host `sb-<short id>.local.`, SRV port from the advert, the six TXT
+/// properties, host addresses announced automatically.
+pub fn service_info_for(advert: &PeerAdvert) -> Result<ServiceInfo, PortError> {
+    let instance = instance_name(advert);
+    let host = host_name(advert);
+    let properties = build_txt_properties(advert);
+    let properties: Vec<mdns_sd::TxtProperty> =
+        properties.iter().map(mdns_sd::TxtProperty::from).collect();
+    let info = ServiceInfo::new(
+        CLUSTER_SERVICE_TYPE,
+        &instance,
+        &host,
+        "",
+        advert.port,
+        properties,
+    )
+    .map_err(|error| mdns_error("service info", error))?;
+    Ok(info.enable_addr_auto())
+}
+
+/// Turn one resolved service into a [`PeerAdvert`] (TXT record, SRV port,
+/// IPv4 addresses), or `None` for a record that is not a StatsBiker device.
+pub fn peer_from_resolved(resolved: &mdns_sd::ResolvedService) -> Option<PeerAdvert> {
+    let parsed = parse_txt(|key| resolved.get_property_val_str(key).map(str::to_string))?;
+    let mut addresses: Vec<String> = resolved
+        .get_addresses_v4()
+        .into_iter()
+        .map(|address| address.to_string())
+        .collect();
+    addresses.sort();
+    Some(PeerAdvert {
+        id: parsed.id,
+        name: parsed.name,
+        platform: parsed.platform,
+        proto_version: parsed.proto_version,
+        data_version: parsed.data_version,
+        port: resolved.get_port(),
+        addresses,
+        transport: parsed.transport,
+    })
+}
+
+fn remember(
+    entries: &Arc<Mutex<Vec<DiscoveredEntry>>>,
+    fullname: &str,
+    advert: PeerAdvert,
+    now_ms: i64,
+) {
+    let Ok(mut guard) = entries.lock() else {
+        return;
+    };
+    if let Some(entry) = guard.iter_mut().find(|entry| entry.advert.id == advert.id) {
+        entry.fullname = fullname.to_string();
+        entry.advert = advert;
+        entry.last_seen_ms = now_ms;
+        return;
+    }
+    guard.push(DiscoveredEntry {
+        fullname: fullname.to_string(),
+        advert,
+        last_seen_ms: now_ms,
+    });
+}
+
+fn forget(entries: &Arc<Mutex<Vec<DiscoveredEntry>>>, fullname: &str) {
+    if let Ok(mut guard) = entries.lock() {
+        guard.retain(|entry| entry.fullname != fullname);
+    }
+}
+
+impl ClusterDiscoveryPort for MdnsDiscovery {
+    fn start(&mut self, advert: PeerAdvert) -> Result<(), PortError> {
+        self.stop();
+        self.own_id = advert.id.clone();
+        self.entries.lock().map(|mut guard| guard.clear()).ok();
+        let daemon = ServiceDaemon::new().map_err(|error| mdns_error("daemon", error))?;
+        let info = service_info_for(&advert)?;
+        let fullname = info.get_fullname().to_string();
+        let receiver: Receiver<ServiceEvent> = daemon
+            .browse(CLUSTER_SERVICE_TYPE)
+            .map_err(|error| mdns_error("browse", error))?;
+        daemon
+            .register(info)
+            .map_err(|error| mdns_error("register", error))?;
+
+        let entries = self.entries.clone();
+        let clock = self.clock.clone();
+        let own_id = advert.id.clone();
+        std::thread::spawn(move || {
+            loop {
+                match receiver.recv_timeout(Duration::from_millis(200)) {
+                    Ok(ServiceEvent::ServiceResolved(resolved)) => {
+                        if let Some(advert) = peer_from_resolved(&resolved) {
+                            if advert.id == own_id {
+                                continue;
+                            }
+                            let now_ms = clock.epoch_millis() as i64;
+                            remember(&entries, resolved.get_fullname(), advert, now_ms);
+                        }
+                    }
+                    Ok(ServiceEvent::ServiceRemoved(_service_type, removed_fullname)) => {
+                        forget(&entries, &removed_fullname);
+                    }
+                    Ok(_) => {}
+                    Err(mdns_sd::RecvTimeoutError::Timeout) => {}
+                    Err(_) => break,
+                }
+            }
+        });
+
+        self.daemon = Some(daemon);
+        self.registered = Some(fullname);
+        Ok(())
+    }
+
+    fn stop(&mut self) {
+        if let Some(daemon) = self.daemon.take() {
+            if let Some(fullname) = self.registered.take() {
+                let _ = daemon.unregister(&fullname);
+            }
+            let _ = daemon.shutdown();
+        }
+        if let Ok(mut guard) = self.entries.lock() {
+            guard.clear();
+        }
+    }
+
+    fn peers(&self) -> Vec<PeerAdvert> {
+        let now_ms = self.clock.epoch_millis() as i64;
+        let Ok(mut guard) = self.entries.lock() else {
+            return Vec::new();
+        };
+        guard.retain(|entry| {
+            let age = now_ms - entry.last_seen_ms;
+            (0..=PEER_TTL_MS).contains(&age) && entry.advert.id != self.own_id
+        });
+        guard.iter().map(|entry| entry.advert.clone()).collect()
+    }
+}
+
+/// The transport word is advertised as the local link class, or `unknown`
+/// when it cannot be read (the service fills the real value).
+pub fn advertised_transport(transport: Option<ClusterTransportKind>) -> ClusterTransportKind {
+    transport.unwrap_or(ClusterTransportKind::Unknown)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sb_ports::{ClusterPlatform, short_id};
+
+    fn advert() -> PeerAdvert {
+        PeerAdvert {
+            id: "9c1f2a3b4c5d6e7f8091a2b3c4d5e8f3c".to_string(),
+            name: "LP-XPS 15".to_string(),
+            platform: ClusterPlatform::Laptop,
+            proto_version: 1,
+            data_version: 35,
+            port: 47820,
+            addresses: Vec::new(),
+            transport: ClusterTransportKind::Wifi,
+        }
+    }
+
+    #[test]
+    fn the_service_info_carries_the_service_type_instance_host_srv_port_and_txt() {
+        let info = service_info_for(&advert()).unwrap();
+        assert_eq!(info.get_fullname(), "sb-8f3c._statsbiker._tcp.local.");
+        assert_eq!(info.get_hostname(), "sb-8f3c.local.");
+        assert_eq!(info.get_port(), 47820);
+        assert_eq!(info.get_property_val_str("id"), Some(advert().id.as_str()));
+        assert_eq!(info.get_property_val_str("name"), Some("LP-XPS 15"));
+        assert_eq!(info.get_property_val_str("platform"), Some("laptop"));
+        assert_eq!(info.get_property_val_str("proto"), Some("1"));
+        assert_eq!(info.get_property_val_str("data"), Some("35"));
+        assert_eq!(info.get_property_val_str("transport"), Some("wifi"));
+        assert_eq!(short_id(&advert().id), "8f3c");
+    }
+
+    #[test]
+    fn an_empty_name_is_advertised_as_statsbiker() {
+        let mut advert = advert();
+        advert.name = "  ".to_string();
+        let info = service_info_for(&advert).unwrap();
+        assert_eq!(info.get_property_val_str("name"), Some("StatsBiker"));
+    }
+
+    #[test]
+    fn the_cache_forgets_the_own_device_and_after_the_three_second_ttl() {
+        let clock = Arc::new(crate::test_support::StepClock::new(1_000));
+        let mut discovery = MdnsDiscovery::new(clock.clone());
+        discovery.own_id = "own-0000".to_string();
+        remember(
+            &discovery.entries,
+            "sb-own-0000._statsbiker._tcp.local.",
+            advert_with_id("own-0000"),
+            1_000,
+        );
+        remember(
+            &discovery.entries,
+            "sb-8f3c._statsbiker._tcp.local.",
+            advert(),
+            1_000,
+        );
+        let peers = discovery.peers();
+        assert_eq!(peers.len(), 1, "the own advert never appears as a peer");
+        assert_eq!(peers[0].id, advert().id);
+        clock.advance(2_999);
+        assert_eq!(discovery.peers().len(), 1, "still inside the 3 s TTL");
+        clock.advance(2);
+        assert!(discovery.peers().is_empty(), "expired after 3001 ms");
+        assert_eq!(discovery.cached_count(), 0);
+    }
+
+    fn advert_with_id(id: &str) -> PeerAdvert {
+        PeerAdvert {
+            id: id.to_string(),
+            ..advert()
+        }
+    }
+
+    #[test]
+    fn the_cache_remembers_by_id_and_forgets_by_fullname() {
+        let clock: Arc<dyn ClockPort + Send + Sync> =
+            Arc::new(crate::test_support::StepClock::new(1_000));
+        let entries: Arc<Mutex<Vec<DiscoveredEntry>>> = Arc::new(Mutex::new(Vec::new()));
+        let mut peer = advert();
+        peer.addresses = vec!["192.168.0.10".to_string()];
+        remember(
+            &entries,
+            "sb-8f3c._statsbiker._tcp.local.",
+            peer.clone(),
+            1_000,
+        );
+        remember(&entries, "sb-8f3c._statsbiker._tcp.local.", peer, 2_500);
+        assert_eq!(entries.lock().unwrap().len(), 1);
+        assert_eq!(entries.lock().unwrap()[0].last_seen_ms, 2_500);
+        forget(&entries, "sb-8f3c._statsbiker._tcp.local.");
+        assert!(entries.lock().unwrap().is_empty());
+        assert_eq!(clock.epoch_millis(), 1_000);
+    }
+}

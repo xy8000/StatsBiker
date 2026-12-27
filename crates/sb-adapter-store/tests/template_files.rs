@@ -524,6 +524,8 @@ fn legacy_store_at_26(dir: &TempDir, starter_files: &[(&str, &str)]) {
     raw.execute("DROP TABLE schema_history", []).unwrap();
     raw.execute("DROP TABLE setup_state", []).unwrap();
     raw.execute("DROP TABLE sync_field_mapping", []).unwrap();
+    raw.execute("DROP TABLE cluster_peers", []).unwrap();
+    raw.execute("DROP TABLE cluster_self", []).unwrap();
     undo_import_provenance(&raw);
     raw.execute("INSERT OR IGNORE INTO library_seed (id) VALUES (1)", [])
         .unwrap();
