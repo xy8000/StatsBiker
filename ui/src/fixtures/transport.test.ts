@@ -16,11 +16,12 @@ import {
   PAIR_SLOW_MS,
   createFixtureTransport,
   fixtureRetentionPolicy,
+  fixtureUnfinishedRideId,
   isFixtureSetName,
   nextBlockAnswer,
   withControlMode
 } from "./transport";
-import { capabilities, setTransport, type AthleteSettingsDto, type CapabilitiesDto, type ConnectionLogExportDto, type ConnectionLogPreviewDto, type DeleteRideResultDto, type DeviceLineDto, type DevicesDto, type DiagnosticsDto, type DuplicateCandidateDto, type ExportPreviewDto, type ExportResultDto, type HistoryDto, type HomeDto, type MergeResultDto, type PreRideDto, type RetentionPreviewDto, type RetentionStateDto, type SaveSettingsAnswerDto, type ScanResultDto, type SessionStateDto, type SetupDto, type SummaryDto, type SyncAuditDto, type SyncConflictDto, type SyncProbeDto, type SyncStatusDto, type SyncSwitchesDto, type WorkoutLibraryDto } from "../ipc";
+import { capabilities, homeState, setTransport, startFresh, type AthleteSettingsDto, type CapabilitiesDto, type ConnectionLogExportDto, type ConnectionLogPreviewDto, type DeleteRideResultDto, type DeviceLineDto, type DevicesDto, type DiagnosticsDto, type DuplicateCandidateDto, type ExportPreviewDto, type ExportResultDto, type HistoryDto, type HomeDto, type MergeResultDto, type PreRideDto, type RetentionPreviewDto, type RetentionStateDto, type SaveSettingsAnswerDto, type ScanResultDto, type SessionStateDto, type SetupDto, type SummaryDto, type SyncAuditDto, type SyncConflictDto, type SyncProbeDto, type SyncStatusDto, type SyncSwitchesDto, type WorkoutLibraryDto } from "../ipc";
 
 /** The Tauri command names ipc.ts wraps: every `invoke<Dto>("command"` call. */
 function wrappedCommands(): string[] {
@@ -73,7 +74,8 @@ describe("fixture transport", () => {
       "cluster-empty",
       "cluster-pairing",
       "cluster-connected",
-      "cluster-refused"
+      "cluster-refused",
+      "unfinished"
     ]);
     expect(isFixtureSetName("default")).toBe(true);
     expect(isFixtureSetName("notice")).toBe(true);
@@ -1283,6 +1285,26 @@ describe("fixture transport", () => {
     const afterRejected = (await rejected("disconnect")) as SyncStatusDto;
     expect(afterRejected.credential.state).toBe("none");
     expect(afterRejected.queue.map((row) => row.httpStatus)).toEqual([401]);
+  });
+
+  it("adds the unfinished fixture set (issue 462 finding 11): the waiting ride id clears after start_fresh", async () => {
+    setTransport(createFixtureTransport("unfinished"));
+    const home = await homeState();
+    expect(home.unfinishedRideId).toBe("ride-2026-12-15-01");
+    expect(home.canFreeRide).toBe(false);
+
+    await startFresh();
+    const after = await homeState();
+    expect(after.unfinishedRideId).toBeNull();
+    expect(after.canFreeRide).toBe(true);
+
+    expect(fixtureUnfinishedRideId(null)).toBeNull();
+    expect(fixtureUnfinishedRideId({ unfinishedRideId: "" })).toBeNull();
+    expect(fixtureUnfinishedRideId({ unfinishedRideId: "r1" })).toBe("r1");
+
+    // The default set never carries one.
+    setTransport(createFixtureTransport("default"));
+    expect((await homeState()).unfinishedRideId).toBeNull();
   });
 
   it("rejects a command without a fixture as a non-retryable ErrorDto", async () => {

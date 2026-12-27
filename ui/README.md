@@ -5471,3 +5471,73 @@ caption top 66.0 / 66.0 at every width and for `setup-rows` (max HR set) and
   DTO still carries no per-destination conflict count beyond the queue rows —
   `destinationCounts` counts the Strava/Garmin queue rows for their sheets,
   Intervals.icu keeps the status's aggregate `queuedCount`/`conflictCount`.
+
+## Unfinished-ride offer at the top + gated start paths (issue 462, finding 11)
+
+A ride a crash or kill left unfinished is recovered at shell start (DATA-01,
+BE-27); `go` and `start_free_ride` refuse with `AppError::UnfinishedRide`
+("an unfinished ride (<id>) is waiting: resume it or start fresh") until the
+athlete resumes it or starts fresh. The UI makes that a visible blocking state
+on every start path; the core's refusal stays the backstop unchanged.
+
+- **One shared block** `<sb-unfinished-ride-offer>`
+  (`ui/src/lib/unfinishedRideOffer.ts` + `.css`, non-contract like the tab bar
+  and the menu): the copy (`components.unfinishedRideOffer.title/body/resume/
+  startFresh`), the surface box and the two contract `ButtonSecondary` actions
+  emitting the bubbling `sb-action` `resume` / `startFresh`. The `ride-id`
+  prop reflects the waiting ride id (`data-ride-id` for e2e). The buttons never
+  call a command: the screen that mounts the offer re-emits the same routed
+  actions Home always emitted (`resume` → `{ route: "workout", rideId }`,
+  `startFresh` → `{ route: "choose" }`), so the shell keeps its one handler.
+  The module also carries `fetchUnfinishedRideId()` (the tolerant
+  `home_state().unfinishedRideId` read the start screens make on mount) and
+  `unfinishedRideIdFromError()` (reads the ride id out of the core's
+  refusal text — `ErrorDto` carries no code).
+- **01 Home** (`screens/Home.ts`): the offer is the FIRST block of the body —
+  offer → actions → planned → devices — and while it waits the start entries
+  are inoperable: `Start workout` disabled, `Free ride` disabled (and absent,
+  `canFreeRide` is already false), the planned tile carries no action.
+- **The start screens** (`ChooseWorkout`, `PreRideCheck`, `RideStart`,
+  `FreeRideStart`) each read `home_state` on mount (tolerant: a failed read
+  counts as "none waiting") and, while `unfinishedRideId !== null`, show the
+  offer in place of their selectable content — no library rows / detail /
+  `Choose` (wide footer primary hidden; ISSUE-458's phone tab bar stays), no
+  plan / mode control / devices / GO (footer hidden, GO disabled), no option
+  cards (the `ride` tab bar stays), no countdown / `Start` — and emit no
+  `openWorkout` / `choose` / `set_repeats` / `importWorkouts` / `go` / `mode` /
+  `ftpDecrease` / `ftpIncrease` / `chooseWorkout` / `freeRide` /
+  `startCountdown` action. A stray action is dropped.
+- **The shell** (`app.ts`): `#unfinishedRideId` remembers the waiting ride
+  (`home_state` read right before a start command, or the ride id in the core's
+  refusal). `runGo` and `runStartFreeRide` read `home_state` first: a waiting
+  ride never reaches `go` / `start_free_ride` — the shell routes Home, whose
+  offer is visible at the top (already on Home → the screen is re-mounted for
+  a fresh read). A racing refusal (`unfinishedRideIdFromError`) becomes the
+  same offer, never the shell error state. `runResumeUnfinishedRide` clears the
+  marker and lands on `workout`; `runStartFresh` clears it and, when already on
+  the gated chooser, re-mounts the screen so its `home_state` read lets the
+  library through (otherwise it navigates to `choose` as before).
+- **Boot flow**: a deep link to `choose` / `preRide` / `rideStart` /
+  `freeRideStart` boots into the gated screen showing the offer; Home boots
+  with the offer above the actions. No raw `unfinished ride … is waiting`
+  message reaches the shell error state from these paths.
+- **Fixtures**: `ui/tests/fixtures/home-state-unfinished.json` (the default
+  home DTO with `unfinishedRideId: "ride-2026-12-15-01"`, `canFreeRide: false`)
+  and the `unfinished` fixture set (`?route=home&fixture=unfinished`), whose
+  harness answers `home_state` from a remembered ride id and clears it after
+  `resume_unfinished_ride` / `start_fresh` (like the core). `FIXTURE_SETS`
+  gained `unfinished`; `fixtureUnfinishedRideId()` is exported for the tests.
+- **Tests**: `Home.test.ts` (block order, disabled entries, offer actions),
+  gate tests in `ChooseWorkout.test.ts` / `PreRideCheck.test.ts` /
+  `RideStart.test.ts` / `FreeRideStart.test.ts` (offer shown, no command, no
+  start action; wide compositions; tolerant read), `app-live.test.ts` (GO and
+  `start_free_ride` blocked, racing refusal → offer, Start fresh re-read,
+  Resume from a gated chooser), `fixtures/transport.test.ts` (the `unfinished`
+  set), `tests/border-fill-css.test.ts` (the moved box), and the e2e
+  `e2e/unfinished-ride.spec.ts` (Home top offer, gated Workouts tab + Start
+  fresh reload, deep-linked pre-ride/Ride start/free-ride step, wide chooser,
+  Resume into the ride).
+- Recorded: the `AppError` variant is `UnfinishedRide(String)` (the review
+  note's `UnfinishedRideWaiting`); `ErrorDto` has no error code, so the shell
+  matches the refusal text. The offer keeps the existing secondary-secondary
+  button pair (the view keeps its one primary on `Start workout`).

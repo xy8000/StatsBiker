@@ -39,7 +39,7 @@ const BOXES: readonly BoxCase[] = [
     selector: /\.sb-screen-history__template-menu\s*\{/,
     fill: "raised"
   },
-  { file: "src/screens/Home.css", selector: /\.sb-screen-home__unfinished\s*\{/, fill: "surface" },
+  { file: "src/lib/unfinishedRideOffer.css", selector: /\.sb-unfinished-offer\s*\{/, fill: "surface" },
   { file: "src/screens/PreRideCheck.css", selector: /\.sb-screen-pre-ride-check__plan\s*\{/, fill: "surface" },
   {
     file: "src/screens/PreRideCheck.css",

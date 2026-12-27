@@ -35,6 +35,9 @@ import { LaptopShell } from "./components/LaptopShell";
 import { NAV_RAIL_ACTION, type NavRailDeviceRow } from "./components/NavRail";
 import { t, type StringKey } from "./copy/strings";
 import { railDeviceRows } from "./lib/deviceRail";
+import {
+  unfinishedRideIdFromError
+} from "./lib/unfinishedRideOffer";
 import { createFixtureTransport } from "./fixtures/transport";
 import {
   athleteSettings,
@@ -42,6 +45,7 @@ import {
   devicesState,
   finishRide,
   go,
+  homeState,
   leaveApp,
   nextBlock,
   noticeAction,
@@ -470,6 +474,12 @@ export class SbAppShell extends SbElement {
   // the Ride nav item / tab returns to that ride instead of starting a new
   // free ride.
   #rideActive = false;
+  // The unfinished ride a crash or kill left behind (issue 462 finding 11, DATA-01):
+  // `home_state().unfinishedRideId` read right before a start command, or the
+  // ride id the core's refusal names. While set, `go` and `start_free_ride`
+  // are never sent — the shell shows the offer (Home) instead. Cleared by
+  // Resume and Start fresh.
+  #unfinishedRideId: string | null = null;
   // The athlete's own display name (operator request 2026-12-20): read once
   // at boot from `athlete_settings` and updated when the Settings screen
   // reports a save; the wide navigation rail shows it only while non-empty.
@@ -693,6 +703,7 @@ export class SbAppShell extends SbElement {
     this.#intentQueue = [];
     this.#pendingScale = 0;
     this.#lastSession = null;
+    this.#unfinishedRideId = null;
 
     if (!isRoute(this.#route)) {
       const error: ErrorDto = { message: `unknown route: ${this.#route}`, retryable: false };
@@ -1302,15 +1313,19 @@ export class SbAppShell extends SbElement {
    * GO (tap 3, PLT-15): call `go` — the core writes the first target, opens the
    * ride record, starts its 1 Hz tick thread and answers with the running
    * snapshot — then enter the workout route seeded with that snapshot. The
-   * 100 ms `session_state` poll takes over from there. A refusal (no workout
-   * selected, wrong state) lands in the shell's error state with the core's
-   * message.
+   * 100 ms `session_state` poll takes over from there.
+   *
+   * issue 462 finding 11: while an unfinished ride waits, the command is never
+   * sent — `home_state` is read first and a waiting ride routes to Home, whose
+   * offer carries Resume / Start fresh. A refusal that still names an
+   * unfinished ride (a race) becomes the same offer, never the error state.
    */
   private async runGo(controlMode?: GoControlMode): Promise<void> {
     if (this.#commandBusy) return;
     const token = this.#bootToken;
     this.#commandBusy = true;
     try {
+      if (!(await this.#startAllowed(token))) return;
       const snapshot = await go(controlMode);
       if (token !== this.#bootToken || !this.#connected) return;
       this.#rideActive = true;
@@ -1322,7 +1337,7 @@ export class SbAppShell extends SbElement {
         this.#paint(snapshot);
       }
     } catch (error: unknown) {
-      if (token === this.#bootToken) this.#fail(token, toErrorDto(error), "go");
+      this.#failStartCommand(token, error, "go");
     } finally {
       this.#endCommand();
     }
@@ -1332,13 +1347,16 @@ export class SbAppShell extends SbElement {
    * Free ride (WKT-26, BE-22): the Home entry calls `start_free_ride` — no
    * plan, SIM with manual resistance and no target — then enters the workout
    * route seeded with the running snapshot the command answers, exactly like
-   * GO. A refusal (e.g. a ride already running) lands in the error state.
+   * GO. A refusal (e.g. a ride already running) lands in the error state —
+   * except the unfinished-ride refusal (issue 462 finding 11), which is checked
+   * before the command and routed to the offer like GO.
    */
   private async runStartFreeRide(): Promise<void> {
     if (this.#commandBusy) return;
     const token = this.#bootToken;
     this.#commandBusy = true;
     try {
+      if (!(await this.#startAllowed(token))) return;
       const snapshot = await startFreeRide();
       if (token !== this.#bootToken || !this.#connected) return;
       this.#rideActive = true;
@@ -1348,10 +1366,91 @@ export class SbAppShell extends SbElement {
         this.#paint(snapshot);
       }
     } catch (error: unknown) {
-      if (token === this.#bootToken) this.#fail(token, toErrorDto(error), "start_free_ride");
+      this.#failStartCommand(token, error, "start_free_ride");
     } finally {
       this.#endCommand();
     }
+  }
+
+  /**
+   * The start-command gate (issue 462 finding 11): read the unfinished-ride marker
+   * and answer whether a start command (`go`, `start_free_ride`) may run. A
+   * waiting ride shows the offer and answers false — the command is never
+   * sent; a boot that moved on while reading answers false without a word.
+   */
+  async #startAllowed(token: number): Promise<boolean> {
+    const blocked = await this.#blockingUnfinishedRide();
+    if (token !== this.#bootToken || !this.#connected) return false;
+    if (blocked === null) return true;
+    this.showUnfinishedRide();
+    return false;
+  }
+
+  /**
+   * The unfinished ride blocking every start path (issue 462 finding 11, DATA-01):
+   * `home_state().unfinishedRideId` read before a start command, tolerant — a
+   * failed read falls back to the last known marker (null when no read ever
+   * saw one), so the gate never turns a read failure into a refusal.
+   */
+  async #blockingUnfinishedRide(): Promise<string | null> {
+    try {
+      const dto = await homeState();
+      this.#unfinishedRideId =
+        typeof dto.unfinishedRideId === "string" ? dto.unfinishedRideId : null;
+    } catch {
+      // Tolerant: the last known marker stands.
+    }
+    return this.#unfinishedRideId;
+  }
+
+  /**
+   * A start command (`go`, `start_free_ride`) failed: the ordinary refusal
+   * lands in the shell's error state with the core's message — an answer that
+   * arrives after the boot moved on is dropped, and a refusal that names an
+   * unfinished ride (a race with the gate, issue 462 finding 11) becomes the
+   * offer instead.
+   */
+  #failStartCommand(token: number, error: unknown, action: string): void {
+    if (token !== this.#bootToken) return;
+    if (this.#handleUnfinishedRefusal(error)) return;
+    this.#fail(token, toErrorDto(error), action);
+  }
+
+  /**
+   * A start command that was refused because an unfinished ride waits (a race
+   * with the gate): remember the ride id and show the offer instead of the
+   * error state. Answers whether the refusal was answered here.
+   */
+  #handleUnfinishedRefusal(error: unknown): boolean {
+    const rideId = unfinishedRideIdFromError(toErrorDto(error));
+    if (rideId === null) return false;
+    this.#unfinishedRideId = rideId;
+    this.showUnfinishedRide();
+    return true;
+  }
+
+  /**
+   * Make the unfinished ride visible (issue 462 finding 11): route to Home, whose
+   * screen reads `home_state` and renders the offer at the top of the content.
+   * When the shell already stands on Home, the screen is re-mounted so its
+   * read runs again.
+   */
+  private showUnfinishedRide(): void {
+    if (this.#route === "home") this.#reloadMountedScreen();
+    else this.navigate("home");
+  }
+
+  /**
+   * Unmount and re-mount the current route's screen: the gate screens read
+   * `home_state` on mount, so a fresh mount re-reads state the shell changed
+   * (Start fresh while the gated chooser is on screen, issue 462 finding 11).
+   */
+  #reloadMountedScreen(): void {
+    this.#stopPoll();
+    this.#mountedScreen?.unmount();
+    this.#mounted = null;
+    this.#mountedScreen = null;
+    this.requestRender();
   }
 
   /**
@@ -1367,6 +1466,7 @@ export class SbAppShell extends SbElement {
     try {
       const snapshot = await resumeUnfinishedRide(rideId);
       if (token !== this.#bootToken || !this.#connected) return;
+      this.#unfinishedRideId = null;
       this.#rideActive = true;
       this.navigate("workout");
       await Promise.resolve();
@@ -1383,7 +1483,9 @@ export class SbAppShell extends SbElement {
   /**
    * Start fresh on the unfinished-ride banner (DATA-01, BE-27):
    * `start_fresh` finalises the recovered ride before anything new can be
-   * minted; the chooser then opens, as the Home action's route asks.
+   * minted; the chooser then opens, as the Home action's route asks. Coming
+   * from a gated chooser (issue 462 finding 11) the mounted screen is re-mounted
+   * so its `home_state` read sees the now-resolved state.
    */
   private async runStartFresh(): Promise<void> {
     if (this.#commandBusy) return;
@@ -1393,7 +1495,9 @@ export class SbAppShell extends SbElement {
       await startFresh();
       if (token !== this.#bootToken || !this.#connected) return;
       this.#rideActive = false;
-      this.navigate("choose");
+      this.#unfinishedRideId = null;
+      if (this.#route === "choose") this.#reloadMountedScreen();
+      else this.navigate("choose");
     } catch (error: unknown) {
       if (token === this.#bootToken) this.#fail(token, toErrorDto(error), "start_fresh");
     } finally {

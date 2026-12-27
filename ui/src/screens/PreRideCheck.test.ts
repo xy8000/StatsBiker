@@ -1337,3 +1337,108 @@ describe("Pre-ride Bluetooth contention note (issue 286)", () => {
     expect(lines[1]?.querySelector(".sb-screen-pre-ride-check__device-note")).toBeNull();
   });
 });
+
+describe("pre-ride check unfinished-ride gate (issue 462 finding 11)", () => {
+  it("shows the offer instead of plan/mode/devices/GO and emits no go while a ride waits", async () => {
+    setTransport(createFixtureTransport("unfinished"));
+    const { screen, routed, own } = mountScreen();
+    await flush();
+    await flush();
+
+    expect(screen.unfinishedRideId).toBe("ride-2026-12-15-01");
+    const offer = screen.querySelector("sb-unfinished-ride-offer");
+    expect(offer).not.toBeNull();
+    expect(offer?.getAttribute("ride-id")).toBe("ride-2026-12-15-01");
+
+    // The plan, the mode control and the devices are not in the DOM.
+    expect(screen.querySelector(".sb-screen-pre-ride-check__body")).toBeNull();
+    expect(screen.querySelector(".sb-screen-pre-ride-check__plan")).toBeNull();
+    expect(screen.querySelector("sb-segmented-control")).toBeNull();
+    // GO's footer is hidden and the button is disabled: nothing starts.
+    const footer = screen.querySelector<HTMLElement>(".sb-screen-pre-ride-check__footer");
+    expect(footer?.hidden).toBe(true);
+    const go = screen.querySelector<HTMLElement>(
+      ".sb-screen-pre-ride-check__footer sb-button-primary"
+    );
+    expect(go?.hasAttribute("disabled")).toBe(true);
+
+    // A stray go / mode / FTP-step action is ignored: nothing emitted, nothing sent.
+    screen.dispatchEvent(
+      new CustomEvent("sb-action", { detail: { name: PRE_RIDE_ACTIONS.go } })
+    );
+    // The mode and FTP actions are dropped from a child target too (the
+    // screen's own re-emits arrive with the same target — those stay ignored
+    // by the self-re-emit guard).
+    offer?.dispatchEvent(
+      new CustomEvent("sb-action", {
+        bubbles: true,
+        detail: { name: PRE_RIDE_ACTIONS.mode, mode: "sim" }
+      })
+    );
+    offer?.dispatchEvent(
+      new CustomEvent("sb-action", {
+        bubbles: true,
+        detail: { name: PRE_RIDE_ACTIONS.ftpDecrease, delta: -5 }
+      })
+    );
+    click(go);
+    await flush();
+    expect(routed).toEqual([]);
+    expect(own).toEqual([]);
+    expect(screen.controlMode).toBe("erg");
+
+    // The offer's two buttons route to the shell's Resume / Start fresh handler.
+    const buttons = [...(offer?.querySelectorAll("sb-button-secondary") ?? [])];
+    expect(buttons.map((button) => button.textContent?.trim())).toEqual([
+      t("components.unfinishedRideOffer.resume"),
+      t("components.unfinishedRideOffer.startFresh")
+    ]);
+    click(buttons[0]);
+    await flush();
+    click(buttons[1]);
+    await flush();
+    expect(routed.map((detail) => ({ ...detail, target: undefined }))).toEqual([
+      { name: "resume", route: "workout", rideId: "ride-2026-12-15-01", target: undefined },
+      { name: "startFresh", route: "choose", target: undefined }
+    ]);
+  });
+
+  it("shows the plan and GO normally when no ride waits", async () => {
+    setTransport(createFixtureTransport("default"));
+    const { screen } = mountScreen();
+    await flush();
+    await flush();
+    expect(screen.querySelector("sb-unfinished-ride-offer")).toBeNull();
+    expect(screen.querySelector(".sb-screen-pre-ride-check__plan")).not.toBeNull();
+    const footer = screen.querySelector<HTMLElement>(".sb-screen-pre-ride-check__footer");
+    expect(footer?.hidden).toBe(false);
+    expect(
+      screen
+        .querySelector(".sb-screen-pre-ride-check__footer sb-button-primary")
+        ?.hasAttribute("disabled")
+    ).toBe(false);
+  });
+
+  it("gates the wide L02 composition: offer in place of the columns and the shell GO hidden", async () => {
+    setTransport(createFixtureTransport("unfinished"));
+    const root = document.createElement("div");
+    document.body.append(root);
+    const footer: Array<{ label: string; action: string }> = [];
+    const headers: Array<[string, string]> = [];
+    PreRideCheck.mount(root, {
+      route: "preRide",
+      navigate: vi.fn(),
+      wide: true,
+      setHeader: (title, subtitle) => headers.push([title, subtitle]),
+      setFooterAction: (label, actionName) => footer.push({ label, action: actionName })
+    });
+    const screen = root.querySelector("sb-screen-pre-ride-check") as ScreenPreRideCheck;
+    await flush();
+    await flush();
+
+    expect(screen.querySelector("sb-unfinished-ride-offer")).not.toBeNull();
+    expect(screen.querySelector(".sb-screen-pre-ride-check__wide-layout")).toBeNull();
+    expect(footer[footer.length - 1]?.label).toBe("");
+    expect(headers[headers.length - 1]).toEqual([t("screens.preRideCheck.title"), ""]);
+  });
+});

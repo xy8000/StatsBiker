@@ -470,10 +470,10 @@ describe("live shell — the five routes on the BE-06 command surface (UI-22)", 
 
     // The banner renders and its Resume button calls `resume_unfinished_ride`
     // with the ride id the home DTO offered — never a bare route change.
-    const banner = shell.querySelector(".sb-screen-home__unfinished");
+    const banner = shell.querySelector("sb-screen-home sb-unfinished-ride-offer");
     expect(banner).not.toBeNull();
     const buttons = shell.querySelectorAll(
-      ".sb-screen-home__unfinished-actions > sb-button-secondary"
+      "sb-screen-home sb-unfinished-ride-offer .sb-unfinished-offer__actions > sb-button-secondary"
     );
     expect(buttons.length).toBe(2);
     click(buttons[0] ?? null);
@@ -495,7 +495,7 @@ describe("live shell — the five routes on the BE-06 command surface (UI-22)", 
     await flush();
 
     const buttons = shell.querySelectorAll(
-      ".sb-screen-home__unfinished-actions > sb-button-secondary"
+      "sb-screen-home sb-unfinished-ride-offer .sb-unfinished-offer__actions > sb-button-secondary"
     );
     expect(buttons.length).toBe(2);
     click(buttons[1] ?? null);
@@ -534,7 +534,9 @@ describe("live shell — the five routes on the BE-06 command surface (UI-22)", 
       "athlete_settings",
       "setup_state",
       "home_state",
-      "workout_library"
+      "workout_library",
+      // issue 462 finding 11: the chooser also reads the unfinished-ride gate.
+      "home_state"
     ]);
 
     click(shell.querySelector("sb-screen-choose-workout .sb-screen-choose-workout__row sb-list-tile"));
@@ -1333,5 +1335,246 @@ describe("live shell — the five routes on the BE-06 command surface (UI-22)", 
     expect(row?.textContent).toContain(t("screens.workout.modeError.label"));
     expect(row?.textContent).toContain(t("screens.workout.modeError.unknown"));
     expect(shell.error).toBeNull();
+  });
+});
+
+describe("live shell — unfinished-ride gate (issue 462 finding 11)", () => {
+  const waiting = "ride-2026-12-15-01";
+
+  it("blocks GO on a deep-linked pre-ride check, routes Home and never reaches the error state", async () => {
+    const backend = liveBackend();
+    backend.home.unfinishedRideId = waiting;
+    backend.home.canFreeRide = false;
+    setTransport(backend.transport);
+    const shell = createShell({ route: "preRide" });
+    await flush();
+    await flush();
+
+    // The deep link lands on the gated check: the offer, no visible GO.
+    expect(shell.querySelector("sb-screen-pre-ride-check sb-unfinished-ride-offer")).not.toBeNull();
+    expect(
+      shell.querySelector<HTMLElement>(".sb-screen-pre-ride-check__footer")?.hidden
+    ).toBe(true);
+    expect(shell.querySelector(".sb-app-shell__error")?.hasAttribute("hidden")).toBe(true);
+
+    // Even a direct GO action on the shell sends nothing; Home shows the offer.
+    shell.dispatchEvent(
+      new CustomEvent("sb-action", { detail: { name: "go", controlMode: "erg" } })
+    );
+    await flush();
+    await flush();
+    expect(commands(backend.calls)).not.toContain("go");
+    expect(shell.route).toBe("home");
+    expect(shell.querySelector("sb-screen-home sb-unfinished-ride-offer")).not.toBeNull();
+    expect(shell.querySelector(".sb-app-shell__error")?.hasAttribute("hidden")).toBe(true);
+    // The Home start entries are inoperable while the ride waits.
+    expect(
+      shell
+        .querySelector("sb-screen-home .sb-screen-home__actions > sb-button-primary")
+        ?.hasAttribute("disabled")
+    ).toBe(true);
+  });
+
+  it("blocks start_free_ride while an unfinished ride waits", async () => {
+    const backend = liveBackend();
+    backend.home.unfinishedRideId = waiting;
+    backend.home.canFreeRide = false;
+    setTransport(backend.transport);
+    const shell = createShell();
+    await flush();
+
+    // Home offers no Free ride while the ride waits, and a stray launch
+    // action sends nothing (the shell reads home_state first).
+    expect(
+      shell.querySelector("sb-screen-home .sb-screen-home__actions > sb-button-secondary")
+    ).toBeNull();
+    shell.dispatchEvent(new CustomEvent("sb-action", { detail: { name: "startFreeRide" } }));
+    await flush();
+    await flush();
+    expect(commands(backend.calls)).not.toContain("start_free_ride");
+    expect(shell.querySelector("sb-screen-workout")).toBeNull();
+    expect(shell.querySelector("sb-screen-home sb-unfinished-ride-offer")).not.toBeNull();
+    expect(shell.querySelector(".sb-app-shell__error")?.hasAttribute("hidden")).toBe(true);
+  });
+
+  it("turns a racing unfinished-ride refusal into the offer instead of the error state", async () => {
+    const backend = liveBackend();
+    backend.refuseCommand["go"] =
+      "an unfinished ride (ride-race-42) is waiting: resume it or start fresh";
+    const base = backend.transport;
+    const transport: Transport = (command, args) => {
+      const answer = base(command, args);
+      if (command === "go") {
+        // The store gained the recovered ride between the gate's read and go.
+        backend.home.unfinishedRideId = "ride-race-42";
+        backend.home.canFreeRide = false;
+      }
+      return answer;
+    };
+    setTransport(transport);
+    const shell = createShell({ route: "preRide" });
+    await flush();
+    await flush();
+
+    shell.dispatchEvent(new CustomEvent("sb-action", { detail: { name: "go" } }));
+    await flush();
+    await flush();
+    await flush();
+
+    // The command ran and was refused: the shell shows Home's offer, never
+    // the raw refusal in its error state.
+    expect(commands(backend.calls)).toContain("go");
+    expect(shell.querySelector("sb-screen-home sb-unfinished-ride-offer")).not.toBeNull();
+    expect(
+      shell.querySelector("sb-screen-home sb-unfinished-ride-offer")?.getAttribute("ride-id")
+    ).toBe("ride-race-42");
+    expect(shell.querySelector(".sb-app-shell__error")?.hasAttribute("hidden")).toBe(true);
+    expect(shell.textContent).not.toContain("an unfinished ride (ride-race-42) is waiting");
+  });
+
+  it("re-reads home_state after Start fresh on a gated chooser and lets the athlete choose again", async () => {
+    const backend = liveBackend();
+    backend.home.unfinishedRideId = waiting;
+    backend.home.canFreeRide = false;
+    setTransport(backend.transport);
+    const shell = createShell({ route: "choose" });
+    await flush();
+    await flush();
+
+    // Deep link to the chooser: gated — no rows and no Choose to press.
+    expect(
+      shell.querySelector("sb-screen-choose-workout sb-unfinished-ride-offer")
+    ).not.toBeNull();
+    expect(
+      shell.querySelectorAll("sb-screen-choose-workout .sb-screen-choose-workout__row")
+    ).toHaveLength(0);
+    expect(shell.querySelector(".sb-screen-choose-workout__detail-choose")).toBeNull();
+
+    const buttons = shell.querySelectorAll(
+      "sb-screen-choose-workout sb-unfinished-ride-offer .sb-unfinished-offer__actions > sb-button-secondary"
+    );
+    expect(buttons.length).toBe(2);
+    click(buttons[1] ?? null);
+    await flush();
+    await flush();
+    await flush();
+
+    // `start_fresh` ran, the chooser re-mounted and its home_state read saw
+    // the resolved state: the library rows are back and the offer is gone.
+    const calls = commands(backend.calls);
+    expect(calls).toContain("start_fresh");
+    expect(calls.lastIndexOf("workout_library")).toBeGreaterThan(calls.indexOf("start_fresh"));
+    expect(shell.querySelector("sb-screen-choose-workout sb-unfinished-ride-offer")).toBeNull();
+    expect(
+      shell.querySelectorAll("sb-screen-choose-workout .sb-screen-choose-workout__row").length
+    ).toBeGreaterThan(0);
+    expect(shell.querySelector(".sb-app-shell__error")?.hasAttribute("hidden")).toBe(true);
+
+    // The gate is gone for good: a start command runs again.
+    shell.dispatchEvent(new CustomEvent("sb-action", { detail: { name: "startFreeRide" } }));
+    await flush();
+    await flush();
+    expect(
+      commands(backend.calls).filter((command) => command === "start_free_ride")
+    ).toHaveLength(1);
+  });
+
+  it("routes Resume from a gated chooser to the running ride (same ride id)", async () => {
+    const backend = liveBackend();
+    backend.home.unfinishedRideId = waiting;
+    backend.home.canFreeRide = false;
+    setTransport(backend.transport);
+    const shell = createShell({ route: "choose" });
+    await flush();
+    await flush();
+
+    const buttons = shell.querySelectorAll(
+      "sb-screen-choose-workout sb-unfinished-ride-offer .sb-unfinished-offer__actions > sb-button-secondary"
+    );
+    expect(buttons.length).toBe(2);
+    click(buttons[0] ?? null);
+    await flush();
+    await flush();
+
+    const call = backend.calls.find((entry) => entry.command === "resume_unfinished_ride");
+    expect(call?.args).toEqual({ rideId: waiting });
+    expect(shell.querySelector("sb-screen-workout")).not.toBeNull();
+    expect(shell.querySelector(".sb-app-shell__error")?.hasAttribute("hidden")).toBe(true);
+  });
+});
+
+describe("live shell — start commands that answer after the state moved on (issue 462)", () => {
+  it("turns a racing start_free_ride refusal into the offer, not the error state", async () => {
+    const backend = liveBackend();
+    backend.refuseCommand["start_free_ride"] =
+      "an unfinished ride (ride-race-77) is waiting: resume it or start fresh";
+    const base = backend.transport;
+    const transport: Transport = (command, args) => {
+      const answer = base(command, args);
+      if (command === "start_free_ride") {
+        backend.home.unfinishedRideId = "ride-race-77";
+        backend.home.canFreeRide = false;
+      }
+      return answer;
+    };
+    setTransport(transport);
+    const shell = createShell();
+    await flush();
+
+    shell.dispatchEvent(new CustomEvent("sb-action", { detail: { name: "startFreeRide" } }));
+    await flush();
+    await flush();
+    await flush();
+
+    expect(commands(backend.calls)).toContain("start_free_ride");
+    expect(shell.querySelector("sb-screen-home sb-unfinished-ride-offer")).not.toBeNull();
+    expect(shell.querySelector(".sb-app-shell__error")?.hasAttribute("hidden")).toBe(true);
+  });
+
+  it("drops a start answer that lands after the boot moved on", async () => {
+    const backend = liveBackend();
+    backend.refuseCommand["go"] = "no workout selected";
+    setTransport(backend.transport);
+    const shell = createShell({ route: "preRide" });
+    await flush();
+    await flush();
+
+    const hold: { command: string; ready?: () => void } = { command: "go" };
+    backend.hold = hold;
+    shell.dispatchEvent(new CustomEvent("sb-action", { detail: { name: "go" } }));
+    await flush();
+    // A new boot supersedes the pending command's token.
+    void shell.boot();
+    await flush();
+    hold.ready?.();
+    await flush();
+    await flush();
+
+    expect(commands(backend.calls)).toContain("go");
+    expect(shell.querySelector(".sb-app-shell__error")?.hasAttribute("hidden")).toBe(true);
+    expect(shell.querySelector("sb-screen-workout")).toBeNull();
+  });
+
+  it("drops a start command whose gate read lands after the boot moved on", async () => {
+    const backend = liveBackend();
+    setTransport(backend.transport);
+    const shell = createShell({ route: "preRide" });
+    await flush();
+    await flush();
+
+    const hold: { command: string; ready?: () => void } = { command: "home_state" };
+    backend.hold = hold;
+    shell.dispatchEvent(new CustomEvent("sb-action", { detail: { name: "go" } }));
+    await flush();
+    void shell.boot();
+    await flush();
+    hold.ready?.();
+    await flush();
+    await flush();
+
+    // The gate read answered for the old boot: `go` never ran and nothing failed.
+    expect(commands(backend.calls)).not.toContain("go");
+    expect(shell.querySelector(".sb-app-shell__error")?.hasAttribute("hidden")).toBe(true);
+    expect(shell.querySelector("sb-screen-workout")).toBeNull();
   });
 });

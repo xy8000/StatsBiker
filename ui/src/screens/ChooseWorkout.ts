@@ -58,6 +58,15 @@
 // by sb-ipc's `profile_dto`): the screen draws it as returned after every
 // `choose_workout` / `set_repeats` answer and does no target arithmetic here
 // (ADR-0006, WKT-04/06/10).
+//
+// Unfinished ride (issue 462 finding 11): the screen reads `home_state` on mount
+// (`fetchUnfinishedRideId`, tolerant). While an unfinished ride waits, the
+// shared `<sb-unfinished-ride-offer>` stands in for the library, the detail
+// and `Choose` (both compositions; the phone tab bar of ISSUE-458 stays, the
+// wide footer primary is hidden): no row is selectable, the import control is
+// not attached and no `choose` / `set_repeats` / `openWorkout` action is
+// emitted — Resume and Start fresh are the only answers until it is resolved.
+// The core's `go` refusal stays the backstop.
 
 import "./ChooseWorkout.css";
 import { ButtonPrimary } from "../components/ButtonPrimary";
@@ -84,6 +93,11 @@ import {
 import { SbElement } from "../lib/element";
 import { formatDuration, formatKj } from "../lib/format";
 import { SbTabBar } from "../lib/tabBar";
+import {
+  fetchUnfinishedRideId,
+  SbUnfinishedRideOffer,
+  UNFINISHED_OFFER_ACTIONS
+} from "../lib/unfinishedRideOffer";
 import { WorkoutProfile } from "../ride/WorkoutProfile";
 import type { ScreenContext } from "./screen";
 
@@ -275,6 +289,7 @@ interface ChooseParts {
   readonly importScrim: HTMLDivElement;
   readonly importDialog: DialogForm;
   readonly tabBar: SbTabBar;
+  readonly offer: SbUnfinishedRideOffer;
 }
 
 export class ScreenChooseWorkout extends SbElement {
@@ -291,6 +306,8 @@ export class ScreenChooseWorkout extends SbElement {
   #detailError: ErrorDto | null = null;
   #wide = false;
   #appliedWide: boolean | null = null;
+  #appliedBlocked: boolean | null = null;
+  #unfinishedRideId: string | null = null;
 
   #openToken = 0;
   #repeatInFlight = false;
@@ -392,21 +409,50 @@ export class ScreenChooseWorkout extends SbElement {
    * True when a workout counts as selected (ISSUE-270): a row is open and its
    * `pre_ride_check` answer is on screen without a detail error. That is
    * exactly the condition under which the detail's Choose used to be drawn.
+   * Never while an unfinished ride waits (issue 462): nothing counts as chosen.
    */
   get canChoose(): boolean {
-    return this.#activeId !== null && this.#preRide !== null && this.#detailError === null;
+    return (
+      this.#unfinishedRideId === null &&
+      this.#activeId !== null &&
+      this.#preRide !== null &&
+      this.#detailError === null
+    );
+  }
+
+  /**
+   * The unfinished ride waiting in the core, or null (issue 462 finding 11). While
+   * set, the offer replaces the library and the detail; nothing is choosable.
+   */
+  get unfinishedRideId(): string | null {
+    return this.#unfinishedRideId;
+  }
+
+  set unfinishedRideId(value: string | null) {
+    const next = value ?? null;
+    if (next === this.#unfinishedRideId) return;
+    this.#unfinishedRideId = next;
+    this.requestRender();
   }
 
   protected render(): void {
     this.classList.add("sb-screen-choose-workout");
     this.setAttribute("data-layout", this.#wide ? "wide" : "compact");
     const parts = this.ensureParts();
+    const blocked = this.#unfinishedRideId !== null;
+    if (this.#unfinishedRideId !== null) parts.offer.rideId = this.#unfinishedRideId;
     this.applyLayout(parts);
     parts.importButton.disabled = this.#importing;
 
-    const showContent = this.#error === null && this.#dto !== null;
-    parts.body.hidden = !showContent || this.#wide;
-    if (this.#wide) this.ensureWideParts().layout.hidden = !showContent;
+    const showContent = this.#error === null && this.#dto !== null && !blocked;
+    const showOffer = this.#error === null && blocked;
+    parts.body.hidden = !showContent && !(showOffer && !this.#wide);
+    if (this.#wide) {
+      this.ensureWideParts().layout.hidden = !showContent;
+      // The wide LaptopShell header carries the block title; while the offer
+      // stands alone the subtitle names the blocking state, not a library count.
+      if (showOffer) this.setHeader?.(t("screens.workouts.title"), "");
+    }
     this.renderFooter(showContent);
 
     if (this.#error !== null) {
@@ -435,10 +481,10 @@ export class ScreenChooseWorkout extends SbElement {
       this.buildLibrary(this.#dto);
       this.#renderedDto = this.#dto;
     }
-    if (this.#wide) {
+    if (this.#wide && !blocked) {
       this.setHeader?.(t("screens.workouts.title"), librarySubtitle(this.#dto));
     }
-    this.renderDetail();
+    if (!blocked) this.renderDetail();
     this.renderDialog();
     this.renderImportDialog();
   }
@@ -473,13 +519,19 @@ export class ScreenChooseWorkout extends SbElement {
    * no tab bar.
    */
   private applyLayout(parts: ChooseParts): void {
-    if (this.#appliedWide === this.#wide) return;
+    const blocked = this.#unfinishedRideId !== null;
+    if (this.#appliedWide === this.#wide && this.#appliedBlocked === blocked) return;
     if (this.#wide) {
       const wide = this.ensureWideParts();
       wide.list.append(parts.library);
-      this.replaceChildren(wide.layout, parts.errorView, parts.scrim, parts.importScrim);
+      this.replaceChildren(
+        blocked ? parts.offer : wide.layout,
+        parts.errorView,
+        parts.scrim,
+        parts.importScrim
+      );
     } else {
-      parts.body.append(parts.library);
+      parts.body.replaceChildren(blocked ? parts.offer : parts.library);
       this.replaceChildren(
         parts.header,
         parts.body,
@@ -490,6 +542,7 @@ export class ScreenChooseWorkout extends SbElement {
       );
     }
     this.#appliedWide = this.#wide;
+    this.#appliedBlocked = blocked;
   }
 
   // ---- library list -------------------------------------------------------
@@ -1040,6 +1093,11 @@ export class ScreenChooseWorkout extends SbElement {
     importScrim.append(importDialog);
 
     this.replaceChildren(header, body, errorView, tabBar, scrim, importScrim);
+
+    // The shared unfinished-ride offer (issue 462 finding 11); attached in place of
+    // the library (or the wide layout) only while an unfinished ride waits.
+    const offer = document.createElement("sb-unfinished-ride-offer") as SbUnfinishedRideOffer;
+
     this.#parts = {
       header,
       body,
@@ -1054,7 +1112,8 @@ export class ScreenChooseWorkout extends SbElement {
       dialog,
       importScrim,
       importDialog,
-      tabBar
+      tabBar,
+      offer
     };
     return this.#parts;
   }
@@ -1185,9 +1244,23 @@ export class ScreenChooseWorkout extends SbElement {
     if (typeof detail !== "object" || detail === null) return;
     if (event.target === this && "route" in detail) return;
     const name = (detail as { name?: unknown }).name;
+    const blocked = this.#unfinishedRideId !== null;
 
     switch (name) {
+      case UNFINISHED_OFFER_ACTIONS.resume:
+        // While an unfinished ride waits the offer is the one start path
+        // (issue 462 finding 11): Resume carries the waiting ride id to the shell.
+        this.emit("sb-action", {
+          name: UNFINISHED_OFFER_ACTIONS.resume,
+          route: "workout",
+          rideId: this.#unfinishedRideId
+        });
+        break;
+      case UNFINISHED_OFFER_ACTIONS.startFresh:
+        this.emit("sb-action", { name: UNFINISHED_OFFER_ACTIONS.startFresh, route: "choose" });
+        break;
       case CHOOSE_WORKOUT_ACTIONS.open: {
+        if (blocked) break;
         const target = event.target as HTMLElement | null;
         const row = target?.closest<HTMLElement>("[data-workout-id]") ?? null;
         const id = row?.getAttribute("data-workout-id") ?? null;
@@ -1195,12 +1268,15 @@ export class ScreenChooseWorkout extends SbElement {
         break;
       }
       case CHOOSE_WORKOUT_ACTIONS.repeatDown:
+        if (blocked) break;
         this.stepRepeat(-1);
         break;
       case CHOOSE_WORKOUT_ACTIONS.repeatUp:
+        if (blocked) break;
         this.stepRepeat(1);
         break;
       case CHOOSE_WORKOUT_ACTIONS.choose:
+        if (blocked) break;
         this.emit("sb-action", {
           name: CHOOSE_WORKOUT_ACTIONS.choose,
           route: "preRide",
@@ -1219,6 +1295,7 @@ export class ScreenChooseWorkout extends SbElement {
         this.requestRender();
         break;
       case CHOOSE_WORKOUT_ACTIONS.import:
+        if (blocked) break;
         this.runImport();
         break;
       case CHOOSE_WORKOUT_ACTIONS.dismissImportRefusal:
@@ -1249,6 +1326,11 @@ function load(screen: ScreenChooseWorkout): void {
       if (active === screen) screen.error = toErrorDto(error);
     }
   );
+  // issue 462 finding 11: the same mount reads the unfinished-ride gate, tolerant —
+  // a failed home read never becomes a library error.
+  void fetchUnfinishedRideId().then((rideId) => {
+    if (active === screen) screen.unfinishedRideId = rideId;
+  });
 }
 
 /** Render the choose screen into the shell's screen host and fetch its read. */

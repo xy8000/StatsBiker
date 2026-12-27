@@ -415,6 +415,15 @@ export const strings = {
         history: { icon: "◷", label: "History" }
       }
     },
+    // <sb-unfinished-ride-offer> (issue 462 finding 11; DATA-01): the shared block
+    // every start path shows while a ride a crash left unfinished is waiting.
+    // The workout stays pre-selected (§8.6) after `Start fresh`.
+    unfinishedRideOffer: {
+      title: "Unfinished ride",
+      body: "Your last ride was not finished.",
+      resume: "Resume",
+      startFresh: "Start fresh"
+    },
     // cmp / sync-state-chip — the five state words of the master (D-V4-9's
     // destination words, capitalised on the chip; `importing` is the Uploading
     // chip with an overridden label and is not a contract state).
@@ -544,14 +553,6 @@ export const strings = {
         cadence: "Cadence not connected — 1 more step",
         heartRate: "Heart rate not connected — 1 more step"
       },
-      // The unfinished-ride banner (DATA-01): shown only when a previous ride
-      // was never finished; the workout stays pre-selected (§8.6).
-      unfinished: {
-        title: "Unfinished ride",
-        body: "Your last ride was not finished.",
-        resume: "Resume",
-        startFresh: "Start fresh"
-      }
     },
     // 02 Choose workout (UI-09): the library grouped by the time the athlete
     // has (WKT-27), the in-place detail (WKT-06/WKT-07/WKT-09), the repeat

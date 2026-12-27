@@ -3,8 +3,9 @@
  * The compact/medium composition of the home screen: the contract
  * ScreenHeaderPhone over the two entry actions (the one primary
  * `Start workout` and the secondary `Free ride`), the planned-today block
- * (WKT-20), the remembered-devices status line (DEV-11) and the
- * unfinished-ride banner (DATA-01, §8.6).
+ * (WKT-20) and the remembered-devices status line (DEV-11); the shared
+ * unfinished-ride offer (lib/unfinishedRideOffer.css) mounts above them while
+ * a ride waits (issue 462 finding 11, DATA-01, §8.6).
  *
  * Layout only: every colour, type step, radius and spacing comes from the
  * token layer; the buttons, rows and labels are the contract components
@@ -104,44 +105,8 @@
   background-color: var(--color-status-warning);
 }
 
-/* The unfinished-ride banner: one surface step plus a 1 px border.subtle
- * outline (style-guide §6 rule 2), the same card geometry as the tiles. */
-.sb-screen-home__unfinished {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding: var(--space-4);
-  background-color: var(--color-bg-surface);
-  border: 1px solid var(--color-border-surface);
-  border-radius: var(--radius-md);
-}
-
-.sb-screen-home__unfinished-title {
-  font-size: var(--type-body);
-  font-weight: 600;
-  /* 20 px line box over the 15 px body size (style-guide §3). */
-  line-height: 1.3334;
-  color: var(--color-text-primary);
-}
-
-.sb-screen-home__unfinished-body {
-  font-size: var(--type-body-small);
-  font-weight: var(--type-body-small-weight);
-  line-height: var(--type-body-small-line-height);
-  color: var(--color-text-secondary);
-}
-
-/* Two equal-width secondary actions (Resume / Start fresh); the view keeps
- * its one primary on Start workout (style-guide §8 rule 2). */
-.sb-screen-home__unfinished-actions {
-  display: flex;
-  gap: var(--space-3);
-}
-
-.sb-screen-home__unfinished-actions > * {
-  flex: 1 1 0;
-  min-inline-size: 0;
-}
+/* The unfinished-ride offer's own box lives in lib/unfinishedRideOffer.css
+ * (issue 462 finding 11): the shared block every start path mounts. */
 
 .sb-screen-home__error {
   padding-block: var(--space-6);

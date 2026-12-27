@@ -16,9 +16,12 @@
 //     the §8.6 "not connected — 1 more step" sentence — the same rule RC-02's
 //     `missing_metrics` applies on the pre-ride check (control, power, cadence,
 //     heartRate, in that order);
-//   - the unfinished-ride banner (DATA-01) only when `unfinishedRideId` is
-//     set: `Resume` (route `workout`, the ride id in the detail) and
-//     `Start fresh` (route `choose`, the workout stays pre-selected, §8.6);
+//   - the unfinished-ride offer (`<sb-unfinished-ride-offer>`, DATA-01) only
+//     when `unfinishedRideId` is set: the FIRST block of the content, above
+//     Start workout / planned / devices (issue 462 finding 11) — `Resume` (route
+//     `workout`, the ride id in the detail) and `Start fresh` (route `choose`,
+//     the workout stays pre-selected, §8.6); while it waits, the start
+//     entries are disabled (`canFreeRide` is already false);
 //   - the phone tab bar (UI-24, Q27 = a) as the last block of the compact
 //     composition, with Home active: the non-contract `<sb-tab-bar>` module
 //     of `ui/src/lib/tabBar.ts`, also drawn on `history`.
@@ -49,6 +52,7 @@ import { SbElement } from "../lib/element";
 import { contentionLabel } from "../lib/contention";
 import { formatDuration } from "../lib/format";
 import { SbTabBar } from "../lib/tabBar";
+import { SbUnfinishedRideOffer } from "../lib/unfinishedRideOffer";
 import type { ScreenContext } from "./screen";
 
 /** The sb-action names the home screen handles (and the shell may observe). */
@@ -136,9 +140,7 @@ interface HomeParts {
   devices: HTMLElement;
   deviceList: HTMLUListElement;
   missing: HTMLDivElement;
-  unfinished: HTMLElement;
-  resume: ButtonSecondary;
-  startFresh: ButtonSecondary;
+  offer: SbUnfinishedRideOffer;
   errorView: EmptyState;
 }
 
@@ -203,22 +205,30 @@ export class ScreenHome extends SbElement {
   }
 
   private renderDto(parts: HomeParts, dto: HomeDto): void {
+    // An unfinished ride waiting (issue 462 finding 11): the offer is the one start
+    // path — Resume or Start fresh — and the start entries stay inoperable
+    // until it is resolved (the core refuses `go`/`start_free_ride` anyway).
+    const blocked = dto.unfinishedRideId !== null;
+    parts.start.disabled = blocked;
+
     // Free ride is offered only when the DTO says so (WKT-26).
     if (dto.canFreeRide) {
       if (!parts.actions.contains(parts.freeRide)) parts.actions.append(parts.freeRide);
     } else {
       parts.freeRide.remove();
     }
+    parts.freeRide.disabled = blocked;
 
     // The planned-today entry (WKT-20): the first entry, marked when it is the
     // DTO's preselectedId (§8.6). An entry whose template is gone from the
     // library stays listed as `Unavailable` and carries no action — it is
-    // shown, never choosable (BE-24).
+    // shown, never choosable (BE-24). While an unfinished ride waits, tapping
+    // the entry opens nothing either (it leads into the chooser).
     const entry = dto.plannedToday[0] ?? null;
     if (entry !== null) {
       const preselected =
         entry.available && dto.preselectedId !== null && entry.workoutId === dto.preselectedId;
-      parts.plannedTile.action = entry.available ? HOME_ACTIONS.openPlanned : "";
+      parts.plannedTile.action = entry.available && !blocked ? HOME_ACTIONS.openPlanned : "";
       parts.plannedTile.applyProps({
         title: entry.name,
         meta: entry.available
@@ -240,11 +250,17 @@ export class ScreenHome extends SbElement {
     parts.missing.replaceChildren(...missing.map((metric) => this.createMissingLine(metric)));
 
     // Fixed block order; an optional block is attached only when its data is
-    // present, so a hidden stale entry never lingers in the DOM.
-    const blocks: HTMLElement[] = [parts.actions];
+    // present, so a hidden stale entry never lingers in the DOM. The
+    // unfinished-ride offer is the FIRST block (issue 462 finding 11): the waiting
+    // ride sits above Start workout, the planned entry and the devices.
+    const blocks: HTMLElement[] = [];
+    if (dto.unfinishedRideId !== null) {
+      parts.offer.rideId = dto.unfinishedRideId;
+      blocks.push(parts.offer);
+    }
+    blocks.push(parts.actions);
     if (entry !== null) blocks.push(parts.planned);
     blocks.push(parts.devices);
-    if (dto.unfinishedRideId !== null) blocks.push(parts.unfinished);
     parts.body.replaceChildren(...blocks);
   }
 
@@ -342,31 +358,9 @@ export class ScreenHome extends SbElement {
 
     devices.append(devicesLabel, deviceList, missing);
 
-    const unfinished = document.createElement("section");
-    unfinished.className = "sb-screen-home__unfinished";
-
-    const unfinishedTitle = document.createElement("p");
-    unfinishedTitle.className = "sb-screen-home__unfinished-title";
-    unfinishedTitle.textContent = t("screens.home.unfinished.title");
-
-    const unfinishedBody = document.createElement("p");
-    unfinishedBody.className = "sb-screen-home__unfinished-body";
-    unfinishedBody.textContent = t("screens.home.unfinished.body");
-
-    const unfinishedActions = document.createElement("div");
-    unfinishedActions.className = "sb-screen-home__unfinished-actions";
-
-    const resume = document.createElement("sb-button-secondary") as ButtonSecondary;
-    resume.applyProps({ label: t("screens.home.unfinished.resume"), action: HOME_ACTIONS.resume });
-
-    const startFresh = document.createElement("sb-button-secondary") as ButtonSecondary;
-    startFresh.applyProps({
-      label: t("screens.home.unfinished.startFresh"),
-      action: HOME_ACTIONS.startFresh
-    });
-
-    unfinishedActions.append(resume, startFresh);
-    unfinished.append(unfinishedTitle, unfinishedBody, unfinishedActions);
+    // The shared unfinished-ride offer (issue 462 finding 11): one block for every
+    // start path, mounted here only while `dto.unfinishedRideId !== null`.
+    const offer = document.createElement("sb-unfinished-ride-offer") as SbUnfinishedRideOffer;
 
     body.append(actions);
 
@@ -391,9 +385,7 @@ export class ScreenHome extends SbElement {
       devices,
       deviceList,
       missing,
-      unfinished,
-      resume,
-      startFresh,
+      offer,
       errorView
     };
     return this.#parts;

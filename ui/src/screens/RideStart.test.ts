@@ -8,6 +8,8 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { t } from "../copy/strings";
+import { createFixtureTransport } from "../fixtures/transport";
+import { setTransport, type HomeDto } from "../ipc";
 import { RIDE_START_ACTIONS, ScreenRideStart, rideStartOptions } from "./RideStart";
 import * as RideStart from "./RideStart";
 import type { ScreenContext } from "./screen";
@@ -71,6 +73,7 @@ const option = (screen: ScreenRideStart, id: string): HTMLElement => {
 afterEach(() => {
   RideStart.unmount();
   document.body.replaceChildren();
+  setTransport(null);
 });
 
 describe("ride start options helper", () => {
@@ -260,5 +263,144 @@ describe("ride start screen (v0.1.6, design pass v0.1.7)", () => {
     expect(root.querySelector("sb-screen-ride-start")).toBeNull();
     // A second unmount without an active screen is a no-op.
     RideStart.unmount();
+  });
+});
+
+describe("ride start unfinished-ride gate (issue 462 finding 11)", () => {
+  it("shows the offer instead of the two option cards while a ride waits, and emits no start route", async () => {
+    setTransport(createFixtureTransport("unfinished"));
+    const { screen, own } = mountRideStart();
+    await flush();
+    await flush();
+
+    expect(screen.unfinishedRideId).toBe("ride-2026-12-15-01");
+    const offer = screen.querySelector("sb-unfinished-ride-offer");
+    expect(offer).not.toBeNull();
+    expect(offer?.getAttribute("ride-id")).toBe("ride-2026-12-15-01");
+    expect(screen.querySelectorAll("[data-option]")).toHaveLength(0);
+    // The tab bar stays: the screen is a nav destination.
+    expect(screen.querySelector("sb-tab-bar")?.getAttribute("active")).toBe("ride");
+
+    // A stray chooseWorkout / freeRide action emits nothing.
+    screen.dispatchEvent(
+      new CustomEvent("sb-action", { detail: { name: RIDE_START_ACTIONS.chooseWorkout } })
+    );
+    screen.dispatchEvent(
+      new CustomEvent("sb-action", { detail: { name: RIDE_START_ACTIONS.freeRide } })
+    );
+    await flush();
+    expect(own).toEqual([]);
+
+    // The offer's two buttons route to the shell's Resume / Start fresh handler.
+    const buttons = [...(offer?.querySelectorAll("sb-button-secondary") ?? [])];
+    expect(buttons.map((button) => button.textContent?.trim())).toEqual([
+      t("components.unfinishedRideOffer.resume"),
+      t("components.unfinishedRideOffer.startFresh")
+    ]);
+    click(buttons[0]);
+    await flush();
+    click(buttons[1]);
+    await flush();
+    expect(own.map((detail) => ({ name: detail.name, route: detail.route, rideId: detail.rideId }))).toEqual([
+      { name: "resume", route: "workout", rideId: "ride-2026-12-15-01" },
+      { name: "startFresh", route: "choose", rideId: undefined }
+    ]);
+  });
+
+  it("gates the wide composition too: the offer replaces the option grid", async () => {
+    setTransport(createFixtureTransport("unfinished"));
+    const { screen, headers } = mountRideStart(true);
+    await flush();
+    await flush();
+
+    expect(screen.querySelector("sb-unfinished-ride-offer")).not.toBeNull();
+    expect(screen.querySelectorAll("[data-option]")).toHaveLength(0);
+    expect(screen.querySelector("sb-tab-bar")).toBeNull();
+    expect(headers[headers.length - 1]).toEqual([
+      t("screens.rideStart.title"),
+      t("screens.rideStart.subtitle")
+    ]);
+  });
+
+  it("shows the two option cards normally when no ride waits", async () => {
+    setTransport(createFixtureTransport("default"));
+    const { screen } = mountRideStart();
+    await flush();
+    await flush();
+
+    expect(screen.querySelector("sb-unfinished-ride-offer")).toBeNull();
+    expect(screen.querySelectorAll("[data-option]")).toHaveLength(2);
+  });
+});
+
+describe("ride start gate transitions and late answers (issue 462 finding 11)", () => {
+  it("swaps between the option cards and the offer as the gate appears and clears", async () => {
+    setTransport(createFixtureTransport("default"));
+    const { screen } = mountRideStart();
+    await flush();
+    await flush();
+    expect(screen.querySelectorAll("[data-option]")).toHaveLength(2);
+
+    screen.unfinishedRideId = "ride-2026-12-15-01";
+    await flush();
+    expect(screen.querySelector("sb-unfinished-ride-offer")).not.toBeNull();
+    expect(screen.querySelectorAll("[data-option]")).toHaveLength(0);
+
+    // A stray chooseWorkout / freeRide action from inside the offer is dropped.
+    const offer = screen.querySelector("sb-unfinished-ride-offer");
+    const emitted: Array<Record<string, unknown>> = [];
+    screen.addEventListener("sb-action", (event) => {
+      const detail = (event as CustomEvent<Record<string, unknown>>).detail;
+      if (event.target === screen && detail !== null && typeof detail === "object") {
+        emitted.push({ ...detail });
+      }
+    });
+    offer?.dispatchEvent(
+      new CustomEvent("sb-action", {
+        bubbles: true,
+        detail: { name: RIDE_START_ACTIONS.chooseWorkout }
+      })
+    );
+    offer?.dispatchEvent(
+      new CustomEvent("sb-action", {
+        bubbles: true,
+        detail: { name: RIDE_START_ACTIONS.freeRide }
+      })
+    );
+    await flush();
+    expect(emitted).toEqual([]);
+
+    // A second render while blocked keeps the offer (and its ride id).
+    screen.wide = true;
+    await flush();
+    expect(screen.querySelector("sb-unfinished-ride-offer")?.getAttribute("ride-id")).toBe(
+      "ride-2026-12-15-01"
+    );
+    screen.wide = false;
+    await flush();
+
+    screen.unfinishedRideId = null;
+    await flush();
+    expect(screen.querySelector("sb-unfinished-ride-offer")).toBeNull();
+    expect(screen.querySelectorAll("[data-option]")).toHaveLength(2);
+  });
+
+  it("ignores a late home_state answer after unmount", async () => {
+    let resolveHome: (value: unknown) => void = () => undefined;
+    setTransport((command) => {
+      if (command === "home_state") {
+        return new Promise((resolve) => {
+          resolveHome = resolve;
+        });
+      }
+      return Promise.reject({ message: `no fixture for command: ${command}`, retryable: false });
+    });
+    const { screen } = mountRideStart();
+    await flush();
+    RideStart.unmount();
+    resolveHome({ unfinishedRideId: "ride-late" } as unknown as HomeDto);
+    await flush();
+    expect(screen.isConnected).toBe(false);
+    expect(screen.unfinishedRideId).toBeNull();
   });
 });

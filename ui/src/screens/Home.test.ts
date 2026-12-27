@@ -156,8 +156,8 @@ describe("home screen read", () => {
     // Every metric is supplied by a ready line: no §8.6 sentence.
     expect(root.querySelectorAll(".sb-screen-home__missing-line")).toHaveLength(0);
 
-    // No unfinished ride: the banner is not rendered at all.
-    expect(root.querySelector(".sb-screen-home__unfinished")).toBeNull();
+    // No unfinished ride: the offer is not rendered at all.
+    expect(root.querySelector("sb-unfinished-ride-offer")).toBeNull();
   });
 });
 
@@ -379,18 +379,19 @@ describe("home screen optional blocks", () => {
 
   it("renders Resume and Start fresh only when unfinishedRideId is set", async () => {
     const screen = await renderDto(fixtureDto());
-    expect(screen.querySelector(".sb-screen-home__unfinished")).toBeNull();
-    expect(screen.textContent).not.toContain(t("screens.home.unfinished.resume"));
+    expect(screen.querySelector("sb-unfinished-ride-offer")).toBeNull();
+    expect(screen.textContent).not.toContain(t("components.unfinishedRideOffer.resume"));
 
     screen.dto = withDto({ unfinishedRideId: "ride-2026-12-15-01" });
     await flush();
-    const banner = screen.querySelector<HTMLElement>(".sb-screen-home__unfinished");
+    const banner = screen.querySelector<HTMLElement>("sb-unfinished-ride-offer");
     expect(banner).not.toBeNull();
+    expect(banner?.getAttribute("ride-id")).toBe("ride-2026-12-15-01");
 
     const buttons = [...(banner?.querySelectorAll("sb-button-secondary") ?? [])];
     expect(buttons.map((button) => button.textContent?.trim())).toEqual([
-      t("screens.home.unfinished.resume"),
-      t("screens.home.unfinished.startFresh")
+      t("components.unfinishedRideOffer.resume"),
+      t("components.unfinishedRideOffer.startFresh")
     ]);
 
     const routed: Array<Record<string, unknown>> = [];
@@ -412,7 +413,67 @@ describe("home screen optional blocks", () => {
 
     screen.dto = fixtureDto();
     await flush();
-    expect(screen.querySelector(".sb-screen-home__unfinished")).toBeNull();
+    expect(screen.querySelector("sb-unfinished-ride-offer")).toBeNull();
+  });
+
+  it("puts the unfinished-ride offer at the top of the content and disables the start entries (issue 462)", async () => {
+    const screen = await renderDto(withDto({ unfinishedRideId: "ride-2026-12-15-01" }));
+
+    // Block order: offer first, then Start workout / Free ride, planned, devices.
+    const body = screen.querySelector(".sb-screen-home__body");
+    const order = [...(body?.children ?? [])].map((child) =>
+      child.tagName.toLowerCase() === "sb-unfinished-ride-offer"
+        ? "offer"
+        : child.className.replace("sb-screen-home__", "")
+    );
+    expect(order).toEqual(["offer", "actions", "planned", "devices"]);
+
+    // The start entries stay visible but inoperable: the offer is the one
+    // start path until Resume or Start fresh resolves the waiting ride.
+    const start = screen.querySelector<HTMLElement>(
+      ".sb-screen-home__actions > sb-button-primary"
+    );
+    expect(start?.hasAttribute("disabled")).toBe(true);
+    expect(start?.getAttribute("aria-disabled")).toBe("true");
+    const freeRide = screen.querySelector<HTMLElement>(
+      ".sb-screen-home__actions > sb-button-secondary"
+    );
+    expect(freeRide?.hasAttribute("disabled")).toBe(true);
+    // The planned entry opens nothing while the ride waits.
+    const planned = screen.querySelector(".sb-screen-home__planned sb-list-tile");
+    expect(planned?.hasAttribute("action")).toBe(false);
+
+    // Clicking the disabled start emits nothing; no route leaves Home.
+    const routed: Array<Record<string, unknown>> = [];
+    screen.addEventListener("sb-action", (event) => {
+      const detail = (event as CustomEvent<Record<string, unknown>>).detail;
+      if (detail !== null && typeof detail === "object" && "route" in detail) {
+        routed.push(detail);
+      }
+    });
+    click(start);
+    click(freeRide);
+    click(planned);
+    await flush();
+    expect(routed).toEqual([]);
+
+    // Resolved: the entries work again and the offer is gone.
+    screen.dto = fixtureDto();
+    await flush();
+    const enabledStart = screen.querySelector<HTMLElement>(
+      ".sb-screen-home__actions > sb-button-primary"
+    );
+    expect(enabledStart?.hasAttribute("disabled")).toBe(false);
+    const after: Array<Record<string, unknown>> = [];
+    screen.addEventListener("sb-action", (event) => {
+      const detail = (event as CustomEvent<Record<string, unknown>>).detail;
+      if (detail !== null && typeof detail === "object" && "route" in detail) {
+        after.push(detail);
+      }
+    });
+    click(enabledStart);
+    await flush();
+    expect(after.map((detail) => detail.name)).toEqual([HOME_ACTIONS.start]);
   });
 });
 

@@ -19,6 +19,7 @@ import { t } from "../copy/strings";
 import {
   setTransport,
   type ErrorDto,
+  type HomeDto,
   type PreRideDto,
   type WorkoutImportRunDto,
   type WorkoutLibraryDto
@@ -1717,3 +1718,145 @@ describe("imported templates in the library (UI-50, SYNC-17)", () => {
   });
 });
 
+
+describe("choose screen unfinished-ride gate (issue 462 finding 11)", () => {
+  function installGateTransport(unfinishedRideId: string | null): Call[] {
+    const calls: Call[] = [];
+    setTransport((command, args) => {
+      calls.push({ command, args: args === undefined ? undefined : { ...args } });
+      switch (command) {
+        case "home_state":
+          return Promise.resolve({
+            unfinishedRideId,
+            canFreeRide: unfinishedRideId === null
+          } as unknown as HomeDto);
+        case "workout_library":
+          return Promise.resolve(libraryFixture());
+        case "choose_workout":
+          return Promise.resolve(preRideFor(3));
+        case "set_repeats":
+          return Promise.resolve(preRideFor(Number(args?.count)));
+        default:
+          return Promise.reject({
+            message: `no fixture for command: ${command}`,
+            retryable: false
+          });
+      }
+    });
+    return calls;
+  }
+
+  it("shows the offer instead of the library while an unfinished ride waits and emits no choose", async () => {
+    const calls = installGateTransport("ride-2026-12-15-01");
+    const { root, screen } = mountScreen();
+    const emitted: Array<Record<string, unknown>> = [];
+    root.addEventListener("sb-action", (event) => {
+      const detail = (event as CustomEvent<Record<string, unknown>>).detail;
+      // Only the route-carrying re-emits the screen dispatches on its own host.
+      if (detail !== null && typeof detail === "object" && "route" in detail) {
+        emitted.push({ ...detail });
+      }
+    });
+    await flush();
+
+    expect(screen.unfinishedRideId).toBe("ride-2026-12-15-01");
+    const offer = screen.querySelector("sb-unfinished-ride-offer");
+    expect(offer).not.toBeNull();
+    expect(offer?.getAttribute("ride-id")).toBe("ride-2026-12-15-01");
+
+    // No library, no selectable row, no detail, no import control, no Choose.
+    expect(rows(screen)).toEqual([]);
+    expect(detail(screen)).toBeNull();
+    expect(screen.querySelector(".sb-screen-choose-workout__import")).toBeNull();
+    expect(screen.querySelector(".sb-screen-choose-workout__library")).toBeNull();
+    expect(screen.querySelector(".sb-screen-choose-workout__detail-choose")).toBeNull();
+    // ISSUE-458's phone tab bar stays the screen's footer.
+    expect(screen.querySelector("sb-tab-bar")?.getAttribute("active")).toBe("workouts");
+    expect(screen.canChoose).toBe(false);
+
+    // A stray choose / repeat / open / import action is ignored: no command,
+    // nothing emitted.
+    const before = calls.length;
+    screen.dispatchEvent(
+      new CustomEvent("sb-action", { detail: { name: CHOOSE_WORKOUT_ACTIONS.choose } })
+    );
+    screen.dispatchEvent(
+      new CustomEvent("sb-action", { detail: { name: CHOOSE_WORKOUT_ACTIONS.repeatUp } })
+    );
+    screen.dispatchEvent(
+      new CustomEvent("sb-action", { detail: { name: CHOOSE_WORKOUT_ACTIONS.repeatDown } })
+    );
+    screen.dispatchEvent(
+      new CustomEvent("sb-action", { detail: { name: CHOOSE_WORKOUT_ACTIONS.open } })
+    );
+    screen.dispatchEvent(
+      new CustomEvent("sb-action", { detail: { name: CHOOSE_WORKOUT_ACTIONS.import } })
+    );
+    await flush();
+    expect(calls.length).toBe(before);
+    expect(emitted).toEqual([]);
+
+    // The offer's two buttons route to the shell's Resume / Start fresh handler.
+    const buttons = [...(offer?.querySelectorAll("sb-button-secondary") ?? [])];
+    expect(buttons.map((button) => button.textContent?.trim())).toEqual([
+      t("components.unfinishedRideOffer.resume"),
+      t("components.unfinishedRideOffer.startFresh")
+    ]);
+    click(buttons[0]);
+    await flush();
+    click(buttons[1]);
+    await flush();
+    expect(emitted).toEqual([
+      { name: "resume", route: "workout", rideId: "ride-2026-12-15-01" },
+      { name: "startFresh", route: "choose" }
+    ]);
+  });
+
+  it("renders the library normally without a waiting ride, when the read fails, and after it is resolved", async () => {
+    installGateTransport(null);
+    const { screen } = mountScreen();
+    await flush();
+    expect(screen.querySelector("sb-unfinished-ride-offer")).toBeNull();
+    expect(rows(screen).length).toBeGreaterThan(0);
+
+    // A failing home read is tolerated: the library still renders.
+    installTransport();
+    const failing = mountScreen();
+    await flush();
+    expect(failing.screen.querySelector("sb-unfinished-ride-offer")).toBeNull();
+    expect(rows(failing.screen).length).toBeGreaterThan(0);
+
+    // A gate that appears after the library (and clears again) swaps the content.
+    const late = await renderDto(libraryFixture());
+    expect(rows(late).length).toBeGreaterThan(0);
+    late.unfinishedRideId = "ride-2026-12-15-01";
+    await flush();
+    expect(late.querySelector("sb-unfinished-ride-offer")).not.toBeNull();
+    expect(late.querySelector(".sb-screen-choose-workout__library")).toBeNull();
+    late.unfinishedRideId = null;
+    await flush();
+    expect(late.querySelector("sb-unfinished-ride-offer")).toBeNull();
+    expect(rows(late).length).toBeGreaterThan(0);
+  });
+
+  it("gates the wide L01 composition too: the offer replaces the layout and the footer primary hides", async () => {
+    installGateTransport("ride-2026-12-15-01");
+    const root = document.createElement("div");
+    document.body.append(root);
+    const footer: Array<{ label: string; action: string; disabled: boolean | undefined }> = [];
+    ChooseWorkout.mount(root, {
+      route: "choose",
+      navigate: vi.fn(),
+      wide: true,
+      setFooterAction: (label, actionName, disabled) =>
+        footer.push({ label, action: actionName, disabled })
+    });
+    const screen = root.querySelector("sb-screen-choose-workout") as ScreenChooseWorkout;
+    await flush();
+
+    expect(screen.querySelector("sb-unfinished-ride-offer")).not.toBeNull();
+    expect(screen.querySelector(".sb-screen-choose-workout__wide-layout")).toBeNull();
+    expect(footer[footer.length - 1]?.label).toBe("");
+    expect(screen.querySelector("sb-tab-bar")).toBeNull();
+  });
+});

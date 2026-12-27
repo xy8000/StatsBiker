@@ -6,6 +6,8 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { t } from "../copy/strings";
+import { createFixtureTransport } from "../fixtures/transport";
+import { setTransport } from "../ipc";
 import { LEAD_IN_COMPLETE, LEAD_IN_TICK_MS } from "../lib/leadInCountdown";
 import {
   FREE_RIDE_COUNTDOWN_SECONDS,
@@ -65,6 +67,7 @@ const litSegments = (screen: ScreenFreeRideStart): string[] =>
 afterEach(() => {
   FreeRideStart.unmount();
   document.body.replaceChildren();
+  setTransport(null);
   vi.useRealTimers();
 });
 
@@ -464,5 +467,137 @@ describe("free-ride start step (v0.1.6)", () => {
     const again = await import("./FreeRideStart");
     expect(again.FREE_RIDE_COUNTDOWN_SECONDS).toBe(FREE_RIDE_COUNTDOWN_SECONDS);
     expect(customElements.get("sb-screen-free-ride-start")).toBe(ScreenFreeRideStart);
+  });
+});
+
+describe("free-ride start unfinished-ride gate (issue 462 finding 11)", () => {
+  it("shows the offer instead of Start and the mode line, and never starts a countdown", async () => {
+    vi.useFakeTimers();
+    setTransport(createFixtureTransport("unfinished"));
+    const { screen, own } = mountFreeRideStart();
+    await flush();
+    await flush();
+
+    expect(screen.unfinishedRideId).toBe("ride-2026-12-15-01");
+    const offer = screen.querySelector("sb-unfinished-ride-offer");
+    expect(offer).not.toBeNull();
+    expect(offer?.getAttribute("ride-id")).toBe("ride-2026-12-15-01");
+    // No Start, no mode line, no countdown in the DOM.
+    expect(screen.querySelector(".sb-screen-free-ride-start__actions")).toBeNull();
+    expect(screen.querySelector(".sb-screen-free-ride-start__mode")).toBeNull();
+    expect(startButton(screen)).toBeNull();
+
+    // A stray countdown action never runs one: state stays idle, no launch.
+    screen.dispatchEvent(
+      new CustomEvent("sb-action", { detail: { name: FREE_RIDE_START_ACTIONS.countdown } })
+    );
+    await vi.advanceTimersByTimeAsync(6000);
+    await flush();
+    expect(screen.state).toBe("idle");
+    expect(own.filter((detail) => detail.name === FREE_RIDE_START_ACTIONS.launch)).toEqual([]);
+
+    // The offer's two buttons route to the shell's Resume / Start fresh handler.
+    const buttons = [...(offer?.querySelectorAll("sb-button-secondary") ?? [])];
+    expect(buttons.map((button) => button.textContent?.trim())).toEqual([
+      t("components.unfinishedRideOffer.resume"),
+      t("components.unfinishedRideOffer.startFresh")
+    ]);
+    click(buttons[0]);
+    await flush();
+    click(buttons[1]);
+    await flush();
+    expect(
+      own
+        .filter((detail) => detail.name !== FREE_RIDE_START_ACTIONS.countdown)
+        .map((detail) => ({ name: detail.name, route: detail.route, rideId: detail.rideId }))
+    ).toEqual([
+      { name: "resume", route: "workout", rideId: "ride-2026-12-15-01" },
+      { name: "startFresh", route: "choose", rideId: undefined }
+    ]);
+  });
+
+  it("gates the wide card: title and offer only", async () => {
+    setTransport(createFixtureTransport("unfinished"));
+    const { screen } = mountFreeRideStart(true);
+    await flush();
+    await flush();
+
+    const card = screen.querySelector(".sb-screen-free-ride-start__card");
+    expect(screen.querySelector("sb-unfinished-ride-offer")).not.toBeNull();
+    expect(card?.querySelector(".sb-option-card__title")?.textContent).toBe(
+      t("screens.freeRideStart.title")
+    );
+    expect(startButton(screen)).toBeNull();
+    expect(screen.querySelector(".sb-screen-free-ride-start__countdown")).toBeNull();
+  });
+
+  it("shows Start and the countdown normally when no ride waits", async () => {
+    setTransport(createFixtureTransport("default"));
+    const { screen } = mountFreeRideStart();
+    await flush();
+    await flush();
+
+    expect(screen.querySelector("sb-unfinished-ride-offer")).toBeNull();
+    expect(startButton(screen)).not.toBeNull();
+    expect(screen.querySelector(".sb-screen-free-ride-start__mode")).not.toBeNull();
+  });
+});
+
+describe("free-ride start gate transitions (issue 462 finding 11)", () => {
+  it("cancels a running countdown when the gate appears and drops a stray countdown action", async () => {
+    vi.useFakeTimers();
+    setTransport(createFixtureTransport("default"));
+    const { screen, own } = mountFreeRideStart();
+    await flush();
+    await flush();
+
+    // Start the countdown, then the gate appears mid-countdown: back to idle,
+    // the offer on screen, and no launch when the 5 s would have elapsed.
+    click(startButton(screen));
+    await flush();
+    expect(screen.state).toBe("counting");
+    screen.unfinishedRideId = "ride-2026-12-15-01";
+    await flush();
+    expect(screen.state).toBe("idle");
+    expect(screen.getAttribute("data-state")).toBe("idle");
+    expect(screen.querySelector("sb-unfinished-ride-offer")).not.toBeNull();
+    await vi.advanceTimersByTimeAsync(6000);
+    await flush();
+    expect(own.filter((detail) => detail.name === FREE_RIDE_START_ACTIONS.launch)).toEqual([]);
+
+    // A stray countdown action from inside the offer starts nothing.
+    const offer = screen.querySelector("sb-unfinished-ride-offer");
+    offer?.dispatchEvent(
+      new CustomEvent("sb-action", {
+        bubbles: true,
+        detail: { name: FREE_RIDE_START_ACTIONS.countdown }
+      })
+    );
+    await vi.advanceTimersByTimeAsync(6000);
+    await flush();
+    expect(screen.state).toBe("idle");
+    expect(own.filter((detail) => detail.name === FREE_RIDE_START_ACTIONS.launch)).toEqual([]);
+  });
+});
+
+describe("free-ride start late home_state answer (issue 462 finding 11)", () => {
+  it("ignores a late gate answer after unmount", async () => {
+    let resolveHome: (value: unknown) => void = () => undefined;
+    setTransport((command) => {
+      if (command === "home_state") {
+        return new Promise((resolve) => {
+          resolveHome = resolve;
+        });
+      }
+      return Promise.reject({ message: `no fixture for command: ${command}`, retryable: false });
+    });
+    const { screen } = mountFreeRideStart();
+    await flush();
+    FreeRideStart.unmount();
+    resolveHome({ unfinishedRideId: "ride-late" });
+    await flush();
+    expect(screen.isConnected).toBe(false);
+    expect(screen.unfinishedRideId).toBeNull();
+    expect(startButton(screen)).not.toBeNull();
   });
 });

@@ -8,6 +8,12 @@
 //     `Start` and the visible 5 s countdown before `start_free_ride`).
 // Nothing starts a ride on mount: the answers are a route and a command.
 //
+// Unfinished ride (issue 462 finding 11): the screen reads `home_state` on mount
+// (`fetchUnfinishedRideId`, tolerant) and, while an unfinished ride waits,
+// shows the shared `<sb-unfinished-ride-offer>` in place of the two option
+// cards and emits neither `chooseWorkout` nor `freeRide` — Resume and Start
+// fresh are the only answers until it is resolved.
+//
 // Design (operator report 2026-12-20: "wo befinde ich mich auf der Ride-Seite,
 // … das sieht fuer mich ein bisschen unpassend aus"): the screen follows the
 // other wide screens — the header carries the title `Ride` and the one
@@ -45,6 +51,11 @@ import { ScreenHeaderPhone } from "../components/ScreenHeaderPhone";
 import { t } from "../copy/strings";
 import { SbElement } from "../lib/element";
 import { SbTabBar } from "../lib/tabBar";
+import {
+  fetchUnfinishedRideId,
+  SbUnfinishedRideOffer,
+  UNFINISHED_OFFER_ACTIONS
+} from "../lib/unfinishedRideOffer";
 import type { ScreenContext } from "./screen";
 
 /** The sb-action names the ride-start screen handles (and the shell observes). */
@@ -95,8 +106,10 @@ interface RideStartOptionParts {
 interface RideStartParts {
   readonly header: ScreenHeaderPhone;
   readonly body: HTMLDivElement;
+  readonly intro: HTMLParagraphElement;
   readonly options: HTMLDivElement;
   readonly cards: readonly RideStartOptionParts[];
+  readonly offer: SbUnfinishedRideOffer;
   readonly tabBar: SbTabBar;
 }
 
@@ -106,6 +119,8 @@ export class ScreenRideStart extends SbElement {
 
   #wide = false;
   #parts: RideStartParts | null = null;
+  #unfinishedRideId: string | null = null;
+  #renderedBlocked: boolean | null = null;
 
   /**
    * Report the wide LaptopShell header (title, subtitle) — set by mount from
@@ -131,10 +146,28 @@ export class ScreenRideStart extends SbElement {
     this.requestRender();
   }
 
+  /**
+   * The unfinished ride waiting in the core, or null (issue 462 finding 11). While
+   * set, the offer replaces the two option cards and nothing starts a ride.
+   */
+  get unfinishedRideId(): string | null {
+    return this.#unfinishedRideId;
+  }
+
+  set unfinishedRideId(value: string | null) {
+    const next = value ?? null;
+    if (next === this.#unfinishedRideId) return;
+    this.#unfinishedRideId = next;
+    this.requestRender();
+  }
+
   protected render(): void {
     this.classList.add("sb-screen-ride-start");
     this.setAttribute("data-layout", this.#wide ? "wide" : "compact");
     const parts = this.ensureParts();
+    const blocked = this.#unfinishedRideId !== null;
+    parts.offer.rideId = this.#unfinishedRideId ?? "";
+    this.syncBody(parts, blocked);
     if (this.#wide) {
       // Wide: the LaptopShell owns the header and the rail; the phone header
       // and tab bar are simply not attached. The subtitle travels through
@@ -174,13 +207,26 @@ export class ScreenRideStart extends SbElement {
 
     const cards = rideStartOptions().map((option) => this.createOption(option));
     options.append(...cards.map((card) => card.root));
+
+    // The shared unfinished-ride offer (issue 462 finding 11); attached to the body
+    // only while an unfinished ride waits (render -> syncBody).
+    const offer = document.createElement("sb-unfinished-ride-offer") as SbUnfinishedRideOffer;
+
     body.append(intro, options);
 
     const tabBar = document.createElement("sb-tab-bar") as SbTabBar;
     tabBar.active = "ride";
 
-    this.#parts = { header, body, options, cards, tabBar };
+    this.#parts = { header, body, intro, options, cards, offer, tabBar };
     return this.#parts;
+  }
+
+  /** Attach the offer or the two option cards; a hidden block is never in the DOM. */
+  private syncBody(parts: RideStartParts, blocked: boolean): void {
+    if (this.#renderedBlocked === blocked) return;
+    this.#renderedBlocked = blocked;
+    if (blocked) parts.body.replaceChildren(parts.offer);
+    else parts.body.replaceChildren(parts.intro, parts.options);
   }
 
   private createOption(option: RideStartOption): RideStartOptionParts {
@@ -215,12 +261,27 @@ export class ScreenRideStart extends SbElement {
     const detail = (event as CustomEvent<unknown>).detail;
     if (typeof detail !== "object" || detail === null) return;
     const name = (detail as { name?: unknown }).name;
+    const blocked = this.#unfinishedRideId !== null;
 
     switch (name) {
+      case UNFINISHED_OFFER_ACTIONS.resume:
+        // While an unfinished ride waits the offer is the one start path
+        // (issue 462 finding 11): Resume carries the waiting ride id to the shell.
+        this.emit("sb-action", {
+          name: UNFINISHED_OFFER_ACTIONS.resume,
+          route: "workout",
+          rideId: this.#unfinishedRideId
+        });
+        break;
+      case UNFINISHED_OFFER_ACTIONS.startFresh:
+        this.emit("sb-action", { name: UNFINISHED_OFFER_ACTIONS.startFresh, route: "choose" });
+        break;
       case RIDE_START_ACTIONS.chooseWorkout:
+        if (blocked) break;
         this.emit("sb-action", { name: RIDE_START_ACTIONS.chooseWorkout, route: "choose" });
         break;
       case RIDE_START_ACTIONS.freeRide:
+        if (blocked) break;
         // Opens the free-ride start step (v0.1.6 operator report 2026-12-20),
         // the same destination Home's Free ride entry reaches: one `Start`,
         // then the visible 5 s countdown before the ride runs.
@@ -243,6 +304,13 @@ if (!customElements.get("sb-screen-ride-start")) {
 
 let active: ScreenRideStart | null = null;
 
+/** Read `home_state` once for the unfinished-ride gate (tolerant, issue 462). */
+function load(screen: ScreenRideStart): void {
+  void fetchUnfinishedRideId().then((rideId) => {
+    if (active === screen) screen.unfinishedRideId = rideId;
+  });
+}
+
 /** Render the ride-start screen into the shell's screen host. */
 export function mount(root: HTMLElement, ctx: ScreenContext): void {
   const screen = document.createElement("sb-screen-ride-start") as ScreenRideStart;
@@ -252,11 +320,12 @@ export function mount(root: HTMLElement, ctx: ScreenContext): void {
   screen.wide = ctx.wide === true;
   active = screen;
   root.replaceChildren(screen);
+  load(screen);
 }
 
-/** The screen has no read of its own; the shell may deliver nothing to it. */
+/** The screen has no DTO of its own; the shell may deliver nothing to it. */
 export function update(_dto: unknown): void {
-  // No DTO-backed state: the two options are static.
+  // No DTO-backed state: the two options are static and the gate reads home_state.
 }
 
 /** Remove everything mount created. */
