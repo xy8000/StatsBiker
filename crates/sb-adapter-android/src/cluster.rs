@@ -290,9 +290,7 @@ mod tests {
         }
 
         fn locked(&self) -> MutexGuard<'_, FakeState> {
-            self.state
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
+            self.state.lock().unwrap_or_else(|e| e.into_inner())
         }
 
         fn calls(&self) -> Vec<String> {

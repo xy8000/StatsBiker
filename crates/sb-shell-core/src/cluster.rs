@@ -46,12 +46,8 @@ const CLUSTER_SHUTDOWN_GRACE: Duration = Duration::from_millis(1_000);
 pub const CLUSTER_NOT_WIRED: &str =
     "this shell has no LAN cluster wired — build the app with `--features shell`";
 
-fn poisoned<T>(error: std::sync::PoisonError<T>) -> T {
-    error.into_inner()
-}
-
-fn error_dto(error: &sb_app::AppError) -> ErrorDto {
-    ErrorDto::from(error)
+fn error_dto(error: sb_app::AppError) -> ErrorDto {
+    ErrorDto::from(&error)
 }
 
 /// The shared state of a [`ClusterRuntime`]: the port (or the reason there is
@@ -79,101 +75,101 @@ impl ClusterInner {
     fn state(&self) -> Result<ClusterStateDto, ErrorDto> {
         let service = self.service()?;
         service.refresh_discovery();
-        let view = sb_app::cluster_state(service.as_ref(), self.clock.as_ref())
-            .map_err(|e| error_dto(&e))?;
+        let view =
+            sb_app::cluster_state(service.as_ref(), self.clock.as_ref()).map_err(error_dto)?;
         Ok(cluster_state_dto(&view))
     }
 
     fn start_pairing(&self) -> Result<ClusterStateDto, ErrorDto> {
         let service = self.service()?;
-        let view = sb_app::start_pairing(service.as_ref(), self.clock.as_ref())
-            .map_err(|e| error_dto(&e))?;
+        let view =
+            sb_app::start_pairing(service.as_ref(), self.clock.as_ref()).map_err(error_dto)?;
         Ok(cluster_state_dto(&view))
     }
 
     fn cancel_pairing(&self) -> Result<ClusterStateDto, ErrorDto> {
         let service = self.service()?;
-        let view = sb_app::cancel_pairing(service.as_ref(), self.clock.as_ref())
-            .map_err(|e| error_dto(&e))?;
+        let view =
+            sb_app::cancel_pairing(service.as_ref(), self.clock.as_ref()).map_err(error_dto)?;
         Ok(cluster_state_dto(&view))
     }
 
     fn pair_with_code(&self, device_id: &str, code: &str) -> Result<ClusterStateDto, ErrorDto> {
         let service = self.service()?;
         let view = sb_app::pair_with_code(service.as_ref(), self.clock.as_ref(), device_id, code)
-            .map_err(|e| error_dto(&e))?;
-        self.blocked
-            .lock()
-            .unwrap_or_else(poisoned)
-            .remove(device_id.trim());
+            .map_err(error_dto)?;
+        self.set_block(device_id, false);
         Ok(cluster_state_dto(&view))
     }
 
     fn connect(&self, device_id: &str) -> Result<ClusterStateDto, ErrorDto> {
         let service = self.service()?;
-        let view = sb_app::connect(service.as_ref(), self.clock.as_ref(), device_id)
-            .map_err(|e| error_dto(&e))?;
-        self.blocked
-            .lock()
-            .unwrap_or_else(poisoned)
-            .remove(device_id.trim());
+        let view =
+            sb_app::connect(service.as_ref(), self.clock.as_ref(), device_id).map_err(error_dto)?;
+        self.set_block(device_id, false);
         Ok(cluster_state_dto(&view))
     }
 
     fn disconnect(&self, device_id: &str) -> Result<ClusterStateDto, ErrorDto> {
         let service = self.service()?;
         let view = sb_app::disconnect(service.as_ref(), self.clock.as_ref(), device_id)
-            .map_err(|e| error_dto(&e))?;
-        self.blocked
-            .lock()
-            .unwrap_or_else(poisoned)
-            .insert(device_id.trim().to_string());
+            .map_err(error_dto)?;
+        self.set_block(device_id, true);
         Ok(cluster_state_dto(&view))
     }
 
     fn unpair(&self, device_id: &str) -> Result<ClusterStateDto, ErrorDto> {
         let service = self.service()?;
-        let view = sb_app::unpair(service.as_ref(), self.clock.as_ref(), device_id)
-            .map_err(|e| error_dto(&e))?;
-        self.blocked
-            .lock()
-            .unwrap_or_else(poisoned)
-            .remove(device_id.trim());
+        let view =
+            sb_app::unpair(service.as_ref(), self.clock.as_ref(), device_id).map_err(error_dto)?;
+        self.set_block(device_id, false);
         Ok(cluster_state_dto(&view))
     }
 
     /// One pass of the background lane: refresh discovery and dial every
     /// paired peer that is discovered right now, not connected and not held
     /// closed by a manual `disconnect`, at most once per `rejoin_interval`.
+    /// Hold (or release) the shell-side manual-disconnect block of a peer.
+    fn set_block(&self, device_id: &str, blocked: bool) {
+        let mut set = self.blocked.lock().unwrap_or_else(|e| e.into_inner());
+        if blocked {
+            set.insert(device_id.trim().to_string());
+        } else {
+            set.remove(device_id.trim());
+        }
+    }
+
     fn pass(&self) {
-        let Ok(service) = self.service() else {
-            return;
-        };
-        service.refresh_discovery();
-        let snapshot = service.snapshot();
-        let blocked = self.blocked.lock().unwrap_or_else(poisoned).clone();
-        let now = Instant::now();
-        let mut attempts = self.last_attempt.lock().unwrap_or_else(poisoned);
-        for peer in &snapshot.paired {
-            let device_id = &peer.device_id;
-            if blocked.contains(device_id) {
-                continue;
+        if let Some(service) = self.service.as_ref() {
+            service.refresh_discovery();
+            let snapshot = service.snapshot();
+            let blocked = {
+                let guard = self.blocked.lock().unwrap_or_else(|e| e.into_inner());
+                guard.clone()
+            };
+            let now = Instant::now();
+            let mut attempts = self.last_attempt.lock().unwrap_or_else(|e| e.into_inner());
+            for peer in &snapshot.paired {
+                let device_id = &peer.device_id;
+                if blocked.contains(device_id) {
+                    continue;
+                }
+                let (connected, _) = snapshot.link_of(device_id);
+                if connected {
+                    attempts.remove(device_id);
+                    continue;
+                }
+                if !snapshot.nearby.iter().any(|nearby| &nearby.id == device_id) {
+                    continue;
+                }
+                if let Some(last) = attempts.get(device_id)
+                    && now.duration_since(*last) < self.rejoin_interval
+                {
+                    continue;
+                }
+                attempts.insert(device_id.clone(), now);
+                let _ = service.connect(device_id);
             }
-            let (connected, _) = snapshot.link_of(device_id);
-            if connected {
-                attempts.remove(device_id);
-                continue;
-            }
-            if !snapshot.nearby.iter().any(|nearby| &nearby.id == device_id) {
-                continue;
-            }
-            if let Some(last) = attempts.get(device_id)
-                && now.duration_since(*last) < self.rejoin_interval
-            {
-                continue;
-            }
-            attempts.insert(device_id.clone(), now);
-            let _ = service.connect(device_id);
         }
     }
 }
@@ -188,12 +184,12 @@ struct RunnerWake {
 
 impl RunnerWake {
     fn wake(&self) {
-        *self.signalled.lock().unwrap_or_else(poisoned) = true;
+        *self.signalled.lock().unwrap_or_else(|e| e.into_inner()) = true;
         self.signal.notify_all();
     }
 
     fn wait(&self, timeout: Duration) {
-        let signalled = self.signalled.lock().unwrap_or_else(poisoned);
+        let signalled = self.signalled.lock().unwrap_or_else(|e| e.into_inner());
         if *signalled {
             return;
         }
@@ -280,22 +276,19 @@ impl ClusterRuntime {
         let handle = std::thread::Builder::new()
             .name("sb-cluster".into())
             .spawn(move || cluster_loop(inner, stop_in_thread, wake_in_thread, done_tx))
-            .ok();
-        if let Some(handle) = handle {
-            *self.runner.lock().unwrap_or_else(poisoned) = Some(RunnerHandle {
-                stop,
-                wake,
-                done,
-                handle,
-            });
-        }
+            .expect("the shell spawns its sb-cluster lane");
+        *self.runner.lock().unwrap_or_else(|e| e.into_inner()) = Some(RunnerHandle {
+            stop,
+            wake,
+            done,
+            handle,
+        });
     }
 
     /// Whether the `sb-cluster` lane is alive (tests and diagnostics).
     pub fn is_running(&self) -> bool {
-        self.runner
-            .lock()
-            .unwrap_or_else(poisoned)
+        let runner = self.runner.lock().unwrap_or_else(|e| e.into_inner());
+        runner
             .as_ref()
             .is_some_and(|runner| !runner.handle.is_finished())
     }
@@ -308,7 +301,7 @@ impl ClusterRuntime {
     }
 
     fn stop(&self) {
-        let runner = self.runner.lock().unwrap_or_else(poisoned).take();
+        let runner = self.runner.lock().unwrap_or_else(|e| e.into_inner()).take();
         let Some(RunnerHandle {
             stop,
             wake,
@@ -385,9 +378,6 @@ fn cluster_loop(
 ) {
     while !stop.load(Ordering::SeqCst) {
         inner.pass();
-        if stop.load(Ordering::SeqCst) {
-            break;
-        }
         wake.wait(inner.poll_interval);
     }
     let _ = done.send(());
@@ -560,6 +550,17 @@ mod tests {
         }
     }
 
+    fn paired_peer(id: &str) -> TrustedPeer {
+        TrustedPeer {
+            device_id: id.to_string(),
+            name: "Pixel 8".to_string(),
+            platform: ClusterPlatform::Phone,
+            cert_fingerprint: "ab".repeat(32),
+            cert_pem: "pem".to_string(),
+            paired_at_ms: 999_000,
+        }
+    }
+
     fn device() -> sb_ports::ThisDevice {
         fake_this_device(
             "9c1f2a3b4c5d6e7f8091a2b3c4d5e8f3c",
@@ -701,6 +702,8 @@ mod tests {
             assert!(Instant::now() < deadline, "the lane dials the paired peer");
             std::thread::sleep(Duration::from_millis(5));
         }
+        // The lane keeps polling a connected peer before the shutdown.
+        std::thread::sleep(Duration::from_millis(30));
         runtime.shutdown();
 
         // A manual disconnect holds the peer closed: the lane dials nothing.
@@ -728,6 +731,102 @@ mod tests {
         assert_eq!(snapshot.this_device.id, device().id);
         assert_eq!(runtime.state().unwrap().protocol_version, 1);
         assert_eq!(runtime.state().unwrap().data_version, 35);
+    }
+
+    #[test]
+    fn the_wake_returns_at_once_when_it_was_already_signalled() {
+        let wake = RunnerWake::default();
+        wake.wake();
+        let started = Instant::now();
+        wake.wait(Duration::from_millis(500));
+        assert!(started.elapsed() < Duration::from_millis(200));
+    }
+
+    #[test]
+    fn a_pass_without_a_port_does_nothing_and_the_clock_stays_monotonic() {
+        let clock = StepClock::new(1_000);
+        assert_eq!(clock.monotonic_millis(), 1_000);
+        let clock: Arc<dyn ClockPort + Send + Sync> = Arc::new(StepClock::new(1_000));
+        let runtime = ClusterRuntime::unavailable("no port", clock);
+        runtime.inner.pass();
+        assert!(runtime.state().is_err());
+    }
+
+    #[test]
+    fn the_lane_dials_a_stubborn_peer_on_the_rejoin_interval_and_skips_absents() {
+        let service = FakeClusterService::new(device(), 1_000_000);
+        service.add_nearby(peer());
+        service.add_paired(paired_peer(&peer().id));
+        service.set_connect_refused(true);
+        let port: Arc<dyn ClusterServicePort + Send + Sync> = Arc::new(service.clone());
+        let clock: Arc<dyn ClockPort + Send + Sync> = Arc::new(StepClock::new(1_000_000));
+        let runtime = ClusterRuntime::build(
+            Some(port),
+            String::new(),
+            Arc::clone(&clock),
+            Duration::from_millis(5),
+            Duration::from_millis(30),
+        );
+        runtime.inner.pass();
+        assert_eq!(service.connect_calls(), 1, "the first pass dials the peer");
+        runtime.inner.pass();
+        assert_eq!(
+            service.connect_calls(),
+            1,
+            "a second pass inside the rejoin interval dials nothing"
+        );
+        std::thread::sleep(Duration::from_millis(40));
+        runtime.inner.pass();
+        assert_eq!(
+            service.connect_calls(),
+            2,
+            "after the interval the lane dials again"
+        );
+
+        // A paired peer that is not discovered right now is left alone.
+        let absent = FakeClusterService::new(device(), 1_000_000);
+        absent.add_paired(paired_peer(&peer().id));
+        absent.set_connect_refused(true);
+        let absent_port: Arc<dyn ClusterServicePort + Send + Sync> = Arc::new(absent.clone());
+        let runtime = ClusterRuntime::build(
+            Some(absent_port),
+            String::new(),
+            Arc::clone(&clock),
+            Duration::from_millis(5),
+            Duration::from_millis(10),
+        );
+        runtime.inner.pass();
+        assert_eq!(
+            absent.connect_calls(),
+            0,
+            "an undiscovered peer is never dialled"
+        );
+    }
+
+    #[test]
+    fn a_lane_stuck_in_a_dial_is_detached_after_the_shutdown_grace() {
+        let service = FakeClusterService::new(device(), 1_000_000);
+        service.add_nearby(peer());
+        service.add_paired(paired_peer(&peer().id));
+        service.set_connect_delay(Duration::from_millis(1_500));
+        let port: Arc<dyn ClusterServicePort + Send + Sync> = Arc::new(service);
+        let clock: Arc<dyn ClockPort + Send + Sync> = Arc::new(StepClock::new(1_000_000));
+        let runtime = ClusterRuntime::build(
+            Some(port),
+            String::new(),
+            clock,
+            Duration::from_millis(5),
+            Duration::from_millis(10),
+        );
+        runtime.start();
+        std::thread::sleep(Duration::from_millis(30));
+        let started = Instant::now();
+        runtime.shutdown();
+        assert!(
+            started.elapsed() >= CLUSTER_SHUTDOWN_GRACE,
+            "the shutdown waited out the grace before detaching the lane"
+        );
+        assert!(!runtime.is_running());
     }
 
     #[cfg(feature = "sim")]
