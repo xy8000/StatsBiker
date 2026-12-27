@@ -143,8 +143,25 @@
   min-block-size: var(--density-target-min);
 }
 
+/* issue 493: the error block holds the contract EmptyState and, when the read
+ * failed for want of a permission, the jump to the Setup permission rows
+ * beside it. The jump is a sibling, never a child of the EmptyState (its
+ * render() owns its children and has one action slot). */
+.sb-screen-cluster__error-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
 .sb-screen-cluster__error {
   padding-block: var(--space-5);
+}
+
+/* NFR-63: the permission jump reaches the 44 px floor in both densities. */
+.sb-screen-cluster__permissions {
+  align-self: center;
+  min-block-size: var(--density-target-min);
 }
 
 /* ---- wide composition (LaptopShell, ≥ 1200 px) --------------------------- */

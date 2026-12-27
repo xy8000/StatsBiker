@@ -4,8 +4,10 @@
 //
 //   - the six-width NFR-63 gate on every cluster fixture set: `cluster`,
 //     `cluster-empty`, `cluster-pairing`, `cluster-connected`,
-//     `cluster-refused` (no horizontal overflow, no clipped text, every
-//     control >= 44 px);
+//     `cluster-refused`, `cluster-permission` (no horizontal overflow, no
+//     clipped text, every control >= 44 px);
+//   - issue 493: the permission-caused error offers the jump to the Setup
+//     permission rows beside Retry, lands on them and Back returns;
 //   - wide: `Cluster` header, the `settings` rail item lit, the 1156 content
 //     column with 56 px `ClusterRowWide` rows, `Pair a device` as the shell
 //     footer primary, the code dialog with `418 907`, Cancel closes;
@@ -37,7 +39,8 @@ const FIXTURES = [
   "cluster-empty",
   "cluster-pairing",
   "cluster-connected",
-  "cluster-refused"
+  "cluster-refused",
+  "cluster-permission"
 ] as const;
 
 for (const fixture of FIXTURES) {
@@ -179,5 +182,37 @@ test("Settings reaches the cluster route and walks back", async ({ page }) => {
   await page.locator("sb-laptop-shell sb-screen-header .sb-screen-header__back").click();
   await expect(page.locator("sb-laptop-shell sb-screen-settings")).toBeVisible();
   await expect(card).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("the permission error offers the jump to the Setup permission rows and lands on them (issue 493)", async ({
+  page
+}) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/?route=cluster&fixture=cluster-permission");
+  const screen = page.locator("sb-screen-cluster");
+  await expect(screen).toHaveAttribute("data-phase", "error");
+  const emptyState = screen.locator("sb-empty-state");
+  await expect(emptyState).toHaveAttribute("title", "Could not read the cluster state");
+  await expect(emptyState).toHaveAttribute("action-label", "Retry");
+  const jump = screen.locator(".sb-screen-cluster__permissions");
+  await expect(jump).toBeVisible();
+  await expect(jump).toContainText("Permissions");
+  await assertLayout(page, "cluster permission error at 390 px");
+
+  await jump.click();
+  await expect(page.locator("sb-app-shell")).toHaveAttribute("route", "setup");
+  const setup = page.locator("sb-screen-setup");
+  await expect(setup.locator(".sb-screen-setup__permission")).toHaveCount(3);
+  await assertLayout(page, "setup permission rows at 390 px");
+
+  // Back follows the setup screen's own origin (cluster) and the fresh mount
+  // re-reads cluster_state.
+  await setup
+    .locator("sb-bottom-bar-two-action .sb-bottom-bar__slot--secondary")
+    .click();
+  await expect(page.locator("sb-app-shell")).toHaveAttribute("route", "cluster");
+  await expect(page.locator("sb-screen-cluster")).toHaveAttribute("data-phase", "error");
   expect(errors).toEqual([]);
 });
