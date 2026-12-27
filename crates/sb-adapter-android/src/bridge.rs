@@ -79,9 +79,12 @@ pub(crate) trait AndroidBridge {
     fn request_permissions(&mut self, permissions: &[&str]) -> bool;
 
     /// Start the OS settings screen for `row` (`ACTION_APPLICATION_DETAILS_SETTINGS`,
-    /// `ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS`, …); `false` when no
-    /// running activity or no settings screen could be started.
-    fn open_settings(&mut self, row: SetupPermissionRow) -> bool;
+    /// `ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS`, …). `Ok(())` means a
+    /// settings screen was started; `Err(reason)` carries the platform's own
+    /// reason (no running activity, class or method not found, or the
+    /// exception the OS raised for the refused intent) — never a bare `false`
+    /// with a guessed cause (#434).
+    fn open_settings(&mut self, row: SetupPermissionRow) -> Result<(), String>;
 }
 
 #[cfg(test)]

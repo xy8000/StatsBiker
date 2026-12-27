@@ -34,6 +34,13 @@ fn port_error_retry_classification_is_stable() {
     );
     assert!(PortError::Unsupported("no channel").is_permanent());
     assert!(PortError::Unavailable("no radio").is_permanent());
+    // #434: the platform's own reason for a refused OS route, carried verbatim.
+    let reason = PortError::UnavailableReason("ActivityNotFoundException: no activity".into());
+    assert!(reason.is_permanent());
+    assert_eq!(
+        reason.to_string(),
+        "unavailable: ActivityNotFoundException: no activity"
+    );
     assert!(PortError::NotFound("dev".into()).is_permanent());
     assert!(PortError::Store("corrupt".into()).is_permanent());
     assert!(PortError::SecretUnavailable.is_permanent());

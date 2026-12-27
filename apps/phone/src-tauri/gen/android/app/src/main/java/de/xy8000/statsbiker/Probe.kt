@@ -2,6 +2,7 @@ package de.xy8000.statsbiker
 
 import android.app.Activity
 import android.app.ActivityManager
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -10,6 +11,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import android.util.Log
 import android.view.WindowManager
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationManagerCompat
@@ -41,6 +43,12 @@ object Probe {
 
     /** How long the dialog may stay open before the bridge stops waiting. */
     private const val DIALOG_TIMEOUT_SECONDS = 180L
+
+    /** How long the JNI thread waits for `startActivity`'s answer on the main looper. */
+    private const val SETTINGS_TIMEOUT_SECONDS = 10L
+
+    /** The logcat tag of the probe: `adb logcat -s StatsBikerProbe` shows every refusal. */
+    private const val LOG_TAG = "StatsBikerProbe"
 
     @Volatile
     private var activity: Activity? = null
@@ -194,35 +202,91 @@ object Probe {
     /**
      * Start the OS settings screen for one row word: `batteryExemption` →
      * the battery-optimisation list, `notifications` → the app's notification
-     * settings (API 26+), every other row → this app's OS settings page.
-     * Answers whether a settings screen was started.
+     * settings (API 26+), every other row → this app's OS settings page. When
+     * the row's own screen is refused (`ActivityNotFoundException`, an OEM
+     * without the settings action) the app-info screen is the fallback.
+     *
+     * Answers `""` when a settings screen was started, otherwise the reason the
+     * system refused it (`<exception class>: <message>`, or no running
+     * activity) — the Rust probe turns that into the athlete-visible error
+     * line (#434). `startActivity` runs on the main looper and its answer is
+     * awaited with a `CountDownLatch` (the shape `requestPermissions` already
+     * uses): from a JNI-attached thread `runOnUiThread` posts asynchronously, so
+     * a posted call can never say whether the screen opened. `startActivity`
+     * needs no package visibility (Android docs); every attempt and every
+     * refusal is one line on logcat (`adb logcat -s StatsBikerProbe`).
      */
     @JvmStatic
-    fun openSettings(row: String): Boolean {
-        val act = activity ?: return false
+    fun openSettings(row: String): String {
+        val act = activity ?: return "there is no running activity"
         if (row == "batteryExemption") {
             prefs(act).edit().putBoolean(ASKED_BATTERY, true).apply()
         }
-        val intent = when {
+        val latch = CountDownLatch(1)
+        var failure: String? = null
+        act.runOnUiThread {
+            try {
+                failure = startSettingsScreen(act, row)
+            } catch (error: RuntimeException) {
+                failure = "${error.javaClass.name}: ${error.message}"
+                Log.w(LOG_TAG, "openSettings($row) failed: $failure")
+            } finally {
+                latch.countDown()
+            }
+        }
+        val answered = try {
+            latch.await(SETTINGS_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        } catch (error: InterruptedException) {
+            Thread.currentThread().interrupt()
+            latch.countDown()
+            false
+        }
+        if (!answered) {
+            val reason = "the main thread did not answer within $SETTINGS_TIMEOUT_SECONDS s"
+            Log.w(LOG_TAG, "openSettings($row) failed: $reason")
+            return reason
+        }
+        return failure ?: ""
+    }
+
+    /**
+     * The settings screens to try for one row, in order: the row's own screen
+     * and then this app's OS settings page (the fallback when the row's action
+     * is not resolvable). `""` in [openSettings] means the first one started.
+     */
+    private fun startSettingsScreen(act: Activity, row: String): String {
+        var lastFailure = "no settings intent for row $row"
+        for (intent in settingsIntents(act, row)) {
+            Log.w(LOG_TAG, "openSettings($row) -> ${intent.action} (${act.packageName})")
+            try {
+                act.startActivity(intent)
+                return ""
+            } catch (error: ActivityNotFoundException) {
+                lastFailure = "${error.javaClass.name}: ${error.message}"
+                Log.w(LOG_TAG, "openSettings($row) failed: $lastFailure")
+            } catch (error: SecurityException) {
+                lastFailure = "${error.javaClass.name}: ${error.message}"
+                Log.w(LOG_TAG, "openSettings($row) failed: $lastFailure")
+            }
+        }
+        return lastFailure
+    }
+
+    /** The row's own settings screen first, the app-info screen as fallback. */
+    private fun settingsIntents(act: Activity, row: String): List<Intent> {
+        val appInfo = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.fromParts("package", act.packageName, null),
+        )
+        val primary = when {
             row == "batteryExemption" ->
                 Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
             row == "notifications" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O ->
                 Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                     .putExtra(Settings.EXTRA_APP_PACKAGE, act.packageName)
-            else -> Intent(
-                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                Uri.fromParts("package", act.packageName, null),
-            )
+            else -> appInfo
         }
-        act.runOnUiThread {
-            try {
-                act.startActivity(intent)
-            } catch (error: RuntimeException) {
-                // No settings screen for this row on this device: the state
-                // read stays what it was.
-            }
-        }
-        return true
+        return if (primary.action == appInfo.action) listOf(primary) else listOf(primary, appInfo)
     }
 
     private fun prefs(context: Context): SharedPreferences =

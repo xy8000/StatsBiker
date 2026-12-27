@@ -301,7 +301,9 @@ impl HostCapabilitiesPort for AndroidProbe {
             // A special access has no `requestPermissions` dialog: the OS ask
             // for the row is its settings screen.
             RowBacking::SpecialAccess => {
-                self.bridge.open_settings(row);
+                // The ask's answer is the row's OS state, not the settings
+                // screen's: a refused screen leaves the state as it was.
+                let _ = self.bridge.open_settings(row);
                 row_state(self.bridge.as_ref(), row, backing)
             }
         }
@@ -313,13 +315,15 @@ impl HostCapabilitiesPort for AndroidProbe {
                 "this Android version has no OS settings screen for that permission row",
             ));
         }
-        if self.bridge.open_settings(row) {
-            Ok(())
-        } else {
-            Err(PortError::Unavailable(
-                "the Android settings screen could not be opened — there is no running activity",
+        self.bridge.open_settings(row).map_err(|reason| {
+            // #434: the platform's own reason (no running activity, the JNI
+            // method missing after R8 minified it, or the exception the OS
+            // raised for the refused settings intent) — the fixed "there is no
+            // running activity" line named the wrong cause.
+            PortError::UnavailableReason(format!(
+                "the Android settings screen could not be opened — {reason}"
             ))
-        }
+        })
     }
 }
 
@@ -344,6 +348,9 @@ mod tests {
         requests: Vec<Vec<String>>,
         /// The settings screens opened, in order.
         settings: Vec<SetupPermissionRow>,
+        /// Scripted refusal of `open_settings` (the platform's own reason);
+        /// `None` opens the screen as Android does.
+        settings_failure: Option<String>,
         /// Every permission name whose state was read, in order.
         reads: Vec<String>,
     }
@@ -359,6 +366,7 @@ mod tests {
                 activity: true,
                 requests: Vec::new(),
                 settings: Vec::new(),
+                settings_failure: None,
                 reads: Vec::new(),
             }
         }
@@ -410,6 +418,12 @@ mod tests {
 
         fn without_activity(self) -> Self {
             self.locked().activity = false;
+            self
+        }
+
+        /// Script a refused settings screen with the platform's own reason.
+        fn refusing_settings(self, reason: &str) -> Self {
+            self.locked().settings_failure = Some(reason.to_owned());
             self
         }
 
@@ -495,10 +509,13 @@ mod tests {
             true
         }
 
-        fn open_settings(&mut self, row: SetupPermissionRow) -> bool {
+        fn open_settings(&mut self, row: SetupPermissionRow) -> Result<(), String> {
             let mut state = self.locked();
             if !state.activity {
-                return false;
+                return Err("there is no running activity".to_owned());
+            }
+            if let Some(reason) = state.settings_failure.clone() {
+                return Err(reason);
             }
             state.settings.push(row);
             // The OS screen is the row's ask: an unasked special access reads
@@ -512,7 +529,7 @@ mod tests {
                 }
                 _ => {}
             }
-            true
+            Ok(())
         }
     }
 
@@ -872,15 +889,63 @@ mod tests {
         );
 
         // No running activity → the route cannot be opened: a non-retryable
-        // refusal (the shell answers it as `ErrorDto { retryable: false }`).
+        // refusal (the shell answers it as `ErrorDto { retryable: false }`),
+        // carrying the platform's own reason instead of a guessed one.
         let idle = FakeBridge::at(33).without_activity();
         let mut probe = AndroidProbe::with_bridge(idle.clone());
         let refused = probe
             .open_settings(SetupPermissionRow::Location)
             .expect_err("without an activity there is no settings screen");
-        assert!(matches!(refused, PortError::Unavailable(_)));
+        assert!(matches!(refused, PortError::UnavailableReason(_)));
         assert!(refused.is_permanent());
+        assert!(
+            refused.to_string().contains("there is no running activity"),
+            "the platform's own reason reaches the athlete: {refused}"
+        );
         assert!(idle.settings().is_empty());
+    }
+
+    /// Issue #434: a refused settings screen reports the reason the platform
+    /// answered — never the fixed "there is no running activity" line, which
+    /// blamed the wrong cause when the intent or the JNI method was missing.
+    #[test]
+    fn open_settings_reports_the_platforms_own_reason_when_the_screen_is_refused() {
+        let reason = "android.content.ActivityNotFoundException: No Activity found to \
+                      handle Intent { act=android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS }";
+        let bridge = FakeBridge::at(33).refusing_settings(reason);
+        let mut probe = AndroidProbe::with_bridge(bridge.clone());
+
+        let refused = probe
+            .open_settings(SetupPermissionRow::BatteryExemption)
+            .expect_err("a refused settings intent is a refusal, not a success");
+        assert!(matches!(refused, PortError::UnavailableReason(_)));
+        assert!(refused.is_permanent(), "a refusal is never retried");
+        let message = refused.to_string();
+        assert!(
+            message.contains("ActivityNotFoundException: No Activity found"),
+            "the platform's reason is carried verbatim: {message}"
+        );
+        assert!(
+            message.contains("IGNORE_BATTERY_OPTIMIZATION_SETTINGS"),
+            "the reason names the intent that was refused: {message}"
+        );
+        assert!(
+            !message.contains("there is no running activity"),
+            "a running activity is not blamed for a refused intent: {message}"
+        );
+        assert!(
+            bridge.settings().is_empty(),
+            "a refused screen was never opened"
+        );
+
+        // The same bridge still reports the rows' OS state unchanged: a refused
+        // settings screen never invents a grant.
+        let rows = probe.permission_rows();
+        let battery = rows
+            .iter()
+            .find(|row| row.row == SetupPermissionRow::BatteryExemption)
+            .expect("the batteryExemption row is listed on API 33");
+        assert_eq!(battery.state.word(), "notAsked");
     }
 
     /// BE-100 (PLT-22, PLT-12, D-APK-12 (2)), BE-104 (§8.11): background

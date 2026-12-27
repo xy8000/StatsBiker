@@ -446,6 +446,61 @@ fn open_permission_settings_opens_the_rows_route_and_refuses_without_one() {
 }
 
 #[test]
+fn open_permission_settings_answers_the_platforms_reason_in_the_error_dto() {
+    /// A probe whose settings route the OS refuses (the Android probe's shape
+    /// after #434: `UnavailableReason` with the Kotlin answer).
+    struct RefusingProbe;
+
+    impl HostCapabilitiesPort for RefusingProbe {
+        fn host_capabilities(&self) -> HostCapabilities {
+            HostCapabilities::default()
+        }
+
+        fn permission_rows(&self) -> Vec<SetupPermission> {
+            Vec::new()
+        }
+
+        fn open_settings(&mut self, _row: SetupPermissionRow) -> Result<(), sb_ports::PortError> {
+            Err(sb_ports::PortError::UnavailableReason(
+                "the Android settings screen could not be opened — \
+                 android.content.ActivityNotFoundException: No Activity found to handle \
+                 Intent { act=android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS }"
+                    .to_owned(),
+            ))
+        }
+    }
+
+    let dir = TempDir::new("refused-settings");
+    let shell = Shell::from_runtime(runtime_with_probe(&dir, Box::new(RefusingProbe)), SLOW_TICK)
+        .expect("the shell opens");
+    let refused = shell
+        .open_permission_settings("batteryExemption")
+        .expect_err("a refused settings intent is the error the UI prints");
+    assert!(
+        !refused.retryable,
+        "#434: a refused settings screen is never retried"
+    );
+    assert!(
+        refused.message.contains("ActivityNotFoundException"),
+        "the platform's reason is carried verbatim: {}",
+        refused.message
+    );
+    assert!(
+        refused
+            .message
+            .contains("IGNORE_BATTERY_OPTIMIZATION_SETTINGS"),
+        "the reason names the refused intent: {}",
+        refused.message
+    );
+    assert!(
+        !refused.message.contains("there is no running activity"),
+        "a running activity is not blamed for a refused intent: {}",
+        refused.message
+    );
+    shell.shutdown();
+}
+
+#[test]
 fn the_capability_read_still_answers_beside_the_setup_surface() {
     let dir = TempDir::new("capabilities");
     let probe = FakeProbe::new(HostCapabilities {

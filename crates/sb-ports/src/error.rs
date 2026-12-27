@@ -14,6 +14,14 @@ pub enum PortError {
     #[error("unavailable: {0}")]
     Unavailable(&'static str),
 
+    /// The platform refused the one OS route the athlete asked for (#434): the
+    /// platform's own reason, carried verbatim (on Android the Kotlin probe
+    /// answers the exception class and message of the rejected settings
+    /// intent, or that no activity is running). Permanent — a retry cannot
+    /// open a screen the system does not resolve.
+    #[error("unavailable: {0}")]
+    UnavailableReason(String),
+
     /// The device is not there any more.
     #[error("device {0} not found")]
     NotFound(String),
@@ -89,6 +97,7 @@ impl PortError {
             PortError::Rejected { permanent, .. } => *permanent,
             PortError::Unsupported(_)
             | PortError::Unavailable(_)
+            | PortError::UnavailableReason(_)
             | PortError::NotFound(_)
             | PortError::Store(_)
             | PortError::SecretUnavailable
