@@ -32,6 +32,13 @@
 //     `{ name: "go", route: "workout", workoutId, controlMode }`; GO stays
 //     enabled with a missing metric (NFR-31).
 //
+// Unfinished ride (issue 462 finding 11): the screen reads `home_state` on mount
+// (`fetchUnfinishedRideId`, tolerant). While an unfinished ride waits, the
+// shared `<sb-unfinished-ride-offer>` stands in for the plan, mode, devices
+// and GO (both compositions): the footer is hidden, GO is disabled and no
+// `go` / `mode` / FTP action is emitted — Resume and Start fresh are the only
+// answers until it is resolved. The core's `go` refusal stays the backstop.
+//
 // Wide L02 composition (UI-19, `data-layout="wide"` when `ScreenContext.wide`):
 //   - the same DTO, the same actions and the same plan/devices/mode blocks
 //     (moved into the wide columns, never duplicated); the ScreenHeaderPhone is
@@ -91,6 +98,11 @@ import {
 import { SbElement } from "../lib/element";
 import { contentionLabel } from "../lib/contention";
 import { formatDuration, formatKj, formatWatts } from "../lib/format";
+import {
+  fetchUnfinishedRideId,
+  SbUnfinishedRideOffer,
+  UNFINISHED_OFFER_ACTIONS
+} from "../lib/unfinishedRideOffer";
 import type { ScreenContext } from "./screen";
 
 /** The sb-action names the pre-ride screen handles (and the shell may observe). */
@@ -261,6 +273,7 @@ interface PreRideParts {
   missing: HTMLDivElement;
   footer: HTMLDivElement;
   go: ButtonPrimary;
+  offer: SbUnfinishedRideOffer;
   errorView: EmptyState;
 }
 
@@ -287,7 +300,9 @@ export class ScreenPreRideCheck extends SbElement {
   #parts: PreRideParts | null = null;
   #wide = false;
   #appliedWide: boolean | null = null;
+  #appliedBlocked: boolean | null = null;
   #wideParts: WideParts | null = null;
+  #unfinishedRideId: string | null = null;
   #pendingFtp: number | null = null;
   #saveToken = 0;
   #saveError: ErrorDto | null = null;
@@ -333,6 +348,22 @@ export class ScreenPreRideCheck extends SbElement {
   /** The PreRideDto the screen renders, or null while the read is in flight. */
   get dto(): PreRideDto | null {
     return this.#dto;
+  }
+
+  /**
+   * The unfinished ride waiting in the core, or null (issue 462 finding 11). While
+   * set, the offer stands in for the plan, the mode control, the devices and
+   * GO; nothing starts a ride.
+   */
+  get unfinishedRideId(): string | null {
+    return this.#unfinishedRideId;
+  }
+
+  set unfinishedRideId(value: string | null) {
+    const next = value ?? null;
+    if (next === this.#unfinishedRideId) return;
+    this.#unfinishedRideId = next;
+    this.requestRender();
   }
 
   set dto(value: PreRideDto | null) {
@@ -396,6 +427,9 @@ export class ScreenPreRideCheck extends SbElement {
     const parts = this.ensureParts();
     this.applyLayout(parts);
 
+    const blocked = this.#unfinishedRideId !== null;
+    parts.offer.rideId = this.#unfinishedRideId ?? "";
+
     if (this.#error !== null) {
       parts.body.hidden = true;
       parts.footer.hidden = true;
@@ -413,13 +447,21 @@ export class ScreenPreRideCheck extends SbElement {
 
     parts.errorView.hidden = true;
     const dto = this.#dto;
-    if (dto === null) {
+    if (blocked || dto === null) {
+      // An unfinished ride waiting (issue 462 finding 11): the offer is the only
+      // content; GO stays out of reach (footer hidden, button disabled) and
+      // no plan, mode or FTP control is drawn.
       parts.body.hidden = true;
       parts.footer.hidden = true;
-      if (this.#wide) this.ensureWideParts().layout.hidden = true;
+      parts.go.disabled = blocked;
+      if (this.#wide) {
+        this.ensureWideParts().layout.hidden = true;
+        this.setHeader?.(t("screens.preRideCheck.title"), "");
+      }
       this.renderFooter(false);
       return;
     }
+    parts.go.disabled = false;
     if (this.#wide) {
       parts.body.hidden = true;
       parts.footer.hidden = false;
@@ -567,21 +609,28 @@ export class ScreenPreRideCheck extends SbElement {
     });
   };
 
-  /** Put the compact body or the wide L02 columns under the host. */
+  /** Put the compact body or the wide L02 columns under the host; or the offer (issue 462). */
   private applyLayout(parts: PreRideParts): void {
-    if (this.#appliedWide === this.#wide) return;
+    const blocked = this.#unfinishedRideId !== null;
+    if (this.#appliedWide === this.#wide && this.#appliedBlocked === blocked) return;
     if (this.#wide) {
       const wide = this.ensureWideParts();
       wide.check.append(wide.ftpStepper, wide.saveError, parts.mode);
       wide.side.append(parts.plan, parts.devices);
       wide.grid.append(wide.check, wide.side);
       wide.layout.append(wide.grid);
-      this.replaceChildren(wide.layout, parts.errorView);
+      this.replaceChildren(blocked ? parts.offer : wide.layout, parts.errorView);
     } else {
       parts.body.replaceChildren(parts.plan, parts.values, parts.mode, parts.devices);
-      this.replaceChildren(parts.header, parts.body, parts.footer, parts.errorView);
+      this.replaceChildren(
+        parts.header,
+        blocked ? parts.offer : parts.body,
+        parts.footer,
+        parts.errorView
+      );
     }
     this.#appliedWide = this.#wide;
+    this.#appliedBlocked = blocked;
   }
 
   private ensureParts(): PreRideParts {
@@ -650,6 +699,10 @@ export class ScreenPreRideCheck extends SbElement {
 
     footer.append(go);
 
+    // The shared unfinished-ride offer (issue 462 finding 11); attached to the host
+    // only while an unfinished ride waits (render -> applyLayout).
+    const offer = document.createElement("sb-unfinished-ride-offer") as SbUnfinishedRideOffer;
+
     const errorView = document.createElement("sb-empty-state") as EmptyState;
     errorView.classList.add("sb-screen-pre-ride-check__error");
     errorView.hidden = true;
@@ -670,6 +723,7 @@ export class ScreenPreRideCheck extends SbElement {
       missing,
       footer,
       go,
+      offer,
       errorView
     };
     return this.#parts;
@@ -767,9 +821,23 @@ export class ScreenPreRideCheck extends SbElement {
       return;
     }
     const delta = (detail as { delta?: unknown }).delta;
+    const blocked = this.#unfinishedRideId !== null;
 
     switch (name) {
+      case UNFINISHED_OFFER_ACTIONS.resume:
+        // While an unfinished ride waits the offer is the one start path
+        // (issue 462 finding 11): Resume carries the waiting ride id to the shell.
+        this.emit("sb-action", {
+          name: UNFINISHED_OFFER_ACTIONS.resume,
+          route: "workout",
+          rideId: this.#unfinishedRideId
+        });
+        break;
+      case UNFINISHED_OFFER_ACTIONS.startFresh:
+        this.emit("sb-action", { name: UNFINISHED_OFFER_ACTIONS.startFresh, route: "choose" });
+        break;
       case PRE_RIDE_ACTIONS.mode: {
+        if (blocked) break;
         const requested = (detail as { mode?: unknown }).mode;
         if (requested !== "erg" && requested !== "sim") break;
         const next: ControlMode = requested;
@@ -781,6 +849,7 @@ export class ScreenPreRideCheck extends SbElement {
       }
       case PRE_RIDE_ACTIONS.ftpDecrease:
       case PRE_RIDE_ACTIONS.ftpIncrease: {
+        if (blocked) break;
         if (typeof delta !== "number" || !Number.isFinite(delta)) break;
         this.changeFtp(delta);
         break;
@@ -789,6 +858,9 @@ export class ScreenPreRideCheck extends SbElement {
         this.cancelEdits();
         break;
       case PRE_RIDE_ACTIONS.go: {
+        // No GO while an unfinished ride waits (issue 462 finding 11): the core's
+        // refusal stays the backstop, the screen never emits the command.
+        if (blocked) break;
         const dto = this.#dto;
         if (dto === null) break;
         // Tap 3 (PLT-15): one tap emits one routed go action carrying the
@@ -828,6 +900,11 @@ function load(screen: ScreenPreRideCheck): void {
       if (active === screen) screen.error = toErrorDto(error);
     }
   );
+  // issue 462 finding 11: the same mount reads the unfinished-ride gate, tolerant —
+  // a failed home read never becomes a pre-ride error.
+  void fetchUnfinishedRideId().then((rideId) => {
+    if (active === screen) screen.unfinishedRideId = rideId;
+  });
 }
 
 /** Render the pre-ride check into the shell's screen host and fetch its read. */

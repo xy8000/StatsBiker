@@ -1,0 +1,46 @@
+/* <sb-unfinished-ride-offer> — the "unfinished ride waiting" block (issue 462).
+ *
+ * One surface step plus a 1 px border in the box's own fill colour
+ * (style-guide §6 rule 2), the same card geometry as the tiles. The two
+ * actions are equal-width secondary buttons: the view keeps its one primary
+ * (style-guide §8 rule 2).
+ */
+
+.sb-unfinished-offer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  background-color: var(--color-bg-surface);
+  border: 1px solid var(--color-border-surface);
+  border-radius: var(--radius-md);
+}
+
+.sb-unfinished-offer[hidden] {
+  display: none;
+}
+
+.sb-unfinished-offer__title {
+  font-size: var(--type-body);
+  font-weight: 600;
+  /* 20 px line box over the 15 px body size (style-guide §3). */
+  line-height: 1.3334;
+  color: var(--color-text-primary);
+}
+
+.sb-unfinished-offer__body {
+  font-size: var(--type-body-small);
+  font-weight: var(--type-body-small-weight);
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+}
+
+.sb-unfinished-offer__actions {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.sb-unfinished-offer__actions > * {
+  flex: 1 1 0;
+  min-inline-size: 0;
+}

@@ -42,6 +42,7 @@ import exportPreviewFixture from "../../tests/fixtures/export-preview.json";
 import exportResultFixture from "../../tests/fixtures/export-result.json";
 import historyFixture from "../../tests/fixtures/history.json";
 import homeStateFixture from "../../tests/fixtures/home-state.json";
+import homeStateUnfinishedFixture from "../../tests/fixtures/home-state-unfinished.json";
 import mergeRidesFixture from "../../tests/fixtures/merge-rides.json";
 import preRideCheckFixture from "../../tests/fixtures/pre-ride-check.json";
 import restoreStarterWorkoutsFixture from "../../tests/fixtures/restore-starter-workouts.json";
@@ -93,7 +94,7 @@ import workoutLibraryFixture from "../../tests/fixtures/workout-library.json";
 import workoutLibraryImportedFixture from "../../tests/fixtures/workout-library-imported.json";
 import workoutImportRunFixture from "../../tests/fixtures/workout-import-run.json";
 import workoutImportRefusalFixture from "../../tests/fixtures/workout-import-refusal.json";
-import type { AthleteValuesDto, ClusterStateDto, DeviceLineDto, ErrorDto, FieldMappingDto, GoControlMode, LiveReadoutDto, RetentionPolicyDto, SessionStateDto, SetupAthleteDto, SetupDto, SetupPermissionRowDto, SyncProbeDto, SyncStatusDto, Transport } from "../ipc";
+import type { AthleteValuesDto, ClusterStateDto, DeviceLineDto, ErrorDto, FieldMappingDto, GoControlMode, HomeDto, LiveReadoutDto, RetentionPolicyDto, SessionStateDto, SetupAthleteDto, SetupDto, SetupPermissionRowDto, SyncProbeDto, SyncStatusDto, Transport } from "../ipc";
 
 /**
  * The fixture sets a `?fixture=` value may name. The four `pair-*` sets
@@ -147,7 +148,12 @@ export const FIXTURE_SETS = [
   "cluster-empty",
   "cluster-pairing",
   "cluster-connected",
-  "cluster-refused"
+  "cluster-refused",
+  // issue 462 finding 11 (DATA-01): a ride a crash left unfinished is waiting —
+  // `home_state` carries `unfinishedRideId` and `canFreeRide: false`, and the
+  // harness clears the marker once `resume_unfinished_ride` or `start_fresh`
+  // ran so the gate screens let the athlete through again.
+  "unfinished"
 ] as const;
 
 export type FixtureSetName = (typeof FIXTURE_SETS)[number];
@@ -385,6 +391,15 @@ const DEFAULT_TABLE: Readonly<Record<string, unknown>> = {
   cluster_disconnect: clusterStateFixture,
   cluster_unpair: clusterStateEmptyFixture
 };
+
+/**
+ * The unfinished ride id a fixture set's `home_state` carries (issue 462 finding
+ * 11): anything but a non-empty string counts as "none waiting".
+ */
+export function fixtureUnfinishedRideId(value: unknown): string | null {
+  const id = (value as { unfinishedRideId?: unknown } | null | undefined)?.unfinishedRideId;
+  return typeof id === "string" && id !== "" ? id : null;
+}
 
 /**
  * One fixture set: the static table plus the BE-06 ride commands (UI-22) so
@@ -643,6 +658,15 @@ const FIXTURES: Record<FixtureSetName, Readonly<Record<string, unknown>>> = {
   "cluster-refused": {
     ...fixtureSet(sessionStateFixture),
     cluster_state: clusterStateRefusedFixture
+  },
+  // issue 462 finding 11 (DATA-01): a ride a crash left unfinished is waiting — the
+  // `home_state` carries the ride id and `canFreeRide: false`; the harness
+  // (createFixtureTransport) clears the marker once `resume_unfinished_ride`
+  // or `start_fresh` ran, so `?route=home&fixture=unfinished` shows the offer
+  // at the top and the gated screens let the athlete through after Start fresh.
+  unfinished: {
+    ...fixtureSet(sessionStateFixture),
+    home_state: homeStateUnfinishedFixture
   }
 };
 
@@ -1006,6 +1030,19 @@ export function createFixtureTransport(name: string): Transport {
       nearby.connected = false;
     }
   };
+  // The unfinished-ride set (issue 462 finding 11, DATA-01): the harness remembers
+  // the waiting ride id, answers `home_state` from it (canFreeRide false while
+  // it waits) and clears it once `resume_unfinished_ride` or `start_fresh`
+  // ran — so the gate screens' next `home_state` read lets the athlete
+  // through, the way the core's recovered state does.
+  let unfinishedRideId = fixtureUnfinishedRideId(table.home_state);
+  const homeAnswer = (): unknown => {
+    const dto = structuredClone(table.home_state) as HomeDto;
+    dto.unfinishedRideId = unfinishedRideId;
+    // The core sets canFreeRide false while an unfinished ride waits.
+    dto.canFreeRide = unfinishedRideId === null;
+    return dto;
+  };
   return (command, args) => {
     if (command === "cluster_state") return Promise.resolve(clusterAnswer());
     if (command === "cluster_start_pairing") {
@@ -1333,6 +1370,15 @@ export function createFixtureTransport(name: string): Transport {
         errorText: null,
         values: structuredClone(athleteValues)
       });
+    }
+    // issue 462 finding 11 (DATA-01): the waiting ride id the set carries; Resume
+    // and Start fresh clear it so the gate screens' next read lets the athlete
+    // through (the core's `resume_unfinished_ride` / `start_fresh` do the same).
+    if (command === "home_state" && name === "unfinished") {
+      return Promise.resolve(homeAnswer());
+    }
+    if (command === "resume_unfinished_ride" || command === "start_fresh") {
+      unfinishedRideId = null;
     }
     if (!Object.prototype.hasOwnProperty.call(table, command)) {
       const error: ErrorDto = {

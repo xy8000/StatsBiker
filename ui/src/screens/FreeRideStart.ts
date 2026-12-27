@@ -22,6 +22,11 @@
 //     event: one countdown, one command.
 // The planned-workout GO flow is untouched: it still starts at once.
 //
+// Unfinished ride (issue 462 finding 11): the step reads `home_state` on mount
+// (`fetchUnfinishedRideId`, tolerant) and, while an unfinished ride waits,
+// mounts the shared `<sb-unfinished-ride-offer>` instead of the mode line,
+// hint, countdown and `Start` — no countdown runs and no launch is emitted.
+//
 // Compact/medium: the contract ScreenHeaderPhone (`Free ride`, with the back
 // chevron) over the body, no tab bar (the step is inside the flow, like 02
 // Choose workout and 03 Pre-ride check). Wide (≥ 1200 px): a LaptopShell route
@@ -55,6 +60,11 @@ import {
   LeadInCountdown,
   LEAD_IN_COMPLETE
 } from "../lib/leadInCountdown";
+import {
+  fetchUnfinishedRideId,
+  SbUnfinishedRideOffer,
+  UNFINISHED_OFFER_ACTIONS
+} from "../lib/unfinishedRideOffer";
 import type { ScreenContext } from "./screen";
 
 /** The sb-action names of the free-ride start step. */
@@ -82,6 +92,8 @@ interface FreeRideStartParts {
   readonly hint: HTMLParagraphElement;
   readonly actions: HTMLDivElement;
   readonly start: ButtonPrimary;
+  /** The shared unfinished-ride offer (issue 462 finding 11); attached only while blocked. */
+  readonly offer: SbUnfinishedRideOffer;
 }
 
 function ensureChildren(host: HTMLElement, children: readonly HTMLElement[]): void {
@@ -106,6 +118,7 @@ export class ScreenFreeRideStart extends SbElement {
   #wide = false;
   #parts: FreeRideStartParts | null = null;
   #state: CountdownState = "idle";
+  #unfinishedRideId: string | null = null;
 
   constructor() {
     super();
@@ -137,6 +150,21 @@ export class ScreenFreeRideStart extends SbElement {
   }
 
   /**
+   * The unfinished ride waiting in the core, or null (issue 462 finding 11). While
+   * set, the offer replaces the countdown card and nothing starts a ride.
+   */
+  get unfinishedRideId(): string | null {
+    return this.#unfinishedRideId;
+  }
+
+  set unfinishedRideId(value: string | null) {
+    const next = value ?? null;
+    if (next === this.#unfinishedRideId) return;
+    this.#unfinishedRideId = next;
+    this.requestRender();
+  }
+
+  /**
    * Leaving the screen kills the countdown: the countdown's own
    * disconnectedCallback stops the timer, and the step returns to idle so a
    * re-attached screen offers `Start` again — nothing starts the ride.
@@ -151,26 +179,35 @@ export class ScreenFreeRideStart extends SbElement {
   protected render(): void {
     this.classList.add("sb-screen-free-ride-start");
     setAttributeIfChanged(this, "data-layout", this.#wide ? "wide" : "compact");
-    setAttributeIfChanged(this, "data-state", this.#state);
     const parts = this.ensureParts();
+    const blocked = this.#unfinishedRideId !== null;
+    // A gate that appears mid-countdown cancels it: nothing launches (issue 462).
+    if (blocked && this.#state !== "idle") this.#state = "idle";
+    setAttributeIfChanged(this, "data-state", this.#state);
+    parts.offer.rideId = this.#unfinishedRideId ?? "";
     if (this.#wide) {
       // Wide: the LaptopShell owns the header and the rail; the phone header
       // is simply not attached. The body carries the one full-width choice
       // card (the shared `.sb-option-card`) with its title, the mode line, the
-      // hint, the countdown and the Start action in one fixed order.
-      ensureChildren(parts.card, [
-        parts.title,
-        parts.mode,
-        parts.hint,
-        parts.countdown,
-        parts.actions
-      ]);
+      // hint, the countdown and the Start action in one fixed order. While an
+      // unfinished ride waits (issue 462), the offer stands in for all but the title.
+      ensureChildren(
+        parts.card,
+        blocked
+          ? [parts.title, parts.offer]
+          : [parts.title, parts.mode, parts.hint, parts.countdown, parts.actions]
+      );
       ensureChildren(parts.body, [parts.card]);
       if (this.firstElementChild !== parts.body) this.replaceChildren(parts.body);
     } else {
       // Compact: the body carries the same nodes directly (no card, no
       // second title — the phone header carries `Free ride`).
-      ensureChildren(parts.body, [parts.mode, parts.hint, parts.countdown, parts.actions]);
+      ensureChildren(
+        parts.body,
+        blocked
+          ? [parts.offer]
+          : [parts.mode, parts.hint, parts.countdown, parts.actions]
+      );
       if (this.firstElementChild !== parts.header) {
         this.replaceChildren(parts.header, parts.body);
       }
@@ -233,7 +270,11 @@ export class ScreenFreeRideStart extends SbElement {
     actions.append(start);
     body.append(mode, hint, countdown, actions);
 
-    this.#parts = { header, body, card, title, mode, countdown, hint, actions, start };
+    // The shared unfinished-ride offer (issue 462 finding 11); attached to the
+    // body/card only while an unfinished ride waits (render).
+    const offer = document.createElement("sb-unfinished-ride-offer") as SbUnfinishedRideOffer;
+
+    this.#parts = { header, body, card, title, mode, countdown, hint, actions, start, offer };
     return this.#parts;
   }
 
@@ -248,15 +289,17 @@ export class ScreenFreeRideStart extends SbElement {
 
   private beginCountdown(): void {
     // One press, one countdown: a disabled Start cannot press again and a
-    // synthetic second action is ignored while the countdown runs.
-    if (this.#state !== "idle") return;
+    // synthetic second action is ignored while the countdown runs. An
+    // unfinished ride (issue 462) never starts one.
+    if (this.#state !== "idle" || this.#unfinishedRideId !== null) return;
     this.#state = "counting";
     this.requestRender();
     this.ensureParts().countdown.start();
   }
 
   private readonly onCountdownComplete = (): void => {
-    // One countdown, one launch: a repeated completion is ignored.
+    // One countdown, one launch: a repeated completion is ignored (a blocked
+    // screen is always idle — render cancels a countdown the gate interrupts).
     if (this.#state !== "counting") return;
     this.#state = "launching";
     this.requestRender();
@@ -269,6 +312,19 @@ export class ScreenFreeRideStart extends SbElement {
     const detail = (event as CustomEvent<unknown>).detail;
     if (typeof detail !== "object" || detail === null) return;
     const name = (detail as { name?: unknown }).name;
+    if (name === UNFINISHED_OFFER_ACTIONS.resume) {
+      // The offer is the one start path while an unfinished ride waits (issue 462).
+      this.emit("sb-action", {
+        name: UNFINISHED_OFFER_ACTIONS.resume,
+        route: "workout",
+        rideId: this.#unfinishedRideId
+      });
+      return;
+    }
+    if (name === UNFINISHED_OFFER_ACTIONS.startFresh) {
+      this.emit("sb-action", { name: UNFINISHED_OFFER_ACTIONS.startFresh, route: "choose" });
+      return;
+    }
     if (name === FREE_RIDE_START_ACTIONS.countdown) this.beginCountdown();
   };
 }
@@ -281,6 +337,13 @@ if (!customElements.get("sb-screen-free-ride-start")) {
 
 let active: ScreenFreeRideStart | null = null;
 
+/** Read `home_state` once for the unfinished-ride gate (tolerant, issue 462). */
+function load(screen: ScreenFreeRideStart): void {
+  void fetchUnfinishedRideId().then((rideId) => {
+    if (active === screen) screen.unfinishedRideId = rideId;
+  });
+}
+
 /** Render the free-ride start step into the shell's screen host. */
 export function mount(root: HTMLElement, ctx: ScreenContext): void {
   const screen = document.createElement("sb-screen-free-ride-start") as ScreenFreeRideStart;
@@ -289,6 +352,7 @@ export function mount(root: HTMLElement, ctx: ScreenContext): void {
   screen.wide = ctx.wide === true;
   active = screen;
   root.replaceChildren(screen);
+  load(screen);
 }
 
 /** The screen ignores the shell's DTO pushes; its state is the countdown only. */
