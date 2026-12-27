@@ -1281,4 +1281,122 @@ mod tests {
         assert_eq!(service.ensure_identity().unwrap().name, "LP-XPS 15");
         drop(service);
     }
+
+    #[test]
+    fn a_session_cancelled_mid_pairing_refuses_both_the_matched_and_the_wrong_message() {
+        use crate::protocol::{Frame, HelloIntent, PairResponse};
+        use crate::transport::{TlsConn, generate_device_certificate};
+        use crate::trust::{Confirmation, confirm_hash, hex_decode, hex_encode, sha256_hex};
+        use spake2::{Ed25519Group, Identity, Password, Spake2};
+
+        let clock: Arc<dyn ClockPort + Send + Sync> =
+            Arc::new(crate::test_support::StepClock::new(5_000_000));
+        let mut secrets = sb_testkit::InMemorySecrets::new();
+        let host = ClusterService::open(
+            ClusterConfig::new("LP-XPS 15", ClusterPlatform::Laptop, 35)
+                .with_bind("127.0.0.1", 0)
+                .with_transport(ClusterTransportKind::Unknown),
+            Box::new(sb_testkit::InMemoryClusterTrust::new()),
+            &mut secrets,
+            Box::new(sb_testkit::InMemoryClusterDiscovery::new()),
+            clock,
+        )
+        .expect("the host opens on loopback");
+        let host_id = host.snapshot().this_device.id;
+        let host_fingerprint = host.fingerprint();
+        let host_port = host.port();
+        let client = generate_device_certificate("mid-pairing-client").unwrap();
+        let client_id = "cccccccccccccccccccccccccccccccc";
+        let client_fingerprint = sha256_hex(&client.cert_der);
+        let code = host
+            .start_pairing()
+            .pairing
+            .expect("a pairing session")
+            .code;
+
+        // A valid PairMsg, but the session was cancelled before it arrived.
+        let (mut conn, _der) = TlsConn::dial(
+            "127.0.0.1",
+            host_port,
+            &client.cert_der,
+            &client.key_der,
+            None,
+        )
+        .unwrap();
+        conn.write_frame(&Frame::Hello {
+            proto: 1,
+            data: 35,
+            device_id: client_id.to_string(),
+            name: "Intruder".to_string(),
+            platform: "laptop".to_string(),
+            port: 1111,
+            intent: HelloIntent::Pair,
+        })
+        .unwrap();
+        let Frame::PairOffer { msgs } = conn.read_frame().unwrap() else {
+            panic!("the host answered with an offer");
+        };
+        let msg_a = hex_decode(&msgs[0]).unwrap();
+        let (state_b, msg_b) = Spake2::<Ed25519Group>::start_b(
+            &Password::new(code.as_bytes()),
+            &Identity::new(host_id.as_bytes()),
+            &Identity::new(client_id.as_bytes()),
+        );
+        let key = state_b.finish(&msg_a).unwrap();
+        let confirmation = Confirmation {
+            host_id: &host_id,
+            joiner_id: client_id,
+            host_fingerprint: &host_fingerprint,
+            joiner_fingerprint: &client_fingerprint,
+            proto_version: 1,
+            data_version: 35,
+        };
+        let response = PairResponse {
+            msg: hex_encode(&msg_b),
+            confirm: confirm_hash(&key, &confirmation, "joiner"),
+        };
+        host.cancel_pairing();
+        conn.write_frame(&Frame::PairMsg {
+            responses: vec![response],
+        })
+        .unwrap();
+        let cancelled = Frame::Refuse {
+            reason: RefusalReason::CodeCancelled.word().to_string(),
+        };
+        assert_eq!(conn.read_frame().unwrap(), cancelled);
+        conn.shutdown();
+
+        // A wrong response after the cancellation is refused the same way.
+        let _ = host.start_pairing();
+        let (mut conn, _der) = TlsConn::dial(
+            "127.0.0.1",
+            host_port,
+            &client.cert_der,
+            &client.key_der,
+            None,
+        )
+        .unwrap();
+        conn.write_frame(&Frame::Hello {
+            proto: 1,
+            data: 35,
+            device_id: client_id.to_string(),
+            name: "Intruder".to_string(),
+            platform: "laptop".to_string(),
+            port: 1111,
+            intent: HelloIntent::Pair,
+        })
+        .unwrap();
+        assert!(matches!(
+            conn.read_frame().unwrap(),
+            Frame::PairOffer { .. }
+        ));
+        host.cancel_pairing();
+        conn.write_frame(&Frame::PairMsg {
+            responses: Vec::new(),
+        })
+        .unwrap();
+        assert_eq!(conn.read_frame().unwrap(), cancelled);
+        conn.shutdown();
+        assert!(host.snapshot().paired.is_empty());
+    }
 }

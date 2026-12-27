@@ -279,6 +279,23 @@ mod tests {
     }
 
     #[test]
+    fn a_poisoned_cache_lock_is_skipped_by_remember_forget_and_peers() {
+        let clock: Arc<dyn ClockPort + Send + Sync> =
+            Arc::new(crate::test_support::StepClock::new(1_000));
+        let mut discovery = MdnsDiscovery::new(clock);
+        discovery.own_id = "own-0000".to_string();
+        let entries = discovery.entries.clone();
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _guard = entries.lock().unwrap();
+            panic!("poison cache");
+        }));
+        remember(&discovery.entries, "fullname", advert(), 1_000);
+        forget(&discovery.entries, "fullname");
+        assert!(discovery.peers().is_empty());
+        assert_eq!(discovery.cached_count(), 0);
+    }
+
+    #[test]
     fn the_mdns_error_names_the_step_and_the_cause() {
         let error = mdns_error("browse", "no multicast socket");
         assert_eq!(

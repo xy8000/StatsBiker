@@ -627,7 +627,8 @@ pub fn fake_this_device(id: &str, name: &str, platform: ClusterPlatform) -> This
 mod tests {
     use super::*;
     use sb_ports::{
-        ClusterIdentityPort, ClusterLinkPort, ClusterServicePort, DialIntent, LinkOutcome,
+        ClusterDiscoveryPort, ClusterIdentityPort, ClusterLinkPort, ClusterServicePort,
+        ClusterTrustStorePort, DialIntent, LinkOutcome,
     };
 
     fn peer(id: &str, platform: ClusterPlatform) -> PeerAdvert {
@@ -823,5 +824,52 @@ mod tests {
         assert!(service.connect("p1").paired.is_empty());
         assert!(service.disconnect("p1").links.is_empty());
         assert!(service.unpair("p1").paired.is_empty());
+    }
+
+    #[test]
+    fn a_poisoned_trust_or_discovery_lock_answers_with_the_fake_error() {
+        let mut trust = InMemoryClusterTrust::new();
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _guard = trust.data.lock().unwrap();
+            panic!("poison trust");
+        }));
+        assert!(trust.self_identity().is_err());
+        assert!(trust.certificate().is_err());
+        assert!(trust.peers().is_err());
+        assert!(trust.refused().is_err());
+        let device = fake_this_device("x", "LP", ClusterPlatform::Laptop);
+        assert!(trust.save_self_identity(&device).is_err());
+        assert!(trust.save_certificate("pem", "fp").is_err());
+        let peer_row = TrustedPeer {
+            device_id: "p".to_string(),
+            name: "P".to_string(),
+            platform: ClusterPlatform::Phone,
+            cert_fingerprint: "ab".to_string(),
+            cert_pem: "pem".to_string(),
+            paired_at_ms: 1,
+        };
+        assert!(trust.upsert_paired(&peer_row).is_err());
+        let refused_row = RefusedPeer {
+            device_id: "p".to_string(),
+            name: "P".to_string(),
+            platform: ClusterPlatform::Phone,
+            asked_at_ms: 1,
+            reason: RefusalReason::CodeExpired,
+        };
+        assert!(trust.upsert_refused(&refused_row).is_err());
+        assert!(trust.remove_peer("p").is_err());
+        trust.seed_paired(peer_row);
+
+        let mut discovery = InMemoryClusterDiscovery::new();
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _guard = discovery.data.lock().unwrap();
+            panic!("poison discovery");
+        }));
+        assert!(discovery.advertised().is_none());
+        assert!(discovery.peers().is_empty());
+        discovery.inject(peer("p1", ClusterPlatform::Phone));
+        discovery.remove("p1");
+        discovery.stop();
+        assert!(discovery.start(peer("p1", ClusterPlatform::Phone)).is_err());
     }
 }

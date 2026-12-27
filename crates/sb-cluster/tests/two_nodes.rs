@@ -890,9 +890,14 @@ fn a_pairing_answer_that_is_not_a_usable_offer_fails_without_trust_or_refusal() 
 
 #[test]
 fn a_paired_scripted_host_answering_accepted_or_other_or_closing_is_handled() {
-    // Pinned scripted host: connect with a non-Accepted frame and with an
-    // immediate close — the state keeps the pairing and adds no refusal.
-    for (index, mode) in ["ping", "close"].into_iter().enumerate() {
+    // Pinned scripted host: connect with a non-Accepted frame, with an
+    // immediate close, with an Accepted link that receives an unexpected
+    // frame and with an Accepted link the peer closes — the state keeps the
+    // pairing and adds no refusal.
+    for (index, mode) in ["ping", "close", "extra", "accepted_close"]
+        .into_iter()
+        .enumerate()
+    {
         let cert = generate_device_certificate("scripted-pinned").unwrap();
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -904,6 +909,15 @@ fn a_paired_scripted_host_answering_accepted_or_other_or_closing_is_handled() {
             let _hello = conn.read_frame().unwrap();
             if mode == "ping" {
                 conn.write_frame(&Frame::Ping).unwrap();
+            }
+            if mode == "extra" || mode == "accepted_close" {
+                conn.write_frame(&Frame::Accepted).unwrap();
+            }
+            if mode == "extra" {
+                conn.write_frame(&Frame::Accepted).unwrap();
+            }
+            if mode == "accepted_close" {
+                std::thread::sleep(Duration::from_millis(150));
             }
             conn.shutdown();
         });
@@ -924,10 +938,12 @@ fn a_paired_scripted_host_answering_accepted_or_other_or_closing_is_handled() {
         let state = node.service.connect("scripted-pinned");
         handle.join().unwrap();
         assert_eq!(state.paired.len(), 1, "case {index} keeps the pairing");
-        assert!(
-            !state.link_of("scripted-pinned").0,
-            "case {index} has no link"
-        );
+        if matches!(mode, "ping" | "close") {
+            assert!(
+                !state.link_of("scripted-pinned").0,
+                "case {index} has no link"
+            );
+        }
         assert!(
             state
                 .refused
