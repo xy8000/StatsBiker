@@ -576,9 +576,10 @@ mod tests {
             Some(RefusalReason::DataVersion)
         );
         assert!(snapshot.refused_of("p1").is_none());
-        // The pairing window view at 100 s: 20 s valid left, 10 s to roll.
+        // The pairing window view at 100 s elapsed: 20 s valid left and 20 s
+        // to the next 30 s roll (100 s mod 30 s = 10 s).
         let view = pairing_view(&snapshot, &FixedClock(200_000)).unwrap();
-        assert_eq!(view, ("418907".to_string(), 20_000, 10_000));
+        assert_eq!(view, ("418907".to_string(), 20_000, 20_000));
         assert!(pairing_view(&snapshot, &FixedClock(220_000)).is_none());
         assert!(pairing_view(&snapshot, &FixedClock(99_000)).is_none());
     }
