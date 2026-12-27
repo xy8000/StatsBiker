@@ -976,7 +976,7 @@ export function createFixtureTransport(name: string): Transport {
     if (command === "cluster_state") return Promise.resolve(clusterAnswer());
     if (command === "cluster_start_pairing") {
       const pairing = (clusterStatePairingFixture as ClusterStateDto).pairing;
-      clusterSnapshot.pairing = pairing === null ? null : { ...pairing };
+      clusterSnapshot.pairing = structuredClone(pairing);
       return Promise.resolve(clusterAnswer());
     }
     if (command === "cluster_cancel_pairing") {

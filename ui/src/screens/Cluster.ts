@@ -764,12 +764,11 @@ export class ScreenCluster extends SbElement {
   };
 
   private readonly onInput = (event: Event): void => {
-    const target = event.target as HTMLInputElement | null;
-    if (target === null) return;
+    const target = event.target as HTMLInputElement;
     const parts = this.ensureParts();
     const index = parts.codeInputs.indexOf(target);
     if (index < 0) return;
-    const digits = String(target.value ?? "").replace(/\D/g, "");
+    const digits = String(target.value).replace(/\D/g, "");
     if (digits.length > 1) {
       this.distributeDigits(index, digits);
     } else {
@@ -786,15 +785,14 @@ export class ScreenCluster extends SbElement {
     for (let offset = 0; offset < digits.length; offset += 1) {
       const cell = inputs[start + offset];
       if (cell === undefined) break;
-      cell.value = digits[offset] ?? "";
+      cell.value = digits[offset] as string;
     }
     const next = Math.min(inputs.length - 1, start + digits.length);
     inputs[next]?.focus();
   }
 
   private readonly onPaste = (event: Event): void => {
-    const target = event.target as HTMLInputElement | null;
-    if (target === null) return;
+    const target = event.target as HTMLInputElement;
     const index = this.ensureParts().codeInputs.indexOf(target);
     if (index < 0) return;
     const data = (event as ClipboardEvent).clipboardData?.getData("text") ?? "";
@@ -820,18 +818,15 @@ export class ScreenCluster extends SbElement {
       }
       return;
     }
-    const target = event.target as HTMLInputElement | null;
-    if (target === null) return;
+    const target = event.target as HTMLInputElement;
     const inputs = this.ensureParts().codeInputs;
     const index = inputs.indexOf(target);
     if (index < 0) return;
     if (event.key === "Backspace" && target.value === "" && index > 0) {
       event.preventDefault();
-      const previous = inputs[index - 1];
-      if (previous !== undefined) {
-        previous.value = "";
-        previous.focus();
-      }
+      const previous = inputs[index - 1] as HTMLInputElement;
+      previous.value = "";
+      previous.focus();
       this.requestRender();
       return;
     }

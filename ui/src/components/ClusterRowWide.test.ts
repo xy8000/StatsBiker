@@ -119,9 +119,20 @@ describe("ClusterRowWide rendering", () => {
 
     // A nullish assignment through the property normalises to "".
     el.name = null as unknown as string;
+    el.role = null as unknown as string;
+    el.owns = null as unknown as string;
+    el.controls = null as unknown as string;
+    el.fence = null as unknown as string;
+    el.state = null as unknown as string;
     await flush();
     expect(el.name).toBe("");
+    expect(el.role).toBe("");
+    expect(el.owns).toBe("");
+    expect(el.controls).toBe("");
+    expect(el.fence).toBe("");
+    expect(el.state).toBe("");
     expect(el.getAttribute("name")).toBe("");
+    expect(el.getAttribute("data-role")).toBe("");
   });
 
   it("collapses a slot whose prop is empty", async () => {

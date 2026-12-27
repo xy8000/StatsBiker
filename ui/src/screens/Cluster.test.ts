@@ -242,6 +242,9 @@ describe("Cluster helpers", () => {
     expect(refusalForMessage(dto, "Pixel 8", "wrong code")).toBeNull();
     const withoutDto = refusalForMessage(null, "Pixel 8", "data version mismatch");
     expect(withoutDto?.body).toContain("0");
+    const protocolWithoutDto = refusalForMessage(null, "Pixel 8", "protocol version 2");
+    expect(protocolWithoutDto?.title).toBe("Cannot join — protocol version");
+    expect(protocolWithoutDto?.body).toContain("0");
   });
 });
 
@@ -426,6 +429,15 @@ describe("Cluster mounting and states", () => {
     await flush();
     expect(document.body.contains(mounted.screen)).toBe(false);
 
+    // The same guard on a failed first read: a rejection after unmount is dropped.
+    const failing = deferred<ClusterStateDto>();
+    setTransport(recordingTransport(() => failing.promise).transport);
+    mountScreen();
+    await flush();
+    Cluster.unmount();
+    failing.reject({ message: "late failure", retryable: true });
+    await flush();
+
     const second = deferred<ClusterStateDto>();
     let count = 0;
     const sequenced = recordingTransport(() => {
@@ -510,6 +522,23 @@ describe("Cluster mounting and states", () => {
     await flush();
     expect(footers.at(-1)?.disabled).toBe(true);
     expect(screen.querySelector("sb-dialog-shell")).not.toBeNull();
+  });
+
+  it("mounts wide without the optional shell writers and is a no-op after unmount", async () => {
+    const transport = createFixtureTransport("cluster");
+    setTransport(transport);
+    const root = document.createElement("div");
+    document.body.append(root);
+    Cluster.mount(root, { route: "cluster", navigate: vi.fn(), wide: true });
+    await flush();
+    const screen = root.querySelector("sb-screen-cluster") as ScreenCluster;
+    expect(screen.getAttribute("data-layout")).toBe("wide");
+    expect(screen.setHeader).toBeNull();
+    expect(screen.setFooterAction).toBeNull();
+    Cluster.unmount();
+    // A second unmount is a no-op.
+    Cluster.unmount();
+    expect(root.querySelector("sb-screen-cluster")).toBeNull();
   });
 
   it("switches between the compact and the wide composition on the wide prop", async () => {
@@ -629,6 +658,9 @@ describe("Cluster pairing (admitting side)", () => {
     click(screen.querySelector(".sb-screen-cluster__pair"));
     await flush();
     click(screen.querySelector(".sb-screen-cluster__pair"));
+    await flush();
+    // A direct action while the command is in flight is guarded too.
+    sendAction(screen, { name: CLUSTER_ACTIONS.startPairing });
     await flush();
     expect(starts).toBe(1);
     pending.resolve(pairingState());
@@ -931,6 +963,10 @@ describe("Cluster enter-the-code dialog", () => {
     // cells is ignored.
     expect(pasteOn(cells[0]!, "abc").defaultPrevented).toBe(false);
     expect(pasteOn(other, "41").defaultPrevented).toBe(false);
+    // A paste event without clipboard data changes nothing.
+    expect(cells[0]!.dispatchEvent(new Event("paste", { bubbles: true, cancelable: true }))).toBe(
+      true
+    );
 
     // Escape closes the enter-the-code dialog again.
     expect(screen.enterPeer).not.toBeNull();
@@ -989,6 +1025,15 @@ describe("Cluster fixture session", () => {
     const transport = createFixtureTransport("cluster");
     const start = (await transport("cluster_state")) as ClusterStateDto;
     expect(start.thisDevice.shortId).toBe("8f3c");
+
+    // Connect / disconnect on a device that is not in the trust list (or not
+    // known at all) changes nothing.
+    const notPaired = (await transport("cluster_connect", {
+      deviceId: "b07d2e4f6a8c0e1f2a3b4c5d6e7f8a9b"
+    })) as ClusterStateDto;
+    expect(notPaired.paired).toHaveLength(1);
+    const unknown = (await transport("cluster_disconnect", { deviceId: "nobody" })) as ClusterStateDto;
+    expect(unknown.paired).toHaveLength(1);
 
     const pairing = (await transport("cluster_start_pairing")) as ClusterStateDto;
     expect(pairing.pairing?.code).toBe("418907");
