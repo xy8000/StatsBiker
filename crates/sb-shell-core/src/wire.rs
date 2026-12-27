@@ -278,9 +278,12 @@ impl RideRecordingPort for NoRideRecording {
 ///   `SecretPort` (`cluster-identity-key`, never in the database) and the
 ///   platform discovery: `mdns-sd` (`sb_cluster::MdnsDiscovery`) on the
 ///   desktop, the Android NSD bridge (`sb_adapter_android::AndroidClusterDiscovery`)
-///   on the phone. A service that cannot start (no listener, no network) is a
-///   labelled `Unavailable` runtime — the app still starts and every cluster
-///   command answers the reason as a retryable error (plan §5.6, PLT-05).
+///   on the phone. A service that cannot start (no listener, no network, a
+///   not-yet-granted local-network permission) is a `retryable` runtime: the
+///   app still starts and every cluster command answers the reason as a
+///   retryable error (plan §5.6, PLT-05) — and the next command tries the open
+///   again, so a permission granted after the first start does not leave the
+///   cluster dead for the session (issue 492).
 /// * The simulator build (`--features sim`) wires the deterministic in-process
 ///   port (`SimClusterService`): no sockets, no thread (plan §5.6, NFR-26).
 /// * Any other build (the default library build the workspace tests and the
@@ -288,19 +291,52 @@ impl RideRecordingPort for NoRideRecording {
 #[cfg(all(feature = "cluster", not(feature = "sim")))]
 pub(crate) fn open_cluster(
     log: &SqliteStore,
-    secrets: &mut dyn SecretPort,
     clock: Arc<dyn ClockPort + Send + Sync>,
 ) -> ClusterRuntime {
-    match build_cluster_service(log, secrets, Arc::clone(&clock)) {
-        Ok(service) => ClusterRuntime::new(
-            Arc::new(service) as Arc<dyn sb_ports::ClusterServicePort + Send + Sync>,
-            clock,
-        ),
-        Err(reason) => ClusterRuntime::unavailable(
-            format!("the cluster service could not start: {reason}"),
-            clock,
-        ),
-    }
+    // The replication stamping context belongs to the store, not to a
+    // successful cluster start: local writes carry the HLC tick as soon as the
+    // shell runs, whatever the first cluster open answers.
+    let tick: std::sync::Arc<dyn Fn() -> i64 + Send + Sync> = {
+        let clock = std::sync::Arc::clone(&clock);
+        std::sync::Arc::new(move || clock.epoch_millis() as i64)
+    };
+    log.set_replication_clock(std::sync::Arc::clone(&tick));
+    // One kept second connection to the one database for the reopen factory
+    // (like the sync queue's `sync_store`): every open attempt takes fresh
+    // trust and replication connections from it.
+    let store = match log.reopen() {
+        Ok(store) => std::sync::Arc::new(std::sync::Mutex::new(store)),
+        Err(error) => {
+            return ClusterRuntime::unavailable(
+                crate::cluster::start_failure(&error.to_string()),
+                clock,
+            );
+        }
+    };
+    let opener = cluster_opener(store, Arc::clone(&clock));
+    ClusterRuntime::retryable(opener, clock)
+}
+
+/// The reopen factory of the cluster runtime (issue 492): every attempt opens
+/// a fresh keystore handle (the adapters hold no secret state over the one OS
+/// keystore — the same second-handle rule as the store's `reopen`) and a fresh
+/// `sb-cluster` service over the store's trust rows and the platform
+/// discovery. The factory keeps what the first open needed for the whole
+/// session, so the cause of a failed attempt (the permission, a listener or
+/// network error) can be tried again.
+#[cfg(all(feature = "cluster", not(feature = "sim")))]
+fn cluster_opener(
+    store: std::sync::Arc<std::sync::Mutex<SqliteStore>>,
+    clock: Arc<dyn ClockPort + Send + Sync>,
+) -> crate::cluster::ClusterOpener {
+    Box::new(move || {
+        let store = store
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut secrets = select_secrets();
+        build_cluster_service(&store, secrets.as_mut(), Arc::clone(&clock))
+            .map(|service| Arc::new(service) as Arc<dyn sb_ports::ClusterServicePort + Send + Sync>)
+    })
 }
 
 /// Open the `sb-cluster` service: identity from the store (created on first
@@ -417,7 +453,6 @@ fn local_device_name() -> String {
 #[cfg(feature = "sim")]
 pub(crate) fn open_cluster(
     _log: &SqliteStore,
-    _secrets: &mut dyn SecretPort,
     clock: Arc<dyn ClockPort + Send + Sync>,
 ) -> ClusterRuntime {
     ClusterRuntime::new(
@@ -431,7 +466,6 @@ pub(crate) fn open_cluster(
 #[cfg(not(any(feature = "cluster", feature = "sim")))]
 pub(crate) fn open_cluster(
     _log: &SqliteStore,
-    _secrets: &mut dyn SecretPort,
     clock: Arc<dyn ClockPort + Send + Sync>,
 ) -> ClusterRuntime {
     ClusterRuntime::unavailable(crate::cluster::CLUSTER_NOT_WIRED, clock)

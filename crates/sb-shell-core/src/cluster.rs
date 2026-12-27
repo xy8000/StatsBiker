@@ -20,7 +20,7 @@
 //! the answer is the full `sb_ipc::ClusterStateDto` (never a delta).
 
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
@@ -50,13 +50,37 @@ fn error_dto(error: sb_app::AppError) -> ErrorDto {
     ErrorDto::from(&error)
 }
 
+/// How a [`ClusterRuntime`] reopens its service (issue 492): a factory that
+/// opens a fresh cluster service, or the adapter's own reason why it could
+/// not (a missing permission names the permission, a listener or network
+/// error its cause).
+pub type ClusterOpener =
+    Box<dyn FnMut() -> Result<Arc<dyn ClusterServicePort + Send + Sync>, String> + Send>;
+
+/// The labelled reason of a cluster service that could not start (issue 492):
+/// the adapter's own cause — a missing permission still names the permission.
+pub(crate) fn start_failure(reason: &str) -> String {
+    format!("the cluster service could not start: {reason}")
+}
+
 /// The shared state of a [`ClusterRuntime`]: the port (or the reason there is
-/// none), the clock the pairing window is read against and the shell's own
-/// manual-disconnect blocks (a peer the athlete disconnected stays closed
-/// until `connect` or a restart — the service's own block dies with it).
-struct ClusterInner {
+/// none and the factory that may still open it), the clock the pairing window
+/// is read against and the shell's own manual-disconnect blocks (a peer the
+/// athlete disconnected stays closed until `connect` or a restart — the
+/// service's own block dies with it).
+struct ClusterState {
     service: Option<Arc<dyn ClusterServicePort + Send + Sync>>,
     reason: String,
+    /// The reopen factory; dropped on the first successful open (there is
+    /// nothing to reopen once the service stands).
+    opener: Option<ClusterOpener>,
+}
+
+struct ClusterInner {
+    state: Mutex<ClusterState>,
+    /// Serialises open attempts: two commands hitting an unavailable runtime
+    /// at the same time open the service once, not twice (issue 492).
+    open: Mutex<()>,
     clock: Arc<dyn ClockPort + Send + Sync>,
     blocked: Mutex<HashSet<String>>,
     last_attempt: Mutex<HashMap<String, Instant>>,
@@ -65,70 +89,134 @@ struct ClusterInner {
 }
 
 impl ClusterInner {
-    fn service(&self) -> Result<&Arc<dyn ClusterServicePort + Send + Sync>, ErrorDto> {
-        self.service.as_ref().ok_or_else(|| ErrorDto {
-            message: self.reason.clone(),
-            retryable: true,
-        })
+    fn lock_state(&self) -> std::sync::MutexGuard<'_, ClusterState> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn state(&self) -> Result<ClusterStateDto, ErrorDto> {
-        let service = self.service()?;
+    /// The service of the runtime, or the stored reason as a retryable error.
+    /// While no service exists and a reopen factory is held, this tries the
+    /// open again (issue 492); the flag says whether this call opened it (the
+    /// lane starts once, on that transition).
+    fn ensure_service(
+        &self,
+    ) -> Result<(Arc<dyn ClusterServicePort + Send + Sync>, bool), ErrorDto> {
+        {
+            let state = self.lock_state();
+            if let Some(service) = &state.service {
+                return Ok((Arc::clone(service), false));
+            }
+        }
+        // One attempt at a time; a command that waited re-checks the state
+        // and shares the service the first attempt opened.
+        let _attempt = self.open.lock().unwrap_or_else(|e| e.into_inner());
+        let mut opener = {
+            let mut state = self.lock_state();
+            if let Some(service) = &state.service {
+                return Ok((Arc::clone(service), false));
+            }
+            state.opener.take()
+        };
+        let Some(opener_fn) = opener.as_mut() else {
+            let reason = self.lock_state().reason.clone();
+            return Err(ErrorDto {
+                message: reason,
+                retryable: true,
+            });
+        };
+        // The factory runs outside the state lock: opening a store, keystore,
+        // listener and the NSD start can take a moment.
+        match opener_fn() {
+            Ok(service) => {
+                let mut state = self.lock_state();
+                state.service = Some(Arc::clone(&service));
+                state.reason.clear();
+                Ok((service, true))
+            }
+            Err(reason) => {
+                let mut state = self.lock_state();
+                state.reason = start_failure(&reason);
+                state.opener = opener;
+                Err(ErrorDto {
+                    message: state.reason.clone(),
+                    retryable: true,
+                })
+            }
+        }
+    }
+
+    fn state(
+        &self,
+        service: &Arc<dyn ClusterServicePort + Send + Sync>,
+    ) -> Result<ClusterStateDto, ErrorDto> {
         service.refresh_discovery();
         let view =
             sb_app::cluster_state(service.as_ref(), self.clock.as_ref()).map_err(error_dto)?;
         Ok(cluster_state_dto(&view))
     }
 
-    fn start_pairing(&self) -> Result<ClusterStateDto, ErrorDto> {
-        let service = self.service()?;
+    fn start_pairing(
+        &self,
+        service: &Arc<dyn ClusterServicePort + Send + Sync>,
+    ) -> Result<ClusterStateDto, ErrorDto> {
         let view =
             sb_app::start_pairing(service.as_ref(), self.clock.as_ref()).map_err(error_dto)?;
         Ok(cluster_state_dto(&view))
     }
 
-    fn cancel_pairing(&self) -> Result<ClusterStateDto, ErrorDto> {
-        let service = self.service()?;
+    fn cancel_pairing(
+        &self,
+        service: &Arc<dyn ClusterServicePort + Send + Sync>,
+    ) -> Result<ClusterStateDto, ErrorDto> {
         let view =
             sb_app::cancel_pairing(service.as_ref(), self.clock.as_ref()).map_err(error_dto)?;
         Ok(cluster_state_dto(&view))
     }
 
-    fn pair_with_code(&self, device_id: &str, code: &str) -> Result<ClusterStateDto, ErrorDto> {
-        let service = self.service()?;
+    fn pair_with_code(
+        &self,
+        service: &Arc<dyn ClusterServicePort + Send + Sync>,
+        device_id: &str,
+        code: &str,
+    ) -> Result<ClusterStateDto, ErrorDto> {
         let view = sb_app::pair_with_code(service.as_ref(), self.clock.as_ref(), device_id, code)
             .map_err(error_dto)?;
         self.set_block(device_id, false);
         Ok(cluster_state_dto(&view))
     }
 
-    fn connect(&self, device_id: &str) -> Result<ClusterStateDto, ErrorDto> {
-        let service = self.service()?;
+    fn connect(
+        &self,
+        service: &Arc<dyn ClusterServicePort + Send + Sync>,
+        device_id: &str,
+    ) -> Result<ClusterStateDto, ErrorDto> {
         let view =
             sb_app::connect(service.as_ref(), self.clock.as_ref(), device_id).map_err(error_dto)?;
         self.set_block(device_id, false);
         Ok(cluster_state_dto(&view))
     }
 
-    fn disconnect(&self, device_id: &str) -> Result<ClusterStateDto, ErrorDto> {
-        let service = self.service()?;
+    fn disconnect(
+        &self,
+        service: &Arc<dyn ClusterServicePort + Send + Sync>,
+        device_id: &str,
+    ) -> Result<ClusterStateDto, ErrorDto> {
         let view = sb_app::disconnect(service.as_ref(), self.clock.as_ref(), device_id)
             .map_err(error_dto)?;
         self.set_block(device_id, true);
         Ok(cluster_state_dto(&view))
     }
 
-    fn unpair(&self, device_id: &str) -> Result<ClusterStateDto, ErrorDto> {
-        let service = self.service()?;
+    fn unpair(
+        &self,
+        service: &Arc<dyn ClusterServicePort + Send + Sync>,
+        device_id: &str,
+    ) -> Result<ClusterStateDto, ErrorDto> {
         let view =
             sb_app::unpair(service.as_ref(), self.clock.as_ref(), device_id).map_err(error_dto)?;
         self.set_block(device_id, false);
         Ok(cluster_state_dto(&view))
     }
 
-    /// One pass of the background lane: refresh discovery and dial every
-    /// paired peer that is discovered right now, not connected and not held
-    /// closed by a manual `disconnect`, at most once per `rejoin_interval`.
     /// Hold (or release) the shell-side manual-disconnect block of a peer.
     fn set_block(&self, device_id: &str, blocked: bool) {
         let mut set = self.blocked.lock().unwrap_or_else(|e| e.into_inner());
@@ -139,8 +227,12 @@ impl ClusterInner {
         }
     }
 
+    /// One pass of the background lane: refresh discovery and dial every
+    /// paired peer that is discovered right now, not connected and not held
+    /// closed by a manual `disconnect`, at most once per `rejoin_interval`.
     fn pass(&self) {
-        if let Some(service) = self.service.as_ref() {
+        let service = self.lock_state().service.clone();
+        if let Some(service) = service {
             service.refresh_discovery();
             let snapshot = service.snapshot();
             let blocked = {
@@ -209,6 +301,9 @@ struct RunnerHandle {
 pub struct ClusterRuntime {
     inner: Arc<ClusterInner>,
     runner: Mutex<Option<RunnerHandle>>,
+    /// How many times the lane thread was started (tests: a retry that opens
+    /// the service starts exactly one lane, issue 492).
+    lane_starts: AtomicU64,
 }
 
 impl ClusterRuntime {
@@ -239,6 +334,37 @@ impl ClusterRuntime {
         )
     }
 
+    /// A runtime whose service is opened now and reopened while it is missing
+    /// (issue 492): the first start may fail — e.g. the Android local-network
+    /// permission is granted only after the first start — and every later
+    /// cluster command tries `opener` again. The cause of the failed attempt
+    /// stays the retryable error until an open succeeds; the lane starts
+    /// once, when the service first exists.
+    pub fn retryable(opener: ClusterOpener, clock: Arc<dyn ClockPort + Send + Sync>) -> Self {
+        let runtime = Self {
+            inner: Arc::new(ClusterInner {
+                state: Mutex::new(ClusterState {
+                    service: None,
+                    reason: String::new(),
+                    opener: Some(opener),
+                }),
+                open: Mutex::new(()),
+                clock,
+                blocked: Mutex::new(HashSet::new()),
+                last_attempt: Mutex::new(HashMap::new()),
+                poll_interval: CLUSTER_POLL_INTERVAL,
+                rejoin_interval: CLUSTER_REJOIN_INTERVAL,
+            }),
+            runner: Mutex::new(None),
+            lane_starts: AtomicU64::new(0),
+        };
+        // The first open happens when the shell is built, as before: a failure
+        // is stored with its cause and retried on the next cluster command.
+        // The shell starts the lane (`start`), not this constructor.
+        let _ = runtime.inner.ensure_service();
+        runtime
+    }
+
     fn build(
         service: Option<Arc<dyn ClusterServicePort + Send + Sync>>,
         reason: String,
@@ -248,8 +374,12 @@ impl ClusterRuntime {
     ) -> Self {
         Self {
             inner: Arc::new(ClusterInner {
-                service,
-                reason,
+                state: Mutex::new(ClusterState {
+                    service,
+                    reason,
+                    opener: None,
+                }),
+                open: Mutex::new(()),
                 clock,
                 blocked: Mutex::new(HashSet::new()),
                 last_attempt: Mutex::new(HashMap::new()),
@@ -257,14 +387,26 @@ impl ClusterRuntime {
                 rejoin_interval,
             }),
             runner: Mutex::new(None),
+            lane_starts: AtomicU64::new(0),
         }
+    }
+
+    /// The service for one cluster command: reopens a failed start when a
+    /// factory is held (issue 492) and starts the lane once, on the
+    /// transition from no service to a standing one.
+    fn service(&self) -> Result<Arc<dyn ClusterServicePort + Send + Sync>, ErrorDto> {
+        let (service, opened) = self.inner.ensure_service()?;
+        if opened {
+            self.start();
+        }
+        Ok(service)
     }
 
     /// Start the `sb-cluster` lane (idempotent: a previous lane is stopped
     /// first). A runtime with no cluster port starts no thread.
     pub fn start(&self) {
         self.stop();
-        if self.inner.service.is_none() {
+        if self.inner.lock_state().service.is_none() {
             return;
         }
         let stop = Arc::new(AtomicBool::new(false));
@@ -277,12 +419,19 @@ impl ClusterRuntime {
             .name("sb-cluster".into())
             .spawn(move || cluster_loop(inner, stop_in_thread, wake_in_thread, done_tx))
             .expect("the shell spawns its sb-cluster lane");
+        self.lane_starts.fetch_add(1, Ordering::SeqCst);
         *self.runner.lock().unwrap_or_else(|e| e.into_inner()) = Some(RunnerHandle {
             stop,
             wake,
             done,
             handle,
         });
+    }
+
+    /// How many times the `sb-cluster` lane was started (tests, issue 492).
+    #[cfg(test)]
+    pub(crate) fn lane_starts(&self) -> u64 {
+        self.lane_starts.load(Ordering::SeqCst)
     }
 
     /// Whether the `sb-cluster` lane is alive (tests and diagnostics).
@@ -328,37 +477,44 @@ impl ClusterRuntime {
 
     /// `cluster_state {}`: the full cluster state (plan §5.5/§5.6).
     pub fn state(&self) -> Result<ClusterStateDto, ErrorDto> {
-        self.inner.state()
+        let service = self.service()?;
+        self.inner.state(&service)
     }
 
     /// `cluster_start_pairing {}`: the admitting side's six-digit code.
     pub fn start_pairing(&self) -> Result<ClusterStateDto, ErrorDto> {
-        self.inner.start_pairing()
+        let service = self.service()?;
+        self.inner.start_pairing(&service)
     }
 
     /// `cluster_cancel_pairing {}`: close the running pairing session.
     pub fn cancel_pairing(&self) -> Result<ClusterStateDto, ErrorDto> {
-        self.inner.cancel_pairing()
+        let service = self.service()?;
+        self.inner.cancel_pairing(&service)
     }
 
     /// `cluster_pair_with_code { deviceId, code }`: the joining side.
     pub fn pair_with_code(&self, device_id: &str, code: &str) -> Result<ClusterStateDto, ErrorDto> {
-        self.inner.pair_with_code(device_id, code)
+        let service = self.service()?;
+        self.inner.pair_with_code(&service, device_id, code)
     }
 
     /// `cluster_connect { deviceId }`: rejoin a paired device without a code.
     pub fn connect(&self, device_id: &str) -> Result<ClusterStateDto, ErrorDto> {
-        self.inner.connect(device_id)
+        let service = self.service()?;
+        self.inner.connect(&service, device_id)
     }
 
     /// `cluster_disconnect { deviceId }`: close the link, keep the trust row.
     pub fn disconnect(&self, device_id: &str) -> Result<ClusterStateDto, ErrorDto> {
-        self.inner.disconnect(device_id)
+        let service = self.service()?;
+        self.inner.disconnect(&service, device_id)
     }
 
     /// `cluster_unpair { deviceId }`: remove the trust row, refuse and close.
     pub fn unpair(&self, device_id: &str) -> Result<ClusterStateDto, ErrorDto> {
-        self.inner.unpair(device_id)
+        let service = self.service()?;
+        self.inner.unpair(&service, device_id)
     }
 }
 
@@ -863,5 +1019,98 @@ mod tests {
         assert_eq!(service.connect("peer").paired.len(), 0);
         assert_eq!(service.disconnect("peer").paired.len(), 0);
         assert_eq!(service.unpair("peer").paired.len(), 0);
+    }
+
+    const PERMISSION_REASON: &str = "unavailable: Android NSD: local network permission required (step permission: denied: android.permission.ACCESS_LOCAL_NETWORK is not granted)";
+
+    #[test]
+    fn a_failed_cluster_start_is_reopened_and_starts_one_lane_issue_492() {
+        let clock: Arc<dyn ClockPort + Send + Sync> = Arc::new(StepClock::new(1_000_000));
+        let attempts = Arc::new(AtomicU64::new(0));
+        let attempts_in_opener = Arc::clone(&attempts);
+        let runtime = ClusterRuntime::retryable(
+            Box::new(move || {
+                let attempt = attempts_in_opener.fetch_add(1, Ordering::SeqCst) + 1;
+                if attempt <= 2 {
+                    Err(PERMISSION_REASON.to_string())
+                } else {
+                    let service = FakeClusterService::new(device(), 1_000_000);
+                    Ok(Arc::new(service) as Arc<dyn ClusterServicePort + Send + Sync>)
+                }
+            }),
+            clock,
+        );
+        // The constructor tried once; still no service and no lane.
+        assert_eq!(attempts.load(Ordering::SeqCst), 1);
+        assert!(!runtime.is_running());
+        // The next command retries and answers the same cause.
+        let error = runtime.state().unwrap_err();
+        assert!(error.retryable);
+        assert_eq!(
+            error.message,
+            format!("the cluster service could not start: {PERMISSION_REASON}")
+        );
+        assert_eq!(attempts.load(Ordering::SeqCst), 2);
+        assert!(!runtime.is_running());
+        // The following command reopens: ready state and exactly one lane.
+        let state = runtime
+            .state()
+            .expect("the third attempt opens the service");
+        assert_eq!(state.this_device.short_id, "8f3c");
+        assert_eq!(attempts.load(Ordering::SeqCst), 3);
+        assert!(runtime.is_running());
+        assert_eq!(runtime.lane_starts(), 1);
+        // Further commands reuse the service: no open, no second lane.
+        runtime.state().unwrap();
+        runtime.start_pairing().unwrap();
+        assert_eq!(attempts.load(Ordering::SeqCst), 3);
+        assert_eq!(runtime.lane_starts(), 1);
+        runtime.shutdown();
+    }
+
+    #[test]
+    fn concurrent_retries_share_one_open_and_start_one_lane_issue_492() {
+        let clock: Arc<dyn ClockPort + Send + Sync> = Arc::new(StepClock::new(1_000_000));
+        let attempts = Arc::new(AtomicU64::new(0));
+        let attempts_in_opener = Arc::clone(&attempts);
+        let (entered_tx, entered_rx) = mpsc::channel::<()>();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let runtime = Arc::new(ClusterRuntime::retryable(
+            Box::new(move || {
+                let attempt = attempts_in_opener.fetch_add(1, Ordering::SeqCst) + 1;
+                if attempt == 1 {
+                    return Err(PERMISSION_REASON.to_string());
+                }
+                let _ = entered_tx.send(());
+                let _ = release_rx.recv();
+                let service = FakeClusterService::new(device(), 1_000_000);
+                Ok(Arc::new(service) as Arc<dyn ClusterServicePort + Send + Sync>)
+            }),
+            clock,
+        ));
+        let first = {
+            let runtime = Arc::clone(&runtime);
+            std::thread::spawn(move || runtime.state().map(|state| state.this_device.short_id))
+        };
+        entered_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("the first open runs");
+        let second = {
+            let runtime = Arc::clone(&runtime);
+            std::thread::spawn(move || runtime.state().map(|state| state.this_device.short_id))
+        };
+        // Give the second thread a moment to wait on the one open attempt.
+        std::thread::sleep(Duration::from_millis(50));
+        release_tx.send(()).expect("the open finishes");
+        assert_eq!(first.join().unwrap().unwrap(), "8f3c");
+        assert_eq!(second.join().unwrap().unwrap(), "8f3c");
+        assert_eq!(
+            attempts.load(Ordering::SeqCst),
+            2,
+            "one shared open after the failed start"
+        );
+        assert!(runtime.is_running());
+        assert_eq!(runtime.lane_starts(), 1, "one lane for both retries");
+        runtime.shutdown();
     }
 }

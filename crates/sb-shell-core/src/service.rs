@@ -81,6 +81,8 @@ use sb_ports::{
 };
 
 use crate::clock::{local_backup_stamp, local_date, local_stamp};
+#[cfg(test)]
+use crate::cluster::ClusterOpener;
 use crate::cluster::ClusterRuntime;
 use crate::io::{DetachedTrainer, Io, IoCompletion, LaneSink, LaneTrainer};
 use crate::wire::{Runtime, SyncUploads, wire};
@@ -251,6 +253,11 @@ enum ClusterSource {
     Service(Arc<dyn ClusterServicePort + Send + Sync>),
     /// No cluster port: every cluster command answers the reason.
     Unavailable,
+    /// A reopenable cluster factory (issue 492): a test scripts the first
+    /// start failing on the platform permission and a later retry answering
+    /// with the fake port.
+    #[cfg(test)]
+    Retry(ClusterOpener),
 }
 
 /// One-bit gate for the manual scan window (ISSUE-247).
@@ -4049,11 +4056,9 @@ impl Shell {
         // (PLT-05). A production start that cannot open the service still
         // starts the shell: the cluster commands answer the reason.
         let cluster = Arc::new(match cluster {
-            ClusterSource::Wired => crate::wire::open_cluster(
-                &runtime.log,
-                runtime.secrets.as_mut(),
-                Arc::clone(&runtime.clock),
-            ),
+            ClusterSource::Wired => {
+                crate::wire::open_cluster(&runtime.log, Arc::clone(&runtime.clock))
+            }
             ClusterSource::Service(service) => {
                 ClusterRuntime::new(service, Arc::clone(&runtime.clock))
             }
@@ -4061,6 +4066,10 @@ impl Shell {
                 crate::cluster::CLUSTER_NOT_WIRED,
                 Arc::clone(&runtime.clock),
             ),
+            #[cfg(test)]
+            ClusterSource::Retry(opener) => {
+                ClusterRuntime::retryable(opener, Arc::clone(&runtime.clock))
+            }
         });
         let error_reports: Arc<dyn ErrorReportPort + Send + Sync> =
             error_reports.unwrap_or_else(|| match runtime.log.data_dir() {
@@ -4243,6 +4252,12 @@ impl Shell {
     /// Whether the `sb-cluster` lane is alive (tests).
     pub fn cluster_thread_running(&self) -> bool {
         self.cluster.is_running()
+    }
+
+    /// How many times the `sb-cluster` lane was started (tests, issue 492).
+    #[cfg(test)]
+    fn cluster_lane_starts(&self) -> u64 {
+        self.cluster.lane_starts()
     }
 
     /// `cluster_state {}` (Cluster-Sync-MVP, plan §5.6): the full cluster
@@ -5567,18 +5582,18 @@ impl Shell {
 #[cfg(test)]
 mod tests {
     use super::{Shell, TickHandle, finish_thread, stop_tick};
-    use std::sync::atomic::AtomicBool;
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::sync::{Arc, Condvar, Mutex, mpsc};
     use std::time::{Duration, Instant};
 
     use sb_domain::{DeviceId, GapCause, GearLevel, Metric, Millis, RideId, SourceId, Watt};
     use sb_ports::{
-        Ack, Capabilities, ClockPort, DiscoveredTrainer, OsRadioSignal, PortError, SampleTick,
-        TrainerPort,
+        Ack, Capabilities, ClockPort, ClusterPlatform, ClusterServicePort, DiscoveredTrainer,
+        OsRadioSignal, PortError, SampleTick, TrainerPort,
     };
     use sb_testkit::{
-        FakeAppExit, FakeProbe, FakeRideRecording, FakeScreenAwake, FakeTrainer, InMemorySecrets,
-        ManualClock, RecordingCall,
+        FakeAppExit, FakeClusterService, FakeProbe, FakeRideRecording, FakeScreenAwake,
+        FakeTrainer, InMemorySecrets, ManualClock, RecordingCall, fake_this_device,
     };
 
     /// The testkit trainer behind an `Arc`, so the test can queue the next
@@ -5769,6 +5784,120 @@ mod tests {
     fn the_shell_is_send_sync_for_the_tauri_state() {
         fn assert_send_sync<T: Send + Sync + 'static>() {}
         assert_send_sync::<Shell>();
+    }
+
+    const CLUSTER_PERMISSION_REASON: &str = "unavailable: Android NSD: local network permission required (step permission: denied: android.permission.ACCESS_LOCAL_NETWORK is not granted)";
+
+    /// A shell whose cluster runtime is a scripted reopen factory (issue 492):
+    /// `start_sync_runner` is off, so only the test's commands drive the lane.
+    fn shell_with_cluster_opener(
+        dir: &std::path::Path,
+        opener: crate::cluster::ClusterOpener,
+    ) -> Shell {
+        let clock = Arc::new(ManualClock::new(1_766_000_000_000));
+        let runtime = crate::wire::Runtime {
+            clock: Arc::clone(&clock) as Arc<dyn ClockPort + Send + Sync>,
+            log: sb_adapter_store::SqliteStore::open_in_data_dir(dir).expect("the store opens"),
+            trainer: Box::new(FakeTrainer::new(Capabilities::default())),
+            probe: Box::new(FakeProbe::default()),
+            library: sb_app::WorkoutLibrary::starter(),
+            upload_base_url: crate::wire::DEFAULT_UPLOAD_BASE_URL.to_owned(),
+            secrets: Box::new(InMemorySecrets::new()),
+        };
+        Shell::build(
+            runtime,
+            Duration::from_secs(600),
+            false,
+            false,
+            None,
+            None,
+            None,
+            None,
+            None,
+            super::ClusterSource::Retry(opener),
+        )
+        .expect("the shell opens")
+    }
+
+    fn fake_cluster_device() -> sb_ports::ThisDevice {
+        fake_this_device(
+            "9c1f2a3b4c5d6e7f8091a2b3c4d5e8f3c",
+            "LP-XPS 15",
+            ClusterPlatform::Laptop,
+        )
+    }
+
+    #[test]
+    fn a_failed_cluster_start_reopens_on_the_next_cluster_command_issue_492() {
+        let dir = std::env::temp_dir().join(format!("sb-cluster-reopen-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let attempts = Arc::new(AtomicU64::new(0));
+        let attempts_in_opener = Arc::clone(&attempts);
+        let opener: crate::cluster::ClusterOpener = Box::new(move || {
+            let attempt = attempts_in_opener.fetch_add(1, Ordering::SeqCst) + 1;
+            if attempt == 1 {
+                return Err(CLUSTER_PERMISSION_REASON.to_string());
+            }
+            let service = FakeClusterService::new(fake_cluster_device(), 1_766_000_000_000);
+            Ok(Arc::new(service) as Arc<dyn ClusterServicePort + Send + Sync>)
+        });
+        let shell = shell_with_cluster_opener(&dir, opener);
+        // The first open (at shell build) failed; no lane is running yet.
+        assert_eq!(attempts.load(Ordering::SeqCst), 1);
+        assert!(!shell.cluster_thread_running());
+        // The Cluster screen's Retry re-runs `cluster_state`: the open is tried
+        // again and the runtime reaches the ready state.
+        let state = shell.cluster_state().expect("the retry opens the service");
+        assert_eq!(state.this_device.short_id, "8f3c");
+        assert_eq!(attempts.load(Ordering::SeqCst), 2);
+        assert!(shell.cluster_thread_running());
+        assert_eq!(shell.cluster_lane_starts(), 1, "exactly one lane");
+        // Later commands reuse the standing service: no further open, no
+        // second lane.
+        shell.cluster_state().expect("the service stays up");
+        shell
+            .cluster_cancel_pairing()
+            .expect("a command after the open");
+        assert_eq!(attempts.load(Ordering::SeqCst), 2);
+        assert_eq!(
+            shell.cluster_lane_starts(),
+            1,
+            "a retry starts no second lane"
+        );
+        shell.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_missing_permission_keeps_naming_the_permission_on_every_retry_issue_492() {
+        let dir =
+            std::env::temp_dir().join(format!("sb-cluster-permission-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let attempts = Arc::new(AtomicU64::new(0));
+        let attempts_in_opener = Arc::clone(&attempts);
+        let opener: crate::cluster::ClusterOpener = Box::new(move || {
+            attempts_in_opener.fetch_add(1, Ordering::SeqCst);
+            Err(CLUSTER_PERMISSION_REASON.to_string())
+        });
+        let shell = shell_with_cluster_opener(&dir, opener);
+        let expected = format!("the cluster service could not start: {CLUSTER_PERMISSION_REASON}");
+        for _ in 0..2 {
+            let error = shell.cluster_state().unwrap_err();
+            assert!(error.retryable);
+            assert_eq!(error.message, expected);
+        }
+        assert_eq!(
+            attempts.load(Ordering::SeqCst),
+            3,
+            "the initial open plus one retry per command"
+        );
+        assert!(!shell.cluster_thread_running(), "no service, no lane");
+        assert_eq!(shell.cluster_lane_starts(), 0);
+        let error = shell.cluster_start_pairing().unwrap_err();
+        assert!(error.retryable);
+        assert_eq!(error.message, expected);
+        shell.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A runtime over a temporary data dir for the BE-100 recording-service
