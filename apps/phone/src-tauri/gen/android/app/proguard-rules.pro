@@ -26,3 +26,16 @@
 # (BE-95) survives minification in the release APK.
 -keep class com.nonpolynomial.** { *; }
 -keep class io.github.gedgygedgy.** { *; }
+
+# Issue #434: the phone's own Kotlin probe and its recording service are called
+# from Rust over JNI by class and method name (`crates/sb-adapter-android/src/
+# jni_bridge.rs`: apiLevel, permissionState, batteryExemption,
+# backgroundActivity, notificationsEnabled, requestPermissions, openSettings,
+# setScreenAwake, startRecording, setRecordingState, stopRecording). R8's
+# default rule keeps only `native <methods>`, so the release APK of v0.1.20 lost
+# every one of those names: the whole Android probe was dead (no permission
+# dialog, no settings screen, apiLevel 0). Names must survive verbatim; the
+# gate is `scripts/check-android-build.py` (`check_proguard`) plus T9 of
+# `scripts/apk_launch_test.py` on the built APK's dex.
+-keep class de.xy8000.statsbiker.Probe { *; }
+-keep class de.xy8000.statsbiker.RideRecordingService { *; }

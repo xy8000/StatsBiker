@@ -89,6 +89,37 @@ fn with_probe<T>(
     .flatten()
 }
 
+/// Attach this thread and run `call` against the `Probe` class of the running
+/// activity, the failure as the reason the caller reports (#434). Unlike
+/// [`with_probe`] this keeps the three failure modes apart: no activity
+/// attached yet, the class or the method missing (R8 renamed it), and a JNI
+/// call that failed with an exception.
+fn with_probe_result<T>(
+    call: impl FnOnce(&mut Env<'_>, &JClass<'_>) -> jni::errors::Result<T>,
+) -> Result<T, String> {
+    let vm = VM
+        .get()
+        .ok_or_else(|| "the Android probe is not attached to an activity yet".to_owned())?;
+    // Clone the handle out of the lock: the call below may wait for the
+    // athlete's answer and must not block `attach` on the Android main thread.
+    let activity = ACTIVITY
+        .lock()
+        .ok()
+        .and_then(|attached| attached.as_ref().cloned())
+        .ok_or_else(|| "there is no running activity".to_owned())?;
+    let answer = vm
+        .attach_current_thread(|env: &mut Env<'_>| -> jni::errors::Result<Option<T>> {
+            let class = LoaderContext::FromObject(activity.as_obj()).load_class(
+                env,
+                jni_str!("de.xy8000.statsbiker.Probe"),
+                true,
+            )?;
+            Ok(Some(call(env, &class)?))
+        })
+        .map_err(|error| format!("the Kotlin probe could not be called: {error}"))?;
+    answer.ok_or_else(|| "the Kotlin probe answered no result".to_owned())
+}
+
 /// Attach this thread and run `call` against the Kotlin
 /// `RideRecordingService` class (its companion object's `@JvmStatic` methods)
 /// through the running activity's class loader (BE-100). `None` when no
@@ -285,17 +316,27 @@ impl AndroidBridge for JniBridge {
         .unwrap_or(false)
     }
 
-    fn open_settings(&mut self, row: SetupPermissionRow) -> bool {
-        with_probe(|env, class| {
+    fn open_settings(&mut self, row: SetupPermissionRow) -> Result<(), String> {
+        // #434: three ways to fail are told apart — no activity attached, the
+        // Kotlin `Probe` class or its `openSettings` method missing (R8 renamed
+        // it in the release APK of v0.1.20), and Kotlin answering the reason a
+        // settings screen could not be started. `""` is the success answer.
+        let reason = with_probe_result(|env, class| {
             let word = JString::from_str(env, row.word())?;
             let answer = env.call_static_method(
                 class,
                 jni_str!("openSettings"),
-                jni_sig!("(Ljava/lang/String;)Z"),
+                jni_sig!("(Ljava/lang/String;)Ljava/lang/String;"),
                 &[JValue::Object(&word)],
             )?;
-            answer.z()
-        })
-        .unwrap_or(false)
+            let object = answer.l()?;
+            let text: JString = env.cast_local::<JString>(object)?;
+            text.try_to_string(env)
+        })?;
+        if reason.is_empty() {
+            Ok(())
+        } else {
+            Err(reason)
+        }
     }
 }

@@ -464,6 +464,71 @@ fn open_permission_settings_opens_the_route_and_rereads_the_rebuilt_setup_view()
     );
 }
 
+/// Issue #434: a refused OS settings screen reaches the UI with the platform's
+/// own reason — the setup error line prints `Could not open the settings
+/// (<reason>)` — and the view is not re-read: never a fixed message that
+/// blames the wrong cause ("there is no running activity").
+#[test]
+fn open_permission_settings_carries_the_platforms_reason_when_the_screen_is_refused() {
+    /// A probe whose settings route the OS refuses (the Android probe's shape
+    /// after #434: `UnavailableReason` with the Kotlin answer).
+    struct RefusingProbe;
+
+    impl HostCapabilitiesPort for RefusingProbe {
+        fn host_capabilities(&self) -> HostCapabilities {
+            HostCapabilities::default()
+        }
+
+        fn permission_rows(&self) -> Vec<SetupPermission> {
+            panic!("a refused settings screen re-reads no rows")
+        }
+
+        fn open_settings(&mut self, row: SetupPermissionRow) -> Result<(), sb_ports::PortError> {
+            assert_eq!(
+                row,
+                SetupPermissionRow::BatteryExemption,
+                "the row the athlete tapped is the one opened"
+            );
+            Err(sb_ports::PortError::UnavailableReason(
+                "the Android settings screen could not be opened — \
+                 android.content.ActivityNotFoundException: No Activity found to handle \
+                 Intent { act=android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS }"
+                    .to_owned(),
+            ))
+        }
+    }
+
+    let settings = InMemorySettings::new();
+    let mut probe = RefusingProbe;
+    let error =
+        open_permission_settings(&mut probe, &settings, SetupPermissionRow::BatteryExemption)
+            .expect_err("a refused settings intent is a refusal, not a silent no-op");
+    assert!(
+        matches!(
+            error,
+            AppError::Port(sb_ports::PortError::UnavailableReason(_))
+        ),
+        "the port's reason-carrying refusal reaches the application layer: {error:?}"
+    );
+    assert!(
+        !error.is_retryable(),
+        "BE-94: a refused settings screen is never retried"
+    );
+    let message = error.to_string();
+    assert!(
+        message.contains("ActivityNotFoundException"),
+        "the platform's reason is carried verbatim: {message}"
+    );
+    assert!(
+        message.contains("IGNORE_BATTERY_OPTIMIZATION_SETTINGS"),
+        "the reason names the refused intent: {message}"
+    );
+    assert!(
+        !message.contains("there is no running activity"),
+        "a running activity is not blamed for a refused intent: {message}"
+    );
+}
+
 #[test]
 fn the_athlete_view_mirrors_the_stored_settings_with_defaults_visible() {
     let mut settings = InMemorySettings::new();

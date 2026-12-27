@@ -79,11 +79,14 @@ fails when:
      `connectedDevice`, the `health`/`dataSync`/`location` types rejected),
      declares a second `<service>` or a `<receiver>`, or exports any component
      other than the generated launcher activity;
-  9. `gen/android/app/proguard-rules.pro` loses the two btleplug keep rules the
-     crate's README names (`com.nonpolynomial.**`, `io.github.gedgygedgy.**` —
-     D-APK-6, Q54 = a), or the phone app's own sources name a location API
-     (`LocationManager`, `getLastKnownLocation` — the app records no position,
-     §8.11);
+  9. `gen/android/app/proguard-rules.pro` loses one of its keep rules — the two
+     btleplug rules the crate's README names (`com.nonpolynomial.**`,
+     `io.github.gedgygedgy.**` — D-APK-6, Q54 = a) or the phone's own
+     JNI-reached classes (`de.xy8000.statsbiker.Probe`,
+     `de.xy8000.statsbiker.RideRecordingService` — #434: R8 renamed all eleven
+     JNI method names in the release APK of v0.1.20) — or the phone app's own
+     sources name a location API (`LocationManager`, `getLastKnownLocation` —
+     the app records no position, §8.11);
  10. the `android (apk)` job stops asserting the permissions and the optional
      BLE feature with `aapt2 dump permissions`/`dump badging` on the built APK;
  11. BE-95 (D-APK-6, Q54 = a): `gen/android` loses btleplug's carried Java
@@ -340,9 +343,15 @@ RIDE_SERVICE_TYPE_FLAG = "0x00000010"
 # BE-93 (D-APK-6, Q54 = a): the keep rules btleplug's README names for its
 # Android Java part (`com.nonpolynomial.**`) and the vendored jni-utils
 # (`io.github.gedgygedgy.**`), so the `ble` build (BE-95) survives minification.
+# Issue #434: the phone's own Kotlin `Probe` and `RideRecordingService` are
+# called by Rust over JNI by class and method name too (`crates/sb-adapter-
+# android/src/jni_bridge.rs`); without their keep rules R8 renamed every
+# method and the whole Android probe was dead in the release APK of v0.1.20.
 REQUIRED_KEEP_RULES = (
     "-keep class com.nonpolynomial.** { *; }",
     "-keep class io.github.gedgygedgy.** { *; }",
+    "-keep class de.xy8000.statsbiker.Probe { *; }",
+    "-keep class de.xy8000.statsbiker.RideRecordingService { *; }",
 )
 
 # §8.11 ("the app does not record or use a position"): the app's own sources
@@ -1881,14 +1890,18 @@ def check_manifest(manifest: str, errors: list[str]) -> None:
 
 
 def check_proguard(proguard: str, errors: list[str]) -> None:
-    """BE-93 (D-APK-6, Q54 = a): btleplug's keep rules survive minification."""
+    """BE-93 (D-APK-6, Q54 = a) and issue #434: every JNI-reached class keeps
+    its name — btleplug's Java part and the phone's own `Probe` /
+    `RideRecordingService` (R8 renames every method the Rust side looks up by
+    name; the release APK of v0.1.20 lost all eleven names that way)."""
     rules = {line.strip() for line in proguard.splitlines()}
     for rule in REQUIRED_KEEP_RULES:
         if rule not in rules:
             errors.append(
-                f"proguard-rules.pro: missing the btleplug keep rule `{rule}` — the `ble` "
-                "build (BE-95) is reached over JNI by class name and must survive "
-                "minification (BE-93, D-APK-6, Q54 = a)"
+                f"proguard-rules.pro: missing the keep rule `{rule}` — the class it "
+                "names is reached over JNI by class and method name and must survive "
+                "minification (BE-93, D-APK-6, Q54 = a; #434: the R8-minified release "
+                "APK of v0.1.20 lost every JNI method of Probe/RideRecordingService)"
             )
 
 
@@ -2326,6 +2339,9 @@ VALID_MANIFEST = """<?xml version="1.0" encoding="utf-8"?>
 VALID_PROGUARD = """# btleplug's Android Java part (BE-93)
 -keep class com.nonpolynomial.** { *; }
 -keep class io.github.gedgygedgy.** { *; }
+# the phone's own JNI-reached classes (#434)
+-keep class de.xy8000.statsbiker.Probe { *; }
+-keep class de.xy8000.statsbiker.RideRecordingService { *; }
 """
 
 VALID_GRADLE = """import java.util.Properties
@@ -3362,6 +3378,22 @@ def self_test() -> list[str]:
         "proguard rule commented out",
         lambda s: s.__setitem__("proguard", s["proguard"].replace("-keep class com.nonpolynomial.** { *; }", "#-keep class com.nonpolynomial.** { *; }")),
         "-keep class com.nonpolynomial.** { *; }",
+    )
+    # #434: the phone's own JNI-reached classes keep their names in the R8 release APK.
+    plant(
+        "proguard loses the Probe keep rule",
+        lambda s: s.__setitem__("proguard", s["proguard"].replace("-keep class de.xy8000.statsbiker.Probe { *; }\n", "")),
+        "-keep class de.xy8000.statsbiker.Probe { *; }",
+    )
+    plant(
+        "proguard loses the RideRecordingService keep rule",
+        lambda s: s.__setitem__("proguard", s["proguard"].replace("-keep class de.xy8000.statsbiker.RideRecordingService { *; }\n", "")),
+        "-keep class de.xy8000.statsbiker.RideRecordingService { *; }",
+    )
+    plant(
+        "Probe keep rule narrowed to native methods only",
+        lambda s: s.__setitem__("proguard", s["proguard"].replace("-keep class de.xy8000.statsbiker.Probe { *; }", "-keepclasseswithmembernames class de.xy8000.statsbiker.Probe { native <methods>; }")),
+        "-keep class de.xy8000.statsbiker.Probe { *; }",
     )
     plant(
         "app source names LocationManager",

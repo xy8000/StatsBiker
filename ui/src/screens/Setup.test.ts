@@ -697,11 +697,15 @@ describe("setup screen — rows and athlete block", () => {
     expect(screen.permissionBusy).toBe(false);
   });
 
-  it("a refused open_permission_settings leaves the row and shows the error line (UI-51)", async () => {
+  it("a refused open_permission_settings leaves the row and shows the reason in the row's action box (issue 434, UI-51)", async () => {
     const mounted = mountScreen(rowsDto(), {
       overrides: {
         open_permission_settings: () => {
-          throw { message: "permission settings are not available on this platform", retryable: false };
+          throw {
+            message:
+              "unavailable: the Android settings screen could not be opened — android.content.ActivityNotFoundException: No Activity found to handle Intent { act=android.settings.APPLICATION_DETAILS_SETTINGS }",
+            retryable: false
+          };
         }
       }
     });
@@ -720,18 +724,41 @@ describe("setup screen — rows and athlete block", () => {
     // No re-read on a refusal; the row stays denied with both actions.
     expect(mounted.calls.filter((call) => call.command === "setup_state")).toHaveLength(1);
     expect(screen.permissionBusy).toBe(false);
-    expect(screen.actionError).toBe(
-      "Could not open the settings (permission settings are not available on this platform)"
-    );
-    expect(visible(screen.querySelector(".sb-screen-setup__action-error"))).toBe(true);
-    expect(text(screen, ".sb-screen-setup__action-error")).toBe(
-      "Could not open the settings (permission settings are not available on this platform)"
-    );
+    // #434: the reason prints inside the tapped row's action box — where the
+    // athlete tapped — never on the screen line below the numbers (out of view
+    // on a phone) and never a fixed "no running activity" message.
+    const expected =
+      "Could not open the settings (unavailable: the Android settings screen could not be opened — android.content.ActivityNotFoundException: No Activity found to handle Intent { act=android.settings.APPLICATION_DETAILS_SETTINGS })";
+    expect(screen.permissionError).toEqual({ row: "location", message: expected });
+    expect(screen.actionError).toBeNull();
+    expect(visible(screen.querySelector(".sb-screen-setup__action-error"))).toBe(false);
     const rowEl = screen.querySelector(".sb-screen-setup__permission[data-row='location']");
+    const rowError = rowEl?.querySelector(".sb-screen-setup__permission-actions .sb-screen-setup__permission-error");
+    expect(rowError?.getAttribute("role")).toBe("alert");
+    expect(text(rowEl, ".sb-screen-setup__permission-error")).toBe(expected);
+    // The other rows carry no error line of their own.
+    expect(
+      screen.querySelector(
+        ".sb-screen-setup__permission[data-row='notifications'] .sb-screen-setup__permission-error"
+      )
+    ).toBeNull();
     expect(rowEl?.getAttribute("data-state")).toBe("denied");
     expect(text(rowEl, ".sb-list-tile__meta")).toBe("Off — nearby devices cannot be found");
     expect(rowEl?.querySelector(".sb-screen-setup__permission-settings")).not.toBeNull();
     expect(rowEl?.querySelector(".sb-screen-setup__permission-retry")).not.toBeNull();
+
+    // The next row action clears the row's error line: a retry that grants the
+    // row removes both actions and the reason.
+    click(rowEl?.querySelector(".sb-screen-setup__permission-retry"));
+    await flush();
+    expect(screen.permissionError).toBeNull();
+    expect(screen.actionError).toBeNull();
+    expect(
+      screen.querySelector(".sb-screen-setup__permission[data-row='location'] .sb-screen-setup__permission-error")
+    ).toBeNull();
+    expect(screen.querySelector(".sb-screen-setup__permission[data-row='location']")?.getAttribute("data-state")).toBe(
+      "granted"
+    );
   });
 
   it("guards one permission ask at a time and shows the core's refusal", async () => {

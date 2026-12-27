@@ -285,6 +285,10 @@ export class ScreenSetup extends SbElement {
   #dto: SetupDto | null = null;
   #errorMessage = "";
   #actionError: string | null = null;
+  // The refused `Open settings` of one denied row (#434): the reason prints in
+  // that row's action box — where the athlete tapped — instead of below the
+  // numbers, out of view on a phone.
+  #permissionError: { row: string; message: string } | null = null;
 
   // The setup read.
   #loadToken = 0;
@@ -359,6 +363,11 @@ export class ScreenSetup extends SbElement {
     return this.#actionError;
   }
 
+  /** The refused `Open settings` row and its message, or null (issue 434). */
+  get permissionError(): { row: string; message: string } | null {
+    return this.#permissionError;
+  }
+
   /** True while `complete_setup` is in flight. */
   get continueBusy(): boolean {
     return this.#continueBusy;
@@ -383,7 +392,7 @@ export class ScreenSetup extends SbElement {
   begin(): void {
     this.#dto = null;
     this.#errorMessage = "";
-    this.#actionError = null;
+    this.clearErrors();
     this.#continueBusy = false;
     this.#permissionBusy = false;
     this.#maxHrBusy = false;
@@ -418,7 +427,7 @@ export class ScreenSetup extends SbElement {
         if (token !== this.#loadToken || !this.isConnected) return;
         this.#errorMessage = "";
         this.#dto = dto;
-        this.#actionError = null;
+        this.clearErrors();
         this.requestRender();
       },
       (error: unknown) => {
@@ -469,7 +478,7 @@ export class ScreenSetup extends SbElement {
   private writeFtp(ftpW: number): void {
     this.#ftpPending = ftpW;
     this.#ftpDraft = null;
-    this.#actionError = null;
+    this.clearErrors();
     this.requestRender();
     const token = ++this.#ftpToken;
     saveSettings({ ftpW }).then(
@@ -538,7 +547,7 @@ export class ScreenSetup extends SbElement {
   private writeMaxHr(bpm: number): void {
     this.#maxHrBusy = true;
     this.#maxHrDraft = null;
-    this.#actionError = null;
+    this.clearErrors();
     this.requestRender();
     const token = ++this.#maxHrToken;
     saveMaxHr(bpm).then(
@@ -573,7 +582,7 @@ export class ScreenSetup extends SbElement {
     const word = row.trim();
     if (word === "" || this.#permissionBusy || this.#dto === null) return;
     this.#permissionBusy = true;
-    this.#actionError = null;
+    this.clearErrors();
     this.requestRender();
     const token = ++this.#permissionToken;
     askPermission(word).then(
@@ -604,7 +613,7 @@ export class ScreenSetup extends SbElement {
     const word = row.trim();
     if (word === "" || this.#permissionBusy || this.#dto === null) return;
     this.#permissionBusy = true;
-    this.#actionError = null;
+    this.clearErrors();
     this.requestRender();
     const token = ++this.#permissionToken;
     openPermissionSettings(word).then(
@@ -617,10 +626,21 @@ export class ScreenSetup extends SbElement {
       (error: unknown) => {
         if (token !== this.#permissionToken || !this.isConnected) return;
         this.#permissionBusy = false;
-        this.#actionError = `${t("screens.setup.failed.settings")} (${toErrorDto(error).message})`;
+        // #434: the reason prints in the row that was tapped (its action box),
+        // not on the screen's line below the numbers.
+        this.#permissionError = {
+          row: word,
+          message: `${t("screens.setup.failed.settings")} (${toErrorDto(error).message})`
+        };
         this.requestRender();
       }
     );
+  }
+
+  /** Clear the screen's error lines: the action line and the row's settings line. */
+  private clearErrors(): void {
+    this.#actionError = null;
+    this.#permissionError = null;
   }
 
   /**
@@ -638,7 +658,7 @@ export class ScreenSetup extends SbElement {
     const pair = setupMaxHrPair(athlete);
     const ftpW = Math.round(athlete.ftpW);
     this.#continueBusy = true;
-    this.#actionError = null;
+    this.clearErrors();
     this.requestRender();
     const token = ++this.#continueToken;
     completeSetup(ftpW, pair.maxHrBpm, pair.maxHrSource).then(
@@ -760,6 +780,18 @@ export class ScreenSetup extends SbElement {
       retry.disabled = this.#permissionBusy;
       retry.addEventListener("click", () => this.requestPermission(word));
       actions.append(retry);
+
+      // #434: a refused `Open settings` prints its reason in this row's action
+      // box — the place the athlete tapped — with the reason the platform
+      // answered (never a fixed message, never below the fold).
+      const failure = this.#permissionError;
+      if (failure !== null && failure.row === word) {
+        const line = document.createElement("p");
+        line.className = "sb-screen-setup__permission-error";
+        line.setAttribute("role", "alert");
+        line.textContent = failure.message;
+        actions.append(line);
+      }
 
       wrapper.append(actions);
     }

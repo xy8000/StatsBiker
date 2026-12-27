@@ -62,6 +62,13 @@ Checks (one PASS/FAIL line each):
      first frame with
      `Caused by: java.lang.ClassNotFoundException: app.tauri.dialog.DialogPlugin`
      in `WryActivity.getAppClass`.
+  T9 every Kotlin class and method the Rust probe calls over JNI by name
+     (`crates/sb-adapter-android/src/jni_bridge.rs`: `apiLevel`, `openSettings`,
+     `startRecording`, … — eleven methods plus the `Probe` and
+     `RideRecordingService` classes) is a string in the APK's `classes*.dex`
+     (#434): the release build is R8-minified, R8's default rule keeps only
+     `native <methods>`, and the v0.1.20 release APK lost every one of those
+     names — the click never reached Kotlin while every debug build worked.
 
 Exit code 1 and `BLOCKER` lines on any FAIL.
 """
@@ -88,7 +95,19 @@ TAURI_CONF_ASSET = "assets/tauri.conf.json"
 ROOT = Path(__file__).resolve().parent.parent
 KOTLIN_ROOT_REL = "apps/phone/src-tauri/gen/android/app/src/main/java"
 
-CHECK_IDS = ("T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8")
+CHECK_IDS = ("T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "T9")
+
+# T9 (#434): the Kotlin classes and methods the Rust probe calls over JNI by
+# name (`call_static_method` in the adapter's JNI bridge). R8's default rule
+# keeps only `native <methods>`, so the R8-minified release APK of v0.1.20
+# carried none of these names — the whole Android probe was dead on the device
+# while every debug build worked. The list is read from the bridge source, so
+# a new JNI method is covered the moment it is added.
+JNI_BRIDGE_REL = "crates/sb-adapter-android/src/jni_bridge.rs"
+JNI_METHOD_CALL_RE = re.compile(
+    r"call_static_method\(\s*class,\s*jni_str!\(\"([A-Za-z_][A-Za-z0-9_]*)\"\)"
+)
+JNI_LOAD_CLASS_RE = re.compile(r"load_class\(\s*env,\s*jni_str!\(\"([A-Za-z0-9_.]+)\"\)")
 
 # T7 (PLT-25): the Application subclass declared in the manifest and packaged
 # in the dex. The class descriptor is a dex string-pool entry; its MUTF-8 bytes
@@ -436,6 +455,49 @@ def dex_carries(archive: zipfile.ZipFile, descriptor: str) -> bool:
     return any(needle in archive.read(name) for name in names)
 
 
+def dex_string_present(archive: zipfile.ZipFile, value: str) -> bool:
+    """Whether any root `classes*.dex` holds `value` as its own string-pool entry.
+
+    A dex string_data_item is the uleb128 UTF-16 length, the MUTF-8 bytes and a
+    terminating NUL byte, so the length prefix keeps a substring of another
+    string from counting (`openSettings` inside `openSettingsDialog`). All JNI
+    names here are ASCII and shorter than 128 characters, so the length is one
+    byte.
+    """
+    encoded = value.encode("utf-8")
+    if len(encoded) >= 0x80:
+        raise ValueError(f"dex string too long for the one-byte length fixture: {value!r}")
+    needle = bytes([len(encoded)]) + encoded + b"\x00"
+    names = [
+        name for name in archive.namelist() if name.endswith(".dex") and "/" not in name
+    ]
+    return any(needle in archive.read(name) for name in names)
+
+
+def jni_looked_up_methods(bridge_source: str) -> list[str]:
+    """Every static method name the Rust JNI bridge calls by string (#434)."""
+    seen: list[str] = []
+    for name in JNI_METHOD_CALL_RE.findall(bridge_source):
+        if name not in seen:
+            seen.append(name)
+    return seen
+
+
+def jni_looked_up_classes(bridge_source: str) -> list[str]:
+    """The class descriptors the Rust JNI bridge loads by name (#434)."""
+    seen: list[str] = []
+    for dotted in JNI_LOAD_CLASS_RE.findall(bridge_source):
+        descriptor = "L" + dotted.replace(".", "/") + ";"
+        if descriptor not in seen:
+            seen.append(descriptor)
+    return seen
+
+
+def repo_jni_bridge_source(root: Path = ROOT) -> str:
+    """The adapter's JNI bridge source: the JNI names the Rust side looks up."""
+    return (root / JNI_BRIDGE_REL).read_text(encoding="utf-8")
+
+
 def repo_shell_plugin_source(root: Path = ROOT) -> str:
     """The shared shell builder source that names the registered Tauri plugins."""
     with (root / SHELL_LIB_REL).open(encoding="utf-8") as handle:
@@ -456,8 +518,9 @@ def evaluate(
     *,
     shell_source: str | None = None,
     phone_cargo: str | None = None,
+    bridge_source: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Run T1..T8 against one APK. Returns one result dict per (check, target)."""
+    """Run T1..T9 against one APK. Returns one result dict per (check, target)."""
     apk = apk_path.read_bytes()
     results: list[dict[str, Any]] = []
 
@@ -798,6 +861,61 @@ def evaluate(
     except zipfile.BadZipFile as exc:
         emit("T8", False, f"{apk_path.name}: unreadable APK ({exc})", [str(exc)])
 
+    # T9 (#434): every Kotlin class and method the Rust probe calls over JNI by
+    # name is a dex string — R8's default rule keeps only `native <methods>`, so
+    # the R8-minified release APK of v0.1.20 carried none of them and the whole
+    # Android probe was dead on the device while every debug build worked.
+    if bridge_source is None:
+        bridge_source = repo_jni_bridge_source()
+    methods = jni_looked_up_methods(bridge_source)
+    classes = jni_looked_up_classes(bridge_source)
+    try:
+        with zipfile.ZipFile(apk_path) as archive:
+            if not methods or not classes:
+                emit(
+                    "T9",
+                    False,
+                    f"{JNI_BRIDGE_REL}: no JNI method/class lookup found",
+                    [
+                        f"{JNI_BRIDGE_REL} names no `call_static_method(class, "
+                        "jni_str!(\"…\"))` / `load_class(env, jni_str!(\"…\"))` — "
+                        "the T9 scan would be vacuous; the probe, recording and "
+                        "screen-awake bridges look their Kotlin names up there"
+                    ],
+                )
+            if methods:
+                missing_methods = [
+                    name for name in methods if not dex_string_present(archive, name)
+                ]
+                emit(
+                    "T9",
+                    not missing_methods,
+                    f"{len(methods) - len(missing_methods)}/{len(methods)} JNI method "
+                    f"name(s) in the dex: {', '.join(methods)}",
+                    [
+                        f"the APK's classes*.dex carries no `{name}` — R8 renamed the "
+                        f"Kotlin method `{name}` that `{JNI_BRIDGE_REL}` calls over JNI; "
+                        "keep the class in `gen/android/app/proguard-rules.pro` (#434)"
+                        for name in missing_methods
+                    ],
+                )
+            for descriptor in classes:
+                found = dex_string_present(archive, descriptor)
+                emit(
+                    "T9",
+                    found,
+                    f"dex {'carries' if found else 'does not carry'} `{descriptor}`",
+                    []
+                    if found
+                    else [
+                        f"the APK's classes*.dex carries no `{descriptor}` — the Kotlin "
+                        "class the Rust probe loads over JNI was renamed or removed by "
+                        "R8; keep it in `gen/android/app/proguard-rules.pro` (#434)"
+                    ],
+                )
+    except zipfile.BadZipFile as exc:
+        emit("T9", False, f"{apk_path.name}: unreadable APK ({exc})", [str(exc)])
+
     order = {tid: index for index, tid in enumerate(CHECK_IDS)}
     results.sort(key=lambda item: order.get(item["id"], 99))
     return results
@@ -1039,16 +1157,46 @@ def build_axml(application_name: str | None) -> bytes:
     return struct.pack("<HHI", 0x0003, 8, 8 + len(body)) + bytes(body)
 
 
+# T9: the JNI names the Rust probe looks up (`jni_looked_up_methods` reads the
+# same eleven from `crates/sb-adapter-android/src/jni_bridge.rs`; the self-test
+# asserts they stay a subset of the repository list).
+VALID_JNI_METHODS = (
+    "apiLevel",
+    "permissionState",
+    "batteryExemption",
+    "backgroundActivity",
+    "notificationsEnabled",
+    "requestPermissions",
+    "openSettings",
+    "setScreenAwake",
+    "startRecording",
+    "setRecordingState",
+    "stopRecording",
+)
+VALID_JNI_CLASS_DESCRIPTORS = (
+    "Lde/xy8000/statsbiker/Probe;",
+    "Lde/xy8000/statsbiker/RideRecordingService;",
+)
+VALID_JNI_DEX_STRINGS = VALID_JNI_CLASS_DESCRIPTORS + VALID_JNI_METHODS
+
+
 def build_dex(
     include_application: bool = True,
     plugin_descriptors: tuple[str, ...] = TAURI_PLUGIN_ANDROID_CLASSES["dialog"],
+    dex_strings: tuple[str, ...] = (),
 ) -> bytes:
-    """A dex-shaped fixture: the header and the class descriptor strings only."""
+    """A dex-shaped fixture: the header and the class descriptor strings only.
+
+    Every value is written the way a dex string-pool entry looks — uleb128
+    UTF-16 length, MUTF-8 bytes, NUL — so both the plain substring scan (T7/T8)
+    and the exact string-pool entry check (T9) see the same fixture.
+    """
     descriptor = (
         APPLICATION_CLASS_DESCRIPTOR if include_application else "Lde/xy8000/statsbiker/MainActivity;"
     )
-    extra = b"".join(d.encode("utf-8") + b"\x00" * 8 for d in plugin_descriptors)
-    return b"dex\n035\x00" + b"\x00" * 24 + descriptor.encode("utf-8") + b"\x00" * 8 + extra
+    values = [descriptor, *plugin_descriptors, *dex_strings]
+    body = b"".join(bytes([len(v)]) + v.encode("utf-8") + b"\x00" for v in values)
+    return b"dex\n035\x00" + b"\x00" * 24 + body
 
 
 def build_apk(
@@ -1064,6 +1212,7 @@ def build_apk(
     manifest_application: str | None = APPLICATION_MANIFEST_NAME,
     dex_application: bool = True,
     dex_plugins: tuple[str, ...] = TAURI_PLUGIN_ANDROID_CLASSES["dialog"],
+    dex_strings: tuple[str, ...] = VALID_JNI_DEX_STRINGS,
 ) -> None:
     """Write a synthetic APK; the .so's data offset is 16 KB aligned unless
     `misaligned` (then off by 0x800)."""
@@ -1075,7 +1224,7 @@ def build_apk(
                 archive.writestr("assets/tauri.conf.json", '{"productName": "StatsBiker"}')
             if manifest_present:
                 archive.writestr("AndroidManifest.xml", build_axml(manifest_application))
-            archive.writestr("classes.dex", build_dex(dex_application, dex_plugins))
+            archive.writestr("classes.dex", build_dex(dex_application, dex_plugins, dex_strings))
             if pad > 0:
                 padding = zipfile.ZipInfo("assets/pad.bin")
                 padding.compress_type = zipfile.ZIP_STORED
@@ -1161,7 +1310,7 @@ def self_test() -> int:
         for key in ("p_align", "relro_end_mod", "symbols", "frontend"):
             if key in kwargs:
                 so_kwargs[key] = kwargs.pop(key)
-        for key in ("shell_source", "phone_cargo"):
+        for key in ("shell_source", "phone_cargo", "bridge_source"):
             if key in kwargs:
                 evaluate_kwargs[key] = kwargs.pop(key)
         kotlin = kwargs.pop("kotlin", VALID_KOTLIN)
@@ -1349,6 +1498,54 @@ def self_test() -> int:
         symbols=VALID_SYMBOLS,
     )
 
+    # T9 (#434): R8 renaming a JNI-reached Kotlin method — the v0.1.20 release
+    # APK shape: the class descriptor survives, the method name does not.
+    run(
+        "dex without the openSettings method name",
+        {**all_pass, "T9": False},
+        {"T9": "openSettings"},
+        dex_strings=tuple(s for s in VALID_JNI_DEX_STRINGS if s != "openSettings"),
+        symbols=VALID_SYMBOLS,
+    )
+    # … a method name only as a substring of a longer string does not count …
+    run(
+        "openSettings only inside a longer string",
+        {**all_pass, "T9": False},
+        {"T9": "openSettings"},
+        dex_strings=tuple(
+            "openSettingsDialog" if s == "openSettings" else s for s in VALID_JNI_DEX_STRINGS
+        ),
+        symbols=VALID_SYMBOLS,
+    )
+    # … the recording service's method names too …
+    run(
+        "dex without the startRecording method name",
+        {**all_pass, "T9": False},
+        {"T9": "startRecording"},
+        dex_strings=tuple(s for s in VALID_JNI_DEX_STRINGS if s != "startRecording"),
+        symbols=VALID_SYMBOLS,
+    )
+    # … the class the Rust side loads by name …
+    run(
+        "dex without the RideRecordingService class",
+        {**all_pass, "T9": False},
+        {"T9": "Lde/xy8000/statsbiker/RideRecordingService;"},
+        dex_strings=tuple(
+            s
+            for s in VALID_JNI_DEX_STRINGS
+            if s != "Lde/xy8000/statsbiker/RideRecordingService;"
+        ),
+        symbols=VALID_SYMBOLS,
+    )
+    # … and a bridge source with no JNI lookup is a vacuous scan, not a pass.
+    run(
+        "bridge source without any JNI lookup",
+        {**all_pass, "T9": False},
+        {"T9": "vacuous"},
+        bridge_source="// no JNI bridge here\n",
+        symbols=VALID_SYMBOLS,
+    )
+
     # The real Kotlin bridge still maps to the four JNI entries.
     real_symbols, problems = kotlin_jni_symbols(repo_kotlin_sources())
     if problems:
@@ -1391,6 +1588,26 @@ def self_test() -> int:
                 "dies with ClassNotFoundException before the first frame)"
             )
 
+    # The repository JNI bridge still names the methods and classes T9 requires
+    # in the dex.
+    bridge_text = repo_jni_bridge_source()
+    repo_methods = jni_looked_up_methods(bridge_text)
+    repo_classes = jni_looked_up_classes(bridge_text)
+    if not repo_methods or not repo_classes:
+        failures.append(
+            f"T9: {JNI_BRIDGE_REL} names no JNI lookup — T9 would be vacuous"
+        )
+    for name in VALID_JNI_METHODS:
+        if name not in repo_methods:
+            failures.append(
+                f"T9: {JNI_BRIDGE_REL} no longer calls `{name}` — VALID_JNI_METHODS is stale"
+            )
+    for descriptor in VALID_JNI_CLASS_DESCRIPTORS:
+        if descriptor not in repo_classes:
+            failures.append(
+                f"T9: {JNI_BRIDGE_REL} no longer loads `{descriptor}`"
+            )
+
     if failures:
         for failure in failures:
             print(f"FAIL  apk_launch_test --self-test: {failure}")
@@ -1399,8 +1616,9 @@ def self_test() -> int:
         "PASS  apk_launch_test --self-test: synthetic ELF/zip fixtures accept the 16 KB-aligned "
         "APK and reject 4 KB PT_LOAD alignment (0x1000), misaligned GNU_RELRO (%16K=4096), "
         "deflated/misaligned .so (T1), missing JNI symbols (T4), a missing embedded frontend "
-        "(T5), an unsigned APK (T6), a missing/unpackaged SbApplication (T7) and a Tauri plugin "
-        "whose Android class or direct phone dependency is missing (T8); the four "
+        "(T5), an unsigned APK (T6), a missing/unpackaged SbApplication (T7), a Tauri plugin "
+        "whose Android class or direct phone dependency is missing (T8) and a JNI-reached "
+        "Kotlin name R8 renamed away (T9); the four "
         "repository Kotlin external funs map to "
         + ", ".join(VALID_SYMBOLS)
     )
@@ -1448,6 +1666,7 @@ def main(argv: list[str]) -> int:
             kotlin,
             shell_source=repo_shell_plugin_source(root),
             phone_cargo=repo_phone_cargo(root),
+            bridge_source=repo_jni_bridge_source(root),
         ),
     )
 

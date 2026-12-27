@@ -235,6 +235,20 @@
   overflow-wrap: anywhere;
 }
 
+/* Issue #434: a refused `Open settings` prints the reason the platform
+ * answered inside the row's own action box (where the athlete tapped), on its
+ * own line under the two buttons — the same type.small danger tone as the
+ * screen's error line, never below the fold at the content end. */
+.sb-screen-setup__permission-error {
+  flex: 1 0 100%;
+  margin: 0;
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: 1.4667;
+  color: var(--color-status-danger);
+  overflow-wrap: anywhere;
+}
+
 /* ---- wide (≥ 1200 px) — L06 Setup ----------------------------------------- */
 
 .sb-screen-setup[data-layout="wide"] {
