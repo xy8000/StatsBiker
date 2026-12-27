@@ -39,6 +39,7 @@ pub mod record;
 pub mod ride;
 pub mod scale;
 pub mod setpoint;
+pub mod settings;
 pub mod starter;
 pub mod summary;
 pub mod sync;
@@ -124,6 +125,10 @@ pub use scale::{
 pub use setpoint::{
     AttemptOutcome, ERG_TOLERANCE_FLOOR_W, ERG_TOLERANCE_PERCENT, Fault, FaultClass,
     SetpointAttempt, SetpointMachine, SetpointState, erg_tolerance,
+};
+pub use settings::{
+    AthleteSettings, AthleteSettingsView, AudioCategories, RetentionPolicy, RunningSettings,
+    SettingsPatch, apply_settings_patch, athlete_settings_view, normalize_settings_patch,
 };
 pub use starter::starter_templates;
 pub use summary::{

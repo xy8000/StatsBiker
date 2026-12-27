@@ -845,7 +845,8 @@ fn an_accepted_proposal_reaches_the_next_segment_boundary_through_the_confirmed_
 
     // Accepting is an ordinary confirmed FTP write: the store holds 270 W, and
     // the session half is told the same value (the shell's accept calls
-    // `SessionHost::set_ftp` with it). The running block keeps its target.
+    // `SessionHost::set_ftp` with it). The running block is re-priced at once
+    // (operator rule 2026-12-27): 50 % of 270 W = 135 W.
     let accepted = harness.accept();
     assert_eq!(accepted.settings.ftp_w, watts(270));
     let edited = {
@@ -855,13 +856,13 @@ fn an_accepted_proposal_reaches_the_next_segment_boundary_through_the_confirmed_
     assert_eq!(edited.block_index, Some(0), "still the running block");
     assert_eq!(
         edited.target_w,
-        Some(watts(100)),
-        "the running block keeps its target"
+        Some(watts(135)),
+        "50 % of 270 W — the running block is re-priced at once"
     );
     assert_eq!(
         edited.ftp,
-        watts(200),
-        "the base in force is unchanged until the boundary"
+        watts(270),
+        "the accepted base is in force at once"
     );
 
     // The boundary at 10 s resolves block 1 (100 % FTP) on the accepted 270 W.
@@ -876,8 +877,8 @@ fn an_accepted_proposal_reaches_the_next_segment_boundary_through_the_confirmed_
     }
     assert_eq!(
         trainer.writes,
-        vec![watts(100), watts(270)],
-        "exactly one write for the boundary, on the accepted base"
+        vec![watts(100), watts(135), watts(270)],
+        "one write for the repriced running target and one for the boundary"
     );
 }
 

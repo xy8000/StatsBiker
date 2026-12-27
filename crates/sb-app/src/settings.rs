@@ -27,75 +27,15 @@
 //!   `months12` or `months6`. A setting, not an action — it deletes nothing
 //!   (NFR-15).
 
+pub use sb_domain::{AthleteSettingsView, athlete_settings_view};
 use sb_domain::{
-    DeviceId, FtpScale, HrZoneBand, MaxHr, Metric, PowerBandRange, PowerZoneRange, SourcePriority,
-    Watt, clamp_scale_n, estimate_max_hr, normalize_athlete_name, power_zone_ranges,
-    sweet_spot_range,
+    DeviceId, MaxHr, Metric, SourcePriority, Watt, estimate_max_hr, normalize_settings_patch,
 };
 use sb_ports::{
     AthleteSettings, AudioCategories, ControlMode, RetentionPolicy, SettingsPatch, SettingsPort,
 };
 
 use crate::error::AppError;
-
-/// The athlete-settings read model behind the `athlete_settings` command
-/// (BE-40, UI-30, ANA-12, ANA-11): the stored values with the derived values
-/// the screen prints — the effective FTP at the stored start scale, the max-HR
-/// source word, the five heart-rate bands derived from the stored max HR
-/// (empty when max HR is unset) and the seven fixed power zones of ANA-11
-/// with their `% FTP` and watt ranges at the stored FTP plus the named Sweet
-/// Spot band. Built here in the use case so the shell and the wire mapper do
-/// no domain arithmetic (ADR-0006). The three WKT-21 audio categories stay
-/// stored values of [`AudioCategories`] but are not part of this read model:
-/// no v0.2 screen reads them (operator decision 2026-12-19).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AthleteSettingsView {
-    pub ftp_w: u16,
-    pub ftp_is_default: bool,
-    pub start_scale_percent: u16,
-    pub effective_ftp_w: u16,
-    pub control_mode: &'static str,
-    pub max_hr_bpm: Option<u8>,
-    pub max_hr_source: Option<&'static str>,
-    pub hr_zones: Vec<HrZoneBand>,
-    /// The seven fixed ANA-11 power zones in Z1 → Z7 order with the `% FTP`
-    /// and watt ranges at `ftp_w` (operator request 2026-12-20: Settings shows
-    /// the power zones beside the heart-rate zones).
-    pub power_zones: Vec<PowerZoneRange>,
-    /// The Sweet Spot band (88–94 % FTP) as a named band with its watt range
-    /// at `ftp_w` — never an eighth zone (ANA-11).
-    pub sweet_spot: PowerBandRange,
-    /// The athlete's own display name (operator request 2026-12-20): trimmed,
-    /// at most `ATHLETE_NAME_MAX_CHARS` characters; the empty string means
-    /// "no name" and the navigation rail shows no athlete line for it.
-    pub athlete_name: String,
-}
-
-/// Project one stored [`AthleteSettings`] record into the read model: the
-/// effective FTP is the base FTP at the stored start scale, the five bands
-/// are BE-30's `hr_zones` of the stored max HR (never a default band set) and
-/// the power zones and Sweet Spot band are the fixed ANA-11 ranges at the
-/// stored FTP.
-pub fn athlete_settings_view(settings: &AthleteSettings) -> AthleteSettingsView {
-    let scale = FtpScale::starting_at(settings.ftp_w, settings.start_scale_n);
-    AthleteSettingsView {
-        ftp_w: settings.ftp_w.value(),
-        ftp_is_default: settings.ftp_is_default,
-        start_scale_percent: scale.start_percent(),
-        effective_ftp_w: scale.effective_ftp().value(),
-        control_mode: settings.control_mode.as_str(),
-        max_hr_bpm: settings.max_hr.map(MaxHr::bpm),
-        max_hr_source: settings.max_hr.map(|max_hr| max_hr.source().word()),
-        hr_zones: settings
-            .max_hr
-            .and_then(MaxHr::zones)
-            .map(|bands| bands.to_vec())
-            .unwrap_or_default(),
-        power_zones: power_zone_ranges(settings.ftp_w).to_vec(),
-        sweet_spot: sweet_spot_range(settings.ftp_w),
-        athlete_name: settings.athlete_name.clone(),
-    }
-}
 
 /// The athlete-settings use case over one [`SettingsPort`].
 pub struct Settings<'a> {
@@ -121,12 +61,11 @@ impl<'a> Settings<'a> {
     }
 
     /// Apply a partial write in one port call (one transaction, NFR-33). The
-    /// stored start scale is clamped to 50–200 % before it reaches the port.
+    /// domain's patch rule normalises it first: the stored start scale is
+    /// clamped to 50–200 % and a typed athlete name is trimmed/validated; an
+    /// invalid field refuses the whole patch before anything is written.
     pub fn apply(&mut self, patch: &SettingsPatch) -> Result<AthleteSettings, AppError> {
-        let mut normalized = patch.clone();
-        if let Some(n) = normalized.start_scale_n {
-            normalized.start_scale_n = Some(clamp_scale_n(n));
-        }
+        let normalized = normalize_settings_patch(patch)?;
         Ok(self.port.save(&normalized)?)
     }
 
@@ -211,14 +150,13 @@ impl<'a> Settings<'a> {
     }
 
     /// Store the athlete's own display name (operator request 2026-12-20)
-    /// through BE-30's domain rule: trimmed, at most
+    /// through the domain's patch rule: trimmed, at most
     /// `ATHLETE_NAME_MAX_CHARS` characters, control characters refused. The
     /// empty (or whitespace-only) result clears the name — "no name", never a
     /// default; every other stored setting keeps its value.
     pub fn set_athlete_name(&mut self, raw: &str) -> Result<AthleteSettings, AppError> {
-        let name = normalize_athlete_name(raw)?;
         self.apply(&SettingsPatch {
-            athlete_name: Some(name),
+            athlete_name: Some(raw.to_owned()),
             ..SettingsPatch::default()
         })
     }

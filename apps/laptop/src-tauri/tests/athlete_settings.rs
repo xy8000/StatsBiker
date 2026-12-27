@@ -496,3 +496,45 @@ fn the_live_summary_and_ride_summary_carry_an_empty_hr_zone_time_list() {
     assert!(detail.sample_count > 0);
     shell.shutdown();
 }
+
+/// Operator rule 2026-12-27: a max-HR change during a running ride is stored
+/// and the running host follows it at once (the shell pushes the stored max HR
+/// into the running host instead of only rebuilding it outside a ride).
+#[test]
+fn a_max_hr_change_during_a_running_ride_reaches_the_running_host_at_once() {
+    let dir = DataDir::new("max-hr-running");
+    let clock = Arc::new(ManualClock::new(EPOCH_MS));
+    let shell = Shell::from_runtime(runtime_in(&dir, Arc::clone(&clock)), SLOW_TICK)
+        .expect("the shell opens");
+    shell.pair_trainer(50).expect("the simulator pairs");
+    shell
+        .choose_workout("starter-sweet-spot-3x20")
+        .expect("the Sweet Spot starter is in the library");
+    let before = shell.athlete_settings().expect("fresh settings read");
+    assert_eq!(before.max_hr_bpm, None, "no default max HR");
+    assert!(before.hr_zones.is_empty());
+    let running = shell.go(None).expect("GO starts the planned ride");
+    let target = running.target_w;
+    clock.advance_ms(3_000);
+
+    let measured = shell
+        .save_max_hr(&SaveMaxHrDto { bpm: 180 })
+        .expect("max HR 180 mid-ride");
+    assert_eq!(measured.max_hr_bpm, Some(180));
+    assert_eq!(measured.max_hr_source, Some("measured"));
+    assert_eq!(measured.hr_zones.len(), 5, "the view re-derives at once");
+
+    let estimated = shell
+        .estimate_max_hr(&EstimateMaxHrDto { age: 34 })
+        .expect("estimate 186 mid-ride");
+    assert_eq!(estimated.max_hr_bpm, Some(186));
+    assert_eq!(estimated.max_hr_source, Some("estimated"));
+    assert_eq!(estimated.hr_zones.len(), 5);
+
+    // The ride keeps running with the same target; the shell did not drop it.
+    let state = shell.session_state();
+    assert_eq!(state.state, "running");
+    assert_eq!(state.target_w, target);
+    shell.finish_ride().expect("the ride finishes");
+    shell.shutdown();
+}

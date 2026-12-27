@@ -791,6 +791,13 @@ impl RideCore {
         Ok((resume, Some(ticket)))
     }
 
+    /// Re-price the paused ride's resume target (WKT-16, operator rule
+    /// 2026-12-27): the trainer keeps the 20 % hold, resume restores the new
+    /// full target.
+    pub fn reprice_pause_target(&mut self, target: Watt) {
+        self.pause.reprice_resume_target(target);
+    }
+
     /// Prepare the ladder's next retry write as a ticket (review #280, B4):
     /// `None` while no retry is due or the machine is not retrying. The retry
     /// target is written identically (§9.4) and the ladder number of the

@@ -580,10 +580,12 @@ impl ShellInner {
     }
 
     /// Persist one athlete-settings write through the use case (the max-HR
-    /// BE-39 setters, the athlete name) and apply it to the host unless a
-    /// ride is running: a running ride keeps the header snapshot it wrote at
-    /// Start (ANA-10), while the next ride (and the pre-ride check) sees the
-    /// new value. Answers the rebuilt [`AthleteSettingsDto`] read model.
+    /// BE-39 setters, the athlete name) and apply it to the host: a running
+    /// ride follows a max-HR change at once (operator rule 2026-12-27 — the
+    /// running ride's five HR zones re-derive immediately through the domain
+    /// rule), while idle and selected hosts are rebuilt so the next ride (and
+    /// the pre-ride check) sees the new value. Answers the rebuilt
+    /// [`AthleteSettingsDto`] read model.
     fn write_athlete_settings(
         &mut self,
         write: impl FnOnce(&mut Settings<'_>) -> Result<AthleteSettings, AppError>,
@@ -593,7 +595,9 @@ impl ShellInner {
             write(&mut usecase).map_err(|error| to_error(&error))?
         };
         self.settings = stored;
-        if self.host.state() != SessionState::Running {
+        if self.host.state() == SessionState::Running {
+            self.host.set_max_hr(self.settings.max_hr);
+        } else {
             self.rebuild_host();
         }
         let view = {

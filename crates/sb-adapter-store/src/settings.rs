@@ -154,27 +154,18 @@ impl SettingsPort for SqliteStore {
     }
 
     fn save(&mut self, patch: &SettingsPatch) -> Result<AthleteSettings, PortError> {
-        // Refuse an out-of-range start scale before the transaction: the type
-        // alone cannot bound `n0`, and the refusal must change nothing.
-        if let Some(n) = patch.start_scale_n
-            && !(SCALE_MIN_N..=SCALE_MAX_N).contains(&n)
-        {
-            return Err(PortError::Store(format!(
-                "start scale n0={n} is outside {SCALE_MIN_N}..={SCALE_MAX_N}"
-            )));
-        }
-        // The port takes the normalised name only: a value the domain would
-        // trim or refuse is rejected before the transaction, so a refusal
-        // changes nothing (the app normalises by way of `Settings::set_athlete_name`).
-        if let Some(name) = &patch.athlete_name {
-            match normalize_athlete_name(name) {
-                Ok(normalized) if normalized == *name => {}
-                _ => {
-                    return Err(PortError::Store(format!(
-                        "athlete name {name:?} is not a normalised name"
-                    )));
-                }
+        // The domain's patch rule owns the clamp and the name rejection: the
+        // port takes a normalised patch only, so an out-of-range start scale
+        // or an unnormalised athlete name is refused before the transaction and
+        // changes nothing (the rejection rule lives in the domain, not here).
+        match sb_domain::normalize_settings_patch(patch) {
+            Ok(normalized) if normalized == *patch => {}
+            Ok(_) => {
+                return Err(PortError::Store(
+                    "settings patch is not a normalised patch".to_string(),
+                ));
             }
+            Err(error) => return Err(PortError::Store(error.to_string())),
         }
         let audio = patch.audio_categories;
         let tx = self.conn_mut().transaction().map_err(db_error)?;

@@ -98,6 +98,16 @@ impl Pause {
         }
     }
 
+    /// Update the target resume will restore while paused (WKT-16, operator
+    /// rule 2026-12-27): a confirmed FTP change re-prices the running target
+    /// mid-pause; the trainer keeps its 20 % hold and resume writes the new
+    /// full target. Not paused = no-op.
+    pub fn reprice_resume_target(&mut self, target: Watt) {
+        if let Some(p) = self.paused.as_mut() {
+            p.resume_target = target;
+        }
+    }
+
     /// Pausing twice is a no-op, not an error: the athlete may tap twice.
     pub fn on_pause(&mut self, current_target: Watt) -> Paused {
         if let Some(p) = self.paused {
@@ -222,5 +232,24 @@ mod tests {
     #[test]
     fn resume_without_pause_is_a_bug() {
         assert!(Pause::new().on_resume(Millis::ZERO).is_err());
+    }
+
+    #[test]
+    fn a_reprice_while_paused_moves_the_resume_target_only() {
+        let mut pause = Pause::new();
+        // Not paused: the reprice is a no-op.
+        pause.reprice_resume_target(watts(150));
+        assert_eq!(pause.resume_target(), None);
+
+        let paused = pause.on_pause(watts(200));
+        assert_eq!(paused.applied.value(), 40, "20 % hold stays on the trainer");
+        pause.reprice_resume_target(watts(250));
+        assert_eq!(
+            pause.resume_target().map(|t| t.value()),
+            Some(250),
+            "operator rule 2026-12-27: the repriced target is what resume restores"
+        );
+        let resume = pause.on_resume(Millis::from_millis(1_000)).unwrap();
+        assert_eq!(resume.target.value(), 250);
     }
 }

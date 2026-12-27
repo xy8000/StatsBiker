@@ -1,22 +1,22 @@
-//! BE-26 — a confirmed FTP edit is persisted the moment it is confirmed and
-//! applied to every `% FTP` target from the **next segment boundary** (WKT-16,
-//! NFR-33). Driven through `sb-testkit` doubles and a `ManualClock`: no wall
-//! clock, no trainer, no webview.
+//! BE-26 + operator rule 2026-12-27 — a confirmed FTP edit is persisted the
+//! moment it is confirmed and acts on a **running** ride at once: the running
+//! target is re-priced against the new effective FTP and goes out through the
+//! setpoint ladder (WKT-16, NFR-33). Driven through `sb-testkit` doubles and a
+//! `ManualClock`: no wall clock, no trainer, no webview.
 //!
 //! The acceptance cases:
-//! * a confirmed edit mid-interval leaves the running block's target unchanged
-//!   and nothing already written to the trainer is recomputed; the next
-//!   boundary resolves against the new base FTP;
+//! * a confirmed edit mid-interval re-prices the running block's target at
+//!   once and writes it to the trainer through the setpoint ladder;
 //! * `n = n0 + d` carries over to the new base, so a scale step after the
-//!   confirmation still resolves on the running base and the boundary resolves
-//!   on the new one (§8.9 "Interaction with an FTP change");
+//!   confirmation resolves on the new base;
 //! * before `GO` the selection is re-priced at once (effective FTP, total work
 //!   kJ) and the ride that starts afterwards records the new base in its header;
-//! * `Next` is the next segment boundary: it resolves the next block on the new
-//!   base, and a refused `Next` moves nothing;
-//! * pause and the resume lead-in keep the old target; the boundary after the
-//!   lead-in applies the edit;
-//! * a free ride has no boundary and follows the new base at once.
+//! * `Next` starts the next block on the scale in force and a refused `Next`
+//!   changes nothing;
+//! * pause keeps the 20 % hold on the trainer and resume restores the repriced
+//!   target; the lead-in stays on the repriced target;
+//! * SIM shows the repriced reference at once with no write;
+//! * a free ride follows the new base at once.
 
 use sb_app::{SessionHost, SessionPorts, SessionSettings, SessionState, WorkoutLibrary};
 use sb_domain::{
@@ -120,7 +120,7 @@ fn snapshot(
 }
 
 #[test]
-fn a_mid_interval_ftp_edit_keeps_the_running_target_and_applies_at_the_next_boundary() {
+fn a_mid_interval_ftp_edit_reprices_the_running_target_immediately() {
     let mut trainer = fake_trainer();
     let mut log = InMemoryLog::default();
     let clock = ManualClock::new(1_766_000_000_000);
@@ -128,7 +128,8 @@ fn a_mid_interval_ftp_edit_keeps_the_running_target_and_applies_at_the_next_boun
     assert_eq!(trainer.writes, vec![watts(100)], "GO writes block 0 once");
 
     // Half-way through block 0 (50 % of the 200 W base) the athlete confirms
-    // a new base FTP of 250 W.
+    // a new base FTP of 250 W: the running target is re-priced at once and
+    // goes out through the setpoint ladder (operator rule 2026-12-27).
     clock.advance_ms(5_000);
     let edited = with_ports(&mut trainer, &mut log, &clock, |ports| {
         host.set_ftp(ports, watts(250))
@@ -138,51 +139,44 @@ fn a_mid_interval_ftp_edit_keeps_the_running_target_and_applies_at_the_next_boun
     assert_eq!(edited.block_index, Some(0), "still the running block");
     assert_eq!(
         edited.target_w,
-        Some(watts(100)),
-        "the running block keeps the target it started with (WKT-16)"
+        Some(watts(125)),
+        "50 % of 250 W — the running block is re-priced at once"
     );
     assert_eq!(
         edited.written_target_w,
-        Some(watts(100)),
-        "no written setpoint is recomputed (WKT-16)"
+        Some(watts(125)),
+        "the repriced target went through the setpoint ladder"
     );
-    assert_eq!(
-        edited.ftp,
-        watts(200),
-        "the snapshot keeps reporting the ride's base in force until the boundary (DATA-13)"
-    );
-    assert_eq!(edited.effective_ftp, watts(200));
+    assert_eq!(edited.ftp, watts(250), "the new base is in force at once");
+    assert_eq!(edited.effective_ftp, watts(250));
+    assert_eq!(edited.scale_percent, 100);
     assert_eq!(
         trainer.writes,
-        vec![watts(100)],
-        "confirming the edit writes nothing to the trainer"
+        vec![watts(100), watts(125)],
+        "exactly one write for the repriced running target"
     );
 
-    // Inside the block the edit stays pending: ticks write nothing and the
-    // target does not move.
+    // Inside the block the edit stays in force: ticks write nothing more and
+    // the target does not move again.
     tick(&mut host, &mut trainer, &mut log, &clock, 1_000);
     let inside = snapshot(&mut host, &mut trainer, &mut log, &clock);
     assert_eq!(inside.block_index, Some(0));
-    assert_eq!(inside.target_w, Some(watts(100)));
-    assert_eq!(inside.ftp, watts(200));
-    assert_eq!(trainer.writes, vec![watts(100)]);
+    assert_eq!(inside.target_w, Some(watts(125)));
+    assert_eq!(inside.ftp, watts(250));
+    assert_eq!(trainer.writes, vec![watts(100), watts(125)]);
 
-    // The boundary at exactly 10 s resolves block 1 (100 % FTP) against the
-    // new base: 100 % of 250 W = 250 W, written once, at the boundary tick.
+    // The boundary at exactly 10 s resolves block 1 (100 % FTP) on the new
+    // base: 100 % of 250 W = 250 W, written once, at the boundary tick.
     tick(&mut host, &mut trainer, &mut log, &clock, 4_000);
     let boundary = snapshot(&mut host, &mut trainer, &mut log, &clock);
     assert_eq!(boundary.block_index, Some(1));
-    assert_eq!(
-        boundary.target_w,
-        Some(watts(250)),
-        "the next boundary resolves against the new FTP"
-    );
+    assert_eq!(boundary.target_w, Some(watts(250)));
     assert_eq!(boundary.written_target_w, Some(watts(250)));
-    assert_eq!(boundary.ftp, watts(250), "the new base is in force");
+    assert_eq!(boundary.ftp, watts(250));
     assert_eq!(boundary.effective_ftp, watts(250));
     assert_eq!(
         trainer.writes,
-        vec![watts(100), watts(250)],
+        vec![watts(100), watts(125), watts(250)],
         "exactly one write for the boundary, on the new base"
     );
 
@@ -191,7 +185,10 @@ fn a_mid_interval_ftp_edit_keeps_the_running_target_and_applies_at_the_next_boun
     let cool_down = snapshot(&mut host, &mut trainer, &mut log, &clock);
     assert_eq!(cool_down.block_index, Some(2));
     assert_eq!(cool_down.target_w, Some(watts(188)));
-    assert_eq!(trainer.writes, vec![watts(100), watts(250), watts(188)]);
+    assert_eq!(
+        trainer.writes,
+        vec![watts(100), watts(125), watts(250), watts(188)]
+    );
 
     // The ride's own record carries the FTP it started with (DATA-13): the
     // header is immutable and is not rewritten by the mid-ride edit.
@@ -206,7 +203,7 @@ fn a_mid_interval_ftp_edit_keeps_the_running_target_and_applies_at_the_next_boun
 }
 
 #[test]
-fn a_confirmation_back_to_the_base_in_force_clears_the_pending_edit() {
+fn a_confirmation_back_to_the_base_in_force_reprices_back_immediately() {
     let mut trainer = fake_trainer();
     let mut log = InMemoryLog::default();
     let clock = ManualClock::new(1_766_000_000_000);
@@ -217,24 +214,30 @@ fn a_confirmation_back_to_the_base_in_force_clears_the_pending_edit() {
         host.set_ftp(ports, watts(250))
     })
     .unwrap();
-    // Confirm 250 W, then confirm the 200 W the ride is running on again: the
-    // pending edit is gone and the boundary stays on 200 W.
+    // Confirm 250 W, then confirm the 200 W the ride was running on again:
+    // the running target moves back at once.
     let back = with_ports(&mut trainer, &mut log, &clock, |ports| {
         host.set_ftp(ports, watts(200))
     })
     .unwrap();
     assert_eq!(back.ftp, watts(200));
+    assert_eq!(back.target_w, Some(watts(100)));
+    assert_eq!(back.written_target_w, Some(watts(100)));
+    assert_eq!(trainer.writes, vec![watts(100), watts(125), watts(100)]);
 
     tick(&mut host, &mut trainer, &mut log, &clock, 6_000);
     let boundary = snapshot(&mut host, &mut trainer, &mut log, &clock);
     assert_eq!(boundary.block_index, Some(1));
     assert_eq!(boundary.target_w, Some(watts(200)));
     assert_eq!(boundary.ftp, watts(200));
-    assert_eq!(trainer.writes, vec![watts(100), watts(200)]);
+    assert_eq!(
+        trainer.writes,
+        vec![watts(100), watts(125), watts(100), watts(200)]
+    );
 }
 
 #[test]
-fn a_scale_step_after_the_confirmation_still_resolves_on_the_running_base_and_n_carries_over() {
+fn a_scale_step_after_the_confirmation_resolves_on_the_new_base_and_n_carries_over() {
     let mut trainer = fake_trainer();
     let mut log = InMemoryLog::default();
     let clock = ManualClock::new(1_766_000_000_000);
@@ -251,23 +254,19 @@ fn a_scale_step_after_the_confirmation_still_resolves_on_the_running_base_and_n_
     let stepped = with_ports(&mut trainer, &mut log, &clock, |ports| {
         host.step_scale(ports, 10)
     })
-    .expect("the scale steps on the running base");
+    .expect("the scale steps on the new base");
     assert_eq!(stepped.scale_percent, 110);
-    assert_eq!(
-        stepped.ftp,
-        watts(200),
-        "the step resolves on the base in force, not on the pending edit"
-    );
-    assert_eq!(stepped.effective_ftp, watts(220), "200 W at 110 %");
+    assert_eq!(stepped.ftp, watts(250));
+    assert_eq!(stepped.effective_ftp, watts(275), "250 W at 110 %");
     assert_eq!(
         stepped.target_w,
-        Some(watts(110)),
-        "50 % of 220 W — the current block included"
+        Some(watts(138)),
+        "50 % of 275 W = 137.5 W, rounded half-up"
     );
     assert_eq!(
         trainer.writes,
-        vec![watts(100), watts(110)],
-        "the step rewrites the current block's target once"
+        vec![watts(100), watts(125), watts(138)],
+        "the edit and the step each rewrite the running target once"
     );
 
     // At the boundary `n = n0 + d = 10` carries over to the new base: the
@@ -279,7 +278,10 @@ fn a_scale_step_after_the_confirmation_still_resolves_on_the_running_base_and_n_
     assert_eq!(boundary.scale_percent, 110, "n carries over");
     assert_eq!(boundary.effective_ftp, watts(275));
     assert_eq!(boundary.target_w, Some(watts(275)));
-    assert_eq!(trainer.writes, vec![watts(100), watts(110), watts(275)]);
+    assert_eq!(
+        trainer.writes,
+        vec![watts(100), watts(125), watts(138), watts(275)]
+    );
 }
 
 #[test]
@@ -350,14 +352,14 @@ fn a_selected_edit_rebases_on_the_always_100_percent_start_scale() {
 }
 
 #[test]
-fn a_manual_next_is_the_next_segment_boundary() {
+fn a_manual_next_starts_the_next_block_on_the_scale_in_force() {
     let mut trainer = fake_trainer();
     let mut log = InMemoryLog::default();
     let clock = ManualClock::new(1_766_000_000_000);
     let mut host = started(&mut trainer, &mut log, &clock);
 
-    // Mid-block 0 the edit is confirmed; `Next` starts block 1 now, so the
-    // next segment resolves against the new base.
+    // Mid-block 0 the edit is confirmed (the running target is re-priced at
+    // once); `Next` starts block 1 now on the scale in force.
     clock.advance_ms(3_000);
     with_ports(&mut trainer, &mut log, &clock, |ports| {
         host.set_ftp(ports, watts(250))
@@ -368,13 +370,13 @@ fn a_manual_next_is_the_next_segment_boundary() {
     })
     .expect("Next starts the next block");
     assert_eq!(skipped.block_index, Some(1));
-    assert_eq!(skipped.target_w, Some(watts(250)));
+    assert_eq!(skipped.target_w, Some(watts(250)), "100 % of 250 W");
     assert_eq!(skipped.written_target_w, Some(watts(250)));
-    assert_eq!(skipped.ftp, watts(250), "the edit is applied at the Next");
-    assert_eq!(trainer.writes, vec![watts(100), watts(250)]);
+    assert_eq!(skipped.ftp, watts(250));
+    assert_eq!(trainer.writes, vec![watts(100), watts(125), watts(250)]);
 
-    // A refused `Next` (on the last block) moves nothing: the 300 W confirmed
-    // mid-block 1 stays pending and block 1 keeps its 250 W target.
+    // A second edit mid-block 1 re-prices block 1 at once, and `Next` to the
+    // last block resolves 75 % on the new base.
     with_ports(&mut trainer, &mut log, &clock, |ports| {
         host.set_ftp(ports, watts(300))
     })
@@ -385,12 +387,19 @@ fn a_manual_next_is_the_next_segment_boundary() {
     .expect("Next to the last block");
     assert_eq!(skipped.block_index, Some(2));
     assert_eq!(skipped.target_w, Some(watts(225)), "75 % of 300 W");
-    assert_eq!(trainer.writes, vec![watts(100), watts(250), watts(225)]);
+    assert_eq!(
+        trainer.writes,
+        vec![watts(100), watts(125), watts(250), watts(300), watts(225)]
+    );
 
-    with_ports(&mut trainer, &mut log, &clock, |ports| {
+    // A refused `Next` (on the last block) moves nothing: the 280 W confirmed
+    // mid-block 2 already re-priced block 2 to 75 % of 280 W = 210 W.
+    let edited = with_ports(&mut trainer, &mut log, &clock, |ports| {
         host.set_ftp(ports, watts(280))
     })
     .unwrap();
+    assert_eq!(edited.target_w, Some(watts(210)));
+    assert_eq!(edited.written_target_w, Some(watts(210)));
     let refused = with_ports(&mut trainer, &mut log, &clock, |ports| {
         host.next_block(ports)
     })
@@ -398,17 +407,23 @@ fn a_manual_next_is_the_next_segment_boundary() {
     assert!(matches!(refused, sb_app::AppError::NoNextBlock));
     let after = snapshot(&mut host, &mut trainer, &mut log, &clock);
     assert_eq!(after.block_index, Some(2));
+    assert_eq!(after.target_w, Some(watts(210)));
+    assert_eq!(after.ftp, watts(280));
     assert_eq!(
-        after.target_w,
-        Some(watts(225)),
-        "the last block keeps its target"
+        trainer.writes,
+        vec![
+            watts(100),
+            watts(125),
+            watts(250),
+            watts(300),
+            watts(225),
+            watts(210)
+        ]
     );
-    assert_eq!(after.ftp, watts(300), "the refused Next commits no re-base");
-    assert_eq!(trainer.writes, vec![watts(100), watts(250), watts(225)]);
 }
 
 #[test]
-fn a_paused_ride_keeps_the_old_target_through_pause_resume_and_the_lead_in() {
+fn a_paused_ride_keeps_the_hold_and_resumes_the_repriced_target() {
     let mut trainer = fake_trainer();
     let mut log = InMemoryLog::default();
     let clock = ManualClock::new(1_766_000_000_000);
@@ -421,23 +436,24 @@ fn a_paused_ride_keeps_the_old_target_through_pause_resume_and_the_lead_in() {
     assert_eq!(paused.written_target_w, Some(watts(20)));
     assert_eq!(trainer.writes, vec![watts(100), watts(20)]);
 
-    // The edit is confirmed while paused: nothing is rewritten.
+    // The edit is confirmed while paused: the hold stands on the trainer, the
+    // running target is re-priced to 50 % of 250 W = 125 W at once, and resume
+    // restores the repriced target (operator rule 2026-12-27).
     let edited = with_ports(&mut trainer, &mut log, &clock, |ports| {
         host.set_ftp(ports, watts(250))
     })
     .unwrap();
     assert!(edited.paused);
-    assert_eq!(edited.target_w, Some(watts(100)));
+    assert_eq!(edited.target_w, Some(watts(125)));
     assert_eq!(edited.written_target_w, Some(watts(20)));
+    assert_eq!(edited.ftp, watts(250));
     assert_eq!(trainer.writes, vec![watts(100), watts(20)]);
 
-    // Resume restores the full target of the running block — the 100 W it
-    // started with, not 125 W on the new base.
     let resumed = with_ports(&mut trainer, &mut log, &clock, |ports| host.resume(ports))
-        .expect("resume restores the full target");
-    assert_eq!(resumed.target_w, Some(watts(100)));
-    assert_eq!(resumed.written_target_w, Some(watts(100)));
-    assert_eq!(trainer.writes, vec![watts(100), watts(20), watts(100)]);
+        .expect("resume restores the repriced full target");
+    assert_eq!(resumed.target_w, Some(watts(125)));
+    assert_eq!(resumed.written_target_w, Some(watts(125)));
+    assert_eq!(trainer.writes, vec![watts(100), watts(20), watts(125)]);
 
     // Five lead-in ticks clear the lead-in with the ride clock still frozen at
     // 8 s: no boundary, no write.
@@ -454,7 +470,7 @@ fn a_paused_ride_keeps_the_old_target_through_pause_resume_and_the_lead_in() {
     assert!(!cleared.in_lead_in, "the 5 s lead-in has cleared");
     assert_eq!(cleared.elapsed_ms, 8_000, "the lead-in is not workout time");
     assert_eq!(cleared.block_index, Some(0));
-    assert_eq!(trainer.writes, vec![watts(100), watts(20), watts(100)]);
+    assert_eq!(trainer.writes, vec![watts(100), watts(20), watts(125)]);
 
     // Two more seconds reach the 10 s boundary: block 1 resolves on 250 W.
     tick(&mut host, &mut trainer, &mut log, &clock, 1_000);
@@ -465,12 +481,12 @@ fn a_paused_ride_keeps_the_old_target_through_pause_resume_and_the_lead_in() {
     assert_eq!(boundary.target_w, Some(watts(250)));
     assert_eq!(
         trainer.writes,
-        vec![watts(100), watts(20), watts(100), watts(250)]
+        vec![watts(100), watts(20), watts(125), watts(250)]
     );
 }
 
 #[test]
-fn in_sim_the_displayed_target_follows_the_new_ftp_at_the_boundary_with_no_write() {
+fn in_sim_the_displayed_target_follows_the_new_ftp_at_once_with_no_write() {
     let mut trainer = fake_trainer();
     let mut log = InMemoryLog::default();
     let clock = ManualClock::new(1_766_000_000_000);
@@ -491,9 +507,10 @@ fn in_sim_the_displayed_target_follows_the_new_ftp_at_the_boundary_with_no_write
     assert_eq!(edited.control_mode, ControlMode::Sim);
     assert_eq!(
         edited.target_w,
-        Some(watts(100)),
-        "the running block keeps its reference"
+        Some(watts(125)),
+        "the SIM reference follows the new effective FTP at once"
     );
+    assert_eq!(edited.ftp, watts(250));
 
     tick(&mut host, &mut trainer, &mut log, &clock, 5_000);
     let boundary = snapshot(&mut host, &mut trainer, &mut log, &clock);
