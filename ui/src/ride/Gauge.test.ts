@@ -325,6 +325,20 @@ describe("<sb-gauge> element", () => {
     expect(element.scene.bandSweepDeg).toBe(0);
   });
 
+  it("clears a figure when the value is not a finite number", async () => {
+    const element = create({ powerW: 218, targetW: 203, toleranceW: 10.15 });
+    await flush();
+    // A NaN number and a non-numeric word clear the figure instead of drawing NaN.
+    element.powerW = Number.NaN;
+    element.targetW = "high";
+    await flush();
+    expect(element.powerW).toBeNull();
+    expect(element.targetW).toBeNull();
+    expect(element.hasAttribute("power-w")).toBe(false);
+    expect(element.hasAttribute("target-w")).toBe(false);
+    expect(element.scene.svg).not.toContain("NaN");
+  });
+
   it("reads its inputs from attributes set before connection", async () => {
     const element = document.createElement("sb-gauge") as Gauge;
     element.setAttribute("power-w", "205");

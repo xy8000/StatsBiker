@@ -327,9 +327,10 @@ test("the playhead carries the power and heart-rate markers and Next moves the l
     expect(cy).toBeLessThanOrEqual(before.plot.y + before.plot.h + 0.5);
   }
   // Fixture values on the resolved axes: 218 W on [0, 400] → 45.5 % from the
-  // top; 142 bpm at the observed maximum of [117, 142] → the top edge (0 %).
+  // top; 142 bpm on the fixed 60–200 axis → 41.43 % (ISSUE-466; it used to be
+  // the observed maximum, which pinned the dot to the top edge).
   expect(before.powerTop).toBe("45.5%");
-  expect(before.heartTop).toBe("0%");
+  expect(before.heartTop).toBe("41.43%");
 
   // Next at block 5 of 7: the playhead jumps to the start of block 6 (44:00
   // of 50:00 = 88 %) and both markers ride along on the same line.
@@ -342,4 +343,143 @@ test("the playhead carries the power and heart-rate markers and Next moves the l
   expect(after.powerCy).toBeCloseTo(before.powerCy, 0);
   expect(after.heartCy).toBeCloseTo(before.heartCy, 0);
   expect(after.powerTop).toBe("45.5%");
+  expect(after.heartTop).toBe("41.43%");
+});
+
+test("the live HR axis, trace and dot follow a climbing series instead of freezing at the first poll (ISSUE-466)", async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/?route=workout&fixture=default");
+  await expect(page.locator("sb-screen-workout sb-ride-graph")).toBeVisible();
+
+  // A standalone live graph driven by hand — the issue's scenario: the rolling
+  // 10-minute window keeps 30 s of the past, and a 1 Hz series whose heart
+  // rate climbs away from the value of the first poll.
+  await page.evaluate(() => {
+    interface DrivenSample {
+      tMs: number;
+      planTMs: number;
+      powerW: number;
+      heartRateBpm: number;
+    }
+    const drive = (uptoSecond: number): DrivenSample[] => {
+      const samples: DrivenSample[] = [];
+      for (let second = 570; second <= uptoSecond; second += 1) {
+        samples.push({
+          tMs: second * 1000,
+          planTMs: second * 1000,
+          powerW: 200,
+          heartRateBpm: 118 + (second - 570)
+        });
+      }
+      return samples;
+    };
+    const graph = document.createElement("sb-ride-graph") as HTMLElement & Record<string, unknown>;
+    graph.id = "sb-ride-graph-466";
+    graph.style.cssText = "position:fixed;left:0;top:0;width:900px;height:420px;z-index:9999";
+    document.body.append(graph);
+    const samples = drive(600);
+    graph.mode = "10min";
+    graph.totalMs = 3_000_000;
+    graph.elapsedMs = 600_000;
+    graph.plan = [];
+    graph.samples = samples;
+    graph.powerW = 200;
+    graph.heartRateBpm = samples[samples.length - 1]?.heartRateBpm ?? null;
+    (window as unknown as { __drive466?: (uptoSecond: number) => void }).__drive466 = (uptoSecond) => {
+      const next = drive(uptoSecond);
+      graph.samples = next;
+      graph.elapsedMs = uptoSecond * 1000;
+      graph.heartRateBpm = next[next.length - 1]?.heartRateBpm ?? null;
+    };
+  });
+
+  interface PixelProbe {
+    top: string;
+    hrPixelsAtMarker: boolean;
+    hrPixelsInTraceColumn: boolean;
+    plotHeightPx: number;
+  }
+  const probe = async (): Promise<PixelProbe> =>
+    page.evaluate(
+      () =>
+        new Promise<PixelProbe>((resolve) => {
+          // uPlot commits its canvas draw on the next frame.
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => {
+              const graph = document.getElementById("sb-ride-graph-466");
+              if (graph === null) throw new Error("missing graph element");
+              const canvas = graph.querySelector<HTMLCanvasElement>(".uplot canvas");
+              const over = graph.querySelector<HTMLElement>(".u-over");
+              const marker = graph.querySelector<HTMLElement>(
+                '.sb-ride-graph__marker[data-marker="hr"]'
+              );
+              if (canvas === null || over === null || marker === null) {
+                throw new Error("missing plot parts");
+              }
+              const ctx = canvas.getContext("2d");
+              if (ctx === null) throw new Error("no 2d context");
+              const canvasBox = canvas.getBoundingClientRect();
+              const overBox = over.getBoundingClientRect();
+              const markerBox = marker.getBoundingClientRect();
+              const scaleX = canvas.width / canvasBox.width;
+              const scaleY = canvas.height / canvasBox.height;
+              // The HR trace is the one warm colour on the canvas: power is the
+              // cool series token, the stale traces are absent, there is no plan.
+              const isHrPixel = (pixels: Uint8ClampedArray, index: number): boolean =>
+                (pixels[index + 3] ?? 0) > 0 &&
+                (pixels[index] ?? 0) - (pixels[index + 2] ?? 0) >= 40 &&
+                (pixels[index] ?? 0) - (pixels[index + 1] ?? 0) >= 25;
+              const columnHasHr = (clientX: number, top: number, bottom: number): boolean => {
+                const x = Math.round((clientX - canvasBox.left) * scaleX);
+                const y0 = Math.max(0, Math.round((top - canvasBox.top) * scaleY));
+                const y1 = Math.min(canvas.height, Math.round((bottom - canvasBox.top) * scaleY));
+                if (x < 0 || x >= canvas.width || y1 <= y0) return false;
+                const image = ctx.getImageData(x - 2, y0, 5, y1 - y0);
+                for (let index = 0; index + 3 < image.data.length; index += 4) {
+                  if (isHrPixel(image.data, index)) return true;
+                }
+                return false;
+              };
+              const centreX = markerBox.left + markerBox.width / 2;
+              const centreY = markerBox.top + markerBox.height / 2;
+              resolve({
+                top: marker.style.top,
+                // At the playhead column, at the dot's own height: the trace
+                // must be painted on the scale the dot is placed on.
+                hrPixelsAtMarker: columnHasHr(centreX, centreY - 4, centreY + 4),
+                // Two percent into the window the trace is drawn as well.
+                hrPixelsInTraceColumn: columnHasHr(
+                  overBox.left + overBox.width * 0.02,
+                  overBox.top,
+                  overBox.top + overBox.height
+                ),
+                plotHeightPx: overBox.height
+              });
+            })
+          );
+        })
+    );
+
+  // The fixed axis of style-guide §21: 60–200 bpm.
+  const fixedAxisTop = (bpm: number): string =>
+    `${Math.round(((1 - (bpm - 60) / 140) * 100) * 100) / 100}%`;
+
+  const first = await probe();
+  expect(first.top).toBe(fixedAxisTop(148));
+  expect(first.hrPixelsAtMarker, "HR trace at the dot's height (148 bpm)").toBe(true);
+  expect(first.hrPixelsInTraceColumn, "HR trace inside the window").toBe(true);
+
+  // The series climbs to 163 bpm — above the whole span of the first poll. On
+  // a frozen axis the trace left the canvas and the dot clamped to the edge.
+  await page.evaluate(() => {
+    (window as unknown as { __drive466: (uptoSecond: number) => void }).__drive466(615);
+  });
+  const second = await probe();
+  expect(second.top).toBe(fixedAxisTop(163));
+  expect(second.top).not.toBe("0%");
+  expect(second.top).not.toBe("100%");
+  expect(second.hrPixelsAtMarker, "HR trace at the dot's height (163 bpm)").toBe(true);
+  expect(second.hrPixelsInTraceColumn, "HR trace inside the window after the climb").toBe(true);
 });

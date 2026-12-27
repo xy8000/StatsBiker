@@ -26,7 +26,6 @@ import {
   ZONE_FILL_TOKENS,
   detailGraphScene,
   freeRideRange,
-  heartRateRange,
   liveGraphRange,
   liveGraphScene,
   liveGraphWindowOptions,
@@ -258,9 +257,12 @@ describe("liveGraphScene — the two axes (LIVE-02, LIVE-03, LIVE-10)", () => {
     const scales = scene.options.scales ?? {};
     expect(Object.keys(scales).sort()).toEqual(["hr", "power", "x"]);
     // ISSUE-275: the power axis is explicit now — [0, max(1.25 × peak, 400)]
-    // rounded to 50 — so the playhead marker can place itself on it.
+    // rounded to 50 — so the playhead marker can place itself on it. ISSUE-466:
+    // the right axis is style-guide §21's fixed 60–200 bpm, never the observed
+    // span of the visible samples (in the 10-minute window that is 2–3 bpm).
     expect(scales.power?.range).toEqual([0, 400]);
-    expect(scene.axisRanges).toEqual({ power: [0, 400], hr: [140, 142] });
+    expect(scales.hr?.range).toEqual([60, 200]);
+    expect(scene.axisRanges).toEqual({ power: [0, 400], hr: [60, 200] });
 
     const axes = scene.options.axes ?? [];
     expect(axes.map((axis) => axis.scale)).toEqual(["x", "power", "hr"]);
@@ -519,7 +521,7 @@ describe("liveGraphScene — the two axes (LIVE-02, LIVE-03, LIVE-10)", () => {
     expect(liveGraphScene(input(), 800, 612).options.height).toBe(612);
   });
 
-  it("keeps a 16 px canvas top inset so the observed-span heart-rate trace clears the rail (ISSUE-327)", () => {
+  it("keeps a 16 px canvas top inset so the heart-rate trace at the axis ceiling clears the rail (ISSUE-327)", () => {
     const scene = liveGraphScene(input(), RIDE_GRAPH_FALLBACK_WIDTH);
     // One shared constant: the detail scene below asserts the same value, so
     // the two faces cannot drift apart.
@@ -560,11 +562,16 @@ describe("liveGraphScene — the two axes (LIVE-02, LIVE-03, LIVE-10)", () => {
     }
   });
 
-  it("keeps the right axis on the observed heart-rate range, falling back to 60–200", () => {
+  it("keeps the right axis on style-guide §21's fixed 60–200 bpm span (ISSUE-466)", () => {
     const scene = liveGraphScene(input(), RIDE_GRAPH_FALLBACK_WIDTH);
-    expect(scene.options.scales?.hr?.range).toEqual([140, 142]);
-    const noHr = samples([2250]).map((sample) => ({ ...sample, heartRateBpm: null }));
-    expect(heartRateRange(noHr, { minS: 0, maxS: 3000 })).toEqual([60, 200]);
+    // 140–142 bpm of visible samples: the axis stays the fixed span.
+    expect(scene.options.scales?.hr?.range).toEqual([60, 200]);
+    expect(scene.axisRanges.hr).toEqual([60, 200]);
+    // Without any heart-rate sample the span is the same 60–200.
+    const noHr = input({
+      samples: samples([2250]).map((sample) => ({ ...sample, heartRateBpm: null }))
+    });
+    expect(liveGraphScene(noHr, RIDE_GRAPH_FALLBACK_WIDTH).axisRanges.hr).toEqual([60, 200]);
   });
 });
 
@@ -591,13 +598,15 @@ describe("detailGraphScene — the finished ride's graph (UI-27, UI-21)", () => 
     expect(scene.options.padding).toEqual(RIDE_GRAPH_PADDING);
   });
 
-  it("configures exactly two y axes — Power (W) from 0, Heart rate (bpm) observed — and no plan", () => {
+  it("configures exactly two y axes — Power (W) from 0, Heart rate (bpm) on the fixed 60–200 span — and no plan", () => {
     const scene = detailGraphScene({ samples: ride, totalMs: 3_000_000 }, RIDE_GRAPH_FALLBACK_WIDTH);
     const scales = scene.options.scales ?? {};
     expect(Object.keys(scales).sort()).toEqual(["hr", "power", "x"]);
     expect(scales.x?.range).toEqual([0, 3000]);
     expect(scales.power?.range).toEqual([0, null]);
-    expect(scales.hr?.range).toEqual([121, 151]);
+    // ISSUE-466: the detail graph uses the same fixed right axis as the live one.
+    expect(scales.hr?.range).toEqual([60, 200]);
+    expect(scene.axisRanges.hr).toEqual([60, 200]);
 
     const axes = scene.options.axes ?? [];
     expect(axes.map((axis) => axis.scale)).toEqual(["x", "power", "hr"]);
@@ -1352,6 +1361,16 @@ describe("helper guards and element props", () => {
     expect(fresh.mode).toBe("whole");
   });
 
+  it("ignores a click before the first render has built the chart parts", () => {
+    const graph = document.createElement("sb-ride-graph") as RideGraph;
+    const seen: Event[] = [];
+    graph.addEventListener("sb-action", (event) => seen.push(event));
+    // No props and no connection yet: the element has no parts, so a press
+    // finds no window button and stays silent.
+    graph.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(seen).toHaveLength(0);
+  });
+
   it("writes the playhead attribute even when the plot box carries no overlay to mount it in", async () => {
     setPlotDriver({
       create() {
@@ -1502,12 +1521,12 @@ describe("<sb-ride-graph> playhead markers (ISSUE-275)", () => {
     expect(all.map((node) => node.getAttribute("data-marker"))).toEqual(["power", "hr"]);
     expect(marker("power")?.getAttribute("aria-hidden")).toBe("true");
     // Same x as the line (75 % on the 50:00 whole ride), y from the axis:
-    // 200 W on [0, 400] → 50 %, 141 bpm on [140, 142] → 50 %.
+    // 200 W on [0, 400] → 50 %, 141 bpm on the fixed [60, 200] → 42.14 %.
     expect(marker("power")?.style.getPropertyValue("left")).toBe("75%");
     expect(marker("power")?.style.getPropertyValue("top")).toBe("50%");
     expect(marker("power")?.getAttribute("data-stale")).toBe("false");
     expect(marker("hr")?.style.getPropertyValue("left")).toBe("75%");
-    expect(marker("hr")?.style.getPropertyValue("top")).toBe("50%");
+    expect(marker("hr")?.style.getPropertyValue("top")).toBe("42.14%");
 
     // A new value moves the dot on its axis; elapsedMs moves both along the line.
     graph.powerW = 400;
@@ -1517,7 +1536,7 @@ describe("<sb-ride-graph> playhead markers (ISSUE-275)", () => {
     expect(marker("power")).toBe(all[0]);
     expect(marker("power")?.style.getPropertyValue("top")).toBe("0%");
     expect(marker("power")?.style.getPropertyValue("left")).toBe("80%");
-    expect(marker("hr")?.style.getPropertyValue("top")).toBe("0%");
+    expect(marker("hr")?.style.getPropertyValue("top")).toBe("41.43%");
     expect(marker("hr")?.style.getPropertyValue("left")).toBe("80%");
 
     // A stale source draws a hollow dot; its value stays where it is.
@@ -1758,5 +1777,88 @@ describe("a ride that continues past the plan end (ISSUE-332)", () => {
     expect(plot?.data[0] as number[]).toContain(3100);
     // Whole ride: now sits at the right edge of the grown range.
     expect(graph.getAttribute("data-playhead")).toBe("100");
+  });
+});
+
+describe("the live y scales follow the scene (ISSUE-466)", () => {
+  it("hands uPlot range functions for both y scales that read the element's current axis ranges", async () => {
+    const graph = document.createElement("sb-ride-graph") as RideGraph;
+    const first: LiveSampleDto[] = [
+      { tMs: 2_248_000, planTMs: 2_248_000, powerW: 180, heartRateBpm: 120 },
+      { tMs: 2_249_000, planTMs: 2_249_000, powerW: 190, heartRateBpm: 130 },
+      { tMs: 2_250_000, planTMs: 2_250_000, powerW: 200, heartRateBpm: 140 }
+    ];
+    graph.applyProps({
+      mode: "whole",
+      samples: first,
+      plan: fixturePlan(),
+      elapsedMs: 2_250_000,
+      totalMs: 3_000_000,
+      powerW: 200,
+      heartRateBpm: 140
+    });
+    document.body.appendChild(graph);
+    await flush();
+    expect(plots).toHaveLength(1);
+    const plot = plots[0];
+    const powerRange = plot?.options.scales?.power?.range as unknown as () => [number, number];
+    const hrRange = plot?.options.scales?.hr?.range as unknown as () => [number, number];
+    // A frozen array is never asked again — the plot must get functions.
+    expect(typeof powerRange).toBe("function");
+    expect(typeof hrRange).toBe("function");
+    expect(powerRange()).toEqual([0, 400]);
+    expect(hrRange()).toEqual([60, 200]);
+
+    // A harder effort on the same plot: the power ceiling follows the visible
+    // peak, the heart-rate span stays the fixed 60–200, and the dot rides the
+    // same scale the trace is drawn against.
+    const harder: LiveSampleDto[] = [
+      ...first,
+      { tMs: 2_251_000, planTMs: 2_251_000, powerW: 520, heartRateBpm: 168 }
+    ];
+    graph.applyProps({ samples: harder, elapsedMs: 2_251_000, heartRateBpm: 168, powerW: 520 });
+    await flush();
+    expect(plots).toHaveLength(1);
+    expect(plot?.setData).toHaveBeenCalled();
+    expect(powerRange()).toEqual([0, 650]);
+    expect(hrRange()).toEqual([60, 200]);
+    // 168 bpm on the fixed axis: (1 - (168 - 60) / 140) * 100 = 22.86 %.
+    const hrMarker = graph.querySelector<HTMLElement>(
+      '.sb-ride-graph__marker[data-marker="hr"]'
+    );
+    expect(hrMarker?.style.getPropertyValue("top")).toBe("22.86%");
+  });
+
+  it("leaves an auto power maximum on the detail graph to uPlot and still binds the HR axis", async () => {
+    const detail = document.createElement("sb-ride-graph") as RideGraph;
+    detail.applyProps({
+      variant: "detail",
+      samples: [
+        { tMs: 0, planTMs: null, powerW: 180, heartRateBpm: null },
+        { tMs: 60_000, planTMs: null, powerW: 210, heartRateBpm: 150 }
+      ],
+      totalMs: 60_000
+    });
+    document.body.appendChild(detail);
+    await flush();
+    const plot = plots[plots.length - 1];
+    // The detail power axis is [0, null] (auto maximum): kept as uPlot's array.
+    expect(plot?.options.scales?.power?.range).toEqual([0, null]);
+    const hrRange = plot?.options.scales?.hr?.range as unknown as () => [number, number];
+    expect(typeof hrRange).toBe("function");
+    expect(hrRange()).toEqual([60, 200]);
+
+    // A power-only detail ride has no hr scale at all: nothing to bind.
+    const powerOnly = document.createElement("sb-ride-graph") as RideGraph;
+    powerOnly.applyProps({
+      variant: "detail",
+      samples: [{ tMs: 0, planTMs: null, powerW: 180, heartRateBpm: null }],
+      totalMs: 60_000
+    });
+    document.body.appendChild(powerOnly);
+    await flush();
+    const second = plots[plots.length - 1];
+    expect(second?.options.scales?.hr).toBeUndefined();
+    expect(second?.options.scales?.power?.range).toEqual([0, null]);
   });
 });

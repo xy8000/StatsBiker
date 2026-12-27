@@ -117,6 +117,19 @@ describe("RideHeader rendering", () => {
     expect(el.hasAttribute("block-index")).toBe(false);
     expect(el.hasAttribute("block-count")).toBe(false);
   });
+
+  it("clears a numeric prop when it is not a finite number", async () => {
+    const el = create({ blockIndex: 6, blockCount: 7 });
+    await flush();
+
+    el.blockIndex = Number.NaN;
+    el.blockCount = "seven";
+    await flush();
+    expect(el.blockIndex).toBeNull();
+    expect(el.blockCount).toBeNull();
+    expect(el.hasAttribute("block-index")).toBe(false);
+    expect(el.hasAttribute("block-count")).toBe(false);
+  });
 });
 
 describe("RideHeader stylesheet", () => {

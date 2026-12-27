@@ -34,8 +34,18 @@ export const SERIES_HOLD_MAX_MS = 10_000;
 /** The power axis floor of style-guide §21: 0 → max(1.25 × peak, 400) rounded to 50. */
 export const POWER_AXIS_FLOOR_W = 400;
 
-/** The right axis fallback span when the ride has no heart-rate samples: 60–200 bpm. */
+/**
+ * The right axis span of style-guide §21: 60–200 bpm, fixed for the whole ride
+ * (ISSUE-466). It does not follow the visible samples: the 10-minute window
+ * holds only 30 s of the past, so an observed span would be 2–3 bpm wide and
+ * the current reading would sit on its edge almost always.
+ */
 export const DEFAULT_HR_RANGE: readonly [number, number] = [60, 200];
+
+/** The fixed right axis as a fresh tuple (60–200 bpm, style-guide §21). */
+export function hrAxisRange(): [number, number] {
+  return [DEFAULT_HR_RANGE[0], DEFAULT_HR_RANGE[1]];
+}
 
 /** The visible window in seconds (the plot's x range). */
 export interface SeriesRange {
@@ -72,7 +82,7 @@ export interface LiveSeries {
   readonly heartRateStale: Array<number | null>;
   /** The explicit left axis range: [0, max(400, ceil50(1.25 × visible peak))]. */
   readonly powerAxis: [number, number];
-  /** The right axis range: the observed heart-rate span of the visible window. */
+  /** The right axis span: style-guide §21's fixed 60–200 bpm (ISSUE-466). */
   readonly hrAxis: [number, number];
 }
 
@@ -299,20 +309,6 @@ export function powerAxisRange(
   return [0, Math.max(POWER_AXIS_FLOOR_W, scaled)];
 }
 
-function heartRateAxis(points: readonly OwnPoint[], range: SeriesRange): [number, number] {
-  const { minMs, maxMs } = gridBounds(range);
-  let lo: number | null = null;
-  let hi: number | null = null;
-  for (const point of points) {
-    if (point.xMs < minMs || point.xMs > maxMs) continue;
-    lo = lo === null ? point.value : Math.min(lo, point.value);
-    hi = hi === null ? point.value : Math.max(hi, point.value);
-  }
-  if (lo === null || hi === null) return [DEFAULT_HR_RANGE[0], DEFAULT_HR_RANGE[1]];
-  if (hi > lo) return [lo, hi];
-  return [lo - 1, lo + 1];
-}
-
 /**
  * Build the live graph's common x list, the solid and dashed columns of both
  * channels and the two axis ranges from the read DTO's samples.
@@ -343,6 +339,6 @@ export function buildLiveSeries(input: LiveSeriesInput): LiveSeries {
     powerStale: staleColumn(power.spans, xsMs),
     heartRateStale: staleColumn(heartRate.spans, xsMs),
     powerAxis: powerAxisRange(powerPoints, input.range),
-    hrAxis: heartRateAxis(hrPoints, input.range)
+    hrAxis: hrAxisRange()
   };
 }

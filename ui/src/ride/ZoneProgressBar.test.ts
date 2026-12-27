@@ -63,6 +63,33 @@ describe("ZoneProgressBar segments getter", () => {
 });
 
 describe("zone progress bar geometry (LIVE-11)", () => {
+  it("normalises a segment without a zone word to an empty zone", () => {
+    // The DTO always carries the zone word; a hand-built input must not print
+    // "undefined" into the bar.
+    const geometry = barGeometry({
+      segments: [{ durationS: 600 } as unknown as ZoneBarInput["segments"][number]],
+      progressPermille: 500,
+      static: true
+    });
+    expect(geometry.segments.map((segment) => segment.zone)).toEqual([""]);
+    // The ridden bar walks the same input the same way.
+    const ridden = barGeometry({
+      segments: [{ durationS: 600 } as unknown as ZoneBarInput["segments"][number]],
+      progressPermille: 500
+    });
+    expect(ridden.segments.map((segment) => segment.zone)).toEqual([""]);
+  });
+
+  it("normalises a segment without a zone word in the element prop", async () => {
+    const element = document.createElement("sb-zone-progress-bar") as ZoneProgressBar;
+    element.applyProps({
+      segments: [{ durationS: 600 } as unknown as ZoneBarInput["segments"][number]]
+    });
+    document.body.appendChild(element);
+    await flush();
+    expect(element.segments).toEqual([{ zone: "", durationS: 600 }]);
+  });
+
   it("makes segment widths proportional to durationS", () => {
     const geometry = barGeometry(
       input({
