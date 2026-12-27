@@ -226,9 +226,20 @@ test("compact 390: Disconnect reached from the Settings Sync card clears the car
   const settings = page.locator("sb-screen-settings");
   await expect(settings).toBeVisible();
 
-  // Settings reads the set's saved record: the Sync card is the entry.
+  // Settings reads the set's saved record: the Sync card is the entry, one
+  // line per destination (issue 456) — only Intervals.icu has a key in this
+  // fixture, the other two read `No key saved`.
   const card = settings.locator(".sb-screen-settings__sync");
-  await expect(card.locator(".sb-settings-card__number")).toHaveText("Intervals.icu · ••••");
+  await expect(card.locator(".sb-settings-card__line")).toHaveCount(3);
+  await expect(
+    card.locator('.sb-settings-card__line[data-destination="intervals"]')
+  ).toHaveText("Intervals.icu · ••••");
+  await expect(card.locator('.sb-settings-card__line[data-destination="strava"]')).toHaveText(
+    "Strava · No key saved"
+  );
+  await expect(card.locator('.sb-settings-card__line[data-destination="garmin"]')).toHaveText(
+    "Garmin Connect · No key saved"
+  );
   await expect(card.locator(".sb-settings-card__value")).toHaveAttribute(
     "data-credential-state",
     "saved"
@@ -248,12 +259,19 @@ test("compact 390: Disconnect reached from the Settings Sync card clears the car
   await expect(intervals.locator(".sb-screen-sync__credential-value")).toHaveText("No key saved");
 
   // Back to Settings: the card re-read `sync_status()` and shows the cleared
-  // credential record — `Intervals.icu · No key saved`, muted, `Connect…` —
-  // and the entry still routes into Sync.
+  // credential records — one line per destination, all three `No key saved`,
+  // muted, `Connect…` — and the entry still routes into Sync.
   await screen.locator("sb-screen-header-phone .sb-screen-header-phone__back").click();
   await expect(settings).toBeVisible();
-  await expect(card.locator(".sb-settings-card__number")).toHaveText(
-    "Intervals.icu · No key saved"
+  await expect(card.locator(".sb-settings-card__line")).toHaveCount(3);
+  await expect(
+    card.locator('.sb-settings-card__line[data-destination="intervals"]')
+  ).toHaveText("Intervals.icu · No key saved");
+  await expect(card.locator('.sb-settings-card__line[data-destination="strava"]')).toHaveText(
+    "Strava · No key saved"
+  );
+  await expect(card.locator('.sb-settings-card__line[data-destination="garmin"]')).toHaveText(
+    "Garmin Connect · No key saved"
   );
   await expect(card.locator(".sb-settings-card__value")).toHaveAttribute(
     "data-credential-state",

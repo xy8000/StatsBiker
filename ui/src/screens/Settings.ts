@@ -45,15 +45,19 @@
 //     name, size, entry count, full path and `Done`; failure shows the one-line
 //     reason with `Retry` / `Cancel`. No Share, no Show in folder, no progress
 //     percentage.
-//   - Sync card (issue 344; DSN-08 decision 1's SYNC section): the one entry into
-//     the Sync screen (`sync` route, UI-36) in both widths. Value from
-//     `sync_status()` — `Intervals.icu · No key saved` / `Intervals.icu · ••••
-//     / `Intervals.icu · HTTP 401 · Paused · ••••` (no character of the key,
-//     Operator finding V17-2), the Sync screen's own words
-//     (`credentialSummaryText`); caption `nothing is
+//   - Sync card (issue 344; issue 456 per destination; DSN-08 decision 1's SYNC
+//     section): the one entry into the Sync screen (`sync` route, UI-36) in
+//     both widths. Value from `sync_status()` — one line per destination in the
+//     Sync screen's own words (`syncCardLine`: `Intervals.icu · No key saved` /
+//     `Intervals.icu · ••••` / `Intervals.icu · HTTP 401 · Paused · ••••`, then
+//     the same for `Strava` and `Garmin Connect`; no character of a key,
+//     Operator finding V17-2); caption `nothing is
 //     uploaded until you connect` (DSN-08 decision 8); action `Connect…` while
-//     no key is saved, `Manage…` otherwise, emitting `{ name: "openSync",
-//     route: "sync" }` in both widths. The read is tolerant: it runs outside
+//     no destination has a credential (`state === none` for all three),
+//     `Manage…` otherwise, emitting `{ name: "openSync",
+//     route: "sync" }` in both widths. `muted` and `data-credential-state` are
+//     the aggregate of the three credentials (rejected > saved > none). The
+//     read is tolerant: it runs outside
 //     the `Promise.all` of `load()` (its own token), a failure leaves the
 //     value row hidden while card and action stand, and a pending read keeps
 //     the card hidden (a shell without `sync_status` never loses Settings).
@@ -154,10 +158,13 @@ import {
 import { SbElement } from "../lib/element";
 import { capabilityAvailable } from "../lib/capabilities";
 import { formatMetricValue, formatWatts, formatZoneLabel } from "../lib/format";
+import type { CredentialWord } from "../lib/credentialDialog";
 import {
+  SYNC_PROVIDERS,
   credentialStateOf,
   credentialSummaryText,
-  destinationLabel
+  destinationLabel,
+  type SyncProvider
 } from "../lib/syncWords";
 import { APP_VERSION } from "../version.generated";
 import type { ScreenContext } from "./screen";
@@ -364,31 +371,53 @@ export function connectionLogValue(preview: ConnectionLogPreviewDto): string {
   return `${entries}${t("screens.settings.cards.connectionLog.join")}${t("screens.settings.cards.connectionLog.lastRide")} ${date}`;
 }
 
-// ---- issue 344: the Sync card ---------------------------------------------------
+// ---- issue 344 / 456: the Sync card ---------------------------------------------
 
 /**
- * The Sync card's value row: the destination word joined to the Sync screen's
- * own credential line (`Intervals.icu · No key saved`, `Intervals.icu · ••••
- * / `Intervals.icu · HTTP 401 · Paused · ••••`, never a key character). The words are
- * reused, never copied: `destinationLabel` and `credentialSummaryText` from
- * `lib/syncWords.ts` are the ones the Sync screen prints. A malformed DTO
- * without a destination word falls back to the fixture destination
- * (`intervals`) rather than printing an empty word.
+ * One destination's line in the Sync card's value area (issue 456): the
+ * destination word joined to the Sync screen's own credential line
+ * (`Intervals.icu · No key saved`, `Strava · ••••`, `Garmin Connect · HTTP 401
+ * · Paused · ••••`; never a key character). The words are reused, never
+ * copied: `destinationLabel` and `credentialSummaryText(dto, destination)`
+ * from `lib/syncWords.ts` are the ones the Sync screen prints, and a
+ * destination without a credential record reads as `none` (`No key saved`).
  */
-export function syncCardValue(dto: SyncStatusDto): string {
-  const destination =
-    typeof dto.destination === "string" && dto.destination !== "" ? dto.destination : "intervals";
-  return `${destinationLabel(destination)}${t("screens.settings.cards.sync.join")}${credentialSummaryText(dto)}`;
+export function syncCardLine(dto: SyncStatusDto, destination: SyncProvider): string {
+  return `${destinationLabel(destination)}${t(
+    "screens.settings.cards.sync.join"
+  )}${credentialSummaryText(dto, destination)}`;
 }
 
-/** True when no key is saved yet: the row reads muted and the action `Connect…`. */
+/**
+ * The Sync card's value lines: one per destination, in the Sync screen's order
+ * — Intervals.icu, Strava, Garmin Connect (issue 456). Every destination is
+ * read from `sync_status`'s per-destination credential record (Intervals.icu
+ * the status's own `credential`, Strava its destination row, Garmin Connect
+ * its import record).
+ */
+export function syncCardLines(dto: SyncStatusDto): string[] {
+  return SYNC_PROVIDERS.map((destination) => syncCardLine(dto, destination));
+}
+
+/**
+ * The Sync card's aggregated credential state (issue 456): `rejected` when any
+ * destination is rejected, else `saved` when any destination has a stored
+ * credential, else `none`. Goes on the value row as `data-credential-state`.
+ */
+export function syncCardCredentialState(dto: SyncStatusDto): CredentialWord {
+  const states = SYNC_PROVIDERS.map((destination) => credentialStateOf(dto, destination));
+  if (states.includes("rejected")) return "rejected";
+  return states.includes("saved") ? "saved" : "none";
+}
+
+/** True when no destination has a stored credential yet: the row reads muted and the action `Connect…`. */
 export function syncCardMuted(dto: SyncStatusDto): boolean {
-  return credentialStateOf(dto) === "none";
+  return syncCardCredentialState(dto) === "none";
 }
 
-/** The Sync card's one action label: `Connect…` while no key is saved, `Manage…` otherwise. */
+/** The Sync card's one action label: `Connect…` while no destination has a credential, `Manage…` otherwise. */
 export function syncCardActionLabel(dto: SyncStatusDto): string {
-  return credentialStateOf(dto) === "none"
+  return syncCardCredentialState(dto) === "none"
     ? t("screens.settings.cards.sync.connect")
     : t("screens.settings.cards.sync.manage");
 }
@@ -1195,11 +1224,13 @@ export class ScreenSettings extends SbElement {
   }
 
   /**
-   * The Sync card (issue 344; DSN-08 decision 1's SYNC section): the one entry into
-   * the Sync screen in both widths. The card stays hidden until its own read
-   * answered — or failed: then it stands with an empty value row and the
-   * `Manage…` action, so a shell without a usable `sync_status` never costs
-   * the athlete Settings or the Sync entry.
+   * The Sync card (issue 344; issue 456 per destination; DSN-08 decision 1's
+   * SYNC section): the one entry into the Sync screen in both widths, with one
+   * value line per destination — Intervals.icu, Strava, Garmin Connect — each
+   * carrying its own state and key summary from `sync_status`. The card stays
+   * hidden until its own read answered — or failed: then it stands with an
+   * empty value row and the `Manage…` action, so a shell without a usable
+   * `sync_status` never costs the athlete Settings or the Sync entry.
    */
   private renderSyncCard(parts: SettingsParts): void {
     const status = this.#syncStatus;
@@ -1208,11 +1239,18 @@ export class ScreenSettings extends SbElement {
     if (status === null && !failed) return;
     parts.syncCard.applyProps({
       label: t("screens.settings.cards.sync.label"),
-      value: status === null ? "" : syncCardValue(status),
+      value: "",
+      lines:
+        status === null
+          ? []
+          : SYNC_PROVIDERS.map((destination) => ({
+              destination,
+              text: syncCardLine(status, destination)
+            })),
       unit: "",
       caption: t("screens.settings.cards.sync.caption"),
       muted: status !== null && syncCardMuted(status),
-      credentialState: status === null ? "" : credentialStateOf(status),
+      credentialState: status === null ? "" : syncCardCredentialState(status),
       actionLabel:
         status === null
           ? t("screens.settings.cards.sync.manage")

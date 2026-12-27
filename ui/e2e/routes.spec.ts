@@ -327,7 +327,16 @@ test("the Settings Sync card is the entry into the sync screen in both widths �
   await expect(settings).toBeVisible();
   const card = settings.locator(".sb-screen-settings__sync");
   await expect(card.locator("sb-section-label")).toHaveText("Sync");
-  await expect(card.locator(".sb-settings-card__number")).toHaveText("Intervals.icu · ••••");
+  await expect(card.locator(".sb-settings-card__line")).toHaveCount(3);
+  await expect(
+    card.locator('.sb-settings-card__line[data-destination="intervals"]')
+  ).toHaveText("Intervals.icu · ••••");
+  await expect(card.locator('.sb-settings-card__line[data-destination="strava"]')).toHaveText(
+    "Strava · ••••"
+  );
+  await expect(card.locator('.sb-settings-card__line[data-destination="garmin"]')).toHaveText(
+    "Garmin Connect · ••••"
+  );
   await expect(card.locator("sb-button-secondary")).toHaveAttribute("label", "Manage…");
   await card.locator("sb-button-secondary").click();
 
