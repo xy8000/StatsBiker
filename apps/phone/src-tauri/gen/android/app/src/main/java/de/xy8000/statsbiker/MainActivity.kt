@@ -6,7 +6,6 @@ import androidx.activity.enableEdgeToEdge
 
 class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
-    enableEdgeToEdge()
     // PLT-25, DSN-09: `super.onCreate` loads the app's native library (the
     // generated `Rust` object's `System.loadLibrary`). An `UnsatisfiedLinkError`
     // there is only a logcat crash without a report, so a death before the
@@ -19,6 +18,12 @@ class MainActivity : TauriActivity() {
       ErrorFiles.kotlinInitReport(applicationContext, error)
       throw error
     }
+    // Issue 430, issue 457: edge-to-edge after `super.onCreate` — the
+    // documented AndroidX order (on API 35+ `EdgeToEdgeApi35` wraps the
+    // decor view's content in its protection layout, which needs the content
+    // root AppCompat built in `super.onCreate`). Everything below still draws
+    // under the system bars; SafeArea.attach installs the insets listener.
+    enableEdgeToEdge()
     // BE-95 (D-APK-6, Q54 = a): btleplug's Java/JNI part is initialised on
     // this Java thread — whose context class loader sees the app's classes —
     // before the Rust worker makes its first radio call. `super.onCreate`
@@ -42,17 +47,20 @@ class MainActivity : TauriActivity() {
     // application context — the pinned Tauri initialises no `ndk-context`
     // (Secrets.kt).
     Secrets.init(applicationContext)
-    // Issue 430 (edge-to-edge, targetSdk 37): the WindowInsets bridge — the
-    // root view's system-bar and cutout insets become the CSS variables
-    // `--sb-inset-top` / `--sb-inset-bottom` on the WebView page (SafeArea.kt;
-    // the UI contract is in `ui/README.md`). WebView below 140 reports
-    // `env(safe-area-inset-*)` as 0 px, so the insets come from Android.
+    // Issue 430, issue 457 (edge-to-edge, targetSdk 37): the WindowInsets
+    // bridge — the decor view's system-bar and display-cutout insets become
+    // the CSS variables `--sb-android-inset-top` / `--sb-android-inset-bottom`
+    // on the WebView page (SafeArea.kt; the UI contract is in `ui/README.md`).
+    // WebView before M144 reports `env(safe-area-inset-*)` as 0 px unless it
+    // is fullscreen, so the insets come from Android; base.css takes the
+    // maximum of both sources.
     SafeArea.attach(this)
   }
 
-  // Issue 430: Tauri calls this hook from `setWebView` (before setContentView
-  // and loadUrl) with the WebView it built — the page the insets are written
-  // to (SafeArea.kt).
+  // Issue 430, issue 457: wry calls this hook on the main thread from
+  // `setWebView` (after setContentView, before the first loadUrl) with the
+  // WebView it built — the JS interface, the document-start script and the
+  // current-document write of SafeArea.kt go to that page.
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
     SafeArea.onWebViewCreate(webView)

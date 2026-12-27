@@ -63,11 +63,22 @@ describe("viewport meta (issue 430)", () => {
 });
 
 describe("safe-area custom properties in theme/base.css", () => {
-  it("names the two insets the Android WindowInsets bridge writes", () => {
-    // The names are the contract with card part 2 (MainActivity.kt ->
-    // evaluateJavascript -> document.documentElement.style).
-    expect(baseCss).toMatch(/--sb-inset-top:\s*env\(safe-area-inset-top,\s*0px\)/);
-    expect(baseCss).toMatch(/--sb-inset-bottom:\s*env\(safe-area-inset-bottom,\s*0px\)/);
+  it("names the two contract insets as the max of env() and the Android bridge (issue 457)", () => {
+    // The contract names take the maximum of Chromium's own safe area and the
+    // Android source variables the Kotlin WindowInsets bridge writes inline on
+    // <html> — never the sum (no double padding) and never a 0 px override of
+    // a working env() value.
+    expect(baseCss).toMatch(
+      /--sb-inset-top:\s*max\(env\(safe-area-inset-top,\s*0px\),\s*var\(--sb-android-inset-top\)\)/
+    );
+    expect(baseCss).toMatch(
+      /--sb-inset-bottom:\s*max\(env\(safe-area-inset-bottom,\s*0px\),\s*var\(--sb-android-inset-bottom\)\)/
+    );
+  });
+
+  it("defaults the Android source variables to 0 px until the decor view reports insets", () => {
+    expect(baseCss).toMatch(/--sb-android-inset-top:\s*0px/);
+    expect(baseCss).toMatch(/--sb-android-inset-bottom:\s*0px/);
   });
 
   it("derives the screen height from the viewport minus both insets", () => {

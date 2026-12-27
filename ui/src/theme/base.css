@@ -136,16 +136,26 @@ textarea {
   --grid-margin: var(--space-4);
   /* Reserved for the TV surface: 2 × space.7 = 96 px at 1920 (NFR-63). */
   --grid-margin-tv: calc(var(--space-7) * 2);
-  /* Safe-area contract (issue 430, Android edge-to-edge). The shell reserves
-   * these two insets above and below every screen, so no screen draws under
-   * the status bar or the gesture bar. The Kotlin WindowInsets bridge of the
-   * phone shell (apps/phone MainActivity) writes them inline on <html> — an
-   * inline custom property wins over this :root fallback. `env()` is the
-   * fallback for every surface that reports a real safe area (desktop and
-   * the browser report 0 px; Android WebView < 140 reports 0 even with
-   * viewport-fit=cover, which is why the bridge exists — issue 430). */
-  --sb-inset-top: env(safe-area-inset-top, 0px);
-  --sb-inset-bottom: env(safe-area-inset-bottom, 0px);
+  /* Safe-area contract (issue 430, issue 457, Android edge-to-edge). The
+   * shell reserves these two insets above and below every screen, so no
+   * screen draws under the status bar, the display cutout or the gesture
+   * bar. The contract names are the MAXIMUM of the two sources, never their
+   * sum (no double padding) and a 0 px source never erases the other:
+   *   - `env(safe-area-inset-*)` — every surface that reports a real safe
+   *     area (desktop and the browser report 0 px; Android WebView before
+   *     M144 reports 0 unless it is fullscreen, which is why the bridge
+   *     exists — issue 430);
+   *   - `--sb-android-inset-top/--sb-android-inset-bottom` — the Android
+   *     WindowInsets bridge of the phone shell (SafeArea.kt) writes them
+   *     inline on <html> once the decor view's insets are known, and only
+   *     then (the 0 px defaults below are the "not known yet" value — issue
+   *     457).
+   * An inline `--sb-inset-*` (tests, future surfaces) still wins over this
+   * :root rule. */
+  --sb-android-inset-top: 0px;
+  --sb-android-inset-bottom: 0px;
+  --sb-inset-top: max(env(safe-area-inset-top, 0px), var(--sb-android-inset-top));
+  --sb-inset-bottom: max(env(safe-area-inset-bottom, 0px), var(--sb-android-inset-bottom));
   /* The block size a full-height screen may fill: the viewport minus the two
    * system-bar bands the shell reserves. Screens pin their bottom action bars
    * with it instead of `100dvh` (which would overflow the padded shell by

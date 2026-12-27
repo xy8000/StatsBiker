@@ -5270,19 +5270,30 @@ is the Android card directly behind it (`t_395e53df`, `Closes #430`).
 | Piece | Where | What it is |
 |---|---|---|
 | Viewport | `index.html` | `viewport-fit=cover` in the viewport meta (without it the WebView reports no safe area at all) |
-| Contract vars | `src/theme/base.css` (`:root`) | `--sb-inset-top: env(safe-area-inset-top, 0px)`, `--sb-inset-bottom: env(safe-area-inset-bottom, 0px)` — the names the Kotlin bridge writes inline on `<html>` (inline wins over this fallback) — and `--sb-viewport-block: calc(100dvh - var(--sb-inset-top) - var(--sb-inset-bottom))` |
+| Contract vars | `src/theme/base.css` (`:root`) | `--sb-inset-top: max(env(safe-area-inset-top, 0px), var(--sb-android-inset-top))`, `--sb-inset-bottom: max(env(safe-area-inset-bottom, 0px), var(--sb-android-inset-bottom))` — the contract names are the maximum of Chromium's `env()` safe area and the Android source variables (`--sb-android-inset-*`, 0 px default) the Kotlin bridge writes inline on `<html>` (issue 457: max, not sum — no double padding and no 0 px write that erases a real `env()`); an inline `--sb-inset-*` (tests, future surfaces) still wins — plus `--sb-viewport-block: calc(100dvh - var(--sb-inset-top) - var(--sb-inset-bottom))` |
 | Shell | `src/app.css` (`.sb-app-shell`) | `padding-block-start: var(--sb-inset-top)`, `padding-block-end: var(--sb-inset-bottom)`: the one place the system bars are reserved, for every screen; the canvas fill still reaches the frame edges |
 | Full-height screens | `src/screens/{ChooseWorkout,Workout,PreRideCheck,Summary}.css` | `min-block-size: var(--sb-viewport-block)` instead of `100dvh`: a `100dvh` screen inside the padded shell overflows the viewport by both insets and pushes its pinned footer back under the gesture bar |
 | Shell guard | `src/app.test.ts` | boot, navigation and layout switches never clear or overwrite the two inline custom properties on `<html>` |
 
-**Contract with the Android card (part 2):** the bridge reads
+**Contract with the Android card (part 2):** `SafeArea.kt` installs the
+WindowInsets listener on the activity's **decor view** (issue 457; it is the
+view that receives the window insets and dispatches them unchanged while
+`decorFitsSystemWindows` is false), returns the insets unconsumed, reads
 `WindowInsetsCompat.Type.systemBars() | Type.displayCutout()` and calls
-`document.documentElement.style.setProperty('--sb-inset-top', '<N>px')` /
-`'--sb-inset-bottom'` on every inset change. `env(safe-area-inset-*)` alone is
-not enough: Android WebView < 140 reports 0 even with `viewport-fit=cover`
+`document.documentElement.style.setProperty('--sb-android-inset-top', '<N>px')`
+/ `'--sb-android-inset-bottom'` on every inset change. The first document is
+covered by a JS interface (`window.__sbSafeArea`) plus one value-independent
+document-start script that pulls the current values (issue 457: the insets
+can only arrive after the decor is attached, which is after the first
+`loadUrl`); every later change goes in through `evaluateJavascript`. The page
+side takes `max(env(), var(--sb-android-inset-*))`, so neither source can
+erase the other and nothing is counted twice. `env(safe-area-inset-*)` alone
+is not enough: Android WebView before M144 reports 0 unless it is fullscreen
 (ionic-team/capacitor#8651, tauri-apps/tauri#14240, both cited in #430). On
-every surface without a safe area the fallback is 0 px, so desktop (laptop
-shell, Playwright's 390 x 844) is unchanged.
+every surface without a safe area both sources are 0 px, so desktop (laptop
+shell, Playwright's 390 x 844) is unchanged. Diagnostics log under the logcat
+tag `StatsBikerSafeArea` (attach environment, system-bar/cutout/union insets
+per change, WebView arming order — never in the UI).
 
 **Recorded follow-ups (out of this card, no new cards):**
 - Fixed-position overlays are laid out against the viewport, not the shell:

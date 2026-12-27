@@ -343,11 +343,17 @@ describe("NFR-63 layout grid — 4 / 8 / 12 columns", () => {
   });
 });
 
-describe("safe-area inset contract (issue 430)", () => {
-  it("defines the two system-bar insets with an env() 0 px fallback in :root", () => {
+describe("safe-area inset contract (issue 430, issue 457)", () => {
+  it("defines the two system-bar insets as max(env(), android bridge) in :root", () => {
     const vars = rootVarsAt(parseRules(baseCss), 390);
-    expect(vars.get("--sb-inset-top")).toBe("env(safe-area-inset-top, 0px)");
-    expect(vars.get("--sb-inset-bottom")).toBe("env(safe-area-inset-bottom, 0px)");
+    expect(vars.get("--sb-android-inset-top")).toBe("0px");
+    expect(vars.get("--sb-android-inset-bottom")).toBe("0px");
+    expect(vars.get("--sb-inset-top")).toBe(
+      "max(env(safe-area-inset-top, 0px), var(--sb-android-inset-top))"
+    );
+    expect(vars.get("--sb-inset-bottom")).toBe(
+      "max(env(safe-area-inset-bottom, 0px), var(--sb-android-inset-bottom))"
+    );
   });
 
   it("derives --sb-viewport-block from the viewport minus both insets", () => {
