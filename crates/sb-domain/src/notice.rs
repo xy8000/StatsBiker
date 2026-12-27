@@ -637,9 +637,8 @@ impl NoticeBook {
             .collect();
         let mut closed = 0;
         for id in ids {
-            if self.resolve_by_system(at, &id) {
-                closed += 1;
-            }
+            // The id is an open notice of this condition: count the answer.
+            closed += usize::from(self.resolve_by_system(at, &id));
         }
         closed
     }
@@ -660,9 +659,8 @@ impl NoticeBook {
             .collect();
         let mut closed = 0;
         for id in ids {
-            if self.resolve_by_system(at, &id) {
-                closed += 1;
-            }
+            // The id is an open notice of this condition: count the answer.
+            closed += usize::from(self.resolve_by_system(at, &id));
         }
         closed
     }
@@ -681,9 +679,8 @@ impl NoticeBook {
             .collect();
         let mut closed = 0;
         for id in ids {
-            if self.resolve_by_system(at, &id) {
-                closed += 1;
-            }
+            // The id is an open notice of this condition: count the answer.
+            closed += usize::from(self.resolve_by_system(at, &id));
         }
         closed
     }
@@ -1333,5 +1330,304 @@ mod tests {
             1
         );
         assert!(book.open_notices().is_empty());
+    }
+
+    #[test]
+    fn every_word_is_the_stable_wire_vocabulary() {
+        assert_eq!(NoticeSeverity::default(), NoticeSeverity::Warning);
+        assert_eq!(NoticeSeverity::Info.word(), "info");
+        assert_eq!(NoticeSeverity::Success.word(), "success");
+        assert_eq!(NoticeSeverity::Warning.word(), "warning");
+        assert_eq!(NoticeSeverity::Danger.word(), "danger");
+        assert_eq!(NoticePhase::Warmup.word(), "warmup");
+        assert_eq!(NoticePhase::Work.word(), "work");
+        assert_eq!(NoticeActionability::Recoverable.word(), "recoverable");
+        assert_eq!(NoticeActionability::Actionable.word(), "actionable");
+        assert_eq!(NoticeAction::Pause.word(), "pause");
+        assert_eq!(NoticeAction::Sim.word(), "sim");
+        assert_eq!(NoticeState::Raised.word(), "raised");
+        assert_eq!(NoticeState::Escalated.word(), "escalated");
+        assert_eq!(NoticeState::Acknowledged.word(), "acknowledged");
+        assert_eq!(NoticeState::Resolved.word(), "resolved");
+        assert_eq!(NoticeAcknowledgedBy::Athlete.word(), "athlete");
+        assert_eq!(NoticeAcknowledgedBy::System.word(), "system");
+        assert_eq!(NoticeAnnouncement::Visible.word(), "visible");
+        assert_eq!(
+            NoticeAnnouncement::ClearedAutomatically.word(),
+            "cleared automatically"
+        );
+        assert_eq!(NoticeAnnouncement::StandingOnly.word(), "standing only");
+        assert_eq!(NoticeLogEvent::Raised.word(), "raised");
+        assert_eq!(NoticeLogEvent::Reopened.word(), "reopened");
+        assert_eq!(NoticeLogEvent::Escalated.word(), "escalated");
+        assert_eq!(
+            NoticeLogEvent::Acknowledged {
+                by: NoticeAcknowledgedBy::Athlete
+            }
+            .word(),
+            "acknowledged athlete"
+        );
+        assert_eq!(
+            NoticeLogEvent::Acknowledged {
+                by: NoticeAcknowledgedBy::System
+            }
+            .word(),
+            "acknowledged system"
+        );
+        assert_eq!(NoticeLogEvent::Resolved.word(), "resolved");
+        assert_eq!(
+            NoticeLogEvent::AnnouncementCleared.word(),
+            "cleared automatically"
+        );
+        // NTC-04: the two fixed slots are Pause then Sim, in that order, always.
+        assert_eq!(NOTICE_PRIMARY_ACTION, NoticeAction::Pause);
+        assert_eq!(NOTICE_SECONDARY_ACTION, NoticeAction::Sim);
+        assert_eq!(NOTICE_PRIMARY_ACTION.word(), "pause");
+        assert_eq!(NOTICE_SECONDARY_ACTION.word(), "sim");
+    }
+
+    #[test]
+    fn a_fault_cause_carries_its_fault_and_the_other_causes_carry_none() {
+        let fault = NoticeCause::Fault(Fault::LinkLost);
+        assert!(fault.is_fault());
+        assert_eq!(fault.fault(), Some(Fault::LinkLost));
+        let source = NoticeCause::SourceStale(NoticeSource::new(
+            DeviceId::new("hrm-dual"),
+            "Garmin HRM-Dual",
+            vec![Metric::HeartRate],
+        ));
+        assert!(!source.is_fault());
+        assert_eq!(source.fault(), None);
+        assert!(!NoticeCause::StackSuspended.is_fault());
+        assert_eq!(NoticeCause::StackSuspended.fault(), None);
+
+        // The cause names the notice id: fault code, source device, radio.
+        let mut book = NoticeBook::new();
+        let mut link_lost = spec(0);
+        link_lost.cause = NoticeCause::Fault(Fault::LinkLost);
+        assert_eq!(book.raise(link_lost), "erg-link_lost-1");
+        assert_eq!(
+            book.raise(source_spec(1_000, "hrm-dual", vec![Metric::HeartRate])),
+            "source-hrm-dual-2"
+        );
+    }
+
+    #[test]
+    fn open_notice_answers_the_first_open_record_and_none_once_everything_resolved() {
+        let mut book = NoticeBook::new();
+        assert!(
+            book.open_notice().is_none(),
+            "an empty book has no open notice"
+        );
+        let fault_id = book.raise(spec(1_000));
+        let source_id = book.raise(source_spec(2_000, "hrm-dual", vec![Metric::HeartRate]));
+        assert_eq!(book.open_notice().unwrap().id, fault_id);
+        assert_eq!(book.resolve_fault(t(3_000), Fault::Deviation), 1);
+        assert_eq!(
+            book.open_notice().unwrap().id,
+            source_id,
+            "the standing source notice is the next open one"
+        );
+        assert_eq!(
+            book.resolve_source_stale(t(4_000), &DeviceId::new("hrm-dual")),
+            1
+        );
+        assert!(book.open_notice().is_none());
+        assert!(
+            book.get(&fault_id).is_some(),
+            "a resolved record stays in the list"
+        );
+        assert!(book.open_notices().is_empty());
+    }
+
+    #[test]
+    fn an_unknown_or_already_resolved_notice_is_never_acknowledged_reopened_or_resolved() {
+        let mut book = NoticeBook::new();
+        // Unknown id: every call refuses and nothing is logged.
+        assert!(!book.acknowledge(t(1_000), "no-such-notice", NoticeAcknowledgedBy::Athlete));
+        assert!(!book.reopen(t(1_000), "no-such-notice"));
+        assert!(!book.resolve_by_system(t(1_000), "no-such-notice"));
+        assert_eq!(book.resolve_fault(t(1_000), Fault::Deviation), 0);
+        assert_eq!(
+            book.resolve_source_stale(t(1_000), &DeviceId::new("hrm-dual")),
+            0
+        );
+        assert_eq!(book.resolve_stack_suspended(t(1_000)), 0);
+        assert!(book.log().is_empty());
+
+        // Once resolved the record is closed for every call.
+        let (mut book, id) = book_with(spec(1_000));
+        assert_eq!(book.resolve_fault(t(2_000), Fault::Deviation), 1);
+        assert!(!book.acknowledge(t(3_000), &id, NoticeAcknowledgedBy::Athlete));
+        assert!(!book.reopen(t(3_000), &id));
+        assert!(!book.resolve_by_system(t(4_000), &id));
+        assert_eq!(book.resolve_fault(t(5_000), Fault::Deviation), 0);
+        let events: Vec<NoticeLogEvent> = book.log().iter().map(|entry| entry.event).collect();
+        assert_eq!(
+            events,
+            vec![
+                NoticeLogEvent::Raised,
+                NoticeLogEvent::Acknowledged {
+                    by: NoticeAcknowledgedBy::System
+                },
+                NoticeLogEvent::Resolved,
+            ],
+            "no late acknowledgement, reopen or second resolution"
+        );
+        assert_eq!(book.get(&id).unwrap().occurrences, 1);
+    }
+
+    #[test]
+    fn resolving_another_fault_leaves_the_open_fault_notice_alone() {
+        let (mut book, id) = book_with(spec(1_000));
+        assert_eq!(
+            book.resolve_fault(t(2_000), Fault::LinkLost),
+            0,
+            "a cleared fault closes only the notice raised for that fault"
+        );
+        assert!(book.get(&id).unwrap().is_open());
+        assert_eq!(book.resolve_fault(t(3_000), Fault::Deviation), 1);
+        assert_eq!(book.get(&id).unwrap().state, NoticeState::Resolved);
+    }
+
+    #[test]
+    fn the_same_cause_after_a_resolution_raises_a_new_notice_and_the_old_one_stays_closed() {
+        let mut book = NoticeBook::new();
+        let first = book.raise(spec(1_000));
+        assert_eq!(first, "erg-deviation-1");
+        assert_eq!(book.resolve_fault(t(2_000), Fault::Deviation), 1);
+
+        // The same cause again is a new record with its own id — the closed
+        // one is never revived, not even by a reopen tap.
+        let second = book.raise(spec(5_000));
+        assert_eq!(second, "erg-deviation-2");
+        assert_ne!(second, first);
+        let old = book.get(&first).unwrap();
+        assert_eq!(old.state, NoticeState::Resolved);
+        assert_eq!(old.occurrences, 1);
+        assert!(!old.is_open());
+        assert!(
+            !book.reopen(t(6_000), &first),
+            "a closed notice is not revived"
+        );
+        let old = book.get(&first).unwrap();
+        assert_eq!(old.state, NoticeState::Resolved);
+        assert_eq!(old.occurrences, 1);
+        assert_eq!(book.open_fault_notice().unwrap().id, second);
+        assert_eq!(book.open_notices().len(), 1, "only the new record stands");
+
+        // Closing the new one leaves the old one closed and the log keeps the
+        // two records apart.
+        assert_eq!(book.resolve_fault(t(7_000), Fault::Deviation), 1);
+        assert!(book.open_fault_notice().is_none());
+        assert_eq!(book.get(&first).unwrap().state, NoticeState::Resolved);
+        assert_eq!(book.get(&second).unwrap().state, NoticeState::Resolved);
+        let resolved: Vec<&str> = book
+            .log()
+            .iter()
+            .filter(|entry| entry.event == NoticeLogEvent::Resolved)
+            .map(|entry| entry.notice_id.as_str())
+            .collect();
+        assert_eq!(resolved, vec![first.as_str(), second.as_str()]);
+    }
+
+    #[test]
+    fn evaluate_actionability_leaves_resolved_notices_alone_and_escalates_only_from_raised() {
+        // A resolved notice: neither direction of C2 touches it or logs.
+        let mut non_recoverable = spec(1_000);
+        non_recoverable.cause = NoticeCause::Fault(Fault::InvalidParameter);
+        non_recoverable.recoverable = false;
+        let (mut book, id) = book_with(non_recoverable);
+        assert_eq!(book.resolve_fault(t(2_000), Fault::InvalidParameter), 1);
+        let log_len = book.log().len();
+        book.evaluate_actionability(t(3_000), false);
+        book.evaluate_actionability(t(4_000), true);
+        let notice = book.get(&id).unwrap();
+        assert_eq!(notice.actionability, NoticeActionability::Actionable);
+        assert_eq!(
+            notice.action_slots(),
+            Some([NoticeAction::Pause, NoticeAction::Sim])
+        );
+        assert_eq!(notice.state, NoticeState::Resolved);
+        assert_eq!(notice.escalated_at, None);
+        assert_eq!(book.log().len(), log_len, "a closed notice logs nothing");
+
+        // A recoverable notice whose fault stays recoverable is left exactly as
+        // it was raised: no slots, no transition, no log row.
+        let (mut book, id) = book_with(spec(1_000));
+        let before = book.get(&id).unwrap().clone();
+        book.evaluate_actionability(t(2_000), true);
+        assert_eq!(book.get(&id).unwrap(), &before);
+        assert_eq!(book.get(&id).unwrap().state, NoticeState::Raised);
+        assert_eq!(book.log().len(), 1, "only the raise row");
+
+        // Withdrawing the slots again keeps `escalated` as history and logs no
+        // second transition.
+        let (mut book, id) = book_with(spec(1_000));
+        book.evaluate_actionability(t(2_000), false);
+        book.evaluate_actionability(t(3_000), true);
+        assert_eq!(
+            book.get(&id).unwrap().actionability,
+            NoticeActionability::Recoverable
+        );
+        assert_eq!(book.get(&id).unwrap().state, NoticeState::Escalated);
+        assert_eq!(
+            book.log()
+                .iter()
+                .filter(|entry| entry.event == NoticeLogEvent::Escalated)
+                .count(),
+            1
+        );
+
+        // An acknowledged notice gets the slots but keeps its state: the
+        // escalation transition belongs to `raised` alone.
+        let (mut book, id) = book_with(spec(1_000));
+        assert!(book.acknowledge(t(2_000), &id, NoticeAcknowledgedBy::Athlete));
+        book.evaluate_actionability(t(3_000), false);
+        let notice = book.get(&id).unwrap();
+        assert_eq!(notice.actionability, NoticeActionability::Actionable);
+        assert_eq!(
+            notice.action_slots(),
+            Some([NoticeAction::Pause, NoticeAction::Sim])
+        );
+        assert_eq!(notice.state, NoticeState::Acknowledged);
+        assert_eq!(notice.escalated_at, None);
+        assert!(
+            !book
+                .log()
+                .iter()
+                .any(|entry| entry.event == NoticeLogEvent::Escalated)
+        );
+    }
+
+    #[test]
+    fn notice_phase_without_a_work_block_follows_the_active_block_kind() {
+        let template = WorkoutTemplate::new(
+            WorkoutId::new("test-notice-phase-no-work").unwrap(),
+            "Only warm-up",
+            "A template that never reaches work.",
+            false,
+            None,
+            vec![TemplatePart::Segment(Segment {
+                kind: SegmentKind::Warmup,
+                label: "Warm-up".into(),
+                duration_s: 300,
+                target: TargetSpec::Power(crate::workout::Target::PercentFtp(50)),
+                cadence_rpm: None,
+            })],
+        )
+        .unwrap();
+        let plan = build_plan(&template, None).unwrap();
+        assert_eq!(plan.blocks[0].kind, SegmentKind::Warmup);
+        assert_eq!(
+            notice_phase(&plan, 0),
+            NoticePhase::Warmup,
+            "no work block in the plan: the active warm-up block stays warm-up"
+        );
+        assert_eq!(
+            notice_phase(&plan, 7),
+            NoticePhase::Work,
+            "no plan block at that index: the fallback is work"
+        );
     }
 }
