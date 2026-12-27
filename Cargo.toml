@@ -32,6 +32,13 @@ sb-adapter-secret = { path = "crates/sb-adapter-secret" }
 # `cfg(target_os = "android")` only.
 sb-adapter-android = { path = "crates/sb-adapter-android" }
 sb-ipc = { path = "crates/sb-ipc" }
+# The LAN cluster adapter at layer 3 (Cluster-Sync-MVP, CLU-01, CLU-02,
+# CLU-22, PLT-08, PLT-13, PLT-20): mDNS discovery (Linux `mdns-sd`), TCP+rustls
+# trust transport, six-digit code pairing (SPAKE2), behind the
+# `sb_ports::cluster` traits. Synchronous and blocking: no tokio, so the `sim`
+# graph (`cargo tree -p sb-shell-laptop --features sim`) stays free of a
+# runtime.
+sb-cluster = { path = "crates/sb-cluster" }
 # The shared shell library at layer 4 (BE-88, D-APK-2): the composition root,
 # the session owner, the device I/O lanes, the clock and the app start path
 # every app shell (sb-shell-laptop, later sb-shell-phone) is built on.
@@ -98,3 +105,21 @@ jni = "0.22"
 # `unsafe` in the shell crate. Already in the lockfile through the desktop
 # stack; only sb-shell-core names it (scripts/arch-rules.py R5).
 rustix = { version = "1", features = ["fs"] }
+# --- cluster (W6 MVP, PLT-20/§13.3, NFR-60) ---------------------------------
+# Every crate below is either already in the lockfile (rustls, sha2,
+# getrandom) or the exact pin the Cluster-Sync-MVP plan §5.3 verified on
+# crates.io (mdns-sd 0.23.1 Apache-2.0 OR MIT, rcgen 0.14.12 MIT OR
+# Apache-2.0, spake2 0.4.0 MIT OR Apache-2.0). Only sb-cluster may name them
+# (scripts/arch-rules.py).
+mdns-sd = "=0.23.1"
+rcgen = "=0.14.12"
+spake2 = "=0.4.0"
+rustls = "0.23"
+# The fingerprint hash (SHA-256 hex of the certificate DER) and the code-roll
+# derivation (HKDF-SHA256 of the 16-byte pairing secret); `hkdf` 0.12 is the
+# same major spake2 0.4 uses.
+sha2 = "0.10"
+hkdf = "0.12"
+# The OS CSPRNG for the 128-bit device id and the 16-byte pairing secret
+# (already in the lockfile through the Android stack).
+getrandom = "0.2"

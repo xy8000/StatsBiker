@@ -5,6 +5,16 @@
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum AppError {
+    /// The pairing code is not six ASCII digits (CLU-02): refused before any
+    /// connection is attempted.
+    #[error("invalid pairing code: {0}")]
+    InvalidPairingCode(&'static str),
+
+    /// A cluster operation named a device that is neither nearby, paired nor
+    /// refused. Never a silent no-op.
+    #[error("no cluster device with id {0}")]
+    ClusterPeerNotFound(String),
+
     #[error(transparent)]
     Port(#[from] sb_ports::PortError),
 
@@ -196,7 +206,9 @@ impl AppError {
             | AppError::RestoreNotConfirmed
             | AppError::RestoreTargetNotFresh { .. }
             | AppError::SchemaRollbackNotConfirmed
-            | AppError::SetupRefused { .. } => false,
+            | AppError::SetupRefused { .. }
+            | AppError::InvalidPairingCode(_)
+            | AppError::ClusterPeerNotFound(_) => false,
         }
     }
 }

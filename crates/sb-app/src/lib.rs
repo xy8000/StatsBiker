@@ -25,6 +25,7 @@
 #![forbid(unsafe_code)]
 
 pub mod backup;
+pub mod cluster;
 pub mod connection_log_export;
 pub mod detail;
 pub mod device_forgetting;
@@ -71,6 +72,12 @@ pub mod workout_import;
 pub use backup::{
     BackupFacts, BackupWritten, backup_store, restore_into_fresh, restore_report_from,
     restore_report_from_document, restore_target_rides, suggested_backup_file_name,
+};
+pub use cluster::{
+    ClusterPairedPeerView, ClusterPairingView, ClusterPeerView, ClusterStateView,
+    PAIRING_ROLL_EVERY_MS, PAIRING_VALID_FOR_MS, build_view, cancel_pairing, cluster_state,
+    connect, disconnect, ensure_identity, link_class_word, link_of, pair_with_code,
+    pairing_is_live, platform_word, refresh_discovery, short_id, start_pairing, unpair,
 };
 pub use connection_log_export::{
     ConnectionLogExportFormat, ConnectionLogPreview, StoredConnectionLog, connection_log_preview,
@@ -132,12 +139,13 @@ pub use retention::{
     retention_preview,
 };
 pub use sb_ports::{
-    AthleteValueProposal, AthleteValueRecord, BodyLocation, Capabilities, CredentialProbeOutcome,
-    DeletionReason, DeviceKind, DuplicateCandidate, DuplicateReason, FieldMapping,
-    FieldMappingField, HistoryRange, HistoryRide, HistorySort, HistoryWorkout, HostCapabilities,
-    MergedSources, MissingCharacteristic, MissingCharacteristics, READ_ONLY_TRAINER_REASON,
-    RetentionPolicy, RetentionPreview, RideDeletion, RideMerge, RideSyncState, SensorFacts,
-    StarterRestore, SyncDestination, SyncSwitchKind, SyncSwitches, SyncSwitchesPort,
+    AthleteValueProposal, AthleteValueRecord, BodyLocation, Capabilities, ClusterPlatform,
+    ClusterTransportKind, CredentialProbeOutcome, DeletionReason, DeviceKind, DuplicateCandidate,
+    DuplicateReason, FieldMapping, FieldMappingField, HistoryRange, HistoryRide, HistorySort,
+    HistoryWorkout, HostCapabilities, MergedSources, MissingCharacteristic, MissingCharacteristics,
+    PeerAdvert, READ_ONLY_TRAINER_REASON, RefusalReason, RefusedPeer, RetentionPolicy,
+    RetentionPreview, RideDeletion, RideMerge, RideSyncState, SensorFacts, StarterRestore,
+    SyncDestination, SyncSwitchKind, SyncSwitches, SyncSwitchesPort, ThisDevice, TrustedPeer,
 };
 pub use schema::{
     NO_PRE_MIGRATION_BACKUP_REASON, SchemaBackupView, SchemaMigrationView, SchemaStatusView,

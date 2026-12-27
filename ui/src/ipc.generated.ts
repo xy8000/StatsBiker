@@ -2270,3 +2270,23 @@ permissionRows: Array<SetupPermissionRowDto>,
  * source — UI-47's `YOUR NUMBERS` block.
  */
 athlete: SetupAthleteDto, };
+
+export type ClusterThisDeviceDto = { id: string, shortId: string, name: string, platform: string, transport: string, };
+
+export type ClusterPeerDto = { deviceId: string, shortId: string, name: string, platform: string, transport: string, paired: boolean, connected: boolean, refusedReason: string | null, };
+
+export type ClusterPairedPeerDto = { deviceId: string, name: string, platform: string, pairedAtMs: number, 
+/**
+ * The trust-list invariant: the row carries a certificate pin.
+ */
+keyPinned: boolean, connected: boolean, 
+/**
+ * Milliseconds since the last keepalive frame; `null` when never seen.
+ */
+lastSeenAgeMs: number | null, };
+
+export type ClusterRefusedPeerDto = { deviceId: string, name: string, platform: string, askedAtMs: number, reason: string, };
+
+export type ClusterPairingDto = { code: string, validForMs: number, rollsInMs: number, };
+
+export type ClusterStateDto = { thisDevice: ClusterThisDeviceDto, nearby: Array<ClusterPeerDto>, paired: Array<ClusterPairedPeerDto>, refused: Array<ClusterRefusedPeerDto>, pairing: ClusterPairingDto | null, protocolVersion: number, dataVersion: number, };

@@ -1,0 +1,29 @@
+[package]
+name = "sb-cluster"
+description = "The LAN cluster adapter: mDNS discovery, TCP+rustls trust transport and six-digit code pairing behind the sb-ports cluster traits (CLU-01, CLU-02, CLU-22, PLT-08, PLT-13, PLT-20)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+sb-domain = { workspace = true }
+sb-ports = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+rustls = { workspace = true }
+rcgen = { workspace = true }
+spake2 = { workspace = true }
+sha2 = { workspace = true }
+hkdf = { workspace = true }
+getrandom = { workspace = true }
+
+# The Linux/desktop discovery adapter (PLT-20, §13.3). Android uses the
+# platform NSD behind the same port (card 4, sb-adapter-android), so the crate
+# is not linked into the Android build.
+[target.'cfg(not(target_os = "android"))'.dependencies]
+mdns-sd = { workspace = true }
+
+[dev-dependencies]
+sb-testkit = { workspace = true }

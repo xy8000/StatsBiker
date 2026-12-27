@@ -561,13 +561,20 @@ fn the_dump_contains_every_table_and_every_column_and_parses_back() {
     // Every stored table of the schema appears in exactly one documented
     // section and every column of that table is a field of the dumped object.
     // Format 2 (BE-71, D-V4-13) carries the sync tables (migrations 20–25)
-    // alongside the migrations 1–19 tables of format 1; only the operational
-    // rows named by the exclusion rule (§9.2 of the format doc) stay out —
-    // `schema_history` (migration 28, BE-69) and `setup_state` (migration 29,
-    // BE-79: the per-installation first-run flag, not an athlete record).
+    // alongside the migrations 1–19 tables of format 1; only the rows named
+    // by the exclusion rule (§9.2 of the format doc) stay out —
+    // `schema_history` (migration 28, BE-69), `setup_state` (migration 29,
+    // BE-79: the per-installation first-run flag) and the device-local
+    // cluster trust `cluster_self` / `cluster_peers` (migration 35: identity
+    // and pins of this installation, never athlete records).
     let tables: BTreeSet<String> = schema_tables(&db_path(&dir))
         .into_iter()
-        .filter(|table| !matches!(table.as_str(), "schema_history" | "setup_state"))
+        .filter(|table| {
+            !matches!(
+                table.as_str(),
+                "schema_history" | "setup_state" | "cluster_self" | "cluster_peers"
+            )
+        })
         .collect();
     let expected: BTreeSet<String> = [
         "settings",
@@ -610,7 +617,7 @@ fn the_dump_contains_every_table_and_every_column_and_parses_back() {
     .collect();
     assert_eq!(
         tables, expected,
-        "the fixture covers every table of the migration-34 schema"
+        "the fixture covers every table of the migration-35 schema"
     );
     let mut column_map: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for table in &tables {
@@ -968,6 +975,85 @@ fn the_dump_contains_every_table_and_every_column_and_parses_back() {
     );
     for key in doc.as_object().unwrap().keys() {
         assert_ne!(key, "setup_state", "no setup_state section in format 2");
+        assert_ne!(key, "cluster_self", "no cluster_self section in format 2");
+        assert_ne!(key, "cluster_peers", "no cluster_peers section in format 2");
+    }
+}
+
+/// Cluster-Sync-MVP (plan §5.4): the device-local cluster identity and trust
+/// are excluded by rule (§9.2). A store carrying cluster rows still dumps as
+/// format 2 with no cluster section and byte-for-byte the same document as
+/// the same store without them — a restore never clones a device identity and
+/// never imports pins.
+#[test]
+fn cluster_rows_are_device_local_and_never_enter_the_dump() {
+    let (_dir, mut store, folder, _secrets) = seeded_fixture("cluster-exclusion");
+    let before = FullStoreExport::new(&store, &folder)
+        .export_store()
+        .unwrap();
+
+    use sb_ports::{
+        ClusterPlatform, ClusterTrustStorePort, RefusalReason, RefusedPeer, ThisDevice, TrustedPeer,
+    };
+    store
+        .save_self_identity(&ThisDevice {
+            id: "9c1f2a3b4c5d6e7f8091a2b3c4d5e8f3c".to_string(),
+            short_id: "8f3c".to_string(),
+            name: "LP-XPS 15".to_string(),
+            platform: ClusterPlatform::Laptop,
+            transport: sb_ports::ClusterTransportKind::Unknown,
+        })
+        .unwrap();
+    store
+        .save_certificate(
+            "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n",
+            &"ab".repeat(32),
+        )
+        .unwrap();
+    store
+        .upsert_paired(&TrustedPeer {
+            device_id: "a41f2a3b4c5d6e7f8091a2b3c4d5e9a41".to_string(),
+            name: "Pixel 8".to_string(),
+            platform: ClusterPlatform::Phone,
+            cert_fingerprint: "cd".repeat(32),
+            cert_pem: "-----BEGIN CERTIFICATE-----\nBBBB\n-----END CERTIFICATE-----\n".to_string(),
+            paired_at_ms: 1_798_342_697_000,
+        })
+        .unwrap();
+    store
+        .upsert_refused(&RefusedPeer {
+            device_id: "b2c3d4e5f60718293a4b5c6d7e8f9a0b".to_string(),
+            name: "ThinkPad".to_string(),
+            platform: ClusterPlatform::Laptop,
+            asked_at_ms: 1_798_340_000_000,
+            reason: RefusalReason::NotInTrustList,
+        })
+        .unwrap();
+
+    let after = FullStoreExport::new(&store, &folder)
+        .export_store()
+        .unwrap();
+    assert_eq!(
+        before, after,
+        "cluster rows change nothing in the document — they are excluded by rule"
+    );
+    let doc: Value = serde_json::from_str(&after).unwrap();
+    assert_eq!(doc["format_version"], json!(2));
+    for key in doc.as_object().unwrap().keys() {
+        assert!(!key.starts_with("cluster_"), "no cluster section: {key}");
+    }
+    for needle in [
+        "cluster_self",
+        "cluster_peers",
+        "9c1f2a3b4c5d6e7f8091a2b3c4d5e8f3c",
+        "a41f2a3b4c5d6e7f8091a2b3c4d5e9a41",
+        "LP-XPS 15",
+        "Pixel 8",
+    ] {
+        assert!(
+            !after.contains(needle),
+            "the dump never carries the cluster identity or trust: {needle}"
+        );
     }
 }
 
@@ -1237,6 +1323,14 @@ fn the_format_doc_lists_every_section_and_field_of_the_document() {
     assert!(
         versioning.contains("keystore"),
         "the exclusion rule names the OS keystore"
+    );
+    assert!(
+        versioning.contains("cluster_self") && versioning.contains("cluster_peers"),
+        "the exclusion rule names the device-local cluster identity and trust"
+    );
+    assert!(
+        versioning.contains("neither clone a device identity nor import pins"),
+        "the cluster exclusion states why identity and trust are device-local"
     );
     assert!(
         versioning.contains("restored credential reference without its key"),

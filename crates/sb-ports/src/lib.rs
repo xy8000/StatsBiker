@@ -22,6 +22,7 @@ pub mod app_exit;
 pub mod backup_files;
 pub mod capabilities;
 pub mod clock;
+pub mod cluster;
 pub mod duplicates;
 pub mod error;
 pub mod error_reports;
@@ -51,6 +52,15 @@ pub use app_exit::AppExitPort;
 pub use backup_files::{BackupFilesPort, WrittenBackup};
 pub use capabilities::{HostCapabilities, HostCapabilitiesPort};
 pub use clock::ClockPort;
+pub use cluster::{
+    CLUSTER_IDENTITY_KEY_REF, CLUSTER_MAX_FRAME_BYTES, CLUSTER_PREFERRED_PORT,
+    CLUSTER_PROTOCOL_VERSION, CLUSTER_SERVICE_TYPE, ClusterDiscoveryPort, ClusterError,
+    ClusterIdentityPort, ClusterLinkPort, ClusterPeerLink, ClusterPlatform, ClusterServicePort,
+    ClusterSnapshot, ClusterTransportKind, ClusterTrustStorePort, DialIntent, LinkOutcome,
+    PAIRING_CODE_LEN, PAIRING_CODE_VALID_MS, PAIRING_MAX_ATTEMPTS, PAIRING_ROLL_MS,
+    PAIRING_VALID_ROLLS, PairingCode, PeerAdvert, RefusalReason, RefusedPeer, ThisDevice,
+    TrustedPeer, is_pairing_code, pairing_view, short_id,
+};
 pub use duplicates::{
     DUPLICATE_REASON_SAME_CONTENT_HASH, DUPLICATE_REASON_SAME_START_AND_DEVICES,
     DuplicateCandidate, DuplicateEvidence, DuplicateReason, DuplicatesPort, MergedSources,

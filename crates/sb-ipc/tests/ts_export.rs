@@ -125,6 +125,12 @@ fn every_dto_is_present() {
         "SetupPermissionRowDto",
         "SetupAthleteDto",
         "SetupDto",
+        "ClusterThisDeviceDto",
+        "ClusterPeerDto",
+        "ClusterPairedPeerDto",
+        "ClusterRefusedPeerDto",
+        "ClusterPairingDto",
+        "ClusterStateDto",
     ] {
         assert!(
             COMMITTED.contains(&format!("export type {name} = ")),

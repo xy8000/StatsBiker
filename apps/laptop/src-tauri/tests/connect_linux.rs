@@ -58,8 +58,10 @@ use sb_testkit::{FakeIntervalsServer, FakeTrainer, InMemorySecrets, ManualClock}
 const DUMMY_KEY: &str = "test-key-not-real";
 /// The keystore reference of the one destination (`CREDENTIAL_REFERENCE`).
 const CREDENTIAL_REFERENCE: &str = "statsbiker.sync.intervals";
-/// The newest shipped migration this build carries (migration 34).
-const CURRENT_VERSION: u32 = 34;
+/// The newest shipped migration this build carries (migration 35: the
+/// device-local cluster identity and trust — `cluster_self` and
+/// `cluster_peers`).
+const CURRENT_VERSION: u32 = 35;
 /// The schema the older store in the migration stage is seeded at.
 const PREVIOUS_VERSION: u32 = 27;
 /// The four switches in the contract's fixed order (`SyncSwitchesDto`).
@@ -493,6 +495,7 @@ fn rewind_to_previous_version(dir: &DataDir) {
          DROP TABLE sync_athlete_value_proposals; DROP TABLE sync_athlete_values; \
          DROP TABLE import_audit; DROP TABLE import_state; DROP TABLE schema_history; \
          DROP TABLE setup_state; DROP TABLE sync_field_mapping; \
+         DROP TABLE cluster_peers; DROP TABLE cluster_self; \
          PRAGMA user_version = 27;",
     )
     .expect("the store rewinds to the previous schema");
