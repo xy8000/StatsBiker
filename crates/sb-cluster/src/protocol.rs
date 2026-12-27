@@ -324,7 +324,63 @@ mod tests {
         assert_eq!(HelloIntent::Rejoin.word(), "rejoin");
         assert_eq!(HelloIntent::Pair.word(), "pair");
         assert_eq!(HelloIntent::Listen.word(), "listen");
+        assert_eq!(HelloIntent::parse("rejoin"), Some(HelloIntent::Rejoin));
         assert_eq!(HelloIntent::parse("pair"), Some(HelloIntent::Pair));
+        assert_eq!(HelloIntent::parse("listen"), Some(HelloIntent::Listen));
         assert_eq!(HelloIntent::parse("other"), None);
+    }
+
+    #[test]
+    fn the_error_displays_name_the_limit_the_frame_and_the_socket_reason() {
+        assert_eq!(
+            ProtocolError::TooLarge(5000).to_string(),
+            format!("frame of 5000 bytes exceeds {CLUSTER_MAX_FRAME_BYTES}")
+        );
+        assert_eq!(
+            ProtocolError::Encode.to_string(),
+            "frame could not be encoded"
+        );
+        assert_eq!(
+            ReadFrameError::TooLarge(5000).to_string(),
+            format!("frame of 5000 bytes exceeds {CLUSTER_MAX_FRAME_BYTES}")
+        );
+        assert_eq!(ReadFrameError::Invalid.to_string(), "unparseable frame");
+        let timed_out = ReadFrameError::Io(std::io::Error::new(
+            std::io::ErrorKind::TimedOut,
+            "timed out",
+        ));
+        assert!(timed_out.to_string().contains("socket error"));
+        assert!(timed_out.is_timeout());
+        let would_block = ReadFrameError::Io(std::io::Error::new(
+            std::io::ErrorKind::WouldBlock,
+            "would block",
+        ));
+        assert!(would_block.is_timeout());
+        let other = ReadFrameError::Io(std::io::Error::other("nope"));
+        assert!(!other.is_timeout());
+        assert!(!ReadFrameError::Invalid.is_timeout());
+    }
+
+    #[test]
+    fn a_truncated_frame_and_an_oversized_body_or_write_are_refused() {
+        // A peer that closes before the two-byte length prefix.
+        let empty: &[u8] = &[];
+        let error = read_frame(&mut &empty[..]).unwrap_err();
+        assert!(matches!(error, ReadFrameError::Io(_)));
+        assert!(error.to_string().contains("peer closed the connection"));
+        // A body above the limit passed straight to `decode_frame`.
+        let huge = vec![0u8; CLUSTER_MAX_FRAME_BYTES + 1];
+        assert!(matches!(
+            decode_frame(&huge),
+            Err(ReadFrameError::TooLarge(size)) if size == CLUSTER_MAX_FRAME_BYTES + 1
+        ));
+        // Writing an oversized frame fails before a single byte is written.
+        let frame = Frame::PairOffer {
+            msgs: vec!["0".repeat(CLUSTER_MAX_FRAME_BYTES)],
+        };
+        let mut out = Vec::new();
+        let error = write_frame(&mut out, &frame).unwrap_err();
+        assert!(matches!(error, ReadFrameError::TooLarge(_)));
+        assert!(out.is_empty());
     }
 }

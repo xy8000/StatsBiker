@@ -1220,4 +1220,65 @@ mod tests {
         assert_eq!(exact.local_addr().unwrap().port(), preferred);
         assert!(bind_listener("not-an-ip", 0).is_err());
     }
+
+    #[test]
+    fn a_poisoned_inner_lock_falls_back_to_a_minimal_snapshot_and_a_clean_drop() {
+        let clock: Arc<dyn ClockPort + Send + Sync> =
+            Arc::new(crate::test_support::StepClock::new(1_000));
+        let mut secrets = sb_testkit::InMemorySecrets::new();
+        let config = ClusterConfig::new("LP-XPS 15", ClusterPlatform::Laptop, 35)
+            .with_bind("127.0.0.1", 0)
+            .with_transport(ClusterTransportKind::Wifi);
+        let mut service = ClusterService::open(
+            config,
+            Box::new(sb_testkit::InMemoryClusterTrust::new()),
+            &mut secrets,
+            Box::new(sb_testkit::InMemoryClusterDiscovery::new()),
+            clock,
+        )
+        .expect("the service opens on loopback");
+        let inner = service.inner.clone();
+        for _ in 0..3 {
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let _trust = inner.trust.lock().unwrap();
+                panic!("poison trust");
+            }));
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let _discovery = inner.discovery.lock().unwrap();
+                panic!("poison discovery");
+            }));
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let _state = inner.state.lock().unwrap();
+                panic!("poison state");
+            }));
+        }
+        let snapshot = service.snapshot();
+        assert_eq!(snapshot.this_device.name, "LP-XPS 15");
+        assert!(
+            snapshot.this_device.id.is_empty(),
+            "the fallback identity has no id"
+        );
+        assert_eq!(snapshot.this_device.platform, ClusterPlatform::Laptop);
+        assert_eq!(
+            snapshot.this_device.transport,
+            ClusterTransportKind::Unknown
+        );
+        assert!(snapshot.nearby.is_empty());
+        assert!(snapshot.paired.is_empty());
+        assert!(snapshot.refused.is_empty());
+        assert!(snapshot.links.is_empty());
+        assert!(snapshot.pairing.is_none());
+        assert_eq!(snapshot.protocol_version, 1);
+        assert_eq!(snapshot.data_version, 35);
+        service.refresh_discovery();
+        assert!(service.start_pairing().pairing.is_none());
+        assert!(service.cancel_pairing().pairing.is_none());
+        assert!(service.pair_with_code("p1", "123456").paired.is_empty());
+        assert!(service.connect("p1").paired.is_empty());
+        assert!(service.disconnect("p1").links.is_empty());
+        assert!(service.unpair("p1").paired.is_empty());
+        assert!(service.frame_log().is_empty());
+        assert_eq!(service.ensure_identity().unwrap().name, "LP-XPS 15");
+        drop(service);
+    }
 }

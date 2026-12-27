@@ -550,4 +550,32 @@ mod tests {
         assert_eq!(view.nearby.len(), 1);
         assert_eq!(view.paired.len(), 1);
     }
+
+    #[test]
+    fn an_empty_target_is_loud_and_wifi_phone_and_a_zero_protocol_are_handled() {
+        let service = FakeClusterService::new(device(), 1_000);
+        let clock = service.clock();
+        let error = pair_with_code(&service, &clock, "   ", FAKE_PAIRING_CODE).unwrap_err();
+        assert!(
+            matches!(error, AppError::InvalidPairingCode(_)),
+            "{error:?}"
+        );
+        let mut phone = device();
+        phone.platform = ClusterPlatform::Phone;
+        phone.transport = ClusterTransportKind::Wifi;
+        let snapshot = ClusterSnapshot {
+            this_device: phone,
+            nearby: Vec::new(),
+            paired: Vec::new(),
+            refused: Vec::new(),
+            links: Vec::new(),
+            pairing: None,
+            protocol_version: 0,
+            data_version: 35,
+        };
+        assert_eq!(link_class_word(&snapshot), "wifi");
+        assert_eq!(platform_word(&snapshot), "phone");
+        let view = build_view(&snapshot, &clock);
+        assert_eq!(view.protocol_version, CLUSTER_PROTOCOL_VERSION);
+    }
 }

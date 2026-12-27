@@ -502,6 +502,13 @@ mod tests {
     }
 
     #[test]
+    fn the_fixed_clock_answers_both_clock_questions() {
+        let clock = FixedClock(1_234);
+        assert_eq!(clock.epoch_millis(), 1_234);
+        assert_eq!(clock.monotonic_millis(), 1_234);
+    }
+
+    #[test]
     fn the_contract_words_round_trip_and_unknown_words_are_none() {
         for word in ["wired", "wifi", "unknown"] {
             let kind = ClusterTransportKind::parse(word).unwrap();

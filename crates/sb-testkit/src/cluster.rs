@@ -802,4 +802,26 @@ mod tests {
         let state = service.pair_with_code("unknown-device", "000000");
         assert!(state.paired.is_empty());
     }
+
+    #[test]
+    fn a_poisoned_fake_lock_falls_back_without_panicking() {
+        let service = FakeClusterService::new(
+            fake_this_device("self", "LP", ClusterPlatform::Laptop),
+            1_000,
+        );
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _guard = service.data.lock().unwrap();
+            panic!("poison the fake");
+        }));
+        assert_eq!(service.clock().now_ms(), 0);
+        assert_eq!(service.snapshot().data_version, 35);
+        assert_eq!(service.snapshot_reads(), 0);
+        service.refresh_discovery();
+        assert!(service.start_pairing().pairing.is_none());
+        assert!(service.cancel_pairing().pairing.is_none());
+        assert!(service.pair_with_code("p1", "123456").paired.is_empty());
+        assert!(service.connect("p1").paired.is_empty());
+        assert!(service.disconnect("p1").links.is_empty());
+        assert!(service.unpair("p1").paired.is_empty());
+    }
 }

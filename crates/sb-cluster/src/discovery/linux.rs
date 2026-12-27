@@ -279,6 +279,15 @@ mod tests {
     }
 
     #[test]
+    fn the_mdns_error_names_the_step_and_the_cause() {
+        let error = mdns_error("browse", "no multicast socket");
+        assert_eq!(
+            error.to_string(),
+            "cluster error: mdns browse: no multicast socket"
+        );
+    }
+
+    #[test]
     fn start_and_stop_run_the_daemon_when_the_platform_allows_it() {
         use std::sync::atomic::{AtomicU64, Ordering};
         // A fixed, valid advert; the test only needs the start/stop lifecycle
@@ -296,6 +305,7 @@ mod tests {
             }
         }
         let clock: Arc<dyn ClockPort + Send + Sync> = Arc::new(FixedClock);
+        assert_eq!(FixedClock.monotonic_millis(), 0);
         let mut discovery = MdnsDiscovery::new(clock);
         match discovery.start(advert()) {
             Ok(()) => {

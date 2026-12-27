@@ -867,6 +867,7 @@ fn a_pairing_answer_that_is_not_a_usable_offer_fails_without_trust_or_refusal() 
                 .unwrap();
             let _ = conn.read_frame();
         }),
+        Box::new(|_conn, _hello| {}),
     ];
     for (index, reply) in cases.into_iter().enumerate() {
         let clock = clock_at(20_000_000 + index as u64 * 1_000);

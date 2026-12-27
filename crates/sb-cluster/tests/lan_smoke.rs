@@ -20,6 +20,8 @@ use sb_cluster::discovery::MdnsDiscovery;
 use sb_cluster::test_support::StepClock;
 use sb_ports::{ClusterDiscoveryPort, ClusterPlatform, ClusterTransportKind, PeerAdvert};
 
+const FIRST_ID: &str = "9c1f2a3b4c5d6e7f8091a2b3c4d5e8f3c";
+
 fn advert(id: &str, name: &str, port: u16) -> PeerAdvert {
     PeerAdvert {
         id: id.to_string(),
@@ -33,6 +35,17 @@ fn advert(id: &str, name: &str, port: u16) -> PeerAdvert {
     }
 }
 
+fn wait_until(check: &dyn Fn() -> bool) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < deadline {
+        if check() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    false
+}
+
 #[test]
 #[ignore = "needs a real LAN with multicast; run on a device, not in CI"]
 fn two_mdns_adapters_find_each_other_within_three_seconds_and_expire() {
@@ -40,11 +53,7 @@ fn two_mdns_adapters_find_each_other_within_three_seconds_and_expire() {
     let mut first = MdnsDiscovery::new(clock.clone());
     let mut second = MdnsDiscovery::new(clock.clone());
     first
-        .start(advert(
-            "9c1f2a3b4c5d6e7f8091a2b3c4d5e8f3c",
-            "LP-XPS 15",
-            47820,
-        ))
+        .start(advert(FIRST_ID, "LP-XPS 15", 47820))
         .expect("first advertises");
     second
         .start(advert(
@@ -53,33 +62,17 @@ fn two_mdns_adapters_find_each_other_within_three_seconds_and_expire() {
             47821,
         ))
         .expect("second advertises");
-
-    let deadline = Instant::now() + Duration::from_secs(3);
-    let mut found_by_second = false;
-    while Instant::now() < deadline {
-        if second
+    let found = wait_until(&|| {
+        second
             .peers()
             .iter()
-            .any(|peer| peer.id == "9c1f2a3b4c5d6e7f8091a2b3c4d5e8f3c" && peer.port == 47820)
-        {
-            found_by_second = true;
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    assert!(found_by_second, "second adapter found the first within 3 s");
+            .any(|peer| peer.id == FIRST_ID && peer.port == 47820)
+    });
+    assert!(found, "second adapter found the first within 3 s");
     first.stop();
-    let deadline = Instant::now() + Duration::from_secs(3);
-    let mut gone = false;
-    while Instant::now() < deadline {
-        if second.peers().is_empty() {
-            gone = true;
-            break;
-        }
+    let gone = wait_until(&|| {
         clock.advance(250);
-        std::thread::sleep(Duration::from_millis(100));
-    }
+        second.peers().is_empty()
+    });
     assert!(gone, "the peer leaves the list within 3 s after it stops");
-    drop(first);
-    drop(second);
 }

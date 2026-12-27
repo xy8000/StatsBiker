@@ -237,5 +237,14 @@ mod tests {
             .is_none()
         );
         assert!(parse_txt(|key| if key == "id" { None } else { base(key) }).is_none());
+        // An empty id is not a device either.
+        assert!(
+            parse_txt(|key| if key == "id" {
+                Some("  ".to_string())
+            } else {
+                base(key)
+            })
+            .is_none()
+        );
     }
 }

@@ -401,6 +401,17 @@ mod tests {
         assert!(pem.starts_with("-----BEGIN CERTIFICATE-----\n"));
         assert_eq!(pem_to_der(&pem).unwrap(), bytes);
         assert!(pem_to_der("not a pem").is_err());
+        // A body whose length is not a multiple of four is not base64.
+        assert!(
+            pem_to_der("-----BEGIN CERTIFICATE-----\nAAAAA\n-----END CERTIFICATE-----\n").is_err()
+        );
+        // An invalid character and data after padding are both refused.
+        assert!(
+            pem_to_der("-----BEGIN CERTIFICATE-----\n!!!!\n-----END CERTIFICATE-----\n").is_err()
+        );
+        assert!(
+            pem_to_der("-----BEGIN CERTIFICATE-----\nQ=AB\n-----END CERTIFICATE-----\n").is_err()
+        );
     }
 
     #[test]

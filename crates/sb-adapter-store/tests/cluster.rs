@@ -400,3 +400,154 @@ fn a_corrupt_refused_reason_is_a_loud_read_error_not_a_silent_default() {
         .expect_err("a corrupt platform is loud");
     assert!(error.to_string().contains("platform"), "{error}");
 }
+
+#[test]
+fn empty_inputs_a_missing_identity_and_every_corrupt_column_are_loud_errors() {
+    let dir = TempDir::new("loud");
+    let path = db_path(&dir);
+    let mut store = SqliteStore::open(&path).unwrap();
+    // A certificate without an identity row.
+    let error = store
+        .save_certificate("pem", "fp")
+        .expect_err("no identity row yet");
+    assert!(error.to_string().contains("save the identity"), "{error}");
+    // Blank identity fields are refused; a blank short id is derived.
+    let base_device = ThisDevice {
+        id: "abcd".to_string(),
+        short_id: "cd".to_string(),
+        name: "LP".to_string(),
+        platform: ClusterPlatform::Laptop,
+        transport: ClusterTransportKind::Unknown,
+    };
+    let mut blank_id = base_device.clone();
+    blank_id.id = "  ".to_string();
+    assert!(store.save_self_identity(&blank_id).is_err());
+    let mut blank_name = base_device.clone();
+    blank_name.name = "   ".to_string();
+    assert!(store.save_self_identity(&blank_name).is_err());
+    let mut derived = base_device.clone();
+    derived.short_id = String::new();
+    store.save_self_identity(&derived).unwrap();
+    assert_eq!(store.self_identity().unwrap().unwrap().short_id, "abcd");
+    assert!(store.save_certificate(" ", "fp").is_err());
+    assert!(store.save_certificate("pem", " ").is_err());
+    // Blank peer inputs are refused on both upserts.
+    let peer = paired("b2c3", "ThinkPad", 1_000);
+    let peer_mutations: [fn(&mut TrustedPeer); 4] = [
+        |p| p.device_id = " ".to_string(),
+        |p| p.name = " ".to_string(),
+        |p| p.cert_pem = " ".to_string(),
+        |p| p.cert_fingerprint = " ".to_string(),
+    ];
+    for mutate in peer_mutations {
+        let mut peer = peer.clone();
+        mutate(&mut peer);
+        assert!(store.upsert_paired(&peer).is_err());
+    }
+    let refused_row = refused("a41f", "Pixel 8", 1_000, RefusalReason::CodeExpired);
+    let refused_mutations: [fn(&mut RefusedPeer); 2] = [
+        |r| r.device_id = " ".to_string(),
+        |r| r.name = " ".to_string(),
+    ];
+    for mutate in refused_mutations {
+        let mut row = refused_row.clone();
+        mutate(&mut row);
+        assert!(store.upsert_refused(&row).is_err());
+    }
+    drop(store);
+
+    // Every corrupt identity column is loud.
+    for column in ["device_id", "short_id", "name"] {
+        let raw = Connection::open(&path).unwrap();
+        raw.execute_batch("PRAGMA ignore_check_constraints = ON;")
+            .unwrap();
+        raw.execute(
+            &format!("UPDATE cluster_self SET {column} = '' WHERE id = 1"),
+            [],
+        )
+        .unwrap();
+        let store = SqliteStore::open(&path).unwrap();
+        assert!(store.self_identity().is_err(), "{column}");
+        assert!(
+            store
+                .self_identity()
+                .unwrap_err()
+                .to_string()
+                .contains(column),
+            "{column}"
+        );
+        drop(raw);
+        // Restore a valid identity for the next column.
+        let mut store = SqliteStore::open(&path).unwrap();
+        store.save_self_identity(&base_device).unwrap();
+    }
+
+    // Every corrupt paired row is loud: platform, fingerprint, paired_at_ms.
+    let mut store = SqliteStore::open(&path).unwrap();
+    store
+        .upsert_paired(&paired("b2c3", "ThinkPad", 2_000))
+        .unwrap();
+    drop(store);
+    for (column, value, needle) in [
+        ("platform", "'tv'", "platform"),
+        ("cert_fingerprint", "''", "cert_fingerprint"),
+        ("paired_at_ms", "NULL", "paired_at_ms"),
+    ] {
+        let raw = Connection::open(&path).unwrap();
+        raw.execute_batch("PRAGMA ignore_check_constraints = ON;")
+            .unwrap();
+        raw.execute(
+            &format!("UPDATE cluster_peers SET {column} = {value} WHERE device_id = 'b2c3'"),
+            [],
+        )
+        .unwrap();
+        drop(raw);
+        let store = SqliteStore::open(&path).unwrap();
+        let error = store.peers().expect_err("a corrupt paired row is loud");
+        assert!(error.to_string().contains(needle), "{error}");
+        let mut store = SqliteStore::open(&path).unwrap();
+        store
+            .upsert_paired(&paired("b2c3", "ThinkPad", 2_000))
+            .unwrap();
+    }
+
+    // Every corrupt refused row is loud: platform, reason, asked_at_ms.
+    let mut store = SqliteStore::open(&path).unwrap();
+    store
+        .upsert_refused(&refused(
+            "a41f",
+            "Pixel 8",
+            3_000,
+            RefusalReason::DataVersion,
+        ))
+        .unwrap();
+    drop(store);
+    for (column, value, needle) in [
+        ("platform", "'tv'", "platform"),
+        ("refused_reason", "NULL", "refused_reason"),
+        ("asked_at_ms", "NULL", "asked_at_ms"),
+    ] {
+        let raw = Connection::open(&path).unwrap();
+        raw.execute_batch("PRAGMA ignore_check_constraints = ON;")
+            .unwrap();
+        raw.execute(
+            &format!("UPDATE cluster_peers SET {column} = {value} WHERE device_id = 'a41f'"),
+            [],
+        )
+        .unwrap();
+        drop(raw);
+        let store = SqliteStore::open(&path).unwrap();
+        let error = store.refused().expect_err("a corrupt refused row is loud");
+        assert!(error.to_string().contains(needle), "{error}");
+        let mut store = SqliteStore::open(&path).unwrap();
+        store.remove_peer("a41f").unwrap();
+        store
+            .upsert_refused(&refused(
+                "a41f",
+                "Pixel 8",
+                3_000,
+                RefusalReason::DataVersion,
+            ))
+            .unwrap();
+    }
+}

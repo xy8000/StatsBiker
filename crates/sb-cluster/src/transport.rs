@@ -514,6 +514,14 @@ mod tests {
             transport_from_route(loopback_only, |_| Some(false)),
             ClusterTransportKind::Unknown
         );
+        // A ragged line and a non-default route are skipped, not guessed.
+        let ragged = format!("Iface\tDestination\nlonely\n{route}");
+        assert_eq!(
+            transport_from_route(&ragged, |_| Some(true)),
+            ClusterTransportKind::Wifi
+        );
+        assert_eq!(decode_hex_bytes("0aFF").unwrap(), vec![0x0a, 0xff]);
+        assert!(decode_hex_bytes("xyz").is_none());
     }
 
     #[test]
