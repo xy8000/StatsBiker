@@ -749,3 +749,187 @@ fn a_block_boundary_hurries_the_15s_backoff_and_applies_the_new_interval_target(
     assert_eq!(snapshot.control_mode, sb_domain::ControlMode::Erg);
     assert!(!host.reconnecting());
 }
+
+/// #467: a detached reconnect failure (connect refused, control refused, or a
+/// re-apply that hits a dropped link) records the failed attempt at its
+/// completion time and keeps the ladder running with the next backoff.
+#[test]
+fn a_detached_reconnect_records_every_failure_and_keeps_the_ladder_running() {
+    let (mut host, mut trainer, mut log, clock) = started_with_one_sample();
+    // Silence 2 s → ladder armed at ride 3 s, attempt 1 due at 4 s.
+    for _ in 0..2 {
+        clock.advance_ms(1_000);
+        tick(&mut host, &mut trainer, &mut log, &clock);
+    }
+    assert!(host.reconnecting());
+    clock.advance_ms(1_000);
+
+    // Attempt 1: connect fails.
+    let job1 = with_ports(&mut trainer, &mut log, &clock, |ports| {
+        let work = host.tick_detached(ports).unwrap();
+        assert_eq!(work.reconnect.len(), 1);
+        work.reconnect[0].clone()
+    });
+    with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.complete_reconnect(
+            job1,
+            sb_app::ReconnectResult {
+                connect: Err(PortError::Disconnected("still gone".into())),
+                control: None,
+                control_reacquired: false,
+                reapply: None,
+            },
+            ports,
+        )
+        .unwrap()
+    });
+    assert_eq!(host.reconnect_attempts().len(), 1);
+    assert_eq!(
+        host.reconnect_attempts()[0].outcome,
+        ReconnectOutcome::Failed { permanent: false }
+    );
+    assert_eq!(host.reconnect_attempts()[0].at, Millis::from_millis(4_000));
+    assert!(host.reconnecting());
+
+    // Attempt 2 (2 s later): connect succeeds, control is refused.
+    clock.advance_ms(2_000);
+    let job2 = with_ports(&mut trainer, &mut log, &clock, |ports| {
+        let work = host.tick_detached(ports).unwrap();
+        assert_eq!(work.reconnect.len(), 1);
+        assert_eq!(work.reconnect[0].attempt_no, 2);
+        assert_eq!(work.reconnect[0].delay_ms, 2_000);
+        work.reconnect[0].clone()
+    });
+    let caps = Capabilities {
+        control: true,
+        power: true,
+        cadence: true,
+        ..Capabilities::default()
+    };
+    with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.complete_reconnect(
+            job2,
+            sb_app::ReconnectResult {
+                connect: Ok(caps),
+                control: Some(Err(PortError::Rejected {
+                    code: 4,
+                    permanent: true,
+                })),
+                control_reacquired: false,
+                reapply: None,
+            },
+            ports,
+        )
+        .unwrap()
+    });
+    assert_eq!(host.reconnect_attempts().len(), 2);
+    assert_eq!(host.reconnect_attempts()[1].at, Millis::from_millis(6_000));
+    assert!(host.reconnecting());
+
+    // Attempt 3 (4 s later): connect and control succeed, the re-apply hits a
+    // dropped link.
+    clock.advance_ms(4_000);
+    let job3 = with_ports(&mut trainer, &mut log, &clock, |ports| {
+        let work = host.tick_detached(ports).unwrap();
+        assert_eq!(work.reconnect.len(), 1);
+        assert_eq!(work.reconnect[0].attempt_no, 3);
+        assert_eq!(work.reconnect[0].delay_ms, 4_000);
+        assert_eq!(work.reconnect[0].reapply_target, Some(watts(200)));
+        work.reconnect[0].clone()
+    });
+    with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.complete_reconnect(
+            job3,
+            sb_app::ReconnectResult {
+                connect: Ok(caps),
+                control: Some(Ok(())),
+                control_reacquired: true,
+                reapply: Some(Err(PortError::Disconnected(
+                    "link dropped during re-apply".into(),
+                ))),
+            },
+            ports,
+        )
+        .unwrap()
+    });
+    let attempts = host.reconnect_attempts();
+    assert_eq!(attempts.len(), 3);
+    assert_eq!(attempts[2].at, Millis::from_millis(10_000));
+    assert!(attempts[2].control_reacquired);
+    assert_eq!(attempts[2].target_reapplied, None);
+    assert!(
+        host.reconnecting(),
+        "the ladder keeps running after the drop"
+    );
+}
+
+/// #467: a manual Next while the control link is reconnecting keeps the new
+/// block's target for the reconnect's re-apply instead of writing it into the
+/// void, and shortens the ladder's wait like a natural boundary.
+#[test]
+fn a_manual_next_while_reconnecting_waits_for_the_reapply() {
+    let template = WorkoutTemplate::new(
+        WorkoutId::new("test-next-reconnect").unwrap(),
+        "Next reconnect",
+        "Two steady blocks for the manual-next reconnect test.",
+        false,
+        None,
+        vec![
+            TemplatePart::Segment(Segment {
+                kind: SegmentKind::Work,
+                label: "Block 1".into(),
+                duration_s: 180,
+                target: TargetSpec::Power(Target::PercentFtp(100)),
+                cadence_rpm: None,
+            }),
+            TemplatePart::Segment(Segment {
+                kind: SegmentKind::Work,
+                label: "Block 2".into(),
+                duration_s: 60,
+                target: TargetSpec::Power(Target::PercentFtp(50)),
+                cadence_rpm: None,
+            }),
+        ],
+    )
+    .unwrap();
+    let mut trainer = fake_trainer();
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(0);
+    let mut host = SessionHost::new(
+        WorkoutLibrary::new([template]).unwrap(),
+        SessionSettings::default(),
+    );
+    with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.pair(ports, Duration::from_millis(50)).unwrap()
+    });
+    host.choose("test-next-reconnect").unwrap();
+    with_ports(&mut trainer, &mut log, &clock, |ports| host.go(ports)).unwrap();
+    assert_eq!(trainer.writes, vec![watts(200)]);
+    // Silence 2 s arms the control ladder (due 1 s later).
+    clock.advance_ms(1_000);
+    tick(&mut host, &mut trainer, &mut log, &clock);
+    trainer.samples.push_back(trainer_sample(200));
+    assert_eq!(
+        with_ports(&mut trainer, &mut log, &clock, |ports| host.pump(ports, 1)).unwrap(),
+        1
+    );
+    for _ in 0..2 {
+        clock.advance_ms(1_000);
+        tick(&mut host, &mut trainer, &mut log, &clock);
+    }
+    assert!(host.reconnecting());
+    // Next moves to block 2 (50 % FTP = 100 W) while reconnecting: the
+    // snapshot shows the new block, no immediate write happens, and the
+    // reconnect applies the new target on its next attempt.
+    let (snapshot, ticket) = with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.next_block_intent(ports).unwrap()
+    });
+    assert_eq!(snapshot.block_index, Some(1));
+    assert!(ticket.is_none(), "no doomed write while reconnecting");
+    assert_eq!(trainer.writes, vec![watts(200)]);
+    tick(&mut host, &mut trainer, &mut log, &clock);
+    let attempts = host.reconnect_attempts();
+    assert_eq!(attempts.len(), 1);
+    assert_eq!(attempts[0].target_reapplied, Some(watts(100)));
+    assert_eq!(trainer.writes, vec![watts(200), watts(100)]);
+}
