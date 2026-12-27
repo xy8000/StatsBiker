@@ -920,25 +920,30 @@ export const enqueueEarlierRides = (answer: EarlierRidesAnswer) =>
   invoke<SyncStatusDto>("enqueue_earlier_rides", { answer });
 
 /**
- * Save or rotate the destination's API key (RC-11, BE-61, BE-62, SYNC-09;
- * UI-38 `Save key` / `Replace key`): the key is input only and never echoed
- * back, logged or stored in SQLite; the answer is the freshly read status
- * (`saved`/`lastFour`/`state`). The Tauri command's parameter is `api_key`,
- * so the invoke payload is `{ apiKey }`. With no keystore the core refuses
- * non-retryably and saves nothing.
+ * Save or rotate one destination's key/token (RC-11, BE-61, BE-62, SYNC-09;
+ * UI-38 `Save key` / `Replace key`; issue 455 per-provider): `destination` is
+ * the required provider word (`intervals`, `strava` or `garmin`) and `apiKey`
+ * the typed key/token. The key is input only and never echoed back, logged or
+ * stored in SQLite; the answer is the freshly read status
+ * (`saved`/`lastFour`/`state`). The Tauri command's parameters are
+ * `destination` and `api_key`, so the invoke payload is
+ * `{ destination, apiKey }`. With no keystore the core refuses non-retryably
+ * and saves nothing.
  */
-export const setCredential = (apiKey: string) =>
-  invoke<SyncStatusDto>("set_credential", { apiKey });
+export const setCredential = (destination: string, apiKey: string) =>
+  invoke<SyncStatusDto>("set_credential", { destination, apiKey });
 
 /**
- * Probe the destination with the stored key (Operator finding V17-3,
- * 2026-12-25): the lightweight authenticated read the sync screen makes right
- * after a key was saved — no ride is uploaded. Takes no arguments
- * (`probe_credential {}`); the answer carries the status read after the probe,
- * the outcome word (`accepted`, `rejected`, `failed`), the HTTP status and the
- * redacted reason — never the key.
+ * Probe one destination with its stored key (Operator finding V17-3,
+ * 2026-12-25; issue 455): the lightweight authenticated read the sync screen
+ * makes right after a key was saved — no ride is uploaded. Payload
+ * `{ destination }` (`intervals`, `strava` or `garmin`, required); the answer
+ * carries the status read after the probe, the outcome word (`accepted`,
+ * `rejected`, `failed`), the HTTP status and the redacted reason — never the
+ * key.
  */
-export const probeCredential = () => invoke<SyncProbeDto>("probe_credential");
+export const probeCredential = (destination: string) =>
+  invoke<SyncProbeDto>("probe_credential", { destination });
 
 /**
  * The append-only sync audit log (RC-11, BE-62, SYNC-07; UI-39): `null` for
@@ -999,14 +1004,17 @@ export const resolveConflict = (rideId: string, choice: ConflictChoice) =>
   invoke<SyncStatusDto>("resolve_conflict", { rideId, choice });
 
 /**
- * `Disconnect` (Q42 = a, SYNC-16, BE-62; UI-41): delete the stored API key
- * from the keystore, clear the credential record and return all four switches
- * to off. Every ride, every queue row and the audit log stay; nothing is
- * deleted locally or remotely and no request is made. Takes no arguments
- * (`disconnect {}`); the answer is the freshly read status — `credential.state
- * none`, the four switches off, the queue rows and counts kept.
+ * `Disconnect` one provider (Q42 = a, SYNC-16, BE-62; UI-41; issue 455):
+ * delete that destination's stored key/token from the keystore, clear its
+ * credential record and return its four switches to off. Every other
+ * provider, every ride, every queue row and the audit log stay; nothing is
+ * deleted locally or remotely and no request is made. Payload
+ * `{ destination }` (`intervals`, `strava` or `garmin`, required); the answer
+ * is the freshly read status — that destination's `credential.state` none,
+ * its switches off, the queue rows and counts kept.
  */
-export const disconnect = () => invoke<SyncStatusDto>("disconnect");
+export const disconnect = (destination: string) =>
+  invoke<SyncStatusDto>("disconnect", { destination });
 
 // ---- Backup and restore wrappers (UI-44; DATA-10, DSN-08, Q32 = c) ---------
 //

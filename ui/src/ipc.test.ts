@@ -292,7 +292,7 @@ describe("v0.4 sync surface wrappers (UI-36, RC-10, RC-11)", () => {
     await setSyncSwitch("rideUpload", true);
     await syncStatus();
     await syncNow();
-    await setCredential("dummy-key-1234");
+    await setCredential("strava", "dummy-key-1234");
     await syncAudit(null);
     await syncAudit("ride-7f3a");
     await repairRide("ride-7f3a");
@@ -306,7 +306,7 @@ describe("v0.4 sync surface wrappers (UI-36, RC-10, RC-11)", () => {
       { command: "set_sync_switch", args: { kind: "rideUpload", enabled: true } },
       { command: "sync_status", args: undefined },
       { command: "sync_now", args: undefined },
-      { command: "set_credential", args: { apiKey: "dummy-key-1234" } },
+      { command: "set_credential", args: { destination: "strava", apiKey: "dummy-key-1234" } },
       // UI-39 asks for the whole log with `null` and for one ride with its id;
       // the payload keeps the `rideId` key in both so the Tauri `Option<String>`
       // parameter reads either shape.
@@ -329,7 +329,7 @@ describe("v0.4 sync surface wrappers (UI-36, RC-10, RC-11)", () => {
     // state — never the key); the fixture side asserts the answer carries no
     // key (transport.test.ts).
     const source = readFileSync(resolve(process.cwd(), "src/ipc.ts"), "utf8");
-    expect(source).toContain('invoke<SyncStatusDto>("set_credential", { apiKey })');
+    expect(source).toContain('invoke<SyncStatusDto>("set_credential", { destination, apiKey })');
     expect(source).toContain('invoke<SyncSwitchesDto>("sync_switches")');
     expect(source).toContain('invoke<SyncSwitchesDto>("set_sync_switch", { kind, enabled })');
     expect(source).toContain('invoke<SyncStatusDto>("sync_status")');

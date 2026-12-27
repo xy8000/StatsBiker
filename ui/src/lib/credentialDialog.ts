@@ -32,9 +32,16 @@
 //              key it refused).
 //
 // The key never leaves this element as data: the screen reads `keyValue` on
-// the `credentialSaveKey` action, calls `set_credential { apiKey }`, and calls
-// `clearKey()` so the typed value is gone from the DOM at once — no event
-// detail carries it, no log prints it, no fixture holds it.
+// the `credentialSaveKey` action, calls `set_credential { destination, apiKey
+// }`, and calls `clearKey()` so the typed value is gone from the DOM at once —
+// no event detail carries it, no log prints it, no fixture holds it.
+//
+// Issue 455: every provider owns its line and its own copy — `destination`
+// (`intervals` default, `strava`, `garmin`) selects the title, the purpose
+// line, the field label and placeholder, the rejected consequence line and
+// the action words (`Save key` / `Save token`). Only Intervals.icu's dialog
+// offers `Turn sync off` (the `rideUpload` switch is the upload switch;
+// Garmin Connect is pull-only).
 //
 // The actions are DialogForm's own contract buttons and the shell's scrim, so
 // their `sb-action` events bubble out of this host (and Escape emits the close
@@ -70,6 +77,70 @@ export function normaliseCredentialWord(value: unknown): CredentialWord {
   return word === "saved" || word === "rejected" ? word : "none";
 }
 
+/** Normalise a destination word to one of the three credential surfaces. */
+export function normaliseCredentialDestination(value: unknown): string {
+  const word = String(value ?? "")
+    .trim()
+    .toLowerCase();
+  return word === "strava" || word === "garmin" ? word : "intervals";
+}
+
+/** One provider's dialog copy (issue 455). */
+export type CredentialCopy = {
+  title: string;
+  purpose: string;
+  fieldLabel: string;
+  placeholder: string;
+  rejectedBody: string;
+  saveKey: string;
+  replaceKey: string;
+  /** Only Intervals.icu's dialog offers `Turn sync off` (the upload switch). */
+  showTurnSyncOff: boolean;
+};
+
+/**
+ * The dialog copy of one destination (issue 455): Intervals.icu keeps the UI-38
+ * words, Strava speaks of its access token and Garmin Connect of its personal
+ * API key.
+ */
+export function credentialCopyOf(destination: string): CredentialCopy {
+  const word = normaliseCredentialDestination(destination);
+  if (word === "strava") {
+    return {
+      title: t("screens.sync.credential.strava.title"),
+      purpose: t("screens.sync.credential.strava.purpose"),
+      fieldLabel: t("screens.sync.credential.strava.fieldLabel"),
+      placeholder: t("screens.sync.credential.strava.placeholder"),
+      rejectedBody: t("screens.sync.credential.strava.rejectedBody"),
+      saveKey: t("screens.sync.credential.strava.saveKey"),
+      replaceKey: t("screens.sync.credential.strava.replaceKey"),
+      showTurnSyncOff: false
+    };
+  }
+  if (word === "garmin") {
+    return {
+      title: t("screens.sync.credential.garmin.title"),
+      purpose: t("screens.sync.credential.garmin.purpose"),
+      fieldLabel: t("screens.sync.credential.garmin.fieldLabel"),
+      placeholder: t("screens.sync.credential.garmin.placeholder"),
+      rejectedBody: t("screens.sync.credential.garmin.rejectedBody"),
+      saveKey: t("screens.sync.credential.garmin.saveKey"),
+      replaceKey: t("screens.sync.credential.garmin.replaceKey"),
+      showTurnSyncOff: false
+    };
+  }
+  return {
+    title: t("screens.sync.credential.title"),
+    purpose: t("screens.sync.credential.purpose"),
+    fieldLabel: t("screens.sync.credential.fieldLabel"),
+    placeholder: t("screens.sync.credential.placeholder"),
+    rejectedBody: t("screens.sync.credential.rejectedBody"),
+    saveKey: t("screens.sync.credential.saveKey"),
+    replaceKey: t("screens.sync.credential.replaceKey"),
+    showTurnSyncOff: true
+  };
+}
+
 interface CredentialDialogParts {
   readonly shell: DialogShell;
   readonly form: DialogForm;
@@ -86,13 +157,14 @@ interface CredentialDialogParts {
 }
 
 export class CredentialDialog extends SbElement {
-  static observedAttributes = ["state", "entry", "saving", "refusal"];
+  static observedAttributes = ["state", "entry", "saving", "refusal", "destination"];
   static override booleanAttributes = ["entry", "saving"];
 
   #state: CredentialWord = "none";
   #entry = false;
   #saving = false;
   #refusal = "";
+  #destination = "intervals";
   #parts: CredentialDialogParts | null = null;
 
   /** Escape closes the surface wherever the focus sits (the screen pattern). */
@@ -114,6 +186,19 @@ export class CredentialDialog extends SbElement {
     if (next === this.#state) return;
     this.#state = next;
     this.reflectString("state", next);
+    this.requestRender();
+  }
+
+  /** The destination whose copy the dialog speaks (`intervals` by default). */
+  get destination(): string {
+    return this.#destination;
+  }
+
+  set destination(value: string) {
+    const next = normaliseCredentialDestination(value);
+    if (next === this.#destination) return;
+    this.#destination = next;
+    this.reflectString("destination", next);
     this.requestRender();
   }
 
@@ -172,19 +257,19 @@ export class CredentialDialog extends SbElement {
     this.classList.add("sb-credential-dialog");
     const parts = this.ensureParts();
     const entry = this.entryMode;
+    const copy = credentialCopyOf(this.#destination);
 
     parts.shell.applyProps({ dismissName: CREDENTIAL_ACTIONS.close });
     parts.form.applyProps({
-      title: t("screens.sync.credential.title"),
+      title: copy.title,
       body: "",
       closable: true,
       closeName: CREDENTIAL_ACTIONS.close,
-      primaryLabel: entry
-        ? t("screens.sync.credential.saveKey")
-        : t("screens.sync.credential.replaceKey"),
+      primaryLabel: entry ? copy.saveKey : copy.replaceKey,
       primaryName: entry ? CREDENTIAL_ACTIONS.saveKey : CREDENTIAL_ACTIONS.replaceKey,
       primaryDisabled: entry && this.#saving,
-      secondaryLabel: entry ? "" : t("screens.sync.credential.turnSyncOff"),
+      secondaryLabel:
+        entry || !copy.showTurnSyncOff ? "" : t("screens.sync.credential.turnSyncOff"),
       secondaryName: CREDENTIAL_ACTIONS.turnSyncOff
     });
 
@@ -204,15 +289,15 @@ export class CredentialDialog extends SbElement {
     parts.rejectedSep.textContent = t("screens.sync.line.separator");
     parts.rejectedPaused.textContent = t("screens.sync.credential.rejectedPaused");
     parts.rejectedBody.hidden = !rejectedShown;
-    parts.rejectedBody.textContent = rejectedShown ? t("screens.sync.credential.rejectedBody") : "";
+    parts.rejectedBody.textContent = rejectedShown ? copy.rejectedBody : "";
 
     parts.purpose.hidden = rejectedShown;
-    parts.purpose.textContent = rejectedShown ? "" : t("screens.sync.credential.purpose");
+    parts.purpose.textContent = rejectedShown ? "" : copy.purpose;
 
     parts.input.hidden = !entry;
     parts.input.disabled = this.#saving;
-    parts.input.setAttribute("aria-label", t("screens.sync.credential.fieldLabel"));
-    parts.input.placeholder = t("screens.sync.credential.placeholder");
+    parts.input.setAttribute("aria-label", copy.fieldLabel);
+    parts.input.placeholder = copy.placeholder;
 
     const refusalShown = entry && this.#refusal !== "";
     parts.refusal.hidden = !refusalShown;

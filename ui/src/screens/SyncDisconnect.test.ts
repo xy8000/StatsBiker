@@ -122,7 +122,13 @@ describe("sync screen — the Disconnect button and sheet", () => {
 
     const button = screen.querySelector(".sb-screen-sync__disconnect");
     expect(button?.textContent).toBe("Disconnect · 2 rides unsynced");
-    expect(screen.querySelector<HTMLElement>(".sb-screen-sync__footer")?.hidden).toBe(false);
+    // The Disconnect lives inside the Intervals.icu section, drawn while that
+    // provider holds a credential; the screen carries no global footer (#455).
+    const section = screen.querySelector<HTMLElement>(
+      "section.sb-screen-sync__provider[data-destination='intervals']"
+    );
+    expect(section?.contains(button ?? null)).toBe(true);
+    expect(screen.querySelector(".sb-screen-sync__footer")).toBeNull();
     expect(screen.querySelector("sb-disconnect-sheet")).toBeNull();
     expect(screen.disconnectOpen).toBe(false);
 
@@ -363,7 +369,7 @@ describe("sync screen — the Disconnect button and sheet", () => {
     expect(screen.disconnectOpen).toBe(true);
   });
 
-  it("hides the Disconnect footer while loading or in the error state", async () => {
+  it("hides the provider sections and their Disconnect while loading or in the error state", async () => {
     const refusal: ErrorDto = { message: "sync status failed", retryable: true };
     const { screen } = await mountScreen({
       overrides: {
@@ -374,7 +380,8 @@ describe("sync screen — the Disconnect button and sheet", () => {
     });
 
     expect(screen.errorMessage).toBe("sync status failed");
-    expect(screen.querySelector<HTMLElement>(".sb-screen-sync__footer")?.hidden).toBe(true);
+    expect(screen.querySelector<HTMLElement>(".sb-screen-sync__content")?.hidden).toBe(true);
+    expect(screen.querySelector<HTMLElement>(".sb-screen-sync__disconnect")?.hidden).toBe(true);
     expect(screen.querySelector(".sb-screen-sync__disconnect")?.textContent).toBe("");
   });
 });

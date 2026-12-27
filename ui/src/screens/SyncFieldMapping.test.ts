@@ -199,7 +199,7 @@ describe("ScreenSync destination list (UI-48, SYNC-11)", () => {
   it("renders both destinations from sync_status with their own state and identity", async () => {
     const { screen } = await mountScreen();
 
-    const rows = screen.querySelectorAll(".sb-screen-sync__destination");
+    const rows = screen.querySelectorAll<HTMLElement>("section.sb-screen-sync__provider");
     expect(rows).toHaveLength(3);
     expect(rows[0]?.getAttribute("data-destination")).toBe("intervals");
     expect(rows[1]?.getAttribute("data-destination")).toBe("strava");
@@ -263,7 +263,9 @@ describe("ScreenSync destination list (UI-48, SYNC-11)", () => {
       const { screen } = await mountScreen({
         overrides: { sync_status: () => status }
       });
-      const strava = screen.querySelectorAll(".sb-screen-sync__destination")[1] as HTMLElement;
+      const strava = screen.querySelector<HTMLElement>(
+        "section.sb-screen-sync__provider[data-destination='strava']"
+      ) as HTMLElement;
       const state = strava.querySelector<HTMLElement>(".sb-screen-sync__destination-state");
       expect(state?.textContent).toBe(label);
       expect(state?.getAttribute("data-tone")).toBe(tone === "" ? null : tone);
@@ -289,7 +291,7 @@ describe("ScreenSync destination list (UI-48, SYNC-11)", () => {
       ]
     });
     const { screen } = await mountScreen({ overrides: { sync_status: () => status } });
-    const rows = screen.querySelectorAll<HTMLElement>(".sb-screen-sync__destination");
+    const rows = screen.querySelectorAll<HTMLElement>("section.sb-screen-sync__provider");
     expect(rows).toHaveLength(3);
     expect(rows[1]?.hidden).toBe(true);
     // The Garmin tile is the default fixture record, not a Strava row.

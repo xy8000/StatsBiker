@@ -20,7 +20,7 @@ import {
   nextBlockAnswer,
   withControlMode
 } from "./transport";
-import { capabilities, setTransport, type AthleteSettingsDto, type CapabilitiesDto, type ConnectionLogExportDto, type ConnectionLogPreviewDto, type DeleteRideResultDto, type DeviceLineDto, type DevicesDto, type DiagnosticsDto, type DuplicateCandidateDto, type ExportPreviewDto, type ExportResultDto, type HistoryDto, type HomeDto, type MergeResultDto, type PreRideDto, type RetentionPreviewDto, type RetentionStateDto, type ScanResultDto, type SessionStateDto, type SetupDto, type SummaryDto, type SyncAuditDto, type SyncConflictDto, type SyncStatusDto, type SyncSwitchesDto, type WorkoutLibraryDto } from "../ipc";
+import { capabilities, setTransport, type AthleteSettingsDto, type CapabilitiesDto, type ConnectionLogExportDto, type ConnectionLogPreviewDto, type DeleteRideResultDto, type DeviceLineDto, type DevicesDto, type DiagnosticsDto, type DuplicateCandidateDto, type ExportPreviewDto, type ExportResultDto, type HistoryDto, type HomeDto, type MergeResultDto, type PreRideDto, type RetentionPreviewDto, type RetentionStateDto, type ScanResultDto, type SessionStateDto, type SetupDto, type SummaryDto, type SyncAuditDto, type SyncConflictDto, type SyncProbeDto, type SyncStatusDto, type SyncSwitchesDto, type WorkoutLibraryDto } from "../ipc";
 
 /** The Tauri command names ipc.ts wraps: every `invoke<Dto>("command"` call. */
 function wrappedCommands(): string[] {
@@ -1167,7 +1167,12 @@ describe("fixture transport", () => {
     const afterCredential = (await transport("set_credential", {
       apiKey: "dummy-key-not-in-any-answer"
     })) as SyncStatusDto;
-    expect(afterCredential.credential.lastFour).toBe("7f2a");
+    // #455: the harness keeps the last four characters of what was typed on
+    // the record (never the key itself), the way the core's `set_credential`
+    // answers its freshly read status.
+    expect(afterCredential.credential.lastFour).toHaveLength(4);
+    expect(afterCredential.credential.saved).toBe(true);
+    expect(afterCredential.credential.state).toBe("saved");
     expect(JSON.stringify(afterCredential)).not.toContain("apiKey");
     expect(JSON.stringify(afterCredential)).not.toContain("dummy-key");
     const afterRepair = (await transport("repair_ride", { rideId: "ride-7f3a" })) as SyncStatusDto;
@@ -1246,9 +1251,13 @@ describe("fixture transport", () => {
     expect(status.queue[0]?.httpStatus).toBe(401);
 
     // Replacing the key answers the saved status; no answer carries key material.
-    const saved = (await transport("set_credential", { apiKey: "x" })) as SyncStatusDto;
-    expect(saved.credential).toEqual({ saved: true, lastFour: "7f2a", state: "saved" });
+    const saved = (await transport("set_credential", {
+      destination: "intervals",
+      apiKey: "new-key-1234"
+    })) as SyncStatusDto;
+    expect(saved.credential).toEqual({ saved: true, lastFour: "1234", state: "saved" });
     expect(JSON.stringify(saved)).not.toContain("apiKey");
+    expect(JSON.stringify(saved)).not.toContain("new-key-1234");
   });
 
   it("adds the Disconnect answer to the sync sets (UI-41, Q42 = a)", async () => {
@@ -1296,5 +1305,91 @@ describe("fixture transport", () => {
       message: "not running inside the shell",
       retryable: false
     });
+  });
+});
+
+describe("the per-provider sync credentials (issue 455)", () => {
+  it("saves one provider's key, probes it and disconnects it without touching the others", async () => {
+    const transport = createFixtureTransport("default");
+    const before = (await transport("sync_status")) as SyncStatusDto;
+    expect(before.destinations.map((row) => row.destination)).toEqual(["intervals", "strava"]);
+    expect(before.garminImport?.credential.state).toBe("saved");
+
+    // `set_credential { destination, apiKey }` stores that provider's record
+    // only; the last four characters are kept, never the key.
+    const stravaSaved = (await transport("set_credential", {
+      destination: "strava",
+      apiKey: "strava-token-9f3c"
+    })) as SyncStatusDto;
+    const stravaRow = stravaSaved.destinations.find((row) => row.destination === "strava");
+    expect(stravaRow?.credential).toEqual({ saved: true, lastFour: "9f3c", state: "saved" });
+    expect(stravaSaved.credential).toEqual(before.credential);
+    expect(stravaSaved.garminImport?.credential).toEqual(before.garminImport?.credential);
+    expect(JSON.stringify(stravaSaved)).not.toContain("strava-token-9f3c");
+
+    // `probe_credential { destination }` answers the set's outcome against the
+    // status the command starts from; the harness remembers the state.
+    const probe = (await transport("probe_credential", { destination: "strava" })) as SyncProbeDto;
+    expect(probe.outcome).toBe("accepted");
+    expect(
+      probe.status.destinations.find((row) => row.destination === "strava")?.credential.state
+    ).toBe("saved");
+
+    // `disconnect { destination }` removes one provider's credential only.
+    const stravaCleared = (await transport("disconnect", {
+      destination: "strava"
+    })) as SyncStatusDto;
+    expect(
+      stravaCleared.destinations.find((row) => row.destination === "strava")?.credential
+    ).toEqual({ saved: false, lastFour: null, state: "none" });
+    expect(stravaCleared.credential.state).toBe("saved");
+    const reread = (await transport("sync_status")) as SyncStatusDto;
+    expect(reread.destinations[1]?.credential.state).toBe("none");
+
+    // The Garmin Connect record lives on the import record.
+    const garminCleared = (await transport("disconnect", {
+      destination: "garmin"
+    })) as SyncStatusDto;
+    expect(garminCleared.garminImport?.credential).toEqual({
+      saved: false,
+      lastFour: null,
+      state: "none"
+    });
+    expect(garminCleared.credential.state).toBe("saved");
+    // Intervals.icu's own disconnect still clears its key and its switches.
+    const intervalsCleared = (await transport("disconnect", {
+      destination: "intervals"
+    })) as SyncStatusDto;
+    expect(intervalsCleared.credential).toEqual({ saved: false, lastFour: null, state: "none" });
+    expect(intervalsCleared.switches.switches.every((row) => row.enabled === false)).toBe(true);
+  });
+
+  it("marks a provider rejected when the set's probe answers a 401", async () => {
+    const transport = createFixtureTransport("sync-rejected");
+    const probe = (await transport("probe_credential", { destination: "garmin" })) as SyncProbeDto;
+    expect(probe.outcome).toBe("rejected");
+    expect(probe.httpStatus).toBe(401);
+    expect(probe.status.garminImport?.credential).toEqual({
+      saved: true,
+      lastFour: null,
+      state: "rejected"
+    });
+    // An unknown destination word falls back to Intervals.icu (the harness
+    // mirrors the core loosely; the core refuses the word).
+    const fallback = (await transport("probe_credential", {
+      destination: "whoop"
+    })) as SyncProbeDto;
+    expect(fallback.outcome).toBe("rejected");
+    expect(fallback.status.credential.state).toBe("rejected");
+  });
+
+  it("answers a missing destination word and a missing key with the Intervals.icu defaults", async () => {
+    const transport = createFixtureTransport("default");
+    const saved = (await transport("set_credential")) as SyncStatusDto;
+    expect(saved.credential.saved).toBe(true);
+    expect(saved.credential.state).toBe("saved");
+    const probe = (await transport("probe_credential")) as SyncProbeDto;
+    expect(probe.outcome).toBe("accepted");
+    expect(probe.status.credential.state).toBe("saved");
   });
 });

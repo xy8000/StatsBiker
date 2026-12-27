@@ -221,28 +221,28 @@ for (const viewport of [
   });
 }
 
-test("ISSUE-438: Disconnect on Sync sits on the screen bottom without scrolling", async ({
+test("ISSUE-438: the Sync screen carries no pinned footer — every provider owns its Disconnect (#455)", async ({
   page
 }) => {
   await page.setViewportSize(PHONE);
   await page.goto("/?route=sync&fixture=default");
   const screen = page.locator("sb-screen-sync");
   await expect(screen).toBeVisible();
-  const disconnect = screen.locator(".sb-screen-sync__disconnect");
-  await expect(disconnect).toBeVisible();
 
-  // The compact Sync body overflows the 844 frame; the bar is still on the edge.
-  expect(await page.locator(".sb-screen-sync__footer").count()).toBe(1);
-  expect(await boxBottom(page, ".sb-screen-sync__footer")).toBeCloseTo(PHONE.height, 0);
-  const box = await disconnect.boundingBox();
-  if (box === null) throw new Error("no Disconnect box");
-  expect(box.y).toBeGreaterThan(0);
-  expect(box.y + box.height).toBeLessThanOrEqual(PHONE.height);
-
-  await setInsets(page, INSET_TOP, INSET_BOTTOM);
-  expect(await boxBottom(page, ".sb-screen-sync__footer")).toBeCloseTo(
-    PHONE.height - INSET_BOTTOM,
-    0
-  );
-  await assertNoViolations(page, "safe-area: sync footer pin");
+  // The one global Disconnect footer of UI-41 is gone: every provider's
+  // section holds its own Disconnect button.
+  expect(await page.locator(".sb-screen-sync__footer").count()).toBe(0);
+  const sections = screen.locator("section.sb-screen-sync__provider");
+  await expect(sections).toHaveCount(3);
+  for (const destination of ["intervals", "strava", "garmin"]) {
+    const disconnect = screen.locator(
+      `section.sb-screen-sync__provider[data-destination="${destination}"] .sb-screen-sync__disconnect`
+    );
+    await expect(disconnect).toBeVisible();
+    const box = await disconnect.boundingBox();
+    if (box === null) throw new Error(`no Disconnect box for ${destination}`);
+    expect(Math.round(box.width)).toBeGreaterThanOrEqual(44);
+    expect(Math.round(box.height)).toBeGreaterThanOrEqual(44);
+  }
+  await assertNoViolations(page, "safe-area: sync provider sections");
 });

@@ -42,6 +42,7 @@ import { DialogForm } from "../components/DialogForm";
 import { DialogShell } from "../components/DialogShell";
 import { t } from "../copy/strings";
 import { SbElement } from "./element";
+import { destinationLabel, providerOf } from "./syncWords";
 
 /** The sb-action names the Disconnect sheet emits (the screen answers them). */
 export const DISCONNECT_ACTIONS = {
@@ -57,6 +58,27 @@ export const DISCONNECT_ACTIONS = {
 export function countOrZero(value: unknown): number {
   if (typeof value !== "number" || !Number.isFinite(value)) return 0;
   return Math.max(0, Math.round(value));
+}
+
+/**
+ * The sheet's title, naming the provider it is scoped to (issue 455):
+ * `Disconnect Intervals.icu?`, `Disconnect Strava?`, `Disconnect Garmin
+ * Connect?`.
+ */
+export function disconnectTitle(destination: string): string {
+  return `${t("screens.sync.disconnect.titlePrefix")} ${destinationLabel(providerOf(destination))}?`;
+}
+
+/**
+ * The sheet's footnote of one provider (issue 455): what Disconnect removes —
+ * only that provider's key/token and its switches; the queue and every ride
+ * stay — and that reconnecting needs the key again.
+ */
+export function disconnectFootnote(destination: string): string {
+  const word = providerOf(destination);
+  if (word === "strava") return t("screens.sync.disconnect.footnote.strava");
+  if (word === "garmin") return t("screens.sync.disconnect.footnote.garmin");
+  return t("screens.sync.disconnect.footnote.intervals");
 }
 
 /**
@@ -102,6 +124,7 @@ export class DisconnectSheet extends SbElement {
 
   #queuedCount = 0;
   #conflictCount = 0;
+  #destination = "intervals";
   #busy = false;
   #failure = "";
   #parts: DisconnectSheetParts | null = null;
@@ -157,10 +180,24 @@ export class DisconnectSheet extends SbElement {
     this.requestRender();
   }
 
+  /** The provider the sheet is scoped to (`intervals` by default, issue 455). */
+  get destination(): string {
+    return this.#destination;
+  }
+
+  /** Scope the sheet to one provider: its title and footnote name it. */
+  setDestination(destination: unknown): void {
+    const next = providerOf(destination);
+    if (next === this.#destination) return;
+    this.#destination = next;
+    this.requestRender();
+  }
+
   /** Drop the shown counts (the screen calls it when the sheet closes). */
   clear(): void {
     this.#queuedCount = 0;
     this.#conflictCount = 0;
+    this.#destination = "intervals";
     this.#failure = "";
     this.#busy = false;
     this.requestRender();
@@ -172,7 +209,7 @@ export class DisconnectSheet extends SbElement {
 
     parts.shell.applyProps({ dismissName: DISCONNECT_ACTIONS.close });
     parts.form.applyProps({
-      title: t("screens.sync.disconnect.title"),
+      title: disconnectTitle(this.#destination),
       body: disconnectBodyText(this.#queuedCount),
       closable: true,
       closeLabel: t("screens.sync.disconnect.closeLabel"),
@@ -187,7 +224,7 @@ export class DisconnectSheet extends SbElement {
     parts.pendingValue.textContent = String(this.#queuedCount);
     parts.conflictValue.textContent = String(this.#conflictCount);
     parts.retryValue.textContent = t("screens.sync.disconnect.rowOn");
-    parts.footnote.textContent = t("screens.sync.disconnect.footnote");
+    parts.footnote.textContent = disconnectFootnote(this.#destination);
 
     const showFailure = this.#failure !== "";
     parts.failure.hidden = !showFailure;

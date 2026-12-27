@@ -135,14 +135,16 @@ test("compact 390: the ATHLETE VALUES control renders, the proposal dialog accep
   await expect(screen.locator(".sb-screen-sync__action-error")).toBeHidden();
 
   // The Garmin Connect tile and its queue row.
-  const garmin = screen.locator('.sb-screen-sync__destination[data-destination="garmin"]');
+  const garmin = screen.locator(
+    'section.sb-screen-sync__provider[data-destination="garmin"]'
+  );
   await expect(garmin).toBeVisible();
   await expect(garmin.locator(".sb-screen-sync__destination-name")).toHaveText("Garmin Connect");
   await expect(garmin.locator(".sb-screen-sync__destination-state")).toHaveText("Synced");
   await expect(garmin.locator(".sb-screen-sync__destination-synced")).toHaveText(
     "Pull-only · JSON, FIT"
   );
-  const garminRow = screen.locator("sb-queue-row[data-destination='garmin']");
+  const garminRow = screen.locator("sb-queue-row.sb-screen-sync__garmin-row");
   await expect(garminRow).toHaveCount(1);
   await expect(garminRow.locator(".sb-queue-row__label")).toHaveText("Garmin Connect");
   await expect(garminRow.locator(".sb-queue-row__meta")).toHaveText(
@@ -193,7 +195,9 @@ test("wide 1440: the athlete values block, the proposal dialog and the Garmin ti
   await expect(segments.nth(1)).toHaveAttribute("aria-pressed", "true");
   await assertControlsAtFloor(segments, "athlete values control wide");
 
-  const garmin = screen.locator('.sb-screen-sync__destination[data-destination="garmin"]');
+  const garmin = screen.locator(
+    'section.sb-screen-sync__provider[data-destination="garmin"]'
+  );
   await expect(garmin).toBeVisible();
   await expect(garmin.locator(".sb-screen-sync__destination-synced")).toHaveText(
     "Pull-only · JSON, FIT"

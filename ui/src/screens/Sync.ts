@@ -15,57 +15,60 @@
 //     All of them call `sync_now()` and re-read `sync_status()`;
 //   - the aggregate state line (`1 conflict · 3 waiting`, or the state word
 //     when nothing waits): the phone body line, the wide header subtitle;
-//   - the destination line: `Intervals.icu`, the state word, `synced HH:MM`
-//     from `lastSyncedAtEpochMs`;
-//   - the switch row(s): ONE row now — `Ride upload` (Q49 = a: the core, the
-//     contract and the store keep all four rows; the screen renders the
-//     `rideUpload` row only) as the contract ToggleRow with the non-contract
-//     switch control (ui/src/lib/switch.ts). Switching off keeps the queued
-//     rows and stops the attempts (Q51 = a). Switching on asks once `Upload
-//     the N earlier rides?` with `Upload` / `Keep local` (Q50 = c) through
-//     the one reusable question dialog (ui/src/lib/questionDialog.ts) when
-//     `sync_earlier_count()` > 0; the switch is written only after the answer
-//     — a scrim tap or Escape leaves it off — and `Upload` queues the earlier
-//     rides through `enqueue_earlier_rides("upload")`;
+//   - one section per provider (issue 455; Operator findings 1-4): the
+//     `Destinations` overline over three
+//     `section.sb-screen-sync__provider[data-destination]` blocks —
+//     Intervals.icu, Strava, Garmin Connect. Every section owns its destination
+//     row (name, state word with its tone bubble and spinner, `synced HH:MM` /
+//     the newest upload's identity / `Pull-only · JSON, FIT`), its own
+//     credential line and its own `Disconnect`; nothing of one provider sits
+//     outside its section and a provider the status does not carry is not
+//     drawn. The state bubble carries the Devices pattern's tone (`data-tone`:
+//     success green when synced, warning while queued/conflicting, danger when
+//     failed — Operator finding V17-4, 2026-12-25);
+//   - Intervals.icu's own options: ONE switch row — `Ride upload` (Q49 = a:
+//     the core, the contract and the store keep all four rows; the screen
+//     renders the `rideUpload` row only) as the contract ToggleRow with the
+//     non-contract switch control (ui/src/lib/switch.ts). Switching off keeps
+//     the queued rows and stops the attempts (Q51 = a). Switching on asks once
+//     `Upload the N earlier rides?` with `Upload` / `Keep local` (Q50 = c)
+//     through the one reusable question dialog (ui/src/lib/questionDialog.ts)
+//     when `sync_earlier_count()` > 0; the switch is written only after the
+//     answer — a scrim tap or Escape leaves it off — and `Upload` queues the
+//     earlier rides through `enqueue_earlier_rides("upload")`;
 //   - `QUEUE` overline + one contract QueueRow per `SyncQueueRowDto` (label =
 //     `workoutName` or `—`, meta = `<date> · HTTP 429 · next attempt HH:MM ·
 //     N attempts` from the DTO's fields, chip = the state word in the five
 //     drawn states); the quiet empty line when the queue is empty. The
 //     conflict row's sheet and its open action are UI-40's;
-//   - the credential surface (UI-38, SYNC-09, Q41 = a): a line under the
-//     destination (`API key · •••• | No key saved | HTTP 401 · Paused · ••••`,
-//     action `Save key` / `Replace key`) opening the
-//     `<sb-credential-dialog>` (ui/src/lib/credentialDialog.ts): the empty
-//     state (`No key saved`, purpose line, one masked password field, `Save
-//     key`), the saved state (`••••`, `Replace key`, `Turn sync off`)
-//     and the rejected state (`HTTP 401 · Paused`, `••••`, `Replace key`,
-//     `Turn sync off` — `DSN-07 · Credential rejected`). No character of the
-//     stored key is rendered anywhere (Operator finding V17-2, 2026-12-25).
-//     `Save key` calls `set_credential { apiKey }`, closes the dialog, and the
-//     screen then attempts the connection by itself through
-//     `probe_credential {}` (Operator finding V17-3, 2026-12-25): a 200 keeps
-//     the synced state, a 401/403 shows the rejected state above, a network or
-//     other failure shows the existing failed state with the redacted reason.
-//     While the attempt, an upload or `Sync now` runs a spinner sits beside the
-//     state word and the state bubble carries the Devices pattern's tone
-//     (`data-tone`: success green when synced, warning while queued/conflicting,
-//     danger when failed — Operator finding V17-4, 2026-12-25). A
+//   - the credential surface, one line per provider (UI-38, SYNC-09, Q41 = a;
+//     per provider since issue 455): `API key` (Intervals.icu), `OAuth access
+//     token` (Strava, entered by hand — no browser OAuth, Operator decision
+//     2026-12-27) and `Personal API key` (Garmin Connect), each with the
+//     masked / empty / `HTTP 401 · Paused · ••••` word and its own action
+//     (`Save key` / `Replace key`, `Save token` / `Replace token`) opening the
+//     `<sb-credential-dialog>` (ui/src/lib/credentialDialog.ts) scoped to that
+//     provider: the empty state (`No key saved`, purpose line, one masked
+//     password field, `Save key`), the saved state (`••••`, `Replace key`,
+//     `Turn sync off` on Intervals.icu only) and the rejected state (`HTTP
+//     401 · Paused`, `••••`, `Replace key` — `DSN-07 · Credential rejected`).
+//     No character of a stored key is rendered anywhere (Operator finding
+//     V17-2, 2026-12-25). `Save key` calls `set_credential { destination,
+//     apiKey }`, closes the dialog and the screen then attempts the connection
+//     by itself through `probe_credential { destination }` (Operator finding
+//     V17-3, 2026-12-25): a 200 keeps the synced state, a 401/403 shows the
+//     rejected state, a network or other failure shows the failed state with
+//     the redacted reason — in THAT provider's row only. While the attempt, an
+//     upload or `Sync now` runs a spinner sits beside that row's state word. A
 //     keystore-unavailable refusal (the core's `secret store unavailable`,
 //     Q41 = a) renders the catalogue line and keeps `none` with the field for
 //     the retry; `Turn sync off` calls `set_sync_switch("rideUpload", false)`;
-//   - the destination list (UI-48, SYNC-11/12, DSN-07 2026-12-12
-//     `DESTINATIONS`): the `Destinations` overline and one row per destination
-//     the status's `destinations` carries — Intervals.icu (the row above: its
-//     state word with the tone bubble and spinner, `synced HH:MM`) and Strava
-//     (its own state word and the identity line of its newest upload,
-//     `upload 2847193642 · ride 8f3c2a1b`, or `synced HH:MM` before the first
-//     upload). A destination the DTO does not list is not drawn;
-//   - the `Field mapping · Strava · 3 of 4` entry row (UI-48, SYNC-12; `DSN-07
-//     · Field mapping — Strava — phone`), printed from the status's
-//     `fieldMapping` record (`enabledCount` of `fieldCount`, core-computed) and
-//     hidden when the status carries no mapping. Pressing it opens the
-//     `<sb-field-mapping-sheet>` (ui/src/lib/fieldMappingSheet.ts): the
-//     `STRAVA · FIELDS SENT` overline, the four toggle rows in the DSN-07
+//   - the `Field mapping · Strava · 3 of 4` entry row inside Strava's section
+//     (UI-48, SYNC-12; `DSN-07 · Field mapping — Strava — phone`), printed from
+//     the status's `fieldMapping` record (`enabledCount` of `fieldCount`,
+//     core-computed) and hidden when the status carries no mapping. Pressing it
+//     opens the `<sb-field-mapping-sheet>` (ui/src/lib/fieldMappingSheet.ts):
+//     the `STRAVA · FIELDS SENT` overline, the four toggle rows in the DSN-07
 //     order (Name `Ride title`, Description `Ride notes`, Privacy `Private`,
 //     Sport type `Ride`) and the count line. A switch calls
 //     `set_field_mapping { destination, field, enabled }` with the row's field
@@ -73,55 +76,58 @@
 //     after commit — the screen takes it into its status, so the rows, the
 //     count line and the `3 of 4` count of the entry row follow. A refusal
 //     stays in the sheet; a second press while the write runs is ignored;
-//   - the `ATHLETE VALUES` block (UI-49, SYNC-15, NFR-45): the overline
-//     `Athlete values`, the three-way contract control (`Off` / `Download` /
-//     `Two-way`, `cmp / segmented-3`, active = the DTO's `direction`,
-//     `Download` the default when enabled — the requirement governs over the
-//     frame's `Two-way` active, plan §6 item 1) and the athlete record line
-//     (`FTP 250 W · Local · 09:12`, or `FTP 200 W · Default`). A press writes
-//     the direction (`set_athlete_value_direction { direction }`) and moves
-//     the destination's `metadata` switch with it (`set_sync_switch
-//     "metadata"`): the control is the one SYNC-15 setting, and D-V4-8's
-//     switch is the gate of the path — with the switch off the control would
-//     be inert (Q49 = a keeps the four toggle rows off the screen). Switching
-//     it on then runs one athlete-value read (`sync_athlete_values {}`) so a
-//     remote value arrives as a proposal; switching to `Off` stops both
-//     directions and deletes nothing. A proposal on the table shows the entry
-//     row `Intervals.icu proposes FTP 270 W · Review ›` which opens the
-//     `<sb-athlete-value-dialog>` (ui/src/lib/athleteValueDialog.ts): the
-//     value, its source and timestamp, the conflict statement (both values
-//     with their timestamps, the newer word and `The local value stays until
-//     you accept`), `Accept` (`accept_athlete_value_proposal {}` — an
-//     ordinary confirmed FTP write through WKT-16's path) and `Decline`
-//     (`decline_athlete_value_proposal {}` — the stored value untouched). A
-//     refused answer stays in the dialog;
-//   - the `Garmin Connect` destination tile and its queue row (UI-49, SYNC-10):
-//     the pull-only destination of the status's `garminImport` record — its
-//     state word with the tone bubble and the fixed identity line `Pull-only ·
-//     JSON, FIT` — and, once the destination is configured or a run is
-//     recorded, its queue row (`Garmin Connect`, the last import run's counts
-//     and instant). The master's `Importing` chip and its `12 of 40 · cancel?`
-//     progress have no bearer (BE-83's import is one-shot; RC-11 carries no
-//     progress or cancel type — plan §6 item 17);
-//   - the `Disconnect` destructive action (UI-41, SYNC-16, Q42 = a, DSN-07
-//     `12 Sync` / `L10 Sync` `action-disconnect`): the full-width phone button
-//     (200 px at the wide edge) whose label carries the count — `Disconnect ·
-//     2 rides unsynced` from `SyncStatusDto.queuedCount`, plain `Disconnect`
-//     with nothing queued (DSN-07 decision 5). Pressing it opens the
-//     `<sb-disconnect-sheet>` (ui/src/lib/disconnectSheet.ts) with the two
-//     counts and the fate-of-the-data copy; `Keep connected` sends nothing,
-//     `Disconnect` calls the core's `disconnect` command (the key is deleted,
-//     the credential record cleared, all four switches off — the queue rows
-//     and every ride stay, Q42 = a) and the screen renders the answered status.
+//   - the `ATHLETE VALUES` block inside Intervals.icu's section (UI-49,
+//     SYNC-15, NFR-45): the overline `Athlete values`, the three-way contract
+//     control (`Off` / `Download` / `Two-way`, `cmp / segmented-3`, active =
+//     the DTO's `direction`, `Download` the default when enabled — the
+//     requirement governs over the frame's `Two-way` active, plan §6 item 1)
+//     and the athlete record line (`FTP 250 W · Local · 09:12`, or `FTP 200 W
+//     · Default`). A press writes the direction (`set_athlete_value_direction {
+//     direction }`) and moves the destination's `metadata` switch with it
+//     (`set_sync_switch "metadata"`): the control is the one SYNC-15 setting,
+//     and D-V4-8's switch is the gate of the path — with the switch off the
+//     control would be inert (Q49 = a keeps the four toggle rows off the
+//     screen). Switching it on then runs one athlete-value read
+//     (`sync_athlete_values {}`) so a remote value arrives as a proposal;
+//     switching to `Off` stops both directions and deletes nothing. A proposal
+//     on the table shows the entry row `Intervals.icu proposes FTP 270 W ·
+//     Review ›` which opens the `<sb-athlete-value-dialog>`
+//     (ui/src/lib/athleteValueDialog.ts): the value, its source and timestamp,
+//     the conflict statement (both values with their timestamps, the newer
+//     word and `The local value stays until you accept`), `Accept`
+//     (`accept_athlete_value_proposal {}` — an ordinary confirmed FTP write
+//     through WKT-16's path) and `Decline` (`decline_athlete_value_proposal
+//     {}` — the stored value untouched). A refused answer stays in the dialog;
+//   - the `Garmin Connect` section and its queue row (UI-49, SYNC-10; issue
+//     455): the pull-only destination of the status's `garminImport` record —
+//     its personal API key line, its state word with the tone bubble and the
+//     fixed identity line `Pull-only · JSON, FIT`, no upload switch — and,
+//     once the destination is configured or a run is recorded, its queue row
+//     (`Garmin Connect`, the last import run's counts and instant). The
+//     master's `Importing` chip and its `12 of 40 · cancel?` progress have no
+//     bearer (BE-83's import is one-shot; RC-11 carries no progress or cancel
+//     type — plan §6 item 17);
+//   - `Disconnect` per provider (UI-41, SYNC-16, Q42 = a; issue 455): the one
+//     global bottom footer is gone. Every provider's section carries its own
+//     `Disconnect · N rides unsynced` (or plain `Disconnect`) from THAT
+//     destination's queue count, drawn only while the provider holds a
+//     credential. Pressing it opens the `<sb-disconnect-sheet>`
+//     (ui/src/lib/disconnectSheet.ts) scoped to it — title `Disconnect
+//     <provider>?`, that provider's counts and its own footnote — and
+//     `Disconnect` calls `disconnect { destination }` (that provider's key is
+//     deleted, its credential record cleared, its four switches off; every
+//     other provider, the queue rows and every ride stay). `Keep connected`
+//     sends nothing; the screen renders the answered status.
 //
 // Reads: `sync_status()` on mount; `sync_now()` + `sync_status()` on `Sync
 // now`; `set_sync_switch()` (+ `sync_earlier_count()` /
-// `enqueue_earlier_rides()`) on the switch; `set_credential()` then
-// `probe_credential()` on `Save key`; `set_field_mapping()` on a Field mapping
-// switch; `set_sync_switch("metadata")` + `set_athlete_value_direction()` (+
-// `sync_athlete_values()`) on the ATHLETE VALUES control;
-// `accept_athlete_value_proposal()` / `decline_athlete_value_proposal()` on
-// the proposal dialog; `disconnect()` on the Disconnect sheet's confirm.
+// `enqueue_earlier_rides()`) on the switch; `set_credential(destination, …)`
+// then `probe_credential(destination)` on `Save key` / `Save token`;
+// `set_field_mapping()` on a Field mapping switch; `set_sync_switch("metadata")`
+// + `set_athlete_value_direction()` (+ `sync_athlete_values()`) on the ATHLETE
+// VALUES control; `accept_athlete_value_proposal()` /
+// `decline_athlete_value_proposal()` on the proposal dialog;
+// `disconnect(destination)` on the Disconnect sheet's confirm.
 // Loading and error are the contract EmptyState; Retry re-reads. Late answers
 // are dropped by a generation token.
 //
@@ -131,14 +137,16 @@
 // print `synced 4 min ago`; the DTO carries no clock, so the screen prints
 // `synced HH:MM` (24-hour, the operator convention). Neither `12 Sync` nor
 // `L10 Sync` draws a credential entry; the trigger line is added under the
-// destination (UI-38). The DTO carries no HTTP status on the credential
-// record, so the rejected state prints the master's `HTTP 401`.
+// destination (UI-38) and moved into each provider's section by issue 455.
+// The DTO carries no HTTP status on the credential record, so the rejected
+// state prints the master's `HTTP 401`. The 12 Sync master draws one global
+// `action-disconnect` footer; issue 455 replaces it with one Disconnect per
+// provider section.
 //
 // Every colour, type step, radius and spacing resolves from the token layer;
 // no colour literal, no new token.
 
 import "./Sync.css";
-import "../lib/compactFooterBar.css";
 import { EmptyState } from "../components/EmptyState";
 import { QueueRow } from "../components/QueueRow";
 import { ScreenHeaderPhone } from "../components/ScreenHeaderPhone";
@@ -198,6 +206,10 @@ import {
   athleteDirectionIndex,
   athleteDirectionWord,
   athleteRecordText,
+  credentialLineLabel,
+  credentialRecordOf,
+  credentialReplaceLabel,
+  credentialSaveLabel,
   credentialStateOf,
   credentialSummaryText,
   destinationIdentityText,
@@ -206,8 +218,11 @@ import {
   garminQueueRowMeta,
   garminQueueRowVisible,
   proposalEntryLabel,
+  providerOf,
   stateWordLabel,
-  type AthleteDirectionWord
+  SYNC_PROVIDERS,
+  type AthleteDirectionWord,
+  type SyncProvider
 } from "../lib/syncWords";
 import {
   UPLOAD_FAILED_ACTIONS,
@@ -256,11 +271,14 @@ export const SYNC_ACTIONS = {
  * import for its callers and tests.
  */
 export {
+  credentialLineLabel,
+  credentialRecordOf,
   credentialStateOf,
   credentialSummaryText,
   destinationIdentityText,
   destinationLabel,
   fieldMappingEntryLabel,
+  providerOf,
   stateWordLabel
 };
 
@@ -403,13 +421,14 @@ export function promptTitle(count: number): string {
 }
 
 /**
- * The `Disconnect` button's label (UI-41, DSN-07 decision 5): `Disconnect ·
- * 2 rides unsynced` from `SyncStatusDto.queuedCount`, plain `Disconnect` when
- * nothing waits — the label carries the count so the sheet is never the first
- * warning.
+ * The `Disconnect` button's label (UI-41, DSN-07 decision 5; issue 455 per
+ * provider): `Disconnect · 2 rides unsynced` from THAT destination's queued
+ * count, plain `Disconnect` when nothing waits — the label carries the count
+ * so the sheet is never the first warning. The destination's own section
+ * draws it; Intervals.icu is the default so the helper keeps its UI-41 shape.
  */
-export function disconnectLabel(dto: SyncStatusDto): string {
-  const queued = countOrZero(dto.queuedCount);
+export function disconnectLabel(dto: SyncStatusDto, destination: string = "intervals"): string {
+  const queued = destinationCounts(dto, destination).queued;
   const label = t("screens.sync.disconnect.label");
   if (queued === 0) return label;
   const word =
@@ -419,11 +438,37 @@ export function disconnectLabel(dto: SyncStatusDto): string {
   return `${label}${t("screens.sync.line.separator")}${queued} ${word}`;
 }
 
-/** The credential trigger line's action label: `Save key` or `Replace key`. */
-export function credentialActionLabel(dto: SyncStatusDto): string {
-  return credentialStateOf(dto) === "none"
-    ? t("screens.sync.credential.saveKey")
-    : t("screens.sync.credential.replaceKey");
+/**
+ * One provider's queue counts for its own Disconnect sheet (issue 455):
+ * Intervals.icu's are the status's aggregate `queuedCount` / `conflictCount`
+ * (the core counts its queue); Strava's come from its destination row
+ * (`queuedCount`) and its own conflict rows; Garmin Connect is pull-only and
+ * carries only the queue rows that name it. The screen adds no arithmetic
+ * beyond counting the DTO's rows.
+ */
+export function destinationCounts(
+  dto: SyncStatusDto,
+  destination: string
+): { queued: number; conflicts: number } {
+  if (providerOf(destination) === "intervals") {
+    return { queued: countOrZero(dto.queuedCount), conflicts: countOrZero(dto.conflictCount) };
+  }
+  const rows = Array.isArray(dto.queue) ? dto.queue : [];
+  const mine = rows.filter((row) => row.destination === destination);
+  const conflicts = mine.filter((row) => row.state === "conflict").length;
+  if (destination === "strava") {
+    const row = destinationRow(dto, "strava");
+    const queued = row === null ? mine.length : countOrZero(row.queuedCount);
+    return { queued, conflicts };
+  }
+  return { queued: mine.length, conflicts };
+}
+
+/** The credential trigger line's action label: `Save key`/`Save token` or `Replace …`. */
+export function credentialActionLabel(dto: SyncStatusDto, destination: string = "intervals"): string {
+  return credentialStateOf(dto, destination) === "none"
+    ? credentialSaveLabel(destination)
+    : credentialReplaceLabel(destination);
 }
 
 /**
@@ -460,6 +505,44 @@ export function displayedState(dto: SyncStatusDto, probeOutcome: SyncProbeOutcom
   return dto.state;
 }
 
+/** One provider's state word from the status DTO (issue 455): Intervals.icu is
+ * the status's own word, Strava its destination row's, Garmin Connect its
+ * import record's. "" when the status carries no such destination. */
+export function destinationStateOf(dto: SyncStatusDto, destination: string): string {
+  if (destination === "strava") return destinationRow(dto, "strava")?.state ?? "";
+  if (destination === "garmin") return dto.garminImport?.state ?? "";
+  return dto.state;
+}
+
+/** The connection attempt of one provider: its outcome word and redacted reason. */
+export interface SyncProbeState {
+  readonly destination: SyncProvider;
+  readonly outcome: SyncProbeOutcome;
+  readonly error: string;
+}
+
+/**
+ * The state word one provider's row shows: an attempt on THAT destination that
+ * ended `rejected` or `failed` shows the existing `failed` state (Operator
+ * finding V17-3, per provider since issue 455); an attempt on another
+ * destination leaves this row's word alone. Otherwise the DTO's own word for
+ * the destination — the screen invents nothing.
+ */
+export function displayedDestinationState(
+  dto: SyncStatusDto,
+  destination: string,
+  probe: SyncProbeState | null
+): string {
+  if (
+    probe !== null &&
+    probe.destination === destination &&
+    (probe.outcome === "failed" || probe.outcome === "rejected")
+  ) {
+    return "failed";
+  }
+  return destinationStateOf(dto, destination);
+}
+
 /** True while a background task runs: the connection attempt, an upload, `Sync now` or a write. */
 export function screenBusy(
   dto: SyncStatusDto,
@@ -478,6 +561,28 @@ export function isKeystoreUnavailable(error: ErrorDto): boolean {
   return error.message.toLowerCase().includes("secret store unavailable");
 }
 
+/**
+ * One provider's section (issue 455): its destination row (state word, tone
+ * bubble, spinner and identity line), its own credential line
+ * (`API key` / `OAuth access token` / `Personal API key` with the
+ * `Save …`/`Replace …` action) and its own `Disconnect`. The provider's
+ * options (ATHLETE VALUES and the upload switch, the Field mapping entry)
+ * hang inside this section — nothing of one provider sits outside it.
+ */
+interface ProviderParts {
+  readonly section: HTMLElement;
+  readonly row: HTMLDivElement;
+  readonly name: HTMLSpanElement;
+  readonly spinner: HTMLSpanElement;
+  readonly state: HTMLSpanElement;
+  readonly identity: HTMLSpanElement;
+  readonly credential: HTMLDivElement;
+  readonly credentialLabel: HTMLSpanElement;
+  readonly credentialValue: HTMLSpanElement;
+  readonly credentialAction: HTMLButtonElement;
+  readonly disconnect: HTMLButtonElement;
+}
+
 interface SyncParts {
   readonly header: ScreenHeaderPhone;
   readonly body: HTMLDivElement;
@@ -485,23 +590,7 @@ interface SyncParts {
   readonly stateLine: HTMLParagraphElement;
   readonly destinationsLabel: SectionLabel;
   readonly destinations: HTMLDivElement;
-  readonly destination: HTMLDivElement;
-  readonly destinationName: HTMLSpanElement;
-  readonly spinner: HTMLSpanElement;
-  readonly destinationState: HTMLSpanElement;
-  readonly destinationSynced: HTMLSpanElement;
-  readonly stravaDestination: HTMLDivElement;
-  readonly stravaName: HTMLSpanElement;
-  readonly stravaState: HTMLSpanElement;
-  readonly stravaIdentity: HTMLSpanElement;
-  readonly garminDestination: HTMLDivElement;
-  readonly garminName: HTMLSpanElement;
-  readonly garminState: HTMLSpanElement;
-  readonly garminIdentity: HTMLSpanElement;
-  readonly credential: HTMLDivElement;
-  readonly credentialLabel: HTMLSpanElement;
-  readonly credentialValue: HTMLSpanElement;
-  readonly credentialAction: HTMLButtonElement;
+  readonly providers: Readonly<Record<SyncProvider, ProviderParts>>;
   readonly fieldMappingEntry: HTMLButtonElement;
   readonly athlete: HTMLDivElement;
   readonly athleteLabel: SectionLabel;
@@ -514,8 +603,6 @@ interface SyncParts {
   readonly queueEmpty: HTMLParagraphElement;
   readonly auditLink: HTMLButtonElement;
   readonly actionError: HTMLParagraphElement;
-  readonly disconnectFooter: HTMLDivElement;
-  readonly disconnectButton: HTMLButtonElement;
   readonly loading: EmptyState;
   readonly errorView: EmptyState;
   readonly question: QuestionDialog;
@@ -538,10 +625,12 @@ export class ScreenSync extends SbElement {
   #actionError: string | null = null;
   #promptCount: number | null = null;
   #credentialOpen = false;
+  #credentialDestination: SyncProvider = "intervals";
   #credentialEntry = false;
   #credentialSaving = false;
   #credentialRefusal = "";
   #probing = false;
+  #probeDestination: SyncProvider | null = null;
   #probeOutcome: SyncProbeOutcome | null = null;
   #probeError = "";
   #conflictRideId: string | null = null;
@@ -550,6 +639,7 @@ export class ScreenSync extends SbElement {
   #sheetBusy = false;
   #sheetFailure = "";
   #disconnectOpen = false;
+  #disconnectDestination: SyncProvider = "intervals";
   #disconnectBusy = false;
   #disconnectFailure = "";
   #fieldMappingOpen = false;
@@ -646,6 +736,21 @@ export class ScreenSync extends SbElement {
     return this.#probing;
   }
 
+  /** The provider whose credential surface is open (`intervals` until one opens). */
+  get credentialDestination(): SyncProvider {
+    return this.#credentialDestination;
+  }
+
+  /** The provider the running connection attempt probes, or null. */
+  get probeDestination(): SyncProvider | null {
+    return this.#probeDestination;
+  }
+
+  /** The provider the open Disconnect sheet is scoped to (`intervals` by default). */
+  get disconnectDestination(): SyncProvider {
+    return this.#disconnectDestination;
+  }
+
   /** The connection attempt's outcome word, or null before one ran. */
   get probeOutcome(): SyncProbeOutcome | null {
     return this.#probeOutcome;
@@ -732,10 +837,12 @@ export class ScreenSync extends SbElement {
     this.#actionError = null;
     this.#promptCount = null;
     this.#credentialOpen = false;
+    this.#credentialDestination = "intervals";
     this.#credentialEntry = false;
     this.#credentialSaving = false;
     this.#credentialRefusal = "";
     this.#probing = false;
+    this.#probeDestination = null;
     this.#probeOutcome = null;
     this.#probeError = "";
     this.#conflictRideId = null;
@@ -744,6 +851,7 @@ export class ScreenSync extends SbElement {
     this.#sheetBusy = false;
     this.#sheetFailure = "";
     this.#disconnectOpen = false;
+    this.#disconnectDestination = "intervals";
     this.#disconnectBusy = false;
     this.#disconnectFailure = "";
     this.#fieldMappingOpen = false;
@@ -820,17 +928,29 @@ export class ScreenSync extends SbElement {
     this.requestRender();
   }
 
-  /** The status the screen draws: a failed/rejected probe shows `failed` (V17-3). */
+  /** The status the screen draws: a failed/rejected probe of the Intervals.icu
+   * destination shows `failed` (V17-3); every provider's own row reads its own
+   * attempt through `displayedDestinationState` (issue 455). */
   private shownStatus(dto: SyncStatusDto): SyncStatusDto {
-    const state = displayedState(dto, this.#probeOutcome);
+    const outcome = this.#probeDestination === "intervals" ? this.#probeOutcome : null;
+    const state = displayedState(dto, outcome);
     return state === dto.state ? dto : { ...dto, state };
   }
 
   /** Clear the connection attempt's answer (before a fresh read or command). */
   private clearProbe(): void {
     this.#probing = false;
+    this.#probeDestination = null;
     this.#probeOutcome = null;
     this.#probeError = "";
+  }
+
+  /** The connection attempt one provider's row currently carries, or null. */
+  private probeState(destination: SyncProvider): SyncProbeState | null {
+    if (this.#probeDestination !== destination) return null;
+    const outcome = this.#probeOutcome;
+    if (outcome === null) return null;
+    return { destination, outcome, error: this.#probeError };
   }
 
   /** `Sync now`: `sync_now()` then re-read `sync_status()` (the card's flow). */
@@ -960,13 +1080,14 @@ export class ScreenSync extends SbElement {
     this.requestRender();
   }
 
-  // ---- credential surface (UI-38, SYNC-09, Q41 = a) -------------------------
+  // ---- credential surface (UI-38, SYNC-09, Q41 = a; per provider #455) -------
 
-  /** Open the credential surface in the state the DTO's record names. */
-  private openCredential(): void {
+  /** Open one provider's credential surface in the state its record names. */
+  private openCredential(destination: SyncProvider): void {
     if (this.#dto === null || this.#busy) return;
+    this.#credentialDestination = destination;
     this.#credentialOpen = true;
-    this.#credentialEntry = credentialStateOf(this.#dto) === "none";
+    this.#credentialEntry = credentialStateOf(this.#dto, destination) === "none";
     this.#credentialSaving = false;
     this.#credentialRefusal = "";
     this.requestRender();
@@ -991,21 +1112,30 @@ export class ScreenSync extends SbElement {
     this.requestRender();
   }
 
+  /** The empty-field refusal word of one provider (`Enter the API key` / `… access token`). */
+  private requiredKeyText(destination: SyncProvider): string {
+    if (destination === "strava") return t("screens.sync.credential.strava.required");
+    if (destination === "garmin") return t("screens.sync.credential.garmin.required");
+    return t("screens.sync.credential.required");
+  }
+
   /**
    * `Save key`: read the typed key from the dialog, drop it from the DOM at
-   * once and call `set_credential { apiKey }`. The answer's status re-renders
-   * the saved (or rejected) record — the mask `••••` from the state word, no
-   * character of the key (V17-2). A keystore
-   * refusal (Q41 = a) states the catalogue line and keeps the entry form with
-   * `none`; any other refusal prints the core's own message.
+   * once and call `set_credential { destination, apiKey }` for the provider
+   * whose surface is open. The answer's status re-renders the saved (or
+   * rejected) record — the mask `••••` from the state word, no character of
+   * the key (V17-2). A keystore refusal (Q41 = a) states the catalogue line
+   * and keeps the entry form with `none`; any other refusal prints the core's
+   * own message.
    */
   private saveCredential(): void {
     if (this.#dto === null || this.#credentialSaving || !this.#credentialOpen) return;
+    const destination = this.#credentialDestination;
     // The surface is only open after render, so its parts (and dialog) exist.
     const dialog = (this.#parts as SyncParts).credentialDialog;
     const apiKey = dialog.keyValue;
     if (apiKey.trim() === "") {
-      this.#credentialRefusal = t("screens.sync.credential.required");
+      this.#credentialRefusal = this.requiredKeyText(destination);
       this.requestRender();
       return;
     }
@@ -1015,7 +1145,7 @@ export class ScreenSync extends SbElement {
     this.#credentialRefusal = "";
     this.clearProbe();
     this.requestRender();
-    setCredential(apiKey).then(
+    setCredential(destination, apiKey).then(
       (status) => {
         if (generation !== this.#generation || !this.isConnected) return;
         this.#credentialSaving = false;
@@ -1025,7 +1155,7 @@ export class ScreenSync extends SbElement {
         // connection attempt it starts next (Operator finding V17-3).
         this.#credentialOpen = false;
         this.applyDto(status);
-        this.startProbe(generation);
+        this.startProbe(generation, destination);
       },
       (error: unknown) => {
         if (generation !== this.#generation || !this.isConnected) return;
@@ -1040,23 +1170,26 @@ export class ScreenSync extends SbElement {
   }
 
   /**
-   * The connection attempt after a key was saved (Operator finding V17-3):
-   * `probe_credential {}` with the stored key — no ride uploaded. While it
-   * runs the state shows the spinner; an accepted key keeps the status (read
-   * after the probe), a 401/403 carries the rejected status (`HTTP 401`,
-   * `Paused`, `Replace key`), a network or other failure shows the existing
-   * failed state with its redacted reason.
+   * The connection attempt after a key was saved (Operator finding V17-3; per
+   * provider since issue 455): `probe_credential { destination }` with the
+   * stored key — no ride uploaded. While it runs that provider's row shows the
+   * spinner; an accepted key keeps the status (read after the probe), a
+   * 401/403 carries the rejected status (`HTTP 401`, `Paused`,
+   * `Replace key`), a network or other failure shows the existing failed state
+   * with its redacted reason in that destination's row.
    */
-  private startProbe(generation: number): void {
+  private startProbe(generation: number, destination: SyncProvider): void {
     this.#probing = true;
+    this.#probeDestination = destination;
     this.#probeOutcome = null;
     this.#probeError = "";
     this.requestRender();
-    probeCredential().then(
+    probeCredential(destination).then(
       (probe: SyncProbeDto) => {
         if (generation !== this.#generation || !this.isConnected) return;
         this.#probing = false;
         const outcome = normaliseProbeOutcome(probe?.outcome);
+        this.#probeDestination = destination;
         this.#probeOutcome = outcome;
         this.#probeError =
           outcome === "failed" && typeof probe?.errorText === "string" ? probe.errorText : "";
@@ -1067,6 +1200,7 @@ export class ScreenSync extends SbElement {
       (error: unknown) => {
         if (generation !== this.#generation || !this.isConnected) return;
         this.#probing = false;
+        this.#probeDestination = destination;
         this.#probeOutcome = "failed";
         this.#probeError = toErrorDto(error).message;
         this.requestRender();
@@ -1252,11 +1386,12 @@ export class ScreenSync extends SbElement {
     );
   }
 
-  // ---- the Disconnect sheet (UI-41, SYNC-16, Q42 = a) -----------------------
+  // ---- the Disconnect sheet (UI-41, SYNC-16, Q42 = a; per provider #455) ----
 
-  /** Open the Disconnect sheet on the current status's counts. */
-  private openDisconnect(): void {
+  /** Open the Disconnect sheet scoped to one provider and its own counts. */
+  private openDisconnect(destination: SyncProvider): void {
     if (this.#dto === null || this.#disconnectBusy) return;
+    this.#disconnectDestination = destination;
     this.#disconnectOpen = true;
     this.#disconnectFailure = "";
     this.requestRender();
@@ -1272,18 +1407,20 @@ export class ScreenSync extends SbElement {
   }
 
   /**
-   * `Disconnect`: call `disconnect()` (Q42 = a — the key is deleted, the
-   * credential record cleared, all four switches off; the queue rows and every
-   * ride stay). The sheet closes on the core's answer and the screen renders
-   * the answered status; a refusal stays in the open sheet.
+   * `Disconnect`: call `disconnect { destination }` for the provider the sheet
+   * names (Q42 = a — that provider's key is deleted, its credential record
+   * cleared, its four switches off; every other provider, the queue rows and
+   * every ride stay). The sheet closes on the core's answer and the screen
+   * renders the answered status; a refusal stays in the open sheet.
    */
   private confirmDisconnect(): void {
     if (!this.#disconnectOpen || this.#disconnectBusy || this.#dto === null) return;
     const generation = this.#generation;
+    const destination = this.#disconnectDestination;
     this.#disconnectBusy = true;
     this.#disconnectFailure = "";
     this.requestRender();
-    disconnect().then(
+    disconnect(destination).then(
       (status) => {
         if (generation !== this.#generation || !this.isConnected) return;
         this.#disconnectBusy = false;
@@ -1600,10 +1737,6 @@ export class ScreenSync extends SbElement {
     parts.actionError.hidden = errorLine === "";
     parts.actionError.textContent = errorLine;
 
-    parts.disconnectFooter.hidden = !ready;
-    parts.disconnectButton.textContent = ready && dto !== null ? disconnectLabel(dto) : "";
-    parts.disconnectButton.disabled = this.#disconnectBusy;
-
     this.renderPrompt(parts);
     this.renderCredential(parts);
     this.renderSheets(parts);
@@ -1619,38 +1752,9 @@ export class ScreenSync extends SbElement {
     parts.stateLine.hidden = this.#wide;
     parts.stateLine.textContent = aggregateStateLine(shown);
 
-    parts.destinationName.textContent = destinationLabel(dto.destination);
-    parts.destinationState.textContent = stateWordLabel(shown.state);
-    parts.destinationState.setAttribute("data-state", shown.state);
-    // The Devices pattern's bubble tone (Operator finding V17-4): synced is
-    // the success bubble, queued/conflict the waiting tone, failed the danger
-    // tone; `uploading`/`notConfigured` keep the state dot with no tone. The
-    // spinner beside the state marks running background work and steps the
-    // dot aside.
-    const tone = syncStateTone(shown.state);
-    if (tone === "") parts.destinationState.removeAttribute("data-tone");
-    else parts.destinationState.setAttribute("data-tone", tone);
-    parts.destination.setAttribute(
-      "data-busy",
-      screenBusy(dto, {
-        busy: this.#busy,
-        probing: this.#probing,
-        credentialSaving: this.#credentialSaving
-      })
-        ? "true"
-        : "false"
-    );
-    const synced = destinationSyncedText(dto);
-    parts.destinationSynced.hidden = synced === "";
-    parts.destinationSynced.textContent = synced;
-
-    parts.credentialLabel.textContent = t("screens.sync.credential.label");
-    parts.credentialValue.textContent = credentialSummaryText(dto);
-    parts.credentialValue.setAttribute("data-credential-state", credentialStateOf(dto));
-    parts.credentialAction.textContent = credentialActionLabel(dto);
-    parts.credentialAction.setAttribute("data-credential-state", credentialStateOf(dto));
-
-    this.renderDestinations(parts, dto);
+    for (const destination of SYNC_PROVIDERS) {
+      this.renderProvider(parts.providers[destination], dto, destination);
+    }
 
     this.renderAthleteValues(parts, dto);
 
@@ -1659,6 +1763,10 @@ export class ScreenSync extends SbElement {
       checked: rideUploadEnabled(dto),
       action: SYNC_ACTIONS.toggle
     });
+
+    const mappingLabel = fieldMappingLabel(dto);
+    parts.fieldMappingEntry.hidden = mappingLabel === "";
+    parts.fieldMappingEntry.textContent = mappingLabel;
 
     const rows = Array.isArray(dto.queue) ? dto.queue : [];
     const queueRows: QueueRow[] = rows.map((row) => this.createQueueRow(row));
@@ -1705,7 +1813,6 @@ export class ScreenSync extends SbElement {
   private createGarminQueueRow(garmin: GarminImportDto): QueueRow {
     const el = document.createElement("sb-queue-row") as QueueRow;
     el.classList.add("sb-screen-sync__row", "sb-screen-sync__garmin-row");
-    el.setAttribute("data-destination", "garmin");
     el.applyProps({
       label: destinationLabel("garmin"),
       meta: garminQueueRowMeta(garmin),
@@ -1774,12 +1881,14 @@ export class ScreenSync extends SbElement {
     });
   }
 
-  /** Feed the credential surface from the DTO's record and the screen's mode. */
+  /** Feed the credential surface from the provider's record and the screen's mode. */
   private renderCredential(parts: SyncParts): void {
     const dto = this.#dto;
     if (!this.#credentialOpen || dto === null) return;
+    const destination = this.#credentialDestination;
     parts.credentialDialog.applyProps({
-      state: credentialStateOf(dto),
+      destination,
+      state: credentialStateOf(dto, destination),
       entry: this.#credentialEntry,
       saving: this.#credentialSaving,
       refusal: this.#credentialRefusal
@@ -1811,61 +1920,85 @@ export class ScreenSync extends SbElement {
     }
   }
 
+  /** True when the status carries this provider at all (its section is drawn). */
+  private providerVisible(dto: SyncStatusDto, destination: SyncProvider): boolean {
+    if (destination === "intervals") return true;
+    if (destination === "strava") return destinationRow(dto, "strava") !== null;
+    return dto.garminImport !== null && dto.garminImport !== undefined;
+  }
+
   /**
-   * The second destination row and the Field mapping entry row (UI-48,
-   * SYNC-11/12; DSN-07 2026-12-12): the Strava row prints its own state word
-   * with the same tone bubble and the identity line of its newest upload
-   * (`upload 2847193642 · ride 8f3c2a1b`, or `synced HH:MM` before the first
-   * upload). The row is hidden when the status carries no Strava entry. The
-   * entry row prints `Field mapping · Strava · 3 of 4` from the core's counts
-   * and is hidden when the status carries no mapping record.
+   * The identity line of one provider's row: Intervals.icu prints
+   * `synced HH:MM` from `lastSyncedAtEpochMs`; Strava the identity of its
+   * newest upload (`upload 2847193642 · ride 8f3c2a1b`, or `synced HH:MM`
+   * before the first); Garmin Connect its fixed `Pull-only · JSON, FIT`. Only
+   * called for a visible provider, so the Strava row exists then.
    */
-  private renderDestinations(parts: SyncParts, dto: SyncStatusDto): void {
-    const strava = destinationRow(dto, FIELD_MAPPING_DESTINATION);
-    parts.stravaDestination.hidden = strava === null;
-    parts.stravaName.textContent = destinationLabel(FIELD_MAPPING_DESTINATION);
-    if (strava === null) {
-      parts.stravaState.textContent = "";
-      parts.stravaState.removeAttribute("data-state");
-      parts.stravaState.removeAttribute("data-tone");
-      parts.stravaIdentity.hidden = true;
-      parts.stravaIdentity.textContent = "";
-    } else {
-      parts.stravaState.textContent = stateWordLabel(strava.state);
-      parts.stravaState.setAttribute("data-state", strava.state);
-      const tone = syncStateTone(strava.state);
-      if (tone === "") parts.stravaState.removeAttribute("data-tone");
-      else parts.stravaState.setAttribute("data-tone", tone);
-      const identity = destinationIdentityText(strava);
-      parts.stravaIdentity.hidden = identity === "";
-      parts.stravaIdentity.textContent = identity;
+  private providerIdentityText(dto: SyncStatusDto, destination: SyncProvider): string {
+    if (destination === "intervals") return destinationSyncedText(dto);
+    if (destination === "strava") {
+      return destinationIdentityText(destinationRow(dto, "strava") as SyncDestinationRowDto);
     }
+    return t("screens.sync.destinations.pullOnly");
+  }
 
-    const label = fieldMappingLabel(dto);
-    parts.fieldMappingEntry.hidden = label === "";
-    parts.fieldMappingEntry.textContent = label;
-
-    // The `Garmin Connect` tile (UI-49, SYNC-10): the pull-only destination's
-    // state word, tone bubble and its fixed identity line `Pull-only · JSON,
-    // FIT`. Hidden when the status carries no Garmin record.
-    const garmin = dto.garminImport ?? null;
-    parts.garminDestination.hidden = garmin === null;
-    parts.garminName.textContent = destinationLabel("garmin");
-    if (garmin === null) {
-      parts.garminState.textContent = "";
-      parts.garminState.removeAttribute("data-state");
-      parts.garminState.removeAttribute("data-tone");
-      parts.garminIdentity.hidden = true;
-      parts.garminIdentity.textContent = "";
-    } else {
-      parts.garminState.textContent = stateWordLabel(garmin.state);
-      parts.garminState.setAttribute("data-state", garmin.state);
-      const tone = syncStateTone(garmin.state);
-      if (tone === "") parts.garminState.removeAttribute("data-tone");
-      else parts.garminState.setAttribute("data-tone", tone);
-      parts.garminIdentity.hidden = false;
-      parts.garminIdentity.textContent = t("screens.sync.destinations.pullOnly");
+  /** True while background work belongs to this provider's row (spinner). */
+  private providerBusy(dto: SyncStatusDto, destination: SyncProvider): boolean {
+    const probing = this.#probing && this.#probeDestination === destination;
+    const saving =
+      this.#credentialSaving && this.#credentialOpen && this.#credentialDestination === destination;
+    if (destination === "intervals") {
+      return screenBusy(dto, { busy: this.#busy, probing, credentialSaving: saving });
     }
+    const state = destinationStateOf(dto, destination);
+    return probing || saving || state === "uploading";
+  }
+
+  /**
+   * One provider's section (issue 455; Operator findings 1-4): the destination
+   * row (name, state word with its tone bubble and spinner, the identity
+   * line), the provider's own credential line (`API key` / `OAuth access
+   * token` / `Personal API key` with its `Save …`/`Replace …` action) and its
+   * own `Disconnect`, shown only while a credential is stored. A provider the
+   * status does not carry is not drawn.
+   */
+  private renderProvider(parts: ProviderParts, dto: SyncStatusDto, destination: SyncProvider): void {
+    const visible = this.providerVisible(dto, destination);
+    parts.section.hidden = !visible;
+    parts.name.textContent = destinationLabel(
+      destination === "intervals" ? dto.destination : destination
+    );
+    const state = displayedDestinationState(dto, destination, this.probeState(destination));
+    parts.state.textContent = visible ? stateWordLabel(state) : "";
+    if (visible) parts.state.setAttribute("data-state", state);
+    else parts.state.removeAttribute("data-state");
+    // The Devices pattern's bubble tone (Operator finding V17-4): synced is
+    // the success bubble, queued/conflict the waiting tone, failed the danger
+    // tone; `uploading`/`notConfigured` keep the state dot with no tone. The
+    // spinner beside the state marks running background work and steps the
+    // dot aside.
+    const tone = syncStateTone(state);
+    if (tone === "" || !visible) parts.state.removeAttribute("data-tone");
+    else parts.state.setAttribute("data-tone", tone);
+    parts.row.setAttribute(
+      "data-busy",
+      visible && this.providerBusy(dto, destination) ? "true" : "false"
+    );
+    const identity = visible ? this.providerIdentityText(dto, destination) : "";
+    parts.identity.hidden = identity === "";
+    parts.identity.textContent = identity;
+
+    const credentialState = credentialStateOf(dto, destination);
+    parts.credentialLabel.textContent = credentialLineLabel(destination);
+    parts.credentialValue.textContent = visible ? credentialSummaryText(dto, destination) : "";
+    parts.credentialValue.setAttribute("data-credential-state", credentialState);
+    parts.credentialAction.hidden = !visible;
+    parts.credentialAction.textContent = visible ? credentialActionLabel(dto, destination) : "";
+    parts.credentialAction.setAttribute("data-credential-state", credentialState);
+    parts.disconnect.hidden = !visible || credentialState === "none";
+    parts.disconnect.disabled = this.#disconnectBusy;
+    parts.disconnect.textContent = visible ? disconnectLabel(dto, destination) : "";
+    parts.disconnect.setAttribute("data-credential-state", credentialState);
   }
 
   /** Feed the open Field mapping sheet the status's mapping record. */
@@ -1879,15 +2012,18 @@ export class ScreenSync extends SbElement {
     parts.fieldMappingSheet.setMapping(dto.fieldMapping ?? null);
   }
 
-  /** Feed the open Disconnect sheet the two counts of the status. */
+  /** Feed the open Disconnect sheet its provider and that provider's two counts. */
   private renderDisconnect(parts: SyncParts): void {
     const dto = this.#dto;
     if (!this.#disconnectOpen || dto === null) return;
+    const destination = this.#disconnectDestination;
+    parts.disconnectSheet.setDestination(destination);
     parts.disconnectSheet.applyProps({
       busy: this.#disconnectBusy,
       failure: this.#disconnectFailure
     });
-    parts.disconnectSheet.setCounts(dto.queuedCount, dto.conflictCount);
+    const counts = destinationCounts(dto, destination);
+    parts.disconnectSheet.setCounts(counts.queued, counts.conflicts);
   }
 
   /** Attach the layout's children, plus the open dialogs. */
@@ -1906,20 +2042,11 @@ export class ScreenSync extends SbElement {
     }:${proposal ? "p" : ""}`;
     if (arrangement === this.#arrangement) return;
     this.#arrangement = arrangement;
-    // ISSUE-438: the pinned compact footer bar is the screen's last flow
-    // child, outside the padded body, so its containing block is the whole
-    // screen height (a footer inside the body's bottom padding would stop
-    // short of the viewport bottom). The wide L10 composition keeps the
-    // control at the right edge of the content column, where the body's
-    // `max-inline-size` puts it (the frame's 200 x 40 at the column edge).
-    if (this.#wide) {
-      if (parts.disconnectFooter.parentElement !== parts.content) {
-        parts.content.append(parts.disconnectFooter);
-      }
-    }
-    const children: HTMLElement[] = this.#wide
-      ? [parts.body]
-      : [parts.header, parts.body, parts.disconnectFooter];
+    // The phone composition is the header over the body; the Disconnect action
+    // lives in each provider's own section (#455), so the screen carries no
+    // global footer bar any more. The wide L10 composition attaches only the
+    // body — the LaptopShell owns the header.
+    const children: HTMLElement[] = this.#wide ? [parts.body] : [parts.header, parts.body];
     if (prompt) children.push(parts.question);
     if (credential) children.push(parts.credentialDialog);
     if (conflict) children.push(parts.conflictSheet);
@@ -1946,64 +2073,83 @@ export class ScreenSync extends SbElement {
     const stateLine = document.createElement("p");
     stateLine.className = "sb-screen-sync__state-line";
 
-    const destination = document.createElement("div");
-    destination.className = "sb-screen-sync__destination";
-    destination.setAttribute("data-destination", "intervals");
-    const destinationName = document.createElement("span");
-    destinationName.className = "sb-screen-sync__destination-name";
-    // The background-work spinner (Operator finding V17-4, the Pair screen's
-    // `sb-screen-pair__spinner` pattern): shown beside the state word while
-    // the connection attempt, an upload or `Sync now` runs; CSS-gated on the
-    // destination line's `data-busy`.
-    const spinner = document.createElement("span");
-    spinner.className = "sb-screen-sync__spinner";
-    spinner.setAttribute("aria-hidden", "true");
-    const destinationState = document.createElement("span");
-    destinationState.className = "sb-screen-sync__destination-state";
-    const destinationSynced = document.createElement("span");
-    destinationSynced.className = "sb-screen-sync__destination-synced";
-    destination.append(destinationName, spinner, destinationState, destinationSynced);
+    // The three provider sections (#455; Operator findings 1-4): each is one
+    // `section.sb-screen-sync__provider[data-destination]` holding its own
+    // destination row, its own credential line and its own Disconnect; the
+    // provider's options are appended into its section below.
+    const makeProvider = (destination: SyncProvider): ProviderParts => {
+      const section = document.createElement("section");
+      section.className = "sb-screen-sync__provider";
+      section.setAttribute("data-destination", destination);
 
-    // The `DESTINATIONS` block of the screen (UI-48, DSN-07 2026-12-12): the
-    // overline and the two destination rows — Intervals.icu (the row above,
-    // with its credential line) and Strava (its own state word and the
-    // identity line of its newest upload).
+      const row = document.createElement("div");
+      row.className = "sb-screen-sync__destination";
+      const name = document.createElement("span");
+      name.className = "sb-screen-sync__destination-name";
+      // The background-work spinner (Operator finding V17-4, the Pair screen's
+      // `sb-screen-pair__spinner` pattern): shown beside the state word while
+      // the connection attempt, an upload or `Sync now` runs; CSS-gated on the
+      // destination line's `data-busy`.
+      const spinner = document.createElement("span");
+      spinner.className = "sb-screen-sync__spinner";
+      spinner.setAttribute("aria-hidden", "true");
+      const state = document.createElement("span");
+      state.className = "sb-screen-sync__destination-state";
+      const identity = document.createElement("span");
+      identity.className = "sb-screen-sync__destination-synced";
+      identity.hidden = true;
+      row.append(name, spinner, state, identity);
+
+      const credential = document.createElement("div");
+      credential.className = "sb-screen-sync__credential";
+      const credentialLabel = document.createElement("span");
+      credentialLabel.className = "sb-screen-sync__credential-label";
+      const credentialValue = document.createElement("span");
+      credentialValue.className = "sb-screen-sync__credential-value";
+      const credentialAction = document.createElement("button");
+      credentialAction.type = "button";
+      credentialAction.className = "sb-screen-sync__credential-action";
+      credentialAction.addEventListener("click", this.onCredentialClick);
+      credential.append(credentialLabel, credentialValue, credentialAction);
+
+      // The provider's own Disconnect (issue 455; UI-41's sheet scoped to it):
+      // drawn only while the provider holds a credential.
+      const disconnect = document.createElement("button");
+      disconnect.type = "button";
+      disconnect.className = "sb-screen-sync__disconnect";
+      disconnect.hidden = true;
+      disconnect.addEventListener("click", this.onDisconnectClick);
+
+      section.append(row, credential);
+      return {
+        section,
+        row,
+        name,
+        spinner,
+        state,
+        identity,
+        credential,
+        credentialLabel,
+        credentialValue,
+        credentialAction,
+        disconnect
+      };
+    };
+    const intervals = makeProvider("intervals");
+    const strava = makeProvider("strava");
+    const garmin = makeProvider("garmin");
+    strava.section.hidden = true;
+    garmin.section.hidden = true;
+
+    // The `DESTINATIONS` block of the screen (UI-48, DSN-07 2026-12-12; per
+    // provider since #455): the overline and the three provider sections.
     const destinationsLabel = document.createElement("sb-section-label") as SectionLabel;
     destinationsLabel.classList.add("sb-screen-sync__destinations-label");
     destinationsLabel.applyProps({ label: t("screens.sync.destinations.label") });
 
     const destinations = document.createElement("div");
     destinations.className = "sb-screen-sync__destinations";
-
-    const stravaDestination = document.createElement("div");
-    stravaDestination.className = "sb-screen-sync__destination sb-screen-sync__destination--strava";
-    stravaDestination.setAttribute("data-destination", "strava");
-    stravaDestination.hidden = true;
-    const stravaName = document.createElement("span");
-    stravaName.className = "sb-screen-sync__destination-name";
-    const stravaState = document.createElement("span");
-    stravaState.className = "sb-screen-sync__destination-state";
-    const stravaIdentity = document.createElement("span");
-    stravaIdentity.className = "sb-screen-sync__destination-synced";
-    stravaIdentity.hidden = true;
-    stravaDestination.append(stravaName, stravaState, stravaIdentity);
-
-    // The `Garmin Connect` tile (UI-49, SYNC-10): the pull-only destination —
-    // its state word and the fixed identity line `Pull-only · JSON, FIT`.
-    const garminDestination = document.createElement("div");
-    garminDestination.className = "sb-screen-sync__destination sb-screen-sync__destination--garmin";
-    garminDestination.setAttribute("data-destination", "garmin");
-    garminDestination.hidden = true;
-    const garminName = document.createElement("span");
-    garminName.className = "sb-screen-sync__destination-name";
-    const garminState = document.createElement("span");
-    garminState.className = "sb-screen-sync__destination-state";
-    const garminIdentity = document.createElement("span");
-    garminIdentity.className = "sb-screen-sync__destination-synced";
-    garminIdentity.hidden = true;
-    garminDestination.append(garminName, garminState, garminIdentity);
-
-    destinations.append(destination, stravaDestination, garminDestination);
+    destinations.append(intervals.section, strava.section, garmin.section);
 
     // The `Field mapping · Strava · 3 of 4` entry row (UI-48, SYNC-12): a
     // native button on the 44 px target floor, brand-toned text action like
@@ -2037,17 +2183,13 @@ export class ScreenSync extends SbElement {
     const toggle = document.createElement("sb-toggle-row") as ToggleRow;
     toggle.classList.add("sb-screen-sync__toggle");
 
-    const credential = document.createElement("div");
-    credential.className = "sb-screen-sync__credential";
-    const credentialLabel = document.createElement("span");
-    credentialLabel.className = "sb-screen-sync__credential-label";
-    const credentialValue = document.createElement("span");
-    credentialValue.className = "sb-screen-sync__credential-value";
-    const credentialAction = document.createElement("button");
-    credentialAction.type = "button";
-    credentialAction.className = "sb-screen-sync__credential-action";
-    credentialAction.addEventListener("click", this.onCredentialClick);
-    credential.append(credentialLabel, credentialValue, credentialAction);
+    // A provider's own options hang inside its own section (#455):
+    // Intervals.icu keeps ATHLETE VALUES and the `Ride upload` switch, Strava
+    // its Field mapping entry, Garmin Connect is pull-only and has neither —
+    // then that provider's own Disconnect closes the section.
+    intervals.section.append(athlete, toggle, intervals.disconnect);
+    strava.section.append(fieldMappingEntry, strava.disconnect);
+    garmin.section.append(garmin.disconnect);
 
     const queueLabel = document.createElement("sb-section-label") as SectionLabel;
     queueLabel.classList.add("sb-screen-sync__queue-label");
@@ -2074,33 +2216,13 @@ export class ScreenSync extends SbElement {
     actionError.setAttribute("role", "alert");
     actionError.hidden = true;
 
-    // The `Disconnect · N rides unsynced` destructive button (UI-41, Q42 = a):
-    // a native button in the body's footer, full width on the phone and a
-    // 200 px block at the wide right edge; it opens the Disconnect sheet.
-    const disconnectFooter = document.createElement("div");
-    // The shared compact pin (ISSUE-438): `Disconnect` keeps its bar on the
-    // screen bottom while the body scrolls. The element is attached by
-    // `compose()` — as the screen's last flow child in the compact/medium
-    // composition, and at the right edge of the content column in the wide one.
-    disconnectFooter.className = "sb-screen-sync__footer sb-compact-footer-bar";
-    disconnectFooter.hidden = true;
-    const disconnectButton = document.createElement("button");
-    disconnectButton.type = "button";
-    disconnectButton.className = "sb-screen-sync__disconnect";
-    disconnectButton.addEventListener("click", this.onDisconnectClick);
-    disconnectFooter.append(disconnectButton);
-
     content.append(
       stateLine,
       destinationsLabel,
       destinations,
-      credential,
-      fieldMappingEntry,
-      toggle,
       queueLabel,
       queue,
       queueEmpty,
-      athlete,
       auditLink,
       actionError
     );
@@ -2143,23 +2265,7 @@ export class ScreenSync extends SbElement {
       stateLine,
       destinationsLabel,
       destinations,
-      destination,
-      destinationName,
-      spinner,
-      destinationState,
-      destinationSynced,
-      stravaDestination,
-      stravaName,
-      stravaState,
-      stravaIdentity,
-      garminDestination,
-      garminName,
-      garminState,
-      garminIdentity,
-      credential,
-      credentialLabel,
-      credentialValue,
-      credentialAction,
+      providers: { intervals, strava, garmin },
       fieldMappingEntry,
       athlete,
       athleteLabel,
@@ -2172,8 +2278,6 @@ export class ScreenSync extends SbElement {
       queueEmpty,
       auditLink,
       actionError,
-      disconnectFooter,
-      disconnectButton,
       loading,
       errorView,
       question,
@@ -2189,9 +2293,13 @@ export class ScreenSync extends SbElement {
 
   // ---- events ----------------------------------------------------------------
 
-  /** The credential trigger line's native button asks the screen to open the surface. */
-  private readonly onCredentialClick = (): void => {
-    this.emit("sb-action", { name: SYNC_ACTIONS.credential });
+  /** The credential trigger line's native button asks the screen to open that
+   * provider's surface (the section's `data-destination` names it). */
+  private readonly onCredentialClick = (event: Event): void => {
+    this.emit("sb-action", {
+      name: SYNC_ACTIONS.credential,
+      destination: this.destinationOfEvent(event)
+    });
   };
 
   /** The wide `Audit log ›` link asks the shell for the audit log view. */
@@ -2199,10 +2307,24 @@ export class ScreenSync extends SbElement {
     this.emit("sb-action", { name: SYNC_ACTIONS.auditLog, route: "audit" });
   };
 
-  /** The `Disconnect` button asks the screen to open the Disconnect sheet. */
-  private readonly onDisconnectClick = (): void => {
-    this.emit("sb-action", { name: SYNC_ACTIONS.disconnect });
+  /** A provider's `Disconnect` button asks for the sheet scoped to it. */
+  private readonly onDisconnectClick = (event: Event): void => {
+    this.emit("sb-action", {
+      name: SYNC_ACTIONS.disconnect,
+      destination: this.destinationOfEvent(event)
+    });
   };
+
+  /** The provider of the section the click target sits in (`intervals` fallback). */
+  private destinationOfEvent(event: Event): SyncProvider {
+    const section = (event.currentTarget as Element).closest("[data-destination]");
+    return providerOf(section === null ? "" : section.getAttribute("data-destination"));
+  }
+
+  /** The provider an `sb-action` detail names (`intervals` when it carries none). */
+  private destinationOfDetail(detail: unknown): SyncProvider {
+    return providerOf((detail as { destination?: unknown } | null)?.destination);
+  }
 
   /** The `Field mapping · Strava · 3 of 4` entry row opens the mapping sheet. */
   private readonly onFieldMappingClick = (): void => {
@@ -2240,7 +2362,7 @@ export class ScreenSync extends SbElement {
         this.closePrompt();
         break;
       case SYNC_ACTIONS.credential:
-        this.openCredential();
+        this.openCredential(this.destinationOfDetail(detail));
         break;
       case CREDENTIAL_ACTIONS.saveKey:
         this.saveCredential();
@@ -2282,7 +2404,7 @@ export class ScreenSync extends SbElement {
         this.closeFailed();
         break;
       case SYNC_ACTIONS.disconnect:
-        this.openDisconnect();
+        this.openDisconnect(this.destinationOfDetail(detail));
         break;
       case DISCONNECT_ACTIONS.confirm:
         this.confirmDisconnect();
