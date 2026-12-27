@@ -293,4 +293,129 @@ mod tests {
             "a leap-year day is a real date"
         );
     }
+
+    #[test]
+    fn every_month_has_its_calendar_length() {
+        // The 30-day months: April, June, September, November.
+        for month in [4u8, 6, 9, 11] {
+            assert!(
+                CalendarDate::new(2026, month, 30).is_ok(),
+                "2026-{month:02}-30 is a real date"
+            );
+            assert_eq!(
+                CalendarDate::new(2026, month, 31).unwrap_err(),
+                DomainError::InvalidCalendarDate(format!("2026-{month:02}-31")),
+                "month {month} ends on the 30th"
+            );
+        }
+        // The 31-day months accept the 31st and refuse the 32nd.
+        for month in [1u8, 3, 5, 7, 8, 10, 12] {
+            assert!(
+                CalendarDate::new(2026, month, 31).is_ok(),
+                "2026-{month:02}-31 is a real date"
+            );
+            assert!(CalendarDate::new(2026, month, 32).is_err());
+        }
+        // February: 28 days, 29 in a leap year, and the century rule.
+        assert!(CalendarDate::new(2026, 2, 28).is_ok());
+        assert!(CalendarDate::new(2026, 2, 29).is_err());
+        assert!(
+            CalendarDate::new(2028, 2, 29).is_ok(),
+            "2028 is a leap year"
+        );
+        assert!(
+            CalendarDate::new(2100, 2, 29).is_err(),
+            "2100 is divisible by 100 but not 400"
+        );
+        assert!(
+            CalendarDate::new(2000, 2, 29).is_ok(),
+            "2000 is divisible by 400"
+        );
+        // Out-of-band parts have no date either.
+        assert!(CalendarDate::new(2026, 0, 10).is_err());
+        assert!(CalendarDate::new(2026, 13, 10).is_err());
+        assert!(CalendarDate::new(2026, 1, 0).is_err());
+        assert!(CalendarDate::new(0, 1, 1).is_err());
+        assert!(CalendarDate::new(10_000, 1, 1).is_err());
+    }
+
+    #[test]
+    fn the_two_month_length_tables_agree_for_every_month() {
+        for year in [1970, 2000, 2025, 2026, 2028, 2100] {
+            for month in 1..=12u8 {
+                assert_eq!(
+                    days_in_month(year, month),
+                    days_in_month_wide(i64::from(year), i64::from(month)) as u8,
+                    "{year}-{month:02}"
+                );
+            }
+        }
+        // A month outside 1..=12 has no days in either table.
+        assert_eq!(days_in_month(2026, 0), 0);
+        assert_eq!(days_in_month(2026, 13), 0);
+        assert_eq!(days_in_month_wide(2026, 0), 0);
+        assert_eq!(days_in_month_wide(2026, 13), 0);
+    }
+
+    #[test]
+    fn a_strict_shape_with_unparsable_or_impossible_parts_is_refused() {
+        // The shape is checked before any part is read: wrong length, wrong
+        // separators and non-digits all fail without being guessed at.
+        for bad in [
+            "2026-12-19T00:00:00",
+            "20261219",
+            "2026_12_19",
+            "2026-12-1x",
+            "abcd-12-19",
+            " 2026-12-19",
+            "+026-12-19",
+            "2026-1a-19",
+        ] {
+            assert_eq!(
+                CalendarDate::parse(bad).unwrap_err(),
+                DomainError::InvalidCalendarDate(bad.to_owned()),
+                "{bad:?} must be refused with its own text"
+            );
+        }
+        // Year 0000 and month 00 / 13 / day 00 parse as digits but are no date.
+        for bad in ["0000-01-01", "2026-00-10", "2026-13-01", "2026-12-00"] {
+            assert_eq!(
+                CalendarDate::parse(bad).unwrap_err(),
+                DomainError::InvalidCalendarDate(bad.to_owned()),
+                "{bad:?} must be refused with its own text"
+            );
+        }
+        // 31-day and 30-day ends through the strict wire form.
+        assert_eq!(
+            CalendarDate::parse("2026-04-31").unwrap_err(),
+            DomainError::InvalidCalendarDate("2026-04-31".into())
+        );
+        assert!(CalendarDate::parse("2026-04-30").is_ok());
+        assert!(CalendarDate::parse("2026-12-31").is_ok());
+        assert_eq!(
+            CalendarDate::parse("2026-12-31").unwrap().to_string(),
+            "2026-12-31"
+        );
+    }
+
+    #[test]
+    fn months_before_saturates_before_the_epoch_and_before_year_zero() {
+        // A shift longer than the calendar back to year 0 saturates at 0.
+        assert_eq!(months_before_epoch_ms(0, 12), 0);
+        assert_eq!(months_before_epoch_ms(1_209_600_000, 12), 0);
+        assert_eq!(
+            months_before_epoch_ms(DEC_2026_NOON_MS, 100_000),
+            0,
+            "a shift past year zero has no instant to point at"
+        );
+        assert_eq!(
+            months_before_epoch_ms(0, u32::MAX),
+            0,
+            "an absurd shift still answers 0 rather than wrapping"
+        );
+        // A shift in the thousands of months still lands well before the
+        // epoch and answers 0.
+        let year_2050 = days_from_civil(2050, 1, 15) as u64 * MS_PER_DAY + 45_000_000;
+        assert_eq!(months_before_epoch_ms(year_2050, 100 * 12), 0);
+    }
 }
