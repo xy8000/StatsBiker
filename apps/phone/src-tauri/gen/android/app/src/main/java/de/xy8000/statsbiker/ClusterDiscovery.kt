@@ -1,14 +1,18 @@
 package de.xy8000.statsbiker
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.os.Build
+import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * The Android side of the LAN-cluster discovery (Cluster-Sync-MVP, CLU-01,
@@ -31,9 +35,40 @@ import androidx.core.content.ContextCompat
  * `resolveService` is not concurrency-safe on Android, so resolutions are
  * serialised through a queue: one in flight, the rest wait in `pending`.
  *
- * No permission is needed for NSD itself (`INTERNET` is declared);
- * `connectivityManager.activeNetwork` for the link-class word needs the normal
- * install-time `ACCESS_NETWORK_STATE` permission, which the manifest declares.
+ * Issue 459 changed three things here:
+ *
+ * - **The registration is confirmed and the answer names the step.**
+ *   `startService` answers a status line — `ok`, or
+ *   `err:<step>:<code>:<detail>` with the step that failed (`permission`,
+ *   `context`, `nsd`, `thread`, `setAttribute`, `registerService`,
+ *   `discoverServices`), the `NsdManager.FAILURE_*` word or the exception
+ *   class and its message. It awaits the platform's answer to the
+ *   registration (`onServiceRegistered` / `onRegistrationFailed`) and to the
+ *   browse start (`onDiscoveryStarted` / `onStartDiscoveryFailed`), so an
+ *   error code the platform reports asynchronously reaches the caller instead
+ *   of disappearing in logcat. The old boolean answer hid the step, lost
+ *   every error code and made a browse failure after a successful
+ *   registration read "NsdManager refused the service registration".
+ * - **The local-network permission (Android 17 / API 37).** An app targeting
+ *   API 37 may not register or browse with `NsdManager` — nor open or accept a
+ *   LAN socket — without `ACCESS_LOCAL_NETWORK` (the `NEARBY_DEVICES` group;
+ *   the Setup screen's Bluetooth row asks for it from API 37 on, see
+ *   `crates/sb-adapter-android/src/probe.rs`). A missing grant answers step
+ *   `permission` — a `SecurityException` thrown by `registerService` is the
+ *   same fact one layer down.
+ * - **The documented calls and fresh listeners.** `registerService` and
+ *   `discoverServices` use the Executor overloads from API 34 on
+ *   (`ContextCompat.getMainExecutor`, the shape `resolveService` already had)
+ *   and the deprecated listener-only overloads below API 34, where no
+ *   Executor overload exists. Every listener is a fresh object per call —
+ *   `NsdManager` refuses a listener that is still in use — and the callbacks
+ *   never take the start/stop lock, so awaiting them cannot deadlock the main
+ *   thread that runs them.
+ *
+ * No permission other than the local-network one above is needed for NSD
+ * itself (`INTERNET` is declared); `connectivityManager.activeNetwork` for
+ * the link-class word needs the normal install-time `ACCESS_NETWORK_STATE`
+ * permission, which the manifest declares.
  */
 object ClusterDiscovery {
     private const val LOG_TAG = "StatsBikerCluster"
@@ -43,6 +78,26 @@ object ClusterDiscovery {
 
     /** An advert older than this without any resolve leaves the list (CLU-01). */
     private const val STALE_MS = 60_000L
+
+    /** The `startService` answer when the advert is registered and the browse runs. */
+    private const val STATUS_OK = "ok"
+
+    /**
+     * Android 17 (API 37): `NsdManager` and every LAN socket are blocked for
+     * an app targeting API 37 unless this runtime permission is granted (the
+     * `NEARBY_DEVICES` group; developer.android.com local-network-permission).
+     */
+    private const val LOCAL_NETWORK_PERMISSION = "android.permission.ACCESS_LOCAL_NETWORK"
+    private const val API_LOCAL_NETWORK = 37
+
+    /** How long a start waits for one platform callback before answering a timeout. */
+    private const val CONFIRM_TIMEOUT_MS = 5_000L
+
+    /** Guards the listener fields and the start/stop sequence. */
+    private val serviceLock = Any()
+
+    /** Guards the peer map, the resolve queue and the service-name aliases. */
+    private val peerLock = Any()
 
     private class Peer(
         val id: String,
@@ -55,6 +110,19 @@ object ClusterDiscovery {
         val addresses: List<String>,
         var lastSeenMs: Long,
     )
+
+    /** One awaited platform answer: the latch plus an `NsdManager` failure code. */
+    private class Answer {
+        val latch = CountDownLatch(1)
+
+        @Volatile
+        var failureCode: Int? = null
+
+        fun failed(code: Int) {
+            failureCode = code
+            latch.countDown()
+        }
+    }
 
     @Volatile
     private var context: Context? = null
@@ -98,20 +166,43 @@ object ClusterDiscovery {
      * Register the advert and start browsing the same service type: the
      * instance name is `sb-<short id>`, the SRV port the cluster listener
      * port, `txtKeys`/`txtValues` the six TXT attributes in pairs. Answers
-     * whether the platform accepted the registration; a refused call is
-     * `false` and the Rust port answers `Unavailable` (never a phantom advert).
+     * `ok`, or `err:<step>:<code>:<detail>` naming the step that failed and
+     * the platform's error word/code or exception (issue 459) — never a bare
+     * `false`. Every `err` is the Rust port's `Unavailable` with that text: a
+     * browse that fails after the registration unregisters the advert again,
+     * so a failed start never leaves a phantom advert on the wire.
      */
     @JvmStatic
-    @Synchronized
     fun startService(
         instanceName: String,
         port: Int,
         txtKeys: Array<String>,
         txtValues: Array<String>,
-    ): Boolean {
-        val ctx = context ?: return false
-        val nsd = ctx.getSystemService(Context.NSD_SERVICE) as? NsdManager ?: return false
-        stopService()
+    ): String = synchronized(serviceLock) {
+        startLocked(instanceName, port, txtKeys, txtValues)
+    }
+
+    /** The body of [startService] under `serviceLock`. */
+    private fun startLocked(
+        instanceName: String,
+        port: Int,
+        txtKeys: Array<String>,
+        txtValues: Array<String>,
+    ): String {
+        val ctx = context ?: return "err:context:missing:no application context attached"
+        val nsd = ctx.getSystemService(Context.NSD_SERVICE) as? NsdManager
+            ?: return "err:nsd:missing:the platform offers no NsdManager"
+        stopLocked(nsd)
+        if (!localNetworkGranted(ctx)) {
+            Log.w(LOG_TAG, "startService: $LOCAL_NETWORK_PERMISSION is not granted")
+            return "err:permission:denied:$LOCAL_NETWORK_PERMISSION is not granted"
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            // The platform answers on the main executor; awaiting on the main
+            // thread could never return. The shell calls from its cluster lane.
+            Log.w(LOG_TAG, "startService called on the main thread")
+            return "err:thread:main:startService must not run on the main thread"
+        }
         val info = NsdServiceInfo()
         info.serviceName = instanceName
         info.serviceType = SERVICE_TYPE
@@ -121,35 +212,58 @@ object ClusterDiscovery {
             try {
                 info.setAttribute(txtKeys[index], value)
             } catch (error: RuntimeException) {
-                Log.w(LOG_TAG, "setAttribute(${txtKeys[index]}) failed: ${error.message}")
-                return false
+                Log.w(LOG_TAG, "setAttribute(${txtKeys[index]}) failed: ${failure(error)}")
+                return "err:setAttribute:${failure(error)}"
             }
         }
-        val registration = object : NsdManager.RegistrationListener {
+        val registration = Answer()
+        val registrationCallback = object : NsdManager.RegistrationListener {
             override fun onServiceRegistered(serviceInfo: NsdServiceInfo) {
                 Log.i(LOG_TAG, "registered ${serviceInfo.serviceName}")
+                registration.latch.countDown()
             }
 
             override fun onRegistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
-                Log.w(LOG_TAG, "registration failed for ${serviceInfo.serviceName}: $errorCode")
+                Log.w(
+                    LOG_TAG,
+                    "registration failed for ${serviceInfo.serviceName}: " +
+                        "${nsdErrorWord(errorCode)} ($errorCode)",
+                )
+                registration.failed(errorCode)
             }
 
             override fun onServiceUnregistered(serviceInfo: NsdServiceInfo) {}
 
             override fun onUnregistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
-                Log.w(LOG_TAG, "unregistration failed for ${serviceInfo.serviceName}: $errorCode")
+                Log.w(
+                    LOG_TAG,
+                    "unregistration failed for ${serviceInfo.serviceName}: " +
+                        "${nsdErrorWord(errorCode)} ($errorCode)",
+                )
             }
         }
-        registrationListener = registration
+        registrationListener = registrationCallback
         try {
-            nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, registration)
+            register(nsd, ctx, info, registrationCallback)
         } catch (error: RuntimeException) {
-            Log.w(LOG_TAG, "registerService failed: ${error.message}")
+            Log.w(LOG_TAG, "registerService failed: ${failure(error)}")
             registrationListener = null
-            return false
+            return "err:registerService:${failure(error)}"
         }
-        val discovery = object : NsdManager.DiscoveryListener {
-            override fun onDiscoveryStarted(regType: String) {}
+        if (!await(registration)) {
+            Log.w(LOG_TAG, "no registration answer within $CONFIRM_TIMEOUT_MS ms")
+            stopLocked(nsd)
+            return "err:registerService:timeout:no answer within $CONFIRM_TIMEOUT_MS ms"
+        }
+        registration.failureCode?.let { code ->
+            registrationListener = null
+            return "err:registerService:${nsdErrorWord(code)}:onRegistrationFailed code $code"
+        }
+        val browsing = Answer()
+        val discoveryCallback = object : NsdManager.DiscoveryListener {
+            override fun onDiscoveryStarted(regType: String) {
+                browsing.latch.countDown()
+            }
 
             override fun onServiceFound(serviceInfo: NsdServiceInfo) {
                 onFound(serviceInfo)
@@ -162,30 +276,54 @@ object ClusterDiscovery {
             override fun onDiscoveryStopped(serviceType: String) {}
 
             override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
-                Log.w(LOG_TAG, "discovery start failed: $errorCode")
+                Log.w(
+                    LOG_TAG,
+                    "discovery start failed: ${nsdErrorWord(errorCode)} ($errorCode)",
+                )
+                browsing.failed(errorCode)
             }
 
             override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {
-                Log.w(LOG_TAG, "discovery stop failed: $errorCode")
+                Log.w(
+                    LOG_TAG,
+                    "discovery stop failed: ${nsdErrorWord(errorCode)} ($errorCode)",
+                )
             }
         }
-        discoveryListener = discovery
+        discoveryListener = discoveryCallback
         try {
-            nsd.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, discovery)
+            discover(nsd, ctx, discoveryCallback)
         } catch (error: RuntimeException) {
-            Log.w(LOG_TAG, "discoverServices failed: ${error.message}")
-            discoveryListener = null
-            return false
+            Log.w(LOG_TAG, "discoverServices failed: ${failure(error)}")
+            // The advert is on the wire; a port that cannot browse must not
+            // leave it there (never a phantom advert).
+            stopLocked(nsd)
+            return "err:discoverServices:${failure(error)}"
         }
-        return true
+        if (!await(browsing)) {
+            Log.w(LOG_TAG, "no discovery start answer within $CONFIRM_TIMEOUT_MS ms")
+            stopLocked(nsd)
+            return "err:discoverServices:timeout:no answer within $CONFIRM_TIMEOUT_MS ms"
+        }
+        browsing.failureCode?.let { code ->
+            stopLocked(nsd)
+            return "err:discoverServices:${nsdErrorWord(code)}:onStartDiscoveryFailed code $code"
+        }
+        return STATUS_OK
     }
 
     /** Stop browsing, unregister the advert and clear the peer cache. */
     @JvmStatic
-    @Synchronized
     fun stopService() {
-        val ctx = context ?: return
-        val nsd = ctx.getSystemService(Context.NSD_SERVICE) as? NsdManager ?: return
+        synchronized(serviceLock) {
+            val ctx = context ?: return
+            val nsd = ctx.getSystemService(Context.NSD_SERVICE) as? NsdManager ?: return
+            stopLocked(nsd)
+        }
+    }
+
+    /** The body of [stopService] under `serviceLock`. */
+    private fun stopLocked(nsd: NsdManager) {
         discoveryListener?.let { listener ->
             try {
                 nsd.stopServiceDiscovery(listener)
@@ -202,11 +340,95 @@ object ClusterDiscovery {
             }
         }
         registrationListener = null
-        pending.clear()
-        resolveInFlight = false
-        aliases.clear()
-        peers.clear()
+        synchronized(peerLock) {
+            pending.clear()
+            resolveInFlight = false
+            aliases.clear()
+            peers.clear()
+        }
     }
+
+    /**
+     * Android 17 (API 37) blocks local network access for an app targeting API
+     * 37 unless `ACCESS_LOCAL_NETWORK` is granted. Below API 37 the permission
+     * does not exist and NSD needs none.
+     */
+    private fun localNetworkGranted(ctx: Context): Boolean {
+        if (Build.VERSION.SDK_INT < API_LOCAL_NETWORK) {
+            return true
+        }
+        return ContextCompat.checkSelfPermission(ctx, LOCAL_NETWORK_PERMISSION) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+
+    /**
+     * `NsdManager.registerService` on the Executor overload from API 34 on
+     * (`ContextCompat.getMainExecutor` — the documented form that replaced the
+     * listener-only overload); below API 34 that overload is the only one the
+     * runtime has.
+     */
+    @Suppress("DEPRECATION")
+    private fun register(
+        nsd: NsdManager,
+        ctx: Context,
+        info: NsdServiceInfo,
+        listener: NsdManager.RegistrationListener,
+    ) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            nsd.registerService(
+                info,
+                NsdManager.PROTOCOL_DNS_SD,
+                ContextCompat.getMainExecutor(ctx),
+                listener,
+            )
+        } else {
+            nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, listener)
+        }
+    }
+
+    /**
+     * `NsdManager.discoverServices` on the Executor overload from API 34 on
+     * (`ContextCompat.getMainExecutor`), the listener-only overload below.
+     */
+    @Suppress("DEPRECATION")
+    private fun discover(
+        nsd: NsdManager,
+        ctx: Context,
+        listener: NsdManager.DiscoveryListener,
+    ) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            nsd.discoverServices(
+                SERVICE_TYPE,
+                NsdManager.PROTOCOL_DNS_SD,
+                ContextCompat.getMainExecutor(ctx),
+                listener,
+            )
+        } else {
+            nsd.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
+        }
+    }
+
+    /** Wait for one platform callback on the calling (bridge) thread; `true` when it arrived. */
+    private fun await(answer: Answer): Boolean {
+        return try {
+            answer.latch.await(CONFIRM_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        } catch (error: InterruptedException) {
+            Thread.currentThread().interrupt()
+            false
+        }
+    }
+
+    /** The `NsdManager.FAILURE_*` word of one error code (the code part of the status line). */
+    private fun nsdErrorWord(code: Int): String = when (code) {
+        NsdManager.FAILURE_INTERNAL_ERROR -> "FAILURE_INTERNAL_ERROR"
+        NsdManager.FAILURE_ALREADY_ACTIVE -> "FAILURE_ALREADY_ACTIVE"
+        NsdManager.FAILURE_MAX_LIMIT -> "FAILURE_MAX_LIMIT"
+        else -> "FAILURE_UNKNOWN"
+    }
+
+    /** `<exception class>:<message>` — the code and detail part of the status line. */
+    private fun failure(error: RuntimeException): String =
+        "${error.javaClass.simpleName}:${error.message ?: "no message"}"
 
     /**
      * The live peer list, one line per device:
@@ -215,8 +437,7 @@ object ClusterDiscovery {
      * means no peer is discovered right now.
      */
     @JvmStatic
-    @Synchronized
-    fun peers(): String {
+    fun peers(): String = synchronized(peerLock) {
         val now = SystemClock.elapsedRealtime()
         val iterator = peers.values.iterator()
         while (iterator.hasNext()) {
@@ -235,51 +456,57 @@ object ClusterDiscovery {
                 .append(peer.transport).append('\t')
                 .append(peer.addresses.joinToString(",")).append('\n')
         }
-        return builder.toString()
+        builder.toString()
     }
 
-    @Synchronized
     private fun onFound(service: NsdServiceInfo) {
-        val name = service.serviceName ?: return
-        if (pending.any { it.serviceName == name }) {
-            return
+        synchronized(peerLock) {
+            val name = service.serviceName ?: return
+            if (pending.any { it.serviceName == name }) {
+                return
+            }
+            pending.addLast(service)
+            pumpResolve()
         }
-        pending.addLast(service)
-        pumpResolve()
     }
 
-    @Synchronized
     private fun pumpResolve() {
-        if (resolveInFlight) {
-            return
-        }
-        val next = pending.removeFirstOrNull() ?: return
-        val ctx = context ?: return
-        val nsd = ctx.getSystemService(Context.NSD_SERVICE) as? NsdManager ?: return
-        resolveInFlight = true
-        val listener = object : NsdManager.ResolveListener {
-            override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
-                Log.w(LOG_TAG, "resolve failed for ${serviceInfo.serviceName}: $errorCode")
-                resolveFinished()
+        synchronized(peerLock) {
+            if (resolveInFlight) {
+                return
             }
+            val next = pending.removeFirstOrNull() ?: return
+            val ctx = context ?: return
+            val nsd = ctx.getSystemService(Context.NSD_SERVICE) as? NsdManager ?: return
+            resolveInFlight = true
+            val listener = object : NsdManager.ResolveListener {
+                override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
+                    Log.w(
+                        LOG_TAG,
+                        "resolve failed for ${serviceInfo.serviceName}: " +
+                            "${nsdErrorWord(errorCode)} ($errorCode)",
+                    )
+                    resolveFinished()
+                }
 
-            override fun onServiceResolved(serviceInfo: NsdServiceInfo) {
-                store(serviceInfo)
-                resolveFinished()
+                override fun onServiceResolved(serviceInfo: NsdServiceInfo) {
+                    store(serviceInfo)
+                    resolveFinished()
+                }
             }
-        }
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                // API 34+: the Executor overload is the current one; the
-                // deprecated (serviceInfo, listener) form is gone from the
-                // compileSdk 37 stubs.
-                nsd.resolveService(next, ContextCompat.getMainExecutor(ctx), listener)
-            } else {
-                resolveLegacy(nsd, next, listener)
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    // API 34+: the Executor overload is the current one; the
+                    // deprecated (serviceInfo, listener) form is gone from the
+                    // compileSdk 37 stubs.
+                    nsd.resolveService(next, ContextCompat.getMainExecutor(ctx), listener)
+                } else {
+                    resolveLegacy(nsd, next, listener)
+                }
+            } catch (error: RuntimeException) {
+                Log.w(LOG_TAG, "resolveService failed: ${error.message}")
+                resolveInFlight = false
             }
-        } catch (error: RuntimeException) {
-            Log.w(LOG_TAG, "resolveService failed: ${error.message}")
-            resolveInFlight = false
         }
     }
 
@@ -307,54 +534,57 @@ object ClusterDiscovery {
         }
     }
 
-    @Synchronized
     private fun resolveFinished() {
-        resolveInFlight = false
-        pumpResolve()
+        synchronized(peerLock) {
+            resolveInFlight = false
+            pumpResolve()
+        }
     }
 
-    @Synchronized
     private fun onLost(service: NsdServiceInfo) {
-        val name = service.serviceName ?: return
-        pending.removeAll { it.serviceName == name }
-        val id = aliases.remove(name) ?: return
-        if (!aliases.containsValue(id)) {
-            peers.remove(id)
+        synchronized(peerLock) {
+            val name = service.serviceName ?: return
+            pending.removeAll { it.serviceName == name }
+            val id = aliases.remove(name) ?: return
+            if (!aliases.containsValue(id)) {
+                peers.remove(id)
+            }
         }
     }
 
-    @Synchronized
     private fun store(info: NsdServiceInfo) {
-        val attributes = HashMap<String, String>()
-        info.attributes?.forEach { (key, value) ->
-            attributes[key.lowercase()] = String(value, Charsets.UTF_8)
-        }
-        val id = attributes["id"]?.trim()?.takeIf { it.isNotEmpty() } ?: return
-        val platform = attributes["platform"]?.trim()?.takeIf { it.isNotEmpty() } ?: return
-        val proto = attributes["proto"]?.trim()?.toIntOrNull() ?: return
-        val data = attributes["data"]?.trim()?.toIntOrNull() ?: return
-        val transport = attributes["transport"]?.trim()?.takeIf { it.isNotEmpty() } ?: "unknown"
-        val name = sanitize(attributes["name"] ?: "device ${id.takeLast(4)}")
-        val port = info.port
-        if (port <= 0) {
-            return
-        }
-        val host = info.host?.hostAddress ?: ""
-        val addresses = if (host.isNotEmpty()) listOf(host) else emptyList()
-        peers[id] = Peer(
-            id = id,
-            name = name,
-            platform = platform,
-            proto = proto,
-            data = data,
-            transport = transport,
-            port = port,
-            addresses = addresses,
-            lastSeenMs = SystemClock.elapsedRealtime(),
-        )
-        val serviceName = info.serviceName
-        if (serviceName != null) {
-            aliases[serviceName] = id
+        synchronized(peerLock) {
+            val attributes = HashMap<String, String>()
+            info.attributes?.forEach { (key, value) ->
+                attributes[key.lowercase()] = String(value, Charsets.UTF_8)
+            }
+            val id = attributes["id"]?.trim()?.takeIf { it.isNotEmpty() } ?: return
+            val platform = attributes["platform"]?.trim()?.takeIf { it.isNotEmpty() } ?: return
+            val proto = attributes["proto"]?.trim()?.toIntOrNull() ?: return
+            val data = attributes["data"]?.trim()?.toIntOrNull() ?: return
+            val transport = attributes["transport"]?.trim()?.takeIf { it.isNotEmpty() } ?: "unknown"
+            val name = sanitize(attributes["name"] ?: "device ${id.takeLast(4)}")
+            val port = info.port
+            if (port <= 0) {
+                return
+            }
+            val host = info.host?.hostAddress ?: ""
+            val addresses = if (host.isNotEmpty()) listOf(host) else emptyList()
+            peers[id] = Peer(
+                id = id,
+                name = name,
+                platform = platform,
+                proto = proto,
+                data = data,
+                transport = transport,
+                port = port,
+                addresses = addresses,
+                lastSeenMs = SystemClock.elapsedRealtime(),
+            )
+            val serviceName = info.serviceName
+            if (serviceName != null) {
+                aliases[serviceName] = id
+            }
         }
     }
 

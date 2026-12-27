@@ -34,11 +34,22 @@
          (`wired` | `wifi` | `unknown`) is read through
          `ConnectivityManager.getNetworkCapabilities(activeNetwork)` in
          ClusterDiscovery.kt — the normal install-time ACCESS_NETWORK_STATE
-         permission, no runtime dialog. The platform NSD itself needs no
-         permission (`INTERNET` is declared above); no MulticastLock is held
-         (plan §7.3: built without it first; CHANGE_WIFI_MULTICAST_STATE is not
-         declared). -->
+         permission, no runtime dialog. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <!-- Issue 459: the local-network permission. Starting with Android 17
+         (API 37) local network access is blocked by default for an app
+         targeting API 37 — `NsdManager.registerService` / `discoverServices`
+         and every LAN TCP accept/connect throw `SecurityException: Missing
+         local network permission` without it (developer.android.com
+         privacy-and-security/local-network-permission). The permission is a
+         runtime permission of the NEARBY_DEVICES group; the Setup screen's
+         Bluetooth row asks for it from API 37 on
+         (crates/sb-adapter-android/src/probe.rs) and WITHOUT it the cluster
+         discovery answers `local network permission required`. No
+         MulticastLock is held (plan §7.3: built without it first;
+         CHANGE_WIFI_MULTICAST_STATE is not declared). -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 
     <!-- The app stays installable on a device without a BLE radio (PLT-12): the
          capability row reports it; `required="true"` would block the install. -->

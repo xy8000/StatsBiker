@@ -260,8 +260,11 @@ fn cluster_text(
 pub(crate) struct JniClusterDiscovery;
 
 impl ClusterBridge for JniClusterDiscovery {
+    /// `ClusterDiscovery.startService` answers `ok` or an answer line
+    /// `err:<step>:<code>:<detail>` (issue 459); the answer line travels to
+    /// [`crate::cluster::describe_start_failure`] unchanged.
     fn start(&self, instance: &str, port: u16, txt: &[(String, String)]) -> Result<(), String> {
-        let answer = with_cluster_discovery(|env, class| -> jni::errors::Result<bool> {
+        let answer = with_cluster_discovery(|env, class| -> jni::errors::Result<String> {
             let name = JString::from_str(env, instance)?;
             let empty = JString::from_str(env, "")?;
             let keys = JObjectArray::<JString>::new(env, txt.len(), &empty)?;
@@ -275,7 +278,9 @@ impl ClusterBridge for JniClusterDiscovery {
             let answer = env.call_static_method(
                 class,
                 jni_str!("startService"),
-                jni_sig!("(Ljava/lang/String;I[Ljava/lang/String;[Ljava/lang/String;)Z"),
+                jni_sig!(
+                    "(Ljava/lang/String;I[Ljava/lang/String;[Ljava/lang/String;)Ljava/lang/String;"
+                ),
                 &[
                     JValue::Object(&name),
                     JValue::Int(i32::from(port)),
@@ -283,11 +288,13 @@ impl ClusterBridge for JniClusterDiscovery {
                     JValue::Object(&values),
                 ],
             )?;
-            answer.z()
+            let object = answer.l()?;
+            let text: JString = env.cast_local::<JString>(object)?;
+            text.try_to_string(env)
         });
         match answer {
-            Some(true) => Ok(()),
-            Some(false) => Err("NsdManager refused the service registration".to_string()),
+            Some(text) if text.trim() == crate::cluster::START_OK => Ok(()),
+            Some(text) => Err(text),
             None => Err("the Android NSD bridge is not attached to an activity yet".to_string()),
         }
     }

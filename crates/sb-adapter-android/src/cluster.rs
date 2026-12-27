@@ -35,13 +35,53 @@ pub const NAME_MAX_BYTES: usize = 40;
 /// `transport`.
 pub const TXT_KEYS: [&str; 6] = ["id", "name", "platform", "proto", "data", "transport"];
 
+/// The `ClusterDiscovery.startService` answer when the advert is registered
+/// and the browse runs (issue 459).
+#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+pub const START_OK: &str = "ok";
+
+/// Readable text of one `ClusterDiscovery.startService` answer (issue 459).
+///
+/// The Kotlin object answers `ok` or `err:<step>:<code>:<detail>`: the step
+/// that failed (`permission`, `context`, `nsd`, `thread`, `setAttribute`,
+/// `registerService`, `discoverServices`), the `NsdManager.FAILURE_*` word or
+/// the exception class, and its message — `onRegistrationFailed code <n>` for
+/// an asynchronous platform refusal. A string that is not an `err:` line is a
+/// bridge-level reason (no activity attached yet) and is answered unchanged.
+pub fn describe_start_failure(answer: &str) -> String {
+    let trimmed = answer.trim();
+    let mut parts = trimmed.splitn(4, ':');
+    if parts.next() != Some("err") {
+        return trimmed.to_string();
+    }
+    let step = parts.next().unwrap_or_default().trim();
+    let code = parts.next().unwrap_or_default().trim();
+    let detail = parts.next().unwrap_or_default().trim();
+    let reason = match (code.is_empty(), detail.is_empty()) {
+        (_, true) => code.to_string(),
+        (true, false) => detail.to_string(),
+        (false, false) => format!("{code}: {detail}"),
+    };
+    match step {
+        "permission" => format!("local network permission required (step permission: {reason})"),
+        "discoverServices" => format!(
+            "the advert registered, but the peer browse failed (step discoverServices: {reason})"
+        ),
+        "" => format!("the NSD start failed without a step: {reason}"),
+        other => format!("step {other}: {reason}"),
+    }
+}
+
 /// What the discovery port asks of the Android runtime: private to the crate,
 /// so the JNI bridge (Android target) and the fake bridge (host tests)
 /// implement the same calls.
 #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
 pub(crate) trait ClusterBridge: Send + Sync {
     /// `ClusterDiscovery.startService(instanceName, port, keys, values)`:
-    /// register the advert and start browsing the same service type.
+    /// register the advert and start browsing the same service type. `Ok(())`
+    /// for the answer `ok`; `Err` carries the answer line
+    /// `err:<step>:<code>:<detail>` (issue 459) or a bridge-level reason (no
+    /// activity attached yet).
     fn start(&self, instance: &str, port: u16, txt: &[(String, String)]) -> Result<(), String>;
 
     /// `ClusterDiscovery.stopService()`: stop browsing and unregister.
@@ -203,7 +243,8 @@ impl ClusterDiscoveryPort for AndroidClusterDiscovery {
             Err(reason) => {
                 self.started = false;
                 Err(PortError::UnavailableReason(format!(
-                    "Android NSD: {reason}"
+                    "Android NSD: {}",
+                    describe_start_failure(&reason)
                 )))
             }
         }
@@ -253,7 +294,7 @@ mod tests {
 
     struct FakeState {
         calls: Vec<String>,
-        accept: bool,
+        answer: Option<String>,
         peers: String,
         transport: Option<String>,
         device: Option<String>,
@@ -269,7 +310,7 @@ mod tests {
             Self {
                 state: Arc::new(Mutex::new(FakeState {
                     calls: Vec::new(),
-                    accept: true,
+                    answer: None,
                     peers: String::new(),
                     transport: Some("wifi".to_string()),
                     device: Some("Pixel 9".to_string()),
@@ -278,8 +319,16 @@ mod tests {
         }
 
         fn refusing() -> Self {
+            Self::answering(
+                "err:registerService:SecurityException:Missing local network permission",
+            )
+        }
+
+        /// A bridge whose `startService` answers this line instead of `ok`
+        /// (issue 459: `err:<step>:<code>:<detail>`, or a bridge-level reason).
+        fn answering(answer: &str) -> Self {
             let bridge = Self::accepting();
-            bridge.locked().accept = false;
+            bridge.locked().answer = Some(answer.to_string());
             bridge
         }
 
@@ -305,10 +354,9 @@ mod tests {
             state
                 .calls
                 .push(format!("start({instance},{port},{keys:?})"));
-            if state.accept {
-                Ok(())
-            } else {
-                Err("registerService failed".to_string())
+            match state.answer.clone() {
+                None => Ok(()),
+                Some(answer) => Err(answer),
             }
         }
 
@@ -394,14 +442,21 @@ mod tests {
         assert!(discovery.peers().is_empty());
     }
 
+    fn unavailable_reason(error: PortError) -> String {
+        match error {
+            PortError::UnavailableReason(reason) => reason,
+            other => panic!("expected UnavailableReason, got {other:?}"),
+        }
+    }
+
     #[test]
     fn a_refused_start_is_unavailable_and_never_a_silent_success() {
         let bridge = FakeBridge::refusing();
         let mut discovery = AndroidClusterDiscovery::with_bridge(bridge.clone());
-        let error = discovery.start(advert()).unwrap_err();
-        assert!(
-            matches!(error, PortError::UnavailableReason(_)),
-            "{error:?}"
+        let reason = unavailable_reason(discovery.start(advert()).unwrap_err());
+        assert_eq!(
+            reason,
+            "Android NSD: step registerService: SecurityException: Missing local network permission"
         );
         assert!(discovery.peers().is_empty());
         discovery.stop();
@@ -411,6 +466,99 @@ mod tests {
                 "start(sb-8f3c,47820,[\"id\", \"name\", \"platform\", \"proto\", \"data\", \"transport\"])"
             ]
         );
+    }
+
+    #[test]
+    fn an_async_registration_refusal_carries_the_step_and_the_nsd_error_code() {
+        let bridge = FakeBridge::answering(
+            "err:registerService:FAILURE_ALREADY_ACTIVE:onRegistrationFailed code 3",
+        );
+        let mut discovery = AndroidClusterDiscovery::with_bridge(bridge);
+        let reason = unavailable_reason(discovery.start(advert()).unwrap_err());
+        assert_eq!(
+            reason,
+            "Android NSD: step registerService: FAILURE_ALREADY_ACTIVE: onRegistrationFailed code 3"
+        );
+    }
+
+    #[test]
+    fn a_discovery_failure_after_the_registration_never_reads_as_a_registration_refusal() {
+        let bridge = FakeBridge::answering(
+            "err:discoverServices:FAILURE_INTERNAL_ERROR:onStartDiscoveryFailed code 0",
+        );
+        let mut discovery = AndroidClusterDiscovery::with_bridge(bridge.clone());
+        let reason = unavailable_reason(discovery.start(advert()).unwrap_err());
+        assert_eq!(
+            reason,
+            "Android NSD: the advert registered, but the peer browse failed (step \
+             discoverServices: FAILURE_INTERNAL_ERROR: onStartDiscoveryFailed code 0)"
+        );
+        assert!(
+            !reason.contains("refused"),
+            "the advert was registered: {reason}"
+        );
+        assert!(
+            discovery.peers().is_empty(),
+            "a failed start is no running discovery"
+        );
+    }
+
+    #[test]
+    fn a_missing_local_network_permission_is_named_and_never_a_registration_refusal() {
+        let bridge = FakeBridge::answering(
+            "err:permission:denied:android.permission.ACCESS_LOCAL_NETWORK is not granted",
+        );
+        let mut discovery = AndroidClusterDiscovery::with_bridge(bridge);
+        let reason = unavailable_reason(discovery.start(advert()).unwrap_err());
+        assert_eq!(
+            reason,
+            "Android NSD: local network permission required (step permission: denied: \
+             android.permission.ACCESS_LOCAL_NETWORK is not granted)"
+        );
+        assert!(!reason.contains("refused"), "{reason}");
+    }
+
+    #[test]
+    fn a_bridge_level_reason_is_answered_unchanged_and_no_step_is_invented() {
+        let bridge =
+            FakeBridge::answering("the Android NSD bridge is not attached to an activity yet");
+        let mut discovery = AndroidClusterDiscovery::with_bridge(bridge);
+        let reason = unavailable_reason(discovery.start(advert()).unwrap_err());
+        assert_eq!(
+            reason,
+            "Android NSD: the Android NSD bridge is not attached to an activity yet"
+        );
+    }
+
+    #[test]
+    fn describe_start_failure_reads_every_step_and_code_shape() {
+        assert_eq!(
+            describe_start_failure("err:thread:main:startService must not run on the main thread"),
+            "step thread: main: startService must not run on the main thread"
+        );
+        assert_eq!(
+            describe_start_failure("err:registerService:timeout:no answer within 5000 ms"),
+            "step registerService: timeout: no answer within 5000 ms"
+        );
+        assert_eq!(
+            describe_start_failure("err:setAttribute:RuntimeException:value too long"),
+            "step setAttribute: RuntimeException: value too long"
+        );
+        assert_eq!(
+            describe_start_failure("err:discoverServices:IllegalStateException:listener: in use"),
+            "the advert registered, but the peer browse failed (step discoverServices: \
+             IllegalStateException: listener: in use)"
+        );
+        assert_eq!(
+            describe_start_failure("err:nsd:missing"),
+            "step nsd: missing"
+        );
+        assert_eq!(
+            describe_start_failure("err::only a detail"),
+            "the NSD start failed without a step: only a detail"
+        );
+        assert_eq!(describe_start_failure("  ok  "), "ok");
+        assert_eq!(START_OK, "ok");
     }
 
     #[test]
