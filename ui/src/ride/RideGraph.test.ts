@@ -1361,6 +1361,16 @@ describe("helper guards and element props", () => {
     expect(fresh.mode).toBe("whole");
   });
 
+  it("ignores a click before the first render has built the chart parts", () => {
+    const graph = document.createElement("sb-ride-graph") as RideGraph;
+    const seen: Event[] = [];
+    graph.addEventListener("sb-action", (event) => seen.push(event));
+    // No props and no connection yet: the element has no parts, so a press
+    // finds no window button and stays silent.
+    graph.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(seen).toHaveLength(0);
+  });
+
   it("writes the playhead attribute even when the plot box carries no overlay to mount it in", async () => {
     setPlotDriver({
       create() {
