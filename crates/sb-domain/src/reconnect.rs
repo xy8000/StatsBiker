@@ -45,6 +45,9 @@ pub struct ReconnectLadder {
     attempts_made: u32,
     /// Ride time at which the next attempt is due.
     next_at: Option<Millis>,
+    /// An attempt was handed to the device lane and its completion has not
+    /// been recorded yet: the ladder does not schedule a second job meanwhile.
+    in_flight: bool,
 }
 
 impl ReconnectLadder {
@@ -77,19 +80,56 @@ impl ReconnectLadder {
         self.next_at.is_some_and(|due| now >= due)
     }
 
+    /// Whether an attempt is in flight (scheduled to the device lane and not
+    /// completed yet): no second job may be created for the ladder.
+    pub fn is_in_flight(&self) -> bool {
+        self.in_flight
+    }
+
     /// The link was lost at `at`: start the ladder. The first attempt is due
     /// 1 s later. Returns the due time.
     pub fn start(&mut self, at: Millis) -> Millis {
         self.active = true;
         self.attempts_made = 0;
+        self.in_flight = false;
         let due = at.saturating_add(reconnect_delay_ms(1));
         self.next_at = Some(due);
         due
     }
 
+    /// Reserve the attempt due at `now` for the device lane: marks it in
+    /// flight and returns its 1-based attempt number. `None` when the ladder
+    /// is not active, an attempt is already in flight or none is due yet.
+    pub fn begin_attempt(&mut self, now: Millis) -> Option<u32> {
+        if !self.active || self.in_flight || !self.is_due(now) {
+            return None;
+        }
+        self.in_flight = true;
+        self.next_at = None;
+        Some(self.attempts_made + 1)
+    }
+
+    /// Shorten the wait so the next attempt is due at `now` (a new interval
+    /// wants the trainer back without waiting out the backoff). Leaves the
+    /// attempt count and an in-flight attempt untouched. Returns whether the
+    /// wait was shortened.
+    pub fn hurry(&mut self, now: Millis) -> bool {
+        if !self.active || self.in_flight {
+            return false;
+        }
+        match self.next_at {
+            Some(due) if due <= now => false,
+            _ => {
+                self.next_at = Some(now);
+                true
+            }
+        }
+    }
+
     /// The attempt at `at` failed: schedule the next attempt with the backoff
     /// of the next attempt number. Returns the due time.
     pub fn failed(&mut self, at: Millis) -> Millis {
+        self.in_flight = false;
         self.attempts_made = self.attempts_made.saturating_add(1);
         let due = at.saturating_add(reconnect_delay_ms(self.attempts_made + 1));
         self.next_at = Some(due);
@@ -101,6 +141,7 @@ impl ReconnectLadder {
         self.active = false;
         self.attempts_made = 0;
         self.next_at = None;
+        self.in_flight = false;
     }
 }
 
@@ -180,5 +221,41 @@ mod tests {
         assert!(!ladder.is_active());
         assert_eq!(ladder.due_at(), None);
         assert_eq!(ladder.attempts_made(), 0);
+    }
+
+    #[test]
+    fn a_due_attempt_is_reserved_once_and_hurry_shortens_only_the_wait() {
+        let mut ladder = ReconnectLadder::new();
+        ladder.start(Millis::from_millis(1_000));
+        // Not due yet: no reservation.
+        assert_eq!(ladder.begin_attempt(Millis::from_millis(1_999)), None);
+        // Due: the first reservation wins, a second one is refused while in
+        // flight (one job per ladder, not one per tick).
+        assert_eq!(ladder.begin_attempt(Millis::from_millis(2_000)), Some(1));
+        assert!(ladder.is_in_flight());
+        assert_eq!(ladder.begin_attempt(Millis::from_millis(2_000)), None);
+        assert_eq!(ladder.due_at(), None);
+        // Failure at the completion time schedules attempt 2 at 2 s later.
+        assert_eq!(
+            ladder.failed(Millis::from_millis(2_000)),
+            Millis::from_millis(4_000)
+        );
+        assert!(!ladder.is_in_flight());
+        assert_eq!(ladder.attempts_made(), 1);
+        // A new interval shortens the wait without resetting the attempt count.
+        assert!(ladder.hurry(Millis::from_millis(2_500)));
+        assert_eq!(ladder.due_at(), Some(Millis::from_millis(2_500)));
+        assert!(ladder.is_due(Millis::from_millis(2_500)));
+        assert_eq!(ladder.next_attempt(), Some(2));
+        assert!(!ladder.hurry(Millis::from_millis(3_000)));
+        // Success clears everything: the next disturbance starts at 1 s again.
+        ladder.succeeded();
+        assert!(!ladder.is_active());
+        assert_eq!(ladder.attempts_made(), 0);
+        assert_eq!(
+            ladder.start(Millis::from_millis(9_000)),
+            Millis::from_millis(10_000)
+        );
+        assert_eq!(ladder.next_attempt(), Some(1));
     }
 }

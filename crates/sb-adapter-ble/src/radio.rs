@@ -101,6 +101,10 @@ pub trait Radio: Send + Sync {
     /// (ISSUE-250), so a consumer that polls slower than the device notifies
     /// never reads through a growing backlog.
     fn queued_events(&self) -> RadioFuture<'_, Vec<RadioEvent>>;
+    /// Drop every cached adapter/peripheral/characteristic object and every
+    /// notification pump and rebuild them on the next call (a `bluetoothd`
+    /// restart or adapter power cycle invalidates all BlueZ proxies).
+    fn reset(&self) -> RadioFuture<'_, ()>;
 }
 
 /// Map a `btleplug` error at the edge, exactly as the adapter did before the
@@ -121,6 +125,7 @@ fn bt_error(error: btleplug::Error) -> PortError {
 #[cfg(feature = "ble")]
 pub(crate) mod btleplug_radio {
     use std::collections::{HashMap, HashSet};
+    use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::{Arc, Mutex};
 
     use btleplug::api::{
@@ -143,7 +148,8 @@ pub(crate) mod btleplug_radio {
         peripherals: Mutex<HashMap<String, Peripheral>>,
         events_tx: UnboundedSender<RadioEvent>,
         events_rx: tokio::sync::Mutex<UnboundedReceiver<RadioEvent>>,
-        pumps: Mutex<HashMap<String, tokio::task::JoinHandle<()>>>,
+        pumps: Arc<Mutex<HashMap<String, Pump>>>,
+        next_pump_generation: AtomicU64,
         /// Peripheral ids (`PeripheralId` strings) that delivered a real
         /// advertisement event since `start_scan` cleared the set (ISSUE-235).
         /// `btleplug` synthesises `DeviceDiscovered`/`ServicesAdvertisement`
@@ -154,6 +160,14 @@ pub(crate) mod btleplug_radio {
         scan_collector: Mutex<Option<tokio::task::JoinHandle<()>>>,
     }
 
+    /// One notification pump per peripheral, stamped with the subscription
+    /// generation it belongs to: a replaced pump (reconnect) must never remove
+    /// the newer pump's map entry when its stream ends.
+    struct Pump {
+        generation: u64,
+        handle: tokio::task::JoinHandle<()>,
+    }
+
     impl BtleplugRadio {
         pub fn new() -> Self {
             let (events_tx, events_rx) = unbounded_channel();
@@ -162,9 +176,26 @@ pub(crate) mod btleplug_radio {
                 peripherals: Mutex::new(HashMap::new()),
                 events_tx,
                 events_rx: tokio::sync::Mutex::new(events_rx),
-                pumps: Mutex::new(HashMap::new()),
+                pumps: Arc::new(Mutex::new(HashMap::new())),
+                next_pump_generation: AtomicU64::new(1),
                 advertising: Arc::new(Mutex::new(HashSet::new())),
                 scan_collector: Mutex::new(None),
+            }
+        }
+
+        fn abort_pumps(&self, device: Option<&str>) {
+            let mut pumps = self.pumps.lock().expect("pumps");
+            match device {
+                Some(device) => {
+                    if let Some(pump) = pumps.remove(device) {
+                        pump.handle.abort();
+                    }
+                }
+                None => {
+                    for (_, pump) in pumps.drain() {
+                        pump.handle.abort();
+                    }
+                }
             }
         }
 
@@ -341,15 +372,33 @@ pub(crate) mod btleplug_radio {
                     .get(device)
                     .cloned()
                     .ok_or_else(|| PortError::NotFound(device.to_string()))?;
-                peripheral.connect().await.map_err(bt_error)
+                // A link that is already up (BlueZ `AlreadyConnected` after a
+                // silent drop) is connected: calling connect again would hang
+                // in service discovery for 30 s. Treat it as success.
+                if peripheral.is_connected().await.unwrap_or(false) {
+                    return Ok(());
+                }
+                match peripheral.connect().await {
+                    Ok(()) => Ok(()),
+                    Err(error) => {
+                        if peripheral.is_connected().await.unwrap_or(false) {
+                            return Ok(());
+                        }
+                        // Drop the cached proxy: the next attempt refreshes
+                        // the peripheral set from a fresh adapter object.
+                        self.peripherals
+                            .lock()
+                            .expect("peripheral map")
+                            .remove(device);
+                        Err(bt_error(error))
+                    }
+                }
             })
         }
 
         fn disconnect<'a>(&'a self, device: &'a str) -> RadioFuture<'a, ()> {
             Box::pin(async move {
-                if let Some(pump) = self.pumps.lock().expect("pumps").remove(device) {
-                    pump.abort();
-                }
+                self.abort_pumps(Some(device));
                 let peripheral = self
                     .peripherals
                     .lock()
@@ -360,6 +409,20 @@ pub(crate) mod btleplug_radio {
                     Some(peripheral) => peripheral.disconnect().await.map_err(bt_error),
                     None => Ok(()),
                 }
+            })
+        }
+
+        fn reset(&self) -> RadioFuture<'_, ()> {
+            Box::pin(async move {
+                self.abort_pumps(None);
+                if let Some(collector) = self.scan_collector.lock().expect("scan collector").take()
+                {
+                    collector.abort();
+                }
+                self.peripherals.lock().expect("peripheral map").clear();
+                self.advertising.lock().expect("advertising set").clear();
+                *self.adapter.lock().await = None;
+                Ok(())
             })
         }
 
@@ -405,12 +468,15 @@ pub(crate) mod btleplug_radio {
                     .map_err(bt_error)?;
                 // One pump per peripheral: `btleplug`'s notification stream is
                 // per peripheral and carries every subscribed characteristic.
-                if self.pumps.lock().expect("pumps").contains_key(device) {
-                    return Ok(());
-                }
+                // A reconnect replaces the link: never keep an old pump in
+                // front of the fresh subscription, or the device reports
+                // "connected" and delivers no samples for the rest of the ride.
+                self.abort_pumps(Some(device));
                 let notifications = peripheral.notifications().await.map_err(bt_error)?;
                 let sender = self.events_tx.clone();
                 let id = device.to_string();
+                let generation = self.next_pump_generation.fetch_add(1, Ordering::SeqCst);
+                let pumps = Arc::clone(&self.pumps);
                 let handle = tokio::spawn(async move {
                     let mut stream = notifications;
                     while let Some(note) = stream.next().await {
@@ -422,15 +488,26 @@ pub(crate) mod btleplug_radio {
                             })
                             .is_err()
                         {
-                            return;
+                            break;
                         }
                     }
+                    // The stream ended: remove this pump's own entry before the
+                    // worker reacts to the `Disconnected` event (a replacement
+                    // pump of a newer generation is left alone).
+                    let mut map = pumps.lock().expect("pumps");
+                    if map
+                        .get(&id)
+                        .is_some_and(|pump| pump.generation == generation)
+                    {
+                        map.remove(&id);
+                    }
+                    drop(map);
                     let _ = sender.send(RadioEvent::Disconnected { device: id });
                 });
                 self.pumps
                     .lock()
                     .expect("pumps")
-                    .insert(device.to_string(), handle);
+                    .insert(device.to_string(), Pump { generation, handle });
                 Ok(())
             })
         }
@@ -613,6 +690,16 @@ mod fake {
         /// the peripheral object between the adapter's discover and its next
         /// read (ISSUE-256).
         stale_after_discover: HashSet<String>,
+        /// Peripherals whose notification stream went silent without the link
+        /// dropping (no `Disconnected` event): the device stops sending while
+        /// the port still reports the link up.
+        silent: HashSet<String>,
+        /// A `bluetoothd` restart / adapter power cycle invalidated every
+        /// cached D-Bus proxy: adapter, peripheral and characteristic calls
+        /// answer `Disconnected` until `Radio::reset` rebuilds the stack.
+        stale_radio: bool,
+        /// How many times the worker reset the radio after a transport error.
+        resets: usize,
     }
 
     impl FakeState {
@@ -753,6 +840,40 @@ mod fake {
             self.state.lock().expect("fake radio").read_error = Some(error);
         }
 
+        /// The device stops notifying while its link stays up: no
+        /// `Disconnected` event, no samples (a silent drop, the log's flap
+        /// case).
+        pub fn silence(&self, device: &str) {
+            let mut state = self.state.lock().expect("fake radio");
+            if state.device(device).is_some() {
+                state.silent.insert(device.to_string());
+            }
+        }
+
+        /// The device answers again: scripted notifications resume.
+        pub fn resume(&self, device: &str) {
+            self.state.lock().expect("fake radio").silent.remove(device);
+        }
+
+        /// Emulate a `bluetoothd` restart / adapter power cycle: every cached
+        /// proxy (adapter, peripherals, subscriptions) is dead, the links are
+        /// gone and every call answers a D-Bus `Disconnected` error until the
+        /// radio is reset and rebuilt.
+        pub fn restart_bluetooth(&self) {
+            let mut state = self.state.lock().expect("fake radio");
+            state.stale_radio = true;
+            state.events.clear();
+            for link in state.links.values_mut() {
+                link.connected = false;
+                link.subscribed.clear();
+            }
+        }
+
+        /// How many times the worker reset the radio after a transport error.
+        pub fn resets(&self) -> usize {
+            self.state.lock().expect("fake radio").resets
+        }
+
         /// How many times the adapter scan was stopped (ISSUE-235: a scan
         /// window always ends with `stop_scan`, also on cancel).
         pub fn scan_stops(&self) -> usize {
@@ -831,6 +952,9 @@ mod fake {
                     asleep: HashSet::new(),
                     stale: HashSet::new(),
                     stale_after_discover: HashSet::new(),
+                    silent: HashSet::new(),
+                    stale_radio: false,
+                    resets: 0,
                 })),
             }
         }
@@ -1025,7 +1149,7 @@ mod fake {
             let Some(link) = state.links.get(&device.id) else {
                 continue;
             };
-            if !link.connected {
+            if !link.connected || state.silent.contains(&device.id) {
                 continue;
             }
             let Some(measurement) = device.measurement_characteristic() else {
@@ -1066,12 +1190,22 @@ mod fake {
         Box::pin(std::future::ready(value))
     }
 
+    fn stale_adapter_error() -> PortError {
+        PortError::Disconnected(
+            "ble: D-Bus error: org.freedesktop.DBus.Error.ServiceUnknown (bluetoothd restarted)"
+                .into(),
+        )
+    }
+
     impl Radio for FakeRadio {
         fn adapters(&self) -> RadioFuture<'_, usize> {
             ready(Ok(self.state.lock().expect("fake radio").adapters))
         }
 
         fn start_scan(&self) -> RadioFuture<'_, ()> {
+            if self.state.lock().expect("fake radio").stale_radio {
+                return ready(Err(stale_adapter_error()));
+            }
             ready(Ok(()))
         }
 
@@ -1082,15 +1216,24 @@ mod fake {
         }
 
         fn peripherals(&self) -> RadioFuture<'_, Vec<RadioPeripheral>> {
+            if self.state.lock().expect("fake radio").stale_radio {
+                return ready(Err(stale_adapter_error()));
+            }
             self.listed(false)
         }
 
         fn advertising_peripherals(&self) -> RadioFuture<'_, Vec<RadioPeripheral>> {
+            if self.state.lock().expect("fake radio").stale_radio {
+                return ready(Err(stale_adapter_error()));
+            }
             self.listed(true)
         }
 
         fn connect<'a>(&'a self, device: &'a str) -> RadioFuture<'a, ()> {
             let mut state = self.state.lock().expect("fake radio");
+            if state.stale_radio {
+                return ready(Err(stale_adapter_error()));
+            }
             if state.device(device).is_none() || state.asleep.contains(device) {
                 return ready(Err(PortError::NotFound(device.to_string())));
             }
@@ -1117,6 +1260,9 @@ mod fake {
 
         fn discover_characteristics<'a>(&'a self, device: &'a str) -> RadioFuture<'a, Vec<String>> {
             let mut state = self.state.lock().expect("fake radio");
+            if state.stale_radio {
+                return ready(Err(stale_adapter_error()));
+            }
             let uuids: Vec<String> = {
                 let Some(script) = state.device(device) else {
                     return ready(Err(PortError::NotFound(device.to_string())));
@@ -1152,6 +1298,9 @@ mod fake {
             characteristic: &'a str,
         ) -> RadioFuture<'a, Vec<u8>> {
             let mut state = self.state.lock().expect("fake radio");
+            if state.stale_radio {
+                return ready(Err(stale_adapter_error()));
+            }
             if let Some(error) = state.read_error.take() {
                 return ready(Err(error));
             }
@@ -1177,6 +1326,9 @@ mod fake {
             characteristic: &'a str,
         ) -> RadioFuture<'a, ()> {
             let mut state = self.state.lock().expect("fake radio");
+            if state.stale_radio {
+                return ready(Err(stale_adapter_error()));
+            }
             let Some(script) = state.device(device) else {
                 return ready(Err(PortError::NotFound(device.to_string())));
             };
@@ -1204,6 +1356,9 @@ mod fake {
             value: &'a [u8],
         ) -> RadioFuture<'a, ()> {
             let mut state = self.state.lock().expect("fake radio");
+            if state.stale_radio {
+                return ready(Err(stale_adapter_error()));
+            }
             let Some(script) = state.device(device) else {
                 return ready(Err(PortError::NotFound(device.to_string())));
             };
@@ -1250,6 +1405,19 @@ mod fake {
         fn queued_events(&self) -> RadioFuture<'_, Vec<RadioEvent>> {
             let mut state = self.state.lock().expect("fake radio");
             ready(Ok(state.events.drain(..).collect()))
+        }
+
+        fn reset(&self) -> RadioFuture<'_, ()> {
+            let mut state = self.state.lock().expect("fake radio");
+            state.resets += 1;
+            state.stale_radio = false;
+            state.stale.clear();
+            state.stale_after_discover.clear();
+            for link in state.links.values_mut() {
+                link.connected = false;
+                link.subscribed.clear();
+            }
+            ready(Ok(()))
         }
     }
 }

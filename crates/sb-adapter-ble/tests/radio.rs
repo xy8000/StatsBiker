@@ -10,9 +10,7 @@ use sb_adapter_ble::{
     sensor,
 };
 use sb_domain::{DeviceId, DeviceState, GearLevel, Metric, SourceId, Watt};
-use sb_ports::{
-    BodyLocation, PortError, SampleTick, ScanCancel, ScanHandle, SensorFacts, TrainerPort,
-};
+use sb_ports::{BodyLocation, PortError, SampleTick, ScanCancel, SensorFacts, TrainerPort};
 
 fn watt(value: u16) -> Watt {
     Watt::new(value).expect("in-range watt")
@@ -798,4 +796,185 @@ fn the_resistance_range_is_read_at_connect_and_drives_the_gear_payload() {
     port.set_gear(GearLevel::new(9).unwrap())
         .expect("gear 9 writes the spec maximum");
     assert_eq!(radio.writes().last().unwrap().value, vec![0x04, 255]);
+}
+
+/// #467 — a silent drop (no `Disconnected` event: the link is still listed
+/// while the device stops notifying) followed by a reconnect must not tear
+/// down the fresh link. The old code disconnected the just-connected device
+/// after subscribing, so the reconnect reported "connected" and delivered no
+/// data for the rest of the ride.
+#[test]
+fn a_reconnect_while_the_stale_link_is_still_held_does_not_tear_down_the_fresh_link() {
+    let fake = FakeRadio::with_sensors();
+    let radio = fake.handle();
+    let mut port = BleTrainer::with_radio(Box::new(fake));
+    let trainer = DeviceId::new("ble-fake-kickr");
+    let strap = DeviceId::new("ble-fake-hr");
+    port.connect(&trainer).expect("connect the trainer");
+    port.request_control().expect("request control");
+    port.set_target(watt(200)).expect("set the 200 W target");
+    port.connect(&strap).expect("connect the strap");
+    let first = port
+        .poll_sample(Duration::ZERO)
+        .expect("poll")
+        .expect("a reading");
+    assert!(first.power.is_some() || first.heart_rate_bpm.is_some());
+
+    // The devices go silent without a Disconnected event: the links stay
+    // listed, the port stays Ready, nothing arrives.
+    radio.silence(strap.as_str());
+    radio.silence(trainer.as_str());
+    assert_eq!(
+        port.poll_sample(Duration::ZERO).expect("silent poll"),
+        None,
+        "a silent device delivers no reading while its link stays up"
+    );
+    assert_eq!(
+        port.poll_sample(Duration::ZERO)
+            .expect("silent trainer poll"),
+        None
+    );
+
+    // The device answers again and the reconnect runs through the old-link
+    // branch: it must close the old link BEFORE the fresh connect, leaving
+    // the fresh link subscribed and streaming.
+    radio.resume(strap.as_str());
+    radio.resume(trainer.as_str());
+    port.connect(&strap).expect("reconnect the strap");
+    assert_eq!(radio.connects(strap.as_str()), 2);
+    assert_eq!(port.linked_devices().len(), 2, "no duplicate link");
+    let tick = port
+        .poll_sample(Duration::ZERO)
+        .expect("poll after reconnect")
+        .expect("the fresh strap link streams again");
+    assert!(
+        tick.power.is_some() || tick.heart_rate_bpm.is_some(),
+        "{tick:?}"
+    );
+    // Drain until the strap's own reading is seen.
+    let mut saw_hr = tick.heart_rate_bpm.is_some();
+    let mut saw_power = tick.power.is_some();
+    for _ in 0..4 {
+        if let Some(tick) = port.poll_sample(Duration::ZERO).expect("poll") {
+            saw_hr |= tick.heart_rate_bpm.is_some();
+            saw_power |= tick.power.is_some();
+        }
+    }
+    assert!(saw_hr, "the reconnected strap delivers heart rate again");
+    assert!(saw_power, "the old trainer link is still streaming");
+
+    port.connect(&trainer).expect("reconnect the trainer");
+    assert_eq!(radio.connects(trainer.as_str()), 2);
+    assert_eq!(port.state(), DeviceState::Ready);
+    port.request_control().expect("control after reconnect");
+    port.set_target(watt(180)).expect("target after reconnect");
+    let mut got = None;
+    for _ in 0..4 {
+        if let Some(tick) = port.poll_sample(Duration::ZERO).expect("poll")
+            && tick.power == Some(watt(180))
+        {
+            got = Some(tick);
+            break;
+        }
+    }
+    assert!(
+        got.is_some(),
+        "the reconnected trainer streams the new target"
+    );
+}
+
+/// #467 / operator observation: after a link loss the sensor's notification
+/// stream is rebuilt on reconnect (no blocked pump), the sensor stays `Ready`
+/// and fresh samples arrive; a long silent outage with repeated reconnects
+/// also resumes delivery once the device sends again.
+#[test]
+fn a_sensor_reconnect_after_a_link_loss_and_a_long_silent_outage_streams_again() {
+    let fake = FakeRadio::with_sensors();
+    let radio = fake.handle();
+    let mut port = BleTrainer::with_radio(Box::new(fake));
+    let strap = DeviceId::new("ble-fake-hr");
+    port.connect(&strap).expect("connect the strap");
+    let tick = port
+        .poll_sample(Duration::ZERO)
+        .expect("poll")
+        .expect("a heart-rate reading");
+    assert_eq!(tick.heart_rate_bpm, Some(152));
+
+    // A real disconnect event: the link goes away, the reconnect subscribes
+    // again and the notification stream works.
+    radio.lose_link(strap.as_str());
+    let _ = port.poll_sample(Duration::ZERO);
+    assert!(port.linked_devices().is_empty());
+    port.connect(&strap).expect("reconnect after the loss");
+    let tick = port
+        .poll_sample(Duration::ZERO)
+        .expect("poll after reconnect")
+        .expect("heart rate after reconnect");
+    assert_eq!(tick.heart_rate_bpm, Some(152));
+    assert_eq!(radio.connects(strap.as_str()), 2);
+
+    // A long silent outage (flap series): the device keeps the link but sends
+    // nothing; several reconnect attempts happen against the stale link and
+    // none of them may leave a dead subscription behind. Once it sends again,
+    // samples flow without another connect.
+    radio.silence(strap.as_str());
+    for expected in 3..=5 {
+        port.connect(&strap).expect("reconnect during the outage");
+        assert_eq!(radio.connects(strap.as_str()), expected);
+        assert_eq!(
+            port.poll_sample(Duration::ZERO).expect("silent poll"),
+            None,
+            "no data while the device is silent"
+        );
+    }
+    radio.resume(strap.as_str());
+    let tick = port
+        .poll_sample(Duration::ZERO)
+        .expect("poll after the outage")
+        .expect("heart rate is back once the device sends again");
+    assert_eq!(tick.heart_rate_bpm, Some(152));
+    assert_eq!(port.linked_devices(), vec![strap]);
+}
+
+/// #467 / operator Nachtrag 3: a `bluetoothd` restart / adapter power cycle
+/// invalidates every cached adapter/peripheral proxy. The worker resets the
+/// radio stack and rebuilds it, the trainer reconnects and the current ERG
+/// target can be written again.
+#[test]
+fn a_bluetooth_restart_rebuilds_the_radio_and_reconnects_with_the_target() {
+    let fake = FakeRadio::trainer();
+    let radio = fake.handle();
+    let mut port = BleTrainer::with_radio(Box::new(fake));
+    let trainer = DeviceId::new("ble-fake-kickr");
+    port.connect(&trainer).expect("connect the trainer");
+    port.request_control().expect("request control");
+    port.set_target(watt(200)).expect("set the 200 W target");
+    let tick = port
+        .poll_sample(Duration::ZERO)
+        .expect("poll")
+        .expect("a reading");
+    assert_eq!(tick.power, Some(watt(200)));
+
+    radio.restart_bluetooth();
+    // The first connect hits the dead D-Bus proxies: the worker resets the
+    // radio and retries in the same command, so the link and its
+    // characteristic cache are rebuilt.
+    let capabilities = port
+        .connect(&trainer)
+        .expect("the radio reset rebuilt the stack and the trainer reconnected");
+    assert!(capabilities.control);
+    assert_eq!(port.state(), DeviceState::Ready);
+    assert_eq!(radio.resets(), 1);
+    assert_eq!(radio.connects(trainer.as_str()), 2);
+    assert_eq!(port.linked_devices(), vec![trainer.clone()]);
+
+    port.request_control().expect("control after the restart");
+    port.set_target(watt(250))
+        .expect("the current ERG target is written after the restart");
+    let tick = port
+        .poll_sample(Duration::ZERO)
+        .expect("poll after the restart")
+        .expect("a reading after the restart");
+    assert_eq!(tick.power, Some(watt(250)));
+    assert_eq!(radio.writes().last().unwrap().value, vec![0x05, 250, 0]);
 }
