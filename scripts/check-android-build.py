@@ -172,17 +172,21 @@ fails when:
      `Radio.attach(applicationContext)` / forwarding `onStop` → `Radio.onStop()`
      and `onResume` → `Radio.onResume()`; or the `android (apk, aarch64)` job
      drops the committed-tree assertion of `Radio.kt`;
- 20. Issue 430 (edge-to-edge safe area, targetSdk 37): `gen/android` loses
-     `SafeArea.kt` (the WindowInsets bridge — `ViewCompat.setOnApplyWindowInsetsListener`
-     on the root content view, `WindowInsetsCompat.Type.systemBars()` and
-     `displayCutout()`, the CSS variables `--sb-inset-top` / `--sb-inset-bottom`
-     written with `document.documentElement.style.setProperty(...)` through
-     `evaluateJavascript` and the `addDocumentStartJavaScript` registration for
-     the next page load) or its contract tokens, or `MainActivity.kt` stops
-     calling `SafeArea.attach(this)`, overriding `onWebViewCreate(webView:
-     WebView)` to forward `SafeArea.onWebViewCreate(webView)`, or calls
-     `SafeArea.detach()` in `onDestroy()`; or the `android (apk, aarch64)` job
-     drops the committed-tree assertion of `SafeArea.kt`;
+ 20. Issue 430 + issue 457 (edge-to-edge safe area, targetSdk 37): `gen/android`
+     loses `SafeArea.kt` (the WindowInsets bridge — `ViewCompat.setOnApplyWindowInsetsListener`
+     on `activity.window.decorView`, `WindowInsetsCompat.Type.systemBars()` and
+     `displayCutout()`, the Android source variables `--sb-android-inset-top` /
+     `--sb-android-inset-bottom` written with `style.setProperty(...)` through
+     `evaluateJavascript`, the `@JavascriptInterface` insets bridge
+     (`addJavascriptInterface` / `removeJavascriptInterface`) and the
+     value-independent `addDocumentStartJavaScript` pull, the `StatsBikerSafeArea`
+     diagnostics tag), binds the listener back to `android.R.id.content`, or its
+     contract tokens, or `MainActivity.kt` stops calling `SafeArea.attach(this)`
+     after `enableEdgeToEdge()`, calls `enableEdgeToEdge()` before
+     `super.onCreate(...)`, stops overriding `onWebViewCreate(webView: WebView)`
+     to forward `SafeArea.onWebViewCreate(webView)`, or calls `SafeArea.detach()`
+     in `onDestroy()`; or the `android (apk, aarch64)` job drops the
+     committed-tree assertion of `SafeArea.kt`;
  21. 16 KB page size (Android 15 QPR+ / 16): `scripts/apk_launch_test.py` is
      gone, or `.cargo/config.toml` loses the
      `[target.aarch64-linux-android]` table with
@@ -533,21 +537,30 @@ CLUSTER_ACTIVITY_TOKENS = (
     ),
 )
 
-# Issue 430 (card t_395e53df): the edge-to-edge WindowInsets bridge — the
-# root content view's system-bar and cutout insets become the CSS variables
-# `--sb-inset-top` / `--sb-inset-bottom` of the UI contract (`ui/README.md`,
-# `ui/src/theme/base.css`). WebView below 140 reports `env(safe-area-inset-*)`
-# as 0 px (ionic-team/capacitor#8651, tauri-apps/tauri#14240), so the insets
-# come from Android.
+# Issue 430 (card t_395e53df) + issue 457 (card t_fd19118f): the edge-to-edge
+# WindowInsets bridge — the decor view's system-bar and display-cutout insets
+# become the Android source variables `--sb-android-inset-top` /
+# `--sb-android-inset-bottom` of the UI contract (`ui/README.md`,
+# `ui/src/theme/base.css`, which binds `--sb-inset-top` / `--sb-inset-bottom`
+# to `max(env(), var(--sb-android-inset-*))`). Android WebView before M144
+# reports `env(safe-area-inset-*)` as 0 px unless fullscreen
+# (ionic-team/capacitor#8651, tauri-apps/tauri#14240), so the insets come from
+# Android — pulled through a JS interface + value-independent document-start
+# script (issue 457: the first document raced the value-baked script) and
+# pushed on every later inset change.
 SAFE_AREA_KT_REL = f"{PHONE_KOTLIN_REL}/SafeArea.kt"
-# The bridge tokens of `SafeArea.kt`: the insets listener on the root view,
-# both inset types, the two CSS variable names, the inline setProperty write
-# through evaluateJavascript and the document-start registration for the next
-# page load.
+# The bridge tokens of `SafeArea.kt`: the insets listener on the decor view,
+# both inset types, the two Android source variable names, the inline
+# setProperty writes through evaluateJavascript, the JS interface and the
+# document-start registration (issue 430, issue 457).
 SAFE_AREA_KT_TOKENS = (
     (
         "setOnApplyWindowInsetsListener",
-        "ViewCompat.setOnApplyWindowInsetsListener on the root view (issue 430)",
+        "ViewCompat.setOnApplyWindowInsetsListener on the decor view (issue 430)",
+    ),
+    (
+        "activity.window.decorView",
+        "the insets listener target — activity.window.decorView (issue 457)",
     ),
     (
         "WindowInsetsCompat.Type.systemBars()",
@@ -557,10 +570,16 @@ SAFE_AREA_KT_TOKENS = (
         "WindowInsetsCompat.Type.displayCutout()",
         "WindowInsetsCompat.Type.displayCutout() (issue 430)",
     ),
-    ("--sb-inset-top", "the --sb-inset-top CSS variable of the UI contract (issue 430)"),
-    ("--sb-inset-bottom", "the --sb-inset-bottom CSS variable of the UI contract (issue 430)"),
     (
-        "document.documentElement.style.setProperty",
+        "--sb-android-inset-top",
+        "the --sb-android-inset-top CSS variable of the UI contract (issue 457)",
+    ),
+    (
+        "--sb-android-inset-bottom",
+        "the --sb-android-inset-bottom CSS variable of the UI contract (issue 457)",
+    ),
+    (
+        "style.setProperty",
         "the inline custom property write on <html> (issue 430)",
     ),
     ("evaluateJavascript", "WebView.evaluateJavascript (issue 430)"),
@@ -568,11 +587,31 @@ SAFE_AREA_KT_TOKENS = (
         "addDocumentStartJavaScript",
         "WebViewCompat.addDocumentStartJavaScript for the next page load (issue 430)",
     ),
+    (
+        "@JavascriptInterface",
+        "the @JavascriptInterface bridge methods (issue 457)",
+    ),
+    (
+        "addJavascriptInterface",
+        "WebView.addJavascriptInterface — window.__sbSafeArea (issue 457)",
+    ),
+    (
+        "removeJavascriptInterface",
+        "WebView.removeJavascriptInterface in detach (issue 457)",
+    ),
+    (
+        "StatsBikerSafeArea",
+        "the StatsBikerSafeArea logcat diagnostics tag (issue 457)",
+    ),
 )
 # The MainActivity hook points that wire the bridge into the activity: the
 # listener attachment, the WebView hook and the onDestroy cleanup.
 SAFE_AREA_ACTIVITY_TOKENS = (
     ("SafeArea.attach(this)", "SafeArea.attach(this) in MainActivity.onCreate (issue 430)"),
+    (
+        "enableEdgeToEdge()",
+        "enableEdgeToEdge() in MainActivity.onCreate after super.onCreate (issue 430, issue 457)",
+    ),
     (
         "override fun onWebViewCreate(webView: WebView)",
         "MainActivity.onWebViewCreate(webView) overriding the wry hook (issue 430)",
@@ -2217,9 +2256,16 @@ def check_safe_area_wiring(app_sources: dict[str, str], errors: list[str]) -> No
         for token, label in SAFE_AREA_KT_TOKENS:
             if token not in bridge:
                 errors.append(
-                    f"{SAFE_AREA_KT_REL}: missing {label} (`{token}`) — issue 430 fixes "
-                    "the WindowInsets bridge mechanism"
+                    f"{SAFE_AREA_KT_REL}: missing {label} (`{token}`) — issue 430/457 "
+                    "fixed the WindowInsets bridge mechanism"
                 )
+        if "android.R.id.content" in bridge:
+            errors.append(
+                f"{SAFE_AREA_KT_REL}: binds the WindowInsets listener to "
+                "`android.R.id.content` — issue 457 moved it to "
+                "activity.window.decorView (AppCompat declares a second content id; "
+                "the decor view is the view that receives the window insets)"
+            )
     activity = app_sources.get(MAIN_ACTIVITY_REL)
     if activity is None:
         errors.append(
@@ -2231,8 +2277,24 @@ def check_safe_area_wiring(app_sources: dict[str, str], errors: list[str]) -> No
             if token not in activity:
                 errors.append(
                     f"{MAIN_ACTIVITY_REL}: missing {label} (`{token}`) — issue 430 wires "
-                    "the root view's insets and the WebView hook into the page"
+                    "the decor view's insets and the WebView hook into the page"
                 )
+        super_at = activity.find("super.onCreate(savedInstanceState)")
+        edge_at = activity.find("enableEdgeToEdge()")
+        attach_at = activity.find("SafeArea.attach(this)")
+        if super_at < 0 or edge_at < 0 or edge_at < super_at:
+            errors.append(
+                f"{MAIN_ACTIVITY_REL}: enableEdgeToEdge() must run after "
+                "super.onCreate(savedInstanceState) — issue 457: the documented AndroidX "
+                "order (the content root AppCompat builds in super.onCreate must exist "
+                "before edge-to-edge wraps the decor view)"
+            )
+        if edge_at >= 0 and attach_at >= 0 and attach_at < edge_at:
+            errors.append(
+                f"{MAIN_ACTIVITY_REL}: SafeArea.attach(this) must run after "
+                "enableEdgeToEdge() — issue 457 keeps the onCreate order "
+                "super.onCreate -> enableEdgeToEdge -> ... -> SafeArea.attach"
+            )
 
 
 def check_all(sources: dict[str, Any]) -> list[str]:
@@ -2789,6 +2851,7 @@ def valid_sources() -> dict[str, Any]:
                 "class MainActivity : TauriActivity() {\n"
                 "  override fun onCreate(savedInstanceState: Bundle?) {\n"
                 "    super.onCreate(savedInstanceState)\n"
+                "    enableEdgeToEdge()\n"
                 "    Ble.init()\n"
                 "    Radio.attach(applicationContext)\n"
                 "    ClusterDiscovery.attach(applicationContext)\n"
@@ -2824,17 +2887,20 @@ def valid_sources() -> dict[str, Any]:
             SAFE_AREA_KT_REL: (
                 "object SafeArea {\n"
                 "  @JvmStatic fun attach(activity: Activity) {\n"
-                "    ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->\n"
+                "    val decor = activity.window.decorView\n"
+                "    ViewCompat.setOnApplyWindowInsetsListener(decor) { _, insets ->\n"
                 "      val bars = insets.getInsets(\n"
                 "        WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()\n"
                 "      )\n"
                 "      insets\n"
                 "    }\n"
                 "  }\n"
-                "  // document.documentElement.style.setProperty('--sb-inset-top', '$top');\n"
-                "  // document.documentElement.style.setProperty('--sb-inset-bottom', '$bottom');\n"
+                "  // @JavascriptInterface addJavascriptInterface removeJavascriptInterface\n"
+                "  // style.setProperty('--sb-android-inset-top', t);\n"
+                "  // style.setProperty('--sb-android-inset-bottom', b);\n"
                 "  // webView.evaluateJavascript(script, null)\n"
                 "  // WebViewCompat.addDocumentStartJavaScript(webView, script, setOf(\"*\"))\n"
+                "  // StatsBikerSafeArea\n"
                 "}\n"
             ),
             RADIO_KT_REL: (
@@ -4017,13 +4083,50 @@ def self_test() -> list[str]:
         )
     for token, _label in SAFE_AREA_ACTIVITY_TOKENS:
         plant(
-            f"MainActivity.kt loses {token} (issue 430)",
+            f"MainActivity.kt loses {token} (issue 430/457)",
             lambda s, t=token: s["app_sources"].__setitem__(
                 MAIN_ACTIVITY_REL,
                 s["app_sources"][MAIN_ACTIVITY_REL].replace(t, "__missing__"),
             ),
             token,
         )
+    plant(
+        "MainActivity enables edge-to-edge before super.onCreate (issue 457)",
+        lambda s: s["app_sources"].__setitem__(
+            MAIN_ACTIVITY_REL,
+            s["app_sources"][MAIN_ACTIVITY_REL].replace(
+                "    super.onCreate(savedInstanceState)\n    enableEdgeToEdge()\n",
+                "    enableEdgeToEdge()\n    super.onCreate(savedInstanceState)\n",
+            ),
+        ),
+        "enableEdgeToEdge() must run after super.onCreate",
+    )
+    plant(
+        "MainActivity attaches SafeArea before enableEdgeToEdge (issue 457)",
+        lambda s: s["app_sources"].__setitem__(
+            MAIN_ACTIVITY_REL,
+            s["app_sources"][MAIN_ACTIVITY_REL].replace(
+                "    enableEdgeToEdge()\n    Ble.init()\n",
+                "    Ble.init()\n",
+            ).replace(
+                "    Secrets.init(applicationContext)\n    SafeArea.attach(this)\n",
+                "    SafeArea.attach(this)\n    enableEdgeToEdge()\n"
+                "    Secrets.init(applicationContext)\n",
+            ),
+        ),
+        "SafeArea.attach(this) must run after enableEdgeToEdge()",
+    )
+    plant(
+        "SafeArea.kt listener back on android.R.id.content (issue 457)",
+        lambda s: s["app_sources"].__setitem__(
+            SAFE_AREA_KT_REL,
+            s["app_sources"][SAFE_AREA_KT_REL].replace(
+                "activity.window.decorView",
+                "activity.findViewById<View>(android.R.id.content)",
+            ),
+        ),
+        "android.R.id.content",
+    )
     plant(
         "SafeArea.kt committed-tree assertion lost (issue 430)",
         lambda s: s.__setitem__(
@@ -4802,9 +4905,10 @@ def main(argv: list[str]) -> int:
         "(FLAG_KEEP_SCREEN_ON), the BE-103 non-sticky service guard (never "
         "START_STICKY, D-APK-12 (6)), the BE-104 Radio.kt OS suspension signal "
         "(Bluetooth state broadcast and activity lifecycle tokens) and its "
-        "MainActivity hooks, the issue 430 SafeArea.kt WindowInsets bridge "
-        "(--sb-inset-top/--sb-inset-bottom via evaluateJavascript and the wry "
-        "onWebViewCreate hook) and its MainActivity hooks, the "
+        "MainActivity hooks, the issue 430/457 SafeArea.kt WindowInsets bridge "
+        "(decor-view listener, --sb-android-inset-top/--sb-android-inset-bottom "
+        "through the __sbSafeArea JS interface + document-start pull and "
+        "evaluateJavascript, the wry onWebViewCreate hook) and its MainActivity hooks, the "
         "btleplug ProGuard keep rules, the carried btleplug Java sources and Ble.kt "
         "(BE-95), Ble.init() in MainActivity.onCreate, no location API in the app "
         "sources, only the three signing secrets. references, signing key material "
