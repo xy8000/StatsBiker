@@ -270,22 +270,30 @@ describe("axis ranges (ISSUE-275)", () => {
     expect(powerAxisRange(outside, { minS: 0, maxS: 10 })).toEqual([0, 400]);
   });
 
-  it("derives the heart-rate axis from the visible samples of the plot clock", () => {
+  it("keeps the heart-rate axis on style-guide §21's fixed 60–200 bpm span (ISSUE-466)", () => {
     const samples = [
       sample(0, 0, 200, 140),
       sample(1_000, 1_000, 200, 152),
       sample(2_000, 2_000, 200, 140)
     ];
     const series = buildLiveSeries({ samples, range: { minS: 0, maxS: 3 }, nowMs: 2_000 });
-    expect(series.hrAxis).toEqual([140, 152]);
+    // A 12 bpm observed swing neither shrinks nor shifts the right axis.
+    expect(series.hrAxis).toEqual([60, 200]);
     expect(series.powerAxis).toEqual([0, 400]);
-    // A constant heart rate still gives a positive span.
+    // One flat sample keeps the same fixed span instead of a 2 bpm one.
     const flat = buildLiveSeries({
       samples: [sample(0, 0, 200, 150)],
       range: { minS: 0, maxS: 1 },
       nowMs: 0
     });
-    expect(flat.hrAxis).toEqual([149, 151]);
+    expect(flat.hrAxis).toEqual([60, 200]);
+    // A reading above the span never widens the axis either.
+    const sprint = buildLiveSeries({
+      samples: [sample(0, 0, 500, 210)],
+      range: { minS: 0, maxS: 1 },
+      nowMs: 0
+    });
+    expect(sprint.hrAxis).toEqual([60, 200]);
   });
 
   it("ignores non-finite extra grid points and non-finite now, and clamps to the range", () => {

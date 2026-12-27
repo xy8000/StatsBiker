@@ -14,7 +14,8 @@
 //     DATA-04): the L11 / L04 summary graph at 1152 x 520 with the **hover
 //     cursor enabled** (uPlot draws the vertical hairline the athlete reads
 //     the ride with), still exactly two axes on one time axis, power from 0 W
-//     and heart rate over its observed range, no plan fill / target line (the
+//     and heart rate on style-guide §21's fixed 60–200 bpm right axis, no plan
+//     fill / target line (the
 //     summary DTO carries no plan), no reserved notice rail, no window switch
 //     and no cadence trace. Built by `detailGraphScene`; the one ride screen
 //     (05 Summary = Ride details since the v0.1.3 operator report) feeds
@@ -127,10 +128,11 @@ import {
   type PlotHandle,
   type PlotOptions,
   type PlotRange,
+  type PlotScale,
   type PlotScales,
   type PlotSeries
 } from "./uplot";
-import { buildLiveSeries } from "./series";
+import { buildLiveSeries, hrAxisRange } from "./series";
 import { fillRideGaps } from "./traceAlign";
 
 /** The two windows of LIVE-02 (live-02-window.md): rolling 10 min | whole ride. */
@@ -156,11 +158,11 @@ export const DETAIL_GRAPH_HEIGHT = 520;
 
 /**
  * The canvas padding both ride-graph faces share, in uPlot's CSS order
- * `[top, right, bottom, left]` (ISSUE-327 design review). The heart-rate axis spans
- * the observed range, so its maximum sits on the plot box's own top edge: the
- * 16 px top inset keeps the trace clear of the notice rail (live) and of the
- * panel caption (detail). Right 12 keeps the rotated `Heart rate (bpm)` title
- * inside the canvas, bottom stays 0 because the x-axis label band already
+ * `[top, right, bottom, left]` (ISSUE-327 design review). The heart-rate axis'
+ * 200 bpm ceiling (and any auto power maximum) sits on the plot box's own top
+ * edge: the 16 px top inset keeps the trace clear of the notice rail (live) and
+ * of the panel caption (detail). Right 12 keeps the rotated `Heart rate (bpm)`
+ * title inside the canvas, bottom stays 0 because the x-axis label band already
  * carries that edge, left 0 because the y-axis ticks own the left gutter.
  * One constant so live and detail cannot drift apart.
  */
@@ -250,9 +252,6 @@ export const ZONE_FILL_TOKENS: Readonly<Record<string, string>> = {
   z6: "--zone-z6-fill",
   z7: "--zone-z7-fill"
 };
-
-/** The right axis fallback span when the ride has no heart-rate samples: 60–200 bpm. */
-const DEFAULT_HR_RANGE: PlotRange = [60, 200];
 
 /** The x axis' label count (live-02-window.md: six labels at a 166.4 px pitch). */
 export const X_AXIS_LABELS = 6;
@@ -496,35 +495,6 @@ function percentText(percent: number): string {
   return `${Math.round(percent * 100) / 100}%`;
 }
 
-/** The right axis: the observed heart-rate range of the visible samples, on plot time. */
-export function heartRateRange(
-  samples: readonly LiveSample[],
-  range: GraphTimeRange
-): PlotRange {
-  let lo: number | null = null;
-  let hi: number | null = null;
-  for (const sample of samples) {
-    const xMs = plotTimeMsOf(sample);
-    if (xMs === null) continue;
-    const xS = xMs / 1000;
-    if (xS < range.minS || xS > range.maxS) continue;
-    const value = finiteOrNull(sample.heartRateBpm);
-    if (value === null) continue;
-    lo = lo === null ? value : Math.min(lo, value);
-    hi = hi === null ? value : Math.max(hi, value);
-  }
-  if (lo === null || hi === null) return DEFAULT_HR_RANGE;
-  if (hi > lo) return [lo, hi];
-  return [lo - 1, lo + 1];
-}
-
-/** The plot-clock time of a sample: `planTMs` on a planned ride, `tMs` otherwise (ISSUE-274). */
-function plotTimeMsOf(sample: LiveSample): number | null {
-  const tMs = finiteOrNull(sample.tMs);
-  if (tMs === null) return null;
-  return finiteOrNull(sample.planTMs) ?? tMs;
-}
-
 /** The scene the plot renders: options, aligned data and the range that produced them. */
 export interface LiveGraphScene {
   readonly options: PlotOptions;
@@ -532,10 +502,10 @@ export interface LiveGraphScene {
   readonly range: GraphTimeRange;
   readonly runCount: number;
   /**
-   * The resolved y-axis ranges of the scene (ISSUE-275): the live graph's
-   * power axis is `[0, max(1.25 × visible peak, 400) rounded to 50]` and its
-   * heart-rate axis the observed span — the playhead markers place themselves
-   * from these, never from uPlot's own auto range.
+   * The resolved y-axis ranges of the scene (ISSUE-275, ISSUE-466): the power
+   * axis is `[0, max(1.25 × visible peak, 400) rounded to 50]` and the
+   * heart-rate axis style-guide §21's fixed 60–200 bpm — the drawn scales and
+   * the playhead markers both read these, never uPlot's own auto range.
    */
   readonly axisRanges: AxisRanges;
 }
@@ -722,8 +692,8 @@ export function liveGraphScene(
   const options: PlotOptions = {
     width: Math.max(1, Math.floor(width)),
     height: Math.max(1, Math.floor(height)),
-    // Top inset for the observed-span heart-rate trace, right gutter for the
-    // rotated `Heart rate (bpm)` title (one constant shared with detail).
+    // Top inset for the heart-rate trace at the axis ceiling, right gutter for
+    // the rotated `Heart rate (bpm)` title (one constant shared with detail).
     padding: [...RIDE_GRAPH_PADDING],
     legend: { show: false },
     cursor: { show: false },
@@ -834,9 +804,9 @@ function wholeRideGraphScene(
   }
 
   const scales: PlotScales = { x: { time: false, range: [range.minS, range.maxS] } };
-  const hrRange = heartRateRange(input.samples, range);
+  const hrRange: PlotRange = hrAxisRange();
   if (power) scales.power = { range: [0, null] };
-  if (heartRate) scales.hr = { range: [...hrRange] as PlotRange };
+  if (heartRate) scales.hr = { range: hrRange };
 
   const axes: PlotAxis[] = [
     {
@@ -1270,14 +1240,21 @@ export class RideGraph extends SbElement {
           height
         );
 
-    // The visible x-range moves with every poll (the 10-minute window slides
-    // with now), so the scale reads the current range on each redraw instead
-    // of freezing the range of the creation call.
+    // The visible x-range and both y-ranges move with every poll (the window
+    // slides with now, the power ceiling follows the visible peak), so every
+    // scale reads the element's current range on each redraw instead of
+    // freezing the range of the creation call (ISSUE-466). uPlot normalises a
+    // plain [min, max] array into a constant function once, at plot creation,
+    // so the arrays a scene carries are never what the running plot sees.
     this.#range = scene.range;
     this.#axisRanges = scene.axisRanges;
     const options = scene.options;
-    if (options.scales !== undefined && options.scales.x !== undefined) {
-      options.scales.x.range = () => [this.#range.minS, this.#range.maxS];
+    if (options.scales !== undefined) {
+      if (options.scales.x !== undefined) {
+        options.scales.x.range = () => [this.#range.minS, this.#range.maxS];
+      }
+      this.bindAxisRange(options.scales.power, "power");
+      this.bindAxisRange(options.scales.hr, "hr");
     }
 
     const signature = detail
@@ -1315,6 +1292,20 @@ export class RideGraph extends SbElement {
       this.#plotData = scene.data as unknown as PlottedColumns;
     }
     this.syncPlayhead(scene.range);
+  }
+
+  /**
+   * Re-point a y scale at the element's current axis range (ISSUE-466). A plain
+   * array range is frozen by uPlot once, at plot creation; a function is asked
+   * on every rescale, so trace, ticks and playhead marker share one live
+   * scale. A scale with an open bound (the detail graph's auto power maximum)
+   * keeps uPlot's own auto range and is left untouched.
+   */
+  private bindAxisRange(scale: PlotScale | undefined, kind: "power" | "hr"): void {
+    const range = this.#axisRanges[kind];
+    if (scale === undefined) return;
+    if (typeof range[0] !== "number" || typeof range[1] !== "number") return;
+    scale.range = () => this.#axisRanges[kind];
   }
 
   /**
