@@ -323,6 +323,16 @@ export type SaveSettingsDto = {
  */
 ftpW?: number, };
 
+export type SaveSettingsAnswerDto = { 
+/**
+ * The `athlete_settings` read model rebuilt from the stored values.
+ */
+settings: AthleteSettingsDto, 
+/**
+ * The rebuilt pre-ride check while a workout is selected; `null` otherwise.
+ */
+preRide: PreRideDto | null, };
+
 export type IntervalAvgDto = { powerW: number | null, heartRateBpm: number | null, cadenceRpm: number | null, };
 
 export type OverviewBlockDto = { label: string, 

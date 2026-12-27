@@ -25,7 +25,7 @@ import {
   setTransport,
   setupState,
   type AthleteSettingsDto,
-  type PreRideDto,
+  type SaveSettingsAnswerDto,
   type SetupAthleteDto,
   type SetupDto,
   type SetupPermissionRowDto
@@ -151,8 +151,14 @@ function athleteSettings(overrides: Partial<AthleteSettingsDto> = {}): AthleteSe
   } as AthleteSettingsDto;
 }
 
-function preRideAnswer(ftpW: number, ftpIsDefault = false): PreRideDto {
-  return { ftpW, ftpIsDefault } as unknown as PreRideDto;
+function preRideAnswer(ftpW: number, ftpIsDefault = false): SaveSettingsAnswerDto {
+  // Issue 461: the `save_settings` answer carries the rebuilt athlete
+  // settings in every session state and the pre-ride check only while a
+  // workout is selected — Setup has none, so `preRide` is null.
+  return {
+    settings: athleteSettings({ ftpW, ftpIsDefault, effectiveFtpW: ftpW }),
+    preRide: null
+  };
 }
 
 function mountedTransport(
@@ -958,7 +964,7 @@ describe("setup screen — athlete values (the Settings block's commands)", () =
       { command: "save_settings", args: { patch: { ftpW: 200 } } }
     ]);
 
-    const pending = deferred<PreRideDto>();
+    const pending = deferred<SaveSettingsAnswerDto>();
     const fast = mountScreen(setupDto(), {
       overrides: { save_settings: () => pending.promise }
     });

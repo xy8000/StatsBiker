@@ -29,9 +29,10 @@ use crate::{
     HistoryRideDto, HistoryWorkoutDto, HomeDto, IntervalAvgDto, LibrarySlotDto, LiveGraphDto,
     LiveReadoutDto, LiveSampleDto, NoticeDto, OverviewBlockDto, PairedDto, PlanDto,
     PlannedEntryDto, PreRideDto, ProfileBlockDto, ProfileRepeatDto, RepeatControlDto, RideGraphDto,
-    RideStateDto, SampleDto, SaveSettingsDto, SessionStateDto, SignalDto, StarterRestoreDto,
-    SummaryDto, SummaryIntervalDto, SweetSpotDto, SyncStateDto, TargetDto, TargetValueDto,
-    WorkoutImportRunDto, WorkoutLibraryDto, WorkoutProfileDto, WorkoutSummaryDto, ZoneShareDto,
+    RideStateDto, SampleDto, SaveSettingsAnswerDto, SaveSettingsDto, SessionStateDto, SignalDto,
+    StarterRestoreDto, SummaryDto, SummaryIntervalDto, SweetSpotDto, SyncStateDto, TargetDto,
+    TargetValueDto, WorkoutImportRunDto, WorkoutLibraryDto, WorkoutProfileDto, WorkoutSummaryDto,
+    ZoneShareDto,
 };
 use crate::{
     CapabilityRowDto, DiagnosticsDto, DiagnosticsReportDto, ErrorReportDto, ErrorReportsDto,
@@ -97,6 +98,7 @@ pub fn typescript() -> String {
         PlanDto::decl(&cfg),
         PreRideDto::decl(&cfg),
         SaveSettingsDto::decl(&cfg),
+        SaveSettingsAnswerDto::decl(&cfg),
         IntervalAvgDto::decl(&cfg),
         OverviewBlockDto::decl(&cfg),
         LiveSampleDto::decl(&cfg),

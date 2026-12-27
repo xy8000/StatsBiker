@@ -141,3 +141,26 @@ running ride), not only from the next ride. This supersedes decisions 2, 3 and
   and `RunningSettings` (what a settings change does to a running ride). The
   store adapter calls the same normalisation instead of carrying its own copy
   of the rejection rule.
+
+## Amendment 2026-12-27 — `save_settings` writes without a selected workout (issue 461)
+
+`save_settings` (the pre-ride stepper, the Setup screen's FTP field and the
+Settings FTP dialog) refused with `no workout is selected` whenever
+`host.pre_ride()` was `None` — the normal state on Setup, in the Settings FTP
+dialog and on a fresh start. It now writes the FTP in every session state and
+answers the rebuilt reads as `SaveSettingsAnswerDto`:
+
+- `settings` is the `athlete_settings` read model (`AthleteSettingsDto`: the
+  stored FTP, its default flag, the effective FTP and the seven power zones'
+  watt ranges at the new FTP), built from the value the write returned — no
+  fallible read after the commit, so a failed answer can never leave the store
+  written-but-errored. A patch with no `ftpW` is still refused before the
+  write.
+- `preRide` is the rebuilt pre-ride check (`PreRideDto`) while a workout is
+  selected — a `Selected` plan is re-priced by `rebuild_host` — and `null`
+  otherwise (idle Setup/Settings, or a running ride).
+- A running ride keeps `set_ftp` as its FTP path: `save_settings` writes the
+  store and leaves the running host's base untouched.
+- Decision 6 above promised `save_settings`' rebuilt `PreRideDto`; that answer
+  shape is superseded by `SaveSettingsAnswerDto` (the pre-ride check travels
+  under `preRide`). `ui/src/ipc.generated.ts` and the UI fixtures follow.

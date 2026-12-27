@@ -251,8 +251,9 @@ const DEFAULT_TABLE: Readonly<Record<string, unknown>> = {
   choose_workout: chooseWorkoutFixture,
   set_repeats: setRepeatsFixture,
   pre_ride_check: preRideCheckFixture,
-  // The answer of the laptop L02 save (UI-19): the same plan re-derived from
-  // the stored FTP 230 W and start scale 105 % (effective FTP 242 W).
+  // The answer of the laptop L02 / Setup / Settings FTP save (UI-19, issue
+  // 461): the rebuilt athlete settings read at 230 W and the rebuilt
+  // pre-ride check of the selected plan at 230 W.
   save_settings: saveSettingsFixture,
   ride_summary: summaryFixture,
   // The v0.2 read and data-action commands (UI-24, RC-04 … RC-07): the

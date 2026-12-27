@@ -43,6 +43,7 @@ import type {
   RetentionPolicyDto,
   RetentionPreviewDto,
   RetentionStateDto,
+  SaveSettingsAnswerDto,
   SaveSettingsDto,
   ScanResultDto,
   SessionStateDto,
@@ -149,6 +150,7 @@ export type {
   RetentionStateDto,
   RideGraphDto,
   RideUploadDto,
+  SaveSettingsAnswerDto,
   SaveSettingsDto,
   ScanResultDto,
   SensorFactsDto,
@@ -446,21 +448,27 @@ export const noticeAction = (noticeId: string, action: NoticeActionWord) =>
 export const finishRide = () => invoke<SummaryDto>("finish_ride");
 
 /**
- * Write the athlete FTP the laptop check edits (UI-19, PLT-15: the laptop
- * check is the one edit surface, one stored value behind both clients) and
- * get the rebuilt pre-ride DTO back. A partial patch of the FTP in watts,
- * typed as the generated `SaveSettingsDto` of BE-06 (`{ ftpW?: number }`);
- * there is no start-scale field (operator rule 2026-12-20: every new ride
- * starts at 100 % of the base FTP). The core recomputes `effectiveFtpW` and
- * `ftpIsDefault` from the stored values, so the screen re-renders from this
- * answer and computes nothing itself (ADR-0006).
+ * Write the athlete FTP the laptop check, the Setup screen and the Settings
+ * FTP dialog edit (UI-19, PLT-15: one stored value behind both clients) and
+ * get the rebuilt reads back. A partial patch of the FTP in watts, typed as
+ * the generated `SaveSettingsDto` of BE-06 (`{ ftpW?: number }`); there is no
+ * start-scale field (operator rule 2026-12-20: every new ride starts at 100 %
+ * of the base FTP).
+ *
+ * The answer is the generated `SaveSettingsAnswerDto` (issue 461): the write
+ * needs no selected workout, so `settings` is `athlete_settings`' own read
+ * model in every session state (`effectiveFtpW`, `ftpIsDefault` and the power
+ * zones' watt ranges at the new FTP) and `preRide` is the rebuilt pre-ride
+ * check while a workout is selected — `null` when none is selected (the idle
+ * Setup and Settings screens). The screen re-renders from this answer and
+ * computes nothing itself (ADR-0006).
  *
  * The Tauri command's parameter is named `patch` (BE-06's `save_settings`
  * takes `patch: SaveSettingsDto`), so the invoke payload is `{ patch }`, not
  * the fields spread at the top level.
  */
 export const saveSettings = (patch: SaveSettingsDto) =>
-  invoke<PreRideDto>("save_settings", { patch });
+  invoke<SaveSettingsAnswerDto>("save_settings", { patch });
 
 /**
  * The ride summary read (UI-15; WKT-23, RC-03): the statistics, the seven

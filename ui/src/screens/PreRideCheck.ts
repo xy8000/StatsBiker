@@ -718,13 +718,16 @@ export class ScreenPreRideCheck extends SbElement {
   /**
    * Send one settings patch and re-render from the answer. The latest request
    * wins (a fast double press sends two patches; only the newest answer lands).
+   * The answer (`SaveSettingsAnswerDto`, issue 461) carries the rebuilt
+   * pre-ride check while a workout is selected — this screen only exists with
+   * one — so the re-priced plan and the new FTP land in one call.
    */
   private savePatch(patch: SaveSettingsDto): void {
     const token = ++this.#saveToken;
     saveSettings(patch).then(
-      (dto) => {
+      (answer) => {
         if (token !== this.#saveToken) return;
-        this.#dto = dto;
+        if (answer.preRide !== null) this.#dto = answer.preRide;
         this.#error = null;
         this.#pendingFtp = null;
         this.#saveError = null;

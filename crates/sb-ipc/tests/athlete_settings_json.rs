@@ -9,7 +9,7 @@
 
 use sb_ipc::{
     AthleteSettingsDto, EstimateMaxHrDto, HeartRateZoneDto, PowerBandDto, PowerZoneDto,
-    SaveAthleteNameDto, SaveMaxHrDto,
+    SaveAthleteNameDto, SaveMaxHrDto, SaveSettingsAnswerDto,
 };
 
 const SETTINGS_GOLDEN: &str = include_str!("golden/athlete_settings_dto.json");
@@ -280,6 +280,28 @@ fn athlete_settings_dto_fresh_store_golden() {
         json["powerZones"].as_array().unwrap().len(),
         7,
         "the power zones need no athlete value beyond the default FTP"
+    );
+}
+
+#[test]
+fn save_settings_answer_dto_golden() {
+    // Issue #461: the answer carries the rebuilt athlete settings in every
+    // session state and the reconstructed pre-ride check only while a workout
+    // is selected — here `null` (no workout selected).
+    let answer = SaveSettingsAnswerDto {
+        settings: settings_fresh_store(),
+        pre_ride: None,
+    };
+    let json = serde_json::to_value(&answer).unwrap();
+    assert_eq!(sorted_keys(&json), ["preRide", "settings"]);
+    assert!(
+        json["preRide"].is_null(),
+        "no workout selected: there is no pre-ride check to answer"
+    );
+    assert_eq!(
+        json["settings"],
+        serde_json::to_value(settings_fresh_store()).unwrap(),
+        "`settings` is `athlete_settings`' own JSON shape"
     );
 }
 

@@ -99,8 +99,14 @@ function liveBackend(): LiveBackend {
       case "set_repeats":
         return Promise.resolve(structuredClone(chooseFixture) as unknown as PreRideDto);
       case "pre_ride_check":
-      case "save_settings":
         return Promise.resolve(structuredClone(preRideFixture) as unknown as PreRideDto);
+      case "save_settings":
+        // Issue 461: the answer carries the rebuilt athlete settings read and
+        // the rebuilt pre-ride check while a workout is selected.
+        return Promise.resolve({
+          settings: structuredClone(preRideFixture),
+          preRide: structuredClone(preRideFixture)
+        });
       case "go": {
         const mode = args?.controlMode === "sim" ? "sim" : "erg";
         backend.session = {

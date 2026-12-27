@@ -20,7 +20,7 @@ import {
   nextBlockAnswer,
   withControlMode
 } from "./transport";
-import { capabilities, setTransport, type AthleteSettingsDto, type CapabilitiesDto, type ConnectionLogExportDto, type ConnectionLogPreviewDto, type DeleteRideResultDto, type DeviceLineDto, type DevicesDto, type DiagnosticsDto, type DuplicateCandidateDto, type ExportPreviewDto, type ExportResultDto, type HistoryDto, type HomeDto, type MergeResultDto, type PreRideDto, type RetentionPreviewDto, type RetentionStateDto, type ScanResultDto, type SessionStateDto, type SetupDto, type SummaryDto, type SyncAuditDto, type SyncConflictDto, type SyncProbeDto, type SyncStatusDto, type SyncSwitchesDto, type WorkoutLibraryDto } from "../ipc";
+import { capabilities, setTransport, type AthleteSettingsDto, type CapabilitiesDto, type ConnectionLogExportDto, type ConnectionLogPreviewDto, type DeleteRideResultDto, type DeviceLineDto, type DevicesDto, type DiagnosticsDto, type DuplicateCandidateDto, type ExportPreviewDto, type ExportResultDto, type HistoryDto, type HomeDto, type MergeResultDto, type PreRideDto, type RetentionPreviewDto, type RetentionStateDto, type SaveSettingsAnswerDto, type ScanResultDto, type SessionStateDto, type SetupDto, type SummaryDto, type SyncAuditDto, type SyncConflictDto, type SyncProbeDto, type SyncStatusDto, type SyncSwitchesDto, type WorkoutLibraryDto } from "../ipc";
 
 /** The Tauri command names ipc.ts wraps: every `invoke<Dto>("command"` call. */
 function wrappedCommands(): string[] {
@@ -434,12 +434,18 @@ describe("fixture transport", () => {
     // The laptop L02 save answer (UI-19): the changed athlete values come
     // back with the effective FTP the check re-renders. Every new ride starts
     // at 100 % (operator rule 2026-12-20).
-    const saved = (await transport("save_settings", { patch: { ftpW: 230 } })) as PreRideDto;
-    expect(saved.ftpW).toBe(230);
-    expect(saved.startScalePercent).toBe(100);
-    expect(saved.effectiveFtpW).toBe(230);
-    expect(saved.ftpIsDefault).toBe(false);
-    expect(saved.plan.blocks).toHaveLength(preRide.plan.blocks.length);
+    const saved = (await transport("save_settings", { patch: { ftpW: 230 } })) as SaveSettingsAnswerDto;
+    expect(saved.settings.ftpW).toBe(230);
+    expect(saved.settings.startScalePercent).toBe(100);
+    expect(saved.settings.effectiveFtpW).toBe(230);
+    expect(saved.settings.ftpIsDefault).toBe(false);
+    // The rebuilt power zones follow the stored FTP (issue 461).
+    expect(saved.settings.powerZones).toHaveLength(7);
+    expect(saved.settings.powerZones[3]?.wattRange).toBe("209–242 W");
+    // A selected plan is answered re-priced alongside the settings.
+    expect(saved.preRide?.ftpW).toBe(230);
+    expect(saved.preRide?.effectiveFtpW).toBe(230);
+    expect(saved.preRide?.plan.blocks).toHaveLength(preRide.plan.blocks.length);
 
     // The summary set (UI-15): a finalised ride with the six stats, the seven
     // zones in Z1 → Z7 order, the Sweet Spot band, the interval table, the

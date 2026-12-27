@@ -623,15 +623,39 @@ pub struct PreRideDto {
 ///
 /// There is **no start-scale field** (operator rule 2026-12-20): every new
 /// ride starts at 100 % of the base FTP, so a persisted start scale is not a
-/// setting the wire may write. The command answers with the rebuilt
-/// [`PreRideDto`]: the core recomputes `effectiveFtpW` and `ftpIsDefault`
-/// from the stored values.
+/// setting the wire may write. The command answers with the
+/// [`SaveSettingsAnswerDto`]: the rebuilt athlete settings read and — while a
+/// workout is selected — the rebuilt pre-ride check.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase", optional_fields)]
 pub struct SaveSettingsDto {
     /// The base FTP in whole watts; omitted leaves the stored value untouched.
     pub ftp_w: Option<u16>,
+}
+
+/// The answer of `save_settings` (UI-19, PLT-15, WKT-16, issue #461): the FTP
+/// write needs no selected workout — the Setup screen and the Settings FTP
+/// dialog save while the host holds no selection — so the answer carries the
+/// two reads the write changes, both rebuilt after the commit so the callers
+/// render the core's figures and compute nothing themselves (ADR-0006).
+///
+/// `settings` is the `athlete_settings` read model ([`AthleteSettingsDto`])
+/// in every session state: the stored FTP, its default flag, the effective
+/// FTP, the start scale and the seven power zones' watt ranges at the new FTP.
+/// `pre_ride` is the rebuilt pre-ride check ([`PreRideDto`]) while a workout
+/// is selected — a `Selected` plan is re-priced by the rebuild — and `null`
+/// when no workout is selected (the idle host on Setup and Settings) or a ride
+/// runs: there the running ride's base changes only through `set_ftp`
+/// (ADR-0020) and the pre-ride stepper is not on screen.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct SaveSettingsAnswerDto {
+    /// The `athlete_settings` read model rebuilt from the stored values.
+    pub settings: AthleteSettingsDto,
+    /// The rebuilt pre-ride check while a workout is selected; `null` otherwise.
+    pub pre_ride: Option<PreRideDto>,
 }
 
 // --- Live readout: metrics, plan progress, notices and signals (RC-02) -----

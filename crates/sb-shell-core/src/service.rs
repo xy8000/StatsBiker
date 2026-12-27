@@ -57,8 +57,8 @@ use sb_ipc::{
     ExportResultDto, FieldMappingDto, HistoryDto, HistoryQueryDto, HomeDto, LibraryImports,
     LibraryRowImport, MergeResultDto, MergeRidesDto, PairedDto, PreRideContext, PreRideDto,
     RestorePreviewDto, RestoreResultDto, RetentionPolicyDto, RetentionPreviewDto,
-    RetentionStateDto, RideSyncFacts, SaveAthleteNameDto, SaveMaxHrDto, SaveSettingsDto,
-    ScanResultDto, SchemaRollbackDto, SchemaStatusDto, SessionStateDto, SetupDto,
+    RetentionStateDto, RideSyncFacts, SaveAthleteNameDto, SaveMaxHrDto, SaveSettingsAnswerDto,
+    SaveSettingsDto, ScanResultDto, SchemaRollbackDto, SchemaStatusDto, SessionStateDto, SetupDto,
     StarterRestoreDto, StatusExtras, SummaryDto, SyncAuditDto, SyncAuditExportDto,
     SyncAuditPreviewDto, SyncConflictDto, SyncProbeDto, SyncStatusDto, SyncSwitchesDto,
     WorkoutLibraryDto, apply_ride_sync, athlete_settings_dto, athlete_values_dto,
@@ -1785,8 +1785,10 @@ impl ShellInner {
     /// the running ride untouched.
     ///
     /// The answer is the session snapshot of the state the shell is in; the
-    /// pre-ride stepper of UI-19 keeps using `save_settings`, which answers with
-    /// the rebuilt pre-ride check. An unconfirmed edit never reaches this
+    /// pre-ride stepper of UI-19 keeps using `save_settings`, which answers
+    /// with the rebuilt [`SaveSettingsAnswerDto`] (the athlete settings read
+    /// and, while a workout is selected, the rebuilt pre-ride check). An
+    /// unconfirmed edit never reaches this
     /// command: a cancel is decided before anything is written (WKT-16).
     pub(crate) fn set_ftp(&mut self, ftp_w: u16) -> Result<SessionStateDto, ErrorDto> {
         let ftp =
@@ -1815,13 +1817,23 @@ impl ShellInner {
         Ok(snapshot)
     }
 
-    /// `save_settings` (UI-19, PLT-15, WKT-16): write the athlete FTP the
-    /// laptop L02 check edits, durably (NFR-33), and
-    /// answer with the rebuilt pre-ride check — the core recomputes
-    /// `effectiveFtpW` and `ftpIsDefault` from the stored values. A patch with
-    /// no value set, or one sent without a selected workout, is refused and
-    /// changes nothing. The pre-ride stepper is the one edit surface of the
-    /// screen; an FTP confirmed while a ride runs goes through [`Self::set_ftp`].
+    /// `save_settings` (UI-19, PLT-15, WKT-16, issue #461): write the athlete
+    /// FTP the laptop L02 check, the Setup screen and the Settings FTP dialog
+    /// edit, durably (NFR-33), and answer with the rebuilt reads — the
+    /// athlete settings read model (`effectiveFtpW`, `ftpIsDefault`, the power
+    /// zones' watt ranges at the new FTP) and, while a workout is selected,
+    /// the rebuilt pre-ride check ([`SaveSettingsAnswerDto`]).
+    ///
+    /// The write needs **no selected workout**: the idle host holds no
+    /// selection on Setup and in the Settings FTP dialog, so no
+    /// `host.pre_ride().is_none()` refusal gates the write. A `Selected` plan
+    /// is re-priced by the rebuild; an FTP confirmed while a ride runs goes
+    /// through [`Self::set_ftp`] (ADR-0020) — this path leaves the running
+    /// host untouched and answers `preRide: null`. A patch with no value set
+    /// is refused before anything is written (and changes nothing), and the
+    /// answer is built from the value the write returned — no fallible read
+    /// after the commit — so a failed answer can never leave the store
+    /// written-but-errored.
     /// BE-40: the patch names only FTP — the stored
     /// max HR and its source are untouched by a `save_settings` write. The
     /// start scale is not a setting (operator rule 2026-12-20): every new ride
@@ -1829,7 +1841,7 @@ impl ShellInner {
     pub(crate) fn save_settings(
         &mut self,
         patch: &SaveSettingsDto,
-    ) -> Result<PreRideDto, ErrorDto> {
+    ) -> Result<SaveSettingsAnswerDto, ErrorDto> {
         if patch.ftp_w.is_none() {
             return Err(message_error("save_settings needs ftpW"));
         }
@@ -1839,16 +1851,10 @@ impl ShellInner {
             ),
             None => None,
         };
-        // Validate the state before writing so a refusal changes nothing.
-        if self.host.pre_ride().is_none() {
-            return Err(message_error("no workout is selected"));
-        }
-        self.apply_settings(ftp).map_err(|error| to_error(&error))?;
-        let view = self
-            .host
-            .pre_ride()
-            .ok_or_else(|| message_error("no workout is selected"))?;
-        Ok(self.pre_ride_dto(&view))
+        let stored = self.apply_settings(ftp).map_err(|error| to_error(&error))?;
+        let settings = athlete_settings_dto(&sb_domain::athlete_settings_view(&stored));
+        let pre_ride = self.host.pre_ride().map(|view| self.pre_ride_dto(&view));
+        Ok(SaveSettingsAnswerDto { settings, pre_ride })
     }
 
     /// `athlete_settings` (BE-40, RC-06, UI-30, ANA-12): the stored athlete
@@ -5497,7 +5503,10 @@ impl Shell {
         self.lane.call(move |inner| inner.set_ftp(ftp_w))
     }
 
-    pub fn save_settings(&self, patch: &SaveSettingsDto) -> Result<PreRideDto, ErrorDto> {
+    pub fn save_settings(
+        &self,
+        patch: &SaveSettingsDto,
+    ) -> Result<SaveSettingsAnswerDto, ErrorDto> {
         let patch = patch.clone();
         self.lane.call(move |inner| inner.save_settings(&patch))
     }
