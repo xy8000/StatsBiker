@@ -61,6 +61,7 @@
 // and write goes through `ui/src/ipc.ts` — the screen touches no Tauri global.
 
 import "./Setup.css";
+import "../lib/compactFooterBar.css";
 import { BottomBarTwoAction } from "../components/BottomBarTwoAction";
 import { EmptyState } from "../components/EmptyState";
 import { ListTile } from "../components/ListTile";
@@ -957,7 +958,7 @@ export class ScreenSetup extends SbElement {
     content.append(purpose, permissions, numbers, actionError);
 
     const footer = document.createElement("sb-bottom-bar-two-action") as BottomBarTwoAction;
-    footer.classList.add("sb-screen-setup__footer");
+    footer.classList.add("sb-screen-setup__footer", "sb-compact-footer-bar");
     footer.hidden = true;
 
     const loading = document.createElement("sb-empty-state") as EmptyState;

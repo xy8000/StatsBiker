@@ -89,6 +89,7 @@
 // no colour literal, no new token, no component added under components/.
 
 import "./Pair.css";
+import "../lib/compactFooterBar.css";
 import { BottomBarTwoAction } from "../components/BottomBarTwoAction";
 import { DeviceRow } from "../components/DeviceRow";
 import { DialogForm } from "../components/DialogForm";
@@ -1060,7 +1061,7 @@ export class ScreenPair extends SbElement {
     );
 
     const footer = document.createElement("sb-bottom-bar-two-action") as BottomBarTwoAction;
-    footer.classList.add("sb-screen-pair__footer");
+    footer.classList.add("sb-screen-pair__footer", "sb-compact-footer-bar");
 
     const sheetShell = document.createElement("sb-dialog-shell") as DialogShell;
     sheetShell.classList.add("sb-screen-pair__sheet-shell");

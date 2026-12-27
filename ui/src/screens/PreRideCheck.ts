@@ -69,6 +69,7 @@
 // (ADR-0006) — it formats the DTO and composes contract components only.
 
 import "./PreRideCheck.css";
+import "../lib/compactFooterBar.css";
 import { ButtonPrimary } from "../components/ButtonPrimary";
 import { DeviceRow, type DeviceTone } from "../components/DeviceRow";
 import { EmptyState } from "../components/EmptyState";
@@ -640,7 +641,9 @@ export class ScreenPreRideCheck extends SbElement {
     body.append(plan, values, mode, devices);
 
     const footer = document.createElement("div");
-    footer.className = "sb-screen-pre-ride-check__footer";
+    // The shared compact pin (ISSUE-438): GO keeps its bar on the screen
+    // bottom when the check column outgrows the viewport.
+    footer.className = "sb-screen-pre-ride-check__footer sb-compact-footer-bar";
 
     const go = document.createElement("sb-button-primary") as ButtonPrimary;
     go.applyProps({ label: t("screens.preRideCheck.go"), action: PRE_RIDE_ACTIONS.go });

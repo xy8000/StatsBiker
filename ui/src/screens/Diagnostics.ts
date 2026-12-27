@@ -43,6 +43,7 @@
 // write goes through `ui/src/ipc.ts` — the screen touches no Tauri global.
 
 import "./Diagnostics.css";
+import "../lib/compactFooterBar.css";
 import "../components/BottomBarTwoAction";
 import { BottomBarTwoAction } from "../components/BottomBarTwoAction";
 import { ButtonPrimary } from "../components/ButtonPrimary";
@@ -1073,7 +1074,7 @@ export class ScreenDiagnostics extends SbElement {
     previewSection.append(previewBox);
 
     const footer = document.createElement("sb-bottom-bar-two-action") as BottomBarTwoAction;
-    footer.classList.add("sb-screen-diagnostics__footer");
+    footer.classList.add("sb-screen-diagnostics__footer", "sb-compact-footer-bar");
     footer.hidden = true;
 
     const loading = document.createElement("sb-empty-state") as EmptyState;
