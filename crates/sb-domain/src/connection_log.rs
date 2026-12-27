@@ -267,9 +267,25 @@ impl ConnectionLogEntry {
         Self::parse_line(&format!("{at_ms}\t{kind}\t{fields_line}"))
     }
 
+    /// Rebuild the whole stored connection log from its rows (`at_ms`, `kind`,
+    /// `fields`): every well-formed row comes back in stored order and a row
+    /// whose kind, event word or field word is unknown is **skipped** — the
+    /// log stays readable, the load is not aborted and nothing is defaulted
+    /// (operator 2026-12-27). [`ConnectionLogEntry::from_stored_parts`] judges
+    /// one row on its own; this is the read of the whole log the store adapter
+    /// uses.
+    pub fn from_stored_rows<S: AsRef<str>>(rows: &[(i64, S, S)]) -> Vec<ConnectionLogEntry> {
+        rows.iter()
+            .filter_map(|(at_ms, kind, fields_line)| {
+                Self::from_stored_parts(*at_ms, kind.as_ref(), fields_line.as_ref())
+            })
+            .collect()
+    }
+
     /// Parse one canonical line back into a typed entry. `None` for anything
-    /// that is not a complete, well-formed row — a corrupt stored row is a
-    /// loud error at the adapter, never a silent default.
+    /// that is not a complete, well-formed row — never a silent default. When a
+    /// stored log is read, a row that answers `None` is skipped and the read
+    /// continues (see [`ConnectionLogEntry::from_stored_rows`]).
     pub fn parse_line(line: &str) -> Option<Self> {
         let mut parts = line.split('\t');
         let at_ms: i64 = parts.next()?.parse().ok()?;
@@ -738,5 +754,479 @@ mod tests {
         assert!(
             ConnectionLogEntry::parse_line("10\tnotice\tnotice=x\tevent=raised\textra=1").is_none()
         );
+    }
+
+    /// The stored columns (`at_ms`, `kind`, `fields`) rebuild exactly the row
+    /// they were written from; a negative time, an empty payload or an unknown
+    /// kind is refused.
+    #[test]
+    fn the_stored_columns_rebuild_every_kind_and_refuse_a_malformed_row() {
+        for entry in &entries() {
+            let rebuilt = ConnectionLogEntry::from_stored_parts(
+                entry.at.as_millis(),
+                entry.kind(),
+                &entry.fields_line(),
+            )
+            .expect("the stored columns parse");
+            assert_eq!(&rebuilt, entry, "stored round-trip of {entry:?}");
+        }
+        assert!(
+            ConnectionLogEntry::from_stored_parts(
+                -1,
+                "device",
+                "device=kickr\tfrom=idle\tto=ready"
+            )
+            .is_none()
+        );
+        assert!(ConnectionLogEntry::from_stored_parts(10, "device", "").is_none());
+        assert!(ConnectionLogEntry::from_stored_parts(10, "bogus", "foo=bar").is_none());
+    }
+
+    /// Every DEV-05 state word round-trips through the device row; an unknown
+    /// state word is refused, never defaulted.
+    #[test]
+    fn every_device_state_word_round_trips_and_an_unknown_state_is_refused() {
+        let states = [
+            DeviceState::Idle,
+            DeviceState::Scanning,
+            DeviceState::Connecting,
+            DeviceState::Ready,
+            DeviceState::Degraded,
+            DeviceState::Reconnecting,
+            DeviceState::Lost,
+            DeviceState::Closed,
+        ];
+        for state in states {
+            assert_eq!(parse_device_state(state.word()), Some(state));
+            let entry = ConnectionLogEntry::device(
+                ms(100),
+                DeviceId::new("kickr"),
+                DeviceState::Idle,
+                state,
+            );
+            let line = entry.to_line();
+            assert_eq!(
+                ConnectionLogEntry::parse_line(&line).unwrap(),
+                entry,
+                "state {state:?}"
+            );
+        }
+        assert_eq!(parse_device_state("bogus"), None);
+        assert_eq!(parse_device_state(""), None);
+    }
+
+    /// Every §9.3 fault word, both classes and both resolution words round-trip
+    /// through the fault rows; the cleared row carries `event=cleared` and its
+    /// fault word only; an unknown word is refused.
+    #[test]
+    fn every_fault_class_and_resolution_word_round_trips_and_unknown_words_are_refused() {
+        let faults = [
+            Fault::Deviation,
+            Fault::NoResponse,
+            Fault::WriteTimeout,
+            Fault::OperationFailed,
+            Fault::LinkLost,
+            Fault::Unsupported,
+            Fault::InvalidParameter,
+            Fault::NotPermitted,
+            Fault::DeviceFault,
+        ];
+        for fault in faults {
+            assert_eq!(parse_fault(fault.as_str()), Some(fault));
+            let detected = ConnectionLogEntry::from_fault_event(&FaultEvent::Detected {
+                at: ms(2_000),
+                fault,
+                class: fault.class(),
+                target: Watt::new(200).unwrap(),
+                measured_w: Some(Watt::new(210).unwrap()),
+            });
+            let line = detected.to_line();
+            assert_eq!(
+                ConnectionLogEntry::parse_line(&line).unwrap(),
+                detected,
+                "{line}"
+            );
+
+            let cleared = ConnectionLogEntry::from_fault_event(&FaultEvent::Cleared {
+                at: ms(2_500),
+                fault,
+            });
+            assert_eq!(
+                cleared.fields(),
+                vec![
+                    ("event", "cleared".to_owned()),
+                    ("fault", fault.as_str().to_owned())
+                ]
+            );
+            assert_eq!(
+                ConnectionLogEntry::parse_line(&cleared.to_line()).unwrap(),
+                cleared
+            );
+        }
+        for class in [FaultClass::Transient, FaultClass::Permanent] {
+            assert_eq!(parse_fault_class(fault_class_word(class)), Some(class));
+        }
+        for by in [ResolutionBy::Retry, ResolutionBy::System] {
+            assert_eq!(parse_resolution_by(resolution_by_word(by)), Some(by));
+            let resolved = ConnectionLogEntry::from_fault_event(&FaultEvent::Resolved {
+                at: ms(3_000),
+                fault: Fault::Deviation,
+                by,
+            });
+            let line = resolved.to_line();
+            assert_eq!(
+                ConnectionLogEntry::parse_line(&line).unwrap(),
+                resolved,
+                "{line}"
+            );
+        }
+        assert_eq!(
+            ConnectionLogEntry::from_fault_event(&FaultEvent::Resolved {
+                at: ms(3_000),
+                fault: Fault::Deviation,
+                by: ResolutionBy::System,
+            })
+            .to_line(),
+            "3000\tfault\tevent=resolved\tfault=deviation\tby=system"
+        );
+
+        assert_eq!(parse_fault("bogus"), None);
+        assert_eq!(parse_fault_class("bogus"), None);
+        assert_eq!(parse_resolution_by("bogus"), None);
+        assert!(
+            ConnectionLogEntry::parse_line(
+                "10\tfault\tevent=detected\tfault=bogus\tclass=transient\ttarget_w=200\tmeasured_w=none"
+            )
+            .is_none()
+        );
+        assert!(
+            ConnectionLogEntry::parse_line(
+                "10\tfault\tevent=detected\tfault=deviation\tclass=bogus\ttarget_w=200\tmeasured_w=none"
+            )
+            .is_none()
+        );
+        assert!(
+            ConnectionLogEntry::parse_line(
+                "10\tfault\tevent=detected\tfault=deviation\tclass=transient\ttarget_w=200\tmeasured_w=abc"
+            )
+            .is_none()
+        );
+        assert!(
+            ConnectionLogEntry::parse_line(
+                "10\tfault\tevent=detected\tfault=deviation\tclass=transient\ttarget_w=200\tmeasured_w=9999"
+            )
+            .is_none()
+        );
+        assert!(
+            ConnectionLogEntry::parse_line("10\tfault\tevent=resolved\tfault=deviation\tby=bogus")
+                .is_none()
+        );
+        assert!(
+            ConnectionLogEntry::parse_line("10\tfault\tevent=bogus\tfault=deviation").is_none()
+        );
+    }
+
+    /// Every notice transition word round-trips through the notice row,
+    /// including the two space-carrying acknowledgements and the literal
+    /// `cleared automatically`; an unknown notice word is refused.
+    #[test]
+    fn every_notice_event_word_round_trips_and_an_unknown_word_is_refused() {
+        let events = [
+            NoticeLogEvent::Raised,
+            NoticeLogEvent::Reopened,
+            NoticeLogEvent::Escalated,
+            NoticeLogEvent::Acknowledged {
+                by: NoticeAcknowledgedBy::Athlete,
+            },
+            NoticeLogEvent::Acknowledged {
+                by: NoticeAcknowledgedBy::System,
+            },
+            NoticeLogEvent::Resolved,
+            NoticeLogEvent::AnnouncementCleared,
+        ];
+        for event in events {
+            let entry = ConnectionLogEntry::from_notice_log_entry(&NoticeLogEntry {
+                at: ms(5_000),
+                notice_id: "erg-deviation-1".to_owned(),
+                event,
+            });
+            let line = entry.to_line();
+            assert_eq!(
+                ConnectionLogEntry::parse_line(&line).unwrap(),
+                entry,
+                "{line}"
+            );
+        }
+        assert_eq!(
+            ConnectionLogEntry::from_notice_log_entry(&NoticeLogEntry {
+                at: ms(5_000),
+                notice_id: "n".to_owned(),
+                event: NoticeLogEvent::Acknowledged {
+                    by: NoticeAcknowledgedBy::System,
+                },
+            })
+            .to_line(),
+            "5000\tnotice\tnotice=n\tevent=acknowledged system"
+        );
+        assert!(ConnectionLogEntry::parse_line("5000\tnotice\tnotice=n\tevent=bogus").is_none());
+    }
+
+    /// Both setpoint outcomes round-trip — the acknowledged write and the
+    /// refused write with and without a device code; unknown words and
+    /// out-of-range targets are refused.
+    #[test]
+    fn setpoint_outcomes_round_trip_and_unknown_words_are_refused() {
+        let acknowledged = ConnectionLogEntry::from_setpoint_attempt(&SetpointAttempt {
+            at: ms(1_000),
+            target: Watt::new(200).unwrap(),
+            write: 1,
+            outcome: AttemptOutcome::Acknowledged,
+        });
+        assert_eq!(
+            acknowledged.to_line(),
+            "1000\tsetpoint\ttarget_w=200\twrite=1\toutcome=acknowledged"
+        );
+        assert_eq!(
+            ConnectionLogEntry::parse_line(&acknowledged.to_line()).unwrap(),
+            acknowledged
+        );
+
+        let refused_no_code = ConnectionLogEntry::from_setpoint_attempt(&SetpointAttempt {
+            at: ms(2_000),
+            target: Watt::new(176).unwrap(),
+            write: 3,
+            outcome: AttemptOutcome::Refused {
+                code: None,
+                permanent: false,
+            },
+        });
+        assert_eq!(
+            refused_no_code.to_line(),
+            "2000\tsetpoint\ttarget_w=176\twrite=3\toutcome=refused\tcode=none\tpermanent=false"
+        );
+        assert_eq!(
+            ConnectionLogEntry::parse_line(&refused_no_code.to_line()).unwrap(),
+            refused_no_code
+        );
+
+        assert!(
+            ConnectionLogEntry::parse_line("10\tsetpoint\ttarget_w=200\twrite=1\toutcome=bogus")
+                .is_none()
+        );
+        assert!(
+            ConnectionLogEntry::parse_line(
+                "10\tsetpoint\ttarget_w=200\twrite=1\toutcome=refused\tcode=abc\tpermanent=true"
+            )
+            .is_none()
+        );
+        assert!(
+            ConnectionLogEntry::parse_line(
+                "10\tsetpoint\ttarget_w=200\twrite=1\toutcome=refused\tcode=none\tpermanent=yes"
+            )
+            .is_none()
+        );
+        assert!(
+            ConnectionLogEntry::parse_line(
+                "10\tsetpoint\ttarget_w=9999\twrite=1\toutcome=acknowledged"
+            )
+            .is_none()
+        );
+        assert!(
+            ConnectionLogEntry::parse_line(
+                "10\tsetpoint\ttarget_w=abc\twrite=1\toutcome=acknowledged"
+            )
+            .is_none()
+        );
+        assert!(
+            ConnectionLogEntry::parse_line(
+                "10\tsetpoint\ttarget_w=200\twrite=x\toutcome=acknowledged"
+            )
+            .is_none()
+        );
+        assert!(
+            ConnectionLogEntry::parse_line(
+                "10\tsetpoint\ttarget_w=200\twrite=1\toutcome=refused\tcode=none"
+            )
+            .is_none()
+        );
+    }
+
+    /// Both reconnect outcomes round-trip — the connected attempt with its
+    /// re-applied target and the failed one with and without a permanent flag;
+    /// an unknown outcome or boolean word and an out-of-range target are
+    /// refused.
+    #[test]
+    fn reconnect_outcomes_round_trip_and_unknown_words_are_refused() {
+        let connected = ConnectionLogEntry::from_reconnect_attempt(&ReconnectAttempt {
+            device: DeviceId::new("kickr"),
+            attempt: 1,
+            at: ms(2_000),
+            delay_ms: 1_000,
+            outcome: ReconnectOutcome::Connected,
+            control_reacquired: true,
+            target_reapplied: Some(Watt::new(200).unwrap()),
+        });
+        assert_eq!(
+            connected.to_line(),
+            "2000\treconnect\tdevice=kickr\tattempt=1\tdelay_ms=1000\toutcome=connected\tcontrol_reacquired=true\ttarget_reapplied_w=200"
+        );
+        assert_eq!(
+            ConnectionLogEntry::parse_line(&connected.to_line()).unwrap(),
+            connected
+        );
+
+        let failed_permanent = ConnectionLogEntry::from_reconnect_attempt(&ReconnectAttempt {
+            device: DeviceId::new("kickr"),
+            attempt: 4,
+            at: ms(9_000),
+            delay_ms: 15_000,
+            outcome: ReconnectOutcome::Failed { permanent: true },
+            control_reacquired: false,
+            target_reapplied: None,
+        });
+        assert_eq!(
+            failed_permanent.to_line(),
+            "9000\treconnect\tdevice=kickr\tattempt=4\tdelay_ms=15000\toutcome=failed\tpermanent=true\tcontrol_reacquired=false\ttarget_reapplied_w=none"
+        );
+        assert_eq!(
+            ConnectionLogEntry::parse_line(&failed_permanent.to_line()).unwrap(),
+            failed_permanent
+        );
+
+        assert!(
+            ConnectionLogEntry::parse_line(
+                "2000\treconnect\tdevice=kickr\tattempt=1\tdelay_ms=1000\toutcome=bogus\tcontrol_reacquired=true\ttarget_reapplied_w=none"
+            )
+            .is_none()
+        );
+        assert!(
+            ConnectionLogEntry::parse_line(
+                "2000\treconnect\tdevice=kickr\tattempt=1\tdelay_ms=1000\toutcome=failed\tpermanent=maybe\tcontrol_reacquired=true\ttarget_reapplied_w=none"
+            )
+            .is_none()
+        );
+        assert!(
+            ConnectionLogEntry::parse_line(
+                "2000\treconnect\tdevice=kickr\tattempt=1\tdelay_ms=1000\toutcome=connected\tcontrol_reacquired=maybe\ttarget_reapplied_w=none"
+            )
+            .is_none()
+        );
+        assert!(
+            ConnectionLogEntry::parse_line(
+                "2000\treconnect\tdevice=kickr\tattempt=1\tdelay_ms=1000\toutcome=connected\tcontrol_reacquired=true\ttarget_reapplied_w=9999"
+            )
+            .is_none()
+        );
+        assert!(
+            ConnectionLogEntry::parse_line(
+                "2000\treconnect\tdevice=kickr\tattempt=x\tdelay_ms=1000\toutcome=connected\tcontrol_reacquired=true\ttarget_reapplied_w=none"
+            )
+            .is_none()
+        );
+        assert!(
+            ConnectionLogEntry::parse_line(
+                "2000\treconnect\tdevice=kickr\tattempt=1\tdelay_ms=x\toutcome=connected\tcontrol_reacquired=true\ttarget_reapplied_w=none"
+            )
+            .is_none()
+        );
+    }
+
+    /// A carriage return is escaped to its two-character form and comes back
+    /// verbatim; an unknown escape and a dangling backslash are refused.
+    #[test]
+    fn a_carriage_return_is_escaped_and_restored_and_an_unknown_escape_is_refused() {
+        let entry = ConnectionLogEntry::new(
+            ms(1_000),
+            ConnectionLogEvent::Notice {
+                notice_id: "a\rb\r\nc".to_owned(),
+                event: NoticeLogEvent::Raised,
+            },
+        );
+        assert_eq!(
+            entry.to_line(),
+            "1000\tnotice\tnotice=a\\rb\\r\\nc\tevent=raised"
+        );
+        assert_eq!(
+            ConnectionLogEntry::parse_line(&entry.to_line()).unwrap(),
+            entry
+        );
+        assert!(
+            ConnectionLogEntry::parse_line("1000\tnotice\tnotice=a\\qb\tevent=raised").is_none()
+        );
+        assert!(ConnectionLogEntry::parse_line("1000\tnotice\tnotice=a\\\tevent=raised").is_none());
+    }
+
+    /// The field order is fixed and every field is required: a swapped, a
+    /// missing or an extra field leaves the row unreadable instead of
+    /// defaulting it.
+    #[test]
+    fn a_reordered_or_incomplete_field_list_is_refused() {
+        assert!(
+            ConnectionLogEntry::parse_line("10\tdevice\tfrom=idle\tdevice=kickr\tto=ready")
+                .is_none()
+        );
+        assert!(ConnectionLogEntry::parse_line("10\tdevice\tdevice=kickr\tfrom=idle").is_none());
+        assert!(ConnectionLogEntry::parse_line("10\tsetpoint\ttarget_w=200\twrite=1").is_none());
+        assert!(ConnectionLogEntry::parse_line("10\tfault\tevent=cleared").is_none());
+        assert!(ConnectionLogEntry::parse_line("10\tnotice\tnotice=n").is_none());
+        assert!(
+            ConnectionLogEntry::parse_line(
+                "500\treconnect\tdevice=kickr\tattempt=1\tdelay_ms=1000\toutcome=connected"
+            )
+            .is_none()
+        );
+    }
+
+    /// Operator 2026-12-27: a stored row whose kind, event word or field word
+    /// is unknown is skipped and the read continues — the log stays readable,
+    /// the well-formed rows on both sides of the corrupt one come back in
+    /// stored order, and nothing is defaulted.
+    #[test]
+    fn a_stored_row_with_an_unknown_word_is_skipped_and_the_log_stays_readable() {
+        let rows = [
+            (500, "device", "device=kickr\tfrom=connecting\tto=ready"),
+            (600, "bogus", "foo=bar"),
+            (
+                700,
+                "fault",
+                "event=detected\tfault=deviation\tclass=unknown\ttarget_w=200\tmeasured_w=none",
+            ),
+            (800, "notice", "notice=n1\tevent=reopened"),
+            (900, "device", "device=kickr\tfrom=ready\tto=teleported"),
+            (-5, "notice", "notice=n2\tevent=raised"),
+            (1_000, "setpoint", ""),
+            (1_100, "notice", "notice=n3\tevent=acknowledged system"),
+        ];
+        let parsed = ConnectionLogEntry::from_stored_rows(&rows);
+        assert_eq!(
+            parsed,
+            vec![
+                ConnectionLogEntry::device(
+                    ms(500),
+                    DeviceId::new("kickr"),
+                    DeviceState::Connecting,
+                    DeviceState::Ready,
+                ),
+                ConnectionLogEntry::from_notice_log_entry(&NoticeLogEntry {
+                    at: ms(800),
+                    notice_id: "n1".to_owned(),
+                    event: NoticeLogEvent::Reopened,
+                }),
+                ConnectionLogEntry::from_notice_log_entry(&NoticeLogEntry {
+                    at: ms(1_100),
+                    notice_id: "n3".to_owned(),
+                    event: NoticeLogEvent::Acknowledged {
+                        by: NoticeAcknowledgedBy::System,
+                    },
+                }),
+            ],
+            "the unreadable rows are skipped, the readable ones survive in order"
+        );
+        assert!(
+            ConnectionLogEntry::from_stored_rows::<&str>(&[]).is_empty(),
+            "an empty stored log reads as an empty log"
+        );
+        // The skip belongs to the reader: each row on its own is still refused.
+        assert!(ConnectionLogEntry::from_stored_parts(600, "bogus", "foo=bar").is_none());
     }
 }

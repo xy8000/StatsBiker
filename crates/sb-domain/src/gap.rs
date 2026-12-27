@@ -828,4 +828,293 @@ mod tests {
             "a ride with no committed sample has nothing to mark"
         );
     }
+
+    /// Every cause has exactly one stored word and an unknown word is refused
+    /// (a loud read error in the store, never a default) — `link_lost` is a
+    /// cause of its own beside `no_sample`.
+    #[test]
+    fn every_gap_cause_has_its_word_and_an_unknown_word_is_refused() {
+        let causes = [
+            (GapCause::NoSample, "no_sample"),
+            (GapCause::LinkLost, "link_lost"),
+            (GapCause::OsSuspended, "os_suspended"),
+            (GapCause::AppRestart, "app_restart"),
+        ];
+        for (cause, word) in causes {
+            assert_eq!(cause.word(), word);
+            assert_eq!(GapCause::parse(word), Some(cause));
+        }
+        assert_eq!(GapCause::parse("no-samples"), None);
+        assert_eq!(GapCause::parse("linklost"), None);
+        assert_eq!(GapCause::parse(""), None);
+    }
+
+    /// `missed_samples` walks the expected ticks across the hole: one per tick
+    /// strictly before the end, and none at all on a non-positive period or
+    /// beyond what the clock can hold.
+    #[test]
+    fn missed_samples_counts_over_a_gap_and_stops_on_a_bad_period_or_overflow() {
+        let gap = RideGap::new(power(), ms(2_000), ms(6_000), GapCause::NoSample, 1_000);
+        assert_eq!(gap.missed_samples(), vec![ms(3_000), ms(4_000), ms(5_000)]);
+        assert_eq!(gap.missed_samples().len(), gap.missed_count() as usize);
+
+        let zero = RideGap::new(power(), ms(0), ms(5_000), GapCause::NoSample, 0);
+        assert!(zero.missed_samples().is_empty());
+        let negative = RideGap::new(power(), ms(0), ms(5_000), GapCause::NoSample, -1_000);
+        assert!(negative.missed_samples().is_empty());
+
+        // A period wider than half the clock: the first tick fits, the second
+        // does not and is never invented.
+        let half = i64::MAX / 2 + 1;
+        let huge = RideGap::new(power(), ms(0), ms(i64::MAX), GapCause::NoSample, half);
+        assert_eq!(huge.missed_samples(), vec![ms(half)]);
+        assert_eq!(huge.missed_count(), 1);
+        assert_eq!(huge.validate(), Ok(()));
+    }
+
+    /// The read-time invariants that the other tests do not reach: a negative
+    /// start and an empty device id are refused with their own reason.
+    #[test]
+    fn validate_refuses_a_negative_start_and_an_empty_device_id() {
+        let negative = RideGap::new(power(), ms(-1), ms(5_000), GapCause::NoSample, 1_000);
+        let err = negative.validate().unwrap_err();
+        assert!(err.contains("negative"), "{err}");
+
+        let nameless = RideGap::new(
+            SourceId::new(DeviceId::new("   "), Metric::Power),
+            ms(0),
+            ms(5_000),
+            GapCause::NoSample,
+            1_000,
+        );
+        assert_eq!(
+            nameless.validate(),
+            Err("gap carries an empty device id".to_string())
+        );
+    }
+
+    /// `GapTracker::default()` is the 1 Hz tracker of [`EXPECTED_SAMPLE_PERIOD_MS`]
+    /// and a period below 1 ms is clamped, never used as a divisor.
+    #[test]
+    fn default_tracker_is_the_one_hertz_tracker() {
+        let gaps = GapTracker::default();
+        assert_eq!(gaps.expected_period_ms(), EXPECTED_SAMPLE_PERIOD_MS);
+        assert_eq!(gaps.threshold_ms(), GAP_AFTER_MS);
+        assert_eq!(gaps.open_gap_count(), 0);
+        assert!(!gaps.is_suspended());
+        assert_eq!(
+            GapTracker::with_expected_period_ms(0).expected_period_ms(),
+            1
+        );
+        assert_eq!(GapTracker::with_expected_period_ms(-5).threshold_ms(), 2);
+    }
+
+    /// Once `close_all` ended the ride the tracker is done: a late sample, a
+    /// late tick, a late link loss and a late suspension are all ignored and
+    /// a second close adds no second gap.
+    #[test]
+    fn a_finished_tracker_ignores_every_later_call() {
+        let kickr = DeviceId::new("kickr");
+        let mut gaps = GapTracker::new();
+        gaps.observe(&power(), ms(0));
+        gaps.observe(&power(), ms(1_000));
+        assert_eq!(
+            gaps.close_all(ms(4_000)).len(),
+            1,
+            "past twice the expected period the ride end declares the gap"
+        );
+
+        assert!(
+            gaps.observe(&power(), ms(9_000)).is_none(),
+            "a sample after the ride ended closes no gap"
+        );
+        gaps.advance(ms(100_000));
+        gaps.note_link_lost(&kickr);
+        gaps.note_os_suspended();
+        assert_eq!(gaps.open_gap_count(), 0);
+        assert!(
+            !gaps.is_suspended(),
+            "the suspension flag is not set after the ride ended"
+        );
+        assert!(gaps.close_all(ms(100_000)).is_empty());
+    }
+
+    /// A suspension opens a gap for every source that has delivered and
+    /// outranks a link loss reported while it runs; while the stack is
+    /// suspended the next silence reads `os_suspended` with no tick needed.
+    #[test]
+    fn a_suspension_opens_every_sources_gap_and_outranks_a_late_link_loss() {
+        let kickr = DeviceId::new("kickr");
+        let mut gaps = GapTracker::new();
+        gaps.observe(&power(), ms(0));
+        gaps.observe(&heart(), ms(500));
+
+        gaps.note_os_suspended();
+        assert_eq!(
+            gaps.open_gap_count(),
+            2,
+            "the suspension opens a gap for every source at once"
+        );
+        gaps.note_link_lost(&kickr);
+        let first = gaps
+            .observe(&power(), ms(3_000))
+            .expect("the trainer's gap");
+        assert_eq!(
+            first,
+            RideGap::new(power(), ms(0), ms(3_000), GapCause::OsSuspended, 1_000),
+            "the suspension outranked the link loss and stayed on the gap"
+        );
+
+        // The sample closed the gap, the stack is still reported suspended:
+        // the next silence opens `os_suspended` with no tick and no link loss.
+        let second = gaps
+            .observe(&power(), ms(7_000))
+            .expect("silent again while suspended");
+        assert_eq!(
+            second,
+            RideGap::new(power(), ms(3_000), ms(7_000), GapCause::OsSuspended, 1_000)
+        );
+        gaps.note_os_resumed();
+
+        // Back in the foreground the tick declares the cause from the flags:
+        // the trainer's next silence is `no_sample`, the strap's open gap
+        // stays `os_suspended` until its sample closes it.
+        gaps.advance(ms(10_000));
+        assert_eq!(gaps.open_gap_count(), 2);
+        let heart_gap = gaps.observe(&heart(), ms(11_000)).expect("the strap's gap");
+        assert_eq!(
+            heart_gap,
+            RideGap::new(heart(), ms(500), ms(11_000), GapCause::OsSuspended, 1_000)
+        );
+        let closed = gaps.close_all(ms(12_000));
+        assert_eq!(
+            closed,
+            vec![RideGap::new(
+                power(),
+                ms(7_000),
+                ms(12_000),
+                GapCause::NoSample,
+                1_000
+            )]
+        );
+    }
+
+    /// A source first seen while the stack is suspended opens `os_suspended`
+    /// on the next tick, and its first sample only starts the record.
+    #[test]
+    fn a_source_first_seen_while_suspended_opens_on_the_next_tick() {
+        let mut gaps = GapTracker::new();
+        gaps.note_os_suspended();
+        assert_eq!(gaps.open_gap_count(), 0, "no source has delivered yet");
+        assert!(gaps.observe(&heart(), ms(0)).is_none());
+        assert_eq!(
+            gaps.open_gap_count(),
+            0,
+            "the first sample only starts the record"
+        );
+        gaps.advance(ms(2_500));
+        assert_eq!(gaps.open_gap_count(), 1);
+        assert_eq!(
+            gaps.close_all(ms(4_000)),
+            vec![RideGap::new(
+                heart(),
+                ms(0),
+                ms(4_000),
+                GapCause::OsSuspended,
+                1_000
+            )]
+        );
+    }
+
+    /// A link loss reported before any gap is declared opens the gap with the
+    /// `link_lost` cause when the sample returns, and only for the device that
+    /// lost its link; the returning sample clears the flag again.
+    #[test]
+    fn a_link_loss_before_the_gap_is_declared_opens_it_with_the_link_lost_cause() {
+        let kickr = DeviceId::new("kickr");
+        let mut gaps = GapTracker::new();
+        gaps.observe(&power(), ms(0));
+        // Another device's link loss leaves the trainer's source alone.
+        gaps.note_link_lost(&DeviceId::new("strap-a"));
+        gaps.note_link_lost(&kickr);
+        let gap = gaps
+            .observe(&power(), ms(4_000))
+            .expect("the link came back");
+        assert_eq!(
+            gap,
+            RideGap::new(power(), ms(0), ms(4_000), GapCause::LinkLost, 1_000)
+        );
+        let next = gaps.observe(&power(), ms(8_000)).expect("silent again");
+        assert_eq!(
+            next.cause,
+            GapCause::NoSample,
+            "the returning sample ended the link loss"
+        );
+    }
+
+    /// An open gap that missed no expected tick closes to nothing: declaring
+    /// the gap is not the same as recording one.
+    #[test]
+    fn an_open_gap_that_missed_no_expected_tick_closes_to_nothing() {
+        let mut gaps = GapTracker::new();
+        gaps.observe(&power(), ms(1_000));
+        gaps.note_os_suspended();
+        assert_eq!(
+            gaps.open_gap_count(),
+            1,
+            "the suspension opens the gap at its last sample"
+        );
+        assert!(
+            gaps.close_all(ms(1_500)).is_empty(),
+            "half a period later no expected sample is missing"
+        );
+        assert_eq!(gaps.open_gap_count(), 0);
+    }
+
+    /// `restart_gaps` marks the silence from each source's latest committed
+    /// sample even when the stored rows arrive out of order, and a period
+    /// below 1 ms is clamped rather than dividing by zero.
+    #[test]
+    fn restart_gaps_marks_the_latest_committed_sample_of_each_source() {
+        let samples = vec![
+            sample(1, 2_000, &power()),
+            sample(2, 1_000, &power()),
+            sample(3, 2_000, &heart()),
+        ];
+        let gaps = restart_gaps(&samples, &[], ms(6_000), 1_000);
+        assert_eq!(
+            gaps,
+            vec![
+                RideGap::new(power(), ms(2_000), ms(6_000), GapCause::AppRestart, 1_000),
+                RideGap::new(heart(), ms(2_000), ms(6_000), GapCause::AppRestart, 1_000),
+            ],
+            "the silence runs from the latest sample, not from the last row"
+        );
+        let clamped = restart_gaps(&samples, &[], ms(6_000), 0);
+        assert_eq!(clamped.len(), 2);
+        assert!(clamped.iter().all(|gap| gap.expected_period_ms == 1));
+    }
+
+    /// A sample that does not advance the ride time — the same instant or an
+    /// earlier one — closes no gap and never moves the source's last sample
+    /// backwards: the silence still runs from the last real sample.
+    #[test]
+    fn a_sample_at_the_same_or_an_earlier_time_leaves_the_last_sample_alone() {
+        let mut gaps = GapTracker::new();
+        gaps.observe(&power(), ms(1_000));
+        assert!(
+            gaps.observe(&power(), ms(1_000)).is_none(),
+            "the same instant is not a gap and does not move the last sample"
+        );
+        assert!(
+            gaps.observe(&power(), ms(500)).is_none(),
+            "an earlier instant does not move the last sample backwards"
+        );
+        gaps.advance(ms(3_500));
+        assert_eq!(gaps.open_gap_count(), 1);
+        let gap = gaps.observe(&power(), ms(4_500)).expect("the gap closes");
+        assert_eq!(gap.start, ms(1_000));
+        assert_eq!(gap.end, ms(4_500));
+        assert_eq!(gap.missed_count(), 3);
+    }
 }

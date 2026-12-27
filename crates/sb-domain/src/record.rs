@@ -528,4 +528,116 @@ mod tests {
         assert!(recorded.carries_ftp_snapshot());
         assert_eq!(recorded.import_source, None);
     }
+
+    /// Every documented violation of the snapshot fields is refused with its
+    /// own reason — both scale bounds, a blank zone model, a free ride that
+    /// claims a plan, a zero max HR — and the documented good shapes pass.
+    #[test]
+    fn validate_snapshot_refuses_each_documented_violation() {
+        let mut bad_scale = header(200);
+        bad_scale.start_scale_n = SCALE_MAX_N + 1;
+        let err = bad_scale.validate_snapshot().unwrap_err();
+        assert!(err.contains("start_scale_n"), "{err}");
+        bad_scale.start_scale_n = SCALE_MIN_N - 1;
+        let err = bad_scale.validate_snapshot().unwrap_err();
+        assert!(err.contains("start_scale_n"), "{err}");
+
+        let mut bad_step = header(200);
+        bad_step.step_count = SCALE_MAX_N + 1;
+        let err = bad_step.validate_snapshot().unwrap_err();
+        assert!(err.contains("step_count"), "{err}");
+        bad_step.step_count = SCALE_MIN_N - 1;
+        let err = bad_step.validate_snapshot().unwrap_err();
+        assert!(err.contains("step_count"), "{err}");
+
+        let mut blank_model = header(200);
+        blank_model.zone_model = "   ".to_owned();
+        assert_eq!(
+            blank_model.validate_snapshot(),
+            Err("zone_model is empty".to_string())
+        );
+
+        let mut free_with_plan = header(200);
+        free_with_plan.plan_checksum = PlanChecksum::parse("fnv1a64:0123456789abcdef");
+        assert!(
+            free_with_plan
+                .validate_snapshot()
+                .unwrap_err()
+                .contains("free ride carries no plan checksum")
+        );
+
+        let mut zero_hr = header(200).with_max_hr_bpm(Some(0));
+        zero_hr.max_hr_source = Some(MaxHrSource::Measured);
+        assert!(
+            zero_hr
+                .validate_snapshot()
+                .unwrap_err()
+                .contains("max_hr_bpm must be greater than zero")
+        );
+        assert!(
+            header(200)
+                .with_max_hr_bpm(Some(0))
+                .validate_snapshot()
+                .unwrap_err()
+                .contains("max_hr_bpm must be greater than zero")
+        );
+
+        // The documented good shapes: a free ride without a plan at the top
+        // of the scale, and a planned ride with its checksum at the bottom.
+        let mut free_at_top = header(200);
+        free_at_top.step_count = SCALE_MAX_N;
+        assert_eq!(free_at_top.validate_snapshot(), Ok(()));
+
+        let planned = RideHeader::at_start(
+            RideId::new("ride-planned-1").unwrap(),
+            1_700_000_000_000,
+            Watt::new(200).unwrap(),
+            SCALE_MIN_N,
+            ControlMode::Erg,
+            StartModeSource::Override,
+        )
+        .with_plan_checksum(PlanChecksum::parse("fnv1a64:0123456789abcdef").unwrap());
+        assert_eq!(planned.validate_snapshot(), Ok(()));
+    }
+
+    /// The start-mode source, the device roles and the `ended-by` words are
+    /// the stored vocabulary: every word round-trips, an unknown word is
+    /// refused, and the start mode defaults to the carried mode (WKT-17).
+    #[test]
+    fn every_start_mode_source_role_and_end_word_round_trips() {
+        assert_eq!(StartModeSource::default(), StartModeSource::Carried);
+        for source in [StartModeSource::Carried, StartModeSource::Override] {
+            assert_eq!(StartModeSource::parse(source.as_str()), Some(source));
+        }
+        assert_eq!(StartModeSource::Carried.as_str(), "carried");
+        assert_eq!(StartModeSource::Override.as_str(), "override");
+        assert_eq!(StartModeSource::parse("bogus"), None);
+        assert_eq!(StartModeSource::parse(""), None);
+
+        let roles = [
+            (DeviceRole::Control, "control"),
+            (DeviceRole::Power, "power"),
+            (DeviceRole::Cadence, "cadence"),
+            (DeviceRole::HeartRate, "heart_rate"),
+            (DeviceRole::Speed, "speed"),
+        ];
+        for (role, word) in roles {
+            assert_eq!(role.as_str(), word);
+            assert_eq!(DeviceRole::parse(word), Some(role));
+        }
+        assert_eq!(DeviceRole::parse("hr"), None);
+        assert_eq!(DeviceRole::parse(""), None);
+
+        let ended = [
+            (EndedBy::WorkoutComplete, "workout_complete"),
+            (EndedBy::Athlete, "athlete"),
+            (EndedBy::GuardedLeave, "guarded_leave"),
+        ];
+        for (ended_by, word) in ended {
+            assert_eq!(ended_by.as_str(), word);
+            assert_eq!(EndedBy::parse(word), Some(ended_by));
+        }
+        assert_eq!(EndedBy::parse("done"), None);
+        assert_eq!(EndedBy::parse(""), None);
+    }
 }

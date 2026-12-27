@@ -271,4 +271,47 @@ mod tests {
             "a corrupt stored sequence is refused when the ride is restored"
         );
     }
+
+    /// Ride-relative time reads as seconds with three decimals and a ride id
+    /// reads as itself; the clock arithmetic saturates at the i64 bound.
+    #[test]
+    fn time_and_ride_id_display_as_text() {
+        assert_eq!(Millis::ZERO.to_string(), "0.000s");
+        assert_eq!(Millis::from_millis(1_500).to_string(), "1.500s");
+        assert_eq!(Millis::from_millis(90_000).to_string(), "90.000s");
+        assert_eq!(Millis::from_millis(-250).to_string(), "-0.250s");
+        assert_eq!(
+            Millis::from_millis(i64::MAX).saturating_add(1_000),
+            Millis::from_millis(i64::MAX)
+        );
+
+        let ride = RideId::new("ride-1").unwrap();
+        assert_eq!(ride.to_string(), "ride-1");
+        assert_eq!(ride.as_str(), "ride-1");
+    }
+
+    /// The log exposes its ride, its samples and its state, and the finalise
+    /// acknowledgement names the ride and its last sequence number.
+    #[test]
+    fn the_log_exposes_its_ride_its_samples_and_its_state() {
+        let ride = RideId::new("r1").unwrap();
+        let mut log = RideLog::open(ride.clone());
+        assert_eq!(log.ride(), &ride);
+        assert!(log.is_empty());
+        assert!(!log.is_finalised());
+        assert!(log.samples().is_empty());
+        assert_eq!(log.last_seq(), 0);
+
+        log.append(sample(1, 0)).unwrap();
+        log.append(sample(2, 1_000)).unwrap();
+        assert!(!log.is_empty());
+        assert_eq!(log.len(), 2);
+        assert_eq!(log.samples(), &[sample(1, 0), sample(2, 1_000)]);
+
+        let committed = log.finalise().unwrap();
+        assert_eq!(committed, Committed::new(ride.clone(), 2));
+        assert_eq!(committed.ride, ride);
+        assert_eq!(committed.last_seq, 2);
+        assert!(log.is_finalised());
+    }
 }

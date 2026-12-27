@@ -448,18 +448,14 @@ impl SqliteStore {
                 ))
             })
             .map_err(db_error)?;
-        let mut out = Vec::new();
+        let mut stored: Vec<(i64, String, String)> = Vec::new();
         for row in rows {
-            let (at_ms, kind, fields) = row.map_err(db_error)?;
-            let entry =
-                ConnectionLogEntry::from_stored_parts(at_ms, &kind, &fields).ok_or_else(|| {
-                    PortError::Store(format!(
-                        "corrupt ride record ride_connection_log: {kind} row {fields:?}"
-                    ))
-                })?;
-            out.push(entry);
+            stored.push(row.map_err(db_error)?);
         }
-        Ok(out)
+        // A row with an unknown event or field word is skipped and the read
+        // continues: the log stays readable instead of failing the ride
+        // (operator 2026-12-27; the rule lives in the domain).
+        Ok(ConnectionLogEntry::from_stored_rows(&stored))
     }
 
     /// Read the stored executed plan of a ride (BE-29, BE-27, DATA-01): the

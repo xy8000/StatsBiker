@@ -9,10 +9,10 @@ use rusqlite::{Connection, params};
 use sb_adapter_store::{DATABASE_FILE_NAME, SqliteStore};
 use sb_domain::{
     AttemptOutcome, ConnectionLogEntry, ControlMode, DeviceId, DeviceRole, EndedBy, GapCause,
-    HrZoneTime, InterventionKind, MaxHr, MaxHrSource, Metric, Millis, PlanChecksum,
-    RIDE_RECORD_SCHEMA_VERSION, RideDevice, RideGap, RideHeader, RideId, RideIntervention,
-    RidePlanSnapshot, Sample, SetpointAttempt, SourceId, StartModeSource, Target, TargetSpec, Watt,
-    ZONE_MODEL, build_plan, starter_templates, summarize_ride,
+    HrZoneTime, InterventionKind, MaxHr, MaxHrSource, Metric, Millis, NoticeLogEntry,
+    NoticeLogEvent, PlanChecksum, RIDE_RECORD_SCHEMA_VERSION, RideDevice, RideGap, RideHeader,
+    RideId, RideIntervention, RidePlanSnapshot, Sample, SetpointAttempt, SourceId, StartModeSource,
+    Target, TargetSpec, Watt, ZONE_MODEL, build_plan, starter_templates, summarize_ride,
 };
 use sb_ports::{PortError, RideLogPort, SettingsPatch, SettingsPort};
 use sb_testkit::ride_log_port_contract;
@@ -2820,5 +2820,55 @@ fn migration_16_backfills_hr_zone_times_for_finalised_rides_with_max_hr() {
     assert!(
         store.hr_zone_times(&unfinished).unwrap().is_empty(),
         "an unfinalised ride gets no zone rows"
+    );
+}
+
+/// Operator 2026-12-27: a stored connection-log row whose event or field word
+/// is unknown is skipped when the log is read — the ride record stays readable
+/// and the rows on both sides of the corrupt one come back in stored order (no
+/// abort of the load, no default).
+#[test]
+fn a_connection_log_row_with_an_unknown_word_is_skipped_on_read() {
+    let dir = TempDir::new("connection-log-skip");
+    let path = db_path(&dir);
+    let ride = ride_id();
+    let before = ConnectionLogEntry::from_setpoint_attempt(&SetpointAttempt {
+        at: Millis::from_millis(1_000),
+        target: watts(200),
+        write: 1,
+        outcome: AttemptOutcome::Acknowledged,
+    });
+    let after = ConnectionLogEntry::from_notice_log_entry(&NoticeLogEntry {
+        at: Millis::from_millis(2_000),
+        notice_id: "erg-deviation-1".to_owned(),
+        event: NoticeLogEvent::Reopened,
+    });
+    {
+        let mut store = SqliteStore::open(&path).unwrap();
+        store.open_ride(&header()).unwrap();
+        store.append_connection_entry(&ride, &before).unwrap();
+    }
+    {
+        // A row a later version could have written: the column checks pass
+        // (a known kind, a non-empty payload) but the state word is not in
+        // this build's vocabulary.
+        let raw = Connection::open(&path).unwrap();
+        raw.execute(
+            "INSERT INTO ride_connection_log (ride_id, at_ms, kind, fields) \
+             VALUES (?1, 1500, 'device', 'device=kickr\tfrom=ready\tto=teleported')",
+            [ride.as_str()],
+        )
+        .unwrap();
+    }
+    let mut store = SqliteStore::open(&path).unwrap();
+    store.append_connection_entry(&ride, &after).unwrap();
+    drop(store);
+
+    let store = SqliteStore::open(&path).unwrap();
+    let record = store.read_record(&ride).unwrap().expect("ride kept");
+    assert_eq!(
+        record.connection_log,
+        vec![before, after],
+        "the unreadable row is skipped, the readable ones survive in stored order"
     );
 }
