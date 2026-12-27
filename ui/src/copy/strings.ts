@@ -139,6 +139,22 @@ export const strings = {
       primaryLabel: "Start",
       nextLabel: "Next"
     },
+    // cmp / cluster-row-wide — the master's six fact layers (DSN-10).
+    clusterRowWide: {
+      name: "LP-XPS 15 · laptop",
+      role: "Main",
+      owns: "owns Trainer",
+      controls: "controls Trainer",
+      fence: "fence 41",
+      state: "0.2 s ago · current"
+    },
+    // cmp / cluster-row-phone — the master's name, meta and state layers
+    // (DSN-10 `Cluster — phone`).
+    clusterRowPhone: {
+      name: "LP-XPS 15 · laptop",
+      meta: "Main · owns Trainer",
+      state: "writes"
+    },
     // cmp / section-label — the overline's master sample; the style guide
     // uppercases it (type.label 12/600).
     sectionLabel: {
@@ -1114,6 +1130,93 @@ export const strings = {
         cancel: "Cancel"
       }
     },
+    // Cluster-Sync-MVP (CLU-01, CLU-02, CLU-22, PLT-07, PLT-08, PLT-13,
+    // DSN-10, DSN-13; plan §4): the device-management surface on one WLAN —
+    // THIS DEVICE, NEARBY, PAIRED DEVICES, REFUSED and WHAT TRUST MEANS, the
+    // six-digit pairing code and the enter-the-code dialog. No server, no
+    // account, no internet; the copy stays with the written DSN-10/DSN-13
+    // record. The pairing code itself and every device name come from the DTO.
+    cluster: {
+      title: "Cluster",
+      // DSN-10 header subtitle (2026-12-15, 41 chars: one line at 390).
+      subtitle: "on WLAN via mDNS · no server, no internet",
+      loading: "Looking for devices on this WLAN…",
+      error: {
+        title: "Could not read the cluster state",
+        retry: "Retry"
+      },
+      sections: {
+        thisDevice: "This device",
+        nearby: "Nearby",
+        paired: "Paired devices",
+        refused: "Refused",
+        trust: "What trust means"
+      },
+      emptyNearby: "No other StatsBiker device on this WLAN yet.",
+      words: {
+        thisDevice: "this device",
+        connected: "connected",
+        notReachable: "not reachable",
+        nearby: "nearby",
+        keyPinned: "key pinned",
+        paired: "paired",
+        asked: "asked",
+        id: "id",
+        join: " · "
+      },
+      transport: {
+        wired: "Wired",
+        wifi: "Wi-Fi",
+        unknown: "Unknown"
+      },
+      actions: {
+        pairDevice: "Pair a device",
+        pair: "Pair…",
+        pairConfirm: "Pair",
+        cancel: "Cancel",
+        connect: "Connect",
+        disconnect: "Disconnect",
+        unpair: "Unpair",
+        close: "Close",
+        retry: "Retry"
+      },
+      pairing: {
+        title: "Pair a device",
+        subtitle: "no account · no server",
+        caption: "rolls every 30 s · valid 120 s",
+        trustLine: "Pairing grants trust · unpair revokes it"
+      },
+      enterCode: {
+        title: "Enter the code",
+        shownOn: "shown on",
+        ask: "Ask the other device for the code it shows.",
+        attempts: "Five wrong attempts cancel the code.",
+        pin: "Both devices pin each other's key.",
+        digitLabel: "Code digit",
+        wrong: "Wrong code — try again.",
+        cancelled: "The code is no longer valid — ask the other device for a new code.",
+        expired: "The code expired — ask the other device for a new code.",
+        failed: "Pairing failed",
+        busy: "Pairing…"
+      },
+      refusal: {
+        dataTitle: "Cannot join — data version",
+        protocolTitle: "Cannot join — protocol version",
+        dataBody: "This device runs data version",
+        protocolBody: "This device speaks protocol version",
+        bodyMiddle: ";",
+        bodySuffix: "will not merge it. Neither is changed.",
+        footer: "Nothing was written · your store stays usable"
+      },
+      trust: {
+        grant: "Pairing grants trust · unpair revokes it.",
+        only: "Only paired devices may connect — everything else is refused with a reason.",
+        pin: "Both devices pin each other's key the first time a code is accepted.",
+        unpair: "Unpairing stops the connection; the other device keeps its own data.",
+        lan: "No server, no account, no internet — both devices are on the same Wi-Fi.",
+        mvp: "Rides and settings do not move yet — this is the trust and connection surface."
+      }
+    },
     // Minimal v0.2 Settings (UI-30, UI-31, Q28 = a; v0.1.6 read-only cards):
     // the `settings` route renders read-only cards built from one template
     // (athlete name, FTP, max heart rate, power zones, heart-rate zones,
@@ -1236,6 +1339,19 @@ export const strings = {
           caption: "nothing is uploaded until you connect",
           connect: "Connect…",
           manage: "Manage…",
+          join: " · "
+        },
+        // Cluster-Sync-MVP (DSN-10 entry, plan §4.3): the one entry into the
+        // cluster screen (`cluster` route) in both widths. The value reads
+        // `cluster_state()` — `N paired · M connected` or `No paired devices`
+        // — and the caption is the DSN-10 header word.
+        cluster: {
+          label: "Cluster",
+          caption: "Devices on this WLAN",
+          action: "Manage…",
+          noPaired: "No paired devices",
+          paired: "paired",
+          connected: "connected",
           join: " · "
         },
         // UI-45 (v0.4 implementation plan order 39, DSN-09 acceptance "a

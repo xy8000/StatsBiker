@@ -177,7 +177,8 @@
  * card's `Intervals.icu · ••••` line wraps at its separator. */
 .sb-screen-settings__devices .sb-settings-card__value,
 .sb-screen-settings__connection-log .sb-settings-card__value,
-.sb-screen-settings__sync .sb-settings-card__value {
+.sb-screen-settings__sync .sb-settings-card__value,
+.sb-screen-settings__cluster .sb-settings-card__value {
   text-wrap: balance;
 }
 
@@ -339,6 +340,12 @@
 /* The wide card spans the full raster under the Sync | Privacy & data pair:
  * one Backup & restore entry (the three actions in the card's body slot). */
 .sb-screen-settings[data-layout="wide"] .sb-screen-settings__backup {
+  grid-column: 1 / -1;
+}
+
+/* Cluster-Sync-MVP: the Cluster card closes the card grid as one full-raster
+ * row under the Sync | Privacy & data pair, before Backup & restore. */
+.sb-screen-settings[data-layout="wide"] .sb-screen-settings__cluster {
   grid-column: 1 / -1;
 }
 

@@ -134,7 +134,7 @@ describe("settings screen stylesheet (UI-30, UI-31, v0.1.6)", () => {
     // `last ride 2026-12-16` is never broken after a hyphen on the laptop; the
     // Sync card's `Intervals.icu · ••••` line wraps at its separator).
     expect(css).toMatch(
-      /\.sb-screen-settings__devices \.sb-settings-card__value,\s*\.sb-screen-settings__connection-log \.sb-settings-card__value,\s*\.sb-screen-settings__sync \.sb-settings-card__value\s*\{[^}]*text-wrap:\s*balance/
+      /\.sb-screen-settings__devices \.sb-settings-card__value,\s*\.sb-screen-settings__connection-log \.sb-settings-card__value,\s*\.sb-screen-settings__sync \.sb-settings-card__value,\s*\.sb-screen-settings__cluster \.sb-settings-card__value\s*\{[^}]*text-wrap:\s*balance/
     );
   });
 

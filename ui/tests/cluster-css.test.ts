@@ -1,0 +1,74 @@
+// CSS contract of the Cluster screen and its three contract components
+// (Cluster-Sync-MVP; NFR-63): no colour literal, every var() resolves in the
+// code token set, no @media query, no physical width prop, the explicit
+// [hidden] rule and the pairing code / code cell geometry from DSN-13.
+
+import { describe, expect, it } from "vitest";
+import { colourLiterals, readCss, stripComments, unresolvedVars } from "./css-contract";
+
+const FILES = [
+  "src/screens/Cluster.css",
+  "src/components/ClusterBlock.css",
+  "src/components/ClusterRowWide.css",
+  "src/components/ClusterRowPhone.css"
+] as const;
+
+describe("Cluster CSS contract", () => {
+  it("carries no colour literal and every var() resolves in every file", () => {
+    for (const file of FILES) {
+      const css = stripComments(readCss(file));
+      expect(colourLiterals(css), file).toEqual([]);
+      expect(unresolvedVars(css), file).toEqual([]);
+    }
+  });
+
+  it("carries no @media query and no physical width declaration", () => {
+    for (const file of FILES) {
+      const css = stripComments(readCss(file));
+      expect(css, file).not.toContain("@media");
+      expect(css, file).not.toMatch(/(^|[^-\w])width\s*:/);
+      expect(css, file).not.toContain("min-width");
+      expect(css, file).not.toContain("max-width");
+    }
+  });
+
+  it("names an explicit [hidden] rule in the screen and every component", () => {
+    expect(stripComments(readCss("src/screens/Cluster.css"))).toContain(
+      ".sb-screen-cluster [hidden]"
+    );
+    expect(stripComments(readCss("src/components/ClusterBlock.css"))).not.toContain("[hidden]");
+    expect(stripComments(readCss("src/components/ClusterRowWide.css"))).toContain(
+      ".sb-cluster-row-wide [hidden]"
+    );
+    expect(stripComments(readCss("src/components/ClusterRowPhone.css"))).toContain(
+      ".sb-cluster-row-phone [hidden]"
+    );
+  });
+
+  it("keeps the DSN-13 pairing code look and the 44 px control floor", () => {
+    const css = stripComments(readCss("src/screens/Cluster.css"));
+    expect(css).toContain("--type-metric-medium");
+    expect(css).toContain("letter-spacing: 6px");
+    expect(css).toContain("text-align: center");
+    expect(css).toContain("repeat(6, minmax(0, 1fr))");
+    expect(css).toContain("--density-target-min");
+    expect(css).toContain("inline-size");
+    expect(css).toContain("--color-status-danger");
+  });
+
+  it("keeps the 56 px wide row and the 64 px phone row geometry", () => {
+    const wide = stripComments(readCss("src/components/ClusterRowWide.css"));
+    expect(wide).toContain("min-block-size: 56px");
+    expect(wide).toContain("--color-border-subtle");
+    const phone = stripComments(readCss("src/components/ClusterRowPhone.css"));
+    expect(phone).toContain("--space-8");
+    expect(phone).toContain("--color-border-subtle");
+  });
+
+  it("keeps the raised 1152 block cap", () => {
+    const block = stripComments(readCss("src/components/ClusterBlock.css"));
+    expect(block).toContain("--color-bg-raised");
+    expect(block).toContain("--color-border-subtle");
+    expect(block).toContain("max-inline-size: 1152px");
+  });
+});

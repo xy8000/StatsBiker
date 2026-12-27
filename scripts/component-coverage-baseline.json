@@ -3,9 +3,6 @@
   "pending": {
     "CapabilityRow": "contract component; UI module lands with its screen card (project-structure section 3.2)",
     "Chip": "contract component; UI module lands with its screen card (project-structure section 3.2)",
-    "ClusterBlock": "contract component; UI module lands with its screen card (project-structure section 3.2)",
-    "ClusterRowPhone": "contract component; UI module lands with its screen card (project-structure section 3.2)",
-    "ClusterRowWide": "contract component; UI module lands with its screen card (project-structure section 3.2)",
     "DetailPanel": "contract component; UI module lands with its screen card (project-structure section 3.2)",
     "DeviceRowTile": "contract component; UI module lands with its screen card (project-structure section 3.2)",
     "DeviceTableRow": "contract component; UI module lands with its screen card (project-structure section 3.2)",

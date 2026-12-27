@@ -84,11 +84,16 @@ import syncStatusFixture from "../../tests/fixtures/sync-status.json";
 import syncStatusRejectedFixture from "../../tests/fixtures/sync-status-rejected.json";
 import syncStatusSheetsFixture from "../../tests/fixtures/sync-status-sheets.json";
 import syncSwitchesFixture from "../../tests/fixtures/sync-switches.json";
+import clusterStateFixture from "../../tests/fixtures/cluster-state.json";
+import clusterStateEmptyFixture from "../../tests/fixtures/cluster-state-empty.json";
+import clusterStatePairingFixture from "../../tests/fixtures/cluster-state-pairing.json";
+import clusterStateConnectedFixture from "../../tests/fixtures/cluster-state-connected.json";
+import clusterStateRefusedFixture from "../../tests/fixtures/cluster-state-refused.json";
 import workoutLibraryFixture from "../../tests/fixtures/workout-library.json";
 import workoutLibraryImportedFixture from "../../tests/fixtures/workout-library-imported.json";
 import workoutImportRunFixture from "../../tests/fixtures/workout-import-run.json";
 import workoutImportRefusalFixture from "../../tests/fixtures/workout-import-refusal.json";
-import type { AthleteValuesDto, DeviceLineDto, ErrorDto, FieldMappingDto, GoControlMode, LiveReadoutDto, RetentionPolicyDto, SessionStateDto, SetupAthleteDto, SetupDto, SetupPermissionRowDto, SyncStatusDto, Transport } from "../ipc";
+import type { AthleteValuesDto, ClusterStateDto, DeviceLineDto, ErrorDto, FieldMappingDto, GoControlMode, LiveReadoutDto, RetentionPolicyDto, SessionStateDto, SetupAthleteDto, SetupDto, SetupPermissionRowDto, SyncStatusDto, Transport } from "../ipc";
 
 /**
  * The fixture sets a `?fixture=` value may name. The four `pair-*` sets
@@ -134,7 +139,15 @@ export const FIXTURE_SETS = [
   "backup-newer",
   "first-run",
   "setup-rows",
-  "imported"
+  "imported",
+  // Cluster-Sync-MVP (DSN-10/DSN-13 screen states): the default cluster
+  // surface, the empty WLAN, a running pairing code, the paired list with one
+  // connected and one not-reachable device, and the refused list.
+  "cluster",
+  "cluster-empty",
+  "cluster-pairing",
+  "cluster-connected",
+  "cluster-refused"
 ] as const;
 
 export type FixtureSetName = (typeof FIXTURE_SETS)[number];
@@ -357,7 +370,19 @@ const DEFAULT_TABLE: Readonly<Record<string, unknown>> = {
   resolve_conflict: syncStatusFixture,
   // `Disconnect` (UI-41, Q42 = a): the key is gone and all four switches are
   // off; the queue rows and every ride stay.
-  disconnect: disconnectedStatusAnswer(syncStatusFixture)
+  disconnect: disconnectedStatusAnswer(syncStatusFixture),
+  // Cluster-Sync-MVP (plan §5.6, CLU-01/02/22): the seven cluster commands —
+  // every one answers the full `ClusterStateDto` (no delta). The default read
+  // is this device + one nearby + one paired connected + one refused row; the
+  // start/cancel/pair/connect/disconnect/unpair handlers in
+  // createFixtureTransport below move the session snapshot plausibly.
+  cluster_state: clusterStateFixture,
+  cluster_start_pairing: clusterStatePairingFixture,
+  cluster_cancel_pairing: clusterStateFixture,
+  cluster_pair_with_code: clusterStateConnectedFixture,
+  cluster_connect: clusterStateConnectedFixture,
+  cluster_disconnect: clusterStateFixture,
+  cluster_unpair: clusterStateEmptyFixture
 };
 
 /**
@@ -595,6 +620,28 @@ const FIXTURES: Record<FixtureSetName, Readonly<Record<string, unknown>>> = {
     ...fixtureSet(sessionStateFixture),
     workout_library: workoutLibraryImportedFixture,
     import_workouts_now: workoutImportRefusalFixture
+  },
+  // Cluster-Sync-MVP (DSN-10/DSN-13): one set per cluster screen state the
+  // harness must make reachable (`?route=cluster&fixture=cluster…`). The
+  // default `cluster` set keeps the DEFAULT_TABLE's read; the other four
+  // answer their own `cluster_state` fixture and the session snapshot starts
+  // from that read.
+  cluster: fixtureSet(sessionStateFixture),
+  "cluster-empty": {
+    ...fixtureSet(sessionStateFixture),
+    cluster_state: clusterStateEmptyFixture
+  },
+  "cluster-pairing": {
+    ...fixtureSet(sessionStateFixture),
+    cluster_state: clusterStatePairingFixture
+  },
+  "cluster-connected": {
+    ...fixtureSet(sessionStateFixture),
+    cluster_state: clusterStateConnectedFixture
+  },
+  "cluster-refused": {
+    ...fixtureSet(sessionStateFixture),
+    cluster_state: clusterStateRefusedFixture
   }
 };
 
@@ -876,7 +923,82 @@ export function createFixtureTransport(name: string): Transport {
     snapshot.athleteName = athleteName;
     return snapshot;
   };
+  // The cluster session snapshot (Cluster-Sync-MVP): the harness remembers
+  // what the six mutating cluster commands did to the read, so the pair /
+  // connect / disconnect / unpair / start-pairing / cancel-pairing buttons
+  // show a plausible state change behind the `?route=cluster` harness.
+  let clusterSnapshot = structuredClone(table.cluster_state) as ClusterStateDto;
+  const clusterAnswer = (): ClusterStateDto => structuredClone(clusterSnapshot);
+  const clusterArgs = (args: Record<string, unknown> | undefined): string =>
+    typeof args?.deviceId === "string" ? args.deviceId : "";
+  const clusterSetPaired = (deviceId: string, connected: boolean): void => {
+    const peer = clusterSnapshot.paired.find((entry) => entry.deviceId === deviceId);
+    if (peer !== undefined) {
+      peer.connected = connected;
+      peer.lastSeenAgeMs = connected ? 200 : null;
+    }
+    const nearby = clusterSnapshot.nearby.find((entry) => entry.deviceId === deviceId);
+    if (nearby !== undefined) nearby.connected = connected;
+  };
+  const clusterPair = (deviceId: string): void => {
+    const nearby = clusterSnapshot.nearby.find((entry) => entry.deviceId === deviceId);
+    const name = nearby?.name ?? deviceId;
+    const platform = nearby?.platform ?? "phone";
+    if (nearby !== undefined) {
+      nearby.paired = true;
+      nearby.connected = true;
+      nearby.refusedReason = null;
+    }
+    clusterSnapshot.refused = clusterSnapshot.refused.filter((entry) => entry.deviceId !== deviceId);
+    if (!clusterSnapshot.paired.some((entry) => entry.deviceId === deviceId)) {
+      clusterSnapshot.paired.push({
+        deviceId,
+        name,
+        platform,
+        pairedAtMs: 1798342697000,
+        keyPinned: true,
+        connected: true,
+        lastSeenAgeMs: 200
+      });
+    } else {
+      clusterSetPaired(deviceId, true);
+    }
+  };
+  const clusterUnpair = (deviceId: string): void => {
+    clusterSnapshot.paired = clusterSnapshot.paired.filter((entry) => entry.deviceId !== deviceId);
+    const nearby = clusterSnapshot.nearby.find((entry) => entry.deviceId === deviceId);
+    if (nearby !== undefined) {
+      nearby.paired = false;
+      nearby.connected = false;
+    }
+  };
   return (command, args) => {
+    if (command === "cluster_state") return Promise.resolve(clusterAnswer());
+    if (command === "cluster_start_pairing") {
+      const pairing = (clusterStatePairingFixture as ClusterStateDto).pairing;
+      clusterSnapshot.pairing = pairing === null ? null : { ...pairing };
+      return Promise.resolve(clusterAnswer());
+    }
+    if (command === "cluster_cancel_pairing") {
+      clusterSnapshot.pairing = null;
+      return Promise.resolve(clusterAnswer());
+    }
+    if (command === "cluster_pair_with_code") {
+      clusterPair(clusterArgs(args));
+      return Promise.resolve(clusterAnswer());
+    }
+    if (command === "cluster_connect") {
+      clusterSetPaired(clusterArgs(args), true);
+      return Promise.resolve(clusterAnswer());
+    }
+    if (command === "cluster_disconnect") {
+      clusterSetPaired(clusterArgs(args), false);
+      return Promise.resolve(clusterAnswer());
+    }
+    if (command === "cluster_unpair") {
+      clusterUnpair(clusterArgs(args));
+      return Promise.resolve(clusterAnswer());
+    }
     if (name === "error" && command === "capabilities") {
       return Promise.reject({ ...CAPABILITIES_ERROR });
     }

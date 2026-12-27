@@ -84,7 +84,8 @@ describe("wide shell composition (UI-18)", () => {
       "audit",
       "diagnostics",
       "errorReports",
-      "setup"
+      "setup",
+      "cluster"
     ]);
     // L03 Ride is full bleed: no nav rail, no ScreenHeader (UI-20).
     expect([...WIDE_FULL_BLEED_ROUTES]).toEqual(["workout"]);

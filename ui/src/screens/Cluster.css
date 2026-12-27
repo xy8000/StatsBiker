@@ -1,0 +1,251 @@
+/* <sb-screen-cluster> — the Cluster device-management screen (Cluster-Sync-MVP,
+ * DSN-10 `Cluster — laptop` / `Cluster — phone`, DSN-13; CLU-01/02/22,
+ * NFR-63).
+ *
+ * Layout: a flex column body. Compact/medium: 16 px gutter, one column of
+ * sections (label + 1 px rule + 64 px ClusterRowPhone rows), the `Pair a
+ * device` primary at the end of the body. Wide: the LaptopShell owns the
+ * header and footer; the body caps at the 1152 content column and holds the
+ * `<sb-cluster-block>` panel with the 56 px ClusterRowWide rows.
+ *
+ * Every colour, type step and radius resolves from the token layer; geometry
+ * without a token step (1 px rule, 6 px code tracking, 8 px dot from the
+ * component) carries the master's number in a comment. No @media, no physical
+ * width props — logical props only. [hidden] is honoured explicitly.
+ */
+
+.sb-screen-cluster {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  min-block-size: 100%;
+}
+
+.sb-screen-cluster [hidden] {
+  display: none;
+}
+
+.sb-screen-cluster__header {
+  flex: 0 0 auto;
+}
+
+.sb-screen-cluster__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-5);
+  min-inline-size: 0;
+  padding-block: var(--space-4) var(--space-6);
+  padding-inline: var(--space-4);
+}
+
+/* ---- sections ------------------------------------------------------------- */
+
+.sb-screen-cluster__sections {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  min-inline-size: 0;
+}
+
+.sb-screen-cluster__section {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+
+.sb-screen-cluster__label {
+  display: block;
+  min-inline-size: 0;
+}
+
+/* 1 px section rule under the label (DSN-10: label + 1 px rule). */
+.sb-screen-cluster__rule {
+  block-size: 1px;
+  background-color: var(--color-border-subtle);
+}
+
+.sb-screen-cluster__list,
+.sb-screen-cluster__trust {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-inline-size: 0;
+}
+
+.sb-screen-cluster__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-3);
+  min-inline-size: 0;
+}
+
+.sb-screen-cluster__row > sb-cluster-row-wide,
+.sb-screen-cluster__row > sb-cluster-row-phone {
+  flex: 1 1 100%;
+  min-inline-size: 0;
+}
+
+.sb-screen-cluster__row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-inline-start: auto;
+  padding-block-end: var(--space-2);
+  min-inline-size: 0;
+}
+
+/* NFR-63: the row actions reach the 44 px floor in both densities. */
+.sb-screen-cluster__row-action {
+  min-block-size: var(--density-target-min);
+  min-inline-size: var(--density-target-min);
+}
+
+.sb-screen-cluster__empty,
+.sb-screen-cluster__loading,
+.sb-screen-cluster__action-error {
+  margin: 0;
+  /* type.body.small 13/400/18 (style-guide §3). */
+  font-size: var(--type-small);
+  font-weight: var(--type-body-small-weight);
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-cluster__loading {
+  padding-block: var(--space-4);
+  text-align: center;
+}
+
+.sb-screen-cluster__action-error {
+  color: var(--color-status-danger);
+}
+
+.sb-screen-cluster__trust-line {
+  padding-block: var(--space-2);
+  /* type.body.small 13/400/18 (style-guide §3). */
+  font-size: var(--type-small);
+  font-weight: var(--type-body-small-weight);
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* The compact primary lives in the body; the wide composition puts the same
+ * action into the LaptopShell footer (ctx.setFooterAction). */
+.sb-screen-cluster__pair {
+  inline-size: 100%;
+  min-block-size: var(--density-target-min);
+}
+
+.sb-screen-cluster__error {
+  padding-block: var(--space-5);
+}
+
+/* ---- wide composition (LaptopShell, ≥ 1200 px) --------------------------- */
+
+.sb-screen-cluster[data-layout="wide"] .sb-screen-cluster__body {
+  inline-size: 100%;
+  max-inline-size: 1152px;
+  margin-inline: auto;
+  padding-inline: 0;
+  padding-block: var(--space-2) var(--space-5);
+}
+
+/* ---- dialogs -------------------------------------------------------------- */
+
+/* NFR-63 at analysis density: the DialogForm contract buttons resolve to the
+ * 40 px analysis control height; the wide cluster dialog raises them to the
+ * 44 px floor (the Devices / ChooseWorkout dialog precedent). */
+.sb-screen-cluster[data-layout="wide"] sb-dialog-form sb-button-primary,
+.sb-screen-cluster[data-layout="wide"] sb-dialog-form sb-button-secondary {
+  min-block-size: var(--density-target-min);
+}
+
+.sb-screen-cluster__dialog-form {
+  min-inline-size: 0;
+}
+
+.sb-screen-cluster__dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-inline-size: 0;
+}
+
+/* DSN-13 `418 907`: 34/600 with 6 px tracking, centred — mapped to the 32 px
+ * metric step (--type-metric-medium), the closest step of the binding type
+ * ramp (style-guide §3); recorded in the PR body. */
+.sb-screen-cluster__pairing-code {
+  margin: 0;
+  font-size: var(--type-metric-medium);
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: 6px;
+  text-align: center;
+  color: var(--color-text-primary);
+}
+
+.sb-screen-cluster__hint {
+  margin: 0;
+  /* type.body.small 13/400/18 (style-guide §3). */
+  font-size: var(--type-small);
+  font-weight: var(--type-body-small-weight);
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* Six 40 x 54 cells at 52 pitch on the 358 master (DSN-13 `Enter the code`),
+ * stretched to the dialog width and never below the density target. */
+.sb-screen-cluster__code-cells {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.sb-screen-cluster__code-cell {
+  inline-size: 100%;
+  min-inline-size: 0;
+  block-size: calc(var(--density-target-min) + var(--space-2));
+  padding: 0;
+  text-align: center;
+  /* type.title.section 18/600 (style-guide §3). */
+  font-size: var(--type-title-section);
+  font-weight: 600;
+  line-height: 1.3334;
+  color: var(--color-text-primary);
+  background-color: var(--color-bg-raised);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+}
+
+.sb-screen-cluster__code-cell:disabled {
+  color: var(--color-text-disabled);
+}
+
+.sb-screen-cluster__dialog-error {
+  margin: 0;
+  /* type.body.small 13/400/18 (style-guide §3). */
+  font-size: var(--type-small);
+  font-weight: 600;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-status-danger);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-cluster__refusal-footer {
+  margin: 0;
+  /* type.body.small 13/400/18 (style-guide §3). */
+  font-size: var(--type-small);
+  font-weight: var(--type-body-small-weight);
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}

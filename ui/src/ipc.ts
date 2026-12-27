@@ -16,6 +16,7 @@ import type {
   BackupPreviewDto,
   BackupResultDto,
   CapabilitiesDto,
+  ClusterStateDto,
   ConnectionLogExportDto,
   ConnectionLogPreviewDto,
   DeleteRideResultDto,
@@ -92,6 +93,13 @@ export type {
   BlockDto,
   CapabilitiesDto,
   CapabilityRowDto,
+  // Cluster-Sync-MVP (RC-14 / plan §5.5): the seven-command cluster read.
+  ClusterPairedPeerDto,
+  ClusterPairingDto,
+  ClusterPeerDto,
+  ClusterRefusedPeerDto,
+  ClusterStateDto,
+  ClusterThisDeviceDto,
   ConflictFieldDto,
   ConnectionLogExportDto,
   ConnectionLogPreviewDto,
@@ -1277,3 +1285,49 @@ export function onSystemBack(handler: () => void): () => void {
  * else: a refusal leaves the press a no-op and the next press asks again.
  */
 export const leaveApp = () => invoke<void>("leave_app");
+
+// ---- Cluster-Sync-MVP (CLU-01/02/22, PLT-08/13; plan §5.6) -----------------
+//
+// The seven commands of the LAN cluster surface read `crates/sb-ipc/src/cluster.rs`
+// (`ClusterStateDto`, plan §5.5). Every command answers the full state — no
+// delta — so the screen re-renders from one snapshot. The card-4 shell wiring
+// registers the commands; until then the fixture transport answers them.
+
+/**
+ * The cluster read (`cluster_state`): this device, the mDNS neighbours, the
+ * trust list, the refused peers, the running pairing code (or null) and the
+ * protocol/data versions. Takes no arguments.
+ */
+export const clusterState = () => invoke<ClusterStateDto>("cluster_state");
+
+/**
+ * Open the admitting side's pairing session (`cluster_start_pairing`): the
+ * answer carries `pairing { code, validForMs, rollsInMs }`. Takes no arguments.
+ */
+export const clusterStartPairing = () => invoke<ClusterStateDto>("cluster_start_pairing");
+
+/**
+ * Cancel the running pairing session (`cluster_cancel_pairing`): the answer
+ * carries `pairing: null`. Takes no arguments.
+ */
+export const clusterCancelPairing = () => invoke<ClusterStateDto>("cluster_cancel_pairing");
+
+/**
+ * Redeem the six-digit code shown on the other device (`cluster_pair_with_code`,
+ * payload `{ deviceId, code }` — the code is the raw six digits, the UI groups
+ * it as `418 907` only for display).
+ */
+export const clusterPairWithCode = (deviceId: string, code: string) =>
+  invoke<ClusterStateDto>("cluster_pair_with_code", { deviceId, code });
+
+/** Open the trusted link to a paired device (`cluster_connect`, `{ deviceId }`). */
+export const clusterConnect = (deviceId: string) =>
+  invoke<ClusterStateDto>("cluster_connect", { deviceId });
+
+/** Close the trusted link, keeping the trust row (`cluster_disconnect`, `{ deviceId }`). */
+export const clusterDisconnect = (deviceId: string) =>
+  invoke<ClusterStateDto>("cluster_disconnect", { deviceId });
+
+/** Remove the device from the trust list (`cluster_unpair`, `{ deviceId }`). */
+export const clusterUnpair = (deviceId: string) =>
+  invoke<ClusterStateDto>("cluster_unpair", { deviceId });

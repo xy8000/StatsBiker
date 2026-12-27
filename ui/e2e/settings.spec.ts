@@ -59,14 +59,14 @@ function dialogForm(page: Page, shellClass: string) {
   return page.locator(`sb-dialog-shell.${shellClass} sb-dialog-form`);
 }
 
-test("the compact Settings shows the twelve read-only cards: no inline edit, no Scale row", async ({
+test("the compact Settings shows the thirteen read-only cards: no inline edit, no Scale row", async ({
   page
 }) => {
   await openSettings(page, 390);
 
   await expect(page.locator("sb-screen-header-phone h1")).toHaveText("Settings");
   const cards = page.locator("sb-settings-card");
-  await expect(cards).toHaveCount(12);
+  await expect(cards).toHaveCount(13);
 
   // No inline controls on the cards — the action button is the only control.
   await expect(page.locator("sb-settings-card input")).toHaveCount(0);
@@ -236,8 +236,8 @@ test("the compact Settings shows the twelve read-only cards: no inline edit, no 
 
   // The DOM order keeps the existing cards in place: … Power zones,
   // Heart-rate zones, Devices, Connection log, Sync, Privacy & data, the
-  // UI-42 Backup & restore card, the UI-45 Diagnostics entry and the UI-47
-  // Setup entry last.
+  // Cluster card (Cluster-Sync-MVP), the UI-42 Backup & restore card, the
+  // UI-45 Diagnostics entry and the UI-47 Setup entry last.
   expect(order).toEqual([
     "sb-screen-settings__athlete-name",
     "sb-screen-settings__ftp",
@@ -248,6 +248,7 @@ test("the compact Settings shows the twelve read-only cards: no inline edit, no 
     "sb-screen-settings__connection-log",
     "sb-screen-settings__sync",
     "sb-screen-settings__privacy",
+    "sb-screen-settings__cluster",
     "sb-screen-settings__backup",
     "sb-screen-settings__diagnostics",
     "sb-screen-settings__setup"
@@ -639,6 +640,7 @@ test("the wide Settings: the zones row pairs Power zones | Heart-rate zones of e
       connectionLog: pick(".sb-screen-settings__connection-log"),
       sync: pick(".sb-screen-settings__sync"),
       privacy: pick(".sb-screen-settings__privacy"),
+      cluster: pick(".sb-screen-settings__cluster"),
       backup: pick(".sb-screen-settings__backup"),
       grid: pick(".sb-screen-settings__sections")
     };
@@ -686,8 +688,13 @@ test("the wide Settings: the zones row pairs Power zones | Heart-rate zones of e
   expect(boxes.sync.top).toBeGreaterThanOrEqual(
     boxes.connectionLog.top + boxes.connectionLog.height
   );
+  // Cluster-Sync-MVP: the Cluster card closes the half-width grid as one
+  // full-raster row under Sync | Privacy & data, before Backup & restore.
+  expect(boxes.cluster.top).toBeGreaterThanOrEqual(boxes.privacy.top + boxes.privacy.height);
+  expect(Math.abs(boxes.cluster.width - boxes.grid.width)).toBeLessThanOrEqual(1);
+  expect(Math.abs(boxes.cluster.left - boxes.ftp.left)).toBeLessThanOrEqual(1);
   // UI-42: the Backup & restore card closes the grid as one full-raster row.
-  expect(boxes.backup.top).toBeGreaterThanOrEqual(boxes.privacy.top + boxes.privacy.height);
+  expect(boxes.backup.top).toBeGreaterThanOrEqual(boxes.cluster.top + boxes.cluster.height);
   expect(Math.abs(boxes.backup.width - boxes.grid.width)).toBeLessThanOrEqual(1);
   expect(Math.abs(boxes.backup.left - boxes.ftp.left)).toBeLessThanOrEqual(1);
 

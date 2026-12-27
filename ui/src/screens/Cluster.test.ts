@@ -1,0 +1,1187 @@
+// <sb-screen-cluster> DOM tests (Cluster-Sync-MVP UI card; CLU-01, CLU-02,
+// CLU-22, PLT-07/08/13, NFR-57/63; DSN-10, DSN-13): the helpers, the three
+// states (loading / error / ready), the five sections with their exact
+// wording, the 1 Hz poll and its late-answer guards, the pairing dialog (code
+// shown, cancel), the enter-the-code dialog (the six cells, the error lines,
+// the invalidated code, the refusal dialog), the connect / disconnect / unpair
+// payloads, the refused list and the wide composition.
+//
+// The token lint scans this file too (it sits under ui/src), so it carries no
+// colour literal and no custom-property reference.
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import clusterStateFixture from "../../tests/fixtures/cluster-state.json";
+import clusterStateEmptyFixture from "../../tests/fixtures/cluster-state-empty.json";
+import clusterStatePairingFixture from "../../tests/fixtures/cluster-state-pairing.json";
+import clusterStateConnectedFixture from "../../tests/fixtures/cluster-state-connected.json";
+import clusterStateRefusedFixture from "../../tests/fixtures/cluster-state-refused.json";
+import { t } from "../copy/strings";
+import { createFixtureTransport } from "../fixtures/transport";
+import { setTransport, type ClusterStateDto, type Transport } from "../ipc";
+import { formatHistoryWideDate } from "./History";
+import {
+  CLUSTER_ACTIONS,
+  CLUSTER_POLL_MS,
+  NOT_REACHABLE_AGE_MS,
+  ScreenCluster,
+  TRUST_KEYS,
+  formatPairingCode,
+  isReachable,
+  nearbyAction,
+  nearbyStateWord,
+  pairedMeta,
+  refusalForMessage,
+  shortIdText,
+  transportWord
+} from "./Cluster";
+import * as Cluster from "./Cluster";
+import type { ScreenContext } from "./screen";
+
+const flush = async (turns = 25): Promise<void> => {
+  for (let i = 0; i < turns; i += 1) await Promise.resolve();
+};
+
+const stateOf = (fixture: unknown): ClusterStateDto =>
+  structuredClone(fixture) as unknown as ClusterStateDto;
+
+const defaultState = (): ClusterStateDto => stateOf(clusterStateFixture);
+const emptyState = (): ClusterStateDto => stateOf(clusterStateEmptyFixture);
+const pairingState = (): ClusterStateDto => stateOf(clusterStatePairingFixture);
+const connectedState = (): ClusterStateDto => stateOf(clusterStateConnectedFixture);
+
+interface Call {
+  readonly command: string;
+  readonly args: Record<string, unknown> | undefined;
+}
+
+interface Deferred<T> {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
+  reject: (error: unknown) => void;
+}
+
+function deferred<T>(): Deferred<T> {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function recordingTransport(
+  handler: (
+    command: string,
+    args: Record<string, unknown> | undefined
+  ) => Promise<unknown> | undefined = () => undefined,
+  inner: Transport = createFixtureTransport("cluster")
+): { calls: Call[]; transport: Transport } {
+  const calls: Call[] = [];
+  const transport: Transport = (command, args) => {
+    calls.push({ command, args });
+    const answer = handler(command, args);
+    return answer === undefined ? inner(command, args) : answer;
+  };
+  return { calls, transport };
+}
+
+interface Mounted {
+  root: HTMLElement;
+  screen: ScreenCluster;
+  headers: Array<{ title: string; subtitle: string }>;
+  footers: Array<{ label: string; action: string; disabled: boolean }>;
+}
+
+function mountScreen(options: { wide?: boolean } = {}): Mounted {
+  const root = document.createElement("div");
+  document.body.append(root);
+  const headers: Array<{ title: string; subtitle: string }> = [];
+  const footers: Array<{ label: string; action: string; disabled: boolean }> = [];
+  const ctx: ScreenContext = {
+    route: "cluster",
+    navigate: vi.fn(),
+    wide: options.wide === true,
+    setHeader: (title: string, subtitle: string) => headers.push({ title, subtitle }),
+    setFooterAction: (label: string, action: string, disabled = false) =>
+      footers.push({ label, action, disabled })
+  };
+  Cluster.mount(root, ctx);
+  const screen = root.querySelector("sb-screen-cluster") as ScreenCluster;
+  return { root, screen, headers, footers };
+}
+
+async function mountReady(
+  fixture: unknown = clusterStateFixture,
+  options: { wide?: boolean } = {}
+): Promise<Mounted & { calls: Call[]; transport: Transport }> {
+  const state = stateOf(fixture);
+  const { calls, transport } = recordingTransport(
+    (command) => (command === "cluster_state" ? Promise.resolve(structuredClone(state)) : undefined)
+  );
+  setTransport(transport);
+  const mounted = mountScreen(options);
+  await flush();
+  return { ...mounted, calls, transport };
+}
+
+function click(element: Element | null | undefined): void {
+  if (element === null || element === undefined) throw new Error("click target missing");
+  element.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+}
+
+function sendAction(target: Element, detail: unknown): void {
+  const init: CustomEventInit = { bubbles: true, cancelable: true };
+  if (detail !== undefined) init.detail = detail;
+  target.dispatchEvent(new CustomEvent("sb-action", init));
+}
+
+function rowAction(screen: ScreenCluster, kind: string, deviceId: string, label: string): Element {
+  const rows = [...screen.querySelectorAll<HTMLElement>(`.sb-screen-cluster__row[data-kind="${kind}"]`)];
+  const row = rows.find((entry) => entry.getAttribute("data-device-id") === deviceId);
+  if (row === undefined) throw new Error(`row ${kind}/${deviceId} missing`);
+  const buttons = [...row.querySelectorAll("sb-button-secondary")];
+  const button = buttons.find((entry) => entry.textContent?.trim() === label);
+  if (button === undefined) {
+    throw new Error(
+      `button ${label} missing on ${kind}/${deviceId} (have ${buttons.map((b) => b.textContent).join(", ")})`
+    );
+  }
+  return button;
+}
+
+function typeInto(input: HTMLInputElement, value: string): void {
+  input.value = value;
+  input.dispatchEvent(new CustomEvent("input", { bubbles: true }));
+}
+
+function keydown(target: EventTarget, key: string): KeyboardEvent {
+  const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+  target.dispatchEvent(event);
+  return event;
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+
+afterEach(() => {
+  Cluster.unmount();
+  setTransport(null);
+  document.body.replaceChildren();
+  vi.useRealTimers();
+});
+
+describe("Cluster helpers", () => {
+  it("groups the six digit code as the DSN-13 look", () => {
+    expect(formatPairingCode("418907")).toBe("418 907");
+    expect(formatPairingCode("41-89 07")).toBe("418 907");
+    expect(formatPairingCode("418")).toBe("418");
+    expect(formatPairingCode("")).toBe("");
+    expect(formatPairingCode(null as unknown as string)).toBe("");
+  });
+
+  it("maps the DTO transport words and passes an unknown word through", () => {
+    expect(transportWord("wired")).toBe("Wired");
+    expect(transportWord("wifi")).toBe("Wi-Fi");
+    expect(transportWord("unknown")).toBe("Unknown");
+    expect(transportWord("zigbee")).toBe("zigbee");
+  });
+
+  it("builds the short id text of CLU-01", () => {
+    expect(shortIdText("8f3c")).toBe("id 8f3c");
+  });
+
+  it("renders the paired trust line with the date and keyPin", () => {
+    const peer = defaultState().paired[0];
+    if (peer === undefined) throw new Error("fixture has no paired peer");
+    const text = pairedMeta(peer);
+    expect(text).toContain(formatHistoryWideDate(peer.pairedAtMs));
+    expect(text.endsWith(t("screens.cluster.words.keyPinned"))).toBe(true);
+    const unpinned = pairedMeta({ ...peer, keyPinned: false });
+    expect(unpinned).not.toContain(t("screens.cluster.words.keyPinned"));
+    const undated = pairedMeta({ ...peer, pairedAtMs: Number.NaN, keyPinned: true });
+    expect(undated).toBe(`paired${t("screens.cluster.words.join")}key pinned`);
+  });
+
+  it("decides reachability from connected and the 3 s keepalive age", () => {
+    const peer = defaultState().paired[0];
+    if (peer === undefined) throw new Error("fixture has no paired peer");
+    expect(isReachable({ ...peer, connected: true, lastSeenAgeMs: 400 })).toBe(true);
+    expect(isReachable({ ...peer, connected: true, lastSeenAgeMs: null })).toBe(true);
+    expect(isReachable({ ...peer, connected: true, lastSeenAgeMs: NOT_REACHABLE_AGE_MS })).toBe(true);
+    expect(isReachable({ ...peer, connected: true, lastSeenAgeMs: 3001 })).toBe(false);
+    expect(isReachable({ ...peer, connected: false, lastSeenAgeMs: 100 })).toBe(false);
+  });
+
+  it("names the nearby state word and action for every peer shape", () => {
+    const base = defaultState().nearby[0];
+    if (base === undefined) throw new Error("fixture has no nearby peer");
+    expect(nearbyStateWord({ ...base, paired: false, refusedReason: null })).toBe("nearby");
+    expect(nearbyStateWord({ ...base, paired: false, refusedReason: "" })).toBe("nearby");
+    expect(nearbyAction({ ...base, paired: false, refusedReason: null })).toBe("pair");
+    expect(nearbyStateWord({ ...base, paired: true, connected: true })).toBe("connected");
+    expect(nearbyAction({ ...base, paired: true, connected: true })).toBe("");
+    expect(nearbyStateWord({ ...base, paired: true, connected: false })).toBe("not reachable");
+    expect(nearbyAction({ ...base, paired: true, connected: false })).toBe("connect");
+    expect(nearbyStateWord({ ...base, refusedReason: "not in the trust list" })).toBe(
+      "not in the trust list"
+    );
+    expect(nearbyAction({ ...base, refusedReason: "not in the trust list" })).toBe("");
+  });
+
+  it("builds the DSN-13 refusal dialog for data and protocol mismatches only", () => {
+    const dto = defaultState();
+    const data = refusalForMessage(dto, "Pixel 8", "refused: data version mismatch");
+    expect(data?.title).toBe("Cannot join — data version");
+    expect(data?.body).toContain("35");
+    expect(data?.body).toContain("Pixel 8");
+    const protocol = refusalForMessage(dto, "Pixel 8", "Protocol Version 2 not supported");
+    expect(protocol?.title).toBe("Cannot join — protocol version");
+    expect(protocol?.body).toContain("1");
+    expect(refusalForMessage(dto, "Pixel 8", "wrong code")).toBeNull();
+    const withoutDto = refusalForMessage(null, "Pixel 8", "data version mismatch");
+    expect(withoutDto?.body).toContain("0");
+  });
+});
+
+describe("Cluster mounting and states", () => {
+  it("shows the loading state until the first cluster_state answers", async () => {
+    const pending = deferred<ClusterStateDto>();
+    const { transport } = recordingTransport(() => pending.promise);
+    setTransport(transport);
+    const { screen } = mountScreen();
+    await flush();
+
+    expect(screen.getAttribute("data-phase")).toBe("loading");
+    const loading = screen.querySelector<HTMLElement>(".sb-screen-cluster__loading");
+    expect(loading?.hidden).toBe(false);
+    expect(loading?.textContent).toBe(t("screens.cluster.loading"));
+    expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__sections")?.hidden).toBe(true);
+
+    pending.resolve(defaultState());
+    await flush();
+    expect(screen.getAttribute("data-phase")).toBe("ready");
+    expect(loading?.hidden).toBe(true);
+    expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__sections")?.hidden).toBe(false);
+  });
+
+  it("renders the header, the five sections and the DTO facts in compact", async () => {
+    const { screen } = await mountReady();
+    const header = screen.querySelector("sb-screen-header-phone");
+    expect(header?.querySelector(".sb-screen-header-phone__title")?.textContent).toBe("Cluster");
+    expect(header?.querySelector(".sb-screen-header-phone__subtitle")?.textContent).toBe(
+      "on WLAN via mDNS · no server, no internet"
+    );
+    expect(screen.getAttribute("data-layout")).toBe("compact");
+
+    const labels = [...screen.querySelectorAll(".sb-section-label__label")].map(
+      (entry) => entry.textContent
+    );
+    expect(labels).toEqual([
+      "This device",
+      "Nearby",
+      "Paired devices",
+      "Refused",
+      "What trust means"
+    ]);
+
+    const thisRow = screen.querySelector('.sb-screen-cluster__row[data-kind="this"]');
+    expect(thisRow?.querySelector("sb-cluster-row-phone")?.getAttribute("name")).toBe("LP-XPS 15");
+    expect(thisRow?.querySelector("sb-cluster-row-phone")?.getAttribute("meta")).toBe(
+      "laptop · Wired · id 8f3c"
+    );
+    expect(thisRow?.querySelector("sb-cluster-row-phone")?.getAttribute("state")).toBe(
+      "this device"
+    );
+    expect(thisRow?.querySelector("sb-button-secondary")).toBeNull();
+
+    const nearbyRow = screen.querySelector('.sb-screen-cluster__row[data-kind="nearby"]');
+    expect(nearbyRow?.getAttribute("data-device-id")).toBe(
+      "b07d2e4f6a8c0e1f2a3b4c5d6e7f8a9b"
+    );
+    expect(nearbyRow?.querySelector("sb-cluster-row-phone")?.getAttribute("state")).toBe("nearby");
+    expect(nearbyRow?.querySelector("sb-button-secondary")?.textContent?.trim()).toBe("Pair…");
+
+    const pairedRow = screen.querySelector('.sb-screen-cluster__row[data-kind="paired"]');
+    const pairedRowEl = pairedRow?.querySelector("sb-cluster-row-phone");
+    expect(pairedRowEl?.getAttribute("name")).toBe("Pixel 8");
+    expect(pairedRowEl?.getAttribute("meta")).toContain("key pinned");
+    expect(pairedRowEl?.getAttribute("state")).toBe("connected");
+    expect(
+      [...(pairedRow?.querySelectorAll("sb-button-secondary") ?? [])].map((b) =>
+        b.textContent?.trim()
+      )
+    ).toEqual(["Disconnect", "Unpair"]);
+
+    const refusedRow = screen.querySelector('.sb-screen-cluster__row[data-kind="refused"]');
+    const refusedEl = refusedRow?.querySelector("sb-cluster-row-phone");
+    expect(refusedEl?.getAttribute("name")).toBe("ThinkPad");
+    expect(refusedEl?.getAttribute("meta")).toContain("asked ");
+    expect(refusedEl?.getAttribute("state")).toBe("not in the trust list");
+    expect(refusedRow?.querySelector("sb-button-secondary")).toBeNull();
+
+    const trust = [...screen.querySelectorAll(".sb-screen-cluster__trust-line")].map(
+      (entry) => entry.textContent
+    );
+    expect(trust).toEqual(TRUST_KEYS.map((key) => t(key)));
+
+    const pairButton = screen.querySelector<HTMLElement>(".sb-screen-cluster__pair");
+    expect(pairButton?.hidden).toBe(false);
+    expect(pairButton?.getAttribute("action")).toBe(CLUSTER_ACTIONS.startPairing);
+  });
+
+  it("renders the quiet empty nearby note and omits an empty REFUSED section", async () => {
+    const { screen } = await mountReady(clusterStateEmptyFixture);
+    const empty = screen.querySelector<HTMLElement>(".sb-screen-cluster__empty");
+    expect(empty?.hidden).toBe(false);
+    expect(empty?.textContent).toBe("No other StatsBiker device on this WLAN yet.");
+    expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__nearby-list")?.hidden).toBe(true);
+    const labels = [...screen.querySelectorAll(".sb-section-label__label")].map(
+      (entry) => entry.textContent
+    );
+    expect(labels).toEqual(["This device", "Nearby", "Paired devices", "What trust means"]);
+  });
+
+  it("renders every refused row with its asked time and reason word", async () => {
+    const { screen } = await mountReady(clusterStateRefusedFixture);
+    const refused = screen.querySelectorAll('.sb-screen-cluster__row[data-kind="refused"]');
+    expect(refused).toHaveLength(2);
+    expect([...refused].map((row) => row.querySelector("sb-cluster-row-phone")?.getAttribute("state"))).toEqual([
+      "not in the trust list",
+      "data version"
+    ]);
+    const nearby = screen.querySelector('.sb-screen-cluster__row[data-kind="nearby"]');
+    expect(nearby?.querySelector("sb-cluster-row-phone")?.getAttribute("state")).toBe(
+      "not in the trust list"
+    );
+    expect(nearby?.querySelector("sb-button-secondary")).toBeNull();
+  });
+
+  it("renders the paired list with one connected and one not reachable row (Connect offered)", async () => {
+    const { screen } = await mountReady(clusterStateConnectedFixture);
+    const rows = [...screen.querySelectorAll('.sb-screen-cluster__row[data-kind="paired"]')];
+    expect(rows).toHaveLength(2);
+    expect(rows.map((row) => row.querySelector("sb-cluster-row-phone")?.getAttribute("state"))).toEqual([
+      "connected",
+      "not reachable"
+    ]);
+    expect(rows[0]?.querySelector("sb-cluster-row-phone")?.getAttribute("meta")).toContain(
+      "key pinned"
+    );
+    expect(rows[1]?.querySelector("sb-cluster-row-phone")?.getAttribute("meta")).not.toContain(
+      "key pinned"
+    );
+    const labels = [...(rows[1]?.querySelectorAll("sb-button-secondary") ?? [])].map((b) =>
+      b.textContent?.trim()
+    );
+    expect(labels).toEqual(["Connect", "Unpair"]);
+    // The nearby rows of the connected set: one connected (no action), one
+    // paired but offline (Connect).
+    const nearby = [...screen.querySelectorAll('.sb-screen-cluster__row[data-kind="nearby"]')];
+    expect(nearby).toHaveLength(2);
+    expect(nearby[0]?.querySelector("sb-button-secondary")).toBeNull();
+    expect(nearby[0]?.querySelector("sb-cluster-row-phone")?.getAttribute("fence")).toBeNull();
+    expect(nearby[1]?.querySelector("sb-button-secondary")?.textContent?.trim()).toBe("Connect");
+  });
+
+  it("shows the error EmptyState with the reason and Retry re-reads", async () => {
+    let fail = true;
+    const { calls, transport } = recordingTransport((command) => {
+      if (command !== "cluster_state") return undefined;
+      if (fail) {
+        return Promise.reject({ message: "no listener on the WLAN", retryable: true });
+      }
+      return Promise.resolve(defaultState());
+    });
+    setTransport(transport);
+    const { screen } = mountScreen();
+    await flush();
+
+    expect(screen.getAttribute("data-phase")).toBe("error");
+    const errorView = screen.querySelector("sb-empty-state");
+    expect(errorView?.getAttribute("title")).toBe("Could not read the cluster state");
+    expect(errorView?.getAttribute("body")).toBe("no listener on the WLAN");
+    expect(errorView?.getAttribute("action-name")).toBe(CLUSTER_ACTIONS.retry);
+    expect(errorView?.getAttribute("action-label")).toBe("Retry");
+    expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__sections")?.hidden).toBe(true);
+
+    const before = calls.length;
+    fail = false;
+    sendAction(errorView as Element, { name: CLUSTER_ACTIONS.retry });
+    await flush();
+    expect(calls.length).toBeGreaterThan(before);
+    expect(screen.getAttribute("data-phase")).toBe("ready");
+    expect(screen.querySelector("sb-empty-state")?.hasAttribute("hidden")).toBe(true);
+  });
+
+  it("ignores an answer that arrives after unmount and after a fresh mount", async () => {
+    const first = deferred<ClusterStateDto>();
+    const held = recordingTransport(() => first.promise);
+    setTransport(held.transport);
+    const mounted = mountScreen();
+    await flush();
+    Cluster.unmount();
+    first.resolve(defaultState());
+    await flush();
+    expect(document.body.contains(mounted.screen)).toBe(false);
+
+    const second = deferred<ClusterStateDto>();
+    let count = 0;
+    const sequenced = recordingTransport(() => {
+      count += 1;
+      return count === 1 ? second.promise : Promise.resolve(emptyState());
+    });
+    setTransport(sequenced.transport);
+    const a = mountScreen();
+    await flush();
+    Cluster.unmount();
+    const b = mountScreen();
+    await flush();
+    // answer the second mount first, then the first mount's late answer
+    second.resolve(defaultState());
+    await flush();
+    expect(b.screen.dto?.thisDevice.name).toBe("LP-XPS 15");
+    expect(a.screen.isConnected).toBe(false);
+  });
+
+  it("accepts a direct applyState and ignores an error after data exists", async () => {
+    const { screen } = await mountReady();
+    screen.applyReadError({ message: "late failure", retryable: false });
+    await flush();
+    expect(screen.readError).toBeNull();
+    expect(screen.getAttribute("data-phase")).toBe("ready");
+
+    const fresh = document.createElement("sb-screen-cluster") as ScreenCluster;
+    document.body.append(fresh);
+    await flush();
+    fresh.applyReadError({ message: "gone", retryable: false });
+    await flush();
+    expect(fresh.readError?.message).toBe("gone");
+    fresh.applyState(defaultState());
+    await flush();
+    expect(fresh.readError).toBeNull();
+    expect(fresh.dto?.thisDevice.shortId).toBe("8f3c");
+  });
+
+  it("update(dto) is a no-op and the wide composition carries the shell chrome", async () => {
+    Cluster.update({ ignored: true });
+    const { screen, headers, footers } = await mountReady(clusterStateFixture, { wide: true });
+    expect(screen.getAttribute("data-layout")).toBe("wide");
+    expect(screen.querySelector("sb-screen-header-phone")).toBeNull();
+    expect(screen.querySelector("sb-cluster-block sb-cluster-row-wide")).not.toBeNull();
+    expect(screen.querySelector("sb-cluster-row-phone")).toBeNull();
+    expect(headers.at(-1)).toEqual({
+      title: "Cluster",
+      subtitle: "on WLAN via mDNS · no server, no internet"
+    });
+    expect(footers.at(-1)).toEqual({
+      label: "Pair a device",
+      action: CLUSTER_ACTIONS.startPairing,
+      disabled: false
+    });
+    expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__pair")).toBeNull();
+
+    const wideNearby = screen.querySelector('.sb-screen-cluster__row[data-kind="nearby"]');
+    expect(wideNearby?.querySelector("sb-cluster-row-wide")?.getAttribute("name")).toBe("Tab S6");
+    expect(wideNearby?.querySelector("sb-cluster-row-wide")?.getAttribute("data-role")).toBe(
+      "phone"
+    );
+    expect(wideNearby?.querySelector("sb-cluster-row-wide")?.getAttribute("owns")).toBe("Wi-Fi");
+    expect(wideNearby?.querySelector("sb-cluster-row-wide")?.getAttribute("controls")).toBe("id b07d");
+    expect(wideNearby?.querySelector("sb-cluster-row-wide")?.getAttribute("state")).toBe("nearby");
+
+    const widePaired = screen.querySelector('.sb-screen-cluster__row[data-kind="paired"]');
+    expect(widePaired?.querySelector("sb-cluster-row-wide")?.getAttribute("owns")).toContain(
+      "key pinned"
+    );
+    expect(widePaired?.querySelector("sb-cluster-row-wide")?.getAttribute("state")).toBe("connected");
+
+    const wideRefused = screen.querySelector('.sb-screen-cluster__row[data-kind="refused"]');
+    expect(wideRefused?.querySelector("sb-cluster-row-wide")?.getAttribute("owns")).toContain(
+      "asked "
+    );
+    expect(wideRefused?.querySelector("sb-cluster-row-wide")?.getAttribute("state")).toBe(
+      "not in the trust list"
+    );
+
+    // The busy pairing session disables the footer primary.
+    screen.applyState(pairingState());
+    await flush();
+    expect(footers.at(-1)?.disabled).toBe(true);
+    expect(screen.querySelector("sb-dialog-shell")).not.toBeNull();
+  });
+
+  it("switches between the compact and the wide composition on the wide prop", async () => {
+    const { screen, headers } = await mountReady(clusterStateFixture, { wide: true });
+    expect(headers.at(-1)?.title).toBe("Cluster");
+    expect(screen.querySelector("sb-screen-header-phone")).toBeNull();
+    expect(screen.querySelector("sb-cluster-block .sb-screen-cluster__sections")).not.toBeNull();
+    screen.wide = false;
+    await flush();
+    expect(screen.getAttribute("data-layout")).toBe("compact");
+    expect(screen.querySelector("sb-screen-header-phone")).not.toBeNull();
+    expect(screen.querySelector("sb-cluster-block")).toBeNull();
+    expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__pair")?.hidden).toBe(false);
+    screen.wide = true;
+    await flush();
+    expect(screen.querySelector("sb-screen-header-phone")).toBeNull();
+    expect(screen.querySelector("sb-cluster-block .sb-screen-cluster__sections")).not.toBeNull();
+  });
+});
+
+describe("Cluster polling", () => {
+  it("polls cluster_state at 1 Hz, one request at a time", async () => {
+    const { calls, transport } = recordingTransport((command) =>
+      command === "cluster_state" ? Promise.resolve(defaultState()) : undefined
+    );
+    setTransport(transport);
+    const { screen } = mountScreen();
+    await flush();
+    expect(calls.filter((call) => call.command === "cluster_state")).toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(CLUSTER_POLL_MS);
+    await flush();
+    expect(calls.filter((call) => call.command === "cluster_state")).toHaveLength(2);
+
+    await vi.advanceTimersByTimeAsync(CLUSTER_POLL_MS);
+    await flush();
+    expect(calls.filter((call) => call.command === "cluster_state")).toHaveLength(3);
+    expect(screen.pollInFlight).toBe(false);
+  });
+
+  it("skips a tick while a request is in flight and keeps the old state on a failed poll", async () => {
+    const pending = deferred<ClusterStateDto>();
+    let calls = 0;
+    const { transport } = recordingTransport(() => {
+      calls += 1;
+      if (calls === 1) return pending.promise;
+      return Promise.reject({ message: "poll failed", retryable: true });
+    });
+    setTransport(transport);
+    const { screen } = mountScreen();
+    await flush();
+    expect(screen.pollInFlight).toBe(true);
+    await vi.advanceTimersByTimeAsync(CLUSTER_POLL_MS * 2);
+    await flush();
+    expect(calls).toBe(1);
+
+    pending.resolve(defaultState());
+    await flush();
+    expect(screen.getAttribute("data-phase")).toBe("ready");
+    expect(screen.pollInFlight).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(CLUSTER_POLL_MS);
+    await flush();
+    expect(calls).toBe(2);
+    expect(screen.getAttribute("data-phase")).toBe("ready");
+    expect(screen.dto?.thisDevice.name).toBe("LP-XPS 15");
+  });
+});
+
+describe("Cluster pairing (admitting side)", () => {
+  it("opens the code dialog from Pair a device and cancels through cluster_cancel_pairing", async () => {
+    const { calls, transport } = recordingTransport();
+    setTransport(transport);
+    const { screen } = mountScreen();
+    await flush();
+
+    click(screen.querySelector(".sb-screen-cluster__pair"));
+    await flush();
+    expect(calls.some((call) => call.command === "cluster_start_pairing")).toBe(true);
+    const shell = screen.querySelector("sb-dialog-shell");
+    expect(shell).not.toBeNull();
+    const form = shell?.querySelector("sb-dialog-form");
+    expect(form?.querySelector(".sb-dialog-form__title")?.textContent).toBe("Pair a device");
+    expect(form?.querySelector(".sb-dialog-form__body")?.textContent).toBe("no account · no server");
+    expect(form?.querySelector(".sb-screen-cluster__pairing-code")?.textContent).toBe("418 907");
+    expect(form?.querySelector(".sb-screen-cluster__pairing-code")?.textContent).not.toBe("418907");
+    const hints = [...(form?.querySelectorAll(".sb-screen-cluster__hint") ?? [])].map(
+      (entry) => entry.textContent
+    );
+    expect(hints).toContain("rolls every 30 s · valid 120 s");
+    expect(hints).toContain("Pairing grants trust · unpair revokes it");
+    expect(form?.querySelector("sb-button-primary")?.hasAttribute("hidden")).toBe(true);
+
+    click(form?.querySelector("sb-button-secondary"));
+    await flush();
+    expect(calls.some((call) => call.command === "cluster_cancel_pairing")).toBe(true);
+    expect(screen.querySelector("sb-dialog-shell")).toBeNull();
+  });
+
+  it("guards a double press while the start_pairing command is in flight", async () => {
+    const pending = deferred<ClusterStateDto>();
+    let starts = 0;
+    let current = defaultState();
+    const { transport } = recordingTransport((command) => {
+      if (command !== "cluster_start_pairing") return undefined;
+      starts += 1;
+      current = pairingState();
+      return pending.promise;
+    }, (command, args) => {
+      if (command === "cluster_state") return Promise.resolve(structuredClone(current));
+      return createFixtureTransport("cluster")(command, args);
+    });
+    setTransport(transport);
+    const { screen } = mountScreen();
+    await flush();
+
+    click(screen.querySelector(".sb-screen-cluster__pair"));
+    await flush();
+    click(screen.querySelector(".sb-screen-cluster__pair"));
+    await flush();
+    expect(starts).toBe(1);
+    pending.resolve(pairingState());
+    await flush();
+    expect(screen.dto?.pairing?.code).toBe("418907");
+  });
+
+  it("Escape closes the pairing dialog through cluster_cancel_pairing and a late answer is dropped", async () => {
+    const pending = deferred<ClusterStateDto>();
+    let cancels = 0;
+    const { transport } = recordingTransport((command) => {
+      if (command !== "cluster_cancel_pairing") return undefined;
+      cancels += 1;
+      return pending.promise;
+    });
+    setTransport(transport);
+    const { screen } = mountScreen();
+    await flush();
+    screen.applyState(pairingState());
+    await flush();
+    expect(screen.querySelector("sb-dialog-shell")).not.toBeNull();
+
+    keydown(screen, "Escape");
+    await flush();
+    expect(cancels).toBe(1);
+    Cluster.unmount();
+    pending.reject({ message: "late", retryable: false });
+    await flush();
+  });
+});
+
+describe("Cluster enter-the-code dialog", () => {
+  async function openEnterCode(
+    fixture: unknown = clusterStateFixture,
+    handler: Parameters<typeof recordingTransport>[0] = () => undefined
+  ): Promise<{ screen: ScreenCluster; calls: Call[]; transport: Transport }> {
+    const state = stateOf(fixture);
+    const { calls, transport } = recordingTransport((command, args) => {
+      if (command === "cluster_state") return Promise.resolve(structuredClone(state));
+      return handler(command, args);
+    });
+    setTransport(transport);
+    const { screen } = mountScreen();
+    await flush();
+    click(screen.querySelector('.sb-screen-cluster__row[data-kind="nearby"] sb-button-secondary'));
+    await flush();
+    return { screen, calls, transport };
+  }
+
+  it("opens Enter the code with six cells, the help lines and a disabled Pair until six digits", async () => {
+    const { screen } = await openEnterCode();
+    const form = screen.querySelector("sb-dialog-shell sb-dialog-form");
+    expect(form?.querySelector(".sb-dialog-form__title")?.textContent).toBe("Enter the code");
+    expect(form?.querySelector(".sb-dialog-form__body")?.textContent).toBe(
+      "shown on Tab S6 · phone"
+    );
+    const cells = [...(form?.querySelectorAll<HTMLInputElement>(".sb-screen-cluster__code-cell") ?? [])];
+    expect(cells).toHaveLength(6);
+    expect(cells[0]?.getAttribute("aria-label")).toBe("Code digit 1");
+    expect(cells[5]?.inputMode).toBe("numeric");
+    const hints = [...(form?.querySelectorAll(".sb-screen-cluster__hint") ?? [])].map(
+      (entry) => entry.textContent
+    );
+    expect(hints).toEqual([
+      "Ask the other device for the code it shows.",
+      "Five wrong attempts cancel the code.",
+      "Both devices pin each other's key."
+    ]);
+    const primary = form?.querySelector("sb-button-primary");
+    expect(primary?.hasAttribute("disabled")).toBe(true);
+    expect(form?.querySelector("sb-button-secondary")?.textContent?.trim()).toBe("Cancel");
+
+    // Typing one digit advances the focus into the next cell.
+    typeInto(cells[0]!, "4");
+    await flush();
+    expect(cells[0]?.value).toBe("4");
+    expect(document.activeElement).toBe(cells[1]);
+
+    // A pasted six-digit code distributes over the cells and enables Pair.
+    typeInto(cells[0]!, "41a8907");
+    await flush();
+    expect(cells.map((cell) => cell.value)).toEqual(["4", "1", "8", "9", "0", "7"]);
+    expect(form?.querySelector("sb-button-primary")?.hasAttribute("disabled")).toBe(false);
+  });
+
+  it("sends cluster_pair_with_code { deviceId, code } and closes on success", async () => {
+    const { screen, calls } = await openEnterCode();
+    const cells = [...screen.querySelectorAll<HTMLInputElement>(".sb-screen-cluster__code-cell")];
+    typeInto(cells[0]!, "418907");
+    await flush();
+    click(screen.querySelector("sb-dialog-shell sb-button-primary"));
+    await flush();
+    const call = calls.find((entry) => entry.command === "cluster_pair_with_code");
+    expect(call?.args).toEqual({ deviceId: "b07d2e4f6a8c0e1f2a3b4c5d6e7f8a9b", code: "418907" });
+    expect(screen.querySelector("sb-dialog-shell")).toBeNull();
+    expect(screen.enterPeer).toBeNull();
+  });
+
+  it("ignores Pair before six digits and Cancel closes without a command", async () => {
+    const { screen, calls } = await openEnterCode();
+    const cells = [...screen.querySelectorAll<HTMLInputElement>(".sb-screen-cluster__code-cell")];
+    typeInto(cells[0]!, "41");
+    await flush();
+    // Force a click past the disabled button: the handler still refuses.
+    sendAction(screen.querySelector("sb-dialog-shell sb-dialog-form") as Element, {
+      name: CLUSTER_ACTIONS.pair
+    });
+    await flush();
+    expect(calls.some((entry) => entry.command === "cluster_pair_with_code")).toBe(false);
+
+    click(screen.querySelector("sb-dialog-shell sb-button-secondary"));
+    await flush();
+    expect(screen.enterPeer).toBeNull();
+    expect(screen.querySelector("sb-dialog-shell")).toBeNull();
+  });
+
+  it("shows a wrong-code error line, the expired line and the invalidated code after a cancel", async () => {
+    let attempt = 0;
+    const messages = ["wrong code", "code expired", "code cancelled"];
+    const { screen } = await openEnterCode(clusterStateFixture, (command) => {
+      if (command !== "cluster_pair_with_code") return undefined;
+      attempt += 1;
+      return Promise.reject({ message: messages[attempt - 1] ?? "other", retryable: false });
+    });
+    const cells = [...screen.querySelectorAll<HTMLInputElement>(".sb-screen-cluster__code-cell")];
+    typeInto(cells[0]!, "418907");
+    await flush();
+
+    const submit = async (): Promise<void> => {
+      click(screen.querySelector("sb-dialog-shell sb-button-primary"));
+      await flush();
+    };
+    const errorLine = (): string | undefined =>
+      screen.querySelector<HTMLElement>(".sb-screen-cluster__dialog-error")?.textContent ??
+      undefined;
+
+    await submit();
+    expect(errorLine()).toBe("wrong code");
+    expect(screen.querySelector("sb-dialog-shell")).not.toBeNull();
+
+    await submit();
+    expect(errorLine()).toBe(
+      "The code expired — ask the other device for a new code."
+    );
+
+    await submit();
+    expect(screen.enterCancelled).toBe(true);
+    expect(errorLine()).toBe(
+      "The code is no longer valid — ask the other device for a new code."
+    );
+    const primary = screen.querySelector("sb-dialog-shell sb-button-primary");
+    expect(primary?.hasAttribute("disabled")).toBe(true);
+    expect(cells[0]?.disabled).toBe(true);
+    // A further submit is a no-op.
+    sendAction(screen, { name: CLUSTER_ACTIONS.pair });
+    await flush();
+    expect(attempt).toBe(3);
+  });
+
+  it("opens the refusal dialog for a data version mismatch and closes it", async () => {
+    const { screen } = await openEnterCode(clusterStateFixture, (command) => {
+      if (command !== "cluster_pair_with_code") return undefined;
+      return Promise.reject({ message: "peer refused: data version 34", retryable: false });
+    });
+    const cells = [...screen.querySelectorAll<HTMLInputElement>(".sb-screen-cluster__code-cell")];
+    typeInto(cells[0]!, "418907");
+    await flush();
+    click(screen.querySelector("sb-dialog-shell sb-button-primary"));
+    await flush();
+
+    expect(screen.enterPeer).toBeNull();
+    expect(screen.refusalOpen).toBe(true);
+    const shells = [...screen.querySelectorAll("sb-dialog-shell")];
+    const refusal = shells.find(
+      (shell) => shell.querySelector(".sb-screen-cluster__refusal-footer") !== null
+    );
+    const form = refusal?.querySelector("sb-dialog-form");
+    expect(form?.querySelector(".sb-dialog-form__title")?.textContent).toBe(
+      "Cannot join — data version"
+    );
+    expect(form?.querySelector(".sb-dialog-form__body")?.textContent).toContain("35");
+    expect(form?.querySelector(".sb-screen-cluster__refusal-footer")?.textContent).toBe(
+      "Nothing was written · your store stays usable"
+    );
+    expect(form?.querySelector("sb-button-primary")?.textContent?.trim()).toBe("Close");
+    expect(form?.querySelector("sb-button-secondary")?.hasAttribute("hidden")).toBe(true);
+
+    keydown(screen, "Escape");
+    await flush();
+    expect(screen.refusalOpen).toBe(false);
+    expect(screen.querySelector(".sb-screen-cluster__refusal-footer")).toBeNull();
+
+    // Re-open via the protocol mismatch, close with the Close button.
+    click(screen.querySelector('.sb-screen-cluster__row[data-kind="nearby"] sb-button-secondary'));
+    await flush();
+    typeInto(screen.querySelectorAll<HTMLInputElement>(".sb-screen-cluster__code-cell")[0]!, "418907");
+    await flush();
+    sendAction(screen, { name: CLUSTER_ACTIONS.closeRefusal });
+    await flush();
+    expect(screen.refusalOpen).toBe(false);
+  });
+
+  it("shows the protocol version refusal title and an unknown message verbatim", async () => {
+    let reply = "protocol version mismatch";
+    const { screen } = await openEnterCode(clusterStateFixture, (command) => {
+      if (command !== "cluster_pair_with_code") return undefined;
+      return Promise.reject({ message: reply, retryable: false });
+    });
+    const cells = () => [...screen.querySelectorAll<HTMLInputElement>(".sb-screen-cluster__code-cell")];
+    typeInto(cells()[0]!, "418907");
+    await flush();
+    click(screen.querySelector("sb-dialog-shell sb-button-primary"));
+    await flush();
+    const form = screen.querySelector("sb-dialog-shell sb-dialog-form");
+    expect(form?.querySelector(".sb-dialog-form__title")?.textContent).toBe(
+      "Cannot join — protocol version"
+    );
+    expect(form?.querySelector(".sb-dialog-form__body")?.textContent).toContain("1");
+    // The refusal dialog's Close primary
+    const refusalShell = [...screen.querySelectorAll("sb-dialog-shell")].find(
+      (shell) => shell.querySelector(".sb-screen-cluster__refusal-footer") !== null
+    );
+    click(refusalShell?.querySelector("sb-dialog-shell sb-button-primary") ?? refusalShell?.querySelector("sb-button-primary"));
+    await flush();
+    expect(screen.refusalOpen).toBe(false);
+
+    reply = "listener unavailable";
+    click(screen.querySelector('.sb-screen-cluster__row[data-kind="nearby"] sb-button-secondary'));
+    await flush();
+    typeInto(cells()[0]!, "418907");
+    await flush();
+    click(screen.querySelector("sb-dialog-shell sb-button-primary"));
+    await flush();
+    expect(screen.enterError).toBe("listener unavailable");
+  });
+
+  it("supports keyboard navigation, backspace, paste overflow and non-digit rejection in the cells", async () => {
+    const { screen } = await openEnterCode();
+    const cells = [...screen.querySelectorAll<HTMLInputElement>(".sb-screen-cluster__code-cell")];
+    cells[0]!.focus();
+
+    expect(keydown(cells[0]!, "ArrowRight").defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(cells[1]);
+    expect(keydown(cells[1]!, "ArrowLeft").defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(cells[0]);
+    expect(keydown(cells[0]!, "ArrowLeft").defaultPrevented).toBe(false);
+
+    // A letter is rejected (preventDefault); a digit is allowed through.
+    expect(keydown(cells[2]!, "x").defaultPrevented).toBe(true);
+    expect(keydown(cells[2]!, "5").defaultPrevented).toBe(false);
+    expect(keydown(cells[2]!, "Tab").defaultPrevented).toBe(false);
+
+    // Backspace on an empty cell clears and focuses the previous one.
+    cells[2]!.value = "";
+    expect(keydown(cells[2]!, "Backspace").defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(cells[1]);
+    expect(cells[1]?.value).toBe("");
+
+    // Backspace on a filled cell (or on the first cell) is left to the browser.
+    cells[1]!.value = "1";
+    expect(keydown(cells[1]!, "Backspace").defaultPrevented).toBe(false);
+    cells[0]!.value = "4";
+    expect(keydown(cells[0]!, "Backspace").defaultPrevented).toBe(false);
+
+    // ArrowRight at the last cell does nothing.
+    cells[5]!.focus();
+    expect(keydown(cells[5]!, "ArrowRight").defaultPrevented).toBe(false);
+
+    // A paste longer than the remaining cells fills what fits and stops.
+    typeInto(cells[4]!, "123456");
+    await flush();
+    expect(cells[4]?.value).toBe("1");
+    expect(cells[5]?.value).toBe("2");
+
+    // A single digit in the last cell does not try to focus a seventh cell.
+    cells[5]!.value = "";
+    typeInto(cells[5]!, "9");
+    await flush();
+    expect(cells[5]?.value).toBe("9");
+
+    // An input event outside the code cells is ignored.
+    const other = document.createElement("input");
+    screen.append(other);
+    typeInto(other, "7");
+    await flush();
+    // A keydown outside the code cells is ignored too.
+    expect(keydown(other, "ArrowLeft").defaultPrevented).toBe(false);
+
+    // Paste distributes the digits from the focused cell and stops at the last cell.
+    const pasteOn = (target: EventTarget, text: string): Event => {
+      const event = new Event("paste", { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "clipboardData", { value: { getData: () => text } });
+      target.dispatchEvent(event);
+      return event;
+    };
+    expect(pasteOn(cells[2]!, "41a89").defaultPrevented).toBe(true);
+    await flush();
+    expect(cells.slice(2).map((cell) => cell.value)).toEqual(["4", "1", "8", "9"]);
+    // A paste with no digits leaves the cells alone, and a paste outside the
+    // cells is ignored.
+    expect(pasteOn(cells[0]!, "abc").defaultPrevented).toBe(false);
+    expect(pasteOn(other, "41").defaultPrevented).toBe(false);
+
+    // Escape closes the enter-the-code dialog again.
+    expect(screen.enterPeer).not.toBeNull();
+    expect(keydown(screen, "Escape").defaultPrevented).toBe(true);
+    await flush();
+    expect(screen.enterPeer).toBeNull();
+    expect(screen.querySelector("sb-dialog-shell")).toBeNull();
+  });
+
+  it("drops a late pair answer after unmount and ignores double submits while busy", async () => {
+    const pending = deferred<ClusterStateDto>();
+    let pairs = 0;
+    const { screen } = await openEnterCode(clusterStateFixture, (command) => {
+      if (command !== "cluster_pair_with_code") return undefined;
+      pairs += 1;
+      return pending.promise;
+    });
+    const cells = [...screen.querySelectorAll<HTMLInputElement>(".sb-screen-cluster__code-cell")];
+    typeInto(cells[0]!, "418907");
+    await flush();
+    click(screen.querySelector("sb-dialog-shell sb-button-primary"));
+    await flush();
+    expect(pairs).toBe(1);
+    sendAction(screen, { name: CLUSTER_ACTIONS.pair });
+    await flush();
+    expect(pairs).toBe(1);
+    expect(cells[0]?.disabled).toBe(true);
+
+    Cluster.unmount();
+    pending.reject({ message: "late failure", retryable: false });
+    await flush();
+  });
+
+  it("drops a late pair failure and a late success after unmount", async () => {
+    for (const outcome of ["success", "failure"] as const) {
+      const pending = deferred<ClusterStateDto>();
+      const { screen } = await openEnterCode(clusterStateFixture, (command) => {
+        if (command !== "cluster_pair_with_code") return undefined;
+        return pending.promise;
+      });
+      const cells = [...screen.querySelectorAll<HTMLInputElement>(".sb-screen-cluster__code-cell")];
+      typeInto(cells[0]!, "418907");
+      await flush();
+      click(screen.querySelector("sb-dialog-shell sb-button-primary"));
+      await flush();
+      Cluster.unmount();
+      if (outcome === "success") pending.resolve(connectedState());
+      else pending.reject({ message: "wrong code", retryable: false });
+      await flush();
+    }
+  });
+});
+
+describe("Cluster fixture session", () => {
+  it("moves the cluster fixture state plausibly through the seven commands", async () => {
+    const transport = createFixtureTransport("cluster");
+    const start = (await transport("cluster_state")) as ClusterStateDto;
+    expect(start.thisDevice.shortId).toBe("8f3c");
+
+    const pairing = (await transport("cluster_start_pairing")) as ClusterStateDto;
+    expect(pairing.pairing?.code).toBe("418907");
+    const cancelled = (await transport("cluster_cancel_pairing")) as ClusterStateDto;
+    expect(cancelled.pairing).toBeNull();
+
+    const paired = (await transport("cluster_pair_with_code", {
+      deviceId: "b07d2e4f6a8c0e1f2a3b4c5d6e7f8a9b",
+      code: "418907"
+    })) as ClusterStateDto;
+    expect(paired.paired.map((peer) => peer.deviceId)).toContain(
+      "b07d2e4f6a8c0e1f2a3b4c5d6e7f8a9b"
+    );
+    expect(paired.nearby[0]?.paired).toBe(true);
+
+    const regrouped = (await transport("cluster_pair_with_code", {
+      deviceId: "a41f0b2c3d4e5f60718293a4b5c6d7e8",
+      code: "418907"
+    })) as ClusterStateDto;
+    expect(regrouped.paired.every((peer) => peer.connected)).toBe(true);
+
+    const disconnected = (await transport("cluster_disconnect", {
+      deviceId: "a41f0b2c3d4e5f60718293a4b5c6d7e8"
+    })) as ClusterStateDto;
+    expect(disconnected.paired.find((peer) => peer.deviceId.startsWith("a41f"))?.connected).toBe(
+      false
+    );
+    const reconnected = (await transport("cluster_connect", {
+      deviceId: "a41f0b2c3d4e5f60718293a4b5c6d7e8"
+    })) as ClusterStateDto;
+    expect(reconnected.paired.find((peer) => peer.deviceId.startsWith("a41f"))?.connected).toBe(
+      true
+    );
+
+    const unpairedNearby = (await transport("cluster_unpair", {
+      deviceId: "b07d2e4f6a8c0e1f2a3b4c5d6e7f8a9b"
+    })) as ClusterStateDto;
+    expect(unpairedNearby.paired.map((peer) => peer.deviceId)).not.toContain(
+      "b07d2e4f6a8c0e1f2a3b4c5d6e7f8a9b"
+    );
+    expect(unpairedNearby.nearby.find((peer) => peer.deviceId.startsWith("b07d"))?.paired).toBe(
+      false
+    );
+
+    const unpaired = (await transport("cluster_unpair", {
+      deviceId: "a41f0b2c3d4e5f60718293a4b5c6d7e8"
+    })) as ClusterStateDto;
+    expect(unpaired.paired).toEqual([]);
+    // A missing deviceId is a no-op rather than a crash.
+    const noop = (await transport("cluster_unpair", {})) as ClusterStateDto;
+    expect(noop.thisDevice.id).toBe(start.thisDevice.id);
+  });
+});
+
+describe("Cluster row actions", () => {
+  it("sends cluster_connect / cluster_disconnect / cluster_unpair with the row's deviceId", async () => {
+    const state = connectedState();
+    const { calls, transport } = recordingTransport((command) => {
+      if (command === "cluster_state") return Promise.resolve(structuredClone(state));
+      if (command === "cluster_connect" || command === "cluster_disconnect" || command === "cluster_unpair") {
+        return Promise.resolve(structuredClone(state));
+      }
+      return undefined;
+    });
+    setTransport(transport);
+    const { screen } = mountScreen();
+    await flush();
+
+    click(rowAction(screen, "nearby", "b07d2e4f6a8c0e1f2a3b4c5d6e7f8a9b", "Connect"));
+    await flush();
+    expect(calls.find((call) => call.command === "cluster_connect")?.args).toEqual({
+      deviceId: "b07d2e4f6a8c0e1f2a3b4c5d6e7f8a9b"
+    });
+
+    click(rowAction(screen, "paired", "a41f0b2c3d4e5f60718293a4b5c6d7e8", "Disconnect"));
+    await flush();
+    expect(calls.find((call) => call.command === "cluster_disconnect")?.args).toEqual({
+      deviceId: "a41f0b2c3d4e5f60718293a4b5c6d7e8"
+    });
+
+    click(rowAction(screen, "paired", "b07d2e4f6a8c0e1f2a3b4c5d6e7f8a9b", "Connect"));
+    await flush();
+    expect(
+      calls.filter((call) => call.command === "cluster_connect").map((call) => call.args)
+    ).toContainEqual({ deviceId: "b07d2e4f6a8c0e1f2a3b4c5d6e7f8a9b" });
+
+    click(rowAction(screen, "paired", "a41f0b2c3d4e5f60718293a4b5c6d7e8", "Unpair"));
+    await flush();
+    expect(calls.find((call) => call.command === "cluster_unpair")?.args).toEqual({
+      deviceId: "a41f0b2c3d4e5f60718293a4b5c6d7e8"
+    });
+  });
+
+  it("shows a failed action as an inline line and never as the shell error state", async () => {
+    const state = defaultState();
+    const { transport } = recordingTransport((command) => {
+      if (command === "cluster_state") return Promise.resolve(structuredClone(state));
+      if (command === "cluster_connect") {
+        return Promise.reject({ message: "link refused", retryable: true });
+      }
+      if (command === "cluster_start_pairing") {
+        return Promise.reject({ message: "cannot listen", retryable: false });
+      }
+      return undefined;
+    });
+    setTransport(transport);
+    const { screen } = mountScreen();
+    await flush();
+
+    click(rowAction(screen, "paired", "a41f0b2c3d4e5f60718293a4b5c6d7e8", "Disconnect"));
+    await flush();
+    // disconnect inherits the fixture answer (connected set) and refreshes
+    click(screen.querySelector(".sb-screen-cluster__pair"));
+    await flush();
+    expect(screen.actionError).toBe("cannot listen");
+    const line = screen.querySelector<HTMLElement>(".sb-screen-cluster__action-error");
+    expect(line?.hidden).toBe(false);
+    expect(line?.textContent).toBe("cannot listen");
+    expect(screen.getAttribute("data-phase")).toBe("ready");
+  });
+
+  it("drops a late action answer after unmount (both outcomes)", async () => {
+    for (const outcome of ["resolve", "reject"] as const) {
+      const pending = deferred<ClusterStateDto>();
+      const { transport } = recordingTransport((command) => {
+        if (command === "cluster_state") return Promise.resolve(defaultState());
+        if (command === "cluster_start_pairing") return pending.promise;
+        return undefined;
+      });
+      setTransport(transport);
+      const { screen } = mountScreen();
+      await flush();
+      click(screen.querySelector(".sb-screen-cluster__pair"));
+      await flush();
+      Cluster.unmount();
+      if (outcome === "resolve") pending.resolve(pairingState());
+      else pending.reject({ message: "late", retryable: false });
+      await flush();
+    }
+  });
+
+  it("ignores actions without a row, with a route detail or without a detail object", async () => {
+    const { calls, transport } = recordingTransport();
+    setTransport(transport);
+    const { screen } = mountScreen();
+    await flush();
+    const before = calls.length;
+
+    // No device id on the target: connect / unpair / openPair stay no-ops.
+    sendAction(screen, { name: CLUSTER_ACTIONS.connect });
+    sendAction(screen, { name: CLUSTER_ACTIONS.disconnect });
+    sendAction(screen, { name: CLUSTER_ACTIONS.unpair });
+    sendAction(screen, { name: CLUSTER_ACTIONS.openPair });
+    // A routed detail is the screen's own re-emit: ignored here.
+    sendAction(screen, { name: CLUSTER_ACTIONS.connect, route: "cluster" });
+    // No detail at all (happy-dom: detail === null).
+    screen.dispatchEvent(new CustomEvent("sb-action", { bubbles: true }));
+    // Unknown action falls through.
+    sendAction(screen, { name: "somethingElse" });
+    await flush();
+    expect(calls.length).toBe(before);
+
+    // cancelPair while no dialog is open and closeRefusal while closed are no-ops.
+    sendAction(screen, { name: CLUSTER_ACTIONS.cancelPair });
+    sendAction(screen, { name: CLUSTER_ACTIONS.closeRefusal });
+    await flush();
+    expect(screen.querySelector("sb-dialog-shell")).toBeNull();
+  });
+
+  it("Escape without an open dialog and a late-answer guard on the read retry", async () => {
+    const { calls, transport } = recordingTransport();
+    setTransport(transport);
+    const { screen } = mountScreen();
+    await flush();
+    keydown(screen, "Escape");
+    await flush();
+    expect(screen.querySelector("sb-dialog-shell")).toBeNull();
+
+    const before = calls.filter((call) => call.command === "cluster_state").length;
+    // Toggle right then left: an action on the code list after it closed is a no-op.
+    click(rowAction(screen, "nearby", "b07d2e4f6a8c0e1f2a3b4c5d6e7f8a9b", "Pair…"));
+    await flush();
+    sendAction(screen, { name: CLUSTER_ACTIONS.cancelPair });
+    await flush();
+    expect(screen.enterPeer).toBeNull();
+
+    // `openPair` for a peer that is not pairable (route a stray row id) is ignored.
+    sendAction(screen.querySelector('.sb-screen-cluster__row[data-kind="paired"]') as Element, {
+      name: CLUSTER_ACTIONS.openPair,
+      deviceId: "nope"
+    });
+    await flush();
+    expect(screen.enterPeer).toBeNull();
+    expect(calls.filter((call) => call.command === "cluster_state").length).toBeGreaterThanOrEqual(before);
+  });
+});

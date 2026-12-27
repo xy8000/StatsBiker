@@ -71,7 +71,7 @@ afterEach(() => {
 });
 
 describe("app shell route table and registry", () => {
-  it("lists the sixteen routes with their back edges", () => {
+  it("lists the seventeen routes with their back edges", () => {
     expect(ROUTES).toEqual([
       "home",
       "choose",
@@ -88,7 +88,8 @@ describe("app shell route table and registry", () => {
       "audit",
       "diagnostics",
       "errorReports",
-      "setup"
+      "setup",
+      "cluster"
     ]);
     expect(ROUTE_TABLE.map((spec) => spec.back)).toEqual([
       null,
@@ -102,6 +103,7 @@ describe("app shell route table and registry", () => {
       null,
       null,
       "home",
+      null,
       null,
       null,
       null,
