@@ -8,6 +8,73 @@ footer also name.
 
 <!-- Entries are prepended below this line by the release workflow. -->
 
+## v0.1.23 — 2026-12-27
+
+### Features
+
+- **cluster**: Cluster-Sync replication core — full copy and convergence over the trust channel (CLU-20, CLU-21, CLU-22, PLT-06) (`fe86d322`)
+- **ui**: unfinished ride visible at top of Home and gated start paths (#462) (`05a70ef9`)
+- **ui**: Settings Sync card shows one line per destination (#456) (`133cb29c`)
+- **sync**: per-provider sections with own key/token, options and Disconnect (#455) (`0734623c`)
+- **sync**: per-destination credentials, probe and disconnect (#455) (`15a5a2cb`)
+
+### Fixes
+
+- **ui**: the cluster fixture transport carries the replication object on a newly paired peer (`db2ecfe4`)
+- **android**: look up discoverServices' API 34 Executor overload by name (#459) (`cc4feacb`)
+- **android**: cluster NSD confirms the registration and names the failing step (#459) (`1fb1108e`)
+- **android**: safe-area bridge reads decor-view insets through a JS pull (#457) (`d01f70e0`)
+- **ui**: error screen Close action and Android back clears the error (#463) (`271667de`)
+- **ui**: Workouts compact mounts the phone tab bar as its footer (#458) (`8338ab33`)
+- **ui**: setup numbers apply on input, drop the Set cells (issue 460) (`680d67c1`)
+- **be**: save_settings writes the FTP without a selected workout (issue 461) (`0bc3f741`)
+- **shell**: submit the repriced FTP target from the session lane to the I/O lane; snapshot literal in ipc test (`a5ef6cc3`)
+- **flow**: pump before tick and record failovers only to a ready source (#467) (`82247427`)
+- **ble**: recover the reconnect ladder, notification pump and radio cache (#467) (`12398a5a`)
+- **ui**: live ride graph — y scales follow the scene, HR axis fixed 60–200 bpm (#466) (`d303f839`)
+- **sync**: keep issue refs out of generated IPC comments (token lint) (`8e74b6cb`)
+
+### Refactoring
+
+- **domain**: a switch while the link reconnects is accepted at once; the port write follows the reconnect (`3505fafe`)
+
+### Documentation
+
+- repo maintenance — README, style guide, arc42 architecture (`e3c83fac`)
+- Cluster-Sync Replikation — Plan und Fragen Q58-Q61 (`d8ac05c9`)
+
+### Tests
+
+- **domain**: mode switch rule — WKT-17/18, DEV-08 and the operator answers 2026-12-27 in the domain (`ffd3959d`)
+- **cluster**: raise the replication coverage — store edges, engine failures, format-3 restore, seed rule for re-created templates (`0d3ac607`)
+- **ui**: the cluster refusal checks expect the protocol-2 and schema-36 words of the fixtures (`106949f0`)
+- **shell**: the rewind helpers of the rehearsal and the library upgrade drop the migration-36 tables (`eaac3947`)
+- **domain**: pin notice resolution, words, actionability, reopen and phase rules (`1d8314b9`)
+- **domain**: pin connection-log round-trip, record snapshot, ride and gap rules (`36cdda10`)
+- **domain**: plan validation, plan content hash and block time (`5702378d`)
+- **sb-domain**: cover the setpoint reconnect/resolve corners and the fault clearance branches (`5ef040fa`)
+- **ui**: cover the laptop-shell paths ride (SIM/ERG) → settings → rail → devices and back (`9ed533ba`)
+- **sb-domain**: simplify matrix assertion for clippy (`a4dbc148`)
+- **sb-domain**: cover the DEV-05 state matrix, source priority and signal word (`e79d16b7`)
+- **domain**: settings rules in the domain; FTP/max-HR act on the running ride at once (`6f47dfae`)
+- **domain**: SIM gear rules — remembered gear, selection target and the watt-learning ledger (WKT-26) (`cc18fd16`)
+- **reconnect**: cover the detached failure paths and Next while reconnecting (#467) (`7f4345fc`)
+- **ui**: guard-arm cases on the ride instruments (#466) (`4c07ea6a`)
+- **e2e**: the free ride's heart-rate marker reads the fixed 60–200 axis (#466) (`c3ce9dea`)
+- **sync**: cover the per-provider fallbacks and drop dead harness branches (#455) (`b5801f69`)
+- **sync**: cover Strava/Garmin probe failure branches (#455) (`866b231a`)
+
+### Build and CI
+
+- **domain**: domain tests only — 95 % line-coverage gate for crates/sb-domain (`0734eee2`)
+
+### Chores
+
+- drop the local ui/node_modules symlink from the tree (`89fa6bd3`)
+
+### Style
+
+- **domain**: rustfmt sim.rs (`8d323c8a`)
 ## v0.1.22 — 2026-12-27
 
 ### Features
