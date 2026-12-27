@@ -1931,16 +1931,15 @@ export class ScreenSync extends SbElement {
    * The identity line of one provider's row: Intervals.icu prints
    * `synced HH:MM` from `lastSyncedAtEpochMs`; Strava the identity of its
    * newest upload (`upload 2847193642 · ride 8f3c2a1b`, or `synced HH:MM`
-   * before the first); Garmin Connect its fixed `Pull-only · JSON, FIT`.
+   * before the first); Garmin Connect its fixed `Pull-only · JSON, FIT`. Only
+   * called for a visible provider, so the Strava row exists then.
    */
   private providerIdentityText(dto: SyncStatusDto, destination: SyncProvider): string {
     if (destination === "intervals") return destinationSyncedText(dto);
     if (destination === "strava") {
-      const row = destinationRow(dto, "strava");
-      return row === null ? "" : destinationIdentityText(row);
+      return destinationIdentityText(destinationRow(dto, "strava") as SyncDestinationRowDto);
     }
-    const garmin = dto.garminImport ?? null;
-    return garmin === null ? "" : t("screens.sync.destinations.pullOnly");
+    return t("screens.sync.destinations.pullOnly");
   }
 
   /** True while background work belongs to this provider's row (spinner). */
@@ -2318,9 +2317,8 @@ export class ScreenSync extends SbElement {
 
   /** The provider of the section the click target sits in (`intervals` fallback). */
   private destinationOfEvent(event: Event): SyncProvider {
-    const target = event.currentTarget as Element | null;
-    if (target === null || typeof target.closest !== "function") return "intervals";
-    return providerOf(target.closest("[data-destination]")?.getAttribute("data-destination"));
+    const section = (event.currentTarget as Element).closest("[data-destination]");
+    return providerOf(section === null ? "" : section.getAttribute("data-destination"));
   }
 
   /** The provider an `sb-action` detail names (`intervals` when it carries none). */

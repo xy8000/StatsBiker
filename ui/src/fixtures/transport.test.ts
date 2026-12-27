@@ -1370,7 +1370,7 @@ describe("the per-provider sync credentials (issue 455)", () => {
     expect(probe.outcome).toBe("rejected");
     expect(probe.httpStatus).toBe(401);
     expect(probe.status.garminImport?.credential).toEqual({
-      saved: false,
+      saved: true,
       lastFour: null,
       state: "rejected"
     });
@@ -1381,5 +1381,15 @@ describe("the per-provider sync credentials (issue 455)", () => {
     })) as SyncProbeDto;
     expect(fallback.outcome).toBe("rejected");
     expect(fallback.status.credential.state).toBe("rejected");
+  });
+
+  it("answers a missing destination word and a missing key with the Intervals.icu defaults", async () => {
+    const transport = createFixtureTransport("default");
+    const saved = (await transport("set_credential")) as SyncStatusDto;
+    expect(saved.credential.saved).toBe(true);
+    expect(saved.credential.state).toBe("saved");
+    const probe = (await transport("probe_credential")) as SyncProbeDto;
+    expect(probe.outcome).toBe("accepted");
+    expect(probe.status.credential.state).toBe("saved");
   });
 });

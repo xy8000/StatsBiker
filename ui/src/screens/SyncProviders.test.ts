@@ -14,7 +14,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createFixtureTransport } from "../fixtures/transport";
 import {
   setTransport,
+  type GarminImportDto,
   type SyncCredentialDto,
+  type SyncDestinationRowDto,
   type SyncQueueRowDto,
   type SyncStatusDto,
   type Transport
@@ -23,15 +25,20 @@ import { credentialCopyOf } from "../lib/credentialDialog";
 import { disconnectFootnote, disconnectTitle } from "../lib/disconnectSheet";
 import {
   SYNC_ACTIONS,
+  aggregateStateLine,
   credentialActionLabel,
   credentialLineLabel,
   credentialRecordOf,
   credentialStateOf,
   credentialSummaryText,
   destinationCounts,
+  destinationRows,
   destinationStateOf,
   disconnectLabel,
   displayedDestinationState,
+  fieldMappingLabel,
+  garminImportOf,
+  garminQueueMeta,
   providerOf
 } from "./Sync";
 import { ScreenSync } from "./Sync";
@@ -503,6 +510,28 @@ describe("sync screen — one section per provider (issue 455)", () => {
 });
 
 describe("per-provider helper words (issue 455)", () => {
+  it("tolerates malformed records and counts without inventing words", async () => {
+    const base = await defaultStatus();
+    const bare = {
+      ...base,
+      destinations: null as unknown as SyncDestinationRowDto[],
+      conflictCount: Number.NaN as unknown as number,
+      queuedCount: Number.NaN as unknown as number,
+      garminImport: undefined as unknown as GarminImportDto | null,
+      fieldMapping: {
+        destination: null as unknown as string,
+        fields: [],
+        enabledCount: Number.NaN as unknown as number,
+        fieldCount: Number.NaN as unknown as number
+      }
+    } as unknown as SyncStatusDto;
+    expect(destinationRows(bare)).toEqual([]);
+    expect(garminImportOf(bare)).toBeNull();
+    expect(garminQueueMeta(bare)).toBe("");
+    expect(aggregateStateLine(bare)).toBe("Queued");
+    expect(fieldMappingLabel(bare)).toBe("Field mapping · Strava · 0 of 0");
+  });
+
   it("maps a destination word to one of the three providers", () => {
     expect(providerOf("strava")).toBe("strava");
     expect(providerOf("garmin")).toBe("garmin");
@@ -638,5 +667,106 @@ describe("per-provider helper words (issue 455)", () => {
     expect(disconnectFootnote("strava")).toContain("Strava access token");
     expect(disconnectFootnote("garmin")).toContain("Garmin Connect personal API key");
     expect(disconnectFootnote("whoop")).toContain("Intervals.icu API key");
+  });
+});
+
+describe("per-provider connection fallbacks (issue 455)", () => {
+  it("asks Strava for its access token when Save token is pressed with an empty field", async () => {
+    const base = await defaultStatus();
+    const status = withCredentials(base, { strava: NONE });
+    const { screen, calls } = await mountScreen({ overrides: { sync_status: () => status } });
+
+    click(section(screen, "strava").querySelector(".sb-screen-sync__credential-action"));
+    await flush();
+    click(dialogButton(screen, "Save token"));
+    await flush();
+
+    const dialog = screen.querySelector("sb-credential-dialog") as HTMLElement;
+    expect(dialog.querySelector(".sb-credential-dialog__refusal")?.textContent).toBe(
+      "Enter the access token"
+    );
+    expect(commandNames(calls)).toEqual(["sync_status"]);
+  });
+
+  it("keeps the status it holds when the probe answers no status, and reads a missing probe answer as failed", async () => {
+    const base = await defaultStatus();
+    const status = withCredentials(base, { strava: NONE });
+    const saved = withCredentials(base, { strava: SAVED("9f3c") });
+    const { screen } = await mountScreen({
+      overrides: {
+        sync_status: () => status,
+        set_credential: () => saved,
+        probe_credential: () => ({
+          outcome: "accepted",
+          httpStatus: null,
+          errorText: null,
+          status: null
+        })
+      }
+    });
+
+    click(section(screen, "strava").querySelector(".sb-screen-sync__credential-action"));
+    await flush();
+    typeKey(screen, "strava-token-9f3c");
+    click(dialogButton(screen, "Save token"));
+    await flush();
+
+    // The probe answer carried no status: the saved status stays on screen.
+    expect(screen.probeOutcome).toBe("accepted");
+    expect(section(screen, "strava").querySelector(".sb-screen-sync__credential-value")?.textContent).toBe("••••");
+  });
+
+  it("reads a probe answer that is no object as failed and keeps the saved key", async () => {
+    const base = await defaultStatus();
+    const status = withCredentials(base, { strava: NONE });
+    const saved = withCredentials(base, { strava: SAVED("9f3c") });
+    const { screen } = await mountScreen({
+      overrides: {
+        sync_status: () => status,
+        set_credential: () => saved,
+        probe_credential: () => null
+      }
+    });
+
+    click(section(screen, "strava").querySelector(".sb-screen-sync__credential-action"));
+    await flush();
+    typeKey(screen, "strava-token-9f3c");
+    click(dialogButton(screen, "Save token"));
+    await flush();
+
+    expect(screen.probeOutcome).toBe("failed");
+    expect(section(screen, "strava").querySelector(".sb-screen-sync__destination-state")?.textContent).toBe("Failed");
+    expect(section(screen, "strava").querySelector(".sb-screen-sync__credential-value")?.textContent).toBe("••••");
+    // No reason text arrived, so the action-error line stays hidden.
+    expect(screen.querySelector<HTMLElement>(".sb-screen-sync__action-error")?.hidden).toBe(true);
+  });
+
+  it("drops a late probe refusal after unmount", async () => {
+    const base = await defaultStatus();
+    const status = withCredentials(base, { strava: NONE });
+    const saved = withCredentials(base, { strava: SAVED("9f3c") });
+    let rejectProbe: (reason: unknown) => void = () => {};
+    const pending = new Promise<unknown>((_resolve, reject) => {
+      rejectProbe = reject;
+    });
+    const { screen } = await mountScreen({
+      overrides: {
+        sync_status: () => status,
+        set_credential: () => saved,
+        probe_credential: () => pending
+      }
+    });
+
+    click(section(screen, "strava").querySelector(".sb-screen-sync__credential-action"));
+    await flush();
+    typeKey(screen, "strava-token-9f3c");
+    click(dialogButton(screen, "Save token"));
+    await flush();
+    expect(screen.probing).toBe(true);
+
+    Sync.unmount();
+    rejectProbe({ message: "late probe failure", retryable: true });
+    await flush();
+    expect(document.body.querySelector("sb-screen-sync")).toBeNull();
   });
 });

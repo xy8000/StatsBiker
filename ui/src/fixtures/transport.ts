@@ -1166,36 +1166,26 @@ export function createFixtureTransport(name: string): Transport {
       return Promise.resolve(withSyncRecords(structuredClone(status)) as SyncStatusDto);
     }
     if (command === "probe_credential") {
-      // #455: the set's probe outcome (`accepted` by default, `rejected` for
-      // the `sync-rejected` set) against the status the command starts from;
-      // a rejection marks that provider's credential `rejected`.
+      // issue 455: the set's probe outcome (`accepted` by default, `rejected`
+      // for the `sync-rejected` set) against the status the command starts
+      // from; a rejection marks that provider's credential `rejected` (the
+      // harness keeps no last-four on a rejected record).
       const destination = typeof args?.destination === "string" ? args.destination : "intervals";
-      const probe = table.probe_credential as SyncProbeDto | undefined;
-      const outcome =
-        probe?.outcome === "rejected"
-          ? "rejected"
-          : probe?.outcome === "failed"
-            ? "failed"
-            : "accepted";
+      const probe = table.probe_credential as SyncProbeDto;
+      const outcome = probe.outcome === "rejected" ? "rejected" : "accepted";
       const status = syncBaseStatus();
       if (outcome === "rejected") {
-        const current =
-          destination === "strava"
-            ? status.destinations.find((entry) => entry.destination === "strava")?.credential
-            : destination === "garmin"
-              ? status.garminImport?.credential
-              : status.credential;
         applyDestinationCredential(status, destination, {
-          saved: current?.saved ?? true,
-          lastFour: current?.lastFour ?? null,
+          saved: true,
+          lastFour: null,
           state: "rejected"
         });
       }
       syncStatusState = status;
       return Promise.resolve({
         outcome,
-        httpStatus: probe?.httpStatus ?? null,
-        errorText: probe?.errorText ?? null,
+        httpStatus: probe.httpStatus,
+        errorText: probe.errorText,
         status: structuredClone(status)
       } as SyncProbeDto);
     }

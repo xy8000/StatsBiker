@@ -16,7 +16,9 @@ import {
   DISCONNECT_ACTIONS,
   DisconnectSheet,
   countOrZero,
-  disconnectBodyText
+  disconnectBodyText,
+  disconnectFootnote,
+  disconnectTitle
 } from "./disconnectSheet";
 
 const flush = async (turns = 8): Promise<void> => {
@@ -226,5 +228,48 @@ describe("DisconnectSheet answers", () => {
       { name: DISCONNECT_ACTIONS.close },
       { name: DISCONNECT_ACTIONS.close }
     ]);
+  });
+});
+
+describe("DisconnectSheet scoped to one provider (issue 455)", () => {
+  it("names the provider in the title and footnote and ignores a repeat of the same scope", async () => {
+    const el = document.createElement("sb-disconnect-sheet") as DisconnectSheet;
+    document.body.append(el);
+    await flush();
+    expect(el.destination).toBe("intervals");
+    expect(el.querySelector(".sb-dialog-form__title")?.textContent).toBe(
+      disconnectTitle("intervals")
+    );
+
+    el.setDestination("strava");
+    // The same scope again early-returns without a re-render.
+    el.setDestination("strava");
+    await flush();
+    expect(el.destination).toBe("strava");
+    expect(el.querySelector(".sb-dialog-form__title")?.textContent).toBe("Disconnect Strava?");
+    expect(el.querySelector(".sb-disconnect-sheet__footnote")?.textContent).toBe(
+      disconnectFootnote("strava")
+    );
+
+    el.setDestination("garmin");
+    await flush();
+    expect(el.querySelector(".sb-dialog-form__title")?.textContent).toBe(
+      "Disconnect Garmin Connect?"
+    );
+    expect(el.querySelector(".sb-disconnect-sheet__footnote")?.textContent).toBe(
+      disconnectFootnote("garmin")
+    );
+
+    // An unknown word reads Intervals.icu again; `clear()` resets the scope.
+    el.setDestination("whoop");
+    await flush();
+    expect(el.destination).toBe("intervals");
+    el.setDestination("garmin");
+    el.clear();
+    await flush();
+    expect(el.destination).toBe("intervals");
+    expect(el.querySelector(".sb-dialog-form__title")?.textContent).toBe(
+      "Disconnect Intervals.icu?"
+    );
   });
 });

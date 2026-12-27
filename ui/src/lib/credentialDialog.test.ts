@@ -15,6 +15,8 @@ import { t } from "../copy/strings";
 import {
   CREDENTIAL_ACTIONS,
   CredentialDialog,
+  credentialCopyOf,
+  normaliseCredentialDestination,
   normaliseCredentialWord
 } from "./credentialDialog";
 
@@ -392,5 +394,40 @@ describe("CredentialDialog — closing", () => {
     expect(el.keyValue).toBe("");
     el.clearKey();
     expect(el.entryMode).toBe(true);
+  });
+});
+
+describe("CredentialDialog destination copy (issue 455)", () => {
+  it("normalises a destination word to the three credential surfaces", () => {
+    expect(normaliseCredentialDestination("strava")).toBe("strava");
+    expect(normaliseCredentialDestination(" Garmin ")).toBe("garmin");
+    expect(normaliseCredentialDestination("intervals")).toBe("intervals");
+    expect(normaliseCredentialDestination(undefined)).toBe("intervals");
+    expect(normaliseCredentialDestination("whoop")).toBe("intervals");
+  });
+
+  it("speaks Strava's and Garmin's words and switches the dialog with its destination prop", async () => {
+    expect(credentialCopyOf("strava").showTurnSyncOff).toBe(false);
+    expect(credentialCopyOf("garmin").showTurnSyncOff).toBe(false);
+    expect(credentialCopyOf("intervals").showTurnSyncOff).toBe(true);
+
+    const el = document.createElement("sb-credential-dialog") as CredentialDialog;
+    document.body.append(el);
+    el.applyProps({ state: "saved", destination: "strava" });
+    await flush();
+    expect(el.destination).toBe("strava");
+    expect(el.getAttribute("destination")).toBe("strava");
+    expect(el.querySelector(".sb-dialog-form__title")?.textContent).toBe("Strava access token");
+    expect(el.querySelector("sb-button-primary")?.textContent).toBe("Replace token");
+    // No `Turn sync off` for a provider without the upload switch.
+    expect(el.querySelector<HTMLElement>("sb-button-secondary")?.hidden).toBe(true);
+
+    // The same destination again early-returns; an unknown word falls back to
+    // the Intervals.icu copy.
+    el.destination = "strava";
+    el.destination = "whoop";
+    await flush();
+    expect(el.destination).toBe("intervals");
+    expect(el.querySelector("sb-button-secondary")?.textContent).toBe("Turn sync off");
   });
 });
