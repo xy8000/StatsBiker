@@ -309,6 +309,73 @@ fn the_strava_and_garmin_probes_refuse_a_wrong_destination_and_an_empty_base_url
 }
 
 #[test]
+fn the_strava_probe_fails_on_other_statuses_a_transport_error_and_leaks_no_token() {
+    for status in [429u16, 500u16] {
+        let server = FakeIntervalsServer::start();
+        server.script(FakeAnswer::new(
+            status,
+            format!(r#"{{"message":"nope","echo":"Authorization: Bearer {DUMMY_KEY}"}}"#),
+        ));
+        let request = CredentialProbeRequest {
+            destination: SyncDestination::Strava,
+            api_key: Secret::new(DUMMY_KEY),
+        };
+        let report = StravaUpload::new(server.base_url())
+            .probe_credential(&request)
+            .expect("any status is a probe report");
+        assert_eq!(report.outcome, CredentialProbeOutcome::Failed);
+        assert_eq!(report.http_status, Some(status));
+        let text = report.error_text.expect("the failure reason");
+        assert!(text.starts_with(&format!("{status} ")), "{text}");
+        assert!(!text.contains(DUMMY_KEY), "{text}");
+        assert!(!text.contains("Bearer "), "{text}");
+    }
+
+    let mut server = FakeIntervalsServer::start();
+    let base_url = server.base_url();
+    server.refuse_connections();
+    let request = CredentialProbeRequest {
+        destination: SyncDestination::Strava,
+        api_key: Secret::new(DUMMY_KEY),
+    };
+    let report = StravaUpload::new(base_url)
+        .probe_credential(&request)
+        .expect("a refused connection is a probe report");
+    assert_eq!(report.outcome, CredentialProbeOutcome::Failed);
+    assert_eq!(report.http_status, None);
+    let text = report.error_text.expect("the transport reason");
+    assert!(!text.is_empty(), "the reason is readable");
+    assert!(!text.contains(DUMMY_KEY), "{text}");
+    assert_eq!(server.request_count(), 0);
+}
+
+#[test]
+fn the_garmin_probe_fails_on_a_rate_limit_or_server_error_without_leaking_the_key() {
+    for status in [429u16, 500u16] {
+        let server = FakeIntervalsServer::start();
+        server.script(FakeAnswer::new(
+            status,
+            format!(r#"{{"message":"nope","echo":"ApiKey {DUMMY_KEY}"}}"#),
+        ));
+        let request = CredentialProbeRequest {
+            destination: SyncDestination::Garmin,
+            api_key: Secret::new(DUMMY_KEY),
+        };
+        let report = GarminConnect::new(server.base_url())
+            .with_timeout(Duration::from_millis(400))
+            .probe_credential(&request)
+            .expect("any status is a probe report");
+        assert_eq!(report.outcome, CredentialProbeOutcome::Failed);
+        assert_eq!(report.http_status, Some(status));
+        let text = report.error_text.expect("the failure reason");
+        assert!(text.starts_with(&format!("{status} ")), "{text}");
+        assert!(!text.contains(DUMMY_KEY), "{text}");
+        assert!(!text.contains("ApiKey "), "{text}");
+        assert_eq!(server.request_count(), 1, "only the token exchange is sent");
+    }
+}
+
+#[test]
 fn the_probe_request_and_report_debug_never_prints_the_key() {
     let request = probe_request();
     let debug = format!("{request:?}");
