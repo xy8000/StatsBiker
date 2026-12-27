@@ -8,6 +8,7 @@ import android.net.nsd.NsdServiceInfo
 import android.os.Build
 import android.os.SystemClock
 import android.util.Log
+import androidx.core.content.ContextCompat
 
 /**
  * The Android side of the LAN-cluster discovery (Cluster-Sync-MVP, CLU-01,
@@ -268,9 +269,40 @@ object ClusterDiscovery {
             }
         }
         try {
-            nsd.resolveService(next, NsdManager.PROTOCOL_DNS_SD, listener)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                // API 34+: the Executor overload is the current one; the
+                // deprecated (serviceInfo, listener) form is gone from the
+                // compileSdk 37 stubs.
+                nsd.resolveService(next, ContextCompat.getMainExecutor(ctx), listener)
+            } else {
+                resolveLegacy(nsd, next, listener)
+            }
         } catch (error: RuntimeException) {
             Log.w(LOG_TAG, "resolveService failed: ${error.message}")
+            resolveInFlight = false
+        }
+    }
+
+    /**
+     * `NsdManager.resolveService(NsdServiceInfo, ResolveListener)` below API
+     * 34: the method exists on every device from API 16 on, but the compileSdk
+     * 37 stubs no longer surface it, so it is looked up by name here. A lookup
+     * that fails ends the resolve like a refused call.
+     */
+    private fun resolveLegacy(
+        nsd: NsdManager,
+        info: NsdServiceInfo,
+        listener: NsdManager.ResolveListener,
+    ) {
+        try {
+            val method = NsdManager::class.java.getMethod(
+                "resolveService",
+                NsdServiceInfo::class.java,
+                NsdManager.ResolveListener::class.java,
+            )
+            method.invoke(nsd, info, listener)
+        } catch (error: ReflectiveOperationException) {
+            Log.w(LOG_TAG, "resolveService unavailable: ${error.message}")
             resolveInFlight = false
         }
     }
