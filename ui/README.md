@@ -147,9 +147,16 @@ non-finite input renders `N.A.` from the catalogue.
 `setTransport(transport | null)` installs a transport for tests and the dev
 fixture backend; `null` restores the default, the Tauri bridge. Every wrapper
 (`capabilities()`, `pairTrainer(timeoutMs)`) goes through the single `invoke()`
-path, and the default transport is **the only place in the UI that reads the
-Tauri global** (`ui/src/ipc.test.ts` holds that count at one). Any rejection
-leaves as `ErrorDto` (`message`, `retryable`).
+path and every rejection leaves as `ErrorDto` (`message`, `retryable`).
+
+The Tauri global is read in **exactly two places** in `ipc.ts`, both guarded by
+`ui/src/ipc.test.ts`: the default transport (`window.__TAURI__.core.invoke`)
+and the default system-back bridge `onSystemBack(handler)`
+(`window.__TAURI__.app.onBackButtonPress`, the `app` plugin's `back-button`
+event). `setBackBridge(bridge | null)` installs a fake back bridge for tests
+(no Android device runs there); outside the shell the registration fails
+silently and the unsubscribe is a no-op. `leaveApp()` wraps `leave_app`, the
+root exit the shell asks for on `home` (issue 437).
 
 ### First contract component — `ButtonPrimary`
 
@@ -435,6 +442,13 @@ module's body with the real surface.
 * an `sb-action` named `back` follows the route table's back edge (the
   headers' back button emits exactly that, so every screen gets back for
   free);
+* the Android system back press (hardware key / gesture) walks the very same
+  edge through the shell's one `handleBack()`: `onSystemBack` subscribes to
+  the `app` plugin's `back-button` event while the shell is connected, so
+  `AppPlugin.kt` triggers the event instead of finishing the activity itself
+  (issue 437). On `workout` it opens the guarded leave dialog (PLT-16); on
+  `home` — the one route with no back edge — the shell calls `leave_app` and
+  the phone finishes the activity (Android's own root back);
 * a screen may also call `ctx.navigate(route)` for flow logic it owns
   (e.g. after an async end-of-ride step).
 

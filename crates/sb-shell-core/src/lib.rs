@@ -168,6 +168,7 @@ pub fn run<R: tauri::Runtime>(context: tauri::Context<R>) -> tauri::Result<()> {
             commands::open_permission_settings,
             commands::complete_setup,
             commands::set_screen_awake,
+            commands::leave_app,
         ])
         .run(context)
 }

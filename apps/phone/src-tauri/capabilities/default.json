@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "The phone window's one capability (issue 437): the `app` plugin's `back-button` listener. While a JS listener exists Tauri's Android AppPlugin triggers the event and neither navigates nor finishes the activity itself, so the shell owns the Android system back. Nothing else is granted: the shell's own commands are app commands and need no ACL entry.",
+  "windows": ["main"],
+  "permissions": ["core:app:default"]
+}

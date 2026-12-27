@@ -42,8 +42,10 @@ import {
   devicesState,
   finishRide,
   go,
+  leaveApp,
   nextBlock,
   noticeAction,
+  onSystemBack,
   pause,
   reopenNotice,
   resume,
@@ -474,6 +476,10 @@ export class SbAppShell extends SbElement {
 
   #connected = false;
   #fixtureInstalled = false;
+  // The Android system back subscription (issue 437): installed while the
+  // shell is connected and removed again on unmount, so a detached shell never
+  // answers a back press.
+  #stopSystemBack: (() => void) | null = null;
 
   #documentThemeTouched = false;
   #previousTheme: string | null = null;
@@ -605,6 +611,7 @@ export class SbAppShell extends SbElement {
     this.addEventListener("sb-action", this.onAction);
     window.addEventListener("resize", this.onViewportChange);
     document.addEventListener("visibilitychange", this.onVisibilityChange);
+    this.#stopSystemBack = onSystemBack(this.handleSystemBack);
     this.#applyDocumentTheme();
     void this.boot();
   }
@@ -612,6 +619,8 @@ export class SbAppShell extends SbElement {
   disconnectedCallback(): void {
     this.#connected = false;
     this.#clearBootHint();
+    this.#stopSystemBack?.();
+    this.#stopSystemBack = null;
     window.removeEventListener("resize", this.onViewportChange);
     document.removeEventListener("visibilitychange", this.onVisibilityChange);
     this.removeEventListener("sb-action", this.onAction);
@@ -767,6 +776,45 @@ export class SbAppShell extends SbElement {
     if (this.#route === "summary" && this.#rideContext?.route === "summary") return "history";
     return backRouteOf(this.#route);
   }
+
+  /**
+   * The one back edge (issue 437): the header chevron's `sb-action { name:
+   * "back" }` and the Android system back press both end here, so the hardware
+   * key walks the same route edge as the chevron and the same guards hold.
+   *
+   * Back on the workout route is a mid-workout leave (PLT-16): it opens the
+   * guarded DialogDanger on the recording ride instead of navigating away from
+   * it (UI-22). Everywhere else the press walks [`backTarget`]. Answers whether
+   * the press was answered — `false` only on a route with no back edge (`home`),
+   * where the caller decides what a press means.
+   */
+  private handleBack(): boolean {
+    if (
+      this.#error === null &&
+      this.#mounted === "workout" &&
+      Workout.requestExit()
+    ) {
+      return true;
+    }
+    const back = this.backTarget();
+    if (back === null) return false;
+    this.navigate(back);
+    return true;
+  }
+
+  /**
+   * The Android system back press (hardware key or gesture; issue 437): the
+   * same edge as the header chevron through [`handleBack`]. On `home` — the
+   * route with no back edge — there is nothing to walk, so the shell leaves the
+   * app instead (Android's own root back: the activity finishes). A refused
+   * leave is swallowed: the listener stays registered, the press is a no-op and
+   * the next press asks again.
+   */
+  private readonly handleSystemBack = (): void => {
+    if (!this.#connected) return;
+    if (this.handleBack()) return;
+    void leaveApp().catch(() => undefined);
+  };
 
   /**
    * Route one NavRail / phone-tab-bar item (`sb-action { name: "nav", item }`,
@@ -1834,18 +1882,7 @@ export class SbAppShell extends SbElement {
       return;
     }
     if (name === BACK_ACTION) {
-      // Back on the workout route is a mid-workout leave (PLT-16): it opens
-      // the guarded DialogDanger on the recording ride instead of navigating
-      // away from it (UI-22).
-      if (
-        this.#error === null &&
-        this.#mounted === "workout" &&
-        Workout.requestExit()
-      ) {
-        return;
-      }
-      const back = this.backTarget();
-      if (back !== null) this.navigate(back);
+      this.handleBack();
       return;
     }
     if (name === RETRY_ACTION && this.#error !== null) {

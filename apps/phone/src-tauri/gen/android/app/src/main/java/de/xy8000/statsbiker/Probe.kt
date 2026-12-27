@@ -133,6 +133,22 @@ object Probe {
         return true
     }
 
+    /**
+     * Leave the app from the root route (issue 437): the Android system back
+     * on `home` has no route edge to walk, so the shell asks the platform to
+     * leave. Finishes the running activity on the main thread — Android's own
+     * root back — and returns whether the request was posted; no activity
+     * means false. The system back press itself arrives in the shell as
+     * Tauri's `back-button` event (`AppPlugin.kt` triggers it while a JS
+     * listener exists), which is why the decision stays in `ui/src/app.ts`.
+     */
+    @JvmStatic
+    fun leaveApp(): Boolean {
+        val act = activity ?: return false
+        act.runOnUiThread { act.finish() }
+        return true
+    }
+
     /** The OS state of one Android permission: `granted`, `denied`, `notAsked`. */
     @JvmStatic
     fun permissionState(permission: String): String {

@@ -20,6 +20,7 @@ use jni::refs::LoaderContext;
 use jni::{Env, EnvUnowned, JValue, JavaVM, jni_sig, jni_str};
 use sb_ports::SetupPermissionRow;
 
+use crate::app_exit::AppExitBridge;
 use crate::bridge::{AndroidBridge, OsState};
 use crate::recording::RecordingBridge;
 use crate::screen_awake::ScreenAwakeBridge;
@@ -197,6 +198,23 @@ impl ScreenAwakeBridge for JniScreenAwake {
                 jni_sig!("(Z)Z"),
                 &[JValue::Bool(awake)],
             )?;
+            answer.z()
+        })
+        .unwrap_or(false)
+    }
+}
+
+/// The production app-exit control (issue 437): calls `Probe.leaveApp()`,
+/// which posts `activity.finish()` on the Android main thread over JNI — the
+/// system's own root back. A failed call answers `false` — never a panic.
+#[derive(Debug, Default, Clone, Copy)]
+pub(crate) struct JniAppExit;
+
+impl AppExitBridge for JniAppExit {
+    fn leave(&self) -> bool {
+        with_probe(|env, class| {
+            let answer =
+                env.call_static_method(class, jni_str!("leaveApp"), jni_sig!("()Z"), &[])?;
             answer.z()
         })
         .unwrap_or(false)

@@ -278,6 +278,9 @@ const DEFAULT_TABLE: Readonly<Record<string, unknown>> = {
   // The screen-awake flag (BE-102, PLT-22): a stateless ack — the workout
   // screen holds the display awake while mounted, the laptop shell is a no-op.
   set_screen_awake: null,
+  // The Android system back on the root route (issue 437): a stateless ack —
+  // the fixture harness has no Android activity to finish.
+  leave_app: null,
   pair_device: devicesStateFixture,
   forget_device: devicesStateFixture,
   set_device_role: DEVICE_LINE_FIXTURE,
