@@ -491,20 +491,29 @@ impl ClusterReplicationStorePort for SqliteStore {
             if existing_templates.contains(stem) {
                 continue;
             }
-            let already_tombstoned: Option<i64> = tx
+            let tombstone_hlc: Option<(i64, i64)> = tx
                 .query_row(
-                    "SELECT 1 FROM cluster_replication_tombstones \
+                    "SELECT hlc_phys_ms, hlc_logical FROM cluster_replication_tombstones \
                      WHERE entity_kind = 'template' AND entity_id = ?1",
                     params![stem],
-                    |row| row.get(0),
+                    |row| Ok((row.get(0)?, row.get(1)?)),
                 )
                 .optional()
                 .map_err(db_error)?;
-            if already_tombstoned.is_some() {
-                continue;
-            }
+            // A file that exists again under a tombstoned stem is a new local
+            // record (delete-then-recreate is a real user action, plan §4.3):
+            // its stamp sits one tick above the tombstone so the peer takes it
+            // instead of rejecting it as tombstoned.
+            let stamp = match tombstone_hlc {
+                Some((phys, logical)) => Hlc {
+                    phys_ms: u64::try_from(phys).unwrap_or(0),
+                    logical: u32::try_from(logical).unwrap_or(0).saturating_add(1),
+                    device_id: device_id.to_string(),
+                },
+                None => origin.clone(),
+            };
             let seq = next_seq(&tx)?;
-            write_meta_in(&tx, EntityKind::Template, stem, &origin, seq)?;
+            write_meta_in(&tx, EntityKind::Template, stem, &stamp, seq)?;
             written += 1;
         }
         let mut vanished: Vec<(String, Hlc)> = Vec::new();
@@ -637,20 +646,27 @@ impl ClusterReplicationStorePort for SqliteStore {
             if existing.is_some() {
                 continue;
             }
-            let already_tombstoned: Option<i64> = tx
+            let tombstone_hlc: Option<(i64, i64)> = tx
                 .query_row(
-                    "SELECT 1 FROM cluster_replication_tombstones \
+                    "SELECT hlc_phys_ms, hlc_logical FROM cluster_replication_tombstones \
                      WHERE entity_kind = 'planned' AND entity_id = ?1",
                     params![entity_id],
-                    |row| row.get(0),
+                    |row| Ok((row.get(0)?, row.get(1)?)),
                 )
                 .optional()
                 .map_err(db_error)?;
-            if already_tombstoned.is_some() {
-                continue;
-            }
+            // Same rule as the templates: an entry that is back after its
+            // tombstone is a new local record and beats the tombstone.
+            let stamp = match tombstone_hlc {
+                Some((phys, logical)) => Hlc {
+                    phys_ms: u64::try_from(phys).unwrap_or(0),
+                    logical: u32::try_from(logical).unwrap_or(0).saturating_add(1),
+                    device_id: device_id.to_string(),
+                },
+                None => origin.clone(),
+            };
             let seq = next_seq(&tx)?;
-            write_meta_in(&tx, EntityKind::Planned, &entity_id, &origin, seq)?;
+            write_meta_in(&tx, EntityKind::Planned, &entity_id, &stamp, seq)?;
             written += 1;
         }
 
@@ -909,15 +925,9 @@ impl ClusterReplicationStorePort for SqliteStore {
                     )
                     .map_err(db_error)?;
                 }
-                if replace_own && old_value.as_deref() != Some(new_value.as_str()) {
-                    insert_replaced(
-                        &tx,
-                        record,
-                        old_value.as_deref().unwrap_or(""),
-                        &new_value,
-                        now_ms,
-                    )?;
-                }
+                // A planned entry is a set member: its own value text is the
+                // same JSON the record carries, so there is nothing replaced
+                // to name for the plan (the settings and templates carry it).
                 let seq = next_seq(&tx)?;
                 write_meta_in(&tx, record.kind, &record.entity_id, &record.hlc, seq)?;
                 tx.execute(

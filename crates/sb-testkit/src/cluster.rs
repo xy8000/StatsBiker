@@ -854,6 +854,28 @@ mod tests {
     }
 
     #[test]
+    fn the_service_double_seeds_one_replication_state_per_peer() {
+        use sb_ports::{PeerReplicationState, ReplicationState};
+        let service = FakeClusterService::new(
+            fake_this_device("self", "LP", ClusterPlatform::Laptop),
+            1_000,
+        );
+        let state = |pending: u32| PeerReplicationState {
+            device_id: "p1".to_string(),
+            state: ReplicationState::Pending,
+            pending_count: pending,
+            last_converged_at_ms: None,
+            last_hlc: None,
+            last_replaced: None,
+        };
+        service.set_replication_state(state(1));
+        service.set_replication_state(state(4));
+        let snapshot = service.snapshot();
+        assert_eq!(snapshot.replication.len(), 1, "the peer keeps one row");
+        assert_eq!(snapshot.replication[0].pending_count, 4);
+    }
+
+    #[test]
     fn a_poisoned_fake_lock_falls_back_without_panicking() {
         let service = FakeClusterService::new(
             fake_this_device("self", "LP", ClusterPlatform::Laptop),

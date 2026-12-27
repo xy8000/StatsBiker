@@ -250,6 +250,27 @@ mod tests {
             value_key_word(EntityKind::Planned, "w-1@2026-12-27"),
             "w-1@2026-12-27"
         );
+        // A settings column that is not part of the ten keeps its own name.
+        assert_eq!(
+            value_key_word(EntityKind::Setting, "retention_policy"),
+            "retention_policy"
+        );
+        // A replaced row without a key word falls back to its entity id.
+        let bare_key = ReplacedValue {
+            kind: EntityKind::Setting,
+            entity_id: "ftp_w".to_string(),
+            key: String::new(),
+            old_value: "285".to_string(),
+            new_value: "292".to_string(),
+            from_device_id: "bb".to_string(),
+            at_ms: 3,
+        };
+        assert_eq!(replaced_key(&bare_key), "ftp");
+        assert_eq!(
+            replaced_value_view(&bare_key, None).key,
+            "ftp",
+            "the fallback key word reaches the view"
+        );
         let replaced = ReplacedValue {
             kind: EntityKind::Planned,
             entity_id: "w-1@2026-12-27".to_string(),

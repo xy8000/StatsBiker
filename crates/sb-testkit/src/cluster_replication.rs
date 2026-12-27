@@ -40,6 +40,13 @@ struct RepData {
     replaced: Vec<ReplacedValue>,
 }
 
+/// One place for the poisoned-lock error of the fake (the tests never poison
+/// it, so the arm is written once and not at every call site).
+fn lock_fake(data: &Arc<Mutex<RepData>>) -> Result<std::sync::MutexGuard<'_, RepData>, PortError> {
+    data.lock()
+        .map_err(|_| PortError::Store("replication fake lock".to_string()))
+}
+
 impl RepData {
     fn next_seq(&self) -> u64 {
         let meta_max = self.meta.values().map(|row| row.local_seq).max();
@@ -170,10 +177,7 @@ impl InMemoryClusterReplication {
 
 impl ClusterReplicationStorePort for InMemoryClusterReplication {
     fn seed_missing_meta(&mut self, device_id: &str) -> Result<u32, PortError> {
-        let mut data = self
-            .data
-            .lock()
-            .map_err(|_| PortError::Store("replication fake lock".to_string()))?;
+        let mut data = lock_fake(&self.data)?;
         let missing: Vec<(EntityKind, String)> = data
             .values
             .keys()
@@ -201,10 +205,7 @@ impl ClusterReplicationStorePort for InMemoryClusterReplication {
     }
 
     fn changes_after(&self, seq: u64) -> Result<Vec<RepChange>, PortError> {
-        let data = self
-            .data
-            .lock()
-            .map_err(|_| PortError::Store("replication fake lock".to_string()))?;
+        let data = lock_fake(&self.data)?;
         let mut changes: Vec<RepChange> = Vec::new();
         for ((kind, entity_id), row) in &data.meta {
             if row.local_seq > seq {
@@ -237,10 +238,7 @@ impl ClusterReplicationStorePort for InMemoryClusterReplication {
         kind: EntityKind,
         entity_id: &str,
     ) -> Result<Option<ReplicatedRecord>, PortError> {
-        let data = self
-            .data
-            .lock()
-            .map_err(|_| PortError::Store("replication fake lock".to_string()))?;
+        let data = lock_fake(&self.data)?;
         let key = (kind, entity_id.to_string());
         let (Some(payload), Some(meta)) = (data.values.get(&key), data.meta.get(&key)) else {
             return Ok(None);
@@ -258,10 +256,7 @@ impl ClusterReplicationStorePort for InMemoryClusterReplication {
         kind: EntityKind,
         entity_id: &str,
     ) -> Result<Option<String>, PortError> {
-        let data = self
-            .data
-            .lock()
-            .map_err(|_| PortError::Store("replication fake lock".to_string()))?;
+        let data = lock_fake(&self.data)?;
         Ok(data
             .values
             .get(&(kind, entity_id.to_string()))
@@ -274,10 +269,7 @@ impl ClusterReplicationStorePort for InMemoryClusterReplication {
         own_device_id: &str,
         now_ms: i64,
     ) -> Result<ApplyOutcome, PortError> {
-        let mut data = self
-            .data
-            .lock()
-            .map_err(|_| PortError::Store("replication fake lock".to_string()))?;
+        let mut data = lock_fake(&self.data)?;
         let key = (record.kind, record.entity_id.clone());
         let outcome = decide_apply(
             record.kind,
@@ -349,10 +341,7 @@ impl ClusterReplicationStorePort for InMemoryClusterReplication {
         _own_device_id: &str,
         now_ms: i64,
     ) -> Result<ApplyOutcome, PortError> {
-        let mut data = self
-            .data
-            .lock()
-            .map_err(|_| PortError::Store("replication fake lock".to_string()))?;
+        let mut data = lock_fake(&self.data)?;
         let key = (change.kind, change.entity_id.clone());
         let outcome = decide_delete(
             &change.hlc,
@@ -384,10 +373,7 @@ impl ClusterReplicationStorePort for InMemoryClusterReplication {
         hlc: &Hlc,
         op: ChangeOp,
     ) -> Result<u64, PortError> {
-        let mut data = self
-            .data
-            .lock()
-            .map_err(|_| PortError::Store("replication fake lock".to_string()))?;
+        let mut data = lock_fake(&self.data)?;
         let key = (kind, entity_id.to_string());
         let seq = data.next_seq();
         match op {
@@ -418,28 +404,19 @@ impl ClusterReplicationStorePort for InMemoryClusterReplication {
     }
 
     fn cursors(&self) -> Result<Vec<PeerCursor>, PortError> {
-        let data = self
-            .data
-            .lock()
-            .map_err(|_| PortError::Store("replication fake lock".to_string()))?;
+        let data = lock_fake(&self.data)?;
         Ok(data.cursors.values().cloned().collect())
     }
 
     fn save_cursor(&mut self, cursor: &PeerCursor) -> Result<(), PortError> {
-        let mut data = self
-            .data
-            .lock()
-            .map_err(|_| PortError::Store("replication fake lock".to_string()))?;
+        let mut data = lock_fake(&self.data)?;
         data.cursors
             .insert(cursor.device_id.clone(), cursor.clone());
         Ok(())
     }
 
     fn pending_count(&self, peer_acked_local_seq: u64) -> Result<u32, PortError> {
-        let data = self
-            .data
-            .lock()
-            .map_err(|_| PortError::Store("replication fake lock".to_string()))?;
+        let data = lock_fake(&self.data)?;
         let pending = data
             .meta
             .values()
@@ -451,10 +428,7 @@ impl ClusterReplicationStorePort for InMemoryClusterReplication {
     }
 
     fn digest(&self, kind: EntityKind) -> Result<KindDigest, PortError> {
-        let data = self
-            .data
-            .lock()
-            .map_err(|_| PortError::Store("replication fake lock".to_string()))?;
+        let data = lock_fake(&self.data)?;
         let hlcs: Vec<&Hlc> = data
             .meta
             .iter()
@@ -480,10 +454,7 @@ impl ClusterReplicationStorePort for InMemoryClusterReplication {
         kind: EntityKind,
         entity_id: &str,
     ) -> Result<Option<ReplacedValue>, PortError> {
-        let data = self
-            .data
-            .lock()
-            .map_err(|_| PortError::Store("replication fake lock".to_string()))?;
+        let data = lock_fake(&self.data)?;
         Ok(data
             .replaced
             .iter()
@@ -493,10 +464,7 @@ impl ClusterReplicationStorePort for InMemoryClusterReplication {
     }
 
     fn latest_replaced(&self) -> Result<Option<ReplacedValue>, PortError> {
-        let data = self
-            .data
-            .lock()
-            .map_err(|_| PortError::Store("replication fake lock".to_string()))?;
+        let data = lock_fake(&self.data)?;
         Ok(data.replaced.last().cloned())
     }
 }
@@ -504,6 +472,7 @@ impl ClusterReplicationStorePort for InMemoryClusterReplication {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sb_ports::ReplicationState;
 
     fn hlc(phys: u64, logical: u32, device: &str) -> Hlc {
         Hlc {
@@ -625,5 +594,166 @@ mod tests {
         let changes = seeded.changes_after(0).unwrap();
         assert_eq!(changes.len(), 1);
         assert_eq!(changes[0].op, ChangeOp::Upsert);
+    }
+
+    #[test]
+    fn the_fake_reads_back_its_rows_cursors_and_helpers() {
+        let mut store = InMemoryClusterReplication::new();
+        store.write_local(EntityKind::Setting, "ftp_w", b"285", &hlc(1_000, 0, "aa"));
+        store.write_local(EntityKind::Ride, "r-1", b"{}", &hlc(1_100, 0, "aa"));
+        store.delete_local(EntityKind::Ride, "r-2", &hlc(1_200, 0, "aa"), 1_250);
+        assert_eq!(store.ids(EntityKind::Setting), vec!["ftp_w".to_string()]);
+        assert_eq!(store.ids(EntityKind::Ride), vec!["r-1".to_string()]);
+        assert_eq!(
+            store.meta_hlc(EntityKind::Setting, "ftp_w"),
+            Some(hlc(1_000, 0, "aa"))
+        );
+        assert!(store.is_tombstoned(EntityKind::Ride, "r-2"));
+        assert_eq!(
+            store.tombstone_deleted_at(EntityKind::Ride, "r-2"),
+            Some(1_250)
+        );
+        assert_eq!(store.tombstone_deleted_at(EntityKind::Ride, "nope"), None);
+        assert_eq!(
+            store.local_value_of(EntityKind::Setting, "ftp_w").unwrap(),
+            Some("285".to_string())
+        );
+        assert_eq!(
+            store.local_value_of(EntityKind::Setting, "nope").unwrap(),
+            None
+        );
+        assert_eq!(store.record_for(EntityKind::Ride, "nope").unwrap(), None);
+
+        // The seed stamps only the records without a meta row.
+        let seeded = store.seed_missing_meta("aa").unwrap();
+        assert_eq!(seeded, 0, "both rows carry their meta already");
+        let mut fresh = InMemoryClusterReplication::new();
+        fresh
+            .data
+            .lock()
+            .unwrap()
+            .values
+            .insert((EntityKind::Setting, "ftp_w".to_string()), b"285".to_vec());
+        assert_eq!(fresh.seed_missing_meta("aa").unwrap(), 1);
+        assert_eq!(fresh.seed_missing_meta("aa").unwrap(), 0);
+
+        // record_local_change appends to the same chain.
+        let seq = store
+            .record_local_change(
+                EntityKind::Setting,
+                "max_hr_bpm",
+                &hlc(2_000, 0, "aa"),
+                ChangeOp::Upsert,
+            )
+            .unwrap();
+        assert!(seq >= 3);
+        let seq = store
+            .record_local_change(
+                EntityKind::Setting,
+                "max_hr_bpm",
+                &hlc(2_100, 0, "aa"),
+                ChangeOp::Delete,
+            )
+            .unwrap();
+        assert!(store.is_tombstoned(EntityKind::Setting, "max_hr_bpm"));
+        assert!(seq >= 4);
+        assert_eq!(
+            store.pending_count(0).unwrap(),
+            store.changes_after(0).unwrap().len() as u32
+        );
+        assert_eq!(store.pending_count(seq).unwrap(), 0);
+
+        // Cursors and the digest.
+        store
+            .save_cursor(&PeerCursor {
+                device_id: "bb".to_string(),
+                peer_applied_seq: 2,
+                peer_acked_local_seq: 3,
+                last_converged_at_ms: Some(2_000),
+                state: ReplicationState::Current,
+            })
+            .unwrap();
+        assert_eq!(store.cursors().unwrap().len(), 1);
+        assert!(store.cursor_of("bb").is_some());
+        assert!(store.cursor_of("cc").is_none());
+        let digest = store.digest(EntityKind::Ride).unwrap();
+        assert_eq!(digest.count, 2, "one record and one tombstone");
+        assert!(digest.newest_hlc.is_some());
+        assert_eq!(store.digest(EntityKind::Planned).unwrap().newest_hlc, None);
+    }
+
+    #[test]
+    fn the_fake_applies_and_records_replaced_values_like_the_store() {
+        let mut store = InMemoryClusterReplication::new();
+        store.write_local(EntityKind::Setting, "ftp_w", b"285", &hlc(1_000, 0, "aa"));
+        store.write_local(EntityKind::Ride, "r-1", b"{\"a\":1}", &hlc(1_000, 0, "aa"));
+        // The same ride payload under a newer HLC only advances its meta.
+        let same = ReplicatedRecord {
+            kind: EntityKind::Ride,
+            entity_id: "r-1".to_string(),
+            hlc: hlc(2_000, 0, "bb"),
+            payload: b"{\"a\":1}".to_vec(),
+        };
+        assert_eq!(
+            store.apply_remote(&same, "aa", 2_100).unwrap(),
+            ApplyOutcome::Applied
+        );
+        assert_eq!(
+            store.meta_hlc(EntityKind::Ride, "r-1"),
+            Some(hlc(2_000, 0, "bb"))
+        );
+        // An older setting record is stale.
+        let stale = ReplicatedRecord {
+            kind: EntityKind::Setting,
+            entity_id: "ftp_w".to_string(),
+            hlc: hlc(500, 0, "bb"),
+            payload: b"292".to_vec(),
+        };
+        assert_eq!(
+            store.apply_remote(&stale, "aa", 2_200).unwrap(),
+            ApplyOutcome::RejectedStale
+        );
+        // A newer one wins and records the replaced own value.
+        let newer = ReplicatedRecord {
+            kind: EntityKind::Setting,
+            entity_id: "ftp_w".to_string(),
+            hlc: hlc(3_000, 0, "bb"),
+            payload: b"292".to_vec(),
+        };
+        assert_eq!(
+            store.apply_remote(&newer, "aa", 3_100).unwrap(),
+            ApplyOutcome::Applied
+        );
+        let replaced = store.latest_replaced().unwrap().expect("replaced row");
+        assert_eq!(replaced.old_value, "285");
+        assert_eq!(
+            store
+                .last_replaced(EntityKind::Setting, "ftp_w")
+                .unwrap()
+                .unwrap(),
+            replaced
+        );
+        assert_eq!(
+            store.last_replaced(EntityKind::Setting, "nope").unwrap(),
+            None
+        );
+        assert_eq!(store.replaced().len(), 1);
+        // A delete of a ride keeps it deleted; a second one is rejected.
+        let delete = RepChange {
+            local_seq: 9,
+            kind: EntityKind::Ride,
+            entity_id: "r-1".to_string(),
+            hlc: hlc(4_000, 0, "bb"),
+            op: ChangeOp::Delete,
+        };
+        assert_eq!(
+            store.apply_remote_delete(&delete, "aa", 4_100).unwrap(),
+            ApplyOutcome::Applied
+        );
+        assert!(store.is_tombstoned(EntityKind::Ride, "r-1"));
+        assert_eq!(
+            store.apply_remote_delete(&delete, "aa", 4_200).unwrap(),
+            ApplyOutcome::RejectedTombstoned
+        );
     }
 }

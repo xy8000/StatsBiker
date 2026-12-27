@@ -596,6 +596,7 @@ pub fn conflict_note(kind: EntityKind, entity_id: &str, payload: &[u8]) -> Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sb_ports::{ApplyOutcome, PortError, ReplacedValue};
     use sb_testkit::InMemoryClusterReplication;
 
     fn hlc(phys: u64, logical: u32, device: &str) -> Hlc {
@@ -837,6 +838,525 @@ mod tests {
             engine.notes().iter().any(|note| note.contains("r-1")),
             "the conflict is named in the lane notes: {:?}",
             engine.notes()
+        );
+    }
+
+    struct FlakyStore {
+        inner: InMemoryClusterReplication,
+        fail: std::cell::Cell<&'static str>,
+    }
+
+    impl FlakyStore {
+        fn new() -> Self {
+            Self {
+                inner: InMemoryClusterReplication::new(),
+                fail: std::cell::Cell::new(""),
+            }
+        }
+
+        fn boom() -> PortError {
+            PortError::Store("boom".to_string())
+        }
+    }
+
+    impl ClusterReplicationStorePort for FlakyStore {
+        fn seed_missing_meta(&mut self, device_id: &str) -> Result<u32, PortError> {
+            if self.fail.get() == "seed" {
+                Err(Self::boom())
+            } else if self.fail.get() == "seed-add" {
+                // A record appears between two ticks (the seed stamps it).
+                self.inner.write_local(
+                    EntityKind::Setting,
+                    "athlete_name",
+                    b"\"Ada\"",
+                    &hlc(9_000, 0, "aa"),
+                );
+                Ok(1)
+            } else {
+                self.inner.seed_missing_meta(device_id)
+            }
+        }
+
+        fn changes_after(&self, seq: u64) -> Result<Vec<RepChange>, PortError> {
+            if self.fail.get() == "changes" {
+                Err(Self::boom())
+            } else if self.fail.get() == "all-changes" {
+                // A store that hands back its whole chain whatever the cursor.
+                self.inner.changes_after(0)
+            } else {
+                self.inner.changes_after(seq)
+            }
+        }
+
+        fn record_for(
+            &self,
+            kind: EntityKind,
+            entity_id: &str,
+        ) -> Result<Option<ReplicatedRecord>, PortError> {
+            if self.fail.get() == "record" {
+                Err(Self::boom())
+            } else {
+                self.inner.record_for(kind, entity_id)
+            }
+        }
+
+        fn local_value_of(
+            &self,
+            kind: EntityKind,
+            entity_id: &str,
+        ) -> Result<Option<String>, PortError> {
+            self.inner.local_value_of(kind, entity_id)
+        }
+
+        fn apply_remote(
+            &mut self,
+            record: &ReplicatedRecord,
+            own_device_id: &str,
+            now_ms: i64,
+        ) -> Result<ApplyOutcome, PortError> {
+            if self.fail.get() == "apply" {
+                Err(Self::boom())
+            } else {
+                self.inner.apply_remote(record, own_device_id, now_ms)
+            }
+        }
+
+        fn apply_remote_delete(
+            &mut self,
+            change: &RepChange,
+            own_device_id: &str,
+            now_ms: i64,
+        ) -> Result<ApplyOutcome, PortError> {
+            if self.fail.get() == "delete" {
+                Err(Self::boom())
+            } else {
+                self.inner
+                    .apply_remote_delete(change, own_device_id, now_ms)
+            }
+        }
+
+        fn record_local_change(
+            &mut self,
+            kind: EntityKind,
+            entity_id: &str,
+            hlc: &Hlc,
+            op: ChangeOp,
+        ) -> Result<u64, PortError> {
+            self.inner.record_local_change(kind, entity_id, hlc, op)
+        }
+
+        fn cursors(&self) -> Result<Vec<PeerCursor>, PortError> {
+            self.inner.cursors()
+        }
+
+        fn save_cursor(&mut self, cursor: &PeerCursor) -> Result<(), PortError> {
+            self.inner.save_cursor(cursor)
+        }
+
+        fn pending_count(&self, peer_acked_local_seq: u64) -> Result<u32, PortError> {
+            self.inner.pending_count(peer_acked_local_seq)
+        }
+
+        fn digest(&self, kind: EntityKind) -> Result<KindDigest, PortError> {
+            if self.fail.get() == "digest" {
+                Err(Self::boom())
+            } else {
+                self.inner.digest(kind)
+            }
+        }
+
+        fn last_replaced(
+            &self,
+            kind: EntityKind,
+            entity_id: &str,
+        ) -> Result<Option<ReplacedValue>, PortError> {
+            self.inner.last_replaced(kind, entity_id)
+        }
+
+        fn latest_replaced(&self) -> Result<Option<ReplacedValue>, PortError> {
+            self.inner.latest_replaced()
+        }
+    }
+
+    fn handshake(engine: &mut ReplicationEngine, store: &mut dyn ClusterReplicationStorePort) {
+        let _ = engine.begin(store, 100);
+        let _ = engine.on_frame(
+            &Frame::RepHello {
+                rep: REP_VERSION,
+                applied_seq: 0,
+            },
+            store,
+            100,
+        );
+    }
+
+    #[test]
+    fn a_second_begin_and_a_foreign_frame_and_a_tick_before_the_hello_do_nothing() {
+        let mut store = InMemoryClusterReplication::new();
+        let mut engine = ReplicationEngine::new("aa", "bb");
+        let first = engine.begin(&mut store, 100);
+        assert_eq!(first.frames.len(), 1);
+        let second = engine.begin(&mut store, 100);
+        assert!(second.frames.is_empty(), "begin is a once-only step");
+        // No peer hello yet: the tick sends nothing.
+        let tick = engine.tick(&mut store, 200);
+        assert!(tick.frames.is_empty());
+        // A frame of another lane is not ours.
+        handshake(&mut engine, &mut store);
+        let out = engine.on_frame(&Frame::Ping, &mut store, 300);
+        assert!(out.frames.is_empty() && !out.close && out.refuse.is_none());
+        // A quiescent store sends its four digests once.
+        let out = engine.tick(&mut store, 400);
+        assert_eq!(out.frames.len(), 4);
+        let again = engine.tick(&mut store, 500);
+        assert!(again.frames.is_empty(), "the digests are not repeated");
+    }
+
+    #[test]
+    fn the_notes_cap_keeps_the_newest_entries() {
+        let mut engine = ReplicationEngine::new("aa", "bb");
+        for index in 0..70 {
+            engine.note(format!("note {index}"));
+        }
+        let notes = engine.notes();
+        assert_eq!(notes.len(), 64);
+        assert_eq!(notes.last().map(String::as_str), Some("note 69"));
+        assert_eq!(notes.first().map(String::as_str), Some("note 6"));
+    }
+
+    #[test]
+    fn malformed_rep_records_chunks_and_digests_fail_the_lane() {
+        let malformed = |build: &dyn Fn() -> Vec<Frame>| {
+            let mut store = InMemoryClusterReplication::new();
+            let mut engine = ReplicationEngine::new("aa", "bb");
+            handshake(&mut engine, &mut store);
+            let mut closed = false;
+            for frame in build() {
+                let out = engine.on_frame(&frame, &mut store, 200);
+                closed |= out.close;
+            }
+            assert!(closed && engine.is_failed(), "the lane stops in an error");
+            // A failed lane answers every further frame with a close.
+            let again = engine.on_frame(
+                &Frame::RepHello {
+                    rep: REP_VERSION,
+                    applied_seq: 0,
+                },
+                &mut store,
+                300,
+            );
+            assert!(again.close && again.frames.is_empty());
+        };
+
+        // An unknown kind word or op word.
+        malformed(&|| {
+            vec![Frame::RepRecord {
+                seq: 1,
+                kind: "nope".to_string(),
+                entity_id: "x".to_string(),
+                hlc: hlc_to_wire(&hlc(1, 0, "bb")),
+                op: "upsert".to_string(),
+                byte_len: 1,
+            }]
+        });
+        malformed(&|| {
+            vec![Frame::RepRecord {
+                seq: 1,
+                kind: "setting".to_string(),
+                entity_id: "ftp_w".to_string(),
+                hlc: hlc_to_wire(&hlc(1, 0, "bb")),
+                op: "zap".to_string(),
+                byte_len: 4,
+            }]
+        });
+        // An upsert of zero bytes.
+        malformed(&|| {
+            vec![Frame::RepRecord {
+                seq: 1,
+                kind: "setting".to_string(),
+                entity_id: "ftp_w".to_string(),
+                hlc: hlc_to_wire(&hlc(1, 0, "bb")),
+                op: "upsert".to_string(),
+                byte_len: 0,
+            }]
+        });
+        // An unknown digest kind.
+        malformed(&|| {
+            vec![Frame::RepDigest {
+                kind: "nope".to_string(),
+                count: 0,
+                newest_hlc: None,
+            }]
+        });
+        let record = |byte_len: u32| Frame::RepRecord {
+            seq: 7,
+            kind: "setting".to_string(),
+            entity_id: "ftp_w".to_string(),
+            hlc: hlc_to_wire(&hlc(1, 0, "bb")),
+            op: "upsert".to_string(),
+            byte_len,
+        };
+        // A chunk with total 0, an index past the total, a changed total.
+        malformed(&|| {
+            vec![
+                record(4),
+                Frame::RepChunk {
+                    seq: 7,
+                    index: 0,
+                    total: 0,
+                    hex: hex_encode(b"292!"),
+                },
+            ]
+        });
+        malformed(&|| {
+            vec![
+                record(4),
+                Frame::RepChunk {
+                    seq: 7,
+                    index: 1,
+                    total: 1,
+                    hex: hex_encode(b"292!"),
+                },
+            ]
+        });
+        malformed(&|| {
+            vec![
+                record(4),
+                Frame::RepChunk {
+                    seq: 7,
+                    index: 0,
+                    total: 2,
+                    hex: hex_encode(b"29"),
+                },
+                Frame::RepChunk {
+                    seq: 7,
+                    index: 1,
+                    total: 3,
+                    hex: hex_encode(b"2!"),
+                },
+            ]
+        });
+        // A chunk that is not hex, and one longer than a chunk may be.
+        malformed(&|| {
+            vec![
+                record(4),
+                Frame::RepChunk {
+                    seq: 7,
+                    index: 0,
+                    total: 1,
+                    hex: "zz".to_string(),
+                },
+            ]
+        });
+        malformed(&|| {
+            let big = vec![b'a'; REP_CHUNK_RAW_BYTES + 1];
+            vec![
+                record(big.len() as u32),
+                Frame::RepChunk {
+                    seq: 7,
+                    index: 0,
+                    total: 1,
+                    hex: hex_encode(&big),
+                },
+            ]
+        });
+        // A chunk shorter than the announced length.
+        malformed(&|| {
+            vec![
+                record(4),
+                Frame::RepChunk {
+                    seq: 7,
+                    index: 0,
+                    total: 1,
+                    hex: hex_encode(b"29"),
+                },
+            ]
+        });
+    }
+
+    #[test]
+    fn a_failing_store_ends_the_lane_in_every_step() {
+        // begin: the seed fails.
+        let mut store = FlakyStore::new();
+        store.fail.set("seed");
+        let mut engine = ReplicationEngine::new("aa", "bb");
+        let out = engine.begin(&mut store, 100);
+        assert!(out.close && engine.is_failed());
+
+        // on_frame(RepHello): the window read fails.
+        let mut store = FlakyStore::new();
+        let mut engine = ReplicationEngine::new("aa", "bb");
+        handshake(&mut engine, &mut store);
+        store.fail.set("changes");
+        let out = engine.on_frame(
+            &Frame::RepHello {
+                rep: REP_VERSION,
+                applied_seq: 0,
+            },
+            &mut store,
+            200,
+        );
+        assert!(out.close && engine.is_failed());
+
+        // on_frame(RepRecord delete): the delete apply fails.
+        let mut store = FlakyStore::new();
+        let mut engine = ReplicationEngine::new("aa", "bb");
+        handshake(&mut engine, &mut store);
+        store.fail.set("delete");
+        let out = engine.on_frame(
+            &Frame::RepRecord {
+                seq: 2,
+                kind: "template".to_string(),
+                entity_id: "own-1".to_string(),
+                hlc: hlc_to_wire(&hlc(5_000, 0, "bb")),
+                op: "delete".to_string(),
+                byte_len: 0,
+            },
+            &mut store,
+            200,
+        );
+        assert!(out.close && engine.is_failed());
+
+        // on_frame(RepChunk): the upsert apply fails.
+        let mut store = FlakyStore::new();
+        let mut engine = ReplicationEngine::new("aa", "bb");
+        handshake(&mut engine, &mut store);
+        store.fail.set("apply");
+        let _ = engine.on_frame(
+            &Frame::RepRecord {
+                seq: 3,
+                kind: "setting".to_string(),
+                entity_id: "ftp_w".to_string(),
+                hlc: hlc_to_wire(&hlc(5_000, 0, "bb")),
+                op: "upsert".to_string(),
+                byte_len: 3,
+            },
+            &mut store,
+            200,
+        );
+        let out = engine.on_frame(
+            &Frame::RepChunk {
+                seq: 3,
+                index: 0,
+                total: 1,
+                hex: hex_encode(b"292"),
+            },
+            &mut store,
+            200,
+        );
+        assert!(out.close && engine.is_failed());
+
+        // tick: the payload read, the seed, the window and the digest fail.
+        let mut store = FlakyStore::new();
+        let mut engine = ReplicationEngine::new("aa", "bb");
+        handshake(&mut engine, &mut store);
+        store
+            .inner
+            .write_local(EntityKind::Setting, "ftp_w", b"292", &hlc(1_000, 0, "aa"));
+        store.fail.set("record");
+        let out = engine.tick(&mut store, 200);
+        assert!(out.close && engine.is_failed());
+
+        let mut store = FlakyStore::new();
+        let mut engine = ReplicationEngine::new("aa", "bb");
+        handshake(&mut engine, &mut store);
+        store.fail.set("changes");
+        let out = engine.tick(&mut store, 200);
+        assert!(out.close && engine.is_failed());
+
+        let mut store = FlakyStore::new();
+        let mut engine = ReplicationEngine::new("aa", "bb");
+        handshake(&mut engine, &mut store);
+        store.fail.set("seed");
+        let out = engine.tick(&mut store, 200);
+        assert!(out.close && engine.is_failed());
+
+        let mut store = FlakyStore::new();
+        let mut engine = ReplicationEngine::new("aa", "bb");
+        handshake(&mut engine, &mut store);
+        store.fail.set("digest");
+        let out = engine.tick(&mut store, 200);
+        assert!(out.close && engine.is_failed());
+    }
+
+    #[test]
+    fn a_record_that_appears_after_the_handshake_travels_on_the_next_tick_and_a_cursor_past_it_skips_it()
+     {
+        // A record that appears between two ticks is stamped by the seed and
+        // sent at once.
+        let mut store = FlakyStore::new();
+        let mut engine = ReplicationEngine::new("aa", "bb");
+        handshake(&mut engine, &mut store);
+        let quiet = engine.tick(&mut store, 200);
+        assert_eq!(quiet.frames.len(), 4, "only the digests of the empty store");
+        store.fail.set("seed-add");
+        let out = engine.tick(&mut store, 300);
+        assert!(
+            out.frames
+                .iter()
+                .any(|frame| matches!(frame, Frame::RepRecord { .. })),
+            "the newly stamped record is sent: {:?}",
+            out.frames
+        );
+        assert!(
+            out.frames
+                .iter()
+                .any(|frame| matches!(frame, Frame::RepChunk { .. }))
+        );
+        // The fake reports the same chain whatever the cursor asks for: the
+        // rows at or below the send cursor are skipped, not re-sent.
+        store.fail.set("all-changes");
+        let again = engine.tick(&mut store, 400);
+        assert!(
+            !again
+                .frames
+                .iter()
+                .any(|frame| matches!(frame, Frame::RepRecord { .. })),
+            "nothing is sent twice: {:?}",
+            again.frames
+        );
+    }
+
+    #[test]
+    fn a_chunk_gap_inside_a_total_fails_the_lane() {
+        let mut store = InMemoryClusterReplication::new();
+        let mut engine = ReplicationEngine::new("aa", "bb");
+        handshake(&mut engine, &mut store);
+        let record = Frame::RepRecord {
+            seq: 7,
+            kind: "setting".to_string(),
+            entity_id: "ftp_w".to_string(),
+            hlc: hlc_to_wire(&hlc(1, 0, "bb")),
+            op: "upsert".to_string(),
+            byte_len: 4,
+        };
+        let _ = engine.on_frame(&record, &mut store, 200);
+        // Two chunks announced for a total of two, but with the indices 0 and
+        // 2: the set of chunks is complete in count only.
+        let _ = engine.on_frame(
+            &Frame::RepChunk {
+                seq: 7,
+                index: 0,
+                total: 2,
+                hex: hex_encode(b"29"),
+            },
+            &mut store,
+            200,
+        );
+        let out = engine.on_frame(
+            &Frame::RepChunk {
+                seq: 7,
+                index: 2,
+                total: 2,
+                hex: hex_encode(b"2!"),
+            },
+            &mut store,
+            200,
+        );
+        assert!(out.close && engine.is_failed());
+        assert_eq!(
+            store.cursor_of("bb").unwrap().state,
+            ReplicationState::Blocked
         );
     }
 }

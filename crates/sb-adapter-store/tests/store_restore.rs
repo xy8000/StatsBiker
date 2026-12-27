@@ -1215,3 +1215,138 @@ fn an_unfinalised_store_restores_and_is_spot_checked() {
         assert_eq!(actual["samples"], expected["samples"]);
     }
 }
+
+/// Format 3 (plan §4.7): the `cluster_replication` section is validated before
+/// anything is written, restores its rows, and a broken rule is refused
+/// loudly.
+#[test]
+fn a_format_3_document_validates_the_replication_section_and_restores_its_rows() {
+    let (_dir, _store, _folder, _secrets, dump) = seed_dump("replication-section");
+    let doc = dump_doc(&dump);
+    assert_eq!(
+        doc["cluster_replication"],
+        json!({"meta": [], "tombstones": []}),
+        "a store without replication rows carries empty arrays"
+    );
+
+    // A valid section restores its rows — one chain across both arrays.
+    let rows = json!({
+        "meta": [
+            {"entity_kind": "setting", "entity_id": "ftp_w", "hlc_phys_ms": 1000,
+             "hlc_logical": 0, "origin_device_id": "9c1f2a3b4c5d6e7f8091a2b3c4d5e8f3c",
+             "local_seq": 1}
+        ],
+        "tombstones": [
+            {"entity_kind": "ride", "entity_id": "ride-gone", "hlc_phys_ms": 2000,
+             "hlc_logical": 0, "origin_device_id": "9c1f2a3b4c5d6e7f8091a2b3c4d5e8f3c",
+             "local_seq": 2, "deleted_at_ms": 2100, "reason": "athlete"}
+        ]
+    });
+    let mut with_rows = doc.clone();
+    with_rows["cluster_replication"] = rows.clone();
+    let root = TempDir::new("replication-section-target");
+    let target = root.dir().join("fresh");
+    let mut restore = FullStoreRestore::new(&target);
+    restore
+        .restore(&serde_json::to_string(&with_rows).unwrap())
+        .expect("the section restores");
+    let reopened = SqliteStore::open_in_data_dir(&target).unwrap();
+    let folder = TemplateFolder::open_in_data_dir(&target, &reopened).unwrap();
+    let redumped = dump_doc(
+        &FullStoreExport::new(&reopened, &folder)
+            .export_store()
+            .unwrap(),
+    );
+    assert_eq!(
+        redumped["cluster_replication"], rows,
+        "the restored rows dump back unchanged"
+    );
+
+    // A format-3 document written before the section existed (no object at
+    // all) restores with both tables empty.
+    let mut without_section = doc.clone();
+    without_section
+        .as_object_mut()
+        .unwrap()
+        .remove("cluster_replication");
+    let bare_target = root.dir().join("without-section");
+    let mut restore = FullStoreRestore::new(&bare_target);
+    restore
+        .restore(&serde_json::to_string(&without_section).unwrap())
+        .expect("a document without the section restores");
+    let bare = SqliteStore::open_in_data_dir(&bare_target).unwrap();
+    let bare_folder = TemplateFolder::open_in_data_dir(&bare_target, &bare).unwrap();
+    let bare_doc = dump_doc(
+        &FullStoreExport::new(&bare, &bare_folder)
+            .export_store()
+            .unwrap(),
+    );
+    assert_eq!(
+        bare_doc["cluster_replication"],
+        json!({"meta": [], "tombstones": []})
+    );
+
+    let meta_row = |kind: &str, id: &str, phys: i64, logical: i64, seq: i64| {
+        json!({"entity_kind": kind, "entity_id": id, "hlc_phys_ms": phys, "hlc_logical": logical,
+               "origin_device_id": "d", "local_seq": seq})
+    };
+    let tombstone_row = |kind: &str, id: &str, seq: i64, reason: &str, deleted: i64| {
+        json!({"entity_kind": kind, "entity_id": id, "hlc_phys_ms": 1, "hlc_logical": 0,
+               "origin_device_id": "d", "local_seq": seq, "deleted_at_ms": deleted,
+               "reason": reason})
+    };
+    let cases: Vec<(Value, &str)> = vec![
+        (
+            json!({"meta": [meta_row("nope", "x", 1, 0, 1)], "tombstones": []}),
+            "unknown entity_kind",
+        ),
+        (
+            json!({"meta": [meta_row("setting", "   ", 1, 0, 1)], "tombstones": []}),
+            "empty entity_id",
+        ),
+        (
+            json!({"meta": [meta_row("setting", "ftp_w", 1, -1, 1)], "tombstones": []}),
+            "negative HLC or a local_seq below 1",
+        ),
+        (
+            json!({"meta": [meta_row("setting", "ftp_w", 1, 0, 0)], "tombstones": []}),
+            "negative HLC or a local_seq below 1",
+        ),
+        (
+            json!({"meta": [meta_row("setting", "ftp_w", 1, 0, 1), meta_row("setting", "max_hr_bpm", 1, 0, 1)], "tombstones": []}),
+            "carries local_seq 1 twice",
+        ),
+        (
+            json!({"meta": [], "tombstones": [tombstone_row("nope", "x", 1, "athlete", 1)]}),
+            "tombstones carries the unknown entity_kind",
+        ),
+        (
+            json!({"meta": [], "tombstones": [tombstone_row("ride", "  ", 1, "athlete", 1)]}),
+            "tombstones carries an empty entity_id",
+        ),
+        (
+            json!({"meta": [], "tombstones": [tombstone_row("ride", "r-1", 1, "athlete", -1)]}),
+            "negative field or a local_seq below 1",
+        ),
+        (
+            json!({"meta": [], "tombstones": [tombstone_row("ride", "r-1", 1, "why", 1)]}),
+            "unknown reason",
+        ),
+        (
+            json!({"meta": [meta_row("setting", "ftp_w", 1, 0, 1)], "tombstones": [tombstone_row("ride", "r-1", 1, "athlete", 1)]}),
+            "carries local_seq 1 twice",
+        ),
+    ];
+    for (index, (section, needle)) in cases.into_iter().enumerate() {
+        let mut broken = doc.clone();
+        broken["cluster_replication"] = section;
+        let target = root.dir().join(format!("broken-{index}"));
+        let mut restore = FullStoreRestore::new(&target);
+        let error = restore
+            .restore(&serde_json::to_string(&broken).unwrap())
+            .expect_err("the broken section is refused");
+        let message = error.to_string();
+        assert!(message.contains(needle), "case {index}: {message}");
+        assert!(!target.exists(), "case {index}: nothing was written");
+    }
+}
