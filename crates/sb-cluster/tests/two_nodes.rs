@@ -832,7 +832,8 @@ fn a_pairing_answer_that_is_not_a_usable_offer_fails_without_trust_or_refusal() 
     // not hex, one whose offer is not a valid SPAKE2 point, one that answers
     // with a wrong host confirmation, one that closes after the offer and one
     // that reuses the loop with a zero-attempt WrongCode then a wrong frame.
-    let cases: Vec<Box<dyn FnOnce(&mut TlsConn, Frame) + Send>> = vec![
+    type ScriptedReply = Box<dyn FnOnce(&mut TlsConn, Frame) + Send>;
+    let cases: Vec<ScriptedReply> = vec![
         Box::new(|conn, _hello| {
             conn.write_frame(&Frame::Ping).unwrap();
         }),
