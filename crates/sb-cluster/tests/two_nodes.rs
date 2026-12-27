@@ -10,13 +10,14 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use sb_cluster::protocol::{Frame, HelloIntent};
+use sb_cluster::protocol::{Frame, HelloIntent, PairResponse};
 use sb_cluster::test_support::StepClock;
 use sb_cluster::transport::{TlsConn, generate_device_certificate};
+use sb_cluster::trust::{der_to_pem, sha256_hex};
 use sb_cluster::{ClusterConfig, ClusterService};
 use sb_ports::{
     ClockPort, ClusterIdentityPort, ClusterPlatform, ClusterServicePort, ClusterSnapshot,
-    ClusterTransportKind, ClusterTrustStorePort, PeerAdvert, RefusalReason,
+    ClusterTransportKind, ClusterTrustStorePort, PeerAdvert, RefusalReason, TrustedPeer,
 };
 use sb_testkit::{InMemoryClusterDiscovery, InMemoryClusterTrust, InMemorySecrets};
 
@@ -792,4 +793,245 @@ fn invalid_inputs_and_unreachable_or_missing_peers_leave_the_state_unchanged() {
             .map(|row| row.reason),
         Some(RefusalReason::NotInTrustList)
     );
+}
+
+/// A minimal TLS-speaking peer that answers the joiner's Hello with scripted
+/// frames, to drive the joiner's failure branches without a real host.
+fn scripted_host(
+    reply: impl FnOnce(&mut TlsConn, Frame) + Send + 'static,
+) -> (u16, std::thread::JoinHandle<()>) {
+    let cert = generate_device_certificate("scripted-host").unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let handle = std::thread::spawn(move || {
+        let (tcp, _) = listener.accept().unwrap();
+        let (mut conn, _der) = TlsConn::accept(tcp, &cert.cert_der, &cert.key_der).unwrap();
+        let hello = conn.read_frame().unwrap();
+        reply(&mut conn, hello);
+        conn.shutdown();
+    });
+    (port, handle)
+}
+
+fn scripted_advert(port: u16, id: &str) -> PeerAdvert {
+    PeerAdvert {
+        id: id.to_string(),
+        name: "Scripted".to_string(),
+        platform: ClusterPlatform::Laptop,
+        proto_version: 1,
+        data_version: 35,
+        port,
+        addresses: vec!["127.0.0.1".to_string()],
+        transport: ClusterTransportKind::Unknown,
+    }
+}
+
+#[test]
+fn a_pairing_answer_that_is_not_a_usable_offer_fails_without_trust_or_refusal() {
+    // A host that answers with Ping instead of an offer, one whose offer is
+    // not hex, one whose offer is not a valid SPAKE2 point, one that answers
+    // with a wrong host confirmation, one that closes after the offer and one
+    // that reuses the loop with a zero-attempt WrongCode then a wrong frame.
+    let cases: Vec<Box<dyn FnOnce(&mut TlsConn, Frame) + Send>> = vec![
+        Box::new(|conn, _hello| {
+            conn.write_frame(&Frame::Ping).unwrap();
+        }),
+        Box::new(|conn, _hello| {
+            conn.write_frame(&Frame::PairOffer {
+                msgs: vec!["zz".to_string()],
+            })
+            .unwrap();
+        }),
+        Box::new(|conn, _hello| {
+            conn.write_frame(&Frame::PairOffer {
+                msgs: vec!["00".repeat(33)],
+            })
+            .unwrap();
+            let _ = conn.read_frame();
+            conn.write_frame(&Frame::PairConfirm {
+                confirm: "00".repeat(32),
+            })
+            .unwrap();
+        }),
+        Box::new(|conn, _hello| {
+            conn.write_frame(&Frame::PairOffer { msgs: Vec::new() })
+                .unwrap();
+            let _ = conn.read_frame();
+            conn.write_frame(&Frame::WrongCode { attempts_left: 0 })
+                .unwrap();
+            conn.write_frame(&Frame::Ping).unwrap();
+        }),
+        Box::new(|conn, _hello| {
+            conn.write_frame(&Frame::PairOffer { msgs: Vec::new() })
+                .unwrap();
+            let _ = conn.read_frame();
+        }),
+    ];
+    for (index, reply) in cases.into_iter().enumerate() {
+        let clock = clock_at(20_000_000 + index as u64 * 1_000);
+        let node = node_with("Pixel 8", ClusterPlatform::Phone, clock, 35);
+        let (port, handle) = scripted_host(reply);
+        node.discovery
+            .inject(scripted_advert(port, "scripted-host"));
+        let state = node.service.pair_with_code("scripted-host", "123456");
+        handle.join().unwrap();
+        assert!(state.paired.is_empty(), "case {index} pairs nothing");
+        assert!(
+            state
+                .refused
+                .iter()
+                .all(|row| row.device_id != "scripted-host"),
+            "case {index} records no refused row"
+        );
+    }
+}
+
+#[test]
+fn a_paired_scripted_host_answering_accepted_or_other_or_closing_is_handled() {
+    // Pinned scripted host: connect with a non-Accepted frame and with an
+    // immediate close — the state keeps the pairing and adds no refusal.
+    for (index, mode) in ["ping", "close"].into_iter().enumerate() {
+        let cert = generate_device_certificate("scripted-pinned").unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let cert_der = cert.cert_der.clone();
+        let key_der = cert.key_der.clone();
+        let handle = std::thread::spawn(move || {
+            let (tcp, _) = listener.accept().unwrap();
+            let (mut conn, _der) = TlsConn::accept(tcp, &cert_der, &key_der).unwrap();
+            let _hello = conn.read_frame().unwrap();
+            if mode == "ping" {
+                conn.write_frame(&Frame::Ping).unwrap();
+            }
+            conn.shutdown();
+        });
+        let clock = clock_at(30_000_000 + index as u64 * 1_000);
+        let mut node = node_with("Pixel 8", ClusterPlatform::Phone, clock, 35);
+        node.trust
+            .upsert_paired(&TrustedPeer {
+                device_id: "scripted-pinned".to_string(),
+                name: "Scripted".to_string(),
+                platform: ClusterPlatform::Laptop,
+                cert_fingerprint: sha256_hex(&cert.cert_der),
+                cert_pem: der_to_pem(&cert.cert_der),
+                paired_at_ms: 1,
+            })
+            .unwrap();
+        node.discovery
+            .inject(scripted_advert(port, "scripted-pinned"));
+        let state = node.service.connect("scripted-pinned");
+        handle.join().unwrap();
+        assert_eq!(state.paired.len(), 1, "case {index} keeps the pairing");
+        assert!(
+            !state.link_of("scripted-pinned").0,
+            "case {index} has no link"
+        );
+        assert!(
+            state
+                .refused
+                .iter()
+                .all(|row| row.device_id != "scripted-pinned"),
+            "case {index} records no refusal"
+        );
+    }
+}
+
+#[test]
+fn malformed_pair_messages_and_stray_connections_do_not_consume_the_host_session() {
+    let clock = clock_at(40_000_000);
+    let mut host = node_with("LP-XPS 15", ClusterPlatform::Laptop, clock.clone(), 35);
+    let intruder = generate_device_certificate("malformed-device").unwrap();
+    assert!(host.service.start_pairing().pairing.is_some());
+
+    // Three malformed PairMsg frames: empty responses, a non-hex point and an
+    // invalid point — each is one wrong attempt, the session stays alive.
+    let frames = vec![
+        Vec::new(),
+        vec![PairResponse {
+            msg: "zz".to_string(),
+            confirm: "00".repeat(32),
+        }],
+        vec![PairResponse {
+            msg: "00".repeat(33),
+            confirm: "00".repeat(32),
+        }],
+    ];
+    let mut expected_left = 4u8;
+    for responses in frames {
+        let (mut conn, _der) = TlsConn::dial(
+            "127.0.0.1",
+            host.service.port(),
+            &intruder.cert_der,
+            &intruder.key_der,
+            None,
+        )
+        .unwrap();
+        conn.write_frame(&Frame::Hello {
+            proto: 1,
+            data: 35,
+            device_id: "cccccccccccccccccccccccccccccccc".to_string(),
+            name: "Malformed".to_string(),
+            platform: "laptop".to_string(),
+            port: 1111,
+            intent: HelloIntent::Pair,
+        })
+        .unwrap();
+        assert!(matches!(
+            conn.read_frame().unwrap(),
+            Frame::PairOffer { .. }
+        ));
+        conn.write_frame(&Frame::PairMsg { responses }).unwrap();
+        assert_eq!(
+            conn.read_frame().unwrap(),
+            Frame::WrongCode {
+                attempts_left: expected_left
+            }
+        );
+        conn.shutdown();
+        expected_left -= 1;
+    }
+    assert!(host.snapshot().pairing.is_some());
+
+    // A TLS client that closes before sending its Hello is ignored.
+    {
+        let (mut conn, _der) = TlsConn::dial(
+            "127.0.0.1",
+            host.service.port(),
+            &intruder.cert_der,
+            &intruder.key_der,
+            None,
+        )
+        .unwrap();
+        conn.shutdown();
+    }
+
+    // A plain TCP peer that never completes TLS is ignored by the listener.
+    {
+        use std::io::Write;
+        let mut plain = std::net::TcpStream::connect(("127.0.0.1", host.service.port())).unwrap();
+        plain.write_all(b"GET / HTTP/1.1\r\n\r\n").unwrap();
+        let _ = plain.shutdown(std::net::Shutdown::Both);
+    }
+    assert_eq!(host.snapshot().paired.len(), 0);
+    assert_eq!(host.service.ensure_identity().unwrap().id, host.device_id());
+}
+
+#[test]
+fn the_keepalive_pings_keep_a_paired_link_live() {
+    let clock = clock_at(50_000_000);
+    let host = node_with("LP-XPS 15", ClusterPlatform::Laptop, clock.clone(), 35);
+    let joiner = node_with("Pixel 8", ClusterPlatform::Phone, clock.clone(), 35);
+    host.discover(&joiner);
+    let host_id = host.device_id();
+    let joiner_id = joiner.device_id();
+    let code = host.service.start_pairing().pairing.unwrap().code;
+    let state = joiner.service.pair_with_code(&host_id, &code);
+    assert!(state.link_of(&host_id).0);
+    assert!(wait_until(2_000, || host.snapshot().link_of(&joiner_id).0));
+    std::thread::sleep(Duration::from_millis(1_400));
+    assert!(joiner.snapshot().link_of(&host_id).0);
+    assert!(host.snapshot().link_of(&joiner_id).0);
+    let log = joiner.service.frame_log();
+    assert!(log.iter().any(|entry| entry == "tx>Ping"), "{log:?}");
+    assert!(log.iter().any(|entry| entry == "rx>Ping"), "{log:?}");
 }

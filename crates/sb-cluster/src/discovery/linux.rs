@@ -299,6 +299,9 @@ mod tests {
         let mut discovery = MdnsDiscovery::new(clock);
         match discovery.start(advert()) {
             Ok(()) => {
+                // Let the daemon resolve our own advert: the receiver thread
+                // parses the TXT/SRV record and skips the own device id.
+                std::thread::sleep(std::time::Duration::from_millis(900));
                 assert!(discovery.peers().is_empty());
                 discovery.stop();
                 assert!(discovery.peers().is_empty());
