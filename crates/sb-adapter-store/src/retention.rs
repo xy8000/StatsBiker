@@ -45,7 +45,7 @@ const SELECT_ELIGIBLE_RIDES: &str = "SELECT f.ride_id FROM ride_finalisations f 
 const SELECT_DELETION: &str = "SELECT deleted_at_ms, reason, content_hash \
      FROM ride_deletions WHERE ride_id = ?1";
 
-const INSERT_DELETION: &str = "INSERT INTO ride_deletions (ride_id, deleted_at_ms, reason, \
+pub(crate) const INSERT_DELETION: &str = "INSERT INTO ride_deletions (ride_id, deleted_at_ms, reason, \
      content_hash) VALUES (?1, ?2, ?3, ?4)";
 
 /// The ride's rows, deleted in foreign-key order (children before the header)
@@ -58,7 +58,7 @@ const INSERT_DELETION: &str = "INSERT INTO ride_deletions (ride_id, deleted_at_m
 /// interventions, the finalisation index row and finally the header. A ride
 /// table left out would fail the header's foreign key and roll the whole
 /// transaction back, never leave a half-deleted ride.
-const DELETE_RIDE_STATEMENTS: &[&str] = &[
+pub(crate) const DELETE_RIDE_STATEMENTS: &[&str] = &[
     // The ride's working sync rows go with it in the same transaction
     // (BE-67, SYNC-13, ADR-0023): the queue row, the per-ride state, the
     // conflict row and its insert-only field evidence (legal because the
@@ -180,6 +180,7 @@ impl RetentionPort for SqliteStore {
             )));
         }
         let deleted_at = u64_to_i64(deleted_at_ms, "ride_deletions.deleted_at_ms")?;
+        let stamp = self.next_local_hlc()?;
         let tx = self.conn().unchecked_transaction().map_err(db_error)?;
         let already_deleted: Option<i64> = tx
             .query_row(SELECT_DELETION, [ride.as_str()], |row| row.get(0))
@@ -219,6 +220,17 @@ impl RetentionPort for SqliteStore {
             return Err(PortError::Store(format!(
                 "delete_ride: ride '{ride}' still has {remaining} header row(s) after the delete"
             )));
+        }
+        // The deletion travels as the cluster tombstone of the same
+        // transaction (replication plan §4.3, CLU-21).
+        if let Some(hlc) = &stamp {
+            crate::cluster_replication::record_local_change_in(
+                &tx,
+                sb_ports::EntityKind::Ride,
+                ride.as_str(),
+                hlc,
+                sb_ports::ChangeOp::Delete,
+            )?;
         }
         tx.commit().map_err(db_error)?;
         Ok(RideDeletion {

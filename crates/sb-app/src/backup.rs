@@ -43,8 +43,8 @@ const BACKUP_FILE_STEM: &str = "statsbiker-backup";
 /// are computed from the document alone — nothing is restored yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BackupFacts {
-    /// The `format_version` the document carries (`1` or `2`). A format-1
-    /// document stays a format-1 document and is never relabelled.
+    /// The `format_version` the document carries (`1`, `2` or `3`). An older
+    /// document stays what it is and is never relabelled.
     pub format_version: u32,
     /// The number of entries in the top-level `rides` array.
     pub rides: u32,
@@ -59,7 +59,7 @@ pub struct BackupWritten {
     pub file_name: String,
     /// The file's size in bytes, exactly the document's length.
     pub byte_count: u64,
-    /// The `format_version` the written document carries (2).
+    /// The `format_version` the written document carries (3).
     pub format_version: u32,
     /// How many rides the written document lists.
     pub ride_count: u32,
@@ -150,7 +150,11 @@ pub fn restore_report_from_document(document: &str) -> Result<BackupFacts, AppEr
         if key == "format_version" {
             let found_u64 = cursor.read_unsigned_integer()?;
             let found = u32::try_from(found_u64).unwrap_or(u32::MAX);
-            if found_u64 != 1 && found_u64 != u64::from(FULL_STORE_FORMAT_VERSION) {
+            // The reader takes every shipped version up to its own: 1, 2
+            // and 3 (format 3 adds the replication section; a format-1/2
+            // document restores with it empty). A version newer than this
+            // build's is refused before the rides section is counted.
+            if !(1..=u64::from(FULL_STORE_FORMAT_VERSION)).contains(&found_u64) {
                 return Err(AppError::BackupFormatUnsupported {
                     found,
                     supported: FULL_STORE_FORMAT_VERSION,

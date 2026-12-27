@@ -465,6 +465,7 @@ mod sim {
                 pairing,
                 protocol_version: CLUSTER_PROTOCOL_VERSION,
                 data_version: sb_adapter_store::CURRENT_SCHEMA_VERSION,
+                replication: Vec::new(),
             }
         }
     }
@@ -574,8 +575,8 @@ mod tests {
             id: "a41f2a3b4c5d6e7f8091a2b3c4d5e9a41".to_string(),
             name: "Pixel 8".to_string(),
             platform: ClusterPlatform::Phone,
-            proto_version: 1,
-            data_version: 35,
+            proto_version: 2,
+            data_version: 36,
             port: 47820,
             addresses: vec!["192.168.0.20".to_string()],
             transport: sb_ports::ClusterTransportKind::Wifi,
@@ -729,8 +730,8 @@ mod tests {
         service.add_nearby(peer());
         let snapshot: ClusterSnapshot = service.snapshot();
         assert_eq!(snapshot.this_device.id, device().id);
-        assert_eq!(runtime.state().unwrap().protocol_version, 1);
-        assert_eq!(runtime.state().unwrap().data_version, 35);
+        assert_eq!(runtime.state().unwrap().protocol_version, 2);
+        assert_eq!(runtime.state().unwrap().data_version, 36);
     }
 
     #[test]
@@ -836,7 +837,7 @@ mod tests {
         let service = SimClusterService::new(clock);
         let empty = service.snapshot();
         assert!(empty.nearby.is_empty() && empty.paired.is_empty());
-        assert_eq!(empty.protocol_version, 1);
+        assert_eq!(empty.protocol_version, 2);
         assert_eq!(empty.data_version, sb_adapter_store::CURRENT_SCHEMA_VERSION);
 
         let started = service.start_pairing();

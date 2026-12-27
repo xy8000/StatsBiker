@@ -1,0 +1,1362 @@
+//! The replication engine (Cluster-Sync replication slice, CLU-20, CLU-21,
+//! CLU-22, PLT-06, PLT-13; `docs/planning/cluster-sync-plan.md` §4.1, §4.4,
+//! §4.5).
+//!
+//! One [`ReplicationEngine`] runs per open trust channel (only after
+//! `Accepted` flowed — never before trust). It drives the five `Rep*` frames
+//! against the [`ClusterReplicationStorePort`] of this device:
+//!
+//! 1. `RepHello` carries the replication sub-version and the highest peer
+//!    `local_seq` this device has applied. A mismatching `rep` answers
+//!    `Refuse { reason: "protocol version" }` and closes the channel before a
+//!    single record is read or written.
+//! 2. Every meta/tombstone row of the own chain above the peer's applied
+//!    cursor travels as `RepRecord` + `RepChunk`s (a payload larger than
+//!    [`REP_CHUNK_RAW_BYTES`] is split, hex-encoded, so every frame stays
+//!    under the 4 KiB limit).
+//! 3. The receiver applies each entry under the convergence rule of the port
+//!    (`decide_apply` / `decide_delete`), commits, advances the cursor and
+//!    answers `RepAck { applied_seq }` — a rejected entry is acknowledged too
+//!    (the peer must not repeat it forever).
+//! 4. When nothing is left to send each side sends one `RepDigest` per entity
+//!    kind; matching digests mark the peer `current` with `lastConvergedAtMs`,
+//!    a mismatch keeps it `pending` and the next change re-triggers.
+//!
+//! The clock is the injected [`ClockPort`] of the service — the engine never
+//! reads the wall clock itself (deterministic tests).
+
+use std::collections::BTreeMap;
+
+use sb_ports::{
+    ChangeOp, ClusterReplicationStorePort, EntityKind, Hlc, KindDigest, PeerCursor,
+    REP_CHUNK_RAW_BYTES, REP_VERSION, RefusalReason, RepChange, ReplicatedRecord, ReplicationState,
+};
+
+use crate::protocol::{Frame, RepHlc};
+use crate::trust::{hex_decode, hex_encode, sha256_hex};
+
+/// One engine step's answer: the frames to put on the wire right now, and
+/// whether the channel has to be refused / closed.
+#[derive(Debug, Default)]
+pub struct EngineOutput {
+    pub frames: Vec<Frame>,
+    pub refuse: Option<RefusalReason>,
+    pub close: bool,
+}
+
+/// A partly received `upsert` (header seen, chunks still arriving).
+struct IncomingRecord {
+    change: RepChange,
+    byte_len: u32,
+    total: Option<u32>,
+    chunks: BTreeMap<u32, Vec<u8>>,
+}
+
+/// The replication lane of one open channel with one paired peer.
+pub struct ReplicationEngine {
+    own_device_id: String,
+    peer_device_id: String,
+    hello_sent: bool,
+    peer_hello: bool,
+    /// Next own `local_seq` to send: everything above the peer's applied
+    /// cursor travels on this channel.
+    send_cursor: u64,
+    /// The highest own `local_seq` the peer confirmed (`RepHello.applied_seq`
+    /// / `RepAck.applied_seq`).
+    peer_acked_local_seq: u64,
+    /// The highest *peer* `local_seq` this device has applied (our
+    /// `RepHello.applied_seq`).
+    peer_applied_seq: u64,
+    cursor_state: ReplicationState,
+    last_converged_at_ms: Option<i64>,
+    incoming: BTreeMap<u64, IncomingRecord>,
+    peer_digests: BTreeMap<EntityKind, KindDigest>,
+    sent_digests: BTreeMap<EntityKind, KindDigest>,
+    failed: bool,
+    /// Payload-free notes for the diagnostics log (outcomes, conflicts).
+    notes: Vec<String>,
+}
+
+impl ReplicationEngine {
+    /// A new lane for the peer `peer_device_id` of the device `own_device_id`.
+    pub fn new(own_device_id: &str, peer_device_id: &str) -> Self {
+        Self {
+            own_device_id: own_device_id.to_string(),
+            peer_device_id: peer_device_id.to_string(),
+            hello_sent: false,
+            peer_hello: false,
+            send_cursor: 0,
+            peer_acked_local_seq: 0,
+            peer_applied_seq: 0,
+            cursor_state: ReplicationState::Pending,
+            last_converged_at_ms: None,
+            incoming: BTreeMap::new(),
+            peer_digests: BTreeMap::new(),
+            sent_digests: BTreeMap::new(),
+            failed: false,
+            notes: Vec::new(),
+        }
+    }
+
+    /// Whether the lane ended in an error (the cursor keeps `blocked`).
+    pub fn is_failed(&self) -> bool {
+        self.failed
+    }
+
+    /// The payload-free notes of this lane (diagnostics; never carries a
+    /// payload or a secret).
+    pub fn notes(&self) -> &[String] {
+        &self.notes
+    }
+
+    /// First step of the channel: load the peer's cursor, stamp records that
+    /// have no meta row yet and send `RepHello`.
+    pub fn begin(
+        &mut self,
+        store: &mut dyn ClusterReplicationStorePort,
+        _now_ms: i64,
+    ) -> EngineOutput {
+        if self.hello_sent {
+            return EngineOutput::default();
+        }
+        let mut out = EngineOutput::default();
+        if store.seed_missing_meta(&self.own_device_id).is_err() {
+            return self.fail(store, out);
+        }
+        if let Ok(cursors) = store.cursors()
+            && let Some(cursor) = cursors
+                .into_iter()
+                .find(|cursor| cursor.device_id == self.peer_device_id)
+        {
+            self.peer_applied_seq = cursor.peer_applied_seq;
+            self.peer_acked_local_seq = cursor.peer_acked_local_seq;
+            self.cursor_state = cursor.state;
+            self.last_converged_at_ms = cursor.last_converged_at_ms;
+        }
+        self.hello_sent = true;
+        out.frames.push(Frame::RepHello {
+            rep: REP_VERSION,
+            applied_seq: self.peer_applied_seq,
+        });
+        out
+    }
+
+    /// Handle one replication frame of the peer.
+    pub fn on_frame(
+        &mut self,
+        frame: &Frame,
+        store: &mut dyn ClusterReplicationStorePort,
+        now_ms: i64,
+    ) -> EngineOutput {
+        if self.failed {
+            return EngineOutput {
+                close: true,
+                ..EngineOutput::default()
+            };
+        }
+        let mut out = EngineOutput::default();
+        match frame {
+            Frame::RepHello { rep, applied_seq } => {
+                if *rep != REP_VERSION {
+                    // PLT-13: a replication sub-version this build does not
+                    // speak is refused before a record is read or written.
+                    self.cursor_state = ReplicationState::Blocked;
+                    self.save_cursor(store);
+                    out.refuse = Some(RefusalReason::ProtocolVersion);
+                    out.close = true;
+                    return out;
+                }
+                self.peer_hello = true;
+                // The peer's applied_seq is the highest own local_seq it has
+                // applied: the send window starts there.
+                self.send_cursor = *applied_seq;
+                self.peer_acked_local_seq = *applied_seq;
+                self.save_cursor(store);
+                self.push_changes(store, &mut out);
+                out
+            }
+            Frame::RepRecord {
+                seq,
+                kind,
+                entity_id,
+                hlc,
+                op,
+                byte_len,
+            } => {
+                let Some(kind) = EntityKind::parse(kind) else {
+                    return self.fail(store, out);
+                };
+                let Some(op) = ChangeOp::parse(op) else {
+                    return self.fail(store, out);
+                };
+                let change = RepChange {
+                    local_seq: *seq,
+                    kind,
+                    entity_id: entity_id.clone(),
+                    hlc: Hlc {
+                        phys_ms: hlc.phys_ms,
+                        logical: hlc.logical,
+                        device_id: hlc.device_id.clone(),
+                    },
+                    op,
+                };
+                match op {
+                    ChangeOp::Delete => {
+                        let outcome =
+                            store.apply_remote_delete(&change, &self.own_device_id, now_ms);
+                        match outcome {
+                            Ok(outcome) => {
+                                self.note(format!(
+                                    "delete {} {}: {}",
+                                    kind.word(),
+                                    entity_id,
+                                    outcome.word()
+                                ));
+                                self.advance_applied(*seq, store, &mut out);
+                            }
+                            Err(_) => return self.fail(store, out),
+                        }
+                        out
+                    }
+                    ChangeOp::Upsert => {
+                        if *byte_len == 0 {
+                            return self.fail(store, out);
+                        }
+                        self.incoming.insert(
+                            *seq,
+                            IncomingRecord {
+                                change,
+                                byte_len: *byte_len,
+                                total: None,
+                                chunks: BTreeMap::new(),
+                            },
+                        );
+                        out
+                    }
+                }
+            }
+            Frame::RepChunk {
+                seq,
+                index,
+                total,
+                hex,
+            } => {
+                let Some(record) = self.incoming.get_mut(seq) else {
+                    return self.fail(store, out);
+                };
+                if *total == 0 || *index >= *total {
+                    return self.fail(store, out);
+                }
+                if let Some(known) = record.total
+                    && known != *total
+                {
+                    return self.fail(store, out);
+                }
+                record.total = Some(*total);
+                let Some(bytes) = hex_decode(hex) else {
+                    return self.fail(store, out);
+                };
+                if bytes.len() > REP_CHUNK_RAW_BYTES {
+                    return self.fail(store, out);
+                }
+                record.chunks.insert(*index, bytes);
+                if record.chunks.len() as u32 == *total {
+                    let record = match self.incoming.remove(seq) {
+                        Some(record) => record,
+                        None => return self.fail(store, out),
+                    };
+                    let Some(payload) = reassemble(&record.chunks, record.total.unwrap_or(0))
+                    else {
+                        return self.fail(store, out);
+                    };
+                    if payload.len() as u32 != record.byte_len {
+                        return self.fail(store, out);
+                    }
+                    let kind = record.change.kind;
+                    let entity_id = record.change.entity_id.clone();
+                    let replicated = ReplicatedRecord {
+                        kind,
+                        entity_id: entity_id.clone(),
+                        hlc: record.change.hlc.clone(),
+                        payload,
+                    };
+                    match store.apply_remote(&replicated, &self.own_device_id, now_ms) {
+                        Ok(outcome) => {
+                            if outcome == sb_ports::ApplyOutcome::KeptLocalConflict {
+                                // Rides are append-only: the same ride id with
+                                // other content keeps the local copy and the
+                                // log names the incoming digest (plan §6.2).
+                                self.note(conflict_note(kind, &entity_id, &replicated.payload));
+                            } else {
+                                let digest = sha256_hex(&replicated.payload);
+                                self.note(format!(
+                                    "upsert {} {}: {} (digest {})",
+                                    kind.word(),
+                                    entity_id,
+                                    outcome.word(),
+                                    &digest[..8]
+                                ));
+                            }
+                        }
+                        Err(_) => return self.fail(store, out),
+                    }
+                    self.advance_applied(*seq, store, &mut out);
+                }
+                out
+            }
+            Frame::RepAck { applied_seq } => {
+                if *applied_seq > self.peer_acked_local_seq {
+                    self.peer_acked_local_seq = *applied_seq;
+                }
+                self.save_cursor(store);
+                out
+            }
+            Frame::RepDigest {
+                kind,
+                count,
+                newest_hlc,
+            } => {
+                let Some(kind) = EntityKind::parse(kind) else {
+                    return self.fail(store, out);
+                };
+                let digest = KindDigest {
+                    kind,
+                    count: *count,
+                    newest_hlc: newest_hlc.as_ref().map(hlc_from_wire),
+                };
+                self.peer_digests.insert(kind, digest);
+                self.settle(store, now_ms, &mut out);
+                out
+            }
+            _ => out,
+        }
+    }
+
+    /// Periodic step of the lane: send what is new, and once quiescent send
+    /// the digests and decide `current` / `pending`.
+    pub fn tick(
+        &mut self,
+        store: &mut dyn ClusterReplicationStorePort,
+        now_ms: i64,
+    ) -> EngineOutput {
+        let mut out = EngineOutput::default();
+        if self.failed || !self.hello_sent || !self.peer_hello {
+            return out;
+        }
+        if self.push_changes(store, &mut out) {
+            // A send failure already marked the lane failed.
+            return out;
+        }
+        if !out.frames.is_empty() || !self.incoming.is_empty() {
+            return out;
+        }
+        // Quiescent: records without a meta row (a template file written, a
+        // row created before migration 0036) get their origin stamp now.
+        match store.seed_missing_meta(&self.own_device_id) {
+            Ok(0) => {}
+            Ok(_) => {
+                if self.push_changes(store, &mut out) {
+                    return out;
+                }
+                if !out.frames.is_empty() {
+                    return out;
+                }
+            }
+            Err(_) => return self.fail(store, out),
+        }
+        self.settle(store, now_ms, &mut out);
+        out
+    }
+
+    /// Send the digests that changed and compare them with the peer's.
+    fn settle(
+        &mut self,
+        store: &mut dyn ClusterReplicationStorePort,
+        now_ms: i64,
+        out: &mut EngineOutput,
+    ) {
+        let mut local: BTreeMap<EntityKind, KindDigest> = BTreeMap::new();
+        for kind in EntityKind::ALL {
+            let digest = match store.digest(kind) {
+                Ok(digest) => digest,
+                Err(_) => {
+                    self.fail(store, EngineOutput::default());
+                    out.close = true;
+                    return;
+                }
+            };
+            local.insert(kind, digest);
+        }
+        for kind in EntityKind::ALL {
+            let digest = &local[&kind];
+            if self.sent_digests.get(&kind) != Some(digest) {
+                out.frames.push(Frame::RepDigest {
+                    kind: kind.word().to_string(),
+                    count: digest.count,
+                    newest_hlc: digest.newest_hlc.as_ref().map(hlc_to_wire),
+                });
+                self.sent_digests.insert(kind, digest.clone());
+            }
+        }
+        if local.is_empty() {
+            return;
+        }
+        let converged = EntityKind::ALL
+            .iter()
+            .all(|kind| self.peer_digests.get(kind) == Some(&local[kind]));
+        if converged {
+            if self.cursor_state != ReplicationState::Current || self.last_converged_at_ms.is_none()
+            {
+                self.cursor_state = ReplicationState::Current;
+                self.last_converged_at_ms = Some(now_ms);
+                self.save_cursor(store);
+            }
+        } else if self.cursor_state == ReplicationState::Current {
+            self.cursor_state = ReplicationState::Pending;
+            self.save_cursor(store);
+        }
+    }
+
+    /// Send every own change above the send cursor. Answers whether the lane
+    /// failed (the caller stops sending then).
+    fn push_changes(
+        &mut self,
+        store: &mut dyn ClusterReplicationStorePort,
+        out: &mut EngineOutput,
+    ) -> bool {
+        let changes = match store.changes_after(self.send_cursor) {
+            Ok(changes) => changes,
+            Err(_) => {
+                self.fail(store, EngineOutput::default());
+                out.close = true;
+                return true;
+            }
+        };
+        for change in changes {
+            if change.local_seq <= self.send_cursor {
+                continue;
+            }
+            match change.op {
+                ChangeOp::Delete => {
+                    out.frames.push(Frame::RepRecord {
+                        seq: change.local_seq,
+                        kind: change.kind.word().to_string(),
+                        entity_id: change.entity_id.clone(),
+                        hlc: hlc_to_wire(&change.hlc),
+                        op: change.op.word().to_string(),
+                        byte_len: 0,
+                    });
+                }
+                ChangeOp::Upsert => {
+                    let stored = match store.record_for(change.kind, &change.entity_id) {
+                        Ok(stored) => stored,
+                        Err(_) => {
+                            self.fail(store, EngineOutput::default());
+                            out.close = true;
+                            return true;
+                        }
+                    };
+                    if let Some(stored) = stored {
+                        let chunks = chunk_payload(&stored.payload);
+                        let total = chunks.len() as u32;
+                        out.frames.push(Frame::RepRecord {
+                            seq: change.local_seq,
+                            kind: change.kind.word().to_string(),
+                            entity_id: change.entity_id.clone(),
+                            hlc: hlc_to_wire(&change.hlc),
+                            op: change.op.word().to_string(),
+                            byte_len: stored.payload.len() as u32,
+                        });
+                        for (index, hex) in chunks.into_iter().enumerate() {
+                            out.frames.push(Frame::RepChunk {
+                                seq: change.local_seq,
+                                index: index as u32,
+                                total,
+                                hex,
+                            });
+                        }
+                    }
+                }
+            }
+            self.send_cursor = change.local_seq;
+        }
+        false
+    }
+
+    /// One applied entry: advance the peer-applied cursor, persist it and
+    /// acknowledge (only after the store commit — the apply call returned).
+    fn advance_applied(
+        &mut self,
+        seq: u64,
+        store: &mut dyn ClusterReplicationStorePort,
+        out: &mut EngineOutput,
+    ) {
+        if seq > self.peer_applied_seq {
+            self.peer_applied_seq = seq;
+        }
+        self.save_cursor(store);
+        out.frames.push(Frame::RepAck {
+            applied_seq: self.peer_applied_seq,
+        });
+    }
+
+    fn save_cursor(&mut self, store: &mut dyn ClusterReplicationStorePort) {
+        let cursor = PeerCursor {
+            device_id: self.peer_device_id.clone(),
+            peer_applied_seq: self.peer_applied_seq,
+            peer_acked_local_seq: self.peer_acked_local_seq,
+            last_converged_at_ms: self.last_converged_at_ms,
+            state: self.cursor_state,
+        };
+        let _ = store.save_cursor(&cursor);
+    }
+
+    fn fail(
+        &mut self,
+        store: &mut dyn ClusterReplicationStorePort,
+        mut out: EngineOutput,
+    ) -> EngineOutput {
+        self.failed = true;
+        self.cursor_state = ReplicationState::Blocked;
+        self.save_cursor(store);
+        self.note("replication lane stopped in an error".to_string());
+        out.close = true;
+        out
+    }
+
+    fn note(&mut self, note: String) {
+        if self.notes.len() >= 64 {
+            self.notes.remove(0);
+        }
+        self.notes.push(note);
+    }
+}
+
+/// Convert a port HLC to the wire shape.
+pub fn hlc_to_wire(hlc: &Hlc) -> RepHlc {
+    RepHlc {
+        phys_ms: hlc.phys_ms,
+        logical: hlc.logical,
+        device_id: hlc.device_id.clone(),
+    }
+}
+
+/// Convert a wire HLC to the port type.
+pub fn hlc_from_wire(hlc: &RepHlc) -> Hlc {
+    Hlc {
+        phys_ms: hlc.phys_ms,
+        logical: hlc.logical,
+        device_id: hlc.device_id.clone(),
+    }
+}
+
+/// Split one payload into hex chunks of at most [`REP_CHUNK_RAW_BYTES`] raw
+/// bytes (3800 hex characters, safely under the 4 KiB frame limit). An empty
+/// payload is one empty chunk, so `total` is never 0.
+pub fn chunk_payload(payload: &[u8]) -> Vec<String> {
+    if payload.is_empty() {
+        return vec![String::new()];
+    }
+    payload
+        .chunks(REP_CHUNK_RAW_BYTES)
+        .map(hex_encode)
+        .collect()
+}
+
+/// Reassemble `total` chunks in index order; `None` when a chunk is missing or
+/// does not decode.
+pub fn reassemble(chunks: &BTreeMap<u32, Vec<u8>>, total: u32) -> Option<Vec<u8>> {
+    if chunks.len() as u32 != total {
+        return None;
+    }
+    let mut out = Vec::new();
+    for index in 0..total {
+        out.extend_from_slice(chunks.get(&index)?);
+    }
+    Some(out)
+}
+
+/// The content digest of a replicated payload (SHA-256, lowercase hex) — the
+/// identity of a ride's content for the conflict note of plan §6 point 2.
+pub fn payload_digest(payload: &[u8]) -> String {
+    sha256_hex(payload)
+}
+
+/// The note of a ride conflict (plan §6 point 2): the same `ride_id` with
+/// other content keeps the local copy, and the diagnostics log names the
+/// incoming content digest.
+pub fn conflict_note(kind: EntityKind, entity_id: &str, payload: &[u8]) -> String {
+    format!(
+        "{} conflict on {entity_id} kept local, incoming digest {}",
+        kind.word(),
+        payload_digest(payload)
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sb_ports::{ApplyOutcome, PortError, ReplacedValue};
+    use sb_testkit::InMemoryClusterReplication;
+
+    fn hlc(phys: u64, logical: u32, device: &str) -> Hlc {
+        Hlc {
+            phys_ms: phys,
+            logical,
+            device_id: device.to_string(),
+        }
+    }
+
+    #[test]
+    fn chunking_splits_a_payload_and_reassembly_round_trips_it() {
+        let payload: Vec<u8> = (0..(REP_CHUNK_RAW_BYTES * 2 + 17))
+            .map(|index| (index % 251) as u8)
+            .collect();
+        let chunks = chunk_payload(&payload);
+        assert_eq!(chunks.len(), 3);
+        assert!(chunks[0].len() == REP_CHUNK_RAW_BYTES * 2);
+        assert!(chunks[2].len() == 17 * 2);
+        let mut map = BTreeMap::new();
+        for (index, hex) in chunks.iter().enumerate() {
+            map.insert(index as u32, hex_decode(hex).unwrap());
+        }
+        assert_eq!(reassemble(&map, 3).unwrap(), payload);
+        assert!(reassemble(&map, 4).is_none());
+        assert!(reassemble(&map, 2).is_none());
+        assert_eq!(chunk_payload(&[]), vec![String::new()]);
+    }
+
+    #[test]
+    fn a_payload_digest_is_stable_and_a_conflict_note_names_the_ride() {
+        let digest = payload_digest(b"{\"a\":1}");
+        assert_eq!(digest.len(), 64);
+        assert_eq!(digest, payload_digest(b"{\"a\":1}"));
+        assert_ne!(digest, payload_digest(b"{\"a\":2}"));
+        let note = conflict_note(EntityKind::Ride, "r-1", b"{}");
+        assert!(note.contains("r-1"));
+        assert!(note.contains(&payload_digest(b"{}")));
+    }
+
+    #[test]
+    fn a_rep_hello_with_another_sub_version_is_refused_before_anything_is_written() {
+        let mut store = InMemoryClusterReplication::new();
+        store.write_local(EntityKind::Setting, "ftp_w", b"285", &hlc(10, 0, "aa"));
+        let mut engine = ReplicationEngine::new("aa", "bb");
+        let out = engine.begin(&mut store, 100);
+        assert_eq!(
+            out.frames,
+            vec![Frame::RepHello {
+                rep: REP_VERSION,
+                applied_seq: 0
+            }]
+        );
+        let out = engine.on_frame(
+            &Frame::RepHello {
+                rep: REP_VERSION + 1,
+                applied_seq: 0,
+            },
+            &mut store,
+            100,
+        );
+        assert_eq!(out.refuse, Some(RefusalReason::ProtocolVersion));
+        assert!(out.close);
+        assert!(out.frames.is_empty(), "nothing is sent back but the Refuse");
+        assert_eq!(
+            store.cursor_of("bb").unwrap().state,
+            ReplicationState::Blocked
+        );
+        // The store still holds nothing from the peer and its own row is intact.
+        assert_eq!(
+            store.local_value_of(EntityKind::Setting, "ftp_w").unwrap(),
+            Some("285".to_string())
+        );
+    }
+
+    #[test]
+    fn two_engines_converge_over_the_frame_sequence_without_a_socket() {
+        let mut a_store = InMemoryClusterReplication::new();
+        let mut b_store = InMemoryClusterReplication::new();
+        a_store.write_local(EntityKind::Setting, "ftp_w", b"292", &hlc(2_000, 0, "aa"));
+        b_store.write_local(EntityKind::Setting, "ftp_w", b"285", &hlc(1_000, 0, "bb"));
+        b_store.write_local(
+            EntityKind::Ride,
+            "r-1",
+            b"{\"ride\":1}",
+            &hlc(1_500, 0, "bb"),
+        );
+
+        let mut a = ReplicationEngine::new("aa", "bb");
+        let mut b = ReplicationEngine::new("bb", "aa");
+        let mut to_b = a.begin(&mut a_store, 3_000).frames;
+        let mut to_a = b.begin(&mut b_store, 3_000).frames;
+        for _ in 0..8 {
+            let mut next_to_a = Vec::new();
+            for frame in to_b.drain(..) {
+                let out = b.on_frame(&frame, &mut b_store, 3_000);
+                assert!(out.refuse.is_none());
+                next_to_a.extend(out.frames);
+            }
+            next_to_a.extend(b.tick(&mut b_store, 3_000).frames);
+            let mut next_to_b = Vec::new();
+            for frame in to_a.drain(..) {
+                let out = a.on_frame(&frame, &mut a_store, 3_000);
+                assert!(out.refuse.is_none());
+                next_to_b.extend(out.frames);
+            }
+            next_to_b.extend(a.tick(&mut a_store, 3_000).frames);
+            to_a = next_to_a;
+            to_b = next_to_b;
+        }
+        assert_eq!(
+            a_store
+                .local_value_of(EntityKind::Setting, "ftp_w")
+                .unwrap(),
+            Some("292".to_string()),
+            "the newer HLC (A) wins"
+        );
+        assert_eq!(
+            b_store
+                .local_value_of(EntityKind::Setting, "ftp_w")
+                .unwrap(),
+            Some("292".to_string())
+        );
+        assert_eq!(
+            a_store.payload(EntityKind::Ride, "r-1"),
+            Some(b"{\"ride\":1}".to_vec())
+        );
+        assert_eq!(
+            b_store.payload(EntityKind::Ride, "r-1").unwrap(),
+            b"{\"ride\":1}".to_vec()
+        );
+        assert_eq!(
+            a_store.cursor_of("bb").unwrap().state,
+            ReplicationState::Current
+        );
+        assert_eq!(
+            b_store.cursor_of("aa").unwrap().state,
+            ReplicationState::Current
+        );
+        assert_eq!(
+            a_store
+                .pending_count(a_store.cursor_of("bb").unwrap().peer_acked_local_seq)
+                .unwrap(),
+            0
+        );
+        assert_eq!(
+            b_store
+                .pending_count(b_store.cursor_of("aa").unwrap().peer_acked_local_seq)
+                .unwrap(),
+            0
+        );
+    }
+
+    #[test]
+    fn a_malformed_chunk_sequence_fails_the_lane_and_keeps_the_cursor_blocked() {
+        let mut store = InMemoryClusterReplication::new();
+        let mut engine = ReplicationEngine::new("aa", "bb");
+        let out = engine.begin(&mut store, 100);
+        assert!(!out.frames.is_empty());
+        let _ = engine.on_frame(
+            &Frame::RepHello {
+                rep: REP_VERSION,
+                applied_seq: 0,
+            },
+            &mut store,
+            100,
+        );
+        let out = engine.on_frame(
+            &Frame::RepChunk {
+                seq: 5,
+                index: 0,
+                total: 1,
+                hex: "00".to_string(),
+            },
+            &mut store,
+            100,
+        );
+        assert!(out.close, "a chunk without its record closes the lane");
+        assert!(engine.is_failed());
+        assert_eq!(
+            store.cursor_of("bb").unwrap().state,
+            ReplicationState::Blocked
+        );
+        assert!(
+            engine
+                .notes()
+                .iter()
+                .any(|note| note.contains("stopped in an error"))
+        );
+        // A failed lane sends nothing more.
+        let tick = engine.tick(&mut store, 200);
+        assert!(tick.frames.is_empty());
+    }
+
+    #[test]
+    fn a_ride_with_the_same_id_and_other_content_keeps_the_local_copy_and_is_acked() {
+        let mut store = InMemoryClusterReplication::new();
+        store.write_local(EntityKind::Ride, "r-1", b"local", &hlc(1_000, 0, "aa"));
+        let mut engine = ReplicationEngine::new("aa", "bb");
+        let _ = engine.begin(&mut store, 2_000);
+        let _ = engine.on_frame(
+            &Frame::RepHello {
+                rep: REP_VERSION,
+                applied_seq: 0,
+            },
+            &mut store,
+            2_000,
+        );
+        let out = engine.on_frame(
+            &Frame::RepRecord {
+                seq: 3,
+                kind: "ride".to_string(),
+                entity_id: "r-1".to_string(),
+                hlc: hlc_to_wire(&hlc(9_000, 0, "bb")),
+                op: "upsert".to_string(),
+                byte_len: 5,
+            },
+            &mut store,
+            2_000,
+        );
+        assert!(out.frames.is_empty());
+        let out = engine.on_frame(
+            &Frame::RepChunk {
+                seq: 3,
+                index: 0,
+                total: 1,
+                hex: hex_encode(b"other"),
+            },
+            &mut store,
+            2_000,
+        );
+        assert_eq!(out.frames, vec![Frame::RepAck { applied_seq: 3 }]);
+        assert_eq!(
+            store.payload(EntityKind::Ride, "r-1"),
+            Some(b"local".to_vec()),
+            "the local ride stays"
+        );
+        assert!(
+            engine.notes().iter().any(|note| note.contains("r-1")),
+            "the conflict is named in the lane notes: {:?}",
+            engine.notes()
+        );
+    }
+
+    struct FlakyStore {
+        inner: InMemoryClusterReplication,
+        fail: std::cell::Cell<&'static str>,
+    }
+
+    impl FlakyStore {
+        fn new() -> Self {
+            Self {
+                inner: InMemoryClusterReplication::new(),
+                fail: std::cell::Cell::new(""),
+            }
+        }
+
+        fn boom() -> PortError {
+            PortError::Store("boom".to_string())
+        }
+    }
+
+    impl ClusterReplicationStorePort for FlakyStore {
+        fn seed_missing_meta(&mut self, device_id: &str) -> Result<u32, PortError> {
+            if self.fail.get() == "seed" {
+                Err(Self::boom())
+            } else if self.fail.get() == "seed-add" {
+                // A record appears between two ticks (the seed stamps it).
+                self.inner.write_local(
+                    EntityKind::Setting,
+                    "athlete_name",
+                    b"\"Ada\"",
+                    &hlc(9_000, 0, "aa"),
+                );
+                Ok(1)
+            } else {
+                self.inner.seed_missing_meta(device_id)
+            }
+        }
+
+        fn changes_after(&self, seq: u64) -> Result<Vec<RepChange>, PortError> {
+            if self.fail.get() == "changes" {
+                Err(Self::boom())
+            } else if self.fail.get() == "all-changes" {
+                // A store that hands back its whole chain whatever the cursor.
+                self.inner.changes_after(0)
+            } else {
+                self.inner.changes_after(seq)
+            }
+        }
+
+        fn record_for(
+            &self,
+            kind: EntityKind,
+            entity_id: &str,
+        ) -> Result<Option<ReplicatedRecord>, PortError> {
+            if self.fail.get() == "record" {
+                Err(Self::boom())
+            } else {
+                self.inner.record_for(kind, entity_id)
+            }
+        }
+
+        fn local_value_of(
+            &self,
+            kind: EntityKind,
+            entity_id: &str,
+        ) -> Result<Option<String>, PortError> {
+            self.inner.local_value_of(kind, entity_id)
+        }
+
+        fn apply_remote(
+            &mut self,
+            record: &ReplicatedRecord,
+            own_device_id: &str,
+            now_ms: i64,
+        ) -> Result<ApplyOutcome, PortError> {
+            if self.fail.get() == "apply" {
+                Err(Self::boom())
+            } else {
+                self.inner.apply_remote(record, own_device_id, now_ms)
+            }
+        }
+
+        fn apply_remote_delete(
+            &mut self,
+            change: &RepChange,
+            own_device_id: &str,
+            now_ms: i64,
+        ) -> Result<ApplyOutcome, PortError> {
+            if self.fail.get() == "delete" {
+                Err(Self::boom())
+            } else {
+                self.inner
+                    .apply_remote_delete(change, own_device_id, now_ms)
+            }
+        }
+
+        fn record_local_change(
+            &mut self,
+            kind: EntityKind,
+            entity_id: &str,
+            hlc: &Hlc,
+            op: ChangeOp,
+        ) -> Result<u64, PortError> {
+            self.inner.record_local_change(kind, entity_id, hlc, op)
+        }
+
+        fn cursors(&self) -> Result<Vec<PeerCursor>, PortError> {
+            self.inner.cursors()
+        }
+
+        fn save_cursor(&mut self, cursor: &PeerCursor) -> Result<(), PortError> {
+            self.inner.save_cursor(cursor)
+        }
+
+        fn pending_count(&self, peer_acked_local_seq: u64) -> Result<u32, PortError> {
+            self.inner.pending_count(peer_acked_local_seq)
+        }
+
+        fn digest(&self, kind: EntityKind) -> Result<KindDigest, PortError> {
+            if self.fail.get() == "digest" {
+                Err(Self::boom())
+            } else {
+                self.inner.digest(kind)
+            }
+        }
+
+        fn last_replaced(
+            &self,
+            kind: EntityKind,
+            entity_id: &str,
+        ) -> Result<Option<ReplacedValue>, PortError> {
+            self.inner.last_replaced(kind, entity_id)
+        }
+
+        fn latest_replaced(&self) -> Result<Option<ReplacedValue>, PortError> {
+            self.inner.latest_replaced()
+        }
+    }
+
+    fn handshake(engine: &mut ReplicationEngine, store: &mut dyn ClusterReplicationStorePort) {
+        let _ = engine.begin(store, 100);
+        let _ = engine.on_frame(
+            &Frame::RepHello {
+                rep: REP_VERSION,
+                applied_seq: 0,
+            },
+            store,
+            100,
+        );
+    }
+
+    #[test]
+    fn a_second_begin_and_a_foreign_frame_and_a_tick_before_the_hello_do_nothing() {
+        let mut store = InMemoryClusterReplication::new();
+        let mut engine = ReplicationEngine::new("aa", "bb");
+        let first = engine.begin(&mut store, 100);
+        assert_eq!(first.frames.len(), 1);
+        let second = engine.begin(&mut store, 100);
+        assert!(second.frames.is_empty(), "begin is a once-only step");
+        // No peer hello yet: the tick sends nothing.
+        let tick = engine.tick(&mut store, 200);
+        assert!(tick.frames.is_empty());
+        // A frame of another lane is not ours.
+        handshake(&mut engine, &mut store);
+        let out = engine.on_frame(&Frame::Ping, &mut store, 300);
+        assert!(out.frames.is_empty() && !out.close && out.refuse.is_none());
+        // A quiescent store sends its four digests once.
+        let out = engine.tick(&mut store, 400);
+        assert_eq!(out.frames.len(), 4);
+        let again = engine.tick(&mut store, 500);
+        assert!(again.frames.is_empty(), "the digests are not repeated");
+    }
+
+    #[test]
+    fn the_notes_cap_keeps_the_newest_entries() {
+        let mut engine = ReplicationEngine::new("aa", "bb");
+        for index in 0..70 {
+            engine.note(format!("note {index}"));
+        }
+        let notes = engine.notes();
+        assert_eq!(notes.len(), 64);
+        assert_eq!(notes.last().map(String::as_str), Some("note 69"));
+        assert_eq!(notes.first().map(String::as_str), Some("note 6"));
+    }
+
+    #[test]
+    fn malformed_rep_records_chunks_and_digests_fail_the_lane() {
+        let malformed = |build: &dyn Fn() -> Vec<Frame>| {
+            let mut store = InMemoryClusterReplication::new();
+            let mut engine = ReplicationEngine::new("aa", "bb");
+            handshake(&mut engine, &mut store);
+            let mut closed = false;
+            for frame in build() {
+                let out = engine.on_frame(&frame, &mut store, 200);
+                closed |= out.close;
+            }
+            assert!(closed && engine.is_failed(), "the lane stops in an error");
+            // A failed lane answers every further frame with a close.
+            let again = engine.on_frame(
+                &Frame::RepHello {
+                    rep: REP_VERSION,
+                    applied_seq: 0,
+                },
+                &mut store,
+                300,
+            );
+            assert!(again.close && again.frames.is_empty());
+        };
+
+        // An unknown kind word or op word.
+        malformed(&|| {
+            vec![Frame::RepRecord {
+                seq: 1,
+                kind: "nope".to_string(),
+                entity_id: "x".to_string(),
+                hlc: hlc_to_wire(&hlc(1, 0, "bb")),
+                op: "upsert".to_string(),
+                byte_len: 1,
+            }]
+        });
+        malformed(&|| {
+            vec![Frame::RepRecord {
+                seq: 1,
+                kind: "setting".to_string(),
+                entity_id: "ftp_w".to_string(),
+                hlc: hlc_to_wire(&hlc(1, 0, "bb")),
+                op: "zap".to_string(),
+                byte_len: 4,
+            }]
+        });
+        // An upsert of zero bytes.
+        malformed(&|| {
+            vec![Frame::RepRecord {
+                seq: 1,
+                kind: "setting".to_string(),
+                entity_id: "ftp_w".to_string(),
+                hlc: hlc_to_wire(&hlc(1, 0, "bb")),
+                op: "upsert".to_string(),
+                byte_len: 0,
+            }]
+        });
+        // An unknown digest kind.
+        malformed(&|| {
+            vec![Frame::RepDigest {
+                kind: "nope".to_string(),
+                count: 0,
+                newest_hlc: None,
+            }]
+        });
+        let record = |byte_len: u32| Frame::RepRecord {
+            seq: 7,
+            kind: "setting".to_string(),
+            entity_id: "ftp_w".to_string(),
+            hlc: hlc_to_wire(&hlc(1, 0, "bb")),
+            op: "upsert".to_string(),
+            byte_len,
+        };
+        // A chunk with total 0, an index past the total, a changed total.
+        malformed(&|| {
+            vec![
+                record(4),
+                Frame::RepChunk {
+                    seq: 7,
+                    index: 0,
+                    total: 0,
+                    hex: hex_encode(b"292!"),
+                },
+            ]
+        });
+        malformed(&|| {
+            vec![
+                record(4),
+                Frame::RepChunk {
+                    seq: 7,
+                    index: 1,
+                    total: 1,
+                    hex: hex_encode(b"292!"),
+                },
+            ]
+        });
+        malformed(&|| {
+            vec![
+                record(4),
+                Frame::RepChunk {
+                    seq: 7,
+                    index: 0,
+                    total: 2,
+                    hex: hex_encode(b"29"),
+                },
+                Frame::RepChunk {
+                    seq: 7,
+                    index: 1,
+                    total: 3,
+                    hex: hex_encode(b"2!"),
+                },
+            ]
+        });
+        // A chunk that is not hex, and one longer than a chunk may be.
+        malformed(&|| {
+            vec![
+                record(4),
+                Frame::RepChunk {
+                    seq: 7,
+                    index: 0,
+                    total: 1,
+                    hex: "zz".to_string(),
+                },
+            ]
+        });
+        malformed(&|| {
+            let big = vec![b'a'; REP_CHUNK_RAW_BYTES + 1];
+            vec![
+                record(big.len() as u32),
+                Frame::RepChunk {
+                    seq: 7,
+                    index: 0,
+                    total: 1,
+                    hex: hex_encode(&big),
+                },
+            ]
+        });
+        // A chunk shorter than the announced length.
+        malformed(&|| {
+            vec![
+                record(4),
+                Frame::RepChunk {
+                    seq: 7,
+                    index: 0,
+                    total: 1,
+                    hex: hex_encode(b"29"),
+                },
+            ]
+        });
+    }
+
+    #[test]
+    fn a_failing_store_ends_the_lane_in_every_step() {
+        // begin: the seed fails.
+        let mut store = FlakyStore::new();
+        store.fail.set("seed");
+        let mut engine = ReplicationEngine::new("aa", "bb");
+        let out = engine.begin(&mut store, 100);
+        assert!(out.close && engine.is_failed());
+
+        // on_frame(RepHello): the window read fails.
+        let mut store = FlakyStore::new();
+        let mut engine = ReplicationEngine::new("aa", "bb");
+        handshake(&mut engine, &mut store);
+        store.fail.set("changes");
+        let out = engine.on_frame(
+            &Frame::RepHello {
+                rep: REP_VERSION,
+                applied_seq: 0,
+            },
+            &mut store,
+            200,
+        );
+        assert!(out.close && engine.is_failed());
+
+        // on_frame(RepRecord delete): the delete apply fails.
+        let mut store = FlakyStore::new();
+        let mut engine = ReplicationEngine::new("aa", "bb");
+        handshake(&mut engine, &mut store);
+        store.fail.set("delete");
+        let out = engine.on_frame(
+            &Frame::RepRecord {
+                seq: 2,
+                kind: "template".to_string(),
+                entity_id: "own-1".to_string(),
+                hlc: hlc_to_wire(&hlc(5_000, 0, "bb")),
+                op: "delete".to_string(),
+                byte_len: 0,
+            },
+            &mut store,
+            200,
+        );
+        assert!(out.close && engine.is_failed());
+
+        // on_frame(RepChunk): the upsert apply fails.
+        let mut store = FlakyStore::new();
+        let mut engine = ReplicationEngine::new("aa", "bb");
+        handshake(&mut engine, &mut store);
+        store.fail.set("apply");
+        let _ = engine.on_frame(
+            &Frame::RepRecord {
+                seq: 3,
+                kind: "setting".to_string(),
+                entity_id: "ftp_w".to_string(),
+                hlc: hlc_to_wire(&hlc(5_000, 0, "bb")),
+                op: "upsert".to_string(),
+                byte_len: 3,
+            },
+            &mut store,
+            200,
+        );
+        let out = engine.on_frame(
+            &Frame::RepChunk {
+                seq: 3,
+                index: 0,
+                total: 1,
+                hex: hex_encode(b"292"),
+            },
+            &mut store,
+            200,
+        );
+        assert!(out.close && engine.is_failed());
+
+        // tick: the payload read, the seed, the window and the digest fail.
+        let mut store = FlakyStore::new();
+        let mut engine = ReplicationEngine::new("aa", "bb");
+        handshake(&mut engine, &mut store);
+        store
+            .inner
+            .write_local(EntityKind::Setting, "ftp_w", b"292", &hlc(1_000, 0, "aa"));
+        store.fail.set("record");
+        let out = engine.tick(&mut store, 200);
+        assert!(out.close && engine.is_failed());
+
+        let mut store = FlakyStore::new();
+        let mut engine = ReplicationEngine::new("aa", "bb");
+        handshake(&mut engine, &mut store);
+        store.fail.set("changes");
+        let out = engine.tick(&mut store, 200);
+        assert!(out.close && engine.is_failed());
+
+        let mut store = FlakyStore::new();
+        let mut engine = ReplicationEngine::new("aa", "bb");
+        handshake(&mut engine, &mut store);
+        store.fail.set("seed");
+        let out = engine.tick(&mut store, 200);
+        assert!(out.close && engine.is_failed());
+
+        let mut store = FlakyStore::new();
+        let mut engine = ReplicationEngine::new("aa", "bb");
+        handshake(&mut engine, &mut store);
+        store.fail.set("digest");
+        let out = engine.tick(&mut store, 200);
+        assert!(out.close && engine.is_failed());
+    }
+
+    #[test]
+    fn a_record_that_appears_after_the_handshake_travels_on_the_next_tick_and_a_cursor_past_it_skips_it()
+     {
+        // A record that appears between two ticks is stamped by the seed and
+        // sent at once.
+        let mut store = FlakyStore::new();
+        let mut engine = ReplicationEngine::new("aa", "bb");
+        handshake(&mut engine, &mut store);
+        let quiet = engine.tick(&mut store, 200);
+        assert_eq!(quiet.frames.len(), 4, "only the digests of the empty store");
+        store.fail.set("seed-add");
+        let out = engine.tick(&mut store, 300);
+        assert!(
+            out.frames
+                .iter()
+                .any(|frame| matches!(frame, Frame::RepRecord { .. })),
+            "the newly stamped record is sent: {:?}",
+            out.frames
+        );
+        assert!(
+            out.frames
+                .iter()
+                .any(|frame| matches!(frame, Frame::RepChunk { .. }))
+        );
+        // The fake reports the same chain whatever the cursor asks for: the
+        // rows at or below the send cursor are skipped, not re-sent.
+        store.fail.set("all-changes");
+        let again = engine.tick(&mut store, 400);
+        assert!(
+            !again
+                .frames
+                .iter()
+                .any(|frame| matches!(frame, Frame::RepRecord { .. })),
+            "nothing is sent twice: {:?}",
+            again.frames
+        );
+    }
+
+    #[test]
+    fn a_chunk_gap_inside_a_total_fails_the_lane() {
+        let mut store = InMemoryClusterReplication::new();
+        let mut engine = ReplicationEngine::new("aa", "bb");
+        handshake(&mut engine, &mut store);
+        let record = Frame::RepRecord {
+            seq: 7,
+            kind: "setting".to_string(),
+            entity_id: "ftp_w".to_string(),
+            hlc: hlc_to_wire(&hlc(1, 0, "bb")),
+            op: "upsert".to_string(),
+            byte_len: 4,
+        };
+        let _ = engine.on_frame(&record, &mut store, 200);
+        // Two chunks announced for a total of two, but with the indices 0 and
+        // 2: the set of chunks is complete in count only.
+        let _ = engine.on_frame(
+            &Frame::RepChunk {
+                seq: 7,
+                index: 0,
+                total: 2,
+                hex: hex_encode(b"29"),
+            },
+            &mut store,
+            200,
+        );
+        let out = engine.on_frame(
+            &Frame::RepChunk {
+                seq: 7,
+                index: 2,
+                total: 2,
+                hex: hex_encode(b"2!"),
+            },
+            &mut store,
+            200,
+        );
+        assert!(out.close && engine.is_failed());
+        assert_eq!(
+            store.cursor_of("bb").unwrap().state,
+            ReplicationState::Blocked
+        );
+    }
+}

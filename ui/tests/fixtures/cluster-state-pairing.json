@@ -25,6 +25,6 @@
     "validForMs": 84000,
     "rollsInMs": 12000
   },
-  "protocolVersion": 1,
-  "dataVersion": 35
+  "protocolVersion": 2,
+  "dataVersion": 36
 }

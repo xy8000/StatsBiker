@@ -48,6 +48,7 @@
 #![forbid(unsafe_code)]
 
 mod cluster;
+mod cluster_replication;
 mod db;
 mod duplicates;
 mod export;

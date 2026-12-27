@@ -259,7 +259,48 @@ struct Document {
     /// reason.
     #[serde(default)]
     sync_athlete_value_proposals: Option<Vec<SyncAthleteValueProposalRow>>,
+    /// Format 3 (replication plan §4.7): the replication metadata and the
+    /// tombstones (`cluster_replication_meta`, `cluster_replication_tombstones`,
+    /// migration 36). A format-1/2 document carries no such section and
+    /// restores with both tables empty; the cursor and the replaced-value rows
+    /// are device-local and never travel (§9.2).
+    #[serde(default)]
+    cluster_replication: Option<ClusterReplicationSection>,
     templates: Vec<TemplateRow>,
+}
+
+/// Format 3: the two replication sections that travel with the device copy.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ClusterReplicationSection {
+    #[serde(default)]
+    meta: Vec<ClusterReplicationMetaRow>,
+    #[serde(default)]
+    tombstones: Vec<ClusterReplicationTombstoneRow>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ClusterReplicationMetaRow {
+    entity_kind: String,
+    entity_id: String,
+    hlc_phys_ms: i64,
+    hlc_logical: i64,
+    origin_device_id: String,
+    local_seq: i64,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ClusterReplicationTombstoneRow {
+    entity_kind: String,
+    entity_id: String,
+    hlc_phys_ms: i64,
+    hlc_logical: i64,
+    origin_device_id: String,
+    local_seq: i64,
+    deleted_at_ms: i64,
+    reason: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -709,9 +750,9 @@ fn parse_document(document: &str) -> Result<Document, PortError> {
              ({FULL_STORE_FORMAT_VERSION}); nothing was written"
         )));
     }
-    if version != 1 && version != 2 {
+    if !(1..=3).contains(&version) {
         return Err(PortError::Store(format!(
-            "restore refused: unsupported format_version {version}; this build reads 1 and 2; \
+            "restore refused: unsupported format_version {version}; this build reads 1, 2 and 3; \
              nothing was written"
         )));
     }
@@ -726,6 +767,7 @@ fn parse_document(document: &str) -> Result<Document, PortError> {
 
 fn validate_document(document: &Document) -> Result<(), PortError> {
     check_one_row_id(document.settings.id, "settings")?;
+    validate_cluster_replication(document)?;
     if let Some(seed) = &document.library_seed
         && seed.id != 1
     {
@@ -916,6 +958,75 @@ fn required_section<'a, T>(value: &'a Option<Vec<T>>, name: &str) -> Result<&'a 
 /// Write every section inside the open transaction. The order follows the
 /// foreign keys: tombstones before rides (a deleted ride id may never be
 /// reused), rides before everything naming a ride, merges after rides.
+/// Validate the format-3 replication section: the four kind words, a
+/// non-empty entity id, non-negative HLC fields, `local_seq >= 1` and unique
+/// sequences across both tables (they are one chain).
+fn validate_cluster_replication(document: &Document) -> Result<(), PortError> {
+    let Some(replication) = &document.cluster_replication else {
+        return Ok(());
+    };
+    let mut seen: std::collections::BTreeSet<i64> = std::collections::BTreeSet::new();
+    let kinds = ["ride", "setting", "template", "planned"];
+    for row in &replication.meta {
+        if !kinds.contains(&row.entity_kind.as_str()) {
+            return Err(restore_error(format!(
+                "cluster_replication.meta carries the unknown entity_kind {:?}",
+                row.entity_kind
+            )));
+        }
+        if row.entity_id.trim().is_empty() {
+            return Err(restore_error(
+                "cluster_replication.meta carries an empty entity_id".to_string(),
+            ));
+        }
+        if row.hlc_phys_ms < 0 || row.hlc_logical < 0 || row.local_seq < 1 {
+            return Err(restore_error(format!(
+                "cluster_replication.meta row {} has a negative HLC or a local_seq below 1",
+                row.entity_id
+            )));
+        }
+        if !seen.insert(row.local_seq) {
+            return Err(restore_error(format!(
+                "cluster_replication carries local_seq {} twice",
+                row.local_seq
+            )));
+        }
+    }
+    for row in &replication.tombstones {
+        if !kinds.contains(&row.entity_kind.as_str()) {
+            return Err(restore_error(format!(
+                "cluster_replication.tombstones carries the unknown entity_kind {:?}",
+                row.entity_kind
+            )));
+        }
+        if row.entity_id.trim().is_empty() {
+            return Err(restore_error(
+                "cluster_replication.tombstones carries an empty entity_id".to_string(),
+            ));
+        }
+        if row.hlc_phys_ms < 0 || row.hlc_logical < 0 || row.local_seq < 1 || row.deleted_at_ms < 0
+        {
+            return Err(restore_error(format!(
+                "cluster_replication.tombstones row {} has a negative field or a local_seq below 1",
+                row.entity_id
+            )));
+        }
+        if !["athlete", "retention"].contains(&row.reason.as_str()) {
+            return Err(restore_error(format!(
+                "cluster_replication.tombstones row {} carries the unknown reason {:?}",
+                row.entity_id, row.reason
+            )));
+        }
+        if !seen.insert(row.local_seq) {
+            return Err(restore_error(format!(
+                "cluster_replication carries local_seq {} twice",
+                row.local_seq
+            )));
+        }
+    }
+    Ok(())
+}
+
 fn write_sections(tx: &Transaction<'_>, document: &Document) -> Result<(), PortError> {
     write_settings(tx, &document.settings)?;
     for row in &document.source_priority {
@@ -988,6 +1099,47 @@ fn write_sections(tx: &Transaction<'_>, document: &Document) -> Result<(), PortE
             params![row.ride_id, row.merged_into, row.merged_at_ms],
         )
         .map_err(db_error)?;
+    }
+    // Format 3 (replication plan §4.7): the replication metadata and the
+    // tombstones of the copied device. They go in after the rides and the
+    // ride tombstones — the tables are empty on the fresh restore target, so
+    // the copy carries the HLC order and the deleted rides of its origin.
+    if let Some(replication) = &document.cluster_replication {
+        for row in &replication.meta {
+            tx.execute(
+                "INSERT INTO cluster_replication_meta \
+                 (entity_kind, entity_id, hlc_phys_ms, hlc_logical, origin_device_id, local_seq) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    row.entity_kind,
+                    row.entity_id,
+                    row.hlc_phys_ms,
+                    row.hlc_logical,
+                    row.origin_device_id,
+                    row.local_seq
+                ],
+            )
+            .map_err(db_error)?;
+        }
+        for row in &replication.tombstones {
+            tx.execute(
+                "INSERT INTO cluster_replication_tombstones \
+                 (entity_kind, entity_id, hlc_phys_ms, hlc_logical, origin_device_id, \
+                  local_seq, deleted_at_ms, reason) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![
+                    row.entity_kind,
+                    row.entity_id,
+                    row.hlc_phys_ms,
+                    row.hlc_logical,
+                    row.origin_device_id,
+                    row.local_seq,
+                    row.deleted_at_ms,
+                    row.reason
+                ],
+            )
+            .map_err(db_error)?;
+        }
     }
 
     let sync = sync_sections(document)?;
@@ -1426,6 +1578,29 @@ fn write_ride(tx: &Transaction<'_>, ride: &RideRow) -> Result<(), PortError> {
         .map_err(db_error)?;
     }
     Ok(())
+}
+
+/// Write one replicated ride payload (the full-store document §5 form of one
+/// ride) into the open transaction — the remote apply of the cluster
+/// replication (replication plan §4.3). The payload's own header must name
+/// `ride_id`: a payload of another ride is refused, never written.
+pub(crate) fn write_ride_payload(
+    tx: &Transaction<'_>,
+    payload: &[u8],
+    ride_id: &str,
+) -> Result<(), PortError> {
+    let ride: RideRow = serde_json::from_slice(payload).map_err(|error| {
+        PortError::Store(format!(
+            "cluster replication: the ride payload of {ride_id} does not parse: {error}"
+        ))
+    })?;
+    if ride.header.ride_id != ride_id {
+        return Err(PortError::Store(format!(
+            "cluster replication: the ride payload names {} instead of {ride_id}",
+            ride.header.ride_id
+        )));
+    }
+    write_ride(tx, &ride)
 }
 
 // --- content-hash verification (DATA-10) ----------------------------------- #

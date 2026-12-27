@@ -87,6 +87,15 @@ impl StoreExportPort for FullStoreExport<'_> {
         doc.insert("rides".to_string(), export_rides(&tx)?);
         doc.insert("ride_merges".to_string(), export_ride_merges(&tx)?);
         doc.insert("ride_deletions".to_string(), export_ride_deletions(&tx)?);
+        // Format 3 (replication plan §4.7): the replication metadata and the
+        // tombstones travel with the device copy — a device restored as a
+        // copy would otherwise lose its HLC order and accept older values or
+        // deleted rides again. Cursors and replaced values stay device-local
+        // (§9.2).
+        doc.insert(
+            "cluster_replication".to_string(),
+            export_cluster_replication(&tx)?,
+        );
         // Format 2 (BE-71, D-V4-13): the sync tables. Every column is
         // emitted; no column of the store can hold a credential key — the
         // credential section carries the keystore reference, the last four
@@ -328,14 +337,43 @@ fn export_last_ridden(conn: &Connection) -> Result<Value, PortError> {
 }
 
 fn export_rides(conn: &Connection) -> Result<Value, PortError> {
-    let headers = rows(
+    let ids = rows(
+        conn,
+        "SELECT ride_id FROM ride_headers ORDER BY started_at_ms ASC, ride_id ASC",
+        &[],
+        &[col("ride_id", Kind::Text)],
+    )?;
+    let mut rides = Vec::with_capacity(ids.len());
+    for header in ids {
+        let ride_id = header
+            .get("ride_id")
+            .and_then(Value::as_str)
+            .expect("the id row carries its ride_id")
+            .to_string();
+        if let Some(ride) = export_one_ride(conn, &ride_id)? {
+            rides.push(ride);
+        }
+    }
+    Ok(Value::Array(rides))
+}
+
+/// One ride in the form of the full-store document §5: the header and every
+/// ride set (devices, device roles, interventions, samples, gaps, connection
+/// log, plan, finalisation, HR-zone times). `None` when the ride is not in
+/// the store. The cluster replication sends this document as a ride's
+/// payload (replication plan §4.3).
+pub(crate) fn export_one_ride(
+    conn: &Connection,
+    ride_id: &str,
+) -> Result<Option<Value>, PortError> {
+    let header = opt_row(
         conn,
         "SELECT ride_id, schema_version, started_at_ms, base_ftp_w, start_scale_n, \
                 step_count, effective_ftp_w, zone_model, max_hr_bpm, start_mode, \
                 start_mode_source, max_hr_source, free_ride, plan_checksum, import_source, \
                 import_activity_id, import_format \
-         FROM ride_headers ORDER BY started_at_ms ASC, ride_id ASC",
-        &[],
+         FROM ride_headers WHERE ride_id = ?1",
+        params![ride_id],
         &[
             col("ride_id", Kind::Text),
             col("schema_version", Kind::Int),
@@ -356,151 +394,184 @@ fn export_rides(conn: &Connection) -> Result<Value, PortError> {
             col("import_format", Kind::OptText),
         ],
     )?;
+    let Some(header) = header else {
+        return Ok(None);
+    };
+    let mut ride = Map::new();
+    ride.insert("header".to_string(), header);
+    ride.insert(
+        "devices".to_string(),
+        Value::Array(rows(
+            conn,
+            "SELECT ride_id, ordinal, device_id, device_name FROM ride_devices \
+             WHERE ride_id = ?1 ORDER BY ordinal ASC",
+            params![ride_id],
+            &[
+                col("ride_id", Kind::Text),
+                col("ordinal", Kind::Int),
+                col("device_id", Kind::Text),
+                col("device_name", Kind::Text),
+            ],
+        )?),
+    );
+    ride.insert(
+        "device_roles".to_string(),
+        Value::Array(rows(
+            conn,
+            "SELECT ride_id, device_id, ordinal, role FROM ride_device_roles \
+             WHERE ride_id = ?1 ORDER BY device_id ASC, ordinal ASC, role ASC",
+            params![ride_id],
+            &[
+                col("ride_id", Kind::Text),
+                col("device_id", Kind::Text),
+                col("ordinal", Kind::Int),
+                col("role", Kind::Text),
+            ],
+        )?),
+    );
+    ride.insert(
+        "interventions".to_string(),
+        Value::Array(rows(
+            conn,
+            "SELECT id, ride_id, at_ms, block_index, kind, lead_in_ms, to_mode, \
+                    step_count, effective_ftp_w, ended_by, source_metric, \
+                    from_device_id, to_device_id \
+             FROM ride_interventions WHERE ride_id = ?1 ORDER BY id ASC",
+            params![ride_id],
+            &[
+                col("id", Kind::Int),
+                col("ride_id", Kind::Text),
+                col("at_ms", Kind::Int),
+                col("block_index", Kind::Int),
+                col("kind", Kind::Text),
+                col("lead_in_ms", Kind::OptInt),
+                col("to_mode", Kind::OptText),
+                col("step_count", Kind::OptInt),
+                col("effective_ftp_w", Kind::OptInt),
+                col("ended_by", Kind::OptText),
+                col("source_metric", Kind::OptText),
+                col("from_device_id", Kind::OptText),
+                col("to_device_id", Kind::OptText),
+            ],
+        )?),
+    );
+    ride.insert(
+        "samples".to_string(),
+        Value::Array(rows(
+            conn,
+            "SELECT ride_id, seq, at_ms, device_id, metric, power_w, cadence_rpm, \
+                    heart_rate_bpm, speed_kmh \
+             FROM ride_samples WHERE ride_id = ?1 ORDER BY seq ASC",
+            params![ride_id],
+            &[
+                col("ride_id", Kind::Text),
+                col("seq", Kind::Int),
+                col("at_ms", Kind::Int),
+                col("device_id", Kind::Text),
+                col("metric", Kind::Text),
+                col("power_w", Kind::OptInt),
+                col("cadence_rpm", Kind::OptInt),
+                col("heart_rate_bpm", Kind::OptInt),
+                col("speed_kmh", Kind::OptInt),
+            ],
+        )?),
+    );
+    ride.insert(
+        "gaps".to_string(),
+        Value::Array(rows(
+            conn,
+            "SELECT id, ride_id, source_device_id, source_metric, start_ms, end_ms, \
+                    cause, expected_period_ms \
+             FROM ride_gaps WHERE ride_id = ?1 ORDER BY id ASC",
+            params![ride_id],
+            &[
+                col("id", Kind::Int),
+                col("ride_id", Kind::Text),
+                col("source_device_id", Kind::Text),
+                col("source_metric", Kind::Text),
+                col("start_ms", Kind::Int),
+                col("end_ms", Kind::Int),
+                col("cause", Kind::Text),
+                col("expected_period_ms", Kind::Int),
+            ],
+        )?),
+    );
+    ride.insert(
+        "connection_log".to_string(),
+        Value::Array(rows(
+            conn,
+            "SELECT id, ride_id, at_ms, kind, fields FROM ride_connection_log \
+             WHERE ride_id = ?1 ORDER BY id ASC",
+            params![ride_id],
+            &[
+                col("id", Kind::Int),
+                col("ride_id", Kind::Text),
+                col("at_ms", Kind::Int),
+                col("kind", Kind::Text),
+                col("fields", Kind::Text),
+            ],
+        )?),
+    );
+    ride.insert("plan".to_string(), export_ride_plan(conn, ride_id)?);
+    ride.insert(
+        "finalisation".to_string(),
+        export_finalisation(conn, ride_id)?,
+    );
+    ride.insert(
+        "hr_zone_times".to_string(),
+        Value::Array(rows(
+            conn,
+            "SELECT ride_id, zone_index, duration_ms FROM ride_hr_zone_times \
+             WHERE ride_id = ?1 ORDER BY zone_index ASC",
+            params![ride_id],
+            &[
+                col("ride_id", Kind::Text),
+                col("zone_index", Kind::Int),
+                col("duration_ms", Kind::Int),
+            ],
+        )?),
+    );
+    Ok(Some(Value::Object(ride)))
+}
 
-    let mut rides = Vec::with_capacity(headers.len());
-    for header in headers {
-        let ride_id = header
-            .get("ride_id")
-            .and_then(Value::as_str)
-            .expect("the header row carries its ride_id")
-            .to_string();
-        let mut ride = Map::new();
-        ride.insert("header".to_string(), header);
-        ride.insert(
-            "devices".to_string(),
-            Value::Array(rows(
-                conn,
-                "SELECT ride_id, ordinal, device_id, device_name FROM ride_devices \
-                 WHERE ride_id = ?1 ORDER BY ordinal ASC",
-                params![ride_id],
-                &[
-                    col("ride_id", Kind::Text),
-                    col("ordinal", Kind::Int),
-                    col("device_id", Kind::Text),
-                    col("device_name", Kind::Text),
-                ],
-            )?),
-        );
-        ride.insert(
-            "device_roles".to_string(),
-            Value::Array(rows(
-                conn,
-                "SELECT ride_id, device_id, ordinal, role FROM ride_device_roles \
-                 WHERE ride_id = ?1 ORDER BY device_id ASC, ordinal ASC, role ASC",
-                params![ride_id],
-                &[
-                    col("ride_id", Kind::Text),
-                    col("device_id", Kind::Text),
-                    col("ordinal", Kind::Int),
-                    col("role", Kind::Text),
-                ],
-            )?),
-        );
-        ride.insert(
-            "interventions".to_string(),
-            Value::Array(rows(
-                conn,
-                "SELECT id, ride_id, at_ms, block_index, kind, lead_in_ms, to_mode, \
-                        step_count, effective_ftp_w, ended_by, source_metric, \
-                        from_device_id, to_device_id \
-                 FROM ride_interventions WHERE ride_id = ?1 ORDER BY id ASC",
-                params![ride_id],
-                &[
-                    col("id", Kind::Int),
-                    col("ride_id", Kind::Text),
-                    col("at_ms", Kind::Int),
-                    col("block_index", Kind::Int),
-                    col("kind", Kind::Text),
-                    col("lead_in_ms", Kind::OptInt),
-                    col("to_mode", Kind::OptText),
-                    col("step_count", Kind::OptInt),
-                    col("effective_ftp_w", Kind::OptInt),
-                    col("ended_by", Kind::OptText),
-                    col("source_metric", Kind::OptText),
-                    col("from_device_id", Kind::OptText),
-                    col("to_device_id", Kind::OptText),
-                ],
-            )?),
-        );
-        ride.insert(
-            "samples".to_string(),
-            Value::Array(rows(
-                conn,
-                "SELECT ride_id, seq, at_ms, device_id, metric, power_w, cadence_rpm, \
-                        heart_rate_bpm, speed_kmh \
-                 FROM ride_samples WHERE ride_id = ?1 ORDER BY seq ASC",
-                params![ride_id],
-                &[
-                    col("ride_id", Kind::Text),
-                    col("seq", Kind::Int),
-                    col("at_ms", Kind::Int),
-                    col("device_id", Kind::Text),
-                    col("metric", Kind::Text),
-                    col("power_w", Kind::OptInt),
-                    col("cadence_rpm", Kind::OptInt),
-                    col("heart_rate_bpm", Kind::OptInt),
-                    col("speed_kmh", Kind::OptInt),
-                ],
-            )?),
-        );
-        ride.insert(
-            "gaps".to_string(),
-            Value::Array(rows(
-                conn,
-                "SELECT id, ride_id, source_device_id, source_metric, start_ms, end_ms, \
-                        cause, expected_period_ms \
-                 FROM ride_gaps WHERE ride_id = ?1 ORDER BY id ASC",
-                params![ride_id],
-                &[
-                    col("id", Kind::Int),
-                    col("ride_id", Kind::Text),
-                    col("source_device_id", Kind::Text),
-                    col("source_metric", Kind::Text),
-                    col("start_ms", Kind::Int),
-                    col("end_ms", Kind::Int),
-                    col("cause", Kind::Text),
-                    col("expected_period_ms", Kind::Int),
-                ],
-            )?),
-        );
-        ride.insert(
-            "connection_log".to_string(),
-            Value::Array(rows(
-                conn,
-                "SELECT id, ride_id, at_ms, kind, fields FROM ride_connection_log \
-                 WHERE ride_id = ?1 ORDER BY id ASC",
-                params![ride_id],
-                &[
-                    col("id", Kind::Int),
-                    col("ride_id", Kind::Text),
-                    col("at_ms", Kind::Int),
-                    col("kind", Kind::Text),
-                    col("fields", Kind::Text),
-                ],
-            )?),
-        );
-        ride.insert("plan".to_string(), export_ride_plan(conn, &ride_id)?);
-        ride.insert(
-            "finalisation".to_string(),
-            export_finalisation(conn, &ride_id)?,
-        );
-        ride.insert(
-            "hr_zone_times".to_string(),
-            Value::Array(rows(
-                conn,
-                "SELECT ride_id, zone_index, duration_ms FROM ride_hr_zone_times \
-                 WHERE ride_id = ?1 ORDER BY zone_index ASC",
-                params![ride_id],
-                &[
-                    col("ride_id", Kind::Text),
-                    col("zone_index", Kind::Int),
-                    col("duration_ms", Kind::Int),
-                ],
-            )?),
-        );
-        rides.push(Value::Object(ride));
-    }
-    Ok(Value::Array(rides))
+/// Format 3 (replication plan §4.7): the replication metadata and the
+/// tombstones — one object per table, ordered by `local_seq` so the dump is
+/// byte-identical between two dumps of the same store. The cursor and the
+/// replaced-value rows stay device-local (§9.2).
+fn export_cluster_replication(conn: &Connection) -> Result<Value, PortError> {
+    Ok(json!({
+        "meta": rows(
+            conn,
+            "SELECT entity_kind, entity_id, hlc_phys_ms, hlc_logical, origin_device_id, \
+                    local_seq FROM cluster_replication_meta ORDER BY local_seq ASC",
+            &[],
+            &[
+                col("entity_kind", Kind::Text),
+                col("entity_id", Kind::Text),
+                col("hlc_phys_ms", Kind::Int),
+                col("hlc_logical", Kind::Int),
+                col("origin_device_id", Kind::Text),
+                col("local_seq", Kind::Int),
+            ],
+        )?,
+        "tombstones": rows(
+            conn,
+            "SELECT entity_kind, entity_id, hlc_phys_ms, hlc_logical, origin_device_id, \
+                    local_seq, deleted_at_ms, reason \
+             FROM cluster_replication_tombstones ORDER BY local_seq ASC",
+            &[],
+            &[
+                col("entity_kind", Kind::Text),
+                col("entity_id", Kind::Text),
+                col("hlc_phys_ms", Kind::Int),
+                col("hlc_logical", Kind::Int),
+                col("origin_device_id", Kind::Text),
+                col("local_seq", Kind::Int),
+                col("deleted_at_ms", Kind::Int),
+                col("reason", Kind::Text),
+            ],
+        )?,
+    }))
 }
 
 fn export_ride_plan(conn: &Connection, ride_id: &str) -> Result<Value, PortError> {

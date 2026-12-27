@@ -1,4 +1,4 @@
-# StatsBiker — full-store export format (version 2)
+# StatsBiker — full-store export format (version 3)
 
 **Status:** format 1 shipped with v0.2 (BE-43, DATA-12, Q34 = a) · format 2 shipped with v0.4 (BE-71, D-V4-13, DATA-12/DATA-10) · **Date:** 2026-12-24
 **Port:** `StoreExportPort` in `sb-ports`, implemented by `FullStoreExport` in `sb-adapter-store`
@@ -33,7 +33,7 @@ An object with exactly these keys (keys appear in lexicographic order; the logic
 
 | Key | Type | Content |
 |---|---|---|
-| `format_version` | number | `2` — the version of this format (`FULL_STORE_FORMAT_VERSION`). |
+| `format_version` | number | `3` — the version of this format (`FULL_STORE_FORMAT_VERSION`). |
 | `settings` | object | The single `settings` row, all twelve columns (§4.1). |
 | `source_priority` | array | The per-metric device ordering (`source_priority`, §4.2), ordered `metric ASC, rank ASC`. |
 | `remembered_devices` | array | The remembered devices (`remembered_devices`, §4.3), ordered `position ASC`. |
@@ -45,6 +45,7 @@ An object with exactly these keys (keys appear in lexicographic order; the logic
 | `rides` | array | Every stored ride head (`ride_headers`, §5), ordered `started_at_ms ASC, ride_id ASC`. Rides whose rows were deleted through BE-42's confirmed path are gone; their tombstones are in `ride_deletions`. |
 | `ride_merges` | array | The duplicate-merge rows (`ride_merges`, §6.1), ordered `ride_id ASC`. |
 | `ride_deletions` | array | The insert-only deletion tombstones (`ride_deletions`, §6.2), ordered `deleted_at_ms ASC, ride_id ASC`. |
+| `cluster_replication` | object | The cluster replication metadata and its tombstones (`cluster_replication_meta`, `cluster_replication_tombstones`, §7.14, format 3): `{"meta": […], "tombstones": […]}` — they travel with the device copy so a restored device keeps its HLC order and its deleted rides. The cursor and the replaced-value rows stay device-local (§9.2). |
 | `sync_switches` | array | The four switches per destination (`sync_switches`, §7.1), ordered `destination ASC`. Empty when no switch was ever written. |
 | `sync_field_mapping` | array | The per-destination field mapping (`sync_field_mapping`, §7.9, BE-81, SYNC-12), ordered `destination ASC`. Empty when no mapping was ever written (a missing row reads as the drawn defaults). |
 | `sync_queue` | array | The waiting upload work per ride and destination (`sync_queue`, §7.2), ordered `destination ASC, queued_at_ms ASC, ride_id ASC`. |
@@ -85,6 +86,8 @@ Every stored table of the database maps onto exactly one place in this document,
 | `ride_hr_zone_times` | `rides[].hr_zone_times[]` |
 | `ride_merges` | `ride_merges[]` |
 | `ride_deletions` | `ride_deletions[]` |
+| `cluster_replication_meta` | `cluster_replication.meta[]` |
+| `cluster_replication_tombstones` | `cluster_replication.tombstones[]` |
 | `sync_switches` | `sync_switches[]` |
 | `sync_field_mapping` | `sync_field_mapping[]` |
 | `sync_queue` | `sync_queue[]` |
@@ -102,6 +105,8 @@ Every stored table of the database maps onto exactly one place in this document,
 The template files are the one stored thing that is not a SQL table (§8).
 
 **Format 1 carried migrations 1–19 and no sync section.** Format 2 (BE-71, D-V4-13) keeps every format-1 section unchanged and adds the eight sync sections of §7 — the tables of migrations 20 (`sync_switches`), 21 (`sync_queue`, `ride_sync_state`, `sync_audit_log`), 22 (`sync_credentials`), 23 (`ride_sync_conflicts`, `ride_sync_conflict_fields`) and 25 (`sync_remote_checks`); BE-81 (SYNC-12) adds the ninth, `sync_field_mapping` (migration 31). A store with no sync rows (a store in format 1's shape) dumps as a valid format-2 document with those nine sections as empty arrays. A format-2 document written before BE-81 carries no `sync_field_mapping` section and restores with the mapping table empty — the drawn defaults. BE-82 (SYNC-10) adds the three import-provenance fields of the ride header (`import_source`, `import_activity_id`, `import_format`, §5.1, migration 32) inside the same format 2: a document written before it carries no such fields and restores its rides with `null` — no provenance, as the rides recorded before the migration have none. BE-83 (SYNC-10) adds the two import sections — `import_audit` (migration 33) and `import_state` (migration 33) — inside the same format 2: a document written before it carries no such sections and restores with them empty. BE-84 (SYNC-15, NFR-45) adds the two athlete-value sections — `sync_athlete_values` (migration 34) and `sync_athlete_value_proposals` (migration 34) — inside the same format 2: a document written before it carries no such sections and restores with them empty (every destination's direction `off`, no athlete record, no proposal). The exclusion rule is §9.2.
+
+**Format 3 (Cluster-Sync replication, CLU-20, CLU-21, CLU-22, PLT-06, `docs/planning/cluster-sync-plan.md` §4.7)** keeps every format-2 section unchanged and adds one section, `cluster_replication` (§7.14) with `meta` (migration 36: `cluster_replication_meta`) and `tombstones` (`cluster_replication_tombstones`). The replication metadata travels with the device copy because a copy restored from a document would otherwise lose its hybrid-logical-clock order and its tombstones and accept older values or deleted rides again. `cluster_replication_cursors` and `cluster_replication_replaced` stay device-local and excluded (§9.2). A format-1 or format-2 document carries no such section and restores with both tables empty.
 
 ## 4. Settings database sections
 
@@ -597,6 +602,33 @@ One object per row of `sync_athlete_value_proposals` (migration 34, BE-84, SYNC-
 
 Order: `destination ASC`. A proposal is **never a write**: nothing in this row is the stored FTP — the stored value lives in `settings` and in the athlete record of `sync_athlete_values`. A declined proposal stays stored with its identity so the same remote value is not offered again.
 
+### 7.14 `cluster_replication` (format 3)
+
+One object with two arrays — the cluster replication metadata and its tombstones (migration 36, `docs/planning/cluster-sync-plan.md` §4.3, §4.7). Both travel with the device copy; the per-peer cursor (`cluster_replication_cursors`) and the replaced-value rows (`cluster_replication_replaced`) stay device-local and are never in the document (§9.2).
+
+| Field | Type | Content |
+|---|---|---|
+| `meta` | array | One object per row of `cluster_replication_meta`, ordered `local_seq ASC`: the replicated record, its hybrid logical clock, the device that wrote it and its position in this device's change chain. |
+| `tombstones` | array | One object per row of `cluster_replication_tombstones`, ordered `local_seq ASC`: the deleted record, its clock, the deletion instant and the reason word (`athlete` \| `retention`). |
+
+The rows of `meta`:
+
+| Field | Type | Column |
+|---|---|---|
+| `entity_kind` | string | `cluster_replication_meta.entity_kind` — `ride` \| `setting` \| `template` \| `planned` |
+| `entity_id` | string | `cluster_replication_meta.entity_id` — the `ride_id`, the settings column, the template file stem or `<workout_id>@<YYYY-MM-DD>` |
+| `hlc_phys_ms` | number | `cluster_replication_meta.hlc_phys_ms` — the wall-clock part of the hybrid logical clock |
+| `hlc_logical` | number | `cluster_replication_meta.hlc_logical` — the logical counter of the same millisecond |
+| `origin_device_id` | string | `cluster_replication_meta.origin_device_id` — the 128-bit device id that wrote the record |
+| `local_seq` | number | `cluster_replication_meta.local_seq` — the position in this device's change chain (one chain across meta and tombstones) |
+
+The rows of `tombstones` are the same six fields plus:
+
+| Field | Type | Column |
+|---|---|---|
+| `deleted_at_ms` | number | `cluster_replication_tombstones.deleted_at_ms` — the deletion instant |
+| `reason` | string | `cluster_replication_tombstones.reason` — `athlete` \| `retention` |
+
 ## 8. `templates` — the library folder
 
 One object per `*.json` file in `<data-dir>/workouts/` (WKT-01: only `.json` files are template files, the file stem is the template id), ordered `file_name ASC`:
@@ -617,16 +649,17 @@ An entry changes only with a new number: any change to a section name, a field n
 | `format_version` | First shipped | Shape | Reader |
 |---|---|---|---|
 | `1` | v0.2 (BE-43, DATA-12, Q34 = a) | Migrations 1–19 only: the seventeen sections of §3 except the eight sync sections of §7 (`sync_switches`, `sync_queue`, `ride_sync_state`, `ride_sync_conflicts`, `ride_sync_conflict_fields`, `sync_audit_log`, `sync_credentials`, `sync_remote_checks`). | Accepted by the format-2 reader; restored with the sync sections empty. Never relabelled: a document that carries `format_version` 1 stays a format-1 document and is read as v1's shape. |
-| `2` | v0.4 (BE-71, D-V4-13, DATA-12/DATA-10) | Every format-1 section unchanged plus the eight sync sections of §7, which are empty arrays on a store that carries no sync row. | The current writer (`FULL_STORE_FORMAT_VERSION` = `2`) and the current reader. |
+| `2` | v0.4 (BE-71, D-V4-13, DATA-12/DATA-10) | Every format-1 section unchanged plus the eight sync sections of §7, which are empty arrays on a store that carries no sync row. | Accepted by the format-3 reader; restored with `cluster_replication` empty. Never relabelled: a document that carries `format_version` 2 stays a format-2 document. |
+| `3` | Cluster-Sync replication (CLU-20, CLU-21, CLU-22, PLT-06, `docs/planning/cluster-sync-plan.md` §4.7) | Every format-2 section unchanged plus `cluster_replication` (§7.14): the replication metadata and its tombstones of migration 36. | The current writer (`FULL_STORE_FORMAT_VERSION` = `3`) and the current reader. |
 
-The writer always emits `format_version` 2. A format-1 document is never silently re-labelled as 2: it is recognised by its own `format_version` and either accepted as v1 (empty sync sections) or refused, never rewritten as a different version by a read. A document whose `format_version` is newer than 2 (e.g. `3`) is refused before anything is written.
+The writer always emits `format_version` 3. A format-1 or format-2 document is never silently re-labelled as 3: it is recognised by its own `format_version` and either accepted as its own shape (empty sections it does not carry) or refused, never rewritten as a different version by a read. A document whose `format_version` is newer than 3 (e.g. `4`) is refused before anything is written.
 
-### 9.2 Excluded by rule: the operational rows, the device-local cluster trust and the OS keystore
+### 9.2 Excluded by rule: the operational rows, the device-local cluster rows and the OS keystore
 
-Three kinds of stored or stored-adjacent data are **deliberately not in the document**:
+Four kinds of stored or stored-adjacent data are **deliberately not in the document**:
 
 * **The operational rows**: `schema_history` (migration 0028, BE-69: the migration run journal — `from_version`, `to_version`, `migrated_at_ms`, `backup_file`; the procedure in [`migrations.md`](migrations.md)), `setup_state` (migration 0029, BE-79: the one-row `first_run_done` flag of this installation — a per-install first-run marker, not an athlete record; a restore into a fresh instance starts at the first-run step like any fresh install) and the pre-migration **backup metadata** (the backup file names and the backup copies under `<data-dir>/backups/` of D-V4-13). They are operational facts about the database file, its installation and its migrations, not records of the athlete; a restore into a fresh instance starts with a fresh migration run and takes no old backup metadata with it.
-* **The device-local cluster trust**: `cluster_self` and `cluster_peers` (migration 0035, Cluster-Sync-MVP: the one-row device identity — 128-bit device id, short id, name, platform and the self-signed certificate with its SHA-256 fingerprint — and the trust list of `paired` peers with their pinned certificates and `refused` peers with instant and reason). They are identity and trust of **this installation**, not athlete records. A restore into a fresh instance must neither clone a device identity nor import pins: the document carries no cluster section, a restored store starts without cluster rows and its first start creates a fresh identity (new id, new certificate, new key in the OS keystore). The `format_version` stays 2: only this exclusion rule grew — no section, field or order of the document changed.
+* **The device-local cluster trust**: `cluster_self` and `cluster_peers` (migration 0035, Cluster-Sync-MVP: the one-row device identity — 128-bit device id, short id, name, platform and the self-signed certificate with its SHA-256 fingerprint — and the trust list of `paired` peers with their pinned certificates and `refused` peers with instant and reason). They are identity and trust of **this installation**, not athlete records. A restore into a fresh instance must neither clone a device identity nor import pins: the document carries no cluster section, a restored store starts without cluster rows and its first start creates a fresh identity (new id, new certificate, new key in the OS keystore). Format 3 adds the replication metadata and its tombstones to the document (`cluster_replication`, §7.14) and keeps this identity/trust exclusion unchanged. **The device-local replication rows**: `cluster_replication_cursors` (migration 0036: the per-peer cursor of *this* installation's peers — a restored device has a fresh identity and an empty trust list, so its cursors would name peers it does not have and would start the exchange from a position the peer never saw) and `cluster_replication_replaced` (the replaced-value message history of *this* installation). Both stay out of the document; a restored device starts every peer at cursor 0 and sends its whole chain again on the first contact.
 * **The OS keystore**: the key material behind `SecretPort` (Q41 = a: no plain-text fallback) is not part of the store, lives only in the operating system's keystore, and the dump never reads it. The OS keystore is never dumped, never backed up and never restored by this format.
 
 Every other table of the schema maps onto exactly one place in the document (§3). A new table is added to the document (or to this exclusion rule) in the same commit that creates it; it is never left unmapped.
@@ -649,7 +682,11 @@ An empty store (fresh database, before the starter seeding, no sync row) seriali
 
 ```json
 {
-  "format_version": 2,
+  "format_version": 3,
+  "cluster_replication": {
+    "meta": [],
+    "tombstones": []
+  },
   "last_ridden": null,
   "library_seed": null,
   "library_seed_starters": [],

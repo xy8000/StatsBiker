@@ -1,4 +1,5 @@
-//! The cluster wire protocol (plan §5.3, wire protocol version 1).
+//! The cluster wire protocol (plan §5.3, replication plan §4.4, wire protocol
+//! version 2).
 //!
 //! One frame is a two-byte big-endian length followed by a JSON object with a
 //! `frame` discriminator. JSON over the mutually authenticated TLS stream;
@@ -6,10 +7,13 @@
 //! or unparseable frame closes the connection before anything is written to
 //! the store (PLT-08, PLT-13).
 //!
-//! The MVP moves no records over the channel: the frames are the trust
-//! handshake (`Hello` / `Accepted` / `Refuse`), the SPAKE2 pairing exchange
-//! (`PairOffer` / `PairMsg` / `PairConfirm` / `WrongCode`) and the keepalive
-//! (`Ping`).
+//! Protocol 2 adds the five replication frames — `RepHello`, `RepRecord`,
+//! `RepChunk`, `RepAck`, `RepDigest` — which travel **only** on a channel on
+//! which `Accepted` has flowed (never before trust). The trust handshake
+//! (`Hello` / `Accepted` / `Refuse`), the SPAKE2 pairing exchange (`PairOffer` /
+//! `PairMsg` / `PairConfirm` / `WrongCode`) and the keepalive (`Ping`) are
+//! unchanged. A record larger than one frame travels as `RepChunk` pieces of at
+//! most [`REP_CHUNK_RAW_BYTES`](sb_ports::REP_CHUNK_RAW_BYTES) raw bytes (hex).
 
 use std::io::{Read, Write};
 
@@ -57,7 +61,16 @@ pub struct PairResponse {
     pub confirm: String,
 }
 
-/// Every frame of wire protocol 1.
+/// The hybrid logical clock stamp on the wire (replication plan §4.4: `hlc
+/// {phys_ms, logical, device_id}`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RepHlc {
+    pub phys_ms: u64,
+    pub logical: u32,
+    pub device_id: String,
+}
+
+/// Every frame of wire protocol 2.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "frame", rename_all = "snake_case")]
 pub enum Frame {
@@ -89,6 +102,38 @@ pub enum Frame {
     WrongCode { attempts_left: u8 },
     /// The keepalive of an open trust channel (every second).
     Ping,
+    /// The first replication frame on an accepted channel: the replication
+    /// sub-version `rep` and the highest `local_seq` of the receiver-perspective
+    /// peer this sender has applied.
+    RepHello { rep: u16, applied_seq: u64 },
+    /// The header of one log entry. `byte_len` is 0 for a `delete` (the
+    /// tombstone is the record); an `upsert` is followed by `RepChunk`s.
+    RepRecord {
+        seq: u64,
+        kind: String,
+        entity_id: String,
+        hlc: RepHlc,
+        op: String,
+        byte_len: u32,
+    },
+    /// One payload piece; `seq` is the transfer id of the `RepRecord` it
+    /// belongs to.
+    RepChunk {
+        seq: u64,
+        index: u32,
+        total: u32,
+        hex: String,
+    },
+    /// "Every entry up to `applied_seq` is committed" — sent only after the
+    /// store commit, never before.
+    RepAck { applied_seq: u64 },
+    /// The closing digest of one entity kind: count and newest HLC (meta rows
+    /// and tombstones).
+    RepDigest {
+        kind: String,
+        count: u64,
+        newest_hlc: Option<RepHlc>,
+    },
 }
 
 impl Frame {
@@ -104,6 +149,11 @@ impl Frame {
             Frame::PairConfirm { .. } => "PairConfirm",
             Frame::WrongCode { .. } => "WrongCode",
             Frame::Ping => "Ping",
+            Frame::RepHello { .. } => "RepHello",
+            Frame::RepRecord { .. } => "RepRecord",
+            Frame::RepChunk { .. } => "RepChunk",
+            Frame::RepAck { .. } => "RepAck",
+            Frame::RepDigest { .. } => "RepDigest",
         }
     }
 }
@@ -243,8 +293,8 @@ mod tests {
 
     fn hello(name: &str) -> Frame {
         Frame::Hello {
-            proto: 1,
-            data: 35,
+            proto: 2,
+            data: 36,
             device_id: "9c1f".to_string(),
             name: name.to_string(),
             platform: "laptop".to_string(),
@@ -281,6 +331,82 @@ mod tests {
         });
         round_trip(Frame::WrongCode { attempts_left: 3 });
         round_trip(Frame::Ping);
+    }
+
+    #[test]
+    fn every_replication_frame_round_trips_and_carries_its_wire_word() {
+        let hlc = RepHlc {
+            phys_ms: 1_798_342_697_318,
+            logical: 2,
+            device_id: "8f3c".to_string(),
+        };
+        let frames = [
+            Frame::RepHello {
+                rep: 1,
+                applied_seq: 42,
+            },
+            Frame::RepRecord {
+                seq: 7,
+                kind: "ride".to_string(),
+                entity_id: "r-1".to_string(),
+                hlc: hlc.clone(),
+                op: "upsert".to_string(),
+                byte_len: 1900,
+            },
+            Frame::RepChunk {
+                seq: 7,
+                index: 0,
+                total: 1,
+                hex: "aabb".to_string(),
+            },
+            Frame::RepAck { applied_seq: 7 },
+            Frame::RepDigest {
+                kind: "setting".to_string(),
+                count: 10,
+                newest_hlc: Some(hlc.clone()),
+            },
+            Frame::RepDigest {
+                kind: "template".to_string(),
+                count: 0,
+                newest_hlc: None,
+            },
+        ];
+        for frame in frames {
+            round_trip(frame);
+        }
+        let json = serde_json::to_value(Frame::RepHello {
+            rep: 1,
+            applied_seq: 42,
+        })
+        .unwrap();
+        assert_eq!(json["frame"], "rep_hello");
+        assert_eq!(json["applied_seq"], 42);
+        let json = serde_json::to_value(Frame::RepDigest {
+            kind: "ride".to_string(),
+            count: 1,
+            newest_hlc: Some(hlc),
+        })
+        .unwrap();
+        assert_eq!(json["frame"], "rep_digest");
+        assert_eq!(json["newest_hlc"]["phys_ms"], 1_798_342_697_318u64);
+        assert_eq!(Frame::RepAck { applied_seq: 1 }.kind(), "RepAck");
+    }
+
+    #[test]
+    fn a_full_chunk_of_1900_raw_bytes_stays_under_the_4_kib_frame_limit() {
+        let raw = vec![0xab_u8; sb_ports::REP_CHUNK_RAW_BYTES];
+        let hex: String = raw.iter().map(|byte| format!("{byte:02x}")).collect();
+        assert_eq!(hex.len(), 3800);
+        let frame = Frame::RepChunk {
+            seq: u64::MAX,
+            index: 999,
+            total: 1000,
+            hex,
+        };
+        let encoded = encode_frame(&frame).expect("the largest chunk fits the 4 KiB frame");
+        assert!(encoded.len() <= CLUSTER_MAX_FRAME_BYTES + 2);
+        let decoded = decode_frame(&encoded[2..]).unwrap();
+        assert_eq!(decoded, frame);
     }
 
     #[test]

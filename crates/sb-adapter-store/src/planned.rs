@@ -26,12 +26,25 @@ const UPSERT_LAST_RIDDEN: &str = "INSERT INTO last_ridden (id, workout_id) VALUE
 
 impl PlannedEntryPort for SqliteStore {
     fn add_planned_entry(&mut self, entry: &PlannedEntry) -> Result<(), PortError> {
+        let stamp = self.next_local_hlc()?;
+        let key = format!("{}@{}", entry.workout_id.as_str(), entry.date);
         let tx = self.conn_mut().transaction().map_err(db_error)?;
         tx.execute(
             INSERT_PLANNED,
             params![entry.workout_id.as_str(), entry.date.to_string()],
         )
         .map_err(db_error)?;
+        // The planned entry as the cluster's set member `<workout_id>@<date>`
+        // (replication plan §4.3, §6 point 1).
+        if let Some(hlc) = &stamp {
+            crate::cluster_replication::record_local_change_in(
+                &tx,
+                sb_ports::EntityKind::Planned,
+                &key,
+                hlc,
+                sb_ports::ChangeOp::Upsert,
+            )?;
+        }
         tx.commit().map_err(db_error)?;
         Ok(())
     }

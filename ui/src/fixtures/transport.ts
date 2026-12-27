@@ -1016,7 +1016,14 @@ export function createFixtureTransport(name: string): Transport {
         pairedAtMs: 1798342697000,
         keyPinned: true,
         connected: true,
-        lastSeenAgeMs: 200
+        lastSeenAgeMs: 200,
+        replication: {
+          state: "current",
+          pendingCount: 0,
+          lastConvergedAtMs: 1798342697318,
+          lastHlc: { physMs: 1798342697318, logical: 0, deviceShortId: "8f3c" },
+          lastReplaced: null
+        }
       });
     } else {
       clusterSetPaired(deviceId, true);

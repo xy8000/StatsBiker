@@ -58,10 +58,9 @@ use sb_testkit::{FakeIntervalsServer, FakeTrainer, InMemorySecrets, ManualClock}
 const DUMMY_KEY: &str = "test-key-not-real";
 /// The keystore reference of the one destination (`CREDENTIAL_REFERENCE`).
 const CREDENTIAL_REFERENCE: &str = "statsbiker.sync.intervals";
-/// The newest shipped migration this build carries (migration 35: the
-/// device-local cluster identity and trust — `cluster_self` and
-/// `cluster_peers`).
-const CURRENT_VERSION: u32 = 35;
+/// The newest shipped migration this build carries (migration 36: the
+/// Cluster-Sync replication tables).
+const CURRENT_VERSION: u32 = 36;
 /// The schema the older store in the migration stage is seeded at.
 const PREVIOUS_VERSION: u32 = 27;
 /// The four switches in the contract's fixed order (`SyncSwitchesDto`).
@@ -495,7 +494,7 @@ fn rewind_to_previous_version(dir: &DataDir) {
          DROP TABLE sync_athlete_value_proposals; DROP TABLE sync_athlete_values; \
          DROP TABLE import_audit; DROP TABLE import_state; DROP TABLE schema_history; \
          DROP TABLE setup_state; DROP TABLE sync_field_mapping; \
-         DROP TABLE cluster_peers; DROP TABLE cluster_self; \
+         DROP TABLE cluster_replication_cursors; DROP TABLE cluster_replication_replaced; DROP TABLE cluster_replication_tombstones; DROP TABLE cluster_replication_meta; DROP TABLE cluster_peers; DROP TABLE cluster_self; \
          PRAGMA user_version = 27;",
     )
     .expect("the store rewinds to the previous schema");
@@ -1232,7 +1231,7 @@ fn the_linux_rehearsal_walks_upload_restart_conflict_repair_delete_backup_restor
         String::from_utf8(bytes).expect("the backup document is UTF-8")
     );
     let parsed: serde_json::Value = serde_json::from_str(&document).expect("the backup is JSON");
-    assert_eq!(parsed["format_version"], 2, "DATA-10: the v2 document");
+    assert_eq!(parsed["format_version"], 3, "DATA-10: the v3 document");
     let rides = parsed["rides"].as_array().expect("rides is an array");
     assert_eq!(rides.len(), 2);
     let dumped_ids: Vec<&str> = rides
@@ -1315,7 +1314,7 @@ fn the_linux_rehearsal_walks_upload_restart_conflict_repair_delete_backup_restor
             )
             .expect("the restore succeeds into the fresh directory")
     );
-    assert_eq!(report.format_version, 2);
+    assert_eq!(report.format_version, 3);
     assert_eq!(report.rides, 2);
     assert_eq!(report.templates, 5, "the five starter templates restore");
     assert!(report.settings, "the settings section restores");

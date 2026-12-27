@@ -315,6 +315,17 @@ fn build_cluster_service(
     // The trust store writes through `&mut`: a second connection to the one
     // database, as the sync queue does (WAL).
     let trust = log.reopen().map_err(|error| error.to_string())?;
+    // The replication store works on its own connection to the same file: the
+    // link reader applies foreign records and reads the change chain while
+    // the shell's own handle keeps stamping local writes. Both carry the same
+    // injected clock — the HLC tick never reads the wall clock itself.
+    let replication = log.reopen().map_err(|error| error.to_string())?;
+    let replication_clock: std::sync::Arc<dyn Fn() -> i64 + Send + Sync> = {
+        let clock = std::sync::Arc::clone(&clock);
+        std::sync::Arc::new(move || clock.epoch_millis() as i64)
+    };
+    log.set_replication_clock(std::sync::Arc::clone(&replication_clock));
+    replication.set_replication_clock(replication_clock);
     let (name, platform, transport) = cluster_seed();
     let mut config =
         sb_cluster::ClusterConfig::new(&name, platform, sb_adapter_store::CURRENT_SCHEMA_VERSION);
@@ -322,8 +333,15 @@ fn build_cluster_service(
         config = config.with_transport(transport);
     }
     let discovery = select_cluster_discovery(&clock);
-    sb_cluster::ClusterService::open(config, Box::new(trust), secrets, discovery, clock)
-        .map_err(|error| error.to_string())
+    sb_cluster::ClusterService::open(
+        config,
+        Box::new(trust),
+        secrets,
+        discovery,
+        Box::new(replication),
+        clock,
+    )
+    .map_err(|error| error.to_string())
 }
 
 /// The platform discovery behind `ClusterDiscoveryPort`: the Android NSD

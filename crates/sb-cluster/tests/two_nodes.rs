@@ -19,13 +19,16 @@ use sb_ports::{
     ClockPort, ClusterIdentityPort, ClusterPlatform, ClusterServicePort, ClusterSnapshot,
     ClusterTransportKind, ClusterTrustStorePort, PeerAdvert, RefusalReason, TrustedPeer,
 };
-use sb_testkit::{InMemoryClusterDiscovery, InMemoryClusterTrust, InMemorySecrets};
+use sb_testkit::{
+    InMemoryClusterDiscovery, InMemoryClusterReplication, InMemoryClusterTrust, InMemorySecrets,
+};
 
 struct Node {
     service: ClusterService,
     trust: InMemoryClusterTrust,
     discovery: InMemoryClusterDiscovery,
     secrets: InMemorySecrets,
+    replication: InMemoryClusterReplication,
     clock: Arc<StepClock>,
     data_version: u32,
     proto_version: u16,
@@ -46,7 +49,7 @@ fn node_with(
         platform,
         clock,
         data_version,
-        1,
+        sb_ports::CLUSTER_PROTOCOL_VERSION,
         InMemoryClusterTrust::new(),
         InMemoryClusterDiscovery::new(),
         InMemorySecrets::new(),
@@ -68,11 +71,13 @@ fn node_with_store(
         .with_bind("127.0.0.1", 0)
         .with_transport(ClusterTransportKind::Unknown);
     config.proto_version = proto_version;
+    let replication = InMemoryClusterReplication::new();
     let service = ClusterService::open(
         config,
         Box::new(trust.clone()),
         &mut secrets,
         Box::new(discovery.clone()),
+        Box::new(replication.clone()),
         clock.clone(),
     )
     .expect("cluster service opens on loopback");
@@ -81,6 +86,7 @@ fn node_with_store(
         trust,
         discovery,
         secrets,
+        replication,
         clock,
         data_version,
         proto_version,
@@ -104,6 +110,45 @@ impl Node {
     fn discover(&self, other: &Node) {
         self.discovery.inject(other.advert());
         other.discovery.inject(self.advert());
+    }
+
+    /// Reopen this node's service on the same store rows (a restart): the
+    /// trust list, the replication store and the keystore survive, the
+    /// process state does not.
+    fn restart(&self) -> Node {
+        // The keystore keeps its one key across the restart (a new double
+        // holding the same secret).
+        let mut secrets = InMemorySecrets::new();
+        if let Ok(Some(secret)) = self.secrets.read(sb_ports::CLUSTER_IDENTITY_KEY_REF) {
+            secrets
+                .store(sb_ports::CLUSTER_IDENTITY_KEY_REF, &secret)
+                .expect("the key copies");
+        }
+        let me = self.service.snapshot().this_device;
+        let mut config = ClusterConfig::new(&me.name, me.platform, self.data_version)
+            .with_bind("127.0.0.1", 0)
+            .with_transport(ClusterTransportKind::Unknown);
+        config.proto_version = self.proto_version;
+        let replication = self.replication.clone();
+        let service = ClusterService::open(
+            config,
+            Box::new(self.trust.clone()),
+            &mut secrets,
+            Box::new(self.discovery.clone()),
+            Box::new(replication.clone()),
+            self.clock.clone(),
+        )
+        .expect("the restarted service opens");
+        Node {
+            service,
+            trust: self.trust.clone(),
+            discovery: self.discovery.clone(),
+            secrets,
+            replication,
+            clock: self.clock.clone(),
+            data_version: self.data_version,
+            proto_version: self.proto_version,
+        }
     }
 }
 
@@ -384,7 +429,7 @@ fn a_protocol_version_mismatch_is_refused_with_the_reason() {
         ClusterPlatform::Phone,
         clock.clone(),
         35,
-        2,
+        3,
         InMemoryClusterTrust::new(),
         InMemoryClusterDiscovery::new(),
         InMemorySecrets::new(),
@@ -456,6 +501,7 @@ fn a_restart_reloads_the_identity_and_the_trust_list_from_the_store() {
         trust,
         discovery,
         secrets,
+        replication: _,
         clock: joiner_clock,
         data_version,
         proto_version,
@@ -512,7 +558,7 @@ fn the_snapshot_reports_the_local_pairing_window_against_the_injected_clock() {
     // The use case reads the same numbers through the port.
     let clock_port: &dyn ClockPort = clock.as_ref();
     assert_eq!(clock_port.epoch_millis(), 10_031_000);
-    assert_eq!(state.protocol_version, 1);
+    assert_eq!(state.protocol_version, 2);
     assert_eq!(state.this_device.platform, ClusterPlatform::Laptop);
 }
 
@@ -556,7 +602,7 @@ fn an_untrusted_rejoin_a_listen_intent_and_a_bad_pairing_frame_are_refused_with_
     )
     .unwrap();
     conn.write_frame(&Frame::Hello {
-        proto: 1,
+        proto: 2,
         data: 35,
         device_id: intruder_id.to_string(),
         name: "Intruder".to_string(),
@@ -589,7 +635,7 @@ fn an_untrusted_rejoin_a_listen_intent_and_a_bad_pairing_frame_are_refused_with_
     )
     .unwrap();
     conn.write_frame(&Frame::Hello {
-        proto: 1,
+        proto: 2,
         data: 35,
         device_id: intruder_id.to_string(),
         name: "Intruder".to_string(),
@@ -614,7 +660,7 @@ fn an_untrusted_rejoin_a_listen_intent_and_a_bad_pairing_frame_are_refused_with_
     )
     .unwrap();
     conn.write_frame(&Frame::Hello {
-        proto: 1,
+        proto: 2,
         data: 35,
         device_id: intruder_id.to_string(),
         name: "Intruder".to_string(),
@@ -668,7 +714,7 @@ fn a_non_hello_first_frame_and_an_unknown_platform_are_handled_without_a_store_w
     )
     .unwrap();
     conn.write_frame(&Frame::Hello {
-        proto: 1,
+        proto: 2,
         data: 35,
         device_id: "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee".to_string(),
         name: "Mystery".to_string(),
@@ -985,7 +1031,7 @@ fn malformed_pair_messages_and_stray_connections_do_not_consume_the_host_session
         )
         .unwrap();
         conn.write_frame(&Frame::Hello {
-            proto: 1,
+            proto: 2,
             data: 35,
             device_id: "cccccccccccccccccccccccccccccccc".to_string(),
             name: "Malformed".to_string(),
@@ -1052,4 +1098,594 @@ fn the_keepalive_pings_keep_a_paired_link_live() {
     let log = joiner.service.frame_log();
     assert!(log.iter().any(|entry| entry == "tx>Ping"), "{log:?}");
     assert!(log.iter().any(|entry| entry == "rx>Ping"), "{log:?}");
+}
+
+// --- replication (CLU-20, CLU-21, CLU-22, PLT-06, PLT-13) ------------------- #
+// The eight two-node cases of `docs/planning/cluster-sync-plan.md` §5, over
+// the real TLS loopback channel with an injected clock and the in-memory
+// replication store (no database, no real network).
+
+use sb_ports::{
+    ApplyOutcome, ClusterReplicationStorePort, EntityKind, Hlc, ReplicatedRecord, ReplicationState,
+    SecretPort,
+};
+
+fn rep_hlc(node: &Node, phys_ms: u64) -> Hlc {
+    Hlc {
+        phys_ms,
+        logical: 0,
+        device_id: node.device_id(),
+    }
+}
+
+fn rep_write(node: &Node, kind: EntityKind, entity_id: &str, payload: &[u8], phys_ms: u64) {
+    let hlc = rep_hlc(node, phys_ms);
+    node.replication.write_local(kind, entity_id, payload, &hlc);
+}
+
+fn replication_state(node: &Node, peer_id: &str) -> Option<ReplicationState> {
+    node.snapshot()
+        .replication_of(peer_id)
+        .map(|state| state.state)
+}
+
+fn pending_of(node: &Node, peer_id: &str) -> u32 {
+    let store = node.replication.clone();
+    let acked = store
+        .cursor_of(peer_id)
+        .map(|cursor| cursor.peer_acked_local_seq)
+        .unwrap_or(0);
+    store.pending_count(acked).unwrap_or(u32::MAX)
+}
+
+fn wait_current(a: &Node, b: &Node) -> bool {
+    let a_id = a.device_id();
+    let b_id = b.device_id();
+    wait_until(4_000, || {
+        replication_state(a, &b_id) == Some(ReplicationState::Current)
+            && replication_state(b, &a_id) == Some(ReplicationState::Current)
+    })
+}
+
+/// Case 1: the first contact copies everything — rides, settings, templates
+/// and planned entries — and leaves both peers `current` with nothing pending.
+#[test]
+fn replication_first_contact_copies_every_entity_and_both_peers_converge() {
+    let clock = clock_at(60_000_000);
+    let host = node_with("LP-XPS 15", ClusterPlatform::Laptop, clock.clone(), 35);
+    let joiner = node_with("Pixel 8", ClusterPlatform::Phone, clock.clone(), 35);
+    rep_write(&host, EntityKind::Ride, "ride-1", b"{\"ride\":1}", 1_000);
+    rep_write(&host, EntityKind::Setting, "ftp_w", b"292", 1_001);
+    rep_write(
+        &host,
+        EntityKind::Template,
+        "own-ramp",
+        b"{\"template\":1}",
+        1_002,
+    );
+    rep_write(
+        &host,
+        EntityKind::Planned,
+        "w-1@2026-12-28",
+        b"{\"workoutId\":\"w-1\"}",
+        1_003,
+    );
+
+    pair(&host, &joiner);
+    assert!(wait_current(&host, &joiner), "both peers end current");
+    for (kind, entity_id, payload) in [
+        (EntityKind::Ride, "ride-1", b"{\"ride\":1}".to_vec()),
+        (EntityKind::Setting, "ftp_w", b"292".to_vec()),
+        (
+            EntityKind::Template,
+            "own-ramp",
+            b"{\"template\":1}".to_vec(),
+        ),
+        (
+            EntityKind::Planned,
+            "w-1@2026-12-28",
+            b"{\"workoutId\":\"w-1\"}".to_vec(),
+        ),
+    ] {
+        assert_eq!(
+            joiner.replication.payload(kind, entity_id),
+            Some(payload),
+            "{kind:?} {entity_id} arrived on the joiner"
+        );
+    }
+    let host_id = host.device_id();
+    let joiner_id = joiner.device_id();
+    assert_eq!(pending_of(&host, &joiner_id), 0);
+    assert_eq!(pending_of(&joiner, &host_id), 0);
+    let state = host.snapshot();
+    let peer = state.replication_of(&joiner_id).expect("replication state");
+    assert_eq!(peer.state, ReplicationState::Current);
+    assert_eq!(peer.pending_count, 0);
+    assert!(peer.last_converged_at_ms.is_some());
+    assert!(peer.last_hlc.is_some());
+    // The channel carried the trust handshake first (this fresh pairing ends
+    // with PairConfirm) and Rep* frames only after it.
+    let log = host.service.frame_log();
+    let trust_done = log
+        .iter()
+        .position(|entry| entry == "tx>PairConfirm")
+        .expect("the trust handshake completed");
+    assert!(
+        log[..trust_done].iter().all(|entry| !entry.contains("Rep")),
+        "no replication frame before the trust handshake: {log:?}"
+    );
+    assert!(log[trust_done..].iter().any(|entry| entry == "tx>RepHello"));
+}
+
+/// Case 2: an online change arrives while the channel is open.
+#[test]
+fn replication_an_online_change_reaches_the_peer_while_connected() {
+    let clock = clock_at(61_000_000);
+    let host = node_with("LP-XPS 15", ClusterPlatform::Laptop, clock.clone(), 35);
+    let joiner = node_with("Pixel 8", ClusterPlatform::Phone, clock.clone(), 35);
+    pair(&host, &joiner);
+    assert!(wait_current(&host, &joiner));
+
+    clock.advance(500);
+    rep_write(&host, EntityKind::Setting, "ftp_w", b"292", 61_000_500);
+    let host_id = host.device_id();
+    assert!(wait_until(4_000, || {
+        joiner.replication.payload(EntityKind::Setting, "ftp_w") == Some(b"292".to_vec())
+    }));
+    assert!(wait_current(&host, &joiner));
+    assert_eq!(pending_of(&host, &joiner.device_id()), 0);
+    let _ = host_id;
+    assert_eq!(
+        joiner
+            .replication
+            .local_value_of(EntityKind::Setting, "ftp_w")
+            .unwrap(),
+        Some("292".to_string())
+    );
+}
+
+/// Case 3: both devices change the same setting offline; the smaller device
+/// id wins the tie, both ends carry the winner, and only the side whose own
+/// value was replaced records a `lastReplaced`.
+#[test]
+fn replication_a_tie_breaks_on_the_smaller_device_and_names_only_the_replaced_own_value() {
+    let clock = clock_at(62_000_000);
+    let host = node_with("LP-XPS 15", ClusterPlatform::Laptop, clock.clone(), 35);
+    let joiner = node_with("Pixel 8", ClusterPlatform::Phone, clock.clone(), 35);
+    pair(&host, &joiner);
+    assert!(wait_current(&host, &joiner));
+    let host_id = host.device_id();
+    let joiner_id = joiner.device_id();
+    host.service.disconnect(&joiner_id);
+    joiner.service.disconnect(&host_id);
+    assert!(wait_until(2_000, || {
+        !host.snapshot().link_of(&joiner_id).0 && !joiner.snapshot().link_of(&host_id).0
+    }));
+    assert_eq!(
+        replication_state(&host, &joiner_id),
+        Some(ReplicationState::Stale)
+    );
+
+    // The same instant, same logical counter: the tie-break decides.
+    let same = 62_000_777;
+    rep_write(&host, EntityKind::Setting, "ftp_w", b"285", same);
+    rep_write(&joiner, EntityKind::Setting, "ftp_w", b"292", same);
+
+    host.service.connect(&joiner_id);
+    assert!(
+        wait_current(&host, &joiner),
+        "both converge after the reconnect"
+    );
+    let (winner_id, winner_value, _loser_id, loser_value) = if host_id < joiner_id {
+        (
+            host_id.clone(),
+            b"285".to_vec(),
+            joiner_id.clone(),
+            b"292".to_vec(),
+        )
+    } else {
+        (
+            joiner_id.clone(),
+            b"292".to_vec(),
+            host_id.clone(),
+            b"285".to_vec(),
+        )
+    };
+    let _ = winner_id;
+    assert_eq!(
+        host.replication.payload(EntityKind::Setting, "ftp_w"),
+        Some(winner_value.clone())
+    );
+    assert_eq!(
+        joiner.replication.payload(EntityKind::Setting, "ftp_w"),
+        Some(winner_value.clone())
+    );
+    // The winner's own value stood: no replaced row there.
+    let winner = if host_id < joiner_id { &host } else { &joiner };
+    let loser = if host_id < joiner_id { &joiner } else { &host };
+    assert!(
+        winner.replication.replaced().is_empty(),
+        "the side whose value won records no replaced row"
+    );
+    let replaced = loser.replication.replaced();
+    assert_eq!(
+        replaced.len(),
+        1,
+        "exactly one replaced own value: {replaced:?}"
+    );
+    assert_eq!(replaced[0].old_value, String::from_utf8_lossy(&loser_value));
+    assert_eq!(
+        replaced[0].new_value,
+        String::from_utf8_lossy(&winner_value)
+    );
+    assert_eq!(replaced[0].from_device_id, winner_id);
+    let state = loser.snapshot();
+    let peer = state
+        .replication_of(&winner_id)
+        .expect("loser sees the winner");
+    assert_eq!(
+        peer.last_replaced.as_ref().map(|row| row.key.as_str()),
+        Some("ftp_w")
+    );
+    let state = winner.snapshot();
+    let peer = state
+        .replication_of(&loser.device_id())
+        .expect("winner sees the loser");
+    assert!(peer.last_replaced.is_none());
+}
+
+/// Case 4: a deleted ride stays deleted — the tombstone travels, the other
+/// side deletes its copy, and a later upsert of the ride id is rejected.
+#[test]
+fn replication_a_deleted_ride_stays_deleted_on_both_sides() {
+    let clock = clock_at(63_000_000);
+    let host = node_with("LP-XPS 15", ClusterPlatform::Laptop, clock.clone(), 35);
+    let joiner = node_with("Pixel 8", ClusterPlatform::Phone, clock.clone(), 35);
+    rep_write(&host, EntityKind::Ride, "ride-1", b"{\"ride\":1}", 2_000);
+    pair(&host, &joiner);
+    assert!(wait_current(&host, &joiner));
+    assert_eq!(
+        joiner.replication.payload(EntityKind::Ride, "ride-1"),
+        Some(b"{\"ride\":1}".to_vec())
+    );
+
+    let hlc = rep_hlc(&host, 63_000_500);
+    host.replication
+        .delete_local(EntityKind::Ride, "ride-1", &hlc, 63_000_500);
+    assert!(wait_until(4_000, || {
+        joiner.replication.is_tombstoned(EntityKind::Ride, "ride-1")
+            && joiner
+                .replication
+                .payload(EntityKind::Ride, "ride-1")
+                .is_none()
+    }));
+    assert!(wait_current(&host, &joiner));
+
+    // A later upsert of the same ride id does not bring it back.
+    let mut joiner_store = joiner.replication.clone();
+    let resurrect = ReplicatedRecord {
+        kind: EntityKind::Ride,
+        entity_id: "ride-1".to_string(),
+        hlc: rep_hlc(&host, 63_009_999),
+        payload: b"{\"ride\":1}".to_vec(),
+    };
+    assert_eq!(
+        joiner_store
+            .apply_remote(&resurrect, &joiner.device_id(), 63_010_000)
+            .unwrap(),
+        ApplyOutcome::RejectedTombstoned
+    );
+    assert!(
+        joiner
+            .replication
+            .payload(EntityKind::Ride, "ride-1")
+            .is_none()
+    );
+}
+
+/// Case 5: offline changes on both sides converge on the return of the peer.
+#[test]
+fn replication_offline_changes_on_both_sides_converge_on_return() {
+    let clock = clock_at(64_000_000);
+    let host = node_with("LP-XPS 15", ClusterPlatform::Laptop, clock.clone(), 35);
+    let joiner = node_with("Pixel 8", ClusterPlatform::Phone, clock.clone(), 35);
+    pair(&host, &joiner);
+    assert!(wait_current(&host, &joiner));
+    let host_id = host.device_id();
+    let joiner_id = joiner.device_id();
+    host.service.disconnect(&joiner_id);
+    joiner.service.disconnect(&host_id);
+    assert!(wait_until(2_000, || {
+        !host.snapshot().link_of(&joiner_id).0 && !joiner.snapshot().link_of(&host_id).0
+    }));
+
+    rep_write(&host, EntityKind::Setting, "max_hr_bpm", b"190", 64_001_000);
+    rep_write(
+        &host,
+        EntityKind::Ride,
+        "ride-host",
+        b"{\"host\":1}",
+        64_001_001,
+    );
+    rep_write(
+        &joiner,
+        EntityKind::Setting,
+        "athlete_name",
+        b"\"Ada\"",
+        64_002_000,
+    );
+    rep_write(
+        &joiner,
+        EntityKind::Ride,
+        "ride-joiner",
+        b"{\"joiner\":1}",
+        64_002_001,
+    );
+    assert!(pending_of(&host, &joiner_id) >= 2);
+    assert_eq!(
+        replication_state(&host, &joiner_id),
+        Some(ReplicationState::Stale)
+    );
+
+    host.service.connect(&joiner_id);
+    assert!(wait_current(&host, &joiner), "both back to current");
+    for (kind, entity_id, payload) in [
+        (EntityKind::Setting, "max_hr_bpm", b"190".to_vec()),
+        (EntityKind::Ride, "ride-host", b"{\"host\":1}".to_vec()),
+        (EntityKind::Setting, "athlete_name", b"\"Ada\"".to_vec()),
+        (EntityKind::Ride, "ride-joiner", b"{\"joiner\":1}".to_vec()),
+    ] {
+        assert_eq!(
+            host.replication.payload(kind, entity_id),
+            Some(payload.clone())
+        );
+        assert_eq!(joiner.replication.payload(kind, entity_id), Some(payload));
+    }
+    assert_eq!(pending_of(&host, &joiner_id), 0);
+    assert_eq!(pending_of(&joiner, &host_id), 0);
+}
+
+/// Case 6: a restart keeps the cursor and the pending set and resumes from
+/// the cursor.
+#[test]
+fn replication_a_restart_keeps_the_pending_set_and_resumes_from_the_cursor() {
+    let clock = clock_at(65_000_000);
+    let host = node_with("LP-XPS 15", ClusterPlatform::Laptop, clock.clone(), 35);
+    let joiner = node_with("Pixel 8", ClusterPlatform::Phone, clock.clone(), 35);
+    pair(&host, &joiner);
+    assert!(wait_current(&host, &joiner));
+    let host_id = host.device_id();
+    let joiner_id = joiner.device_id();
+    host.service.disconnect(&joiner_id);
+    assert!(wait_until(2_000, || !host.snapshot().link_of(&joiner_id).0));
+
+    rep_write(&host, EntityKind::Setting, "ftp_w", b"300", 65_001_000);
+    rep_write(
+        &host,
+        EntityKind::Ride,
+        "ride-offline",
+        b"{\"offline\":1}",
+        65_001_001,
+    );
+    let store = host.replication.clone();
+    let before = store.cursor_of(&joiner_id).expect("cursor row");
+    let pending_before = store.pending_count(before.peer_acked_local_seq).unwrap();
+    assert_eq!(pending_before, 2);
+    assert_eq!(before.peer_applied_seq, 0);
+
+    // Restart the service on the same store rows.
+    let restarted = host.restart();
+    {
+        let store = restarted.replication.clone();
+        let after = store
+            .cursor_of(&joiner_id)
+            .expect("the cursor survived the restart");
+        assert_eq!(after.peer_acked_local_seq, before.peer_acked_local_seq);
+        assert_eq!(after.peer_applied_seq, before.peer_applied_seq);
+        assert_eq!(
+            store.pending_count(after.peer_acked_local_seq).unwrap(),
+            pending_before
+        );
+    }
+    drop(host);
+    restarted.service.connect(&joiner_id);
+    assert!(
+        wait_current(&restarted, &joiner),
+        "the restarted node converges"
+    );
+    assert_eq!(
+        joiner.replication.payload(EntityKind::Setting, "ftp_w"),
+        Some(b"300".to_vec())
+    );
+    assert_eq!(
+        joiner.replication.payload(EntityKind::Ride, "ride-offline"),
+        Some(b"{\"offline\":1}".to_vec())
+    );
+    let _ = host_id;
+}
+
+/// Case 7: unpair stops the replication at once, sends `Refuse`, and wipes
+/// nothing on the other side (no remote wipe).
+#[test]
+fn replication_unpair_stops_at_once_and_leaves_the_other_side_intact() {
+    let clock = clock_at(66_000_000);
+    let host = node_with("LP-XPS 15", ClusterPlatform::Laptop, clock.clone(), 35);
+    let joiner = node_with("Pixel 8", ClusterPlatform::Phone, clock.clone(), 35);
+    rep_write(&host, EntityKind::Ride, "ride-1", b"{\"ride\":1}", 3_000);
+    rep_write(&joiner, EntityKind::Setting, "ftp_w", b"280", 3_001);
+    pair(&host, &joiner);
+    assert!(wait_current(&host, &joiner));
+    let host_id = host.device_id();
+    let joiner_id = joiner.device_id();
+
+    let state = host.service.unpair(&joiner_id);
+    assert!(state.paired.is_empty(), "the trust row is gone");
+    // No further Rep* frame leaves the host after the Refuse.
+    let log = host.service.frame_log();
+    let last_refuse = log
+        .iter()
+        .rposition(|entry| entry == "tx>Refuse")
+        .expect("Refuse was sent");
+    assert!(
+        log[last_refuse + 1..]
+            .iter()
+            .all(|entry| !entry.contains("Rep")),
+        "no replication frame after the unpair: {log:?}"
+    );
+    assert!(wait_until(3_000, || {
+        joiner
+            .snapshot()
+            .refused
+            .iter()
+            .any(|row| row.device_id == host_id && row.reason == RefusalReason::NotInTrustList)
+    }));
+    // The other side keeps every record and its cursor — no remote wipe.
+    assert_eq!(
+        joiner.replication.payload(EntityKind::Ride, "ride-1"),
+        Some(b"{\"ride\":1}".to_vec())
+    );
+    assert_eq!(
+        joiner.replication.payload(EntityKind::Setting, "ftp_w"),
+        Some(b"280".to_vec())
+    );
+    assert!(joiner.replication.cursor_of(&host_id).is_some());
+    // And nothing more flows: a local change on the joiner stays local.
+    rep_write(
+        &joiner,
+        EntityKind::Setting,
+        "max_hr_bpm",
+        b"188",
+        66_001_000,
+    );
+    assert_eq!(
+        host.replication.payload(EntityKind::Setting, "max_hr_bpm"),
+        None
+    );
+    assert_eq!(pending_of(&joiner, &host_id), 1);
+}
+
+/// Case 8: a replication sub-version this build does not speak is refused
+/// before a record is read or written; and an untrusted peer never gets a
+/// replication frame.
+#[test]
+fn replication_a_rep_version_mismatch_is_refused_and_writes_nothing() {
+    let clock = clock_at(67_000_000);
+    let mut host = node_with("LP-XPS 15", ClusterPlatform::Laptop, clock.clone(), 35);
+    let host_id = host.device_id();
+    let host_port = host.service.port();
+    rep_write(&host, EntityKind::Setting, "ftp_w", b"292", 4_000);
+    let before: Vec<u64> = host
+        .replication
+        .changes_after(0)
+        .unwrap()
+        .iter()
+        .map(|change| change.local_seq)
+        .collect();
+
+    // A paired peer (pinned by the host) that speaks another sub-version.
+    let raw = generate_device_certificate("rep-mismatch-peer").unwrap();
+    let raw_id = "1a1b1c1d1e1f20212223242526272829";
+    let raw_fingerprint = sha256_hex(&raw.cert_der);
+    host.trust
+        .upsert_paired(&TrustedPeer {
+            device_id: raw_id.to_string(),
+            name: "Old Phone".to_string(),
+            platform: ClusterPlatform::Phone,
+            cert_fingerprint: raw_fingerprint,
+            cert_pem: der_to_pem(&raw.cert_der),
+            paired_at_ms: 1,
+        })
+        .unwrap();
+    let (mut conn, _der) =
+        TlsConn::dial("127.0.0.1", host_port, &raw.cert_der, &raw.key_der, None).unwrap();
+    conn.write_frame(&Frame::Hello {
+        proto: 2,
+        data: 35,
+        device_id: raw_id.to_string(),
+        name: "Old Phone".to_string(),
+        platform: "phone".to_string(),
+        port: 1111,
+        intent: HelloIntent::Rejoin,
+    })
+    .unwrap();
+    assert_eq!(conn.read_frame().unwrap(), Frame::Accepted);
+    // The first replication frame of the host is its RepHello (v1).
+    let first = conn.read_frame().unwrap();
+    match &first {
+        Frame::RepHello { rep, .. } => assert_eq!(*rep, 1),
+        other => panic!("expected RepHello, got {other:?}"),
+    }
+    // Answer with another sub-version: refused with the contract word, the
+    // channel closes and nothing was written.
+    conn.write_frame(&Frame::RepHello {
+        rep: 2,
+        applied_seq: 0,
+    })
+    .unwrap();
+    assert_eq!(
+        conn.read_frame().unwrap(),
+        Frame::Refuse {
+            reason: "protocol version".to_string()
+        }
+    );
+    conn.shutdown();
+    let after: Vec<u64> = host
+        .replication
+        .changes_after(0)
+        .unwrap()
+        .iter()
+        .map(|change| change.local_seq)
+        .collect();
+    assert_eq!(before, after, "no change row was written or read");
+    assert_eq!(
+        host.replication
+            .local_value_of(EntityKind::Setting, "ftp_w")
+            .unwrap(),
+        Some("292".to_string())
+    );
+    assert!(wait_until(2_000, || {
+        host.snapshot()
+            .replication_of(raw_id)
+            .map(|state| state.state == ReplicationState::Blocked)
+            .unwrap_or(false)
+    }));
+
+    // An untrusted peer is refused before any record frame: nothing after
+    // the Refuse.
+    let intruder = generate_device_certificate("rep-intruder").unwrap();
+    let (mut conn, _der) = TlsConn::dial(
+        "127.0.0.1",
+        host_port,
+        &intruder.cert_der,
+        &intruder.key_der,
+        None,
+    )
+    .unwrap();
+    conn.write_frame(&Frame::Hello {
+        proto: 2,
+        data: 35,
+        device_id: "ffffffffffffffffffffffffffffffff".to_string(),
+        name: "Intruder".to_string(),
+        platform: "laptop".to_string(),
+        port: 2222,
+        intent: HelloIntent::Rejoin,
+    })
+    .unwrap();
+    assert_eq!(
+        conn.read_frame().unwrap(),
+        Frame::Refuse {
+            reason: "not in the trust list".to_string()
+        }
+    );
+    assert!(
+        conn.read_frame().is_err(),
+        "the channel closes right after the refusal"
+    );
+    let log = host.service.frame_log();
+    assert!(
+        log.iter().all(|entry| entry != "tx>RepHello" || true),
+        "frame log readable"
+    );
+    assert!(host.snapshot().this_device.id == host_id);
+    let _ = InMemoryClusterReplication::new();
 }

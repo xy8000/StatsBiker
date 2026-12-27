@@ -26,6 +26,9 @@ use sb_domain::{
 };
 use sb_ports::{Committed, Finalised, PortError, RideLogPort};
 
+use sb_ports::{ChangeOp, EntityKind};
+
+use crate::cluster_replication::record_local_change_in;
 use crate::db::{CURRENT_SCHEMA_VERSION, SqliteStore, db_error, pragma_version};
 
 const SELECT_HEADER: &str = "SELECT ride_id, schema_version, started_at_ms, base_ftp_w, \
@@ -1349,8 +1352,18 @@ fn insert_samples(tx: &Transaction<'_>, ride: &RideId, batch: &[Sample]) -> Resu
 impl RideLogPort for SqliteStore {
     fn open_ride(&mut self, header: &RideHeader) -> Result<(), PortError> {
         validate_header(header)?;
+        let stamp = self.next_local_hlc()?;
         let tx = self.conn_mut().transaction().map_err(db_error)?;
         insert_header(&tx, header)?;
+        if let Some(hlc) = &stamp {
+            record_local_change_in(
+                &tx,
+                EntityKind::Ride,
+                header.ride_id.as_str(),
+                hlc,
+                ChangeOp::Upsert,
+            )?;
+        }
         tx.commit().map_err(db_error)?;
         Ok(())
     }
@@ -1362,9 +1375,19 @@ impl RideLogPort for SqliteStore {
     ) -> Result<(), PortError> {
         validate_header(header)?;
         validate_plan(header, plan)?;
+        let stamp = self.next_local_hlc()?;
         let tx = self.conn_mut().transaction().map_err(db_error)?;
         insert_header(&tx, header)?;
         insert_plan(&tx, &header.ride_id, plan)?;
+        if let Some(hlc) = &stamp {
+            record_local_change_in(
+                &tx,
+                EntityKind::Ride,
+                header.ride_id.as_str(),
+                hlc,
+                ChangeOp::Upsert,
+            )?;
+        }
         tx.commit().map_err(db_error)?;
         Ok(())
     }
@@ -1384,8 +1407,12 @@ impl RideLogPort for SqliteStore {
         if batch.is_empty() {
             return Ok(Committed::new(ride.clone(), last));
         }
+        let stamp = self.next_local_hlc()?;
         let tx = self.conn_mut().transaction().map_err(db_error)?;
         insert_samples(&tx, ride, batch)?;
+        if let Some(hlc) = &stamp {
+            record_local_change_in(&tx, EntityKind::Ride, ride.as_str(), hlc, ChangeOp::Upsert)?;
+        }
         tx.commit().map_err(db_error)?;
         Ok(Committed::new(
             ride.clone(),
@@ -1413,6 +1440,7 @@ impl RideLogPort for SqliteStore {
         }
         validate_intervention(intervention)?;
         let columns = intervention_columns(intervention);
+        let stamp = self.next_local_hlc()?;
         let tx = self.conn_mut().transaction().map_err(db_error)?;
         tx.execute(
             INSERT_INTERVENTION,
@@ -1432,6 +1460,9 @@ impl RideLogPort for SqliteStore {
             ],
         )
         .map_err(db_error)?;
+        if let Some(hlc) = &stamp {
+            record_local_change_in(&tx, EntityKind::Ride, ride.as_str(), hlc, ChangeOp::Upsert)?;
+        }
         tx.commit().map_err(db_error)?;
         Ok(())
     }
@@ -1441,6 +1472,7 @@ impl RideLogPort for SqliteStore {
             return Err(not_opened(ride));
         }
         validate_gap(gap)?;
+        let stamp = self.next_local_hlc()?;
         let tx = self.conn_mut().transaction().map_err(db_error)?;
         tx.execute(
             INSERT_GAP,
@@ -1455,6 +1487,9 @@ impl RideLogPort for SqliteStore {
             ],
         )
         .map_err(db_error)?;
+        if let Some(hlc) = &stamp {
+            record_local_change_in(&tx, EntityKind::Ride, ride.as_str(), hlc, ChangeOp::Upsert)?;
+        }
         tx.commit().map_err(db_error)?;
         Ok(())
     }
@@ -1473,12 +1508,16 @@ impl RideLogPort for SqliteStore {
                 "invalid connection log entry: at_ms {at_ms} is negative"
             )));
         }
+        let stamp = self.next_local_hlc()?;
         let tx = self.conn_mut().transaction().map_err(db_error)?;
         tx.execute(
             INSERT_CONNECTION_ENTRY,
             params![ride.as_str(), at_ms, entry.kind(), entry.fields_line(),],
         )
         .map_err(db_error)?;
+        if let Some(hlc) = &stamp {
+            record_local_change_in(&tx, EntityKind::Ride, ride.as_str(), hlc, ChangeOp::Upsert)?;
+        }
         tx.commit().map_err(db_error)?;
         Ok(())
     }
@@ -1585,6 +1624,7 @@ impl RideLogPort for SqliteStore {
             .unwrap_or(0);
         let row = finalisation_row(&record, now_ms);
         let zone_times = hr_zone_time_rows(&record)?;
+        let stamp = self.next_local_hlc()?;
         let tx = self.conn().unchecked_transaction().map_err(db_error)?;
         insert_finalisation(&tx, &row)?;
         insert_hr_zone_times(&tx, ride, &zone_times)?;
@@ -1593,6 +1633,9 @@ impl RideLogPort for SqliteStore {
                 "ride {ride} has no finalisation row after the insert"
             ))
         })?;
+        if let Some(hlc) = &stamp {
+            record_local_change_in(&tx, EntityKind::Ride, ride.as_str(), hlc, ChangeOp::Upsert)?;
+        }
         tx.commit().map_err(db_error)?;
         Ok(stored)
     }

@@ -109,7 +109,7 @@ fn peer() -> PeerAdvert {
         name: "Pixel 8".to_string(),
         platform: ClusterPlatform::Phone,
         proto_version: 1,
-        data_version: 35,
+        data_version: 36,
         port: 47820,
         addresses: vec!["192.168.0.20".to_string()],
         transport: ClusterTransportKind::Wifi,
@@ -162,8 +162,8 @@ fn the_seven_cluster_commands_answer_the_full_state() {
     assert!(state.paired.is_empty());
     assert!(state.refused.is_empty());
     assert!(state.pairing.is_none());
-    assert_eq!(state.protocol_version, 1);
-    assert_eq!(state.data_version, 35);
+    assert_eq!(state.protocol_version, 2);
+    assert_eq!(state.data_version, 36);
 
     let started = shell
         .cluster_start_pairing()
