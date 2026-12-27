@@ -6,8 +6,10 @@
 //     beside `Retry` (`Retry` → `ask_permission`, the row turns `Granted`;
 //     `Open settings` → `open_permission_settings`, then the `setup_state`
 //     re-read turns the row `Granted` and both actions go), the `YOUR NUMBERS`
-//     block on the two contract steppers (FTP writes `save_settings`, max HR
-//     writes `save_max_hr`), `Continue` (→ `complete_setup`) leaving for
+//     block on the two contract steppers' editable mode — FTP and max HR text
+//     fields with their ± cells and `Set` cell: FTP writes `save_settings`,
+//     max HR writes `save_max_hr`, an invalid FTP entry shows the range
+//     message (issues 432 / 433), `Continue` (→ `complete_setup`) leaving for
 //     Home;
 //   - compact 390 first run (`?fixture=first-run`): the fresh store opens the
 //     setup step by itself — no permission rows, no permission block (Q47 =
@@ -89,11 +91,16 @@ test("compact 390: rows with the denied explanation, the steppers and Continue",
   await expect(rows.nth(1).locator(".sb-screen-setup__permission-retry")).toHaveCount(0);
   await expect(rows.nth(1).locator(".sb-screen-setup__permission-settings")).toHaveCount(0);
 
-  // The athlete block: both steppers with the stored values.
+  // The athlete block (issues 432 / 433): both values are the contract `Stepper`
+  // in its editable mode — the number field carries the stored value, the ±
+  // cells step and the `Set` cell commits a typed value.
   const ftp = screen.locator(".sb-screen-setup__ftp sb-stepper");
-  await expect(ftp.locator(".sb-stepper__value")).toHaveText("225");
+  const ftpInput = ftp.locator(".sb-stepper__input");
+  await expect(ftpInput).toHaveValue("225");
   const maxHr = screen.locator(".sb-screen-setup__max-hr sb-stepper");
-  await expect(maxHr.locator(".sb-stepper__value")).toHaveText("185");
+  const maxHrInput = maxHr.locator(".sb-stepper__input");
+  await expect(maxHrInput).toBeVisible();
+  await expect(maxHrInput).toHaveValue("185");
   await expect(screen.locator(".sb-screen-setup__max-hr .sb-screen-setup__caption")).toHaveText(
     "estimated ±10–12 bpm"
   );
@@ -102,7 +109,26 @@ test("compact 390: rows with the denied explanation, the steppers and Continue",
 
   // One FTP step writes through save_settings (fixture answer: 230 W).
   await ftp.locator(".sb-stepper__button-plus").click();
-  await expect(ftp.locator(".sb-stepper__value")).toHaveText("230");
+  await expect(ftpInput).toHaveValue("230");
+
+  // The typed fields commit through their `Set` cells too: FTP 300 → the
+  // fixture's save_settings answer (230), max HR 191 → save_max_hr's 185.
+  await ftpInput.fill("300");
+  await ftp.locator(".sb-stepper__button-set").click();
+  await expect(ftpInput).toHaveValue("230");
+  await maxHrInput.fill("191");
+  await maxHr.locator(".sb-stepper__button-set").click();
+  await expect(maxHrInput).toHaveValue("185");
+  await expect(screen.locator(".sb-screen-setup__max-hr .sb-screen-setup__caption")).toHaveText(
+    "measured"
+  );
+
+  // An invalid FTP entry shows the inline range message and writes nothing.
+  await ftpInput.fill("500");
+  await ftp.locator(".sb-stepper__button-set").click();
+  await expect(screen.locator(".sb-screen-setup__action-error")).toHaveText(
+    "Enter a whole number from 150 to 400 W."
+  );
 
   // Continue leaves the setup step for Home.
   await screen.locator("sb-bottom-bar-two-action .sb-bottom-bar__slot--primary").click();
@@ -233,25 +259,26 @@ test("compact 390 first run: the fresh store opens setup with no permission rows
   await expect(screen.locator(".sb-screen-setup__permission")).toHaveCount(0);
 
   // The athlete block: FTP 200 W with the visible default, max HR not set
-  // with the typed entry (nothing is invented).
+  // with the empty, always-available text field (nothing is invented).
   const ftp = screen.locator(".sb-screen-setup__ftp sb-stepper");
-  await expect(ftp.locator(".sb-stepper__value")).toHaveText("200");
+  await expect(ftp.locator(".sb-stepper__input")).toHaveValue("200");
   await expect(screen.locator(".sb-screen-setup__ftp .sb-screen-setup__caption")).toHaveText(
     "defaults to 200 W"
   );
-  await expect(screen.locator(".sb-screen-setup__max-hr sb-stepper")).toBeHidden();
+  const maxHr = screen.locator(".sb-screen-setup__max-hr sb-stepper");
+  await expect(maxHr).toBeVisible();
   await expect(screen.locator(".sb-screen-setup__max-hr .sb-screen-setup__caption")).toHaveText(
     "not set"
   );
-  const input = screen.locator(".sb-screen-setup__max-hr-input");
+  const input = maxHr.locator(".sb-stepper__input");
+  await expect(input).toHaveValue("");
+  await expect(maxHr.locator(".sb-stepper__button-plus")).toBeDisabled();
   await input.fill("181");
-  await screen.locator(".sb-screen-setup__max-hr-set").click();
-  // `save_max_hr` writes and the row flips to the stepper with the source word
-  // (the static fixture answers 185 bpm measured — the harness does not
-  // advance state; the DOM tests carry the exact stored value).
-  await expect(screen.locator(".sb-screen-setup__max-hr sb-stepper .sb-stepper__value")).toHaveText(
-    "185"
-  );
+  await maxHr.locator(".sb-stepper__button-set").click();
+  // `save_max_hr` writes and the field shows the fixture answer (185 bpm,
+  // measured — the static harness does not advance state; the DOM tests carry
+  // the exact stored value).
+  await expect(input).toHaveValue("185");
   await expect(screen.locator(".sb-screen-setup__max-hr .sb-screen-setup__caption")).toHaveText(
     "measured"
   );
@@ -261,6 +288,108 @@ test("compact 390 first run: the fresh store opens setup with no permission rows
   await screen.locator("sb-bottom-bar-two-action .sb-bottom-bar__slot--primary").click();
   await expect(page.locator("sb-screen-home")).toBeVisible();
 
+  expect(errors).toEqual([]);
+});
+
+test("the YOUR NUMBERS blocks share one geometry at 390 / 600 / 768 / 1200 px (issues 432 + 433)", async ({
+  page
+}) => {
+  const errors = watchErrors(page);
+  const measured: string[] = [];
+  for (const width of [390, 600, 768, 1200] as const) {
+    for (const fixture of ["setup-rows", "first-run"] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/?route=setup&fixture=${fixture}`);
+      const screen = page.locator("sb-screen-setup");
+      await expect(screen).toBeVisible();
+
+      const geometry = await screen.evaluate((element) => {
+        const rect = (selector: string) => {
+          const node = element.querySelector(selector);
+          if (node === null) return { top: 0, bottom: 0, height: 0, width: 0 };
+          const box = node.getBoundingClientRect();
+          return { top: box.top, bottom: box.bottom, height: box.height, width: box.width };
+        };
+        const style = (selector: string) => {
+          const node = element.querySelector(selector);
+          if (node === null) {
+            return {
+              fontSize: "",
+              lineHeight: "",
+              fontWeight: "",
+              borderWidth: "",
+              borderRadius: "",
+              background: ""
+            };
+          }
+          const cs = getComputedStyle(node);
+          return {
+            fontSize: cs.fontSize,
+            lineHeight: cs.lineHeight,
+            fontWeight: cs.fontWeight,
+            borderWidth: cs.borderTopWidth,
+            borderRadius: cs.borderTopLeftRadius,
+            background: cs.backgroundColor
+          };
+        };
+        const side = (prefix: string) => ({
+          block: rect(prefix),
+          label: rect(`${prefix} .sb-stepper__label`),
+          input: rect(`${prefix} .sb-stepper__input`),
+          unit: rect(`${prefix} .sb-stepper__unit`),
+          cell: rect(`${prefix} .sb-stepper__button-minus`),
+          caption: rect(`${prefix} .sb-screen-setup__caption`),
+          inputStyle: style(`${prefix} .sb-stepper__input`),
+          cellStyle: style(`${prefix} .sb-stepper__button-minus`)
+        });
+        return {
+          ftp: side(".sb-screen-setup__ftp"),
+          maxHr: side(".sb-screen-setup__max-hr"),
+          overflow: document.documentElement.scrollWidth - window.innerWidth
+        };
+      });
+
+      const { ftp, maxHr } = geometry;
+      const label = `${fixture} at ${width}px`;
+      // Both blocks are the same contract Stepper: equal height and the same
+      // label, value cell and caption offsets from the block's top edge.
+      expect(Math.abs(ftp.block.height - maxHr.block.height), label).toBeLessThanOrEqual(1);
+      expect(Math.abs(ftp.label.height - maxHr.label.height), label).toBeLessThanOrEqual(1);
+      expect(Math.abs(ftp.label.bottom - ftp.block.top - (maxHr.label.bottom - maxHr.block.top)), label).toBeLessThanOrEqual(1);
+      expect(Math.abs(ftp.input.top - ftp.block.top - (maxHr.input.top - maxHr.block.top)), label).toBeLessThanOrEqual(1);
+      expect(Math.abs(ftp.input.height - maxHr.input.height), label).toBeLessThanOrEqual(1);
+      expect(Math.abs(ftp.input.bottom - ftp.block.top - (maxHr.input.bottom - maxHr.block.top)), label).toBeLessThanOrEqual(1);
+      expect(Math.abs(ftp.caption.top - ftp.block.top - (maxHr.caption.top - maxHr.block.top)), label).toBeLessThanOrEqual(1);
+      expect(Math.abs(ftp.unit.bottom - ftp.block.top - (maxHr.unit.bottom - maxHr.block.top)), label).toBeLessThanOrEqual(1);
+      // Same value typography and the same rimless filled cell look.
+      expect(ftp.inputStyle.fontSize, label).toBe(maxHr.inputStyle.fontSize);
+      expect(ftp.inputStyle.lineHeight, label).toBe(maxHr.inputStyle.lineHeight);
+      expect(ftp.inputStyle.fontWeight, label).toBe(maxHr.inputStyle.fontWeight);
+      expect(ftp.inputStyle.borderWidth, label).toBe("0px");
+      expect(maxHr.inputStyle.borderWidth, label).toBe("0px");
+      expect(ftp.inputStyle.borderRadius, label).toBe(ftp.cellStyle.borderRadius);
+      expect(maxHr.inputStyle.borderRadius, label).toBe(maxHr.cellStyle.borderRadius);
+      expect(ftp.inputStyle.background, label).toBe(ftp.cellStyle.background);
+      expect(maxHr.inputStyle.background, label).toBe(maxHr.cellStyle.background);
+      expect(ftp.cellStyle.background, label).toBe(maxHr.cellStyle.background);
+      expect(ftp.cellStyle.borderRadius, label).toBe(maxHr.cellStyle.borderRadius);
+      // Wide: the two blocks sit side by side on one top line (L06).
+      if (width >= 1200) {
+        expect(Math.abs(ftp.block.top - maxHr.block.top), label).toBeLessThanOrEqual(1);
+      }
+      expect(geometry.overflow, label).toBeLessThanOrEqual(0);
+
+      measured.push(
+        `${label}: blocks ${ftp.block.height.toFixed(1)}/${maxHr.block.height.toFixed(1)} px · ` +
+          `value cell top ${(ftp.input.top - ftp.block.top).toFixed(1)}/${(maxHr.input.top - maxHr.block.top).toFixed(1)} · ` +
+          `label bottom ${(ftp.label.bottom - ftp.block.top).toFixed(1)}/${(maxHr.label.bottom - maxHr.block.top).toFixed(1)} · ` +
+          `caption top ${(ftp.caption.top - ftp.block.top).toFixed(1)}/${(maxHr.caption.top - maxHr.block.top).toFixed(1)}`
+      );
+
+      await assertNoViolations(page, `setup numbers ${fixture} ${width}`);
+    }
+  }
+  console.log(measured.join("\n"));
   expect(errors).toEqual([]);
 });
 

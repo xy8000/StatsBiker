@@ -566,7 +566,7 @@ describe("app shell routes", () => {
     expect((screen?.querySelector(".sb-screen-setup__purpose") as HTMLElement).hidden).toBe(true);
     expect(screen?.querySelectorAll(".sb-screen-setup__permission")).toHaveLength(0);
     expect(screen?.querySelector(".sb-screen-setup__ftp sb-stepper")).not.toBeNull();
-    expect(screen?.querySelector(".sb-screen-setup__max-hr-input")).not.toBeNull();
+    expect(screen?.querySelector(".sb-screen-setup__max-hr .sb-stepper__input")).not.toBeNull();
 
     // The compact header has no back chevron (08 Setup draws none); the
     // bottom bar carries `Back`, which follows the origin — Settings.

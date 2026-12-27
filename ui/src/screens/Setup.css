@@ -135,8 +135,7 @@
 }
 
 .sb-screen-setup__permission-settings,
-.sb-screen-setup__permission-retry,
-.sb-screen-setup__max-hr-set {
+.sb-screen-setup__permission-retry {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -156,17 +155,14 @@
 }
 
 .sb-screen-setup__permission-settings:disabled,
-.sb-screen-setup__permission-retry:disabled,
-.sb-screen-setup__max-hr-set:disabled {
+.sb-screen-setup__permission-retry:disabled {
   border-color: var(--color-border-subtle);
   color: var(--color-text-disabled);
   cursor: default;
 }
 
 .sb-screen-setup__permission-settings:focus-visible,
-.sb-screen-setup__permission-retry:focus-visible,
-.sb-screen-setup__max-hr-set:focus-visible,
-.sb-screen-setup__max-hr-input:focus-visible {
+.sb-screen-setup__permission-retry:focus-visible {
   outline: 2px solid var(--color-focus-ring);
   outline-offset: 2px;
 }
@@ -208,8 +204,12 @@
   min-inline-size: 0;
 }
 
+/* The caption line is reserved even while it is empty: the two number blocks
+ * then keep one height and one caption line in every state (issues 432 / 433 —
+ * the caption line of `Stepper`'s own label step, 11 px over 1.2728). */
 .sb-screen-setup__caption {
   margin: 0;
+  min-block-size: calc(var(--type-caption) * 1.2728);
   /* type.caption 11/400/14, tracking +1 % (style-guide §3). */
   font-size: var(--type-caption);
   font-weight: 400;
@@ -219,57 +219,11 @@
   overflow-wrap: anywhere;
 }
 
-/* ANA-12: no max HR is stored yet — the typed entry (1…=255 bpm) instead of
- * the stepper, so no value is ever invented. Its label is the stepper's own
- * overline (11/400, upper-cased, secondary). */
-.sb-screen-setup__max-hr-entry {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-inline-size: 0;
-}
-
-.sb-screen-setup__max-hr-label {
-  margin: 0;
-  font-size: var(--type-caption);
-  font-weight: 400;
-  line-height: 1.2728;
-  letter-spacing: 0.01em;
-  color: var(--color-text-secondary);
-  text-transform: uppercase;
-  overflow-wrap: anywhere;
-}
-
-.sb-screen-setup__max-hr-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-inline-size: 0;
-}
-
-.sb-screen-setup__max-hr-input {
-  inline-size: 96px;
-  min-block-size: var(--density-target-min);
-  box-sizing: border-box;
-  padding-inline: var(--space-3);
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-md);
-  background-color: var(--color-bg-subtle);
-  color: var(--color-text-primary);
-  font-family: inherit;
-  /* title.section 18/600 over the 24 px line box (style-guide §3). */
-  font-size: var(--type-title-section);
-  font-weight: 600;
-  line-height: 1.3334;
-}
-
-.sb-screen-setup__max-hr-unit {
-  /* type.body.small 13/400. */
-  font-size: var(--type-small);
-  font-weight: 400;
-  line-height: var(--type-body-small-line-height);
-  color: var(--color-text-secondary);
-}
+/* ANA-12: no max HR is stored yet — the stepper's editable value slot is then
+ * empty (nothing is invented) and both step cells stay off; the caption prints
+ * the contract word `not set`. Both number blocks are the same contract
+ * `Stepper` (editable mode, issues #432 / #433), so their label, value baseline,
+ * cells and caption line up in both states and at both widths. */
 
 .sb-screen-setup__action-error {
   margin: 0;

@@ -26,15 +26,21 @@
 //     shows no permission block at all** — never a checkbox for a permission
 //     it cannot request. The row's dot is recoloured per state from this
 //     screen's CSS (the component's dot is the success green);
-//   - the `YOUR NUMBERS` block: FTP on the contract `Stepper` (44 px cells,
-//     WKT-16's 150–400 W bounds kept invisible per the operator decision of
-//     2026-12-20, `defaults to 200 W` shown while `ftpIsDefault`), writing
-//     through the Settings block's own `save_settings { patch: { ftpW } }`;
-//     max HR on the same `Stepper` with `±1 bpm` through `save_max_hr`
-//     (ANA-12 — the source word `measured` / `estimated ±10–12 bpm` under it).
-//     A fresh store has **no** max HR (ANA-12): the row then prints the
-//     contract word `not set` and offers a typed entry (whole bpm 1…=255,
-//     `Set` → `save_max_hr`) so the value is never invented;
+//   - the `YOUR NUMBERS` block: FTP and max HR on the contract `Stepper` in
+//     its editable mode (issues #432 + #433, operator findings 2026-12-26):
+//     the value slot is a native number field with `inputmode="numeric"`, the
+//     ± cells step beside it and a `Set` cell commits the typed value
+//     (Enter in the field does the same). FTP: 150–400 W whole watts, WKT-16's
+//     bounds kept invisible per the operator decision of 2026-12-20,
+//     `defaults to 200 W` shown while `ftpIsDefault`, `Set`/step through the
+//     Settings block's own `save_settings { patch: { ftpW } }`. Max HR:
+//     1…=255 bpm through `save_max_hr` (ANA-12 — the source word `measured` /
+//     `estimated ±10–12 bpm` under it), the field available in both states —
+//     a fresh store has **no** max HR, so the field is empty and both cells
+//     stay off until a value exists (nothing is invented); an invalid entry
+//     prints the inline message and writes nothing; both blocks are the same
+//     component, so their label, value baseline, cells and caption line up in
+//     both states and at both widths;
 //   - `Continue` (`complete_setup { ftpW, maxHrBpm, maxHrSource }`), which
 //     marks the first run done and leaves the route through the shell's back
 //     edge — Home on the first run, Settings when re-opened from there. The
@@ -90,8 +96,10 @@ export const SETUP_ACTIONS = {
   askPermission: "askPermission",
   ftpDecrease: "setupFtpDecrease",
   ftpIncrease: "setupFtpIncrease",
+  ftpSet: "setupFtpSet",
   maxHrDecrease: "setupMaxHrDecrease",
-  maxHrIncrease: "setupMaxHrIncrease"
+  maxHrIncrease: "setupMaxHrIncrease",
+  maxHrSet: "setupMaxHrSet"
 } as const;
 
 /** The shell's back action: `Continue` leaves through the route's back edge. */
@@ -188,6 +196,19 @@ export function parseBpmDraft(raw: string): number | null {
   return wholeBpm(Number(text));
 }
 
+/**
+ * Parse the typed FTP field: a whole number inside WKT-16's 150–400 W, else
+ * null (empty, fractional, signed, out of range). The Settings FTP dialog's
+ * own bounds (`screens.settings.ftpDialog.invalid` names them on a refusal).
+ */
+export function parseFtpDraft(raw: string): number | null {
+  const text = typeof raw === "string" ? raw.trim() : "";
+  if (!/^\d+$/.test(text)) return null;
+  const ftpW = Number(text);
+  if (!Number.isFinite(ftpW) || ftpW < FTP_MIN_W || ftpW > FTP_MAX_W) return null;
+  return ftpW;
+}
+
 /** Clamp `value` into `[min, max]`. */
 export function clampValue(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -247,11 +268,6 @@ interface SetupParts {
   ftpCaption: HTMLParagraphElement;
   maxHrBlock: HTMLDivElement;
   maxHrStepper: Stepper;
-  maxHrEntry: HTMLDivElement;
-  maxHrLabel: HTMLParagraphElement;
-  maxHrInput: HTMLInputElement;
-  maxHrUnit: HTMLSpanElement;
-  maxHrSet: HTMLButtonElement;
   maxHrCaption: HTMLParagraphElement;
   actionError: HTMLParagraphElement;
   footer: BottomBarTwoAction;
@@ -274,9 +290,10 @@ export class ScreenSetup extends SbElement {
   #loadToken = 0;
   // The athlete-value writes (save_settings / save_max_hr).
   #ftpPending: number | null = null;
+  #ftpDraft: string | null = null;
   #ftpToken = 0;
   #maxHrBusy = false;
-  #maxHrDraft = "";
+  #maxHrDraft: string | null = null;
   #maxHrToken = 0;
   // The permission asks and the route into OS settings
   // (`ask_permission { row }`, `open_permission_settings { row }`).
@@ -352,9 +369,14 @@ export class ScreenSetup extends SbElement {
     return this.#permissionBusy;
   }
 
+  /** The typed FTP field's draft ("" until the athlete types). */
+  get ftpDraft(): string {
+    return this.#ftpDraft ?? "";
+  }
+
   /** The typed max-HR field's draft ("" until the athlete types). */
   get maxHrDraft(): string {
-    return this.#maxHrDraft;
+    return this.#maxHrDraft ?? "";
   }
 
   /** Start the view: reset state, then read `setup_state`. */
@@ -366,7 +388,8 @@ export class ScreenSetup extends SbElement {
     this.#permissionBusy = false;
     this.#maxHrBusy = false;
     this.#ftpPending = null;
-    this.#maxHrDraft = "";
+    this.#ftpDraft = null;
+    this.#maxHrDraft = null;
     this.#loadToken += 1;
     this.#ftpToken += 1;
     this.#maxHrToken += 1;
@@ -410,23 +433,46 @@ export class ScreenSetup extends SbElement {
   // ---- athlete values (the Settings block's commands) ------------------------
 
   /**
-   * One FTP stepper press: the next value is the pending draft (or the DTO's)
-   * ±5 W clamped to WKT-16's 150–400 W, written through `save_settings
-   * { patch: { ftpW } }` — the Settings FTP dialog's own command. The answer
-   * (`PreRideDto`) carries the core's recomputed `ftpW` / `ftpIsDefault`, so
-   * the `defaults to 200 W` caption clears the moment a value is confirmed.
+   * One FTP stepper press: the next value is the typed draft (when valid), the
+   * pending draft or the DTO's, ±5 W clamped to WKT-16's 150–400 W.
    */
   private changeFtp(delta: number): void {
     const dto = this.#dto;
     if (dto === null) return;
-    const current = this.#ftpPending ?? Math.round(dto.athlete.ftpW);
+    const drafted = this.#ftpDraft === null ? null : parseFtpDraft(this.#ftpDraft);
+    const current = drafted ?? this.#ftpPending ?? Math.round(dto.athlete.ftpW);
     const next = clampValue(current + delta, FTP_MIN_W, FTP_MAX_W);
     if (next === current) return;
-    this.#ftpPending = next;
+    this.writeFtp(next);
+  }
+
+  /** `Set` on the FTP field (or Enter): whole watts 150–400 → `save_settings`, else the inline message. */
+  private submitFtpDraft(): void {
+    const dto = this.#dto;
+    if (dto === null) return;
+    const raw = this.#ftpDraft ?? String(this.#ftpPending ?? Math.round(dto.athlete.ftpW));
+    const ftpW = parseFtpDraft(raw);
+    if (ftpW === null) {
+      this.#actionError = t("screens.settings.ftpDialog.invalid");
+      this.requestRender();
+      return;
+    }
+    this.writeFtp(ftpW);
+  }
+
+  /**
+   * Write one FTP value through `save_settings { patch: { ftpW } }` — the
+   * Settings FTP dialog's own command. The answer (`PreRideDto`) carries the
+   * core's recomputed `ftpW` / `ftpIsDefault`, so the `defaults to 200 W`
+   * caption clears the moment a value is confirmed.
+   */
+  private writeFtp(ftpW: number): void {
+    this.#ftpPending = ftpW;
+    this.#ftpDraft = null;
     this.#actionError = null;
     this.requestRender();
     const token = ++this.#ftpToken;
-    saveSettings({ ftpW: next }).then(
+    saveSettings({ ftpW }).then(
       (answer: PreRideDto) => {
         if (token !== this.#ftpToken || !this.isConnected) return;
         this.ftpApplied(answer);
@@ -454,25 +500,28 @@ export class ScreenSetup extends SbElement {
   }
 
   /**
-   * One max-HR stepper press: `±1 bpm` clamped to ANA-12's `1…=255`, written
-   * through `save_max_hr { request: { bpm } }` — the Settings max-HR dialog's
-   * own command (the core stores it as `measured` and answers the rebuilt
-   * athlete settings).
+   * One max-HR stepper press: `±1 bpm` from the typed draft (when valid) or
+   * the stored value, clamped to ANA-12's `1…=255`; no value = no base, so
+   * nothing is invented.
    */
   private changeMaxHr(delta: number): void {
     const dto = this.#dto;
     if (dto === null || this.#maxHrBusy) return;
-    const base = wholeBpm(dto.athlete.maxHrBpm);
+    const drafted = this.#maxHrDraft === null ? null : parseBpmDraft(this.#maxHrDraft);
+    const base = drafted ?? wholeBpm(dto.athlete.maxHrBpm);
     if (base === null) return;
     const next = clampValue(base + delta, MAX_HR_MIN_BPM, MAX_HR_MAX_BPM);
     if (next === base) return;
     this.writeMaxHr(next);
   }
 
-  /** `Set` on the typed field: a whole bpm `1…=255` → `save_max_hr`, else the inline message. */
+  /** `Set` on the max-HR field (or Enter): a whole bpm `1…=255` → `save_max_hr`, else the inline message. */
   private submitMaxHrDraft(): void {
-    if (this.#dto === null || this.#maxHrBusy) return;
-    const bpm = parseBpmDraft(this.#maxHrDraft);
+    const dto = this.#dto;
+    if (dto === null || this.#maxHrBusy) return;
+    const stored = wholeBpm(dto.athlete.maxHrBpm);
+    const raw = this.#maxHrDraft ?? (stored === null ? "" : String(stored));
+    const bpm = parseBpmDraft(raw);
     if (bpm === null) {
       this.#actionError = t("screens.setup.numbers.invalidBpm");
       this.requestRender();
@@ -481,8 +530,14 @@ export class ScreenSetup extends SbElement {
     this.writeMaxHr(bpm);
   }
 
+  /**
+   * Write one max HR through `save_max_hr { request: { bpm } }` — the Settings
+   * max-HR dialog's own command (the core stores it as `measured` and answers
+   * the rebuilt athlete settings).
+   */
   private writeMaxHr(bpm: number): void {
     this.#maxHrBusy = true;
+    this.#maxHrDraft = null;
     this.#actionError = null;
     this.requestRender();
     const token = ++this.#maxHrToken;
@@ -502,7 +557,7 @@ export class ScreenSetup extends SbElement {
 
   private maxHrApplied(answer: Pick<AthleteSettingsDto, "maxHrBpm" | "maxHrSource">): void {
     this.#maxHrBusy = false;
-    this.#maxHrDraft = "";
+    this.#maxHrDraft = null;
     this.patchAthlete({ maxHrBpm: wholeBpm(answer.maxHrBpm), maxHrSource: answer.maxHrSource });
   }
 
@@ -714,8 +769,9 @@ export class ScreenSetup extends SbElement {
   private renderNumbers(parts: SetupParts, athlete: SetupAthleteDto): void {
     const ftpW = Math.round(athlete.ftpW);
     parts.ftpStepper.applyProps({
+      editable: true,
       label: t("screens.setup.numbers.ftp"),
-      value: this.#ftpPending ?? ftpW,
+      value: this.#ftpDraft ?? String(this.#ftpPending ?? ftpW),
       unit: t("screens.setup.numbers.watts"),
       min: FTP_MIN_W,
       max: FTP_MAX_W,
@@ -726,35 +782,36 @@ export class ScreenSetup extends SbElement {
       bounds: "",
       decreaseName: SETUP_ACTIONS.ftpDecrease,
       increaseName: SETUP_ACTIONS.ftpIncrease,
+      setLabel: t("screens.setup.numbers.set"),
+      setName: SETUP_ACTIONS.ftpSet,
+      inputLabel: t("screens.setup.numbers.ftpAria"),
       name: t("screens.setup.numbers.ftp")
     });
     const ftpCaption = setupFtpCaption(athlete);
-    parts.ftpCaption.hidden = ftpCaption === "";
     parts.ftpCaption.textContent = ftpCaption;
 
+    // ANA-12: a fresh store has no max HR — the field stays available and
+    // empty, both step cells stay off (nothing is invented) and the caption
+    // prints the contract word `not set`.
     const bpm = wholeBpm(athlete.maxHrBpm);
-    parts.maxHrStepper.hidden = bpm === null;
-    parts.maxHrEntry.hidden = bpm !== null;
-    if (bpm !== null) {
-      parts.maxHrStepper.applyProps({
-        label: t("screens.setup.numbers.maxHr"),
-        value: bpm,
-        unit: t("screens.setup.numbers.bpm"),
-        min: MAX_HR_MIN_BPM,
-        max: MAX_HR_MAX_BPM,
-        step: 1,
-        bounds: "",
-        decreaseName: SETUP_ACTIONS.maxHrDecrease,
-        increaseName: SETUP_ACTIONS.maxHrIncrease,
-        name: t("screens.setup.numbers.maxHr")
-      });
-    } else {
-      parts.maxHrInput.value = this.#maxHrDraft;
-      parts.maxHrInput.disabled = this.#maxHrBusy;
-      parts.maxHrSet.disabled = this.#maxHrBusy;
-    }
+    parts.maxHrStepper.applyProps({
+      editable: true,
+      disabled: this.#maxHrBusy,
+      label: t("screens.setup.numbers.maxHr"),
+      value: this.#maxHrDraft ?? (bpm === null ? "" : String(bpm)),
+      unit: t("screens.setup.numbers.bpm"),
+      min: MAX_HR_MIN_BPM,
+      max: MAX_HR_MAX_BPM,
+      step: 1,
+      bounds: "",
+      decreaseName: SETUP_ACTIONS.maxHrDecrease,
+      increaseName: SETUP_ACTIONS.maxHrIncrease,
+      setLabel: t("screens.setup.numbers.set"),
+      setName: SETUP_ACTIONS.maxHrSet,
+      inputLabel: t("screens.setup.numbers.maxHrAria"),
+      name: t("screens.setup.numbers.maxHr")
+    });
     const maxHrCaption = setupMaxHrCaption(athlete);
-    parts.maxHrCaption.hidden = maxHrCaption === "";
     parts.maxHrCaption.textContent = maxHrCaption;
   }
 
@@ -826,9 +883,17 @@ export class ScreenSetup extends SbElement {
     ftpBlock.setAttribute("data-field", "ftp");
     const ftpStepper = document.createElement("sb-stepper") as Stepper;
     ftpStepper.classList.add("sb-screen-setup__stepper");
+    ftpStepper.input.addEventListener("input", () => {
+      this.#ftpDraft = ftpStepper.input.value;
+    });
+    ftpStepper.input.addEventListener("keydown", (event: KeyboardEvent) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        this.submitFtpDraft();
+      }
+    });
     const ftpCaption = document.createElement("p");
     ftpCaption.className = "sb-screen-setup__caption";
-    ftpCaption.hidden = true;
     ftpBlock.append(ftpStepper, ftpCaption);
 
     const maxHrBlock = document.createElement("div");
@@ -836,40 +901,18 @@ export class ScreenSetup extends SbElement {
     maxHrBlock.setAttribute("data-field", "maxHr");
     const maxHrStepper = document.createElement("sb-stepper") as Stepper;
     maxHrStepper.classList.add("sb-screen-setup__stepper");
-    const maxHrEntry = document.createElement("div");
-    maxHrEntry.className = "sb-screen-setup__max-hr-entry";
-    const maxHrLabel = document.createElement("p");
-    maxHrLabel.className = "sb-screen-setup__max-hr-label";
-    maxHrLabel.textContent = t("screens.setup.numbers.maxHr");
-    const maxHrRow = document.createElement("div");
-    maxHrRow.className = "sb-screen-setup__max-hr-row";
-    const maxHrInput = document.createElement("input");
-    maxHrInput.type = "number";
-    maxHrInput.className = "sb-screen-setup__max-hr-input";
-    maxHrInput.setAttribute("inputmode", "numeric");
-    maxHrInput.setAttribute("min", String(MAX_HR_MIN_BPM));
-    maxHrInput.setAttribute("max", String(MAX_HR_MAX_BPM));
-    maxHrInput.setAttribute("step", "1");
-    maxHrInput.setAttribute("aria-label", t("screens.setup.numbers.maxHrAria"));
-    maxHrInput.addEventListener("input", () => {
-      this.#maxHrDraft = maxHrInput.value;
+    maxHrStepper.input.addEventListener("input", () => {
+      this.#maxHrDraft = maxHrStepper.input.value;
     });
-    maxHrInput.addEventListener("keydown", (event: KeyboardEvent) => {
-      if (event.key === "Enter") this.submitMaxHrDraft();
+    maxHrStepper.input.addEventListener("keydown", (event: KeyboardEvent) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        this.submitMaxHrDraft();
+      }
     });
-    const maxHrUnit = document.createElement("span");
-    maxHrUnit.className = "sb-screen-setup__max-hr-unit";
-    maxHrUnit.textContent = t("screens.setup.numbers.bpm");
-    const maxHrSet = document.createElement("button");
-    maxHrSet.type = "button";
-    maxHrSet.className = "sb-screen-setup__max-hr-set";
-    maxHrSet.textContent = t("screens.setup.numbers.set");
-    maxHrSet.addEventListener("click", () => this.submitMaxHrDraft());
-    maxHrRow.append(maxHrInput, maxHrUnit, maxHrSet);
-    maxHrEntry.append(maxHrLabel, maxHrRow);
     const maxHrCaption = document.createElement("p");
     maxHrCaption.className = "sb-screen-setup__caption";
-    maxHrBlock.append(maxHrStepper, maxHrEntry, maxHrCaption);
+    maxHrBlock.append(maxHrStepper, maxHrCaption);
 
     numbersGrid.append(ftpBlock, maxHrBlock);
     numbers.append(numbersHead, numbersGrid);
@@ -909,11 +952,6 @@ export class ScreenSetup extends SbElement {
       ftpCaption,
       maxHrBlock,
       maxHrStepper,
-      maxHrEntry,
-      maxHrLabel,
-      maxHrInput,
-      maxHrUnit,
-      maxHrSet,
       maxHrCaption,
       actionError,
       footer,
@@ -950,11 +988,17 @@ export class ScreenSetup extends SbElement {
       case SETUP_ACTIONS.ftpIncrease:
         this.changeFtp(step ?? FTP_STEP_W);
         break;
+      case SETUP_ACTIONS.ftpSet:
+        this.submitFtpDraft();
+        break;
       case SETUP_ACTIONS.maxHrDecrease:
         this.changeMaxHr(-(step ?? 1));
         break;
       case SETUP_ACTIONS.maxHrIncrease:
         this.changeMaxHr(step ?? 1);
+        break;
+      case SETUP_ACTIONS.maxHrSet:
+        this.submitMaxHrDraft();
         break;
       default:
         // `back` and unknown actions: the shell's route table answers back.

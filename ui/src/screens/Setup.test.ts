@@ -39,6 +39,7 @@ import {
   SETUP_ACTIONS,
   clampValue,
   parseBpmDraft,
+  parseFtpDraft,
   setupFtpCaption,
   setupMaxHrCaption,
   setupMaxHrPair,
@@ -342,6 +343,18 @@ describe("setup helpers", () => {
     expect(parseBpmDraft("")).toBeNull();
     expect(parseBpmDraft(null as unknown as string)).toBeNull();
 
+    // The typed FTP field: whole watts 150–400 (the Settings dialog's bounds).
+    expect(parseFtpDraft(" 300 ")).toBe(300);
+    expect(parseFtpDraft("150")).toBe(150);
+    expect(parseFtpDraft("400")).toBe(400);
+    expect(parseFtpDraft("149")).toBeNull();
+    expect(parseFtpDraft("401")).toBeNull();
+    expect(parseFtpDraft("12.5")).toBeNull();
+    expect(parseFtpDraft("-200")).toBeNull();
+    expect(parseFtpDraft("abc")).toBeNull();
+    expect(parseFtpDraft("")).toBeNull();
+    expect(parseFtpDraft(null as unknown as string)).toBeNull();
+
     expect(clampValue(5, 10, 20)).toBe(10);
     expect(clampValue(25, 10, 20)).toBe(20);
     expect(clampValue(15, 10, 20)).toBe(15);
@@ -411,7 +424,10 @@ describe("setup screen — rows and athlete block", () => {
       true
     );
 
-    // The athlete block: FTP on the contract stepper with the default visible.
+    // The athlete block (issues #432 / #433): both values are the contract
+    // Stepper in its editable mode — the value slot is a native number field
+    // with `inputmode="numeric"`, the ± cells step beside it and a `Set` cell
+    // commits the typed value.
     const ftp = screen.querySelector(".sb-screen-setup__ftp sb-stepper");
     const ftpProps = ftp as unknown as {
       label: string;
@@ -420,6 +436,7 @@ describe("setup screen — rows and athlete block", () => {
       max: number;
       step: number;
       bounds: string;
+      editable: boolean;
     };
     // `label` and `min` equal the contract stepper's own defaults, so they
     // reflect no attribute (the early-return setters); the rendered label and
@@ -427,27 +444,54 @@ describe("setup screen — rows and athlete block", () => {
     expect(ftpProps.label).toBe("FTP");
     expect(text(ftp, ".sb-stepper__label")).toBe("FTP");
     expect(ftpProps.min).toBe(150);
+    expect(ftpProps.editable).toBe(true);
     expect(ftp?.getAttribute("value")).toBe("200");
     expect(ftp?.getAttribute("max")).toBe("400");
     expect(ftp?.getAttribute("step")).toBe("5");
     expect(ftp?.hasAttribute("bounds")).toBe(true);
     expect(ftp?.getAttribute("bounds")).toBe("");
-    expect(text(screen, ".sb-screen-setup__ftp .sb-stepper__value")).toBe("200");
     expect(text(screen, ".sb-screen-setup__ftp .sb-stepper__unit")).toBe("W");
+    const ftpInput = screen.querySelector<HTMLInputElement>(
+      ".sb-screen-setup__ftp .sb-stepper__input"
+    );
+    expect(ftpInput?.value).toBe("200");
+    expect(ftpInput?.getAttribute("inputmode")).toBe("numeric");
+    expect(ftpInput?.getAttribute("aria-label")).toBe(t("screens.setup.numbers.ftpAria"));
+    expect(ftpInput?.getAttribute("min")).toBe("150");
+    expect(ftpInput?.getAttribute("max")).toBe("400");
+    expect(text(screen, ".sb-screen-setup__ftp .sb-stepper__button-set")).toBe(
+      t("screens.setup.numbers.set")
+    );
     expect(text(screen, ".sb-screen-setup__ftp .sb-screen-setup__caption")).toBe("defaults to 200 W");
     expect(visible(screen.querySelector(".sb-screen-setup__ftp .sb-screen-setup__caption"))).toBe(true);
 
-    // Max HR is unset: the contract word `not set` and the typed entry.
-    expect(visible(screen.querySelector(".sb-screen-setup__max-hr sb-stepper"))).toBe(false);
-    expect(visible(screen.querySelector(".sb-screen-setup__max-hr-entry"))).toBe(true);
-    /* DOM text is sentence case; the CSS uppercases the overline. */
-    expect(text(screen, ".sb-screen-setup__max-hr-label")).toBe("Max heart rate");
-    const input = screen.querySelector<HTMLInputElement>(".sb-screen-setup__max-hr-input");
-    expect(input?.getAttribute("aria-label")).toBe(t("screens.setup.numbers.maxHrAria"));
-    expect(input?.getAttribute("min")).toBe("1");
-    expect(input?.getAttribute("max")).toBe("255");
-    expect(text(screen, ".sb-screen-setup__max-hr-unit")).toBe("bpm");
-    expect(text(screen, ".sb-screen-setup__max-hr-set")).toBe("Set");
+    // Max HR is unset: the text field is there anyway — empty (nothing is
+    // invented), both step cells stay off, the contract word `not set` under it.
+    const maxHr = screen.querySelector(".sb-screen-setup__max-hr sb-stepper");
+    expect(visible(maxHr)).toBe(true);
+    expect(text(screen, ".sb-screen-setup__max-hr .sb-stepper__label")).toBe("Max heart rate");
+    const maxHrInput = screen.querySelector<HTMLInputElement>(
+      ".sb-screen-setup__max-hr .sb-stepper__input"
+    );
+    expect(maxHrInput?.value).toBe("");
+    expect(maxHrInput?.getAttribute("inputmode")).toBe("numeric");
+    expect(maxHrInput?.getAttribute("aria-label")).toBe(t("screens.setup.numbers.maxHrAria"));
+    expect(maxHrInput?.getAttribute("min")).toBe("1");
+    expect(maxHrInput?.getAttribute("max")).toBe("255");
+    expect(
+      screen.querySelector<HTMLButtonElement>(
+        ".sb-screen-setup__max-hr .sb-stepper__button-minus"
+      )?.disabled
+    ).toBe(true);
+    expect(
+      screen.querySelector<HTMLButtonElement>(
+        ".sb-screen-setup__max-hr .sb-stepper__button-plus"
+      )?.disabled
+    ).toBe(true);
+    expect(text(screen, ".sb-screen-setup__max-hr .sb-stepper__unit")).toBe("bpm");
+    expect(text(screen, ".sb-screen-setup__max-hr .sb-stepper__button-set")).toBe(
+      t("screens.setup.numbers.set")
+    );
     expect(text(screen, ".sb-screen-setup__max-hr .sb-screen-setup__caption")).toBe("not set");
 
     // The bottom bar is the frame's two-slot bar: Back | Continue.
@@ -560,7 +604,8 @@ describe("setup screen — rows and athlete block", () => {
       expect(rows[index]?.querySelector(".sb-screen-setup__permission-retry")).toBeNull();
     }
 
-    // The athlete block with stored values: both steppers, captions present.
+    // The athlete block with stored values: both editable steppers, captions
+    // present (issues #432 / #433 — the max-HR field stays available).
     const maxHr = screen.querySelector(".sb-screen-setup__max-hr sb-stepper");
     const maxHrProps = maxHr as unknown as { step: number; min: number; max: number };
     expect(visible(maxHr)).toBe(true);
@@ -570,17 +615,20 @@ describe("setup screen — rows and athlete block", () => {
     expect(maxHrProps.max).toBe(255);
     // `step: 1` is the contract stepper's default: no attribute, the behaviour is 1 bpm.
     expect(maxHrProps.step).toBe(1);
-    expect(maxHr?.getAttribute("value")).toBe("185");
-    expect(text(maxHr, ".sb-stepper__value")).toBe("185");
     expect(text(maxHr, ".sb-stepper__unit")).toBe("bpm");
-    expect(visible(screen.querySelector(".sb-screen-setup__max-hr-entry"))).toBe(false);
+    const maxHrInput = screen.querySelector<HTMLInputElement>(
+      ".sb-screen-setup__max-hr .sb-stepper__input"
+    );
+    expect(maxHrInput?.value).toBe("185");
+    expect(
+      screen.querySelector<HTMLButtonElement>(
+        ".sb-screen-setup__max-hr .sb-stepper__button-plus"
+      )?.disabled
+    ).toBe(false);
     expect(text(screen, ".sb-screen-setup__max-hr .sb-screen-setup__caption")).toBe(
       "estimated ±10–12 bpm"
     );
     expect(text(screen, ".sb-screen-setup__ftp .sb-screen-setup__caption")).toBe("");
-    expect(visible(screen.querySelector(".sb-screen-setup__ftp .sb-screen-setup__caption"))).toBe(
-      false
-    );
   });
 
   it("asks one permission on a row tap and renders the rebuilt answer", async () => {
@@ -759,10 +807,12 @@ describe("setup screen — athlete values (the Settings block's commands)", () =
     ]);
     const ftp = screen.querySelector(".sb-screen-setup__ftp sb-stepper");
     expect(ftp?.getAttribute("value")).toBe("205");
-    expect(text(ftp, ".sb-stepper__value")).toBe("205");
-    expect(visible(screen.querySelector(".sb-screen-setup__ftp .sb-screen-setup__caption"))).toBe(
-      false
-    );
+    expect(
+      screen.querySelector<HTMLInputElement>(".sb-screen-setup__ftp .sb-stepper__input")?.value
+    ).toBe("205");
+    // The `defaults to 200 W` caption text clears (the line itself stays
+    // reserved so both number blocks keep one height — issues 432 / 433).
+    expect(text(screen, ".sb-screen-setup__ftp .sb-screen-setup__caption")).toBe("");
     expect(screen.dto?.athlete.ftpW).toBe(205);
     expect(screen.dto?.athlete.ftpIsDefault).toBe(false);
 
@@ -771,6 +821,141 @@ describe("setup screen — athlete values (the Settings block's commands)", () =
     await flush();
     expect(mounted.calls.filter((call) => call.command === "save_settings")).toHaveLength(2);
     expect(mounted.calls.at(-1)?.args).toEqual({ patch: { ftpW: 200 } });
+  });
+
+  it("the FTP text field sets a typed value through save_settings, via Set and via Enter (issue 433)", async () => {
+    const mounted = mountScreen(setupDto());
+    await flush();
+    const screen = mounted.screen;
+    const input = screen.querySelector<HTMLInputElement>(
+      ".sb-screen-setup__ftp .sb-stepper__input"
+    );
+    if (input === null) throw new Error("FTP input missing");
+
+    // Typed 300 W → `Set` sends save_settings { patch: { ftpW: 300 } }; the
+    // answer (fixture: the stored value) becomes the field's figure.
+    input.value = "300";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await flush();
+    expect(screen.ftpDraft).toBe("300");
+    click(screen.querySelector(".sb-screen-setup__ftp .sb-stepper__button-set"));
+    await flush();
+    expect(mounted.calls.filter((call) => call.command === "save_settings")).toEqual([
+      { command: "save_settings", args: { patch: { ftpW: 300 } } }
+    ]);
+    expect(screen.ftpDraft).toBe("");
+    expect(screen.dto?.athlete.ftpW).toBe(300);
+    expect(input.value).toBe("300");
+    expect(text(screen, ".sb-screen-setup__ftp .sb-screen-setup__caption")).toBe("");
+
+    // Enter in the field commits the same way.
+    input.value = "260";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await flush();
+    expect(mounted.calls.filter((call) => call.command === "save_settings")).toEqual([
+      { command: "save_settings", args: { patch: { ftpW: 300 } } },
+      { command: "save_settings", args: { patch: { ftpW: 260 } } }
+    ]);
+    // Another key (Tab) submits nothing.
+    input.value = "270";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+    await flush();
+    expect(mounted.calls.filter((call) => call.command === "save_settings")).toHaveLength(2);
+
+    // A step press uses the valid typed draft as its base (270 + 5 = 275).
+    click(screen.querySelector(".sb-screen-setup__ftp .sb-stepper__button-plus"));
+    await flush();
+    expect(mounted.calls.at(-1)?.args).toEqual({ patch: { ftpW: 275 } });
+    expect(screen.dto?.athlete.ftpW).toBe(275);
+  });
+
+  it("an invalid FTP entry shows the Settings dialog's range message and writes nothing (issue 433)", async () => {
+    const mounted = mountScreen(setupDto());
+    await flush();
+    const screen = mounted.screen;
+    const input = screen.querySelector<HTMLInputElement>(
+      ".sb-screen-setup__ftp .sb-stepper__input"
+    );
+    if (input === null) throw new Error("FTP input missing");
+    const setButton = screen.querySelector<HTMLButtonElement>(
+      ".sb-screen-setup__ftp .sb-stepper__button-set"
+    );
+
+    for (const raw of ["", "500", "149", "12.5"]) {
+      input.value = raw;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      await flush();
+      click(setButton);
+      await flush();
+      expect(mounted.calls.filter((call) => call.command === "save_settings"), raw).toHaveLength(0);
+      expect(screen.actionError).toBe(t("screens.settings.ftpDialog.invalid"));
+      // The draft stays so the athlete can correct it.
+      expect(screen.ftpDraft).toBe(raw);
+      expect(screen.dto?.athlete.ftpW).toBe(200);
+    }
+  });
+
+  it("a cleared or non-numeric FTP draft turns the step cells off and steps nothing", async () => {
+    const mounted = mountScreen(setupDto());
+    await flush();
+    const screen = mounted.screen;
+    const input = screen.querySelector<HTMLInputElement>(
+      ".sb-screen-setup__ftp .sb-stepper__input"
+    );
+    if (input === null) throw new Error("FTP input missing");
+
+    input.value = "";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await flush();
+    const plus = screen.querySelector<HTMLButtonElement>(
+      ".sb-screen-setup__ftp .sb-stepper__button-plus"
+    );
+    expect(plus?.disabled).toBe(true);
+    click(plus);
+    await flush();
+    expect(mounted.calls.filter((call) => call.command === "save_settings")).toHaveLength(0);
+    // The Set cell still answers the empty field with the range message.
+    click(screen.querySelector(".sb-screen-setup__ftp .sb-stepper__button-set"));
+    await flush();
+    expect(screen.actionError).toBe(t("screens.settings.ftpDialog.invalid"));
+  });
+
+  it("Set without an FTP draft re-submits the shown figure; a second Set uses the pending one", async () => {
+    const unchanged = mountScreen(setupDto());
+    await flush();
+    click(unchanged.screen.querySelector(".sb-screen-setup__ftp .sb-stepper__button-set"));
+    await flush();
+    expect(unchanged.calls.filter((call) => call.command === "save_settings")).toEqual([
+      { command: "save_settings", args: { patch: { ftpW: 200 } } }
+    ]);
+
+    const pending = deferred<PreRideDto>();
+    const fast = mountScreen(setupDto(), {
+      overrides: { save_settings: () => pending.promise }
+    });
+    await flush();
+    const input = fast.screen.querySelector<HTMLInputElement>(
+      ".sb-screen-setup__ftp .sb-stepper__input"
+    );
+    if (input === null) throw new Error("FTP input missing");
+    input.value = "250";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    const setButton = fast.screen.querySelector(".sb-screen-setup__ftp .sb-stepper__button-set");
+    click(setButton);
+    await flush();
+    // The first write is in flight: the draft is cleared and the second Set
+    // reads the pending value.
+    click(setButton);
+    await flush();
+    expect(fast.calls.filter((call) => call.command === "save_settings")).toEqual([
+      { command: "save_settings", args: { patch: { ftpW: 250 } } },
+      { command: "save_settings", args: { patch: { ftpW: 250 } } }
+    ]);
+    pending.resolve(preRideAnswer(250));
+    await flush();
+    expect(fast.screen.dto?.athlete.ftpW).toBe(250);
   });
 
   it("an FTP press at a bound sends nothing and a refusal shows the one-line reason", async () => {
@@ -836,8 +1021,13 @@ describe("setup screen — athlete values (the Settings block's commands)", () =
     const mounted = mountScreen(setupDto());
     await flush();
     const screen = mounted.screen;
-    const input = screen.querySelector<HTMLInputElement>(".sb-screen-setup__max-hr-input");
+    const input = screen.querySelector<HTMLInputElement>(
+      ".sb-screen-setup__max-hr .sb-stepper__input"
+    );
     if (input === null) throw new Error("max-HR input missing");
+    const setButton = screen.querySelector<HTMLButtonElement>(
+      ".sb-screen-setup__max-hr .sb-stepper__button-set"
+    );
 
     // An invalid draft keeps the athlete on the row with the inline message; nothing is sent.
     input.value = "18";
@@ -846,17 +1036,18 @@ describe("setup screen — athlete values (the Settings block's commands)", () =
     expect(screen.maxHrDraft).toBe("18");
     input.value = "0";
     input.dispatchEvent(new Event("input", { bubbles: true }));
-    click(screen.querySelector(".sb-screen-setup__max-hr-set"));
+    click(setButton);
     await flush();
     expect(mounted.calls.filter((call) => call.command === "save_max_hr")).toHaveLength(0);
     expect(screen.actionError).toBe(t("screens.setup.numbers.invalidBpm"));
-    expect(visible(screen.querySelector(".sb-screen-setup__max-hr-entry"))).toBe(true);
+    expect(screen.maxHrDraft).toBe("0");
+    expect(input.value).toBe("0");
 
-    // A whole bpm in 1…=255 → `save_max_hr { request: { bpm } }` and the row
-    // flips to the stepper with the stored source word.
+    // A whole bpm in 1…=255 → `save_max_hr { request: { bpm } }` and the field
+    // shows the stored value with the source word under it.
     input.value = "181";
     input.dispatchEvent(new Event("input", { bubbles: true }));
-    click(screen.querySelector(".sb-screen-setup__max-hr-set"));
+    click(setButton);
     await flush();
     expect(mounted.calls.filter((call) => call.command === "save_max_hr")).toEqual([
       { command: "save_max_hr", args: { request: { bpm: 181 } } }
@@ -864,16 +1055,18 @@ describe("setup screen — athlete values (the Settings block's commands)", () =
     expect(screen.maxHrDraft).toBe("");
     expect(screen.actionError).toBeNull();
     expect(screen.dto?.athlete.maxHrBpm).toBe(181);
-    expect(visible(screen.querySelector(".sb-screen-setup__max-hr-entry"))).toBe(false);
     const stepper = screen.querySelector(".sb-screen-setup__max-hr sb-stepper");
     expect(visible(stepper)).toBe(true);
     expect(stepper?.getAttribute("value")).toBe("181");
+    expect(input.value).toBe("181");
     expect(text(screen, ".sb-screen-setup__max-hr .sb-screen-setup__caption")).toBe("measured");
 
     // The Enter key in the field submits the draft as well (fresh mount).
     const second = mountScreen(setupDto());
     await flush();
-    const field = second.screen.querySelector<HTMLInputElement>(".sb-screen-setup__max-hr-input");
+    const field = second.screen.querySelector<HTMLInputElement>(
+      ".sb-screen-setup__max-hr .sb-stepper__input"
+    );
     if (field === null) throw new Error("max-HR input missing");
     field.value = "190";
     field.dispatchEvent(new Event("input", { bubbles: true }));
@@ -885,13 +1078,94 @@ describe("setup screen — athlete values (the Settings block's commands)", () =
     // Another key (Tab, Esc) submits nothing.
     const third = mountScreen(setupDto());
     await flush();
-    const field3 = third.screen.querySelector<HTMLInputElement>(".sb-screen-setup__max-hr-input");
+    const field3 = third.screen.querySelector<HTMLInputElement>(
+      ".sb-screen-setup__max-hr .sb-stepper__input"
+    );
     if (field3 === null) throw new Error("max-HR input missing");
     field3.value = "190";
     field3.dispatchEvent(new Event("input", { bubbles: true }));
     field3.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
     await flush();
     expect(third.calls.filter((call) => call.command === "save_max_hr")).toHaveLength(0);
+  });
+
+  it("the max-HR text field stays available after a value is set and writes a new typed value (issue 433)", async () => {
+    const mounted = mountScreen(rowsDto());
+    await flush();
+    const screen = mounted.screen;
+    const input = screen.querySelector<HTMLInputElement>(
+      ".sb-screen-setup__max-hr .sb-stepper__input"
+    );
+    if (input === null) throw new Error("max-HR input missing");
+    // The stored value (185, estimated) fills the field.
+    expect(input.value).toBe("185");
+
+    // Typing a new value and pressing Set rewrites through save_max_hr as measured.
+    input.value = "191";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await flush();
+    expect(screen.maxHrDraft).toBe("191");
+    click(screen.querySelector(".sb-screen-setup__max-hr .sb-stepper__button-set"));
+    await flush();
+    expect(mounted.calls.filter((call) => call.command === "save_max_hr")).toEqual([
+      { command: "save_max_hr", args: { request: { bpm: 191 } } }
+    ]);
+    expect(screen.maxHrDraft).toBe("");
+    expect(screen.dto?.athlete.maxHrBpm).toBe(191);
+    expect(screen.dto?.athlete.maxHrSource).toBe("measured");
+    expect(input.value).toBe("191");
+    expect(text(screen, ".sb-screen-setup__max-hr .sb-screen-setup__caption")).toBe("measured");
+
+    // The step cells stay beside the field: a valid draft is the step's base.
+    input.value = "200";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await flush();
+    click(screen.querySelector(".sb-screen-setup__max-hr .sb-stepper__button-plus"));
+    await flush();
+    expect(mounted.calls.at(-1)?.args).toEqual({ request: { bpm: 201 } });
+    expect(screen.dto?.athlete.maxHrBpm).toBe(201);
+
+    // An invalid entry writes nothing and keeps the inline message.
+    const before = mounted.calls.filter((call) => call.command === "save_max_hr").length;
+    input.value = "0";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    click(screen.querySelector(".sb-screen-setup__max-hr .sb-stepper__button-set"));
+    await flush();
+    expect(mounted.calls.filter((call) => call.command === "save_max_hr")).toHaveLength(before);
+    expect(screen.actionError).toBe(t("screens.setup.numbers.invalidBpm"));
+    expect(screen.dto?.athlete.maxHrBpm).toBe(201);
+  });
+
+  it("Set without a draft re-submits the stored figure; a refused max-HR write reverts to it", async () => {
+    // No draft yet: Set parses the stored value and writes it unchanged.
+    const unchanged = mountScreen(rowsDto());
+    await flush();
+    click(unchanged.screen.querySelector(".sb-screen-setup__max-hr .sb-stepper__button-set"));
+    await flush();
+    expect(unchanged.calls.filter((call) => call.command === "save_max_hr")).toEqual([
+      { command: "save_max_hr", args: { request: { bpm: 185 } } }
+    ]);
+
+    // A refused write drops the typed draft and keeps the stored value.
+    const failing = mountScreen(rowsDto(), {
+      overrides: {
+        save_max_hr: () => {
+          throw { message: "max hr out of range", retryable: false };
+        }
+      }
+    });
+    await flush();
+    const input = failing.screen.querySelector<HTMLInputElement>(
+      ".sb-screen-setup__max-hr .sb-stepper__input"
+    );
+    if (input === null) throw new Error("max-HR input missing");
+    input.value = "220";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    click(failing.screen.querySelector(".sb-screen-setup__max-hr .sb-stepper__button-set"));
+    await flush();
+    expect(failing.screen.maxHrDraft).toBe("");
+    expect(failing.screen.dto?.athlete.maxHrBpm).toBe(185);
+    expect(input.value).toBe("185");
   });
 });
 
@@ -1119,8 +1393,10 @@ describe("setup screen — guards, stale answers and malformed DTOs", () => {
     ]) {
       screen.dispatchEvent(new CustomEvent("sb-action", { detail: { name }, bubbles: true }));
     }
-    // The (hidden) typed-entry Set control while nothing has loaded yet.
-    click(screen.querySelector(".sb-screen-setup__max-hr-set"));
+    // Set before the read answers writes nothing.
+    for (const name of [SETUP_ACTIONS.ftpSet, SETUP_ACTIONS.maxHrSet]) {
+      screen.dispatchEvent(new CustomEvent("sb-action", { detail: { name }, bubbles: true }));
+    }
     await flush();
     expect(
       before.calls.filter((call) => call.command === "save_settings" || call.command === "save_max_hr")
@@ -1204,7 +1480,7 @@ describe("setup screen — guards, stale answers and malformed DTOs", () => {
         bubbles: true
       })
     );
-    click(busy.screen.querySelector(".sb-screen-setup__max-hr-set"));
+    click(busy.screen.querySelector(".sb-screen-setup__max-hr .sb-stepper__button-set"));
     await flush();
     expect(busy.calls.filter((call) => call.command === "save_max_hr")).toHaveLength(1);
     pending.resolve(athleteSettings({ maxHrBpm: 186, maxHrSource: "measured" }));

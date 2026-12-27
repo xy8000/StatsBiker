@@ -4975,7 +4975,7 @@ only — never a checkbox for a permission it cannot request.
 | Route and first-run entry | `src/app.ts`, `src/screens/screen.ts` | `RouteName` gains `"setup"`; `ROUTE_TABLE` has `back: null` (it remembers its origin: Settings when re-opened from its card, Home on the first-run entry — `#setupOrigin`); `WIDE_ROUTES` / `WIDE_NAV_BY_ROUTE` (`settings` item lit) / `WIDE_TITLE_KEYS` (`screens.setup.title`) / `WIDE_BACK_ROUTES`; `boot()` reads `setupState()` after the boot probe and, while it answers `firstRun: true` and the requested route is `home`, enters `setup` as the entry step (the read never fails the boot; a second start answers `firstRun: false` and boots on its route) |
 | Screen | `src/screens/Setup.ts` / `Setup.css` | `<sb-screen-setup>`: the purpose block (only when rows exist — §8.11 "Order"), the permission rows as the contract `ListTile` (the 08 Setup master's own fix takes the `10 Pair device` list tile; the laptop reuses the same tile so the status column cannot drift), the `YOUR NUMBERS` block (FTP and max HR on the contract `Stepper`), `Continue` (`complete_setup`, then leaves through the shell's `back` edge). Compact: `ScreenHeaderPhone` (title, no back per 08) + the frame's two-slot bottom bar `Back` / `Continue`. Wide (L06): the shell header + the single 1152 px column with flat 64 px rows and the two steppers side by side; `Continue` is the LaptopShell footer primary (`setFooterAction`, ISSUE-249) |
 | Permission rows | `Setup.ts` (`permissionRow`, `requestPermissionSettings`), `Setup.css` | The core's purpose line (`SetupPermissionRowDto.purpose`, RC-13 — no UI duplicate) is the tile's meta; a `denied` row prints what stops working in its place and offers `Open settings` beside `Retry` (UI-51, §8.11 "offers the route into system settings and a retry"). `Open settings` calls `open_permission_settings { row }` and on the answer re-reads `setup_state()`, so a grant made in the OS settings screen turns the row `granted` and removes both actions; a refusal leaves the row and prints the reason on the error line; `Retry` asks again (`ask_permission { row }`). A `granted` or `notAsked` row keeps no action — the row's own tap raises that one permission (`ask_permission { row }`). The dot is recoloured per state from the screen CSS (`denied` danger, `notAsked` warning; `granted` keeps the component's success green); the state word always stands beside it. **Issue 431: the denied row is ONE box** — the row element itself carries the tile's 8 px-radius surface and both actions sit inside it, under the tile's 16 px text inset (below the text on the phone, inside the box); the laptop composition keeps one flat 64 px row with the tile shrinking and the actions at its end in the same row. A granted or not-asked row stays the bare tile |
-| Athlete values | `Setup.ts` (`changeFtp`, `changeMaxHr`, `submitMaxHrDraft`, `writeMaxHr`) | FTP on the contract stepper, step 5 W, WKT-16's 150–400 W bounds kept invisible (operator rule 2026-12-20), `defaults to 200 W` shown while `ftpIsDefault`; each press writes `save_settings { patch: { ftpW } }` — the Settings FTP dialog's command — and takes `ftpW` / `ftpIsDefault` from the `PreRideDto` answer. Max HR on the same stepper, ±1 bpm, 1…=255, each press writes `save_max_hr { request: { bpm } }` — the Settings max-HR dialog's command — and shows `measured` / `estimated ±10–12 bpm` from `AthleteSettingsDto`. **A fresh store has no max HR** (ANA-12): the row prints the RC-13 contract word `not set` and offers a typed entry (whole bpm 1…=255, `Set` or Enter → `save_max_hr`) so no default is ever invented |
+| Athlete values | `Setup.ts` (`changeFtp`, `changeMaxHr`, `submitFtpDraft`, `submitMaxHrDraft`, `writeFtp`, `writeMaxHr`), `Stepper.ts/.css` | **Issues 432 + 433 (operator findings 2026-12-26):** FTP and max HR are both the contract `Stepper` in its editable mode — the value slot is a native number field (`inputmode="numeric"`, aria-label, 32/600 `--type-metric-medium`, a rimless `color.bg.subtle`/`radius.md` cell like the − / + controls), the ± cells step beside it (±5 W FTP, ±1 bpm max HR) and a `Set` cell commits the typed value (Enter in the field does the same; see `## Setup numbers — editable Stepper` below). FTP: 150–400 W whole watts, WKT-16's bounds kept invisible (operator rule 2026-12-20), `defaults to 200 W` shown while `ftpIsDefault`, each `Set`/step writes `save_settings { patch: { ftpW } }` and takes `ftpW` / `ftpIsDefault` from the `PreRideDto` answer. Max HR: 1…=255 through `save_max_hr`, the field always available — a fresh store has **no** max HR (ANA-12), so the field is empty and both cells stay off until a value exists (nothing is invented); the caption prints `not set` / `measured` / `estimated ±10–12 bpm` from the `AthleteSettingsDto` answer. An invalid entry shows the inline message (`screens.settings.ftpDialog.invalid` / `screens.setup.numbers.invalidBpm`) and writes nothing |
 | Settings entry | `src/screens/Settings.ts`, `Settings.css` | the `Setup` card (`Open…`, no value row) in the same card grid, full-raster row in the wide layout (`.sb-screen-settings[data-layout="wide"] .sb-screen-settings__setup`); its action emits `{ name: openSetup, route: "setup" }`; Settings keeps its own origin when returning from setup (issue 344 rule) |
 | Copy | `src/copy/strings.ts` | `screens.setup.*` (title, purpose, sections, loading/error, the five row labels, the three state words, the five denied consequences, `Open settings`, `Retry`, the number labels and the `not set` / `measured` / `estimated ±10–12 bpm` captions, `invalidBpm`, the three failure prefixes) and `screens.settings.cards.setup` |
 | Fixtures | `src/fixtures/transport.ts`, `tests/fixtures/setup-state{,-first-run,-rows}.json` | `setup_state` / `ask_permission` / `complete_setup` / `open_permission_settings` in the default table; sets `first-run` (`firstRun: true`, no rows — `?fixture=first-run` boots into setup) and `setup-rows` (RC-13's three rows granted / denied / notAsked with a stored athlete block — `?route=setup&fixture=setup-rows`). The harness remembers `complete_setup` (first run done, values stored) and grants the asked `ask_permission` row and the row sent through `open_permission_settings` (the grant a return from the OS settings screen makes) for the session |
@@ -5025,6 +5025,19 @@ only — never a checkbox for a permission it cannot request.
   under the tile's text; laptop L06: one flat 64 px row with the actions at
   the tile's end). `ListTile` keeps no action slot — the row composes the
   contract tile inside the screen's own box.
+- **The editable `Stepper` and the aligned max-HR block (issues 432 + 433,
+  operator findings 2026-12-26)**: DSN-08 draws the max-HR block without a
+  value as a screen-drawn input box (border, 18/600, separate `bpm` span) and
+  the FTP block as the contract stepper. Both blocks are now the same contract
+  `Stepper` in a new opt-in editable mode (`editable`, `set-label`,
+  `set-name`, `input-label`, `disabled`): the value slot is the number field
+  (rimless `color.bg.subtle` cell, `radius.md`, 32/600 `--type-metric-medium`),
+  the ± cells step and one more 44 x 44 `Set` cell commits — a departure from
+  style-guide §16's outlined stepper cells the component already recorded on
+  2026-12-20. The caption line reserves its height while empty so the two
+  blocks keep one height and one caption line in every state (Playwright:
+  blocks 80 / 80 px, value-cell top 18 / 18, label bottom 14 / 14, caption top
+  66 / 66 at 390 / 600 / 768 / 1200 px, both states).
 
 Tests: `src/screens/Setup.test.ts` (33: the helpers; the no-rows shape (Q47 =
 a); the denied row as ONE box — title, meta, state word and both actions in
@@ -5050,10 +5063,12 @@ second start skipping setup), `src/screens/Settings.test.ts` (the `openSetup`
 action in both widths and the card list), `src/fixtures/transport.test.ts`
 (the wrapped-command list and the two setup sets, plus the
 `open_permission_settings` grant), `e2e/setup.spec.ts` (compact 390 rows walk
-with `Retry` and the `Open settings` walk + first run, the denied-row box
-geometry walk at 390 / 600 / 768 / 1200 px (issue 431), wide 1440 via the
-Settings card, layout gate) and the setup route in `e2e/smoke.spec.ts`'s
-six-width gate.
+with `Retry` and the `Open settings` walk + first run, the FTP/max-HR text
+fields and `Set`/step writes + the invalid FTP message (issues 432 / 433), the
+YOUR NUMBERS geometry walk at 390 / 600 / 768 / 1200 px in both states (issues
+432 / 433), the denied-row box geometry walk at 390 / 600 / 768 / 1200 px
+(issue 431), wide 1440 via the Settings card, layout gate) and the setup route
+in `e2e/smoke.spec.ts`'s six-width gate.
 
 ## The Strava destination row and the Field mapping sheet (UI-48, v0.4 implementation plan order 46)
 
@@ -5326,3 +5341,43 @@ singular/plural, late answers dropped, a failed call as the read error),
 `src/fixtures/transport.test.ts`, `e2e/imported-templates.spec.ts` (compact
 390 and wide 1440: provenance, the import control, the refusal dialog, the
 switch-off default set, the NFR-63 six-width gate).
+
+## Setup numbers — editable Stepper (issues 432 + 433, operator findings 2026-12-26)
+
+Operator (Android v0.1.20): *"Max HR looks off."* and *"Idk, why i need to
+click 'SET' after once set i cannot change the value with a text-box. This is
+needed. Same for FTP i do not want to spam '+' 100 times."* Both blocks of
+`YOUR NUMBERS` are now one control: the contract `Stepper` in a new opt-in
+editable mode, so the FTP value and the max-HR value can be typed at any time
+(also after a value is stored), the ± cells step beside the field and the
+`Set` cell (or Enter in the field) commits it.
+
+| Piece | Where | What it is |
+|---|---|---|
+| Component | `src/components/Stepper.ts` / `Stepper.css` | Opt-in props, all defaulting to the contract anatomy: `editable` (the value slot is a native number field, `inputmode="numeric"`, `value` may be a string incl. `""` = no value so both cells stay off), `set-label` (one more 44 x 44 cell `Set` appended to the control group; emits `sb-action { name: setName }`), `set-name` (default `set`), `input-label` (field aria-label, falls back to `name`, then `label`), `disabled` (field + every cell off). The field is drawn as the cells are — `border: 0`, `border-radius: var(--radius-md)`, `background-color: var(--color-bg-subtle)` — at `--type-metric-medium` 32/600 over the 36 px line box. The step cells get `flex: 0 0 auto` so they keep 44 px beside a growing field. `parseStepperText` accepts a whole number of at most six digits only |
+| Screen | `src/screens/Setup.ts` / `Setup.css` | Both blocks call `applyProps` with `editable: true`, `setLabel: Set`, `setName: setupFtpSet` / `setupMaxHrSet`, `inputLabel` (`FTP in watts` / `Max heart rate in bpm`), `disabled: #maxHrBusy` on max HR. FTP draft `#ftpDraft`, max-HR draft `#maxHrDraft` (`null` = show the stored value); `parseFtpDraft` = whole watts 150–400 (WKT-16, WKT-16's bounds stay invisible), the refusal text is the Settings dialog's `screens.settings.ftpDialog.invalid`; max HR uses `parseBpmDraft` / `screens.setup.numbers.invalidBpm`. An invalid entry keeps the draft, shows the inline message and writes nothing; a valid draft is the ± cells' base; `Set` without a draft re-submits the shown value; a refused write drops the draft back to the stored value. Step/Set submit through `writeFtp` (`save_settings { patch: { ftpW } }`) and `writeMaxHr` (`save_max_hr { request: { bpm } }`, source `measured`). The screen-drawn max-HR entry (input, `bpm` span, `Set` button) and its CSS are gone. The caption line keeps its reserved height (`calc(var(--type-caption) * 1.2728)`) while its text is empty so both blocks share one height in every state |
+| Copy | `src/copy/strings.ts` | `screens.setup.numbers.ftpAria` (`FTP in watts`); the existing `maxHrAria`, `set`, `invalidBpm` are reused |
+| Tests | `src/components/Stepper.test.ts`, `src/screens/Setup.test.ts`, `tests/setup-css.test.ts`, `e2e/setup.spec.ts` | Stepper editable mode (field, attr/aria fallbacks, empty value = both cells off, input event → value attr + bounds, Set action + default name, disabled, reflection, CSS look, `parseStepperText`); Setup (FTP `Set`/Enter → `save_settings`, invalid FTP → Settings message + nothing written, cleared draft turns the step cells off, `Set` without draft / pending re-submit, max-HR field present after a stored value and writing a new one, invalid max HR, refused write reverts, `parseFtpDraft`); e2e: the text writes through the harness, the invalid FTP message and the geometry walk below |
+
+**Recorded conflicts / decisions:**
+- The contract `Stepper` is extended (opt-in props only, existing screens render
+  byte-identical DOM) instead of drawing a second stepper in the screen — the
+  operator's "do not build components twice" and the card's "align the max-HR
+  block to the FTP stepper" both point at one component. The editable field
+  and the `Set` cell carry the filled `color.bg.subtle`/`radius.md` cell look
+  the component recorded on 2026-12-20 (departure from style-guide §16's
+  outlined stepper cell).
+- DSN-08 draws no field at all inside the stepper; the field occupies the
+  value slot (the previous screen card reached its typed entry by hiding the
+  stepper when no max HR existed).
+- The empty caption line is reserved so the two blocks keep one height also
+  when the `defaults to 200 W` caption has cleared (the caption text still
+  clears on the first confirmed value, as before).
+
+**Playwright geometry (both blocks, both states, 390 / 600 / 768 / 1200 px):**
+blocks 80.0 / 80.0 px · value cell top 18.0 / 18.0 · label bottom 14.0 / 14.0 ·
+caption top 66.0 / 66.0 at every width and for `setup-rows` (max HR set) and
+`first-run` (max HR unset); no horizontal overflow (`scrollWidth - innerWidth
+<= 0`). Screenshots: `docs/penpot/exports/issue-432-433-setup-before-390.png`,
+`issue-432-433-setup-390.png`, `issue-432-433-setup-first-run-390.png`,
+`issue-432-433-setup-1440.png`.
