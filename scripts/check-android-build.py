@@ -333,11 +333,15 @@ BE99_PERMISSIONS: dict[str, str | None] = {
 # ACCESS_NETWORK_STATE permission of
 # `ConnectivityManager.getNetworkCapabilities(activeNetwork)` in
 # `ClusterDiscovery.kt` — the link-class word (`wired` | `wifi` | `unknown`)
-# of THIS DEVICE. The platform NSD itself needs no permission (`INTERNET` is
-# in the BE-93 set) and no MulticastLock is held (plan §7.3: built without it
-# first), so no CHANGE_WIFI_MULTICAST_STATE and no ACCESS_WIFI_STATE appear.
+# of THIS DEVICE — and, since issue 459, ACCESS_LOCAL_NETWORK: starting with
+# Android 17 (API 37) an app targeting API 37 may not register or browse with
+# `NsdManager` nor open or accept a LAN socket without it (the NEARBY_DEVICES
+# runtime permission the Setup screen's Bluetooth row asks from API 37 on).
+# No MulticastLock is held (plan §7.3: built without it first), so no
+# CHANGE_WIFI_MULTICAST_STATE and no ACCESS_WIFI_STATE appear.
 CLUSTER_PERMISSIONS: dict[str, str | None] = {
     "android.permission.ACCESS_NETWORK_STATE": None,
+    "android.permission.ACCESS_LOCAL_NETWORK": None,
 }
 EXPECTED_PERMISSIONS: dict[str, str | None] = {
     **BE93_PERMISSIONS,
@@ -529,6 +533,18 @@ CLUSTER_KT_TOKENS = (
     ("TRANSPORT_WIFI", "the wifi link-class word (CLU-01)"),
     ("TRANSPORT_ETHERNET", "the wired link-class word (CLU-01)"),
     ("Build.MODEL", "the device model as the initial device name (plan §2 item 1)"),
+    (
+        "ACCESS_LOCAL_NETWORK",
+        "the local-network permission gate of Android 17 / API 37 (issue 459)",
+    ),
+    (
+        "ContextCompat.getMainExecutor",
+        "the API 34+ Executor overloads of registerService/discoverServices (issue 459)",
+    ),
+    (
+        "onRegistrationFailed",
+        "the asynchronous registration refusal whose error code the answer carries (issue 459)",
+    ),
 )
 CLUSTER_ACTIVITY_TOKENS = (
     (
@@ -1819,8 +1835,16 @@ def check_manifest(manifest: str, errors: list[str]) -> None:
         short = name.rsplit(".", 1)[-1]
         is_be99 = name in BE99_PERMISSIONS
         is_cluster = name in CLUSTER_PERMISSIONS
+        is_local_network = name == "android.permission.ACCESS_LOCAL_NETWORK"
         if element is None:
-            if is_cluster:
+            if is_local_network:
+                errors.append(
+                    f"AndroidManifest.xml: missing <uses-permission android:name=\"{name}\" /> "
+                    "(issue 459: an app targeting API 37 needs ACCESS_LOCAL_NETWORK for "
+                    "NsdManager and LAN access — Android 17 blocks the local network by "
+                    "default)"
+                )
+            elif is_cluster:
                 errors.append(
                     f"AndroidManifest.xml: missing <uses-permission android:name=\"{name}\" /> "
                     "(CLU-01: the link-class read via ConnectivityManager needs "
@@ -1841,7 +1865,14 @@ def check_manifest(manifest: str, errors: list[str]) -> None:
             continue
         got_max = element.get(A + "maxSdkVersion")
         if max_sdk is None and got_max is not None:
-            if is_cluster:
+            if is_local_network:
+                errors.append(
+                    f"AndroidManifest.xml: android.permission.{short} must carry no "
+                    f"android:maxSdkVersion (got {got_max!r}) — issue 459: Android 17 "
+                    "blocks the local network for an app targeting API 37, so the "
+                    "permission stays declared on every API level"
+                )
+            elif is_cluster:
                 errors.append(
                     f"AndroidManifest.xml: android.permission.{short} must carry no "
                     f"android:maxSdkVersion (got {got_max!r}) — the link-class read "
@@ -1869,7 +1900,13 @@ def check_manifest(manifest: str, errors: list[str]) -> None:
             )
         flags = element.get(A + "usesPermissionFlags")
         if flags is not None:
-            if is_cluster:
+            if is_local_network:
+                errors.append(
+                    f"AndroidManifest.xml: {name} must not carry "
+                    f"android:usesPermissionFlags={flags!r} — issue 459: the local-network "
+                    "permission is a plain runtime permission of the NEARBY_DEVICES group"
+                )
+            elif is_cluster:
                 errors.append(
                     f"AndroidManifest.xml: {name} must not carry "
                     f"android:usesPermissionFlags={flags!r} — ACCESS_NETWORK_STATE is a "
@@ -1893,7 +1930,8 @@ def check_manifest(manifest: str, errors: list[str]) -> None:
             "manifest's permission set (INTERNET, BLUETOOTH_SCAN, BLUETOOTH_CONNECT, "
             "BLUETOOTH/BLUETOOTH_ADMIN at maxSdkVersion 30, ACCESS_FINE_LOCATION, "
             "POST_NOTIFICATIONS, FOREGROUND_SERVICE, FOREGROUND_SERVICE_CONNECTED_DEVICE, "
-            "WAKE_LOCK, ACCESS_NETWORK_STATE); a change belongs in the gate first"
+            "WAKE_LOCK, ACCESS_NETWORK_STATE, ACCESS_LOCAL_NETWORK); a change belongs in "
+            "the gate first"
         )
 
     features: dict[str, str | None] = {}
@@ -2481,6 +2519,7 @@ VALID_MANIFEST = """<?xml version="1.0" encoding="utf-8"?>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <application
@@ -2882,6 +2921,7 @@ def valid_sources() -> dict[str, Any]:
                 "  // android.net.nsd.NsdManager registerService discoverServices resolveService\n"
                 "  // info.setAttribute onServiceFound onServiceLost Build.MODEL\n"
                 "  // ConnectivityManager TRANSPORT_WIFI TRANSPORT_ETHERNET\n"
+                "  // ACCESS_LOCAL_NETWORK ContextCompat.getMainExecutor onRegistrationFailed\n"
                 "}\n"
             ),
             SAFE_AREA_KT_REL: (
@@ -3396,9 +3436,15 @@ def self_test() -> list[str]:
     )
     manifest_plant(
         "manifest loses ACCESS_NETWORK_STATE",
-        '    <uses-permission android:name=\"android.permission.ACCESS_NETWORK_STATE\" />\n',
+        '    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />\n',
         "",
         "CLU-01: the link-class read via ConnectivityManager needs ACCESS_NETWORK_STATE",
+    )
+    manifest_plant(
+        "manifest loses ACCESS_LOCAL_NETWORK",
+        '    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />\n',
+        "",
+        "issue 459: an app targeting API 37 needs ACCESS_LOCAL_NETWORK for NsdManager",
     )
     manifest_plant(
         "ACCESS_FINE_LOCATION capped",

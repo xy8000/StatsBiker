@@ -46,6 +46,16 @@
 //! on API 33+ and the app's own notification toggle on every API level —
 //! read per call over the bridge.
 //!
+//! **The local-network permission (issue 459, Android 17 / API 37).** From API
+//! 37 on the `bluetoothScan` row is backed by `BLUETOOTH_SCAN`,
+//! `BLUETOOTH_CONNECT` *and* `ACCESS_LOCAL_NETWORK`: an app targeting API 37
+//! cannot register or browse with `NsdManager` — nor open or accept a LAN
+//! socket — without it, and the permission sits in the same `NEARBY_DEVICES`
+//! group as the two Bluetooth permissions, so the one "Nearby devices" dialog
+//! asks for all three. Below API 37 the permission does not exist and the row
+//! is unchanged. The cluster discovery itself answers a missing grant as
+//! `local network permission required` (see `ClusterDiscovery.kt`).
+//!
 //! **What is proven where.** The mapping above is unit-tested over the fake
 //! bridge ([`crate::bridge::AndroidBridge`]); the JNI bridge
 //! ([`crate::jni_bridge`]) and with it the dialogs, their denial and the
@@ -71,6 +81,14 @@ pub const API_BLUETOOTH_RUNTIME: u32 = 31;
 /// notifications are granted without a dialog.
 pub const API_POST_NOTIFICATIONS: u32 = 33;
 
+/// Android 17 / API 37: local network access — `NsdManager` registration and
+/// browsing and every LAN socket — is blocked by default for an app targeting
+/// API 37 unless `ACCESS_LOCAL_NETWORK` is granted (issue 459). The permission
+/// is a runtime permission of the `NEARBY_DEVICES` group, the group of
+/// `BLUETOOTH_SCAN` / `BLUETOOTH_CONNECT`, so the setup screen's Bluetooth row
+/// asks for it together with them from API 37 on.
+pub const API_LOCAL_NETWORK: u32 = 37;
+
 /// Android 8 / API 26: `startForegroundService` and the notification channel
 /// exist — the API level the recording foreground service can promote from
 /// (BE-100, PLT-22).
@@ -86,6 +104,9 @@ pub const PERMISSION_BLUETOOTH_CONNECT: &str = "android.permission.BLUETOOTH_CON
 pub const PERMISSION_FINE_LOCATION: &str = "android.permission.ACCESS_FINE_LOCATION";
 /// Android 13+: post the ride notification.
 pub const PERMISSION_POST_NOTIFICATIONS: &str = "android.permission.POST_NOTIFICATIONS";
+/// Android 17+ (API 37): reach local devices, including the platform NSD
+/// (issue 459).
+pub const PERMISSION_LOCAL_NETWORK: &str = "android.permission.ACCESS_LOCAL_NETWORK";
 
 /// How one PLT-21 row is backed on Android at one API level.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -106,7 +127,13 @@ enum RowBacking {
 fn row_backing(row: SetupPermissionRow, api_level: u32) -> Option<RowBacking> {
     match row {
         SetupPermissionRow::BluetoothScan => {
-            if api_level >= API_BLUETOOTH_RUNTIME {
+            if api_level >= API_LOCAL_NETWORK {
+                Some(RowBacking::Permissions(&[
+                    PERMISSION_BLUETOOTH_SCAN,
+                    PERMISSION_BLUETOOTH_CONNECT,
+                    PERMISSION_LOCAL_NETWORK,
+                ]))
+            } else if api_level >= API_BLUETOOTH_RUNTIME {
                 Some(RowBacking::Permissions(&[
                     PERMISSION_BLUETOOTH_SCAN,
                     PERMISSION_BLUETOOTH_CONNECT,
@@ -611,6 +638,68 @@ mod tests {
             .permission(PERMISSION_BLUETOOTH_CONNECT, OsState::Denied);
         let probe = AndroidProbe::with_bridge(refused);
         assert_eq!(words(&probe)[0], ("bluetoothScan", "denied"));
+    }
+
+    #[test]
+    fn an_api_37_phone_asks_the_local_network_permission_with_the_bluetooth_row() {
+        // Issue 459: Android 17 blocks NSD and every LAN socket without
+        // ACCESS_LOCAL_NETWORK; the permission sits in the NEARBY_DEVICES
+        // group, so the one "Nearby devices" dialog asks for all three.
+        let all = FakeBridge::at(37)
+            .permission(PERMISSION_BLUETOOTH_SCAN, OsState::Granted)
+            .permission(PERMISSION_BLUETOOTH_CONNECT, OsState::Granted)
+            .permission(PERMISSION_LOCAL_NETWORK, OsState::Granted);
+        let probe = AndroidProbe::with_bridge(all);
+        assert_eq!(words(&probe)[0], ("bluetoothScan", "granted"));
+
+        // Bluetooth granted, the local network grant missing: the row is not
+        // granted — the cluster discovery cannot run without it.
+        let without = FakeBridge::at(37)
+            .permission(PERMISSION_BLUETOOTH_SCAN, OsState::Granted)
+            .permission(PERMISSION_BLUETOOTH_CONNECT, OsState::Granted);
+        let probe = AndroidProbe::with_bridge(without.clone());
+        assert_eq!(words(&probe)[0], ("bluetoothScan", "notAsked"));
+        assert!(
+            without
+                .reads()
+                .contains(&PERMISSION_LOCAL_NETWORK.to_owned()),
+            "API 37 reads ACCESS_LOCAL_NETWORK with the Bluetooth row"
+        );
+
+        // The ask raises one dialog with all three permissions.
+        let asked = FakeBridge::at(37).granting_on_request(true);
+        let mut probe = AndroidProbe::with_bridge(asked.clone());
+        assert_eq!(
+            probe.ask_permission(SetupPermissionRow::BluetoothScan),
+            SetupPermissionState::Granted
+        );
+        assert_eq!(
+            asked.requests(),
+            [vec![
+                PERMISSION_BLUETOOTH_SCAN.to_owned(),
+                PERMISSION_BLUETOOTH_CONNECT.to_owned(),
+                PERMISSION_LOCAL_NETWORK.to_owned(),
+            ]]
+        );
+
+        // Below API 37 the permission does not exist and is neither read nor asked.
+        let old = FakeBridge::at(36).granting_on_request(true);
+        let mut probe = AndroidProbe::with_bridge(old.clone());
+        assert_eq!(
+            probe.ask_permission(SetupPermissionRow::BluetoothScan),
+            SetupPermissionState::Granted
+        );
+        assert_eq!(
+            old.requests(),
+            [vec![
+                PERMISSION_BLUETOOTH_SCAN.to_owned(),
+                PERMISSION_BLUETOOTH_CONNECT.to_owned(),
+            ]]
+        );
+        assert!(
+            !old.reads().contains(&PERMISSION_LOCAL_NETWORK.to_owned()),
+            "API 36 knows no ACCESS_LOCAL_NETWORK"
+        );
     }
 
     #[test]
