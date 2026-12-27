@@ -2071,8 +2071,7 @@ export class ScreenSettings extends SbElement {
   }
 
   private saveFtp(): void {
-    const dto = this.#dto;
-    if (dto === null || this.#ftpBusy) return;
+    if (this.#dto === null || this.#ftpBusy) return;
     const ftpW = parseFtpW(this.#ftpDraft);
     if (ftpW === null) {
       this.#ftpError = t("screens.settings.ftpDialog.invalid");
@@ -2084,18 +2083,13 @@ export class ScreenSettings extends SbElement {
     this.#ftpError = null;
     this.requestRender();
     saveSettings({ ftpW }).then(
-      (preRide) => {
+      (answer) => {
         if (token !== this.#ftpToken || !this.isConnected) return;
         this.#ftpBusy = false;
-        // The answer is the rebuilt PreRideDto: its FTP / scale fields feed
-        // the FTP card (`answer re-renders the card`).
-        this.#dto = {
-          ...dto,
-          ftpW: preRide.ftpW,
-          ftpIsDefault: preRide.ftpIsDefault,
-          startScalePercent: preRide.startScalePercent,
-          effectiveFtpW: preRide.effectiveFtpW
-        };
+        // The answer is the rebuilt athlete settings read (issue 461): the
+        // same read model `athlete_settings` answers, so the FTP card, the
+        // effective FTP and the power zones' watt ranges re-render from it.
+        this.#dto = answer.settings;
         this.#openDialog = null;
         this.requestRender();
         this.restoreFocus("ftp");

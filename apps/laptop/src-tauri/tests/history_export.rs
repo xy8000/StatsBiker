@@ -802,12 +802,21 @@ fn two_rides_restart_history_detail_three_exports_ana10_and_delete_over_sim() {
         shell
             .choose_workout("starter-sweet-spot-3x20")
             .expect("the Sweet Spot starter is in the library");
-        let pre_ride = shell
+        let saved = shell
             .save_settings(&SaveSettingsDto { ftp_w: Some(225) })
             .expect("save_settings writes the FTP");
-        assert_eq!(pre_ride.start_scale_percent, 100);
+        assert_eq!(saved.settings.ftp_w, 225);
         assert_eq!(
-            pre_ride.effective_ftp_w, 225,
+            saved.settings.start_scale_percent, 110,
+            "issue 461: the settings read names the legacy stored start scale as stored"
+        );
+        let selected = saved.pre_ride.expect("a selected plan is answered");
+        assert_eq!(
+            selected.start_scale_percent, 100,
+            "the legacy stored scale is never read for a new ride"
+        );
+        assert_eq!(
+            selected.effective_ftp_w, 225,
             "225 W at the always-100 % start scale"
         );
         shell
@@ -1149,7 +1158,9 @@ fn two_rides_restart_history_detail_three_exports_ana10_and_delete_over_sim() {
     let changed = shell
         .save_settings(&SaveSettingsDto { ftp_w: Some(300) })
         .expect("FTP changes to 300 W");
-    assert_eq!(changed.effective_ftp_w, 300);
+    assert_eq!(changed.settings.ftp_w, 300);
+    let changed_check = changed.pre_ride.expect("a selected plan is answered");
+    assert_eq!(changed_check.effective_ftp_w, 300);
     let settings = shell
         .save_max_hr(&SaveMaxHrDto { bpm: 190 })
         .expect("max HR changes to 190 bpm");

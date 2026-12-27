@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import preRideFixture from "../../tests/fixtures/pre-ride-check.json";
 import { t } from "../copy/strings";
 import { createFixtureTransport } from "../fixtures/transport";
-import { setTransport, type DeviceLineDto, type PreRideDto, type Transport } from "../ipc";
+import { setTransport, type DeviceLineDto, type PreRideDto, type Transport, type AthleteSettingsDto, type SaveSettingsAnswerDto } from "../ipc";
 import {
   FTP_STEPS,
   PRE_RIDE_ACTIONS,
@@ -40,6 +40,31 @@ function fixtureDto(): PreRideDto {
 
 function withDto(overrides: Partial<PreRideDto>): PreRideDto {
   return { ...fixtureDto(), ...overrides };
+}
+
+/**
+ * The `save_settings` answer (issue 461): the rebuilt athlete settings read
+ * and the rebuilt pre-ride check. The pre-ride screen renders the check, so a
+ * test's pre-ride DTO travels under `preRide`; the settings half carries the
+ * same FTP figures `athlete_settings` would answer.
+ */
+function saveAnswer(preRide: PreRideDto): SaveSettingsAnswerDto {
+  return {
+    settings: {
+      ftpW: preRide.ftpW,
+      ftpIsDefault: preRide.ftpIsDefault,
+      startScalePercent: preRide.startScalePercent,
+      effectiveFtpW: preRide.effectiveFtpW,
+      controlMode: preRide.controlMode,
+      maxHrBpm: null,
+      maxHrSource: null,
+      hrZones: [],
+      powerZones: [],
+      sweetSpot: { name: "Sweet Spot", percentRange: "88–94 %", wattRange: "< 1 W" },
+      athleteName: ""
+    } as AthleteSettingsDto,
+    preRide
+  };
 }
 
 function device(overrides: Partial<DeviceLineDto>): DeviceLineDto {
@@ -917,7 +942,7 @@ describe("pre-ride check wide L02 composition (UI-19)", () => {
     let response = withDto({ ftpW: 230, effectiveFtpW: 230, ftpIsDefault: false });
     const transport: Transport = (command, args) => {
       calls.push({ command, args });
-      if (command === "save_settings") return Promise.resolve(structuredClone(response));
+      if (command === "save_settings") return Promise.resolve(saveAnswer(structuredClone(response)));
       return createFixtureTransport("default")(command, args);
     };
     const { screen } = await renderWide(fixtureDto(), transport);
@@ -953,7 +978,7 @@ describe("pre-ride check wide L02 composition (UI-19)", () => {
         const patch = (args as { patch?: { ftpW?: number } } | undefined)?.patch;
         const value = patch?.ftpW ?? 225;
         return Promise.resolve(
-          withDto({ ftpW: value, effectiveFtpW: value, ftpIsDefault: false })
+          saveAnswer(withDto({ ftpW: value, effectiveFtpW: value, ftpIsDefault: false }))
         );
       }
       return createFixtureTransport("default")(command, args);
@@ -988,7 +1013,7 @@ describe("pre-ride check wide L02 composition (UI-19)", () => {
       if (command === "save_settings") {
         const patch = (args as { patch?: { ftpW?: number } } | undefined)?.patch;
         const value = patch?.ftpW ?? 150;
-        return Promise.resolve(withDto({ ftpW: value, effectiveFtpW: value, ftpIsDefault: false }));
+        return Promise.resolve(saveAnswer(withDto({ ftpW: value, effectiveFtpW: value, ftpIsDefault: false })));
       }
       return createFixtureTransport("default")(command, args);
     };
@@ -1107,12 +1132,12 @@ describe("pre-ride check wide L02 composition (UI-19)", () => {
   });
 
   it("discards a pending edit on cancel and ignores its late answer without another store write", async () => {
-    const deferred: { resolve: ((dto: PreRideDto) => void) | null } = { resolve: null };
+    const deferred: { resolve: ((dto: SaveSettingsAnswerDto) => void) | null } = { resolve: null };
     const calls: SaveCall[] = [];
     const transport: Transport = (command, args) => {
       calls.push({ command, args });
       if (command === "save_settings") {
-        return new Promise<PreRideDto>((resolve) => {
+        return new Promise<SaveSettingsAnswerDto>((resolve) => {
           deferred.resolve = resolve;
         });
       }
@@ -1143,7 +1168,7 @@ describe("pre-ride check wide L02 composition (UI-19)", () => {
     expect(calls).toHaveLength(1);
 
     // The late answer of the cancelled save does not land on screen.
-    deferred.resolve?.(withDto({ ftpW: 230, effectiveFtpW: 230, ftpIsDefault: false }));
+    deferred.resolve?.(saveAnswer(withDto({ ftpW: 230, effectiveFtpW: 230, ftpIsDefault: false })));
     await flush();
     expect(screen.dto?.ftpW).toBe(225);
     expect(ftpValue(screen)).toBe("225");
@@ -1156,7 +1181,7 @@ describe("pre-ride check wide L02 composition (UI-19)", () => {
     const transport: Transport = (command, args) => {
       calls.push({ command, args });
       if (command === "save_settings") {
-        return new Promise<PreRideDto>((_resolve, reject) => {
+        return new Promise<SaveSettingsAnswerDto>((_resolve, reject) => {
           failures.push(reject);
         });
       }
@@ -1201,11 +1226,11 @@ describe("pre-ride check wide L02 composition (UI-19)", () => {
 
   it("keeps only the latest of two fast presses in flight and applies its answer", async () => {
     const calls: SaveCall[] = [];
-    const resolvers: Array<(dto: PreRideDto) => void> = [];
+    const resolvers: Array<(dto: SaveSettingsAnswerDto) => void> = [];
     const transport: Transport = (command, args) => {
       calls.push({ command, args });
       if (command === "save_settings") {
-        return new Promise<PreRideDto>((resolve) => {
+        return new Promise<SaveSettingsAnswerDto>((resolve) => {
           resolvers.push(resolve);
         });
       }
@@ -1225,12 +1250,12 @@ describe("pre-ride check wide L02 composition (UI-19)", () => {
     ]);
 
     // The older answer arrives first and is dropped; the newer one lands.
-    resolvers[0]?.(withDto({ ftpW: 230, effectiveFtpW: 230, ftpIsDefault: false }));
+    resolvers[0]?.(saveAnswer(withDto({ ftpW: 230, effectiveFtpW: 230, ftpIsDefault: false })));
     await flush();
     expect(ftpValue(screen)).toBe("235");
     expect(screen.pendingFtp).toBe(235);
 
-    resolvers[1]?.(withDto({ ftpW: 235, effectiveFtpW: 235, ftpIsDefault: false }));
+    resolvers[1]?.(saveAnswer(withDto({ ftpW: 235, effectiveFtpW: 235, ftpIsDefault: false })));
     await flush();
     expect(screen.pendingFtp).toBeNull();
     expect(screen.dto?.ftpW).toBe(235);
@@ -1242,7 +1267,7 @@ describe("pre-ride check wide L02 composition (UI-19)", () => {
     const transport: Transport = (command, args) => {
       calls.push({ command, args });
       if (command === "save_settings") {
-        return Promise.resolve(withDto({ ftpW: 275, effectiveFtpW: 275, ftpIsDefault: false }));
+        return Promise.resolve(saveAnswer(withDto({ ftpW: 275, effectiveFtpW: 275, ftpIsDefault: false })));
       }
       return createFixtureTransport("default")(command, args);
     };

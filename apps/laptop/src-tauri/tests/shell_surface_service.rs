@@ -105,7 +105,7 @@ fn the_default_shell_surface_answers_the_whole_use_case_set() {
     let saved = shell
         .save_settings(&SaveSettingsDto { ftp_w: Some(225) })
         .expect("FTP saves");
-    assert_eq!(saved.ftp_w, 225);
+    assert_eq!(saved.settings.ftp_w, 225);
     let athlete = shell.athlete_settings().expect("athlete settings answer");
     assert_eq!(athlete.ftp_w, 225);
     let measured = shell
@@ -308,6 +308,68 @@ fn the_default_shell_surface_answers_the_whole_use_case_set() {
     shell.stop_scan();
     shell.shutdown();
     assert!(!shell.tick_thread_running());
+}
+
+#[test]
+fn save_settings_answers_the_rebuilt_settings_and_the_selected_pre_ride_check() {
+    let (dir, shell, clock) = world("save-settings");
+    let _ = &clock;
+
+    // Issue #461: on a fresh shell no workout is selected — the state the
+    // Setup screen and the Settings FTP dialog save in — and the FTP write
+    // still lands. The answer carries the rebuilt athlete settings read (the
+    // power zones' watt ranges follow the new FTP) and no pre-ride check.
+    assert!(shell.pre_ride_check().is_err(), "nothing is selected yet");
+    let plain = shell
+        .save_settings(&SaveSettingsDto { ftp_w: Some(250) })
+        .expect("the FTP write needs no selected workout");
+    assert!(plain.pre_ride.is_none(), "no workout is selected");
+    assert_eq!(plain.settings.ftp_w, 250);
+    assert_eq!(plain.settings.effective_ftp_w, 250);
+    assert!(!plain.settings.ftp_is_default);
+    assert_eq!(
+        plain.settings,
+        shell.athlete_settings().expect("settings read"),
+        "the answer is `athlete_settings`' own read model"
+    );
+    assert!(
+        plain.settings.power_zones[0].watt_range.contains("140"),
+        "z1 at 250 W: < 56 % = < 140 W, got {}",
+        plain.settings.power_zones[0].watt_range
+    );
+
+    // With a selected plan the same write answers the rebuilt pre-ride check
+    // of the re-priced plan as well.
+    shell
+        .choose_workout("starter-sweet-spot-3x20")
+        .expect("a starter workout is chosen");
+    let saved = shell
+        .save_settings(&SaveSettingsDto { ftp_w: Some(300) })
+        .expect("the FTP write with a selection");
+    assert_eq!(saved.settings.ftp_w, 300);
+    let pre_ride = saved.pre_ride.expect("a selected plan is answered");
+    assert_eq!(pre_ride.workout_id, "starter-sweet-spot-3x20");
+    assert_eq!(pre_ride.ftp_w, 300);
+    assert_eq!(pre_ride.effective_ftp_w, 300);
+    assert_eq!(pre_ride.start_scale_percent, 100);
+    assert!(!pre_ride.ftp_is_default);
+    assert_eq!(
+        pre_ride,
+        shell
+            .pre_ride_check()
+            .expect("the rebuilt check reads back"),
+        "the answer carries the same rebuilt check `pre_ride_check` reads"
+    );
+
+    // An empty patch is still refused before anything is written.
+    let empty = shell
+        .save_settings(&SaveSettingsDto { ftp_w: None })
+        .expect_err("an empty patch is refused");
+    assert!(!empty.retryable);
+    assert!(empty.message.contains("ftpW"));
+    assert_eq!(shell.athlete_settings().expect("settings read").ftp_w, 300);
+    shell.shutdown();
+    drop(dir);
 }
 
 #[test]

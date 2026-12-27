@@ -78,7 +78,6 @@ import {
   setupState,
   toErrorDto,
   type AthleteSettingsDto,
-  type PreRideDto,
   type SetupAthleteDto,
   type SetupDto,
   type SetupPermissionRowDto
@@ -472,9 +471,10 @@ export class ScreenSetup extends SbElement {
 
   /**
    * Write one FTP value through `save_settings { patch: { ftpW } }` — the
-   * Settings FTP dialog's own command. The answer (`PreRideDto`) carries the
-   * core's recomputed `ftpW` / `ftpIsDefault`, so the `defaults to 200 W`
-   * caption clears the moment a value is confirmed.
+   * Settings FTP dialog's own command. The answer (`SaveSettingsAnswerDto`)
+   * carries the rebuilt athlete settings in every session state (issue 461:
+   * no workout is selected on Setup), so its `ftpW` / `ftpIsDefault` clear the
+   * `defaults to 200 W` caption the moment a value is confirmed.
    */
   private writeFtp(ftpW: number): void {
     this.#ftpPending = ftpW;
@@ -483,9 +483,9 @@ export class ScreenSetup extends SbElement {
     this.requestRender();
     const token = ++this.#ftpToken;
     saveSettings({ ftpW }).then(
-      (answer: PreRideDto) => {
+      (answer) => {
         if (token !== this.#ftpToken || !this.isConnected) return;
-        this.ftpApplied(answer);
+        this.ftpApplied(answer.settings);
       },
       (error: unknown) => {
         if (token !== this.#ftpToken || !this.isConnected) return;
@@ -496,7 +496,7 @@ export class ScreenSetup extends SbElement {
     );
   }
 
-  private ftpApplied(answer: Pick<PreRideDto, "ftpW" | "ftpIsDefault">): void {
+  private ftpApplied(answer: Pick<AthleteSettingsDto, "ftpW" | "ftpIsDefault">): void {
     this.#ftpPending = null;
     this.patchAthlete({ ftpW: answer.ftpW, ftpIsDefault: answer.ftpIsDefault });
   }

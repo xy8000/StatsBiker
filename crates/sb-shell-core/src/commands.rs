@@ -23,10 +23,10 @@ use sb_ipc::{
     ExportPreviewDto, ExportResultDto, FieldMappingDto, HistoryDto, HistoryQueryDto, HomeDto,
     MergeResultDto, MergeRidesDto, PreRideDto, RestorePreviewDto, RestoreResultDto,
     RetentionPolicyDto, RetentionPreviewDto, RetentionStateDto, SaveAthleteNameDto, SaveMaxHrDto,
-    SaveSettingsDto, ScanResultDto, SchemaRollbackDto, SchemaStatusDto, SessionStateDto, SetupDto,
-    StarterRestoreDto, SummaryDto, SyncAuditDto, SyncAuditExportDto, SyncAuditPreviewDto,
-    SyncConflictDto, SyncProbeDto, SyncStatusDto, SyncSwitchesDto, WorkoutImportRunDto,
-    WorkoutLibraryDto, athlete_value_run_dto, workout_import_run_dto,
+    SaveSettingsAnswerDto, SaveSettingsDto, ScanResultDto, SchemaRollbackDto, SchemaStatusDto,
+    SessionStateDto, SetupDto, StarterRestoreDto, SummaryDto, SyncAuditDto, SyncAuditExportDto,
+    SyncAuditPreviewDto, SyncConflictDto, SyncProbeDto, SyncStatusDto, SyncSwitchesDto,
+    WorkoutImportRunDto, WorkoutLibraryDto, athlete_value_run_dto, workout_import_run_dto,
 };
 use tauri::State;
 
@@ -755,7 +755,7 @@ pub async fn start_fresh(state: State<'_, AppState>) -> Result<SummaryDto, Error
 pub async fn save_settings(
     state: State<'_, AppState>,
     patch: SaveSettingsDto,
-) -> Result<PreRideDto, ErrorDto> {
+) -> Result<SaveSettingsAnswerDto, ErrorDto> {
     let startup = state.0.clone();
     run_blocking(move || {
         let shell = startup.shell(STARTUP_WAIT)?;

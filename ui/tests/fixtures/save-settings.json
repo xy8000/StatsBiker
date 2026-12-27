@@ -1,139 +1,187 @@
 {
-  "workoutId": "starter-sweet-spot-3x10",
-  "name": "Sweet Spot 3 × 10",
-  "description": "Three ten-minute blocks at 90 % FTP.",
-  "plan": {
+  "settings": {
+    "ftpW": 230,
+    "ftpIsDefault": false,
+    "startScalePercent": 100,
+    "effectiveFtpW": 230,
+    "controlMode": "erg",
+    "maxHrBpm": null,
+    "maxHrSource": null,
+    "hrZones": [],
+    "powerZones": [
+      {"zone": "z1", "name": "Active recovery", "percentRange": "< 56 %", "wattRange": "< 129 W"},
+      {"zone": "z2", "name": "Endurance", "percentRange": "56–75 %", "wattRange": "129–173 W"},
+      {"zone": "z3", "name": "Tempo", "percentRange": "76–90 %", "wattRange": "175–207 W"},
+      {"zone": "z4", "name": "Threshold", "percentRange": "91–105 %", "wattRange": "209–242 W"},
+      {"zone": "z5", "name": "VO₂max", "percentRange": "106–120 %", "wattRange": "244–276 W"},
+      {"zone": "z6", "name": "Anaerobic", "percentRange": "121–150 %", "wattRange": "278–345 W"},
+      {"zone": "z7", "name": "Neuromuscular", "percentRange": "> 150 %", "wattRange": "> 345 W"}
+    ],
+    "sweetSpot": {"name": "Sweet Spot", "percentRange": "88–94 %", "wattRange": "202–216 W"},
+    "athleteName": ""
+  },
+  "preRide": {
     "workoutId": "starter-sweet-spot-3x10",
     "name": "Sweet Spot 3 × 10",
-    "repeatCount": 3,
-    "blocks": [
-      {
-        "index": 0,
-        "label": "Warm-up",
-        "kind": "warmup",
-        "durationS": 600,
-        "target": {
-          "kind": "power",
-          "value": { "kind": "percentFtp", "percent": 66 }
+    "description": "Three ten-minute blocks at 90 % FTP.",
+    "plan": {
+      "workoutId": "starter-sweet-spot-3x10",
+      "name": "Sweet Spot 3 × 10",
+      "repeatCount": 3,
+      "blocks": [
+        {
+          "index": 0,
+          "label": "Warm-up",
+          "kind": "warmup",
+          "durationS": 600,
+          "target": {
+            "kind": "power",
+            "value": {
+              "kind": "percentFtp",
+              "percent": 66
+            }
+          },
+          "cadenceRpm": null
         },
-        "cadenceRpm": null
+        {
+          "index": 1,
+          "label": "10 min at 90 %",
+          "kind": "work",
+          "durationS": 600,
+          "target": {
+            "kind": "power",
+            "value": {
+              "kind": "percentFtp",
+              "percent": 90
+            }
+          },
+          "cadenceRpm": null
+        },
+        {
+          "index": 2,
+          "label": "2 min at 60 %",
+          "kind": "recovery",
+          "durationS": 120,
+          "target": {
+            "kind": "power",
+            "value": {
+              "kind": "percentFtp",
+              "percent": 60
+            }
+          },
+          "cadenceRpm": null
+        },
+        {
+          "index": 3,
+          "label": "10 min at 90 %",
+          "kind": "work",
+          "durationS": 600,
+          "target": {
+            "kind": "power",
+            "value": {
+              "kind": "percentFtp",
+              "percent": 90
+            }
+          },
+          "cadenceRpm": null
+        },
+        {
+          "index": 4,
+          "label": "2 min at 60 %",
+          "kind": "recovery",
+          "durationS": 120,
+          "target": {
+            "kind": "power",
+            "value": {
+              "kind": "percentFtp",
+              "percent": 60
+            }
+          },
+          "cadenceRpm": null
+        },
+        {
+          "index": 5,
+          "label": "10 min at 90 %",
+          "kind": "work",
+          "durationS": 600,
+          "target": {
+            "kind": "power",
+            "value": {
+              "kind": "percentFtp",
+              "percent": 90
+            }
+          },
+          "cadenceRpm": null
+        },
+        {
+          "index": 6,
+          "label": "Cool-down",
+          "kind": "cooldown",
+          "durationS": 360,
+          "target": {
+            "kind": "power",
+            "value": {
+              "kind": "percentFtp",
+              "percent": 50
+            }
+          },
+          "cadenceRpm": null
+        }
+      ],
+      "totalDurationS": 3000,
+      "totalWorkKj": 518,
+      "checksum": "fnv1a64:0123456789abcdef"
+    },
+    "repeat": {
+      "count": 3,
+      "min": 1,
+      "max": 99
+    },
+    "ftpW": 230,
+    "ftpMinW": 150,
+    "ftpMaxW": 400,
+    "startScalePercent": 100,
+    "effectiveFtpW": 230,
+    "scaleMinPercent": 50,
+    "scaleMaxPercent": 200,
+    "controlMode": "erg",
+    "devices": [
+      {
+        "id": "ble:aa:bb:cc:dd:ee:ff",
+        "name": "Wahoo Kickr",
+        "role": "control",
+        "state": "ready",
+        "control": true,
+        "power": true,
+        "cadence": true,
+        "heartRate": false,
+        "simulation": true,
+        "resistance": true,
+        "speed": false,
+        "missingCharacteristics": [],
+        "readOnlyReason": null,
+        "contention": null,
+        "ready": true
       },
       {
-        "index": 1,
-        "label": "10 min at 90 %",
-        "kind": "work",
-        "durationS": 600,
-        "target": {
-          "kind": "power",
-          "value": { "kind": "percentFtp", "percent": 90 }
-        },
-        "cadenceRpm": null
-      },
-      {
-        "index": 2,
-        "label": "2 min at 60 %",
-        "kind": "recovery",
-        "durationS": 120,
-        "target": {
-          "kind": "power",
-          "value": { "kind": "percentFtp", "percent": 60 }
-        },
-        "cadenceRpm": null
-      },
-      {
-        "index": 3,
-        "label": "10 min at 90 %",
-        "kind": "work",
-        "durationS": 600,
-        "target": {
-          "kind": "power",
-          "value": { "kind": "percentFtp", "percent": 90 }
-        },
-        "cadenceRpm": null
-      },
-      {
-        "index": 4,
-        "label": "2 min at 60 %",
-        "kind": "recovery",
-        "durationS": 120,
-        "target": {
-          "kind": "power",
-          "value": { "kind": "percentFtp", "percent": 60 }
-        },
-        "cadenceRpm": null
-      },
-      {
-        "index": 5,
-        "label": "10 min at 90 %",
-        "kind": "work",
-        "durationS": 600,
-        "target": {
-          "kind": "power",
-          "value": { "kind": "percentFtp", "percent": 90 }
-        },
-        "cadenceRpm": null
-      },
-      {
-        "index": 6,
-        "label": "Cool-down",
-        "kind": "cooldown",
-        "durationS": 360,
-        "target": {
-          "kind": "power",
-          "value": { "kind": "percentFtp", "percent": 50 }
-        },
-        "cadenceRpm": null
+        "id": "ble:11:22:33:44:55:66",
+        "name": "Garmin HRM",
+        "role": "heartRate",
+        "state": "ready",
+        "control": false,
+        "power": false,
+        "cadence": false,
+        "heartRate": true,
+        "simulation": false,
+        "resistance": false,
+        "speed": false,
+        "missingCharacteristics": [],
+        "readOnlyReason": null,
+        "contention": null,
+        "ready": true
       }
     ],
-    "totalDurationS": 3000,
-    "totalWorkKj": 518,
-    "checksum": "fnv1a64:0123456789abcdef"
-  },
-  "repeat": { "count": 3, "min": 1, "max": 99 },
-  "ftpW": 230,
-  "ftpMinW": 150,
-  "ftpMaxW": 400,
-  "startScalePercent": 100,
-  "effectiveFtpW": 230,
-  "scaleMinPercent": 50,
-  "scaleMaxPercent": 200,
-  "controlMode": "erg",
-  "devices": [
-    {
-      "id": "ble:aa:bb:cc:dd:ee:ff",
-      "name": "Wahoo Kickr",
-      "role": "control",
-      "state": "ready",
-      "control": true,
-      "power": true,
-      "cadence": true,
-      "heartRate": false,
-      "simulation": true,
-      "resistance": true,
-      "speed": false,
-      "missingCharacteristics": [],
-      "readOnlyReason": null,
-      "contention": null,
-      "ready": true
-    },
-    {
-      "id": "ble:11:22:33:44:55:66",
-      "name": "Garmin HRM",
-      "role": "heartRate",
-      "state": "ready",
-      "control": false,
-      "power": false,
-      "cadence": false,
-      "heartRate": true,
-      "simulation": false,
-      "resistance": false,
-      "speed": false,
-      "missingCharacteristics": [],
-      "readOnlyReason": null,
-      "contention": null,
-      "ready": true
-    }
-  ],
-  "missingMetrics": [],
-  "ftpIsDefault": false
+    "missingMetrics": [],
+    "ftpIsDefault": false
+  }
 }

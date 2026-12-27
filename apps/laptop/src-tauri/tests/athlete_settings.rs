@@ -257,13 +257,13 @@ fn athlete_settings_round_trips_measured_and_estimate_over_a_temp_store() {
         shell
             .choose_workout("starter-sweet-spot-3x20")
             .expect("the Sweet Spot starter is in the library");
-        let pre_ride = shell
+        let saved = shell
             .save_settings(&SaveSettingsDto { ftp_w: Some(225) })
             .expect("save_settings writes the FTP");
-        assert_eq!(pre_ride.ftp_w, 225);
-        assert_eq!(pre_ride.start_scale_percent, 100);
+        assert_eq!(saved.settings.ftp_w, 225);
+        assert_eq!(saved.settings.start_scale_percent, 100);
         assert_eq!(
-            pre_ride.effective_ftp_w, 225,
+            saved.settings.effective_ftp_w, 225,
             "225 W at the always-100 % start scale"
         );
         let after_patch = shell.athlete_settings().expect("settings read");

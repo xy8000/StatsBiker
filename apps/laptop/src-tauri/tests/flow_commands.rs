@@ -1202,12 +1202,6 @@ fn commands_in_the_wrong_state_return_non_retryable_english_errors() {
         ("ride_summary", shell.ride_summary().unwrap_err()),
         ("pre_ride_check", shell.pre_ride_check().unwrap_err()),
         ("set_repeats", shell.set_repeats(2).unwrap_err()),
-        (
-            "save_settings",
-            shell
-                .save_settings(&SaveSettingsDto { ftp_w: Some(250) })
-                .unwrap_err(),
-        ),
         ("pump", shell.pump(1).unwrap_err()),
         ("tick", shell.tick().unwrap_err()),
         (
@@ -1244,7 +1238,7 @@ fn commands_in_the_wrong_state_return_non_retryable_english_errors() {
 }
 
 #[test]
-fn save_settings_persists_and_reprices_a_selected_workout() {
+fn save_settings_writes_without_a_selected_workout_and_reprices_a_selected_plan() {
     let dir = DataDir::new("settings");
     let clock = Arc::new(ManualClock::new(EPOCH_MS));
     let shell =
@@ -1255,37 +1249,64 @@ fn save_settings_persists_and_reprices_a_selected_workout() {
     let home = shell.home_state().expect("home reads");
     assert!(home.ftp_is_default);
 
-    // Without a selected workout the patch is refused before anything is
-    // written.
-    let refused = shell
+    // Issue #461: on a fresh shell no workout is selected — the state the
+    // Setup screen and the Settings FTP dialog save in — and the FTP write
+    // still lands. The answer is the rebuilt athlete settings read and no
+    // pre-ride check.
+    let plain = shell
         .save_settings(&SaveSettingsDto { ftp_w: Some(250) })
-        .unwrap_err();
-    assert!(!refused.retryable);
-    assert!(refused.message.contains("no workout is selected"));
+        .expect("the FTP write needs no selected workout");
+    assert!(plain.pre_ride.is_none(), "no workout is selected");
+    assert_eq!(plain.settings.ftp_w, 250);
+    assert_eq!(plain.settings.start_scale_percent, 100);
+    assert_eq!(plain.settings.effective_ftp_w, 250);
+    assert!(
+        !plain.settings.ftp_is_default,
+        "WKT-16: the default flag clears on the first confirmed value"
+    );
+    assert_eq!(
+        plain.settings,
+        shell.athlete_settings().expect("settings read"),
+        "the answer is `athlete_settings`' own read model — the power zones' \
+         watt ranges follow the stored FTP"
+    );
+    assert!(!shell.home_state().expect("home reads").ftp_is_default);
 
-    // Choose first so the write has a selection to re-price.
+    // Choose so the next write has a selection to re-price (rebuild_host).
     let chosen = shell
         .choose_workout("starter-over-under-3x12")
         .expect("choose");
-    assert_eq!(chosen.ftp_w, 200);
+    assert_eq!(chosen.ftp_w, 250);
     assert_eq!(chosen.start_scale_percent, 100);
-    assert_eq!(chosen.effective_ftp_w, 200);
-    assert!(chosen.ftp_is_default);
+    assert_eq!(chosen.effective_ftp_w, 250);
+    assert!(!chosen.ftp_is_default);
     assert_eq!(chosen.control_mode, "erg");
 
-    // The FTP write answers with the rebuilt pre-ride check; the start scale
-    // is not a setting (operator rule 2026-12-20) and stays at 100 %.
-    let ftp_only = shell
-        .save_settings(&SaveSettingsDto { ftp_w: Some(250) })
+    // With a selected plan the write answers both reads: the athlete settings
+    // and the rebuilt pre-ride check of the re-priced plan. The start scale is
+    // not a setting (operator rule 2026-12-20) and stays at 100 %.
+    let saved = shell
+        .save_settings(&SaveSettingsDto { ftp_w: Some(300) })
         .expect("the FTP write is valid");
-    assert_eq!(ftp_only.workout_id, "starter-over-under-3x12");
-    assert_eq!(ftp_only.plan.repeat_count, Some(3));
-    assert_eq!(ftp_only.ftp_w, 250);
-    assert_eq!(ftp_only.start_scale_percent, 100);
-    assert_eq!(ftp_only.effective_ftp_w, 250);
-    assert!(!ftp_only.ftp_is_default, "WKT-16: the default flag clears");
+    assert_eq!(saved.settings.ftp_w, 300);
+    assert_eq!(saved.settings.start_scale_percent, 100);
+    assert_eq!(saved.settings.effective_ftp_w, 300);
+    let re_priced = saved.pre_ride.expect("a selected plan is answered");
+    assert_eq!(re_priced.workout_id, "starter-over-under-3x12");
+    assert_eq!(re_priced.plan.repeat_count, Some(3));
+    assert_eq!(re_priced.ftp_w, 300);
+    assert_eq!(re_priced.start_scale_percent, 100);
+    assert_eq!(re_priced.effective_ftp_w, 300);
+    assert!(!re_priced.ftp_is_default);
+    assert!(
+        re_priced.plan.total_work_kj > chosen.plan.total_work_kj,
+        "rebuild_host re-priced the selected plan: {:?} -> {:?}",
+        chosen.plan.total_work_kj,
+        re_priced.plan.total_work_kj
+    );
 
-    // An empty patch is refused and changes nothing.
+    // An empty patch is refused before anything is written and changes
+    // nothing — the store keeps the last valid value.
     let empty = shell
         .save_settings(&SaveSettingsDto { ftp_w: None })
         .unwrap_err();
@@ -1293,7 +1314,8 @@ fn save_settings_persists_and_reprices_a_selected_workout() {
     assert!(empty.message.contains("ftpW"));
     let unchanged = shell.pre_ride_check().expect("pre-ride check reads");
     assert_eq!(unchanged.start_scale_percent, 100);
-    assert_eq!(unchanged.ftp_w, 250);
+    assert_eq!(unchanged.ftp_w, 300);
+    assert_eq!(shell.athlete_settings().expect("settings read").ftp_w, 300);
 
     // The values survive a restart of the shell over the same data dir.
     drop(shell);
@@ -1302,10 +1324,51 @@ fn save_settings_persists_and_reprices_a_selected_workout() {
     let again = reopened
         .choose_workout("starter-over-under-3x12")
         .expect("choose after reopen");
-    assert_eq!(again.ftp_w, 250);
+    assert_eq!(again.ftp_w, 300);
     assert_eq!(again.start_scale_percent, 100);
-    assert_eq!(again.effective_ftp_w, 250);
+    assert_eq!(again.effective_ftp_w, 300);
     assert!(!again.ftp_is_default);
+}
+
+#[test]
+fn save_settings_while_a_ride_runs_leaves_the_running_base_to_set_ftp() {
+    let (dir, shell, clock) = world("settings-running", SLOW_TICK);
+    shell
+        .save_settings(&SaveSettingsDto { ftp_w: Some(250) })
+        .expect("the FTP write needs no selected workout");
+    shell
+        .choose_workout("starter-over-under-3x12")
+        .expect("choose");
+    shell.pair_trainer(50).expect("the sim trainer pairs");
+    let running = shell.go(None).expect("GO starts the planned ride");
+    assert_eq!(running.state, "running");
+    let in_ride_ftp = running.ftp_w;
+
+    // Issue #461: the write lands regardless of the session state, but a
+    // running ride is not re-priced behind its back — its base changes only
+    // through `set_ftp` (ADR-0020). The answer carries the new stored value
+    // and no pre-ride check (a ride runs, nothing is selected).
+    let saved = shell
+        .save_settings(&SaveSettingsDto { ftp_w: Some(280) })
+        .expect("the FTP write lands while a ride runs");
+    assert!(saved.pre_ride.is_none(), "no pre-ride check while running");
+    assert_eq!(saved.settings.ftp_w, 280);
+    assert_eq!(saved.settings.effective_ftp_w, 280);
+    let still = shell.session_state();
+    assert_eq!(
+        (still.state, still.ftp_w),
+        ("running", in_ride_ftp),
+        "the running ride keeps the base it started with"
+    );
+
+    // The running-ride confirmation path is `set_ftp`: it reaches the running
+    // host at once and answers the session snapshot.
+    let confirmed = shell.set_ftp(260).expect("set_ftp confirms in the ride");
+    assert_eq!(confirmed.ftp_w, 260);
+    assert_eq!(shell.session_state().ftp_w, 260);
+    assert_eq!(shell.athlete_settings().expect("settings read").ftp_w, 260);
+    shell.shutdown();
+    drop((dir, clock));
 }
 
 #[test]

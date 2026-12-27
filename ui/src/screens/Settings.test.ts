@@ -37,10 +37,10 @@ import {
   type ConnectionLogPreviewDto,
   type DevicesDto,
   type DiagnosticsDto,
-  type PreRideDto,
   type RetentionPolicyDto,
   type RetentionPreviewDto,
   type RetentionStateDto,
+  type SaveSettingsAnswerDto,
   type StarterRestoreDto,
   type SyncStatusDto,
   type Transport
@@ -448,8 +448,11 @@ function mountScreen(
         if (options.failSaveSettings === true) {
           return Promise.reject({ message: "disk full", retryable: false });
         }
+        // Issue 461: the answer is the rebuilt athlete settings read (the
+        // fixture: FTP 230 W, not default, power zones at 230 W) plus no
+        // pre-ride check — Settings holds no selected workout.
         return Promise.resolve(
-          structuredClone(saveSettingsFixture) as unknown as PreRideDto
+          structuredClone(saveSettingsFixture) as unknown as SaveSettingsAnswerDto
         );
       case "save_athlete_name": {
         if (options.failSaveAthleteName !== undefined) {
@@ -1763,7 +1766,7 @@ describe("FTP dialog", () => {
     const root = document.createElement("div");
     document.body.append(root);
     const calls: string[] = [];
-    const pending = deferred<PreRideDto>();
+    const pending = deferred<SaveSettingsAnswerDto>();
     const inner = createFixtureTransport("default");
     setTransport((command, args) => {
       calls.push(command);
@@ -1792,7 +1795,7 @@ describe("FTP dialog", () => {
     click(dialogButton(screen, "secondary"));
     await flush();
     expect(screen.openDialog).toBeNull();
-    pending.resolve(structuredClone(saveSettingsFixture) as unknown as PreRideDto);
+    pending.resolve(structuredClone(saveSettingsFixture) as unknown as SaveSettingsAnswerDto);
     await flush();
     expect(text(card(screen, "ftp"), ".sb-settings-card__number")).toBe("200");
   });
@@ -1800,7 +1803,7 @@ describe("FTP dialog", () => {
   it("drops a late FTP answer after unmount", async () => {
     const root = document.createElement("div");
     document.body.append(root);
-    const pending = deferred<PreRideDto>();
+    const pending = deferred<SaveSettingsAnswerDto>();
     const inner = createFixtureTransport("default");
     setTransport((command, args) => {
       if (command === "save_settings") return pending.promise;
@@ -1815,7 +1818,7 @@ describe("FTP dialog", () => {
     click(dialogButton(screen, "primary"));
     await flush();
     Settings.unmount();
-    pending.resolve(structuredClone(saveSettingsFixture) as unknown as PreRideDto);
+    pending.resolve(structuredClone(saveSettingsFixture) as unknown as SaveSettingsAnswerDto);
     await flush();
     expect(screen.dto?.ftpW).toBe(200);
   });
