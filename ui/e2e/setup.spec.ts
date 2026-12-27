@@ -7,10 +7,11 @@
 //     `Open settings` → `open_permission_settings`, then the `setup_state`
 //     re-read turns the row `Granted` and both actions go), the `YOUR NUMBERS`
 //     block on the two contract steppers' editable mode — FTP and max HR text
-//     fields with their ± cells and `Set` cell: FTP writes `save_settings`,
-//     max HR writes `save_max_hr`, an invalid FTP entry shows the range
-//     message (issues 432 / 433), `Continue` (→ `complete_setup`) leaving for
-//     Home;
+//     fields with their ± cells and no `Set` cell (issue 460 finding 9): a
+//     typed value applies on its own after the ~500 ms pause, FTP writes
+//     `save_settings`, max HR writes `save_max_hr`, an out-of-range FTP entry
+//     shows the range message (issues 432 / 433), `Continue` (→
+//     `complete_setup`) leaving for Home;
 //   - compact 390 first run (`?fixture=first-run`): the fresh store opens the
 //     setup step by itself — no permission rows, no permission block (Q47 =
 //     a), the athlete block and `Continue` only;
@@ -111,21 +112,22 @@ test("compact 390: rows with the denied explanation, the steppers and Continue",
   await ftp.locator(".sb-stepper__button-plus").click();
   await expect(ftpInput).toHaveValue("230");
 
-  // The typed fields commit through their `Set` cells too: FTP 300 → the
-  // fixture's save_settings answer (230), max HR 191 → save_max_hr's 185.
+  // Issue 460 finding 9: there is no `Set` cell; the typed fields apply on
+  // their own after the ~500 ms pause — FTP 300 → the fixture's save_settings
+  // answer (230), max HR 191 → save_max_hr's 185.
+  await expect(ftp.locator(".sb-stepper__button-set")).toHaveCount(0);
+  await expect(maxHr.locator(".sb-stepper__button-set")).toHaveCount(0);
   await ftpInput.fill("300");
-  await ftp.locator(".sb-stepper__button-set").click();
   await expect(ftpInput).toHaveValue("230");
   await maxHrInput.fill("191");
-  await maxHr.locator(".sb-stepper__button-set").click();
   await expect(maxHrInput).toHaveValue("185");
   await expect(screen.locator(".sb-screen-setup__max-hr .sb-screen-setup__caption")).toHaveText(
     "measured"
   );
 
-  // An invalid FTP entry shows the inline range message and writes nothing.
+  // An out-of-range FTP entry shows the inline range message after the pause
+  // and writes nothing.
   await ftpInput.fill("500");
-  await ftp.locator(".sb-stepper__button-set").click();
   await expect(screen.locator(".sb-screen-setup__action-error")).toHaveText(
     "Enter a whole number from 150 to 400 W."
   );
@@ -273,8 +275,9 @@ test("compact 390 first run: the fresh store opens setup with no permission rows
   const input = maxHr.locator(".sb-stepper__input");
   await expect(input).toHaveValue("");
   await expect(maxHr.locator(".sb-stepper__button-plus")).toBeDisabled();
+  await expect(maxHr.locator(".sb-stepper__button-set")).toHaveCount(0);
   await input.fill("181");
-  await maxHr.locator(".sb-stepper__button-set").click();
+  // The typed value applies by itself after the ~500 ms pause (issue 460):
   // `save_max_hr` writes and the field shows the fixture answer (185 bpm,
   // measured — the static harness does not advance state; the DOM tests carry
   // the exact stored value).

@@ -35,6 +35,7 @@ import {
   FTP_MIN_W,
   MAX_HR_MAX_BPM,
   MAX_HR_MIN_BPM,
+  SETUP_COMMIT_DEBOUNCE_MS,
   ScreenSetup,
   SETUP_ACTIONS,
   clampValue,
@@ -266,6 +267,11 @@ function click(element: Element | null | undefined): void {
   element.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
 }
 
+function typeInto(input: HTMLInputElement, value: string): void {
+  input.value = value;
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
 function text(element: Element | null | undefined, selector: string): string {
   return element?.querySelector(selector)?.textContent ?? "";
 }
@@ -430,10 +436,11 @@ describe("setup screen — rows and athlete block", () => {
       true
     );
 
-    // The athlete block (issues #432 / #433): both values are the contract
-    // Stepper in its editable mode — the value slot is a native number field
-    // with `inputmode="numeric"`, the ± cells step beside it and a `Set` cell
-    // commits the typed value.
+    // The athlete block (issues #432 / #433, finding 9 of issue 460): both
+    // values are the contract Stepper in its editable mode — the value slot is
+    // a native number field with `inputmode="numeric"`, the ± cells step
+    // beside it and the typed value applies on its own after a pause (no `Set`
+    // cell).
     const ftp = screen.querySelector(".sb-screen-setup__ftp sb-stepper");
     const ftpProps = ftp as unknown as {
       label: string;
@@ -465,9 +472,7 @@ describe("setup screen — rows and athlete block", () => {
     expect(ftpInput?.getAttribute("aria-label")).toBe(t("screens.setup.numbers.ftpAria"));
     expect(ftpInput?.getAttribute("min")).toBe("150");
     expect(ftpInput?.getAttribute("max")).toBe("400");
-    expect(text(screen, ".sb-screen-setup__ftp .sb-stepper__button-set")).toBe(
-      t("screens.setup.numbers.set")
-    );
+    expect(screen.querySelector(".sb-screen-setup__ftp .sb-stepper__button-set")).toBeNull();
     expect(text(screen, ".sb-screen-setup__ftp .sb-screen-setup__caption")).toBe("defaults to 200 W");
     expect(visible(screen.querySelector(".sb-screen-setup__ftp .sb-screen-setup__caption"))).toBe(true);
 
@@ -495,9 +500,7 @@ describe("setup screen — rows and athlete block", () => {
       )?.disabled
     ).toBe(true);
     expect(text(screen, ".sb-screen-setup__max-hr .sb-stepper__unit")).toBe("bpm");
-    expect(text(screen, ".sb-screen-setup__max-hr .sb-stepper__button-set")).toBe(
-      t("screens.setup.numbers.set")
-    );
+    expect(screen.querySelector(".sb-screen-setup__max-hr .sb-stepper__button-set")).toBeNull();
     expect(text(screen, ".sb-screen-setup__max-hr .sb-screen-setup__caption")).toBe("not set");
 
     // The bottom bar is the frame's two-slot bar: Back | Continue.
@@ -856,7 +859,8 @@ describe("setup screen — athlete values (the Settings block's commands)", () =
     expect(mounted.calls.at(-1)?.args).toEqual({ patch: { ftpW: 200 } });
   });
 
-  it("the FTP text field sets a typed value through save_settings, via Set and via Enter (issue 433)", async () => {
+  it("the FTP text field applies a typed value after a ~500 ms pause, once (issue 460)", async () => {
+    vi.useFakeTimers();
     const mounted = mountScreen(setupDto());
     await flush();
     const screen = mounted.screen;
@@ -864,47 +868,173 @@ describe("setup screen — athlete values (the Settings block's commands)", () =
       ".sb-screen-setup__ftp .sb-stepper__input"
     );
     if (input === null) throw new Error("FTP input missing");
+    const saves = () => mounted.calls.filter((call) => call.command === "save_settings");
 
-    // Typed 300 W → `Set` sends save_settings { patch: { ftpW: 300 } }; the
-    // answer (fixture: the stored value) becomes the field's figure.
-    input.value = "300";
-    input.dispatchEvent(new Event("input", { bubbles: true }));
+    // Three keystrokes inside one pause (250 W): a partial value writes
+    // nothing and each keystroke restarts the pause.
+    typeInto(input, "2");
     await flush();
-    expect(screen.ftpDraft).toBe("300");
-    click(screen.querySelector(".sb-screen-setup__ftp .sb-stepper__button-set"));
+    await vi.advanceTimersByTimeAsync(300);
+    typeInto(input, "25");
     await flush();
-    expect(mounted.calls.filter((call) => call.command === "save_settings")).toEqual([
-      { command: "save_settings", args: { patch: { ftpW: 300 } } }
-    ]);
+    await vi.advanceTimersByTimeAsync(300);
+    typeInto(input, "250");
+    await flush();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(saves()).toHaveLength(0);
+    expect(screen.actionError).toBeNull();
+    await vi.advanceTimersByTimeAsync(SETUP_COMMIT_DEBOUNCE_MS - 301);
+    expect(saves()).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(1);
+    await flush();
+
+    // Exactly one write after the pause, and the answer becomes the field.
+    expect(saves()).toEqual([{ command: "save_settings", args: { patch: { ftpW: 250 } } }]);
     expect(screen.ftpDraft).toBe("");
-    expect(screen.dto?.athlete.ftpW).toBe(300);
-    expect(input.value).toBe("300");
+    expect(screen.dto?.athlete.ftpW).toBe(250);
+    expect(input.value).toBe("250");
     expect(text(screen, ".sb-screen-setup__ftp .sb-screen-setup__caption")).toBe("");
 
-    // Enter in the field commits the same way.
-    input.value = "260";
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    // Empty, fractional and non-numeric text write nothing and stay quiet.
+    for (const raw of ["", "12.5", "abc"]) {
+      typeInto(input, raw);
+      await flush();
+      await vi.advanceTimersByTimeAsync(SETUP_COMMIT_DEBOUNCE_MS + 100);
+      await flush();
+      expect(saves(), raw).toHaveLength(1);
+      expect(screen.actionError, raw).toBeNull();
+    }
+    // Nothing pending is left behind once the fake timers run out.
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(saves()).toHaveLength(1);
+  });
+
+  it("an out-of-range FTP number shows the range message after the pause and writes nothing (issue 460)", async () => {
+    vi.useFakeTimers();
+    const mounted = mountScreen(setupDto());
     await flush();
-    expect(mounted.calls.filter((call) => call.command === "save_settings")).toEqual([
-      { command: "save_settings", args: { patch: { ftpW: 300 } } },
+    const screen = mounted.screen;
+    const input = screen.querySelector<HTMLInputElement>(
+      ".sb-screen-setup__ftp .sb-stepper__input"
+    );
+    if (input === null) throw new Error("FTP input missing");
+    const saves = () => mounted.calls.filter((call) => call.command === "save_settings");
+
+    for (const raw of ["500", "149", "401", "0"]) {
+      typeInto(input, raw);
+      await flush();
+      await vi.advanceTimersByTimeAsync(SETUP_COMMIT_DEBOUNCE_MS - 1);
+      // No message spam while the athlete may still be typing.
+      expect(screen.actionError, raw).toBeNull();
+      await vi.advanceTimersByTimeAsync(1);
+      await flush();
+      expect(saves(), raw).toHaveLength(0);
+      expect(screen.actionError, raw).toBe(t("screens.settings.ftpDialog.invalid"));
+      // The draft stays so the athlete can correct it.
+      expect(screen.ftpDraft, raw).toBe(raw);
+      expect(screen.dto?.athlete.ftpW, raw).toBe(200);
+    }
+
+    // A valid value clears the message and writes after its own pause.
+    typeInto(input, "300");
+    await flush();
+    expect(screen.actionError).toBeNull();
+    await vi.advanceTimersByTimeAsync(SETUP_COMMIT_DEBOUNCE_MS);
+    await flush();
+    expect(saves()).toEqual([{ command: "save_settings", args: { patch: { ftpW: 300 } } }]);
+    expect(screen.dto?.athlete.ftpW).toBe(300);
+  });
+
+  it("Enter and blur commit the FTP draft at once and cancel the pending pause (issue 460)", async () => {
+    vi.useFakeTimers();
+    const first = mountScreen(setupDto());
+    await flush();
+    const firstInput = first.screen.querySelector<HTMLInputElement>(
+      ".sb-screen-setup__ftp .sb-stepper__input"
+    );
+    if (firstInput === null) throw new Error("FTP input missing");
+    typeInto(firstInput, "260");
+    await flush();
+    await vi.advanceTimersByTimeAsync(200);
+    firstInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await flush();
+    expect(first.calls.filter((call) => call.command === "save_settings")).toEqual([
       { command: "save_settings", args: { patch: { ftpW: 260 } } }
     ]);
-    // Another key (Tab) submits nothing.
-    input.value = "270";
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+    await vi.advanceTimersByTimeAsync(SETUP_COMMIT_DEBOUNCE_MS + 100);
+    // Another key alone submits nothing immediately.
+    firstInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
     await flush();
-    expect(mounted.calls.filter((call) => call.command === "save_settings")).toHaveLength(2);
+    expect(first.calls.filter((call) => call.command === "save_settings")).toHaveLength(1);
 
-    // A step press uses the valid typed draft as its base (270 + 5 = 275).
-    click(screen.querySelector(".sb-screen-setup__ftp .sb-stepper__button-plus"));
+    // Blur commits the draft immediately too.
+    const second = mountScreen(setupDto());
     await flush();
-    expect(mounted.calls.at(-1)?.args).toEqual({ patch: { ftpW: 275 } });
-    expect(screen.dto?.athlete.ftpW).toBe(275);
+    const secondInput = second.screen.querySelector<HTMLInputElement>(
+      ".sb-screen-setup__ftp .sb-stepper__input"
+    );
+    if (secondInput === null) throw new Error("FTP input missing");
+    typeInto(secondInput, "270");
+    await flush();
+    await vi.advanceTimersByTimeAsync(100);
+    secondInput.dispatchEvent(new FocusEvent("blur"));
+    await flush();
+    expect(second.calls.filter((call) => call.command === "save_settings")).toEqual([
+      { command: "save_settings", args: { patch: { ftpW: 270 } } }
+    ]);
+    await vi.advanceTimersByTimeAsync(SETUP_COMMIT_DEBOUNCE_MS + 100);
+    expect(second.calls.filter((call) => call.command === "save_settings")).toHaveLength(1);
+
+    // A blur moving focus onto this stepper's own ± cell drops the pause: the
+    // press then steps from the draft once instead of writing twice.
+    const third = mountScreen(setupDto());
+    await flush();
+    const thirdInput = third.screen.querySelector<HTMLInputElement>(
+      ".sb-screen-setup__ftp .sb-stepper__input"
+    );
+    const plus = third.screen.querySelector<HTMLButtonElement>(
+      ".sb-screen-setup__ftp .sb-stepper__button-plus"
+    );
+    if (thirdInput === null || plus === null) throw new Error("FTP controls missing");
+    typeInto(thirdInput, "300");
+    await flush();
+    thirdInput.dispatchEvent(new FocusEvent("blur", { relatedTarget: plus }));
+    await flush();
+    expect(third.calls.filter((call) => call.command === "save_settings")).toHaveLength(0);
+    click(plus);
+    await flush();
+    expect(third.calls.filter((call) => call.command === "save_settings")).toEqual([
+      { command: "save_settings", args: { patch: { ftpW: 305 } } }
+    ]);
+    await vi.advanceTimersByTimeAsync(SETUP_COMMIT_DEBOUNCE_MS + 100);
+    expect(third.calls.filter((call) => call.command === "save_settings")).toHaveLength(1);
+    expect(third.screen.dto?.athlete.ftpW).toBe(305);
   });
 
-  it("an invalid FTP entry shows the Settings dialog's range message and writes nothing (issue 433)", async () => {
+  it("an FTP step press drops the pending pause and steps from the typed draft (issue 460)", async () => {
+    vi.useFakeTimers();
+    const mounted = mountScreen(setupDto());
+    await flush();
+    const input = mounted.screen.querySelector<HTMLInputElement>(
+      ".sb-screen-setup__ftp .sb-stepper__input"
+    );
+    if (input === null) throw new Error("FTP input missing");
+    typeInto(input, "300");
+    await flush();
+    await vi.advanceTimersByTimeAsync(100);
+    click(mounted.screen.querySelector(".sb-screen-setup__ftp .sb-stepper__button-plus"));
+    await flush();
+    expect(mounted.calls.filter((call) => call.command === "save_settings")).toEqual([
+      { command: "save_settings", args: { patch: { ftpW: 305 } } }
+    ]);
+    await vi.advanceTimersByTimeAsync(SETUP_COMMIT_DEBOUNCE_MS + 100);
+    await flush();
+    expect(mounted.calls.filter((call) => call.command === "save_settings")).toHaveLength(1);
+    expect(mounted.screen.dto?.athlete.ftpW).toBe(305);
+  });
+
+  it("a cleared or non-numeric FTP draft turns the step cells off and writes nothing (issue 460)", async () => {
+    vi.useFakeTimers();
     const mounted = mountScreen(setupDto());
     await flush();
     const screen = mounted.screen;
@@ -912,35 +1042,8 @@ describe("setup screen — athlete values (the Settings block's commands)", () =
       ".sb-screen-setup__ftp .sb-stepper__input"
     );
     if (input === null) throw new Error("FTP input missing");
-    const setButton = screen.querySelector<HTMLButtonElement>(
-      ".sb-screen-setup__ftp .sb-stepper__button-set"
-    );
 
-    for (const raw of ["", "500", "149", "12.5"]) {
-      input.value = raw;
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-      await flush();
-      click(setButton);
-      await flush();
-      expect(mounted.calls.filter((call) => call.command === "save_settings"), raw).toHaveLength(0);
-      expect(screen.actionError).toBe(t("screens.settings.ftpDialog.invalid"));
-      // The draft stays so the athlete can correct it.
-      expect(screen.ftpDraft).toBe(raw);
-      expect(screen.dto?.athlete.ftpW).toBe(200);
-    }
-  });
-
-  it("a cleared or non-numeric FTP draft turns the step cells off and steps nothing", async () => {
-    const mounted = mountScreen(setupDto());
-    await flush();
-    const screen = mounted.screen;
-    const input = screen.querySelector<HTMLInputElement>(
-      ".sb-screen-setup__ftp .sb-stepper__input"
-    );
-    if (input === null) throw new Error("FTP input missing");
-
-    input.value = "";
-    input.dispatchEvent(new Event("input", { bubbles: true }));
+    typeInto(input, "");
     await flush();
     const plus = screen.querySelector<HTMLButtonElement>(
       ".sb-screen-setup__ftp .sb-stepper__button-plus"
@@ -948,47 +1051,64 @@ describe("setup screen — athlete values (the Settings block's commands)", () =
     expect(plus?.disabled).toBe(true);
     click(plus);
     await flush();
-    expect(mounted.calls.filter((call) => call.command === "save_settings")).toHaveLength(0);
-    // The Set cell still answers the empty field with the range message.
-    click(screen.querySelector(".sb-screen-setup__ftp .sb-stepper__button-set"));
+    await vi.advanceTimersByTimeAsync(SETUP_COMMIT_DEBOUNCE_MS);
     await flush();
-    expect(screen.actionError).toBe(t("screens.settings.ftpDialog.invalid"));
+    expect(mounted.calls.filter((call) => call.command === "save_settings")).toHaveLength(0);
+    expect(screen.actionError).toBeNull();
+    expect(screen.ftpDraft).toBe("");
   });
 
-  it("Set without an FTP draft re-submits the shown figure; a second Set uses the pending one", async () => {
-    const unchanged = mountScreen(setupDto());
-    await flush();
-    click(unchanged.screen.querySelector(".sb-screen-setup__ftp .sb-stepper__button-set"));
-    await flush();
-    expect(unchanged.calls.filter((call) => call.command === "save_settings")).toEqual([
-      { command: "save_settings", args: { patch: { ftpW: 200 } } }
-    ]);
-
-    const pending = deferred<SaveSettingsAnswerDto>();
-    const fast = mountScreen(setupDto(), {
-      overrides: { save_settings: () => pending.promise }
+  it("a pending FTP write is not duplicated while typing and a newer value supersedes it (issue 460)", async () => {
+    vi.useFakeTimers();
+    const answers: Deferred<SaveSettingsAnswerDto>[] = [];
+    const mounted = mountScreen(setupDto(), {
+      overrides: {
+        save_settings: () => {
+          const answer = deferred<SaveSettingsAnswerDto>();
+          answers.push(answer);
+          return answer.promise;
+        }
+      }
     });
     await flush();
-    const input = fast.screen.querySelector<HTMLInputElement>(
+    const screen = mounted.screen;
+    const input = screen.querySelector<HTMLInputElement>(
       ".sb-screen-setup__ftp .sb-stepper__input"
     );
     if (input === null) throw new Error("FTP input missing");
-    input.value = "250";
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-    const setButton = fast.screen.querySelector(".sb-screen-setup__ftp .sb-stepper__button-set");
-    click(setButton);
+    const saves = () => mounted.calls.filter((call) => call.command === "save_settings");
+
+    typeInto(input, "250");
     await flush();
-    // The first write is in flight: the draft is cleared and the second Set
-    // reads the pending value.
-    click(setButton);
+    await vi.advanceTimersByTimeAsync(SETUP_COMMIT_DEBOUNCE_MS);
     await flush();
-    expect(fast.calls.filter((call) => call.command === "save_settings")).toEqual([
-      { command: "save_settings", args: { patch: { ftpW: 250 } } },
-      { command: "save_settings", args: { patch: { ftpW: 250 } } }
-    ]);
-    pending.resolve(preRideAnswer(250));
+    expect(saves()).toEqual([{ command: "save_settings", args: { patch: { ftpW: 250 } } }]);
+    expect(answers).toHaveLength(1);
+
+    // The same value typed again while the write is in flight sends nothing.
+    typeInto(input, "250");
     await flush();
-    expect(fast.screen.dto?.athlete.ftpW).toBe(250);
+    await vi.advanceTimersByTimeAsync(SETUP_COMMIT_DEBOUNCE_MS + 100);
+    await flush();
+    expect(saves()).toHaveLength(1);
+
+    // A newer value supersedes the pending one with a fresh token.
+    typeInto(input, "275");
+    await flush();
+    await vi.advanceTimersByTimeAsync(SETUP_COMMIT_DEBOUNCE_MS);
+    await flush();
+    expect(saves()).toHaveLength(2);
+    expect(saves()[1]?.args).toEqual({ patch: { ftpW: 275 } });
+    expect(answers).toHaveLength(2);
+
+    // The stale answer of the superseded write is dropped; the current one lands.
+    answers[0]?.resolve(preRideAnswer(250));
+    await flush();
+    expect(screen.dto?.athlete.ftpW).toBe(200);
+    answers[1]?.resolve(preRideAnswer(275));
+    await flush();
+    expect(screen.dto?.athlete.ftpW).toBe(275);
+    expect(input.value).toBe("275");
   });
 
   it("an FTP press at a bound sends nothing and a refusal shows the one-line reason", async () => {
@@ -1017,6 +1137,9 @@ describe("setup screen — athlete values (the Settings block's commands)", () =
     // The refused edit falls back to the stored value.
     expect(screen.dto?.athlete.ftpW).toBe(400);
     expect(screen.dto?.athlete.ftpIsDefault).toBe(false);
+    expect(
+      screen.querySelector<HTMLInputElement>(".sb-screen-setup__ftp .sb-stepper__input")?.value
+    ).toBe("400");
   });
 
   it("a max-HR stepper press writes save_max_hr and shows the measured source", async () => {
@@ -1050,7 +1173,8 @@ describe("setup screen — athlete values (the Settings block's commands)", () =
     expect(failing.screen.dto?.athlete.maxHrBpm).toBe(185);
   });
 
-  it("the unset max-HR entry sets a typed value through save_max_hr, never a default", async () => {
+  it("the unset max-HR entry applies a typed value after the pause, never a default (issue 460)", async () => {
+    vi.useFakeTimers();
     const mounted = mountScreen(setupDto());
     await flush();
     const screen = mounted.screen;
@@ -1058,71 +1182,115 @@ describe("setup screen — athlete values (the Settings block's commands)", () =
       ".sb-screen-setup__max-hr .sb-stepper__input"
     );
     if (input === null) throw new Error("max-HR input missing");
-    const setButton = screen.querySelector<HTMLButtonElement>(
-      ".sb-screen-setup__max-hr .sb-stepper__button-set"
-    );
+    const writes = () => mounted.calls.filter((call) => call.command === "save_max_hr");
 
-    // An invalid draft keeps the athlete on the row with the inline message; nothing is sent.
-    input.value = "18";
-    input.dispatchEvent(new Event("input", { bubbles: true }));
+    // Empty text writes nothing and stays quiet.
+    typeInto(input, "");
     await flush();
-    expect(screen.maxHrDraft).toBe("18");
-    input.value = "0";
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-    click(setButton);
+    await vi.advanceTimersByTimeAsync(SETUP_COMMIT_DEBOUNCE_MS + 100);
     await flush();
-    expect(mounted.calls.filter((call) => call.command === "save_max_hr")).toHaveLength(0);
+    expect(writes()).toHaveLength(0);
+    expect(screen.actionError).toBeNull();
+
+    // Out of range: the inline message appears only once the pause has run out.
+    typeInto(input, "0");
+    await flush();
+    await vi.advanceTimersByTimeAsync(SETUP_COMMIT_DEBOUNCE_MS - 1);
+    expect(screen.actionError).toBeNull();
+    await vi.advanceTimersByTimeAsync(1);
+    await flush();
+    expect(writes()).toHaveLength(0);
     expect(screen.actionError).toBe(t("screens.setup.numbers.invalidBpm"));
     expect(screen.maxHrDraft).toBe("0");
     expect(input.value).toBe("0");
 
-    // A whole bpm in 1…=255 → `save_max_hr { request: { bpm } }` and the field
-    // shows the stored value with the source word under it.
-    input.value = "181";
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-    click(setButton);
+    // Typing a whole bpm in 1…=255 in one pause writes exactly once.
+    typeInto(input, "1");
     await flush();
-    expect(mounted.calls.filter((call) => call.command === "save_max_hr")).toEqual([
-      { command: "save_max_hr", args: { request: { bpm: 181 } } }
-    ]);
-    expect(screen.maxHrDraft).toBe("");
+    await vi.advanceTimersByTimeAsync(100);
+    typeInto(input, "19");
+    await flush();
+    await vi.advanceTimersByTimeAsync(100);
+    typeInto(input, "190");
+    await flush();
     expect(screen.actionError).toBeNull();
-    expect(screen.dto?.athlete.maxHrBpm).toBe(181);
-    const stepper = screen.querySelector(".sb-screen-setup__max-hr sb-stepper");
-    expect(visible(stepper)).toBe(true);
-    expect(stepper?.getAttribute("value")).toBe("181");
-    expect(input.value).toBe("181");
+    await vi.advanceTimersByTimeAsync(SETUP_COMMIT_DEBOUNCE_MS);
+    await flush();
+    expect(writes()).toEqual([{ command: "save_max_hr", args: { request: { bpm: 190 } } }]);
+    expect(screen.maxHrDraft).toBe("");
+    expect(screen.dto?.athlete.maxHrBpm).toBe(190);
+    expect(screen.dto?.athlete.maxHrSource).toBe("measured");
+    expect(input.value).toBe("190");
     expect(text(screen, ".sb-screen-setup__max-hr .sb-screen-setup__caption")).toBe("measured");
-
-    // The Enter key in the field submits the draft as well (fresh mount).
-    const second = mountScreen(setupDto());
-    await flush();
-    const field = second.screen.querySelector<HTMLInputElement>(
-      ".sb-screen-setup__max-hr .sb-stepper__input"
-    );
-    if (field === null) throw new Error("max-HR input missing");
-    field.value = "190";
-    field.dispatchEvent(new Event("input", { bubbles: true }));
-    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-    await flush();
-    expect(second.calls.filter((call) => call.command === "save_max_hr")).toEqual([
-      { command: "save_max_hr", args: { request: { bpm: 190 } } }
-    ]);
-    // Another key (Tab, Esc) submits nothing.
-    const third = mountScreen(setupDto());
-    await flush();
-    const field3 = third.screen.querySelector<HTMLInputElement>(
-      ".sb-screen-setup__max-hr .sb-stepper__input"
-    );
-    if (field3 === null) throw new Error("max-HR input missing");
-    field3.value = "190";
-    field3.dispatchEvent(new Event("input", { bubbles: true }));
-    field3.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
-    await flush();
-    expect(third.calls.filter((call) => call.command === "save_max_hr")).toHaveLength(0);
   });
 
-  it("the max-HR text field stays available after a value is set and writes a new typed value (issue 433)", async () => {
+  it("Enter and blur commit the max-HR draft at once; another key waits for the pause (issue 460)", async () => {
+    vi.useFakeTimers();
+    const first = mountScreen(setupDto());
+    await flush();
+    const firstInput = first.screen.querySelector<HTMLInputElement>(
+      ".sb-screen-setup__max-hr .sb-stepper__input"
+    );
+    if (firstInput === null) throw new Error("max-HR input missing");
+    typeInto(firstInput, "190");
+    await flush();
+    firstInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await flush();
+    expect(first.calls.filter((call) => call.command === "save_max_hr")).toEqual([
+      { command: "save_max_hr", args: { request: { bpm: 190 } } }
+    ]);
+    await vi.advanceTimersByTimeAsync(SETUP_COMMIT_DEBOUNCE_MS + 100);
+    expect(first.calls.filter((call) => call.command === "save_max_hr")).toHaveLength(1);
+
+    const second = mountScreen(setupDto());
+    await flush();
+    const secondInput = second.screen.querySelector<HTMLInputElement>(
+      ".sb-screen-setup__max-hr .sb-stepper__input"
+    );
+    if (secondInput === null) throw new Error("max-HR input missing");
+    typeInto(secondInput, "181");
+    await flush();
+    await vi.advanceTimersByTimeAsync(100);
+    secondInput.dispatchEvent(new FocusEvent("blur"));
+    await flush();
+    expect(second.calls.filter((call) => call.command === "save_max_hr")).toEqual([
+      { command: "save_max_hr", args: { request: { bpm: 181 } } }
+    ]);
+    await vi.advanceTimersByTimeAsync(SETUP_COMMIT_DEBOUNCE_MS + 100);
+    expect(second.calls.filter((call) => call.command === "save_max_hr")).toHaveLength(1);
+
+    const third = mountScreen(setupDto());
+    await flush();
+    const thirdInput = third.screen.querySelector<HTMLInputElement>(
+      ".sb-screen-setup__max-hr .sb-stepper__input"
+    );
+    if (thirdInput === null) throw new Error("max-HR input missing");
+    typeInto(thirdInput, "190");
+    await flush();
+    thirdInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+    await flush();
+    expect(third.calls.filter((call) => call.command === "save_max_hr")).toHaveLength(0);
+
+    // Blur moving focus onto this stepper's own ± cell drops the pause: the
+    // press then steps from the draft once.
+    const plus = third.screen.querySelector<HTMLButtonElement>(
+      ".sb-screen-setup__max-hr .sb-stepper__button-plus"
+    );
+    if (plus === null) throw new Error("max-HR plus cell missing");
+    thirdInput.dispatchEvent(new FocusEvent("blur", { relatedTarget: plus }));
+    await flush();
+    expect(third.calls.filter((call) => call.command === "save_max_hr")).toHaveLength(0);
+    click(plus);
+    await flush();
+    await vi.advanceTimersByTimeAsync(SETUP_COMMIT_DEBOUNCE_MS + 100);
+    await flush();
+    expect(third.calls.filter((call) => call.command === "save_max_hr")).toEqual([
+      { command: "save_max_hr", args: { request: { bpm: 191 } } }
+    ]);
+  });
+
+  it("the max-HR text field stays available after a value is set, steps from the draft and reverts a refusal (issues 433 / 460)", async () => {
+    vi.useFakeTimers();
     const mounted = mountScreen(rowsDto());
     await flush();
     const screen = mounted.screen;
@@ -1130,54 +1298,86 @@ describe("setup screen — athlete values (the Settings block's commands)", () =
       ".sb-screen-setup__max-hr .sb-stepper__input"
     );
     if (input === null) throw new Error("max-HR input missing");
+    const writes = () => mounted.calls.filter((call) => call.command === "save_max_hr");
     // The stored value (185, estimated) fills the field.
     expect(input.value).toBe("185");
 
-    // Typing a new value and pressing Set rewrites through save_max_hr as measured.
-    input.value = "191";
-    input.dispatchEvent(new Event("input", { bubbles: true }));
+    // Typing 191 applies after the pause through save_max_hr as measured.
+    typeInto(input, "191");
     await flush();
-    expect(screen.maxHrDraft).toBe("191");
-    click(screen.querySelector(".sb-screen-setup__max-hr .sb-stepper__button-set"));
+    await vi.advanceTimersByTimeAsync(SETUP_COMMIT_DEBOUNCE_MS);
     await flush();
-    expect(mounted.calls.filter((call) => call.command === "save_max_hr")).toEqual([
-      { command: "save_max_hr", args: { request: { bpm: 191 } } }
-    ]);
+    expect(writes()).toEqual([{ command: "save_max_hr", args: { request: { bpm: 191 } } }]);
     expect(screen.maxHrDraft).toBe("");
     expect(screen.dto?.athlete.maxHrBpm).toBe(191);
     expect(screen.dto?.athlete.maxHrSource).toBe("measured");
     expect(input.value).toBe("191");
     expect(text(screen, ".sb-screen-setup__max-hr .sb-screen-setup__caption")).toBe("measured");
 
-    // The step cells stay beside the field: a valid draft is the step's base.
-    input.value = "200";
-    input.dispatchEvent(new Event("input", { bubbles: true }));
+    // A step press before the pause ends drops it and steps from the draft.
+    typeInto(input, "200");
     await flush();
+    await vi.advanceTimersByTimeAsync(100);
     click(screen.querySelector(".sb-screen-setup__max-hr .sb-stepper__button-plus"));
     await flush();
-    expect(mounted.calls.at(-1)?.args).toEqual({ request: { bpm: 201 } });
+    expect(writes()).toHaveLength(2);
+    expect(writes()[1]?.args).toEqual({ request: { bpm: 201 } });
+    await vi.advanceTimersByTimeAsync(SETUP_COMMIT_DEBOUNCE_MS + 100);
+    expect(writes()).toHaveLength(2);
     expect(screen.dto?.athlete.maxHrBpm).toBe(201);
 
-    // An invalid entry writes nothing and keeps the inline message.
-    const before = mounted.calls.filter((call) => call.command === "save_max_hr").length;
-    input.value = "0";
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-    click(screen.querySelector(".sb-screen-setup__max-hr .sb-stepper__button-set"));
+    // An out-of-range entry writes nothing and keeps the inline message.
+    typeInto(input, "0");
     await flush();
-    expect(mounted.calls.filter((call) => call.command === "save_max_hr")).toHaveLength(before);
+    await vi.advanceTimersByTimeAsync(SETUP_COMMIT_DEBOUNCE_MS);
+    await flush();
+    expect(writes()).toHaveLength(2);
     expect(screen.actionError).toBe(t("screens.setup.numbers.invalidBpm"));
+    expect(screen.dto?.athlete.maxHrBpm).toBe(201);
+
+    // The stored value typed again writes nothing and clears the message.
+    typeInto(input, "201");
+    await flush();
+    await vi.advanceTimersByTimeAsync(SETUP_COMMIT_DEBOUNCE_MS);
+    await flush();
+    expect(writes()).toHaveLength(2);
+    expect(screen.actionError).toBeNull();
     expect(screen.dto?.athlete.maxHrBpm).toBe(201);
   });
 
-  it("Set without a draft re-submits the stored figure; a refused max-HR write reverts to it", async () => {
-    // No draft yet: Set parses the stored value and writes it unchanged.
-    const unchanged = mountScreen(rowsDto());
+  it("while a max-HR write is in flight typing, steps and Enter send nothing; a refusal reverts (issue 460)", async () => {
+    vi.useFakeTimers();
+    const pending = deferred<AthleteSettingsDto>();
+    const busy = mountScreen(rowsDto(), {
+      overrides: { save_max_hr: () => pending.promise }
+    });
     await flush();
-    click(unchanged.screen.querySelector(".sb-screen-setup__max-hr .sb-stepper__button-set"));
+    const input = busy.screen.querySelector<HTMLInputElement>(
+      ".sb-screen-setup__max-hr .sb-stepper__input"
+    );
+    if (input === null) throw new Error("max-HR input missing");
+    click(busy.screen.querySelector(".sb-screen-setup__max-hr .sb-stepper__button-plus"));
     await flush();
-    expect(unchanged.calls.filter((call) => call.command === "save_max_hr")).toEqual([
-      { command: "save_max_hr", args: { request: { bpm: 185 } } }
-    ]);
+    expect(input.disabled).toBe(true);
+    // While the write runs the field is disabled and nothing else is sent.
+    typeInto(input, "220");
+    await flush();
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await flush();
+    busy.screen.dispatchEvent(
+      new CustomEvent("sb-action", {
+        detail: { name: SETUP_ACTIONS.maxHrIncrease, delta: 1 },
+        bubbles: true
+      })
+    );
+    await flush();
+    await vi.advanceTimersByTimeAsync(SETUP_COMMIT_DEBOUNCE_MS + 100);
+    await flush();
+    expect(busy.calls.filter((call) => call.command === "save_max_hr")).toHaveLength(1);
+    pending.resolve(athleteSettings({ maxHrBpm: 186, maxHrSource: "measured" }));
+    await flush();
+    expect(busy.screen.dto?.athlete.maxHrBpm).toBe(186);
+    expect(input.disabled).toBe(false);
 
     // A refused write drops the typed draft and keeps the stored value.
     const failing = mountScreen(rowsDto(), {
@@ -1188,17 +1388,35 @@ describe("setup screen — athlete values (the Settings block's commands)", () =
       }
     });
     await flush();
-    const input = failing.screen.querySelector<HTMLInputElement>(
+    const failInput = failing.screen.querySelector<HTMLInputElement>(
       ".sb-screen-setup__max-hr .sb-stepper__input"
     );
-    if (input === null) throw new Error("max-HR input missing");
-    input.value = "220";
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-    click(failing.screen.querySelector(".sb-screen-setup__max-hr .sb-stepper__button-set"));
+    if (failInput === null) throw new Error("max-HR input missing");
+    typeInto(failInput, "220");
     await flush();
+    await vi.advanceTimersByTimeAsync(SETUP_COMMIT_DEBOUNCE_MS);
+    await flush();
+    expect(failing.screen.actionError).toBe("Could not save the setting (max hr out of range)");
     expect(failing.screen.maxHrDraft).toBe("");
     expect(failing.screen.dto?.athlete.maxHrBpm).toBe(185);
-    expect(input.value).toBe("185");
+    expect(failInput.value).toBe("185");
+  });
+
+  it("unmounting or leaving the screen cancels a pending commit pause (issue 460)", async () => {
+    vi.useFakeTimers();
+    const mounted = mountScreen(setupDto());
+    await flush();
+    const input = mounted.screen.querySelector<HTMLInputElement>(
+      ".sb-screen-setup__ftp .sb-stepper__input"
+    );
+    if (input === null) throw new Error("FTP input missing");
+    typeInto(input, "250");
+    await flush();
+    mounted.root.replaceChildren();
+    await flush();
+    await vi.advanceTimersByTimeAsync(SETUP_COMMIT_DEBOUNCE_MS + 100);
+    await flush();
+    expect(mounted.calls.filter((call) => call.command === "save_settings")).toHaveLength(0);
   });
 });
 
@@ -1426,10 +1644,19 @@ describe("setup screen — guards, stale answers and malformed DTOs", () => {
     ]) {
       screen.dispatchEvent(new CustomEvent("sb-action", { detail: { name }, bubbles: true }));
     }
-    // Set before the read answers writes nothing.
-    for (const name of [SETUP_ACTIONS.ftpSet, SETUP_ACTIONS.maxHrSet]) {
-      screen.dispatchEvent(new CustomEvent("sb-action", { detail: { name }, bubbles: true }));
-    }
+    // Typing before the read answers schedules nothing that writes.
+    vi.useFakeTimers();
+    const ftpInput = screen.querySelector<HTMLInputElement>(
+      ".sb-screen-setup__ftp .sb-stepper__input"
+    );
+    const maxHrInput = screen.querySelector<HTMLInputElement>(
+      ".sb-screen-setup__max-hr .sb-stepper__input"
+    );
+    if (ftpInput === null || maxHrInput === null) throw new Error("number inputs missing");
+    typeInto(ftpInput, "300");
+    typeInto(maxHrInput, "190");
+    await flush();
+    await vi.advanceTimersByTimeAsync(SETUP_COMMIT_DEBOUNCE_MS + 100);
     await flush();
     expect(
       before.calls.filter((call) => call.command === "save_settings" || call.command === "save_max_hr")
@@ -1496,7 +1723,8 @@ describe("setup screen — guards, stale answers and malformed DTOs", () => {
     await flush();
     expect(low.calls.filter((call) => call.command === "save_max_hr")).toHaveLength(0);
 
-    // While a max-HR save runs a second step and Set send nothing.
+    // While a max-HR save runs a second step, Enter and a typed pause send nothing.
+    vi.useFakeTimers();
     const pending = deferred<AthleteSettingsDto>();
     const busy = mountScreen(
       setupDto({
@@ -1513,7 +1741,14 @@ describe("setup screen — guards, stale answers and malformed DTOs", () => {
         bubbles: true
       })
     );
-    click(busy.screen.querySelector(".sb-screen-setup__max-hr .sb-stepper__button-set"));
+    const busyInput = busy.screen.querySelector<HTMLInputElement>(
+      ".sb-screen-setup__max-hr .sb-stepper__input"
+    );
+    if (busyInput === null) throw new Error("max-HR input missing");
+    typeInto(busyInput, "190");
+    busyInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await flush();
+    await vi.advanceTimersByTimeAsync(SETUP_COMMIT_DEBOUNCE_MS + 100);
     await flush();
     expect(busy.calls.filter((call) => call.command === "save_max_hr")).toHaveLength(1);
     pending.resolve(athleteSettings({ maxHrBpm: 186, maxHrSource: "measured" }));
