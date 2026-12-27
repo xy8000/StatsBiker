@@ -62,8 +62,11 @@
 }
 
 /* PLT-25: the failed-start state's Error reports button (a contract secondary
- * button) clears the NFR-63 44 px floor beside the Details toggle. */
-.sb-app-shell__error-reports {
+ * button) clears the NFR-63 44 px floor beside the Details toggle. issue 463
+ * adds the Close control beside it — the same contract secondary button and
+ * the same 44 px floor. */
+.sb-app-shell__error-reports,
+.sb-app-shell__error-close {
   min-block-size: var(--density-target-min);
 }
 
