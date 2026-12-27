@@ -366,6 +366,7 @@ REQUIRED_KEEP_RULES = (
     "-keep class io.github.gedgygedgy.** { *; }",
     "-keep class de.xy8000.statsbiker.Probe { *; }",
     "-keep class de.xy8000.statsbiker.RideRecordingService { *; }",
+    "-keep class de.xy8000.statsbiker.ClusterDiscovery { *; }",
 )
 
 # §8.11 ("the app does not record or use a position"): the app's own sources
@@ -2453,6 +2454,7 @@ VALID_PROGUARD = """# btleplug's Android Java part (BE-93)
 # the phone's own JNI-reached classes (#434)
 -keep class de.xy8000.statsbiker.Probe { *; }
 -keep class de.xy8000.statsbiker.RideRecordingService { *; }
+-keep class de.xy8000.statsbiker.ClusterDiscovery { *; }
 """
 
 VALID_GRADLE = """import java.util.Properties
@@ -3514,6 +3516,11 @@ def self_test() -> list[str]:
         "proguard loses the Probe keep rule",
         lambda s: s.__setitem__("proguard", s["proguard"].replace("-keep class de.xy8000.statsbiker.Probe { *; }\n", "")),
         "-keep class de.xy8000.statsbiker.Probe { *; }",
+    )
+    plant(
+        "ClusterDiscovery keep rule dropped (CLU-01)",
+        lambda s: s.__setitem__("proguard", s["proguard"].replace("-keep class de.xy8000.statsbiker.ClusterDiscovery { *; }\n", "")),
+        "-keep class de.xy8000.statsbiker.ClusterDiscovery { *; }",
     )
     plant(
         "proguard loses the RideRecordingService keep rule",

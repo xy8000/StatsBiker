@@ -39,3 +39,8 @@
 # `scripts/apk_launch_test.py` on the built APK's dex.
 -keep class de.xy8000.statsbiker.Probe { *; }
 -keep class de.xy8000.statsbiker.RideRecordingService { *; }
+# Cluster-Sync-MVP (CLU-01, PLT-20): the Android NSD bridge is called from Rust
+# over JNI by class and method name (`crates/sb-adapter-android/src/
+# jni_bridge.rs`: startService, stopService, peers, transportWord, deviceName,
+# and the ClusterDiscovery class lookup). Keep both verbatim for R8.
+-keep class de.xy8000.statsbiker.ClusterDiscovery { *; }
