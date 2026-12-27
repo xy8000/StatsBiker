@@ -363,7 +363,7 @@ export class ScreenSetup extends SbElement {
     return this.#actionError;
   }
 
-  /** The refused `Open settings` row and its message, or null (#434). */
+  /** The refused `Open settings` row and its message, or null (issue 434). */
   get permissionError(): { row: string; message: string } | null {
     return this.#permissionError;
   }

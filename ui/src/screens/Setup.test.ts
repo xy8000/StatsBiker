@@ -697,7 +697,7 @@ describe("setup screen — rows and athlete block", () => {
     expect(screen.permissionBusy).toBe(false);
   });
 
-  it("a refused open_permission_settings leaves the row and shows the reason in the row's action box (#434, UI-51)", async () => {
+  it("a refused open_permission_settings leaves the row and shows the reason in the row's action box (issue 434, UI-51)", async () => {
     const mounted = mountScreen(rowsDto(), {
       overrides: {
         open_permission_settings: () => {
