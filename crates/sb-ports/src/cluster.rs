@@ -485,3 +485,121 @@ pub fn pairing_view(
     let rolls_in_ms = (PAIRING_ROLL_MS - remainder) as u64;
     Some((pairing.code.clone(), valid_for_ms, rolls_in_ms))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::clock::ClockPort;
+
+    struct FixedClock(u64);
+    impl ClockPort for FixedClock {
+        fn epoch_millis(&self) -> u64 {
+            self.0
+        }
+        fn monotonic_millis(&self) -> u64 {
+            self.0
+        }
+    }
+
+    #[test]
+    fn the_contract_words_round_trip_and_unknown_words_are_none() {
+        for word in ["wired", "wifi", "unknown"] {
+            let kind = ClusterTransportKind::parse(word).unwrap();
+            assert_eq!(kind.word(), word);
+        }
+        assert_eq!(ClusterTransportKind::parse("5g"), None);
+        for word in ["laptop", "phone"] {
+            let platform = ClusterPlatform::parse(word).unwrap();
+            assert_eq!(platform.word(), word);
+        }
+        assert_eq!(ClusterPlatform::parse("tv"), None);
+        for reason in RefusalReason::ALL {
+            assert_eq!(RefusalReason::parse(reason.word()), Some(reason));
+        }
+        assert_eq!(RefusalReason::parse("other"), None);
+    }
+
+    #[test]
+    fn the_short_id_is_the_last_four_hex_and_a_code_is_six_digits() {
+        assert_eq!(short_id("9c1f2a3b4c5d6e7f8091a2b3c4d5e8f3C"), "8f3c");
+        assert_eq!(short_id("ab"), "ab");
+        assert!(is_pairing_code("418907"));
+        assert!(!is_pairing_code("41890"));
+        assert!(!is_pairing_code("41890a"));
+        assert!(!is_pairing_code("418 907"));
+    }
+
+    #[test]
+    fn the_snapshot_helpers_find_links_paired_and_refused_rows() {
+        let snapshot = ClusterSnapshot {
+            this_device: ThisDevice {
+                id: "self".to_string(),
+                short_id: "self".to_string(),
+                name: "LP".to_string(),
+                platform: ClusterPlatform::Laptop,
+                transport: ClusterTransportKind::Unknown,
+            },
+            nearby: Vec::new(),
+            paired: vec![TrustedPeer {
+                device_id: "p1".to_string(),
+                name: "Phone".to_string(),
+                platform: ClusterPlatform::Phone,
+                cert_fingerprint: "ab".to_string(),
+                cert_pem: "pem".to_string(),
+                paired_at_ms: 1,
+            }],
+            refused: vec![RefusedPeer {
+                device_id: "p2".to_string(),
+                name: "Other".to_string(),
+                platform: ClusterPlatform::Laptop,
+                asked_at_ms: 2,
+                reason: RefusalReason::DataVersion,
+            }],
+            links: vec![ClusterPeerLink {
+                device_id: "p1".to_string(),
+                connected: true,
+                last_seen_age_ms: Some(400),
+            }],
+            pairing: Some(PairingCode {
+                code: "418907".to_string(),
+                issued_at_ms: 100_000,
+            }),
+            protocol_version: 1,
+            data_version: 35,
+        };
+        assert!(snapshot.is_paired("p1"));
+        assert!(!snapshot.is_paired("p2"));
+        assert_eq!(snapshot.link_of("p1"), (true, Some(400)));
+        assert_eq!(snapshot.link_of("unknown"), (false, None));
+        assert_eq!(
+            snapshot.refused_of("p2").map(|row| row.reason),
+            Some(RefusalReason::DataVersion)
+        );
+        assert!(snapshot.refused_of("p1").is_none());
+        // The pairing window view at 100 s: 20 s valid left, 10 s to roll.
+        let view = pairing_view(&snapshot, &FixedClock(200_000)).unwrap();
+        assert_eq!(view, ("418907".to_string(), 20_000, 10_000));
+        assert!(pairing_view(&snapshot, &FixedClock(220_000)).is_none());
+        assert!(pairing_view(&snapshot, &FixedClock(99_000)).is_none());
+    }
+
+    #[test]
+    fn the_cluster_error_maps_to_the_port_error_with_its_reason() {
+        let error = ClusterError::IncompatibleVersion("data version");
+        let port: PortError = error.clone().into();
+        assert!(port.to_string().contains("data version"));
+        assert!(matches!(port, PortError::Cluster(_)));
+        assert_eq!(ClusterError::CodeExpired.to_string(), "code expired");
+        assert_eq!(ClusterError::WrongCode.to_string(), "wrong code");
+        assert_eq!(ClusterError::CodeInvalidated.to_string(), "code cancelled");
+        assert_eq!(
+            ClusterError::NotTrusted.to_string(),
+            "not in the trust list"
+        );
+        assert_eq!(
+            ClusterError::Unreachable("x".into()).to_string(),
+            "unreachable: x"
+        );
+        assert_eq!(ClusterError::Unsupported("y").to_string(), "unsupported: y");
+    }
+}

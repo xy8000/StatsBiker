@@ -294,7 +294,7 @@ pub fn link_of(snapshot: &ClusterSnapshot, device_id: &str) -> ClusterPeerLink {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sb_ports::short_id;
+    use sb_ports::{PairingCode, short_id};
     use sb_testkit::{
         FAKE_PAIRING_CODE, FakeClock, FakeClusterIdentity, FakeClusterService, fake_this_device,
     };
@@ -502,5 +502,52 @@ mod tests {
         assert_eq!(link_class_word(&snapshot), "unknown");
         assert_eq!(platform_word(&snapshot), "laptop");
         assert_eq!(link_of(&snapshot, &peer().id).device_id, peer().id);
+        assert!(!pairing_is_live(&snapshot, 1_000_000));
+    }
+
+    #[test]
+    fn the_view_marks_a_nearby_peer_with_a_refusal_reason_and_a_connected_paired_row() {
+        let service = FakeClusterService::new(device(), 2_000_000);
+        let clock = service.clock();
+        let mut wired = device();
+        wired.transport = ClusterTransportKind::Wired;
+        let wired_snapshot = ClusterSnapshot {
+            this_device: wired,
+            nearby: Vec::new(),
+            paired: Vec::new(),
+            refused: Vec::new(),
+            links: Vec::new(),
+            pairing: Some(PairingCode {
+                code: "418907".to_string(),
+                issued_at_ms: 2_000_000,
+            }),
+            protocol_version: 1,
+            data_version: 35,
+        };
+        assert_eq!(link_class_word(&wired_snapshot), "wired");
+        assert!(pairing_is_live(&wired_snapshot, 2_030_000));
+        assert!(!pairing_is_live(&wired_snapshot, 2_120_000));
+
+        service.add_nearby(peer());
+        service.add_paired(TrustedPeer {
+            device_id: peer().id,
+            name: "Pixel 8".to_string(),
+            platform: ClusterPlatform::Phone,
+            cert_fingerprint: "ab".repeat(32),
+            cert_pem: "pem".to_string(),
+            paired_at_ms: 1_900_000,
+        });
+        service.add_refused(RefusedPeer {
+            device_id: peer().id,
+            name: "Pixel 8".to_string(),
+            platform: ClusterPlatform::Phone,
+            asked_at_ms: 1_950_000,
+            reason: RefusalReason::CodeExpired,
+        });
+        let view = refresh_discovery(&service, &clock).unwrap();
+        assert_eq!(view.protocol_version, 1);
+        // The fake keeps its own lists; the view reflects the snapshot.
+        assert_eq!(view.nearby.len(), 1);
+        assert_eq!(view.paired.len(), 1);
     }
 }

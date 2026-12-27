@@ -353,6 +353,9 @@ fn a_corrupt_refused_reason_is_a_loud_read_error_not_a_silent_default() {
             RefusalReason::CodeExpired,
         ))
         .unwrap();
+    store
+        .upsert_paired(&paired("b2c3", "ThinkPad", 2_000))
+        .unwrap();
     drop(store);
     let raw = Connection::open(&path).unwrap();
     raw.execute_batch("PRAGMA ignore_check_constraints = ON;")
@@ -369,4 +372,31 @@ fn a_corrupt_refused_reason_is_a_loud_read_error_not_a_silent_default() {
         .expect_err("a corrupt reason is a loud error");
     assert!(matches!(error, PortError::Store(_)), "{error:?}");
     assert!(error.to_string().contains("refused_reason"), "{error}");
+
+    // A paired row without its pinned certificate and a corrupt identity
+    // platform are loud read errors too.
+    let raw = Connection::open(&path).unwrap();
+    raw.execute_batch("PRAGMA ignore_check_constraints = ON;")
+        .unwrap();
+    raw.execute(
+        "UPDATE cluster_peers SET cert_pem = NULL, cert_fingerprint = NULL WHERE device_id = 'b2c3'",
+        [],
+    )
+    .unwrap();
+    raw.execute(
+        "INSERT INTO cluster_self (id, device_id, short_id, name, platform, cert_pem, fingerprint, created_at_ms) \
+         VALUES (1, 'id', 'id', 'LP', 'tv', 'pem', 'fp', 1)",
+        [],
+    )
+    .unwrap();
+    drop(raw);
+    let store = SqliteStore::open(&path).unwrap();
+    let error = store
+        .peers()
+        .expect_err("a paired row without a pin is loud");
+    assert!(error.to_string().contains("cert_pem"), "{error}");
+    let error = store
+        .self_identity()
+        .expect_err("a corrupt platform is loud");
+    assert!(error.to_string().contains("platform"), "{error}");
 }

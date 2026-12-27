@@ -517,6 +517,25 @@ mod tests {
     }
 
     #[test]
+    fn invalid_der_inputs_are_loud_errors_and_the_certificate_helpers_are_exercised() {
+        assert!(key_der_from_pem("not a key").is_err());
+        assert!(cert_der_from_pem("not a certificate").is_err());
+        assert!(server_config(vec![1, 2, 3], vec![4, 5, 6]).is_err());
+        let cert = generate_device_certificate("helper-device").unwrap();
+        assert!(client_config(vec![1, 2, 3], cert.key_der.clone(), None).is_err());
+        let (_, verifier) =
+            client_config(cert.cert_der.clone(), cert.key_der.clone(), None).unwrap();
+        assert!(
+            verifier.presented().is_none(),
+            "nothing seen before a handshake"
+        );
+        let (_, server_verifier) =
+            server_config(cert.cert_der.clone(), cert.key_der.clone()).unwrap();
+        assert!(server_verifier.presented().is_none());
+        let _ = detect_local_transport();
+    }
+
+    #[test]
     fn two_local_endpoints_handshake_exchange_frames_and_honour_the_pin() {
         use std::io::Write;
         use std::net::TcpListener;

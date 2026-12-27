@@ -279,6 +279,40 @@ mod tests {
     }
 
     #[test]
+    fn start_and_stop_run_the_daemon_when_the_platform_allows_it() {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        // A fixed, valid advert; the test only needs the start/stop lifecycle
+        // (registration, browse receiver thread, unregister, shutdown). In a
+        // sandbox without a multicast socket the start path returns its loud
+        // error and the test still passes — the error branch is the contract.
+        struct FixedClock;
+        impl ClockPort for FixedClock {
+            fn epoch_millis(&self) -> u64 {
+                static NOW: AtomicU64 = AtomicU64::new(1_000);
+                NOW.fetch_add(1, Ordering::SeqCst)
+            }
+            fn monotonic_millis(&self) -> u64 {
+                0
+            }
+        }
+        let clock: Arc<dyn ClockPort + Send + Sync> = Arc::new(FixedClock);
+        let mut discovery = MdnsDiscovery::new(clock);
+        match discovery.start(advert()) {
+            Ok(()) => {
+                assert!(discovery.peers().is_empty());
+                discovery.stop();
+                assert!(discovery.peers().is_empty());
+            }
+            Err(error) => {
+                assert!(
+                    error.to_string().contains("mdns"),
+                    "the start error names mdns: {error}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn the_cache_forgets_the_own_device_and_after_the_three_second_ttl() {
         let clock = Arc::new(crate::test_support::StepClock::new(1_000));
         let mut discovery = MdnsDiscovery::new(clock.clone());

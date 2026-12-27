@@ -178,13 +178,16 @@ impl Inner {
     }
 
     fn refuse(&self, conn: &mut TlsConn, peer: &PeerAdvert, reason: RefusalReason) {
+        // Record the refusal before the wire answer: the peer's snapshot is
+        // read right after it receives `Refuse`, so the row must already be
+        // persisted (no race between the accepting thread and the snapshot).
+        self.record_refused(&peer.id, &peer.name, peer.platform, reason);
         self.send_frame(
             conn,
             &Frame::Refuse {
                 reason: reason.word().to_string(),
             },
         );
-        self.record_refused(&peer.id, &peer.name, peer.platform, reason);
     }
 
     fn device(&self) -> ThisDevice {
@@ -644,12 +647,20 @@ impl Inner {
                 }
             }
         };
-        if !self.send_frame(&mut conn, &Frame::WrongCode { attempts_left }) {
-            return;
-        }
         if attempts_left == 0 {
             if let Ok(mut state) = self.state.lock() {
                 state.pairing = None;
+            }
+            // Persist the cancellation before the wire answer so the joiner's
+            // snapshot read right after `Refuse` already sees the row.
+            self.record_refused(
+                &peer.id,
+                &peer.name,
+                peer.platform,
+                RefusalReason::CodeCancelled,
+            );
+            if !self.send_frame(&mut conn, &Frame::WrongCode { attempts_left }) {
+                return;
             }
             self.send_frame(
                 &mut conn,
@@ -657,12 +668,8 @@ impl Inner {
                     reason: RefusalReason::CodeCancelled.word().to_string(),
                 },
             );
-            self.record_refused(
-                &peer.id,
-                &peer.name,
-                peer.platform,
-                RefusalReason::CodeCancelled,
-            );
+        } else {
+            self.send_frame(&mut conn, &Frame::WrongCode { attempts_left });
         }
     }
 
@@ -1196,5 +1203,20 @@ mod tests {
             transport_from_route("Iface\tDestination\n", |_| None),
             ClusterTransportKind::Unknown
         );
+    }
+
+    #[test]
+    fn the_listener_prefers_the_requested_port_and_falls_back_to_an_os_port() {
+        let probe = bind_listener("127.0.0.1", 0).unwrap();
+        let preferred = probe.local_addr().unwrap().port();
+        // The port is taken: the listener falls back to an OS port.
+        let fallback = bind_listener("127.0.0.1", preferred).unwrap();
+        assert_ne!(fallback.local_addr().unwrap().port(), preferred);
+        drop(fallback);
+        drop(probe);
+        // Free again: the preferred port is used.
+        let exact = bind_listener("127.0.0.1", preferred).unwrap();
+        assert_eq!(exact.local_addr().unwrap().port(), preferred);
+        assert!(bind_listener("not-an-ip", 0).is_err());
     }
 }

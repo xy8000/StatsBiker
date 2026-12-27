@@ -10,11 +10,13 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use sb_cluster::protocol::{Frame, HelloIntent};
 use sb_cluster::test_support::StepClock;
+use sb_cluster::transport::{TlsConn, generate_device_certificate};
 use sb_cluster::{ClusterConfig, ClusterService};
 use sb_ports::{
-    ClockPort, ClusterPlatform, ClusterServicePort, ClusterSnapshot, ClusterTransportKind,
-    ClusterTrustStorePort, RefusalReason,
+    ClockPort, ClusterIdentityPort, ClusterPlatform, ClusterServicePort, ClusterSnapshot,
+    ClusterTransportKind, ClusterTrustStorePort, PeerAdvert, RefusalReason,
 };
 use sb_testkit::{InMemoryClusterDiscovery, InMemoryClusterTrust, InMemorySecrets};
 
@@ -520,6 +522,197 @@ fn cancel_pairing_ends_the_session_immediately() {
     assert!(result.paired.is_empty());
     assert_eq!(
         result
+            .refused
+            .iter()
+            .find(|row| row.device_id == host_id)
+            .map(|row| row.reason),
+        Some(RefusalReason::NotInTrustList)
+    );
+}
+
+#[test]
+fn an_untrusted_rejoin_a_listen_intent_and_a_bad_pairing_frame_are_refused_with_a_reason() {
+    let clock = clock_at(12_000_000);
+    let mut host = node_with("LP-XPS 15", ClusterPlatform::Laptop, clock.clone(), 35);
+    let intruder = generate_device_certificate("intruder-device").unwrap();
+    let intruder_id = "ffffffffffffffffffffffffffffffff";
+    let port = host.service.port();
+
+    // A rejoin from a device that is not in the trust list is refused with
+    // `not in the trust list` and leaves a refused row.
+    let (mut conn, _der) = TlsConn::dial(
+        "127.0.0.1",
+        port,
+        &intruder.cert_der,
+        &intruder.key_der,
+        None,
+    )
+    .unwrap();
+    conn.write_frame(&Frame::Hello {
+        proto: 1,
+        data: 35,
+        device_id: intruder_id.to_string(),
+        name: "Intruder".to_string(),
+        platform: "laptop".to_string(),
+        port: 1111,
+        intent: HelloIntent::Rejoin,
+    })
+    .unwrap();
+    assert_eq!(
+        conn.read_frame().unwrap(),
+        Frame::Refuse {
+            reason: "not in the trust list".to_string()
+        }
+    );
+    conn.shutdown();
+    assert!(wait_until(2_000, || {
+        host.snapshot()
+            .refused
+            .iter()
+            .any(|row| row.device_id == intruder_id && row.reason == RefusalReason::NotInTrustList)
+    }));
+
+    // A listen intent is refused the same way.
+    let (mut conn, _der) = TlsConn::dial(
+        "127.0.0.1",
+        port,
+        &intruder.cert_der,
+        &intruder.key_der,
+        None,
+    )
+    .unwrap();
+    conn.write_frame(&Frame::Hello {
+        proto: 1,
+        data: 35,
+        device_id: intruder_id.to_string(),
+        name: "Intruder".to_string(),
+        platform: "laptop".to_string(),
+        port: 1111,
+        intent: HelloIntent::Listen,
+    })
+    .unwrap();
+    assert!(matches!(conn.read_frame().unwrap(), Frame::Refuse { .. }));
+    conn.shutdown();
+
+    // A pair intent with a running session is answered with the SPAKE2 offer;
+    // a frame that is not `PairMsg` closes the connection and the session
+    // stays alive.
+    assert!(host.service.start_pairing().pairing.is_some());
+    let (mut conn, _der) = TlsConn::dial(
+        "127.0.0.1",
+        port,
+        &intruder.cert_der,
+        &intruder.key_der,
+        None,
+    )
+    .unwrap();
+    conn.write_frame(&Frame::Hello {
+        proto: 1,
+        data: 35,
+        device_id: intruder_id.to_string(),
+        name: "Intruder".to_string(),
+        platform: "laptop".to_string(),
+        port: 1111,
+        intent: HelloIntent::Pair,
+    })
+    .unwrap();
+    assert!(matches!(
+        conn.read_frame().unwrap(),
+        Frame::PairOffer { .. }
+    ));
+    conn.write_frame(&Frame::Ping).unwrap();
+    assert!(conn.read_frame().is_err(), "the bad frame closes the link");
+    conn.shutdown();
+    assert!(
+        host.snapshot().pairing.is_some(),
+        "the bad frame does not consume the pairing session"
+    );
+    assert_eq!(host.service.ensure_identity().unwrap().id, host.device_id());
+}
+
+#[test]
+fn invalid_inputs_and_unreachable_or_missing_peers_leave_the_state_unchanged() {
+    let clock = clock_at(13_000_000);
+    let host = node_with("LP-XPS 15", ClusterPlatform::Laptop, clock.clone(), 35);
+    let joiner = node_with("Pixel 8", ClusterPlatform::Phone, clock.clone(), 35);
+    host.discover(&joiner);
+    let host_id = host.device_id();
+    let joiner_id = joiner.device_id();
+    // Wrong code shapes and unknown devices change nothing.
+    assert!(
+        joiner
+            .service
+            .pair_with_code(&host_id, "12345")
+            .paired
+            .is_empty()
+    );
+    assert!(
+        joiner
+            .service
+            .pair_with_code(&host_id, "12a456")
+            .paired
+            .is_empty()
+    );
+    assert!(
+        joiner
+            .service
+            .pair_with_code("nope", "123456")
+            .paired
+            .is_empty()
+    );
+    assert!(joiner.service.connect("nope").paired.is_empty());
+    assert!(joiner.service.disconnect("nope").paired.is_empty());
+    assert!(joiner.service.unpair("nope").paired.is_empty());
+    joiner.service.refresh_discovery();
+
+    // A discovered device whose port refuses connections is simply not
+    // paired (the dial failure is swallowed into the snapshot).
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let closed_port = closed.local_addr().unwrap().port();
+    drop(closed);
+    joiner.discovery.inject(PeerAdvert {
+        id: "dead-device".to_string(),
+        name: "Dead".to_string(),
+        platform: ClusterPlatform::Laptop,
+        proto_version: 1,
+        data_version: 35,
+        port: closed_port,
+        addresses: vec!["127.0.0.1".to_string()],
+        transport: ClusterTransportKind::Unknown,
+    });
+    let state = joiner.service.pair_with_code("dead-device", "123456");
+    assert!(state.paired.is_empty());
+    joiner.discovery.remove("dead-device");
+
+    // Pair the two nodes for real.
+    let code = host.service.start_pairing().pairing.unwrap().code;
+    let state = joiner.service.pair_with_code(&host_id, &code);
+    assert_eq!(state.paired.len(), 1);
+    assert!(wait_until(2_000, || host.snapshot().link_of(&joiner_id).0));
+
+    // A paired device that is no longer discovered is not dialed.
+    joiner.service.disconnect(&host_id);
+    joiner.discovery.remove(&host_id);
+    let state = joiner.service.connect(&host_id);
+    assert_eq!(state.paired.len(), 1);
+    assert!(!state.link_of(&host_id).0);
+
+    // A peer advert without an address cannot be dialed: the connect records
+    // the refusal instead of pairing or connecting.
+    joiner.discovery.inject(PeerAdvert {
+        id: host_id.clone(),
+        name: "LP-XPS 15".to_string(),
+        platform: ClusterPlatform::Laptop,
+        proto_version: 1,
+        data_version: 35,
+        port: host.service.port(),
+        addresses: Vec::new(),
+        transport: ClusterTransportKind::Unknown,
+    });
+    let state = joiner.service.connect(&host_id);
+    assert!(!state.link_of(&host_id).0);
+    assert_eq!(
+        state
             .refused
             .iter()
             .find(|row| row.device_id == host_id)
