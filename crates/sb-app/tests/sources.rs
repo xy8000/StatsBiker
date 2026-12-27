@@ -398,20 +398,23 @@ fn a_mid_ride_priority_switch_switches_the_resolved_source_and_records_the_marke
     clock.advance_ms(1_000);
     trainer
         .samples
+        .push_back(power_tick("fake-kickr", 0, 205, Some(95)));
+    trainer
+        .samples
         .push_back(power_tick("fake-kickr-2", 2_000, 209, Some(94)));
     assert_eq!(
         with_ports(&mut trainer, &mut log, &clock, |ports| host
-            .pump(ports, 1)
-            .expect("one sample records")),
-        1
+            .pump(ports, 2)
+            .expect("two samples record")),
+        2
     );
     let after = snapshot(&mut host, &mut trainer, &mut log, &clock);
     let live = after.live.expect("a readout");
     assert_eq!(live.power.value, Some(watts(209)));
     assert_eq!(live.power.source, Some(DeviceId::new("fake-kickr-2")));
-    assert_eq!(after.samples, 3);
+    assert_eq!(after.samples, 4);
     let stored = log.samples.iter().find(|(id, _)| id == &ride_id).unwrap();
-    assert_eq!(stored.1.len(), 3, "both power sources stay in the raw log");
+    assert_eq!(stored.1.len(), 4, "both power sources stay in the raw log");
     assert!(
         stored
             .1

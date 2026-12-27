@@ -1212,3 +1212,138 @@ fn a_strap_link_loss_reads_lost_on_the_next_ride_tick_and_devices_read() {
     assert!(summary.finalised);
     shell.shutdown();
 }
+
+/// #467 / operator Nachtrag 1: after a successful reconnect the backoff is
+/// reset — a second disturbance in a row starts its ladder at attempt 1 with
+/// the 1 s delay again, not at the 15 s cap.
+#[test]
+fn a_second_disturbance_after_a_successful_reconnect_starts_at_one_second() {
+    let dir = DataDir::new("reconnect-reset");
+    let clock = Arc::new(ManualClock::new(EPOCH_MS));
+    let sim = Arc::new(Mutex::new(SimTrainer::new()));
+    let (port, _scans, _connects, _control_requests) = SharedSim::new(Arc::clone(&sim));
+    let runtime = runtime_sim(&dir, &clock, Box::new(port));
+    let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
+    wait_start_reconnect(&shell);
+
+    shell
+        .pair_device("sim-trainer")
+        .expect("the simulator pairs");
+    shell.start_free_ride().expect("the free ride starts");
+    let erg = shell.set_control_mode("erg").expect("ERG is entered");
+    assert_eq!(erg.written_target_w, Some(200));
+
+    // First disturbance: drop, attempt 1 fails, attempt 2 succeeds.
+    {
+        let mut sim = sim.lock().unwrap();
+        sim.script_fault(Fault::Drop);
+        sim.script_fault(Fault::Connect);
+    }
+    clock.advance_ms(1_000);
+    let dropped = shell.tick().expect("the drop tick publishes");
+    assert_eq!(dropped.devices[0].state, "reconnecting");
+    clock.advance_ms(1_000);
+    let failed = shell.tick().expect("the first attempt fails");
+    assert_eq!(failed.devices[0].state, "reconnecting");
+    clock.advance_ms(2_000);
+    let back = shell.tick().expect("the second attempt succeeds");
+    assert_eq!(back.devices[0].state, "ready");
+    let attempts = shell.reconnect_attempts();
+    assert_eq!(attempts.len(), 2);
+    assert_eq!(attempts[0].delay_ms, 1_000);
+    assert_eq!(attempts[1].delay_ms, 2_000);
+    assert_eq!(attempts[1].outcome, ReconnectOutcome::Connected);
+
+    // Second disturbance right after: a fresh ladder, attempt 1 due after 1 s.
+    sim.lock().unwrap().script_fault(Fault::Drop);
+    clock.advance_ms(1_000);
+    let dropped = shell.tick().expect("the second drop tick publishes");
+    assert_eq!(dropped.devices[0].state, "reconnecting");
+    clock.advance_ms(1_000);
+    let back = shell.tick().expect("the fresh ladder reconnects at once");
+    assert_eq!(back.devices[0].state, "ready");
+    let attempts = shell.reconnect_attempts();
+    assert_eq!(attempts.len(), 3);
+    let second_ladder = attempts.last().unwrap();
+    assert_eq!(second_ladder.attempt, 1, "the reset ladder starts at 1");
+    assert_eq!(
+        second_ladder.delay_ms, 1_000,
+        "starts at 1 s, not the 15 s cap"
+    );
+    assert_eq!(second_ladder.outcome, ReconnectOutcome::Connected);
+    shell.shutdown();
+}
+
+/// #467 / operator Nachtrag 2: a block boundary while the trainer is lost at
+/// the 15 s backoff triggers the reconnect at once, and the new interval's
+/// ERG target is written once the trainer is back.
+#[test]
+fn a_block_boundary_hurries_the_15s_backoff_and_applies_the_new_interval_target() {
+    let dir = DataDir::new("boundary-reconnect");
+    let clock = Arc::new(ManualClock::new(EPOCH_MS));
+    let sim = Arc::new(Mutex::new(SimTrainer::new()));
+    let (port, _scans, _connects, _control_requests) = SharedSim::new(Arc::clone(&sim));
+    let runtime = runtime_sim(&dir, &clock, Box::new(port));
+    let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
+    wait_start_reconnect(&shell);
+
+    shell
+        .pair_device("sim-trainer")
+        .expect("the simulator pairs");
+    shell
+        .choose_workout("starter-vo2max-30-15")
+        .expect("the starter is in the library");
+    shell.go(None).expect("GO starts the ride");
+
+    // Drop the trainer at 1 s; the ladder arms (attempt 1 due 1 s later).
+    sim.lock().unwrap().script_fault(Fault::Drop);
+    clock.advance_ms(1_000);
+    let dropped = shell.tick().expect("the drop tick publishes");
+    assert_eq!(dropped.devices[0].state, "reconnecting");
+
+    // Six failed attempts walk the ladder through 1, 2, 4, 8, 15 s. The
+    // sixth lands at 290 s (after a jump) and schedules the next attempt for
+    // 305 s — the ladder is sitting at the 15 s cap.
+    {
+        let mut sim = sim.lock().unwrap();
+        for _ in 0..6 {
+            sim.script_fault(Fault::Connect);
+        }
+    }
+    for at_ms in [2_000_u64, 4_000, 8_000, 16_000, 31_000, 290_000] {
+        let elapsed = clock.monotonic_millis();
+        clock.advance_ms(at_ms - elapsed);
+        let ticked = shell.tick().expect("the attempt tick publishes");
+        assert_eq!(ticked.devices[0].state, "reconnecting");
+    }
+    assert_eq!(shell.reconnect_attempts().len(), 6);
+    assert!(
+        shell
+            .reconnect_attempts()
+            .iter()
+            .all(|attempt| attempt.outcome == ReconnectOutcome::Failed { permanent: false })
+    );
+    assert_eq!(shell.reconnect_attempts().last().unwrap().delay_ms, 15_000);
+
+    // The block boundary at 300 s fires while the next attempt is only due at
+    // 305 s: the attempt runs in this tick (not 5 s later) and the reconnect
+    // re-applies the new interval's target (125 % FTP = 250 W).
+    clock.advance_ms(10_000);
+    let back = shell.tick().expect("the boundary tick publishes");
+    assert_eq!(back.devices[0].state, "ready");
+    let attempts = shell.reconnect_attempts();
+    assert_eq!(attempts.len(), 7, "the boundary hurried the attempt");
+    let last = attempts.last().unwrap();
+    assert_eq!(last.at.as_millis(), 300_000);
+    assert_eq!(last.outcome, ReconnectOutcome::Connected);
+    assert!(last.control_reacquired);
+    assert_eq!(
+        last.target_reapplied,
+        Some(Watt::new(250).unwrap()),
+        "the new interval's target is applied after the reconnect"
+    );
+    let sim = sim.lock().unwrap();
+    assert_eq!(sim.target(), Some(Watt::new(250).unwrap()));
+    drop(sim);
+    shell.shutdown();
+}

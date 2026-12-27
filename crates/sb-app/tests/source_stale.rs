@@ -314,6 +314,10 @@ fn a_silent_heart_rate_source_raises_one_standing_notice_and_the_ladder_reconnec
         clock.advance_ms((target - now_ms) as u64);
         now_ms = *target;
         with_ports(&mut trainer, &mut log, &clock, |ports| host.tick(ports)).unwrap();
+        // Keep the trainer streaming: this test is about the strap's ladder,
+        // the control link stays healthy.
+        trainer.samples.push_back(trainer_tick(200));
+        with_ports(&mut trainer, &mut log, &clock, |ports| host.pump(ports, 1)).unwrap();
         let attempts = host.reconnect_attempts();
         assert_eq!(attempts.len(), index + 1, "attempt {}", index + 1);
         let attempt = attempts.last().unwrap();
