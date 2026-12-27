@@ -1,0 +1,419 @@
+# Cluster-Sync Replikation — Daten zwischen gepaarten Geräten (CLU-20 · CLU-21 · CLU-22 · CLU-23, PLT-06)
+
+**Status:** Plan v1, 2026-12-27 — Quelle für die Karten 2–4 (Kern headless, UI Replikationsstatus, Release).
+**Abhängigkeiten:** `main` at `1f86d26` (Cluster-Sync-MVP / **v0.1.22** ist draußen; letzte Migration `0035_cluster_devices.sql`; `gh pr list --state open` am 2026-12-27: **keine offenen PRs**, `0036` ist frei).
+**Designquelle:** `docs/penpot/dsn-10-cluster.md` (REPLICATION-Tabelle, `reconverged`-Frame mit der Zeile `Rides append-only, never merged · deletions are tombstones · HLC 10:42:07.318, tie-break 8f3c`, `proposal`-/`claim conflict`-Frames) und `docs/penpot/dsn-13-pairing.md` — geschriebene, read-only Quelle (Penpot ist seit 2026-12-20 aus). **DSN-10 hat keine Operator-Freigabe** (Status `New`, §4 der Requirements verlangt Sign-off vor Umsetzung) — der UI-Teil hängt deshalb hinter der Freigabe (Q59).
+**Offene Fragen:** [`cluster-sync-questions.md`](cluster-sync-questions.md) — Q58–Q61 (Nummerierung nach Q57).
+**Nicht in diesem Plan:** Code, Kanban-Karten, Penpot-Aufrufe, Änderungen an `docs/requirements.md`, `docs/style-guide.md` oder der Roadmap. Wo Plan und Requirement abweichen, gilt das Requirement; die Abweichung steht hier als Plan-Cut (§6) und nicht als Requirement-Änderung.
+
+Operator-Wortlaut 2026-12-27 (verbatim, maßgeblich): „Bitte bereite weitere Karten für den Cluster-Sync vor. Was wären deine Nächste Features?“
+
+---
+
+## 1. Ausgangslage auf `main`
+
+| Bereich | Stand auf `main` (`1f86d26`) | Lücke, die dieser Schnitt schließt |
+|---|---|---|
+| `crates/sb-cluster` | Identität (`identity.rs`: 128-bit-Geräte-ID, Kurz-ID, Zertifikat + Schlüssel im OS-Keystore), Discovery (`mdns-sd` Desktop / Android-NSD), TCP+mutual TLS (`rustls` 0.23, `rcgen`), SPAKE2-Pairing, Trust-Handshake, Keepalive alle 1 s, Auto-Rejoin alle 2 s (`service.rs`, `trust.rs`, `transport.rs`, `protocol.rs`) | **kein einziges Anwendungsdatum bewegt sich über den Kanal** — der Trust-Kanal trägt `Hello/Accepted/Refuse/PairOffer/PairMsg/PairConfirm/WrongCode/Ping` und sonst nichts (`protocol.rs`, Wire-Protokoll `1`). Kein Replikationsmodul, keine HLC, kein Tombstone, kein Cursor. |
+| Frame-Limit | `CLUSTER_MAX_FRAME_BYTES = 4096` (`sb-ports/src/cluster.rs:54`); ein Frame = 2-Byte-Big-Endian-Länge + JSON, `{"frame":"hello",…}` (`protocol.rs::write_frame/read_frame`, `#[serde(tag="frame", rename_all="snake_case")]`) | Fahrten mit 1-Hz-Samples passen nie in einen Frame → Chunking über demselben Kanal |
+| Ports / Use-Case | `sb-ports/src/cluster.rs` (5 Traits: Discovery, Trust-Store, Link, Identity, Service), `sb-app/src/cluster.rs` (`cluster_state`, `start/cancel_pairing`, `pair_with_code`, `connect`, `disconnect`, `unpair`, `build_view`) | kein Replikations-Port, kein Replikations-Use-Case, keine Speicher-Metadaten |
+| Store | Migration **0035** = `cluster_self`, `cluster_peers` (`sb-adapter-store/src/cluster.rs`); `CURRENT_SCHEMA_VERSION = 35`; Fahrten + Samples insert-only (ADR-0004, `ride_headers`/`ride_samples` Trigger), Löschung über `ride_deletions` (Migration 0018, `reason IN ('athlete','retention')`); Einstellungen = **eine Zeile** `settings` (FTP, `ftp_is_default`, `start_scale_n`, `control_mode`, 3 Audio-Schalter, `max_hr_bpm`/`max_hr_source`, `athlete_name`); `planned_entries (id AUTOINCREMENT, workout_id, planned_on)`; Templates sind **Dateien** `<data-dir>/workouts/<id>.json` (Stem = Template-ID) | keine Replikations-Metadaten (HLC + Geräte-ID je Datensatz), keine Tombstone-Tabelle, kein Peer-Cursor, keine Pending-Menge, keine „ersetzter Wert“-Ablage |
+| DTO / Shell / UI | `ClusterStateDto { thisDevice, nearby, paired, refused, pairing, protocolVersion: 1, dataVersion: 35 }`; **7 Commands** (`cluster_state`, `cluster_start_pairing`, `cluster_cancel_pairing`, `cluster_pair_with_code`, `cluster_connect`, `cluster_disconnect`, `cluster_unpair`); Screen `ui/src/screens/Cluster.ts` mit `THIS DEVICE` / `NEARBY` / `PAIRED DEVICES` / `REFUSED` / `WHAT TRUST MEANS`, Fixtures `cluster*.json`, e2e `ui/e2e/cluster.spec.ts` (Sechs-Breiten-Gate) | **keine REPLICATION-Zeile** im Screen (MVP-Cut §4.6 Punkt 2 des MVP-Plans), keine Replikationsfelder im DTO, `WHAT TRUST MEANS` sagt „Rides and settings do not move yet" |
+| Backup | `docs/architecture/full-store-export.md`: `format_version` 2, §9.2 exkludiert drei Arten (operationale Zeilen `schema_history`/`setup_state`/Backup-Metadaten, **`cluster_self`/`cluster_peers`**, OS-Keystore) | Replikations-Metadaten sind **keine** geräte-lokale Identität — Entscheidung in §4.7 (Format 3) |
+| Architektur-Gates | `scripts/arch-rules.py`: `sb-cluster` = L3, externals `mdns-sd, rcgen, rustls, serde, serde_json, spake2, sha2, hkdf, getrandom`, **`std::net`/`TcpStream` erlaubt** (D-V4-15, neben `sb-adapter-sync` und `sb-testkit`); `sb-ports` bannt `serde`/`tokio`/`std::net`; `sb-app` externals = `{thiserror}`; `sb-adapter-store` externals = `{rusqlite, serde, serde_json}` (kein `sha2`); `check-licences.py` druckt die §13-Kandidaten und pinnt nichts Neues | Karte 2 hält diese Tabellen **unverändert** — kein neues Crate, keine neue Dependency (Begründung §4.2) |
+
+**Kurzform:** Der MVP hat den Trust-Kanal gebaut und die Daten bewusst draußen gelassen. Dieser Schnitt legt die erste Schicht darüber: **jede Gerätekopie vollständig, Abgleich nur zwischen gepaarten Geräten, Fahrten append-only, skalare Werte LWW auf einer hybrid logischen Uhr, Löschungen als Tombstones, kein Konfliktdialog.**
+
+### 1.1 Abgrenzung: Cluster-Replikation ↔ Intervals.icu-Sync (zwei Ziele, zwei Zustandsspalten)
+
+| | **Cluster-Replikation** (dieser Schnitt) | **Intervals.icu-/Strava-/Garmin-Sync** (v0.4, bleibt unberührt) |
+|---|---|---|
+| Ziel | ein anderes **StatsBiker-Gerät** desselben Athleten | ein **externer Dienst** im Internet |
+| Transport | bestehender LAN-Trust-Kanal (`sb-cluster`, TLS + Pin) | HTTPS (`sb-adapter-sync`, `ureq`), Token im OS-Keystore |
+| Identität | `ride_id`, Settings-**Spalte**, Template-ID (Dateistem), `(workout_id, planned_on)` | `external_id` (stabil aus der Fahrt), `content_hash` |
+| Löschung | `cluster_replication_tombstones` (der Peer löscht seine Kopie) | `ride_deletions` + Trigger aus Migration 0024 (eine gelöschte Fahrt wird nie hochgeladen) |
+| Zustandstabellen | `cluster_replication_meta/_tombstones/_cursors/_replaced` (Migration 0036) | `sync_queue`, `ride_sync_state`, `ride_sync_conflicts`, `sync_audit_log`, `sync_credentials`, `sync_athlete_values`, … (Migrationen 0020–0034) |
+| Wortwelt | `pending` je Peer im Cluster-Screen (CLU-23) | `local only` / `pending` / `synced` / `not synced` je Fahrt in der History (PLT-05) |
+| Berührung | **keine**: die Sync-Tabellen werden weder repliziert noch gelesen noch geschrieben; Replikation ändert kein Upload-Verhalten | unverändert |
+
+Beide Zustandswelten tragen das Wort `pending`, meinen aber Verschiedenes (Peer noch nicht auf Stand vs. Upload noch nicht durch). Die History-Wortwelt bleibt in diesem Schnitt unverändert; die Wortfrage für eine per Cluster angekommene Fahrt steht als **Q61**.
+
+---
+
+## 2. Umfang des Schnitts (Replikation, headless zuerst)
+
+**Im Schnitt:**
+
+1. **Vollständige Kopie auf jedem Gerät (PLT-06, CLU-20)** — repliziert werden: **Fahrten + alle Fahrtsätze** (Header, Geräte, Rollen, Interventionen, Samples, Lücken, Connection-Log, Plan/Blöcke, Finalisierung, HR-Zonen-Zeiten, Merges), **Einstellungen/Athletenwerte** (die zehn Spalten der `settings`-Zeile: `ftp_w`, `ftp_is_default`, `start_scale_n`, `control_mode`, `audio_countdown`, `audio_workout_end`, `audio_notice`, `max_hr_bpm`, `max_hr_source`, `athlete_name`), **Templates** (`workouts/<id>.json`), **geplante Workouts** (`planned_entries`).
+2. **Abgleich nur zwischen gepaarten Geräten (CLU-22, PLT-08)** über den vorhandenen Trust-Kanal; vor bestandenem Trust (`Accepted`) bewegt sich kein Datensatz; Unpair stoppt die Replikation sofort; die Gegenseite behält ihre Kopie.
+3. **Konvergenz bei Rückkehr (CLU-21)**: Fahrten **append-only** (gleiche `ride_id` = dieselbe Fahrt, nie gemergt); skalare Werte **Last-Writer-Wins auf hybrid logischer Uhr (HLC)** mit deterministischem Geräte-ID-Tie-Break; **Löschungen als Tombstones** (eine gelöschte Fahrt kommt nicht zurück); **kein Konfliktdialog**; ein ersetzter lokaler Wert wird benannt und für die UI-Meldung persistiert.
+4. **Pending (PLT-05, CLU-23)**: eine Änderung bleibt `pending`, solange ein gepaarter Peer sie nicht bestätigt hat; eine Fahrt/ein Wert ohne Peer-Kopie ist vollständig, kein Fehlerzustand.
+5. **Status im DTO** (`ClusterStateDto` je gepaartem Peer: letzte Konvergenz, Anzahl ausstehender Änderungen, Zustandswort, letzter ersetzter Wert, HLC) — die **UI** dazu ist Karte 3 und **DSN-10-gated**.
+
+**Explizit nicht in diesem Schnitt:**
+
+- Session-Rollen, Membership, Quorum, Leases, Fencing, Election, Link-Scores, Peripherie-Sharing, Read-only-Spiegel, Take-over, Failover — **CLU-03…CLU-19** (und die dazu offene Fragen-Serie **Q15–Q23** in §11 der Requirements bleibt offen und wird hier nicht beantwortet).
+- Live-Session-Replikation des laufenden Plans/Metrikenstroms (**CLU-08/09/10**, §8.7.4) — das ist CRDT-Session-State des MVP-Nachfolgers, nicht die Speicher-Replikation.
+- TV-Client (CAP-09), Windows/TV-Ziele.
+- QR-Kamera-Pairing (die PLT-07-Abweichung des MVP bleibt).
+- Jede Änderung am Intervals.icu-/Strava-/Garmin-Sync-Verhalten und an den `sync_*`-Tabellen.
+- Konfliktlösungs-Oberflächen, manuelles „Sync now", Tombstone-GC, Peer-Cursor-Reset-Werkzeug (Risiken §7.2).
+- Die übrigen DSN-10-Frames (MEMBERS/QUORUM/LEASES, Read-only, Take-over, Failover, Proposal, Claim conflict) — sie gehören zu CLU-03…CLU-19 und werden hier nicht gebaut.
+
+---
+
+## 3. Requirement-Mapping mit Akzeptanzen
+
+Das Requirement bleibt Autorität. Jede Abweichung steht unter „Plan-Cut" und in §6.
+
+### CLU-20 / PLT-06 — vollständige Kopie, kein Master (must)
+
+- Nach dem ersten vollständigen Abgleich zweier gepaarter Geräte liefert **jede** der fünf Entitäten auf beiden Geräten dieselbe Menge: Fahrten (gleiche `ride_id`s, gleiche Samples), die zehn `settings`-Spalten, jede Template-Datei (gleicher Inhalt), die geplanten Einträge.
+- **Kein Master:** jede Seite sendet ihre Änderungen und wendet die der Gegenseite an; kein Gerät wird gefragt, keines ist Quelle der Wahrheit. Ein Gerät mit ausgeschaltetem Peer ist voll bedienbar (PLT-17, NFR-32 bleiben unberührt: keine Replikationsoperation blockiert Start, Fahrt, History, Export).
+- Der Abgleich läuft auf einer **eigenen Lane** des Cluster-Dienstes, nie auf der Ride-/Session-Lane (PLT-05: `pending` blockiert keinen Start).
+- Geräte-lokale Zeilen bleiben lokal und werden **nie** gesendet: `cluster_self`, `cluster_peers`, `cluster_replication_cursors`, `cluster_replication_replaced`, alle `sync_*`/`ride_sync_*`/`import_*`-Zeilen, `schema_history`, `setup_state`, `library_seed`, `remembered_devices`, `source_priority`, `trainer_gear_watts`, `last_ridden`, `ride_deletions` (die Löschung wandert als Cluster-Tombstone, die lokale Zeile bleibt).
+- **Plan-Cut:** `remembered_devices`, `source_priority`, `trainer_gear_watts`, `last_ridden` sind Settings über die Radios/Geräte **dieses** Geräts und bleiben lokal (§6 Punkt 4).
+
+### CLU-21 — Konvergenz bei Rückkehr (must)
+
+- **Fahrten append-only, nie gemergt:** `ride_id` ist die Identität. Kennt die Gegenseite die `ride_id` schon, wird **nichts geschrieben und nichts gemergt**; fehlt sie, werden alle Fahrtsätze in einer Transaktion geschrieben. Weicht der Inhalt bei gleicher `ride_id` ab, bleibt die lokale Kopie stehen und der Fall wird im Diagnose-Log benannt (kein Merge, kein Teilerfolg; §6 Punkt 2).
+- **Skalarer Wert = LWW auf HLC:** jede der zehn `settings`-Spalten ist ein eigener Schlüssel (`entity_kind = setting`, `entity_id = Spaltenname`). Die höhere HLC gewinnt; bei gleicher `(phys_ms, logical)` gewinnt die **kleinere Geräte-ID** (dieselbe Determinismus-Regel wie §8.7.1 Regel 3). Angewendete Fremdwerte werden **roh** in die Spalte geschrieben und **nicht** neu gestempelt.
+- **Löschung als Tombstone:** eine gelöschte Fahrt schreibt `cluster_replication_tombstones` (+ lokale `ride_deletions` über den bestehenden Löschpfad) und wird als `delete` gesendet. Die Gegenseite löscht ihre Kopie über denselben Pfad (`RetentionPort::delete_ride`, Grund des Ursprungs). Ein später eintreffendes `upsert` für eine Tombstone-`ride_id` wird **abgelehnt** — die Fahrt kehrt nicht zurück.
+- **Kein Konfliktdialog:** es gibt keinen Dialog und keinen Bestätigungsschritt; der Abgleich läuft im Hintergrund und wiederholt sich bei jedem erneuten `Accepted`.
+- **Ersetzter lokaler Wert wird benannt:** ersetzt ein Fremdwert einen Wert, dessen `origin_device_id` **diese** Geräte-ID ist (eine eigene, noch nicht bestätigte Änderung), wird eine Zeile in `cluster_replication_replaced` geschrieben (Schlüssel, alter Wert, neuer Wert, Gerät, Zeit) und als `lastReplaced` im DTO geführt. Ersetzt die Gegenseite dagegen einen Wert, den sie selbst früher geliefert hatte, entsteht **keine** Meldung.
+
+### CLU-22 / PLT-08 — nur gepaarte Geräte (must)
+
+- Ein `Rep*-Frame` wird **nur** auf einem Kanal gesendet, auf dem `Accepted` geflossen ist (Rejoin mit gepinntem Zertifikat oder frisches Pairing nach `PairConfirm` mit gespeicherten Pins). Vorher fließen ausschließlich `Hello`/`Refuse`/`Pair*`/`WrongCode` — getestet über den Frame-Mitschnitt (`two_nodes.rs`, Fall „nichts nach `Refuse`").
+- Ein ungepaarter Peer wird auf `Hello` mit `Refuse { reason: "not in the trust list" }` abgelehnt, bevor irgendein Datensatz gelesen oder geschrieben wird.
+- `cluster_unpair` löscht die Peer-Zeile **und** den Cursor (`ON DELETE CASCADE`), sendet `Refuse` und schließt die Verbindung: der Abgleich endet sofort, es gibt keine weitere Übertragung.
+- Die Gegenseite behält ihre Daten (kein Remote-Wipe): ihre Fahrten, Einstellungen, Templates, geplanten Einträge und ihr Cursor bleiben unangetastet; nur die Trust-Zeile wechselt auf `refused`.
+
+### PLT-05 — `pending`, kein Fehlerzustand (must)
+
+- Eine Fahrt/ein Wert ohne Peer-Kopie ist vollständig nutzbar; `pendingCount > 0` ist ein Zustandswort (`pending`), **kein** Fehler, kein Dialog, keine Sperre.
+- Der Abgleich läuft ausschließlich in der Cluster-Lane; kein Replikationsschritt wartet in Start, Fahrt, History, Analyse oder Export.
+- Wortlaut im DTO: `pendingCount` (Zahl) und `state ∈ { current, pending, stale, blocked }` — genau die Wörter, die DSN-10 in der REPLICATION-Tabelle zeigt (`current`, `stale`, `blocked`; `pending` als Zahl). Die History-Wortwelt bleibt unverändert (Q61).
+
+### PLT-13 — inkompatible Version (should)
+
+- `CLUSTER_PROTOCOL_VERSION` wird **1 → 2**; `Hello` trägt weiterhin `proto` und `data` (nach 0036: **36**). Mismatch → `Refuse { reason: "protocol version" }` bzw. `"data version"`, **kein** Schreibzugriff, Store bleibt nutzbar.
+- Zusätzlich trägt `RepHello` die Replikations-Unteilversion `rep: 1`; ein Mismatch beantwortet die Gegenseite mit `Refuse { reason: "protocol version" }` und schließt, ohne etwas zu schreiben. Kein neues Wort im `RefusalReason`-Katalog.
+- Eine v0.1.22-Gegenstelle (proto 1) wird mit `protocol version` abgelehnt — genau das Verhalten, das PLT-13 verlangt (§6 Punkt 3).
+
+### PLT-20 / §13 — bibliotheksgestützte Lösung (must) — **Entscheidung im Plan**
+
+**Entscheidung (am Requirement-Text und §13.2):** Die CRDT-/State-Sync-Klausel trifft den **Session-State (CLU-08/CLU-09, §8.7.4)** und **nicht** die Speicher-Replikation (CLU-20…CLU-22):
+
+1. Der Wortlaut von PLT-20 nennt „replicated session state from a maintained CRDT/state-synchronisation library" — nicht die Speicher-Replikation.
+2. §13.2 ist überschrieben „Local state synchronisation (CLU-08, CLU-09, §8.7.4)"; §13 führt als die zwei verteilten Teile ausdrücklich Quorum/Wahl/Fencing und **replizierten Session-State (CLU-08)** auf.
+3. CLU-08 trägt die Bibliotheksklausel in ihrem eigenen Text („The replicated state is carried by the maintained CRDT/state-synchronisation implementation named in §13 (PLT-20), not by a hand-written operation log or snapshot protocol"); CLU-21 dagegen **schreibt die Regel selbst** (append-only, LWW auf einer hybrid logischen Uhr, deterministischer Geräte-ID-Tie-Break, Tombstones) und nennt keine Bibliothek.
+
+**Folge für diesen Schnitt:** kein `automerge`/`loro`/`yrs`. Ein CRDT-Dokument würde (a) die von CLU-21 wörtlich geforderte Semantik (LWW + HLC + Tie-Break + benannter Ersatz) durch Loro-/Automerge-Uhren ersetzen, (b) einen zweiten Speicher neben SQLite verlangen (Doc-Store, das Backup-Format müsste erneut wachsen) und (c) `§13.2`'s Beispielsatz („settings, athlete values … is a CRDT problem") gegen den Klausel-Kopf stellen. Die Kandidaten sind **geprüft und begründet verworfen**, nicht übersehen:
+
+| Kandidat | Version/Lizenz (2026-12-04, §13.2) | Warum nicht in diesem Schnitt |
+|---|---|---|
+| `automerge` | 0.12.0, MIT | eigener Doc-Store + Lamport-Uhren; LWW-Ersatzmeldung aus CLU-21 müsste aus CRDT-Metadaten rekonstruiert werden |
+| `loro` | 1.20.0, MIT | dito; sehr aktiv, aber dieselbe Semantik-Abweichung und ein Backup-Format-Bruch |
+| `yrs` / Yjs | 0.28.2 / 13.6.33, MIT | dito |
+
+**Kein handgeschriebenes Log-Protokoll:** der Abgleich ist ein **Delta-Austausch über die vorhandene, bereits spezifizierte Trust-Verbindung** mit den von CLU-21 vorgegebenen Regeln und einer dokumentierten Uhr (Kulkarni et al., HLC); es wird keine Krypto und kein Konsens erfunden, und `sha2` (schon `sb-cluster`-Dependency) liefert die Digests. NFR-60 bleibt grün: kein Raft, kein CRDT, kein mDNS im Baum. **Q58** stellt die Lesart zur Bestätigung, weil der §13.2-Beispielsatz mehrdeutig ist; der Plan ist gegen (a) geschrieben.
+
+### CLU-23 — Replikationsstatus (should) — **DSN-10-gated**
+
+- Das **DTO** (Karte 2) trägt je gepaartem Peer die Replikationsfelder (§4.6); die **UI** (Karte 3) zeigt die REPLICATION-Zeile, den `reconverged`-Kopf und die HLC-Zeile **nur nach DSN-10-Freigabe** (Q59). Ohne Freigabe bleibt der Screen wie heute; die Daten sind schon da.
+- Plan-Cut §6 Punkt 6: die UI zeigt in diesem Schnitt **nur** den REPLICATION-Teil der DSN-10-Frames, nicht MEMBERS/QUORUM/LEASES (keine Session).
+
+---
+
+## 4. Technischer Vertrag (fix — Karten 2–4 übernehmen diese Namen unverändert)
+
+### 4.1 Wo die Replikation lebt
+
+| Name | Pfad | Inhalt / Verantwortung |
+|---|---|---|
+| Replikations-Engine | `crates/sb-cluster/src/replication.rs` (Modul in `sb-cluster`, **keine neue Crate**) | HLC-Uhr, Vergleichsregel, Delta-Austausch, Chunking, Digest, Ack; nutzt `sha2` (schon Dependency) |
+| Wire-Frames | `crates/sb-cluster/src/protocol.rs` (erweitert) | die fünf `Rep*`-Frames, `CLUSTER_PROTOCOL_VERSION = 2` (`sb-ports/src/cluster.rs`) |
+| Ports | **`crates/sb-ports/src/cluster_replication.rs`** (neue Datei, `pub mod cluster_replication;` in `lib.rs`) | Typen + Traits; synchron, kein `serde`, kein `tokio`, kein `std::net` |
+| Bestehender Port | `crates/sb-ports/src/cluster.rs` | `ClusterSnapshot` bekommt `replication: Vec<PeerReplicationState>`; `ClusterServicePort` bleibt sonst unverändert |
+| Use-Case | `crates/sb-app/src/cluster_replication.rs` (neue Datei) | Abbildung `PeerReplicationState` → View, `lastReplaced`-Wortlogik, `hlc`-Felder; keine Technologie, nur `thiserror` |
+| DTO | `crates/sb-ipc/src/cluster.rs` (erweitert) | `ClusterReplicationDto`, `ClusterHlcDto`, `ClusterReplacedValueDto`; ts-rs → `ui/src/ipc.generated.ts` |
+| Store | **`crates/sb-adapter-store/migrations/0036_cluster_replication.sql`** + `crates/sb-adapter-store/src/cluster_replication.rs` | die vier Tabellen (§4.3), Nutzlast-JSON je Entität, Implementierung von `ClusterReplicationStorePort` |
+| Kanäle | `crates/sb-cluster/src/service.rs` | Replikations-Lane im bestehenden Dienst-Thread/Verbindungsleser, **nie** Ride-Lane; `wire.rs` in `sb-shell-core` unverändert (kein neuer Command) |
+| Tests | `crates/sb-cluster/tests/two_nodes.rs` (erweitert), `crates/sb-cluster/src/replication.rs` (`#[cfg(test)]`), `crates/sb-adapter-store/tests/cluster_replication.rs`, `crates/sb-ipc/tests/cluster_json.rs`, `sb-testkit` | §5 |
+
+**Gates, die unverändert bleiben:** `scripts/arch-rules.py` (`sb-cluster` externals wie heute — kein neues Crate, keine neue Dependency; `sb-ports`/`sb-app`/`sb-adapter-store` externe Listen bleiben gleich: der SHA-256-Digest wird in `sb-cluster` gerechnet, `sb-adapter-store` hat kein `sha2` und braucht keins), `check-licences.py`, `check-command-registry.py`, `check-component-coverage.py`, `check-tokens.py`. `docs/architecture/README.md` bekommt die zwei Zeilen für Modul/Tabelle in derselben PR (Karte 2).
+
+### 4.2 Ports und Typen (Namen fix, `crates/sb-ports/src/cluster_replication.rs`)
+
+```rust
+pub const REP_VERSION: u16 = 1;                 // Unterversion, getragen in RepHello
+pub const REP_CHUNK_RAW_BYTES: usize = 1900;    // roh je Chunk; hex = 3800 Zeichen, Rest Kopf < 4096
+
+pub enum EntityKind { Ride, Setting, Template, Planned }      // Wörter: ride | setting | template | planned
+pub enum ChangeOp  { Upsert, Delete }                          // Wörter: upsert | delete
+
+pub struct Hlc { pub phys_ms: u64, pub logical: u32, pub device_id: String }   // device_id = 32 Hex
+
+pub struct RepChange {        // ein Log-Eintrag, wie er über die Leitung geht
+    pub local_seq: u64, pub kind: EntityKind, pub entity_id: String,
+    pub hlc: Hlc, pub op: ChangeOp,
+}
+pub struct ReplicatedRecord { // die Nutzlast eines upsert
+    pub kind: EntityKind, pub entity_id: String, pub hlc: Hlc, pub payload: Vec<u8>,
+}
+pub struct ReplacedValue {    // "ersetzter lokaler Wert", für die UI-Meldung
+    pub kind: EntityKind, pub entity_id: String, pub key: String,
+    pub old_value: String, pub new_value: String,
+    pub from_device_id: String, pub at_ms: i64,
+}
+pub struct PeerReplicationState {
+    pub device_id: String, pub state: ReplicationState,     // Current | Pending | Stale | Blocked
+    pub pending_count: u32, pub last_converged_at_ms: Option<i64>,
+    pub last_hlc: Option<Hlc>, pub last_replaced: Option<ReplacedValue>,
+}
+pub struct ReplicationLimits { pub max_records_per_sync: u32 }  // nur für Tests/Diagnose, Default 0 = unbegrenzt
+
+pub trait ClusterReplicationStorePort {          // sb-adapter-store/src/cluster_replication.rs
+    fn seed_missing_meta(&mut self, device_id: &str) -> Result<u32, PortError>;
+    fn changes_after(&self, seq: u64) -> Result<Vec<RepChange>, PortError>;
+    fn record_for(&self, kind: EntityKind, entity_id: &str) -> Result<Option<ReplicatedRecord>, PortError>;
+    fn local_value_of(&self, kind: EntityKind, entity_id: &str) -> Result<Option<String>, PortError>; // alter Wert als Text
+    fn apply_remote(&mut self, record: &ReplicatedRecord, own_device_id: &str, now_ms: i64) -> Result<ApplyOutcome, PortError>;
+    fn apply_remote_delete(&mut self, change: &RepChange, own_device_id: &str, now_ms: i64) -> Result<ApplyOutcome, PortError>;
+    fn record_local_change(&mut self, kind: EntityKind, entity_id: &str, hlc: &Hlc, op: ChangeOp) -> Result<u64, PortError>;
+    fn cursors(&self) -> Result<Vec<PeerCursor>, PortError>;
+    fn save_cursor(&mut self, cursor: &PeerCursor) -> Result<(), PortError>;
+    fn pending_count(&self, peer_acked_local_seq: u64) -> Result<u32, PortError>;
+    fn digest(&self, kind: EntityKind) -> Result<KindDigest, PortError>;   // count + newest_hlc
+    fn last_replaced(&self, kind: EntityKind, entity_id: &str) -> Result<Option<ReplacedValue>, PortError>;
+}
+
+pub enum ApplyOutcome { Applied, RejectedStale, RejectedTombstoned, KeptLocalConflict }
+```
+
+`record_local_change` wird von den **bestehenden Schreibpfaden** des Stores gerufen (Fahrt-Insert, Settings-Update, Template-Schreiben, Planned-Update, jeder Löschpfad) — in derselben Transaktion wie die Datenzeile. `apply_remote` schreibt die Datenzeile **roh** (ohne neuen HLC-Stempel) und aktualisiert `cluster_replication_meta`; bei einem ersetzten eigenen Wert schreibt es `cluster_replication_replaced`.
+
+### 4.3 Store-Vertrag — Migration `0036_cluster_replication.sql` (`PRAGMA user_version` → 36, `CURRENT_SCHEMA_VERSION = 36`)
+
+```sql
+CREATE TABLE cluster_replication_meta (
+    entity_kind      TEXT    NOT NULL CHECK (entity_kind IN ('ride','setting','template','planned')),
+    entity_id        TEXT    NOT NULL CHECK (length(trim(entity_id)) > 0),
+    hlc_phys_ms      INTEGER NOT NULL CHECK (hlc_phys_ms >= 0),
+    hlc_logical      INTEGER NOT NULL CHECK (hlc_logical >= 0),
+    origin_device_id TEXT    NOT NULL,
+    local_seq        INTEGER NOT NULL CHECK (local_seq >= 1),
+    PRIMARY KEY (entity_kind, entity_id)
+) STRICT;
+CREATE UNIQUE INDEX cluster_replication_meta_by_seq ON cluster_replication_meta (local_seq);
+
+CREATE TABLE cluster_replication_tombstones (
+    entity_kind      TEXT    NOT NULL CHECK (entity_kind IN ('ride','setting','template','planned')),
+    entity_id        TEXT    NOT NULL CHECK (length(trim(entity_id)) > 0),
+    hlc_phys_ms      INTEGER NOT NULL CHECK (hlc_phys_ms >= 0),
+    hlc_logical      INTEGER NOT NULL CHECK (hlc_logical >= 0),
+    origin_device_id TEXT    NOT NULL,
+    local_seq        INTEGER NOT NULL CHECK (local_seq >= 1),
+    deleted_at_ms    INTEGER NOT NULL CHECK (deleted_at_ms >= 0),
+    reason           TEXT    NOT NULL CHECK (reason IN ('athlete','retention')),
+    PRIMARY KEY (entity_kind, entity_id)
+) STRICT;
+CREATE UNIQUE INDEX cluster_replication_tombstones_by_seq ON cluster_replication_tombstones (local_seq);
+
+CREATE TABLE cluster_replication_cursors (
+    device_id            TEXT    PRIMARY KEY REFERENCES cluster_peers (device_id) ON DELETE CASCADE,
+    peer_applied_seq     INTEGER NOT NULL DEFAULT 0 CHECK (peer_applied_seq >= 0),
+    peer_acked_local_seq INTEGER NOT NULL DEFAULT 0 CHECK (peer_acked_local_seq >= 0),
+    last_converged_at_ms INTEGER,
+    state                TEXT    NOT NULL DEFAULT 'pending'
+                                 CHECK (state IN ('current','pending','stale','blocked'))
+) STRICT;
+
+CREATE TABLE cluster_replication_replaced (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    entity_kind    TEXT    NOT NULL CHECK (entity_kind IN ('setting','template','planned')),
+    entity_id      TEXT    NOT NULL,
+    value_key      TEXT    NOT NULL,
+    old_value      TEXT    NOT NULL,
+    new_value      TEXT    NOT NULL,
+    from_device_id TEXT    NOT NULL,
+    at_ms          INTEGER NOT NULL
+) STRICT;
+```
+
+- **`local_seq`**: eine fortlaufende Zahl über **beide** Tabellen (`MAX(local_seq)+1` in derselben Transaktion) — die lokale Änderungskette. `pendingCount(peer)` = Zeilen mit `local_seq > peer_acked_local_seq`.
+- **`peer_applied_seq`** = höchste `local_seq` der **Gegenstelle**, die dieses Gerät angewendet hat (geht als `appliedSeq` in `RepHello`). **`peer_acked_local_seq`** = höchste eigene `local_seq`, die die Gegenseite bestätigt hat.
+- **Kein Outbox-Neubau nötig:** die Pending-Menge **ist** die Meta-/Tombstone-Tafel oberhalb des Cursors. Nach einem Restore (§4.7) liegt der Cursor bei 0 und alle wiederhergestellten Meta-Zeilen werden erneut gesendet.
+- **`seed_missing_meta(device_id)`** (in `sb-cluster` nach `ensure_device_identity` aufgerufen, nicht in SQL): schreibt für jeden replizierten Datensatz ohne Meta-Zeile eine Zeile mit `hlc = (0, 0, device_id)` und nächster `local_seq` — so bekommen Fahrten/Einstellungen/Templates/geplante Einträge, die **vor** 0036 entstanden, beim Erstkontakt eine HLC und wandern mit.
+- **Entitäts-IDs:** `ride` → `ride_id`; `setting` → Spaltenname (`ftp_w`, `max_hr_bpm`, `start_scale_n`, `control_mode`, `audio_countdown`, `audio_workout_end`, `audio_notice`, `athlete_name`, `ftp_is_default`, `max_hr_source`); `template` → Dateistem in `workouts/`; `planned` → `<workout_id>@<YYYY-MM-DD>` (§6 Punkt 1).
+- **Nutzlast (JSON, kanonisch, deterministisch):** `ride` = die Fahrt in der Form von `full-store-export.md` §5 (ein Abschnitt `rides[]`, alle Fahrtsätze); `setting` = der Spaltenwert als JSON-Wert; `template` = die Dateibytes unverändert; `planned` = `{"workoutId":"…","plannedOn":"YYYY-MM-DD"}`. Der Adapter (`serde_json`) baut die Bytes, `sb-cluster` bildet `SHA-256` als Digest — kein neues `sha2` in `sb-adapter-store`.
+- **Löschpfade:** Fahrten über den bestehenden `RetentionPort::delete_ride` (schreibt `ride_deletions` + räumt die Arbeits-Sync-Zeilen); Settings nie gelöscht (nur LWW); Template-Löschung = Datei entfernen + Tombstone; geplanter Eintrag entfernt = Tombstone.
+- **Fremdschlüssel/Cascade:** `cluster_peers`-Zeile weg (Unpair) ⇒ Cursor weg ⇒ keine Übertragung mehr (CLU-22).
+
+### 4.4 Wire-Protokoll (`CLUSTER_PROTOCOL_VERSION = 2`)
+
+`Hello` bleibt `Hello { proto: 2, data: 36, … }` (keine neuen Felder). Der `Frame`-Enum bekommt fünf Varianten (Tag wie bisher: `{"frame":"rep_hello",…}`, snake_case):
+
+| Frame | Felder | Bedeutung |
+|---|---|---|
+| `RepHello` | `rep: u16`, `applied_seq: u64` | erste Replikationsnachricht je Kanal, **nur nach `Accepted`**; `applied_seq` = höchste `local_seq` der Gegenseite, die der Sender angewendet hat |
+| `RepRecord` | `seq: u64`, `kind`, `entity_id`, `hlc {phys_ms, logical, device_id}`, `op`, `byte_len: u32` | Kopf eines Log-Eintrags; `byte_len = 0` bei `delete` |
+| `RepChunk` | `seq: u64`, `index: u32`, `total: u32`, `hex: String` | Nutzlast in Chunks; **`REP_CHUNK_RAW_BYTES = 1900`** roh = 3800 Hex-Zeichen, Sicherheitsabstand unter `CLUSTER_MAX_FRAME_BYTES = 4096`; `seq` ist die Transfer-ID |
+| `RepAck` | `applied_seq: u64` | „alle Einträge bis `applied_seq` sind **committet** angewendet" — erst nach dem Store-Commit, nie davor |
+| `RepDigest` | `kind`, `count: u64`, `newest_hlc: Option<Hlc>` | Abschluss je Entitätsart: Anzahl + jüngste HLC (Metas **und** Tombstones); beide Seiten senden ihn |
+
+**Ablauf eines Abgleichs:**
+
+1. Verbindung besteht, `Accepted` liegt vor (Rejoin mit Pin oder frisches Pairing nach `PairConfirm` — die Aufnehmerseite sendet dann `Accepted` auf demselben Kanal; sonst greift der Auto-Rejoin ≤ 2 s). Beide senden `RepHello { rep: 1, applied_seq: <peer_applied_seq aus dem Cursor> }`.
+2. `rep != 1` → `Refuse { reason: "protocol version" }`, Verbindung zu, **nichts geschrieben**.
+3. Jede Seite sendet ihre Meta-/Tombstone-Zeilen mit `local_seq > applied_seq` aufsteigend: `RepRecord`, bei `upsert` gefolgt von `RepChunk` 0…`total-1`. Zwischen zwei Einträgen darf ein `Ping` stehen (Keepalive).
+4. Der Empfänger wendet jeden `upsert` nach der Konvergenzregel an (§4.5) bzw. jeden `delete` als Tombstone, committet, setzt `peer_applied_seq = seq` und antwortet `RepAck { applied_seq: seq }`. Ein abgelehnter Eintrag (`RejectedStale`, `RejectedTombstoned`, `KeptLocalConflict`) wird **auch** bestätigt — die Gegenseite soll nicht ewig wiederholen.
+5. Nach der letzten Zeile sendet jede Seite je Entitätsart `RepDigest`. Stimmen beide Digesten überein, setzt jede Seite `last_converged_at_ms = now` und `state = current`; sonst bleibt `state = pending` und der nächste Kanal wiederholt ab dem bestätigten Cursor.
+6. **Verbindungsabriss:** alles bis zum letzten `RepAck` ist dauerhaft; der Rest wird beim nächsten `Accepted` ab `peer_applied_seq` wiederholt. Kein Teilzustand, kein halber Datensatz (ein `upsert` ist erst nach dem letzten Chunk gültig).
+7. **Kein Frame vor `Accepted`.** Der Frame-Mitschnitt in `two_nodes.rs` prüft das.
+
+### 4.5 HLC und Konvergenzregel (exakt)
+
+**HLC** = `(phys_ms: u64, logical: u32, device_id: [u8; 16])` in Millisekunden. Wortlaut der UI (DSN-10, §4.6): `HLC 10:42:07.318, tie-break 8f3c` — Uhrzeit lokal `HH:MM:SS.mmm` aus `phys_ms`, `tie-break` = Kurz-ID (`short_id`, letzte 4 Hex) der Geräte-ID der HLC.
+
+- **Lokaler Tick (jede lokale Änderung):** `phys = max(now_ms, last.phys)`; ist `phys == last.phys`, `logical = last.logical + 1`, sonst `logical = 0`; `device_id = eigene`.
+- **Empfang einer Fremd-HLC `R`** (mit lokalem `L`, Uhr `N`):
+  `phys = max(N, L.phys, R.phys)`; `phys == L.phys == R.phys` → `logical = max(L.logical, R.logical) + 1`; sonst `phys == L.phys` → `L.logical + 1`; sonst `phys == R.phys` → `R.logical + 1`; sonst `logical = 0`. `device_id = eigene`.
+- **Uhr rückwärts:** `phys = max(now, last.phys)` — die HLC läuft nie rückwärts; ein Wall-Clock-Rücksprung (Sommerzeit, NTP) ändert die Ordnung nicht (NFR-61: 60 s Schräglauf).
+- **Vergleich:** größere `phys_ms` gewinnt; bei Gleichstand größerer `logical`; bei Gleichstand **kleinere Geräte-ID** gewinnt (byteweise, wie §8.7.1 Regel 3). Diese Ordnung ist total und auf beiden Seiten identisch.
+- **Anwenden:** eine Fremd-Änderung mit höherer HLC ersetzt den Wert (und stempelt den lokalen Zähler per Empfangsregel, **ohne** die Datenzeile neu zu stempeln); eine niedrigere oder gleiche wird verworfen (`RejectedStale`). Eine Fahrten-`ride_id`, für die lokal eine Tombstone existiert, wird nie wieder geschrieben (`RejectedTombstoned`).
+- **Die Ersetzungsmeldung** entsteht nur, wenn der ersetzte Wert `origin_device_id == eigene Geräte-ID` trug (§3 CLU-21).
+
+### 4.6 DTO und Commands (`crates/sb-ipc/src/cluster.rs`, serde camelCase, ts-rs)
+
+`ClusterStateDto` bleibt die eine Antwort aller Commands (**kein neuer Command**, die 7 bleiben 7 — Status über `cluster_state`). `ClusterPairedPeerDto` bekommt **ein** Feld:
+
+```jsonc
+"paired": [{
+  "deviceId": "9c1f…", "name": "Pixel 8", "platform": "phone", "pairedAtMs": 1798342697000,
+  "keyPinned": true, "connected": true, "lastSeenAgeMs": 400,
+  "replication": {
+    "state": "current",                                  // current | pending | stale | blocked
+    "pendingCount": 0,                                   // Änderungen, die dieser Peer noch nicht bestätigt hat
+    "lastConvergedAtMs": 1798342697318,                  // null, wenn nie abgeglichen
+    "lastHlc": { "physMs": 1798342697318, "logical": 0, "deviceShortId": "8f3c" },  // null, wenn nie
+    "lastReplaced": { "key": "ftp", "oldValue": "285", "newValue": "292",
+                      "fromDeviceId": "9c1f…", "fromDeviceName": "Pixel 8", "atMs": 1798342697000 }
+  }
+}]
+```
+
+- Neue Typen: `ClusterReplicationDto`, `ClusterHlcDto`, `ClusterReplacedValueDto`; `replication` ist **immer** vorhanden (kein `null`), seine optionalen Felder sind `null`.
+- `replication.state`: `current` = verbunden, `pendingCount == 0`, Digesten gleich; `pending` = verbunden mit ausstehenden Änderungen oder laufendem Abgleich; `stale` = nicht verbunden; `blocked` = letzter Abgleich mit Fehler beendet (Cursor hält den Zustand).
+- `key` ist ein Maschinenwort (`ftp`, `ftpIsDefault`, `startScaleN`, `controlMode`, `audioCountdown`, `audioWorkoutEnd`, `audioNotice`, `maxHrBpm`, `maxHrSource`, `athleteName`); Einheit (`W`, `%`, `bpm`) und Satz (`FTP 292 W replaced 285 W from Pixel 8`) gehören in `ui/src/copy/strings.ts` (PLT-19).
+- ts-rs-Export `cargo run -p sb-ipc --example export_ts` → `ui/src/ipc.generated.ts`; Golden-JSON in `crates/sb-ipc/tests/cluster_json.rs` für beide Formen (`replication` gefüllt, `lastHlc`/`lastReplaced` = `null`); die fünf Fixture-Sätze `ui/tests/fixtures/cluster-state*.json` und `ui/src/fixtures/transport.ts` bekommen das `replication`-Objekt (**Datenpflege, keine Screen-Änderung**) — die bestehenden `Cluster.test.ts`/`app*.test.ts` bleiben grün. `Cluster.ts` bleibt in Karte 2 unberührt.
+
+### 4.7 Backup-Regel (`docs/architecture/full-store-export.md` §9.2/§9.1)
+
+**Entscheidung:** Replikations-Metadaten **wandern mit der Gerätekopie** (Format **3**), weil ein als Kopie restauriertes Gerät sonst seine HLC-Ordnung und seine Tombstones verliert und ältere Werte bzw. gelöschte Fahrten wieder annähme:
+
+- **in das Dokument (neue Sektion `cluster_replication` mit `meta` und `tombstones`, `format_version = 3`):** `cluster_replication_meta`, `cluster_replication_tombstones` — je eine Zeile pro Datensatz mit HLC, Geräte-ID, `local_seq`.
+- **weiter §9.2-exkludiert (geräte-lokal):** `cluster_self`, `cluster_peers` (wie heute: ein Restore klont keine Identität und keine Pins), `cluster_replication_cursors` (Cursor gehören zu Peers, die das restaurierte Gerät nicht hat), `cluster_replication_replaced` (Meldungshistorie **dieser** Installation), OS-Keystore, operationale Zeilen.
+- `format_version` **2 → 3** ist ein echter Formatwechsel (zwei neue Sektionen) — der Writer schreibt 3, der Reader nimmt 1/2/3 und verweigert 4 laut `§9.1`; die Versionstabelle in §9.1 bekommt eine Zeile, `store_export.rs` einen Test mit Meta-/Tombstone-Zeilen (byte-identisch, runde Klammern, keine `cursors`/`replaced` im Dump) und `format_version` = 3. Karte 2 trägt das in **demselben Commit** wie die Migration (`§9.2`: „A new table is added to the document (or to this exclusion rule) in the same commit that creates it").
+
+---
+
+## 5. Test- und Beweisstrategie
+
+**Grundsatz:** keine echten Netzaufrufe in CI, keine echten Geräte; der Abgleich im Test läuft über `127.0.0.1:0` (wie `two_nodes.rs`) oder über Fake-Ports; UI-Tests/Playwright erst im UI-Schnitt (Karte 3, gated).
+
+**Karte 2 (Kern):**
+
+- **`sb-cluster` Unit-Tests (`replication.rs`)**: HLC-Tick/Empfang (inkl. Rücksprung der Wall-Clock), Vergleich (gleiche `(phys, logical)` → kleinere Geräte-ID gewinnt, beidseitig gleich), Chunk-Grenzen (`REP_CHUNK_RAW_BYTES = 1900` → jeder `RepChunk` ≤ 4096 Byte), Reassembly, `rep`-Mismatch → `Refuse`.
+- **`sb-adapter-store/tests/cluster_replication.rs`**: Migration 0036 auf einer 0035-DB; `CURRENT_SCHEMA_VERSION == 36`; `seed_missing_meta` stempelt Fahrten, zehn Settings, geplante Einträge, Templates mit `(0,0,device_id)` und fortlaufender `local_seq`; Meta/Tombstone/Cursor/Replaced-CRUD; `ON DELETE CASCADE` beim Unpair; `pending_count` gegen `peer_acked_local_seq`; Digest-Zählung; Backup-Format-3-Roundtrip (inkl. `cluster_replication`-Sektion, ohne `cursors`/`replaced`/`cluster_peers`) und Reader-Verweigerung für `format_version` 4.
+- **`sb-cluster/tests/two_nodes.rs` — acht neue Fälle** (zwei `ClusterService`, je eigener Temp-Store, injizierte Discovery, `StepClock`, Loopback):
+  1. **Erstkontakt kopiert alles:** Paar ohne Vorgeschichte; danach beide Stores dieselben Fahrten, Settings-Werte, Template-Dateien, geplanten Einträge, `pendingCount == 0`.
+  2. **Online-Änderung kommt an:** Einstellung auf A ändern → B sieht den Wert und `current`.
+  3. **Gleichzeitige Änderung desselben Skalars** (A und B offline auf denselben Schlüssel) → Konvergenz auf den Tie-Break-Gewinner, identisch auf beiden Seiten, **keine** Meldung auf der Seite, deren Wert gewonnen hat, genau eine `lastReplaced`-Zeile auf der Seite, deren **eigener** Wert ersetzt wurde.
+  4. **Gelöschte Fahrt kehrt nicht zurück:** A löscht, B erhält den Tombstone und löscht; ein erneutes `upsert` derselben `ride_id` bleibt abgelehnt.
+  5. **Offline geänderte Werte konvergieren bei Rückkehr:** Kanal zu, beide ändern, Kanal auf → beide Stores gleich, beide `current`.
+  6. **Neustart behält die Pending-Menge:** Dienst neu öffnen (neuer `ClusterService` auf demselben Store) → `pendingCount`, `peer_acked_local_seq`/`peer_applied_seq` unverändert, Abgleich nimmt ab dem Cursor wieder auf.
+  7. **Unpair trennt sofort:** `cluster_unpair` → keine weiteren `Rep*`-Frames, Cursor-Zeile weg, Gegenseite `refused`, ihre Daten vollständig (Fahrten, Settings, Templates, Plan, Cursor).
+  8. **Versions-Mismatch schreibt nichts:** `proto` 1 vs. 2 und `data` 35 vs. 36 und `rep` 1 vs. 2 → `Refuse` mit Grund, Zeilenzahlen vor/nach gleich, lokaler Store weiter lesbar.
+- **`sb-app` Use-Case-Tests** (`cluster_replication.rs`): `PeerReplicationState` → View/DTO-nahe Felder (`state`, `pendingCount`, `lastConvergedAtMs`, `lastHlc`, `lastReplaced`), Ersetzungslogik (nur eigene Werte melden), `hlc`-Kurz-ID.
+- **`sb-ipc`**: Golden-JSON der drei neuen DTOs + `ClusterStateDto` mit/ohne `lastReplaced`; `export_ts` reproduziert `ui/src/ipc.generated.ts` byte-gleich.
+- **Gates**: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test -p sb-cluster -p sb-ports -p sb-app -p sb-adapter-store -p sb-ipc`, `cargo llvm-cov`-Floor ≥ 80 % Linien (`sb-domain`, `sb-ports`, `sb-app`), `scripts/check-architecture.sh` (+ `--self-test`), `scripts/check-licences.py`, `scripts/check-command-registry.py`, UI: `npm test`, `check-tokens.py`, `check-component-coverage.py` (alle unveränderten Tests grün — Fixtures tragen das neue Feld).
+
+**Karte 3 (UI, gated):** DOM-Tests je Zustand (`current`, `pending` mit Zahl, `stale`, `blocked`, `lastReplaced` gesetzt), Wortlaute aus DSN-10 (`reconverged 2 s ago · FTP 292 W replaced 285 W from Pixel 8`, `Rides append-only, never merged · deletions are tombstones · HLC 10:42:07.318, tie-break 8f3c`, `0 pending`), Sechs-Breiten-Gate `ui/e2e/cluster.spec.ts` über neue Fixture-Sätze. Kein Netzwerk.
+
+**Manuelle Operator-Abnahme** (am Ende von Karte 4, Checkliste im Release-Body): Laptop + Android im selben WLAN, paaren, je eine Fahrt aufnehmen und eine Einstellung ändern → beide Geräte zeigen dieselbe Fahrt, denselben FTP; Flugmodus auf einem Gerät, dort eine Fahrt aufnehmen und einen Wert ändern, zurück → beide gleich; eine Fahrt auf einem Gerät löschen → auf dem anderen weg; Unpair → Gegenseite behält alles.
+
+---
+
+## 6. Plan-Cuts und Deviations (bewusst, kein Requirement-Eingriff)
+
+1. **Geplante Workouts als Menge, Schlüssel `(workout_id, planned_on)`** — `planned_entries.id` ist ein lokaler AUTOINCREMENT und keine geräteübergreifende Identität. Ein doppelter Eintrag desselben Workouts am selben Tag konvergiert zu **einem** Eintrag (§8.10 beschreibt eine Liste, keine Dubletten).
+2. **Fahrten-Konflikt = keep local + Log:** gleiche `ride_id`, abweichender Digest → lokale Kopie bleibt, der Fall steht im Log; es gibt keinen Merge und keinen Teilschreibvorgang (DATA-02: Fahrten sind unveränderlich, es gibt nichts zu mergen).
+3. **`CLUSTER_PROTOCOL_VERSION` 1 → 2:** v0.1.22-Geräte werden mit `protocol version` abgelehnt (PLT-13 verlangt genau das). Heißt: nach dem Update ist ein gemischter Betrieb nicht möglich — beide Geräte brauchen die neue Version.
+4. **Geräte-lokale Settings bleiben lokal:** `remembered_devices`, `source_priority`, `trainer_gear_watts`, `last_ridden`, `library_seed` beschreiben die Radios/Geräte **dieses** Geräts und werden nicht repliziert; CLU-20's „settings" sind die zehn Spalten der `settings`-Zeile (FTP/Zonen-Grundlage, Max HR, Start-Skala, Modus, Audio, Athletenname).
+5. **Kein Tombstone-GC in diesem Schnitt** (Q60): Tombstones bleiben; die Tafel wächst langsam (eine Zeile je gelöschter Datensatz, ~100 Byte).
+6. **CLU-23-UI hinter DSN-10-Freigabe** (Q59): Karte 3 startet erst nach Freigabe; die UI zeigt nur den REPLICATION-Teil der DSN-10-Frames, nicht MEMBERS/QUORUM/LEASES (es gibt keine Session).
+7. **Kein neuer Command:** Replikationsstatus reist in `cluster_state`; der Abgleich startet automatisch mit dem `Accepted`-Kanal. Kein „Sync now", kein manueller Cursor-Reset.
+8. **Kein neues Crate, keine neue Dependency:** Wiederverwendung von `serde_json` (sb-cluster), `sha2` (sb-cluster), `rusqlite`/`serde_json` (Store). Hex statt base64 für die Chunks, weil `base64` keine Dependency von `sb-cluster` ist und `REP_CHUNK_RAW_BYTES = 1900` auch hexkodiert unter 4096 Byte bleibt.
+9. **`format_version` 2 → 3:** die zwei neuen Backup-Sektionen sind ein echter Formatwechsel (§4.7); der Reader nimmt 1/2/3.
+10. **History-Wortwelt unberührt:** `local only`/`pending`/`synced`/`not synced` bleiben, wie sie sind; die Frage, welches Wort eine per Cluster angekommene Fahrt trägt, ist **Q61**.
+
+---
+
+## 7. Karten 2–4, Abhängigkeiten, Risiken
+
+### 7.1 Die Kartenreihenfolge (jede Karte liest nur ihren Body + diesen Plan auf `main`)
+
+| # | Karte | Hängt ab von | Liefert |
+|---|---|---|---|
+| 1 | **Plan: Cluster-Sync Replikation — Spec + Vertrag** (diese Karte) | — | `docs/planning/cluster-sync-plan.md`, `docs/planning/cluster-sync-questions.md` |
+| 2 | **Impl: Cluster-Sync Replikation Kern (headless)** — `crates/sb-cluster/src/{replication.rs,protocol.rs,service.rs}`, `crates/sb-ports/src/cluster_replication.rs` (+ `cluster.rs` Snapshot), `crates/sb-app/src/cluster_replication.rs`, `crates/sb-ipc/src/cluster.rs` (DTO + ts-rs), Migration `0036_cluster_replication.sql`, `crates/sb-adapter-store/src/{cluster_replication.rs, …}` (Aufrufe in den Schreib-/Löschpfaden), `full-store-export.md` §9.1/§9.2 (`format_version` 3), `docs/architecture/README.md`, Tests §5 | 1 | §4.1–§4.7, §5 Karte 2 |
+| 3 | **Impl: Cluster-Sync Replikationsstatus UI (CLU-23)** — `ui/src/screens/Cluster.ts/.css` REPLICATION-Abschnitt (eine Zeile je gepaartem Peer: Zustandswort, `<n> pending`, `letzte Konvergenz`), `reconverged`-Kopfzeile bei `lastReplaced`, HLC-Zeile, `WHAT TRUST MEANS` ohne „Rides and settings do not move yet", Strings, Fixtures, DOM-Tests, Playwright-Sechs-Breiten-Gate | 2 **und DSN-10-Freigabe (Q59)** | §3 CLU-23, §5 Karte 3 |
+| 4 | **Release** — nächste Version **v0.1.23**: Linux-Assets (tar.gz + AppImage je `.sha256`) + signiertes APK (**StatsBiker-Release-Key, nie wechseln**), Changelog, Operator-Checkliste §5 | 3 | Release-PR/Tag, Assets, Abnahme |
+
+Die Kanten sind echte Abhängigkeiten: Karte 3 braucht das DTO/`ipc.generated.ts` aus 2 **und** die DSN-10-Freigabe; Karte 4 braucht den grünen UI-Schnitt. Fällt Q59 negativ aus, bleibt der Kern headless auf `main` (Feature trägt die Daten, der Screen bleibt beim MVP-Stand) und Karte 4 kann als **headless Release** gezogen werden — die Replikation selbst ist nicht DSN-10-gated, nur der Screen.
+
+### 7.2 Risiken und offene Punkte
+
+| Risiko | Auswirkung | Umgang |
+|---|---|---|
+| **Frame-Größe 4 KiB vs. Fahrtsamples** | eine Stunde mit 1-Hz-Samples ≈ 100–400 KB → ~60–200 Chunks; ein `RepRecord`-Kopf + Chunk muss sicher unter 4096 Byte bleiben | `REP_CHUNK_RAW_BYTES = 1900` (hex 3800 + Kopf), Test misst jeden `RepChunk` ≤ `CLUSTER_MAX_FRAME_BYTES`; Abgleich läuft in der Cluster-Lane, Fortschritt ist der Cursor (kein Riesenpuffer im Speicher — chunkweise aus dem Store lesen) |
+| **HLC-Uhr / Wall-Clock-Rücksprung** | eine rückwärts springende Systemuhr könnte sonst ältere Änderungen gewinnen lassen | `phys = max(now, last.phys)`; HLC läuft nie rückwärts; Einheitstest mit negativem Zeitsprung; NFR-61 (60 s Schräglauf) bleibt erfüllt |
+| **Tombstone-Wachstum** | die Tafel wächst monoton; ein GC birgt das Risiko der Wiederauferstehung | kein GC in diesem Schnitt (Q60); Zeile ≈ 100 Byte; Option (b) in Q60 nennt Horizont + bestätigte Cursor |
+| **Wechselwirkung mit dem Intervals.icu-Sync-Status** | eine per Cluster angekommene Fahrt hat auf dem Empfänger keinen Upload-Zustand; History-Wort `local only` ist dort streng genommen nicht mehr richtig (PLT-05) | Replikation liest/schreibt **keine** `sync_*`-Tabelle, kein Upload wird ausgelöst; Wortfrage als **Q61** gestellt, nicht still geändert |
+| **Migration 0036 vs. offene PRs** | Kollision der Migrationsnummer | Stand 2026-12-27: `main` endet bei 0035, `gh pr list --state open` = leer → 0036 frei; Karte 2 prüft vor dem Push erneut `git log origin/main -- crates/sb-adapter-store/migrations/` |
+| **Erstkontakt großer Stores** | ein voller Store (viele Fahrten) sendet alles auf einmal; langer Lauf über mehrere Minuten | Cursor statt Sitzung: Abriss setzt ab dem letzten `RepAck` fort; `pendingCount` zeigt den Fortschritt; kein Timeout, der den Abgleich abbricht |
+| **Template-Dateien sind keine DB-Zeilen** | Restore/Backup und Replikation müssen Datei + Meta zusammen halten | Nutzlast = Dateibytes, Digest = SHA-256, Atomik über „Datei schreiben, dann Meta/Tombstone in einer Transaktion"; Test mit zwei Templates und einer Löschung |
+| **Restore einer Gerätekopie** | ein restauriertes Gerät hat neue Identität und leere Trust-Liste, aber Meta/Tombstones aus dem Backup | §4.7: Meta/Tombstones reisen mit (Format 3), Cursor/Trust nicht; Test: nach Restore + neuem Pairing wird der ganze Store gesendet und keine gelöschte Fahrt kehrt zurück |
+| **Zwei Geräte, gemischte Versionen** | v0.1.22 lehnt proto 2 ab (`protocol version`) | gewollt (PLT-13), im Changelog und in der Release-Checkliste genannt |
+| **`sb-cluster` bekommt mehr Verantwortung** | Engine + Store-Port + Protokoll in einem Slot — Größe der Karte 2 | Zuschnitt ist „ein Schnitt, headless, mit Tests"; die UI ist eine eigene Karte; die Karte 2 ändert keine bestehende Sync-/Ride-Logik außer den Aufrufen von `record_local_change` in den Schreibpfaden |
+
+---
+
+## 8. Quellen der Mechanismus-Prüfung (Stand 2026-12-27, alles aus `origin/main` `1f86d26`)
+
+| Frage | Quelle | Ergebnis |
+|---|---|---|
+| Frame-Limit und Kodierung | `crates/sb-ports/src/cluster.rs:54` (`CLUSTER_MAX_FRAME_BYTES = 4096`), `crates/sb-cluster/src/protocol.rs` (`write_frame`/`read_frame`: 2-Byte-Länge + JSON, `#[serde(tag="frame", rename_all="snake_case")]`) | Chunking nötig; `RepChunk` mit 1900 Rohbytes = 3800 Hex-Zeichen passt |
+| Protokollversion | `CLUSTER_PROTOCOL_VERSION = 1` (`sb-ports/src/cluster.rs:29`), `Hello { proto, data, device_id, name, platform, port, intent }` | `proto = 2`, `data = 36`; Refusal-Wörter bleiben die fünf |
+| Trust-Kanal | `crates/sb-cluster/src/service.rs` (Keepalive 1 s, Auto-Rejoin 2 s, `Accepted` nach Rejoin), `tests/two_nodes.rs` (13 Fälle, u. a. „nichts nach `Refuse`") | `Rep*` nur nach `Accepted`; Erweiterung der bestehenden Suite |
+| Store-Schema | Migrationen 0001–0035; `settings` eine Zeile zehn Spalten (0001/0016/0019); `planned_entries (id AUTOINCREMENT, workout_id, planned_on)` (0011); Fahrten insert-only (0002-Trigger, ADR-0004), `ride_deletions` (0018, `reason IN ('athlete','retention')`), Trigger-Bedingung (0024); Templates = `<data-dir>/workouts/<id>.json` (WKT-01, `sb-adapter-store/src/templates.rs`) | Entitäts-IDs und Löschpfade wie in §4.3; keine neue Tabelle für Templates nötig |
+| Backup | `docs/architecture/full-store-export.md` §9.1/§9.2 (`format_version` 2, drei Exclusion-Arten, „A new table is added … in the same commit") | §4.7: Format 3 mit `cluster_replication.meta`/`tombstones` |
+| Architektur-Regeln | `scripts/arch-rules.py` (`sb-cluster` L3, externals inkl. `sha2`, `std::net`/`TcpStream` erlaubt; `sb-ports` ohne serde; `sb-app` = `thiserror`; `sb-adapter-store` = `rusqlite, serde, serde_json`) | keine neue Crate/Dependency; Digest in `sb-cluster` |
+| Lizenzen/§13 | `docs/requirements.md` §13.2 (Automerge 0.12.0 MIT, Loro 1.20.0 MIT, yrs 0.28.2 MIT, Yjs 13.6.33 MIT — Stand 2026-12-04); `scripts/check-licences.py` (Candidates werden gemeldet, nicht erzwungen) | geprüft und begründet verworfen (§3 PLT-20) |
+| Requirements | CAP-08 CLU-20…CLU-23, CAP-07 PLT-05/06/08/13/17/20, §8.7 (§8.7.1 Regel 3 Tie-Break), §13.1–§13.3, §4 DSN-10, §11 Q15–Q23 (offen, unberührt), §6 NFR-32/56/57/60/63/61 | in §3 abgebildet |
+| Design | `docs/penpot/dsn-10-cluster.md` (REPLICATION-Tabelle, `reconverged`-Frame: `reconverged 2 s ago · FTP 292 W replaced 285 W from Pixel 8`, `0.2 s ago · 0 changes · current`, `Rides append-only, never merged · deletions are tombstones · HLC 10:42:07.318, tie-break 8f3c`; `proposal`-/`claim conflict`-Frames sind Session-Themen), `docs/penpot/dsn-13-pairing.md` | Wortlaute in §4.6/§5; DSN-10 hat keine Freigabe → Q59 |
+| Offene PRs / Migration | `gh pr list --state open` am 2026-12-27: leer; `gh pr view` nicht nötig | 0036 frei |
+
+---
+
+## 9. PR-Body der Plan-Karte (docs-only)
+
+- **Was:** zwei neue Dokumente — `docs/planning/cluster-sync-plan.md` (dieser Plan) und `docs/planning/cluster-sync-questions.md` (Q58–Q61). Kein Code, keine Kanban-Karten, keine Penpot-/Requirement-/Style-Guide-/Roadmap-Änderung.
+- **Entscheidungen im Plan:** Replikation in `sb-cluster` (Modul, keine neue Crate/Dependency), Port `sb-ports/src/cluster_replication.rs`, Store-Migration `0036_cluster_replication.sql` (vier Tabellen), Wire-Protokoll `proto 2` mit fünf `Rep*`-Frames und Chunking (`REP_CHUNK_RAW_BYTES = 1900`), HLC-Definition + Vergleichsregel, LWW je `settings`-Spalte, Fahrten append-only, Tombstones, `ClusterStateDto` um `replication` je Peer erweitert, **kein neuer Command**, Backup `format_version` 3 mit `cluster_replication.meta`/`tombstones`.
+- **Plan-Cuts:** §6 (u. a. geplante Einträge als Menge, Fahrten-Konflikt = keep local, `proto` 1 → 2, geräte-lokale Settings, kein Tombstone-GC, CLU-23-UI hinter DSN-10, History-Wortwelt unberührt).
+- **Offene Fragen (Q58–Q61):** PLT-20-Lesart (§13.2 nur Session-State?), DSN-10-Freigabe für die CLU-23-UI, Tombstone-GC, History-Wort für eine per Cluster angekommene Fahrt.
+- **Quellen-URLs:** crates.io/crates/loro, crates.io/crates/automerge, github.com/y-crdt/y-crdt, github.com/loro-dev/loro, github.com/automerge/automerge (nur als geprüfte §13.2-Kandidaten genannt).
+- **Gates:** docs-only; GitHub Actions ist das Gate (keine lokale Voll-CI), alle Checks grün einschließlich `coverage (80 % line gate)` und `coverage/coveralls`.
+- **follow-up:** keiner in diesem PR (die Kartenschöpfung 2–4 macht der Orchestrator nach der Freigabe; Q58–Q61 stehen in `cluster-sync-questions.md`).
