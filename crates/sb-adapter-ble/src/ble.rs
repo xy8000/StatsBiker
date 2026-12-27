@@ -500,7 +500,29 @@ async fn handle(
             if control_link {
                 set_state(state, DeviceState::Connecting);
             }
-            match connect(worker.radio.as_ref(), &id, shutdown).await {
+            // A reconnect of the same device replaces its link: close the old
+            // one BEFORE the fresh connect. Closing it afterwards would tear
+            // down the just-connected link and its notification pump (#467).
+            if let Some(index) = worker.links.iter().position(|link| link.id == id) {
+                let old = worker.links.remove(index);
+                let _ = worker.radio.disconnect(old.id.as_str()).await;
+            }
+            let mut outcome = connect(worker.radio.as_ref(), &id, shutdown).await;
+            if let Err(error) = &outcome
+                && is_radio_transport_error(error)
+            {
+                // A bluez/d-bus failure (e.g. `bluetoothd` restarted or the
+                // adapter was power-cycled) leaves every cached adapter /
+                // peripheral proxy dead. Rebuild the radio stack once and
+                // retry instead of retrying against the same dead objects.
+                let _ = worker.radio.reset().await;
+                // Reset invalidates every cached link (a restarted bluetoothd
+                // drops all connections); the remaining devices re-arm through
+                // their own ladders.
+                worker.links.clear();
+                outcome = connect(worker.radio.as_ref(), &id, shutdown).await;
+            }
+            match outcome {
                 Ok((new_link, caps)) => {
                     // A sensor connects beside the trainer (DEV-02); only a
                     // second connect of the same device replaces its link.
@@ -515,7 +537,9 @@ async fn handle(
                         worker.sensor_ids.push(new_link.id.clone());
                     }
                     worker.links.push(new_link);
-                    set_state(state, DeviceState::Ready);
+                    if control_link {
+                        set_state(state, DeviceState::Ready);
+                    }
                     Reply::Caps(caps)
                 }
                 Err(e) => {
@@ -601,6 +625,14 @@ async fn handle(
 
 fn no_trainer() -> PortError {
     PortError::Disconnected("no trainer connected".into())
+}
+
+/// A transport-level failure that invalidates every cached BlueZ proxy:
+/// `bt_error` maps a bluez/d-bus error to `Disconnected("ble: …")`, the call
+/// wrapper maps a wedged radio to `Timeout`; both are rebuilt by
+/// `Radio::reset` before the next connect attempt.
+fn is_radio_transport_error(error: &PortError) -> bool {
+    matches!(error, PortError::Disconnected(_) | PortError::Timeout(_))
 }
 
 /// Whether connecting `id` drives the port's one control link (DEV-04): a

@@ -292,6 +292,9 @@ pub struct ReconnectJob {
     pub at: Millis,
     pub mono_at: Millis,
     pub at_epoch_ms: i64,
+    /// The ladder generation this attempt belongs to: a late completion of an
+    /// ended ladder must never touch the device's current ladder (#467).
+    pub generation: u64,
     /// The target to re-apply once control is back (the 20 % hold while
     /// paused); `None` in SIM, on a read-only trainer and with no target.
     pub reapply_target: Option<Watt>,
@@ -579,6 +582,10 @@ struct RunningWorkout {
     /// ladder, so one device never delays another's attempt. Empty until a
     /// device drops.
     reconnects: Vec<DeviceReconnect>,
+    /// Monotonic generation counter for the reconnect ladders (#467): every
+    /// armed ladder gets a fresh generation so a completion from an ended
+    /// ladder is recognised as stale instead of bumping the new one.
+    reconnect_generation: u64,
     /// Ride time of the last successful sensor reconnect per device (DEV-07,
     /// NTC-01): a sensor that was just reconnected but still sends nothing
     /// gets one fresh stale window before its ladder arms again — a connect
@@ -746,6 +753,11 @@ struct DeviceReconnect {
     /// at or after it proves the device is delivering again and ends the
     /// ladder (NTC-01).
     armed_at: Millis,
+    /// The ladder's generation (see [`RunningWorkout::reconnect_generation`]).
+    generation: u64,
+    /// Whether this is the control device's ladder (a block boundary hurries
+    /// it; a new interval needs the trainer back before the backoff expires).
+    control: bool,
 }
 
 /// The plan time at which `block_index` starts: the sum of the durations of
@@ -782,10 +794,34 @@ impl RunningWorkout {
             .any(|entry| &entry.device == device && entry.ladder.is_active())
     }
 
-    /// The ladder of `device` finished (connected or no device left to try):
-    /// drop it from the ride's set.
+    /// The ladder of `device` finished (connected or recovered on its own):
+    /// reset it (attempts back to zero) and drop it from the ride's set.
     fn end_ladder(&mut self, device: &DeviceId) {
+        if let Some(entry) = self
+            .reconnects
+            .iter_mut()
+            .find(|entry| &entry.device == device)
+        {
+            entry.ladder.succeeded();
+        }
         self.reconnects.retain(|entry| &entry.device != device);
+    }
+
+    /// Whether the control device's reconnect ladder is active right now.
+    fn control_reconnecting(&self) -> bool {
+        self.reconnects
+            .iter()
+            .any(|entry| entry.control && entry.ladder.is_active())
+    }
+
+    /// A new interval wants the trainer back: shorten the control ladder's
+    /// wait so its next attempt is due immediately (#467, DEV-07).
+    fn hurry_control_reconnect(&mut self, mono_now: Millis) {
+        for entry in self.reconnects.iter_mut() {
+            if entry.control {
+                entry.ladder.hurry(mono_now);
+            }
+        }
     }
 
     /// Record that a sensor's reconnect connected at `at` (ride time): its
@@ -967,6 +1003,10 @@ impl RunningWorkout {
             // (§8.9). The re-base is committed here, at the boundary, so the
             // write below and every later snapshot read the new base.
             self.apply_pending_ftp();
+            // #467: a new interval needs the trainer back. Shorten the control
+            // ladder's backoff so the attempt runs in this tick instead of
+            // waiting out up to 15 s.
+            self.hurry_control_reconnect(Millis::from_millis(clock.monotonic_millis() as i64));
         }
 
         // `plan` is re-borrowed below: the FTP re-base is a `&mut self` and the
@@ -1000,7 +1040,16 @@ impl RunningWorkout {
         if self.ride.mode() != ControlMode::Erg || !self.ride.control_enabled() {
             return None;
         }
-        self.ride.prepare_target_intent(desired, now).ok().flatten()
+        // The target intent is always recorded (the reconnect re-applies it
+        // from the setpoint), but while the control link is reconnecting the
+        // write is not sent into the void: the reconnect's own re-apply path
+        // delivers this new interval's target once control is back.
+        let ticket = self.ride.prepare_target_intent(desired, now).ok().flatten();
+        if self.control_reconnecting() {
+            None
+        } else {
+            ticket
+        }
     }
 
     /// Execute one prepared target ticket immediately through a trainer port
@@ -1875,15 +1924,21 @@ impl SessionHost {
         for metric in Metric::ALL {
             let from = before.get(metric);
             let to = after.get(metric);
-            if from.is_some() && from != to {
+            // A failover is a move to another resolved source. A source that
+            // simply went away (reconnecting or lost, no fallback ready) is a
+            // gap, not a source switch: recording `to: None` would hide every
+            // later sample of that source from the export timeline.
+            if let (Some(from), Some(to)) = (from, to)
+                && from != to
+            {
                 let at = running.ride.ride_time(clock);
                 running.record_intervention(
                     log,
                     at,
                     InterventionKind::SourceSwitch {
                         metric,
-                        from: from.cloned(),
-                        to: to.cloned(),
+                        from: Some(from.clone()),
+                        to: Some(to.clone()),
                     },
                 )?;
             }
@@ -2446,11 +2501,7 @@ impl SessionHost {
         let resolved = ResolvedSources::resolve(devices, &settings.source_priority);
         for (device, _) in stale_source_metrics(running.ride.samples(), now.as_millis(), &resolved)
         {
-            let is_control = devices
-                .get(&device)
-                .is_some_and(|entry| entry.role == DeviceRole::Control);
-            if !is_control
-                && devices.get(&device).is_some()
+            if devices.get(&device).is_some()
                 && !to_arm.contains(&device)
                 && !running.reconnected_within_stale_window(&device, now)
             {
@@ -2475,27 +2526,32 @@ impl SessionHost {
             }
             let mut ladder = ReconnectLadder::new();
             ladder.start(mono_at);
+            running.reconnect_generation = running.reconnect_generation.wrapping_add(1);
+            let generation = running.reconnect_generation;
             running.reconnects.push(DeviceReconnect {
                 device: device.clone(),
                 ladder,
                 armed_at: now,
+                generation,
+                control: entry.role == DeviceRole::Control,
             });
             // DEV-06, NFR-06: a link that just dropped is why its sources are
-            // silent — the gap reads `link_lost`, not `no_sample`. A strap the
-            // link still holds but that stopped notifying stays `no_sample`
-            // (ADR-0013).
-            if entry.role == DeviceRole::Control || link_lost.contains(&device) {
+            // silent — the gap reads `link_lost`, not `no_sample`. A device the
+            // link still holds but that stopped notifying (the silent drop) or
+            // that the port still reports Ready stays `no_sample` (ADR-0013).
+            if link_lost.contains(&device) || entry.state == DeviceState::Lost {
                 running.ride.note_link_lost(&device);
             }
             let _ = devices.transition(&device, DeviceState::Reconnecting, at_epoch_ms);
         }
     }
 
-    /// End the reconnect ladder of every reconnecting sensor that is sending
+    /// End the reconnect ladder of every reconnecting device that is sending
     /// again (NTC-01, DEV-07): the first fresh sample resolves its standing
     /// notice and puts the device back to `ready` without inventing an attempt
-    /// row — the sensor came back on its own. The control device's ladder is
-    /// never ended here: its state is driven by the port (sync_control_state).
+    /// row — the device came back on its own (the SIM→ERG / device-sends-again
+    /// path included). The ladder resets to `attempts_made = 0`, so the next
+    /// disturbance starts at 1 s again (#467).
     fn settle_recovered_sources(&mut self, clock: &dyn ClockPort) {
         let Self {
             running, devices, ..
@@ -2509,9 +2565,6 @@ impl SessionHost {
             .iter()
             .filter(|entry| {
                 entry.ladder.is_active()
-                    && !devices
-                        .get(&entry.device)
-                        .is_some_and(|device| device.role == DeviceRole::Control)
                     && source_is_fresh(running.ride.samples(), now_ms, &entry.device)
                     && latest_sample_at(running.ride.samples(), &entry.device)
                         .is_some_and(|at| at >= entry.armed_at)
@@ -2567,9 +2620,9 @@ impl SessionHost {
         };
         let Some(attempt_no) = running
             .reconnects
-            .iter()
+            .iter_mut()
             .find(|entry| &entry.device == device_id)
-            .and_then(|entry| entry.ladder.next_attempt())
+            .and_then(|entry| entry.ladder.begin_attempt(mono_now))
         else {
             return;
         };
@@ -3108,6 +3161,7 @@ impl SessionHost {
             audio_notice,
             pending_signals: Vec::new(),
             reconnects: Vec::new(),
+            reconnect_generation: 0,
             reconnected_at: Vec::new(),
             reconnect_attempts: Vec::new(),
         });
@@ -3411,6 +3465,7 @@ impl SessionHost {
             audio_notice: self.settings.audio_notice,
             pending_signals: Vec::new(),
             reconnects: Vec::new(),
+            reconnect_generation: 0,
             reconnected_at: Vec::new(),
             reconnect_attempts: Vec::new(),
         });
@@ -3597,6 +3652,7 @@ impl SessionHost {
             audio_notice,
             pending_signals: Vec::new(),
             reconnects: Vec::new(),
+            reconnect_generation: 0,
             reconnected_at: Vec::new(),
             reconnect_attempts: Vec::new(),
         });
@@ -4233,14 +4289,15 @@ impl SessionHost {
         let now = running.ride.ride_time(clock);
         let at_epoch_ms = clock.epoch_millis() as i64;
         let mut jobs = Vec::new();
-        for reconnect in running.reconnects.iter() {
-            if !reconnect.ladder.is_active() || !reconnect.ladder.is_due(mono_now) {
-                continue;
-            }
-            let Some(attempt_no) = reconnect.ladder.next_attempt() else {
+        for reconnect in running.reconnects.iter_mut() {
+            // Reserve the attempt: while a job is in flight the ladder stays
+            // quiet, so the 1 Hz tick cannot queue a second job for the same
+            // attempt (#467).
+            let Some(attempt_no) = reconnect.ladder.begin_attempt(mono_now) else {
                 continue;
             };
             let device_id = reconnect.device.clone();
+            let generation = reconnect.generation;
             let delay_ms = reconnect_delay_ms(attempt_no);
             let entry = devices.get(&device_id).cloned();
             let name = entry
@@ -4266,6 +4323,7 @@ impl SessionHost {
                 at: now,
                 mono_at: mono_now,
                 at_epoch_ms,
+                generation,
                 reapply_target,
             });
         }
@@ -4283,6 +4341,8 @@ impl SessionHost {
         ports: &mut SessionPorts<'_>,
     ) -> Result<(), AppError> {
         {
+            let clock = ports.clock;
+            let mono_now = Millis::from_millis(clock.monotonic_millis() as i64);
             let Self {
                 running,
                 devices,
@@ -4293,6 +4353,21 @@ impl SessionHost {
             let Some(running) = running.as_mut() else {
                 return Ok(());
             };
+            // A completion is only valid for the ladder that produced it:
+            // when the ladder already ended (the device came back on its own)
+            // or a fresh ladder was armed (a second disturbance), the late
+            // answer must not bump the current attempt count or schedule its
+            // backoff (#467).
+            let current = running.reconnects.iter().any(|entry| {
+                entry.device == job.device_id
+                    && entry.generation == job.generation
+                    && entry.ladder.is_active()
+                    && entry.ladder.next_attempt() == Some(job.attempt_no)
+            });
+            if !current {
+                return Ok(());
+            }
+            let at_now = running.ride.ride_time(clock);
             let capabilities = match result.connect {
                 Ok(capabilities) => capabilities,
                 Err(error) => {
@@ -4308,8 +4383,8 @@ impl SessionHost {
                         ReconnectFailure::from_error(
                             &job.device_id,
                             job.attempt_no,
-                            job.at,
-                            job.mono_at,
+                            at_now,
+                            mono_now,
                             job.delay_ms,
                             &error,
                             false,
@@ -4332,8 +4407,8 @@ impl SessionHost {
                     ReconnectFailure::from_error(
                         &job.device_id,
                         job.attempt_no,
-                        job.at,
-                        job.mono_at,
+                        at_now,
+                        mono_now,
                         job.delay_ms,
                         &error,
                         false,
@@ -4362,7 +4437,7 @@ impl SessionHost {
             if job.holds_control {
                 match running
                     .ride
-                    .complete_reapply(job.reapply_target, result.reapply, job.at)
+                    .complete_reapply(job.reapply_target, result.reapply, at_now)
                 {
                     Ok(written) => {
                         target_reapplied = written;
@@ -4390,8 +4465,8 @@ impl SessionHost {
                             ReconnectFailure::from_error(
                                 &job.device_id,
                                 job.attempt_no,
-                                job.at,
-                                job.mono_at,
+                                at_now,
+                                mono_now,
                                 job.delay_ms,
                                 &error,
                                 control_reacquired,
@@ -4409,12 +4484,12 @@ impl SessionHost {
 
             running.end_ladder(&job.device_id);
             if !job.holds_control {
-                running.note_reconnected(&job.device_id, job.at);
+                running.note_reconnected(&job.device_id, at_now);
             }
             running.reconnect_attempts.push(ReconnectAttempt {
                 device: job.device_id,
                 attempt: job.attempt_no,
-                at: job.at,
+                at: at_now,
                 delay_ms: job.delay_ms,
                 outcome: ReconnectOutcome::Connected,
                 control_reacquired,
@@ -4570,6 +4645,13 @@ impl SessionHost {
         running.record_plan_offset(ride_time.as_millis(), plan_start - ride_time.as_millis());
         running.signal_tracker.skip_block();
         running.last_executed = Some(target);
+        // #467: a new interval wants the trainer back now and its target on
+        // the trainer; the reconnect's re-apply carries it when the control
+        // link is still reconnecting.
+        running.hurry_control_reconnect(Millis::from_millis(ports.clock.monotonic_millis() as i64));
+        if running.control_reconnecting() {
+            ticket = None;
+        }
         // The row carries the destination block's index: `block_index` was
         // just moved to it.
         running.record_intervention(ports.log, ride_time, InterventionKind::NextBlock)?;
