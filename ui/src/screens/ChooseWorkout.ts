@@ -33,10 +33,14 @@
 //     operator decision 2026-12-20) and the estimate block: duration and total
 //     work in kJ, no load figure (Q18 = a; WKT-09);
 //   - `Choose` (tap 2) — ButtonPrimary at the end of the detail block, after
-//     the estimate block (ISSUE-439; the compact screen has no footer bar any
-//     more) — which emits ONE routed `sb-action`
+//     the estimate block (ISSUE-439; the compact screen has no action footer
+//     bar any more) — which emits ONE routed `sb-action`
 //     `{ name: "choose", route: "preRide", workoutId }` (PLT-15). Wide (L01)
 //     keeps its primary in the LaptopShell footer (ISSUE-270).
+//   - the phone tab bar (`<sb-tab-bar active="workouts">`, UI-24, ISSUE-458)
+//     as the last flow child of the compact composition, pinned to the bottom
+//     by the shared `.sb-compact-footer-bar` rule so the library scrolls
+//     above it. Wide mounts no tab bar (the LaptopShell NavRail is there).
 // A template without a repeat group shows no stepper and its `repeat.count`
 // stays the DTO's.
 //
@@ -79,6 +83,7 @@ import {
 } from "../ipc";
 import { SbElement } from "../lib/element";
 import { formatDuration, formatKj } from "../lib/format";
+import { SbTabBar } from "../lib/tabBar";
 import { WorkoutProfile } from "../ride/WorkoutProfile";
 import type { ScreenContext } from "./screen";
 
@@ -269,6 +274,7 @@ interface ChooseParts {
   readonly dialog: DialogForm;
   readonly importScrim: HTMLDivElement;
   readonly importDialog: DialogForm;
+  readonly tabBar: SbTabBar;
 }
 
 export class ScreenChooseWorkout extends SbElement {
@@ -441,9 +447,10 @@ export class ScreenChooseWorkout extends SbElement {
    * The wide composition's one primary `Choose` (ISSUE-270): wide writes it
    * into the LaptopShell footer bar, disabled until a workout counts as
    * selected (`canChoose`); with no library on screen the bar's label is
-   * empty so the shell hides it. The compact/medium composition has no footer
-   * bar any more (ISSUE-439): its `Choose` sits at the end of the open detail
-   * block (`ensureDetail` / `attachDetail`).
+   * empty so the shell hides it. The compact/medium composition has no action
+   * footer bar any more (ISSUE-439): its `Choose` sits at the end of the open
+   * detail block (`ensureDetail` / `attachDetail`) and the screen's bottom
+   * footer is the phone tab bar (ISSUE-458).
    */
   private renderFooter(showContent: boolean): void {
     if (!this.#wide) return;
@@ -460,7 +467,10 @@ export class ScreenChooseWorkout extends SbElement {
 
   /**
    * Put the library in the compact body or the wide list column. The compact
-   * DOM order is header → body (ISSUE-439: no footer bar).
+   * DOM order is the Home/History order: header → body → error view → tab
+   * bar, then the fixed overlay layers (ISSUE-439: no action footer bar;
+   * ISSUE-458: the phone tab bar is the screen's bottom footer). Wide mounts
+   * no tab bar.
    */
   private applyLayout(parts: ChooseParts): void {
     if (this.#appliedWide === this.#wide) return;
@@ -474,6 +484,7 @@ export class ScreenChooseWorkout extends SbElement {
         parts.header,
         parts.body,
         parts.errorView,
+        parts.tabBar,
         parts.scrim,
         parts.importScrim
       );
@@ -1003,8 +1014,12 @@ export class ScreenChooseWorkout extends SbElement {
 
     body.append(library);
 
-    // ISSUE-439: the compact composition has no footer bar — its `Choose`
-    // primary sits at the end of the opened detail block (ensureDetail).
+    // ISSUE-439: the compact composition has no action footer bar — its
+    // `Choose` primary sits at the end of the opened detail block
+    // (ensureDetail). ISSUE-458: its bottom footer is the phone tab bar, the
+    // Workouts slot active (the same non-contract bar as Home and History).
+    const tabBar = document.createElement("sb-tab-bar") as SbTabBar;
+    tabBar.active = "workouts";
 
     const errorView = document.createElement("sb-empty-state") as EmptyState;
     errorView.classList.add("sb-screen-choose-workout__error");
@@ -1024,7 +1039,7 @@ export class ScreenChooseWorkout extends SbElement {
     const importDialog = document.createElement("sb-dialog-form") as DialogForm;
     importScrim.append(importDialog);
 
-    this.replaceChildren(header, body, errorView, scrim, importScrim);
+    this.replaceChildren(header, body, errorView, tabBar, scrim, importScrim);
     this.#parts = {
       header,
       body,
@@ -1038,7 +1053,8 @@ export class ScreenChooseWorkout extends SbElement {
       scrim,
       dialog,
       importScrim,
-      importDialog
+      importDialog,
+      tabBar
     };
     return this.#parts;
   }

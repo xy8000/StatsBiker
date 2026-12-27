@@ -642,6 +642,7 @@ and `set-repeats.json` (`PreRideDto`, repeat 4, 1:02:00 / 653 kJ).
 | Detail | `PreRideDto` from `chooseWorkout(id)` (`choose_workout`) | opened in place under the tapped row (tap again closes): full profile (`PreRideDto.profile`), then one row with the repeat `Stepper` left and the derived duration right (label + figure only, no caption — WKT-07 amended 2026-12-20), the estimate block (duration + work kJ only — **no load figure**, Q18 = a; WKT-09) and `Choose` (tap 2 → one routed `sb-action` `{ name: "choose", route: "preRide", workoutId }`) |
 | Repeat stepper | `PreRideDto.repeat` (`count`, `min`, `max`) | one whole block per press (`step: 1`), disabled at `min` (1) and `max` (99) with no error text (WKT-08); every press calls `setRepeats(count + delta)` → `set_repeats` and the returned DTO re-renders the detail in one pass (WKT-10 asserted as `render()` called once per change). A template without a repeat group shows no stepper |
 | Library-error dialog | `WorkoutLibraryDto.failedCount` / `loadedCount` (the screen derives its `libraryError` from them) | `DialogForm` on a `var(--color-overlay-scrim)` scrim over the still-visible library, shown when `failedCount > 0`: title `Could not load N files`, body `N of M templates`, one `OK` (WKT-13) — no per-file reason, no close control |
+| Footer (compact, ISSUE-458) | `<sb-tab-bar active="workouts">` (`src/lib/tabBar.ts`) | the phone tab bar as the last flow child, in the Home/History order: header → body → error view → tab bar, then the fixed dialog scrims. Pinned to the bottom by the shared `.sb-compact-footer-bar` rule (sticky, `inset-block-end: var(--sb-inset-bottom)`, `margin-block-start: auto`), so the library scrolls above it; the Workouts slot is active and each slot emits the same `sb-action { name: "nav", item }` as everywhere. There is still no action footer bar — the compact `Choose` stays the last child of the open detail block (ISSUE-439). Wide L01 mounts no tab bar (the LaptopShell footer primary is its footer) |
 
 **Pre-ride profile on the DTO (RC-02 follow-up).** `PreRideDto` carries
 `profile: WorkoutProfileDto` beside `plan`, built by `sb-ipc`'s `profile_dto`
@@ -1865,9 +1866,11 @@ navigation surfaces to them (Q27 = a):
   1 px border.subtle top rule over bg.surface, the glyph (aria-hidden) over the
   11/400 caption label; the active slot is accent.brand on glyph and label with
   the label at 600 plus `aria-current="page"`. Each slot emits
-  `sb-action { name: "nav", item }`. It is mounted on Home and on History only
-  (never on the laptop composition; the wide LaptopShell has the NavRail), and
-  follows the context-change card's placeholder (UI-06/UI-15) pattern: the
+  `sb-action { name: "nav", item }`. It is mounted on Home, History, Ride
+  start and the compact 02 Choose workout (`active="workouts"`, ISSUE-458)
+  only — never on the laptop composition (the wide LaptopShell has the
+  NavRail). It follows the context-change card's placeholder (UI-06/UI-15)
+  pattern: the
   contract's `cmp / tab-bar` master stays in `component-coverage-baseline.json`
   untouched because Q27 = a explicitly builds it as a non-contract lib module.
 - `src/ipc.ts` wraps every RC-04 … RC-07 command — `ride_history`, `ride_detail`,
@@ -1892,7 +1895,8 @@ navigation surfaces to them (Q27 = a):
   confirmed }` is the backend's own eligible-set delete
   (`DeletionReason::Retention`) UI-31 confirms.
 - Layout: `.sb-app-shell__screen` is now the one flex column the compact
-  screens fill, so a screen with a bottom tab bar (Home, History) pins the bar
+  screens fill, so a screen with a bottom tab bar (Home, History, Ride start,
+  Workouts) pins the bar
   to the bottom of the composition (`.sb-tab-bar { margin-block-start: auto }`).
 
 Recorded conflicts / gaps (PR body): the tab-bar master in
@@ -2705,7 +2709,7 @@ once. The planned-workout GO flow stays instant.
 | Item | Change |
 |---|---|
 | Entry actions | `Home`'s Free ride entry and `RideStart`'s `Free ride` option both emit `route: "freeRideStart"`; the shell navigates to the new step instead of calling `start_free_ride`. `app.ts`'s `freeRide` action never starts a ride. |
-| Free-ride start step (`ui/src/screens/FreeRideStart.ts/.css`) | New route `freeRideStart` (`sb-screen-free-ride-start`): the mode line `Free ride · Manual resistance` (SIM/manual resistance, WKT-26 — the same words as the DSN-14 paused card), one primary `Start` action, and a hint line. Compact: the contract `ScreenHeaderPhone` `Free ride` with the back chevron, no tab bar (a flow step like 02 Choose workout); wide (≥ 1200 px): a `LaptopShell` route with the header/back chevron and the Ride rail item active, the body in a centred 480 px column. |
+| Free-ride start step (`ui/src/screens/FreeRideStart.ts/.css`) | New route `freeRideStart` (`sb-screen-free-ride-start`): the mode line `Free ride · Manual resistance` (SIM/manual resistance, WKT-26 — the same words as the DSN-14 paused card), one primary `Start` action, and a hint line. Compact: the contract `ScreenHeaderPhone` `Free ride` with the back chevron, no tab bar (a flow step; unlike 02 Choose workout, which mounts the Workouts bar, ISSUE-458); wide (≥ 1200 px): a `LaptopShell` route with the header/back chevron and the Ride rail item active, the body in a centred 480 px column. |
 | Countdown | `Start` runs a visible 5 s countdown in the screen: the DSN-14 resuming card's anatomy — `Starting in` caption, 44/600 figure counting 5, 4, 3, 2, 1 (metric-large, 1.0909 line box), five-segment lead-in track lighting the seconds left. `Start` is disabled while counting. |
 | Launch | The screen emits `{ name: "startFreeRide" }` on its host once, at exactly 5 000 ms (100 ms timer, `Date.now()` elapsed check — no 1 Hz tick overshoot, no 6th second). The shell answers it with `runStartFreeRide()`: `start_free_ride`, then the `workout` route with the snapshot. |
 | Abort | Leaving the step (back chevron compact or wide, unmount) kills the timer in `disconnectedCallback`; a partial countdown starts nothing. `back` returns to where the step was opened from (`#freeRideOrigin`: rideStart or Home; rideStart when no origin is known). |

@@ -781,6 +781,10 @@ describe("app shell routes", () => {
     await flush();
     expect(shell.route).toBe("choose");
     expect(shell.querySelector("sb-screen-choose-workout")).not.toBeNull();
+    // ISSUE-458: Workouts mounts the same phone tab bar, its slot active.
+    const chooseBar = shell.querySelector("sb-screen-choose-workout sb-tab-bar");
+    expect(chooseBar?.getAttribute("active")).toBe("workouts");
+    expect(chooseBar?.querySelectorAll(".sb-tab-bar__slot")).toHaveLength(4);
 
     // Back to Home through the route table, then Home from the bar's history.
     shell.navigate("home");
