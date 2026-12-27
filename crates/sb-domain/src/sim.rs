@@ -8,9 +8,7 @@
 //! only the baseline in force, which target the selection is measured
 //! against, and the settling window that feeds the model.
 
-use crate::gear::{
-    GEAR_COUNT, GEAR_MAX, GEAR_MIN, GEAR_WATT_SETTLE_MS, GearLevel, GearWattModel,
-};
+use crate::gear::{GEAR_COUNT, GEAR_MAX, GEAR_MIN, GEAR_WATT_SETTLE_MS, GearLevel, GearWattModel};
 use crate::workout::Watt;
 
 /// The SIM gear in force on a ride and whether it is a remembered choice
