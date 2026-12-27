@@ -313,30 +313,44 @@ impl RideCore {
     }
 
     /// Prepare a SIM → ERG switch (WKT-18, §8.8): the mode and the setpoint
-    /// machine move to ERG at once, the write goes out as a ticket. Answers
-    /// the value the machine holds (the 20 % hold while paused) and its
-    /// ticket; the outcome completes through [`Self::complete_target_write`].
+    /// machine move to ERG at once — `machine` is the fresh one the domain
+    /// switch rule answered (the new target at write 1, the fault stand and
+    /// the retry ladder reset; operator answer 2026-12-27) — and the write goes
+    /// out as a ticket. Answers the value the machine holds (the 20 % hold
+    /// while paused) and its ticket; the outcome completes through
+    /// [`Self::complete_target_write`].
     pub fn prepare_enter_erg(
         &mut self,
         target: Watt,
         at: Millis,
+        machine: SetpointMachine,
     ) -> Result<(Watt, TargetTicket), AppError> {
+        self.setpoint = machine;
+        self.retry_due = None;
+        self.mode = ControlMode::Erg;
+        self.monitor.on_mode_switch(at);
         let written = if self.pause.is_paused() {
-            let mut next = self.setpoint.clone();
-            next.command(target)?;
-            next.pause();
-            self.setpoint = next;
             stepped_down(target)
         } else {
-            self.setpoint.command(target)?;
-            self.monitor.on_target_command(at, target);
-            self.retry_due = None;
             target
         };
-        self.mode = ControlMode::Erg;
         let write = self.setpoint.writes().max(1);
         let ticket = self.issue_ticket(written, at, write, false, false);
         Ok((written, ticket))
+    }
+
+    /// Install the mode and the fresh setpoint machine a mode switch leaves in
+    /// force (WKT-18, §8.8; domain [`sb_domain::ModeSwitchEffect`]): the mode
+    /// moves (ERG → SIM once the release is acknowledged, or a record-only
+    /// switch in either direction), the machine is replaced and no pending
+    /// retry time stands. A switch resets the setpoint fault and its backoff
+    /// (operator answer 2026-12-27): the fault of the previous target is
+    /// closed at `at`.
+    pub fn apply_mode_switch(&mut self, mode: ControlMode, machine: SetpointMachine, at: Millis) {
+        self.mode = mode;
+        self.setpoint = machine;
+        self.retry_due = None;
+        self.monitor.on_mode_switch(at);
     }
 
     /// Start the ride in SIM (WKT-17, WKT-18): one release instead of a first

@@ -216,6 +216,15 @@ impl FaultMonitor {
     /// `Next`, resume). A pending fault of the previous target is closed; the
     /// target itself changes when the write is acknowledged.
     pub fn on_target_command(&mut self, at: Millis, _target: Watt) {
+        self.on_mode_switch(at);
+    }
+
+    /// A mode switch ends the fault of the target the ride was enforcing
+    /// (operator answer 2026-12-27): the open fault is closed as cleared at
+    /// `at` and a running no-response probe is dropped — a switch is a fresh
+    /// start, not a retry of the old target. The target itself changes with
+    /// the next acknowledged write.
+    pub fn on_mode_switch(&mut self, at: Millis) {
         self.probe = None;
         if let Some(open) = self.open.take() {
             self.events.push(FaultEvent::Cleared {

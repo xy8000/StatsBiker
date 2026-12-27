@@ -33,3 +33,50 @@ impl ControlMode {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn control_mode_word_round_trips_and_unknown_is_corrupt_not_default() {
+        // WKT-17: exactly two modes, ERG is the fresh-store default.
+        assert_eq!(ControlMode::default(), ControlMode::Erg);
+        assert_eq!(ControlMode::Erg.as_str(), "erg");
+        assert_eq!(ControlMode::Sim.as_str(), "sim");
+        for mode in [ControlMode::Erg, ControlMode::Sim] {
+            assert_eq!(
+                ControlMode::parse(mode.as_str()),
+                Some(mode),
+                "the stored word round-trips"
+            );
+        }
+        // Anything else is corrupt data, not a silent default: a mode memory
+        // that holds another word must not quietly become ERG or SIM.
+        for corrupt in [
+            "",
+            " ",
+            "ERG",
+            "SIM",
+            "Sim",
+            "Erg",
+            "erg ",
+            " erg",
+            "erg\n",
+            "sim\t",
+            "0",
+            "1",
+            "resistance",
+            "erg,sim",
+            "erg;sim",
+            "er\u{00e9}",
+            "\0",
+        ] {
+            assert_eq!(
+                ControlMode::parse(corrupt),
+                None,
+                "{corrupt:?} is corrupt data, never a default"
+            );
+        }
+    }
+}

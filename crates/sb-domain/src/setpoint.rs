@@ -389,10 +389,13 @@ impl SetpointMachine {
     }
 
     /// `Sim` releases the setpoint; the machine goes idle and the target is a
-    /// displayed reference only (WKT-18).
+    /// displayed reference only (WKT-18). The switch resets the retry ladder
+    /// (operator answer 2026-12-27): the write count is cleared, so a return
+    /// to ERG starts at write 1 and no old backoff carries over.
     pub fn release_to_sim(&mut self) {
         self.diverted = Some(Diverted::Sim);
         self.state = SetpointState::Idle;
+        self.writes = 0;
     }
 
     pub fn resolve(&mut self) {
