@@ -12,6 +12,7 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
 
 /**
@@ -57,10 +58,13 @@ import java.util.concurrent.TimeUnit
  *   `permission` — a `SecurityException` thrown by `registerService` is the
  *   same fact one layer down.
  * - **The documented calls and fresh listeners.** `registerService` and
- *   `discoverServices` use the Executor overloads from API 34 on
- *   (`ContextCompat.getMainExecutor`, the shape `resolveService` already had)
- *   and the deprecated listener-only overloads below API 34, where no
- *   Executor overload exists. Every listener is a fresh object per call —
+ *   `discoverServices` use the API 34+ Executor overloads
+ *   (`ContextCompat.getMainExecutor`, the shape `resolveService` already
+ *   had) wherever the compileSdk 37 stubs surface that shape — for
+ *   `discoverServices` they no longer do (the stubs carry the
+ *   `DiscoveryRequest` and `Network` overloads), so that one is looked up by
+ *   name and falls back to the deprecated listener overload every API level
+ *   has. Every listener is a fresh object per call —
  *   `NsdManager` refuses a listener that is still in use — and the callbacks
  *   never take the start/stop lock, so awaiting them cannot deadlock the main
  *   thread that runs them.
@@ -387,25 +391,40 @@ object ClusterDiscovery {
     }
 
     /**
-     * `NsdManager.discoverServices` on the Executor overload from API 34 on
-     * (`ContextCompat.getMainExecutor`), the listener-only overload below.
+     * `NsdManager.discoverServices`. From API 34 on the Executor overload
+     * `discoverServices(String, int, Executor, DiscoveryListener)` is the
+     * documented form — but the compileSdk 37 stubs no longer surface that
+     * shape (they carry the `DiscoveryRequest` and `Network` overloads
+     * instead), so it is looked up by name like [resolveLegacy]. Every API
+     * level, API 37 included, still has the deprecated
+     * `discoverServices(String, int, DiscoveryListener)` overload, which is
+     * the fallback; its callbacks arrive on the platform's own handler thread
+     * (the latches and locks of this object do not care which thread answers).
      */
-    @Suppress("DEPRECATION")
-    private fun discover(
-        nsd: NsdManager,
-        ctx: Context,
-        listener: NsdManager.DiscoveryListener,
-    ) {
+    private fun discover(nsd: NsdManager, ctx: Context, listener: NsdManager.DiscoveryListener) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            nsd.discoverServices(
-                SERVICE_TYPE,
-                NsdManager.PROTOCOL_DNS_SD,
-                ContextCompat.getMainExecutor(ctx),
-                listener,
-            )
-        } else {
-            nsd.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
+            val executor = ContextCompat.getMainExecutor(ctx)
+            try {
+                val method = NsdManager::class.java.getMethod(
+                    "discoverServices",
+                    String::class.java,
+                    Int::class.javaPrimitiveType!!,
+                    Executor::class.java,
+                    NsdManager.DiscoveryListener::class.java,
+                )
+                method.invoke(nsd, SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, executor, listener)
+                return
+            } catch (error: ReflectiveOperationException) {
+                Log.w(LOG_TAG, "discoverServices executor overload unavailable: ${error.message}")
+            }
         }
+        discoverLegacy(nsd, listener)
+    }
+
+    /** `discoverServices(String, int, DiscoveryListener)` — the overload of every API level. */
+    @Suppress("DEPRECATION")
+    private fun discoverLegacy(nsd: NsdManager, listener: NsdManager.DiscoveryListener) {
+        nsd.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
     }
 
     /** Wait for one platform callback on the calling (bridge) thread; `true` when it arrived. */
