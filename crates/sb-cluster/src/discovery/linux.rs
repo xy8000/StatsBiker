@@ -6,10 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use mdns_sd::{Receiver, ServiceDaemon, ServiceEvent, ServiceInfo};
-use sb_ports::{
-    CLUSTER_SERVICE_TYPE, ClockPort, ClusterDiscoveryPort, ClusterTransportKind, PeerAdvert,
-    PortError,
-};
+use sb_ports::{CLUSTER_SERVICE_TYPE, ClockPort, ClusterDiscoveryPort, PeerAdvert, PortError};
 
 use super::{PEER_TTL_MS, build_txt_properties, host_name, instance_name, parse_txt};
 
@@ -83,15 +80,14 @@ pub fn service_info_for(advert: &PeerAdvert) -> Result<ServiceInfo, PortError> {
     Ok(info.enable_addr_auto())
 }
 
-/// Turn one resolved service into a [`PeerAdvert`] (TXT record, SRV port,
+/// Turn resolved service parts into a [`PeerAdvert`] (TXT record, SRV port,
 /// IPv4 addresses), or `None` for a record that is not a StatsBiker device.
-pub fn peer_from_resolved(resolved: &mdns_sd::ResolvedService) -> Option<PeerAdvert> {
-    let parsed = parse_txt(|key| resolved.get_property_val_str(key).map(str::to_string))?;
-    let mut addresses: Vec<String> = resolved
-        .get_addresses_v4()
-        .into_iter()
-        .map(|address| address.to_string())
-        .collect();
+pub fn peer_from_parts(
+    port: u16,
+    mut addresses: Vec<String>,
+    lookup: impl Fn(&str) -> Option<String>,
+) -> Option<PeerAdvert> {
+    let parsed = parse_txt(lookup)?;
     addresses.sort();
     Some(PeerAdvert {
         id: parsed.id,
@@ -99,9 +95,22 @@ pub fn peer_from_resolved(resolved: &mdns_sd::ResolvedService) -> Option<PeerAdv
         platform: parsed.platform,
         proto_version: parsed.proto_version,
         data_version: parsed.data_version,
-        port: resolved.get_port(),
+        port,
         addresses,
         transport: parsed.transport,
+    })
+}
+
+/// Turn one resolved service into a [`PeerAdvert`] (TXT record, SRV port,
+/// IPv4 addresses), or `None` for a record that is not a StatsBiker device.
+pub fn peer_from_resolved(resolved: &mdns_sd::ResolvedService) -> Option<PeerAdvert> {
+    let addresses: Vec<String> = resolved
+        .get_addresses_v4()
+        .into_iter()
+        .map(|address| address.to_string())
+        .collect();
+    peer_from_parts(resolved.get_port(), addresses, |key| {
+        resolved.get_property_val_str(key).map(str::to_string)
     })
 }
 
@@ -203,16 +212,35 @@ impl ClusterDiscoveryPort for MdnsDiscovery {
     }
 }
 
-/// The transport word is advertised as the local link class, or `unknown`
-/// when it cannot be read (the service fills the real value).
-pub fn advertised_transport(transport: Option<ClusterTransportKind>) -> ClusterTransportKind {
-    transport.unwrap_or(ClusterTransportKind::Unknown)
-}
-
+/// Tests over the discovery cache, TXT/parts encoding and the 3 s TTL.
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sb_ports::{ClusterPlatform, short_id};
+    use sb_ports::{ClusterPlatform, ClusterTransportKind, short_id};
+
+    #[test]
+    fn the_resolved_parts_become_a_peer_advert_with_sorted_addresses() {
+        let advert = peer_from_parts(
+            47820,
+            vec!["192.168.0.30".to_string(), "192.168.0.20".to_string()],
+            |key| match key {
+                "id" => Some("9c1f2a3b4c5d6e7f8091a2b3c4d5e8f3c".to_string()),
+                "name" => Some("LP-XPS 15".to_string()),
+                "platform" => Some("laptop".to_string()),
+                "proto" => Some("1".to_string()),
+                "data" => Some("35".to_string()),
+                "transport" => Some("wired".to_string()),
+                _ => None,
+            },
+        )
+        .expect("a complete TXT record becomes a peer");
+        assert_eq!(advert.port, 47820);
+        assert_eq!(advert.addresses, vec!["192.168.0.20", "192.168.0.30"]);
+        assert_eq!(advert.platform, ClusterPlatform::Laptop);
+        assert_eq!(advert.transport, ClusterTransportKind::Wired);
+        assert_eq!(advert.data_version, 35);
+        assert!(peer_from_parts(47820, Vec::new(), |_| None).is_none());
+    }
 
     fn advert() -> PeerAdvert {
         PeerAdvert {

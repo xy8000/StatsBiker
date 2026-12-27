@@ -9,6 +9,10 @@
 //! cargo test -p sb-cluster --test lan_smoke -- --ignored --nocapture
 //! ```
 
+// The desktop discovery adapter is `mdns-sd`; on Android the NSD bridge lives
+// in `sb-adapter-android` (card 4), so this test has no target there.
+#![cfg(not(target_os = "android"))]
+
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 

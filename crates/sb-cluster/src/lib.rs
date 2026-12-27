@@ -62,20 +62,10 @@ pub mod test_support {
             }
         }
 
-        /// Set the wall-clock epoch.
-        pub fn set_epoch_ms(&self, epoch_ms: u64) {
-            self.epoch_ms.store(epoch_ms, Ordering::SeqCst);
-        }
-
         /// Advance both the wall-clock epoch and the monotonic counter.
         pub fn advance(&self, delta_ms: u64) {
             self.epoch_ms.fetch_add(delta_ms, Ordering::SeqCst);
             self.mono_ms.fetch_add(delta_ms, Ordering::SeqCst);
-        }
-
-        /// The current epoch.
-        pub fn epoch_ms(&self) -> u64 {
-            self.epoch_ms.load(Ordering::SeqCst)
         }
     }
 
@@ -86,6 +76,21 @@ pub mod test_support {
 
         fn monotonic_millis(&self) -> u64 {
             self.mono_ms.load(Ordering::SeqCst)
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn the_step_clock_advances_epoch_and_monotonic_together() {
+            let clock = StepClock::new(1_000);
+            assert_eq!(clock.epoch_millis(), 1_000);
+            assert_eq!(clock.monotonic_millis(), 0);
+            clock.advance(250);
+            assert_eq!(clock.epoch_millis(), 1_250);
+            assert_eq!(clock.monotonic_millis(), 250);
         }
     }
 }

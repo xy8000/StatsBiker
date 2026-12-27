@@ -515,4 +515,106 @@ mod tests {
             ClusterTransportKind::Unknown
         );
     }
+
+    #[test]
+    fn two_local_endpoints_handshake_exchange_frames_and_honour_the_pin() {
+        use std::io::Write;
+        use std::net::TcpListener;
+
+        let server_cert = generate_device_certificate("server-device").unwrap();
+        let client_cert = generate_device_certificate("client-device").unwrap();
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server_der = server_cert.cert_der.clone();
+        let server_key = server_cert.key_der.clone();
+        let server_thread = std::thread::spawn(move || {
+            let (tcp, _) = listener.accept().unwrap();
+            let (mut conn, peer_der) = TlsConn::accept(tcp, &server_der, &server_key).unwrap();
+            let ping = conn.read_frame().unwrap();
+            conn.write_frame(&Frame::Accepted).unwrap();
+            conn.shutdown();
+            (ping, peer_der)
+        });
+        let (mut conn, peer_der) = TlsConn::dial(
+            "127.0.0.1",
+            addr.port(),
+            &client_cert.cert_der,
+            &client_cert.key_der,
+            Some(&server_cert.fingerprint),
+        )
+        .unwrap();
+        assert_eq!(sha256_hex(&peer_der), server_cert.fingerprint);
+        conn.write_frame(&Frame::Ping).unwrap();
+        assert_eq!(conn.read_frame().unwrap(), Frame::Accepted);
+        conn.shutdown();
+        let (ping, client_seen) = server_thread.join().unwrap();
+        assert_eq!(ping, Frame::Ping);
+        assert_eq!(sha256_hex(&client_seen), client_cert.fingerprint);
+
+        // A pin that names another certificate refuses the handshake.
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server_der = server_cert.cert_der.clone();
+        let server_key = server_cert.key_der.clone();
+        let server_thread = std::thread::spawn(move || {
+            let (tcp, _) = listener.accept().unwrap();
+            TlsConn::accept(tcp, &server_der, &server_key).is_err()
+        });
+        let wrong_pin = "00".repeat(32);
+        let refused = TlsConn::dial(
+            "127.0.0.1",
+            addr.port(),
+            &client_cert.cert_der,
+            &client_cert.key_der,
+            Some(wrong_pin.as_str()),
+        );
+        assert!(refused.is_err(), "an unpinned certificate is refused");
+        assert!(
+            server_thread.join().unwrap(),
+            "the server sees the failed handshake"
+        );
+
+        // A plain TCP peer that sends garbage fails the TLS accept.
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server_der = server_cert.cert_der.clone();
+        let server_key = server_cert.key_der.clone();
+        let server_thread = std::thread::spawn(move || {
+            let (tcp, _) = listener.accept().unwrap();
+            TlsConn::accept(tcp, &server_der, &server_key).is_err()
+        });
+        let mut plain = TcpStream::connect(addr).unwrap();
+        plain.write_all(b"not tls at all\n").unwrap();
+        plain.shutdown(Shutdown::Both).unwrap();
+        assert!(
+            server_thread.join().unwrap(),
+            "a plain peer cannot complete TLS"
+        );
+
+        // Unreachable and non-IP addresses are loud errors.
+        let closed = TcpListener::bind("127.0.0.1:0").unwrap();
+        let closed_port = closed.local_addr().unwrap().port();
+        drop(closed);
+        assert!(
+            TlsConn::dial(
+                "127.0.0.1",
+                closed_port,
+                &client_cert.cert_der,
+                &client_cert.key_der,
+                None
+            )
+            .is_err()
+        );
+        assert!(
+            TlsConn::dial(
+                "not-an-ip",
+                47820,
+                &client_cert.cert_der,
+                &client_cert.key_der,
+                None
+            )
+            .is_err()
+        );
+    }
 }
