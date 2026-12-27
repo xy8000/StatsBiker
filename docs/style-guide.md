@@ -1,7 +1,8 @@
 # StatsBiker — style guide
 
 **Status:** binding for both clients · **Date:** 4 December 2026, measured in the
-file 13 December 2026
+file 13 December 2026, reviewed against `tokens.json`, the component contract and
+the code on 27 December 2026
 **Companion documents:** [`requirements.md`](requirements.md) (PLT-14 makes this
 file a requirement; NTC-02/NTC-04 and NFR-27/NFR-30/NFR-23 test it),
 [`penpot/foundations.md`](penpot/foundations.md) (the same scale read off
@@ -33,9 +34,11 @@ Semantic tokens carry the role; component tokens carry the decision. A screen
 that needs a new value adds a semantic or component token here first, in the
 same PR, with a light and a dark value.
 
-Platform mapping: iOS point = 1 token unit, Android dp = 1 token unit, laptop
-px = 1 token unit. The three are numerically identical; the reserved box heights
-in §9 are therefore stated in points for the app and pixels for the laptop.
+Platform mapping: Android dp = 1 token unit, laptop px = 1 token unit. The two
+shipped clients are numerically identical; the reserved box heights in §9 are
+therefore stated in points for the app and pixels for the laptop. (iOS is
+deferred — building and signing it needs a Mac, PLT-01 — so there is no iOS
+mapping yet.)
 
 ---
 
@@ -58,11 +61,11 @@ separate set tuned so that the chart stays readable on a dim room at 6 a.m.
 | `color.text.inverse` | `#FFFFFF` | `#0E1116` | label on a filled action |
 | `color.accent.brand` | `#1F5EFF` | `#5B8CFF` | primary fill, focus ring, selected state, wide table header band |
 | `color.accent.on-brand` | `#FFFFFF` | `#0B1020` | label on the primary fill |
-| `color.status.success` | `#1E8E5A` | `#3DD68C` | synced, calibration passed |
-| `color.status.warning` | `#B26B00` | `#F5A524` | notice severity, stale source, last 10 s |
+| `color.status.success` | `#1A7B4E` | `#3DD68C` | synced, passed |
+| `color.status.warning` | `#9C5E00` | `#F5A524` | notice severity, stale source, last 10 s |
 | `color.status.danger` | `#C22B2B` | `#FF6B6B` | conflict, failed sync, destructive action |
 | `color.status.info` | `#1C6FA8` | `#57B6E8` | neutral notice, help text |
-| `color.overlay.scrim` | `rgba(14,17,22,0.40)` | `rgba(0,0,0,0.60)` | dialog backdrop only (§18) |
+| `color.overlay.scrim` | `rgba(0,0,0,0.55)` | `rgba(0,0,0,0.60)` | dialog backdrop only (§18); generated from `scrim` `#000000` + `opacity.scrim` |
 | `color.focus.ring` | `#1F5EFF` | `#5B8CFF` | 2 px ring, 2 px offset |
 
 Rules:
@@ -79,9 +82,10 @@ Rules:
 `#F5A524` ×13 and `#FF6B6B` ×1 (group fills, where a token writes nothing),
 `#1B222C` ×2 (read-only surfaces, no role), `#4DA3D9` ×1, and `#6B7688` ×1 — a
 typo of `text.disabled` `#6B7686`. Strokes outside the palette: `#4DA3D9` ×34
-(power trace), `#F07A2E` ×33 (HR trace), `#000000` ×3. The scrim ships as the
-colour `#000000` plus `opacity.scrim` 0.6 dark / 0.55 light, not as the
-`rgba(…)` above. Per-token fill counts: `docs/penpot/foundations.md`.
+(power trace), `#F07A2E` ×33 (HR trace), `#000000` ×3. The generated layer ships the scrim as the
+colour `#000000` plus `opacity.scrim` 0.55 light / 0.6 dark — the two
+`rgba(0,0,0,0.55)` / `rgba(0,0,0,0.60)` values in the table above. Per-token
+fill counts: `docs/penpot/foundations.md`.
 
 ---
 
@@ -506,9 +510,9 @@ Exactly six, in this order, and nothing else on the screen:
 Layout: 2 × 3 portrait, 3 × 2 landscape, gutter 8, each cell one value and one
 unit. The repeat index (`3 of 8`) sits in the interval cell as
 `type.body.small`, not as a seventh number. One more label lives inside the cells,
-never as an extra number and never as a new region: the **effective FTP**
-(`FTP 275 W`) in the target cell, shown when scaling has moved it away from the
-stored athlete FTP (requirements WKT-19, §8.9); the control mode is shown once, by
+never as an extra number and never as a new region: the **live effective FTP**
+(`FTP 275 W`) in the target line — both ride screens show it (requirements
+WKT-19, §8.9); the control mode is shown once, by
 the segmented control (§16), in the screen header.
 
 **Corrections from the first operator review (2026-12-06)** — the frame taught us
@@ -601,16 +605,22 @@ overview and preview profiles, the live zone indicator, and the post-ride and
 range zone distributions (ANA-11). The model is **seven zones by `% FTP`**, with
 **Sweet Spot** marked inside it.
 
-| Zone | Name | `% FTP` | Token | Colour | Lightness rank |
-|---|---|---|---|---|---|
-| Z1 | Active recovery | < 56 | `zone.1` | `#6E7A8A` | 1 (darkest) |
-| Z2 | Endurance | 56–75 | `zone.2` | `#5D9E99` | 2 |
-| Z3 | Tempo | 76–90 | `zone.3` | `#7BA76B` | 3 |
-| Z4 | Threshold | 91–105 | `zone.4` | `#C4A55F` | 4 |
-| Z5 | VO₂max | 106–120 | `zone.5` | `#C58A63` | 5 |
-| Z6 | Anaerobic | 121–150 | `zone.6` | `#B56764` | 6 |
-| Z7 | Neuromuscular | > 150 | `zone.7` | `#8C7BBD` | 7 (lightest) |
-| **SS** | **Sweet Spot** | **88–94** | `zone.ss` | `#B27A9E` | — |
+| Zone | Name | `% FTP` | Token | Dark (`theme.dark`) | Light (`theme.light`) | Lightness rank |
+|---|---|---|---|---|---|---|
+| Z1 | Active recovery | < 56 | `zone.z1` | `#6E7A8A` | `#707D8D` | 1 (darkest) |
+| Z2 | Endurance | 56–75 | `zone.z2` | `#5D9E99` | `#487C78` | 2 |
+| Z3 | Tempo | 76–90 | `zone.z3` | `#7BA76B` | `#537348` | 3 |
+| Z4 | Threshold | 91–105 | `zone.z4` | `#C4A55F` | `#705D33` | 4 |
+| Z5 | VO₂max | 106–120 | `zone.z5` | `#C58A63` | `#704D36` | 5 |
+| Z6 | Anaerobic | 121–150 | `zone.z6` | `#B56764` | `#6B3B39` | 6 |
+| Z7 | Neuromuscular | > 150 | `zone.z7` | `#8C7BBD` | `#3F3758` | 7 (lightest) |
+| **SS** | **Sweet Spot** | **88–94** | `zone.zss` | `#B27A9E` | `#3E2836` | — |
+
+The two colour columns are the `zone.z1`…`zone.z7` / `zone.zss` values of
+[`design-system/tokens.json`](design-system/tokens.json) (`theme.dark` and
+`theme.light`); the core set repeats the dark hex under `zone.1`…`zone.7` /
+`zone.ss`. The light theme uses its own darker ramp so the ramp keeps its order
+on the light surface — the dark values are not reused there.
 
 Rules:
 
@@ -648,7 +658,7 @@ During a workout the graph carries **exactly two y-axes** (LIVE-02, LIVE-03):
 | Left | `Power (W)` | **actual power** (`series.power`, solid) and **plan/target power** (`series.target`, dashed) | yes, horizontal only |
 | Right | `Heart rate (bpm)` | heart rate (`series.hr`, solid) | **no** — ticks and labels only |
 
-Rules:
+Rules (continuing the list above):
 
 6. **Both power traces share the left axis.** That is the point: the vertical gap
    between solid and dashed *is* the target-versus-actual delta, readable without
@@ -662,50 +672,33 @@ Rules:
 9. **Zeros are honest.** The left axis starts at 0 W; the right axis is scaled to
    the ride's observed HR range with its floor labelled, so a heart rate is never
    implied to be at the bottom of the chart.
-
-6. **Muted, not neon.** The palette above is deliberately desaturated. No data
+10. **Muted, not neon.** The palette above is deliberately desaturated. No data
    surface may use a hue more saturated than its zone token, and a fill is that
    same token at **18–22 % opacity** over `surface` — never a brighter variant of
    it. A chart that needs saturation to be readable has too many series.
-7. **The plan area is filled, and the fill is the zone** (LIVE-03). Below the
+11. **The plan area is filled, and the fill is the zone** (LIVE-03). Below the
    plan line the area is tinted with the zone token of the plan at that moment,
    broken **exactly** at a zone boundary and nowhere else. It is quiet
    background for the block structure — the two traces stay the
    highest-contrast elements of the plot, and the fill never reads as a second
    data series.
-
-### The power gauge (app only)
-
-The phone shows **no graph**; it shows a gauge (LIVE-01).
-
-- 240° arc, **target at twelve o'clock** — the centre of the band *is* the target; **no separate mark for the target**, because a tick next to a needle that already means "here is the target" is a second symbol for the same fact.
-  "too little" to the left, "too much" to the right.
-- **Dead band** in the centre = `±max(10 W, 5 % of target)`, the same tolerance
-  as ERG-02, drawn as a calm neutral segment (`surface.raised`, 1 px
-  `color.border.strong` edges). Inside the band the needle is `color.text.primary`;
-  outside it takes the zone token of the *actual* power, muted per rule 6.
-- The needle is a 2 px line with a 6 px cap; it **eases** between samples
-  (`motion.fast`) instead of jumping, without ever lagging the number by more
-  than one sample.
-- Numbers are never removed to make the gauge pretty: target, actual and the
-  delta stay in the metric row, because the gauge shows *direction and
-  magnitude*, and the numbers show the value.
-- No tick labels on the arc; the ends are labelled `−` and `+` and the band is
-  labelled `on target` once, in `type.caption`.
-
-8. **The distribution is one stacked bar plus a table** (WKT-23). One horizontal
+12. **The distribution is one stacked bar plus a table** (WKT-23). One horizontal
    bar, segments in Z1→Z7 order separated by 2 px `surface` gaps, a segment never
    narrower than 2 px; directly beneath it a table of `zone · time · share`. No
    donut, no pie, no row of separate bars: a stacked bar is comparable at a fixed
    width and needs no angle estimation.
-9. **Sweet Spot is not a segment.** It overlaps Z3 and Z4, so it cannot be a
+13. **Sweet Spot is not a segment.** It overlaps Z3 and Z4, so it cannot be a
    slice. It appears as one line under the table — `of which SS · 00:12:30 ·
    18 %` — in `zone.ss` with the dashed key from rule 1. Reporting it as an
    eighth segment would double-count the time it shares with Z3/Z4.
 
-**Revised 2026-12-05 (operator): the gauge is zoned, not a needle.** Modelled on a
-Garmin watch face: the arc itself carries the meaning, so there is no needle and no
-mark for the perfect spot — the green middle *is* the perfect spot.
+### The power gauge (app only)
+
+The phone shows **no graph**; it shows a **zoned gauge** (LIVE-01). Revised
+2026-12-05 by the operator, modelled on a Garmin watch face: the arc itself
+carries the meaning, so there is **no needle and no mark for the perfect spot** —
+the green middle *is* the perfect spot. The earlier needle-and-dead-band
+description is superseded and removed.
 
 - 240° arc, **yellow (`color.status.warning`) left and right**, one **large green
   (`color.status.success`) segment** in the middle. Yellow means "too little" on the
@@ -716,7 +709,11 @@ mark for the perfect spot — the green middle *is* the perfect spot.
   end; the number in the middle still carries the exact value.
 - **The current value is a dot**, 5 px in `color.accent.brand` with a 2 px
   `color.bg.canvas` ring so it stays legible where it overlaps the arc. It moves
-  along the arc; it is not a radial needle.
+  along the arc; it is not a radial needle, and it **eases** between samples
+  (`motion.fast`) without lagging the number by more than one sample.
+- Numbers are never removed to make the gauge pretty: target, actual and the
+  delta stay in the metric row, because the gauge shows *direction and
+  magnitude*, and the numbers show the value.
 - The ends are not tick-labelled. The caption under the number reads
   `target 225 W`, and no separate `on target` label is needed once the green band
   is that wide.
@@ -760,7 +757,11 @@ change must be one edit in the token set, not a search across screens.
 - No labels, no ticks, no scrolling. The exact times live in the `remaining` row.
 - **Free ride:** no plan, no zones — no progress bar.
 
-## 16. Steppers and segmented controls (PLT-24)
+## 16. Steppers and segmented controls (PLT-15; scale: WKT-29)
+
+_`PLT-24` (editable pre-ride fields) was withdrawn on 2026-12-12; the laptop
+pre-ride check `L02` keeps its three steppers under PLT-15, and the scale
+stepper on both ride screens is WKT-29._
 
 - A numeric value that the athlete adjusts before a ride gets **two square hit areas**
   flanking it, 44 × 44, `radius.sm`, transparent fill, `color.border.strong` outline,
@@ -893,7 +894,7 @@ window, one nav rail, one content area.
   same left edge. A header floating 40 px off its values makes the reader re-parse the
   table for every row, which is exactly what a table exists to avoid — and if the table
   is a list of five facts, it should have been a line of text instead.
-- **Dialogs** keep §18 (scrim 40 %, card 480 wide, two actions 216 × 40, gap 16) —
+- **Dialogs** keep §18 (scrim `opacity.scrim` 0.6 dark / 0.55 light, card 480 wide, two actions 216 × 40, gap 16) —
   centred, not bottom-anchored.
 - Pointer affordance is allowed where the app uses gesture: hover on rows is
   `color.bg.subtle`, and a click target may be 36 high instead of 44 — but never
@@ -910,65 +911,59 @@ change a screen genuinely needs is made in the master, so every screen receives 
 Colour, type and spacing come from §2 Colour roles, §3 Typography and §4 Spacing. A
 component adds geometry and child layers, not a value outside those sections.
 
-### Where components live
+### Where components live, and the authoritative list
 
-All sixteen masters sit in the `COMPONENTS` frame under the component path `cmp`, as
-boards named `cmp / <component>` (`cmp / stepper`, `cmp / list-tile`, …). The component
-asset in the library carries the bare name (`stepper`). The library is the single
-source: a screen references a master and never redraws it, and a change to a master is
-a change to every screen that places it. A pattern that needs a variant gets the variant
-on the master; it is never special-cased in one screen.
+The design library is the Penpot `COMPONENTS` frame under the component path
+`cmp`, with boards named `cmp / <component>` (`cmp / stepper`, `cmp / list-tile`,
+…); the component asset in the library carries the bare name (`stepper`). The
+library is the single source: a screen references a master and never redraws
+it, and a change to a master is a change to every screen that places it. A
+pattern that needs a variant gets the variant on the master; it is never
+special-cased in one screen.
 
-### The sixteen components
-
-Sizes are the master's built geometry: an instance is placed, not resized.
-
-| Component | Default size | Anatomy | Use | Do not use |
-|---|---|---|---|---|
-| `stepper` | 190 × 76 master · 190 × 96 placed | label, btn-minus, glyph-minus, value-slot, btn-plus, glyph-plus, bounds | a bounded numeric setting the athlete adjusts before a ride: FTP, max heart rate, scale | a value that is only read; free text; a hand-built `−` / value / `+` row |
-| `list-tile` | 358 × 72 | bg, status-dot, name, meta, status-label | one device or one permission per row, with its state at the right | a workout row (§17); a settings row that opens a page (`pref-row`); a button |
-| `screen-header` | 1152 × 64 | back, title, subtitle, menu-slot | the top of a laptop content screen: 24/600 title, 13/400 subtitle, menu slot at the right | the ride screen, which uses the 56-high screen header (`cmp / ride-topbar`, §19); a phone screen; a second mode indicator |
-| `menu` | 40 × 40 | dot-1, dot-2, dot-3 | the overflow action in a `screen-header` menu-slot | the ride screen (L03/L05); a primary or only action; a substitute for a visible control |
-| `segmented` | 176 × 40 | track, seg-active, label-erg, seg-idle, label-sim | the ERG/SIM mode switch: two options, one active | more than two options; a setting that is not a mode; a second copy on the screen |
-| `device-chip` | 96 × 20 | dot, label (role · product) | one live peripheral in a ride bar or the rail strip | a disconnected device (give it a `list-tile` with a status); a button; the device list itself |
-| `button-primary` | 200 × 40 | bg, label | the one primary action of a view | a second primary on the same view; a destructive action; an action that is not the view's primary (§8) |
-| `button-secondary` | 200 × 40 | bg, label | the alternative in a two-action group | the only action in a view; a link or tertiary action; an emphasis that moves position |
-| `chip-status` | 120 × 24 | dot, label | a compact state: Synced, Pending, Ready | colour without the word; a button or filter; the current mode |
-| `stat-cell` | 196 × 72 | label, value, unit | one summary number with its label and its unit | a value without a unit; the six live workout numbers (§10 fixes their sizes); two values in one cell |
-| `section-label` | 464 × 20 | label | the overline that names the block below it | a screen title (`type.title.screen`); a button; sentence case |
-| `interval-chip` | 124 × 24 | bg, label | the interval index and name in the ride UI | the interval countdown (that is a metric); a button or filter |
-| `pref-row` | 464 × 56 | label, chevron, divider | one settings row that opens a detail | a two-state setting (§16 split button); a destructive action; a device |
-| `zone-legend-item` | 140 × 20 | swatch, label | one zone key beside a chart or distribution | a filter or toggle; a key without the zone number and name (§13) |
-| `search-field` | 464 × 40 | bg, placeholder | filtering a list by text | a form field; a screen with no list; a command palette |
-| `empty-state` | 358 × 180 | icon, title, body | a list or panel with nothing to show, and what to do next | a notice or error (§9); a card that already has content; a one-line "no results" row |
+The authoritative list of components is the
+[component-to-code contract](design-system/component-contract.md) (machine-readable
+twin: [`design-system/component-contract.json`](design-system/component-contract.json)),
+read from the Penpot file through the plugin API on 2026-12-16: **67 library
+components** — 55 single masters plus 12 variant families holding 36 variant
+boards, 91 master boards in total — with the proposed `codeName` and the
+requirements each master serves. The code side is `ui/src/components/` (43
+component modules on 2026-12-27). The sixteen-row table this section carried
+until 2026-12-27 described the 2026-12-05 library and is superseded by the
+contract; the component set of the contract and of the code are not yet
+reconciled (open follow-up).
 
 ### Usage rules
 
-1. **The stepper is one component, not a hand-built ± group.** The master is 190 × 76;
-   a placed instance measures 190 × 96. Do not draw a `−` and a `+` around a text field,
-   and do not resize either form by hand: a change to the control is a change to the
-   master. The minus, value slot and plus are one group, centred in its column, and two
-   steppers in one row share a baseline (§16).
-2. **The mode switch appears exactly once per screen.** `segmented` has two options and
-   one active segment. The active mode is never repeated as a chip in the screen header, a badge
-   in the value row or a label in the device strip; a screen that seems to need a second
-   mode indicator has the first one in the wrong place.
+1. **The stepper is one component, not a hand-built ± group.** The master is the
+   `cmp / stepper` variant family in the contract (190 × 96); do not draw a `−`
+   and a `+` around a text field and do not resize a placed instance by hand: a
+   change to the control is a change to the master. The minus, value slot and
+   plus are one group, centred in its column, and two steppers in one row share
+   a baseline (§16).
+2. **The mode switch appears exactly once per screen.** `cmp / segmented` has two
+   options and one active segment, and that is the ERG/SIM mode switch. The
+   active mode is never repeated as a chip in the screen header, a badge in the
+   value row or a label in the device strip; a screen that seems to need a second
+   mode indicator has the first one in the wrong place. (The contract also lists
+   a three-option variant, `segmented-3` → `SegmentedControlThree`; whether it may
+   appear outside the mode switch is an open follow-up.)
 3. **A status is a dot or icon plus a word.** `chip-status`, the `status-label` in
-   `list-tile` and the `dot` in `device-chip` are always paired with their label; colour
-   alone is not a status (NFR-23). A dot without a word is a defect even when the colour
-   is correct.
+   `list-tile` and the `dot` in `device-chip` are always paired with their label;
+   colour alone is not a status (NFR-23). A dot without a word is a defect even
+   when the colour is correct.
 4. **Every stat carries its unit.** `stat-cell` has a `unit` layer for a reason:
-   `42.5 km`, `218 W`, `142 bpm`. A value without a unit is not a stat and belongs in
-   prose, not in a cell.
-5. **Section labels are 12/600 uppercase** (`type.label`), one line, naming the block
-   beneath them. They are not 18/600 titles; `type.title.section` is a panel heading, not
-   an overline.
-6. **Chips are not buttons.** `chip-status`, `interval-chip` and `device-chip` display
-   state; they never take a tap, a hover or a primary fill. An action is
+   `42.5 km`, `218 W`, `142 bpm`. A value without a unit is not a stat and belongs
+   in prose, not in a cell.
+5. **Section labels are 12/600 uppercase** (`type.label`), one line, naming the
+   block beneath them. They are not 18/600 titles; `type.title.section` is a panel
+   heading, not an overline.
+6. **Chips are not buttons.** `chip-status`, `interval-chip` and `device-chip`
+   display state; they never take a tap, a hover or a primary fill. An action is
    `button-primary` or `button-secondary`, and a filter is neither.
 
-A new pattern that has no component is added to `COMPONENTS` first, with its row in this
-table; no screen introduces the first copy.
+A new pattern that has no component is added to `COMPONENTS` first and recorded
+in the component contract; no screen introduces the first copy.
 
 ## 21. The ride chart draws samples, not curves
 

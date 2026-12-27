@@ -1,9 +1,9 @@
 # StatsBiker — full-store export format (version 3)
 
-**Status:** format 1 shipped with v0.2 (BE-43, DATA-12, Q34 = a) · format 2 shipped with v0.4 (BE-71, D-V4-13, DATA-12/DATA-10) · **Date:** 2026-12-24
+**Status:** format 1 shipped with v0.2 (BE-43, DATA-12, Q34 = a) · format 2 shipped with v0.4 (BE-71, D-V4-13, DATA-12/DATA-10) · format 3 adds the cluster replication section (CLU-20, CLU-21, CLU-22, PLT-06) · **Date:** 2026-12-24, format 3 updated 2026-12-27
 **Port:** `StoreExportPort` in `sb-ports`, implemented by `FullStoreExport` in `sb-adapter-store`
 **Code:** `crates/sb-ports/src/store_export.rs`, `crates/sb-adapter-store/src/export.rs`
-**Contract for:** the v0.4 restore (DATA-10, BE-72) — the writer emits `format_version` 2; the reader accepts 1 and 2 and refuses a newer version (§9).
+**Contract for:** the v0.4 restore (DATA-10, BE-72) — the writer emits `format_version` 3; the reader accepts 1, 2 and 3 and refuses a newer version (§9).
 
 This document defines the one JSON format a complete StatsBiker store serialises into. It is the contract: every section and every field below is emitted, and a field is never added, renamed or retyped without bumping `format_version` (rule in §9). The schema it covers is the SQLite database `<data-dir>/statsbiker.db` (ADR-0007) plus the template folder `<data-dir>/workouts/` (ADR-0017). The operational rows and the OS keystore excluded from the document are named in §9.
 
@@ -25,7 +25,7 @@ This document defines the one JSON format a complete StatsBiker store serialises
 | 0/1 flag (`ftp_is_default`, `audio_*`, `free_ride`, the four `sync_switches` flags, `remote_missing`) | JSON boolean (`true` for `1`) |
 | one-row table with no row (only `last_ridden`, `library_seed`) | `null` instead of an object |
 
-`format_version` is the integer `2` (constant `FULL_STORE_FORMAT_VERSION`). A document whose `format_version` is not a version a reader knows — in particular a version newer than the reader knows — is **not** guessed at: the rule is in §9 (the same rule template files follow, WKT-02).
+`format_version` is the integer `3` (constant `FULL_STORE_FORMAT_VERSION`). A document whose `format_version` is not a version a reader knows — in particular a version newer than the reader knows — is **not** guessed at: the rule is in §9 (the same rule template files follow, WKT-02).
 
 ## 3. Top-level document
 
