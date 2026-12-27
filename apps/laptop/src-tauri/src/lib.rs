@@ -17,7 +17,7 @@
 
 #![forbid(unsafe_code)]
 
-pub use sb_shell_core::{clock, io, service, startup, wire};
+pub use sb_shell_core::{clock, cluster, io, service, startup, wire};
 
 /// The UI contract this runtime exposes. Re-exported so the shell's public
 /// surface names the same types the commands return, in every build.

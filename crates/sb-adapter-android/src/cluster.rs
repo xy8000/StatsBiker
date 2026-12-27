@@ -1,0 +1,475 @@
+//! The Android LAN-cluster discovery behind `ClusterDiscoveryPort`
+//! (Cluster-Sync-MVP, CLU-01, PLT-20, plan §5.2/§5.6).
+//!
+//! [`AndroidClusterDiscovery`] is the phone's discovery port: the platform
+//! `NsdManager` registers the `_statsbiker._tcp.` service and browses the same
+//! type, behind the Kotlin object `ClusterDiscovery` in the phone's
+//! `gen/android`
+//! (`app/src/main/java/de/xy8000/statsbiker/ClusterDiscovery.kt`). No mDNS
+//! parser is carried in the product (PLT-20): the platform resolves the
+//! service and reports the TXT attributes (`id`, `name`, `platform`, `proto`,
+//! `data`, `transport`), the SRV port and the resolved host address.
+//!
+//! The one production bridge ([`crate::jni_bridge::JniClusterDiscovery`],
+//! Android target only) calls the Kotlin object; the parsing, the TXT record
+//! and the port contract are unit-tested on the host over a fake bridge. The
+//! NSD callbacks — `onServiceFound`, `resolveService`, `onServiceLost` — are
+//! exercised on the device only (the operator acceptance of plan §6.4).
+//!
+//! The Kotlin side owns the service-lost signal: Android reports a vanished
+//! service with `onServiceLost` and does not repeat `onServiceFound` while a
+//! service is alive, so the peer list it answers is the live list (a timer
+//! from the last `onServiceFound` would expire live services). `peers()` reads
+//! that live list on every call — the ≤ 3 s appear/disappear rule of CLU-01
+//! holds as soon as the platform reports the change.
+
+use sb_ports::{
+    ClusterDiscoveryPort, ClusterPlatform, ClusterTransportKind, PeerAdvert, PortError, short_id,
+};
+
+/// The maximum length of the advertised name in bytes (plan §5.2).
+pub const NAME_MAX_BYTES: usize = 40;
+
+/// The six TXT keys of the advert, in the order they are handed to the
+/// platform (plan §5.2): `id`, `name`, `platform`, `proto`, `data`,
+/// `transport`.
+pub const TXT_KEYS: [&str; 6] = ["id", "name", "platform", "proto", "data", "transport"];
+
+/// What the discovery port asks of the Android runtime: private to the crate,
+/// so the JNI bridge (Android target) and the fake bridge (host tests)
+/// implement the same calls.
+#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+pub(crate) trait ClusterBridge: Send + Sync {
+    /// `ClusterDiscovery.startService(instanceName, port, keys, values)`:
+    /// register the advert and start browsing the same service type.
+    fn start(&self, instance: &str, port: u16, txt: &[(String, String)]) -> Result<(), String>;
+
+    /// `ClusterDiscovery.stopService()`: stop browsing and unregister.
+    fn stop(&self);
+
+    /// `ClusterDiscovery.peers()`: one line per peer —
+    /// `id \t name \t platform \t proto \t data \t port \t transport \t addr1,addr2`.
+    fn peers_text(&self) -> String;
+
+    /// `ClusterDiscovery.transportWord()`: the link class of this device
+    /// (`wired` | `wifi` | `unknown`), `None` when the runtime cannot say.
+    fn transport_word(&self) -> Option<String>;
+
+    /// `ClusterDiscovery.deviceName()`: the device model as the initial name.
+    fn device_name(&self) -> Option<String>;
+}
+
+/// The device name as the TXT record carries it: non-ASCII characters become
+/// `_`, the result is at most 40 bytes and an empty name becomes `StatsBiker`
+/// (the same rule as `sb-cluster`'s `sanitize_name`, plan §5.2).
+pub fn sanitize_name(name: &str) -> String {
+    let replaced: String = name
+        .trim()
+        .chars()
+        .map(|ch| {
+            if ch.is_ascii() && !ch.is_ascii_control() {
+                ch
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let mut out = String::new();
+    for ch in replaced.chars() {
+        if out.len() + ch.len_utf8() > NAME_MAX_BYTES {
+            break;
+        }
+        out.push(ch);
+    }
+    if out.trim().is_empty() {
+        "StatsBiker".to_string()
+    } else {
+        out
+    }
+}
+
+/// The DNS-SD instance name of an advert: `sb-<short id>` — the readable name
+/// travels in the TXT record, never in the instance name (plan §5.2).
+pub fn instance_name(advert: &PeerAdvert) -> String {
+    format!("sb-{}", short_id(&advert.id))
+}
+
+/// The six TXT properties of an advert (plan §5.2), aligned with
+/// [`TXT_KEYS`].
+pub fn txt_properties(advert: &PeerAdvert) -> Vec<(String, String)> {
+    let values = [
+        advert.id.clone(),
+        sanitize_name(&advert.name),
+        advert.platform.word().to_string(),
+        advert.proto_version.to_string(),
+        advert.data_version.to_string(),
+        advert.transport.word().to_string(),
+    ];
+    TXT_KEYS
+        .into_iter()
+        .zip(values)
+        .map(|(key, value)| (key.to_string(), value))
+        .collect()
+}
+
+/// Decode one `ClusterDiscovery.peers()` line into a [`PeerAdvert`]. A line
+/// without an id, a valid platform word, a decimal proto/data or a port is
+/// not a StatsBiker device and answers `None`; a missing or unknown transport
+/// word is `unknown` — never a guess.
+pub fn parse_peer_line(line: &str) -> Option<PeerAdvert> {
+    let fields: Vec<&str> = line.trim_end_matches('\r').split('\t').collect();
+    if fields.len() < 7 {
+        return None;
+    }
+    let id = fields[0].trim();
+    if id.is_empty() {
+        return None;
+    }
+    let platform = ClusterPlatform::parse(fields[2].trim())?;
+    let proto_version: u16 = fields[3].trim().parse().ok()?;
+    let data_version: u32 = fields[4].trim().parse().ok()?;
+    let port: u16 = fields[5].trim().parse().ok()?;
+    let transport =
+        ClusterTransportKind::parse(fields[6].trim()).unwrap_or(ClusterTransportKind::Unknown);
+    let addresses: Vec<String> = fields
+        .get(7)
+        .map(|list| {
+            list.split(',')
+                .map(str::trim)
+                .filter(|address| !address.is_empty())
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    Some(PeerAdvert {
+        id: id.to_string(),
+        name: sanitize_name(fields[1]),
+        platform,
+        proto_version,
+        data_version,
+        port,
+        addresses,
+        transport,
+    })
+}
+
+/// The Android NSD discovery behind [`ClusterDiscoveryPort`] (PLT-20). The
+/// shell selects it under `cfg(target_os = "android")`; the desktop build
+/// uses `mdns-sd` from `sb-cluster` and no Android crate enters the laptop's
+/// or the `sim` graph.
+pub struct AndroidClusterDiscovery {
+    bridge: Box<dyn ClusterBridge + Send + Sync>,
+    started: bool,
+}
+
+impl AndroidClusterDiscovery {
+    /// The production discovery: the JNI bridge into the Kotlin
+    /// `ClusterDiscovery` object of the phone's `gen/android`.
+    #[cfg(target_os = "android")]
+    pub fn new() -> Self {
+        Self {
+            bridge: Box::new(crate::jni_bridge::JniClusterDiscovery),
+            started: false,
+        }
+    }
+
+    /// A discovery over a bridge double: the tests run on the host with no
+    /// device and no JNI. Never wired by the shell.
+    #[cfg(test)]
+    fn with_bridge(bridge: impl ClusterBridge + 'static) -> Self {
+        Self {
+            bridge: Box::new(bridge),
+            started: false,
+        }
+    }
+}
+
+#[cfg(target_os = "android")]
+impl Default for AndroidClusterDiscovery {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ClusterDiscoveryPort for AndroidClusterDiscovery {
+    fn start(&mut self, advert: PeerAdvert) -> Result<(), PortError> {
+        let instance = instance_name(&advert);
+        let txt = txt_properties(&advert);
+        match self.bridge.start(&instance, advert.port, &txt) {
+            Ok(()) => {
+                self.started = true;
+                Ok(())
+            }
+            Err(reason) => {
+                self.started = false;
+                Err(PortError::UnavailableReason(format!(
+                    "Android NSD: {reason}"
+                )))
+            }
+        }
+    }
+
+    fn stop(&mut self) {
+        if self.started {
+            self.bridge.stop();
+        }
+        self.started = false;
+    }
+
+    fn peers(&self) -> Vec<PeerAdvert> {
+        if !self.started {
+            return Vec::new();
+        }
+        self.bridge
+            .peers_text()
+            .lines()
+            .filter_map(parse_peer_line)
+            .collect()
+    }
+}
+
+/// The identity seed of the phone: `(device name, link class word)` read from
+/// the same Kotlin object (`Build.MODEL`, `ConnectivityManager`). `None` when
+/// the runtime cannot answer — the shell then keeps its fallbacks (`StatsBiker`
+/// as the name, `unknown` as the link class; never a guess).
+#[cfg(target_os = "android")]
+pub fn cluster_identity_seed() -> (Option<String>, Option<String>) {
+    let bridge = crate::jni_bridge::JniClusterDiscovery;
+    let transport = bridge
+        .transport_word()
+        .map(|word| word.trim().to_string())
+        .filter(|word| !word.is_empty());
+    let name = bridge
+        .device_name()
+        .map(|name| name.trim().to_string())
+        .filter(|name| !name.is_empty());
+    (name, transport)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{Arc, Mutex, MutexGuard};
+
+    struct FakeState {
+        calls: Vec<String>,
+        accept: bool,
+        peers: String,
+        transport: Option<String>,
+        device: Option<String>,
+    }
+
+    #[derive(Clone)]
+    struct FakeBridge {
+        state: Arc<Mutex<FakeState>>,
+    }
+
+    impl FakeBridge {
+        fn accepting() -> Self {
+            Self {
+                state: Arc::new(Mutex::new(FakeState {
+                    calls: Vec::new(),
+                    accept: true,
+                    peers: String::new(),
+                    transport: Some("wifi".to_string()),
+                    device: Some("Pixel 9".to_string()),
+                })),
+            }
+        }
+
+        fn refusing() -> Self {
+            let bridge = Self::accepting();
+            bridge.locked().accept = false;
+            bridge
+        }
+
+        fn with_peers(peers: &str) -> Self {
+            let bridge = Self::accepting();
+            bridge.locked().peers = peers.to_string();
+            bridge
+        }
+
+        fn locked(&self) -> MutexGuard<'_, FakeState> {
+            self.state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+        }
+
+        fn calls(&self) -> Vec<String> {
+            self.locked().calls.clone()
+        }
+    }
+
+    impl ClusterBridge for FakeBridge {
+        fn start(&self, instance: &str, port: u16, txt: &[(String, String)]) -> Result<(), String> {
+            let mut state = self.locked();
+            let keys: Vec<&str> = txt.iter().map(|(key, _)| key.as_str()).collect();
+            state
+                .calls
+                .push(format!("start({instance},{port},{keys:?})"));
+            if state.accept {
+                Ok(())
+            } else {
+                Err("registerService failed".to_string())
+            }
+        }
+
+        fn stop(&self) {
+            self.locked().calls.push("stop".to_string());
+        }
+
+        fn peers_text(&self) -> String {
+            self.locked().calls.push("peers".to_string());
+            self.locked().peers.clone()
+        }
+
+        fn transport_word(&self) -> Option<String> {
+            self.locked().transport.clone()
+        }
+
+        fn device_name(&self) -> Option<String> {
+            self.locked().device.clone()
+        }
+    }
+
+    fn advert() -> PeerAdvert {
+        PeerAdvert {
+            id: "9c1f2a3b4c5d6e7f8091a2b3c4d5e8f3c".to_string(),
+            name: "LP-XPS 15".to_string(),
+            platform: ClusterPlatform::Laptop,
+            proto_version: 1,
+            data_version: 35,
+            port: 47820,
+            addresses: vec!["192.168.0.10".to_string()],
+            transport: ClusterTransportKind::Wired,
+        }
+    }
+
+    fn peer_line() -> String {
+        "a41f2a3b4c5d6e7f8091a2b3c4d5e9a41\tPixel 8\tphone\t1\t35\t47820\twifi\t192.168.0.20\n"
+            .to_string()
+    }
+
+    /// The shell shares the discovery behind `Box<dyn ClusterDiscoveryPort +
+    /// Send>`, so the adapter type must be `Send`; this fails to compile
+    /// otherwise.
+    #[test]
+    fn the_discovery_adapter_is_send_for_the_cluster_service() {
+        fn assert_send<T: Send + 'static>() {}
+        assert_send::<AndroidClusterDiscovery>();
+    }
+
+    #[test]
+    fn start_advertises_the_six_txt_keys_and_peers_parses_the_bridge_answer() {
+        let bridge = FakeBridge::with_peers(&peer_line());
+        let mut discovery = AndroidClusterDiscovery::with_bridge(bridge.clone());
+        assert!(
+            discovery.peers().is_empty(),
+            "a stopped discovery lists nothing"
+        );
+
+        discovery.start(advert()).expect("the fake NSD accepts");
+        assert_eq!(
+            bridge.calls(),
+            [
+                "start(sb-8f3c,47820,[\"id\", \"name\", \"platform\", \"proto\", \"data\", \"transport\"])"
+            ]
+        );
+        let peers = discovery.peers();
+        assert_eq!(peers.len(), 1);
+        let peer = &peers[0];
+        assert_eq!(peer.id, "a41f2a3b4c5d6e7f8091a2b3c4d5e9a41");
+        assert_eq!(peer.name, "Pixel 8");
+        assert_eq!(peer.platform, ClusterPlatform::Phone);
+        assert_eq!(peer.transport, ClusterTransportKind::Wifi);
+        assert_eq!(peer.port, 47820);
+        assert_eq!(peer.addresses, vec!["192.168.0.20".to_string()]);
+
+        discovery.stop();
+        assert_eq!(bridge.calls().last().map(String::as_str), Some("stop"));
+        discovery.stop();
+        assert_eq!(
+            bridge.calls().iter().filter(|call| *call == "stop").count(),
+            1,
+            "a second stop reaches nothing: the discovery is already stopped"
+        );
+        assert!(discovery.peers().is_empty());
+    }
+
+    #[test]
+    fn a_refused_start_is_unavailable_and_never_a_silent_success() {
+        let bridge = FakeBridge::refusing();
+        let mut discovery = AndroidClusterDiscovery::with_bridge(bridge.clone());
+        let error = discovery.start(advert()).unwrap_err();
+        assert!(
+            matches!(error, PortError::UnavailableReason(_)),
+            "{error:?}"
+        );
+        assert!(discovery.peers().is_empty());
+        discovery.stop();
+        assert_eq!(
+            bridge.calls(),
+            [
+                "start(sb-8f3c,47820,[\"id\", \"name\", \"platform\", \"proto\", \"data\", \"transport\"])"
+            ]
+        );
+    }
+
+    #[test]
+    fn the_txt_properties_carry_the_sanitized_name_and_the_contract_words() {
+        let properties = txt_properties(&advert());
+        let keys: Vec<&str> = properties.iter().map(|(key, _)| key.as_str()).collect();
+        assert_eq!(keys, TXT_KEYS);
+        let value = |key: &str| {
+            properties
+                .iter()
+                .find(|(candidate, _)| candidate == key)
+                .map(|(_, value)| value.clone())
+                .unwrap()
+        };
+        assert_eq!(value("name"), "LP-XPS 15");
+        assert_eq!(value("platform"), "laptop");
+        assert_eq!(value("proto"), "1");
+        assert_eq!(value("data"), "35");
+        assert_eq!(value("transport"), "wired");
+    }
+
+    #[test]
+    fn a_long_or_non_ascii_name_is_cut_to_40_ascii_bytes_and_an_empty_one_is_statsbiker() {
+        let long = "Ünïcode-Name-mit-sehr-vielen-Zeichen-über-40-Bytes";
+        let sanitized = sanitize_name(long);
+        assert!(sanitized.len() <= NAME_MAX_BYTES, "{sanitized}");
+        assert!(sanitized.is_ascii(), "{sanitized}");
+        assert_eq!(sanitize_name("   "), "StatsBiker");
+        assert_eq!(sanitize_name("Phone\twith\ttabs"), "Phone_with_tabs");
+    }
+
+    #[test]
+    fn a_malformed_peer_line_is_skipped_and_an_unknown_transport_word_is_unknown() {
+        assert!(parse_peer_line("").is_none());
+        assert!(parse_peer_line("only\tfive\tfields").is_none());
+        assert!(parse_peer_line("\tname\tphone\t1\t35\t47820\twifi\t").is_none());
+        assert!(parse_peer_line("id\tname\ttv\t1\t35\t47820\twifi\t").is_none());
+        assert!(parse_peer_line("id\tname\tphone\tx\t35\t47820\twifi\t").is_none());
+        assert!(parse_peer_line("id\tname\tphone\t1\t35\tnope\twifi\t").is_none());
+        let peer = parse_peer_line("id\tname\tphone\t1\t35\t47820\t5g").unwrap();
+        assert_eq!(peer.transport, ClusterTransportKind::Unknown);
+        assert!(peer.addresses.is_empty(), "no address field, no address");
+        let peer =
+            parse_peer_line("id\tname\tlaptop\t1\t35\t47820\twired\t192.168.0.5, 192.168.0.6")
+                .unwrap();
+        assert_eq!(
+            peer.addresses,
+            vec!["192.168.0.5".to_string(), "192.168.0.6".to_string()]
+        );
+    }
+
+    #[test]
+    fn the_fake_bridge_answers_the_identity_seed_inputs() {
+        let bridge = FakeBridge::accepting();
+        assert_eq!(bridge.transport_word().as_deref(), Some("wifi"));
+        assert_eq!(bridge.device_name().as_deref(), Some("Pixel 9"));
+        let empty = FakeBridge::refusing();
+        assert_eq!(empty.device_name().as_deref(), Some("Pixel 9"));
+    }
+}

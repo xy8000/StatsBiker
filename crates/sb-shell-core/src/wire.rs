@@ -29,6 +29,7 @@ use sb_ports::{
 };
 
 use crate::clock::SystemClock;
+use crate::cluster::ClusterRuntime;
 
 /// The production base URL of the upload destination (BE-57, D-V4-4): the
 /// `Runtime::upload_base_url` default. Tests override the runtime field with
@@ -266,6 +267,156 @@ impl RideRecordingPort for NoRideRecording {
     fn stop_recording(&self) -> bool {
         false
     }
+}
+
+/// The shell's cluster runtime (Cluster-Sync-MVP, plan §5.6): this is the one
+/// place that names the concrete cluster adapter.
+///
+/// * The window/APK build (`--features shell` → `cluster`, no `sim`) opens the
+///   `sb-cluster` service over the store's trust rows (`SqliteStore` is the
+///   `ClusterTrustStorePort`, migration 0035), the OS keystore behind
+///   `SecretPort` (`cluster-identity-key`, never in the database) and the
+///   platform discovery: `mdns-sd` (`sb_cluster::MdnsDiscovery`) on the
+///   desktop, the Android NSD bridge (`sb_adapter_android::AndroidClusterDiscovery`)
+///   on the phone. A service that cannot start (no listener, no network) is a
+///   labelled `Unavailable` runtime — the app still starts and every cluster
+///   command answers the reason as a retryable error (plan §5.6, PLT-05).
+/// * The simulator build (`--features sim`) wires the deterministic in-process
+///   port (`SimClusterService`): no sockets, no thread (plan §5.6, NFR-26).
+/// * Any other build (the default library build the workspace tests and the
+///   coverage job compile) wires no cluster at all: `Unavailable`.
+#[cfg(all(feature = "cluster", not(feature = "sim")))]
+pub(crate) fn open_cluster(
+    log: &SqliteStore,
+    secrets: &mut dyn SecretPort,
+    clock: Arc<dyn ClockPort + Send + Sync>,
+) -> ClusterRuntime {
+    match build_cluster_service(log, secrets, Arc::clone(&clock)) {
+        Ok(service) => ClusterRuntime::new(
+            Arc::new(service) as Arc<dyn sb_ports::ClusterServicePort + Send + Sync>,
+            clock,
+        ),
+        Err(reason) => ClusterRuntime::unavailable(
+            format!("the cluster service could not start: {reason}"),
+            clock,
+        ),
+    }
+}
+
+/// Open the `sb-cluster` service: identity from the store (created on first
+/// start), listener on the preferred port (47820, else an OS port) and the
+/// discovery advert with the real port.
+#[cfg(all(feature = "cluster", not(feature = "sim")))]
+fn build_cluster_service(
+    log: &SqliteStore,
+    secrets: &mut dyn SecretPort,
+    clock: Arc<dyn ClockPort + Send + Sync>,
+) -> Result<sb_cluster::ClusterService, String> {
+    // The trust store writes through `&mut`: a second connection to the one
+    // database, as the sync queue does (WAL).
+    let trust = log.reopen().map_err(|error| error.to_string())?;
+    let (name, platform, transport) = cluster_seed();
+    let mut config =
+        sb_cluster::ClusterConfig::new(&name, platform, sb_adapter_store::CURRENT_SCHEMA_VERSION);
+    if let Some(transport) = transport {
+        config = config.with_transport(transport);
+    }
+    let discovery = select_cluster_discovery(&clock);
+    sb_cluster::ClusterService::open(config, Box::new(trust), secrets, discovery, clock)
+        .map_err(|error| error.to_string())
+}
+
+/// The platform discovery behind `ClusterDiscoveryPort`: the Android NSD
+/// bridge on the phone (PLT-20: the platform NSD, no mDNS parser), `mdns-sd`
+/// on the desktop.
+#[cfg(all(feature = "cluster", not(feature = "sim"), target_os = "android"))]
+fn select_cluster_discovery(
+    _clock: &Arc<dyn ClockPort + Send + Sync>,
+) -> Box<dyn sb_ports::ClusterDiscoveryPort + Send> {
+    Box::new(sb_adapter_android::AndroidClusterDiscovery::new())
+}
+
+/// Desktop discovery: `mdns-sd` from `sb-cluster` (PLT-20).
+#[cfg(all(feature = "cluster", not(feature = "sim"), not(target_os = "android")))]
+fn select_cluster_discovery(
+    clock: &Arc<dyn ClockPort + Send + Sync>,
+) -> Box<dyn sb_ports::ClusterDiscoveryPort + Send> {
+    Box::new(sb_cluster::discovery::MdnsDiscovery::new(Arc::clone(clock)))
+}
+
+/// The identity seed of the phone: the device model as the name and the link
+/// class from `ConnectivityManager` (never a guess: an unreadable link class
+/// stays `unknown`). `sb-cluster` then keeps the stored identity.
+#[cfg(all(feature = "cluster", not(feature = "sim"), target_os = "android"))]
+fn cluster_seed() -> (
+    String,
+    sb_ports::ClusterPlatform,
+    Option<sb_ports::ClusterTransportKind>,
+) {
+    let (name, transport) = sb_adapter_android::cluster_identity_seed();
+    let transport = transport
+        .as_deref()
+        .and_then(sb_ports::ClusterTransportKind::parse);
+    (
+        name.unwrap_or_else(|| "Android phone".to_string()),
+        sb_ports::ClusterPlatform::Phone,
+        transport,
+    )
+}
+
+/// The identity seed of the laptop: the host name as the device name; the
+/// link class is detected by `sb-cluster` itself (`/proc/net/route`).
+#[cfg(all(feature = "cluster", not(feature = "sim"), not(target_os = "android")))]
+fn cluster_seed() -> (
+    String,
+    sb_ports::ClusterPlatform,
+    Option<sb_ports::ClusterTransportKind>,
+) {
+    (local_device_name(), sb_ports::ClusterPlatform::Laptop, None)
+}
+
+/// The host name as the initial device name (the stored name wins after the
+/// first start): `HOSTNAME`, then `/etc/hostname`, else `StatsBiker`.
+#[cfg(all(feature = "cluster", not(feature = "sim"), not(target_os = "android")))]
+fn local_device_name() -> String {
+    if let Ok(name) = std::env::var("HOSTNAME")
+        && !name.trim().is_empty()
+    {
+        return name.trim().to_string();
+    }
+    if let Ok(name) = std::fs::read_to_string("/etc/hostname")
+        && !name.trim().is_empty()
+    {
+        return name.trim().to_string();
+    }
+    "StatsBiker".to_string()
+}
+
+/// The simulator build (`--features sim`, with or without `shell`): the
+/// deterministic in-process cluster port — no sockets, no thread (plan §5.6,
+/// NFR-26). The `sim` feature wins over the LAN wiring; the shipped APKs build
+/// `shell,ble`, never `sim`.
+#[cfg(feature = "sim")]
+pub(crate) fn open_cluster(
+    _log: &SqliteStore,
+    _secrets: &mut dyn SecretPort,
+    clock: Arc<dyn ClockPort + Send + Sync>,
+) -> ClusterRuntime {
+    ClusterRuntime::new(
+        Arc::new(crate::cluster::SimClusterService::new(Arc::clone(&clock))),
+        clock,
+    )
+}
+
+/// A build without the cluster feature or `sim` (the default library build):
+/// no cluster service is wired and every cluster command answers the reason.
+#[cfg(not(any(feature = "cluster", feature = "sim")))]
+pub(crate) fn open_cluster(
+    _log: &SqliteStore,
+    _secrets: &mut dyn SecretPort,
+    clock: Arc<dyn ClockPort + Send + Sync>,
+) -> ClusterRuntime {
+    ClusterRuntime::unavailable(crate::cluster::CLUSTER_NOT_WIRED, clock)
 }
 
 /// Keeps the exported JNI entry point of the OS radio signals

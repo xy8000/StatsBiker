@@ -17,13 +17,13 @@
 
 use sb_ipc::{
     AthleteSettingsDto, AthleteValueRunDto, AthleteValuesDto, BackupPreviewDto, BackupResultDto,
-    CapabilitiesDto, ConnectionLogExportDto, ConnectionLogPreviewDto, DeleteRideResultDto,
-    DeviceReadingsDto, DevicesDto, DiagnosticsDto, DiagnosticsReportDto, DuplicateCandidateDto,
-    ErrorDto, ErrorReportsDto, EstimateMaxHrDto, ExportFormatDto, ExportPreviewDto,
-    ExportResultDto, FieldMappingDto, HistoryDto, HistoryQueryDto, HomeDto, MergeResultDto,
-    MergeRidesDto, PreRideDto, RestorePreviewDto, RestoreResultDto, RetentionPolicyDto,
-    RetentionPreviewDto, RetentionStateDto, SaveAthleteNameDto, SaveMaxHrDto, SaveSettingsDto,
-    ScanResultDto, SchemaRollbackDto, SchemaStatusDto, SessionStateDto, SetupDto,
+    CapabilitiesDto, ClusterStateDto, ConnectionLogExportDto, ConnectionLogPreviewDto,
+    DeleteRideResultDto, DeviceReadingsDto, DevicesDto, DiagnosticsDto, DiagnosticsReportDto,
+    DuplicateCandidateDto, ErrorDto, ErrorReportsDto, EstimateMaxHrDto, ExportFormatDto,
+    ExportPreviewDto, ExportResultDto, FieldMappingDto, HistoryDto, HistoryQueryDto, HomeDto,
+    MergeResultDto, MergeRidesDto, PreRideDto, RestorePreviewDto, RestoreResultDto,
+    RetentionPolicyDto, RetentionPreviewDto, RetentionStateDto, SaveAthleteNameDto, SaveMaxHrDto,
+    SaveSettingsDto, ScanResultDto, SchemaRollbackDto, SchemaStatusDto, SessionStateDto, SetupDto,
     StarterRestoreDto, SummaryDto, SyncAuditDto, SyncAuditExportDto, SyncAuditPreviewDto,
     SyncConflictDto, SyncProbeDto, SyncStatusDto, SyncSwitchesDto, WorkoutImportRunDto,
     WorkoutLibraryDto, athlete_value_run_dto, workout_import_run_dto,
@@ -1514,6 +1514,113 @@ pub async fn leave_app(state: State<'_, AppState>) -> Result<(), ErrorDto> {
                 retryable: false,
             })
         }
+    })
+    .await
+}
+
+/// The LAN cluster state (Cluster-Sync-MVP, plan §5.5/§5.6): this device, the
+/// discovered peers, the trust list, the refused rows and the pairing window.
+/// The answer is the full `ClusterStateDto`, never a delta, and the work runs
+/// on the blocking pool and off the session lane (PLT-05).
+#[tauri::command]
+pub async fn cluster_state(state: State<'_, AppState>) -> Result<ClusterStateDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.cluster_state()
+    })
+    .await
+}
+
+/// Open the admitting side's pairing session (`cluster_start_pairing`, CLU-02):
+/// six-digit code, valid 120 s, rolling every 30 s. The JS payload is empty.
+#[tauri::command]
+pub async fn cluster_start_pairing(
+    state: State<'_, AppState>,
+) -> Result<ClusterStateDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.cluster_start_pairing()
+    })
+    .await
+}
+
+/// Close the running pairing session (`cluster_cancel_pairing`): the answered
+/// state carries `pairing: null`. The JS payload is empty.
+#[tauri::command]
+pub async fn cluster_cancel_pairing(
+    state: State<'_, AppState>,
+) -> Result<ClusterStateDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.cluster_cancel_pairing()
+    })
+    .await
+}
+
+/// Redeem the six-digit code shown on the other device
+/// (`cluster_pair_with_code`). The JS payload is `{ deviceId, code }` (Tauri
+/// maps it to the snake-case parameters). A wrong code is a state (the running
+/// session stays, the attempt budget drops), a malformed code or an unknown
+/// device is a non-retryable `ErrorDto`.
+#[tauri::command]
+pub async fn cluster_pair_with_code(
+    state: State<'_, AppState>,
+    device_id: String,
+    code: String,
+) -> Result<ClusterStateDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.cluster_pair_with_code(&device_id, &code)
+    })
+    .await
+}
+
+/// Rejoin a paired device without a code (`cluster_connect`). The JS payload
+/// is `{ deviceId }`.
+#[tauri::command]
+pub async fn cluster_connect(
+    state: State<'_, AppState>,
+    device_id: String,
+) -> Result<ClusterStateDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.cluster_connect(&device_id)
+    })
+    .await
+}
+
+/// Close the trusted link to a paired device, keeping the trust row
+/// (`cluster_disconnect`). The JS payload is `{ deviceId }`.
+#[tauri::command]
+pub async fn cluster_disconnect(
+    state: State<'_, AppState>,
+    device_id: String,
+) -> Result<ClusterStateDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.cluster_disconnect(&device_id)
+    })
+    .await
+}
+
+/// Remove a device from the trust list (`cluster_unpair`, CLU-02, PLT-08): the
+/// open link is refused and closed at once, the other device keeps its own
+/// store (never a remote wipe). The JS payload is `{ deviceId }`.
+#[tauri::command]
+pub async fn cluster_unpair(
+    state: State<'_, AppState>,
+    device_id: String,
+) -> Result<ClusterStateDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.cluster_unpair(&device_id)
     })
     .await
 }

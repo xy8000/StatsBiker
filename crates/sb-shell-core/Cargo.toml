@@ -14,7 +14,12 @@ default = []
 # workspace builds on a machine with no webkit2gtk; CI builds it on the desktop
 # job (ADR-0001). The app root still owns `tauri::generate_context!()` and
 # passes its own context in.
-shell = ["dep:tauri", "dep:tauri-plugin-dialog"]
+shell = ["dep:tauri", "dep:tauri-plugin-dialog", "cluster"]
+# The LAN cluster adapter (Cluster-Sync-MVP, plan §5.6): the window/APK build
+# enables it through `shell`. A feature of its own so the wiring of
+# `wire::open_cluster` compiles and is tested without the webview stack
+# (CI builds `shell`, which turns it on).
+cluster = ["dep:sb-cluster"]
 # Deterministic simulator behind TrainerPort (NFR-26, Q9 = a) instead of a
 # radio: the e2e and fault tests run against it. Pulls in neither `btleplug`
 # nor `sb-adapter-ble`, and is mutually exclusive with `ble`.
@@ -42,6 +47,13 @@ sb-adapter-sync = { workspace = true }
 sb-adapter-secret = { workspace = true }
 sb-adapter-ble = { workspace = true, optional = true }
 sb-adapter-sim = { workspace = true, optional = true }
+# The LAN cluster adapter (Cluster-Sync-MVP, plan §5.6): the composition root
+# `wire::open_cluster` opens the `sb-cluster` service behind the seven cluster
+# commands of the window/APK build (`shell`), with `mdns-sd` discovery on the
+# desktop and the Android NSD bridge (`sb-adapter-android`) on the phone. The
+# `sim` build wires the deterministic in-process port instead (no sockets, no
+# thread) and the default library build wires no cluster at all.
+sb-cluster = { workspace = true, optional = true }
 # The local calendar date of "today" (WKT-20, §8.10, BE-24): the shell is the
 # edge that may read the wall clock and the machine's timezone; the domain and
 # the use cases receive the date they compare against.

@@ -325,7 +325,21 @@ BE99_PERMISSIONS: dict[str, str | None] = {
     "android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE": None,
     "android.permission.WAKE_LOCK": None,
 }
-EXPECTED_PERMISSIONS: dict[str, str | None] = {**BE93_PERMISSIONS, **BE99_PERMISSIONS}
+# Cluster-Sync-MVP (CLU-01, PLT-20, plan §5.2/§6.3): the normal install-time
+# ACCESS_NETWORK_STATE permission of
+# `ConnectivityManager.getNetworkCapabilities(activeNetwork)` in
+# `ClusterDiscovery.kt` — the link-class word (`wired` | `wifi` | `unknown`)
+# of THIS DEVICE. The platform NSD itself needs no permission (`INTERNET` is
+# in the BE-93 set) and no MulticastLock is held (plan §7.3: built without it
+# first), so no CHANGE_WIFI_MULTICAST_STATE and no ACCESS_WIFI_STATE appear.
+CLUSTER_PERMISSIONS: dict[str, str | None] = {
+    "android.permission.ACCESS_NETWORK_STATE": None,
+}
+EXPECTED_PERMISSIONS: dict[str, str | None] = {
+    **BE93_PERMISSIONS,
+    **BE99_PERMISSIONS,
+    **CLUSTER_PERMISSIONS,
+}
 LAUNCHER_ACTIVITY = ".MainActivity"
 # BE-99 (PLT-22; D-APK-12 (1)): the one <service> — one type, connectedDevice,
 # not exported. The committed manifest declares the relative android:name
@@ -489,6 +503,33 @@ RADIO_ACTIVITY_TOKENS = (
     ("Radio.attach(applicationContext)", "Radio.attach(applicationContext) in MainActivity.onCreate (BE-104)"),
     ("Radio.onStop()", "Radio.onStop() in MainActivity.onStop (BE-104)"),
     ("Radio.onResume()", "Radio.onResume() in MainActivity.onResume (BE-104)"),
+)
+
+# Cluster-Sync-MVP (CLU-01, PLT-20, plan §5.2): the Android NSD discovery
+# bridge — the platform `NsdManager` behind the same `ClusterDiscoveryPort` as
+# the desktop `mdns-sd` (`sb-adapter-android/src/cluster.rs` +
+# `ClusterDiscovery.kt`). No hand-written mDNS parser (PLT-20).
+CLUSTER_KT_REL = f"{PHONE_KOTLIN_REL}/ClusterDiscovery.kt"
+CLUSTER_DEX_CLASS = f"L{APP_IDENTIFIER.replace('.', '/')}/ClusterDiscovery;"
+CLUSTER_KT_TOKENS = (
+    ("android.net.nsd.NsdManager", "the platform NsdManager (PLT-20)"),
+    ("registerService", "registerService of the advert (CLU-01)"),
+    ("discoverServices", "discoverServices on the same service type (CLU-01)"),
+    ("resolveService", "resolveService of a found service (CLU-01)"),
+    ("_statsbiker._tcp.", "the _statsbiker._tcp. service type (plan §5.2)"),
+    ("setAttribute", "the TXT attributes id/name/platform/proto/data/transport (plan §5.2)"),
+    ("onServiceFound", "the onServiceFound callback (CLU-01)"),
+    ("onServiceLost", "the onServiceLost callback (CLU-01: <= 3 s disappear)"),
+    ("ConnectivityManager", "the link-class read of THIS DEVICE (CLU-01)"),
+    ("TRANSPORT_WIFI", "the wifi link-class word (CLU-01)"),
+    ("TRANSPORT_ETHERNET", "the wired link-class word (CLU-01)"),
+    ("Build.MODEL", "the device model as the initial device name (plan §2 item 1)"),
+)
+CLUSTER_ACTIVITY_TOKENS = (
+    (
+        "ClusterDiscovery.attach(applicationContext)",
+        "ClusterDiscovery.attach(applicationContext) in MainActivity.onCreate (CLU-01)",
+    ),
 )
 
 # Issue 430 (card t_395e53df): the edge-to-edge WindowInsets bridge — the
@@ -751,6 +792,10 @@ def check_apk_job(platforms: str, errors: list[str]) -> None:
             "the assertion of the committed SafeArea.kt — the WindowInsets bridge (issue 430)",
         ),
         (
+            "test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/ClusterDiscovery.kt",
+            "the assertion of the committed ClusterDiscovery.kt — the Android NSD bridge (CLU-01, PLT-20)",
+        ),
+        (
             "test -f apps/phone/src-tauri/gen/android/app/src/main/java/"
             "com/nonpolynomial/btleplug/android/impl/Adapter.java",
             "the assertion of the carried btleplug Java source (BE-95)",
@@ -809,6 +854,10 @@ def check_apk_job(platforms: str, errors: list[str]) -> None:
             "the aapt2 WAKE_LOCK permission assertion (BE-99, D-APK-12 (3))",
         ),
         (
+            "uses-permission: name='android.permission.ACCESS_NETWORK_STATE'",
+            "the aapt2 ACCESS_NETWORK_STATE permission assertion (CLU-01: the link-class read)",
+        ),
+        (
             "dump xmltree --file AndroidManifest.xml",
             "the aapt2 manifest xmltree assertion (BE-99)",
         ),
@@ -835,6 +884,10 @@ def check_apk_job(platforms: str, errors: list[str]) -> None:
         (
             RIDE_SERVICE_DEX_CLASS,
             "the built APK's dex assertion of RideRecordingService (BE-100)",
+        ),
+        (
+            CLUSTER_DEX_CLASS,
+            "the built APK's dex assertion of ClusterDiscovery (CLU-01)",
         ),
         (
             NATIVE_LIBRARY,
@@ -1555,6 +1608,7 @@ def check_gen_android(tracked: list[str], errors: list[str]) -> None:
         RIDE_SERVICE_KT_REL,
         RADIO_KT_REL,
         SAFE_AREA_KT_REL,
+        CLUSTER_KT_REL,
         f"{GEN_REL}/app/src/main/res/values/strings.xml",
         f"{GEN_REL}/buildSrc/build.gradle.kts",
         f"{GEN_REL}/.gitignore",
@@ -1724,8 +1778,15 @@ def check_manifest(manifest: str, errors: list[str]) -> None:
         element = remaining.pop(name, None)
         short = name.rsplit(".", 1)[-1]
         is_be99 = name in BE99_PERMISSIONS
+        is_cluster = name in CLUSTER_PERMISSIONS
         if element is None:
-            if is_be99:
+            if is_cluster:
+                errors.append(
+                    f"AndroidManifest.xml: missing <uses-permission android:name=\"{name}\" /> "
+                    "(CLU-01: the link-class read via ConnectivityManager needs "
+                    "ACCESS_NETWORK_STATE)"
+                )
+            elif is_be99:
                 errors.append(
                     f"AndroidManifest.xml: missing <uses-permission android:name=\"{name}\" /> "
                     "(BE-99: the recording foreground service's permission set — "
@@ -1740,7 +1801,13 @@ def check_manifest(manifest: str, errors: list[str]) -> None:
             continue
         got_max = element.get(A + "maxSdkVersion")
         if max_sdk is None and got_max is not None:
-            if is_be99:
+            if is_cluster:
+                errors.append(
+                    f"AndroidManifest.xml: android.permission.{short} must carry no "
+                    f"android:maxSdkVersion (got {got_max!r}) — the link-class read "
+                    "applies on every API level the app supports (CLU-01)"
+                )
+            elif is_be99:
                 errors.append(
                     f"AndroidManifest.xml: android.permission.{short} must carry no "
                     f"android:maxSdkVersion (got {got_max!r}) — the recording foreground "
@@ -1762,7 +1829,13 @@ def check_manifest(manifest: str, errors: list[str]) -> None:
             )
         flags = element.get(A + "usesPermissionFlags")
         if flags is not None:
-            if is_be99:
+            if is_cluster:
+                errors.append(
+                    f"AndroidManifest.xml: {name} must not carry "
+                    f"android:usesPermissionFlags={flags!r} — ACCESS_NETWORK_STATE is a "
+                    "normal install-time permission with no flags (CLU-01)"
+                )
+            elif is_be99:
                 errors.append(
                     f"AndroidManifest.xml: {name} must not carry "
                     f"android:usesPermissionFlags={flags!r} — the recording foreground "
@@ -1780,7 +1853,7 @@ def check_manifest(manifest: str, errors: list[str]) -> None:
             "manifest's permission set (INTERNET, BLUETOOTH_SCAN, BLUETOOTH_CONNECT, "
             "BLUETOOTH/BLUETOOTH_ADMIN at maxSdkVersion 30, ACCESS_FINE_LOCATION, "
             "POST_NOTIFICATIONS, FOREGROUND_SERVICE, FOREGROUND_SERVICE_CONNECTED_DEVICE, "
-            "WAKE_LOCK); a change belongs in the gate first"
+            "WAKE_LOCK, ACCESS_NETWORK_STATE); a change belongs in the gate first"
         )
 
     features: dict[str, str | None] = {}
@@ -2097,6 +2170,39 @@ def check_radio_signal_wiring(app_sources: dict[str, str], errors: list[str]) ->
                 )
 
 
+def check_cluster_discovery_wiring(app_sources: dict[str, str], errors: list[str]) -> None:
+    """Cluster-Sync-MVP (CLU-01, PLT-20): the Android NSD bridge in the Kotlin
+    `ClusterDiscovery` object — the platform NsdManager, the service type, the
+    TXT attributes, the resolve/lost callbacks and the link-class read — and
+    its MainActivity hook."""
+    cluster = app_sources.get(CLUSTER_KT_REL)
+    if cluster is None:
+        errors.append(
+            f"{CLUSTER_KT_REL} is missing — ClusterDiscovery.kt is the Android NSD "
+            "bridge behind the cluster discovery port (CLU-01, PLT-20)"
+        )
+    else:
+        for token, label in CLUSTER_KT_TOKENS:
+            if token not in cluster:
+                errors.append(
+                    f"{CLUSTER_KT_REL}: missing {label} (`{token}`) — CLU-01/PLT-20 fix "
+                    "the platform NSD discovery mechanism"
+                )
+    activity = app_sources.get(MAIN_ACTIVITY_REL)
+    if activity is None:
+        errors.append(
+            f"{MAIN_ACTIVITY_REL} is missing — MainActivity attaches the cluster NSD "
+            "bridge (CLU-01)"
+        )
+    else:
+        for token, label in CLUSTER_ACTIVITY_TOKENS:
+            if token not in activity:
+                errors.append(
+                    f"{MAIN_ACTIVITY_REL}: missing {label} (`{token}`) — CLU-01 attaches "
+                    "the Android NSD bridge with the application context"
+                )
+
+
 def check_safe_area_wiring(app_sources: dict[str, str], errors: list[str]) -> None:
     """Issue 430 (card t_395e53df): the edge-to-edge WindowInsets bridge in
     the Kotlin `SafeArea` object and its MainActivity hooks."""
@@ -2146,6 +2252,7 @@ def check_all(sources: dict[str, Any]) -> list[str]:
     check_ride_recording_wiring(sources["app_sources"], errors)
     check_screen_awake_wiring(sources["app_sources"], errors)
     check_radio_signal_wiring(sources["app_sources"], errors)
+    check_cluster_discovery_wiring(sources["app_sources"], errors)
     check_safe_area_wiring(sources["app_sources"], errors)
     check_page_size_gate(sources, errors)
     return errors
@@ -2199,6 +2306,7 @@ APK_JOB_FIXTURE = """  android-apk:
           test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/RideRecordingService.kt
           test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/Radio.kt
           test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/SafeArea.kt
+          test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/ClusterDiscovery.kt
           test -f apps/phone/src-tauri/gen/android/app/src/main/java/com/nonpolynomial/btleplug/android/impl/Adapter.java
       - run: python3 scripts/android-version.py --write apps/phone/src-tauri/gen/android/app/tauri.properties
       - name: Configure release signing from GitHub Secrets (BE-97, D-APK-8)
@@ -2254,6 +2362,7 @@ APK_JOB_FIXTURE = """  android-apk:
           grep -q "^uses-permission: name='android.permission.FOREGROUND_SERVICE'" "$PERMISSIONS"
           grep -q "^uses-permission: name='android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE'" "$PERMISSIONS"
           grep -q "^uses-permission: name='android.permission.WAKE_LOCK'" "$PERMISSIONS"
+          grep -q "^uses-permission: name='android.permission.ACCESS_NETWORK_STATE'" "$PERMISSIONS"
           "$AAPT2" dump xmltree --file AndroidManifest.xml "$APK" | tee "$XMLTREE"
           SERVICE_COUNT="$(grep -cE '^[[:space:]]*E: service( |$)' "$XMLTREE" || true)"
           test "$SERVICE_COUNT" = "1"
@@ -2267,6 +2376,7 @@ APK_JOB_FIXTURE = """  android-apk:
           grep -qF 'Lio/github/gedgygedgy/rust/ops/FnAdapter;' "$DEX_STRINGS"
           grep -qF 'Lio/github/gedgygedgy/rust/stream/Stream;' "$DEX_STRINGS"
           grep -qF 'Lde/xy8000/statsbiker/RideRecordingService;' "$DEX_STRINGS"
+          grep -qF 'Lde/xy8000/statsbiker/ClusterDiscovery;' "$DEX_STRINGS"
           unzip -l "$APK" > "$APK_LISTING"
           grep -qF 'lib/arm64-v8a/libsb_shell_phone_lib.so' "$APK_LISTING"
       - name: Assert the release signer with apksigner (BE-97, D-APK-8)
@@ -2307,6 +2417,7 @@ VALID_MANIFEST = """<?xml version="1.0" encoding="utf-8"?>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <application
@@ -2587,6 +2698,7 @@ def gen_tracked_files() -> list[str]:
         RIDE_SERVICE_KT_REL,
         RADIO_KT_REL,
         SAFE_AREA_KT_REL,
+        CLUSTER_KT_REL,
         *(f"{JAVA_SOURCE_REL}/{rel}" for rel in BTLEPLUG_JAVA_FILES),
         f"{GEN_REL}/app/src/main/res/values/strings.xml",
         f"{GEN_REL}/buildSrc/build.gradle.kts",
@@ -2677,6 +2789,7 @@ def valid_sources() -> dict[str, Any]:
                 "    super.onCreate(savedInstanceState)\n"
                 "    Ble.init()\n"
                 "    Radio.attach(applicationContext)\n"
+                "    ClusterDiscovery.attach(applicationContext)\n"
                 "    Secrets.init(applicationContext)\n"
                 "    SafeArea.attach(this)\n"
                 "  }\n"
@@ -2696,6 +2809,14 @@ def valid_sources() -> dict[str, Any]:
                 "    SafeArea.detach()\n"
                 "    super.onDestroy()\n"
                 "  }\n"
+                "}\n"
+            ),
+            CLUSTER_KT_REL: (
+                "object ClusterDiscovery {\n"
+                "  private const val SERVICE_TYPE = \"_statsbiker._tcp.\"\n"
+                "  // android.net.nsd.NsdManager registerService discoverServices resolveService\n"
+                "  // info.setAttribute onServiceFound onServiceLost Build.MODEL\n"
+                "  // ConnectivityManager TRANSPORT_WIFI TRANSPORT_ETHERNET\n"
                 "}\n"
             ),
             SAFE_AREA_KT_REL: (
@@ -3118,6 +3239,9 @@ def self_test() -> list[str]:
     plant("gen/android tracked Radio.kt missing", lambda s: s.__setitem__(
         "tracked_android", [f for f in gen_tracked_files() if f != RADIO_KT_REL]
     ), "Radio.kt is missing")
+    plant("gen/android tracked ClusterDiscovery.kt missing", lambda s: s.__setitem__(
+        "tracked_android", [f for f in gen_tracked_files() if f != CLUSTER_KT_REL]
+    ), "ClusterDiscovery.kt is missing")
     plant("gen/android tracked SafeArea.kt missing", lambda s: s.__setitem__(
         "tracked_android", [f for f in gen_tracked_files() if f != SAFE_AREA_KT_REL]
     ), "SafeArea.kt is missing")
@@ -3201,6 +3325,12 @@ def self_test() -> list[str]:
         '    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />\n',
         "",
         'missing <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"',
+    )
+    manifest_plant(
+        "manifest loses ACCESS_NETWORK_STATE",
+        '    <uses-permission android:name=\"android.permission.ACCESS_NETWORK_STATE\" />\n',
+        "",
+        "CLU-01: the link-class read via ConnectivityManager needs ACCESS_NETWORK_STATE",
     )
     manifest_plant(
         "ACCESS_FINE_LOCATION capped",
@@ -3797,6 +3927,68 @@ def self_test() -> list[str]:
             ),
         ),
         "the assertion of the committed Radio.kt — the OS suspension signal (BE-104)",
+    )
+
+    # 19b: Cluster-Sync-MVP (CLU-01, PLT-20) — the Android NSD bridge
+    # ClusterDiscovery.kt, its MainActivity hook, the ACCESS_NETWORK_STATE
+    # assertion of the manifest / the APK job and the dex class assertion.
+    plant(
+        "ClusterDiscovery.kt missing",
+        lambda s: s["app_sources"].pop(CLUSTER_KT_REL, None),
+        "ClusterDiscovery.kt is missing",
+    )
+    for token, _label in CLUSTER_KT_TOKENS:
+        plant(
+            f"ClusterDiscovery.kt loses {token} (CLU-01)",
+            lambda s, t=token: s["app_sources"].__setitem__(
+                CLUSTER_KT_REL,
+                s["app_sources"][CLUSTER_KT_REL].replace(t, "__missing__"),
+            ),
+            token,
+        )
+    for token, _label in CLUSTER_ACTIVITY_TOKENS:
+        plant(
+            f"MainActivity.kt loses {token} (CLU-01)",
+            lambda s, t=token: s["app_sources"].__setitem__(
+                MAIN_ACTIVITY_REL,
+                s["app_sources"][MAIN_ACTIVITY_REL].replace(t, "__missing__"),
+            ),
+            token,
+        )
+    plant(
+        "ClusterDiscovery.kt committed-tree assertion lost (CLU-01)",
+        lambda s: s.__setitem__(
+            "platforms",
+            s["platforms"].replace(
+                "          test -f apps/phone/src-tauri/gen/android/app/src/main/java/"
+                "de/xy8000/statsbiker/ClusterDiscovery.kt\n",
+                "",
+            ),
+        ),
+        "the assertion of the committed ClusterDiscovery.kt — the Android NSD bridge "
+        "(CLU-01, PLT-20)",
+    )
+    plant(
+        "aapt2 ACCESS_NETWORK_STATE assertion lost (CLU-01)",
+        lambda s: s.__setitem__(
+            "platforms",
+            s["platforms"].replace(
+                "          grep -q \"^uses-permission: name='android.permission.ACCESS_NETWORK_STATE'\" \"$PERMISSIONS\"\n",
+                "",
+            ),
+        ),
+        "the aapt2 ACCESS_NETWORK_STATE permission assertion (CLU-01: the link-class read)",
+    )
+    plant(
+        "ClusterDiscovery dex assertion lost (CLU-01)",
+        lambda s: s.__setitem__(
+            "platforms",
+            s["platforms"].replace(
+                "          grep -qF 'Lde/xy8000/statsbiker/ClusterDiscovery;' \"$DEX_STRINGS\"\n",
+                "",
+            ),
+        ),
+        "the built APK's dex assertion of ClusterDiscovery (CLU-01)",
     )
 
     # 20: Issue 430 (card t_395e53df) — the edge-to-edge WindowInsets bridge in
