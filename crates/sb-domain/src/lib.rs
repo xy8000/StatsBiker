@@ -39,6 +39,7 @@ pub mod record;
 pub mod ride;
 pub mod scale;
 pub mod setpoint;
+pub mod sim;
 pub mod starter;
 pub mod summary;
 pub mod sync;
@@ -125,6 +126,7 @@ pub use setpoint::{
     AttemptOutcome, ERG_TOLERANCE_FLOOR_W, ERG_TOLERANCE_PERCENT, Fault, FaultClass,
     SetpointAttempt, SetpointMachine, SetpointState, erg_tolerance,
 };
+pub use sim::{GearLearn, SimGear, sim_entry_target};
 pub use starter::starter_templates;
 pub use summary::{
     GRAPH_MAX_POINTS, GraphPoint, IntervalSummary, RideGraph, RideSummary, SweetSpotSummary,
