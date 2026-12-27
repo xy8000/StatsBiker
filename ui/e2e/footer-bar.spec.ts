@@ -180,7 +180,7 @@ test("the Workouts footer: one Choose primary, disabled without a selection, ena
   expect(violations, formatViolations("workouts footer at 1440", violations)).toEqual([]);
 });
 
-test("compact 390: the Workouts Choose sits at the end of the open detail block, no screen footer (ISSUE-439)", async ({
+test("compact 390: the Workouts Choose sits at the end of the open detail block, the phone tab bar is the footer (ISSUE-439, ISSUE-458)", async ({
   page
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -188,13 +188,32 @@ test("compact 390: the Workouts Choose sits at the end of the open detail block,
   const screen = page.locator("sb-screen-choose-workout");
   await expect(screen).toBeVisible();
 
-  // ISSUE-439: the compact screen footer bar is gone — DOM order is
-  // header → body, and no primary exists before a workout is selected.
+  // ISSUE-439: the compact screen has no action footer bar, and no primary
+  // exists before a workout is selected. ISSUE-458: its bottom footer is the
+  // phone tab bar — DOM order is header → body → error view → tab bar
+  // (the Home/History order), `Workouts` active, pinned to the frame bottom.
   expect(await screen.locator(".sb-screen-choose-workout__footer").count()).toBe(0);
   const order = await screen.evaluate((node) =>
     [...node.children].map((child) => child.tagName.toLowerCase())
   );
-  expect(order.slice(0, 2)).toEqual(["sb-screen-header-phone", "div"]);
+  expect(order.slice(0, 4)).toEqual([
+    "sb-screen-header-phone",
+    "div",
+    "sb-empty-state",
+    "sb-tab-bar"
+  ]);
+  const tabBar = screen.locator("sb-tab-bar");
+  await expect(tabBar).toBeVisible();
+  await expect(tabBar).toHaveAttribute("active", "workouts");
+  expect(await tabBar.locator(".sb-tab-bar__slot").count()).toBe(4);
+  await expect(tabBar.locator(".sb-tab-bar__slot[data-item='workouts']")).toHaveAttribute(
+    "aria-current",
+    "page"
+  );
+  const tabBarBox = await tabBar.boundingBox();
+  if (tabBarBox === null) throw new Error("no workouts tab bar box");
+  expect(Math.round(tabBarBox.y + tabBarBox.height)).toBe(844);
+  expect(Math.round(tabBarBox.height)).toBe(56);
   // The hidden dialogs carry their own dialog primaries; the screen body
   // holds no primary until a row's detail is open.
   expect(

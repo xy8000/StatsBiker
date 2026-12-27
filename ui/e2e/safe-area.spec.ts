@@ -114,6 +114,20 @@ test("Home: the tab bar ends above the gesture band", async ({ page }) => {
   await assertNoViolations(page, "safe-area: home with insets");
 });
 
+test("Workouts: the tab bar ends above the gesture band (ISSUE-458)", async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await page.goto("/?route=choose&fixture=default");
+  await expect(page.locator("sb-screen-choose-workout sb-tab-bar")).toBeVisible();
+
+  await setInsets(page, INSET_TOP, INSET_BOTTOM);
+
+  expect(await boxBottom(page, "sb-screen-choose-workout sb-tab-bar")).toBeCloseTo(
+    PHONE.height - INSET_BOTTOM,
+    0
+  );
+  await assertNoViolations(page, "safe-area: workouts with insets");
+});
+
 test("a full-height screen keeps its footer above the gesture band and no document scroll", async ({
   page
 }) => {

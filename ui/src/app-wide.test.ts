@@ -737,6 +737,8 @@ describe("wide shell composition (UI-18)", () => {
     expect(shell.querySelector("sb-screen-workout")).toBeNull();
     expect(shell.querySelector("sb-screen-ride-start sb-tab-bar")).toBeNull();
     expect(shell.querySelector("sb-screen-ride-start sb-screen-header-phone")).toBeNull();
+    // Wide L01 Workouts keeps its LaptopShell footer primary — no phone tab bar.
+    expect(shell.querySelector("sb-screen-choose-workout sb-tab-bar")).toBeNull();
 
     click(shell.querySelector("sb-screen-ride-start [data-option='chooseWorkout'] sb-button-primary"));
     await flush();

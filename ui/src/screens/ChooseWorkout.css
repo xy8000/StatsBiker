@@ -5,6 +5,9 @@
  * a surface card holding the contract ListTile and the generated thumbnail
  * profile (WKT-03/27), and the in-place detail block under an opened row
  * (full profile, repeat Stepper, derived duration, estimate block, Choose).
+ * The compact bottom footer is the phone tab bar (`<sb-tab-bar
+ * active="workouts">`, ISSUE-458) as the last flow child, pinned by the
+ * shared `.sb-compact-footer-bar` rule so the library scrolls above it.
  * The library-error dialog sits on a scrim over the still-visible list
  * (style-guide §18: the only surface that may cover the screen).
  *

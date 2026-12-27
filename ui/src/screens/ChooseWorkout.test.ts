@@ -395,9 +395,10 @@ describe("choose screen detail", () => {
     expect(screen.querySelector(".sb-screen-choose-workout__derived-caption")).toBeNull();
     expect(open?.textContent ?? "").not.toContain("from the repeat count");
     // ISSUE-439: the compact `Choose` sits at the end of the detail block
-    // (after the estimate) and the screen has no footer bar any more. The
-    // open row draws its graph once — the detail's full profile — while a
-    // closed row keeps its thumbnail.
+    // (after the estimate) and the screen has no action footer bar any more
+    // (ISSUE-458: its bottom footer is the phone tab bar). The open row draws
+    // its graph once — the detail's full profile — while a closed row keeps
+    // its thumbnail.
     expect(screen.querySelector(".sb-screen-choose-workout__footer")).toBeNull();
     const content = open?.querySelector(".sb-screen-choose-workout__detail-content");
     const choose = open?.querySelector("sb-button-primary");
@@ -768,6 +769,39 @@ describe("choose screen actions", () => {
     expect(screen.querySelector(".sb-screen-choose-workout__body sb-button-primary")).toBeNull();
   });
 
+  it("mounts the phone tab bar as the last flow child of the compact composition, Workouts active (ISSUE-458)", async () => {
+    installTransport();
+    const screen = await renderDto(libraryFixture());
+
+    const bar = screen.querySelector<HTMLElement>(":scope > sb-tab-bar");
+    expect(bar).not.toBeNull();
+    expect(bar?.getAttribute("active")).toBe("workouts");
+    expect(bar?.classList.contains("sb-compact-footer-bar")).toBe(true);
+    expect(screen.querySelectorAll("sb-tab-bar .sb-tab-bar__slot")).toHaveLength(4);
+    expect(
+      bar?.querySelector(".sb-tab-bar__slot[data-item='workouts']")?.getAttribute("aria-current")
+    ).toBe("page");
+    expect(
+      bar?.querySelector(".sb-tab-bar__slot[data-item='home']")?.getAttribute("aria-current")
+    ).toBeNull();
+    // The compact DOM order matches Home/History: header → body → error view
+    // → tab bar, then the fixed overlay layers (the hidden dialogs) — no
+    // action footer bar, no second Choose.
+    expect([...screen.children].map((child) => child.tagName.toLowerCase()).slice(0, 4)).toEqual([
+      "sb-screen-header-phone",
+      "div",
+      "sb-empty-state",
+      "sb-tab-bar"
+    ]);
+    expect(screen.querySelector(".sb-screen-choose-workout__footer")).toBeNull();
+    // A slot tap reaches the host as the same bubbling nav action as Home's bar.
+    const actions: unknown[] = [];
+    screen.addEventListener("sb-action", (event) => actions.push((event as CustomEvent).detail));
+    click(bar?.querySelector<HTMLElement>(".sb-tab-bar__slot[data-item='history']") ?? null);
+    await flush();
+    expect(actions).toContainEqual({ name: "nav", item: "history" });
+  });
+
   it("shows no compact Choose while the library read failed and none again after Retry until a row opens (ISSUE-439)", async () => {
     let attempts = 0;
     installTransport({
@@ -940,6 +974,8 @@ describe("choose screen wide L01 composition (UI-18)", () => {
     expect(screen.getAttribute("data-layout")).toBe("wide");
     expect(screen.querySelector("sb-screen-header-phone")).toBeNull();
     expect(screen.querySelector(".sb-screen-choose-workout__header")).toBeNull();
+    // Wide L01 keeps its LaptopShell footer primary — no phone tab bar.
+    expect(screen.querySelector("sb-tab-bar")).toBeNull();
 
     const wideRows = [...screen.querySelectorAll<HTMLButtonElement>(".sb-screen-choose-workout__wide-row")];
     expect(wideRows).toHaveLength(5);
