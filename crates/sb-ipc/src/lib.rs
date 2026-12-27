@@ -1506,7 +1506,7 @@ pub struct GarminImportDto {
     /// How many activity fetches the last run failed.
     pub failed_count: u32,
     /// The Garmin destination's own credential record — state, `saved` and
-    /// `lastFour` only, never the key (#455).
+    /// `lastFour` only, never the key.
     pub credential: SyncCredentialDto,
 }
 
@@ -1539,7 +1539,7 @@ pub struct SyncDestinationRowDto {
     /// The ride that remote id belongs to; `null` before its first upload.
     pub ride_id: Option<String>,
     /// This destination's own credential record — state, `saved` and
-    /// `lastFour` only, never the key (#455).
+    /// `lastFour` only, never the key.
     pub credential: SyncCredentialDto,
 }
 
@@ -1788,7 +1788,7 @@ pub struct SyncConflictDto {
 #[ts(rename_all = "camelCase")]
 pub struct SetCredentialDto {
     /// The destination word the key belongs to: `intervals`, `strava` or
-    /// `garmin` (#455). Required — no hidden default.
+    /// `garmin`. Required — no hidden default.
     pub destination: String,
     /// The API key the athlete typed; input only, never echoed back in an
     /// answer, a log or an audit row.

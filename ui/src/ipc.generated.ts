@@ -1505,7 +1505,7 @@ remoteId: string | null,
 rideId: string | null, 
 /**
  * This destination's own credential record — state, `saved` and
- * `lastFour` only, never the key (#455).
+ * `lastFour` only, never the key.
  */
 credential: SyncCredentialDto, };
 
@@ -1706,7 +1706,7 @@ unparsableCount: number,
 failedCount: number, 
 /**
  * The Garmin destination's own credential record — state, `saved` and
- * `lastFour` only, never the key (#455).
+ * `lastFour` only, never the key.
  */
 credential: SyncCredentialDto, };
 
@@ -1983,7 +1983,7 @@ detectedAtEpochMs: number, };
 export type SetCredentialDto = { 
 /**
  * The destination word the key belongs to: `intervals`, `strava` or
- * `garmin` (#455). Required — no hidden default.
+ * `garmin`. Required — no hidden default.
  */
 destination: string, 
 /**
