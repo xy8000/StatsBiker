@@ -8,6 +8,35 @@ footer also name.
 
 <!-- Entries are prepended below this line by the release workflow. -->
 
+## v0.1.21 — 2026-12-27
+
+### Features
+
+- **ui**: UI-50 — imported templates in the library: source, source removed, the refused count (SYNC-17) (`3bd75f7`)
+- **sync**: BE-86 — the Intervals.icu workout import behind the template/library switch and the source-removed state (SYNC-17) (`4bacee8`)
+- **sync**: BE-85 — structured-workout import matched by source id, updated in place, refused constructs counted (`421d3b8`)
+
+### Fixes
+
+- **ui**: Workouts kompakt — ganze Kachel tippbar, ein Graph, Choose in der Kachel (#439) (`f934094`)
+- **ui**: pin every compact footer bar to the screen bottom (ISSUE-438) (`6022285`)
+- **android**: the system back walks the shell's back edges instead of closing the app (#437) (`a2fcc22`)
+- **ui**: keep the issue number out of the token lint's colour pattern (issue 434) (`d75b01d`)
+- **android**: "Open settings" reaches Kotlin in the release APK, and a refusal says why (#434) (`fecd7e7`)
+- **ui**: Setup YOUR NUMBERS as one editable stepper — typed FTP and max HR (#432, #433) (`110691c`)
+- **ui**: issue 431 — the denied setup row is one box with its Open settings / Retry inside (`a8846e6`)
+- **android**: issue 430 — the WindowInsets bridge writes --sb-inset-top/--sb-inset-bottom into the WebView (part 2) (`bef9192`)
+- **ui**: reserve the Android system-bar insets in the app shell (issue 430) (`7e551d0`)
+- **android**: name tauri-plugin-dialog in the phone root so DialogPlugin lands in the APK (`fca967a`)
+
+### Tests
+
+- **ui**: cover ExportFlow, Summary, Settings, Home, ZoneProgressBar and WorkoutProfile guards (`15e503a`)
+- **ui**: cover the shell's edge paths and the remaining screen guards (`bd09e46`)
+- **ui**: cover the remaining safe-area and prop-getter paths (issue 430) (`67d58dd`)
+- **sync**: BE-86 — cover the empty shapes of the workout document (SYNC-17) (`0b8242b`)
+- **sync**: BE-86 — cover the read's transport failure, the pace target, the store's empty fingerprint and the ports' request redaction (SYNC-17) (`a74aab5`)
+- **sync**: BE-86 — cover the workout-doc parser's refusal shapes and the store's import port errors (SYNC-17) (`5e8d693`)
 ## v0.1.20 — 2026-12-26
 
 ### Features
