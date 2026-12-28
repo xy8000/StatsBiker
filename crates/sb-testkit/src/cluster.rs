@@ -16,8 +16,8 @@ use sb_ports::{
     CLUSTER_PROTOCOL_VERSION, ClusterDiscoveryPort, ClusterDiscoveryState, ClusterIdentityPort,
     ClusterLinkPort, ClusterPeerLink, ClusterPlatform, ClusterServicePort, ClusterSnapshot,
     ClusterTransportKind, ClusterTrustStorePort, DISCOVERY_REFRESH_INTERVAL_MS, DialIntent,
-    LinkOutcome, PairingCode, PeerAdvert, PeerReplicationState, PortError, RefusalReason,
-    RefusedPeer, ThisDevice, TrustedPeer,
+    LinkOutcome, PairingCode, PairingOutcome, PeerAdvert, PeerReplicationState, PortError,
+    RefusalReason, RefusedPeer, ThisDevice, TrustedPeer,
 };
 
 /// The six-digit code the fake service always shows.
@@ -358,6 +358,8 @@ struct ServiceData {
     refused: Vec<RefusedPeer>,
     links: HashMap<String, ClusterPeerLink>,
     pairing: Option<FakePairing>,
+    /// How the last pairing attempt ended (CLU-02, issue 515).
+    pairing_outcome: Option<PairingOutcome>,
     replication: Vec<PeerReplicationState>,
     snapshots: usize,
     connect_calls: usize,
@@ -385,6 +387,7 @@ impl FakeClusterService {
                 refused: Vec::new(),
                 links: HashMap::new(),
                 pairing: None,
+                pairing_outcome: None,
                 replication: Vec::new(),
                 snapshots: 0,
                 connect_calls: 0,
@@ -470,14 +473,22 @@ impl FakeClusterService {
         } else {
             ClusterDiscoveryState::Settled
         };
+        let expired = data.pairing.as_ref().is_some_and(|pairing| {
+            now_ms - pairing.issued_at_ms >= sb_ports::PAIRING_CODE_VALID_MS
+        });
         let pairing = data
             .pairing
             .as_ref()
-            .filter(|pairing| now_ms - pairing.issued_at_ms < sb_ports::PAIRING_CODE_VALID_MS)
+            .filter(|_| !expired)
             .map(|pairing| PairingCode {
                 code: pairing.code.clone(),
                 issued_at_ms: pairing.issued_at_ms,
             });
+        let pairing_outcome = if expired {
+            Some(PairingOutcome::Expired)
+        } else {
+            data.pairing_outcome
+        };
         ClusterSnapshot {
             this_device: self.this_device.clone(),
             nearby: data.nearby.clone(),
@@ -485,6 +496,7 @@ impl FakeClusterService {
             refused: data.refused.clone(),
             links: data.links.values().cloned().collect(),
             pairing,
+            pairing_outcome,
             protocol_version: CLUSTER_PROTOCOL_VERSION,
             data_version: 36,
             replication: data.replication.clone(),
@@ -501,10 +513,13 @@ impl FakeClusterService {
                 asked_at_ms: data.clock.now_ms(),
                 reason: RefusalReason::NotInTrustList,
             });
+            data.pairing_outcome =
+                Some(PairingOutcome::from_refusal(RefusalReason::NotInTrustList));
             return;
         };
         pairing.attempts_left = pairing.attempts_left.saturating_sub(1);
-        if pairing.attempts_left == 0 {
+        let attempts_left = pairing.attempts_left;
+        if attempts_left == 0 {
             data.pairing = None;
             data.refused.retain(|p| p.device_id != peer.id);
             data.refused.push(RefusedPeer {
@@ -515,6 +530,7 @@ impl FakeClusterService {
                 reason: RefusalReason::CodeCancelled,
             });
         }
+        data.pairing_outcome = Some(PairingOutcome::wrong_code(attempts_left));
     }
 }
 
@@ -529,6 +545,7 @@ impl ClusterServicePort for FakeClusterService {
                 refused: Vec::new(),
                 links: Vec::new(),
                 pairing: None,
+                pairing_outcome: None,
                 protocol_version: CLUSTER_PROTOCOL_VERSION,
                 data_version: 36,
                 replication: Vec::new(),
@@ -561,6 +578,7 @@ impl ClusterServicePort for FakeClusterService {
                 issued_at_ms,
                 attempts_left: sb_ports::PAIRING_MAX_ATTEMPTS,
             });
+            data.pairing_outcome = None;
             return self.build(&mut data);
         }
         self.snapshot()
@@ -568,7 +586,9 @@ impl ClusterServicePort for FakeClusterService {
 
     fn cancel_pairing(&self) -> ClusterSnapshot {
         if let Ok(mut data) = self.data.lock() {
-            data.pairing = None;
+            if data.pairing.take().is_some() {
+                data.pairing_outcome = Some(PairingOutcome::Cancelled);
+            }
             return self.build(&mut data);
         }
         self.snapshot()
@@ -594,6 +614,7 @@ impl ClusterServicePort for FakeClusterService {
             .unwrap_or(false);
         if expired {
             data.pairing = None;
+            data.pairing_outcome = Some(PairingOutcome::Expired);
             data.refused.retain(|p| p.device_id != peer.id);
             data.refused.push(RefusedPeer {
                 device_id: peer.id.clone(),
@@ -611,6 +632,7 @@ impl ClusterServicePort for FakeClusterService {
             .filter(|_| data.pairing.is_some());
         if active_code.as_deref() == Some(code) {
             data.pairing = None;
+            data.pairing_outcome = Some(PairingOutcome::Paired);
             data.refused.retain(|p| p.device_id != peer.id);
             data.paired.retain(|p| p.device_id != peer.id);
             data.paired.push(TrustedPeer {
@@ -881,6 +903,12 @@ mod tests {
         // A wrong code with no session is refused as not in the trust list.
         let state = service.pair_with_code("p1", "000000");
         assert!(state.paired.is_empty());
+        assert_eq!(
+            state.pairing_outcome,
+            Some(PairingOutcome::Refused {
+                reason: RefusalReason::NotInTrustList
+            })
+        );
         assert!(
             state
                 .refused

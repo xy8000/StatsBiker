@@ -10,6 +10,7 @@
   "paired": [],
   "refused": [],
   "pairing": null,
+  "pairingOutcome": null,
   "protocolVersion": 2,
   "dataVersion": 36,
   "discovery": "settled"

@@ -579,7 +579,8 @@ mod sim {
 
     use sb_ports::{
         CLUSTER_PROTOCOL_VERSION, ClockPort, ClusterPlatform, ClusterServicePort, ClusterSnapshot,
-        ClusterTransportKind, PAIRING_MAX_ATTEMPTS, PairingCode, ThisDevice, short_id,
+        ClusterTransportKind, PAIRING_MAX_ATTEMPTS, PairingCode, PairingOutcome, ThisDevice,
+        short_id,
     };
 
     /// The fixed device id of the simulated laptop.
@@ -592,6 +593,8 @@ mod sim {
     struct SimState {
         pairing: Option<PairingCode>,
         attempts_left: u8,
+        /// How the last pairing attempt ended (CLU-02, issue 515).
+        pairing_outcome: Option<PairingOutcome>,
         discovery_look_at_ms: i64,
     }
 
@@ -623,6 +626,7 @@ mod sim {
                 state: Mutex::new(SimState {
                     pairing: None,
                     attempts_left: PAIRING_MAX_ATTEMPTS,
+                    pairing_outcome: None,
                     discovery_look_at_ms,
                 }),
             }
@@ -642,14 +646,22 @@ mod sim {
                 } else {
                     sb_ports::ClusterDiscoveryState::Settled
                 };
+            let expired = state.pairing.as_ref().is_some_and(|pairing| {
+                now_ms - pairing.issued_at_ms >= sb_ports::PAIRING_CODE_VALID_MS
+            });
             let pairing = state
                 .pairing
                 .as_ref()
-                .filter(|pairing| now_ms - pairing.issued_at_ms < sb_ports::PAIRING_CODE_VALID_MS)
+                .filter(|_| !expired)
                 .map(|pairing| PairingCode {
                     code: pairing.code.clone(),
                     issued_at_ms: pairing.issued_at_ms,
                 });
+            let pairing_outcome = if expired {
+                Some(PairingOutcome::Expired)
+            } else {
+                state.pairing_outcome
+            };
             ClusterSnapshot {
                 this_device: self.device.clone(),
                 nearby: Vec::new(),
@@ -657,6 +669,7 @@ mod sim {
                 refused: Vec::new(),
                 links: Vec::new(),
                 pairing,
+                pairing_outcome,
                 protocol_version: CLUSTER_PROTOCOL_VERSION,
                 data_version: sb_adapter_store::CURRENT_SCHEMA_VERSION,
                 replication: Vec::new(),
@@ -691,12 +704,15 @@ mod sim {
                 issued_at_ms: self.clock.epoch_millis() as i64,
             });
             state.attempts_left = PAIRING_MAX_ATTEMPTS;
+            state.pairing_outcome = None;
             self.build(&state)
         }
 
         fn cancel_pairing(&self) -> ClusterSnapshot {
             let mut state = self.lock();
-            state.pairing = None;
+            if state.pairing.take().is_some() {
+                state.pairing_outcome = Some(PairingOutcome::Cancelled);
+            }
             self.build(&state)
         }
 
@@ -710,6 +726,9 @@ mod sim {
                 if state.attempts_left == 0 {
                     state.pairing = None;
                 }
+                state.pairing_outcome = Some(PairingOutcome::wrong_code(state.attempts_left));
+            } else {
+                state.pairing_outcome = Some(PairingOutcome::Paired);
             }
             self.build(&state)
         }
@@ -842,6 +861,7 @@ mod tests {
         assert!(state.pairing.is_none());
 
         let started = runtime.start_pairing().unwrap();
+        assert!(started.pairing_outcome.is_none());
         let pairing = started.pairing.expect("the pairing session runs");
         assert_eq!(pairing.code, FAKE_PAIRING_CODE);
         assert_eq!(pairing.valid_for_ms, 120_000);
@@ -849,11 +869,20 @@ mod tests {
 
         let cancelled = runtime.cancel_pairing().unwrap();
         assert!(cancelled.pairing.is_none());
+        assert_eq!(
+            cancelled.pairing_outcome.as_ref().map(|o| o.state.as_str()),
+            Some("cancelled"),
+            "the admitting side reads the cancel reason from the DTO"
+        );
 
         runtime.start_pairing().unwrap();
         let paired = runtime
             .pair_with_code(&peer().id, FAKE_PAIRING_CODE)
             .unwrap();
+        assert_eq!(
+            paired.pairing_outcome.as_ref().map(|o| o.state.as_str()),
+            Some("paired")
+        );
         assert_eq!(paired.paired.len(), 1);
         assert!(paired.paired[0].connected);
         assert!(paired.paired[0].key_pinned);
@@ -874,6 +903,16 @@ mod tests {
         let wrong = runtime.pair_with_code(&peer().id, "000000").unwrap();
         assert!(wrong.paired.is_empty());
         assert!(wrong.pairing.is_some(), "one wrong code keeps the session");
+        let outcome = wrong
+            .pairing_outcome
+            .as_ref()
+            .expect("the outcome rides in the DTO");
+        assert_eq!(outcome.state, "wrong code");
+        assert_eq!(
+            outcome.attempts_left,
+            Some(sb_ports::PAIRING_MAX_ATTEMPTS - 1)
+        );
+        assert_eq!(outcome.reason, None);
 
         let invalid = runtime.pair_with_code(&peer().id, "12").unwrap_err();
         assert!(!invalid.retryable);
@@ -1086,15 +1125,31 @@ mod tests {
         );
 
         let started = service.start_pairing();
+        assert_eq!(started.pairing_outcome, None);
         assert_eq!(started.pairing.as_ref().unwrap().code, SIM_PAIRING_CODE);
         let wrong = service.pair_with_code("peer", "000000");
         assert!(
             wrong.pairing.is_some(),
             "the first wrong code keeps the code"
         );
+        assert_eq!(
+            wrong.pairing_outcome,
+            Some(sb_ports::PairingOutcome::WrongCode {
+                attempts_left: sb_ports::PAIRING_MAX_ATTEMPTS - 1
+            })
+        );
         let right = service.pair_with_code("peer", SIM_PAIRING_CODE);
         assert!(right.pairing.is_some());
-        assert!(service.cancel_pairing().pairing.is_none());
+        assert_eq!(
+            right.pairing_outcome,
+            Some(sb_ports::PairingOutcome::Paired)
+        );
+        let cancelled = service.cancel_pairing();
+        assert!(cancelled.pairing.is_none());
+        assert_eq!(
+            cancelled.pairing_outcome,
+            Some(sb_ports::PairingOutcome::Cancelled)
+        );
         // Without a session a code changes nothing.
         assert!(service.pair_with_code("peer", "000000").pairing.is_none());
         // Five wrong codes invalidate the session.
@@ -1104,6 +1159,10 @@ mod tests {
             last = service.pair_with_code("peer", "000001");
         }
         assert!(last.pairing.is_none());
+        assert_eq!(
+            last.pairing_outcome,
+            Some(sb_ports::PairingOutcome::Cancelled)
+        );
         service.refresh_discovery();
         service.scan_discovery();
         assert_eq!(service.connect("peer").paired.len(), 0);

@@ -37,9 +37,9 @@ use sb_ports::{
     CLUSTER_PROTOCOL_VERSION, ClockPort, ClusterDiscoveryPort, ClusterDiscoveryState,
     ClusterIdentityPort, ClusterPeerLink, ClusterPlatform, ClusterReplicationStorePort,
     ClusterServicePort, ClusterSnapshot, ClusterTransportKind, ClusterTrustStorePort,
-    DISCOVERY_REFRESH_INTERVAL_MS, EntityKind, PairingCode, PeerAdvert, PeerReplicationState,
-    PortError, RefusalReason, RefusedPeer, ReplicationState, SecretPort, ThisDevice, TrustedPeer,
-    is_pairing_code,
+    DISCOVERY_REFRESH_INTERVAL_MS, EntityKind, PairingCode, PairingOutcome, PeerAdvert,
+    PeerReplicationState, PortError, RefusalReason, RefusedPeer, ReplicationState, SecretPort,
+    ThisDevice, TrustedPeer, is_pairing_code,
 };
 use spake2::{Ed25519Group, Identity, Password, Spake2};
 
@@ -124,6 +124,9 @@ struct LinkHandle {
 struct ServiceState {
     device: ThisDevice,
     pairing: Option<PairingSession>,
+    /// How the last pairing attempt ended (CLU-02, issue 515); the snapshot
+    /// carries it as the contract's `pairing_outcome`.
+    pairing_outcome: Option<PairingOutcome>,
     links: HashMap<String, LinkHandle>,
     last_seen: HashMap<String, i64>,
     manual_blocks: HashSet<String>,
@@ -234,6 +237,16 @@ impl Inner {
                 reason: reason.word().to_string(),
             },
         );
+    }
+
+    /// Record how the last pairing attempt ended (CLU-02, issue 515): the
+    /// snapshot carries it as the contract's `pairing_outcome` — set by the
+    /// joining side after a code attempt and by the admitting side while a
+    /// session runs and when it ends.
+    fn note_pairing_outcome(&self, outcome: PairingOutcome) {
+        if let Ok(mut state) = self.state.lock() {
+            state.pairing_outcome = Some(outcome);
+        }
     }
 
     fn device(&self) -> ThisDevice {
@@ -373,6 +386,7 @@ impl Inner {
                 refused,
                 links: Vec::new(),
                 pairing: None,
+                pairing_outcome: None,
                 protocol_version: self.config.proto_version,
                 data_version: self.config.data_version,
                 replication: Vec::new(),
@@ -387,6 +401,17 @@ impl Inner {
                 code: session.shown_code(now_ms),
                 issued_at_ms: session.issued_at_ms(),
             });
+        // A session whose 120 s window closed reads as `expired`, whatever
+        // the last attempt recorded (CLU-02, issue 515).
+        let pairing_outcome = if state
+            .pairing
+            .as_ref()
+            .is_some_and(|session| session.is_expired(now_ms))
+        {
+            Some(PairingOutcome::Expired)
+        } else {
+            state.pairing_outcome
+        };
         let mut device_ids: BTreeSet<String> = BTreeSet::new();
         for peer in &paired {
             device_ids.insert(peer.device_id.clone());
@@ -419,6 +444,7 @@ impl Inner {
             refused,
             links,
             pairing,
+            pairing_outcome,
             protocol_version: self.config.proto_version,
             data_version: self.config.data_version,
             replication,
@@ -667,10 +693,20 @@ impl Inner {
             transport: ClusterTransportKind::Unknown,
         };
         if peer.proto_version != self.config.proto_version {
+            if intent == HelloIntent::Pair {
+                self.note_pairing_outcome(PairingOutcome::Refused {
+                    reason: RefusalReason::ProtocolVersion,
+                });
+            }
             self.refuse(&mut conn, &peer, RefusalReason::ProtocolVersion);
             return;
         }
         if peer.data_version != self.config.data_version {
+            if intent == HelloIntent::Pair {
+                self.note_pairing_outcome(PairingOutcome::Refused {
+                    reason: RefusalReason::DataVersion,
+                });
+            }
             self.refuse(&mut conn, &peer, RefusalReason::DataVersion);
             return;
         }
@@ -737,6 +773,7 @@ impl Inner {
             return;
         };
         if session.is_expired(now_ms) {
+            self.note_pairing_outcome(PairingOutcome::Expired);
             self.refuse(&mut conn, &peer, RefusalReason::CodeExpired);
             return;
         }
@@ -799,6 +836,7 @@ impl Inner {
                 .and_then(|state| state.pairing.as_ref().map(|current| current.issued_at_ms()))
                 == Some(session.issued_at_ms());
             if !still_current {
+                self.note_pairing_outcome(PairingOutcome::Cancelled);
                 self.refuse(&mut conn, &peer, RefusalReason::CodeCancelled);
                 return;
             }
@@ -816,6 +854,7 @@ impl Inner {
             }
             if let Ok(mut state) = self.state.lock() {
                 state.pairing = None;
+                state.pairing_outcome = Some(PairingOutcome::Paired);
             }
             if !self.send_frame(
                 &mut conn,
@@ -840,11 +879,15 @@ impl Inner {
                 }
                 _ => {
                     drop(state);
+                    self.note_pairing_outcome(PairingOutcome::Cancelled);
                     self.refuse(&mut conn, &peer, RefusalReason::CodeCancelled);
                     return;
                 }
             }
         };
+        // The admitting side reads the outcome too: `wrong code` with the
+        // remaining attempts while the session runs, `cancelled` at zero.
+        self.note_pairing_outcome(PairingOutcome::wrong_code(attempts_left));
         if attempts_left == 0 {
             if let Ok(mut state) = self.state.lock() {
                 state.pairing = None;
@@ -926,7 +969,10 @@ impl Inner {
         };
         let (mut conn, peer_der) = match self.dial_peer(&peer, HelloIntent::Pair, None) {
             Ok(pair) => pair,
-            Err(_) => return self.snapshot(),
+            Err(_) => {
+                self.note_pairing_outcome(PairingOutcome::Failed);
+                return self.snapshot();
+            }
         };
         let host_fingerprint = sha256_hex(&peer_der);
         let host_pem = der_to_pem(&peer_der);
@@ -946,9 +992,11 @@ impl Inner {
                 let name = peer.name.clone();
                 let platform = peer.platform;
                 self.install_link(peer.id, name, platform, conn);
+                self.note_pairing_outcome(PairingOutcome::Paired);
             }
             JoinerPair::Refused(reason) => {
                 self.record_refused(&peer.id, &peer.name, peer.platform, reason);
+                self.note_pairing_outcome(PairingOutcome::from_refusal(reason));
             }
             JoinerPair::WrongCode(attempts_left) => {
                 if attempts_left == 0 {
@@ -959,8 +1007,9 @@ impl Inner {
                         RefusalReason::CodeCancelled,
                     );
                 }
+                self.note_pairing_outcome(PairingOutcome::wrong_code(attempts_left));
             }
-            JoinerPair::Failed => {}
+            JoinerPair::Failed => self.note_pairing_outcome(PairingOutcome::Failed),
         }
         self.snapshot()
     }
@@ -1143,13 +1192,24 @@ impl Inner {
             && let Ok(mut state) = self.state.lock()
         {
             state.pairing = Some(session);
+            // A fresh session starts without a previous outcome.
+            state.pairing_outcome = None;
         }
         self.snapshot()
     }
 
     fn cancel_pairing(&self) -> ClusterSnapshot {
-        if let Ok(mut state) = self.state.lock() {
-            state.pairing = None;
+        let now_ms = self.now_ms();
+        if let Ok(mut state) = self.state.lock()
+            && let Some(session) = state.pairing.take()
+        {
+            // A session that already passed its 120 s window ended `expired`;
+            // a cancel never turns that into `cancelled`.
+            state.pairing_outcome = Some(if session.is_expired(now_ms) {
+                PairingOutcome::Expired
+            } else {
+                PairingOutcome::Cancelled
+            });
         }
         self.snapshot()
     }
@@ -1226,6 +1286,7 @@ impl ClusterService {
             state: Mutex::new(ServiceState {
                 device: device.clone(),
                 pairing: None,
+                pairing_outcome: None,
                 links: HashMap::new(),
                 last_seen: HashMap::new(),
                 manual_blocks: HashSet::new(),

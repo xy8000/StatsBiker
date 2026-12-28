@@ -150,10 +150,10 @@ pub use sb_ports::{
     ClusterPlatform, ClusterTransportKind, CredentialProbeOutcome, DeletionReason, DeviceKind,
     DuplicateCandidate, DuplicateReason, FieldMapping, FieldMappingField, HistoryRange,
     HistoryRide, HistorySort, HistoryWorkout, HostCapabilities, LocalNetworkAccess, MergedSources,
-    MissingCharacteristic, MissingCharacteristics, PeerAdvert, READ_ONLY_TRAINER_REASON,
-    RefusalReason, RefusedPeer, RetentionPolicy, RetentionPreview, RideDeletion, RideMerge,
-    RideSyncState, SensorFacts, StarterRestore, SyncDestination, SyncSwitchKind, SyncSwitches,
-    SyncSwitchesPort, ThisDevice, TrustedPeer,
+    MissingCharacteristic, MissingCharacteristics, PairingOutcome, PeerAdvert,
+    READ_ONLY_TRAINER_REASON, RefusalReason, RefusedPeer, RetentionPolicy, RetentionPreview,
+    RideDeletion, RideMerge, RideSyncState, SensorFacts, StarterRestore, SyncDestination,
+    SyncSwitchKind, SyncSwitches, SyncSwitchesPort, ThisDevice, TrustedPeer,
 };
 pub use schema::{
     NO_PRE_MIGRATION_BACKUP_REASON, SchemaBackupView, SchemaMigrationView, SchemaStatusView,

@@ -142,12 +142,12 @@ Quelle: DSN-10 (Cluster-Screen, Header-Wortlaut, Zeilen-Geometrie) + DSN-13 (Pai
 
 ### 4.4 Pairing-Oberfläche (DSN-13)
 
-- **Aufnehmende Seite** (`cluster_start_pairing()` aktiv, `pairing` im DTO): Panel mit großem Code, `418 907`-Anmutung (**34/600, 6 px Tracking, zentriert**), darunter `rolls every 30 s · valid 120 s`, darunter `Pairing grants trust · unpair revokes it`, ein `Cancel` (`cluster_cancel_pairing()`). Kein QR, keine `OR TYPE THIS CODE`-Zeile, kein Countdown-Ring. Die Zahl aktualisiert sich beim Roll (`rollsInMs`).
-- **Beitretende Seite** (nach `Pair…` auf einer `NEARBY`-Zeile): Titel `Enter the code`, Untertitel `shown on <Name> · <platform>` (z. B. `shown on LP-XPS 15 · laptop`), sechs Eingabezellen (40×54, 52 Pitch wie DSN-13), Hilfstexte wörtlich: `Ask the other device for the code it shows.`, `Five wrong attempts cancel the code.`, `Both devices pin each other's key.`, Aktionen `Cancel` / `Pair` (ButtonSecondary / ButtonPrimary). Kein `Scan a QR code instead ›`.
-- **Ablehnung**: `NoticeDialog` `Cannot join — data version` (oder `— protocol version`), Text mit beiden Versionen, `Nothing was written · your store stays usable`, ein `Close`.
+- **Aufnehmende Seite** (`cluster_start_pairing()` aktiv, `pairing` im DTO): Panel mit großem Code, `418 907`-Anmutung (**34/600, 6 px Tracking, zentriert**), darunter `rolls every 30 s · valid 120 s`, darunter `Pairing grants trust · unpair revokes it`, ein `Cancel` (`cluster_cancel_pairing()`). Kein QR, keine `OR TYPE THIS CODE`-Zeile, kein Countdown-Ring. Die Zahl aktualisiert sich beim Roll (`rollsInMs`). Das Ergebnis eines Versuchs steht als `pairingOutcome` im selben DTO (beide Seiten): `wrong code` mit `attemptsLeft` (verbleibende Versuche, solange die Sitzung läuft), `expired`, `cancelled` (eigener `Cancel` oder fünfter Fehlversuch), `refused` mit `reason` (`not in the trust list`, `protocol version`, `data version`), `paired`, `failed`; `pairingOutcome` ist `null` vor dem ersten Versuch und nach einem neuen `start_pairing`. Die aufnehmende Seite zeigt den falschen Code mit verbleibenden Versuchen und den Abbruch-/Ablehnungsgrund am Code-Panel.
+- **Beitretende Seite** (nach `Pair…` auf einer `NEARBY`-Zeile): Titel `Enter the code`, Untertitel `shown on <Name> · <platform>` (z. B. `shown on LP-XPS 15 · laptop`), sechs Eingabezellen (40×54, 52 Pitch wie DSN-13), Hilfstexte wörtlich: `Ask the other device for the code it shows.`, `Five wrong attempts cancel the code.`, `Both devices pin each other's key.`, Aktionen `Cancel` / `Pair` (ButtonSecondary / ButtonPrimary). Kein `Scan a QR code instead ›`. Der Dialog liest das Ergebnis aus `pairingOutcome` statt aus `ErrorDto.message`: `wrong code` → `Wrong code — try again.` plus verbleibende Versuche (`attemptsLeft`), `expired` → `The code expired — ask the other device for a new code.`, `cancelled` → `The code is no longer valid — ask the other device for a new code.`, `failed`/`refused` → `Pairing failed`. Solange der Code geht, zeigt der Primär-Button `Pairing…` mit dem geteilten Bus-Ring (`ui/src/lib/spinner.*`; Ruhebild bei reduzierter Bewegung, Style-Guide §11).
+- **Ablehnung**: `NoticeDialog` `Cannot join — data version` (oder `— protocol version`), Text mit beiden Versionen, `Nothing was written · your store stays usable`, ein `Close`. Die Entscheidung fällt am `pairingOutcome` (`refused` + `reason`), nicht an einem Fehlertext.
 - **`PAIRED DEVICES`**: je Zeile `Unpair` auf der Zeile (rechts), Zustandswort `connected` / `not reachable`; `not reachable`, wenn `lastSeenAgeMs` > 3000 oder keine Verbindung.
 - **`REFUSED`-Zeilen**: Gerät, `askedAtMs` als Uhrzeit (24-h), Grund (`not in the trust list`, `code expired`, `code cancelled`, `protocol version`, `data version`).
-- **Zustände**: leer (`EmptyState` `No other devices on this Wi-Fi yet.` + `Pairing code`-Aktion), laden (erster `cluster_state()`-Aufruf ausstehend), Fehler (`Notice`/Textzeile mit dem `ErrorDto.message`, Karte bleibt bedienbar), gefüllt.
+- **Zustände**: leer (`EmptyState` `No other devices on this Wi-Fi yet.` + `Pairing code`-Aktion), laden (erster `cluster_state()`-Aufruf ausstehend), Fehler (`Notice`/Textzeile mit dem `ErrorDto.message`, Karte bleibt bedienbar), gefüllt. Pairing-Ergebnis als `pairingOutcome` (falscher Code + verbleibende Versuche, abgelaufen, abgebrochen, abgelehnt mit Grund) — kein Raten aus Fehlertexten.
 - **Keine Cluster-Peers im BLE-`Devices`-Screen** (DSN-10/CLU-19): `Devices.ts` bleibt unberührt.
 
 ### 4.5 Beleg (Messwerte liefert Karte 3, nicht dieser Plan)
@@ -240,7 +240,7 @@ pub trait ClusterServicePort {                                // sb-cluster::ser
 }
 ```
 
-`ClusterSnapshot` ist der port-interne Zustand (`this_device`, `nearby`, `paired`, `refused`, `pairing`, `protocol_version`, `data_version`, `discovery`); `sb-app::cluster::ClusterStateView`/`ClusterStateDto`-Bau ist 1:1 (`sb-ipc`).
+`ClusterSnapshot` ist der port-interne Zustand (`this_device`, `nearby`, `paired`, `refused`, `pairing`, `pairing_outcome`, `protocol_version`, `data_version`, `discovery`); `sb-app::cluster::ClusterStateView`/`ClusterStateDto`-Bau ist 1:1 (`sb-ipc`). `pairing_outcome` ist das `PairingOutcome` des letzten Pairing-Versuchs (`paired`, `wrong code` + `attempts_left`, `expired`, `cancelled`, `refused` + Grund, `failed`; Issue 515) und wird von beiden Seiten gesetzt: der Beitretende nach `pair_with_code`, die aufnehmende Seite bei jedem Fehlversuch und am Sitzungsende (`start_pairing` löscht es).
 
 ### 5.2 Discovery — Dienst, TXT, Advertise/Query
 
@@ -325,6 +325,7 @@ CREATE TABLE cluster_peers (
   "refused": [ { "deviceId": "…", "name": "ThinkPad", "platform": "laptop", "askedAtMs": 1798340000000,
                  "reason": "not in the trust list" } ],
   "pairing": { "code": "418907", "validForMs": 84000, "rollsInMs": 12000 },   // null wenn keine Sitzung
+  "pairingOutcome": { "state": "wrong code", "attemptsLeft": 4, "reason": null }, // null vor dem ersten Versuch
   "protocolVersion": 1,
   "dataVersion": 35,
   "discovery": "scanning"   // "scanning" | "settled" (always on: issue 509)
@@ -333,6 +334,7 @@ CREATE TABLE cluster_peers (
 
 - Transport-Wörter: `wired` | `wifi` | `unknown`. Plattform-Wörter: `laptop` | `phone`.
 - `pairing` ist `null`, wenn keine Pairing-Sitzung läuft; `refusedReason` ist `null` oder eines der fünf Wörter aus §5.4. `pairedAtMs`/`askedAtMs`/`lastSeenAgeMs` sind `i64`/`u64`, `lastSeenAgeMs` ist `null` wenn nie gesehen.
+- `pairingOutcome` ist das Ergebnis des letzten Pairing-Versuchs (Issue 515): `{ state, attemptsLeft, reason }` mit `state` ∈ `paired` | `wrong code` | `expired` | `cancelled` | `refused` | `failed`; `attemptsLeft` (Zahl) nur bei `wrong code`, `reason` (Ablehnungswort aus §5.4) nur bei `refused`, sonst `null`. Beide Seiten setzen es: der Beitretende aus der Antwort auf den Code (`WrongCode { attempts_left }`, `Refuse`), die aufnehmende Seite bei jedem Fehlversuch und am Sitzungsende; `null` vor dem ersten Versuch und direkt nach `cluster_start_pairing`. Die UI liest den Zustand hier, nie aus `ErrorDto.message`.
 - Die Anzeige gruppiert `code` als `418 907` in der UI (DTO trägt die sechs Ziffern roh).
 - `discovery` ist das Zustandswort der Cluster-Suche (`scanning` | `settled`, `ClusterDiscoveryState` in `sb-ports`): Der Scan ist **immer an** (Issue 509, Operator-Befund F2: „Cluster Scan should always be on. (use a background interval 5 Seconds or so to refresh here)"). Der Look wird im Kern (`sb-cluster`) alle `DISCOVERY_REFRESH_INTERVAL_MS = 5000` neu bewaffnet: `refresh_discovery()` — das 1-Hz-`sb-cluster`-Lane der Shell ruft es bei jedem Pass auf — erneuert den Look, sobald er älter als das Intervall ist; der Start setzt ihn, `cluster_scan` (`scan_discovery()`) bewaffnet ihn sofort neu (Mount/Retry der Cluster-Seite). `discovery` liest `scanning`, solange der Look jünger als das Intervall ist (also im laufenden Dienst immer), und `settled` nur, wenn ein direkter Snapshot den Look älter als das Intervall findet (kein Refresh). Der DTO-Vertrag bleibt unverändert.
 - Alle acht Commands liefern **immer** den vollen `ClusterStateDto` (kein Delta), damit die UI zustandslos neu rendert.
@@ -351,7 +353,7 @@ CREATE TABLE cluster_peers (
 | `cluster_unpair` | `{ deviceId }` | `ClusterStateDto` |
 
 - Alle `async fn`, in `generate_handler![…]` registriert (`scripts/check-command-registry.py` muss grün sein), in `ui/src/ipc.ts` als Wrapper `clusterState()`, `clusterStartPairing()`, … gespiegelt.
-- Fehler: `ErrorDto` (bestehende Form) — z. B. `cluster_pair_with_code` bei falschem Code: kein Fehler, sondern DTO mit `pairing` fortgeführt/`null` und `refusedReason`-tauglicher Zustand; bei Nichtverfügbarkeit (kein Listener, kein Netz) `ErrorDto` mit sprechender `message`.
+- Fehler: `ErrorDto` (bestehende Form) — z. B. `cluster_pair_with_code` bei falschem Code: kein Fehler, sondern DTO mit `pairing` fortgeführt/`null` und dem Ergebnis in `pairingOutcome` (`wrong code` + `attemptsLeft`, `expired`, `cancelled`, `refused` + `reason`, `failed`); bei Nichtverfügbarkeit (kein Listener, kein Netz) `ErrorDto` mit sprechender `message`.
 - `wire()` in `sb-shell-core` konstruiert den Cluster-Service aus `sb-cluster` + Store-Trust-Port + `SecretPort`; Android wählt die NSD-Discovery (`sb-adapter-android`), Linux die `mdns-sd`-Discovery; im `--features sim`-Build ein deterministischer Fake-Port (keine Sockets, kein Thread).
 
 ### 5.7 UI-Dateien und Contract-Namen
@@ -372,8 +374,8 @@ CREATE TABLE cluster_peers (
 - **Fake-Ports** in `sb-testkit` (`FakeClusterDiscovery`, `FakeClusterLink`, `FakeClusterTrustStore` auf Temp-SQLite bzw. `InMemory`, `ManualClock`) — deterministisch, kein Thread, kein Socket.
 - **Unit-Tests `sb-cluster`:** Code-Ableitung (vier Roll-Codes aus `pairing_secret`, deterministisch), Roll-/Fensterrechnung mit `ManualClock` (`rollsInMs`, `validForMs`), `attempts`-Zähler (5. Fehlversuch invalidiert), TXT-Encode/Decode-Rundlauf der fünf Schlüssel, Fingerprint (SHA-256 hex eines rcgen-Zertifikats) stabil, `Hello`-Parser lehnt Größe > 4 KiB ab.
 - **Zwei-Knoten-Loopback-Tests** (`crates/sb-cluster/tests/two_nodes.rs`): zwei `ClusterService` in einem Prozess, je eigener Temp-Store, `ManualClock`, Listener auf `127.0.0.1:0`, Discovery fake (Adverts injiziert). Fälle:
-  1. Pairing happy path (Code zeigen → Code eingeben → beide `paired`, beide pinnen denselben Fingerprint, beide `connected`).
-  2. Falscher Code ×5 → fünfter Versuch invalidiert die Sitzung (`pairing` wird `null`, Grund `code cancelled`), sechster Versuch wird abgelehnt.
+  1. Pairing happy path (Code zeigen → Code eingeben → beide `paired`, beide pinnen denselben Fingerprint, beide `connected`; `pairing_outcome` = `paired` auf beiden Seiten).
+  2. Falscher Code ×5 → jeder Fehlversuch trägt `pairing_outcome = wrong code` + `attempts_left` (beide Seiten), der fünfte invalidiert die Sitzung (`pairing` wird `null`, Grund `code cancelled`, `pairing_outcome` = `cancelled`), sechster Versuch wird abgelehnt (`refused` + `not in the trust list`).
   3. Code läuft nach 120 s ab (Uhr +121 s → `code expired`, `refused`-Zeile).
   4. Rejoin ohne Code mit gepinntem Zertifikat (`cluster_connect` → `connected`, kein Code gefragt).
   5. Unpaired wird abgelehnt **bevor** eine andere Nachricht als `Hello`/`Refuse` fließt (Assertion auf den Frame-Mitschnitt: nach `Refuse` null weitere Frames).
@@ -394,7 +396,7 @@ CREATE TABLE cluster_peers (
 
 ### 6.3 Shell + Android (Karte 4)
 
-- `apps/laptop/src-tauri/tests/cluster_commands.rs` unter `--features sim`: Fake-Cluster-Port + Temp-Store; jeder der 7 Commands liefert den DTO, `cluster_pair_with_code` mit falschem Code lässt `pairing` bestehen und dekrementiert die Versuche, `cluster_unpair` entfernt die Zeile, Settings-Karte sieht den Zustand.
+- `apps/laptop/src-tauri/tests/cluster_commands.rs` unter `--features sim`: Fake-Cluster-Port + Temp-Store; jeder der 7 Commands liefert den DTO, `cluster_pair_with_code` mit falschem Code lässt `pairing` bestehen und dekrementiert die Versuche (`pairingOutcome` = `wrong code` + `attemptsLeft`), `cluster_unpair` entfernt die Zeile, Settings-Karte sieht den Zustand.
 - `scripts/check-command-registry.py` (+ `--self-test`) grün; `crates/sb-shell-core` Tests für `wire()` (Android- vs. Linux-Auswahl über `cfg`-Fakes).
 - Android-Seite: `scripts/check-android-build.py` (Manifest-Freigaben, `ClusterDiscovery.kt` im Gradle-Build) und `android (apk/check)` in CI; JNI-Signaturen statisch geprüft (`javap`-freier String-Vergleich wie für `Probe`/`Radio`). **Kein** NSD-Lauf in CI.
 - Manifest: `android.permission.CHANGE_WIFI_MULTICAST_STATE` **nur** wenn der MulticastLock-Pfad gebaut wird (dann zusammen mit `ACCESS_WIFI_STATE`); NSD selbst braucht keine Berechtigung, `INTERNET` ist vorhanden; `usesCleartextTraffic` bleibt unverändert (TLS).

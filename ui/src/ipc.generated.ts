@@ -2332,4 +2332,11 @@ export type ClusterRefusedPeerDto = { deviceId: string, name: string, platform: 
 
 export type ClusterPairingDto = { code: string, validForMs: number, rollsInMs: number, };
 
-export type ClusterStateDto = { thisDevice: ClusterThisDeviceDto, nearby: Array<ClusterPeerDto>, paired: Array<ClusterPairedPeerDto>, refused: Array<ClusterRefusedPeerDto>, pairing: ClusterPairingDto | null, protocolVersion: number, dataVersion: number, discovery: string, };
+export type ClusterPairingOutcomeDto = { state: string, attemptsLeft: number | null, reason: string | null, };
+
+export type ClusterStateDto = { thisDevice: ClusterThisDeviceDto, nearby: Array<ClusterPeerDto>, paired: Array<ClusterPairedPeerDto>, refused: Array<ClusterRefusedPeerDto>, pairing: ClusterPairingDto | null, 
+/**
+ * How the last pairing attempt ended (issue 515); `null` before the
+ * first attempt and after a new session starts.
+ */
+pairingOutcome: ClusterPairingOutcomeDto | null, protocolVersion: number, dataVersion: number, discovery: string, };

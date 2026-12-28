@@ -60,8 +60,8 @@ pub use cluster::{
     ClusterServicePort, ClusterSnapshot, ClusterTransportKind, ClusterTrustStorePort,
     DISCOVERY_REFRESH_INTERVAL_MS, DialIntent, IgnoredAdvert, LinkOutcome, PAIRING_CODE_LEN,
     PAIRING_CODE_VALID_MS, PAIRING_MAX_ATTEMPTS, PAIRING_ROLL_MS, PAIRING_VALID_ROLLS, PairingCode,
-    PeerAdvert, RefusalReason, RefusedPeer, ThisDevice, TrustedPeer, is_pairing_code, pairing_view,
-    short_id,
+    PairingOutcome, PeerAdvert, RefusalReason, RefusedPeer, ThisDevice, TrustedPeer,
+    is_pairing_code, pairing_view, short_id,
 };
 pub use cluster_replication::{
     ApplyOutcome, ChangeOp, ClusterReplicationStorePort, EntityKind, Hlc, KindDigest, PeerCursor,
