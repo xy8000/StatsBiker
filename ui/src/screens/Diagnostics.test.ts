@@ -391,7 +391,7 @@ describe("diagnostics screen — compact", () => {
     expect(root.textContent).toContain("Schema version");
 
     // Capability matrix: five rows, each a dot AND the state word (the fifth
-    // row `localNetwork` is the cluster's LAN discovery permission, #494).
+    // row `localNetwork` is the cluster's LAN discovery permission, issue 494).
     const caps = screen.querySelectorAll(".sb-screen-diagnostics__cap");
     expect(caps).toHaveLength(5);
     expect([...caps].map((cap) => cap.getAttribute("data-row"))).toEqual([
@@ -555,7 +555,7 @@ describe("diagnostics screen — compact", () => {
     expect(screen.querySelectorAll(".sb-screen-diagnostics__cap")).toHaveLength(0);
   });
 
-  it("renders the localNetwork row (#494) with its label and state word", async () => {
+  it("renders the localNetwork row (issue 494) with its label and state word", async () => {
     for (const [state, word] of [
       ["allowed", "Allowed"],
       ["denied", "Denied"],

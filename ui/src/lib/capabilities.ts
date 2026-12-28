@@ -5,7 +5,7 @@
 // `diagnostics` command's `capabilities` list (`DiagnosticsDto.capabilities`,
 // RC-12 / BE-78). The diagnostics screen (UI-45) prints the five rows
 // (`ble`, `ant`, `backgroundRecording`, `notifications`, `localNetwork` —
-// issue #494) with their catalogue state words; the pair surface (UI-33: `BLE` / `ANT+` Scan-sources rows) and
+// issue issue 494) with their catalogue state words; the pair surface (UI-33: `BLE` / `ANT+` Scan-sources rows) and
 // the Settings `Devices` card (UI-35: `BLE available` / `BLE not available on
 // this device`) derive their statement from the same rows through this module
 // (UI-46) — no screen reads the bare `capabilities()` probe or

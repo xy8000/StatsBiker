@@ -14,7 +14,7 @@
 //   - the capability matrix: the five rows of PLT-12 in fixed order
 //     (`ble`, `ant`, `backgroundRecording`, `notifications`, `localNetwork`;
 //     Q52 = a — no replication row in v0.4, `localNetwork` is the cluster's
-//     LAN discovery permission, #494), each row a dot AND a state word
+//     LAN discovery permission, issue 494), each row a dot AND a state word
 //     (`Available` / `Not on this device` / `Allowed` / `Denied` / `Not
 //     asked`, DSN-09 decision 4) — the state never rests on hue alone;
 //   - the logs: the sync summary (`syncSummary`, `Not configured` when no
