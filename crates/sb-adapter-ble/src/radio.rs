@@ -710,6 +710,10 @@ mod fake {
         stale_radio: bool,
         /// How many times the worker reset the radio after a transport error.
         resets: usize,
+        /// Scripted per-device connect failures (`fail_connect`): a device
+        /// whose connect fails with this error while the adapter itself is
+        /// healthy — a BlueZ cached, absent device timing out on its connect.
+        connect_errors: HashMap<String, PortError>,
     }
 
     impl FakeState {
@@ -850,6 +854,18 @@ mod fake {
             self.state.lock().expect("fake radio").read_error = Some(error);
         }
 
+        /// Script `device`'s radio `connect` to fail with `error` while the
+        /// adapter itself stays healthy: a device the adapter has cached but
+        /// that is switched off (the radio connect would sit in its 30 s
+        /// timeout) — never a transport death (device report F1).
+        pub fn fail_connect(&self, device: &str, error: PortError) {
+            self.state
+                .lock()
+                .expect("fake radio")
+                .connect_errors
+                .insert(device.to_string(), error);
+        }
+
         /// The device stops notifying while its link stays up: no
         /// `Disconnected` event, no samples (a silent drop, the log's flap
         /// case).
@@ -965,6 +981,7 @@ mod fake {
                     silent: HashSet::new(),
                     stale_radio: false,
                     resets: 0,
+                    connect_errors: HashMap::new(),
                 })),
             }
         }
@@ -1243,6 +1260,9 @@ mod fake {
             let mut state = self.state.lock().expect("fake radio");
             if state.stale_radio {
                 return ready(Err(stale_adapter_error()));
+            }
+            if let Some(error) = state.connect_errors.remove(device) {
+                return ready(Err(error));
             }
             if state.device(device).is_none() || state.asleep.contains(device) {
                 return ready(Err(PortError::NotFound(device.to_string())));

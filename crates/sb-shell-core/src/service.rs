@@ -86,7 +86,7 @@ use crate::clock::{local_backup_stamp, local_date, local_stamp};
 #[cfg(test)]
 use crate::cluster::ClusterOpener;
 use crate::cluster::ClusterRuntime;
-use crate::io::{DetachedTrainer, Io, IoCompletion, LaneSink, LaneTrainer, wait_answer};
+use crate::io::{DetachedTrainer, Io, IoCompletion, LaneSink, LaneTrainer};
 use crate::wire::{Runtime, SyncUploads, wire};
 
 /// The production tick period: 1 Hz (NFR-09, plan §2.4).
@@ -2876,9 +2876,26 @@ impl ShellInner {
 
     fn tick_message(&mut self) {
         if !self.ride_active {
+            self.standing_tick();
             return;
         }
         self.one_tick();
+    }
+
+    /// The standing (no ride) work of the 1 Hz tick (DEV-11, DEV-07, device
+    /// report F1): hands the remembered devices whose at-rest retry is due to
+    /// the device lane. At rest there is no sample, no setpoint and no ride
+    /// state — only the retry of a remembered device that did not answer at
+    /// start.
+    fn standing_tick(&mut self) -> SessionStateDto {
+        let now = sb_domain::Millis::from_millis(self.runtime.clock.monotonic_millis() as i64);
+        let due = self.host.due_remembered_retries(now);
+        for device in due {
+            self.io.submit_remembered(device);
+        }
+        let clock = Arc::clone(&self.runtime.clock);
+        let snapshot = self.host.snapshot_for(clock.as_ref());
+        self.publish(session_state(&snapshot))
     }
 
     fn one_tick(&mut self) -> SessionStateDto {
@@ -3150,10 +3167,15 @@ fn tick_loop(
             break;
         }
         let wait = match lane.call("tick wait", move |inner| {
-            if !inner.ride_active {
-                None
-            } else {
+            if inner.ride_active {
                 Some(inner.next_tick_wait(period))
+            } else if inner.host.remembered_work_pending() {
+                // Standing: a remembered device has not settled yet (DEV-11,
+                // device report F1), so the loop keeps its period to run the
+                // due at-rest retries.
+                Some(period)
+            } else {
+                None
             }
         }) {
             Ok(wait) => wait,
@@ -4316,6 +4338,11 @@ impl Shell {
         for device in devices {
             self.io.submit_remembered(device);
         }
+        // The standing 1 Hz loop runs the at-rest retries of remembered
+        // devices that do not answer at start (DEV-11, DEV-07, device report
+        // F1); it keeps ticking while a remembered device has not settled and
+        // exits on its own once every one of them is ready or forgotten.
+        self.tick.start(Arc::clone(&self.lane));
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -5409,21 +5436,22 @@ impl Shell {
         self.app_exit.leave_app()
     }
 
-    /// `pair_device { deviceId }` (BE-48, DEV-01, DEV-02, DEV-11, F3).
+    /// `pair_device { deviceId }` (BE-48, DEV-01, DEV-02, DEV-11, device report
+    /// F1/F3).
     ///
-    /// The connect and the FTMS control request run on the device lane — never
-    /// on the caller's thread behind the trainer access mutex the poller and
-    /// the reconnects share — and both waits are bounded ([`io::PAIR_WAIT`]):
-    /// a pair the lane does not answer in time rejects with the named
-    /// `timeout` reason instead of an endless spinner. A failed connect
-    /// answers the vocabulary word the adapter classified (DEV-01, PLT-19) and
-    /// its raw OS text goes to the diagnostics report only (PLT-25).
+    /// The connect and the FTMS control request run on the device lane (one
+    /// connect owner, F1) and both waits are bounded: a pair the lane does not
+    /// answer in time answers the named `timeout` reason instead of an endless
+    /// spinner. A failed connect answers the vocabulary word the adapter
+    /// classified (DEV-01, PLT-19) and its raw OS text goes to the diagnostics
+    /// report only (PLT-25).
     pub fn pair_device(&self, device_id: &str) -> Result<DevicesDto, ErrorDto> {
         self.scan_cancel.cancel();
         let id = DeviceId::new(device_id);
-        let answer = self.io.submit_connect(id.clone());
-        let connected = wait_answer(&answer, self.io.pair_wait())
-            .ok_or_else(|| ErrorDto::from(DeviceFailure::Timeout))?;
+        // Device report F1: the explicit connect runs on the device lane and
+        // the pairing waits for the lane's answer, never on the access mutex
+        // behind a remembered connect.
+        let connected = self.io.connect_on_lane(id.clone());
         if let Err(error) = &connected {
             record_device_failure(device_id, error);
         }
@@ -5440,16 +5468,11 @@ impl Shell {
                 })??
         };
         let control = if needs_control {
-            let answer = self.io.submit_control();
-            match wait_answer(&answer, self.io.pair_wait()) {
-                Some(control) => {
-                    if let Err(error) = &control {
-                        record_device_failure(device_id, error);
-                    }
-                    control
-                }
-                None => return Err(ErrorDto::from(DeviceFailure::Timeout)),
+            let control = self.io.request_control_on_lane();
+            if let Err(error) = &control {
+                record_device_failure(device_id, error);
             }
+            control
         } else {
             Ok(())
         };
@@ -5575,7 +5598,7 @@ impl Shell {
     pub fn connect_device(&self, device_id: &str) -> Result<Vec<DeviceLineDto>, ErrorDto> {
         self.scan_cancel.cancel();
         let id = DeviceId::new(device_id);
-        let connected = self.io.access.with(|trainer| trainer.connect(&id));
+        let connected = self.io.connect_on_lane(id.clone());
         self.io.refresh_reads();
         self.lane.call("connect_device", move |inner| {
             let snapshot = {
@@ -5754,6 +5777,18 @@ impl Shell {
             })
         })??;
         Ok(dto)
+    }
+
+    /// One standing (no ride) tick driven by a test (device report F1): runs
+    /// the at-rest work of the 1 Hz thread — submits the remembered retries
+    /// due now to the device lane — and waits until their completions are
+    /// recorded.
+    pub fn standing_tick(&self) -> Result<SessionStateDto, ErrorDto> {
+        self.lane.call("standing_tick", |inner| {
+            inner.tick_message();
+        })?;
+        let _ = self.io.wait_idle(Duration::from_secs(10));
+        Ok(self.session_state())
     }
 
     /// One tick of the 1 Hz loop driven by a test: polls one sample into the
@@ -6053,10 +6088,12 @@ mod tests {
     use std::sync::{Arc, Condvar, Mutex, mpsc};
     use std::time::{Duration, Instant};
 
-    use sb_domain::{DeviceId, GapCause, GearLevel, Metric, Millis, RideId, SourceId, Watt};
+    use sb_domain::{
+        DeviceId, DeviceRole, GapCause, GearLevel, Metric, Millis, RideId, SourceId, Watt,
+    };
     use sb_ports::{
         Ack, Capabilities, ClockPort, ClusterPlatform, ClusterServicePort, DiscoveredTrainer,
-        OsRadioSignal, PortError, SampleTick, TrainerPort,
+        OsRadioSignal, PortError, RememberedDevice, RememberedDevicesPort, SampleTick, TrainerPort,
     };
     use sb_testkit::{
         FakeAppExit, FakeClusterService, FakeProbe, FakeRideRecording, FakeScreenAwake,
@@ -7289,115 +7326,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// A trainer whose `connect` blocks until the test releases it (F3):
-    /// proves a pair that finds the device lane blocked answers the named
-    /// timeout instead of waiting behind the access mutex forever.
-    struct BlockedConnect {
-        inner: FakeTrainer,
-        entered: mpsc::Sender<()>,
-        release: Mutex<Option<mpsc::Receiver<()>>>,
-    }
-
-    impl TrainerPort for BlockedConnect {
-        fn scan(&mut self, timeout: Duration) -> Result<Vec<DiscoveredTrainer>, PortError> {
-            self.inner.scan(timeout)
-        }
-
-        fn connect(&mut self, id: &DeviceId) -> Result<Capabilities, PortError> {
-            let _ = self.entered.send(());
-            if let Some(release) = self
-                .release
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .take()
-            {
-                let _ = release.recv();
-            }
-            self.inner.connect(id)
-        }
-
-        fn request_control(&mut self) -> Result<(), PortError> {
-            self.inner.request_control()
-        }
-
-        fn set_target(&mut self, target: Watt) -> Result<Ack, PortError> {
-            self.inner.set_target(target)
-        }
-
-        fn release(&mut self) -> Result<(), PortError> {
-            self.inner.release()
-        }
-
-        fn set_gear(&mut self, gear: GearLevel) -> Result<Ack, PortError> {
-            self.inner.set_gear(gear)
-        }
-
-        fn state(&self) -> sb_domain::DeviceState {
-            self.inner.state()
-        }
-
-        fn poll_sample(&mut self, wait: Duration) -> Result<Option<SampleTick>, PortError> {
-            self.inner.poll_sample(wait)
-        }
-
-        fn disconnect(&mut self) -> Result<(), PortError> {
-            self.inner.disconnect()
-        }
-
-        fn linked_devices(&mut self) -> Vec<DeviceId> {
-            self.inner.linked_devices()
-        }
-    }
-
-    /// DEV-01 / F3: a pair whose connect does not answer within the bounded
-    /// wait rejects with the named `timeout` reason — the endless spinner of
-    /// device report F3 behind the trainer access mutex is gone.
-    #[test]
-    fn a_pair_that_outlives_the_bounded_wait_answers_the_named_timeout_reason() {
-        let dir = std::env::temp_dir().join(format!("sb-pair-wait-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        let (entered_tx, entered_rx) = mpsc::channel();
-        let (release_tx, release_rx) = mpsc::channel::<()>();
-        let trainer = BlockedConnect {
-            inner: FakeTrainer::new(Capabilities::default()),
-            entered: entered_tx,
-            release: Mutex::new(Some(release_rx)),
-        };
-        let runtime = issue_518_runtime(
-            &dir,
-            Box::new(trainer),
-            crate::wire::DEFAULT_UPLOAD_BASE_URL,
-        );
-        let shell =
-            Shell::from_runtime(runtime, Duration::from_secs(600)).expect("the shell opens");
-        shell.io.set_pair_wait(Duration::from_millis(60));
-        let error = std::thread::scope(|scope| {
-            scope.spawn(|| {
-                let _ = shell.pair_device("first");
-            });
-            entered_rx
-                .recv_timeout(Duration::from_secs(2))
-                .expect("the first connect holds the device lane");
-            let error = match shell.pair_device("second") {
-                Ok(_) => panic!("the pair past its bounded wait must reject"),
-                Err(error) => error,
-            };
-            release_tx
-                .send(())
-                .expect("the blocked connect is released");
-            error
-        });
-        assert_eq!(error.reason.as_deref(), Some("timeout"));
-        assert_eq!(
-            error.copy_key.as_deref(),
-            Some("screens.pair.reason.timeout")
-        );
-        assert!(error.retryable, "a timed-out pair is retried: {error:?}");
-        assert_eq!(error.message, sb_domain::DeviceFailure::Timeout.sentence());
-        shell.shutdown();
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
     /// Issue 518: a job that panics stops the lane; the call and every later
     /// call answer a non-retryable error naming the job that died instead of
     /// waiting forever.
@@ -7568,6 +7496,215 @@ mod tests {
             .sync_now()
             .expect_err("a call on the stopped engine answers an error");
         assert!(!again.retryable);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Testkit helper of the F1 start-auto-connect tests: a shell whose store
+    /// remembers `remembered`, over a shared `FakeTrainer` the test keeps to
+    /// script the answers and inspect the connect calls.
+    fn shell_with_remembered(
+        tag: &str,
+        remembered: &[(&str, &str, DeviceRole)],
+        trainer: FakeTrainer,
+    ) -> (
+        std::path::PathBuf,
+        Shell,
+        Arc<ManualClock>,
+        Arc<Mutex<FakeTrainer>>,
+    ) {
+        let dir = std::env::temp_dir().join(format!("sb-remembered-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        {
+            let mut store =
+                sb_adapter_store::SqliteStore::open_in_data_dir(&dir).expect("the store opens");
+            for (id, name, role) in remembered {
+                store
+                    .remember_device(&RememberedDevice::new(DeviceId::new(*id), *name, *role))
+                    .expect("the device is remembered");
+            }
+        }
+        let clock = Arc::new(ManualClock::new(1_766_000_000_000));
+        let shared = Arc::new(Mutex::new(trainer));
+        let runtime = crate::wire::Runtime {
+            clock: Arc::clone(&clock) as Arc<dyn ClockPort + Send + Sync>,
+            log: sb_adapter_store::SqliteStore::open_in_data_dir(&dir).expect("the store opens"),
+            trainer: Box::new(SharedFake(Arc::clone(&shared))),
+            probe: Box::new(FakeProbe::default()),
+            library: sb_app::WorkoutLibrary::starter(),
+            upload_base_url: crate::wire::DEFAULT_UPLOAD_BASE_URL.to_owned(),
+            secrets: Box::new(sb_testkit::InMemorySecrets::new()),
+        };
+        let shell =
+            Shell::from_runtime(runtime, Duration::from_secs(600)).expect("the shell opens");
+        (dir, shell, clock, shared)
+    }
+
+    fn device_state_of(shell: &Shell, id: &str) -> String {
+        shell
+            .home_state()
+            .expect("home reads")
+            .devices
+            .iter()
+            .find(|line| line.id == id)
+            .map(|line| line.state.to_owned())
+            .unwrap_or_else(|| panic!("{id} is listed"))
+    }
+
+    /// DEV-11 + DEV-07 (device report F1): the start reconnect of one
+    /// remembered device that does not answer leaves the other remembered
+    /// device `ready` and linked, keeps the missing one in the retried state
+    /// and connects it on a later backoff attempt once it answers — without
+    /// reconnecting the device that was already ready.
+    #[test]
+    fn start_reconnect_of_one_device_leaves_the_other_ready() {
+        let heart_rate = Capabilities {
+            heart_rate: true,
+            ..Capabilities::default()
+        };
+        let trainer = FakeTrainer::new(Capabilities {
+            control: true,
+            simulation: true,
+            resistance: true,
+            power: true,
+            cadence: true,
+            ..Capabilities::default()
+        })
+        .with_sensor("fake-hr", "Fake HR", heart_rate)
+        .with_missing("fake-hr");
+        let (dir, shell, clock, shared) = shell_with_remembered(
+            "one-missing",
+            &[
+                ("fake-kickr", "Fake Kickr", DeviceRole::Control),
+                ("fake-hr", "Fake HR", DeviceRole::HeartRate),
+            ],
+            trainer,
+        );
+        shell.start_remembered_devices();
+        assert!(
+            shell.wait_io_idle(Duration::from_secs(5)),
+            "the start reconnect completed"
+        );
+        assert_eq!(device_state_of(&shell, "fake-kickr"), "ready");
+        assert_eq!(
+            device_state_of(&shell, "fake-hr"),
+            "reconnecting",
+            "the failed remembered connect keeps the retried state (DEV-11)"
+        );
+        {
+            let trainer = shared.lock().expect("trainer lock");
+            assert!(
+                trainer.linked.iter().any(|id| id.as_str() == "fake-kickr"),
+                "the failed connect of the strap did not drop the trainer's link"
+            );
+            assert_eq!(
+                trainer
+                    .connect_calls
+                    .iter()
+                    .filter(|id| id.as_str() == "fake-kickr")
+                    .count(),
+                1
+            );
+        }
+
+        // The strap answers again: the next due retry connects it.
+        shared.lock().expect("trainer lock").missing.clear();
+        clock.advance_ms(1_000);
+        shell
+            .standing_tick()
+            .expect("the standing tick runs the due retry");
+        assert_eq!(device_state_of(&shell, "fake-hr"), "ready");
+        assert_eq!(device_state_of(&shell, "fake-kickr"), "ready");
+        assert_eq!(
+            shared
+                .lock()
+                .expect("trainer lock")
+                .connect_calls
+                .iter()
+                .filter(|id| id.as_str() == "fake-kickr")
+                .count(),
+            1,
+            "the ready trainer is not reconnected by the other device's retry"
+        );
+        shell.shutdown();
+        drop(shell);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// DEV-11 + F1 (one connect owner): a pair of a device whose remembered
+    /// start reconnect is still queued on the device lane replaces that queued
+    /// job — the device is connected once, not once per owner, and the pairing
+    /// waits on the lane instead of racing it on the access mutex.
+    #[test]
+    fn a_pair_while_a_remembered_connect_is_queued_connects_once() {
+        let heart_rate = Capabilities {
+            heart_rate: true,
+            ..Capabilities::default()
+        };
+        let trainer = FakeTrainer::new(Capabilities {
+            control: true,
+            simulation: true,
+            resistance: true,
+            power: true,
+            cadence: true,
+            ..Capabilities::default()
+        })
+        .with_sensor("fake-hr", "Fake HR", heart_rate);
+        let (dir, shell, _clock, shared) = shell_with_remembered(
+            "coalesce",
+            &[
+                ("fake-kickr", "Fake Kickr", DeviceRole::Control),
+                ("fake-hr", "Fake HR", DeviceRole::HeartRate),
+            ],
+            trainer,
+        );
+
+        // Hold the trainer: the lane blocks in the first remembered connect
+        // (the control trainer) while the strap's job waits in the queue.
+        let held = shared.lock().expect("trainer lock");
+        shell.start_remembered_devices();
+        let pairing = {
+            let shell = shell.clone();
+            std::thread::spawn(move || shell.pair_device("fake-hr"))
+        };
+        // The pair's connect job replaces the queued remembered job for the
+        // strap; only then is the lane released.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline && !shell.io.has_queued_connect("fake-hr") {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert!(
+            shell.io.has_queued_connect("fake-hr"),
+            "the pair queued its connect on the device lane while the remembered connect was queued"
+        );
+        drop(held);
+        let dto = pairing
+            .join()
+            .expect("the pairing thread finishes")
+            .expect("the strap pairs");
+        assert!(
+            shell.wait_io_idle(Duration::from_secs(5)),
+            "the start reconnect completed"
+        );
+        let row = dto
+            .devices
+            .iter()
+            .find(|row| row.line.id == "fake-hr")
+            .expect("the strap row");
+        assert_eq!(row.line.state, "ready");
+        let trainer = shared.lock().expect("trainer lock");
+        assert_eq!(
+            trainer
+                .connect_calls
+                .iter()
+                .filter(|id| id.as_str() == "fake-hr")
+                .count(),
+            1,
+            "the queued remembered connect and the pair connected the strap once"
+        );
+        assert!(trainer.linked.iter().any(|id| id.as_str() == "fake-hr"));
+        drop(trainer);
+        shell.shutdown();
+        drop(shell);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

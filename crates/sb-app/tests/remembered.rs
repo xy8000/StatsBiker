@@ -15,8 +15,8 @@ use sb_app::{
     DeviceEntry, DeviceMemory, SessionHost, SessionPorts, SessionSettings, WorkoutLibrary,
     reconnect_order,
 };
-use sb_domain::{DeviceId, DeviceRole, DeviceState, Metric};
-use sb_ports::{Capabilities, RememberedDevice};
+use sb_domain::{DeviceId, DeviceRole, DeviceState, Metric, Millis};
+use sb_ports::{Capabilities, ClockPort, PortError, RememberedDevice, TrainerPort};
 use sb_testkit::{FakeTrainer, InMemoryLog, InMemoryRememberedDevices, ManualClock};
 
 const EPOCH_MS: u64 = 1_797_444_000_000;
@@ -118,11 +118,12 @@ fn a_remembered_device_reconnects_without_a_scan_and_keeps_its_role() {
     );
 }
 
-/// DEV-11: a remembered device that does not answer stays listed and named in
-/// the registry as `lost` (so the home/pre-ride line can name it), resolves no
-/// metric, and the other remembered devices still reconnect.
+/// DEV-11 + DEV-07: a remembered device that does not answer stays listed and
+/// named in the registry in the retried state (`reconnecting`, DEV-07 keeps
+/// retrying it until it answers or is forgotten — never a terminal `lost`),
+/// resolves no metric, and the other remembered devices still reconnect.
 #[test]
-fn a_missing_remembered_device_stays_listed_as_lost_and_named() {
+fn a_missing_remembered_device_stays_listed_as_reconnecting_and_named() {
     let mut trainer = FakeTrainer::new(controllable()).with_missing("fake-hr");
     let mut log = InMemoryLog::default();
     let clock = ManualClock::new(EPOCH_MS);
@@ -160,7 +161,11 @@ fn a_missing_remembered_device_stays_listed_as_lost_and_named() {
         .get(&DeviceId::new("fake-hr"))
         .expect("the missing remembered device is still listed");
     assert_eq!(entry.name, "Garmin HR", "the remembered name is kept");
-    assert_eq!(entry.state, DeviceState::Lost);
+    assert_eq!(
+        entry.state,
+        DeviceState::Reconnecting,
+        "the failed start connect is retried (DEV-07), not left lost"
+    );
     assert_eq!(entry.role, DeviceRole::HeartRate);
     assert!(!entry.ready());
     assert_eq!(
@@ -292,4 +297,284 @@ fn the_memory_use_case_remembers_the_role_and_orders_control_first() {
     );
     let ordered = reconnect_order(vec![sensor.clone(), meter.clone(), trainer.clone()]);
     assert_eq!(ordered, vec![trainer, sensor, meter]);
+}
+
+/// DEV-11 + DEV-07 (device report F1): a remembered device that does not
+/// answer at start is retried on the DEV-07 backoff ladder — 1, 2, 4, 8 s and
+/// then the 15 s cap — until it answers; the successful connect clears the
+/// ladder so no further attempt is due.
+#[test]
+fn a_missing_remembered_device_is_retried_with_backoff_until_it_answers() {
+    let mut trainer = FakeTrainer::new(controllable())
+        .with_sensor(
+            "fake-hr",
+            "Garmin HR",
+            Capabilities {
+                heart_rate: true,
+                ..Capabilities::default()
+            },
+        )
+        .with_missing("fake-hr");
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(EPOCH_MS);
+    let mut host = host();
+    let device =
+        RememberedDevice::new(DeviceId::new("fake-hr"), "Garmin HR", DeviceRole::HeartRate);
+
+    let attempt = |host: &mut SessionHost, trainer: &mut FakeTrainer, log: &mut InMemoryLog| {
+        let mut ports = SessionPorts::new(trainer, log, &clock);
+        host.reconnect_remembered(&mut ports, &device)
+    };
+    let due_now = |host: &mut SessionHost| {
+        host.due_remembered_retries(Millis::from_millis(clock.monotonic_millis() as i64))
+    };
+
+    let error = attempt(&mut host, &mut trainer, &mut log)
+        .expect_err("the missing strap does not answer at start");
+    assert!(
+        matches!(error, sb_app::AppError::Port(PortError::NotFound(_))),
+        "got {error:?}"
+    );
+    assert_eq!(
+        host.devices().get(&device.id).expect("listed").state,
+        DeviceState::Reconnecting,
+        "the failed start connect keeps the retried state (DEV-11)"
+    );
+
+    // Attempt 1 is due 1 s after the failed start connect.
+    clock.advance_ms(999);
+    assert!(due_now(&mut host).is_empty(), "not due before 1 s");
+    clock.advance_ms(1);
+    assert_eq!(
+        due_now(&mut host),
+        vec![device.clone()],
+        "the first retry is due 1 s later (DEV-07)"
+    );
+    let _ = attempt(&mut host, &mut trainer, &mut log);
+
+    // 2 s step: due at 3 000.
+    clock.advance_ms(1_999);
+    assert!(due_now(&mut host).is_empty(), "not due before 2 s");
+    clock.advance_ms(1);
+    assert_eq!(
+        due_now(&mut host).len(),
+        1,
+        "the second retry is due 2 s later"
+    );
+    let _ = attempt(&mut host, &mut trainer, &mut log);
+
+    // 4 s step: due at 7 000.
+    clock.advance_ms(3_999);
+    assert!(due_now(&mut host).is_empty(), "not due before 4 s");
+    clock.advance_ms(1);
+    assert_eq!(
+        due_now(&mut host).len(),
+        1,
+        "the third retry is due 4 s later"
+    );
+    let _ = attempt(&mut host, &mut trainer, &mut log);
+
+    // 8 s step: due at 15 000.
+    clock.advance_ms(7_999);
+    assert!(due_now(&mut host).is_empty(), "not due before 8 s");
+    clock.advance_ms(1);
+    assert_eq!(
+        due_now(&mut host).len(),
+        1,
+        "the fourth retry is due 8 s later"
+    );
+    let _ = attempt(&mut host, &mut trainer, &mut log);
+
+    // 15 s cap: due at 30 000 and again 15 s later.
+    clock.advance_ms(14_999);
+    assert!(due_now(&mut host).is_empty(), "not due before 15 s");
+    clock.advance_ms(1);
+    assert_eq!(
+        due_now(&mut host).len(),
+        1,
+        "the fifth retry is due at the 15 s cap"
+    );
+    let _ = attempt(&mut host, &mut trainer, &mut log);
+    clock.advance_ms(14_999);
+    assert!(due_now(&mut host).is_empty(), "the cap stays at 15 s");
+    clock.advance_ms(1);
+    assert_eq!(
+        due_now(&mut host).len(),
+        1,
+        "the sixth retry is due 15 s later"
+    );
+
+    // The strap wakes: the retry answers, the device is ready and the ladder
+    // is cleared — no further attempt is due.
+    trainer.missing.clear();
+    let entry = attempt(&mut host, &mut trainer, &mut log).expect("the strap answers");
+    assert_eq!(entry.state, DeviceState::Ready);
+    assert_eq!(entry.role, DeviceRole::HeartRate);
+    clock.advance_ms(120_000);
+    assert!(
+        due_now(&mut host).is_empty(),
+        "a successful connect clears the at-rest retry"
+    );
+    assert!(!host.remembered_work_pending());
+}
+
+/// DEV-11 + DEV-07 (device report F1): the split start-reconnect path of the
+/// shell — begin, failed connect answer, retried attempt, answer — reaches
+/// `ready` after the retries and clears the pending work.
+#[test]
+fn a_start_reconnect_reaches_ready_after_retries() {
+    let mut trainer = FakeTrainer::new(controllable()).with_sensor(
+        "fake-hr",
+        "Garmin HR",
+        Capabilities {
+            heart_rate: true,
+            ..Capabilities::default()
+        },
+    );
+    trainer.missing.push(DeviceId::new("fake-hr"));
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(EPOCH_MS);
+    let mut host = host();
+    let device =
+        RememberedDevice::new(DeviceId::new("fake-hr"), "Garmin HR", DeviceRole::HeartRate);
+    let at = clock.epoch_millis() as i64;
+
+    host.begin_reconnect_remembered(&device, at);
+    assert!(
+        host.remembered_work_pending(),
+        "the start reconnect is pending while the device is connecting"
+    );
+    let error = {
+        let mut ports = SessionPorts::new(&mut trainer, &mut log, &clock);
+        host.complete_reconnect_remembered(
+            &device,
+            Err(PortError::NotFound(device.id.to_string())),
+            None,
+            at,
+            &mut ports,
+        )
+        .expect_err("the first start attempt fails")
+    };
+    assert!(matches!(
+        error,
+        sb_app::AppError::Port(PortError::NotFound(_))
+    ));
+    assert_eq!(
+        host.devices().get(&device.id).expect("listed").state,
+        DeviceState::Reconnecting
+    );
+
+    // First retry 1 s later still misses; the second one 2 s later answers.
+    clock.advance_ms(1_000);
+    let due = host.due_remembered_retries(Millis::from_millis(1_000));
+    assert_eq!(due, vec![device.clone()]);
+    {
+        let mut ports = SessionPorts::new(&mut trainer, &mut log, &clock);
+        host.complete_reconnect_remembered(
+            &device,
+            Err(PortError::NotFound(device.id.to_string())),
+            None,
+            at,
+            &mut ports,
+        )
+        .expect_err("the first retry still misses");
+    }
+    clock.advance_ms(2_000);
+    let due = host.due_remembered_retries(Millis::from_millis(3_000));
+    assert_eq!(due, vec![device.clone()]);
+    trainer.missing.clear();
+    let capabilities = trainer.connect(&device.id).expect("the strap answers");
+    let entry = {
+        let mut ports = SessionPorts::new(&mut trainer, &mut log, &clock);
+        host.complete_reconnect_remembered(&device, Ok(capabilities), None, at, &mut ports)
+            .expect("the retry reaches ready")
+    };
+    assert_eq!(entry.state, DeviceState::Ready);
+    assert_eq!(entry.role, DeviceRole::HeartRate);
+    assert!(
+        host.due_remembered_retries(Millis::from_millis(500_000))
+            .is_empty(),
+        "no further retry is due after the device answered"
+    );
+    assert!(!host.remembered_work_pending());
+}
+
+/// DEV-11: forgetting a remembered device clears its at-rest retry — no
+/// attempt is due after the forget.
+#[test]
+fn forgetting_a_device_clears_its_remembered_retry() {
+    let mut trainer = FakeTrainer::new(controllable()).with_missing("fake-hr");
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(EPOCH_MS);
+    let mut host = host();
+    let device =
+        RememberedDevice::new(DeviceId::new("fake-hr"), "Garmin HR", DeviceRole::HeartRate);
+    {
+        let mut ports = SessionPorts::new(&mut trainer, &mut log, &clock);
+        let _ = host.reconnect_remembered(&mut ports, &device);
+    }
+    assert_eq!(
+        host.devices().get(&device.id).expect("listed").state,
+        DeviceState::Reconnecting
+    );
+
+    let _ = host.forget_device(&mut trainer, &mut log, &clock, &device.id);
+    assert!(
+        !host.remembered_work_pending(),
+        "forget clears the pending retry"
+    );
+    clock.advance_ms(30_000);
+    assert!(
+        host.due_remembered_retries(Millis::from_millis(30_000))
+            .is_empty(),
+        "no attempt is due after forgetting the device"
+    );
+}
+
+/// DEV-11 + BE-49 (device report F1): forgetting a remembered device that is
+/// still reconnecting — it holds no link of its own — never asks the port to
+/// disconnect, so the live trainer link stays up and ready.
+#[test]
+fn forgetting_a_reconnecting_device_does_not_disconnect_the_live_trainer() {
+    let mut trainer = FakeTrainer::new(controllable())
+        .with_sensor(
+            "fake-hr",
+            "Garmin HR",
+            Capabilities {
+                heart_rate: true,
+                ..Capabilities::default()
+            },
+        )
+        .with_missing("fake-hr");
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(EPOCH_MS);
+    let mut host = host();
+    let kickr = DeviceId::new("fake-kickr");
+    let hr = RememberedDevice::new(DeviceId::new("fake-hr"), "Garmin HR", DeviceRole::HeartRate);
+    host.pair_device(&mut trainer, &mut log, &clock, &kickr)
+        .expect("the trainer pairs");
+    assert_eq!(trainer.state(), DeviceState::Ready);
+    assert!(trainer.linked.contains(&kickr));
+
+    with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.reconnect_remembered(ports, &hr)
+    })
+    .expect_err("the missing strap does not answer");
+    assert_eq!(
+        host.devices().get(&hr.id).expect("listed").state,
+        DeviceState::Reconnecting
+    );
+
+    host.forget_device(&mut trainer, &mut log, &clock, &hr.id)
+        .expect("the reconnecting strap is forgotten");
+    assert_eq!(
+        trainer.state(),
+        DeviceState::Ready,
+        "the live trainer link was not dropped by the forget"
+    );
+    assert!(trainer.linked.contains(&kickr));
+    assert_eq!(
+        host.devices().get(&kickr).expect("trainer listed").state,
+        DeviceState::Ready
+    );
 }

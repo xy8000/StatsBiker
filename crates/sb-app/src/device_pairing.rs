@@ -181,6 +181,9 @@ impl SessionHost {
                     .devices_mut()
                     .connected(device_id, &name, &capabilities, at_epoch_ms)?
                     .clone();
+                // A successful connect clears a pending at-rest retry of the
+                // same device (DEV-11, device report F1).
+                self.clear_remembered_retry(device_id);
                 self.record_source_changes_with(store, clock, &before)?;
                 Ok(entry)
             }

@@ -286,10 +286,9 @@ fn a_missing_remembered_device_is_named_and_costs_one_more_step() {
         .expect("the missing strap is named on home");
     assert_eq!(strap.name, "Sim Heart Rate");
     assert_eq!(strap.role, "heartRate");
-    assert!(
-        matches!(strap.state, "lost" | "idle"),
-        "a missing remembered device is lost/idle, got {}",
-        strap.state
+    assert_eq!(
+        strap.state, "reconnecting",
+        "a missing remembered device is retried on the DEV-07 ladder, not left lost"
     );
     assert!(!strap.ready);
 

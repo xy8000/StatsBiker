@@ -433,6 +433,17 @@ pub trait TrainerPort {
     /// attempt itself (DEV-07); the caller only sees the outcome.
     fn connect(&mut self, id: &DeviceId) -> Result<Capabilities, PortError>;
 
+    /// Connect a **remembered** device (DEV-11): like [`TrainerPort::connect`],
+    /// but the adapter first looks for the device advertising right now and
+    /// only hands it to the radio once it answers. A device that is merely in
+    /// the adapter's cache (switched off) is refused as `NotFound` after the
+    /// short lookup instead of holding the radio in its connect timeout
+    /// (device report F1). Adapters without a cache behind their connect keep
+    /// the default body.
+    fn connect_remembered(&mut self, id: &DeviceId) -> Result<Capabilities, PortError> {
+        self.connect(id)
+    }
+
     /// FTMS Request Control, or the platform equivalent. Called on connect and
     /// after every reconnect (DEV-07).
     fn request_control(&mut self) -> Result<(), PortError>;
