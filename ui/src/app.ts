@@ -378,7 +378,7 @@ interface ShellParts {
 const BOOT_HINT_DELAY_MS = 300;
 
 /**
- * #507: how long `boot()` may wait for its three start reads
+ * issue 507: how long `boot()` may wait for its three start reads
  * (`capabilities` → `athlete_settings` → `setup_state`) before it lands in
  * the existing error state with `Retry`. The shell bounds each read on its
  * own side (`STARTUP_BUDGET` 0.5 s for the window, `STARTUP_WAIT` 2.5 s per
@@ -401,12 +401,12 @@ export class SbAppShell extends SbElement {
   #error: ErrorDto | null = null;
   /** issue 281: the timer that reveals the start hint after 300 ms. */
   #bootHintTimer: ReturnType<typeof setTimeout> | null = null;
-  /** #507: the timer that ends a boot which overran BOOT_DEADLINE_MS. */
+  /** issue 507: the timer that ends a boot which overran BOOT_DEADLINE_MS. */
   #bootDeadlineTimer: ReturnType<typeof setTimeout> | null = null;
-  /** #507: wakes a start read still pending when the boot it belongs to ends. */
+  /** issue 507: wakes a start read still pending when the boot it belongs to ends. */
   #endBootDeadline: (() => void) | null = null;
   /**
-   * #507: the start read the running boot is waiting on. Written to the root
+   * issue 507: the start read the running boot is waiting on. Written to the root
    * as `data-boot-step` while the hint is up and named in the deadline error,
    * so a stuck boot says which read never answered.
    */
@@ -711,7 +711,7 @@ export class SbAppShell extends SbElement {
    * installs that fixture transport before the probe; the probe is
    * `capabilities()`, the one wrapper the shell itself needs. Any failure (no
    * bridge, unknown fixture, unknown route) becomes the error state — boot
-   * never throws. #507: the three start reads run under one boot deadline, so
+   * never throws. issue 507: the three start reads run under one boot deadline, so
    * a read that never answers also ends in that error state (with `Retry`,
    * the pending read named) instead of leaving the quiet start line up.
    */
@@ -729,7 +729,7 @@ export class SbAppShell extends SbElement {
         this.requestRender();
       }
     }, BOOT_HINT_DELAY_MS);
-    // #507: one deadline per boot. `deadline` settles with `null` when this boot
+    // issue 507: one deadline per boot. `deadline` settles with `null` when this boot
     // ends — the timer below for a read that never answers, `#clearBootHint` for
     // a boot a newer one took over — and wakes the read still waiting on it.
     let endDeadline!: () => void;
@@ -848,7 +848,7 @@ export class SbAppShell extends SbElement {
 
   /**
    * Cancel the start-hint timer and take the pending hint off the root. Every
-   * way out of `boot()` — finished, failed (#507 deadline included), taken
+   * way out of `boot()` — finished, failed (issue 507 deadline included), taken
    * over by a newer boot, disconnected — runs through here, so the quiet line
    * can never be left standing on its own; the boot still in charge is woken
    * through the deadline it was given.
@@ -1957,7 +1957,7 @@ export class SbAppShell extends SbElement {
   // ---- error state -------------------------------------------------------
 
   /**
-   * Enter the error state (#507: the boot deadline lands here too). The callers
+   * Enter the error state (issue 507: the boot deadline lands here too). The callers
    * own the token check — `#failStartCommand`, the command paths and boot
    * itself all verify `#bootToken` first, and a boot a newer one took over
    * leaves through `step` instead of failing — so a stale boot never fails the

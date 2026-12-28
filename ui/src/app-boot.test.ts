@@ -30,7 +30,7 @@ function click(element: Element | null): void {
   element.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
 }
 
-/** #507: an IPC answer that never arrives (the promise stays pending). */
+/** issue 507: an IPC answer that never arrives (the promise stays pending). */
 function never<T>(): Promise<T> {
   return new Promise<T>(() => undefined);
 }
@@ -75,7 +75,7 @@ describe("issue 281 the quiet start hint (data-boot=pending)", () => {
     expect(shell.getAttribute("data-boot")).toBeNull();
     expect(hint().hidden).toBe(true);
     expect(shell.querySelector(".sb-screen-home")).not.toBeNull();
-    // #507: the finished boot took its deadline with it — nothing fails later.
+    // issue 507: the finished boot took its deadline with it — nothing fails later.
     await vi.advanceTimersByTimeAsync(9_000);
     expect(shell.error).toBeNull();
     expect(shell.getAttribute("data-boot")).toBeNull();
@@ -178,12 +178,12 @@ describe("issue 282 a failed start is shown, not silent", () => {
   });
 });
 
-// #507 (F1): the start can hang on `Starting…`. The three start reads
+// issue 507 (F1): the start can hang on `Starting…`. The three start reads
 // (`capabilities` → `athlete_settings` → `setup_state`) run under one boot
 // deadline: past it the existing error state shows (with Retry, and the read
 // that never answered named), and the quiet line comes off the root. A boot a
 // newer boot took over leaves the newer one in charge.
-describe("#507 the boot deadline ends a start that cannot finish", () => {
+describe("issue 507 the boot deadline ends a start that cannot finish", () => {
   it("fails the boot at the deadline, names the pending read and offers Retry", async () => {
     vi.useFakeTimers();
     const fixture = createFixtureTransport("default");
