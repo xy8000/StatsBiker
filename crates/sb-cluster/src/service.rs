@@ -38,8 +38,7 @@ use sb_ports::{
     ClusterIdentityPort, ClusterPeerLink, ClusterPlatform, ClusterReplicationStorePort,
     ClusterServicePort, ClusterSnapshot, ClusterTransportKind, ClusterTrustStorePort,
     DISCOVERY_REFRESH_INTERVAL_MS, EntityKind, PairingCode, PeerAdvert, PeerReplicationState,
-    PortError,
-    RefusalReason, RefusedPeer, ReplicationState, SecretPort, ThisDevice, TrustedPeer,
+    PortError, RefusalReason, RefusedPeer, ReplicationState, SecretPort, ThisDevice, TrustedPeer,
     is_pairing_code,
 };
 use spake2::{Ed25519Group, Identity, Password, Spake2};
@@ -182,8 +181,7 @@ impl Inner {
         if now_ms - look_at_ms < DISCOVERY_REFRESH_INTERVAL_MS {
             return false;
         }
-        self.discovery_look_at_ms
-            .store(now_ms, Ordering::SeqCst);
+        self.discovery_look_at_ms.store(now_ms, Ordering::SeqCst);
         true
     }
 

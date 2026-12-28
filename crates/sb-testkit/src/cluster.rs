@@ -16,9 +16,8 @@ use sb_ports::{
     CLUSTER_PROTOCOL_VERSION, ClusterDiscoveryPort, ClusterDiscoveryState, ClusterIdentityPort,
     ClusterLinkPort, ClusterPeerLink, ClusterPlatform, ClusterServicePort, ClusterSnapshot,
     ClusterTransportKind, ClusterTrustStorePort, DISCOVERY_REFRESH_INTERVAL_MS, DialIntent,
-    LinkOutcome,
-    PairingCode, PeerAdvert, PeerReplicationState, PortError, RefusalReason, RefusedPeer,
-    ThisDevice, TrustedPeer,
+    LinkOutcome, PairingCode, PeerAdvert, PeerReplicationState, PortError, RefusalReason,
+    RefusedPeer, ThisDevice, TrustedPeer,
 };
 
 /// The six-digit code the fake service always shows.
