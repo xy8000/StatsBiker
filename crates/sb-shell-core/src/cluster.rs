@@ -492,6 +492,17 @@ impl ClusterRuntime {
         self.inner.state(&service)
     }
 
+    /// The adverts the discovery adapter dropped, with the reason (CLU-01,
+    /// issue 514): the diagnostics report export carries them. No service
+    /// wired or no dropped advert answers empty — never an error.
+    pub fn ignored_adverts(&self) -> Vec<sb_ports::IgnoredAdvert> {
+        let service = self.inner.lock_state().service.clone();
+        match service {
+            Some(service) => service.ignored_adverts(),
+            None => Vec::new(),
+        }
+    }
+
     /// `cluster_scan {}`: re-arm the always-on discovery look at once (the
     /// cluster page mounted or its Retry, issue 509) and answer the full state.
     pub fn scan_discovery(&self) -> Result<ClusterStateDto, ErrorDto> {
@@ -783,6 +794,19 @@ mod tests {
         let clock: Arc<dyn ClockPort + Send + Sync> = Arc::new(StepClock::new(1_000_000));
         let runtime = ClusterRuntime::new(Arc::new(service.clone()), clock);
         (service, runtime)
+    }
+
+    /// CLU-01, issue 514: the runtime hands the discovery's dropped adverts
+    /// to the diagnostics read; no wired service and no dropped advert answer
+    /// empty, never an error.
+    #[test]
+    fn the_runtime_answers_the_discovery_ignored_adverts() {
+        let (_service, runtime) = runtime_over_fake();
+        assert!(runtime.ignored_adverts().is_empty());
+        let clock: Arc<dyn ClockPort + Send + Sync> = Arc::new(StepClock::new(1_000_000));
+        let unavailable = ClusterRuntime::unavailable("no cluster wired", clock);
+        assert!(unavailable.ignored_adverts().is_empty());
+        assert!(!unavailable.ignored_adverts().iter().any(|_| true));
     }
 
     #[test]

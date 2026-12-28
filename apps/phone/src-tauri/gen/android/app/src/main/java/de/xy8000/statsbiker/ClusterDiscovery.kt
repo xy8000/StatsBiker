@@ -8,7 +8,6 @@ import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.os.Build
 import android.os.Looper
-import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
 import java.util.concurrent.CountDownLatch
@@ -33,8 +32,11 @@ import java.util.concurrent.TimeUnit
  * re-deliver `onServiceFound` while a service is alive, so the peer map below
  * is the live list: `peers()` answers it on every call (a timer from the last
  * `onServiceFound` would expire live services; the platform owns the TTL).
- * `resolveService` is not concurrency-safe on Android, so resolutions are
- * serialised through a queue: one in flight, the rest wait in `pending`.
+ * Issue 514 removed the last such timer (`STALE_MS = 60_000` dropped every
+ * live peer after a minute without a new found callback, the phone's mirror of
+ * the desktop 3-s resolved-event age-out). `resolveService` is not
+ * concurrency-safe on Android, so resolutions are serialised through a queue:
+ * one in flight, the rest wait in `pending`.
  *
  * Issue 459 changed three things here:
  *
@@ -80,9 +82,6 @@ object ClusterDiscovery {
     /** The DNS-SD service type both sides advertise and browse (plan §5.2). */
     private const val SERVICE_TYPE = "_statsbiker._tcp."
 
-    /** An advert older than this without any resolve leaves the list (CLU-01). */
-    private const val STALE_MS = 60_000L
-
     /** The `startService` answer when the advert is registered and the browse runs. */
     private const val STATUS_OK = "ok"
 
@@ -112,7 +111,6 @@ object ClusterDiscovery {
         val transport: String,
         val port: Int,
         val addresses: List<String>,
-        var lastSeenMs: Long,
     )
 
     /** One awaited platform answer: the latch plus an `NsdManager` failure code. */
@@ -457,13 +455,6 @@ object ClusterDiscovery {
      */
     @JvmStatic
     fun peers(): String = synchronized(peerLock) {
-        val now = SystemClock.elapsedRealtime()
-        val iterator = peers.values.iterator()
-        while (iterator.hasNext()) {
-            if (now - iterator.next().lastSeenMs > STALE_MS) {
-                iterator.remove()
-            }
-        }
         val builder = StringBuilder()
         for (peer in peers.values) {
             builder.append(peer.id).append('\t')
@@ -598,7 +589,6 @@ object ClusterDiscovery {
                 transport = transport,
                 port = port,
                 addresses = addresses,
-                lastSeenMs = SystemClock.elapsedRealtime(),
             )
             val serviceName = info.serviceName
             if (serviceName != null) {
