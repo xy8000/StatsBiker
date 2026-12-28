@@ -149,9 +149,9 @@ export const FIXTURE_SETS = [
   "cluster-pairing",
   "cluster-connected",
   "cluster-refused",
-  // Issue 499: the empty WLAN while the 3-s discovery settle window runs, so
-  // the `NEARBY` scanning line (shared ring + `Scanning`) is reachable in the
-  // browser harness (`?route=cluster&fixture=cluster-scanning`).
+  // Issue 499: the empty WLAN while the always-on discovery look runs (issue
+  // 509), so the `NEARBY` scanning line (shared ring + `Scanning`) is reachable
+  // in the browser harness (`?route=cluster&fixture=cluster-scanning`).
   "cluster-scanning",
   // Issue 493 (v0.1.23 finding): a cluster start refused for want of the
   // Android local-network permission, so the Cluster error state's jump to the
@@ -392,8 +392,8 @@ const DEFAULT_TABLE: Readonly<Record<string, unknown>> = {
   // start/cancel/pair/connect/disconnect/unpair handlers in
   // createFixtureTransport below move the session snapshot plausibly.
   cluster_state: clusterStateFixture,
-  // issue 499: the first read of the cluster screen re-arms the settle window
-  // and answers the same full state as `cluster_state`.
+  // issue 499: the first read of the cluster screen re-arms the always-on look
+  // at once (issue 509) and answers the same full state as `cluster_state`.
   cluster_scan: clusterStateFixture,
   cluster_start_pairing: clusterStatePairingFixture,
   cluster_cancel_pairing: clusterStateFixture,

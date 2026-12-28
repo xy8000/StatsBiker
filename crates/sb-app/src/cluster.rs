@@ -76,7 +76,9 @@ pub struct ClusterStateView {
     pub pairing: Option<ClusterPairingView>,
     pub protocol_version: u16,
     pub data_version: u32,
-    /// Whether the discovery look is still settling (`scanning`) or settled.
+    /// The discovery state word: `scanning` while the always-on look is
+    /// younger than the core's refresh interval, `settled` when the look has
+    /// not been refreshed for an interval (issue 509).
     pub discovery: ClusterDiscoveryState,
 }
 
@@ -107,9 +109,10 @@ pub fn refresh_discovery(
     cluster_state(service, clock)
 }
 
-/// Re-arm the discovery settle window (the cluster page mounted or its Retry)
-/// and answer the full state (`cluster_scan`). The 1 Hz `cluster_state` read
-/// does not re-arm it.
+/// Re-arm the always-on discovery look at once (the cluster page mounted or
+/// its Retry) and answer the full state (`cluster_scan`, issue 509). The 1 Hz
+/// `cluster_state` read renews the look only when the core's refresh interval
+/// has passed.
 pub fn scan_discovery(
     service: &dyn ClusterServicePort,
     clock: &dyn ClockPort,
@@ -634,31 +637,44 @@ mod tests {
     }
 
     #[test]
-    fn scan_discovery_rearms_the_settle_window_and_the_view_carries_the_word() {
+    fn the_always_on_look_is_renewed_by_refresh_discovery_and_scan_discovery_rearms_at_once() {
         let service = FakeClusterService::new(device(), 1_000_000);
         let clock = service.clock();
         assert_eq!(
             cluster_state(&service, &clock).unwrap().discovery,
             ClusterDiscoveryState::Scanning
         );
-        clock.advance_ms(3_000);
+        clock.advance_ms(sb_ports::DISCOVERY_REFRESH_INTERVAL_MS - 1);
         assert_eq!(
             cluster_state(&service, &clock).unwrap().discovery,
-            ClusterDiscoveryState::Settled
+            ClusterDiscoveryState::Scanning,
+            "the look is still younger than the refresh interval"
+        );
+        clock.advance_ms(1);
+        assert_eq!(
+            cluster_state(&service, &clock).unwrap().discovery,
+            ClusterDiscoveryState::Settled,
+            "an interval without a refresh: the snapshot tells the truth"
         );
         assert_eq!(
             refresh_discovery(&service, &clock).unwrap().discovery,
-            ClusterDiscoveryState::Settled,
-            "refresh_discovery does not re-arm the window"
+            ClusterDiscoveryState::Scanning,
+            "refresh_discovery renews the look once the interval has passed"
+        );
+        clock.advance_ms(sb_ports::DISCOVERY_REFRESH_INTERVAL_MS);
+        assert_eq!(
+            cluster_state(&service, &clock).unwrap().discovery,
+            ClusterDiscoveryState::Settled
         );
         assert_eq!(
             scan_discovery(&service, &clock).unwrap().discovery,
             ClusterDiscoveryState::Scanning
         );
-        clock.advance_ms(sb_ports::DISCOVERY_SETTLE_MS);
+        clock.advance_ms(sb_ports::DISCOVERY_REFRESH_INTERVAL_MS - 1);
         assert_eq!(
             cluster_state(&service, &clock).unwrap().discovery,
-            ClusterDiscoveryState::Settled
+            ClusterDiscoveryState::Scanning,
+            "scan_discovery restarts the interval from now"
         );
     }
 }

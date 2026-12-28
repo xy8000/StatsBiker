@@ -3,7 +3,9 @@
 //!
 //! [`ClusterRuntime`] wraps the `sb_ports::ClusterServicePort` the composition
 //! root wired ([`crate::wire::open_cluster`]) and owns the one background lane
-//! of the cluster: the discovery refresh, the auto-rejoin of paired peers every
+//! of the cluster: the discovery refresh (which renews the always-on discovery
+//! look every `sb_ports::DISCOVERY_REFRESH_INTERVAL_MS` — issue 509), the
+//! auto-rejoin of paired peers every
 //! [`CLUSTER_REJOIN_INTERVAL`] (plan §5.3.7) and the pairing-window reads (a
 //! code rolls every 30 s and is valid for 120 s — the snapshot and the use case
 //! compute the window against the injected clock).
@@ -490,8 +492,8 @@ impl ClusterRuntime {
         self.inner.state(&service)
     }
 
-    /// `cluster_scan {}`: re-arm the discovery settle window (the cluster page
-    /// mounted or its Retry) and answer the full state.
+    /// `cluster_scan {}`: re-arm the always-on discovery look at once (the
+    /// cluster page mounted or its Retry, issue 509) and answer the full state.
     pub fn scan_discovery(&self) -> Result<ClusterStateDto, ErrorDto> {
         let service = self.service()?;
         self.inner.scan_discovery(&service)
@@ -623,11 +625,12 @@ mod sim {
 
         fn build(&self, state: &SimState) -> ClusterSnapshot {
             let now_ms = self.clock.epoch_millis() as i64;
-            let discovery = if now_ms - state.discovery_look_at_ms < sb_ports::DISCOVERY_SETTLE_MS {
-                sb_ports::ClusterDiscoveryState::Scanning
-            } else {
-                sb_ports::ClusterDiscoveryState::Settled
-            };
+            let discovery =
+                if now_ms - state.discovery_look_at_ms < sb_ports::DISCOVERY_REFRESH_INTERVAL_MS {
+                    sb_ports::ClusterDiscoveryState::Scanning
+                } else {
+                    sb_ports::ClusterDiscoveryState::Settled
+                };
             let pairing = state
                 .pairing
                 .as_ref()
@@ -657,7 +660,13 @@ mod sim {
             self.build(&state)
         }
 
-        fn refresh_discovery(&self) {}
+        fn refresh_discovery(&self) {
+            let mut state = self.lock();
+            let now_ms = self.clock.epoch_millis() as i64;
+            if now_ms - state.discovery_look_at_ms >= sb_ports::DISCOVERY_REFRESH_INTERVAL_MS {
+                state.discovery_look_at_ms = now_ms;
+            }
+        }
 
         fn scan_discovery(&self) {
             let mut state = self.lock();
@@ -777,22 +786,24 @@ mod tests {
     }
 
     #[test]
-    fn cluster_scan_rearms_the_discovery_window_and_the_poll_does_not() {
+    fn the_state_poll_renews_the_always_on_look_and_cluster_scan_answers_scanning() {
         let service = FakeClusterService::new(device(), 1_000_000);
         let clock: Arc<dyn ClockPort + Send + Sync> = Arc::new(StepClock::new(1_000_000));
         let runtime = ClusterRuntime::new(Arc::new(service.clone()), clock);
         let fake_clock = service.clock();
         assert_eq!(runtime.state().unwrap().discovery, "scanning");
-        fake_clock.advance_ms(sb_ports::DISCOVERY_SETTLE_MS);
-        assert_eq!(
-            runtime.state().unwrap().discovery,
-            "settled",
-            "the 1 Hz poll does not re-arm the window"
-        );
+        // The 1 Hz poll path (`state` refreshes discovery first) renews the look
+        // every interval: the word stays `scanning` across 20 s (issue 509).
+        for second in 1..=20 {
+            fake_clock.advance_ms(1_000);
+            assert_eq!(
+                runtime.state().unwrap().discovery,
+                "scanning",
+                "second {second}"
+            );
+        }
         assert_eq!(runtime.scan_discovery().unwrap().discovery, "scanning");
         assert_eq!(runtime.state().unwrap().discovery, "scanning");
-        fake_clock.advance_ms(sb_ports::DISCOVERY_SETTLE_MS);
-        assert_eq!(runtime.state().unwrap().discovery, "settled");
     }
 
     #[test]

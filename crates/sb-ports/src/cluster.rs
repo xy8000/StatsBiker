@@ -43,15 +43,18 @@ pub const PAIRING_CODE_LEN: usize = 6;
 /// (CLU-02: 120 s valid).
 pub const PAIRING_CODE_VALID_MS: i64 = 120_000;
 
-/// How long the discovery look counts as still scanning: from the first
-/// browse at service start, and again after a caller re-arms the window
-/// (`ClusterServicePort::scan_discovery`). CLU-01 guarantees a peer shows up
-/// and disappears within 3 s, so that is the window the contract reports
-/// (`discovery`: `scanning` | `settled`).
-pub const DISCOVERY_SETTLE_MS: i64 = 3_000;
+/// How often the discovery look is refreshed while the cluster service runs:
+/// the scan is always on (issue 509; operator: "use a background interval 5
+/// Seconds or so to refresh here"). `ClusterServicePort::refresh_discovery`
+/// renews the look once it is older than this interval, so the contract reads
+/// `scanning` for the whole lifetime of the service.
+pub const DISCOVERY_REFRESH_INTERVAL_MS: i64 = 5_000;
 
-/// The discovery state word of the cluster contract (`discovery`):
-/// `scanning` while the settle window after a look runs, `settled` after it.
+/// The discovery state word of the cluster contract (`discovery`): `scanning`
+/// while the discovery look is younger than
+/// [`DISCOVERY_REFRESH_INTERVAL_MS`] (the always-on scan renews it on that
+/// interval), `settled` only when a read finds the look older than that (the
+/// look is not being refreshed).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ClusterDiscoveryState {
     Scanning,
@@ -316,9 +319,10 @@ pub struct ClusterSnapshot {
     /// One entry per paired peer: the replication status of the peer
     /// (replication plan §4.1, §4.6).
     pub replication: Vec<PeerReplicationState>,
-    /// Whether the discovery look is still settling (`scanning`) or has
-    /// settled (`settled`): `scanning` while less than [`DISCOVERY_SETTLE_MS`]
-    /// has passed since the browse started or a caller re-armed it.
+    /// The discovery state word: `scanning` while the discovery look is
+    /// younger than [`DISCOVERY_REFRESH_INTERVAL_MS`] (the always-on scan
+    /// renews it on that interval), `settled` when the look has not been
+    /// refreshed for an interval.
     pub discovery: ClusterDiscoveryState,
 }
 
@@ -489,13 +493,18 @@ pub trait ClusterServicePort {
     /// the shown pairing code).
     fn snapshot(&self) -> ClusterSnapshot;
 
-    /// Refresh the discovery list now (the service also refreshes it on its
-    /// own as adverts arrive and expire).
+    /// Refresh the discovery list now and renew the always-on discovery look
+    /// when it is older than [`DISCOVERY_REFRESH_INTERVAL_MS`] (issue 509):
+    /// the shell's 1 Hz `sb-cluster` lane calls this on every pass, so the
+    /// look is renewed every interval and the contract reads `scanning` for
+    /// the whole lifetime of the service. The service also refreshes the list
+    /// on its own as adverts arrive and expire.
     fn refresh_discovery(&self);
 
-    /// Re-arm the discovery settle window as of now (the cluster page opened
-    /// or its Retry): the snapshot reads `scanning` for the next
-    /// [`DISCOVERY_SETTLE_MS`]. A passive `refresh_discovery` does not re-arm.
+    /// Re-arm the discovery look as of now (the cluster page opened or its
+    /// Retry, `cluster_scan`): the snapshot reads `scanning` for the next
+    /// [`DISCOVERY_REFRESH_INTERVAL_MS`]. Whether the look is still fresh or
+    /// not, it starts again now.
     fn scan_discovery(&self);
 
     /// Open a pairing session: a new 16-byte secret, the code shown now, valid

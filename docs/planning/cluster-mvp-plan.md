@@ -327,14 +327,14 @@ CREATE TABLE cluster_peers (
   "pairing": { "code": "418907", "validForMs": 84000, "rollsInMs": 12000 },   // null wenn keine Sitzung
   "protocolVersion": 1,
   "dataVersion": 35,
-  "discovery": "scanning"   // "scanning" | "settled"
+  "discovery": "scanning"   // "scanning" | "settled" (always on: issue 509)
 }
 ```
 
 - Transport-Wörter: `wired` | `wifi` | `unknown`. Plattform-Wörter: `laptop` | `phone`.
 - `pairing` ist `null`, wenn keine Pairing-Sitzung läuft; `refusedReason` ist `null` oder eines der fünf Wörter aus §5.4. `pairedAtMs`/`askedAtMs`/`lastSeenAgeMs` sind `i64`/`u64`, `lastSeenAgeMs` ist `null` wenn nie gesehen.
 - Die Anzeige gruppiert `code` als `418 907` in der UI (DTO trägt die sechs Ziffern roh).
-- `discovery` ist das Zustandswort der Cluster-Suche (`scanning` | `settled`, `ClusterDiscoveryState` in `sb-ports`): `scanning`, solange das 3-s-Settle-Fenster (`DISCOVERY_SETTLE_MS`, CLU-01) nach dem letzten Look läuft — beim Dienststart oder nach `cluster_scan` —, danach `settled`. Der 1-Hz-Poll `cluster_state` und `refresh_discovery()` re-armen das Fenster nicht.
+- `discovery` ist das Zustandswort der Cluster-Suche (`scanning` | `settled`, `ClusterDiscoveryState` in `sb-ports`): Der Scan ist **immer an** (Issue 509, Operator-Befund F2: „Cluster Scan should always be on. (use a background interval 5 Seconds or so to refresh here)"). Der Look wird im Kern (`sb-cluster`) alle `DISCOVERY_REFRESH_INTERVAL_MS = 5000` neu bewaffnet: `refresh_discovery()` — das 1-Hz-`sb-cluster`-Lane der Shell ruft es bei jedem Pass auf — erneuert den Look, sobald er älter als das Intervall ist; der Start setzt ihn, `cluster_scan` (`scan_discovery()`) bewaffnet ihn sofort neu (Mount/Retry der Cluster-Seite). `discovery` liest `scanning`, solange der Look jünger als das Intervall ist (also im laufenden Dienst immer), und `settled` nur, wenn ein direkter Snapshot den Look älter als das Intervall findet (kein Refresh). Der DTO-Vertrag bleibt unverändert.
 - Alle acht Commands liefern **immer** den vollen `ClusterStateDto` (kein Delta), damit die UI zustandslos neu rendert.
 
 ### 5.6 Tauri-Commands (exakt; `crates/sb-shell-core/src/commands.rs` + `generate_handler!`)
