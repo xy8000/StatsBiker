@@ -285,7 +285,10 @@ jobs:
           NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
         run: |
           set -euo pipefail
-          ./gradlew --no-configuration-cache --write-verification-metadata sha256 :app:assembleUniversalRelease
+          ./gradlew --no-configuration-cache \
+            -PabiList=arm64-v8a -ParchList=arm64 -PtargetList=aarch64 \
+            -x rustBuildArm64Release -x rustBuildUniversalRelease \
+            --write-verification-metadata sha256 assembleUniversalRelease
           test -s gradle/verification-metadata.xml
           ls -l gradle/verification-metadata.xml
 
