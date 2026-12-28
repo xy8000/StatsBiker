@@ -266,6 +266,22 @@ fn wait_until_queue_empty(shell: &Shell) -> SyncStatusDto {
     }
 }
 
+/// Wait until the fake server has answered `count` requests: the runner's
+/// pass uploads and then runs the due remote-check read on the sync engine
+/// (off the session lane, issue 518), so the queue can read empty before that
+/// GET arrives.
+fn wait_until_requests(server: &FakeIntervalsServer, count: usize) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while server.request_count() < count {
+        assert!(
+            Instant::now() < deadline,
+            "expected {count} requests, the server saw {}",
+            server.request_count()
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 /// Script the unchanged single-activity read of one stored ride (BE-65): the
 /// facts the upload wrote, read from the stored record — the plan's workout
 /// name, the ride's own start and the export model's duration — so the
@@ -490,6 +506,7 @@ fn the_sync_core_rehearsal_walks_finish_queue_restart_ladder_auth_repair_duplica
     assert_eq!(synced_a.next_attempt_at_epoch_ms, None);
     assert_eq!(synced_a.conflict_count, 0);
 
+    wait_until_requests(&server, 2);
     assert_eq!(
         server.request_count(),
         2,
