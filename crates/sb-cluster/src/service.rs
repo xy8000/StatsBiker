@@ -37,7 +37,8 @@ use sb_ports::{
     CLUSTER_PROTOCOL_VERSION, ClockPort, ClusterDiscoveryPort, ClusterDiscoveryState,
     ClusterIdentityPort, ClusterPeerLink, ClusterPlatform, ClusterReplicationStorePort,
     ClusterServicePort, ClusterSnapshot, ClusterTransportKind, ClusterTrustStorePort,
-    DISCOVERY_SETTLE_MS, EntityKind, PairingCode, PeerAdvert, PeerReplicationState, PortError,
+    DISCOVERY_REFRESH_INTERVAL_MS, EntityKind, PairingCode, PeerAdvert, PeerReplicationState,
+    PortError,
     RefusalReason, RefusedPeer, ReplicationState, SecretPort, ThisDevice, TrustedPeer,
     is_pairing_code,
 };
@@ -145,15 +146,45 @@ struct Inner {
     port: u16,
     stop: AtomicBool,
     next_link_id: AtomicU64,
-    /// When the discovery look last started (service start, or
-    /// `scan_discovery`); the snapshot reads `scanning` for the settle window
-    /// after it.
+    /// When the discovery look last started or was renewed (service start,
+    /// `scan_discovery`, or the `refresh_discovery` look tick once the look is
+    /// [`DISCOVERY_REFRESH_INTERVAL_MS`] old); the snapshot reads `scanning`
+    /// while the look is younger than the interval.
     discovery_look_at_ms: AtomicI64,
 }
 
 impl Inner {
     fn now_ms(&self) -> i64 {
         self.clock.epoch_millis() as i64
+    }
+
+    /// The contract's discovery word at `now_ms`: `scanning` while the look is
+    /// younger than [`DISCOVERY_REFRESH_INTERVAL_MS`] (the always-on scan
+    /// renews it on that interval), `settled` when the look has not been
+    /// refreshed for an interval.
+    fn discovery_state(&self, now_ms: i64) -> ClusterDiscoveryState {
+        let look_at_ms = self.discovery_look_at_ms.load(Ordering::SeqCst);
+        if now_ms - look_at_ms < DISCOVERY_REFRESH_INTERVAL_MS {
+            ClusterDiscoveryState::Scanning
+        } else {
+            ClusterDiscoveryState::Settled
+        }
+    }
+
+    /// The always-on look tick (issue 509): renew the discovery look when it
+    /// is older than [`DISCOVERY_REFRESH_INTERVAL_MS`]. Returns true when the
+    /// look was renewed. `refresh_discovery` calls this on every pass, so the
+    /// shell's 1 Hz `sb-cluster` lane renews the look every interval and the
+    /// contract reads `scanning` for the whole lifetime of the service.
+    fn renew_discovery_look_if_due(&self) -> bool {
+        let now_ms = self.now_ms();
+        let look_at_ms = self.discovery_look_at_ms.load(Ordering::SeqCst);
+        if now_ms - look_at_ms < DISCOVERY_REFRESH_INTERVAL_MS {
+            return false;
+        }
+        self.discovery_look_at_ms
+            .store(now_ms, Ordering::SeqCst);
+        true
     }
 
     fn log_frame(&self, direction: &str, frame: &Frame) {
@@ -321,12 +352,7 @@ impl Inner {
 
     fn snapshot(&self) -> ClusterSnapshot {
         let now_ms = self.now_ms();
-        let discovery =
-            if now_ms - self.discovery_look_at_ms.load(Ordering::SeqCst) < DISCOVERY_SETTLE_MS {
-                ClusterDiscoveryState::Scanning
-            } else {
-                ClusterDiscoveryState::Settled
-            };
+        let discovery = self.discovery_state(now_ms);
         let this_device = self.device();
         let mut nearby: Vec<PeerAdvert> = self
             .discovery
@@ -1300,6 +1326,9 @@ impl ClusterServicePort for ClusterService {
     }
 
     fn refresh_discovery(&self) {
+        // The always-on look tick (issue 509): the list is refreshed on every
+        // pass and the look is renewed once it is a refresh interval old.
+        self.inner.renew_discovery_look_if_due();
         if let Ok(discovery) = self.inner.discovery.lock() {
             let _ = discovery.peers();
         }
@@ -1470,7 +1499,7 @@ mod tests {
     }
 
     #[test]
-    fn the_discovery_state_settles_after_three_seconds_and_a_scan_rearms_it() {
+    fn the_always_on_look_is_renewed_by_the_hz_lane_and_the_snapshot_stays_scanning() {
         let step = crate::test_support::StepClock::new(1_000_000);
         let clock: Arc<dyn ClockPort + Send + Sync> = Arc::new(step.clone());
         let mut secrets = sb_testkit::InMemorySecrets::new();
@@ -1489,34 +1518,75 @@ mod tests {
         assert_eq!(
             service.snapshot().discovery,
             ClusterDiscoveryState::Scanning,
-            "the browse starts with the service"
+            "the look starts with the service"
         );
-        step.advance(2_999);
+        // 30 s of the 1 Hz `sb-cluster` lane against the manual clock: every
+        // pass refreshes discovery, the look is renewed once it is a refresh
+        // interval old, and the word never settles (issue 509).
+        let mut renewals = 0;
+        for second in 1..=30i64 {
+            step.advance(1_000);
+            service.refresh_discovery();
+            assert_eq!(
+                service.snapshot().discovery,
+                ClusterDiscoveryState::Scanning,
+                "second {second}"
+            );
+            let look_at_ms = service.inner.discovery_look_at_ms.load(Ordering::SeqCst);
+            if second % 5 == 0 {
+                assert_eq!(look_at_ms, 1_000_000 + second * 1_000);
+                renewals += 1;
+            } else {
+                assert_eq!(look_at_ms, 1_000_000 + (second / 5) * 5_000);
+            }
+        }
+        assert_eq!(renewals, 6);
+    }
+
+    #[test]
+    fn the_look_settles_only_without_a_refresh_for_an_interval_and_scan_rearms_at_once() {
+        let step = crate::test_support::StepClock::new(1_000_000);
+        let clock: Arc<dyn ClockPort + Send + Sync> = Arc::new(step.clone());
+        let mut secrets = sb_testkit::InMemorySecrets::new();
+        let config = ClusterConfig::new("LP-XPS 15", ClusterPlatform::Laptop, 35)
+            .with_bind("127.0.0.1", 0)
+            .with_transport(ClusterTransportKind::Wifi);
+        let service = ClusterService::open(
+            config,
+            Box::new(sb_testkit::InMemoryClusterTrust::new()),
+            &mut secrets,
+            Box::new(sb_testkit::InMemoryClusterDiscovery::new()),
+            Box::new(sb_testkit::InMemoryClusterReplication::new()),
+            clock,
+        )
+        .expect("the service opens on loopback");
+        step.advance(DISCOVERY_REFRESH_INTERVAL_MS as u64 - 1);
         service.refresh_discovery();
         assert_eq!(
             service.snapshot().discovery,
             ClusterDiscoveryState::Scanning,
-            "a passive refresh neither settles nor re-arms the window"
+            "a refresh before the interval neither renews nor settles the look"
         );
         step.advance(1);
         assert_eq!(
             service.snapshot().discovery,
             ClusterDiscoveryState::Settled,
-            "3 s after the look the window is over"
+            "an interval without a refresh: the snapshot tells the truth"
         );
         service.refresh_discovery();
         assert_eq!(
             service.snapshot().discovery,
-            ClusterDiscoveryState::Settled,
-            "refresh_discovery does not re-arm the window"
+            ClusterDiscoveryState::Scanning,
+            "the due refresh renews the look"
         );
         service.scan_discovery();
+        step.advance(DISCOVERY_REFRESH_INTERVAL_MS as u64 - 1);
         assert_eq!(
             service.snapshot().discovery,
             ClusterDiscoveryState::Scanning,
-            "scan_discovery re-arms the window"
+            "scan_discovery restarts the interval from now"
         );
-        step.advance(DISCOVERY_SETTLE_MS as u64);
+        step.advance(1);
         assert_eq!(service.snapshot().discovery, ClusterDiscoveryState::Settled);
     }
 

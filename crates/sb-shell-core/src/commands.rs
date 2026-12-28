@@ -1543,10 +1543,10 @@ pub async fn cluster_state(state: State<'_, AppState>) -> Result<ClusterStateDto
     .await
 }
 
-/// Re-arm the discovery settle window (`cluster_scan`): the cluster page
-/// mounted or its Retry was pressed, so the snapshot reads `scanning` for the
-/// settle window. The JS payload is empty; the answer is the full
-/// `ClusterStateDto`.
+/// Re-arm the discovery look at once (`cluster_scan`): the cluster page
+/// mounted or its Retry was pressed, so the look starts again now instead of
+/// waiting for the core's background interval (issue 509). The JS payload is
+/// empty; the answer is the full `ClusterStateDto`.
 #[tauri::command]
 pub async fn cluster_scan(state: State<'_, AppState>) -> Result<ClusterStateDto, ErrorDto> {
     let startup = state.0.clone();

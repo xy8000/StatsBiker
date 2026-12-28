@@ -583,7 +583,9 @@ Rules:
    through its slot class and never draws its own ring or keyframe. Reduced
    motion freezes it on the resting picture (`base.css`), so the word beside
    the ring always carries the state: Pair `Scanning`, the Sync state word,
-   Cluster `Scanning` in `NEARBY`.
+   Cluster `Scanning` in `NEARBY` — the cluster look is always on (issue 509,
+   `DISCOVERY_REFRESH_INTERVAL_MS = 5 s`), so that word and its ring stay
+   until a peer appears.
 
 ---
 
@@ -991,7 +993,9 @@ reconciled (open follow-up).
 8. **The busy ring is one class, not a per-screen twin.** `.sb-spinner`
    (`ui/src/lib/spinner.css`, issue 499) is the one ring for Pair (`Scan sources`
    row, device tile, sheet primary), the Sync destination line and the Cluster
-   `NEARBY` scanning line; the screen's slot class (`sb-screen-pair__spinner`,
+   `NEARBY` scanning line (always on since issue 509: the core renews the look
+   every `DISCOVERY_REFRESH_INTERVAL_MS = 5 s`, so the ring and the word stay
+   until a peer appears); the screen's slot class (`sb-screen-pair__spinner`,
    `sb-screen-sync__spinner`) only positions and gates it. The ring lives under
    `ui/src/lib/` (like `button.ts`, `switch.ts`, `prefRow.ts`) because the
    component-coverage gate admits only Penpot contract codeNames under

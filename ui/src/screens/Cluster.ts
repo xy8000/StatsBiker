@@ -21,11 +21,13 @@
 // screen's permission rows when the reason is a missing permission — issue 493,
 // `isPermissionFailure`), empty nearby (a quiet note), scanning nearby (the
 // shared busy ring + `Scanning` in the slot of the empty note while the core's
-// 3-s discovery settle window runs — issue 499, `discovery === "scanning"` with
-// an empty `nearby`), and the filled surface. The screen polls
+// look is `scanning` — issue 499, issue 509: the look is always on, so the line
+// stays until a peer appears; the quiet note shows only when the core reports
+// `settled`), and the filled surface. The screen polls
 // `cluster_state()` at 1 Hz (`CLUSTER_POLL_MS = 1000`), one request at a time;
 // its first read on mount and its `Retry` call `cluster_scan()`, which re-arms
-// the settle window (the poll does not); a late answer after unmount or a
+// the look at once (the poll renews it on the core's 5-s interval); a late
+// answer after unmount or a
 // fresh mount is dropped through the module token and `isConnected`. Every
 // action re-reads the state (`requestRefresh`).
 //
@@ -82,9 +84,10 @@ import type { ScreenContext } from "./screen";
 export const CLUSTER_POLL_MS = 1000;
 
 /**
- * The `discovery` word of the core while the 3 s settle window runs (issue 499,
- * CLU-01; `ClusterDiscoveryState::Scanning`). The UI never computes the window
- * — it reads the word from `ClusterStateDto.discovery` (ADR-0006).
+ * The `discovery` word of the core while the always-on look runs (issue 499,
+ * issue 509; `ClusterDiscoveryState::Scanning`). The UI never computes the
+ * look or its interval — it reads the word from `ClusterStateDto.discovery`
+ * (ADR-0006).
  */
 export const DISCOVERY_SCANNING = "scanning";
 
@@ -492,10 +495,10 @@ export class ScreenCluster extends SbElement {
   private renderNearby(parts: ClusterParts, dto: ClusterStateDto): void {
     const peers = dto.nearby;
     // issue 499: the scanning line stands in the slot of the empty note while
-    // the core's discovery settle window runs (`discovery === "scanning"`) and
+    // the core's always-on look runs (`discovery === "scanning"`, issue 509) and
     // no peer was found yet; found rows win. The two notes are set before the
-    // list signature returns, so the 1 Hz poll draws the switch scanning →
-    // settled even when the nearby list itself did not change.
+    // list signature returns, so the 1 Hz poll draws a word change even when
+    // the nearby list itself did not change.
     const scanning = dto.discovery === DISCOVERY_SCANNING && peers.length === 0;
     parts.nearbyScan.hidden = !scanning;
     parts.nearbyEmpty.hidden = peers.length > 0 || scanning;
@@ -912,7 +915,8 @@ export class ScreenCluster extends SbElement {
   private retryRead(): void {
     this.#error = null;
     this.requestRender();
-    // issue 499: `Retry` is a fresh look — it re-arms the settle window.
+    // issue 499: `Retry` is a fresh look — it re-arms the always-on look at
+    // once (issue 509).
     requestRefresh(this, clusterScan);
   }
 
@@ -1305,8 +1309,9 @@ function requestRefresh(
 
 /**
  * Mount the cluster screen: `cluster_scan()` as the first read (it re-arms the
- * core's discovery settle window — issue 499) and the 1 Hz `cluster_state()`
- * poll behind it.
+ * core's always-on discovery look at once — issue 499, issue 509) and the
+ * 1 Hz `cluster_state()` poll behind it (which renews the look on the core's
+ * 5-s interval).
  */
 export function mount(root: HTMLElement, ctx: ScreenContext): void {
   stopPoll();

@@ -47,9 +47,9 @@ const stateOf = (fixture: unknown): ClusterStateDto =>
 
 /**
  * The two cluster reads (issue 499): the screen's first read on mount and its
- * `Retry` are `cluster_scan` (they re-arm the settle window), the 1 Hz poll is
- * `cluster_state`. Handlers and counters here treat both as the cluster read;
- * the invoke test below pins which one each phase sends.
+ * `Retry` are `cluster_scan` (they re-arm the always-on look at once, issue
+ * 509), the 1 Hz poll is `cluster_state`. Handlers and counters here treat both
+ * as the cluster read; the invoke test below pins which one each phase sends.
  */
 const CLUSTER_READS: readonly string[] = ["cluster_state", "cluster_scan"];
 const isClusterRead = (command: string): boolean => CLUSTER_READS.includes(command);
@@ -396,7 +396,7 @@ describe("Cluster mounting and states", () => {
     const spinner = scan?.querySelector<HTMLElement>(".sb-spinner");
     expect(spinner).not.toBeNull();
     expect(spinner?.getAttribute("aria-hidden")).toBe("true");
-    // The settled note and the list stay out while the settle window runs.
+    // The quiet note and the list stay out while the core's look runs.
     expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__empty")?.hidden).toBe(true);
     expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__nearby-list")?.hidden).toBe(true);
     // The status line sits in the NEARBY section, in the slot of the empty note.
@@ -405,7 +405,7 @@ describe("Cluster mounting and states", () => {
     expect(section?.querySelector(".sb-screen-cluster__scan")).toBe(scan);
   });
 
-  it("settles from the scanning line to the quiet note when discovery turns settled (issue 499)", async () => {
+  it("falls back from the scanning line to the quiet note only when discovery is settled (issue 499)", async () => {
     const { screen } = await mountReady({ ...clusterStateEmptyFixture, discovery: "scanning" });
     expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__scan")?.hidden).toBe(false);
 
@@ -716,7 +716,8 @@ describe("Cluster polling", () => {
     setTransport(transport);
     const { screen } = mountScreen();
     await flush();
-    // The first read re-arms the core's settle window; the poll does not.
+    // The first read re-arms the core's always-on look at once (issue 509); the
+    // poll renews it on the core's interval.
     expect(calls.map((call) => call.command)).toEqual(["cluster_scan"]);
     expect(screen.getAttribute("data-phase")).toBe("ready");
 

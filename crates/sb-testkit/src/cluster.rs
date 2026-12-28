@@ -15,7 +15,8 @@ use std::sync::{Arc, Mutex};
 use sb_ports::{
     CLUSTER_PROTOCOL_VERSION, ClusterDiscoveryPort, ClusterDiscoveryState, ClusterIdentityPort,
     ClusterLinkPort, ClusterPeerLink, ClusterPlatform, ClusterServicePort, ClusterSnapshot,
-    ClusterTransportKind, ClusterTrustStorePort, DISCOVERY_SETTLE_MS, DialIntent, LinkOutcome,
+    ClusterTransportKind, ClusterTrustStorePort, DISCOVERY_REFRESH_INTERVAL_MS, DialIntent,
+    LinkOutcome,
     PairingCode, PeerAdvert, PeerReplicationState, PortError, RefusalReason, RefusedPeer,
     ThisDevice, TrustedPeer,
 };
@@ -332,7 +333,9 @@ struct FakePairing {
 #[derive(Debug)]
 struct ServiceData {
     clock: FakeClock,
-    /// When the discovery look last started; `scan_discovery` re-arms it.
+    /// When the discovery look last started or was renewed; `scan_discovery`
+    /// re-arms it and `refresh_discovery` renews it once it is an interval old
+    /// (the always-on scan, issue 509).
     discovery_look_at_ms: i64,
     nearby: Vec<PeerAdvert>,
     paired: Vec<TrustedPeer>,
@@ -446,7 +449,7 @@ impl FakeClusterService {
     fn build(&self, data: &mut ServiceData) -> ClusterSnapshot {
         data.snapshots += 1;
         let now_ms = data.clock.now_ms();
-        let discovery = if now_ms - data.discovery_look_at_ms < DISCOVERY_SETTLE_MS {
+        let discovery = if now_ms - data.discovery_look_at_ms < DISCOVERY_REFRESH_INTERVAL_MS {
             ClusterDiscoveryState::Scanning
         } else {
             ClusterDiscoveryState::Settled
@@ -521,6 +524,10 @@ impl ClusterServicePort for FakeClusterService {
     fn refresh_discovery(&self) {
         if let Ok(mut data) = self.data.lock() {
             data.snapshots += 1;
+            let now_ms = data.clock.now_ms();
+            if now_ms - data.discovery_look_at_ms >= DISCOVERY_REFRESH_INTERVAL_MS {
+                data.discovery_look_at_ms = now_ms;
+            }
         }
     }
 

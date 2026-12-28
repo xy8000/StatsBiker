@@ -126,9 +126,10 @@
 
 /* The scanning line in the slot of the empty note (issue 499, DSN-10): the
  * shared busy ring (`ui/src/lib/spinner.css`) then the word `Scanning`, on the
- * same 18 px line and in the same type as the note, so the switch scanning →
- * settled moves nothing (style-guide §11 rule 2 — the 16 px ring sits inside
- * the 18 px line). No `@keyframes` and no animation here: the ring turns from
+ * same 18 px line and in the same type as the note, so a word change (`settled`
+ * only if the core's look stalls, issue 509) moves nothing (style-guide §11
+ * rule 2 — the 16 px ring sits inside the 18 px line). No `@keyframes` and no
+ * animation here: the ring turns from
  * the shared sheet, and its reduced-motion resting picture is the global
  * `base.css` rule (§11 rule 4 — the word carries the state). */
 .sb-screen-cluster__scan {

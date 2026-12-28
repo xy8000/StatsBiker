@@ -4267,8 +4267,9 @@ impl Shell {
         self.cluster.state()
     }
 
-    /// `cluster_scan {}`: re-arm the discovery settle window (the cluster page
-    /// opened or its Retry) and answer the full cluster state.
+    /// `cluster_scan {}`: re-arm the always-on discovery look at once (the
+    /// cluster page opened or its Retry, issue 509) and answer the full
+    /// cluster state.
     pub fn cluster_scan(&self) -> Result<ClusterStateDto, ErrorDto> {
         self.cluster.scan_discovery()
     }

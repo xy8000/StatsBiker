@@ -480,33 +480,46 @@ anatomy), so `MEMBERS` stays at 124 and the rows keep their drawn y.
 clear of `— peer catching up`); label ink 190.4 px in a 1104 box, cause 349.8 in 1128, section line
 361.3 in 760; no row resized. The three frames below keep their rows too.
 
-## The discovery state in the NEARBY section — 2026-12-28 (`CLU-01`, issue 499)
+## The discovery state in the NEARBY section — 2026-12-28 (`CLU-01`, issue 499; always on, issue 509)
 
 The NEARBY section gets one status line in the slot of the empty note, and the state behind it
-comes from the contract, not from UI arithmetic.
+comes from the contract, not from UI arithmetic. The scan is always on: the look is refreshed on
+a background interval of ~5 s instead of settling after 3 s (operator finding F2 in v0.1.24:
+*„Cluster Scan should always be on. (use a background interval 5 Seconds or so to refresh here)"*).
 
 - **Contract**: `ClusterStateDto.discovery` (`scanning` | `settled`, last field), mapped 1:1 from
   `ClusterSnapshot.discovery` / `ClusterStateView.discovery` (`ClusterDiscoveryState` in
-  `sb-ports`). `scanning` while less than `DISCOVERY_SETTLE_MS = 3000` has passed since the
-  discovery look started — at service start, and again after `cluster_scan`; `settled` after the
-  window.
-- **Why a settle window and not a permanent spinner**: CLU-01 guarantees a peer appears and
-  disappears within 3 s (`PEER_TTL_MS = 3_000`), mDNS is one continuous browse from service
-  start, so there is no window that ever finishes scanning. The window is the time CLU-01
-  promises.
-- **Commands**: `cluster_scan` (new, registered) re-arms the window and answers the full
-  `ClusterStateDto`; the UI calls it on mount of the cluster route and on `Retry`. The 1 Hz
-  `cluster_state` poll and `refresh_discovery()` do not re-arm it.
-- **Visibility rule**: the status line shows the shared spinner and the word `Scanning` only
-  while `discovery` is `scanning` and `nearby` is empty; after the window it shows the unchanged
-  `No other StatsBiker device on this WLAN yet.`; found rows win.
+  `sb-ports`). `scanning` while the discovery look is younger than
+  `DISCOVERY_REFRESH_INTERVAL_MS = 5000` (issue 509, replaces the 3-s `DISCOVERY_SETTLE_MS`);
+  `settled` only when a read finds the look older than that.
+- **Why an interval and not a 3-s settle**: CLU-01 guarantees a peer appears and disappears
+  within 3 s (`PEER_TTL_MS = 3_000`), and mDNS is one continuous browse from service start, so
+  there is no window that ever finishes scanning. The look is renewed on the background interval,
+  so the contract reads `scanning` for the whole lifetime of the service — the NEARBY slot keeps
+  ring + `Scanning` until a peer appears.
+- **Where the interval lives**: the constant `DISCOVERY_REFRESH_INTERVAL_MS` is in `sb-ports`,
+  the rule in the core (`sb-cluster` service): `refresh_discovery` renews the look once it is an
+  interval old, `scan_discovery` re-arms it at once, and `snapshot` reads the word against the
+  injected clock. The driver is the shell's existing 1 Hz `sb-cluster` lane
+  (`crates/sb-shell-core/src/cluster.rs`, `CLUSTER_POLL_INTERVAL`), which calls
+  `refresh_discovery()` on every pass — no new thread and no UI timer: a hidden screen must not
+  stop the scan, and the UI computes no state (ADR-0006, plan §5.5, §5.6).
+- **Commands**: `cluster_scan` stays (registered) — it re-arms the look at once and answers the
+  full `ClusterStateDto`; the UI still calls it on mount of the cluster route and on `Retry`, so
+  the page does not wait up to 5 s for the next lane pass. The 1 Hz `cluster_state` poll renews
+  the look when the interval has passed. No manual Scan button.
+- **Visibility rule**: the status line shows the shared spinner and the word `Scanning` while
+  `discovery` is `scanning` and `nearby` is empty — with the always-on look that is the whole
+  time until a peer appears; the unchanged `No other StatsBiker device on this WLAN yet.` shows
+  only if the core reports `settled` (the look was not refreshed for an interval); found rows
+  win.
 - **Status line** (`.sb-screen-cluster__scan`, issue 499): in the slot of the empty note —
   `display: flex; align-items: center; gap: var(--space-2)`, then the shared busy ring
   (`ui/src/lib/spinner.css`: 16 px box, 2 px ring, brand head, 4 × `motion.slow` = 960 ms,
   transform only) and the word `Scanning` (`screens.cluster.scanning`, 13/400/18
   `--color-text-secondary`, the same type block as the note). The state is set before the
-  list-signature early return, so the 1 Hz poll draws `scanning → settled` without a list
-  change. Wide and compact draw the same line from the same section parts; the rows
+  list-signature early return, so the 1 Hz poll draws a word change without a list change. Wide
+  and compact draw the same line from the same section parts; the rows
   (`ClusterRowWide`/`ClusterRowPhone`) and the Settings → Cluster row are untouched; the
   loading phase without a DTO keeps its `Looking for devices on this WLAN…` paragraph.
 - **No layout shift**: both notes are one line, 18 px high, at 390 and 1440 (the 16 px ring
