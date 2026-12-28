@@ -501,7 +501,7 @@ describe("app shell routes", () => {
     await flush();
     await flush();
     const cardAction = shell.querySelector(
-      "sb-screen-settings .sb-screen-settings__diagnostics sb-button-secondary"
+      "sb-screen-settings .sb-screen-settings__diagnostics"
     );
     expect(cardAction).not.toBeNull();
     click(cardAction);
@@ -549,7 +549,7 @@ describe("app shell routes", () => {
     await flush();
     await flush();
     const cardAction = shell.querySelector(
-      "sb-screen-settings .sb-screen-settings__setup sb-button-secondary"
+      "sb-screen-settings .sb-screen-settings__setup"
     );
     expect(cardAction).not.toBeNull();
     click(cardAction);
@@ -609,7 +609,7 @@ describe("app shell routes", () => {
 
     click(
       shell.querySelector(
-        "sb-screen-settings .sb-screen-settings__cluster [action='openCluster']"
+        "sb-screen-settings .sb-screen-settings__cluster"
       )
     );
     await flush();
@@ -1144,7 +1144,7 @@ describe("app shell routes", () => {
     // The Sync card is the real entry into the sync surface: its action
     // carries the routed `{ name: "openSync", route: "sync" }`.
     const syncCardAction = shell.querySelector(
-      "sb-screen-settings .sb-screen-settings__sync sb-button-secondary"
+      "sb-screen-settings .sb-screen-settings__sync-row"
     );
     expect(syncCardAction).not.toBeNull();
     click(syncCardAction ?? null);

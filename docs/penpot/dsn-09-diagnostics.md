@@ -42,7 +42,8 @@ was added to `05 Summary` and `L04 Summary` rather than by drawing a second log.
    of the three filter segments on the same surface — two screens over one record would drift.
 8. **Nothing is uploaded.** `WHAT LEAVES` states it in the interface: the report is written where
    the operator chooses and nothing is uploaded, and the JSON keeps the payload the screen does not
-   show.
+   show. *(Shipped realization, #497: the sentence is the rule line of the Connection log export
+   dialog (`screens.settings.connectionLogDialog.rule`), not a caption on a hub card.)*
 
 ## Masters added
 
@@ -103,7 +104,7 @@ opens when the store failed (`Startup::Failed`): its three commands (`error_repo
 port and never wait for the shell. Diagnostics therefore carries one **entry row**
 `Error reports · <count>` under `LOGS`, and the startup-failure state (the shell's error view)
 carries an `Error reports` button beside `Retry` and `Details`. Settings reaches the screen through
-its existing Diagnostics card — no second card.
+its Diagnostics entry in the `App` section — no second Settings entry.
 
 **Decision 10 — newest first, one line per report, the full text one tap away.** The list row is
 the kind word (`Launch`, `Android crash`, `Rust panic`, `Start error`), the time

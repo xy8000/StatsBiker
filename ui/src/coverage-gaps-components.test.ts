@@ -54,6 +54,8 @@ const COMPONENT_TAGS = [
   "sb-toggle-row",
   "sb-device-row",
   "sb-pref-row",
+  "sb-pref-row-phone",
+  "sb-pref-row-wide",
   "sb-zone-row",
   "sb-zone-legend-item",
   "sb-hr-zone-row",

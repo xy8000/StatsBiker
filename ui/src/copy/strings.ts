@@ -276,6 +276,20 @@ export const strings = {
       label: "Units",
       value: "BLE / ANT+"
     },
+    // cmp / pref-row-phone — the compact Settings row (issue 497, 09 Settings):
+    // label 15/600, value 13/400, chevron 16/400 (the master's samples).
+    prefRowPhone: {
+      label: "Paired devices",
+      value: "3",
+      chevron: "›"
+    },
+    // cmp / pref-row-wide — the laptop Settings row (1152 x 56): label 15/600,
+    // value 13/400; the master's meta and chevron ship hidden, so they have
+    // no catalogue copy.
+    prefRowWide: {
+      label: "Label",
+      value: "Value"
+    },
     // ride composite — Gauge (UI-11; drawn by 04/07, not yet a contract
     // master, Q17 = a): the arc's accessible name, the unit under the value
     // and the delta line's `effective FTP` words (WKT-19). The numbers come
@@ -1240,6 +1254,27 @@ export const strings = {
     // devices card PLT-12 / DEV-05.
     settings: {
       title: "Settings",
+      // issue 497 (DSN-08 decision 1): the Settings hub in five labelled
+      // sections — one SectionLabel each (the CSS uppercases them). ATHLETE
+      // holds the value cards, the other four sections the pref-row entries;
+      // `syncNote` is DSN-08 decision 8's footnote under the SYNC rows.
+      sections: {
+        athlete: "Athlete",
+        devices: "Devices",
+        sync: "Sync",
+        privacy: "Privacy & data",
+        app: "App",
+        syncNote: "nothing is uploaded until you connect"
+      },
+      // The pref-row labels of the entry rows.
+      rows: {
+        pairedDevices: "Paired devices",
+        cluster: "Cluster",
+        connectionLog: "Connection log",
+        retention: "Retention",
+        diagnostics: "Diagnostics",
+        setup: "Setup"
+      },
       cards: {
         athleteName: {
           label: "Athlete name",
@@ -1281,12 +1316,6 @@ export const strings = {
           label: "Power zones",
           join: " · "
         },
-        privacy: {
-          label: "Privacy & data",
-          retention: "Retention",
-          join: " · ",
-          action: "Change…"
-        },
         // UI-42 (DSN-08, DATA-10, WKT-25 — the operator's Feature-Creep
         // decision of 2026-12-24): the one new `Backup & restore` card of the
         // shipped Settings. `Back up now` / `Restore…` open the backup /
@@ -1305,82 +1334,34 @@ export const strings = {
           join: " · ",
           restoreStartersFailed: "Could not restore the starter workouts"
         },
-        // UI-35 (BLE plan order 13; S2 of the plan): the Devices card sits in
-        // the v0.1.6 read-only card template. `pair` / `manage` are the two
-        // layout action labels — compact opens the Pair device surface (the
-        // only BLE surface at phone widths, S1), wide opens the L08 Devices
-        // screen. `paired` / `bleAvailable` / `bleUnavailable` are the DTO
-        // words of `devices_state()` (PLT-12, DEV-05).
+        // UI-35 (PLT-12, DEV-05): the `Paired devices` row value from
+        // `devices_state()` and the capability read (UI-46). `paired` /
+        // `bleAvailable` / `bleUnavailable` are the row's value words.
         devices: {
-          label: "Devices",
           paired: "paired",
           join: " · ",
           bleAvailable: "BLE available",
-          bleUnavailable: "BLE not available on this device",
-          caption: "remembered devices reconnect at app start",
-          pair: "Pair device",
-          manage: "Manage…"
+          bleUnavailable: "BLE not available on this device"
         },
-        // UI-35: the Connection log card reads `connection_log_preview("json")`
-        // — `<N> entries · last ride <date>` or `No ride logged yet` (DSN-09
-        // item 6). The caption is DSN-09 item 8 (`WHAT LEAVES`: nothing is
-        // uploaded).
+        // UI-35 (DSN-09 item 6): the `Connection log` row value from
+        // `connection_log_preview("json")` — `<N> entries · <DD Mon>` (the
+        // 358 px row carries label + value on one line) or `No ride logged yet`.
         connectionLog: {
-          label: "Connection log",
           empty: "No ride logged yet",
           entry: {
             one: "entry",
             other: "entries"
           },
-          lastRide: "last ride",
-          join: " · ",
-          caption: "written where you choose · nothing is uploaded",
-          action: "Export…"
-        },
-        // issue 344: the Sync card is the one entry into the Sync screen (`sync`
-        // route, UI-36; DSN-08 decision 1's SYNC section on the shipped card
-        // grid). The value row reuses the Sync screen's own words
-        // (`credentialSummaryText` over `screens.sync.*`, joined behind
-        // `screens.sync.destination.intervals`); `caption` is DSN-08 decision 8
-        // (the same rule as the Sync screen's empty line), `connect` / `manage`
-        // are the two state-dependent action labels.
-        sync: {
-          label: "Sync",
-          caption: "nothing is uploaded until you connect",
-          connect: "Connect…",
-          manage: "Manage…",
           join: " · "
         },
-        // Cluster-Sync-MVP (DSN-10 entry, plan §4.3): the one entry into the
-        // cluster screen (`cluster` route) in both widths. The value reads
-        // `cluster_state()` — `N paired · M connected` or `No paired devices`
-        // — and the caption is the DSN-10 header word.
+        // Cluster-Sync-MVP (DSN-10 entry, plan §4.3): the `Cluster` row value
+        // from `cluster_state()` — `N paired · M connected` or `No paired
+        // devices`.
         cluster: {
-          label: "Cluster",
-          caption: "Devices on this WLAN",
-          action: "Manage…",
           noPaired: "No paired devices",
           paired: "paired",
           connected: "connected",
           join: " · "
-        },
-        // UI-45 (v0.4 implementation plan order 39, DSN-09 acceptance "a
-        // tester opens diagnostics from settings"): the one entry into the
-        // diagnostics screen (`diagnostics` route). The card carries no value
-        // row of its own — the facts live on the diagnostics screen.
-        diagnostics: {
-          label: "Diagnostics",
-          caption: "Build, app facts, capabilities and the report export",
-          action: "Open…"
-        },
-        // UI-47 (PLT-21, §8.11 "reachable again from settings"): the one
-        // entry into the setup screen (`setup` route) — the permission rows
-        // this platform raises and the two athlete values, re-openable after
-        // the first run.
-        setup: {
-          label: "Setup",
-          caption: "The first-run step and the athlete values",
-          action: "Open…"
         }
       },
       athleteNameDialog: {
@@ -1468,6 +1449,9 @@ export const strings = {
       // no progress percentage exist (Q32 = c).
       connectionLogDialog: {
         title: "Connection log",
+        // DSN-09 decision 8: the rule line under the dialog's summary — the
+        // same sentence the hub card carried as its caption.
+        rule: "written where you choose · nothing is uploaded",
         json: "Export JSON",
         jsonCaption: "every entry with its raw payload and device id",
         text: "Export text",

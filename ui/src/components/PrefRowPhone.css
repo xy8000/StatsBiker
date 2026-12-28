@@ -1,0 +1,86 @@
+/* cmp / pref-row-phone -> PrefRowPhone
+ *
+ * Master 358 x 48 (contract `pref-row-phone`): label 15/600 in
+ * color.text.primary, value 13/400 in color.text.secondary, chevron `›`
+ * 16/400 in color.text.secondary and the full-width 1 px color.border.subtle
+ * divider. The row is the control (style-guide §19: rows hover in
+ * color.bg.subtle); the focus ring is the global :focus-visible rule. Fluid
+ * width (NFR-63): 358 is the master board, the row stretches to its column and
+ * a long value wraps instead of clipping (style-guide §7 rule 1).
+ *
+ * [hidden] is honoured explicitly for the value column and the host.
+ */
+
+.sb-pref-row-phone {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-inline-size: 0;
+  /* 48 px master row (space-7); the row fills the height above the 1 px rule. */
+  min-block-size: var(--space-7);
+}
+
+.sb-pref-row-phone [hidden] {
+  display: none;
+}
+
+.sb-pref-row-phone__row {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+/* label 15/600 — type.body at the 600 weight (style-guide §3). */
+.sb-pref-row-phone__label {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  font-size: var(--type-body);
+  font-weight: 600;
+  line-height: 1.4667;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+/* value 13/400 — type.body.small (style-guide §3). */
+.sb-pref-row-phone__value {
+  flex: 0 1 auto;
+  margin-inline-start: auto;
+  min-inline-size: 0;
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+
+/* chevron 16/400 — the body token (15 px) is the nearest type step; the
+ * master draws the glyph at 16 px. */
+.sb-pref-row-phone__chevron {
+  flex: 0 0 auto;
+  font-size: var(--type-body);
+  font-weight: 400;
+  line-height: 1;
+  color: var(--color-text-secondary);
+}
+
+.sb-pref-row-phone__rule {
+  flex: 0 0 auto;
+  block-size: 1px;
+  background-color: var(--color-border-subtle);
+}
+
+.sb-pref-row-phone[role="button"] {
+  cursor: pointer;
+}
+
+.sb-pref-row-phone[role="button"] .sb-pref-row-phone__row {
+  transition: background-color var(--motion-fast) var(--easing-standard);
+}
+
+.sb-pref-row-phone[role="button"]:hover .sb-pref-row-phone__row {
+  background-color: var(--color-bg-subtle);
+}

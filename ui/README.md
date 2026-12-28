@@ -5553,3 +5553,61 @@ on every start path; the core's refusal stays the backstop unchanged.
   note's `UnfinishedRideWaiting`); `ErrorDto` has no error code, so the shell
   matches the refusal text. The offer keeps the existing secondary-secondary
   button pair (the view keeps its one primary on `Start workout`).
+
+## Settings hub in five sections + pref rows (issue 497)
+
+Design source: the UI/UX pass comment on #497 (based on `docs/penpot/dsn-08`),
+the 09/L07 master, `docs/style-guide.md` §20 rule 7 and
+`docs/design-system/component-contract.json` (`pref-row-phone`, `pref-row-wide`).
+
+- **Five labelled sections** (`section.sb-screen-settings__section`
+  `data-section="athlete|devices|sync|privacy|app"`, `aria-labelledby` ->
+  `<sb-section-label id="sb-settings-section-<key>">`): ATHLETE holds the five
+  value/display cards of one `sb-settings-card` template; DEVICES holds the
+  `Paired devices`, `Cluster` and `Connection log` rows; SYNC holds one row
+  per destination (Intervals.icu, Strava, Garmin Connect; `SYNC_PROVIDERS`
+  order, `credentialSummaryText`) plus the DSN-08 decision 8 note
+  (`screens.settings.sections.syncNote`); PRIVACY & DATA holds the `Retention`
+  row over the Backup & restore card; APP holds the `Diagnostics` and `Setup`
+  rows. A section whose rows are all hidden hides whole (never an empty
+  overline).
+- **Two new contract components** (`cmp / pref-row-phone` 358x48,
+  `cmp / pref-row-wide` 1152x56; baseline entries removed):
+  `ui/src/components/PrefRowPhone.ts/.css`, `PrefRowWide.ts/.css` share
+  `ui/src/lib/prefRow.ts` (`PrefRowBase`: label/value/action props with the
+  ListTile button semantics — `role="button"`, `tabindex="0"`, click / Enter /
+  Space emit one bubbling `sb-action`). The row is the control: the old card
+  buttons, their verb labels and the five captions (`remembered devices
+  reconnect at app start`, `Devices on this WLAN`, `Build, app facts, ...`,
+  `The first-run step and the athlete values`, the connection-log rule) are
+  gone from the hub; the connection-log rule line moved into the export dialog
+  (`screens.settings.connectionLogDialog.rule`), the sync sentence is the SYNC
+  footnote. All `SETTINGS_ACTIONS` names, dialogs, flows and routes are
+  unchanged; the rows emit the same names the buttons did and focus returns to
+  the row that opened a dialog.
+- **`SettingsCard`**: the title is an `h3` 15/600 (`color.text.primary`, line
+  height 1.4667) instead of a second `SectionLabel`; `lines` and
+  `credential-state` (issue 456) were removed with the Sync card; geometry
+  unchanged.
+- **Row rebuild on layout switch**: `createRowSet()` builds the nine rows as
+  `sb-pref-row-phone` (compact) or `sb-pref-row-wide` (wide, meta/chevron never
+  rendered); `applyLayout` rebuilds them when `data-layout` flips. The last
+  visible row of each group gets `data-last` (no divider).
+- **Value shortening**: `connectionLogRowValue` prints `<N> entries · <DD Mon>`
+  (`14 entries · 16 Dec`; catalogue short months, `connectionLogRowDate`) so
+  the label and value fit one line at 358 px; the export dialog shows the same
+  summary.
+- **Recorded conflicts**: the phone master draws the chevron at 16/400 but the
+  type scale has no 16 px step — `PrefRowPhone.css` uses `var(--type-body)`
+  (15 px) for the glyph. The wide row keeps the master's hidden meta and
+  chevron (not rendered). `SIGNALS` stays reserved (no WKT-21 switches exist).
+  The hub's rows are 48/56 px including the 1 px divider (`min-block-size`
+  `space-7` / `space-7 + space-2`).
+- **Tests**: `PrefRowPhone.test.ts`, `PrefRowWide.test.ts` (DOM + stylesheet
+  contract), `Settings.test.ts` rewritten for the five sections / 6 cards /
+  9 rows / row rebuild / per-destination credential state, cluster + app tests
+  updated, `tests/settings-css.test.ts` rewritten, and the e2e suite
+  (`settings`, `capabilities`, `cluster`, `routes`, `sync-disconnect`,
+  `diagnostics`, `setup`) on the new selectors plus the 358x48 / 1152x56 row
+  box checks. Follow-up screens (not in this PR): Setup, Devices, Sync,
+  Cluster, Diagnostics sub-surfaces.

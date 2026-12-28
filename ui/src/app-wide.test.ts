@@ -867,7 +867,7 @@ describe("wide shell composition (UI-18)", () => {
     await flush();
     expect(shell.route).toBe("settings");
     const cardAction = shell.querySelector(
-      "sb-laptop-shell sb-screen-settings .sb-screen-settings__sync sb-button-secondary"
+      "sb-laptop-shell sb-screen-settings .sb-screen-settings__sync-row"
     );
     expect(cardAction).not.toBeNull();
     click(cardAction ?? null);
@@ -953,7 +953,7 @@ describe("wide shell composition (UI-18)", () => {
     await flush();
     await flush();
     const cardAction = shell.querySelector(
-      "sb-laptop-shell sb-screen-settings .sb-screen-settings__diagnostics sb-button-secondary"
+      "sb-laptop-shell sb-screen-settings .sb-screen-settings__diagnostics"
     );
     expect(cardAction).not.toBeNull();
     click(cardAction);
@@ -1003,7 +1003,7 @@ describe("wide shell composition (UI-18)", () => {
     await flush();
     await flush();
     const cardAction = shell.querySelector(
-      "sb-laptop-shell sb-screen-settings .sb-screen-settings__setup sb-button-secondary"
+      "sb-laptop-shell sb-screen-settings .sb-screen-settings__setup"
     );
     expect(cardAction).not.toBeNull();
     click(cardAction);

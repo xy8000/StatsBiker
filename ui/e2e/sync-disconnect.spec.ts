@@ -226,27 +226,23 @@ test("compact 390: Disconnect reached from the Settings Sync card clears the car
   const settings = page.locator("sb-screen-settings");
   await expect(settings).toBeVisible();
 
-  // Settings reads the set's saved record: the Sync card is the entry, one
-  // line per destination (issue 456) — only Intervals.icu has a key in this
+  // Settings reads the set's saved record: the SYNC section is the entry, one
+  // pref row per destination (issue 497) — only Intervals.icu has a key in this
   // fixture, the other two read `No key saved`.
-  const card = settings.locator(".sb-screen-settings__sync");
-  await expect(card.locator(".sb-settings-card__line")).toHaveCount(3);
-  await expect(
-    card.locator('.sb-settings-card__line[data-destination="intervals"]')
-  ).toHaveText("Intervals.icu · ••••");
-  await expect(card.locator('.sb-settings-card__line[data-destination="strava"]')).toHaveText(
-    "Strava · No key saved"
+  await expect(settings.locator(".sb-screen-settings__sync-row")).toHaveCount(3);
+  const intervalsRow = settings.locator(
+    '.sb-screen-settings__sync-row[data-destination="intervals"]'
   );
-  await expect(card.locator('.sb-settings-card__line[data-destination="garmin"]')).toHaveText(
-    "Garmin Connect · No key saved"
-  );
-  await expect(card.locator(".sb-settings-card__value")).toHaveAttribute(
-    "data-credential-state",
-    "saved"
-  );
-  await expect(card).not.toHaveAttribute("muted", "");
-  await expect(card.locator("sb-button-secondary")).toHaveAttribute("label", "Manage…");
-  await card.locator("sb-button-secondary").click();
+  const stravaRow = settings.locator('.sb-screen-settings__sync-row[data-destination="strava"]');
+  const garminRow = settings.locator('.sb-screen-settings__sync-row[data-destination="garmin"]');
+  await expect(intervalsRow.locator(".sb-pref-row-phone__label")).toHaveText("Intervals.icu");
+  await expect(intervalsRow.locator(".sb-pref-row-phone__value")).toHaveText("••••");
+  await expect(stravaRow.locator(".sb-pref-row-phone__value")).toHaveText("No key saved");
+  await expect(garminRow.locator(".sb-pref-row-phone__value")).toHaveText("No key saved");
+  await expect(intervalsRow).toHaveAttribute("data-credential-state", "saved");
+  await expect(stravaRow).toHaveAttribute("data-credential-state", "none");
+  await expect(garminRow).toHaveAttribute("data-credential-state", "none");
+  await intervalsRow.click();
 
   const screen = page.locator("sb-screen-sync");
   await expect(screen).toBeVisible();
@@ -258,28 +254,19 @@ test("compact 390: Disconnect reached from the Settings Sync card clears the car
   await expect(screen.locator("sb-disconnect-sheet")).toHaveCount(0);
   await expect(intervals.locator(".sb-screen-sync__credential-value")).toHaveText("No key saved");
 
-  // Back to Settings: the card re-read `sync_status()` and shows the cleared
-  // credential records — one line per destination, all three `No key saved`,
-  // muted, `Connect…` — and the entry still routes into Sync.
+  // Back to Settings: the SYNC rows re-read `sync_status()` and show the
+  // cleared credential records — all three `No key saved` and `none` — and
+  // the entry still routes into Sync.
   await screen.locator("sb-screen-header-phone .sb-screen-header-phone__back").click();
   await expect(settings).toBeVisible();
-  await expect(card.locator(".sb-settings-card__line")).toHaveCount(3);
-  await expect(
-    card.locator('.sb-settings-card__line[data-destination="intervals"]')
-  ).toHaveText("Intervals.icu · No key saved");
-  await expect(card.locator('.sb-settings-card__line[data-destination="strava"]')).toHaveText(
-    "Strava · No key saved"
-  );
-  await expect(card.locator('.sb-settings-card__line[data-destination="garmin"]')).toHaveText(
-    "Garmin Connect · No key saved"
-  );
-  await expect(card.locator(".sb-settings-card__value")).toHaveAttribute(
-    "data-credential-state",
-    "none"
-  );
-  await expect(card).toHaveAttribute("muted", "");
-  await expect(card.locator("sb-button-secondary")).toHaveAttribute("label", "Connect…");
-  await card.locator("sb-button-secondary").click();
+  await expect(settings.locator(".sb-screen-settings__sync-row")).toHaveCount(3);
+  await expect(intervalsRow.locator(".sb-pref-row-phone__value")).toHaveText("No key saved");
+  await expect(stravaRow.locator(".sb-pref-row-phone__value")).toHaveText("No key saved");
+  await expect(garminRow.locator(".sb-pref-row-phone__value")).toHaveText("No key saved");
+  await expect(intervalsRow).toHaveAttribute("data-credential-state", "none");
+  await expect(stravaRow).toHaveAttribute("data-credential-state", "none");
+  await expect(garminRow).toHaveAttribute("data-credential-state", "none");
+  await intervalsRow.click();
   await expect(screen).toBeVisible();
   await expect(intervals.locator(".sb-screen-sync__credential-value")).toHaveText("No key saved");
   await assertNoViolations(page, "settings sync card after disconnect 390");

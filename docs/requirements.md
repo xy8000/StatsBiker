@@ -1670,7 +1670,7 @@ carries a secret, credential or ride datum.
 
 **Entry points.** (1) Diagnostics → row `Error reports · <count>`; (2) the startup-failure state
 (a failed start shows the error, `Retry`, `Details` and `Error reports`); (3) Settings reaches it
-through its Diagnostics card (no second Settings card). The screen's three commands
+through its Diagnostics entry in the `App` section (no second Settings entry). The screen's three commands
 (`error_reports`, `clear_error_reports`, `export_error_reports`) read the `errors/` directory
 through their own port and **do not wait for the store**, so the screen opens while
 `Startup::Failed`.

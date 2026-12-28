@@ -1,105 +1,51 @@
 // <sb-screen-settings> — Settings (plan §3 order 26, UI-30, Q28 = a,
 // Q35 = b, ANA-12, DSN-08, DATA-09, Q29 = a, Q30 = a, NFR-15).
 //
-// v0.1.6 read-only redesign (operator report 2026-12-20: the tiles were not
-// the same height, the inline setting was not intuitive, "Settings
-// visualisiert erstmal nur"): the screen now renders four read-only cards of
-// ONE template (<sb-settings-card>) in a grid whose rows stretch to one
-// height (wide: 2 columns under the full 1152 raster, compact: 1 column) and
-// every change happens in its own dialog (DialogShell + DialogForm):
+// Issue 497 (UI/UX pass over the Settings screens, DSN-08 decision 1): the hub
+// is one page in five labelled sections, each one `<sb-section-label>` (12/600
+// uppercase, an `h2`) over its items; the screen's title is the `h1`.
 //
-//   - FTP card: the stored value (`200 W`), the caption `defaults to 200 W`
-//     while ftpIsDefault / `applies from the next segment boundary` otherwise
-//     (DSN-08 decision 4), one `Edit` action -> the FTP dialog;
-//   - Max heart rate card: `184 bpm` or `Not set` (no default, ANA-12), the
-//     caption `measured` / `estimated ±10–12 bpm`, one `Edit` action -> the
-//     Max-HR dialog. Same form and height as the FTP card;
-//   - the zones row (operator report 2026-12-20): two cards of equal height
-//     side by side on the laptop — left `Power zones`, right `Heart-rate
-//     zones` (compact: stacked) — each with its bands one under another. The
-//     power card lists the seven fixed ANA-11 zones (`powerZones`: word, name,
-//     `% FTP` range and watt range at the stored FTP) and the named Sweet Spot
-//     band (`sweetSpot`) as an "of which" line in zone.ss with the dashed key
-//     — never an eighth zone; the power palette lives here only. The
-//     heart-rate card keeps the five neutral bands (Z1..Z5, bpm, % max HR) as
-//     contract HrZoneRow rows — display only; without a max HR `Set max heart
-//     rate first`;
-//   - Privacy & data card: `Retention · Keep raw forever` (or 12 / 6 months)
-//     with the caption `Nothing is deleted automatically.` and one `Change…`
-//     action -> the Retention dialog (the destructive `Delete old rides…`
-//     lives inside that dialog only).
-//   - Devices card (UI-35, BLE plan order 13, PLT-12 / DEV-05): value from
-//     `devices_state()` — `N paired · BLE available`, or the capability line
-//     `BLE not available on this device` — caption `remembered devices
-//     reconnect at app start`, one action: compact `Pair device` -> `pair`,
-//     wide `Manage…` -> the L08 `devices` screen. Since UI-46 the BLE
-//     statement reads the one capability read (`diagnostics().capabilities`,
-//     RC-12 / BE-78), never the `devices_state` DTO's `capabilities` copy.
-//   - Connection log card (UI-35, DEV-10 / PLT-10): value from
-//     `connection_log_preview("json")` — `<N> entries · last ride <date>` or
-//     `No ride logged yet` — caption `written where you choose · nothing is
-//     uploaded`, one `Export…` action -> the Connection log dialog: `Export
-//     JSON` / `Export text` -> `pick_export_destination(suggestedFileName)`
-//     then `export_connection_log(rideId, format, path)`; a cancelled save
-//     dialog (`null`) writes nothing and is not an error; success shows file
-//     name, size, entry count, full path and `Done`; failure shows the one-line
-//     reason with `Retry` / `Cancel`. No Share, no Show in folder, no progress
-//     percentage.
-//   - Sync card (issue 344; issue 456 per destination; DSN-08 decision 1's SYNC
-//     section): the one entry into the Sync screen (`sync` route, UI-36) in
-//     both widths. Value from `sync_status()` — one line per destination in the
-//     Sync screen's own words (`syncCardLine`: `Intervals.icu · No key saved` /
-//     `Intervals.icu · ••••` / `Intervals.icu · HTTP 401 · Paused · ••••`, then
-//     the same for `Strava` and `Garmin Connect`; no character of a key,
-//     Operator finding V17-2); caption `nothing is
-//     uploaded until you connect` (DSN-08 decision 8); action `Connect…` while
-//     no destination has a credential (`state === none` for all three),
-//     `Manage…` otherwise, emitting `{ name: "openSync",
-//     route: "sync" }` in both widths. `muted` and `data-credential-state` are
-//     the aggregate of the three credentials (rejected > saved > none). The
-//     read is tolerant: it runs outside
-//     the `Promise.all` of `load()` (its own token), a failure leaves the
-//     value row hidden while card and action stand, and a pending read keeps
-//     the card hidden (a shell without `sync_status` never loses Settings).
+//   ATHLETE — the five value/display cards (`<sb-settings-card>`): Athlete
+//     name, FTP, Max heart rate, Power zones, Heart-rate zones. A card holds a
+//     value that is edited in a dialog (title `h3` 15/600, value the
+//     metric-medium step); no inline edit.
+//   DEVICES — three pref rows: Paired devices (`3 paired · BLE available` /
+//     `BLE not available on this device`; opens `pair` compact / `devices`
+//     wide), Cluster (`2 paired · 1 connected` / `No paired devices`; opens
+//     `cluster`) and Connection log (`14 entries · 16 Dec` / `No ride logged
+//     yet`; opens the export dialog).
+//   SYNC — one pref row per destination (Intervals.icu, Strava, Garmin
+//     Connect; `SYNC_PROVIDERS` order) in the Sync screen's own credential
+//     words (`credentialSummaryText`), each opening `sync`; the section
+//     footnote carries DSN-08 decision 8 (`nothing is uploaded until you
+//     connect`).
+//   PRIVACY & DATA — the Retention row (`retentionPolicyLabel`; opens the
+//     Retention dialog) and the Backup & restore card (three actions).
+//   APP — the Diagnostics (`diagnostics` route) and Setup (`setup` route) rows.
 //
-//   - Setup card (UI-47, §8.11 "reachable again from settings"): one entry
-//     into the `setup` route in both widths (`Open…`, no value row) — the
-//     first-run permission rows this platform raises and the athlete block.
+// A row is the phone's `<sb-pref-row-phone>` (358 x 48, label 15/600 + value
+// 13/400 + chevron) or the laptop's `<sb-pref-row-wide>` (1152 x 56, meta and
+// chevron hidden by the master); the row itself is the control and emits the
+// same `sb-action` name the card button emitted before (SETTINGS_ACTIONS). The
+// layout switch (`data-layout`) rebuilds the rows on the other master. Every
+// tolerant read (`devices_state`, `connection_log_preview`, `cluster_state`,
+// `sync_status`) keeps its row hidden until it answers, and a section whose
+// rows are all hidden is hidden whole — never an empty overline. A failed
+// sync/cluster read is not the screen error state: the rows stand with an
+// empty value. The version line closes the page (unchanged).
 //
-// The Scale read-out line and the control-mode row of the v0.1.3 athlete
-// block are gone: the start scale is always 100 % and the cards carry only
-// the values above.
-//
-// Dialogs (DialogShell scrim + DialogForm card, the pattern of the existing
-// `Delete old rides?` confirmation with DialogDanger):
-//
-//   - FTP (`FTP`): the shared four-button FTP stepper (`<sb-ftp-stepper>`,
-//     `ui/src/lib/ftpStepper.ts` — the same component the wide pre-ride check
-//     mounts; operator report 2026-12-20) in its editable mode: the number
-//     field plus −5 / −1 / +1 / +5, full card width, clamped to the sb-domain
-//     bounds 150–400 W (not displayed), unit W, hint caption `applies from the
-//     next segment boundary`; Cancel / Save; an invalid entry shows the inline
-//     message and sends nothing; Save calls `save_settings { patch: { ftpW } }`
-//     and the answer re-renders the card and the power-zone watt ranges.
-//   - Max heart rate (`Max heart rate`): a SegmentedControl switches between
-//     `Measured` (bpm field + Save -> `save_max_hr { request: { bpm } }`) and
-//     `Estimate from age` (age field + `Estimate` -> `estimate_max_hr
-//     { request: { age } }`, the answer shows `220 − age` with the ±10–12 bpm
-//     note; Save persists the estimate and closes).
-//   - Retention (`Retention`): the radiogroup Keep raw forever / 12 months /
-//     6 months, the consequence line of `retention_preview { policy }`, the
-//     rule line, `Delete old rides…` (disabled at 0 rides) and Cancel /
-//     `Apply` -> `save_retention_policy { policy }`. `Delete old rides…`
-//     opens the existing DialogDanger confirmation (`Delete N rides?`,
-//     requirement line `export in the ride detail first`, Cancel / `Delete N
-//     rides` -> `delete_expired_rides { policy, confirmed: true }`, NFR-15).
-//
-// Esc and Cancel close the topmost dialog without saving; Tab stays inside
-// the open dialog (focus trap) and Esc/Cancel returns focus to the card's
-// action button. The shell passes focus to the first dialog control on open.
+// Dialogs (unchanged): Athlete name, FTP (the shared four-button stepper), Max
+// heart rate (Measured / Estimate from age), Retention (`Delete old rides…`
+// DialogDanger inside) and the Connection log export dialog — now carrying the
+// rule line `written where you choose · nothing is uploaded` (DSN-09
+// decision 8). Esc and Cancel close the topmost dialog without saving; Tab
+// stays inside it; Esc/Cancel returns focus to the card button or the row that
+// opened it.
 //
 // State lives in the module: `mount(root, ctx)` creates the element and reads
-// `athlete_settings` + `retention_state` once; `update(dto)` accepts an
+// `athlete_settings`, `retention_state`, `devices_state`,
+// `connection_log_preview` and `diagnostics` once (plus the tolerant
+// `sync_status` / `cluster_state`); `update(dto)` accepts an
 // AthleteSettingsDto the shell or a test delivers; `unmount()` drops the
 // element and ignores a late answer.
 
@@ -115,9 +61,12 @@ import { DialogShell } from "../components/DialogShell";
 import { EmptyState } from "../components/EmptyState";
 import { HrZoneRow } from "../components/HrZoneRow";
 import { ScreenHeaderPhone } from "../components/ScreenHeaderPhone";
+import { PrefRowPhone } from "../components/PrefRowPhone";
+import { PrefRowWide } from "../components/PrefRowWide";
+import { SectionLabel } from "../components/SectionLabel";
 import { SegmentedControl } from "../components/SegmentedControl";
 import { SettingsCard } from "./SettingsCard";
-import { t } from "../copy/strings";
+import { t, type StringKey } from "../copy/strings";
 import { FtpStepper } from "../lib/ftpStepper";
 import {
   athleteSettings,
@@ -158,7 +107,7 @@ import {
 import { SbElement } from "../lib/element";
 import { capabilityAvailable } from "../lib/capabilities";
 import { formatMetricValue, formatWatts, formatZoneLabel } from "../lib/format";
-import type { CredentialWord } from "../lib/credentialDialog";
+import { PrefRowBase } from "../lib/prefRow";
 import {
   SYNC_PROVIDERS,
   credentialStateOf,
@@ -358,68 +307,51 @@ export function connectionLogDate(preview: Pick<ConnectionLogPreviewDto, "sugges
   return match === null ? "" : match[1]!.trim();
 }
 
+/** The catalogue's short month names, in calendar order (0 = January). */
+const SHORT_MONTH_KEYS: readonly StringKey[] = [
+  "screens.history.months.short.jan",
+  "screens.history.months.short.feb",
+  "screens.history.months.short.mar",
+  "screens.history.months.short.apr",
+  "screens.history.months.short.may",
+  "screens.history.months.short.jun",
+  "screens.history.months.short.jul",
+  "screens.history.months.short.aug",
+  "screens.history.months.short.sep",
+  "screens.history.months.short.oct",
+  "screens.history.months.short.nov",
+  "screens.history.months.short.dec"
+];
+
 /**
- * The Connection log card value: `<N> entries · last ride <date>` for a
- * preview carrying a ride, `No ride logged yet` for the null-ride shape
- * (DSN-09 item 6).
+ * The short date of the Connection log row: `16 Dec` from the preview's
+ * `YYYY-MM-DD` stamp (day without leading zero, the catalogue's short month —
+ * no locale formatter, PLT-19/NFR-57). "" for a name without the stamp or with
+ * an impossible month.
  */
-export function connectionLogValue(preview: ConnectionLogPreviewDto): string {
+export function connectionLogRowDate(
+  preview: Pick<ConnectionLogPreviewDto, "suggestedFileName">
+): string {
+  const iso = connectionLogDate(preview);
+  const match = /^\d{4}-(\d{2})-(\d{2})$/.exec(iso);
+  if (match === null) return "";
+  const key = SHORT_MONTH_KEYS[Number(match[1]) - 1];
+  if (key === undefined) return "";
+  return `${Number(match[2])} ${t(key)}`;
+}
+
+/**
+ * The Connection log row value (issue 497, DSN-09 item 6): `<N> entries ·
+ * <DD Mon>` (`14 entries · 16 Dec`) for a preview carrying a ride, `No ride
+ * logged yet` for the null-ride shape. The 358 px row carries label + value on
+ * one line, so the row (and the export dialog's summary) keeps the short date.
+ */
+export function connectionLogRowValue(preview: ConnectionLogPreviewDto): string {
   if (preview.rideId === null) return t("screens.settings.cards.connectionLog.empty");
   const entries = connectionLogEntries(preview.entryCount);
-  const date = connectionLogDate(preview);
+  const date = connectionLogRowDate(preview);
   if (date === "") return entries;
-  return `${entries}${t("screens.settings.cards.connectionLog.join")}${t("screens.settings.cards.connectionLog.lastRide")} ${date}`;
-}
-
-// ---- issue 344 / 456: the Sync card ---------------------------------------------
-
-/**
- * One destination's line in the Sync card's value area (issue 456): the
- * destination word joined to the Sync screen's own credential line
- * (`Intervals.icu · No key saved`, `Strava · ••••`, `Garmin Connect · HTTP 401
- * · Paused · ••••`; never a key character). The words are reused, never
- * copied: `destinationLabel` and `credentialSummaryText(dto, destination)`
- * from `lib/syncWords.ts` are the ones the Sync screen prints, and a
- * destination without a credential record reads as `none` (`No key saved`).
- */
-export function syncCardLine(dto: SyncStatusDto, destination: SyncProvider): string {
-  return `${destinationLabel(destination)}${t(
-    "screens.settings.cards.sync.join"
-  )}${credentialSummaryText(dto, destination)}`;
-}
-
-/**
- * The Sync card's value lines: one per destination, in the Sync screen's order
- * — Intervals.icu, Strava, Garmin Connect (issue 456). Every destination is
- * read from `sync_status`'s per-destination credential record (Intervals.icu
- * the status's own `credential`, Strava its destination row, Garmin Connect
- * its import record).
- */
-export function syncCardLines(dto: SyncStatusDto): string[] {
-  return SYNC_PROVIDERS.map((destination) => syncCardLine(dto, destination));
-}
-
-/**
- * The Sync card's aggregated credential state (issue 456): `rejected` when any
- * destination is rejected, else `saved` when any destination has a stored
- * credential, else `none`. Goes on the value row as `data-credential-state`.
- */
-export function syncCardCredentialState(dto: SyncStatusDto): CredentialWord {
-  const states = SYNC_PROVIDERS.map((destination) => credentialStateOf(dto, destination));
-  if (states.includes("rejected")) return "rejected";
-  return states.includes("saved") ? "saved" : "none";
-}
-
-/** True when no destination has a stored credential yet: the row reads muted and the action `Connect…`. */
-export function syncCardMuted(dto: SyncStatusDto): boolean {
-  return syncCardCredentialState(dto) === "none";
-}
-
-/** The Sync card's one action label: `Connect…` while no destination has a credential, `Manage…` otherwise. */
-export function syncCardActionLabel(dto: SyncStatusDto): string {
-  return syncCardCredentialState(dto) === "none"
-    ? t("screens.settings.cards.sync.connect")
-    : t("screens.settings.cards.sync.manage");
+  return `${entries}${t("screens.settings.cards.connectionLog.join")}${date}`;
 }
 
 /**
@@ -549,11 +481,6 @@ export function maxHrCaption(
   return dto.maxHrSource ?? "";
 }
 
-/** `Retention · Keep raw forever` (or 12 / 6 months) — the privacy card value. */
-export function retentionCardValue(policy: RetentionPolicyDto): string {
-  return `${t("screens.settings.cards.privacy.retention")}${t("screens.settings.cards.privacy.join")}${retentionPolicyLabel(policy)}`;
-}
-
 /** A whole-number entry (digits only) from a text/number field, else null. */
 function wholeNumber(value: string): number | null {
   const text = value.trim();
@@ -595,7 +522,18 @@ export function sweetSpotText(
 const FOCUSABLE_SELECTOR =
   'button:not([disabled]), input:not([disabled]), [role="radio"]:not([disabled]), [tabindex]:not([tabindex="-1"]), a[href], select, textarea';
 
-interface SettingsParts {
+/** The pref-row elements of the four entry sections (built per layout). */
+interface SettingsRowSet {
+  pairedRow: PrefRowBase;
+  clusterRow: PrefRowBase;
+  connectionLogRow: PrefRowBase;
+  syncRows: PrefRowBase[];
+  retentionRow: PrefRowBase;
+  diagnosticsRow: PrefRowBase;
+  setupRow: PrefRowBase;
+}
+
+interface SettingsParts extends SettingsRowSet {
   header: ScreenHeaderPhone;
   body: HTMLDivElement;
   sections: HTMLDivElement;
@@ -608,14 +546,7 @@ interface SettingsParts {
   sweetSpot: HTMLParagraphElement;
   sweetSpotText: HTMLSpanElement;
   zonesCard: SettingsCard;
-  privacyCard: SettingsCard;
-  devicesCard: SettingsCard;
-  connectionLogCard: SettingsCard;
-  syncCard: SettingsCard;
-  clusterCard: SettingsCard;
   backupCard: SettingsCard;
-  diagnosticsCard: SettingsCard;
-  setupCard: SettingsCard;
   backupNowButton: ButtonSecondary;
   restoreBackupButton: ButtonSecondary;
   restoreStartersButton: ButtonSecondary;
@@ -624,6 +555,15 @@ interface SettingsParts {
   zonesHost: HTMLDivElement;
   zonesEmpty: HTMLParagraphElement;
   errorView: EmptyState;
+  // issue 497: the section hosts whose visibility depends on the tolerant
+  // reads and the row hosts the layout switch rebuilds.
+  devicesSection: HTMLElement;
+  syncSection: HTMLElement;
+  syncNote: HTMLParagraphElement;
+  devicesRows: HTMLDivElement;
+  syncRowsHost: HTMLDivElement;
+  privacyRows: HTMLDivElement;
+  appRows: HTMLDivElement;
   // Athlete-name dialog
   athleteShell: DialogShell;
   athleteForm: DialogForm;
@@ -677,6 +617,7 @@ interface SettingsParts {
   exportMeta: HTMLParagraphElement;
   exportPlace: HTMLParagraphElement;
   exportError: HTMLParagraphElement;
+  connRule: HTMLParagraphElement;
 }
 
 function attach(host: HTMLElement, node: HTMLElement): void {
@@ -1042,7 +983,7 @@ export class ScreenSettings extends SbElement {
   private renderDto(parts: SettingsParts, dto: AthleteSettingsDto): void {
     parts.header.applyProps({ title: t("screens.settings.title"), back: true });
 
-    // ---- the read-only cards of one template -------------------------------
+    // ---- ATHLETE: the five value/display cards of one template --------------
     parts.athleteCard.applyProps({
       label: t("screens.settings.cards.athleteName.label"),
       value: athleteNameValue(dto),
@@ -1081,52 +1022,85 @@ export class ScreenSettings extends SbElement {
     const zones = Array.isArray(dto.hrZones) ? dto.hrZones : [];
     this.renderZones(parts, zones);
 
-    this.renderDevicesCard(parts);
-    this.renderConnectionLogCard(parts);
-    this.renderSyncCard(parts);
-    this.renderRetentionCard(parts);
-    this.renderClusterCard(parts);
+    // ---- DEVICES, SYNC, PRIVACY & DATA (row + card), APP --------------------
+    this.renderDevicesRows(parts);
+    this.renderSyncRows(parts);
+    this.renderRetentionRow(parts);
     this.renderBackupCard(parts);
-    this.renderDiagnosticsCard(parts);
-    this.renderSetupCard(parts);
     this.renderDialogs(parts);
+    this.markRowDividers(parts);
   }
 
   /**
-   * The Setup card (UI-47, §8.11 "reachable again from settings"): the one
-   * entry into the `setup` route in both widths — the permission rows this
-   * platform raises and the two athlete values. No value row; the content
-   * lives on the setup screen. The action emits
-   * `{ name: openSetup, route: "setup" }`.
+   * The DEVICES section (issue 497): the `Paired devices`, `Cluster` and
+   * `Connection log` rows. Each row is hidden until its own read answers; the
+   * section is hidden whole while all three are. A failed `cluster_state` read
+   * keeps its row standing with an empty value. The values are the old card
+   * values (`devicesCardValue`, `clusterCardValue`, `connectionLogRowValue`).
    */
-  private renderSetupCard(parts: SettingsParts): void {
-    parts.setupCard.applyProps({
-      label: t("screens.settings.cards.setup.label"),
-      value: "",
-      unit: "",
-      caption: t("screens.settings.cards.setup.caption"),
-      muted: false,
-      actionLabel: t("screens.settings.cards.setup.action"),
-      actionName: SETTINGS_ACTIONS.openSetup
+  private renderDevicesRows(parts: SettingsParts): void {
+    const devices = this.#devices;
+    parts.pairedRow.hidden = devices === null;
+    parts.pairedRow.applyProps({
+      value: devices === null ? "" : devicesCardValue(devices, this.#capabilityRows)
     });
+
+    const info = this.#clusterInfo;
+    parts.clusterRow.hidden = !(info !== null || this.#clusterReadFailed);
+    parts.clusterRow.applyProps({ value: info === null ? "" : clusterCardValue(info) });
+
+    const preview = this.#connectionLog;
+    parts.connectionLogRow.hidden = preview === null;
+    parts.connectionLogRow.applyProps({
+      value: preview === null ? "" : connectionLogRowValue(preview)
+    });
+
+    parts.devicesSection.hidden =
+      parts.pairedRow.hidden && parts.clusterRow.hidden && parts.connectionLogRow.hidden;
   }
 
   /**
-   * The Diagnostics card (UI-45, DSN-09 acceptance "a tester opens
-   * diagnostics from settings"): the one entry into the `diagnostics` route
-   * in both widths. No value row — the facts live on the diagnostics screen;
-   * the action emits `{ name: openDiagnostics, route: "diagnostics" }`.
+   * The SYNC section (issue 497): one row per destination in `SYNC_PROVIDERS`
+   * order (Intervals.icu, Strava, Garmin Connect) carrying the Sync screen's
+   * own credential summary (`credentialSummaryText`) and its per-destination
+   * `data-credential-state`. The rows and the section stay hidden until
+   * `sync_status` answered — or failed: then they stand with an empty value so
+   * the Sync entry is never lost.
    */
-  private renderDiagnosticsCard(parts: SettingsParts): void {
-    parts.diagnosticsCard.applyProps({
-      label: t("screens.settings.cards.diagnostics.label"),
-      value: "",
-      unit: "",
-      caption: t("screens.settings.cards.diagnostics.caption"),
-      muted: false,
-      actionLabel: t("screens.settings.cards.diagnostics.action"),
-      actionName: SETTINGS_ACTIONS.openDiagnostics
+  private renderSyncRows(parts: SettingsParts): void {
+    const status = this.#syncStatus;
+    const shown = status !== null || this.#syncReadFailed;
+    parts.syncSection.hidden = !shown;
+    parts.syncNote.hidden = !shown;
+    SYNC_PROVIDERS.forEach((destination, index) => {
+      const row = parts.syncRows[index] as PrefRowBase;
+      row.hidden = !shown;
+      row.applyProps({ value: status === null ? "" : credentialSummaryText(status, destination) });
+      if (status === null) row.removeAttribute("data-credential-state");
+      else row.setAttribute("data-credential-state", credentialStateOf(status, destination));
     });
+  }
+
+  /** The `Retention` row of PRIVACY & DATA: `Keep raw forever` / `12 months` / `6 months`. */
+  private renderRetentionRow(parts: SettingsParts): void {
+    const retention = this.#retention;
+    parts.retentionRow.hidden = retention === null;
+    parts.retentionRow.applyProps({
+      value: retention === null ? "" : retentionPolicyLabel(retention.policy)
+    });
+  }
+
+  /** The last visible row of every row group carries no bottom divider. */
+  private markRowDividers(parts: SettingsParts): void {
+    for (const host of [parts.devicesRows, parts.syncRowsHost, parts.privacyRows, parts.appRows]) {
+      let last: HTMLElement | null = null;
+      for (const child of [...host.children]) {
+        const row = child as HTMLElement;
+        row.removeAttribute("data-last");
+        if (!row.hidden) last = row;
+      }
+      if (last !== null) last.setAttribute("data-last", "");
+    }
   }
 
   /**
@@ -1137,7 +1111,7 @@ export class ScreenSettings extends SbElement {
    * (BE-74), showing the `added` / `kept` counts. No OUTBOUND switch row, no
    * second Sync entry, no storage facts and no schema/version row exist on
    * this screen: the one `Ride upload` switch lives on the Sync screen and the
-   * Sync card above is the only Sync entry.
+   * Sync rows above are the only Sync entry.
    */
   private renderBackupCard(parts: SettingsParts): void {
     parts.backupCard.applyProps({
@@ -1178,126 +1152,6 @@ export class ScreenSettings extends SbElement {
     );
     parts.starterError.textContent = this.#starterError ?? "";
     parts.starterError.hidden = this.#starterError === null;
-  }
-
-  /**
-   * The Devices card (UI-35, PLT-12, DEV-05): value from `devices_state()`,
-   * action opens the pairing surface — compact `pair` (the only BLE surface at
-   * the phone widths, S1), wide `devices` (L08, UI-34).
-   */
-  private renderDevicesCard(parts: SettingsParts): void {
-    const devices = this.#devices;
-    parts.devicesCard.hidden = devices === null;
-    if (devices === null) return;
-    const ble = capabilityAvailable(this.#capabilityRows, "ble");
-    parts.devicesCard.applyProps({
-      label: t("screens.settings.cards.devices.label"),
-      value: devicesCardValue(devices, this.#capabilityRows),
-      unit: "",
-      caption: t("screens.settings.cards.devices.caption"),
-      muted: !ble,
-      actionLabel: this.wideMode
-        ? t("screens.settings.cards.devices.manage")
-        : t("screens.settings.cards.devices.pair"),
-      actionName: SETTINGS_ACTIONS.openDevices
-    });
-  }
-
-  /**
-   * The Connection log card (UI-35, DEV-10, PLT-10): value from
-   * `connection_log_preview("json")` — `<N> entries · last ride <date>` or
-   * `No ride logged yet`; the action opens the export dialog.
-   */
-  private renderConnectionLogCard(parts: SettingsParts): void {
-    const preview = this.#connectionLog;
-    parts.connectionLogCard.hidden = preview === null;
-    if (preview === null) return;
-    parts.connectionLogCard.applyProps({
-      label: t("screens.settings.cards.connectionLog.label"),
-      value: connectionLogValue(preview),
-      unit: "",
-      caption: t("screens.settings.cards.connectionLog.caption"),
-      muted: preview.rideId === null,
-      actionLabel: t("screens.settings.cards.connectionLog.action"),
-      actionName: SETTINGS_ACTIONS.openConnectionLog
-    });
-  }
-
-  /**
-   * The Sync card (issue 344; issue 456 per destination; DSN-08 decision 1's
-   * SYNC section): the one entry into the Sync screen in both widths, with one
-   * value line per destination — Intervals.icu, Strava, Garmin Connect — each
-   * carrying its own state and key summary from `sync_status`. The card stays
-   * hidden until its own read answered — or failed: then it stands with an
-   * empty value row and the `Manage…` action, so a shell without a usable
-   * `sync_status` never costs the athlete Settings or the Sync entry.
-   */
-  private renderSyncCard(parts: SettingsParts): void {
-    const status = this.#syncStatus;
-    const failed = this.#syncReadFailed;
-    parts.syncCard.hidden = status === null && !failed;
-    if (status === null && !failed) return;
-    parts.syncCard.applyProps({
-      label: t("screens.settings.cards.sync.label"),
-      value: "",
-      lines:
-        status === null
-          ? []
-          : SYNC_PROVIDERS.map((destination) => ({
-              destination,
-              text: syncCardLine(status, destination)
-            })),
-      unit: "",
-      caption: t("screens.settings.cards.sync.caption"),
-      muted: status !== null && syncCardMuted(status),
-      credentialState: status === null ? "" : syncCardCredentialState(status),
-      actionLabel:
-        status === null
-          ? t("screens.settings.cards.sync.manage")
-          : syncCardActionLabel(status),
-      actionName: SETTINGS_ACTIONS.openSync
-    });
-  }
-
-  /**
-   * The Cluster card (Cluster-Sync-MVP, DSN-10 entry, plan §4.3): the one
-   * entry into the cluster screen in both widths — `Manage…` -> `{ name:
-   * "openCluster", route: "cluster" }`. Value from `cluster_state()` (`N
-   * paired · M connected` or `No paired devices`), caption `Devices on this
-   * WLAN`. The read is tolerant like the Sync card: it stays hidden until its
-   * own read answered — or failed: then the card stands with an empty value
-   * row and the `Manage…` action, so the entry is never lost.
-   */
-  private renderClusterCard(parts: SettingsParts): void {
-    const info = this.#clusterInfo;
-    const failed = this.#clusterReadFailed;
-    parts.clusterCard.hidden = info === null && !failed;
-    if (info === null && !failed) return;
-    parts.clusterCard.applyProps({
-      label: t("screens.settings.cards.cluster.label"),
-      value: info === null ? "" : clusterCardValue(info),
-      unit: "",
-      caption: t("screens.settings.cards.cluster.caption"),
-      muted: info !== null && info.paired.length === 0,
-      actionLabel: t("screens.settings.cards.cluster.action"),
-      actionName: SETTINGS_ACTIONS.openCluster
-    });
-  }
-
-  /** The Privacy & data card: `Retention · <policy>` + `Change…`. */
-  private renderRetentionCard(parts: SettingsParts): void {
-    const retention = this.#retention;
-    parts.privacyCard.hidden = retention === null;
-    if (retention === null) return;
-    parts.privacyCard.applyProps({
-      label: t("screens.settings.cards.privacy.label"),
-      value: retentionCardValue(retention.policy),
-      unit: "",
-      caption: t("screens.settings.retentionDialog.rule"),
-      muted: false,
-      actionLabel: t("screens.settings.cards.privacy.action"),
-      actionName: SETTINGS_ACTIONS.editRetention
-    });
   }
 
   /**
@@ -1607,7 +1461,7 @@ export class ScreenSettings extends SbElement {
       body: choice
         ? preview === null
           ? t("screens.settings.cards.connectionLog.empty")
-          : connectionLogValue(preview)
+          : connectionLogRowValue(preview)
         : "",
       closable: false,
       primaryLabel: written
@@ -1631,6 +1485,8 @@ export class ScreenSettings extends SbElement {
     parts.exportPlace.textContent = result.place;
     parts.exportError.hidden = !failed;
     parts.exportError.textContent = this.#exportError;
+    // DSN-09 decision 8: the rule line is part of the choice state.
+    parts.connRule.hidden = !choice;
     attach(this, parts.connShell);
   }
 
@@ -1638,12 +1494,109 @@ export class ScreenSettings extends SbElement {
   private applyLayout(parts: SettingsParts): void {
     const wide = this.wideMode;
     if (this.#appliedWide === wide) return;
+    // issue 497: the rows are rebuilt on the other master (phone <-> wide).
+    if (this.#appliedWide !== null) {
+      Object.assign(
+        parts,
+        this.createRowSet(wide, parts.devicesRows, parts.syncRowsHost, parts.privacyRows, parts.appRows)
+      );
+    }
     if (wide) this.replaceChildren(parts.body, parts.errorView);
     else this.replaceChildren(parts.header, parts.body, parts.errorView);
     // UI-42: the mounted backup/restore flow lives on the host beside the
     // layout children; a wide <-> compact switch must not drop it.
     if (this.#backupFlow !== null) this.append(this.#backupFlow);
     this.#appliedWide = wide;
+  }
+
+  /**
+   * Build the nine entry rows for one layout (issue 497): the phone's
+   * `<sb-pref-row-phone>` or the laptop's `<sb-pref-row-wide>`. Label and
+   * action name are static; value, `hidden` and `data-credential-state` are
+   * applied per render.
+   */
+  private createRowSet(
+    wide: boolean,
+    devicesHost: HTMLDivElement,
+    syncHost: HTMLDivElement,
+    privacyHost: HTMLDivElement,
+    appHost: HTMLDivElement
+  ): SettingsRowSet {
+    const make = (className: string): PrefRowBase => {
+      const row = wide
+        ? (document.createElement("sb-pref-row-wide") as PrefRowWide)
+        : (document.createElement("sb-pref-row-phone") as PrefRowPhone);
+      row.classList.add(className);
+      return row;
+    };
+    const pairedRow = make("sb-screen-settings__paired-devices");
+    pairedRow.applyProps({
+      label: t("screens.settings.rows.pairedDevices"),
+      value: "",
+      action: SETTINGS_ACTIONS.openDevices
+    });
+    pairedRow.hidden = true;
+    const clusterRow = make("sb-screen-settings__cluster");
+    clusterRow.applyProps({
+      label: t("screens.settings.rows.cluster"),
+      value: "",
+      action: SETTINGS_ACTIONS.openCluster
+    });
+    clusterRow.hidden = true;
+    const connectionLogRow = make("sb-screen-settings__connection-log");
+    connectionLogRow.applyProps({
+      label: t("screens.settings.rows.connectionLog"),
+      value: "",
+      action: SETTINGS_ACTIONS.openConnectionLog
+    });
+    connectionLogRow.hidden = true;
+
+    const syncRows: PrefRowBase[] = SYNC_PROVIDERS.map((destination: SyncProvider) => {
+      const row = make("sb-screen-settings__sync-row");
+      row.setAttribute("data-destination", destination);
+      row.applyProps({
+        label: destinationLabel(destination),
+        value: "",
+        action: SETTINGS_ACTIONS.openSync
+      });
+      row.hidden = true;
+      return row;
+    });
+
+    const retentionRow = make("sb-screen-settings__retention");
+    retentionRow.applyProps({
+      label: t("screens.settings.rows.retention"),
+      value: "",
+      action: SETTINGS_ACTIONS.editRetention
+    });
+    retentionRow.hidden = true;
+
+    const diagnosticsRow = make("sb-screen-settings__diagnostics");
+    diagnosticsRow.applyProps({
+      label: t("screens.settings.rows.diagnostics"),
+      value: "",
+      action: SETTINGS_ACTIONS.openDiagnostics
+    });
+    const setupRow = make("sb-screen-settings__setup");
+    setupRow.applyProps({
+      label: t("screens.settings.rows.setup"),
+      value: "",
+      action: SETTINGS_ACTIONS.openSetup
+    });
+
+    devicesHost.replaceChildren(pairedRow, clusterRow, connectionLogRow);
+    syncHost.replaceChildren(...syncRows);
+    privacyHost.replaceChildren(retentionRow);
+    appHost.replaceChildren(diagnosticsRow, setupRow);
+    return {
+      pairedRow,
+      clusterRow,
+      connectionLogRow,
+      syncRows,
+      retentionRow,
+      diagnosticsRow,
+      setupRow
+    };
   }
 
   // ---- dialog open / close / focus ------------------------------------------
@@ -1973,16 +1926,16 @@ export class ScreenSettings extends SbElement {
 
   private restoreFocus(kind: SettingsDialog): void {
     const parts = this.ensureParts();
+    if (kind === "connectionLog") {
+      parts.connectionLogRow.focus();
+      return;
+    }
+    if (kind === "retention") {
+      parts.retentionRow.focus();
+      return;
+    }
     const card =
-      kind === "athleteName"
-        ? parts.athleteCard
-        : kind === "ftp"
-          ? parts.ftpCard
-          : kind === "maxHr"
-            ? parts.maxHrCard
-            : kind === "connectionLog"
-              ? parts.connectionLogCard
-              : parts.privacyCard;
+      kind === "athleteName" ? parts.athleteCard : kind === "ftp" ? parts.ftpCard : parts.maxHrCard;
     card.actionButton.focus();
   }
 
@@ -2506,7 +2459,7 @@ export class ScreenSettings extends SbElement {
     const sections = document.createElement("div");
     sections.className = "sb-screen-settings__sections";
 
-    // ---- the five cards of one template --------------------------------------
+    // ---- the ATHLETE cards of one template ----------------------------------
     const athleteCard = document.createElement("sb-settings-card") as SettingsCard;
     athleteCard.classList.add("sb-screen-settings__athlete-name");
     const ftpCard = document.createElement("sb-settings-card") as SettingsCard;
@@ -2517,22 +2470,6 @@ export class ScreenSettings extends SbElement {
     powerZonesCard.classList.add("sb-screen-settings__power-zones");
     const zonesCard = document.createElement("sb-settings-card") as SettingsCard;
     zonesCard.classList.add("sb-screen-settings__zones");
-    const privacyCard = document.createElement("sb-settings-card") as SettingsCard;
-    privacyCard.classList.add("sb-screen-settings__privacy");
-    const devicesCard = document.createElement("sb-settings-card") as SettingsCard;
-    devicesCard.classList.add("sb-screen-settings__devices");
-    devicesCard.hidden = true;
-    const connectionLogCard = document.createElement("sb-settings-card") as SettingsCard;
-    connectionLogCard.classList.add("sb-screen-settings__connection-log");
-    connectionLogCard.hidden = true;
-    const syncCard = document.createElement("sb-settings-card") as SettingsCard;
-    syncCard.classList.add("sb-screen-settings__sync");
-    syncCard.hidden = true;
-    // Cluster-Sync-MVP: the Cluster card — the one entry into the cluster
-    // screen (`cluster` route) in both widths.
-    const clusterCard = document.createElement("sb-settings-card") as SettingsCard;
-    clusterCard.classList.add("sb-screen-settings__cluster");
-    clusterCard.hidden = true;
     // UI-42: the Backup & restore card — one template, three actions in its
     // body slot (Back up now, Restore…, Restore starter workouts).
     const backupCard = document.createElement("sb-settings-card") as SettingsCard;
@@ -2555,16 +2492,6 @@ export class ScreenSettings extends SbElement {
     starterError.hidden = true;
     backupCard.bodySlot.append(backupActions, starterStatus, starterError);
 
-    // UI-45: the Diagnostics card — the one entry into the diagnostics screen
-    // (no value row; the facts live on that screen).
-    const diagnosticsCard = document.createElement("sb-settings-card") as SettingsCard;
-    diagnosticsCard.classList.add("sb-screen-settings__diagnostics");
-
-    // UI-47: the Setup card — the one entry into the setup screen (no value
-    // row; the rows and the athlete block live on that screen).
-    const setupCard = document.createElement("sb-settings-card") as SettingsCard;
-    setupCard.classList.add("sb-screen-settings__setup");
-
     const powerList = document.createElement("ul");
     powerList.className = "sb-screen-settings__power-list";
     const sweetSpot = document.createElement("p");
@@ -2586,21 +2513,53 @@ export class ScreenSettings extends SbElement {
     zonesEmpty.hidden = true;
     zonesCard.bodySlot.append(zonesEmpty, zonesHost);
 
-    sections.append(
-      athleteCard,
-      ftpCard,
-      maxHrCard,
-      powerZonesCard,
-      zonesCard,
-      devicesCard,
-      connectionLogCard,
-      syncCard,
-      privacyCard,
-      clusterCard,
-      backupCard,
-      diagnosticsCard,
-      setupCard
-    );
+    // ---- the five labelled sections (issue 497) -----------------------------
+    const section = (key: string, labelKey: StringKey): HTMLElement => {
+      const root = document.createElement("section");
+      root.className = "sb-screen-settings__section";
+      root.setAttribute("data-section", key);
+      const label = document.createElement("sb-section-label") as SectionLabel;
+      label.id = `sb-settings-section-${key}`;
+      label.classList.add("sb-screen-settings__section-label");
+      label.applyProps({ label: t(labelKey) });
+      root.setAttribute("aria-labelledby", label.id);
+      root.append(label);
+      return root;
+    };
+    const rowsHost = (): HTMLDivElement => {
+      const host = document.createElement("div");
+      host.className = "sb-screen-settings__rows";
+      return host;
+    };
+
+    const athleteSection = section("athlete", "screens.settings.sections.athlete");
+    const athleteCards = document.createElement("div");
+    athleteCards.className = "sb-screen-settings__cards";
+    athleteCards.append(athleteCard, ftpCard, maxHrCard, powerZonesCard, zonesCard);
+    athleteSection.append(athleteCards);
+
+    const devicesSection = section("devices", "screens.settings.sections.devices");
+    const devicesRows = rowsHost();
+    devicesSection.append(devicesRows);
+    devicesSection.hidden = true;
+
+    const syncSection = section("sync", "screens.settings.sections.sync");
+    const syncRowsHost = rowsHost();
+    const syncNote = document.createElement("p");
+    syncNote.className = "sb-screen-settings__note";
+    syncNote.textContent = t("screens.settings.sections.syncNote");
+    syncSection.append(syncRowsHost, syncNote);
+    syncSection.hidden = true;
+
+    const privacySection = section("privacy", "screens.settings.sections.privacy");
+    const privacyRows = rowsHost();
+    privacySection.append(privacyRows, backupCard);
+
+    const appSection = section("app", "screens.settings.sections.app");
+    const appRows = rowsHost();
+    appSection.append(appRows);
+
+    sections.append(athleteSection, devicesSection, syncSection, privacySection, appSection);
 
     const footer = document.createElement("footer");
     footer.className = "sb-screen-settings__footer";
@@ -2893,7 +2852,11 @@ export class ScreenSettings extends SbElement {
     exportError.setAttribute("role", "alert");
     exportError.hidden = true;
 
-    connForm.bodySlot.append(exportOptions, exportResult, exportError);
+    const connRule = document.createElement("p");
+    connRule.className = "sb-screen-settings__hint sb-screen-settings__rule";
+    connRule.textContent = t("screens.settings.connectionLogDialog.rule");
+
+    connForm.bodySlot.append(connRule, exportOptions, exportResult, exportError);
 
     this.replaceChildren(header, body, errorView);
     this.#parts = {
@@ -2909,14 +2872,7 @@ export class ScreenSettings extends SbElement {
       sweetSpot,
       sweetSpotText: sweetSpotTextEl,
       zonesCard,
-      privacyCard,
-      devicesCard,
-      connectionLogCard,
-      syncCard,
-      clusterCard,
       backupCard,
-      diagnosticsCard,
-      setupCard,
       backupNowButton,
       restoreBackupButton,
       restoreStartersButton,
@@ -2925,6 +2881,14 @@ export class ScreenSettings extends SbElement {
       zonesHost,
       zonesEmpty,
       errorView,
+      devicesSection,
+      syncSection,
+      syncNote,
+      devicesRows,
+      syncRowsHost,
+      privacyRows,
+      appRows,
+      ...this.createRowSet(this.wideMode, devicesRows, syncRowsHost, privacyRows, appRows),
       athleteShell,
       athleteForm,
       athleteInput,
@@ -2971,7 +2935,8 @@ export class ScreenSettings extends SbElement {
       exportFile,
       exportMeta,
       exportPlace,
-      exportError
+      exportError,
+      connRule
     };
     return this.#parts;
   }

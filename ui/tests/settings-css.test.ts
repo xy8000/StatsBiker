@@ -1,14 +1,14 @@
 // Stylesheet contract for the Settings screen (UI-30, UI-31, v0.1.6 read-only
-// cards + dialogs): no colour literal, every var() resolves in the token set,
-// no width media query and no physical width property, no font-size literal —
-// plus the geometry the card pins: one card template with one min-height token
-// and one padding, the wide two-column grid with `align-items: stretch` and
-// `grid-auto-rows: auto` (each row at its own content height, the cards of a
-// row sharing one height), the Power zones | Heart-rate zones row of two
-// equal-height cards with vertical band lists, the dialog controls at the
-// 44 px floor, the destructive status.danger emphasis, the power-zone palette
-// on the power rows (z1..z7 + zone.ss for the Sweet Spot band) and the neutral
-// HR palette of the HrZoneRow component.
+// cards + dialogs, issue 497 sections): no colour literal, every var() resolves
+// in the token set, no width media query and no physical width property, no
+// font-size literal — plus the geometry the screen pins: five labelled sections
+// (`space.6` apart, label -> content `space.2`), the ATHLETE card grid (one
+// column compact, two columns wide with `align-items: stretch` and
+// `grid-auto-rows: auto`, Athlete name across the full raster), the pref-row
+// groups with their last-row divider rule, the card title as an h3 15/600, the
+// dialog controls at the 44 px floor, the destructive status.danger emphasis,
+// the power-zone palette on the power rows (z1..z7 + zone.ss for the Sweet Spot
+// band) and the neutral HR palette of the HrZoneRow component.
 //
 // Tests under ui/tests/ live outside src/, so the token lint does not scan
 // this file (fixtures rule of the plan §2.4).
@@ -18,7 +18,7 @@ import { colourLiterals, readCss, stripComments, unresolvedVars } from "./css-co
 
 const PATH = "src/screens/Settings.css";
 
-describe("settings screen stylesheet (UI-30, UI-31, v0.1.6)", () => {
+describe("settings screen stylesheet (UI-30, UI-31, v0.1.6, issue 497)", () => {
   const css = stripComments(readCss(PATH));
 
   it(`${PATH} carries no colour literal and every var() resolves`, () => {
@@ -65,24 +65,55 @@ describe("settings screen stylesheet (UI-30, UI-31, v0.1.6)", () => {
     expect(css).toContain(".sb-settings-card__action");
   });
 
-  it(`${PATH} stretches the cards of one row to one height, keeps rows at their own height and caps the wide column at 1152`, () => {
+  it(`${PATH} sets the card title as an h3 in the body step 15/600 (issue 497)`, () => {
+    expect(css).toMatch(/\.sb-settings-card__label\s*\{[^}]*font-size:\s*var\(--type-body\)/);
+    expect(css).toMatch(/\.sb-settings-card__label\s*\{[^}]*font-weight:\s*600/);
+    expect(css).toMatch(/\.sb-settings-card__label\s*\{[^}]*line-height:\s*1\.4667/);
     expect(css).toMatch(
-      /\.sb-screen-settings__sections\s*\{[^}]*display:\s*grid[^}]*align-items:\s*stretch/
+      /\.sb-settings-card__label\s*\{[^}]*color:\s*var\(--color-text-primary\)/
+    );
+    // The old sync-card line props are gone with the Sync card.
+    expect(css).not.toContain("sb-settings-card__value--lines");
+    expect(css).not.toContain("sb-settings-card__line");
+    expect(css).not.toContain("text-wrap: balance");
+  });
+
+  it(`${PATH} lays the hub out in five sections, one SectionLabel over its items`, () => {
+    expect(css).toMatch(
+      /\.sb-screen-settings__sections\s*\{[^}]*display:\s*flex[^}]*flex-direction:\s*column[^}]*gap:\s*var\(--space-6\)/
     );
     expect(css).toMatch(
-      /\.sb-screen-settings\[data-layout="wide"\] \.sb-screen-settings__sections\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/
+      /\.sb-screen-settings__section\s*\{[^}]*display:\s*flex[^}]*flex-direction:\s*column[^}]*gap:\s*var\(--space-2\)/
     );
+    expect(css).toMatch(
+      /\.sb-screen-settings__cards\s*\{[^}]*display:\s*grid[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)[^}]*align-items:\s*stretch[^}]*gap:\s*var\(--space-4\)/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-settings__rows\s*\{[^}]*display:\s*flex[^}]*flex-direction:\s*column/
+    );
+    // The last visible row of a group drops its divider (`data-last`).
+    expect(css).toMatch(
+      /\.sb-screen-settings__rows > \[data-last\] \.sb-pref-row-phone__rule,[^{]*\{[^}]*display:\s*none/
+    );
+    expect(css).toContain(".sb-pref-row-wide__rule");
+    expect(css).toMatch(/\.sb-screen-settings__note\s*\{[^}]*font-size:\s*var\(--type-small\)/);
+    expect(css).toMatch(
+      /\.sb-screen-settings__note\s*\{[^}]*color:\s*var\(--color-text-secondary\)/
+    );
+  });
+
+  it(`${PATH} stretches the ATHLETE cards of one row to one height, keeps rows at their own height and caps the wide column at 1152`, () => {
+    const wideAthlete = new RegExp(
+      '\\.sb-screen-settings\\[data-layout="wide"\\] \\.sb-screen-settings__section\\[data-section="athlete"\\] \\.sb-screen-settings__cards\\s*\\{[^}]*grid-template-columns:\\s*repeat\\(2,\\s*minmax\\(0,\\s*1fr\\)\\)'
+    );
+    expect(css).toMatch(wideAthlete);
     // Each row keeps its own content height (operator report 2026-12-20: no
     // free space in the other rows from the taller zones row).
-    expect(css).toMatch(
-      /\.sb-screen-settings\[data-layout="wide"\] \.sb-screen-settings__sections\s*\{[^}]*grid-auto-rows:\s*auto/
-    );
-    expect(css).not.toMatch(
-      /\.sb-screen-settings\[data-layout="wide"\] \.sb-screen-settings__sections\s*\{[^}]*grid-auto-rows:\s*1fr/
-    );
-    expect(css).toMatch(
-      /\.sb-screen-settings\[data-layout="wide"\] \.sb-screen-settings__sections\s*\{[^}]*align-items:\s*stretch/
-    );
+    const wideAthleteRule = css.slice(css.search(wideAthlete));
+    const block = wideAthleteRule.slice(0, wideAthleteRule.indexOf("}"));
+    expect(block).toContain("grid-auto-rows: auto");
+    expect(block).not.toContain("grid-auto-rows: 1fr");
+    expect(block).toContain("align-items: stretch");
     // The zones row is two half-width cards now, no longer one full-width card.
     expect(css).not.toMatch(/\.sb-screen-settings__zones\s*\{[^}]*grid-column:\s*1 \/ -1/);
     // The athlete-name card is the wide identity row above the FTP | Max-HR
@@ -94,6 +125,15 @@ describe("settings screen stylesheet (UI-30, UI-31, v0.1.6)", () => {
     expect(css).toMatch(
       /\.sb-screen-settings\[data-layout="wide"\] \.sb-screen-settings__body\s*\{[^}]*max-inline-size:\s*1152px/
     );
+    // The flat-grid full-raster rules for Backup/Cluster/Diagnostics/Setup are
+    // gone with the flat grid.
+    for (const region of ["backup", "cluster", "diagnostics", "setup"]) {
+      expect(css).not.toMatch(
+        new RegExp(
+          `\\.sb-screen-settings\\[data-layout="wide"\\] \\.sb-screen-settings__${region}\\s*\\{[^}]*grid-column`
+        )
+      );
+    }
   });
 
   it(`${PATH} keeps the card action and every dialog control at the NFR-63 floor`, () => {
@@ -129,26 +169,6 @@ describe("settings screen stylesheet (UI-30, UI-31, v0.1.6)", () => {
     );
     expect(css).toMatch(
       /\.sb-screen-settings__export-place\s*\{[^}]*overflow-wrap:\s*anywhere/
-    );
-    // The sentence-value cards balance their line wrap (the date in
-    // `last ride 2026-12-16` is never broken after a hyphen on the laptop; the
-    // Sync card's per-destination lines wrap at their separators).
-    expect(css).toMatch(
-      /\.sb-screen-settings__devices \.sb-settings-card__value,\s*\.sb-screen-settings__connection-log \.sb-settings-card__value,\s*\.sb-screen-settings__sync \.sb-settings-card__value,\s*\.sb-screen-settings__cluster \.sb-settings-card__value\s*\{[^}]*text-wrap:\s*balance/
-    );
-  });
-
-  it(`${PATH} stacks the Sync card's per-destination lines in the body step (issue 456)`, () => {
-    // One line per destination (Intervals.icu, Strava, Garmin Connect): the
-    // value row becomes a column in the body step, so three provider lines fit
-    // the one card without outgrowing the single-metric cards.
-    expect(css).toMatch(/\.sb-settings-card__value--lines\s*\{[^}]*flex-direction:\s*column/);
-    expect(css).toMatch(/\.sb-settings-card__value--lines\s*\{[^}]*font-size:\s*var\(--type-body\)/);
-    expect(css).toMatch(/\.sb-settings-card__value--lines\s*\{[^}]*font-weight:\s*400/);
-    expect(css).toMatch(/\.sb-settings-card__line\s*\{[^}]*display:\s*block/);
-    // The muted state keeps its colour step over the same lines.
-    expect(css).toMatch(
-      /\.sb-settings-card\[muted\] \.sb-settings-card__value\s*\{[^}]*color:\s*var\(--color-text-secondary\)/
     );
   });
 
@@ -194,12 +214,7 @@ describe("settings screen stylesheet (UI-30, UI-31, v0.1.6)", () => {
     expect(css).toContain(".sb-screen-settings__version");
   });
 
-  it(`${PATH} draws the UI-42 Backup & restore card: one full-width wide row, three actions at the floor`, () => {
-    // The wide card spans the whole raster under the Sync | Privacy & data
-    // pair — one Backup & restore entry, never a second column.
-    expect(css).toMatch(
-      /\.sb-screen-settings\[data-layout="wide"\] \.sb-screen-settings__backup\s*\{[^}]*grid-column:\s*1 \/ -1/
-    );
+  it(`${PATH} draws the UI-42 Backup & restore card: three actions at the floor`, () => {
     // The three actions wrap inside the card body slot.
     expect(css).toMatch(
       /\.sb-screen-settings__backup-actions\s*\{[^}]*display:\s*flex[^}]*flex-wrap:\s*wrap/

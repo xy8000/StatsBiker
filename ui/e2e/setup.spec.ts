@@ -403,7 +403,7 @@ test("wide 1440: the Settings card opens the laptop composition and Continue ret
   await page.setViewportSize(WIDE);
   await page.goto("/?route=settings&fixture=setup-rows");
 
-  const card = page.locator("sb-screen-settings .sb-screen-settings__setup sb-button-secondary");
+  const card = page.locator("sb-screen-settings .sb-screen-settings__setup");
   await expect(card).toBeVisible();
   await card.click();
 

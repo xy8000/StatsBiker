@@ -1,11 +1,15 @@
-/* <sb-screen-settings> — Settings (UI-30, UI-31, v0.1.3, v0.1.6 read-only redesign).
+/* <sb-screen-settings> — Settings (UI-30, UI-31, v0.1.3, v0.1.6 read-only
+ * redesign, issue 497 sections).
  *
- * The screen renders four read-only cards built from ONE template
- * (<sb-settings-card>: SectionLabel, large value + unit, one caption, one
- * action button) inside a grid whose rows all carry the same height
- * (`align-items: stretch` + `grid-auto-rows: 1fr` on the wide two-column
- * composition, one shared min-block-size token and one shared inner padding on
- * every card). No card is click-editable: the action button opens the dialog.
+ * Issue 497: the hub is five labelled sections (ATHLETE · DEVICES · SYNC ·
+ * PRIVACY & DATA · APP), each one `<sb-section-label>` over its items. ATHLETE
+ * holds the value cards built from ONE template (<sb-settings-card>: title h3,
+ * large value + unit, one caption, one action button) in a grid whose rows all
+ * carry the same height (`align-items: stretch` + `grid-auto-rows: auto` on the
+ * wide two-column composition, one shared min-block-size token and one shared
+ * inner padding on every card) — no card is click-editable. The other sections
+ * hold pref rows (`<sb-pref-row-phone>` / `<sb-pref-row-wide>`, their own
+ * stylesheets) and, in PRIVACY & DATA, the Backup & restore card.
  *
  * Layout only: every colour, type step, radius and spacing comes from the
  * token layer. The neutral HR-band palette is the HrZoneRow component's
@@ -49,11 +53,34 @@
   padding-inline: var(--grid-margin);
 }
 
-/* One column on the phone; every row stretches its cards to one height. The
- * zones row carries the Power zones and Heart-rate zones cards side by side
- * on the laptop (operator report 2026-12-20), both stretched to the taller
- * card so the pair shares one height with no free space inside the grid. */
+/* One section = one SectionLabel over its items (issue 497): label -> content
+ * space-2 (8 px), the sections space-6 (32 px) apart. The zones row carries
+ * the Power zones and Heart-rate zones cards side by side on the laptop
+ * (operator report 2026-12-20), both stretched to the taller card so the pair
+ * shares one height with no free space inside the grid. */
 .sb-screen-settings__sections {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  min-inline-size: 0;
+}
+
+.sb-screen-settings__section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.sb-screen-settings__section-label {
+  flex: 0 0 auto;
+}
+
+/* ATHLETE: the cards in one column compact; the wide composition puts Athlete
+ * name across the full raster above FTP | Max HR and Power zones | Heart-rate
+ * zones. The other sections hold rows (and the Backup & restore card) at the
+ * full column width. */
+.sb-screen-settings__cards {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-items: stretch;
@@ -61,10 +88,29 @@
   min-inline-size: 0;
 }
 
-/* The athlete-name card is the wide page's identity row: it spans the full
- * raster above the FTP | Max-HR pair and the Power | Heart-rate zones row.
- * The compact order stays Athlete name, FTP, Max HR, Power zones, Heart-rate
- * zones, Privacy & data (DOM order). */
+.sb-screen-settings__rows {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+
+/* The last visible row of a group carries no divider (markRowDividers sets
+ * `data-last` on it); every row above keeps the component's 1 px rule. */
+.sb-screen-settings__rows > [data-last] .sb-pref-row-phone__rule,
+.sb-screen-settings__rows > [data-last] .sb-pref-row-wide__rule {
+  display: none;
+}
+
+/* The SYNC section's DSN-08 decision 8 footnote. */
+.sb-screen-settings__note {
+  margin: 0;
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
 .sb-screen-settings[data-layout="wide"] .sb-screen-settings__athlete-name {
   grid-column: 1 / -1;
 }
@@ -90,8 +136,17 @@
   display: none;
 }
 
+/* The card title is an h3 in the body step 15/600 (issue 497) — the same
+ * step as the pref-row label; the loudest line of the card stays its value. */
 .sb-settings-card__label {
   flex: 0 0 auto;
+  margin: 0;
+  min-inline-size: 0;
+  font-size: var(--type-body);
+  font-weight: 600;
+  line-height: 1.4667;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
 }
 
 /* The large value + unit: value at the metric-medium step (32/600, 36 px line
@@ -168,38 +223,6 @@
  * button box follows --density-control-height, 40 px wide). */
 .sb-settings-card__action > sb-button-secondary {
   min-block-size: var(--density-target-min);
-}
-
-/* The Devices, Connection log and Sync cards (UI-35, issue 344) carry sentence
- * values, not single metrics: at the half-width laptop card the Connection log
- * value wraps to two lines — `text-wrap: balance` splits it at a word boundary
- * instead of breaking the date `2026-12-16` after its hyphen, and the Sync
- * card's `Intervals.icu · ••••` line wraps at its separator. */
-.sb-screen-settings__devices .sb-settings-card__value,
-.sb-screen-settings__connection-log .sb-settings-card__value,
-.sb-screen-settings__sync .sb-settings-card__value,
-.sb-screen-settings__cluster .sb-settings-card__value {
-  text-wrap: balance;
-}
-
-/* The Sync card's per-destination value (issue 456): one line per provider —
- * Intervals.icu, Strava, Garmin Connect — stacked in the value row (not beside
- * a unit) and set in the body step the muted value reads (type.body 15/400/22,
- * style-guide §3), so three provider lines fit the one card without shouting
- * louder than the single-metric cards. The muted state above only switches the
- * colour to text.secondary. */
-.sb-settings-card__value--lines {
-  flex-direction: column;
-  align-items: stretch;
-  gap: var(--space-1);
-  font-size: var(--type-body);
-  font-weight: 400;
-  line-height: 1.4667;
-}
-
-.sb-settings-card__line {
-  display: block;
-  min-inline-size: 0;
 }
 
 /* ---- heart-rate zones: the five neutral bands, one under another ---------- */
@@ -356,25 +379,6 @@
 }
 
 /* ---- UI-42: the Backup & restore card (DATA-10, WKT-25) ------------------- */
-
-/* The wide card spans the full raster under the Sync | Privacy & data pair:
- * one Backup & restore entry (the three actions in the card's body slot). */
-.sb-screen-settings[data-layout="wide"] .sb-screen-settings__backup {
-  grid-column: 1 / -1;
-}
-
-/* Cluster-Sync-MVP: the Cluster card closes the card grid as one full-raster
- * row under the Sync | Privacy & data pair, before Backup & restore. */
-.sb-screen-settings[data-layout="wide"] .sb-screen-settings__cluster {
-  grid-column: 1 / -1;
-}
-
-/* UI-45: the Diagnostics entry closes the grid as one full-raster row under
- * Backup & restore (the card carries the one action `Open…`). */
-.sb-screen-settings[data-layout="wide"] .sb-screen-settings__diagnostics,
-.sb-screen-settings[data-layout="wide"] .sb-screen-settings__setup {
-  grid-column: 1 / -1;
-}
 
 .sb-screen-settings__backup-actions {
   display: flex;
@@ -701,12 +705,14 @@
   padding-inline: 0;
 }
 
-.sb-screen-settings[data-layout="wide"] .sb-screen-settings__sections {
-  display: grid;
+/* The wide ATHLETE grid: two columns, each row at its own content height
+ * (`grid-auto-rows: auto`) with the cards of one row stretched to one height
+ * (operator report 2026-12-20: "gleiche Hoehe, genauso wie vorher, kein
+ * Freiraum"). The other sections keep one full-width column. */
+.sb-screen-settings[data-layout="wide"] .sb-screen-settings__section[data-section="athlete"] .sb-screen-settings__cards {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   grid-auto-rows: auto;
   align-items: stretch;
-  gap: var(--space-4);
 }
 
 .sb-screen-settings__error {
