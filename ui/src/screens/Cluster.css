@@ -124,6 +124,22 @@
   overflow-wrap: anywhere;
 }
 
+/* issue 512: the empty note and the scanning line keep the section slot
+ * (DSN-10: one status line in the slot of the empty note — the list is the
+ * device rows only and hides when empty) and take the row rhythm's vertical
+ * inset. Both rows carry `padding-block: var(--space-2)` inside their 64 / 56
+ * px box (ClusterRowPhone.css / ClusterRowWide.css), so the status line uses
+ * the same inset rather than a guessed number; its left edge is the section
+ * rule's, which is the rows' dot column. Measured before the fix: the rule
+ * ended at y 218 and the line box began at 219 — 1 px under the rule. With
+ * the row's padding the first ink row sits 8 px under the rule, the offset
+ * the first row's name takes too. Scanning and settled share this one box, so
+ * the word change moves nothing (style-guide §11 rule 2). */
+.sb-screen-cluster__empty,
+.sb-screen-cluster__scan {
+  padding-block: var(--space-2);
+}
+
 /* The scanning line in the slot of the empty note (issue 499, DSN-10): the
  * shared busy ring (`ui/src/lib/spinner.css`) then the word `Scanning`, on the
  * same 18 px line and in the same type as the note, so a word change (`settled`

@@ -84,4 +84,24 @@ describe("Cluster CSS contract", () => {
     expect(css).not.toContain("@keyframes");
     expect(css).not.toMatch(/animation\s*:/);
   });
+
+  it("sets the empty note and the scanning line in the row rhythm (issue 512)", () => {
+    const css = stripComments(readCss("src/screens/Cluster.css"));
+    // The note and the scanning line take the rows' own vertical inset — read
+    // from the row stylesheets instead of a number of its own.
+    expect(css).toMatch(
+      /\.sb-screen-cluster__empty,\s*\.sb-screen-cluster__scan\s*\{[^}]*padding-block:\s*var\(--space-2\);/
+    );
+    // No margin on the slot: the inset is padding, so the line box starts at
+    // the section rule and the two states keep one box.
+    expect(css).toMatch(/\.sb-screen-cluster__empty,\s*\.sb-screen-cluster__scan,\s*[\s\S]*?\n\}/);
+    expect(css).not.toMatch(
+      /\.sb-screen-cluster__(empty|scan)\s*\{[^}]*(margin-block|margin)/
+    );
+    for (const row of ["src/components/ClusterRowPhone.css", "src/components/ClusterRowWide.css"]) {
+      expect(stripComments(readCss(row)), row).toContain("padding-block: var(--space-2)");
+    }
+    // The loading line keeps its own centred spacing.
+    expect(css).toMatch(/\.sb-screen-cluster__loading\s*\{[^}]*padding-block:\s*var\(--space-4\);/);
+  });
 });
