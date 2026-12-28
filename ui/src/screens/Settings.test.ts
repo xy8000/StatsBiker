@@ -61,7 +61,8 @@ import {
   canExportConnectionLog,
   connectionLogDate,
   connectionLogEntries,
-  connectionLogValue,
+  connectionLogRowDate,
+  connectionLogRowValue,
   connectionLogWrittenMeta,
   devicesCardValue,
   formatConnectionLogSize,
@@ -69,7 +70,6 @@ import {
   maxHrCaption,
   maxHrValue,
   parseFtpW,
-  retentionCardValue,
   retentionConsequence,
   retentionDialogPrimary,
   retentionDialogTitle,
@@ -77,15 +77,12 @@ import {
   retentionPolicyLabel,
   powerZoneName,
   starterRestoreText,
-  sweetSpotText,
-  syncCardActionLabel,
-  syncCardCredentialState,
-  syncCardLine,
-  syncCardLines,
-  syncCardMuted
+  sweetSpotText
 } from "./Settings";
 import * as Settings from "./Settings";
 import { SettingsCard } from "./SettingsCard";
+import { PrefRowPhone } from "../components/PrefRowPhone";
+import { PrefRowWide } from "../components/PrefRowWide";
 import type { ScreenContext } from "./screen";
 import { APP_VERSION } from "../version.generated";
 
@@ -502,36 +499,64 @@ function text(root: ParentNode, selector: string): string | null {
   return root.querySelector(selector)?.textContent ?? null;
 }
 
-/** The card value's per-destination lines (issue 456), in DOM order. */
-function cardLineTexts(card: SettingsCard): string[] {
-  return Array.from(card.querySelectorAll(".sb-settings-card__line")).map(
-    (node) => node.textContent ?? ""
-  );
-}
+/** The two pref-row masters a Settings row is built from (issue 497). */
+type PrefRowElement = PrefRowPhone | PrefRowWide;
 
-function card(
-  screen: ScreenSettings,
-  region:
-    | "athlete-name"
-    | "ftp"
-    | "max-hr"
-    | "power-zones"
-    | "zones"
-    | "privacy"
-    | "devices"
-    | "connection-log"
-    | "sync"
-    | "backup"
-    | "diagnostics"
-    | "setup"
-): SettingsCard {
+type CardRegion = "athlete-name" | "ftp" | "max-hr" | "power-zones" | "zones" | "backup";
+
+type RowRegion =
+  | "paired-devices"
+  | "cluster"
+  | "connection-log"
+  | "retention"
+  | "diagnostics"
+  | "setup";
+
+const SYNC_DESTINATIONS = ["intervals", "strava", "garmin"] as const;
+
+function card(screen: ScreenSettings, region: CardRegion): SettingsCard {
   const element = screen.querySelector<SettingsCard>(`.sb-screen-settings__${region}`);
   if (element === null) throw new Error(`card missing: ${region}`);
   return element;
 }
 
-function cardAction(region: SettingsCard): HTMLElement {
-  return region.actionButton;
+function row(screen: ScreenSettings, region: RowRegion): PrefRowElement {
+  const element = screen.querySelector<PrefRowElement>(`.sb-screen-settings__${region}`);
+  if (element === null) throw new Error(`row missing: ${region}`);
+  return element;
+}
+
+/** One of the three SYNC rows, by destination, in `SYNC_PROVIDERS` order. */
+function syncRow(
+  screen: ScreenSettings,
+  destination: (typeof SYNC_DESTINATIONS)[number]
+): PrefRowElement {
+  const element = screen.querySelector<PrefRowElement>(
+    `.sb-screen-settings__sync-row[data-destination="${destination}"]`
+  );
+  if (element === null) throw new Error(`sync row missing: ${destination}`);
+  return element;
+}
+
+/** The row's label text (phone or wide master). */
+function rowLabel(element: PrefRowElement): string | null {
+  return (
+    element.querySelector(".sb-pref-row-phone__label, .sb-pref-row-wide__label")?.textContent ??
+    null
+  );
+}
+
+/** The row's value text (phone or wide master); "" when the value column is hidden. */
+function rowValue(element: PrefRowElement): string | null {
+  return (
+    element.querySelector(".sb-pref-row-phone__value, .sb-pref-row-wide__value")?.textContent ??
+    null
+  );
+}
+
+/** The card's action button, or the row itself — a row IS the control. */
+function cardAction(target: SettingsCard | PrefRowElement): HTMLElement {
+  return target instanceof SettingsCard ? target.actionButton : target;
 }
 
 function form(screen: ScreenSettings): HTMLElement {
@@ -572,7 +597,7 @@ afterEach(() => {
 });
 
 describe("Settings formatting helpers", () => {
-  it("labels the FTP caption, the max HR value/caption and the retention card", () => {
+  it("labels the FTP caption and the max HR value/caption", () => {
     expect(ftpCaption(freshDto())).toBe("defaults to 200 W");
     expect(ftpCaption(measuredDto())).toBe("applies from the next segment boundary");
 
@@ -584,10 +609,6 @@ describe("Settings formatting helpers", () => {
     // An unknown source word prints as-is (never a silent empty caption).
     expect(maxHrCaption({ maxHrBpm: 180, maxHrSource: "derived" })).toBe("derived");
     expect(maxHrCaption({ maxHrBpm: 180, maxHrSource: null })).toBe("");
-
-    expect(retentionCardValue("keepForever")).toBe("Retention · Keep raw forever");
-    expect(retentionCardValue("months12")).toBe("Retention · 12 months");
-    expect(retentionCardValue("months6")).toBe("Retention · 6 months");
 
     expect(FTP_MIN_W).toBe(150);
     expect(FTP_MAX_W).toBe(400);
@@ -701,6 +722,7 @@ describe("SettingsCard — the one card template", () => {
     expect(element.querySelector<HTMLElement>(".sb-settings-card__unit")?.hidden).toBe(false);
     expect(text(element, ".sb-settings-card__caption")).toBe("defaults to 200 W");
     const button = element.actionButton;
+    expect(element.actionLabel).toBe("Edit");
     expect(button.getAttribute("label")).toBe("Edit");
     expect(button.getAttribute("action")).toBe("editFtp");
 
@@ -751,23 +773,13 @@ describe("SettingsCard — the one card template", () => {
     expect(element.bodySlot.contains(child)).toBe(true);
     expect(element.querySelector<HTMLElement>(".sb-settings-card__value")?.hidden).toBe(false);
 
-    // credential-state (issue 344) sits on the value row as data-credential-state;
-    // an empty word drops it again.
-    element.applyProps({ value: "Intervals.icu · ••••", credentialState: "saved" });
-    await flush();
-    expect(element.getAttribute("credential-state")).toBe("saved");
-    expect(
-      element.querySelector(".sb-settings-card__value")?.getAttribute("data-credential-state")
-    ).toBe("saved");
-    element.credentialState = "saved";
-    await flush();
-    expect(element.credentialState).toBe("saved");
-    element.credentialState = "";
-    await flush();
+    // Issue 497: the title is an `h3` (15/600) — never a second SectionLabel
+    // overline; the `lines` / `credential-state` props are gone with the Sync card.
+    const title = element.querySelector<HTMLElement>(".sb-settings-card__label");
+    expect(title?.tagName).toBe("H3");
+    expect(element.querySelector("sb-section-label")).toBeNull();
     expect(element.hasAttribute("credential-state")).toBe(false);
-    expect(
-      element.querySelector(".sb-settings-card__value")?.hasAttribute("data-credential-state")
-    ).toBe(false);
+    expect(element.querySelector(".sb-settings-card__line")).toBeNull();
   });
 
   it("emits its action button's sb-action", async () => {
@@ -784,8 +796,8 @@ describe("SettingsCard — the one card template", () => {
   });
 });
 
-describe("Settings read-only cards (fresh store)", () => {
-  it("reads athlete_settings + retention_state + devices_state + connection_log_preview + diagnostics + sync_status once and renders the ten cards", async () => {
+describe("Settings hub: five sections, six cards and nine rows (fresh store)", () => {
+  it("reads athlete_settings + retention_state + devices_state + connection_log_preview + diagnostics + sync_status once and renders the five sections", async () => {
     const mounted = mountScreen();
     await flush();
     const screen = mounted.screen;
@@ -793,15 +805,17 @@ describe("Settings read-only cards (fresh store)", () => {
     expect(mounted.calls.filter((call) => call.command === "athlete_settings")).toHaveLength(1);
     expect(mounted.calls.filter((call) => call.command === "retention_state")).toHaveLength(1);
     expect(mounted.calls.filter((call) => call.command === "devices_state")).toHaveLength(1);
-    // UI-46: the one capability read for the Devices card's BLE statement.
+    // UI-46: the one capability read for the Devices row's BLE statement.
     expect(mounted.calls.filter((call) => call.command === "diagnostics")).toHaveLength(1);
     const previews = mounted.calls.filter((call) => call.command === "connection_log_preview");
     expect(previews).toHaveLength(1);
     expect(previews[0]?.args).toEqual({ format: "json" });
-    // issue 344: the Sync card reads `sync_status()` once, on its own request.
+    // issue 344: the Sync rows read `sync_status()` once, on its own request.
     expect(mounted.calls.filter((call) => call.command === "sync_status")).toHaveLength(1);
     expect(screen.getAttribute("data-route")).toBe("settings");
     expect(screen.getAttribute("data-layout")).toBe("compact");
+    expect(screen.clusterInfo?.paired).toHaveLength(1);
+    expect(screen.clusterReadFailed).toBe(false);
 
     const header = screen.querySelector("sb-screen-header-phone");
     expect(header?.querySelector("h1")?.textContent).toBe(t("screens.settings.title"));
@@ -812,9 +826,29 @@ describe("Settings read-only cards (fresh store)", () => {
       header?.querySelector<HTMLButtonElement>(".sb-screen-header-phone__action")?.hidden
     ).toBe(true);
 
-    // Every card is the same template: no role, no tabindex, not clickable.
-    const cards = [...screen.querySelectorAll<SettingsCard>("sb-settings-card")];
-    expect(cards).toHaveLength(13);
+    // Issue 497: five labelled sections in the drawn order, each one a
+    // SectionLabel (`h2`) with the section's aria-labelledby pointing at it.
+    const sections = [...screen.querySelectorAll<HTMLElement>("section.sb-screen-settings__section")];
+    expect(sections.map((section) => section.getAttribute("data-section"))).toEqual([
+      "athlete",
+      "devices",
+      "sync",
+      "privacy",
+      "app"
+    ]);
+    expect(
+      sections.map((section) => {
+        const label = section.querySelector("sb-section-label");
+        expect(label?.id).toBe(section.getAttribute("aria-labelledby"));
+        return label?.querySelector("h2")?.textContent;
+      })
+    ).toEqual(["Athlete", "Devices", "Sync", "Privacy & data", "App"]);
+    for (const section of sections) expect(section.hidden).toBe(false);
+
+    // ATHLETE: the five cards of one template, each title an `h3` 15/600; the
+    // whole hub carries six cards (five ATHLETE + Backup & restore).
+    const athlete = sections[0] as HTMLElement;
+    const cards = [...athlete.querySelectorAll<SettingsCard>("sb-settings-card")];
     expect(
       cards.map((element) =>
         [...element.classList].find((name) => name.startsWith("sb-screen-settings__"))
@@ -824,39 +858,33 @@ describe("Settings read-only cards (fresh store)", () => {
       "sb-screen-settings__ftp",
       "sb-screen-settings__max-hr",
       "sb-screen-settings__power-zones",
-      "sb-screen-settings__zones",
-      "sb-screen-settings__devices",
-      "sb-screen-settings__connection-log",
-      "sb-screen-settings__sync",
-      "sb-screen-settings__privacy",
-      "sb-screen-settings__cluster",
-      "sb-screen-settings__backup",
-      "sb-screen-settings__diagnostics",
-      "sb-screen-settings__setup"
+      "sb-screen-settings__zones"
     ]);
-    for (const element of cards) {
+    expect(screen.querySelectorAll("sb-settings-card")).toHaveLength(6);
+    for (const element of screen.querySelectorAll<SettingsCard>("sb-settings-card")) {
       expect(element.hasAttribute("role")).toBe(false);
       expect(element.hasAttribute("tabindex")).toBe(false);
+      expect(element.querySelector(".sb-settings-card__label")?.tagName).toBe("H3");
+      expect(element.querySelector("sb-section-label")).toBeNull();
     }
     expect(screen.querySelector("sb-settings-card input")).toBeNull();
     expect(screen.querySelector("sb-settings-card sb-stepper")).toBeNull();
     expect(screen.querySelector("sb-pref-row")).toBeNull();
-    expect(text(screen, "sb-screen-settings")).toBeNull();
     expect(screen.textContent ?? "").not.toContain("Scale");
     expect(screen.textContent ?? "").not.toContain("Control mode");
 
     // 1. Athlete name card: no default — `Not set`, muted, no caption.
-    const athlete = card(screen, "athlete-name");
-    expect(text(athlete, "sb-section-label")).toBe("Athlete name");
-    expect(text(athlete, ".sb-settings-card__number")).toBe("Not set");
-    expect(athlete.querySelector<HTMLElement>(".sb-settings-card__caption")?.hidden).toBe(true);
-    expect(athlete.hasAttribute("muted")).toBe(true);
-    expect(cardAction(athlete).getAttribute("label")).toBe("Edit");
-    expect(cardAction(athlete).getAttribute("action")).toBe(SETTINGS_ACTIONS.editAthleteName);
+    const athleteCard = card(screen, "athlete-name");
+    expect(text(athleteCard, ".sb-settings-card__label")).toBe("Athlete name");
+    expect(text(athleteCard, ".sb-settings-card__number")).toBe("Not set");
+    expect(athleteCard.querySelector<HTMLElement>(".sb-settings-card__caption")?.hidden).toBe(true);
+    expect(athleteCard.hasAttribute("muted")).toBe(true);
+    expect(cardAction(athleteCard).getAttribute("label")).toBe("Edit");
+    expect(cardAction(athleteCard).getAttribute("action")).toBe(SETTINGS_ACTIONS.editAthleteName);
 
     // 2. FTP card.
     const ftp = card(screen, "ftp");
-    expect(text(ftp, "sb-section-label")).toBe("FTP");
+    expect(text(ftp, ".sb-settings-card__label")).toBe("FTP");
     expect(text(ftp, ".sb-settings-card__number")).toBe("200");
     expect(text(ftp, ".sb-settings-card__unit")).toBe("W");
     expect(text(ftp, ".sb-settings-card__caption")).toBe("defaults to 200 W");
@@ -865,7 +893,7 @@ describe("Settings read-only cards (fresh store)", () => {
 
     // 2. Max heart rate card (no default: `Not set`, muted, no unit/caption).
     const maxHr = card(screen, "max-hr");
-    expect(text(maxHr, "sb-section-label")).toBe("Max heart rate");
+    expect(text(maxHr, ".sb-settings-card__label")).toBe("Max heart rate");
     expect(text(maxHr, ".sb-settings-card__number")).toBe("Not set");
     expect(maxHr.querySelector<HTMLElement>(".sb-settings-card__unit")?.hidden).toBe(true);
     expect(maxHr.querySelector<HTMLElement>(".sb-settings-card__caption")?.hidden).toBe(true);
@@ -876,7 +904,7 @@ describe("Settings read-only cards (fresh store)", () => {
     // 3. Power zones card: the seven ANA-11 zones one under another + Sweet
     //    Spot band line, display only, no empty state (the FTP always exists).
     const power = card(screen, "power-zones");
-    expect(text(power, "sb-section-label")).toBe("Power zones");
+    expect(text(power, ".sb-settings-card__label")).toBe("Power zones");
     expect(power.querySelector<HTMLElement>(".sb-settings-card__action")?.hidden).toBe(true);
     const powerRows = [...power.querySelectorAll<HTMLElement>(".sb-screen-settings__power-row")];
     expect(powerRows.map((row) => row.getAttribute("data-zone"))).toEqual([
@@ -933,7 +961,7 @@ describe("Settings read-only cards (fresh store)", () => {
 
     // 4. Heart-rate zones card: display only, the hint without a max HR.
     const zones = card(screen, "zones");
-    expect(text(zones, "sb-section-label")).toBe("Heart-rate zones");
+    expect(text(zones, ".sb-settings-card__label")).toBe("Heart-rate zones");
     expect(text(zones, ".sb-screen-settings__zones-empty")).toBe("Set max heart rate first");
     expect(zones.querySelector<HTMLElement>(".sb-screen-settings__zones-empty")?.hidden).toBe(
       false
@@ -942,45 +970,73 @@ describe("Settings read-only cards (fresh store)", () => {
     expect(zones.querySelector(".sb-screen-settings__bands")).toBeNull();
     expect(zones.querySelector<HTMLElement>(".sb-settings-card__action")?.hidden).toBe(true);
 
-    // 5. Privacy & data card: `Retention · Keep raw forever` + `Change…`.
-    const privacy = card(screen, "privacy");
-    expect(text(privacy, "sb-section-label")).toBe("Privacy & data");
-    expect(text(privacy, ".sb-settings-card__number")).toBe("Retention · Keep raw forever");
-    expect(text(privacy, ".sb-settings-card__caption")).toBe("Nothing is deleted automatically.");
-    expect(cardAction(privacy).getAttribute("label")).toBe("Change…");
-    expect(cardAction(privacy).getAttribute("action")).toBe(SETTINGS_ACTIONS.editRetention);
+    // 5. DEVICES: three pref rows in the drawn order; the row is the control.
+    const devices = sections[1] as HTMLElement;
+    const deviceRows = [...devices.querySelectorAll<PrefRowElement>("sb-pref-row-phone")];
+    expect(deviceRows).toHaveLength(3);
+    expect(deviceRows.map(rowLabel)).toEqual(["Paired devices", "Cluster", "Connection log"]);
+    expect(deviceRows.map(rowValue)).toEqual([
+      "3 paired · BLE available",
+      "1 paired · 1 connected",
+      "14 entries · 16 Dec"
+    ]);
+    expect(deviceRows.map((element) => element.getAttribute("action"))).toEqual([
+      SETTINGS_ACTIONS.openDevices,
+      SETTINGS_ACTIONS.openCluster,
+      SETTINGS_ACTIONS.openConnectionLog
+    ]);
+    for (const element of deviceRows) {
+      expect(element.getAttribute("role")).toBe("button");
+      expect(element.getAttribute("tabindex")).toBe("0");
+      expect(element.querySelector(".sb-pref-row-phone__chevron")?.textContent).toBe("›");
+      expect(element.querySelector(".sb-pref-row-phone__rule")).not.toBeNull();
+    }
+    // Only the last visible row of a group carries no divider.
+    expect(deviceRows.map((element) => element.hasAttribute("data-last"))).toEqual([
+      false,
+      false,
+      true
+    ]);
+
+    // 6. SYNC: one row per destination in SYNC_PROVIDERS order, in the Sync
+    //    screen's own credential words, with its own state word.
+    const sync = sections[2] as HTMLElement;
+    const syncRows = [...sync.querySelectorAll<PrefRowElement>("sb-pref-row-phone")];
+    expect(syncRows.map(rowLabel)).toEqual(["Intervals.icu", "Strava", "Garmin Connect"]);
+    expect(syncRows.map(rowValue)).toEqual(["••••", "••••", "••••"]);
+    expect(syncRows.map((element) => element.getAttribute("data-destination"))).toEqual([
+      "intervals",
+      "strava",
+      "garmin"
+    ]);
+    expect(syncRows.map((element) => element.getAttribute("data-credential-state"))).toEqual([
+      "saved",
+      "saved",
+      "saved"
+    ]);
+    expect(syncRows.map((element) => element.getAttribute("action"))).toEqual([
+      SETTINGS_ACTIONS.openSync,
+      SETTINGS_ACTIONS.openSync,
+      SETTINGS_ACTIONS.openSync
+    ]);
+    expect(text(sync, ".sb-screen-settings__note")).toBe("nothing is uploaded until you connect");
+    expect(sync.querySelector<HTMLElement>(".sb-screen-settings__note")?.hidden).toBe(false);
+
+    // 7. PRIVACY & DATA: the Retention row over the Backup & restore card.
+    const privacy = sections[3] as HTMLElement;
+    const retention = row(screen, "retention");
+    expect(rowLabel(retention)).toBe("Retention");
+    expect(rowValue(retention)).toBe("Keep raw forever");
+    expect(retention.getAttribute("action")).toBe(SETTINGS_ACTIONS.editRetention);
+    expect(retention.hasAttribute("data-last")).toBe(true);
     expect(privacy.querySelector(".sb-screen-settings__delete-old")).toBeNull();
 
-    // 6. Sync card (issue 344 / 456): the entry into the Sync screen — one line per
-    //    destination (Intervals.icu, Strava, Garmin Connect) in the Sync screen's
-    //    own credential words, `Manage…` while a key is saved, the action
-    //    carrying the routed `openSync`.
-    const sync = card(screen, "sync");
-    expect(sync.hidden).toBe(false);
-    expect(text(sync, "sb-section-label")).toBe("Sync");
-    expect(cardLineTexts(sync)).toEqual([
-      "Intervals.icu · ••••",
-      "Strava · ••••",
-      "Garmin Connect · ••••"
-    ]);
-    expect(sync.querySelector(".sb-settings-card__value")?.getAttribute("data-credential-state")).toBe(
-      "saved"
-    );
-    expect(text(sync, ".sb-settings-card__caption")).toBe("nothing is uploaded until you connect");
-    expect(sync.hasAttribute("muted")).toBe(false);
-    expect(cardAction(sync).tagName.toLowerCase()).toBe("sb-button-secondary");
-    expect(cardAction(sync).getAttribute("label")).toBe("Manage…");
-    expect(cardAction(sync).getAttribute("action")).toBe(SETTINGS_ACTIONS.openSync);
-
-    // No dialog is attached while nothing is open.
-    expect(shells(screen)).toHaveLength(0);
-
-    // 7. UI-42: the Backup & restore card (DATA-10, WKT-25) — the three
-    //    actions in the card's body slot (the card's own action slot stays
-    //    hidden), the DSN-06 caption, no counts line before the first call.
+    // UI-42: the Backup & restore card (DATA-10, WKT-25) — the three
+    // actions in the card's body slot (the card's own action slot stays
+    // hidden), the DSN-06 caption, no counts line before the first call.
     const backup = card(screen, "backup");
     expect(backup.hidden).toBe(false);
-    expect(text(backup, "sb-section-label")).toBe("Backup & restore");
+    expect(text(backup, ".sb-settings-card__label")).toBe("Backup & restore");
     expect(text(backup, ".sb-settings-card__caption")).toBe(
       "A replica is not a backup: a deletion replicates."
     );
@@ -1006,8 +1062,24 @@ describe("Settings read-only cards (fresh store)", () => {
       true
     );
     expect(screen.querySelector(BACKUP_FLOW_TAG)).toBeNull();
-    // The retention card of `Privacy & data` keeps its one `Change…` action.
-    expect(cardAction(privacy).getAttribute("label")).toBe("Change…");
+
+    // 8. APP: the Diagnostics and Setup rows (no value column).
+    const app = sections[4] as HTMLElement;
+    const appRows = [...app.querySelectorAll<PrefRowElement>("sb-pref-row-phone")];
+    expect(appRows.map(rowLabel)).toEqual(["Diagnostics", "Setup"]);
+    expect(appRows.map((element) => element.getAttribute("action"))).toEqual([
+      SETTINGS_ACTIONS.openDiagnostics,
+      SETTINGS_ACTIONS.openSetup
+    ]);
+    // Each row hides the empty value column; the last row carries no divider.
+    for (const element of appRows) {
+      expect(element.querySelector<HTMLElement>(".sb-pref-row-phone__value")?.hidden).toBe(true);
+      expect(element.querySelector<HTMLElement>(".sb-pref-row-phone__value")?.textContent).toBe("");
+    }
+    expect(appRows.map((element) => element.hasAttribute("data-last"))).toEqual([false, true]);
+
+    // No dialog is attached while nothing is open.
+    expect(shells(screen)).toHaveLength(0);
 
     // The operator's Feature-Creep cut (2026-12-24): no OUTBOUND switch row,
     // no duplicated Sync entry, no storage facts and no schema/version row.
@@ -1024,8 +1096,8 @@ describe("Settings read-only cards (fresh store)", () => {
     ]) {
       expect(words).not.toContain(word);
     }
-    expect(screen.querySelectorAll(".sb-screen-settings__sync")).toHaveLength(1);
-    expect(screen.querySelectorAll('[action="openSync"]')).toHaveLength(1);
+    expect(screen.querySelectorAll(".sb-screen-settings__sync-row")).toHaveLength(3);
+    expect(screen.querySelectorAll('[action="openSync"]')).toHaveLength(3);
     expect(screen.querySelector("sb-toggle-row")).toBeNull();
     expect(screen.querySelectorAll(".sb-toggle-row")).toHaveLength(0);
 
@@ -1168,18 +1240,29 @@ describe("Settings read-only cards (fresh store)", () => {
     expect(screen.querySelectorAll("sb-hr-zone-row")).toHaveLength(5);
     expect(screen.querySelectorAll(".sb-screen-settings__power-row")).toHaveLength(7);
 
+    expect(screen.querySelectorAll("sb-pref-row-phone")).toHaveLength(9);
+    expect(screen.querySelectorAll("sb-pref-row-wide")).toHaveLength(0);
+
     screen.setAttribute("data-layout", "wide");
     screen.dto = measuredDto();
     await flush();
     expect(screen.querySelectorAll("sb-hr-zone-row")).toHaveLength(5);
     expect(screen.querySelectorAll(".sb-screen-settings__power-row")).toHaveLength(7);
     expect(screen.querySelector(".sb-screen-settings__band")).toBeNull();
+    // Issue 497: the layout switch rebuilds the nine rows on the wide master.
+    expect(screen.querySelectorAll("sb-pref-row-phone")).toHaveLength(0);
+    expect(screen.querySelectorAll("sb-pref-row-wide")).toHaveLength(9);
+    expect(rowValue(row(screen, "paired-devices"))).toBe("3 paired · BLE available");
+    expect(screen.querySelectorAll(".sb-screen-settings__sync-row")).toHaveLength(3);
 
     screen.setAttribute("data-layout", "compact");
     screen.dto = measuredDto();
     await flush();
     expect(screen.querySelectorAll("sb-hr-zone-row")).toHaveLength(5);
     expect(screen.querySelectorAll(".sb-screen-settings__power-row")).toHaveLength(7);
+    expect(screen.querySelectorAll("sb-pref-row-phone")).toHaveLength(9);
+    expect(screen.querySelectorAll("sb-pref-row-wide")).toHaveLength(0);
+    expect(rowValue(row(screen, "paired-devices"))).toBe("3 paired · BLE available");
   });
 
   it("keeps a null powerZones list and null sweetSpot safe", async () => {
@@ -1196,15 +1279,18 @@ describe("Settings read-only cards (fresh store)", () => {
     expect(mounted.screen.querySelectorAll("sb-hr-zone-row")).toHaveLength(5);
   });
 
-  it("keeps the privacy card hidden until the retention state arrives", async () => {
+  it("keeps the Retention row hidden until the retention state arrives", async () => {
     const mounted = mountScreen({ pendingReads: true });
     await flush();
     const screen = mounted.screen;
     expect(screen.dto).toBeNull();
     Settings.update(measuredDto());
     await flush();
-    // With the dto delivered but no retention state the privacy card stays hidden.
-    expect(card(screen, "privacy").hidden).toBe(true);
+    // With the dto delivered but no retention state the Retention row stays
+    // hidden (the PRIVACY & DATA section keeps standing for its Backup card).
+    expect(row(screen, "retention").hidden).toBe(true);
+    expect(rowValue(row(screen, "retention"))).toBe("");
+    expect(screen.querySelector<HTMLElement>('[data-section="privacy"]')?.hidden).toBe(false);
     expect(screen.querySelectorAll("sb-hr-zone-row")).toHaveLength(5);
   });
 });
@@ -2248,7 +2334,7 @@ function deleteDialogOf(screen: ScreenSettings): HTMLElement {
 }
 
 async function openRetentionDialog(screen: ScreenSettings): Promise<void> {
-  click(cardAction(card(screen, "privacy")));
+  click(row(screen, "retention"));
   await flush();
 }
 
@@ -2408,10 +2494,8 @@ describe("Retention dialog", () => {
     expect(screen.openDialog).toBeNull();
     expect(screen.selectedPolicy).toBe("months12");
     expect(screen.retention?.policy).toBe("months12");
-    expect(text(card(screen, "privacy"), ".sb-settings-card__number")).toBe(
-      "Retention · 12 months"
-    );
-    expect(document.activeElement).toBe(cardAction(card(screen, "privacy")));
+    expect(rowValue(row(screen, "retention"))).toBe("12 months");
+    expect(document.activeElement).toBe(row(screen, "retention"));
 
     // An Apply action while no dialog is open is ignored.
     emitAction(screen.querySelector(".sb-screen-settings__sections"), {
@@ -2440,9 +2524,7 @@ describe("Retention dialog", () => {
     );
     expect(policyRow("months12").getAttribute("aria-checked")).toBe("true");
     expect(mounted.policy).toBe("keepForever");
-    expect(text(card(screen, "privacy"), ".sb-settings-card__number")).toBe(
-      "Retention · Keep raw forever"
-    );
+    expect(rowValue(row(screen, "retention"))).toBe("Keep raw forever");
   });
 
   it("Cancel and Escape close the dialog without saving and reset the selection", async () => {
@@ -2458,9 +2540,7 @@ describe("Retention dialog", () => {
     expect(screen.openDialog).toBeNull();
     expect(shells(screen)).toHaveLength(0);
     expect(screen.selectedPolicy).toBe("keepForever");
-    expect(text(card(screen, "privacy"), ".sb-settings-card__number")).toBe(
-      "Retention · Keep raw forever"
-    );
+    expect(rowValue(row(screen, "retention"))).toBe("Keep raw forever");
     expect(mounted.calls.filter((call) => call.command === "save_retention_policy")).toHaveLength(
       0
     );
@@ -2472,7 +2552,7 @@ describe("Retention dialog", () => {
     expect(mounted.calls.filter((call) => call.command === "save_retention_policy")).toHaveLength(
       0
     );
-    expect(document.activeElement).toBe(cardAction(card(screen, "privacy")));
+    expect(document.activeElement).toBe(row(screen, "retention"));
   });
 
   it("scrim dismiss closes the retention dialog and a failed read shows the error state", async () => {
@@ -2676,9 +2756,7 @@ describe("Retention dialog — delete old rides confirmation", () => {
     await flush();
     const screen = mounted.screen;
     expect(screen.getAttribute("data-layout")).toBe("wide");
-    expect(text(card(screen, "privacy"), ".sb-settings-card__number")).toBe(
-      "Retention · 12 months"
-    );
+    expect(rowValue(row(screen, "retention"))).toBe("12 months");
     await openRetentionDialog(screen);
     expect(policyRow("months12").getAttribute("aria-checked")).toBe("true");
     expect(text(screen, ".sb-screen-settings__consequence")).toBe("2 rides older than 12 months");
@@ -2884,7 +2962,7 @@ describe("UI-35 Devices card and Connection log export", () => {
   };
 
   const openLogDialog = async (screen: ScreenSettings): Promise<void> => {
-    click(cardAction(card(screen, "connection-log")));
+    click(cardAction(row(screen, "connection-log")));
     await flush();
     expect(screen.openDialog).toBe("connectionLog");
   };
@@ -2924,13 +3002,24 @@ describe("UI-35 Devices card and Connection log export", () => {
     ).toBe("BLE not available on this device");
 
     const preview = freshPreview();
-    expect(connectionLogValue(preview)).toBe("14 entries · last ride 2026-12-16");
-    expect(connectionLogValue({ ...preview, entryCount: 1 })).toBe("1 entry · last ride 2026-12-16");
-    expect(connectionLogValue(noLogPreview())).toBe("No ride logged yet");
-    // A name without the core's date stamp prints the count alone.
-    expect(connectionLogValue({ ...preview, suggestedFileName: "connection-log.json" })).toBe(
+    expect(connectionLogRowValue(preview)).toBe("14 entries · 16 Dec");
+    expect(connectionLogRowValue({ ...preview, entryCount: 1 })).toBe("1 entry · 16 Dec");
+    expect(connectionLogRowValue(noLogPreview())).toBe("No ride logged yet");
+    // A name without the core's date stamp prints the count alone; so does an
+    // impossible month.
+    expect(connectionLogRowValue({ ...preview, suggestedFileName: "connection-log.json" })).toBe(
       "14 entries"
     );
+    expect(
+      connectionLogRowValue({ ...preview, suggestedFileName: "2026-13-16_1800_connection-log.json" })
+    ).toBe("14 entries");
+    expect(connectionLogRowDate({ suggestedFileName: "2026-12-16_1800_connection-log.json" })).toBe(
+      "16 Dec"
+    );
+    expect(connectionLogRowDate({ suggestedFileName: "2026-01-02_1800_connection-log.json" })).toBe(
+      "2 Jan"
+    );
+    expect(connectionLogRowDate({ suggestedFileName: "connection-log.json" })).toBe("");
     expect(connectionLogDate({ suggestedFileName: "2026-12-16_1800_connection-log.json" })).toBe(
       "2026-12-16"
     );
@@ -2967,46 +3056,39 @@ describe("UI-35 Devices card and Connection log export", () => {
     expect(SETTINGS_ACTIONS.openSync).toBe("openSync");
   });
 
-  it("renders both cards from the reads in the one card template", async () => {
+  it("renders both DEVICES rows from the reads and rebuilds them on the wide master", async () => {
     const mounted = mountScreen();
     await flush();
     const screen = mounted.screen;
     expect(screen.devices).toEqual(freshDevices());
     expect(screen.connectionLog).toEqual(freshPreview());
 
-    const devices = card(screen, "devices");
+    const devices = row(screen, "paired-devices");
     expect(devices.hidden).toBe(false);
-    expect(text(devices, "sb-section-label")).toBe("Devices");
-    expect(text(devices, ".sb-settings-card__number")).toBe("3 paired · BLE available");
-    expect(text(devices, ".sb-settings-card__caption")).toBe(
-      "remembered devices reconnect at app start"
-    );
-    expect(devices.hasAttribute("muted")).toBe(false);
-    expect(cardAction(devices).tagName.toLowerCase()).toBe("sb-button-secondary");
-    expect(cardAction(devices).getAttribute("label")).toBe("Pair device");
-    expect(cardAction(devices).getAttribute("action")).toBe(SETTINGS_ACTIONS.openDevices);
+    expect(rowLabel(devices)).toBe("Paired devices");
+    expect(rowValue(devices)).toBe("3 paired · BLE available");
+    expect(devices.getAttribute("action")).toBe(SETTINGS_ACTIONS.openDevices);
 
-    const log = card(screen, "connection-log");
+    const log = row(screen, "connection-log");
     expect(log.hidden).toBe(false);
-    expect(text(log, "sb-section-label")).toBe("Connection log");
-    expect(text(log, ".sb-settings-card__number")).toBe("14 entries · last ride 2026-12-16");
-    expect(text(log, ".sb-settings-card__caption")).toBe(
-      "written where you choose · nothing is uploaded"
-    );
-    expect(log.hasAttribute("muted")).toBe(false);
-    expect(cardAction(log).tagName.toLowerCase()).toBe("sb-button-secondary");
-    expect(cardAction(log).getAttribute("label")).toBe("Export…");
-    expect(cardAction(log).getAttribute("action")).toBe(SETTINGS_ACTIONS.openConnectionLog);
+    expect(rowLabel(log)).toBe("Connection log");
+    expect(rowValue(log)).toBe("14 entries · 16 Dec");
+    expect(log.getAttribute("action")).toBe(SETTINGS_ACTIONS.openConnectionLog);
 
-    // No inline control: the one action button is the only control.
+    // No inline control: the row itself is the only control.
     expect(devices.querySelector("input")).toBeNull();
     expect(log.querySelector("input")).toBeNull();
 
-    // The wide Devices action reads `Manage…` (opens the L08 screen).
+    // The wide layout rebuilds the rows on the laptop master (PrefRowWide).
     screen.setAttribute("data-layout", "wide");
     screen.devices = freshDevices();
     await flush();
-    expect(cardAction(card(screen, "devices")).getAttribute("label")).toBe("Manage…");
+    const wide = row(screen, "paired-devices");
+    expect(wide.tagName.toLowerCase()).toBe("sb-pref-row-wide");
+    expect(wide.getAttribute("action")).toBe(SETTINGS_ACTIONS.openDevices);
+    expect(rowValue(wide)).toBe("3 paired · BLE available");
+    expect(wide.querySelector(".sb-pref-row-wide__rule")).not.toBeNull();
+    expect(wide.querySelector(".sb-pref-row-wide__chevron")).toBeNull();
   });
 
   it("renders the capability line and the no-ride state muted with both export actions disabled", async () => {
@@ -3021,15 +3103,11 @@ describe("UI-35 Devices card and Connection log export", () => {
     await flush();
     const screen = mounted.screen;
 
-    const devicesCard = card(screen, "devices");
-    expect(text(devicesCard, ".sb-settings-card__number")).toBe(
-      "BLE not available on this device"
-    );
-    expect(devicesCard.hasAttribute("muted")).toBe(true);
+    const devicesRow = row(screen, "paired-devices");
+    expect(rowValue(devicesRow)).toBe("BLE not available on this device");
 
-    const log = card(screen, "connection-log");
-    expect(text(log, ".sb-settings-card__number")).toBe("No ride logged yet");
-    expect(log.hasAttribute("muted")).toBe(true);
+    const log = row(screen, "connection-log");
+    expect(rowValue(log)).toBe("No ride logged yet");
 
     await openLogDialog(screen);
     expect(text(form(screen), ".sb-dialog-form__body")).toBe("No ride logged yet");
@@ -3046,27 +3124,34 @@ describe("UI-35 Devices card and Connection log export", () => {
     expect(screen.exportBusy).toBe(false);
   });
 
-  it("keeps both cards hidden until their reads arrive and ignores the card actions before then", async () => {
-    // A pending store read keeps the dto null: the card actions are ignored.
+  it("keeps the rows and their section hidden until the reads arrive and ignores the row actions before then", async () => {
+    // A pending store read keeps the dto null: the row actions are ignored.
     const mounted = mountScreen({ pendingReads: true });
     await flush();
     const screen = mounted.screen;
     const own = captureOwn(mounted);
     const sections = screen.querySelector(".sb-screen-settings__sections");
-    expect(card(screen, "devices").hidden).toBe(true);
-    expect(card(screen, "connection-log").hidden).toBe(true);
+    expect(row(screen, "paired-devices").hidden).toBe(true);
+    expect(row(screen, "cluster").hidden).toBe(true);
+    expect(row(screen, "connection-log").hidden).toBe(true);
+    expect(screen.querySelector<HTMLElement>('[data-section="devices"]')?.hidden).toBe(true);
     emitAction(sections, { name: SETTINGS_ACTIONS.openDevices });
     emitAction(sections, { name: SETTINGS_ACTIONS.openConnectionLog });
     await flush();
     expect(own).toEqual([]);
     expect(screen.openDialog).toBeNull();
 
-    // With the dto rendered but a read not delivered the card stays hidden and
-    // its action is ignored; a delivered read shows it again.
+    // With the dto rendered but a read not delivered the row stays hidden and
+    // its action is ignored; a delivered read shows it again. (The tolerant
+    // cluster read answers on its own, so its row is cleared with the others.)
     Settings.update(measuredDto());
     await flush();
-    expect(card(screen, "devices").hidden).toBe(true);
-    expect(card(screen, "connection-log").hidden).toBe(true);
+    screen.clusterInfo = null;
+    await flush();
+    expect(row(screen, "paired-devices").hidden).toBe(true);
+    expect(row(screen, "cluster").hidden).toBe(true);
+    expect(row(screen, "connection-log").hidden).toBe(true);
+    expect(screen.querySelector<HTMLElement>('[data-section="devices"]')?.hidden).toBe(true);
     emitAction(sections, { name: SETTINGS_ACTIONS.openDevices });
     emitAction(sections, { name: SETTINGS_ACTIONS.openConnectionLog });
     await flush();
@@ -3076,18 +3161,21 @@ describe("UI-35 Devices card and Connection log export", () => {
     screen.devices = freshDevices();
     screen.connectionLog = freshPreview();
     await flush();
-    expect(card(screen, "devices").hidden).toBe(false);
-    expect(card(screen, "connection-log").hidden).toBe(false);
-    click(cardAction(card(screen, "devices")));
+    expect(row(screen, "paired-devices").hidden).toBe(false);
+    expect(row(screen, "connection-log").hidden).toBe(false);
+    expect(screen.querySelector<HTMLElement>('[data-section="devices"]')?.hidden).toBe(false);
+    click(cardAction(row(screen, "paired-devices")));
     await flush();
     expect(own).toEqual([{ name: SETTINGS_ACTIONS.openDevices, route: "pair" }]);
 
-    // A cleared read hides its card and disables the action again.
+    // A cleared read hides its row again — and with all three rows hidden the
+    // whole DEVICES section hides (never an empty overline).
     screen.devices = null;
     screen.connectionLog = null;
     await flush();
-    expect(card(screen, "devices").hidden).toBe(true);
-    expect(card(screen, "connection-log").hidden).toBe(true);
+    expect(row(screen, "paired-devices").hidden).toBe(true);
+    expect(row(screen, "connection-log").hidden).toBe(true);
+    expect(screen.querySelector<HTMLElement>('[data-section="devices"]')?.hidden).toBe(true);
     emitAction(sections, { name: SETTINGS_ACTIONS.openDevices });
     emitAction(sections, { name: SETTINGS_ACTIONS.openConnectionLog });
     await flush();
@@ -3095,18 +3183,20 @@ describe("UI-35 Devices card and Connection log export", () => {
     expect(screen.openDialog).toBeNull();
   });
 
-  it("the Devices card action emits the routed action: pair compact, devices wide", async () => {
+  it("the Paired devices row emits the routed action: pair compact, devices wide", async () => {
     const compact = mountScreen();
     await flush();
     const compactOwn = captureOwn(compact);
-    click(cardAction(card(compact.screen, "devices")));
+    click(cardAction(row(compact.screen, "paired-devices")));
     await flush();
     expect(compactOwn).toEqual([{ name: SETTINGS_ACTIONS.openDevices, route: "pair" }]);
 
     const wide = mountScreen({ wide: true });
     await flush();
+    const wideRow = row(wide.screen, "paired-devices");
+    expect(wideRow.tagName.toLowerCase()).toBe("sb-pref-row-wide");
     const wideOwn = captureOwn(wide);
-    click(cardAction(card(wide.screen, "devices")));
+    click(wideRow);
     await flush();
     expect(wideOwn).toEqual([{ name: SETTINGS_ACTIONS.openDevices, route: "devices" }]);
   });
@@ -3126,19 +3216,15 @@ describe("UI-35 Devices card and Connection log export", () => {
     await flush();
     expect(screen.error).toBeNull();
     expect(screen.querySelector<HTMLElement>(".sb-screen-settings__body")?.hidden).toBe(false);
-    // issue 344 / 456: the retry re-reads `sync_status()` too — the Sync card
-    // shows its three destination lines again on the fresh answer.
-    expect(cardLineTexts(card(screen, "sync"))).toEqual([
-      "Intervals.icu · ••••",
-      "Strava · ••••",
-      "Garmin Connect · ••••"
+    // issue 344 / 456: the retry re-reads `sync_status()` too — the SYNC rows
+    // show their three destination states again on the fresh answer.
+    expect(SYNC_DESTINATIONS.map((destination) => rowValue(syncRow(screen, destination)))).toEqual([
+      "••••",
+      "••••",
+      "••••"
     ]);
-    expect(text(card(screen, "devices"), ".sb-settings-card__number")).toBe(
-      "3 paired · BLE available"
-    );
-    expect(text(card(screen, "connection-log"), ".sb-settings-card__number")).toBe(
-      "14 entries · last ride 2026-12-16"
-    );
+    expect(rowValue(row(screen, "paired-devices"))).toBe("3 paired · BLE available");
+    expect(rowValue(row(screen, "connection-log"))).toBe("14 entries · 16 Dec");
 
     const failedLog = mountScreen({ failConnectionLog: "preview failed" });
     await flush();
@@ -3162,26 +3248,17 @@ describe("UI-35 Devices card and Connection log export", () => {
     await flush();
     const screen = mounted.screen;
     expect(screen.capabilities).toEqual(capabilityRows(false));
-    const devicesCard = card(screen, "devices");
-    expect(text(devicesCard, ".sb-settings-card__number")).toBe(
-      "BLE not available on this device"
-    );
-    expect(devicesCard.hasAttribute("muted")).toBe(true);
+    expect(rowValue(row(screen, "paired-devices"))).toBe("BLE not available on this device");
 
-    // The capability flips on the next read: the card re-renders from it.
+    // The capability flips on the next read: the row re-renders from it.
     screen.capabilities = capabilityRows(true);
     await flush();
-    expect(text(card(screen, "devices"), ".sb-settings-card__number")).toBe(
-      "3 paired · BLE available"
-    );
-    expect(card(screen, "devices").hasAttribute("muted")).toBe(false);
+    expect(rowValue(row(screen, "paired-devices"))).toBe("3 paired · BLE available");
 
     // A null list reads as not available (never a guessed `available`).
     screen.capabilities = null;
     await flush();
-    expect(text(card(screen, "devices"), ".sb-settings-card__number")).toBe(
-      "BLE not available on this device"
-    );
+    expect(rowValue(row(screen, "paired-devices"))).toBe("BLE not available on this device");
   });
 
   it("treats a diagnostics answer without a capability array as an empty matrix (UI-46)", async () => {
@@ -3189,10 +3266,7 @@ describe("UI-35 Devices card and Connection log export", () => {
     await flush();
     const screen = mounted.screen;
     expect(screen.capabilities).toEqual([]);
-    expect(text(card(screen, "devices"), ".sb-settings-card__number")).toBe(
-      "BLE not available on this device"
-    );
-    expect(card(screen, "devices").hasAttribute("muted")).toBe(true);
+    expect(rowValue(row(screen, "paired-devices"))).toBe("BLE not available on this device");
   });
 
   it("opens the Connection log dialog: summary body, two export options, Cancel and focus", async () => {
@@ -3205,7 +3279,12 @@ describe("UI-35 Devices card and Connection log export", () => {
     expect(screen.exportState).toBe("choice");
     expect(screen.exportFormat).toBe("json");
     expect(dialog.querySelector(".sb-dialog-form__title")?.textContent).toBe("Connection log");
-    expect(text(dialog, ".sb-dialog-form__body")).toBe("14 entries · last ride 2026-12-16");
+    expect(text(dialog, ".sb-dialog-form__body")).toBe("14 entries · 16 Dec");
+    // DSN-09 decision 8: the rule line moved from the hub card into the dialog.
+    expect(text(dialog, ".sb-screen-settings__rule")).toBe(
+      "written where you choose · nothing is uploaded"
+    );
+    expect(dialog.querySelector<HTMLElement>(".sb-screen-settings__rule")?.hidden).toBe(false);
 
     const rows = exportOptions(screen);
     expect(rows).toHaveLength(2);
@@ -3286,7 +3365,7 @@ describe("UI-35 Devices card and Connection log export", () => {
     await flush();
     expect(screen.openDialog).toBeNull();
     expect(shells(screen)).toHaveLength(0);
-    expect(document.activeElement).toBe(cardAction(card(screen, "connection-log")));
+    expect(document.activeElement).toBe(cardAction(row(screen, "connection-log")));
   });
 
   it("Export text passes the text format and renders its own written result", async () => {
@@ -3394,7 +3473,7 @@ describe("UI-35 Devices card and Connection log export", () => {
     expect(
       exportCalls(mounted).filter((call) => call.command === "export_connection_log").length
     ).toBe(exportsBefore);
-    expect(document.activeElement).toBe(cardAction(card(screen, "connection-log")));
+    expect(document.activeElement).toBe(cardAction(row(screen, "connection-log")));
   });
 
   it("a failed save dialog shows the reason in the failed state and writes nothing", async () => {
@@ -3490,7 +3569,7 @@ describe("UI-35 Devices card and Connection log export", () => {
     press(screen, "Escape");
     await flush();
     expect(screen.openDialog).toBeNull();
-    expect(document.activeElement).toBe(cardAction(card(screen, "connection-log")));
+    expect(document.activeElement).toBe(cardAction(row(screen, "connection-log")));
 
     await openLogDialog(screen);
     expect(screen.exportState).toBe("choice");
@@ -3513,20 +3592,20 @@ describe("UI-35 Devices card and Connection log export", () => {
     await flush();
     const screen = mounted.screen;
     await openLogDialog(screen);
-    const row = exportOption(screen, "json");
-    row.setAttribute("data-format", "xml");
-    click(row);
+    const option = exportOption(screen, "json");
+    option.setAttribute("data-format", "xml");
+    click(option);
     await flush();
     expect(mounted.calls.filter((call) => call.command === "pick_export_destination")).toHaveLength(
       0
     );
-    row.setAttribute("data-format", "json");
+    option.setAttribute("data-format", "json");
 
     screen.connectionLog = null;
     await flush();
     expect(text(form(screen), ".sb-dialog-form__body")).toBe("No ride logged yet");
     expect(exportOption(screen, "json").disabled).toBe(true);
-    expect(card(screen, "connection-log").hidden).toBe(true);
+    expect(row(screen, "connection-log").hidden).toBe(true);
     // Pressing the option of the no-ride preview runs nothing.
     click(exportOption(screen, "json").firstElementChild);
     await flush();
@@ -3558,305 +3637,194 @@ describe("UI-35 Devices card and Connection log export", () => {
 
 // ---- issue 344: the Sync card — the entry into the Sync screen ---------------------
 
-describe("issue 344 / 456 Sync card: the entry into the Sync screen, one line per destination", () => {
-  const credentialStateOfValue = (element: SettingsCard): string | null =>
-    element.querySelector(".sb-settings-card__value")?.getAttribute("data-credential-state") ??
-    null;
-  const lineTexts = (element: SettingsCard): string[] => cardLineTexts(element);
-  const lineDestinations = (element: SettingsCard): string[] =>
-    Array.from(element.querySelectorAll(".sb-settings-card__line")).map(
-      (node) => node.getAttribute("data-destination") ?? ""
-    );
+describe("issue 344 / 456: the SYNC section — one row per destination into the Sync screen", () => {
+  const rowState = (element: PrefRowElement): string | null =>
+    element.getAttribute("data-credential-state");
+  const syncValues = (screen: ScreenSettings): Array<string | null> =>
+    SYNC_DESTINATIONS.map((destination) => rowValue(syncRow(screen, destination)));
+  const syncStates = (screen: ScreenSettings): Array<string | null> =>
+    SYNC_DESTINATIONS.map((destination) => rowState(syncRow(screen, destination)));
 
-  it("formats the Sync card's three destination lines, muted flag and action label from the status DTO", () => {
-    const saved = freshSyncStatus();
-    // Operator finding V17-2: the DTO carries each key's last four, the card
-    // prints the mask only.
-    expect(syncCardLines(saved)).toEqual([
-      "Intervals.icu · ••••",
-      "Strava · ••••",
-      "Garmin Connect · ••••"
-    ]);
-    expect(syncCardLines(saved).join(" ")).not.toContain("7f2a");
-    expect(syncCardLines(saved).join(" ")).not.toContain("3b1c");
-    expect(syncCardLines(saved).join(" ")).not.toContain("9a4d");
-    expect(syncCardLine(saved, "strava")).toBe("Strava · ••••");
-    expect(syncCardLine(saved, "garmin")).toBe("Garmin Connect · ••••");
-    expect(syncCardMuted(saved)).toBe(false);
-    expect(syncCardActionLabel(saved)).toBe("Manage…");
-    expect(syncCardCredentialState(saved)).toBe("saved");
-
-    const none = noKeySyncStatus();
-    expect(syncCardLines(none)).toEqual([
-      "Intervals.icu · No key saved",
-      "Strava · No key saved",
-      "Garmin Connect · No key saved"
-    ]);
-    expect(syncCardMuted(none)).toBe(true);
-    expect(syncCardActionLabel(none)).toBe("Connect…");
-    expect(syncCardCredentialState(none)).toBe("none");
-
-    const rejected = rejectedSyncStatus();
-    expect(syncCardLines(rejected)).toEqual([
-      "Intervals.icu · HTTP 401 · Paused · ••••",
-      "Strava · No key saved",
-      "Garmin Connect · No key saved"
-    ]);
-    expect(syncCardLines(rejected).join(" ")).not.toContain("7f2a");
-    expect(syncCardMuted(rejected)).toBe(false);
-    expect(syncCardActionLabel(rejected)).toBe("Manage…");
-    expect(syncCardCredentialState(rejected)).toBe("rejected");
-
-    // One destination with a credential is enough for `Manage…` and the
-    // un-muted row; one rejected destination outranks a saved one.
-    const stravaOnly = setCredential(noKeySyncStatus(), "strava", "saved", "ab12");
-    expect(syncCardLines(stravaOnly)).toEqual([
-      "Intervals.icu · No key saved",
-      "Strava · ••••",
-      "Garmin Connect · No key saved"
-    ]);
-    expect(syncCardMuted(stravaOnly)).toBe(false);
-    expect(syncCardActionLabel(stravaOnly)).toBe("Manage…");
-    expect(syncCardCredentialState(stravaOnly)).toBe("saved");
-
-    const garminOnly = setCredential(noKeySyncStatus(), "garmin", "saved", "9c3d");
-    expect(syncCardLines(garminOnly)).toEqual([
-      "Intervals.icu · No key saved",
-      "Strava · No key saved",
-      "Garmin Connect · ••••"
-    ]);
-    expect(syncCardMuted(garminOnly)).toBe(false);
-    expect(syncCardActionLabel(garminOnly)).toBe("Manage…");
-    expect(syncCardCredentialState(garminOnly)).toBe("saved");
-
-    const stravaRejected = setCredential(structuredClone(stravaOnly), "strava", "rejected", "ab12");
-    expect(syncCardLines(stravaRejected)[1]).toBe("Strava · HTTP 401 · Paused · ••••");
-    expect(syncCardMuted(stravaRejected)).toBe(false);
-    expect(syncCardActionLabel(stravaRejected)).toBe("Manage…");
-    expect(syncCardCredentialState(stravaRejected)).toBe("rejected");
-
-    // Malformed DTOs fall back safely: a missing credential record, a missing
-    // destination row or a missing Garmin import record all read as `none`.
-    expect(
-      syncCardLines({
-        credential: null,
-        destinations: undefined,
-        garminImport: undefined
-      } as unknown as SyncStatusDto)
-    ).toEqual([
-      "Intervals.icu · No key saved",
-      "Strava · No key saved",
-      "Garmin Connect · No key saved"
-    ]);
-    expect(
-      syncCardLines({
-        credential: undefined,
-        destinations: [{ destination: "strava", credential: null }],
-        garminImport: null
-      } as unknown as SyncStatusDto)
-    ).toEqual([
-      "Intervals.icu · No key saved",
-      "Strava · No key saved",
-      "Garmin Connect · No key saved"
-    ]);
-    expect(syncCardMuted({ credential: undefined } as unknown as SyncStatusDto)).toBe(true);
-    expect(syncCardCredentialState({ credential: null } as unknown as SyncStatusDto)).toBe("none");
-    expect(syncCardActionLabel({ credential: null } as unknown as SyncStatusDto)).toBe("Connect…");
-  });
-
-  it("renders the three destination lines with the saved, the no-key and the rejected states", async () => {
+  it("renders the three destination rows with the saved, the no-key and the rejected states", async () => {
     const saved = mountScreen();
     await flush();
-    const savedCard = card(saved.screen, "sync");
-    expect(savedCard.hidden).toBe(false);
-    expect(text(savedCard, "sb-section-label")).toBe("Sync");
-    expect(lineTexts(savedCard)).toEqual([
-      "Intervals.icu · ••••",
-      "Strava · ••••",
-      "Garmin Connect · ••••"
+    const savedScreen = saved.screen;
+
+    // The three rows in SYNC_PROVIDERS order, in the Sync screen's own words;
+    // operator finding V17-2: no character of a key, the mask only.
+    expect(SYNC_DESTINATIONS.map((destination) => rowLabel(syncRow(savedScreen, destination)))).toEqual([
+      "Intervals.icu",
+      "Strava",
+      "Garmin Connect"
     ]);
-    expect(lineDestinations(savedCard)).toEqual(["intervals", "strava", "garmin"]);
-    expect(lineTexts(savedCard).join(" ")).not.toContain("7f2a");
-    expect(lineTexts(savedCard).join(" ")).not.toContain("3b1c");
-    expect(lineTexts(savedCard).join(" ")).not.toContain("9a4d");
-    expect(text(savedCard, ".sb-settings-card__number")).toBe("");
-    expect(credentialStateOfValue(savedCard)).toBe("saved");
-    expect(text(savedCard, ".sb-settings-card__caption")).toBe(
-      "nothing is uploaded until you connect"
-    );
-    expect(savedCard.hasAttribute("muted")).toBe(false);
-    expect(cardAction(savedCard).getAttribute("label")).toBe("Manage…");
-    expect(cardAction(savedCard).getAttribute("action")).toBe(SETTINGS_ACTIONS.openSync);
+    expect(syncValues(savedScreen)).toEqual(["••••", "••••", "••••"]);
+    expect(syncStates(savedScreen)).toEqual(["saved", "saved", "saved"]);
+    for (const destination of SYNC_DESTINATIONS) {
+      const element = syncRow(savedScreen, destination);
+      expect(element.hidden).toBe(false);
+      expect(element.getAttribute("role")).toBe("button");
+      expect(element.getAttribute("action")).toBe(SETTINGS_ACTIONS.openSync);
+      expect(element.textContent ?? "").not.toContain("7f2a");
+      expect(element.textContent ?? "").not.toContain("3b1c");
+      expect(element.textContent ?? "").not.toContain("9a4d");
+    }
+    // The section footnote is DSN-08 decision 8.
+    const note = savedScreen.querySelector<HTMLElement>(".sb-screen-settings__note");
+    expect(note?.textContent).toBe("nothing is uploaded until you connect");
+    expect(note?.hidden).toBe(false);
 
     const none = mountScreen({ syncStatus: noKeySyncStatus() });
     await flush();
-    const noneCard = card(none.screen, "sync");
-    expect(noneCard.hidden).toBe(false);
-    expect(lineTexts(noneCard)).toEqual([
-      "Intervals.icu · No key saved",
-      "Strava · No key saved",
-      "Garmin Connect · No key saved"
+    expect(none.screen.querySelectorAll(".sb-screen-settings__sync-row")).toHaveLength(3);
+    expect(syncValues(none.screen)).toEqual([
+      "No key saved",
+      "No key saved",
+      "No key saved"
     ]);
-    expect(credentialStateOfValue(noneCard)).toBe("none");
-    expect(noneCard.hasAttribute("muted")).toBe(true);
-    expect(cardAction(noneCard).getAttribute("label")).toBe("Connect…");
-    expect(cardAction(noneCard).getAttribute("action")).toBe(SETTINGS_ACTIONS.openSync);
+    expect(syncStates(none.screen)).toEqual(["none", "none", "none"]);
 
     const rejected = mountScreen({ syncStatus: rejectedSyncStatus() });
     await flush();
-    const rejectedCard = card(rejected.screen, "sync");
-    expect(rejectedCard.hidden).toBe(false);
-    expect(lineTexts(rejectedCard)).toEqual([
-      "Intervals.icu · HTTP 401 · Paused · ••••",
-      "Strava · No key saved",
-      "Garmin Connect · No key saved"
+    expect(syncValues(rejected.screen)).toEqual([
+      "HTTP 401 · Paused · ••••",
+      "No key saved",
+      "No key saved"
     ]);
-    expect(lineTexts(rejectedCard).join(" ")).not.toContain("7f2a");
-    expect(credentialStateOfValue(rejectedCard)).toBe("rejected");
-    expect(rejectedCard.hasAttribute("muted")).toBe(false);
-    expect(cardAction(rejectedCard).getAttribute("label")).toBe("Manage…");
+    expect(syncStates(rejected.screen)).toEqual(["rejected", "none", "none"]);
+    expect(rejected.screen.textContent ?? "").not.toContain("7f2a");
 
-    // One connected destination: the card reads `Manage…`, is not muted and
-    // still shows the two other destinations with their `No key saved` line.
+    // One connected destination: its row reads `••••` and `saved` while the two
+    // others read `No key saved`.
     const one = mountScreen({
       syncStatus: setCredential(noKeySyncStatus(), "garmin", "saved", "9c3d")
     });
     await flush();
-    const oneCard = card(one.screen, "sync");
-    expect(lineTexts(oneCard)).toEqual([
-      "Intervals.icu · No key saved",
-      "Strava · No key saved",
-      "Garmin Connect · ••••"
-    ]);
-    expect(credentialStateOfValue(oneCard)).toBe("saved");
-    expect(oneCard.hasAttribute("muted")).toBe(false);
-    expect(cardAction(oneCard).getAttribute("label")).toBe("Manage…");
-    expect(cardAction(oneCard).getAttribute("action")).toBe(SETTINGS_ACTIONS.openSync);
+    expect(syncValues(one.screen)).toEqual(["No key saved", "No key saved", "••••"]);
+    expect(syncStates(one.screen)).toEqual(["none", "none", "saved"]);
   });
 
-  it("the Sync card action emits openSync → sync in both widths", async () => {
+  it("each Sync row emits openSync → sync in both widths", async () => {
     const compact = mountScreen();
     await flush();
     const compactOwn = captureOwn(compact);
-    click(cardAction(card(compact.screen, "sync")));
+    click(cardAction(syncRow(compact.screen, "strava")));
     await flush();
     expect(compactOwn).toEqual([{ name: SETTINGS_ACTIONS.openSync, route: "sync" }]);
 
     const wide = mountScreen({ wide: true });
     await flush();
+    const wideRow = syncRow(wide.screen, "garmin");
+    expect(wideRow.tagName.toLowerCase()).toBe("sb-pref-row-wide");
+    expect(rowValue(wideRow)).toBe("••••");
     const wideOwn = captureOwn(wide);
-    expect(cardAction(card(wide.screen, "sync")).getAttribute("label")).toBe("Manage…");
-    click(cardAction(card(wide.screen, "sync")));
+    click(cardAction(wideRow));
     await flush();
     expect(wideOwn).toEqual([{ name: SETTINGS_ACTIONS.openSync, route: "sync" }]);
   });
 
-  it("the Diagnostics card action emits openDiagnostics → diagnostics in both widths (UI-45)", async () => {
+  it("the Diagnostics row emits openDiagnostics → diagnostics in both widths (UI-45)", async () => {
     const compact = mountScreen();
     await flush();
-    const compactCard = card(compact.screen, "diagnostics");
-    expect(text(compactCard, "sb-section-label")).toBe("Diagnostics");
-    expect(text(compactCard, ".sb-settings-card__caption")).toBe(
-      "Build, app facts, capabilities and the report export"
-    );
-    expect(cardAction(compactCard).getAttribute("label")).toBe("Open…");
-    expect(cardAction(compactCard).getAttribute("action")).toBe(SETTINGS_ACTIONS.openDiagnostics);
+    const compactRow = row(compact.screen, "diagnostics");
+    expect(rowLabel(compactRow)).toBe("Diagnostics");
+    expect(compactRow.getAttribute("action")).toBe(SETTINGS_ACTIONS.openDiagnostics);
+    expect(compactRow.getAttribute("role")).toBe("button");
     const compactOwn = captureOwn(compact);
-    click(cardAction(compactCard));
+    click(cardAction(compactRow));
     await flush();
     expect(compactOwn).toEqual([{ name: SETTINGS_ACTIONS.openDiagnostics, route: "diagnostics" }]);
 
     const wide = mountScreen({ wide: true });
     await flush();
     const wideOwn = captureOwn(wide);
-    click(cardAction(card(wide.screen, "diagnostics")));
+    click(cardAction(row(wide.screen, "diagnostics")));
     await flush();
     expect(wideOwn).toEqual([{ name: SETTINGS_ACTIONS.openDiagnostics, route: "diagnostics" }]);
   });
 
-  it("the Setup card action emits openSetup → setup in both widths (UI-47)", async () => {
+  it("the Setup row emits openSetup → setup in both widths (UI-47)", async () => {
     const compact = mountScreen();
     await flush();
-    const compactCard = card(compact.screen, "setup");
-    expect(text(compactCard, "sb-section-label")).toBe("Setup");
-    expect(text(compactCard, ".sb-settings-card__caption")).toBe(
-      "The first-run step and the athlete values"
-    );
-    expect(cardAction(compactCard).getAttribute("label")).toBe("Open…");
-    expect(cardAction(compactCard).getAttribute("action")).toBe(SETTINGS_ACTIONS.openSetup);
+    const compactRow = row(compact.screen, "setup");
+    expect(rowLabel(compactRow)).toBe("Setup");
+    expect(compactRow.getAttribute("action")).toBe(SETTINGS_ACTIONS.openSetup);
     const compactOwn = captureOwn(compact);
-    click(cardAction(compactCard));
+    click(cardAction(compactRow));
     await flush();
     expect(compactOwn).toEqual([{ name: SETTINGS_ACTIONS.openSetup, route: "setup" }]);
 
     const wide = mountScreen({ wide: true });
     await flush();
     const wideOwn = captureOwn(wide);
-    click(cardAction(card(wide.screen, "setup")));
+    click(cardAction(row(wide.screen, "setup")));
     await flush();
     expect(wideOwn).toEqual([{ name: SETTINGS_ACTIONS.openSetup, route: "setup" }]);
   });
 
-  it("a failed sync_status read is not the Settings error state: the card stands, the value hides, the action routes", async () => {
+  it("a failed sync_status read is not the Settings error state: the rows stand with an empty value, the action routes", async () => {
     const mounted = mountScreen({ failSyncStatus: "sync store unavailable" });
     await flush();
     const screen = mounted.screen;
     expect(screen.error).toBeNull();
     expect(screen.syncReadFailed).toBe(true);
     expect(screen.querySelector<HTMLElement>(".sb-screen-settings__body")?.hidden).toBe(false);
+    expect(screen.querySelector<HTMLElement>('[data-section="sync"]')?.hidden).toBe(false);
 
-    const sync = card(screen, "sync");
-    expect(sync.hidden).toBe(false);
-    expect(text(sync, "sb-section-label")).toBe("Sync");
-    expect(sync.querySelector<HTMLElement>(".sb-settings-card__value")?.hidden).toBe(true);
-    expect(lineTexts(sync)).toEqual([]);
-    expect(credentialStateOfValue(sync)).toBeNull();
-    expect(sync.hasAttribute("muted")).toBe(false);
-    expect(text(sync, ".sb-settings-card__caption")).toBe("nothing is uploaded until you connect");
-    expect(cardAction(sync).getAttribute("label")).toBe("Manage…");
+    for (const destination of SYNC_DESTINATIONS) {
+      const element = syncRow(screen, destination);
+      expect(element.hidden).toBe(false);
+      expect(rowValue(element)).toBe("");
+      expect(element.querySelector<HTMLElement>(".sb-pref-row-phone__value")?.hidden).toBe(true);
+      expect(rowState(element)).toBeNull();
+    }
+    expect(screen.querySelector<HTMLElement>(".sb-screen-settings__note")?.hidden).toBe(false);
 
     const own = captureOwn(mounted);
-    click(cardAction(sync));
+    click(cardAction(syncRow(screen, "intervals")));
     await flush();
     expect(own).toEqual([{ name: SETTINGS_ACTIONS.openSync, route: "sync" }]);
 
-    // The other cards still render from their reads.
-    expect(text(card(screen, "devices"), ".sb-settings-card__number")).toBe(
-      "3 paired · BLE available"
-    );
+    // The other rows still render from their reads.
+    expect(rowValue(row(screen, "paired-devices"))).toBe("3 paired · BLE available");
   });
 
-  it("keeps the Sync card hidden while its read is pending, ignores the action and hides a cleared read", async () => {
+  it("keeps the SYNC section hidden while its read is pending, ignores the action and hides a cleared read", async () => {
     const mounted = mountScreen({ pendingReads: true, pendingSync: true });
     await flush();
     const screen = mounted.screen;
-    expect(card(screen, "sync").hidden).toBe(true);
+    const syncSection = screen.querySelector<HTMLElement>('[data-section="sync"]') as HTMLElement;
+    expect(syncSection.hidden).toBe(true);
+    for (const destination of SYNC_DESTINATIONS) {
+      expect(syncRow(screen, destination).hidden).toBe(true);
+    }
 
-    // With the Settings DTO delivered but sync_status still pending the card
-    // stays hidden and its action is ignored.
+    // With the Settings DTO delivered but sync_status still pending the
+    // section stays hidden and its row actions are ignored.
     Settings.update(measuredDto());
     await flush();
-    expect(card(screen, "sync").hidden).toBe(true);
+    expect(syncSection.hidden).toBe(true);
     const own = captureOwn(mounted);
     emitAction(screen.querySelector(".sb-screen-settings__sections"), {
       name: SETTINGS_ACTIONS.openSync
     });
-    click(cardAction(card(screen, "sync")));
+    click(cardAction(syncRow(screen, "intervals")));
     await flush();
     expect(own).toEqual([]);
 
     screen.syncStatus = freshSyncStatus();
     await flush();
-    expect(card(screen, "sync").hidden).toBe(false);
-    click(cardAction(card(screen, "sync")));
+    expect(syncSection.hidden).toBe(false);
+    expect(syncRow(screen, "intervals").hidden).toBe(false);
+    click(cardAction(syncRow(screen, "intervals")));
     await flush();
     expect(own).toEqual([{ name: SETTINGS_ACTIONS.openSync, route: "sync" }]);
 
-    // A cleared read hides the card and disables the action again.
+    // A cleared read hides the section and disables the rows again.
     screen.syncStatus = null;
     await flush();
-    expect(card(screen, "sync").hidden).toBe(true);
-    click(cardAction(card(screen, "sync")));
+    expect(syncSection.hidden).toBe(true);
+    expect(syncRow(screen, "intervals").hidden).toBe(true);
+    click(cardAction(syncRow(screen, "intervals")));
     await flush();
     expect(own).toHaveLength(1);
   });

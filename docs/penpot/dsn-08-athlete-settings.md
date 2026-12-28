@@ -8,15 +8,24 @@ Screens extended in place: `09 Settings` and `L07 Settings`. Five states live in
 1. **The phone is one settings list with sections** — `ATHLETE` (FTP stepper, max-HR stepper,
    boundary caption, `Heart-rate zones` entry), `DEVICES`, `SIGNALS`, `SYNC`,
    `PRIVACY & DATA`. There is no second settings screen for values; only the detail surfaces
-   below are separate, and each is one tap from the list. *(Shipped realization, #344: the
-   `SYNC` section is the card `Sync` in the Settings card grid between `Connection log` and
-   `Privacy & data` (`sb-screen-settings__sync`), one tap into the Sync screen in both
-   widths — the card grid of v0.1.6+ replaces the drawn list.)*
+   below are separate, and each is one tap from the list. *(Shipped realization, #497: the
+   hub is five labelled sections — `ATHLETE`, `DEVICES`, `SYNC`, `PRIVACY & DATA`, `APP` —
+   each one `SectionLabel` (12/600 uppercase, an `h2`) over its items. `ATHLETE` holds the
+   value cards (`Athlete name`, `FTP`, `Max heart rate`, `Power zones`, `Heart-rate zones`;
+   card title `h3` 15/600, value the metric-medium step); the other four sections hold
+   `pref-row-phone` (358×48) / `pref-row-wide` (1152×56) rows: `Paired devices`, `Cluster`
+   and `Connection log` under `DEVICES` (the 09 master draws Cluster directly under Paired
+   devices — it is a device on the WLAN), one row per destination (`Intervals.icu`,
+   `Strava`, `Garmin Connect`) under `SYNC`, `Retention` over the `Backup & restore` card
+   under `PRIVACY & DATA`, and `Diagnostics` + `Setup` under `APP`. `SIGNALS` stays reserved
+   until the WKT-21 interval-signal switches exist in the UI — no empty overline is drawn.)*
 2. **Retention is not a setting on the list.** It lives on `Data & privacy` together with
    backup and the outbound switches, because all three answer the
    same question ("what do you hold, and what leaves?"). `Restore starter workouts` moved to
    that screen on the phone — the list had no room left and it is a data action; `L07` keeps
-   it in its Workouts block.
+   it in its Workouts block. *(Shipped realization, #497: on the hub `PRIVACY & DATA` is the
+   section; it carries the `Retention` row (`Keep raw forever` / `12 months` / `6 months`,
+   opening the Retention dialog) over the `Backup & restore` card with its three actions.)*
 3. **Heart-rate zones are five band rows, never a chart.** Z1–Z5 at
    `50–60 / 60–70 / 70–80 / 80–90 / 90–100 %` of max HR, each row carrying the band, the
    percent range and the bpm range derived from 185 bpm. On the laptop they are a five-row
@@ -42,7 +51,9 @@ Screens extended in place: `09 Settings` and `L07 Settings`. Five states live in
    switches (`Intervals.icu`, `Planned workouts`, `Templates`, `Ride upload`, each `Off`; the phone
    shows `Intervals.icu`), with the sentence that no third-party call happens by default and all-off
    is a complete app. There is no telemetry row and no telemetry copy: the app is local and has no
-   outbound destination (2026-12-12).
+   outbound destination (2026-12-12). *(Shipped realization, #497: the hub carries the
+   sentence as the footnote of its `SYNC` section under the three destination rows; the Sync
+   screen itself is a follow-up.)*
 
 ## Masters added
 

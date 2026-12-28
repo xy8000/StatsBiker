@@ -1,8 +1,8 @@
-// Settings `Cluster` card (Cluster-Sync-MVP, DSN-10 entry, plan §4.3): the
-// value helper, the card in both widths, the routed `openCluster` action, the
-// tolerant read (a failing `cluster_state()` keeps the card and its Manage…
-// entry standing, a pending read keeps the card hidden), the late-answer guard
-// and the route round trip Settings -> cluster -> back.
+// Settings `Cluster` row (Cluster-Sync-MVP, DSN-10 entry, plan §4.3; issue 497):
+// the value helper, the pref row in both widths (phone / wide master), the
+// routed `openCluster` action, the tolerant read (a failing `cluster_state()`
+// keeps the row standing with an empty value, a pending read keeps it hidden),
+// the late-answer guard and the route round trip Settings -> cluster -> back.
 //
 // The token lint scans this file too (it sits under ui/src), so it carries no
 // colour literal and no custom-property reference.
@@ -15,7 +15,6 @@ import { setTransport, type ClusterStateDto, type Transport } from "../ipc";
 import { SbAppShell } from "../app";
 import * as Settings from "./Settings";
 import { SETTINGS_ACTIONS, ScreenSettings, clusterCardValue } from "./Settings";
-import { SettingsCard } from "./SettingsCard";
 import type { ScreenContext } from "./screen";
 
 const flush = async (turns = 60): Promise<void> => {
@@ -52,11 +51,14 @@ function mountSettings(wide: boolean): Mounted {
   return { root, screen, own };
 }
 
-function clusterCard(screen: ScreenSettings): SettingsCard {
-  const card = screen.querySelector(".sb-screen-settings__cluster") as SettingsCard | null;
-  if (card === null) throw new Error("Cluster card missing");
-  return card;
+function clusterRow(screen: ScreenSettings): HTMLElement {
+  const row = screen.querySelector<HTMLElement>(".sb-screen-settings__cluster");
+  if (row === null) throw new Error("Cluster row missing");
+  return row;
 }
+
+const rowValueText = (row: HTMLElement): string | null =>
+  row.querySelector(".sb-pref-row-phone__value, .sb-pref-row-wide__value")?.textContent ?? null;
 
 afterEach(() => {
   Settings.unmount();
@@ -80,24 +82,24 @@ describe("clusterCardValue", () => {
   });
 });
 
-describe("Settings Cluster card", () => {
-  it("renders the card in compact and wide and emits openCluster -> cluster", async () => {
+describe("Settings Cluster row", () => {
+  it("renders the row in compact and wide and emits openCluster -> cluster", async () => {
     for (const wide of [false, true]) {
       const transport = createFixtureTransport("cluster");
       setTransport(transport);
       const { screen, own } = mountSettings(wide);
       await flush();
 
-      const card = clusterCard(screen);
-      expect(card.hidden).toBe(false);
-      expect(card.getAttribute("label")).toBe("Cluster");
-      expect(card.getAttribute("value")).toBe("1 paired · 1 connected");
-      expect(card.getAttribute("caption")).toBe("Devices on this WLAN");
-      const action = card.querySelector<HTMLElement>('[action="openCluster"]');
-      expect(action).not.toBeNull();
-      expect(action?.textContent?.trim()).toBe("Manage…");
+      const row = clusterRow(screen);
+      expect(row.hidden).toBe(false);
+      expect(row.tagName.toLowerCase()).toBe(wide ? "sb-pref-row-wide" : "sb-pref-row-phone");
+      expect(row.getAttribute("label")).toBe("Cluster");
+      expect(row.getAttribute("value")).toBe("1 paired · 1 connected");
+      expect(row.getAttribute("action")).toBe(SETTINGS_ACTIONS.openCluster);
+      expect(row.getAttribute("role")).toBe("button");
+      expect(rowValueText(row)).toBe("1 paired · 1 connected");
 
-      action?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+      row.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
       await flush();
       expect(own).toContainEqual({ name: SETTINGS_ACTIONS.openCluster, route: "cluster" });
       Settings.unmount();
@@ -106,7 +108,7 @@ describe("Settings Cluster card", () => {
     }
   });
 
-  it("shows the muted empty state when nothing is paired", async () => {
+  it("shows `No paired devices` when nothing is paired", async () => {
     const empty = stateOf(clusterStateFixture);
     empty.paired = [];
     const inner = createFixtureTransport("cluster");
@@ -117,9 +119,9 @@ describe("Settings Cluster card", () => {
     setTransport(transport);
     const { screen } = mountSettings(false);
     await flush();
-    const card = clusterCard(screen);
-    expect(card.getAttribute("value")).toBe("No paired devices");
-    expect(card.hasAttribute("muted")).toBe(true);
+    const row = clusterRow(screen);
+    expect(row.getAttribute("value")).toBe("No paired devices");
+    expect(rowValueText(row)).toBe("No paired devices");
   });
 
   it("stays hidden until its own read answers", async () => {
@@ -133,15 +135,16 @@ describe("Settings Cluster card", () => {
     setTransport(transport);
     const { screen } = mountSettings(false);
     await flush();
-    expect(clusterCard(screen).hidden).toBe(true);
+    expect(clusterRow(screen).hidden).toBe(true);
 
     release(stateOf(clusterStateFixture));
     await flush();
-    expect(clusterCard(screen).hidden).toBe(false);
-    expect(clusterCard(screen).getAttribute("value")).toBe("1 paired · 1 connected");
+    expect(clusterRow(screen).hidden).toBe(false);
+    expect(clusterRow(screen).getAttribute("value")).toBe("1 paired · 1 connected");
+    expect(rowValueText(clusterRow(screen))).toBe("1 paired · 1 connected");
   });
 
-  it("keeps the card and its Manage… action when cluster_state fails", async () => {
+  it("keeps the row and its openCluster action when cluster_state fails", async () => {
     const inner = createFixtureTransport("cluster");
     const transport: Transport = (command, args) =>
       command === "cluster_state"
@@ -151,14 +154,12 @@ describe("Settings Cluster card", () => {
     const { screen, own } = mountSettings(false);
     await flush();
 
-    const card = clusterCard(screen);
-    expect(card.hidden).toBe(false);
-    expect(card.querySelector<HTMLElement>(".sb-settings-card__value")?.hidden).toBe(true);
-    expect(card.hasAttribute("muted")).toBe(false);
-    expect(card.querySelector('[action="openCluster"]')).not.toBeNull();
-    card
-      .querySelector('[action="openCluster"]')
-      ?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    const row = clusterRow(screen);
+    expect(row.hidden).toBe(false);
+    expect(row.getAttribute("value")).toBe("");
+    expect(row.querySelector<HTMLElement>(".sb-pref-row-phone__value")?.hidden).toBe(true);
+    expect(row.getAttribute("action")).toBe(SETTINGS_ACTIONS.openCluster);
+    row.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
     await flush();
     expect(own).toContainEqual({ name: SETTINGS_ACTIONS.openCluster, route: "cluster" });
   });
@@ -174,7 +175,7 @@ describe("Settings Cluster card", () => {
     setTransport(transport);
     const { screen, own } = mountSettings(false);
     await flush();
-    // The card is hidden while the read is in flight: a press is ignored.
+    // The row is hidden while the read is in flight: a press is ignored.
     screen.querySelector(".sb-screen-settings__cluster")?.dispatchEvent(
       new CustomEvent("sb-action", { bubbles: true, detail: { name: SETTINGS_ACTIONS.openCluster } })
     );
@@ -198,9 +199,9 @@ describe("Settings Cluster card", () => {
     const screen = shell.querySelector("sb-screen-settings") as ScreenSettings | null;
     expect(screen).not.toBeNull();
     if (screen === null) throw new Error("settings screen missing");
-    const action = clusterCard(screen).querySelector<HTMLElement>('[action="openCluster"]');
-    expect(action).not.toBeNull();
-    action?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    const action = clusterRow(screen);
+    expect(action.getAttribute("action")).toBe(SETTINGS_ACTIONS.openCluster);
+    action.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
     await flush(80);
 
     expect(shell.route).toBe("cluster");

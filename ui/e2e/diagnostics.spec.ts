@@ -168,9 +168,10 @@ test("the Settings Diagnostics card opens the screen in both widths and back ret
 
   await page.setViewportSize(PHONE);
   await page.goto("/?route=settings&fixture=default");
-  const compactCard = page.locator(".sb-screen-settings__diagnostics");
-  await expect(compactCard).toBeVisible();
-  await compactCard.locator("sb-button-secondary").click();
+  const compactRow = page.locator(".sb-screen-settings__diagnostics");
+  await expect(compactRow).toBeVisible();
+  await expect(compactRow).toHaveAttribute("action", "openDiagnostics");
+  await compactRow.click();
   const compact = page.locator("sb-screen-diagnostics");
   await expect(compact).toBeVisible();
   await expect(compact.locator("sb-screen-header-phone h1")).toHaveText("Diagnostics");
@@ -179,7 +180,7 @@ test("the Settings Diagnostics card opens the screen in both widths and back ret
 
   await page.setViewportSize(WIDE);
   await page.goto("/?route=settings&fixture=default");
-  await page.locator(".sb-screen-settings__diagnostics sb-button-secondary").click();
+  await page.locator(".sb-screen-settings__diagnostics").click();
   const wide = page.locator("sb-laptop-shell sb-screen-diagnostics");
   await expect(wide).toBeVisible();
   await expect(page.locator("sb-laptop-shell .sb-screen-header h1")).toHaveText("Diagnostics");

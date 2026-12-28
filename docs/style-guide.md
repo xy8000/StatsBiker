@@ -941,8 +941,8 @@ twin: [`design-system/component-contract.json`](design-system/component-contract
 read from the Penpot file through the plugin API on 2026-12-16: **67 library
 components** — 55 single masters plus 12 variant families holding 36 variant
 boards, 91 master boards in total — with the proposed `codeName` and the
-requirements each master serves. The code side is `ui/src/components/` (43
-component modules on 2026-12-27). The sixteen-row table this section carried
+requirements each master serves. The code side is `ui/src/components/` (45
+component modules on 2026-12-28). The sixteen-row table this section carried
 until 2026-12-27 described the 2026-12-05 library and is superseded by the
 contract; the component set of the contract and of the code are not yet
 reconciled (open follow-up).
@@ -975,6 +975,11 @@ reconciled (open follow-up).
 6. **Chips are not buttons.** `chip-status`, `interval-chip` and `device-chip`
    display state; they never take a tap, a hover or a primary fill. An action is
    `button-primary` or `button-secondary`, and a filter is neither.
+7. **A Settings section is one `section-label` over its items.** One `section-label`
+   (12/600 uppercase, an `h2`) heads a group of cards or `pref-row` rows; a card title
+   is 15/600 as an `h3`, never a second overline. A value that is edited in a dialog is
+   a card; a single status line with one action is a `pref-row-phone` / `pref-row-wide`
+   row and the row itself is the control (09 Settings, DSN-08 decision 1; #497).
 
 A new pattern that has no component is added to `COMPONENTS` first and recorded
 in the component contract; no screen introduces the first copy.

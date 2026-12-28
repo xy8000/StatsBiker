@@ -50,12 +50,11 @@ test("compact 390: the Settings Devices card states BLE from the diagnostics mat
 }) => {
   await page.setViewportSize(PHONE);
   await page.goto("/?route=settings&fixture=pair-no-ble");
-  const card = page.locator(".sb-screen-settings__devices");
-  await expect(card).toBeVisible();
-  await expect(card.locator(".sb-settings-card__number")).toHaveText(
+  const row = page.locator(".sb-screen-settings__paired-devices");
+  await expect(row).toBeVisible();
+  await expect(row.locator(".sb-pref-row-phone__value")).toHaveText(
     "BLE not available on this device"
   );
-  await expect(card).toHaveAttribute("muted", "");
   await assertNoViolations(page, "capabilities settings compact 390");
 });
 
@@ -72,12 +71,11 @@ test("wide 1440: the wide pair composition and the Settings Devices card state t
   await assertNoViolations(page, "capabilities pair wide 1440");
 
   await page.goto("/?route=settings&fixture=pair-no-ble");
-  const card = page.locator("sb-laptop-shell .sb-screen-settings__devices");
-  await expect(card).toBeVisible();
-  await expect(card.locator(".sb-settings-card__number")).toHaveText(
+  const row = page.locator("sb-laptop-shell .sb-screen-settings__paired-devices");
+  await expect(row).toBeVisible();
+  await expect(row.locator(".sb-pref-row-wide__value")).toHaveText(
     "BLE not available on this device"
   );
-  await expect(card).toHaveAttribute("muted", "");
   await assertNoViolations(page, "capabilities settings wide 1440");
 });
 

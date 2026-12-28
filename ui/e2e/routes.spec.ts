@@ -325,20 +325,24 @@ test("the Settings Sync card is the entry into the sync screen in both widths �
   await page.locator("sb-screen-home .sb-screen-header-phone__action").click();
   const settings = page.locator("sb-screen-settings");
   await expect(settings).toBeVisible();
-  const card = settings.locator(".sb-screen-settings__sync");
-  await expect(card.locator("sb-section-label")).toHaveText("Sync");
-  await expect(card.locator(".sb-settings-card__line")).toHaveCount(3);
+  const syncSection = settings.locator(
+    'section.sb-screen-settings__section[data-section="sync"]'
+  );
+  await expect(syncSection.locator("sb-section-label .sb-section-label__label")).toHaveText("Sync");
+  await expect(syncSection.locator(".sb-screen-settings__sync-row")).toHaveCount(3);
+  const intervalsRow = settings.locator(
+    '.sb-screen-settings__sync-row[data-destination="intervals"]'
+  );
+  await expect(intervalsRow.locator(".sb-pref-row-phone__label")).toHaveText("Intervals.icu");
+  await expect(intervalsRow.locator(".sb-pref-row-phone__value")).toHaveText("••••");
   await expect(
-    card.locator('.sb-settings-card__line[data-destination="intervals"]')
-  ).toHaveText("Intervals.icu · ••••");
-  await expect(card.locator('.sb-settings-card__line[data-destination="strava"]')).toHaveText(
-    "Strava · ••••"
-  );
-  await expect(card.locator('.sb-settings-card__line[data-destination="garmin"]')).toHaveText(
-    "Garmin Connect · ••••"
-  );
-  await expect(card.locator("sb-button-secondary")).toHaveAttribute("label", "Manage…");
-  await card.locator("sb-button-secondary").click();
+    settings.locator('.sb-screen-settings__sync-row[data-destination="strava"] .sb-pref-row-phone__value')
+  ).toHaveText("••••");
+  await expect(
+    settings.locator('.sb-screen-settings__sync-row[data-destination="garmin"] .sb-pref-row-phone__value')
+  ).toHaveText("••••");
+  await expect(intervalsRow).toHaveAttribute("action", "openSync");
+  await intervalsRow.click();
 
   const compact = page.locator("sb-screen-sync");
   await expect(compact).toBeVisible();
@@ -382,7 +386,9 @@ test("the Settings Sync card is the entry into the sync screen in both widths �
   await rail.locator(".sb-nav-rail__button[data-item='settings']").click();
   const wideSettings = page.locator("sb-laptop-shell sb-screen-settings");
   await expect(wideSettings).toBeVisible();
-  await wideSettings.locator(".sb-screen-settings__sync sb-button-secondary").click();
+  await wideSettings
+    .locator('.sb-screen-settings__sync-row[data-destination="intervals"]')
+    .click();
   const wideSync = page.locator("sb-laptop-shell sb-screen-sync");
   await expect(wideSync).toBeVisible();
   await expect(page.locator("sb-laptop-shell sb-screen-header h1")).toHaveText("Sync");

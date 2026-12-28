@@ -225,19 +225,19 @@ test("Settings reaches the cluster route and walks back", async ({ page }) => {
   const errors = watchErrors(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/?route=settings&fixture=cluster");
-  const card = page.locator("sb-laptop-shell .sb-screen-settings__cluster");
-  await expect(card).toBeVisible();
-  await expect(card).toContainText("Cluster");
-  await expect(card).toContainText("1 paired · 1 connected");
-  const action = card.locator('[action="openCluster"]');
-  await expect(action).toBeVisible();
-  await action.click();
+  const row = page.locator("sb-laptop-shell .sb-screen-settings__cluster");
+  await expect(row).toBeVisible();
+  await expect(row).toContainText("Cluster");
+  await expect(row).toContainText("1 paired · 1 connected");
+  await expect(row).toHaveAttribute("action", "openCluster");
+  await expect(row).toHaveAttribute("role", "button");
+  await row.click();
   await expect(page.locator("sb-laptop-shell sb-screen-cluster")).toBeVisible();
   await expect(page.locator("sb-laptop-shell sb-screen-header h1")).toHaveText("Cluster");
 
   await page.locator("sb-laptop-shell sb-screen-header .sb-screen-header__back").click();
   await expect(page.locator("sb-laptop-shell sb-screen-settings")).toBeVisible();
-  await expect(card).toBeVisible();
+  await expect(row).toBeVisible();
   expect(errors).toEqual([]);
 });
 

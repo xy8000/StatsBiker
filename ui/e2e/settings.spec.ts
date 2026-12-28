@@ -61,16 +61,43 @@ function dialogForm(page: Page, shellClass: string) {
   return page.locator(`sb-dialog-shell.${shellClass} sb-dialog-form`);
 }
 
-test("the compact Settings shows the thirteen read-only cards: no inline edit, no Scale row", async ({
+test("the compact Settings shows five sections with six cards and nine pref rows: no inline edit, no Scale row", async ({
   page
 }) => {
   await openSettings(page, 390);
 
   await expect(page.locator("sb-screen-header-phone h1")).toHaveText("Settings");
-  const cards = page.locator("sb-settings-card");
-  await expect(cards).toHaveCount(13);
+  await expect(page.locator("sb-settings-card")).toHaveCount(6);
+  await expect(page.locator("sb-pref-row-phone")).toHaveCount(9);
+  await expect(page.locator("sb-pref-row-wide")).toHaveCount(0);
 
-  // No inline controls on the cards — the action button is the only control.
+  // Issue 497: five labelled sections in the drawn order; each SectionLabel is
+  // an h2 and the section's aria-labelledby points at it.
+  const sections = page.locator("section.sb-screen-settings__section");
+  await expect(sections).toHaveCount(5);
+  expect(
+    await sections.evaluateAll((elements) =>
+      elements.map((element) => element.getAttribute("data-section"))
+    )
+  ).toEqual(["athlete", "devices", "sync", "privacy", "app"]);
+  await expect(sections.locator("sb-section-label .sb-section-label__label")).toHaveText([
+    "Athlete",
+    "Devices",
+    "Sync",
+    "Privacy & data",
+    "App"
+  ]);
+  expect(
+    await sections.evaluateAll((elements) =>
+      elements.map((element) => {
+        const label = element.querySelector("sb-section-label");
+        return label !== null && label.id === element.getAttribute("aria-labelledby");
+      })
+    )
+  ).toEqual([true, true, true, true, true]);
+
+  // No inline controls on the cards — the action button is the only control;
+  // a pref row is the control itself.
   await expect(page.locator("sb-settings-card input")).toHaveCount(0);
   await expect(page.locator("sb-settings-card sb-stepper")).toHaveCount(0);
   await expect(page.locator("sb-pref-row")).toHaveCount(0);
@@ -78,23 +105,32 @@ test("the compact Settings shows the thirteen read-only cards: no inline edit, n
   expect(bodyText).not.toContain("scale");
   expect(bodyText).not.toContain("control mode");
 
+  // ATHLETE: the five cards of one template; every card title is an `h3`
+  // 15/600, never a second overline.
+  const athleteSection = page.locator(
+    'section.sb-screen-settings__section[data-section="athlete"]'
+  );
+  await expect(athleteSection.locator("sb-settings-card")).toHaveCount(5);
+  await expect(athleteSection.locator("sb-settings-card h3.sb-settings-card__label")).toHaveCount(5);
+  await expect(athleteSection.locator("sb-settings-card sb-section-label")).toHaveCount(0);
+
   // 1. Athlete name: no default — `Not set`, muted, no caption.
   const athlete = page.locator(".sb-screen-settings__athlete-name");
-  await expect(athlete.locator("sb-section-label")).toHaveText("Athlete name");
+  await expect(athlete.locator(".sb-settings-card__label")).toHaveText("Athlete name");
   await expect(athlete.locator(".sb-settings-card__number")).toHaveText("Not set");
   await expect(athlete.locator(".sb-settings-card__caption")).toBeHidden();
   await expect(athlete).toHaveAttribute("muted", "");
   await expect(athlete.locator("sb-button-secondary")).toHaveAttribute("label", "Edit");
 
   const ftp = page.locator(".sb-screen-settings__ftp");
-  await expect(ftp.locator("sb-section-label")).toHaveText("FTP");
+  await expect(ftp.locator(".sb-settings-card__label")).toHaveText("FTP");
   await expect(ftp.locator(".sb-settings-card__number")).toHaveText("200");
   await expect(ftp.locator(".sb-settings-card__unit")).toHaveText("W");
   await expect(ftp.locator(".sb-settings-card__caption")).toHaveText("defaults to 200 W");
   await expect(ftp.locator("sb-button-secondary")).toHaveAttribute("label", "Edit");
 
   const maxHr = page.locator(".sb-screen-settings__max-hr");
-  await expect(maxHr.locator("sb-section-label")).toHaveText("Max heart rate");
+  await expect(maxHr.locator(".sb-settings-card__label")).toHaveText("Max heart rate");
   await expect(maxHr.locator(".sb-settings-card__number")).toHaveText("Not set");
   await expect(maxHr).toHaveAttribute("muted", "");
   await expect(maxHr.locator(".sb-settings-card__caption")).toBeHidden();
@@ -104,7 +140,7 @@ test("the compact Settings shows the thirteen read-only cards: no inline edit, n
   //    Spot band line; display only, no action button (operator report
   //    2026-12-20: power zones left of the heart-rate zones).
   const power = page.locator(".sb-screen-settings__power-zones");
-  await expect(power.locator("sb-section-label")).toHaveText("Power zones");
+  await expect(power.locator(".sb-settings-card__label")).toHaveText("Power zones");
   await expect(power.locator(".sb-screen-settings__power-row")).toHaveCount(7);
   await expect(power.locator(".sb-screen-settings__power-row").first()).toHaveAttribute(
     "data-zone",
@@ -141,136 +177,136 @@ test("the compact Settings shows the thirteen read-only cards: no inline edit, n
     "Sweet Spot · 88–94 % · 176–188 W"
   );
   await expect(power.locator(".sb-settings-card__action")).toBeHidden();
-  // The power zones card comes before the heart-rate zones card in the DOM
-  // (left column on the wide screen, upper card on the phone).
-  const order = await page.evaluate(() => {
-    const regions = [...document.querySelectorAll("sb-settings-card")].map((card) =>
+  // The card order in ATHLETE: Power zones sits left of / above Heart-rate zones.
+  const cardOrder = await athleteSection.locator("sb-settings-card").evaluateAll((elements) =>
+    elements.map((card) =>
       [...card.classList].find((name) => name.startsWith("sb-screen-settings__"))
-    );
-    return regions;
-  });
-  expect(order.indexOf("sb-screen-settings__power-zones")).toBeLessThan(
-    order.indexOf("sb-screen-settings__zones")
+    )
   );
+  expect(cardOrder).toEqual([
+    "sb-screen-settings__athlete-name",
+    "sb-screen-settings__ftp",
+    "sb-screen-settings__max-hr",
+    "sb-screen-settings__power-zones",
+    "sb-screen-settings__zones"
+  ]);
 
   const zones = page.locator(".sb-screen-settings__zones");
-  await expect(zones.locator("sb-section-label")).toHaveText("Heart-rate zones");
+  await expect(zones.locator(".sb-settings-card__label")).toHaveText("Heart-rate zones");
   await expect(zones.locator(".sb-screen-settings__zones-empty")).toHaveText(
     "Set max heart rate first"
   );
   await expect(page.locator("sb-hr-zone-row")).toHaveCount(0);
   await expect(zones.locator(".sb-settings-card__action")).toBeHidden();
 
-  const privacy = page.locator(".sb-screen-settings__privacy");
-  await expect(privacy.locator("sb-section-label")).toHaveText("Privacy & data");
-  await expect(privacy.locator(".sb-settings-card__number")).toHaveText(
-    "Retention · Keep raw forever"
+  // DEVICES: three pref rows — Paired devices, Cluster, Connection log. The
+  // row itself is the control (`role="button"`, its own action name): no
+  // button inside, no caption.
+  const devicesSection = page.locator(
+    'section.sb-screen-settings__section[data-section="devices"]'
   );
-  await expect(privacy.locator(".sb-settings-card__caption")).toHaveText(
-    "Nothing is deleted automatically."
+  await expect(devicesSection.locator("sb-pref-row-phone")).toHaveCount(3);
+  await expect(devicesSection.locator(".sb-pref-row-phone__label")).toHaveText([
+    "Paired devices",
+    "Cluster",
+    "Connection log"
+  ]);
+  await expect(devicesSection.locator(".sb-pref-row-phone__value")).toHaveText([
+    "3 paired · BLE available",
+    "1 paired · 1 connected",
+    "14 entries · 16 Dec"
+  ]);
+  const devices = page.locator(".sb-screen-settings__paired-devices");
+  await expect(devices).toHaveAttribute("action", "openDevices");
+  await expect(devices).toHaveAttribute("role", "button");
+  await expect(devices.locator(".sb-pref-row-phone__chevron")).toHaveText("›");
+  await expect(devices.locator("sb-button-secondary")).toHaveCount(0);
+  await expect(page.locator(".sb-screen-settings__cluster")).toHaveAttribute(
+    "action",
+    "openCluster"
   );
-  await expect(privacy.locator("sb-button-secondary")).toHaveAttribute("label", "Change…");
-  await expect(privacy.locator(".sb-screen-settings__delete-old")).toHaveCount(0);
-
-  // UI-35: the Devices card (devices_state: 3 paired · BLE available — the
-  // trainer, the power meter and the Garmin strap, ISSUE-236) and the
-  // Connection log card (connection_log_preview("json"): 14 entries) sit
-  // before Privacy & data, in the same read-only card template.
-  const devices = page.locator(".sb-screen-settings__devices");
-  await expect(devices.locator("sb-section-label")).toHaveText("Devices");
-  await expect(devices.locator(".sb-settings-card__number")).toHaveText(
-    "3 paired · BLE available"
-  );
-  await expect(devices.locator(".sb-settings-card__caption")).toHaveText(
-    "remembered devices reconnect at app start"
-  );
-  await expect(devices.locator("sb-button-secondary")).toHaveAttribute("label", "Pair device");
-
   const connectionLog = page.locator(".sb-screen-settings__connection-log");
-  await expect(connectionLog.locator("sb-section-label")).toHaveText("Connection log");
-  await expect(connectionLog.locator(".sb-settings-card__number")).toHaveText(
-    "14 entries · last ride 2026-12-16"
-  );
-  await expect(connectionLog.locator(".sb-settings-card__caption")).toHaveText(
-    "written where you choose · nothing is uploaded"
-  );
-  await expect(connectionLog.locator("sb-button-secondary")).toHaveAttribute("label", "Export…");
+  await expect(connectionLog).toHaveAttribute("action", "openConnectionLog");
+  // Only the last visible row of a group carries no divider.
+  expect(
+    await devicesSection
+      .locator("sb-pref-row-phone")
+      .evaluateAll((elements) => elements.map((element) => element.hasAttribute("data-last")))
+  ).toEqual([false, false, true]);
 
-  // issue 344 / 456: the Sync card is the entry into the Sync screen — one
-  // line per destination (Intervals.icu, Strava, Garmin Connect) in the Sync
-  // screen's own credential words, never a key character, the one rule caption
-  // and `Manage…` while the default fixture's keys are saved.
-  const sync = page.locator(".sb-screen-settings__sync");
-  await expect(sync.locator("sb-section-label")).toHaveText("Sync");
-  await expect(sync.locator(".sb-settings-card__line")).toHaveCount(3);
-  await expect(
-    sync.locator('.sb-settings-card__line[data-destination="intervals"]')
-  ).toHaveText("Intervals.icu · ••••");
-  await expect(sync.locator('.sb-settings-card__line[data-destination="strava"]')).toHaveText(
-    "Strava · ••••"
+  // Row geometry at 390: every phone row is the content column (390 - 2 x 16 =
+  // 358) and the 48 px master box; no row overflows or clips its text.
+  const rowBoxes = await page.locator("sb-pref-row-phone").evaluateAll((elements) =>
+    elements.map((element) => {
+      const box = element.getBoundingClientRect();
+      const clipped = [...element.querySelectorAll(".sb-pref-row-phone__label, .sb-pref-row-phone__value")].some(
+        (node) => node.scrollHeight > node.clientHeight + 1
+      );
+      return { width: Math.round(box.width), height: Math.round(box.height), clipped };
+    })
   );
-  await expect(sync.locator('.sb-settings-card__line[data-destination="garmin"]')).toHaveText(
-    "Garmin Connect · ••••"
-  );
-  await expect(sync).not.toContainText("7f2a");
-  await expect(sync).not.toContainText("3b1c");
-  await expect(sync).not.toContainText("9a4d");
-  await expect(sync.locator(".sb-settings-card__value")).toHaveAttribute(
-    "data-credential-state",
-    "saved"
-  );
-  await expect(sync.locator(".sb-settings-card__caption")).toHaveText(
+  expect(rowBoxes).toHaveLength(9);
+  for (const box of rowBoxes) {
+    expect(box.width).toBe(358);
+    expect(box.height).toBe(48);
+    expect(box.clipped).toBe(false);
+  }
+
+  // SYNC: one row per destination (issue 344 / 456), the DSN-08 rule note under
+  // the rows, never a key character.
+  const syncSection = page.locator('section.sb-screen-settings__section[data-section="sync"]');
+  await expect(syncSection.locator("sb-pref-row-phone")).toHaveCount(3);
+  await expect(syncSection.locator(".sb-pref-row-phone__label")).toHaveText([
+    "Intervals.icu",
+    "Strava",
+    "Garmin Connect"
+  ]);
+  await expect(syncSection.locator(".sb-pref-row-phone__value")).toHaveText([
+    "••••",
+    "••••",
+    "••••"
+  ]);
+  expect(
+    await syncSection.locator(".sb-screen-settings__sync-row").evaluateAll((elements) =>
+      elements.map((element) => [
+        element.getAttribute("data-destination"),
+        element.getAttribute("data-credential-state"),
+        element.getAttribute("action")
+      ])
+    )
+  ).toEqual([
+    ["intervals", "saved", "openSync"],
+    ["strava", "saved", "openSync"],
+    ["garmin", "saved", "openSync"]
+  ]);
+  await expect(syncSection).not.toContainText("7f2a");
+  await expect(syncSection).not.toContainText("3b1c");
+  await expect(syncSection).not.toContainText("9a4d");
+  await expect(syncSection.locator(".sb-screen-settings__note")).toHaveText(
     "nothing is uploaded until you connect"
   );
-  await expect(sync.locator("sb-button-secondary")).toHaveAttribute("label", "Manage…");
-  await expect(sync.locator("sb-button-secondary")).toHaveAttribute("action", "openSync");
 
-  // UI-45: the Diagnostics card is the entry into the diagnostics screen.
-  const diagnosticsCard = page.locator(".sb-screen-settings__diagnostics");
-  await expect(diagnosticsCard.locator("sb-section-label")).toHaveText("Diagnostics");
-  await expect(diagnosticsCard.locator(".sb-settings-card__caption")).toHaveText(
-    "Build, app facts, capabilities and the report export"
-  );
-  await expect(diagnosticsCard.locator("sb-button-secondary")).toHaveAttribute("label", "Open…");
-  await expect(diagnosticsCard.locator("sb-button-secondary")).toHaveAttribute(
-    "action",
-    "openDiagnostics"
-  );
+  // PRIVACY & DATA: the Retention row over the Backup & restore card.
+  const privacy = page.locator('section.sb-screen-settings__section[data-section="privacy"]');
+  await expect(privacy.locator(".sb-pref-row-phone__label")).toHaveText(["Retention"]);
+  const retention = page.locator(".sb-screen-settings__retention");
+  await expect(retention.locator(".sb-pref-row-phone__value")).toHaveText("Keep raw forever");
+  await expect(retention).toHaveAttribute("action", "editRetention");
+  await expect(privacy.locator(".sb-screen-settings__delete-old")).toHaveCount(0);
 
-  // UI-47: the Setup card is the entry into the setup screen (§8.11
-  // "reachable again from settings").
-  const setupCard = page.locator(".sb-screen-settings__setup");
-  await expect(setupCard.locator("sb-section-label")).toHaveText("Setup");
-  await expect(setupCard.locator(".sb-settings-card__caption")).toHaveText(
-    "The first-run step and the athlete values"
-  );
-  await expect(setupCard.locator("sb-button-secondary")).toHaveAttribute("label", "Open…");
-  await expect(setupCard.locator("sb-button-secondary")).toHaveAttribute("action", "openSetup");
-
-  // The DOM order keeps the existing cards in place: … Power zones,
-  // Heart-rate zones, Devices, Connection log, Sync, Privacy & data, the
-  // Cluster card (Cluster-Sync-MVP), the UI-42 Backup & restore card, the
-  // UI-45 Diagnostics entry and the UI-47 Setup entry last.
-  expect(order).toEqual([
-    "sb-screen-settings__athlete-name",
-    "sb-screen-settings__ftp",
-    "sb-screen-settings__max-hr",
-    "sb-screen-settings__power-zones",
-    "sb-screen-settings__zones",
-    "sb-screen-settings__devices",
-    "sb-screen-settings__connection-log",
-    "sb-screen-settings__sync",
-    "sb-screen-settings__privacy",
-    "sb-screen-settings__cluster",
-    "sb-screen-settings__backup",
-    "sb-screen-settings__diagnostics",
-    "sb-screen-settings__setup"
-  ]);
+  // APP: the Diagnostics and Setup rows (no value column).
+  const appSection = page.locator('section.sb-screen-settings__section[data-section="app"]');
+  await expect(appSection.locator(".sb-pref-row-phone__label")).toHaveText(["Diagnostics", "Setup"]);
+  await expect(appSection.locator(".sb-pref-row-phone__value").first()).toBeHidden();
+  const diagnosticsRow = page.locator(".sb-screen-settings__diagnostics");
+  await expect(diagnosticsRow).toHaveAttribute("action", "openDiagnostics");
+  await expect(diagnosticsRow).toHaveAttribute("role", "button");
+  await expect(page.locator(".sb-screen-settings__setup")).toHaveAttribute("action", "openSetup");
 
   // UI-42: the Backup & restore card (DATA-10, WKT-25) — the three actions in
   // the card's body slot, the DSN-06 caption, no counts line before a call.
   const backup = page.locator(".sb-screen-settings__backup");
-  await expect(backup.locator("sb-section-label")).toHaveText("Backup & restore");
+  await expect(backup.locator(".sb-settings-card__label")).toHaveText("Backup & restore");
   await expect(backup.locator(".sb-settings-card__caption")).toHaveText(
     "A replica is not a backup: a deletion replicates."
   );
@@ -291,11 +327,8 @@ test("the compact Settings shows the thirteen read-only cards: no inline edit, n
   await expect(page.locator("sb-dialog-shell")).toHaveCount(0);
 
   // The operator's Feature-Creep cut (2026-12-24): Settings has no OUTBOUND
-  // switch row, no duplicated Sync entry (the Sync card above is the one
-  // entry, its Ride upload switch lives on the Sync screen), no storage facts
-  // and no schema/version row.
-  await expect(page.locator(".sb-screen-settings__sync")).toHaveCount(1);
-  await expect(page.locator('[action="openSync"]')).toHaveCount(1);
+  // switch row, no duplicated Sync entry, no storage facts and no schema row.
+  await expect(page.locator('[action="openSync"]')).toHaveCount(3);
   await expect(page.locator("sb-toggle-row")).toHaveCount(0);
   for (const word of [
     "signals",
@@ -620,30 +653,40 @@ test("the wide Settings: the zones row pairs Power zones | Heart-rate zones of e
   await expect(page.locator("sb-laptop-shell sb-screen-settings")).toBeVisible();
   await expect(page.locator("sb-laptop-shell sb-screen-header h1")).toHaveText("Settings");
 
-  // issue 344 / 456: the Sync card is the entry into the Sync screen on the wide
-  // composition too — same label, the three destination lines, caption and
-  // `Manage…` action as on the phone.
-  const syncCard = page.locator("sb-laptop-shell .sb-screen-settings__sync");
-  await expect(syncCard.locator("sb-section-label")).toHaveText("Sync");
-  await expect(syncCard.locator(".sb-settings-card__line")).toHaveCount(3);
-  await expect(
-    syncCard.locator('.sb-settings-card__line[data-destination="intervals"]')
-  ).toHaveText("Intervals.icu · ••••");
-  await expect(syncCard.locator('.sb-settings-card__line[data-destination="strava"]')).toHaveText(
-    "Strava · ••••"
+  // issue 344 / 456 / 497: the SYNC section on the wide master — three
+  // `sb-pref-row-wide` rows (1152 x 56, no chevron), the DSN-08 rule note.
+  const syncSection = page.locator(
+    'sb-laptop-shell section.sb-screen-settings__section[data-section="sync"]'
   );
-  await expect(syncCard.locator('.sb-settings-card__line[data-destination="garmin"]')).toHaveText(
-    "Garmin Connect · ••••"
-  );
-  await expect(syncCard.locator(".sb-settings-card__value")).toHaveAttribute(
-    "data-credential-state",
-    "saved"
-  );
-  await expect(syncCard.locator(".sb-settings-card__caption")).toHaveText(
+  await expect(syncSection.locator("sb-section-label .sb-section-label__label")).toHaveText("Sync");
+  await expect(syncSection.locator("sb-pref-row-wide")).toHaveCount(3);
+  await expect(syncSection.locator("sb-pref-row-phone")).toHaveCount(0);
+  await expect(syncSection.locator(".sb-pref-row-wide__label")).toHaveText([
+    "Intervals.icu",
+    "Strava",
+    "Garmin Connect"
+  ]);
+  await expect(syncSection.locator(".sb-pref-row-wide__value")).toHaveText([
+    "••••",
+    "••••",
+    "••••"
+  ]);
+  expect(
+    await syncSection.locator(".sb-screen-settings__sync-row").evaluateAll((elements) =>
+      elements.map((element) => [
+        element.getAttribute("data-destination"),
+        element.getAttribute("data-credential-state"),
+        element.getAttribute("action")
+      ])
+    )
+  ).toEqual([
+    ["intervals", "saved", "openSync"],
+    ["strava", "saved", "openSync"],
+    ["garmin", "saved", "openSync"]
+  ]);
+  await expect(syncSection.locator(".sb-screen-settings__note")).toHaveText(
     "nothing is uploaded until you connect"
   );
-  await expect(syncCard.locator("sb-button-secondary")).toHaveAttribute("label", "Manage…");
-  await expect(syncCard.locator("sb-button-secondary")).toHaveAttribute("action", "openSync");
 
   const boxes = await page.evaluate(() => {
     const pick = (selector: string): DOMRect => {
@@ -656,22 +699,24 @@ test("the wide Settings: the zones row pairs Power zones | Heart-rate zones of e
       maxHr: pick(".sb-screen-settings__max-hr"),
       power: pick(".sb-screen-settings__power-zones"),
       zones: pick(".sb-screen-settings__zones"),
-      devices: pick(".sb-screen-settings__devices"),
-      connectionLog: pick(".sb-screen-settings__connection-log"),
-      sync: pick(".sb-screen-settings__sync"),
-      privacy: pick(".sb-screen-settings__privacy"),
+      paired: pick(".sb-screen-settings__paired-devices"),
       cluster: pick(".sb-screen-settings__cluster"),
+      connectionLog: pick(".sb-screen-settings__connection-log"),
+      syncRow: pick('.sb-screen-settings__sync-row[data-destination="intervals"]'),
+      retention: pick(".sb-screen-settings__retention"),
       backup: pick(".sb-screen-settings__backup"),
-      grid: pick(".sb-screen-settings__sections")
+      diagnostics: pick(".sb-screen-settings__diagnostics"),
+      setup: pick(".sb-screen-settings__setup"),
+      grid: pick(".sb-screen-settings__cards"),
+      sections: pick(".sb-screen-settings__sections")
     };
   });
 
-  // FTP and Max HR sit side by side in row 1 with the SAME height.
+  // ATHLETE: FTP and Max HR sit side by side with the SAME height; the zones
+  // pair below them, one shared height (operator report 2026-12-20).
   expect(Math.abs(boxes.ftp.top - boxes.maxHr.top)).toBeLessThanOrEqual(1);
   expect(Math.abs(boxes.ftp.height - boxes.maxHr.height)).toBeLessThanOrEqual(1);
   expect(boxes.maxHr.left).toBeGreaterThan(boxes.ftp.left);
-  // The zones row: Power zones left, Heart-rate zones right, one shared
-  // height (operator report 2026-12-20), both half the 1152 column.
   expect(Math.abs(boxes.power.top - boxes.zones.top)).toBeLessThanOrEqual(1);
   expect(Math.abs(boxes.power.height - boxes.zones.height)).toBeLessThanOrEqual(1);
   expect(boxes.zones.left).toBeGreaterThan(boxes.power.left);
@@ -679,44 +724,41 @@ test("the wide Settings: the zones row pairs Power zones | Heart-rate zones of e
   expect(Math.abs(boxes.power.width - boxes.ftp.width)).toBeLessThanOrEqual(1);
   expect(Math.abs(boxes.power.left - boxes.ftp.left)).toBeLessThanOrEqual(1);
   expect(Math.abs(boxes.zones.left - boxes.maxHr.left)).toBeLessThanOrEqual(1);
-  expect(Math.abs(boxes.power.width + boxes.zones.width + 16 - boxes.grid.width)).toBeLessThanOrEqual(
-    2
-  );
+  expect(
+    Math.abs(boxes.power.width + boxes.zones.width + 16 - boxes.grid.width)
+  ).toBeLessThanOrEqual(2);
   // No free space: the taller zones row does not pad the other rows, so the
   // FTP | Max-HR row stays at its own (shorter) height.
   expect(boxes.power.height).toBeGreaterThan(boxes.ftp.height + 40);
-  // UI-35: Devices | Connection log form the next half-width pair of equal
-  // height; issue 344: Sync | Privacy & data close the grid as the last pair of
-  // equal height.
-  expect(Math.abs(boxes.devices.top - boxes.connectionLog.top)).toBeLessThanOrEqual(1);
-  expect(Math.abs(boxes.devices.height - boxes.connectionLog.height)).toBeLessThanOrEqual(1);
-  expect(boxes.connectionLog.left).toBeGreaterThan(boxes.devices.left);
-  expect(Math.abs(boxes.devices.width - boxes.ftp.width)).toBeLessThanOrEqual(1);
-  expect(Math.abs(boxes.devices.left - boxes.ftp.left)).toBeLessThanOrEqual(1);
-  expect(Math.abs(boxes.connectionLog.left - boxes.maxHr.left)).toBeLessThanOrEqual(1);
-  // Each row keeps its own height: the longer sentence values of the
-  // Devices | Connection log pair may wrap to a second line (never the FTP
-  // row), while the pair stays equal to each other.
-  expect(boxes.devices.height).toBeGreaterThanOrEqual(boxes.ftp.height);
-  expect(boxes.devices.top).toBeGreaterThanOrEqual(boxes.zones.top + boxes.zones.height);
-  expect(Math.abs(boxes.sync.top - boxes.privacy.top)).toBeLessThanOrEqual(1);
-  expect(Math.abs(boxes.sync.height - boxes.privacy.height)).toBeLessThanOrEqual(1);
-  expect(boxes.privacy.left).toBeGreaterThan(boxes.sync.left);
-  expect(Math.abs(boxes.sync.width - boxes.ftp.width)).toBeLessThanOrEqual(1);
-  expect(Math.abs(boxes.sync.left - boxes.ftp.left)).toBeLessThanOrEqual(1);
-  expect(Math.abs(boxes.privacy.left - boxes.maxHr.left)).toBeLessThanOrEqual(1);
-  expect(boxes.sync.top).toBeGreaterThanOrEqual(
+
+  // DEVICES / SYNC / PRIVACY & DATA / APP follow as full 1152 columns: every
+  // wide row is the 1152 x 56 master, the Backup card spans the column, and
+  // the rows stack in the drawn order without gaps.
+  const fullWidth = boxes.sections.width;
+  expect(Math.abs(fullWidth - 1152)).toBeLessThanOrEqual(1);
+  for (const box of [
+    boxes.paired,
+    boxes.cluster,
+    boxes.connectionLog,
+    boxes.syncRow,
+    boxes.retention,
+    boxes.diagnostics,
+    boxes.setup
+  ]) {
+    expect(Math.abs(box.width - fullWidth)).toBeLessThanOrEqual(1);
+    expect(Math.round(box.height)).toBe(56);
+  }
+  expect(Math.abs(boxes.backup.width - fullWidth)).toBeLessThanOrEqual(1);
+  expect(boxes.paired.top).toBeGreaterThanOrEqual(boxes.power.top + boxes.power.height);
+  expect(boxes.cluster.top).toBeGreaterThanOrEqual(boxes.paired.top + boxes.paired.height);
+  expect(boxes.connectionLog.top).toBeGreaterThanOrEqual(boxes.cluster.top + boxes.cluster.height);
+  expect(boxes.syncRow.top).toBeGreaterThanOrEqual(
     boxes.connectionLog.top + boxes.connectionLog.height
   );
-  // Cluster-Sync-MVP: the Cluster card closes the half-width grid as one
-  // full-raster row under Sync | Privacy & data, before Backup & restore.
-  expect(boxes.cluster.top).toBeGreaterThanOrEqual(boxes.privacy.top + boxes.privacy.height);
-  expect(Math.abs(boxes.cluster.width - boxes.grid.width)).toBeLessThanOrEqual(1);
-  expect(Math.abs(boxes.cluster.left - boxes.ftp.left)).toBeLessThanOrEqual(1);
-  // UI-42: the Backup & restore card closes the grid as one full-raster row.
-  expect(boxes.backup.top).toBeGreaterThanOrEqual(boxes.cluster.top + boxes.cluster.height);
-  expect(Math.abs(boxes.backup.width - boxes.grid.width)).toBeLessThanOrEqual(1);
-  expect(Math.abs(boxes.backup.left - boxes.ftp.left)).toBeLessThanOrEqual(1);
+  expect(boxes.retention.top).toBeGreaterThanOrEqual(boxes.syncRow.top + boxes.syncRow.height);
+  expect(boxes.backup.top).toBeGreaterThanOrEqual(boxes.retention.top + boxes.retention.height);
+  expect(boxes.diagnostics.top).toBeGreaterThanOrEqual(boxes.backup.top + boxes.backup.height);
+  expect(boxes.setup.top).toBeGreaterThanOrEqual(boxes.diagnostics.top + boxes.diagnostics.height);
 
   // Saving 185 in the Max-HR dialog renders the five neutral HrZoneRow band
   // rows (one under another on the wide composition too).
@@ -849,7 +891,7 @@ for (const width of WIDE_WIDTHS) {
 // ---- retention dialog and delete-old-rides confirmation ---------------------
 
 async function openRetention(page: Page) {
-  await page.locator(".sb-screen-settings__privacy sb-button-secondary").click();
+  await page.locator(".sb-screen-settings__retention").click();
   const form = dialogForm(page, "sb-screen-settings__retention-shell");
   await expect(form).toBeVisible();
   return form;
@@ -909,17 +951,17 @@ test("the Retention dialog: policy preview, nested delete confirmation and Apply
   await form.locator(".sb-dialog-form__actions sb-button-primary").click();
   await expect(page.locator("sb-dialog-shell")).toHaveCount(0);
   await expect(
-    page.locator(".sb-screen-settings__privacy .sb-settings-card__number")
-  ).toHaveText("Retention · 12 months");
+    page.locator(".sb-screen-settings__retention .sb-pref-row-phone__value")
+  ).toHaveText("12 months");
 
   // Back to Home and into Settings again: the harness kept the stored policy.
   await page.locator(".sb-screen-settings .sb-screen-header-phone__back").click();
   await expect(page.locator("sb-screen-home")).toBeVisible();
   await page.locator("sb-screen-home .sb-screen-header-phone__action").click();
-  await expect(page.locator(".sb-screen-settings__privacy")).toBeVisible();
+  await expect(page.locator(".sb-screen-settings__retention")).toBeVisible();
   await expect(
-    page.locator(".sb-screen-settings__privacy .sb-settings-card__number")
-  ).toHaveText("Retention · 12 months");
+    page.locator(".sb-screen-settings__retention .sb-pref-row-phone__value")
+  ).toHaveText("12 months");
 
   // Re-open: the stored policy is selected, the preview counts 2 old rides.
   const again = await openRetention(page);
@@ -973,8 +1015,8 @@ test("the Retention dialog closes on Cancel without saving and on the scrim", as
   await form.locator(".sb-dialog-form__actions sb-button-secondary").click();
   await expect(page.locator("sb-dialog-shell")).toHaveCount(0);
   await expect(
-    page.locator(".sb-screen-settings__privacy .sb-settings-card__number")
-  ).toHaveText("Retention · Keep raw forever");
+    page.locator(".sb-screen-settings__retention .sb-pref-row-phone__value")
+  ).toHaveText("Keep raw forever");
 
   form = await openRetention(page);
   await expect(form.locator('.sb-screen-settings__policy-row[data-policy="keepForever"]')).toHaveAttribute(
@@ -985,8 +1027,8 @@ test("the Retention dialog closes on Cancel without saving and on the scrim", as
   await form.locator(".sb-screen-settings__policy-row").first().press("Escape");
   await expect(page.locator("sb-dialog-shell")).toHaveCount(0);
   await expect(
-    page.locator(".sb-screen-settings__privacy .sb-settings-card__number")
-  ).toHaveText("Retention · Keep raw forever");
+    page.locator(".sb-screen-settings__retention .sb-pref-row-phone__value")
+  ).toHaveText("Keep raw forever");
 });
 
 test("the wide Settings carries the retention dialog and its confirmation at 1440 px", async ({
@@ -1021,12 +1063,12 @@ test("the Connection log export dialog: Export JSON through the save dialog, wri
   page
 }) => {
   await openSettings(page, 390);
-  await page.locator(".sb-screen-settings__connection-log sb-button-secondary").click();
+  await page.locator(".sb-screen-settings__connection-log").click();
 
   const form = dialogForm(page, "sb-screen-settings__connection-log-shell");
   await expect(form).toBeVisible();
   await expect(form.locator(".sb-dialog-form__title")).toHaveText("Connection log");
-  await expect(form.locator(".sb-dialog-form__body")).toHaveText("14 entries · last ride 2026-12-16");
+  await expect(form.locator(".sb-dialog-form__body")).toHaveText("14 entries · 16 Dec");
 
   const options = form.locator(".sb-screen-settings__export-option");
   await expect(options).toHaveCount(2);
@@ -1086,10 +1128,10 @@ test("the Connection log export dialog: Export JSON through the save dialog, wri
 
 test("the wide Settings carries the Connection log dialog at 1440 px", async ({ page }) => {
   await openSettings(page, 1440);
-  await page.locator(".sb-screen-settings__connection-log sb-button-secondary").click();
+  await page.locator(".sb-screen-settings__connection-log").click();
   const form = dialogForm(page, "sb-screen-settings__connection-log-shell");
   await expect(form).toBeVisible();
-  await expect(form.locator(".sb-dialog-form__body")).toHaveText("14 entries · last ride 2026-12-16");
+  await expect(form.locator(".sb-dialog-form__body")).toHaveText("14 entries · 16 Dec");
   const violations = await collectLayoutViolations(page);
   expect(
     violations,
@@ -1101,18 +1143,21 @@ test("the Devices card opens the Pair device screen compact and the Devices scre
   page
 }) => {
   await openSettings(page, 390);
-  await page.locator(".sb-screen-settings__devices sb-button-secondary").click();
+  await page.locator(".sb-screen-settings__paired-devices").click();
   const pair = page.locator("sb-screen-pair");
   await expect(pair).toBeVisible();
   await expect(pair.locator("sb-screen-header-phone h1")).toHaveText("Add device");
   // Pair remembers its origin: back returns to Settings.
   await pair.locator("sb-screen-header-phone .sb-screen-header-phone__back").click();
-  await expect(page.locator(".sb-screen-settings__devices")).toBeVisible();
+  await expect(page.locator(".sb-screen-settings__paired-devices")).toBeVisible();
 
   await openSettings(page, 1440);
-  const devicesAction = page.locator(".sb-screen-settings__devices sb-button-secondary");
-  await expect(devicesAction).toHaveAttribute("label", "Manage…");
-  await devicesAction.click();
+  const devicesRow = page.locator("sb-laptop-shell .sb-screen-settings__paired-devices");
+  await expect(devicesRow).toHaveAttribute("action", "openDevices");
+  await expect(devicesRow.locator(".sb-pref-row-wide__value")).toHaveText(
+    "3 paired · BLE available"
+  );
+  await devicesRow.click();
   await expect(page.locator("sb-laptop-shell sb-screen-devices")).toBeVisible();
   await expect(page.locator("sb-laptop-shell sb-screen-header h1")).toHaveText("Devices");
 });
@@ -1152,7 +1197,7 @@ test("the Backup & restore card opens the flows and restores the starter workout
   await expect(backup.locator(".sb-screen-settings__starter-error")).toBeHidden();
 
   // The retention entry on Privacy & data is unchanged and still opens.
-  await page.locator(".sb-screen-settings__privacy sb-button-secondary").click();
+  await page.locator(".sb-screen-settings__retention").click();
   const retention = dialogForm(page, "sb-screen-settings__retention-shell");
   await expect(retention).toBeVisible();
   await retention.locator(".sb-dialog-form__actions sb-button-secondary").click();
@@ -1168,7 +1213,7 @@ test("the Backup & restore card opens the flows and restores the starter workout
 test("the wide Settings carries the Backup & restore card at 1440 px", async ({ page }) => {
   await openSettings(page, 1440);
   const backup = page.locator("sb-laptop-shell .sb-screen-settings__backup");
-  await expect(backup.locator("sb-section-label")).toHaveText("Backup & restore");
+  await expect(backup.locator(".sb-settings-card__label")).toHaveText("Backup & restore");
   await expect(backup.locator(".sb-screen-settings__backup-action")).toHaveCount(3);
 
   await backup.locator(".sb-screen-settings__backup-action").nth(0).click();
