@@ -868,6 +868,20 @@ window, one nav rail, one content area.
   32 px page margins also become 24 px.
 - **Screen header**: 64 high inside the content area, page title in `type.title.screen` on the
   left, screen actions on the right (buttons 40 high, `radius.md`).
+- **Phone screen header with a subtitle** (`cmp / screen-header-phone`, 2026-12-28, issue 495):
+  one row of `back` · title block · trailing action. The title block
+  (`.sb-screen-header-phone__titles`) is a column holding the title in 24/600
+  (`type.title.screen`, line 30) and, `space.1` (4) below it, the subtitle in
+  13/400/18 (`type.body.small`) in `color.text.secondary` — the same anatomy as the laptop
+  `ScreenHeader`. The header keeps 48 (`space.7`) as its minimum and grows with its content:
+  52 for a one-line title block (fits inside the 56 control height, so no visual growth at
+  workout density), 70 for a two-line block. The subtitle starts on the title's left edge,
+  **wraps** on `overflow-wrap: anywhere` and is **never** truncated (`white-space: nowrap`,
+  `text-overflow` and `line-clamp` stay out) — a longer sentence makes the header taller
+  (72 px header row inside a 16 px inset, 86 px with a trailing action), not clipped. A
+  screen hands the subtitle to the component; the compact/medium page owns the gutter with
+  `padding-block-start: space.4; padding-inline: grid-margin` on its own `__header` class.
+  With no subtitle the header is the single-line form it always was.
 - **Live ride is full screen** (2026-12-06): the rail disappears on L03 and L05 — the
   athlete is looking at a chart from two metres, and 216 px of navigation is 15 % of the
   canvas that carries no information during the effort. The ride becomes a 56-high screen header

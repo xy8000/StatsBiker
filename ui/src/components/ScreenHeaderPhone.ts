@@ -1,19 +1,23 @@
-// cmp / screen-header-phone -> ScreenHeaderPhone (contract: docs/design-system/
-// component-contract.json; phone screen header, master 358 x 48; back glyph
-// 18/600, title 24/600, subtitle 13/400 and action icon 18/600 ship hidden;
-// tokens color.text.primary, color.text.secondary).
+// cmp / screen-header-phone -> ScreenHeaderPhone (contract:
+// docs/design-system/component-contract.json; phone screen header, master
+// 358 x 48; back glyph 18/600, title 24/600, subtitle 13/400 and action icon
+// 18/600 ship hidden; tokens color.text.primary, color.text.secondary).
 //
-// Light DOM, class `.sb-screen-header-phone` on the host. Four slots in fixed
-// order (NFR-30): back chevron, title, subtitle, trailing action. The slots
-// are the master's anatomy regions and are filled from props — the consumer
-// never projects light-DOM children, because render() owns the host's
-// children:
+// Light DOM, class `.sb-screen-header-phone` on the host. Three slots in fixed
+// order (NFR-30): back chevron, title block (`title-block`: title over
+// subtitle, the wide `ScreenHeader` anatomy), trailing action. The slots are
+// the master's anatomy regions and are filled from props — the consumer never
+// projects light-DOM children, because render() owns the host's children:
 //   - back         — `back` boolean attribute; a native <button type="button">
 //                    with the catalogue chevron, aria-label "Back"; emits one
 //                    bubbling `sb-action` `{ name: "back" }`. Absent → hidden.
 //   - title        — `title` prop, falls back to the master sample ("Devices").
 //   - subtitle     — `subtitle` prop; empty → its line is hidden (the master
-//                    ships it hidden).
+//                    ships it hidden). When shown it gets its own line inside
+//                    `.sb-screen-header-phone__titles` under the title
+//                    (style-guide §20, issue 495): wraps, never truncates, and
+//                    the header row grows past its 48 px minimum instead of
+//                    squeezing the title beside it.
 //   - action slot  — `action-label` gives the trailing button its accessible
 //                    name and turns it on; empty → hidden (the master ships
 //                    it hidden). `action-glyph` is its icon (default the
@@ -21,7 +25,8 @@
 //                    (default `action`). A text action (the summary's `Quit`)
 //                    passes the word as the glyph.
 // Screens: 01 Home (title + settings glyph, no back), 02 Choose workout and
-// 03 Pre-ride check (back + title), 05 Summary (title + Quit).
+// 03 Pre-ride check (back + title), 05 Summary (title + Quit), 12 Cluster
+// (back + title + subtitle).
 
 import "./ScreenHeaderPhone.css";
 import { t } from "../copy/strings";
@@ -33,6 +38,7 @@ const DEFAULT_ACTION_NAME = "action";
 
 interface ScreenHeaderPhoneParts {
   back: IconButton;
+  titles: HTMLDivElement;
   title: HTMLHeadingElement;
   subtitle: HTMLParagraphElement;
   action: IconButton;
@@ -164,10 +170,13 @@ export class ScreenHeaderPhone extends SbElement {
     );
     back.button.addEventListener("click", this.onBack);
 
+    const titles = document.createElement("div");
+    titles.className = "sb-screen-header-phone__titles";
     const title = document.createElement("h1");
     title.className = "sb-screen-header-phone__title";
     const subtitle = document.createElement("p");
     subtitle.className = "sb-screen-header-phone__subtitle";
+    titles.append(title, subtitle);
 
     const action = createIconButton(
       "sb-screen-header-phone__action",
@@ -177,8 +186,8 @@ export class ScreenHeaderPhone extends SbElement {
     );
     action.button.addEventListener("click", this.onAction);
 
-    this.replaceChildren(back.button, title, subtitle, action.button);
-    this.#parts = { back, title, subtitle, action };
+    this.replaceChildren(back.button, titles, action.button);
+    this.#parts = { back, titles, title, subtitle, action };
     return this.#parts;
   }
 

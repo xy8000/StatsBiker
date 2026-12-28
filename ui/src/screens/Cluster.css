@@ -27,6 +27,10 @@
 
 .sb-screen-cluster__header {
   flex: 0 0 auto;
+  /* ISSUE-267 / style-guide §4: the screen owns the page gutter G on its header
+   * (16 below 600, 24 from 600) and the 16 px air above the header row. */
+  padding-block-start: var(--space-4);
+  padding-inline: var(--grid-margin);
 }
 
 .sb-screen-cluster__body {
@@ -36,7 +40,9 @@
   gap: var(--space-5);
   min-inline-size: 0;
   padding-block: var(--space-4) var(--space-6);
-  padding-inline: var(--space-4);
+  /* ISSUE-267: the page gutter G (16 below 600, 24 from 600), not the fixed
+   * compact 16 — the page-gutter gate measures the cluster route. */
+  padding-inline: var(--grid-margin);
 }
 
 /* ---- sections ------------------------------------------------------------- */

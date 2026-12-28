@@ -78,6 +78,20 @@ Three things the table does not show:
 - Twelve screens carry an instance of the laptop header; a change here reaches all
   of them, so re-read the twelve headers after any edit.
 
+**Recorded deviation — `cmp / screen-header-phone` with a subtitle (2026-12-28, issue 495).**
+The drawn master's `subtitle` layer sits at `60, 30` (246 × 16) directly on top of the `title`
+box (`60, 9`, 246 × 30), and the master board is 358 × 48 — it has no two-line variant. The
+shipped code header (style-guide §20, `ScreenHeaderPhone.css` after issue 495) puts title and
+subtitle in one `titles` column: title 24/600/30, `space.1` (4), subtitle 13/400/18, so the
+title block is 52 high (one line) or 70 (two lines) and the header row grows past its 48 px
+minimum (56 with the workout-density back control, 72 with the screen's 16 px top inset; 86 for
+a two-line block with a trailing action). When Penpot is back the master needs a real two-line
+subtitle variant; until then the style guide binds. Measurements and the design target are on
+issue 495 (`#issuecomment-8132120817`); the wrap-not-truncate rule supersedes the 2026-12-15
+"shorten the copy once" constraint for the phone header (the shortened
+`screens.cluster.subtitle` copy stays as written). Full record:
+`fixes-2026-12-28-phone-header-subtitle.md`.
+
 ## `cmp / ride-topbar` — 1440 × 64
 
 The ride header spans the whole frame: there is no 240 rail under it, so its
