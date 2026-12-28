@@ -500,5 +500,21 @@ comes from the contract, not from UI arithmetic.
 - **Visibility rule**: the status line shows the shared spinner and the word `Scanning` only
   while `discovery` is `scanning` and `nearby` is empty; after the window it shows the unchanged
   `No other StatsBiker device on this WLAN yet.`; found rows win.
+- **Status line** (`.sb-screen-cluster__scan`, issue 499): in the slot of the empty note —
+  `display: flex; align-items: center; gap: var(--space-2)`, then the shared busy ring
+  (`ui/src/lib/spinner.css`: 16 px box, 2 px ring, brand head, 4 × `motion.slow` = 960 ms,
+  transform only) and the word `Scanning` (`screens.cluster.scanning`, 13/400/18
+  `--color-text-secondary`, the same type block as the note). The state is set before the
+  list-signature early return, so the 1 Hz poll draws `scanning → settled` without a list
+  change. Wide and compact draw the same line from the same section parts; the rows
+  (`ClusterRowWide`/`ClusterRowPhone`) and the Settings → Cluster row are untouched; the
+  loading phase without a DTO keeps its `Looking for devices on this WLAN…` paragraph.
+- **No layout shift**: both notes are one line, 18 px high, at 390 and 1440 (the 16 px ring
+  sits inside the 18 px line); the switch is a content change, `motion.instant`. Reduced
+  motion freezes the ring on its resting picture through the global `base.css` rule — the
+  word carries the state (style-guide §11 rule 4); `Cluster.css` adds no `@keyframes`.
 - **Open item**: the DSN-10 frames for the scanning state are not drawn — Penpot is off since
   2026-12-20; the status line reuses the slot and the type of the existing empty note.
+- **Open item (shared ring)**: the master `cmp / spinner` is not drawn either, so the one
+  ring is a `ui/src/lib/spinner.*` module (like `button.ts`, `prefRow.ts`) rather than a
+  `ui/src/components/` contract component — see `penpot/master-gaps.md`.

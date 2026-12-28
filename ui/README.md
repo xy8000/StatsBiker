@@ -200,6 +200,15 @@ size and colour resolves from a token.
   `aria-hidden`). Both headers use it for their back chevron and action slot,
   so the NFR-63 sizing lives once: `--density-target-min` square (44 px
   analysis, 56 px workout).
+* `lib/spinner.ts` + `lib/spinner.css` — `createSpinner(extraClass?)` returns
+  the one shared busy ring (`<span class="sb-spinner …" aria-hidden="true">`):
+  16 px box (`--space-4`), 2 px ring (`--color-border-subtle`, brand head), one
+  turn in 4 × `motion.slow` = 960 ms, transform only (style-guide §11 rule 6).
+  Pair (`Scan sources` row, device tile, sheet primary), Sync (destination
+  line) and Cluster (`NEARBY` scanning line) use it; each screen's slot class
+  positions and gates the ring. It sits in `lib/` because the
+  component-coverage gate admits only Penpot contract codeNames under
+  `components/` and `cmp / spinner` is an open item while Penpot is off.
 
 ### `ButtonSecondary`
 

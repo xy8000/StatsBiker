@@ -339,7 +339,7 @@ test("the scanning state animates the available Scan-sources row and Stop scan e
     })
   );
   expect(animations).toEqual([
-    { name: "sb-pair-spin", iterations: "infinite", running: true }
+    { name: "sb-spin", iterations: "infinite", running: true }
   ]);
   await expect(screen.locator(".sb-screen-pair__empty")).toBeHidden();
   await expect(screen.locator(".sb-screen-pair__device")).toHaveCount(0);
@@ -559,7 +559,7 @@ test("pairing shows a spinner, disables the trigger and keeps the window respons
     name: getComputedStyle(element).animationName,
     moving: element.getAnimations().some((entry) => entry.playState === "running")
   }));
-  expect(running).toEqual({ name: "sb-pair-spin", moving: true });
+  expect(running).toEqual({ name: "sb-spin", moving: true });
   await expect(screen.locator(".sb-screen-pair__progress-label")).toHaveText(
     "Pairing Assioma Duo"
   );
@@ -712,7 +712,7 @@ test("the wide scanning composition shows the Scan-sources animation and Stop sc
       };
     })
   );
-  expect(running).toEqual([{ name: "sb-pair-spin", running: true }]);
+  expect(running).toEqual([{ name: "sb-spin", running: true }]);
   await expect(ant.locator(".sb-screen-pair__spinner")).toBeHidden();
   const footer = page.locator("sb-laptop-shell .sb-laptop-shell__footer");
   const primary = footer.locator(":scope > sb-button-primary");

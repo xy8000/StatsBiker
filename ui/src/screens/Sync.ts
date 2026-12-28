@@ -201,6 +201,7 @@ import {
   FieldMappingSheet
 } from "../lib/fieldMappingSheet";
 import { formatClockTime } from "../lib/format";
+import { createSpinner } from "../lib/spinner";
 import { QuestionDialog } from "../lib/questionDialog";
 import {
   athleteDirectionIndex,
@@ -2086,13 +2087,11 @@ export class ScreenSync extends SbElement {
       row.className = "sb-screen-sync__destination";
       const name = document.createElement("span");
       name.className = "sb-screen-sync__destination-name";
-      // The background-work spinner (Operator finding V17-4, the Pair screen's
-      // `sb-screen-pair__spinner` pattern): shown beside the state word while
-      // the connection attempt, an upload or `Sync now` runs; CSS-gated on the
-      // destination line's `data-busy`.
-      const spinner = document.createElement("span");
-      spinner.className = "sb-screen-sync__spinner";
-      spinner.setAttribute("aria-hidden", "true");
+      // The background-work spinner (Operator finding V17-4, the shared busy
+      // ring of `ui/src/lib/spinner.ts`, issue 499): shown beside the state
+      // word while the connection attempt, an upload or `Sync now` runs;
+      // CSS-gated on the destination line's `data-busy`.
+      const spinner = createSpinner("sb-screen-sync__spinner");
       const state = document.createElement("span");
       state.className = "sb-screen-sync__destination-state";
       const identity = document.createElement("span");

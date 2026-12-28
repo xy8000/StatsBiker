@@ -71,4 +71,17 @@ describe("Cluster CSS contract", () => {
     expect(block).toContain("--color-border-subtle");
     expect(block).toContain("max-inline-size: 1152px");
   });
+
+  it("sets the NEARBY scanning line as a flex row and turns no keyframe here (issue 499)", () => {
+    const css = stripComments(readCss("src/screens/Cluster.css"));
+    expect(css).toMatch(/\.sb-screen-cluster__scan\s*\{[^}]*display:\s*flex;/);
+    expect(css).toMatch(/\.sb-screen-cluster__scan\s*\{[^}]*align-items:\s*center;/);
+    expect(css).toMatch(/\.sb-screen-cluster__scan\s*\{[^}]*gap:\s*var\(--space-2\);/);
+    // The scanning line shares the empty note's type block: same line height,
+    // so the settle switch moves nothing (style-guide §11 rule 2).
+    expect(css).toMatch(/\.sb-screen-cluster__empty,\s*\.sb-screen-cluster__scan,/);
+    // The busy ring is the shared `.sb-spinner` (ui/src/lib/spinner.css).
+    expect(css).not.toContain("@keyframes");
+    expect(css).not.toMatch(/animation\s*:/);
+  });
 });

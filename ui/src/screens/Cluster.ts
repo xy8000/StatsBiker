@@ -16,14 +16,18 @@
 // all numbers, names, versions and words come from `ClusterStateDto` (ADR-0006
 // — no clock or count arithmetic in the UI).
 //
-// States: loading (the first `cluster_state()` is in flight), error (the
+// States: loading (the first `cluster_scan()` is in flight), error (the
 // contract EmptyState with the reason and `Retry`, plus the jump to the Setup
 // screen's permission rows when the reason is a missing permission — issue 493,
-// `isPermissionFailure`), empty nearby (a quiet note), and the filled surface.
-// The screen polls `cluster_state()` at 1 Hz
-// (`CLUSTER_POLL_MS = 1000`), one request at a time; a late answer after
-// unmount or a fresh mount is dropped through the module token and
-// `isConnected`. Every action re-reads the state (`requestRefresh`).
+// `isPermissionFailure`), empty nearby (a quiet note), scanning nearby (the
+// shared busy ring + `Scanning` in the slot of the empty note while the core's
+// 3-s discovery settle window runs — issue 499, `discovery === "scanning"` with
+// an empty `nearby`), and the filled surface. The screen polls
+// `cluster_state()` at 1 Hz (`CLUSTER_POLL_MS = 1000`), one request at a time;
+// its first read on mount and its `Retry` call `cluster_scan()`, which re-arms
+// the settle window (the poll does not); a late answer after unmount or a
+// fresh mount is dropped through the module token and `isConnected`. Every
+// action re-reads the state (`requestRefresh`).
 //
 // Pairing: the admitting side opens a dialog with the six-digit code from
 // `pairing { code, validForMs, rollsInMs }` shown as `418 907` (34/600 master
@@ -58,6 +62,7 @@ import {
   clusterConnect,
   clusterDisconnect,
   clusterPairWithCode,
+  clusterScan,
   clusterStartPairing,
   clusterState,
   clusterUnpair,
@@ -69,11 +74,19 @@ import {
 } from "../ipc";
 import { SbElement } from "../lib/element";
 import { formatClockTime } from "../lib/format";
+import { createSpinner } from "../lib/spinner";
 import { formatHistoryWideDate } from "./History";
 import type { ScreenContext } from "./screen";
 
 /** Poll cadence of the cluster state (1 Hz, plan §4). */
 export const CLUSTER_POLL_MS = 1000;
+
+/**
+ * The `discovery` word of the core while the 3 s settle window runs (issue 499,
+ * CLU-01; `ClusterDiscoveryState::Scanning`). The UI never computes the window
+ * — it reads the word from `ClusterStateDto.discovery` (ADR-0006).
+ */
+export const DISCOVERY_SCANNING = "scanning";
 
 /**
  * A paired row reads `not reachable` when it is not connected or its last
@@ -235,6 +248,7 @@ interface ClusterParts {
   nearbySection: HTMLElement;
   nearbyList: HTMLUListElement;
   nearbyEmpty: HTMLParagraphElement;
+  nearbyScan: HTMLParagraphElement;
   pairedSection: HTMLElement;
   pairedList: HTMLUListElement;
   refusedSection: HTMLElement;
@@ -477,7 +491,14 @@ export class ScreenCluster extends SbElement {
 
   private renderNearby(parts: ClusterParts, dto: ClusterStateDto): void {
     const peers = dto.nearby;
-    parts.nearbyEmpty.hidden = peers.length > 0;
+    // issue 499: the scanning line stands in the slot of the empty note while
+    // the core's discovery settle window runs (`discovery === "scanning"`) and
+    // no peer was found yet; found rows win. The two notes are set before the
+    // list signature returns, so the 1 Hz poll draws the switch scanning →
+    // settled even when the nearby list itself did not change.
+    const scanning = dto.discovery === DISCOVERY_SCANNING && peers.length === 0;
+    parts.nearbyScan.hidden = !scanning;
+    parts.nearbyEmpty.hidden = peers.length > 0 || scanning;
     parts.nearbyList.hidden = peers.length === 0;
     const signature = [
       this.#wide ? "wide" : "compact",
@@ -891,7 +912,8 @@ export class ScreenCluster extends SbElement {
   private retryRead(): void {
     this.#error = null;
     this.requestRender();
-    requestRefresh(this);
+    // issue 499: `Retry` is a fresh look — it re-arms the settle window.
+    requestRefresh(this, clusterScan);
   }
 
   private runAction(run: () => Promise<ClusterStateDto>): void {
@@ -1075,7 +1097,15 @@ export class ScreenCluster extends SbElement {
     nearbyEmpty.className = "sb-screen-cluster__empty";
     nearbyEmpty.textContent = t("screens.cluster.emptyNearby");
     nearbyEmpty.hidden = true;
-    nearbyParts.section.append(nearbyEmpty);
+    // issue 499: the scanning line carries the shared busy ring and the word
+    // `Scanning`; the word carries the state, the ring is the scan aid.
+    const nearbyScan = document.createElement("p");
+    nearbyScan.className = "sb-screen-cluster__scan";
+    nearbyScan.hidden = true;
+    const nearbyScanWord = document.createElement("span");
+    nearbyScanWord.textContent = t("screens.cluster.scanning");
+    nearbyScan.append(createSpinner(), nearbyScanWord);
+    nearbyParts.section.append(nearbyEmpty, nearbyScan);
     const pairedParts = this.createSection(
       "screens.cluster.sections.paired",
       "sb-screen-cluster__list sb-screen-cluster__paired-list"
@@ -1195,6 +1225,7 @@ export class ScreenCluster extends SbElement {
       nearbySection: nearbyParts.section,
       nearbyList: nearbyParts.list,
       nearbyEmpty,
+      nearbyScan,
       pairedSection: pairedParts.section,
       pairedList: pairedParts.list,
       refusedSection: refusedParts.section,
@@ -1238,10 +1269,14 @@ function stopPoll(): void {
   pollToken += 1;
 }
 
-function pollTick(screen: ScreenCluster, token: number): void {
+function pollTick(
+  screen: ScreenCluster,
+  token: number,
+  read: () => Promise<ClusterStateDto> = clusterState
+): void {
   if (screen.pollInFlight) return;
   screen.pollInFlight = true;
-  clusterState().then(
+  read().then(
     (dto) => {
       screen.pollInFlight = false;
       if (active !== screen || token !== pollToken) return;
@@ -1255,13 +1290,24 @@ function pollTick(screen: ScreenCluster, token: number): void {
   );
 }
 
-/** Re-read right after an action (one request at a time; the 1 Hz poll backs it up). */
-function requestRefresh(screen: ScreenCluster): void {
+/**
+ * Re-read right after an action (one request at a time; the 1 Hz poll backs it
+ * up). The poll read is `cluster_state`; a fresh look (`Retry`) passes
+ * `cluster_scan` (issue 499).
+ */
+function requestRefresh(
+  screen: ScreenCluster,
+  read: () => Promise<ClusterStateDto> = clusterState
+): void {
   if (active !== screen) return;
-  pollTick(screen, pollToken);
+  pollTick(screen, pollToken, read);
 }
 
-/** Mount the cluster screen and start its 1 Hz `cluster_state()` poll. */
+/**
+ * Mount the cluster screen: `cluster_scan()` as the first read (it re-arms the
+ * core's discovery settle window — issue 499) and the 1 Hz `cluster_state()`
+ * poll behind it.
+ */
 export function mount(root: HTMLElement, ctx: ScreenContext): void {
   stopPoll();
   const wide = ctx.wide === true;
@@ -1274,7 +1320,7 @@ export function mount(root: HTMLElement, ctx: ScreenContext): void {
   active = screen;
   root.replaceChildren(screen);
   const token = pollToken;
-  pollTick(screen, token);
+  pollTick(screen, token, clusterScan);
   pollTimer = setInterval(() => pollTick(screen, token), CLUSTER_POLL_MS);
 }
 

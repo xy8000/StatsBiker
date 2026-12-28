@@ -457,6 +457,17 @@ bottom edge), `DSN-03 · Rail — three notices`'s `rail-count` text, and the fi
 
 ## Open gaps
 
+- **`cmp / spinner` does not exist (issue 499, 2026-12-28).** The busy ring was
+  a per-screen copy in `DSN-01 · Pair` (three slots) and `DSN-07 · Sync` (the
+  destination line) and would have become a third one in `DSN-10 · Cluster`
+  (`NEARBY` scanning line). With Penpot off since 2026-12-20 no master can be
+  drawn, and the component-coverage gate admits only contract codeNames under
+  `ui/src/components/`. The one ring therefore lives in `ui/src/lib/spinner.ts`
+  + `spinner.css` (`.sb-spinner`, `createSpinner(extraClass?)`, 16 px box / 2 px
+  ring / 4 × `motion.slow`), with each screen keeping its slot class for
+  position and gate — the same non-contract home as `button.ts`, `switch.ts` and
+  `prefRow.ts`. When Penpot is back: draw `cmp / spinner`, add the contract
+  entry, and move the module under `ui/src/components/Spinner.ts`.
 - **`cmp / device-row` does not exist.** A dot plus a 15/600 name (and often a
   11/400 meta line and an action) is hand-built in sixteen places: the seven
   `DSN-01 · Devices` table rows, five pairing tiles (four in `DSN-01 · Pair —

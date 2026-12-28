@@ -76,6 +76,7 @@ describe("fixture transport", () => {
       "cluster-pairing",
       "cluster-connected",
       "cluster-refused",
+      "cluster-scanning",
       "cluster-permission",
       "unfinished"
     ]);
@@ -353,6 +354,7 @@ describe("fixture transport", () => {
       "set_screen_awake",
       "leave_app",
       "cluster_state",
+      "cluster_scan",
       "cluster_start_pairing",
       "cluster_cancel_pairing",
       "cluster_pair_with_code",

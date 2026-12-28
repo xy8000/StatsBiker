@@ -105,19 +105,12 @@
   padding-inline-start: var(--space-5);
 }
 
-/* One screen-local spinner box for all three slots (#268 row, #272 tile and
- * sheet primary); the context positions it. 2 px ring and 16 px box
- * (--space-4) mirror the 2 px FocusRing / RideGraph playhead literals; the
- * 1 s turn is 4 × motion-slow, transform only (style-guide §11 rule 2). */
+/* The busy ring is the shared `.sb-spinner` (ui/src/lib/spinner.css, issue
+ * 499): the 16 px box, the 2 px ring and the 4 × motion-slow turn live there.
+ * This slot class positions it for all three Pair slots (#268 row, #272 tile
+ * and sheet primary). */
 .sb-screen-pair__spinner {
   position: absolute;
-  inline-size: var(--space-4);
-  block-size: var(--space-4);
-  box-sizing: border-box;
-  border: 2px solid var(--color-border-subtle);
-  border-block-start-color: var(--color-accent-brand);
-  border-radius: var(--radius-pill);
-  animation: sb-pair-spin calc(var(--motion-slow) * 4) linear infinite;
 }
 
 .sb-screen-pair__source .sb-screen-pair__spinner {
@@ -129,12 +122,6 @@
 
 .sb-screen-pair__source:not([data-state="scanning"]) .sb-screen-pair__spinner {
   display: none;
-}
-
-@keyframes sb-pair-spin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 
 /* ---- the scanning / pairing progress line (DSN-01 · Pair — scanning) ---- */

@@ -639,13 +639,15 @@ describe("app shell routes", () => {
     expect(calls).toContain("open_permission_settings");
 
     // Back returns to the cluster screen (setup's own origin), which mounts
-    // fresh and re-reads `cluster_state`.
-    const before = calls.filter((command) => command === "cluster_state").length;
+    // fresh and re-reads the cluster state (`cluster_scan`, issue 499).
+    const reads = (command: string): boolean =>
+      command === "cluster_state" || command === "cluster_scan";
+    const before = calls.filter(reads).length;
     click(setup?.querySelector("sb-bottom-bar-two-action .sb-bottom-bar__slot--secondary") ?? null);
     await flush();
     await flush();
     expect(shell.route).toBe("cluster");
-    expect(calls.filter((command) => command === "cluster_state").length).toBeGreaterThan(before);
+    expect(calls.filter(reads).length).toBeGreaterThan(before);
 
     // The cluster screen kept its own origin (Settings): returning from setup
     // is not a new origin.

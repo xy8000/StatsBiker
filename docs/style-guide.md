@@ -576,6 +576,14 @@ Rules:
    carried by movement alone.
 5. Metric values update on sample arrival (NFR-09), unanimated, so a number is
    never mid-tween when the athlete reads it against the target.
+6. **One busy ring, shared.** Background work draws the shared `.sb-spinner`
+   (`ui/src/lib/spinner.css`, issue 499): a 16 px (`space.4`) box with a 2 px
+   ring (`color.border.subtle`, brand head on top), one turn in 4 ×
+   `motion.slow` = 960 ms, `transform` only. A screen positions and gates it
+   through its slot class and never draws its own ring or keyframe. Reduced
+   motion freezes it on the resting picture (`base.css`), so the word beside
+   the ring always carries the state: Pair `Scanning`, the Sync state word,
+   Cluster `Scanning` in `NEARBY`.
 
 ---
 
@@ -980,6 +988,15 @@ reconciled (open follow-up).
    is 15/600 as an `h3`, never a second overline. A value that is edited in a dialog is
    a card; a single status line with one action is a `pref-row-phone` / `pref-row-wide`
    row and the row itself is the control (09 Settings, DSN-08 decision 1; #497).
+8. **The busy ring is one class, not a per-screen twin.** `.sb-spinner`
+   (`ui/src/lib/spinner.css`, issue 499) is the one ring for Pair (`Scan sources`
+   row, device tile, sheet primary), the Sync destination line and the Cluster
+   `NEARBY` scanning line; the screen's slot class (`sb-screen-pair__spinner`,
+   `sb-screen-sync__spinner`) only positions and gates it. The ring lives under
+   `ui/src/lib/` (like `button.ts`, `switch.ts`, `prefRow.ts`) because the
+   component-coverage gate admits only Penpot contract codeNames under
+   `ui/src/components/`; the master `cmp / spinner` is an open item while Penpot
+   is off (`penpot/master-gaps.md`).
 
 A new pattern that has no component is added to `COMPONENTS` first and recorded
 in the component contract; no screen introduces the first copy.

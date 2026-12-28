@@ -4,8 +4,11 @@
 //
 //   - the six-width NFR-63 gate on every cluster fixture set: `cluster`,
 //     `cluster-empty`, `cluster-pairing`, `cluster-connected`,
-//     `cluster-refused`, `cluster-permission` (no horizontal overflow, no
-//     clipped text, every control >= 44 px);
+//     `cluster-refused`, `cluster-scanning`, `cluster-permission` (no horizontal
+//     overflow, no clipped text, every control >= 44 px);
+//   - issue 499: the `NEARBY` scanning line carries the shared `.sb-spinner`
+//     ring and the word `Scanning`, and swaps to the empty note in the same
+//     slot (no layout shift at 390 and 1440);
 //   - issue 493: the permission-caused error offers the jump to the Setup
 //     permission rows beside Retry, lands on them and Back returns;
 //   - wide: `Cluster` header, the `settings` rail item lit, the 1156 content
@@ -40,6 +43,7 @@ const FIXTURES = [
   "cluster-pairing",
   "cluster-connected",
   "cluster-refused",
+  "cluster-scanning",
   "cluster-permission"
 ] as const;
 
@@ -189,6 +193,59 @@ test("the compact cluster screen pairs with the six-cell code dialog", async ({ 
   await expect(screen.locator("sb-dialog-shell")).toHaveCount(0);
   // The stateful fixture moved Tab S6 into PAIRED DEVICES.
   await expect(screen.locator('.sb-screen-cluster__row[data-kind="paired"]')).toHaveCount(2);
+  expect(errors).toEqual([]);
+});
+
+test("the NEARBY scanning line shows the shared ring and the word and swaps to the note without a layout shift (issue 499)", async ({
+  page
+}) => {
+  const errors = watchErrors(page);
+
+  for (const width of [390, 1440] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/?route=cluster&fixture=cluster-scanning");
+    const screen = page.locator("sb-screen-cluster");
+    const scan = screen.locator(".sb-screen-cluster__scan");
+    await expect(scan).toBeVisible();
+    await expect(scan).toHaveText("Scanning");
+    await expect(scan.locator(".sb-spinner")).toHaveAttribute("aria-hidden", "true");
+    await expect(screen.locator(".sb-screen-cluster__empty")).toBeHidden();
+    await expect(screen.locator(".sb-screen-cluster__nearby-list")).toBeHidden();
+
+    // The ring turns from the shared sheet: one animation, named `sb-spin`.
+    const running = await scan.locator(".sb-spinner").evaluate((element) => ({
+      name: getComputedStyle(element).animationName,
+      moving: element.getAnimations().some((entry) => entry.playState === "running")
+    }));
+    expect(running).toEqual({ name: "sb-spin", moving: true });
+
+    // Measured inside the NEARBY section, so the shell header above cannot
+    // shift the numbers between the two sets.
+    const scanBox = await scan.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      const section = element.closest("section")?.getBoundingClientRect() ?? box;
+      return { top: box.top - section.top, height: box.height };
+    });
+
+    await page.goto("/?route=cluster&fixture=cluster-empty");
+    const note = screen.locator(".sb-screen-cluster__empty");
+    await expect(note).toBeVisible();
+    await expect(note).toHaveText("No other StatsBiker device on this WLAN yet.");
+    await expect(screen.locator(".sb-screen-cluster__scan")).toBeHidden();
+    const noteBox = await note.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      const section = element.closest("section")?.getBoundingClientRect() ?? box;
+      return { top: box.top - section.top, height: box.height };
+    });
+
+    // One line, 18 px, in the same slot in both states: the switch moves
+    // nothing (style-guide §11 rule 2).
+    expect(scanBox.height).toBeCloseTo(18, 0);
+    expect(noteBox.height).toBeCloseTo(18, 0);
+    expect(scanBox.top).toBeCloseTo(noteBox.top, 0);
+    await assertLayout(page, `cluster empty set at ${width} px`);
+  }
+
   expect(errors).toEqual([]);
 });
 
