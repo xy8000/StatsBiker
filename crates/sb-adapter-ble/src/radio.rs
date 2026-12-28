@@ -107,19 +107,29 @@ pub trait Radio: Send + Sync {
     fn reset(&self) -> RadioFuture<'_, ()>;
 }
 
-/// Map a `btleplug` error at the edge, exactly as the adapter did before the
-/// seam (an adapter's native error never surfaces above it). OS busy /
-/// permission / authentication refusals are classified as Bluetooth
-/// contention (#286) instead of a raw string.
+/// Map a `btleplug` error at the edge into one word of the shared failure
+/// vocabulary (DEV-01, PLT-19, F3): the typed refusals directly, every other
+/// error through the text classifier. `btleplug`'s own text never becomes the
+/// message an athlete reads — it is kept as the diagnostic detail only
+/// (PLT-25), and the reason word is what the notice and the DTO answer with.
 #[cfg(feature = "ble")]
 fn bt_error(error: btleplug::Error) -> PortError {
-    if matches!(error, btleplug::Error::PermissionDenied) {
-        return PortError::Busy("access denied");
+    use sb_domain::DeviceFailure;
+    let detail = error.to_string();
+    let reason = match &error {
+        btleplug::Error::PermissionDenied => DeviceFailure::PermissionDenied,
+        btleplug::Error::DeviceNotFound => DeviceFailure::NotFound,
+        btleplug::Error::NoAdapterAvailable => DeviceFailure::NoAdapter,
+        btleplug::Error::NotSupported(_) | btleplug::Error::NoSuchCharacteristic => {
+            DeviceFailure::Unsupported
+        }
+        btleplug::Error::TimedOut(_) => DeviceFailure::Timeout,
+        _ => crate::classify_failure(&detail),
+    };
+    PortError::Device {
+        reason,
+        detail: Some(detail),
     }
-    if let Some(reason) = crate::classify_contention(&error.to_string()) {
-        return PortError::Busy(reason);
-    }
-    PortError::Disconnected(format!("ble: {error}"))
 }
 
 #[cfg(feature = "ble")]
@@ -1439,5 +1449,98 @@ mod fake {
             }
             ready(Ok(()))
         }
+    }
+}
+
+/// The edge mapping `bt_error` (DEV-01, PLT-19, F3): technical evidence over
+/// `btleplug::Error` values — the fachliche rule itself is proved in
+/// `sb-domain` (`device_failure`) and `sb-ports` (`error_failure_reason`).
+#[cfg(all(test, feature = "ble"))]
+mod tests {
+    use super::bt_error;
+    use sb_domain::DeviceFailure;
+    use sb_ports::PortError;
+    use std::time::Duration;
+
+    /// DEV-01: every typed `btleplug` refusal answers its vocabulary word.
+    #[test]
+    fn dev01_bt_error_maps_every_typed_refusal_to_the_shared_vocabulary() {
+        let cases: [(btleplug::Error, DeviceFailure); 6] = [
+            (
+                btleplug::Error::PermissionDenied,
+                DeviceFailure::PermissionDenied,
+            ),
+            (btleplug::Error::DeviceNotFound, DeviceFailure::NotFound),
+            (
+                btleplug::Error::NoAdapterAvailable,
+                DeviceFailure::NoAdapter,
+            ),
+            (
+                btleplug::Error::NotSupported("ftms".into()),
+                DeviceFailure::Unsupported,
+            ),
+            (
+                btleplug::Error::NoSuchCharacteristic,
+                DeviceFailure::Unsupported,
+            ),
+            (
+                btleplug::Error::TimedOut(Duration::from_secs(30)),
+                DeviceFailure::Timeout,
+            ),
+        ];
+        for (error, reason) in cases {
+            let port = bt_error(error);
+            assert_eq!(port.failure_reason(), Some(reason));
+            assert!(
+                port.diagnostic_detail().is_some(),
+                "the stack text stays as a diagnostic detail"
+            );
+        }
+    }
+
+    /// DEV-01: the stack's own text of an unnamed error is classified; a
+    /// message that proves nothing answers `unknown`.
+    #[test]
+    fn dev01_bt_error_classifies_the_stack_text_of_an_unnamed_error() {
+        let named =
+            |text: &str| bt_error(btleplug::Error::RuntimeError(text.to_owned())).failure_reason();
+        assert_eq!(
+            named("org.bluez.Error.InProgress"),
+            Some(DeviceFailure::BusyOtherProgram)
+        );
+        assert_eq!(
+            named("org.bluez.Error.NotPermitted"),
+            Some(DeviceFailure::PermissionDenied)
+        );
+        assert_eq!(
+            named("No free connection slot"),
+            Some(DeviceFailure::OutOfSlots)
+        );
+        assert_eq!(
+            bt_error(btleplug::Error::NotConnected).failure_reason(),
+            Some(DeviceFailure::Unknown)
+        );
+    }
+
+    /// PLT-19 / F3: a BlueZ D-Bus error never surfaces its raw text — the
+    /// reason word, the copy key and the message are the vocabulary's, and
+    /// the raw text is only the diagnostic detail the DTO never quotes.
+    #[test]
+    fn a_bluez_dbus_error_never_surfaces_its_raw_text_in_the_dto_reason() {
+        let raw = "D-Bus error: org.bluez.Error.Failed: No such object";
+        let error = bt_error(btleplug::Error::Other(raw.into()));
+        let reason = error.failure_reason().expect("a named reason");
+        assert_eq!(reason, DeviceFailure::NotFound);
+        assert_eq!(reason.word(), "notFound");
+        assert_eq!(reason.copy_key(), "screens.pair.reason.notFound");
+        assert_eq!(error.to_string(), reason.sentence());
+        assert!(!error.to_string().contains("D-Bus"));
+        assert!(!error.to_string().contains("org.bluez"));
+        assert!(!reason.copy_key().contains("D-Bus"));
+        assert_eq!(error.diagnostic_detail(), Some(raw));
+        // The DTO shape sb-ipc builds from exactly this pair (word + sentence
+        // + retry rule) carries no raw text in any field it words.
+        assert!(!reason.sentence().contains("No such object"));
+        assert!(matches!(error, PortError::Device { .. }));
     }
 }

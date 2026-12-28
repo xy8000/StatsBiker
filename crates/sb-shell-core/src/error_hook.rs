@@ -132,6 +132,21 @@ pub fn record_start_error(error: &str) -> bool {
     errors::write_timestamped_report(dir, "start-error", epoch, &text).is_ok()
 }
 
+/// Record one failed connect, scan or pair with the adapter's own OS text
+/// (PLT-25, F3): the athlete reads the named reason sentence while the raw
+/// text stays explainable without a terminal on the Diagnostics → Error
+/// reports screen (`device-failure-<epoch>.txt`, kind `report`). Returns
+/// whether a report was written: with no error-report directory resolved (a
+/// test binary, a failure before `setup` ran) it is a silent no-op.
+pub fn record_device_failure(device: &str, reason: &str, detail: &str) -> bool {
+    let Some(dir) = error_dir() else {
+        return false;
+    };
+    let epoch = errors::epoch_ms(SystemTime::now());
+    let text = errors::device_failure_report(epoch, device, reason, detail);
+    errors::write_timestamped_report(dir, "device-failure", epoch, &text).is_ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

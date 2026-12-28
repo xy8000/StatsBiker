@@ -120,32 +120,57 @@ pub fn ride_state(ride: &sb_app::RideSession<'_>) -> RideStateDto {
 
 /// An error as the UI receives it. `retryable` is decided by the application
 /// layer, so the UI never learns what a `PortError` is.
+///
+/// A connect, scan or pair failure also answers the named reason word (F3,
+/// DEV-01, PLT-19) and the copy key of its reason line: the UI reads
+/// `copyKey` from the string table (one key per word) and never prints an OS
+/// error text. `reason` and `copyKey` are absent on every other error.
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
 pub struct ErrorDto {
     pub message: String,
     pub retryable: bool,
+    #[ts(optional = nullable)]
+    pub reason: Option<String>,
+    #[ts(optional = nullable)]
+    pub copy_key: Option<String>,
 }
 
 impl From<&sb_app::AppError> for ErrorDto {
     fn from(e: &sb_app::AppError) -> Self {
-        // #286: an OS-classified Bluetooth contention refusal is worded for
-        // the athlete (honest "may be another program", never a proof) and
-        // stays retryable — the same sentence the device note carries.
+        // F3 (DEV-01, PLT-19): a connect, scan or pair failure answers the
+        // named reason word, its copy key and the vocabulary's English
+        // sentence — the adapter's own OS text never reaches this DTO.
         if let sb_app::AppError::Port(port) = e
-            && port.is_contention()
+            && let Some(reason) = port.failure_reason()
         {
             return Self {
-                message: "Bluetooth is busy — another program may be using this device. \
-                              Close it and try again."
-                    .to_owned(),
-                retryable: true,
+                message: reason.sentence().to_owned(),
+                retryable: !port.is_permanent(),
+                reason: Some(reason.word().to_owned()),
+                copy_key: Some(reason.copy_key().to_owned()),
             };
         }
         Self {
             message: e.to_string(),
             retryable: e.is_retryable(),
+            reason: None,
+            copy_key: None,
+        }
+    }
+}
+
+impl From<sb_domain::DeviceFailure> for ErrorDto {
+    /// The one answer of a named device failure (F3, DEV-01, PLT-19): the
+    /// word, its copy key, the English sentence and the retry rule of the
+    /// vocabulary — the shell's own bounded-wait timeout answers with this.
+    fn from(reason: sb_domain::DeviceFailure) -> Self {
+        Self {
+            message: reason.sentence().to_owned(),
+            retryable: reason.retryable(),
+            reason: Some(reason.word().to_owned()),
+            copy_key: Some(reason.copy_key().to_owned()),
         }
     }
 }

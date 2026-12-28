@@ -46,8 +46,9 @@ use sb_app::{
     preselect_workout, reconnect_order, record_last_ridden, upload_finalised_ride,
 };
 use sb_domain::{
-    CalendarDate, ControlMode, DeviceId, DeviceRole, ExportFormat, Metric, NoticeAction, RideId,
-    SourcePriority, external_id, projected_ride_sync_word, remote_check_due, summarize_ride,
+    CalendarDate, ControlMode, DeviceFailure, DeviceId, DeviceRole, ExportFormat, Metric,
+    NoticeAction, RideId, SourcePriority, external_id, projected_ride_sync_word, remote_check_due,
+    summarize_ride,
 };
 use sb_ipc::{
     AthleteSettingsDto, AthleteValuesDto, BackupPreviewDto, BackupResultDto, ClusterStateDto,
@@ -284,6 +285,8 @@ fn to_error(error: &AppError) -> ErrorDto {
         && message.starts_with("sample sequence ")
     {
         return ErrorDto {
+            reason: None,
+            copy_key: None,
                 message: "this ride is being recorded by another StatsBiker window — the sample was not written"
                     .to_owned(),
                 retryable: false,
@@ -305,6 +308,8 @@ fn parse_sync_destination(word: &str) -> Result<SyncDestination, ErrorDto> {
 
 fn message_error(message: impl Into<String>) -> ErrorDto {
     ErrorDto {
+        reason: None,
+        copy_key: None,
         message: message.into(),
         retryable: false,
     }
@@ -312,6 +317,18 @@ fn message_error(message: impl Into<String>) -> ErrorDto {
 
 fn port_error(error: PortError) -> ErrorDto {
     ErrorDto::from(&AppError::Port(error))
+}
+
+/// Record the adapter's own OS text of a failed pair or connect for the
+/// diagnostics (PLT-25, F3): the athlete reads the vocabulary's reason
+/// sentence, the raw text stays explainable without a terminal.
+fn record_device_failure(device_id: &str, error: &PortError) {
+    if let Some(detail) = error.diagnostic_detail() {
+        let reason = error
+            .failure_reason()
+            .map_or("unknown", DeviceFailure::word);
+        crate::error_hook::record_device_failure(device_id, reason, detail);
+    }
 }
 
 /// Borrow the three ports of one session call out of the runtime.
@@ -2599,6 +2616,8 @@ impl Lane {
         ErrorDto {
             message,
             retryable: true,
+            reason: None,
+            copy_key: None,
         }
     }
 
@@ -2607,6 +2626,8 @@ impl Lane {
     fn stopped_error(&self, name: &'static str) -> ErrorDto {
         let running = self.current_job();
         ErrorDto {
+            reason: None,
+            copy_key: None,
             message: format!(
                 "the session lane stopped while running job '{running}' (call '{name}')"
             ),
@@ -5334,6 +5355,8 @@ impl Shell {
             .cloned()
         else {
             return Err(ErrorDto {
+                reason: None,
+                copy_key: None,
                 message: format!("no trainer answered discovery within {timeout_ms} ms"),
                 retryable: true,
             });
@@ -5356,6 +5379,8 @@ impl Shell {
     pub fn scan_devices(&self, timeout_ms: u64) -> Result<ScanResultDto, ErrorDto> {
         let Some(_claim) = self.scan_slot.acquire() else {
             return Err(ErrorDto {
+                reason: None,
+                copy_key: None,
                 message: "a device scan is already running".to_owned(),
                 retryable: true,
             });
@@ -5411,6 +5436,15 @@ impl Shell {
         self.app_exit.leave_app()
     }
 
+    /// `pair_device { deviceId }` (BE-48, DEV-01, DEV-02, DEV-11, device report
+    /// F1/F3).
+    ///
+    /// The connect and the FTMS control request run on the device lane (one
+    /// connect owner, F1) and both waits are bounded: a pair the lane does not
+    /// answer in time answers the named `timeout` reason instead of an endless
+    /// spinner. A failed connect answers the vocabulary word the adapter
+    /// classified (DEV-01, PLT-19) and its raw OS text goes to the diagnostics
+    /// report only (PLT-25).
     pub fn pair_device(&self, device_id: &str) -> Result<DevicesDto, ErrorDto> {
         self.scan_cancel.cancel();
         let id = DeviceId::new(device_id);
@@ -5418,6 +5452,9 @@ impl Shell {
         // the pairing waits for the lane's answer, never on the access mutex
         // behind a remembered connect.
         let connected = self.io.connect_on_lane(id.clone());
+        if let Err(error) = &connected {
+            record_device_failure(device_id, error);
+        }
         let needs_control = {
             let id = id.clone();
             self.lane
@@ -5431,7 +5468,11 @@ impl Shell {
                 })??
         };
         let control = if needs_control {
-            self.io.request_control_on_lane()
+            let control = self.io.request_control_on_lane();
+            if let Err(error) = &control {
+                record_device_failure(device_id, error);
+            }
+            control
         } else {
             Ok(())
         };

@@ -90,6 +90,18 @@ pub fn start_error_report(epoch: u64, error: &str) -> String {
     )
 }
 
+/// The text of one failed connect, scan or pair report
+/// (`device-failure-<epoch>.txt`, F3): the device, the vocabulary's reason
+/// word and the adapter's own OS text. This report is the one place that text
+/// is kept, so a failure stays explainable without a terminal (PLT-25) while
+/// the athlete reads the reason sentence only.
+pub fn device_failure_report(epoch: u64, device: &str, reason: &str, detail: &str) -> String {
+    format!(
+        "kind: {ERROR_KIND_REPORT}\ntimestamp: {epoch}\ndevice: {device}\n\
+         reason: {reason}\ndetail: {detail}\n"
+    )
+}
+
 /// Write `<stem>.txt` holding `text` into `dir` and prune the directory to
 /// the cap ([`MAX_REPORT_FILES`] files and [`MAX_REPORT_BYTES`] bytes, oldest
 /// deleted first). Creates the directory when it does not exist yet.

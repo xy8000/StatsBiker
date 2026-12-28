@@ -72,6 +72,8 @@ pub fn run<R: tauri::Runtime>(context: tauri::Context<R>) -> tauri::Result<()> {
             let startup = match data_dir {
                 Ok(dir) => startup::Startup::open_bounded(dir, startup::STARTUP_BUDGET),
                 Err(error) => startup::Startup::Failed(sb_ipc::ErrorDto {
+                    reason: None,
+                    copy_key: None,
                     message: format!("the platform has no application data directory: {error}"),
                     retryable: false,
                 }),
