@@ -8,6 +8,27 @@ footer also name.
 
 <!-- Entries are prepended below this line by the release workflow. -->
 
+## v0.1.24 — 2026-12-28
+
+### Features
+
+- **cluster**: show the scanning state in NEARBY with the shared busy ring (#499) (`062e2c4b`)
+- **cluster**: carry the discovery state in snapshot, view and DTO (#499) (`0311bd4b`)
+- **ui**: Settings hub in five sections with pref rows (#497) (`5048b426`)
+- **ui**: label the localNetwork capability row in Diagnostics (#494) (`21af4f03`)
+- **diagnostics**: add the localNetwork capability row for the cluster's LAN discovery (#494) (`5058b059`)
+
+### Fixes
+
+- **ui**: stack the phone header subtitle under the title (issue 495) (`e1bb37fe`)
+- **ui**: write the issue number without a hash in UI comments (token lint) (`3ae87f3c`)
+- **cluster**: offer the permission jump on the cluster error screen (#493) (`a53d1c3b`)
+- **cluster**: reopen the cluster service at runtime after a failed start (#492) (`e64074d6`)
+
+### Tests
+
+- **ui**: cover the Settings hub edge paths for the coverage gate (#497) (`d87f67e5`)
+- **shell**: the fresh sim probe reports localNetwork allowed (#494) (`0bff9452`)
 ## v0.1.23 — 2026-12-27
 
 ### Features
