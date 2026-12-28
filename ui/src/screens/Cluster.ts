@@ -7,7 +7,7 @@
 // sits inside the LaptopShell (1152 content column, `<sb-cluster-block>` with
 // the six-column `ClusterRowWide` rows and the `Pair a device` primary in the
 // shell footer); compact/medium renders the same sections with
-// `ScreenHeaderPhone` (`Cluster` / `on WLAN via mDNS · no server, no internet`),
+// `ScreenHeaderPhone` (`Cluster` / `on local network · no server, no internet`),
 // the 64 px `ClusterRowPhone` rows and one primary in the screen body.
 //
 // Sections in fixed order (plan §4.1): THIS DEVICE, NEARBY, PAIRED DEVICES,

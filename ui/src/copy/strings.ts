@@ -1150,7 +1150,7 @@ export const strings = {
       }
     },
     // Cluster-Sync-MVP (CLU-01, CLU-02, CLU-22, PLT-07, PLT-08, PLT-13,
-    // DSN-10, DSN-13; plan §4): the device-management surface on one WLAN —
+    // DSN-10, DSN-13; plan §4): the device-management surface on the local network —
     // THIS DEVICE, NEARBY, PAIRED DEVICES, REFUSED and WHAT TRUST MEANS, the
     // six-digit pairing code and the enter-the-code dialog. No server, no
     // account, no internet; the copy stays with the written DSN-10/DSN-13
@@ -1158,8 +1158,8 @@ export const strings = {
     cluster: {
       title: "Cluster",
       // DSN-10 header subtitle (2026-12-15, 41 chars: one line at 390).
-      subtitle: "on WLAN via mDNS · no server, no internet",
-      loading: "Looking for devices on this WLAN…",
+      subtitle: "on local network · no server, no internet",
+      loading: "Looking for devices on this local network…",
       error: {
         title: "Could not read the cluster state",
         retry: "Retry",
@@ -1176,7 +1176,7 @@ export const strings = {
         refused: "Refused",
         trust: "What trust means"
       },
-      emptyNearby: "No other StatsBiker device on this WLAN yet.",
+      emptyNearby: "No other StatsBiker device on this local network yet.",
       // The NEARBY status word while the core's always-on discovery look runs
       // (issue 499, issue 509; CLU-01): one state, one word — the same word Pair
       // uses for its scan window (`screens.pair.capability.scanning`).
@@ -1251,7 +1251,7 @@ export const strings = {
         only: "Only paired devices may connect — everything else is refused with a reason.",
         pin: "Both devices pin each other's key the first time a code is accepted.",
         unpair: "Unpairing stops the connection; the other device keeps its own data.",
-        lan: "No server, no account, no internet — both devices are on the same Wi-Fi.",
+        lan: "No server, no account, no internet — both devices are on the same local network.",
         mvp: "Rides and settings do not move yet — this is the trust and connection surface."
       }
     },

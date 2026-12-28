@@ -113,8 +113,8 @@ Quelle: DSN-10 (Cluster-Screen, Header-Wortlaut, Zeilen-Geometrie) + DSN-13 (Pai
 
 - Routenname **`cluster`** (wide + kompakt, wie `devices`/`sync`), in `ui/src/screens/screen.ts` (`RouteName`), `ui/src/app.ts` (`ROUTE_TABLE`, `SCREENS`, `WIDE_ROUTES`, `WIDE_NAV_BY_ROUTE` = `settings`, `WIDE_TITLE_KEYS` = `Cluster`, `WIDE_BACK_ROUTES` + `cluster`).
 - Dateien: `ui/src/screens/Cluster.ts`, `ui/src/screens/Cluster.css`, `ui/src/screens/Cluster.test.ts`.
-- Header kompakt (DSN-10-Wortlaut): **`Cluster`** / **`on WLAN via mDNS · no server, no internet`**.
-- Header wide: Titel `Cluster`, Untertitel `on WLAN via mDNS · no server, no internet`.
+- Header kompakt (DSN-10-Wortlaut): **`Cluster`** / **`on local network · no server, no internet`**.
+- Header wide: Titel `Cluster`, Untertitel `on local network · no server, no internet`.
 - Abschnitte in dieser Reihenfolge, als `SectionLabel` mit 1-px-Regel:
   1. **`THIS DEVICE`** — Name, Kurz-ID, Plattform, Transport, `this device`.
   2. **`NEARBY`** — jedes per mDNS gefundene Gerät; Aktion `Pair…` (wenn ungepaart), `Connect`/`Disconnect` (wenn gepaart).
@@ -125,7 +125,7 @@ Quelle: DSN-10 (Cluster-Screen, Header-Wortlaut, Zeilen-Geometrie) + DSN-13 (Pai
      - `Only paired devices may connect — everything else is refused with a reason.`
      - `Both devices pin each other's key the first time a code is accepted.`
      - `Unpairing stops the connection; the other device keeps its own data.`
-     - `No server, no account, no internet — both devices are on the same Wi-Fi.`
+     - `No server, no account, no internet — both devices are on the same local network.`
      - Bei MVP-Cut zusätzlich: `Rides and settings do not move yet — this is the trust and connection surface.`
 
 ### 4.2 Komponenten
@@ -137,7 +137,7 @@ Quelle: DSN-10 (Cluster-Screen, Header-Wortlaut, Zeilen-Geometrie) + DSN-13 (Pai
 
 ### 4.3 Settings-Einstieg
 
-- Eine `SettingsCard` nach derselben Vorlage wie die Devices- und Sync-Karten, in **beiden** Breiten: Label `Cluster`, Wert z. B. `2 paired · 1 nearby` (aus `cluster_state()`, tolerant: Fehlt der Command, bleibt die Karte verborgen — gleiche Regel wie die Sync-Karte), Caption `on WLAN via mDNS · no server, no internet`, Action-Button `Action` mit **`action-name="openCluster"`**; der Handler navigiert auf Route `cluster`.
+- Eine `SettingsCard` nach derselben Vorlage wie die Devices- und Sync-Karten, in **beiden** Breiten: Label `Cluster`, Wert z. B. `2 paired · 1 nearby` (aus `cluster_state()`, tolerant: Fehlt der Command, bleibt die Karte verborgen — gleiche Regel wie die Sync-Karte), Caption `on local network · no server, no internet`, Action-Button `Action` mit **`action-name="openCluster"`**; der Handler navigiert auf Route `cluster`.
 - Der Einstieg erscheint in `Settings.ts` sowohl im wide Settings-Block (`L07`) als auch im kompakten (`09`).
 
 ### 4.4 Pairing-Oberfläche (DSN-13)
@@ -147,7 +147,7 @@ Quelle: DSN-10 (Cluster-Screen, Header-Wortlaut, Zeilen-Geometrie) + DSN-13 (Pai
 - **Ablehnung**: `NoticeDialog` `Cannot join — data version` (oder `— protocol version`), Text mit beiden Versionen, `Nothing was written · your store stays usable`, ein `Close`. Die Entscheidung fällt am `pairingOutcome` (`refused` + `reason`), nicht an einem Fehlertext.
 - **`PAIRED DEVICES`**: je Zeile `Unpair` auf der Zeile (rechts), Zustandswort `connected` / `not reachable`; `not reachable`, wenn `lastSeenAgeMs` > 3000 oder keine Verbindung.
 - **`REFUSED`-Zeilen**: Gerät, `askedAtMs` als Uhrzeit (24-h), Grund (`not in the trust list`, `code expired`, `code cancelled`, `protocol version`, `data version`).
-- **Zustände**: leer (`EmptyState` `No other devices on this Wi-Fi yet.` + `Pairing code`-Aktion), laden (erster `cluster_state()`-Aufruf ausstehend), Fehler (`Notice`/Textzeile mit dem `ErrorDto.message`, Karte bleibt bedienbar), gefüllt. Pairing-Ergebnis als `pairingOutcome` (falscher Code + verbleibende Versuche, abgelaufen, abgebrochen, abgelehnt mit Grund) — kein Raten aus Fehlertexten.
+- **Zustände**: leer (`EmptyState` `No other StatsBiker device on this local network yet.` + `Pairing code`-Aktion), laden (erster `cluster_state()`-Aufruf ausstehend), Fehler (`Notice`/Textzeile mit dem `ErrorDto.message`, Karte bleibt bedienbar), gefüllt. Pairing-Ergebnis als `pairingOutcome` (falscher Code + verbleibende Versuche, abgelaufen, abgebrochen, abgelehnt mit Grund) — kein Raten aus Fehlertexten.
 - **Keine Cluster-Peers im BLE-`Devices`-Screen** (DSN-10/CLU-19): `Devices.ts` bleibt unberührt.
 
 ### 4.5 Beleg (Messwerte liefert Karte 3, nicht dieser Plan)
@@ -449,7 +449,7 @@ Die Kanten sind echte Abhängigkeiten (`2←1`, `3←2`, `4←3`, `5←4`), kein
 | **`mdns-sd 0.23.1` jünger als die §13.3-Zeile (0.22.1)** | Abweichung zur Requirements-Tabelle | dokumentiert in §5.3; die §13.3-Tabelle bleibt unverändert; `check-licences.py` meldet den Kandidaten weiter ohne Fehler |
 | **Zwei-Knoten-Test mit Loopback-Sockets in CI** | Sandbox-Runner können `bind` auf 47820 verbieten | Test bindet `127.0.0.1:0` (OS-Port), kein Multicast, kein externer Verkehr; schlägt der Loopback-Bind in CI fehl, läuft derselbe Test über den `FakeClusterLink` (in-process) und der Socket-Test bleibt lokal/auf dem Gerät |
 | **Kompakte 320-px-Breite** | DSN-10 nennt 320 als kritische Breite (Subtitle-Wrap) | Sechs-Breiten-Gate deckt 390…1920; Header-Wortlaut ist der 41-Zeichen-Text aus DSN-10 (2026-12-15) und damit bei 390 einzeilig |
-| **Gastnetz/Client-Isolation** | WLAN blockiert Peer-to-Peer, obwohl beide „im LAN“ sind | Checkliste §6.4 Punkt 1; Fehlertext nennt „both devices on the same Wi-Fi“ |
+| **Gastnetz/Client-Isolation** | WLAN blockiert Peer-to-Peer, obwohl beide „im LAN“ sind | Checkliste §6.4 Punkt 1; Fehlertext nennt „both devices on the same local network“ |
 | **Zwei Geräte, ein Identitätsrestore** | Ein Backup-Restore darf keine Geräteidentität klonen | Exclusion §9.2 (Karte 2) + Test: frischer Store nach Restore erhält eine neue Identität |
 
 ### 7.4 Firewall-/Netzwerk-Hinweis für den Operator (Laptop)
