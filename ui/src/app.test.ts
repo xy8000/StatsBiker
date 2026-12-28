@@ -374,6 +374,7 @@ describe("app shell routes", () => {
       missingCharacteristics: [],
       readOnlyReason: null,
       contention: null,
+      connectionLimit: null,
       ready: true
     };
     const calls: string[] = [];

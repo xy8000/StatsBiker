@@ -76,6 +76,11 @@ pub struct DeviceEntry {
     /// A Bluetooth contention observation for this device (#286), cleared on
     /// the next successful connect.
     pub contention: Option<BleContention>,
+    /// The adapter's connection limit as the last refusal named it (DEV-14,
+    /// device report F4): `Some` after a connect the adapter refused because
+    /// it cannot hold another link, cleared by the next successful connect.
+    /// The device line prints `connection_limit.sentence()`.
+    pub connection_limit: Option<sb_domain::ConnectionLimit>,
 }
 
 impl DeviceEntry {
@@ -449,6 +454,7 @@ impl DeviceRegistry {
             kind,
             rssi,
             contention: None,
+            connection_limit: None,
         });
         self.entries.last().expect("just pushed")
     }
@@ -458,6 +464,19 @@ impl DeviceRegistry {
     pub fn set_contention(&mut self, id: &DeviceId, contention: Option<BleContention>) {
         if let Some(entry) = self.entries.iter_mut().find(|entry| &entry.id == id) {
             entry.contention = contention;
+        }
+    }
+
+    /// Record (or clear) the adapter's connection-limit sentence of one device
+    /// (DEV-14, device report F4). Unknown ids are ignored: only a listed
+    /// device carries the sentence.
+    pub fn set_connection_limit(
+        &mut self,
+        id: &DeviceId,
+        limit: Option<sb_domain::ConnectionLimit>,
+    ) {
+        if let Some(entry) = self.entries.iter_mut().find(|entry| &entry.id == id) {
+            entry.connection_limit = limit;
         }
     }
 
@@ -691,6 +710,8 @@ impl DeviceRegistry {
             .position(|entry| &entry.id == id)
             .expect("the entry exists after register/transition");
         self.entries[index].capabilities = *capabilities;
+        // A link the adapter took is no limit refusal any more (DEV-14, F4).
+        self.entries[index].connection_limit = None;
         if advertised.is_none() {
             // A connect with no scan before it (a remembered device or a
             // direct add) answers the kind from the capabilities the device

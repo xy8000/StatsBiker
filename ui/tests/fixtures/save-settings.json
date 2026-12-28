@@ -161,6 +161,7 @@
         "missingCharacteristics": [],
         "readOnlyReason": null,
         "contention": null,
+        "connectionLimit": null,
         "ready": true
       },
       {
@@ -178,6 +179,7 @@
         "missingCharacteristics": [],
         "readOnlyReason": null,
         "contention": null,
+        "connectionLimit": null,
         "ready": true
       }
     ],

@@ -188,6 +188,9 @@ impl SessionHost {
                 Ok(entry)
             }
             Err(error) => {
+                // DEV-14 (F4): a limit refusal names the adapter limit on the
+                // device line; a pair failure writes no contention note.
+                self.note_connection_limit(device_id, &error);
                 if let Some(state) = self.devices().get(device_id).map(|entry| entry.state) {
                     if matches!(state, DeviceState::Idle | DeviceState::Scanning) {
                         let _ = self.devices_mut().transition(

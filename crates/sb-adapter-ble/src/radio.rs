@@ -714,6 +714,10 @@ mod fake {
         /// whose connect fails with this error while the adapter itself is
         /// healthy — a BlueZ cached, absent device timing out on its connect.
         connect_errors: HashMap<String, PortError>,
+        /// The number of simultaneous links this scripted controller can hold
+        /// (`limit_connection_slots`, DEV-14, F4): once that many links are
+        /// up, `connect` refuses another with the stack's own limit refusal.
+        connection_slots: Option<usize>,
     }
 
     impl FakeState {
@@ -878,6 +882,14 @@ mod fake {
                 .insert(device.to_string(), error);
         }
 
+        /// This scripted controller holds at most `max` simultaneous links
+        /// (DEV-14, device report F4): a connect beyond that is refused the
+        /// way a real controller refuses it — the HCI *Connection Limit
+        /// Exceeded* (0x09) wording through the adapter's own text classifier.
+        pub fn limit_connection_slots(&self, max: usize) {
+            self.state.lock().expect("fake radio").connection_slots = Some(max);
+        }
+
         /// The device stops notifying while its link stays up: no
         /// `Disconnected` event, no samples (a silent drop, the log's flap
         /// case).
@@ -994,6 +1006,7 @@ mod fake {
                     stale_radio: false,
                     resets: 0,
                     connect_errors: HashMap::new(),
+                    connection_slots: None,
                 })),
             }
         }
@@ -1236,6 +1249,19 @@ mod fake {
         )
     }
 
+    /// The stack refusal a scripted controller answers when it is out of
+    /// connection slots (DEV-14, F4): the HCI *Connection Limit Exceeded*
+    /// (0x09) wording through the same classifier the production radio
+    /// applies, with the raw text kept as the diagnostic detail only.
+    fn connection_limit_refusal() -> PortError {
+        let detail =
+            "ble: D-Bus error: org.bluez.Error.Failed: Connection limit exceeded".to_owned();
+        PortError::Device {
+            reason: crate::classify_failure(&detail),
+            detail: Some(detail),
+        }
+    }
+
     impl Radio for FakeRadio {
         fn adapters(&self) -> RadioFuture<'_, usize> {
             ready(Ok(self.state.lock().expect("fake radio").adapters))
@@ -1278,6 +1304,19 @@ mod fake {
             }
             if state.device(device).is_none() || state.asleep.contains(device) {
                 return ready(Err(PortError::NotFound(device.to_string())));
+            }
+            // DEV-14 (F4): a controller that holds at most `max` links refuses
+            // another one with its own stack refusal — the links already up
+            // stay exactly as they are.
+            if let Some(max) = state.connection_slots {
+                let up = state
+                    .links
+                    .iter()
+                    .filter(|(id, link)| link.connected && id.as_str() != device)
+                    .count();
+                if up >= max {
+                    return ready(Err(connection_limit_refusal()));
+                }
             }
             let previous = state
                 .links

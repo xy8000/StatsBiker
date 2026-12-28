@@ -96,6 +96,7 @@ function line(overrides: Partial<DeviceLineDto> = {}): DeviceLineDto {
     missingCharacteristics: [],
     readOnlyReason: null,
     contention: null,
+    connectionLimit: null,
     ready: true,
     ...overrides
   };
@@ -2568,5 +2569,32 @@ describe("Devices Bluetooth contention note (issue 286)", () => {
     const note = cell?.querySelector(".sb-screen-devices__connection-note");
     expect(note?.textContent).toBe(t("common.bluetoothContention.busy"));
     expect(note?.getAttribute("data-contention")).toBe("busy");
+  });
+});
+
+describe("Devices adapter connection limit note (DEV-14 / F4)", () => {
+  it("prints the core's limit sentence on the refused device's line", async () => {
+    const limit =
+      "2 devices are connected and this Bluetooth adapter cannot hold another connection. Disconnect a device and try again.";
+    const refused = row(
+      {
+        id: "ble:mps",
+        name: "Fake MPS",
+        role: "power",
+        state: "lost",
+        ready: false,
+        contention: null,
+        connectionLimit: limit
+      },
+      "cyclingPower",
+      "good"
+    );
+    const world = deviceWorld(dtoWith([refused]));
+    const mounted = await mountScreen({ world });
+    const cell = mounted.screen.querySelector(".sb-screen-devices__connection-cell");
+    const note = cell?.querySelector(".sb-screen-devices__connection-note");
+    expect(note?.textContent).toBe(limit);
+    expect(note?.textContent).not.toContain("another program");
+    expect(note?.getAttribute("data-contention")).toBe("");
   });
 });

@@ -453,7 +453,25 @@ pub struct DeviceLineDto {
     /// `noAnswer` (a device that worked before failed repeatedly) — the UI
     /// says another program **may** be using it, never that one is.
     pub contention: Option<&'static str>,
+    /// The adapter's connection limit, as the sentence the device line prints
+    /// (DEV-14, device report F4): present after a connect the adapter refused
+    /// because it cannot hold another link, with the links observed at that
+    /// moment (and the maximum when the stack reported one). Absent on every
+    /// other line; it never blames another program.
+    pub connection_limit: Option<String>,
     pub ready: bool,
+}
+
+/// The one note a device line may carry: the Bluetooth contention suspicion
+/// (#286) and the adapter's connection-limit sentence (DEV-14, F4). Both are
+/// empty on a plain line.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DeviceNote {
+    /// The contention word (`busy`, `noAnswer`), when the adapter saw one.
+    pub contention: Option<&'static str>,
+    /// The adapter's connection-limit sentence, when the adapter refused the
+    /// link for want of a slot.
+    pub connection_limit: Option<String>,
 }
 
 /// Fill one [`DeviceLineDto`] from the capabilities a device reported at
@@ -467,7 +485,7 @@ pub fn device_line(
     state: &'static str,
     capabilities: &Capabilities,
     ready: bool,
-    contention: Option<&'static str>,
+    note: DeviceNote,
 ) -> DeviceLineDto {
     let read_only_reason = if capabilities.control {
         None
@@ -498,7 +516,8 @@ pub fn device_line(
             .map(|missing| missing.word().to_owned())
             .collect(),
         read_only_reason,
-        contention,
+        contention: note.contention,
+        connection_limit: note.connection_limit,
         ready,
     }
 }
@@ -517,7 +536,13 @@ pub fn device_entry_line(entry: &sb_app::DeviceEntry) -> DeviceLineDto {
         device_state_name(entry.state),
         &entry.capabilities,
         entry.ready(),
-        entry.contention.map(sb_app::BleContention::word),
+        DeviceNote {
+            contention: entry.contention.map(sb_app::BleContention::word),
+            connection_limit: entry
+                .connection_limit
+                .as_ref()
+                .map(sb_domain::ConnectionLimit::sentence),
+        },
     )
 }
 
@@ -2174,6 +2199,7 @@ fn ride_device_line(device: &RideDevice) -> DeviceLineDto {
         missing_characteristics: Vec::new(),
         read_only_reason: None,
         contention: None,
+        connection_limit: None,
         ready: true,
     }
 }
