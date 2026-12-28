@@ -26,6 +26,19 @@ afterEach(() => {
 });
 
 describe("StatTrio rendering", () => {
+  it("treats a null cell text as empty and hides that line", async () => {
+    const el = create(statTrioFixture);
+    await flush();
+
+    el.cell1Value = null as unknown as string;
+    await flush();
+    expect(el.cell1Value).toBe("");
+    expect(
+      el.querySelector<HTMLElement>('.sb-stat-trio__cell[data-cell="1"] .sb-stat-trio__value')
+        ?.hidden
+    ).toBe(true);
+  });
+
   it("renders three cells with label, value and sub each, in order", async () => {
     const el = create(statTrioFixture);
     await flush();

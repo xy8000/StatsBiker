@@ -46,6 +46,14 @@ describe("NoticeBadge rendering", () => {
     expect(el.getAttribute("data-tone")).toBe("danger");
   });
 
+  it("hides the count pill for a non-numeric count", async () => {
+    const el = create({ count: "abc" });
+    await flush();
+
+    expect(el.count).toBeNull();
+    expect(el.querySelector<HTMLElement>(".sb-notice-badge__count")?.hidden).toBe(true);
+  });
+
   it("defaults to the library Tone=warning with the pill and cleared token hidden", async () => {
     const el = create();
     await flush();

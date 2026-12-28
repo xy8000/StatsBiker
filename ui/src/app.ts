@@ -95,23 +95,21 @@ import * as Sync from "./screens/Sync";
 import * as Workout from "./screens/Workout";
 
 /**
- * The route table: each route and its static back edge. `settings` has no
- * fixed back edge (`null`): it is entered from Home's gear, the wide rail or
- * a later card's flow, so the shell resolves its back to the route settings
- * was entered from (`#settingsOrigin`, home when unknown) — "settings → back
- * where entered from". `freeRideStart` works the same way (`#freeRideOrigin`,
- * rideStart when unknown): the free-ride step is entered from the ride-start
- * screen or Home's Free ride entry, and its back chevron returns there.
- * `pair` (UI-32, BLE plan order 10) is the third origin-remembering route
- * (`#pairOrigin`, home when unknown): the Pair device surface is entered from
- * Settings, from the wide Devices `Add device` action and from the pre-ride
- * check's 3 + 1 line, and its back returns to that origin. `devices` is the
- * wide L08 Devices route behind the rail's `devices` item; its back edge is
- * home. `sync` (UI-36, v0.4 implementation plan order 19) is the fourth
- * origin-remembering route (`#syncOrigin`, home when unknown): the destination
- * sync surface is entered from Settings and returns there, and a direct boot
- * falls back to home — in the wide composition the back chevron walks the
- * same edge (home when no origin is known; the laptop's home is L01 Workouts).
+ * The route table: each route and its back edge. The nav/tab destinations
+ * carry the static edge `home`: `history`, `devices` (the wide L08 Devices
+ * route behind the rail's `devices` item), `choose` (the Workouts entry) and
+ * `settings` (UI-24). Settings' back is deterministic — never history-
+ * dependent (issue 510: the short-lived `#settingsOrigin` made Back land on
+ * the Pair surface, "Add device", after Settings was re-entered from `pair`).
+ * The flow steps entered from more than one surface carry `null` here and
+ * resolve their edge from the remembered origin (home when unknown):
+ * `freeRideStart` (`#freeRideOrigin`: rideStart or Home's Free ride entry),
+ * `pair` (UI-32, BLE plan order 10: `#pairOrigin` — Settings, the wide
+ * Devices `Add device` action and the pre-ride check's 3 + 1 line), `sync`
+ * (UI-36, v0.4 implementation plan order 19: `#syncOrigin`, Settings; in the
+ * wide composition the back chevron walks the same edge, the laptop's home is
+ * L01 Workouts), `audit`, `diagnostics`, `errorReports`, `setup` and `cluster`
+ * (each returns to its entry, which is Settings for the Settings cards).
  */
 export const ROUTE_TABLE: readonly {
   readonly name: RouteName;
@@ -123,7 +121,7 @@ export const ROUTE_TABLE: readonly {
   { name: "workout", back: "preRide" },
   { name: "summary", back: "home" },
   { name: "history", back: "home" },
-  { name: "settings", back: null },
+  { name: "settings", back: "home" },
   { name: "rideStart", back: "home" },
   { name: "freeRideStart", back: null },
   { name: "pair", back: null },
@@ -479,8 +477,6 @@ export class SbAppShell extends SbElement {
   // The last DTO the shell painted (poll, command answer or seed): a refusal
   // clears the pending intents and redraws the ride from it (review 280, D3).
   #lastSession: SessionStateDto | null = null;
-  // Settings' back edge is where it was entered from (UI-24).
-  #settingsOrigin: RouteName | null = null;
   // The free-ride step's back edge is where it was entered from (rideStart
   // or Home; v0.1.6 free-ride start step).
   #freeRideOrigin: RouteName | null = null;
@@ -558,22 +554,6 @@ export class SbAppShell extends SbElement {
     // A booted shell refuses an unknown route (navigate() only takes
     // RouteName); before boot the value is kept so boot can report it.
     if (this.#booted && !isRoute(next)) return;
-    // Entering settings remembers where from (UI-24: a later card can enter
-    // it from history too, UI-30 from anywhere); leaving and re-entering
-    // refreshes the origin. Returning from `sync` is not a new origin (issue 344):
-    // Settings → Sync → back → Settings must keep the origin Settings was
-    // entered from, or the Settings back chevron would bounce to Sync.
-    if (
-      next === "settings" &&
-      isRoute(this.#route) &&
-      this.#route !== "sync" &&
-      this.#route !== "diagnostics" &&
-      this.#route !== "errorReports" &&
-      this.#route !== "setup" &&
-      this.#route !== "cluster"
-    ) {
-      this.#settingsOrigin = this.#route;
-    }
     // The free-ride start step remembers where it was opened from (rideStart
     // or Home) so its back chevron returns there.
     if (next === "freeRideStart" && isRoute(this.#route)) this.#freeRideOrigin = this.#route;
@@ -697,7 +677,6 @@ export class SbAppShell extends SbElement {
     this.#booted = false;
     this.#error = null;
     this.#rideActive = false;
-    this.#settingsOrigin = null;
     this.#freeRideOrigin = null;
     this.#pairOrigin = null;
     this.#syncOrigin = null;
@@ -886,14 +865,16 @@ export class SbAppShell extends SbElement {
 
   /**
    * The back target for the current route (UI-24): the route table's static
-   * edge, except on `settings`, `freeRideStart`, `pair` and `sync`, which
-   * return to the route they were entered from — `home` when the shell was
-   * booted straight into them (dev harness) and no origin is known — and on
-   * the `summary` route showing a stored ride, where the L11 back chevron
-   * walks back to History.
+   * edge — `home` on the nav/tab destinations, `settings` included (issue
+   * 510: deterministic, never history-dependent) — except on the origin-
+   * remembering flow steps (`freeRideStart`, `pair`, `sync`, `audit`,
+   * `diagnostics`, `errorReports`, `setup`, `cluster`), which return to the
+   * route they were entered from — `home` when the shell was booted straight
+   * into them (dev harness) and no origin is known — and on the `summary`
+   * route showing a stored ride, where the L11 back chevron walks back to
+   * History.
    */
   private backTarget(): RouteName | null {
-    if (this.#route === "settings") return this.#settingsOrigin ?? "home";
     if (this.#route === "freeRideStart") return this.#freeRideOrigin ?? "rideStart";
     if (this.#route === "pair") return this.#pairOrigin ?? "home";
     if (this.#route === "sync") return this.#syncOrigin ?? "home";

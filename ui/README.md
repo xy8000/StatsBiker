@@ -1846,9 +1846,10 @@ navigation surfaces to them (Q27 = a):
 
 - `RouteName` (`src/screens/screen.ts`) gains `history`, `detail` and
   `settings`. `ROUTE_TABLE` adds `history → home` (back `home`),
-  `detail → history` (back `history`) and `settings` with no static back edge:
-  the shell resolves settings' back to the route it was entered from
-  (`#settingsOrigin`, home when booted straight into settings). `SCREENS`
+  `detail → history` (back `history`) and `settings → home` (back `home`,
+  issue 510: Settings is a nav/tab destination, so its back edge is static —
+  the former origin memory made Back land on the Pair surface, "Add device",
+  after Settings was re-entered from `pair`). `SCREENS`
   registers `screens/History.ts`, `screens/RideDetail.ts` and
   `screens/Settings.ts` — shared `screens/placeholder.ts` + `placeholder.css`
   until UI-25/UI-27/UI-30 fill them (compact: contract ScreenHeaderPhone +
@@ -1922,8 +1923,9 @@ Tests: `src/lib/tabBar.test.ts` (slot order, glyph/label copy, active
 `data-active`/`aria-current`, one bubbling `nav` action per click, never a
 route), `src/screens/Home.test.ts` (gear → `{ name: "settings", route:
 "settings" }`, tab bar mounted with Home active), `src/app.test.ts` (route
-table/back edges, booting all three routes, settings origin back to home and
-history, detail → history, tab bar on Home and History, tab-bar routing and
+table/back edges, booting all three routes, settings back to home from every
+origin (pair/devices/history via the tab-bar nav), detail → history, tab bar
+on Home and History, tab-bar routing and
 the free-ride Ride tab), `src/app-wide.test.ts` (rail routing for
 workouts/history/settings/ride, active rail item, wide header titles, L11
 detail back, compact bar below 1200 px), `src/ipc.test.ts` (all fourteen

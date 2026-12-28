@@ -367,7 +367,8 @@ test("the Settings Sync card is the entry into the sync screen in both widths â€
   await expect(compact.locator(".sb-screen-sync__action-error")).toBeHidden();
 
   // Back returns to Settings (the origin sync was entered from); the Settings
-  // back chevron keeps Settings' own origin (Home), never bounce into Sync.
+  // back chevron returns Home (the route table's static edge, issue 510) and
+  // never bounces into Sync.
   await compact.locator("sb-screen-header-phone .sb-screen-header-phone__back").click();
   await expect(settings).toBeVisible();
   await expect(page.locator("sb-screen-sync")).toHaveCount(0);

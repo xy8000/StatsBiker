@@ -98,7 +98,7 @@ describe("app shell route table and registry", () => {
       "preRide",
       "home",
       "home",
-      null,
+      "home",
       "home",
       null,
       null,
@@ -116,12 +116,13 @@ describe("app shell route table and registry", () => {
     // What was the separate `detail` route is the summary screen's stored-ride
     // mode now (v0.1.3: Ride complete = Ride details).
     expect(isRoute("detail")).toBe(false);
-    // settings resolves its back edge from where it was entered (UI-24); the
-    // free-ride start step does the same (v0.1.6) and the Pair device surface
-    // carries its own origin (UI-32). The devices route's back edge is home.
-    // The sync route (UI-36) is the fourth origin-remembering route: settings
-    // when entered from Settings, home on a direct boot.
-    expect(backRouteOf("settings")).toBeNull();
+    // Settings is a nav/tab destination with the static back edge home
+    // (UI-24, issue 510: deterministic, never history-dependent). The flow
+    // steps keep their origins: the free-ride start step (v0.1.6), the Pair
+    // device surface (UI-32) and the sync/audit/diagnostics/errorReports/
+    // setup/cluster sub-surfaces (settings when entered from Settings, home
+    // on a direct boot).
+    expect(backRouteOf("settings")).toBe("home");
     expect(backRouteOf("freeRideStart")).toBeNull();
     expect(backRouteOf("pair")).toBeNull();
     expect(backRouteOf("devices")).toBe("home");
@@ -468,19 +469,42 @@ describe("app shell routes", () => {
     expect(shell.querySelector("sb-screen-home")).not.toBeNull();
   });
 
-  it("returns settings' back to the route it was entered from (history)", async () => {
-    const shell = createShell({ fixture: "default", route: "history" });
+  it("backs from settings to home from every origin — pair, devices and history via the tab-bar nav (issue 510)", async () => {
+    // The tab bar and the NavRail both emit `{ name: "nav", item }`; the shell
+    // answers them in one handler. Entering Settings from the Pair surface
+    // ("Add device") used to pin `pair` as the settings origin, so Back landed
+    // on the Pair surface; the route table's static edge is home.
+    const shell = createShell({ fixture: "default", route: "pair" });
     await flush();
-    expect(shell.querySelector("sb-screen-history")).not.toBeNull();
+    expect(shell.querySelector("sb-screen-pair")).not.toBeNull();
+    const nav = (item: string): void => {
+      shell.dispatchEvent(
+        new CustomEvent("sb-action", { detail: { name: "nav", item }, bubbles: true })
+      );
+    };
 
-    shell.navigate("settings");
-    await flush();
-    expect(shell.route).toBe("settings");
+    for (const origin of ["pair", "devices", "history"]) {
+      if (shell.route !== origin) {
+        nav(origin);
+        await flush();
+      }
+      expect(shell.route).toBe(origin);
+      nav("settings");
+      await flush();
+      expect(shell.route).toBe("settings");
+      expect(shell.querySelector("sb-screen-settings")).not.toBeNull();
 
-    shell.dispatchEvent(new CustomEvent("sb-action", { detail: { name: "back" }, bubbles: true }));
+      click(
+        shell.querySelector(
+          "sb-screen-settings sb-screen-header-phone .sb-screen-header-phone__back"
+        )
+      );
+      await flush();
+      expect(shell.route).toBe("home");
+      expect(shell.querySelector("sb-screen-home")).not.toBeNull();
+    }
+    shell.remove();
     await flush();
-    expect(shell.route).toBe("history");
-    expect(shell.querySelector("sb-screen-history")).not.toBeNull();
   });
 
   it("drops the separate detail route: the viewport keeps no detail path", async () => {
@@ -1167,8 +1191,8 @@ describe("app shell routes", () => {
     expect(shell.route).toBe("settings");
     expect(shell.querySelector("sb-screen-settings")).not.toBeNull();
 
-    // The second back returns to Settings' own origin (home), never back into
-    // sync (issue 344: the return from sync does not overwrite the settings origin).
+    // The second back returns home (the route table's static edge for
+    // Settings, issue 510), never back into sync (issue 344).
     click(
       shell.querySelector(
         "sb-screen-settings sb-screen-header-phone .sb-screen-header-phone__back"
@@ -1798,6 +1822,22 @@ describe("app shell system back (issue 437)", () => {
       shell.remove();
       await flush();
     }
+  });
+
+  it("backs from a directly booted cluster screen to home (no origin)", async () => {
+    const back = fakeSystemBack();
+    const shell = createShell({ fixture: "cluster", route: "cluster" });
+    await flush(40);
+    await flush(40);
+    expect(shell.error).toBeNull();
+    expect(shell.route).toBe("cluster");
+    expect(shell.querySelector("sb-screen-cluster")).not.toBeNull();
+    back.press();
+    await flush();
+    expect(shell.route).toBe("home");
+
+    shell.remove();
+    await flush();
   });
 
   it("keeps the guarded mid-workout leave: system back on workout opens the dialog", async () => {
