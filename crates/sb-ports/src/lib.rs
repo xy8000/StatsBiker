@@ -41,6 +41,7 @@ pub mod ride_log;
 pub mod schema;
 pub mod screen_awake;
 pub mod secret;
+pub mod session_store;
 pub mod settings;
 pub mod setup;
 pub mod store_export;
@@ -110,6 +111,7 @@ pub use sb_domain::{ConflictResolution, RemoteActivity, SyncConflictField};
 pub use schema::{BackupInfo, SchemaMigration, SchemaPort, SchemaStatus};
 pub use screen_awake::ScreenAwakePort;
 pub use secret::{KeystoreAvailability, REDACTED, Secret, SecretPort};
+pub use session_store::SessionStore;
 pub use settings::{
     AthleteSettings, AudioCategories, ControlMode, RetentionPolicy, SettingsPatch, SettingsPort,
 };
@@ -132,8 +134,8 @@ pub use sync::{
 };
 pub use trainer::{
     Ack, BodyLocation, Capabilities, DeviceKind, DiscoveredTrainer, MissingCharacteristic,
-    MissingCharacteristics, READ_ONLY_TRAINER_REASON, SampleTick, ScanCancel, ScanHandle,
-    SensorFacts, TrainerPort,
+    MissingCharacteristics, READ_ONLY_TRAINER_REASON, RememberedConnect, RememberedIdentity,
+    SampleTick, ScanCancel, ScanHandle, SensorFacts, TrainerPort,
 };
 pub use workout_import::{
     WorkoutImportReport, WorkoutImportRequest, WorkoutImportSourcePort, WorkoutReadOutcome,

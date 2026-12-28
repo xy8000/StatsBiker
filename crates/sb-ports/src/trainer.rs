@@ -400,6 +400,38 @@ pub trait ScanHandle: Send + Sync {
     ) -> Result<Vec<DiscoveredTrainer>, PortError>;
 }
 
+/// The identity a remembered device is looked up by (DEV-11, DEV-13, device
+/// report F5): the platform address it was last seen under, the advertised
+/// name it was remembered with and the kind of peripheral it is.
+///
+/// A Bluetooth LE transport address can change between sessions (a random or
+/// rotating address); the name and the kind are what stays. The adapter looks
+/// for the stored id first and falls back to a peripheral advertising the same
+/// name **and** the same kind, so a device that comes back under a new address
+/// reconnects without being forgotten and paired again. A name that is only the
+/// old platform address (a peripheral without a GAP name) is no identity and
+/// never matches another address.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RememberedIdentity {
+    /// The stored platform id the device last answered under.
+    pub id: DeviceId,
+    /// The advertised display name the device was remembered with.
+    pub name: String,
+    /// The kind of peripheral the remembered role names (DEV-01, DEV-02).
+    pub kind: DeviceKind,
+}
+
+/// What a remembered connect answered (DEV-11, report F5): the platform id the
+/// device actually answered under — its stored id, or the new address it
+/// advertises under now — and the capabilities of the link.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RememberedConnect {
+    /// The platform id the connected link is held under.
+    pub id: DeviceId,
+    /// The capabilities the connect answered with (DEV-01, BE-14).
+    pub capabilities: Capabilities,
+}
+
 /// The one port every radio sits behind.
 pub trait TrainerPort {
     /// Scan for `timeout`, returning what advertised. Must not block longer
@@ -433,15 +465,25 @@ pub trait TrainerPort {
     /// attempt itself (DEV-07); the caller only sees the outcome.
     fn connect(&mut self, id: &DeviceId) -> Result<Capabilities, PortError>;
 
-    /// Connect a **remembered** device (DEV-11): like [`TrainerPort::connect`],
-    /// but the adapter first looks for the device advertising right now and
-    /// only hands it to the radio once it answers. A device that is merely in
-    /// the adapter's cache (switched off) is refused as `NotFound` after the
-    /// short lookup instead of holding the radio in its connect timeout
-    /// (device report F1). Adapters without a cache behind their connect keep
-    /// the default body.
-    fn connect_remembered(&mut self, id: &DeviceId) -> Result<Capabilities, PortError> {
-        self.connect(id)
+    /// Connect a **remembered** device (DEV-11, DEV-13, report F5): like
+    /// [`TrainerPort::connect`], but the adapter first looks for the device
+    /// advertising right now and only hands it to the radio once it answers. A
+    /// device that is merely in the adapter's cache (switched off) is refused
+    /// as `NotFound` after the short lookup instead of holding the radio in
+    /// its connect timeout (device report F1). A device that advertises under
+    /// a changed platform address is found by its remembered name and kind,
+    /// and the answer names the id it actually answered under, so the caller
+    /// can update the stored identity (report F5). Adapters without a cache
+    /// behind their connect keep the default body.
+    fn connect_remembered(
+        &mut self,
+        remembered: &RememberedIdentity,
+    ) -> Result<RememberedConnect, PortError> {
+        self.connect(&remembered.id)
+            .map(|capabilities| RememberedConnect {
+                id: remembered.id.clone(),
+                capabilities,
+            })
     }
 
     /// FTMS Request Control, or the platform equivalent. Called on connect and

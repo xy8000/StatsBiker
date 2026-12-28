@@ -132,7 +132,7 @@ pub use library::{
 pub use live::{
     IntervalAvg, LiveReadout, LiveSample, MetricReading, OverviewBlock, STALE_AFTER_MS,
 };
-pub use memory::{DeviceMemory, reconnect_order};
+pub use memory::{DeviceMemory, reconnect_order, remembered_identity};
 pub use notices::{NoticeView, notice_body, notice_title};
 pub use pairing::{Paired, pair};
 pub use planned::{PlannedRow, planned_from, preselect_workout, record_last_ridden};

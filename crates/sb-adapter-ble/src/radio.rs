@@ -821,6 +821,26 @@ mod fake {
                 .remove(device);
         }
 
+        /// The peripheral now advertises under a new platform address (the
+        /// random/rotating BLE address of device report F5): the adapter cache
+        /// drops the old address and the same advertisement (name, services,
+        /// characteristics, behaviour) appears under `new`.
+        pub fn rekey(&self, old: &str, new: &str) {
+            let mut state = self.state.lock().expect("fake radio");
+            if let Some(device) = state.devices.iter_mut().find(|device| device.id == old) {
+                device.id = new.to_string();
+            }
+            if state.advertising.remove(old) {
+                state.advertising.insert(new.to_string());
+            }
+            if state.asleep.remove(old) {
+                state.asleep.insert(new.to_string());
+            }
+            if let Some(link) = state.links.remove(old) {
+                state.links.insert(new.to_string(), link);
+            }
+        }
+
         /// Put a peripheral to sleep (HR-Tracker #236): it stops advertising
         /// and refuses `connect` with `NotFound`, like a Garmin strap that is
         /// not being worn.

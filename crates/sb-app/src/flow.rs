@@ -45,8 +45,8 @@ use sb_domain::{
     reconnect_delay_ms, resume_execution, sim_entry_target,
 };
 use sb_ports::{
-    Ack, Capabilities, ClockPort, Finalised, PortError, READ_ONLY_TRAINER_REASON, RememberedDevice,
-    RideLogPort, TrainerPort,
+    Ack, Capabilities, ClockPort, Finalised, PortError, READ_ONLY_TRAINER_REASON,
+    RememberedConnect, RememberedDevice, RideLogPort, SessionStore, TrainerPort,
 };
 
 use crate::devices::{
@@ -59,6 +59,7 @@ use crate::live::{
     plan_clock, plan_time_of, source_is_fresh, stale_source_metrics, target_zone_watts,
     tolerance_w,
 };
+use crate::memory::{DeviceMemory, remembered_identity};
 use crate::notices::NoticeView;
 use crate::pairing::{Paired, pair_registered};
 use crate::readings::{DeviceReadings, ReadingCache, TargetMode, TargetReading, device_readings};
@@ -106,14 +107,14 @@ impl SessionState {
 /// borrows the host kept beside it too.
 pub struct SessionPorts<'a> {
     pub trainer: &'a mut dyn TrainerPort,
-    pub log: &'a mut dyn RideLogPort,
+    pub log: &'a mut dyn SessionStore,
     pub clock: &'a dyn ClockPort,
 }
 
 impl<'a> SessionPorts<'a> {
     pub fn new(
         trainer: &'a mut dyn TrainerPort,
-        log: &'a mut dyn RideLogPort,
+        log: &'a mut dyn SessionStore,
         clock: &'a dyn ClockPort,
     ) -> Self {
         Self {
@@ -2036,9 +2037,11 @@ impl SessionHost {
     ) -> Result<DeviceEntry, AppError> {
         let at_epoch_ms = ports.clock.epoch_millis() as i64;
         self.begin_reconnect_remembered(device, at_epoch_ms);
-        let connect = ports.trainer.connect_remembered(&device.id);
+        let connect = ports
+            .trainer
+            .connect_remembered(&remembered_identity(device));
         let control = match &connect {
-            Ok(capabilities) if device.role == DeviceRole::Control && capabilities.control => {
+            Ok(answered) if device.role == DeviceRole::Control && answered.capabilities.control => {
                 Some(ports.trainer.request_control())
             }
             _ => None,
@@ -2138,18 +2141,41 @@ impl SessionHost {
     /// The record half of the remembered-device start reconnect (#281/#282):
     /// applies the connect and optional control-request outcome the device
     /// lane observed — registry transitions, role fallback, control
-    /// capabilities, the contention note (#286) and the source-change record.
+    /// capabilities, the contention note (#286), the source-change record and
+    /// the stored identity.
+    ///
+    /// DEV-11, DEV-13 (report F5): a remembered device that answers under a
+    /// changed platform address is adopted — the registry entry, the stored
+    /// remembered row and the stored source priority take the id it answered
+    /// under, so the next start reconnects the new address instead of asking
+    /// for the stale one until the device is forgotten.
     pub fn complete_reconnect_remembered(
         &mut self,
         device: &RememberedDevice,
-        connect: Result<Capabilities, PortError>,
+        connect: Result<RememberedConnect, PortError>,
         control: Option<Result<(), PortError>>,
         at_epoch_ms: i64,
         ports: &mut SessionPorts<'_>,
     ) -> Result<DeviceEntry, AppError> {
         let before = self.resolved_sources();
         match connect {
-            Ok(capabilities) => {
+            Ok(answered) => {
+                let RememberedConnect {
+                    id: answered_id,
+                    capabilities,
+                } = answered;
+                let device = if answered_id == device.id {
+                    device.clone()
+                } else {
+                    let adopted = RememberedDevice {
+                        id: answered_id.clone(),
+                        name: device.name.clone(),
+                        role: device.role,
+                    };
+                    self.adopt_device_address(&device.id, &answered_id);
+                    self.persist_remembered_address(&adopted, &device.id, ports)?;
+                    adopted
+                };
                 // A successful connect clears the at-rest retry and settles
                 // the open start reconnect of this device (DEV-11, F1).
                 self.clear_remembered_retry(&device.id);
@@ -2182,6 +2208,11 @@ impl SessionHost {
                 }
                 self.note_connect_success(&device.id);
                 let entry = self.devices.get(&device.id).cloned().unwrap_or(entry);
+                // DEV-11: the stored row carries the role the device holds
+                // now (a role that fell back or was assigned is remembered).
+                let remembered =
+                    RememberedDevice::new(entry.id.clone(), entry.name.clone(), entry.role);
+                DeviceMemory::new(&mut *ports.log).remember_device(&remembered)?;
                 self.record_source_changes(ports, &before)?;
                 Ok(entry)
             }
@@ -2215,6 +2246,108 @@ impl SessionHost {
                     .transition(&device.id, DeviceState::Reconnecting, at_epoch_ms);
                 Err(AppError::Port(error))
             }
+        }
+    }
+
+    /// DEV-11, DEV-13 (report F5): a remembered device answered under a new
+    /// platform address — every piece of host bookkeeping keyed by its old id
+    /// follows it: the registry entry keeps its name, role, state,
+    /// capabilities and signal and takes the new id, and the worked-before
+    /// record, failure counter, open start reconnect, at-rest retry and gear
+    /// model follow the device.
+    fn adopt_device_address(&mut self, old: &DeviceId, new: &DeviceId) {
+        self.devices.adopt_address(old, new);
+        for id in &mut self.worked_before {
+            if id == old {
+                *id = new.clone();
+            }
+        }
+        for id in &mut self.remembered_open {
+            if id == old {
+                *id = new.clone();
+            }
+        }
+        for (id, _) in &mut self.connect_failures {
+            if id == old {
+                *id = new.clone();
+            }
+        }
+        for retry in &mut self.remembered_retries {
+            if &retry.device.id == old {
+                retry.device.id = new.clone();
+            }
+        }
+        if self.gear_watts_device.as_ref() == Some(old) {
+            self.gear_watts_device = Some(new.clone());
+        }
+    }
+
+    /// DEV-11, DEV-13 (report F5): the stored identity follows the address the
+    /// device answered under — the remembered row takes the new id (with its
+    /// name and role), the stale row of the old address is removed, and the
+    /// stored per-metric source priority replaces the old id in place.
+    fn persist_remembered_address(
+        &mut self,
+        device: &RememberedDevice,
+        old_id: &DeviceId,
+        ports: &mut SessionPorts<'_>,
+    ) -> Result<(), AppError> {
+        {
+            let mut memory = DeviceMemory::new(&mut *ports.log);
+            memory.remember_device(device)?;
+        }
+        ports.log.forget_device(old_id)?;
+        let priority = {
+            let mut settings = crate::settings::Settings::new(&mut *ports.log);
+            settings.rename_device(old_id, &device.id)?
+        };
+        self.apply_source_priority(priority);
+        Ok(())
+    }
+
+    /// Reconcile the at-rest registry with the port's live links (DEV-11,
+    /// DEV-13, report F5): a remembered device that dropped while no ride
+    /// runs — a sensor strap taken off, a trainer gone — moves from
+    /// `ready`/`degraded` to `lost` and is armed on the DEV-07 at-rest retry
+    /// ladder (1, 2, 4, 8 s, capped at 15 s) instead of reading `ready` until
+    /// the next device read. A device the adapter refused for its connection
+    /// limit (DEV-14) and a device that never worked are not armed. Called by
+    /// the shell's standing tick while no ride runs.
+    pub fn reconcile_at_rest(
+        &mut self,
+        ports: &mut SessionPorts<'_>,
+        now: Millis,
+        at_epoch_ms: i64,
+    ) {
+        self.sync_control_state(ports.trainer.state(), at_epoch_ms);
+        self.sync_linked_devices(&mut *ports.trainer, at_epoch_ms);
+        let lost: Vec<DeviceEntry> = self
+            .devices
+            .entries()
+            .iter()
+            .filter(|entry| entry.state == DeviceState::Lost)
+            .cloned()
+            .collect();
+        for entry in lost {
+            if !self.worked_before.contains(&entry.id) || entry.connection_limit.is_some() {
+                continue;
+            }
+            if self
+                .remembered_retries
+                .iter()
+                .any(|retry| retry.device.id == entry.id)
+            {
+                continue;
+            }
+            let device = RememberedDevice {
+                id: entry.id.clone(),
+                name: entry.name.clone(),
+                role: entry.role,
+            };
+            self.remembered_retry_failed(&device, now);
+            let _ = self
+                .devices
+                .transition(&entry.id, DeviceState::Reconnecting, at_epoch_ms);
         }
     }
 
@@ -5636,7 +5769,7 @@ pub struct WorkoutFlow<'a> {
 impl<'a> WorkoutFlow<'a> {
     pub fn new(
         trainer: &'a mut dyn TrainerPort,
-        log: &'a mut dyn RideLogPort,
+        log: &'a mut dyn SessionStore,
         clock: &'a dyn ClockPort,
         library: WorkoutLibrary,
         settings: SessionSettings,

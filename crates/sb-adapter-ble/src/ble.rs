@@ -27,13 +27,13 @@ use std::time::Duration;
 
 use sb_domain::{DeviceId, DeviceState, Metric, Millis, SourceId, Watt};
 use sb_ports::{
-    Ack, Capabilities, DiscoveredTrainer, PortError, SampleTick, ScanCancel, ScanHandle,
-    TrainerPort,
+    Ack, Capabilities, DeviceKind, DiscoveredTrainer, PortError, RememberedConnect,
+    RememberedIdentity, SampleTick, ScanCancel, ScanHandle, TrainerPort,
 };
 use tokio::time::{Instant, timeout};
 
 use crate::ftms;
-use crate::radio::{BtleplugRadio, Radio, RadioEvent};
+use crate::radio::{BtleplugRadio, Radio, RadioEvent, RadioPeripheral};
 use crate::sensor::{self, CscTracker};
 
 /// What a connected peripheral is, decided from its characteristics at
@@ -241,9 +241,10 @@ impl Worker {
 enum Command {
     Scan(Duration, ScanCancel),
     Connect(DeviceId),
-    /// A remembered device (DEV-11, report F1): the worker looks for it
-    /// advertising before it hands it to `radio.connect`.
-    RememberedConnect(DeviceId),
+    /// A remembered device (DEV-11, report F1, F5): the worker looks for it
+    /// advertising — by its stored address or, when the address changed, by
+    /// its remembered name and kind — before it hands it to `radio.connect`.
+    RememberedConnect(RememberedIdentity),
     RequestControl,
     SetTarget(Watt),
     SetGear(sb_domain::GearLevel),
@@ -258,6 +259,9 @@ enum Command {
 enum Reply {
     Trainers(Vec<DiscoveredTrainer>),
     Caps(Capabilities),
+    /// A remembered connect: the platform id the device answered under (its
+    /// stored id, or its new address, report F5) and its capabilities.
+    Remembered(DeviceId, Capabilities),
     Ack,
     Unit,
     Sample(Option<SampleTick>),
@@ -497,8 +501,17 @@ async fn handle(
                 Reply::Err(e)
             }
         },
-        Command::Connect(id) => handle_connect(worker, state, &id, false, shutdown).await,
-        Command::RememberedConnect(id) => handle_connect(worker, state, &id, true, shutdown).await,
+        Command::Connect(id) => handle_connect(worker, state, &id, None, shutdown).await,
+        Command::RememberedConnect(remembered) => {
+            handle_connect(
+                worker,
+                state,
+                &remembered.id.clone(),
+                Some(&remembered),
+                shutdown,
+            )
+            .await
+        }
         Command::RequestControl => match worker.trainer_link() {
             Some(link) => {
                 // DEV-01: a trainer without Control Point is read-only; `write`
@@ -603,7 +616,7 @@ async fn handle_connect(
     worker: &mut Worker,
     state: &Arc<Mutex<DeviceState>>,
     id: &DeviceId,
-    remembered: bool,
+    remembered: Option<&RememberedIdentity>,
     shutdown: &AtomicBool,
 ) -> Reply {
     // Only the trainer's connect drives the port's global state: a sensor
@@ -638,6 +651,7 @@ async fn handle_connect(
         Ok((new_link, caps)) => {
             // A sensor connects beside the trainer (DEV-02); only a second
             // connect of the same device replaces its link.
+            let answered_id = new_link.id.clone();
             if let Some(index) = worker.links.iter().position(|link| link.id == new_link.id) {
                 let old = worker.links.remove(index);
                 let _ = worker.radio.disconnect(old.id.as_str()).await;
@@ -651,7 +665,14 @@ async fn handle_connect(
             if control_link {
                 set_state(state, DeviceState::Ready);
             }
-            Reply::Caps(caps)
+            if remembered.is_some() {
+                // DEV-11, report F5: the remembered connect names the id the
+                // device actually answered under, so the caller updates its
+                // stored identity.
+                Reply::Remembered(answered_id, caps)
+            } else {
+                Reply::Caps(caps)
+            }
         }
         Err(e) => {
             if control_link {
@@ -683,7 +704,7 @@ async fn rearm_other_links(worker: &mut Worker, skip: &DeviceId, shutdown: &Atom
             continue;
         }
         if let Ok((fresh, _capabilities)) =
-            connect(worker.radio.as_ref(), &link.id, shutdown, false).await
+            connect(worker.radio.as_ref(), &link.id, shutdown, None).await
         {
             rearmed.push(fresh);
         }
@@ -798,17 +819,26 @@ async fn connect(
     radio: &dyn Radio,
     id: &DeviceId,
     shutdown: &AtomicBool,
-    remembered: bool,
+    remembered: Option<&RememberedIdentity>,
 ) -> Result<(Link, Capabilities), PortError> {
     if radio.adapters().await? == 0 {
         return Err(PortError::Unavailable("no Bluetooth adapter"));
     }
-    let present = if remembered {
-        // A remembered device (DEV-11, report F1) is only connected when it
-        // advertises right now: the adapter's cache keeps switched-off
+    let resolved;
+    let target: &DeviceId = if let Some(identity) = remembered {
+        // A remembered device (DEV-11, report F1, F5) is only connected when
+        // it advertises right now: the adapter's cache keeps switched-off
         // devices, and handing one of those to `radio.connect` would sit in
-        // the radio's call timeout while the device lane waits behind it.
-        wait_advertising(radio, id, shutdown).await?
+        // the radio's call timeout while the device lane waits behind it. A
+        // device that advertises under a changed platform address is found by
+        // its remembered name and kind.
+        match wait_advertising(radio, identity, shutdown).await? {
+            Some(found) => {
+                resolved = found;
+                &resolved
+            }
+            None => return Err(PortError::NotFound(identity.id.to_string())),
+        }
     } else {
         let mut present = find_peripheral(radio, id).await?;
         if !present {
@@ -828,18 +858,18 @@ async fn connect(
             }
             let _ = radio.stop_scan().await;
         }
-        present
+        if !present {
+            return Err(PortError::NotFound(id.to_string()));
+        }
+        id
     };
-    if !present {
-        return Err(PortError::NotFound(id.to_string()));
-    }
-    radio.connect(id.as_str()).await?;
+    radio.connect(target.as_str()).await?;
     // A peripheral that turns out not to be one of the DEV-01/DEV-02 roles
     // is released again rather than left connected and unusable.
-    match link_for(radio, id).await {
+    match link_for(radio, target).await {
         Ok(link) => Ok(link),
         Err(error) => {
-            let _ = radio.disconnect(id.as_str()).await;
+            let _ = radio.disconnect(target.as_str()).await;
             Err(error)
         }
     }
@@ -847,34 +877,66 @@ async fn connect(
 
 /// One short scan window for a remembered device (DEV-11): only a peripheral
 /// that actually advertises during the window is answered as present, never
-/// one that is merely left in the adapter's cache.
+/// one that is merely left in the adapter's cache. The answer is the platform
+/// id it advertises under — the stored one, or the new address it answers
+/// with now (DEV-13, report F5).
 async fn wait_advertising(
     radio: &dyn Radio,
-    id: &DeviceId,
+    identity: &RememberedIdentity,
     shutdown: &AtomicBool,
-) -> Result<bool, PortError> {
+) -> Result<Option<DeviceId>, PortError> {
     radio.start_scan().await?;
     let deadline = Instant::now() + REMEMBERED_CONNECT_LOOKUP;
-    let mut present = advertising(radio, id).await?;
-    while !present && Instant::now() < deadline {
+    let mut found = advertising(radio, identity).await?;
+    while found.is_none() && Instant::now() < deadline {
         if shutdown.load(Ordering::SeqCst) {
             let _ = radio.stop_scan().await;
             return Err(PortError::Unavailable("shutting down"));
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
-        present = advertising(radio, id).await?;
+        found = advertising(radio, identity).await?;
     }
     let _ = radio.stop_scan().await;
-    Ok(present)
+    Ok(found)
 }
 
-/// Whether `id` advertises during the current scan window.
-async fn advertising(radio: &dyn Radio, id: &DeviceId) -> Result<bool, PortError> {
-    Ok(radio
-        .advertising_peripherals()
-        .await?
+/// The id `identity` advertises under in the current scan window (DEV-11,
+/// DEV-13, report F5): the stored platform address when it is advertising,
+/// otherwise a peripheral advertising the remembered name **and** the
+/// remembered kind — a BLE transport address can change between sessions,
+/// the name and the kind stay. A name that is only the stored platform address
+/// (no GAP name was advertised) is no identity and matches no other address,
+/// and a peripheral of another kind is never matched.
+async fn advertising(
+    radio: &dyn Radio,
+    identity: &RememberedIdentity,
+) -> Result<Option<DeviceId>, PortError> {
+    let listed = radio.advertising_peripherals().await?;
+    if listed
         .iter()
-        .any(|peripheral| peripheral.id == id.as_str()))
+        .any(|peripheral| peripheral.id == identity.id.as_str())
+    {
+        return Ok(Some(identity.id.clone()));
+    }
+    let name = identity.name.as_str();
+    if name.is_empty() || name == identity.id.as_str() {
+        return Ok(None);
+    }
+    let by_name = listed.iter().find(|peripheral| {
+        peripheral.name.as_deref() == Some(name)
+            && remembered_kind_matches(peripheral, identity.kind)
+    });
+    Ok(by_name.map(|peripheral| DeviceId::new(peripheral.id.clone())))
+}
+
+/// Whether an advertised peripheral is of the remembered kind: its services
+/// name that kind, or the advertisement names no known service at all and so
+/// cannot contradict it.
+fn remembered_kind_matches(peripheral: &RadioPeripheral, kind: DeviceKind) -> bool {
+    match crate::role_from_services(&peripheral.services) {
+        Some(role) => role.kind() == kind,
+        None => true,
+    }
 }
 
 /// Discover the services of a connected peripheral, decide its role and bind
@@ -1272,11 +1334,15 @@ impl TrainerPort for BleTrainer {
         }
     }
 
-    /// DEV-11 (report F1): a remembered connect looks for the device
-    /// advertising before the radio is asked to open the link.
-    fn connect_remembered(&mut self, id: &DeviceId) -> Result<Capabilities, PortError> {
-        match self.call(Command::RememberedConnect(id.clone())) {
-            Reply::Caps(caps) => Ok(caps),
+    /// DEV-11 (report F1, F5): a remembered connect looks for the device
+    /// advertising before the radio is asked to open the link — by its stored
+    /// address or, when the address changed, by its remembered name and kind.
+    fn connect_remembered(
+        &mut self,
+        remembered: &RememberedIdentity,
+    ) -> Result<RememberedConnect, PortError> {
+        match self.call(Command::RememberedConnect(remembered.clone())) {
+            Reply::Remembered(id, capabilities) => Ok(RememberedConnect { id, capabilities }),
             Reply::Err(e) => Err(e),
             _ => Err(unexpected()),
         }

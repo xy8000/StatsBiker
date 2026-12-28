@@ -11,8 +11,18 @@ use sb_adapter_ble::{
 };
 use sb_domain::{DeviceFailure, DeviceId, DeviceState, GearLevel, Metric, SourceId, Watt};
 use sb_ports::{
-    BodyLocation, DeviceKind, PortError, SampleTick, ScanCancel, SensorFacts, TrainerPort,
+    BodyLocation, DeviceKind, PortError, RememberedConnect, RememberedIdentity, SampleTick,
+    ScanCancel, SensorFacts, TrainerPort,
 };
+
+/// The remembered identity of a fixture strap (DEV-11, DEV-13, report F5).
+fn remembered(id: &str, name: &str, kind: DeviceKind) -> RememberedIdentity {
+    RememberedIdentity {
+        id: DeviceId::new(id),
+        name: name.to_owned(),
+        kind,
+    }
+}
 
 fn watt(value: u16) -> Watt {
     Watt::new(value).expect("in-range watt")
@@ -146,8 +156,9 @@ fn a_remembered_connect_of_an_adapter_cached_absent_device_does_not_call_connect
     radio.stop_advertising(strap.as_str());
 
     let started = std::time::Instant::now();
+    let identity = remembered(strap.as_str(), "Fake Heart Rate", DeviceKind::HeartRate);
     let error = port
-        .connect_remembered(&strap)
+        .connect_remembered(&identity)
         .expect_err("the absent strap does not answer");
     assert!(
         matches!(error, PortError::NotFound(_)),
@@ -168,8 +179,10 @@ fn a_remembered_connect_of_an_adapter_cached_absent_device_does_not_call_connect
     // A remembered device that advertises again connects on the same call.
     radio.wake(strap.as_str());
     let started = std::time::Instant::now();
-    port.connect_remembered(&strap)
+    let answer: RememberedConnect = port
+        .connect_remembered(&identity)
         .expect("the advertising strap connects");
+    assert_eq!(answer.id, strap);
     assert_eq!(radio.connects(strap.as_str()), 1);
     assert!(
         started.elapsed() < Duration::from_secs(2),
@@ -177,6 +190,81 @@ fn a_remembered_connect_of_an_adapter_cached_absent_device_does_not_call_connect
         started.elapsed()
     );
     assert_eq!(port.linked_devices(), vec![strap]);
+}
+
+/// DEV-11, DEV-13 (device report F5): a remembered strap that answers under a
+/// changed platform address (a random/rotating BLE address) is resolved by its
+/// remembered name and kind. The old address is never handed to the radio and
+/// the answer names the id it actually answered under, so the caller can
+/// update the stored identity.
+#[test]
+fn a_remembered_connect_resolves_the_peripheral_by_name_when_the_address_changed() {
+    let fake = FakeRadio::with_sensors();
+    let radio = fake.handle();
+    let old = "ble-fake-hr";
+    let new = "ble-fake-hr-new-address";
+    radio.rekey(old, new);
+    let mut port = BleTrainer::with_radio(Box::new(fake));
+
+    let answer = port
+        .connect_remembered(&remembered(old, "Fake Heart Rate", DeviceKind::HeartRate))
+        .expect("the strap answers under its new address");
+    assert_eq!(answer.id, DeviceId::new(new));
+    assert!(answer.capabilities.heart_rate);
+    assert_eq!(
+        radio.connects(old),
+        0,
+        "the changed address is never asked to connect"
+    );
+    assert_eq!(radio.connects(new), 1);
+    assert_eq!(port.linked_devices(), vec![DeviceId::new(new)]);
+}
+
+/// DEV-13, DEV-11 (device report F5): a name match never merges a peripheral
+/// of another kind — the remembered name advertised by a power meter is not
+/// the remembered heart-rate strap.
+#[test]
+fn a_remembered_connect_never_matches_a_peripheral_of_another_kind_by_name() {
+    let fake = FakeRadio::scripted(vec![FakePeripheralScript {
+        id: "ble-fake-power".into(),
+        name: "Fake HR".into(),
+        services: vec![sensor::CYCLING_POWER_SERVICE.to_string()],
+        characteristics: vec![FakeCharacteristicScript {
+            uuid: sensor::CYCLING_POWER_MEASUREMENT.to_string(),
+            value: Vec::new(),
+        }],
+        rssi: Some(-60),
+        behavior: FakeBehavior::CyclingPower { watts: 200 },
+    }]);
+    let radio = fake.handle();
+    let mut port = BleTrainer::with_radio(Box::new(fake));
+
+    let error = port
+        .connect_remembered(&remembered("ble-fake-hr", "Fake HR", DeviceKind::HeartRate))
+        .expect_err("a peripheral of another kind is not the remembered device");
+    assert!(matches!(error, PortError::NotFound(_)), "got {error:?}");
+    assert_eq!(radio.connects("ble-fake-power"), 0);
+}
+
+/// DEV-11 (device report F5): a remembered device whose displayed name is
+/// only its old platform address (it advertised no GAP name) is not matched
+/// by that address under a new one.
+#[test]
+fn a_remembered_connect_with_an_address_as_name_never_matches_a_new_address() {
+    let fake = FakeRadio::with_sensors();
+    let radio = fake.handle();
+    radio.rekey("ble-fake-hr", "ble-fake-hr-moved");
+    let mut port = BleTrainer::with_radio(Box::new(fake));
+
+    let error = port
+        .connect_remembered(&remembered(
+            "ble-fake-hr",
+            "ble-fake-hr",
+            DeviceKind::HeartRate,
+        ))
+        .expect_err("an address is no identity");
+    assert!(matches!(error, PortError::NotFound(_)), "got {error:?}");
+    assert_eq!(radio.connects("ble-fake-hr-moved"), 0);
 }
 
 #[test]
