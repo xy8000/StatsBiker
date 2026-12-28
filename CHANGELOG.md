@@ -8,6 +8,60 @@ footer also name.
 
 <!-- Entries are prepended below this line by the release workflow. -->
 
+## v0.1.25 — 2026-12-28
+
+### Features
+
+- **ui**: start surface with the app logo (#508, F1.1) (`53963b2b`)
+
+### Fixes
+
+- **sonar**: fix the 2 bugs + 2 vulnerabilities on main, exclude migrations and vendored Android Java (`900653e2`)
+- **ble,app**: remembered device identity survives a changed platform address (F5) (`960884a8`)
+- **ui**: pair failure is a titled error dialog with the named reason and a bounded wait (F3) (`0a60d02e`)
+- **ble,app,ipc**: name the adapter's connection limit instead of another program (F4) (`4cace78d`)
+- **ble,app,shell**: forget is per device — disconnect only the forgotten link (F6) (`3ad3e346`)
+- **ui**: connecting state on Devices, pre-ride check and rail foot from one shared status model (F2) (`b742a223`)
+- **ports**: a capability refusal (no radio, no OS settings route) answers no pair reason word (F3) (`9b121ef7`)
+- **ble**: name the connect/pair failure reason and keep the OS text out of the DTO (F3) (`43f3439c`)
+- **devices**: release the port before answering a lane connect and refresh the read cache (F1) (`5ec72c53`)
+- **devices**: forgetting a reconnecting device leaves the live link up (F1) (`31a9f91e`)
+- **devices**: start auto-connect — one connect owner, retry at rest, no dropped links (F1) (`8eddecb1`)
+- **store**: write transactions take the write lock up front (BEGIN IMMEDIATE) (#518) (`b224ee52`)
+- **ui**: cluster copy names the local network (issue 516) (`396ce8c1`)
+- **shell**: name and bound session-lane calls, run blocking sync HTTP on a sync engine (#518) (`0f252837`)
+- **ui**: F8 — pairing progress (bus ring + word) and the failure reason in the dialog (#515) (`15a55b2d`)
+- **cluster**: carry the pairing outcome in the contract (#515, F8) (`efebe1d9`)
+- **cluster**: state the TTL invariants in a const block (clippy assertions_on_constants) (`2077fc79`)
+- **cluster**: hang the peer TTL on the advertised record (#514) (`a3ff742e`)
+- **ui**: cluster row action sits on the row instead of a second line (issue 513) (`bfbfcf78`)
+- **ui**: cluster scanning line in the row rhythm (issue 512) (`f4d5fa95`)
+- **ui**: ride-start card buttons span the card content width (#511) (`e12eb0eb`)
+- **ui**: Settings back is the route table's static home (issue 510, F3) (`559b3e1b`)
+- **cluster**: keep the discovery scan always on, renew the look every 5 s (#509, F2) (`75b9e23f`)
+- **ui**: boot deadline ends a start that hangs on „Starting…" (#507, F1) (`f86462f7`)
+
+### Documentation
+
+- regenerate the OpenProject work-packages export after the DEV-07/DEV-11 amendment (`af5ab55f`)
+
+### Tests
+
+- **shell**: read session_lane_job after the lane reset in the sync-pass test (#518) (`d71db74b`)
+- **apps**: wait for a finished runner attempt in three_tap (#518) (`6f4b674c`)
+- **shell**: wait for the due cadence GET of a runner pass before counting requests (#518) (`33717751`)
+- **ui**: cover the pure DTO helpers' fallback arms (coverage headroom for the boot deadline PR) (`af2c6f8a`)
+
+### Chores
+
+- **docs**: regenerate the OpenProject work-packages CSV after the requirement amendments (F3) (`963f147c`)
+- **repo**: refresh the coverage check after the Coveralls re-run (`2b15225a`)
+- **repo**: drop committed LLVM coverage profiles and ignore them (`5f054f63`)
+- **ui**: spell issue 507 without the hash in source comments (token lint reads #507 as a hex colour) (`cdaa830c`)
+
+### Style
+
+- cargo fmt (`540ba73a`)
 ## v0.1.24 — 2026-12-28
 
 ### Features
