@@ -10,13 +10,26 @@
  * Fluid width (NFR-63): 1152 is the master board, the row stretches to its
  * column; a long value wraps instead of truncating (style-guide §7 rule 1).
  * [hidden] is honoured explicitly for a collapsed slot.
+ *
+ * issue 513: the last column is the `trail` — the state word and, beside it,
+ * the action slot the owning screen fills (the action sits on the row, right).
+ * `minmax(min-content, 1.2fr)` keeps the six-column geometry while an empty
+ * slot collapses (`:empty`); with an action the track grows to the buttons'
+ * width and the fr columns yield, so the row never wraps the action onto a
+ * line of its own.
  */
 
+/* issue 513: named areas keep every cell in its column even when a slot is
+ * collapsed (`[hidden]` removes the cell from the grid, and auto-placement
+ * would shift the following cells one track left — the state word and the
+ * action drifted left on rows with an empty fence/controls). DSN-10 decision
+ * 2: one row geometry, the columns aligned down the page. */
 .sb-cluster-row-wide {
   display: grid;
   grid-template-columns:
     8px minmax(0, 1.6fr) minmax(0, 0.8fr) minmax(0, 1fr)
-    minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.2fr);
+    minmax(0, 1fr) minmax(0, 1fr) minmax(min-content, 1.2fr);
+  grid-template-areas: "dot name role owns controls fence trail";
   align-items: center;
   column-gap: var(--space-4);
   inline-size: 100%;
@@ -32,6 +45,7 @@
 
 /* 8 px scan dot (cmp / cluster-row-wide master; space-2 = 8 px). */
 .sb-cluster-row-wide__dot {
+  grid-area: dot;
   inline-size: var(--space-2);
   block-size: var(--space-2);
   border-radius: var(--radius-full);
@@ -39,6 +53,7 @@
 }
 
 .sb-cluster-row-wide__name {
+  grid-area: name;
   min-inline-size: 0;
   /* name 16/600 in the master: type.body 15/600, no 16 px step exists. */
   font-size: var(--type-body);
@@ -49,6 +64,7 @@
 }
 
 .sb-cluster-row-wide__role {
+  grid-area: role;
   min-inline-size: 0;
   /* type.label 12/600/16 (style-guide §3). */
   font-size: var(--type-label);
@@ -69,7 +85,16 @@
   overflow-wrap: anywhere;
 }
 
+.sb-cluster-row-wide__owns {
+  grid-area: owns;
+}
+
+.sb-cluster-row-wide__controls {
+  grid-area: controls;
+}
+
 .sb-cluster-row-wide__fence {
+  grid-area: fence;
   min-inline-size: 0;
   /* type.label 12/400/16 (style-guide §3). */
   font-size: var(--type-label);
@@ -79,8 +104,20 @@
   overflow-wrap: anywhere;
 }
 
-.sb-cluster-row-wide__state {
+.sb-cluster-row-wide__trail {
+  grid-area: trail;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-3);
   min-inline-size: 0;
+}
+
+.sb-cluster-row-wide__state {
+  flex: 0 0 auto;
+  /* The state word keeps its line: it is the message of the row and never
+   * breaks into the action beside it. */
+  min-inline-size: max-content;
   /* type.label 12/600/16: the state word, never colour alone. */
   font-size: var(--type-label);
   font-weight: 600;
@@ -88,6 +125,26 @@
   color: var(--color-text-primary);
   text-align: end;
   overflow-wrap: anywhere;
+}
+
+/* The action slot: `:empty` collapses so an action-less row keeps the state
+ * word on the row edge (the trail's gap and the slot vanish together). */
+.sb-cluster-row-wide__action {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.sb-cluster-row-wide__action:empty {
+  display: none;
+}
+
+/* A projected action keeps its label on one line and in its full width, so the
+ * trailing track is at least as wide as the buttons (the fr columns yield). */
+.sb-cluster-row-wide__action > * {
+  flex: 0 0 auto;
+  min-inline-size: max-content;
 }
 
 .sb-cluster-row-wide__rule {

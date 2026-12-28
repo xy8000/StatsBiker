@@ -50,9 +50,15 @@ describe("ClusterRowWide rendering", () => {
       "sb-cluster-row-wide__owns",
       "sb-cluster-row-wide__controls",
       "sb-cluster-row-wide__fence",
-      "sb-cluster-row-wide__state",
+      "sb-cluster-row-wide__trail",
       "sb-cluster-row-wide__rule"
     ]);
+    // issue 513: the trailing column holds the state word then the action slot.
+    expect(
+      [...(el.querySelector(".sb-cluster-row-wide__trail")?.children ?? [])].map(
+        (child) => child.className
+      )
+    ).toEqual(["sb-cluster-row-wide__state", "sb-cluster-row-wide__action"]);
     expect(el.querySelector(".sb-cluster-row-wide__name")?.textContent).toBe("Pixel 8");
     expect(el.querySelector(".sb-cluster-row-wide__role")?.textContent).toBe("phone");
     expect(el.querySelector(".sb-cluster-row-wide__owns")?.textContent).toBe("Wi-Fi");
@@ -174,6 +180,23 @@ describe("ClusterRowWide rendering", () => {
     expect(el.getAttribute("data-role")).toBe(SAMPLE.role);
     expect(el.hasAttribute("role")).toBe(false);
   });
+
+  it("exposes one persistent action slot that a re-render never clears (issue 513)", async () => {
+    const el = create(SAMPLE);
+    await flush();
+    const slot = el.actionSlot;
+    expect(slot.className).toBe("sb-cluster-row-wide__action");
+    expect(el.actionSlot).toBe(slot);
+    const button = document.createElement("button");
+    button.textContent = "Unpair";
+    slot.append(button);
+
+    el.state = "not reachable";
+    await flush();
+    expect(el.actionSlot).toBe(slot);
+    expect(el.querySelector(".sb-cluster-row-wide__action > button")).toBe(button);
+    expect(slot.textContent).toBe("Unpair");
+  });
 });
 
 describe("ClusterRowWide stylesheet", () => {
@@ -198,5 +221,14 @@ describe("ClusterRowWide stylesheet", () => {
     expect(css).toContain(".sb-cluster-row-wide [hidden]");
     expect(css).not.toContain("@media");
     expect(css).not.toMatch(/(^|[^-])width:/);
+  });
+
+  it("keeps the action slot in the trailing column and collapses it when empty (issue 513)", () => {
+    expect(css).toContain(".sb-cluster-row-wide__trail");
+    expect(css).toContain(".sb-cluster-row-wide__action:empty");
+    expect(css).toContain("min-inline-size: max-content");
+    // The trailing column grows to the action and yields the fr columns.
+    expect(css).toContain("minmax(min-content, 1.2fr)");
+    expect(css).not.toContain("row-actions");
   });
 });

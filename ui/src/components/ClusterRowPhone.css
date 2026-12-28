@@ -7,14 +7,22 @@
  *
  * Fluid width (NFR-63): 358 is the master board, the row stretches to its
  * column; a long name or meta wraps and grows the row (style-guide §7 rule 1).
+ *
+ * issue 513: the trailing grid area is the `trail` — the state word and, beside
+ * it, the action slot the owning screen fills. The action sits on the row
+ * (docs/planning/cluster-mvp-plan.md: `Pair…` / `Connect` / `Disconnect` /
+ * `Unpair` on the row, right) instead of a sibling bar under the row. The
+ * `auto` track takes the slot's width, the name column absorbs it, and an
+ * empty slot collapses (`:empty`), so a row without an action measures as
+ * before.
  */
 
 .sb-cluster-row-phone {
   display: grid;
   grid-template-columns: 8px minmax(0, 1fr) auto;
   grid-template-areas:
-    "dot name state"
-    ". meta state"
+    "dot name trail"
+    ". meta trail"
     "rule rule rule";
   align-items: center;
   row-gap: var(--space-1);
@@ -61,9 +69,20 @@
   overflow-wrap: anywhere;
 }
 
-.sb-cluster-row-phone__state {
-  grid-area: state;
+.sb-cluster-row-phone__trail {
+  grid-area: trail;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-3);
   min-inline-size: 0;
+}
+
+.sb-cluster-row-phone__state {
+  flex: 0 0 auto;
+  /* The state word keeps its line: it is the message of the row and never
+   * breaks into the action beside it. */
+  min-inline-size: max-content;
   /* type.label 12/600/16: the state word, never colour alone. */
   font-size: var(--type-label);
   font-weight: 600;
@@ -71,6 +90,26 @@
   color: var(--color-text-primary);
   text-align: end;
   overflow-wrap: anywhere;
+}
+
+/* The action slot: `:empty` collapses so an action-less row keeps the state
+ * word on the row edge (the trail's gap and the slot vanish together). */
+.sb-cluster-row-phone__action {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.sb-cluster-row-phone__action:empty {
+  display: none;
+}
+
+/* A projected action keeps its label on one line and in its full width, so the
+ * trailing track is at least as wide as the buttons (the name column yields). */
+.sb-cluster-row-phone__action > * {
+  flex: 0 0 auto;
+  min-inline-size: max-content;
 }
 
 .sb-cluster-row-phone__rule {

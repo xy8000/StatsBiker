@@ -5729,3 +5729,46 @@ the 09/L07 master, `docs/style-guide.md` §20 rule 7 and
   edge + 17 px) at 390, 1200, 1440 and 1920 px, and the shared
   `CARD_INSET_PX` constant replaces the literal 34 the free-ride `Start`
   assertion carried.
+
+## Cluster rows carry their action on the row (#513, F6)
+
+- **Cause**: the cluster screen appended `<div class="sb-screen-cluster__row-actions">` to the row's
+  `<li>` beside a full-width row component (`flex: 1 1 100%` in a `flex-wrap: wrap` container), so
+  the action bar always wrapped onto a second line — at 390 the NEARBY `<li>` was 358 × 129
+  (65 row + 64 bar), at 1440 1087 × 108 (56 + 52). The bar exists only once a device is found, so
+  on the screen the button spawned a new row.
+- **Fix — the contract rows gained an action slot** (`actionSlot` getter on `ClusterRowPhone` and
+  `ClusterRowWide`): a persistent, empty `<div class="…__action">` in the row's trailing area beside
+  the state word. The screen appends its `sb-button-secondary` actions there; `render()` never
+  clears the slot and `:empty` collapses it, so an action-less row measures as before.
+  - Phone row grid: `"dot name trail" / ". meta trail" / "rule rule rule"`; the trail (`state` then
+    the action slot) takes an `auto` track and the name/meta column absorbs the width.
+  - Wide row: the last (state) track becomes `minmax(min-content, 1.2fr)` and the row names its
+    seven areas (`dot name role owns controls fence trail`). The named areas also fix a
+    pre-existing drift: a collapsed slot is `display: none`, so auto-placement shifted the cells
+    after it one track left — a row with an empty `fence`/`controls` drew its state word one column
+    short of the right edge. Every cell keeps its column now (DSN-10 decision 2).
+  - NFR-63: the action keeps the 56 px workout control height (44 px floor at analysis density via
+    `.sb-screen-cluster__row-action`); at compact widths it takes the dense inline padding
+    (`--space-2`), so the text column keeps 78 px at 390 beside `Disconnect` + `Unpair`.
+- **Measured** (`?route=cluster&fixture=cluster`, Playwright):
+  | | before | after |
+  |---|---|---|
+  | 390 NEARBY `Pair…` | 358 × 129 (65 + 64), button on its own line | 358 × 81, name 215 px, button 59.8 × 56 flush right |
+  | 390 PAIRED `Disconnect` + `Unpair` | 358 × 129 (65 + 64) | 358 × 113, name 78 px (1 line), meta 4 lines, buttons 98.9 / 66.8 inside the row |
+  | 390 rows without action | 65 | 65 |
+  | 1440 NEARBY | 1087 × 108 (56 + 52) | 1102 × 69, name 242 px, button 75.8 × 44 flush right |
+  | 1440 PAIRED | 56 + 52 | 1102 × 69, owns wraps to 2 lines (131.5 px), buttons 114.9 / 82.8 in the state column |
+  | 1440 rows without action | 56 | 56 |
+- **Docs**: `docs/penpot/master-gaps.md` — the Penpot masters carry no action column and the
+  contract json/md is read from Penpot (which is off), so the slot is a code-side addition like
+  `DialogForm.bodySlot`.
+- **Tests**: `ClusterRowPhone.test.ts` / `ClusterRowWide.test.ts` (slot is persistent across a
+  re-render, trail order, CSS contract), `Cluster.test.ts` (the action is a child of the row
+  component and the `<li>` has exactly one child), `ui/e2e/cluster.spec.ts` (six-width gate: action
+  inside the row box, trailing edge flush, ≥ 44 px, right of the state word, name/meta not clipped,
+  action-less rows 64 / 56 px).
+- **Recorded deviation**: `cluster-mvp-plan.md` 4.1 names only `Unpair` on a PAIRED DEVICES row and
+  `Connect`/`Disconnect` on NEARBY; the screen keeps the existing `Disconnect`/`Connect` + `Unpair`
+  pair on a paired row (a paired peer has no NEARBY action, so dropping `Disconnect` would remove
+  the disconnect control entirely). Not changed in this card.

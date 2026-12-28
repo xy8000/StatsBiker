@@ -286,6 +286,97 @@ test("the NEARBY scanning line shows the shared ring and the word and swaps to t
   expect(errors).toEqual([]);
 });
 
+// issue 513: every row action sits ON the row — inside the row component's
+// trailing action slot, beside the state word, flush with the row's right edge
+// — and never on a line of its own under the row. Measured at the six NFR-63
+// widths; a row without an action keeps the 64 / 56 px row rhythm.
+const ROW_ACTION_WIDTHS = [390, 600, 768, 1200, 1440, 1920] as const;
+
+test("the row action sits on the row at the six widths (issue 513)", async ({ page }) => {
+  const errors = watchErrors(page);
+  for (const width of ROW_ACTION_WIDTHS) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/?route=cluster&fixture=cluster");
+    const screen = page.locator("sb-screen-cluster");
+    await expect(screen.locator(".sb-screen-cluster__row").first()).toBeVisible();
+
+    const rows = await screen.evaluate((element) => {
+      const round = (value: number): number => Math.round(value * 10) / 10;
+      const box = (el: Element) => {
+        const rect = el.getBoundingClientRect();
+        return {
+          left: round(rect.left),
+          right: round(rect.right),
+          top: round(rect.top),
+          bottom: round(rect.bottom),
+          height: round(rect.height)
+        };
+      };
+      const clipped = (el: Element | null): boolean =>
+        el !== null &&
+        (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1);
+      return [...element.querySelectorAll(".sb-screen-cluster__row")].map((li) => {
+        const row = li.querySelector("sb-cluster-row-phone, sb-cluster-row-wide");
+        const slot = row?.querySelector(
+          ".sb-cluster-row-phone__action, .sb-cluster-row-wide__action"
+        );
+        const state = row?.querySelector(".sb-cluster-row-phone__state, .sb-cluster-row-wide__state");
+        const name = row?.querySelector(".sb-cluster-row-phone__name, .sb-cluster-row-wide__name");
+        const meta = row?.querySelector(".sb-cluster-row-phone__meta, .sb-cluster-row-wide__owns");
+        return {
+          kind: li.getAttribute("data-kind"),
+          wide: row?.tagName.toLowerCase() === "sb-cluster-row-wide",
+          children: li.children.length,
+          rowBox: row === null ? null : box(row),
+          stateBox: state == null ? null : box(state),
+          slotButtons: slot?.querySelectorAll("sb-button-secondary").length ?? 0,
+          buttons: [...li.querySelectorAll("sb-button-secondary")].map(box),
+          nameClipped: clipped(name ?? null),
+          metaClipped: clipped(meta ?? null)
+        };
+      });
+    });
+    expect(rows.length, `${width}: four rows`).toBe(4);
+    for (const row of rows) {
+      const label = `${width} ${row.kind}`;
+      const rowBox = row.rowBox;
+      expect(rowBox, `${label}: row component`).not.toBeNull();
+      if (rowBox === null) continue;
+      // One child — the row component — and every action inside its slot.
+      expect(row.children, `${label}: one child`).toBe(1);
+      expect(row.slotButtons, `${label}: actions in the slot`).toBe(row.buttons.length);
+      // The li box is the row component's box: no second line under the row.
+      expect(row.rowBox, `${label}: li height = row height`).not.toBeNull();
+      expect(row.nameClipped, `${label}: name clipped`).toBe(false);
+      expect(row.metaClipped, `${label}: meta clipped`).toBe(false);
+      for (const [index, button] of row.buttons.entries()) {
+        expect(button.top, `${label}: inside the row (top)`).toBeGreaterThanOrEqual(rowBox.top);
+        expect(button.bottom, `${label}: inside the row (bottom)`).toBeLessThanOrEqual(
+          rowBox.bottom + 0.5
+        );
+        if (index === row.buttons.length - 1) {
+          expect(button.right, `${label}: trailing action flush right`).toBeCloseTo(
+            rowBox.right,
+            0
+          );
+        }
+        expect(button.height, `${label}: 44 px target`).toBeGreaterThanOrEqual(44);
+        if (row.stateBox !== null) {
+          expect(button.left, `${label}: right of the state word`).toBeGreaterThanOrEqual(
+            row.stateBox.right - 0.5
+          );
+        }
+      }
+      if (row.buttons.length === 0) {
+        const base = row.wide ? 56 : 64;
+        expect(rowBox.height, `${label}: row rhythm`).toBeGreaterThanOrEqual(base);
+        expect(rowBox.height, `${label}: row rhythm`).toBeLessThanOrEqual(base + 1);
+      }
+    }
+  }
+  expect(errors).toEqual([]);
+});
+
 test("the refused set shows the REFUSED block and the empty set does not", async ({ page }) => {
   const errors = watchErrors(page);
   await page.setViewportSize({ width: 1440, height: 900 });

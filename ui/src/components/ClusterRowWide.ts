@@ -21,8 +21,19 @@
 //   fence     [fence]    12/400
 //   state     [state]    12/600
 //
-// Display-only: no role, no tabindex, no action, no hover — the screen places
-// its action buttons beside the row. [hidden] is honoured explicitly.
+// Action slot (`actionSlot`, issue 513): the persistent
+// `<div class="sb-cluster-row-wide__action">` in the row's last trail (the
+// state column), beside the state word. The owning screen appends its action
+// buttons there (docs/planning/cluster-mvp-plan.md 4.1: the action sits on the
+// row, right — `Connect`/`Disconnect` in NEARBY, `Unpair` in PAIRED DEVICES);
+// `render()` never clears it and an empty slot collapses, so a row without an
+// action keeps the 56 px rhythm and the six-column geometry. The Penpot master
+// 1152 x 56 carries the dot and the six facts only and the contract is
+// generated from Penpot, so the slot is a code-side addition recorded in
+// docs/penpot/master-gaps.md.
+//
+// Display-only: no role, no tabindex, no action of its own, no hover —
+// [hidden] is honoured explicitly.
 
 import "./ClusterRowWide.css";
 import { t } from "../copy/strings";
@@ -35,7 +46,9 @@ interface ClusterRowWideParts {
   owns: HTMLSpanElement;
   controls: HTMLSpanElement;
   fence: HTMLSpanElement;
+  trail: HTMLDivElement;
   state: HTMLSpanElement;
+  action: HTMLDivElement;
   rule: HTMLDivElement;
 }
 
@@ -135,6 +148,16 @@ export class ClusterRowWide extends SbElement {
     return this.#state;
   }
 
+  /**
+   * The row's action slot: a persistent, empty `<div>` beside the state word
+   * in the row's trailing column. The owner appends its action buttons there;
+   * `render()` never clears it. An empty slot collapses (`:empty`), so an
+   * action-less row keeps its geometry.
+   */
+  get actionSlot(): HTMLDivElement {
+    return this.ensureParts().action;
+  }
+
   protected render(): void {
     this.classList.add("sb-cluster-row-wide");
     const parts = this.ensureParts();
@@ -171,13 +194,18 @@ export class ClusterRowWide extends SbElement {
     fence.className = "sb-cluster-row-wide__fence";
     const state = document.createElement("span");
     state.className = "sb-cluster-row-wide__state";
+    const action = document.createElement("div");
+    action.className = "sb-cluster-row-wide__action";
+    const trail = document.createElement("div");
+    trail.className = "sb-cluster-row-wide__trail";
+    trail.append(state, action);
 
     const rule = document.createElement("div");
     rule.className = "sb-cluster-row-wide__rule";
     rule.setAttribute("aria-hidden", "true");
 
-    this.replaceChildren(dot, name, role, owns, controls, fence, state, rule);
-    this.#parts = { dot, name, role, owns, controls, fence, state, rule };
+    this.replaceChildren(dot, name, role, owns, controls, fence, trail, rule);
+    this.#parts = { dot, name, role, owns, controls, fence, trail, state, action, rule };
     return this.#parts;
   }
 }

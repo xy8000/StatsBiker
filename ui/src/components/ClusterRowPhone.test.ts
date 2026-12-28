@@ -44,9 +44,15 @@ describe("ClusterRowPhone rendering", () => {
       "sb-cluster-row-phone__dot",
       "sb-cluster-row-phone__name",
       "sb-cluster-row-phone__meta",
-      "sb-cluster-row-phone__state",
+      "sb-cluster-row-phone__trail",
       "sb-cluster-row-phone__rule"
     ]);
+    // issue 513: the trailing area holds the state word then the action slot.
+    expect(
+      [...(el.querySelector(".sb-cluster-row-phone__trail")?.children ?? [])].map(
+        (child) => child.className
+      )
+    ).toEqual(["sb-cluster-row-phone__state", "sb-cluster-row-phone__action"]);
     expect(el.querySelector(".sb-cluster-row-phone__name")?.textContent).toBe("Pixel 8");
     expect(el.querySelector(".sb-cluster-row-phone__meta")?.textContent).toBe(
       "phone · Wi-Fi · id a41f"
@@ -137,6 +143,23 @@ describe("ClusterRowPhone rendering", () => {
     expect(el.getAttribute("meta")).toBe(SAMPLE.meta);
     expect(el.getAttribute("state")).toBe(SAMPLE.state);
   });
+
+  it("exposes one persistent action slot that a re-render never clears (issue 513)", async () => {
+    const el = create(SAMPLE);
+    await flush();
+    const slot = el.actionSlot;
+    expect(slot.className).toBe("sb-cluster-row-phone__action");
+    expect(el.actionSlot).toBe(slot);
+    const button = document.createElement("button");
+    button.textContent = "Pair…";
+    slot.append(button);
+
+    el.state = "connected";
+    await flush();
+    expect(el.actionSlot).toBe(slot);
+    expect(el.querySelector(".sb-cluster-row-phone__action > button")).toBe(button);
+    expect(slot.textContent).toBe("Pair…");
+  });
 });
 
 describe("ClusterRowPhone stylesheet", () => {
@@ -160,5 +183,14 @@ describe("ClusterRowPhone stylesheet", () => {
     expect(css).toContain(".sb-cluster-row-phone [hidden]");
     expect(css).not.toContain("@media");
     expect(css).not.toMatch(/(^|[^-])width:/);
+  });
+
+  it("keeps the action slot in the trailing area and collapses it when empty (issue 513)", () => {
+    expect(css).toContain(".sb-cluster-row-phone__trail");
+    expect(css).toContain(".sb-cluster-row-phone__action:empty");
+    expect(css).toContain("min-inline-size: max-content");
+    // The action is a grid area of the row, never a sibling bar under it.
+    expect(css).toContain('"dot name trail"');
+    expect(css).not.toContain("row-actions");
   });
 });
