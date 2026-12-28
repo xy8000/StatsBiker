@@ -5772,3 +5772,54 @@ the 09/L07 master, `docs/style-guide.md` §20 rule 7 and
   `Connect`/`Disconnect` on NEARBY; the screen keeps the existing `Disconnect`/`Connect` + `Unpair`
   pair on a paired row (a paired peer has no NEARBY action, so dropping `Disconnect` would remove
   the disconnect control entirely). Not changed in this card.
+
+## Cluster pairing progress and failure reason (#515, F8)
+
+- **Cause verified on origin/main**: `#enterBusy` only disabled the six cells and the primary (the
+  label stayed `Pair`, the catalogue's `enterCode.busy` `Pairing…` was never used); the joiner's
+  result was read from `ErrorDto.message` with `lower.includes("cancel" | "invalid" | "expire")`
+  and an unknown message went through verbatim; a successful `cluster_pair_with_code` closed the
+  dialog without any outcome; every action failure (`cluster_start_pairing`, connect, disconnect,
+  unpair) landed in `parts.actionError`, a paragraph at the page foot — behind an open dialog; the
+  admitting side had no notice at all until the dialog vanished.
+- **Contract**: `ClusterStateDto.pairingOutcome` (`{ state, attemptsLeft, reason }`, issue 515 BE
+  PR #526) is the only source of state words now — `refusalForMessage` (message-text matching) is
+  gone, replaced by `refusalForOutcome` (a `refused` outcome with reason `data version` /
+  `protocol version`) and `pairingOutcomeLine(outcome, side)`.
+- **Joining side** (`Enter the code`): primary reads `Pairing…` beside the shared busy ring
+  (`createSpinner("sb-screen-cluster__spinner")`, appended to `.sb-dialog-form__primary` after two
+  microtask hops like the Pair sheet, ISSUE-272) while `cluster_pair_with_code` runs; the inline
+  line reads `Wrong code — try again. 4 attempts left.` (`attemptsLeft`, `1 attempt left` in the
+  singular), `The code expired — …`, `The code is no longer valid — …` (cells + primary disabled),
+  `Pairing failed` for `failed` / `refused` with another reason / a rejected command; a version
+  refusal opens the DSN-13 `Cannot join — data / protocol version` dialog.
+- **Admitting side** (code panel): `wrong code` shows the remaining attempts under the code while
+  the session runs; when the session ends with a reason the panel stays open with it (`The code
+  expired — start a new code to pair.`, `The code was cancelled — start a new code to pair.`,
+  `Refused — <reason>.`, `Pairing failed`) and one `Close` (`clusterClosePairing`, sends nothing).
+  The operator's own `Cancel` / Escape closes the dialog locally before `cluster_cancel_pairing`
+  goes out, so the core's own `cancelled` outcome is never read back as a reason; a failed cancel
+  brings the dialog back with its failure line.
+- **Action failures at the control**: a failed row action (`connect` / `disconnect` / `unpair`)
+  renders an `<li role="alert">` line directly under its row inside the list; a failed
+  `cluster_start_pairing` opens the same notice dialog as the version refusal (`Pairing failed`,
+  the `ErrorDto.message`, one `Close`, no footer line); a failed `cluster_cancel_pairing` shows in
+  the code panel. The page-foot `.sb-screen-cluster__action-error` paragraph is gone.
+- **Reduced motion**: `Cluster.css` carries no `@keyframes` and no `animation:` — the ring is the
+  shared `.sb-spinner` and its resting picture is the global `base.css` `prefers-reduced-motion`
+  rule (style-guide §11 rule 4); the word `Pairing…` / the outcome line carries the meaning.
+- **Copy** (`ui/src/copy/strings.ts`): `screens.cluster.enterCode.attemptOne/attemptOther`; new
+  `screens.cluster.pairing.endedCancelled/endedExpired/endedRefused`; `enterCode.wrong`, `expired`,
+  `cancelled`, `failed`, `busy` are consumed at last.
+- **Fixture harness**: `cluster_pair_with_code` answers the contract outcome — `418907` pairs
+  (`paired`), any other code is `wrong code` with the remaining attempts and the fifth cancels the
+  session; `cluster_cancel_pairing` answers `cancelled`; new set `?route=cluster&fixture=cluster-wrong-code`
+  shows the admitting panel with a wrong code.
+- **Tests**: `Cluster.test.ts` (outcome helpers, wrong / expired / cancelled / failed / refused
+  lines, busy word + ring + ring removal, admitting outcome live and at session end, `Close` sends
+  nothing, own cancel stays silent, failed cancel line, row failure line under its row, notice
+  dialog for `Pair a device`, no page-foot paragraph, fixture outcomes), `tests/cluster-css.test.ts`
+  (spinner slot, no animation here, base.css reduced-motion rule), `ui/e2e/cluster.spec.ts`
+  (six-width gate on the new `cluster-wrong-code` set, compact wrong-code dialog + layout gate).
+- **Docs**: `docs/penpot/dsn-13-pairing.md` (the admitting-side words and the action-failure
+  places), `docs/planning/cluster-mvp-plan.md` §4.4.

@@ -1,0 +1,36 @@
+{
+  "thisDevice": {
+    "id": "9c1f4a2b7d8e3f6051a2b3c4d5e6f708",
+    "shortId": "8f3c",
+    "name": "LP-XPS 15",
+    "platform": "laptop",
+    "transport": "wired"
+  },
+  "nearby": [
+    {
+      "deviceId": "b07d2e4f6a8c0e1f2a3b4c5d6e7f8a9b",
+      "shortId": "b07d",
+      "name": "Tab S6",
+      "platform": "phone",
+      "transport": "wifi",
+      "paired": false,
+      "connected": false,
+      "refusedReason": null
+    }
+  ],
+  "paired": [],
+  "refused": [],
+  "pairing": {
+    "code": "418907",
+    "validForMs": 84000,
+    "rollsInMs": 12000
+  },
+  "pairingOutcome": {
+    "state": "wrong code",
+    "attemptsLeft": 4,
+    "reason": null
+  },
+  "protocolVersion": 2,
+  "dataVersion": 36,
+  "discovery": "settled"
+}

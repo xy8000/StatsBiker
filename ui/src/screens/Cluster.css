@@ -153,7 +153,10 @@
   text-align: center;
 }
 
+/* issue 515: the failure line of a row action sits right under the row whose
+ * control failed — in the rows' padding rhythm and in the danger tone. */
 .sb-screen-cluster__action-error {
+  padding-block: var(--space-2);
   color: var(--color-status-danger);
 }
 
@@ -217,6 +220,15 @@
 
 .sb-screen-cluster__dialog-form {
   min-inline-size: 0;
+}
+
+/* The dialog primary's busy ring sits beside the word inside the button's flex
+ * row (issue 515, DSN-13 `Pairing…`). The ring itself is the shared
+ * `.sb-spinner` (ui/src/lib/spinner.css); its reduced-motion resting picture
+ * is the global `base.css` rule (style-guide §11 rule 4 — the word carries the
+ * state). No keyframe and no animation here. */
+.sb-screen-cluster__spinner {
+  flex: 0 0 auto;
 }
 
 .sb-screen-cluster__dialog-body {

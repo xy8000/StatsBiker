@@ -111,4 +111,27 @@ describe("Cluster CSS contract", () => {
     // The loading line keeps its own centred spacing.
     expect(css).toMatch(/\.sb-screen-cluster__loading\s*\{[^}]*padding-block:\s*var\(--space-4\);/);
   });
+
+  it("uses the shared busy ring in the code dialog and words the state (issue 515)", () => {
+    const css = stripComments(readCss("src/screens/Cluster.css"));
+    // The ring is the shared `.sb-spinner` (ui/src/lib/spinner.css): only the
+    // slot class that sits it beside the primary's word lives here.
+    expect(css).toContain(".sb-screen-cluster__spinner");
+    expect(css).toMatch(/\.sb-screen-cluster__spinner\s*\{[^}]*flex:\s*0 0 auto;/);
+    // No keyframe and no animation of its own: the reduced-motion resting
+    // picture is the global base.css rule (style-guide §11 rule 4 — the word
+    // `Pairing…` carries the state).
+    expect(css).not.toContain("@keyframes");
+    expect(css).not.toMatch(/animation\s*:/);
+    const shared = stripComments(readCss("src/lib/spinner.css"));
+    expect(shared).toContain(".sb-spinner");
+    expect(shared).toContain("@keyframes sb-spin");
+    const base = stripComments(readCss("src/theme/base.css"));
+    expect(base).toContain("@media (prefers-reduced-motion: reduce)");
+    expect(base).toContain("animation-iteration-count: 1 !important");
+    // The row failure line sits in the rows' padding rhythm, in the danger tone.
+    expect(css).toMatch(
+      /\.sb-screen-cluster__action-error\s*\{[^}]*padding-block:\s*var\(--space-2\);[^}]*color:\s*var\(--color-status-danger\);/
+    );
+  });
 });

@@ -74,6 +74,7 @@ describe("fixture transport", () => {
       "cluster",
       "cluster-empty",
       "cluster-pairing",
+      "cluster-wrong-code",
       "cluster-connected",
       "cluster-refused",
       "cluster-scanning",

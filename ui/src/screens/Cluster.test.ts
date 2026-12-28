@@ -17,21 +17,24 @@ import clusterStateConnectedFixture from "../../tests/fixtures/cluster-state-con
 import clusterStateRefusedFixture from "../../tests/fixtures/cluster-state-refused.json";
 import { t } from "../copy/strings";
 import { createFixtureTransport } from "../fixtures/transport";
-import { setTransport, type ClusterStateDto, type Transport } from "../ipc";
+import { setTransport, type ClusterPairingOutcomeDto, type ClusterStateDto, type Transport } from "../ipc";
 import { formatHistoryWideDate } from "./History";
 import {
   CLUSTER_ACTIONS,
   CLUSTER_POLL_MS,
   NOT_REACHABLE_AGE_MS,
+  PAIRING_STATES,
   ScreenCluster,
   TRUST_KEYS,
+  attemptsLeftText,
   formatPairingCode,
   isPermissionFailure,
   isReachable,
   nearbyAction,
   nearbyStateWord,
   pairedMeta,
-  refusalForMessage,
+  pairingOutcomeLine,
+  refusalForOutcome,
   shortIdText,
   transportWord
 } from "./Cluster";
@@ -240,21 +243,85 @@ describe("Cluster helpers", () => {
     expect(nearbyAction({ ...base, refusedReason: "not in the trust list" })).toBe("");
   });
 
-  it("builds the DSN-13 refusal dialog for data and protocol mismatches only", () => {
+  it("builds the DSN-13 refusal dialog from a refused outcome and nothing else (issue 515)", () => {
     const dto = defaultState();
-    const data = refusalForMessage(dto, "Pixel 8", "refused: data version mismatch");
+    const refused = (reason: string | null): ClusterPairingOutcomeDto => ({
+      state: PAIRING_STATES.refused,
+      attemptsLeft: null,
+      reason
+    });
+    const data = refusalForOutcome(dto, "Pixel 8", refused("data version"));
     expect(data?.title).toBe("Cannot join — data version");
     expect(data?.body).toContain("36");
     expect(data?.body).toContain("Pixel 8");
-    const protocol = refusalForMessage(dto, "Pixel 8", "Protocol Version 2 not supported");
+    const protocol = refusalForOutcome(dto, "Pixel 8", refused("protocol version"));
     expect(protocol?.title).toBe("Cannot join — protocol version");
     expect(protocol?.body).toContain("2");
-    expect(refusalForMessage(dto, "Pixel 8", "wrong code")).toBeNull();
-    const withoutDto = refusalForMessage(null, "Pixel 8", "data version mismatch");
+    // Every other outcome and every other refusal reason stays out of the dialog.
+    expect(refusalForOutcome(dto, "Pixel 8", refused("not in the trust list"))).toBeNull();
+    expect(refusalForOutcome(dto, "Pixel 8", refused(null))).toBeNull();
+    expect(refusalForOutcome(dto, "Pixel 8", null)).toBeNull();
+    expect(
+      refusalForOutcome(dto, "Pixel 8", { state: PAIRING_STATES.wrongCode, attemptsLeft: 4, reason: null })
+    ).toBeNull();
+    const withoutDto = refusalForOutcome(null, "Pixel 8", refused("data version"));
     expect(withoutDto?.body).toContain("0");
-    const protocolWithoutDto = refusalForMessage(null, "Pixel 8", "protocol version 2");
+    const protocolWithoutDto = refusalForOutcome(null, "Pixel 8", refused("protocol version"));
     expect(protocolWithoutDto?.title).toBe("Cannot join — protocol version");
     expect(protocolWithoutDto?.body).toContain("0");
+  });
+
+  it("words the outcome lines from the contract state and the DSN-13 copy (issue 515)", () => {
+    const outcome = (
+      state: string,
+      attemptsLeft: number | null = null,
+      reason: string | null = null
+    ): ClusterPairingOutcomeDto => ({ state, attemptsLeft, reason });
+    expect(attemptsLeftText(4)).toBe("4 attempts left");
+    expect(attemptsLeftText(1)).toBe("1 attempt left");
+
+    expect(pairingOutcomeLine(null, "joining")).toBe("");
+    expect(pairingOutcomeLine(outcome(PAIRING_STATES.paired), "joining")).toBe("");
+    expect(pairingOutcomeLine(outcome("something else"), "admitting")).toBe("");
+
+    expect(pairingOutcomeLine(outcome(PAIRING_STATES.wrongCode, 4), "joining")).toBe(
+      "Wrong code — try again. 4 attempts left."
+    );
+    expect(pairingOutcomeLine(outcome(PAIRING_STATES.wrongCode, 1), "admitting")).toBe(
+      "Wrong code — try again. 1 attempt left."
+    );
+    expect(pairingOutcomeLine(outcome(PAIRING_STATES.wrongCode, null), "joining")).toBe(
+      "Wrong code — try again."
+    );
+
+    expect(pairingOutcomeLine(outcome(PAIRING_STATES.expired), "joining")).toBe(
+      "The code expired — ask the other device for a new code."
+    );
+    expect(pairingOutcomeLine(outcome(PAIRING_STATES.expired), "admitting")).toBe(
+      "The code expired — start a new code to pair."
+    );
+    expect(pairingOutcomeLine(outcome(PAIRING_STATES.cancelled), "joining")).toBe(
+      "The code is no longer valid — ask the other device for a new code."
+    );
+    expect(pairingOutcomeLine(outcome(PAIRING_STATES.cancelled), "admitting")).toBe(
+      "The code was cancelled — start a new code to pair."
+    );
+    expect(pairingOutcomeLine(outcome(PAIRING_STATES.failed), "admitting")).toBe("Pairing failed");
+
+    // `refused`: the joining side says `Pairing failed` (the version dialog is
+    // its own path), the admitting side names the reason word.
+    expect(pairingOutcomeLine(outcome(PAIRING_STATES.refused, null, "data version"), "joining")).toBe(
+      "Pairing failed"
+    );
+    expect(pairingOutcomeLine(outcome(PAIRING_STATES.refused, null, "data version"), "admitting")).toBe(
+      "Refused — data version."
+    );
+    expect(pairingOutcomeLine(outcome(PAIRING_STATES.refused, null, null), "admitting")).toBe(
+      "Refused."
+    );
+    expect(pairingOutcomeLine(outcome(PAIRING_STATES.refused, null, ""), "admitting")).toBe(
+      "Refused."
+    );
   });
 
   it("recognises the Android permission start failure and nothing else (issue 493)", () => {
@@ -880,6 +947,173 @@ describe("Cluster pairing (admitting side)", () => {
   });
 });
 
+describe("Cluster pairing outcome (admitting side, issue 515)", () => {
+  async function mountPairing(state: ClusterStateDto): Promise<ScreenCluster> {
+    const { transport } = recordingTransport((command) =>
+      isClusterRead(command) ? Promise.resolve(structuredClone(state)) : undefined
+    );
+    setTransport(transport);
+    const { screen } = mountScreen();
+    await flush();
+    return screen;
+  }
+
+  it("shows the wrong code with the remaining attempts under the code while the session runs", async () => {
+    const state = pairingState();
+    state.pairingOutcome = { state: PAIRING_STATES.wrongCode, attemptsLeft: 4, reason: null };
+    const screen = await mountPairing(state);
+    const form = screen.querySelector("sb-dialog-shell sb-dialog-form");
+    expect(form?.querySelector(".sb-screen-cluster__pairing-code")?.textContent).toBe("418 907");
+    const line = form?.querySelector<HTMLElement>(".sb-screen-cluster__pairing-outcome");
+    expect(line?.hidden).toBe(false);
+    expect(line?.textContent).toBe("Wrong code — try again. 4 attempts left.");
+    expect(line?.getAttribute("role")).toBe("alert");
+    // The session still runs: `Cancel` is the one action, the code stays shown.
+    expect(form?.querySelector("sb-button-secondary")?.textContent?.trim()).toBe("Cancel");
+    expect(form?.querySelector("sb-button-primary")?.hasAttribute("hidden")).toBe(true);
+  });
+
+  it("keeps the dialog open on the reason once the session ended and closes it with Close", async () => {
+    const endings: Array<[ClusterPairingOutcomeDto, string]> = [
+      [
+        { state: PAIRING_STATES.cancelled, attemptsLeft: null, reason: null },
+        "The code was cancelled — start a new code to pair."
+      ],
+      [
+        { state: PAIRING_STATES.expired, attemptsLeft: null, reason: null },
+        "The code expired — start a new code to pair."
+      ],
+      [
+        { state: PAIRING_STATES.refused, attemptsLeft: null, reason: "data version" },
+        "Refused — data version."
+      ],
+      [{ state: PAIRING_STATES.failed, attemptsLeft: null, reason: null }, "Pairing failed"]
+    ];
+    for (const [outcome, line] of endings) {
+      const state = pairingState();
+      const { calls, transport } = recordingTransport((command) =>
+        isClusterRead(command) ? Promise.resolve(structuredClone(state)) : undefined
+      );
+      setTransport(transport);
+      const { screen } = mountScreen();
+      await flush();
+      expect(screen.querySelector("sb-dialog-shell")).not.toBeNull();
+
+      screen.applyState({ ...pairingState(), pairing: null, pairingOutcome: outcome });
+      await flush();
+      expect(screen.admittingEnded, outcome.state).toBe(line);
+      const form = screen.querySelector("sb-dialog-shell sb-dialog-form");
+      expect(form?.querySelector(".sb-screen-cluster__pairing-outcome")?.textContent).toBe(line);
+      expect(form?.querySelector<HTMLElement>(".sb-screen-cluster__pairing-code")?.hidden).toBe(true);
+      expect(form?.querySelector("sb-button-primary")?.textContent?.trim()).toBe("Close");
+      expect(form?.querySelector("sb-button-secondary")?.hasAttribute("hidden")).toBe(true);
+
+      // Close (or Escape) closes the reason dialog locally: no cancel command.
+      if (outcome.state === PAIRING_STATES.failed) {
+        keydown(screen, "Escape");
+      } else {
+        click(form?.querySelector("sb-button-primary"));
+      }
+      await flush();
+      expect(screen.querySelector("sb-dialog-shell")).toBeNull();
+      expect(screen.admittingEnded).toBe("");
+      expect(calls.some((call) => call.command === "cluster_cancel_pairing")).toBe(false);
+      Cluster.unmount();
+    }
+  });
+
+  it("closes the dialog on a paired outcome and on an ended session without an outcome", async () => {
+    const screen = await mountPairing(pairingState());
+    expect(screen.querySelector("sb-dialog-shell")).not.toBeNull();
+    screen.applyState({
+      ...pairingState(),
+      pairing: null,
+      pairingOutcome: { state: PAIRING_STATES.paired, attemptsLeft: null, reason: null }
+    });
+    await flush();
+    expect(screen.querySelector("sb-dialog-shell")).toBeNull();
+    expect(screen.admittingEnded).toBe("");
+
+    screen.applyState(pairingState());
+    await flush();
+    expect(screen.querySelector("sb-dialog-shell")).not.toBeNull();
+    screen.applyState({ ...pairingState(), pairing: null, pairingOutcome: null });
+    await flush();
+    expect(screen.querySelector("sb-dialog-shell")).toBeNull();
+  });
+
+  it("treats the operator's own cancel as local: the core's cancelled outcome is no reason line", async () => {
+    let current = pairingState();
+    const cancelled: ClusterStateDto = {
+      ...pairingState(),
+      pairing: null,
+      pairingOutcome: { state: PAIRING_STATES.cancelled, attemptsLeft: null, reason: null }
+    };
+    const { calls, transport } = recordingTransport((command) => {
+      if (isClusterRead(command)) return Promise.resolve(structuredClone(current));
+      if (command === "cluster_cancel_pairing") {
+        current = cancelled;
+        return Promise.resolve(structuredClone(current));
+      }
+      return undefined;
+    });
+    setTransport(transport);
+    const { screen } = mountScreen();
+    await flush();
+    click(screen.querySelector("sb-dialog-shell sb-button-secondary"));
+    await flush();
+    expect(calls.some((call) => call.command === "cluster_cancel_pairing")).toBe(true);
+    expect(screen.querySelector("sb-dialog-shell")).toBeNull();
+    expect(screen.admittingEnded).toBe("");
+  });
+
+  it("brings the dialog back with its failure line when cluster_cancel_pairing fails", async () => {
+    const state = pairingState();
+    const { transport } = recordingTransport((command) => {
+      if (isClusterRead(command)) return Promise.resolve(structuredClone(state));
+      if (command === "cluster_cancel_pairing") {
+        return Promise.reject({ message: "cancel refused", retryable: false });
+      }
+      return undefined;
+    });
+    setTransport(transport);
+    const { screen } = mountScreen();
+    await flush();
+    click(screen.querySelector("sb-dialog-shell sb-button-secondary"));
+    await flush();
+    expect(screen.pairingError).toBe("cancel refused");
+    const form = screen.querySelector("sb-dialog-shell sb-dialog-form");
+    const line = form?.querySelector<HTMLElement>(".sb-screen-cluster__pairing-error");
+    expect(line?.hidden).toBe(false);
+    expect(line?.textContent).toBe("cancel refused");
+    // The session still runs on the core: the dialog shows its code again.
+    expect(form?.querySelector(".sb-screen-cluster__pairing-code")?.textContent).toBe("418 907");
+  });
+
+  it("keeps the dialog closed when a cancel fails after the session already ended", async () => {
+    const state = pairingState();
+    const pending = deferred<ClusterStateDto>();
+    const { transport } = recordingTransport((command) => {
+      if (isClusterRead(command)) return Promise.resolve(structuredClone(state));
+      if (command === "cluster_cancel_pairing") return pending.promise;
+      return undefined;
+    });
+    setTransport(transport);
+    const { screen } = mountScreen();
+    await flush();
+    click(screen.querySelector("sb-dialog-shell sb-button-secondary"));
+    await flush();
+    expect(screen.querySelector("sb-dialog-shell")).toBeNull();
+    // The session ended meanwhile (the other device's fifth wrong code).
+    screen.applyState({ ...pairingState(), pairing: null, pairingOutcome: null });
+    await flush();
+    pending.reject({ message: "cancel refused", retryable: false });
+    await flush();
+    expect(screen.pairingError).toBe("cancel refused");
+    expect(screen.querySelector("sb-dialog-shell")).toBeNull();
+  });
+});
+
 describe("Cluster enter-the-code dialog", () => {
   async function openEnterCode(
     fixture: unknown = clusterStateFixture,
@@ -965,13 +1199,18 @@ describe("Cluster enter-the-code dialog", () => {
     expect(screen.querySelector("sb-dialog-shell")).toBeNull();
   });
 
-  it("shows a wrong-code error line, the expired line and the invalidated code after a cancel", async () => {
+  it("words wrong code with the remaining attempts, expired and cancelled from pairingOutcome (issue 515)", async () => {
     let attempt = 0;
-    const messages = ["wrong code", "code expired", "code cancelled"];
     const { screen } = await openEnterCode(clusterStateFixture, (command) => {
       if (command !== "cluster_pair_with_code") return undefined;
       attempt += 1;
-      return Promise.reject({ message: messages[attempt - 1] ?? "other", retryable: false });
+      const outcome: ClusterPairingOutcomeDto =
+        attempt === 1
+          ? { state: PAIRING_STATES.wrongCode, attemptsLeft: 4, reason: null }
+          : attempt === 2
+            ? { state: PAIRING_STATES.expired, attemptsLeft: null, reason: null }
+            : { state: PAIRING_STATES.cancelled, attemptsLeft: null, reason: null };
+      return Promise.resolve({ ...stateOf(clusterStateFixture), pairingOutcome: outcome });
     });
     const cells = [...screen.querySelectorAll<HTMLInputElement>(".sb-screen-cluster__code-cell")];
     typeInto(cells[0]!, "418907");
@@ -985,15 +1224,25 @@ describe("Cluster enter-the-code dialog", () => {
       screen.querySelector<HTMLElement>(".sb-screen-cluster__dialog-error")?.textContent ??
       undefined;
 
+    // Wrong code: the DSN-13 line and the remaining attempts from the contract.
     await submit();
-    expect(errorLine()).toBe("wrong code");
+    expect(errorLine()).toBe("Wrong code — try again. 4 attempts left.");
     expect(screen.querySelector("sb-dialog-shell")).not.toBeNull();
+    expect(screen.enterCancelled).toBe(false);
+    expect(cells[0]?.disabled).toBe(false);
+    expect(
+      screen.querySelector("sb-dialog-shell sb-button-primary")?.hasAttribute("disabled")
+    ).toBe(false);
+    // The busy state is over: the primary reads `Pair` again, the ring is gone.
+    expect(screen.querySelector("sb-dialog-shell sb-button-primary")?.textContent).toBe("Pair");
+    expect(screen.querySelector(".sb-screen-cluster__spinner")).toBeNull();
 
+    // Expired: a fresh code can still be tried — the cells stay editable.
     await submit();
-    expect(errorLine()).toBe(
-      "The code expired — ask the other device for a new code."
-    );
+    expect(errorLine()).toBe("The code expired — ask the other device for a new code.");
+    expect(screen.enterCancelled).toBe(false);
 
+    // Cancelled: the code is invalidated, the dialog keeps its line.
     await submit();
     expect(screen.enterCancelled).toBe(true);
     expect(errorLine()).toBe(
@@ -1008,10 +1257,30 @@ describe("Cluster enter-the-code dialog", () => {
     expect(attempt).toBe(3);
   });
 
-  it("opens the refusal dialog for a data version mismatch and closes it", async () => {
+  it("words an answer without an outcome as Pairing failed and keeps the dialog open", async () => {
     const { screen } = await openEnterCode(clusterStateFixture, (command) => {
       if (command !== "cluster_pair_with_code") return undefined;
-      return Promise.reject({ message: "peer refused: data version 34", retryable: false });
+      return Promise.resolve({ ...stateOf(clusterStateFixture), pairingOutcome: null });
+    });
+    const cells = [...screen.querySelectorAll<HTMLInputElement>(".sb-screen-cluster__code-cell")];
+    typeInto(cells[0]!, "418907");
+    await flush();
+    click(screen.querySelector("sb-dialog-shell sb-button-primary"));
+    await flush();
+    expect(screen.enterError).toBe("Pairing failed");
+    expect(screen.querySelector("sb-dialog-shell")).not.toBeNull();
+    expect(screen.enterCancelled).toBe(false);
+  });
+
+  it("opens the refusal dialog for a data version mismatch and closes it", async () => {
+    const refused: ClusterPairingOutcomeDto = {
+      state: PAIRING_STATES.refused,
+      attemptsLeft: null,
+      reason: "data version"
+    };
+    const { screen } = await openEnterCode(clusterStateFixture, (command) => {
+      if (command !== "cluster_pair_with_code") return undefined;
+      return Promise.resolve({ ...stateOf(clusterStateFixture), pairingOutcome: refused });
     });
     const cells = [...screen.querySelectorAll<HTMLInputElement>(".sb-screen-cluster__code-cell")];
     typeInto(cells[0]!, "418907");
@@ -1051,17 +1320,35 @@ describe("Cluster enter-the-code dialog", () => {
     expect(screen.refusalOpen).toBe(false);
   });
 
-  it("shows the protocol version refusal title and an unknown message verbatim", async () => {
-    let reply = "protocol version mismatch";
+  it("takes the protocol refusal from the outcome and words every other failure from the contract (issue 515)", async () => {
+    let reply: ClusterPairingOutcomeDto = {
+      state: PAIRING_STATES.refused,
+      attemptsLeft: null,
+      reason: "protocol version"
+    };
+    let commandFails = false;
     const { screen } = await openEnterCode(clusterStateFixture, (command) => {
       if (command !== "cluster_pair_with_code") return undefined;
-      return Promise.reject({ message: reply, retryable: false });
+      // A command error names `code expired` in its text: the dialog must not
+      // read it (issue 515 — the outcome is the only source of state words).
+      if (commandFails) return Promise.reject({ message: "code expired", retryable: false });
+      return Promise.resolve({ ...stateOf(clusterStateFixture), pairingOutcome: reply });
     });
     const cells = () => [...screen.querySelectorAll<HTMLInputElement>(".sb-screen-cluster__code-cell")];
+    const submit = async (): Promise<void> => {
+      click(screen.querySelector("sb-dialog-shell sb-button-primary"));
+      await flush();
+    };
+    const openPair = async (): Promise<void> => {
+      click(screen.querySelector('.sb-screen-cluster__row[data-kind="nearby"] sb-button-secondary'));
+      await flush();
+      typeInto(cells()[0]!, "418907");
+      await flush();
+    };
+
     typeInto(cells()[0]!, "418907");
     await flush();
-    click(screen.querySelector("sb-dialog-shell sb-button-primary"));
-    await flush();
+    await submit();
     const form = screen.querySelector("sb-dialog-shell sb-dialog-form");
     expect(form?.querySelector(".sb-dialog-form__title")?.textContent).toBe(
       "Cannot join — protocol version"
@@ -1075,14 +1362,18 @@ describe("Cluster enter-the-code dialog", () => {
     await flush();
     expect(screen.refusalOpen).toBe(false);
 
-    reply = "listener unavailable";
-    click(screen.querySelector('.sb-screen-cluster__row[data-kind="nearby"] sb-button-secondary'));
-    await flush();
-    typeInto(cells()[0]!, "418907");
-    await flush();
-    click(screen.querySelector("sb-dialog-shell sb-button-primary"));
-    await flush();
-    expect(screen.enterError).toBe("listener unavailable");
+    // A refusal that is not a version mismatch keeps the dialog: `Pairing failed`.
+    reply = { state: PAIRING_STATES.refused, attemptsLeft: null, reason: "not in the trust list" };
+    await openPair();
+    await submit();
+    expect(screen.enterError).toBe("Pairing failed");
+    expect(screen.querySelector("sb-dialog-shell")).not.toBeNull();
+
+    // A failed command says `Pairing failed` too — never the message text.
+    commandFails = true;
+    await submit();
+    expect(screen.enterError).toBe("Pairing failed");
+    expect(screen.enterCancelled).toBe(false);
   });
 
   it("supports keyboard navigation, backspace, paste overflow and non-digit rejection in the cells", async () => {
@@ -1178,6 +1469,19 @@ describe("Cluster enter-the-code dialog", () => {
     click(screen.querySelector("sb-dialog-shell sb-button-primary"));
     await flush();
     expect(pairs).toBe(1);
+    // issue 515: while the code is in flight the primary reads `Pairing…` beside
+    // the shared busy ring (style-guide §11 rule 4 — the word carries the state;
+    // the ring is the shared `.sb-spinner` and is `aria-hidden`).
+    const primary = screen.querySelector("sb-dialog-shell sb-button-primary");
+    expect(primary?.textContent).toContain("Pairing…");
+    const ring = primary?.querySelector<HTMLElement>(".sb-spinner");
+    expect(ring?.classList.contains("sb-screen-cluster__spinner")).toBe(true);
+    expect(ring?.getAttribute("aria-hidden")).toBe("true");
+    expect(primary?.hasAttribute("disabled")).toBe(true);
+    // A re-render while the code is still in flight keeps exactly one ring.
+    screen.requestRender();
+    await flush();
+    expect(primary?.querySelectorAll(".sb-spinner")).toHaveLength(1);
     sendAction(screen, { name: CLUSTER_ACTIONS.pair });
     await flush();
     expect(pairs).toBe(1);
@@ -1225,13 +1529,41 @@ describe("Cluster fixture session", () => {
 
     const pairing = (await transport("cluster_start_pairing")) as ClusterStateDto;
     expect(pairing.pairing?.code).toBe("418907");
+    expect(pairing.pairingOutcome).toBeNull();
     const cancelled = (await transport("cluster_cancel_pairing")) as ClusterStateDto;
     expect(cancelled.pairing).toBeNull();
+    expect(cancelled.pairingOutcome).toEqual({
+      state: "cancelled",
+      attemptsLeft: null,
+      reason: null
+    });
+
+    // issue 515: the harness mirrors the contract outcome — a wrong code keeps
+    // the session and counts the remaining attempts, the fifth cancels it.
+    const wrong = (await transport("cluster_pair_with_code", {
+      deviceId: "b07d2e4f6a8c0e1f2a3b4c5d6e7f8a9b",
+      code: "000000"
+    })) as ClusterStateDto;
+    expect(wrong.pairingOutcome).toEqual({ state: "wrong code", attemptsLeft: 4, reason: null });
+    expect(wrong.paired).toHaveLength(1);
+    const noCode = (await transport("cluster_pair_with_code", {
+      deviceId: "b07d2e4f6a8c0e1f2a3b4c5d6e7f8a9b"
+    })) as ClusterStateDto;
+    expect(noCode.pairingOutcome).toEqual({ state: "wrong code", attemptsLeft: 3, reason: null });
+    for (let index = 0; index < 2; index += 1) {
+      await transport("cluster_pair_with_code", { deviceId: "b07d2e4f6a8c0e1f2a3b4c5d6e7f8a9b", code: "000000" });
+    }
+    const fifth = (await transport("cluster_pair_with_code", {
+      deviceId: "b07d2e4f6a8c0e1f2a3b4c5d6e7f8a9b",
+      code: "000000"
+    })) as ClusterStateDto;
+    expect(fifth.pairingOutcome).toEqual({ state: "cancelled", attemptsLeft: null, reason: null });
 
     const paired = (await transport("cluster_pair_with_code", {
       deviceId: "b07d2e4f6a8c0e1f2a3b4c5d6e7f8a9b",
       code: "418907"
     })) as ClusterStateDto;
+    expect(paired.pairingOutcome).toEqual({ state: "paired", attemptsLeft: null, reason: null });
     expect(paired.paired.map((peer) => peer.deviceId)).toContain(
       "b07d2e4f6a8c0e1f2a3b4c5d6e7f8a9b"
     );
@@ -1351,12 +1683,26 @@ describe("Cluster row actions", () => {
     Cluster.unmount();
   });
 
-  it("shows a failed action as an inline line and never as the shell error state", async () => {
+  it("shows a failed action at its control and never at the page foot (issue 515)", async () => {
     const state = defaultState();
+    const pixel = state.paired[0];
+    if (pixel === undefined) throw new Error("fixture has no paired peer");
+    const tab = state.nearby[0];
+    if (tab === undefined) throw new Error("fixture has no nearby peer");
+    pixel.connected = false; // the paired row offers `Connect` then
+    tab.paired = true;
+    tab.connected = false; // the NEARBY row offers `Connect` too
+    let disconnectFails = true;
     const { transport } = recordingTransport((command) => {
       if (isClusterRead(command)) return Promise.resolve(structuredClone(state));
       if (command === "cluster_connect") {
         return Promise.reject({ message: "link refused", retryable: true });
+      }
+      if (command === "cluster_disconnect" && disconnectFails) {
+        return Promise.reject({ message: "disconnect refused", retryable: false });
+      }
+      if (command === "cluster_unpair") {
+        return Promise.reject({ message: "unpair refused", retryable: false });
       }
       if (command === "cluster_start_pairing") {
         return Promise.reject({ message: "cannot listen", retryable: false });
@@ -1367,16 +1713,85 @@ describe("Cluster row actions", () => {
     const { screen } = mountScreen();
     await flush();
 
-    click(rowAction(screen, "paired", "a41f0b2c3d4e5f60718293a4b5c6d7e8", "Disconnect"));
+    // The row action fails: the line sits under its own row, inside its list.
+    click(rowAction(screen, "paired", "a41f0b2c3d4e5f60718293a4b5c6d7e8", "Connect"));
     await flush();
-    // disconnect inherits the fixture answer (connected set) and refreshes
+    expect(screen.rowError).toEqual({
+      kind: "paired",
+      deviceId: "a41f0b2c3d4e5f60718293a4b5c6d7e8",
+      message: "link refused"
+    });
+    const line = screen.querySelector<HTMLElement>(".sb-screen-cluster__action-error");
+    expect(line?.textContent).toBe("link refused");
+    expect(line?.getAttribute("role")).toBe("alert");
+    expect(line?.parentElement?.className).toContain("sb-screen-cluster__paired-list");
+    expect(line?.previousElementSibling?.getAttribute("data-device-id")).toBe(
+      "a41f0b2c3d4e5f60718293a4b5c6d7e8"
+    );
+    // Nothing at the page foot: no paragraph beside the sections or the pair button.
+    expect(
+      screen.querySelector(".sb-screen-cluster__body > .sb-screen-cluster__action-error")
+    ).toBeNull();
+
+    // The NEARBY row's own action fails too: its line sits in that list.
+    click(rowAction(screen, "nearby", "b07d2e4f6a8c0e1f2a3b4c5d6e7f8a9b", "Connect"));
+    await flush();
+    expect(screen.rowError).toEqual({
+      kind: "nearby",
+      deviceId: "b07d2e4f6a8c0e1f2a3b4c5d6e7f8a9b",
+      message: "link refused"
+    });
+    expect(
+      screen.querySelector(".sb-screen-cluster__nearby-list .sb-screen-cluster__action-error")
+        ?.textContent
+    ).toBe("link refused");
+    expect(screen.querySelectorAll(".sb-screen-cluster__action-error")).toHaveLength(1);
+
+    // A failed `Pair a device` opens the DSN-13 notice dialog: `Pairing failed`
+    // with the reason, one `Close`, no footer line — and the row line clears.
     click(screen.querySelector(".sb-screen-cluster__pair"));
     await flush();
-    expect(screen.actionError).toBe("cannot listen");
-    const line = screen.querySelector<HTMLElement>(".sb-screen-cluster__action-error");
-    expect(line?.hidden).toBe(false);
-    expect(line?.textContent).toBe("cannot listen");
+    expect(screen.refusalOpen).toBe(true);
+    expect(screen.rowError).toBeNull();
+    expect(screen.querySelector(".sb-screen-cluster__action-error")).toBeNull();
+    const dialog = screen.querySelector("sb-dialog-shell sb-dialog-form");
+    expect(dialog?.querySelector(".sb-dialog-form__title")?.textContent).toBe("Pairing failed");
+    expect(dialog?.querySelector(".sb-dialog-form__body")?.textContent).toBe("cannot listen");
+    expect(dialog?.querySelector<HTMLElement>(".sb-screen-cluster__refusal-footer")?.hidden).toBe(
+      true
+    );
+    expect(dialog?.querySelector("sb-button-primary")?.textContent?.trim()).toBe("Close");
+    // Escape closes the notice; the screen stays in its ready state.
+    keydown(screen, "Escape");
+    await flush();
+    expect(screen.refusalOpen).toBe(false);
     expect(screen.getAttribute("data-phase")).toBe("ready");
+
+    // A failed unpair line replaces it with the next action's failure.
+    click(rowAction(screen, "paired", "a41f0b2c3d4e5f60718293a4b5c6d7e8", "Unpair"));
+    await flush();
+    expect(screen.rowError).toEqual({
+      kind: "paired",
+      deviceId: "a41f0b2c3d4e5f60718293a4b5c6d7e8",
+      message: "unpair refused"
+    });
+    // A connected paired row offers `Disconnect`; its failure lands under it too.
+    pixel.connected = true;
+    screen.applyState(structuredClone(state));
+    await flush();
+    click(rowAction(screen, "paired", "a41f0b2c3d4e5f60718293a4b5c6d7e8", "Disconnect"));
+    await flush();
+    expect(screen.rowError?.message).toBe("disconnect refused");
+    expect(screen.querySelector(".sb-screen-cluster__action-error")?.textContent).toBe(
+      "disconnect refused"
+    );
+    // And the next successful action clears it — the fixture's disconnect answer
+    // turns the row `not reachable` (no keepalive age) before the refresh.
+    disconnectFails = false;
+    click(rowAction(screen, "paired", "a41f0b2c3d4e5f60718293a4b5c6d7e8", "Disconnect"));
+    await flush();
+    expect(screen.rowError).toBeNull();
+    expect(screen.querySelector(".sb-screen-cluster__action-error")).toBeNull();
   });
 
   it("drops a late action answer after unmount (both outcomes)", async () => {
