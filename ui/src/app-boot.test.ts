@@ -30,6 +30,11 @@ function click(element: Element | null): void {
   element.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
 }
 
+/** issue 507: an IPC answer that never arrives (the promise stays pending). */
+function never<T>(): Promise<T> {
+  return new Promise<T>(() => undefined);
+}
+
 afterEach(() => {
   document.body.replaceChildren();
   setTransport(null);
@@ -70,6 +75,11 @@ describe("issue 281 the quiet start hint (data-boot=pending)", () => {
     expect(shell.getAttribute("data-boot")).toBeNull();
     expect(hint().hidden).toBe(true);
     expect(shell.querySelector(".sb-screen-home")).not.toBeNull();
+    // issue 507: the finished boot took its deadline with it — nothing fails later.
+    await vi.advanceTimersByTimeAsync(9_000);
+    expect(shell.error).toBeNull();
+    expect(shell.getAttribute("data-boot")).toBeNull();
+    expect(shell.getAttribute("data-boot-step")).toBeNull();
   });
 
   it("shows nothing when boot answers within 300 ms", async () => {
@@ -165,5 +175,121 @@ describe("issue 282 a failed start is shown, not silent", () => {
     await flush();
     expect(shell.querySelector<HTMLElement>(".sb-app-shell__error")?.hidden).toBe(false);
     expect(shell.querySelector<HTMLElement>(".sb-app-shell__screen")?.hidden).toBe(true);
+  });
+});
+
+// issue 507 (F1): the start can hang on `Starting…`. The three start reads
+// (`capabilities` → `athlete_settings` → `setup_state`) run under one boot
+// deadline: past it the existing error state shows (with Retry, and the read
+// that never answered named), and the quiet line comes off the root. A boot a
+// newer boot took over leaves the newer one in charge.
+describe("issue 507 the boot deadline ends a start that cannot finish", () => {
+  it("fails the boot at the deadline, names the pending read and offers Retry", async () => {
+    vi.useFakeTimers();
+    const fixture = createFixtureTransport("default");
+    let athleteCalls = 0;
+    setTransport(async (command, args) => {
+      if (command === "athlete_settings") {
+        athleteCalls += 1;
+        if (athleteCalls === 1) return never();
+      }
+      return fixture(command, args);
+    });
+
+    const shell = createShell();
+    const hint = (): HTMLElement =>
+      shell.querySelector<HTMLElement>(".sb-app-shell__boot-hint") as HTMLElement;
+    await flush();
+
+    // The quiet hint is up and names the read it is waiting on.
+    await vi.advanceTimersByTimeAsync(300);
+    expect(shell.getAttribute("data-boot")).toBe("pending");
+    expect(shell.getAttribute("data-boot-step")).toBe("athlete_settings");
+    expect(hint().hidden).toBe(false);
+
+    // Just inside the deadline the boot is still waiting silently.
+    await vi.advanceTimersByTimeAsync(7_699);
+    expect(shell.error).toBeNull();
+    expect(hint().hidden).toBe(false);
+
+    // At the deadline: the existing error state, the read named, Retry offered.
+    await vi.advanceTimersByTimeAsync(1);
+    await flush();
+    expect(shell.error?.retryable).toBe(true);
+    expect(shell.error?.message).toContain("athlete_settings");
+    expect(shell.error?.message).toContain("8000 ms");
+    expect(shell.getAttribute("data-boot")).toBeNull();
+    expect(shell.getAttribute("data-boot-step")).toBeNull();
+    expect(hint().hidden).toBe(true);
+    expect(shell.querySelector<HTMLElement>(".sb-app-shell__error")?.hidden).toBe(false);
+    expect(shell.textContent).toContain(t("app.error.title"));
+    expect(shell.querySelector(".sb-screen-home")).toBeNull();
+
+    // Retry runs boot() again; this time the read answers and home mounts.
+    click(shell.querySelector(".sb-empty-state__action"));
+    await flush();
+    expect(athleteCalls).toBe(2);
+    expect(shell.error).toBeNull();
+    expect(shell.querySelector(".sb-screen-home")).not.toBeNull();
+  });
+
+  it("fails the boot at the deadline when the last read never answers", async () => {
+    vi.useFakeTimers();
+    const fixture = createFixtureTransport("default");
+    setTransport(async (command, args) =>
+      command === "setup_state" ? never() : fixture(command, args)
+    );
+
+    const shell = createShell();
+    await flush();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(shell.getAttribute("data-boot-step")).toBe("setup_state");
+
+    await vi.advanceTimersByTimeAsync(7_700);
+    await flush();
+    expect(shell.error?.retryable).toBe(true);
+    expect(shell.error?.message).toContain("setup_state");
+    expect(shell.getAttribute("data-boot")).toBeNull();
+    expect(shell.querySelector<HTMLElement>(".sb-app-shell__boot-hint")?.hidden).toBe(true);
+    expect(shell.querySelector(".sb-screen-home")).toBeNull();
+  });
+
+  it("a boot superseded by a newer boot leaves the newer one in charge", async () => {
+    vi.useFakeTimers();
+    const fixture = createFixtureTransport("default");
+    let capabilitiesCalls = 0;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    setTransport(async (command, args) => {
+      if (command === "capabilities" && capabilitiesCalls === 0) {
+        capabilitiesCalls += 1;
+        await gate;
+      }
+      return fixture(command, args);
+    });
+
+    const shell = createShell();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(shell.getAttribute("data-boot")).toBe("pending");
+    expect(shell.getAttribute("data-boot-step")).toBe("capabilities");
+
+    // A newer boot takes over: it clears the hint, finishes and mounts home.
+    void shell.boot();
+    await flush();
+    expect(capabilitiesCalls).toBe(1);
+    expect(shell.getAttribute("data-boot")).toBeNull();
+    expect(shell.error).toBeNull();
+    expect(shell.querySelector(".sb-screen-home")).not.toBeNull();
+
+    // The superseded boot answering late changes nothing, and its deadline
+    // never fires: the newer boot stays in charge, not an error.
+    release();
+    await flush();
+    await vi.advanceTimersByTimeAsync(9_000);
+    expect(shell.getAttribute("data-boot")).toBeNull();
+    expect(shell.error).toBeNull();
+    expect(shell.querySelector(".sb-screen-home")).not.toBeNull();
   });
 });

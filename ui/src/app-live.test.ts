@@ -35,7 +35,11 @@ import {
   type WorkoutLibraryDto
 } from "./ipc";
 
-const flush = async (turns = 20): Promise<void> => {
+// issue 507: the boot chain races each of its three start reads against the boot
+// deadline, which costs one more microtask turn per read; 30 turns keep the
+// helper above the whole chain (capabilities → athlete_settings → setup_state
+// → home mount).
+const flush = async (turns = 30): Promise<void> => {
   for (let i = 0; i < turns; i += 1) await Promise.resolve();
 };
 
