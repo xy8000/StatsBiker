@@ -3,7 +3,9 @@
 //! builder (registry entries with kind and signal word, the four fixed
 //! priority rows, the four resolved-source rows and the probe answer).
 
-use sb_app::{Capabilities, DeviceKind, DeviceRegistry, DevicesState, HostCapabilities};
+use sb_app::{
+    Capabilities, DeviceKind, DeviceRegistry, DevicesState, HostCapabilities, LocalNetworkAccess,
+};
 use sb_domain::{DeviceId, DeviceRole, SourcePriority};
 use sb_ipc::{
     CapabilitiesDto, DeviceRowDto, DevicesDto, DiscoveredDeviceDto, MetricPriorityDto,
@@ -145,6 +147,7 @@ fn devices_dto_builds_rows_priorities_resolved_and_the_probe_answer() {
         ant: false,
         background_recording: false,
         notifications: true,
+        local_network: LocalNetworkAccess::NotAsked,
     });
     let state = DevicesState::read(&probe, &registry, &priority);
 
@@ -252,6 +255,7 @@ fn a_device_without_a_scan_reading_has_the_unknown_signal_word() {
         ant: false,
         background_recording: false,
         notifications: false,
+        local_network: LocalNetworkAccess::NotAsked,
     });
     let state = DevicesState::read(&probe, &registry, &priority);
     let dto = devices_dto(&state, "macos");
@@ -319,6 +323,7 @@ fn sensor_facts_map_to_the_wire_words_and_stay_null_when_unreported() {
         ant: false,
         background_recording: false,
         notifications: true,
+        local_network: LocalNetworkAccess::NotAsked,
     });
     let state = DevicesState::read(&probe, &registry, &SourcePriority::new());
     let dto = devices_dto(&state, "linux");

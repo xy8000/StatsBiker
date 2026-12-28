@@ -4474,20 +4474,22 @@ pub fn storage_dto(
 /// PLT-12, DSN-09 decision 4, UI-45/UI-46): the row word and the state word
 /// this device reports.
 ///
-/// The rows are the four rows of PLT-12 in the fixed order `ble`, `ant`,
-/// `backgroundRecording`, `notifications` and **no more** — there is no
-/// `replication` row in v0.4, it lands with the cluster in v0.5 (Q52 = a).
-/// `state` is one of the five contract words: `available` and
-/// `notOnThisDevice` for the hardware rows (`ble`, `ant`), `allowed`,
+/// The rows are the five rows of PLT-12 in the fixed order `ble`, `ant`,
+/// `backgroundRecording`, `notifications`, `localNetwork` and **no more** —
+/// there is no `replication` row in v0.4, it lands with the cluster in v0.5
+/// (Q52 = a); the cluster's local-network permission is the `localNetwork`
+/// row (issue #494). `state` is one of the five contract words: `available`
+/// and `notOnThisDevice` for the hardware rows (`ble`, `ant`), `allowed`,
 /// `denied` and `notAsked` for the permission rows (`backgroundRecording`,
-/// `notifications`). The screen prints a dot **and** the state word, never
-/// colour alone (DSN-09 decision 4).
+/// `notifications`, and all three words for `localNetwork` since it reads
+/// the raw OS permission state from API 37 on). The screen prints a dot
+/// **and** the state word, never colour alone (DSN-09 decision 4).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
 pub struct CapabilityRowDto {
-    /// The capability row word: `ble`, `ant`, `backgroundRecording` or
-    /// `notifications` (the four rows of PLT-12, Q52 = a).
+    /// The capability row word: `ble`, `ant`, `backgroundRecording`,
+    /// `notifications` or `localNetwork` (the five rows of PLT-12, Q52 = a).
     pub row: &'static str,
     /// The capability state word: `available`, `notOnThisDevice`,
     /// `allowed`, `denied` or `notAsked`.
@@ -4533,7 +4535,7 @@ pub struct DiagnosticsDto {
     /// Storage health: database and free bytes, ride and template counts —
     /// UI-45's storage section.
     pub storage: StorageDto,
-    /// The capability matrix: the four rows of PLT-12 in fixed order —
+    /// The capability matrix: the five rows of PLT-12 in fixed order —
     /// UI-45's capability section and UI-46's surfaces.
     pub capabilities: Vec<CapabilityRowDto>,
     /// The connection-log entry: the existing BE-51 preview (format, ride
@@ -4586,7 +4588,7 @@ pub fn diagnostics_report_dto(
 
 /// Map the diagnostics view onto the RC-12 `DiagnosticsDto` answer (BE-78,
 /// PLT-10, PLT-12, DSN-09): build version, schema version, storage facts, the
-/// four-capability matrix, the BE-51 connection-log preview and the RC-11
+/// five-capability matrix, the BE-51 connection-log preview and the RC-11
 /// sync summary while a destination is configured (`null` otherwise). The
 /// credential record is `saved`/`lastFour`/`state` only — never a key.
 pub fn diagnostics_dto(view: &sb_app::DiagnosticsView) -> DiagnosticsDto {

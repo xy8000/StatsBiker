@@ -2,8 +2,10 @@
 //!
 //! The UI asks what this device can do before the first device call and the
 //! diagnostics read states it now: whether a BLE radio is available here,
-//! whether ANT+ is, whether background recording is allowed and whether
-//! notifications are allowed. The setup screen asks the same probe which OS
+//! whether ANT+ is, whether background recording is allowed, whether
+//! notifications are allowed and whether local network access is allowed (the
+//! cluster's LAN discovery, PLT-12, issue #494). The setup screen asks the
+//! same probe which OS
 //! permission rows this platform actually raises (BE-79, PLT-21, Q47 = a) and
 //! delegates one permission request to it. The question is answered by an
 //! adapter-side probe behind this port, so the use case and the shell name no
@@ -12,6 +14,38 @@
 
 use crate::error::PortError;
 use crate::setup::{SetupPermission, SetupPermissionRow, SetupPermissionState};
+
+/// The local-network capability state of a host (PLT-12, DSN-09 decision 4,
+/// issue #494): the cluster's LAN discovery is mDNS on the laptop and needs no
+/// runtime permission, and below Android API 37 no such permission exists —
+/// both report [`LocalNetworkAccess::Allowed`]. From Android 17 (API 37) on
+/// `ACCESS_LOCAL_NETWORK` is a runtime permission and the probe reports what
+/// the OS answers: [`LocalNetworkAccess::Allowed`],
+/// [`LocalNetworkAccess::Denied`] or [`LocalNetworkAccess::NotAsked`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LocalNetworkAccess {
+    /// The OS lets the app reach local devices — the permission is granted,
+    /// or the platform has no such permission to ask for. Reads `allowed`.
+    Allowed,
+    /// The OS refused the local-network permission: the cluster's LAN
+    /// discovery cannot run. Reads `denied`.
+    Denied,
+    /// The permission exists and has not been asked yet, or the build reports
+    /// nothing. Reads `notAsked`.
+    #[default]
+    NotAsked,
+}
+
+impl LocalNetworkAccess {
+    /// The capability state word of the matrix (RC-12, DSN-09 decision 4).
+    pub const fn word(self) -> &'static str {
+        match self {
+            LocalNetworkAccess::Allowed => "allowed",
+            LocalNetworkAccess::Denied => "denied",
+            LocalNetworkAccess::NotAsked => "notAsked",
+        }
+    }
+}
 
 /// What this host can do (BE-47, BE-78, PLT-12).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -28,6 +62,10 @@ pub struct HostCapabilities {
     /// Notifications are allowed on this device (the capability matrix reads
     /// `allowed` / `notAsked`).
     pub notifications: bool,
+    /// The local-network access the cluster's LAN discovery needs (PLT-12,
+    /// DSN-09 decision 4, issue #494): the capability matrix reads `allowed`
+    /// / `denied` / `notAsked` from the probe's OS answer.
+    pub local_network: LocalNetworkAccess,
 }
 
 /// The host probe: one synchronous question, answered by the adapter wired
@@ -86,6 +124,7 @@ mod tests {
                 ant: false,
                 background_recording: false,
                 notifications: true,
+                local_network: LocalNetworkAccess::Allowed,
             }
         }
     }
@@ -116,6 +155,7 @@ mod tests {
                 ant: false,
                 background_recording: false,
                 notifications: false,
+                local_network: LocalNetworkAccess::NotAsked,
             }
         );
         assert_eq!(
@@ -125,6 +165,7 @@ mod tests {
                 ant: false,
                 background_recording: false,
                 notifications: true,
+                local_network: LocalNetworkAccess::Allowed,
             }
         );
     }

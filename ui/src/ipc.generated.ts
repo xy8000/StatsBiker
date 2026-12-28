@@ -2144,8 +2144,8 @@ templateCount: number, };
 
 export type CapabilityRowDto = { 
 /**
- * The capability row word: `ble`, `ant`, `backgroundRecording` or
- * `notifications` (the four rows of PLT-12, Q52 = a).
+ * The capability row word: `ble`, `ant`, `backgroundRecording`,
+ * `notifications` or `localNetwork` (the five rows of PLT-12, Q52 = a).
  */
 row: string, 
 /**
@@ -2171,7 +2171,7 @@ schemaVersion: number,
  */
 storage: StorageDto, 
 /**
- * The capability matrix: the four rows of PLT-12 in fixed order —
+ * The capability matrix: the five rows of PLT-12 in fixed order —
  * UI-45's capability section and UI-46's surfaces.
  */
 capabilities: Array<CapabilityRowDto>, 

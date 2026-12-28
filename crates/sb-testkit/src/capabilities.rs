@@ -86,6 +86,7 @@ impl HostCapabilitiesPort for FakeProbe {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sb_ports::LocalNetworkAccess;
 
     #[test]
     fn the_probe_premissions_are_scripted_and_the_ask_records_the_row() {
@@ -127,6 +128,7 @@ mod tests {
             ant: false,
             background_recording: false,
             notifications: false,
+            local_network: LocalNetworkAccess::NotAsked,
         });
         let handle = probe.clone();
         assert_eq!(
@@ -136,6 +138,7 @@ mod tests {
                 ant: false,
                 background_recording: false,
                 notifications: false,
+                local_network: LocalNetworkAccess::NotAsked,
             }
         );
         handle.set_answer(HostCapabilities {
@@ -143,6 +146,7 @@ mod tests {
             ant: false,
             background_recording: false,
             notifications: true,
+            local_network: LocalNetworkAccess::Allowed,
         });
         assert_eq!(
             probe.host_capabilities(),
@@ -151,6 +155,7 @@ mod tests {
                 ant: false,
                 background_recording: false,
                 notifications: true,
+                local_network: LocalNetworkAccess::Allowed,
             }
         );
     }

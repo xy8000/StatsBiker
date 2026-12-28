@@ -24,6 +24,12 @@ was added to `05 Summary` and `L04 Summary` rather than by drawing a second log.
    permission *before* the first ride; diagnostics states what the device reports *now*:
    `Available`, `Not on this device`, `Allowed`, `Granted`. Different questions, different
    screens, and each row carries a dot **and** a word — the state never rests on hue alone.
+   **Amended 2026-12-28 (issue #494):** the matrix gains the fifth row `localNetwork` — the
+   cluster's LAN discovery permission: `allowed` where the platform has no such permission to ask
+   for (the Linux laptop's mDNS, Android below API 37) and `allowed` / `denied` / `notAsked` from
+   Android 17 (API 37) `ACCESS_LOCAL_NETWORK` on. The setup rows of PLT-21 stay setup-only — the
+   matrix is the one capability truth (UI-46). The frames below predate the row and stay
+   read-only.
 5. **A long log stays readable by shape, not by truncation.** Fixed column widths, 44 px rows
    (phone 56 px with the message on its own line), a fixed header row and filter, and
    `124 earlier entries — scroll to load` at the bottom. Nothing is collapsed into a summary

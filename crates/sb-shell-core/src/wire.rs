@@ -668,6 +668,7 @@ impl HostCapabilitiesPort for NoProbe {
             ant: false,
             background_recording: false,
             notifications: false,
+            local_network: sb_ports::LocalNetworkAccess::NotAsked,
         }
     }
 }
@@ -675,7 +676,7 @@ impl HostCapabilitiesPort for NoProbe {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sb_ports::HostCapabilities;
+    use sb_ports::{HostCapabilities, LocalNetworkAccess};
 
     fn temp_dir(tag: &str) -> std::path::PathBuf {
         std::env::temp_dir().join(format!("sb-wire-{tag}-{}", std::process::id()))
@@ -725,6 +726,7 @@ mod tests {
                 ant: false,
                 background_recording: false,
                 notifications: false,
+                local_network: LocalNetworkAccess::NotAsked,
             }
         );
         let _ = std::fs::remove_dir_all(&dir);
@@ -745,6 +747,7 @@ mod tests {
                 ant: false,
                 background_recording: false,
                 notifications: true,
+                local_network: LocalNetworkAccess::Allowed,
             }
         );
         let _ = std::fs::remove_dir_all(&dir);

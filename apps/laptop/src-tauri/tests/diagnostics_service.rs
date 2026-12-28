@@ -4,7 +4,7 @@
 //! Without the `sim` feature the shell is driven with `FakeTrainer` and the
 //! testkit doubles: the diagnostics read answers the build version, the
 //! schema version, the edge-read storage facts (bytes, free space, ride and
-//! template counts), the four capability rows from the probe double (flipped
+//! template counts), the five capability rows from the probe double (flipped
 //! answers change the next call), the connection-log entry and — once a
 //! destination is configured — the sync summary without the key.
 //! `export_diagnostics("json"|"text")` writes both files > 0 bytes whose
@@ -28,7 +28,7 @@ use sb_domain::{
     ControlMode, DeviceId, DeviceRole, EndedBy, InterventionKind, Millis, RideDevice, RideHeader,
     RideId, RideIntervention, Sample, SourceId, StartModeSource, Watt,
 };
-use sb_ports::{Capabilities, ClockPort, HostCapabilities, RideLogPort};
+use sb_ports::{Capabilities, ClockPort, HostCapabilities, LocalNetworkAccess, RideLogPort};
 use sb_shell_laptop::{Runtime, Shell};
 use sb_testkit::{FakeIntervalsServer, FakeProbe, FakeTrainer, InMemorySecrets, ManualClock};
 
@@ -104,6 +104,7 @@ fn quiet_probe() -> FakeProbe {
         ant: false,
         background_recording: false,
         notifications: false,
+        local_network: LocalNetworkAccess::NotAsked,
     })
 }
 
@@ -246,6 +247,7 @@ fn a_fresh_shell_answers_diagnostics_and_exports_both_formats_with_parity() {
             ("ant", "notOnThisDevice"),
             ("backgroundRecording", "notOnThisDevice"),
             ("notifications", "notAsked"),
+            ("localNetwork", "notAsked"),
         ]
     );
     assert_eq!(fresh.connection_log.format, "json");
@@ -260,6 +262,7 @@ fn a_fresh_shell_answers_diagnostics_and_exports_both_formats_with_parity() {
         ant: false,
         background_recording: true,
         notifications: true,
+        local_network: LocalNetworkAccess::Allowed,
     });
     let flipped = shell.diagnostics().expect("the flipped read answers");
     let flipped_rows: Vec<(&str, &str)> = flipped
@@ -274,6 +277,7 @@ fn a_fresh_shell_answers_diagnostics_and_exports_both_formats_with_parity() {
             ("ant", "notOnThisDevice"),
             ("backgroundRecording", "allowed"),
             ("notifications", "allowed"),
+            ("localNetwork", "allowed"),
         ]
     );
 

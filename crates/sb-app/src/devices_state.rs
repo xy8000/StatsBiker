@@ -106,7 +106,7 @@ mod tests {
     use super::*;
     use crate::devices::DeviceRegistry;
     use sb_domain::DeviceRole;
-    use sb_ports::{Capabilities, DeviceKind};
+    use sb_ports::{Capabilities, DeviceKind, LocalNetworkAccess};
     use sb_testkit::FakeProbe;
 
     fn controllable() -> Capabilities {
@@ -133,6 +133,7 @@ mod tests {
             ant: false,
             background_recording: false,
             notifications: false,
+            local_network: LocalNetworkAccess::NotAsked,
         })
     }
 
@@ -183,6 +184,7 @@ mod tests {
                 ant: false,
                 background_recording: false,
                 notifications: false,
+                local_network: LocalNetworkAccess::NotAsked,
             }
         );
         assert!(state.devices.is_empty());
@@ -227,6 +229,7 @@ mod tests {
             ant: false,
             background_recording: false,
             notifications: false,
+            local_network: LocalNetworkAccess::NotAsked,
         });
         let second = DevicesState::read(&probe, &registry, &priority);
         assert!(second.capabilities.ble);

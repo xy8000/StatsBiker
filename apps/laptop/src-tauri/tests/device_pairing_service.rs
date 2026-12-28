@@ -9,7 +9,7 @@ use std::sync::{Arc, Barrier, Mutex};
 use std::time::{Duration, Instant};
 
 use sb_adapter_store::SqliteStore;
-use sb_app::{HostCapabilities, WorkoutLibrary};
+use sb_app::{HostCapabilities, LocalNetworkAccess, WorkoutLibrary};
 use sb_domain::{DeviceId, DeviceState, GearLevel, Watt};
 use sb_ports::{
     Ack, BodyLocation, Capabilities, ClockPort, DiscoveredTrainer, PortError, SampleTick,
@@ -57,6 +57,7 @@ fn world(
             ant: false,
             background_recording: false,
             notifications: true,
+            local_network: LocalNetworkAccess::NotAsked,
         })),
         library: WorkoutLibrary::starter(),
         upload_base_url: sb_shell_laptop::DEFAULT_UPLOAD_BASE_URL.to_owned(),
@@ -393,6 +394,7 @@ fn a_strap_link_loss_reaches_home_pre_ride_and_devices_reads_and_reconnects() {
             ant: false,
             background_recording: false,
             notifications: true,
+            local_network: LocalNetworkAccess::NotAsked,
         })),
         library: WorkoutLibrary::starter(),
         upload_base_url: sb_shell_laptop::DEFAULT_UPLOAD_BASE_URL.to_owned(),

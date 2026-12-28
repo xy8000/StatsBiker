@@ -44,7 +44,11 @@
 //! setup rows state the same facts. The `notifications` answer is
 //! `NotificationManagerCompat.areNotificationsEnabled()` — the OS permission
 //! on API 33+ and the app's own notification toggle on every API level —
-//! read per call over the bridge.
+//! read per call over the bridge. The `localNetwork` capability row (issue
+//! #494, PLT-12) answers the local-network permission the cluster's LAN
+//! discovery needs: from API 37 the OS state of `ACCESS_LOCAL_NETWORK`
+//! (`allowed` / `denied` / `notAsked`); below API 37 the permission does not
+//! exist and the OS grants LAN access without one, so the row is `allowed`.
 //!
 //! **The local-network permission (issue 459, Android 17 / API 37).** From API
 //! 37 on the `bluetoothScan` row is backed by `BLUETOOTH_SCAN`,
@@ -62,8 +66,8 @@
 //! settings intent are exercised on the device only (BE-94's acceptance).
 
 use sb_ports::{
-    HostCapabilities, HostCapabilitiesPort, PortError, SetupPermission, SetupPermissionRow,
-    SetupPermissionState,
+    HostCapabilities, HostCapabilitiesPort, LocalNetworkAccess, PortError, SetupPermission,
+    SetupPermissionRow, SetupPermissionState,
 };
 
 use crate::bridge::{AndroidBridge, OsState};
@@ -254,6 +258,21 @@ impl AndroidProbe {
         self.bridge.notifications_enabled()
     }
 
+    /// The local-network capability the cluster's LAN discovery needs (PLT-12,
+    /// DSN-09 decision 4, issue #494): from Android 17 (API 37) the OS state
+    /// of `ACCESS_LOCAL_NETWORK`, read per call; below API 37 the permission
+    /// does not exist and the OS grants LAN access without one (`allowed`).
+    fn local_network(&self) -> LocalNetworkAccess {
+        if self.bridge.api_level() < API_LOCAL_NETWORK {
+            return LocalNetworkAccess::Allowed;
+        }
+        match self.bridge.permission_state(PERMISSION_LOCAL_NETWORK) {
+            OsState::Granted => LocalNetworkAccess::Allowed,
+            OsState::Denied => LocalNetworkAccess::Denied,
+            OsState::NotAsked => LocalNetworkAccess::NotAsked,
+        }
+    }
+
     /// Whether background recording is allowed on this phone (BE-100,
     /// BE-104, PLT-22, PLT-12, §8.11): the recording foreground service can
     /// promote — the API level carries `startForegroundService` and the
@@ -305,6 +324,7 @@ impl HostCapabilitiesPort for AndroidProbe {
             // Bluetooth runtime prerequisite, D-APK-12 (2)).
             background_recording: self.background_recording(),
             notifications: self.notifications_allowed(),
+            local_network: self.local_network(),
         }
     }
 
@@ -702,6 +722,54 @@ mod tests {
         );
     }
 
+    /// Issue #494 (PLT-12, DSN-09 decision 4): the `localNetwork` capability
+    /// is the OS state of `ACCESS_LOCAL_NETWORK` from API 37 on, and `allowed`
+    /// below API 37 where the permission does not exist.
+    #[test]
+    fn the_local_network_capability_is_the_os_state_from_api_37_and_allowed_below() {
+        let granted = AndroidProbe::with_bridge(
+            FakeBridge::at(37).permission(PERMISSION_LOCAL_NETWORK, OsState::Granted),
+        );
+        assert_eq!(
+            granted.host_capabilities().local_network,
+            LocalNetworkAccess::Allowed
+        );
+        let refused = AndroidProbe::with_bridge(
+            FakeBridge::at(37).permission(PERMISSION_LOCAL_NETWORK, OsState::Denied),
+        );
+        assert_eq!(
+            refused.host_capabilities().local_network,
+            LocalNetworkAccess::Denied
+        );
+        let unasked_bridge = FakeBridge::at(37);
+        let unasked = AndroidProbe::with_bridge(unasked_bridge.clone());
+        assert_eq!(
+            unasked.host_capabilities().local_network,
+            LocalNetworkAccess::NotAsked
+        );
+        assert!(
+            unasked_bridge
+                .reads()
+                .contains(&PERMISSION_LOCAL_NETWORK.to_owned()),
+            "API 37 reads ACCESS_LOCAL_NETWORK per call"
+        );
+
+        // Below API 37 the permission does not exist: the OS grants LAN
+        // access without one, so the row is `allowed` and never reads it.
+        let old_bridge = FakeBridge::at(36);
+        let old = AndroidProbe::with_bridge(old_bridge.clone());
+        assert_eq!(
+            old.host_capabilities().local_network,
+            LocalNetworkAccess::Allowed
+        );
+        assert!(
+            !old_bridge
+                .reads()
+                .contains(&PERMISSION_LOCAL_NETWORK.to_owned()),
+            "API 36 knows no ACCESS_LOCAL_NETWORK"
+        );
+    }
+
     #[test]
     fn an_api_33_phone_reads_post_notifications_and_the_two_background_rows() {
         let bridge = FakeBridge::at(33)
@@ -937,6 +1005,7 @@ mod tests {
                 ant: false,
                 background_recording: false,
                 notifications: false,
+                local_network: LocalNetworkAccess::Allowed,
             }
         );
 

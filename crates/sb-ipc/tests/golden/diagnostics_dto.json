@@ -23,6 +23,10 @@
     {
       "row": "notifications",
       "state": "allowed"
+    },
+    {
+      "row": "localNetwork",
+      "state": "allowed"
     }
   ],
   "connectionLog": {
