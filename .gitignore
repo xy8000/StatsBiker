@@ -29,6 +29,11 @@ build/
 target/
 .local-ci-target/
 coverage/
+# LLVM coverage profiles — instrumented test runs write default_<hash>_0_<pid>.profraw
+# into the process CWD when LLVM_PROFILE_FILE is unset
+*.profraw
+*.profraw.*
+*.profdata
 __pycache__/
 *.pyc
 test-results/
