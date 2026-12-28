@@ -267,10 +267,33 @@ jobs:
             exit 1
           fi
 
-      # TEMPORARY (card t_e12114f8): drop the committed verification metadata so the
-      # build runs unverified and the next step can regenerate the full file.
+      # TEMPORARY (card t_e12114f8): drop the committed verification metadata,
+      # generate the Tauri Android Gradle glue with a cargo build, write the full
+      # verification metadata as the FIRST Gradle invocation of the job, and let the
+      # real `tauri android build` below prove the metadata verifies.
       - name: Drop the committed Gradle verification metadata (temporary, text:S8569)
         run: rm -f apps/phone/src-tauri/gen/android/gradle/verification-metadata.xml
+
+      - name: Build the phone library for aarch64 to generate the Tauri Android Gradle glue (temporary, text:S8569)
+        working-directory: apps/phone/src-tauri
+        env:
+          NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+        run: cargo build --release --target aarch64-linux-android --features shell,ble
+
+      - name: Write Gradle dependency verification metadata (temporary, text:S8569)
+        working-directory: apps/phone/src-tauri/gen/android
+        env:
+          NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+        run: |
+          set -euo pipefail
+          test -f app/tauri.build.gradle.kts
+          rm -f gradle/verification-metadata.xml
+          ./gradlew --no-configuration-cache \
+            -PabiList=arm64-v8a -ParchList=arm64 -PtargetList=aarch64 \
+            -x rustBuildArm64Release -x rustBuildUniversalRelease \
+            --write-verification-metadata sha256 assembleUniversalRelease
+          test -s gradle/verification-metadata.xml
+          ls -l gradle/verification-metadata.xml
 
       # BE-95 (D-APK-4, D-APK-6, Q54 = a): the radio build — btleplug's Java/JNI
       # part in the app, initialised from MainActivity.onCreate. BE-97: the
@@ -281,23 +304,6 @@ jobs:
         env:
           NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
         run: cargo tauri android build --apk --target aarch64 --features shell,ble --ci
-
-      # TEMPORARY (card t_e12114f8): regenerate the Gradle dependency verification
-      # metadata from the real release build with every task rerun (buildSrc
-      # included), then upload it for committing to gen/android.
-      - name: Write Gradle dependency verification metadata (text:S8569)
-        working-directory: apps/phone/src-tauri/gen/android
-        env:
-          NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
-        run: |
-          set -euo pipefail
-          rm -f gradle/verification-metadata.xml
-          ./gradlew --no-configuration-cache --rerun-tasks \
-            -PabiList=arm64-v8a -ParchList=arm64 -PtargetList=aarch64 \
-            -x rustBuildArm64Release -x rustBuildUniversalRelease \
-            --write-verification-metadata sha256 assembleUniversalRelease
-          test -s gradle/verification-metadata.xml
-          ls -l gradle/verification-metadata.xml
 
       - name: Assert package, version, minSdk, permissions, foreground service, BLE feature, btleplug classes and the native library with aapt2/unzip
         run: |
