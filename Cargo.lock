@@ -3518,7 +3518,7 @@ dependencies = [
 
 [[package]]
 name = "sb-adapter-android"
-version = "0.1.23"
+version = "0.1.24"
 dependencies = [
  "jni 0.22.4",
  "sb-ports",
@@ -3526,7 +3526,7 @@ dependencies = [
 
 [[package]]
 name = "sb-adapter-ble"
-version = "0.1.23"
+version = "0.1.24"
 dependencies = [
  "btleplug",
  "jni 0.22.4",
@@ -3540,7 +3540,7 @@ dependencies = [
 
 [[package]]
 name = "sb-adapter-export"
-version = "0.1.23"
+version = "0.1.24"
 dependencies = [
  "embedded-io",
  "fitparser",
@@ -3552,7 +3552,7 @@ dependencies = [
 
 [[package]]
 name = "sb-adapter-secret"
-version = "0.1.23"
+version = "0.1.24"
 dependencies = [
  "android-native-keyring-store",
  "jni 0.21.1",
@@ -3564,7 +3564,7 @@ dependencies = [
 
 [[package]]
 name = "sb-adapter-sim"
-version = "0.1.23"
+version = "0.1.24"
 dependencies = [
  "sb-domain",
  "sb-ports",
@@ -3573,7 +3573,7 @@ dependencies = [
 
 [[package]]
 name = "sb-adapter-store"
-version = "0.1.23"
+version = "0.1.24"
 dependencies = [
  "rusqlite",
  "sb-domain",
@@ -3585,7 +3585,7 @@ dependencies = [
 
 [[package]]
 name = "sb-adapter-sync"
-version = "0.1.23"
+version = "0.1.24"
 dependencies = [
  "fitparser",
  "flate2",
@@ -3597,7 +3597,7 @@ dependencies = [
 
 [[package]]
 name = "sb-app"
-version = "0.1.23"
+version = "0.1.24"
 dependencies = [
  "sb-domain",
  "sb-ports",
@@ -3607,7 +3607,7 @@ dependencies = [
 
 [[package]]
 name = "sb-cluster"
-version = "0.1.23"
+version = "0.1.24"
 dependencies = [
  "getrandom 0.2.17",
  "hkdf 0.12.4",
@@ -3625,14 +3625,14 @@ dependencies = [
 
 [[package]]
 name = "sb-domain"
-version = "0.1.23"
+version = "0.1.24"
 dependencies = [
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "sb-ipc"
-version = "0.1.23"
+version = "0.1.24"
 dependencies = [
  "sb-app",
  "sb-domain",
@@ -3644,7 +3644,7 @@ dependencies = [
 
 [[package]]
 name = "sb-ports"
-version = "0.1.23"
+version = "0.1.24"
 dependencies = [
  "sb-domain",
  "thiserror 2.0.21",
@@ -3652,7 +3652,7 @@ dependencies = [
 
 [[package]]
 name = "sb-shell-core"
-version = "0.1.23"
+version = "0.1.24"
 dependencies = [
  "chrono",
  "rustix",
@@ -3675,7 +3675,7 @@ dependencies = [
 
 [[package]]
 name = "sb-shell-laptop"
-version = "0.1.23"
+version = "0.1.24"
 dependencies = [
  "chrono",
  "rusqlite",
@@ -3697,7 +3697,7 @@ dependencies = [
 
 [[package]]
 name = "sb-shell-phone"
-version = "0.1.23"
+version = "0.1.24"
 dependencies = [
  "sb-shell-core",
  "serde_json",
@@ -3708,7 +3708,7 @@ dependencies = [
 
 [[package]]
 name = "sb-testkit"
-version = "0.1.23"
+version = "0.1.24"
 dependencies = [
  "sb-domain",
  "sb-ports",
