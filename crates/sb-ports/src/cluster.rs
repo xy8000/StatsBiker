@@ -233,6 +233,81 @@ impl RefusalReason {
     }
 }
 
+/// How the last pairing attempt ended (CLU-02, issue 515): the result the
+/// contract carries so a client reads what happened instead of matching error
+/// message text. The words are `paired`, `wrong code`, `expired`, `cancelled`,
+/// `refused` and `failed`; a `wrong code` outcome carries the remaining
+/// attempts, a `refused` outcome the [`RefusalReason`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PairingOutcome {
+    /// The code matched and both devices are paired.
+    Paired,
+    /// The code did not match; `attempts_left` attempts remain before the
+    /// session is invalidated.
+    WrongCode { attempts_left: u8 },
+    /// The code's 120 s window closed (`code expired`).
+    Expired,
+    /// The session was cancelled: `cancel_pairing` on the admitting device, or
+    /// the fifth wrong code (`code cancelled`).
+    Cancelled,
+    /// The peer refused the attempt for a reason that is not the code itself
+    /// (`not in the trust list`, `protocol version`, `data version`).
+    Refused { reason: RefusalReason },
+    /// The attempt could not complete: the peer was unreachable or the link
+    /// dropped before an answer.
+    Failed,
+}
+
+impl PairingOutcome {
+    /// The contract word of the outcome state.
+    pub fn word(self) -> &'static str {
+        match self {
+            PairingOutcome::Paired => "paired",
+            PairingOutcome::WrongCode { .. } => "wrong code",
+            PairingOutcome::Expired => "expired",
+            PairingOutcome::Cancelled => "cancelled",
+            PairingOutcome::Refused { .. } => "refused",
+            PairingOutcome::Failed => "failed",
+        }
+    }
+
+    /// The remaining attempts of a `wrong code` outcome; `None` otherwise.
+    pub fn attempts_left(self) -> Option<u8> {
+        match self {
+            PairingOutcome::WrongCode { attempts_left } => Some(attempts_left),
+            _ => None,
+        }
+    }
+
+    /// The refusal reason of a `refused` outcome; `None` otherwise.
+    pub fn refusal_reason(self) -> Option<RefusalReason> {
+        match self {
+            PairingOutcome::Refused { reason } => Some(reason),
+            _ => None,
+        }
+    }
+
+    /// The outcome of a wire refusal: `code expired` / `code cancelled` are
+    /// the explicit states, every other reason stays a `refused` outcome.
+    pub fn from_refusal(reason: RefusalReason) -> Self {
+        match reason {
+            RefusalReason::CodeExpired => PairingOutcome::Expired,
+            RefusalReason::CodeCancelled => PairingOutcome::Cancelled,
+            other => PairingOutcome::Refused { reason: other },
+        }
+    }
+
+    /// The outcome of a wrong code with `attempts_left` remaining: `wrong
+    /// code` while attempts remain, `cancelled` at zero.
+    pub fn wrong_code(attempts_left: u8) -> Self {
+        if attempts_left == 0 {
+            PairingOutcome::Cancelled
+        } else {
+            PairingOutcome::WrongCode { attempts_left }
+        }
+    }
+}
+
 /// This device's stable identity (CLU-01, plan §5.1). `id` is 128 bit as 32
 /// lowercase hex; `short_id` is its last four hex characters (`id 8f3c`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -374,6 +449,11 @@ pub struct ClusterSnapshot {
     pub refused: Vec<RefusedPeer>,
     pub links: Vec<ClusterPeerLink>,
     pub pairing: Option<PairingCode>,
+    /// How the last pairing attempt ended (CLU-02, issue 515): set by the
+    /// joining side after a code attempt and by the admitting side while a
+    /// session runs; `None` before the first attempt and after a new session
+    /// starts.
+    pub pairing_outcome: Option<PairingOutcome>,
     pub protocol_version: u16,
     pub data_version: u32,
     /// One entry per paired peer: the replication status of the peer
@@ -678,6 +758,69 @@ mod tests {
     }
 
     #[test]
+    fn the_pairing_outcomes_carry_their_words_and_detail() {
+        // CLU-02 (issue 515): the outcome states are contract words; only a
+        // `wrong code` carries attempts and only a `refused` carries a reason.
+        let outcomes = [
+            (PairingOutcome::Paired, "paired"),
+            (PairingOutcome::WrongCode { attempts_left: 3 }, "wrong code"),
+            (PairingOutcome::Expired, "expired"),
+            (PairingOutcome::Cancelled, "cancelled"),
+            (
+                PairingOutcome::Refused {
+                    reason: RefusalReason::ProtocolVersion,
+                },
+                "refused",
+            ),
+            (PairingOutcome::Failed, "failed"),
+        ];
+        for (outcome, word) in outcomes {
+            assert_eq!(outcome.word(), word);
+        }
+        assert_eq!(
+            PairingOutcome::WrongCode { attempts_left: 3 }.attempts_left(),
+            Some(3)
+        );
+        assert_eq!(PairingOutcome::Paired.attempts_left(), None);
+        assert_eq!(PairingOutcome::Expired.attempts_left(), None);
+        assert_eq!(PairingOutcome::Cancelled.attempts_left(), None);
+        assert_eq!(PairingOutcome::Failed.attempts_left(), None);
+        assert_eq!(
+            PairingOutcome::Refused {
+                reason: RefusalReason::DataVersion
+            }
+            .refusal_reason(),
+            Some(RefusalReason::DataVersion)
+        );
+        assert_eq!(
+            PairingOutcome::WrongCode { attempts_left: 3 }.refusal_reason(),
+            None
+        );
+        // A wire refusal maps expired/cancelled to their explicit states and
+        // keeps the other reasons as a refusal.
+        assert_eq!(
+            PairingOutcome::from_refusal(RefusalReason::CodeExpired),
+            PairingOutcome::Expired
+        );
+        assert_eq!(
+            PairingOutcome::from_refusal(RefusalReason::CodeCancelled),
+            PairingOutcome::Cancelled
+        );
+        assert_eq!(
+            PairingOutcome::from_refusal(RefusalReason::ProtocolVersion),
+            PairingOutcome::Refused {
+                reason: RefusalReason::ProtocolVersion
+            }
+        );
+        // A wrong code with zero attempts left is the cancelled session.
+        assert_eq!(PairingOutcome::wrong_code(0), PairingOutcome::Cancelled);
+        assert_eq!(
+            PairingOutcome::wrong_code(4),
+            PairingOutcome::WrongCode { attempts_left: 4 }
+        );
+    }
+
+    #[test]
     fn the_short_id_is_the_last_four_hex_and_a_code_is_six_digits() {
         assert_eq!(short_id("9c1f2a3b4c5d6e7f8091a2b3c4d5e8f3C"), "8f3c");
         assert_eq!(short_id("ab"), "ab");
@@ -722,6 +865,7 @@ mod tests {
                 code: "418907".to_string(),
                 issued_at_ms: 100_000,
             }),
+            pairing_outcome: None,
             protocol_version: 2,
             data_version: 36,
             replication: vec![PeerReplicationState {

@@ -5,7 +5,7 @@
 use sb_app::{
     ClusterDiscoveryState, ClusterHlcView, ClusterPairedPeerView, ClusterPairingView,
     ClusterPeerView, ClusterPlatform, ClusterReplacedValueView, ClusterReplicationView,
-    ClusterStateView, ClusterTransportKind, PeerAdvert, RefusalReason, RefusedPeer,
+    ClusterStateView, ClusterTransportKind, PairingOutcome, PeerAdvert, RefusalReason, RefusedPeer,
     ReplicationState, ThisDevice, TrustedPeer,
 };
 use sb_ipc::cluster_state_dto;
@@ -47,6 +47,7 @@ fn view_with_pairing() -> ClusterStateView {
             valid_for_ms: 84_000,
             rolls_in_ms: 12_000,
         }),
+        pairing_outcome: None,
         protocol_version: 2,
         data_version: 36,
         discovery: ClusterDiscoveryState::Settled,
@@ -84,6 +85,7 @@ fn the_golden_json_uses_the_exact_camel_case_field_names_and_words() {
             "reason": "not in the trust list"
         }],
         "pairing": {"code": "418907", "validForMs": 84_000, "rollsInMs": 12_000},
+        "pairingOutcome": null,
         "protocolVersion": 2,
         "dataVersion": 36,
         "discovery": "settled"
@@ -230,6 +232,50 @@ fn a_filled_replication_object_serialises_the_documented_camel_case_fields() {
         let dto = cluster_state_dto(&variant);
         assert_eq!(dto.paired[0].replication.state, word);
         assert_eq!(dto.paired[0].replication.pending_count, 3);
+    }
+}
+
+#[test]
+fn the_pairing_outcome_carries_the_state_attempts_and_the_refusal_reason() {
+    // CLU-02 (issue 515): wrong code with the remaining attempts, expired,
+    // cancelled, refused with its reason, paired and failed are contract
+    // states — the UI reads them instead of matching a message.
+    let cases = [
+        (PairingOutcome::Paired, "paired", None, None),
+        (
+            PairingOutcome::WrongCode { attempts_left: 4 },
+            "wrong code",
+            Some(4),
+            None,
+        ),
+        (PairingOutcome::Expired, "expired", None, None),
+        (PairingOutcome::Cancelled, "cancelled", None, None),
+        (
+            PairingOutcome::Refused {
+                reason: RefusalReason::DataVersion,
+            },
+            "refused",
+            None,
+            Some("data version"),
+        ),
+        (PairingOutcome::Failed, "failed", None, None),
+    ];
+    for (outcome, state, attempts_left, reason) in cases {
+        let mut view = view_with_pairing();
+        view.pairing_outcome = Some(outcome);
+        let json = serde_json::to_value(cluster_state_dto(&view)).unwrap();
+        let expected = serde_json::json!({
+            "state": state,
+            "attemptsLeft": match attempts_left {
+                Some(left) => serde_json::json!(left),
+                None => serde_json::Value::Null,
+            },
+            "reason": match reason {
+                Some(word) => serde_json::json!(word),
+                None => serde_json::Value::Null,
+            },
+        });
+        assert_eq!(json["pairingOutcome"], expected, "{outcome:?}");
     }
 }
 

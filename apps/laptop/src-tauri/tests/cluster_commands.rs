@@ -177,6 +177,11 @@ fn the_seven_cluster_commands_answer_the_full_state() {
         .cluster_cancel_pairing()
         .expect("cluster_cancel_pairing answers");
     assert!(cancelled.pairing.is_none(), "cancel closes the session");
+    assert_eq!(
+        cancelled.pairing_outcome.as_ref().map(|o| o.state.as_str()),
+        Some("cancelled"),
+        "CLU-02: the admitting side reads the cancel reason from the DTO"
+    );
 
     shell
         .cluster_start_pairing()
@@ -189,11 +194,25 @@ fn the_seven_cluster_commands_answer_the_full_state() {
         wrong.pairing.is_some(),
         "one wrong code keeps the pairing session"
     );
+    let outcome = wrong
+        .pairing_outcome
+        .as_ref()
+        .expect("the wrong code outcome rides in the DTO");
+    assert_eq!(outcome.state, "wrong code");
+    assert_eq!(
+        outcome.attempts_left,
+        Some(sb_ports::PAIRING_MAX_ATTEMPTS - 1)
+    );
+    assert_eq!(outcome.reason, None);
 
     let paired = shell
         .cluster_pair_with_code(PEER_ID, FAKE_PAIRING_CODE)
         .expect("the right code pairs");
     assert_eq!(paired.paired.len(), 1);
+    assert_eq!(
+        paired.pairing_outcome.as_ref().map(|o| o.state.as_str()),
+        Some("paired")
+    );
     assert!(paired.pairing.is_none(), "the code is redeemed once");
     assert_eq!(paired.paired[0].device_id, PEER_ID);
     assert_eq!(paired.paired[0].platform, "phone");

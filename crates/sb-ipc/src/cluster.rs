@@ -17,6 +17,15 @@
 //! `lastConvergedAtMs`, `lastHlc { physMs, logical, deviceShortId }` and
 //! `lastReplaced { key, oldValue, newValue, fromDeviceId, fromDeviceName,
 //! atMs }`. No new command: the status rides in `cluster_state`.
+//!
+//! Pairing outcome (issue 515): `pairingOutcome` carries how the last pairing
+//! attempt ended — `state` is one of `paired`, `wrong code`, `expired`,
+//! `cancelled`, `refused`, `failed`, with `attemptsLeft` set for `wrong code`
+//! and `reason` (a refusal reason word) for `refused`. `null` before the
+//! first attempt and after a new session starts. The joining UI reads the
+//! outcome from the DTO instead of matching error message text; the admitting
+//! side (code shown) reads the wrong-code attempts and the cancel/refusal
+//! reason from the same field.
 
 use serde::Serialize;
 use ts_rs::TS;
@@ -132,6 +141,20 @@ pub struct ClusterPairingDto {
     pub rolls_in_ms: u64,
 }
 
+/// How the last pairing attempt ended (issue 515): `state` is one of
+/// `paired`, `wrong code`, `expired`, `cancelled`, `refused`, `failed`.
+/// `attemptsLeft` is set for `wrong code`; `reason` is the refusal reason
+/// word for `refused`; both are `null` for every other state — no string
+/// matching on a message.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct ClusterPairingOutcomeDto {
+    pub state: String,
+    pub attempts_left: Option<u8>,
+    pub reason: Option<String>,
+}
+
 /// The full cluster state: every command answers with this document, never a
 /// delta (plan §5.5).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -143,6 +166,9 @@ pub struct ClusterStateDto {
     pub paired: Vec<ClusterPairedPeerDto>,
     pub refused: Vec<ClusterRefusedPeerDto>,
     pub pairing: Option<ClusterPairingDto>,
+    /// How the last pairing attempt ended (issue 515); `null` before the
+    /// first attempt and after a new session starts.
+    pub pairing_outcome: Option<ClusterPairingOutcomeDto>,
     pub protocol_version: u16,
     pub data_version: u32,
     pub discovery: String,
@@ -221,6 +247,15 @@ pub fn cluster_state_dto(view: &ClusterStateView) -> ClusterStateDto {
             valid_for_ms: pairing.valid_for_ms,
             rolls_in_ms: pairing.rolls_in_ms,
         }),
+        pairing_outcome: view
+            .pairing_outcome
+            .map(|outcome| ClusterPairingOutcomeDto {
+                state: outcome.word().to_string(),
+                attempts_left: outcome.attempts_left(),
+                reason: outcome
+                    .refusal_reason()
+                    .map(|reason| reason.word().to_string()),
+            }),
         protocol_version: view.protocol_version,
         data_version: view.data_version,
         discovery: view.discovery.word().to_string(),

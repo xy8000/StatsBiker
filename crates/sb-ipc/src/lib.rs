@@ -13,9 +13,9 @@
 
 pub mod cluster;
 pub use cluster::{
-    ClusterHlcDto, ClusterPairedPeerDto, ClusterPairingDto, ClusterPeerDto, ClusterRefusedPeerDto,
-    ClusterReplacedValueDto, ClusterReplicationDto, ClusterStateDto, ClusterThisDeviceDto,
-    cluster_state_dto,
+    ClusterHlcDto, ClusterPairedPeerDto, ClusterPairingDto, ClusterPairingOutcomeDto,
+    ClusterPeerDto, ClusterRefusedPeerDto, ClusterReplacedValueDto, ClusterReplicationDto,
+    ClusterStateDto, ClusterThisDeviceDto, cluster_state_dto,
 };
 
 use serde::{Deserialize, Serialize};

@@ -130,6 +130,7 @@ fn every_dto_is_present() {
         "ClusterPairedPeerDto",
         "ClusterRefusedPeerDto",
         "ClusterPairingDto",
+        "ClusterPairingOutcomeDto",
         "ClusterStateDto",
     ] {
         assert!(

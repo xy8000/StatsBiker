@@ -60,9 +60,16 @@ master's 24/600 + 13/400 at `0`). Because `20/600 at +23` and `12/400 at +50` en
 
 ## What the frames deliberately do not show
 
-- **No `5 wrong attempts` counter state** — the rule is a caption on the joining screen. CLU-02's
-  "fifth attempt invalidates the code" is a runtime event with no layout of its own; drawing a
-  fourth wrong-attempt frame would duplicate the same six cells.
+- **No separate wrong-attempt frame — the feedback is inline in the existing dialog.** The rule
+  stays a caption on the joining screen; CLU-02's fifth-attempt rule is a runtime event, and the
+  outcome the contract carries (`pairingOutcome`, issue 515) adds one line to the same six-cell
+  dialog instead of a fourth frame: `wrong code` with the remaining attempts
+  (`Wrong code — try again.`), `expired` (`The code expired — ask the other device for a new code.`),
+  `cancelled` (`The code is no longer valid — ask the other device for a new code.`),
+  `failed`/`refused` (`Pairing failed`). While the code is sent the primary reads `Pairing…` with
+  the shared busy ring (style-guide §11, resting picture on the word under reduced motion). The
+  admitting side reads the same outcome under its code: the remaining attempts on a wrong code and
+  the cancel/refusal reason when the session ends.
 - **No QR scanner view.** The joining side offers `Scan a QR code instead ›` as a link; the camera
   surface is the OS's, and PLT-07's camera clause is about which secret exists, not about a
   viewfinder.

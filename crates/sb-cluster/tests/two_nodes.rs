@@ -17,7 +17,8 @@ use sb_cluster::trust::{der_to_pem, sha256_hex};
 use sb_cluster::{ClusterConfig, ClusterService};
 use sb_ports::{
     ClockPort, ClusterIdentityPort, ClusterPlatform, ClusterServicePort, ClusterSnapshot,
-    ClusterTransportKind, ClusterTrustStorePort, PeerAdvert, RefusalReason, TrustedPeer,
+    ClusterTransportKind, ClusterTrustStorePort, PairingOutcome, PeerAdvert, RefusalReason,
+    TrustedPeer,
 };
 use sb_testkit::{
     InMemoryClusterDiscovery, InMemoryClusterReplication, InMemoryClusterTrust, InMemorySecrets,
@@ -198,6 +199,11 @@ fn pairing_happy_path_pins_both_certificates_and_connects_both_sides() {
     let host_id = host.device_id();
     let joined = joiner.service.pair_with_code(&host_id, &pairing.code);
     assert_eq!(joined.paired.len(), 1);
+    assert_eq!(
+        joined.pairing_outcome,
+        Some(PairingOutcome::Paired),
+        "CLU-02: the joiner reads `paired` from the outcome"
+    );
     assert_eq!(joined.paired[0].device_id, host_id);
     assert_eq!(
         joined.paired[0].cert_fingerprint,
@@ -218,6 +224,11 @@ fn pairing_happy_path_pins_both_certificates_and_connects_both_sides() {
     }));
     let host_snapshot = host_snapshot_after.lock().unwrap().clone();
     assert_eq!(host_snapshot.paired[0].device_id, joiner.device_id());
+    assert_eq!(
+        host_snapshot.pairing_outcome,
+        Some(PairingOutcome::Paired),
+        "CLU-02: the admitting side reads `paired` too"
+    );
     assert!(
         host_snapshot.paired[0]
             .cert_pem
@@ -245,14 +256,28 @@ fn five_wrong_codes_invalidate_the_session_and_then_no_pairing_happens() {
     for attempt in 1..=4 {
         let result = joiner.service.pair_with_code(&host_id, "000000");
         assert!(result.paired.is_empty(), "attempt {attempt} pins nothing");
+        let expected = PairingOutcome::WrongCode {
+            attempts_left: (5 - attempt) as u8,
+        };
+        assert_eq!(
+            result.pairing_outcome,
+            Some(expected),
+            "attempt {attempt} reaches the joiner with the remaining attempts"
+        );
         let host_snapshot = host.snapshot();
         assert!(
             host_snapshot.pairing.is_some(),
             "attempt {attempt} keeps the session"
         );
+        assert_eq!(
+            host_snapshot.pairing_outcome,
+            Some(expected),
+            "attempt {attempt} reaches the admitting side too"
+        );
     }
     let fifth = joiner.service.pair_with_code(&host_id, "000000");
     assert!(fifth.paired.is_empty());
+    assert_eq!(fifth.pairing_outcome, Some(PairingOutcome::Cancelled));
     assert_eq!(
         fifth
             .refused
@@ -265,6 +290,11 @@ fn five_wrong_codes_invalidate_the_session_and_then_no_pairing_happens() {
     let host_after = host.snapshot();
     assert!(host_after.pairing.is_none(), "pairing is null on the host");
     assert_eq!(
+        host_after.pairing_outcome,
+        Some(PairingOutcome::Cancelled),
+        "CLU-02: the admitting side reads `cancelled` on the fifth wrong code"
+    );
+    assert_eq!(
         host_after
             .refused
             .iter()
@@ -276,6 +306,13 @@ fn five_wrong_codes_invalidate_the_session_and_then_no_pairing_happens() {
     // A sixth attempt with the former code cannot pair: the session is gone.
     let sixth = joiner.service.pair_with_code(&host_id, &code);
     assert!(sixth.paired.is_empty());
+    assert_eq!(
+        sixth.pairing_outcome,
+        Some(PairingOutcome::Refused {
+            reason: RefusalReason::NotInTrustList
+        }),
+        "CLU-02: a code with no running session reads `refused` with the reason"
+    );
     assert!(host.snapshot().paired.is_empty());
     assert!(joiner.trust.peers().unwrap().is_empty());
 }
@@ -292,6 +329,7 @@ fn the_code_expires_after_120_seconds_with_the_injected_clock() {
     let host_id = host.device_id();
     let result = joiner.service.pair_with_code(&host_id, &code);
     assert!(result.paired.is_empty(), "an expired code pins nothing");
+    assert_eq!(result.pairing_outcome, Some(PairingOutcome::Expired));
     assert_eq!(
         result
             .refused
@@ -302,6 +340,11 @@ fn the_code_expires_after_120_seconds_with_the_injected_clock() {
     );
     let host_after = host.snapshot();
     assert!(host_after.pairing.is_none());
+    assert_eq!(
+        host_after.pairing_outcome,
+        Some(PairingOutcome::Expired),
+        "CLU-02: the admitting side reads `expired`"
+    );
     assert!(host_after.paired.is_empty());
     assert_eq!(
         host_after
@@ -397,6 +440,12 @@ fn a_data_version_mismatch_is_refused_with_the_reason_and_pairs_nothing() {
     let result = joiner.service.pair_with_code(&host_id, "123456");
     assert!(result.paired.is_empty());
     assert_eq!(
+        result.pairing_outcome,
+        Some(PairingOutcome::Refused {
+            reason: RefusalReason::DataVersion
+        })
+    );
+    assert_eq!(
         result
             .refused
             .iter()
@@ -405,6 +454,13 @@ fn a_data_version_mismatch_is_refused_with_the_reason_and_pairs_nothing() {
         Some(RefusalReason::DataVersion)
     );
     let host_after = host.snapshot();
+    assert_eq!(
+        host_after.pairing_outcome,
+        Some(PairingOutcome::Refused {
+            reason: RefusalReason::DataVersion
+        }),
+        "CLU-02: the refusing side carries the reason in the outcome"
+    );
     assert!(host_after.paired.is_empty());
     assert_eq!(
         host_after
@@ -439,6 +495,18 @@ fn a_protocol_version_mismatch_is_refused_with_the_reason() {
     let result = joiner.service.pair_with_code(&host_id, "123456");
     assert!(result.paired.is_empty());
     assert_eq!(
+        result.pairing_outcome,
+        Some(PairingOutcome::Refused {
+            reason: RefusalReason::ProtocolVersion
+        })
+    );
+    assert_eq!(
+        host.snapshot().pairing_outcome,
+        Some(PairingOutcome::Refused {
+            reason: RefusalReason::ProtocolVersion
+        })
+    );
+    assert_eq!(
         result
             .refused
             .iter()
@@ -448,6 +516,44 @@ fn a_protocol_version_mismatch_is_refused_with_the_reason() {
     );
     assert!(host.trust.peers().unwrap().is_empty());
     assert!(joiner.trust.peers().unwrap().is_empty());
+}
+
+#[test]
+fn cancelling_a_pairing_session_reports_the_cancelled_outcome_on_the_admitting_side() {
+    let clock = clock_at(9_500_000);
+    let host = node_with("LP-XPS 15", ClusterPlatform::Laptop, clock.clone(), 35);
+    assert!(host.snapshot().pairing_outcome.is_none(), "no attempt yet");
+    let started = host.service.start_pairing();
+    assert!(started.pairing.is_some());
+    assert!(
+        started.pairing_outcome.is_none(),
+        "a fresh session starts without a previous outcome"
+    );
+    let cancelled = host.service.cancel_pairing();
+    assert!(cancelled.pairing.is_none());
+    assert_eq!(
+        cancelled.pairing_outcome,
+        Some(PairingOutcome::Cancelled),
+        "CLU-02: the admitting side reads the cancel reason"
+    );
+    // A fresh session starts without the previous outcome again.
+    let restarted = host.service.start_pairing();
+    assert!(restarted.pairing.is_some());
+    assert!(restarted.pairing_outcome.is_none());
+    // The 120 s window closing reads as `expired`, and a cancel after the
+    // window never overwrites it with `cancelled`.
+    clock.advance(121_000);
+    assert_eq!(
+        host.snapshot().pairing_outcome,
+        Some(PairingOutcome::Expired)
+    );
+    let late_cancel = host.service.cancel_pairing();
+    assert!(late_cancel.pairing.is_none());
+    assert_eq!(
+        late_cancel.pairing_outcome,
+        Some(PairingOutcome::Expired),
+        "an expired session is not a cancel"
+    );
 }
 
 #[test]

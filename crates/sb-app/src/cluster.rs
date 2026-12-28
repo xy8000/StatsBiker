@@ -26,8 +26,8 @@
 use sb_ports::{
     CLUSTER_PROTOCOL_VERSION, ClockPort, ClusterDiscoveryState, ClusterIdentityPort,
     ClusterPeerLink, ClusterPlatform, ClusterServicePort, ClusterSnapshot, ClusterTransportKind,
-    PAIRING_CODE_VALID_MS, PAIRING_ROLL_MS, PeerAdvert, RefusalReason, RefusedPeer, ThisDevice,
-    TrustedPeer, is_pairing_code, pairing_view,
+    PAIRING_CODE_VALID_MS, PAIRING_ROLL_MS, PairingOutcome, PeerAdvert, RefusalReason, RefusedPeer,
+    ThisDevice, TrustedPeer, is_pairing_code, pairing_view,
 };
 
 use crate::cluster_replication::{ClusterReplicationView, peer_replication_view};
@@ -74,6 +74,10 @@ pub struct ClusterStateView {
     pub paired: Vec<ClusterPairedPeerView>,
     pub refused: Vec<RefusedPeer>,
     pub pairing: Option<ClusterPairingView>,
+    /// How the last pairing attempt ended (CLU-02, issue 515): wrong code
+    /// with the remaining attempts, expired, cancelled, the refusal reason or
+    /// failed; `None` before the first attempt and after a new session starts.
+    pub pairing_outcome: Option<PairingOutcome>,
     pub protocol_version: u16,
     pub data_version: u32,
     /// The discovery state word: `scanning` while the always-on look is
@@ -260,6 +264,7 @@ pub fn build_view(snapshot: &ClusterSnapshot, clock: &dyn ClockPort) -> ClusterS
         paired,
         refused: snapshot.refused.clone(),
         pairing,
+        pairing_outcome: snapshot.pairing_outcome,
         protocol_version: if snapshot.protocol_version == 0 {
             CLUSTER_PROTOCOL_VERSION
         } else {
@@ -448,10 +453,22 @@ mod tests {
             assert!(state.paired.is_empty(), "attempt {attempt} pairs nothing");
             if attempt < 5 {
                 assert!(state.pairing.is_some(), "attempt {attempt} keeps the code");
+                assert_eq!(
+                    state.pairing_outcome,
+                    Some(PairingOutcome::WrongCode {
+                        attempts_left: (5 - attempt) as u8
+                    }),
+                    "attempt {attempt} carries the remaining attempts"
+                );
             }
             last = state;
         }
         assert!(last.pairing.is_none(), "the fifth wrong code cancels");
+        assert_eq!(
+            last.pairing_outcome,
+            Some(PairingOutcome::Cancelled),
+            "CLU-02: the fifth wrong code cancels the outcome"
+        );
         let refused = last
             .refused
             .iter()
@@ -468,6 +485,12 @@ mod tests {
                 .iter()
                 .any(|row| row.reason == RefusalReason::NotInTrustList)
         );
+        assert_eq!(
+            state.pairing_outcome,
+            Some(PairingOutcome::Refused {
+                reason: RefusalReason::NotInTrustList
+            })
+        );
     }
 
     #[test]
@@ -480,6 +503,7 @@ mod tests {
         let state = pair_with_code(&service, &clock, &peer().id, FAKE_PAIRING_CODE).unwrap();
         assert!(state.paired.is_empty());
         assert!(state.pairing.is_none());
+        assert_eq!(state.pairing_outcome, Some(PairingOutcome::Expired));
         assert_eq!(
             state
                 .refused
@@ -499,6 +523,11 @@ mod tests {
         start_pairing(&service, &clock).unwrap();
         let state = pair_with_code(&service, &clock, &peer().id, FAKE_PAIRING_CODE).unwrap();
         assert_eq!(state.paired.len(), 1);
+        assert_eq!(
+            state.pairing_outcome,
+            Some(PairingOutcome::Paired),
+            "CLU-02: the right code ends in the paired outcome"
+        );
         assert!(state.paired[0].key_pinned);
         assert!(state.paired[0].connected);
         assert_eq!(state.paired[0].last_seen_age_ms, Some(0));
@@ -573,6 +602,7 @@ mod tests {
                 code: "418907".to_string(),
                 issued_at_ms: 2_000_000,
             }),
+            pairing_outcome: None,
             protocol_version: 2,
             data_version: 36,
             replication: Vec::new(),
@@ -624,6 +654,7 @@ mod tests {
             refused: Vec::new(),
             links: Vec::new(),
             pairing: None,
+            pairing_outcome: None,
             protocol_version: 0,
             data_version: 36,
             replication: Vec::new(),

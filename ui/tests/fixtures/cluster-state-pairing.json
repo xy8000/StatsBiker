@@ -25,6 +25,7 @@
     "validForMs": 84000,
     "rollsInMs": 12000
   },
+  "pairingOutcome": null,
   "protocolVersion": 2,
   "dataVersion": 36,
   "discovery": "settled"
