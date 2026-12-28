@@ -240,7 +240,7 @@ pub trait ClusterServicePort {                                // sb-cluster::ser
 }
 ```
 
-`ClusterSnapshot` ist der port-interne Zustand (`this_device`, `nearby`, `paired`, `refused`, `pairing`, `protocol_version`, `data_version`); `sb-app::cluster::ClusterStateDto`-Bau ist 1:1 (`sb-ipc`).
+`ClusterSnapshot` ist der port-interne Zustand (`this_device`, `nearby`, `paired`, `refused`, `pairing`, `protocol_version`, `data_version`, `discovery`); `sb-app::cluster::ClusterStateView`/`ClusterStateDto`-Bau ist 1:1 (`sb-ipc`).
 
 ### 5.2 Discovery — Dienst, TXT, Advertise/Query
 
@@ -326,20 +326,23 @@ CREATE TABLE cluster_peers (
                  "reason": "not in the trust list" } ],
   "pairing": { "code": "418907", "validForMs": 84000, "rollsInMs": 12000 },   // null wenn keine Sitzung
   "protocolVersion": 1,
-  "dataVersion": 35
+  "dataVersion": 35,
+  "discovery": "scanning"   // "scanning" | "settled"
 }
 ```
 
 - Transport-Wörter: `wired` | `wifi` | `unknown`. Plattform-Wörter: `laptop` | `phone`.
 - `pairing` ist `null`, wenn keine Pairing-Sitzung läuft; `refusedReason` ist `null` oder eines der fünf Wörter aus §5.4. `pairedAtMs`/`askedAtMs`/`lastSeenAgeMs` sind `i64`/`u64`, `lastSeenAgeMs` ist `null` wenn nie gesehen.
 - Die Anzeige gruppiert `code` als `418 907` in der UI (DTO trägt die sechs Ziffern roh).
-- Alle sieben Commands liefern **immer** den vollen `ClusterStateDto` (kein Delta), damit die UI zustandslos neu rendert.
+- `discovery` ist das Zustandswort der Cluster-Suche (`scanning` | `settled`, `ClusterDiscoveryState` in `sb-ports`): `scanning`, solange das 3-s-Settle-Fenster (`DISCOVERY_SETTLE_MS`, CLU-01) nach dem letzten Look läuft — beim Dienststart oder nach `cluster_scan` —, danach `settled`. Der 1-Hz-Poll `cluster_state` und `refresh_discovery()` re-armen das Fenster nicht.
+- Alle acht Commands liefern **immer** den vollen `ClusterStateDto` (kein Delta), damit die UI zustandslos neu rendert.
 
 ### 5.6 Tauri-Commands (exakt; `crates/sb-shell-core/src/commands.rs` + `generate_handler!`)
 
 | Command | Argumente | Rückgabe |
 |---|---|---|
 | `cluster_state` | — | `ClusterStateDto` |
+| `cluster_scan` | — | `ClusterStateDto` |
 | `cluster_start_pairing` | — | `ClusterStateDto` |
 | `cluster_cancel_pairing` | — | `ClusterStateDto` |
 | `cluster_pair_with_code` | `{ deviceId, code }` | `ClusterStateDto` |

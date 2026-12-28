@@ -3,9 +3,10 @@
 //! `serde_json`.
 
 use sb_app::{
-    ClusterHlcView, ClusterPairedPeerView, ClusterPairingView, ClusterPeerView, ClusterPlatform,
-    ClusterReplacedValueView, ClusterReplicationView, ClusterStateView, ClusterTransportKind,
-    PeerAdvert, RefusalReason, RefusedPeer, ReplicationState, ThisDevice, TrustedPeer,
+    ClusterDiscoveryState, ClusterHlcView, ClusterPairedPeerView, ClusterPairingView,
+    ClusterPeerView, ClusterPlatform, ClusterReplacedValueView, ClusterReplicationView,
+    ClusterStateView, ClusterTransportKind, PeerAdvert, RefusalReason, RefusedPeer,
+    ReplicationState, ThisDevice, TrustedPeer,
 };
 use sb_ipc::cluster_state_dto;
 
@@ -48,6 +49,7 @@ fn view_with_pairing() -> ClusterStateView {
         }),
         protocol_version: 2,
         data_version: 36,
+        discovery: ClusterDiscoveryState::Settled,
     }
 }
 
@@ -83,7 +85,8 @@ fn the_golden_json_uses_the_exact_camel_case_field_names_and_words() {
         }],
         "pairing": {"code": "418907", "validForMs": 84_000, "rollsInMs": 12_000},
         "protocolVersion": 2,
-        "dataVersion": 36
+        "dataVersion": 36,
+        "discovery": "settled"
     });
     assert_eq!(json, expected);
     // And the serialised form parses back as the same JSON object (keys and
@@ -91,6 +94,25 @@ fn the_golden_json_uses_the_exact_camel_case_field_names_and_words() {
     let text = serde_json::to_string(&dto).unwrap();
     let reparsed: serde_json::Value = serde_json::from_str(&text).unwrap();
     assert_eq!(reparsed, expected);
+}
+
+#[test]
+fn the_discovery_words_are_the_contract_words_and_unknown_words_do_not_parse() {
+    for (state, word) in [
+        (ClusterDiscoveryState::Scanning, "scanning"),
+        (ClusterDiscoveryState::Settled, "settled"),
+    ] {
+        assert_eq!(state.word(), word);
+        assert_eq!(ClusterDiscoveryState::parse(word), Some(state));
+        let mut view = view_with_pairing();
+        view.discovery = state;
+        let dto = cluster_state_dto(&view);
+        assert_eq!(dto.discovery, word);
+        let json = serde_json::to_value(&dto).unwrap();
+        assert_eq!(json["discovery"], serde_json::json!(word));
+    }
+    assert_eq!(ClusterDiscoveryState::parse("ready"), None);
+    assert_eq!(ClusterDiscoveryState::parse("Scanning"), None);
 }
 
 #[test]

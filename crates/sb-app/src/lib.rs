@@ -78,7 +78,8 @@ pub use cluster::{
     ClusterPairedPeerView, ClusterPairingView, ClusterPeerView, ClusterStateView,
     PAIRING_ROLL_EVERY_MS, PAIRING_VALID_FOR_MS, build_view, cancel_pairing, cluster_state,
     connect, disconnect, ensure_identity, link_class_word, link_of, pair_with_code,
-    pairing_is_live, platform_word, refresh_discovery, short_id, start_pairing, unpair,
+    pairing_is_live, platform_word, refresh_discovery, scan_discovery, short_id, start_pairing,
+    unpair,
 };
 pub use cluster_replication::{
     ClusterHlcView, ClusterReplacedValueView, ClusterReplicationView, ReplicationState,
@@ -145,14 +146,14 @@ pub use retention::{
     retention_preview,
 };
 pub use sb_ports::{
-    AthleteValueProposal, AthleteValueRecord, BodyLocation, Capabilities, ClusterPlatform,
-    ClusterTransportKind, CredentialProbeOutcome, DeletionReason, DeviceKind, DuplicateCandidate,
-    DuplicateReason, FieldMapping, FieldMappingField, HistoryRange, HistoryRide, HistorySort,
-    HistoryWorkout, HostCapabilities, LocalNetworkAccess, MergedSources, MissingCharacteristic,
-    MissingCharacteristics, PeerAdvert, READ_ONLY_TRAINER_REASON, RefusalReason, RefusedPeer,
-    RetentionPolicy, RetentionPreview, RideDeletion, RideMerge, RideSyncState, SensorFacts,
-    StarterRestore, SyncDestination, SyncSwitchKind, SyncSwitches, SyncSwitchesPort, ThisDevice,
-    TrustedPeer,
+    AthleteValueProposal, AthleteValueRecord, BodyLocation, Capabilities, ClusterDiscoveryState,
+    ClusterPlatform, ClusterTransportKind, CredentialProbeOutcome, DeletionReason, DeviceKind,
+    DuplicateCandidate, DuplicateReason, FieldMapping, FieldMappingField, HistoryRange,
+    HistoryRide, HistorySort, HistoryWorkout, HostCapabilities, LocalNetworkAccess, MergedSources,
+    MissingCharacteristic, MissingCharacteristics, PeerAdvert, READ_ONLY_TRAINER_REASON,
+    RefusalReason, RefusedPeer, RetentionPolicy, RetentionPreview, RideDeletion, RideMerge,
+    RideSyncState, SensorFacts, StarterRestore, SyncDestination, SyncSwitchKind, SyncSwitches,
+    SyncSwitchesPort, ThisDevice, TrustedPeer,
 };
 pub use schema::{
     NO_PRE_MIGRATION_BACKUP_REASON, SchemaBackupView, SchemaMigrationView, SchemaStatusView,

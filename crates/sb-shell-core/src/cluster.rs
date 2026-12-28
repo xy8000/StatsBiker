@@ -154,6 +154,15 @@ impl ClusterInner {
         Ok(cluster_state_dto(&view))
     }
 
+    fn scan_discovery(
+        &self,
+        service: &Arc<dyn ClusterServicePort + Send + Sync>,
+    ) -> Result<ClusterStateDto, ErrorDto> {
+        let view =
+            sb_app::scan_discovery(service.as_ref(), self.clock.as_ref()).map_err(error_dto)?;
+        Ok(cluster_state_dto(&view))
+    }
+
     fn start_pairing(
         &self,
         service: &Arc<dyn ClusterServicePort + Send + Sync>,
@@ -481,6 +490,13 @@ impl ClusterRuntime {
         self.inner.state(&service)
     }
 
+    /// `cluster_scan {}`: re-arm the discovery settle window (the cluster page
+    /// mounted or its Retry) and answer the full state.
+    pub fn scan_discovery(&self) -> Result<ClusterStateDto, ErrorDto> {
+        let service = self.service()?;
+        self.inner.scan_discovery(&service)
+    }
+
     /// `cluster_start_pairing {}`: the admitting side's six-digit code.
     pub fn start_pairing(&self) -> Result<ClusterStateDto, ErrorDto> {
         let service = self.service()?;
@@ -563,6 +579,7 @@ mod sim {
     struct SimState {
         pairing: Option<PairingCode>,
         attempts_left: u8,
+        discovery_look_at_ms: i64,
     }
 
     /// The in-process cluster port of the simulator build.
@@ -580,6 +597,7 @@ mod sim {
             } else {
                 (SIM_LAPTOP_ID, ClusterPlatform::Laptop)
             };
+            let discovery_look_at_ms = clock.epoch_millis() as i64;
             Self {
                 device: ThisDevice {
                     id: id.to_string(),
@@ -592,6 +610,7 @@ mod sim {
                 state: Mutex::new(SimState {
                     pairing: None,
                     attempts_left: PAIRING_MAX_ATTEMPTS,
+                    discovery_look_at_ms,
                 }),
             }
         }
@@ -604,6 +623,11 @@ mod sim {
 
         fn build(&self, state: &SimState) -> ClusterSnapshot {
             let now_ms = self.clock.epoch_millis() as i64;
+            let discovery = if now_ms - state.discovery_look_at_ms < sb_ports::DISCOVERY_SETTLE_MS {
+                sb_ports::ClusterDiscoveryState::Scanning
+            } else {
+                sb_ports::ClusterDiscoveryState::Settled
+            };
             let pairing = state
                 .pairing
                 .as_ref()
@@ -622,6 +646,7 @@ mod sim {
                 protocol_version: CLUSTER_PROTOCOL_VERSION,
                 data_version: sb_adapter_store::CURRENT_SCHEMA_VERSION,
                 replication: Vec::new(),
+                discovery,
             }
         }
     }
@@ -633,6 +658,11 @@ mod sim {
         }
 
         fn refresh_discovery(&self) {}
+
+        fn scan_discovery(&self) {
+            let mut state = self.lock();
+            state.discovery_look_at_ms = self.clock.epoch_millis() as i64;
+        }
 
         fn start_pairing(&self) -> ClusterSnapshot {
             let mut state = self.lock();
@@ -744,6 +774,25 @@ mod tests {
         let clock: Arc<dyn ClockPort + Send + Sync> = Arc::new(StepClock::new(1_000_000));
         let runtime = ClusterRuntime::new(Arc::new(service.clone()), clock);
         (service, runtime)
+    }
+
+    #[test]
+    fn cluster_scan_rearms_the_discovery_window_and_the_poll_does_not() {
+        let service = FakeClusterService::new(device(), 1_000_000);
+        let clock: Arc<dyn ClockPort + Send + Sync> = Arc::new(StepClock::new(1_000_000));
+        let runtime = ClusterRuntime::new(Arc::new(service.clone()), clock);
+        let fake_clock = service.clock();
+        assert_eq!(runtime.state().unwrap().discovery, "scanning");
+        fake_clock.advance_ms(sb_ports::DISCOVERY_SETTLE_MS);
+        assert_eq!(
+            runtime.state().unwrap().discovery,
+            "settled",
+            "the 1 Hz poll does not re-arm the window"
+        );
+        assert_eq!(runtime.scan_discovery().unwrap().discovery, "scanning");
+        assert_eq!(runtime.state().unwrap().discovery, "scanning");
+        fake_clock.advance_ms(sb_ports::DISCOVERY_SETTLE_MS);
+        assert_eq!(runtime.state().unwrap().discovery, "settled");
     }
 
     #[test]
@@ -995,6 +1044,11 @@ mod tests {
         assert!(empty.nearby.is_empty() && empty.paired.is_empty());
         assert_eq!(empty.protocol_version, 2);
         assert_eq!(empty.data_version, sb_adapter_store::CURRENT_SCHEMA_VERSION);
+        assert_eq!(
+            empty.discovery,
+            sb_ports::ClusterDiscoveryState::Scanning,
+            "the simulator service starts with the browse window open"
+        );
 
         let started = service.start_pairing();
         assert_eq!(started.pairing.as_ref().unwrap().code, SIM_PAIRING_CODE);
@@ -1016,6 +1070,7 @@ mod tests {
         }
         assert!(last.pairing.is_none());
         service.refresh_discovery();
+        service.scan_discovery();
         assert_eq!(service.connect("peer").paired.len(), 0);
         assert_eq!(service.disconnect("peer").paired.len(), 0);
         assert_eq!(service.unpair("peer").paired.len(), 0);

@@ -1543,6 +1543,20 @@ pub async fn cluster_state(state: State<'_, AppState>) -> Result<ClusterStateDto
     .await
 }
 
+/// Re-arm the discovery settle window (`cluster_scan`): the cluster page
+/// mounted or its Retry was pressed, so the snapshot reads `scanning` for the
+/// settle window. The JS payload is empty; the answer is the full
+/// `ClusterStateDto`.
+#[tauri::command]
+pub async fn cluster_scan(state: State<'_, AppState>) -> Result<ClusterStateDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.cluster_scan()
+    })
+    .await
+}
+
 /// Open the admitting side's pairing session (`cluster_start_pairing`, CLU-02):
 /// six-digit code, valid 120 s, rolling every 30 s. The JS payload is empty.
 #[tauri::command]

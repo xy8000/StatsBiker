@@ -171,6 +171,7 @@ pub fn run<R: tauri::Runtime>(context: tauri::Context<R>) -> tauri::Result<()> {
             commands::set_screen_awake,
             commands::leave_app,
             commands::cluster_state,
+            commands::cluster_scan,
             commands::cluster_start_pairing,
             commands::cluster_cancel_pairing,
             commands::cluster_pair_with_code,

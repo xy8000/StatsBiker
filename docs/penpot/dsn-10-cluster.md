@@ -479,3 +479,26 @@ anatomy), so `MEMBERS` stays at 124 and the rows keep their drawn y.
 **Verified by numbers.** 128 roots (+1), **0 root overlaps** (the new frame ends at x 10 368, 48 px
 clear of `— peer catching up`); label ink 190.4 px in a 1104 box, cause 349.8 in 1128, section line
 361.3 in 760; no row resized. The three frames below keep their rows too.
+
+## The discovery state in the NEARBY section — 2026-12-28 (`CLU-01`, issue 499)
+
+The NEARBY section gets one status line in the slot of the empty note, and the state behind it
+comes from the contract, not from UI arithmetic.
+
+- **Contract**: `ClusterStateDto.discovery` (`scanning` | `settled`, last field), mapped 1:1 from
+  `ClusterSnapshot.discovery` / `ClusterStateView.discovery` (`ClusterDiscoveryState` in
+  `sb-ports`). `scanning` while less than `DISCOVERY_SETTLE_MS = 3000` has passed since the
+  discovery look started — at service start, and again after `cluster_scan`; `settled` after the
+  window.
+- **Why a settle window and not a permanent spinner**: CLU-01 guarantees a peer appears and
+  disappears within 3 s (`PEER_TTL_MS = 3_000`), mDNS is one continuous browse from service
+  start, so there is no window that ever finishes scanning. The window is the time CLU-01
+  promises.
+- **Commands**: `cluster_scan` (new, registered) re-arms the window and answers the full
+  `ClusterStateDto`; the UI calls it on mount of the cluster route and on `Retry`. The 1 Hz
+  `cluster_state` poll and `refresh_discovery()` do not re-arm it.
+- **Visibility rule**: the status line shows the shared spinner and the word `Scanning` only
+  while `discovery` is `scanning` and `nearby` is empty; after the window it shows the unchanged
+  `No other StatsBiker device on this WLAN yet.`; found rows win.
+- **Open item**: the DSN-10 frames for the scanning state are not drawn — Penpot is off since
+  2026-12-20; the status line reuses the slot and the type of the existing empty note.
