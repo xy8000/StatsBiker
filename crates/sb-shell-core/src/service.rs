@@ -7350,11 +7350,19 @@ mod tests {
         shell
             .athlete_settings()
             .expect("the lane answers while the upload blocks");
+        let answered = started.elapsed();
+        // The blocked job runs on the engine thread: the lane is idle again as
+        // soon as its own call returned (the name resets right after the reply).
+        let idle = Instant::now();
+        while shell.session_lane_job() != super::LANE_IDLE
+            && idle.elapsed() < Duration::from_secs(1)
+        {
+            std::thread::sleep(Duration::from_millis(2));
+        }
         assert_eq!(shell.session_lane_job(), super::LANE_IDLE);
         assert!(
-            started.elapsed() < Duration::from_secs(1),
-            "the lane answered in {:?}",
-            started.elapsed()
+            answered < Duration::from_secs(1),
+            "the lane answered in {answered:?}"
         );
         release_tx.send(()).expect("the upload is released");
         let status = ticker
