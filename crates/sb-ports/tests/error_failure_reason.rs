@@ -23,7 +23,7 @@ fn dev01_each_reason_word_maps_from_its_port_error_shape() {
             "screens.pair.reason.notFound",
         ),
         (
-            PortError::Unavailable("no radio"),
+            device(DeviceFailure::NoAdapter, None),
             DeviceFailure::NoAdapter,
             "screens.pair.reason.noAdapter",
         ),
@@ -94,6 +94,14 @@ fn dev01_a_non_device_error_answers_no_reason_word() {
     );
     assert_eq!(
         PortError::UnavailableReason("ActivityNotFoundException".into()).failure_reason(),
+        None
+    );
+    // A capability refusal of this build or platform (no radio, no OS settings
+    // route) is not a connect, scan or pair failure: its message keeps naming
+    // the capability instead of turning into a pair reason word.
+    assert_eq!(PortError::Unavailable("no radio").failure_reason(), None);
+    assert_eq!(
+        PortError::Unavailable("this platform has no OS settings screen").failure_reason(),
         None
     );
 }

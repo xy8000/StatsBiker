@@ -130,7 +130,10 @@ fn dev01_every_reason_word_is_carried_by_the_error_dto_with_its_copy_key() {
     };
     let cases: [(PortError, DeviceFailure); 9] = [
         (PortError::NotFound("kickr".into()), DeviceFailure::NotFound),
-        (PortError::Unavailable("no radio"), DeviceFailure::NoAdapter),
+        (
+            device(DeviceFailure::NoAdapter, None),
+            DeviceFailure::NoAdapter,
+        ),
         (
             PortError::Busy("access denied"),
             DeviceFailure::PermissionDenied,

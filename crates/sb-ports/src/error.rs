@@ -147,7 +147,6 @@ impl PortError {
         match self {
             PortError::Device { reason, .. } => Some(*reason),
             PortError::NotFound(_) => Some(DeviceFailure::NotFound),
-            PortError::Unavailable(_) => Some(DeviceFailure::NoAdapter),
             PortError::Timeout(_) => Some(DeviceFailure::Timeout),
             PortError::Rejected { .. } => Some(DeviceFailure::DeviceRejected),
             PortError::Unsupported(_) => Some(DeviceFailure::Unsupported),
@@ -156,7 +155,12 @@ impl PortError {
                 _ => DeviceFailure::BusyOtherProgram,
             }),
             PortError::Disconnected(_) => Some(DeviceFailure::Unknown),
-            PortError::UnavailableReason(_)
+            // `Unavailable` is a capability refusal of this build or platform
+            // (no radio, no OS settings route) and `UnavailableReason` the
+            // platform's own refusal — neither is a connect, scan or pair
+            // failure, so neither answers a reason word.
+            PortError::Unavailable(_)
+            | PortError::UnavailableReason(_)
             | PortError::Store(_)
             | PortError::SecretUnavailable
             | PortError::ExportWrite(_)
