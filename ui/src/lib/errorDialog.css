@@ -1,0 +1,26 @@
+/* <sb-error-dialog> — the shared error dialog card (F3, style-guide §18).
+ *
+ * The card itself, its scrim, radius, outline and the action row are the
+ * contract DialogShell + DialogForm stylesheets; this file adds only what the
+ * error dialog puts inside the form's body slot (the optional second reason
+ * line) and the 44 px action floor under analysis density (the laptop wide
+ * gate measures every visible control at 44 x 44; the form buttons are 40 px
+ * at analysis density otherwise).
+ *
+ * No motion: the dialog appears and disappears without an animation, so
+ * prefers-reduced-motion has nothing to collapse here.
+ */
+
+.sb-error-dialog__note {
+  margin: 0;
+  font-size: var(--type-small);
+  font-weight: var(--type-body-small-weight);
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sb-error-dialog sb-button-primary,
+.sb-error-dialog sb-button-secondary {
+  min-block-size: var(--density-target-min);
+}

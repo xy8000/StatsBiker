@@ -48,7 +48,7 @@ test("the pair nothing-found state passes the six-width gate (UI-33)", async ({ 
 test("the pair failed state passes the six-width gate (UI-33)", async ({ page }) => {
   await assertRouteAtSixWidths(page, "pair", {
     fixture: "pair-failed",
-    readySelector: "sb-screen-pair .sb-screen-pair__failed:not([hidden])"
+    readySelector: "sb-screen-pair sb-error-dialog .sb-dialog-form"
   });
 });
 
@@ -253,22 +253,30 @@ test("the nothing-found state carries the note and Scan again re-runs the scan",
   expect(errors).toEqual([]);
 });
 
-test("a rejected scan shows the reason and Scan again stays usable", async ({ page }) => {
+test("a rejected scan shows the titled error dialog with the reason and Scan again stays usable", async ({
+  page
+}) => {
   const errors = watchErrors(page);
   await page.setViewportSize(PHONE);
   await page.goto("/?route=pair&fixture=pair-failed");
   const screen = page.locator("sb-screen-pair");
-  const failed = screen.locator(".sb-screen-pair__failed");
+  const failed = screen.locator("sb-error-dialog .sb-dialog-form");
   await expect(failed).toBeVisible();
-  await expect(failed.locator(".sb-empty-state__title")).toHaveText("Scan failed");
-  await expect(failed.locator(".sb-empty-state__body")).toHaveText("Bluetooth scan failed");
+  await expect(failed.locator(".sb-dialog-form__title")).toHaveText("Scan failed");
+  // F3: the vocabulary sentence, never the raw ErrorDto message the fixture carries.
+  await expect(failed.locator(".sb-dialog-form__body")).toHaveText(
+    "The device could not be reached. Switch it on, keep it close, then try again."
+  );
+  await expect(failed).not.toContainText("Bluetooth scan failed");
   await expect(screen.locator("sb-list-tile")).toHaveCount(0);
-  const primary = screen.locator("sb-bottom-bar-two-action .sb-bottom-bar__slot--primary");
+  const primary = failed.locator("sb-button-primary");
   await expect(primary).toHaveText("Scan again");
   await expect(primary).toBeEnabled();
   await primary.click();
   await expect(failed).toBeVisible();
-  await expect(failed.locator(".sb-empty-state__body")).toHaveText("Bluetooth scan failed");
+  await expect(failed.locator(".sb-dialog-form__body")).toHaveText(
+    "The device could not be reached. Switch it on, keep it close, then try again."
+  );
   expect(errors).toEqual([]);
 });
 
@@ -634,17 +642,21 @@ test("the remembered Garmin strap connects with Connect and a refused connect sh
   await expect(strapRow.locator(".sb-device-row__state")).toHaveText("Ready");
   await assertLayout(page, "connect strap connected at 390 px");
 
-  // The refused connect (pair-connect-failed): `Connection failed` with the
-  // secure-connection hint under it.
+  // The refused connect (pair-connect-failed): the titled `Connection failed`
+  // error dialog with the vocabulary's reason sentence and the strap hint as
+  // its note line (F3).
   await page.goto("/?route=pair&fixture=pair-connect-failed");
-  const failed = screen.locator(".sb-screen-pair__failed");
+  const failed = screen.locator("sb-error-dialog .sb-dialog-form");
   await screen
     .locator('.sb-screen-pair__device[data-device-id="ble:44:55:66:77:88:99"] sb-list-tile')
     .click();
   await expect(failed).toBeVisible();
-  await expect(failed.locator(".sb-empty-state__title")).toHaveText("Connection failed");
-  await expect(failed.locator(".sb-empty-state__body")).toHaveText("Bluetooth connection refused");
-  await expect(screen.locator(".sb-screen-pair__note")).toHaveText(
+  await expect(failed.locator(".sb-dialog-form__title")).toHaveText("Connection failed");
+  await expect(failed.locator(".sb-dialog-form__body")).toHaveText(
+    "The device rejected the connection. Put it in pairing mode and try again."
+  );
+  await expect(failed).not.toContainText("Bluetooth connection refused");
+  await expect(failed.locator(".sb-error-dialog__note")).toHaveText(
     "If the strap has a button, switch it to the open connection type (double-press it — three blinks), then try again."
   );
   await assertLayout(page, "connect strap failed at 390 px");

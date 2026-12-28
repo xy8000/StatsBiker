@@ -28,12 +28,16 @@ import {
 } from "../ipc";
 import {
   PAIR_ACTIONS,
+  PAIR_FAILURE_DEADLINE_MS,
   PAIR_SCAN_TIMEOUT_MS,
   ScreenPair,
   connectingLabel,
   deviceKindLabel,
   isConnectedRow,
   pairCapabilities,
+  pairReasonKey,
+  pairReasonText,
+  pairTimeoutError,
   pairingLabel,
   sourceRowState,
   sourceStateLabel,
@@ -252,17 +256,41 @@ function secondaryButton(screen: ScreenPair): HTMLButtonElement {
 }
 
 function sheet(screen: ScreenPair): HTMLElement | null {
-  return screen.querySelector<HTMLElement>("sb-dialog-shell");
+  return screen.querySelector<HTMLElement>("sb-dialog-shell.sb-screen-pair__sheet-shell");
+}
+
+/** The failed phase's shared error dialog (F3); throws while it is closed. */
+function errorDialog(screen: ScreenPair): HTMLElement {
+  const dialog = screen.querySelector<HTMLElement>("sb-error-dialog");
+  if (dialog === null) throw new Error("error dialog missing");
+  return dialog;
+}
+
+/** The error dialog's text of one region (title, body, note). */
+function errorText(screen: ScreenPair, selector: string): string {
+  return errorDialog(screen).querySelector(selector)?.textContent ?? "";
+}
+
+function errorPrimary(screen: ScreenPair): HTMLElement {
+  const button = errorDialog(screen).querySelector<HTMLElement>("sb-button-primary");
+  if (button === null) throw new Error("error primary missing");
+  return button;
+}
+
+function errorSecondary(screen: ScreenPair): HTMLElement {
+  const button = errorDialog(screen).querySelector<HTMLElement>("sb-button-secondary");
+  if (button === null) throw new Error("error secondary missing");
+  return button;
 }
 
 function confirmPrimary(screen: ScreenPair): HTMLElement {
-  const button = screen.querySelector<HTMLElement>("sb-dialog-form sb-button-primary");
+  const button = screen.querySelector<HTMLElement>(".sb-screen-pair__sheet sb-button-primary");
   if (button === null) throw new Error("sheet primary missing");
   return button;
 }
 
 function confirmCancel(screen: ScreenPair): HTMLElement {
-  const button = screen.querySelector<HTMLElement>("sb-dialog-form sb-button-secondary");
+  const button = screen.querySelector<HTMLElement>(".sb-screen-pair__sheet sb-button-secondary");
   if (button === null) throw new Error("sheet cancel missing");
   return button;
 }
@@ -312,6 +340,58 @@ describe("pair helpers", () => {
     expect(tileState(asleep!)).toBe("connect");
     expect(tileStatusLabel(asleep!)).toBe(t("screens.pair.connect"));
     expect(tileState(power!)).toBe("pair");
+  });
+
+  it("names the failure reason from the vocabulary and never the raw message (F3)", () => {
+    expect(pairReasonKey(null)).toBe("screens.pair.reason.unknown");
+    expect(pairReasonText(null)).toBe(t("screens.pair.reason.unknown"));
+    expect(
+      pairReasonKey({
+        message: "ble: D-Bus error",
+        retryable: true,
+        reason: "timeout",
+        copyKey: "screens.pair.reason.timeout"
+      })
+    ).toBe("screens.pair.reason.timeout");
+    // Without a copy key the reason word still names the sentence.
+    expect(pairReasonText({ message: "raw", retryable: true, reason: "timeout" })).toBe(
+      t("screens.pair.reason.timeout")
+    );
+    // An unknown copy key or word falls back to the `unknown` sentence.
+    expect(
+      pairReasonKey({
+        message: "raw",
+        retryable: false,
+        reason: "somethingElse",
+        copyKey: "screens.pair.reason.nope"
+      })
+    ).toBe("screens.pair.reason.unknown");
+    expect(pairReasonText({ message: "raw", retryable: false })).toBe(
+      t("screens.pair.reason.unknown")
+    );
+    // Every word of the nine-word vocabulary has its own sentence.
+    const keys = [
+      "screens.pair.reason.notFound",
+      "screens.pair.reason.noAdapter",
+      "screens.pair.reason.permissionDenied",
+      "screens.pair.reason.busyOtherProgram",
+      "screens.pair.reason.outOfSlots",
+      "screens.pair.reason.timeout",
+      "screens.pair.reason.unsupported",
+      "screens.pair.reason.deviceRejected",
+      "screens.pair.reason.unknown"
+    ] as const;
+    for (const key of keys) {
+      const word = key.slice("screens.pair.reason.".length);
+      expect(pairReasonText({ message: "raw", retryable: false, reason: word })).toBe(t(key));
+    }
+    expect(PAIR_FAILURE_DEADLINE_MS).toBe(95000);
+    expect(pairTimeoutError()).toEqual({
+      message: t("screens.pair.reason.timeout"),
+      retryable: true,
+      reason: "timeout",
+      copyKey: "screens.pair.reason.timeout"
+    });
   });
 });
 
@@ -823,22 +903,23 @@ describe("pair screen capability state and scan", () => {
 
     expect(screen.phase).toBe("failed");
     expect(calls.map((call) => call.command)).toEqual(["diagnostics", "devices_state"]);
-    const failed = screen.querySelector<HTMLElement>(".sb-screen-pair__failed");
-    expect(failed?.hasAttribute("hidden")).toBe(false);
-    expect(failed?.querySelector(".sb-empty-state__title")?.textContent).toBe(
-      t("screens.pair.failed.scan")
-    );
-    expect(failed?.querySelector(".sb-empty-state__body")?.textContent).toBe("probe failed");
+    // F3: the failure is the shared error dialog — title by the command, the
+    // vocabulary's reason sentence (a DTO without a reason word prints
+    // `unknown`), never the raw message the DTO carries.
+    expect(errorText(screen, ".sb-dialog-form__title")).toBe(t("screens.pair.failed.scan"));
+    expect(errorText(screen, ".sb-dialog-form__body")).toBe(t("screens.pair.reason.unknown"));
+    expect(errorDialog(screen).textContent).not.toContain("probe failed");
     expect(screen.error?.message).toBe("probe failed");
     expect(screen.querySelector(".sb-screen-pair__capabilities")?.hasAttribute("hidden")).toBe(
       true
     );
-    // The scan was never tried and Scan again is enabled.
+    // The scan was never tried and the dialog offers Scan again (not retryable).
     expect(calls.filter((call) => call.command === "scan_devices")).toHaveLength(0);
     expect(primaryButton(screen).textContent).toBe(t("screens.pair.scanAgain"));
     expect(primaryButton(screen).disabled).toBe(false);
+    expect(errorPrimary(screen).textContent).toBe(t("screens.pair.scanAgain"));
 
-    click(primaryButton(screen));
+    click(errorPrimary(screen));
     await flush();
     expect(calls.map((call) => call.command)).toEqual([
       "diagnostics",
@@ -849,7 +930,7 @@ describe("pair screen capability state and scan", () => {
       "devices_state"
     ]);
     expect(screen.phase).toBe("nearby");
-    expect(screen.querySelector(".sb-screen-pair__failed")?.hasAttribute("hidden")).toBe(true);
+    expect(screen.querySelector("sb-error-dialog")).toBeNull();
   });
 
   it("renders a rejected scan with its reason and a working Scan again", async () => {
@@ -863,21 +944,20 @@ describe("pair screen capability state and scan", () => {
     const { screen, calls } = mounted;
 
     expect(screen.phase).toBe("failed");
-    const failed = screen.querySelector<HTMLElement>(".sb-screen-pair__failed");
-    expect(failed?.querySelector(".sb-empty-state__title")?.textContent).toBe(
-      t("screens.pair.failed.scan")
-    );
-    expect(failed?.querySelector(".sb-empty-state__body")?.textContent).toBe("adapter busy");
+    expect(errorText(screen, ".sb-dialog-form__title")).toBe(t("screens.pair.failed.scan"));
+    expect(errorText(screen, ".sb-dialog-form__body")).toBe(t("screens.pair.reason.unknown"));
+    expect(errorDialog(screen).textContent).not.toContain("adapter busy");
     // No dead rows: the failed view carries no option row, only the reason.
     expect(screen.querySelectorAll("sb-list-tile")).toHaveLength(0);
 
-    click(primaryButton(screen));
+    click(errorPrimary(screen));
     await flush();
     const scans = calls.filter((call) => call.command === "scan_devices");
     expect(scans).toHaveLength(2);
     expect(scans[1]?.args).toEqual({ timeoutMs: PAIR_SCAN_TIMEOUT_MS });
     expect(screen.phase).toBe("nearby");
     expect(screen.querySelectorAll(".sb-screen-pair__device")).toHaveLength(5);
+    expect(screen.querySelector("sb-error-dialog")).toBeNull();
   });
 
   it("stops a rescan through stop_scan and renders the partial list the scan answers", async () => {
@@ -1227,20 +1307,19 @@ describe("pair screen nearby list and pairing", () => {
     clickTile(screen, STRAP);
     await flush();
     expect(screen.phase).toBe("failed");
-    const failed = screen.querySelector<HTMLElement>(".sb-screen-pair__failed");
-    expect(failed?.querySelector(".sb-empty-state__title")?.textContent).toBe(
-      t("screens.pair.failed.connect")
-    );
-    expect(failed?.querySelector(".sb-empty-state__body")?.textContent).toBe(
-      "GATT 0x2A37 refused"
-    );
-    const note = screen.querySelector<HTMLElement>(".sb-screen-pair__note");
-    expect(note?.hasAttribute("hidden")).toBe(false);
-    expect(note?.textContent).toBe(t("screens.pair.failed.strapSecure"));
-    // Scan again recovers.
-    click(primaryButton(screen));
+    expect(errorText(screen, ".sb-dialog-form__title")).toBe(t("screens.pair.failed.connect"));
+    expect(errorText(screen, ".sb-dialog-form__body")).toBe(t("screens.pair.reason.unknown"));
+    expect(errorDialog(screen).textContent).not.toContain("GATT 0x2A37 refused");
+    // The chest-strap hint is the dialog's note line (not a body note behind it).
+    expect(errorText(screen, ".sb-error-dialog__note")).toBe(t("screens.pair.failed.strapSecure"));
+    expect(screen.querySelector(".sb-screen-pair__note")?.textContent).toBe("");
+    // A non-retryable failure offers Scan again alone (the secondary hides).
+    expect(errorSecondary(screen).hasAttribute("hidden")).toBe(true);
+    expect(errorPrimary(screen).textContent).toBe(t("screens.pair.scanAgain"));
+    click(errorPrimary(screen));
     await flush();
     expect(screen.phase).toBe("nearby");
+    expect(screen.querySelector("sb-error-dialog")).toBeNull();
   });
 
   it("shows the secure hint under a failed pair of a chest strap only", async () => {
@@ -1258,25 +1337,19 @@ describe("pair screen nearby list and pairing", () => {
     clickTile(screen, TICKR);
     await flush();
     expect(screen.phase).toBe("failed");
-    expect(
-      screen.querySelector(".sb-screen-pair__failed .sb-empty-state__title")?.textContent
-    ).toBe(t("screens.pair.failed.pair"));
-    expect(screen.querySelector(".sb-screen-pair__note")?.textContent).toBe(
-      t("screens.pair.failed.strapSecure")
-    );
+    expect(errorText(screen, ".sb-dialog-form__title")).toBe(t("screens.pair.failed.pair"));
+    expect(errorText(screen, ".sb-error-dialog__note")).toBe(t("screens.pair.failed.strapSecure"));
 
     // A rejected pair of a power meter carries no strap hint.
-    click(primaryButton(screen));
+    click(errorPrimary(screen));
     await flush();
     expect(screen.phase).toBe("nearby");
     clickTile(screen, POWER);
     await flush();
     expect(screen.phase).toBe("failed");
+    expect(errorText(screen, ".sb-dialog-form__title")).toBe(t("screens.pair.failed.pair"));
     expect(
-      screen.querySelector(".sb-screen-pair__failed .sb-empty-state__title")?.textContent
-    ).toBe(t("screens.pair.failed.pair"));
-    expect(
-      screen.querySelector<HTMLElement>(".sb-screen-pair__note")?.hasAttribute("hidden")
+      errorDialog(screen).querySelector<HTMLElement>(".sb-error-dialog__note")?.hidden
     ).toBe(true);
   });
 
@@ -1316,7 +1389,9 @@ describe("pair screen nearby list and pairing", () => {
     });
     clickTile(mounted.screen, POWER);
     await flush();
-    expect(mounted.screen.phase).toBe("paired");
+    // F3: only a ready row reports `paired`; a degraded row (ready: false)
+    // stays on the nearby list while the Connected section still lists it.
+    expect(mounted.screen.phase).toBe("nearby");
     const row = mounted.screen.querySelector(
       `.sb-screen-pair__connected-row[data-device-id="${POWER}"]`
     );
@@ -1375,19 +1450,18 @@ describe("pair screen nearby list and pairing", () => {
     await flush();
     expect(screen.phase).toBe("failed");
     expect(screen.error?.message).toBe("Control Point refused");
-    const failed = screen.querySelector<HTMLElement>(".sb-screen-pair__failed");
-    expect(failed?.hasAttribute("hidden")).toBe(false);
-    expect(failed?.querySelector(".sb-empty-state__title")?.textContent).toBe(
-      t("screens.pair.failed.pair")
-    );
-    expect(failed?.querySelector(".sb-empty-state__body")?.textContent).toBe(
-      "Control Point refused"
-    );
+    expect(errorText(screen, ".sb-dialog-form__title")).toBe(t("screens.pair.failed.pair"));
+    expect(errorText(screen, ".sb-dialog-form__body")).toBe(t("screens.pair.reason.unknown"));
+    expect(errorDialog(screen).textContent).not.toContain("Control Point refused");
     expect(screen.querySelector(".sb-screen-pair__note")?.hasAttribute("hidden")).toBe(true);
+    expect(errorDialog(screen).querySelector<HTMLElement>(".sb-error-dialog__note")?.hidden).toBe(
+      true
+    );
 
-    click(primaryButton(screen));
+    click(errorPrimary(screen));
     await flush();
     expect(screen.phase).toBe("nearby");
+    expect(screen.querySelector("sb-error-dialog")).toBeNull();
   });
 
   it("ignores paired tiles, missing rows, unknown id, unknown actions and empty details", async () => {
@@ -1626,9 +1700,7 @@ describe("pair screen connected section and async pairing (ISSUE-272/273)", () =
     expect(
       mounted.screen.querySelector(".sb-screen-pair__connected")?.hasAttribute("hidden")
     ).toBe(true);
-    expect(mounted.screen.querySelector(".sb-screen-pair__failed")?.hasAttribute("hidden")).toBe(
-      true
-    );
+    expect(mounted.screen.querySelector("sb-error-dialog")).toBeNull();
     expect(mounted.screen.error).toBeNull();
 
     // An answer without a device array is treated as nothing connected.
@@ -1656,7 +1728,6 @@ describe("pair screen connected section and async pairing (ISSUE-272/273)", () =
       "sb-screen-pair__hint",
       "sb-screen-pair__nearby",
       "sb-screen-pair__empty",
-      "sb-screen-pair__failed",
       "sb-screen-pair__note"
     ]);
   });
@@ -1937,6 +2008,238 @@ describe("pair screen connected section and async pairing (ISSUE-272/273)", () =
     await flush();
     expect(five.screen.phase).toBe("nearby");
     expect(five.screen.error).toBeNull();
+  });
+});
+
+describe("pair failure dialog and bounded wait (F3)", () => {
+  it("shows the named reason in the dialog and retries the same device", async () => {
+    let pairCalls = 0;
+    const mounted = await mountReady((command) => {
+      if (command !== "pair_device") return undefined;
+      pairCalls += 1;
+      if (pairCalls === 1) {
+        return Promise.reject({
+          message: "ble: D-Bus error: org.freedesktop.DBus.Error.NoReply",
+          retryable: true,
+          reason: "busyOtherProgram",
+          copyKey: "screens.pair.reason.busyOtherProgram"
+        });
+      }
+      return Promise.resolve(pairedAnswer(POWER, "Assioma Duo", "cyclingPower", "power"));
+    });
+    const { screen, calls } = mounted;
+    clickTile(screen, POWER);
+    await flush();
+
+    expect(screen.phase).toBe("failed");
+    expect(errorText(screen, ".sb-dialog-form__title")).toBe(t("screens.pair.failed.pair"));
+    expect(errorText(screen, ".sb-dialog-form__body")).toBe(
+      t("screens.pair.reason.busyOtherProgram")
+    );
+    expect(errorDialog(screen).textContent).not.toContain("D-Bus");
+    expect(errorPrimary(screen).textContent).toBe(t("screens.pair.failed.retry"));
+    expect(errorSecondary(screen).textContent).toBe(t("screens.pair.scanAgain"));
+
+    // Retry re-runs pair_device(id) on the same device and lands on paired.
+    click(errorPrimary(screen));
+    await flush();
+    const pairCalls2 = calls.filter((call) => call.command === "pair_device");
+    expect(pairCalls2).toHaveLength(2);
+    expect(pairCalls2[1]?.args).toEqual({ deviceId: POWER });
+    expect(screen.phase).toBe("paired");
+    expect(screen.querySelector("sb-error-dialog")).toBeNull();
+  });
+
+  it("scans again from the retryable failure dialog", async () => {
+    let scans = 0;
+    const mounted = await mountReady((command) => {
+      if (command === "pair_device") {
+        return Promise.reject({
+          message: "raw busy text",
+          retryable: true,
+          reason: "busyOtherProgram",
+          copyKey: "screens.pair.reason.busyOtherProgram"
+        });
+      }
+      if (command === "scan_devices") {
+        scans += 1;
+        return Promise.resolve(scanDto());
+      }
+      return undefined;
+    });
+    const { screen, calls } = mounted;
+    clickTile(screen, POWER);
+    await flush();
+    expect(screen.phase).toBe("failed");
+
+    click(errorSecondary(screen));
+    await flush();
+    expect(screen.phase).toBe("nearby");
+    expect(screen.querySelector("sb-error-dialog")).toBeNull();
+    const scans2 = calls.filter((call) => call.command === "scan_devices");
+    expect(scans2).toHaveLength(2);
+    expect(scans2[1]?.args).toEqual({ timeoutMs: PAIR_SCAN_TIMEOUT_MS });
+    expect(scans).toBe(2);
+  });
+
+  it("offers Scan again alone for a non-retryable reason and ignores a stray Retry", async () => {
+    const mounted = await mountReady((command) =>
+      command === "pair_device"
+        ? Promise.reject({
+            message: "raw rejected text",
+            retryable: false,
+            reason: "deviceRejected",
+            copyKey: "screens.pair.reason.deviceRejected"
+          })
+        : undefined
+    );
+    const { screen, calls } = mounted;
+    clickTile(screen, POWER);
+    await flush();
+
+    expect(screen.phase).toBe("failed");
+    expect(errorText(screen, ".sb-dialog-form__body")).toBe(
+      t("screens.pair.reason.deviceRejected")
+    );
+    expect(errorPrimary(screen).textContent).toBe(t("screens.pair.scanAgain"));
+    expect(errorSecondary(screen).hasAttribute("hidden")).toBe(true);
+    // A stray Retry action (no error / scan failure / non-retryable) sends nothing.
+    action(screen, { name: PAIR_ACTIONS.retry });
+    await flush();
+    expect(calls.filter((call) => call.command === "pair_device")).toHaveLength(1);
+  });
+
+  it("moves a pair still pending at the deadline to the failed dialog (F3)", async () => {
+    vi.useFakeTimers();
+    try {
+      const first = deferred<DevicesDto>();
+      const second = deferred<DevicesDto>();
+      let pairCalls = 0;
+      const { calls, transport } = transportWith((command) => {
+        if (command !== "pair_device") return undefined;
+        pairCalls += 1;
+        return pairCalls === 1 ? first.promise : second.promise;
+      });
+      setTransport(transport);
+      const { screen } = mountScreen();
+      await flush();
+      expect(screen.phase).toBe("nearby");
+
+      clickTile(screen, POWER);
+      await flush();
+      expect(screen.phase).toBe("nearby");
+      expect(screen.querySelector(".sb-screen-pair__progress")?.hasAttribute("hidden")).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(PAIR_FAILURE_DEADLINE_MS - 1);
+      await flush();
+      expect(screen.phase).toBe("nearby");
+      expect(screen.querySelector("sb-error-dialog")).toBeNull();
+
+      await vi.advanceTimersByTimeAsync(1);
+      await flush();
+      expect(screen.phase).toBe("failed");
+      expect(screen.error?.reason).toBe("timeout");
+      expect(screen.error?.copyKey).toBe("screens.pair.reason.timeout");
+      expect(errorText(screen, ".sb-dialog-form__title")).toBe(t("screens.pair.failed.pair"));
+      expect(errorText(screen, ".sb-dialog-form__body")).toBe(t("screens.pair.reason.timeout"));
+      expect(screen.querySelector(".sb-screen-pair__progress")?.hasAttribute("hidden")).toBe(true);
+
+      // The late Ok answer is dropped: the failed dialog stays.
+      first.resolve(pairedAnswer(POWER, "Assioma Duo", "cyclingPower", "power"));
+      await flush();
+      expect(screen.phase).toBe("failed");
+      expect(errorDialog(screen).textContent).toContain(t("screens.pair.reason.timeout"));
+
+      // Retry starts a fresh pair of the same device.
+      click(errorPrimary(screen));
+      await flush();
+      expect(screen.phase).toBe("nearby");
+      expect(screen.querySelector("sb-error-dialog")).toBeNull();
+      const pairCallsNow = calls.filter((call) => call.command === "pair_device");
+      expect(pairCallsNow).toHaveLength(2);
+      expect(pairCallsNow[1]?.args).toEqual({ deviceId: POWER });
+
+      second.resolve(pairedAnswer(POWER, "Assioma Duo", "cyclingPower", "power"));
+      await flush();
+      expect(screen.phase).toBe("paired");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("clears the pending pair deadline when the screen unmounts", async () => {
+    vi.useFakeTimers();
+    try {
+      const pending = deferred<DevicesDto>();
+      const { transport } = transportWith((command) =>
+        command === "pair_device" ? pending.promise : undefined
+      );
+      setTransport(transport);
+      const { screen } = mountScreen();
+      await flush();
+      clickTile(screen, POWER);
+      await flush();
+      expect(screen.querySelector(".sb-screen-pair__progress")?.hasAttribute("hidden")).toBe(false);
+
+      Pair.unmount();
+      await vi.advanceTimersByTimeAsync(PAIR_FAILURE_DEADLINE_MS);
+      await flush();
+      expect(screen.phase).toBe("nearby");
+      expect(screen.querySelector("sb-error-dialog")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not report paired when the pair answer carries a non-ready row (F3)", async () => {
+    const answer = pairedAnswer(POWER, "Assioma Duo", "cyclingPower", "power");
+    const row = answer.devices[0];
+    if (row === undefined) throw new Error("devices fixture is empty");
+    row.line.ready = false;
+    row.line.state = "lost";
+    const mounted = await mountReady((command) =>
+      command === "pair_device" ? Promise.resolve(answer) : undefined
+    );
+    const { screen } = mounted;
+    clickTile(screen, POWER);
+    await flush();
+
+    expect(screen.phase).toBe("nearby");
+    expect(screen.querySelector("sb-error-dialog")).toBeNull();
+    expect(tile(screen, POWER).getAttribute("data-paired")).toBe("true");
+    expect(tile(screen, POWER).getAttribute("data-ready")).toBe("false");
+    expect(
+      tile(screen, POWER).querySelector(".sb-list-tile__status")?.textContent
+    ).toBe(t("screens.pair.connect"));
+  });
+
+  it("falls back to the unknown reason when the failed device left the list", async () => {
+    const mounted = await mountReady((command) =>
+      command === "pair_device" ? Promise.reject(new Error("gone")) : undefined
+    );
+    const { screen } = mounted;
+    (screen as unknown as { pair(id: string, connect: boolean): void }).pair(
+      "ble:vanished",
+      false
+    );
+    await flush();
+
+    expect(screen.phase).toBe("failed");
+    expect(errorText(screen, ".sb-dialog-form__title")).toBe(t("screens.pair.failed.pair"));
+    expect(errorText(screen, ".sb-dialog-form__body")).toBe(t("screens.pair.reason.unknown"));
+    expect(
+      errorDialog(screen).querySelector<HTMLElement>(".sb-error-dialog__note")?.hidden
+    ).toBe(true);
+  });
+
+  it("keeps the error dialog motion-free and its actions at the 44 px floor (F3, NFR-63)", () => {
+    const css = readFileSync(resolve(process.cwd(), "src/lib/errorDialog.css"), "utf8");
+    expect(css).not.toMatch(/animation\s*:/);
+    expect(css).not.toMatch(/transition\s*:/);
+    expect(css).toContain("--density-target-min");
+    // Reduced motion: the shared ring's rotation is frozen by base.css.
+    const base = readFileSync(resolve(process.cwd(), "src/theme/base.css"), "utf8");
+    expect(base).toContain("prefers-reduced-motion: reduce");
   });
 });
 
