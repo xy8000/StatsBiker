@@ -29,6 +29,7 @@
 // which owns the flow, decides.
 
 import "./app.css";
+import startLogoUrl from "./assets/start-logo.png";
 import { EmptyState } from "./components/EmptyState";
 import { ButtonSecondary } from "./components/ButtonSecondary";
 import { LaptopShell } from "./components/LaptopShell";
@@ -72,6 +73,7 @@ import {
   type Transport
 } from "./ipc";
 import { SbElement } from "./lib/element";
+import { createSpinner } from "./lib/spinner";
 import { APP_VERSION } from "./version.generated";
 import * as AuditLog from "./screens/AuditLog";
 import * as ChooseWorkout from "./screens/ChooseWorkout";
@@ -361,8 +363,12 @@ export function backRouteOf(route: string): RouteName | null {
 
 interface ShellParts {
   screenHost: HTMLElement;
-  /** issue 281: the quiet start hint, visible only after 300 ms of opening. */
-  bootHint: HTMLParagraphElement;
+  /**
+   * issue 508 (F1.1): the start surface — the brand plate, the app name and
+   * the `Starting…` line with the shared ring. Visible only after 300 ms of
+   * opening, behind the same gate the quiet hint line of issue 281 used.
+   */
+  start: HTMLElement;
   errorView: EmptyState;
   /** The Details toggle + selectable error text block (ISSUE-261). */
   errorDetails: HTMLElement;
@@ -374,7 +380,10 @@ interface ShellParts {
   errorReportsButton: ButtonSecondary;
 }
 
-/** How long `boot()` may take before the quiet start hint appears (issue 281). */
+/**
+ * How long `boot()` may take before the start surface appears (issue 281 gate;
+ * the surface itself is issue 508).
+ */
 const BOOT_HINT_DELAY_MS = 300;
 
 /**
@@ -1013,7 +1022,7 @@ export class SbAppShell extends SbElement {
     const errorReportsOpen = this.#error !== null && this.#route === "errorReports";
     if (this.#error !== null && !errorReportsOpen) {
       parts.screenHost.hidden = true;
-      parts.bootHint.hidden = true;
+      parts.start.hidden = true;
       parts.errorView.hidden = false;
       parts.errorDetails.hidden = false;
       parts.errorCloseButton.hidden = false;
@@ -1034,8 +1043,7 @@ export class SbAppShell extends SbElement {
     parts.errorReportsButton.hidden = true;
     parts.errorDetailsText.hidden = true;
     parts.screenHost.hidden = false;
-    parts.bootHint.hidden =
-      this.getAttribute("data-boot") !== "pending" || this.#booted;
+    parts.start.hidden = this.getAttribute("data-boot") !== "pending" || this.#booted;
     if (this.#booted || errorReportsOpen) this.#syncScreen(wide);
   }
 
@@ -1050,9 +1058,14 @@ export class SbAppShell extends SbElement {
   private applyLayout(wide: boolean, parts: ShellParts): void {
     if (wide) {
       const route: RouteName = isRoute(this.#route) ? this.#route : "home";
-      if (WIDE_FULL_BLEED_ROUTES.includes(route)) {
+      // issue 508: before the boot answers the wide composition stays off — the
+      // start surface (and the failed-start view) is the same composition on both
+      // widths, so no LaptopShell, no rail and no route title is mounted while
+      // the boot is pending or has failed. Past `#booted` the shell mounts the
+      // laptop composition as before (`workout` stays full bleed always).
+      if (!this.#booted || WIDE_FULL_BLEED_ROUTES.includes(route)) {
         if (this.firstElementChild !== parts.screenHost) {
-          this.replaceChildren(parts.screenHost, parts.bootHint, parts.errorView, parts.errorDetails);
+          this.replaceChildren(parts.screenHost, parts.start, parts.errorView, parts.errorDetails);
         }
         return;
       }
@@ -1076,13 +1089,13 @@ export class SbAppShell extends SbElement {
       if (this.firstElementChild !== laptop) this.replaceChildren(laptop);
       const slot = laptop.contentSlot;
       if (parts.screenHost.parentElement !== slot) slot.append(parts.screenHost);
-      if (parts.bootHint.parentElement !== slot) slot.append(parts.bootHint);
+      if (parts.start.parentElement !== slot) slot.append(parts.start);
       if (parts.errorView.parentElement !== slot) slot.append(parts.errorView);
       if (parts.errorDetails.parentElement !== slot) slot.append(parts.errorDetails);
       return;
     }
     if (parts.screenHost.parentElement !== this) {
-      this.replaceChildren(parts.screenHost, parts.bootHint, parts.errorView, parts.errorDetails);
+      this.replaceChildren(parts.screenHost, parts.start, parts.errorView, parts.errorDetails);
     }
   }
 
@@ -1103,10 +1116,30 @@ export class SbAppShell extends SbElement {
     if (this.#parts !== null) return this.#parts;
     const screenHost = document.createElement("div");
     screenHost.className = "sb-app-shell__screen";
-    const bootHint = document.createElement("p");
-    bootHint.className = "sb-app-shell__boot-hint";
-    bootHint.textContent = t("app.boot.starting");
-    bootHint.hidden = true;
+    // issue 508 (F1.1): the start surface replaces the silent hint line — the
+    // brand plate (`ui/src/assets/start-logo.png`, byte-identical to the app
+    // icon master), the app name and the `Starting…` line with the shared ring.
+    // It sits in the shell's flow beside the error view (no position, no
+    // z-index), so the #507 error can never be covered; hidden until the
+    // 300 ms gate sets `data-boot="pending"`.
+    const start = document.createElement("div");
+    start.className = "sb-app-shell__start";
+    start.hidden = true;
+    const startLogo = document.createElement("img");
+    startLogo.className = "sb-app-shell__start-logo";
+    startLogo.src = startLogoUrl;
+    startLogo.alt = "";
+    const startName = document.createElement("p");
+    startName.className = "sb-app-shell__start-name";
+    startName.textContent = t("app.name");
+    const startStatus = document.createElement("p");
+    startStatus.className = "sb-app-shell__start-status";
+    startStatus.setAttribute("role", "status");
+    const startWord = document.createElement("span");
+    startWord.className = "sb-app-shell__start-word";
+    startWord.textContent = t("app.boot.starting");
+    startStatus.append(createSpinner("sb-app-shell__start-ring"), startWord);
+    start.append(startLogo, startName, startStatus);
     const errorView = document.createElement("sb-empty-state") as EmptyState;
     errorView.classList.add("sb-app-shell__error");
     errorView.hidden = true;
@@ -1156,10 +1189,10 @@ export class SbAppShell extends SbElement {
       errorReportsButton,
       errorDetailsText
     );
-    this.replaceChildren(screenHost, bootHint, errorView, errorDetails);
+    this.replaceChildren(screenHost, start, errorView, errorDetails);
     this.#parts = {
       screenHost,
-      bootHint,
+      start,
       errorView,
       errorDetails,
       errorDetailsToggle,

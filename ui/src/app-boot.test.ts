@@ -1,8 +1,8 @@
 // issue 281 boot state + issue 282 A7 start-failure surface (UI, DOM).
 //
 // Boot takes longer than 300 ms (a second instance holding the store): the
-// shell root says `data-boot="pending"` and shows one quiet line; under
-// 300 ms nothing changes and the hint comes off again when boot answers.
+// shell root says `data-boot="pending"` and shows the start surface; under
+// 300 ms nothing changes and the surface comes off again when boot answers.
 // A failed start arrives as a rejected `capabilities` probe: the existing
 // error screen shows the readable message (never a blank window), a
 // retryable failure offers Retry and Retry runs boot again.
@@ -56,13 +56,15 @@ describe("issue 281 the quiet start hint (data-boot=pending)", () => {
 
     const shell = createShell();
     const hint = (): HTMLElement =>
-      shell.querySelector<HTMLElement>(".sb-app-shell__boot-hint") as HTMLElement;
+      shell.querySelector<HTMLElement>(".sb-app-shell__start") as HTMLElement;
 
     // Before 300 ms: no attribute and no visible hint.
     await vi.advanceTimersByTimeAsync(299);
     expect(shell.getAttribute("data-boot")).toBeNull();
     expect(hint().hidden).toBe(true);
-    expect(hint().textContent).toBe(t("app.boot.starting"));
+    expect(hint().querySelector(".sb-app-shell__start-word")?.textContent).toBe(
+      t("app.boot.starting")
+    );
 
     // At 300 ms: the root says pending and the line is visible.
     await vi.advanceTimersByTimeAsync(1);
@@ -90,7 +92,7 @@ describe("issue 281 the quiet start hint (data-boot=pending)", () => {
     await vi.advanceTimersByTimeAsync(500);
     expect(shell.getAttribute("data-boot")).toBeNull();
     expect(
-      shell.querySelector<HTMLElement>(".sb-app-shell__boot-hint")?.hidden
+      shell.querySelector<HTMLElement>(".sb-app-shell__start")?.hidden
     ).toBe(true);
     expect(shell.error).toBeNull();
   });
@@ -198,7 +200,7 @@ describe("issue 507 the boot deadline ends a start that cannot finish", () => {
 
     const shell = createShell();
     const hint = (): HTMLElement =>
-      shell.querySelector<HTMLElement>(".sb-app-shell__boot-hint") as HTMLElement;
+      shell.querySelector<HTMLElement>(".sb-app-shell__start") as HTMLElement;
     await flush();
 
     // The quiet hint is up and names the read it is waiting on.
@@ -250,7 +252,7 @@ describe("issue 507 the boot deadline ends a start that cannot finish", () => {
     expect(shell.error?.retryable).toBe(true);
     expect(shell.error?.message).toContain("setup_state");
     expect(shell.getAttribute("data-boot")).toBeNull();
-    expect(shell.querySelector<HTMLElement>(".sb-app-shell__boot-hint")?.hidden).toBe(true);
+    expect(shell.querySelector<HTMLElement>(".sb-app-shell__start")?.hidden).toBe(true);
     expect(shell.querySelector(".sb-screen-home")).toBeNull();
   });
 
@@ -291,5 +293,132 @@ describe("issue 507 the boot deadline ends a start that cannot finish", () => {
     expect(shell.getAttribute("data-boot")).toBeNull();
     expect(shell.error).toBeNull();
     expect(shell.querySelector(".sb-screen-home")).not.toBeNull();
+  });
+});
+
+// issue 508 (F1.1): the start surface replaces the silent hint line — the brand
+// plate (the app icon master, byte-identical copy under src/assets), the app
+// name and the `Starting…` line with the shared ring. It stays behind the same
+// 300 ms gate, sits in the shell's flow beside the error view (never an
+// overlay), and before the boot answers the wide composition mounts no
+// LaptopShell (no rail, no route title) — the shell mounts it past `#booted`.
+describe("issue 508 the start surface (brand plate, name, Starting…)", () => {
+  it("composes the plate, the app name and the shared ring line, nothing interactive", async () => {
+    vi.useFakeTimers();
+    setTransport((command) =>
+      command === "capabilities" ? never() : Promise.reject(new Error("unexpected"))
+    );
+    const shell = createShell();
+    await flush();
+
+    const start = shell.querySelector<HTMLElement>(".sb-app-shell__start") as HTMLElement;
+    expect(start.hidden).toBe(true);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(start.hidden).toBe(false);
+
+    const children = [...start.children];
+    expect(children.map((child) => child.className)).toEqual([
+      "sb-app-shell__start-logo",
+      "sb-app-shell__start-name",
+      "sb-app-shell__start-status"
+    ]);
+
+    const logo = children[0] as HTMLImageElement;
+    expect(logo.tagName).toBe("IMG");
+    expect(logo.getAttribute("alt")).toBe("");
+    expect(logo.getAttribute("src")).toContain("start-logo");
+
+    expect(children[1]?.textContent).toBe(t("app.name"));
+
+    const status = children[2] as HTMLElement;
+    expect(status.getAttribute("role")).toBe("status");
+    const ring = status.querySelector<HTMLElement>(".sb-spinner");
+    expect(ring?.getAttribute("aria-hidden")).toBe("true");
+    expect(ring?.classList.contains("sb-app-shell__start-ring")).toBe(true);
+    expect(status.querySelector(".sb-app-shell__start-word")?.textContent).toBe(
+      t("app.boot.starting")
+    );
+
+    // No role and no focus stop on the surface itself; nothing to press.
+    expect(start.getAttribute("role")).toBeNull();
+    expect(start.getAttribute("tabindex")).toBeNull();
+    expect(start.querySelector("button, a, input, select, [tabindex]")).toBeNull();
+  });
+
+  it("leaves the surface when boot starts over and never holds the error state", async () => {
+    vi.useFakeTimers();
+    const fixture = createFixtureTransport("default");
+    setTransport(async (command, args) =>
+      command === "athlete_settings" ? never() : fixture(command, args)
+    );
+    const shell = createShell();
+    await flush();
+    await vi.advanceTimersByTimeAsync(300);
+    const start = shell.querySelector<HTMLElement>(".sb-app-shell__start") as HTMLElement;
+    expect(start.hidden).toBe(false);
+
+    // issue 507 deadline: the error view takes the stage, the surface is hidden.
+    await vi.advanceTimersByTimeAsync(7_700);
+    await flush();
+    expect(shell.error).not.toBeNull();
+    expect(start.hidden).toBe(true);
+    expect(shell.querySelector<HTMLElement>(".sb-app-shell__error")?.hidden).toBe(false);
+    // A flow sibling of the error view — the error is never inside the surface.
+    expect(shell.querySelector(".sb-app-shell__start .sb-app-shell__error")).toBeNull();
+  });
+
+  it("mounts no LaptopShell on wide while the boot is pending, then mounts it as before", async () => {
+    vi.useFakeTimers();
+    (window as unknown as { innerWidth: number }).innerWidth = 1440;
+    try {
+      const fixture = createFixtureTransport("default");
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      setTransport(async (command, args) => {
+        if (command === "capabilities") await gate;
+        return fixture(command, args);
+      });
+
+      const shell = createShell();
+      await vi.advanceTimersByTimeAsync(300);
+      const start = shell.querySelector<HTMLElement>(".sb-app-shell__start") as HTMLElement;
+      expect(start.hidden).toBe(false);
+      expect(shell.querySelector("sb-laptop-shell")).toBeNull();
+      expect(shell.querySelector("sb-nav-rail")).toBeNull();
+      expect(shell.querySelector("sb-screen-header")).toBeNull();
+
+      release();
+      await flush(30);
+      expect(start.hidden).toBe(true);
+      expect(shell.querySelector("sb-laptop-shell")).not.toBeNull();
+      expect(shell.querySelector("sb-laptop-shell sb-screen-header h1")?.textContent).toBe(
+        "Workouts"
+      );
+    } finally {
+      (window as unknown as { innerWidth: number }).innerWidth = 1024;
+    }
+  });
+
+  it("keeps the wide failed-start state out of the LaptopShell (no rail, no route title)", async () => {
+    (window as unknown as { innerWidth: number }).innerWidth = 1440;
+    try {
+      setTransport((command) =>
+        command === "capabilities"
+          ? Promise.reject({ message: "the store could not open", retryable: false })
+          : Promise.reject(new Error("unexpected"))
+      );
+      const shell = createShell();
+      await flush(30);
+
+      expect(shell.querySelector<HTMLElement>(".sb-app-shell__error")?.hidden).toBe(false);
+      expect(shell.querySelector<HTMLElement>(".sb-app-shell__start")?.hidden).toBe(true);
+      expect(shell.querySelector("sb-laptop-shell")).toBeNull();
+      expect(shell.querySelector("sb-nav-rail")).toBeNull();
+      expect(shell.querySelector("sb-screen-header")).toBeNull();
+    } finally {
+      (window as unknown as { innerWidth: number }).innerWidth = 1024;
+    }
   });
 });

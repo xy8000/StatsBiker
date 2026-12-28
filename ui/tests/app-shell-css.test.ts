@@ -62,3 +62,59 @@ describe("app shell error details stylesheet contract (ISSUE-261)", () => {
     expect(block).toContain("font-family: inherit");
   });
 });
+
+describe("app shell start surface stylesheet contract (issue 508, F1.1)", () => {
+  const css = stripComments(readCss("src/app.css"));
+  const rule = (selector: string): string =>
+    new RegExp(`\\.${selector}\\s*\\{[^}]*\\}`).exec(css)?.[0] ?? "";
+
+  it("centres the start surface in --sb-viewport-block and carries the one fade-in", () => {
+    const start = rule("sb-app-shell__start");
+    expect(start).toContain("min-block-size: var(--sb-viewport-block)");
+    expect(start).toContain("padding-inline: var(--grid-margin)");
+    expect(start).toContain(
+      "animation: sb-start-in var(--motion-fast) var(--easing-decelerate) 1 both"
+    );
+    // A safe-area screen fills the derived viewport block, never 100dvh.
+    expect(start).not.toContain("100dvh");
+  });
+
+  it("keeps the surface in the shell flow — no overlay, no stacking order", () => {
+    const start = rule("sb-app-shell__start");
+    expect(start).not.toMatch(/position\s*:/);
+    expect(start).not.toContain("z-index");
+    expect(css).not.toContain("z-index");
+  });
+
+  it("sizes the brand plate from --space-8 with no radius, filter or rim", () => {
+    const logo = rule("sb-app-shell__start-logo");
+    expect(logo).toContain("inline-size: calc(var(--space-8) * 1.5)");
+    expect(logo).toContain("block-size: calc(var(--space-8) * 1.5)");
+    expect(logo).toContain("object-fit: contain");
+    expect(logo).not.toContain("border-radius");
+    expect(logo).not.toContain("filter");
+    expect(logo).not.toContain("border:");
+  });
+
+  it("sets the name and the Starting… line on the type and colour tokens", () => {
+    const name = rule("sb-app-shell__start-name");
+    expect(name).toContain("margin-block-start: var(--space-6)");
+    expect(name).toContain("font-size: var(--type-title-screen)");
+    expect(name).toContain("line-height: 1.25");
+    expect(name).toContain("color: var(--color-text-primary)");
+    const status = rule("sb-app-shell__start-status");
+    expect(status).toContain("display: flex");
+    expect(status).toContain("gap: var(--space-2)");
+    expect(status).toContain("margin-block-start: var(--space-2)");
+    expect(status).toContain("font-size: var(--type-small)");
+    expect(status).toContain("line-height: var(--type-body-small-line-height)");
+    expect(status).toContain("color: var(--color-text-secondary)");
+  });
+
+  it("adds exactly one keyframe rule and no second ring", () => {
+    expect(css.match(/@keyframes /g)?.length).toBe(1);
+    expect(css).toContain("@keyframes sb-start-in");
+    // The ring turn stays in the shared sheet (ui/src/lib/spinner.css).
+    expect(css).not.toContain("sb-spin");
+  });
+});

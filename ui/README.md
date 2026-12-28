@@ -5652,3 +5652,55 @@ the 09/L07 master, `docs/style-guide.md` §20 rule 7 and
   normal boot keeping the 300 ms hint and leaving no timer behind.
   `app-live.test.ts`'s `flush` default goes 20 → 30 turns: the deadline race
   costs one microtask turn per start read.
+
+## Start surface with the app logo (#508, F1.1) — the quiet line becomes the start screen
+
+- **What replaced what**: the bare `<p class="sb-app-shell__boot-hint">Starting…</p>`
+  (issue 281) is now `.sb-app-shell__start` — the brand plate (`<img alt="">`,
+  96 px = `calc(var(--space-8) * 1.5)`), the app name `StatsBiker` (`app.name`,
+  `--type-title-screen` 24/600, line-height 1.25) and the `Starting…` line
+  (`app.boot.starting`, 13/400) with the shared `.sb-spinner` 16 px ring in
+  front of it (`createSpinner("sb-app-shell__start-ring")`, 8 px gap). Same
+  300 ms gate (`data-boot="pending"`), same `data-boot-step` diagnosis. No new
+  string, no new component, `check-component-coverage.py` untouched.
+- **Composition**: one flex column centred in `--sb-viewport-block`, padded by
+  `--grid-margin`, block height 184 px (96 + 32 + 30 + 8 + 18), status line
+  `role="status"`, nothing focusable, no background of its own (the shell
+  paints `--color-bg-canvas`). Wide is the same composition: **no LaptopShell
+  before `#booted`** — `applyLayout` keeps the flat shell for the start
+  surface and the failed-start view (no rail, no route title; both come from
+  the reads that are still running) and mounts the laptop composition past
+  `#booted` as before.
+- **Motion**: one new keyframe rule in `app.css`, `sb-start-in` (opacity only,
+  `var(--motion-fast)` 120 ms, `var(--easing-decelerate)`), started when
+  `hidden` drops (so from 300 ms). The ring keeps its own `sb-spin` turn
+  (960 ms) from `lib/spinner.css` — no second ring, no logo pulse. Reduced
+  motion comes from the global `base.css` rule (duration `motion.instant`,
+  one iteration): the surface snaps in and the ring rests with its brand head;
+  no `@media` in `app.css`.
+- **Never an overlay**: the surface is a flow sibling of the error view (`no
+  position`, `no z-index`); `render()` hides it in the same pass that shows
+  the #507 error, so the error and its `Retry` can never be covered.
+- **Logo asset**: the icon master `apps/phone/src-tauri/icons/icon.png`
+  (512×512, sha256 `d758bdd685bc…`) is copied byte-identical to
+  `ui/src/assets/start-logo.png` and imported as a Vite asset URL — the
+  webview cannot read `apps/*/src-tauri/icons/`. The icon is a flat `#5B8CFF`
+  plate with no glyph and does not theme (light `color.accent.brand` is
+  `#1F5EFF`): the plate is shown unchanged, no redraw, no radius, no rim, no
+  filter. Android mipmaps remain Tauri placeholders (operator decision, not
+  this card).
+- **Tests**: `app-boot.test.ts` (the 300 ms gate + deadline tests moved to
+  `.sb-app-shell__start`, new issue-508 describe: child order, `alt=""`,
+  shared ring `aria-hidden`, `role="status"`, no focusable child, error state
+  never inside the surface, wide pre-boot without `sb-laptop-shell`/rail/
+  header and the laptop shell after `#booted`, wide error state outside the
+  LaptopShell), `tests/app-shell-css.test.ts` (viewport block, no overlay,
+  plate from `--space-8`, one keyframe, no `sb-spin` copy), new
+  `tests/app-start-logo.test.ts` (sha256 + 512×512 pin), and
+  `e2e/start-surface.spec.ts` (stalled fake bridge: plate 96×96, block
+  184 px, centred, 390/320 compact and 1440/1280 wide without a LaptopShell,
+  NFR-63 layout gate, and `prefers-reduced-motion: reduce` resting picture
+  with zero running animations).
+- **Recorded conflicts / out of scope**: no Penpot master exists (Penpot is
+  off since 2026-12-20); the Android system splash (`ic_launcher`) is OS
+  level; the missing glyph and the non-theming plate are operator decisions.
