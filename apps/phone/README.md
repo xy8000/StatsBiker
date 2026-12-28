@@ -64,6 +64,24 @@ architecture table (`apps/README.md`, `docs/architecture/README.md`).
   `assets/tauri.conf.json`, `app/proguard-tauri.pro` and the CLI-generated
   Kotlin glue under `app/src/main/java/de/xy8000/statsbiker/generated/` —
   `tauri android build` writes those itself.
+  **Regenerating the dependency verification metadata (text:S8569):** the
+  file comes from a real Gradle run, never hand-written — a guessed checksum
+  fails `android (apk, aarch64)` with a checksum mismatch. Gradle's
+  verification configuration is global (it also covers `buildSrc`), and the
+  metadata writer must be the *first* Gradle invocation of the job so
+  `buildSrc`'s buildscript classpath (e.g. `kotlinx-coroutines-bom:1.8.0`) is
+  resolved under the writer: (1) build the Android target with
+  `cargo build --release --target aarch64-linux-android --features shell,ble`
+  (NDK `CC_*`/linker env plus `TAURI_ANDROID_PROJECT_PATH`,
+  `TAURI_ANDROID_PACKAGE_UNESCAPED`, `WRY_ANDROID_PACKAGE`,
+  `WRY_ANDROID_LIBRARY`, `WRY_ANDROID_KOTLIN_FILES_OUT_DIR`) to generate the
+  Tauri Android Gradle glue and Kotlin glue, then (2) run
+  `./gradlew --no-configuration-cache -PabiList=arm64-v8a -ParchList=arm64 -PtargetList=aarch64 -x rustBuildArm64Release -x rustBuildUniversalRelease --write-verification-metadata sha256 assembleUniversalRelease`
+  in `gen/android` (the Rust tasks are excluded because the CLI-options
+  server only exists while `tauri android build` runs; they resolve no Gradle
+  dependencies). A writer run after an earlier Gradle invocation in the same
+  job misses artifacts that the cached buildscript classpath resolved from;
+  the real `cargo tauri android build` step afterwards proves the metadata.
   **Regenerating the identifier (Q55):** the package path inside `gen/android`
   carries the identifier (`app/src/main/java/de/xy8000/statsbiker/`,
   `applicationId`/`namespace` in `app/build.gradle.kts`). When the identifier
