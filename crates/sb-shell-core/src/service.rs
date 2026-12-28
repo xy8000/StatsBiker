@@ -5560,9 +5560,11 @@ impl Shell {
             })??
         };
         if connected {
+            // DEV-11, DEV-04: only the forgotten device's link is dropped; a
+            // linked trainer or sensor keeps streaming.
             self.io
                 .access
-                .with(|trainer| trainer.disconnect())
+                .with(|trainer| trainer.disconnect_device(&id))
                 .map_err(port_error)?;
         }
         self.io.refresh_reads();
@@ -6089,7 +6091,8 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use sb_domain::{
-        DeviceId, DeviceRole, GapCause, GearLevel, Metric, Millis, RideId, SourceId, Watt,
+        DeviceId, DeviceRole, DeviceState, GapCause, GearLevel, Metric, Millis, RideId, SourceId,
+        Watt,
     };
     use sb_ports::{
         Ack, Capabilities, ClockPort, ClusterPlatform, ClusterServicePort, DiscoveredTrainer,
@@ -6139,6 +6142,10 @@ mod tests {
 
         fn disconnect(&mut self) -> Result<(), PortError> {
             self.0.lock().unwrap().disconnect()
+        }
+
+        fn disconnect_device(&mut self, device: &DeviceId) -> Result<(), PortError> {
+            self.0.lock().unwrap().disconnect_device(device)
         }
 
         fn linked_devices(&mut self) -> Vec<DeviceId> {
@@ -6278,6 +6285,108 @@ mod tests {
             .count();
         assert_eq!(power_rows, 30, "every trainer tick was committed");
         assert_eq!(heart_rate_rows, 30, "every strap tick was committed");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// DEV-11, DEV-04 — forgetting one device is per device in the shell's
+    /// devices read too: the forgotten strap leaves the list while the trainer
+    /// stays `ready`, linked and controllable, the port keeps its link and the
+    /// trainer still resolves power.
+    #[test]
+    fn forget_one_device_keeps_the_trainer_ready_in_devices_state() {
+        let dir = std::env::temp_dir().join(format!("sb-forget-per-device-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let clock = Arc::new(ManualClock::new(1_766_000_000_000));
+        let shared = Arc::new(Mutex::new(
+            FakeTrainer::new(Capabilities {
+                control: true,
+                simulation: true,
+                resistance: true,
+                power: true,
+                cadence: true,
+                ..Capabilities::default()
+            })
+            .with_sensor(
+                "fake-hr",
+                "Fake HR",
+                Capabilities {
+                    heart_rate: true,
+                    ..Capabilities::default()
+                },
+            ),
+        ));
+        let runtime = crate::wire::Runtime {
+            clock: Arc::clone(&clock) as Arc<dyn ClockPort + Send + Sync>,
+            log: sb_adapter_store::SqliteStore::open_in_data_dir(&dir).expect("the store opens"),
+            trainer: Box::new(SharedFake(Arc::clone(&shared))),
+            probe: Box::new(FakeProbe::default()),
+            library: sb_app::WorkoutLibrary::starter(),
+            upload_base_url: crate::wire::DEFAULT_UPLOAD_BASE_URL.to_owned(),
+            secrets: Box::new(InMemorySecrets::new()),
+        };
+        let shell =
+            Shell::from_runtime(runtime, Duration::from_secs(600)).expect("the shell opens");
+        shell.pair_device("fake-kickr").expect("the trainer pairs");
+        shell.pair_device("fake-hr").expect("the strap pairs");
+        let before = shell.devices_state().expect("the devices read answers");
+        let listed: Vec<(&str, &str)> = before
+            .devices
+            .iter()
+            .map(|row| (row.line.id.as_str(), row.line.state))
+            .collect();
+        assert_eq!(listed.len(), 2, "both devices are listed: {listed:?}");
+        assert!(
+            listed.iter().all(|(_, state)| *state == "ready"),
+            "both links are ready before the forget: {listed:?}"
+        );
+
+        let after = shell
+            .forget_device("fake-hr")
+            .expect("the strap is forgotten");
+        let listed: Vec<(&str, &str)> = after
+            .devices
+            .iter()
+            .map(|row| (row.line.id.as_str(), row.line.state))
+            .collect();
+        assert_eq!(
+            listed,
+            vec![("fake-kickr", "ready")],
+            "the trainer stays ready in the devices read"
+        );
+        let trainer = after
+            .devices
+            .iter()
+            .find(|row| row.line.id == "fake-kickr")
+            .expect("the trainer row");
+        assert!(
+            trainer.line.control && trainer.line.ready,
+            "the trainer keeps its control role and reads ready: {:?}",
+            trainer.line
+        );
+        let power = after
+            .resolved
+            .iter()
+            .find(|row| row.metric == "power")
+            .expect("a power row");
+        assert_eq!(
+            power.device_id.as_deref(),
+            Some("fake-kickr"),
+            "the trainer still resolves power"
+        );
+        {
+            let mut port = shared.lock().unwrap();
+            assert_eq!(
+                port.state(),
+                DeviceState::Ready,
+                "the port keeps the trainer link"
+            );
+            assert_eq!(
+                port.linked_devices(),
+                vec![DeviceId::new("fake-kickr")],
+                "only the strap's link was dropped"
+            );
+        }
+        shell.shutdown();
         let _ = std::fs::remove_dir_all(&dir);
     }
 

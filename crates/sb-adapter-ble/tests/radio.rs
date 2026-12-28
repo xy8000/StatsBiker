@@ -10,7 +10,9 @@ use sb_adapter_ble::{
     sensor,
 };
 use sb_domain::{DeviceFailure, DeviceId, DeviceState, GearLevel, Metric, SourceId, Watt};
-use sb_ports::{BodyLocation, PortError, SampleTick, ScanCancel, SensorFacts, TrainerPort};
+use sb_ports::{
+    BodyLocation, DeviceKind, PortError, SampleTick, ScanCancel, SensorFacts, TrainerPort,
+};
 
 fn watt(value: u16) -> Watt {
     Watt::new(value).expect("in-range watt")
@@ -875,6 +877,100 @@ fn a_sensor_link_loss_leaves_the_port_ready_and_only_the_trainer_loss_is_lost() 
         "a lost trainer link is Disconnected, got {error:?}"
     );
     assert_eq!(port.state(), DeviceState::Lost);
+}
+
+/// DEV-11, DEV-04 — a disconnect names one device: the forgotten peripheral
+/// loses its radio link while the trainer and the other sensors keep
+/// streaming, the port stays ready and the trainer still accepts a setpoint.
+#[test]
+fn disconnecting_one_peripheral_keeps_the_trainer_streaming() {
+    let fake = FakeRadio::with_sensors();
+    let radio = fake.handle();
+    let mut port = BleTrainer::with_radio(Box::new(fake));
+
+    let found = port.scan(Duration::ZERO).expect("scan");
+    let trainer = found
+        .iter()
+        .find(|device| device.controllable)
+        .expect("the fixture advertises one trainer")
+        .id
+        .clone();
+    let strap = found
+        .iter()
+        .find(|device| device.kind == DeviceKind::HeartRate)
+        .expect("the fixture advertises a heart-rate strap")
+        .id
+        .clone();
+    let others: Vec<DeviceId> = found
+        .iter()
+        .filter(|device| device.id != trainer && device.id != strap)
+        .map(|device| device.id.clone())
+        .collect();
+    assert_eq!(others.len(), 2, "power and speed/cadence beside the strap");
+
+    port.connect(&trainer).expect("connect the trainer");
+    port.request_control().expect("request control");
+    port.set_target(watt(200)).expect("set the 200 W target");
+    port.connect(&strap).expect("connect the strap");
+    for other in &others {
+        port.connect(other).expect("connect the other sensor");
+    }
+    assert_eq!(port.linked_devices().len(), 4, "all four links are held");
+
+    // Forgetting the strap drops its link only.
+    port.disconnect_device(&strap)
+        .expect("disconnect the strap");
+    let linked = port.linked_devices();
+    assert!(
+        !linked.contains(&strap),
+        "the forgotten strap is no longer linked: {linked:?}"
+    );
+    assert!(
+        linked.contains(&trainer),
+        "the trainer stays linked: {linked:?}"
+    );
+    for other in &others {
+        assert!(
+            linked.contains(other),
+            "the other sensor stays linked: {linked:?}"
+        );
+    }
+    assert_eq!(port.state(), DeviceState::Ready, "the port stays ready");
+    assert!(
+        !radio.connected(strap.as_str()),
+        "the strap's radio link was dropped"
+    );
+    assert!(
+        radio.connected(trainer.as_str()),
+        "the trainer's radio link stays up"
+    );
+    for other in &others {
+        assert!(
+            radio.connected(other.as_str()),
+            "the other sensor's radio link stays up"
+        );
+    }
+
+    // The trainer keeps taking setpoints and keeps streaming; the forgotten
+    // strap delivers no reading any more.
+    port.set_target(watt(210))
+        .expect("the trainer still accepts a setpoint");
+    let mut ticks = Vec::new();
+    for _ in 0..32 {
+        if let Some(tick) = port.poll_sample(Duration::ZERO).expect("poll") {
+            ticks.push(tick);
+        }
+    }
+    assert!(
+        ticks
+            .iter()
+            .any(|tick| tick.source.device == trainer && tick.power == Some(watt(210))),
+        "the trainer keeps streaming after the strap was forgotten: {ticks:?}"
+    );
+    assert!(
+        ticks.iter().all(|tick| tick.source.device != strap),
+        "the forgotten strap delivers no reading: {ticks:?}"
+    );
 }
 
 /// WKT-26 (operator decision 2026-12-23): a connected trainer's Supported

@@ -6,7 +6,9 @@
 //! hardware (its payload parsers and role classification run without a radio
 //! in `sb-adapter-ble`'s unit tests). [`sensor_port_contract`] is the entry
 //! BE-13 adds for DEV-02: read-only sensors connected independently of the
-//! trainer, reading under `SourceId(device, metric)`.
+//! trainer, reading under `SourceId(device, metric)`; its fifth point holds
+//! the port to the per-device disconnect (DEV-11, DEV-04): one forgotten
+//! device loses its link, every other link keeps streaming.
 //!
 //! Both suites take a `fresh` factory. Every point runs on its own port, so
 //! the checks do not depend on order, and the fixture contract is:
@@ -505,6 +507,106 @@ pub fn sensor_port_contract(mut fresh: impl FnMut() -> Box<dyn TrainerPort>) {
                 .iter()
                 .any(|tick| tick.source.device == trainer && tick.power == Some(watt(180))),
             "the trainer keeps delivering its own reading while the sensors stream: {ticks:?}"
+        );
+    }
+
+    // 5. Per-device disconnect (DEV-11, DEV-04): a disconnect names one device
+    //    and drops its link only. The other links keep streaming, the port
+    //    stays ready and the trainer still accepts setpoints; a repeat call
+    //    for a gone id is a no-op; forgetting the trainer leaves the sensors
+    //    streaming and only the last link closing the port.
+    {
+        let mut port = fresh();
+        let found = discover(&mut *port);
+        let trainer = trainer_of(&found);
+        let sensors = sensors_of(&found, &trainer);
+        port.connect(&trainer).expect("connect the trainer");
+        for sensor in &sensors {
+            port.connect(sensor)
+                .expect("connect every sensor beside the trainer");
+        }
+        port.request_control().expect("request control");
+        port.set_target(watt(170)).expect("set the 170 W target");
+
+        let forgotten = sensors[0].clone();
+        port.disconnect_device(&forgotten)
+            .expect("disconnect one peripheral");
+        assert!(
+            !port.linked_devices().contains(&forgotten),
+            "the forgotten peripheral is no longer linked: {:?}",
+            port.linked_devices()
+        );
+        assert!(
+            port.linked_devices().contains(&trainer),
+            "the trainer stays linked when another peripheral is forgotten: {:?}",
+            port.linked_devices()
+        );
+        for sensor in &sensors[1..] {
+            assert!(
+                port.linked_devices().contains(sensor),
+                "the other sensors stay linked: {:?}",
+                port.linked_devices()
+            );
+        }
+        assert_eq!(
+            port.state(),
+            DeviceState::Ready,
+            "the port stays ready while links are up"
+        );
+        port.set_target(watt(175))
+            .expect("the trainer still accepts a setpoint");
+        let ticks = drain(&mut *port, 64);
+        assert!(
+            ticks
+                .iter()
+                .any(|tick| tick.source.device == trainer && tick.power == Some(watt(175))),
+            "the trainer keeps streaming after another peripheral was forgotten: {ticks:?}"
+        );
+        assert!(
+            ticks.iter().all(|tick| tick.source.device != forgotten),
+            "the forgotten peripheral delivers no reading: {ticks:?}"
+        );
+        port.disconnect_device(&forgotten)
+            .expect("a repeat disconnect of a gone id is a no-op");
+
+        // Forgetting the trainer leaves the sensors streaming.
+        port.disconnect_device(&trainer)
+            .expect("disconnect the trainer");
+        assert!(
+            port.linked_devices().iter().all(|id| id != &trainer),
+            "the trainer is no longer linked: {:?}",
+            port.linked_devices()
+        );
+        assert!(
+            !port.linked_devices().is_empty(),
+            "the sensors keep their links: {:?}",
+            port.linked_devices()
+        );
+        assert_eq!(
+            port.state(),
+            DeviceState::Ready,
+            "the sensors keep the port ready"
+        );
+        let control = port.set_target(watt(180));
+        assert!(
+            control.is_err(),
+            "with no trainer link a setpoint is refused, got {control:?}"
+        );
+
+        // The last link closes the port.
+        for sensor in port.linked_devices() {
+            port.disconnect_device(&sensor)
+                .expect("disconnect the remaining links");
+        }
+        assert_eq!(
+            port.state(),
+            DeviceState::Closed,
+            "no link left: the port is closed"
+        );
+        assert!(
+            port.linked_devices().is_empty(),
+            "a closed port holds no link: {:?}",
+            port.linked_devices()
         );
     }
 }

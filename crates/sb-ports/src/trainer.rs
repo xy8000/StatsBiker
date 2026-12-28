@@ -487,8 +487,19 @@ pub trait TrainerPort {
     /// speed and cadence frame) is a source of its own.
     fn poll_sample(&mut self, wait: Duration) -> Result<Option<SampleTick>, PortError>;
 
-    /// Disconnect without ending the ride; a ride survives with no device.
+    /// Disconnect every link: no stream, no write and no reading any more.
+    /// Session teardown, and the counterpart of [`Self::disconnect_device`] for
+    /// an adapter's whole link set.
     fn disconnect(&mut self) -> Result<(), PortError>;
+
+    /// Disconnect `device` only and leave every other link streaming (DEV-11,
+    /// DEV-04): forgetting one device drops that device's link, not the
+    /// trainer's or another sensor's. The port state stays as it is while any
+    /// link is left and moves to `Closed` with the last link, a queued reading
+    /// of the disconnected device is dropped, and an id the port holds no link
+    /// to is a no-op (`Ok(())`, like [`Self::release`] with nothing to
+    /// release).
+    fn disconnect_device(&mut self, device: &DeviceId) -> Result<(), PortError>;
 
     /// The devices the port currently holds a link to (HR-Tracker #236, B1):
     /// the trainer and every connected sensor. The registry sync marks a
@@ -504,8 +515,9 @@ pub trait TrainerPort {
 /// nine-method contract is unchanged for adapters that cannot cancel. The
 /// eleventh is `linked_devices` (HR-Tracker #236, B1). The twelfth is
 /// `scan_handle` (ISSUE-247), also defaulted to `None` so an at-once adapter
-/// changes nothing.
-pub const PORT_METHODS: usize = 12;
+/// changes nothing. The thirteenth is `disconnect_device` (device report F6):
+/// forgetting one device must not drop every link.
+pub const PORT_METHODS: usize = 13;
 
 #[cfg(test)]
 mod tests {

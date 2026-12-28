@@ -127,6 +127,10 @@ impl TrainerPort for SharedSim {
         self.sim.lock().unwrap().disconnect()
     }
 
+    fn disconnect_device(&mut self, device: &DeviceId) -> Result<(), PortError> {
+        self.sim.lock().unwrap().disconnect_device(device)
+    }
+
     fn linked_devices(&mut self) -> Vec<DeviceId> {
         self.sim.lock().unwrap().linked_devices()
     }
@@ -171,6 +175,10 @@ impl TrainerPort for SharedFake {
 
     fn disconnect(&mut self) -> Result<(), PortError> {
         self.0.lock().unwrap().disconnect()
+    }
+
+    fn disconnect_device(&mut self, device: &DeviceId) -> Result<(), PortError> {
+        self.0.lock().unwrap().disconnect_device(device)
     }
 
     fn linked_devices(&mut self) -> Vec<DeviceId> {

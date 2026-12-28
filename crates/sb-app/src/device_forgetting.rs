@@ -23,8 +23,11 @@ impl SessionHost {
     /// Forget a paired device (BE-49, DEV-11, DEV-04, DEV-05).
     ///
     /// * A connected device (its entry holds a live link in the registry) is
-    ///   disconnected through [`TrainerPort::disconnect`] **first**; a
-    ///   disconnect failure returns before anything is changed.
+    ///   disconnected through [`TrainerPort::disconnect_device`] **first**; a
+    ///   disconnect failure returns before anything is changed. Only that
+    ///   device's link is dropped: every other device — the trainer with its
+    ///   `Control` role and priority, another sensor — keeps its link and its
+    ///   readings (DEV-11, DEV-04).
     /// * The registry entry moves to `closed` through the DEV-05 machine (the
     ///   accepted move stays in the transition log for the connection log) and
     ///   is taken out of the registry, so the devices read no longer lists it.
@@ -57,7 +60,7 @@ impl SessionHost {
     {
         let connected = self.prepare_forget_device(store, device_id)?;
         if connected {
-            trainer.disconnect()?;
+            trainer.disconnect_device(device_id)?;
         }
         self.complete_forget_device(store, clock, device_id)
     }
