@@ -82,7 +82,7 @@ fn row<'a>(dto: &'a sb_ipc::DeviceReadingsDto, device: &str) -> &'a sb_ipc::Devi
 #[test]
 fn a_fresh_sim_shell_answers_no_devices_and_five_absent_value_types() {
     let (_dir, shell, _clock) = sim_world("fresh", SimTrainer::new());
-    let dto = shell.device_readings();
+    let dto = shell.device_readings().expect("the device readings answer");
     assert!(dto.devices.is_empty());
     assert_eq!(
         dto.values
@@ -99,7 +99,10 @@ fn a_fresh_sim_shell_answers_no_devices_and_five_absent_value_types() {
         assert_eq!(value.mode, None);
     }
     assert_eq!(dto.erg_regulates_on, None);
-    assert_eq!(shell.device_readings(), dto);
+    assert_eq!(
+        shell.device_readings().expect("the device readings answer"),
+        dto
+    );
     shell.shutdown();
 }
 
@@ -141,7 +144,7 @@ fn the_sim_devices_fill_every_row_and_the_five_value_types_and_turn_stale() {
         .expect("ERG writes the first block's target");
     assert_eq!(shell.pump(16).expect("the simulator delivers samples"), 16);
 
-    let dto = shell.device_readings();
+    let dto = shell.device_readings().expect("the device readings answer");
     assert_eq!(
         dto.devices
             .iter()
@@ -237,7 +240,7 @@ fn the_sim_devices_fill_every_row_and_the_five_value_types_and_turn_stale() {
     // Two seconds later, no pump: the ride owns the port, so the read does
     // not drain and the values age into `stale` while keeping their numbers.
     clock.advance_ms(2_000);
-    let stale = shell.device_readings();
+    let stale = shell.device_readings().expect("the device readings answer");
     for value_type in ["power", "cadence", "heartRate", "speed"] {
         let reading = value(&stale, value_type);
         assert_eq!(reading.age_ms, Some(2_000), "{value_type} aged");

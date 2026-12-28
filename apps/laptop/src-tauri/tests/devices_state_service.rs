@@ -110,7 +110,7 @@ fn devices_state_answers_the_probe_per_call_and_the_fresh_rows() {
         probe.clone(),
     );
 
-    let first = shell.devices_state();
+    let first = shell.devices_state().expect("the devices state answers");
     assert!(!first.capabilities.ble);
     assert!(!first.capabilities.ant);
     assert_eq!(first.capabilities.platform, std::env::consts::OS);
@@ -146,7 +146,7 @@ fn devices_state_answers_the_probe_per_call_and_the_fresh_rows() {
         notifications: true,
         local_network: LocalNetworkAccess::NotAsked,
     });
-    let second = shell.devices_state();
+    let second = shell.devices_state().expect("the devices state answers");
     assert!(
         second.capabilities.ble,
         "the flipped answer is read at once"
@@ -163,7 +163,7 @@ fn devices_state_answers_the_probe_per_call_and_the_fresh_rows() {
         notifications: true,
         local_network: LocalNetworkAccess::NotAsked,
     });
-    let third = shell.devices_state();
+    let third = shell.devices_state().expect("the devices state answers");
     assert!(!third.capabilities.ble);
     assert!(third.capabilities.ant);
     shell.shutdown();
@@ -196,7 +196,7 @@ fn a_capability_lacking_device_never_resolves_and_an_absent_id_falls_through() {
     shell
         .set_source_priority("power", &["fake-kickr".to_owned()])
         .expect("priority stores");
-    let dto = shell.devices_state();
+    let dto = shell.devices_state().expect("the devices state answers");
     assert_eq!(
         resolved_row(&dto, "power").device_id,
         None,
@@ -223,7 +223,7 @@ fn a_capability_lacking_device_never_resolves_and_an_absent_id_falls_through() {
             ],
         )
         .expect("priority stores");
-    let dto = shell.devices_state();
+    let dto = shell.devices_state().expect("the devices state answers");
     assert_eq!(
         priority_ids(&dto, "power"),
         vec![

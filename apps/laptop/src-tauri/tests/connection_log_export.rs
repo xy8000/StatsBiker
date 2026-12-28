@@ -232,7 +232,13 @@ fn ride_with_reconnect(dir: &TempDir) -> (Shell, String, Vec<ConnectionLogEntry>
     clock.advance_ms(1_000);
     let failed = shell.tick().expect("the first reconnect attempt publishes");
     assert_eq!(failed.devices[0].state, "reconnecting");
-    assert_eq!(shell.reconnect_attempts().len(), 1);
+    assert_eq!(
+        shell
+            .reconnect_attempts()
+            .expect("the reconnect attempts answer")
+            .len(),
+        1
+    );
 
     clock.advance_ms(2_000);
     let back = shell
@@ -240,7 +246,13 @@ fn ride_with_reconnect(dir: &TempDir) -> (Shell, String, Vec<ConnectionLogEntry>
         .expect("the second reconnect attempt publishes");
     assert_eq!(back.devices[0].state, "ready");
     assert_eq!(back.ride_id.as_deref(), Some(ride_id.as_str()));
-    assert_eq!(shell.reconnect_attempts().len(), 2);
+    assert_eq!(
+        shell
+            .reconnect_attempts()
+            .expect("the reconnect attempts answer")
+            .len(),
+        2
+    );
 
     let summary = shell.finish_ride().expect("the ride finalises");
     assert!(summary.finalised);

@@ -531,7 +531,7 @@ fn power_priority_resolves_power_to_the_sensor_while_control_stays_the_trainer()
         .set_source_priority("power", &["sim-power".to_owned(), "sim-trainer".to_owned()])
         .expect("the power priority stores");
 
-    let dto = shell.devices_state();
+    let dto = shell.devices_state().expect("the devices state answers");
     assert_eq!(
         priority_ids(&dto, "power"),
         vec!["sim-power".to_owned(), "sim-trainer".to_owned()]
@@ -734,7 +734,13 @@ fn a_ride_with_reconnect_exports_both_log_formats_with_equal_entries() {
     clock.advance_ms(1_000);
     let failed = shell.tick().expect("the first reconnect attempt publishes");
     assert_eq!(failed.devices[0].state, "reconnecting");
-    assert_eq!(shell.reconnect_attempts().len(), 1);
+    assert_eq!(
+        shell
+            .reconnect_attempts()
+            .expect("the reconnect attempts answer")
+            .len(),
+        1
+    );
 
     clock.advance_ms(2_000);
     let back = shell
@@ -742,7 +748,13 @@ fn a_ride_with_reconnect_exports_both_log_formats_with_equal_entries() {
         .expect("the second reconnect attempt publishes");
     assert_eq!(back.devices[0].state, "ready");
     assert_eq!(back.ride_id.as_deref(), Some(ride_id.as_str()));
-    assert_eq!(shell.reconnect_attempts().len(), 2);
+    assert_eq!(
+        shell
+            .reconnect_attempts()
+            .expect("the reconnect attempts answer")
+            .len(),
+        2
+    );
 
     let summary = shell.finish_ride().expect("the ride finalises");
     assert!(summary.finalised);
@@ -946,7 +958,7 @@ fn the_garmin_strap_is_scanned_paired_and_streams_heart_rate_into_the_ride() {
     shell
         .set_source_priority("heartRate", &["sim-garmin-hrm".to_owned()])
         .expect("the heart-rate priority stores");
-    let dto = shell.devices_state();
+    let dto = shell.devices_state().expect("the devices state answers");
     let resolved = resolved_row(&dto, "heartRate");
     assert_eq!(resolved.device_id.as_deref(), Some("sim-garmin-hrm"));
     assert_eq!(resolved.device_name.as_deref(), Some("HRM-Pro Plus:123456"));
@@ -1073,9 +1085,12 @@ fn a_remembered_sleeping_garmin_strap_reads_lost_and_scan_connect_reconnects_it(
         .set_source_priority("heartRate", &["sim-garmin-hrm".to_owned()])
         .expect("the heart-rate priority stores");
     assert_eq!(
-        resolved_row(&shell.devices_state(), "heartRate")
-            .device_id
-            .as_deref(),
+        resolved_row(
+            &shell.devices_state().expect("the devices state answers"),
+            "heartRate"
+        )
+        .device_id
+        .as_deref(),
         Some("sim-garmin-hrm")
     );
 
@@ -1194,7 +1209,7 @@ fn a_strap_link_loss_reads_lost_on_the_next_ride_tick_and_devices_read() {
         .pair_device("sim-garmin-hrm")
         .expect("the strap reconnects from the pair surface");
     sim.lock().unwrap().lose_sensor("sim-garmin-hrm");
-    let dto = shell.devices_state();
+    let dto = shell.devices_state().expect("the devices state answers");
     let row = dto
         .devices
         .iter()
@@ -1248,7 +1263,9 @@ fn a_second_disturbance_after_a_successful_reconnect_starts_at_one_second() {
     clock.advance_ms(2_000);
     let back = shell.tick().expect("the second attempt succeeds");
     assert_eq!(back.devices[0].state, "ready");
-    let attempts = shell.reconnect_attempts();
+    let attempts = shell
+        .reconnect_attempts()
+        .expect("the reconnect attempts answer");
     assert_eq!(attempts.len(), 2);
     assert_eq!(attempts[0].delay_ms, 1_000);
     assert_eq!(attempts[1].delay_ms, 2_000);
@@ -1262,7 +1279,9 @@ fn a_second_disturbance_after_a_successful_reconnect_starts_at_one_second() {
     clock.advance_ms(1_000);
     let back = shell.tick().expect("the fresh ladder reconnects at once");
     assert_eq!(back.devices[0].state, "ready");
-    let attempts = shell.reconnect_attempts();
+    let attempts = shell
+        .reconnect_attempts()
+        .expect("the reconnect attempts answer");
     assert_eq!(attempts.len(), 3);
     let second_ladder = attempts.last().unwrap();
     assert_eq!(second_ladder.attempt, 1, "the reset ladder starts at 1");
@@ -1316,14 +1335,29 @@ fn a_block_boundary_hurries_the_15s_backoff_and_applies_the_new_interval_target(
         let ticked = shell.tick().expect("the attempt tick publishes");
         assert_eq!(ticked.devices[0].state, "reconnecting");
     }
-    assert_eq!(shell.reconnect_attempts().len(), 6);
+    assert_eq!(
+        shell
+            .reconnect_attempts()
+            .expect("the reconnect attempts answer")
+            .len(),
+        6
+    );
     assert!(
         shell
             .reconnect_attempts()
+            .expect("the reconnect attempts answer")
             .iter()
             .all(|attempt| attempt.outcome == ReconnectOutcome::Failed { permanent: false })
     );
-    assert_eq!(shell.reconnect_attempts().last().unwrap().delay_ms, 15_000);
+    assert_eq!(
+        shell
+            .reconnect_attempts()
+            .expect("the reconnect attempts answer")
+            .last()
+            .unwrap()
+            .delay_ms,
+        15_000
+    );
 
     // The block boundary at 300 s fires while the next attempt is only due at
     // 305 s: the attempt runs in this tick (not 5 s later) and the reconnect
@@ -1331,7 +1365,9 @@ fn a_block_boundary_hurries_the_15s_backoff_and_applies_the_new_interval_target(
     clock.advance_ms(10_000);
     let back = shell.tick().expect("the boundary tick publishes");
     assert_eq!(back.devices[0].state, "ready");
-    let attempts = shell.reconnect_attempts();
+    let attempts = shell
+        .reconnect_attempts()
+        .expect("the reconnect attempts answer");
     assert_eq!(attempts.len(), 7, "the boundary hurried the attempt");
     let last = attempts.last().unwrap();
     assert_eq!(last.at.as_millis(), 300_000);

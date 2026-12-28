@@ -383,7 +383,9 @@ fn a_ride_command_answers_before_the_setpoint_ack() {
     // While the write hangs, every command answers well under the old 30 s.
     let (session, _) = timed("session_state", || shell.session_state());
     assert_eq!(session.scale_percent, 99);
-    timed("devices_state", || shell.devices_state());
+    timed("devices_state", || {
+        shell.devices_state().expect("the devices state answers")
+    });
     timed("home_state", || shell.home_state().expect("home reads"));
     let (paused, _) = timed("pause", || shell.pause().expect("pause answers"));
     assert!(paused.paused);
@@ -424,7 +426,12 @@ fn a_blocked_connect_never_blocks_a_command() {
     clock.advance_ms(1_000);
     let dropped = shell.tick().expect("the drop tick publishes");
     assert_eq!(dropped.devices[0].state, "reconnecting");
-    assert!(shell.reconnect_attempts().is_empty());
+    assert!(
+        shell
+            .reconnect_attempts()
+            .expect("the reconnect attempts answer")
+            .is_empty()
+    );
 
     // 2 s: attempt 1 (1 s backoff) is due; the connect blocks on the gate.
     trainer.block_connects();
@@ -437,7 +444,9 @@ fn a_blocked_connect_never_blocks_a_command() {
 
     let (session, _) = timed("session_state", || shell.session_state());
     assert_eq!(session.state, "running");
-    timed("devices_state", || shell.devices_state());
+    timed("devices_state", || {
+        shell.devices_state().expect("the devices state answers")
+    });
     timed("home_state", || shell.home_state().expect("home reads"));
     let (scaled, _) = timed("step_scale", || {
         shell.step_scale(-1).expect("the scale step answers")
@@ -459,7 +468,13 @@ fn a_blocked_connect_never_blocks_a_command() {
     .expect("the tick publishes");
     assert_eq!(ready.devices[0].state, "ready");
     assert_eq!(ready.ride_id.as_deref(), session.ride_id.as_deref());
-    assert_eq!(shell.reconnect_attempts().len(), 1);
+    assert_eq!(
+        shell
+            .reconnect_attempts()
+            .expect("the reconnect attempts answer")
+            .len(),
+        1
+    );
     assert_eq!(shell.pump(0).expect("pending writes settle"), 0);
     shell.shutdown();
 }
@@ -555,7 +570,7 @@ fn the_tick_does_not_interleave_with_a_command() {
                 if session.paused {
                     assert!(!session.in_lead_in, "paused and lead-in are exclusive");
                 }
-                let devices = shell.devices_state();
+                let devices = shell.devices_state().expect("the devices state answers");
                 assert_eq!(devices.devices.len(), 1);
                 let home = shell.home_state().expect("home reads while ticking");
                 assert!(home.devices.len() <= 1);
@@ -580,7 +595,10 @@ fn the_tick_does_not_interleave_with_a_command() {
         seen.windows(2).all(|pair| pair[0] <= pair[1]),
         "commands observe the sample counter monotonically: {seen:?}"
     );
-    assert!(shell.gaps().is_empty(), "no gap introduced by the commands");
+    assert!(
+        shell.gaps().expect("the ride gaps answer").is_empty(),
+        "no gap introduced by the commands"
+    );
 
     let store = SqliteStore::open_in_data_dir(&dir.0).expect("the store reopens");
     let ride = sb_domain::RideId::new(ride_id).expect("a valid ride id");
@@ -613,7 +631,7 @@ fn a_command_waits_at_most_one_commit() {
     }
     for _ in 0..100 {
         let asked = Instant::now();
-        let _ = shell.devices_state();
+        let _ = shell.devices_state().expect("the devices state answers");
         samples.push(asked.elapsed());
     }
     for step in 0..50 {
