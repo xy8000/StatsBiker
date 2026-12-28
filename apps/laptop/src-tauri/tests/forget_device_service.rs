@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use sb_adapter_store::SqliteStore;
-use sb_app::{HostCapabilities, WorkoutLibrary};
+use sb_app::{HostCapabilities, LocalNetworkAccess, WorkoutLibrary};
 use sb_domain::{DeviceId, DeviceState};
 use sb_ports::{
     Capabilities, ClockPort, DiscoveredTrainer, PortError, RememberedDevicesPort, SampleTick,
@@ -117,6 +117,7 @@ fn world(tag: &str, trainer: Arc<Mutex<FakeTrainer>>) -> (DataDir, Shell, Arc<Ma
             ant: false,
             background_recording: false,
             notifications: true,
+            local_network: LocalNetworkAccess::NotAsked,
         })),
         library: WorkoutLibrary::starter(),
         upload_base_url: sb_shell_laptop::DEFAULT_UPLOAD_BASE_URL.to_owned(),

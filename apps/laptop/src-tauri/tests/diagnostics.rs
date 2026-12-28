@@ -5,10 +5,11 @@
 //!
 //! * `diagnostics` answers the build version (`env!("CARGO_PKG_VERSION")`),
 //!   the schema version, the edge-read storage facts (database bytes, free
-//!   bytes, ride count, template count), the four capability rows of PLT-12 in
+//!   bytes, ride count, template count), the five capability rows of PLT-12 in
 //!   the fixed order (`ble: available`, `ant: notOnThisDevice`,
 //!   `backgroundRecording: notOnThisDevice` until PLT-22, `notifications:
-//!   allowed`) and the connection-log entry of a finished ride;
+//!   allowed`, `localNetwork: allowed` — issue #494) and the connection-log
+//!   entry of a finished ride;
 //! * a probe double whose answer flips changes the next `diagnostics` call —
 //!   the probe is read per call, never cached;
 //! * `export_diagnostics("json"|"text")` writes both files > 0 bytes whose
@@ -33,7 +34,7 @@ use std::time::Duration;
 use sb_adapter_export::{ParsedReportEntry, parse_diagnostics_text};
 use sb_adapter_store::{CURRENT_SCHEMA_VERSION, SqliteStore};
 use sb_app::WorkoutLibrary;
-use sb_ports::{ClockPort, HostCapabilities};
+use sb_ports::{ClockPort, HostCapabilities, LocalNetworkAccess};
 use sb_shell_laptop::{Runtime, Shell, wire};
 use sb_testkit::{FakeIntervalsServer, FakeProbe, InMemorySecrets, ManualClock};
 
@@ -161,7 +162,7 @@ fn the_sim_shell_answers_the_diagnostics_and_exports_both_formats_with_parity() 
     let runtime = fresh_install(&data, Arc::clone(&clock), server.base_url());
     let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
 
-    // --- a fresh install: four capability rows, no ride, no sync summary ---
+    // --- a fresh install: five capability rows, no ride, no sync summary ---
     let fresh = shell
         .diagnostics()
         .expect("the fresh diagnostics read answers");
@@ -192,8 +193,9 @@ fn the_sim_shell_answers_the_diagnostics_and_exports_both_formats_with_parity() 
             ("ant", "notOnThisDevice"),
             ("backgroundRecording", "notOnThisDevice"),
             ("notifications", "allowed"),
+            ("localNetwork", "allowed"),
         ],
-        "the four rows of PLT-12 with the laptop's states"
+        "the five rows of PLT-12 with the sim probe's states"
     );
     assert_eq!(fresh.connection_log.format, "json");
     assert_eq!(fresh.connection_log.ride_id, None, "no ride logged yet");
@@ -273,6 +275,7 @@ fn the_sim_shell_answers_the_diagnostics_and_exports_both_formats_with_parity() 
             "build",
             "schema",
             "storage",
+            "capability",
             "capability",
             "capability",
             "capability",
@@ -363,6 +366,7 @@ fn flipping_a_probe_double_changes_the_next_diagnostics_call() {
         ant: false,
         background_recording: false,
         notifications: false,
+        local_network: LocalNetworkAccess::NotAsked,
     });
     let runtime = Runtime {
         clock: Arc::new(ManualClock::new(EPOCH_MS)) as Arc<dyn ClockPort + Send + Sync>,
@@ -389,6 +393,7 @@ fn flipping_a_probe_double_changes_the_next_diagnostics_call() {
             ("ant", "notOnThisDevice"),
             ("backgroundRecording", "notOnThisDevice"),
             ("notifications", "notAsked"),
+            ("localNetwork", "notAsked"),
         ]
     );
 
@@ -397,6 +402,7 @@ fn flipping_a_probe_double_changes_the_next_diagnostics_call() {
         ant: true,
         background_recording: true,
         notifications: true,
+        local_network: LocalNetworkAccess::Allowed,
     });
     let second = shell.diagnostics().expect("the second read answers");
     assert_eq!(
@@ -406,6 +412,7 @@ fn flipping_a_probe_double_changes_the_next_diagnostics_call() {
             ("ant", "available"),
             ("backgroundRecording", "allowed"),
             ("notifications", "allowed"),
+            ("localNetwork", "allowed"),
         ],
         "the flipped probe is answered on the next call"
     );

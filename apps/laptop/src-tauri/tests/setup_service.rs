@@ -20,8 +20,8 @@ use std::time::Duration;
 use sb_adapter_store::SqliteStore;
 use sb_app::WorkoutLibrary;
 use sb_ports::{
-    HostCapabilities, HostCapabilitiesPort, SetupPermission, SetupPermissionRow,
-    SetupPermissionState,
+    HostCapabilities, HostCapabilitiesPort, LocalNetworkAccess, SetupPermission,
+    SetupPermissionRow, SetupPermissionState,
 };
 use sb_shell_laptop::{Runtime, Shell};
 use sb_testkit::{FakeProbe, FakeTrainer, InMemorySecrets, ManualClock};
@@ -508,6 +508,7 @@ fn the_capability_read_still_answers_beside_the_setup_surface() {
         ant: false,
         background_recording: false,
         notifications: true,
+        local_network: LocalNetworkAccess::NotAsked,
     });
     let shell = Shell::from_runtime(runtime_in(&dir, &probe), SLOW_TICK).expect("the shell opens");
     assert_eq!(
@@ -517,6 +518,7 @@ fn the_capability_read_still_answers_beside_the_setup_surface() {
             ant: false,
             background_recording: false,
             notifications: true,
+            local_network: LocalNetworkAccess::NotAsked,
         },
         "the probe keeps answering the capability matrix beside the setup rows"
     );

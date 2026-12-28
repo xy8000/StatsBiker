@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use sb_adapter_sim::{SimSensorKind, SimTrainer};
 use sb_adapter_store::SqliteStore;
-use sb_app::{HostCapabilities, WorkoutLibrary};
+use sb_app::{HostCapabilities, LocalNetworkAccess, WorkoutLibrary};
 use sb_domain::{DeviceId, DeviceState};
 use sb_ports::{
     Capabilities, ClockPort, DiscoveredTrainer, PortError, RememberedDevicesPort, SampleTick,
@@ -54,6 +54,7 @@ fn probe() -> FakeProbe {
         ant: false,
         background_recording: false,
         notifications: true,
+        local_network: LocalNetworkAccess::NotAsked,
     })
 }
 

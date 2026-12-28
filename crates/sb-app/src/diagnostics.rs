@@ -19,16 +19,20 @@
 //!   database file's size, the free space on its volume, the ride count and
 //!   the template count arrive as [`StorageHealth`]. The use case formats
 //!   nothing (D-V4-16: dates, sizes and counts are formatted by the screen).
-//! * **Capability rows.** The four rows of PLT-12 in the fixed order `ble`,
-//!   `ant`, `backgroundRecording`, `notifications` and no more — no
-//!   replication row in v0.4 (Q52 = a). The probe is read per call
-//!   ([`HostCapabilitiesPort`]): a probe whose answer flips is answered
-//!   flipped on the next read. The bool → state-word mapping is
-//!   [`capability_rows`]: the two hardware rows read `available` /
-//!   `notOnThisDevice`; `backgroundRecording` reads `allowed` when it can run
-//!   and `notOnThisDevice` otherwise (the Linux laptop has no background
+//! * **Capability rows.** The five rows of PLT-12 in the fixed order `ble`,
+//!   `ant`, `backgroundRecording`, `notifications`, `localNetwork` and no
+//!   more — no replication row in v0.4 (Q52 = a); the cluster's local-network
+//!   permission is the `localNetwork` row (issue #494). The probe is read per
+//!   call ([`HostCapabilitiesPort`]): a probe whose answer flips is answered
+//!   flipped on the next read. The state-word mapping is [`capability_rows`]:
+//!   the two hardware rows read `available` / `notOnThisDevice`;
+//!   `backgroundRecording` reads `allowed` when it can run and
+//!   `notOnThisDevice` otherwise (the Linux laptop has no background
 //!   recording until PLT-22); `notifications` reads `allowed` / `notAsked`
-//!   (the laptop raises no runtime notification permission — Q47 = a).
+//!   (the laptop raises no runtime notification permission — Q47 = a);
+//!   `localNetwork` reads the probe's OS state word — `allowed` / `denied` /
+//!   `notAsked`, and `allowed` where the platform has no such permission to
+//!   ask for (the laptop's mDNS, Android below API 37).
 //! * **Connection-log entry.** The caller passes the existing BE-51 preview
 //!   (format, ride id, entry count, suggested file name — never a raw payload
 //!   or an entry line, DSN-09 decision 3).
@@ -61,11 +65,13 @@ use crate::sync_status::{SyncStatusView, sync_status};
 pub const NOT_CONFIGURED_STATE: &str = "notConfigured";
 
 /// The capability row words of PLT-12, in the fixed order (Q52 = a: no
-/// replication row in v0.4).
+/// replication row in v0.4; `localNetwork` is the cluster's local-network
+/// permission, issue #494).
 pub const CAPABILITY_ROW_BLE: &str = "ble";
 pub const CAPABILITY_ROW_ANT: &str = "ant";
 pub const CAPABILITY_ROW_BACKGROUND_RECORDING: &str = "backgroundRecording";
 pub const CAPABILITY_ROW_NOTIFICATIONS: &str = "notifications";
+pub const CAPABILITY_ROW_LOCAL_NETWORK: &str = "localNetwork";
 
 /// Storage health of the local store as the shell edge read it (BE-78,
 /// PLT-10, DSN-09): the database file's size in bytes, the free space on its
@@ -87,7 +93,8 @@ pub struct StorageHealth {
 /// state word this device reports.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CapabilityRow {
-    /// `ble`, `ant`, `backgroundRecording` or `notifications`.
+    /// `ble`, `ant`, `backgroundRecording`, `notifications` or
+    /// `localNetwork`.
     pub row: &'static str,
     /// `available`, `notOnThisDevice`, `allowed`, `denied` or `notAsked`.
     pub state: &'static str,
@@ -122,15 +129,18 @@ pub struct DiagnosticsView {
     pub sync_summary: Option<SyncStatusView>,
 }
 
-/// The bool → state-word mapping of the capability matrix (BE-78, PLT-12):
-/// the four rows in the fixed order `ble`, `ant`, `backgroundRecording`,
-/// `notifications`.
+/// The probe → state-word mapping of the capability matrix (BE-78, PLT-12):
+/// the five rows in the fixed order `ble`, `ant`, `backgroundRecording`,
+/// `notifications`, `localNetwork`.
 ///
 /// * the hardware rows (`ble`, `ant`): `available` / `notOnThisDevice`;
 /// * `backgroundRecording`: `allowed` when background recording can run and
 ///   `notOnThisDevice` otherwise (the Linux laptop has none until PLT-22);
 /// * `notifications`: `allowed` when allowed, `notAsked` otherwise (the
-///   laptop raises no runtime notification permission, Q47 = a).
+///   laptop raises no runtime notification permission, Q47 = a);
+/// * `localNetwork` (issue #494): the probe's OS state word — `allowed`,
+///   `denied` or `notAsked`; `allowed` where the platform has no local-network
+///   permission to ask for (the laptop's mDNS, Android below API 37).
 pub fn capability_rows(capabilities: HostCapabilities) -> Vec<CapabilityRow> {
     vec![
         CapabilityRow {
@@ -148,6 +158,10 @@ pub fn capability_rows(capabilities: HostCapabilities) -> Vec<CapabilityRow> {
         CapabilityRow {
             row: CAPABILITY_ROW_NOTIFICATIONS,
             state: permission_state(capabilities.notifications),
+        },
+        CapabilityRow {
+            row: CAPABILITY_ROW_LOCAL_NETWORK,
+            state: capabilities.local_network.word(),
         },
     ]
 }
@@ -220,7 +234,7 @@ pub fn diagnostics(
 
 /// Turn the diagnostics view into the one fact list `export_diagnostics`
 /// renders (BE-78, PLT-10, DEV-10): the build, the schema, the storage, one
-/// `capability` entry per row (four), the connection-log entry and — while a
+/// `capability` entry per row (five), the connection-log entry and — while a
 /// destination is configured — the `sync` entry, its four `sync_switch`
 /// entries and one `sync_queue` entry per queued ride.
 ///
@@ -365,7 +379,9 @@ mod tests {
     };
     use crate::sync_credential::set_credential;
     use sb_domain::{CalendarDate, ExportStamp};
-    use sb_ports::{PortError, SchemaStatus, Secret, SyncCredentialState, SyncSwitches};
+    use sb_ports::{
+        LocalNetworkAccess, PortError, SchemaStatus, Secret, SyncCredentialState, SyncSwitches,
+    };
     use sb_testkit::{
         FakeProbe, InMemoryErrorReports, InMemoryLog, InMemorySecrets, InMemorySyncCredentials,
         InMemorySyncSwitches,
@@ -420,6 +436,7 @@ mod tests {
             ant: false,
             background_recording: false,
             notifications: true,
+            local_network: LocalNetworkAccess::Allowed,
         })
     }
 
@@ -432,10 +449,10 @@ mod tests {
         connection_log_preview(&stored, ConnectionLogExportFormat::Json, stamp())
     }
 
-    /// The four rows of PLT-12 read from the probe, in the fixed order, with
-    /// the state words the platform answers (BE-78, PLT-12).
+    /// The five rows of PLT-12 read from the probe, in the fixed order, with
+    /// the state words the platform answers (BE-78, PLT-12, issue #494).
     #[test]
-    fn the_capability_matrix_is_the_four_rows_and_follows_the_probe_per_call() {
+    fn the_capability_matrix_is_the_five_rows_and_follows_the_probe_per_call() {
         let probe = probe();
         let log = InMemoryLog::default();
         let switches = InMemorySyncSwitches::new();
@@ -477,6 +494,10 @@ mod tests {
                     row: "notifications",
                     state: "allowed"
                 },
+                CapabilityRow {
+                    row: "localNetwork",
+                    state: "allowed"
+                },
             ]
         );
 
@@ -486,6 +507,7 @@ mod tests {
             ant: true,
             background_recording: true,
             notifications: false,
+            local_network: LocalNetworkAccess::Denied,
         });
         let flipped = diagnostics(
             &probe,
@@ -521,6 +543,10 @@ mod tests {
                 CapabilityRow {
                     row: "notifications",
                     state: "notAsked"
+                },
+                CapabilityRow {
+                    row: "localNetwork",
+                    state: "denied"
                 },
             ]
         );
@@ -651,7 +677,7 @@ mod tests {
     }
 
     /// The report list carries every fact of the view in a fixed order: build,
-    /// schema, storage, the four capability rows, the connection-log entry —
+    /// schema, storage, the five capability rows, the connection-log entry —
     /// and no sync entry without a configured destination (BE-78, DEV-10).
     #[test]
     fn the_report_entries_carry_every_fact_of_the_view() {
@@ -688,6 +714,7 @@ mod tests {
                 "capability",
                 "capability",
                 "capability",
+                "capability",
                 "connection_log",
             ]
         );
@@ -707,7 +734,7 @@ mod tests {
             vec![("row", "ble".to_owned()), ("state", "available".to_owned())]
         );
         assert_eq!(
-            entries[7].fields,
+            entries[8].fields,
             vec![
                 ("format", "json".to_owned()),
                 ("ride_id", "ride-1792596000000".to_owned()),
@@ -914,6 +941,7 @@ mod tests {
                 "build",
                 "schema",
                 "storage",
+                "capability",
                 "capability",
                 "capability",
                 "capability",

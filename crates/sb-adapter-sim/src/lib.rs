@@ -30,13 +30,15 @@ pub use sim::{
     SimSensorKind, SimTrainer, TRAINER_RSSI_DBM,
 };
 
-use sb_ports::{HostCapabilities, HostCapabilitiesPort};
+use sb_ports::{HostCapabilities, HostCapabilitiesPort, LocalNetworkAccess};
 
 /// The simulator's host capability probe (BE-47, BE-78, A-BLE-2): the
 /// simulator stands in for a laptop client with a radio, so the pair, devices
 /// and diagnostics flows are exercisable over `sim` — BLE is available, ANT+
 /// is not, background recording is not (PLT-22 is out of v0.4) and
-/// notifications are allowed (BE-78).
+/// notifications are allowed (BE-78) and local network access is allowed (the
+/// simulator's stand-in laptop needs no permission for the cluster's mDNS
+/// discovery — PLT-12, issue #494).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct SimProbe;
 
@@ -53,6 +55,7 @@ impl HostCapabilitiesPort for SimProbe {
             ant: false,
             background_recording: false,
             notifications: true,
+            local_network: LocalNetworkAccess::Allowed,
         }
     }
 }
@@ -70,6 +73,7 @@ mod tests {
                 ant: false,
                 background_recording: false,
                 notifications: true,
+                local_network: LocalNetworkAccess::Allowed,
             }
         );
     }

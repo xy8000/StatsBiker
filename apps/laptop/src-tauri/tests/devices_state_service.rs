@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use sb_adapter_store::SqliteStore;
-use sb_app::{HostCapabilities, WorkoutLibrary};
+use sb_app::{HostCapabilities, LocalNetworkAccess, WorkoutLibrary};
 use sb_ports::{Capabilities, ClockPort};
 use sb_shell_laptop::{Runtime, Shell};
 use sb_testkit::{FakeProbe, FakeTrainer, ManualClock};
@@ -102,6 +102,7 @@ fn devices_state_answers_the_probe_per_call_and_the_fresh_rows() {
         ant: false,
         background_recording: false,
         notifications: false,
+        local_network: LocalNetworkAccess::NotAsked,
     });
     let (_dir, shell) = world(
         "probe",
@@ -143,6 +144,7 @@ fn devices_state_answers_the_probe_per_call_and_the_fresh_rows() {
         ant: false,
         background_recording: false,
         notifications: true,
+        local_network: LocalNetworkAccess::NotAsked,
     });
     let second = shell.devices_state();
     assert!(
@@ -159,6 +161,7 @@ fn devices_state_answers_the_probe_per_call_and_the_fresh_rows() {
         ant: true,
         background_recording: false,
         notifications: true,
+        local_network: LocalNetworkAccess::NotAsked,
     });
     let third = shell.devices_state();
     assert!(!third.capabilities.ble);
@@ -181,6 +184,7 @@ fn a_capability_lacking_device_never_resolves_and_an_absent_id_falls_through() {
         ant: false,
         background_recording: false,
         notifications: true,
+        local_network: LocalNetworkAccess::NotAsked,
     });
     let (_dir, shell) = world("capability", trainer, probe);
 

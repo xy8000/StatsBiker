@@ -1,8 +1,9 @@
 //! RC-12 — the diagnostics and capability contract (PLT-10, PLT-12): golden
 //! JSON for `StorageDto`, `CapabilityRowDto`, `DiagnosticsDto` (with and
 //! without a sync summary) and `DiagnosticsReportDto`; the capability row
-//! list is the four rows of PLT-12 and no more (Q52 = a: no `replication`
-//! row, no replication field); the five capability state words; every field
+//! list is the five rows of PLT-12 and no more (Q52 = a: no `replication`
+//! row, no replication field; the cluster's local-network permission is the
+//! `localNetwork` row, issue #494); the five capability state words; every field
 //! is rendered by UI-45/UI-46 or carries the assertion below; the negative
 //! contract (no key, no raw connection-log payload).
 //!
@@ -23,9 +24,16 @@ const DIAGNOSTICS_REPORT_GOLDEN: &str = include_str!("golden/diagnostics_report_
 const DIAGNOSTICS_REPORT_TEXT_GOLDEN: &str =
     include_str!("golden/diagnostics_report_text_dto.json");
 
-/// PLT-12 / RC-12 / Q52 = a: the capability row list is the four rows and no
-/// more — `replication` lands with the cluster in v0.5.
-const CAPABILITY_ROWS: [&str; 4] = ["ble", "ant", "backgroundRecording", "notifications"];
+/// PLT-12 / RC-12 / Q52 = a: the capability row list is the five rows and no
+/// more — `replication` lands with the cluster in v0.5; `localNetwork` is the
+/// cluster's local-network permission (issue #494).
+const CAPABILITY_ROWS: [&str; 5] = [
+    "ble",
+    "ant",
+    "backgroundRecording",
+    "notifications",
+    "localNetwork",
+];
 
 /// RC-12: the five capability state words.
 const CAPABILITY_STATES: [&str; 5] = [
@@ -89,6 +97,7 @@ fn capabilities() -> Vec<CapabilityRowDto> {
         capability_row_dto("ant", "notOnThisDevice"),
         capability_row_dto("backgroundRecording", "notOnThisDevice"),
         capability_row_dto("notifications", "allowed"),
+        capability_row_dto("localNetwork", "allowed"),
     ]
 }
 
@@ -229,7 +238,7 @@ fn diagnostics_dto_golden_with_sync_summary() {
     assert_eq!(json["syncSummary"]["destination"], "intervals");
     assert_eq!(json["syncSummary"]["state"], "synced");
     let rows = json["capabilities"].as_array().unwrap();
-    assert_eq!(rows.len(), 4);
+    assert_eq!(rows.len(), 5);
     let words: Vec<&str> = rows
         .iter()
         .map(|row| row["row"].as_str().expect("a row word"))
@@ -295,13 +304,19 @@ fn diagnostics_report_dto_golden_text() {
     assert!(dto.file_name.ends_with(".txt"));
 }
 
-// --- the capability matrix: four rows of PLT-12 and no more -------------------
+// --- the capability matrix: five rows of PLT-12 and no more -------------------
 
 #[test]
-fn capability_rows_are_the_four_rows_of_plt_12_and_no_more() {
+fn capability_rows_are_the_five_rows_of_plt_12_and_no_more() {
     assert_eq!(
         CAPABILITY_ROWS,
-        ["ble", "ant", "backgroundRecording", "notifications"]
+        [
+            "ble",
+            "ant",
+            "backgroundRecording",
+            "notifications",
+            "localNetwork"
+        ]
     );
     assert_eq!(capabilities().len(), CAPABILITY_ROWS.len());
     for (index, word) in CAPABILITY_ROWS.iter().enumerate() {

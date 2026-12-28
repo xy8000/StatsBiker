@@ -736,6 +736,7 @@ impl sb_ports::HostCapabilitiesPort for NoRadio {
             ant: false,
             background_recording: false,
             notifications: false,
+            local_network: sb_ports::LocalNetworkAccess::NotAsked,
         }
     }
 }

@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use sb_adapter_store::SqliteStore;
 use sb_app::WorkoutLibrary;
-use sb_ports::{Capabilities, ClockPort, HostCapabilities};
+use sb_ports::{Capabilities, ClockPort, HostCapabilities, LocalNetworkAccess};
 use sb_shell_laptop::{Runtime, Shell};
 use sb_testkit::{FakeProbe, FakeTrainer, ManualClock};
 
@@ -32,6 +32,7 @@ fn a_probe_double_whose_answer_flips_is_answered_flipped_without_rebuilding_the_
         ant: false,
         background_recording: false,
         notifications: false,
+        local_network: LocalNetworkAccess::NotAsked,
     });
     let runtime = Runtime {
         clock: Arc::new(ManualClock::new(1_700_000_000_000)) as Arc<dyn ClockPort + Send + Sync>,
@@ -51,6 +52,7 @@ fn a_probe_double_whose_answer_flips_is_answered_flipped_without_rebuilding_the_
             ant: false,
             background_recording: false,
             notifications: false,
+            local_network: LocalNetworkAccess::NotAsked,
         }
     );
     probe.set_answer(HostCapabilities {
@@ -58,6 +60,7 @@ fn a_probe_double_whose_answer_flips_is_answered_flipped_without_rebuilding_the_
         ant: false,
         background_recording: false,
         notifications: true,
+        local_network: LocalNetworkAccess::NotAsked,
     });
     assert_eq!(
         shell.host_capabilities(),
@@ -66,6 +69,7 @@ fn a_probe_double_whose_answer_flips_is_answered_flipped_without_rebuilding_the_
             ant: false,
             background_recording: false,
             notifications: true,
+            local_network: LocalNetworkAccess::NotAsked,
         }
     );
     probe.set_answer(HostCapabilities {
@@ -73,6 +77,7 @@ fn a_probe_double_whose_answer_flips_is_answered_flipped_without_rebuilding_the_
         ant: false,
         background_recording: false,
         notifications: false,
+        local_network: LocalNetworkAccess::NotAsked,
     });
     assert_eq!(
         shell.host_capabilities(),
@@ -81,6 +86,7 @@ fn a_probe_double_whose_answer_flips_is_answered_flipped_without_rebuilding_the_
             ant: false,
             background_recording: false,
             notifications: false,
+            local_network: LocalNetworkAccess::NotAsked,
         }
     );
 
@@ -88,8 +94,10 @@ fn a_probe_double_whose_answer_flips_is_answered_flipped_without_rebuilding_the_
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A fresh `sim` shell answers `ble: true, ant: false, notifications: true`
-/// and no background recording from its wired probe (A-BLE-2, BE-47, BE-78).
+/// A fresh `sim` shell answers `ble: true, ant: false, notifications: true`,
+/// local network access allowed (the simulator's stand-in laptop needs no
+/// permission) and no background recording from its wired probe
+/// (A-BLE-2, BE-47, BE-78, issue #494).
 #[cfg(all(feature = "sim", not(feature = "ble")))]
 #[test]
 fn a_fresh_sim_shell_answers_ble_and_no_ant() {
@@ -102,6 +110,7 @@ fn a_fresh_sim_shell_answers_ble_and_no_ant() {
             ant: false,
             background_recording: false,
             notifications: true,
+            local_network: LocalNetworkAccess::Allowed,
         }
     );
     shell.shutdown();

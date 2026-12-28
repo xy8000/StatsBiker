@@ -51,7 +51,7 @@ pub mod workout_import;
 
 pub use app_exit::AppExitPort;
 pub use backup_files::{BackupFilesPort, WrittenBackup};
-pub use capabilities::{HostCapabilities, HostCapabilitiesPort};
+pub use capabilities::{HostCapabilities, HostCapabilitiesPort, LocalNetworkAccess};
 pub use clock::ClockPort;
 pub use cluster::{
     CLUSTER_IDENTITY_KEY_REF, CLUSTER_MAX_FRAME_BYTES, CLUSTER_PREFERRED_PORT,
