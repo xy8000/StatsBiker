@@ -78,7 +78,7 @@
 import "./PreRideCheck.css";
 import "../lib/compactFooterBar.css";
 import { ButtonPrimary } from "../components/ButtonPrimary";
-import { DeviceRow, type DeviceTone } from "../components/DeviceRow";
+import { DeviceRow } from "../components/DeviceRow";
 import { EmptyState } from "../components/EmptyState";
 import { FtpStepper } from "../lib/ftpStepper";
 import { PrefRow } from "../components/PrefRow";
@@ -97,6 +97,12 @@ import {
 } from "../ipc";
 import { SbElement } from "../lib/element";
 import { contentionLabel } from "../lib/contention";
+import {
+  deviceRoleLabel,
+  deviceStateBusy,
+  deviceStateLabel,
+  deviceTone
+} from "../lib/deviceStatus";
 import { formatDuration, formatKj, formatWatts } from "../lib/format";
 import {
   fetchUnfinishedRideId,
@@ -135,51 +141,6 @@ const MISSING_KEYS: Readonly<Record<string, StringKey>> = {
   cadence: "screens.preRideCheck.missing.cadence",
   heartRate: "screens.preRideCheck.missing.heartRate"
 };
-
-const ROLE_KEYS: Readonly<Record<string, StringKey>> = {
-  control: "screens.preRideCheck.deviceRole.control",
-  power: "screens.preRideCheck.deviceRole.power",
-  cadence: "screens.preRideCheck.deviceRole.cadence",
-  heartRate: "screens.preRideCheck.deviceRole.heartRate",
-  speed: "screens.preRideCheck.deviceRole.speed"
-};
-
-const STATE_KEYS: Readonly<Record<string, StringKey>> = {
-  idle: "screens.preRideCheck.deviceState.idle",
-  scanning: "screens.preRideCheck.deviceState.scanning",
-  connecting: "screens.preRideCheck.deviceState.connecting",
-  ready: "screens.preRideCheck.deviceState.ready",
-  degraded: "screens.preRideCheck.deviceState.degraded",
-  reconnecting: "screens.preRideCheck.deviceState.reconnecting",
-  lost: "screens.preRideCheck.deviceState.lost",
-  closed: "screens.preRideCheck.deviceState.closed"
-};
-
-/** The catalogue label of a DEV-04 role word; an unknown word prints as-is. */
-export function deviceRoleLabel(role: string): string {
-  const key = ROLE_KEYS[role];
-  return key === undefined ? role : t(key);
-}
-
-/** The catalogue label of a DEV-05 state word; an unknown word prints as-is. */
-export function deviceStateLabel(state: string): string {
-  const key = STATE_KEYS[state];
-  return key === undefined ? state : t(key);
-}
-
-/**
- * The tone of a device line: a ready device is the master's success state, a
- * closed one is danger, any other not-ready state (idle, scanning,
- * connecting, degraded, reconnecting and — at rest — lost, ISSUE-234: a
- * remembered, switched-off device is `Not connected`, not a fault) is the
- * warning mark. The word always travels beside the colour (style-guide §20
- * rule 3).
- */
-export function deviceTone(device: DeviceLineDto): DeviceTone {
-  if (device.ready) return "success";
-  if (device.state === "closed") return "danger";
-  return "warning";
-}
 
 /** The §8.6 sentence of a missing metric; an unknown word prints as-is. */
 export function missingMetricLabel(metric: string): string {
@@ -563,7 +524,8 @@ export class ScreenPreRideCheck extends SbElement {
       name: device.name,
       meta: deviceRoleLabel(device.role),
       state: deviceStateLabel(device.state),
-      tone: deviceTone(device)
+      tone: deviceTone(device),
+      busy: deviceStateBusy(device.state)
     });
     item.append(row);
     const note = contentionLabel(device.contention);

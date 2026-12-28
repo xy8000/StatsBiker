@@ -16,6 +16,9 @@
 //   meta    [meta]  default `Trainer · FTMS · Control Point`; "" hides the line.
 //   state   [state] default `available`; "" hides the word and the dot — a
 //                   status is a dot plus a word, never a dot alone (§20 rule 3).
+//   busy    boolean attribute: the device's link is being established, so the
+//           shared busy ring (`.sb-spinner`, ui/src/lib/deviceStatus.ts) sits
+//           beside the state word (§20 rule 8). The word stays the meaning.
 //   tone    the semantic tone of the state word and the dot: `brand` (the
 //           master's shipped state colour, color.accent.brand), `success`
 //           (Ready — the master's dot, and the state word in the same tone),
@@ -28,6 +31,7 @@
 
 import "./DeviceRow.css";
 import { t } from "../copy/strings";
+import { createDeviceStatus } from "../lib/deviceStatus";
 import { SbElement } from "../lib/element";
 
 export type DeviceTone = "brand" | "success" | "warning" | "danger";
@@ -47,12 +51,14 @@ interface DeviceRowParts {
 }
 
 export class DeviceRow extends SbElement {
-  static observedAttributes = ["name", "meta", "state", "tone"];
+  static observedAttributes = ["name", "meta", "state", "tone", "busy"];
+  static override booleanAttributes = ["busy"];
 
   #name = t("components.deviceRow.name");
   #meta = t("components.deviceRow.meta");
   #state = t("components.deviceRow.state");
   #tone: DeviceTone = "brand";
+  #busy = false;
   #parts: DeviceRowParts | null = null;
 
   get name(): string {
@@ -103,6 +109,18 @@ export class DeviceRow extends SbElement {
     this.requestRender();
   }
 
+  get busy(): boolean {
+    return this.#busy;
+  }
+
+  set busy(value: boolean) {
+    const next = Boolean(value);
+    if (next === this.#busy) return;
+    this.#busy = next;
+    this.reflectBoolean("busy", next);
+    this.requestRender();
+  }
+
   /** The name actually rendered: the prop or the master sample. */
   get displayName(): string {
     return this.#name;
@@ -132,7 +150,13 @@ export class DeviceRow extends SbElement {
 
     const stateHidden = this.#state === "";
     parts.state.hidden = stateHidden;
-    parts.state.textContent = stateHidden ? "" : this.#state;
+    if (stateHidden) {
+      parts.state.replaceChildren();
+    } else {
+      // The shared status line (state word + busy ring while connecting;
+      // ui/src/lib/deviceStatus.ts, §20 rules 3 and 8).
+      parts.state.replaceChildren(createDeviceStatus({ word: this.#state, busy: this.#busy }));
+    }
     parts.dot.hidden = stateHidden;
   }
 

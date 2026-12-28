@@ -62,6 +62,7 @@ describe("fixture transport", () => {
       "pair-waiting",
       "devices-empty",
       "devices-fault",
+      "devices-connecting",
       "devices-stale",
       "error",
       "sync-rejected",

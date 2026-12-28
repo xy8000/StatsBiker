@@ -50,7 +50,7 @@ import {
 } from "./Devices";
 import * as Devices from "./Devices";
 import { DEVICES_CHANGED_ACTION } from "./Pair";
-import { deviceStateLabel, deviceTone } from "./PreRideCheck";
+import { deviceStateLabel, deviceTone } from "../lib/deviceStatus";
 import type { ScreenContext } from "./screen";
 
 const flush = async (turns = 40): Promise<void> => {
@@ -526,6 +526,38 @@ describe("Devices module lifecycle and truthful state (UI-34, ISSUE-234)", () =>
     ).toBe("warning");
     // Its Device cell has no meta line (Heart rate says it once).
     expect(strap.querySelector(".sb-screen-devices__device-meta")).toBeNull();
+  });
+
+  it("shows the state word plus the shared busy ring on a connecting row and none on a ready row (device report F2)", async () => {
+    const dto = devicesDto();
+    const kickr = dto.devices[0] as DeviceRowDto;
+    const connecting = row(
+      { id: "ble:hr2", name: "Polar H10", role: "heartRate", state: "connecting", heartRate: true, ready: false },
+      "heartRate",
+      "unknown"
+    );
+    const world = deviceWorld(dtoWith([kickr, connecting]));
+    const mounted = await mountScreen({ world });
+    const rows = [...mounted.screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")];
+    expect(rows).toHaveLength(2);
+
+    const connectingRow = rows[1] as HTMLElement;
+    expect(connectingRow.getAttribute("data-state")).toBe("connecting");
+    expect(connectingRow.querySelector(".sb-screen-devices__connection-word")?.textContent).toBe(
+      "Connecting"
+    );
+    const ring = connectingRow.querySelector(".sb-screen-devices__connection-line .sb-spinner");
+    expect(ring?.className).toBe("sb-spinner sb-device-status__ring");
+    expect(ring?.getAttribute("aria-hidden")).toBe("true");
+    expect(
+      connectingRow.querySelector(".sb-screen-devices__connection-cell")?.getAttribute("data-tone")
+    ).toBe("warning");
+
+    // A ready row keeps its word and draws no ring.
+    expect(rows[0]?.querySelector(".sb-screen-devices__connection-word")?.textContent).toBe(
+      "Ready"
+    );
+    expect(rows[0]?.querySelector(".sb-spinner")).toBeNull();
   });
 
   it("mounts the wide surface, tolerates a missing header writer and unmounts idempotently", async () => {

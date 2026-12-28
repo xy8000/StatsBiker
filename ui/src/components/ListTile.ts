@@ -15,6 +15,9 @@
 //   status  [status-label]  default the catalogue sample `Synced`; "" hides
 //                           the label and the dot — a status is a dot plus a
 //                           word, never a dot alone (style-guide §20 rule 3).
+//   status-busy  boolean attribute: the status is in progress, so the shared
+//                busy ring (`.sb-spinner`, ui/src/lib/deviceStatus.ts) sits
+//                beside the status word (§20 rule 8; the word keeps meaning).
 //   action                  sb-action name. Set => the row is a button
 //                           (role="button", tabindex 0; click, Enter and Space
 //                           emit one bubbling `sb-action` `{ name: action }`).
@@ -22,6 +25,7 @@
 
 import "./ListTile.css";
 import { t } from "../copy/strings";
+import { createDeviceStatus } from "../lib/deviceStatus";
 import { SbElement } from "../lib/element";
 
 interface ListTileParts {
@@ -32,12 +36,14 @@ interface ListTileParts {
 }
 
 export class ListTile extends SbElement {
-  static observedAttributes = ["title", "meta", "status", "action"];
+  static observedAttributes = ["title", "meta", "status", "action", "status-busy"];
+  static override booleanAttributes = ["status-busy"];
 
   #title = t("components.listTile.title");
   #meta = t("components.listTile.meta");
   #status = t("components.listTile.status");
   #action = "";
+  #statusBusy = false;
   #parts: ListTileParts | null = null;
 
   constructor() {
@@ -86,6 +92,18 @@ export class ListTile extends SbElement {
     return this.#action;
   }
 
+  get statusBusy(): boolean {
+    return this.#statusBusy;
+  }
+
+  set statusBusy(value: boolean) {
+    const next = Boolean(value);
+    if (next === this.#statusBusy) return;
+    this.#statusBusy = next;
+    this.reflectBoolean("status-busy", next);
+    this.requestRender();
+  }
+
   set action(value: string) {
     const next = value ?? "";
     if (next === this.#action) return;
@@ -117,7 +135,15 @@ export class ListTile extends SbElement {
 
     const statusHidden = this.#status === "";
     parts.status.hidden = statusHidden;
-    parts.status.textContent = statusHidden ? "" : this.#status;
+    if (statusHidden) {
+      parts.status.replaceChildren();
+    } else {
+      // The shared status line (word + busy ring while the status is in
+      // progress; ui/src/lib/deviceStatus.ts, §20 rules 3 and 8).
+      parts.status.replaceChildren(
+        createDeviceStatus({ word: this.#status, busy: this.#statusBusy })
+      );
+    }
     parts.dot.hidden = statusHidden;
 
     if (this.activatable) {

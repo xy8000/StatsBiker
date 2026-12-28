@@ -379,11 +379,24 @@ describe("wide shell composition (UI-18)", () => {
     const nav = shell.querySelector("sb-nav-rail") as NavRail;
     expect(devicesCalls).toBe(1);
     // The boot snapshot lists the remembered devices as `connecting`: the
-    // rail foot shows no row until the reconnect completes.
-    expect(nav.querySelectorAll(".sb-nav-rail__device")).toHaveLength(0);
+    // rail foot keeps its strip; every row shows the state word beside the
+    // shared busy ring (device report F2, 2026-12-28).
+    const connectingRows = [...nav.querySelectorAll(".sb-nav-rail__device")];
+    expect(connectingRows).toHaveLength(3);
+    expect(
+      connectingRows.map((row) => row.querySelector(".sb-nav-rail__device-label")?.textContent)
+    ).toEqual([
+      "Trainer · Wahoo Kickr · Connecting",
+      "Power · Assioma Duo · Connecting",
+      "Heart rate · HRM-Pro Plus:123456 · Connecting"
+    ]);
+    expect(
+      connectingRows.every((row) => row.querySelector(".sb-spinner") !== null)
+    ).toBe(true);
+    expect(nav.querySelector<HTMLElement>(".sb-nav-rail__devices")?.hidden).toBe(false);
 
     // The background reconnect lands; one poll period later the foot shows
-    // the ready rows — no route change, no devicesChanged action.
+    // the ready rows — no route change, no devicesChanged action, no ring.
     phase = "ready";
     await vi.advanceTimersByTimeAsync(RAIL_POLL_MS - 1);
     await flush();
@@ -398,6 +411,7 @@ describe("wide shell composition (UI-18)", () => {
       "Power · Assioma Duo · Ready",
       "Heart rate · HRM-Pro Plus:123456 · Ready"
     ]);
+    expect(nav.querySelectorAll(".sb-spinner")).toHaveLength(0);
 
     // The trainer link drops: the lost row disappears within one poll period.
     phase = "lost";

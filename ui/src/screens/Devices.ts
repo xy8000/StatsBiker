@@ -116,7 +116,7 @@ import { SbElement } from "../lib/element";
 import { contentionLabel } from "../lib/contention";
 import { formatAge, formatMetricValue, formatPercent } from "../lib/format";
 import { DEVICES_CHANGED_ACTION, deviceKindLabel } from "./Pair";
-import { deviceStateLabel, deviceTone } from "./PreRideCheck";
+import { createDeviceStatus, deviceTone } from "../lib/deviceStatus";
 import type { ScreenContext } from "./screen";
 
 /** The sb-action names the Devices screen handles (and the shell observes). */
@@ -1408,10 +1408,16 @@ export class ScreenDevices extends SbElement {
     const dot = document.createElement("span");
     dot.className = "sb-screen-devices__connection-dot";
     dot.setAttribute("aria-hidden", "true");
-    const word = document.createElement("span");
-    word.className = "sb-screen-devices__connection-word";
-    word.textContent = deviceStateLabel(row.line.state);
-    top.append(dot, word);
+    // The shared device status line: the state word plus, while the core is
+    // establishing the link (`connecting`/`reconnecting`), the shared busy
+    // ring (ui/src/lib/deviceStatus.ts; style-guide §20 rules 3 and 8).
+    top.append(
+      dot,
+      createDeviceStatus({
+        state: row.line.state,
+        wordClass: "sb-screen-devices__connection-word"
+      })
+    );
     cell.append(top);
     if (readOnly) {
       const off = document.createElement("span");

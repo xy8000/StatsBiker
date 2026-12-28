@@ -1,0 +1,25 @@
+/* The shared device status line (ui/src/lib/deviceStatus.ts): the state word
+ * and, while a link is being established (`connecting`/`reconnecting`), the
+ * shared busy ring `.sb-spinner` (ui/src/lib/spinner.css) beside it.
+ *
+ * Layout only: one inline-flex line, the word keeps the surface's own type
+ * step (`wordClass`; the wrapper sets no font), the ring never shrinks and the
+ * word can wrap inside its slot (`min-inline-size: 0`). No animation, no
+ * keyframe and no `@media` here — the ring turns from the shared spinner sheet
+ * and the reduced-motion resting picture is the global `base.css` rule
+ * (style-guide §11 rule 4: the word beside the ring carries the state).
+ */
+.sb-device-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.sb-device-status__ring {
+  flex: 0 0 auto;
+}
+
+.sb-device-status__word {
+  min-inline-size: 0;
+}
