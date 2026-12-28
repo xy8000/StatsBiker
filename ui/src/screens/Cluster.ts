@@ -648,25 +648,22 @@ export class ScreenCluster extends SbElement {
     item.className = "sb-screen-cluster__row";
     item.setAttribute("data-kind", spec.kind);
     if (spec.deviceId !== "") item.setAttribute("data-device-id", spec.deviceId);
-    if (this.#wide) {
-      const row = document.createElement("sb-cluster-row-wide") as ClusterRowWide;
-      row.applyProps(spec.wide);
-      item.append(row);
-    } else {
-      const row = document.createElement("sb-cluster-row-phone") as ClusterRowPhone;
-      row.applyProps(spec.phone);
-      item.append(row);
-    }
-    if (spec.actions.length > 0) {
-      const actions = document.createElement("div");
-      actions.className = "sb-screen-cluster__row-actions";
-      for (const entry of spec.actions) {
-        const button = document.createElement("sb-button-secondary") as ButtonSecondary;
-        button.classList.add("sb-screen-cluster__row-action");
-        button.applyProps({ label: entry.label, action: entry.action });
-        actions.append(button);
-      }
-      item.append(actions);
+    // issue 513: the action buttons live in the row component's own action
+    // slot (the trailing end of the row, beside the state word). A sibling bar
+    // under the row wrapped onto a second line — the row was `flex: 1 1 100%`
+    // in a wrapping flex container — so the action only appeared after a
+    // device was found, as a new line.
+    const row: ClusterRowWide | ClusterRowPhone = this.#wide
+      ? (document.createElement("sb-cluster-row-wide") as ClusterRowWide)
+      : (document.createElement("sb-cluster-row-phone") as ClusterRowPhone);
+    if (this.#wide) row.applyProps(spec.wide);
+    else row.applyProps(spec.phone);
+    item.append(row);
+    for (const entry of spec.actions) {
+      const button = document.createElement("sb-button-secondary") as ButtonSecondary;
+      button.classList.add("sb-screen-cluster__row-action");
+      button.applyProps({ label: entry.label, action: entry.action });
+      row.actionSlot.append(button);
     }
     return item;
   }

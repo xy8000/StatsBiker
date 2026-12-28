@@ -1315,6 +1315,42 @@ describe("Cluster row actions", () => {
     });
   });
 
+  it("renders the row action inside the row element, beside the state word (issue 513)", async () => {
+    const compact = await mountReady();
+    const nearby = compact.screen.querySelector('.sb-screen-cluster__row[data-kind="nearby"]');
+    // One child per row: the row component itself — never a sibling action bar.
+    expect(nearby?.children.length).toBe(1);
+    expect(nearby?.querySelector(".sb-screen-cluster__row-actions")).toBeNull();
+    expect(
+      nearby?.querySelector(
+        "sb-cluster-row-phone .sb-cluster-row-phone__trail .sb-cluster-row-phone__action sb-button-secondary"
+      )?.textContent
+    ).toBe("Pair…");
+    const paired = compact.screen.querySelector('.sb-screen-cluster__row[data-kind="paired"]');
+    expect(
+      [...(paired?.querySelector(".sb-cluster-row-phone__action")?.children ?? [])].map(
+        (child) => child.textContent
+      )
+    ).toEqual(["Disconnect", "Unpair"]);
+    // A row without an action leaves its slot empty.
+    const self = compact.screen.querySelector('.sb-screen-cluster__row[data-kind="this"]');
+    expect(self?.querySelector(".sb-cluster-row-phone__action")?.children.length).toBe(0);
+    Cluster.unmount();
+
+    const wide = await mountReady(clusterStateFixture, { wide: true });
+    const wideNearby = wide.screen.querySelector('.sb-screen-cluster__row[data-kind="nearby"]');
+    expect(wideNearby?.children.length).toBe(1);
+    expect(
+      wideNearby?.querySelector(".sb-cluster-row-wide__action sb-button-secondary")?.textContent
+    ).toBe("Pair…");
+    expect(
+      wide.screen.querySelector(
+        '.sb-screen-cluster__row[data-kind="paired"] sb-cluster-row-wide .sb-cluster-row-wide__action'
+      )?.children.length
+    ).toBe(2);
+    Cluster.unmount();
+  });
+
   it("shows a failed action as an inline line and never as the shell error state", async () => {
     const state = defaultState();
     const { transport } = recordingTransport((command) => {

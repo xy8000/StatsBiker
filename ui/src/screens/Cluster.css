@@ -81,34 +81,28 @@
   min-inline-size: 0;
 }
 
+/* One device row: the row component fills the line and carries its own
+ * trailing action slot (issue 513 — the action sits on the row, right, beside
+ * the state word; no sibling bar, no wrap). */
 .sb-screen-cluster__row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  column-gap: var(--space-3);
+  display: block;
   min-inline-size: 0;
 }
 
-.sb-screen-cluster__row > sb-cluster-row-wide,
-.sb-screen-cluster__row > sb-cluster-row-phone {
-  flex: 1 1 100%;
-  min-inline-size: 0;
-}
-
-.sb-screen-cluster__row-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--space-2);
-  margin-inline-start: auto;
-  padding-block-end: var(--space-2);
-  min-inline-size: 0;
-}
-
-/* NFR-63: the row actions reach the 44 px floor in both densities. */
+/* NFR-63: the row actions reach the 44 px floor in both densities; their width
+ * is the label's — the row's action slot pins `min-inline-size: max-content`
+ * so a label never breaks mid-word. */
 .sb-screen-cluster__row-action {
   min-block-size: var(--density-target-min);
-  min-inline-size: var(--density-target-min);
+}
+
+/* issue 513: at compact widths the action shares the row's trailing end with
+ * the name column (up to two buttons on a paired row), so it takes the dense
+ * inline padding (space-2 instead of the button master's space-4) — the text
+ * column keeps its width at 390 and the button keeps the full 56 px workout
+ * height (NFR-63). The wide row has the room and keeps the master padding. */
+.sb-screen-cluster[data-layout="compact"] .sb-screen-cluster__row-action {
+  padding-inline: var(--space-2);
 }
 
 .sb-screen-cluster__empty,

@@ -72,6 +72,13 @@ describe("Cluster CSS contract", () => {
     expect(block).toContain("max-inline-size: 1152px");
   });
 
+  it("keeps the row action inside the row components, never in a bar under the row (issue 513)", () => {
+    const css = stripComments(readCss("src/screens/Cluster.css"));
+    expect(css).not.toContain("sb-screen-cluster__row-actions");
+    expect(css).not.toContain("flex: 1 1 100%");
+    expect(css).toMatch(/\.sb-screen-cluster__row\s*\{[^}]*display:\s*block;/);
+  });
+
   it("sets the NEARBY scanning line as a flex row and turns no keyframe here (issue 499)", () => {
     const css = stripComments(readCss("src/screens/Cluster.css"));
     expect(css).toMatch(/\.sb-screen-cluster__scan\s*\{[^}]*display:\s*flex;/);

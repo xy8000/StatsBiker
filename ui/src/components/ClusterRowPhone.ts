@@ -17,8 +17,19 @@
 //   meta   [meta] 12/400
 //   state  [state] 12/600
 //
-// Display-only: no role, no tabindex, no action. [hidden] is honoured
-// explicitly.
+// Action slot (`actionSlot`, issue 513): the persistent
+// `<div class="sb-cluster-row-phone__action">` at the trailing end of the row,
+// beside the state word and before the rule. The owning screen appends its
+// action buttons there (docs/planning/cluster-mvp-plan.md 4.1: `Pair…` /
+// `Connect` / `Disconnect` / `Unpair` sit on the row, right); `render()` never
+// clears it and an empty slot collapses, so a row without an action keeps the
+// 64 px rhythm and the state word keeps the row edge. The Penpot master
+// 358 x 64 carries dot, name, meta, state and rule only and the contract is
+// generated from Penpot, so the slot is a code-side addition recorded in
+// docs/penpot/master-gaps.md.
+//
+// Display-only: no role, no tabindex, no action of its own. [hidden] is
+// honoured explicitly.
 
 import "./ClusterRowPhone.css";
 import { t } from "../copy/strings";
@@ -28,7 +39,9 @@ interface ClusterRowPhoneParts {
   dot: HTMLSpanElement;
   name: HTMLSpanElement;
   meta: HTMLSpanElement;
+  trail: HTMLDivElement;
   state: HTMLSpanElement;
+  action: HTMLDivElement;
   rule: HTMLDivElement;
 }
 
@@ -86,6 +99,16 @@ export class ClusterRowPhone extends SbElement {
     return this.#state;
   }
 
+  /**
+   * The row's action slot: a persistent, empty `<div>` at the trailing end
+   * (after the state word, before the rule). The owner appends its action
+   * buttons there; `render()` never clears it. An empty slot collapses
+   * (`:empty`), so an action-less row keeps its geometry.
+   */
+  get actionSlot(): HTMLDivElement {
+    return this.ensureParts().action;
+  }
+
   protected render(): void {
     this.classList.add("sb-cluster-row-phone");
     const parts = this.ensureParts();
@@ -113,13 +136,18 @@ export class ClusterRowPhone extends SbElement {
     meta.className = "sb-cluster-row-phone__meta";
     const state = document.createElement("span");
     state.className = "sb-cluster-row-phone__state";
+    const action = document.createElement("div");
+    action.className = "sb-cluster-row-phone__action";
+    const trail = document.createElement("div");
+    trail.className = "sb-cluster-row-phone__trail";
+    trail.append(state, action);
 
     const rule = document.createElement("div");
     rule.className = "sb-cluster-row-phone__rule";
     rule.setAttribute("aria-hidden", "true");
 
-    this.replaceChildren(dot, name, meta, state, rule);
-    this.#parts = { dot, name, meta, state, rule };
+    this.replaceChildren(dot, name, meta, trail, rule);
+    this.#parts = { dot, name, meta, trail, state, action, rule };
     return this.#parts;
   }
 }

@@ -706,3 +706,20 @@ sibling of each `list-tile` copy, not as its child, for the same reason. This is
 overlap the score adds: three 16 × 8 marks on the 358 × 72 cards they annotate. Do not "fix" it by
 adding a score slot to `cmp / list-tile` — 109 copies of that master are workout rows, permission
 rows and export rows that score nothing.
+
+## Cluster row action — the masters carry no action column (issue 513)
+
+`cmp / cluster-row-phone` (358 × 64) and `cmp / cluster-row-wide` (1152 × 56) carry the scan dot,
+the text facts, the state word and the 1 px rule only, and DSN-10 draws the cluster tables read-only
+("cluster state is read-only here and has no action of its own"). The Cluster-Sync-MVP plan
+(`docs/planning/cluster-mvp-plan.md` 4.1) puts `Pair…` / `Connect` / `Disconnect` on a `NEARBY` row
+and `Unpair` on the row, right, of `PAIRED DEVICES`, so the code carries an **action slot** on both
+row components — `actionSlot`: a persistent `<div class="sb-cluster-row-phone__action">` /
+`<div class="sb-cluster-row-wide__action">` beside the state word, `:empty` collapsed. It is a
+code-side addition in the `DialogForm.bodySlot` / `LaptopShell.contentSlot` sense:
+`docs/design-system/component-contract.json` and its markdown twin are read from the Penpot file,
+so they keep the master's anatomy until the next export pass rebuilds the two row masters with a
+trailing action slot (a Penpot pass cannot run while Penpot is off). The geometry the code commits
+to meanwhile: the action sits inside the row box (it adds no line and no height of its own), is at
+least 44 px tall (NFR-63), sits flush with the row's right edge and right of the state word, and a
+row without an action keeps 64 (phone) / 56 (wide) px.
