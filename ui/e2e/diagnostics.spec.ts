@@ -1,7 +1,7 @@
 // UI-45 — the diagnostics screen in the browser harness over the BUILT
 // ui/dist (`?fixture=default`):
 //   - compact 390: the `Diagnostics` header, the build and storage rows, the
-//     four capability rows each with a dot AND a state word, the connection-log
+//     five capability rows each with a dot AND a state word, the connection-log
 //     entry opening the existing export (written state, Done), the
 //     `Export report` bottom bar opening the format choice and the written
 //     state after the save dialog answers;
@@ -66,14 +66,15 @@ test("compact 390: every section renders its facts and both exports write", asyn
 
   // Capability matrix: a dot AND a state word on every row.
   const caps = screen.locator(".sb-screen-diagnostics__cap");
-  await expect(caps).toHaveCount(4);
+  await expect(caps).toHaveCount(5);
   await expect(caps.locator(".sb-screen-diagnostics__cap-state")).toHaveText([
     "Available",
     "Not on this device",
     "Not on this device",
+    "Allowed",
     "Allowed"
   ]);
-  for (let index = 0; index < 4; index += 1) {
+  for (let index = 0; index < 5; index += 1) {
     const dot = caps.nth(index).locator(".sb-screen-diagnostics__dot");
     await expect(dot).toBeVisible();
     const box = await dot.boundingBox();
@@ -135,7 +136,7 @@ test("wide 1440: the two columns, the 44 px export buttons and the preview", asy
 
   const left = screen.locator(".sb-screen-diagnostics__col-left");
   const right = screen.locator(".sb-screen-diagnostics__col-right");
-  await expect(left.locator(".sb-screen-diagnostics__cap")).toHaveCount(4);
+  await expect(left.locator(".sb-screen-diagnostics__cap")).toHaveCount(5);
   await expect(right.locator(".sb-screen-diagnostics__preview-line")).toHaveCount(6);
   await expect(right.locator(".sb-screen-diagnostics__leaves-note")).toContainText(
     "Nothing is uploaded"

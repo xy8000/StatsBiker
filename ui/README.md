@@ -4935,18 +4935,19 @@ exports, the preview, the layout gate; the Settings entry in both widths plus
 ## The capability rows wherever they are stated (UI-46, v0.4 implementation plan order 40)
 
 The capability statement on every surface that states one comes from the
-**one capability read**: `diagnostics().capabilities` — the four-row matrix of
-PLT-12 (`ble`/`ant`/`backgroundRecording`/`notifications` with their state
-words, BE-78 / RC-12, DSN-09 approved 2026-12-24, Q39; PLT-12; Q52 = a — no
-replication row in v0.4). No screen reads the bare `capabilities()` probe or
-`DevicesDto.capabilities` for a statement any more.
+**one capability read**: `diagnostics().capabilities` — the five-row matrix of
+PLT-12 (`ble`/`ant`/`backgroundRecording`/`notifications`/`localNetwork` with
+their state words, BE-78 / RC-12, DSN-09 approved 2026-12-24, Q39; PLT-12;
+Q52 = a — no replication row in v0.4; `localNetwork` is the cluster's LAN
+discovery permission, issue #494). No screen reads the bare `capabilities()`
+probe or `DevicesDto.capabilities` for a statement any more.
 
 | Piece | Where | What it is |
 |---|---|---|
 | Shared helpers | `src/lib/capabilities.ts` (+ `capabilities.test.ts`) | `capabilityLabel` / `capabilityStateWord` / `capabilityStateOf` / `capabilityStateText` (moved from `Diagnostics.ts`, which re-exports them for UI-45's exports) + `capabilityRowState(rows, row)` and `capabilityAvailable(rows, row)`: `available` / `allowed` read as usable, every other state (`notOnThisDevice`, `denied`, `notAsked`, unknown) or a missing / malformed list as not available |
 | Pair surface | `src/screens/Pair.ts` | mounts with `diagnostics()` instead of `capabilities()`; the `Scan sources` `BLE` / `ANT+` rows and the `ble` scan gate derive from `DiagnosticsDto.capabilities` through `capabilityAvailable`; the catalogue words stay the pair surface's own (`Available` / `Scanning` / `Not available on this device`, dsn-01-pair-copy §3). `screen.capabilities` is the derived `{ ble, ant }`, `screen.capabilityRows` the raw rows; `Scan again` after a failed capability read re-reads `diagnostics()` |
 | Settings `Devices` card | `src/screens/Settings.ts` | `load()` reads `diagnostics()` alongside the four existing reads (`Promise.all`; a failed diagnostics read is the screen error state); `devicesCardValue(devices, capabilityRows)` and `renderDevicesCard` take the BLE statement from the matrix (`N paired · BLE available` / muted `BLE not available on this device`), never from the `devices_state` DTO's own `capabilities` copy. `screen.capabilities` carries the rows |
-| Diagnostics screen | `src/screens/Diagnostics.ts` | unchanged behaviour: the four rows of the DTO with `Background recording` and `Notifications` and their dot + word, compact and wide (UI-45); re-exports the shared helpers |
+| Diagnostics screen | `src/screens/Diagnostics.ts` | unchanged behaviour: the five rows of the DTO with `Background recording`, `Notifications` and `Local network` and their dot + word, compact and wide (UI-45); re-exports the shared helpers |
 | Fixtures | `src/fixtures/transport.ts`, `tests/fixtures/diagnostics-no-ble.json` | `pair-no-ble` now answers a `diagnostics` answer with `ble: notOnThisDevice`, `ant: available` (the devices_state fixture still carries `capabilities.ble: true`, proving the one source); `capabilities-no-ble.json` is deleted; `capabilities.json` keeps answering the shell boot probe |
 | Truth guard | `tests/capability-truth.test.ts` | scans the production sources under `ui/src`: no screen hard-codes `ble: true` / `ant: true` / `ble: false`; no screen calls or imports the `capabilities()` probe; Pair and Settings both call `diagnostics()` and `capabilityAvailable(`; the shell boot probe in `app.ts` awaits `capabilities()` and discards the answer; the helpers live in `lib/capabilities.ts` only |
 
@@ -4975,8 +4976,8 @@ via `screen.capabilities`, the failed diagnostics read as error state, the
 `diagnostics` call in the one-shot read test), `tests/capability-truth.test.ts`
 (the source scan), `src/fixtures/transport.test.ts` (`pair-no-ble` diagnostics
 matrix), `e2e/capabilities.spec.ts` (compact 390 and wide 1440: the pair rows,
-the Settings Devices card on the flipped matrix, the four diagnostics rows
-including `Background recording` and `Notifications`, layout gate).
+the Settings Devices card on the flipped matrix, the five diagnostics rows
+including `Background recording`, `Notifications` and `Local network`, layout gate).
 
 ## The setup screen — 08 Setup / L06 Setup (UI-47, v0.4 implementation plan order 43)
 

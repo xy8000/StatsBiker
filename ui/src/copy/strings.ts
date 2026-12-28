@@ -2277,7 +2277,9 @@ export const strings = {
           ble: "BLE",
           ant: "ANT+",
           backgroundRecording: "Background recording",
-          notifications: "Notifications"
+          notifications: "Notifications",
+          // The cluster LAN discovery permission (PLT-12, issue issue 494).
+          localNetwork: "Local network"
         },
         state: {
           available: "Available",

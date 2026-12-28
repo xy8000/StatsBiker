@@ -1040,7 +1040,8 @@ describe("fixture transport", () => {
       { row: "ble", state: "notOnThisDevice" },
       { row: "ant", state: "available" },
       { row: "backgroundRecording", state: "notOnThisDevice" },
-      { row: "notifications", state: "allowed" }
+      { row: "notifications", state: "allowed" },
+      { row: "localNetwork", state: "allowed" }
     ]);
     expect(((await noBle("capabilities")) as CapabilitiesDto).ble).toBe(true);
     // The scan answer is still the default list (the screen never asks).
