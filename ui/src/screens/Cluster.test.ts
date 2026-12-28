@@ -382,7 +382,7 @@ describe("Cluster mounting and states", () => {
     ]);
     expect(titles?.querySelector(".sb-screen-header-phone__title")?.textContent).toBe("Cluster");
     expect(titles?.querySelector(".sb-screen-header-phone__subtitle")?.textContent).toBe(
-      "on WLAN via mDNS · no server, no internet"
+      "on local network · no server, no internet"
     );
     expect(screen.getAttribute("data-layout")).toBe("compact");
 
@@ -446,7 +446,7 @@ describe("Cluster mounting and states", () => {
     const { screen } = await mountReady(clusterStateEmptyFixture);
     const empty = screen.querySelector<HTMLElement>(".sb-screen-cluster__empty");
     expect(empty?.hidden).toBe(false);
-    expect(empty?.textContent).toBe("No other StatsBiker device on this WLAN yet.");
+    expect(empty?.textContent).toBe("No other StatsBiker device on this local network yet.");
     expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__nearby-list")?.hidden).toBe(true);
     // issue 512: the note stays a child of the NEARBY section, after its list —
     // not an item of the list slot.
@@ -495,7 +495,7 @@ describe("Cluster mounting and states", () => {
     expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__scan")?.hidden).toBe(true);
     const empty = screen.querySelector<HTMLElement>(".sb-screen-cluster__empty");
     expect(empty?.hidden).toBe(false);
-    expect(empty?.textContent).toBe("No other StatsBiker device on this WLAN yet.");
+    expect(empty?.textContent).toBe("No other StatsBiker device on this local network yet.");
     expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__nearby-list")?.hidden).toBe(true);
   });
 
@@ -695,7 +695,7 @@ describe("Cluster mounting and states", () => {
     expect(screen.querySelector("sb-cluster-row-phone")).toBeNull();
     expect(headers.at(-1)).toEqual({
       title: "Cluster",
-      subtitle: "on WLAN via mDNS · no server, no internet"
+      subtitle: "on local network · no server, no internet"
     });
     expect(footers.at(-1)).toEqual({
       label: "Pair a device",

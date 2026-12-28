@@ -14,7 +14,7 @@
 //   - wide: `Cluster` header, the `settings` rail item lit, the 1156 content
 //     column with 56 px `ClusterRowWide` rows, `Pair a device` as the shell
 //     footer primary, the code dialog with `418 907`, Cancel closes;
-//   - compact: `Cluster` / `on WLAN via mDNS · no server, no internet` header,
+//   - compact: `Cluster` / `on local network · no server, no internet` header,
 //     64 px `ClusterRowPhone` rows, the `Pair a device` primary in the body,
 //     the `Enter the code` dialog with six cells and the routed Pair;
 //   - the route is reachable from the Settings `Cluster` card and walks back;
@@ -141,7 +141,7 @@ test("the compact cluster header stacks the subtitle under the title inside the 
   const header = page.locator("sb-screen-header-phone");
   await expect(header.locator("h1")).toHaveText("Cluster");
   await expect(header.locator(".sb-screen-header-phone__subtitle")).toHaveText(
-    "on WLAN via mDNS · no server, no internet"
+    "on local network · no server, no internet"
   );
 
   const box = await header.evaluate((el) => {
@@ -196,7 +196,7 @@ test("the compact cluster screen pairs with the six-cell code dialog", async ({ 
   await expect(screen).toBeVisible();
   await expect(screen.locator("sb-screen-header-phone h1")).toHaveText("Cluster");
   await expect(screen.locator("sb-screen-header-phone")).toContainText(
-    "on WLAN via mDNS · no server, no internet"
+    "on local network · no server, no internet"
   );
   await expect(screen.locator("sb-cluster-row-phone")).toHaveCount(4);
   await expect(screen.locator("sb-cluster-row-wide")).toHaveCount(0);
@@ -303,7 +303,7 @@ test("the NEARBY scanning line shows the shared ring and the word and swaps to t
     await page.goto("/?route=cluster&fixture=cluster-empty");
     const note = screen.locator(".sb-screen-cluster__empty");
     await expect(note).toBeVisible();
-    await expect(note).toHaveText("No other StatsBiker device on this WLAN yet.");
+    await expect(note).toHaveText("No other StatsBiker device on this local network yet.");
     await expect(screen.locator(".sb-screen-cluster__scan")).toBeHidden();
     const noteLine = await nearbyLine(note);
 
@@ -447,7 +447,7 @@ test("the refused set shows the REFUSED block and the empty set does not", async
     "What trust means"
   ]);
   await expect(empty.locator(".sb-screen-cluster__empty")).toHaveText(
-    "No other StatsBiker device on this WLAN yet."
+    "No other StatsBiker device on this local network yet."
   );
   expect(errors).toEqual([]);
 });
