@@ -262,13 +262,20 @@ fn the_shell_snapshot_shows_reconnecting_then_ready_after_the_target_is_reapplie
     assert_eq!(dropped.ride_id.as_deref(), Some(ride_id.as_str()));
     assert_eq!(dropped.devices[0].state, "reconnecting");
     assert!(!dropped.devices[0].ready);
-    assert!(shell.reconnect_attempts().is_empty());
+    assert!(
+        shell
+            .reconnect_attempts()
+            .expect("the reconnect attempts answer")
+            .is_empty()
+    );
 
     // 2 s: attempt 1 (1 s backoff) hits the scripted connect fault and fails.
     clock.advance_ms(1_000);
     let first = shell.tick().expect("the tick publishes");
     assert_eq!(first.devices[0].state, "reconnecting");
-    let attempts = shell.reconnect_attempts();
+    let attempts = shell
+        .reconnect_attempts()
+        .expect("the reconnect attempts answer");
     assert_eq!(attempts.len(), 1);
     assert_eq!(attempts[0].attempt, 1);
     assert_eq!(attempts[0].delay_ms, 1_000);
@@ -289,7 +296,9 @@ fn the_shell_snapshot_shows_reconnecting_then_ready_after_the_target_is_reapplie
     // tick's pump, so the next pump delivers the sample without a second gap.
     assert_eq!(shell.pump(1).expect("the post-reconnect sample appends"), 1);
     assert_eq!(shell.session_state().samples, 1);
-    let attempts = shell.reconnect_attempts();
+    let attempts = shell
+        .reconnect_attempts()
+        .expect("the reconnect attempts answer");
     assert_eq!(attempts.len(), 2);
     assert_eq!(attempts[1].attempt, 2);
     assert_eq!(attempts[1].delay_ms, 2_000);

@@ -86,7 +86,7 @@ fn a_fresh_sim_shell_answers_the_probe_no_devices_and_four_empty_metric_rows() {
     let dir = DataDir::new("fresh");
     let shell = Shell::open(&dir.0).expect("the sim shell opens");
 
-    let dto = shell.devices_state();
+    let dto = shell.devices_state().expect("the devices state answers");
     assert!(dto.capabilities.ble, "the sim probe answers ble: true");
     assert!(!dto.capabilities.ant);
     assert_eq!(dto.capabilities.platform, std::env::consts::OS);
@@ -118,7 +118,10 @@ fn a_fresh_sim_shell_answers_the_probe_no_devices_and_four_empty_metric_rows() {
     );
 
     // The read is stable: a second call answers the same document.
-    assert_eq!(shell.devices_state(), dto);
+    assert_eq!(
+        shell.devices_state().expect("the devices state answers"),
+        dto
+    );
     shell.shutdown();
 }
 
@@ -143,7 +146,7 @@ fn the_sim_trainer_and_sensors_carry_role_state_capabilities_kind_and_signal() {
         shell.pair_device(id).expect("the device pairs");
     }
 
-    let dto = shell.devices_state();
+    let dto = shell.devices_state().expect("the devices state answers");
     assert!(dto.capabilities.ble);
     let rows: Vec<(&str, &str, &str, &str, &str, &str)> = dto
         .devices
@@ -236,7 +239,7 @@ fn a_stored_power_priority_resolves_the_power_sensor_while_control_stays_the_tra
 
     // Before the priority is stored the trainer supplies power (registration
     // order, first ready source).
-    let before = shell.devices_state();
+    let before = shell.devices_state().expect("the devices state answers");
     assert_eq!(
         resolved_row(&before, "power").device_id.as_deref(),
         Some("sim-trainer")
@@ -246,7 +249,7 @@ fn a_stored_power_priority_resolves_the_power_sensor_while_control_stays_the_tra
         .set_source_priority("power", &["sim-power".to_owned(), "sim-trainer".to_owned()])
         .expect("the priority stores");
 
-    let dto = shell.devices_state();
+    let dto = shell.devices_state().expect("the devices state answers");
     assert_eq!(
         priority_ids(&dto, "power"),
         vec!["sim-power".to_owned(), "sim-trainer".to_owned()]
@@ -290,7 +293,7 @@ fn a_priority_naming_an_absent_device_stays_listed_and_resolves_to_the_next_read
         )
         .expect("an unknown id is stored, not refused");
 
-    let dto = shell.devices_state();
+    let dto = shell.devices_state().expect("the devices state answers");
     assert_eq!(
         priority_ids(&dto, "power"),
         vec![
@@ -311,7 +314,7 @@ fn a_priority_naming_an_absent_device_stays_listed_and_resolves_to_the_next_read
             &["ghost-meter".to_owned(), "sim-trainer".to_owned()],
         )
         .expect("priority stores");
-    let fallback = shell.devices_state();
+    let fallback = shell.devices_state().expect("the devices state answers");
     assert_eq!(
         resolved_row(&fallback, "power").device_id.as_deref(),
         Some("sim-trainer"),

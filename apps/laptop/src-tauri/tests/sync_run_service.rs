@@ -221,6 +221,22 @@ fn wait_until_queue_empty(shell: &Shell) -> sb_ipc::SyncStatusDto {
     }
 }
 
+/// Wait until the fake server has answered `count` requests: the runner's
+/// pass uploads and then runs the due remote-check read on the sync engine
+/// (off the session lane, issue 518), so the queue can read empty before that
+/// GET arrives.
+fn wait_until_requests(server: &FakeIntervalsServer, count: usize) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while server.request_count() < count {
+        assert!(
+            Instant::now() < deadline,
+            "expected {count} requests, the server saw {}",
+            server.request_count()
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 /// The unchanged single-activity read of one seeded free ride (BE-65): the
 /// facts the upload wrote — the name `Free ride`, the ride's own start instant
 /// and its one-second record — so the remote-check pass the sync run's cadence
@@ -634,6 +650,7 @@ fn the_runner_thread_drains_a_queued_ride_in_the_default_build() {
     shell.start_sync_runner();
     assert!(shell.sync_thread_running());
     let status = wait_until_queue_empty(&shell);
+    wait_until_requests(&server, 2);
     assert_eq!(status.state, "synced");
     assert_eq!(
         server.request_count(),

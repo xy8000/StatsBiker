@@ -55,7 +55,7 @@ impl RememberedDevicesPort for SqliteStore {
                 "remembered device name must not be empty".to_string(),
             ));
         }
-        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let tx = self.write_tx().map_err(db_error)?;
         let updated = tx
             .execute(
                 "UPDATE remembered_devices SET name = ?2, role = ?3 WHERE device_id = ?1",
@@ -74,7 +74,7 @@ impl RememberedDevicesPort for SqliteStore {
     }
 
     fn forget_device(&mut self, id: &DeviceId) -> Result<(), PortError> {
-        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let tx = self.write_tx().map_err(db_error)?;
         tx.execute(
             "DELETE FROM remembered_devices WHERE device_id = ?1",
             params![id.as_str()],

@@ -668,8 +668,10 @@ fn assert_no_sync_surface(value: &serde_json::Value, what: &str) {
     }
 }
 
-/// Poll `sync_status` until the runner thread has attempted `ride_id` (the
-/// bound only stops a hang).
+/// Poll the sync status until the runner's attempt of `ride_id` has finished:
+/// the row carries `attempts >= 1` and has left `uploading` (the pass runs on
+/// the sync engine off the session lane, issue 518, so the intermediate
+/// `uploading` row is visible here; the bound only stops a hang).
 fn wait_until_runner_attempted(shell: &Shell, ride_id: &str) -> sb_ipc::SyncStatusDto {
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
@@ -677,7 +679,7 @@ fn wait_until_runner_attempted(shell: &Shell, ride_id: &str) -> sb_ipc::SyncStat
         if status
             .queue
             .iter()
-            .any(|row| row.ride_id == ride_id && row.attempts >= 1)
+            .any(|row| row.ride_id == ride_id && row.attempts >= 1 && row.state != "uploading")
         {
             return status;
         }

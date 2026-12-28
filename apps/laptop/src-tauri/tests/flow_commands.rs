@@ -2195,7 +2195,10 @@ fn source_priority_persists_and_switches_the_live_power_mid_ride() {
             .is_err()
     );
     assert_eq!(
-        shell.source_priority().order(sb_domain::Metric::Power),
+        shell
+            .source_priority()
+            .expect("the source priority answers")
+            .order(sb_domain::Metric::Power),
         &[
             sb_domain::DeviceId::new("sim-power"),
             sb_domain::DeviceId::new("sim-trainer")
@@ -2229,7 +2232,10 @@ fn source_priority_persists_and_switches_the_live_power_mid_ride() {
     // Reopening the app reads the stored priority back.
     let reopened = Shell::open(&dir.0).expect("the shell reopens");
     assert_eq!(
-        reopened.source_priority().order(sb_domain::Metric::Power),
+        reopened
+            .source_priority()
+            .expect("the source priority answers")
+            .order(sb_domain::Metric::Power),
         &[
             sb_domain::DeviceId::new("sim-power"),
             sb_domain::DeviceId::new("sim-trainer")

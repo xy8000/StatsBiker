@@ -62,13 +62,22 @@ pub struct SyncUploads {
 impl SyncUploads {
     /// Build the per-destination upload clients over the runtime's base URLs.
     pub fn for_runtime(runtime: &Runtime) -> Self {
+        Self::for_base(&runtime.upload_base_url)
+    }
+
+    /// Build the clients over one upload base URL override (issue 518): the
+    /// sync engine holds the URL, not the whole runtime, so it does not need
+    /// the session state to build its clients.
+    pub fn for_base(upload_base_url: &str) -> Self {
         Self {
-            intervals: sb_adapter_sync::IntervalsUpload::new(
-                runtime.destination_base_url(SyncDestination::Intervals),
-            ),
-            strava: sb_adapter_sync::StravaUpload::new(
-                runtime.destination_base_url(SyncDestination::Strava),
-            ),
+            intervals: sb_adapter_sync::IntervalsUpload::new(destination_base_url(
+                upload_base_url,
+                SyncDestination::Intervals,
+            )),
+            strava: sb_adapter_sync::StravaUpload::new(destination_base_url(
+                upload_base_url,
+                SyncDestination::Strava,
+            )),
         }
     }
 
@@ -80,6 +89,33 @@ impl SyncUploads {
             SyncDestination::Intervals => Some(&self.intervals),
             SyncDestination::Strava => Some(&self.strava),
             SyncDestination::Garmin => None,
+        }
+    }
+}
+
+/// The base URL of `destination` for one `upload_base_url` override: the
+/// shared rule of [`Runtime::destination_base_url`] and the sync engine's own
+/// clients (issue 518). The `intervals` destination posts to the override
+/// itself; `strava` and the pull-only `garmin` source answer their production
+/// hosts unless the override points at a test's loopback fake server (one
+/// server answers every destination's paths on its port, as it does for
+/// Strava).
+pub(crate) fn destination_base_url(upload_base_url: &str, destination: SyncDestination) -> String {
+    match destination {
+        SyncDestination::Intervals => upload_base_url.to_owned(),
+        SyncDestination::Strava => {
+            if upload_base_url == DEFAULT_UPLOAD_BASE_URL {
+                DEFAULT_STRAVA_BASE_URL.to_owned()
+            } else {
+                upload_base_url.to_owned()
+            }
+        }
+        SyncDestination::Garmin => {
+            if upload_base_url == DEFAULT_UPLOAD_BASE_URL {
+                DEFAULT_GARMIN_BASE_URL.to_owned()
+            } else {
+                upload_base_url.to_owned()
+            }
         }
     }
 }
@@ -126,29 +162,7 @@ impl Runtime {
     /// server answers both paths on its port). No separate runtime field
     /// exists, so a test's one override wires every destination's client.
     pub fn destination_base_url(&self, destination: SyncDestination) -> String {
-        match destination {
-            SyncDestination::Intervals => self.upload_base_url.clone(),
-            SyncDestination::Strava => {
-                if self.upload_base_url == DEFAULT_UPLOAD_BASE_URL {
-                    DEFAULT_STRAVA_BASE_URL.to_owned()
-                } else {
-                    self.upload_base_url.clone()
-                }
-            }
-            // The pull-only Garmin source is a pull, not an upload (BE-83),
-            // but the override seam is the same: production answers the
-            // Garmin Connect host, and a test that points `upload_base_url`
-            // at the fake server points the Garmin client there too (one
-            // loopback server answers every destination's paths on its port,
-            // as it does for Strava).
-            SyncDestination::Garmin => {
-                if self.upload_base_url == DEFAULT_UPLOAD_BASE_URL {
-                    DEFAULT_GARMIN_BASE_URL.to_owned()
-                } else {
-                    self.upload_base_url.clone()
-                }
-            }
-        }
+        destination_base_url(&self.upload_base_url, destination)
     }
 
     /// Borrow the runtime for one three-tap flow: list → choose → GO

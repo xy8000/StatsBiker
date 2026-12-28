@@ -46,7 +46,9 @@ fn a_probe_double_whose_answer_flips_is_answered_flipped_without_rebuilding_the_
     let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
 
     assert_eq!(
-        shell.host_capabilities(),
+        shell
+            .host_capabilities()
+            .expect("the host capabilities answer"),
         HostCapabilities {
             ble: false,
             ant: false,
@@ -63,7 +65,9 @@ fn a_probe_double_whose_answer_flips_is_answered_flipped_without_rebuilding_the_
         local_network: LocalNetworkAccess::NotAsked,
     });
     assert_eq!(
-        shell.host_capabilities(),
+        shell
+            .host_capabilities()
+            .expect("the host capabilities answer"),
         HostCapabilities {
             ble: true,
             ant: false,
@@ -80,7 +84,9 @@ fn a_probe_double_whose_answer_flips_is_answered_flipped_without_rebuilding_the_
         local_network: LocalNetworkAccess::NotAsked,
     });
     assert_eq!(
-        shell.host_capabilities(),
+        shell
+            .host_capabilities()
+            .expect("the host capabilities answer"),
         HostCapabilities {
             ble: false,
             ant: false,
@@ -104,7 +110,9 @@ fn a_fresh_sim_shell_answers_ble_and_no_ant() {
     let dir = temp_dir("sim");
     let shell = Shell::open(&dir).expect("the sim shell opens");
     assert_eq!(
-        shell.host_capabilities(),
+        shell
+            .host_capabilities()
+            .expect("the host capabilities answer"),
         HostCapabilities {
             ble: true,
             ant: false,

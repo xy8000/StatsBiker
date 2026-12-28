@@ -94,7 +94,7 @@ impl SyncFieldMappingPort for SqliteStore {
         // write, so a refused call changes nothing.
         let mut next = self.field_mapping(destination)?;
         next.set_enabled(field, enabled);
-        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let tx = self.write_tx().map_err(db_error)?;
         let inserted = tx
             .execute(
                 INSERT_FIELD_MAPPING,

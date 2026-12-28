@@ -462,7 +462,7 @@ fn a_strap_link_loss_reaches_home_pre_ride_and_devices_reads_and_reconnects() {
         .expect("the strap line is listed");
     assert_eq!(line.state, "lost");
     assert!(!line.ready);
-    let dto = shell.devices_state();
+    let dto = shell.devices_state().expect("the devices state answers");
     let row = dto
         .devices
         .iter()
@@ -634,9 +634,9 @@ fn every_command_answers_while_a_scan_window_is_open_and_stop_scan_ends_it() {
     started.wait();
 
     let asked = Instant::now();
-    let devices = shell.devices_state();
+    let devices = shell.devices_state().expect("the devices state answers");
     let home = shell.home_state().expect("home reads");
-    let _readings = shell.device_readings();
+    let _readings = shell.device_readings().expect("the device readings answer");
     let _session = shell.session_state();
     assert!(
         asked.elapsed() < Duration::from_secs(2),
@@ -835,7 +835,7 @@ fn pair_device_runs_while_session_state_and_devices_state_answer_during_a_blocke
         let shell = shell.clone();
         std::thread::spawn(move || {
             let asked = Instant::now();
-            let dto = shell.devices_state();
+            let dto = shell.devices_state().expect("the devices state answers");
             (dto.devices.len(), asked.elapsed())
         })
     };
@@ -865,7 +865,14 @@ fn pair_device_runs_while_session_state_and_devices_state_answer_during_a_blocke
         .expect("the trainer pairs once the connect answers");
     assert_eq!(dto.devices.len(), 1);
     assert_eq!(dto.devices[0].line.id, "fake-kickr");
-    assert_eq!(shell.devices_state().devices.len(), 1);
+    assert_eq!(
+        shell
+            .devices_state()
+            .expect("the devices state answers")
+            .devices
+            .len(),
+        1
+    );
 
     shell.shutdown();
 }
@@ -888,7 +895,7 @@ fn control_port_drop_reaches_device_reads_without_a_ride_tick() {
     shell.pair_device("fake-kickr").expect("the trainer pairs");
     shell.pair_device("fake-hr").expect("the strap pairs");
 
-    let before = shell.devices_state();
+    let before = shell.devices_state().expect("the devices state answers");
     let trainer_row = before
         .devices
         .iter()
@@ -906,7 +913,7 @@ fn control_port_drop_reaches_device_reads_without_a_ride_tick() {
     // strap link stays up and no ride tick runs.
     shared.lock().unwrap().state = Some(DeviceState::Lost);
 
-    let after = shell.devices_state();
+    let after = shell.devices_state().expect("the devices state answers");
     let trainer_row = after
         .devices
         .iter()
@@ -924,7 +931,7 @@ fn control_port_drop_reaches_device_reads_without_a_ride_tick() {
         "the still linked strap is untouched"
     );
 
-    let readings = shell.device_readings();
+    let readings = shell.device_readings().expect("the device readings answer");
     let trainer_reading = readings
         .devices
         .iter()

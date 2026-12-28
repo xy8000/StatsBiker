@@ -37,7 +37,7 @@ impl SyncRemoteCheckPort for SqliteStore {
         destination: SyncDestination,
         at_ms: i64,
     ) -> Result<i64, PortError> {
-        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let tx = self.write_tx().map_err(db_error)?;
         tx.execute(UPSERT_LAST_CHECKED, params![destination.word(), at_ms])
             .map_err(db_error)?;
         // Returns only after the transaction is committed (NFR-33).

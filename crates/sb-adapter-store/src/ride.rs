@@ -1353,7 +1353,7 @@ impl RideLogPort for SqliteStore {
     fn open_ride(&mut self, header: &RideHeader) -> Result<(), PortError> {
         validate_header(header)?;
         let stamp = self.next_local_hlc()?;
-        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let tx = self.write_tx().map_err(db_error)?;
         insert_header(&tx, header)?;
         if let Some(hlc) = &stamp {
             record_local_change_in(
@@ -1376,7 +1376,7 @@ impl RideLogPort for SqliteStore {
         validate_header(header)?;
         validate_plan(header, plan)?;
         let stamp = self.next_local_hlc()?;
-        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let tx = self.write_tx().map_err(db_error)?;
         insert_header(&tx, header)?;
         insert_plan(&tx, &header.ride_id, plan)?;
         if let Some(hlc) = &stamp {
@@ -1408,7 +1408,7 @@ impl RideLogPort for SqliteStore {
             return Ok(Committed::new(ride.clone(), last));
         }
         let stamp = self.next_local_hlc()?;
-        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let tx = self.write_tx().map_err(db_error)?;
         insert_samples(&tx, ride, batch)?;
         if let Some(hlc) = &stamp {
             record_local_change_in(&tx, EntityKind::Ride, ride.as_str(), hlc, ChangeOp::Upsert)?;
@@ -1441,7 +1441,7 @@ impl RideLogPort for SqliteStore {
         validate_intervention(intervention)?;
         let columns = intervention_columns(intervention);
         let stamp = self.next_local_hlc()?;
-        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let tx = self.write_tx().map_err(db_error)?;
         tx.execute(
             INSERT_INTERVENTION,
             params![
@@ -1473,7 +1473,7 @@ impl RideLogPort for SqliteStore {
         }
         validate_gap(gap)?;
         let stamp = self.next_local_hlc()?;
-        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let tx = self.write_tx().map_err(db_error)?;
         tx.execute(
             INSERT_GAP,
             params![
@@ -1509,7 +1509,7 @@ impl RideLogPort for SqliteStore {
             )));
         }
         let stamp = self.next_local_hlc()?;
-        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let tx = self.write_tx().map_err(db_error)?;
         tx.execute(
             INSERT_CONNECTION_ENTRY,
             params![ride.as_str(), at_ms, entry.kind(), entry.fields_line(),],
