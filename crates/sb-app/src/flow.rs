@@ -1604,6 +1604,37 @@ fn note_connect_success_in(
         worked_before.push(device.clone());
     }
     devices.set_contention(device, None);
+    // A link the adapter took clears the connection-limit sentence (DEV-14).
+    devices.set_connection_limit(device, None);
+}
+
+/// Record the adapter's connection limit on the device line when `error` is a
+/// limit refusal (DEV-14, device report F4): the links observed right now —
+/// the ready devices other than this one — and the maximum the stack named,
+/// when it named one. Answers whether `error` was a limit refusal.
+///
+/// A limit refusal never raises or counts a contention note: the limit is the
+/// adapter's, never another program's, so a stale contention suspicion on the
+/// same line is cleared.
+fn note_connection_limit_in(
+    devices: &mut DeviceRegistry,
+    device: &DeviceId,
+    error: &PortError,
+) -> bool {
+    if error.failure_reason() != Some(sb_domain::DeviceFailure::OutOfSlots) {
+        return false;
+    }
+    let observed = devices
+        .entries()
+        .iter()
+        .filter(|entry| &entry.id != device && entry.state == DeviceState::Ready)
+        .count() as u32;
+    let max = error
+        .diagnostic_detail()
+        .and_then(sb_domain::ConnectionLimit::max_named_in);
+    devices.set_connection_limit(device, Some(sb_domain::ConnectionLimit::new(observed, max)));
+    devices.set_contention(device, None);
+    true
 }
 
 /// Field-level helper of [`SessionHost::note_connect_failure`].
@@ -1614,6 +1645,11 @@ fn note_connect_failure_in(
     device: &DeviceId,
     error: &PortError,
 ) {
+    // DEV-14 (F4): an adapter out of connection slots is no contention with
+    // another program and no "not answering" count.
+    if note_connection_limit_in(devices, device, error) {
+        return;
+    }
     if error.is_contention() {
         devices.set_contention(device, Some(BleContention::Busy));
         return;
@@ -2160,6 +2196,14 @@ impl SessionHost {
                 let _ = self
                     .devices
                     .transition(&device.id, DeviceState::Lost, at_epoch_ms);
+                if error.failure_reason() == Some(sb_domain::DeviceFailure::OutOfSlots) {
+                    // DEV-14 (F4): a full adapter is not retried — a second
+                    // attempt cannot clear the limit. The device stays `lost`,
+                    // the at-rest ladder is cleared and the operator frees a
+                    // link and connects again.
+                    self.clear_remembered_retry(&device.id);
+                    return Err(AppError::Port(error));
+                }
                 // DEV-11 + DEV-07 (device report F1): a remembered device that
                 // does not answer keeps the retried state and its own at-rest
                 // backoff ladder (1, 2, 4, 8 s, capped at 15 s) until it
@@ -2183,6 +2227,13 @@ impl SessionHost {
             &mut self.worked_before,
             device,
         );
+    }
+
+    /// Record an adapter connection-limit refusal on the device line (DEV-14,
+    /// device report F4) without touching the contention counters: the
+    /// pairing/add path writes no contention note, only the limit sentence.
+    pub(crate) fn note_connection_limit(&mut self, device: &DeviceId, error: &PortError) {
+        note_connection_limit_in(&mut self.devices, device, error);
     }
 
     /// Record one failed connect attempt (#286): an adapter-classified busy /

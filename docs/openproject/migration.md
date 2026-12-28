@@ -1,8 +1,8 @@
 # Moving the capabilities and features into OpenProject
 
 `work-packages.csv` in this folder is a complete, generated extract of the
-requirements document: **9 capabilities and 162 feature rows** (152 capability-table
-rows — 141 active, 11 withdrawn — plus the ten design features), one row each.
+requirements document: **9 capabilities and 164 feature rows** (154 capability-table
+rows — 143 active, 11 withdrawn — plus the ten design features), one row each.
 
 It is generated from `docs/requirements.md` — when the document changes, the CSV
 is regenerated with `python3 scripts/export-openproject.py`, never hand-edited. It

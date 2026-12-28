@@ -96,7 +96,7 @@ import {
   type SaveSettingsDto
 } from "../ipc";
 import { SbElement } from "../lib/element";
-import { contentionLabel } from "../lib/contention";
+import { deviceNoteLabel } from "../lib/contention";
 import {
   deviceRoleLabel,
   deviceStateBusy,
@@ -528,7 +528,7 @@ export class ScreenPreRideCheck extends SbElement {
       busy: deviceStateBusy(device.state)
     });
     item.append(row);
-    const note = contentionLabel(device.contention);
+    const note = deviceNoteLabel(device);
     if (note !== "") {
       const line = document.createElement("p");
       line.className = "sb-screen-pre-ride-check__device-note";

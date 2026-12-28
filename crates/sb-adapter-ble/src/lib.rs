@@ -698,6 +698,12 @@ pub use radio::{
 /// another program **may** be using it. It covers the refusals a held adapter
 /// or device reports across BlueZ/DBus, WinRT and CoreBluetooth.
 pub fn classify_contention(error_text: &str) -> Option<&'static str> {
+    // DEV-14 (F4): a controller out of connection slots is no contention with
+    // another program — the limit is the adapter's own. The one table below
+    // decides what a slot refusal is, so the two classifiers cannot disagree.
+    if classify_failure(error_text) == sb_domain::DeviceFailure::OutOfSlots {
+        return None;
+    }
     let text = error_text.to_ascii_lowercase();
     let has = |needle: &str| text.contains(needle);
     if has("permission denied")
@@ -732,7 +738,7 @@ pub fn classify_contention(error_text: &str) -> Option<&'static str> {
 /// another program's fault (F4).
 pub fn classify_failure(error_text: &str) -> sb_domain::DeviceFailure {
     use sb_domain::DeviceFailure;
-    const NEEDLES: [(&str, DeviceFailure); 38] = [
+    const NEEDLES: [(&str, DeviceFailure); 46] = [
         ("permission", DeviceFailure::PermissionDenied),
         ("not permitted", DeviceFailure::PermissionDenied),
         ("notpermitted", DeviceFailure::PermissionDenied),
@@ -751,6 +757,19 @@ pub fn classify_failure(error_text: &str) -> sb_domain::DeviceFailure {
         ("too many open files", DeviceFailure::OutOfSlots),
         ("max connections", DeviceFailure::OutOfSlots),
         ("maximum number of connections", DeviceFailure::OutOfSlots),
+        ("no free connection", DeviceFailure::OutOfSlots),
+        ("cannot hold another", DeviceFailure::OutOfSlots),
+        // DEV-14 (F4): a controller that is out of resources refuses another
+        // link in its own words — HCI "Connection Rejected due to Limited
+        // Resources" (0x0d), HCI "Memory Capacity Exceeded" (0x07), the
+        // BlueZ management status "No Resources" (0x07) and the kernel's
+        // socket-buffer exhaustion. None of them is another program's fault.
+        ("limited resources", DeviceFailure::OutOfSlots),
+        ("insufficient resources", DeviceFailure::OutOfSlots),
+        ("no resources", DeviceFailure::OutOfSlots),
+        ("memory capacity exceeded", DeviceFailure::OutOfSlots),
+        ("no buffer space", DeviceFailure::OutOfSlots),
+        ("enospc", DeviceFailure::OutOfSlots),
         ("no bluetooth adapter", DeviceFailure::NoAdapter),
         ("no adapter", DeviceFailure::NoAdapter),
         ("adapter not available", DeviceFailure::NoAdapter),
@@ -1548,6 +1567,19 @@ mod tests {
             ),
             ("No free connection slot", DeviceFailure::OutOfSlots),
             ("Too many connections", DeviceFailure::OutOfSlots),
+            // DEV-14 (F4): the controller's own out-of-resources wordings
+            // (HCI 0x09/0x0d/0x07, BlueZ mgmt 0x07, kernel ENOBUFS).
+            (
+                "ble: D-Bus error: org.bluez.Error.Failed: Connection limit exceeded",
+                DeviceFailure::OutOfSlots,
+            ),
+            (
+                "Connection Rejected due to Limited Resources",
+                DeviceFailure::OutOfSlots,
+            ),
+            ("No Resources", DeviceFailure::OutOfSlots),
+            ("Memory Capacity Exceeded", DeviceFailure::OutOfSlots),
+            ("No buffer space available", DeviceFailure::OutOfSlots),
             ("No Bluetooth adapter available", DeviceFailure::NoAdapter),
             ("NoAdapterAvailable", DeviceFailure::NoAdapter),
             ("Device not found", DeviceFailure::NotFound),
@@ -1587,6 +1619,19 @@ mod tests {
             classify_failure("No free connection slot"),
             DeviceFailure::OutOfSlots
         );
+        // DEV-14 (F4): the contention classifier answers nothing for any of
+        // them — the limit is the adapter's, not another program's.
+        for text in [
+            "Connection limit reached: resource busy",
+            "No free connection slot",
+            "org.bluez.Error.Failed: Connection limit exceeded",
+            "Connection Rejected due to Limited Resources",
+            "Memory Capacity Exceeded",
+        ] {
+            assert_eq!(classify_contention(text), None, "{text}");
+        }
+        // A plain busy answer about the adapter itself is still contention.
+        assert_eq!(classify_contention("Resource busy"), Some("adapter busy"));
     }
 
     #[test]

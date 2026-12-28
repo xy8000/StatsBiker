@@ -9,7 +9,7 @@ use sb_adapter_ble::{
     BleTrainer, FakeBehavior, FakeCharacteristicScript, FakePeripheralScript, FakeRadio, ftms,
     sensor,
 };
-use sb_domain::{DeviceId, DeviceState, GearLevel, Metric, SourceId, Watt};
+use sb_domain::{DeviceFailure, DeviceId, DeviceState, GearLevel, Metric, SourceId, Watt};
 use sb_ports::{BodyLocation, PortError, SampleTick, ScanCancel, SensorFacts, TrainerPort};
 
 fn watt(value: u16) -> Watt {
@@ -1126,4 +1126,95 @@ fn a_bluetooth_restart_rebuilds_the_radio_and_reconnects_with_the_target() {
         .expect("a reading after the restart");
     assert_eq!(tick.power, Some(watt(250)));
     assert_eq!(radio.writes().last().unwrap().value, vec![0x05, 250, 0]);
+}
+
+/// DEV-14 (F4): a third connect the controller refuses because it is out of
+/// connection slots answers the named `outOfSlots` reason — never "another
+/// program may be using it", never the raw stack text — and the refusal is
+/// permanent (no reconnect-able retry).
+#[test]
+fn a_third_connect_refused_for_no_connection_slot_answers_the_named_reason() {
+    let fake = FakeRadio::with_sensors();
+    let radio = fake.handle();
+    let mut port = BleTrainer::with_radio(Box::new(fake));
+    let trainer = DeviceId::new("ble-fake-kickr");
+    let strap = DeviceId::new("ble-fake-hr");
+    let meter = DeviceId::new("ble-fake-power");
+    port.connect(&trainer).expect("connect the trainer");
+    port.connect(&strap).expect("connect the strap");
+    radio.limit_connection_slots(2);
+
+    let error = port
+        .connect(&meter)
+        .expect_err("the controller refuses the third link");
+    let reason = error
+        .failure_reason()
+        .expect("a limit refusal answers the named reason");
+    assert_eq!(reason, DeviceFailure::OutOfSlots);
+    assert_eq!(reason.word(), "outOfSlots");
+    assert_eq!(reason.copy_key(), "screens.pair.reason.outOfSlots");
+    assert!(
+        error.is_permanent(),
+        "a full adapter is not retried (ERG-01): {error:?}"
+    );
+    assert!(
+        !error.is_contention(),
+        "the limit is the adapter's, never another program: {error:?}"
+    );
+    assert_eq!(error.to_string(), reason.sentence());
+    assert!(!error.to_string().contains("another program"), "{error}");
+    assert!(!error.to_string().contains("org.bluez"), "{error}");
+    let detail = error
+        .diagnostic_detail()
+        .expect("the stack text stays the diagnostic detail (PLT-25)");
+    assert!(detail.contains("Connection limit exceeded"), "{detail}");
+}
+
+/// DEV-14 (F4): a refused third connect leaves the first two links exactly as
+/// they are — both stay linked, the port stays `ready`, the radio is never
+/// reset and both links keep streaming.
+#[test]
+fn a_refused_third_connect_keeps_the_first_two_links_ready() {
+    let fake = FakeRadio::with_sensors();
+    let radio = fake.handle();
+    let mut port = BleTrainer::with_radio(Box::new(fake));
+    let trainer = DeviceId::new("ble-fake-kickr");
+    let strap = DeviceId::new("ble-fake-hr");
+    let meter = DeviceId::new("ble-fake-power");
+    port.connect(&trainer).expect("connect the trainer");
+    port.connect(&strap).expect("connect the strap");
+    radio.limit_connection_slots(2);
+
+    let error = port
+        .connect(&meter)
+        .expect_err("the controller refuses the third link");
+    assert_eq!(error.failure_reason(), Some(DeviceFailure::OutOfSlots));
+    assert_eq!(
+        port.linked_devices(),
+        vec![trainer.clone(), strap.clone()],
+        "the two live links are untouched"
+    );
+    assert_eq!(
+        port.state(),
+        DeviceState::Ready,
+        "the port still reads ready"
+    );
+    assert_eq!(radio.resets(), 0, "a limit refusal is no transport death");
+    assert_eq!(radio.connects(meter.as_str()), 0, "no link was opened");
+
+    // Both links still deliver their readings.
+    let mut sources = Vec::new();
+    for _ in 0..4 {
+        if let Ok(Some(tick)) = port.poll_sample(Duration::ZERO) {
+            sources.push(tick.source);
+        }
+    }
+    assert!(
+        sources.contains(&SourceId::new(trainer.clone(), Metric::Power)),
+        "the trainer keeps streaming: {sources:?}"
+    );
+    assert!(
+        sources.contains(&SourceId::new(strap.clone(), Metric::HeartRate)),
+        "the strap keeps streaming: {sources:?}"
+    );
 }

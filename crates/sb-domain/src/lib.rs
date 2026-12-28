@@ -16,6 +16,7 @@
 
 pub mod athlete_name;
 pub mod athlete_value;
+pub mod connection_limit;
 pub mod connection_log;
 pub mod content_hash;
 pub mod date;
@@ -55,6 +56,7 @@ pub use athlete_value::{
     AthleteValueConflict, AthleteValueDirection, AthleteValueNewer, AthleteValueSource,
     AthleteValueWinner, LocalAthleteValue, RemoteAthleteValue, compare_athlete_value, newer_of,
 };
+pub use connection_limit::ConnectionLimit;
 pub use connection_log::{CONNECTION_LOG_FORMAT_VERSION, ConnectionLogEntry, ConnectionLogEvent};
 pub use content_hash::content_hash;
 pub use date::{CalendarDate, months_before_epoch_ms};
