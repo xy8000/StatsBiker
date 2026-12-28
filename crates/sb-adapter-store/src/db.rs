@@ -524,6 +524,18 @@ impl SqliteStore {
         &mut self.conn
     }
 
+    /// Begin one write transaction with `BEGIN IMMEDIATE` (#282 R1, issue
+    /// 518): the write lock is taken up front, so a second connection's write
+    /// waits through `busy_timeout` for this transaction to commit instead of
+    /// a read-then-write transaction failing at once with `database is locked`
+    /// (`SQLITE_BUSY_SNAPSHOT`) after the other connection committed between
+    /// its read and its write. The sync engine runs its writes on its own
+    /// connections beside the session lane's, both on the one database file.
+    pub(crate) fn write_tx(&mut self) -> Result<Transaction<'_>, rusqlite::Error> {
+        self.conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+    }
+
     /// The database file this store is opened on (BE-69: the rollback works
     /// on the file beside the connection).
     pub(crate) fn path(&self) -> &Path {
@@ -937,6 +949,42 @@ mod tests {
         assert_eq!(*tables, 1, "migration 28's table exists when 36 runs");
         assert_eq!(files.len(), 1, "the run takes one backup: {files:?}");
         drop(store);
+        let _ = fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    /// Issue 518 / #282 R1: a store write transaction begins with
+    /// `BEGIN IMMEDIATE` — the write lock is held before its first write, so
+    /// the session lane and the sync engine (two connections to the one file)
+    /// wait for each other through `busy_timeout` instead of a read-then-write
+    /// transaction failing at once with `database is locked`
+    /// (`SQLITE_BUSY_SNAPSHOT`).
+    #[test]
+    fn a_write_transaction_holds_the_write_lock_before_its_first_write() {
+        let path = scratch_db("write-tx-immediate");
+        let mut store = SqliteStore::open(&path).expect("the store opens");
+        let other = Connection::open(&path).expect("the second connection opens");
+        other
+            .busy_timeout(Duration::from_millis(80))
+            .expect("the short wait sets");
+        let (begun_tx, begun_rx) = std::sync::mpsc::channel();
+        let holder = std::thread::spawn(move || {
+            let tx = store.write_tx().expect("the write transaction begins");
+            begun_tx.send(()).expect("the begin is signalled");
+            std::thread::sleep(Duration::from_millis(250));
+            tx.execute_batch("CREATE TABLE write_tx_probe (v INTEGER);")
+                .expect("the write runs inside the transaction");
+            tx.commit().expect("the transaction commits");
+        });
+        begun_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("the write transaction began");
+        assert!(
+            other.execute_batch("BEGIN IMMEDIATE;").is_err(),
+            "write_tx holds the write lock before its first write"
+        );
+        holder.join().expect("the holder thread finishes");
+        let _ = other.execute_batch("ROLLBACK;");
+        drop(other);
         let _ = fs::remove_dir_all(path.parent().unwrap());
     }
 }

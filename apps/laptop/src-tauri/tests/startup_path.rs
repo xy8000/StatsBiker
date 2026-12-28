@@ -335,7 +335,7 @@ fn the_start_reconnect_does_not_block_the_shell_start() {
     gate.wait_entered(test_budget(Duration::from_secs(5)));
     let command_started = Instant::now();
     let _ = shell.home_state().expect("home answers while connecting");
-    let _ = shell.devices_state();
+    let _ = shell.devices_state().expect("the devices state answers");
     let _ = shell.session_state();
     let answer_limit = test_budget(BLOCKED_CONNECT_ANSWER_LIMIT);
     let command_elapsed = command_started.elapsed();
@@ -640,7 +640,7 @@ fn a_ble_busy_refusal_is_shown_on_the_device_line() {
         Some("busy"),
         "the adapter's classification reaches the device line"
     );
-    let dto = shell.devices_state();
+    let dto = shell.devices_state().expect("the devices state answers");
     assert_eq!(
         dto.devices[0].line.contention,
         Some("busy"),

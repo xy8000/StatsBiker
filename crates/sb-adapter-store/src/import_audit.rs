@@ -47,7 +47,7 @@ const UPSERT_WATERMARK: &str = "INSERT INTO import_state \
 impl ImportAuditPort for SqliteStore {
     fn append_import_audit(&mut self, entry: &ImportAuditEntry) -> Result<(), PortError> {
         validate_entry(entry)?;
-        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let tx = self.write_tx().map_err(db_error)?;
         tx.execute(
             INSERT_AUDIT_ROW,
             params![
@@ -103,7 +103,7 @@ impl ImportAuditPort for SqliteStore {
         at_ms: i64,
     ) -> Result<(), PortError> {
         require_pull_source(destination)?;
-        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let tx = self.write_tx().map_err(db_error)?;
         tx.execute(
             UPSERT_WATERMARK,
             params![destination.word(), last_activity_started_at_epoch_ms, at_ms],

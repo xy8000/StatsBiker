@@ -79,15 +79,31 @@ fn the_default_shell_surface_answers_the_whole_use_case_set() {
     let (dir, shell, clock) = world("surface");
 
     // Host and lifecycle reads.
-    let _host = shell.host_capabilities();
+    let _host = shell
+        .host_capabilities()
+        .expect("the host capabilities answer");
     let _ = shell.session_state();
     assert!(!shell.tick_thread_running() || shell.tick_thread_running());
-    assert!(shell.reconnect_attempts().is_empty());
-    assert!(shell.gaps().is_empty());
-    assert!(shell.connection_log().is_empty());
-    shell.note_os_suspended();
-    shell.note_os_resumed();
-    let _ = shell.stack_suspended();
+    assert!(
+        shell
+            .reconnect_attempts()
+            .expect("the reconnect attempts answer")
+            .is_empty()
+    );
+    assert!(shell.gaps().expect("the ride gaps answer").is_empty());
+    assert!(
+        shell
+            .connection_log()
+            .expect("the connection log answers")
+            .is_empty()
+    );
+    shell
+        .note_os_suspended()
+        .expect("the OS suspension note answers");
+    shell
+        .note_os_resumed()
+        .expect("the OS suspension note answers");
+    let _ = shell.stack_suspended().expect("the stack state answers");
 
     // The pre-ride and settings reads before a ride.
     let home = shell.home_state().expect("home answers");
@@ -125,7 +141,9 @@ fn the_default_shell_surface_answers_the_whole_use_case_set() {
     let set_ftp = shell.set_ftp(230).expect("FTP steps in the pre-ride");
     assert_eq!(set_ftp.ftp_w, 230);
 
-    let priority = shell.source_priority();
+    let priority = shell
+        .source_priority()
+        .expect("the source priority answers");
     assert!(priority.order(sb_domain::Metric::Power).is_empty());
     let _reordered = shell
         .set_source_priority("power", &["fake-kickr".to_owned()])
@@ -195,7 +213,7 @@ fn the_default_shell_surface_answers_the_whole_use_case_set() {
     // Pairing through the trainer shortcut, then the device registry.
     let paired = shell.pair_trainer(50).expect("the fake trainer pairs");
     assert!(!paired.device_id.is_empty());
-    let devices = shell.devices_state();
+    let devices = shell.devices_state().expect("the devices state answers");
     assert!(!devices.devices.is_empty());
     assert!(
         shell.set_device_role(&paired.device_id, "bogus").is_err(),
@@ -203,7 +221,7 @@ fn the_default_shell_surface_answers_the_whole_use_case_set() {
     );
     let _ = shell.set_device_role(&paired.device_id, "power");
     let _ = shell.connect_device(&paired.device_id);
-    let _ = shell.device_readings();
+    let _ = shell.device_readings().expect("the device readings answer");
     let _ = shell.pair_device(&paired.device_id);
 
     // The planned ride, start to finish.

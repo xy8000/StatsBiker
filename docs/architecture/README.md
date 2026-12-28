@@ -411,6 +411,7 @@ Exit code 0 prints `PASS — N crates, M dependency edges, 7 rules`; anything el
 - **Penpot is offline since 2026-12-20.** The chart tokens in `docs/design-system/tokens.json` and the series values are maintained by hand; `scripts/check-tokens.py` cannot compare against the live catalogue until it is back. The component contract is a read of 2026-12-16.
 - **`sb-adapter-store` baseline text** and other requirement-ID references in old prose may lag the requirement set; requirements IDs are stable, their text is not restated here.
 - **Unverified:** no automated consumer checks the relative links in this directory (the link check is manual/scripted during reviews). `sb-adapter-bridge`, `sb-shell-tv` and `sb-shell-node` have no manifests; only their reservation is recorded.
+- **Session lane still does local file I/O for the backup, restore, export and schema-rollback jobs.** The sync, import and credential-probe HTTP passes moved to the sync engine and lane calls are bounded to 15 s with the blocking job named (`crates/sb-shell-core/src/service.rs`, `Lane::call`, issue 518), but a large backup/restore copy runs on the session lane and can reach that limit; move it to its own lane if a stall report ever names it.
 
 ## 12. Glossary
 

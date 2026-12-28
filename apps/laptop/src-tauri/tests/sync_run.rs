@@ -175,6 +175,22 @@ fn wait_until_queue_empty(shell: &Shell) -> sb_ipc::SyncStatusDto {
     }
 }
 
+/// Wait until the fake server has answered `count` requests: the runner's
+/// pass uploads and then runs the due remote-check read on the sync engine
+/// (off the session lane, issue 518), so the queue can read empty before that
+/// GET arrives.
+fn wait_until_requests(server: &FakeIntervalsServer, count: usize) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while server.request_count() < count {
+        assert!(
+            Instant::now() < deadline,
+            "expected {count} requests, the server saw {}",
+            server.request_count()
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 /// Script the unchanged single-activity read of one stored ride (BE-65): the
 /// facts the upload wrote, read from the stored record — the plan's workout
 /// name (`Free ride` for a free ride), the ride's own start and the export
@@ -304,6 +320,7 @@ fn finishing_a_ride_with_ride_upload_on_syncs_it_through_the_runner_and_fills_th
     shell.start_sync_runner();
     assert!(shell.sync_thread_running());
     let status = wait_until_queue_empty(&shell);
+    wait_until_requests(&server, 2);
     assert_eq!(status.state, "synced");
     assert_eq!(status.queued_count, 0);
     assert_eq!(status.queued_count, 0);
@@ -415,6 +432,7 @@ fn a_queued_ride_uploads_after_a_restart_with_its_original_start_and_same_extern
     script_unchanged_ride(&server, "i55751784", &dir, &ride_id);
     second.start_sync_runner();
     let status = wait_until_queue_empty(&second);
+    wait_until_requests(&server, 2);
     assert_eq!(status.state, "synced");
     assert_eq!(status.conflict_count, 0);
     assert_eq!(

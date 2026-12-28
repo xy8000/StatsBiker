@@ -512,7 +512,9 @@ fn the_capability_read_still_answers_beside_the_setup_surface() {
     });
     let shell = Shell::from_runtime(runtime_in(&dir, &probe), SLOW_TICK).expect("the shell opens");
     assert_eq!(
-        shell.host_capabilities(),
+        shell
+            .host_capabilities()
+            .expect("the host capabilities answer"),
         HostCapabilities {
             ble: true,
             ant: false,

@@ -58,7 +58,7 @@ impl SyncCredentialsPort for SqliteStore {
         // A corrupt stored row is refused before any write, so a refused call
         // changes nothing (`sync_switches`' rule).
         let _ = read_credential(self.conn(), destination)?;
-        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let tx = self.write_tx().map_err(db_error)?;
         tx.execute(
             UPSERT_CREDENTIAL,
             params![destination.word(), secret_ref, last_four, at_ms],
@@ -80,7 +80,7 @@ impl SyncCredentialsPort for SqliteStore {
         let Some(_record) = read_credential(self.conn(), destination)? else {
             return Err(no_record(destination));
         };
-        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let tx = self.write_tx().map_err(db_error)?;
         let changed = tx
             .execute(MARK_REJECTED, params![destination.word()])
             .map_err(db_error)?;
@@ -93,7 +93,7 @@ impl SyncCredentialsPort for SqliteStore {
     }
 
     fn clear_credential_record(&mut self, destination: SyncDestination) -> Result<(), PortError> {
-        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let tx = self.write_tx().map_err(db_error)?;
         tx.execute(CLEAR_CREDENTIAL, params![destination.word()])
             .map_err(db_error)?;
         tx.commit().map_err(db_error)?;

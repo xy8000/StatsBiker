@@ -117,7 +117,7 @@ impl SyncQueuePort for SqliteStore {
         queued_at_ms: i64,
         content_hash: &str,
     ) -> Result<(), PortError> {
-        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let tx = self.write_tx().map_err(db_error)?;
         let existing_state = tx
             .query_row(
                 "SELECT state FROM ride_sync_state WHERE ride_id = ?1 AND destination = ?2",
@@ -194,7 +194,7 @@ impl SyncQueuePort for SqliteStore {
         attempt: u32,
         at_ms: i64,
     ) -> Result<(), PortError> {
-        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let tx = self.write_tx().map_err(db_error)?;
         let changed = tx
             .execute(
                 "UPDATE sync_queue SET attempts = MAX(attempts + 1, ?3), state = 'uploading' \
@@ -224,7 +224,7 @@ impl SyncQueuePort for SqliteStore {
         remote_id: &str,
         at_ms: i64,
     ) -> Result<(), PortError> {
-        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let tx = self.write_tx().map_err(db_error)?;
         let existing = tx
             .query_row(
                 "SELECT state, remote_id, uploaded_at_epoch_ms FROM ride_sync_state \
@@ -299,7 +299,7 @@ impl SyncQueuePort for SqliteStore {
         failure: &SyncFailure<'_>,
     ) -> Result<(), PortError> {
         let scrubbed = failure.error_text.map(redact_credentials);
-        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let tx = self.write_tx().map_err(db_error)?;
         let changed = tx
             .execute(
                 "UPDATE sync_queue SET attempts = ?3, next_attempt_at_ms = ?4, state = 'failed' \
@@ -346,7 +346,7 @@ impl SyncQueuePort for SqliteStore {
         at_ms: i64,
     ) -> Result<(), PortError> {
         let scrubbed = error_text.map(redact_credentials);
-        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let tx = self.write_tx().map_err(db_error)?;
         // The queue row stays queued with no next attempt: the destination's
         // `rejected` credential stops the attempts, and replacing the key
         // resumes the same row (SYNC-09).
@@ -391,7 +391,7 @@ impl SyncQueuePort for SqliteStore {
         at_ms: i64,
     ) -> Result<(), PortError> {
         let remote_missing = i64::from(reason == SyncConflictReason::RemoteMissing);
-        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let tx = self.write_tx().map_err(db_error)?;
         let existing: Option<Option<i64>> = tx
             .query_row(
                 "SELECT resolved_at_ms FROM ride_sync_conflicts \
@@ -526,7 +526,7 @@ impl SyncQueuePort for SqliteStore {
         choice: ConflictResolution,
         at_ms: i64,
     ) -> Result<(), PortError> {
-        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let tx = self.write_tx().map_err(db_error)?;
         let changed = tx
             .execute(
                 "UPDATE ride_sync_conflicts SET resolved_at_ms = ?3, resolution = ?4 \
@@ -551,7 +551,7 @@ impl SyncQueuePort for SqliteStore {
         choice: ConflictResolution,
         at_ms: i64,
     ) -> Result<(), PortError> {
-        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let tx = self.write_tx().map_err(db_error)?;
         // One transaction for the decision and the state it settles: a
         // refused or failed state move rolls the conflict resolution back.
         let changed = tx
@@ -693,7 +693,7 @@ impl SyncQueuePort for SqliteStore {
         ride_id: &RideId,
         destination: SyncDestination,
     ) -> Result<(), PortError> {
-        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let tx = self.write_tx().map_err(db_error)?;
         tx.execute(
             "DELETE FROM sync_queue WHERE ride_id = ?1 AND destination = ?2",
             params![ride_id.as_str(), destination.word()],
@@ -708,7 +708,7 @@ impl SyncQueuePort for SqliteStore {
         ride_id: &RideId,
         destination: SyncDestination,
     ) -> Result<(), PortError> {
-        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let tx = self.write_tx().map_err(db_error)?;
         for statement in [
             "DELETE FROM sync_queue WHERE ride_id = ?1 AND destination = ?2",
             "DELETE FROM ride_sync_state WHERE ride_id = ?1 AND destination = ?2",
@@ -730,7 +730,7 @@ impl SyncQueuePort for SqliteStore {
         content_hash: &str,
         at_ms: i64,
     ) -> Result<(), PortError> {
-        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let tx = self.write_tx().map_err(db_error)?;
         // The queue row goes back to `queued` with zero attempts and no wait
         // (D-V4-10); an existing row keeps its original `queued_at_ms`.
         tx.execute(
@@ -787,7 +787,7 @@ impl SyncQueuePort for SqliteStore {
 
     fn audit_append(&mut self, entry: &SyncAuditEntry) -> Result<(), PortError> {
         let scrubbed = entry.error_text.as_deref().map(redact_credentials);
-        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let tx = self.write_tx().map_err(db_error)?;
         tx.execute(
             INSERT_AUDIT_ROW,
             params![

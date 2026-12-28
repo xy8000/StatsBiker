@@ -73,11 +73,12 @@ use sb_ipc::{
     sync_probe_dto, sync_status_dto, sync_switches_from,
 };
 use sb_ports::{
-    AppExitPort, AthleteSettings, AthleteValueDirection, ClusterServicePort, ErrorReportPort,
-    HistoryRange, HistorySort, HostCapabilities, ImportedTemplatePort, OsRadioSignal, PortError,
-    RememberedDevice, RideLogPort, RideRecordingPort, ScanCancel, ScreenAwakePort, Secret,
-    SetupPermissionRow, SyncDestination, SyncQueuePort, SyncRemoteCheckPort, SyncSwitchKind,
-    SyncSwitchesPort, TrainerGearWattsPort, UploadPort, UploadReport,
+    AppExitPort, AthleteSettings, AthleteValueDirection, ClockPort, ClusterServicePort,
+    ErrorReportPort, HistoryRange, HistorySort, HostCapabilities, ImportedTemplatePort,
+    KeystoreAvailability, OsRadioSignal, PortError, RememberedDevice, RideLogPort,
+    RideRecordingPort, ScanCancel, ScreenAwakePort, Secret, SecretPort, SetupPermissionRow,
+    SyncDestination, SyncQueuePort, SyncRemoteCheckPort, SyncSwitchKind, SyncSwitchesPort,
+    TrainerGearWattsPort, UploadPort, UploadReport,
 };
 
 use crate::clock::{local_backup_stamp, local_date, local_stamp};
@@ -163,30 +164,11 @@ struct ShellInner {
     published: Arc<Mutex<SessionStateDto>>,
     /// The I/O edge the lane submits tickets and reconnect jobs to.
     io: Arc<Io>,
-    /// The injected upload port of the offline proof (BE-75, PLT-05, D-V4-15):
-    /// `None` in production, where every upload path builds the Intervals.icu
-    /// client at `Runtime::upload_base_url`; `Some(double)` when the shell was
-    /// built through [`Shell::from_runtime_with_upload`], so a test wires the
-    /// sync-port double whose `upload` panics if called (or counts the calls).
-    upload: Option<Box<dyn UploadPort + Send>>,
     /// The error-report directory behind the diagnostics crash section
     /// (PLT-10, DSN-09): `<data-dir>/errors` in production, an
     /// `sb_testkit::InMemoryErrorReports` in the shell tests that prove the
     /// section without a file system.
     error_reports: Arc<dyn ErrorReportPort + Send + Sync>,
-}
-
-/// Pick the upload port of one shell call (BE-75, PLT-05, D-V4-15): the
-/// injected sync-port double when the shell has one, else the destination's
-/// real client (`SyncUploads::port`, one `UploadPort` per destination, BE-80).
-fn pick_upload<'a>(
-    injected: &'a Option<Box<dyn UploadPort + Send>>,
-    real: &'a dyn UploadPort,
-) -> &'a dyn UploadPort {
-    match injected.as_deref() {
-        Some(double) => double,
-        None => real,
-    }
 }
 
 /// The service the command surface forwards to. Cheap to clone: every method
@@ -196,9 +178,14 @@ fn pick_upload<'a>(
 pub struct Shell {
     /// Dropped before `lane` so the timer stops before the lane shuts down.
     tick: Arc<TickControl>,
-    /// The `sb-sync` runner thread (BE-62); dropped before `lane` for the
-    /// same reason — it calls the lane and must stop first.
+    /// The `sb-sync` runner thread (BE-62); dropped before the engine and
+    /// the lane for the same reason — it drives the engine and must stop
+    /// first.
     sync_runner: Arc<SyncRunner>,
+    /// The sync engine thread (issue 518): every blocking sync, import and
+    /// credential-probe pass runs there, never on the session lane, so a
+    /// 30 s HTTP timeout can never hold up a boot read (the F1 start hang).
+    sync_engine: Arc<SyncEngine>,
     lane: Arc<Lane>,
     /// The latest snapshot, published by the lane. `session_state` returns a
     /// clone of this and never touches the lane or the trainer.
@@ -2099,134 +2086,18 @@ impl ShellInner {
         Ok(lines)
     }
 
-    /// The one-shot upload seam (BE-57, SYNC-01, SYNC-03): build the upload
-    /// client over the runtime's base URL, render the stored ride's FIT
-    /// through the export adapter and call BE-56's `upload_finalised_ride` use
-    /// case — switches, ride gate, `external_id`, bytes and outcome mapping all
-    /// live in that use case. The store is the ride log, the history and the
-    /// switch port at once. One call is one attempt: no queue, no state, no
-    /// retry (the runner of BE-62 builds on this seam). A switch-off refusal
-    /// is the non-retryable `ErrorDto` and makes zero requests.
-    pub(crate) fn upload_ride_once(
-        &mut self,
-        ride_id: &str,
-        api_key: &Secret,
-    ) -> Result<UploadReport, ErrorDto> {
-        let runtime = &self.runtime;
-        let uploads = SyncUploads::for_runtime(runtime);
-        let files = sb_adapter_export::RideFiles::new();
-        // BE-75, PLT-05: the injected port double when the shell carries one.
-        let Some(intervals) = uploads.port(SYNC_DESTINATION) else {
-            return Err(to_error(&AppError::Port(sb_ports::PortError::Unavailable(
-                "the intervals destination has an upload client",
-            ))));
-        };
-        let port = pick_upload(&self.upload, intervals);
-        upload_finalised_ride(
-            SYNC_DESTINATION,
-            &runtime.log,
-            &runtime.log,
-            &runtime.log,
-            &runtime.log,
-            &files,
-            port,
-            ride_id,
-            api_key,
-        )
-        .map_err(|error| to_error(&error))
-    }
-
     // --- The sync surface (BE-62, SYNC-01/02/06/07/09, RC-11) --------------
-
-    /// The Garmin Connect import run (BE-83, SYNC-10) over the shell's own
-    /// store, keystore and the `GarminConnect` client pointed at the Garmin
-    /// destination's base URL ([`Runtime::destination_base_url`]): one run of
-    /// `sb_app::run_import` against the pull-only destination. No Tauri
-    /// command and no screen in this card — the command surface and the
-    /// `importing` state belong to the import's own extension card; a test
-    /// drives this seam over the fake server.
-    ///
-    /// The run reads the Garmin switch row and the Garmin credential record
-    /// (`statsbiker.sync.garmin`) first: off or unconfigured makes zero
-    /// requests. The credential record and the import audit log go through
-    /// two further WAL connections and the ride log (insert-only) through
-    /// another, so the borrows are clean; the switch row is read from the main
-    /// connection.
-    pub(crate) fn import_now(&mut self) -> Result<ImportRunReport, ErrorDto> {
-        let now_ms = self.runtime.clock.epoch_millis() as i64;
-        let runtime = &self.runtime;
-        let source = sb_adapter_sync::GarminConnect::new(
-            runtime.destination_base_url(SyncDestination::Garmin),
-        );
-        let mut records = self.sync_store.reopen().map_err(port_error)?;
-        let mut audit = self.sync_store.reopen().map_err(port_error)?;
-        let mut log = runtime.log.reopen().map_err(port_error)?;
-        let mut ports = sb_app::ImportRunPorts {
-            switches: &runtime.log,
-            records: &mut records,
-            secrets: runtime.secrets.as_ref(),
-            source: &source,
-            audit: &mut audit,
-            log: &mut log,
-        };
-        sb_app::run_import(&mut ports, now_ms).map_err(|error| to_error(&error))
-    }
-
-    /// The Intervals.icu structured-workout import run (BE-86, SYNC-17): one
-    /// run of `sb_app::run_workout_import` over the shell's own store, keystore,
-    /// the template folder (`<data-dir>/workouts/`, which carries the import
-    /// provenance in each imported template's file) and the `IntervalsUpload`
-    /// client pointed at the intervals destination's base URL
-    /// ([`Runtime::destination_base_url`]). No Tauri command and no screen in
-    /// this card — UI-50 owns the library rows and the refused-count dialog; a
-    /// service test drives this seam over the fake server.
-    ///
-    /// The run reads the intervals switch row first: `template/library
-    /// download` off makes zero requests and adds nothing. The credential
-    /// record and the append-only audit log go through two further WAL
-    /// connections so the borrows are clean; the switch row is read from the
-    /// main connection.
-    pub(crate) fn import_workouts_now(&mut self) -> Result<sb_app::WorkoutImportRun, ErrorDto> {
-        let now_ms = self.runtime.clock.epoch_millis() as i64;
-        let data_dir = self.store_data_dir()?;
-        let run = {
-            let ShellInner {
-                runtime,
-                sync_store,
-                ..
-            } = self;
-            let source = sb_adapter_sync::IntervalsUpload::new(
-                runtime.destination_base_url(SyncDestination::Intervals),
-            );
-            let folder =
-                TemplateFolder::open_in_data_dir(&data_dir, &runtime.log).map_err(port_error)?;
-            let mut records = sync_store.reopen().map_err(port_error)?;
-            let mut audit = sync_store.reopen().map_err(port_error)?;
-            let mut ports = sb_app::WorkoutImportPorts {
-                switches: &runtime.log,
-                records: &mut records,
-                secrets: runtime.secrets.as_ref(),
-                source: &source,
-                library: &folder,
-                audit: &mut audit,
-            };
-            sb_app::run_workout_import(&mut ports, now_ms).map_err(|error| to_error(&error))?
-        };
-        // UI-50: the library read right after the run is the one that shows
-        // the imported templates and a `source removed` mark — reload the
-        // library from the template folder so the chooser lists them without a
-        // restart. A running ride is never rebuilt.
-        self.reload_library_after_import(&data_dir)?;
-        Ok(run)
-    }
 
     /// Reload the in-memory library from the template folder after an import
     /// run (SYNC-17, UI-50), and refresh the §8.6 pre-selection when no ride
     /// is running — the same refresh `restore_starter_workouts` does. A
-    /// running ride keeps its plan and its host untouched (BE-85's rule).
-    fn reload_library_after_import(&mut self, data_dir: &Path) -> Result<(), ErrorDto> {
+    /// running ride keeps its plan and its host untouched (BE-85's rule). The
+    /// import itself ran on the sync engine (issue 518); this reload holds no
+    /// network call and stays on the lane.
+    pub(crate) fn reload_library_after_import(&mut self) -> Result<(), ErrorDto> {
+        let data_dir = self.store_data_dir()?;
         let folder =
-            TemplateFolder::open_in_data_dir(data_dir, &self.runtime.log).map_err(port_error)?;
+            TemplateFolder::open_in_data_dir(&data_dir, &self.runtime.log).map_err(port_error)?;
         let library = sb_app::WorkoutLibrary::load(&folder).map_err(|error| to_error(&error))?;
         self.runtime.library = library;
         if self.host.state() != SessionState::Running {
@@ -2237,57 +2108,11 @@ impl ShellInner {
         Ok(())
     }
 
-    /// The athlete-value sync (BE-84, SYNC-15, NFR-45): one run of
-    /// `sb_app::sync_athlete_values` over the shell's store, keystore and the
-    /// `IntervalsUpload` client pointed at the intervals destination's base
-    /// URL ([`Runtime::destination_base_url`]). No Tauri command and no screen
-    /// in this card — the direction control and the proposal dialog are UI-49;
-    /// a service test drives this seam over the fake server.
-    ///
-    /// The run reads the direction and the destination's `metadata` switch
-    /// first (off or switch off → zero requests), then the credential record
-    /// and the keystore key. A remote value only ever arrives as a proposal:
-    /// the stored FTP is read and never written by this call.
-    pub(crate) fn sync_athlete_values(&mut self) -> Result<sb_app::ValueSyncReport, ErrorDto> {
-        let now_ms = self.runtime.clock.epoch_millis() as i64;
-        let client = sb_adapter_sync::IntervalsUpload::new(
-            self.runtime
-                .destination_base_url(SyncDestination::Intervals),
-        );
-        let mut values_store = self.sync_store.reopen().map_err(port_error)?;
-        let ShellInner {
-            runtime,
-            sync_store,
-            ..
-        } = self;
-        let mut ports = sb_app::ValueSyncPorts {
-            switches: &runtime.log,
-            records: &mut *sync_store,
-            values: &mut values_store,
-            settings: &runtime.log,
-            secrets: runtime.secrets.as_ref(),
-            client: &client,
-        };
-        sb_app::sync_athlete_values(&mut ports, sb_app::ATHLETE_VALUE_DESTINATION, now_ms)
-            .map_err(|error| to_error(&error))
-    }
-
-    /// The athlete-value state (BE-84, SYNC-15, NFR-45): the direction, the
-    /// athlete record, the proposal on the table and the conflict statement of
-    /// the intervals destination. Nothing is written and no request is made.
+    /// `athlete_value_state` (BE-84, SYNC-15): the direction, the athlete
+    /// record, the proposal on the table and the conflict statement of the
+    /// intervals destination. Nothing is written and no request is made.
     pub(crate) fn athlete_value_state(&mut self) -> Result<sb_app::AthleteValueState, ErrorDto> {
-        let ShellInner {
-            runtime,
-            sync_store,
-            ..
-        } = self;
-        sb_app::athlete_value_state(
-            &runtime.log,
-            &runtime.log,
-            &*sync_store,
-            sb_app::ATHLETE_VALUE_DESTINATION,
-        )
-        .map_err(|error| to_error(&error))
+        athlete_value_state_of(&self.runtime.log, &self.sync_store)
     }
 
     /// `set_athlete_value_direction` (BE-84, SYNC-15): write the direction
@@ -2362,20 +2187,6 @@ impl ShellInner {
         Ok(athlete_values_dto(&state))
     }
 
-    /// The Garmin Connect destination's record (UI-49, SYNC-10; BE-83): the
-    /// pull-only destination's state word, the last import run's instant and
-    /// its counts, read from the stored Garmin credential record and the
-    /// append-only import audit log. No request and no write.
-    pub(crate) fn garmin_import_state(&mut self) -> Result<sb_app::GarminImportView, ErrorDto> {
-        let ShellInner {
-            runtime,
-            sync_store,
-            ..
-        } = self;
-        sb_app::garmin_import_state(&*sync_store, runtime.secrets.as_ref(), &*sync_store)
-            .map_err(|error| to_error(&error))
-    }
-
     /// `sync_status {}` (BE-62, SYNC-07, SYNC-09): the destination's status
     /// view over the stored switches, credential record (checked against the
     /// keystore), queue rows, audit log and the ride log's workout names,
@@ -2384,45 +2195,14 @@ impl ShellInner {
     /// outbound destination — Intervals.icu and Strava), the Strava
     /// destination's field mapping with its `3 of 4` count (UI-48, SYNC-12),
     /// the athlete-value read (UI-49, SYNC-15) and the Garmin Connect record
-    /// (UI-49, SYNC-10).
+    /// (UI-49, SYNC-10). No request is made; the read stays on the lane.
     pub(crate) fn sync_status(&mut self) -> Result<SyncStatusDto, ErrorDto> {
-        let mapping = self.field_mapping_of(SyncDestination::Strava)?;
-        let values = self.athlete_value_state()?;
-        let garmin = self.garmin_import_state()?;
-        let view = {
-            let ShellInner {
-                runtime,
-                sync_store,
-                ..
-            } = self;
-            sb_app::sync_status(
-                &*sync_store,
-                &*sync_store,
-                &*sync_store,
-                runtime.secrets.as_ref(),
-                &runtime.log,
-            )
-            .map_err(|error| to_error(&error))?
-        };
-        let extras = StatusExtras {
-            field_mapping: Some(&mapping),
-            athlete_values: Some(&values),
-            garmin_import: Some(&garmin),
-        };
-        Ok(sync_status_dto(&view, &extras))
-    }
-
-    /// One destination's stored field mapping (UI-48, SYNC-12; BE-81) through
-    /// the app use case; a destination with no stored row reads as the drawn
-    /// DSN-07 defaults (Name on, Description off, Privacy on, Sport type on).
-    fn field_mapping_of(
-        &mut self,
-        destination: SyncDestination,
-    ) -> Result<sb_app::FieldMapping, ErrorDto> {
-        let ShellInner { sync_store, .. } = self;
-        sb_app::FieldMappingSettings::new(&mut *sync_store)
-            .field_mapping(destination)
-            .map_err(|error| to_error(&error))
+        let ShellInner {
+            runtime,
+            sync_store,
+            ..
+        } = self;
+        sync_status_of(&runtime.log, sync_store, runtime.secrets.as_ref())
     }
 
     /// `set_field_mapping { destination, field, enabled }` (UI-48, SYNC-12;
@@ -2445,83 +2225,6 @@ impl ShellInner {
             .set_field_by_word(destination, field, enabled)
             .map_err(|error| to_error(&error))?;
         Ok(field_mapping_dto(&stored))
-    }
-
-    /// `probe_credential { destination }` (Operator finding V17-3,
-    /// 2026-12-25; #455): one lightweight authenticated read of `destination`
-    /// with its stored key — Intervals.icu's athlete read, Strava's
-    /// `GET /api/v3/athlete` bearer check, Garmin Connect's Personal API key
-    /// token exchange. No ride is uploaded and no state is written except
-    /// `destination`'s `rejected` credential word on a 401/403
-    /// (`sb_app::probe_credential_for`). Answers the status read right after
-    /// the probe, the outcome word (`accepted`, `rejected`, `failed`), the
-    /// HTTP status and the redacted reason — never the key.
-    pub(crate) fn probe_credential(&mut self, destination: &str) -> Result<SyncProbeDto, ErrorDto> {
-        let destination = parse_sync_destination(destination)?;
-        let view = {
-            let ShellInner {
-                runtime,
-                sync_store,
-                ..
-            } = self;
-            let base_url = runtime.destination_base_url(destination);
-            match destination {
-                SyncDestination::Intervals => {
-                    let probe = sb_adapter_sync::IntervalsUpload::new(base_url);
-                    let ports = sb_app::CredentialProbePorts {
-                        records: &mut *sync_store,
-                        secrets: runtime.secrets.as_ref(),
-                        probe: &probe,
-                    };
-                    sb_app::probe_credential_for(destination, ports)
-                        .map_err(|error| to_error(&error))?
-                }
-                SyncDestination::Strava => {
-                    let probe = sb_adapter_sync::StravaUpload::new(base_url);
-                    let ports = sb_app::CredentialProbePorts {
-                        records: &mut *sync_store,
-                        secrets: runtime.secrets.as_ref(),
-                        probe: &probe,
-                    };
-                    sb_app::probe_credential_for(destination, ports)
-                        .map_err(|error| to_error(&error))?
-                }
-                SyncDestination::Garmin => {
-                    let probe = sb_adapter_sync::GarminConnect::new(base_url);
-                    let ports = sb_app::CredentialProbePorts {
-                        records: &mut *sync_store,
-                        secrets: runtime.secrets.as_ref(),
-                        probe: &probe,
-                    };
-                    sb_app::probe_credential_for(destination, ports)
-                        .map_err(|error| to_error(&error))?
-                }
-            }
-        };
-        let mapping = self.field_mapping_of(SyncDestination::Strava)?;
-        let values = self.athlete_value_state()?;
-        let garmin = self.garmin_import_state()?;
-        let status = {
-            let ShellInner {
-                runtime,
-                sync_store,
-                ..
-            } = self;
-            sb_app::sync_status(
-                &*sync_store,
-                &*sync_store,
-                &*sync_store,
-                runtime.secrets.as_ref(),
-                &runtime.log,
-            )
-            .map_err(|error| to_error(&error))?
-        };
-        let extras = StatusExtras {
-            field_mapping: Some(&mapping),
-            athlete_values: Some(&values),
-            garmin_import: Some(&garmin),
-        };
-        Ok(sync_probe_dto(&view, &status, &extras))
     }
 
     /// `set_sync_switch { kind, enabled }` (BE-62, SYNC-16, D-V4-8): write one
@@ -2672,36 +2375,6 @@ impl ShellInner {
         self.sync_status()
     }
 
-    /// `sync_now {}` (BE-62, SYNC-06, SYNC-07): attempt every queued ride of
-    /// the destination at once regardless of its wait, with actor `manual` on
-    /// the audit rows. The switch (Q51 = a) and the credential rules still
-    /// hold. A 401/403 persists the rejected credential word. Answers the
-    /// status after the run.
-    pub(crate) fn sync_now(&mut self) -> Result<SyncStatusDto, ErrorDto> {
-        let now_ms = self.runtime.clock.epoch_millis() as i64;
-        self.run_sync(now_ms, SyncRunKind::All)?;
-        self.sync_status()
-    }
-
-    /// `repair_ride { rideId }` (BE-64, SYNC-08): the manual re-sync and
-    /// repair of one ride at the destination. `sb_app::repair` gates the ride
-    /// (an unknown, unfinished or tombstoned ride is the non-retryable
-    /// `RideNotFound`; a merged duplicate `RideMerged`), resets the backoff
-    /// (`attempts = 0`, no wait), queues a never-uploaded finalised ride,
-    /// appends one audit row with actor `manual` and attempts the upload at
-    /// once from the stored record — the same `external_id` on every repair,
-    /// so a repeat answers all-dups and leaves one remote activity, and a ride
-    /// after a `remoteMissing` conflict records its new remote id. The
-    /// switch-off (Q51 = a) and credential rules still hold: nothing is queued
-    /// and no request is made. A 401/403 persists the rejected credential
-    /// word. Answers the status after.
-    pub(crate) fn repair_ride(&mut self, ride_id: &str) -> Result<SyncStatusDto, ErrorDto> {
-        let now_ms = self.runtime.clock.epoch_millis() as i64;
-        self.run_sync(now_ms, SyncRunKind::Repair(ride_id))?;
-        self.sync_signal.wake();
-        self.sync_status()
-    }
-
     /// `sync_audit { rideId }` (BE-62, SYNC-07): the append-only audit log —
     /// every row, or only one ride's when `rideId` is given — with the total
     /// row count and the redacted error texts (never a key).
@@ -2806,212 +2479,6 @@ impl ShellInner {
         self.sync_signal.wake();
         self.sync_status()
     }
-
-    /// The credential for one run of `destination` (BE-60's [`RunCredential`]):
-    /// the stored state word checked against the keystore (BE-61's
-    /// `credential_state_for`), so a restored record without its key reads
-    /// `none` (D-V4-12).
-    fn sync_credential_for_run(
-        &self,
-        destination: SyncDestination,
-    ) -> Result<RunCredential, AppError> {
-        let view = sb_app::credential_state_for(
-            destination,
-            &self.sync_store,
-            self.runtime.secrets.as_ref(),
-        )?;
-        Ok(RunCredential::new(view.state))
-    }
-
-    /// One sync run over the destinations' ports (BE-62, BE-80): the switch
-    /// and credential prelude and the outcome mapping are BE-60's use cases;
-    /// this wires the ports the shell holds (the store, the keystore, the ride
-    /// log, the FIT renderer and the per-destination upload client,
-    /// [`SyncUploads`]: one `UploadPort` per destination) and persists the
-    /// rejected credential word of the destination that answered 401/403
-    /// (BE-61).
-    ///
-    /// The automatic due run and `sync_now` run every destination of
-    /// [`SyncDestination::ALL`] (SYNC-11): each destination reads its own
-    /// switches row and its own credential under `statsbiker.sync.<destination>`
-    /// and uploads through its own adapter; a destination whose `ride upload`
-    /// switch is off makes no request. `repair_ride` is the Intervals.icu
-    /// command of the RC-11 contract and repairs that one destination's ride.
-    ///
-    /// After the automatic due run and on `sync_now` — and only there, never
-    /// after a ride's repair — the destination's remote-check cadence runs
-    /// ([`Self::run_remote_check_if_due`], BE-65 follow-up).
-    fn run_sync(&mut self, now_ms: i64, kind: SyncRunKind<'_>) -> Result<(), ErrorDto> {
-        let runs_cadence = !matches!(kind, SyncRunKind::Repair(_));
-        let destinations: &[SyncDestination] = match kind {
-            SyncRunKind::Repair(_) => &[SYNC_DESTINATION],
-            SyncRunKind::Due | SyncRunKind::All => &SyncDestination::ALL,
-        };
-        for &destination in destinations {
-            let mut credential = self
-                .sync_credential_for_run(destination)
-                .map_err(|error| to_error(&error))?;
-            let report = {
-                let ShellInner {
-                    runtime,
-                    sync_store,
-                    upload,
-                    ..
-                } = self;
-                let files = sb_adapter_export::RideFiles::new();
-                let uploads = SyncUploads::for_runtime(runtime);
-                let port: &dyn UploadPort = match destination {
-                    // BE-83: the pull-only Garmin source uploads nothing and
-                    // has no upload client — the upload run skips it.
-                    SyncDestination::Garmin => continue,
-                    destination => {
-                        let Some(port) = uploads.port(destination) else {
-                            continue;
-                        };
-                        match destination {
-                            SyncDestination::Intervals => pick_upload(upload, port),
-                            _ => port,
-                        }
-                    }
-                };
-                let ports = SyncRunPorts {
-                    destination,
-                    switches: &runtime.log,
-                    field_mapping: &runtime.log,
-                    queue: &mut *sync_store,
-                    secrets: runtime.secrets.as_ref(),
-                    log: &runtime.log,
-                    history: &runtime.log,
-                    file: &files,
-                    upload: port,
-                };
-                match kind {
-                    SyncRunKind::Due => sb_app::run_due(ports, &mut credential, now_ms),
-                    SyncRunKind::All => sb_app::run_now(ports, &mut credential, now_ms),
-                    SyncRunKind::Repair(ride) => {
-                        sb_app::repair(ports, &mut credential, ride, now_ms)
-                    }
-                }
-                .map_err(|error| to_error(&error))?
-            };
-            if report.stop == Some(RunStop::AuthRejected) {
-                sb_app::mark_rejected_for(destination, &mut self.sync_store)
-                    .map_err(|error| to_error(&error))?;
-            }
-        }
-        if runs_cadence {
-            self.run_remote_check_if_due(now_ms)?;
-        }
-        Ok(())
-    }
-
-    /// The remote check on the sync run's cadence (BE-65 follow-up, SYNC-05):
-    /// after an automatic due run ([`sb_app::run_due`]) and on `sync_now`, the
-    /// destination's `synced` rides are checked through
-    /// [`sb_app::check_remote_rides`] when BE-65's cadence is due
-    /// ([`remote_check_due`], `REMOTE_CHECK_INTERVAL_MS` = 1 h).
-    ///
-    /// The last-checked instant is the destination's row of migration 25
-    /// ([`SyncRemoteCheckPort`]); `None` — no pass yet — is due, so the first
-    /// run checks. A pass the switch and credential prelude stopped (`ride
-    /// upload` off, no usable credential, a rejected credential, an
-    /// unavailable keystore) makes no request and records no instant, so the
-    /// pass runs as soon as the destination is usable again; a due run with
-    /// `ride upload` off makes no request at all. The pass itself writes one
-    /// audit row per detected conflict with actor `automatic` and never
-    /// rewrites a local record (BE-65). No wall clock is read: `now_ms` is the
-    /// runtime clock's instant (a `ManualClock` in the tests).
-    fn run_remote_check_if_due(&mut self, now_ms: i64) -> Result<(), ErrorDto> {
-        let last_checked_at_ms = self
-            .sync_store
-            .remote_check_last_checked_at(SYNC_DESTINATION)
-            .map_err(port_error)?;
-        if !remote_check_due(last_checked_at_ms, now_ms) {
-            return Ok(());
-        }
-        let credential = self
-            .sync_credential_for_run(SYNC_DESTINATION)
-            .map_err(|error| to_error(&error))?;
-        let report = {
-            let ShellInner {
-                runtime,
-                sync_store,
-                ..
-            } = self;
-            let upload = sb_adapter_sync::IntervalsUpload::new(runtime.upload_base_url.clone());
-            let ports = RemoteCheckPorts {
-                switches: &runtime.log,
-                queue: &mut *sync_store,
-                secrets: runtime.secrets.as_ref(),
-                log: &runtime.log,
-                remote: &upload,
-            };
-            check_remote_rides(ports, &credential, now_ms).map_err(|error| to_error(&error))?
-        };
-        if report.stop.is_none() {
-            self.sync_store
-                .record_remote_check(SYNC_DESTINATION, now_ms)
-                .map_err(port_error)?;
-        }
-        Ok(())
-    }
-
-    /// The runner's wait until the next due attempt (BE-62, BE-80): zero when
-    /// a row of any destination is due now, `min(instant − now,
-    /// SYNC_WAIT_CAP)` for the earliest scheduled row, and the cap when
-    /// nothing can run (every destination's switch off or without a usable
-    /// credential, empty queues). A destination is runnable only with its own
-    /// `ride upload` on and its own saved credential. Every instant comes from
-    /// the runtime clock, so a `ManualClock` test sees the same arithmetic
-    /// (NFR-14 shape).
-    fn sync_runner_wait(&mut self) -> Duration {
-        let now_ms = self.runtime.clock.epoch_millis() as i64;
-        let mut next: Option<i64> = None;
-        for destination in SyncDestination::ALL {
-            let Ok(switches) = self.sync_store.sync_switches(destination) else {
-                continue;
-            };
-            if !switches.is_on(SyncSwitchKind::RideUpload) {
-                continue;
-            }
-            let Ok(view) = sb_app::credential_state_for(
-                destination,
-                &self.sync_store,
-                self.runtime.secrets.as_ref(),
-            ) else {
-                continue;
-            };
-            if view.state != sb_domain::SyncCredentialState::Saved {
-                continue;
-            }
-            let Ok(rows) = self.sync_store.queue_rows(destination) else {
-                continue;
-            };
-            for row in rows {
-                let instant = match row.state {
-                    sb_domain::SyncState::Failed => row.next_attempt_at_ms,
-                    _ => Some(row.next_attempt_at_ms.unwrap_or(now_ms)),
-                };
-                if let Some(instant) = instant {
-                    next = Some(next.map_or(instant, |current| current.min(instant)));
-                }
-            }
-        }
-        let Some(next) = next else {
-            return SYNC_WAIT_CAP;
-        };
-        let wait_ms = next.saturating_sub(now_ms).max(0);
-        let wait = Duration::from_millis(u64::try_from(wait_ms).unwrap_or(u64::MAX));
-        wait.min(SYNC_WAIT_CAP)
-    }
-
-    /// One automatic pass of the `sb-sync` runner thread at the runtime
-    /// clock's instant (BE-62); a failure is not carried into a command
-    /// answer (the queue rows and the audit log hold the facts).
-    fn sync_runner_tick(&mut self) {
-        let now_ms = self.runtime.clock.epoch_millis() as i64;
-        let _ = self.run_sync(now_ms, SyncRunKind::Due);
-    }
 }
 
 /// Which rows one shell-triggered sync run attempts (BE-62, BE-64): the
@@ -3028,32 +2495,123 @@ enum SyncRunKind<'a> {
 type LaneJob = Box<dyn FnOnce(&mut ShellInner) + Send>;
 
 enum Msg {
-    Job(LaneJob),
+    Job { name: &'static str, job: LaneJob },
     Tick,
     Shutdown,
 }
 
+/// The job name the lane reports between jobs.
+const LANE_IDLE: &str = "idle";
+
+/// How long a command waits for its answer from the session lane before it
+/// answers a retryable error naming the job that holds the lane (issue 518,
+/// the F1 start hang). Every lane job is short by design: store reads and
+/// writes and the in-memory session step. Blocking network I/O runs on the
+/// sync engine ([`SyncEngine`]), device I/O on the I/O lanes, never here — so
+/// a call past this limit is a stuck job, not a slow one.
+const LANE_CALL_TIMEOUT: Duration = Duration::from_secs(15);
+
 /// The session owner lane (review #280, A2): one thread owns `ShellInner`;
 /// commands post a job and wait for its answer. There is no mutex over state,
 /// so no lock can ever be held across an fsync or a device call.
+///
+/// Every job carries its name and the lane records the one it is running: a
+/// call that waits past its limit answers a retryable `ErrorDto` naming the
+/// blocking job instead of waiting forever (issue 518).
 struct Lane {
     tx: Sender<Msg>,
     join: Mutex<Option<JoinHandle<()>>>,
     done: Mutex<Option<Receiver<()>>>,
+    /// The job the lane thread runs right now ([`LANE_IDLE`] between jobs);
+    /// a job that panics leaves its name here so the dead lane is named too.
+    current: Arc<Mutex<&'static str>>,
+    /// The wait of one call in milliseconds: production keeps
+    /// [`LANE_CALL_TIMEOUT`], tests lower it to prove the timeout.
+    timeout_ms: AtomicU64,
 }
 
 impl Lane {
+    fn new(
+        tx: Sender<Msg>,
+        join: JoinHandle<()>,
+        done: Receiver<()>,
+        current: Arc<Mutex<&'static str>>,
+    ) -> Self {
+        Self {
+            tx,
+            join: Mutex::new(Some(join)),
+            done: Mutex::new(Some(done)),
+            current,
+            timeout_ms: AtomicU64::new(LANE_CALL_TIMEOUT.as_millis() as u64),
+        }
+    }
+
+    /// Post one named job and wait at most the lane's call limit for its
+    /// answer. A timeout answers a retryable error naming the job that holds
+    /// the lane; a dead lane answers a non-retryable error naming the job it
+    /// last ran (issue 518).
     fn call<T: Send + 'static>(
         &self,
+        name: &'static str,
         job: impl FnOnce(&mut ShellInner) -> T + Send + 'static,
-    ) -> T {
+    ) -> Result<T, ErrorDto> {
         let (reply_tx, reply_rx) = mpsc::channel();
-        self.tx
-            .send(Msg::Job(Box::new(move |inner| {
+        let posted = self.tx.send(Msg::Job {
+            name,
+            job: Box::new(move |inner| {
                 let _ = reply_tx.send(job(inner));
-            })))
-            .expect("the session lane is alive");
-        reply_rx.recv().expect("the session lane answers")
+            }),
+        });
+        if posted.is_err() {
+            return Err(self.stopped_error(name));
+        }
+        let wait = Duration::from_millis(self.timeout_ms.load(Ordering::SeqCst));
+        match reply_rx.recv_timeout(wait) {
+            Ok(answer) => Ok(answer),
+            Err(mpsc::RecvTimeoutError::Timeout) => Err(self.stalled_error(name, wait)),
+            Err(mpsc::RecvTimeoutError::Disconnected) => Err(self.stopped_error(name)),
+        }
+    }
+
+    /// The job the lane thread is running right now ([`LANE_IDLE`] between
+    /// jobs), or the one that stopped it (diagnostics, tests).
+    fn current_job(&self) -> &'static str {
+        *self.current.lock().unwrap_or_else(poisoned)
+    }
+
+    /// Lower or raise the wait of one call (tests prove the timeout without
+    /// waiting the production limit; production keeps [`LANE_CALL_TIMEOUT`]).
+    #[cfg(test)]
+    fn set_timeout(&self, timeout: Duration) {
+        self.timeout_ms
+            .store(timeout.as_millis() as u64, Ordering::SeqCst);
+    }
+
+    /// A call that waited `wait` without an answer names the job holding the
+    /// lane (issue 518): retryable — the lane is busy, not broken.
+    fn stalled_error(&self, name: &'static str, wait: Duration) -> ErrorDto {
+        let running = self.current_job();
+        let message = format!(
+            "the session lane did not answer within {} ms: job '{running}' is blocking it (call '{name}')",
+            wait.as_millis()
+        );
+        eprintln!("StatsBiker: {message}");
+        ErrorDto {
+            message,
+            retryable: true,
+        }
+    }
+
+    /// The lane thread is gone: a job panicked or the shell shut down. The
+    /// error names the job the lane last ran — the one that died.
+    fn stopped_error(&self, name: &'static str) -> ErrorDto {
+        let running = self.current_job();
+        ErrorDto {
+            message: format!(
+                "the session lane stopped while running job '{running}' (call '{name}')"
+            ),
+            retryable: false,
+        }
     }
 
     fn post_tick(&self) {
@@ -3100,11 +2658,12 @@ impl sb_ports::RadioSignalSink for LaneRadioSink {
         let Some(lane) = self.lane.upgrade() else {
             return;
         };
-        let _ = lane
-            .tx
-            .send(Msg::Job(Box::new(move |inner: &mut ShellInner| {
+        let _ = lane.tx.send(Msg::Job {
+            name: "os radio signal",
+            job: Box::new(move |inner: &mut ShellInner| {
                 inner.os_radio_signal(signal);
-            })));
+            }),
+        });
     }
 }
 
@@ -3136,11 +2695,24 @@ fn finish_thread(
     }
 }
 
-fn lane_loop(rx: Receiver<Msg>, mut inner: ShellInner, done_tx: Sender<()>) {
+fn lane_loop(
+    rx: Receiver<Msg>,
+    mut inner: ShellInner,
+    done_tx: Sender<()>,
+    current: Arc<Mutex<&'static str>>,
+) {
     while let Ok(msg) = rx.recv() {
         match msg {
-            Msg::Job(job) => job(&mut inner),
-            Msg::Tick => inner.tick_message(),
+            Msg::Job { name, job } => {
+                *current.lock().unwrap_or_else(poisoned) = name;
+                job(&mut inner);
+                *current.lock().unwrap_or_else(poisoned) = LANE_IDLE;
+            }
+            Msg::Tick => {
+                *current.lock().unwrap_or_else(poisoned) = "tick";
+                inner.tick_message();
+                *current.lock().unwrap_or_else(poisoned) = LANE_IDLE;
+            }
             Msg::Shutdown => break,
         }
     }
@@ -3160,11 +2732,16 @@ impl LaneSink for SinkImpl {
         self.enqueued.fetch_add(1, Ordering::SeqCst);
         let tx = self.tx.clone();
         let handled = Arc::clone(&self.handled);
+        let name = match &completion {
+            IoCompletion::Target { .. } => "io target write",
+            IoCompletion::Reconnect { .. } => "io reconnect",
+            IoCompletion::Remembered { .. } => "io remembered connect",
+        };
         let job: LaneJob = Box::new(move |inner: &mut ShellInner| {
             inner.apply_io_completion(completion);
             handled.fetch_add(1, Ordering::SeqCst);
         });
-        let _ = tx.send(Msg::Job(job));
+        let _ = tx.send(Msg::Job { name, job });
     }
 
     fn completions_enqueued(&self) -> u64 {
@@ -3568,7 +3145,7 @@ fn tick_loop(
         if stop.load(Ordering::SeqCst) {
             break;
         }
-        let wait = lane.call(move |inner| {
+        let wait = match lane.call("tick wait", move |inner| {
             if inner.ride_active {
                 Some(inner.next_tick_wait(period))
             } else if inner.host.remembered_work_pending() {
@@ -3579,7 +3156,12 @@ fn tick_loop(
             } else {
                 None
             }
-        });
+        }) {
+            Ok(wait) => wait,
+            // Another job holds the lane (#518): retry at the ride's period
+            // instead of posting ticks at a lane that cannot answer.
+            Err(_) => Some(period),
+        };
         let Some(wait) = wait else {
             break;
         };
@@ -3653,11 +3235,11 @@ struct SyncHandle {
 
 /// The dedicated sync runner thread (BE-62): it lives beside the 1 Hz tick
 /// (never inside it), waits on a bounded timeout to the next due instant and
-/// re-plans `sb-session` for re-wakes after an enqueue, a switch or a
-/// credential change. `Shell::open` starts it; tests built through
-/// `from_runtime` drive `sync_tick` or start it explicitly.
+/// runs the automatic pass on the sync engine (issue 518 — never on the
+/// session lane). `Shell::open` starts it; tests built through `from_runtime`
+/// drive `sync_tick` or start it explicitly.
 struct SyncRunner {
-    lane: Arc<Lane>,
+    engine: Arc<SyncEngine>,
     signal: Arc<SyncSignal>,
     current: Mutex<Option<SyncHandle>>,
 }
@@ -3666,9 +3248,9 @@ struct SyncRunner {
 const SYNC_SHUTDOWN_GRACE: Duration = Duration::from_millis(1_000);
 
 impl SyncRunner {
-    fn new(lane: Arc<Lane>, signal: Arc<SyncSignal>) -> Self {
+    fn new(engine: Arc<SyncEngine>, signal: Arc<SyncSignal>) -> Self {
         Self {
-            lane,
+            engine,
             signal,
             current: Mutex::new(None),
         }
@@ -3680,12 +3262,12 @@ impl SyncRunner {
         }
         let stop = Arc::new(AtomicBool::new(false));
         let stop_in_thread = Arc::clone(&stop);
-        let lane = Arc::clone(&self.lane);
+        let engine = Arc::clone(&self.engine);
         let signal = Arc::clone(&self.signal);
         let (done_tx, done_rx) = mpsc::channel();
         let handle = std::thread::Builder::new()
             .name("sb-sync".into())
-            .spawn(move || sync_loop(lane, signal, stop_in_thread, done_tx))
+            .spawn(move || sync_loop(engine, signal, stop_in_thread, done_tx))
             .expect("the shell spawns its sb-sync runner thread");
         *self.current.lock().unwrap_or_else(poisoned) = Some(SyncHandle {
             stop,
@@ -3742,14 +3324,22 @@ fn stop_sync(handle: SyncHandle, grace: Duration) {
 
 /// The `sb-sync` loop (BE-62): read the wait to the next due instant, sleep
 /// on the wake signal for at most that wait, then run one automatic pass on
-/// the session lane. A zero wait runs at once (a queued ride is due now); a
-/// wake shortens the sleep, never a pass in progress on the lane.
-fn sync_loop(lane: Arc<Lane>, signal: Arc<SyncSignal>, stop: Arc<AtomicBool>, done_tx: Sender<()>) {
+/// the sync engine (issue 518 — the pass's HTTP calls never hold the session
+/// lane). A zero wait runs at once (a queued ride is due now); a wake shortens
+/// the sleep, never a pass in progress on the engine.
+fn sync_loop(
+    engine: Arc<SyncEngine>,
+    signal: Arc<SyncSignal>,
+    stop: Arc<AtomicBool>,
+    done_tx: Sender<()>,
+) {
     loop {
         if stop.load(Ordering::SeqCst) {
             break;
         }
-        let wait = lane.call(move |inner| inner.sync_runner_wait());
+        let Ok(wait) = engine.call(|sync| sync.sync_runner_wait()) else {
+            break;
+        };
         if stop.load(Ordering::SeqCst) {
             break;
         }
@@ -3759,7 +3349,668 @@ fn sync_loop(lane: Arc<Lane>, signal: Arc<SyncSignal>, stop: Arc<AtomicBool>, do
         if stop.load(Ordering::SeqCst) {
             break;
         }
-        lane.call(move |inner| inner.sync_runner_tick());
+        let _ = engine.call(|sync| sync.sync_runner_tick());
+    }
+    let _ = done_tx.send(());
+}
+
+/// The keystore handle shared by the session lane and the sync engine (issue
+/// 518): the lane stores and deletes the credential on the athlete's command,
+/// the sync engine reads it for a request. It wraps the runtime's original
+/// port, so every existing `runtime.secrets` call stays unchanged; the mutex
+/// is held for the short keystore call only, never across a request.
+#[derive(Clone)]
+struct SharedSecrets(Arc<Mutex<Box<dyn SecretPort + Send>>>);
+
+impl SharedSecrets {
+    fn new(inner: Box<dyn SecretPort + Send>) -> Self {
+        Self(Arc::new(Mutex::new(inner)))
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Box<dyn SecretPort + Send>> {
+        self.0.lock().unwrap_or_else(poisoned)
+    }
+}
+
+impl SecretPort for SharedSecrets {
+    fn availability(&self) -> KeystoreAvailability {
+        self.lock().availability()
+    }
+
+    fn store(&mut self, reference: &str, secret: &Secret) -> Result<(), PortError> {
+        self.lock().store(reference, secret)
+    }
+
+    fn read(&self, reference: &str) -> Result<Option<Secret>, PortError> {
+        self.lock().read(reference)
+    }
+
+    fn delete(&mut self, reference: &str) -> Result<(), PortError> {
+        self.lock().delete(reference)
+    }
+}
+
+/// The upload-port seam shared with the sync engine (BE-75, PLT-05, D-V4-15):
+/// `None` in production, where every upload path builds the destination's
+/// client at the sync state's base URL; `Some(double)` when the shell was
+/// built through [`Shell::from_runtime_with_upload`], so the one boxed double
+/// is reached from the engine thread.
+struct SharedUpload(Mutex<Option<Box<dyn UploadPort + Send>>>);
+
+impl SharedUpload {
+    fn new(port: Option<Box<dyn UploadPort + Send>>) -> Self {
+        Self(Mutex::new(port))
+    }
+
+    /// Run `call` with the injected double for the `intervals` destination
+    /// when the shell carries one, else with the destination's real client
+    /// (`SyncUploads::port`, one `UploadPort` per destination, BE-80).
+    fn with<T>(
+        &self,
+        injected: bool,
+        real: &dyn UploadPort,
+        call: impl FnOnce(&dyn UploadPort) -> T,
+    ) -> T {
+        let guard = self.0.lock().unwrap_or_else(poisoned);
+        let port: &dyn UploadPort = match (injected, guard.as_deref()) {
+            (true, Some(double)) => double,
+            _ => real,
+        };
+        call(port)
+    }
+}
+
+/// Everything the sync passes read and write, owned by the sync engine thread
+/// (issue 518): its own two WAL connections to the one database (the ride
+/// log/settings reads and the sync queue writes), the shared keystore and
+/// upload seam, the clock, the destination base URL and the runner's wake
+/// signal.
+///
+/// The session lane keeps its own `sync_store` connection for the fast,
+/// request-free sync surface (`sync_status`, switches, credentials, the queue
+/// enqueue of `finish_ride`, conflict decisions): only the blocking passes
+/// moved here, off the lane the boot reads wait on.
+struct SyncState {
+    log: SqliteStore,
+    sync_store: SqliteStore,
+    clock: Arc<dyn ClockPort + Send + Sync>,
+    upload_base_url: String,
+    secrets: SharedSecrets,
+    upload: Arc<SharedUpload>,
+    sync_signal: Arc<SyncSignal>,
+}
+
+/// The `upload`/`switch` status view helpers shared by the lane's
+/// request-free reads and the sync engine's answers (one implementation).
+fn field_mapping_of_store(
+    sync_store: &mut SqliteStore,
+    destination: SyncDestination,
+) -> Result<sb_app::FieldMapping, ErrorDto> {
+    sb_app::FieldMappingSettings::new(sync_store)
+        .field_mapping(destination)
+        .map_err(|error| to_error(&error))
+}
+
+fn athlete_value_state_of(
+    log: &SqliteStore,
+    sync_store: &SqliteStore,
+) -> Result<sb_app::AthleteValueState, ErrorDto> {
+    sb_app::athlete_value_state(log, log, sync_store, sb_app::ATHLETE_VALUE_DESTINATION)
+        .map_err(|error| to_error(&error))
+}
+
+fn garmin_import_state_of(
+    sync_store: &SqliteStore,
+    secrets: &dyn SecretPort,
+) -> Result<sb_app::GarminImportView, ErrorDto> {
+    sb_app::garmin_import_state(sync_store, secrets, sync_store).map_err(|error| to_error(&error))
+}
+
+fn sync_status_of(
+    log: &SqliteStore,
+    sync_store: &mut SqliteStore,
+    secrets: &dyn SecretPort,
+) -> Result<SyncStatusDto, ErrorDto> {
+    let mapping = field_mapping_of_store(sync_store, SyncDestination::Strava)?;
+    let values = athlete_value_state_of(log, sync_store)?;
+    let garmin = garmin_import_state_of(sync_store, secrets)?;
+    let view = sb_app::sync_status(&*sync_store, &*sync_store, &*sync_store, secrets, log)
+        .map_err(|error| to_error(&error))?;
+    let extras = StatusExtras {
+        field_mapping: Some(&mapping),
+        athlete_values: Some(&values),
+        garmin_import: Some(&garmin),
+    };
+    Ok(sync_status_dto(&view, &extras))
+}
+
+impl SyncState {
+    fn destination_base_url(&self, destination: SyncDestination) -> String {
+        crate::wire::destination_base_url(&self.upload_base_url, destination)
+    }
+
+    fn uploads(&self) -> SyncUploads {
+        SyncUploads::for_base(&self.upload_base_url)
+    }
+
+    fn data_dir(&self) -> Result<PathBuf, ErrorDto> {
+        self.log
+            .data_dir()
+            .map(Path::to_path_buf)
+            .ok_or_else(|| message_error("the open store has no data directory"))
+    }
+
+    /// The one-shot upload seam (BE-57, SYNC-01, SYNC-03), on the sync engine
+    /// (issue 518): build the upload client at the upload base URL, render the
+    /// stored ride's FIT through the export adapter and call BE-56's
+    /// `upload_finalised_ride` use case — switches, ride gate, `external_id`,
+    /// bytes and outcome mapping all live in that use case. The store is the
+    /// ride log, the history and the switch port at once. One call is one
+    /// attempt: no queue, no state, no retry. A switch-off refusal is the
+    /// non-retryable `ErrorDto` and makes zero requests.
+    fn upload_ride_once(
+        &mut self,
+        ride_id: &str,
+        api_key: &Secret,
+    ) -> Result<UploadReport, ErrorDto> {
+        let uploads = self.uploads();
+        let files = sb_adapter_export::RideFiles::new();
+        // BE-75, PLT-05: the injected port double when the shell carries one.
+        let Some(intervals) = uploads.port(SYNC_DESTINATION) else {
+            return Err(to_error(&AppError::Port(sb_ports::PortError::Unavailable(
+                "the intervals destination has an upload client",
+            ))));
+        };
+        let SyncState { log, upload, .. } = self;
+        upload
+            .with(true, intervals, |port| {
+                upload_finalised_ride(
+                    SYNC_DESTINATION,
+                    &*log,
+                    &*log,
+                    &*log,
+                    &*log,
+                    &files,
+                    port,
+                    ride_id,
+                    api_key,
+                )
+            })
+            .map_err(|error| to_error(&error))
+    }
+
+    /// The Garmin Connect import run (BE-83, SYNC-10) over the engine's own
+    /// store connections, keystore and the `GarminConnect` client pointed at
+    /// the Garmin destination's base URL: one run of `sb_app::run_import`
+    /// against the pull-only destination, on the sync engine (issue 518).
+    fn import_now(&mut self) -> Result<ImportRunReport, ErrorDto> {
+        let now_ms = self.clock.epoch_millis() as i64;
+        let source =
+            sb_adapter_sync::GarminConnect::new(self.destination_base_url(SyncDestination::Garmin));
+        let mut records = self.sync_store.reopen().map_err(port_error)?;
+        let mut audit = self.sync_store.reopen().map_err(port_error)?;
+        let mut log = self.log.reopen().map_err(port_error)?;
+        let mut ports = sb_app::ImportRunPorts {
+            switches: &self.log,
+            records: &mut records,
+            secrets: &self.secrets,
+            source: &source,
+            audit: &mut audit,
+            log: &mut log,
+        };
+        sb_app::run_import(&mut ports, now_ms).map_err(|error| to_error(&error))
+    }
+
+    /// The Intervals.icu structured-workout import run (BE-86, SYNC-17) over
+    /// the engine's store connections, keystore, the template folder
+    /// (`<data-dir>/workouts/`, which carries the import provenance in each
+    /// imported template's file) and the `IntervalsUpload` client pointed at
+    /// the intervals destination's base URL. The library reload that shows
+    /// the imported templates stays on the session lane (`import_workouts_now`).
+    fn import_workouts_now(&mut self) -> Result<sb_app::WorkoutImportRun, ErrorDto> {
+        let now_ms = self.clock.epoch_millis() as i64;
+        let data_dir = self.data_dir()?;
+        let source = sb_adapter_sync::IntervalsUpload::new(
+            self.destination_base_url(SyncDestination::Intervals),
+        );
+        let folder = TemplateFolder::open_in_data_dir(&data_dir, &self.log).map_err(port_error)?;
+        let mut records = self.sync_store.reopen().map_err(port_error)?;
+        let mut audit = self.sync_store.reopen().map_err(port_error)?;
+        let mut ports = sb_app::WorkoutImportPorts {
+            switches: &self.log,
+            records: &mut records,
+            secrets: &self.secrets,
+            source: &source,
+            library: &folder,
+            audit: &mut audit,
+        };
+        sb_app::run_workout_import(&mut ports, now_ms).map_err(|error| to_error(&error))
+    }
+
+    /// The athlete-value sync (BE-84, SYNC-15, NFR-45), on the sync engine
+    /// (issue 518): one run of `sb_app::sync_athlete_values` over the engine's
+    /// stores, keystore and the `IntervalsUpload` client pointed at the
+    /// intervals destination's base URL. The run reads the direction and the
+    /// destination's `metadata` switch first (off or switch off → zero
+    /// requests), then the credential record and the keystore key. A remote
+    /// value only ever arrives as a proposal: the stored FTP is read and never
+    /// written by this call.
+    fn sync_athlete_values(&mut self) -> Result<sb_app::ValueSyncReport, ErrorDto> {
+        let now_ms = self.clock.epoch_millis() as i64;
+        let client = sb_adapter_sync::IntervalsUpload::new(
+            self.destination_base_url(SyncDestination::Intervals),
+        );
+        let mut values_store = self.sync_store.reopen().map_err(port_error)?;
+        let mut ports = sb_app::ValueSyncPorts {
+            switches: &self.log,
+            records: &mut self.sync_store,
+            values: &mut values_store,
+            settings: &self.log,
+            secrets: &self.secrets,
+            client: &client,
+        };
+        sb_app::sync_athlete_values(&mut ports, sb_app::ATHLETE_VALUE_DESTINATION, now_ms)
+            .map_err(|error| to_error(&error))
+    }
+
+    fn athlete_value_state(&mut self) -> Result<sb_app::AthleteValueState, ErrorDto> {
+        athlete_value_state_of(&self.log, &self.sync_store)
+    }
+
+    fn garmin_import_state(&mut self) -> Result<sb_app::GarminImportView, ErrorDto> {
+        garmin_import_state_of(&self.sync_store, &self.secrets)
+    }
+
+    fn sync_status(&mut self) -> Result<SyncStatusDto, ErrorDto> {
+        sync_status_of(&self.log, &mut self.sync_store, &self.secrets)
+    }
+
+    /// `probe_credential { destination }` (Operator finding V17-3,
+    /// 2026-12-25; #455), on the sync engine (issue 518): one lightweight
+    /// authenticated read of `destination` with its stored key — Intervals.icu's
+    /// athlete read, Strava's `GET /api/v3/athlete` bearer check, Garmin
+    /// Connect's Personal API key token exchange. No ride is uploaded and no
+    /// state is written except `destination`'s `rejected` credential word on a
+    /// 401/403 (`sb_app::probe_credential_for`). Answers the status read right
+    /// after the probe, the outcome word (`accepted`, `rejected`, `failed`),
+    /// the HTTP status and the redacted reason — never the key.
+    fn probe_credential(&mut self, destination: &str) -> Result<SyncProbeDto, ErrorDto> {
+        let destination = parse_sync_destination(destination)?;
+        let view = {
+            let base_url = self.destination_base_url(destination);
+            match destination {
+                SyncDestination::Intervals => {
+                    let probe = sb_adapter_sync::IntervalsUpload::new(base_url);
+                    let ports = sb_app::CredentialProbePorts {
+                        records: &mut self.sync_store,
+                        secrets: &self.secrets,
+                        probe: &probe,
+                    };
+                    sb_app::probe_credential_for(destination, ports)
+                        .map_err(|error| to_error(&error))?
+                }
+                SyncDestination::Strava => {
+                    let probe = sb_adapter_sync::StravaUpload::new(base_url);
+                    let ports = sb_app::CredentialProbePorts {
+                        records: &mut self.sync_store,
+                        secrets: &self.secrets,
+                        probe: &probe,
+                    };
+                    sb_app::probe_credential_for(destination, ports)
+                        .map_err(|error| to_error(&error))?
+                }
+                SyncDestination::Garmin => {
+                    let probe = sb_adapter_sync::GarminConnect::new(base_url);
+                    let ports = sb_app::CredentialProbePorts {
+                        records: &mut self.sync_store,
+                        secrets: &self.secrets,
+                        probe: &probe,
+                    };
+                    sb_app::probe_credential_for(destination, ports)
+                        .map_err(|error| to_error(&error))?
+                }
+            }
+        };
+        let mapping = field_mapping_of_store(&mut self.sync_store, SyncDestination::Strava)?;
+        let values = self.athlete_value_state()?;
+        let garmin = self.garmin_import_state()?;
+        let status = sb_app::sync_status(
+            &self.sync_store,
+            &self.sync_store,
+            &self.sync_store,
+            &self.secrets,
+            &self.log,
+        )
+        .map_err(|error| to_error(&error))?;
+        let extras = StatusExtras {
+            field_mapping: Some(&mapping),
+            athlete_values: Some(&values),
+            garmin_import: Some(&garmin),
+        };
+        Ok(sync_probe_dto(&view, &status, &extras))
+    }
+
+    /// `sync_now {}` (BE-62, SYNC-06, SYNC-07), on the sync engine (issue
+    /// 518): attempt every queued ride of the destination at once regardless
+    /// of its wait, with actor `manual` on the audit rows. The switch (Q51 =
+    /// a) and the credential rules still hold. A 401/403 persists the rejected
+    /// credential word. Answers the status after the run.
+    fn sync_now(&mut self) -> Result<SyncStatusDto, ErrorDto> {
+        let now_ms = self.clock.epoch_millis() as i64;
+        self.run_sync(now_ms, SyncRunKind::All)?;
+        self.sync_status()
+    }
+
+    /// `repair_ride { rideId }` (BE-64, SYNC-08), on the sync engine (issue
+    /// 518): the manual re-sync and repair of one ride at the destination.
+    /// `sb_app::repair` gates the ride (an unknown, unfinished or tombstoned
+    /// ride is the non-retryable `RideNotFound`; a merged duplicate
+    /// `RideMerged`), resets the backoff (`attempts = 0`, no wait), queues a
+    /// never-uploaded finalised ride, appends one audit row with actor
+    /// `manual` and attempts the upload at once from the stored record — the
+    /// same `external_id` on every repair, so a repeat answers all-dups and
+    /// leaves one remote activity, and a ride after a `remoteMissing` conflict
+    /// records its new remote id. Answers the status after.
+    fn repair_ride(&mut self, ride_id: &str) -> Result<SyncStatusDto, ErrorDto> {
+        let now_ms = self.clock.epoch_millis() as i64;
+        self.run_sync(now_ms, SyncRunKind::Repair(ride_id))?;
+        self.sync_signal.wake();
+        self.sync_status()
+    }
+
+    /// The credential for one run of `destination` (BE-60's [`RunCredential`]):
+    /// the stored state word checked against the keystore (BE-61's
+    /// `credential_state_for`), so a restored record without its key reads
+    /// `none` (D-V4-12).
+    fn sync_credential_for_run(
+        &self,
+        destination: SyncDestination,
+    ) -> Result<RunCredential, AppError> {
+        let view = sb_app::credential_state_for(destination, &self.sync_store, &self.secrets)?;
+        Ok(RunCredential::new(view.state))
+    }
+
+    /// One sync run over the destinations' ports (BE-62, BE-80), on the sync
+    /// engine (issue 518): the switch and credential prelude and the outcome
+    /// mapping are BE-60's use cases; this wires the ports the engine holds
+    /// (the store connections, the keystore, the ride log, the FIT renderer
+    /// and the per-destination upload client, [`SyncUploads`]: one
+    /// `UploadPort` per destination) and persists the rejected credential word
+    /// of the destination that answered 401/403 (BE-61).
+    ///
+    /// The automatic due run and `sync_now` run every destination of
+    /// [`SyncDestination::ALL`] (SYNC-11): each destination reads its own
+    /// switches row and its own credential under `statsbiker.sync.<destination>`
+    /// and uploads through its own adapter; a destination whose `ride upload`
+    /// switch is off makes no request. `repair_ride` is the Intervals.icu
+    /// command of the RC-11 contract and repairs that one destination's ride.
+    ///
+    /// After the automatic due run and on `sync_now` — and only there, never
+    /// after a ride's repair — the destination's remote-check cadence runs
+    /// ([`Self::run_remote_check_if_due`], BE-65 follow-up).
+    fn run_sync(&mut self, now_ms: i64, kind: SyncRunKind<'_>) -> Result<(), ErrorDto> {
+        let runs_cadence = !matches!(kind, SyncRunKind::Repair(_));
+        let destinations: &[SyncDestination] = match kind {
+            SyncRunKind::Repair(_) => &[SYNC_DESTINATION],
+            SyncRunKind::Due | SyncRunKind::All => &SyncDestination::ALL,
+        };
+        for &destination in destinations {
+            let mut credential = self
+                .sync_credential_for_run(destination)
+                .map_err(|error| to_error(&error))?;
+            let report = {
+                let uploads = self.uploads();
+                let port: &dyn UploadPort = match destination {
+                    // BE-83: the pull-only Garmin source uploads nothing and
+                    // has no upload client — the upload run skips it.
+                    SyncDestination::Garmin => continue,
+                    destination => {
+                        let Some(port) = uploads.port(destination) else {
+                            continue;
+                        };
+                        port
+                    }
+                };
+                let files = sb_adapter_export::RideFiles::new();
+                let SyncState {
+                    log,
+                    sync_store,
+                    secrets,
+                    upload,
+                    ..
+                } = self;
+                upload
+                    .with(destination == SyncDestination::Intervals, port, |port| {
+                        let ports = SyncRunPorts {
+                            destination,
+                            switches: &*log,
+                            field_mapping: &*log,
+                            queue: &mut *sync_store,
+                            secrets: &*secrets,
+                            log: &*log,
+                            history: &*log,
+                            file: &files,
+                            upload: port,
+                        };
+                        match kind {
+                            SyncRunKind::Due => sb_app::run_due(ports, &mut credential, now_ms),
+                            SyncRunKind::All => sb_app::run_now(ports, &mut credential, now_ms),
+                            SyncRunKind::Repair(ride) => {
+                                sb_app::repair(ports, &mut credential, ride, now_ms)
+                            }
+                        }
+                    })
+                    .map_err(|error| to_error(&error))?
+            };
+            if report.stop == Some(RunStop::AuthRejected) {
+                sb_app::mark_rejected_for(destination, &mut self.sync_store)
+                    .map_err(|error| to_error(&error))?;
+            }
+        }
+        if runs_cadence {
+            self.run_remote_check_if_due(now_ms)?;
+        }
+        Ok(())
+    }
+
+    /// The remote check on the sync run's cadence (BE-65 follow-up, SYNC-05):
+    /// after an automatic due run ([`sb_app::run_due`]) and on `sync_now`, the
+    /// destination's `synced` rides are checked through
+    /// [`sb_app::check_remote_rides`] when BE-65's cadence is due
+    /// ([`remote_check_due`], `REMOTE_CHECK_INTERVAL_MS` = 1 h). The pass runs
+    /// on the sync engine (issue 518): one GET per synced ride is exactly the
+    /// blocking work that held the session lane at start.
+    ///
+    /// The last-checked instant is the destination's row of migration 25
+    /// ([`SyncRemoteCheckPort`]); `None` — no pass yet — is due, so the first
+    /// run checks. A pass the switch and credential prelude stopped (`ride
+    /// upload` off, no usable credential, a rejected credential, an
+    /// unavailable keystore) makes no request and records no instant, so the
+    /// pass runs as soon as the destination is usable again; a due run with
+    /// `ride upload` off makes no request at all. The pass itself writes one
+    /// audit row per detected conflict with actor `automatic` and never
+    /// rewrites a local record (BE-65). No wall clock is read: `now_ms` is the
+    /// runtime clock's instant (a `ManualClock` in the tests).
+    fn run_remote_check_if_due(&mut self, now_ms: i64) -> Result<(), ErrorDto> {
+        let last_checked_at_ms = self
+            .sync_store
+            .remote_check_last_checked_at(SYNC_DESTINATION)
+            .map_err(port_error)?;
+        if !remote_check_due(last_checked_at_ms, now_ms) {
+            return Ok(());
+        }
+        let credential = self
+            .sync_credential_for_run(SYNC_DESTINATION)
+            .map_err(|error| to_error(&error))?;
+        let report = {
+            let upload = sb_adapter_sync::IntervalsUpload::new(
+                self.destination_base_url(SyncDestination::Intervals),
+            );
+            let ports = RemoteCheckPorts {
+                switches: &self.log,
+                queue: &mut self.sync_store,
+                secrets: &self.secrets,
+                log: &self.log,
+                remote: &upload,
+            };
+            check_remote_rides(ports, &credential, now_ms).map_err(|error| to_error(&error))?
+        };
+        if report.stop.is_none() {
+            self.sync_store
+                .record_remote_check(SYNC_DESTINATION, now_ms)
+                .map_err(port_error)?;
+        }
+        Ok(())
+    }
+
+    /// The runner's wait until the next due attempt (BE-62, BE-80): zero when
+    /// a row of any destination is due now, `min(instant − now,
+    /// SYNC_WAIT_CAP)` for the earliest scheduled row, and the cap when
+    /// nothing can run (every destination's switch off or without a usable
+    /// credential, empty queues). A destination is runnable only with its own
+    /// `ride upload` on and its own saved credential. Every instant comes from
+    /// the runtime clock, so a `ManualClock` test sees the same arithmetic
+    /// (NFR-14 shape). It runs on the sync engine thread (issue 518): the wait
+    /// is a store read, never a request.
+    fn sync_runner_wait(&mut self) -> Duration {
+        let now_ms = self.clock.epoch_millis() as i64;
+        let mut next: Option<i64> = None;
+        for destination in SyncDestination::ALL {
+            let Ok(switches) = self.sync_store.sync_switches(destination) else {
+                continue;
+            };
+            if !switches.is_on(SyncSwitchKind::RideUpload) {
+                continue;
+            }
+            let Ok(view) =
+                sb_app::credential_state_for(destination, &self.sync_store, &self.secrets)
+            else {
+                continue;
+            };
+            if view.state != sb_domain::SyncCredentialState::Saved {
+                continue;
+            }
+            let Ok(rows) = self.sync_store.queue_rows(destination) else {
+                continue;
+            };
+            for row in rows {
+                let instant = match row.state {
+                    sb_domain::SyncState::Failed => row.next_attempt_at_ms,
+                    _ => Some(row.next_attempt_at_ms.unwrap_or(now_ms)),
+                };
+                if let Some(instant) = instant {
+                    next = Some(next.map_or(instant, |current| current.min(instant)));
+                }
+            }
+        }
+        let Some(next) = next else {
+            return SYNC_WAIT_CAP;
+        };
+        let wait_ms = next.saturating_sub(now_ms).max(0);
+        let wait = Duration::from_millis(u64::try_from(wait_ms).unwrap_or(u64::MAX));
+        wait.min(SYNC_WAIT_CAP)
+    }
+
+    /// One automatic pass of the `sb-sync` runner thread at the runtime
+    /// clock's instant (BE-62), on the sync engine; a failure is not carried
+    /// into a command answer (the queue rows and the audit log hold the facts).
+    fn sync_runner_tick(&mut self) {
+        let now_ms = self.clock.epoch_millis() as i64;
+        let _ = self.run_sync(now_ms, SyncRunKind::Due);
+    }
+}
+
+type SyncJob = Box<dyn FnOnce(&mut SyncState) + Send>;
+
+enum SyncMsg {
+    Job(SyncJob),
+    Shutdown,
+}
+
+/// The sync engine thread (issue 518, the F1 start hang): one thread owns the
+/// [`SyncState`] and runs every sync, upload, import and credential-probe pass.
+/// Those passes call the blocking HTTP clients (`ureq`, a 30 s whole-request
+/// timeout each, one request per queued or synced ride) and ran on the session
+/// lane before this: a due pass at start held every boot read behind it, and
+/// `Retry` landed in the same wait. Here the lane never runs a request, so the
+/// commands and the boot stay answerable while a pass waits on the network.
+///
+/// The `sb-sync` runner thread ([`SyncRunner`]) and the sync commands post a
+/// job and wait for its answer on their own thread; the engine runs one job at
+/// a time in arrival order.
+struct SyncEngine {
+    tx: Mutex<Option<Sender<SyncMsg>>>,
+    join: Mutex<Option<JoinHandle<()>>>,
+    done: Mutex<Option<Receiver<()>>>,
+}
+
+impl SyncEngine {
+    fn start(state: SyncState) -> Self {
+        let (tx, rx) = mpsc::channel::<SyncMsg>();
+        let (done_tx, done_rx) = mpsc::channel();
+        let join = std::thread::Builder::new()
+            .name("sb-sync-work".into())
+            .spawn(move || sync_engine_loop(rx, state, done_tx))
+            .expect("the shell spawns its sync engine thread");
+        Self {
+            tx: Mutex::new(Some(tx)),
+            join: Mutex::new(Some(join)),
+            done: Mutex::new(Some(done_rx)),
+        }
+    }
+
+    /// Post one job to the engine thread and wait for its answer (the caller
+    /// is a command thread or the `sb-sync` runner, never the session lane).
+    fn call<T: Send + 'static>(
+        &self,
+        job: impl FnOnce(&mut SyncState) -> T + Send + 'static,
+    ) -> Result<T, ErrorDto> {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        let sent = {
+            let guard = self.tx.lock().unwrap_or_else(poisoned);
+            match guard.as_ref() {
+                Some(tx) => tx
+                    .send(SyncMsg::Job(Box::new(move |state| {
+                        let _ = reply_tx.send(job(state));
+                    })))
+                    .is_ok(),
+                None => false,
+            }
+        };
+        if !sent {
+            return Err(message_error("the sync engine is not running"));
+        }
+        reply_rx
+            .recv()
+            .map_err(|_| message_error("the sync engine stopped before it answered"))
+    }
+
+    fn shutdown(&self) {
+        let sender = self.tx.lock().unwrap_or_else(poisoned).take();
+        if let Some(tx) = sender {
+            let _ = tx.send(SyncMsg::Shutdown);
+        }
+        finish_thread(
+            &self.join,
+            &self.done,
+            Duration::from_millis(1_000),
+            "sb-sync-work",
+        );
+    }
+}
+
+impl Drop for SyncEngine {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
+fn sync_engine_loop(rx: Receiver<SyncMsg>, mut state: SyncState, done_tx: Sender<()>) {
+    while let Ok(msg) = rx.recv() {
+        match msg {
+            SyncMsg::Job(job) => job(&mut state),
+            SyncMsg::Shutdown => break,
+        }
     }
     let _ = done_tx.send(());
 }
@@ -4118,6 +4369,17 @@ impl Shell {
         // BE-62: the sync queue, the switches and the credential record are
         // written through `&mut` while the ride reads borrow `runtime.log`;
         // the second connection to the one file carries those writes.
+        // Issue 518: `runtime.secrets` keeps its boxed `SecretPort` type but
+        // now holds the handle the sync engine shares (the lane stores and
+        // deletes, the engine reads; the wrapper's mutex is held for the
+        // keystore call only). The injected upload double is shared the same
+        // way; production carries none and builds the real client per run.
+        let secrets = SharedSecrets::new(std::mem::replace(
+            &mut runtime.secrets,
+            Box::new(sb_adapter_secret::NoKeystore::new()),
+        ));
+        runtime.secrets = Box::new(secrets.clone());
+        let upload = Arc::new(SharedUpload::new(upload));
         let sync_store = runtime.log.reopen().map_err(port_error)?;
         let settings = {
             let usecase = Settings::new(&mut runtime.log);
@@ -4179,6 +4441,19 @@ impl Shell {
         runtime.trainer = Box::new(LaneTrainer::new(Arc::clone(&io.cache)));
         let published = Arc::new(Mutex::new(initial));
         let sync_signal = Arc::new(SyncSignal::new());
+        // Issue 518: the sync engine owns its own two WAL connections to the
+        // one database and runs the blocking sync passes off the session lane,
+        // so an offline upload attempt at start can never hold a boot read.
+        let sync_state = SyncState {
+            log: runtime.log.reopen().map_err(port_error)?,
+            sync_store: runtime.log.reopen().map_err(port_error)?,
+            clock: Arc::clone(&runtime.clock),
+            upload_base_url: runtime.upload_base_url.clone(),
+            secrets: secrets.clone(),
+            upload: Arc::clone(&upload),
+            sync_signal: Arc::clone(&sync_signal),
+        };
+        let sync_engine = Arc::new(SyncEngine::start(sync_state));
         let inner = ShellInner {
             runtime,
             sync_store,
@@ -4192,19 +4467,16 @@ impl Shell {
             last_finished: None,
             published: Arc::clone(&published),
             io: Arc::clone(&io),
-            upload,
             error_reports,
         };
+        let lane_current = Arc::new(Mutex::new(LANE_IDLE));
+        let lane_loop_current = Arc::clone(&lane_current);
         let (done_tx, done_rx) = mpsc::channel();
         let join = std::thread::Builder::new()
             .name("sb-session".into())
-            .spawn(move || lane_loop(rx, inner, done_tx))
+            .spawn(move || lane_loop(rx, inner, done_tx, lane_loop_current))
             .expect("the shell spawns its session lane");
-        let lane = Arc::new(Lane {
-            tx,
-            join: Mutex::new(Some(join)),
-            done: Mutex::new(Some(done_rx)),
-        });
+        let lane = Arc::new(Lane::new(tx, join, done_rx, lane_current));
         // BE-104 (PLT-22, DEV-06, D-APK-12 (7)): on the phone the Kotlin
         // `Radio` object reports the OS suspension signals over JNI
         // (`BluetoothAdapter.ACTION_STATE_CHANGED`, `onStop`/`onResume`); the
@@ -4218,7 +4490,7 @@ impl Shell {
                 lane: Arc::downgrade(&lane),
             }));
         }
-        let sync_runner = Arc::new(SyncRunner::new(Arc::clone(&lane), sync_signal));
+        let sync_runner = Arc::new(SyncRunner::new(Arc::clone(&sync_engine), sync_signal));
         if start_sync_runner {
             sync_runner.start();
             // The production start also starts the `sb-cluster` lane
@@ -4229,6 +4501,7 @@ impl Shell {
         Ok(Self {
             tick: Arc::new(TickControl::new(tick_period)),
             sync_runner,
+            sync_engine,
             lane,
             published,
             io,
@@ -4243,14 +4516,39 @@ impl Shell {
     }
 
     /// The host capability answer from the wired probe (BE-47, PLT-12).
-    pub fn host_capabilities(&self) -> HostCapabilities {
-        self.lane.call(|inner| inner.host_capabilities())
+    pub fn host_capabilities(&self) -> Result<HostCapabilities, ErrorDto> {
+        self.lane
+            .call("host_capabilities", |inner| inner.host_capabilities())
     }
 
     /// The latest published snapshot: never enters the lane and never calls
     /// the trainer, so the 100 ms poll cannot block on a device (NFR-09).
     pub fn session_state(&self) -> SessionStateDto {
         self.published.lock().unwrap_or_else(poisoned).clone()
+    }
+
+    /// The name of the job the session lane is running right now
+    /// ([`LANE_IDLE`] between jobs) — the diagnosis of issue 518 (F1 cause):
+    /// the same name a timed-out call answers in its retryable error.
+    pub fn session_lane_job(&self) -> String {
+        self.lane.current_job().to_owned()
+    }
+
+    /// Set the wait of one session-lane call (tests prove the bounded call
+    /// without waiting the production limit; production keeps
+    /// [`LANE_CALL_TIMEOUT`]).
+    #[cfg(test)]
+    pub(crate) fn set_lane_timeout(&self, timeout: Duration) {
+        self.lane.set_timeout(timeout);
+    }
+
+    /// Run a job that panics on the sync engine thread (tests the dead-engine
+    /// answer of issue 518).
+    #[cfg(test)]
+    pub(crate) fn panic_sync_engine(&self) -> Result<(), ErrorDto> {
+        self.sync_engine.call(|_sync| -> () {
+            panic!("expected test panic — the sync engine job dies");
+        })
     }
 
     /// Stop the tick thread and the I/O lanes and wait for the in-flight work
@@ -4261,6 +4559,7 @@ impl Shell {
         let _ = self.io.wait_idle(Duration::from_millis(300));
         self.cluster.shutdown();
         self.sync_runner.shutdown();
+        self.sync_engine.shutdown();
         self.tick.shutdown();
         self.io.shutdown();
         self.lane.shutdown();
@@ -4358,24 +4657,28 @@ impl Shell {
         self.tick.is_running()
     }
 
-    pub fn reconnect_attempts(&self) -> Vec<sb_domain::ReconnectAttempt> {
-        self.lane
-            .call(|inner| inner.host.reconnect_attempts().to_vec())
+    pub fn reconnect_attempts(&self) -> Result<Vec<sb_domain::ReconnectAttempt>, ErrorDto> {
+        self.lane.call("reconnect_attempts", |inner| {
+            inner.host.reconnect_attempts().to_vec()
+        })
     }
 
-    pub fn gaps(&self) -> Vec<sb_domain::RideGap> {
-        self.lane.call(|inner| inner.host.gaps().to_vec())
+    pub fn gaps(&self) -> Result<Vec<sb_domain::RideGap>, ErrorDto> {
+        self.lane.call("gaps", |inner| inner.host.gaps().to_vec())
     }
 
-    pub fn connection_log(&self) -> Vec<sb_domain::ConnectionLogEntry> {
-        self.lane.call(|inner| inner.host.connection_log().to_vec())
+    pub fn connection_log(&self) -> Result<Vec<sb_domain::ConnectionLogEntry>, ErrorDto> {
+        self.lane.call("connection_log", |inner| {
+            inner.host.connection_log().to_vec()
+        })
     }
 
     pub fn export_connection_log(&self, ride_id: &str, format: &str) -> Result<String, ErrorDto> {
         let ride_id = ride_id.to_owned();
         let format = format.to_owned();
-        self.lane
-            .call(move |inner| inner.export_connection_log(&ride_id, &format))
+        self.lane.call("export_connection_log", move |inner| {
+            inner.export_connection_log(&ride_id, &format)
+        })?
     }
 
     pub fn connection_log_preview(
@@ -4383,8 +4686,9 @@ impl Shell {
         format: &str,
     ) -> Result<ConnectionLogPreviewDto, ErrorDto> {
         let format = format.to_owned();
-        self.lane
-            .call(move |inner| inner.connection_log_preview(&format))
+        self.lane.call("connection_log_preview", move |inner| {
+            inner.connection_log_preview(&format)
+        })?
     }
 
     pub fn export_connection_log_to(
@@ -4396,8 +4700,9 @@ impl Shell {
         let ride_id = ride_id.to_owned();
         let format = format.to_owned();
         let destination_path = destination_path.to_owned();
-        self.lane
-            .call(move |inner| inner.export_connection_log_to(&ride_id, &format, &destination_path))
+        self.lane.call("export_connection_log_to", move |inner| {
+            inner.export_connection_log_to(&ride_id, &format, &destination_path)
+        })?
     }
 
     /// `diagnostics {}` (BE-78, PLT-10, PLT-12, DSN-09): the local diagnostics
@@ -4408,8 +4713,9 @@ impl Shell {
         // A dropped LAN-cluster advert travels with its reason into the
         // report export (CLU-01, issue 514) — never silently swallowed.
         let ignored_adverts = self.cluster.ignored_adverts();
-        self.lane
-            .call(move |inner| inner.diagnostics(&ignored_adverts))
+        self.lane.call("diagnostics", move |inner| {
+            inner.diagnostics(&ignored_adverts)
+        })?
     }
 
     /// `error_reports {}` (PLT-10, DSN-09 diagnostics error-report surface): read the
@@ -4417,14 +4723,16 @@ impl Shell {
     /// (`ErrorReportsDto`). Read-only: nothing is written and nothing is
     /// uploaded.
     pub fn error_reports(&self) -> Result<ErrorReportsDto, ErrorDto> {
-        self.lane.call(|inner| inner.read_error_reports())
+        self.lane
+            .call("error_reports", |inner| inner.read_error_reports())?
     }
 
     /// `clear_error_reports {}` (PLT-10, DSN-09): delete every error report on
     /// the explicit operator action and answer the list after the delete (an
     /// empty list). Nothing is uploaded.
     pub fn clear_error_reports(&self) -> Result<ErrorReportsDto, ErrorDto> {
-        self.lane.call(|inner| inner.clear_error_reports())
+        self.lane
+            .call("clear_error_reports", |inner| inner.clear_error_reports())?
     }
 
     /// `export_diagnostics { format, destinationPath }` (BE-78, PLT-10,
@@ -4439,16 +4747,16 @@ impl Shell {
         let format = format.to_owned();
         let destination_path = destination_path.to_owned();
         let ignored_adverts = self.cluster.ignored_adverts();
-        self.lane.call(move |inner| {
+        self.lane.call("export_diagnostics", move |inner| {
             inner.export_diagnostics_to(&format, &destination_path, &ignored_adverts)
-        })
+        })?
     }
 
     /// `setup_state {}` (BE-79, RC-13, PLT-21): the first-run flag, the
     /// permission rows the platform probe reports now (Q47 = a: none on the
     /// Linux laptop) and the athlete block with its defaults visible.
     pub fn setup_state(&self) -> Result<SetupDto, ErrorDto> {
-        self.lane.call(|inner| inner.setup_state())
+        self.lane.call("setup_state", |inner| inner.setup_state())?
     }
 
     /// `ask_permission { row }` (BE-79, RC-13, PLT-21): delegate the one
@@ -4456,7 +4764,8 @@ impl Shell {
     /// `SetupDto`; an unknown row word is refused non-retryably.
     pub fn ask_permission(&self, row: &str) -> Result<SetupDto, ErrorDto> {
         let row = row.to_owned();
-        self.lane.call(move |inner| inner.ask_permission(&row))
+        self.lane
+            .call("ask_permission", move |inner| inner.ask_permission(&row))?
     }
 
     /// `open_permission_settings { row }` (BE-94, UI-51, PLT-21): open the
@@ -4465,8 +4774,9 @@ impl Shell {
     /// platform with no such route refuses non-retryably.
     pub fn open_permission_settings(&self, row: &str) -> Result<SetupDto, ErrorDto> {
         let row = row.to_owned();
-        self.lane
-            .call(move |inner| inner.open_permission_settings(&row))
+        self.lane.call("open_permission_settings", move |inner| {
+            inner.open_permission_settings(&row)
+        })?
     }
 
     /// `complete_setup { ftpW, maxHrBpm, maxHrSource }` (BE-79, RC-13,
@@ -4480,16 +4790,19 @@ impl Shell {
         max_hr_source: Option<&str>,
     ) -> Result<SetupDto, ErrorDto> {
         let max_hr_source = max_hr_source.map(str::to_owned);
+        self.lane.call("complete_setup", move |inner| {
+            inner.complete_setup(ftp_w, max_hr_bpm, max_hr_source.as_deref())
+        })?
+    }
+
+    pub fn note_os_suspended(&self) -> Result<(), ErrorDto> {
         self.lane
-            .call(move |inner| inner.complete_setup(ftp_w, max_hr_bpm, max_hr_source.as_deref()))
+            .call("note_os_suspended", |inner| inner.note_os_suspended())
     }
 
-    pub fn note_os_suspended(&self) {
-        self.lane.call(|inner| inner.note_os_suspended());
-    }
-
-    pub fn note_os_resumed(&self) {
-        self.lane.call(|inner| inner.note_os_resumed());
+    pub fn note_os_resumed(&self) -> Result<(), ErrorDto> {
+        self.lane
+            .call("note_os_resumed", |inner| inner.note_os_resumed())
     }
 
     /// One OS radio signal forwarded from the phone's platform bridge
@@ -4500,22 +4813,28 @@ impl Shell {
     /// resume when the ride's sources stayed silent through the whole away
     /// window. A signal outside a running ride is a no-op.
     pub fn os_radio_signal(&self, signal: OsRadioSignal) {
-        self.lane.call(move |inner| inner.os_radio_signal(signal));
+        // An OS signal is fire-and-forget from the Android JNI callback: a
+        // lane that does not answer logs the stall inside `Lane::call`.
+        let _ = self.lane.call("os_radio_signal", move |inner| {
+            inner.os_radio_signal(signal)
+        });
     }
 
-    pub fn stack_suspended(&self) -> bool {
-        self.lane.call(|inner| inner.stack_suspended())
+    pub fn stack_suspended(&self) -> Result<bool, ErrorDto> {
+        self.lane
+            .call("stack_suspended", |inner| inner.stack_suspended())
     }
 
     // --- Read side ---------------------------------------------------------
 
     pub fn home_state(&self) -> Result<HomeDto, ErrorDto> {
         self.io.refresh_reads();
-        self.lane.call(|inner| inner.home_state())
+        self.lane.call("home_state", |inner| inner.home_state())?
     }
 
     pub fn workout_library(&self) -> Result<WorkoutLibraryDto, ErrorDto> {
-        self.lane.call(|inner| inner.workout_library())
+        self.lane
+            .call("workout_library", |inner| inner.workout_library())?
     }
 
     /// `restore_starter_workouts {}` (WKT-25, BE-74, D-V4-14): re-add the
@@ -4523,56 +4842,68 @@ impl Shell {
     /// byte-identical, nothing is deleted or overwritten) and answer the
     /// re-added and kept starter template ids.
     pub fn restore_starter_workouts(&self) -> Result<StarterRestoreDto, ErrorDto> {
-        self.lane.call(|inner| inner.restore_starter_workouts())
+        self.lane.call("restore_starter_workouts", |inner| {
+            inner.restore_starter_workouts()
+        })?
     }
 
     pub fn choose_workout(&self, workout_id: &str) -> Result<PreRideDto, ErrorDto> {
         self.io.refresh_reads();
         let workout_id = workout_id.to_owned();
-        self.lane
-            .call(move |inner| inner.choose_workout(&workout_id))
+        self.lane.call("choose_workout", move |inner| {
+            inner.choose_workout(&workout_id)
+        })?
     }
 
     pub fn set_repeats(&self, count: u16) -> Result<PreRideDto, ErrorDto> {
-        self.lane.call(move |inner| inner.set_repeats(count))
+        self.lane
+            .call("set_repeats", move |inner| inner.set_repeats(count))?
     }
 
     pub fn pre_ride_check(&self) -> Result<PreRideDto, ErrorDto> {
         self.io.refresh_reads();
-        self.lane.call(|inner| inner.pre_ride_check())
+        self.lane
+            .call("pre_ride_check", |inner| inner.pre_ride_check())?
     }
 
     pub fn ride_summary(&self) -> Result<SummaryDto, ErrorDto> {
-        self.lane.call(|inner| inner.ride_summary())
+        self.lane
+            .call("ride_summary", |inner| inner.ride_summary())?
     }
 
     pub fn ride_history(&self, query: &HistoryQueryDto) -> Result<HistoryDto, ErrorDto> {
         let query = query.clone();
-        self.lane.call(move |inner| inner.ride_history(&query))
+        self.lane
+            .call("ride_history", move |inner| inner.ride_history(&query))?
     }
 
     pub fn ride_detail(&self, ride_id: &str) -> Result<SummaryDto, ErrorDto> {
         let ride_id = ride_id.to_owned();
-        self.lane.call(move |inner| inner.ride_detail(&ride_id))
+        self.lane
+            .call("ride_detail", move |inner| inner.ride_detail(&ride_id))?
     }
 
     pub fn retention_state(&self) -> Result<RetentionStateDto, ErrorDto> {
-        self.lane.call(|inner| inner.retention_state())
+        self.lane
+            .call("retention_state", |inner| inner.retention_state())?
     }
 
     pub fn retention_preview(
         &self,
         policy: RetentionPolicyDto,
     ) -> Result<RetentionPreviewDto, ErrorDto> {
-        self.lane.call(move |inner| inner.retention_preview(policy))
+        self.lane.call("retention_preview", move |inner| {
+            inner.retention_preview(policy)
+        })?
     }
 
     pub fn save_retention_policy(
         &self,
         policy: RetentionPolicyDto,
     ) -> Result<RetentionStateDto, ErrorDto> {
-        self.lane
-            .call(move |inner| inner.save_retention_policy(policy))
+        self.lane.call("save_retention_policy", move |inner| {
+            inner.save_retention_policy(policy)
+        })?
     }
 
     pub fn delete_ride(
@@ -4581,8 +4912,9 @@ impl Shell {
         confirmed: bool,
     ) -> Result<DeleteRideResultDto, ErrorDto> {
         let ride_id = ride_id.to_owned();
-        self.lane
-            .call(move |inner| inner.delete_ride(&ride_id, confirmed))
+        self.lane.call("delete_ride", move |inner| {
+            inner.delete_ride(&ride_id, confirmed)
+        })?
     }
 
     pub fn delete_expired_rides(
@@ -4590,17 +4922,20 @@ impl Shell {
         policy: RetentionPolicyDto,
         confirmed: bool,
     ) -> Result<Vec<DeleteRideResultDto>, ErrorDto> {
-        self.lane
-            .call(move |inner| inner.delete_expired_rides(policy, confirmed))
+        self.lane.call("delete_expired_rides", move |inner| {
+            inner.delete_expired_rides(policy, confirmed)
+        })?
     }
 
     pub fn duplicate_candidates(&self) -> Result<Vec<DuplicateCandidateDto>, ErrorDto> {
-        self.lane.call(|inner| inner.duplicate_candidates())
+        self.lane
+            .call("duplicate_candidates", |inner| inner.duplicate_candidates())?
     }
 
     pub fn merge_rides(&self, request: &MergeRidesDto) -> Result<MergeResultDto, ErrorDto> {
         let request = request.clone();
-        self.lane.call(move |inner| inner.merge_rides(&request))
+        self.lane
+            .call("merge_rides", move |inner| inner.merge_rides(&request))?
     }
 
     pub fn export_preview(
@@ -4609,8 +4944,9 @@ impl Shell {
         format: ExportFormatDto,
     ) -> Result<ExportPreviewDto, ErrorDto> {
         let ride_id = ride_id.to_owned();
-        self.lane
-            .call(move |inner| inner.export_preview(&ride_id, format))
+        self.lane.call("export_preview", move |inner| {
+            inner.export_preview(&ride_id, format)
+        })?
     }
 
     pub fn export_ride(
@@ -4621,14 +4957,16 @@ impl Shell {
     ) -> Result<ExportResultDto, ErrorDto> {
         let ride_id = ride_id.to_owned();
         let destination_path = destination_path.to_owned();
-        self.lane
-            .call(move |inner| inner.export_ride(&ride_id, format, &destination_path))
+        self.lane.call("export_ride", move |inner| {
+            inner.export_ride(&ride_id, format, &destination_path)
+        })?
     }
 
     /// `backup_preview {}` (UI-44, DATA-10): the core's suggested file name for
     /// the backup save dialog (`statsbiker-backup-YYYYMMDD-HHMMSS.json`).
     pub fn backup_preview(&self) -> Result<BackupPreviewDto, ErrorDto> {
-        self.lane.call(|inner| inner.backup_preview())
+        self.lane
+            .call("backup_preview", |inner| inner.backup_preview())?
     }
 
     /// `restore_preview { sourcePath }` (UI-44, DATA-10): the backup
@@ -4637,8 +4975,9 @@ impl Shell {
     /// refused non-retryably, naming the version.
     pub fn restore_preview(&self, source_path: &str) -> Result<RestorePreviewDto, ErrorDto> {
         let source_path = source_path.to_owned();
-        self.lane
-            .call(move |inner| inner.restore_preview(&source_path))
+        self.lane.call("restore_preview", move |inner| {
+            inner.restore_preview(&source_path)
+        })?
     }
 
     /// `backup_store { destinationPath }` (BE-73, DATA-10): dump the full
@@ -4649,8 +4988,9 @@ impl Shell {
     /// failed write leaves no partial file.
     pub fn backup_store(&self, destination_path: &str) -> Result<BackupResultDto, ErrorDto> {
         let destination_path = destination_path.to_owned();
-        self.lane
-            .call(move |inner| inner.backup_store(&destination_path))
+        self.lane.call("backup_store", move |inner| {
+            inner.backup_store(&destination_path)
+        })?
     }
 
     /// `restore_backup { sourcePath, confirmed }` (BE-73, DATA-10): restore
@@ -4664,8 +5004,9 @@ impl Shell {
         confirmed: bool,
     ) -> Result<RestoreResultDto, ErrorDto> {
         let source_path = source_path.to_owned();
-        self.lane
-            .call(move |inner| inner.restore_backup(&source_path, confirmed))
+        self.lane.call("restore_backup", move |inner| {
+            inner.restore_backup(&source_path, confirmed)
+        })?
     }
 
     /// `schema_status {}` (BE-70, PLT-09, DSN-08 item 7): the schema block's
@@ -4674,7 +5015,8 @@ impl Shell {
     /// backup holds, and whether a rollback is offered (and why not). No
     /// screen here: UI-43 is the DSN-08 surface.
     pub fn schema_status(&self) -> Result<SchemaStatusDto, ErrorDto> {
-        self.lane.call(|inner| inner.schema_status())
+        self.lane
+            .call("schema_status", |inner| inner.schema_status())?
     }
 
     /// `rollback_schema { confirmed }` (BE-70, PLT-09, D-V4-13): put the
@@ -4682,8 +5024,9 @@ impl Shell {
     /// version the store now runs at. Refused non-retryably without
     /// `confirmed` (NFR-15) and without a backup (the port's reason).
     pub fn rollback_schema(&self, confirmed: bool) -> Result<SchemaRollbackDto, ErrorDto> {
-        self.lane
-            .call(move |inner| inner.rollback_schema(confirmed))
+        self.lane.call("rollback_schema", move |inner| {
+            inner.rollback_schema(confirmed)
+        })?
     }
 
     /// Upload one finalised ride once to Intervals.icu (BE-57, SYNC-01,
@@ -4697,8 +5040,8 @@ impl Shell {
     pub fn upload_ride_once(&self, ride_id: &str, api_key: &str) -> Result<UploadReport, ErrorDto> {
         let ride_id = ride_id.to_owned();
         let api_key = Secret::new(api_key);
-        self.lane
-            .call(move |inner| inner.upload_ride_once(&ride_id, &api_key))
+        self.sync_engine
+            .call(move |sync| sync.upload_ride_once(&ride_id, &api_key))?
     }
 
     // --- Sync surface (BE-62, SYNC-01/02/06/07/09, RC-11) ------------------
@@ -4708,7 +5051,7 @@ impl Shell {
     /// record (`saved`/`lastFour`/`state`, never the key) and the four
     /// switches.
     pub fn sync_status(&self) -> Result<SyncStatusDto, ErrorDto> {
-        self.lane.call(|inner| inner.sync_status())
+        self.lane.call("sync_status", |inner| inner.sync_status())?
     }
 
     /// `probe_credential { destination }` (Operator finding V17-3,
@@ -4718,8 +5061,8 @@ impl Shell {
     /// `destination` is required (`intervals`, `strava` or `garmin`).
     pub fn probe_credential(&self, destination: &str) -> Result<SyncProbeDto, ErrorDto> {
         let destination = destination.to_owned();
-        self.lane
-            .call(move |inner| inner.probe_credential(&destination))
+        self.sync_engine
+            .call(move |sync| sync.probe_credential(&destination))?
     }
 
     /// `import_now` (BE-83, SYNC-10): one pull of the Garmin Connect import
@@ -4728,7 +5071,7 @@ impl Shell {
     /// card (the import's `importing` state and its commands are the follow-up
     /// card); a service test drives this seam over the fake server.
     pub fn import_now(&self) -> Result<ImportRunReport, ErrorDto> {
-        self.lane.call(|inner| inner.import_now())
+        self.sync_engine.call(|sync| sync.import_now())?
     }
 
     /// `workout_import_now` (BE-86, SYNC-17): one Intervals.icu structured-
@@ -4738,7 +5081,15 @@ impl Shell {
     /// refused-count dialog); a service test drives this seam over the fake
     /// server.
     pub fn import_workouts_now(&self) -> Result<sb_app::WorkoutImportRun, ErrorDto> {
-        self.lane.call(|inner| inner.import_workouts_now())
+        let run = self.sync_engine.call(|sync| sync.import_workouts_now())??;
+        // UI-50: the library read right after the run is the one that shows
+        // the imported templates and a `source removed` mark — reload the
+        // library from the template folder on the lane (no network) so the
+        // chooser lists them without a restart.
+        self.lane.call("import_workouts_now", |inner| {
+            inner.reload_library_after_import()
+        })??;
+        Ok(run)
     }
 
     /// `athlete_values_sync` (BE-84, SYNC-15, NFR-45): one athlete-value run
@@ -4748,14 +5099,15 @@ impl Shell {
     /// owns the direction control and the proposal dialog); a service test
     /// drives this seam over the fake server.
     pub fn sync_athlete_values(&self) -> Result<sb_app::ValueSyncReport, ErrorDto> {
-        self.lane.call(|inner| inner.sync_athlete_values())
+        self.sync_engine.call(|sync| sync.sync_athlete_values())?
     }
 
     /// `athlete_value_state` (BE-84, SYNC-15): the direction, the athlete
     /// record, the proposal on the table and the conflict statement of the
     /// intervals destination; nothing is written and no request is made.
     pub fn athlete_value_state(&self) -> Result<sb_app::AthleteValueState, ErrorDto> {
-        self.lane.call(|inner| inner.athlete_value_state())
+        self.lane
+            .call("athlete_value_state", |inner| inner.athlete_value_state())?
     }
 
     /// `athlete_values {}` (UI-49, SYNC-15): the athlete-value read as the
@@ -4763,7 +5115,8 @@ impl Shell {
     /// control, the athlete record, the proposal on the table and the conflict
     /// statement. Nothing is written and no request is made.
     pub fn athlete_values(&self) -> Result<AthleteValuesDto, ErrorDto> {
-        self.lane.call(|inner| inner.athlete_values())
+        self.lane
+            .call("athlete_values", |inner| inner.athlete_values())?
     }
 
     /// `set_athlete_value_direction { direction }` (BE-84, SYNC-15): write
@@ -4776,7 +5129,9 @@ impl Shell {
     ) -> Result<AthleteValueDirection, ErrorDto> {
         let direction = direction.to_owned();
         self.lane
-            .call(move |inner| inner.set_athlete_value_direction(&direction))
+            .call("set_athlete_value_direction", move |inner| {
+                inner.set_athlete_value_direction(&direction)
+            })?
     }
 
     /// `accept_athlete_value_proposal` (BE-84, SYNC-15, NFR-45): accept the
@@ -4785,8 +5140,9 @@ impl Shell {
     /// cleared — and tell the session half (`SessionHost::set_ftp`), so a
     /// running planned ride applies the value from the next segment boundary.
     pub fn accept_athlete_value_proposal(&self) -> Result<sb_app::AcceptedAthleteValue, ErrorDto> {
-        self.lane
-            .call(|inner| inner.accept_athlete_value_proposal())
+        self.lane.call("accept_athlete_value_proposal", |inner| {
+            inner.accept_athlete_value_proposal()
+        })?
     }
 
     /// `decline_athlete_value_proposal` (BE-84, SYNC-15): decline the
@@ -4795,8 +5151,9 @@ impl Shell {
     pub fn decline_athlete_value_proposal(
         &self,
     ) -> Result<sb_ports::AthleteValueProposal, ErrorDto> {
-        self.lane
-            .call(|inner| inner.decline_athlete_value_proposal())
+        self.lane.call("decline_athlete_value_proposal", |inner| {
+            inner.decline_athlete_value_proposal()
+        })?
     }
 
     /// `set_sync_switch { kind, enabled }` (BE-62, SYNC-16): write one switch
@@ -4804,8 +5161,9 @@ impl Shell {
     /// non-retryably. Switching `ride upload` on wakes the runner (Q51 = a).
     pub fn set_sync_switch(&self, kind: &str, enabled: bool) -> Result<SyncSwitchesDto, ErrorDto> {
         let kind = kind.to_owned();
-        self.lane
-            .call(move |inner| inner.set_sync_switch(&kind, enabled))
+        self.lane.call("set_sync_switch", move |inner| {
+            inner.set_sync_switch(&kind, enabled)
+        })?
     }
 
     /// `set_field_mapping { destination, field, enabled }` (UI-48, SYNC-12;
@@ -4823,15 +5181,17 @@ impl Shell {
     ) -> Result<FieldMappingDto, ErrorDto> {
         let destination = destination.to_owned();
         let field = field.to_owned();
-        self.lane
-            .call(move |inner| inner.set_field_mapping(&destination, &field, enabled))
+        self.lane.call("set_field_mapping", move |inner| {
+            inner.set_field_mapping(&destination, &field, enabled)
+        })?
     }
 
     /// `sync_earlier_count {}` (Q50 = c): the N of UI-37's switch-on prompt
     /// `Upload the N earlier rides?` — how many finalised rides have no sync
     /// state for the destination yet. Read-only, no request.
     pub fn sync_earlier_count(&self) -> Result<u32, ErrorDto> {
-        self.lane.call(|inner| inner.sync_earlier_count())
+        self.lane
+            .call("sync_earlier_count", |inner| inner.sync_earlier_count())?
     }
 
     /// `enqueue_earlier_rides { answer }` (Q50 = c): apply `upload` /
@@ -4839,8 +5199,9 @@ impl Shell {
     /// status after. An unknown answer word is refused non-retryably.
     pub fn enqueue_earlier_rides(&self, answer: &str) -> Result<SyncStatusDto, ErrorDto> {
         let answer = answer.to_owned();
-        self.lane
-            .call(move |inner| inner.enqueue_earlier_rides(&answer))
+        self.lane.call("enqueue_earlier_rides", move |inner| {
+            inner.enqueue_earlier_rides(&answer)
+        })?
     }
 
     /// `set_credential { destination, apiKey }` (BE-62, BE-61, SYNC-09;
@@ -4856,8 +5217,9 @@ impl Shell {
     ) -> Result<SyncStatusDto, ErrorDto> {
         let destination = destination.to_owned();
         let api_key = api_key.to_owned();
-        self.lane
-            .call(move |inner| inner.set_credential(&destination, &api_key))
+        self.lane.call("set_credential", move |inner| {
+            inner.set_credential(&destination, &api_key)
+        })?
     }
 
     /// `disconnect { destination }` (Q42 = a, SYNC-16; #455): delete
@@ -4868,14 +5230,15 @@ impl Shell {
     /// `garmin`). Answers the status after.
     pub fn disconnect(&self, destination: &str) -> Result<SyncStatusDto, ErrorDto> {
         let destination = destination.to_owned();
-        self.lane.call(move |inner| inner.disconnect(&destination))
+        self.lane
+            .call("disconnect", move |inner| inner.disconnect(&destination))?
     }
 
     /// `sync_now {}` (BE-62, SYNC-06): attempt every queued ride now
     /// regardless of its wait, with actor `manual` on the audit rows; answers
     /// the status after the run.
     pub fn sync_now(&self) -> Result<SyncStatusDto, ErrorDto> {
-        self.lane.call(|inner| inner.sync_now())
+        self.sync_engine.call(|sync| sync.sync_now())?
     }
 
     /// `repair_ride { rideId }` (BE-64, SYNC-08): the manual re-sync and
@@ -4885,15 +5248,17 @@ impl Shell {
     /// on every repair. Answers the status after the attempt.
     pub fn repair_ride(&self, ride_id: &str) -> Result<SyncStatusDto, ErrorDto> {
         let ride_id = ride_id.to_owned();
-        self.lane.call(move |inner| inner.repair_ride(&ride_id))
+        self.sync_engine
+            .call(move |sync| sync.repair_ride(&ride_id))?
     }
 
     /// `sync_audit { rideId }` (BE-62, SYNC-07): the append-only audit log —
     /// all rows, or only one ride's when an id is given — and the total row
     /// count. `None` is the sync screen's entry; a key never appears.
     pub fn sync_audit(&self, ride_id: Option<String>) -> Result<SyncAuditDto, ErrorDto> {
-        self.lane
-            .call(move |inner| inner.sync_audit(ride_id.as_deref()))
+        self.lane.call("sync_audit", move |inner| {
+            inner.sync_audit(ride_id.as_deref())
+        })?
     }
 
     /// `sync_audit_preview { rideId }` (UI-39, SYNC-07): the export's row
@@ -4903,8 +5268,9 @@ impl Shell {
         &self,
         ride_id: Option<String>,
     ) -> Result<SyncAuditPreviewDto, ErrorDto> {
-        self.lane
-            .call(move |inner| inner.sync_audit_preview(ride_id.as_deref()))
+        self.lane.call("sync_audit_preview", move |inner| {
+            inner.sync_audit_preview(ride_id.as_deref())
+        })?
     }
 
     /// `export_sync_audit { rideId, destinationPath }` (UI-39, SYNC-07):
@@ -4916,8 +5282,9 @@ impl Shell {
         destination_path: &str,
     ) -> Result<SyncAuditExportDto, ErrorDto> {
         let destination_path = destination_path.to_owned();
-        self.lane
-            .call(move |inner| inner.export_sync_audit_to(ride_id.as_deref(), &destination_path))
+        self.lane.call("export_sync_audit_to", move |inner| {
+            inner.export_sync_audit_to(ride_id.as_deref(), &destination_path)
+        })?
     }
 
     /// `sync_conflict { rideId }` (BE-66, SYNC-05): the stored conflict record
@@ -4926,7 +5293,8 @@ impl Shell {
     /// conflict record is a non-retryable `ErrorDto`.
     pub fn sync_conflict(&self, ride_id: &str) -> Result<SyncConflictDto, ErrorDto> {
         let ride_id = ride_id.to_owned();
-        self.lane.call(move |inner| inner.sync_conflict(&ride_id))
+        self.lane
+            .call("sync_conflict", move |inner| inner.sync_conflict(&ride_id))?
     }
 
     /// `resolve_conflict { rideId, choice }` (BE-66, SYNC-05): close an open
@@ -4937,8 +5305,9 @@ impl Shell {
     pub fn resolve_conflict(&self, ride_id: &str, choice: &str) -> Result<SyncStatusDto, ErrorDto> {
         let ride_id = ride_id.to_owned();
         let choice = choice.to_owned();
-        self.lane
-            .call(move |inner| inner.resolve_conflict(&ride_id, &choice))
+        self.lane.call("resolve_conflict", move |inner| {
+            inner.resolve_conflict(&ride_id, &choice)
+        })?
     }
 
     /// One automatic due pass at an explicit instant (BE-62, tests with
@@ -4946,10 +5315,10 @@ impl Shell {
     /// wake — switch and credential prelude, the due rows uploaded, the
     /// rejected word persisted after a 401/403 — and answers the status.
     pub fn sync_tick(&self, now_ms: i64) -> Result<SyncStatusDto, ErrorDto> {
-        self.lane.call(move |inner| {
-            inner.run_sync(now_ms, SyncRunKind::Due)?;
-            inner.sync_status()
-        })
+        self.sync_engine.call(move |sync| {
+            sync.run_sync(now_ms, SyncRunKind::Due)?;
+            sync.sync_status()
+        })?
     }
 
     // --- Pairing and devices ------------------------------------------------
@@ -5003,13 +5372,13 @@ impl Shell {
                 .with(|trainer| trainer.scan_cancellable(timeout, cancel))
                 .map_err(port_error)?,
         };
-        self.lane.call(move |inner| {
+        self.lane.call("scan_devices", move |inner| {
             let ShellInner { runtime, host, .. } = inner;
             let found = host
                 .apply_scan_result(&mut runtime.log, found)
                 .map_err(|error| to_error(&error))?;
             Ok(scan_result_dto(&found))
-        })
+        })?
     }
 
     pub fn stop_scan(&self) {
@@ -5051,14 +5420,15 @@ impl Shell {
         let connected = self.io.connect_on_lane(id.clone());
         let needs_control = {
             let id = id.clone();
-            self.lane.call(move |inner| -> Result<bool, ErrorDto> {
-                let ShellInner { runtime, host, .. } = inner;
-                let clock = Arc::clone(&runtime.clock);
-                let entry = host
-                    .complete_add_device(&mut runtime.log, clock.as_ref(), &id, connected)
-                    .map_err(|error| to_error(&error))?;
-                Ok(entry.kind == sb_ports::DeviceKind::Trainer && entry.capabilities.control)
-            })?
+            self.lane
+                .call("pair_device", move |inner| -> Result<bool, ErrorDto> {
+                    let ShellInner { runtime, host, .. } = inner;
+                    let clock = Arc::clone(&runtime.clock);
+                    let entry = host
+                        .complete_add_device(&mut runtime.log, clock.as_ref(), &id, connected)
+                        .map_err(|error| to_error(&error))?;
+                    Ok(entry.kind == sb_ports::DeviceKind::Trainer && entry.capabilities.control)
+                })??
         };
         let control = if needs_control {
             self.io.request_control_on_lane()
@@ -5066,7 +5436,7 @@ impl Shell {
             Ok(())
         };
         self.io.refresh_reads();
-        self.lane.call(move |inner| {
+        self.lane.call("pair_device", move |inner| {
             let paired_entry = {
                 let ShellInner {
                     runtime,
@@ -5108,21 +5478,21 @@ impl Shell {
             };
             inner.publish(snapshot);
             Ok(dto)
-        })
+        })?
     }
 
-    pub fn devices_state(&self) -> DevicesDto {
+    pub fn devices_state(&self) -> Result<DevicesDto, ErrorDto> {
         self.io.refresh_reads();
-        self.lane.call(|inner| {
+        self.lane.call("devices_state", |inner| {
             inner.refresh_linked_devices();
             inner.devices_dto()
         })
     }
 
-    pub fn device_readings(&self) -> DeviceReadingsDto {
+    pub fn device_readings(&self) -> Result<DeviceReadingsDto, ErrorDto> {
         self.io.poll_now(sb_app::MAX_READINGS_PER_POLL, true);
         self.io.refresh_reads();
-        self.lane.call(|inner| {
+        self.lane.call("device_readings", |inner| {
             let ShellInner { runtime, host, .. } = inner;
             let clock = Arc::clone(&runtime.clock);
             let at_epoch_ms = clock.epoch_millis() as i64;
@@ -5142,11 +5512,11 @@ impl Shell {
         let id = DeviceId::new(device_id);
         let connected = {
             let id = id.clone();
-            self.lane.call(move |inner| {
+            self.lane.call("forget_device", move |inner| {
                 let ShellInner { runtime, host, .. } = inner;
                 host.prepare_forget_device(&mut runtime.log, &id)
                     .map_err(|error| to_error(&error))
-            })?
+            })??
         };
         if connected {
             self.io
@@ -5155,7 +5525,7 @@ impl Shell {
                 .map_err(port_error)?;
         }
         self.io.refresh_reads();
-        self.lane.call(move |inner| {
+        self.lane.call("forget_device", move |inner| {
             {
                 let ShellInner {
                     runtime,
@@ -5181,7 +5551,7 @@ impl Shell {
             };
             inner.publish(snapshot);
             Ok(dto)
-        })
+        })?
     }
 
     pub fn connect_device(&self, device_id: &str) -> Result<Vec<DeviceLineDto>, ErrorDto> {
@@ -5189,7 +5559,7 @@ impl Shell {
         let id = DeviceId::new(device_id);
         let connected = self.io.connect_on_lane(id.clone());
         self.io.refresh_reads();
-        self.lane.call(move |inner| {
+        self.lane.call("connect_device", move |inner| {
             let snapshot = {
                 let ShellInner { runtime, host, .. } = inner;
                 let clock = Arc::clone(&runtime.clock);
@@ -5211,7 +5581,7 @@ impl Shell {
             inner.remember(&entry).map_err(|error| to_error(&error))?;
             inner.publish(snapshot);
             Ok(lines)
-        })
+        })?
     }
 
     // --- Flow and ride commands ---------------------------------------------
@@ -5226,7 +5596,7 @@ impl Shell {
             None => None,
         };
         self.scan_cancel.cancel();
-        let prep = self.lane.call(move |inner| {
+        let prep = self.lane.call("go", move |inner| {
             // The learned watt-per-gear model of the control trainer is the
             // reference for a SIM start's gear (WKT-26, #346).
             inner.load_gear_watts();
@@ -5234,7 +5604,7 @@ impl Shell {
             let clock = Arc::clone(&runtime.clock);
             host.prepare_go(clock.as_ref(), requested)
                 .map_err(|error| to_error(&error))
-        })?;
+        })??;
         let result = match prep.write {
             Some(sb_app::GoWrite::Target(target)) => self
                 .io
@@ -5246,7 +5616,9 @@ impl Shell {
                 .with(|trainer| sb_app::release_then_gear(trainer, gear).map(|_| ())),
             None => Ok(()),
         };
-        let dto = self.lane.call(move |inner| inner.finish_go(prep, result))?;
+        let dto = self
+            .lane
+            .call("go", move |inner| inner.finish_go(prep, result))??;
         self.io.refresh_reads();
         self.tick.start(Arc::clone(&self.lane));
         // BE-100 (PLT-22): the ride started — promote the recording service.
@@ -5256,7 +5628,7 @@ impl Shell {
 
     pub fn resume_unfinished_ride(&self, ride_id: &str) -> Result<SessionStateDto, ErrorDto> {
         let ride_id = ride_id.to_owned();
-        let prep = self.lane.call(move |inner| {
+        let prep = self.lane.call("resume_unfinished_ride", move |inner| {
             let ShellInner { runtime, host, .. } = inner;
             match host.unfinished_ride_id() {
                 Some(unfinished) if unfinished.as_str() == ride_id => {}
@@ -5269,7 +5641,7 @@ impl Shell {
             let clock = Arc::clone(&runtime.clock);
             host.prepare_resume_unfinished_ride(&mut runtime.log, clock.as_ref())
                 .map_err(|error| to_error(&error))
-        })?;
+        })??;
         let mut release = Ok(());
         let mut target_outcome = None;
         match prep.write {
@@ -5285,9 +5657,9 @@ impl Shell {
             }
             sb_app::StartWrite::None => {}
         }
-        let dto = self
-            .lane
-            .call(move |inner| inner.finish_resume_unfinished(prep, release, target_outcome))?;
+        let dto = self.lane.call("resume_unfinished_ride", move |inner| {
+            inner.finish_resume_unfinished(prep, release, target_outcome)
+        })??;
         self.io.refresh_reads();
         self.tick.start(Arc::clone(&self.lane));
         // BE-100 (PLT-22): the resumed ride is running — promote the recording service.
@@ -5296,7 +5668,9 @@ impl Shell {
     }
 
     pub fn start_fresh(&self) -> Result<SummaryDto, ErrorDto> {
-        let summary = self.lane.call(|inner| inner.start_fresh())?;
+        let summary = self
+            .lane
+            .call("start_fresh", |inner| inner.start_fresh())??;
         // BE-100 (PLT-22): Start fresh ends the recovered ride — stop the service.
         let _ = self.recording.stop_recording();
         Ok(summary)
@@ -5304,10 +5678,10 @@ impl Shell {
 
     pub fn start_free_ride(&self) -> Result<SessionStateDto, ErrorDto> {
         self.scan_cancel.cancel();
-        let prep = self.lane.call(|inner| {
+        let prep = self.lane.call("start_free_ride", |inner| {
             inner.load_gear_watts();
             inner.prepare_start_free_ride_for_shell()
-        })?;
+        })??;
         let result: Result<(), AppError> = match prep.write {
             Some(sb_app::FreeRideWrite::Release { gear }) => self
                 .io
@@ -5321,9 +5695,9 @@ impl Shell {
                 .map_err(AppError::Port),
             None => Ok(()),
         };
-        let dto = self
-            .lane
-            .call(move |inner| inner.finish_start_free_ride(prep, result))?;
+        let dto = self.lane.call("start_free_ride", move |inner| {
+            inner.finish_start_free_ride(prep, result)
+        })??;
         self.io.refresh_reads();
         self.tick.start(Arc::clone(&self.lane));
         // BE-100 (PLT-22): the free ride started — promote the recording service.
@@ -5332,15 +5706,15 @@ impl Shell {
     }
 
     pub fn set_gear(&self, gear: u8) -> Result<SessionStateDto, ErrorDto> {
-        let prep = self
-            .lane
-            .call(move |inner| inner.host.prepare_gear(gear).map_err(|e| to_error(&e)))?;
+        let prep = self.lane.call("set_gear", move |inner| {
+            inner.host.prepare_gear(gear).map_err(|e| to_error(&e))
+        })??;
         // On a record-only ride the gear is accepted and shown with no port
         // write (WKT-26, #346).
         let result = prep
             .write
             .then(|| self.io.access.with(|trainer| trainer.set_gear(prep.level)));
-        self.lane.call(move |inner| {
+        self.lane.call("set_gear", move |inner| {
             let dto = {
                 let ShellInner { runtime, host, .. } = inner;
                 let clock = Arc::clone(&runtime.clock);
@@ -5351,16 +5725,16 @@ impl Shell {
             };
             inner.persist_gear_watts();
             Ok(inner.publish(dto))
-        })
+        })?
     }
 
     pub fn set_free_target(&self, target_w: u16) -> Result<SessionStateDto, ErrorDto> {
-        let (_, dto) = self.lane.call(move |inner| {
+        let (_, dto) = self.lane.call("set_free_target", move |inner| {
             inner.ride_intent(move |host, ports| {
                 let (_snapshot, ticket) = host.set_free_target_intent(ports, target_w)?;
                 Ok(((), ticket))
             })
-        })?;
+        })??;
         Ok(dto)
     }
 
@@ -5369,9 +5743,8 @@ impl Shell {
     /// due now to the device lane — and waits until their completions are
     /// recorded.
     pub fn standing_tick(&self) -> Result<SessionStateDto, ErrorDto> {
-        self.lane.call(|inner| -> Result<(), ErrorDto> {
+        self.lane.call("standing_tick", |inner| {
             inner.tick_message();
-            Ok(())
         })?;
         let _ = self.io.wait_idle(Duration::from_secs(10));
         Ok(self.session_state())
@@ -5382,12 +5755,12 @@ impl Shell {
     /// handed to the I/O lanes has been recorded.
     pub fn tick(&self) -> Result<SessionStateDto, ErrorDto> {
         self.io.poll_now(1, false);
-        self.lane.call(|inner| {
+        self.lane.call("tick", |inner| {
             if !inner.ride_active {
                 return Err(message_error("cannot tick while no ride is running"));
             }
             Ok(inner.one_tick())
-        })?;
+        })??;
         let _ = self.io.wait_idle(Duration::from_secs(10));
         Ok(self.session_state())
     }
@@ -5397,7 +5770,7 @@ impl Shell {
     /// I/O to settle.
     pub fn pump(&self, max: usize) -> Result<usize, ErrorDto> {
         self.io.poll_now(max, true);
-        let count = self.lane.call(move |inner| {
+        let count = self.lane.call("pump", move |inner| {
             let (count, snapshot, reconnect) = {
                 let ShellInner { runtime, host, .. } = inner;
                 let clock = Arc::clone(&runtime.clock);
@@ -5417,30 +5790,30 @@ impl Shell {
             inner.persist_gear_watts();
             inner.publish(snapshot);
             pumped.map_err(|error| to_error(&error))
-        })?;
+        })??;
         let _ = self.io.wait_idle(Duration::from_secs(10));
         Ok(count)
     }
 
     pub fn pause(&self) -> Result<SessionStateDto, ErrorDto> {
-        let (_, dto) = self.lane.call(|inner| {
+        let (_, dto) = self.lane.call("pause", |inner| {
             inner.ride_intent(|host, ports| {
                 let (_snapshot, ticket) = host.pause_intent(ports)?;
                 Ok(((), ticket))
             })
-        })?;
+        })??;
         // BE-100 (PLT-22): a paused ride keeps the service; the notification says paused.
         let _ = self.recording.set_recording_paused(true);
         Ok(dto)
     }
 
     pub fn resume(&self) -> Result<SessionStateDto, ErrorDto> {
-        let (_, dto) = self.lane.call(|inner| {
+        let (_, dto) = self.lane.call("resume", |inner| {
             inner.ride_intent(|host, ports| {
                 let (_snapshot, ticket) = host.resume_intent(ports)?;
                 Ok(((), ticket))
             })
-        })?;
+        })??;
         self.tick.signal_wake();
         // BE-100 (PLT-22): recording again — the notification leaves the paused state.
         let _ = self.recording.set_recording_paused(false);
@@ -5448,28 +5821,30 @@ impl Shell {
     }
 
     pub fn next_block(&self) -> Result<SessionStateDto, ErrorDto> {
-        let (_, dto) = self.lane.call(|inner| {
+        let (_, dto) = self.lane.call("next_block", |inner| {
             inner.ride_intent(|host, ports| {
                 let (_snapshot, ticket) = host.next_block_intent(ports)?;
                 Ok(((), ticket))
             })
-        })?;
+        })??;
         Ok(dto)
     }
 
     pub fn step_scale(&self, delta: i16) -> Result<SessionStateDto, ErrorDto> {
-        let (_, dto) = self.lane.call(move |inner| {
+        let (_, dto) = self.lane.call("step_scale", move |inner| {
             inner.ride_intent(move |host, ports| {
                 let (_snapshot, ticket) = host.step_scale_intent(ports, delta)?;
                 Ok(((), ticket))
             })
-        })?;
+        })??;
         Ok(dto)
     }
 
     pub fn reopen_notice(&self, notice_id: &str) -> Result<SessionStateDto, ErrorDto> {
         let notice_id = notice_id.to_owned();
-        self.lane.call(move |inner| inner.reopen_notice(&notice_id))
+        self.lane.call("reopen_notice", move |inner| {
+            inner.reopen_notice(&notice_id)
+        })?
     }
 
     pub fn notice_action(
@@ -5486,16 +5861,20 @@ impl Shell {
                 )));
             }
         };
-        if requested == NoticeAction::Sim && !self.lane.call(|inner| inner.supports_sim()) {
+        if requested == NoticeAction::Sim
+            && !self
+                .lane
+                .call("notice_action", |inner| inner.supports_sim())?
+        {
             return Err(message_error(sb_app::SIM_UNSUPPORTED_REASON));
         }
         let notice_id = notice_id.to_owned();
-        let prep = self.lane.call(move |inner| {
+        let prep = self.lane.call("notice_action", move |inner| {
             let ShellInner { runtime, host, .. } = inner;
             let clock = Arc::clone(&runtime.clock);
             host.prepare_notice_action(&mut runtime.log, clock.as_ref(), &notice_id, requested)
                 .map_err(|error| to_error(&error))
-        })?;
+        })??;
         let outcome = match prep.write {
             sb_app::NoticeWrite::None => None,
             sb_app::NoticeWrite::ReleaseThenGear { gear } => {
@@ -5511,7 +5890,7 @@ impl Shell {
                     .with(|trainer| trainer.set_target(ticket.target)),
             )),
         };
-        self.lane.call(move |inner| {
+        self.lane.call("notice_action", move |inner| {
             let dto = {
                 let ShellInner { runtime, host, .. } = inner;
                 let clock = Arc::clone(&runtime.clock);
@@ -5522,11 +5901,13 @@ impl Shell {
             };
             inner.persist_gear_watts();
             Ok(inner.publish(dto))
-        })
+        })?
     }
 
     pub fn finish_ride(&self) -> Result<SummaryDto, ErrorDto> {
-        let summary = self.lane.call(|inner| inner.finish_ride())?;
+        let summary = self
+            .lane
+            .call("finish_ride", |inner| inner.finish_ride())??;
         self.tick.signal_stop();
         // BE-100 (PLT-22): the ride ended — stop the service and release the wake lock.
         let _ = self.recording.stop_recording();
@@ -5539,16 +5920,20 @@ impl Shell {
                 "control mode must be \"erg\" or \"sim\", got \"{mode}\""
             ))
         })?;
-        if requested == ControlMode::Sim && !self.lane.call(|inner| inner.supports_sim()) {
+        if requested == ControlMode::Sim
+            && !self
+                .lane
+                .call("set_control_mode", |inner| inner.supports_sim())?
+        {
             return Err(message_error(sb_app::SIM_UNSUPPORTED_REASON));
         }
-        let prep = self.lane.call(move |inner| {
+        let prep = self.lane.call("set_control_mode", move |inner| {
             inner.load_gear_watts();
             let ShellInner { runtime, host, .. } = inner;
             let clock = Arc::clone(&runtime.clock);
             host.prepare_control_mode(requested, clock.as_ref())
                 .map_err(|error| to_error(&error))
-        })?;
+        })??;
         let outcome = match prep.write {
             Some(sb_app::ModeWrite::ReleaseThenGear { gear }) => {
                 Some(sb_app::ModeOutcome::ReleaseThenGear(
@@ -5566,7 +5951,7 @@ impl Shell {
             }
             None => None,
         };
-        self.lane.call(move |inner| {
+        self.lane.call("set_control_mode", move |inner| {
             let dto = {
                 let ShellInner { runtime, host, .. } = inner;
                 let clock = Arc::clone(&runtime.clock);
@@ -5577,11 +5962,12 @@ impl Shell {
             };
             inner.persist_gear_watts();
             Ok(inner.publish(dto))
-        })
+        })?
     }
 
     pub fn set_ftp(&self, ftp_w: u16) -> Result<SessionStateDto, ErrorDto> {
-        self.lane.call(move |inner| inner.set_ftp(ftp_w))
+        self.lane
+            .call("set_ftp", move |inner| inner.set_ftp(ftp_w))?
     }
 
     pub fn save_settings(
@@ -5589,16 +5975,19 @@ impl Shell {
         patch: &SaveSettingsDto,
     ) -> Result<SaveSettingsAnswerDto, ErrorDto> {
         let patch = patch.clone();
-        self.lane.call(move |inner| inner.save_settings(&patch))
+        self.lane
+            .call("save_settings", move |inner| inner.save_settings(&patch))?
     }
 
     pub fn athlete_settings(&self) -> Result<AthleteSettingsDto, ErrorDto> {
-        self.lane.call(|inner| inner.athlete_settings())
+        self.lane
+            .call("athlete_settings", |inner| inner.athlete_settings())?
     }
 
     pub fn save_max_hr(&self, request: &SaveMaxHrDto) -> Result<AthleteSettingsDto, ErrorDto> {
         let request = request.clone();
-        self.lane.call(move |inner| inner.save_max_hr(&request))
+        self.lane
+            .call("save_max_hr", move |inner| inner.save_max_hr(&request))?
     }
 
     pub fn estimate_max_hr(
@@ -5606,7 +5995,9 @@ impl Shell {
         request: &EstimateMaxHrDto,
     ) -> Result<AthleteSettingsDto, ErrorDto> {
         let request = request.clone();
-        self.lane.call(move |inner| inner.estimate_max_hr(&request))
+        self.lane.call("estimate_max_hr", move |inner| {
+            inner.estimate_max_hr(&request)
+        })?
     }
 
     pub fn save_athlete_name(
@@ -5614,12 +6005,14 @@ impl Shell {
         request: &SaveAthleteNameDto,
     ) -> Result<AthleteSettingsDto, ErrorDto> {
         let request = request.clone();
-        self.lane
-            .call(move |inner| inner.save_athlete_name(&request))
+        self.lane.call("save_athlete_name", move |inner| {
+            inner.save_athlete_name(&request)
+        })?
     }
 
-    pub fn source_priority(&self) -> SourcePriority {
-        self.lane.call(|inner| inner.source_priority())
+    pub fn source_priority(&self) -> Result<SourcePriority, ErrorDto> {
+        self.lane
+            .call("source_priority", |inner| inner.source_priority())
     }
 
     pub fn set_source_priority(
@@ -5629,8 +6022,9 @@ impl Shell {
     ) -> Result<SessionStateDto, ErrorDto> {
         let metric = metric.to_owned();
         let order = order.to_vec();
-        self.lane
-            .call(move |inner| inner.set_source_priority(&metric, &order))
+        self.lane.call("set_source_priority", move |inner| {
+            inner.set_source_priority(&metric, &order)
+        })?
     }
 
     pub fn set_device_role(
@@ -5640,8 +6034,9 @@ impl Shell {
     ) -> Result<Vec<DeviceLineDto>, ErrorDto> {
         let device_id = device_id.to_owned();
         let role = role.to_owned();
-        self.lane
-            .call(move |inner| inner.set_device_role(&device_id, &role))
+        self.lane.call("set_device_role", move |inner| {
+            inner.set_device_role(&device_id, &role)
+        })?
     }
 }
 
@@ -5800,7 +6195,7 @@ mod tests {
             // The poll cache keeps the newest reading per source (as the
             // production poller does); the 1 Hz tick drains all of them.
             shell.io.poll_now(sb_app::MAX_READINGS_PER_POLL, false);
-            shell.lane.call(|inner| inner.one_tick());
+            let _ = shell.lane.call("one_tick", |inner| inner.one_tick());
         }
 
         let summary = shell.finish_ride().expect("the ride finalises");
@@ -6462,13 +6857,16 @@ mod tests {
 
         // Outside a running ride the signals change nothing.
         shell.os_radio_signal(OsRadioSignal::Suspended);
-        assert!(!shell.stack_suspended());
+        assert!(!shell.stack_suspended().expect("the stack state answers"));
         shell.os_radio_signal(OsRadioSignal::Background);
         shell.os_radio_signal(OsRadioSignal::Foreground { away_ms: 30_000 });
-        assert!(!shell.stack_suspended(), "no ride, no suspended stack");
+        assert!(
+            !shell.stack_suspended().expect("the stack state answers"),
+            "no ride, no suspended stack"
+        );
         assert!(shell.session_state().live.is_none());
         shell.os_radio_signal(OsRadioSignal::Resumed);
-        assert!(shell.gaps().is_empty());
+        assert!(shell.gaps().expect("the ride gaps answer").is_empty());
 
         // A recording ride with two committed 1 Hz samples.
         shell.pair_trainer(50).expect("the fake trainer pairs");
@@ -6495,7 +6893,7 @@ mod tests {
         // Bluetooth turned off mid-ride: the bridge forwards the OS signal to
         // the core and the published readout states the suspended radio.
         shell.os_radio_signal(OsRadioSignal::Suspended);
-        assert!(shell.stack_suspended());
+        assert!(shell.stack_suspended().expect("the stack state answers"));
         let suspended = shell.session_state();
         let live = suspended.live.expect("a running ride has a live readout");
         let notice = live
@@ -6522,7 +6920,7 @@ mod tests {
 
         // Bluetooth on again: the resume resolves the standing notice.
         shell.os_radio_signal(OsRadioSignal::Resumed);
-        assert!(!shell.stack_suspended());
+        assert!(!shell.stack_suspended().expect("the stack state answers"));
         let resumed = shell.session_state();
         let notice = resumed
             .live
@@ -6542,7 +6940,7 @@ mod tests {
             .samples
             .push_back(fake_kickr_power_tick(205));
         assert_eq!(shell.pump(1).expect("a sample commits"), 1);
-        let gaps = shell.gaps();
+        let gaps = shell.gaps().expect("the ride gaps answer");
         assert_eq!(gaps.len(), 1);
         assert_eq!(gaps[0].cause, GapCause::OsSuspended);
 
@@ -6558,7 +6956,7 @@ mod tests {
             .push_back(fake_kickr_power_tick(210));
         assert_eq!(shell.pump(1).expect("a sample commits"), 1);
         assert!(
-            !shell.stack_suspended(),
+            !shell.stack_suspended().expect("the stack state answers"),
             "a sample arriving again resumes the suspended stack"
         );
         let after_sample = shell.session_state();
@@ -6574,6 +6972,7 @@ mod tests {
         assert_eq!(
             shell
                 .gaps()
+                .expect("the ride gaps answer")
                 .iter()
                 .filter(|gap| gap.cause == GapCause::OsSuspended)
                 .count(),
@@ -6586,14 +6985,14 @@ mod tests {
         clock.advance_ms(1_000);
         shell.os_radio_signal(OsRadioSignal::Foreground { away_ms: 1_000 });
         assert!(
-            !shell.stack_suspended(),
+            !shell.stack_suspended().expect("the stack state answers"),
             "an away window shorter than twice the sample period is no suspension"
         );
         shell.os_radio_signal(OsRadioSignal::Background);
         clock.advance_ms(5_000);
         shell.os_radio_signal(OsRadioSignal::Foreground { away_ms: 5_000 });
         assert!(
-            shell.stack_suspended(),
+            shell.stack_suspended().expect("the stack state answers"),
             "a 5 s background window with no sample is a suspended stack"
         );
         let background = shell.session_state();
@@ -6614,7 +7013,7 @@ mod tests {
             .samples
             .push_back(fake_kickr_power_tick(215));
         assert_eq!(shell.pump(1).expect("a sample commits"), 1);
-        assert!(!shell.stack_suspended());
+        assert!(!shell.stack_suspended().expect("the stack state answers"));
         // With samples arriving while backgrounded the resume suspends nothing.
         shell.os_radio_signal(OsRadioSignal::Background);
         clock.advance_ms(3_000);
@@ -6626,7 +7025,7 @@ mod tests {
         assert_eq!(shell.pump(1).expect("a sample commits"), 1);
         shell.os_radio_signal(OsRadioSignal::Foreground { away_ms: 3_000 });
         assert!(
-            !shell.stack_suspended(),
+            !shell.stack_suspended().expect("the stack state answers"),
             "a background window with a sample is not a suspended stack"
         );
 
@@ -6637,7 +7036,7 @@ mod tests {
         assert!(ended.live.is_none(), "no live readout after the ride end");
         shell.os_radio_signal(OsRadioSignal::Suspended);
         assert!(
-            !shell.stack_suspended(),
+            !shell.stack_suspended().expect("the stack state answers"),
             "no suspended stack without a ride"
         );
         shell.os_radio_signal(OsRadioSignal::Resumed);
@@ -6783,6 +7182,279 @@ mod tests {
         );
 
         shell.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The runtime of the issue-518 tests: a throwaway store, a manual clock
+    /// and the given trainer and upload base URL.
+    fn issue_518_runtime(
+        dir: &std::path::Path,
+        trainer: Box<dyn TrainerPort + Send>,
+        upload_base_url: &str,
+    ) -> crate::wire::Runtime {
+        crate::wire::Runtime {
+            clock: Arc::new(ManualClock::new(1_766_000_000_000))
+                as Arc<dyn ClockPort + Send + Sync>,
+            log: sb_adapter_store::SqliteStore::open_in_data_dir(dir).expect("the store opens"),
+            trainer,
+            probe: Box::new(FakeProbe::default()),
+            library: sb_app::WorkoutLibrary::starter(),
+            upload_base_url: upload_base_url.to_owned(),
+            secrets: Box::new(InMemorySecrets::new()),
+        }
+    }
+
+    /// An upload double that blocks until the test releases it (issue 518):
+    /// proves the sync pass waits on the engine thread while the session lane
+    /// stays answerable.
+    struct BlockingUpload {
+        entered: Mutex<Option<mpsc::Sender<()>>>,
+        release: Mutex<mpsc::Receiver<()>>,
+    }
+
+    impl sb_ports::UploadPort for BlockingUpload {
+        fn upload(
+            &self,
+            _request: &sb_ports::UploadRequest,
+        ) -> Result<sb_ports::UploadReport, PortError> {
+            if let Some(tx) = self.entered.lock().unwrap().take() {
+                let _ = tx.send(());
+            }
+            let _ = self.release.lock().unwrap().recv();
+            Ok(sb_ports::UploadReport {
+                outcome: sb_domain::UploadOutcome::Uploaded,
+                http_status: Some(200),
+                remote_id: Some("remote-upload-1".to_owned()),
+                retry_after_s: None,
+                error_text: None,
+            })
+        }
+    }
+
+    /// Issue 518 (the F1 start hang): a lane job that blocks past the call
+    /// limit answers a retryable error naming the blocking job — no endless
+    /// wait — and the lane answers again once the job returns.
+    #[test]
+    fn a_blocked_lane_call_answers_retryable_naming_the_blocking_job() {
+        let dir = std::env::temp_dir().join(format!("sb-lane-timeout-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let runtime = issue_518_runtime(
+            &dir,
+            Box::new(FakeTrainer::new(Capabilities::default())),
+            crate::wire::DEFAULT_UPLOAD_BASE_URL,
+        );
+        let shell =
+            Shell::from_runtime(runtime, Duration::from_secs(600)).expect("the shell opens");
+        shell.set_lane_timeout(Duration::from_millis(80));
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let blocker = {
+            let lane = Arc::clone(&shell.lane);
+            std::thread::spawn(move || {
+                let _ = lane.call("stuck job", move |_inner| {
+                    let _ = entered_tx.send(());
+                    let _ = release_rx.recv();
+                });
+            })
+        };
+        entered_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("the blocking job entered the lane");
+        assert_eq!(shell.session_lane_job(), "stuck job");
+        let error = match shell.athlete_settings() {
+            Ok(_) => panic!("the call past the limit must answer an error"),
+            Err(error) => error,
+        };
+        assert!(error.retryable, "the timeout is retryable: {error:?}");
+        assert!(
+            error.message.contains("stuck job"),
+            "the error names the blocking job: {}",
+            error.message
+        );
+        release_tx.send(()).expect("the blocking job is released");
+        blocker.join().expect("the blocking job ends");
+        let reset = Instant::now();
+        while shell.session_lane_job() != super::LANE_IDLE
+            && reset.elapsed() < Duration::from_secs(1)
+        {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(shell.session_lane_job(), super::LANE_IDLE);
+        shell.athlete_settings().expect("the lane answers again");
+        shell.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Issue 518: a job that panics stops the lane; the call and every later
+    /// call answer a non-retryable error naming the job that died instead of
+    /// waiting forever.
+    #[test]
+    fn a_stopped_lane_names_the_job_that_died() {
+        let dir = std::env::temp_dir().join(format!("sb-lane-dead-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let runtime = issue_518_runtime(
+            &dir,
+            Box::new(FakeTrainer::new(Capabilities::default())),
+            crate::wire::DEFAULT_UPLOAD_BASE_URL,
+        );
+        let shell =
+            Shell::from_runtime(runtime, Duration::from_secs(600)).expect("the shell opens");
+        let failed = shell.lane.call("panicking job", |_inner| {
+            panic!("expected test panic — the lane job dies");
+        });
+        assert!(failed.is_err(), "the panicking job answers an error");
+        let error = match shell.athlete_settings() {
+            Ok(_) => panic!("the dead lane must answer an error"),
+            Err(error) => error,
+        };
+        assert!(!error.retryable, "a dead lane is not retryable: {error:?}");
+        assert!(
+            error.message.contains("panicking job"),
+            "the error names the job that died: {}",
+            error.message
+        );
+        shell.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Issue 518 (F1 cause): the sync pass runs on the engine thread, never
+    /// on the session lane. A due upload that blocks in the HTTP client leaves
+    /// the lane answering boot reads meanwhile, and the pass answers once the
+    /// upload is released.
+    #[test]
+    fn a_blocked_sync_pass_does_not_hold_the_session_lane() {
+        let dir = std::env::temp_dir().join(format!("sb-sync-engine-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let clock = Arc::new(ManualClock::new(1_766_000_000_000));
+        let shared = Arc::new(Mutex::new(FakeTrainer::new(Capabilities {
+            control: true,
+            simulation: true,
+            resistance: true,
+            power: true,
+            cadence: true,
+            ..Capabilities::default()
+        })));
+        let runtime = crate::wire::Runtime {
+            clock: Arc::clone(&clock) as Arc<dyn ClockPort + Send + Sync>,
+            log: sb_adapter_store::SqliteStore::open_in_data_dir(&dir).expect("the store opens"),
+            trainer: Box::new(SharedFake(Arc::clone(&shared))),
+            probe: Box::new(FakeProbe::default()),
+            library: sb_app::WorkoutLibrary::starter(),
+            // The remote check of the pass answers a refused loopback port at
+            // once: no real network from a unit test.
+            upload_base_url: "http://127.0.0.1:9".to_owned(),
+            secrets: Box::new(InMemorySecrets::new()),
+        };
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let shell = Shell::from_runtime_with_upload(
+            runtime,
+            Duration::from_secs(600),
+            Box::new(BlockingUpload {
+                entered: Mutex::new(Some(entered_tx)),
+                release: Mutex::new(release_rx),
+            }),
+        )
+        .expect("the shell opens");
+        shell
+            .set_sync_switch("rideUpload", true)
+            .expect("the upload switch writes");
+        shell
+            .set_credential("intervals", "unit-test-key")
+            .expect("the credential saves");
+        shell.pair_trainer(50).expect("the fake trainer pairs");
+        shell
+            .choose_workout("starter-vo2max-30-15")
+            .expect("the starter is in the library");
+        shell.go(None).expect("GO starts the ride");
+        clock.advance_ms(1_000);
+        {
+            let mut trainer = shared.lock().unwrap();
+            trainer.samples.push_back(power_tick(200));
+        }
+        assert_eq!(shell.pump(1).expect("one sample records"), 1);
+        let summary = shell.finish_ride().expect("the ride finalises");
+        assert_eq!(
+            summary.sync[0].state, "pending",
+            "the finished ride is queued for the upload"
+        );
+
+        let now_ms = clock.epoch_millis() as i64;
+        let ticker = {
+            let shell = shell.clone();
+            std::thread::spawn(move || shell.sync_tick(now_ms))
+        };
+        entered_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the upload attempt started on the sync engine");
+        // The upload blocks in the engine thread: the lane is free and answers
+        // a boot read at once (before issue 518 this read waited the 30 s
+        // HTTP timeout).
+        let started = Instant::now();
+        shell
+            .athlete_settings()
+            .expect("the lane answers while the upload blocks");
+        let answered = started.elapsed();
+        // The blocked job runs on the engine thread: the lane is idle again as
+        // soon as its own call returned (the name resets right after the reply).
+        let idle = Instant::now();
+        while shell.session_lane_job() != super::LANE_IDLE
+            && idle.elapsed() < Duration::from_secs(1)
+        {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert_eq!(shell.session_lane_job(), super::LANE_IDLE);
+        assert!(
+            answered < Duration::from_secs(1),
+            "the lane answered in {answered:?}"
+        );
+        release_tx.send(()).expect("the upload is released");
+        let status = ticker
+            .join()
+            .expect("the tick thread ends")
+            .expect("sync_tick answers");
+        assert!(
+            status.queue.is_empty(),
+            "the queued ride was uploaded: {:?}",
+            status.queue
+        );
+        // The keystore wrapper's delete path rides the same disconnect command.
+        shell
+            .disconnect("intervals")
+            .expect("the credential disconnects");
+        shell.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Issue 518: a sync call after shutdown answers a non-retryable "engine
+    /// is not running" error; a panicking engine job answers without a wait.
+    #[test]
+    fn the_sync_engine_answers_when_it_is_gone() {
+        let dir = std::env::temp_dir().join(format!("sb-sync-gone-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let runtime = issue_518_runtime(
+            &dir,
+            Box::new(FakeTrainer::new(Capabilities::default())),
+            crate::wire::DEFAULT_UPLOAD_BASE_URL,
+        );
+        let shell =
+            Shell::from_runtime(runtime, Duration::from_secs(600)).expect("the shell opens");
+        let died = shell.panic_sync_engine();
+        assert!(died.is_err(), "the panicking engine job answers an error");
+        let after = shell
+            .sync_now()
+            .expect_err("a call on the dead engine answers an error");
+        assert!(!after.retryable);
+        assert!(
+            after.message.contains("sync engine"),
+            "the error names the engine: {}",
+            after.message
+        );
+        shell.shutdown();
+        let again = shell
+            .sync_now()
+            .expect_err("a call on the stopped engine answers an error");
+        assert!(!again.retryable);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

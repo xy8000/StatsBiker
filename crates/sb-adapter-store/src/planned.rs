@@ -28,7 +28,7 @@ impl PlannedEntryPort for SqliteStore {
     fn add_planned_entry(&mut self, entry: &PlannedEntry) -> Result<(), PortError> {
         let stamp = self.next_local_hlc()?;
         let key = format!("{}@{}", entry.workout_id.as_str(), entry.date);
-        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let tx = self.write_tx().map_err(db_error)?;
         tx.execute(
             INSERT_PLANNED,
             params![entry.workout_id.as_str(), entry.date.to_string()],
@@ -83,7 +83,7 @@ impl PlannedEntryPort for SqliteStore {
     }
 
     fn set_last_ridden(&mut self, workout: &WorkoutId) -> Result<(), PortError> {
-        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let tx = self.write_tx().map_err(db_error)?;
         tx.execute(UPSERT_LAST_RIDDEN, params![workout.as_str()])
             .map_err(db_error)?;
         tx.commit().map_err(db_error)?;

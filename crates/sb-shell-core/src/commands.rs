@@ -65,7 +65,7 @@ pub async fn capabilities(state: State<'_, AppState>) -> Result<CapabilitiesDto,
     let startup = state.0.clone();
     run_blocking(move || {
         let shell = startup.shell(STARTUP_WAIT)?;
-        let host = shell.host_capabilities();
+        let host = shell.host_capabilities()?;
         Ok(CapabilitiesDto {
             ble: host.ble,
             ant: host.ant,
@@ -162,7 +162,7 @@ pub async fn devices_state(state: State<'_, AppState>) -> Result<DevicesDto, Err
     let startup = state.0.clone();
     run_blocking(move || {
         let shell = startup.shell(STARTUP_WAIT)?;
-        Ok(shell.devices_state())
+        shell.devices_state()
     })
     .await
 }
@@ -178,7 +178,7 @@ pub async fn device_readings(state: State<'_, AppState>) -> Result<DeviceReading
     let startup = state.0.clone();
     run_blocking(move || {
         let shell = startup.shell(STARTUP_WAIT)?;
-        Ok(shell.device_readings())
+        shell.device_readings()
     })
     .await
 }

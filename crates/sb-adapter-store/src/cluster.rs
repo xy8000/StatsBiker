@@ -83,7 +83,7 @@ impl ClusterTrustStorePort for SqliteStore {
             require_text(&device.short_id, "short id")?
         };
         let name = require_text(&device.name, "device name")?;
-        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let tx = self.write_tx().map_err(db_error)?;
         // The first save inserts the one-row identity with empty certificate
         // columns (the certificate is written by `save_certificate` right
         // after); a later save updates the identity fields and keeps the
@@ -124,7 +124,7 @@ impl ClusterTrustStorePort for SqliteStore {
     fn save_certificate(&mut self, pem: &str, fingerprint: &str) -> Result<(), PortError> {
         let pem = require_pem(pem, "certificate PEM")?;
         let fingerprint = require_text(fingerprint, "certificate fingerprint")?;
-        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let tx = self.write_tx().map_err(db_error)?;
         let updated = tx
             .execute(
                 "UPDATE cluster_self SET cert_pem = ?1, fingerprint = ?2 WHERE id = 1",
@@ -236,7 +236,7 @@ impl ClusterTrustStorePort for SqliteStore {
         let cert_pem = require_pem(&peer.cert_pem, "peer certificate PEM")?;
         let fingerprint = require_text(&peer.cert_fingerprint, "peer fingerprint")?;
         let short = short_id(&device_id);
-        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let tx = self.write_tx().map_err(db_error)?;
         tx.execute(
             "INSERT INTO cluster_peers \
                (device_id, short_id, name, platform, cert_pem, cert_fingerprint, state, \
@@ -271,7 +271,7 @@ impl ClusterTrustStorePort for SqliteStore {
         let device_id = require_text(&peer.device_id, "peer device id")?;
         let name = require_text(&peer.name, "peer name")?;
         let short = short_id(&device_id);
-        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let tx = self.write_tx().map_err(db_error)?;
         // A refused row on an existing paired row keeps its certificate and
         // pin (plan §5.4): only state, instant and reason change.
         tx.execute(
@@ -301,7 +301,7 @@ impl ClusterTrustStorePort for SqliteStore {
     }
 
     fn remove_peer(&mut self, device_id: &str) -> Result<(), PortError> {
-        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let tx = self.write_tx().map_err(db_error)?;
         tx.execute(
             "DELETE FROM cluster_peers WHERE device_id = ?1",
             params![device_id],

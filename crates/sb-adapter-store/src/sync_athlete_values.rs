@@ -66,7 +66,7 @@ impl SyncAthleteValuesPort for SqliteStore {
         // Validate the stored row first: a corrupt row is refused before any
         // write, so a refused call changes nothing.
         let _ = self.athlete_value_record(destination)?;
-        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let tx = self.write_tx().map_err(db_error)?;
         tx.execute(
             INSERT_VALUES_ROW,
             params![destination.word(), direction.word()],
@@ -142,7 +142,7 @@ impl SyncAthleteValuesPort for SqliteStore {
         // Read the stored row first: a corrupt row refuses the write before it
         // happens.
         let _ = self.athlete_value_record(destination)?;
-        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let tx = self.write_tx().map_err(db_error)?;
         tx.execute(
             INSERT_VALUES_ROW,
             params![destination.word(), AthleteValueDirection::Off.word()],
@@ -186,7 +186,7 @@ impl SyncAthleteValuesPort for SqliteStore {
                 stored.source.word()
             )));
         }
-        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let tx = self.write_tx().map_err(db_error)?;
         tx.execute(
             "UPDATE sync_athlete_values SET pushed_ftp_w = ?1, pushed_at_ms = ?2 \
              WHERE destination = ?3",
@@ -273,7 +273,7 @@ impl SyncAthleteValuesPort for SqliteStore {
         }
         // A corrupt stored proposal refuses the write before it happens.
         let _ = self.athlete_value_proposal(proposal.destination)?;
-        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let tx = self.write_tx().map_err(db_error)?;
         tx.execute(
             "INSERT INTO sync_athlete_value_proposals (destination, ftp_w, source, fetched_at_ms, \
              current_local_w, remote_updated_at_ms, declined) \
@@ -311,7 +311,7 @@ impl SyncAthleteValuesPort for SqliteStore {
                 destination.word()
             )));
         }
-        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let tx = self.write_tx().map_err(db_error)?;
         tx.execute(
             "UPDATE sync_athlete_value_proposals SET declined = 1 WHERE destination = ?1",
             params![destination.word()],
@@ -327,7 +327,7 @@ impl SyncAthleteValuesPort for SqliteStore {
         &mut self,
         destination: SyncDestination,
     ) -> Result<(), PortError> {
-        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let tx = self.write_tx().map_err(db_error)?;
         tx.execute(
             "DELETE FROM sync_athlete_value_proposals WHERE destination = ?1",
             params![destination.word()],

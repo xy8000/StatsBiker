@@ -104,7 +104,7 @@ fn the_stored_connection_log_exports_as_json_and_text_with_set_parity() {
     // them before the in-memory log is compared with the stored record.
     assert_eq!(shell.pump(0).expect("the setpoint writes settle"), 0);
 
-    let in_memory = shell.connection_log();
+    let in_memory = shell.connection_log().expect("the connection log answers");
     assert!(
         !in_memory.is_empty(),
         "the ride logged setpoint writes and the sensor connect"

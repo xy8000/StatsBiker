@@ -842,7 +842,7 @@ fn two_rides_restart_history_detail_three_exports_ana10_and_delete_over_sim() {
             dto = shell.tick().expect("a healthy tick records a sample");
             assert_eq!(dto.samples, expected);
         }
-        assert!(shell.gaps().is_empty());
+        assert!(shell.gaps().expect("the ride gaps answer").is_empty());
 
         // Pause: the 20 % hold is written, the clock frozen, recording goes on.
         let paused = shell.pause().expect("pause steps the target down");
@@ -883,7 +883,7 @@ fn two_rides_restart_history_detail_three_exports_ana10_and_delete_over_sim() {
             before_gap + 1,
             "no synthetic sample is added"
         );
-        let gaps = shell.gaps();
+        let gaps = shell.gaps().expect("the ride gaps answer");
         assert_eq!(gaps.len(), 1, "exactly one gap is recorded");
         assert_eq!(gaps[0].cause, GapCause::NoSample);
         assert_eq!(gaps[0].duration_ms(), 5_000);

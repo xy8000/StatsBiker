@@ -165,7 +165,7 @@ fn device_readings_answers_every_device_and_turns_stale_after_two_seconds() {
     let (_dir, shell, clock) = world("devices", three_devices());
     connect(&shell);
 
-    let dto = shell.device_readings();
+    let dto = shell.device_readings().expect("the device readings answer");
     assert_eq!(
         dto.devices
             .iter()
@@ -251,7 +251,7 @@ fn device_readings_answers_every_device_and_turns_stale_after_two_seconds() {
 
     // A pure read beside it is unaffected: `devices_state` is still the
     // structural answer and the same numbers are not part of it.
-    let state = shell.devices_state();
+    let state = shell.devices_state().expect("the devices state answers");
     assert_eq!(state.devices.len(), 3);
     assert_eq!(
         state
@@ -265,7 +265,7 @@ fn device_readings_answers_every_device_and_turns_stale_after_two_seconds() {
     // Two seconds later, with nothing new on the wire: the same numbers read
     // stale, the values stay in the read (the screen shows `—` and STALE).
     clock.advance_ms(2_000);
-    let stale = shell.device_readings();
+    let stale = shell.device_readings().expect("the device readings answer");
     for value_type in ["power", "cadence", "heartRate"] {
         let reading = value(&stale, value_type);
         assert_eq!(reading.age_ms, Some(2_000), "{value_type} aged");
@@ -293,7 +293,7 @@ fn device_readings_answers_every_device_and_turns_stale_after_two_seconds() {
 #[test]
 fn a_fresh_shell_answers_no_devices_and_five_absent_value_types() {
     let (_dir, shell, _clock) = world("fresh", FakeTrainer::new(controllable()));
-    let dto = shell.device_readings();
+    let dto = shell.device_readings().expect("the device readings answer");
     assert!(dto.devices.is_empty());
     assert_eq!(
         dto.values
@@ -312,7 +312,10 @@ fn a_fresh_shell_answers_no_devices_and_five_absent_value_types() {
     }
     assert_eq!(dto.erg_regulates_on, None);
     // The read is stable: a second call answers the same document.
-    assert_eq!(shell.device_readings(), dto);
+    assert_eq!(
+        shell.device_readings().expect("the device readings answer"),
+        dto
+    );
     shell.shutdown();
 }
 
@@ -340,7 +343,7 @@ fn a_link_error_at_the_idle_read_marks_the_device_lost_instead_of_failing() {
     shell.scan_devices(50).expect("the scan answers");
     shell.pair_device("fake-kickr").expect("the trainer pairs");
 
-    let dto = shell.device_readings();
+    let dto = shell.device_readings().expect("the device readings answer");
     assert_eq!(dto.devices.len(), 1);
     assert_eq!(dto.devices[0].device_id, "fake-kickr");
     assert_eq!(dto.devices[0].state, "lost");
