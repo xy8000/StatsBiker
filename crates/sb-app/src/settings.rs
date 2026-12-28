@@ -179,6 +179,33 @@ impl<'a> Settings<'a> {
         Ok(self.port.save_metric_priority(metric, order)?)
     }
 
+    /// Replace a remembered device's old platform id with the new one it
+    /// answered under in every metric's ordered source list (DEV-11, DEV-13,
+    /// device report F5), keeping its position, and store each metric whose
+    /// list changed through the port (NFR-33), one transaction per changed
+    /// metric. A device the operator had not listed changes nothing and
+    /// writes nothing.
+    pub fn rename_device(
+        &mut self,
+        old: &DeviceId,
+        new: &DeviceId,
+    ) -> Result<SourcePriority, AppError> {
+        let before = self.port.load_source_priority()?;
+        let mut renamed = before.clone();
+        if !renamed.rename_device(old, new) {
+            return Ok(renamed);
+        }
+        let mut stored = renamed.clone();
+        for metric in Metric::ALL {
+            if before.order(metric) == renamed.order(metric) {
+                continue;
+            }
+            let order = renamed.order(metric).to_vec();
+            stored = self.port.save_metric_priority(metric, &order)?;
+        }
+        Ok(stored)
+    }
+
     /// Drop a forgotten device's id from every metric's ordered source list
     /// and store each metric whose list changed through the port (DEV-11,
     /// BE-49), one transaction per changed metric (NFR-33). The order of the

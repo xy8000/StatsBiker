@@ -15,8 +15,11 @@ use sb_app::{
     DeviceEntry, DeviceMemory, SessionHost, SessionPorts, SessionSettings, WorkoutLibrary,
     reconnect_order,
 };
-use sb_domain::{DeviceId, DeviceRole, DeviceState, Metric, Millis};
-use sb_ports::{Capabilities, ClockPort, PortError, RememberedDevice, TrainerPort};
+use sb_domain::{DeviceId, DeviceRole, DeviceState, Metric, Millis, SourcePriority};
+use sb_ports::{
+    Capabilities, ClockPort, PortError, RememberedConnect, RememberedDevice, RememberedDevicesPort,
+    SettingsPort, TrainerPort,
+};
 use sb_testkit::{FakeTrainer, InMemoryLog, InMemoryRememberedDevices, ManualClock};
 
 const EPOCH_MS: u64 = 1_797_444_000_000;
@@ -487,8 +490,17 @@ fn a_start_reconnect_reaches_ready_after_retries() {
     let capabilities = trainer.connect(&device.id).expect("the strap answers");
     let entry = {
         let mut ports = SessionPorts::new(&mut trainer, &mut log, &clock);
-        host.complete_reconnect_remembered(&device, Ok(capabilities), None, at, &mut ports)
-            .expect("the retry reaches ready")
+        host.complete_reconnect_remembered(
+            &device,
+            Ok(RememberedConnect {
+                id: device.id.clone(),
+                capabilities,
+            }),
+            None,
+            at,
+            &mut ports,
+        )
+        .expect("the retry reaches ready")
     };
     assert_eq!(entry.state, DeviceState::Ready);
     assert_eq!(entry.role, DeviceRole::HeartRate);
@@ -497,6 +509,180 @@ fn a_start_reconnect_reaches_ready_after_retries() {
             .is_empty(),
         "no further retry is due after the device answered"
     );
+    assert!(!host.remembered_work_pending());
+}
+
+/// DEV-11, DEV-13 (device report F5): a remembered device that answers under a
+/// changed platform address (a random/rotating BLE address) reconnects without
+/// being forgotten first — the registry entry keeps its name and role under
+/// the new id, the stored remembered row takes the new id (one row, no stale
+/// one) and the stored source priority still names the device. The next start
+/// therefore asks for the new address.
+#[test]
+fn a_remembered_device_that_answers_under_a_new_address_reconnects_and_updates_its_id() {
+    let old = DeviceId::new("aa:bb:cc:dd:ee:01");
+    let new = DeviceId::new("aa:bb:cc:dd:ee:02");
+    let mut trainer = FakeTrainer::new(controllable())
+        .with_sensor(
+            new.as_str(),
+            "Garmin HR",
+            Capabilities {
+                heart_rate: true,
+                ..Capabilities::default()
+            },
+        )
+        .with_address_change(old.as_str(), new.as_str());
+    let mut log = InMemoryLog::default();
+    {
+        let mut memory = DeviceMemory::new(&mut log);
+        memory
+            .remember_device(&RememberedDevice::new(
+                old.clone(),
+                "Garmin HR",
+                DeviceRole::HeartRate,
+            ))
+            .expect("the strap was remembered under the old address");
+    }
+    log.save_metric_priority(Metric::HeartRate, std::slice::from_ref(&old))
+        .expect("the operator had the strap first");
+    let clock = ManualClock::new(EPOCH_MS);
+    let mut priority = SourcePriority::new();
+    priority
+        .set_order(Metric::HeartRate, vec![old.clone()])
+        .unwrap();
+    let mut host = host().with_source_priority(priority);
+
+    let device = RememberedDevice::new(old.clone(), "Garmin HR", DeviceRole::HeartRate);
+    let entry = with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.reconnect_remembered(ports, &device)
+    })
+    .expect("the remembered strap answers under its new address");
+
+    assert_eq!(
+        entry.id, new,
+        "the entry takes the address the device answered under"
+    );
+    assert_eq!(entry.name, "Garmin HR", "the remembered name is kept");
+    assert_eq!(entry.state, DeviceState::Ready);
+    assert_eq!(entry.role, DeviceRole::HeartRate);
+    assert!(
+        host.devices().get(&old).is_none(),
+        "the stale address is no longer listed"
+    );
+    assert_eq!(host.resolved_source(Metric::HeartRate), Some(new.clone()));
+    assert_eq!(
+        trainer.connect_calls,
+        vec![new.clone()],
+        "the port connected the address the device answers under"
+    );
+
+    let rows = log.load_remembered_devices().expect("the rows load");
+    assert_eq!(
+        rows.len(),
+        1,
+        "one remembered row, not a stale and a new one"
+    );
+    assert_eq!(rows[0].id, new);
+    assert_eq!(rows[0].name, "Garmin HR");
+    assert_eq!(rows[0].role, DeviceRole::HeartRate);
+    assert_eq!(
+        host.source_priority().order(Metric::HeartRate),
+        std::slice::from_ref(&new),
+        "the operator's source order follows the device"
+    );
+    assert_eq!(
+        log.load_source_priority()
+            .expect("the priority loads")
+            .order(Metric::HeartRate),
+        std::slice::from_ref(&new),
+        "the stored priority follows the device"
+    );
+    assert!(
+        !host.remembered_work_pending(),
+        "the answered device has no pending retry left"
+    );
+}
+
+/// DEV-11, DEV-07 (device report F5): a remembered sensor that drops while no
+/// ride runs does not read `ready` until the next read — the at-rest
+/// reconciliation moves it to `lost`, arms the DEV-07 retry ladder, and the due
+/// attempt reconnects it and brings it back `ready`.
+#[test]
+fn a_remembered_sensor_drop_at_rest_moves_to_lost_and_is_retried() {
+    let hr = DeviceId::new("fake-hr");
+    let mut trainer = FakeTrainer::new(controllable()).with_sensor(
+        hr.as_str(),
+        "Garmin HR",
+        Capabilities {
+            heart_rate: true,
+            ..Capabilities::default()
+        },
+    );
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(EPOCH_MS);
+    let mut host = host();
+    let device = RememberedDevice::new(hr.clone(), "Garmin HR", DeviceRole::HeartRate);
+    let entry = with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.reconnect_remembered(ports, &device)
+    })
+    .expect("the strap reconnects at start");
+    assert_eq!(entry.state, DeviceState::Ready);
+    assert!(trainer.linked.contains(&hr));
+
+    // The strap is taken off at rest: the port's live links drop it.
+    trainer.linked.retain(|linked| linked != &hr);
+    let now = Millis::from_millis(clock.monotonic_millis() as i64);
+    let at = clock.epoch_millis() as i64;
+    with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.reconcile_at_rest(ports, now, at)
+    });
+
+    let entry = host.devices().get(&hr).expect("still listed").clone();
+    assert_ne!(
+        entry.state,
+        DeviceState::Ready,
+        "a dropped strap is not ready until the next read"
+    );
+    assert_eq!(
+        entry.state,
+        DeviceState::Reconnecting,
+        "the dropped strap is armed on the DEV-07 retry ladder"
+    );
+    let moved: Vec<DeviceState> = host
+        .devices()
+        .transitions()
+        .iter()
+        .filter(|transition| transition.device == hr)
+        .map(|transition| transition.to)
+        .collect();
+    assert!(
+        moved.contains(&DeviceState::Lost),
+        "the drop edge is recorded as lost: {moved:?}"
+    );
+    assert_eq!(host.resolved_source(Metric::HeartRate), None);
+    assert!(
+        host.remembered_work_pending(),
+        "the dropped sensor is retried, not abandoned"
+    );
+
+    // The first retry is due 1 s later; it reconnects the strap.
+    let due_at = |host: &mut SessionHost, at_ms: i64| {
+        host.due_remembered_retries(Millis::from_millis(at_ms))
+    };
+    let base = clock.monotonic_millis() as i64;
+    assert!(
+        due_at(&mut host, base + 999).is_empty(),
+        "not due before 1 s"
+    );
+    let due = due_at(&mut host, base + 1_000);
+    assert_eq!(due, vec![device.clone()], "the retry is due 1 s later");
+    let entry = with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.reconnect_remembered(ports, &due[0])
+    })
+    .expect("the retry reconnects the strap");
+    assert_eq!(entry.state, DeviceState::Ready);
+    assert_eq!(host.resolved_source(Metric::HeartRate), Some(hr.clone()));
+    assert!(trainer.linked.contains(&hr));
     assert!(!host.remembered_work_pending());
 }
 

@@ -534,6 +534,28 @@ impl DeviceRegistry {
         }
     }
 
+    /// DEV-11, DEV-13 (device report F5): a remembered device answered under a
+    /// new platform address — its entry keeps its name, role, state,
+    /// capabilities and signal and takes `new` as its id. An entry already
+    /// registered under `new` is replaced (the remembered device is the one
+    /// the operator paired); returns `false` when no entry exists under `old`.
+    pub fn adopt_address(&mut self, old: &DeviceId, new: &DeviceId) -> bool {
+        if old == new {
+            return self.get(old).is_some();
+        }
+        if self.get(old).is_none() {
+            return false;
+        }
+        self.entries.retain(|entry| &entry.id != new);
+        let index = self
+            .entries
+            .iter()
+            .position(|entry| &entry.id == old)
+            .expect("the entry exists after the membership check");
+        self.entries[index].id = new.clone();
+        true
+    }
+
     /// Forget one registered device (DEV-11, BE-49): move it to `closed`
     /// through the DEV-05 state machine (every state reaches `closed`; the
     /// accepted move stays in the transition log for the connection log), then

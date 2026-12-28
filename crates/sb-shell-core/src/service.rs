@@ -2882,13 +2882,23 @@ impl ShellInner {
         self.one_tick();
     }
 
-    /// The standing (no ride) work of the 1 Hz tick (DEV-11, DEV-07, device
-    /// report F1): hands the remembered devices whose at-rest retry is due to
+    /// The standing (no ride) work of the 1 Hz tick (DEV-11, DEV-07, F1, F5):
+    /// reconciles the registry with the port's live links — a remembered
+    /// device that dropped at rest moves to `lost` and is armed on the retry
+    /// ladder — and hands the remembered devices whose at-rest retry is due to
     /// the device lane. At rest there is no sample, no setpoint and no ride
-    /// state — only the retry of a remembered device that did not answer at
-    /// start.
+    /// state.
     fn standing_tick(&mut self) -> SessionStateDto {
+        self.io.refresh_reads();
         let now = sb_domain::Millis::from_millis(self.runtime.clock.monotonic_millis() as i64);
+        let at_epoch_ms = self.runtime.clock.epoch_millis() as i64;
+        {
+            let ShellInner { runtime, host, .. } = self;
+            let clock = Arc::clone(&runtime.clock);
+            let mut ports =
+                SessionPorts::new(runtime.trainer.as_mut(), &mut runtime.log, clock.as_ref());
+            host.reconcile_at_rest(&mut ports, now, at_epoch_ms);
+        }
         let due = self.host.due_remembered_retries(now);
         for device in due {
             self.io.submit_remembered(device);
@@ -7733,6 +7743,77 @@ mod tests {
                 .count(),
             1,
             "the ready trainer is not reconnected by the other device's retry"
+        );
+        shell.shutdown();
+        drop(shell);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// DEV-11, DEV-07 (device report F5): a remembered strap that drops while
+    /// no ride runs is moved to `lost` and retried by the standing tick — not
+    /// left `ready` until a read — and the next due attempt brings it back
+    /// `ready`.
+    #[test]
+    fn a_dropped_sensor_at_rest_is_retried_by_the_standing_tick() {
+        let heart_rate = Capabilities {
+            heart_rate: true,
+            ..Capabilities::default()
+        };
+        let trainer = FakeTrainer::new(Capabilities {
+            control: true,
+            simulation: true,
+            resistance: true,
+            power: true,
+            cadence: true,
+            ..Capabilities::default()
+        })
+        .with_sensor("fake-hr", "Fake HR", heart_rate);
+        let (dir, shell, clock, shared) = shell_with_remembered(
+            "drop-at-rest",
+            &[
+                ("fake-kickr", "Fake Kickr", DeviceRole::Control),
+                ("fake-hr", "Fake HR", DeviceRole::HeartRate),
+            ],
+            trainer,
+        );
+        shell.start_remembered_devices();
+        assert!(
+            shell.wait_io_idle(Duration::from_secs(5)),
+            "the start reconnect completed"
+        );
+        assert_eq!(device_state_of(&shell, "fake-hr"), "ready");
+
+        // The strap is taken off at rest: the port's live links drop it.
+        shared
+            .lock()
+            .expect("trainer lock")
+            .linked
+            .retain(|id| id.as_str() != "fake-hr");
+        shell.io.poll_now(0, false);
+        clock.advance_ms(100);
+        shell
+            .standing_tick()
+            .expect("the standing tick reconciles the dropped link");
+        assert_eq!(
+            device_state_of(&shell, "fake-hr"),
+            "reconnecting",
+            "a dropped strap is lost and armed, not ready until a read"
+        );
+
+        // The first retry is due 1 s after the drop; it reconnects the strap.
+        clock.advance_ms(1_000);
+        shell
+            .standing_tick()
+            .expect("the standing tick runs the due retry");
+        assert_eq!(device_state_of(&shell, "fake-hr"), "ready");
+        assert!(
+            shared
+                .lock()
+                .expect("trainer lock")
+                .linked
+                .iter()
+                .any(|id| id.as_str() == "fake-hr"),
+            "the strap is linked again"
         );
         shell.shutdown();
         drop(shell);

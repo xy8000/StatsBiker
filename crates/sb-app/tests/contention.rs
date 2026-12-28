@@ -326,6 +326,27 @@ fn a_limit_refusal_is_not_written_as_contention() {
     }
 
     // The first two links are untouched and still ready.
+    // DEV-11 (report F5): the at-rest reconciliation never re-arms a device the
+    // adapter refused for its connection limit — a retry cannot clear it.
+    {
+        let at = clock.epoch_millis() as i64;
+        let now = Millis::from_millis(clock.monotonic_millis() as i64);
+        let mut ports = SessionPorts::new(&mut trainer, &mut log, &clock);
+        host.reconcile_at_rest(&mut ports, now, at);
+        assert_eq!(
+            entry_of(&host, &meter).state,
+            DeviceState::Lost,
+            "a limit refusal stays lost at rest"
+        );
+        assert!(
+            host.due_remembered_retries(Millis::from_millis(
+                clock.monotonic_millis() as i64 + 60_000
+            ))
+            .is_empty(),
+            "the at-rest reconciliation does not arm a limit refusal"
+        );
+        assert!(!host.remembered_work_pending());
+    }
     for live in [&kickr, &strap] {
         let entry = entry_of(&host, live);
         assert_eq!(entry.state, DeviceState::Ready, "{}", live.as_str());

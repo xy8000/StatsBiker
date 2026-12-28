@@ -7,9 +7,9 @@
 //! devices are `ready` rather than `scanning` (PLT-15, §8.6).
 
 use sb_domain::DeviceRole;
-use sb_ports::{RememberedDevice, RememberedDevicesPort};
+use sb_ports::{RememberedDevice, RememberedDevicesPort, RememberedIdentity};
 
-use crate::devices::DeviceEntry;
+use crate::devices::{DeviceEntry, DeviceRegistry};
 use crate::error::AppError;
 
 /// The remembered-devices use case over one [`RememberedDevicesPort`].
@@ -42,6 +42,18 @@ impl<'a> DeviceMemory<'a> {
     pub fn remember_device(&mut self, device: &RememberedDevice) -> Result<(), AppError> {
         self.port.remember_device(device)?;
         Ok(())
+    }
+}
+
+/// The identity a remembered connect looks a device up by (DEV-11, DEV-13,
+/// report F5): its stored platform id, the advertised name it was remembered
+/// with and the kind its remembered role names. The adapter resolves a changed
+/// transport address on name and kind, never on the old address alone.
+pub fn remembered_identity(device: &RememberedDevice) -> RememberedIdentity {
+    RememberedIdentity {
+        id: device.id.clone(),
+        name: device.name.clone(),
+        kind: DeviceRegistry::kind_for_role(device.role),
     }
 }
 

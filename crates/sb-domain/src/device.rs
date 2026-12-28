@@ -242,6 +242,36 @@ impl SourcePriority {
         changed
     }
 
+    /// Replace `old` with `new` in every metric's ordered list, keeping its
+    /// position (DEV-11, DEV-13, device report F5): a remembered device that
+    /// answered under a changed platform address keeps the operator's source
+    /// order. A list that already names `new` drops `old` instead of holding
+    /// the device twice. Returns `true` when any list changed; a device the
+    /// operator had not listed changes nothing.
+    pub fn rename_device(&mut self, old: &DeviceId, new: &DeviceId) -> bool {
+        if old == new {
+            return false;
+        }
+        let mut changed = false;
+        for list in [
+            &mut self.power,
+            &mut self.cadence,
+            &mut self.heart_rate,
+            &mut self.speed,
+        ] {
+            let Some(index) = list.iter().position(|entry| entry == old) else {
+                continue;
+            };
+            if list.iter().any(|entry| entry == new) {
+                list.remove(index);
+            } else {
+                list[index] = new.clone();
+            }
+            changed = true;
+        }
+        changed
+    }
+
     /// True when no metric names any device.
     pub fn is_empty(&self) -> bool {
         Metric::ALL
@@ -434,6 +464,57 @@ mod tests {
         for metric in Metric::ALL {
             assert!(priority.order(metric).is_empty());
         }
+    }
+
+    /// DEV-11, DEV-13 (device report F5): a remembered device that answered
+    /// under a changed platform address keeps its place in the operator's
+    /// per-metric source order — the new id replaces the old one in place, a
+    /// list that already names the new id drops the stale one, and a device
+    /// the operator had not listed changes nothing.
+    #[test]
+    fn dev11_dev13_renaming_a_device_replaces_its_id_in_place() {
+        let mut priority = SourcePriority::new();
+        let old = id("aa:bb:cc:dd:ee:01");
+        let new = id("aa:bb:cc:dd:ee:02");
+        let other = id("kickr");
+        priority
+            .set_order(Metric::Power, vec![other.clone(), old.clone()])
+            .unwrap();
+        priority
+            .set_order(Metric::HeartRate, vec![old.clone()])
+            .unwrap();
+        priority
+            .set_order(Metric::Speed, vec![new.clone(), old.clone()])
+            .unwrap();
+
+        assert!(priority.rename_device(&old, &new));
+        assert_eq!(
+            priority.order(Metric::Power),
+            &[other.clone(), new.clone()],
+            "the position is kept"
+        );
+        assert_eq!(
+            priority.order(Metric::HeartRate),
+            std::slice::from_ref(&new)
+        );
+        assert_eq!(
+            priority.order(Metric::Speed),
+            std::slice::from_ref(&new),
+            "a list already naming the new id drops the stale one instead of duplicating it"
+        );
+        assert_eq!(priority.rank(Metric::Power, &old), None);
+        assert!(
+            !priority.rename_device(&old, &new),
+            "a second rename of the same stale id changes nothing"
+        );
+        assert!(
+            !priority.rename_device(&new, &new),
+            "renaming to the same id changes nothing"
+        );
+        assert!(
+            !priority.rename_device(&id("ghost"), &id("ghost-2")),
+            "a device the operator had not listed changes nothing"
+        );
     }
 
     #[test]

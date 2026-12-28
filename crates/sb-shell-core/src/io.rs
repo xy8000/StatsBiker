@@ -28,11 +28,11 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use sb_app::{ReconnectJob, ReconnectResult, TargetTicket};
+use sb_app::{ReconnectJob, ReconnectResult, TargetTicket, remembered_identity};
 use sb_domain::{DeviceId, DeviceRole, DeviceState};
 use sb_ports::{
-    Ack, Capabilities, DiscoveredTrainer, PortError, RememberedDevice, SampleTick, ScanHandle,
-    TrainerPort,
+    Ack, Capabilities, DiscoveredTrainer, PortError, RememberedConnect, RememberedDevice,
+    SampleTick, ScanHandle, TrainerPort,
 };
 
 /// How long a shutdown waits for an I/O lane thread to finish before it
@@ -55,7 +55,7 @@ pub enum IoCompletion {
     /// session lane.
     Remembered {
         device: RememberedDevice,
-        connect: Result<Capabilities, PortError>,
+        connect: Result<RememberedConnect, PortError>,
         control: Option<Result<(), PortError>>,
     },
 }
@@ -547,10 +547,14 @@ fn run_device_job(access: &TrainerAccess, job: &DeviceJob) -> Option<IoCompletio
         })),
         DeviceJob::Remembered(device) => Some(access.with(|trainer| {
             // A remembered connect looks for the device advertising before the
-            // radio opens the link (DEV-11, device report F1).
-            let connect = trainer.connect_remembered(&device.id);
+            // radio opens the link (DEV-11, device report F1), by its stored
+            // address or — when the address changed — by its remembered name
+            // and kind (DEV-13, report F5).
+            let connect = trainer.connect_remembered(&remembered_identity(device));
             let control = match &connect {
-                Ok(capabilities) if device.role == DeviceRole::Control && capabilities.control => {
+                Ok(answered)
+                    if device.role == DeviceRole::Control && answered.capabilities.control =>
+                {
                     Some(trainer.request_control())
                 }
                 _ => None,
